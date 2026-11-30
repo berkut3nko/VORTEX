@@ -987,6 +987,27 @@ namespace vortex::voxel {
             }
         }
 
+        // Near misses count once per cluster: records joined by near misses are one slot in the plan (a rubble mound of
+        // many boxes beside a wall), one defect with their voxels summed.
+        {
+            std::vector<BenchDefect> kept, near;
+            for (BenchDefect& d : out.defects) (d.check == BenchCheck::Seam && d.what == "near miss" ? near : kept).push_back(std::move(d));
+            Sets joined(n);
+            for (const BenchDefect& d : near) joined.Join(uint32_t(d.record), uint32_t(d.other));
+            std::map<uint32_t, size_t> cluster;
+            for (const BenchDefect& d : near) {
+                const uint32_t root = joined.Find(uint32_t(d.record));
+                const auto it = cluster.find(root);
+                if (it == cluster.end()) {
+                    cluster[root] = kept.size();
+                    kept.push_back(d);
+                } else {
+                    kept[it->second].voxels += d.voxels;
+                }
+            }
+            out.defects = std::move(kept);
+        }
+
         // 3. Buried and cut.
         // Openings: their volume must be air, and no ground may stand in front of them.
         const auto openingVoxels = [&](const FortOpening& o, float through0, float through1, auto&& visit) {

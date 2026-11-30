@@ -922,9 +922,24 @@ namespace vortex::voxel {
             // The materials of the work, in front of its first bay: a stack of planks, a pile of cut stone.
             const glm::vec2 d = (b - a) / len;
             const glm::vec2 stack = a + d * 1.0f + away * 4.5f, pile = a + d * 2.75f + away * 4.5f;
-            const float g0 = ground(stack), g1 = ground(pile);
-            beam(stack - d * 0.75f, stack + d * 0.75f, 0.4f, g0 - 0.25f, g0 + 0.5f, m.planks);
-            beam(pile - d * 0.5f, pile + d * 0.5f, 0.5f, g1 - 0.25f, g1 + 0.75f, m.ashlar);
+            // Each from 0.25 m under the lowest ground of its footprint (its ends and sides) to its height over the highest,
+            // so on a slope neither end hangs over the ground nor is buried.
+            const glm::vec2 sideways(-d.y, d.x);
+            const auto footing = [&](glm::vec2 c, float along, float half, float& lo, float& hi) {
+                lo = 1.0e30f;
+                hi = -1.0e30f;
+                for (const float t : {-along, 0.0f, along})
+                    for (const float s : {-half, 0.0f, half}) {
+                        const float g = ground(c + d * t + sideways * s);
+                        lo = std::min(lo, g);
+                        hi = std::max(hi, g);
+                    }
+            };
+            float s0 = 0.0f, s1 = 0.0f, p0 = 0.0f, p1 = 0.0f;
+            footing(stack, 0.75f, 0.4f, s0, s1);
+            footing(pile, 0.5f, 0.5f, p0, p1);
+            beam(stack - d * 0.75f, stack + d * 0.75f, 0.4f, s0 - 0.25f, s1 + 0.5f, m.planks);
+            beam(pile - d * 0.5f, pile + d * 0.5f, 0.5f, p0 - 0.25f, p1 + 0.75f, m.ashlar);
         };
         // H1: along the whole run outside the repair patch; its top deck level with the walk at the gap.
         if (highRun >= 0) {

@@ -450,7 +450,16 @@ of the site.
 
 **Structurally sane.** Every wall piece, post footing and plinth reaches 1.5 m under the footprint's lowest ground;
 every beam, deck, roof and bell rests on a post, a wall or a ring beam by faces. Ruined walls are pieces of 1 m whose
-tops differ, so a blast frees only what it cuts. The load check never runs at generation (CLAUDE.md "World edits").
+tops differ, so a blast frees only what it cuts.
+
+**On the voxel grid.** A site's middle lies on a voxel plane. A Box holds the voxels whose centres lie in it, the rule
+of the beams, the roofs and Hollowkeep's boxes. A run of wall pieces (and a rubble mound's columns) is cut into pieces
+of a whole number of voxels, the last piece taking the rest, so pieces, doors and posts of one size are one size in
+voxels. A door is the gap its pieces leave (its opening is their real extent), cut through the wall and 1.5 m out in
+front, so a door on the uphill side opens onto a cut path. A farmstead's or a burned row's wall pieces stand over their
+own ground (the floor or higher), so the uphill walls stand out of a slope. A mound's crown block covers its middle
+columns edge to edge and reaches down to the lowest of their tops. The wall run's breach mounds lean on the faces. The
+chime tower's posts stand 1.3125 m out, so their faces, the ring beams and the roof over them lie on whole voxels. The load check never runs at generation (CLAUDE.md "World edits").
 
 **Placement.** On the fine grid less 24 m at its border, in two passes in a fixed order:
 1. the roadside: every 30 m of road and trail, spots 5, 7, 13 and 19 m out on either side (a side by hash) for the
@@ -503,7 +512,7 @@ land generator that stamps Hollowkeep), and each voxel keeps the record that wro
 | Check | Rule | How it decides |
 |---|---|---|
 | floating | `floating` | The cell graph of each chunk (`BuildChunkGraph`, the island search's nodes) joined over its links and the chunk faces; what reaches the field's bottom or sides stands on the ground. A component that does not and holds a record's voxels is one defect (its voxels). |
-| seams | `gap`, `near miss`, `overlap`, `beam end`, `wall joint`, `wall to tower`, `roof on block` | Records meant to meet, from the plan's data: two boxes (a Box, a level axis-aligned Beam) whose nominal volumes touch or overlap by a voxel or more; two boxes the plan puts at most a voxel apart side by side (`near miss`); a beam whose end lies in a box; two Wall runs that share an end; a Wall run that ends at a Block's middle; a Roof over the Block it shares its middle with. A seam is a pair with no shared voxel face and air in the box between what each owns. `overlap`: two boxes that only touch in the plan, but one wrote another id over the other's voxels. |
+| seams | `gap`, `near miss` (one per cluster of records joined by near misses, their voxels summed), `overlap`, `beam end`, `wall joint`, `wall to tower`, `roof on block` | Records meant to meet, from the plan's data: two boxes (a Box, a level axis-aligned Beam) whose nominal volumes touch or overlap by a voxel or more; two boxes the plan puts at most a voxel apart side by side (`near miss`); a beam whose end lies in a box; two Wall runs that share an end; a Wall run that ends at a Block's middle; a Roof over the Block it shares its middle with. A seam is a pair with no shared voxel face and air in the box between what each owns. `overlap`: two boxes that only touch in the plan, but one wrote another id over the other's voxels. |
 | buried | `opening blocked`, `ground before opening`, `opening faces solid`, `floor under ground`, `top under ground` | Openings are the doors a plan names (`FortPlan::openings`: the wayside doors) and the blocks' doors (each tower's back door unless `FortTrim_NoBackDoor`, its 2 doors onto the walks, the keep's front door, by StampFort's own test). Blocked: solid voxels inside. Ground before: terrain in the voxel layer outside a face. Faces solid: solid over a step's height in the column next to the face and 0.5 m out, all across. A record's top voxel with terrain on it: `floor` for a thin slab, else `top`; a buried column within 1.5 m of one where the record stands out of the ground is a batter's or a skirt's toe and does not count. |
 | unsupported | `beam end`, `slab end`, `roof side` | The last 0.25 m of a solid Beam or a thin Box slab (1 m long or more) with no solid voxel of another record or the terrain under, over, beside or beyond it; a beam the plan means to hang free (`FortTrim_Free`: the walkway's decks, which fall when their struts are cut) is not asked. A Roof side with no solid voxel of another record within 2 voxels under its last 1.25 m. |
 | steps | `sill over floor`, `drop before opening`, `stair rise`, `walk joint` | The floor outside each face of an opening (the best of 3 columns across it, in the column next to the face and 0.5 m out: a ramp or a slope that starts at the face is climbed voxel by voxel) more than the character's step (0.35 m) under the sill, or none within 3 m. A spiral stair (Spiral records, the blocks' shafts) whose step tops on a circle 0.6 m round the newel rise more than a step between neighbouring columns. Two Wall runs whose walks differ by more than a step at their joint. |
@@ -525,8 +534,17 @@ writes `F-N.png`, `F-E.png`, `F-S.png`, `F-W.png` (45 degrees down) and `F-top.p
 the winch drum was a voxel short of its posts; a voxel slot between the gatehouse and its stone stair; the curtain's
 parapet stood in 2 towers' walk doors; one walk door lay behind its tower (never cut); one tower's back door faced the
 keep's skirt and the inner wall; gate towers a voxel or two off the gatehouse's faces on flat ground (castle boxes
-used another voxel rule). The walkway's free decks were reported unsupported; they are a set piece. After the fixes
-Hollowkeep has 0 defects on its site, flat and the mound, and 1 on `slope:20:south` (a scaffold beam's end).
+used another voxel rule). The walkway's free decks were reported unsupported; they are a set piece. A scaffold's stack of planks hung a voxel
+over a slope at one end: the stack and the stone pile now reach from under the lowest ground of their footprint to
+over the highest.
+
+**The wayside structures' first findings (2026-11-30), fixed in the plan:** the wall run's breach mounds a voxel off the
+wall's faces; farmstead and burned-row doors that did not match their 1 m pieces, charred beams a voxel over the floor at
+some floor heights, uphill walls and floors buried on a slope; the tower stump's door and lintel at +-0.5 m instead of
+the real piece's half length; the chime tower's roof a voxel off centre over its ring beams; the hill tower's twin
+pieces a voxel apart in size; mound crowns that hung over lower columns or stood a voxel beside them. After the fixes
+`--bench all` (0.125 m) finds 0 defects in all 676 runs. At 0.1 and 0.15 m some remain (the plans' sizes are not whole
+voxels there): 211 and 1209 (m).
 
 **Measured (2026-11-30, the owner's PC, 0.125 m, m):** one wayside structure on one terrain 0.01-0.02 s; Hollowkeep on
 its site 0.38 s (fort on a preset 0.30-0.36 s); `--bench all` 8.6 s of runs; the world map's bake (3.6 s) is once per

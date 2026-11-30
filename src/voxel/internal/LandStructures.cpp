@@ -92,6 +92,22 @@ namespace vortex::voxel {
                     }
             }
             int V(float metres) const { return int(std::floor(metres / vs)); }
+            /// A box's edge (metres) as a voxel plane: the box holds the voxels whose centres lie in it, the rule of the beams,
+            /// the roofs and Hollowkeep's boxes, so the parts of a structure meet on one voxel plane at any voxel size (the
+            /// site's middle lies on a voxel plane).
+            int Edge(float e) const { return -int(std::floor(0.5f - e / vs)); }
+            /// A run of `length` metres in pieces of about `piece`: their count and their length, a whole number of voxels,
+            /// so the pieces of a run (and two doors of one run) are the same size in voxels; the last piece takes the rest.
+            int Pieces(float length, float piece) const { return std::max(1, int(std::floor(length / piece + 0.5f))); }
+            float PieceStep(float length, float piece) const {
+                return std::max(vs, std::floor(length / float(Pieces(length, piece)) / vs + 0.5f) * vs);
+            }
+            /// The extent [p0, p1] of piece k of a run from a0 to a1 (PieceStep's pieces).
+            void PieceAt(float a0, float a1, float piece, int k, float& p0, float& p1) const {
+                const float step = PieceStep(a1 - a0, piece);
+                p0 = a0 + step * float(k);
+                p1 = k + 1 == Pieces(a1 - a0, piece) ? a1 : p0 + step;
+            }
             float R(uint32_t salt) const { return HashToFloat(Hash32(m_Hash + salt * 0x9e3779b9u)); }
 
             void Box(float u0, float v0, float u1, float v1, float y0, float y1, uint8_t id) {
@@ -105,8 +121,8 @@ namespace vortex::voxel {
                 r.b = hi;
                 r.lo = y0;
                 r.hi = y1;
-                r.min = glm::ivec3(V(lo.x), V(y0), V(lo.y));
-                r.max = glm::max(glm::ivec3(V(hi.x), V(y1), V(hi.y)), r.min + 1);
+                r.min = glm::ivec3(Edge(lo.x), Edge(y0), Edge(lo.y));
+                r.max = glm::max(glm::ivec3(Edge(hi.x), Edge(y1), Edge(hi.y)), r.min + 1);
                 Add(r);
             }
             /// An oriented beam from (u0, v0) to (u1, v1), `half` either side, from y0 to y1, rising `rise` towards the end.
@@ -168,10 +184,10 @@ namespace vortex::voxel {
             void Ruin(float u0, float v0, float u1, float v1, float bottom, float plinth, uint8_t body, float band, float bandFrom, Top&& top) {
                 const bool alongV = (v1 - v0) >= (u1 - u0);
                 const float a0 = alongV ? v0 : u0, a1 = alongV ? v1 : u1;
-                const int pieces = std::max(1, int(std::floor((a1 - a0) / kPiece + 0.5f)));
-                const float step = (a1 - a0) / float(pieces);
+                const int pieces = Pieces(a1 - a0, kPiece);
                 for (int k = 0; k < pieces; ++k) {
-                    const float p0 = a0 + step * float(k), p1 = k + 1 == pieces ? a1 : p0 + step;
+                    float p0 = 0.0f, p1 = 0.0f;
+                    PieceAt(a0, a1, kPiece, k, p0, p1);
                     const float t = top(0.5f * (p0 + p1), k);
                     const float pu0 = alongV ? u0 : p0, pu1 = alongV ? u1 : p1, pv0 = alongV ? p0 : v0, pv1 = alongV ? p1 : v1;
                     const float plinthTop = std::min(plinth, t);
@@ -189,6 +205,8 @@ namespace vortex::voxel {
             /// A door the plan means to leave open (the structure bench checks it): its middle at (u, v), its width along v
             /// (the front's walls run along v), `depth` through the wall along u.
             void Door(float u, float v, float half, float depth, float sill, float head) {
+                // Its air through the wall and 1.5 m out in front, so a door on the uphill side opens onto a cut path.
+                Box(u - depth, v - half, u + depth + 1.5f, v + half, sill, head, 0);
                 FortOpening o;
                 o.at = W(u, v);
                 o.across = Turned(m_Site.turn, {0.0f, 1.0f});
@@ -222,20 +240,29 @@ namespace vortex::voxel {
             /// A rubble mound around (u, v): columns of about half a metre, each on its own ground and lower towards the
             /// edge, so the mound follows a slope; a block of `top` crowns the middle.
             void Mound(float u, float v, float halfU, float halfV, float height, uint8_t id, uint8_t top) {
-                const int nu = std::max(1, int(std::floor(halfU * 4.0f + 0.5f))), nv = std::max(1, int(std::floor(halfV * 4.0f + 0.5f)));
-                const float su = 2.0f * halfU / float(nu), sv = 2.0f * halfV / float(nv);
-                float crown = -1.0e30f;
+                const int nu = Pieces(2.0f * halfU, 0.5f), nv = Pieces(2.0f * halfV, 0.5f);
+                // The crown block covers the middle columns edge to edge and reaches down to the lowest of their tops.
+                float crown = -1.0e30f, crownLo = 1.0e30f, cu0 = 1.0e30f, cu1 = -1.0e30f, cv0 = 1.0e30f, cv1 = -1.0e30f;
                 for (int b = 0; b < nv; ++b)
                     for (int a = 0; a < nu; ++a) {
-                        const float u0 = u - halfU + su * float(a), v0 = v - halfV + sv * float(b);
-                        const float du = std::abs(u0 + 0.5f * su - u) / halfU, dv = std::abs(v0 + 0.5f * sv - v) / halfV;
+                        float u0 = 0.0f, u1 = 0.0f, v0 = 0.0f, v1 = 0.0f;
+                        PieceAt(u - halfU, u + halfU, 0.5f, a, u0, u1);
+                        PieceAt(v - halfV, v + halfV, 0.5f, b, v0, v1);
+                        const float du = std::abs(0.5f * (u0 + u1) - u) / halfU, dv = std::abs(0.5f * (v0 + v1) - v) / halfV;
                         const float rise = height * (1.0f - 0.6f * std::max(du, dv)) * (0.75f + 0.25f * R(500u + uint32_t(a + 7 * b)));
                         float lo = 0.0f, hi = 0.0f;
-                        Range(u0, v0, u0 + su, v0 + sv, lo, hi);
-                        Box(u0, v0, u0 + su, v0 + sv, lo - 0.5f, hi + rise, id);
-                        if (du < 0.5f && dv < 0.5f) crown = std::max(crown, hi + rise);
+                        Range(u0, v0, u1, v1, lo, hi);
+                        Box(u0, v0, u1, v1, lo - 0.5f, hi + rise, id);
+                        if (du < 0.5f && dv < 0.5f) {
+                            crown = std::max(crown, hi + rise);
+                            crownLo = std::min(crownLo, hi + rise);
+                            cu0 = std::min(cu0, u0);
+                            cu1 = std::max(cu1, u1);
+                            cv0 = std::min(cv0, v0);
+                            cv1 = std::max(cv1, v1);
+                        }
                     }
-                if (crown > -1.0e29f) Box(u - halfU * 0.4f, v - halfV * 0.4f, u + halfU * 0.4f, v + halfV * 0.4f, crown - 0.25f, crown + 0.25f, top);
+                if (crown > -1.0e29f) Box(cu0, cv0, cu1, cv1, std::min(crown - 0.25f, crownLo - vs), crown + 0.25f, top);
             }
 
             const LandMap& m_Map;
@@ -270,27 +297,37 @@ namespace vortex::voxel {
             std::vector<float> plotBase(static_cast<size_t>(plots));
             for (int p = 0; p < plots; ++p) plotBase[size_t(p)] = base * (plots == 1 ? 1.0f : 0.7f + 0.45f * R(10u + uint32_t(p)));
             const auto plotOf = [&](float v) { return std::clamp(int(std::floor((v + B) / plotW)), 0, plots - 1); };
+            // A wall piece's top over its own ground (the floor or higher: uphill pieces stand out of the slope).
             const auto ragged = [&](float u, float v, int k, uint32_t salt) {
                 const float d = std::max(std::abs(u - corner.x), std::abs(v - corner.y));
                 const float h = plotBase[size_t(plotOf(v))];
-                if (d < 2.5f) return floor + 0.4f + 0.6f * R(salt + uint32_t(k));
-                return floor + h * (0.62f + 0.38f * R(salt + uint32_t(k)));
+                const float local = std::max(floor, G(u, v));
+                if (d < 2.5f) return local + 0.4f + 0.6f * R(salt + uint32_t(k));
+                return local + h * (0.62f + 0.38f * R(salt + uint32_t(k)));
             };
             // The doors (one per plot, in its front wall) and the posts: where a wall piece kept 80 % of its plot's height,
             // a charred stump of the upper storey's frame stands on it.
             std::vector<float> doors(static_cast<size_t>(plots));
             for (int p = 0; p < plots; ++p) doors[size_t(p)] = -B + plotW * float(p) + 1.0f + (plotW - 3.25f) * R(20u + uint32_t(p));
             const auto post = [&](float u, float v, float top, int k) {
-                if (top < floor + 0.8f * plotBase[size_t(plotOf(v))]) return;
+                if (top < std::max(floor, G(u, v)) + 0.8f * plotBase[size_t(plotOf(v))]) return;
                 const float h = 0.5f + 1.3f * R(40u + uint32_t(k));
                 Box(u - 0.1875f, v - 0.1875f, u + 0.1875f, v + 0.1875f, top, top + h, charred);
             };
             const uint8_t body = m.stone;
             int k = 0;
-            // The front (u = +A) and back walls run the whole length; the side and party walls fit between them.
+            // The front (u = +A) and back walls run the whole length; the side and party walls fit between them. A door is
+            // the front's pieces whose middles lie in its 1.25 m: its opening is their real extent.
+            std::vector<float> doorLo(static_cast<size_t>(plots), 1.0e30f), doorHi(static_cast<size_t>(plots), -1.0e30f);
             Ruin(A - t, -B, A, B, bottom, floor + 0.5f, body, 0.375f, floor + 1.2f, [&](float v, int i) {
                 for (int p = 0; p < plots; ++p)
-                    if (v > doors[size_t(p)] && v < doors[size_t(p)] + 1.25f) return floor;
+                    if (v > doors[size_t(p)] && v < doors[size_t(p)] + 1.25f) {
+                        float p0 = 0.0f, p1 = 0.0f;
+                        PieceAt(-B, B, kPiece, i, p0, p1);
+                        doorLo[size_t(p)] = std::min(doorLo[size_t(p)], p0);
+                        doorHi[size_t(p)] = std::max(doorHi[size_t(p)], p1);
+                        return floor;
+                    }
                 const float top = ragged(A, v, i, 100);
                 if (i % 2 == 0) post(A - 0.3125f, v, top, k++);
                 return top;
@@ -310,7 +347,10 @@ namespace vortex::voxel {
                     return top;
                 });
             }
-            for (int p = 0; p < plots; ++p) Door(A - 0.5f * t, doors[size_t(p)] + 0.625f, 0.625f, 0.5f * t, floor, floor + 2.25f);
+            for (int p = 0; p < plots; ++p)
+                if (doorHi[size_t(p)] > doorLo[size_t(p)])
+                    Door(A - 0.5f * t, 0.5f * (doorLo[size_t(p)] + doorHi[size_t(p)]), 0.5f * (doorHi[size_t(p)] - doorLo[size_t(p)]), 0.5f * t, floor,
+                         floor + 2.25f);
             // The chimney stack of the first plot: chimneys outlast the fire.
             const float cv = -B + 0.5f * plotW;
             Box(-A, cv - 0.625f, -A + 1.125f, cv + 0.625f, bottom, floor + base + 1.5f, m.stone);
@@ -343,8 +383,10 @@ namespace vortex::voxel {
             float doorLo = 1.0e30f, doorHi = -1.0e30f;
             Ruin(S - t, -S, S, S, bottom, floor + 1.0f, ashlar, 0.0f, 0.0f, [&](float v, int k) {
                 if (std::abs(v) < 0.75f) {
-                    doorLo = std::min(doorLo, v - 0.5f);
-                    doorHi = std::max(doorHi, v + 0.5f);
+                    float p0 = 0.0f, p1 = 0.0f;
+                    PieceAt(-S, S, kPiece, k, p0, p1);
+                    doorLo = std::min(doorLo, p0);
+                    doorHi = std::max(doorHi, p1);
                     return floor;
                 }
                 return top(k, 100);
@@ -377,7 +419,9 @@ namespace vortex::voxel {
         /// A wayside chime tower (setting.md 5.7): 4 log posts on stone footings, braces, a platform, a pyramid roof and an
         /// iron bell under it.
         void Builder::ChimeTower() {
-            const float P = 1.25f, half = 0.1875f;
+            // The posts' outer faces (P + half) and inner faces lie on whole voxels from the middle at 0.1, 0.125 and 0.15 m:
+            // the ring beams, the deck and the roof over them are then centred alike.
+            const float P = 1.3125f, half = 0.1875f;
             float lo = 0.0f, hi = 0.0f;
             Range(-P - 0.5f, -P - 0.5f, P + 0.5f, P + 0.5f, lo, hi);
             m_Site.ground = lo;
@@ -482,10 +526,11 @@ namespace vortex::voxel {
             const float breach = (R(3) - 0.5f) * B, width = 2.5f + 1.5f * R(4);
             const float face = 0.375f;
             const uint8_t core = Or(m.rubbleCore, m.stone);
-            const int pieces = int(std::floor(2.0f * B / kPiece + 0.5f));
-            const float step = 2.0f * B / float(pieces);
+            const int pieces = Pieces(2.0f * B, kPiece);
             for (int k = 0; k < pieces; ++k) {
-                const float v0 = -B + step * float(k), v1 = k + 1 == pieces ? B : v0 + step, v = 0.5f * (v0 + v1);
+                float v0 = 0.0f, v1 = 0.0f;
+                PieceAt(-B, B, kPiece, k, v0, v1);
+                const float v = 0.5f * (v0 + v1);
                 float a = 0.0f, b = 0.0f;
                 Range(-0.5f * t, v0, 0.5f * t, v1, a, b);
                 const bool broken = std::abs(v - breach) < 0.5f * width;
@@ -498,7 +543,7 @@ namespace vortex::voxel {
                 if (!broken && h > 2.0f) Box(-0.5f * t, v0, 0.5f * t, v1, coreTop, coreTop + 0.125f, Or(m.moss, m.grass));
             }
             for (const float side : {-1.0f, 1.0f}) {
-                Mound(side * (0.5f * t + 1.0f), breach, 0.875f, 0.5f * width, 0.35f + 0.4f * R(side > 0.0f ? 30u : 31u), core, m.stone);
+                Mound(side * (0.5f * t + 1.0f), breach, 1.0f, 0.5f * width, 0.35f + 0.4f * R(side > 0.0f ? 30u : 31u), core, m.stone);
             }
         }
 
@@ -570,7 +615,7 @@ namespace vortex::voxel {
                                           uint32_t hash) {
         LandStructureSite site;
         site.kind = kind;
-        site.at = at;
+        site.at = glm::floor(at / land.voxelSize + 0.5f) * land.voxelSize;
         site.turn = turn & 3;
         Builder(map, land, site).Build(hash);
         return site;
