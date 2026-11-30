@@ -29,11 +29,19 @@ export namespace vortex::voxel {
         HillTower = 5,    ///< an open-backed hill-fort tower on a slope, with stubs of its curtain wall
         WallRun = 6,      ///< a breached border wall: a rubble-core run with a slumped breach and rubble mounds
         Well = 7,         ///< a roadside well: a stone curb, a shaft, posts, a crossbeam and a small roof
+        RuinedHall = 8,   ///< a roofless stone hall: ragged walls, a tall gable front with a door, a tally block, a fallen corner
+        WoodcutterCamp = 9,   ///< a woodcutter's camp: a roofed shelter on posts, a log pile, a chopping block, a fire ring
+        ShepherdHut = 10, ///< a shepherd's stone hut with a thatched roof beside a dry-stone sheep pen
+        StoneRing = 11,   ///< a ring of Ledgerwards marker stones round a tally slab, 2 of them fallen
     };
-    inline constexpr int kLandStructureKinds = 8;
+    inline constexpr int kLandStructureKinds = 12;
 
     /// @brief The name of a kind in logs ("farmstead", "burned row", ...).
     const char* LandStructureName(LandStructureKind kind);
+
+    /// @brief What a kind belongs to: the wayside fill of the starter region, the village, or the cave's dungeon.
+    enum class LandStructureGroup : uint8_t { Wayside = 0, Village = 1, Dungeon = 2 };
+    LandStructureGroup LandStructureGroupOf(LandStructureKind kind);
 
     /// @brief One placed structure: what it is, where, and its records (Box, Beam and Roof only).
     struct LandStructureSite {
@@ -56,8 +64,8 @@ export namespace vortex::voxel {
 
     /**
      * @brief Places the structures on the starter region's fine grid (land.md "Wayside structures"): spots beside the
-     * roads first, then a 64 m grid with a few jittered tries per cell; each type by its rule (relief, distance to a
-     * road), 45 m apart, clear of water, roads, Hollowkeep's site and its approach, and the village, landing, cave and
+     * roads first, then a 50 m grid with a few jittered tries per cell; each type by its rule (relief, distance to a
+     * road), 38 m apart, clear of water, roads, Hollowkeep's site and its approach, and the village, landing, cave and
      * landmark. None without a fine grid.
      */
     LandStructures PlanLandStructures(const LandMap& map, const LandGeneratorSettings& land);

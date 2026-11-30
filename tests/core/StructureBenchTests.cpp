@@ -308,7 +308,7 @@ TEST(Bench, MisalignedFiresOnTwinsOfTwoWidthsAndOffCentreJambs) {
     EXPECT_EQ(Count(centred, BenchCheck::Misaligned), 0u) << Lines(centred);
 }
 
-TEST(Bench, EveryWaysideTypeRunsOnEveryPresetUnderASecond) {
+TEST(Bench, EveryStructureTypeRunsOnEveryPresetUnderASecond) {
     for (int k = 0; k < kLandStructureKinds; ++k)
         for (const BenchTerrain& t : BenchPresetTerrains()) {
             BenchStructure s;
@@ -320,4 +320,37 @@ TEST(Bench, EveryWaysideTypeRunsOnEveryPresetUnderASecond) {
             EXPECT_LT(r.seconds, 1.0) << r.name;
             EXPECT_GT(r.denseChunks, 0u) << r.name;
         }
+}
+
+// The reach check: a walk from the plan's start must come to every walk target; a pen with no way in fails, the same pen
+// with a door in its wall passes.
+TEST(Bench, ReachFiresOnARoomBehindAWallAndPassesThroughADoor) {
+    const uint8_t stone = Ids().stone;
+    const auto run = [&](bool door) {
+        auto plan = std::make_shared<FortPlan>();
+        const float top = G + 3.0f;
+        plan->records.push_back(Box({M + 7.5f, G - 0.5f, M - 2}, {M + 8, top, M + 2}, stone));
+        plan->records.push_back(Box({M + 4.5f, G - 0.5f, M - 2}, {M + 7.5f, top, M - 1.5f}, stone));
+        plan->records.push_back(Box({M + 4.5f, G - 0.5f, M + 1.5f}, {M + 7.5f, top, M + 2}, stone));
+        if (door) {
+            plan->records.push_back(Box({M + 4, G - 0.5f, M - 2}, {M + 4.5f, top, M - 0.75f}, stone));
+            plan->records.push_back(Box({M + 4, G - 0.5f, M + 0.75f}, {M + 4.5f, top, M + 2}, stone));
+        } else {
+            plan->records.push_back(Box({M + 4, G - 0.5f, M - 2}, {M + 4.5f, top, M + 2}, stone));
+        }
+        plan->keep = {M, M};
+        plan->walkFrom = {M - 6, G, M};
+        plan->walkTargets = {{M + 6, G, M}};
+        BenchStructure s;
+        s.custom = plan;
+        BenchOptions options;
+        options.threads = 2;
+        BenchResult r = RunStructureBench(s, BenchTerrain{}, options);
+        EXPECT_EQ(r.error, "");
+        return r;
+    };
+    const BenchResult closed = run(false);
+    EXPECT_TRUE(Has(closed, BenchCheck::Reach, "room")) << Lines(closed);
+    const BenchResult open = run(true);
+    EXPECT_EQ(Count(open, BenchCheck::Reach), 0u) << Lines(open);
 }

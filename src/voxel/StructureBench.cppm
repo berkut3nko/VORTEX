@@ -56,10 +56,12 @@ export namespace vortex::voxel {
     /// the ridge, the valley, the step and the mound.
     std::vector<BenchTerrain> BenchPresetTerrains();
 
-    /// @brief What the bench builds: Hollowkeep (whole, or the records of one part) or one wayside structure.
+    /// @brief What the bench builds: Hollowkeep (whole, or the records of one part), one wayside structure, or a site of
+    /// the baked map's structure plan as it stands there.
     struct BenchStructure {
         bool fort = false;
         FortPart part = FortPart::None;    ///< fort: None is the whole castle
+        int site = -1;                     ///< >= 0: site N of PlanLandStructures on the baked map, its own plan, on its place
         LandStructureKind kind = LandStructureKind::Farmstead;
         uint32_t seed = 1;                 ///< wayside: the hash its choices are taken from
         int turn = 0;                      ///< wayside: quarter turns of its front (0: +x)
@@ -71,9 +73,12 @@ export namespace vortex::voxel {
     inline constexpr float kBenchMiddle = 192.0f;
     inline constexpr float kBenchGround = 32.0f;
 
-    /// @brief Reads "fort", "fort:<part>" (FortPartName) or a wayside type ("farmstead", "burned-row", "tower-stump",
-    /// "chime-tower", "waystone", "hill-tower", "wall-run", "well").
+    /// @brief Reads "fort", "fort:<part>" (FortPartName), a structure type (BenchKindName: "farmstead", "burned-row",
+    /// "ruined-chapel", ...) or "site:N".
     bool ParseBenchStructure(std::string_view text, BenchStructure& out, std::string& error);
+
+    /// @brief The terrain a structure is benched on when none is named: "site" for the fort and a planned site, else "flat".
+    const char* BenchDefaultTerrain(const BenchStructure& structure);
 
     /// @brief "farmstead seed 3 rot 1", "fort", "fort:curtain".
     std::string BenchStructureName(const BenchStructure& structure);
@@ -82,10 +87,11 @@ export namespace vortex::voxel {
     std::string BenchKindName(LandStructureKind kind);
 
     /// @brief The automatic checks, in report order.
-    enum class BenchCheck : uint8_t { Floating = 0, Seam = 1, Buried = 2, Unsupported = 3, Step = 4, Misaligned = 5 };
-    inline constexpr int kBenchChecks = 6;
+    enum class BenchCheck : uint8_t { Floating = 0, Seam = 1, Buried = 2, Unsupported = 3, Step = 4, Misaligned = 5, Reach = 6 };
+    inline constexpr int kBenchChecks = 7;
 
-    /// @brief The check's name in the report line ("floating", "seams", "buried", "unsupported", "steps", "misaligned").
+    /// @brief The check's name in the report line ("floating", "seams", "buried", "unsupported", "steps", "misaligned",
+    /// "unreachable").
     const char* BenchCheckName(BenchCheck check);
 
     /// @brief One defect: what, where (world metres), how much.
@@ -104,6 +110,8 @@ export namespace vortex::voxel {
     struct BenchOptions {
         float voxelSize = kDefaultVoxelSize;
         float stepHeight = 0.35f;            ///< the character's step (sim::PlayerTuning::stepHeight)
+        float walkStep = 0.5f;               ///< the reach check: the most a walk climbs or drops between neighbouring columns
+        float walkHead = 2.0f;               ///< the reach check: the clear height a walk needs over its floor
         float margin = 4.0f;                 ///< metres of terrain generated around the records' bounds
         /// The baked world map: needed for Site and World terrains; the fort on a preset takes its site's radii from it.
         std::shared_ptr<const LandMap> world;
