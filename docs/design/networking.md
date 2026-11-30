@@ -144,7 +144,8 @@ vortex_bot     tools/bot/main.cpp       links VortexNet only: one net::Bot over 
   out-of-range settings make the generator's float-to-int conversions undefined). Both sides build their world from it
   through `sim::RegionWorldConfig` (server) / `sim::ClientWorldConfig` (client) and run memory-only. The **voxel size
   is a session parameter** (raw bits): the integer operations mean nothing between two sizes and `buildHash` does not
-  cover it. The game refuses `--voxel-size` (and the editor, `--camera` and the offline scripts) in a session.
+  cover it. The game supports only 0.125 m: `sim::IsValid(RegionDesc)` refuses a session file or a `Welcome` with another
+  size, and the game refuses `--voxel-size` everywhere (and the editor, `--camera` and the offline scripts in a session).
 - Template set-up runs **on the server only** (`sim::PlaygroundTemplate`, template 1): its edits are operations 1..k,
   its lights `EntitySpawn` kind `Light`, its crates server bodies; the spawn point travels in `Welcome`. The offline
   game applies the same template in its old order.
@@ -310,7 +311,7 @@ stops generating the server's terrain:
   else carries the capsule out (a slide down an outward face, the body it stands on), so it stops at the edge, slides
   along it and falls down a crater wall that crosses it, as against any wall. What float rounding leaves past the edge
   is taken back along that axis with the outward velocity zeroed (`pushedBack`); a move is never undone. Its reach
-  (`PlayerReach`) stays more than a chunk inside the server's window at 0.1-0.15 m, so the gate never meets a chunk
+  (`PlayerReach`) stays more than a chunk inside the server's window, so the gate never meets a chunk
   outside it. Offline `sim::PlayArea{}` is unbounded. The client draws the play bounds (`sim::PlayBoundsOf`,
   `Engine::SetPlayBounds`, a grid curtain in the composite pass, `shaders/shared/bounds.glsl`) and shows `EDGE OF THE
   FIELD` within 3 m of the feet area's edge (`sim::DistanceToPlayAreaEdge`, presentation only) ([wp-5]). Any change to what `StepPlayer` returns for the same inputs

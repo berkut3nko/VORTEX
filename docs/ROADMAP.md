@@ -14,6 +14,10 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **One voxel size: 0.125 m** (the owner, 2026-11-30). The game refuses `--voxel-size` (exit 2); `sim::IsValid` refuses a
+  session file or a `Welcome` at another size; the shipped session files lose their `voxel_size` lines (the default);
+  `vortex_land --bench` lost its `--voxel-size`; gate G6 and G23's 0.1 / 0.15 m runs are gone. The engine keeps the
+  voxel size a world setting (its scale tests stay). No wire byte changed; no golden hash changed.
 - **Structure bench: built, not reviewed** (2026-11-30; [design/land.md](design/land.md) "Structure bench"). One
   structure (Hollowkeep, one of its parts, or one wayside type with a seed and a quarter turn) on one terrain (21
   synthetic presets, Hollowkeep's site or a place of the baked map), only the chunks round it, stamped record by record
@@ -23,7 +27,7 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   defects on the HUD and writes 5 views headless. Gate G24 (quick) fails only a count over `tools/bench-baseline.tsv`.
   Hollowkeep's 8 findings are fixed in the plan (land.md "Structure bench"; `kFortGoldenHash` changed, so the build
   hash does). The wayside structures' findings are fixed too (land.md "On the voxel grid"; `kLandStructuresGoldenHash`
-  changed): `--bench all` at 0.125 m finds 0 defects in all 676 runs; at 0.1 and 0.15 m some remain. Not run: `verify.sh full --ci`, the soak; the
+  changed): `--bench all` finds 0 defects in all 676 runs. Not run: `verify.sh full --ci`, the soak; the
   windowed fly-round (owner check).
 - **Status HUD and Firestorm Sweep's rework: built, not reviewed** (2026-11-27; [design/magic.md](design/magic.md)
   "Input and HUD", spell 8). The own statuses show as a row over the health bar (the same place in a sandbox and
@@ -477,7 +481,7 @@ found), none needing a GPU (the ENet and relay ones use UDP on 127.0.0.1). The o
 | Core | Logging, job system, profiler, input state, RNG, command line. | |
 | Game UI | Play mode locks the mouse (pointer lock on Wayland, grab on X11) and looks without a button; Esc pause menu. HUD without ImGui (`vortex.core:hud`, one instanced draw after tone mapping, 5 x 9 bitmap font): crosshair, mode, tool, frame rate, key hints, menu, session panel (`fps / cpu / gpu`). Settings page from the pause menu (`[wp-4]`, `vortex.core:settings`): render scale, vsync, mouse speed, field of view, play bounds (`[wp-5]`), kept in `~/.config/shredborne/settings.txt`. The fight HUD (`[wp-7]`, `src/FightHud.cpp`: health, charges, hit marker, damage flash, kill feed, round banner, Tab scoreboard, death screen). ImGui only for F3 and F1. | Windowed behaviour (the settings page with a real mouse included) confirmed only by the owner; no key rebinding, gamepad, TTF text, chat. |
 | Voxel world | Streaming window of sparse 32^3 chunks; generation on workers; edits with material hardness; region files for the offline game and editor (record the voxel size, refuse another). Full-height window -48..128 m that follows x / z; column pass for sky and rock; buried chunks Packed (RLE, no slot); build ceiling at 128 m. | Chunks dense (37 KiB); no background saving. |
-| Terrain | Built-in generator (hills, mountains, beaches, sea, caves, trees), `IWorldGenerator` for custom ones; voxel size a world setting, 0.125 m default (`--voxel-size` previews 0.1-0.15 m offline); content and debris thresholds keep their metre size. | Biomes, structures, ore veins (worldgen.md). |
+| Terrain | Built-in generator (hills, mountains, beaches, sea, caves, trees), `IWorldGenerator` for custom ones; voxel size a world setting, 0.125 m default and the only size the game supports; content and debris thresholds keep their metre size. | Biomes, structures, ore veins (worldgen.md). |
 | Ray queries | One traversal for GPU and CPU (`shaders/shared/trace.glsl`), world + objects through a BVH. | |
 | Objects | Voxel models shared between instances, collider boxes, mass from material density. | |
 | Scene | `vortex.scene`: EnTT entities (transform, voxel body, rigid body, point light, lifetime); destroying one frees its body and chunk slots; GPU-free (`Vortex::Sim`). | Emitter component, transform hierarchy, contact events per entity, spatial index, entity save / load. |

@@ -479,14 +479,14 @@ every tick: RunScheduled emits due bands, Set, Shatter-at-arm, Cool / Thaw / Unk
   `static_assert(kMaxBoreVoxels / 2 + 3 * kMaxPierceRadiusVoxels + kIslandSearchMargin + kBoreProofMargin <=
   kFloodHalfExtent)` with `kBoreProofMargin` 24 (32 + 12 + 24 + 24 = 92 <= 96): structure past the bore's end is
   seen for at least 24 voxels before the flood box's face counts as anchored, so a bore cuts a neck from range at
-  every voxel size (`Pierce.BoreStaysInsideItsFloodBox`; `--spell-demo shatter-spike` at G6's 0.1 and 0.15 m).
+  every voxel size (`Pierce.BoreStaysInsideItsFloodBox`).
 
 ## The four operators (exact)
 
 All four are pure functions in `vortex.sim` (`sim::Propagate`, GPU-free, `Vortex::Sim`). They read voxel ids only,
 through a per-cast chunk cache (a packed chunk is decoded once), and their result does not depend on the cache, the
 thread count or the load order. Parameters are at 0.125 m; they count voxels and are converted from metres at session
-start, so sizes hold within one voxel at `--voxel-size` 0.1-0.15.
+start (the game runs only at 0.125 m; the engine's rule holds within one voxel at other sizes).
 
 ### Rules shared by every operator
 
@@ -1567,8 +1567,7 @@ it wraps in about 25-30 s (c); spread adds about 10 parts/s. L12 holds: no fallb
   released R` (a `contact C` field joins it with the first operator that reads `Contact`) and the spell's check line,
   for example `Spire: rider on top at y = ...`, `Barricade: N knit voxels in 4 bands`, `Updraft: lifted +X m`,
   `Dash: X m in N ticks`, `Punch: planks broken N, shoved H`, `Freeze: floe anchored, 0 islands`,
-  `Rebar: ledge reached at 6.4 m`, `Rune: burst under bot N`. `--spell-demo dash` and `--spell-demo punch` also run at
-  G6's `--voxel-size 0.1` and `0.15`; `--spell-demo shatter-spike` (from [mag-3]) must fell the yard's tower with blasts.
+  `Rebar: ledge reached at 6.4 m`, `Rune: burst under bot N`. `--spell-demo shatter-spike` (from [mag-3]) must fell the yard's tower with blasts.
 - **`--siege-matrix`**: all built spells in a stamped yard (a stone curtain wall with slits and a timber walkway, a gate,
   a 4 m plank walkway, a stone arch, a moat, a stair, a timber tower), at fixed frames from fixed positions. It
   requires every check line, the combo lines (`Combo: blast depth X m (rimed Y m)`, `Combo: knit blasted after
@@ -1585,7 +1584,8 @@ it wraps in about 25-30 s (c); spread adds about 10 parts/s. L12 holds: no fallb
   them); its verdict counts `Client: correction` lines by cause (zone late, zone edge, terrain, other).
 - **Gates** (the stage that builds a gate adds it to CLAUDE.md's table and to the game's `docs/verify.md`): **G23**
   `--siege-matrix` (built in [mag-1]; G21 and G22 had been taken by the GPU baseline and the bot fight): the
-  matrix of the built spells and their lines, the screenshots, and `--spell-demo dash,punch` at G6's voxel sizes.
+  matrix of the built spells and their lines, the screenshots (until 2026-11-30 also `--spell-demo dash,punch` at 0.1 and 0.15 m: the game now
+  supports only 0.125 m).
   Proposed, numbered when their stage builds them: the spell drill (`vortex_server
   --session=engine/tools/server/sessions/drill.session --drill=200 --clients=2 --bot-spells 30 --loss=0.05
   --delay-ms=40 --jitter-ms=30`, as G11 plus the `Zones:` and `Magic:` lines; [mag-2]) and the stress gate

@@ -465,7 +465,8 @@ TEST(Player, PlayAreaOfARegionKeepsTheReachInsideTheWindow) {
             voxel::MaterialLibrary scratch;
             region.terrain.materials = voxel::RegisterDefaultWorldMaterials(scratch);
         }
-        ASSERT_TRUE(sim::IsValid(region));
+        // The game builds a session at 0.125 m only; the play area's rule is the same at every size.
+        if (voxelSize == voxel::kDefaultVoxelSize) ASSERT_TRUE(sim::IsValid(region));
         const sim::PlayerTuning tuning;
         const sim::PlayArea area = sim::PlayAreaOf(region, tuning);
         const float chunk = 32.0f * voxelSize;
@@ -513,7 +514,8 @@ TEST(Player, PlayBoundsOfARegionAreItsChunkBounds) {
             voxel::MaterialLibrary scratch;
             region.terrain.materials = voxel::RegisterDefaultWorldMaterials(scratch);
         }
-        ASSERT_TRUE(sim::IsValid(region));
+        // The game builds a session at 0.125 m only; the play area's rule is the same at every size.
+        if (voxelSize == voxel::kDefaultVoxelSize) ASSERT_TRUE(sim::IsValid(region));
         const sim::PlayArea b = sim::PlayBoundsOf(region);
         const float chunk = 32.0f * voxelSize;
         EXPECT_TRUE(b.Bounded());

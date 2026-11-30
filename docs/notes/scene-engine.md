@@ -209,8 +209,8 @@ Units, spaces, ranges
 
 Voxel size and thresholds [vd-2, vd-3]
 - The engine's voxel size is `voxel::kDefaultVoxelSize` = 0.125 m: the default of `WorldConfig`, `TerrainSettings`,
-  `SceneConfig` and the editor's glTF `voxelsPerUnit` (8). The game sets no size; `--voxel-size <m>` (game,
-  0.1-0.15, offline only: a session takes the server's size) overrides `EngineConfig::world.voxelSize`;
+  `SceneConfig` and the editor's glTF `voxelsPerUnit` (8). The game supports only this size (since 2026-11-30 it refuses `--voxel-size`, and a session at another size is
+  refused by `sim::IsValid`); the engine keeps the size a world setting:
   `sim::Simulation` passes it to the terrain generator and the scene (`Resolve`), physics and the renderer read the
   world's.
 - Debris thresholds are metre sizes (`scene::kMinPieceVolume`, `kDebrisBodyVolume`, `kThinBodyLength`,
@@ -447,7 +447,7 @@ Game (`main.cpp`)
 - The playground is authored in voxels of 0.1 m and scaled by `S()` (`0.1 / voxelSize`: 0.8 at the default 0.125 m,
   so every box keeps its metre size to the nearest voxel); the figure, the crate, the beam and the editor smoke test's
   glTF import (6 voxels of 0.1 m per unit) too [vd-2]. Above 0.2 m the standard run's beam is 1 voxel thick and its
-  cut leaves two particle crumbs (no `1 new object(s)`): the accepted `--voxel-size` range stops at what was run.
+  cut leaves two particle crumbs (no `1 new object(s)`).
 - The furniture probe (`BuildProbe`) is built only with `--probe` (implied by `--camera probe`, `--camera probe-far`,
   `--probe-blast`): the default run builds the old world and logs no `Probe:` line. It is authored in metres on the
   1/8 m grid and voxelised by voxel centres, **both ends included**: on an exact tie (a centre on a boundary) both
@@ -574,8 +574,8 @@ Change the player controller or the self-test script
   full)`, `Scene: removed N object(s) that fell out of the world`. Exit code 0.
 - Gate G4 (`--editor`): exit 0. `Editor: N entities, last action '...'` appears only if the run reaches frame 160, and
   must not end in `(failed)`.
-- Destruction or rubble changes: gates G6 (`--voxel-size 0.1` / `0.15`), G7 (`--probe-blast`), G8 (`--tower-blast`),
-  G9 (`--castle-blast`), G10 (`--neck-blast`); measure blast costs after `World: window filled` (`--after-fill`,
+- Destruction or rubble changes: G3, G23 and the scripts `--probe-blast`, `--tower-blast`, `--castle-blast`,
+  `--neck-blast` (their gates G6-G10 were removed); measure blast costs after `World: window filled` (`--after-fill`,
   CLAUDE.md measuring rules). Streaming changes: G5 (`--climb`; `--fly` logs its own unloads and store-full counts).
   Anything a session server runs (the simulation, `sim::Blast`, the scene with server switches): G11 and G13.
 - Screenshot without `--camera`: third-person view from behind the figure on the plaza; figure visible and upright,

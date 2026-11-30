@@ -8,7 +8,6 @@ seed = 1337
 play_min = -12 -12
 play_max = 12 12
 height = -48 128
-voxel_size = 0.125
 generator = terrain
 terrain_seed = 1337
 max_clients = 16

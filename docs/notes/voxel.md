@@ -579,7 +579,7 @@ build/engine/tests/VortexCoreTests --gtest_filter='World.*'      # one suite, fu
 | Chunk sync and install modes | `World.EditClipEqualsTheWholeEditChunkByChunk`, `World.SetChunkEncodedInstallsAnyChunkAndIsAContentChange`, `World.ChunkHashAtEqualsChunkHashInEveryCellState`, `World.ContentInstallsPackHiddenChunksLikeLoads`, `World.AHiddenInstallNextToAnEditIsShown` |
 
 Then the whole suite (scene, physics terrain, the session tests and the renderer contract tests consume these types)
-and the gates for what you touched: G3 and G4 always; G5 for streaming or the window; G6-G10 for edits, the island
+and the gates for what you touched: G3 and G4 always; G5 for streaming or the window; G23 for edits, the island
 search or the load check; G11, G13, G14 for anything a session hashes, syncs or installs. In the headless game log:
 - `World: N dense, N uniform, N empty chunks; store a/b, N store-full loads, N store-full decodes` (`Engine::Run`,
   printed only when `exitAfterFrames != 0`): `a` must stay below `b` (12 288 in the game; the `EngineConfig` default is

@@ -459,7 +459,9 @@ voxels. A door is the gap its pieces leave (its opening is their real extent), c
 front, so a door on the uphill side opens onto a cut path. A farmstead's or a burned row's wall pieces stand over their
 own ground (the floor or higher), so the uphill walls stand out of a slope. A mound's crown block covers its middle
 columns edge to edge and reaches down to the lowest of their tops. The wall run's breach mounds lean on the faces. The
-chime tower's posts stand 1.3125 m out, so their faces, the ring beams and the roof over them lie on whole voxels. The load check never runs at generation (CLAUDE.md "World edits").
+chime tower's posts stand 1.3125 m out, so their faces, the ring beams and the roof over them lie on whole voxels. The
+game supports only 0.125 m voxels (the owner, 2026-11-30): the plans are checked at that size, and these rules need
+not hold at another. The load check never runs at generation (CLAUDE.md "World edits").
 
 **Placement.** On the fine grid less 24 m at its border, in two passes in a fixed order:
 1. the roadside: every 30 m of road and trail, spots 5, 7, 13 and 19 m out on either side (a side by hash) for the
@@ -520,7 +522,7 @@ land generator that stamps Hollowkeep), and each voxel keeps the record that wro
 
 Each check has a unit test with a planted fault and the same plan without it (`Bench.*`).
 
-**The tool.** `vortex_land --bench <structure|all|quick> [--terrain T] [--seed N] [--rot R] [--voxel-size S] [--map DIR]
+**The tool.** `vortex_land --bench <structure|all|quick> [--terrain T] [--seed N] [--rot R] [--map DIR]
 [--verbose] [--bench-dump FILE.csv] [--baseline FILE] [--write-baseline FILE] [--records] [--column x,z]` (docs/verify.md
 "vortex_land --bench"). `all` is every wayside type on every preset at 4 turns and Hollowkeep on its site, on `flat`,
 on `slope:20:south` and on the `mound` (676 runs); `quick` is every wayside type on `flat` and `slope:30:north` at turn 0
@@ -543,8 +545,8 @@ wall's faces; farmstead and burned-row doors that did not match their 1 m pieces
 some floor heights, uphill walls and floors buried on a slope; the tower stump's door and lintel at +-0.5 m instead of
 the real piece's half length; the chime tower's roof a voxel off centre over its ring beams; the hill tower's twin
 pieces a voxel apart in size; mound crowns that hung over lower columns or stood a voxel beside them. After the fixes
-`--bench all` (0.125 m) finds 0 defects in all 676 runs. At 0.1 and 0.15 m some remain (the plans' sizes are not whole
-voxels there): 211 and 1209 (m).
+`--bench all` finds 0 defects in all 676 runs. The game supports only 0.125 m voxels (the owner, 2026-11-30): the bench
+runs at that size, and the plans need not hold at others.
 
 **Measured (2026-11-30, the owner's PC, 0.125 m, m):** one wayside structure on one terrain 0.01-0.02 s; Hollowkeep on
 its site 0.38 s (fort on a preset 0.30-0.36 s); `--bench all` 8.6 s of runs; the world map's bake (3.6 s) is once per

@@ -1088,8 +1088,7 @@ statue's neck. Must log `ObjectLoad: table released: 1 part of N voxels, load L 
 (24 voxels)` and `ObjectLoad: statue released: head of 1000+ voxels, ... 1.64x, support crumbled (8 voxels)` (the exact
 numbers come from the tests), the released part's lowest voxel lower at +20 frames than at release, `store a/b`; frame
 60 throws a second statue up with a 1 m push and grazes its neck in flight (`ObjectLoad: statue checked at rest after N
-frames: head released`); exit 0 under validation, also at `--voxel-size 0.1` / `0.15` (the models scale with
-`PlaygroundScale`). Session: `vortex_server --object-drill N` (`Server::SpawnObject` places both models at a drill site,
+frames: head released`); exit 0 under validation (the models scale with `PlaygroundScale`). Session: `vortex_server --object-drill N` (`Server::SpawnObject` places both models at a drill site,
 a cast hits the table foot and the neck) must exit 0 with `hashes equal` and `Entities: ... agree`. The standard,
 editor, `--neck-blast`, `--tower-blast` runs: unchanged numbers.
 
@@ -1278,7 +1277,7 @@ drops a 2 x 7 x 2 m stone column (16 x 56 x 16 voxels) from 4 m onto turf (8.9 m
 `Impact: block (512 voxels, 2.6 t) at 9.9 m/s, 127 kJ: crater r 0.48 m (power 1.25), N voxels`, `Impact: block ... 26
 kJ, 4.4 m/s: below the crater`, `Impact: block ...: hard surface (stone_dark)`, `Impact: column ... shattered into K
 pieces (2 <= K <= 3)`, an `Impacts:` total at exit (drained, resolved, craters, dents, shatters, dropped) and `store a/b`
-under 7000; exit 0 under validation, also at 0.1 / 0.15 m. `--neck-blast` additionally logs the tower's landing
+under 7000; exit 0 under validation. `--neck-blast` additionally logs the tower's landing
 (`Impact: tower ...`). `vortex_server` (impacts on by default): the CLAUDE.md drill and the arena walk must still exit 0
 with `hashes equal` and every `Entities: ... agree`, and log `Impacts: server: ...` with 0 `ToRubble` by impacts (the
 drill's neck towers now land and break); `tools/session-check.sh` PASS, and it fails on a `ToRubble` by an impact.

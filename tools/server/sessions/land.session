@@ -10,7 +10,6 @@ seed = 1337
 play_min = -47 -7
 play_max = 17 57
 height = -48 128
-voxel_size = 0.125
 generator = land
 land_map = assets/world
 max_clients = 16

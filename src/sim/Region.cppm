@@ -73,7 +73,8 @@ export namespace vortex::sim {
     /// Largest play bounds per axis, in chunks (stage 9's 1 km at 0.1 m is 313).
     inline constexpr int32_t kMaxRegionChunks = 512;
 
-    /// @brief True when `region` can be built safely: voxel::IsValid(terrain), non-empty play bounds
+    /// @brief True when `region` can be built safely: voxel::IsValid(terrain), the game's voxel size (0.125 m,
+    /// voxel::kDefaultVoxelSize, bit for bit), non-empty play bounds
     /// of at most kMaxRegionChunks per axis well inside +-2^25 chunks, a finite height range of
     /// at most 128 rows, a flat ground inside the range, and for a playground play bounds that hold
     /// the plaza around the origin (+-kPlaygroundHalfMetres), for Hollowkeep the land generator. `why` gets the first

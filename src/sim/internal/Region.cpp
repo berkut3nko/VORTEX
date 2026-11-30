@@ -59,6 +59,12 @@ namespace vortex::sim {
             return false;
         };
         if (!voxel::IsValid(region.terrain)) return fail("terrain settings out of range");
+        // The game supports one voxel size: a session at another is refused, whatever the engine could build.
+        if (std::bit_cast<uint32_t>(region.terrain.voxelSize) != std::bit_cast<uint32_t>(voxel::kDefaultVoxelSize))
+            return fail("voxel size is not 0.125 m (the only size the game supports)");
+        // The game supports one voxel size: a session at another is refused, whatever the engine could build.
+        if (std::bit_cast<uint32_t>(region.terrain.voxelSize) != std::bit_cast<uint32_t>(voxel::kDefaultVoxelSize))
+            return fail("voxel size is not 0.125 m (the only size the game supports)");
         if (region.templateId != RegionTemplateId::Empty && region.templateId != RegionTemplateId::Playground &&
             region.templateId != RegionTemplateId::Hollowkeep)
             return fail("unknown template");

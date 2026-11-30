@@ -179,7 +179,6 @@ TEST(SessionFile, RoundTripsAndNamesItsErrors) {
     net::SessionConfig config;
     config.token = TestToken();
     config.region = DrillRegion();
-    config.region.terrain.voxelSize = 0.1f;          // written and read back bit for bit
     config.region.heightRange = {-48.0f, 128.0f};
     config.maxClients = 10;
     config.packHidden = false;
@@ -204,6 +203,10 @@ TEST(SessionFile, RoundTripsAndNamesItsErrors) {
     EXPECT_NE(error.find("play_max"), std::string::npos);
     EXPECT_FALSE(net::ParseSession(text + "voxel_size = nan\n", back, error));
     EXPECT_NE(error.find("invalid region"), std::string::npos);
+    // The game supports only 0.125 m: a session at another voxel size is refused with the reason.
+    EXPECT_FALSE(net::ParseSession(text + "voxel_size = 0.1\n", back, error));
+    EXPECT_NE(error.find("voxel size is not 0.125 m"), std::string::npos) << error;
+    EXPECT_TRUE(net::ParseSession(text + "voxel_size = 0.125\n", back, error)) << error;
     EXPECT_FALSE(net::ParseSession(text + "height = 0 900\n", back, error));     // 225 rows at 4 m
     EXPECT_FALSE(net::ParseSession("token = 00112233\n", back, error));
 
@@ -415,7 +418,6 @@ TEST(Session, HandshakeRefusesAWrongTokenBuildOrSlot) {
 
 TEST(Session, ClientBuildsItsWorldFromWelcomeAndRefusesAnyOther) {
     sim::RegionDesc region = DrillRegion();
-    region.terrain.voxelSize = 0.1f;                  // not the engine's default: the client must take it
     region.flatGroundVoxels = 120;
     Session s(Settings(region));
     ASSERT_TRUE(s.started);
@@ -423,7 +425,7 @@ TEST(Session, ClientBuildsItsWorldFromWelcomeAndRefusesAnyOther) {
     Session::Bot& bot = s.AddClient();
     for (int i = 0; i < 5 && bot.client->State() != net::ClientState::Welcomed; ++i) s.Tick();
     ASSERT_EQ(bot.client->State(), net::ClientState::Welcomed);
-    EXPECT_EQ(bot.client->Region().terrain.voxelSize, 0.1f);
+    EXPECT_EQ(bot.client->Region().terrain.voxelSize, voxel::kDefaultVoxelSize);
     EXPECT_EQ(bot.client->Stats().probeMismatches, 0u);
 
     // Its own defaults (0.125 m, a camera window): refused.
@@ -442,7 +444,7 @@ TEST(Session, ClientBuildsItsWorldFromWelcomeAndRefusesAnyOther) {
     sim::Simulation right(bot.client->MakeSimulationConfig(bot.base));
     ASSERT_TRUE(right.Initialize(bot.client->MakeGenerator()));
     ASSERT_TRUE(bot.client->Attach(right));
-    EXPECT_EQ(right.World().VoxelSize(), 0.1f);
+    EXPECT_EQ(right.World().VoxelSize(), voxel::kDefaultVoxelSize);
     EXPECT_EQ(right.World().WindowMinChunk(), s.server.Simulation().World().WindowMinChunk());
     EXPECT_EQ(right.World().WindowSize(), s.server.Simulation().World().WindowSize());
     EXPECT_EQ(right.World().BuildCeiling(), s.server.Simulation().World().BuildCeiling());

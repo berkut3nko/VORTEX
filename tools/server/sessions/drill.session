@@ -8,7 +8,6 @@ seed = 4242
 play_min = -4 -4
 play_max = 3 3
 height = 0 32
-voxel_size = 0.125
 generator = flat
 flat_ground = 96
 terrain_seed = 1337

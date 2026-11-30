@@ -268,7 +268,7 @@ own rule (hidden and farther than 16 m from the window's centre); a server-speci
 resident + 31 522 Packed chunks. Preload generates every dense chunk once at session start; its time is the gate.
 The island search reads Packed chunks through `World::ReadChunk`, a decoded copy without a slot (since [shred-4]
 it runs on cached cell graphs: shred.md Part 4), so the search itself takes no slot; only the chunks an operation edits are decoded. The voxel size comes in `Welcome`'s `RegionDesc` (exact float bits, networking.md) and the client
-builds its `World` from it; a client that cannot (a forced `--voxel-size`) refuses the session. LOD levels are
+builds its `World` from it; a region at a voxel size other than 0.125 m (the only one the game supports) is refused (`sim::IsValid`). LOD levels are
 client-only render data; nothing new on the wire.
 
 **A session client's window is the game's** (networking stage 7a M-b) on every region whose window is not exactly
@@ -303,7 +303,8 @@ while walking across it (5500 after the review, with half the window steps; netw
 
 The acceptance criteria of stages 1-3 as planned are in [before-rewrite-2026-11-18.md](../history/view-distance/before-rewrite-2026-11-18.md)
 ("Stages"); what was measured against them is in each stage's history file. Their checks stay in the verify gates
-(`--climb`, `--fly`, `--voxel-size 0.1` / `0.15`, `--probe-blast`).
+(`--climb`, `--fly`); the `--voxel-size` preview and its gate G6 were removed on 2026-11-30: the game
+supports only 0.125 m.
 
 ## Rejected alternatives
 

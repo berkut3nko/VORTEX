@@ -241,7 +241,7 @@ wants the plain global pace back, it is `kPhase = 0`: one table change (open que
 ground layer. Only a Kindle sphere turns them into `scorched` (a flame burst in presentation). All other materials
 never burn.
 
-**Speeds and times at 0.125 m and 10 Hz** (c, from the table; they scale with `--voxel-size`). A front advances one
+**Speeds and times at 0.125 m and 10 Hz** (c, from the table; the game runs only at 0.125 m). A front advances one
 voxel per `delay` steps (a diagonal one per `dDiag` steps over √2 voxels).
 
 | Class | Up | Side | Diagonal | Burn time (steps = K + (B−1)·pace + 1..pace) | Ends as |
@@ -872,7 +872,7 @@ imply the offline game and are refused in a session.
     distinct from pooled spall.
 13. **Editor.** Hide the new ids from the editor palette in v1, and pause the offline driver in the editor. Reason: no
     hand-painted fire in saved scenes, and no new save format.
-14. **Voxel size.** The rules count voxels, so speeds in m/s scale with `--voxel-size` (±20 % at 0.1 / 0.15).
+14. **Voxel size.** The rules count voxels, so speeds in m/s would scale with the voxel size; the game runs only at 0.125 m.
     Accepted; noted in the `Spread:` line.
 15. **Burning bodies.** They keep their ids and glow; the floor under the release point lights after the fall time.
     Reason: bodies are server-authored; stepping them would need a second spread world. If resting pieces glowing for

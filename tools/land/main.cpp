@@ -1,7 +1,7 @@
 // vortex_land: bakes the world map from the drawn map's files (engine/docs/design/land.md, [land-2]).
 //
 //   vortex_land --map DIR [--out DIR] [--twice] [--chunk-cost]
-//   vortex_land --bench STRUCTURE|all|quick [--terrain T] [--seed N] [--rot R] [--voxel-size S] [--map DIR] [--verbose]
+//   vortex_land --bench STRUCTURE|all|quick [--terrain T] [--seed N] [--rot R] [--map DIR] [--verbose]
 //               [--bench-dump FILE] [--baseline FILE] [--write-baseline FILE] [--records] [--column x,z]
 //   vortex_land --version
 //
@@ -114,12 +114,8 @@ namespace {
             std::fprintf(stderr, "vortex_land --bench: %s\n", error.c_str());
             return 2;
         }
+        // The game's voxel size only (0.125 m, BenchOptions::voxelSize's default).
         BenchOptions options;
-        if (const std::optional<std::string> s = args.Get("--voxel-size")) options.voxelSize = std::strtof(s->c_str(), nullptr);
-        if (options.voxelSize < 0.0999f || options.voxelSize > 0.1501f) {
-            std::fprintf(stderr, "vortex_land --bench: --voxel-size expects 0.1..0.15\n");
-            return 2;
-        }
         // The baked map: for the fort (its site's radii) and the world terrains.
         bool needMap = false;
         for (const BenchRun& r : runs)

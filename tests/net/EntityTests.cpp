@@ -684,15 +684,12 @@ TEST(Entities, RestingCratesBlockPlayersOnBothSides) {
 // Review of stage 6: the replicated piece size is the metre volume in voxels of the session's size,
 // not of the engine's default (Server::Start took it before the region's world: 262 voxels in a 0.1 m
 // session instead of 512, 262 instead of 152 at 0.15 m).
-TEST(Entities, TheReplicatedSizeFollowsTheSessionVoxelSize) {
-    for (const auto& [voxel, expected] : {std::pair{0.1f, 512u}, std::pair{0.125f, 262u}, std::pair{0.15f, 152u}}) {
-        net::ServerSettings settings = ArenaSettings();
-        settings.session.region.terrain.voxelSize = voxel;
-        Arena a(settings);
-        ASSERT_TRUE(a.started) << voxel;
-        EXPECT_EQ(a.server.Simulation().Scene().Config().replicatedPieceVoxels, expected) << voxel << " m";
-        EXPECT_EQ(expected, scene::VoxelsForVolume(sim::kServerReplicatedPieceVolume, static_cast<double>(voxel)));
-    }
+TEST(Entities, TheReplicatedSizeIsTheVolumeAtTheSessionVoxelSize) {
+    // The game's only voxel size (0.125 m): 262 voxels of the replicated volume.
+    Arena a(ArenaSettings());
+    ASSERT_TRUE(a.started);
+    EXPECT_EQ(a.server.Simulation().Scene().Config().replicatedPieceVoxels, 262u);
+    EXPECT_EQ(262u, scene::VoxelsForVolume(sim::kServerReplicatedPieceVolume, static_cast<double>(voxel::kDefaultVoxelSize)));
 }
 
 namespace {
