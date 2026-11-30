@@ -299,6 +299,37 @@ close the output-folder lock (fd 6), `tools/build.sh` checks `DEPS_FROM` pins un
 
 ## Next
 
+### Open and partly built (state of 2026-11-30)
+
+Branches: `main` holds the build of the owner's live server and of the friends' Windows zip (game `3856b52`, engine
+`bee6dfb`, protocol 16). `llm-tasks` holds the newer work (protocol 17: the status HUD, the moving Firestorm Sweep,
+the wayside structures, a new map hash). A release of `llm-tasks` needs a server rebuild and a new friends zip
+together (`tools/install-live.sh`, `tools/package-friends.sh`, [play-with-friends.md](../../docs/play-with-friends.md)).
+
+1. **Fire in sessions.** [spread-S1] runs offline only; [spread-S2] (fire as an operation stream) and [spread-S3]
+   (collapse from fire) are designed, not built. Until then a session has no fire spread and no Kindle key (G).
+2. **Online gaps found by the offline-online audit (2026-11-27).** Not built: game sounds in the session client
+   (`GameAudio` is not in `src/Session.cpp`); ropes and the playground castle's log trap on the server; the F3 overlay
+   in sessions; the spell name and the refusal note in the session's spell panel; the client's own projectile drawn
+   at the Spell edge (today it waits one round trip for `CastFx`); the Hollowkeep template in `land.session`.
+3. **A session to explore the map.** The whole map (3.2 x 2.4 km, 800 x 600 chunks) is larger than
+   `sim::kMaxRegionChunks` (512). A 1 km square loaded in 76 s (m) and overflowed the server's chunk store (58 140
+   dense chunks against about 58 000 slots, `sim::kMaxRegionStoreSlots`). An 800 m square is the next test; it was
+   stopped before it ended. Recommended: an `explore.session` of about 800 m around the village, Hollowkeep and the
+   cave, sandbox mode.
+4. **Builds for older CPUs.** An AVX-only CPU (Intel Xeon E5-2670 v2) cannot run any build: the start-up check exits
+   4. A test build with Jolt's `USE_AVX2`, `USE_FMADD`, `USE_LZCNT` and `USE_TZCNT` off ran on that CPU (2026-11-27);
+   it needs a preset, the configure check and `CpuCheck.c` made to follow the flags, and a check that its physics
+   agrees with the AVX2 builds in a session.
+5. **`Land.BakeGoldenHash` fails on Linux.** Its synthetic island uses `sin`, `cos` and `atan2`, which differ
+   between C libraries; the real map bakes the same on both since the `PlaceSite` clamp fix. A libm-free test island
+   changes `kLandBakeGoldenHash` and so the build hash: do it with the next protocol change.
+6. **GPU choice.** `graphics::DeviceConfig::preferredGpu` exists but no setting or flag sets it.
+7. **Not run on `llm-tasks`:** `verify.sh full --ci` and the soak since [mag-3]; the `-Werror` ci build after the
+   structures merge; reviews of every stage marked "built, not reviewed" in "Now"; owner checks 30-34 (windowed).
+
+The work queue below is older than this list and is kept for its designs.
+
 In this order:
 
 1. **[wp-8] Fight measurement + fx-budget 1-2 + 10 clients.** Fights stay playable on the UHD 620: `--stress-fx`, a
