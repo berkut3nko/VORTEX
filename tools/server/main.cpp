@@ -1,6 +1,6 @@
 // vortex_server: the session server of docs/design/networking.md (stages 3-6).
 //
-//   vortex_server --session <file> [--listen [PORT]] [--bind ADDR] [--token HEX | --new-token]
+//   vortex_server --session <file> [--listen [PORT]] [--bind ADDR] [--room HEX | --new-room]
 //                 [--seconds S] [--exit-when-empty] [--parent-pid PID] [--version]
 //                 [--ticks N] [--drill N] [--clients N] [--enet] [--join-step K]
 //                 [--loss P] [--delay-ms D] [--jitter-ms J] [--outage-ms A,B] [--threads T]
@@ -12,7 +12,7 @@
 //                 [--rendezvous [URL]] [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
 //                 [--fight] [--until-round-end] [--require-winner] [--round-seconds S]
 //   vortex_server --nat-probe [--stun HOST:PORT ...] [--bind ADDR] [--listen PORT]
-//   vortex_server --punch-test --token HEX [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
+//   vortex_server --punch-test --room HEX [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
 //                 [--bind ADDR] [--listen PORT]
 //
 // NAT (engine/docs/design/rendezvous.md [nat-R0]): --nat-probe prints this machine's outside address
@@ -21,26 +21,24 @@
 // punches until it reached the client or 5 minutes passed (exit 0 once the client's ENet connected over
 // the punched path, else 1). Neither needs --session.
 //
-// Rendezvous (rendezvous.md [nat-R1]): with --listen and --token HEX or --new-token (never the session file's
-// token, which is in the repository), --rendezvous URL (or a bare --rendezvous: the URL in rendezvous.url next to
-// the executable) registers the session's room on the Worker, waits for joins and punches toward every joining
-// player (`Shredborne --join TOKEN`) on the listening socket; STUN (--stun, default the two public servers) gives
+// Rendezvous (rendezvous.md [nat-R1]): with --listen and --room HEX or --new-room (the room code; a new one is
+// printed at start), --rendezvous URL (or a bare --rendezvous: the URL in rendezvous.url next to the executable)
+// registers the session's room on the Worker, waits for joins and punches toward every joining player
+// (`Shredborne --join CODE`) on the listening socket; STUN (--stun, default the two public servers) gives
 // the outside address, --candidates limits the kinds offered and --public adds a `given` one (a forwarded port).
 // On exit it deletes the room (2 s at most). Logs NAT:, Rendezvous: and Punch: lines (docs/verify.md).
 //
-// Starts the server from a session file (token, region, template; see sessions/*.session), loads its
+// Starts the server from a session file (region, template; see sessions/*.session), loads its
 // whole window and applies the template.
 //
 // Network (stage 5): --listen [PORT] (default 27015) takes clients over UDP (ENet) on --bind ADDR
-// (default every interface): game clients (`Shredborne --connect HOST[:PORT] --token HEX`) or other
+// (default every interface): game clients (`Shredborne --connect HOST[:PORT]`) or other
 // tools. The server then runs on the wall clock until --seconds S have passed, until every client
 // that joined has left (--exit-when-empty), or until Ctrl-C; every client that leaves is logged with
 // the server's opSeq and world hash at that moment (a client logs its own at exit: equal when it had
 // applied everything), and the server's last opSeq and hash are logged when it ends. A port that
-// cannot be opened ends it with exit code 2. The token is the session file's unless --token HEX
-// gives another or --new-token makes a random one (printed at start); a server that listens on more
-// than the loopback with the file's token warns loudly: the example session files are in the
-// repository, so their tokens keep nobody out.
+// cannot be opened ends it with exit code 2. There is no token (open-world.md "No token"): anyone who
+// reaches the UDP port can join, up to the session's max_clients.
 //
 // The fight ([wp-7], engine/docs/design/fight.md): a session file with `mode = deathmatch | felling` runs teams,
 // damage, respawns and one round; --fight makes every in-process bot fight (aim and cast at enemies),
@@ -158,10 +156,10 @@ namespace {
         std::signal(signal, SIG_DFL);
     }
 
-    /// A random session token (std::random_device: the kernel's generator on Linux).
-    net::Token NewToken() {
+    /// A random rendezvous room code (std::random_device: the kernel's generator on Linux).
+    net::RoomCode NewRoomCode() {
         std::random_device device;
-        net::Token t{};
+        net::RoomCode t{};
         for (size_t i = 0; i < t.size(); i += 4) {
             const uint32_t v = device();
             for (size_t k = 0; k < 4 && i + k < t.size(); ++k) t[i + k] = static_cast<uint8_t>(v >> (8 * k));
@@ -235,14 +233,14 @@ int main(int argc, char** argv) {
     }
     Log::Init();
     Log::Info("Build: {}", DescribeBuild());
-    // rendezvous.md [nat-R0]: --nat-probe, and --punch-test --token HEX (the pair test's server side);
+    // rendezvous.md [nat-R0]: --nat-probe, and --punch-test --room HEX (the pair test's server side);
     // no session is loaded for either.
     if (net::WantsNatTool(argc, argv)) return net::RunNatTool(argc, argv, net::PunchRole::Server);
     const std::optional<std::string> sessionPath = args.Get("--session");
     if (!sessionPath) {
-        std::fprintf(stderr, "usage: vortex_server --nat-probe | --punch-test --token HEX [--stun HOST:PORT] [--candidates KINDS] [--public A.B.C.D:PORT]\n");
+        std::fprintf(stderr, "usage: vortex_server --nat-probe | --punch-test --room HEX [--stun HOST:PORT] [--candidates KINDS] [--public A.B.C.D:PORT]\n");
         std::fprintf(stderr, "usage: vortex_server --session <file> [--listen [PORT]] [--bind ADDR] [--seconds S] [--exit-when-empty] "
-                             "[--token HEX | --new-token] [--ticks N] [--drill N] [--clients N] [--enet] [--join-step K] [--loss P] "
+                             "[--room HEX | --new-room] [--ticks N] [--drill N] [--clients N] [--enet] [--join-step K] [--loss P] "
                              "[--delay-ms D] [--jitter-ms J] "
                              "[--outage-ms A,B] [--threads T] [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-hold P] [--realtime] "
                              "[--hash-out <file>] [--drill-after N] [--drill-delay S] [--drill-sites K] [--drill-every T] "
@@ -257,19 +255,23 @@ int main(int argc, char** argv) {
         Log::Error("{}", error);
         return 2;
     }
-    // The token: the file's, or one given or made here (review of stage 5: the example files are
-    // checked in, so their tokens are public).
-    bool fileToken = true;
-    if (const std::optional<std::string> hex = args.Get("--token")) {
-        if (!net::ParseToken(*hex, session.token)) {
-            Log::Error("--token expects 32 hex digits: '{}'", *hex);
+    // [world-1] No token: a run that still gives one is told so instead of running open by surprise.
+    if (args.Has("--token") || args.Has("--new-token")) {
+        Log::Error("--token and --new-token are retired (open-world.md \"No token\"): anyone who reaches the port can join");
+        return 2;
+    }
+    // The rendezvous room code (rendezvous.md): --room HEX, or --new-room makes one (printed at start).
+    std::optional<net::RoomCode> room;
+    if (const std::optional<std::string> hex = args.Get("--room")) {
+        net::RoomCode code{};
+        if (!net::ParseRoomCode(*hex, code)) {
+            Log::Error("--room expects 32 hex digits: '{}'", *hex);
             return 2;
         }
-        fileToken = false;
-    } else if (args.Has("--new-token")) {
-        session.token = NewToken();
-        fileToken = false;
-        Log::Info("Server: new session token {} (players: --token {})", net::FormatToken(session.token), net::FormatToken(session.token));
+        room = code;
+    } else if (args.Has("--new-room")) {
+        room = NewRoomCode();
+        Log::Info("Server: new room code {} (players: --join {})", net::FormatRoomCode(*room), net::FormatRoomCode(*room));
     }
 
     // --listen [PORT]: a UDP port for clients from elsewhere (stage 5); --enet: the bots use UDP too.
@@ -282,8 +284,7 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    // --rendezvous [URL] (rendezvous.md [nat-R1]): the room on the Worker; needs --listen and a token that
-    // is not the session file's.
+    // --rendezvous [URL] (rendezvous.md [nat-R1]): the room on the Worker; needs --listen and a room code.
     const bool rendezvous = args.Has("--rendezvous");
     std::string rendezvousUrl;
     net::NatFlags natFlags;
@@ -292,8 +293,8 @@ int main(int argc, char** argv) {
             Log::Error("--rendezvous needs --listen PORT");
             return 2;
         }
-        if (fileToken) {
-            Log::Error("--rendezvous needs --token HEX or --new-token: the session file's token is in the repository");
+        if (!room) {
+            Log::Error("--rendezvous needs --room HEX or --new-room");
             return 2;
         }
         std::string why;
@@ -402,11 +403,9 @@ int main(int argc, char** argv) {
         }
         port = serverUdp->Port();
         Log::Info("Server: listening on UDP {}:{} (ENet){}", bind, port, udpLoss > 0.0 ? std::format(", dropping {:.1f} % of what it receives", udpLoss * 100.0) : "");
-        if (listen && fileToken && !IsLoopback(bind))
-            Log::Warn("Server: this server is reachable on {} with the token of {}. The example session files are in the repository: "
-                      "anyone with it can join and cast. Start it with --new-token (and give the printed token to the players), "
-                      "or put a fresh token into the file (`openssl rand -hex 16`), or --bind 127.0.0.1 for this machine only.",
-                      bind == "0.0.0.0" ? std::string("every interface") : bind, *sessionPath);
+        if (listen && !IsLoopback(bind))
+            Log::Info("Server: anyone who can reach UDP {}:{} can join (no token; at most {} players)",
+                      bind == "0.0.0.0" ? std::string("every interface") : bind, port, session.maxClients);
     }
     net::ITransport& serverBase = enet ? static_cast<net::ITransport&>(*serverUdp) : static_cast<net::ITransport&>(serverLoop);
     net::ImpairedTransport serverLink(serverBase, impairment, 0x5e7e7u, now);
@@ -446,7 +445,6 @@ int main(int argc, char** argv) {
         bot.loop = std::make_unique<net::LoopbackTransport>();
         net::BotSettings& bs = bot.settings;
         bs.id = i;
-        bs.client.token = session.token;
         bs.client.presentation = i == 0;   // the first client also makes particles and rubble, as a game would
         bs.client.windowChunks = clientWindow;
         // A land region: the bots share the server's baked map (one process; the same files bake to the same map
@@ -823,7 +821,7 @@ int main(int argc, char** argv) {
     if (rendezvous) {
         https = vortex::https::MakeCurlHttpsClient();
         std::random_device device;
-        net::RendezvousHostSettings hs{{rendezvousUrl, session.token, server.BuildHashValue(), net::kProtocolVersion},
+        net::RendezvousHostSettings hs{{rendezvousUrl, *room, server.BuildHashValue(), net::kProtocolVersion},
                                        net::ResolveStunServers(natFlags.stun),
                                        natFlags.kinds,
                                        natFlags.given,
@@ -834,7 +832,7 @@ int main(int argc, char** argv) {
     }
     lastWall = wallNow();
     if (openEnded) {
-        Log::Info("Server: waiting for clients ({}); {}", fileToken ? "token in " + *sessionPath : std::string("token given at start"),
+        Log::Info("Server: waiting for clients ({}); {}", *sessionPath,
                   seconds > 0.0 ? std::format("stops after {:.0f} s", seconds)
                                 : exitWhenEmpty ? std::string("stops when every client has left") : std::string("Ctrl-C stops it"));
         while (!g_Stop && !server.Failed()) {

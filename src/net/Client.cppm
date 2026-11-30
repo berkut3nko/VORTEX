@@ -28,7 +28,6 @@ import :sync;
 export namespace vortex::net {
 
     struct ClientSettings {
-        Token token{};
         /// Hello::buildHash to send; 0 = BuildHash of the default world materials (what
         /// sim::Simulation::Initialize registers). Attach checks the simulation against it.
         uint64_t buildHash = 0;

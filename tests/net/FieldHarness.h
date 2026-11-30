@@ -15,12 +15,6 @@ namespace {
     [[maybe_unused]] constexpr float kGroundMetres = kGround * 0.125f;
     [[maybe_unused]] constexpr int32_t kWindow = 12;                // the client's window, chunks (48 m)
 
-    [[maybe_unused]] net::Token TestToken() {
-        net::Token t{};
-        for (size_t i = 0; i < t.size(); ++i) t[i] = static_cast<uint8_t>(0x63 + i * 5);
-        return t;
-    }
-
     [[maybe_unused]] voxel::WorldMaterials DefaultIds() {
         voxel::MaterialLibrary scratch;
         return voxel::RegisterDefaultWorldMaterials(scratch);
@@ -51,7 +45,6 @@ namespace {
 
     [[maybe_unused]] net::ServerSettings Settings(const sim::RegionDesc& region = WideRegion()) {
         net::ServerSettings s;
-        s.session.token = TestToken();
         s.session.region = region;
         s.session.packHidden = false;
         s.simulation.jobThreads = 2;
@@ -101,7 +94,6 @@ namespace {
         Bot& AddBot(std::function<sim::PlayerInput(Bot&)> controls, net::ClientSettings cs = {}) {
             auto bot = std::make_unique<Bot>();
             bot->link = std::make_unique<net::ImpairedTransport>(bot->loop, impairment, 900 + 7919 * seed + bots.size(), [this] { return clock; });
-            cs.token = TestToken();
             if (cs.windowChunks == 0) cs.windowChunks = kWindow;
             bot->client = std::make_unique<net::Client>(cs, *bot->link);
             bot->controls = std::move(controls);

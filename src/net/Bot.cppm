@@ -34,7 +34,7 @@ export namespace vortex::net {
     struct BotSettings {
         uint32_t id = 0;                  ///< its number in the logs ("Client N", "bot N")
         uint64_t seed = 0;                ///< the pilot's seed; 0 = 0xb07 + id
-        /// Token, presentation, window (windowChunks > 0: the game's store and headroom), generator wrap.
+        /// Presentation, window (windowChunks > 0: the game's store and headroom), generator wrap.
         ClientSettings client;
         PilotSettings pilot;
         bool walkAcross = false;          ///< waypoints from the play bounds' -x edge to +x along the middle z and back (set at the Welcome)

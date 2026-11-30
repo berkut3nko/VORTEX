@@ -1135,7 +1135,7 @@ the tests. The wire values (message types, event kinds, refusals, enums) and
 * **Server.** `net::Server` owns one `sim::Simulation` built with `sim::ServerConfig` and the
   region's world. `Start` loads the region window and cooks the spawn's colliders as a permanent
   focus, so a join cooks none on its tick `[net-8]`. A tick: receive (handshake: `Hello` with
-  protocol version, `net::BuildHash` and token -> `Welcome` with the join point `joinOpSeq`, or
+  protocol version and `net::BuildHash` -> `Welcome` with the join point `joinOpSeq`, or
   `Refuse`; a joined client's inputs, `WindowUpdate` / `ChunkRequest` / `ModelRequest`) ->
   streaming -> every player steps (`sim::StepPlayer`, slot order) -> queued casts within the cast
   work budget (`sim::CastWorkOf`, `sim::kCastWorkPerTick`) and the event byte budget -> physics ->
@@ -1244,7 +1244,7 @@ the tests. The wire values (message types, event kinds, refusals, enums) and
   only moves forward (`ServerTime`). Driven per tick by `TicksDue` + `RunTick` (tests, bots); the engine takes its
   ticks from `TicksDue(seconds, 8)` through `Engine::SetTickSource` (the clock keeps what is over 8 for the next
   frames).
-* **The game as a client** `[net-5]`. `Shredborne --connect HOST[:PORT] --token HEX` (`src/Session.cpp` of the
+* **The game as a client** `[net-5]`. `Shredborne --connect HOST[:PORT]` (`src/Session.cpp` of the
   game): handshake, then an `Engine` built from `EngineConfig::simulation` = `Client::MakeSimulationConfig(base,
   12288)` (the store capped at the GPU buffer's size; `Attach` refuses a region that does not leave
   `ClientSettings::minFreeStoreSlots` free) and `windowFollowsCamera` only where the region is wider than the window

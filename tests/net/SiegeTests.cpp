@@ -23,12 +23,6 @@ import vortex.net;
 using namespace vortex;
 
 namespace {
-    net::Token SiegeToken() {
-        net::Token t{};
-        for (size_t i = 0; i < t.size(); ++i) t[i] = static_cast<uint8_t>(0x5a + i * 3);
-        return t;
-    }
-
     /// HollowkeepTests.cpp's map: a plain (the starter region) with a mountain knoll on it, a ridge to the west, the sea
     /// to the south. The bake puts the castle on the knoll.
     voxel::LandSource KnollMap() {
@@ -116,7 +110,6 @@ namespace {
 
     net::ServerSettings SiegeSettings(const Castle& c) {
         net::ServerSettings s;
-        s.session.token = SiegeToken();
         s.session.region = c.region;
         s.session.packHidden = false;
         s.session.fight = SiegeRules(c);
@@ -144,7 +137,6 @@ namespace {
         Bot& AddBot() {
             auto bot = std::make_unique<Bot>();
             net::ClientSettings cs;
-            cs.token = SiegeToken();
             const std::shared_ptr<const voxel::LandMap> map = KnollCastle().map;
             cs.landMap = [map] { return map; };
             bot->client = std::make_unique<net::Client>(cs, bot->loop);

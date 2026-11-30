@@ -43,12 +43,6 @@ namespace {
     constexpr float kVoxel = 0.125f;
     constexpr uint16_t kStrong = 1600;       // 100 hardness: everything but bedrock
 
-    net::Token ArenaToken() {
-        net::Token t{};
-        for (size_t i = 0; i < t.size(); ++i) t[i] = static_cast<uint8_t>(0x6a + i * 5);
-        return t;
-    }
-
     voxel::WorldMaterials ArenaIds() {
         voxel::MaterialLibrary scratch;
         return voxel::RegisterDefaultWorldMaterials(scratch);
@@ -71,7 +65,6 @@ namespace {
 
     net::ServerSettings ArenaSettings() {
         net::ServerSettings s;
-        s.session.token = ArenaToken();
         s.session.region = ArenaRegion();
         s.session.packHidden = false;
         s.simulation.jobThreads = 2;
@@ -124,7 +117,6 @@ namespace {
             auto bot = std::make_unique<Bot>();
             bot->link = std::make_unique<net::ImpairedTransport>(bot->loop, impairment, 900 + bots.size(), [this] { return clock; });
             net::ClientSettings cs;
-            cs.token = ArenaToken();
             cs.presentation = presentation;
             bot->presentation = presentation;
             bot->client = std::make_unique<net::Client>(cs, *bot->link);

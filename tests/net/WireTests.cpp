@@ -306,7 +306,6 @@ TEST(Wire, RegionRoundTripsBitForBit) {
 TEST(Wire, MessagesRoundTripAndRefuseTrailingOrMissingBytes) {
     net::Hello hello;
     hello.buildHash = 0x1234567890abcdefull;
-    for (size_t i = 0; i < hello.token.size(); ++i) hello.token[i] = static_cast<uint8_t>(i * 17);
     net::Welcome welcome;
     welcome.slot = 3;
     welcome.tick = 999;
@@ -328,7 +327,6 @@ TEST(Wire, MessagesRoundTripAndRefuseTrailingOrMissingBytes) {
         const std::vector<uint8_t> bytes = net::Encode(hello);
         ASSERT_TRUE(net::Decode(bytes, h));
         EXPECT_EQ(h.buildHash, hello.buildHash);
-        EXPECT_EQ(h.token, hello.token);
         EXPECT_EQ(h.protocolVersion, net::kProtocolVersion);
         std::vector<uint8_t> longer = bytes;
         longer.push_back(0);
@@ -457,8 +455,8 @@ TEST(Wire, MessagesRoundTripAndRefuseTrailingOrMissingBytes) {
         EXPECT_EQ(sback.inputMargin, net::kNoInputMargin);
 
         net::Refuse refuse;
-        ASSERT_TRUE(net::Decode(net::Encode(net::Refuse{net::RefuseReason::Token}), refuse));
-        EXPECT_EQ(refuse.reason, net::RefuseReason::Token);
+        ASSERT_TRUE(net::Decode(net::Encode(net::Refuse{net::RefuseReason::Full}), refuse));
+        EXPECT_EQ(refuse.reason, net::RefuseReason::Full);
     }
 }
 
@@ -713,7 +711,7 @@ TEST(Wire, CheckAndTerrainMessagesRoundTripAtTheirSizes) {
         longer.push_back(0);
         return !net::Decode(shorter, decoded) && !net::Decode(longer, decoded);
     };
-    EXPECT_EQ(net::kProtocolVersion, 17u);   // the status HUD: burnTicks, Leaping and Burning bits, Attune retired
+    EXPECT_EQ(net::kProtocolVersion, 18u);   // [world-1]: no token in Hello, RefuseReason 3 retired
 
     // [wp-7] The fight's messages round-trip and refuse a byte too few or too many (FightWire.* for the values).
     {

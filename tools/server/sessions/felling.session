@@ -1,8 +1,5 @@
 # [wp-7] The Felling duel on the playground (docs/design/fight.md "Rules"): each team has a tower; releasing the enemy's crown wins at once.
 #   vortex_server --session felling.session --clients 2 --ticks 600
-# A public test token, published with the engine and used by tests and gates; the live server never uses it
-# (the game's tools/install-live.sh starts it with --new-token).
-token = 7a3f19c2e4b80d5661a2c3e4f5061728
 template = playground
 seed = 1337
 play_min = -12 -12

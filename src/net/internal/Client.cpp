@@ -203,7 +203,6 @@ namespace vortex::net {
                         server = e.peer;
                         Hello hello;
                         hello.buildHash = buildHash;
-                        hello.token = settings.token;
                         transport.Send(server, Channel::Events, Encode(hello));
                         state = ClientState::Joining;
                     }

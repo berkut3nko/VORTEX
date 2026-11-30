@@ -36,12 +36,6 @@ namespace {
     constexpr int kGround = 96;              // flat ground: voxels y < 96 (12 m at 0.125 m)
     constexpr uint32_t kStepTicks = 6;
 
-    net::Token TestToken() {
-        net::Token t{};
-        for (size_t i = 0; i < t.size(); ++i) t[i] = static_cast<uint8_t>(0x30 + i * 7);
-        return t;
-    }
-
     voxel::WorldMaterials DefaultIds() {
         voxel::MaterialLibrary scratch;
         return voxel::RegisterDefaultWorldMaterials(scratch);
@@ -64,7 +58,6 @@ namespace {
 
     net::ServerSettings Settings(const sim::RegionDesc& region, unsigned jobThreads = 2) {
         net::ServerSettings s;
-        s.session.token = TestToken();
         s.session.region = region;
         s.session.packHidden = false;
         s.simulation.jobThreads = jobThreads;
@@ -95,7 +88,6 @@ namespace {
         }
 
         Bot& AddClient(net::ClientSettings settings = {}, bool connect = true) {
-            if (settings.token == net::Token{}) settings.token = TestToken();
             auto bot = std::make_unique<Bot>();
             bot->link = std::make_unique<net::ImpairedTransport>(bot->loop, impairment, 1000 + bots.size(), [this] { return clock; });
             bot->client = std::make_unique<net::Client>(settings, *bot->link);
@@ -177,7 +169,6 @@ namespace {
 
 TEST(SessionFile, RoundTripsAndNamesItsErrors) {
     net::SessionConfig config;
-    config.token = TestToken();
     config.region = DrillRegion();
     config.region.heightRange = {-48.0f, 128.0f};
     config.maxClients = 10;
@@ -187,7 +178,7 @@ TEST(SessionFile, RoundTripsAndNamesItsErrors) {
     net::SessionConfig back;
     std::string error;
     ASSERT_TRUE(net::ParseSession(text, back, error)) << error << "\n" << text;
-    EXPECT_EQ(back.token, config.token);
+    EXPECT_EQ(text.find("token"), std::string::npos) << text;
     sim::RegionDesc a = back.region, b = config.region;
     a.terrain.materials = b.terrain.materials = {};  // not part of the file (the server's own ids)
     EXPECT_TRUE(a == b);
@@ -195,8 +186,9 @@ TEST(SessionFile, RoundTripsAndNamesItsErrors) {
     EXPECT_FALSE(back.packHidden);
     EXPECT_TRUE(back.mechanisms);
 
-    EXPECT_FALSE(net::ParseSession("seed = 1\n", back, error));
-    EXPECT_NE(error.find("token"), std::string::npos);
+    // [world-1] No token: the file above has none and parses; a stale token line is refused with the reason.
+    EXPECT_FALSE(net::ParseSession(text + "token = 7a3f19c2e4b80d5661a2c3e4f5061728\n", back, error));
+    EXPECT_NE(error.find("'token' is retired"), std::string::npos) << error;
     EXPECT_FALSE(net::ParseSession(text + "colour = blue\n", back, error));
     EXPECT_NE(error.find("unknown key 'colour'"), std::string::npos);
     EXPECT_FALSE(net::ParseSession(text + "play_max = 3\n", back, error));
@@ -208,7 +200,6 @@ TEST(SessionFile, RoundTripsAndNamesItsErrors) {
     EXPECT_NE(error.find("voxel size is not 0.125 m"), std::string::npos) << error;
     EXPECT_TRUE(net::ParseSession(text + "voxel_size = 0.125\n", back, error)) << error;
     EXPECT_FALSE(net::ParseSession(text + "height = 0 900\n", back, error));     // 225 rows at 4 m
-    EXPECT_FALSE(net::ParseSession("token = 00112233\n", back, error));
 
     // The example sessions of vortex_server parse.
     for (const char* name : {"drill", "arena250", "playground", "duel", "felling", "fight10"}) {
@@ -221,7 +212,6 @@ TEST(SessionFile, RoundTripsAndNamesItsErrors) {
 // every refusal names its key.
 TEST(SessionFile, FightKeysRoundTrip) {
     net::SessionConfig config;
-    config.token = TestToken();
     config.region = DrillRegion();
     sim::FightRules& f = config.fight;
     f = sim::FightRules{};
@@ -390,30 +380,24 @@ TEST(SessionFile, ProbeChunksFindAGeneratorThatDiffers) {
 
 // --- handshake, window, template ------------------------------------------------------------------
 
-TEST(Session, HandshakeRefusesAWrongTokenBuildOrSlot) {
+TEST(Session, HandshakeRefusesAnotherBuildOrAFullSession) {
     net::ServerSettings settings = Settings(DrillRegion());
     settings.session.maxClients = 1;
     Session s(settings);
     ASSERT_TRUE(s.started);
     Session::Bot& good = s.AddClient();
-    net::ClientSettings wrongToken;
-    wrongToken.token = TestToken();
-    wrongToken.token[3] ^= 1;
-    Session::Bot& badToken = s.AddClient(wrongToken);
     net::ClientSettings otherBuild;
     otherBuild.buildHash = 0x1234;
     Session::Bot& badBuild = s.AddClient(otherBuild);
     for (int i = 0; i < 10; ++i) s.Tick();
     EXPECT_EQ(good.client->State(), net::ClientState::Playing);
-    EXPECT_EQ(badToken.client->State(), net::ClientState::Refused);
-    EXPECT_EQ(badToken.client->RefusalReason(), net::RefuseReason::Token);
     EXPECT_EQ(badBuild.client->State(), net::ClientState::Refused);
     EXPECT_EQ(badBuild.client->RefusalReason(), net::RefuseReason::Build);
     Session::Bot& full = s.AddClient();
     for (int i = 0; i < 10; ++i) s.Tick();
     EXPECT_EQ(full.client->RefusalReason(), net::RefuseReason::Full);
     EXPECT_EQ(s.server.ClientCount(), 1u);
-    EXPECT_EQ(s.server.Stats().clientsRefused, 3u);
+    EXPECT_EQ(s.server.Stats().clientsRefused, 2u);
 }
 
 TEST(Session, ClientBuildsItsWorldFromWelcomeAndRefusesAnyOther) {
@@ -582,7 +566,6 @@ TEST(Session, AFailedClientLeavesAndFreesItsSlot) {
     net::LoopbackTransport loop;
     Corrupting link(loop);
     net::ClientSettings cs;
-    cs.token = TestToken();
     net::Client client(cs, link);
     net::LoopbackTransport::Connect(s.serverLoop, loop);
     sim::SimulationConfig base;
@@ -627,9 +610,7 @@ TEST(Session, PeersThatNeverJoinAreDisconnected) {
     (void)silentServer;
     const net::PeerId deafServer = net::LoopbackTransport::Connect(deaf, s.serverLoop);
     net::Hello wrong;
-    wrong.token = TestToken();
-    wrong.token[0] ^= 0xff;
-    wrong.buildHash = s.server.BuildHashValue();
+    wrong.buildHash = s.server.BuildHashValue() ^ 1;
     deaf.Send(deafServer, net::Channel::Events, net::Encode(wrong));
     auto disconnected = [](net::LoopbackTransport& end) {
         net::TransportEvent e;
@@ -1315,6 +1296,28 @@ namespace {
     };
 }
 
+// [world-1] open-world.md "No token": the Hello of an older client (protocol 17, with its 16 token bytes) is refused
+// Protocol, not Malformed, so its player reads "another protocol version"; the new Hello is 11 bytes.
+TEST(Session, AnOlderHelloWithATokenIsRefusedProtocol) {
+    Session s(Settings(DrillRegion()));
+    ASSERT_TRUE(s.started);
+    EXPECT_EQ(net::Encode(net::Hello{net::kProtocolVersion, s.server.BuildHashValue()}).size(), 11u);
+    RawPeer old;
+    net::LoopbackTransport::Connect(s.serverLoop, old.loop);
+    old.Poll();
+    std::vector<uint8_t> hello = net::Encode(net::Hello{17, s.server.BuildHashValue()});
+    hello.insert(hello.end(), 16, 0x7a);
+    ASSERT_EQ(net::PeekHelloProtocol(hello), std::optional<uint16_t>(17));
+    old.Send(hello);
+    for (int i = 0; i < 3; ++i) {
+        s.Tick();
+        old.Poll();
+    }
+    const std::vector<net::Refuse> refusals = old.Take<net::Refuse>(net::MessageType::Refuse);
+    ASSERT_EQ(refusals.size(), 1u);
+    EXPECT_EQ(refusals[0].reason, net::RefuseReason::Protocol);
+}
+
 // Review of stage 7a: a bulk message larger than the pacer's window went only when nothing at all was
 // in flight to the peer, so live events every tick (a fight) held it - and the joiner's whole bulk
 // queue behind it - for as long as they flowed. Now it waits only for the peer's bulk in flight.
@@ -1445,7 +1448,7 @@ TEST(Session, HostileOrOutOfOrderSyncMessagesAreIgnoredOrEndThePeer) {
     RawPeer raw;
     net::LoopbackTransport::Connect(s.serverLoop, raw.loop);
     raw.Poll();
-    raw.Send(net::Encode(net::Hello{net::kProtocolVersion, s.server.BuildHashValue(), TestToken()}));
+    raw.Send(net::Encode(net::Hello{net::kProtocolVersion, s.server.BuildHashValue()}));
     auto run = [&](int ticks) {
         for (int i = 0; i < ticks; ++i) {
             s.Tick();
@@ -1491,7 +1494,7 @@ TEST(Session, HostileOrOutOfOrderSyncMessagesAreIgnoredOrEndThePeer) {
     RawPeer rows;
     net::LoopbackTransport::Connect(s.serverLoop, rows.loop);
     rows.Poll();
-    rows.Send(net::Encode(net::Hello{net::kProtocolVersion, s.server.BuildHashValue(), TestToken()}));
+    rows.Send(net::Encode(net::Hello{net::kProtocolVersion, s.server.BuildHashValue()}));
     for (int i = 0; i < 2; ++i) {
         s.Tick();
         rows.Poll();
@@ -1509,7 +1512,7 @@ TEST(Session, HostileOrOutOfOrderSyncMessagesAreIgnoredOrEndThePeer) {
     auto join = [&](RawPeer& peer) {
         net::LoopbackTransport::Connect(s.serverLoop, peer.loop);
         peer.Poll();
-        peer.Send(net::Encode(net::Hello{net::kProtocolVersion, s.server.BuildHashValue(), TestToken()}));
+        peer.Send(net::Encode(net::Hello{net::kProtocolVersion, s.server.BuildHashValue()}));
         for (int i = 0; i < 2; ++i) {
             s.Tick();
             peer.Poll();
@@ -1568,7 +1571,7 @@ TEST(Session, HostileOrOutOfOrderSyncMessagesAreIgnoredOrEndThePeer) {
     RawPeer terrain;
     net::LoopbackTransport::Connect(s.serverLoop, terrain.loop);
     terrain.Poll();
-    terrain.Send(net::Encode(net::Hello{net::kProtocolVersion, s.server.BuildHashValue(), TestToken()}));
+    terrain.Send(net::Encode(net::Hello{net::kProtocolVersion, s.server.BuildHashValue()}));
     for (int i = 0; i < 2; ++i) {
         s.Tick();
         terrain.Poll();
@@ -1831,7 +1834,6 @@ TEST(LandSession, TheReasonNamesTheFilesOrTheBake) {
 TEST(LandSession, TheLandHashesTravelInTheWelcomeAndTheSessionFile) {
     const sim::RegionDesc region = LandRegion(Bake(SmallIsland()));
     net::SessionConfig config;
-    config.token = TestToken();
     config.region = region;
     config.landMap = "assets/world";
     net::SessionConfig back;

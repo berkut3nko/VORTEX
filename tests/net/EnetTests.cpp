@@ -314,12 +314,6 @@ TEST(Enet, AListeningTransportRefusesLargeMessagesButSendsThem) {
 namespace {
     constexpr int kGround = 96;   // flat ground at 12 m (0.125 m voxels)
 
-    net::Token SessionToken() {
-        net::Token t{};
-        for (size_t i = 0; i < t.size(); ++i) t[i] = static_cast<uint8_t>(0x23 + i * 5);
-        return t;
-    }
-
     sim::RegionDesc UdpRegion() {
         voxel::MaterialLibrary scratch;
         sim::RegionDesc r;
@@ -354,7 +348,6 @@ namespace {
 // server's (equal WorldHash at the same opSeq) and the prediction needed few corrections.
 TEST(EnetSession, TwoPlayersWalkCastAndAgreeOverUdpWithLoss) {
     net::ServerSettings settings;
-    settings.session.token = SessionToken();
     settings.session.region = UdpRegion();
     settings.session.packHidden = false;
     settings.simulation = SmallSimulation();
@@ -386,7 +379,6 @@ TEST(EnetSession, TwoPlayersWalkCastAndAgreeOverUdpWithLoss) {
         players[i].transport = net::EnetTransport::Connect("127.0.0.1", listen->Port(), ns, &error);
         ASSERT_TRUE(players[i].transport) << error;
         net::ClientSettings cs;
-        cs.token = SessionToken();
         cs.presentation = i == 0;
         players[i].client = std::make_unique<net::Client>(cs, *players[i].transport);
         players[i].pilot = std::make_unique<net::BotPilot>(server.Region(), 0x5eedu + i, pilotSettings);

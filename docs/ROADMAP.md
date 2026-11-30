@@ -14,6 +14,19 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **No token, and a start without flags: built, not reviewed** (2026-11-30; [design/open-world.md](design/open-world.md)
+  [world-1], the owner's request). Protocol 18: `Hello` is `{protocolVersion, buildHash}` (11 B); `RefuseReason` 3
+  retired; the server reads the protocol first, so an older client is refused `Protocol`
+  (`Session.AnOlderHelloWithATokenIsRefusedProtocol`). The session files, `--token`, `--new-token` and the tools lost
+  the token; the rendezvous keeps its 16 bytes as the room code (`--room HEX` / `--new-room`, `--join CODE`). A
+  windowed start with no session flag tries `server.cfg` next to the executable (default
+  `stallion-macau.tun.ply.gg:16487`) for 3 s and plays offline with a HUD line that names the reason; `--offline`
+  skips the try, `--try-connect` forces it. The friends' zip carries `server.cfg`; `join.bat` needs no token. Gate G25
+  (quick): a try where nothing listens plays offline after 3.0 s (m, this PC); a try against a local server played
+  online (answered in 0.07 s, hashes equal). Not run: `verify.sh full --ci`, the soak; the windowed double-click
+  (owner check 35). The live server on `main` is protocol 16: this build plays offline against it ("Server runs
+  another build") until `llm-tasks` is released with a server reinstall. [world-2] .. [world-4] (the world mode, zone
+  merge and split, parties) are designed, not started.
 - **One voxel size: 0.125 m** (the owner, 2026-11-30). The game refuses `--voxel-size` (exit 2); `sim::IsValid` refuses a
   session file or a `Welcome` at another size; the shipped session files lose their `voxel_size` lines (the default);
   `vortex_land --bench` lost its `--voxel-size`; gate G6 and G23's 0.1 / 0.15 m runs are gone. The engine keeps the
@@ -229,9 +242,9 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 - **Owner: [wp-4]'s windowed checks** (owner checks 18 and 19, [owner checks](../../docs/owner-checks.md)): the three
   present modes with their `Swapchain:` and `Perf:` lines, the settings page with a real mouse, and the look of the
   0.5 / 0.6 render-scale pair (perf.md "Open questions" 2).
-- **[nat-R1] built, not reviewed** (2026-11-23): a tester types `Shredborne --join <token>` (with `rendezvous.url`
+- **[nat-R1] built, not reviewed** (2026-11-23): a tester types `Shredborne --join <room code>` (with `rendezvous.url`
   beside the game, or `--rendezvous URL`) and plays on the owner's home server, with no address and no port: the
-  server (`vortex_server --listen PORT --token HEX --rendezvous`) registers its room on the rendezvous Worker
+  server (`vortex_server --listen PORT --room HEX --rendezvous`) registers its room on the rendezvous Worker
   (`engine/tools/rendezvous/worker.mjs` over D1), both sides learn their outside address by STUN and punch through
   their NATs, and ENet connects over the proven address. Tested locally: the Worker under Node over `node:sqlite`
   (`Tools.RendezvousWorker`), the Worker's client over a fake HTTPS client (`Rendezvous.*`), and gate G20 (three NAT
@@ -450,7 +463,7 @@ Engine backlog (no order):
   hole, E drops a crate, Esc opens the pause menu; F1 editor, F3 debug overlay. Terrain, crates and the plaza's
   buildings break; a tower falls on the shot that cuts it free, or when its neck is too thin for its weight. 0.125 m
   voxels, 92 m view radius.
-- **Sessions** (`vortex_server` + `Shredborne --connect HOST[:PORT] --token HEX`): players walk together and see each
+- **Sessions** (`vortex_server` + `Shredborne --connect HOST[:PORT]`; no token since [world-1]): players walk together and see each
   other (gold-torso figures); every hole is the server's, one round trip after the click; crates and large pieces
   are shared server bodies, small rubble is each client's own. Regions: `playground.session` (96 m) and
   `arena250.session` (250 m, bare terrain). Played by the owner over a LAN, Linux host and Windows client, on
@@ -469,7 +482,7 @@ never been measured.
 
 ## State
 
-Tests: **1221** in ctest: 1213 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1222** in ctest: 1214 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

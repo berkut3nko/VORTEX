@@ -23,9 +23,9 @@ import :enet;
 
 export namespace vortex::net {
 
-    /// @brief 32 lower-case hex digits of RoomKey(token) / HostKey(token); 16 of a build hash.
-    std::string RoomHex(const Token& token);
-    std::string HostKeyHex(const Token& token);
+    /// @brief 32 lower-case hex digits of RoomKey(code) / HostKey(code); 16 of a build hash.
+    std::string RoomHex(const RoomCode& code);
+    std::string HostKeyHex(const RoomCode& code);
     std::string BuildHex(uint64_t buildHash);
     /// @brief "https://..." or "http://127.0.0.1:PORT" / "http://localhost:PORT"; no trailing '/', no white
     /// space, at most 200 characters.
@@ -35,7 +35,7 @@ export namespace vortex::net {
 
     struct RendezvousSettings {
         std::string url;                       ///< ValidRendezvousUrl
-        Token token{};
+        RoomCode room{};
         uint64_t buildHash = 0;                ///< net::BuildHash / Server::BuildHashValue
         uint16_t protocol = kProtocolVersion;
     };
@@ -83,7 +83,7 @@ export namespace vortex::net {
     };
 
     enum class JoinFailure : uint8_t { None, NoRoom, AnotherBuild, IpMismatch, NonceUsed, TooManyJoins, Network, BadReply };
-    /// @brief The client's words: "no server has this room (is it running with --rendezvous, and is the token
+    /// @brief The client's words: "no server has this room (is it running with --rendezvous, and is the room code
     /// right?)", "the server runs another build", "the Worker saw another outside address than STUN (a VPN?)",
     /// "the rendezvous refused the join's nonce", "too many joins to this room in a minute", "the rendezvous
     /// cannot be reached", "the rendezvous answered something unexpected"; None: "none".

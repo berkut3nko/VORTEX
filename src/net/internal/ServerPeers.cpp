@@ -315,11 +315,11 @@ namespace vortex::net {
     }
 
     void Server::Impl::OnHello(PeerId peer, Peer& p, std::span<const uint8_t> bytes) {
+        const std::optional<uint16_t> version = PeekHelloProtocol(bytes);
+        if (version && *version != kProtocolVersion) return Refuse(peer, p, RefuseReason::Protocol);
         Hello hello;
         if (!Decode(bytes, hello)) return Refuse(peer, p, RefuseReason::Malformed);
-        if (hello.protocolVersion != kProtocolVersion) return Refuse(peer, p, RefuseReason::Protocol);
         if (hello.buildHash != buildHash) return Refuse(peer, p, RefuseReason::Build);
-        if (hello.token != settings.session.token) return Refuse(peer, p, RefuseReason::Token);
         uint32_t joined = 0;
         std::vector<bool> used(256, false);
         for (const auto& [id, other] : peers)

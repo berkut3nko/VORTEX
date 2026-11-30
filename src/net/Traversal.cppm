@@ -58,10 +58,10 @@ export namespace vortex::net {
     // --- Keys --------------------------------------------------------------------------------------
 
     using Key16 = std::array<uint8_t, 16>;
-    /// @brief The room key: SHA-256("vortex-room-v1" || the token's 16 bytes), first 16 bytes.
-    Key16 RoomKey(const Token& token);
-    /// @brief The host key: HMAC-SHA256(token bytes, "vortex-host-v1"), first 16 bytes.
-    Key16 HostKey(const Token& token);
+    /// @brief The room key: SHA-256("vortex-room-v1" || the room code's 16 bytes), first 16 bytes.
+    Key16 RoomKey(const RoomCode& code);
+    /// @brief The host key: HMAC-SHA256(room code bytes, "vortex-host-v1"), first 16 bytes.
+    Key16 HostKey(const RoomCode& code);
 
     // --- The punch datagram (rendezvous.md "Punch datagram") ----------------------------------------
 
@@ -82,9 +82,9 @@ export namespace vortex::net {
 
     /// @brief The first 8 bytes of SHA-256 over the client's candidate string, as posted (pasted).
     Tag8 CandHash(std::string_view clientCandidates);
-    Tag8 RoomTag(const Token& token);
-    /// @brief HMAC-SHA256(token, "vxpn1" || bytes 4-30 || candHash), first 8 bytes.
-    Tag8 PunchProof(const Token& token, const Punch& p, const Tag8& candHash);
+    Tag8 RoomTag(const RoomCode& code);
+    /// @brief HMAC-SHA256(room code, "vxpn1" || bytes 4-30 || candHash), first 8 bytes.
+    Tag8 PunchProof(const RoomCode& code, const Punch& p, const Tag8& candHash);
     std::array<uint8_t, kPunchBytes> EncodePunch(const Punch& p);
     /// @brief 39 bytes, the magic and version 1, a known kind and sender; the proof is not checked.
     bool DecodePunch(std::span<const uint8_t> bytes, Punch& out);
@@ -127,7 +127,7 @@ export namespace vortex::net {
 
     /// @brief What a client's join starts from: the Worker's reply (R1) or a pasted line (R0).
     struct ClientJoinSetup {
-        Token token{};
+        RoomCode room{};
         uint64_t nonce = 0;               ///< this join's client nonce (fresh, non-zero)
         std::string candidates;           ///< this client's candidate string as posted: candHash covers it
         std::vector<Candidate> server;    ///< the server's candidates
@@ -217,7 +217,7 @@ export namespace vortex::net {
      */
     class ServerTraversal {
     public:
-        ServerTraversal(const Token& token, std::vector<LocalInterface> subnets, TraversalLimits limits, uint64_t seed);
+        ServerTraversal(const RoomCode& code, std::vector<LocalInterface> subnets, TraversalLimits limits, uint64_t seed);
         AddJoinResult AddJoin(const ServerJoin& join, double now);
         bool OnDatagram(const Datagram& in, double now);
         void Update(double now, std::vector<Datagram>& out);
@@ -253,7 +253,7 @@ export namespace vortex::net {
         bool Send(Join& j, Endpoint to, PunchKind kind, std::vector<Datagram>& out);
         static Target* Find(Join& j, Endpoint e);
 
-        Token m_Token{};
+        RoomCode m_Code{};
         Tag8 m_Room{};
         std::vector<LocalInterface> m_Subnets;
         TraversalLimits m_Limits;
@@ -274,7 +274,7 @@ export namespace vortex::net {
     /// @brief How one side of the pair test is set up (rendezvous.md "R0's pair test").
     struct PunchTestSettings {
         PunchRole role = PunchRole::Client;
-        Token token{};
+        RoomCode room{};
         std::vector<Endpoint> stunServers;
         std::vector<LocalInterface> interfaces;   ///< lan candidates and, on the server, its subnets
         uint16_t port = 0;                        ///< this side's UDP port (lan candidates use it)
@@ -304,7 +304,7 @@ export namespace vortex::net {
         bool OnDatagram(const Datagram& in, double now);
         void Update(double now, std::vector<Datagram>& out);
         /// @brief The other program's line (any text containing it). false and `error` for a line of
-        /// this role, of another token, malformed, or a second paste.
+        /// this role, of another room code, malformed, or a second paste.
         bool Paste(std::string_view text, double now, std::string& error);
 
         Phase CurrentPhase() const { return m_Phase; }

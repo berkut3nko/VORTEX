@@ -162,7 +162,7 @@ TEST(Mechanisms, WireSizes) {
 TEST(Mechanisms, SnapshotCarriesTheUseResultAndTheHoldPitch) {
     EXPECT_EQ(net::kSnapshotOwnerBytes, 63u) << "[wp-7]'s 39 + lastUseTick 4 + useResult 1 + [mag-8]'s magic state 19";
     EXPECT_EQ(net::kSnapshotPlayerBytes, 19u) << "[wp-7]'s 17 + holdPitch 1 + [mag-2]'s statusBits 1";
-    EXPECT_EQ(net::kProtocolVersion, 17u);   // the status HUD
+    EXPECT_EQ(net::kProtocolVersion, 18u);   // [world-1]: no token
 
     net::Snapshot s;
     s.tick = 10;
@@ -208,12 +208,6 @@ namespace {
     constexpr int kYardGround = 96;               // flat ground: voxels y < 96 (12 m at 0.125 m)
     constexpr float kYardVoxel = 0.125f;
 
-    net::Token YardToken() {
-        net::Token t{};
-        for (size_t i = 0; i < t.size(); ++i) t[i] = static_cast<uint8_t>(0x51 + i * 3);
-        return t;
-    }
-
     voxel::WorldMaterials YardIds() {
         voxel::MaterialLibrary scratch;
         return voxel::RegisterDefaultWorldMaterials(scratch);
@@ -236,7 +230,6 @@ namespace {
     /// The yard (a playground with `mechanisms = 1`), or the empty template for the holding tests.
     net::ServerSettings YardSettings(bool yard) {
         net::ServerSettings s;
-        s.session.token = YardToken();
         s.session.region = YardRegion(yard ? sim::RegionTemplateId::Playground : sim::RegionTemplateId::Empty);
         s.session.packHidden = false;
         s.session.mechanisms = yard;
@@ -324,7 +317,7 @@ namespace {
             YardPeer& p = *peers.back();
             net::LoopbackTransport::Connect(serverLoop, p.loop);
             p.Poll();
-            p.Send(net::Channel::Events, net::Encode(net::Hello{net::kProtocolVersion, server.BuildHashValue(), YardToken()}));
+            p.Send(net::Channel::Events, net::Encode(net::Hello{net::kProtocolVersion, server.BuildHashValue()}));
             for (int i = 0; i < 10 && !p.welcomed; ++i) Tick();
             EXPECT_TRUE(p.welcomed);
             return p;
@@ -857,7 +850,6 @@ namespace {
             auto bot = std::make_unique<Bot>();
             bot->link = std::make_unique<net::ImpairedTransport>(bot->loop, impairment, 700 + bots.size(), [this] { return clock; });
             net::ClientSettings cs;
-            cs.token = YardToken();
             cs.testDropEntityEvent = std::move(drop);
             bot->client = std::make_unique<net::Client>(cs, *bot->link);
             bot->peer = net::LoopbackTransport::Connect(serverLoop, bot->loop);

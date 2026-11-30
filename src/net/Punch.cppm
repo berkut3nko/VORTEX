@@ -40,7 +40,7 @@ export namespace vortex::net {
      * @brief Runs `--nat-probe` or `--punch-test` and returns the exit code (0 done / reached and ENet
      * connected; 1 failed; 2 a bad command line). The role is fixed by the program: vortex_server is
      * the server side, the game the client side.
-     * @details Flags: `--token HEX` (the pair test), `--stun HOST[:PORT]` (repeatable; replaces the two
+     * @details Flags: `--room HEX` (the pair test), `--stun HOST[:PORT]` (repeatable; replaces the two
      * default servers), `--candidates lan,stun,given`, `--bind ADDR`; the server side also `--listen
      * PORT` (default: any free port) and `--public ADDR:PORT` (a `given` candidate); the client side
      * `--port PORT` (default: any). Logs `NAT:` and `Punch:` lines (docs/verify.md). After a reach the

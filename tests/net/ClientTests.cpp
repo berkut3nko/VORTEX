@@ -29,12 +29,6 @@ using namespace vortex;
 namespace {
     constexpr int kGround = 96;
 
-    net::Token Token() {
-        net::Token t{};
-        for (size_t i = 0; i < t.size(); ++i) t[i] = static_cast<uint8_t>(0x11 * (i + 1));
-        return t;
-    }
-
     voxel::WorldMaterials Ids() {
         voxel::MaterialLibrary scratch;
         return voxel::RegisterDefaultWorldMaterials(scratch);
@@ -69,7 +63,6 @@ namespace {
     /// A server endpoint written by hand: the test decides every byte the client receives.
     struct FakeServer {
         explicit FakeServer(net::ClientSettings settings = {}) {
-            settings.token = Token();
             client = std::make_unique<net::Client>(settings, clientEnd);
             peer = net::LoopbackTransport::Connect(serverEnd, clientEnd);
             client->Poll();                       // Connected -> Hello

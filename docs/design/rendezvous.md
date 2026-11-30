@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | Status | R0 and R1 built (not reviewed). R0: STUN, hashes, `Traversal`, ENet raw hooks, the NAT tools. R1: the Worker + D1 (`engine/tools/rendezvous/`, tested under Node), `vortex_https` (libcurl), `net::Rendezvous` / `RendezvousJoin` / `RendezvousHost` / `JoinThroughRendezvous`, `vortex_server --rendezvous`, `Shredborne --join`, `vortex_natbox` and gate G20; the owner's deploy and internet session pending (owner check 17). The design was reviewed, rechecked adversarially and amended twice. |
-| Decided | - Owner's request (2026-11-19): the session server runs on the owner's own AVX2/FMA3 machine at home, with no public ("white") IPv4 address and no paid VPS. It finds players through STUN and UDP hole punching, with a Cloudflare Worker + D1 on the free tier as the meeting point.<br>- Us (this design, 2026-11-19): items 1-10 of "Decision in brief".<br>- Owner (2026-11-19): hide the token in `Hello` with M2a's protocol bump ([wp-7]); "Hello without the token" below. |
+| Decided | - Owner's request (2026-11-19): the session server runs on the owner's own AVX2/FMA3 machine at home, with no public ("white") IPv4 address and no paid VPS. It finds players through STUN and UDP hole punching, with a Cloudflare Worker + D1 on the free tier as the meeting point.<br>- Us (this design, 2026-11-19): items 1-10 of "Decision in brief".<br>- Owner (2026-11-19): hide the token in `Hello` with M2a's protocol bump ([wp-7]); "Hello without the token" below.<br>- Owner's request (2026-11-30, [open-world.md](open-world.md) [world-1]): no token. The 16 bytes this design calls "the token" are now the **room code**: they still make the room key, the host key and the punch proofs, but `Hello` no longer carries them and the server checks nothing (protocol 18). `vortex_server --room HEX` / `--new-room` replace `--token` / `--new-token`; `Shredborne --join CODE` and `--punch-test --room HEX` take the room code. "Since [world-1]" below. |
 | Next | The owner deploys the Worker and plays one internet session ("Owner steps", owner check 17); the owner's R0 pair results (owner check 16) decide [nat-R2]. ROADMAP placement: "Placement" below. |
 | Open | "Open questions" 1-6, each with the recommended answer. 1 (a relay for pairs that cannot meet) waits for R0's pair results. |
 | History | [design-review-2026-11-19.md](../history/rendezvous/design-review-2026-11-19.md): the review's and the recheck's findings, and what was done with each |
@@ -16,6 +16,17 @@ Related:
   decisions" 2 (trusted testers only before M7: plain token, no encryption). This design keeps both.
 - ROADMAP M7 (accounts, matchmaking): the rendezvous here is not matchmaking. It finds one known server from an
   invite, and M7 can replace it.
+
+## Since [world-1]
+
+- The room code finds the server's room and keys the punch proofs, as the token did. A proof still stops a party
+  with only the room key from posing as the server.
+- It is not authentication: `Hello` carries no token, so anyone who reaches the server's UDP port (with `--join`, or
+  with `--connect` when they know the address) joins, up to `max_clients`. Items 3-5 of "Decision in brief" and
+  "Security" below keep their words "token"; read "room code", and read every sentence about a place in the game
+  as void.
+- Commands: `vortex_server --listen PORT --rendezvous --room HEX` (or `--new-room`: a new room code, printed at start);
+  `Shredborne --join CODE`; the pair test `--punch-test --room HEX` on both sides.
 
 ## The problem
 
@@ -339,11 +350,11 @@ byte for byte. In R0's pair test it is the pasted line's candidate part.
 
 | Program | Flags |
 |---|---|
-| `vortex_server` | `--rendezvous URL` (with `--listen PORT --token HEX`: register and punch); `--public ADDR:PORT` (an extra `given` candidate); `--stun HOST:PORT` (repeatable; replaces the two default servers); `--candidates KINDS`; `--nat-probe` (R0: print the outside address and the NAT class, exit 0); `--punch-test --token HEX` (R0's pair test, below; the server's side) |
-| `Shredborne` | `--join TOKEN --rendezvous URL` (instead of `--connect HOST:PORT --token TOKEN`, which stays); `--stun`, `--candidates`, `--nat-probe`; `--punch-test --token HEX` (the client's side) |
+| `vortex_server` | `--rendezvous URL` (with `--listen PORT --room HEX` or `--new-room`: register and punch); `--public ADDR:PORT` (an extra `given` candidate); `--stun HOST:PORT` (repeatable; replaces the two default servers); `--candidates KINDS`; `--nat-probe` (R0: print the outside address and the NAT class, exit 0); `--punch-test --room HEX` (R0's pair test, below; the server's side) |
+| `Shredborne` | `--join CODE --rendezvous URL` (instead of `--connect HOST:PORT`, which stays); `--stun`, `--candidates`, `--nat-probe`; `--punch-test --room HEX` (the client's side) |
 
 The URL can also come from a one-line file, `rendezvous.url`, next to the executable. Testers then need only the
-token. Log lines (`docs/verify.md` gets them at R0 / R1):
+room code. Log lines (`docs/verify.md` gets them at R0 / R1):
 - `NAT: outside A:a, class eim|symmetric|unknown`
 - `Rendezvous: room <first 8 hex> registered, N candidates`
 - `Punch: join <id> reached <addr> (<kind>) in X ms`
@@ -429,7 +440,7 @@ This proves the real ENet path and the shipped Worker through emulated NATs. Onl
 
 **R0's pair test, with no Worker.**
 1. The two roles are fixed by the program: `vortex_server --punch-test` is the server side, and `Shredborne
-   --punch-test` is the client side. Both take the same `--token`.
+   --punch-test` is the client side. Both take the same `--room`.
 2. Each prints one line to copy: its candidates, plus, on the client side, the client nonce it made at start.
 3. The owner pastes each line into the other running program (it reads stdin). Nothing restarts, and STUN every 15 s
    keeps each mapping open while it waits.
@@ -466,8 +477,8 @@ R2 waits for R0's pair results.
 
 **Windows:** `pacman -S mingw-w64-clang-x86_64-curl` in MSYS2 CLANG64.
 
-**For a lasting invite:** the live server keeps one token (`--token`) instead of `--new-token`. Restarting with
-`--new-token` revokes the old invite.
+**For a lasting invite:** the live server keeps one room code (`--room HEX`) instead of `--new-room`. Restarting
+with `--new-room` moves the room; it revokes nothing, because the server checks no code ("Since [world-1]").
 
 **Only if needed:** `*.workers.dev` is blocked on some networks. A tester who cannot reach it needs the Worker on a
 custom domain; Cloudflare's free plan allows that, but the domain must be the owner's.

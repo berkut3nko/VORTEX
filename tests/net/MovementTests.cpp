@@ -30,12 +30,6 @@ namespace {
     constexpr int kGround = 96;              // flat ground: voxels y < 96 (12 m at 0.125 m)
     constexpr float kGroundMetres = kGround * 0.125f;
 
-    net::Token TestToken() {
-        net::Token t{};
-        for (size_t i = 0; i < t.size(); ++i) t[i] = static_cast<uint8_t>(0x51 + i * 3);
-        return t;
-    }
-
     voxel::WorldMaterials DefaultIds() {
         voxel::MaterialLibrary scratch;
         return voxel::RegisterDefaultWorldMaterials(scratch);
@@ -58,7 +52,6 @@ namespace {
 
     net::ServerSettings Settings() {
         net::ServerSettings s;
-        s.session.token = TestToken();
         s.session.region = FlatRegion();
         s.session.packHidden = false;
         s.simulation.jobThreads = 2;
@@ -111,7 +104,6 @@ namespace {
         Bot& AddBot(std::function<sim::PlayerInput(Bot&)> controls, uint64_t seed = 0, net::ClientSettings cs = {}) {
             auto bot = std::make_unique<Bot>();
             bot->link = std::make_unique<net::ImpairedTransport>(bot->loop, impairment, 500 + seed + bots.size(), [this] { return clock; });
-            cs.token = TestToken();
             bot->client = std::make_unique<net::Client>(cs, *bot->link);
             bot->controls = std::move(controls);
             bot->atServer = net::LoopbackTransport::Connect(serverLoop, bot->loop);
@@ -896,7 +888,6 @@ namespace {
         explicit HandPlayer(Match& m) {
             server = net::LoopbackTransport::Connect(end, m.serverLoop);
             net::Hello hello;
-            hello.token = TestToken();
             hello.buildHash = m.server.BuildHashValue();
             end.Send(server, net::Channel::Events, net::Encode(hello));
         }

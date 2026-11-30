@@ -101,7 +101,7 @@ Paths are relative to `engine/`. Code is cited by file and symbol; search for th
   wire order), `BulkPacer` (the server's per-peer bulk window), `HashCheckPlanner` [net-7b] (which chunks a peer's
   HashCheck holds).
 - `src/net/Session.cppm`, `internal/Session.cpp` - `SessionConfig`, `ParseSession` / `LoadSessionFile` /
-  `FormatSession`, tokens, `BuildHash` / `BuildHashOf` (protocol, generator golden, material table, player rule
+  `FormatSession`, room codes (`ParseRoomCode`), `BuildHash` / `BuildHashOf` (protocol, generator golden, material table, player rule
   revision), `ProbeChunks` / `CheckProbes`, `RegionHash`, `BreakChunks` [net-7b] (a
   generator that makes some chunks differently, for tests and `--bot-broken-chunk`), `SessionGenerator` [net-7b] (the
   client's generator, Empty inside the server's window once server terrain mode is on).
@@ -310,7 +310,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   `Crate`, 16 `Use`, 32 `Spell`), `RegionGenerator` (0 `Terrain`, 1 `Flat`, 2 `Land` since protocol 13: the region then carries
   `landHash` and `landSourceHash`, 8 bytes each, after `flatGroundVoxels`), `RegionTemplateId` (0 `Empty`, 1 `Playground`,
   2 `Hollowkeep` since protocol 16),
-  `RefuseReason` (1 `Protocol`, 2 `Build`, 3 `Token`, 4 `Full`, 5 `Malformed`; 6 retired), `CastRejection` (0-11).
+  `RefuseReason` (1 `Protocol`, 2 `Build`, 4 `Full`, 5 `Malformed`; 3 (the token, protocol 1-17) and 6 retired), `CastRejection` (0-11).
 
 Ordering, the base rule and sync
 - **Integers on the wire decide voxels.** Everything a client applies is a `sim::WorldOp`'s integers; floats travel
@@ -816,7 +816,7 @@ Regions, templates and tests
   `vortex_server` run logs `Checks: bot N: ...` (`net::DescribeChecks`) and `Checks: server: ...` and fails on a
   mismatch where no fault was injected; `--bot-broken-chunk 1` (on the playground: `--drill 30 --clients 2`) shows one
   repair end to end. Every run logs `Ticks: server: ...` (wall clock; `ServerStats::tickHistogram`).
-- G16 (`tools/session-check.sh` in the game repository): `vortex_server` on 127.0.0.1 with a fresh token and two
+- G16 (`tools/session-check.sh` in the game repository): `vortex_server` on 127.0.0.1 and two
   headless game clients; `PASS` only when all three exit 0, both clients' drained hashes and entity lines equal the
   server's at the same opSeq, and both clients' `Checks:` lines report HashChecks compared, 0 hash and entity
   mismatches and 0 checks out of order, and each client's corrections stay within G16's bound (logs and screenshots

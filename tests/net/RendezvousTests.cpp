@@ -26,8 +26,8 @@ namespace {
     constexpr const char* kAuth = "Bearer f7282e40f4707117ccb8083adbd5a27a";
     constexpr const char* kQuotaLine = "Rendezvous: quota spent until 00:00 UTC";
 
-    net::Token TokenFrom(uint8_t first) {
-        net::Token t{};
+    net::RoomCode TokenFrom(uint8_t first) {
+        net::RoomCode t{};
         for (size_t i = 0; i < t.size(); ++i) t[i] = static_cast<uint8_t>(first + i);
         return t;
     }
@@ -35,7 +35,7 @@ namespace {
     net::RendezvousSettings Settings(uint8_t tokenFirst = 0) {
         net::RendezvousSettings s;
         s.url = "https://rv.example";
-        s.token = TokenFrom(tokenFirst);
+        s.room = TokenFrom(tokenFirst);
         s.buildHash = 0xab;
         s.protocol = 10;
         return s;

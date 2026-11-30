@@ -3,8 +3,6 @@
 # land_map (relative to the working directory: run from the game's root), and every client bakes its own copy and
 # compares the baked map's hash at the Welcome.
 #   vortex_server --session=engine/tools/server/sessions/land.session --drill=60 --clients=2
-# A public test token, published with the engine and used by tests and gates; the live server never uses it.
-token = 7a3f19c2e4b80d5661a2c3e4f5061728
 template = empty
 seed = 1337
 play_min = -47 -7

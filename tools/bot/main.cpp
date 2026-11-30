@@ -1,6 +1,6 @@
 // vortex_bot: one bot player in its own process (docs/design/networking.md "Stage 8": the soak).
 //
-//   vortex_bot --connect HOST:PORT --token HEX (--seconds S | --end-at UNIX_S) [--id N] [--seed S]
+//   vortex_bot --connect HOST:PORT (--seconds S | --end-at UNIX_S) [--id N] [--seed S]
 //              [--drain-seconds S] [--leave-file PATH] [--leave-wait S] [--parent-pid PID]
 //              [--client-window N] [--threads T] [--present]
 //              [--stand] [--no-jumps] [--casts N] [--crates N] [--walk-across [--loop]] [--fight]
@@ -106,11 +106,10 @@ int main(int argc, char** argv) {
     Log::Init();
     Log::Info("Build: {}", DescribeBuild());
     const std::optional<std::string> connect = args.Get("--connect");
-    const std::optional<std::string> tokenText = args.Get("--token");
     const double seconds = Number(args, "--seconds", 0.0);
     const double endAt = Number(args, "--end-at", 0.0);
-    if (!connect || !tokenText || (seconds <= 0.0 && endAt <= 0.0)) {
-        std::fprintf(stderr, "usage: vortex_bot --connect HOST:PORT --token HEX (--seconds S | --end-at UNIX_S) [--id N] [--seed S] "
+    if (!connect || (seconds <= 0.0 && endAt <= 0.0)) {
+        std::fprintf(stderr, "usage: vortex_bot --connect HOST:PORT (--seconds S | --end-at UNIX_S) [--id N] [--seed S] "
                              "[--drain-seconds S] [--leave-file PATH] [--leave-wait S] [--parent-pid PID] [--client-window N] [--threads T] "
                              "[--present] [--stand] [--no-jumps] [--casts N] [--crates N] [--walk-across [--loop]] [--fight] [--broken-chunk X,Y,Z] "
                              "[--broken-generator] [--loss P] [--delay-ms D] [--jitter-ms J] [--outage-ms A,B] [--down-bytes-per-second R] "
@@ -139,10 +138,6 @@ int main(int argc, char** argv) {
 #endif
     }
     net::BotSettings bs;
-    if (!net::ParseToken(*tokenText, bs.client.token)) {
-        Log::Error("--token expects 32 hex digits");
-        return 2;
-    }
     const uint32_t id = static_cast<uint32_t>(Number(args, "--id", 0));
     bs.id = id;
     bs.seed = static_cast<uint64_t>(Number(args, "--seed", 0));

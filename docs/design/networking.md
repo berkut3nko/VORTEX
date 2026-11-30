@@ -99,11 +99,14 @@ vortex_bot     tools/bot/main.cpp       links VortexNet only: one net::Bot over 
 - Events: a credit of 400 B per tick (24 kB/s), burst 16 KiB, charged by every terrain event; a queued cast waits while
   it is spent; an event larger than the burst is sent anyway and counted. Entity events have a budget of their own
   (200 B per tick, 12 kB/s, burst 16 KiB) that decides only what is replicated (see "Entity replication").
-- `Hello{protocolVersion, buildHash, token[16]}`. `buildHash` = `HashMix64` of `net::kProtocolVersion`,
+- `Hello{protocolVersion, buildHash}` (11 B; the 16-byte token went with protocol 18, [open-world.md](open-world.md)
+  [world-1]). `buildHash` = `HashMix64` of `net::kProtocolVersion`,
   `voxel::kGeneratorGoldenHash`, `voxel::MaterialTableHash` (everything the carve, the island search and the load
   check read: shred.md R6) and `sim::kPlayerRuleRevision` (the movement rule, see "Player movement"; mixed only from
-  revision 1 on: `net::BuildHashOf`). The token is compared in plain text with the session's (`--new-token` makes a random
-  one). No encryption (owner decision 2). Refusals: `Protocol`, `Build`, `Token`, `Full`, `Malformed`.
+  revision 1 on: `net::BuildHashOf`). The server reads the protocol version before the rest (`net::PeekHelloProtocol`), so
+  a Hello of another layout is refused `Protocol`. No token and no encryption: every client of the build that reaches
+  the port joins, up to `max_clients` (owner decision 2, open-world.md "No token"). Refusals: `Protocol`, `Build`,
+  `Full`, `Malformed` (3, the token, is retired).
 
 ## Time and ticks
 
@@ -535,7 +538,8 @@ CI and the Windows-client / Linux-server correction-rate measurement (M6; in M1 
 The owner accepted the recommended answer to every question of 2026-11-11 (the questions as they were put:
 [owner-questions-2026-11-11.md](../history/networking/owner-questions-2026-11-11.md)):
 1. M1 is accepted on a 250 m arena; the on-demand server world for 1 km zones moves behind M2.
-2. Trusted testers only before M7: ENet with a plain token, no encrypted transport.
+2. Trusted testers only before M7: ENet with a plain token, no encrypted transport. Since [world-1] (2026-11-30, the
+   owner's request) there is no token: the trust is in who knows the address (open-world.md "No token").
 3. A Windows machine with Clang is to be used in stage 0 for the Core golden terrain test only
    (if none turns out to be available, server terrain mode is the safety net until M6).
 4. Servers are x86-64 with AVX2 only; no fixed-point noise.

@@ -25,7 +25,6 @@ namespace vortex::net {
         switch (reason) {
             case RefuseReason::Protocol: return "another protocol version";
             case RefuseReason::Build: return "another build (generator, material table or player rule)";
-            case RefuseReason::Token: return "wrong token";
             case RefuseReason::Full: return "the session is full";
             case RefuseReason::Malformed: return "malformed message";
         }
@@ -123,7 +122,6 @@ namespace vortex::net {
         w.U8(static_cast<uint8_t>(MessageType::Hello));
         w.U16(m.protocolVersion);
         w.U64(m.buildHash);
-        w.Bytes(m.token);
         return w.Take();
     }
 
@@ -272,14 +270,19 @@ namespace vortex::net {
         return static_cast<MessageType>(bytes[0]);
     }
 
+    std::optional<uint16_t> PeekHelloProtocol(std::span<const uint8_t> bytes) {
+        ByteReader in(bytes);
+        if (!Begin(in, MessageType::Hello)) return std::nullopt;
+        const uint16_t version = in.U16();
+        if (in.Failed()) return std::nullopt;
+        return version;
+    }
+
     bool Decode(std::span<const uint8_t> bytes, Hello& out) {
         ByteReader in(bytes);
         if (!Begin(in, MessageType::Hello)) return false;
         out.protocolVersion = in.U16();
         out.buildHash = in.U64();
-        const std::span<const uint8_t> token = in.Bytes(out.token.size());
-        if (in.Failed()) return false;
-        for (size_t i = 0; i < out.token.size(); ++i) out.token[i] = token[i];
         return End(in);
     }
 

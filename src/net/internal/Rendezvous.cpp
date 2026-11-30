@@ -83,8 +83,8 @@ namespace vortex::net {
 
     // --- Helpers -----------------------------------------------------------------------------------
 
-    std::string RoomHex(const Token& token) { return HexOf(RoomKey(token)); }
-    std::string HostKeyHex(const Token& token) { return HexOf(HostKey(token)); }
+    std::string RoomHex(const RoomCode& code) { return HexOf(RoomKey(code)); }
+    std::string HostKeyHex(const RoomCode& code) { return HexOf(HostKey(code)); }
     std::string BuildHex(uint64_t buildHash) { return std::format("{:016x}", buildHash); }
 
     bool ValidRendezvousUrl(std::string_view url) {
@@ -132,7 +132,7 @@ namespace vortex::net {
     const char* ToString(JoinFailure f) {
         switch (f) {
             case JoinFailure::None: return "none";
-            case JoinFailure::NoRoom: return "no server has this room (is it running with --rendezvous, and is the token right?)";
+            case JoinFailure::NoRoom: return "no server has this room (is it running with --rendezvous, and is the room code right?)";
             case JoinFailure::AnotherBuild: return "the server runs another build";
             case JoinFailure::IpMismatch: return "the Worker saw another outside address than STUN (a VPN?)";
             case JoinFailure::NonceUsed: return "the rendezvous refused the join's nonce";
@@ -146,7 +146,7 @@ namespace vortex::net {
     // --- Rendezvous (the server's room) -------------------------------------------------------------
 
     Rendezvous::Rendezvous(HttpsClient& https, RendezvousSettings settings)
-        : m_Https(https), m_Settings(std::move(settings)), m_Room(RoomHex(m_Settings.token)), m_Auth("Bearer " + HostKeyHex(m_Settings.token)) {}
+        : m_Https(https), m_Settings(std::move(settings)), m_Room(RoomHex(m_Settings.room)), m_Auth("Bearer " + HostKeyHex(m_Settings.room)) {}
 
     void Rendezvous::Fail(double now, const HttpsResponse& r, std::string_view what) {
         ++m_Failures;
@@ -307,7 +307,7 @@ namespace vortex::net {
             if (c.kind == CandidateKind::Lan || (c.kind == CandidateKind::Stun && stun++ < kMaxJoinStunCandidates)) kept.push_back(c);
         }
         m_Posted = FormatCandidates(kept);
-        m_Body = std::format(R"({{"room":"{}","cands":"{}","nonce":"{:016x}","build":"{}","protocol":{}}})", RoomHex(m_Settings.token),
+        m_Body = std::format(R"({{"room":"{}","cands":"{}","nonce":"{:016x}","build":"{}","protocol":{}}})", RoomHex(m_Settings.room),
                              m_Posted, m_Nonce, BuildHex(m_Settings.buildHash), m_Settings.protocol);
         HttpsRequest q;
         q.method = "POST";
@@ -369,7 +369,7 @@ namespace vortex::net {
             }
             m_JoinId = id;
             ClientJoinSetup setup;
-            setup.token = m_Settings.token;
+            setup.room = m_Settings.room;
             setup.nonce = m_Nonce;
             setup.candidates = m_Posted;
             setup.server = w.size() == 7 ? std::move(route) : std::move(cands);

@@ -68,7 +68,7 @@ namespace vortex::net {
         }
     }
 
-    bool ParseToken(std::string_view hex, Token& out) {
+    bool ParseRoomCode(std::string_view hex, RoomCode& out) {
         if (hex.size() != 32) return false;
         for (size_t i = 0; i < 16; ++i) {
             uint8_t byte = 0;
@@ -79,15 +79,14 @@ namespace vortex::net {
         return true;
     }
 
-    std::string FormatToken(const Token& token) {
+    std::string FormatRoomCode(const RoomCode& code) {
         std::string out;
-        for (const uint8_t b : token) out += std::format("{:02x}", b);
+        for (const uint8_t b : code) out += std::format("{:02x}", b);
         return out;
     }
 
     bool ParseSession(std::string_view text, SessionConfig& out, std::string& error) {
         SessionConfig config;
-        bool tokenSet = false;
         // [wp-7] The fight keys are read into `fight`, then checked against the region and the mode.
         sim::FightRules fight;
         std::array<bool, 2> spawnSet{}, towerSet{};
@@ -111,8 +110,9 @@ namespace vortex::net {
             sim::RegionDesc& r = config.region;
             bool ok = true;
             if (key == "token") {
-                ok = ParseToken(value, config.token);
-                tokenSet = ok;
+                // [world-1] open-world.md "No token": a stale file fails loudly instead of meaning nothing.
+                error = std::format("line {}: 'token' is retired (no token since protocol 18): delete the line", lineNumber);
+                return false;
             } else if (key == "template") {
                 if (value == "empty") r.templateId = sim::RegionTemplateId::Empty;
                 else if (value == "playground") r.templateId = sim::RegionTemplateId::Playground;
@@ -219,10 +219,6 @@ namespace vortex::net {
                 return false;
             }
         }
-        if (!tokenSet) {
-            error = "no token (32 hex digits)";
-            return false;
-        }
         std::string why;
         if (!sim::IsValid(config.region, &why)) {
             error = "invalid region: " + why;
@@ -321,7 +317,6 @@ namespace vortex::net {
     std::string FormatSession(const SessionConfig& c) {
         const sim::RegionDesc& r = c.region;
         std::string s;
-        s += std::format("token = {}\n", FormatToken(c.token));
         s += std::format("template = {}\n", r.templateId == sim::RegionTemplateId::Playground   ? "playground"
                                             : r.templateId == sim::RegionTemplateId::Hollowkeep ? "hollowkeep"
                                                                                                 : "empty");

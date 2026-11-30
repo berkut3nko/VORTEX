@@ -33,12 +33,6 @@ namespace {
     constexpr int kGround = 96;                    // flat ground: voxels y < 96 (12 m at 0.125 m)
     constexpr float kGroundMetres = kGround * 0.125f;
 
-    net::Token TestToken() {
-        net::Token t{};
-        for (size_t i = 0; i < t.size(); ++i) t[i] = static_cast<uint8_t>(0x29 + i * 5);
-        return t;
-    }
-
     voxel::WorldMaterials DefaultIds() {
         voxel::MaterialLibrary scratch;
         return voxel::RegisterDefaultWorldMaterials(scratch);
@@ -77,7 +71,6 @@ namespace {
 
     net::ServerSettings Settings(sim::FightRules fight = sim::SandboxRules()) {
         net::ServerSettings s;
-        s.session.token = TestToken();
         s.session.region = FlatRegion();
         s.session.packHidden = false;
         s.session.fight = fight;
@@ -132,7 +125,6 @@ namespace {
         Bot& AddBot(std::function<sim::PlayerInput(Bot&)> controls = {}) {
             auto bot = std::make_unique<Bot>();
             net::ClientSettings cs;
-            cs.token = TestToken();
             bot->client = std::make_unique<net::Client>(cs, bot->loop);
             bot->controls = controls ? std::move(controls) : [](Bot&) { return sim::PlayerInput{}; };
             net::LoopbackTransport::Connect(serverLoop, bot->loop);
@@ -143,7 +135,7 @@ namespace {
         void Watch(StreamWatcher& w) {
             net::LoopbackTransport::Connect(serverLoop, w.loop);
             w.Poll();
-            w.loop.Send(w.server, net::Channel::Events, net::Encode(net::Hello{net::kProtocolVersion, server.BuildHashValue(), TestToken()}));
+            w.loop.Send(w.server, net::Channel::Events, net::Encode(net::Hello{net::kProtocolVersion, server.BuildHashValue()}));
             watchers.push_back(&w);
         }
 

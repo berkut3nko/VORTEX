@@ -138,7 +138,7 @@ Code is cited by file and symbol; search for the symbol. The text before this re
   --no-checkerboard`.
 - Game flags are parsed in `main` of `../src/main.cpp` (`--camera x,y,z[,yaw,pitch]` through `ParseCameraPose`,
   metres and radians, or `probe` / `probe-far`; `--editor`, with `--headless` it also opens every panel; the headless
-  scripts and measurements) and, for a session, in `RunSession` of `../src/Session.cpp` (`--connect`, `--token`,
+  scripts and measurements) and, for a session, in `RunSession` of `../src/Session.cpp` (`--connect`, the [world-1] try,
   `--other-terrain`). What each flag and log line means is listed in the game repository's `docs/verify.md`.
 - The screenshot is requested only on the last frame and only when `--frames` is non-zero (`Engine::Run`).
 - Headless uses `dt = fixedTimeStep` every frame (`Engine::Run`): exactly one physics step per frame, reproducible.

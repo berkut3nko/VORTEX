@@ -32,12 +32,6 @@ import vortex.net;
 using namespace vortex;
 
 namespace {
-    net::Token RigToken() {
-        net::Token t{};
-        for (size_t i = 0; i < t.size(); ++i) t[i] = static_cast<uint8_t>(0x51 + i * 3);
-        return t;
-    }
-
     /// 7 x 7 chunks of play, flat ground at 12.5 m (100 voxels: the chunk row 3 holds the surface, Dense).
     sim::RegionDesc RigRegion() {
         sim::RegionDesc r;
@@ -56,7 +50,6 @@ namespace {
 
     net::ServerSettings RigSettings() {
         net::ServerSettings s;
-        s.session.token = RigToken();
         s.session.region = RigRegion();
         s.session.packHidden = false;
         s.simulation.jobThreads = 2;
@@ -79,7 +72,6 @@ namespace {
         BotRig() : server(RigSettings(), serverLoop) { started = server.Start(); }
 
         Member& Add(net::BotSettings s, uint32_t joinTick) {
-            s.client.token = RigToken();
             s.chunkCapacity = 4096;
             auto m = std::make_unique<Member>();
             m->joinTick = joinTick;
@@ -455,7 +447,6 @@ TEST(Bot, PassOnClockCountsTheWorkInsidePasses) {
     ASSERT_TRUE(server.Start());
     SlowLink link(now, 0.006);
     net::BotSettings s;
-    s.client.token = RigToken();
     s.chunkCapacity = 4096;
     s.pilot.jumps = false;
     net::Bot bot(s, link);

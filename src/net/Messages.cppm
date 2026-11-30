@@ -42,7 +42,8 @@ export namespace vortex::net {
     /// holdTicks).
     /// 17: the status HUD (the owner block's attunement byte becomes burnTicks; the remote record's status byte gains
     /// Leaping in bit 6 and Burning in bit 7); Attune 24 retired; the roster entry loses its attunement byte (6 B).
-    inline constexpr uint16_t kProtocolVersion = 17;
+    /// 18: [world-1] (no token: Hello loses its 16 token bytes, 11 B; RefuseReason 3 retired).
+    inline constexpr uint16_t kProtocolVersion = 18;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
@@ -76,20 +77,21 @@ export namespace vortex::net {
         SpellGesture = 25,  ///< [mag-8] client -> server, events channel: the gesture of one input tick's Spell edge
     };
 
-    using Token = std::array<uint8_t, 16>;
+    /// @brief The rendezvous room code (rendezvous.md): 16 bytes that find the server's room and key the punch
+    /// proofs. It never travels in Hello, and the server never checks it.
+    using RoomCode = std::array<uint8_t, 16>;
 
-    /// @brief Hello{protocolVersion, buildHash, token[16]} (docs/design/networking.md "Transport").
+    /// @brief Hello{protocolVersion, buildHash} (docs/design/networking.md "Transport"; no token since protocol 18).
     struct Hello {
         uint16_t protocolVersion = kProtocolVersion;
         /// net::BuildHash: the generator's golden hash and the material table (shred.md R6).
         uint64_t buildHash = 0;
-        Token token{};            ///< Compared in plain text with the session file (trusted testers).
     };
 
     enum class RefuseReason : uint8_t {
         Protocol = 1,     ///< another protocol version
         Build = 2,        ///< another generator or material table
-        Token = 3,        ///< wrong token
+        // 3 was Token (protocol 1-17: a wrong session token). Never reuse it.
         Full = 4,         ///< no free slot
         Malformed = 5,    ///< a message that does not decode
         // 6 was LogTooLarge (protocol 5-7: joins received the whole event log). Never reuse it.
@@ -600,6 +602,9 @@ export namespace vortex::net {
 
     /// @brief The type byte, or nothing for an empty message.
     std::optional<MessageType> PeekType(std::span<const uint8_t> bytes);
+    /// @brief The protocol version of a Hello of any protocol (the version follows the type byte in every one), so a
+    /// Hello of another layout is refused `Protocol`, not `Malformed`.
+    std::optional<uint16_t> PeekHelloProtocol(std::span<const uint8_t> bytes);
     /// @brief Each decoder checks the type byte, every field and that nothing is left over. An
     /// EventBatch decodes at most kMaxMaskVoxels of masks in all.
     bool Decode(std::span<const uint8_t> bytes, Hello& out);

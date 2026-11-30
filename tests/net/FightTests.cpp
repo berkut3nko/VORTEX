@@ -147,7 +147,7 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
     }
     EXPECT_STREQ(net::ToString(net::CastRejection::NoCharge), "no charge");
     EXPECT_STREQ(net::ToString(net::CastRejection::Dead), "dead");
-    EXPECT_EQ(net::kProtocolVersion, 17);   // the status HUD, Attune retired
+    EXPECT_EQ(net::kProtocolVersion, 18);   // [world-1]: no token
 }
 
 TEST(FightWire, SizesAreAsDesigned) {
@@ -188,12 +188,6 @@ TEST(FightWire, SizesAreAsDesigned) {
 namespace {
     constexpr int kGround = 96;                    // flat ground: voxels y < 96 (12 m at 0.125 m)
 
-    net::Token TestToken() {
-        net::Token t{};
-        for (size_t i = 0; i < t.size(); ++i) t[i] = static_cast<uint8_t>(0x71 + i * 7);
-        return t;
-    }
-
     voxel::WorldMaterials DefaultIds() {
         voxel::MaterialLibrary scratch;
         return voxel::RegisterDefaultWorldMaterials(scratch);
@@ -232,7 +226,6 @@ namespace {
 
     net::ServerSettings Settings(sim::FightRules fight = FightRulesForTests()) {
         net::ServerSettings s;
-        s.session.token = TestToken();
         s.session.region = FlatRegion();
         s.session.packHidden = false;
         s.session.fight = fight;
@@ -317,7 +310,6 @@ namespace {
         Bot& AddBot(std::function<sim::PlayerInput(Bot&)> controls = {}) {
             auto bot = std::make_unique<Bot>();
             net::ClientSettings cs;
-            cs.token = TestToken();
             bot->client = std::make_unique<net::Client>(cs, bot->hold);
             bot->controls = controls ? std::move(controls) : [](Bot&) { return sim::PlayerInput{}; };
             net::LoopbackTransport::Connect(serverLoop, bot->loop);

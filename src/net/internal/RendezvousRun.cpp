@@ -45,9 +45,9 @@ namespace vortex::net {
         : m_Settings(std::move(settings)),
           m_Stun(m_Settings.stunServers, m_Settings.seed * 2 + 1),
           m_Rendezvous(https, m_Settings.rendezvous),
-          m_Traversal(m_Settings.rendezvous.token, LanOnly(m_Settings.interfaces), TraversalLimits{}, m_Settings.seed * 2 + 3),
+          m_Traversal(m_Settings.rendezvous.room, LanOnly(m_Settings.interfaces), TraversalLimits{}, m_Settings.seed * 2 + 3),
           m_Start(now) {
-        Log::Info("Rendezvous: {}, room {}, {} STUN server(s)", m_Settings.rendezvous.url, RoomHex(m_Settings.rendezvous.token).substr(0, 8),
+        Log::Info("Rendezvous: {}, room {}, {} STUN server(s)", m_Settings.rendezvous.url, RoomHex(m_Settings.rendezvous.room).substr(0, 8),
                   m_Settings.stunServers.size());
     }
 

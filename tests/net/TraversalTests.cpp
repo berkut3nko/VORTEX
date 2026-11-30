@@ -44,14 +44,14 @@ namespace {
         return out;
     }
 
-    net::Token TokenOf(uint8_t first) {
-        net::Token t{};
+    net::RoomCode TokenOf(uint8_t first) {
+        net::RoomCode t{};
         for (size_t i = 0; i < t.size(); ++i) t[i] = static_cast<uint8_t>(first + i);
         return t;
     }
 
     /// A punch datagram signed with `token` (an impostor signs with another one).
-    net::Datagram PunchFrom(Endpoint from, const net::Token& roomToken, const net::Token& signer, net::PunchKind kind, net::PunchRole sender,
+    net::Datagram PunchFrom(Endpoint from, const net::RoomCode& roomToken, const net::RoomCode& signer, net::PunchKind kind, net::PunchRole sender,
                             uint64_t nonceClient, uint64_t nonceServer, std::string_view clientCandidates) {
         net::Punch p;
         p.kind = kind;
@@ -77,7 +77,7 @@ namespace {
 
     const Endpoint kStun1{Ipv4(198, 51, 100, 1), 3478};
     const Endpoint kStun2{Ipv4(198, 51, 100, 2), 3478};
-    const net::Token kToken = TokenOf(0x40);
+    const net::RoomCode kToken = TokenOf(0x40);
 
     struct PairSetup {
         NatSettings server, client;
@@ -116,7 +116,7 @@ namespace {
         const auto settings = [&](net::PunchRole role, Endpoint socket, uint64_t seed) {
             net::PunchTestSettings p;
             p.role = role;
-            p.token = kToken;
+            p.room = kToken;
             p.stunServers = {kStun1, kStun2};
             p.interfaces = {{"eth0", socket.ip, Ipv4(255, 255, 255, 0)}};
             p.port = socket.port;
@@ -297,12 +297,12 @@ TEST(Sha256, HmacMatchesRfc4231Vectors) {
 
 // The exact inputs of the room key, the host key and the punch proof (computed independently).
 TEST(Rendezvous, KeysOfAKnownToken) {
-    net::Token token{};
+    net::RoomCode token{};
     for (size_t i = 0; i < token.size(); ++i) token[i] = static_cast<uint8_t>(i);
     EXPECT_EQ(HexOf(net::RoomKey(token)), "94c0f469fd9e5d1ce662cc248d17ff7a");
     EXPECT_EQ(HexOf(net::HostKey(token)), "f7282e40f4707117ccb8083adbd5a27a");
-    net::Token other{};
-    ASSERT_TRUE(net::ParseToken("8f3c2a9d0b1e4f5a6c7d8e9fa0b1c2d3", other));
+    net::RoomCode other{};
+    ASSERT_TRUE(net::ParseRoomCode("8f3c2a9d0b1e4f5a6c7d8e9fa0b1c2d3", other));
     EXPECT_EQ(HexOf(net::RoomKey(other)), "014781f2a11af964ebb9a1b4837d2eb6");
     EXPECT_EQ(HexOf(net::HostKey(other)), "4213fb1924d29d372032bf2b5b2cba20");
 
@@ -404,7 +404,7 @@ TEST(Traversal, TheMeetTableHolds) {
 
     // A stale server is reported as such, not blamed on the NAT.
     net::ClientJoinSetup stale;
-    stale.token = kToken;
+    stale.room = kToken;
     stale.nonce = 5;
     stale.candidates = "-";
     stale.server = {{{Ipv4(203, 0, 113, 10), 5000}, net::CandidateKind::Stun}};
@@ -439,7 +439,7 @@ TEST(Traversal, SameLanPrefersTheLanCandidate) {
     for (const double lanAckAt : {0.12, 0.25}) {
         SCOPED_TRACE(lanAckAt);
         net::ClientJoinSetup setup;
-        setup.token = kToken;
+        setup.room = kToken;
         setup.nonce = 9;
         setup.candidates = "192.168.1.20:6000/lan";
         setup.server = {{lan, net::CandidateKind::Lan}, {stun, net::CandidateKind::Stun}};
@@ -459,10 +459,10 @@ TEST(Traversal, SameLanPrefersTheLanCandidate) {
 // the real one is down) cannot prove anything: its Probes and Acks are dropped, nothing is answered,
 // and the client never reaches it (no Hello would go there).
 TEST(Traversal, AnImpostorWithTheRoomKeyGetsNoHello) {
-    const net::Token impostor = TokenOf(0x90);
+    const net::RoomCode impostor = TokenOf(0x90);
     const Endpoint fake{Ipv4(203, 0, 113, 66), 5000};
     net::ClientJoinSetup setup;
-    setup.token = kToken;
+    setup.room = kToken;
     setup.nonce = 0x1111;
     setup.candidates = "203.0.113.20:6000/stun";
     setup.server = {{fake, net::CandidateKind::Stun}};
@@ -500,7 +500,7 @@ TEST(Traversal, AJoinThatCopiesAnotherJoinsNonceProvesNothingToIt) {
     EXPECT_EQ(server.AddJoin({2, nonce, realCands, true}, 0.01), net::AddJoinResult::DuplicateNonce);
 
     net::ClientJoinSetup setup;
-    setup.token = kToken;
+    setup.room = kToken;
     setup.nonce = nonce;
     setup.candidates = realCands;
     const Endpoint serverAt{Ipv4(203, 0, 113, 10), 5000};
@@ -549,7 +549,7 @@ TEST(Traversal, AnswersOnlyProvenLiveJoins) {
     EXPECT_EQ(acksAfter(PunchFrom(client, kToken, kToken, net::PunchKind::Probe, net::PunchRole::Client, 0x77, 0, cands), 15.5), std::pair(false, size_t{0}));
 
     net::ClientJoinSetup setup;
-    setup.token = kToken;
+    setup.room = kToken;
     setup.nonce = 0x99;
     setup.candidates = cands;
     const Endpoint server{Ipv4(203, 0, 113, 10), 5000};
@@ -605,7 +605,7 @@ TEST(Traversal, CapsWhatAJoinMakesEachSideSend) {
 
     // The client: 8 server candidates, 10 s of rounds: still 100.
     net::ClientJoinSetup setup;
-    setup.token = kToken;
+    setup.room = kToken;
     setup.nonce = 0x70;
     setup.candidates = "-";
     for (uint16_t i = 0; i < 8; ++i) setup.server.push_back({{Ipv4(203, 0, 113, 10), static_cast<uint16_t>(5000 + i)}, net::CandidateKind::Stun});
@@ -624,7 +624,7 @@ TEST(Traversal, AcksAreNeverAnswered) {
     ASSERT_EQ(s.AddJoin({1, 0x33, cands, true}, 0.0), net::AddJoinResult::Added);
     const uint64_t own = s.NonceFor(1);
     net::ClientJoinSetup setup;
-    setup.token = kToken;
+    setup.room = kToken;
     setup.nonce = 0x33;
     setup.candidates = cands;
     setup.server = {{serverAt, net::CandidateKind::Stun}};
@@ -708,7 +708,7 @@ TEST(Traversal, LanCandidatesAreOnlyPrivateNonVirtualAddresses) {
     // The cap: six lan adapters, two STUN answers.
     net::PunchTestSettings settings;
     settings.role = net::PunchRole::Client;
-    settings.token = kToken;
+    settings.room = kToken;
     settings.stunServers = {kStun1, kStun2};
     settings.port = 6000;
     for (uint8_t i = 0; i < 6; ++i)
@@ -775,7 +775,7 @@ TEST(Traversal, AnUnverifiedJoinStillAcksAfterItsTenProbes) {
 TEST(Traversal, WithNoStunAnswerTheLineIsPrintedAndTheClassIsUnknown) {
     net::PunchTestSettings settings;
     settings.role = net::PunchRole::Server;
-    settings.token = kToken;
+    settings.room = kToken;
     settings.stunServers = {kStun1, kStun2};
     settings.interfaces = {{"eth0", Ipv4(192, 168, 1, 10), Ipv4(255, 255, 255, 0)}};
     settings.port = 5000;

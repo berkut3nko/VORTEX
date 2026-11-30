@@ -89,8 +89,8 @@ namespace vortex::net {
 
         struct Options {
             bool probe = false, punch = false;
-            Token token{};
-            bool haveToken = false;
+            RoomCode room{};
+            bool haveRoom = false;
             std::vector<std::string> stun;
             CandidateKinds kinds;
             std::string bind;
@@ -119,13 +119,13 @@ namespace vortex::net {
                     o.probe = true;
                 } else if (a == "--punch-test") {
                     o.punch = true;
-                } else if (a == "--token") {
+                } else if (a == "--room") {
                     if (!value(v)) return false;
-                    if (!ParseToken(v, o.token)) {
-                        error = "--token expects 32 hex digits";
+                    if (!ParseRoomCode(v, o.room)) {
+                        error = "--room expects 32 hex digits";
                         return false;
                     }
-                    o.haveToken = true;
+                    o.haveRoom = true;
                 } else if (a == "--stun" || a == "--candidates" || (a == "--public" && role == PunchRole::Server)) {
                     ++i;   // ParseNatFlags took it
                 } else if (a == "--bind") {
@@ -144,8 +144,8 @@ namespace vortex::net {
                 error = std::format("UDP port {} is the live server's: pick another", kDefaultPort);
                 return false;
             }
-            if (o.punch && !o.haveToken) {
-                error = "--punch-test needs --token HEX (the same on both sides)";
+            if (o.punch && !o.haveRoom) {
+                error = "--punch-test needs --room HEX (the same on both sides)";
                 return false;
             }
             return true;
@@ -198,7 +198,7 @@ namespace vortex::net {
             Log::Info("Punch: the {} side of the pair test on UDP port {}", server ? "server" : "client", transport->Port());
             PunchTestSettings settings;
             settings.role = role;
-            settings.token = o.token;
+            settings.room = o.room;
             settings.stunServers = ResolveStunServers(o.stun);
             settings.interfaces = LocalInterfaces();
             settings.port = transport->Port();

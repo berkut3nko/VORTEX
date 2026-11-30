@@ -141,19 +141,19 @@ namespace vortex::net {
 
     // --- Keys and the punch datagram ----------------------------------------------------------------
 
-    Key16 RoomKey(const Token& token) {
+    Key16 RoomKey(const RoomCode& code) {
         Sha256 h;
         h.Update(std::string_view("vortex-room-v1"));
-        h.Update(token);
+        h.Update(code);
         const Sha256Digest d = h.Finish();
         Key16 k{};
         std::copy_n(d.begin(), k.size(), k.begin());
         return k;
     }
 
-    Key16 HostKey(const Token& token) {
+    Key16 HostKey(const RoomCode& code) {
         const std::string_view label = "vortex-host-v1";
-        const Sha256Digest d = HmacSha256(token, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(label.data()), label.size()));
+        const Sha256Digest d = HmacSha256(code, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(label.data()), label.size()));
         Key16 k{};
         std::copy_n(d.begin(), k.size(), k.begin());
         return k;
@@ -166,8 +166,8 @@ namespace vortex::net {
         return t;
     }
 
-    Tag8 RoomTag(const Token& token) {
-        const Key16 room = RoomKey(token);
+    Tag8 RoomTag(const RoomCode& code) {
+        const Key16 room = RoomKey(code);
         Tag8 t{};
         std::copy_n(room.begin(), t.size(), t.begin());
         return t;
@@ -186,7 +186,7 @@ namespace vortex::net {
         return b;
     }
 
-    Tag8 PunchProof(const Token& token, const Punch& p, const Tag8& candHash) {
+    Tag8 PunchProof(const RoomCode& code, const Punch& p, const Tag8& candHash) {
         const std::array<uint8_t, kPunchBytes> b = EncodePunch(p);
         const std::string_view label = "vxpn1";
         const std::span<const uint8_t> parts[] = {
@@ -194,7 +194,7 @@ namespace vortex::net {
             std::span<const uint8_t>(b.data() + 4, 27),   // bytes 4-30
             std::span<const uint8_t>(candHash),
         };
-        const Sha256Digest d = HmacSha256(token, parts);
+        const Sha256Digest d = HmacSha256(code, parts);
         Tag8 t{};
         std::copy_n(d.begin(), t.size(), t.begin());
         return t;
@@ -284,7 +284,7 @@ namespace vortex::net {
 
     ClientTraversal::ClientTraversal(ClientJoinSetup setup, TraversalLimits limits, double now)
         : m_Setup(std::move(setup)), m_Limits(limits), m_Start(now), m_NextRound(now) {
-        m_Room = RoomTag(m_Setup.token);
+        m_Room = RoomTag(m_Setup.room);
         m_CandHash = CandHash(m_Setup.candidates);
         for (const Candidate& c : m_Setup.server) {
             if (c.kind == CandidateKind::PeerReflexive || Find(c.at) != nullptr) continue;
@@ -307,7 +307,7 @@ namespace vortex::net {
         p.room = m_Room;
         p.nonceClient = m_Setup.nonce;
         p.nonceServer = m_NonceServer;
-        p.proof = PunchProof(m_Setup.token, p, m_CandHash);
+        p.proof = PunchProof(m_Setup.room, p, m_CandHash);
         const auto bytes = EncodePunch(p);
         out.push_back({to, std::vector<uint8_t>(bytes.begin(), bytes.end())});
         ++m_Sent;
@@ -321,7 +321,7 @@ namespace vortex::net {
             p.nonceServer == 0)
             return false;
         if (m_NonceServer != 0 && p.nonceServer != m_NonceServer) return false;
-        if (PunchProof(m_Setup.token, p, m_CandHash) != p.proof) return false;
+        if (PunchProof(m_Setup.room, p, m_CandHash) != p.proof) return false;
         if (m_State == TraversalState::Failed) return true;
         m_NonceServer = p.nonceServer;
         m_Heard = true;
@@ -386,8 +386,8 @@ namespace vortex::net {
 
     // --- ServerTraversal ---------------------------------------------------------------------------
 
-    ServerTraversal::ServerTraversal(const Token& token, std::vector<LocalInterface> subnets, TraversalLimits limits, uint64_t seed)
-        : m_Token(token), m_Room(RoomTag(token)), m_Subnets(std::move(subnets)), m_Limits(limits), m_Rng(seed) {}
+    ServerTraversal::ServerTraversal(const RoomCode& code, std::vector<LocalInterface> subnets, TraversalLimits limits, uint64_t seed)
+        : m_Code(code), m_Room(RoomTag(code)), m_Subnets(std::move(subnets)), m_Limits(limits), m_Rng(seed) {}
 
     ServerTraversal::Target* ServerTraversal::Find(Join& j, Endpoint e) {
         for (Target& t : j.targets)
@@ -443,7 +443,7 @@ namespace vortex::net {
         p.room = m_Room;
         p.nonceClient = j.join.nonceClient;
         p.nonceServer = j.nonceServer;
-        p.proof = PunchProof(m_Token, p, j.candHash);
+        p.proof = PunchProof(m_Code, p, j.candHash);
         const auto bytes = EncodePunch(p);
         out.push_back({to, std::vector<uint8_t>(bytes.begin(), bytes.end())});
         ++j.sent;
@@ -462,7 +462,7 @@ namespace vortex::net {
         Join& j = *found;
         if (now - j.start > m_Limits.acceptSeconds) return false;
         if (p.nonceServer != 0 && p.nonceServer != j.nonceServer) return false;
-        if (PunchProof(m_Token, p, j.candHash) != p.proof) return false;
+        if (PunchProof(m_Code, p, j.candHash) != p.proof) return false;
         j.heard = true;
         Target* t = Find(j, in.address);
         if (t == nullptr && j.learned < m_Limits.maxLearned) {
@@ -555,7 +555,7 @@ namespace vortex::net {
         m_Candidates = ChooseCandidates(m_Settings.role, m_Settings.interfaces, m_Settings.port, m_Settings.kinds,
                                         m_Settings.given, m_Stun.Mapped());
         m_CandidateText = FormatCandidates(m_Candidates);
-        const std::string room = Hex(RoomTag(m_Settings.token));
+        const std::string room = Hex(RoomTag(m_Settings.room));
         if (m_Settings.role == PunchRole::Server)
             m_Line = std::format("{} S {} {}", kPunchLinePrefix, room, m_CandidateText);
         else
@@ -600,8 +600,8 @@ namespace vortex::net {
             error = "the line is cut short";
             return false;
         }
-        if (w[2] != Hex(RoomTag(m_Settings.token))) {
-            error = "that line was made with another --token";
+        if (w[2] != Hex(RoomTag(m_Settings.room))) {
+            error = "that line was made with another --room";
             return false;
         }
         std::vector<Candidate> cands;
@@ -620,7 +620,7 @@ namespace vortex::net {
             std::vector<LocalInterface> subnets;
             for (const LocalInterface& i : m_Settings.interfaces)
                 if (IsLanInterface(i)) subnets.push_back(i);
-            m_Server.emplace(m_Settings.token, std::move(subnets), m_Settings.limits, m_Settings.seed * 2 + 3);
+            m_Server.emplace(m_Settings.room, std::move(subnets), m_Settings.limits, m_Settings.seed * 2 + 3);
             ServerJoin join;
             join.id = 1;
             join.nonceClient = nonce;
@@ -633,7 +633,7 @@ namespace vortex::net {
             }
         } else {
             ClientJoinSetup setup;
-            setup.token = m_Settings.token;
+            setup.room = m_Settings.room;
             setup.nonce = m_Nonce;
             setup.candidates = m_CandidateText;
             setup.server = cands;

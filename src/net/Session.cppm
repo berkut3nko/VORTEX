@@ -23,7 +23,6 @@ export namespace vortex::net {
      * replaces it with matchmaking). Read from a text file of `key = value` lines (LoadSessionFile).
      */
     struct SessionConfig {
-        Token token{};                    ///< `token`: 32 hex digits, compared in plain text.
         sim::RegionDesc region;           ///< `template`, `seed`, `play_min`, `play_max`, `height`, `voxel_size`, `generator`, `flat_ground`, `terrain_seed`
         /// `land_map`: with `generator = land`, the folder of the drawn world map (the game's assets/world: height.png,
         /// biome_ids.png, region_ids.png, world.json, points.json), relative to the working directory. LoadSessionFile
@@ -58,9 +57,9 @@ export namespace vortex::net {
     bool BakeSessionLand(SessionConfig& config, std::string& error);
     /// @brief A session file that ParseSession reads back to `config` (floats written exactly).
     std::string FormatSession(const SessionConfig& config);
-    /// @brief 32 hex digits -> 16 bytes.
-    bool ParseToken(std::string_view hex, Token& out);
-    std::string FormatToken(const Token& token);
+    /// @brief A rendezvous room code: 32 hex digits -> 16 bytes.
+    bool ParseRoomCode(std::string_view hex, RoomCode& out);
+    std::string FormatRoomCode(const RoomCode& code);
 
     /**
      * @brief Hello::buildHash of this process: kProtocolVersion, voxel::kGeneratorGoldenHash (the
