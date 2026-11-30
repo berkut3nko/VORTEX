@@ -113,9 +113,10 @@ namespace vortex::voxel {
             }
             case FortShape::Block:
                 if (std::abs(r.b.x) < 0.9999f && std::abs(r.b.y) < 0.9999f) return false;
-                lo = {r.a.x - r.half, r.lo, r.a.y - r.half};
-                hi = {r.a.x + r.half, r.hi, r.a.y + r.half};
-                return true;
+                // Its plain shell: over the batter (3 m over its floor at most) and under the machicolations' corbels.
+                lo = {r.a.x - r.half, r.lo + 3.0f, r.a.y - r.half};
+                hi = {r.a.x + r.half, r.hi - ((r.trim & FortTrim_Machicolations) != 0 ? 1.125f : 0.0f), r.a.y + r.half};
+                return hi.y > lo.y;
             default: return false;
             }
         }
@@ -493,23 +494,25 @@ namespace vortex::voxel {
             d.at = r.a + (keep ? o : -o) * (r.half - 0.5f * shell);
             d.sill = r.lo;
             d.head = r.lo + (keep ? 2.4f : 2.25f);
-            plan.openings.push_back(d);
-            doorKind.push_back(1);
+            if ((r.trim & FortTrim_NoBackDoor) == 0) {
+                plan.openings.push_back(d);
+                doorKind.push_back(1);
+            }
             if (keep) continue;
             for (const int s : {1, -1}) {
                 const float walk = s > 0 ? r.walkLeft : r.walkRight;
                 if (walk < -1.0e29f) continue;
+                // The door's middle on the face, the walk's line through it (in the block's u, v); the opening's box reaches
+                // in through the shell from the face along that line.
+                const glm::vec2 at = s > 0 ? glm::vec2(r.walkLeftU, r.walkLeftV) : glm::vec2(r.walkRightU, r.walkRightV);
+                const glm::vec2 dir = s > 0 ? r.walkLeftDir : r.walkRightDir;
+                const glm::vec2 through = o * dir.x + side * dir.y;
                 FortOpening w;
                 w.record = int(i);
-                w.across = o;
+                w.across = glm::vec2(-through.y, through.x);
                 w.half = 0.5f;
-                // On the door's middle line u = U the shell runs from dist R - shell to R; past the square back the D's
-                // chamfer brings the face in.
-                const float U = s > 0 ? r.walkLeftU : r.walkRightU;
-                const auto faceAt = [&](float d) { return std::max(0.0f, U <= 0.0f ? d : std::min(d, 1.41421356f * d - U)); };
-                const float inner = faceAt(r.half - shell), outer = faceAt(r.half);
-                w.depth = 0.5f * (outer - inner);
-                w.at = r.a + o * U + side * (float(s) * 0.5f * (inner + outer));
+                w.depth = 0.5f * shell;
+                w.at = r.a + o * at.x + side * at.y - through * (0.5f * shell);
                 w.sill = walk;
                 w.head = walk + 2.25f;
                 plan.openings.push_back(w);
@@ -1011,8 +1014,9 @@ namespace vortex::voxel {
             const float shell = keep ? 3.0f : r.block == FortBlock::GateTower ? 1.0f : 1.5f;
             if (dist < r.half - shell) return false;
             if (kind == 1) return aw < o.half && (keep ? u > 0.0f : u < 0.0f) && dist <= r.half;
-            const float U = kind == 2 ? r.walkLeftU : r.walkRightU;
-            return std::abs(u - U) < 0.5f && (kind == 2 ? w > 0.0f : w < 0.0f) && dist <= r.half + 0.25f;
+            const glm::vec2 c = kind == 2 ? glm::vec2(r.walkLeftU, r.walkLeftV) : glm::vec2(r.walkRightU, r.walkRightV);
+            const glm::vec2 d = kind == 2 ? r.walkLeftDir : r.walkRightDir;
+            return std::abs((u - c.x) * d.y - (w - c.y) * d.x) < 0.5f && u * d.x + w * d.y > 0.0f && dist <= r.half + 0.25f;
         };
         // For a block's door the box is widened by a metre: its test decides.
         for (size_t oi = 0; oi < plan.openings.size(); ++oi) {
@@ -1096,11 +1100,11 @@ namespace vortex::voxel {
         }
 
         // 4. Unsupported: a beam's or a thin slab's end with nothing under, over, beside or beyond it but itself; a roof whose
-        // sides
-        // rest on nothing.
+        // sides rest on nothing.
         for (size_t i = 0; i < n; ++i) {
             const FortRecord& r = plan.records[i];
-            if (owned[i].Empty()) continue;
+            // A beam the plan means to hang free of its ends (a collapse set piece) is not asked for support.
+            if (owned[i].Empty() || (r.trim & FortTrim_Free) != 0) continue;
             glm::vec2 a, d;
             float len = 0.0f;
             if (r.shape == FortShape::Beam && solidRecord(i)) {
@@ -1184,11 +1188,13 @@ namespace vortex::voxel {
             const glm::vec2 nrm(o.across.y, -o.across.x);
             const int sill = rowOf(o.sill);
             for (const float s : {-1.0f, 1.0f}) {
-                // The best foothold over 3 columns across the opening, 0.5 m out from its face.
+                // The best foothold over 3 columns across the opening, in the column next to its face and 0.5 m out (a ramp that
+                // starts at the face is climbed voxel by voxel).
                 int best = INT32_MIN, walled = 0, wall = -1;
                 glm::vec2 at(0.0f);
-                for (const float f : {-0.5f, 0.0f, 0.5f}) {
-                    const glm::vec2 p = o.at + o.across * (f * o.half) + nrm * (s * (o.depth + 0.5f));
+                for (int k = 0; k < 6; ++k) {
+                    const float f = -0.5f + 0.5f * float(k % 3), out = k < 3 ? 1.5f * vs : 0.5f;
+                    const glm::vec2 p = o.at + o.across * (f * o.half) + nrm * (s * (o.depth + out));
                     const int stand = standRow(V(p.x), V(p.y), sill);
                     if (stand == INT32_MAX) {
                         ++walled;
@@ -1201,9 +1207,10 @@ namespace vortex::voxel {
                     }
                 }
                 const glm::vec2 p = o.at + nrm * (s * (o.depth + 0.5f));
-                if (walled == 3) {
-                    // Solid over a step's height all across, half a metre out: the opening faces a wall or a bank.
-                    add(BenchCheck::Buried, "opening faces solid", glm::vec3(p.x, o.sill, p.y), 3, 0.5f, o.record, wall);
+                if (walled == 6) {
+                    // Solid over a step's height all across, next to the face and half a metre out: the opening faces a wall or a
+                    // bank.
+                    add(BenchCheck::Buried, "opening faces solid", glm::vec3(p.x, o.sill, p.y), 6, 0.5f, o.record, wall);
                 } else if (best == INT32_MIN) {
                     add(BenchCheck::Step, "drop before opening", glm::vec3(p.x, o.sill, p.y), 1, 3.0f, o.record, -1);
                 } else if (sill - best > stepVoxels) {

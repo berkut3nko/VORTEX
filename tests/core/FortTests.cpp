@@ -277,10 +277,14 @@ TEST(Fort, EveryFlankTowerOpensOntoBothWallWalks) {
         if (r.shape != FortShape::Block || r.block != FortBlock::Tower) continue;
         const glm::vec2 side(-r.b.y, r.b.x);
         for (const int sign : {1, -1}) {
-            const float walk = sign > 0 ? r.walkLeft : r.walkRight, u = sign > 0 ? r.walkLeftU : r.walkRightU;
+            const float walk = sign > 0 ? r.walkLeft : r.walkRight;
             if (walk < -1.0e29f) continue;
-            for (const float depth : {r.half + 0.2f, r.half - 1.0f, r.half - 2.25f}) {
-                const glm::vec2 p = r.a + r.b * u + side * (float(sign) * depth);
+            // The door's middle on the tower's face and the walk's line out through it, in the tower's (u, v).
+            const glm::vec2 at = sign > 0 ? glm::vec2(r.walkLeftU, r.walkLeftV) : glm::vec2(r.walkRightU, r.walkRightV);
+            const glm::vec2 dir = sign > 0 ? r.walkLeftDir : r.walkRightDir;
+            for (const float depth : {0.2f, -1.0f, -2.25f}) {
+                const glm::vec2 q = at + dir * depth;
+                const glm::vec2 p = r.a + r.b * q.x + side * q.y;
                 EXPECT_NE(VoxelAt(*w.generator, vs, glm::vec3(p.x, walk - 0.125f, p.y)), 0) << "the floor under the door, depth " << depth;
                 for (float h = 0.125f; h < 1.875f; h += 0.25f)
                     EXPECT_EQ(VoxelAt(*w.generator, vs, glm::vec3(p.x, walk + h, p.y)), 0) << "headroom at " << h << " m, depth " << depth << ", tower at (" << r.a.x << ", " << r.a.y << "), side " << sign;

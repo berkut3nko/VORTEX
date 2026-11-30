@@ -357,9 +357,11 @@ generator in 2 ms; chunks within 64 m of the keep cost 70 us against 67 us witho
   over the floor, 0.14 m wide at the outer face and splaying to 1 m at the inner face; the gate towers' slits are
   cross slits; the keep has slits on 3 faces below 8 m (and the front above the ground storey) and 2 round-headed
   windows (0.75 x 1.25 m) on each face above; every second merlon of the walls has a one-voxel slit.
-- **Doors:** a flank tower opens onto both wall walks beside it, each door on its walk's centre line where it meets
-  the tower's side (`FortRecord::walkLeftU`, `walkRightU`) and at the walk's height there (`walkLeft`, `walkRight`),
-  cut through the shell and its string course; inside, a plank landing on that half of the tower at the walk's level,
+- **Doors:** a flank tower opens onto both wall walks beside it, each door 1 m wide across its walk's centre line where
+  that line leaves the tower's D shape, through a side, the back or a chamfer (`FortRecord::walkLeftU` / `walkLeftV`,
+  the door's middle; `walkLeftDir`, the line's direction; the same for the right) and at the walk's height there
+  (`walkLeft`, `walkRight`), cut through the shell, its string course and the 0.25 m outside the shell (where a
+  curtain's parapet reaches in); inside, a plank landing on that half of the tower at the walk's level,
   and no storey floor or joist within 2.5 m over a walk; each tower stands at least 6 m over its walks. The bailey
   doors of the towers and the keep's door cut through the batter, which is a skirt 3 m over the lower of the column's
   ground and the block's floor (so high ground beside a tower does not raise it to a walk).
@@ -401,7 +403,8 @@ their buildings (`[fort-4]`).
   towers: a slate cone over a machicolated crown. The keep: a slate pyramid of 1 in 1 (5.25 m from the middle, a
   2.75 m walk inside the parapet), a slate cone on each corner turret, the great hall's brick chimney (1 x 1 m,
   1.25 m over the apex). The gatehouse: a tiled gable across the passage (1 in 1; a 1 m walk all round), stone gable
-  ends, a bell turret on the ridge (4 posts, a plank floor, an iron bell, a tiled pyramid).
+  ends, a bell turret on the ridge (4 posts that rise 0.5 m into the tiled pyramid's shell, a plank floor, an iron
+  bell under the roof's king post).
 - **Machicolations** (`FortTrim_Machicolations`) on the gatehouse, the gate towers and the keep: corbels of 3
   stepped stones (0.25, 0.5, 0.75 m out, 1.125 m in all) 0.75 m wide every 1.5 m, the parapet 0.25-0.75 m out on
   them; between the corbels the gallery behind the parapet has drop holes down the face.
@@ -446,7 +449,13 @@ storeys, `[fort-5]`), the GPU cost at fixed cameras on the UHD 620 (the owner's 
   6 m scaffold has none). H1 counts its decks down from the walk and always has the flight
   from the ground, at the run's higher end. A stack of planks and a pile of cut ashlar in front of each.
 - **Flank tower floors:** a tower's floor is the bailey's ground outside its back door (1.25 m out); before, it was
-  the ground inside the tower, and where the bailey climbs behind a tower its door opened into a pit.
+  the ground inside the tower, and where the bailey climbs behind a tower its door opened into a pit. A tower whose
+  back would open onto the keep's skirt or the inner wall (within its half and batter, 0.5 or 1.25 m behind the
+  shell) has no back door (`FortTrim_NoBackDoor`): the walks reach it.
+- **Boxes on the voxel grid:** a castle Box holds the voxels whose centres lie in it, the rule of the walls, blocks,
+  beams and roofs, so faces the plan puts in one plane (a gatehouse face and a gate tower's shell) end on one voxel
+  plane at any voxel size. A one-voxel cell (a torch, a bracket) keeps the voxel that holds its point. The wayside
+  structures keep their own rule.
 - **The unfinished tower** (`FortTrim_Unfinished`): one flank tower 6-9 directions from the gate, on the side away
   from H1. Its top 2 m of shell are ragged, it has no crown and no roof.
 - **The walkway** (a collapse-to-ramp set piece): the inner wall's walk stands 1-5 m over the curtain's, so the deck
@@ -471,8 +480,8 @@ check 29), the reachability walk on the worn plan (it waits for the bot's path c
 `[fort-5]`, 2026-11-26 (`FortPlan::lights`, `FortPlan::props`, `FortPlan::guardLever`, `FortProp`; the template
 `sim::HollowkeepTemplate` makes the lights, the props and the lever; the game creates them offline):
 - **The guardroom** over the gate passage (the gatehouse's upper room, 10 x 6 m, its floor 5 m up): a stone stair of
-  20 steps against the gatehouse's bailey face, 1 m wide, up to a door at its side (on the side of the gate where the
-  stair stays clear of the curtain and the inner wall; the room's kit is mirrored with it); the winch drum on 2 posts over the
+  20 steps against the gatehouse's bailey face (flush with it), 1 m wide, up to a door at its side (on the side of the gate where the
+  stair stays clear of the curtain and the inner wall; the room's kit is mirrored with it); the winch drum on 2 posts at its ends over the
   portcullis slot; a weapon rack (2 rails, 4 iron spears) and 2 arrow barrels by the back wall; a bench; 2 iron
   braziers of embers in the front corners. The portcullis lever stands on its floor (3.6 m from the portcullis'
   plane: `sim::CheckMechanismAuthoring`); the lever post in the bailey is gone.

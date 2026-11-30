@@ -46,6 +46,8 @@ export namespace vortex::voxel {
         FortTrim_Machicolations = 1,   ///< Block: the parapet stands 0.75 m out on stepped corbels, with drop holes between
         FortTrim_Hoarding = 2,         ///< Wall: a timber gallery outside the parapet at the walk's level
         FortTrim_Unfinished = 4,       ///< Block: the top 2 m of the shell ragged, no crown and no roof (under construction)
+        FortTrim_NoBackDoor = 8,       ///< Block (a tower): no door at its back (the keep or the inner wall stands behind it)
+        FortTrim_Free = 16,            ///< Beam: meant to hang free of what lies under its ends (a collapse set piece)
     };
 
     /// @brief The kinds of Block records.
@@ -80,8 +82,12 @@ export namespace vortex::voxel {
         float gapHi = -1.0f;
         float walkLeft = -1.0e30f;   ///< Block: the wall walk on the tower's left (+side) and right; a door at each
         float walkRight = -1.0e30f;
-        float walkLeftU = 0.0f;      ///< Block: where each walk's centre line meets the tower's side (along `b`)
-        float walkRightU = 0.0f;
+        float walkLeftU = 0.0f;      ///< Block: each walk door's middle on the tower's face, along `b` (u) and its side (v):
+        float walkRightU = 0.0f;     ///<        where the walk's centre line leaves the tower's D shape
+        float walkLeftV = 0.0f;
+        float walkRightV = 0.0f;
+        glm::vec2 walkLeftDir{0.0f};  ///< Block: the walk's centre line out of the tower, a unit vector in (u, v); the door is
+        glm::vec2 walkRightDir{0.0f}; ///<        1 m wide across it
         float clearAt = -1.0e30f;    ///< Wall: no buttress within 3 m of this distance along the run (the culvert)
         float flatA = 0.0f;          ///< Wall: the walk stays level this far from a and from b (beside a tower), ramping
         float flatB = 0.0f;          ///<       between

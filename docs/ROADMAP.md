@@ -21,7 +21,9 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   coordinates: floating (the cell graph), seams, buried and cut, unsupported, steps, misaligned. `vortex_land --bench`
   (one run 0.01-0.02 s, Hollowkeep 0.3-0.4 s, `all` 676 runs in 8.6 s, m); `Shredborne --structure-bench` marks the
   defects on the HUD and writes 5 views headless. Gate G24 (quick) fails only a count over `tools/bench-baseline.tsv`.
-  The defects it finds today are the owner's list to fix, not fixed here. Not run: `verify.sh full --ci`, the soak; the
+  Hollowkeep's 8 findings are fixed in the plan (land.md "Structure bench"; `kFortGoldenHash` changed, so the build
+  hash does): 0 defects on its site, flat and the mound, 1 on `slope:20:south`. The wayside counts stay as the
+  owner's list. Not run: `verify.sh full --ci`, the soak; the
   windowed fly-round (owner check).
 - **Status HUD and Firestorm Sweep's rework: built, not reviewed** (2026-11-27; [design/magic.md](design/magic.md)
   "Input and HUD", spell 8). The own statuses show as a row over the health bar (the same place in a sandbox and

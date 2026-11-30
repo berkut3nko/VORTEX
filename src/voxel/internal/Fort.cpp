@@ -143,7 +143,10 @@ namespace vortex::voxel {
             r.min = glm::ivec3(V(lo.x), V(y0), V(lo.y));
             r.max = glm::max(glm::ivec3(V(hi.x) + 1, V(y1) + 1, V(hi.y) + 1), r.min + 1);
         };
-        const auto box = [&](glm::vec3 lo, glm::vec3 hi, uint8_t id) {
+        // A box holds the voxels whose centres lie in it, the rule of every other shape (a wall, a block, a beam, a roof),
+        // so a box and a block whose faces the plan puts in one plane end on one voxel plane at any voxel size.
+        const auto C = [vs](float metres) { return int(std::ceil(metres / vs - 0.5f)); };
+        const auto boxRecord = [&](glm::vec3 lo, glm::vec3 hi, uint8_t id, glm::ivec3 vmin, glm::ivec3 vmax) {
             FortRecord r;
             r.shape = FortShape::Box;
             r.id = id;
@@ -151,9 +154,12 @@ namespace vortex::voxel {
             r.b = glm::vec2(hi.x, hi.z);
             r.lo = lo.y;
             r.hi = hi.y;
-            r.min = glm::ivec3(V(lo.x), V(lo.y), V(lo.z));
-            r.max = glm::max(glm::ivec3(V(hi.x), V(hi.y), V(hi.z)), r.min + 1);
+            r.min = vmin;
+            r.max = glm::max(vmax, r.min + 1);
             plan.records.push_back(r);
+        };
+        const auto box = [&](glm::vec3 lo, glm::vec3 hi, uint8_t id) {
+            boxRecord(lo, hi, id, glm::ivec3(C(lo.x), C(lo.y), C(lo.z)), glm::ivec3(C(hi.x), C(hi.y), C(hi.z)));
         };
         const auto column = [&](glm::vec2 p, float half, float bottom, float top, uint8_t id) {
             box(glm::vec3(p.x - half, bottom, p.y - half), glm::vec3(p.x + half, top, p.y + half), id);
@@ -414,23 +420,33 @@ namespace vortex::voxel {
             // on its right; each door on its walk's centre line (0.25 m in from the wall's middle) where it meets the
             // tower's side, at the walk's own height there (a walk may ramp near a short run's end).
             const glm::vec2 side(-out.y, out.x);
-            const auto doorAt = [&](glm::vec2 other, float v, float& u) {
+            // Where the walk's centre line (0.25 m in from the wall's middle) leaves the tower's D shape (square at the back,
+            // half an octagon in front): the door's middle (u, v), the line's direction in (u, v), and the distance along
+            // the run from the tower's middle. Found by halving the interval (+, -, *, / only); through a side, the back or
+            // a chamfer alike.
+            const auto doorAt = [&](glm::vec2 other, glm::vec2& at, glm::vec2& dir) {
                 const glm::vec2 dl = (other - c) / Length(other - c);
                 glm::vec2 inward(-dl.y, dl.x);
                 if (Dot(inward, keep - c) < 0.0f) inward = -inward;
-                const float crossing = Dot(dl, side);
-                if (std::abs(crossing) < 0.1f) {
-                    u = 0.0f;
-                    return 0.0f;
+                const glm::vec2 p0(0.25f * Dot(inward, out), 0.25f * Dot(inward, side));
+                dir = glm::vec2(Dot(dl, out), Dot(dl, side));
+                const auto dist = [](glm::vec2 q) {
+                    const float au = std::abs(q.x), av = std::abs(q.y);
+                    return q.x <= 0.0f ? std::max(au, av) : std::max(std::max(q.x, av), (q.x + av) * 0.70710678f);
+                };
+                float t0 = 0.0f, t1 = 8.0f;
+                for (int i = 0; i < 40; ++i) {
+                    const float t = 0.5f * (t0 + t1);
+                    (dist(p0 + dir * t) < 3.5f ? t0 : t1) = t;
                 }
-                const float run = (v - 0.25f * Dot(inward, side)) / crossing;
-                u = run * Dot(dl, out) + 0.25f * Dot(inward, out);
-                return run;
+                at = p0 + dir * t1;
+                return t1;
             };
             const int left = curtainRecord[size_t(k)], right = curtainRecord[size_t((k + kSiteDirections - 1) % kSiteDirections)];
-            float leftU = 0.0f, rightU = 0.0f, leftWalk = -1.0e30f, rightWalk = -1.0e30f;
-            const float tl = doorAt(vertex(site.curtain, k + 1), 3.5f, leftU);
-            const float tr = doorAt(vertex(site.curtain, k - 1), -3.5f, rightU);
+            float leftWalk = -1.0e30f, rightWalk = -1.0e30f;
+            glm::vec2 leftAt(0.0f), rightAt(0.0f), leftDir(0.0f), rightDir(0.0f);
+            const float tl = doorAt(vertex(site.curtain, k + 1), leftAt, leftDir);
+            const float tr = doorAt(vertex(site.curtain, k - 1), rightAt, rightDir);
             if (left >= 0) leftWalk = FortWalk(plan.records[size_t(left)], tl);
             if (right >= 0) {
                 const FortRecord& run = plan.records[size_t(right)];
@@ -442,10 +458,32 @@ namespace vortex::voxel {
             FortRecord& tower = plan.records.back();
             tower.walkLeft = leftWalk;
             tower.walkRight = rightWalk;
-            tower.walkLeftU = leftU;
-            tower.walkRightU = rightU;
+            tower.walkLeftU = leftAt.x;
+            tower.walkLeftV = leftAt.y;
+            tower.walkLeftDir = leftDir;
+            tower.walkRightU = rightAt.x;
+            tower.walkRightV = rightAt.y;
+            tower.walkRightDir = rightDir;
             // A slate roof over the battlements: the tower's own D shape, 2 in 1, its eaves 0.25 m out; the unfinished
             // tower has none.
+            // Its back door opens to the bailey only where the bailey is: 0.5 and 1.25 m behind the shell, across the
+            // door's width, nothing of the keep's skirt and nothing within the inner wall's half and batter (+0.25 m).
+            {
+                bool clear = true;
+                for (const float back : {0.5f, 1.25f})
+                    for (const float w : {-0.5f, 0.0f, 0.5f}) {
+                        const glm::vec2 p = c - out * (3.5f + back) + side * w;
+                        const glm::vec2 q = p - keep;
+                        if (std::max(std::abs(Dot(q, plan.axis)), std::abs(Dot(q, plan.across))) < 8.0f + kBatterMax + 0.25f) clear = false;
+                        for (const FortRecord& wall : plan.records) {
+                            if (wall.shape != FortShape::Wall || wall.half > 1.2f) continue;
+                            const glm::vec2 d = wall.b - wall.a;
+                            const float t = std::clamp(Dot(p - wall.a, d) / std::max(Dot(d, d), 1.0e-6f), 0.0f, 1.0f);
+                            if (Length(p - (wall.a + d * t)) < wall.half + kBatterMax + 0.25f) clear = false;
+                        }
+                    }
+                if (!clear) tower.trim |= FortTrim_NoBackDoor;
+            }
             if (k == unfinishedTower) {
                 tower.trim |= FortTrim_Unfinished;
             } else {
@@ -511,10 +549,11 @@ namespace vortex::voxel {
             {
                 const float ridge = t0 + 3.0f;
                 for (const float du : {-0.75f, 0.75f})
-                    for (const float dv : {-0.75f, 0.75f}) column(gatePoint + glm::abs(across) * du + glm::abs(axis) * dv, 0.125f, ridge - 1.0f, ridge + 2.0f, m.wood);
+                    for (const float dv : {-0.75f, 0.75f}) column(gatePoint + glm::abs(across) * du + glm::abs(axis) * dv, 0.125f, ridge - 1.0f, ridge + 2.5f, m.wood);
                 column(gatePoint, 1.0f, ridge - 0.25f, ridge, m.planks);
                 column(gatePoint, 0.35f, ridge + 0.9f, ridge + 1.6f, m.iron);   // the bell
                 column(gatePoint, 0.125f, ridge + 1.6f, ridge + 2.0f, m.wood);  // its stock
+                // Its roof: the posts rise 0.5 m into the shell (under it everywhere over them), so it rests on them.
                 roof(FortRoof::Cone, FortBlock::Keep, gatePoint, glm::abs(axis), 1.25f, 0.0f, ridge + 2.0f, 1.5f, m.roofTile);
             }
             // The passage: walls to 2.5 m, a barrel vault to 4.5 m, a straight groove where the portcullis runs, 3 murder
@@ -787,7 +826,9 @@ namespace vortex::voxel {
                 beam(to - o * 0.25f, to - o * 0.75f, 0.75f, walk, walk + vs, m.planks);
                 // The deck: up from the landing's level to the wall's face, then level over the walk.
                 beam(from, edge, 0.75f, landing - 0.25f, landing, m.planks, deckTop - landing);
+                plan.records.back().trim |= FortTrim_Free;
                 beam(edge, to, 0.75f, deckTop - 0.25f, deckTop, m.planks);
+                plan.records.back().trim |= FortTrim_Free;
                 // The carrying beams under the slope, stopping 0.5 m short of its end.
                 const glm::vec2 beamEnd = keep + o * (site.inner[i] + 2.5f);
                 const float beamRise = slope * Length(beamEnd - from);
@@ -917,7 +958,10 @@ namespace vortex::voxel {
         // props. A frame (o, u, v) is a room's middle and its 2 horizontal axes; uv() and uvBox() place in it.
         {
             const glm::vec3 kFlame(1.0f, 0.6f, 0.28f), kEmbers(1.0f, 0.42f, 0.16f);
-            const auto cell = [&](glm::vec3 at, uint8_t id) { box(at, at, id); };   // the one voxel holding `at`
+            const auto cell = [&](glm::vec3 at, uint8_t id) {   // the one voxel holding `at`
+                const glm::ivec3 v(V(at.x), V(at.y), V(at.z));
+                boxRecord(at, at, id, v, v + 1);
+            };
             const auto uv = [](glm::vec2 o, glm::vec2 u, glm::vec2 v, float a, float b) { return o + u * a + v * b; };
             const auto uvBox = [&](glm::vec2 o, glm::vec2 u, glm::vec2 v, float u0, float u1, float v0, float v1, float y0, float y1, uint8_t id) {
                 const glm::vec2 p0 = uv(o, u, v, u0, v0), p1 = uv(o, u, v, u1, v1);
@@ -957,7 +1001,7 @@ namespace vortex::voxel {
                 float side = 1.0f;
                 for (const float s : {1.0f, -1.0f}) {
                     bool fits = true;
-                    for (const float a : {-5.25f, -4.25f})
+                    for (const float a : {-5.0f, -4.0f})
                         for (const float b : {3.0f, 6.0f, 9.25f}) fits = fits && inOuterBailey(gatePoint + axis * a + across * (b * s));
                     if (fits) {
                         side = s;
@@ -967,16 +1011,16 @@ namespace vortex::voxel {
                 const glm::vec2 o = gatePoint, u = axis, v = across * side;
                 const float floor = gateGround + 5.0f;
                 float sLo = 0.0f, sHi = 0.0f;
-                groundRange(glm::min(uv(o, u, v, -5.25f, 3.0f), uv(o, u, v, -4.25f, 9.25f)), glm::max(uv(o, u, v, -5.25f, 3.0f), uv(o, u, v, -4.25f, 9.25f)), sLo,
+                groundRange(glm::min(uv(o, u, v, -5.0f, 3.0f), uv(o, u, v, -4.0f, 9.25f)), glm::max(uv(o, u, v, -5.0f, 3.0f), uv(o, u, v, -4.0f, 9.25f)), sLo,
                             sHi);
                 for (int k = 0; k < 20; ++k)
-                    uvBox(o, u, v, -5.25f, -4.25f, 9.25f - 0.25f * float(k + 1), 9.25f - 0.25f * float(k), sLo - 0.5f, gateGround + 0.25f * float(k + 1),
+                    uvBox(o, u, v, -5.0f, -4.0f, 9.25f - 0.25f * float(k + 1), 9.25f - 0.25f * float(k), sLo - 0.5f, gateGround + 0.25f * float(k + 1),
                           m.ashlar);
-                uvBox(o, u, v, -5.25f, -4.25f, 3.0f, 4.25f, sLo - 0.5f, floor, m.ashlar);   // the landing
+                uvBox(o, u, v, -5.0f, -4.0f, 3.0f, 4.25f, sLo - 0.5f, floor, m.ashlar);   // the landing
                 uvBox(o, u, v, -4.25f, -2.875f, 3.0f, 4.25f, floor, floor + 2.25f, 0);       // the door
                 // The winch drum over the slot's inner side, on 2 posts.
                 uvBox(o, u, v, 1.5f, 2.0f, -2.0f, 2.0f, floor + 0.75f, floor + 1.25f, m.wood);
-                for (const float side : {-2.375f, 2.125f}) uvBox(o, u, v, 1.5f, 2.0f, side, side + 0.25f, floor, floor + 1.5f, m.wood);
+                for (const float side : {-2.25f, 2.0f}) uvBox(o, u, v, 1.5f, 2.0f, side, side + 0.25f, floor, floor + 1.5f, m.wood);
                 // A weapon rack on the back wall: 2 rails and 4 spears.
                 for (const float y : {floor + 0.5f, floor + 1.375f}) uvBox(o, u, v, -3.0f, -2.75f, -4.5f, -2.5f, y, y + 0.125f, m.wood);
                 for (const float b : {-4.25f, -3.75f, -3.25f, -2.75f}) {
@@ -1221,6 +1265,8 @@ namespace vortex::voxel {
             for (const float f : {r.a.x, r.a.y, r.b.x, r.b.y, r.lo, r.hi, r.half, r.gapLo, r.gapHi, r.walkLeft, r.walkRight, r.walkLeftU, r.walkRightU,
                                   r.clearAt, r.flatA, r.flatB, r.height, r.grateTo, r.bulkheadAt})
                 putf(f);
+            if (r.shape == FortShape::Block)
+                for (const float f : {r.walkLeftV, r.walkRightV, r.walkLeftDir.x, r.walkLeftDir.y, r.walkRightDir.x, r.walkRightDir.y}) putf(f);
             put(uint64_t(r.caps) | uint64_t(r.trim) << 8 | uint64_t(r.roof) << 16 | uint64_t(r.building) << 24);
             for (const float f : {r.length, r.out.x, r.out.y, r.patchLo, r.patchHi}) putf(f);
             put(uint64_t(uint32_t(r.min.x)) | uint64_t(uint32_t(r.min.y)) << 32);
@@ -1700,9 +1746,14 @@ namespace vortex::voxel {
                         const bool corbel = machi && (along + 50.0f) - 1.5f * std::floor((along + 50.0f) / 1.5f) < 0.75f;
                         const float parapetIn = machi ? R + 0.25f : R - 0.5f, parapetOut = machi ? R + 0.75f : R;
                         const bool joistColumn = u + 50.0f - std::floor(u + 50.0f) < 0.25f;
-                        const bool frontDoor = av < (isKeep ? 1.0f : 0.5f) && (isKeep ? u > 0.0f : u < 0.0f);
-                        const bool leftDoor = !isKeep && std::abs(u - r.walkLeftU) < 0.5f && v > 0.0f;
-                        const bool rightDoor = !isKeep && std::abs(u - r.walkRightU) < 0.5f && v < 0.0f;
+                        const bool frontDoor = av < (isKeep ? 1.0f : 0.5f) && (isKeep ? u > 0.0f : u < 0.0f) && (r.trim & FortTrim_NoBackDoor) == 0;
+                        // A walk door: within 0.5 m either side of its walk's centre line, on the line's way out.
+                        const auto onWalk = [&](float du, float dv, glm::vec2 d) {
+                            const float qu = u - du, qv = v - dv;
+                            return std::abs(qu * d.y - qv * d.x) < 0.5f && u * d.x + v * d.y > 0.0f;
+                        };
+                        const bool leftDoor = !isKeep && r.walkLeft > -1.0e29f && onWalk(r.walkLeftU, r.walkLeftV, r.walkLeftDir);
+                        const bool rightDoor = !isKeep && r.walkRight > -1.0e29f && onWalk(r.walkRightU, r.walkRightV, r.walkRightDir);
                         // Slits and windows through the shell: the lateral offset and depth from each face's direction.
                         float slitLateral[4], slitDepth[4];
                         int slits = 0;
@@ -1772,6 +1823,15 @@ namespace vortex::voxel {
                                     continue;
                                 }
                             }
+                            // Doors from the wall walks into a flank tower, on each walk's centre line, through the shell and the
+                            // 0.25 m outside it (a curtain's parapet that reaches into the tower is cut there too).
+                            const bool walkDoor = dist <= R + 0.25f && dist >= R - towerShell &&
+                                                  ((leftDoor && ym >= r.walkLeft && ym < r.walkLeft + 2.25f) ||
+                                                   (rightDoor && ym >= r.walkRight && ym < r.walkRight + 2.25f));
+                            if (walkDoor) {
+                                set(x, y, z, 0);
+                                continue;
+                            }
                             const float outer = R + std::max(Batter(ym, batterTop), band && ym >= batterTop ? 0.125f : 0.0f);
                             if (dist > outer) continue;
                             const float shell = isKeep ? (ym < r.lo + 8.0f ? 3.0f : 2.0f) : towerShell;
@@ -1786,9 +1846,6 @@ namespace vortex::voxel {
                                 set(x, y, z, id);
                                 continue;
                             }
-                            // Doors from the wall walks into a flank tower, on each walk's centre line.
-                            const bool walkDoor = dist <= R + 0.25f && ((leftDoor && ym >= r.walkLeft && ym < r.walkLeft + 2.25f) ||
-                                                                (rightDoor && ym >= r.walkRight && ym < r.walkRight + 2.25f));
                             // Openings by storey: slits splaying inward; the keep's upper storeys have round-headed windows.
                             const float storeyFloor = ym < r.lo + first ? r.lo : r.lo + first + step * std::floor((ym - r.lo - first) / step) + 0.25f;
                             const float inStorey = ym - storeyFloor;
@@ -1806,7 +1863,7 @@ namespace vortex::voxel {
                                     if (r.block == FortBlock::GateTower && inStorey >= 1.375f && inStorey < 1.5f && u > 0.0f && av < 0.375f) opening = true;
                                 }
                             }
-                            if (walkDoor || opening) {
+                            if (opening) {
                                 set(x, y, z, 0);
                                 continue;
                             }
