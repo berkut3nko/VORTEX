@@ -50,8 +50,12 @@ namespace vortex::net {
     }
 
     void Server::Impl::StartMagic() {
+        spellTable = sim::BuildSpellTable(zone->simulation->World().VoxelSize());
+        InitCastContext();
+    }
+
+    void Server::Impl::InitCastContext() {
         const voxel::World& w = zone->simulation->World();
-        spellTable = sim::BuildSpellTable(w.VoxelSize());
         zone->castContext = sim::CastContext{};
         zone->castContext.tuning = settings.player;
         zone->castContext.maxZones = std::min<uint32_t>(settings.maxZones, kMaxBaselineZones);

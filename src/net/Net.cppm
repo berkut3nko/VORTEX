@@ -19,6 +19,7 @@ export import :prediction;
 export import :session;
 export import :entities;
 export import :sync;
+export import :zones;
 export import :server;
 export import :client;
 export import :drill;

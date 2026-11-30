@@ -17,6 +17,7 @@ module;
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <tuple>
@@ -55,7 +56,7 @@ namespace vortex::net {
         /// terrain operation; judged when it is sent). The others get a SkipEvent for it.
         struct Audience {
             enum class Kind : uint8_t { All, Slots, Window } kind = Kind::All;
-            std::bitset<256> slots;
+            std::bitset<256> slots;       ///< Slots: who gets it; Window: who gets `bytes` (the others `otherBytes`)
             glm::ivec3 min{0}, max{0};    ///< Window: the changed chunks' box [min, max)
         };
 
@@ -64,6 +65,9 @@ namespace vortex::net {
             uint64_t maskVoxels = 0;      ///< Detach / ClearMask: what a client decodes (a batch holds at most kMaxMaskVoxels)
             std::vector<uint8_t> bytes;
             Audience audience;
+            /// [world-2b] What a client outside the audience's slots gets of a Window event: a Detach without its NetId
+            /// (that body is another sim zone's). Empty: the same bytes.
+            std::vector<uint8_t> otherBytes;
         };
 
         /// Ticks of player states the server keeps: a late input older than this (it would also be
@@ -170,6 +174,9 @@ namespace vortex::net {
         };
 
         struct Peer {
+            /// [world-2b] The sim zone that holds its player, the one it moves to once that one holds it (0: none) and the
+            /// tick the move was planned.
+            uint32_t zoneId = 0, targetZone = 0, moveAsked = 0;
             bool joined = false;
             bool closing = false;         ///< refused: disconnect once the refusal is delivered
             uint8_t slot = 0;
@@ -290,7 +297,7 @@ namespace vortex::net {
             std::unordered_map<uint32_t, BodyTrack> tracks;     ///< NetId -> rest state the clients know
             /// Per cell of the window: the chunk hashes by revision (CachedHash), and the chunks operations changed
             /// since (RefreshHashes).
-            std::vector<HashEntry> hashCache;
+            mutable std::vector<HashEntry> hashCache;
             std::unordered_set<glm::ivec3, ChunkCoordHash> hashStale;
             // The replicated objects' check values and list at `entityValuesAt` (computed once per opSeq).
             bool entityValuesValid = false;
@@ -299,12 +306,16 @@ namespace vortex::net {
             std::vector<EntityListEntry> entityList;
             std::unordered_map<uint32_t, ModelHash> modelHashes;
             std::vector<scene::Entity> mechanisms;               ///< the yard's, in creation order
+            glm::dvec3 focus{0.0};                               ///< where its window centres (ZoneFocus)
 
             void OnNetIdDestroyed(entt::registry& registry, entt::entity entity) {
                 const scene::NetId& netId = registry.get<scene::NetId>(entity);
                 despawned.push_back({netId.value, netId.despawn});
             }
         };
+
+        /// The client window a peer has before its first WindowUpdate (chunks per side).
+        inline constexpr int32_t kDefaultClientWindowChunks = 48;
 
         /// A terrain-mode peer's bulk goes nearest its eyes first: this far above the feet.
         inline constexpr double kEyeMetres = 1.6;
@@ -345,6 +356,57 @@ namespace vortex::net {
         /// A sim zone with a window of `size` chunks (0: zoneConfig's), initialised, its window not placed yet;
         /// nullptr when its physics could not start.
         Zone* MakeZone(int32_t size);
+
+        // --- [world-2b] sim zones (open-world.md "Zones"; ServerZones.cpp) ------------------------------------------------
+        bool Zoned() const { return settings.session.zoneWindowChunks != 0; }
+        std::shared_ptr<voxel::RegionStore> editStore;   // zone_window: every sim zone's, written at every change
+        uint32_t spawnZoneId = 0;                        // the zone a join lands in (it holds the spawn)
+        uint32_t spawnTarget = 0;                        // the zone the spawn moves to once it holds it (0: none)
+        uint32_t netIdCounter = 1;                       // the next NetId of every zone
+        uint16_t magicZoneCounter = 1;                   // the next magic zone id of every zone
+        struct ZoneStats {
+            uint32_t made = 0, ended = 0, moves = 0, refused = 0, bodiesCleared = 0, maxMoveWaitTicks = 0;
+            uint64_t mirrored = 0;
+            double maxMoveMs = 0.0;
+        } zoneStats;
+        std::set<std::vector<int32_t>> refusedGroups;    // groups whose new zone the budget refused (logged once)
+        /// Makes `z` the current zone; the NetId and magic zone id counters go with it.
+        void SwitchZone(Zone* z);
+        struct ZoneScope {
+            ZoneScope(Impl& impl, Zone& z) : s(impl), prev(impl.zone) { s.SwitchZone(&z); }
+            ~ZoneScope() { s.SwitchZone(prev); }
+            ZoneScope(const ZoneScope&) = delete;
+            ZoneScope& operator=(const ZoneScope&) = delete;
+            Impl& s;
+            Zone* prev;
+        };
+        Zone* ZoneById(uint32_t id) const;
+        Zone& SpawnZone() const;
+        Zone& ZoneOf(const Peer& p) const;               // the zone of its player (the spawn's without one)
+        SyncBox ZoneBox(const Zone& z) const;            // its window as a sync box (the region's for a fixed window)
+        Zone& ZoneHolding(const SyncBox& box) const;     // the first zone whose window holds `box`, else the spawn's
+        int32_t ClientHalf(const Peer& p) const;         // half its client window
+        Audience ZoneAudience() const;                   // the current zone's players
+        glm::dvec3 ZoneFocus(Zone& z) const;
+        std::vector<glm::dvec3> ZoneColliderFocus(const Zone& z) const;
+        void MirrorChunks(const std::vector<glm::ivec3>& changed);
+        bool ZoneBudgetAllows(int32_t size, uint64_t& estimate, uint64_t& used) const;
+        /// Its window holds the player's box and the flood margin loaded, and the feet are inside the leash.
+        bool ZoneHolds(const Zone& z, const glm::dvec3& feet, int32_t half) const;
+        void StepZones();                                // the plan every 30 ticks; the moves and the ends every 10
+        void PlanZonesNow();
+        void MovePending();
+        void EndIdleZones();
+        void EndZone(uint32_t id);
+        void ClearZoneBodies(Zone& z);
+        void MovePlayer(Peer& p, Zone& to);
+        std::string ZonesWorldLine() const;
+        /// The cast context of the current zone (the play bounds' walls, the spawn areas).
+        void InitCastContext();
+        /// Refills the cast, event and entity credits (once per tick, before the first zone's casts).
+        void RefillCredits();
+        /// The replicated objects of `z` (the entity check: CompareEntities with a client's).
+        std::vector<EntityInfo> EntitiesIn(const Zone& z) const;
         sim::RegionTemplate tmpl;
         std::vector<ProbeHash> probes;
         uint64_t buildHash = 0;
@@ -386,7 +448,8 @@ namespace vortex::net {
 
         /// WorldHash over [min, max) with each chunk's hash cached by its revision (stage 8: a leave's
         /// hash of a quiet window costs lookups). Equal to voxel::WorldHash by construction.
-        voxel::WorldHashResult CachedHash(const glm::ivec3& min, const glm::ivec3& max) const;
+        voxel::WorldHashResult CachedHash(const glm::ivec3& min, const glm::ivec3& max) const { return CachedHash(*zone, min, max); }
+        voxel::WorldHashResult CachedHash(const Zone& z, const glm::ivec3& min, const glm::ivec3& max) const;
 
         /// The colliders the server keeps: every player's, and the template's spawn for good (stage 8:
         /// a join finds the ground of its spawn built; before, the join tick cooked it, 120 ms).
@@ -451,7 +514,7 @@ namespace vortex::net {
         /// queue's byte budget): entity events follow from Jolt's float poses and sleep (where a
         /// piece rests, which crate a blast catches), and a replayed server must put every cast on
         /// the same tick (shred.md R5; networking.md "Stage 6 as built"). They are counted apart.
-        uint32_t Emit(const Event& event);
+        uint32_t Emit(const Event& event, const Audience* audience = nullptr);
 
         /// A terrain operation applied to the server's world: numbered, and every chunk it changed is
         /// marked modified at its opSeq (stage 7a; a chunk it did not change still equals the
@@ -517,10 +580,9 @@ namespace vortex::net {
         /// kMaxMaskVoxels of masks; one larger event goes alone) and returns its last opSeq.
         uint32_t SendBatch(PeerId peer, uint32_t from, uint32_t to);
 
-        /// [world-2b] The audience Emit gives the events it logs (All unless a sim zone's work sets it).
-        Audience emitAudience;
         /// Whether `p` gets `e` (its audience), else the event is a SkipEvent opSeq for it.
-        bool Reaches(const LoggedEvent& e, const Peer& p) const;
+        /// 0: not (a SkipEvent opSeq), 1: its bytes, 2: its otherBytes.
+        int Reaches(const LoggedEvent& e, const Peer& p) const;
 
         /// Hands a peer its next batches (all of them, unless a test holds them while
         /// maxEventBytesInFlight is on its way to it).

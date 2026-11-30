@@ -218,7 +218,7 @@ namespace vortex::net {
         while (casts.size() > settings.castRecordLimit) casts.pop_front();
     }
 
-    void Server::Impl::RunCasts() {
+    void Server::Impl::RefillCredits() {
         const int64_t perTick = static_cast<int64_t>(settings.castWorkPerTick);
         const int64_t maxWait = static_cast<int64_t>(settings.maxCastWaitTicks);
         // Credit is never banked beyond one tick; debt (a cast larger than a tick) carries over,
@@ -229,6 +229,12 @@ namespace vortex::net {
         // The entity budget: debt (an event larger than the credit) carries over, bounded.
         const int64_t entityBurst = static_cast<int64_t>(settings.entityEventBurstBytes);
         entityCredit = std::clamp(entityCredit + static_cast<int64_t>(settings.entityEventBytesPerTick), -8 * entityBurst, entityBurst);
+    }
+
+    void Server::Impl::RunCasts() {
+        // [world-2b] Every sim zone's queue draws on the one budget, refilled once per tick (RefillCredits).
+        const int64_t maxWait = static_cast<int64_t>(settings.maxCastWaitTicks);
+        const int64_t entityBurst = static_cast<int64_t>(settings.entityEventBurstBytes);
         bool waitedForWork = false, waitedForBytes = false;
         while (!zone->queue.empty() && !failed) {
             QueuedCast q = zone->queue.front();

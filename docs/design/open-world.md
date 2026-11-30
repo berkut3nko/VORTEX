@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | [world-1] built (no token, the start without flags, the offline fallback). [world-4] built (parties, protocol 19). [world-2a] built (one zone that follows the players). [world-2b1] built (skip events, audiences, the shared edit store, protocol 20). [world-2b2] and [world-3] designed, not started. |
+| Status | [world-1] built (no token, the start without flags, the offline fallback). [world-4] built (parties, protocol 19). [world-2a] built (one zone that follows the players). [world-2b1] built (skip events, audiences, the shared edit store, protocol 20). [world-2b2] and [world-3] built (sim zones, splits and merges, gate G27). |
 | Decided | - Owner's request (2026-11-30): "improve server sessions implement real open online world with sync in zones, remove token system, if server is open on stallion-macau.tun.ply.gg:16487 connect to it if not go to offline, so friends can just double click on exe without argument flags, party maker feature, in game click on player to add to party and discover world together, dynamic sync zone". <br> - Us (2026-11-30): items 1-7 of "Decision in brief", each with the recommended answer. |
-| Next | [world-2b2]: several sim zones. |
+| Next | A review of [world-2a] .. [world-4]; moving bodies between sim zones (today a move despawns both zones' bodies). |
 | Open | "Open questions" 1-4, each with the recommended answer. |
 | History | - (nothing moved yet) |
 | Marks | **(m)** measured, **(e)** estimate. Code read at engine `d794fe5`, game `c36dd69`. |
@@ -32,10 +32,12 @@ in a session" (the land generator in a session), [view-distance.md](view-distanc
    fixed window: each player has a **sync zone** (the client window around the feet), and the server loads and
    simulates only the union of zones. A chunk that leaves every zone is unloaded. An edited chunk goes into the
    server's **edit store** as RLE and comes back when a zone reaches it again; a pristine chunk is generated again.
-4. **Dynamic zones.** Zones that overlap, or come within 2 chunks of each other, merge into one simulated zone (one
-   world window, one physics scene, one op stream). Zones that separate by more than 4 chunks split again. Each client
-   gets events, entities and chunk data for its own window only. Bodies outside every zone are put to rest or
-   despawned.
+4. **Dynamic zones.** Players whose feet come within 20 chunks of every member of a group (with `server_window = 96`
+   and 48-chunk clients) share one simulated zone (one world window, one physics scene); a group's members more than 24
+   chunks apart split into separate zones ("Zones": complete linkage, the hysteresis 20 / 24). One op stream for all.
+   Each client gets events, entities and chunk data for its own window only. Bodies outside every zone are put to rest
+   or despawned. (Settled at [world-2b]: the first draft's "within 2 chunks of each other" meant zone boxes; the leash
+   needs a margin, so the numbers are feet distances derived from the window sizes.)
 5. **Parties.** In the world mode a player aims at another player and presses the middle mouse button: the other
    player sees `<name> invites you to a party - Y join, N decline`. Party members see names and distance markers,
    cannot damage each other, and respawn or join next to the party leader. At most 4 members. A player with no party
@@ -43,9 +45,10 @@ in a session" (the land generator in a session), [view-distance.md](view-distanc
 6. **Damage in the world mode.** The world mode is a sandbox (`sim::SandboxRules`): no damage between players. All
    16 spells, mana and casts work as offline. A later owner decision can turn on damage between players who are not
    in one party.
-7. **Budgets.** Zones are capped so that every zone's window fits the server's chunk store. The server logs
-   `World: zones Z, chunks C, edited E` every 10 s. Every stage measures its cost (zones, store use, join time,
-   tick time).
+7. **Budgets.** Every sim zone draws on one store budget; a new zone that would pass 95 % of it is refused and its
+   players stay where they are, held at the edge (`World: zone budget: ...`). The server logs `World: zones Z, chunks C,
+   edited E, ...` and one line per zone every 10 s. Every stage measures its cost (zones, store use, join time, tick
+   time).
 
 ## The start without flags ([world-1])
 
@@ -105,8 +108,10 @@ Shredborne.exe (no flags)
 
 - **Session:** `server_window = N` (64-256 chunks per side; `SessionConfig::serverWindowChunks`), only with
   `template = empty` and a sandbox. Its play bounds may reach `sim::kMaxWorldRegionChunks` (1024) per axis; a fixed
-  window still stops at `sim::kMaxRegionChunks` (512). `engine/tools/server/sessions/world.session` is the whole map
-  (800 x 600 chunks) with a 128-chunk window; it is a server-only key, so no wire byte changed.
+  window still stops at `sim::kMaxRegionChunks` (512). `engine/tools/server/sessions/world.session` was the whole map
+  (800 x 600 chunks) with a 128-chunk window; it is a server-only key, so no wire byte changed. Since [world-2b2]
+  `world.session` sets `server_window = 96` and `zone_window = 64` ("Zones" below); a session without `zone_window`
+  keeps this one zone.
 - **The window:** `World::Update` centres it on the middle of the joined players' feet (`Server::Impl::WindowFocus`,
   2 chunks of slack, `recenterSlackChunks`); the start loads it at the play bounds' middle, the village.
   `Server::Impl::ServerBox` replaces the region's fixed box in the sync, the checks and the hashes.
@@ -140,10 +145,14 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 - **The spawn is a member.** Every grouping counts the spawn point (the village) as a member without a player, so one
   sim zone always holds the spawn: a join lands in a loaded world and is never held. With nobody near the village it is
   a lone zone there (about 8 300 store slots, m at [world-2a]'s density).
-- **Grouping** (`net::PlanZones`, a pure function, every 30 ticks): two members are linked when their zone boxes are at
-  most 2 chunks apart (4 chunks when they already share a sim zone: the hysteresis). The linked groups are the wanted
-  zones. A group wider than a wide zone holds stays as the sim zones have it. A group needs a lone zone when its members'
-  extent fits one (at most 6 chunks), else a wide one.
+- **Grouping** (`net::PlanZones`, a pure function, every 30 ticks and at an admin teleport): complete linkage in key
+  order (the spawn first, then the slots): a member joins the first group whose every member's feet are at most `merge`
+  chunks from its own (x and z), or `split` chunks for one in its own sim zone (the hysteresis); else it starts a
+  group. So no group is wider than `split`. With `cap` = the wide window less twice the leash inset (half a client
+  window, a chunk of slack, the flood margin and one more), `split` = cap - 14 and `merge` = split - 4: with
+  `server_window = 96` and 48-chunk clients, cap 38, split 24 chunks (96 m), merge 20 chunks (80 m). The 14 chunks
+  between the split and the leash are the time a new zone has to load before a leaver is held (about 11 s at a walk).
+  A group needs a wide zone when it holds the spawn or 2 players or more, else a lone one.
 - **Which zone a group gets.** The sim zone that holds most of the group's players (then the lower zone id) keeps it,
   if it is big enough and holds nobody of another group; its focus moves to the group's middle. Otherwise the group
   gets a new sim zone of the size it needs, centred on its middle. A new zone loads in the background (edit store, else
@@ -165,10 +174,13 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
   and a chunk that enters any window comes from the store, else from the generator.
 - **NetIds and magic zone ids** are allocated from one server counter (each simulation's counter is set from it before
   its zone runs and read back after): unique across sim zones.
-- **Bodies.** A replicated body lives in the sim zone that made it. A player who leaves a sim zone gets an
-  `EntityDespawn` (audience: that player) for each of its bodies; a sim zone that ends despawns its bodies
-  (`DespawnReason::Lifetime`). A player who enters a sim zone gets an `EntitySpawn` (and an `EntityRest` for a resting
-  body) for each of its bodies, audience that player. The entity checks of a client are over its sim zone's bodies.
+- **Bodies.** A replicated body lives in the sim zone that made it; the entity checks of a client are over its sim
+  zone's bodies. A client tombstones a despawned NetId (it never takes that NetId again), so a body never leaves one
+  client while it stays for others. When a player moves, every replicated body of the zone it leaves and of the zone it
+  enters is despawned (`DespawnReason::Destroyed`, to each zone's clients) before the move: no client keeps a copy of a
+  body it gets no events for. A sim zone ends only with nobody in it, so its bodies go with no event. A Detach with a
+  NetId reaches the clients of other zones as a Detach without it (client rubble). This loses the rubble of both zones
+  at a move: moving bodies between zones is a later stage.
 - **Budgets.** All sim zones share the server's store budget (`chunk_capacity`, else `sim::kMaxRegionStoreSlots`):
   before a new sim zone is made, its slots are estimated from the dense chunks per column of the sim zones loaded now;
   a zone that would pass 95 % of the budget is not made, its players stay where they are (the leash holds them at the
@@ -189,12 +201,12 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 
 ### Bodies, mechanisms, conjured matter
 
-- A replicated body that leaves every sim zone is despawned (`DespawnReason::Lifetime`); a body at rest at the edge of
+- A replicated body that leaves every sim zone is despawned (`DespawnReason::Destroyed`); a body at rest at the edge of
   a window that moves stays only while its chunk is loaded (L8: a body over unloaded terrain is frozen; here it goes).
 - The world mode has no template: no mechanisms, no lights, no crates at start.
-- Conjured matter (`sim::KnitRegistry`) belongs to the caster's sim zone and expires there. A chunk with live conjured
-  matter keeps its sim zone's window from moving away from it until the matter expires (at most the longest spell
-  lifetime).
+- Conjured matter (`sim::KnitRegistry`) belongs to the caster's sim zone and expires there: a sim zone with scheduled
+  work (`CastContext::schedule`) does not end, even with nobody in it, until the work is done (at most the longest spell
+  lifetime). Its expiry operations reach every zone through the copies of changed chunks.
 
 ### Spawn
 
@@ -203,23 +215,27 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 
 ### Budgets
 
-- Server store: a sim zone of one player is (48 + 2 x 3)^2 x 44 rows = 128 304 cells, of which about 10 000 are dense
-  (e: the land session's 9096 dense chunks for a 64-chunk square). The server's store (`sim::kMaxRegionStoreSlots`,
-  about 58 000) holds about 5 lone zones (e). The world mode caps the players at `max_clients` and checks at start that
-  `max_clients` lone zones fit, else the session does not start.
-- The join of a player in a fresh zone generates its window on the server: the land session loaded 64 x 64 chunks in
-  4.0 s (m); a 54 x 54 window is about 3 s (e) on this machine. The join waits for it as a client waits for its bulk.
+- Server store: every sim zone's `ChunkStore` takes slots only for its dense chunks; all of them share the session's
+  budget (`chunk_capacity`, else `sim::kMaxRegionStoreSlots`, 58 140). A new zone is made only if the slots in use plus
+  its estimate (its window's columns times the dense chunks per column of the zones loaded now) stay within 95 % of the
+  budget; else `World: zone budget: ...` is logged once for the group, and its players stay in their zones (the leash
+  holds them at the edge). On the world map a lone zone (64) takes about 8 300 slots and a wide one (96) about 18 700
+  (m, [world-2a]'s 2.03 dense chunks per column): the spawn's zone and 4 lone players fit.
+- A new zone loads in the background (the World's own jobs) while its players play on in their old zones; a player
+  moves when its box and the flood margin are loaded. The `World: slot N moved ... after T ticks of loading` line
+  names the wait.
 
 ## Merge and split ([world-3])
 
-- **Split:** a sim zone whose members fall into groups more than 4 chunks apart keeps the group with most players
-  (then the lowest slot); each other group gets a new sim zone ("Zones" above) and moves when it is loaded. The players
-  who leave get the old zone's bodies despawned.
-- **Merge:** groups whose boxes come within 2 chunks become one group. The sim zone that holds most of them takes the
-  others if it is wide enough (its focus moves to the group's middle, the others move in once their boxes are loaded);
-  else a new wide zone is made for the group and every member moves into it. A sim zone left without players ends.
+- **Split:** a sim zone whose members fall into more than one group keeps the group with most players
+  (then the lowest key, the spawn first); each other group gets a new sim zone ("Zones" above) and moves when it is
+  loaded. While it waits, its old zone centres on all its members if one window holds them, else on those it keeps.
+- **Merge:** members of other zones whose feet come within `merge` chunks of every member of a group join it. The sim zone that holds most of them (2 per
+  player, 1 for the spawn) takes the others if it is wide enough: its focus moves to the group's middle, the others
+  move in once their boxes are loaded. Else a new wide zone is made for the group and every member moves into it. A
+  sim zone left without players and without scheduled work ends (the spawn's never does).
 - Clients see no change of their window, base or opSeq stream: a move is a server matter. They get the despawns of the
-  bodies they leave and the spawns of the bodies they meet, as ordinary events.
+  bodies of both zones ("Zones", bodies), as ordinary events.
 - Checks: a merge or a split changes no chunk; the hash and entity checks of every client go on over its own sync box
   and its sim zone's bodies.
 
@@ -248,10 +264,10 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 |---|---|---|---|---|
 | [world-1] | No token (protocol 18); `--room` / `--new-room` for the rendezvous; the windowed start without flags tries `server.cfg` or the default address and falls back to the offline game with a HUD line; `--offline`, `--try-connect`; the tools, gates and the friends' guide without tokens | **Built** (not reviewed); gate G25 | - | - |
 | [world-2a] | `server_window`: one zone whose window follows the players, the World's edit store, the leash, spawn at the village, the `World:` line, `world.session` | **Built** (not reviewed); `WorldMode.*`, the 1 km drill | - | - |
-| [world-2b] | One sim zone per group of players: [world-2b1] and [world-2b2] | **In progress** | - | - |
+| [world-2b] | One sim zone per group of players: [world-2b1] and [world-2b2] | **Built** (not reviewed) | - | - |
 | [world-2b1] | The base: `SkipEvent` and event audiences (protocol 20), `WorldConfig::editStore` shared by worlds, the server's `Zone` (one zone) | **Built** (not reviewed); `World.ASharedEditStoreAndAWholeCopyKeepTwoWorldsEqual`, `Wire.ASkipEventRoundTripsAndStandsForItsOpSeqs`, `Client.ASkipEventCountsItsOpSeqsAsApplied` | - | - |
-| [world-2b2] | Several sim zones (`zone_window`): the grouping (`net::PlanZones`), splits into new zones, moves, the write-through edit store and the copies between zones, budgets, the `World:` lines | **Not started** | - | - |
-| [world-3] | Merge and split of sim zones | **Not started** | - | - |
+| [world-2b2] | Several sim zones (`zone_window`): the grouping (`net::PlanZones`), splits into new zones, moves, the write-through edit store and the copies between zones, budgets, the `World:` lines | **Built** (not reviewed); `ZonePlan.*`, `WorldZones.AFarPlayerGetsItsOwnZoneAndEditsPassBetweenZones` | - | - |
+| [world-3] | Merge and split of sim zones (the same plan as [world-2b2]: a group takes a zone wide enough or a new one), `vortex_server --walk-apart`, gate G27 | **Built** (not reviewed); gate G27 | - | - |
 | [world-4] | Parties: invite, answer, HUD markers, no damage between members, spawn at the leader | **Built** (not reviewed); `Party.*`, `PartyNet.*`, `vortex_server --bot-party` | - | - |
 
 Acceptance:

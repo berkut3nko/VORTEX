@@ -161,6 +161,7 @@ namespace vortex::net {
             const glm::vec2 out = mid + m_Settings.walkOut * glm::vec2(std::cos(a), std::sin(a)) + glm::vec2(0.0f, 2.0f * static_cast<float>(m_Settings.id));
             ps.waypoints = {out, mid};
             ps.casts = false;
+            ps.turnCasts = m_Settings.walkCasts ? 6u : 0u;   // [world-2b2] the edits at the far point
             ps.stuckTicks = 900;
         }
         m_Pilot = std::make_unique<BotPilot>(c.Region(), m_Settings.seed != 0 ? m_Settings.seed : 0xb07u + m_Settings.id, ps);

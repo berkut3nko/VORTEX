@@ -14,6 +14,20 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **The world mode, several sim zones, [world-2b2] and [world-3]: built, not reviewed** (2026-11-30;
+  [design/open-world.md](design/open-world.md) "Zones", "Merge and split"). Session key `zone_window` (server only, no wire
+  change): the server runs one `sim::Simulation` per group of players (`net::PlanZones`, complete linkage, split 24 /
+  merge 20 chunks with `server_window = 96` and 48-chunk clients), the spawn's and every group's in a wide window, a lone
+  player in a `zone_window` one; a new zone loads in the background and a player moves when its box is loaded. Every
+  changed chunk is saved to one edit store and copied whole into every other zone that holds it; NetIds and magic zone
+  ids are global; a move despawns both zones' bodies (rubble is lost at a move: moving bodies is a later stage). Budget:
+  a new zone is refused over 95 % of the store (`World: zone budget:`). `world.session` is now 96 / 64. Measured (this
+  PC, G27's drill, 3 bots, 1.5 km out either way at 10 degrees and back, 5 % loss): 3 zones at most, 4 moves, 1 zone at
+  the end; a split's zone loaded in 555 ticks of the accelerated drill (about 2-3 s wall), a move took 1.1-14.5 ms of
+  server time; store at most 34 528 / 58 140 (spawn's wide zone 16 788 dense chunks, a lone zone up to 9 330); 45 edited
+  chunks, 0 copies differ, both walkers' far edits back from the store; corrections 0.83 and 1.18 per minute, 0 snaps,
+  max error 0.137 m; 30 632 ticks in 123 s. `ZonePlan.*`, `WorldZones.AFarPlayerGetsItsOwnZoneAndEditsPassBetweenZones`,
+  gate G27 (full). Not run: `verify.sh full --ci`, the soak; a windowed session on the world map (owner check 37).
 - **The world mode, sim zones, [world-2b1] (the base): built, not reviewed** (2026-11-30; [design/open-world.md](design/open-world.md)
   "Zones"). Protocol 20: `EventKind::Skip` 43 (count u16) stands for a run of opSeqs whose events went to other
   clients; a client counts them as applied (`Client::Stats().eventsSkipped`). Each logged event of the server has an
@@ -21,8 +35,7 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   without `zone_window` sends everything to everyone, as before. `WorldConfig::editStore` lets worlds share one edit
   store. The server's per-zone state (simulation, cast context and queue, body tracks, hash cache, check values) is
   `Server::Impl::Zone`, one zone so far. `World.ASharedEditStoreAndAWholeCopyKeepTwoWorldsEqual`,
-  `Wire.ASkipEventRoundTripsAndStandsForItsOpSeqs`, `Client.ASkipEventCountsItsOpSeqsAsApplied`. Next: [world-2b2], several
-  zones.
+  `Wire.ASkipEventRoundTripsAndStandsForItsOpSeqs`, `Client.ASkipEventCountsItsOpSeqsAsApplied`.
 - **The world mode, one moving zone: built, not reviewed** (2026-11-30; [design/open-world.md](design/open-world.md)
   [world-2a]). A session key `server_window = N` (server only: no wire change) gives the server a window of N x N chunks
   that follows the middle of its players; edited chunks that leave it wait in the World's edit store and come back.
@@ -507,7 +520,7 @@ never been measured.
 
 ## State
 
-Tests: **1235** in ctest: 1227 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1240** in ctest: 1232 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
