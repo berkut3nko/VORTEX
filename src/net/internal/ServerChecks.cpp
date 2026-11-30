@@ -81,7 +81,7 @@ namespace vortex::net {
     void Server::Impl::SendHashCheck(PeerId id, Peer& p) {
         voxel::World& world = simulation->World();
         HashCheckInput in;
-        in.box = Intersect(p.window, RegionSyncBox(region));
+        in.box = Intersect(p.window, ServerBox());
         in.modified = &modified;
         in.recent = recentChanged;
         in.dense = [&world](const glm::ivec3& c) {

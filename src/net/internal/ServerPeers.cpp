@@ -224,6 +224,7 @@ namespace vortex::net {
             if (lateJump) pl.state.lastButtons = static_cast<uint8_t>(levels & sim::kPlayerButtonMask);
             stats.heldTicks += r.held ? 1u : 0u;
             EnvironmentDamage(peer->slot, before, pl.state);   // [wp-7] falls, lava, the void (Live only)
+            if (MovingWindow()) LeashPlayer(*peer);            // [world-2a]
             pl.Store(now);
             // [mech-1] The replicated body it stands on (a body stood on recently is not a pick-up).
             if (const physics::BodyId g = simulation->Physics().GetCharacterState(pl.character).groundBody; g.IsValid()) {

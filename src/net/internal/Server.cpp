@@ -101,6 +101,63 @@ namespace vortex::net {
         return focus;
     }
 
+    SyncBox Server::Impl::ServerBox() const {
+        if (!MovingWindow()) return RegionSyncBox(region);
+        const voxel::World& w = simulation->World();
+        return SyncBox{w.WindowMinChunk(), w.WindowSize()};
+    }
+
+    glm::dvec3 Server::Impl::WindowFocus() const {
+        // The middle of the joined players' feet (x / z box), at the rows' middle height; the region's focus without any.
+        glm::dvec3 focus = sim::RegionWindowFocus(region);
+        bool any = false;
+        glm::dvec2 lo(0.0), hi(0.0);
+        for (const auto& [id, p] : peers) {
+            if (!p.joined || !p.player) continue;
+            const glm::dvec2 at(p.player->state.position.x, p.player->state.position.z);
+            lo = any ? glm::min(lo, at) : at;
+            hi = any ? glm::max(hi, at) : at;
+            any = true;
+        }
+        if (any) {
+            focus.x = (lo.x + hi.x) * 0.5;
+            focus.z = (lo.y + hi.y) * 0.5;
+        }
+        return focus;
+    }
+
+    std::string Server::Impl::WorldLine() const {
+        const voxel::World& w = simulation->World();
+        const voxel::WorldStats ws = w.Stats();
+        const SyncBox box = ServerBox();
+        return std::format("World: zones 1, window ({}, {})..({}, {}) chunks, tick {}, chunks {} dense / {} packed, store {} / {} slots, "
+                           "edited {}, kept {} in the edit store, {} recenters, {} pending, {} ticks leashed",
+                           box.min.x, box.min.z, box.Max().x, box.Max().z, simulation->Tick(), ws.denseChunks, ws.packedChunks,
+                           simulation->Chunks().UsedCount(), simulation->Chunks().Capacity(), modified.size(), ws.keptChunks, ws.recenters,
+                           ws.pendingChunks, leashedTicks);
+    }
+
+    void Server::Impl::LeashPlayer(Peer& peer) {
+        // The client's window (its feet's chunk +- half of it, one chunk of slack) and the flood margin stay inside the
+        // server's window: past that the feet are held at the edge (a correction for the client; open-world.md [world-2a]).
+        Player& pl = *peer.player;
+        const SyncBox box = ServerBox();
+        const int32_t clientWindow = peer.hasWindow ? std::max(peer.window.size.x, peer.window.size.z) : 48;
+        const int32_t inset = clientWindow / 2 + 1 + sim::kServerWindowMarginChunks + 1;
+        const double chunk = static_cast<double>(voxel::kChunkSize) * static_cast<double>(simulation->World().VoxelSize());
+        const double x0 = (box.min.x + inset) * chunk, x1 = (box.Max().x - inset) * chunk;
+        const double z0 = (box.min.z + inset) * chunk, z1 = (box.Max().z - inset) * chunk;
+        glm::vec3 p = pl.state.position;
+        if (x0 >= x1 || z0 >= z1) return;
+        const glm::vec3 held(static_cast<float>(std::clamp<double>(p.x, x0, x1)), p.y, static_cast<float>(std::clamp<double>(p.z, z0, z1)));
+        if (held == p) return;
+        pl.state.position = held;
+        pl.state.velocity.x = 0.0f;
+        pl.state.velocity.z = 0.0f;
+        sim::RestorePlayer(simulation->Physics(), pl.character, pl.state);
+        ++leashedTicks;
+    }
+
     uint32_t Server::Impl::Emit(const Event& event) {
         ByteWriter w;
         WriteEvent(w, event);
@@ -364,6 +421,14 @@ namespace vortex::net {
         voxel::WorldConfig world = config.world;
         world.packHidden = s.settings.session.packHidden;
         config.world = sim::RegionWorldConfig(s.region, world);
+        if (s.MovingWindow()) {
+            // [world-2a] open-world.md "The world mode": a window of W x W chunks that follows the players; edits that
+            // leave it wait in the world's edit store and come back with it.
+            const auto w = static_cast<int32_t>(s.settings.session.serverWindowChunks);
+            config.world.windowSize = glm::ivec3(w, config.world.windowSize.y, w);
+            config.world.keepUnloadedEdits = true;
+            config.world.recenterSlackChunks = 2;
+        }
         config = sim::ServerConfig(config);
         config.chunkCapacity = s.settings.session.chunkCapacity != 0 ? s.settings.session.chunkCapacity : sim::RegionChunkCapacity(s.region);
         s.simulation = std::make_unique<sim::Simulation>(config);
@@ -375,6 +440,7 @@ namespace vortex::net {
         s.buildHash = BuildHash(s.simulation->Materials());
         s.playArea = sim::PlayAreaOf(s.region, s.settings.player);
         s.aimRules = sim::SessionAimRules(s.settings.player, s.region);
+        s.aimRules.insideWindow = s.MovingWindow();   // [world-2a]
         sim::SetPlayAreaWalls(s.simulation->Physics(), s.playArea, s.settings.player);   // StepPlayer's walls (WP1)
         s.entityCredit = static_cast<int64_t>(s.settings.entityEventBurstBytes);
         // Every destruction of a replicated entity becomes an EntityDespawn (stage 6).
@@ -382,10 +448,10 @@ namespace vortex::net {
 
         const auto start = std::chrono::steady_clock::now();
         voxel::World& w = s.simulation->World();
-        w.LoadBlocking(sim::RegionWindowFocus(s.region));
+        w.LoadBlocking(s.MovingWindow() ? s.WindowFocus() : sim::RegionWindowFocus(s.region));
         s.stats.preloadSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         const glm::ivec3 expect = sim::RegionWindowMinChunk(s.region);
-        if (!sim::WindowIsRegions(w, s.region)) {
+        if (!s.MovingWindow() && !sim::WindowIsRegions(w, s.region)) {
             Log::Error("Server: the window landed at ({}, {}, {}), not at the region's ({}, {}, {})", w.WindowMinChunk().x,
                        w.WindowMinChunk().y, w.WindowMinChunk().z, expect.x, sim::RegionRows(s.region).x, expect.z);
             return false;
@@ -484,7 +550,9 @@ namespace vortex::net {
         s.tickFlushCooks = 0;
         s.Receive();
         const std::vector<glm::dvec3> focus = s.ColliderFocus();
-        s.simulation->UpdateStreaming(focus);
+        if (s.MovingWindow()) s.simulation->UpdateStreaming(s.WindowFocus(), focus);   // [world-2a]
+        else s.simulation->UpdateStreaming(focus);
+        if (s.MovingWindow() && s.Tick() % 600 == 0) Log::Info("{}", s.WorldLine());
         // Fight order per tick (fight.md "Rules"; ServerImpl.cppm): StepPlayers, the casts, StepFight, snapshots.
         s.StepPlayers();
         s.RunCasts();
@@ -678,9 +746,11 @@ namespace vortex::net {
     const std::vector<ProbeHash>& Server::Probes() const { return m_Impl->probes; }
     uint64_t Server::BuildHashValue() const { return m_Impl->buildHash; }
     voxel::WorldHashResult Server::Hash() const {
-        const SyncBox box = RegionSyncBox(m_Impl->region);
+        const SyncBox box = m_Impl->ServerBox();
         return m_Impl->CachedHash(box.min, box.Max());
     }
+    voxel::WorldHashResult Server::HashOver(const SyncBox& box) const { return m_Impl->CachedHash(box.min, box.Max()); }
+    std::string Server::WorldLine() const { return m_Impl->MovingWindow() ? m_Impl->WorldLine() : std::string(); }
     uint64_t Server::ChunkHashesComputed() const { return m_Impl->hashesComputed; }
     size_t Server::JoiningClients() const {
         size_t n = 0;
@@ -748,7 +818,7 @@ namespace vortex::net {
     SyncBox Server::ClientSyncBox(uint8_t slot) const {
         const Impl& s = *m_Impl;
         for (const auto& [id, p] : s.peers)
-            if (p.joined && p.slot == slot) return p.hasWindow ? Intersect(p.window, RegionSyncBox(s.region)) : SyncBox{};
+            if (p.joined && p.slot == slot) return p.hasWindow ? Intersect(p.window, s.ServerBox()) : SyncBox{};
         return {};
     }
 }

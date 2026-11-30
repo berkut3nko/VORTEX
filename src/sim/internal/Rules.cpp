@@ -155,7 +155,7 @@ namespace vortex::sim {
         // The centre is the hit point in fractional voxels, as sim::Blast(Simulation&, const BlastDesc&) quantises it.
         out.sphere = voxel::QuantizeSphere(out.point / vs, static_cast<double>(radius) / vs);
         out.power = voxel::QuantizePower(rules.power);
-        if (rules.region != nullptr && !CastFitsRegion(*rules.region, simulation.World(), out.sphere)) return ActionRefusal::Outside;
+        if (rules.region != nullptr && !CastFitsRegion(*rules.region, simulation.World(), out.sphere, rules.insideWindow)) return ActionRefusal::Outside;
         return ActionRefusal::None;
     }
 

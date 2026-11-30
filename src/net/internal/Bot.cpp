@@ -152,6 +152,16 @@ namespace vortex::net {
             const float z = 0.5f * static_cast<float>(r.playMinChunk.y + r.playMaxChunk.y) * chunk;
             ps.waypoints = {{x0, z}, {x1, z}, {0.5f * (x0 + x1), z}};
             ps.casts = false;
+        } else if (m_Settings.walkOut > 0.0f) {
+            // [world-2a] Out from the middle of the play bounds and back (the spawn of an empty template).
+            const sim::RegionDesc& r = c.Region();
+            const float chunk = static_cast<float>(voxel::kChunkSize) * r.terrain.voxelSize;
+            const glm::vec2 mid = 0.5f * glm::vec2(r.playMinChunk + r.playMaxChunk) * chunk;
+            const float a = glm::radians(m_Settings.walkAngle);
+            const glm::vec2 out = mid + m_Settings.walkOut * glm::vec2(std::cos(a), std::sin(a)) + glm::vec2(0.0f, 2.0f * static_cast<float>(m_Settings.id));
+            ps.waypoints = {out, mid};
+            ps.casts = false;
+            ps.stuckTicks = 900;
         }
         m_Pilot = std::make_unique<BotPilot>(c.Region(), m_Settings.seed != 0 ? m_Settings.seed : 0xb07u + m_Settings.id, ps);
         m_Simulation = std::make_unique<sim::Simulation>(c.MakeSimulationConfig(base, window ? kGameStoreSlots : 0));

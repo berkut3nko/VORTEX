@@ -14,6 +14,14 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **The world mode, one moving zone: built, not reviewed** (2026-11-30; [design/open-world.md](design/open-world.md)
+  [world-2a]). A session key `server_window = N` (server only: no wire change) gives the server a window of N x N chunks
+  that follows the middle of its players; edited chunks that leave it wait in the World's edit store and come back.
+  `world.session` is the whole map (800 x 600 chunks, `sim::kMaxWorldRegionChunks`) with a 128-chunk window, spawn at
+  the village. Players are leashed so their 48-chunk windows stay inside (at most 280 m apart until [world-2b]).
+  Measured (this PC): the 128 x 128 window loads in 10.8 s (33 242 dense chunks, store 33 242 / 58 140); 2 bots 1 km
+  out and back under 5 % loss: hashes equal, the 30 edited chunks kept and back (`World: the precasts' edits came
+  back`). `WorldMode.*`. Not run: `verify.sh full --ci`, the soak; a windowed walk (owner check 37).
 - **Parties: built, not reviewed** (2026-11-30; [design/open-world.md](design/open-world.md) [world-4]). Protocol 19:
   `PartyInvite` 26, `PartyAnswer` 27, `PartyUpdate` 28. `sim::Parties` holds the rules (at most 4, invites within 32 m
   that wait 15 s, the lead passes to the first who joined, a party of one dissolves); the server sends each member its
@@ -33,7 +41,7 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   (quick): a try where nothing listens plays offline after 3.0 s (m, this PC); a try against a local server played
   online (answered in 0.07 s, hashes equal). Not run: `verify.sh full --ci`, the soak; the windowed double-click
   (owner check 35). The live server on `main` is protocol 16: this build plays offline against it ("Server runs
-  another build") until `llm-tasks` is released with a server reinstall. [world-2] .. [world-4] (the world mode, zone
+  another build") until `llm-tasks` is released with a server reinstall. [world-2a] .. [world-4] (the world mode, zone
   merge and split, parties) are designed, not started.
 - **One voxel size: 0.125 m** (the owner, 2026-11-30). The game refuses `--voxel-size` (exit 2); `sim::IsValid` refuses a
   session file or a `Welcome` at another size; the shipped session files lose their `voxel_size` lines (the default);
@@ -490,7 +498,7 @@ never been measured.
 
 ## State
 
-Tests: **1230** in ctest: 1222 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1232** in ctest: 1224 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

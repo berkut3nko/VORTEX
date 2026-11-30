@@ -339,6 +339,16 @@ namespace vortex::net {
         /// The colliders the server keeps: every player's, and the template's spawn for good (stage 8:
         /// a join finds the ground of its spawn built; before, the join tick cooked it, 120 ms).
         std::vector<glm::dvec3> ColliderFocus() const;
+        /// [world-2a] The server's window as a sync box: the region's fixed window, or the moving one's current place.
+        SyncBox ServerBox() const;
+        bool MovingWindow() const { return settings.session.serverWindowChunks != 0; }
+        /// [world-2a] Where the moving window centres: the middle of the joined players' feet (the spawn without any).
+        glm::dvec3 WindowFocus() const;
+        /// [world-2a] Keeps a player's client window inside the moving server window: its feet stay this far inside.
+        void LeashPlayer(Peer& peer);
+        uint32_t leashedTicks = 0;
+        /// [world-2a] `World: zones Z, window ..., chunks C, edited E, ...` (every 10 s and at the end).
+        std::string WorldLine() const;
         // The checks (stage 7b): the chunks the last operations changed, oldest first (at most 64), and
         // the replicated objects' check values as of `entityValuesAt` (computed once per opSeq).
         std::vector<std::pair<uint32_t, glm::ivec3>> recentChanged;

@@ -280,7 +280,7 @@ TEST(SessionFile, RegionValidationRefusesWhatCannotBeBuilt) {
     bad.playMaxChunk = bad.playMinChunk;
     EXPECT_FALSE(sim::IsValid(bad));
     bad = r;
-    bad.playMaxChunk.x = bad.playMinChunk.x + sim::kMaxRegionChunks + 1;
+    bad.playMaxChunk.x = bad.playMinChunk.x + sim::kMaxWorldRegionChunks + 1;   // [world-2a] a moving window takes up to this
     EXPECT_FALSE(sim::IsValid(bad));
     bad = r;
     bad.playMinChunk.x = -(1 << 26);
@@ -1845,4 +1845,76 @@ TEST(LandSession, TheLandHashesTravelInTheWelcomeAndTheSessionFile) {
     EXPECT_EQ(back.region.landHash, 0u);
     EXPECT_NE(region.landHash, 0u);
     EXPECT_NE(region.landSourceHash, 0u);
+}
+
+// [world-2a] open-world.md "The world mode": with server_window the server's window follows its player; an edited chunk
+// that leaves it waits in the world's edit store and comes back with its edit when the window returns.
+TEST(WorldMode, AnEditLeavesWithTheWindowAndComesBack) {
+    sim::RegionDesc region = DrillRegion();
+    region.playMinChunk = {-150, -150};
+    region.playMaxChunk = {150, 150};
+    net::ServerSettings settings = Settings(region);
+    settings.session.serverWindowChunks = 64;
+    Session s(settings);
+    ASSERT_TRUE(s.started);
+    EXPECT_EQ(s.server.Simulation().World().WindowSize().x, 64);
+    net::ClientSettings cs;
+    cs.windowChunks = 16;
+    Session::Bot& bot = s.AddClient(cs);
+    for (int i = 0; i < 600 && bot.client->State() != net::ClientState::Playing; ++i) s.Tick();
+    ASSERT_EQ(bot.client->State(), net::ClientState::Playing);
+    const voxel::WorldMaterials ids = DefaultIds();
+    const glm::ivec3 v(4, kGround, 4);
+    ASSERT_NE(s.server.ApplyOp(sim::WorldOp::Box(v, v + glm::ivec3(2), ids.gold)), 0u);
+    const glm::ivec3 c = voxel::VoxelToChunk(v);
+    const net::SyncBox spot{c - glm::ivec3(1), glm::ivec3(3)};
+    const voxel::WorldHashResult before = s.server.HashOver(spot);
+    ASSERT_TRUE(before.Complete());
+    auto settle = [&](int limit) {
+        for (int i = 0; i < limit; ++i) {
+            s.Tick();
+            if (s.server.Simulation().World().Stats().pendingChunks == 0 && i > 10) return;
+        }
+    };
+    // 400 m east: the window follows the player and the edited chunk leaves it.
+    s.server.TeleportPlayer(0, glm::vec3(400.0f, 13.0f, 0.0f));
+    settle(2000);
+    const voxel::World& w = s.server.Simulation().World();
+    EXPECT_GT(w.WindowMinChunk().x, c.x);
+    EXPECT_GE(w.Stats().keptChunks, 1u);
+    EXPECT_FALSE(s.server.HashOver(spot).Complete());
+    // Back to the spawn: the chunk returns with its edit.
+    s.server.TeleportPlayer(0, glm::vec3(0.0f, 13.0f, 0.0f));
+    settle(2000);
+    const voxel::WorldHashResult after = s.server.HashOver(spot);
+    ASSERT_TRUE(after.Complete());
+    EXPECT_EQ(after.hash, before.hash);
+    EXPECT_EQ(after.solidChunks, before.solidChunks);
+    EXPECT_FALSE(s.server.Failed());
+    EXPECT_NE(s.server.WorldLine().find("World: zones 1"), std::string::npos);
+}
+
+// [world-2a] A fixed window holds at most kMaxRegionChunks of play bounds; server_window lifts that, for a sandbox with
+// an empty template only.
+TEST(WorldMode, ServerWindowSessionsAreCheckedAtParse) {
+    const std::string base = "template = empty\nseed = 1\nplay_min = -400 -300\nplay_max = 400 300\nheight = 0 32\ngenerator = flat\n";
+    net::SessionConfig c;
+    std::string error;
+    EXPECT_FALSE(net::ParseSession(base, c, error));
+    EXPECT_NE(error.find("need server_window"), std::string::npos) << error;
+    ASSERT_TRUE(net::ParseSession(base + "server_window = 128\n", c, error)) << error;
+    EXPECT_EQ(c.serverWindowChunks, 128u);
+    net::SessionConfig back;
+    ASSERT_TRUE(net::ParseSession(net::FormatSession(c), back, error)) << error;
+    EXPECT_EQ(back.serverWindowChunks, 128u);
+    EXPECT_FALSE(net::ParseSession(base + "server_window = 32\n", c, error));
+    EXPECT_FALSE(net::ParseSession(base + "server_window = 128\nmode = deathmatch\n", c, error));
+    const std::filesystem::path world = std::filesystem::path(VORTEX_TEST_SOURCE_DIR) / "tools/server/sessions/world.session";
+    std::FILE* f = std::fopen(world.string().c_str(), "rb");
+    ASSERT_NE(f, nullptr);
+    std::string text(4096, '\0');
+    text.resize(std::fread(text.data(), 1, text.size(), f));
+    std::fclose(f);
+    EXPECT_TRUE(net::ParseSession(text, c, error)) << error;   // not loaded: the map's bake is the server's
+    EXPECT_EQ(c.serverWindowChunks, 128u);
 }

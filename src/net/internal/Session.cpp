@@ -150,6 +150,8 @@ namespace vortex::net {
                 ok = Number(value, config.maxClients) && config.maxClients >= 1 && config.maxClients <= 255;
             } else if (key == "chunk_capacity") {
                 ok = Number(value, config.chunkCapacity);
+            } else if (key == "server_window") {
+                ok = Number(value, config.serverWindowChunks) && config.serverWindowChunks >= 64 && config.serverWindowChunks <= 256;
             } else if (key == "pack_hidden") {
                 ok = Bool(value, config.packHidden);
             } else if (key == "mechanisms") {
@@ -224,6 +226,17 @@ namespace vortex::net {
             error = "invalid region: " + why;
             return false;
         }
+        // [world-2a] A fixed server window holds the whole play bounds: kMaxRegionChunks. A moving one is a sandbox on an
+        // empty template (no template site, no rounds tied to one place).
+        const glm::ivec2 playSize = config.region.playMaxChunk - config.region.playMinChunk;
+        if (config.serverWindowChunks == 0 && (playSize.x > sim::kMaxRegionChunks || playSize.y > sim::kMaxRegionChunks)) {
+            error = std::format("invalid region: play bounds over {} chunks need server_window", sim::kMaxRegionChunks);
+            return false;
+        }
+        if (config.serverWindowChunks != 0 && (config.region.templateId != sim::RegionTemplateId::Empty || fight.mode != sim::GameMode::Sandbox)) {
+            error = "server_window needs template = empty and a sandbox";
+            return false;
+        }
         // [wp-7] fight.md "Rules": a fight needs both team spawns (and Felling both towers), each at least 4 m
         // inside the play bounds; a sandbox session is the sandbox's rules whatever the other keys say.
         if (fight.mode == sim::GameMode::Sandbox) {
@@ -274,7 +287,7 @@ namespace vortex::net {
         return true;
     }
 
-    bool LoadSessionFile(const std::filesystem::path& path, SessionConfig& out, std::string& error) {
+    bool LoadSessionFile(const std::filesystem::path& path, SessionConfig& out, std::string& error, const std::string& landMap) {
         std::ifstream file(path, std::ios::binary);
         if (!file) {
             error = "cannot open " + path.string();
@@ -287,6 +300,7 @@ namespace vortex::net {
             error = path.string() + ": " + error;
             return false;
         }
+        if (!landMap.empty() && !out.landMap.empty()) out.landMap = landMap;
         if (!BakeSessionLand(out, error)) {
             error = path.string() + ": " + error;
             return false;
@@ -333,6 +347,7 @@ namespace vortex::net {
         s += std::format("flat_ground = {}\n", r.flatGroundVoxels);
         s += std::format("max_clients = {}\n", c.maxClients);
         s += std::format("chunk_capacity = {}\n", c.chunkCapacity);
+        if (c.serverWindowChunks != 0) s += std::format("server_window = {}\n", c.serverWindowChunks);
         s += std::format("pack_hidden = {}\n", c.packHidden ? 1 : 0);
         if (c.mechanisms) s += "mechanisms = 1\n";
         s += std::format("port = {}\n", c.port);

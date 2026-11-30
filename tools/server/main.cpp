@@ -10,7 +10,8 @@
 //                 [--bot-broken-chunk N[:X,Y,Z]] [--bot-broken-generator N] [--timeline FILE] [--broken-chunk-candidate]
 //                 [--terrain-bulk-ceiling KIB] [--bulk-window-floor KIB] [--pacer-delivery-interval S]
 //                 [--rendezvous [URL]] [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
-//                 [--fight] [--until-round-end] [--require-winner] [--round-seconds S] [--bot-party]
+//                 [--fight] [--until-round-end] [--require-winner] [--round-seconds S] [--bot-party] [--walk-out M [--walk-angle DEG]]
+//                 [--land DIR]
 //   vortex_server --nat-probe [--stun HOST:PORT ...] [--bind ADDR] [--listen PORT]
 //   vortex_server --punch-test --room HEX [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
 //                 [--bind ADDR] [--listen PORT]
@@ -47,6 +48,11 @@
 // short siege for a check: the defenders win when it runs out). A listening server whose round ended with
 // end_session (the default for a fight) exits 0 (a live install's wrapper starts the next session). Logs Round:,
 // Kill: and Fight: lines (docs/verify.md).
+//
+// The world mode ([world-2a], open-world.md "The world mode"): a session with server_window = N moves the server's
+// window with its players. --walk-out M sends every bot M metres from the spawn (--walk-angle DEG from +x towards +z) and back; with --precasts the casts
+// go 30 m either side of the spawn, and the run fails unless their chunks hash the same at the end (the edits left
+// with the window and came back). Logs World: lines.
 //
 // Parties ([world-4], engine/docs/design/open-world.md "Parties"): --bot-party makes every in-process bot accept
 // every invite and invite the nearest player while it has no party; the run fails (exit 1) unless an invite was
@@ -255,7 +261,8 @@ int main(int argc, char** argv) {
     }
     net::SessionConfig session;
     std::string error;
-    if (!net::LoadSessionFile(*sessionPath, session, error)) {
+    // --land DIR: the world map's folder instead of the session file's land_map (relative to the working folder).
+    if (!net::LoadSessionFile(*sessionPath, session, error, args.GetString("--land", ""))) {
         Log::Error("{}", error);
         return 2;
     }
@@ -457,6 +464,8 @@ int main(int argc, char** argv) {
         bs.pilot = pilotSettings;
         bs.party = args.Has("--bot-party");
         bs.walkAcross = i == 0 && walkAcross;
+        bs.walkOut = static_cast<float>(Number(args, "--walk-out", 0));   // [world-2a] every bot
+        bs.walkAngle = static_cast<float>(Number(args, "--walk-angle", 0));
         bs.stand = stand;
         // A moving window streams in play: two workers each unless --threads says otherwise.
         bs.jobThreads = threads > 0 ? std::max(1u, threads / 2) : clientWindow > 0 ? 2u : 1u;
@@ -528,12 +537,20 @@ int main(int argc, char** argv) {
     // --precasts: N server casts along the walker's line (x across the play bounds, the middle z) at
     // the ground, before anyone joins: the walker meets chunks that were modified before it came.
     uint32_t precastsRun = 0;                    // server casts before the drill's (its report skips them)
+    std::optional<net::SyncBox> spawnBox;        // [world-2a] the precasts' chunks, hashed again at the end
+    voxel::WorldHashResult spawnHash;
     if (precasts > 0) {
         const sim::RegionDesc& r = server.Region();
         const voxel::World& w = server.Simulation().World();
         const double chunk = static_cast<double>(voxel::kChunkSize) * static_cast<double>(r.terrain.voxelSize);
-        const double x0 = static_cast<double>(r.playMinChunk.x) * chunk + 6.0, x1 = static_cast<double>(r.playMaxChunk.x) * chunk - 6.0;
+        double x0 = static_cast<double>(r.playMinChunk.x) * chunk + 6.0, x1 = static_cast<double>(r.playMaxChunk.x) * chunk - 6.0;
         const double z = 0.5 * static_cast<double>(r.playMinChunk.y + r.playMaxChunk.y) * chunk;
+        if (session.serverWindowChunks != 0) {
+            // [world-2a] A moving window: the casts go 30 m either side of the spawn (the play bounds are the map).
+            const double mid = 0.5 * (x0 + x1);
+            x0 = mid - 30.0;
+            x1 = mid + 30.0;
+        }
         const double top = static_cast<double>(r.heightRange.y) - 1.0;
         uint32_t queued = 0;
         for (uint32_t k = 0; k < precasts; ++k) {
@@ -555,6 +572,14 @@ int main(int argc, char** argv) {
         precastsRun = queued;
         Log::Info("Precasts: {} of {} casts along z = {:.1f} m run before any client joined; opSeq {}, {} modified chunks", queued, precasts, z,
                   server.LastOpSeq(), server.ModifiedChunks());
+        if (session.serverWindowChunks != 0) {
+            const double mid = 0.5 * (x0 + x1);
+            const auto cx = static_cast<int32_t>(std::floor(mid / chunk)), cz = static_cast<int32_t>(std::floor(z / chunk));
+            const glm::ivec2 rows = sim::RegionRows(r);
+            spawnBox = net::SyncBox{glm::ivec3(cx - 10, rows.x, cz - 4), glm::ivec3(20, rows.y - rows.x, 8)};
+            spawnHash = server.HashOver(*spawnBox);
+            Log::Info("World: the precasts' chunks hash {:016x} ({} chunks)", spawnHash.hash, spawnHash.solidChunks);
+        }
     }
 
     std::unique_ptr<net::BlastDrill> drill;
@@ -1236,6 +1261,19 @@ int main(int argc, char** argv) {
                           server.Fighter(bots[i].bot->GetClient().Slot()).team, bots[i].bot->Pilot()->FightCasts(),
                           server.Fighter(bots[i].bot->GetClient().Slot()).kills, server.Fighter(bots[i].bot->GetClient().Slot()).deaths);
     }
+    // [world-2a] A moving window: its line, and the precasts' edits are there again (they left with the window and came back).
+    bool worldOk = true;
+    if (!server.WorldLine().empty()) Log::Info("{}", server.WorldLine());
+    if (spawnBox) {
+        const voxel::WorldHashResult again = server.HashOver(*spawnBox);
+        if (again.Complete() && spawnHash.Complete() && again.hash == spawnHash.hash && again.solidChunks == spawnHash.solidChunks) {
+            Log::Info("World: the precasts' edits came back: hash {:016x} ({} chunks)", again.hash, again.solidChunks);
+        } else {
+            Log::Error("World: the precasts' chunks hash {:016x} ({} chunks) at the end, {:016x} ({} chunks) after the casts", again.hash,
+                       again.solidChunks, spawnHash.hash, spawnHash.solidChunks);
+            worldOk = false;
+        }
+    }
     // [world-4] --bot-party: every bot ends in a party.
     bool partyOk = true;
     if (args.Has("--bot-party")) {
@@ -1250,5 +1288,5 @@ int main(int argc, char** argv) {
         }
     }
     Log::Info("Session: {} ({})", ok ? "hashes equal" : "FAILED", hashes);
-    return ok && fightOk && partyOk ? 0 : 1;
+    return ok && fightOk && partyOk && worldOk ? 0 : 1;
 }

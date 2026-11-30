@@ -40,6 +40,9 @@ export namespace vortex::net {
         /// [world-4] Accept every party invite; while in no party, invite the nearest other player within
         /// sim::kPartyInviteRange every 120 ticks (`vortex_server --bot-party`).
         bool party = false;
+        /// [world-2a] Waypoints this many metres from the play bounds' middle and back (0: none; `--walk-out M`).
+        float walkOut = 0.0f;
+        float walkAngle = 0.0f;           ///< [world-2a] the walk-out's direction, degrees from +x towards +z
         bool walkAcross = false;          ///< waypoints from the play bounds' -x edge to +x along the middle z and back (set at the Welcome)
         bool stand = false;               ///< no controls at all
         /// Injected fault: its generator makes this chunk differently (client.wrapGenerator, BreakChunks);

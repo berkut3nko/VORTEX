@@ -76,7 +76,7 @@ namespace vortex::net {
 
     bool Server::Impl::Queue(const voxel::SphereQ& sphere, uint16_t power, uint8_t player) {
         ++stats.castsQueued;
-        if (!sim::CastFitsRegion(region, simulation->World(), sphere)) {
+        if (!sim::CastFitsRegion(region, simulation->World(), sphere, MovingWindow())) {
             ++stats.castsRejected;
             return false;
         }

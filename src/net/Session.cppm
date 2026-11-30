@@ -34,6 +34,10 @@ export namespace vortex::net {
         /// of chunks (sim::kMaxRegionStoreSlots) so that a full store, the designed failure, comes
         /// before the process runs out of memory.
         uint32_t chunkCapacity = 0;
+        /// `server_window`: [world-2a] (open-world.md "The world mode") the server's window, in chunks per side, follows
+        /// its players instead of holding the play bounds plus 3 chunks; edited chunks that leave it wait in the world's
+        /// edit store (WorldConfig::keepUnloadedEdits). 0 = the fixed window. 64-256, an empty template, a sandbox.
+        uint32_t serverWindowChunks = 0;
         bool packHidden = true;           ///< `pack_hidden`: buried chunks keep only their RLE bytes (memory only).
         /// `mechanisms`: with the playground template, the mechanism yard (a door, a gate and its lever) is built at the
         /// start and replicated ([mech-1], docs/design/mechanisms.md "Replication"). The hollowkeep template's portcullis
@@ -50,7 +54,8 @@ export namespace vortex::net {
     /// @brief Parses a session file's text. Unknown keys and malformed values are errors (`error`
     /// names the line); the region is validated with sim::IsValid.
     bool ParseSession(std::string_view text, SessionConfig& out, std::string& error);
-    bool LoadSessionFile(const std::filesystem::path& path, SessionConfig& out, std::string& error);
+    /// `landMap` (not empty): replaces the file's `land_map` (vortex_server --land DIR: a run from another folder).
+    bool LoadSessionFile(const std::filesystem::path& path, SessionConfig& out, std::string& error, const std::string& landMap = {});
 
     /// @brief With `generator = land`: bakes the map in `config.landMap` and attaches it (sim::SetRegionLand);
     /// LoadSessionFile calls it. True with nothing to do for other generators.

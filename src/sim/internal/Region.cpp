@@ -75,7 +75,7 @@ namespace vortex::sim {
             return fail("unknown generator");
         const glm::ivec2 size = region.playMaxChunk - region.playMinChunk;
         if (size.x <= 0 || size.y <= 0) return fail("empty play bounds");
-        if (size.x > kMaxRegionChunks || size.y > kMaxRegionChunks) return fail("play bounds too large");
+        if (size.x > kMaxWorldRegionChunks || size.y > kMaxWorldRegionChunks) return fail("play bounds too large");
         constexpr int32_t kLimit = 1 << 24;        // chunk coordinates stay far inside +-2^25
         if (std::abs(region.playMinChunk.x) > kLimit || std::abs(region.playMinChunk.y) > kLimit ||
             std::abs(region.playMaxChunk.x) > kLimit || std::abs(region.playMaxChunk.y) > kLimit)
@@ -209,8 +209,14 @@ namespace vortex::sim {
                chunk.z < region.playMaxChunk.y && chunk.y >= rowMin && chunk.y < rowMin + world.WindowSize().y;
     }
 
-    bool CastFitsRegion(const RegionDesc& region, const voxel::World& world, const voxel::SphereQ& sphere) {
+    bool CastFitsRegion(const RegionDesc& region, const voxel::World& world, const voxel::SphereQ& sphere, bool insideWindow) {
         if (!InPlayBounds(region, world, sphere) || sphere.radius > kMaxCastRadiusQ) return false;
+        if (insideWindow) {
+            const glm::ivec3 chunk = voxel::VoxelToChunk(math::FloorDiv(sphere.center, voxel::kQuantaPerVoxel));
+            const glm::ivec3 lo = world.WindowMinChunk() + glm::ivec3(kServerWindowMarginChunks);
+            const glm::ivec3 hi = world.WindowMinChunk() + world.WindowSize() - glm::ivec3(kServerWindowMarginChunks);
+            if (chunk.x < lo.x || chunk.z < lo.z || chunk.x >= hi.x || chunk.z >= hi.z) return false;
+        }
         glm::ivec3 min, max;
         voxel::SphereVoxelBounds(sphere, min, max);
         const int rowMin = world.WindowMinChunk().y;

@@ -484,6 +484,10 @@ export namespace vortex::net {
         const std::vector<ProbeHash>& Probes() const;
         uint64_t BuildHashValue() const;
         voxel::WorldHashResult Hash() const;
+        /// [world-2a] The hash of `box` (chunks; all of it in the window, or the result is not Complete()).
+        voxel::WorldHashResult HashOver(const SyncBox& box) const;
+        /// [world-2a] The `World:` line of a moving server window (open-world.md "The world mode"); empty otherwise.
+        std::string WorldLine() const;
         /// @brief WorldHash over a box of chunks (a window-sized client's sync box).
         voxel::WorldHashResult Hash(const SyncBox& box) const;
         /// @brief Chunks the modified map holds (every chunk an event changed, never cleared).

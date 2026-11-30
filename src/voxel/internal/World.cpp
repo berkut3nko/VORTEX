@@ -1344,6 +1344,7 @@ namespace vortex::voxel {
         stats.generateMs = static_cast<double>(m_Shared->generateNs.load(std::memory_order_relaxed)) * 1.0e-6;
         stats.refusedRegions = static_cast<uint32_t>(m_Shared->regions.RefusedRegionCount());
         stats.unwrittenRegions = static_cast<uint32_t>(m_Shared->regions.UnwrittenRegionCount());
+        stats.keptChunks = static_cast<uint32_t>(m_Shared->regions.StoredChunkCount());
         return stats;
     }
 

@@ -168,7 +168,7 @@ namespace vortex::net {
         ack.windowSeq = u.windowSeq;
         ack.modified = voxel::VoxelMask(u.size);
         uint32_t marked = 0;
-        const SyncBox server = RegionSyncBox(region);
+        const SyncBox server = ServerBox();
         const SyncBox inside = Intersect(box, server);
         size_t fresh = 0;
         auto mark = [&](const glm::ivec3& c) {
@@ -230,7 +230,7 @@ namespace vortex::net {
                       u.windowSeq);
         }
         const voxel::World& world = simulation->World();
-        const SyncBox server = RegionSyncBox(region);
+        const SyncBox server = ServerBox();
         TerrainAck ack;
         ack.windowSeq = u.windowSeq;
         ack.size = u.size;
@@ -316,7 +316,7 @@ namespace vortex::net {
     bool Server::Impl::OnChunkRequest(Peer& p, std::span<const uint8_t> bytes) {
         ChunkRequest r;
         if (!Decode(bytes, r)) return false;
-        const SyncBox server = RegionSyncBox(region);
+        const SyncBox server = ServerBox();
         const bool repair = r.reason == ChunkRequestReason::Repair;
         for (const glm::ivec3& c : r.chunks) {
             ++stats.chunkRequests;

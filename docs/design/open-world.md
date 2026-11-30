@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | [world-1] built (no token, the start without flags, the offline fallback). [world-4] built (parties, protocol 19). [world-2] and [world-3] designed, not started. |
+| Status | [world-1] built (no token, the start without flags, the offline fallback). [world-4] built (parties, protocol 19). [world-2a] built (one zone that follows the players). [world-2b] and [world-3] designed, not started. |
 | Decided | - Owner's request (2026-11-30): "improve server sessions implement real open online world with sync in zones, remove token system, if server is open on stallion-macau.tun.ply.gg:16487 connect to it if not go to offline, so friends can just double click on exe without argument flags, party maker feature, in game click on player to add to party and discover world together, dynamic sync zone". <br> - Us (2026-11-30): items 1-7 of "Decision in brief", each with the recommended answer. |
-| Next | [world-2]: the world mode server (per-player zones, unload, the edit store). |
+| Next | [world-2b]: one sim zone per group of players. |
 | Open | "Open questions" 1-4, each with the recommended answer. |
 | History | - (nothing moved yet) |
 | Marks | **(m)** measured, **(e)** estimate. Code read at engine `d794fe5`, game `c36dd69`. |
@@ -99,9 +99,34 @@ Shredborne.exe (no flags)
   through the playit tunnel, and the server holds no secret. networking.md "Owner decisions" 2 (trusted testers only
   before M7) stays: the trust is now in who knows the address.
 
-## The world mode ([world-2])
+## The world mode ([world-2a], [world-2b])
 
-### Zones
+### One zone that follows the players ([world-2a], as built)
+
+- **Session:** `server_window = N` (64-256 chunks per side; `SessionConfig::serverWindowChunks`), only with
+  `template = empty` and a sandbox. Its play bounds may reach `sim::kMaxWorldRegionChunks` (1024) per axis; a fixed
+  window still stops at `sim::kMaxRegionChunks` (512). `engine/tools/server/sessions/world.session` is the whole map
+  (800 x 600 chunks) with a 128-chunk window; it is a server-only key, so no wire byte changed.
+- **The window:** `World::Update` centres it on the middle of the joined players' feet (`Server::Impl::WindowFocus`,
+  2 chunks of slack, `recenterSlackChunks`); the start loads it at the play bounds' middle, the village.
+  `Server::Impl::ServerBox` replaces the region's fixed box in the sync, the checks and the hashes.
+- **The edit store** is the World's own: with `keepUnloadedEdits` a modified chunk that leaves the window waits in the
+  RegionStore (memory, no save directory) and comes back with its edits. `WorldStats::keptChunks` counts it.
+- **The leash:** a player's client window (its size from its `WindowUpdate`, else 48) plus one chunk of slack and the
+  3-chunk flood margin stays inside the server window: past that the server holds the feet at the edge
+  (`Server::Impl::LeashPlayer`, a correction for the client, counted as `leashed` ticks). With 128 chunks and 48-chunk
+  clients, players can be at most 70 chunks (280 m) apart. [world-2b] removes the limit.
+- **Casts:** with a moving window the server asks `sim::CastFitsRegion` for `insideWindow` too (`AimRules::insideWindow`):
+  the cast's centre chunk stays 3 chunks inside the window, so its flood box is loaded.
+- **The line:** `World: zones 1, window (x0, z0)..(x1, z1) chunks, tick T, chunks D dense / P packed, store U / S slots,
+  edited E, kept K in the edit store, R recenters, N pending, L ticks leashed`, every 600 ticks and at a
+  `vortex_server` run's end.
+- **The drill:** `vortex_server --session=engine/tools/server/sessions/world.session --clients 2 --client-window 48
+  --precasts 10 --walk-out 1000 --walk-angle 270 --ticks 22000`. The precasts go 30 m either side of the spawn; the run
+  fails unless their chunks hash the same at the end (`World: the precasts' edits came back`). The unit test is
+  `WorldMode.AnEditLeavesWithTheWindowAndComesBack`.
+
+### Zones (the design for [world-2b] and [world-3])
 
 - A **zone** is a player's sync box: the client's window (48 x 48 chunks today, `kSessionWindowChunks`) around the
   feet, full height. The server keeps it with the same slack as the client (`sim::kClientWindowSlackChunks`), so a
@@ -181,7 +206,7 @@ Shredborne.exe (no flags)
 - **Rules:** no damage between members (`Server::Impl::DealDamage` drops it, counted in `partyDamageBlocked`); a
   member's respawn lands 2 m beside its living leader (`sim::BesideLeader`, grounded by a ray from 3 m above;
   `Server::Impl::PartySpawn`), else at its team spawn. A join is never in a party (no identity outlives a
-  connection), so it lands at the session's spawn; the world mode's spawn is [world-2]'s.
+  connection), so it lands at the session's spawn; the world mode's spawn is the village ([world-2a]).
 - **HUD:** each member's name and distance over the head and, when out of view, at the screen's edge (HUD quads, as
   the status tags).
 - **Wire:** `MessageType` `PartyInvite` 26 (client -> server, then server -> invited client), `PartyAnswer` 27
@@ -192,20 +217,21 @@ Shredborne.exe (no flags)
 | ID | Stage | State | Commits (engine / game) | History |
 |---|---|---|---|---|
 | [world-1] | No token (protocol 18); `--room` / `--new-room` for the rendezvous; the windowed start without flags tries `server.cfg` or the default address and falls back to the offline game with a HUD line; `--offline`, `--try-connect`; the tools, gates and the friends' guide without tokens | **Built** (not reviewed); gate G25 | - | - |
-| [world-2] | `mode = world`: one sim zone per player, windows that move, the edit store, unload, spawn at the village, the `World:` line | **Not started** | - | - |
+| [world-2a] | `server_window`: one zone whose window follows the players, the World's edit store, the leash, spawn at the village, the `World:` line, `world.session` | **Built** (not reviewed); `WorldMode.*`, the 1 km drill | - | - |
+| [world-2b] | One sim zone per group of players (several simulations under one op stream), events filtered by window | **Not started** | - | - |
 | [world-3] | Merge and split of sim zones | **Not started** | - | - |
 | [world-4] | Parties: invite, answer, HUD markers, no damage between members, spawn at the leader | **Built** (not reviewed); `Party.*`, `PartyNet.*`, `vortex_server --bot-party` | - | - |
 
 Acceptance:
 - [world-1]: a start with nothing at the address falls back to the offline game within about 3 s (`--try-connect` to
   an unused local port; never 27015); the session check (G16) and G15 pass without tokens.
-- [world-2]: a `vortex_server` drill with 2 bots that walk 1 km apart and back: hashes equal, an edit made before a
+- [world-2a]: a `vortex_server` drill with 2 bots that walk 1 km out together and back: hashes equal, an edit made before a
   zone left is there when it comes back, the store use logged and within the slots. A unit test; a gate if it runs
   in under 60 s.
 - [world-3]: bots that meet merge into one zone and split again; hashes and entities agree all the time.
 - [world-4]: unit tests of the server's party rules; a bot drill line; the HUD in a screenshot of a session client.
 
-[world-4] needs no zone: its rules work in every session. It can be built before [world-2] when the owner wants
+[world-4] needs no zone: its rules work in every session. It could be built before [world-2a] when the owner wants
 parties first.
 
 ## Rejected alternatives

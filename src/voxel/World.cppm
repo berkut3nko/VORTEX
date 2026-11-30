@@ -268,6 +268,9 @@ export namespace vortex::voxel {
         uint32_t emptyChunks = 0;
         uint32_t packedChunks = 0;
         uint32_t pendingChunks = 0;   ///< Not yet generated.
+        /// Modified chunks kept outside the window (the edit store: the RegionStore's chunks, in memory without a save
+        /// directory; WorldConfig::keepUnloadedEdits).
+        uint32_t keptChunks = 0;
         uint32_t jobsInFlight = 0;
         /// RLE bytes held: Packed chunks, plus the copies resident buried chunks keep so that
         /// they can be packed again without encoding.

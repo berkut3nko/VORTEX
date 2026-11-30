@@ -72,10 +72,13 @@ export namespace vortex::sim {
     inline constexpr float kRegionHeightSnap = 16.0f;
     /// Largest play bounds per axis, in chunks (stage 9's 1 km at 0.1 m is 313).
     inline constexpr int32_t kMaxRegionChunks = 512;
+    /// [world-2a] Largest play bounds per axis of a session whose server window moves (open-world.md, the world mode):
+    /// the whole world map (800 x 600 chunks) fits.
+    inline constexpr int32_t kMaxWorldRegionChunks = 1024;
 
     /// @brief True when `region` can be built safely: voxel::IsValid(terrain), the game's voxel size (0.125 m,
     /// voxel::kDefaultVoxelSize, bit for bit), non-empty play bounds
-    /// of at most kMaxRegionChunks per axis well inside +-2^25 chunks, a finite height range of
+    /// of at most kMaxWorldRegionChunks per axis (a fixed server window: kMaxRegionChunks, the session's check) well inside +-2^25 chunks, a finite height range of
     /// at most 128 rows, a flat ground inside the range, and for a playground play bounds that hold
     /// the plaza around the origin (+-kPlaygroundHalfMetres), for Hollowkeep the land generator. `why` gets the first
     /// reason.
@@ -137,7 +140,9 @@ export namespace vortex::sim {
      * the window's rows (a carve through the floor or the ceiling would meet chunks that are not
      * loaded: the server would fail).
      */
-    bool CastFitsRegion(const RegionDesc& region, const voxel::World& world, const voxel::SphereQ& sphere);
+    /// `insideWindow` ([world-2a], a server window that moves): the cast's centre chunk also stays
+    /// kServerWindowMarginChunks inside the world's window, so its flood box is loaded.
+    bool CastFitsRegion(const RegionDesc& region, const voxel::World& world, const voxel::SphereQ& sphere, bool insideWindow = false);
     /// @brief True when `world`'s window is the region's (corner and rows): what server and client
     /// check after World::LoadBlocking(RegionWindowFocus).
     bool WindowIsRegions(const voxel::World& world, const RegionDesc& region);

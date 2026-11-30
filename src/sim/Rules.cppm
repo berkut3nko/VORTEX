@@ -68,6 +68,7 @@ export namespace vortex::sim {
         /// than the terrain hit. Else the body ray stops at the terrain hit and any hit on it counts.
         bool strictBodyFirst = false;
         const RegionDesc* region = nullptr;  ///< set: CastFitsRegion decides Outside; null: no check
+        bool insideWindow = false;           ///< [world-2a] CastFitsRegion's insideWindow (a server window that moves)
         /// The players' capsule (PlayerTuning radius / height; review of [wp-7]). Above 0, a living enemy of the actor
         /// in AimAction's `players` takes the cast where the ray meets its capsule, when nearer than the terrain and the
         /// bodies; the blast is then centred there with `terrainRadius`. 0: players never take a cast (offline).

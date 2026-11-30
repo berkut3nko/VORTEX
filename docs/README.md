@@ -40,7 +40,7 @@ Rules every document follows:
 | [design/land.md](design/land.md) | decision + plan (the island world from a baked map: relief, erosion, fixed-level water, regions and biomes, the starter region and Hollowkeep's site, points of interest, roads) | designed | code read at `6fdd9e5` | 17 |
 | [design/fortress.md](design/fortress.md) | decision + plan (Hollowkeep as a detailed fortress: wall anatomy, roofs, interiors, the bailey, 3 material tiers, the chokepoint and 3 bypass loops, collapse-to-ramp set pieces, props, the stamped generation pipeline) | designed | code read at `7f7797a` | 32 |
 | [design/rendezvous.md](design/rendezvous.md) | decision + plan (internet sessions without a public IP: STUN, UDP hole punching, Cloudflare D1) | designed | code read at `a23af7a` (committed as `84ac7e7`) | 36 |
-| [design/open-world.md](design/open-world.md) | decision + plan (no token, the start without flags with the offline fallback, the world mode with sync zones and an edit store, merge and split of zones, parties) | partly built ([world-1], [world-4]) | `d794fe5` + [world-1], [world-4] | 17 |
+| [design/open-world.md](design/open-world.md) | decision + plan (no token, the start without flags with the offline fallback, the world mode with sync zones and an edit store, merge and split of zones, parties) | partly built ([world-1], [world-2a], [world-4]) | `d794fe5` + [world-1], [world-2a], [world-4] | 17 |
 | [design/magic.md](design/magic.md) | decision + plan (spells: four forms x four elements, the 16 siege spells, conjured matter, zones) | designed | code read at `58f2650` | 145 |
 | [design/rules.md](design/rules.md) | decision + current spec (the rules seam `vortex.sim:rules`, the net split) | built | `ed409ee` + [wp-6] | 12 |
 | [design/fight.md](design/fight.md) | decision + current spec (M2a: health, damage, teams, charges, rounds, Felling, fighting bots, the fight HUD, practice) | built | `85bf73b` + [wp-7] | 15 |
@@ -120,7 +120,8 @@ the owner).
 | ID | Stage | History |
 |---|---|---|
 | `[world-1]` | No token; the start without flags tries the server and falls back to the offline game | - |
-| `[world-2]` | The world mode: per-player sync zones, unload, the edit store | - |
+| `[world-2a]` | The world mode: one zone whose window follows the players, the edit store, the leash | - |
+| `[world-2b]` | One sim zone per group of players | - |
 | `[world-3]` | Merge and split of sim zones | - |
 | `[world-4]` | Parties: invite, answer, HUD markers, no damage between members, spawn at the leader | - |
 
