@@ -74,6 +74,7 @@ export namespace vortex::audio {
         Voice Play(std::string_view id, const PlayParams& params);
         void Stop(Voice voice);
         void SetVoiceGain(Voice voice, float gain);
+        void SetVoicePosition(Voice voice, const glm::dvec3& position);
         bool IsPlaying(Voice voice) const;
 
         void SetListener(const glm::dvec3& position, const glm::vec3& forward, const glm::vec3& up);
