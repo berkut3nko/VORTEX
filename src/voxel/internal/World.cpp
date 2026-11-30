@@ -47,10 +47,11 @@ namespace vortex::voxel {
             std::vector<int> savedRows;      // rows outside the band that hold a saved chunk
         };
 
-        Shared(std::filesystem::path saveDir, float voxelSize) : regions(std::move(saveDir), voxelSize) {}
+        Shared(std::shared_ptr<RegionStore> store, const std::filesystem::path& saveDir, float voxelSize)
+            : regions(store ? std::move(store) : std::make_shared<RegionStore>(saveDir, voxelSize)) {}
 
         std::shared_ptr<const IWorldGenerator> generator;
-        RegionStore regions;
+        std::shared_ptr<RegionStore> regions;   // the world's own, or WorldConfig::editStore
         std::mutex mutex;
         std::vector<Result> results;
         std::vector<ColumnResult> columnResults;
@@ -128,7 +129,8 @@ namespace vortex::voxel {
         Verify(s.x > 0 && s.y > 0 && s.z > 0, "WorldConfig::windowSize components must be positive");
         Verify(s.y <= kMaxRows, "World: at most 128 rows of chunks");
 
-        m_Shared = std::make_shared<Shared>(m_Config.saveDirectory, m_Config.voxelSize);
+        if (m_Config.editStore) m_Config.saveDirectory.clear();   // a shared store is memory only
+        m_Shared = std::make_shared<Shared>(m_Config.editStore, m_Config.saveDirectory, m_Config.voxelSize);
         m_Shared->generator = std::move(generator);
 
         m_CellCount = static_cast<uint32_t>(static_cast<size_t>(s.x) * static_cast<size_t>(s.y) * static_cast<size_t>(s.z));
@@ -504,7 +506,7 @@ namespace vortex::voxel {
             kind = ChunkKind::Uniform;
             uniformId = cell.uniformId;
         }
-        m_Shared->regions.Save(cell.coord, EncodeChunk(kind, uniformId, chunk));
+        m_Shared->regions->Save(cell.coord, EncodeChunk(kind, uniformId, chunk));
         cell.modified = false;
     }
 
@@ -827,7 +829,7 @@ namespace vortex::voxel {
             // Rows that would be installed without a job: a saved edit there still needs one.
             for (int row = rowMin; row < rowMin + rows; ++row) {
                 if (row >= result.cls.solidBelow && row < result.cls.emptyFrom) continue;
-                if (shared->regions.Contains(glm::ivec3(coord.x, row, coord.y))) result.savedRows.push_back(row);
+                if (shared->regions->Contains(glm::ivec3(coord.x, row, coord.y))) result.savedRows.push_back(row);
             }
         }
         {
@@ -848,7 +850,7 @@ namespace vortex::voxel {
         result.generation = generation;
 
         bool loaded = false;
-        if (auto bytes = shared->regions.Load(coord)) {
+        if (auto bytes = shared->regions->Load(coord)) {
             scratch->Clear();
             loaded = DecodeChunk(*bytes, result.kind, result.uniformId, *scratch);
             if (!loaded) Log::Warn("Saved chunk ({}, {}, {}) is corrupt; regenerating", coord.x, coord.y, coord.z);
@@ -1321,8 +1323,8 @@ namespace vortex::voxel {
             if (cell.state == CellState::Dense || cell.state == CellState::Uniform || cell.state == CellState::Empty) PersistCell(cell);
         }
         WorldSaveResult result;
-        result.files = static_cast<uint32_t>(m_Shared->regions.Flush());
-        result.unwrittenRegions = static_cast<uint32_t>(m_Shared->regions.UnwrittenRegionCount());
+        result.files = static_cast<uint32_t>(m_Shared->regions->Flush());
+        result.unwrittenRegions = static_cast<uint32_t>(m_Shared->regions->UnwrittenRegionCount());
         if (result.files > 0) Log::Info("World saved ({} region file(s))", result.files);
         return result;
     }
@@ -1342,9 +1344,9 @@ namespace vortex::voxel {
         stats.generatedChunks = m_Shared->generated.load(std::memory_order_relaxed);
         stats.generatedDense = m_Shared->generatedDense.load(std::memory_order_relaxed);
         stats.generateMs = static_cast<double>(m_Shared->generateNs.load(std::memory_order_relaxed)) * 1.0e-6;
-        stats.refusedRegions = static_cast<uint32_t>(m_Shared->regions.RefusedRegionCount());
-        stats.unwrittenRegions = static_cast<uint32_t>(m_Shared->regions.UnwrittenRegionCount());
-        stats.keptChunks = static_cast<uint32_t>(m_Shared->regions.StoredChunkCount());
+        stats.refusedRegions = static_cast<uint32_t>(m_Shared->regions->RefusedRegionCount());
+        stats.unwrittenRegions = static_cast<uint32_t>(m_Shared->regions->UnwrittenRegionCount());
+        stats.keptChunks = static_cast<uint32_t>(m_Shared->regions->StoredChunkCount());
         return stats;
     }
 

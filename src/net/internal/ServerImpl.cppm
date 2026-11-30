@@ -6,6 +6,7 @@ module;
 
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -49,10 +50,20 @@ namespace vortex::net {
         /// Server::Impl::tickEvents (stage 8): ticks that did join or leave work, timed apart.
         inline constexpr uint8_t kTickHello = 1, kTickFirstWindow = 2, kTickLeave = 4;
 
+        /// [world-2b] Who gets an event (open-world.md "Zones"): every joined client, the clients of the sim zone that
+        /// made it (its players' slots when it was made), or the clients whose window meets the chunks it changed (a
+        /// terrain operation; judged when it is sent). The others get a SkipEvent for it.
+        struct Audience {
+            enum class Kind : uint8_t { All, Slots, Window } kind = Kind::All;
+            std::bitset<256> slots;
+            glm::ivec3 min{0}, max{0};    ///< Window: the changed chunks' box [min, max)
+        };
+
         struct LoggedEvent {
             uint32_t tick = 0;
             uint64_t maskVoxels = 0;      ///< Detach / ClearMask: what a client decodes (a batch holds at most kMaxMaskVoxels)
             std::vector<uint8_t> bytes;
+            Audience audience;
         };
 
         /// Ticks of player states the server keeps: a late input older than this (it would also be
@@ -251,6 +262,50 @@ namespace vortex::net {
             sim::SpellGesture gesture;
         };
 
+        struct HashEntry {
+            uint64_t revision = 0;        ///< World::ChunkRevision it was taken at (0: none)
+            uint64_t hash = 0;
+        };
+
+        /// VolumeHash per NetId with the model it was taken of (a model is never changed in place:
+        /// ObjectModel / ReplaceModel put a new one; the weak pointer cannot be fooled by a new model at
+        /// a freed one's address). Spares hashing every model at every opSeq (stage 7b: up to 5 ms in
+        /// one tick on the arena).
+        struct ModelHash {
+            std::weak_ptr<const voxel::VoxelModel> model;
+            uint64_t hash = 0;
+        };
+
+        /// [world-2b] One sim zone (open-world.md "Zones"): a simulation with its own window, physics and scene, its
+        /// conjured matter and cast queue, its replicated bodies' rest states and its check values. The server's
+        /// functions work on the current one (Server::Impl::zone, set by ZoneScope).
+        struct Zone {
+            uint32_t id = 0;
+            int32_t size = 0;                                    ///< window side in chunks (0: the session's fixed window)
+            std::unique_ptr<sim::Simulation> simulation;
+            sim::CastContext castContext;
+            std::deque<QueuedCast> queue;
+            /// The on_destroy<NetId> observer's queue (DrainDespawns emits it).
+            std::vector<EntityDespawn> despawned;
+            std::unordered_map<uint32_t, BodyTrack> tracks;     ///< NetId -> rest state the clients know
+            /// Per cell of the window: the chunk hashes by revision (CachedHash), and the chunks operations changed
+            /// since (RefreshHashes).
+            std::vector<HashEntry> hashCache;
+            std::unordered_set<glm::ivec3, ChunkCoordHash> hashStale;
+            // The replicated objects' check values and list at `entityValuesAt` (computed once per opSeq).
+            bool entityValuesValid = false;
+            uint32_t entityValuesAt = 0;
+            EntityCheck entityValues;
+            std::vector<EntityListEntry> entityList;
+            std::unordered_map<uint32_t, ModelHash> modelHashes;
+            std::vector<scene::Entity> mechanisms;               ///< the yard's, in creation order
+
+            void OnNetIdDestroyed(entt::registry& registry, entt::entity entity) {
+                const scene::NetId& netId = registry.get<scene::NetId>(entity);
+                despawned.push_back({netId.value, netId.despawn});
+            }
+        };
+
         /// A terrain-mode peer's bulk goes nearest its eyes first: this far above the feet.
         inline constexpr double kEyeMetres = 1.6;
 
@@ -281,7 +336,15 @@ namespace vortex::net {
         ServerSettings settings;
         ITransport& transport;
         sim::RegionDesc region;
-        std::unique_ptr<sim::Simulation> simulation;
+        /// [world-2b] The sim zones (one unless the session sets zone_window) and the current one.
+        std::vector<std::unique_ptr<Zone>> zones;
+        Zone* zone = nullptr;
+        uint32_t nextZoneId = 1;
+        sim::SimulationConfig zoneConfig;                     // every sim zone's, its window side apart
+        std::shared_ptr<voxel::IWorldGenerator> generator;    // shared by every sim zone's world
+        /// A sim zone with a window of `size` chunks (0: zoneConfig's), initialised, its window not placed yet;
+        /// nullptr when its physics could not start.
+        Zone* MakeZone(int32_t size);
         sim::RegionTemplate tmpl;
         std::vector<ProbeHash> probes;
         uint64_t buildHash = 0;
@@ -304,7 +367,6 @@ namespace vortex::net {
         std::unordered_map<glm::ivec3, uint32_t, ChunkCoordHash> requestCounts;   // ChunkRequest coordinates received (tests only)
         std::map<uint32_t, sim::TemplateLight> lights;    // the template's lights (a joiner's baseline)
         std::map<PeerId, Peer> peers;
-        std::deque<QueuedCast> queue;
         int64_t castCredit = 0;
         int64_t eventCredit = 0;
         int64_t entityCredit = 0;         // the entity event budget (set to its burst at Start)
@@ -312,23 +374,13 @@ namespace vortex::net {
         ServerStats stats;
         std::deque<CastRecord> casts;
         // Replicated objects (stage 6).
-        std::vector<EntityDespawn> despawned;              // the on_destroy<NetId> observer's queue
-        std::unordered_map<uint32_t, BodyTrack> tracks;   // NetId -> rest state the clients know
         std::shared_ptr<voxel::VoxelModel> crateModel;
         std::function<void(uint8_t)> onClientLeft;
         // Stage 8: what the current tick did besides its routine (kTickHello / kTickFirstWindow /
         // kTickLeave) and the colliders FlushBox cooked on this thread in it; the hash cache.
         uint8_t tickEvents = 0;
         uint32_t tickFlushCooks = 0;
-        struct HashEntry {
-            uint64_t revision = 0;        ///< World::ChunkRevision it was taken at (0: none)
-            uint64_t hash = 0;
-        };
-        mutable std::vector<HashEntry> hashCache;   // per cell of the server's fixed window
         mutable uint64_t hashesComputed = 0;
-        /// Chunks operations changed since the cache was filled: re-hashed a few per tick (RefreshHashes),
-        /// so a leave's hash finds them current (stage 8: the first leave after a fight took 21 ms).
-        std::unordered_set<glm::ivec3, ChunkCoordHash> hashStale;
 
         void RefreshHashes(size_t budget);
 
@@ -349,26 +401,8 @@ namespace vortex::net {
         uint32_t leashedTicks = 0;
         /// [world-2a] `World: zones Z, window ..., chunks C, edited E, ...` (every 10 s and at the end).
         std::string WorldLine() const;
-        // The checks (stage 7b): the chunks the last operations changed, oldest first (at most 64), and
-        // the replicated objects' check values as of `entityValuesAt` (computed once per opSeq).
+        // The checks (stage 7b): the chunks the last operations changed, oldest first (at most 64).
         std::vector<std::pair<uint32_t, glm::ivec3>> recentChanged;
-        bool entityValuesValid = false;
-        uint32_t entityValuesAt = 0;
-        EntityCheck entityValues;
-        std::vector<EntityListEntry> entityList;
-        /// VolumeHash per NetId with the model it was taken of (a model is never changed in place:
-        /// ObjectModel / ReplaceModel put a new one; the weak pointer cannot be fooled by a new model at
-        /// a freed one's address). Spares hashing every model at every opSeq (stage 7b: up to 5 ms in
-        /// one tick on the arena).
-        struct ModelHash {
-            std::weak_ptr<const voxel::VoxelModel> model;
-            uint64_t hash = 0;
-        };
-        std::unordered_map<uint32_t, ModelHash> modelHashes;
-
-        /// networking.md "Entity replication": every destruction of a replicated entity, by any path,
-        /// becomes an EntityDespawn (emitted in order by DrainDespawns).
-        void OnNetIdDestroyed(entt::registry& registry, entt::entity entity);
 
         void DrainDespawns();
 
@@ -410,7 +444,7 @@ namespace vortex::net {
         /// The awake replicated bodies (snapshot candidates), in NetId order.
         std::vector<BodySample> AwakeSamples();
 
-        uint32_t Tick() const { return simulation ? simulation->Tick() : 0; }
+        uint32_t Tick() const { return zone && zone->simulation ? zone->simulation->Tick() : 0; }
         uint32_t LastOpSeq() const { return lastOpSeq; }
 
         /// Logs and numbers one event. Only terrain operations charge the event credit (the cast
@@ -482,6 +516,11 @@ namespace vortex::net {
         /// Sends the batch that starts after `from` (events of one tick, at most maxBatchBytes and
         /// kMaxMaskVoxels of masks; one larger event goes alone) and returns its last opSeq.
         uint32_t SendBatch(PeerId peer, uint32_t from, uint32_t to);
+
+        /// [world-2b] The audience Emit gives the events it logs (All unless a sim zone's work sets it).
+        Audience emitAudience;
+        /// Whether `p` gets `e` (its audience), else the event is a SkipEvent opSeq for it.
+        bool Reaches(const LoggedEvent& e, const Peer& p) const;
 
         /// Hands a peer its next batches (all of them, unless a test holds them while
         /// maxEventBytesInFlight is on its way to it).
@@ -597,7 +636,6 @@ namespace vortex::net {
         // CaptureSpell), RunCasts (spells in the one cast queue: RunSpell), RunScheduledSpells (bands, blows, zone ticks,
         // expiries, site checks, zone pruning), StepFight (a respawn refills the mana), snapshots.
         sim::SpellTable spellTable;
-        sim::CastContext castContext;
         uint64_t scheduledGroups = 0;     // groups RunScheduled emitted (the Magic: line)
         uint64_t sitesRun = 0;
         void StartMagic();                                   // at Start: the table, the walls, the spawn areas
@@ -704,7 +742,6 @@ namespace vortex::net {
         // --- mechanisms and holding ([mech-1], docs/design/mechanisms.md; ServerMechanisms.cpp) ---------------------
         // Order per tick: StepPlayers (PoseMechanisms and PushOutOfMechanisms before each StepPlayer; after it the
         // throw, then the Use edge), RunCasts (a blast's releases before its object events), StepHolds, StepMechanisms.
-        std::vector<scene::Entity> mechanisms;             // the yard's, in creation order
         std::vector<glm::vec3> holdFeet;                   // HoldEnvFor()'s storage
         uint32_t NetIdOf(scene::Entity entity) const;      // 0 without a NetId
         void BuildYard();                                  // at Start: the playground with SessionConfig::mechanisms, Hollowkeep always

@@ -195,6 +195,7 @@ export namespace vortex::net {
         uint32_t ticksWaitedForBytes = 0; ///< ... for the event byte budget.
         uint64_t castWork = 0, maxCastWork = 0;
         uint64_t events = 0, eventBytes = 0;
+        uint64_t skippedEvents = 0;       ///< [world-2b] opSeqs sent to a client as a SkipEvent (events of other sim zones)
         /// Bytes of entity events (stage 6), part of eventBytes; not charged to the cast queue's event
         /// credit (they follow from physics: a replayed server must schedule casts by counts only).
         uint64_t entityEventBytes = 0;

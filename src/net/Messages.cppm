@@ -44,7 +44,8 @@ export namespace vortex::net {
     /// Leaping in bit 6 and Burning in bit 7); Attune 24 retired; the roster entry loses its attunement byte (6 B).
     /// 18: [world-1] (no token: Hello loses its 16 token bytes, 11 B; RefuseReason 3 retired).
     /// 19: [world-4] (parties: PartyInvite 26, PartyAnswer 27, PartyUpdate 28).
-    inline constexpr uint16_t kProtocolVersion = 19;
+    /// 20: [world-2b] (EventKind::Skip 43: a batch's opSeqs of other clients' events).
+    inline constexpr uint16_t kProtocolVersion = 20;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {

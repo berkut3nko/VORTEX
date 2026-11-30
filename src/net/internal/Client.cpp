@@ -167,8 +167,22 @@ namespace vortex::net {
                 continue;
             }
             const EventBatch& batch = std::get<EventBatch>(pending.front());
+            uint32_t next = batch.firstOpSeq;
             for (size_t i = 0; i < batch.events.size(); ++i) {
-                const uint32_t seq = batch.firstOpSeq + static_cast<uint32_t>(i);
+                const uint32_t seq = next;
+                next += OpSeqsOf(batch.events[i]);
+                if (std::holds_alternative<SkipEvent>(batch.events[i])) {
+                    // [world-2b] Other clients' events: nothing to apply, the opSeqs count as applied.
+                    if (next - 1 <= applied) {
+                        ++stats.duplicateEvents;
+                        continue;
+                    }
+                    if (seq > applied + 1) return Fail("a gap in the event stream: expected " + std::to_string(applied + 1) + ", got " +
+                                                       std::to_string(seq));
+                    stats.eventsSkipped += next - 1 - applied;
+                    applied = next - 1;
+                    continue;
+                }
                 if (seq <= applied) {
                     ++stats.duplicateEvents;
                     continue;
@@ -251,8 +265,9 @@ namespace vortex::net {
                         EventBatch batch;
                         if (!Decode(e.data, batch)) return Fail("malformed event batch");
                         stats.eventBytes += e.data.size();
-                        if (!batch.events.empty())
-                            serverLast = std::max(serverLast, batch.firstOpSeq + static_cast<uint32_t>(batch.events.size()) - 1);
+                        uint32_t opSeqs = 0;
+                        for (const Event& event : batch.events) opSeqs += OpSeqsOf(event);
+                        if (opSeqs > 0) serverLast = std::max(serverLast, batch.firstOpSeq + opSeqs - 1);
                         pending.push_back(std::move(batch));
                     } else if (*type == MessageType::WindowAck) {
                         WindowAck ack;

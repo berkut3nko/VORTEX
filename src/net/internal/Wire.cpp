@@ -684,6 +684,10 @@ namespace vortex::net {
                 out.U16(e.zoneId);
                 out.U32(e.endTick);
             }
+            void operator()(const SkipEvent& e) const {
+                out.U8(static_cast<uint8_t>(EventKind::Skip));
+                out.U16(e.count);
+            }
             void operator()(const CastFx& fx) const {
                 out.U8(static_cast<uint8_t>(EventKind::CastFx));
                 out.U8(fx.slot);
@@ -833,6 +837,13 @@ namespace vortex::net {
                 e.endTick = in.U32();
                 if (in.Failed()) return false;
                 event = e;
+                return true;
+            }
+            case EventKind::Skip: {
+                SkipEvent skip;
+                skip.count = in.U16();
+                if (in.Failed() || skip.count == 0) return false;
+                event = skip;
                 return true;
             }
             case EventKind::CastFx: {

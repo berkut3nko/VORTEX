@@ -39,7 +39,7 @@ namespace vortex::net {
     static_assert(sim::kUseStaleTicks < kStateHistory, "a use is judged from the state of its input's tick");
 
     uint32_t Server::Impl::NetIdOf(scene::Entity entity) const {
-        const scene::Scene& scene = simulation->Scene();
+        const scene::Scene& scene = zone->simulation->Scene();
         if (!scene.IsValid(entity)) return 0;
         const scene::NetId* id = scene.TryGet<scene::NetId>(entity);
         return id ? id->value : 0;
@@ -50,28 +50,28 @@ namespace vortex::net {
         if (!hollowkeep && (!settings.session.mechanisms || region.templateId != sim::RegionTemplateId::Playground)) return;
         // Hollowkeep's portcullis and lever are the template's own (no operations: the land generator stamps the castle).
         const sim::RegionTemplate yard =
-            hollowkeep ? tmpl : sim::MechanismYardTemplate(simulation->World(), simulation->WorldMaterialIds(), tmpl.anchor);
+            hollowkeep ? tmpl : sim::MechanismYardTemplate(zone->simulation->World(), zone->simulation->WorldMaterialIds(), tmpl.anchor);
         if (!hollowkeep)
             for (const sim::WorldOp& op : yard.ops) {
-                const sim::OpResult r = sim::ApplyOp(simulation->World(), op);
+                const sim::OpResult r = sim::ApplyOp(zone->simulation->World(), op);
                 if (!CheckOp(r)) return;
                 EmitOp(op, r);
             }
-        mechanisms = sim::CreateTemplateMechanisms(*simulation, yard);
-        scene::Scene& scene = simulation->Scene();
+        zone->mechanisms = sim::CreateTemplateMechanisms(*zone->simulation, yard);
+        scene::Scene& scene = zone->simulation->Scene();
         std::vector<uint32_t> ids;
-        for (const scene::Entity e : mechanisms) ids.push_back(sim::Replicate(*simulation, e, false));
-        for (size_t i = 0; i < mechanisms.size(); ++i) {
-            if (scene::Mechanism* m = scene.TryGet<scene::Mechanism>(mechanisms[i])) m->linkedNetId = NetIdOf(m->linked);
-            EmitMechanismSpawn(ids[i], mechanisms[i]);
+        for (const scene::Entity e : zone->mechanisms) ids.push_back(sim::Replicate(*zone->simulation, e, false));
+        for (size_t i = 0; i < zone->mechanisms.size(); ++i) {
+            if (scene::Mechanism* m = scene.TryGet<scene::Mechanism>(zone->mechanisms[i])) m->linkedNetId = NetIdOf(m->linked);
+            EmitMechanismSpawn(ids[i], zone->mechanisms[i]);
         }
-        stats.mechanisms = static_cast<uint32_t>(mechanisms.size());
-        Log::Info("Mechanisms: server: {} built: {} mechanisms, {} operations", hollowkeep ? "Hollowkeep" : "yard", mechanisms.size(),
+        stats.mechanisms = static_cast<uint32_t>(zone->mechanisms.size());
+        Log::Info("Mechanisms: server: {} built: {} mechanisms, {} operations", hollowkeep ? "Hollowkeep" : "yard", zone->mechanisms.size(),
                   hollowkeep ? size_t{0} : yard.ops.size());
     }
 
     bool Server::Impl::MakeMechanismState(scene::Entity entity, uint32_t tick, MechanismState& out) const {
-        const scene::Mechanism* m = simulation->Scene().TryGet<scene::Mechanism>(entity);
+        const scene::Mechanism* m = zone->simulation->Scene().TryGet<scene::Mechanism>(entity);
         if (!m || m->track.count == 0) return false;
         out = MechanismState{};
         out.desc = m->desc;
@@ -94,7 +94,7 @@ namespace vortex::net {
         spawn.object.flags = kObjectResting;
         spawn.object.linearVelocity = glm::vec3(0.0f);
         spawn.object.angularVelocity = glm::vec3(0.0f);
-        BodyTrack& t = tracks[netId];
+        BodyTrack& t = zone->tracks[netId];
         t.resting = true;
         t.restTick = Tick();
         t.restPosition = spawn.object.position;
@@ -113,7 +113,7 @@ namespace vortex::net {
     }
 
     uint32_t Server::Impl::LeadOf(PeerId id, const Player& pl) const {
-        const double dt = static_cast<double>(simulation->FixedTimeStep());
+        const double dt = static_cast<double>(zone->simulation->FixedTimeStep());
         const uint32_t rtt = static_cast<uint32_t>(std::ceil(std::max(0.0, transport.RoundTripSeconds(id)) / dt));
         const uint32_t margin = pl.margin == kNoInputMargin ? 0u : static_cast<uint32_t>(std::max<int16_t>(pl.margin, 0));
         return std::clamp(rtt + margin + 2u, sim::kMechanismLeadMin, sim::kMechanismLeadMax);
@@ -152,10 +152,10 @@ namespace vortex::net {
         const glm::dvec3 eye = glm::dvec3(at->position) + glm::dvec3(0.0, static_cast<double>(settings.player.eyeHeight), 0.0);
         const glm::vec3 dir = sim::LookDirection(in.yaw, in.pitch);
         sim::UseTargetHooks hooks;
-        hooks.holdable = [this](scene::Entity e) { return sim::IsHoldable(*simulation, e, true); };
+        hooks.holdable = [this](scene::Entity e) { return sim::IsHoldable(*zone->simulation, e, true); };
         hooks.key = [this](scene::Entity e) { return NetIdOf(e); };
         sim::UseTarget t;
-        const bool found = sim::FindUseTarget(*simulation, eye, dir, in.tick, t, &hooks);
+        const bool found = sim::FindUseTarget(*zone->simulation, eye, dir, in.tick, t, &hooks);
         const sim::UseTargetKind kind = found ? t.kind : sim::UseTargetKind::None;
         if (kind == sim::UseTargetKind::Holdable) {
             bool stoodOn = false;
@@ -163,7 +163,7 @@ namespace vortex::net {
                 if (other.player && other.player->groundEntity == t.entity && now - other.player->groundTick <= sim::kHoldGroundTicks)
                     stoodOn = true;
             sim::HoldChange c;
-            pl.useResult = sim::BeginHold(*simulation, t.entity, p.slot, in.yaw, now, pl.holdChangeTick, pl.anyHoldChange, stoodOn, true, c);
+            pl.useResult = sim::BeginHold(*zone->simulation, t.entity, p.slot, in.yaw, now, pl.holdChangeTick, pl.anyHoldChange, stoodOn, true, c);
             if (pl.useResult != sim::UseResult::None) {
                 ++stats.holdsRefused;
                 return;
@@ -187,7 +187,7 @@ namespace vortex::net {
             return;
         }
         std::vector<sim::MechanismChange> changes;
-        pl.useResult = sim::ApplyUse(*simulation, t, eye, now, UseLead(), changes);
+        pl.useResult = sim::ApplyUse(*zone->simulation, t, eye, now, UseLead(), changes);
         if (pl.useResult != sim::UseResult::None) ++stats.usesRefused;
         EmitMechanismChanges(changes);
     }
@@ -224,7 +224,7 @@ namespace vortex::net {
         const uint32_t netId = NetIdOf(c.entity);
         if (netId == 0 || failed || (!c.hold && c.reason == 0)) return;
         Emit(HoldEvent(c, netId));
-        BodyTrack& t = tracks[netId];
+        BodyTrack& t = zone->tracks[netId];
         t.held = c.hold;
         t.resting = false;
         if (!c.hold) ++stats.releases[std::min<size_t>(c.reason, stats.releases.size() - 1)];
@@ -238,12 +238,12 @@ namespace vortex::net {
         pl.held = scene::kNoEntity;
         pl.holdChangeTick = now;
         pl.anyHoldChange = true;
-        if (!simulation->Scene().IsValid(held) || !simulation->Scene().TryGet<scene::Held>(held)) return;
+        if (!zone->simulation->Scene().IsValid(held) || !zone->simulation->Scene().TryGet<scene::Held>(held)) return;
         const sim::HoldEnv env = HoldEnvFor();
-        const sim::HeldPose pose = sim::HeldPoseAt(*simulation, held, pl.state.position, yaw, sim::HoldPitch(pitch), env, now);
+        const sim::HeldPose pose = sim::HeldPoseAt(*zone->simulation, held, pl.state.position, yaw, sim::HoldPitch(pitch), env, now);
         const glm::dvec3 anchor = sim::HoldAnchor(pl.state.position, settings.player);
         sim::HoldChange c;
-        sim::EndHold(*simulation, held, reason, pose.pose, sim::ReleaseVelocity(reason, pl.state.velocity, yaw, pitch), &anchor, env, now,
+        sim::EndHold(*zone->simulation, held, reason, pose.pose, sim::ReleaseVelocity(reason, pl.state.velocity, yaw, pitch), &anchor, env, now,
                      true, c);
         EmitHold(c);
         stats.drops += reason == sim::HoldEnd::Drop ? 1u : 0u;
@@ -255,7 +255,7 @@ namespace vortex::net {
         if (pl.held == scene::kNoEntity) return;
         const scene::Entity held = pl.held;
         pl.held = scene::kNoEntity;
-        scene::Scene& scene = simulation->Scene();
+        scene::Scene& scene = zone->simulation->Scene();
         if (!scene.IsValid(held) || !scene.TryGet<scene::Held>(held)) return;
         sim::MechanismPose pose;
         glm::vec3 velocity(0.0f);
@@ -263,10 +263,10 @@ namespace vortex::net {
             pose.position = glm::dvec3(t->current.position);
             pose.rotation = t->current.rotation;
         }
-        if (const scene::RigidBody* body = scene.TryGet<scene::RigidBody>(held)) velocity = simulation->Physics().GetState(body->body).linearVelocity;
+        if (const scene::RigidBody* body = scene.TryGet<scene::RigidBody>(held)) velocity = zone->simulation->Physics().GetState(body->body).linearVelocity;
         const sim::HoldEnv env = HoldEnvFor();
         sim::HoldChange c;
-        sim::EndHold(*simulation, held, sim::HoldEnd::HolderGone, pose, velocity, nullptr, env, Tick(), true, c);
+        sim::EndHold(*zone->simulation, held, sim::HoldEnd::HolderGone, pose, velocity, nullptr, env, Tick(), true, c);
         EmitHold(c);
     }
 
@@ -290,7 +290,7 @@ namespace vortex::net {
     }
 
     void Server::Impl::ClearLostHolds() {
-        const scene::Scene& scene = simulation->Scene();
+        const scene::Scene& scene = zone->simulation->Scene();
         for (auto& [id, p] : peers)
             if (p.player && p.player->held != scene::kNoEntity &&
                 (!scene.IsValid(p.player->held) || !scene.TryGet<scene::Held>(p.player->held)))
@@ -304,7 +304,7 @@ namespace vortex::net {
             Player& pl = *p->player;
             if (pl.held == scene::kNoEntity) continue;
             const sim::HoldEnv env = HoldEnvFor();
-            if (!sim::StepHeld(*simulation, pl.held, pl.state, pl.last.yaw, sim::HoldPitch(pl.last.pitch), env, now, true)) continue;
+            if (!sim::StepHeld(*zone->simulation, pl.held, pl.state, pl.last.yaw, sim::HoldPitch(pl.last.pitch), env, now, true)) continue;
             ReleaseHeld(*p, sim::HoldEnd::Pinned, pl.last.yaw, pl.last.pitch);
             pl.autoReleaseTick = now;
             pl.autoReleaseEcho = LeadOf(id, pl);
@@ -312,7 +312,7 @@ namespace vortex::net {
     }
 
     uint64_t Server::Impl::CheckModelHash(scene::Entity entity, uint64_t volumeHash) const {
-        const scene::Scene& scene = simulation->Scene();
+        const scene::Scene& scene = zone->simulation->Scene();
         if (const scene::Mechanism* m = scene.TryGet<scene::Mechanism>(entity); m && m->track.count > 0)
             return volumeHash ^ MechanismTerm(m->track.Newest(), m->track.Newest().flags, m->modelOffset);
         if (const scene::Held* h = scene.TryGet<scene::Held>(entity)) return volumeHash ^ HeldTerm(h->holder, h->relYaw, h->sinceTick);

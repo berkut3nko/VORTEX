@@ -174,16 +174,17 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
 - **Event kinds** (`EventKind`, the first byte of an event): 1-6 = `sim::WorldOpKind` (1 `CarveSphere`, 2
   `FillSphere`, 3 `SwapSphere`, 4 `FillBox`, 5 `Detach`, 6 `ClearMask`), 32 `EntitySpawn`, 33 `EntityDespawn`, 34
   `EntityRest`, 35 `ObjectModel`, 36 `EntityWake` [net-6]; 37 `MechanismMove`, 41 `EntityHold`, 42 `EntityRelease`
-  [mech-1]; 38 `ZoneStart`, 39 `ZoneCancel`, 40 `CastFx` [mag-2]. `sim::WorldOpKind` 7 `MapShape` and 8 `MapMask` landed
+  [mech-1]; 38 `ZoneStart`, 39 `ZoneCancel`, 40 `CastFx` [mag-2]; 43 `Skip` [world-2b] (count u16, 1-65535: the
+  opSeqs of events made for other clients, protocol 20). `sim::WorldOpKind` 7 `MapShape` and 8 `MapMask` landed
   with [mag-1] as sim values and are on the wire since protocol 14 ([mag-2]); 9 `CarveCapsule` was reserved by protocol 14
   with its layout ("Magic" below) and is decoded since [mag-3] (no protocol bump: the layout and the value were the
   bump's). A new `WorldOpKind` takes the next
-  free value (10: spread's `SpreadStep`), a new event the next free one after 42 (`RopeCut` with the session part of [mech-2]).
+  free value (10: spread's `SpreadStep`), a new event the next free one after 43 (`RopeCut` with the session part of [mech-2]).
 - **This list is the registry** (magic.md amendment 4, 2026-11-21): every new `WorldOpKind`, event kind, message type,
   refusal, rejection, template, generator and `PlayerButton` value takes the **next free value when it lands** and is
   added here in the same commit. Numbers written in a design (spread.md, shred.md Part 3, mechanisms.md, magic.md) are
   provisional until then. Magic's values landed with [mag-2] (protocol 14, "Magic" below); `RopeCut` takes the next free
-  event after 42 with [mech-2], spread's `SpreadStep` the `WorldOpKind` 10 (its `IgniteSphere` / `DouseSphere` become
+  event after 43 with [mech-2], spread's `SpreadStep` the `WorldOpKind` 10 (its `IgniteSphere` / `DouseSphere` become
   `MapShape` maps). **One exception**, kept from the plan: `PlayerButton_Spell = 32`, so that mechanisms' `PlayerButton_Use =
   16` kept its value.
 - **Message types** (`MessageType`): 1 `Hello`, 2 `Welcome`, 3 `Refuse`, 4 `EventBatch`, (5 retired: `ServerStatus`),

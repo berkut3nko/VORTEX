@@ -71,6 +71,10 @@ export namespace vortex::voxel {
         /// save directory) and comes back with its edits. False: it is dropped and comes back as
         /// the generator makes it (a session client gets it again from the server).
         bool keepUnloadedEdits = true;
+        /// The edit store to keep unloaded edits in, shared with other worlds (a session server's sim zones,
+        /// open-world.md "The edit store"): a chunk one world keeps comes back edited in another. Memory only:
+        /// `saveDirectory` is ignored while it is set. Null: the world makes its own.
+        std::shared_ptr<RegionStore> editStore;
         /// Follow hysteresis (review of stage 7a): the window moves only once the focus chunk is more
         /// than this many chunks (x or z) from the window's centre chunk, and then centres on it. 0:
         /// it moves whenever the focus enters another chunk (offline). A session client that steps

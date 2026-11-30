@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | [world-1] built (no token, the start without flags, the offline fallback). [world-4] built (parties, protocol 19). [world-2a] built (one zone that follows the players). [world-2b] and [world-3] designed, not started. |
+| Status | [world-1] built (no token, the start without flags, the offline fallback). [world-4] built (parties, protocol 19). [world-2a] built (one zone that follows the players). [world-2b1] built (skip events, audiences, the shared edit store, protocol 20). [world-2b2] and [world-3] designed, not started. |
 | Decided | - Owner's request (2026-11-30): "improve server sessions implement real open online world with sync in zones, remove token system, if server is open on stallion-macau.tun.ply.gg:16487 connect to it if not go to offline, so friends can just double click on exe without argument flags, party maker feature, in game click on player to add to party and discover world together, dynamic sync zone". <br> - Us (2026-11-30): items 1-7 of "Decision in brief", each with the recommended answer. |
-| Next | [world-2b]: one sim zone per group of players. |
+| Next | [world-2b2]: several sim zones. |
 | Open | "Open questions" 1-4, each with the recommended answer. |
 | History | - (nothing moved yet) |
 | Marks | **(m)** measured, **(e)** estimate. Code read at engine `d794fe5`, game `c36dd69`. |
@@ -128,19 +128,52 @@ Shredborne.exe (no flags)
 
 ### Zones (the design for [world-2b] and [world-3])
 
-- A **zone** is a player's sync box: the client's window (48 x 48 chunks today, `kSessionWindowChunks`) around the
-  feet, full height. The server keeps it with the same slack as the client (`sim::kClientWindowSlackChunks`), so a
-  zone moves in whole chunks and not every tick.
-- A **simulated zone** (sim zone) is one `sim::Simulation` with its own `voxel::World` whose toroidal window covers
-  the zone boxes of its players plus `sim::kServerWindowMarginChunks` (3) on every side, so the flood box of every cast
-  stays loaded (networking.md "Server world without a camera"). Its window moves with its players; the chunks that
-  enter it load from the edit store, else from the land generator, and a cast that needs a chunk still loading waits
-  in the cast queue (as a late input waits) and never runs on a partial world.
-- The server keeps **one op stream** (`opSeq`) for all sim zones. An operation carries the zone it ran in only on the
-  server. A client gets the operations whose box meets its window; the others never reach it. This keeps every chunk
-  sync rule: an operation that a client did not get touched only chunks outside its window, those chunks are in the
-  server's `modified` map, and they come as `ChunkData` (with the current `opSeq` as base) when the window reaches
-  them.
+Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they replace the first draft of this section).
+
+- A **zone box** is a player's client window (its `WindowUpdate`, else 48 x 48 chunks) around the feet, full height.
+- A **sim zone** is one `sim::Simulation` (its own `voxel::World` window, physics, scene, `sim::CastContext` and cast
+  queue) in `Server::Impl::zones`. Its window follows the middle of its members (the leash keeps every member's zone box
+  plus the 3-chunk flood margin inside it). A sim zone has one of two sizes: **lone** (`zone_window`, 64 chunks: one
+  zone box, the margin and 2 chunks of slack each side) or **wide** (`server_window`, 128 chunks: members up to 70 chunks
+  apart). The session key `zone_window` turns the zones on; without it a `server_window` session keeps [world-2a]'s one
+  zone.
+- **The spawn is a member.** Every grouping counts the spawn point (the village) as a member without a player, so one
+  sim zone always holds the spawn: a join lands in a loaded world and is never held. With nobody near the village it is
+  a lone zone there (about 8 300 store slots, m at [world-2a]'s density).
+- **Grouping** (`net::PlanZones`, a pure function, every 30 ticks): two members are linked when their zone boxes are at
+  most 2 chunks apart (4 chunks when they already share a sim zone: the hysteresis). The linked groups are the wanted
+  zones. A group wider than a wide zone holds stays as the sim zones have it. A group needs a lone zone when its members'
+  extent fits one (at most 6 chunks), else a wide one.
+- **Which zone a group gets.** The sim zone that holds most of the group's players (then the lower zone id) keeps it,
+  if it is big enough and holds nobody of another group; its focus moves to the group's middle. Otherwise the group
+  gets a new sim zone of the size it needs, centred on its middle. A new zone loads in the background (edit store, else
+  the generator) while its players go on in their old zones.
+- **Transfer** (between ticks, never inside a cast): a player moves into the group's zone once that zone has every chunk
+  of the player's zone box plus the margin loaded. Its `PlayerState` and input queue go on unchanged; the character is
+  made again in the new physics at the same feet, and its caster state (mana, the spell gap, burning) moves with it. A
+  sim zone with no player left and no conjured matter waiting to expire ends (the spawn's zone never ends).
+- **One op stream.** `opSeq` stays global: every client applies the same numbered stream. Each logged event has an
+  **audience**: a terrain operation goes to the clients whose window meets the chunks it changed; a magic zone start or
+  cancel to every client (a magic zone acts where it lies, whichever sim zone a player is in); every other event (bodies,
+  cast effects) to the members of the sim zone that made it at the time it was made. A client gets a `SkipEvent` (kind
+  43, count u16) for each run of events that are not for it and counts their opSeqs as applied (protocol 20). Every
+  chunk sync rule holds: an operation a client did not get changed no chunk of its window, and a chunk that enters its
+  window later comes as `ChunkData` from the `modified` map.
+- **One terrain.** Sim zone windows may overlap. Every chunk an operation changes is written to the shared edit store at
+  once (`EncodeChunkAt`) and copied whole into every other sim zone whose window holds it (`SetChunkEncoded`; a cell
+  still loading takes the copy and drops its generation). So two sim zones never hold different voxels for one chunk,
+  and a chunk that enters any window comes from the store, else from the generator.
+- **NetIds and magic zone ids** are allocated from one server counter (each simulation's counter is set from it before
+  its zone runs and read back after): unique across sim zones.
+- **Bodies.** A replicated body lives in the sim zone that made it. A player who leaves a sim zone gets an
+  `EntityDespawn` (audience: that player) for each of its bodies; a sim zone that ends despawns its bodies
+  (`DespawnReason::Lifetime`). A player who enters a sim zone gets an `EntitySpawn` (and an `EntityRest` for a resting
+  body) for each of its bodies, audience that player. The entity checks of a client are over its sim zone's bodies.
+- **Budgets.** All sim zones share the server's store budget (`chunk_capacity`, else `sim::kMaxRegionStoreSlots`):
+  before a new sim zone is made, its slots are estimated from the dense chunks per column of the sim zones loaded now;
+  a zone that would pass 95 % of the budget is not made, its players stay where they are (the leash holds them at the
+  edge) and `World: zone budget: ...` is logged once per group. The line `World: zones Z, chunks C, edited E, ...` is
+  logged every 600 ticks with one `World: zone N ...` line per sim zone.
 
 ### The edit store
 
@@ -179,19 +212,16 @@ Shredborne.exe (no flags)
 
 ## Merge and split ([world-3])
 
-- Two sim zones **merge** when their zone boxes come within 2 chunks. The larger zone (more players; then the lower
-  zone id) takes the other's players: each player's `PlayerState` moves to it, the other zone writes its modified chunks
-  to the edit store, despawns its replicated bodies (`DespawnReason::Lifetime`) and ends. The merged zone's window grows
-  to cover all its players' boxes plus the margin. The clients see no change: their windows, bases and `opSeq` stream do
-  not change.
-- A sim zone **splits** when its players fall into groups whose boxes are more than 4 chunks apart (hysteresis: 2 to
-  merge, 4 to split). The group with the most players keeps the zone; each other group starts a new sim zone, loaded
-  from the edit store and the generator, with the players' states moved to it.
-- Merge and split happen between ticks, never inside a cast. A merged zone's window is capped at 128 x 128 chunks
-  (e: about 4 lone windows of store); a group of players spread wider plays in separate zones that touch, and an
-  operation is never allowed to meet two zones (a cast whose flood box meets another zone's window waits until the
-  merge or is refused `Outside`).
-- Checks: a merge or a split changes no chunk; the hash and entity checks of every client go on over its own sync box.
+- **Split:** a sim zone whose members fall into groups more than 4 chunks apart keeps the group with most players
+  (then the lowest slot); each other group gets a new sim zone ("Zones" above) and moves when it is loaded. The players
+  who leave get the old zone's bodies despawned.
+- **Merge:** groups whose boxes come within 2 chunks become one group. The sim zone that holds most of them takes the
+  others if it is wide enough (its focus moves to the group's middle, the others move in once their boxes are loaded);
+  else a new wide zone is made for the group and every member moves into it. A sim zone left without players ends.
+- Clients see no change of their window, base or opSeq stream: a move is a server matter. They get the despawns of the
+  bodies they leave and the spawns of the bodies they meet, as ordinary events.
+- Checks: a merge or a split changes no chunk; the hash and entity checks of every client go on over its own sync box
+  and its sim zone's bodies.
 
 ## Parties ([world-4])
 
@@ -218,7 +248,9 @@ Shredborne.exe (no flags)
 |---|---|---|---|---|
 | [world-1] | No token (protocol 18); `--room` / `--new-room` for the rendezvous; the windowed start without flags tries `server.cfg` or the default address and falls back to the offline game with a HUD line; `--offline`, `--try-connect`; the tools, gates and the friends' guide without tokens | **Built** (not reviewed); gate G25 | - | - |
 | [world-2a] | `server_window`: one zone whose window follows the players, the World's edit store, the leash, spawn at the village, the `World:` line, `world.session` | **Built** (not reviewed); `WorldMode.*`, the 1 km drill | - | - |
-| [world-2b] | One sim zone per group of players (several simulations under one op stream), events filtered by window | **Not started** | - | - |
+| [world-2b] | One sim zone per group of players: [world-2b1] and [world-2b2] | **In progress** | - | - |
+| [world-2b1] | The base: `SkipEvent` and event audiences (protocol 20), `WorldConfig::editStore` shared by worlds, the server's `Zone` (one zone) | **Built** (not reviewed); `World.ASharedEditStoreAndAWholeCopyKeepTwoWorldsEqual`, `Wire.ASkipEventRoundTripsAndStandsForItsOpSeqs`, `Client.ASkipEventCountsItsOpSeqsAsApplied` | - | - |
+| [world-2b2] | Several sim zones (`zone_window`): the grouping (`net::PlanZones`), splits into new zones, moves, the write-through edit store and the copies between zones, budgets, the `World:` lines | **Not started** | - | - |
 | [world-3] | Merge and split of sim zones | **Not started** | - | - |
 | [world-4] | Parties: invite, answer, HUD markers, no damage between members, spawn at the leader | **Built** (not reviewed); `Party.*`, `PartyNet.*`, `vortex_server --bot-party` | - | - |
 

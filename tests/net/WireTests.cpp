@@ -240,6 +240,24 @@ TEST(Wire, EntityEventsRoundTripAtTheirSizes) {
     }
 }
 
+// [world-2b] A SkipEvent is 3 bytes (kind, count u16), stands for its count of opSeqs, and a count of 0 is refused.
+TEST(Wire, ASkipEventRoundTripsAndStandsForItsOpSeqs) {
+    net::ByteWriter w;
+    net::WriteEvent(w, net::SkipEvent{300});
+    ASSERT_EQ(w.Size(), 3u);
+    EXPECT_EQ(w.Data()[0], static_cast<uint8_t>(net::EventKind::Skip));
+    net::ByteReader r(w.Data());
+    net::Event e;
+    ASSERT_TRUE(net::ReadEvent(r, e));
+    ASSERT_TRUE(std::holds_alternative<net::SkipEvent>(e));
+    EXPECT_EQ(std::get<net::SkipEvent>(e).count, 300u);
+    EXPECT_EQ(net::OpSeqsOf(e), 300u);
+    EXPECT_EQ(net::OpSeqsOf(net::Event{net::EntityWake{5, 1}}), 1u);
+    const std::vector<uint8_t> zero = {static_cast<uint8_t>(net::EventKind::Skip), 0, 0};
+    net::ByteReader rz(zero);
+    EXPECT_FALSE(net::ReadEvent(rz, e));
+}
+
 TEST(Wire, MaskRunsRoundTripAndRefuseWhatDoesNotAddUp) {
     Rng rng(11);
     for (const float density : {0.0f, 0.01f, 0.5f, 0.99f, 1.0f}) {
@@ -711,7 +729,7 @@ TEST(Wire, CheckAndTerrainMessagesRoundTripAtTheirSizes) {
         longer.push_back(0);
         return !net::Decode(shorter, decoded) && !net::Decode(longer, decoded);
     };
-    EXPECT_EQ(net::kProtocolVersion, 19u);   // [world-4]: the party messages
+    EXPECT_EQ(net::kProtocolVersion, 20u);   // [world-2b]: the Skip event
 
     // [wp-7] The fight's messages round-trip and refuse a byte too few or too many (FightWire.* for the values).
     {

@@ -97,6 +97,7 @@ export namespace vortex::net {
         CastFx = 40,        ///< [mag-2] a spell was cast: presentation only (never in sim or hashes).
         EntityHold = 41,    ///< [mech-1] a player picked a replicated body up.
         EntityRelease = 42, ///< [mech-1] a held body was let go: its pose and velocity.
+        Skip = 43,          ///< [world-2b] `count` opSeqs of events made for other clients (another sim zone's).
     };
     /// @brief What an EntitySpawn creates. Wire format.
     enum class EntityKind : uint8_t {
@@ -246,8 +247,21 @@ export namespace vortex::net {
     };
 
     /// @brief One event of the opSeq stream: a world operation, an entity event or a zone event.
+    /// [world-2b] Stands for `count` consecutive opSeqs (1-65535) whose events went to other clients only
+    /// (open-world.md "Zones"): a client applies nothing and counts the opSeqs as applied.
+    struct SkipEvent {
+        uint16_t count = 1;
+        friend bool operator==(const SkipEvent&, const SkipEvent&) = default;
+    };
+
     using Event = std::variant<sim::WorldOp, EntitySpawn, EntityDespawn, EntityRest, ObjectModel, EntityWake, MechanismMove, EntityHold,
-                               EntityRelease, ZoneStartEvent, ZoneCancelEvent, CastFx>;
+                               EntityRelease, ZoneStartEvent, ZoneCancelEvent, CastFx, SkipEvent>;
+
+    /// The opSeqs an event stands for: a SkipEvent's count, else 1.
+    inline uint32_t OpSeqsOf(const Event& event) {
+        const SkipEvent* skip = std::get_if<SkipEvent>(&event);
+        return skip ? skip->count : 1u;
+    }
 
     /// Decoder limits of the magic events and ops (magic.md "Wire values").
     /// The longest zone: a Rune Trap's rune (60 s).

@@ -65,7 +65,7 @@ namespace vortex::net {
         ++stats.castsQueued;
         p.player->lastCastTick = input.tick;
         p.player->castRejected = CastRejection::None;
-        queue.push_back(q);
+        zone->queue.push_back(q);
     }
 
     void Server::Impl::RejectCast(Peer& p, uint32_t inputTick) {
@@ -76,7 +76,7 @@ namespace vortex::net {
 
     bool Server::Impl::Queue(const voxel::SphereQ& sphere, uint16_t power, uint8_t player) {
         ++stats.castsQueued;
-        if (!sim::CastFitsRegion(region, simulation->World(), sphere, MovingWindow())) {
+        if (!sim::CastFitsRegion(region, zone->simulation->World(), sphere, MovingWindow())) {
             ++stats.castsRejected;
             return false;
         }
@@ -85,7 +85,7 @@ namespace vortex::net {
         q.power = power;
         q.queuedTick = Tick();
         q.player = player;
-        queue.push_back(q);
+        zone->queue.push_back(q);
         return true;
     }
 
@@ -93,7 +93,7 @@ namespace vortex::net {
         sim::ActionAim aim;
         // The living enemies' capsules take a cast in a fight (review of [wp-7]); a sandbox's rays pass players as before.
         const std::vector<sim::PlayerView> views = Fighting() && q.request.player != 0 ? PlayerViews() : std::vector<sim::PlayerView>{};
-        const sim::ActionRefusal why = sim::AimAction(*simulation, q.request, aimRules, aim, views);
+        const sim::ActionRefusal why = sim::AimAction(*zone->simulation, q.request, aimRules, aim, views);
         if (aim.atBody) ++stats.castsAtBodies;        // as before: counted when a body took it, even if then Outside
         if (why == sim::ActionRefusal::Missed) ++stats.castsMissed;
         if (why == sim::ActionRefusal::Outside) ++stats.castsRejected;
@@ -143,7 +143,7 @@ namespace vortex::net {
         aim.hit = true;
         aim.sphere = q.sphere;
         aim.power = q.power;
-        if (q.body != scene::kNoEntity && simulation->Scene().IsValid(q.body)) {
+        if (q.body != scene::kNoEntity && zone->simulation->Scene().IsValid(q.body)) {
             aim.atBody = true;
             aim.body = q.body;
         }
@@ -151,7 +151,7 @@ namespace vortex::net {
         const bool hurts = Fighting() && round.phase == sim::RoundPhase::Live && q.request.player != 0;
         const std::vector<sim::PlayerView> views = hurts ? PlayerViews() : std::vector<sim::PlayerView>{};
         const sim::RulesContext context{settings.player, views, tick, hurts ? Rules().blast : sim::BlastDamageRule{}};
-        sim::ActionOutcome outcome = sim::ResolveAction(*simulation, context, q.request, aim);
+        sim::ActionOutcome outcome = sim::ResolveAction(*zone->simulation, context, q.request, aim);
         const sim::BlastResult& r = outcome.blasts.front();
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         CastRecord rec;
@@ -230,8 +230,8 @@ namespace vortex::net {
         const int64_t entityBurst = static_cast<int64_t>(settings.entityEventBurstBytes);
         entityCredit = std::clamp(entityCredit + static_cast<int64_t>(settings.entityEventBytesPerTick), -8 * entityBurst, entityBurst);
         bool waitedForWork = false, waitedForBytes = false;
-        while (!queue.empty() && !failed) {
-            QueuedCast q = queue.front();
+        while (!zone->queue.empty() && !failed) {
+            QueuedCast q = zone->queue.front();
             const bool overdue = static_cast<int64_t>(Tick() - q.queuedTick) >= maxWait;
             if (!overdue && castCredit <= 0) {
                 waitedForWork = true;
@@ -241,26 +241,26 @@ namespace vortex::net {
                 waitedForBytes = true;
                 break;
             }
-            queue.pop_front();
+            zone->queue.pop_front();
             if (q.spell) {
                 // [mag-2] A spell: sim::CastSpell plans and applies it on the world as the casts before it left it.
-                simulation->Replication().refuseNewPieces = entityCredit <= 0;
+                zone->simulation->Replication().refuseNewPieces = entityCredit <= 0;
                 RunSpell(q, overdue && (castCredit <= 0 || eventCredit <= 0));
-                simulation->Replication().refuseNewPieces = false;
+                zone->simulation->Replication().refuseNewPieces = false;
                 continue;
             }
             // A player's ray is cast now, when the cast runs, on the world as the casts before it
             // left it; one that casts nothing costs nothing and the next cast is looked at.
             if (q.ray && !ResolveRay(q)) continue;
             // [mech-1] At the entity budget's floor a cast at a mechanism is dropped (its model would have to go).
-            if (q.body != scene::kNoEntity && simulation->Scene().TryGet<scene::Mechanism>(q.body) && entityCredit <= -8 * entityBurst) {
+            if (q.body != scene::kNoEntity && zone->simulation->Scene().TryGet<scene::Mechanism>(q.body) && entityCredit <= -8 * entityBurst) {
                 ++stats.mechanismHitsSkipped;
                 continue;
             }
             // No new server body while the entity budget is spent: its pieces are client rubble.
-            simulation->Replication().refuseNewPieces = entityCredit <= 0;
+            zone->simulation->Replication().refuseNewPieces = entityCredit <= 0;
             RunCast(q, overdue && (castCredit <= 0 || eventCredit <= 0));
-            simulation->Replication().refuseNewPieces = false;
+            zone->simulation->Replication().refuseNewPieces = false;
         }
         stats.ticksWaitedForWork += waitedForWork ? 1u : 0u;
         stats.ticksWaitedForBytes += waitedForBytes ? 1u : 0u;

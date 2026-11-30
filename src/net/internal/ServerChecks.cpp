@@ -49,37 +49,37 @@ namespace vortex::net {
     }
 
     void Server::Impl::EntityValues() {
-        if (entityValuesValid && entityValuesAt == LastOpSeq()) return;
-        entityValuesValid = true;
-        entityValuesAt = LastOpSeq();
-        entityValues = EntityCheck{};
-        entityList.clear();
-        const entt::registry& registry = simulation->Scene().Registry();
+        if (zone->entityValuesValid && zone->entityValuesAt == LastOpSeq()) return;
+        zone->entityValuesValid = true;
+        zone->entityValuesAt = LastOpSeq();
+        zone->entityValues = EntityCheck{};
+        zone->entityList.clear();
+        const entt::registry& registry = zone->simulation->Scene().Registry();
         std::unordered_map<uint32_t, ModelHash> seen;
-        seen.reserve(modelHashes.size());
+        seen.reserve(zone->modelHashes.size());
         for (const auto [entity, id, voxels, body] : registry.view<const scene::NetId, const scene::VoxelBody, const scene::RigidBody>().each()) {
             if (!voxels.model) continue;
             ModelHash cached;
-            if (const auto it = modelHashes.find(id.value); it != modelHashes.end() && it->second.model.lock() == voxels.model) {
+            if (const auto it = zone->modelHashes.find(id.value); it != zone->modelHashes.end() && it->second.model.lock() == voxels.model) {
                 cached = it->second;
             } else {
                 cached.model = voxels.model;
                 cached.hash = VolumeHash(voxels.model->Volume());
             }
-            entityList.push_back({id.value, CheckModelHash(entity, cached.hash)});
+            zone->entityList.push_back({id.value, CheckModelHash(entity, cached.hash)});
             seen.emplace(id.value, std::move(cached));
         }
-        modelHashes = std::move(seen);      // gone objects are forgotten
-        std::sort(entityList.begin(), entityList.end(), [](const EntityListEntry& a, const EntityListEntry& b) { return a.netId < b.netId; });
-        for (const EntityListEntry& e : entityList) {
-            ++entityValues.count;
-            entityValues.idXor ^= e.netId;
-            entityValues.modelXor ^= EntityModelTerm(e.netId, e.modelHash);
+        zone->modelHashes = std::move(seen);      // gone objects are forgotten
+        std::sort(zone->entityList.begin(), zone->entityList.end(), [](const EntityListEntry& a, const EntityListEntry& b) { return a.netId < b.netId; });
+        for (const EntityListEntry& e : zone->entityList) {
+            ++zone->entityValues.count;
+            zone->entityValues.idXor ^= e.netId;
+            zone->entityValues.modelXor ^= EntityModelTerm(e.netId, e.modelHash);
         }
     }
 
     void Server::Impl::SendHashCheck(PeerId id, Peer& p) {
-        voxel::World& world = simulation->World();
+        voxel::World& world = zone->simulation->World();
         HashCheckInput in;
         in.box = Intersect(p.window, ServerBox());
         in.modified = &modified;
@@ -128,7 +128,7 @@ namespace vortex::net {
             EntityValues();
             EntityList list;
             list.asOfOpSeq = LastOpSeq();
-            list.entries = entityList;
+            list.entries = zone->entityList;
             const std::vector<uint8_t> bytes = Encode(list);
             Send(id, Channel::Events, bytes);
             ++stats.entityListsSent;
@@ -139,7 +139,7 @@ namespace vortex::net {
         if (const uint32_t n = settings.hashCheckTicks; n > 0 && p.hasWindow && tick % n == stagger % n) SendHashCheck(id, p);
         if (const uint32_t n = settings.entityCheckTicks; n > 0 && p.hasWindow && !p.baselineOpen && tick % n == (stagger + n / 2) % n) {
             EntityValues();
-            EntityCheck check = entityValues;
+            EntityCheck check = zone->entityValues;
             check.asOfOpSeq = LastOpSeq();
             Send(id, Channel::Events, Encode(check));
             ++stats.entityChecksSent;

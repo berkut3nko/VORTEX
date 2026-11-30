@@ -47,7 +47,7 @@ namespace vortex::net {
     }
 
     double Server::Impl::ChunkDistance(const Peer& p, const glm::ivec3& c) const {
-        const double size = static_cast<double>(voxel::kChunkSize) * static_cast<double>(simulation->World().VoxelSize());
+        const double size = static_cast<double>(voxel::kChunkSize) * static_cast<double>(zone->simulation->World().VoxelSize());
         const glm::dvec3 player = p.player ? glm::dvec3(p.player->state.position) : glm::dvec3(tmpl.spawn);
         if (p.terrainMode) {
             return glm::length((glm::dvec3(c) + glm::dvec3(0.5)) * size - (player + glm::dvec3(0.0, kEyeMetres, 0.0)));
@@ -57,7 +57,7 @@ namespace vortex::net {
     }
 
     void Server::Impl::SortChunks(Peer& p, bool force) {
-        const glm::ivec3 at = p.player ? voxel::VoxelToChunk(simulation->World().WorldToVoxel(glm::dvec3(p.player->state.position)))
+        const glm::ivec3 at = p.player ? voxel::VoxelToChunk(zone->simulation->World().WorldToVoxel(glm::dvec3(p.player->state.position)))
                                        : glm::ivec3(0);
         if (!force && at == p.sortedFor && (p.sortedTail > 0 || p.chunks.empty())) return;
         p.sortedFor = at;
@@ -66,7 +66,7 @@ namespace vortex::net {
             return;
         }
         const auto start = std::chrono::steady_clock::now();
-        const double size = static_cast<double>(voxel::kChunkSize) * static_cast<double>(simulation->World().VoxelSize());
+        const double size = static_cast<double>(voxel::kChunkSize) * static_cast<double>(zone->simulation->World().VoxelSize());
         const glm::dvec3 player = p.player ? glm::dvec3(p.player->state.position) : glm::dvec3(tmpl.spawn);
         const glm::dvec3 eye = player + glm::dvec3(0.0, kEyeMetres, 0.0);
         const auto key = [&](const glm::ivec3& c) {
@@ -229,7 +229,7 @@ namespace vortex::net {
             Log::Info("Server: client {} asks for server terrain mode at window update {}: the whole window comes from here", id,
                       u.windowSeq);
         }
-        const voxel::World& world = simulation->World();
+        const voxel::World& world = zone->simulation->World();
         const SyncBox server = ServerBox();
         TerrainAck ack;
         ack.windowSeq = u.windowSeq;
@@ -382,7 +382,7 @@ namespace vortex::net {
             ChunkData data;
             data.chunk = item.chunk;
             data.asOfOpSeq = LastOpSeq();
-            if (!p.window.Contains(item.chunk) || !simulation->World().EncodeChunkAt(item.chunk, data.rle)) {
+            if (!p.window.Contains(item.chunk) || !zone->simulation->World().EncodeChunkAt(item.chunk, data.rle)) {
                 ++stats.chunksDropped;
                 if (p.terrainMode) TerrainChunkGone(p, item.chunk, 0);
                 return {};
@@ -416,7 +416,7 @@ namespace vortex::net {
 
     void Server::Impl::PumpBulk(PeerId id, Peer& p) {
         if (!p.pacer) return;
-        const double dt = static_cast<double>(simulation->FixedTimeStep());
+        const double dt = static_cast<double>(zone->simulation->FixedTimeStep());
         size_t inFlight = transport.ReliableBytesInFlight(id);
         size_t bulkInFlight = transport.ChannelBytesInFlight(id, Channel::Bulk);
         // The live events handed over since the last tick count in what drained (the window is the

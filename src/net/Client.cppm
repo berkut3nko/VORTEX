@@ -128,6 +128,7 @@ export namespace vortex::net {
         uint64_t opsApplied = 0;
         uint64_t lightsSpawned = 0;
         uint64_t duplicateEvents = 0;     ///< opSeq already applied: ignored
+        uint64_t eventsSkipped = 0;       ///< [world-2b] opSeqs a SkipEvent stood for (other sim zones' events)
         uint64_t eventBytes = 0;          ///< Event batch bytes received
         uint32_t snapshotsReceived = 0;
         uint32_t snapshotsStale = 0;      ///< older than one already received (reordered or duplicated): only their margin is ignored too

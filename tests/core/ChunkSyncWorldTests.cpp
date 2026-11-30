@@ -10,6 +10,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -75,7 +76,8 @@ namespace {
 
     /// A full-height flat world at 0.5 m (16 m chunks): rows -1..2, the build ceiling at 48 m.
     struct Bench {
-        explicit Bench(uint32_t capacity = 1024, bool reportLoads = false, bool keepUnloadedEdits = true, int32_t slack = 0)
+        explicit Bench(uint32_t capacity = 1024, bool reportLoads = false, bool keepUnloadedEdits = true, int32_t slack = 0,
+                       std::shared_ptr<RegionStore> editStore = nullptr)
             : store(capacity), jobs(3), generator(std::make_shared<GatedGenerator>()) {
             WorldConfig config;
             config.voxelSize = 0.5f;
@@ -85,6 +87,7 @@ namespace {
             config.reportLoads = reportLoads;
             config.keepUnloadedEdits = keepUnloadedEdits;
             config.recenterSlackChunks = slack;
+            config.editStore = std::move(editStore);
             Material rock;
             rock.hardness = 10.0f;
             materials.Set(kWorldPalette, kSurface, Material{}, "surface");
@@ -471,6 +474,45 @@ TEST(World, UnloadedEditsAreDroppedWithoutKeepUnloadedEdits) {
         EXPECT_EQ(HashOf(*b.world, {0, 1, 0}), keep ? edited : pristine);
         b.jobs.WaitIdle();
     }
+}
+
+// [world-2b] Two worlds that share one edit store (a session server's sim zones): an edit one world keeps when the chunk
+// leaves its window comes back in the other world, and a chunk copied whole into a cell the other world is still
+// loading stays the copy when the stale generation finishes (open-world.md "The edit store").
+TEST(World, ASharedEditStoreAndAWholeCopyKeepTwoWorldsEqual) {
+    const auto shared = std::make_shared<RegionStore>(std::filesystem::path(), 0.5f);
+    Bench a(2048, false, true, 0, shared), b(2048, false, true, 0, shared);
+    a.Load();
+    const glm::ivec3 c(0, 1, 0);
+    a.world->CarveSphereQ(SphereQ{glm::ivec3(8, 40, 8) * 16, 6 * 16}, 400);
+    const uint64_t edited = HashOf(*a.world, c);
+    a.Load(glm::dvec3(16.0 * 20.0, 20.0, 0.0));    // the edit leaves a's window into the shared store
+    EXPECT_GE(a.world->Stats().keptChunks, 1u);
+    b.Load();
+    EXPECT_EQ(HashOf(*b.world, c), edited);
+
+    // A cell b is still loading takes a's chunk whole; the generation that finishes later does not replace it.
+    const glm::ivec3 d(2, 1, 2);
+    a.Load(glm::dvec3(0.0, 20.0, 0.0));
+    b.Load(glm::dvec3(16.0 * 20.0, 20.0, 0.0));
+    b.generator->Hold(d);
+    ReleaseOnExit release{*b.generator};
+    b.world->Update(glm::dvec3(0.0, 20.0, 0.0));
+    for (int i = 0; i < 2000 && b.world->StateOf(d) != CellState::Loading; ++i) {
+        b.world->Update(glm::dvec3(0.0, 20.0, 0.0));
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));   // the column pass runs on the workers
+    }
+    ASSERT_EQ(b.world->StateOf(d), CellState::Loading);
+    a.world->CarveSphereQ(SphereQ{(glm::ivec3(d) * 32 + glm::ivec3(16, 8, 16)) * 16, 5 * 16}, 400);
+    std::vector<uint8_t> bytes;
+    ASSERT_TRUE(a.world->EncodeChunkAt(d, bytes));
+    ASSERT_EQ(b.world->SetChunkEncoded(d, bytes), SetChunkResult::Installed);
+    b.generator->Release();
+    b.Load(glm::dvec3(0.0, 20.0, 0.0));
+    b.jobs.WaitIdle();
+    b.world->Update(glm::dvec3(0.0, 20.0, 0.0));
+    EXPECT_EQ(HashOf(*b.world, d), HashOf(*a.world, d));
+    a.jobs.WaitIdle();
 }
 
 // Networking stage 7b (HashCheck): ChunkHashAt is ChunkHash of the chunk's voxels whatever the cell

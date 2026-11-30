@@ -511,6 +511,34 @@ TEST(Client, ALateSnapshotAfterAnEntityRestKeepsTheRestPose) {
     EXPECT_EQ(s.simulation->Scene().VoxelObjectCount(), 0u);
 }
 
+// [world-2b] Events made for other sim zones' clients reach a client as SkipEvents: their opSeqs count as applied,
+// an event after them applies at its own opSeq, and a skip that only repeats applied opSeqs is a duplicate.
+TEST(Client, ASkipEventCountsItsOpSeqsAsApplied) {
+    FakeServer s;
+    s.Join(s.MakeWelcome());
+    ASSERT_TRUE(s.Attach());
+    net::EventBatch batch;
+    batch.firstOpSeq = 1;
+    batch.events = {net::SkipEvent{4}, net::EntityWake{77, 1}, net::SkipEvent{2}};
+    s.Send(net::Encode(batch));
+    s.client->Poll();
+    EXPECT_EQ(s.client->State(), net::ClientState::Playing);
+    EXPECT_EQ(s.client->AppliedOpSeq(), 7u);
+    EXPECT_EQ(s.client->Stats().eventsSkipped, 6u);
+    batch.firstOpSeq = 6;
+    batch.events = {net::SkipEvent{2}, net::SkipEvent{1}};
+    s.Send(net::Encode(batch));
+    s.client->Poll();
+    EXPECT_EQ(s.client->AppliedOpSeq(), 8u);
+    EXPECT_EQ(s.client->Stats().eventsSkipped, 7u);
+    EXPECT_EQ(s.client->Stats().duplicateEvents, 1u);
+    batch.firstOpSeq = 10;                                   // opSeq 9 missing: a gap
+    batch.events = {net::SkipEvent{1}};
+    s.Send(net::Encode(batch));
+    s.client->Poll();
+    EXPECT_EQ(s.client->State(), net::ClientState::Failed);
+}
+
 namespace {
     /// The FakeServer side of a replicated object: a 4^3 planks copy (netId 5) at `at`, moving.
     net::EntitySpawn CrateSpawn(const glm::vec3& at, uint32_t netId = 5) {

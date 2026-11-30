@@ -95,7 +95,7 @@ namespace vortex::net {
         const glm::dvec3 beside = sim::BesideLeader(glm::dvec3(lp->player->state.position), index);
         // On the ground below a point 3 m over the leader's feet; else on the leader's feet.
         const voxel::WorldRayHit hit =
-            simulation->World().Raycast(beside + glm::dvec3(0.0, 3.0, 0.0), glm::vec3(0.0f, -1.0f, 0.0f), 16.0f);
+            zone->simulation->World().Raycast(beside + glm::dvec3(0.0, 3.0, 0.0), glm::vec3(0.0f, -1.0f, 0.0f), 16.0f);
         if (hit.hit) return glm::dvec3(beside.x, hit.position.y + 0.05, beside.z);
         return glm::dvec3(lp->player->state.position);
     }

@@ -147,7 +147,7 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
     }
     EXPECT_STREQ(net::ToString(net::CastRejection::NoCharge), "no charge");
     EXPECT_STREQ(net::ToString(net::CastRejection::Dead), "dead");
-    EXPECT_EQ(net::kProtocolVersion, 19);   // [world-4]: the party messages
+    EXPECT_EQ(net::kProtocolVersion, 20);   // [world-2b]: the Skip event
 }
 
 TEST(FightWire, SizesAreAsDesigned) {

@@ -50,25 +50,25 @@ namespace vortex::net {
     }
 
     void Server::Impl::StartMagic() {
-        const voxel::World& w = simulation->World();
+        const voxel::World& w = zone->simulation->World();
         spellTable = sim::BuildSpellTable(w.VoxelSize());
-        castContext = sim::CastContext{};
-        castContext.tuning = settings.player;
-        castContext.maxZones = std::min<uint32_t>(settings.maxZones, kMaxBaselineZones);
-        castContext.maxZonesPerPlayer = settings.maxZonesPerPlayer;
+        zone->castContext = sim::CastContext{};
+        zone->castContext.tuning = settings.player;
+        zone->castContext.maxZones = std::min<uint32_t>(settings.maxZones, kMaxBaselineZones);
+        zone->castContext.maxZonesPerPlayer = settings.maxZonesPerPlayer;
         // The operators stop at the play bounds (whole chunks) over the window's rows: every flood box stays inside the
         // server's window (play bounds + kServerWindowMarginChunks).
         const int32_t rowMin = w.WindowMinChunk().y * voxel::kChunkSize;
         const int32_t rowMax = (w.WindowMinChunk().y + w.WindowSize().y) * voxel::kChunkSize;
-        castContext.walls.min = {region.playMinChunk.x * voxel::kChunkSize, rowMin, region.playMinChunk.y * voxel::kChunkSize};
-        castContext.walls.max = {region.playMaxChunk.x * voxel::kChunkSize, rowMax, region.playMaxChunk.y * voxel::kChunkSize};
+        zone->castContext.walls.min = {region.playMinChunk.x * voxel::kChunkSize, rowMin, region.playMinChunk.y * voxel::kChunkSize};
+        zone->castContext.walls.max = {region.playMaxChunk.x * voxel::kChunkSize, rowMax, region.playMaxChunk.y * voxel::kChunkSize};
         if (Fighting()) {
             std::vector<std::pair<sim::TeamId, glm::dvec3>> spawns;
             for (sim::TeamId t = 1; t <= sim::kTeamCount; ++t) {
                 const glm::vec2 at = Rules().teamSpawns[t - 1];
                 spawns.emplace_back(t, glm::dvec3(at.x, 0.0, at.y));
             }
-            castContext.spawns = sim::SpawnAreasOf(spawns, w);
+            zone->castContext.spawns = sim::SpawnAreasOf(spawns, w);
         }
     }
 
@@ -77,10 +77,10 @@ namespace vortex::net {
         sim::SpellCast cast;
         cast.player = static_cast<uint8_t>(p.slot + 1);
         cast.spell = input.spell;
-        if (sim::CheckCapture(castContext, spellTable, cast, tick) != sim::SpellRefusal::None) return false;
+        if (sim::CheckCapture(zone->castContext, spellTable, cast, tick) != sim::SpellRefusal::None) return false;
         // The mana for the tap's cost (a Dash is a tap): the run charges it, and a moved caster must be able to pay.
         sim::CasterState c;
-        if (const auto it = castContext.casters.find(cast.player); it != castContext.casters.end()) c = it->second;
+        if (const auto it = zone->castContext.casters.find(cast.player); it != zone->castContext.casters.end()) c = it->second;
         return sim::ManaAt(spellTable, c, tick) >= sim::SpellManaCost(spellTable, input.spell, sim::SpellGesture{});
     }
 
@@ -102,9 +102,9 @@ namespace vortex::net {
         cast.team = fighters[p.slot].team;
         cast.spell = input.spell;
         cast.inputTick = input.tick;
-        if (const sim::SpellRefusal why = sim::CheckCapture(castContext, spellTable, cast, input.tick); why != sim::SpellRefusal::None)
+        if (const sim::SpellRefusal why = sim::CheckCapture(zone->castContext, spellTable, cast, input.tick); why != sim::SpellRefusal::None)
             return reject(RejectionOf(why));
-        sim::TakeCapture(castContext, spellTable, cast, input.tick);
+        sim::TakeCapture(zone->castContext, spellTable, cast, input.tick);
         // A spell ends the spawn protection where a charge would have (sim::SpendCharge).
         if (Fighting() && round.phase != sim::RoundPhase::Warmup) fighters[p.slot].protectedUntil = 0;
         QueuedCast q;
@@ -124,7 +124,7 @@ namespace vortex::net {
         q.player = cast.player;
         pl.lastCastTick = input.tick;
         pl.castRejected = CastRejection::None;
-        queue.push_back(q);
+        zone->queue.push_back(q);
     }
 
     void Server::Impl::LateSpell(Peer& p, const sim::PlayerInput& in, uint32_t now) {
@@ -185,7 +185,7 @@ namespace vortex::net {
             }
         }
         const std::vector<sim::SpellTarget> targets = SpellTargets();
-        const sim::CastSpellResult r = sim::CastSpell(*simulation, spellTable, cast, castContext, targets);
+        const sim::CastSpellResult r = sim::CastSpell(*zone->simulation, spellTable, cast, zone->castContext, targets);
         const uint64_t work = sim::CastWorkOf(r).Total();
         castCredit -= static_cast<int64_t>(work);
         stats.castWork += work;
@@ -199,7 +199,7 @@ namespace vortex::net {
         }
         ++stats.spellCasts;
         const uint64_t bytesBefore = stats.eventBytes;
-        const double vs = static_cast<double>(simulation->World().VoxelSize());
+        const double vs = static_cast<double>(zone->simulation->World().VoxelSize());
         // Decision 7: CastFx, the operations applied now, the zone starts, the cancels, then the damage.
         Emit(CastFx{q.player, cast.spell, ToQ(cast.eye, vs), r.hitQ, r.face, r.runTick, r.flightTicks, r.drawnPointsQ});
         for (const sim::BlastResult& group : r.groups) stats.spellOps += EmitGroup(group);
@@ -224,9 +224,9 @@ namespace vortex::net {
     void Server::Impl::RunScheduledSpells() {
         if (failed) return;
         const uint64_t bytesBefore = stats.eventBytes;
-        simulation->Replication().refuseNewPieces = entityCredit <= 0;
-        const sim::ScheduledResult r = sim::RunScheduled(*simulation, spellTable, castContext, Tick(), SpellTargets());
-        simulation->Replication().refuseNewPieces = false;
+        zone->simulation->Replication().refuseNewPieces = entityCredit <= 0;
+        const sim::ScheduledResult r = sim::RunScheduled(*zone->simulation, spellTable, zone->castContext, Tick(), SpellTargets());
+        zone->simulation->Replication().refuseNewPieces = false;
         for (const sim::BlastResult& group : r.groups) {
             stats.spellOps += EmitGroup(group);
             ++scheduledGroups;
@@ -270,24 +270,24 @@ namespace vortex::net {
     }
 
 
-    void Server::Impl::MagicJoin(uint8_t slot) { castContext.casters[static_cast<uint8_t>(slot + 1)] = sim::CasterState{}; }
+    void Server::Impl::MagicJoin(uint8_t slot) { zone->castContext.casters[static_cast<uint8_t>(slot + 1)] = sim::CasterState{}; }
 
-    void Server::Impl::MagicLeave(uint8_t slot) { castContext.casters.erase(static_cast<uint8_t>(slot + 1)); }
+    void Server::Impl::MagicLeave(uint8_t slot) { zone->castContext.casters.erase(static_cast<uint8_t>(slot + 1)); }
 
     void Server::Impl::FillMagicOwner(Snapshot& snap, uint8_t slot) const {
         sim::CasterState c;
-        if (const auto it = castContext.casters.find(static_cast<uint8_t>(slot + 1)); it != castContext.casters.end()) c = it->second;
+        if (const auto it = zone->castContext.casters.find(static_cast<uint8_t>(slot + 1)); it != zone->castContext.casters.end()) c = it->second;
         snap.mana = sim::ManaAt(spellTable, c, snap.tick);
         snap.spellGap = static_cast<uint8_t>(std::min<uint32_t>(c.spellReadyTick > snap.tick ? c.spellReadyTick - snap.tick : 0u, 255));
         snap.burnTicks = 0;
-        if (const auto burn = castContext.burning.find(static_cast<uint8_t>(slot + 1)); burn != castContext.burning.end())
+        if (const auto burn = zone->castContext.burning.find(static_cast<uint8_t>(slot + 1)); burn != zone->castContext.burning.end())
             snap.burnTicks = static_cast<uint8_t>(std::min<uint32_t>(burn->second.untilTick > snap.tick ? burn->second.untilTick - snap.tick : 0u, 255));
     }
 
     uint8_t Server::Impl::RemoteStatusOf(uint8_t slot, const Player& pl) const {
         uint8_t bits = static_cast<uint8_t>((pl.state.status & RemotePlayer::kStatusMask) | ((pl.spellElement & 3) << RemotePlayer::kElementShift));
         if ((pl.state.status & sim::PlayerStatus_Leaping) != 0) bits = static_cast<uint8_t>(bits | RemotePlayer::kLeapingBit);
-        if (const auto burn = castContext.burning.find(static_cast<uint8_t>(slot + 1)); burn != castContext.burning.end() && burn->second.untilTick > Tick())
+        if (const auto burn = zone->castContext.burning.find(static_cast<uint8_t>(slot + 1)); burn != zone->castContext.burning.end() && burn->second.untilTick > Tick())
             bits = static_cast<uint8_t>(bits | RemotePlayer::kBurningBit);
         return bits;
     }
@@ -295,7 +295,7 @@ namespace vortex::net {
     std::vector<sim::Zone> Server::Impl::BaselineZones() const {
         std::vector<sim::Zone> zones;
         const uint32_t tick = Tick();
-        for (const sim::Zone& z : simulation->Zones().All())
+        for (const sim::Zone& z : zone->simulation->Zones().All())
             if (z.EndTick() > tick && zones.size() < kMaxBaselineZones) zones.push_back(z);
         return zones;
     }
@@ -312,7 +312,7 @@ namespace vortex::net {
     }
 
     sim::CasterState Server::Caster(uint8_t slot) const {
-        const auto it = m_Impl->castContext.casters.find(static_cast<uint8_t>(slot + 1));
-        return it != m_Impl->castContext.casters.end() ? it->second : sim::CasterState{};
+        const auto it = m_Impl->zone->castContext.casters.find(static_cast<uint8_t>(slot + 1));
+        return it != m_Impl->zone->castContext.casters.end() ? it->second : sim::CasterState{};
     }
 }

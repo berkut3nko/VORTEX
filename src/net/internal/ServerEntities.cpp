@@ -39,16 +39,11 @@ import :server_impl;
 namespace vortex::net {
     using namespace detail;
 
-    void Server::Impl::OnNetIdDestroyed(entt::registry& registry, entt::entity entity) {
-        const scene::NetId& id = registry.get<scene::NetId>(entity);
-        despawned.push_back({id.value, id.despawn});
-    }
-
     void Server::Impl::DrainDespawns() {
-        std::vector<EntityDespawn> queue = std::move(despawned);
-        despawned.clear();
-        for (const EntityDespawn& d : queue) {
-            tracks.erase(d.netId);
+        std::vector<EntityDespawn> drained = std::move(zone->despawned);
+        zone->despawned.clear();
+        for (const EntityDespawn& d : drained) {
+            zone->tracks.erase(d.netId);
             for (auto& [pid, p] : peers)
                 if (p.player) std::erase(p.player->crates, d.netId);
             if (failed) continue;
@@ -58,11 +53,11 @@ namespace vortex::net {
     }
 
     bool Server::Impl::DescribeObject(scene::Entity entity, ObjectSpawn& out) {
-        scene::Scene& scene = simulation->Scene();
+        scene::Scene& scene = zone->simulation->Scene();
         const scene::VoxelBody* voxels = scene.TryGet<scene::VoxelBody>(entity);
         const scene::RigidBody* body = scene.TryGet<scene::RigidBody>(entity);
         if (!voxels || !voxels->model || !body) return false;
-        const physics::PhysicsWorld& physics = simulation->Physics();
+        const physics::PhysicsWorld& physics = zone->simulation->Physics();
         const physics::BodyState state = physics.GetState(body->body);
         out.position = state.position;
         out.rotation = state.rotation;
@@ -88,7 +83,7 @@ namespace vortex::net {
         spawn.netId = netId;
         spawn.kind = EntityKind::Object;
         if (!DescribeObject(entity, spawn.object)) return;
-        BodyTrack& t = tracks[netId];
+        BodyTrack& t = zone->tracks[netId];
         t.resting = (spawn.object.flags & kObjectResting) != 0;
         if (t.resting) {
             // Created at rest: its rest is the spawn (no EntityRest follows until it moved).
@@ -109,10 +104,10 @@ namespace vortex::net {
                 // Over the entity byte budget the survivor is let go as client rubble (6 bytes)
                 // instead of resending its whole model (review of stage 6). Never a mechanism ([mech-1]): a gate
                 // that went to rubble would leave every client without it.
-                const bool mechanism = simulation->Scene().IsValid(e.entity) && simulation->Scene().TryGet<scene::Mechanism>(e.entity);
+                const bool mechanism = zone->simulation->Scene().IsValid(e.entity) && zone->simulation->Scene().TryGet<scene::Mechanism>(e.entity);
                 if (mechanism && entityCredit <= 0) ++stats.mechanismModelsOverBudget;
-                if (!mechanism && entityCredit <= 0 && simulation->Scene().IsValid(e.entity)) {
-                    sim::Despawn(*simulation, e.entity, scene::DespawnReason::ToRubble);
+                if (!mechanism && entityCredit <= 0 && zone->simulation->Scene().IsValid(e.entity)) {
+                    sim::Despawn(*zone->simulation, e.entity, scene::DespawnReason::ToRubble);
                     ++stats.modelsToRubble;
                     continue;
                 }
@@ -134,7 +129,7 @@ namespace vortex::net {
             spawn.object.angularVelocity = e.angularVelocity;
             spawn.object.motion = static_cast<uint8_t>(e.motion);
             spawn.object.volume = e.model->Volume();
-            tracks[e.netId].resting = false;
+            zone->tracks[e.netId].resting = false;
             Emit(spawn);
             ++stats.objectSpawns;
         }
@@ -159,18 +154,18 @@ namespace vortex::net {
     }
 
     void Server::Impl::TrackBodies(uint32_t tick) {
-        physics::PhysicsWorld& physics = simulation->Physics();
+        physics::PhysicsWorld& physics = zone->simulation->Physics();
         std::vector<physics::BodyId> grounds;
         for (const auto& [pid, p] : peers)
             if (p.player)
                 if (const physics::BodyId g = physics.GetCharacterState(p.player->character).groundBody; g.IsValid()) grounds.push_back(g);
         uint32_t awake = 0;
-        const scene::Scene& scene = simulation->Scene();
-        for (const auto [entity, id, body] : simulation->Scene().Registry().view<const scene::NetId, const scene::RigidBody>().each()) {
+        const scene::Scene& scene = zone->simulation->Scene();
+        for (const auto [entity, id, body] : zone->simulation->Scene().Registry().view<const scene::NetId, const scene::RigidBody>().each()) {
             // [mech-1] Mechanisms move by their segments, held bodies with their holder: no rest, no wake.
             if (scene.TryGet<scene::Mechanism>(entity) || scene.TryGet<scene::Held>(entity)) continue;
             const bool moving = sim::IsAwake(physics, body.body);
-            BodyTrack& t = tracks[id.value];
+            BodyTrack& t = zone->tracks[id.value];
             awake += moving ? 1u : 0u;
             if (moving) {
                 if (t.resting) {
@@ -196,20 +191,20 @@ namespace vortex::net {
     }
 
     scene::Entity Server::Impl::EntityOf(uint32_t netId) {
-        for (const auto [entity, id] : simulation->Scene().Registry().view<const scene::NetId>().each())
+        for (const auto [entity, id] : zone->simulation->Scene().Registry().view<const scene::NetId>().each())
             if (id.value == netId) return entity;
         return scene::kNoEntity;
     }
 
     uint32_t Server::Impl::SpawnCrateAt(const glm::dvec3& corner, Peer* owner) {
-        if (!crateModel) crateModel = sim::CrateModel(simulation->WorldMaterialIds(), sim::PlaygroundScale(simulation->World().VoxelSize()));
+        if (!crateModel) crateModel = sim::CrateModel(zone->simulation->WorldMaterialIds(), sim::PlaygroundScale(zone->simulation->World().VoxelSize()));
         const uint32_t netId = SpawnObjectAt(crateModel, corner, owner);
         if (netId != 0) ++stats.crates;
         return netId;
     }
 
     uint32_t Server::Impl::SpawnObjectAt(const std::shared_ptr<voxel::VoxelModel>& model, const glm::dvec3& corner, Peer* owner) {
-        voxel::World& world = simulation->World();
+        voxel::World& world = zone->simulation->World();
         const double vs = static_cast<double>(world.VoxelSize());
         const glm::dvec3 size = glm::dvec3(model->Volume().Size()) * vs;
         const double chunk = static_cast<double>(voxel::kChunkSize) * vs;
@@ -219,24 +214,24 @@ namespace vortex::net {
                             corner.z >= lo.y && corner.x + size.x <= hi.x && corner.z + size.z <= hi.y &&
                             corner.y >= static_cast<double>(rows.x) * chunk && corner.y + size.y <= static_cast<double>(rows.y) * chunk;
         // A player's crate shares the snapshots with every awake body: none at the awake cap.
-        const bool room = !owner || sim::CountPieces(*simulation).awakeBodies < simulation->Config().replication.maxAwakePieces;
+        const bool room = !owner || sim::CountPieces(*zone->simulation).awakeBodies < zone->simulation->Config().replication.maxAwakePieces;
         const scene::Entity entity =
-            inside && room ? simulation->Scene().CreateVoxelObject({.model = model, .position = glm::vec3(corner)}) : scene::kNoEntity;
+            inside && room ? zone->simulation->Scene().CreateVoxelObject({.model = model, .position = glm::vec3(corner)}) : scene::kNoEntity;
         if (entity == scene::kNoEntity) {
             ++stats.cratesRefused;
             return 0;
         }
-        const uint32_t netId = sim::Replicate(*simulation, entity, false);
+        const uint32_t netId = sim::Replicate(*zone->simulation, entity, false);
         // Moving: no player collides with it until it rests (TrackBodies), here as on every client.
-        if (const scene::RigidBody* body = simulation->Scene().TryGet<scene::RigidBody>(entity))
-            simulation->Physics().SetLayer(body->body, physics::Layer::Rubble);
+        if (const scene::RigidBody* body = zone->simulation->Scene().TryGet<scene::RigidBody>(entity))
+            zone->simulation->Physics().SetLayer(body->body, physics::Layer::Rubble);
         EmitObjectSpawn(netId, entity);
         if (owner && owner->player) {
             owner->player->crates.push_back(netId);
             while (owner->player->crates.size() > settings.maxCratesPerPlayer) {
                 const uint32_t oldest = owner->player->crates.front();
                 owner->player->crates.pop_front();
-                sim::Despawn(*simulation, EntityOf(oldest), scene::DespawnReason::Destroyed);
+                sim::Despawn(*zone->simulation, EntityOf(oldest), scene::DespawnReason::Destroyed);
             }
         }
         DrainDespawns();
@@ -250,10 +245,10 @@ namespace vortex::net {
             ++stats.cratesRefused;
             return;
         }
-        if (!crateModel) crateModel = sim::CrateModel(simulation->WorldMaterialIds(), sim::PlaygroundScale(simulation->World().VoxelSize()));
+        if (!crateModel) crateModel = sim::CrateModel(zone->simulation->WorldMaterialIds(), sim::PlaygroundScale(zone->simulation->World().VoxelSize()));
         const glm::dvec3 eye = glm::dvec3(at.position) + glm::dvec3(0.0, static_cast<double>(settings.player.eyeHeight), 0.0);
         const glm::dvec3 centre = eye + glm::dvec3(sim::LookDirection(input.yaw, input.pitch)) * static_cast<double>(settings.crateDistance);
-        const glm::dvec3 half = glm::dvec3(crateModel->Volume().Size()) * (0.5 * static_cast<double>(simulation->World().VoxelSize()));
+        const glm::dvec3 half = glm::dvec3(crateModel->Volume().Size()) * (0.5 * static_cast<double>(zone->simulation->World().VoxelSize()));
         if (SpawnCrateAt(centre - half, &p) != 0) {
             pl.anyCrate = true;
             pl.lastCrateTick = now;
@@ -262,11 +257,11 @@ namespace vortex::net {
 
     std::vector<BodySample> Server::Impl::AwakeSamples() {
         std::vector<BodySample> out;
-        const physics::PhysicsWorld& physics = simulation->Physics();
-        for (const auto [entity, id, body] : simulation->Scene().Registry().view<const scene::NetId, const scene::RigidBody>().each()) {
-            const auto it = tracks.find(id.value);
-            if (it == tracks.end() || it->second.resting || it->second.held) continue;
-            if (simulation->Scene().TryGet<scene::Mechanism>(entity)) continue;
+        const physics::PhysicsWorld& physics = zone->simulation->Physics();
+        for (const auto [entity, id, body] : zone->simulation->Scene().Registry().view<const scene::NetId, const scene::RigidBody>().each()) {
+            const auto it = zone->tracks.find(id.value);
+            if (it == zone->tracks.end() || it->second.resting || it->second.held) continue;
+            if (zone->simulation->Scene().TryGet<scene::Mechanism>(entity)) continue;
             const physics::BodyState state = physics.GetState(body.body);
             BodySample b;
             b.netId = id.value;

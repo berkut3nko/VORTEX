@@ -45,14 +45,14 @@ namespace vortex::net {
         // Its crates go with it (review of stage 6: a reconnect loop left 8 bodies per connection).
         const std::deque<uint32_t> crates = p.player->crates;
         for (const uint32_t netId : crates)
-            if (const scene::Entity e = EntityOf(netId); e != scene::kNoEntity) sim::Despawn(*simulation, e, scene::DespawnReason::Destroyed);
-        simulation->Physics().DestroyCharacter(p.player->character);
+            if (const scene::Entity e = EntityOf(netId); e != scene::kNoEntity) sim::Despawn(*zone->simulation, e, scene::DespawnReason::Destroyed);
+        zone->simulation->Physics().DestroyCharacter(p.player->character);
         p.player.reset();
         if (p.joined) {
             // Review of [wp-7]: its queued casts still carve, as anyone's, but hurt nobody and credit nobody (the slot
             // goes to the next joiner, whose team would decide who they hurt).
             const uint8_t player = static_cast<uint8_t>(p.slot + 1);
-            for (QueuedCast& q : queue)
+            for (QueuedCast& q : zone->queue)
                 if (q.player == player) {
                     q.player = 0;
                     q.request.player = 0;
@@ -164,7 +164,7 @@ namespace vortex::net {
 
     void Server::Impl::StepPlayers() {
         const uint32_t now = Tick();
-        const float dt = simulation->FixedTimeStep();
+        const float dt = zone->simulation->FixedTimeStep();
         ClearLostHolds();
         for (auto& [id, peer] : PlayersBySlot()) {
             Player& pl = *peer->player;
@@ -201,11 +201,11 @@ namespace vortex::net {
             }
             const sim::PlayerState before = pl.state;
             // The colliders this step can touch hold every edit made so far (never a worker's timing).
-            tickFlushCooks += simulation->Terrain().FlushBox(sim::PlayerReach(pl.state.position, settings.player));
+            tickFlushCooks += zone->simulation->Terrain().FlushBox(sim::PlayerReach(pl.state.position, settings.player));
             // [mech-1] Mechanisms take their pose at this tick before the player meets them, as on its client.
-            if (!mechanisms.empty()) {
-                sim::PoseMechanisms(*simulation, now, sim::PlayerReach(pl.state.position, settings.player));
-                sim::PushOutOfMechanisms(*simulation, now, pl.state, pl.character, settings.player);
+            if (!zone->mechanisms.empty()) {
+                sim::PoseMechanisms(*zone->simulation, now, sim::PlayerReach(pl.state.position, settings.player));
+                sim::PushOutOfMechanisms(*zone->simulation, now, pl.state, pl.character, settings.player);
             }
             const uint8_t levels = input.buttons;
             const bool lateJump = pl.lateJump;
@@ -215,11 +215,11 @@ namespace vortex::net {
                 input.buttons = static_cast<uint8_t>(input.buttons | sim::PlayerButton_Jump);
                 pl.lateJump = false;
             }
-            sim::PlayerZones zones{&simulation->Zones(), &simulation->World(), now, static_cast<uint8_t>(1u << fighters[peer->slot].team)};
+            sim::PlayerZones zones{&zone->simulation->Zones(), &zone->simulation->World(), now, static_cast<uint8_t>(1u << fighters[peer->slot].team)};
             // [mag-2] A Spell edge starts the caster's own move inside StepPlayer only if its capture will pass.
             if ((input.buttons & sim::PlayerButton_Spell) != 0 && (pl.state.lastButtons & sim::PlayerButton_Spell) == 0)
                 zones.spellMoveAllowed = SpellAllowed(*peer, input, now);
-            const sim::PlayerStepResult r = sim::StepPlayer(simulation->Physics(), simulation->Terrain(), pl.character, pl.state, input,
+            const sim::PlayerStepResult r = sim::StepPlayer(zone->simulation->Physics(), zone->simulation->Terrain(), pl.character, pl.state, input,
                                                             settings.player, playArea, zones, dt);
             if (lateJump) pl.state.lastButtons = static_cast<uint8_t>(levels & sim::kPlayerButtonMask);
             stats.heldTicks += r.held ? 1u : 0u;
@@ -227,8 +227,8 @@ namespace vortex::net {
             if (MovingWindow()) LeashPlayer(*peer);            // [world-2a]
             pl.Store(now);
             // [mech-1] The replicated body it stands on (a body stood on recently is not a pick-up).
-            if (const physics::BodyId g = simulation->Physics().GetCharacterState(pl.character).groundBody; g.IsValid()) {
-                const scene::Entity e = simulation->Scene().EntityFromUserData(simulation->Physics().GetUserData(g));
+            if (const physics::BodyId g = zone->simulation->Physics().GetCharacterState(pl.character).groundBody; g.IsValid()) {
+                const scene::Entity e = zone->simulation->Scene().EntityFromUserData(zone->simulation->Physics().GetUserData(g));
                 if (NetIdOf(e) != 0) {
                     pl.groundEntity = e;
                     pl.groundTick = now;
@@ -341,7 +341,7 @@ namespace vortex::net {
         fighters[slot] = sim::FighterState{};
         if (Fighting()) {
             fighters[slot].team = JoinTeam(slot);
-            welcome.spawn = sim::TeamSpawnFeet(*simulation, Rules(), region, fighters[slot].team, teamSpawnCount[fighters[slot].team - 1]++,
+            welcome.spawn = sim::TeamSpawnFeet(*zone->simulation, Rules(), region, fighters[slot].team, teamSpawnCount[fighters[slot].team - 1]++,
                                                glm::dvec3(tmpl.spawn));
             welcome.fight.mode = Rules().mode;
             welcome.fight.maxHealth = static_cast<uint8_t>(std::clamp<int>(Rules().maxHealth, 1, 255));
@@ -351,8 +351,8 @@ namespace vortex::net {
         }
         welcome.player = settings.player;
         welcome.zoneLeadTicks = static_cast<uint8_t>(std::min<uint32_t>(spellTable.zoneLeadTicks, Welcome::kMaxZoneLeadTicks));
-        welcome.tickSeconds = simulation->FixedTimeStep();
-        welcome.gravity = simulation->Config().physics.gravity;
+        welcome.tickSeconds = zone->simulation->FixedTimeStep();
+        welcome.gravity = zone->simulation->Config().physics.gravity;
         welcome.joinOpSeq = LastOpSeq();
         welcome.probes = probes;
         Send(peer, Channel::Events, Encode(welcome));
@@ -377,7 +377,7 @@ namespace vortex::net {
         p.player = std::make_unique<Player>();
         p.player->joinTick = Tick();          // Receive runs at the start of the tick that steps it first
         p.player->state.position = glm::vec3(welcome.spawn);
-        p.player->character = simulation->Physics().CreateCharacter(sim::PlayerCharacterDesc(p.player->state.position, settings.player));
+        p.player->character = zone->simulation->Physics().CreateCharacter(sim::PlayerCharacterDesc(p.player->state.position, settings.player));
         tickEvents |= kTickHello;
         MagicJoin(slot);
         FightJoin(p);
@@ -391,9 +391,9 @@ namespace vortex::net {
         // body's origin is a corner of its model): the near set is a prefix of the order.
         std::vector<std::pair<double, uint32_t>> ids;
         for (const auto& [netId, light] : lights) ids.emplace_back(glm::distance(glm::dvec3(light.position), at), netId);
-        const physics::PhysicsWorld& physics = simulation->Physics();
-        const double voxelSize = static_cast<double>(simulation->World().VoxelSize());
-        const scene::Scene& scene = simulation->Scene();
+        const physics::PhysicsWorld& physics = zone->simulation->Physics();
+        const double voxelSize = static_cast<double>(zone->simulation->World().VoxelSize());
+        const scene::Scene& scene = zone->simulation->Scene();
         for (const auto [entity, id, body] : scene.Registry().view<const scene::NetId, const scene::RigidBody>().each()) {
             double extent = 0.0;
             if (const scene::VoxelBody* voxels = scene.TryGet<scene::VoxelBody>(entity); voxels && voxels->model)
@@ -431,8 +431,8 @@ namespace vortex::net {
         if (!DescribeObject(entity, out.spawn.object)) return false;
         if (MakeMechanismState(entity, steppedTick, out.spawn.mechanism)) out.spawn.kind = EntityKind::Mechanism;
         if (out.spawn.object.flags & kObjectHeld) return true;   // [mech-1] its pose now, never resting
-        const auto t = tracks.find(netId);
-        const bool resting = t != tracks.end() && t->second.resting;
+        const auto t = zone->tracks.find(netId);
+        const bool resting = t != zone->tracks.end() && t->second.resting;
         if (resting) {
             out.restTick = t->second.restTick;
             out.spawn.object.position = t->second.restPosition;

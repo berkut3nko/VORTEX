@@ -121,7 +121,9 @@ the owner).
 |---|---|---|
 | `[world-1]` | No token; the start without flags tries the server and falls back to the offline game | - |
 | `[world-2a]` | The world mode: one zone whose window follows the players, the edit store, the leash | - |
-| `[world-2b]` | One sim zone per group of players | - |
+| `[world-2b]` | One sim zone per group of players ([world-2b1], [world-2b2]) | - |
+| `[world-2b1]` | Skip events and event audiences (protocol 20), the shared edit store, the server's `Zone` | - |
+| `[world-2b2]` | Several sim zones: grouping, splits, moves, copies between zones, budgets | - |
 | `[world-3]` | Merge and split of sim zones | - |
 | `[world-4]` | Parties: invite, answer, HUD markers, no damage between members, spawn at the leader | - |
 

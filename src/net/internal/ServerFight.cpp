@@ -106,7 +106,7 @@ namespace vortex::net {
 
     std::array<uint32_t, 2> Server::Impl::TeamsInSanctum() {
         std::array<uint32_t, 2> n{};
-        const voxel::World& w = simulation->World();
+        const voxel::World& w = zone->simulation->World();
         for (const auto& [id, p] : PlayersBySlot()) {
             const sim::FighterState& f = fighters[p->slot];
             if (!f.spawned || f.dead || f.team < 1 || f.team > sim::kTeamCount) continue;
@@ -121,7 +121,7 @@ namespace vortex::net {
             Log::Info("Siege: the attackers hold the sanctum from tick {}", round.holdSince);
         else
             Log::Info("Siege: the hold broke at tick {} after {:.1f} s", tick,
-                      static_cast<double>(tick - holdBefore) * static_cast<double>(simulation->FixedTimeStep()));
+                      static_cast<double>(tick - holdBefore) * static_cast<double>(zone->simulation->FixedTimeStep()));
     }
 
     void Server::Impl::SendToJoined(const std::vector<uint8_t>& bytes) {
@@ -226,7 +226,7 @@ namespace vortex::net {
         // The dead stand still where they died (not stepped until the respawn: fight.md "Rules").
         Player& pl = *victim->player;
         pl.state.velocity = glm::vec3(0.0f);
-        sim::RestorePlayer(simulation->Physics(), pl.character, pl.state);
+        sim::RestorePlayer(zone->simulation->Physics(), pl.character, pl.state);
         pl.Store(tick);
         KillNotice kill;
         kill.tick = tick;
@@ -268,8 +268,8 @@ namespace vortex::net {
         }
         // Lava under the feet or at the shins.
         if (tick >= f.nextLavaTick) {
-            const voxel::World& w = simulation->World();
-            const uint8_t lava = simulation->WorldMaterialIds().lava;
+            const voxel::World& w = zone->simulation->World();
+            const uint8_t lava = zone->simulation->WorldMaterialIds().lava;
             const glm::dvec3 feet(after.position);
             const bool inLava = w.GetVoxel(w.WorldToVoxel(feet - glm::dvec3(0.0, 0.05, 0.0))) == lava ||
                                 w.GetVoxel(w.WorldToVoxel(feet + glm::dvec3(0.0, 0.2, 0.0))) == lava;
@@ -287,11 +287,11 @@ namespace vortex::net {
         if (f.team < 1 || f.team > sim::kTeamCount) return;
         const uint32_t tick = Tick();
         const uint32_t k = teamSpawnCount[f.team - 1]++;
-        glm::dvec3 feet = sim::TeamSpawnFeet(*simulation, Rules(), region, f.team, k, glm::dvec3(tmpl.spawn));
+        glm::dvec3 feet = sim::TeamSpawnFeet(*zone->simulation, Rules(), region, f.team, k, glm::dvec3(tmpl.spawn));
         if (const std::optional<glm::dvec3> beside = PartySpawn(slot)) feet = *beside;   // [world-4] beside the leader
         sim::StartLife(f, Rules(), tick);
 
-        sim::RefillMana(spellTable, castContext.casters[static_cast<uint8_t>(slot + 1)], tick);   // [mag-8] a full pool each life
+        sim::RefillMana(spellTable, zone->castContext.casters[static_cast<uint8_t>(slot + 1)], tick);   // [mag-8] a full pool each life
         Player& pl = *p->player;
         // Decision 7: a teleport by the server, standing still, every button held (no edge until released).
         pl.state = sim::PlayerState{};
@@ -299,8 +299,8 @@ namespace vortex::net {
         pl.state.lastButtons = sim::kPlayerButtonMask;
         sim::StartFreshLife(pl.state);   // magic.md: no root, pin or push for the guard's length
         pl.lateJump = false;
-        sim::RestorePlayer(simulation->Physics(), pl.character, pl.state);
-        tickFlushCooks += simulation->Terrain().FlushBox(sim::PlayerReach(pl.state.position, settings.player));
+        sim::RestorePlayer(zone->simulation->Physics(), pl.character, pl.state);
+        tickFlushCooks += zone->simulation->Terrain().FlushBox(sim::PlayerReach(pl.state.position, settings.player));
         pl.Store(tick);
         ++stats.respawns;
         Log::Info("Fight: slot {} spawns at ({:.1f}, {:.1f}, {:.1f}) life {}", slot, feet.x, feet.y, feet.z, f.lifeSeq);
@@ -375,7 +375,7 @@ namespace vortex::net {
 
     void Server::Impl::BuildFellingTowers() {
         if (Rules().mode != sim::GameMode::Felling) return;
-        const voxel::World& w = simulation->World();
+        const voxel::World& w = zone->simulation->World();
         const float vs = w.VoxelSize();
         const bool first = towerOps.empty();
         if (first) {
@@ -385,14 +385,14 @@ namespace vortex::net {
                 const voxel::WorldRayHit hit = w.Raycast(glm::dvec3(at.x, static_cast<double>(region.heightRange.y) - 0.5, at.y),
                                                          glm::vec3(0.0f, -1.0f, 0.0f), 256.0f);
                 const int32_t ground = hit.hit ? hit.voxel.y + 1 : w.WorldToVoxel(glm::dvec3(at.x, 0.0, at.y)).y;
-                const sim::FellingTower tower = sim::BuildFellingTower(w, simulation->WorldMaterialIds(), at, vs, ground);
+                const sim::FellingTower tower = sim::BuildFellingTower(w, zone->simulation->WorldMaterialIds(), at, vs, ground);
                 towerOps.insert(towerOps.end(), tower.ops.begin(), tower.ops.end());
                 crowns[t] = {tower.crownMin, tower.crownMax, 0};
             }
         }
         // Built again when the round goes Live: the same boxes, applied and sent as any stream operation.
         for (const sim::WorldOp& op : towerOps) {
-            const sim::OpResult r = sim::ApplyOp(simulation->World(), op);
+            const sim::OpResult r = sim::ApplyOp(zone->simulation->World(), op);
             if (!CheckOp(r)) return;
             EmitOp(op, r);
         }
@@ -405,7 +405,7 @@ namespace vortex::net {
     }
 
     void Server::Impl::CheckCrowns() {
-        const voxel::World& w = simulation->World();
+        const voxel::World& w = zone->simulation->World();
         for (int t = 0; t < 2; ++t) {
             if (felled[t] || crowns[t].voxels == 0) continue;
             const uint32_t count = sim::CountSolid(w, crowns[t].min, crowns[t].max);

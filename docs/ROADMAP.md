@@ -14,6 +14,15 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **The world mode, sim zones, [world-2b1] (the base): built, not reviewed** (2026-11-30; [design/open-world.md](design/open-world.md)
+  "Zones"). Protocol 20: `EventKind::Skip` 43 (count u16) stands for a run of opSeqs whose events went to other
+  clients; a client counts them as applied (`Client::Stats().eventsSkipped`). Each logged event of the server has an
+  audience (all clients, a sim zone's slots, or the clients whose window meets the chunks it changed); a session
+  without `zone_window` sends everything to everyone, as before. `WorldConfig::editStore` lets worlds share one edit
+  store. The server's per-zone state (simulation, cast context and queue, body tracks, hash cache, check values) is
+  `Server::Impl::Zone`, one zone so far. `World.ASharedEditStoreAndAWholeCopyKeepTwoWorldsEqual`,
+  `Wire.ASkipEventRoundTripsAndStandsForItsOpSeqs`, `Client.ASkipEventCountsItsOpSeqsAsApplied`. Next: [world-2b2], several
+  zones.
 - **The world mode, one moving zone: built, not reviewed** (2026-11-30; [design/open-world.md](design/open-world.md)
   [world-2a]). A session key `server_window = N` (server only: no wire change) gives the server a window of N x N chunks
   that follows the middle of its players; edited chunks that leave it wait in the World's edit store and come back.
@@ -498,7 +507,7 @@ never been measured.
 
 ## State
 
-Tests: **1232** in ctest: 1224 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1235** in ctest: 1227 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
