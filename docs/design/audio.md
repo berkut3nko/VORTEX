@@ -70,14 +70,19 @@ It writes `assets/audio/<kind>/<category>/<id>_v<N>.ogg` (variants numbered 1..n
 model, licence, date, seed, prompt; one row per kept file). It prints the size before and after, and exits 1 over the
 budget. The game's build copies `assets/audio` to `<exe dir>/assets/audio`.
 
-Measured on 2026-11-26 (after the owner's first listen): 256 sounds, 636 files, 1528 s of sound. 1694.5 MB of WAV
-takes (1272) became 16.53 MB: beds and ambience 7.94, effects 7.04, music 1.22, UI 0.32. The manifest is 24.4 kB.
+Measured on 2026-11-30 (after the owner's second listen): 256 sounds, 634 files, 1527 s of sound. 1694.5 MB of WAV
+takes (1272) became 16.49 MB: beds and ambience 7.94, effects 7.01, music 1.22, UI 0.32. The manifest is 24.4 kB.
 
 Two rules came from the owner's first listen (footsteps "like hooves"):
-- **One hit for one event.** For a footstep (`sfx.foot.*` but the ice slide) the tool finds the separate hits of each
-  take (a 5 ms peak envelope: a rise of 12 dB within 30 ms to within 20 dB of the peak; a hit within 120 ms of the first
-  is the same step, heel and sole). It prefers a take with one step, and keeps only the first step: from 10 ms before
-  its hit to 1.3 x the listed length, never into the next step.
+- **One hit for one event** (revised 2026-11-30: road steps still like hooves). For a footstep (`sfx.foot.*` but the
+  ice slide) the tool finds the hits of each take (a 10 ms peak envelope: a rise of 6 dB within 30 ms to within 14 dB of
+  the peak; hits within 20 ms are one) and keeps a window around the strongest one only: from the quietest point after
+  the hit before it to the quietest point before the hit after it, at most 1.3 x the listed length. Two strong hits
+  close together (heel and toe as two clicks, gravel clatter) are the hoof sound. A take whose window is under 0.12 s is
+  a clatter: the variant is dropped while 2 clean ones remain (dirt and water steps lost one each). Steps on soft
+  ground (dirt, grass, sand, snow) pass a 6 kHz low-pass: a leather sole on earth has no bright click.
+- **Bit-exact files.** The Ogg stream serial is fixed (`-fflags +bitexact`): a rebuild changes only the files whose
+  sound changed.
 - **Headroom for the encoder.** Ogg Vorbis at these qualities overshoots transients by up to 3 dB: with a -1 dBTP
   target, mechanism files decoded to +2 dBFS and clipped. One-shots now aim at -4 dBTP and music at -3 dBTP; no
   shipped file decodes over 0 dBFS.
@@ -102,7 +107,7 @@ comment line. `bus` and `variants` are required; an unknown key is refused (a ty
 | `priority` | 0-3, for voice stealing: 0 footsteps, patter, spots; 1 breaks, impacts, mechanisms; 2 blasts, casts, collapses, the player, beds; 3 UI and music |
 
 The level table (`BASE_GAIN` in the tool) is the mix: footsteps -12 dB, blasts 0, breaks -5, impacts -7, collapses -1,
-mechanisms -2, UI -8, music -6, beds -8, wind -10.
+mechanisms -2, UI -8, music -6, beds -8, the lake -11, the river -14, wind -10.
 
 ## Mixer
 
@@ -181,8 +186,14 @@ pick-ups from the replicated events as the offline game. Audio never travels ove
 `audio::Ambience` fades beds in and out over 2.5 s (equal power); a bed starts when its weight leaves 0 and stops when
 it returns there. Twice a second the game chooses the targets from where the camera is: under cover (rock or a roof
 within 10 m overhead) `amb.cave.bed` and the outdoor beds at 0.2; the world map's biome at the camera (grassland,
-forest, dark forest, desert, mountain, snow above 90 m, rock isle); sea, lake or river within 40 m (`amb.coast.waves`,
-`amb.lake.lap`, `amb.river.stream`); and wind by the height above the ground (`low`, `mid` above 20 m, `high` above 60 m). Without a world
+forest, dark forest, desert, mountain, snow above 90 m, rock isle); the sea within 60 m and a lake within 40 m
+(`amb.coast.waves`, `amb.lake.lap`, louder the nearer); and wind by the height above the ground. Water counts only
+where it is: a map cell of that kind whose water level holds a water voxel in the loaded world, at its 3D distance
+(`GameAudio::NearestWater`; flying high over water is far from it). A river is a line, not a bed: `amb.river.stream`
+is a placed loop (class M) at the nearest river point within 45 m on the ground and 60 m in 3D, moved twice a second
+(`AudioSystem::SetVoicePosition`) and faded over 1.5 s; its start is logged (`Audio: river stream at (x, y, z) m, D m
+from the listener`). Before 2026-11-30 the river was a flat bed whenever a ring 40 m around the camera's x / z met a
+river cell of the map: heard everywhere at once, 100 m above it, and where the map's river had no water (`low`, `mid` above 20 m, `high` above 60 m). Without a world
 map (the playground) the bed is grassland. Every 5-14 s a spot of a bed at weight 0.5 or more plays 8-20 m away. A
 bed that cannot start (a missing file, no voice) is tried again after 2 s.
 

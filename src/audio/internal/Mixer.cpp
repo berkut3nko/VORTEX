@@ -262,6 +262,13 @@ namespace vortex::audio {
         m_Backend.Set(voice.slot, ParamsOf(s));
     }
 
+    void Mixer::SetVoicePosition(Voice voice, const glm::dvec3& position) {
+        if (!IsPlaying(voice)) return;
+        Slot& s = m_Slots[voice.slot];
+        s.position = position;
+        if (!s.flat) m_Backend.Set(voice.slot, ParamsOf(s));
+    }
+
     void Mixer::Update(float dt) {
         m_Now += static_cast<double>(std::max(dt, 0.0f));
         for (uint32_t i = 0; i < m_Slots.size(); ++i) {

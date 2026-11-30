@@ -109,6 +109,8 @@ export namespace vortex::audio {
         void Stop(Voice voice);
         /// @brief Extra linear gain of a voice (fades of ambience beds); 1 = as started.
         void SetVoiceGain(Voice voice, float gain);
+        /// @brief Moves a placed voice (a river's nearest point as the listener moves); a flat voice ignores it.
+        void SetVoicePosition(Voice voice, const glm::dvec3& position);
         bool IsPlaying(Voice voice) const;
 
         /// @brief Advances the clock, frees finished voices and re-places the others for the listener.

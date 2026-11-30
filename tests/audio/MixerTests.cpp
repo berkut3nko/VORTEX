@@ -447,6 +447,28 @@ TEST(AudioMixer, PlacedVoicesPanToTheirSideAndFollowTheListener) {
     EXPECT_FLOAT_EQ(backend.last[f.slot].pan, 0.0f);
 }
 
+TEST(AudioMixer, AMovedVoiceIsPlacedAgain) {
+    const Manifest m = TestManifest();
+    RecordingBackend backend;
+    Mixer mixer(m, backend);
+    mixer.SetListener(glm::dvec3(0.0), glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    // A placed loop (a river): far to the left, then moved close on the right.
+    const Voice v = mixer.Play(m.Find("sfx.obj.pickup"), At(-40.0));
+    ASSERT_TRUE(v.Valid());
+    const float far = backend.last[v.slot].gain;
+    EXPECT_LT(backend.last[v.slot].pan, -0.8f);
+    mixer.SetVoicePosition(v, glm::dvec3(5.0, 0.0, 0.0));
+    EXPECT_GT(backend.last[v.slot].gain, far);
+    EXPECT_GT(backend.last[v.slot].pan, 0.8f);
+    // Straight above the listener at 100 m: past the outer distance of M, silent (flying over a river).
+    mixer.SetVoicePosition(v, glm::dvec3(0.0, -100.0, 0.0));
+    EXPECT_FLOAT_EQ(backend.last[v.slot].gain, 0.0f);
+    // A stale handle moves nothing.
+    mixer.Stop(v);
+    mixer.SetVoicePosition(v, glm::dvec3(1.0, 0.0, 0.0));
+    EXPECT_FALSE(mixer.IsPlaying(v));
+}
+
 TEST(AudioAmbience, BedsFadeInAndOutWithoutADevice) {
     // No Initialize: the system is Off, every Play returns no voice, and the weights still move (the fade is policy).
     AudioSystem audio;

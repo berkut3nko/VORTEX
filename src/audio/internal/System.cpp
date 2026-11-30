@@ -324,6 +324,9 @@ namespace vortex::audio {
     void AudioSystem::SetVoiceGain(Voice voice, float gain) {
         if (m_Impl->mixer) m_Impl->mixer->SetVoiceGain(voice, gain);
     }
+    void AudioSystem::SetVoicePosition(Voice voice, const glm::dvec3& position) {
+        if (m_Impl->mixer) m_Impl->mixer->SetVoicePosition(voice, position);
+    }
     bool AudioSystem::IsPlaying(Voice voice) const { return m_Impl->mixer && m_Impl->mixer->IsPlaying(voice); }
 
     void AudioSystem::SetListener(const glm::dvec3& position, const glm::vec3& forward, const glm::vec3& up) {
