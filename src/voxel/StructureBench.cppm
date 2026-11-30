@@ -62,6 +62,8 @@ export namespace vortex::voxel {
         bool fort = false;
         FortPart part = FortPart::None;    ///< fort: None is the whole castle
         int site = -1;                     ///< >= 0: site N of PlanLandStructures on the baked map, its own plan, on its place
+        /// Village or Dungeon: every site of that group the baked map plans, as one plan on their places (Wayside: none).
+        LandStructureGroup group = LandStructureGroup::Wayside;
         LandStructureKind kind = LandStructureKind::Farmstead;
         uint32_t seed = 1;                 ///< wayside: the hash its choices are taken from
         int turn = 0;                      ///< wayside: quarter turns of its front (0: +x)
@@ -74,10 +76,11 @@ export namespace vortex::voxel {
     inline constexpr float kBenchGround = 32.0f;
 
     /// @brief Reads "fort", "fort:<part>" (FortPartName), a structure type (BenchKindName: "farmstead", "burned-row",
-    /// "ruined-chapel", ...) or "site:N".
+    /// "ruined-hall", ...), "site:N" or a group of the map's plan ("village").
     bool ParseBenchStructure(std::string_view text, BenchStructure& out, std::string& error);
 
-    /// @brief The terrain a structure is benched on when none is named: "site" for the fort and a planned site, else "flat".
+    /// @brief The terrain a structure is benched on when none is named: "site" for the fort, a planned site and a group,
+    /// else "flat".
     const char* BenchDefaultTerrain(const BenchStructure& structure);
 
     /// @brief "farmstead seed 3 rot 1", "fort", "fort:curtain".

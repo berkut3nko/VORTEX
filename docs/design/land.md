@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[land-1]` built: the world map comes from the owner's drawn image through `tools/worldmap/worldmap.py` (the game's [world-map.md](../../../docs/world/world-map.md)). `[land-2]` built: `voxel::BakeLand` (`vortex.voxel:land`) erodes the coarse grid and finds its lakes and rivers; `vortex_land` bakes the drawn map and writes the review pictures ("The bake as built"). `[land-3]` built: `voxel::CreateLandGenerator` makes the chunks from the baked map; the offline game walks the island with `--land` ("From the map to voxels"). `[land-4]` built: `voxel::BakeLandStarter` bakes the starter region's fine grid, Hollowkeep's site, the points of interest, the cave and the roads ("The starter region as built"). `[land-5]` built: a session plays on the map (`generator = land`); each side bakes its own copy and the client compares the baked map's hash ("The map in a session"). `[land-7a]` built: 4 more wayside types and a denser fill, the structure bench's reach check and `site:N` ("Starter structures"). `[land-7b]` (the village) and `[land-7c]` (the goblin dungeon) designed. |
+| Status | `[land-1]` built: the world map comes from the owner's drawn image through `tools/worldmap/worldmap.py` (the game's [world-map.md](../../../docs/world/world-map.md)). `[land-2]` built: `voxel::BakeLand` (`vortex.voxel:land`) erodes the coarse grid and finds its lakes and rivers; `vortex_land` bakes the drawn map and writes the review pictures ("The bake as built"). `[land-3]` built: `voxel::CreateLandGenerator` makes the chunks from the baked map; the offline game walks the island with `--land` ("From the map to voxels"). `[land-4]` built: `voxel::BakeLandStarter` bakes the starter region's fine grid, Hollowkeep's site, the points of interest, the cave and the roads ("The starter region as built"). `[land-5]` built: a session plays on the map (`generator = land`); each side bakes its own copy and the client compares the baked map's hash ("The map in a session"). `[land-7a]` built: 4 more wayside types and a denser fill, the structure bench's reach check and `site:N` ("Starter structures"). `[land-7b]` built: the village round the village point ("The village"). `[land-7c]` (the goblin dungeon) designed. |
 | Decided | The owner, 2026-11-25 (answers to the research notes' questions, [map-and-castle-research.md](../../../docs/world/map-and-castle-research.md) section 6): see "The owner's answers". Us (this design, 2026-11-25): "Decision" items 1-9, the starter site in "The starter region". |
 | Next | The owner walks the island and the starter region (owner checks 26 and 27), plays the land session on two machines (owner check 28) and measures the bake on the UHD 620 laptop. Every stage of this design is built; what follows is worldgen's structures on the map (worldgen.md). |
 | Open | "Open questions (with the answer we recommend)". |
@@ -516,7 +516,7 @@ the stone ring. The ruined hall and the woodcutter camp join the roadside types.
 those of "Wayside structures". The structure bench gains the reach check (`unreachable`, "Structure bench") for the
 dungeon and runs every planned site on its place (`site:N`).
 
-### The village (`[land-7b]`)
+### The village (`[land-7b]`, built)
 
 A planned settlement of 10-16 buildings along the roads round the village point (setting.md 5.1: farmsteads strung
 along the road, with a log chime tower):
@@ -529,8 +529,8 @@ along the road, with a log chime tower):
 - **The smithy** (`smithy`): stone back and side walls, the front open between 2 posts under the eave plate; a forge with
   glowing coals and a brick chimney through the roof, an anvil on a block, a water trough.
 - **The chime tower** (the wayside `chime tower`, the village's shrine).
-- **The market** (`market`): a paved square of about 12 x 12 m with a well and 3 stalls (4 posts, eave plates, a gable
-  roof, a counter), crates and barrels.
+- **The market** (`market`): a paved square of 12 x 12 m cut level, with a well and 3 stalls (4 posts, eave plates, a
+  gable roof, a counter), crates and iron-bound barrels.
 - **Gardens** (`garden`): a fenced plot with beds of plants, a gate gap and a scarecrow, beside a house.
 - **Gates** (`village gate`): where a road leaves the village, 2 gate posts beside the road with a lintel over it and a
   palisade of sharpened logs either side along the village's edge.
@@ -544,8 +544,19 @@ then lots along every road and trail that starts at the village, every 2 m from 
 front 3 m from the road's middle, turned to the nearest quarter turn that faces the road. The kinds come in a fixed
 order (longhouse, smithy, chime tower, then houses and gardens by hash) until 14 buildings stand. A lot keeps 2 m from
 every other lot, no road, trail or water under it or 1.5 m round it, and the relief of its body within its kind's range.
-Then a gate on each road where it first lies 6 m or more past the farthest building, its posts clear of the road.
-Wayside structures keep 38 m from every village site (the spacing of all sites).
+Then a gate on each road where it first lies 6 m or more past the farthest building and runs within 20 degrees of an
+axis, its posts and palisades clear of every road and lot, and 30 m from another gate (roads that share their first
+stretch get one gate). Wayside structures keep 38 m from every village site (the spacing of all sites). Every village
+site carries `LandStructureSite::group` = `Village` (the chime tower too); `--bench village` benches them as one plan on
+their places.
+
+**The first map (2026-11-30, m):** 15 sites: the market, the longhouse, the smithy, the chime tower, 7 houses, 3 gardens
+and 1 gate, strung along the road south from the village point (a street village: the other roads leave the point
+along the first stretch of this one); 8 houses were asked for, 7 found a lot within 90 m. `--bench village`: 0 defects
+in 0.21 s. Chunk generation round the village (`vortex_land --chunk-cost`, one thread, 32 x 32 columns): 83 and 76 us
+per chunk against 86 and 77 us without it (2 runs, the same in the noise), 7417 chunks against 7270 (+2 %). The game's
+start at the village (`--land`, headless): surface loaded in 1.67-1.81 s; G3 (the built-in terrain) and G12 (the
+arena) do not stamp the village.
 
 ### The goblin dungeon (`[land-7c]`)
 
@@ -737,7 +748,7 @@ today's generator".
 | `[land-6]` | Nature: plants in strata, rocks, ground cover, cairns; foliage without collision. **Built** ("Nature") | the masks keep roads and the site clear (done: the shots); foliage has no collision (done: `TerrainColliders.FoliageHasNoCollision`); chunk cost under the built-in terrain's (done: 60 us against 200 us); the owner walks it (owner check 26) |
 
 | `[land-7a]` | Starter structures, the fill: 4 new wayside types (ruined hall, woodcutter camp, shepherd hut, stone ring), a denser fill (50 m grid, 38 m apart), the bench's reach check and `site:N`. **Built** ("Starter structures") | 0 defects on every preset at every turn and on every planned site (done: `--bench all`, 1109 runs); the reach check fires on its planted fault (done: `Bench.ReachFiresOnARoomBehindAWallAndPassesThroughADoor`); golden hashes (done: `LandStructures.WaysideFillGoldenHash`, `LandStructures.GoldenHash`); chunk cost (done: no change in the noise) |
-| `[land-7b]` | Starter structures, the village: houses in 3 sizes, the longhouse, the smithy, the chime tower, the market, gardens and gates along the roads round the village point ("The village") | 10-16 buildings off the roads on level pads; 0 defects on every preset and on the village's own sites; a golden hash; the game's start (G3) and the server preload (G12) no more than 10 % slower |
+| `[land-7b]` | Starter structures, the village: houses in 3 sizes, the longhouse, the smithy, the chime tower, the market, gardens and gates along the roads round the village point. **Built** ("The village") | 10-16 buildings off the roads on level pads (done: 14 and a gate on the first map, `LandStructures.TheVillageStandsOffTheRoadsApartFromEachOther`); 0 defects on every preset and on the village's own sites (done: `--bench all`, `--bench village`); a golden hash (done: `LandStructures.VillageGoldenHash`); the game's start and the server preload no more than 10 % slower (done: G3 and G12 do not stamp it; round the village +2 % chunks, the same cost per chunk) |
 | `[land-7c]` | Starter structures, the goblin dungeon in the cave ("The goblin dungeon") | every room reached from the entrance (the reach check); 0 defects on every preset and on its site; a golden hash; the stamping cost measured |
 
 The order relative to the ROADMAP (`[wg-W1]`, `[mag-1]`, the demo work) is the owner's call; `[land-1]` is a tool and

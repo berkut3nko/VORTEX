@@ -161,6 +161,7 @@ TEST(LandStructures, NoneMeetsHollowkeepItsApproachItsSiegeSpawnOrTheVillage) {
     for (const LandPoint& p : w.map->points)
         if (p.kind == LandPointKind::Village) village = w.land.origin + glm::vec2(p.x, p.z);
     for (const LandStructureSite& s : w.plan.sites) {
+        if (s.group == LandStructureGroup::Dungeon) continue;   // in the cave, under the hill
         for (const FortRecord& r : w.fort.records) {
             const bool apart = s.max.x + margin <= r.min.x || s.min.x - margin >= r.max.x || s.max.z + margin <= r.min.z ||
                                s.min.z - margin >= r.max.z;
@@ -168,7 +169,7 @@ TEST(LandStructures, NoneMeetsHollowkeepItsApproachItsSiegeSpawnOrTheVillage) {
         }
         EXPECT_GT(glm::length(s.at - arrive), s.radius + 6.0f) << LandStructureName(s.kind);
         EXPECT_GT(glm::length(s.at - glm::vec2(w.fort.keep)), s.radius + 30.0f) << LandStructureName(s.kind);
-        EXPECT_GT(glm::length(s.at - village), 50.0f) << LandStructureName(s.kind);
+        if (s.group == LandStructureGroup::Wayside) EXPECT_GT(glm::length(s.at - village), 50.0f) << LandStructureName(s.kind);
     }
 }
 
@@ -183,7 +184,10 @@ TEST(LandStructures, EachStandsOnAFoundationInDryGroundApartFromTheOthers) {
         EXPECT_EQ(LandWaterLevel(*w.map, w.land, s.at.x, s.at.y), kNoLandWater) << LandStructureName(s.kind);
         EXPECT_GT(s.ground, 1.5f) << LandStructureName(s.kind) << ": above the shore";
         EXPECT_FALSE(s.plan.records.empty());
-        for (size_t m = n + 1; m < w.plan.sites.size(); ++m) EXPECT_GE(glm::length(s.at - w.plan.sites[m].at), 38.0f);
+        // Wayside sites keep 38 m from every other site; the village's lots keep their own spacing (TheVillage...).
+        for (size_t m = n + 1; m < w.plan.sites.size(); ++m)
+            if (s.group == LandStructureGroup::Wayside || w.plan.sites[m].group == LandStructureGroup::Wayside)
+                EXPECT_GE(glm::length(s.at - w.plan.sites[m].at), 38.0f) << LandStructureName(s.kind) << " and " << LandStructureName(w.plan.sites[m].kind);
     }
     EXPECT_GE(kinds.size(), 4u) << "the types vary";
 }
@@ -241,4 +245,49 @@ TEST(LandStructures, WaysideFillGoldenHash) {
         PlansHash({LandStructureKind::RuinedHall, LandStructureKind::WoodcutterCamp, LandStructureKind::ShepherdHut, LandStructureKind::StoneRing});
     std::printf("Wayside fill golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
     EXPECT_EQ(hash, 0x611d84d8d511113aull);
+}
+
+// The village's kinds: their plans are pinned.
+TEST(LandStructures, VillageGoldenHash) {
+    const uint64_t hash = PlansHash({LandStructureKind::House, LandStructureKind::Longhouse, LandStructureKind::Smithy, LandStructureKind::Market,
+                                     LandStructureKind::Garden, LandStructureKind::VillageGate});
+    std::printf("Village golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
+    EXPECT_EQ(hash, 0xc726dc2b89538853ull);
+}
+
+// The village round the village point: 10-16 buildings and gardens with a longhouse, a smithy, a market and a chime
+// tower, none on a road, a trail or water, none over another's footprint, and gates only on roads past them.
+TEST(LandStructures, TheVillageStandsOffTheRoadsApartFromEachOther) {
+    const StructureWorld& w = StructureSetup();
+    std::vector<const LandStructureSite*> lots;
+    std::set<LandStructureKind> kinds;
+    int gates = 0;
+    for (const LandStructureSite& s : w.plan.sites) {
+        if (s.group != LandStructureGroup::Village) continue;
+        kinds.insert(s.kind);
+        if (s.kind == LandStructureKind::VillageGate) {
+            ++gates;
+            continue;
+        }
+        lots.push_back(&s);
+    }
+    EXPECT_GE(lots.size(), 10u);
+    EXPECT_LE(lots.size(), 16u);
+    for (const LandStructureKind k : {LandStructureKind::Longhouse, LandStructureKind::Smithy, LandStructureKind::Market, LandStructureKind::ChimeTower,
+                                      LandStructureKind::House})
+        EXPECT_TRUE(kinds.count(k)) << LandStructureName(k);
+    EXPECT_GE(gates, 1);
+    const LandFine& fine = w.map->fine;
+    for (size_t a = 0; a < lots.size(); ++a) {
+        const LandStructureSite& s = *lots[a];
+        const glm::vec2 mid = s.at - w.land.origin;
+        const int i = int(std::floor(mid.x)) - fine.x0, j = int(std::floor(mid.y)) - fine.z0;
+        ASSERT_TRUE(i >= 0 && j >= 0 && i < fine.width && j < fine.height);
+        EXPECT_EQ(fine.surface[fine.Index(i, j)], LandSurface::Natural) << LandStructureName(s.kind);
+        EXPECT_EQ(LandWaterLevel(*w.map, w.land, s.at.x, s.at.y), kNoLandWater) << LandStructureName(s.kind);
+        for (size_t b = a + 1; b < lots.size(); ++b) {
+            const LandStructureSite& t = *lots[b];
+            EXPECT_GT(glm::length(s.at - t.at), 4.0f) << LandStructureName(s.kind) << " and " << LandStructureName(t.kind);
+        }
+    }
 }

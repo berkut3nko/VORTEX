@@ -71,7 +71,7 @@ export namespace vortex::voxel {
     inline constexpr uint64_t kFortGoldenHash = 0xfd1ccf53ba22f980ull;
     /// @brief Pins the wayside structures' plan and their stamped voxels on `LandStructures.GoldenHash`'s test map
     /// (vortex.voxel:landstructures, land.md "Wayside structures").
-    inline constexpr uint64_t kLandStructuresGoldenHash = 0x67c849ebd709de8cull;
+    inline constexpr uint64_t kLandStructuresGoldenHash = 0x2e76e7547b4b825full;
     inline constexpr uint64_t kLandGoldenHash = kLandBakeGoldenHash ^ (kLandStarterGoldenHash * 3) ^ (kLandSamplingGoldenHash * 5) ^
                                                 (kFortGoldenHash * 7) ^ (kLandStructuresGoldenHash * 11);
 

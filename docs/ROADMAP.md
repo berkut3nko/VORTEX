@@ -14,6 +14,13 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **Starter structures, the village: built, not reviewed** (2026-11-30; [design/land.md](design/land.md) [land-7b], the
+  owner's request "do structures for village"). 6 new kinds (house in 3 sizes with a timber upper storey on the larger
+  2, longhouse, smithy, market, garden, village gate) and the chime tower as the shrine, planned on lots along the roads
+  from the village point: on the first map 14 buildings and gardens and a gate along the road south of the point, each
+  on a level pad with an open door and a table, stools and a hearth inside. 0 defects on every preset at every turn and
+  on the village's own place (`--bench village`, in `quick` too). Round the village +2 % chunks at the same cost per
+  chunk; G3 and G12 do not stamp it. Not run: `verify.sh full --ci`, the soak; a windowed walk through the village.
 - **Starter structures, the fill: built, not reviewed** (2026-11-30; [design/land.md](design/land.md) [land-7a], the
   owner's request "fill starter region with structures"). 4 new wayside types (ruined hall, woodcutter camp, shepherd
   hut, stone ring; setting.md 4.2's rule: no chapel, no lintel ring), a denser fill (a 50 m grid, 38 m apart): 132
@@ -506,7 +513,7 @@ never been measured.
 
 ## State
 
-Tests: **1234** in ctest: 1226 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1236** in ctest: 1228 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

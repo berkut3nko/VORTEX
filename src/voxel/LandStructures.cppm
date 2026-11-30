@@ -33,19 +33,28 @@ export namespace vortex::voxel {
         WoodcutterCamp = 9,   ///< a woodcutter's camp: a roofed shelter on posts, a log pile, a chopping block, a fire ring
         ShepherdHut = 10, ///< a shepherd's stone hut with a thatched roof beside a dry-stone sheep pen
         StoneRing = 11,   ///< a ring of Ledgerwards marker stones round a tally slab, 2 of them fallen
+        House = 12,       ///< a village house in 3 sizes: a stone ground floor, a timber upper storey on the 2 larger, a pitched roof
+        Longhouse = 13,   ///< the village's longhouse (its inn): one long hall with 2 hearths, a long table and a sign
+        Smithy = 14,      ///< an open-fronted smithy: a forge and its chimney, an anvil, a trough
+        Market = 15,      ///< the market square: paving, a well, 3 roofed stalls, crates and barrels
+        Garden = 16,      ///< a fenced kitchen garden: beds, a gate gap, a scarecrow
+        VillageGate = 17, ///< a timber gate over a road where it leaves the village, with palisades either side
     };
-    inline constexpr int kLandStructureKinds = 12;
+    inline constexpr int kLandStructureKinds = 18;
 
     /// @brief The name of a kind in logs ("farmstead", "burned row", ...).
     const char* LandStructureName(LandStructureKind kind);
 
-    /// @brief What a kind belongs to: the wayside fill of the starter region, the village, or the cave's dungeon.
+    /// @brief What a site belongs to: the wayside fill of the starter region, the village, or the cave's dungeon.
     enum class LandStructureGroup : uint8_t { Wayside = 0, Village = 1, Dungeon = 2 };
+
+    /// @brief The group a kind is planned in (the village also plans a chime tower, a wayside kind, as its shrine).
     LandStructureGroup LandStructureGroupOf(LandStructureKind kind);
 
     /// @brief One placed structure: what it is, where, and its records (Box, Beam and Roof only).
     struct LandStructureSite {
         LandStructureKind kind = LandStructureKind::Farmstead;
+        LandStructureGroup group = LandStructureGroup::Wayside;   ///< what planned it (not in LandStructuresHash)
         glm::vec2 at{0.0f};       ///< world metres of the footprint's middle
         int turn = 0;             ///< quarter turns (0..3) of the front, which faces +x at turn 0 and turns towards +z
         float ground = 0.0f;      ///< the floor level in metres (the footprint's lowest ground)

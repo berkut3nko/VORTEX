@@ -131,7 +131,8 @@ namespace {
         // The baked map: for the fort (its site's radii) and the world terrains.
         bool needMap = false;
         for (const BenchRun& r : runs)
-            needMap = needMap || r.structure.fort || r.structure.site >= 0 || r.terrain.ground == BenchGround::Site || r.terrain.ground == BenchGround::World;
+            needMap = needMap || r.structure.fort || r.structure.site >= 0 || r.structure.group != LandStructureGroup::Wayside ||
+                      r.terrain.ground == BenchGround::Site || r.terrain.ground == BenchGround::World;
         if (needMap) {
             const std::string dir = args.GetString("--map", "assets/world");
             LandSource source;
@@ -143,16 +144,35 @@ namespace {
             options.world = std::make_shared<const LandMap>(BakeLand(source));
             Log::Info("Bench: world map {} baked in {:.2f} s (not in the runs' times)", dir,
                       std::chrono::duration<double>(std::chrono::steady_clock::now() - bakeStart).count());
-            if (args.GetString("--bench", "") == "all") {
+            const std::string what = args.GetString("--bench", "");
+            if (what == "all") {
                 MaterialLibrary library;
                 LandGeneratorSettings land;
                 land.voxelSize = options.voxelSize;
                 land.materials = RegisterDefaultWorldMaterials(library);
                 land.origin = LandWorldOrigin(*options.world);
-                const size_t sites = PlanLandStructures(*options.world, land).sites.size();
-                for (size_t n = 0; n < sites; ++n) {
+                const LandStructures planned = PlanLandStructures(*options.world, land);
+                for (size_t n = 0; n < planned.sites.size(); ++n) {
                     BenchRun run;
                     run.structure.site = int(n);
+                    ParseBenchTerrain("site", run.terrain, error);
+                    runs.push_back(run);
+                }
+            }
+            // The village and the dungeon as wholes, on their places (`all` and `quick`).
+            if (what == "all" || what == "quick") {
+                MaterialLibrary library;
+                LandGeneratorSettings land;
+                land.voxelSize = options.voxelSize;
+                land.materials = RegisterDefaultWorldMaterials(library);
+                land.origin = LandWorldOrigin(*options.world);
+                const LandStructures planned = PlanLandStructures(*options.world, land);
+                for (const LandStructureGroup group : {LandStructureGroup::Village, LandStructureGroup::Dungeon}) {
+                    bool any = false;
+                    for (const LandStructureSite& site : planned.sites) any = any || site.group == group;
+                    if (!any) continue;
+                    BenchRun run;
+                    run.structure.group = group;
                     ParseBenchTerrain("site", run.terrain, error);
                     runs.push_back(run);
                 }
@@ -474,6 +494,25 @@ int main(int argc, char** argv) {
                 inside += std::abs(s.at.x - middle.x) < 64.0f && std::abs(s.at.y - middle.y) < 64.0f ? 1 : 0;
             Log::Info("Structures: {} sites; around ({:.0f}, {:.0f}) m ({} sites) {:.0f} us per chunk ({} chunks), {:.0f} us without them ({} chunks)",
                       structures.sites.size(), middle.x, middle.y, inside, withUs, withChunks, bareUs, bareChunks);
+            // Around the village and the dungeon (land.md "Starter structures"), with and without the structures.
+            for (const LandStructureGroup group : {LandStructureGroup::Village, LandStructureGroup::Dungeon}) {
+                glm::vec2 groupSum(0.0f);
+                int count = 0;
+                for (const LandStructureSite& s : structures.sites)
+                    if (s.group == group) {
+                        groupSum += s.at;
+                        ++count;
+                    }
+                if (count == 0) continue;
+                const glm::vec2 groupMiddle = groupSum / float(count);
+                const glm::ivec2 groupAt(int(std::floor(groupMiddle.x / chunkMetres)), int(std::floor(groupMiddle.y / chunkMetres)));
+                uint64_t groupChunks = 0, groupBare = 0;
+                const double groupUs = measure(*CreateLandGenerator(shared, landSettings), groupAt, groupChunks);
+                const double groupBareUs = measure(*CreateLandGenerator(shared, bare), groupAt, groupBare);
+                Log::Info("Structures: the {} ({} sites) around ({:.0f}, {:.0f}) m: {:.0f} us per chunk ({} chunks), {:.0f} us without it ({} chunks)",
+                          group == LandStructureGroup::Village ? "village" : "dungeon", count, groupMiddle.x, groupMiddle.y, groupUs, groupChunks,
+                          groupBareUs, groupBare);
+            }
         }
     }
 

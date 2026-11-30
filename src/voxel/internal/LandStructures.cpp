@@ -36,6 +36,8 @@ namespace vortex::voxel {
             return x ^ (x >> 31);
         }
 
+        uint8_t Or(uint8_t id, uint8_t fallback) { return id != 0 ? id : fallback; }
+
         /// The world offset of a local (u, v) after `turn` quarter turns (u to +x at turn 0, turning towards +z).
         glm::vec2 Turned(int turn, glm::vec2 l) {
             switch (turn & 3) {
@@ -71,6 +73,14 @@ namespace vortex::voxel {
             {3.5f, 4.0f, 3.0f, 3.5f, 0.0f, 1.5f, 7.0f, 40.0f, Facing::Road},        // WoodcutterCamp
             {3.5f, 7.75f, 3.0f, 7.25f, 0.0f, 2.0f, 15.0f, 1.0e9f, Facing::Hashed},  // ShepherdHut (the hut and its pen side by side)
             {5.5f, 5.5f, 5.0f, 5.0f, 0.0f, 1.2f, 20.0f, 1.0e9f, Facing::Hashed},    // StoneRing
+            // The village's kinds: halfU is the depth from the middle to the door path's end, halfV the half width with
+            // the pad; the road distances are unused (the village plans its own lots).
+            {5.0f, 6.0f, 3.5f, 5.0f, 0.0f, 1.5f, 0.0f, 1.0e9f, Facing::Road},       // House (the large size)
+            {5.0f, 9.0f, 3.5f, 8.0f, 0.0f, 1.2f, 0.0f, 1.0e9f, Facing::Road},       // Longhouse
+            {4.5f, 4.5f, 3.0f, 3.5f, 0.0f, 1.2f, 0.0f, 1.0e9f, Facing::Road},       // Smithy
+            {6.0f, 6.0f, 6.0f, 6.0f, 0.0f, 1.0f, 0.0f, 1.0e9f, Facing::Road},       // Market
+            {3.0f, 4.0f, 3.0f, 4.0f, 0.0f, 1.5f, 0.0f, 1.0e9f, Facing::Road},       // Garden
+            {0.5f, 9.5f, 0.25f, 9.0f, 0.0f, 3.0f, 0.0f, 1.0e9f, Facing::Road},      // VillageGate (u along the road)
         }};
 
         /// Builds one structure's records in its own frame.
@@ -205,6 +215,33 @@ namespace vortex::voxel {
                 }
             }
 
+        /// The 4 walls of a rectangular building [-A, A] x [cv - B, cv + B], `t` thick, from y0 to y1: the front (u = +A) and
+        /// back walls run the whole width, the side walls fit between them.
+        void Walls(float A, float B, float cv, float t, float y0, float y1, uint8_t id) {
+            Box(A - t, cv - B, A, cv + B, y0, y1, id);
+            Box(-A, cv - B, -A + t, cv + B, y0, y1, id);
+            Box(-A + t, cv - B, A - t, cv - B + t, y0, y1, id);
+            Box(-A + t, cv + B - t, A - t, cv + B, y0, y1, id);
+        }
+        /// A table: a top of w x d metres at `top` on 4 legs at its corners.
+        void Table(float u, float v, float hu, float hv, float floor, float top) {
+            Box(u - hu, v - hv, u + hu, v + hv, top - 0.125f, top, m.planks);
+            for (const float a : {u - hu, u + hu - 0.125f})
+                for (const float b : {v - hv, v + hv - 0.125f}) Box(a, b, a + 0.125f, b + 0.125f, floor, top - 0.125f, m.wood);
+        }
+        /// A hearth against the back wall at (u0, v): a stone block, embers on it, a brick chimney over it through the roof to
+        /// `stack`, its back face at `back` (the inner face of the thinnest wall it passes: a timber storey's).
+        void Hearth(float u0, float v, float floor, float stack, float back) {
+            Box(u0, v - 0.75f, u0 + 0.75f, v + 0.75f, floor, floor + 0.5f, m.stone);
+            Box(u0, v - 0.5f, u0 + 0.625f, v + 0.5f, floor + 0.5f, floor + 0.625f, Or(m.torch, m.charredWood));
+            Box(back, v - 0.375f, u0 + 0.75f, v + 0.375f, floor + 1.75f, stack, Or(m.brick, m.stone));
+        }
+        /// A standing torch: a post with a flame on it.
+        void Torch(float u, float v, float floor, float height) {
+            Box(u - 0.125f, v - 0.125f, u + 0.125f, v + 0.125f, floor, floor + height, m.wood);
+            Box(u - 0.125f, v - 0.125f, u + 0.125f, v + 0.125f, floor + height, floor + height + 0.25f, Or(m.torch, m.wood));
+        }
+
             void Build(uint32_t hash);
             /// A door the plan means to leave open (the structure bench checks it): its middle at (u, v), its width along v
             /// (the front's walls run along v), `depth` through the wall along u.
@@ -245,6 +282,13 @@ namespace vortex::voxel {
             void WoodcutterCamp();
             void ShepherdHut();
             void StoneRing();
+            void House();
+            void Longhouse();
+            void Smithy();
+            void Market();
+            void Garden();
+            void VillageGate();
+            float Pad(float A, float B);
             /// A rubble mound around (u, v): columns of about half a metre, each on its own ground and lower towards the
             /// edge, so the mound follows a slope; a block of `top` crowns the middle.
             void Mound(float u, float v, float halfU, float halfV, float height, uint8_t id, uint8_t top) {
@@ -280,8 +324,6 @@ namespace vortex::voxel {
             float vs;
             uint32_t m_Hash = 0;
         };
-
-        uint8_t Or(uint8_t id, uint8_t fallback) { return id != 0 ? id : fallback; }
 
         /// A burned stone ground floor (setting.md 5.1 "Ruin"): `plots` rooms side by side along v under one front, each
         /// with a door; the upper storeys are charred post stumps on the wall tops; one corner slumped into a rubble
@@ -771,6 +813,197 @@ namespace vortex::voxel {
             }
         }
 
+        /// The level pad of a village building (land.md "The village"): the floor is the lowest ground over the pad
+        /// [-A - 1, A + 1] x [-B - 1, B + 1], and everything over it is cut away (a bank on the uphill side).
+        float Builder::Pad(float A, float B) {
+            float lo = 0.0f, hi = 0.0f;
+            Range(-A - 1.0f, -B - 1.0f, A + 1.0f, B + 1.0f, lo, hi);
+            m_Site.ground = lo;
+            Box(-A - 1.0f, -B - 1.0f, A + 1.0f, B + 1.0f, lo, hi + 14.0f, 0);
+            return lo;
+        }
+
+        /// A village house (setting.md 5.1: framed houses on stone ground floors) in 3 sizes: small (5 x 6 m, one stone
+        /// storey), middle (6 x 8 m) and large (7 x 10 m) with a timber upper storey of wattle and daub on a sill beam.
+        void Builder::House() {
+            const int size = int(Hash32(m_Hash + 21u) % 3u);
+            const float A = size == 0 ? 2.5f : (size == 1 ? 3.0f : 3.5f), B = size == 0 ? 3.0f : (size == 1 ? 4.0f : 5.0f), t = 0.5f;
+            const float floor = Pad(A, B), bottom = floor - kFoundation;
+            const float stoneTop = floor + 2.75f, eave = size == 0 ? stoneTop : stoneTop + 2.5f;
+            Box(-A + t, -B + t, A - t, B - t, floor - 0.25f, floor, m.planks);
+            Walls(A, B, 0.0f, t, bottom, stoneTop, m.stone);
+            if (size > 0) {
+                // The upper storey: a sill beam on the stone walls, daub panels between corner posts, a top plate; the plank
+                // floor rests on the stone walls.
+                Box(-A + t, -B + t, A - t, B - t, stoneTop - 0.25f, stoneTop, m.planks);
+                Walls(A, B, 0.0f, 0.375f, stoneTop, stoneTop + 0.25f, m.wood);
+                const float d0 = stoneTop + 0.25f, d1 = eave - 0.25f;
+                const uint8_t daub = Or(m.wattleDaub, m.planks);
+                Box(A - 0.375f, -B + 0.375f, A, B - 0.375f, d0, d1, daub);
+                Box(-A, -B + 0.375f, -A + 0.375f, B - 0.375f, d0, d1, daub);
+                Box(-A + 0.375f, -B, A - 0.375f, -B + 0.375f, d0, d1, daub);
+                Box(-A + 0.375f, B - 0.375f, A - 0.375f, B, d0, d1, daub);
+                for (const float u : {-A, A - 0.375f})
+                    for (const float v : {-B, B - 0.375f}) Box(u, v, u + 0.375f, v + 0.375f, d0, d1, m.wood);
+                Walls(A, B, 0.0f, 0.375f, d1, eave, m.wood);
+                for (const float v : {-0.5f * B, 0.5f * B}) Box(A - 0.375f, v - 0.375f, A, v + 0.375f, d0 + 0.75f, d0 + 1.5f, 0);
+            }
+            const float pitch = 0.9f;
+            const uint8_t cover = R(1) < 0.45f ? Or(m.thatch, m.planks) : (R(1) < 0.75f ? Or(m.roofTile, m.planks) : Or(m.slate, m.planks));
+            Gable(0.0f, 0.0f, A + 0.375f, B, eave, pitch, cover);
+            const float dv = size == 0 ? 0.0f : (R(2) < 0.5f ? -1.0f : 1.0f);
+            Door(A - 0.5f * t, dv, 0.625f, 0.5f * t, floor, floor + 2.25f);
+            for (const float s : {-1.0f, 1.0f}) Box(-0.5f, s < 0.0f ? -B : B - t, 0.5f, s < 0.0f ? -B + t : B, floor + 1.0f, floor + 1.75f, 0);
+            // Inside: a table and 2 stools, the hearth and its chimney against the back wall.
+            Table(0.25f, -dv, 0.75f, 0.5f, floor, floor + 0.875f);
+            for (const float v : {-dv - 1.125f, -dv + 0.75f}) Box(0.0f, v, 0.375f, v + 0.375f, floor, floor + 0.5f, m.planks);
+            Hearth(-A + t, 0.0f, floor, eave + pitch * 1.25f + 1.0f, size > 0 ? -A + 0.375f : -A + t);
+        }
+
+        /// The village's longhouse, its inn: one long hall with 2 doors to the road, 2 hearths, a long table with benches
+        /// and a sign on a post.
+        void Builder::Longhouse() {
+            const float A = 3.5f, B = 8.0f, t = 0.5f;
+            const float floor = Pad(A, B), bottom = floor - kFoundation, eave = floor + 3.25f;
+            Box(-A + t, -B + t, A - t, B - t, floor - 0.25f, floor, m.planks);
+            Walls(A, B, 0.0f, t, bottom, eave, m.stone);
+            const float pitch = 0.9f;
+            Gable(0.0f, 0.0f, A + 0.375f, B, eave, pitch, R(1) < 0.6f ? Or(m.thatch, m.planks) : Or(m.roofTile, m.planks));
+            for (const float v : {-4.0f, 4.0f}) Door(A - 0.5f * t, v, 0.625f, 0.5f * t, floor, floor + 2.25f);
+            for (const float v : {-6.0f, -1.5f, 1.5f, 6.0f}) Box(A - t, v - 0.5f, A, v + 0.5f, floor + 1.0f, floor + 1.75f, 0);
+            Table(0.0f, 0.0f, 0.5f, 4.0f, floor, floor + 0.875f);
+            for (const float u : {-1.25f, 0.875f}) Box(u, -3.5f, u + 0.375f, 3.5f, floor, floor + 0.5f, m.planks);
+            for (const float v : {-4.5f, 4.5f}) Hearth(-A + t, v, floor, eave + pitch * 1.25f + 1.0f, -A + t);
+            Box(A + 0.5f, -0.125f, A + 0.75f, 0.125f, bottom, floor + 3.0f, m.wood);
+            Box(A + 0.5f, -0.375f, A + 0.75f, 0.375f, floor + 2.0f, floor + 2.75f, m.planks);
+        }
+
+        /// The smithy: stone back and side walls, the front open under an eave plate on 2 posts, a forge with coals and a
+        /// brick chimney, an anvil on a block, a water trough.
+        void Builder::Smithy() {
+            const float A = 3.0f, B = 3.5f, t = 0.5f;
+            const float floor = Pad(A, B), bottom = floor - kFoundation, eave = floor + 3.0f;
+            Box(-A + t, -B + t, A, B - t, floor - 0.25f, floor, m.dirt);
+            Box(-A, -B, -A + t, B, bottom, eave, m.stone);
+            Box(-A + t, -B, A, -B + t, bottom, eave, m.stone);
+            Box(-A + t, B - t, A, B, bottom, eave, m.stone);
+            Box(A - 0.25f, -B + t, A, B - t, eave - 0.25f, eave, m.wood);
+            for (const float v : {-1.25f, 1.25f}) Box(A - 0.25f, v - 0.125f, A, v + 0.125f, bottom, eave - 0.25f, m.wood);
+            const float pitch = 0.8f;
+            Gable(0.0f, 0.0f, A + 0.375f, B, eave, pitch, R(1) < 0.5f ? Or(m.slate, m.planks) : m.planks);
+            // The forge in the back corner, its coals, its chimney.
+            Box(-A + t, -B + t, -A + t + 1.25f, -B + t + 1.5f, floor, floor + 0.875f, m.stone);
+            Box(-A + t + 0.25f, -B + t + 0.25f, -A + t + 1.0f, -B + t + 1.25f, floor + 0.875f, floor + 1.0f, Or(m.torch, m.charredWood));
+            Box(-A + t, -B + t, -A + t + 0.75f, -B + t + 0.75f, floor + 2.0f, eave + pitch * 1.25f + 1.0f, Or(m.brick, m.stone));
+            Box(0.5f, -0.25f, 1.0f, 0.25f, floor, floor + 0.5f, m.wood);
+            Box(0.375f, -0.125f, 1.125f, 0.125f, floor + 0.5f, floor + 0.75f, m.iron);
+            Box(-1.0f, 2.0f, 0.0f, B - t, floor, floor + 0.625f, m.wood);
+            Box(-0.875f, 2.125f, -0.125f, B - t - 0.125f, floor + 0.25f, floor + 0.625f, m.water);
+        }
+
+        /// The market square: paving cut level, a well in the middle, 3 roofed stalls along the back, crates and barrels.
+        void Builder::Market() {
+            const float S = 6.0f;
+            float lo = 0.0f, hi = 0.0f;
+            Range(-S, -S, S, S, lo, hi);
+            m_Site.ground = lo;
+            const float floor = lo, bottom = lo - kFoundation;
+            Box(-S, -S, S, S, floor, hi + 10.0f, 0);
+            Box(-S, -S, S, S, floor - 0.25f, floor, Or(m.gravel, m.stone));
+            // The well: a curb round the shaft, water at its foot, posts, a beam, a small roof.
+            {
+                const float O = 1.0f, t = 0.375f, I = O - t, curb = floor + 0.875f, shaft = floor - 4.0f;
+                Box(-I, -I, I, I, shaft + 1.0f, floor, 0);
+                Box(-I, -I, I, I, shaft, shaft + 0.5f, m.stone);
+                Box(-I, -I, I, I, shaft + 0.5f, shaft + 1.0f, m.water);
+                Box(-O, -O, O, -I, shaft, curb, m.stone);
+                Box(-O, I, O, O, shaft, curb, m.stone);
+                Box(-O, -I, -I, I, shaft, curb, m.stone);
+                Box(I, -I, O, I, shaft, curb, m.stone);
+                const float T = curb + 1.75f, mid = 0.5f * (I + O);
+                for (const float v : {-mid, mid}) Box(-0.125f, v - 0.125f, 0.125f, v + 0.125f, curb, T, m.wood);
+                Box(-0.125f, -O, 0.125f, O, T - 0.25f, T + 0.5f, m.wood);
+                Gable(0.0f, 0.0f, 1.0f, 1.25f, T - 0.125f, 0.7f, Or(m.slate, m.planks));
+            }
+            // The stalls: 4 posts, 2 eave plates, a gable roof, a counter at the front.
+            for (const float cv : {-4.0f, 0.0f, 4.0f}) {
+                const float cu = -4.25f, eave = floor + 2.25f;
+                for (const float u : {cu - 1.0f, cu + 0.75f}) {
+                    for (const float v : {cv - 1.25f, cv + 1.0f}) Box(u, v, u + 0.25f, v + 0.25f, bottom, eave, m.wood);
+                    Box(u, cv - 1.375f, u + 0.25f, cv + 1.375f, eave, eave + 0.25f, m.wood);
+                }
+                Gable(cu, cv, 1.375f, 1.375f, eave + 0.25f, 0.6f, R(10u + uint32_t(cv + 8.0f)) < 0.5f ? Or(m.thatch, m.planks) : m.planks);
+                Box(cu + 0.5f, cv - 1.0f, cu + 0.75f, cv + 1.0f, floor, floor + 0.875f, m.planks);
+            }
+            // Crates and barrels at the side.
+            for (const float u : {2.5f, 3.5f}) Box(u, -5.5f, u + 0.75f, -4.75f, floor, floor + 0.75f, m.planks);
+            Box(2.625f, -5.375f, 3.125f, -4.875f, floor + 0.75f, floor + 1.25f, m.planks);
+            for (const float u : {2.5f, 3.5f}) Box(u, 4.75f, u + 0.75f, 5.5f, floor, floor + 1.0f, Or(m.oakIron, m.wood));
+        }
+
+        /// A kitchen garden: a wattle fence round beds of plants, a gate gap at the front, a scarecrow.
+        void Builder::Garden() {
+            const float A = 3.0f, B = 4.0f, w = 0.25f;
+            float lo = 0.0f, hi = 0.0f;
+            Range(-A, -B, A, B, lo, hi);
+            m_Site.ground = lo;
+            const float bottom = lo - kFoundation;
+            const auto fenceTop = [&](float u0, float v0, float u1, float v1) {
+                float a = 0.0f, b = 0.0f;
+                Range(u0, v0, u1, v1, a, b);
+                return b + 0.875f;
+            };
+            Ruin(A - w, -B, A, B, bottom, bottom, m.wood, 0.0f, 0.0f, [&](float v, int) {
+                return std::abs(v) < 0.75f ? bottom : fenceTop(A - w, v - 0.5f, A, v + 0.5f);
+            });
+            Ruin(-A, -B, -A + w, B, bottom, bottom, m.wood, 0.0f, 0.0f, [&](float v, int) { return fenceTop(-A, v - 0.5f, -A + w, v + 0.5f); });
+            for (const float v0 : {-B, B - w})
+                Ruin(-A + w, v0, A - w, v0 + w, bottom, bottom, m.wood, 0.0f, 0.0f, [&](float u, int) { return fenceTop(u - 0.5f, v0, u + 0.5f, v0 + w); });
+            // Beds of dug earth with rows of greens and flowers (plants: no collision).
+            for (const float v0 : {-3.25f, 0.5f}) {
+                float a = 0.0f, b = 0.0f;
+                Range(-2.25f, v0, 1.75f, v0 + 2.75f, a, b);
+                Box(-2.25f, v0, 1.75f, v0 + 2.75f, a - 0.5f, b + 0.25f, m.dirt);
+                for (int k = 0; k < 4; ++k) {
+                    const float u = -2.0f + 1.0f * float(k);
+                    Box(u, v0 + 0.25f, u + 0.5f, v0 + 2.5f, b + 0.25f, b + 0.625f, k == 3 ? Or(m.flowerYellow, m.fern) : Or(m.fern, m.grass));
+                }
+            }
+            // The scarecrow: a post, a short crossbar, a straw head.
+            {
+                float a = 0.0f, b = 0.0f;
+                Range(2.125f, -0.125f, 2.375f, 0.125f, a, b);
+                Box(2.125f, -0.125f, 2.375f, 0.125f, bottom, b + 1.75f, m.wood);
+                Box(2.125f, -0.375f, 2.375f, 0.375f, b + 1.25f, b + 1.375f, m.wood);
+                Box(2.0f, -0.25f, 2.5f, 0.25f, b + 1.75f, b + 2.25f, Or(m.thatch, m.planks));
+            }
+        }
+
+        /// A village gate on a road (u along the road): 2 posts beside it with a lintel over it, and palisades of
+        /// sharpened logs either side along v.
+        void Builder::VillageGate() {
+            float lo = 0.0f, hi = 0.0f;
+            Range(-0.25f, -9.0f, 0.25f, 9.0f, lo, hi);
+            m_Site.ground = lo;
+            const float bottom = lo - kFoundation;
+            float pLo = 0.0f, pHi = 0.0f;
+            Range(-0.25f, -3.0f, 0.25f, 3.0f, pLo, pHi);
+            const float top = pHi + 4.0f;
+            for (const float v : {-3.0f, 2.5f}) Box(-0.25f, v, 0.25f, v + 0.5f, bottom, top, m.wood);
+            Box(-0.25f, -3.0f, 0.25f, 3.0f, top, top + 0.375f, m.wood);
+            for (const float v : {-3.0f, 2.5f}) Box(-0.125f, v + 0.125f, 0.125f, v + 0.375f, top + 0.375f, top + 0.625f, Or(m.torch, m.wood));
+            for (const float s : {-1.0f, 1.0f})
+                for (int k = 0; k < 12; ++k) {
+                    const float v0 = s > 0.0f ? 3.0f + 0.5f * float(k) : -3.5f - 0.5f * float(k), v1 = v0 + 0.5f;
+                    float a = 0.0f, b = 0.0f;
+                    Range(-0.25f, v0, 0.25f, v1, a, b);
+                    const float h = b + 2.5f + ((k & 1) ? 0.5f : 0.0f);
+                    Box(-0.25f, v0, 0.25f, v1, bottom, h, m.wood);
+                    // A sharpened tip: the middle of the log's thickness, its whole width (a taller neighbour meets it face to face).
+                    Box(-0.125f, v0, 0.125f, v1, h, h + 0.375f, m.wood);
+                }
+        }
+
         void Builder::Build(uint32_t hash) {
             m_Hash = hash;
             switch (m_Site.kind) {
@@ -786,6 +1019,12 @@ namespace vortex::voxel {
             case LandStructureKind::WoodcutterCamp: WoodcutterCamp(); break;
             case LandStructureKind::ShepherdHut: ShepherdHut(); break;
             case LandStructureKind::StoneRing: StoneRing(); break;
+            case LandStructureKind::House: House(); break;
+            case LandStructureKind::Longhouse: Longhouse(); break;
+            case LandStructureKind::Smithy: Smithy(); break;
+            case LandStructureKind::Market: Market(); break;
+            case LandStructureKind::Garden: Garden(); break;
+            case LandStructureKind::VillageGate: VillageGate(); break;
             }
             const glm::vec2 lo = glm::vec2(float(m_Site.min.x), float(m_Site.min.z)) * vs - m_Site.at;
             const glm::vec2 hi = glm::vec2(float(m_Site.max.x), float(m_Site.max.z)) * vs - m_Site.at;
@@ -816,13 +1055,18 @@ namespace vortex::voxel {
         case LandStructureKind::WoodcutterCamp: return "woodcutter camp";
         case LandStructureKind::ShepherdHut: return "shepherd hut";
         case LandStructureKind::StoneRing: return "stone ring";
+        case LandStructureKind::House: return "house";
+        case LandStructureKind::Longhouse: return "longhouse";
+        case LandStructureKind::Smithy: return "smithy";
+        case LandStructureKind::Market: return "market";
+        case LandStructureKind::Garden: return "garden";
+        case LandStructureKind::VillageGate: return "village gate";
         }
         return "?";
     }
 
     LandStructureGroup LandStructureGroupOf(LandStructureKind kind) {
-        (void)kind;
-        return LandStructureGroup::Wayside;
+        return kind >= LandStructureKind::House && kind <= LandStructureKind::VillageGate ? LandStructureGroup::Village : LandStructureGroup::Wayside;
     }
 
     LandStructureSite PlanLandStructureAt(const LandMap& map, const LandGeneratorSettings& land, LandStructureKind kind, glm::vec2 at, int turn,
@@ -969,6 +1213,147 @@ namespace vortex::voxel {
             }
             return false;
         };
+
+        // The village (land.md "The village"): the market at the open level spot nearest the village point, then lots
+        // along the roads that start there, then a gate on each road past the last building.
+        const LandPoint* villagePoint = nullptr;
+        int villageIndex = -1;
+        for (size_t k = 0; k < map.points.size(); ++k)
+            if (map.points[k].kind == LandPointKind::Village) {
+                villagePoint = &map.points[k];
+                villageIndex = int(k);
+                break;
+            }
+        if (villagePoint) {
+            const glm::vec2 centre = origin + glm::vec2(villagePoint->x, villagePoint->z);
+            struct Lot {
+                glm::vec2 lo, hi;
+            };
+            std::vector<Lot> lots;
+            const auto extent = [&](LandStructureKind kind, int turn) {
+                const Rule& rule = kRules[size_t(kind)];
+                return glm::abs(Turned(turn, {rule.halfU, 0.0f})) + glm::abs(Turned(turn, {0.0f, rule.halfV}));
+            };
+            const auto lotFits = [&](LandStructureKind kind, glm::vec2 c, int turn) {
+                const Rule& rule = kRules[size_t(kind)];
+                const glm::vec2 h = extent(kind, turn);
+                if (c.x - h.x < fx0 || c.x + h.x > fx1 || c.y - h.y < fz0 || c.y + h.y > fz1) return false;
+                // 4 m clear round the village point (the player's spawn), 2 m between lots.
+                const glm::vec2 q = glm::max(glm::abs(centre - c) - h, glm::vec2(0.0f));
+                if (q.x * q.x + q.y * q.y < 16.0f) return false;
+                for (const Lot& l : lots)
+                    if (c.x - h.x < l.hi.x + 2.0f && c.x + h.x > l.lo.x - 2.0f && c.y - h.y < l.hi.y + 2.0f && c.y + h.y > l.lo.y - 2.0f) return false;
+                const glm::vec2 bu = glm::abs(Turned(turn, {rule.bodyU, 0.0f})) + glm::abs(Turned(turn, {0.0f, rule.bodyV}));
+                float lo = 1.0e30f, hi = -1.0e30f;
+                for (float z = -bu.y; z <= bu.y + 0.01f; z += 1.0f)
+                    for (float x = -bu.x; x <= bu.x + 0.01f; x += 1.0f) {
+                        const float g = ground(c + glm::vec2(x, z));
+                        lo = std::min(lo, g);
+                        hi = std::max(hi, g);
+                    }
+                if (lo < 2.0f || hi > 80.0f || hi - lo > rule.reliefMax) return false;
+                for (float z = -h.y - 1.5f; z <= h.y + 1.51f; z += 1.0f)
+                    for (float x = -h.x - 1.5f; x <= h.x + 1.51f; x += 1.0f)
+                        if (FineSurface(map, c.x + x - origin.x, c.y + z - origin.y) != LandSurface::Natural) return false;
+                for (float z = -h.y - 3.0f; z <= h.y + 3.01f; z += 2.0f)
+                    for (float x = -h.x - 3.0f; x <= h.x + 3.01f; x += 2.0f)
+                        if (LandWaterLevel(map, land, c.x + x, c.y + z) > kNoLandWater) return false;
+                return true;
+            };
+            const auto facing = [](glm::vec2 d) { return std::abs(d.x) >= std::abs(d.y) ? (d.x > 0.0f ? 0 : 2) : (d.y > 0.0f ? 1 : 3); };
+            const auto place = [&](LandStructureKind kind, glm::vec2 c, int turn, uint32_t hk) {
+                c = glm::floor(c * 2.0f) * 0.5f;
+                if (!lotFits(kind, c, turn)) return false;
+                const glm::vec2 h = extent(kind, turn);
+                lots.push_back({c - h, c + h});
+                out.sites.push_back(PlanLandStructureAt(map, land, kind, c, turn, hk));
+                out.sites.back().group = LandStructureGroup::Village;
+                return true;
+            };
+            const uint32_t vh = Hash32(seed + 0x76696cu);
+            // The market: rings every 2 m from 10 m out, 24 directions, its front to the village point.
+            for (float r = 10.0f; r <= 40.0f; r += 2.0f) {
+                bool done = false;
+                for (int k = 0; k < 24 && !done; ++k) {
+                    const glm::vec2 c = centre + LandSiteDirection(k) * r;
+                    done = place(LandStructureKind::Market, c, facing(centre - c), Hash32(vh + uint32_t(k)));
+                }
+                if (done) break;
+            }
+            // The lots along the roads from the village, nearest first, each road in turn, both sides.
+            static constexpr LandStructureKind kOrder[] = {
+                LandStructureKind::Longhouse, LandStructureKind::Smithy, LandStructureKind::ChimeTower, LandStructureKind::House,
+                LandStructureKind::House,     LandStructureKind::Garden, LandStructureKind::House,     LandStructureKind::House,
+                LandStructureKind::Garden,    LandStructureKind::House,  LandStructureKind::House,     LandStructureKind::House,
+                LandStructureKind::Garden,    LandStructureKind::House,
+            };
+            size_t next = 0;
+            for (int k = 10; k <= 90 && next < std::size(kOrder); k += 2)
+                for (size_t n = 0; n < map.roads.size() && next < std::size(kOrder); ++n) {
+                    const LandRoad& r = map.roads[n];
+                    if (int(r.from) != villageIndex || size_t(k) + 1 >= r.x.size()) continue;
+                    const glm::vec2 p = origin + glm::vec2(r.x[size_t(k)], r.z[size_t(k)]);
+                    const glm::vec2 dir(r.x[size_t(k) + 1] - r.x[size_t(k) - 1], r.z[size_t(k) + 1] - r.z[size_t(k) - 1]);
+                    const float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+                    if (len < 1.0e-3f) continue;
+                    const glm::vec2 normal(-dir.y / len, dir.x / len);
+                    const uint32_t hk = Hash3(int(n), k, 0x76696c, seed);
+                    for (int side = 0; side < 2 && next < std::size(kOrder); ++side) {
+                        const float sign = ((hk >> side) & 1u) != 0u ? 1.0f : -1.0f;
+                        const LandStructureKind kind = kOrder[next];
+                        const float depth = kRules[size_t(kind)].halfU;
+                        for (const float front : {3.0f, 4.5f, 6.0f}) {
+                            const glm::vec2 c = p + normal * (sign * (front + depth));
+                            if (place(kind, c, facing(p - c), Hash32(hk + uint32_t(side)))) {
+                                ++next;
+                                break;
+                            }
+                        }
+                    }
+                }
+            // The gates: on each road from the village, where it lies 6 m past the farthest building and runs within 20
+            // degrees of an axis, the posts and palisades clear of the road.
+            float reach = 0.0f;
+            for (const LandStructureSite& s : out.sites)
+                if (s.group == LandStructureGroup::Village) reach = std::max(reach, glm::length(s.at - centre) + s.radius);
+            for (size_t n = 0; n < map.roads.size() && reach > 0.0f; ++n) {
+                const LandRoad& r = map.roads[n];
+                if (int(r.from) != villageIndex || r.trail) continue;
+                for (size_t k = 1; k + 1 < r.x.size(); ++k) {
+                    const glm::vec2 p = origin + glm::vec2(r.x[k], r.z[k]);
+                    const float d = glm::length(p - centre);
+                    if (d < reach + 6.0f) continue;
+                    if (d > reach + 36.0f) break;
+                    const glm::vec2 dir(r.x[k + 1] - r.x[k - 1], r.z[k + 1] - r.z[k - 1]);
+                    const float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+                    if (len < 1.0e-3f || std::max(std::abs(dir.x), std::abs(dir.y)) < 0.94f * len) continue;
+                    // The gate's middle on the road's middle line, snapped to the voxel grid along the road.
+                    const int turn = facing(dir);
+                    const glm::vec2 across = Turned(turn, {0.0f, 1.0f});
+                    bool clear = true;
+                    for (float v = 2.5f; v <= 9.0f && clear; v += 0.5f)
+                        for (const float s : {-1.0f, 1.0f}) {
+                            const glm::vec2 q = p + across * (s * v);
+                            const float closest = [&] {
+                                float best = 1.0e30f;
+                                for (const glm::vec2& rp : road) best = std::min(best, glm::length(rp - q));
+                                return best;
+                            }();
+                            if (closest < (v < 3.5f ? 2.25f : 2.0f) || LandWaterLevel(map, land, q.x, q.y) > kNoLandWater) clear = false;
+                            for (const Lot& l : lots)
+                                if (q.x > l.lo.x - 1.0f && q.x < l.hi.x + 1.0f && q.y > l.lo.y - 1.0f && q.y < l.hi.y + 1.0f) clear = false;
+                        }
+                    // Roads that share their first stretch get one gate: none within 30 m of another.
+                    for (const LandStructureSite& s : out.sites)
+                        if (s.kind == LandStructureKind::VillageGate && glm::length(s.at - p) < 30.0f) clear = false;
+                    if (!clear) continue;
+                    out.sites.push_back(PlanLandStructureAt(map, land, LandStructureKind::VillageGate, p, turn, Hash32(vh + 0x6761u + uint32_t(n))));
+                    out.sites.back().group = LandStructureGroup::Village;
+                    lots.push_back({p - glm::vec2(9.5f), p + glm::vec2(9.5f)});
+                    break;
+                }
+            }
+        }
 
         // First the roadside: every 60 m of road and trail a spot on either side, at the distance one of the roadside
         // types wants (setting.md 5.7: outposts mark the roads).
