@@ -325,19 +325,34 @@ namespace vortex::voxel {
             error = std::format("unknown fort part '{}'", part);
             return false;
         }
-        for (int k = 0; k < kLandStructureKinds; ++k)
+        if (text.starts_with("site:")) {
+            const std::string_view n = text.substr(5);
+            int site = -1;
+            const auto [end, ec] = std::from_chars(n.data(), n.data() + n.size(), site);
+            if (ec != std::errc() || end != n.data() + n.size() || site < 0) {
+                error = std::format("site:N expects a site number, not '{}'", n);
+                return false;
+            }
+            out.site = site;
+            return true;
+        }
+        std::string names;
+        for (int k = 0; k < kLandStructureKinds; ++k) {
             if (text == BenchKindName(LandStructureKind(k))) {
                 out.kind = LandStructureKind(k);
                 return true;
             }
-        error = std::format("unknown structure '{}' (fort, fort:<part>, farmstead, burned-row, tower-stump, chime-tower, waystone, hill-tower, "
-                            "wall-run, well)",
-                            text);
+            names += ", " + BenchKindName(LandStructureKind(k));
+        }
+        error = std::format("unknown structure '{}' (fort, fort:<part>, site:N{})", text, names);
         return false;
     }
 
+    const char* BenchDefaultTerrain(const BenchStructure& s) { return s.fort || s.site >= 0 ? "site" : "flat"; }
+
     std::string BenchStructureName(const BenchStructure& s) {
         if (s.custom) return "custom";
+        if (s.site >= 0) return std::format("site:{}", s.site);
         if (s.fort) return s.part == FortPart::None ? std::string("fort") : std::format("fort:{}", FortPartName(s.part));
         return std::format("{} seed {} rot {}", BenchKindName(s.kind), s.seed, s.turn & 3);
     }
@@ -350,6 +365,7 @@ namespace vortex::voxel {
         case BenchCheck::Unsupported: return "unsupported";
         case BenchCheck::Step: return "steps";
         case BenchCheck::Misaligned: return "misaligned";
+        case BenchCheck::Reach: return "unreachable";
         }
         return "?";
     }
@@ -411,8 +427,12 @@ namespace vortex::voxel {
         } else {
             out.map = SyntheticMap(terrain);
         }
-        if (terrain.ground == BenchGround::Site && !structure.fort) {
-            out.error = "the site terrain is Hollowkeep's: use world:x,z for a wayside structure";
+        if (structure.site >= 0 && terrain.ground != BenchGround::Site) {
+            out.error = "a planned site stands on its own place: use the site terrain";
+            return out;
+        }
+        if (terrain.ground == BenchGround::Site && !structure.fort && structure.site < 0) {
+            out.error = "the site terrain is Hollowkeep's or a planned site's: use world:x,z for a structure type";
             return out;
         }
         if (terrain.ground == BenchGround::World && structure.fort) {
@@ -431,6 +451,20 @@ namespace vortex::voxel {
             out.plan.placed = true;
             out.plan.origin = land.origin;
             out.middle = kMiddle;
+        } else if (structure.site >= 0) {
+            LandStructures planned = PlanLandStructures(map, land);
+            if (size_t(structure.site) >= planned.sites.size()) {
+                out.error = std::format("the map plans {} site(s): no site {}", planned.sites.size(), structure.site);
+                return out;
+            }
+            LandStructureSite& site = planned.sites[size_t(structure.site)];
+            out.name = std::format("site:{} ({}) on site", structure.site, LandStructureName(site.kind));
+            out.structure.kind = site.kind;
+            out.plan = std::move(site.plan);
+            out.plan.placed = true;
+            out.plan.keep = site.at;
+            out.plan.origin = land.origin;
+            out.middle = site.at;
         } else if (structure.fort) {
             if (terrain.ground != BenchGround::Site) {
                 // Hollowkeep's site moved to the preset's middle: the baked site's radii and gate when there is one.
@@ -528,6 +562,16 @@ namespace vortex::voxel {
         }
         out.boundsMin = glm::vec3(rmin) * vs;
         out.boundsMax = glm::vec3(rmax) * vs;
+        if (!plan.walkTargets.empty()) {
+            // The reach check's start and targets lie in the field too.
+            plan.walkTargets.push_back(plan.walkFrom);
+            for (const glm::vec3& p : plan.walkTargets) {
+                const glm::ivec3 v(int(std::floor(p.x * inv)), int(std::floor(p.y * inv)), int(std::floor(p.z * inv)));
+                rmin = glm::min(rmin, v - int(std::ceil(2.0f * inv)));
+                rmax = glm::max(rmax, v + int(std::ceil(2.0f * inv)));
+            }
+            plan.walkTargets.pop_back();
+        }
         const int pad = int(std::ceil(options.margin * inv));
         auto fieldPtr = std::make_shared<BenchField>();
         BenchField& field = *fieldPtr;
@@ -1433,6 +1477,62 @@ namespace vortex::voxel {
                 glm::vec3 at = (glm::vec3(b.min + b.max) + 1.0f) * 0.5f * vs;
                 at.y = float(eave) * vs;
                 add(BenchCheck::Misaligned, "eaves off centre", at, uint32_t(std::abs(before - after)), float(std::abs(before - after)) * vs, int(i), -1);
+            }
+        }
+
+        // 7. Reach: a walk from the plan's walkFrom over standing places (solid under, walkHead of air over), between
+        // neighbouring columns at most walkStep up or down with the head room over the higher of the two, must come within
+        // 0.75 m and a step of every walk target (a room's floor).
+        if (!plan.walkTargets.empty()) {
+            const int head = int(std::ceil(options.walkHead * inv - kEps)), climb = int(std::floor(options.walkStep * inv + kEps));
+            const glm::ivec3 lo(field.chunkMin.x * kChunkSize, field.chunkMin.y * kChunkSize + 1, field.chunkMin.z * kChunkSize);
+            const glm::ivec3 hi(field.chunkMax.x * kChunkSize, field.chunkMax.y * kChunkSize - head, field.chunkMax.z * kChunkSize);
+            const glm::ivec3 dim = hi - lo;
+            std::vector<uint8_t> seen(size_t(std::max(dim.x, 0)) * size_t(std::max(dim.y, 0)) * size_t(std::max(dim.z, 0)), 0);
+            const auto index = [&](const glm::ivec3& v) {
+                return (size_t(v.y - lo.y) * size_t(dim.z) + size_t(v.z - lo.z)) * size_t(dim.x) + size_t(v.x - lo.x);
+            };
+            const auto inside = [&](const glm::ivec3& v) {
+                return v.x >= lo.x && v.y >= lo.y && v.z >= lo.z && v.x < hi.x && v.y < hi.y && v.z < hi.z;
+            };
+            const auto clear = [&](int x, int y0, int y1, int z) {
+                for (int y = y0; y <= y1; ++y)
+                    if (solid({x, y, z})) return false;
+                return true;
+            };
+            const auto stand = [&](const glm::ivec3& v) { return inside(v) && solid({v.x, v.y - 1, v.z}) && clear(v.x, v.y, v.y + head - 1, v.z); };
+            std::vector<glm::ivec3> queue;
+            {
+                // The start: the standing place in walkFrom's column nearest its height, within 1 m.
+                const int x = V(plan.walkFrom.x), z = V(plan.walkFrom.z), y0 = V(plan.walkFrom.y), reach = int(std::ceil(1.0f * inv));
+                for (int d = 0; d <= reach && queue.empty(); ++d)
+                    for (const int y : {y0 - d, y0 + d})
+                        if (queue.empty() && stand({x, y, z})) queue.push_back({x, y, z});
+            }
+            for (const glm::ivec3& v : queue) seen[index(v)] = 1;
+            static constexpr int kDx[4] = {1, -1, 0, 0}, kDz[4] = {0, 0, 1, -1};
+            for (size_t q = 0; q < queue.size(); ++q) {
+                const glm::ivec3 v = queue[q];
+                for (int k = 0; k < 4; ++k)
+                    for (int dy = -climb; dy <= climb; ++dy) {
+                        const glm::ivec3 w(v.x + kDx[k], v.y + dy, v.z + kDz[k]);
+                        if (!inside(w) || seen[index(w)] || !stand(w)) continue;
+                        const int top = std::max(v.y, w.y) + head - 1;
+                        if (!clear(v.x, v.y, top, v.z) || !clear(w.x, w.y, top, w.z)) continue;
+                        seen[index(w)] = 1;
+                        queue.push_back(w);
+                    }
+            }
+            const int near = int(std::ceil(0.75f * inv));
+            for (const glm::vec3& t : plan.walkTargets) {
+                const int tx = V(t.x), tz = V(t.z), ty = V(t.y + 0.5f * vs);
+                bool reached = false;
+                for (const glm::ivec3& v : queue)
+                    if (std::abs(v.x - tx) <= near && std::abs(v.z - tz) <= near && std::abs(v.y - ty) <= climb) {
+                        reached = true;
+                        break;
+                    }
+                if (!reached) add(BenchCheck::Reach, queue.empty() ? "no start" : "room", t, 1, 0.0f, -1, -1);
             }
         }
 

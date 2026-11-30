@@ -161,6 +161,10 @@ export namespace vortex::voxel {
         std::vector<FortLight> lights;       ///< torches, braziers and hearths
         std::vector<FortPropSpot> props;     ///< the movable props, at most 40
         std::vector<FortOpening> openings;   ///< doors the plan names (the wayside structures'; the bench adds the blocks')
+        /// Floors a player must reach on foot from `walkFrom` (the structure bench's reach check: the goblin dungeon's rooms
+        /// from its entrance), world metres. Not in FortPlanHash: it changes no voxel.
+        std::vector<glm::vec3> walkTargets;
+        glm::vec3 walkFrom{0.0f};
     };
 
     /// @brief Plans the castle on the map's site (none when the bake placed no site).

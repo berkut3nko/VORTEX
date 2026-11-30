@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <initializer_list>
 #include <memory>
 #include <set>
 #include <thread>
@@ -182,7 +183,7 @@ TEST(LandStructures, EachStandsOnAFoundationInDryGroundApartFromTheOthers) {
         EXPECT_EQ(LandWaterLevel(*w.map, w.land, s.at.x, s.at.y), kNoLandWater) << LandStructureName(s.kind);
         EXPECT_GT(s.ground, 1.5f) << LandStructureName(s.kind) << ": above the shore";
         EXPECT_FALSE(s.plan.records.empty());
-        for (size_t m = n + 1; m < w.plan.sites.size(); ++m) EXPECT_GE(glm::length(s.at - w.plan.sites[m].at), 45.0f);
+        for (size_t m = n + 1; m < w.plan.sites.size(); ++m) EXPECT_GE(glm::length(s.at - w.plan.sites[m].at), 38.0f);
     }
     EXPECT_GE(kinds.size(), 4u) << "the types vary";
 }
@@ -216,4 +217,28 @@ TEST(LandStructures, ColumnClassesBoundWhatTheyStamp) {
         }
     }
     EXPECT_GT(checked, 20);
+}
+
+namespace {
+    /// The plans of `kinds` at one spot of the test map's plain, at every turn, hashed together.
+    uint64_t PlansHash(std::initializer_list<LandStructureKind> kinds) {
+        const StructureWorld& w = StructureSetup();
+        const glm::vec2 spot = w.land.origin + glm::vec2(600.0f, 400.0f);
+        uint64_t hash = 0xcbf29ce484222325ull;
+        for (const LandStructureKind kind : kinds)
+            for (int turn = 0; turn < 4; ++turn) {
+                const LandStructureSite s = PlanLandStructureAt(*w.map, w.land, kind, spot, turn, 12345u);
+                EXPECT_FALSE(s.plan.records.empty()) << LandStructureName(kind);
+                hash = (hash ^ FortPlanHash(s.plan)) * 0x100000001b3ull;
+            }
+        return hash;
+    }
+}
+
+// The ruined hall, the woodcutter camp, the shepherd hut and the stone ring: their plans are pinned.
+TEST(LandStructures, WaysideFillGoldenHash) {
+    const uint64_t hash =
+        PlansHash({LandStructureKind::RuinedHall, LandStructureKind::WoodcutterCamp, LandStructureKind::ShepherdHut, LandStructureKind::StoneRing});
+    std::printf("Wayside fill golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
+    EXPECT_EQ(hash, 0x611d84d8d511113aull);
 }

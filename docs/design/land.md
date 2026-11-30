@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[land-1]` built: the world map comes from the owner's drawn image through `tools/worldmap/worldmap.py` (the game's [world-map.md](../../../docs/world/world-map.md)). `[land-2]` built: `voxel::BakeLand` (`vortex.voxel:land`) erodes the coarse grid and finds its lakes and rivers; `vortex_land` bakes the drawn map and writes the review pictures ("The bake as built"). `[land-3]` built: `voxel::CreateLandGenerator` makes the chunks from the baked map; the offline game walks the island with `--land` ("From the map to voxels"). `[land-4]` built: `voxel::BakeLandStarter` bakes the starter region's fine grid, Hollowkeep's site, the points of interest, the cave and the roads ("The starter region as built"). `[land-5]` built: a session plays on the map (`generator = land`); each side bakes its own copy and the client compares the baked map's hash ("The map in a session"). |
+| Status | `[land-1]` built: the world map comes from the owner's drawn image through `tools/worldmap/worldmap.py` (the game's [world-map.md](../../../docs/world/world-map.md)). `[land-2]` built: `voxel::BakeLand` (`vortex.voxel:land`) erodes the coarse grid and finds its lakes and rivers; `vortex_land` bakes the drawn map and writes the review pictures ("The bake as built"). `[land-3]` built: `voxel::CreateLandGenerator` makes the chunks from the baked map; the offline game walks the island with `--land` ("From the map to voxels"). `[land-4]` built: `voxel::BakeLandStarter` bakes the starter region's fine grid, Hollowkeep's site, the points of interest, the cave and the roads ("The starter region as built"). `[land-5]` built: a session plays on the map (`generator = land`); each side bakes its own copy and the client compares the baked map's hash ("The map in a session"). `[land-7a]` built: 4 more wayside types and a denser fill, the structure bench's reach check and `site:N` ("Starter structures"). `[land-7b]` (the village) and `[land-7c]` (the goblin dungeon) designed. |
 | Decided | The owner, 2026-11-25 (answers to the research notes' questions, [map-and-castle-research.md](../../../docs/world/map-and-castle-research.md) section 6): see "The owner's answers". Us (this design, 2026-11-25): "Decision" items 1-9, the starter site in "The starter region". |
 | Next | The owner walks the island and the starter region (owner checks 26 and 27), plays the land session on two machines (owner check 28) and measures the bake on the UHD 620 laptop. Every stage of this design is built; what follows is worldgen's structures on the map (worldgen.md). |
 | Open | "Open questions (with the answer we recommend)". |
@@ -447,6 +447,10 @@ of the site.
 | hill tower | an open-backed hill-fort tower on a slope (relief 1.5-5 m), its front downhill, 1.25 m ashlar walls, stubs of the curtain wall along the contour, a timber floor on 2 joists | 12 m or more from a road |
 | wall run | a breached border wall 10-16 m long across the slope: stone faces over a rubble core, stepping with the ground, moss on the high pieces, a slumped breach and rubble mounds | 10 m or more from a road |
 | well | a stone curb round a lined shaft with water at its foot, 2 posts, a crossbeam, a rope and bucket, a small gable roof | 4.5-10 m from a road |
+| ruined hall | `[land-7a]` a roofless stone hall (9-10 x 6 m, walls 0.75 m) with ragged tops, a tall gable front with a door under a granite lintel, a granite tally block inside at the back, one back corner slumped into a rubble mound, 3 grave slabs beside it | 10-60 m from a road, front to the road |
+| woodcutter camp | `[land-7a]` a shelter of 4 posts, 2 eave plates and a gable roof over a bedroll, a log pile, a chopping block with an axe, a fire ring round glowing embers (`torch`), a felled trunk | 7-40 m from a road, front to the road |
+| shepherd hut | `[land-7a]` a stone hut (4 x 4.5 m) with a door, a bed and a thatched (or slate) gable roof, beside a 6 x 6.5 m dry-stone sheep pen whose walls step with the ground, a gate in its front | 15 m or more from a road |
+| stone ring | `[land-7a]` 9 granite marker stones of the Ledgerwards (1.75-2.75 m) on a 4.5 m circle round a tally slab and its cap; 2 of them fallen and lying outward. A plain ring with no lintels (setting.md 4.2: no real sacred forms) | 20 m or more from a road |
 
 **Structurally sane.** Every wall piece, post footing and plinth reaches 1.5 m under the footprint's lowest ground;
 every beam, deck, roof and bell rests on a post, a wall or a ring beam by faces. Ruined walls are pieces of 1 m whose
@@ -465,12 +469,12 @@ not hold at another. The load check never runs at generation (CLAUDE.md "World e
 
 **Placement.** On the fine grid less 24 m at its border, in two passes in a fixed order:
 1. the roadside: every 30 m of road and trail, spots 5, 7, 13 and 19 m out on either side (a side by hash) for the
-   roadside types (farmstead, burned row, chime tower, waystone, well);
-2. a 64 m grid: up to 10 jittered tries per cell for any type.
+   roadside types (farmstead, burned row, chime tower, waystone, well, ruined hall, woodcutter camp);
+2. a 50 m grid: up to 10 jittered tries per cell for any type.
 
 A spot takes the first type, least placed first (ties by hash), whose rule holds: its distance to the nearest road
 point; the relief over its body; no road, trail, site or stream bed under its footprint and 1 m round it; no water
-within 3 m; ground from 2 m to 80 m. Every spot keeps 45 m from the others, 30 m plus its size from Hollowkeep's
+within 3 m; ground from 2 m to 80 m. Every spot keeps 38 m from the others, 30 m plus its size from Hollowkeep's
 curtain, out of the approach (100 m out from the gate, 50 m either side: the field, the bridge and the siege's
 attacking spawn), 50 m from the village, 30 m from the landing and the cave's mouth and chamber, 20 m from the
 landmark. Trees, plants and cairns keep 6 m, 1.5 m and 1 m from them.
@@ -480,12 +484,88 @@ landmark. Trees, plants and cairns keep 6 m, 1.5 m and 1 m from them.
 server and clients plan the same sites from the same bake. `kLandStructuresGoldenHash` (`LandStructures.GoldenHash`)
 joins `kLandGoldenHash`, so the build hash changes with it.
 
-**The first map (2026-11-27, m):** 97 sites (farmstead 3, burned row 0, tower stump 27, chime tower 1, waystone 6,
-hill tower 26, wall run 29, well 5; no spot beside a road was level enough for a burned row), planned in 0.015 s; none
-within 46 m of `hollowkeep.session`'s spawns or in its play bounds. Chunk generation (`vortex_land --chunk-cost`, one
-thread, 32 x 32 columns round the sites' middle, 4 sites): 86 and 102 us per chunk against 84 and 100 us without them
-(2 runs), about 2 %; round the village (a well) 85 us, as before. The game logs `Structures: N sites (...) planned in T s`; `--structures-tour` lists each site with a
+**The first map (2026-11-30, m):** 132 sites (farmstead 3, burned row 1, tower stump 22, chime tower 1, waystone 5,
+hill tower 22, wall run 24, well 5, ruined hall 7, woodcutter camp 1, shepherd hut 21, stone ring 20). Chunk generation
+(`vortex_land --chunk-cost`, one thread, 32 x 32 columns round the sites' middle): 88 us per chunk against 91 us without
+them, the same in the noise. On 2026-11-27, with the 8 first types, a 64 m grid and 45 m apart: 97 sites, planned in
+0.015 s, none within 46 m of `hollowkeep.session`'s spawns or in its play bounds; 86 and 102 us per chunk against 84 and
+100 us without them (2 runs). The game logs `Structures: N sites (...) planned in T s`; `--structures-tour` lists each site with a
 camera pose, and `--camera structure:N` looks at site N. Tests: `LandStructures.*`.
+
+## Starter structures
+
+The owner (2026-11-30): "do structures for village and goblins dungeon in cave, fill starter region with structures".
+The goal: the starter region feels inhabited and worth exploring. A real village stands at the village point, goblins
+hold the cave, and more wayside structures fill the land between. Everything is a plan of the fort's records, planned
+with the wayside structures by `voxel::PlanLandStructures` and stamped per chunk by `StampFort` (land.md "Wayside
+structures"): no new stamper, no new wire value, the same determinism rules. The goblins are the owner's request; the
+setting has no lore for them yet (the owner's call). Each new structure has 0 defects on the structure bench on every
+preset at every turn and on its own place of the first map (`site:N`).
+
+**The kinds' groups** (`voxel::LandStructureGroupOf`): the wayside fill, the village, the dungeon. Only wayside kinds
+fill the roadside spots and the 50 m grid; the village and the dungeon are planned first, at their points.
+
+**Names and forms** follow setting.md 4.2: sacred buildings are the Ledgerwards' own (chime towers, waystones), with no
+real sacred forms. So the ruin is a hall, not a chapel; the ring of stones has no lintels; the village's shrine is its
+log chime tower (setting.md 5.1: "with a log chime tower").
+
+### The fill (`[land-7a]`)
+
+Four new wayside types (the table in "Wayside structures"): the ruined hall, the woodcutter camp, the shepherd hut and
+the stone ring. The ruined hall and the woodcutter camp join the roadside types. Placement, spacing and keep-outs are
+those of "Wayside structures". The structure bench gains the reach check (`unreachable`, "Structure bench") for the
+dungeon and runs every planned site on its place (`site:N`).
+
+### The village (`[land-7b]`)
+
+A planned settlement of 10-16 buildings along the roads round the village point (setting.md 5.1: farmsteads strung
+along the road, with a log chime tower):
+- **Houses** (`house`) in 3 sizes by hash: a small house (5 x 6 m, one stone storey), a middle house (6 x 8 m) and a large
+  house (7 x 10 m), both with a timber upper storey (wattle and daub over a timber sill on the stone walls) and a plank
+  floor between. A pitched roof (thatch, slate or tile) with stone gable ends. A door to the road, windows, and inside a
+  plank floor, a table with 2 stools, and a stone hearth with embers against the back wall.
+- **The longhouse** (`longhouse`, the inn): one hall of 7 x 16 m with 2 doors to the road, 2 hearths, a long table with
+  benches, and a sign on a post outside.
+- **The smithy** (`smithy`): stone back and side walls, the front open between 2 posts under the eave plate; a forge with
+  glowing coals and a brick chimney through the roof, an anvil on a block, a water trough.
+- **The chime tower** (the wayside `chime tower`, the village's shrine).
+- **The market** (`market`): a paved square of about 12 x 12 m with a well and 3 stalls (4 posts, eave plates, a gable
+  roof, a counter), crates and barrels.
+- **Gardens** (`garden`): a fenced plot with beds of plants, a gate gap and a scarecrow, beside a house.
+- **Gates** (`village gate`): where a road leaves the village, 2 gate posts beside the road with a lintel over it and a
+  palisade of sharpened logs either side along the village's edge.
+
+Every building faces its road and stands on a level pad: the floor is the lowest ground of its footprint, the pad
+and the room are cut down to it (a cut bank on the uphill side), and the walls reach 1.5 m under that floor. Doors are
+open (the wayside door rule: air through the wall and 1.5 m out) and the interiors walkable.
+
+**Placement** (deterministic from the map seed): the market first, at the open level spot nearest the village point;
+then lots along every road and trail that starts at the village, every 2 m from 10 m to 90 m out on both sides, the lot's
+front 3 m from the road's middle, turned to the nearest quarter turn that faces the road. The kinds come in a fixed
+order (longhouse, smithy, chime tower, then houses and gardens by hash) until 14 buildings stand. A lot keeps 2 m from
+every other lot, no road, trail or water under it or 1.5 m round it, and the relief of its body within its kind's range.
+Then a gate on each road where it first lies 6 m or more past the farthest building, its posts clear of the road.
+Wayside structures keep 38 m from every village site (the spacing of all sites).
+
+### The goblin dungeon (`[land-7c]`)
+
+Goblins hold the starter cave (`goblin dungeon`, one site with all its records). Its frame: the middle of the cave's
+chamber on the chamber's floor, its front (+u) the cave's direction into the hill turned to the nearest quarter turn.
+On a bench preset (no cave) the same rooms lie 6 m under the ground at the middle, reached by a ramp of 1 in 2.2 from
+the surface behind the guard room.
+- **The entrance**: a palisade of lashed logs across the cave's mouth with a gate gap, 2 totems (a log, bone-white
+  skulls of `bark_pale`, a torch) either side of the gap.
+- **The rooms**, each a carved room on a stone floor, joined by tunnels 2.5 m wide and 2.75 m high (a ramp where the
+  floors differ): the guard room (the chamber, 9 x 9 m: a table, stools, a weapon rack, standing torches); the store
+  (crates and barrels); the sleeping den (straw beds of `thatch`, a fire); the pit room (a pit 3 m wide and 6 m deep
+  across the room, a rope bridge of planks with rope rails over it, a scaffold down into it); the shaman room (a fire pit
+  of embers in a stone ring, a cauldron, a totem, bone piles); the boss hall (11 x 10 m, 5 m high: a dais and a stone
+  throne with a bone crown, torches, a gold hoard).
+- **Torches** are `torch` voxels (emissive, the material table's own): no new material.
+- Under ground a floor is a slab on the rock; where a room meets open air (a bench preset that falls away) its floor
+  reaches 1.5 m under the lowest ground of its footprint, so nothing floats.
+- **Reach**: the plan names the entrance (`walkFrom`, outside the palisade's gate) and the floor of every room
+  (`walkTargets`, the pit room's far side); the bench's reach check walks there at a 0.5 m step and 2 m of head room.
 
 ## Structure bench
 
@@ -519,14 +599,16 @@ land generator that stamps Hollowkeep), and each voxel keeps the record that wro
 | unsupported | `beam end`, `slab end`, `roof side` | The last 0.25 m of a solid Beam or a thin Box slab (1 m long or more) with no solid voxel of another record or the terrain under, over, beside or beyond it; a beam the plan means to hang free (`FortTrim_Free`: the walkway's decks, which fall when their struts are cut) is not asked. A Roof side with no solid voxel of another record within 2 voxels under its last 1.25 m. |
 | steps | `sill over floor`, `drop before opening`, `stair rise`, `walk joint` | The floor outside each face of an opening (the best of 3 columns across it, in the column next to the face and 0.5 m out: a ramp or a slope that starts at the face is climbed voxel by voxel) more than the character's step (0.35 m) under the sill, or none within 3 m. A spiral stair (Spiral records, the blocks' shafts) whose step tops on a circle 0.6 m round the newel rise more than a step between neighbouring columns. Two Wall runs whose walks differ by more than a step at their joint. |
 | misaligned | `twins differ`, `faces not flush`, `jambs`, `eaves off centre`, `walk joint` | Two boxes of one size, height range and line (two posts, two jambs, a wall's two faces) of different sizes in voxels; runs of boxes that butt end to end are left out. Two records meant to meet whose nominal faces lie in one plane but end on different voxel planes (a Box is floored to the grid, a Beam, a Block or a Roof is sampled at voxel centres: one voxel apart when the edge lies past the middle of a voxel). An axis-aligned opening whose air reaches a voxel or more farther on one side of its middle. An axis-aligned Roof not centred over what carries its eaves (its Block, or the records' voxels in the 2 m under them). Two Wall runs whose walks differ by a voxel or more, up to a step, at their joint. |
+| unreachable | `room`, `no start` | `[land-7a]`: only for a plan that names walk targets (`FortPlan::walkTargets`: the goblin dungeon's rooms). A walk from `FortPlan::walkFrom` over standing places (solid under, 2 m of air over: `BenchOptions::walkHead`) to the 4 neighbouring columns, at most 0.5 m up or down (`walkStep`, more than the character's 0.35 m step; a ramp of 0.125 m voxel rises is climbed one rise at a time), with the head room over the higher of the two places. A target is reached when the walk stands within 0.75 m across and a step in height of it; each one not reached is a defect (`no start`: no standing place within 1 m of `walkFrom`). |
 
 Each check has a unit test with a planted fault and the same plan without it (`Bench.*`).
 
 **The tool.** `vortex_land --bench <structure|all|quick> [--terrain T] [--seed N] [--rot R] [--map DIR]
 [--verbose] [--bench-dump FILE.csv] [--baseline FILE] [--write-baseline FILE] [--records] [--column x,z]` (docs/verify.md
-"vortex_land --bench"). `all` is every wayside type on every preset at 4 turns and Hollowkeep on its site, on `flat`,
-on `slope:20:south` and on the `mound` (676 runs); `quick` is every wayside type on `flat` and `slope:30:north` at turn 0
-and Hollowkeep on its site (17 runs; gate G24 compares them with `tools/bench-baseline.tsv` and fails only a count that
+"vortex_land --bench"). `all` is every structure type on every preset at 4 turns, Hollowkeep on its site, on `flat`,
+on `slope:20:south` and on the `mound`, and every site the map plans on its own place (`site:N`; 1144 runs on the first
+map); `--terrain presets` runs one type on every preset at 4 turns; `quick` is every structure type on `flat` and
+`slope:30:north` at turn 0 and Hollowkeep on its site (25 runs; gate G24 compares them with `tools/bench-baseline.tsv` and fails only a count that
 rises). In the game, `Shredborne --structure-bench <structure> [--terrain T] [--seed N] [--rot R]` builds only the
 field offline (no plaza, no Hollowkeep template, no world beyond the field), puts the player west of it and marks each
 defect with a HUD square in its check's colour, with a legend of the counts; headless with `--screenshot F.png` it
@@ -653,6 +735,10 @@ today's generator".
 | `[land-4]` | The starter region: the fine grid, strata cliffs, Hollowkeep's site template, points of interest, roads (L6-L8). **Built** ("The starter region as built") | the castle draft's heights hold on the site (done: `LandStarter.TheSiteKeepsTheCastleDraftsHeights`); roads reach every point (done: `LandStarter.EveryRoadReachesItsPointWithinTheGrade`); the owner walks it (owner check 27) |
 | `[land-5]` | In a session: the server and each client bake the map from their own files; the join compares the baked map hash (and names what differs); clients generate from their own bake; the bake's and the sampling's golden hashes join `buildHash`; the map id covers points.json. **Built** ("The map in a session") | a client with an edited map file is refused with the reason (done: UDP run and `LandSession.AClientWithOtherMapFilesOrNoneFails`); world hashes equal across clients (done: the drill, `hashes equal`); the bake time on the UHD 620 laptop (the owner, check 28); a restart with the same files gives the same world (the golden hashes) |
 | `[land-6]` | Nature: plants in strata, rocks, ground cover, cairns; foliage without collision. **Built** ("Nature") | the masks keep roads and the site clear (done: the shots); foliage has no collision (done: `TerrainColliders.FoliageHasNoCollision`); chunk cost under the built-in terrain's (done: 60 us against 200 us); the owner walks it (owner check 26) |
+
+| `[land-7a]` | Starter structures, the fill: 4 new wayside types (ruined hall, woodcutter camp, shepherd hut, stone ring), a denser fill (50 m grid, 38 m apart), the bench's reach check and `site:N`. **Built** ("Starter structures") | 0 defects on every preset at every turn and on every planned site (done: `--bench all`, 1109 runs); the reach check fires on its planted fault (done: `Bench.ReachFiresOnARoomBehindAWallAndPassesThroughADoor`); golden hashes (done: `LandStructures.WaysideFillGoldenHash`, `LandStructures.GoldenHash`); chunk cost (done: no change in the noise) |
+| `[land-7b]` | Starter structures, the village: houses in 3 sizes, the longhouse, the smithy, the chime tower, the market, gardens and gates along the roads round the village point ("The village") | 10-16 buildings off the roads on level pads; 0 defects on every preset and on the village's own sites; a golden hash; the game's start (G3) and the server preload (G12) no more than 10 % slower |
+| `[land-7c]` | Starter structures, the goblin dungeon in the cave ("The goblin dungeon") | every room reached from the entrance (the reach check); 0 defects on every preset and on its site; a golden hash; the stamping cost measured |
 
 The order relative to the ROADMAP (`[wg-W1]`, `[mag-1]`, the demo work) is the owner's call; `[land-1]` is a tool and
 touches no runtime code.

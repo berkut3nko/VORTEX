@@ -21,9 +21,9 @@ import vortex.core;
 namespace vortex::voxel {
 
     namespace {
-        constexpr float kCell = 64.0f;          // the placement grid
+        constexpr float kCell = 50.0f;          // the placement grid
         constexpr int kTries = 10;              // jittered tries per cell
-        constexpr float kSpacing = 45.0f;       // the least distance between two structures' middles
+        constexpr float kSpacing = 38.0f;       // the least distance between two structures' middles
         constexpr float kEdge = 24.0f;          // metres kept from the fine grid's border
         constexpr float kFoundation = 1.5f;
         constexpr float kPiece = 1.0f;          // a ruined wall's top changes every metre
@@ -67,6 +67,10 @@ namespace vortex::voxel {
             {4.0f, 8.5f, 3.25f, 8.25f, 1.5f, 5.0f, 12.0f, 1.0e9f, Facing::Downhill},// HillTower
             {3.5f, 9.0f, 1.0f, 8.0f, 0.0f, 3.0f, 10.0f, 1.0e9f, Facing::Downhill},  // WallRun (across the slope)
             {1.75f, 1.75f, 1.25f, 1.25f, 0.0f, 1.2f, 4.5f, 10.0f, Facing::Road},    // Well
+            {6.0f, 5.0f, 5.0f, 3.5f, 0.0f, 2.5f, 10.0f, 60.0f, Facing::Road},       // RuinedHall (its graves beside it)
+            {3.5f, 4.0f, 3.0f, 3.5f, 0.0f, 1.5f, 7.0f, 40.0f, Facing::Road},        // WoodcutterCamp
+            {3.5f, 7.75f, 3.0f, 7.25f, 0.0f, 2.0f, 15.0f, 1.0e9f, Facing::Hashed},  // ShepherdHut (the hut and its pen side by side)
+            {5.5f, 5.5f, 5.0f, 5.0f, 0.0f, 1.2f, 20.0f, 1.0e9f, Facing::Hashed},    // StoneRing
         }};
 
         /// Builds one structure's records in its own frame.
@@ -237,6 +241,10 @@ namespace vortex::voxel {
             void HillTower();
             void WallRun();
             void Well();
+            void RuinedHall();
+            void WoodcutterCamp();
+            void ShepherdHut();
+            void StoneRing();
             /// A rubble mound around (u, v): columns of about half a metre, each on its own ground and lower towards the
             /// edge, so the mound follows a slope; a block of `top` crowns the middle.
             void Mound(float u, float v, float halfU, float halfV, float height, uint8_t id, uint8_t top) {
@@ -311,6 +319,13 @@ namespace vortex::voxel {
             for (int p = 0; p < plots; ++p) doors[size_t(p)] = -B + plotW * float(p) + 1.0f + (plotW - 3.25f) * R(20u + uint32_t(p));
             const auto post = [&](float u, float v, float top, int k) {
                 if (top < std::max(floor, G(u, v)) + 0.8f * plotBase[size_t(plotOf(v))]) return;
+                // A post on the front or back wall keeps 0.25 m from the side and party walls' ends beside it: a slot of a
+                // voxel between them is no plan's.
+                if (std::abs(u) > A - t)
+                    for (int p = 0; p <= plots; ++p) {
+                        const float w = -B + plotW * float(p);
+                        if (v + 0.1875f > w - t - 0.25f && v - 0.1875f < w + t + 0.25f) return;
+                    }
                 const float h = 0.5f + 1.3f * R(40u + uint32_t(k));
                 Box(u - 0.1875f, v - 0.1875f, u + 0.1875f, v + 0.1875f, top, top + h, charred);
             };
@@ -570,6 +585,192 @@ namespace vortex::voxel {
             Box(-0.25f, -0.25f, 0.25f, 0.25f, T - 1.625f, T - 1.25f, m.planks);
         }
 
+        /// A roofless hall of the Unmaking (setting.md 5.1 "Ruin": stone ground floors without their upper storeys): its
+        /// long side along u, the door in the tall front gable (u = +A), ragged side and back walls, one back corner slumped
+        /// into a rubble mound outside, a granite tally block at the back, and 3 grave slabs beside it.
+        void Builder::RuinedHall() {
+            const float t = 0.75f, A = 4.5f + 0.5f * R(1), B = 3.0f;
+            float lo = 0.0f, hi = 0.0f;
+            Range(-A, -B - 1.5f, A + 1.0f, B + 1.5f, lo, hi);   // and 1 m in front: the sill is never over the ground at the door
+            m_Site.ground = lo;
+            const float bottom = lo - kFoundation, floor = lo;
+            const uint8_t ashlar = Or(m.ashlar, m.stone), granite = Or(m.granite, m.stoneDark);
+            Box(-A + t, -B + t, A - t, B - t, floor, hi + 12.0f, 0);
+            Box(-A + t, -B + t, A - t, B - t, floor - 0.5f, floor, Or(m.gravel, m.stone));
+            const float base = (hi - floor) + 3.5f + 2.0f * R(2);
+            const float side = R(3) < 0.5f ? -1.0f : 1.0f;   // the side whose back corner fell
+            const auto local = [&](float u, float v) { return std::max(floor, G(u, v)); };
+            // The front: a gable that rises to the middle, the door's pieces left out, a lintel over the door that rests on the
+            // pieces either side (each stands at least 2.8 m over the floor).
+            float doorLo = 1.0e30f, doorHi = -1.0e30f;
+            Ruin(A - t, -B, A, B, bottom, floor + 0.5f, ashlar, 0.0f, 0.0f, [&](float v, int k) {
+                if (std::abs(v) < 0.75f) {
+                    float p0 = 0.0f, p1 = 0.0f;
+                    PieceAt(-B, B, kPiece, k, p0, p1);
+                    doorLo = std::min(doorLo, p0);
+                    doorHi = std::max(doorHi, p1);
+                    return bottom;
+                }
+                return local(A, v) + base * (0.8f + 0.2f * R(100u + uint32_t(k))) + 2.5f * (1.0f - std::abs(v) / B);
+            });
+            Box(A - t, doorLo - 0.5f, A, doorHi + 0.5f, floor + 2.25f, floor + 2.75f, granite);
+            Door(A - 0.5f * t, 0.5f * (doorLo + doorHi), 0.5f * (doorHi - doorLo), 0.5f * t, floor, floor + 2.25f);
+            Ruin(-A, -B, -A + t, B, bottom, floor + 0.5f, ashlar, 0.0f, 0.0f, [&](float v, int k) {
+                const float slump = v * side > B - 2.5f ? 0.25f : 1.0f;
+                return local(-A, v) + base * slump * (0.5f + 0.4f * R(200u + uint32_t(k)));
+            });
+            for (const float s : {-1.0f, 1.0f}) {
+                const float v0 = s < 0.0f ? -B : B - t, v1 = s < 0.0f ? -B + t : B;
+                Ruin(-A + t, v0, A - t, v1, bottom, floor + 0.5f, ashlar, 0.0f, 0.0f, [&](float u, int k) {
+                    const float slump = s == side && u < -A + 2.5f ? 0.25f : 1.0f;
+                    return local(u, s * B) + base * slump * (0.4f + 0.5f * R(300u + uint32_t(k) + (s > 0.0f ? 50u : 0u)));
+                });
+            }
+            // The tally block against the back wall, its top slab, and the fallen corner's mound outside the back wall.
+            Box(-A + t, -1.0f, -A + t + 1.0f, 1.0f, floor, floor + 1.0f, granite);
+            Box(-A + t, -1.125f, -A + t + 1.25f, 1.125f, floor + 1.0f, floor + 1.25f, granite);
+            Mound(-A - 1.25f, side * (B - 1.25f), 1.0f, 1.25f, 0.6f, Or(m.rubbleCore, m.stone), ashlar);
+            // Grave slabs on the side away from the mound.
+            for (int g = 0; g < 3; ++g) {
+                const float u = -2.0f + 2.0f * float(g), v = -side * (B + 1.25f);
+                float a = 0.0f, b = 0.0f;
+                Range(u - 0.375f, v - 0.125f, u + 0.375f, v + 0.125f, a, b);
+                Box(u - 0.375f, v - 0.125f, u + 0.375f, v + 0.125f, a - 0.75f, b + 0.625f + 0.375f * R(400u + uint32_t(g)), granite);
+            }
+        }
+
+        /// A woodcutter's camp (setting.md 5.7, the timber highland): a gable-roofed shelter on 4 posts and 2 eave plates
+        /// at the back, a log pile, a chopping block with an axe, a fire ring and a felled trunk at the front.
+        void Builder::WoodcutterCamp() {
+            float lo = 0.0f, hi = 0.0f;
+            Range(-3.5f, -3.5f, 3.5f, 3.75f, lo, hi);
+            m_Site.ground = lo;
+            const float bottom = lo - kFoundation;
+            const float cu = -2.0f;
+            float sLo = 0.0f, sHi = 0.0f;
+            Range(cu - 1.5f, -1.75f, cu + 1.5f, 1.75f, sLo, sHi);
+            const float eave = sHi + 2.0f;
+            for (const float u : {cu - 1.25f, cu + 1.25f}) {
+                for (const float v : {-1.5f, 1.5f}) Box(u - 0.125f, v - 0.125f, u + 0.125f, v + 0.125f, bottom, eave, m.wood);
+                Box(u - 0.125f, -1.75f, u + 0.125f, 1.75f, eave, eave + 0.25f, m.wood);
+            }
+            Gable(cu, 0.0f, 1.625f, 1.75f, eave + 0.25f, 0.8f, R(1) < 0.5f ? Or(m.thatch, m.planks) : m.planks);
+            // A bedroll under the roof.
+            Box(cu - 0.75f, -1.0f, cu + 0.5f, 0.0f, sLo - 0.25f, sHi + 0.25f, Or(m.thatch, m.planks));
+            // The log pile: a stack on its own base, 3 logs on top.
+            {
+                float a = 0.0f, b = 0.0f;
+                Range(0.5f, -3.25f, 2.5f, -1.25f, a, b);
+                const float top = b + 0.75f;
+                Box(0.5f, -3.25f, 2.5f, -1.25f, bottom, top, m.wood);
+                for (int k = 0; k < 3; ++k) Box(0.5f + 0.75f * float(k), -3.25f, 1.0f + 0.75f * float(k), -1.25f, top, top + 0.5f, m.wood);
+            }
+            // The chopping block and the axe in it.
+            {
+                float a = 0.0f, b = 0.0f;
+                Range(2.5f, 0.75f, 3.25f, 1.5f, a, b);
+                const float top = b + 0.625f;
+                Box(2.5f, 0.75f, 3.25f, 1.5f, bottom, top, m.wood);
+                Box(2.75f, 1.0f, 2.875f, 1.25f, top, top + 0.125f, m.iron);
+            }
+            // The fire ring: a stone bed, 4 stones round the embers.
+            {
+                const float fu = 0.5f, fv = 2.0f;
+                float a = 0.0f, b = 0.0f;
+                Range(fu - 0.625f, fv - 0.625f, fu + 0.625f, fv + 0.625f, a, b);
+                const float bed = b;
+                Box(fu - 0.625f, fv - 0.625f, fu + 0.625f, fv + 0.625f, bottom, bed, m.stone);
+                Box(fu - 0.625f, fv - 0.625f, fu + 0.625f, fv - 0.375f, bed, bed + 0.375f, m.stone);
+                Box(fu - 0.625f, fv + 0.375f, fu + 0.625f, fv + 0.625f, bed, bed + 0.375f, m.stone);
+                Box(fu - 0.625f, fv - 0.375f, fu - 0.375f, fv + 0.375f, bed, bed + 0.375f, m.stone);
+                Box(fu + 0.375f, fv - 0.375f, fu + 0.625f, fv + 0.375f, bed, bed + 0.375f, m.stone);
+                Box(fu - 0.375f, fv - 0.375f, fu + 0.375f, fv + 0.375f, bed, bed + 0.125f, Or(m.torch, m.charredWood));
+            }
+            // A felled trunk lying along u.
+            {
+                float a = 0.0f, b = 0.0f;
+                Range(-3.0f, 3.25f, 3.0f, 3.5f, a, b);
+                Box(-3.0f, 3.125f, 3.0f, 3.625f, a - 0.25f, b + 0.375f, m.wood);
+            }
+        }
+
+        /// A shepherd's hut (setting.md 5.7): a stone hut with a thatched gable roof and a door to the front, its bed inside,
+        /// and a dry-stone sheep pen beside it with a gate in its front wall.
+        void Builder::ShepherdHut() {
+            float lo = 0.0f, hi = 0.0f;
+            Range(-3.0f, -4.75f, 3.0f, 7.25f, lo, hi);
+            m_Site.ground = lo;
+            const float bottom = lo - kFoundation;
+            const float A = 2.0f, B = 2.25f, cv = -2.5f, t = 0.5f;
+            float hLo = 0.0f, hHi = 0.0f;
+            Range(-A, cv - B, A + 1.0f, cv + B, hLo, hHi);   // and 1 m in front of the door
+            const float floor = hLo, eave = hHi + 2.25f;
+            Box(-A + t, cv - B + t, A - t, cv + B - t, floor, hHi + 10.0f, 0);
+            Box(-A + t, cv - B + t, A - t, cv + B - t, floor - 0.25f, floor, m.dirt);
+            Box(A - t, cv - B, A, cv + B, bottom, eave, m.stone);
+            Box(-A, cv - B, -A + t, cv + B, bottom, eave, m.stone);
+            Box(-A + t, cv - B, A - t, cv - B + t, bottom, eave, m.stone);
+            Box(-A + t, cv + B - t, A - t, cv + B, bottom, eave, m.stone);
+            Door(A - 0.5f * t, cv, 0.5f, 0.5f * t, floor, floor + 2.0f);
+            Gable(0.0f, cv, A + 0.375f, B, eave, 0.9f, R(1) < 0.7f ? Or(m.thatch, m.planks) : Or(m.slate, m.planks));
+            Box(-A + t, cv - B + t, -A + t + 0.75f, cv - B + t + 1.75f, floor, floor + 0.375f, Or(m.thatch, m.planks));
+            // The pen: dry-stone walls round [-3, 3] x [0.75, 7.25], each 1 m piece 0.875 m over its own ground; a 1.5 m gate
+            // in the front wall.
+            const float p0 = 0.75f, p1 = 7.25f, P = 3.0f, w = 0.5f;
+            const auto penTop = [&](float u0, float v0, float u1, float v1) {
+                float a = 0.0f, b = 0.0f;
+                Range(u0, v0, u1, v1, a, b);
+                return b + 0.875f;
+            };
+            const float gate = 0.5f * (p0 + p1);
+            Ruin(P - w, p0, P, p1, bottom, bottom, m.stone, 0.0f, 0.0f, [&](float v, int) {
+                return std::abs(v - gate) < 0.75f ? bottom : penTop(P - w, v - 0.5f, P, v + 0.5f);
+            });
+            Ruin(-P, p0, -P + w, p1, bottom, bottom, m.stone, 0.0f, 0.0f, [&](float v, int) { return penTop(-P, v - 0.5f, -P + w, v + 0.5f); });
+            for (const float v0 : {p0, p1 - w})
+                Ruin(-P + w, v0, P - w, v0 + w, bottom, bottom, m.stone, 0.0f, 0.0f, [&](float u, int) { return penTop(u - 0.5f, v0, u + 0.5f, v0 + w); });
+        }
+
+        /// A ring of Ledgerwards marker stones (setting.md 6.3: the order keeps the waystones of the ledger roads): 9 standing
+        /// granite stones on a 4.5 m circle round a tally slab and its cap; 2 of them fallen and lying outward. No lintels: a
+        /// plain ring, no real monument's form.
+        void Builder::StoneRing() {
+            float lo = 0.0f, hi = 0.0f;
+            Range(-5.5f, -5.5f, 5.5f, 5.5f, lo, hi);
+            m_Site.ground = lo;
+            const float bottom = lo - kFoundation;
+            const uint8_t granite = Or(m.granite, m.stoneDark);
+            const auto range = [&](float u0, float v0, float u1, float v1, float& a, float& b) { Range(u0, v0, u1, v1, a, b); };
+            {
+                float a = 0.0f, b = 0.0f;
+                range(-0.75f, -0.5f, 0.75f, 0.5f, a, b);
+                Box(-0.75f, -0.5f, 0.75f, 0.5f, bottom, b + 0.75f, granite);
+                Box(-0.875f, -0.625f, 0.875f, 0.625f, b + 0.75f, b + 1.0f, granite);
+            }
+            // The stones' places: 40 degrees apart on the circle (a literal cos / sin table: no libm), snapped to whole
+            // quarter metres, each square with its middle on a voxel plane.
+            static constexpr float kCos[9] = {1.0f, 0.76604444f, 0.17364818f, -0.5f, -0.93969262f, -0.93969262f, -0.5f, 0.17364818f, 0.76604444f};
+            static constexpr float kSin[9] = {0.0f, 0.64278761f, 0.98480775f, 0.8660254f, 0.34202014f, -0.34202014f, -0.8660254f, -0.98480775f, -0.64278761f};
+            const int fallenA = int(Hash32(m_Hash + 11u) % 9u), fallenB = (fallenA + 3 + int(Hash32(m_Hash + 12u) % 3u)) % 9;
+            for (int k = 0; k < 9; ++k) {
+                const float u = std::floor(4.5f * kCos[k] * 4.0f + 0.5f) * 0.25f, v = std::floor(4.5f * kSin[k] * 4.0f + 0.5f) * 0.25f;
+                if (k == fallenA || k == fallenB) {
+                    // Lying outward along the nearer axis, 2 m long, half sunk.
+                    const bool alongU = std::abs(kCos[k]) >= std::abs(kSin[k]);
+                    const float su = alongU ? (kCos[k] > 0.0f ? 1.0f : -1.0f) : 0.0f, sv = alongU ? 0.0f : (kSin[k] > 0.0f ? 1.0f : -1.0f);
+                    const float u0 = alongU ? (su > 0.0f ? u - 0.5f : u - 1.5f) : u - 0.375f, u1 = alongU ? (su > 0.0f ? u + 1.5f : u + 0.5f) : u + 0.375f;
+                    const float v0 = alongU ? v - 0.375f : (sv > 0.0f ? v - 0.5f : v - 1.5f), v1 = alongU ? v + 0.375f : (sv > 0.0f ? v + 1.5f : v + 0.5f);
+                    float a = 0.0f, b = 0.0f;
+                    range(u0, v0, u1, v1, a, b);
+                    Box(u0, v0, u1, v1, a - 0.25f, b + 0.5f, granite);
+                    continue;
+                }
+                float a = 0.0f, b = 0.0f;
+                range(u - 0.375f, v - 0.375f, u + 0.375f, v + 0.375f, a, b);
+                Box(u - 0.375f, v - 0.375f, u + 0.375f, v + 0.375f, bottom, b + 1.75f + 1.0f * R(600u + uint32_t(k)), granite);
+            }
+        }
+
         void Builder::Build(uint32_t hash) {
             m_Hash = hash;
             switch (m_Site.kind) {
@@ -581,6 +782,10 @@ namespace vortex::voxel {
             case LandStructureKind::HillTower: HillTower(); break;
             case LandStructureKind::WallRun: WallRun(); break;
             case LandStructureKind::Well: Well(); break;
+            case LandStructureKind::RuinedHall: RuinedHall(); break;
+            case LandStructureKind::WoodcutterCamp: WoodcutterCamp(); break;
+            case LandStructureKind::ShepherdHut: ShepherdHut(); break;
+            case LandStructureKind::StoneRing: StoneRing(); break;
             }
             const glm::vec2 lo = glm::vec2(float(m_Site.min.x), float(m_Site.min.z)) * vs - m_Site.at;
             const glm::vec2 hi = glm::vec2(float(m_Site.max.x), float(m_Site.max.z)) * vs - m_Site.at;
@@ -607,8 +812,17 @@ namespace vortex::voxel {
         case LandStructureKind::HillTower: return "hill tower";
         case LandStructureKind::WallRun: return "wall run";
         case LandStructureKind::Well: return "well";
+        case LandStructureKind::RuinedHall: return "ruined hall";
+        case LandStructureKind::WoodcutterCamp: return "woodcutter camp";
+        case LandStructureKind::ShepherdHut: return "shepherd hut";
+        case LandStructureKind::StoneRing: return "stone ring";
         }
         return "?";
+    }
+
+    LandStructureGroup LandStructureGroupOf(LandStructureKind kind) {
+        (void)kind;
+        return LandStructureGroup::Wayside;
     }
 
     LandStructureSite PlanLandStructureAt(const LandMap& map, const LandGeneratorSettings& land, LandStructureKind kind, glm::vec2 at, int turn,
@@ -760,7 +974,11 @@ namespace vortex::voxel {
         // types wants (setting.md 5.7: outposts mark the roads).
         constexpr uint32_t kRoadside = 1u << int(LandStructureKind::Farmstead) | 1u << int(LandStructureKind::BurnedRow) |
                                        1u << int(LandStructureKind::ChimeTower) | 1u << int(LandStructureKind::Waystone) |
-                                       1u << int(LandStructureKind::Well);
+                                       1u << int(LandStructureKind::Well) | 1u << int(LandStructureKind::RuinedHall) |
+                                       1u << int(LandStructureKind::WoodcutterCamp);
+        uint32_t wayside = 0;
+        for (int k = 0; k < kLandStructureKinds; ++k)
+            if (LandStructureGroupOf(LandStructureKind(k)) == LandStructureGroup::Wayside) wayside |= 1u << k;
         for (size_t n = 0; n < map.roads.size(); ++n) {
             const LandRoad& r = map.roads[n];
             for (size_t k = 30; k + 1 < r.x.size(); k += 30) {
@@ -780,7 +998,7 @@ namespace vortex::voxel {
             }
         }
 
-        // Then a jittered 64 m grid over the fine grid, a few tries a cell, any type.
+        // Then a jittered 50 m grid over the fine grid, a few tries a cell, any type.
         const int i0 = int(std::floor(fx0 / kCell)), i1 = int(std::floor(fx1 / kCell));
         const int j0 = int(std::floor(fz0 / kCell)), j1 = int(std::floor(fz1 / kCell));
         for (int j = j0; j <= j1; ++j)
@@ -790,7 +1008,7 @@ namespace vortex::voxel {
                     const uint32_t hk = Hash32(h + uint32_t(k) * 0x51ed27u);
                     const glm::vec2 c((float(i) + 0.15f + 0.7f * HashToFloat(Hash32(hk + 1u))) * kCell,
                                       (float(j) + 0.15f + 0.7f * HashToFloat(Hash32(hk + 2u))) * kCell);
-                    if (tryPlace(c, hk, 0xffu)) break;
+                    if (tryPlace(c, hk, wayside)) break;
                 }
             }
 

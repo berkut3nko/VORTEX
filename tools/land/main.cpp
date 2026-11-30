@@ -1,7 +1,7 @@
 // vortex_land: bakes the world map from the drawn map's files (engine/docs/design/land.md, [land-2]).
 //
 //   vortex_land --map DIR [--out DIR] [--twice] [--chunk-cost]
-//   vortex_land --bench STRUCTURE|all|quick [--terrain T] [--seed N] [--rot R] [--map DIR] [--verbose]
+//   vortex_land --bench STRUCTURE|all|quick [--terrain T|presets] [--seed N] [--rot R] [--map DIR] [--verbose]
 //               [--bench-dump FILE] [--baseline FILE] [--write-baseline FILE] [--records] [--column x,z]
 //   vortex_land --version
 //
@@ -18,7 +18,8 @@
 // Exit code 0 when the checks pass, 1 on a missing or bad input, 2 on a bad command line, 3 when a check fails.
 //
 // --bench runs the structure bench (engine/docs/design/land.md "Structure bench"; docs/verify.md "vortex_land --bench"):
-// one structure on one terrain, every wayside type on every preset and the fort (`all`), or verify's subset (`quick`);
+// one structure on one terrain, every structure type on every preset, the fort and every site the map plans (`all`), or
+// verify's subset (`quick`);
 // `Bench: <run>: N floating, ... (T s)` per run. --baseline fails (exit 3) when a count rises over the file's.
 
 #include <glm/glm.hpp>
@@ -88,6 +89,7 @@ namespace {
             fort.structure.fort = true;
             ParseBenchTerrain("site", fort.terrain, error);
             runs.push_back(fort);
+            // Every site the baked map plans, as it stands on its place (`all`; the caller adds them once the map is baked).
             if (all)
                 for (const char* t : {"flat", "slope:20:south", "mound"}) {
                     ParseBenchTerrain(t, fort.terrain, error);
@@ -100,7 +102,17 @@ namespace {
         if (!ParseBenchStructure(what, run.structure, error)) return false;
         run.structure.seed = seed;
         run.structure.turn = rot;
-        if (!ParseBenchTerrain(args.GetString("--terrain", run.structure.fort ? "site" : "flat"), run.terrain, error)) return false;
+        if (args.GetString("--terrain", "") == "presets") {
+            // One structure type on every preset at every turn (what `all` runs for each type).
+            for (const BenchTerrain& t : BenchPresetTerrains())
+                for (int r = 0; r < 4; ++r) {
+                    run.structure.turn = r;
+                    run.terrain = t;
+                    runs.push_back(run);
+                }
+            return true;
+        }
+        if (!ParseBenchTerrain(args.GetString("--terrain", BenchDefaultTerrain(run.structure)), run.terrain, error)) return false;
         runs.push_back(run);
         return true;
     }
@@ -119,7 +131,7 @@ namespace {
         // The baked map: for the fort (its site's radii) and the world terrains.
         bool needMap = false;
         for (const BenchRun& r : runs)
-            needMap = needMap || r.structure.fort || r.terrain.ground == BenchGround::Site || r.terrain.ground == BenchGround::World;
+            needMap = needMap || r.structure.fort || r.structure.site >= 0 || r.terrain.ground == BenchGround::Site || r.terrain.ground == BenchGround::World;
         if (needMap) {
             const std::string dir = args.GetString("--map", "assets/world");
             LandSource source;
@@ -131,8 +143,22 @@ namespace {
             options.world = std::make_shared<const LandMap>(BakeLand(source));
             Log::Info("Bench: world map {} baked in {:.2f} s (not in the runs' times)", dir,
                       std::chrono::duration<double>(std::chrono::steady_clock::now() - bakeStart).count());
+            if (args.GetString("--bench", "") == "all") {
+                MaterialLibrary library;
+                LandGeneratorSettings land;
+                land.voxelSize = options.voxelSize;
+                land.materials = RegisterDefaultWorldMaterials(library);
+                land.origin = LandWorldOrigin(*options.world);
+                const size_t sites = PlanLandStructures(*options.world, land).sites.size();
+                for (size_t n = 0; n < sites; ++n) {
+                    BenchRun run;
+                    run.structure.site = int(n);
+                    ParseBenchTerrain("site", run.terrain, error);
+                    runs.push_back(run);
+                }
+            }
         }
-        // The baseline: one line per run, "name<TAB>floating seams buried unsupported steps misaligned".
+        // The baseline: one line per run, "name<TAB>floating seams buried unsupported steps misaligned unreachable".
         std::map<std::string, std::array<uint32_t, kBenchChecks>> baseline;
         const std::optional<std::string> baselinePath = args.Get("--baseline");
         if (baselinePath) {
