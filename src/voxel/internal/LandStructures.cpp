@@ -186,6 +186,19 @@ namespace vortex::voxel {
             }
 
             void Build(uint32_t hash);
+            /// A door the plan means to leave open (the structure bench checks it): its middle at (u, v), its width along v
+            /// (the front's walls run along v), `depth` through the wall along u.
+            void Door(float u, float v, float half, float depth, float sill, float head) {
+                FortOpening o;
+                o.at = W(u, v);
+                o.across = Turned(m_Site.turn, {0.0f, 1.0f});
+                o.half = half;
+                o.depth = depth;
+                o.sill = sill;
+                o.head = head;
+                o.record = int(m_Site.plan.records.size()) - 1;
+                m_Site.plan.openings.push_back(o);
+            }
 
         private:
             void Add(const FortRecord& r) {
@@ -297,6 +310,7 @@ namespace vortex::voxel {
                     return top;
                 });
             }
+            for (int p = 0; p < plots; ++p) Door(A - 0.5f * t, doors[size_t(p)] + 0.625f, 0.625f, 0.5f * t, floor, floor + 2.25f);
             // The chimney stack of the first plot: chimneys outlast the fire.
             const float cv = -B + 0.5f * plotW;
             Box(-A, cv - 0.625f, -A + 1.125f, cv + 0.625f, bottom, floor + base + 1.5f, m.stone);
@@ -336,6 +350,7 @@ namespace vortex::voxel {
                 return top(k, 100);
             });
             Box(S - t, doorLo - 0.5f, S, doorHi + 0.5f, floor + 2.25f, floor + 0.7f * base, ashlar);
+            Door(S - 0.5f * t, 0.5f * (doorLo + doorHi), 0.5f * (doorHi - doorLo), 0.5f * t, floor, floor + 2.25f);
             Ruin(-S, -S, -S + t, S, bottom, floor + 1.0f, ashlar, 0.0f, 0.0f, [&](float, int k) { return top(k, 200); });
             Ruin(-S + t, -S, S - t, -S + t, bottom, floor + 1.0f, ashlar, 0.0f, 0.0f, [&](float, int k) { return top(k, 300); });
             Ruin(-S + t, S - t, S - t, S, bottom, floor + 1.0f, ashlar, 0.0f, 0.0f, [&](float, int k) { return top(k, 400); });
@@ -551,6 +566,16 @@ namespace vortex::voxel {
         return "?";
     }
 
+    LandStructureSite PlanLandStructureAt(const LandMap& map, const LandGeneratorSettings& land, LandStructureKind kind, glm::vec2 at, int turn,
+                                          uint32_t hash) {
+        LandStructureSite site;
+        site.kind = kind;
+        site.at = at;
+        site.turn = turn & 3;
+        Builder(map, land, site).Build(hash);
+        return site;
+    }
+
     LandStructures PlanLandStructures(const LandMap& map, const LandGeneratorSettings& land) {
         LandStructures out;
         const LandFine& fine = map.fine;
@@ -679,12 +704,7 @@ namespace vortex::voxel {
                     turn = std::abs(e - w) >= std::abs(so - no) ? (e < w ? 0 : 2) : (so < no ? 1 : 3);
                 }
                 if (!fits(kind, c, turn, roadDistance)) continue;
-                LandStructureSite site;
-                site.kind = kind;
-                site.at = c;
-                site.turn = turn;
-                Builder(map, land, site).Build(hk);
-                out.sites.push_back(std::move(site));
+                out.sites.push_back(PlanLandStructureAt(map, land, kind, c, turn, hk));
                 ++placed[size_t(t)];
                 return true;
             }

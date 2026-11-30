@@ -476,6 +476,55 @@ thread, 32 x 32 columns round the sites' middle, 4 sites): 86 and 102 us per chu
 (2 runs), about 2 %; round the village (a well) 85 us, as before. The game logs `Structures: N sites (...) planned in T s`; `--structures-tour` lists each site with a
 camera pose, and `--camera structure:N` looks at site N. Tests: `LandStructures.*`.
 
+## Structure bench
+
+A fast field for one structure on one terrain, so a fault in a plan shows in one short run instead of a walk round the
+starter region. `voxel::RunStructureBench` (`engine/src/voxel/StructureBench.cppm`, `internal/StructureBench.cpp`) is
+GPU-free and reads the plans only: the golden hashes do not change.
+
+**What it builds.** A structure: Hollowkeep (`fort`), the records of one of its parts (`fort:<part>`, the plan's
+sections: `ditch`, `bridge`, `curtain`, `inner-wall`, `towers`, `gate-towers`, `gatehouse`, `culvert`, `lean-tos`,
+`walkway`, `keep`, `scaffolds`, `rooms`; `voxel::FortPart`, not in `FortPlanHash`), or one wayside type with a seed and a
+quarter turn (`voxel::PlanLandStructureAt`, the function `PlanLandStructures` places each site with). A terrain: a
+synthetic preset or a place of the baked map. A preset is a land map of level coarse cells with the shape in the fine
+grid (1 m cells, no detail noise, no water): `flat`, `slope:D:dir` (D degrees, rising towards `north`, `east`,
+`south` or `west`), `ridge` and `valley` (6 m along x, sides of 30 degrees), `step[:dir]` (2 m), `mound` (6 m high,
+14 m round). `site` is Hollowkeep's own site; `world:x,z` is the baked map at world metres (x, z). The fort on a preset
+keeps the baked site's radii and gate.
+
+**How it stamps.** Only the chunks of the records' bounds and a margin (4 m; the game's 12 m) are made, on worker
+threads: the land generator's ground and cover with no plants (`trees` off), then `StampFort` once per record, in plan
+order, into a chunk of unwritten voxels, on the ground heights the generator passes. StampFort writes and never
+reads, so the field is the generator's own output (`Bench.FieldEqualsTheLandGenerator` compares every voxel with the
+land generator that stamps Hollowkeep), and each voxel keeps the record that wrote it last.
+
+**The checks.** Each defect has a check, a rule, world metres, a count and the records involved.
+
+| Check | Rule | How it decides |
+|---|---|---|
+| floating | `floating` | The cell graph of each chunk (`BuildChunkGraph`, the island search's nodes) joined over its links and the chunk faces; what reaches the field's bottom or sides stands on the ground. A component that does not and holds a record's voxels is one defect (its voxels). |
+| seams | `gap`, `near miss`, `overlap`, `beam end`, `wall joint`, `wall to tower`, `roof on block` | Records meant to meet, from the plan's data: two boxes (a Box, a level axis-aligned Beam) whose nominal volumes touch or overlap by a voxel or more; two boxes the plan puts at most a voxel apart side by side (`near miss`); a beam whose end lies in a box; two Wall runs that share an end; a Wall run that ends at a Block's middle; a Roof over the Block it shares its middle with. A seam is a pair with no shared voxel face and air in the box between what each owns. `overlap`: two boxes that only touch in the plan, but one wrote another id over the other's voxels. |
+| buried | `opening blocked`, `ground before opening`, `opening faces solid`, `floor under ground`, `top under ground` | Openings are the doors a plan names (`FortPlan::openings`: the wayside doors) and the blocks' doors (each tower's back door and its 2 doors onto the walks, the keep's front door, by StampFort's own test). Blocked: solid voxels inside. Ground before: terrain in the voxel layer outside a face. Faces solid: solid over a step's height 0.5 m out, all across. A record's top voxel with terrain on it: `floor` for a thin slab, else `top`; a buried column within 1.5 m of one where the record stands out of the ground is a batter's or a skirt's toe and does not count. |
+| unsupported | `beam end`, `slab end`, `roof side` | The last 0.25 m of a solid Beam or a thin Box slab (1 m long or more) with no solid voxel of another record or the terrain under, over, beside or beyond it. A Roof side with no solid voxel of another record within 2 voxels under its last 1.25 m. |
+| steps | `sill over floor`, `drop before opening`, `stair rise`, `walk joint` | The floor 0.5 m out from each face of an opening (the best of 3 columns) more than the character's step (0.35 m) under the sill, or none within 3 m. A spiral stair (Spiral records, the blocks' shafts) whose step tops on a circle 0.6 m round the newel rise more than a step between neighbouring columns. Two Wall runs whose walks differ by more than a step at their joint. |
+| misaligned | `twins differ`, `faces not flush`, `jambs`, `eaves off centre`, `walk joint` | Two boxes of one size, height range and line (two posts, two jambs, a wall's two faces) of different sizes in voxels; runs of boxes that butt end to end are left out. Two records meant to meet whose nominal faces lie in one plane but end on different voxel planes (a Box is floored to the grid, a Beam, a Block or a Roof is sampled at voxel centres: one voxel apart when the edge lies past the middle of a voxel). An axis-aligned opening whose air reaches a voxel or more farther on one side of its middle. An axis-aligned Roof not centred over what carries its eaves (its Block, or the records' voxels in the 2 m under them). Two Wall runs whose walks differ by a voxel or more, up to a step, at their joint. |
+
+Each check has a unit test with a planted fault and the same plan without it (`Bench.*`).
+
+**The tool.** `vortex_land --bench <structure|all|quick> [--terrain T] [--seed N] [--rot R] [--voxel-size S] [--map DIR]
+[--verbose] [--bench-dump FILE.csv] [--baseline FILE] [--write-baseline FILE] [--records] [--column x,z]` (docs/verify.md
+"vortex_land --bench"). `all` is every wayside type on every preset at 4 turns and Hollowkeep on its site, on `flat`,
+on `slope:20:south` and on the `mound` (676 runs); `quick` is every wayside type on `flat` and `slope:30:north` at turn 0
+and Hollowkeep on its site (17 runs; gate G24 compares them with `tools/bench-baseline.tsv` and fails only a count that
+rises). In the game, `Shredborne --structure-bench <structure> [--terrain T] [--seed N] [--rot R]` builds only the
+field offline (no plaza, no Hollowkeep template, no world beyond the field), puts the player west of it and marks each
+defect with a HUD square in its check's colour, with a legend of the counts; headless with `--screenshot F.png` it
+writes `F-N.png`, `F-E.png`, `F-S.png`, `F-W.png` (45 degrees down) and `F-top.png`.
+
+**Measured (2026-11-30, the owner's PC, 0.125 m, m):** one wayside structure on one terrain 0.01-0.02 s; Hollowkeep on
+its site 0.38 s (fort on a preset 0.30-0.36 s); `--bench all` 8.6 s of runs; the world map's bake (3.6 s) is once per
+process and not in these times.
+
 ## Points of interest and roads
 
 - **Scores** (graded, research notes 4.5): castle site (spur or ridge end, height above the valley, neck width, cliffs,

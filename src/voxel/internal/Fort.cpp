@@ -189,6 +189,13 @@ namespace vortex::voxel {
             plan.records.push_back(r);
         };
 
+        // Each section's records take its part (the structure bench groups by it).
+        size_t marked = 0;
+        const auto mark = [&](FortPart part) {
+            for (size_t i = marked; i < plan.records.size(); ++i) plan.records[i].part = part;
+            marked = plan.records.size();
+        };
+
         // 1. The ditch across the neck (land.md "Hollowkeep's greybox").
         {
             FortRecord r;
@@ -207,6 +214,8 @@ namespace vortex::voxel {
             setBounds(r, lo, hi, r.lo - 0.5f, gHi + kClearOverGround + 1.0f);
             plan.records.push_back(r);
         }
+
+        mark(FortPart::Ditch);
 
         // 2. The bridge: level with the gate from 3 m out to 1 m past the ditch, open to the sky, on two trestles.
         {
@@ -234,6 +243,7 @@ namespace vortex::voxel {
             }
         }
 
+        mark(FortPart::Bridge);
         // 3. The curtain and the inner wall: one Wall record per run between two site directions, walks stepping with
         // each run's highest ground, gaps at the gatehouse and the inner gate.
         // Every run's walk is at least its own highest ground plus the walk height; where two runs meet, both take the
@@ -322,7 +332,9 @@ namespace vortex::voxel {
             }
         };
         walls(site.curtain, 1.25f, kCurtainWalk, gatePoint, 7.5f);
+        mark(FortPart::Curtain);
         walls(site.inner, 1.0f, kInnerWalk, plan.innerGate, 1.6f);
+        mark(FortPart::InnerWall);
         // Hoardings on the 4 curtain runs by the gate (fortress.md "Walls"): their bounds rise to the gallery's roof.
         for (int k = site.gate - 2; k <= site.gate + 1; ++k) {
             const int i = curtainRecord[size_t(((k % kSiteDirections) + kSiteDirections) % kSiteDirections)];
@@ -441,6 +453,7 @@ namespace vortex::voxel {
                 roof(FortRoof::Cone, FortBlock::Tower, c, out, 3.75f, 0.0f, towerTop + kParapet + kMerlon, 2.0f, m.slate);
             }
         }
+        mark(FortPart::Towers);
         for (const float side : {-1.0f, 1.0f}) {
             const glm::vec2 c = gatePoint + across * (10.0f * side) + axis * 1.0f;
             float gLo = 0.0f, gHi = 0.0f;
@@ -450,6 +463,8 @@ namespace vortex::voxel {
             const float top = plan.records.back().hi;
             roof(FortRoof::Cone, FortBlock::GateTower, c, axis, 4.0f, 0.0f, top + kParapet + kMerlon, 2.0f, m.slate);
         }
+
+        mark(FortPart::GateTowers);
 
         // 5. The gatehouse on its pad: a battered granite base, ashlar above, the passage, the timber upper room (N3),
         // the portcullis slot, a crenellated top.
@@ -530,6 +545,8 @@ namespace vortex::voxel {
             // The murder holes, after the upper room's floor.
             for (const float at : {-2.5f, -1.0f, 0.5f}) column(gatePoint + axis * at, 0.25f, gateGround + 4.0f, gateGround + 5.0f, 0);
         }
+
+        mark(FortPart::Gatehouse);
 
         // 6. The low route (fortress.md L1): a culvert through a curtain run with no tower at either end, at least 5
         // directions from the gate, preferring runs with 9 m or more to the inner wall and the most ground over its room.
@@ -640,6 +657,8 @@ namespace vortex::voxel {
             plan.records.push_back(r);
         };
 
+        mark(FortPart::Culvert);
+
         // 7. The bailey's lean-to buildings (fortress.md "Lean-to buildings"): against the curtain's inner face on the
         // runs 3-9 directions from the gate (not the culvert's run), clear of a tower's skirt; as deep as the outer
         // bailey allows with a 1 m lane left before the inner wall's batter; the roof 1 in 2 from 1.75 m under the walk
@@ -718,6 +737,8 @@ namespace vortex::voxel {
             }
         }
 
+        mark(FortPart::LeanTos);
+
         // 8. The walkway (fortress.md "Collapse-to-ramp set pieces"): a timber bridge 1.5 m wide from the wall walks'
         // landing in a flank tower, out of its back door, up at most 1 in 1 to the inner wall's walk (higher than the
         // curtain's). Clear of both ends and carried only by 2 struts under its beams: cut them and the deck falls free,
@@ -786,6 +807,8 @@ namespace vortex::voxel {
             }
         }
 
+        mark(FortPart::Walkway);
+
         // 9. The keep on its pad: 16 x 16 m, 22 m high, its door towards the gate.
         block(FortBlock::Keep, keep, axis, 8.0f, site.keepGround, site.keepGround + 22.0f);
         plan.records.back().trim = FortTrim_Machicolations;
@@ -802,6 +825,8 @@ namespace vortex::voxel {
             column(flue, 0.5f, top - 0.5f, top + 6.5f, m.brick);
             column(flue, 0.25f, top + 3.0f, top + 6.5f, 0);
         }
+
+        mark(FortPart::Keep);
 
         // 10. Construction scaffolding (fortress.md "Construction scaffolding, walkways and cranes"): putlog scaffolds,
         // standing 1.25 m off the face (clear of the batter), decks 2.25 m deep every 2.5 m (2 m clear under the next
@@ -884,6 +909,8 @@ namespace vortex::voxel {
             const glm::vec2 side(-axis.y, axis.x), face = keep + axis * 8.0f;
             scaffold(face - side * 5.25f, face + side * 5.25f, axis, site.keepGround + 18.0f, site.keepGround, 2);
         }
+
+        mark(FortPart::Scaffolds);
 
         // 11. Room kits, lights and props (fortress.md "Vignettes and room kits", "Movable props"): furniture as stamped
         // voxels, each light's flame in its own voxel (worldgen.md C8), and the spots where the template drops the movable
@@ -1161,7 +1188,28 @@ namespace vortex::voxel {
             }
         }
 
+        mark(FortPart::Rooms);
         return plan;
+    }
+
+    const char* FortPartName(FortPart part) {
+        switch (part) {
+        case FortPart::None: return "none";
+        case FortPart::Ditch: return "ditch";
+        case FortPart::Bridge: return "bridge";
+        case FortPart::Curtain: return "curtain";
+        case FortPart::InnerWall: return "inner-wall";
+        case FortPart::Towers: return "towers";
+        case FortPart::GateTowers: return "gate-towers";
+        case FortPart::Gatehouse: return "gatehouse";
+        case FortPart::Culvert: return "culvert";
+        case FortPart::LeanTos: return "lean-tos";
+        case FortPart::Walkway: return "walkway";
+        case FortPart::Keep: return "keep";
+        case FortPart::Scaffolds: return "scaffolds";
+        case FortPart::Rooms: return "rooms";
+        }
+        return "?";
     }
 
     uint64_t FortPlanHash(const FortPlan& plan) {

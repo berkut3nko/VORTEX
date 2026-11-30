@@ -62,6 +62,12 @@ export namespace vortex::voxel {
      */
     LandStructures PlanLandStructures(const LandMap& map, const LandGeneratorSettings& land);
 
+    /// @brief Plans one structure of `kind` at world metres `at` on the map's ground, its front turned `turn` quarter turns,
+    /// its hashed choices taken from `hash` (PlanLandStructures places each site with it; the structure bench calls it
+    /// directly).
+    LandStructureSite PlanLandStructureAt(const LandMap& map, const LandGeneratorSettings& land, LandStructureKind kind, glm::vec2 at, int turn,
+                                          uint32_t hash);
+
     /// @brief A hash of every site and record (the kinds, the places, every record field's bits).
     uint64_t LandStructuresHash(const LandStructures& structures);
 

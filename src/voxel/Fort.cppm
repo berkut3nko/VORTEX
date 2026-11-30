@@ -55,8 +55,19 @@ export namespace vortex::voxel {
         GateTower = 2,   ///< a round-fronted gate tower: as a flank tower, facing along the gate's axis
     };
 
+    /// @brief The part of the castle a record belongs to (the plan's sections; the structure bench groups and filters by
+    /// it). Not in FortPlanHash: it changes no voxel.
+    enum class FortPart : uint8_t {
+        None = 0, Ditch, Bridge, Curtain, InnerWall, Towers, GateTowers, Gatehouse, Culvert, LeanTos, Walkway, Keep, Scaffolds, Rooms,
+    };
+    inline constexpr int kFortParts = 14;
+
+    /// @brief The name of a part in logs and on the bench's command line ("curtain", "gate-towers", ...; "none").
+    const char* FortPartName(FortPart part);
+
     /// @brief One record of the plan. All lengths are world metres; `min` / `max` bound the voxels it writes.
     struct FortRecord {
+        FortPart part = FortPart::None;
         FortShape shape = FortShape::Box;
         FortBlock block = FortBlock::Tower;
         uint8_t id = 0;              ///< Box: the material (0 is air)
@@ -108,6 +119,18 @@ export namespace vortex::voxel {
         float radius = 6.0f;
     };
 
+    /// @brief A walk-through opening a plan means to leave clear (a door), for the structure bench's checks. Not in
+    /// FortPlanHash: it changes no voxel.
+    struct FortOpening {
+        glm::vec2 at{0.0f};          ///< world metres of its middle, halfway through the wall
+        glm::vec2 across{1.0f, 0.0f};   ///< unit vector along its width; the way through is (across.y, -across.x)
+        float half = 0.5f;           ///< half its width
+        float depth = 0.5f;          ///< half its depth through the wall
+        float sill = 0.0f;           ///< its floor and its head, metres
+        float head = 2.25f;
+        int record = -1;             ///< the record that makes it, or -1
+    };
+
     /// @brief The castle's plan: its records in stamp order and what the template needs (the gate, the keep).
     struct FortPlan {
         bool placed = false;
@@ -131,6 +154,7 @@ export namespace vortex::voxel {
         glm::vec3 guardLever{0.0f};          ///< the guardroom's floor where the portcullis lever stands (its middle)
         std::vector<FortLight> lights;       ///< torches, braziers and hearths
         std::vector<FortPropSpot> props;     ///< the movable props, at most 40
+        std::vector<FortOpening> openings;   ///< doors the plan names (the wayside structures'; the bench adds the blocks')
     };
 
     /// @brief Plans the castle on the map's site (none when the bake placed no site).

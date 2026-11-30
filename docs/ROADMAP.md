@@ -14,6 +14,15 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **Structure bench: built, not reviewed** (2026-11-30; [design/land.md](design/land.md) "Structure bench"). One
+  structure (Hollowkeep, one of its parts, or one wayside type with a seed and a quarter turn) on one terrain (21
+  synthetic presets, Hollowkeep's site or a place of the baked map), only the chunks round it, stamped record by record
+  through `StampFort` (the field equals the land generator's, `Bench.FieldEqualsTheLandGenerator`). Six checks with
+  coordinates: floating (the cell graph), seams, buried and cut, unsupported, steps, misaligned. `vortex_land --bench`
+  (one run 0.01-0.02 s, Hollowkeep 0.3-0.4 s, `all` 676 runs in 8.6 s, m); `Shredborne --structure-bench` marks the
+  defects on the HUD and writes 5 views headless. Gate G24 (quick) fails only a count over `tools/bench-baseline.tsv`.
+  The defects it finds today are the owner's list to fix, not fixed here. Not run: `verify.sh full --ci`, the soak; the
+  windowed fly-round (owner check).
 - **Status HUD and Firestorm Sweep's rework: built, not reviewed** (2026-11-27; [design/magic.md](design/magic.md)
   "Input and HUD", spell 8). The own statuses show as a row over the health bar (the same place in a sandbox and
   offline: `ROOTED 0.8`, `PINNED`, `CHILLED`, `LIFTED`, `LEAPING`, `BURNING 2.4`, `FREE` or `FRESH` with their seconds)
@@ -454,7 +463,7 @@ never been measured.
 
 ## State
 
-Tests: **1210** in ctest: 1202 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1220** in ctest: 1212 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

@@ -1,0 +1,323 @@
+// The structure bench (docs/design/land.md "Structure bench"): its field is the land generator's own output, and each
+// check fires on a planted fault and stays quiet on the same plan without it.
+
+#include <gtest/gtest.h>
+
+#include <glm/glm.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
+
+import vortex.voxel;
+
+using namespace vortex::voxel;
+
+namespace {
+    constexpr float kVs = kDefaultVoxelSize;
+    constexpr float M = kBenchMiddle;
+    constexpr float G = kBenchGround;
+
+    const WorldMaterials& Ids() {
+        static const WorldMaterials ids = [] {
+            MaterialLibrary library;
+            return RegisterDefaultWorldMaterials(library);
+        }();
+        return ids;
+    }
+
+    int V(float metres) { return int(std::floor(metres / kVs)); }
+
+    /// A Box record as the wayside builder makes one (world metres).
+    FortRecord Box(glm::vec3 lo, glm::vec3 hi, uint8_t id) {
+        FortRecord r;
+        r.shape = FortShape::Box;
+        r.id = id;
+        r.a = {lo.x, lo.z};
+        r.b = {hi.x, hi.z};
+        r.lo = lo.y;
+        r.hi = hi.y;
+        r.min = glm::ivec3(V(lo.x), V(lo.y), V(lo.z));
+        r.max = glm::max(glm::ivec3(V(hi.x), V(hi.y), V(hi.z)), r.min + 1);
+        return r;
+    }
+
+    /// A level Beam record from a to b, `half` either side.
+    FortRecord Beam(glm::vec2 a, glm::vec2 b, float half, float y0, float y1, uint8_t id) {
+        FortRecord r;
+        r.shape = FortShape::Beam;
+        r.a = a;
+        r.b = b;
+        r.half = half;
+        r.lo = y0;
+        r.hi = y1;
+        r.id = id;
+        const glm::vec2 lo = glm::min(a, b) - half - kVs, hi = glm::max(a, b) + half + kVs;
+        r.min = glm::ivec3(V(lo.x), V(y0), V(lo.y));
+        r.max = glm::ivec3(V(hi.x) + 1, V(y1) + 1, V(hi.y) + 1);
+        return r;
+    }
+
+    BenchResult RunBench(std::vector<FortRecord> records, std::vector<FortOpening> openings = {}) {
+        auto plan = std::make_shared<FortPlan>();
+        plan->records = std::move(records);
+        plan->openings = std::move(openings);
+        plan->keep = {M, M};
+        BenchStructure s;
+        s.custom = plan;
+        BenchOptions options;
+        options.threads = 2;
+        BenchResult r = RunStructureBench(s, BenchTerrain{}, options);
+        EXPECT_EQ(r.error, "");
+        return r;
+    }
+
+    uint32_t Count(const BenchResult& r, BenchCheck check) { return r.counts[size_t(check)]; }
+
+    bool Has(const BenchResult& r, BenchCheck check, const std::string& what) {
+        return std::any_of(r.defects.begin(), r.defects.end(), [&](const BenchDefect& d) { return d.check == check && d.what == what; });
+    }
+
+    std::string Lines(const BenchResult& r) {
+        std::string s = BenchSummary(r);
+        for (const BenchDefect& d : r.defects) s += "\n" + BenchDefectLine(r, d);
+        return s;
+    }
+
+    /// The fort tests' map in small: a plain with a knoll (the site) and the sea to the south.
+    LandSource Knoll() {
+        LandSource s;
+        s.width = 200;
+        s.height = 160;
+        s.metresPerPixel = 5.0f;
+        s.heights.resize(size_t(200) * 160);
+        s.biomes.resize(s.heights.size());
+        s.regions.resize(s.heights.size());
+        for (int z = 0; z < 160; ++z)
+            for (int x = 0; x < 200; ++x) {
+                const size_t i = size_t(z) * 200 + size_t(x);
+                if (z >= 140) {
+                    s.heights[i] = -6.0f;
+                    s.biomes[i] = uint8_t(LandBiome::Sea);
+                    continue;
+                }
+                if (x < 70) {
+                    s.heights[i] = 20.0f + float(std::min(70 - x, 30)) * 3.0f;
+                    s.biomes[i] = uint8_t(LandBiome::Mountain);
+                    s.regions[i] = 6;
+                    continue;
+                }
+                s.heights[i] = 3.0f + float(x - 70) * 0.02f + float(140 - z) * 0.03f;
+                s.biomes[i] = uint8_t(LandBiome::Grassland);
+                s.regions[i] = 2;
+                const float dx = float(x - 110), dz = float(z - 60);
+                const float d = std::sqrt(dx * dx + dz * dz);
+                if (d < 18.0f) {
+                    s.heights[i] += 32.0f * (1.0f - d / 18.0f) - (dz > 0.0f ? dz * 0.2f : 0.0f);
+                    s.biomes[i] = uint8_t(LandBiome::Mountain);
+                    s.regions[i] = 6;
+                }
+            }
+        s.starterRegion = 2;
+        return s;
+    }
+}
+
+TEST(Bench, NamesRoundTrip) {
+    for (const BenchTerrain& t : BenchPresetTerrains()) {
+        BenchTerrain back;
+        std::string error;
+        ASSERT_TRUE(ParseBenchTerrain(BenchTerrainName(t), back, error)) << BenchTerrainName(t) << ": " << error;
+        EXPECT_EQ(BenchTerrainName(back), BenchTerrainName(t));
+    }
+    EXPECT_EQ(BenchPresetTerrains().size(), 21u);
+    for (int k = 0; k < kLandStructureKinds; ++k) {
+        BenchStructure s;
+        std::string error;
+        ASSERT_TRUE(ParseBenchStructure(BenchKindName(LandStructureKind(k)), s, error)) << error;
+        EXPECT_EQ(s.kind, LandStructureKind(k));
+    }
+    BenchStructure s;
+    std::string error;
+    ASSERT_TRUE(ParseBenchStructure("fort:curtain", s, error));
+    EXPECT_TRUE(s.fort);
+    EXPECT_EQ(s.part, FortPart::Curtain);
+    EXPECT_FALSE(ParseBenchStructure("castle", s, error));
+    BenchTerrain t;
+    EXPECT_FALSE(ParseBenchTerrain("slope:20:up", t, error));
+    ASSERT_TRUE(ParseBenchTerrain("world:12.5,-40", t, error));
+    EXPECT_EQ(t.ground, BenchGround::World);
+    EXPECT_FLOAT_EQ(t.at.y, -40.0f);
+}
+
+// The bench stamps each record alone, in plan order, on the generator's ground: the field must be the land generator's
+// chunks with Hollowkeep stamped, voxel for voxel.
+TEST(Bench, FieldEqualsTheLandGenerator) {
+    const auto map = std::make_shared<const LandMap>(BakeLand(Knoll()));
+    ASSERT_TRUE(map->site.placed);
+    BenchStructure fort;
+    fort.fort = true;
+    BenchTerrain site;
+    site.ground = BenchGround::Site;
+    BenchOptions options;
+    options.world = map;
+    options.checks = false;
+    const BenchResult r = RunStructureBench(fort, site, options);
+    ASSERT_EQ(r.error, "");
+    LandGeneratorSettings land;
+    land.materials = Ids();
+    land.origin = LandWorldOrigin(*map);
+    land.trees = false;
+    land.structures = false;
+    const auto generator = CreateLandGenerator(map, land);
+    const BenchField& f = *r.field;
+    auto chunk = std::make_unique<Chunk>();
+    uint64_t differ = 0, compared = 0, stamped = 0;
+    for (int cy = f.chunkMin.y; cy < f.chunkMax.y; ++cy)
+        for (int cz = f.chunkMin.z; cz < f.chunkMax.z; ++cz)
+            for (int cx = f.chunkMin.x; cx < f.chunkMax.x; ++cx) {
+                *chunk = Chunk{};
+                const ChunkContent c = generator->Generate({cx, cy, cz}, *chunk);
+                if (c.kind == ChunkKind::Uniform) std::memset(chunk->ids, c.uniformId, sizeof(chunk->ids));
+                const int i = f.ChunkIndex({cx, cy, cz});
+                stamped += f.owner[size_t(i)] ? 1 : 0;
+                for (int z = 0; z < kChunkSize; ++z)
+                    for (int y = 0; y < kChunkSize; ++y)
+                        for (int x = 0; x < kChunkSize; ++x) {
+                            ++compared;
+                            differ += chunk->Get(x, y, z) != f.Get(glm::ivec3(cx, cy, cz) * kChunkSize + glm::ivec3(x, y, z)) ? 1 : 0;
+                        }
+            }
+    EXPECT_GT(stamped, 100u);
+    EXPECT_EQ(differ, 0u) << "of " << compared << " voxels";
+}
+
+TEST(Bench, TheGeneratorServesTheField) {
+    const BenchResult r = RunBench({Box({M - 1, G - 0.5f, M - 1}, {M + 1, G + 2, M + 1}, Ids().stone)});
+    auto shared = std::make_shared<const BenchResult>(r);
+    const auto generator = CreateBenchGenerator(shared);
+    const BenchField& f = *r.field;
+    auto chunk = std::make_unique<Chunk>();
+    const glm::ivec3 inside(V(M) >> kChunkShift, V(G + 1) >> kChunkShift, V(M) >> kChunkShift);
+    *chunk = Chunk{};
+    ASSERT_EQ(generator->Generate(inside, *chunk).kind, ChunkKind::Dense);
+    EXPECT_EQ(chunk->Get(V(M) & kChunkMask, V(G + 1) & kChunkMask, V(M) & kChunkMask), Ids().stone);
+    EXPECT_EQ(generator->Generate(glm::ivec3(f.chunkMax.x + 2, inside.y, inside.z), *chunk).kind, ChunkKind::Empty);
+    EXPECT_EQ(generator->Generate(glm::ivec3(inside.x, f.chunkMin.y - 1, inside.z), *chunk).kind, ChunkKind::Uniform);
+    const ColumnClass c = generator->ClassifyColumn(inside.x, inside.z);
+    EXPECT_EQ(c.emptyFrom, f.chunkMax.y);
+}
+
+TEST(Bench, FloatingFiresOnABoxInTheAir) {
+    const uint8_t stone = Ids().stone;
+    const BenchResult planted = RunBench({Box({M, G + 1, M}, {M + 1, G + 2, M + 1}, stone)});
+    EXPECT_EQ(Count(planted, BenchCheck::Floating), 1u) << Lines(planted);
+    const BenchResult grounded = RunBench({Box({M, G - 0.5f, M}, {M + 1, G + 2, M + 1}, stone)});
+    EXPECT_EQ(Count(grounded, BenchCheck::Floating), 0u) << Lines(grounded);
+}
+
+TEST(Bench, SeamsFireOnAGapAnOverlapAndANearMiss) {
+    const uint8_t stone = Ids().stone, planks = Ids().planks;
+    // A box ending at 191.1 m and a beam starting there: the box ends on the voxel plane under it (191.0), the beam's
+    // first voxel centre past it (191.1875): a voxel of air between.
+    const BenchResult gap = RunBench({Box({M - 2, G - 0.5f, M - 1}, {M - 0.9f, G + 1, M}, stone), Beam({M - 0.9f, M - 0.5f}, {M + 1, M - 0.5f}, 0.5f, G - 0.5f, G + 1, stone)});
+    EXPECT_TRUE(Has(gap, BenchCheck::Seam, "gap")) << Lines(gap);
+    const BenchResult flush = RunBench({Box({M - 2, G - 0.5f, M - 1}, {M - 1, G + 1, M}, stone), Beam({M - 1, M - 0.5f}, {M + 1, M - 0.5f}, 0.5f, G - 0.5f, G + 1, stone)});
+    EXPECT_EQ(Count(flush, BenchCheck::Seam), 0u) << Lines(flush);
+    // The beam first: its last voxel's centre (191.0625) lies inside the box that butts it, which then writes over it.
+    const BenchResult overlap = RunBench({Beam({M - 2, M - 0.5f}, {M - 0.9f, M - 0.5f}, 0.5f, G - 0.5f, G + 1, stone), Box({M - 0.9f, G - 0.5f, M - 1}, {M + 1, G + 1, M}, planks)});
+    EXPECT_TRUE(Has(overlap, BenchCheck::Seam, "overlap")) << Lines(overlap);
+    // A table: a top 1 voxel short of its legs.
+    const BenchResult near = RunBench({Box({M - 2, G - 0.5f, M}, {M - 1.75f, G + 1, M + 0.5f}, stone), Box({M - 1.625f, G + 0.75f, M}, {M + 1, G + 1, M + 0.5f}, planks)});
+    EXPECT_TRUE(Has(near, BenchCheck::Seam, "near miss")) << Lines(near);
+}
+
+TEST(Bench, BuriedFiresOnAFloorUnderTheGroundAndABlockedDoor) {
+    const uint8_t stone = Ids().stone;
+    const BenchResult floor = RunBench({Box({M - 1, G - 1, M - 1}, {M + 1, G - 0.75f, M + 1}, stone)});
+    EXPECT_TRUE(Has(floor, BenchCheck::Buried, "floor under ground")) << Lines(floor);
+    const BenchResult onGround = RunBench({Box({M - 1, G, M - 1}, {M + 1, G + 0.25f, M + 1}, stone)});
+    EXPECT_EQ(Count(onGround, BenchCheck::Buried), 0u) << Lines(onGround);
+    // A wall with a door the plan names but never cuts.
+    FortOpening door;
+    door.at = {M - 0.5f, M};
+    door.across = {0.0f, 1.0f};
+    door.half = 0.5f;
+    door.depth = 0.5f;
+    door.sill = G;
+    door.head = G + 2.25f;
+    const FortRecord wall = Box({M - 1, G - 0.5f, M - 2}, {M, G + 4, M + 2}, stone);
+    const BenchResult blocked = RunBench({wall}, {door});
+    EXPECT_TRUE(Has(blocked, BenchCheck::Buried, "opening blocked")) << Lines(blocked);
+    const BenchResult cut = RunBench({wall, Box({M - 1, G, M - 0.5f}, {M, G + 2.25f, M + 0.5f}, 0)}, {door});
+    EXPECT_EQ(Count(cut, BenchCheck::Buried), 0u) << Lines(cut);
+}
+
+TEST(Bench, UnsupportedFiresOnABeamEndInTheAir) {
+    const uint8_t stone = Ids().stone, planks = Ids().planks;
+    const FortRecord post = Box({M - 1, G - 0.5f, M - 0.25f}, {M - 0.5f, G + 2, M + 0.25f}, stone);
+    const FortRecord beam = Beam({M - 0.5f, M}, {M + 2, M}, 0.25f, G + 1.5f, G + 1.75f, planks);
+    const BenchResult cantilever = RunBench({post, beam});
+    EXPECT_TRUE(Has(cantilever, BenchCheck::Unsupported, "beam end")) << Lines(cantilever);
+    const BenchResult carried = RunBench({post, beam, Box({M + 2, G - 0.5f, M - 0.25f}, {M + 2.5f, G + 2, M + 0.25f}, stone)});
+    EXPECT_EQ(Count(carried, BenchCheck::Unsupported), 0u) << Lines(carried);
+}
+
+TEST(Bench, StepsFireOnASillAboveTheGround) {
+    const uint8_t stone = Ids().stone;
+    const auto door = [](float sill) {
+        FortOpening d;
+        d.at = {M - 0.5f, M};
+        d.across = {0.0f, 1.0f};
+        d.half = 0.5f;
+        d.depth = 0.5f;
+        d.sill = sill;
+        d.head = sill + 2.25f;
+        return d;
+    };
+    const FortRecord wall = Box({M - 1, G - 0.5f, M - 2}, {M, G + 5, M + 2}, stone);
+    const BenchResult high = RunBench({wall, Box({M - 1, G + 1, M - 0.5f}, {M, G + 3.25f, M + 0.5f}, 0)}, {door(G + 1)});
+    EXPECT_TRUE(Has(high, BenchCheck::Step, "sill over floor")) << Lines(high);
+    const BenchResult level = RunBench({wall, Box({M - 1, G, M - 0.5f}, {M, G + 2.25f, M + 0.5f}, 0)}, {door(G)});
+    EXPECT_EQ(Count(level, BenchCheck::Step), 0u) << Lines(level);
+}
+
+TEST(Bench, MisalignedFiresOnTwinsOfTwoWidthsAndOffCentreJambs) {
+    const uint8_t stone = Ids().stone;
+    // Two posts of 0.3 m on one line: [190.0, 190.3] covers 2 voxels, [190.7, 191.0] covers 3.
+    const BenchResult twins = RunBench({Box({M, G - 0.5f, M - 2}, {M + 0.3f, G + 2, M - 1.7f}, stone), Box({M, G - 0.5f, M - 1.3f}, {M + 0.3f, G + 2, M - 1}, stone)});
+    EXPECT_TRUE(Has(twins, BenchCheck::Misaligned, "twins differ")) << Lines(twins);
+    const BenchResult even = RunBench({Box({M, G - 0.5f, M - 2}, {M + 0.25f, G + 2, M - 1.75f}, stone), Box({M, G - 0.5f, M - 1}, {M + 0.25f, G + 2, M - 0.75f}, stone)});
+    EXPECT_EQ(Count(even, BenchCheck::Misaligned), 0u) << Lines(even);
+    // A door cut 0.25 m wider on one side than the opening the plan names.
+    FortOpening door;
+    door.at = {M - 0.5f, M};
+    door.across = {0.0f, 1.0f};
+    door.half = 0.5f;
+    door.depth = 0.5f;
+    door.sill = G;
+    door.head = G + 2.25f;
+    const FortRecord wall = Box({M - 1, G - 0.5f, M - 2}, {M, G + 4, M + 2}, stone);
+    const BenchResult offCentre = RunBench({wall, Box({M - 1, G, M - 0.5f}, {M, G + 2.25f, M + 0.75f}, 0)}, {door});
+    EXPECT_TRUE(Has(offCentre, BenchCheck::Misaligned, "jambs")) << Lines(offCentre);
+    const BenchResult centred = RunBench({wall, Box({M - 1, G, M - 0.5f}, {M, G + 2.25f, M + 0.5f}, 0)}, {door});
+    EXPECT_EQ(Count(centred, BenchCheck::Misaligned), 0u) << Lines(centred);
+}
+
+TEST(Bench, EveryWaysideTypeRunsOnEveryPresetUnderASecond) {
+    for (int k = 0; k < kLandStructureKinds; ++k)
+        for (const BenchTerrain& t : BenchPresetTerrains()) {
+            BenchStructure s;
+            s.kind = LandStructureKind(k);
+            BenchOptions options;
+            options.threads = 2;
+            const BenchResult r = RunStructureBench(s, t, options);
+            ASSERT_EQ(r.error, "") << r.name;
+            EXPECT_LT(r.seconds, 1.0) << r.name;
+            EXPECT_GT(r.denseChunks, 0u) << r.name;
+        }
+}

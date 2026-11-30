@@ -1,6 +1,8 @@
 // vortex_land: bakes the world map from the drawn map's files (engine/docs/design/land.md, [land-2]).
 //
 //   vortex_land --map DIR [--out DIR] [--twice] [--chunk-cost]
+//   vortex_land --bench STRUCTURE|all|quick [--terrain T] [--seed N] [--rot R] [--voxel-size S] [--map DIR] [--verbose]
+//               [--bench-dump FILE] [--baseline FILE] [--write-baseline FILE] [--records] [--column x,z]
 //   vortex_land --version
 //
 // --map is the folder the game's tools/worldmap/worldmap.py writes (height.png, biome_ids.png, region_ids.png,
@@ -14,16 +16,25 @@
 // Log lines: `Land: baked W x H cells of S m in T s (...)`, `Land: N lake(s): ...`, `Land: N river(s), ...`,
 // `Land: hash H`, then `Land: checks pass` or `Land: check failed: ...`.
 // Exit code 0 when the checks pass, 1 on a missing or bad input, 2 on a bad command line, 3 when a check fails.
+//
+// --bench runs the structure bench (engine/docs/design/land.md "Structure bench"; docs/verify.md "vortex_land --bench"):
+// one structure on one terrain, every wayside type on every preset and the fort (`all`), or verify's subset (`quick`);
+// `Bench: <run>: N floating, ... (T s)` per run. --baseline fails (exit 3) when a count rises over the file's.
 
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <format>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <vector>
 #include <memory>
 #include <optional>
 #include <string>
@@ -34,6 +45,220 @@ import vortex.voxel;
 using namespace vortex;
 using namespace vortex::voxel;
 
+namespace {
+    /// One run of the bench list: a structure on a terrain.
+    struct BenchRun {
+        BenchStructure structure;
+        BenchTerrain terrain;
+    };
+
+    /// The runs of `--bench all` and `--bench quick` (verify's subset), or the one asked for.
+    bool BenchRuns(const CommandLine& args, std::vector<BenchRun>& runs, std::string& error) {
+        const std::string what = args.GetString("--bench", "");
+        uint32_t seed = 1;
+        int rot = 0;
+        if (const std::optional<std::string> s = args.Get("--seed")) seed = uint32_t(std::strtoul(s->c_str(), nullptr, 10));
+        if (const std::optional<std::string> s = args.Get("--rot")) rot = std::atoi(s->c_str());
+        if (rot < 0 || rot > 3) {
+            error = "--rot expects 0..3";
+            return false;
+        }
+        if (what == "all" || what == "quick") {
+            const bool all = what == "all";
+            std::vector<BenchTerrain> terrains;
+            if (all) {
+                terrains = BenchPresetTerrains();
+            } else {
+                BenchTerrain flat, slope;
+                ParseBenchTerrain("flat", flat, error);
+                ParseBenchTerrain("slope:30:north", slope, error);
+                terrains = {flat, slope};
+            }
+            for (int k = 0; k < kLandStructureKinds; ++k)
+                for (const BenchTerrain& t : terrains)
+                    for (int r = 0; r < (all ? 4 : 1); ++r) {
+                        BenchRun run;
+                        run.structure.kind = LandStructureKind(k);
+                        run.structure.seed = seed;
+                        run.structure.turn = r;
+                        run.terrain = t;
+                        runs.push_back(run);
+                    }
+            BenchRun fort;
+            fort.structure.fort = true;
+            ParseBenchTerrain("site", fort.terrain, error);
+            runs.push_back(fort);
+            if (all)
+                for (const char* t : {"flat", "slope:20:south", "mound"}) {
+                    ParseBenchTerrain(t, fort.terrain, error);
+                    runs.push_back(fort);
+                }
+            error.clear();
+            return true;
+        }
+        BenchRun run;
+        if (!ParseBenchStructure(what, run.structure, error)) return false;
+        run.structure.seed = seed;
+        run.structure.turn = rot;
+        if (!ParseBenchTerrain(args.GetString("--terrain", run.structure.fort ? "site" : "flat"), run.terrain, error)) return false;
+        runs.push_back(run);
+        return true;
+    }
+
+    /// The structure bench (engine/docs/design/land.md "Structure bench"). Exit 0, 1 (no world map or an unreadable
+    /// file), 2 (a bad command line) or 3 (a count rose over --baseline, or a run failed).
+    int RunBench(const CommandLine& args) {
+        std::vector<BenchRun> runs;
+        std::string error;
+        if (!BenchRuns(args, runs, error)) {
+            std::fprintf(stderr, "vortex_land --bench: %s\n", error.c_str());
+            return 2;
+        }
+        BenchOptions options;
+        if (const std::optional<std::string> s = args.Get("--voxel-size")) options.voxelSize = std::strtof(s->c_str(), nullptr);
+        if (options.voxelSize < 0.0999f || options.voxelSize > 0.1501f) {
+            std::fprintf(stderr, "vortex_land --bench: --voxel-size expects 0.1..0.15\n");
+            return 2;
+        }
+        // The baked map: for the fort (its site's radii) and the world terrains.
+        bool needMap = false;
+        for (const BenchRun& r : runs)
+            needMap = needMap || r.structure.fort || r.terrain.ground == BenchGround::Site || r.terrain.ground == BenchGround::World;
+        if (needMap) {
+            const std::string dir = args.GetString("--map", "assets/world");
+            LandSource source;
+            if (!LoadLandSource(dir, source, error)) {
+                Log::Error("Land: {}", error);
+                return 1;
+            }
+            const auto bakeStart = std::chrono::steady_clock::now();
+            options.world = std::make_shared<const LandMap>(BakeLand(source));
+            Log::Info("Bench: world map {} baked in {:.2f} s (not in the runs' times)", dir,
+                      std::chrono::duration<double>(std::chrono::steady_clock::now() - bakeStart).count());
+        }
+        // The baseline: one line per run, "name<TAB>floating seams buried unsupported steps misaligned".
+        std::map<std::string, std::array<uint32_t, kBenchChecks>> baseline;
+        const std::optional<std::string> baselinePath = args.Get("--baseline");
+        if (baselinePath) {
+            std::ifstream in(*baselinePath);
+            if (!in) {
+                Log::Error("Bench: cannot read the baseline {}", *baselinePath);
+                return 1;
+            }
+            std::string line;
+            while (std::getline(in, line)) {
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                if (line.empty() || line[0] == '#') continue;
+                const size_t tab = line.find('\t');
+                if (tab == std::string::npos) continue;
+                std::array<uint32_t, kBenchChecks> counts{};
+                std::istringstream values(line.substr(tab + 1));
+                for (uint32_t& c : counts) values >> c;
+                baseline[line.substr(0, tab)] = counts;
+            }
+        }
+        const bool verbose = args.Has("--verbose");
+        std::ofstream dump;
+        if (const std::optional<std::string> path = args.Get("--bench-dump")) {
+            dump.open(*path);
+            if (!dump) {
+                Log::Error("Bench: cannot write {}", *path);
+                return 1;
+            }
+            dump << "run,check,what,x,y,z,voxels,metres,record,part,other\n";
+        }
+        std::ofstream written;
+        if (const std::optional<std::string> path = args.Get("--write-baseline")) {
+            written.open(*path);
+            if (!written) {
+                Log::Error("Bench: cannot write {}", *path);
+                return 1;
+            }
+            written << "# vortex_land --bench baseline: run<TAB>floating seams buried unsupported steps misaligned\n";
+        }
+        std::array<uint64_t, kBenchChecks> totals{};
+        uint32_t failed = 0, regressions = 0;
+        double seconds = 0.0, slowest = 0.0;
+        for (const BenchRun& run : runs) {
+            const BenchResult r = RunStructureBench(run.structure, run.terrain, options);
+            Log::Info("{}", BenchSummary(r));
+            if (!r.error.empty()) {
+                ++failed;
+                continue;
+            }
+            seconds += r.seconds;
+            slowest = std::max(slowest, r.seconds);
+            for (int c = 0; c < kBenchChecks; ++c) totals[size_t(c)] += r.counts[size_t(c)];
+            if (verbose)
+                for (const BenchDefect& d : r.defects) Log::Info("{}", BenchDefectLine(r, d));
+            if (args.Has("--records"))
+                for (size_t i = 0; i < r.plan.records.size(); ++i) {
+                    const FortRecord& c = r.plan.records[i];
+                    Log::Info("  record #{}: shape {} id {} part {} a ({:.3f}, {:.3f}) b ({:.3f}, {:.3f}) y {:.3f}..{:.3f} half {:.3f} height {:.3f} voxels "
+                              "({}, {}, {})..({}, {}, {})",
+                              i, int(c.shape), int(c.id), FortPartName(c.part), c.a.x, c.a.y, c.b.x, c.b.y, c.lo, c.hi, c.half, c.height, c.min.x, c.min.y,
+                              c.min.z, c.max.x, c.max.y, c.max.z);
+                }
+            // --column x,z: the voxel column at world metres (x, z) as runs of one id and owner, from the top down.
+            if (const std::optional<std::string> col = args.Get("--column")) {
+                const float x = std::strtof(col->c_str(), nullptr);
+                const size_t comma = col->find(',');
+                const float z = comma == std::string::npos ? 0.0f : std::strtof(col->c_str() + comma + 1, nullptr);
+                const BenchField& f = *r.field;
+                const int vx = int(std::floor(x / options.voxelSize)), vz = int(std::floor(z / options.voxelSize));
+                Log::Info("  column ({}, {}): ground {:.3f} m", vx, vz, f.Ground(vx, vz) * options.voxelSize);
+                int y = f.chunkMax.y * kChunkSize - 1;
+                while (y >= f.chunkMin.y * kChunkSize) {
+                    const uint8_t id = f.Get({vx, y, vz});
+                    const int owner = int(f.Owner({vx, y, vz})) - 1;
+                    int bottom = y;
+                    while (bottom - 1 >= f.chunkMin.y * kChunkSize && f.Get({vx, bottom - 1, vz}) == id && int(f.Owner({vx, bottom - 1, vz})) - 1 == owner) --bottom;
+                    if (!(id == 0 && owner < 0 && y == f.chunkMax.y * kChunkSize - 1))
+                        Log::Info("    rows {}..{} ({:.3f}..{:.3f} m): id {} record {}", bottom, y, float(bottom) * options.voxelSize,
+                                  float(y + 1) * options.voxelSize, int(id), owner);
+                    y = bottom - 1;
+                    if (owner < 0 && id != 0 && float(y) * options.voxelSize < f.Ground(vx, vz) * options.voxelSize - 3.0f) break;
+                }
+            }
+            if (args.Has("--records"))
+                for (const FortOpening& o : r.plan.openings)
+                    Log::Info("  opening of #{}: at ({:.3f}, {:.3f}) across ({:.3f}, {:.3f}) half {:.3f} depth {:.3f} sill {:.3f} head {:.3f}", o.record, o.at.x,
+                              o.at.y, o.across.x, o.across.y, o.half, o.depth, o.sill, o.head);
+            if (dump)
+                for (const BenchDefect& d : r.defects)
+                    dump << std::format("\"{}\",{},{},{:.3f},{:.3f},{:.3f},{},{:.3f},{},{},{}\n", r.name, BenchCheckName(d.check), d.what, d.at.x, d.at.y,
+                                        d.at.z, d.voxels, d.size, d.record, r.structure.fort ? FortPartName(d.part) : BenchKindName(r.structure.kind),
+                                        d.other);
+            if (written) {
+                written << r.name << '\t';
+                for (int c = 0; c < kBenchChecks; ++c) written << (c ? " " : "") << r.counts[size_t(c)];
+                written << '\n';
+            }
+            if (baselinePath) {
+                const auto it = baseline.find(r.name);
+                if (it == baseline.end()) {
+                    Log::Error("Bench: regression: {} is not in the baseline", r.name);
+                    ++regressions;
+                    continue;
+                }
+                for (int c = 0; c < kBenchChecks; ++c)
+                    if (r.counts[size_t(c)] > it->second[size_t(c)]) {
+                        Log::Error("Bench: regression: {}: {} {} > {}", r.name, BenchCheckName(BenchCheck(c)), r.counts[size_t(c)], it->second[size_t(c)]);
+                        ++regressions;
+                    }
+            }
+        }
+        std::string sums;
+        for (int c = 0; c < kBenchChecks; ++c) sums += std::format("{}{} {}", c ? ", " : "", totals[size_t(c)], BenchCheckName(BenchCheck(c)));
+        Log::Info("Bench: {} run(s) in {:.2f} s (slowest {:.2f} s), {} failed: {}", runs.size(), seconds, slowest, failed, sums);
+        if (baselinePath) {
+            if (regressions == 0 && failed == 0) Log::Info("Bench: baseline held: {} run(s), 0 regressions", runs.size());
+            else Log::Error("Bench: baseline broken: {} regression(s), {} failed run(s)", regressions, failed);
+        }
+        return failed > 0 || regressions > 0 ? 3 : 0;
+    }
+}
+
 int main(int argc, char** argv) {
     const CommandLine args(argc, argv);
     if (args.Has("--version")) {
@@ -42,6 +267,7 @@ int main(int argc, char** argv) {
     }
     Log::Init();
     Log::Info("Build: {}", DescribeBuild());
+    if (args.Has("--bench")) return RunBench(args);
     const std::optional<std::string> mapDir = args.Get("--map");
     if (!mapDir) {
         std::fprintf(stderr, "usage: vortex_land --map DIR [--out DIR] [--twice] [--chunk-cost]\n");
