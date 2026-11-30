@@ -14,6 +14,14 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **Parties: built, not reviewed** (2026-11-30; [design/open-world.md](design/open-world.md) [world-4]). Protocol 19:
+  `PartyInvite` 26, `PartyAnswer` 27, `PartyUpdate` 28. `sim::Parties` holds the rules (at most 4, invites within 32 m
+  that wait 15 s, the lead passes to the first who joined, a party of one dissolves); the server sends each member its
+  party, drops damage between members (`DealDamage`) and respawns a member 2 m beside its living leader. The game:
+  MMB invites the player under the crosshair, Y / N answer, a PARTY panel and name + distance tags (at the screen's
+  edge when out of view). `vortex_server --bot-party` (3 bots: 5 invites, 3 joins, all 3 in one party, hashes equal),
+  `vortex_bot --party`, `Shredborne --party-accept`. Not run: `verify.sh full --ci`, the soak; the windowed MMB and Y / N
+  (owner check 36).
 - **No token, and a start without flags: built, not reviewed** (2026-11-30; [design/open-world.md](design/open-world.md)
   [world-1], the owner's request). Protocol 18: `Hello` is `{protocolVersion, buildHash}` (11 B); `RefuseReason` 3
   retired; the server reads the protocol first, so an older client is refused `Protocol`
@@ -482,7 +490,7 @@ never been measured.
 
 ## State
 
-Tests: **1222** in ctest: 1214 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1230** in ctest: 1222 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

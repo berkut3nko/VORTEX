@@ -205,6 +205,27 @@ namespace vortex::net {
                 const FightView& f = c.Fight();
                 m_Pilot->SetCanCast((f.charges > 0 || f.maxCharges == 0) && c.Player().cooldownTicks == 0);
             }
+            // [world-4] A party bot with no party accepts an invite (one in a party declines); with no party, or as the
+            // leader of a party with room, it invites the nearest player outside its party every 120 ticks.
+            if (m_Settings.party && c.State() == ClientState::Playing) {
+                const std::vector<uint8_t>& own = c.Party().members;
+                if (c.PartyInviteFrom()) c.AnswerParty(own.empty());
+                const bool leads = !own.empty() && own[0] == c.Slot() && own.size() < sim::kMaxPartySize;
+                if ((own.empty() || leads) && ++m_PartyTicks >= 120) {
+                    m_PartyTicks = 0;
+                    const RemotePlayerView* nearest = nullptr;
+                    float best = sim::kPartyInviteRange;
+                    for (const RemotePlayerView& o : c.RemotePlayers()) {
+                        if (std::find(own.begin(), own.end(), o.slot) != own.end()) continue;
+                        const float d = glm::length(o.position - c.Player().position);
+                        if (d <= best) {
+                            best = d;
+                            nearest = &o;
+                        }
+                    }
+                    if (nearest != nullptr) c.InviteToParty(nearest->slot);
+                }
+            }
             // [mech-1] An errand (a use, a pick-up and carry) drives instead of the pilot while it runs.
             std::optional<sim::PlayerInput> errand = act && !dead ? ErrandControls() : std::nullopt;
             const sim::PlayerInput controls = errand ? *errand : act && !dead ? m_Pilot->Next(c.Player()) : sim::PlayerInput{};

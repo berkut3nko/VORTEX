@@ -306,6 +306,10 @@ export namespace vortex::net {
         uint32_t castsRefusedDead = 0;    ///< cast edges of a dead player (CastRejection::Dead)
         uint32_t castsRefusedNoCharge = 0;///< cast edges without a charge (CastRejection::NoCharge)
         uint32_t respawns = 0;            ///< lives started (the round's start counts every player)
+        // [world-4] parties (open-world.md "Parties").
+        uint32_t partyInvites = 0;        ///< PartyInvite messages taken (sent on or refused)
+        uint32_t partyJoins = 0;          ///< accepted invites
+        uint32_t partyDamageBlocked = 0;  ///< damage events dropped between members of one party
         uint32_t rostersSent = 0;         ///< Roster broadcasts (at most one per tick: StepFight sends a changed roster)
         // [mag-2] Spells (docs/design/magic.md; the `Magic: server:` and `Zones:` lines).
         uint32_t spellCasts = 0;          ///< spells run (CastSpell passed)

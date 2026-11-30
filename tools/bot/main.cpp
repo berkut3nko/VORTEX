@@ -3,7 +3,7 @@
 //   vortex_bot --connect HOST:PORT (--seconds S | --end-at UNIX_S) [--id N] [--seed S]
 //              [--drain-seconds S] [--leave-file PATH] [--leave-wait S] [--parent-pid PID]
 //              [--client-window N] [--threads T] [--present]
-//              [--stand] [--no-jumps] [--casts N] [--crates N] [--walk-across [--loop]] [--fight]
+//              [--stand] [--no-jumps] [--casts N] [--crates N] [--walk-across [--loop]] [--fight] [--party]
 //              [--broken-chunk X,Y,Z] [--broken-generator]
 //              [--loss P] [--delay-ms D] [--jitter-ms J] [--outage-ms A,B]
 //              [--down-bytes-per-second R] [--up-bytes-per-second R] [--relay-seed S]
@@ -111,7 +111,7 @@ int main(int argc, char** argv) {
     if (!connect || (seconds <= 0.0 && endAt <= 0.0)) {
         std::fprintf(stderr, "usage: vortex_bot --connect HOST:PORT (--seconds S | --end-at UNIX_S) [--id N] [--seed S] "
                              "[--drain-seconds S] [--leave-file PATH] [--leave-wait S] [--parent-pid PID] [--client-window N] [--threads T] "
-                             "[--present] [--stand] [--no-jumps] [--casts N] [--crates N] [--walk-across [--loop]] [--fight] [--broken-chunk X,Y,Z] "
+                             "[--present] [--stand] [--no-jumps] [--casts N] [--crates N] [--walk-across [--loop]] [--fight] [--party] [--broken-chunk X,Y,Z] "
                              "[--broken-generator] [--loss P] [--delay-ms D] [--jitter-ms J] [--outage-ms A,B] [--down-bytes-per-second R] "
                              "[--up-bytes-per-second R] [--relay-seed S] [--timeline FILE] [--memory]\n");
         return 2;
@@ -167,6 +167,7 @@ int main(int argc, char** argv) {
     bs.pilot.casts = bs.pilot.castEveryTicks > 0;
     bs.pilot.crateEveryTicks = static_cast<uint32_t>(Number(args, "--crates", 0));
     bs.pilot.fight = args.Has("--fight");          // [wp-7] fight.md "Bots": aim and cast at the enemies
+    bs.party = args.Has("--party");                // [world-4] open-world.md "Parties": accept invites, invite the nearest
     bs.walkAcross = args.Has("--walk-across");
     bs.pilot.loopWaypoints = args.Has("--loop");
     if (const std::optional<std::string> b = args.Get("--broken-chunk")) {

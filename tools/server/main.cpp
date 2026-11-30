@@ -10,7 +10,7 @@
 //                 [--bot-broken-chunk N[:X,Y,Z]] [--bot-broken-generator N] [--timeline FILE] [--broken-chunk-candidate]
 //                 [--terrain-bulk-ceiling KIB] [--bulk-window-floor KIB] [--pacer-delivery-interval S]
 //                 [--rendezvous [URL]] [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
-//                 [--fight] [--until-round-end] [--require-winner] [--round-seconds S]
+//                 [--fight] [--until-round-end] [--require-winner] [--round-seconds S] [--bot-party]
 //   vortex_server --nat-probe [--stun HOST:PORT ...] [--bind ADDR] [--listen PORT]
 //   vortex_server --punch-test --room HEX [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
 //                 [--bind ADDR] [--listen PORT]
@@ -47,6 +47,10 @@
 // short siege for a check: the defenders win when it runs out). A listening server whose round ended with
 // end_session (the default for a fight) exits 0 (a live install's wrapper starts the next session). Logs Round:,
 // Kill: and Fight: lines (docs/verify.md).
+//
+// Parties ([world-4], engine/docs/design/open-world.md "Parties"): --bot-party makes every in-process bot accept
+// every invite and invite the nearest player while it has no party; the run fails (exit 1) unless an invite was
+// accepted and every bot ends in a party. Logs Party: lines.
 //
 // In-process bots: N clients (--clients N; the first joins at once, the others after step K of the
 // drill) each with its own sim::Simulation built from the server's Welcome. By default they talk to
@@ -451,6 +455,7 @@ int main(int argc, char** argv) {
         // in every process, which vortex_bot and the game check by baking their own).
         if (const std::shared_ptr<const voxel::LandMap> land = session.region.land) bs.client.landMap = [land] { return land; };
         bs.pilot = pilotSettings;
+        bs.party = args.Has("--bot-party");
         bs.walkAcross = i == 0 && walkAcross;
         bs.stand = stand;
         // A moving window streams in play: two workers each unless --threads says otherwise.
@@ -1231,6 +1236,19 @@ int main(int argc, char** argv) {
                           server.Fighter(bots[i].bot->GetClient().Slot()).team, bots[i].bot->Pilot()->FightCasts(),
                           server.Fighter(bots[i].bot->GetClient().Slot()).kills, server.Fighter(bots[i].bot->GetClient().Slot()).deaths);
     }
+    // [world-4] --bot-party: every bot ends in a party.
+    bool partyOk = true;
+    if (args.Has("--bot-party")) {
+        uint32_t inParty = 0;
+        for (const BotClient& b : bots)
+            if (b.bot && !b.bot->GetClient().Party().members.empty()) ++inParty;
+        Log::Info("Party: {} invites, {} joins, {} damage events blocked; {} of {} bots in a party", server.Stats().partyInvites,
+                  server.Stats().partyJoins, server.Stats().partyDamageBlocked, inParty, bots.size());
+        if (server.Stats().partyJoins == 0 || inParty != bots.size()) {
+            Log::Error("Party: --bot-party and {} of {} bots in a party", inParty, bots.size());
+            partyOk = false;
+        }
+    }
     Log::Info("Session: {} ({})", ok ? "hashes equal" : "FAILED", hashes);
-    return ok && fightOk ? 0 : 1;
+    return ok && fightOk && partyOk ? 0 : 1;
 }

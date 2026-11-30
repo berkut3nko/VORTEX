@@ -37,6 +37,9 @@ export namespace vortex::net {
         /// Presentation, window (windowChunks > 0: the game's store and headroom), generator wrap.
         ClientSettings client;
         PilotSettings pilot;
+        /// [world-4] Accept every party invite; while in no party, invite the nearest other player within
+        /// sim::kPartyInviteRange every 120 ticks (`vortex_server --bot-party`).
+        bool party = false;
         bool walkAcross = false;          ///< waypoints from the play bounds' -x edge to +x along the middle z and back (set at the Welcome)
         bool stand = false;               ///< no controls at all
         /// Injected fault: its generator makes this chunk differently (client.wrapGenerator, BreakChunks);
@@ -153,6 +156,7 @@ export namespace vortex::net {
         double m_LastPassAt = -1.0;
         bool m_Predicted = false;
         uint64_t m_WantedTicks = 0, m_ActedTicks = 0;
+        uint64_t m_PartyTicks = 0;        // [world-4] ticks since the last invite
         StretchNote m_Still, m_Confined;   ///< BotPilot::Still / Confined
         uint32_t m_Seen = 0;
         bool m_Counting = false;

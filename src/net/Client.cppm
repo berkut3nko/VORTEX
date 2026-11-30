@@ -365,6 +365,15 @@ export namespace vortex::net {
         const Roster& RosterOf() const;
         const RoundUpdate& RoundOf() const;
         std::vector<KillNotice> TakeKillNotices();
+        /// @brief [world-4] Parties (open-world.md "Parties"): invite the player of `slot` (sent at once; the server
+        /// checks the range and the size), answer the newest invite, the newest invite not yet answered (its
+        /// inviter's slot; it counts from its arrival, PartyInviteArrivals), and the own party (the newest
+        /// PartyUpdate: leader first, empty when none).
+        void InviteToParty(uint8_t slot);
+        void AnswerParty(bool accept);
+        std::optional<uint8_t> PartyInviteFrom() const;
+        uint32_t PartyInviteArrivals() const;
+        const PartyUpdate& Party() const;
         /// @brief [mag-2] The owner block's magic state of the newest snapshot (the HUD's spell bar, mana bar and element
         /// panel and status row): [mag-8]'s mana (1/60 mana), the spell gap (ticks) and the ticks of Burning left
         /// (Snapshot::burnTicks).

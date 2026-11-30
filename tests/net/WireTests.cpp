@@ -711,7 +711,7 @@ TEST(Wire, CheckAndTerrainMessagesRoundTripAtTheirSizes) {
         longer.push_back(0);
         return !net::Decode(shorter, decoded) && !net::Decode(longer, decoded);
     };
-    EXPECT_EQ(net::kProtocolVersion, 18u);   // [world-1]: no token in Hello, RefuseReason 3 retired
+    EXPECT_EQ(net::kProtocolVersion, 19u);   // [world-4]: the party messages
 
     // [wp-7] The fight's messages round-trip and refuse a byte too few or too many (FightWire.* for the values).
     {

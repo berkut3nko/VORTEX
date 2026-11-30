@@ -218,6 +218,10 @@ namespace vortex::net {
         // [wp-7] The fight (fight.md "Wire"): taken on receipt (not by opSeq), the owner block from the newest snapshot.
         FightView fight;
         Roster roster;
+        // [world-4] parties: the newest invite not yet answered, how many invites came, the own party.
+        std::optional<uint8_t> partyInvite;
+        uint32_t partyInvites = 0;
+        PartyUpdate party;
         RoundUpdate roundState;
         std::deque<KillNotice> kills;
         bool lifeKnown = false;           ///< a lifeSeq was seen

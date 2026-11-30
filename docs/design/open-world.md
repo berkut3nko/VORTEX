@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | [world-1] built (no token, the start without flags, the offline fallback). [world-2] .. [world-4] designed, not started. |
+| Status | [world-1] built (no token, the start without flags, the offline fallback). [world-4] built (parties, protocol 19). [world-2] and [world-3] designed, not started. |
 | Decided | - Owner's request (2026-11-30): "improve server sessions implement real open online world with sync in zones, remove token system, if server is open on stallion-macau.tun.ply.gg:16487 connect to it if not go to offline, so friends can just double click on exe without argument flags, party maker feature, in game click on player to add to party and discover world together, dynamic sync zone". <br> - Us (2026-11-30): items 1-7 of "Decision in brief", each with the recommended answer. |
 | Next | [world-2]: the world mode server (per-player zones, unload, the edit store). |
 | Open | "Open questions" 1-4, each with the recommended answer. |
@@ -178,12 +178,14 @@ Shredborne.exe (no flags)
 - **Server state:** `net::Parties` on the server only: party id -> leader slot and members (at most 4). A leader who
   leaves passes the lead to the member who joined first. `PartyUpdate{party id, leader, members}` goes to every member
   whenever it changes; `PartyInvite` goes to the invited player.
-- **Rules:** no damage between members (`Server::Impl::DealDamage` checks the party, as it checks the team); a
-  respawn or a join of a member lands 2 m beside the leader, on the ground (`sim::FindGround`), else at the village.
+- **Rules:** no damage between members (`Server::Impl::DealDamage` drops it, counted in `partyDamageBlocked`); a
+  member's respawn lands 2 m beside its living leader (`sim::BesideLeader`, grounded by a ray from 3 m above;
+  `Server::Impl::PartySpawn`), else at its team spawn. A join is never in a party (no identity outlives a
+  connection), so it lands at the session's spawn; the world mode's spawn is [world-2]'s.
 - **HUD:** each member's name and distance over the head and, when out of view, at the screen's edge (HUD quads, as
   the status tags).
 - **Wire:** `MessageType` `PartyInvite` 26 (client -> server, then server -> invited client), `PartyAnswer` 27
-  (client -> server), `PartyUpdate` 28 (server -> member). A protocol bump; notes/net.md section 2 lists them.
+  (client -> server), `PartyUpdate` 28 (server -> member). Protocol 19; notes/net.md section 2 lists them. `PartyUpdate` is count u8 (0, or 2 to 4) and the slots.
 
 ## Stages
 
@@ -192,7 +194,7 @@ Shredborne.exe (no flags)
 | [world-1] | No token (protocol 18); `--room` / `--new-room` for the rendezvous; the windowed start without flags tries `server.cfg` or the default address and falls back to the offline game with a HUD line; `--offline`, `--try-connect`; the tools, gates and the friends' guide without tokens | **Built** (not reviewed); gate G25 | - | - |
 | [world-2] | `mode = world`: one sim zone per player, windows that move, the edit store, unload, spawn at the village, the `World:` line | **Not started** | - | - |
 | [world-3] | Merge and split of sim zones | **Not started** | - | - |
-| [world-4] | Parties: invite, answer, HUD markers, no damage between members, spawn at the leader | **Not started** | - | - |
+| [world-4] | Parties: invite, answer, HUD markers, no damage between members, spawn at the leader | **Built** (not reviewed); `Party.*`, `PartyNet.*`, `vortex_server --bot-party` | - | - |
 
 Acceptance:
 - [world-1]: a start with nothing at the address falls back to the offline game within about 3 s (`--try-connect` to

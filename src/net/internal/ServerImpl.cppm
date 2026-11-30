@@ -610,6 +610,17 @@ namespace vortex::net {
 
         void MagicJoin(uint8_t slot);
         void MagicLeave(uint8_t slot);
+
+        // [world-4] parties (open-world.md "Parties"; ServerParty.cpp): server state only.
+        sim::Parties parties;
+        /// PartyInvite / PartyAnswer: false only for a message that does not decode (the peer is dropped).
+        bool OnPartyInvite(Peer& p, std::span<const uint8_t> bytes);
+        bool OnPartyAnswer(Peer& p, std::span<const uint8_t> bytes);
+        void PartyLeave(uint8_t slot);
+        /// A PartyUpdate (its party, or none) to each of `slots`.
+        void SendPartyUpdates(const std::vector<uint8_t>& slots);
+        /// Where a party member (not the leader) respawns: beside its living leader, grounded; nullopt otherwise.
+        std::optional<glm::dvec3> PartySpawn(uint8_t slot);
         void FillMagicOwner(Snapshot& snap, uint8_t slot) const;
         uint8_t RemoteStatusOf(uint8_t slot, const Player& pl) const;
         /// The zones a joiner gets in its BaselineEnd: live or pending now, at most kMaxBaselineZones.

@@ -11,6 +11,7 @@ export import :region;
 export import :player;
 export import :rules;
 export import :combat;
+export import :party;
 export import :mechanism;
 export import :rope;
 export import :spell;

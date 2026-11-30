@@ -906,6 +906,56 @@ namespace vortex::net {
         return End(in);
     }
 
+    std::vector<uint8_t> Encode(const PartyInvite& m) {
+        ByteWriter w;
+        w.U8(static_cast<uint8_t>(MessageType::PartyInvite));
+        w.U8(m.slot);
+        return w.Take();
+    }
+
+    std::vector<uint8_t> Encode(const PartyAnswer& m) {
+        ByteWriter w;
+        w.U8(static_cast<uint8_t>(MessageType::PartyAnswer));
+        w.U8(m.slot);
+        w.U8(m.accept ? 1 : 0);
+        return w.Take();
+    }
+
+    std::vector<uint8_t> Encode(const PartyUpdate& m) {
+        ByteWriter w;
+        w.U8(static_cast<uint8_t>(MessageType::PartyUpdate));
+        w.U8(static_cast<uint8_t>(m.members.size()));
+        for (const uint8_t s : m.members) w.U8(s);
+        return w.Take();
+    }
+
+    bool Decode(std::span<const uint8_t> bytes, PartyInvite& out) {
+        ByteReader in(bytes);
+        if (!Begin(in, MessageType::PartyInvite)) return false;
+        out.slot = in.U8();
+        return !in.Failed() && End(in);
+    }
+
+    bool Decode(std::span<const uint8_t> bytes, PartyAnswer& out) {
+        ByteReader in(bytes);
+        if (!Begin(in, MessageType::PartyAnswer)) return false;
+        out.slot = in.U8();
+        const uint8_t accept = in.U8();
+        if (in.Failed() || accept > 1) return false;
+        out.accept = accept == 1;
+        return End(in);
+    }
+
+    bool Decode(std::span<const uint8_t> bytes, PartyUpdate& out) {
+        ByteReader in(bytes);
+        if (!Begin(in, MessageType::PartyUpdate)) return false;
+        const uint8_t count = in.U8();
+        if (in.Failed() || count == 1 || count > sim::kMaxPartySize) return false;   // a party of one is no party
+        out.members.clear();
+        for (uint8_t i = 0; i < count; ++i) out.members.push_back(in.U8());
+        return !in.Failed() && End(in);
+    }
+
     std::vector<uint8_t> Encode(const KillNotice& m) {
         ByteWriter w;
         w.U8(static_cast<uint8_t>(MessageType::KillNotice));

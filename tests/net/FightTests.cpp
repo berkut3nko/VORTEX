@@ -147,7 +147,7 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
     }
     EXPECT_STREQ(net::ToString(net::CastRejection::NoCharge), "no charge");
     EXPECT_STREQ(net::ToString(net::CastRejection::Dead), "dead");
-    EXPECT_EQ(net::kProtocolVersion, 18);   // [world-1]: no token
+    EXPECT_EQ(net::kProtocolVersion, 19);   // [world-4]: the party messages
 }
 
 TEST(FightWire, SizesAreAsDesigned) {
@@ -1022,4 +1022,57 @@ TEST(Fight, ATwoVersusTwoBotMatchEndsWithAWinner) {
     std::printf("2v2 bot match: team %d won %d-%d by %s at tick %u (%u kills, %u casts run) in %.1f s wall\n", round.winner, round.score[0],
                 round.score[1], sim::ToString(round.end), f.server.TickNumber(), f.server.Stats().kills, f.server.Stats().castsRun,
                 std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+}
+
+// [world-4] open-world.md "Parties": an invite travels to the invitee, its yes makes one party on both clients, and a
+// member's blasts no longer hurt another member (even of the other team).
+TEST(PartyNet, AnInviteMakesAPartyAndMembersAreNotHurtByEachOther) {
+    FightField f;
+    ASSERT_TRUE(f.started);
+    bool fire = false;
+    uint32_t firstCast = 0;
+    auto victimFeet = [&f] { return f.Feet(1); };
+    FightField::Bot& attacker = f.AddBot(Aimer(victimFeet, [&](uint32_t tick) {
+        return fire && (tick == firstCast || tick == firstCast + 20 || tick == firstCast + 40);
+    }));
+    FightField::Bot& victim = f.AddBot([](FightField::Bot&) { return sim::PlayerInput{}; });
+    ASSERT_TRUE(f.Join());
+    ASSERT_TRUE(f.Until([&] { return f.server.RoundState().phase == sim::RoundPhase::Live; }, 600));
+    f.Passes(130);
+    f.server.TeleportPlayer(1, f.Feet(0) + glm::vec3(2.5f, 0.05f, 0.0f));
+    f.Passes(60);
+    attacker.client->InviteToParty(1);
+    ASSERT_TRUE(f.Until([&] { return victim.client->PartyInviteFrom().has_value(); }, 60));
+    EXPECT_EQ(*victim.client->PartyInviteFrom(), 0);
+    victim.client->AnswerParty(true);
+    ASSERT_TRUE(f.Until([&] { return attacker.client->Party().members.size() == 2 && victim.client->Party().members.size() == 2; }, 60));
+    EXPECT_EQ(victim.client->Party().members, (std::vector<uint8_t>{0, 1}));
+    EXPECT_EQ(f.server.Stats().partyJoins, 1u);
+    firstCast = attacker.client->PredictTick() + 5;
+    fire = true;
+    f.Passes(120);
+    EXPECT_FALSE(f.server.Fighter(1).dead);
+    EXPECT_EQ(f.server.Fighter(1).health, 100);
+    EXPECT_GT(f.server.Stats().partyDamageBlocked, 0u);
+}
+
+TEST(PartyNet, PartyMessagesRoundTripAndRefuseBadValues) {
+    for (const net::PartyUpdate& u : {net::PartyUpdate{}, net::PartyUpdate{{3, 0, 7}}}) {
+        net::PartyUpdate back;
+        ASSERT_TRUE(net::Decode(net::Encode(u), back));
+        EXPECT_EQ(back, u);
+    }
+    net::PartyUpdate bad;
+    EXPECT_FALSE(net::Decode(net::Encode(net::PartyUpdate{{4}}), bad)) << "a party of one is no party";
+    EXPECT_FALSE(net::Decode(net::Encode(net::PartyUpdate{{1, 2, 3, 4, 5}}), bad)) << "more than kMaxPartySize";
+    net::PartyAnswer answer;
+    ASSERT_TRUE(net::Decode(net::Encode(net::PartyAnswer{5, true}), answer));
+    EXPECT_EQ(answer, (net::PartyAnswer{5, true}));
+    std::vector<uint8_t> bytes = net::Encode(net::PartyAnswer{5, true});
+    bytes[2] = 2;
+    EXPECT_FALSE(net::Decode(bytes, answer));
+    net::PartyInvite invite;
+    ASSERT_TRUE(net::Decode(net::Encode(net::PartyInvite{9}), invite));
+    EXPECT_EQ(invite.slot, 9);
+    EXPECT_EQ(net::Encode(net::PartyInvite{9}).size(), 2u);
 }

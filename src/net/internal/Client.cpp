@@ -273,6 +273,14 @@ namespace vortex::net {
                     } else if (*type == MessageType::Roster) {
                         // [wp-7] The fight's messages are taken on receipt (fight.md "Wire"), not by opSeq.
                         if (!Decode(e.data, roster)) return Fail("malformed Roster");
+                    } else if (*type == MessageType::PartyInvite) {
+                        // [world-4] taken on receipt (open-world.md "Parties").
+                        PartyInvite invite;
+                        if (!Decode(e.data, invite)) return Fail("malformed PartyInvite");
+                        partyInvite = invite.slot;
+                        ++partyInvites;
+                    } else if (*type == MessageType::PartyUpdate) {
+                        if (!Decode(e.data, party)) return Fail("malformed PartyUpdate");
                     } else if (*type == MessageType::RoundUpdate) {
                         if (!Decode(e.data, roundState)) return Fail("malformed RoundUpdate");
                     } else if (*type == MessageType::KillNotice) {
@@ -450,6 +458,19 @@ namespace vortex::net {
         return out;
     }
     const Client::MagicView& Client::Magic() const { return m_Impl->magic; }
+
+    void Client::InviteToParty(uint8_t slot) {
+        if (m_Impl->state != ClientState::Playing) return;
+        m_Impl->transport.Send(m_Impl->server, Channel::Events, Encode(PartyInvite{slot}));
+    }
+    void Client::AnswerParty(bool accept) {
+        if (m_Impl->state != ClientState::Playing || !m_Impl->partyInvite) return;
+        m_Impl->transport.Send(m_Impl->server, Channel::Events, Encode(PartyAnswer{*m_Impl->partyInvite, accept}));
+        m_Impl->partyInvite.reset();
+    }
+    std::optional<uint8_t> Client::PartyInviteFrom() const { return m_Impl->partyInvite; }
+    uint32_t Client::PartyInviteArrivals() const { return m_Impl->partyInvites; }
+    const PartyUpdate& Client::Party() const { return m_Impl->party; }
 
     void Client::SetSpellGesture(const sim::SpellGesture& gesture) { m_Impl->pendingGesture = gesture; }
     std::vector<CastFx> Client::TakeCastFx() {

@@ -192,6 +192,10 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   `TerrainAck`, 17 `HashCheck`, 18 `EntityCheck`, 19 `EntityListRequest`, 20 `EntityList`; [wp-7] the fight 21
   `Roster`, 22 `RoundUpdate`, 23 `KillNotice` (events channel, taken on receipt, not by opSeq); (24 retired: [mag-2]'s `Attune`,
   protocols 14-16); [mag-8] 25 `SpellGesture` (client -> server, events channel). Protocol 17 (the status HUD).
+  Protocol 18: [world-1], no token. Protocol 19: [world-4] parties (open-world.md "Parties"; events channel, taken on
+  receipt): 26 `PartyInvite` (slot u8; client -> server: the invitee, server -> client: the inviter), 27 `PartyAnswer`
+  (slot u8, accept u8 0 / 1; client -> server), 28 `PartyUpdate` (count u8 0 or 2-4, then the slots, leader first;
+  server -> client).
 - **The fight** [wp-7] (fight.md "Wire"): `CastRejection` 4 `NoCharge`, 5 `Dead`; `sim::DamageCause` 1 `Blast`, 2
   `Fall`, 3 `Lava`, 4 `Void`, 5 `Crush` (reserved for [si-2]); `sim::GameMode` 0 `Sandbox`, 1 `Deathmatch`, 2
   `Felling`, 3 `Siege` (protocol 16); `sim::RoundPhase` 0 `Warmup`, 1 `Countdown`, 2 `Live`, 3 `Ended`; `sim::RoundEnd` 0

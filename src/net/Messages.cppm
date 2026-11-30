@@ -43,7 +43,8 @@ export namespace vortex::net {
     /// 17: the status HUD (the owner block's attunement byte becomes burnTicks; the remote record's status byte gains
     /// Leaping in bit 6 and Burning in bit 7); Attune 24 retired; the roster entry loses its attunement byte (6 B).
     /// 18: [world-1] (no token: Hello loses its 16 token bytes, 11 B; RefuseReason 3 retired).
-    inline constexpr uint16_t kProtocolVersion = 18;
+    /// 19: [world-4] (parties: PartyInvite 26, PartyAnswer 27, PartyUpdate 28).
+    inline constexpr uint16_t kProtocolVersion = 19;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
@@ -75,6 +76,10 @@ export namespace vortex::net {
         KillNotice = 23,    ///< server -> client, events channel: one death (the kill feed)
         // 24 was Attune (protocol 14-16: the two elements of the next life). Never reuse it.
         SpellGesture = 25,  ///< [mag-8] client -> server, events channel: the gesture of one input tick's Spell edge
+        // [world-4] parties (docs/design/open-world.md "Parties"): taken on receipt, not by opSeq.
+        PartyInvite = 26,   ///< client -> server: invite slot S; server -> client: slot S invites you
+        PartyAnswer = 27,   ///< client -> server: the answer to slot S's invite
+        PartyUpdate = 28,   ///< server -> client, events channel: the own party (leader first; empty: none)
     };
 
     /// @brief The rendezvous room code (rendezvous.md): 16 bytes that find the server's room and key the punch
@@ -352,6 +357,31 @@ export namespace vortex::net {
         friend bool operator==(const KillNotice&, const KillNotice&) = default;
     };
     inline constexpr size_t kKillNoticeBytes = 9;
+
+    /// @brief [world-4] An invite (2 B): the other player's slot.
+    struct PartyInvite {
+        uint8_t slot = 0;
+        friend bool operator==(const PartyInvite&, const PartyInvite&) = default;
+    };
+    /// @brief [world-4] The answer to the invite of `slot` (3 B).
+    struct PartyAnswer {
+        uint8_t slot = 0;
+        bool accept = false;
+        friend bool operator==(const PartyAnswer&, const PartyAnswer&) = default;
+    };
+    /// @brief [world-4] The receiver's party: its members' slots, the leader first (count u8, at most
+    /// sim::kMaxPartySize; 0 = no party).
+    struct PartyUpdate {
+        std::vector<uint8_t> members;
+        friend bool operator==(const PartyUpdate&, const PartyUpdate&) = default;
+    };
+
+    std::vector<uint8_t> Encode(const PartyInvite& m);
+    std::vector<uint8_t> Encode(const PartyAnswer& m);
+    std::vector<uint8_t> Encode(const PartyUpdate& m);
+    bool Decode(std::span<const uint8_t> bytes, PartyInvite& out);
+    bool Decode(std::span<const uint8_t> bytes, PartyAnswer& out);
+    bool Decode(std::span<const uint8_t> bytes, PartyUpdate& out);
 
     std::vector<uint8_t> Encode(const Roster& m);
     std::vector<uint8_t> Encode(const RoundUpdate& m);

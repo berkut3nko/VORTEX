@@ -210,6 +210,11 @@ namespace vortex::net {
         if (victim == nullptr) return;
         sim::FighterState& target = fighters[slot];
         sim::FighterState* source = event.source != 0 && PeerOfSlot(event.source) != nullptr ? &fighters[event.source - 1] : nullptr;
+        // [world-4] No damage between members of one party (open-world.md "Parties").
+        if (event.source != 0 && event.source != event.target && parties.SameParty(static_cast<uint8_t>(event.source - 1), slot)) {
+            ++stats.partyDamageBlocked;
+            return;
+        }
         const sim::DamageResult r = sim::ApplyDamage(target, event.target, source, event, Rules(), tick);
         if (r.dealt <= 0) return;
         ++stats.damageEvents;
@@ -282,7 +287,8 @@ namespace vortex::net {
         if (f.team < 1 || f.team > sim::kTeamCount) return;
         const uint32_t tick = Tick();
         const uint32_t k = teamSpawnCount[f.team - 1]++;
-        const glm::dvec3 feet = sim::TeamSpawnFeet(*simulation, Rules(), region, f.team, k, glm::dvec3(tmpl.spawn));
+        glm::dvec3 feet = sim::TeamSpawnFeet(*simulation, Rules(), region, f.team, k, glm::dvec3(tmpl.spawn));
+        if (const std::optional<glm::dvec3> beside = PartySpawn(slot)) feet = *beside;   // [world-4] beside the leader
         sim::StartLife(f, Rules(), tick);
 
         sim::RefillMana(spellTable, castContext.casters[static_cast<uint8_t>(slot + 1)], tick);   // [mag-8] a full pool each life

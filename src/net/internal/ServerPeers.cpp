@@ -59,6 +59,7 @@ namespace vortex::net {
                 }
             FightLeave(p.slot);   // [wp-7] its place on its team is free (never rebalanced mid-round)
             MagicLeave(p.slot);
+            PartyLeave(p.slot);   // [world-4] the lead passes on; its invites go
         }
     }
 
