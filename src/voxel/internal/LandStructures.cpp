@@ -87,6 +87,7 @@ namespace vortex::voxel {
             {0.5f, 9.5f, 0.25f, 9.0f, 0.0f, 3.0f, 0.0f, 1.0e9f, Facing::Road},      // VillageGate (u along the road)
             {5.0f, 6.0f, 3.5f, 5.0f, 0.0f, 1.2f, 0.0f, 1.0e9f, Facing::Road},       // Barn
             {4.5f, 7.0f, 3.0f, 6.0f, 0.0f, 1.2f, 0.0f, 1.0e9f, Facing::Road},       // Chapel (its tower at one front corner)
+            {32.0f, 16.0f, 4.5f, 4.5f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // GoblinDungeon (planned in the cave only)
         }};
 
         /// Builds one structure's records in its own frame.
@@ -436,6 +437,58 @@ namespace vortex::voxel {
             void VillageGate();
             void Barn();
             void Chapel();
+            void GoblinDungeon();
+            /// A carved cell of the dungeon over [u0, u1] x [v0, v1]: a stone floor block to `floor` (1.5 m deep, or to 1.5 m
+            /// under the lowest ground of its footprint where that lies lower) and air `height` over it.
+            void Cell(float u0, float v0, float u1, float v1, float floor, float height) {
+                float lo = 0.0f, hi = 0.0f;
+                Range(u0, v0, u1, v1, lo, hi);
+                Box(u0, v0, u1, v1, std::min(floor, lo) - kFoundation, floor, m.stone);
+                Box(u0, v0, u1, v1, floor, floor + height, 0);
+            }
+            /// A standing torch: a post 1.75 m high with a burning head. Adds its light.
+            void StandingTorch(float u, float v, float floor) {
+                Box(u - 0.125f, v - 0.125f, u + 0.125f, v + 0.125f, floor, floor + 1.75f, m.wood);
+                Box(u - 0.125f, v - 0.125f, u + 0.125f, v + 0.125f, floor + 1.75f, floor + 2.0f, Or(m.torch, m.iron));
+                Light(u, v, floor + 2.125f, glm::vec3(1.0f, 0.6f, 0.3f), 3.5f, 8.0f);
+            }
+            /// A cookfire: embers in a ring of 4 stones, 1.25 m across. Adds its light.
+            void Cookfire(float u, float v, float floor) {
+                Box(u - 0.625f, v - 0.625f, u + 0.625f, v - 0.375f, floor, floor + 0.25f, m.stone);
+                Box(u - 0.625f, v + 0.375f, u + 0.625f, v + 0.625f, floor, floor + 0.25f, m.stone);
+                Box(u - 0.625f, v - 0.375f, u - 0.375f, v + 0.375f, floor, floor + 0.25f, m.stone);
+                Box(u + 0.375f, v - 0.375f, u + 0.625f, v + 0.375f, floor, floor + 0.25f, m.stone);
+                Box(u - 0.375f, v - 0.375f, u + 0.375f, v + 0.375f, floor, floor + 0.125f, Or(m.torch, m.charredWood));
+                Light(u, v, floor + 0.75f, glm::vec3(1.0f, 0.5f, 0.2f), 4.5f, 8.0f);
+            }
+            /// A goblin totem: a log from `bottom` to 3 m over `ground`, bone-white skulls on 3 sides, a torch on top. Adds its
+            /// light.
+            void Totem(float u, float v, float ground, float bottom) {
+                const uint8_t bone = Or(m.barkPale, m.stone);
+                Box(u - 0.25f, v - 0.25f, u + 0.25f, v + 0.25f, bottom, ground + 3.0f, m.wood);
+                Box(u + 0.25f, v - 0.1875f, u + 0.5f, v + 0.1875f, ground + 2.0f, ground + 2.375f, bone);
+                Box(u - 0.1875f, v + 0.25f, u + 0.1875f, v + 0.5f, ground + 1.5f, ground + 1.875f, bone);
+                Box(u - 0.1875f, v - 0.5f, u + 0.1875f, v - 0.25f, ground + 1.5f, ground + 1.875f, bone);
+                Box(u - 0.125f, v - 0.125f, u + 0.125f, v + 0.125f, ground + 3.0f, ground + 3.25f, Or(m.torch, m.iron));
+                Light(u, v, ground + 3.375f, glm::vec3(1.0f, 0.6f, 0.3f), 3.5f, 8.0f);
+            }
+            /// The palisade of sharpened logs across the way in at u = up (0.375 m deep), centred on v = cv: 2 wings from 1.25 m
+            /// to 3.875 m either side, each log on its own ground; a totem either side of the gate, 0.75 m outside.
+            void Entrance(float up, float cv) {
+                for (const float s : {-1.0f, 1.0f})
+                    for (int k = 0; k < 7; ++k) {
+                        const float v0 = s < 0.0f ? cv - 3.875f + 0.375f * float(k) : cv + 1.25f + 0.375f * float(k);
+                        float lo = 0.0f, hi = 0.0f;
+                        Range(up, v0, up + 0.375f, v0 + 0.375f, lo, hi);
+                        Box(up, v0, up + 0.375f, v0 + 0.375f, lo - kFoundation, hi + 2.0f + 0.25f * float(k & 1), m.wood);
+                    }
+                for (const float s : {-1.0f, 1.0f}) {
+                    const float v = cv + s * 1.75f, u = up - 0.75f;
+                    float lo = 0.0f, hi = 0.0f;
+                    Range(u - 0.5f, v - 0.5f, u + 0.5f, v + 0.5f, lo, hi);
+                    Totem(u, v, hi, lo - kFoundation);
+                }
+            }
             /// A rubble mound around (u, v): columns of about half a metre, each on its own ground and lower towards the
             /// edge, so the mound follows a slope; a block of `top` crowns the middle.
             void Mound(float u, float v, float halfU, float halfV, float height, uint8_t id, uint8_t top) {
@@ -1318,6 +1371,128 @@ namespace vortex::voxel {
             Walk(A + 1.0f, 0.0f, floor, {{-A + t + 1.25f, B - t - 0.5f}, {-A + t + 1.25f, -B + t + 0.5f}});
         }
 
+        /// The goblins' dungeon (land.md "The goblin dungeon ([land-7c])"). The frame's middle is the guard room's (the cave's
+        /// chamber on the map), +u into the hill. On the map the cave's own tunnel is the way in, with a palisade and 2 totems
+        /// at its mouth, and a stone fill raises the guard room's floor to the tunnel's floor at the chamber. Off the map (a
+        /// bench preset) the rooms are dug under the ground and a ramp of 1 in 2.5 climbs 19.5 m behind the guard room to the
+        /// surface, where the palisade and the totems stand. Every room is a carved cell on a stone floor; the rock is the
+        /// terrain's, and where a cell meets open air its floor reaches 1.5 m under the lowest ground of its footprint.
+        void Builder::GoblinDungeon() {
+            const LandCave& cave = m_Map.cave;
+            const glm::vec2 chamber = m_Land.origin + glm::vec2(cave.x[1], cave.z[1]);
+            const glm::vec2 offset = m_Site.at - chamber;
+            const bool inCave = cave.placed && offset.x * offset.x + offset.y * offset.y < 1.0f;
+            const auto snap = [&](float y) { return std::floor(y / vs + 0.5f) * vs; };
+            constexpr float kBack = -4.5f, kRamp = 19.5f, kGrade = 2.5f, kTunnel = 2.75f;
+            const float F = inCave ? snap(cave.y[1] - 0.55f * cave.radius) : snap(G(kBack - kRamp, 0.0f) - kRamp / kGrade);
+            m_Site.ground = F;
+
+            // The cells: the rooms and the tunnels between them, 2.5 m wide and 2.75 m high, all on one floor.
+            Cell(-4.5f, -4.5f, 4.5f, 4.5f, F, 3.5f);       // the guard room (the chamber)
+            Cell(4.5f, -1.25f, 8.5f, 1.25f, F, kTunnel);
+            Cell(8.5f, -4.0f, 16.5f, 4.0f, F, 3.5f);       // the pit room
+            Cell(16.5f, -1.25f, 20.5f, 1.25f, F, kTunnel);
+            Cell(20.5f, -5.0f, 31.5f, 5.0f, F, 5.0f);      // the boss hall
+            Cell(-1.25f, -8.5f, 1.25f, -4.5f, F, kTunnel);
+            Cell(-3.0f, -14.5f, 3.0f, -8.5f, F, 3.0f);     // the store
+            Cell(-1.25f, 4.5f, 1.25f, 8.5f, F, kTunnel);
+            Cell(-3.5f, 8.5f, 3.5f, 15.5f, F, 3.0f);       // the sleeping den
+            Cell(14.0f, 4.0f, 16.5f, 8.0f, F, kTunnel);
+            Cell(11.5f, 8.0f, 17.5f, 14.0f, F, 3.75f);     // the shaman room
+
+            // The way in.
+            glm::vec2 start(0.0f);
+            if (inCave) {
+                // The palisade 2 m outside the cave's mouth, across the frame's u.
+                const glm::vec2 mouth = Turned((4 - m_Site.turn) & 3, m_Land.origin + glm::vec2(cave.x[0], cave.z[0]) - m_Site.at);
+                const float mu = snap(mouth.x), mv = snap(mouth.y);
+                Entrance(mu - 2.375f, mv);
+                start = {mu - 4.0f, mv};
+            } else {
+                const float top = kBack - kRamp;
+                Beam(kBack, 0.0f, top, 0.0f, 1.25f, F - kFoundation, F, m.stone, kRamp / kGrade);
+                Beam(kBack, 0.0f, top, 0.0f, 1.25f, F, F + kTunnel, 0, kRamp / kGrade);
+                Entrance(top - 0.375f, 0.0f);
+                start = {top - 2.0f, 0.0f};
+            }
+
+            // The guard room: a table with stools, a weapon rack, 2 standing torches.
+            Table(1.5f, -2.5f, 1.0f, 0.5f, F, F + 0.875f);
+            for (const float u : {0.75f, 1.875f}) Box(u, -1.625f, u + 0.375f, -1.25f, F, F + 0.5f, m.wood);
+            Box(-3.875f, 1.5f, -3.625f, 1.75f, F, F + 1.5f, m.wood);
+            Box(-3.875f, 3.25f, -3.625f, 3.5f, F, F + 1.5f, m.wood);
+            Box(-3.875f, 1.75f, -3.625f, 3.25f, F + 1.25f, F + 1.5f, m.wood);
+            for (const float v : {2.125f, 2.5f, 2.875f}) Box(-3.875f, v, -3.75f, v + 0.125f, F, F + 1.875f, m.iron);
+            StandingTorch(3.75f, 3.75f, F);
+            StandingTorch(-3.75f, -3.75f, F);
+
+            // The store: crates and barrels along its walls.
+            Crate(-2.75f, -14.25f, F);
+            Crate(-2.0f, -14.25f, F);
+            Crate(-2.75f, -14.25f, F + 0.75f);
+            Crate(-2.75f, -13.5f, F);
+            Barrel(2.0f, -14.25f, F);
+            Barrel(2.0f, -13.625f, F);
+            Barrel(1.375f, -14.25f, F);
+            Crate(2.0f, -12.5f, F);
+            StandingTorch(2.5f, -9.0f, F);
+
+            // The sleeping den: straw beds round a cookfire.
+            const uint8_t straw = Or(m.thatch, m.planks);
+            for (const float u : {-3.25f, 2.5f})
+                for (const float v : {9.0f, 11.25f}) Box(u, v, u + 0.75f, v + 1.75f, F, F + 0.25f, straw);
+            Box(-0.875f, 14.5f, 0.875f, 15.25f, F, F + 0.25f, straw);
+            Cookfire(0.0f, 12.5f, F);
+
+            // The pit across the room, 3 m wide and 6 m deep, a rope bridge over it and a scaffold down into it.
+            Box(11.0f, -4.0f, 14.0f, 4.0f, F - 6.0f, F, 0);
+            Box(11.0f, -4.0f, 14.0f, 4.0f, F - 7.5f, F - 6.0f, Or(m.mud, m.dirt));
+            Box(11.0f, -0.75f, 14.0f, 0.75f, F - 0.25f, F, m.planks);
+            for (const float s : {-1.0f, 1.0f}) {
+                const float v0 = s < 0.0f ? -1.0f : 0.75f;
+                for (const float u : {10.75f, 14.0f}) Box(u, v0, u + 0.25f, v0 + 0.25f, F, F + 1.125f, m.wood);
+                Box(11.0f, s < 0.0f ? -1.0f : 0.875f, 14.0f, s < 0.0f ? -0.875f : 1.0f, F + 0.875f, F + 1.0f, m.wood);
+            }
+            for (const float u : {11.25f, 12.5f})
+                for (const float v : {-3.75f, -2.5f}) Box(u, v, u + 0.25f, v + 0.25f, F - 6.0f, F - 0.25f, m.wood);
+            for (const float y : {F - 4.5f, F - 3.0f, F - 1.5f}) Box(11.25f, -3.75f, 12.75f, -2.25f, y - 0.125f, y, m.planks);
+            StandingTorch(9.0f, 3.5f, F);
+            StandingTorch(16.0f, -3.5f, F);
+
+            // The shaman room: a fire pit of embers in a stone ring, a cauldron, a totem, piles of bones.
+            Cookfire(14.5f, 11.75f, F);
+            Box(12.0f, 12.75f, 12.75f, 13.5f, F, F + 0.75f, m.iron);
+            Box(12.125f, 12.875f, 12.625f, 13.375f, F + 0.5f, F + 0.75f, Or(m.slag, m.water));
+            Totem(16.75f, 13.25f, F, F);
+            const uint8_t bone = Or(m.barkPale, m.stone);
+            for (const glm::vec2 b : {glm::vec2(11.75f, 8.25f), glm::vec2(16.75f, 8.75f)}) {
+                Box(b.x, b.y, b.x + 0.75f, b.y + 0.5f, F, F + 0.25f, bone);
+                Box(b.x + 0.125f, b.y + 0.125f, b.x + 0.5f, b.y + 0.375f, F + 0.25f, F + 0.375f, bone);
+            }
+
+            // The boss hall: a dais, a stone throne with a bone crown, a gold hoard, 4 torches.
+            const uint8_t granite = Or(m.granite, m.stoneDark);
+            Box(28.0f, -3.0f, 31.5f, 3.0f, F, F + 0.5f, Or(m.stoneDark, m.stone));
+            Box(30.75f, -0.75f, 31.5f, 0.75f, F + 0.5f, F + 2.75f, granite);
+            Box(30.0f, -0.75f, 30.75f, 0.75f, F + 0.5f, F + 1.0f, granite);
+            for (const float v : {-0.75f, 0.5f}) Box(30.0f, v, 30.75f, v + 0.25f, F + 1.0f, F + 1.5f, granite);
+            Box(30.75f, -0.5f, 31.25f, 0.5f, F + 2.75f, F + 3.0f, bone);
+            for (const float v : {-0.5f, -0.0625f, 0.375f}) Box(30.875f, v, 31.125f, v + 0.125f, F + 3.0f, F + 3.375f, bone);
+            Box(28.5f, 1.75f, 30.0f, 2.75f, F + 0.5f, F + 0.875f, m.gold);
+            Box(28.75f, 2.0f, 29.5f, 2.5f, F + 0.875f, F + 1.25f, m.gold);
+            for (const float u : {21.5f, 27.0f})
+                for (const float v : {-4.25f, 4.25f}) StandingTorch(u, v, F);
+
+            // The reach check: from outside the palisade to the floor of every room and the pit room's far side.
+            const glm::vec2 a = W(start.x, start.y);
+            m_Site.plan.walkFrom = glm::vec3(a.x, G(start.x, start.y), a.y);
+            for (const glm::vec2 t : {glm::vec2(0.0f, 0.0f), glm::vec2(0.0f, -11.5f), glm::vec2(0.0f, 10.5f), glm::vec2(9.75f, 0.0f),
+                                      glm::vec2(15.25f, 0.0f), glm::vec2(13.0f, 10.0f), glm::vec2(24.0f, 0.0f)}) {
+                const glm::vec2 b = W(t.x, t.y);
+                m_Site.plan.walkTargets.emplace_back(b.x, F, b.y);
+            }
+        }
+
         void Builder::Build(uint32_t hash) {
             m_Hash = hash;
             switch (m_Site.kind) {
@@ -1343,6 +1518,7 @@ namespace vortex::voxel {
             case LandStructureKind::VillageGate: VillageGate(); break;
             case LandStructureKind::Barn: Barn(); break;
             case LandStructureKind::Chapel: Chapel(); break;
+            case LandStructureKind::GoblinDungeon: GoblinDungeon(); break;
             }
             const glm::vec2 lo = glm::vec2(float(m_Site.min.x), float(m_Site.min.z)) * vs - m_Site.at;
             const glm::vec2 hi = glm::vec2(float(m_Site.max.x), float(m_Site.max.z)) * vs - m_Site.at;
@@ -1383,6 +1559,7 @@ namespace vortex::voxel {
         case LandStructureKind::VillageGate: return "village gate";
         case LandStructureKind::Barn: return "barn";
         case LandStructureKind::Chapel: return "chapel";
+        case LandStructureKind::GoblinDungeon: return "goblin dungeon";
         }
         return "?";
     }
@@ -1399,6 +1576,7 @@ namespace vortex::voxel {
         case LandRole::OldSite: return "old site";
         case LandRole::Border: return "border";
         case LandRole::Village: return "village";
+        case LandRole::Dungeon: return "dungeon";
         }
         return "?";
     }
@@ -1427,11 +1605,13 @@ namespace vortex::voxel {
         case LandStructureKind::VillageGate: return {100, 60, 20};
         case LandStructureKind::Barn: return {170, 120, 60};
         case LandStructureKind::Chapel: return {220, 220, 255};
+        case LandStructureKind::GoblinDungeon: return {60, 170, 40};
         }
         return {255, 0, 255};
     }
 
     LandStructureGroup LandStructureGroupOf(LandStructureKind kind) {
+        if (kind == LandStructureKind::GoblinDungeon) return LandStructureGroup::Dungeon;
         return kind >= LandStructureKind::Longhouse && kind <= LandStructureKind::VillageGate ? LandStructureGroup::Village : LandStructureGroup::Wayside;
     }
 
@@ -1921,6 +2101,27 @@ namespace vortex::voxel {
                     out.sites.back().group = LandStructureGroup::Village;
                     break;
                 }
+            }
+        }
+
+        // The goblin dungeon (land.md "The goblin dungeon ([land-7c])"): in the cave's chamber, its front turned from the mouth
+        // into the hill, unless its rooms would reach Hollowkeep's 30 m; the wayside sites keep clear of its rooms.
+        if (map.cave.placed) {
+            const glm::vec2 mouth = origin + glm::vec2(map.cave.x[0], map.cave.z[0]), chamber = origin + glm::vec2(map.cave.x[1], map.cave.z[1]);
+            const glm::vec2 d = chamber - mouth;
+            const int turn = std::abs(d.x) >= std::abs(d.y) ? (d.x >= 0.0f ? 0 : 2) : (d.y >= 0.0f ? 1 : 3);
+            LandStructureSite dungeon = PlanLandStructureAt(map, land, LandStructureKind::GoblinDungeon, chamber, turn, Hash32(seed + 0x676f62u));
+            const glm::vec2 k = dungeon.at - keep;
+            if (!map.site.placed || std::sqrt(k.x * k.x + k.y * k.y) >= castle + dungeon.radius) {
+                const int cluster = open(LandRole::Dungeon, regionAt(chamber));
+                out.sites.push_back(std::move(dungeon));
+                LandStructureSite& site = out.sites.back();
+                site.role = LandRole::Dungeon;
+                site.cluster = cluster;
+                site.group = LandStructureGroup::Dungeon;
+                const glm::vec2 lo = glm::vec2(float(site.min.x), float(site.min.z)) * vs, hi = glm::vec2(float(site.max.x), float(site.max.z)) * vs;
+                lots.push_back({lo, hi, site.at, cluster, LandStructureKind::GoblinDungeon});
+                points.push_back({site.at + Turned(turn, {13.5f, 0.0f}), 24.0f});
             }
         }
 

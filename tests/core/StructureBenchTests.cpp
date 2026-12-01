@@ -354,3 +354,20 @@ TEST(Bench, ReachFiresOnARoomBehindAWallAndPassesThroughADoor) {
     const BenchResult open = run(true);
     EXPECT_EQ(Count(open, BenchCheck::Reach), 0u) << Lines(open);
 }
+
+// land.md "The goblin dungeon ([land-7c])": dug under a preset, its ramp reaches the surface and the reach check walks from
+// outside the palisade to every room, with no defect.
+TEST(Bench, TheGoblinDungeonReachesEveryRoomUnderAPreset) {
+    for (const char* name : {"flat", "slope:30:north"}) {
+        BenchTerrain t;
+        std::string error;
+        ASSERT_TRUE(ParseBenchTerrain(name, t, error)) << error;
+        BenchStructure s;
+        s.kind = LandStructureKind::GoblinDungeon;
+        BenchOptions options;
+        options.threads = 2;
+        const BenchResult r = RunStructureBench(s, t, options);
+        ASSERT_EQ(r.error, "") << name;
+        EXPECT_EQ(r.defects.size(), 0u) << Lines(r);
+    }
+}
