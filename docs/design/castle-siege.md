@@ -546,9 +546,10 @@ is gone (fortress.md keeps the wall anatomy, the towers, the roofs and the matri
 
 - **The frame.** The keep's middle stands at plan (102, 40) on the bake's summit. The planner tries the 4 quarter
   turns from the gate's axis and the outer ward's floor 8-24 m under the summit, and takes the pair that moves the
-  least ground over the wards (every 4 m; a cut counts twice a fill). `FortPlan::east`, `south`, `frameOrigin`,
+  least ground over the wards (every 4 m; a cut counts twice a fill) and keeps the ring road and the camp in the
+  open: the road's land 4 m and 7 m to each side may stand at most 1.5 m over its bed, and the camp's pad must be level ground. `FortPlan::east`, `south`, `frameOrigin`,
   `base` and `voxel::FortFramePoint` give world metres; the template and the tests use them. On the world map:
-  turn 1, the outer ward at 26.7 m, the keep at (-188, -156).
+  turn 2 (the castle runs east from the summit, down onto the plain), the outer ward at 20.7 m, the keep at (-188, -156).
 - **Terrain records.** `FortShape::Crag` (an outline cut or filled to a level top) makes the mound with its scarps,
   the barbican's floor (-1 m), the core (+4), the Horn (+10, 12 corners from the site's hash), the Anvil (+12, 10
   corners), the ditch (-6) and the camp's pad. `FortShape::Road` makes the ring road. Each face stands at 79 degrees
@@ -556,9 +557,10 @@ is gone (fortress.md keeps the wall anatomy, the towers, the roofs and the matri
   character's step, and players and the bench's walk would climb it. StampFort chains the records: each record stands
   on the ground the terrain records before it left (`voxel::ShapeFortGround`, `voxel::FortGroundAt`); `FortRows`
   counts only the rows a terrain record cuts or fills in a chunk.
-- **The road.** It follows the land from the camp, rises or falls at most 1 in 9 and ends level with the drawbridge.
-  It does not start 21 m under the gate as the design says: on the world map the camp lies 3.9 m over the outer
-  ward, at the foot of the summit's mountain side.
+- **The road.** It follows the land, rises or falls at most 1 in 9 and ends level with the drawbridge. It starts at the
+  first point of its south leg in the open (the land 4 m and 7 m to each side at most 2 m over the bed), keeping 100 m
+  or more: on the world map about 118 m from x = 54, not 200 m; the camp's pad lies 10 m out from its start, 0.9 m
+  under the outer ward (the design: 21 m under the gate).
 - **Materials.** `basalt` (7.5, as granite) and `tuff` (1.5) are appended; `MaterialTableHash` and `buildHash` change.
 - **Walls and blocks.** The curtain's runs from G2 past T1-T4 to the corner tower T5 and down the east side past T6,
   the barbican's walls with the spur wall, the core's 3 walls (walk 12.8 m), the walled ramp (a wall whose walk is
@@ -570,14 +572,16 @@ is gone (fortress.md keeps the wall anatomy, the towers, the roofs and the matri
   G3's dog-leg passage and its upper room; the keep's timber stair (32 steps on cribs) and a stone stair to the core's
   west walk; the hall (D1, 2 storeys) and the chapel under slate gables, the bell frame; 3 lean-tos.
 - **Template.** The portcullis in G2's outer groove and its lever in the murder room (4 m from it), 12 lights, 37 of
-  38 prop spots, the spawn at the road's end. The sessions' play bounds are the castle's box (92 x 148 m); team 1
+  38 prop spots, the spawn at the road's end. The sessions' play bounds are the castle's box (148 x 96 m); team 1
   spawns at D1, team 2 at the camp.
-- **Measured** (world map, dev build, under other agents' builds): 317 records planned in 97 ms;
-  the chunks round the castle's middle cost 625 us each against 228 us without it (10 263 against
-  8 226 chunks in 32 x 32 columns): 2.7 times a land chunk, over the design's 2 times (an earlier run with no other
-  build: 174 against 98 us); the offline game's store holds 5 785-6 951 (the gate, the top view) of 12 288 slots; the bench's
-  fort run takes 4.3 (10.4 while other builds ran) s with 0 defects in every check (the reach check from D1 to 10 floors: the sanctum, the
-  wards, the murder and winch rooms, G3's room, the Horn tower, the road's end and the camp).
+- **Measured** (world map, dev build, no other build running): 317 records planned in 51 ms; the chunks round the
+  castle's middle cost 150 us each against 71 us without it (9 619 against 8 097 chunks in 32 x 32 columns): 2.1 times
+  a land chunk, over the design's 2 times. The cause: every chunk of a castle column first shapes its ground through
+  all the terrain records over it (the mound, the crags and the road's 30 segments, each column against each), and
+  the 79-degree faces make dense chunks down to the land. The offline game's store holds 5 009 (the gate), 6 117 (the
+  top view) and 6 477 (the road) of 12 288 slots; the same top view without the castle holds 4 680. The bench's fort
+  run takes 2.3 s with 0 defects in every check (the reach check from D1 to 10 floors: the sanctum, the wards, the
+  murder and winch rooms, G3's room, the Horn tower, the road's end and the camp).
 
 ## Stages
 

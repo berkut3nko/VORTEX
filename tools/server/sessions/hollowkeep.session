@@ -1,5 +1,5 @@
 # Hollowkeep's siege (docs/design/fight.md "Siege", castle-siege.md): the world map's castle, its ring road and the
-# camp, 92 x 148 m (23 x 37 chunks of 4 m at 0.125 m), -48..128 m. Team 1 (blue) defends the sanctum, the keep's ground
+# camp, 148 x 96 m (37 x 24 chunks of 4 m at 0.125 m), -48..128 m. Team 1 (blue) defends the sanctum, the keep's ground
 # floor, from the hall in the core (D1); team 2 (red) starts at the camp at the road's foot and wins by holding the
 # sanctum, with no defender inside, for hold_seconds without a break. The defenders win when round_seconds run out. G2's
 # outer portcullis is down; its lever is in the murder room over G2's passage. The map is not sent: the server bakes
@@ -8,8 +8,8 @@
 #   vortex_server --session=engine/tools/server/sessions/hollowkeep.session --listen 27015
 template = hollowkeep
 seed = 1337
-play_min = -57 -68
-play_max = -34 -31
+play_min = -55 -50
+play_max = -18 -26
 height = -48 128
 generator = land
 land_map = assets/world
@@ -17,8 +17,8 @@ max_clients = 8
 chunk_capacity = 0
 pack_hidden = 1
 mode = siege
-team_spawn_1 = -188 -194
-team_spawn_2 = -218 -134
+team_spawn_1 = -150 -156
+team_spawn_2 = -140 -190
 min_players = 2
 round_seconds = 600
 hold_seconds = 30

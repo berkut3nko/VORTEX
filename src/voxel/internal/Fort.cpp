@@ -199,8 +199,8 @@ namespace vortex::voxel {
 
         // 1. The frame (castle-siege.md "Plan (top view)"): plan metres, x east and z south, heights over the outer ward's
         // floor; the keep's middle at (102, 40) on the site's summit. Of the 4 turns from the gate's axis and the floor's
-        // heights 8-24 m under the summit, the plan takes the pair whose wards' levels lie nearest the land (the least
-        // ground moved, sampled every 4 m; a cut counts twice a fill: a deep cut is a canyon).
+        // heights 8-24 m under the summit, the plan takes the pair that moves the least ground (sampled every 4 m; a cut
+        // counts twice a fill: a deep cut is a canyon) and keeps the ring road and the camp in the open.
         constexpr float kKeepX = 102.0f, kKeepZ = 40.0f;
         {
             const glm::vec2 gate = LandSiteGateAxis(site);
@@ -217,10 +217,39 @@ namespace vortex::voxel {
                         offsets.push_back(natural(summit + east * (fx - kKeepX) + south * (fz - kKeepZ)) - level);
                     }
                 const auto moved = [](float o) { return o > 0.0f ? 2.0f * o : -o; };
+                // The ring road (castle-siege.md "Plan (top view)"): every 4 m from the camp to the drawbridge, the land on its line
+                // and 4 m and 7 m to each side; the camp's pad. The road runs in the open: a turn whose road would cut into a
+                // slope beside it, or whose camp stands on steep ground, scores badly.
+                const auto at = [&](float x, float z) { return natural(summit + east * (x - kKeepX) + south * (z - kKeepZ)); };
+                std::vector<float> line;
+                std::vector<std::array<float, 4>> sides;
+                for (float t = 0.0f; t <= 190.0f; t += 4.0f) {
+                    const bool west = t >= 138.0f;
+                    const glm::vec2 q = west ? glm::vec2(-12.0f, 64.0f - (t - 138.0f)) : glm::vec2(126.0f - t, 64.0f);
+                    const glm::vec2 n = west ? glm::vec2(1.0f, 0.0f) : glm::vec2(0.0f, 1.0f);
+                    line.push_back(at(q.x, q.y));
+                    sides.push_back({at(q.x + n.x * 4.0f, q.y + n.y * 4.0f), at(q.x - n.x * 4.0f, q.y - n.y * 4.0f), at(q.x + n.x * 7.0f, q.y + n.y * 7.0f),
+                                     at(q.x - n.x * 7.0f, q.y - n.y * 7.0f)});
+                }
+                float campLo = 1.0e30f, campHi = -1.0e30f;
+                for (float z = 62.0f; z <= 76.0f; z += 2.0f)
+                    for (float x = 118.0f; x <= 132.0f; x += 2.0f) {
+                        campLo = std::min(campLo, at(x, z));
+                        campHi = std::max(campHi, at(x, z));
+                    }
                 for (int k = 0; k <= 16; ++k) {
                     const float base = site.keepGround - 24.0f + float(k);
                     float cost = 0.0f;
                     for (const float o : offsets) cost += moved(o - base);
+                    std::vector<float> h(line.size());
+                    for (size_t i = 0; i < line.size(); ++i) h[i] = line[i] - base;
+                    h.back() = -1.0f;
+                    for (size_t i = h.size() - 1; i-- > 0;) h[i] = std::clamp(h[i], h[i + 1] - 4.0f / 9.0f, h[i + 1] + 4.0f / 9.0f);
+                    for (size_t i = 0; i < line.size(); ++i) {
+                        cost += 4.0f * moved(line[i] - base - h[i]);
+                        for (const float s : sides[i]) cost += 4.0f * std::max(0.0f, s - base - h[i] - 1.5f);
+                    }
+                    cost += 40.0f * (campHi - campLo) + 20.0f * moved(campLo - base - h[0]);
                     if (cost < bestCost - 0.01f) {
                         bestCost = cost;
                         plan.turn = turn;
@@ -357,7 +386,7 @@ namespace vortex::voxel {
         // The ring road and the camp at its foot: from the camp west under the core's cliffs, then north along the ditch to
         // the drawbridge. The bed follows the land where it can, climbs or falls at most 1 in 9 and ends level with the
         // drawbridge (its last 4 m level); the camp is a pad at the road's first height.
-        float campLevel = 0.0f;
+        float campLevel = 0.0f, campX = 124.0f;
         {
             std::vector<glm::vec2> line;   // plan x, z every 4 m
             for (float t = 0.0f; t <= 190.0f; t += 4.0f) line.push_back(t < 138.0f ? glm::vec2(126.0f - t, 64.0f) : glm::vec2(-12.0f, 64.0f - (t - 138.0f)));
@@ -370,8 +399,23 @@ namespace vortex::voxel {
                 const float rise = Length(line[i + 1] - line[i]) / 9.0f;
                 h[i] = std::clamp(h[i], h[i + 1] - rise, h[i + 1] + rise);
             }
+            // The camp and the road's foot stand in the open: the road starts at the first point of its south leg whose
+            // land 4 m and 7 m to each side lies at most 2 m over the bed (castle-siege.md "Plan (top view)"), keeping 100 m or
+            // more of road; the camp's pad lies 10 m out from it.
+            size_t first = 0;
+            for (size_t i = 0; i < line.size(); ++i) {
+                float cut = -1.0e30f;
+                for (const float s : {-7.0f, -4.0f, 4.0f, 7.0f}) cut = std::max(cut, natural(P(line[i].x, line[i].y + s)) - H0 - h[i]);
+                if (cut <= 2.0f || 4.0f * float(line.size() - 1 - i) <= 100.0f) {
+                    first = i;
+                    break;
+                }
+            }
+            line.erase(line.begin(), line.begin() + std::ptrdiff_t(first));
+            h.erase(h.begin(), h.begin() + std::ptrdiff_t(first));
             campLevel = h[0];
-            crag({{118.0f, 62.0f}, {132.0f, 62.0f}, {132.0f, 76.0f}, {118.0f, 76.0f}}, campLevel, m.stone, m.stone, m.gravel);
+            campX = line[0].x;
+            crag({{campX - 7.0f, 67.0f}, {campX + 7.0f, 67.0f}, {campX + 7.0f, 81.0f}, {campX - 7.0f, 81.0f}}, campLevel, m.stone, m.stone, m.gravel);
             FortRecord r;
             r.shape = FortShape::Road;
             r.id = m.basalt;
@@ -845,11 +889,11 @@ namespace vortex::voxel {
         // walks and the sanctum.
         plan.defenderSpawn = P3(64.0f, 4.0f, 40.0f);
         plan.fallbackSpawn = P3(kKeepX - 2.0f, 17.25f, kKeepZ + 2.0f);
-        plan.camp = P3(124.0f, campLevel, 70.0f);
+        plan.camp = P3(campX, campLevel, 74.0f);
         plan.arrive = P3(-12.0f, -1.0f, 12.0f);
         plan.walkFrom = plan.defenderSpawn;
         for (const glm::vec3 t : {glm::vec3(kKeepX, 12.0f, kKeepZ), glm::vec3(60.0f, 0.0f, 12.0f), glm::vec3(6.0f, -1.0f, 5.0f), glm::vec3(-12.0f, -1.0f, 12.0f),
-                                  glm::vec3(124.0f, campLevel, 70.0f), glm::vec3(19.0f, 5.0f, 4.0f), glm::vec3(19.0f, 8.8f, 4.0f), glm::vec3(50.0f, 4.0f, 40.0f),
+                                  glm::vec3(campX, campLevel, 74.0f), glm::vec3(19.0f, 5.0f, 4.0f), glm::vec3(19.0f, 8.8f, 4.0f), glm::vec3(50.0f, 4.0f, 40.0f),
                                   glm::vec3(87.0f, 12.8f, 25.0f), glm::vec3(21.0f, 13.0f, 39.5f)})
             plan.walkTargets.push_back(P3(t.x, t.y, t.z));
         return plan;
