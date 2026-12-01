@@ -538,7 +538,10 @@ namespace vortex::voxel {
                 tile->maxHeight = mx;
                 tile->maxWater = mw;
                 int fortLo = 0, fortHi = 0;
-                if (m_Fort.placed && FortRows(m_Fort, cx * kChunkSize, cz * kChunkSize, (cx + 1) * kChunkSize, (cz + 1) * kChunkSize, fortLo, fortHi)) {
+                float natural[kChunkSize * kChunkSize];
+                for (int z = 0; z < kChunkSize; ++z)
+                    for (int x = 0; x < kChunkSize; ++x) natural[x + z * kChunkSize] = tile->At(x, z);
+                if (m_Fort.placed && FortRows(m_Fort, cx * kChunkSize, cz * kChunkSize, (cx + 1) * kChunkSize, (cz + 1) * kChunkSize, fortLo, fortHi, natural, vs)) {
                     tile->fort = true;
                     tile->fortLo = float(fortLo);
                     tile->fortHi = float(fortHi);

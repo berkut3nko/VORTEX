@@ -661,10 +661,17 @@ namespace vortex::voxel {
                                 const float wx = (float(cx * kChunkSize + x) + 0.5f) * vs, wz = (float(cz * kChunkSize + z) + 0.5f) * vs;
                                 const float h = LandHeight(map, land, wx, wz) * inv;
                                 ground[x + z * kChunkSize] = h;
-                                const int gi = cx * kChunkSize + x - field.columnMin.x, gj = cz * kChunkSize + z - field.columnMin.y;
-                                field.ground[size_t(gj) * size_t(field.columnSize.x) + size_t(gi)] = h;
                             }
                         const glm::ivec3 c0(cx * kChunkSize, 0, cz * kChunkSize);
+                        // The field's ground is the ground after the terrain records (a crag, a ward's floor, the road).
+                        float shaped[kChunkSize * kChunkSize];
+                        std::copy(ground, ground + kChunkSize * kChunkSize, shaped);
+                        for (const FortRecord& r : plan.records) ShapeFortGround(r, vs, c0.x, c0.z, shaped);
+                        for (int z = 0; z < kChunkSize; ++z)
+                            for (int x = 0; x < kChunkSize; ++x) {
+                                const int gi = cx * kChunkSize + x - field.columnMin.x, gj = cz * kChunkSize + z - field.columnMin.y;
+                                field.ground[size_t(gj) * size_t(field.columnSize.x) + size_t(gi)] = shaped[x + z * kChunkSize];
+                            }
                         for (int cy = field.chunkMin.y; cy < field.chunkMax.y; ++cy) {
                             const glm::ivec3 coord(cx, cy, cz);
                             const int index = field.ChunkIndex(coord);
@@ -673,14 +680,21 @@ namespace vortex::voxel {
                             if (content.kind == ChunkKind::Uniform) std::memset(chunk->ids, content.uniformId, sizeof(chunk->ids));
                             const int y0 = cy * kChunkSize;
                             std::unique_ptr<uint16_t[]> owner;
+                            float before[kChunkSize * kChunkSize];
+                            std::copy(ground, ground + kChunkSize * kChunkSize, before);
                             for (size_t ri = 0; ri < plan.records.size(); ++ri) {
                                 const FortRecord& r = plan.records[ri];
                                 const glm::ivec3 lo = glm::max(r.min, glm::ivec3(c0.x, y0, c0.z));
                                 const glm::ivec3 hi = glm::min(r.max, glm::ivec3(c0.x, y0, c0.z) + kChunkSize);
-                                if (lo.x >= hi.x || lo.y >= hi.y || lo.z >= hi.z) continue;
+                                // Each record on the ground the terrain records before it left, as StampFort chains them.
+                                if (lo.x >= hi.x || lo.y >= hi.y || lo.z >= hi.z) {
+                                    ShapeFortGround(r, vs, c0.x, c0.z, before);
+                                    continue;
+                                }
                                 std::memset(scratch->ids, kUnwritten, sizeof(scratch->ids));
                                 one.records[0] = r;
-                                StampFort(one, land.materials, vs, coord, ground, *scratch);
+                                StampFort(one, land.materials, vs, coord, before, *scratch);
+                                ShapeFortGround(r, vs, c0.x, c0.z, before);
                                 if (!owner) {
                                     owner = std::make_unique<uint16_t[]>(size_t(kChunkVolume));
                                     std::memset(owner.get(), 0, sizeof(uint16_t) * size_t(kChunkVolume));

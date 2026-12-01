@@ -68,7 +68,8 @@ namespace {
         sim::RegionDesc region;
     };
 
-    /// The baked knoll and a hollowkeep region 96 m square round the keep (24 x 24 chunks of 4 m), -16..96 m.
+    /// The baked knoll and a hollowkeep region round the whole castle (castle-siege.md "Footprint"): the plan's frame from
+    /// (-14, -10) to (132, 78) m in chunks of 4 m, -16..96 m.
     const Castle& KnollCastle() {
         static const Castle c = [] {
             Castle out;
@@ -81,9 +82,9 @@ namespace {
             sim::RegionDesc& r = out.region;
             r.templateId = sim::RegionTemplateId::Hollowkeep;
             r.seed = 7;
-            const glm::ivec2 keep(int(std::floor(out.plan.keep.x / 4.0f)), int(std::floor(out.plan.keep.y / 4.0f)));
-            r.playMinChunk = keep - glm::ivec2(12);
-            r.playMaxChunk = keep + glm::ivec2(12);
+            const glm::vec3 a = voxel::FortFramePoint(out.plan, glm::vec3(-14.0f, 0.0f, -10.0f)), b = voxel::FortFramePoint(out.plan, glm::vec3(132.0f, 0.0f, 78.0f));
+            r.playMinChunk = glm::ivec2(int(std::floor(std::min(a.x, b.x) / 4.0f)), int(std::floor(std::min(a.z, b.z) / 4.0f)));
+            r.playMaxChunk = glm::ivec2(int(std::ceil(std::max(a.x, b.x) / 4.0f)), int(std::ceil(std::max(a.z, b.z) / 4.0f)));
             r.heightRange = {-16.0f, 96.0f};
             r.terrain.voxelSize = 0.125f;
             r.terrain.materials = land.materials;
@@ -93,12 +94,11 @@ namespace {
         return c;
     }
 
-    /// Defenders 14 m beside the keep (inside the bailey), attackers 6 m out past the bridge; a 2 s hold wins.
+    /// Defenders in the hall (D1), attackers at the road's end before the drawbridge; a 2 s hold wins.
     sim::FightRules SiegeRules(const Castle& c) {
         sim::FightRules f;
         f.mode = sim::GameMode::Siege;
-        const glm::vec2 out = c.plan.gatePoint + c.plan.axis * (c.plan.bridgeSpan + 8.0f);
-        f.teamSpawns = {c.plan.keep + c.plan.across * 14.0f, out};
+        f.teamSpawns = {glm::vec2(c.plan.defenderSpawn.x, c.plan.defenderSpawn.z), glm::vec2(c.plan.arrive.x, c.plan.arrive.z)};
         f.minPlayers = 2;
         f.countdownTicks = 1;
         f.endTicks = 60;

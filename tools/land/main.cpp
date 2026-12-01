@@ -480,9 +480,9 @@ int main(int argc, char** argv) {
                   "built-in terrain {:.0f} us per chunk ({} chunks)",
                   spawn.x, spawn.y, landUs, landChunks, terrainUs, terrainChunks);
         if (shared->site.placed) {
-            // Around the keep, with and without Hollowkeep stamped (fortress.md "Budgets").
-            const glm::vec2 keep = landSettings.origin + glm::vec2(shared->site.x, shared->site.z);
-            const glm::ivec2 castle(int(std::floor(keep.x / chunkMetres)), int(std::floor(keep.y / chunkMetres)));
+            // Around the castle's middle (128 x 128 m), with and without Hollowkeep stamped (fortress.md "Budgets").
+            const glm::vec3 middle = FortFramePoint(PlanFort(*shared, landSettings), glm::vec3(60.0f, 0.0f, 32.0f));
+            const glm::ivec2 castle(int(std::floor(middle.x / chunkMetres)), int(std::floor(middle.z / chunkMetres)));
             LandGeneratorSettings bare = landSettings;
             bare.fort = false;
             uint64_t fortChunks = 0, bareChunks = 0;
@@ -491,13 +491,15 @@ int main(int argc, char** argv) {
             const double planMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - planStart).count();
             const double fortUs = measure(*fortGenerator, castle, fortChunks);
             const double bareUs = measure(*CreateLandGenerator(shared, bare), castle, bareChunks);
-            Log::Info("Fort: {} records planned with the generator in {:.0f} ms; around the keep {:.0f} us per chunk ({} chunks), "
+            Log::Info("Fort: {} records planned with the generator in {:.0f} ms; around the castle {:.0f} us per chunk ({} chunks), "
                       "{:.0f} us without it ({} chunks)",
                       PlanFort(*shared, landSettings).records.size(), planMs, fortUs, fortChunks, bareUs, bareChunks);
             const FortPlan fort = PlanFort(*shared, landSettings);
-            if (fort.culvert)
-                Log::Info("Fort: culvert grate at ({:.1f}, {:.1f}, {:.1f}) m, its stair out at ({:.1f}, {:.1f}) m; keep at ({:.1f}, {:.1f}) m",
-                          fort.culvertMouth.x, fort.culvertFloor, fort.culvertMouth.y, fort.culvertExit.x, fort.culvertExit.y, fort.keep.x, fort.keep.y);
+            const glm::vec3 g1 = FortFramePoint(fort, glm::vec3(0.0f, -1.0f, 12.0f));
+            Log::Info("Fort: frame turn {}, east ({:.0f}, {:.0f}), outer ward at {:.1f} m; keep at ({:.1f}, {:.1f}, {:.1f}) m, G1 at ({:.1f}, {:.1f}, {:.1f}) m, "
+                      "D1 at ({:.1f}, {:.1f}, {:.1f}) m, camp at ({:.1f}, {:.1f}, {:.1f}) m",
+                      fort.turn, fort.east.x, fort.east.y, fort.base, fort.keep.x, fort.keepGround, fort.keep.y, g1.x, g1.y, g1.z, fort.defenderSpawn.x,
+                      fort.defenderSpawn.y, fort.defenderSpawn.z, fort.camp.x, fort.camp.y, fort.camp.z);
         }
         // Around the middle of the wayside structures (land.md "Wayside structures"), with and without them.
         const LandStructures structures = PlanLandStructures(*shared, landSettings);

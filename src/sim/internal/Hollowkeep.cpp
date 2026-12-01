@@ -164,12 +164,10 @@ namespace vortex::sim {
         const voxel::WorldMaterials& m = land.materials;
         const float vs = land.voxelSize;
         const auto V = [vs](float metres) { return int(std::floor(metres / vs)); };
-        const glm::vec2 axis = plan.axis, across = plan.across, gatePoint = plan.gatePoint;
-        const float gateGround = plan.gateGround;
-        const bool alongX = std::abs(axis.x) > 0.5f;
+        const bool alongX = std::abs(plan.east.x) > 0.5f;   // G2's passage runs along the frame's x
 
-        // The portcullis ([mech-1]): a 4 x 4 m iron lattice in the gatehouse slot's plane (2.5 m out from the gate's
-        // middle), rising 3.5 m into the guardroom; the lever on the guardroom's floor runs it.
+        // The portcullis ([mech-1]): a 4 x 4 m iron lattice in G2's outer groove (castle-siege.md "Gates and doors"), rising
+        // 3.5 m into the murder room; the lever on the murder room's floor runs it.
         const int n4 = std::max(1, V(4.0f));
         const glm::ivec3 size = alongX ? glm::ivec3(1, n4, n4) : glm::ivec3(n4, n4, 1);
         voxel::VoxelVolume lattice(size);
@@ -181,9 +179,8 @@ namespace vortex::sim {
                 }
         TemplateMechanism gate;
         gate.model = std::make_shared<voxel::VoxelModel>(std::move(lattice), voxel::kWorldPalette, "hollowkeep portcullis");
-        const glm::vec2 slot = gatePoint + axis * 2.5f;
-        const glm::vec2 corner = slot - glm::abs(across) * 2.0f;
-        gate.spawnVoxel = glm::ivec3(V(corner.x), V(gateGround), V(corner.y));
+        const glm::vec3 slotA = voxel::FortFramePoint(plan, glm::vec3(15.0f, 0.0f, 3.0f)), slotB = voxel::FortFramePoint(plan, glm::vec3(15.0f, 0.0f, 7.0f));
+        gate.spawnVoxel = glm::ivec3(V(std::min(slotA.x, slotB.x)), V(slotA.y), V(std::min(slotA.z, slotB.z)));
         gate.desc.kind = MechanismKind::Portcullis;
         gate.desc.axis = 2;
         gate.desc.minPos = 0;
@@ -267,9 +264,8 @@ namespace vortex::sim {
             }
         }
 
-        // The player arrives on the castle road, past the bridge over the ditch.
-        const glm::vec2 arrive = gatePoint + axis * (plan.bridgeSpan + 2.0f);
-        t.spawn = glm::dvec3(arrive.x, voxel::LandHeight(map, land, arrive.x, arrive.y) + 0.1f, arrive.y);
+        // The player arrives at the road's end before the drawbridge.
+        t.spawn = glm::dvec3(plan.arrive.x, plan.arrive.y + 0.1f, plan.arrive.z);
         t.anchor = glm::ivec3(V(plan.keep.x), V(plan.keepGround), V(plan.keep.y));
         // The sanctum: the keep's ground floor inside its 3 m shell (the keep is 16 m square, its first floor 5 m up),
         // 0.25 m in from the shell's inner faces; feet from half a metre under the floor to 4.5 m over it.

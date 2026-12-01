@@ -2,6 +2,7 @@ module;
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -30,7 +31,18 @@ export namespace vortex::voxel {
         LeanTo = 8,   ///< a timber-framed building against the curtain's inner face from a to b, `half` deep, its floor at `lo`
         Scaffold = 9, ///< construction scaffolding along a face from a to b, standing out along `out`, decks every 2.5 m from `lo` up to `hi`; `height` the rise of a flight from the ground to `lo` (0: the lowest deck stands on the ground, solid under it; < 0: no flight from the ground)
         Beam = 10,    ///< an oriented box of `id` (0: air) from a to b, `half` either side, from `lo` to `hi`, rising `height` from a to b
+        /// Terrain (castle-siege.md "What the stamper must learn"): a rock outline (`points`, x and z) cut or filled to a
+        /// level top `hi`, its faces at 79 degrees (kFortRockFace) out to where they meet the ground; `id` the faces and
+        /// the rim, `fill` the inside, `cover` the top's 0.25 m (0: `id`). A crag, a scarp, a ward's floor, the ditch.
+        Crag = 11,
+        /// Terrain: a bed `half` either side of the line `points` (x, z, height), cut or filled to the line's height with
+        /// faces of 79 degrees; `cover` its top, `fill` the rest, `id` a kerb 0.5 m high on its edge where it stands on fill.
+        Road = 12,
     };
+
+    /// @brief A rock face of the terrain records: metres up per metre out (79 degrees). At 70 degrees a face rises 0.34 m
+    /// per voxel column, under the character's step of 0.35 m: a player would walk up it.
+    inline constexpr float kFortRockFace = 5.0f;
 
     /// @brief The kinds of LeanTo records (fortress.md "Lean-to buildings").
     enum class FortBuilding : uint8_t { Stables = 0, Forge = 1, Barracks = 2, Kitchen = 3, Granary = 4, Workshop = 5 };
@@ -61,8 +73,14 @@ export namespace vortex::voxel {
     /// it). Not in FortPlanHash: it changes no voxel.
     enum class FortPart : uint8_t {
         None = 0, Ditch, Bridge, Curtain, InnerWall, Towers, GateTowers, Gatehouse, Culvert, LeanTos, Walkway, Keep, Scaffolds, Rooms,
+        Site,        ///< the terrain records: the mound, the wards' floors, the crags, the road
+        Barbican,    ///< the barbican's walls, the spur wall and the outer gate
+        Ramp,        ///< the walled ramp from the outer ward to the inner gate
+        Stairs,      ///< the keep's timber stair and rock stair
+        WeakSpots,   ///< the filled-in gate, the shored bay, the drain, the chute, the well
+        Tunnel,      ///< the secret stair tunnel, its plug and the cistern
     };
-    inline constexpr int kFortParts = 14;
+    inline constexpr int kFortParts = 20;
 
     /// @brief The name of a part in logs and on the bench's command line ("curtain", "gate-towers", ...; "none").
     const char* FortPartName(FortPart part);
@@ -102,6 +120,11 @@ export namespace vortex::voxel {
         float height = 0.0f;         ///< Tunnel: the clear height over its floor
         float grateTo = 0.0f;        ///< Tunnel: an iron grate in its first metres from a; a granite frame to twice that
         float bulkheadAt = -1.0f;    ///< Tunnel: an iron-bound oak bulkhead 0.25 m thick at this distance from a
+        /// Crag: the outline's corners (x, z; the third value unused). Road: the line's points (x, z, the bed's height).
+        /// Wall: `out` (when not zero) is the outward side instead of away from the keep.
+        std::vector<glm::vec3> points;
+        uint8_t corners = 0;         ///< Crag, Road: the size of `points`
+        uint8_t fill = 0, cover = 0; ///< Crag, Road: the inside's material and the top's (0: `id`)
         glm::ivec3 min{0};           ///< voxel bounds of what the record writes, [min, max)
         glm::ivec3 max{0};
     };
@@ -157,9 +180,20 @@ export namespace vortex::voxel {
         glm::vec2 walkwayStrut{0.0f};        ///< the middle between its 2 struts (world metres)
         float walkwayGround = 0.0f;          ///< the struts' foot
         float walkwayDeck = 0.0f;            ///< the deck's top over the struts
+        /// The layout's frame (castle-siege.md "Plan (top view)"): plan metres (x east, z south, heights over the outer
+        /// ward's floor) to world metres. `east` and `south` are world unit vectors along the 4 axes; the planner picks the
+        /// turn and the floor's height that move the least ground.
+        glm::vec2 east{1.0f, 0.0f}, south{0.0f, 1.0f};
+        glm::vec2 frameOrigin{0.0f};         ///< world metres of the frame's (0, 0)
+        float base = 0.0f;                   ///< world height of the frame's 0 (the outer ward's floor)
+        int turn = 0;                        ///< quarter turns from the gate axis to `east`
+        glm::vec3 defenderSpawn{0.0f};       ///< D1, the hall's floor (world metres)
+        glm::vec3 fallbackSpawn{0.0f};       ///< D2, the keep's upper hall
+        glm::vec3 camp{0.0f};                ///< the attackers' camp at the road's foot
+        glm::vec3 arrive{0.0f};              ///< the road's end before the drawbridge
         glm::vec3 guardLever{0.0f};          ///< the guardroom's floor where the portcullis lever stands (its middle)
         std::vector<FortLight> lights;       ///< torches, braziers and hearths
-        std::vector<FortPropSpot> props;     ///< the movable props, at most 40
+        std::vector<FortPropSpot> props;     ///< the movable props, at most 48
         std::vector<FortOpening> openings;   ///< doors the plan names (the wayside structures'; the bench adds the blocks')
         /// Floors a player must reach on foot from `walkFrom` (the structure bench's reach check: the goblin dungeon's rooms
         /// from its entrance), world metres. Not in FortPlanHash: it changes no voxel.
@@ -173,14 +207,27 @@ export namespace vortex::voxel {
     /// @brief A Wall record's walk height at `t` metres along it from a (level beside towers, a ramp between).
     float FortWalk(const FortRecord& wall, float t);
 
+    /// @brief World metres of a point of the plan's frame (x east, height, z south).
+    glm::vec3 FortFramePoint(const FortPlan& plan, glm::vec3 frame);
+
+    /// @brief The ground after the plan's terrain records (Crag, Road) at world (x, z), over the land's `natural` ground there.
+    float FortGroundAt(const FortPlan& plan, float x, float z, float natural);
+
+    /// @brief One terrain record's surface over a chunk's 32 x 32 columns: `ground` (voxels, x fastest, the columns from voxel
+    /// (x0, z0)) becomes the ground after the record. Other records leave it as it is. StampFort chains it record by record.
+    void ShapeFortGround(const FortRecord& record, float voxelSize, int x0, int z0, float* ground);
+
     /// @brief A hash of the plan's records (every field's bits, in order).
     uint64_t FortPlanHash(const FortPlan& plan);
 
-    /// @brief The lowest and highest voxel rows the plan writes in voxel columns [x0, x1) x [z0, z1); false if none.
-    bool FortRows(const FortPlan& plan, int x0, int z0, int x1, int z1, int& lo, int& hi);
+    /// @brief The lowest and highest voxel rows the plan writes in voxel columns [x0, x1) x [z0, z1); false if none. With
+    /// `ground` (one chunk's 32 x 32 columns from (x0, z0), voxels, x fastest: the land's ground there) the terrain records
+    /// count only the rows they cut or fill there, not their whole bounds.
+    bool FortRows(const FortPlan& plan, int x0, int z0, int x1, int z1, int& lo, int& hi, const float* ground = nullptr, float voxelSize = 0.0f);
 
     /// @brief Writes the plan's voxels into one chunk. `ground` holds the 32 x 32 columns' ground in voxels (x fastest),
-    /// the same heights the land generator filled the chunk with.
+    /// the same heights the land generator filled the chunk with. Each record stands on the ground the terrain records
+    /// before it made (ShapeFortGround).
     void StampFort(const FortPlan& plan, const WorldMaterials& materials, float voxelSize, const glm::ivec3& coord, const float* ground,
                    Chunk& chunk);
 

@@ -234,6 +234,9 @@ namespace vortex::voxel {
         fireStages(ids.leaves, "foliage", 3, 2, ids.foliageK1, ids.foliageB1);
         ids.charredWood  = add("charred_wood", Srgb(28, 24, 22),      0.95f,  280.0f,  0.6f, 0.10f);
         ids.scorched     = add("scorched",     Srgb(58, 44, 34),      0.95f, 1500.0f,  0.8f, 0.12f);
+        // Hollowkeep's rock: basalt resists the basic blast as granite does; tuff digs fast.
+        ids.basalt       = add("basalt",       Srgb(62, 62, 68),      0.90f, 2900.0f,  7.5f, 0.10f);
+        ids.tuff         = add("tuff",         Srgb(190, 180, 146),   0.95f, 1400.0f,  1.5f, 0.12f);
 
         // Bond strengths, kg/m^2: compression / shear / tension (docs/design/shred.md Part 4b,
         // "Material strengths"). A free column of height h holds while density x h <= C, a
@@ -310,6 +313,8 @@ namespace vortex::voxel {
         fireBonds(ids.leaves, ids.foliageK1, 3, ids.foliageB1, 2);
         strength(ids.charredWood, 80000 / 4, 30000 / 4, 30000 / 4);
         strength(ids.scorched, 50000, 8000, 2000);
+        strength(ids.basalt, 200000, 80000, 25000);
+        strength(ids.tuff, 20000, 5000, 1000);
         for (const uint8_t soft : {ids.needles, ids.reed, ids.fern, ids.flowerYellow, ids.flowerViolet, ids.mushroom}) strength(soft, 10000, 5000, 5000);
         return ids;
     }
