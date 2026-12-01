@@ -211,7 +211,8 @@ namespace vortex {
             // The sounds of every fight, decoded on miniaudio's job thread at the start (about 18 MB of 16-bit PCM), so
             // their first play never decodes on the main thread; the rest decode on their first play.
             constexpr std::string_view kPreload[] = {"sfx.foot.",  "sfx.blast.", "sfx.cast.",        "sfx.break.",       "sfx.impact.",
-                                                     "sfx.chaff.", "sfx.rubble.", "sfx.player.jump", "sfx.player.land.", "ui.menu."};
+                                                     "sfx.chaff.", "sfx.rubble.", "sfx.player.jump", "sfx.player.land.", "ui.menu.",
+                                                     "sfx.voice."};
             s.audio.Preload(kPreload);
         }
         s.initialized = true;
