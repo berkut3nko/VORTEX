@@ -982,6 +982,49 @@ namespace vortex::net {
     }
 
 
+    // --- goblins ([chr-3]) ------------------------------------------------------------------------
+
+    std::vector<uint8_t> Encode(const GoblinStates& m) {
+        ByteWriter w;
+        w.U8(static_cast<uint8_t>(MessageType::GoblinStates));
+        w.U32(m.tick);
+        const size_t count = std::min(m.goblins.size(), kMaxGoblinRecords);
+        w.U8(static_cast<uint8_t>(count));
+        for (size_t i = 0; i < count; ++i) {
+            const GoblinRecord& g = m.goblins[i];
+            w.U16(g.id);
+            for (int k = 0; k < 3; ++k) w.U32(static_cast<uint32_t>(static_cast<int32_t>(std::lround(static_cast<double>(g.feet[k]) * 256.0))));
+            w.U8(g.yaw);
+            w.U8(g.health);
+            w.U8(g.flags);
+            w.U8(g.attackSeq);
+            w.U8(g.hitSeq);
+        }
+        return w.Take();
+    }
+
+    bool Decode(std::span<const uint8_t> bytes, GoblinStates& out) {
+        ByteReader in(bytes);
+        if (!Begin(in, MessageType::GoblinStates)) return false;
+        out.tick = in.U32();
+        const uint8_t count = in.U8();
+        if (in.Failed() || count > kMaxGoblinRecords) return false;
+        out.goblins.clear();
+        for (uint8_t i = 0; i < count; ++i) {
+            GoblinRecord g;
+            g.id = in.U16();
+            for (int k = 0; k < 3; ++k) g.feet[k] = static_cast<float>(static_cast<double>(static_cast<int32_t>(in.U32())) / 256.0);
+            g.yaw = in.U8();
+            g.health = in.U8();
+            g.flags = in.U8();
+            g.attackSeq = in.U8();
+            g.hitSeq = in.U8();
+            if (in.Failed() || g.id == 0 || (g.flags & GoblinRecord::kStateMask) > sim::kMaxGoblinState || g.flags > 0x3F) return false;
+            out.goblins.push_back(g);
+        }
+        return !in.Failed() && End(in);
+    }
+
     // --- casting ([mag-8]) -------------------------------------------------------------------------
 
     std::vector<uint8_t> Encode(const SpellGesture& m) {

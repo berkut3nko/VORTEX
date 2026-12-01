@@ -375,6 +375,9 @@ export namespace vortex::net {
         std::optional<uint8_t> PartyInviteFrom() const;
         uint32_t PartyInviteArrivals() const;
         const PartyUpdate& Party() const;
+        /// @brief [chr-3] The goblins of the last GoblinStates (the server's, near this client) and how many came.
+        const GoblinStates& Goblins() const;
+        uint32_t GoblinMessages() const;
         /// @brief [mag-2] The owner block's magic state of the newest snapshot (the HUD's spell bar, mana bar and element
         /// panel and status row): [mag-8]'s mana (1/60 mana), the spell gap (ticks) and the ticks of Burning left
         /// (Snapshot::burnTicks).

@@ -222,6 +222,8 @@ namespace vortex::net {
         std::optional<uint8_t> partyInvite;
         uint32_t partyInvites = 0;
         PartyUpdate party;
+        GoblinStates goblins;         // [chr-3] the last GoblinStates (taken on receipt)
+        uint32_t goblinMessages = 0;
         RoundUpdate roundState;
         std::deque<KillNotice> kills;
         bool lifeKnown = false;           ///< a lifeSeq was seen

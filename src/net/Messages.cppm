@@ -45,7 +45,8 @@ export namespace vortex::net {
     /// 18: [world-1] (no token: Hello loses its 16 token bytes, 11 B; RefuseReason 3 retired).
     /// 19: [world-4] (parties: PartyInvite 26, PartyAnswer 27, PartyUpdate 28).
     /// 20: [world-2b] (EventKind::Skip 43: a batch's opSeqs of other clients' events).
-    inline constexpr uint16_t kProtocolVersion = 20;
+    /// 21: [chr-3] (goblins: GoblinStates 29; DamageCause::Goblin 6).
+    inline constexpr uint16_t kProtocolVersion = 21;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
@@ -81,6 +82,8 @@ export namespace vortex::net {
         PartyInvite = 26,   ///< client -> server: invite slot S; server -> client: slot S invites you
         PartyAnswer = 27,   ///< client -> server: the answer to slot S's invite
         PartyUpdate = 28,   ///< server -> client, events channel: the own party (leader first; empty: none)
+        // [chr-3] the goblins (docs/design/characters.md "Goblins"): taken on receipt, not by opSeq.
+        GoblinStates = 29,  ///< server -> client, events channel: the goblins near the receiver
     };
 
     /// @brief The rendezvous room code (rendezvous.md): 16 bytes that find the server's room and key the punch
@@ -407,8 +410,35 @@ export namespace vortex::net {
     bool Decode(std::span<const uint8_t> bytes, SpellGesture& out);
     /// @brief Refuses a mode over 3, a phase over 3, a winner not 0, 1, 2 or 255, an end over 5, overtime over 1.
     bool Decode(std::span<const uint8_t> bytes, RoundUpdate& out);
-    /// @brief Refuses a cause of 0 or over 5, flags over 1, a killer that is the victim.
+    /// @brief Refuses a cause of 0 or over 6, flags over 1, a killer that is the victim.
     bool Decode(std::span<const uint8_t> bytes, KillNotice& out);
+
+    // --- goblins ([chr-3], docs/design/characters.md "Goblins") ---------------------------------
+
+    /// @brief One goblin as the server stepped it (19 B): id u16, feet as 3 x i32 in 1/256 m, yaw u8 (1/256 turn),
+    /// health u8, flags u8 (bits 0-2 sim::GoblinState, bit 3 chief, bit 4 moving, bit 5 gone), attackSeq u8, hitSeq u8.
+    struct GoblinRecord {
+        uint16_t id = 0;
+        glm::vec3 feet{0.0f};             ///< quantised to 1/256 m by the encoding
+        uint8_t yaw = 0;                  ///< 1/256 turn, as sim::YawRadians' turn
+        uint8_t health = 0;
+        uint8_t flags = 0;
+        uint8_t attackSeq = 0, hitSeq = 0;
+        static constexpr uint8_t kStateMask = 0x07, kChief = 0x08, kMoving = 0x10, kGone = 0x20;
+        friend bool operator==(const GoblinRecord&, const GoblinRecord&) = default;
+    };
+    inline constexpr size_t kGoblinRecordBytes = 19;
+    inline constexpr size_t kMaxGoblinRecords = 32;
+    /// @brief The goblins near the receiver at `tick` (6 B + 19 B per goblin with the type byte): tick u32, count u8.
+    struct GoblinStates {
+        uint32_t tick = 0;
+        std::vector<GoblinRecord> goblins;
+        friend bool operator==(const GoblinStates&, const GoblinStates&) = default;
+    };
+    inline constexpr size_t kGoblinStatesHeaderBytes = 6;
+    std::vector<uint8_t> Encode(const GoblinStates& m);
+    /// @brief Refuses more than kMaxGoblinRecords, an id of 0, a state over sim::kMaxGoblinState, flag bits over 5.
+    bool Decode(std::span<const uint8_t> bytes, GoblinStates& out);
 
     // --- chunk sync (stage 7a) -------------------------------------------------------------------
 

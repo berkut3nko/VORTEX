@@ -215,6 +215,7 @@ namespace vortex::net {
         }
         if (!failed)
             for (const sim::SpellDamage& d : r.damage) DealDamage({d.player, d.source, static_cast<int16_t>(d.amount), d.cause});
+        if (!failed) GoblinSpell(r.hitQ, q.request.player);   // [chr-3] the goblins round its hit point
         stats.spellBytes += stats.eventBytes - bytesBefore;
         const uint32_t delay = Tick() - q.queuedTick;
         ++stats.castDelay[std::min<uint32_t>(delay, 7)];

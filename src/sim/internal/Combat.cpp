@@ -29,6 +29,7 @@ namespace vortex::sim {
             case DamageCause::Lava: return "Lava";
             case DamageCause::Void: return "Void";
             case DamageCause::Crush: return "Crush";
+            case DamageCause::Goblin: return "Goblin";
         }
         return "?";
     }

@@ -109,7 +109,7 @@ namespace vortex::net {
                 // Too late for its tick: it only refreshes the last input. Its edges still count
                 // (a cast in it is captured once), derived against the levels the repeats kept.
                 ++stats.inputsLate;
-                const bool dead = Fighting() && fighters[p.slot].dead;
+                const bool dead = Lives() && fighters[p.slot].dead;
                 if (!dead && NotAliveAt(p.slot, t)) {
                     // [wp-7] An input of the dead time (or from before the round start's teleport) that arrives after
                     // the spawn (review of [wp-7]): the new life's levels stay the spawn's (decision 7: every button
@@ -188,7 +188,7 @@ namespace vortex::net {
             }
             pl.queue.erase(pl.queue.begin(), pl.queue.upper_bound(now));
             input.tick = now;
-            if (Fighting() && fighters[peer->slot].dead) {
+            if (Lives() && fighters[peer->slot].dead) {
                 // [wp-7] A dead player is not stepped (fight.md "Rules", decision 7: no change to StepPlayer): it
                 // stays where it died; its input is consumed, a cast edge in it refused Dead.
                 const uint8_t levels = static_cast<uint8_t>(input.buttons & sim::kPlayerButtonMask);

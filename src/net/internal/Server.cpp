@@ -507,6 +507,7 @@ namespace vortex::net {
         }
         s.started = true;
         s.StartMagic();
+        s.StartGoblins();   // [chr-3] a land region's dungeon
 
         // The template: operations 1..k, lights as EntitySpawn, objects as server bodies.
         s.tmpl = sim::BuildRegionTemplate(*s.zone->simulation, s.region);
@@ -607,6 +608,7 @@ namespace vortex::net {
         s.RunCasts();
         s.RunScheduledSpells();
         s.StepFight();
+        s.StepGoblins();   // [chr-3] after the fight: they see this tick's players
         const uint32_t tick = s.Tick();
         // [mech-1] Held bodies follow their holders, then the mechanisms' motion of this physics step (crushed bodies
         // are despawned by DrainDespawns below).

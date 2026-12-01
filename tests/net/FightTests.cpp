@@ -116,7 +116,8 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
         EXPECT_EQ(k, kill);
         RefusesTrailingAndMissing<net::KillNotice>(bytes);
         EXPECT_FALSE(DecodesWith<net::KillNotice>(bytes, 7, 0));    // cause 0
-        EXPECT_FALSE(DecodesWith<net::KillNotice>(bytes, 7, 6));    // cause 6
+        EXPECT_TRUE(DecodesWith<net::KillNotice>(bytes, 7, 6));     // Goblin ([chr-3])
+        EXPECT_FALSE(DecodesWith<net::KillNotice>(bytes, 7, 7));    // cause 7
         EXPECT_TRUE(DecodesWith<net::KillNotice>(bytes, 7, 5));     // Crush (reserved for [si-2]) decodes
         EXPECT_FALSE(DecodesWith<net::KillNotice>(bytes, 8, 2));    // flags 2
         EXPECT_FALSE(DecodesWith<net::KillNotice>(bytes, 6, 4));    // killer slot 3 + 1 = the victim
@@ -147,7 +148,7 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
     }
     EXPECT_STREQ(net::ToString(net::CastRejection::NoCharge), "no charge");
     EXPECT_STREQ(net::ToString(net::CastRejection::Dead), "dead");
-    EXPECT_EQ(net::kProtocolVersion, 20);   // [world-2b]: the Skip event
+    EXPECT_EQ(net::kProtocolVersion, 21);   // [chr-3]: GoblinStates, DamageCause::Goblin
 }
 
 TEST(FightWire, SizesAreAsDesigned) {

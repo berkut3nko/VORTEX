@@ -14,6 +14,15 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **Characters [chr-1]..[chr-3]: built, not reviewed** (2026-12-01; [design/characters.md](design/characters.md)). The
+  players' figures are a rigid-part rig of 7 voxel parts at 1/16 m (`vortex.scene:rig`: clips in code, blended by speed,
+  ground, cast, hit and death; no wire change). 7 villagers stand and walk in the village by the plan and the server tick
+  (`voxel::PlanVillagers`, `voxel::VillagerAt`); E opens a HUD dialogue from `assets/dialogue/<id>.txt` that points at
+  the goblin cave. 12 goblins hold the dungeon (`vortex.sim:goblins`): sight, chase, swings, flight, death, a respawn
+  after 3 minutes with nobody near; on a session server their damage both ways goes through `DealDamage`, clients draw
+  `GoblinStates` (protocol 21), and `world.session` gains `pve = 1` (health, death and a respawn at the village in a
+  sandbox). Offline the game steps the same code. Gate G27 (offline). Not run: `verify.sh full --ci`, the soak; a
+  windowed walk, the dialogue keys and the feel of the animation (owner checks).
 - **Starter structures, the goblin dungeon [land-7c]: built, not reviewed** (2026-12-01; [design/land.md](design/land.md)
   "The goblin dungeon ([land-7c])"). Goblins hold the starter cave: the guard room in the chamber (its floor raised to
   the tunnel's), a pit room with a rope bridge and a scaffold, a boss hall with a throne and a hoard, a store, a sleeping
@@ -534,7 +543,7 @@ never been measured.
 
 ## State
 
-Tests: **1256** in ctest: 1248 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1277** in ctest: 1269 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
