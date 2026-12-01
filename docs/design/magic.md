@@ -385,14 +385,25 @@ plating's 25 s life and its 2 s crack set the rhythm: a breach window opens ever
 
 ### Input and HUD (game-ui.md: `HudCanvas` quads and the 5 x 9 font, no ImGui)
 
-- **Keys:** LMB blast; RMB held draws a gesture, released casts it, LMB while held cancels; 1-4 force a form (the same
-  key again: AUTO; the wheel cycles AUTO and the forms); R swaps the element; E use and Q crate (mechanisms.md); V
-  view. The editor keeps its keys while F1 is open.
-- **Spell bar** (bottom centre, 4 slots of 84 x 48 px at 720p, scaled by `TextScale`): each slot shows its key digit
-  and the form word (6 glyphs at most, which fits 70 px at scale 2); the slot's border takes the active element's
-  colour; a cooldown fill shrinks from the top with the seconds left; the selected slot is raised 6 px with a 2 px
-  border. Under the bar the full spell name ("SIEGE CANNON") shows in the element's colour for 1.5 s after any
-  change, then at 50 %.
+- **Keys (the spell bar, decided 2026-12-01, the owner: "simpler casting with icons"):** LMB blast; 1-8 pick a slot of
+  the bar, the wheel steps through all 16 spells, R shows the other page; RMB casts the selected spell at the crosshair
+  (a tap at the release point, with the spell's form forced); RMB held and drawn 1 m or more shapes it: a Burst spell
+  sends a Line, a Plume spell a Rise, a Flow spell a Fall (the release point), a Pierce spell a tap. A Barricade Wave line
+  across a gap (both ends level within 1 m, 3 m or more apart, a point between them 1.5 m or more below the lower end)
+  goes out as Rising Spire's Rise: a bridge. LMB while RMB is held cancels. X turns on the advanced gesture mode (the
+  gesture picks the form in AUTO, 1-4 force a form, the wheel cycles them, R the element) and back. The client decides
+  all of it (`ResolveCast` in the game's `SpellCasting.cpp`): the wire, the server's checks and `buildHash` are as
+  before. E use and Q crate (mechanisms.md); V view. The editor keeps its keys while F1 is open.
+- **Spell bar** (bottom centre, `DrawSpellBar`): two pages of 8 slots (FIGHT: Rebar Lance, Meltdown Beam, Shatter
+  Spike, Firestorm Sweep, Pitchfall, Flash Freeze, Punch, Dash; BUILD: Barricade Wave, Rising Spire, Molten Pour,
+  Updraft, Meteor Leap, Permafrost Climb, Wildfire, Rune Trap). Each slot is 22 x 22 px at text scale 1 with a 9 x 9
+  pixel icon in its element's colour (a light tint for highlights; one quad per run of a row, about 20 quads an icon)
+  and its key digit. The selected slot is raised 3 px with a 2 px frame in its element's colour; a dark fill shrinks
+  from the top while the gap between spells runs; a dimmed icon with a red line under it when the mana does not cover
+  the spell. Over the bar the selected spell's name and cost; right of it its draw hint, or the last refusal. The page
+  word (`[R] FIGHT`) and the mana bar stand above the bottom-left panel; the bar starts right of that panel when the
+  screen is narrow. G3's last frame draws 509 HUD quads in all with the bar (149-177 before; `HUD: N quads`). The first design's bar
+  of 4 form slots below is replaced.
 - **Element panel** (right of the bar): `[R] FROST / pressure`, the active element bright and the other dim; the
   conjured-matter meter above it while above 0.
 - **Charges:** 3 pips of 6 x 6 px under the crosshair (M2a).
