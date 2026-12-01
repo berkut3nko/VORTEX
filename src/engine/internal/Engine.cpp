@@ -136,6 +136,8 @@ namespace vortex {
         // Sound (docs/design/audio.md): presentation only, beside the renderer.
         audio::AudioSystem audio;
         SoundEffects sounds;
+        // Lasting looks of spreading magic (fx-budget.md "Lasting sites"): fed by the presented edits.
+        SiteEffects siteFx;
         bool hudOverflowReported = false;
         glm::dvec4 playBounds{0.0};   // [wp-5]: (min x, min z, max x, max z) in world metres; zero = none
 
@@ -228,23 +230,7 @@ namespace vortex {
 
     void Engine::PresentSpread(std::span<const voxel::VoxelEdit> edits, std::span<const sim::BlastResult> released) {
         sim::Simulation& sim = m_Impl->sim;
-        const voxel::SpreadTable& table = voxel::WorldSpreadTable();
-        const voxel::World& world = sim.World();
-        const double vs = static_cast<double>(world.VoxelSize());
-        uint32_t flames = 0, embers = 0;
-        fx::EmitterDesc flame = fx::effects::Flame();
-        const fx::EmitterDesc ember = fx::effects::Sparks(glm::vec3(1.0f, 0.55f, 0.2f));
-        for (const voxel::VoxelEdit& edit : edits) {
-            const voxel::SpreadKind before = table.kind[edit.oldId], after = table.kind[edit.newId];
-            const glm::dvec3 centre = world.VoxelCenter(edit.voxel);
-            if (after == voxel::SpreadKind::Burning && before != voxel::SpreadKind::Burning && flames < 32) {
-                sim.Particles().Burst(flame, centre + glm::dvec3(0.0, 0.5 * vs, 0.0), 3);
-                ++flames;
-            } else if (before == voxel::SpreadKind::Burning && edit.newId == 0 && embers < 32) {
-                sim.Particles().Burst(ember, centre, 2);
-                ++embers;
-            }
-        }
+        m_Impl->siteFx.Feed(sim, edits, true, sim.Particles());
         for (const sim::BlastResult& blast : released)
             if (!blast.ops.empty()) PresentBlast(blast);
     }
@@ -252,6 +238,11 @@ namespace vortex {
     void Engine::PresentBlast(const sim::BlastResult& blast) {
         sim::Simulation& sim = m_Impl->sim;
         m_Impl->sounds.Blast(blast, sim);
+        // Spell maps (pitch, heat, frost) start lasting looks with a burst; a carve or a detach only ends them.
+        for (const sim::AppliedOp& applied : blast.ops) {
+            const bool mapped = applied.op.kind == sim::WorldOpKind::MapShape || applied.op.kind == sim::WorldOpKind::MapMask;
+            m_Impl->siteFx.Feed(sim, applied.edits, mapped, sim.Particles());
+        }
         const uint32_t slotsBefore = sim.Chunks().UsedCount();
         const scene::RubbleStats rubbleBefore = sim.Scene().Rubble();
         const uint64_t crumbledBefore = rubbleBefore.crumbledByCap + rubbleBefore.crumbledByBake;
@@ -467,6 +458,7 @@ namespace vortex {
             s.sounds.Watch(sim, dt);
             s.audio.Update(dt);
             const double particlesStart = NowSeconds();
+            s.siteFx.Update(sim, camera.position, dt, sim.Particles());
             sim.Particles().Update(dt, [&world = sim.World()](const glm::dvec3& p) { return world.IsSolidAt(p); });
             s.fx.particlesUpdate.Add((NowSeconds() - particlesStart) * 1000.0);
             app.OnGui(*this);
@@ -492,6 +484,7 @@ namespace vortex {
             }
             s.lights.clear();
             GatherLights(sim.Scene(), s.lights);
+            s.siteFx.AppendLights(s.lights);
             const double buildStart = NowSeconds();
             sim.Particles().BuildRenderData(sim.World().WindowOrigin(), camera.position, s.gpuParticles);
             s.fx.particlesBuild.Add((NowSeconds() - buildStart) * 1000.0);
@@ -615,6 +608,7 @@ namespace vortex {
         // Every run, windowed included, leaves its numbers (docs/verify.md "Game (offline, headless)", the `Perf:` line).
         Log::Info("{}", FormatPerfLine(s.perf, s.renderer.PresentModeLabel()));
         if (s.fx.blasts > 0) Log::Info("{}", FormatFxLine(s.fx));
+        if (s.siteFx.Used()) Log::Info("{}", FormatSiteFxLine(s.siteFx.Stats(), s.siteFx.Budget()));
         if (s.audio.Output() != audio::AudioOutput::Off) {
             Log::Info("{}", s.audio.SummaryLine());
             const SoundEffects::Stats& e = s.sounds.Counters();
