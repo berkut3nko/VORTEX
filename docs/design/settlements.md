@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[town-1]` built: the settlement planner ("The planner as built"). `[town-2]` built in the engine: the village on the spawn ("The town planner as built"). `[town-3]` built: furniture ("Furniture"). `[town-4]` built in the engine: glowing lanterns, embers and coals and the plans' lights ("Light inside"). `[town-5]` built: the barn and the chapel ("More structure types"; the mill is not built). |
+| Status | `[town-1]` built: the settlement planner ("The planner as built"). `[town-2]` built in the engine: the village on the spawn ("The town planner as built"). `[town-3]` built: furniture ("Furniture"). `[town-4]` built in the engine: glowing lanterns, embers and coals and the plans' lights ("Light inside"). `[town-5]` built: the barn and the chapel ("More structure types"; the mill is not built). `[town-6]` built: fences and hay ("Fences and hay"). |
 | Decided | The owner, 2026-12-01: "Design complex system of logic structure placement, town creation, continue implementing new structures, furniture, pay attention for lighting inside. Review you're spammed random same structures on maps with no sense at all, default playground is removed, it's ok. Build village on spawn point." Us: this design. |
 | Next | `[town-1]`. |
 | Marks | (e) is an estimate. (m) is a measurement. |
@@ -228,6 +228,25 @@ tower, and a barn at its edge in place of the pen. The stalls stay part of the m
 planner role for a river bank yet). Bench: barn and chapel on every preset at 4 turns, 0 defects (the chapel's tower
 first stood against the hall: the bench's `eaves off centre`; and in a 40 degree slope: `top under ground`).
 
+## Fences and hay
+
+Stage `[town-6]`.
+
+The yards of a farming village: what fences a plot, what fills a barn, and where the yards stand.
+
+**As built (2026-12-01):** the field has a dry-stone wall round it (1 m pieces, each 0.75 m over the highest ground of
+its piece, piers 0.375 m higher either side of a 2 m gate in the front); 4 fields in 10 are a mown hay meadow with 3
+haystacks (3 tiers of thatch and a pole) in place of the crop rows. The pen has a post-and-rail fence (bays of about
+2 m, 2 rails at each bay's own ground, taller gate posts either side of a 1.75 m gate) and a heap of hay in the back
+corner. The garden's fence is wattle, with 2 gate posts either side of its 1.5 m gap. The house's pad reaches 1.5 m before
+its front, and on it a dooryard: a post-and-rail fence 1.25 m before the front with a gate where the door path meets it,
+its sides back to posts clear of the eaves, and a woodpile behind the back wall, clear of the eaves too. The barn has a hay loft over its back half (a plank deck 2.375 m over the floor on a beam and 2 posts, bales in 2
+layers), a hay cart inside by the door and bales stacked against the outside of a side wall. Each market stall keeps a
+crate and a barrel behind its counter. The village puts a pen, a barn and a field that its street did not take behind
+the homes farthest from the plaza, each turned as its house (tried on the house's axis, then 3 m to either side). Bench:
+`--bench all` 1895 runs, 0 defects (the dooryard's sides first ran to the front wall and the woodpile stood under the
+eaves: the bench's `eaves off centre`; rails that ended on another run's post at another ground: `slab end`).
+
 ## Stages
 
 | ID | Stage | Acceptance |
@@ -237,6 +256,7 @@ first stood against the hall: the bench's `eaves off centre`; and in a 40 degree
 | `[town-3]` | Furniture by room purpose. **Built** ("Furniture") | the reach check reaches every room; `--bench all` 0 defects |
 | `[town-4]` | Light inside. **Built** in the engine ("Light inside") | rooms lit in a screenshot; the GPU cost with and without the lights (m) |
 | `[town-5]` | More structure types: barn, mill, chapel, market stalls. **Built**: the barn and the chapel ("More structure types") | each on every preset at every turn with 0 defects |
+| `[town-6]` | Fences and hay: stone walls, post and rail, the dooryard, the hay loft, haystacks, the yards at the village edge. **Built** ("Fences and hay") | `--bench all` 0 defects; the village's edge in a screenshot |
 
 ## Rejected alternatives
 

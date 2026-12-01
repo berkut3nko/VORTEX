@@ -8,6 +8,7 @@ module;
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 module vortex.voxel;
@@ -256,13 +257,83 @@ namespace vortex::voxel {
                     return hi + height;
                 });
             }
-            /// The level pad of a building: the floor is the lowest ground over [-A - 1, A + 1] x [-B - 1, B + 1], and
-            /// everything over it is cut away (a bank on the uphill side).
-            float Pad(float A, float B) {
+            /// A dry-stone wall of 1 m pieces from (u0, v0) to (u1, v1), each `height` over the highest ground of its piece;
+            /// the pieces whose middles `gap` names are left out, and the pieces beside a gap stand 0.375 m higher as piers.
+            template <class Gap>
+            void StoneWall(float u0, float v0, float u1, float v1, float height, Gap&& gap) {
+                const float bottom = m_Site.ground - kFoundation;
+                const bool alongV = (v1 - v0) >= (u1 - u0);
+                Ruin(u0, v0, u1, v1, bottom, bottom, m.stone, 0.0f, 0.0f, [&](float a, int) {
+                    if (gap(a)) return bottom;
+                    float lo = 0.0f, hi = 0.0f;
+                    if (alongV) Range(u0, a - 0.5f, u1, a + 0.5f, lo, hi);
+                    else Range(a - 0.5f, v0, a + 0.5f, v1, lo, hi);
+                    return hi + height + (gap(a - 1.0f) || gap(a + 1.0f) ? 0.375f : 0.0f);
+                });
+            }
+            /// Bits of RailRun's `posts`.
+            enum RailPosts : int { PostStart = 1, PostEnd = 2, GateStart = 4, GateEnd = 8 };
+            /// A post-and-rail fence from (u0, v0) to (u1, v1) (one of them a thin axis): bays of about 2 m, a post at each
+            /// bay's start and at the run's end (`posts` names whether the first and the last stand: a run that ends on another
+            /// run's post has none there), `height` over the highest ground of the bays beside it; 2 rails per bay at its own
+            /// ground, or all at `level` on a cut pad when it is given. A gate post stands 0.25 m higher.
+            void RailRun(float u0, float v0, float u1, float v1, float height, int posts, std::optional<float> level = std::nullopt) {
+                const float bottom = m_Site.ground - kFoundation, post = 0.25f;
+                const bool alongV = (v1 - v0) >= (u1 - u0);
+                const float a0 = alongV ? v0 : u0, a1 = alongV ? v1 : u1;
+                const float c0 = alongV ? u0 : v0, c1 = alongV ? u1 : v1;
+                const auto box = [&](float p0, float p1, float y0, float y1) {
+                    if (alongV) Box(c0, p0, c1, p1, y0, y1, m.wood);
+                    else Box(p0, c0, p1, c1, y0, y1, m.wood);
+                };
+                const int bays = Pieces(a1 - a0, 2.0f);
+                std::vector<float> top(size_t(bays), 0.0f), start(size_t(bays) + 1, a1 - post);
+                for (int k = 0; k < bays; ++k) {
+                    float p0 = 0.0f, p1 = 0.0f, lo = 0.0f, hi = 0.0f;
+                    PieceAt(a0, a1, 2.0f, k, p0, p1);
+                    if (alongV) Range(c0, p0, c1, p1, lo, hi);
+                    else Range(p0, c0, p1, c1, lo, hi);
+                    top[size_t(k)] = level ? *level : hi;
+                    start[size_t(k)] = p0;
+                }
+                for (int k = 0; k <= bays; ++k) {
+                    if ((k == 0 && !(posts & PostStart)) || (k == bays && !(posts & PostEnd))) continue;
+                    const float g = std::max(top[size_t(std::max(k - 1, 0))], top[size_t(std::min(k, bays - 1))]);
+                    const bool gate = (k == 0 && (posts & GateStart)) || (k == bays && (posts & GateEnd));
+                    box(start[size_t(k)], start[size_t(k)] + post, bottom, g + height + (gate ? 0.25f : 0.0f));
+                }
+                for (int k = 0; k < bays; ++k) {
+                    const float r0 = k == 0 && !(posts & PostStart) ? a0 : start[size_t(k)] + post;
+                    const float r1 = k + 1 < bays ? start[size_t(k) + 1] : ((posts & PostEnd) ? a1 - post : a1);
+                    const float g = top[size_t(k)];
+                    box(r0, r1, g + 0.375f, g + 0.5f);
+                    box(r0, r1, g + height - 0.25f, g + height - 0.125f);
+                }
+            }
+            /// Hay (thatch, the straw of the material table).
+            uint8_t Hay() const { return Or(m.thatch, m.planks); }
+            /// A haystack round (u, v): 3 tiers of hay, each 0.375 m narrower, from 0.25 m under the lowest ground of its
+            /// footprint, and a pole out of its top.
+            void Haystack(float u, float v, float half, float height) {
                 float lo = 0.0f, hi = 0.0f;
-                Range(-A - 1.0f, -B - 1.0f, A + 1.0f, B + 1.0f, lo, hi);
+                Range(u - half, v - half, u + half, v + half, lo, hi);
+                const float y1 = hi + 0.5f * height, y2 = hi + 0.8f * height, y3 = hi + height;
+                Box(u - half, v - half, u + half, v + half, lo - 0.25f, y1, Hay());
+                Box(u - half + 0.375f, v - half + 0.375f, u + half - 0.375f, v + half - 0.375f, y1, y2, Hay());
+                Box(u - half + 0.75f, v - half + 0.75f, u + half - 0.75f, v + half - 0.75f, y2, y3, Hay());
+                Box(u, v, u + 0.125f, v + 0.125f, y3, y3 + 0.5f, m.wood);
+            }
+            /// A bale of hay, 1 m along u (or v) and 0.5 m across and high, from (u0, v0) on `floor`.
+            void Bale(float u0, float v0, float floor, bool alongU) {
+                Box(u0, v0, u0 + (alongU ? 1.0f : 0.5f), v0 + (alongU ? 0.5f : 1.0f), floor, floor + 0.5f, Hay());
+            }
+            /// The level pad of a building: the floor is the lowest ground over [-A - 1, A + front] x [-B - 1, B + 1], and
+            /// everything over it is cut away (a bank on the uphill side).
+            float Pad(float A, float B, float front = 1.0f) {
+                float lo = 0.0f, hi = 0.0f;
+                Range(-A - 1.0f, -B - 1.0f, A + front, B + 1.0f, lo, hi);
                 m_Site.ground = lo;
-                Box(-A - 1.0f, -B - 1.0f, A + 1.0f, B + 1.0f, lo, hi + 14.0f, 0);
+                Box(-A - 1.0f, -B - 1.0f, A + front, B + 1.0f, lo, hi + 14.0f, 0);
                 return lo;
             }
 
@@ -895,7 +966,7 @@ namespace vortex::voxel {
         void Builder::House() {
             const int size = int(Hash32(m_Hash + 21u) % 3u);
             const float A = size == 0 ? 2.5f : (size == 1 ? 3.0f : 3.5f), B = size == 0 ? 3.0f : (size == 1 ? 4.0f : 5.0f), t = 0.5f;
-            const float floor = Pad(A, B), bottom = floor - kFoundation;
+            const float floor = Pad(A, B, 1.5f), bottom = floor - kFoundation;
             const float stoneTop = floor + 2.75f, eave = size == 0 ? stoneTop : stoneTop + 2.5f;
             Box(-A + t, -B + t, A - t, B - t, floor - 0.25f, floor, m.planks);
             Walls(A, B, 0.0f, t, bottom, stoneTop, m.stone);
@@ -936,6 +1007,17 @@ namespace vortex::voxel {
             Chest(-A + t + 2.0f, sgn > 0.0f ? bedWall : bedWall - 0.5f, floor);
             Shelf(-A + t, sgn > 0.0f ? bedWall : bedWall - 0.875f, sgn > 0.0f ? bedWall + 0.875f : bedWall, floor + 1.5f);
             Lantern(-0.5f, sgn * (B - t), sgn, floor);
+            // The dooryard (settlements.md "Fences and hay"): on the pad, a post-and-rail fence 1.25 m before the front with a
+            // gate where the door path meets it, its sides back to posts clear of the eaves; a woodpile for the hearth behind
+            // the back wall, clear of the eaves too (what stands under them would carry the roof off centre).
+            const float yu = A + 1.25f;
+            RailRun(yu, -B, yu + 0.25f, dv - 1.0f, 1.0f, PostStart | PostEnd | GateEnd, floor);
+            RailRun(yu, dv + 1.0f, yu + 0.25f, B, 1.0f, PostStart | PostEnd | GateStart, floor);
+            RailRun(A + 0.5f, -B, yu, -B + 0.25f, 1.0f, PostStart, floor);
+            RailRun(A + 0.5f, B - 0.25f, yu, B, 1.0f, PostStart, floor);
+            const float w0 = sgn > 0.0f ? 0.75f : -2.5f;
+            Box(-A - 1.0f, w0, -A - 0.5f, w0 + 1.75f, floor, floor + 1.0f, m.wood);
+            for (int k = 0; k < 3; ++k) Box(-A - 1.0f, w0 + 0.625f * float(k), -A - 0.5f, w0 + 0.625f * float(k) + 0.375f, floor + 1.0f, floor + 1.375f, m.wood);
         }
 
         /// A kitchen garden: a wattle fence round beds of plants, a gate gap at the front, a scarecrow.
@@ -945,9 +1027,17 @@ namespace vortex::voxel {
             Range(-A, -B, A, B, lo, hi);
             m_Site.ground = lo;
             const float bottom = lo - kFoundation;
-            Fence(A - w, -B, A, B, 0.875f, m.wood, [](float v) { return std::abs(v) < 0.75f; });
-            Fence(-A, -B, -A + w, B, 0.875f, m.wood, [](float) { return false; });
-            for (const float v0 : {-B, B - w}) Fence(-A + w, v0, A - w, v0 + w, 0.875f, m.wood, [](float) { return false; });
+            const uint8_t wattle = Or(m.wattleDaub, m.wood);
+            Fence(A - w, -B, A, -1.0f, 0.875f, wattle, [](float) { return false; });
+            Fence(A - w, 1.0f, A, B, 0.875f, wattle, [](float) { return false; });
+            Fence(-A, -B, -A + w, B, 0.875f, wattle, [](float) { return false; });
+            for (const float v0 : {-B, B - w}) Fence(-A + w, v0, A - w, v0 + w, 0.875f, wattle, [](float) { return false; });
+            // The gate posts either side of the 1.5 m gap, where the path from the house meets the fence.
+            for (const float v0 : {-1.0f, 0.75f}) {
+                float a = 0.0f, b = 0.0f;
+                Range(A - w, v0, A, v0 + 0.25f, a, b);
+                Box(A - w, v0, A, v0 + 0.25f, bottom, b + 1.25f, m.wood);
+            }
             // Beds of dug earth with rows of greens and flowers (plants: no collision).
             for (const float v0 : {-3.25f, 0.5f}) {
                 float a = 0.0f, b = 0.0f;
@@ -971,12 +1061,22 @@ namespace vortex::voxel {
         /// A field (settlements.md "New kinds"): 11 furrows of 1 m along v, each in pieces of about 2 m on their own ground,
         /// a row of crops on each; a low fence along the 2 ends at v = -B and v = +B.
         void Builder::Field() {
-            const float A = 6.0f, B = 8.0f, w = 0.25f;
+            const float A = 6.0f, B = 8.0f, w = 0.5f;
             float lo = 0.0f, hi = 0.0f;
             Range(-A, -B, A, B, lo, hi);
             m_Site.ground = lo;
+            // A dry-stone wall round it with a gate of 2 m between piers in the front, where the way from the road or the
+            // house meets it.
+            StoneWall(A - w, -B, A, B, 0.75f, [](float v) { return std::abs(v) < 1.0f; });
+            StoneWall(-A, -B, -A + w, B, 0.75f, [](float) { return false; });
+            for (const float v0 : {-B, B - w}) StoneWall(-A + w, v0, A - w, v0 + w, 0.75f, [](float) { return false; });
             const float pick = R(1);
-            const uint8_t crop = pick < 0.5f ? Or(m.reed, m.grass) : (pick < 0.8f ? Or(m.fern, m.grass) : Or(m.flowerYellow, m.grass));
+            if (pick < 0.4f) {
+                // A mown hay meadow: 3 haystacks on the stubble.
+                for (const glm::vec2 s : {glm::vec2(-2.5f, -4.0f), glm::vec2(1.5f, 0.5f), glm::vec2(-2.0f, 4.5f)}) Haystack(s.x, s.y, 1.25f, 2.5f);
+                return;
+            }
+            const uint8_t crop = pick < 0.7f ? Or(m.reed, m.grass) : (pick < 0.88f ? Or(m.fern, m.grass) : Or(m.flowerYellow, m.grass));
             const float tall = crop == m.reed ? 0.75f : 0.5f;
             for (int row = 0; row < 11; ++row) {
                 const float u0 = -5.5f + float(row);
@@ -990,7 +1090,6 @@ namespace vortex::voxel {
                     Box(u0 + 0.25f, v0, u0 + 0.75f, v1, b + 0.125f, b + 0.125f + tall, crop);
                 }
             }
-            for (const float v0 : {-B, B - w}) Fence(-A, v0, A, v0 + w, 0.625f, m.wood, [](float) { return false; });
         }
 
         /// A pen (settlements.md "New kinds"): a wattle fence round 6 x 8 m with a gate gap at the front, a water trough
@@ -1001,14 +1100,18 @@ namespace vortex::voxel {
             Range(-A, -B, A + 0.5f, B, lo, hi);
             m_Site.ground = lo;
             const float bottom = lo - kFoundation;
-            const uint8_t wattle = Or(m.wattleDaub, m.wood);
-            Fence(A - w, -B, A, B, 1.0f, wattle, [](float v) { return std::abs(v) < 0.75f; });
-            Fence(-A, -B, -A + w, B, 1.0f, wattle, [](float) { return false; });
-            for (const float v0 : {-B, B - w}) Fence(-A + w, v0, A - w, v0 + w, 1.0f, wattle, [](float) { return false; });
+            // Post and rail round it, a gate of 1.75 m in the front between taller posts.
+            RailRun(A - w, -B, A, -0.875f, 1.0f, PostStart | PostEnd | GateEnd);
+            RailRun(A - w, 0.875f, A, B, 1.0f, PostStart | PostEnd | GateStart);
+            RailRun(-A, -B, -A + w, B, 1.0f, PostStart | PostEnd);
+            for (const float v0 : {-B, B - w}) RailRun(-A + w, v0, A - w, v0 + w, 1.0f, PostStart | PostEnd);
             float a = 0.0f, b = 0.0f;
             Range(-A + w, -1.0f, -A + w + 0.75f, 1.0f, a, b);
             Box(-A + w, -1.0f, -A + w + 0.75f, 1.0f, bottom, b + 0.5f, m.wood);
             Box(-A + w + 0.125f, -0.875f, -A + w + 0.625f, 0.875f, b + 0.25f, b + 0.5f, m.water);
+            // A heap of hay in the back corner for the beasts.
+            Range(-A + w, B - w - 1.25f, -A + w + 1.0f, B - w, a, b);
+            Box(-A + w, B - w - 1.25f, -A + w + 1.0f, B - w, a - 0.25f, b + 0.75f, Hay());
         }
 
         /// The village's longhouse, its inn: one long hall with 2 doors to the street, 2 hearths, a long table with benches
@@ -1100,6 +1203,9 @@ namespace vortex::voxel {
                 }
                 Gable(cu, cv, 1.375f, 1.375f, eave + 0.25f, 0.6f, R(10u + uint32_t(cv + 8.0f)) < 0.5f ? Or(m.thatch, m.planks) : m.planks);
                 Box(cu + 0.5f, cv - 1.0f, cu + 0.75f, cv + 1.0f, floor, floor + 0.875f, m.planks);
+                // The stall's stock behind its counter: a crate and a barrel side by side.
+                Box(cu - 0.5f, cv - 0.75f, cu + 0.25f, cv, floor, floor + 0.75f, m.planks);
+                Barrel(cu - 0.5f, cv, floor);
             }
             for (const float u : {2.5f, 3.5f}) Box(u, -7.5f, u + 0.75f, -6.75f, floor, floor + 0.75f, m.planks);
             Box(2.625f, -7.375f, 3.125f, -6.875f, floor + 0.75f, floor + 1.25f, m.planks);
@@ -1141,11 +1247,38 @@ namespace vortex::voxel {
             Walls(A, B, 0.0f, 0.25f, plinth, eave, m.planks);
             Gable(0.0f, 0.0f, A + 0.375f, B, eave, 0.9f, R(1) < 0.6f ? Or(m.thatch, m.planks) : m.planks);
             Door(A - 0.25f, 0.0f, 1.25f, 0.25f, floor, floor + 3.0f);
-            const uint8_t hay = Or(m.thatch, m.planks);
+            const uint8_t hay = Hay();
             Box(-A + t, -B + t, -A + t + 1.5f, -B + t + 3.0f, floor, floor + 1.5f, hay);
-            Box(-A + t, -B + t, -A + t + 1.0f, -B + t + 2.0f, floor + 1.5f, floor + 2.25f, hay);
+            Box(-A + t, -B + t, -A + t + 1.0f, -B + t + 2.0f, floor + 1.5f, floor + 2.375f, hay);
             Barrel(A - t - 0.625f, B - t - 0.625f, floor);
             Walk(A + 1.0f, 0.0f, floor, {{-A + t + 0.5f, B - t - 0.5f}});
+            // The hay loft (settlements.md "Fences and hay"): a plank deck over the back half between the plank walls, its front
+            // edge on a beam and 2 posts, 2.375 m over the floor so a walk passes under it; bales in 2 layers along its back.
+            const float deck = floor + 2.375f, inner = A - 0.25f, side = B - 0.25f;
+            Box(-inner, -side, -0.5f, side, deck, deck + 0.125f, m.planks);
+            Box(-0.75f, -side, -0.5f, side, deck - 0.25f, deck, m.wood);
+            for (const float v : {-2.125f, 1.875f}) Box(-0.75f, v, -0.5f, v + 0.25f, floor, deck - 0.25f, m.wood);
+            for (const float s : {-1.0f, 1.0f}) {
+                for (int k = 0; k < 5; ++k) {
+                    const float v0 = s < 0.0f ? -side + 0.75f * float(k) : side - 0.5f - 0.75f * float(k);
+                    Bale(-inner, v0, deck + 0.125f, true);
+                }
+                for (int k = 0; k < 4; ++k) {
+                    const float v0 = s < 0.0f ? -side + 0.375f + 0.75f * float(k) : side - 0.875f - 0.75f * float(k);
+                    Bale(-inner, v0, deck + 0.625f, true);
+                }
+            }
+            // A hay cart inside by the door: a plank bed on 2 wheels and 2 legs, side boards, a load of hay.
+            const float c0 = 0.0f, c1 = 2.0f, cv0 = B - t - 1.875f, cv1 = cv0 + 1.25f;
+            Box(c0, cv0, c1, cv1, floor + 0.5f, floor + 0.625f, m.planks);
+            for (const float u : {c0, c1 - 0.25f}) Box(u, cv0 + 0.5f, u + 0.25f, cv0 + 0.75f, floor, floor + 0.5f, m.wood);
+            Box(0.625f, cv0 - 0.125f, 1.375f, cv0, floor, floor + 0.75f, m.wood);
+            Box(0.625f, cv1, 1.375f, cv1 + 0.125f, floor, floor + 0.75f, m.wood);
+            for (const float v : {cv0, cv1 - 0.125f}) Box(c0, v, c1, v + 0.125f, floor + 0.625f, floor + 1.0f, m.planks);
+            Box(c0, cv0 + 0.125f, c1, cv1 - 0.125f, floor + 0.625f, floor + 1.5f, hay);
+            // Bales stacked against the outside of a side wall, on the pad.
+            for (int k = 0; k < 3; ++k) Bale(-2.75f + 1.25f * float(k), B, floor, true);
+            for (int k = 0; k < 2; ++k) Bale(-2.125f + 1.25f * float(k), B, floor + 0.5f, true);
         }
 
         /// The Ledgerwards' chapter house (settlements.md "More structure types"; setting.md 4.2: no real sacred forms): a
@@ -1705,6 +1838,33 @@ namespace vortex::voxel {
                         }
                     }
                 }
+            // The yards at the edge (settlements.md "Fences and hay"): a pen, a barn and a field the street did not take stand
+            // behind the homes farthest from the plaza, each turned as its house, so its gate or door faces the house's back.
+            {
+                std::vector<size_t> homes;
+                for (size_t s = 0; s < out.sites.size(); ++s)
+                    if (out.sites[s].cluster == cluster && out.sites[s].kind == LandStructureKind::House) homes.push_back(s);
+                std::sort(homes.begin(), homes.end(), [&](size_t a, size_t b) {
+                    const float da = villageDistance(out.sites[a].at), db = villageDistance(out.sites[b].at);
+                    return da != db ? da > db : a < b;
+                });
+                for (const LandStructureKind kind : {LandStructureKind::Pen, LandStructureKind::Barn, LandStructureKind::Field}) {
+                    bool have = false;
+                    for (const LandStructureSite& s : out.sites) have = have || (s.cluster == cluster && s.kind == kind);
+                    for (size_t n = 0; n < homes.size() && !have; ++n) {
+                        const glm::vec2 at = out.sites[homes[n]].at;
+                        const int turn = out.sites[homes[n]].turn;
+                        const float back = kRules[size_t(LandStructureKind::House)].halfU + 2.5f + kRules[size_t(kind)].halfU;
+                        for (const float side : {0.0f, 3.0f, -3.0f}) {
+                            const uint32_t hk = Hash32(vh + 0x79617264u + 131u * uint32_t(kind) + uint32_t(homes[n]));
+                            if (place(kind, at + Turned(turn, {-back, side}), turn, hk, cluster)) {
+                                have = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
             // The gates: on each road from the village, where it lies 6 m past the farthest building and runs within 20
             // degrees of an axis, the posts and palisades clear of every route and lot, 30 m from another gate.
             float reach = 0.0f;
