@@ -349,7 +349,7 @@ TEST(Magic, PunchBreaksPlanksNotStoneAndShovesAnEnemyAlongTheAim) {
     EXPECT_EQ(ally.state.push[2], 0);
     for (const sim::SpellDamage& d : blow.damage) {
         EXPECT_EQ(d.player, enemy.player);
-        EXPECT_EQ(d.amount, 18);
+        EXPECT_EQ(d.amount, 45);
         ++damaged;
     }
     EXPECT_EQ(damaged, 1u) << "one Punch caught the enemy; the ally takes nothing";
@@ -767,7 +767,7 @@ TEST(Magic, MeteorLeapSlamPinsAndShatters) {
             if (d.player == ally.player) allyDamage += d.amount;
         }
     }
-    EXPECT_EQ(enemyDamage, 11u);
+    EXPECT_EQ(enemyDamage, 45u);
     EXPECT_EQ(allyDamage, 0u);
     EXPECT_GT(enemy.state.pinLeft, 0) << "pinned";
     EXPECT_NE(enemy.state.status & sim::PlayerStatus_Pinned, 0);

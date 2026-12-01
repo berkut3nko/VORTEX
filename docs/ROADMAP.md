@@ -29,6 +29,11 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   RMB; X keeps the gestures); a Barricade Wave line across a gap becomes Rising Spire's bridge; Molten Pour fills a hole
   level with the ground round it (a 1 m crater: 1080 of 1080 voxels, none above). No protocol change. Not run:
   `verify.sh full --ci`, the soak; windowed feel (owner check 38).
+- **Bar spells stronger than the blast: built, not reviewed** (2026-12-01, the owner: friends say the LMB blast feels
+  better; [design/magic.md](design/magic.md) "The owner's revision"). The blast stays at its regulated 1 m and 42; every
+  offensive bar spell does more per cast (Rebar Lance, Shatter Spike, Punch, Meteor Leap, Pitchfall, Wildfire 45,
+  Meltdown Beam 60 + Burning), the destruction cuts are taken back (Rebar Lance 2 m, Punch 1 m); tap spells go at the
+  RMB press, Pierce flies at 240 m/s, mana comes back at 15/s, a bore flashes and sounds as a blast. No protocol change.
 - **Spell regulation and fall damage: built, not reviewed** (2026-12-01; [design/magic.md](design/magic.md)
   "Regulation (decided 2026-12-01)", [design/fight.md](design/fight.md) "Regulation (decided 2026-12-01)"). The owner:
   "basic spell regulation (reduce destruction and damage), remove/reduce fall damage". The blast and every carving

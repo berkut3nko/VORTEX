@@ -118,11 +118,15 @@ The owner: "basic spell regulation (reduce destruction and damage), remove/reduc
   (magic.md "Regulation"): Rebar Lance 30 -> 21, Meltdown Beam 45 -> 32, Shatter Spike 25 -> 18, Punch 25 -> 18,
   the splashes of Molten Pour and Pitchfall 20 -> 14, Wildfire's scorch 20 -> 14, Firestorm Sweep 15 -> 11, Meteor
   Leap, Rune Trap and Permafrost Climb 15 -> 11, Flash Freeze 10 -> 7; pitch 15 -> 11 HP/s, Burning 8 -> 6 HP/s, the
-  hazard cap 15 -> 11 HP/s, the hot-contact scan every 6 -> 9 ticks. Measured by `Regulation.HitsTakeTheDocumentedHealth`.
+  hazard cap 15 -> 11 HP/s, the hot-contact scan every 6 -> 9 ticks. Measured by `Regulation.BarSpellsHitHarderThanTheBlast`.
 - **Falls.** None under 8 m (`fallSafeCmS` 886 -> 1253 cm/s), at most 25 for any fall (`fallMaxDamage`). Before: a
   4 m fall began to hurt, 8 m took 40, 10 m 56, 16 m 97, 40 m 210. After: 8 m 0, 10 m 16, 12 m 25 and every longer
   fall 25 (`Regulation.FallsUnderEightMetresAreFreeAndAnyFallTakesAtMost25`). Fall damage is the server's
   (`Server::Impl::EnvironmentDamage`), not `StepPlayer`'s: `sim::kPlayerRuleRevision` stays.
+- **Revised the same day** (the owner: friends say the LMB blast feels better than the bar spells): the blast stays at
+  42 and is the baseline; the spells' damage is restored and raised above it (magic.md "The owner's revision"): Rebar
+  Lance, Shatter Spike, Punch, Meteor Leap, Pitchfall and Wildfire 45, Meltdown Beam 60 + Burning, Firestorm Sweep 30
+  + Burning; pitch 15, Burning 8, the hazard cap 15 HP/s again. The falls stay as above.
 - A sandbox session (`world.session`, the owner's live server) deals no damage at all: these numbers act in the fight
   modes and `--practice` only. The destruction cut (magic.md "Regulation") acts everywhere.
 

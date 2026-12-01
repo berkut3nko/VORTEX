@@ -394,7 +394,7 @@ TEST(Magic, SlagBurnsOnContactUntilItSets) {
             EXPECT_EQ(d.player, 2) << "the enemy only";
             EXPECT_EQ(d.source, 1);
             if (d.cause == 1) {
-                EXPECT_EQ(d.amount, 14);
+                EXPECT_EQ(d.amount, 20);
                 ++splash;
             } else {
                 EXPECT_EQ(d.cause, 3);
@@ -625,7 +625,7 @@ TEST(Magic, ARuneBurstsOnceUnderTheFirstEnemy) {
         }
     }
     EXPECT_EQ(bursts, 0u) << "once";
-    EXPECT_EQ(damage, 11u);
+    EXPECT_EQ(damage, 30u);
     const uint32_t ice = yard.Count({28, yard.G - 1, -20}, {68, yard.G + 2, 20}, yard.Ids().ice);
     EXPECT_GT(ice, 100u);
     EXPECT_LE(ice, 400u);

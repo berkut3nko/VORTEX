@@ -156,8 +156,8 @@ namespace vortex::sim {
         t.voxelSize = voxelSize;
         t.forms[static_cast<size_t>(Form::Flow)].speedMs = 20;
         t.forms[static_cast<size_t>(Form::Plume)].speedMs = 30;
-        t.forms[static_cast<size_t>(Form::Pierce)].speedMs = 80;
-        t.forms[static_cast<size_t>(Form::Burst)].speedMs = 40;
+        t.forms[static_cast<size_t>(Form::Pierce)].speedMs = 240;
+        t.forms[static_cast<size_t>(Form::Burst)].speedMs = 80;
         t.metreQ = Q(1.0);
         t.gestureReachQ = static_cast<uint32_t>(std::lround(31.0 / vs * 16.0));
         t.gestureStepQ = Q(2.0);
@@ -192,7 +192,7 @@ namespace vortex::sim {
             s.lifetimeTicks = 1500;
             s.expiryMap = voxel::Map_Unknit;
             s.splashRadiusQ = Q(1.0);
-            s.splashDamage = 14;
+            s.splashDamage = 20;
             s.manaCost = Mana(30.0);
         }
         {   // Rising Spire: the Plume filled with knit in bands, ledges every metre, a Lift that carries a rider up.
@@ -244,8 +244,8 @@ namespace vortex::sim {
             s.pierceRadiusQ = 24;   // 1.5 voxels: a bore is counted in voxels
             s.piercePower = 64;
             s.pierceMaxSlices = U16(V(3.0));
-            // 0.75 m of stone at 0.125 m: 6 slices of about 7 voxels at 48 (1.25 m before the regulation of 2026-12-01).
-            s.pierceBudget = Budget(2016);
+            // 2 m of stone at 0.125 m: 16 slices of about 7 voxels at 48 (the owner's revision of 2026-12-01; 1.25 m before it).
+            s.pierceBudget = Budget(5376);
             s.socketSpacing = U8(V(1.0));
             s.pegLengthQ = Q(1.25);
             s.fillMap = voxel::Map_Knit;
@@ -257,8 +257,8 @@ namespace vortex::sim {
             s.zone.durationTicks = 45;
             s.zone.radiusQ = Q(0.5);
             s.zone.halfHeightQ = Q(2.0);
-            s.directDamage = 21;
-            s.manaCost = Mana(20.0);
+            s.directDamage = 45;
+            s.manaCost = Mana(15.0);
         }
         {   // Rune Trap: a lobbed Flow lands a static rune; the first enemy on it bursts it: Root, Chill and an ice patch.
             SpellDef& s = t.spells[kRuneTrap];
@@ -283,7 +283,7 @@ namespace vortex::sim {
             s.zone3.durationTicks = 180;
             s.zone3.strength[0] = 6;
             s.zone3.strength[1] = 60;
-            s.zoneDamage = 11;
+            s.zoneDamage = 30;
             s.fillMap = voxel::Map_Freeze;
             s.fillCap = 400;
             s.lifetimeTicks = 720;
@@ -309,8 +309,8 @@ namespace vortex::sim {
             s.expiryMap = voxel::Map_Unknit;
             s.heatLifetimeTicks = kHeatTicks;
             s.splashRadiusQ = Q(1.0);
-            s.splashDamage = 14;
-            s.manaCost = Mana(30.0);
+            s.splashDamage = 45;
+            s.manaCost = Mana(25.0);
         }
         {   // Wildfire: the full Plume; pitch up its Rise and Run skin cells and its joined Front, Heat on what they touch.
             SpellDef& s = t.spells[kWildfire];
@@ -326,7 +326,7 @@ namespace vortex::sim {
             s.heatLifetimeTicks = kHeatTicks;
             s.zone.radiusQ = U16(V(0.5));        // the scorch: the plume's box grown sideways (voxels) ...
             s.zone.halfHeightQ = U16(V(2.0));    // ... and down (voxels)
-            s.scorchDamage = 14;
+            s.scorchDamage = 45;
             s.manaCost = Mana(30.0);
         }
         {   // Meltdown Beam: Heat round the bore, then the bore through what the Heat softened; 45 and Burning.
@@ -335,14 +335,14 @@ namespace vortex::sim {
             s.pierceRadiusQ = 32;   // 2 voxels: a bore is counted in voxels
             s.piercePower = 80;
             s.pierceMaxSlices = 64;
-            // 1.8 m of stone at 0.125 m (about 14 slices of 12.6 voxels at 48; 3 m before the regulation of 2026-12-01), scaled with
-            // the slices of a metre.
-            s.pierceBudget = Budget(8640);
+            // 3 m of stone at 0.125 m (24 slices of about 12.6 voxels at 48; the owner's revision of 2026-12-01 takes the
+            // regulation back), scaled with the slices of a metre.
+            s.pierceBudget = Budget(14400);
             s.heatRadiusQ = 64;     // 4 voxels round the bore's axis
             s.heatLifetimeTicks = kHeatTicks;
-            s.directDamage = 32;
+            s.directDamage = 60;
             s.burnTicks = 180;
-            s.manaCost = Mana(20.0);
+            s.manaCost = Mana(25.0);
         }
         {   // Firestorm Sweep (the owner's rework request of 2026-11-27): a front 4 m wide and 1.5 m high travels 8 m at 8 m/s from
             // 1.5 m in front of the caster, laying a burning band of pitch per 0.5 m step (Unknit 1 s after it lands) and Heat on
@@ -353,9 +353,9 @@ namespace vortex::sim {
             s.lifetimeTicks = 60;
             s.expiryMap = voxel::Map_Unknit;
             s.heatLifetimeTicks = kHeatTicks;
-            s.scorchDamage = 11;
+            s.scorchDamage = 30;
             s.burnTicks = 180;
-            s.manaCost = Mana(35.0);
+            s.manaCost = Mana(30.0);
             s.noProjectile = true;
             s.drawHalfWidthQ = Q(2.0);
             s.drawHeight = U8(V(1.5));
@@ -408,8 +408,8 @@ namespace vortex::sim {
             s.zone2.durationTicks = 1;
             s.zone2.strength[0] = 500;
             s.zone2.strength[1] = 200;
-            s.zoneDamage = 11;
-            s.shatterRadiusQ = Q(1.25);
+            s.zoneDamage = 45;
+            s.shatterRadiusQ = Q(2.0);
             s.shatterDepth = U8(std::max(1, V(0.5)));
             s.shatterVisitCap = 4000;
             s.maxBodies = 8;
@@ -464,7 +464,7 @@ namespace vortex::sim {
             SpellDef& s = t.spells[kPunch];
             s.built = true;
             s.fistRangeQ = Q(2.5);
-            s.blowRadiusQ = Q(0.625);
+            s.blowRadiusQ = Q(1.0);
             s.blowPower = 40;
             s.zone.kind = ZoneKind::Shove;
             s.zone.place = ZonePlace::PunchShove;
@@ -475,7 +475,7 @@ namespace vortex::sim {
             s.zone.radiusQ = Q(1.0);
             s.zone.nearQ = Q(0.5);
             s.zone.farQ = Q(3.0);
-            s.zoneDamage = 18;
+            s.zoneDamage = 45;
             s.dispelRadiusQ = Q(2.5);
             s.maxBodies = 8;
             s.maxBodyKickCmS = 1200;
@@ -484,10 +484,10 @@ namespace vortex::sim {
             s.release.kind = ZoneKind::Release;
             s.release.target = ZoneTarget::Allies;
             s.release.strength[0] = s.release.strength[1] = 0;
-            s.shatterRadiusQ = Q(0.85);
+            s.shatterRadiusQ = Q(1.25);
             s.shatterDepth = U8(std::max(1, V(0.5)));
             s.shatterVisitCap = 4000;
-            s.manaCost = Mana(20.0);
+            s.manaCost = Mana(15.0);
             s.noProjectile = true;
         }
         {   // Shatter Spike: a bore, a Rime capsule round it and past its end, a Chill at the hit.
@@ -496,9 +496,9 @@ namespace vortex::sim {
             s.pierceRadiusQ = 24;   // 1.5 voxels: a bore is counted in voxels
             s.piercePower = 64;
             s.pierceMaxSlices = U16(V(3.0));
-            // 0.6 m of stone at 0.125 m (about 5 slices of 7 voxels at 48; 1 m before the regulation of 2026-12-01), scaled with the
-            // slices of a metre.
-            s.pierceBudget = Budget(1613);
+            // 1 m of stone at 0.125 m (8 slices of about 7 voxels at 48; the owner's revision of 2026-12-01 takes the regulation
+            // back), scaled with the slices of a metre.
+            s.pierceBudget = Budget(2688);
             s.rimeRadiusQ = Q(0.75);
             s.rimeLifetimeTicks = 480;
             s.zone.kind = ZoneKind::Chill;
@@ -509,8 +509,8 @@ namespace vortex::sim {
             s.zone.strength[1] = 60;
             s.zone.radiusQ = Q(1.0);
             s.zone.halfHeightQ = Q(2.0);   // feet below a hit on a wall at eye height are inside
-            s.directDamage = 18;
-            s.manaCost = Mana(20.0);
+            s.directDamage = 45;
+            s.manaCost = Mana(15.0);
         }
         {   // Flash Freeze: a Burst disc; water under it turns into a floe slab, dry cells into an ice film.
             SpellDef& s = t.spells[kFlashFreeze];
@@ -539,7 +539,7 @@ namespace vortex::sim {
             s.zone2.durationTicks = 180;
             s.zone2.strength[0] = 6;
             s.zone2.strength[1] = 60;
-            s.zoneDamage = 7;
+            s.zoneDamage = 20;
             s.manaCost = Mana(30.0);
             s.drawsLine = true;
             s.drawHalfWidthQ = Q(1.0);
@@ -572,7 +572,7 @@ namespace vortex::sim {
             s.zone2.durationTicks = 180;
             s.zone2.strength[0] = 6;
             s.zone2.strength[1] = 60;
-            s.zoneDamage = 11;
+            s.zoneDamage = 15;
             s.manaCost = Mana(30.0);
         }
         return t;

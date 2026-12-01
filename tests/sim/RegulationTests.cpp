@@ -5,9 +5,11 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <utility>
 
 import vortex.core;
 import vortex.math;
@@ -94,9 +96,11 @@ namespace {
     };
 }
 
-// The left-click blast at the wall's face and every spell that carves stone. The bounds hold the regulation of
-// 2026-12-01 (about 40 % less than before it); the printed figures are the ones the design documents.
+// The left-click blast at the wall's face and every spell that carves stone (fight.md and magic.md "Regulation"): the
+// blast keeps the regulation of 2026-12-01 (radius 1 m); since the owner's revision of the same day every carving bar
+// spell removes at least what it removed before the regulation.
 TEST(Regulation, DestructiveCastsRemoveTheDocumentedStone) {
+    uint32_t blastRemoved = 0;
     {
         WallYard yard(32, false);   // the face at 4 m
         ASSERT_TRUE(yard.initialized);
@@ -106,50 +110,69 @@ TEST(Regulation, DestructiveCastsRemoveTheDocumentedStone) {
             sim::BlastAt(yard.simulation, voxel::QuantizeSphere(hit / static_cast<double>(kVs), static_cast<double>(tuning.castRadius / kVs)),
                          voxel::QuantizePower(tuning.castPower), yard.simulation.WorldMaterialIds().stone);
         ASSERT_FALSE(blast.ops.empty());
-        const uint32_t removed = yard.Removed();
-        std::printf("regulation: blast removed %u voxels\n", removed);
-        EXPECT_GT(removed, 0u);
-        EXPECT_LE(removed, 1200u);
+        blastRemoved = yard.Removed();
+        std::printf("regulation: blast removed %u voxels\n", blastRemoved);
+        EXPECT_GT(blastRemoved, 1000u);
+        EXPECT_LE(blastRemoved, 1200u);
     }
     struct Case {
         sim::SpellId spell;
         const char* name;
         int wallX;
         bool planks;
-        uint32_t bound;
+        uint32_t least;   ///< removed before the regulation
     };
     const Case cases[] = {
-        {sim::kRebarLance, "rebar lance", 32, false, 100},
-        {sim::kMeltdownBeam, "meltdown beam", 32, false, 200},
-        {sim::kShatterSpike, "shatter spike", 32, false, 100},
-        {sim::kPunch, "punch (planks)", 12, true, 450},
+        {sim::kRebarLance, "rebar lance", 32, false, 138},
+        {sim::kMeltdownBeam, "meltdown beam", 32, false, 294},
+        {sim::kShatterSpike, "shatter spike", 32, false, 55},
+        {sim::kPunch, "punch (planks)", 12, true, 449},
     };
     for (const Case& c : cases) {
         WallYard yard(c.wallX, c.planks);
         ASSERT_TRUE(yard.initialized);
         const uint32_t removed = yard.CastAndCount(c.spell);
         std::printf("regulation: %s removed %u voxels\n", c.name, removed);
-        EXPECT_GT(removed, 0u) << c.name;
-        EXPECT_LE(removed, c.bound) << c.name;
+        EXPECT_GE(removed, c.least) << c.name;
     }
 }
 
-// The health one hit takes: the blast's centre and every spell's direct, zone, splash and scorch damage.
-TEST(Regulation, HitsTakeTheDocumentedHealth) {
+// The health one cast takes from one player: the blast's centre, and for every spell its direct, zone, splash and
+// scorch damage plus the Burning it starts. Every offensive bar spell takes more than one blast; no spell takes less
+// than before the regulation. The click-to-effect time at 15 m (the projectile's flight and, for zone damage, the
+// zone lead) and the mana are printed for the design's table.
+TEST(Regulation, BarSpellsHitHarderThanTheBlast) {
     const sim::SpellTable t = sim::BuildSpellTable(kVs);
     const sim::FightRules rules;
-    std::printf("regulation: blast centre %d\n", rules.blast.centre);
+    std::printf("regulation: blast centre %d, 0 flight ticks\n", rules.blast.centre);
+    EXPECT_EQ(rules.blast.centre, 42);
+    const auto PerCast = [&t](sim::SpellId s) {
+        const sim::SpellDef& d = t.spells[s];
+        return uint32_t{d.directDamage} + d.zoneDamage + d.splashDamage + d.scorchDamage + uint32_t{d.burnTicks} * t.burnHpPerSecond / 60u;
+    };
     for (sim::SpellId s = 0; s < 16; ++s) {
         const sim::SpellDef& d = t.spells[s];
-        std::printf("regulation: spell %u direct %u zone %u splash %u scorch %u\n", s, d.directDamage, d.zoneDamage, d.splashDamage, d.scorchDamage);
-        EXPECT_LE(d.directDamage, 32u) << int(s);
-        EXPECT_LE(d.zoneDamage, 18u) << int(s);
-        EXPECT_LE(d.splashDamage, 14u) << int(s);
-        EXPECT_LE(d.scorchDamage, 14u) << int(s);
+        const uint32_t speed = t.forms[static_cast<size_t>(sim::FormOf(s))].speedMs;
+        const uint32_t flight = d.noProjectile || speed == 0 ? 0u : std::min<uint32_t>((15u * 60u + speed - 1u) / speed, t.maxFlightTicks);
+        const uint32_t zone = d.zoneDamage > 0 ? std::max<uint32_t>(flight, t.zoneLeadTicks) : flight;
+        std::printf("regulation: spell %u: %u per cast (direct %u zone %u splash %u scorch %u burn %u ticks), flight %u ticks, damage at %u ticks, mana %u\n",
+                    s, PerCast(s), d.directDamage, d.zoneDamage, d.splashDamage, d.scorchDamage, d.burnTicks, flight, zone, (d.manaCost + 59u) / 60u);
     }
-    EXPECT_LE(rules.blast.centre, 42);
-    std::printf("regulation: pitch %u/s, burning %u/s, hazard cap %u/s\n", t.pitchHpPerSecond, t.burnHpPerSecond, t.hazardCapHpPerSecond);
-    EXPECT_LE(t.hazardCapHpPerSecond, 11u);
+    // Before the regulation of 2026-12-01.
+    const std::pair<sim::SpellId, uint32_t> before[] = {
+        {sim::kMoltenPour, 20}, {sim::kPitchfall, 20}, {sim::kMeteorLeap, 15},  {sim::kRuneTrap, 15}, {sim::kWildfire, 20},
+        {sim::kPermafrostClimb, 15}, {sim::kRebarLance, 30}, {sim::kMeltdownBeam, 45}, {sim::kShatterSpike, 25},
+        {sim::kFirestormSweep, 15}, {sim::kPunch, 25}, {sim::kFlashFreeze, 10}};
+    for (const auto& [s, old] : before) {
+        const sim::SpellDef& d = t.spells[s];
+        EXPECT_GE(uint32_t{d.directDamage} + d.zoneDamage + d.splashDamage + d.scorchDamage, old) << int(s);
+    }
+    const sim::SpellId offensive[] = {sim::kRebarLance, sim::kMeltdownBeam, sim::kShatterSpike, sim::kFirestormSweep,
+                                      sim::kPitchfall,  sim::kPunch,        sim::kMeteorLeap,   sim::kWildfire};
+    for (const sim::SpellId s : offensive) EXPECT_GT(PerCast(s), static_cast<uint32_t>(rules.blast.centre)) << int(s);
+    std::printf("regulation: pitch %u/s, burning %u/s, hazard cap %u/s, mana %u back per second\n", t.pitchHpPerSecond, t.burnHpPerSecond,
+                t.hazardCapHpPerSecond, t.manaPerTick);
+    EXPECT_GE(t.hazardCapHpPerSecond, 15u);
 }
 
 // Falls under 8 m take nothing, and no fall takes more than 25.
