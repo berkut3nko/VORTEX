@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[town-1]` built: the settlement planner ("The planner as built"). `[town-2]` built in the engine: the village on the spawn ("The town planner as built"). `[town-3]`..`[town-5]` designed (2026-12-01). |
+| Status | `[town-1]` built: the settlement planner ("The planner as built"). `[town-2]` built in the engine: the village on the spawn ("The town planner as built"). `[town-3]` built: furniture ("Furniture"). `[town-4]` built in the engine: glowing lanterns, embers and coals and the plans' lights ("Light inside"). `[town-5]` designed (2026-12-01). |
 | Decided | The owner, 2026-12-01: "Design complex system of logic structure placement, town creation, continue implementing new structures, furniture, pay attention for lighting inside. Review you're spammed random same structures on maps with no sense at all, default playground is removed, it's ok. Build village on spawn point." Us: this design. |
 | Next | `[town-1]`. |
 | Marks | (e) is an estimate. (m) is a measurement. |
@@ -178,6 +178,15 @@ door and a path of 1 m from the door to the room's back, so the bench's reach ch
 | counter | longhouse (the inn), market stall |
 | stall awning | market stall |
 
+**As built (2026-12-01):** `Builder::Bed`, `Chest`, `Barrel`, `Crate`, `Shelf` and `Lantern` in
+`engine/src/voxel/internal/LandStructures.cpp`. A house: the bed along the side wall on the table's side, a chest at
+its foot, a shelf over it, a lantern on the other side wall at 2.125 m (a walk under it keeps 2 m of head room), with
+the table, 2 stools and the hearth it had. The longhouse: a counter across one end with 3 barrels and a shelf behind
+it, 2 crates, a lantern on each end wall, with its long table, benches and 2 hearths. The smithy: a tool shelf at
+2.125 m and a barrel, with its forge, anvil and trough. Every piece touches its neighbour or a wall face (the bench's
+`near miss` found one-voxel gaps between a bed and its chest, a mattress and a wall, a lamp and its wall, a counter and
+its barrels: closed). `--bench all`: 1724 runs, 0 defects, the reach check included.
+
 ## Light inside
 
 Stage `[town-4]`.
@@ -187,6 +196,19 @@ records' plan already carries them for Hollowkeep). A lantern is a `torch` voxel
 on a bracket, with a light of radius 6 m. The offline game makes a `scene::PointLight` for each light of the sites
 within 160 m of the spawn (the village). The renderer keeps the 256 nearest lights; the cost is measured with
 `--camera` on the village (the `lighting` pass, GPU ms) with and without the lights.
+
+**As built (2026-12-01):** each hearth (`Builder::Hearth`), the smithy's forge and each lantern adds a `FortLight`
+to its site's plan (`FortPlan::lights`, in `FortPlanHash`): a house has 2, the longhouse 4, the smithy 1. The lamp of a
+lantern and the embers and coals are `torch` voxels: with the renderer's emissive light
+(`RenderSettings::emissiveLighting`, on by default) they light the room through the lighting pass's rays with no scene
+light. The game's own scene lights from `FortPlan::lights` are a game change (not in the engine commit).
+
+**Measured (2026-12-01, the owner's new PC, not the UHD 620, m):** inside a house of the first map's village
+(`--land --camera=6.6,11.0,38,-1.5708,-0.25`, 120 frames): `lighting` 1.17 ms median with the emissive light and 1.16
+ms with `--no-emissive`; `gbuffer` 0.48 ms and `composite` 0.18 ms both. The room with it: warm light from the hearth
+over the walls and floor (`build/town/room.png`); without it: black but for the glowing voxels
+(`build/town/room--no-emissive.png`). The UHD 620 is not measured; no scene light was added, so the 256-light cap is not
+touched.
 
 ## More structure types
 
@@ -202,8 +224,8 @@ the market stalls as their own kind.
 |---|---|---|
 | `[town-1]` | The settlement planner: features, roles, clusters, spacing; house, garden, field, pen. **Built** ("The planner as built") | the review picture before and after; no kind within 300 m of itself outside a cluster (a test); `--bench all` 0 defects; golden hashes |
 | `[town-2]` | The town planner and the village on the spawn. **Built** in the engine ("The town planner as built") | 10-16 buildings with doors to the streets; the spawn area clear (a test); the player starts on the plaza; `--bench all` 0 defects |
-| `[town-3]` | Furniture by room purpose | the reach check reaches every room; `--bench all` 0 defects |
-| `[town-4]` | Light inside | rooms lit in a screenshot; the GPU cost with and without the lights (m) |
+| `[town-3]` | Furniture by room purpose. **Built** ("Furniture") | the reach check reaches every room; `--bench all` 0 defects |
+| `[town-4]` | Light inside. **Built** in the engine ("Light inside") | rooms lit in a screenshot; the GPU cost with and without the lights (m) |
 | `[town-5]` | More structure types: barn, mill, chapel, market stalls | each on every preset at every turn with 0 defects |
 
 ## Rejected alternatives

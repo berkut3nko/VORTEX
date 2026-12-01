@@ -238,6 +238,7 @@ namespace vortex::voxel {
                 Box(u0, v - 0.75f, u0 + 0.75f, v + 0.75f, floor, floor + 0.5f, m.stone);
                 Box(u0, v - 0.5f, u0 + 0.625f, v + 0.5f, floor + 0.5f, floor + 0.625f, Or(m.torch, m.charredWood));
                 Box(back, v - 0.375f, u0 + 0.75f, v + 0.375f, floor + 1.75f, stack, Or(m.brick, m.stone));
+                Light(u0 + 0.75f, v, floor + 0.875f, glm::vec3(1.0f, 0.55f, 0.25f), 4.0f, 6.0f);   // the embers' glow
             }
             /// A fence of 1 m pieces from (u0, v0) to (u1, v1), each `height` over the highest ground of its piece, its
             /// pieces whose middles `gap` names left out.
@@ -272,6 +273,43 @@ namespace vortex::voxel {
                     const glm::vec2 b = W(t.x, t.y);
                     m_Site.plan.walkTargets.emplace_back(b.x, floor, b.y);
                 }
+            }
+
+            // The furniture library (settlements.md "Furniture"): small pieces of Box records in the structure's frame. Each
+            // stands on `floor` or hangs on a wall face it touches.
+            /// A bed along u from u0 to u0 + 2 m, its side on the wall at v = wall (sign: the room lies towards -sign).
+            void Bed(float u0, float wall, float sign, float floor) {
+                const float v0 = sign > 0.0f ? wall - 0.875f : wall, v1 = sign > 0.0f ? wall : wall + 0.875f;
+                Box(u0, v0, u0 + 2.0f, v1, floor, floor + 0.375f, m.wood);
+                Box(u0 + 0.25f, v0, u0 + 2.0f, v1, floor + 0.375f, floor + 0.5f, Or(m.thatch, m.planks));
+                Box(u0, v0, u0 + 0.25f, v1, floor + 0.375f, floor + 0.875f, m.wood);   // the headboard against the back
+            }
+            /// A chest of iron-bound oak, 0.75 x 0.5 m and 0.5 m high.
+            void Chest(float u0, float v0, float floor) { Box(u0, v0, u0 + 0.75f, v0 + 0.5f, floor, floor + 0.5f, Or(m.oakIron, m.wood)); }
+            /// A barrel (0.625 m square, 0.875 m high) and a crate (0.75 m cube).
+            void Barrel(float u0, float v0, float floor) { Box(u0, v0, u0 + 0.625f, v0 + 0.625f, floor, floor + 0.875f, Or(m.oakIron, m.wood)); }
+            void Crate(float u0, float v0, float floor) { Box(u0, v0, u0 + 0.75f, v0 + 0.75f, floor, floor + 0.75f, m.planks); }
+            /// A shelf board on a wall whose face lies at u = face (the room towards +u), along v from v0 to v1, at `y`.
+            void Shelf(float face, float v0, float v1, float y) { Box(face, v0, face + 0.375f, v1, y, y + 0.125f, m.planks); }
+            /// A wall lantern on the face at v = face (the room towards -sign): an iron bracket and a glowing lamp under it,
+            /// 2.125 m over the floor or higher, so a walk under it keeps its head room. Adds the room's light.
+            void Lantern(float u, float face, float sign, float floor, float y = 2.125f) {
+                const float in = -sign;
+                const float b0 = std::min(face, face + in * 0.375f), b1 = std::max(face, face + in * 0.375f);
+                Box(u - 0.0625f, b0, u + 0.0625f, b1, floor + y + 0.25f, floor + y + 0.375f, m.iron);
+                const float l0 = std::min(face, face + in * 0.25f), l1 = std::max(face, face + in * 0.25f);
+                Box(u - 0.125f, l0, u + 0.125f, l1, floor + y, floor + y + 0.25f, Or(m.torch, m.iron));
+                Light(u, 0.5f * (l0 + l1), floor + y + 0.125f, glm::vec3(1.0f, 0.72f, 0.42f), 3.0f, 6.0f);
+            }
+            /// A point light at (u, v) and height y (FortPlan::lights; the game makes a scene light of it).
+            void Light(float u, float v, float y, glm::vec3 colour, float intensity, float radius) {
+                const glm::vec2 p = W(u, v);
+                FortLight l;
+                l.at = glm::vec3(p.x, y, p.y);
+                l.color = colour;
+                l.intensity = intensity;
+                l.radius = radius;
+                m_Site.plan.lights.push_back(l);
             }
 
             void Build(uint32_t hash);
@@ -885,7 +923,15 @@ namespace vortex::voxel {
             for (const float v : {-dv - 1.125f, -dv + 0.75f}) Box(0.0f, v, 0.375f, v + 0.375f, floor, floor + 0.5f, m.planks);
             Hearth(-A + t, 0.0f, floor, eave + pitch * 1.25f + 1.0f, size > 0 ? -A + 0.375f : -A + t);
             // The walk: from the door path to the back corner on the side away from the table.
-            Walk(A + 1.0f, dv, floor, {{-A + t + 0.5f, (dv >= 0.0f ? 1.0f : -1.0f) * (B - t - 0.5f)}});
+            const float sgn = dv >= 0.0f ? 1.0f : -1.0f;
+            Walk(A + 1.0f, dv, floor, {{-A + t + 0.5f, sgn * (B - t - 0.5f)}});
+            // Furniture (settlements.md "Furniture"): the bed along the side wall on the table's side, a chest at its foot,
+            // a shelf over it on the back wall, a lantern high on the other side wall; 1 m before the door stays clear.
+            const float bedWall = -sgn * (B - t);
+            Bed(-A + t, bedWall, -sgn, floor);
+            Chest(-A + t + 2.0f, sgn > 0.0f ? bedWall : bedWall - 0.5f, floor);
+            Shelf(-A + t, sgn > 0.0f ? bedWall : bedWall - 0.875f, sgn > 0.0f ? bedWall + 0.875f : bedWall, floor + 1.5f);
+            Lantern(-0.5f, sgn * (B - t), sgn, floor);
         }
 
         /// A kitchen garden: a wattle fence round beds of plants, a gate gap at the front, a scarecrow.
@@ -978,6 +1024,13 @@ namespace vortex::voxel {
             Box(A + 0.5f, -0.125f, A + 0.75f, 0.125f, bottom, floor + 3.0f, m.wood);
             Box(A + 0.5f, -0.375f, A + 0.75f, 0.375f, floor + 2.0f, floor + 2.75f, m.planks);
             Walk(A + 1.0f, -4.0f, floor, {{-A + t + 0.75f, -B + t + 0.75f}, {-A + t + 0.75f, B - t - 0.75f}});
+            // The inn's counter across one end with barrels behind it and a shelf over it, a lantern high on each end wall.
+            Box(-1.5f, -B + t + 0.625f, 1.5f, -B + t + 1.125f, floor, floor + 1.0f, m.planks);
+            for (const float u : {-1.25f, -0.375f, 0.5f}) Barrel(u, -B + t, floor);
+            Box(-1.5f, -B + t, 1.5f, -B + t + 0.375f, floor + 1.625f, floor + 1.75f, m.planks);
+            Lantern(1.5f, -B + t, -1.0f, floor);
+            Lantern(0.0f, B - t, 1.0f, floor);
+            for (const float v : {5.5f, 6.5f}) Crate(1.75f, v, floor);
         }
 
         /// The smithy: stone back and side walls, the front open under an eave plate on 2 posts, a forge with coals and a
@@ -1002,6 +1055,10 @@ namespace vortex::voxel {
             Box(-1.0f, 2.0f, 0.0f, B - t, floor, floor + 0.625f, m.wood);
             Box(-0.875f, 2.125f, -0.125f, B - t - 0.125f, floor + 0.25f, floor + 0.625f, m.water);
             Walk(A + 0.5f, 0.0f, floor, {{-A + t + 0.75f, 1.0f}});
+            // The forge's glow, a tool shelf high on the back wall, a barrel of quench water by the front.
+            Light(-A + t + 0.625f, -B + t + 0.75f, floor + 1.25f, glm::vec3(1.0f, 0.45f, 0.15f), 5.0f, 7.0f);
+            Shelf(-A + t, -0.5f, 1.0f, floor + 2.125f);
+            Barrel(1.25f, 2.375f, floor);
         }
 
         /// A well round a lined shaft at (cu, cv) with its curb on `floor`: 2 posts, a crossbeam, a small roof.

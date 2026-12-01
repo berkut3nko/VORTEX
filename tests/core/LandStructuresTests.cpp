@@ -248,7 +248,7 @@ TEST(LandStructures, WaysideFillGoldenHash) {
 TEST(LandStructures, LivedInKindsGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::House, LandStructureKind::Garden, LandStructureKind::Field, LandStructureKind::Pen});
     std::printf("Lived-in kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x97ca30a7a9d87c5aull);
+    EXPECT_EQ(hash, 0xf328bf8080ecf050ull);
 }
 
 // settlements.md "Rules for every site" 3: outside its cluster a landmark kind keeps 300 m from itself, and clusters of
@@ -314,7 +314,7 @@ TEST(LandStructures, VillageKindsGoldenHash) {
     const uint64_t hash =
         PlansHash({LandStructureKind::Longhouse, LandStructureKind::Smithy, LandStructureKind::Market, LandStructureKind::VillageGate});
     std::printf("Village kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x965155ae88d9ddf7ull);
+    EXPECT_EQ(hash, 0x1b4d33f568fd1d3full);
 }
 
 // settlements.md "The town planner": the plaza stands on the spawn with nothing within 4 m of it over its paving; the village
@@ -351,5 +351,28 @@ TEST(LandStructures, TheVillageStandsOnTheSpawnWithAClearPlaza) {
             if (r.id == 0 || float(r.max.y) * vs <= plaza->ground + 0.1f) continue;
             const bool apart = float(r.max.x) * vs <= lo.x || float(r.min.x) * vs >= hi.x || float(r.max.z) * vs <= lo.y || float(r.min.z) * vs >= hi.y;
             EXPECT_TRUE(apart) << LandStructureName(s.kind) << " stands in the spawn area";
+        }
+}
+
+// settlements.md "Furniture" and "Light inside": a lived-in room has glowing embers, coals or a lantern and a light for
+// each hearth, forge and lantern, inside its own bounds and over its floor.
+TEST(LandStructures, EveryLivedInRoomIsFurnishedAndLit) {
+    const StructureWorld& w = StructureSetup();
+    const float vs = w.land.voxelSize;
+    for (const LandStructureKind kind : {LandStructureKind::House, LandStructureKind::Longhouse, LandStructureKind::Smithy})
+        for (int turn = 0; turn < 4; ++turn) {
+            const LandStructureSite s =
+                PlanLandStructureAt(*w.map, w.land, kind, w.land.origin + glm::vec2(600.0f, 400.0f), turn, 77u + uint32_t(turn));
+            EXPECT_GE(s.plan.lights.size(), kind == LandStructureKind::Smithy ? 1u : 2u) << LandStructureName(kind);
+            int glowing = 0;
+            for (const FortRecord& r : s.plan.records) glowing += r.id != 0 && r.id == w.land.materials.torch ? 1 : 0;
+            EXPECT_GE(glowing, 1) << LandStructureName(kind) << ": embers, coals or a lantern";
+            for (const FortLight& l : s.plan.lights) {
+                EXPECT_GE(l.at.x, float(s.min.x) * vs);
+                EXPECT_LE(l.at.x, float(s.max.x) * vs);
+                EXPECT_GE(l.at.z, float(s.min.z) * vs);
+                EXPECT_LE(l.at.z, float(s.max.z) * vs);
+                EXPECT_GT(l.at.y, s.ground);
+            }
         }
 }
