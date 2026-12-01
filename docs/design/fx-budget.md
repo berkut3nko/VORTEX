@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | Stages 1 and 2 are built, not yet measured or tested ([wp-8]). Stage 1: the game's `--stress-fx N`, the run-wide `Fx:` exit line (`vortex::FxSummary`: per-blast phase times, particle update and build per frame, effect lights after the merge) and the `FxStress:` idle / fight lines (docs/verify.md), and the 10-client fight run (`fight10.session`, docs/verify.md "Fight measurement"). Stage 2: effect lights in the composite pass (at most 8 after the merge, axis clip box), 96 debris bursts per operation, dust on every fourth burst, pool 8192, alpha-only sort, flat shape varying, edited chunks uploaded first, and the collider starvation test. "Measured (stage 1)" and its numbers come with the measured runs. No `FxDirector`. Some defects it lists were fixed by other work: rubble lifetimes by size and caps (shred.md stage 1e: `scene::SceneConfig` `debrisLifetime`, `rubbleMediumLifetime`, `rubbleLargeLifetime`, `maxDebris`, `maxRubbleBodies`), crumbs as particles instead of entities (`scene::MinPieceVoxels`, 8 voxels at 0.125 m), the island search on cached cell graphs (shred.md stage 4). |
+| Status | Stages 1 and 2 are built, not yet measured or tested ([wp-8]). Stage 1: the game's `--stress-fx N`, the run-wide `Fx:` exit line (`vortex::FxSummary`: per-blast phase times, particle update and build per frame, effect lights after the merge) and the `FxStress:` idle / fight lines (docs/verify.md), and the 10-client fight run (`fight10.session`, docs/verify.md "Fight measurement"). Stage 2: effect lights in the composite pass (at most 8 after the merge, axis clip box), 96 debris bursts per operation, dust on every fourth burst, pool 8192, alpha-only sort, flat shape varying, edited chunks uploaded first, and the collider starvation test. "Measured (stage 1)" and its numbers come with the measured runs. No `FxDirector`. Some defects it lists were fixed by other work: rubble lifetimes by size and caps (shred.md stage 1e: `scene::SceneConfig` `debrisLifetime`, `rubbleMediumLifetime`, `rubbleLargeLifetime`, `maxDebris`, `maxRubbleBodies`), crumbs as particles instead of entities (`scene::MinPieceVoxels`, 8 voxels at 0.125 m), the island search on cached cell graphs (shred.md stage 4). Lasting sites ("Lasting sites": flames, smoke, smoulder, heat and frost on the voxels spread and spells left) are built and measured (2026-12-01). |
 | Decided | - Us (this design, 2026-11-10): a cast splits into a simulation half (queued, coalesced, bounded, never dropped) and a presentation half (same frame, scaled or dropped, never delayed); effect lights leave the ray-traced pass; particle pool 8192 with LOD and a load factor ("Decision").<br>- Us, in the project review of 2026-11-17 (section 6.2; the owner may veto): the fx caps are ours to set; stages 1-2 come with the fight measurement (review WP8). |
 | Next | The measured runs of [wp-8] (card 2's three `--stress-fx` runs and the 10-client run, before and after the wins). Then `[fx-3]` (stage 3, `FxDirector`) only when those numbers ask for it. |
 | Open | The questions in "Open questions for the game" (unanswered; settled by the recommended reading when the stage starts). |
@@ -141,6 +141,36 @@ from 400 to 96 voxels with dust on every fourth: about 800 particles per LOD 0 b
   (colour x intensity summed, position intensity-weighted, radius and clip box = max); else free
   slot; else nearest slot. A glow sprite for a dropped light is not built.
 - Shadowed lights keep the nearest 256.
+
+### Lasting sites
+
+Spreading magic leaves looks that last as long as their voxels: flames and embers on burning timber by its burn
+stage, smoke over a large fire, smoulder over fresh char, heat motes over hot metal and slag, glints and sinking
+mist over ice and rime. `vortex::SiteEffects` (`vortex.engine:sitefx`) holds them as sites in `fx::EffectSites`
+(`vortex.fx:sites`), one per voxel, fed with the edits a peer applied: `Engine::PresentSpread` and
+`Engine::PresentBlast` (each operation's edits; spell maps, `MapShape` and `MapMask`, also start a look with a
+one-shot burst). A session client therefore shows what its own applied operations made. Presentation only: a site
+never decides a voxel, an op or a hash, and the world corrects it (a site whose voxel changed without an edit the
+set saw is fixed or dropped when it next emits).
+
+Caps (`vortex::SiteFxBudget`, all hard): 16384 sites (a site past it is refused and counted, never an old one
+evicted); only the nearest 96 within 40 m emit, chosen every 0.1 s; 720 steady particles a second and 24 a frame
+for all sites together, picked by weight (a hotter site gets more); smoke from at most 6 fire clusters (2 m cubes of
+24 or more burning sites), 36 puffs a second; 4 effect lights from the largest fire clusters and large hot surfaces
+(chosen every 0.25 s, clipped like a blast flash, merged with the blast lights into the 8 of "Effect lights");
+48 one-shot bursts per fed edit list; smoulder lasts 6 s. Steady spawning pauses while the particle pool is nearly
+full.
+
+Work per frame is bounded, never a scan of every site each frame: expiries leave from a queue ordered by time
+(`EffectSites::Expire` visits only the due ones), and the two scans over all sites (the emitters' nearest-first
+choice and the clusters) run on their own periods and never in the same frame.
+
+Measured (dev build, this machine, headless, `FxSites:` line, 2026-12-01): `--fire-demo` 900 frames, 5063 sites at
+most (4824 flame, 239 smoulder), 0 refused, 9458 steady particles at most 720/s, 456 smoke, 4 lights: update p50
+0.004 ms, max 0.195-0.283 ms over three runs; `--spell-demo flash-freeze,permafrost-climb` 4656 frost sites: p50
+0.003 ms, max 0.323 ms; `--spell-demo molten-pour` 400 hot sites: p50 0.017 ms, max 0.142 ms. Before the bounded
+expiry, the fire demo's max reached 0.5-10.3 ms (a full expiry scan of every site each frame, 0.25-0.45 ms at about
+4600 sites, sometimes on the frame of both scans).
 
 ### Authoring
 

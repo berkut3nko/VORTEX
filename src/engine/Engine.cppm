@@ -26,6 +26,7 @@ export import vortex.scene;
 export import vortex.sim;
 export import vortex.audio;
 export import :sound;
+export import :sitefx;
 
 export namespace vortex {
 
