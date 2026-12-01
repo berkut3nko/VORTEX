@@ -11,7 +11,8 @@
 // time and compares the hashes. --chunk-cost times the land generator ([land-3]) over 32 x 32 chunk columns around
 // the spawn against the built-in terrain generator over as many columns around its origin, on one thread:
 // `Land: spawn at ...; chunk generation ...`; then around the keep with and without Hollowkeep (`Fort: ...`) and
-// around the middle of the wayside structures with and without them (`Structures: ...`).
+// around the middle of the wayside structures with and without them (`Structures: ...`), and around the goblin
+// dungeon (`Dungeon: ...`).
 //
 // Log lines: `Land: baked W x H cells of S m in T s (...)`, `Land: N lake(s): ...`, `Land: N river(s), ...`,
 // `Land: hash H`, then `Land: checks pass` or `Land: check failed: ...`.
@@ -515,6 +516,18 @@ int main(int argc, char** argv) {
                 inside += std::abs(s.at.x - middle.x) < 64.0f && std::abs(s.at.y - middle.y) < 64.0f ? 1 : 0;
             Log::Info("Structures: {} sites; around ({:.0f}, {:.0f}) m ({} sites) {:.0f} us per chunk ({} chunks), {:.0f} us without them ({} chunks)",
                       structures.sites.size(), middle.x, middle.y, inside, withUs, withChunks, bareUs, bareChunks);
+        }
+        // Around the goblin dungeon (land.md "The goblin dungeon"), with and without the structures.
+        for (const LandStructureSite& s : structures.sites) {
+            if (s.kind != LandStructureKind::GoblinDungeon) continue;
+            const glm::ivec2 at(int(std::floor(s.at.x / chunkMetres)), int(std::floor(s.at.y / chunkMetres)));
+            LandGeneratorSettings bare = landSettings;
+            bare.structures = false;
+            uint64_t withChunks = 0, bareChunks = 0;
+            const double withUs = measure(*CreateLandGenerator(shared, landSettings), at, withChunks);
+            const double bareUs = measure(*CreateLandGenerator(shared, bare), at, bareChunks);
+            Log::Info("Dungeon: {} records at ({:.0f}, {:.0f}) m; {:.0f} us per chunk ({} chunks), {:.0f} us without it ({} chunks)",
+                      s.plan.records.size(), s.at.x, s.at.y, withUs, withChunks, bareUs, bareChunks);
         }
     }
 

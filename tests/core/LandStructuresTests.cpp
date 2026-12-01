@@ -117,6 +117,12 @@ TEST(LandStructures, GoldenHash) {
         const glm::ivec3 v(int(std::floor(s.at.x / vs)), int(std::floor((s.ground + 1.0f) / vs)), int(std::floor(s.at.y / vs)));
         hash = hash * 0x100000001b3ull ^ HashOf(*w.generator, glm::ivec3(v.x >> 5, v.y >> 5, v.z >> 5));
     }
+    // The goblin dungeon's plan in the test map's cave (the planner leaves it out there: the cave lies beside the castle).
+    const LandCave& cave = w.map->cave;
+    if (cave.placed) {
+        const glm::vec2 chamber = w.land.origin + glm::vec2(cave.x[1], cave.z[1]);
+        hash = hash * 0x100000001b3ull ^ FortPlanHash(PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, chamber, 0, 1u).plan);
+    }
     std::printf("LandStructures golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
     EXPECT_EQ(hash, kLandStructuresGoldenHash);
 }
@@ -376,4 +382,36 @@ TEST(LandStructures, EveryLivedInRoomIsFurnishedAndLit) {
                 EXPECT_GT(l.at.y, s.ground);
             }
         }
+}
+
+// land.md "The goblin dungeon ([land-7c])": its plan is pinned.
+TEST(LandStructures, GoblinDungeonGoldenHash) {
+    const uint64_t hash = PlansHash({LandStructureKind::GoblinDungeon});
+    std::printf("Goblin dungeon golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
+    EXPECT_EQ(hash, 0xc93120a951a622dfull);
+}
+
+// In a cave the dungeon stands in the chamber, its guard room's floor on the tunnel's floor, and names the 7 room floors the
+// reach check walks to; its torches and fires light it. The planner puts it there unless its rooms would reach
+// Hollowkeep's 30 m (the test map's cave lies beside the castle).
+TEST(LandStructures, TheGoblinDungeonStandsInTheCave) {
+    const StructureWorld& w = StructureSetup();
+    const LandCave& cave = w.map->cave;
+    ASSERT_TRUE(cave.placed);
+    const glm::vec2 chamber = w.land.origin + glm::vec2(cave.x[1], cave.z[1]);
+    for (int turn = 0; turn < 4; ++turn) {
+        const LandStructureSite s = PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, chamber, turn, 9u);
+        EXPECT_NEAR(s.ground, cave.y[1] - 0.55f * cave.radius, w.land.voxelSize);
+        EXPECT_EQ(s.plan.walkTargets.size(), 7u);
+        EXPECT_EQ(s.plan.lights.size(), 14u);
+    }
+    int dungeons = 0;
+    for (const LandStructureSite& s : w.plan.sites) {
+        if (s.kind != LandStructureKind::GoblinDungeon) continue;
+        ++dungeons;
+        EXPECT_EQ(s.group, LandStructureGroup::Dungeon);
+        EXPECT_EQ(s.role, LandRole::Dungeon);
+        EXPECT_LT(glm::length(s.at - chamber), 0.1f);
+    }
+    EXPECT_LE(dungeons, 1);
 }

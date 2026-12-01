@@ -14,6 +14,13 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **Starter structures, the goblin dungeon [land-7c]: built, not reviewed** (2026-12-01; [design/land.md](design/land.md)
+  "The goblin dungeon ([land-7c])"). Goblins hold the starter cave: the guard room in the chamber (its floor raised to
+  the tunnel's), a pit room with a rope bridge and a scaffold, a boss hall with a throne and a hoard, a store, a sleeping
+  den and a shaman room, joined by tunnels; a palisade and 2 totems at the mouth. Lit by standing torches, 2 fires and
+  the totems' torches only (14 lights; the game makes scene lights of them). On a bench preset the rooms are dug under
+  the ground behind a ramp of 1 in 2.5. `--bench all`: 1980 runs, 0 defects, every room reached on every preset at 4
+  turns and on its site. Chunk cost round it 75 against 75 us. Not run: `verify.sh full --ci`, the soak; a windowed walk.
 - **Settlements, the planner [town-1]: built, not reviewed** (2026-12-01; [design/settlements.md](design/settlements.md),
   the owner's request "spammed random same structures on maps with no sense"). `voxel::PlanLandStructures` places
   structures by reason: features of the land every 10 m (relief, rise, routes, water, forest), roles (waypost, hamlet,
@@ -41,7 +48,7 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   sites on the first map, 97 before. The structure bench gains the reach check (`unreachable`, for the goblin dungeon)
   and `site:N` (a planned site on its own place); `--bench all` runs every type on every preset at 4 turns, the fort
   and every planned site: 0 defects. Chunk cost round the sites unchanged (88 against 91 us, noise). The village
-  ([land-7b]) and the goblin dungeon ([land-7c]) are designed and come next. Not run: `verify.sh full --ci`, the soak;
+  ([land-7b]) and the goblin dungeon ([land-7c]) came next. Not run: `verify.sh full --ci`, the soak;
   a windowed walk.
 - **The world mode, one moving zone: built, not reviewed** (2026-11-30; [design/open-world.md](design/open-world.md)
   [world-2a]). A session key `server_window = N` (server only: no wire change) gives the server a window of N x N chunks
@@ -527,7 +534,7 @@ never been measured.
 
 ## State
 
-Tests: **1253** in ctest: 1245 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1256** in ctest: 1248 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
