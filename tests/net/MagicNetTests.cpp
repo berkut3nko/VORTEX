@@ -487,7 +487,7 @@ TEST(Gesture, ADrawnWallIsTheSameOfflineAndOnTheServer) {
     const sim::SpellTable table = sim::BuildSpellTable(0.125f);
     const int cost = static_cast<int>(sim::SpellManaCost(table, sim::kBarricadeWave, plan.gesture));
     const int since = static_cast<int>(caster.client->Magic().tick - fx->tick);
-    EXPECT_EQ(caster.client->Magic().mana, std::min<int>(table.manaPool, 6000 - cost + 10 * since))
+    EXPECT_EQ(caster.client->Magic().mana, std::min<int>(table.manaPool, 6000 - cost + static_cast<int>(table.manaPerTick) * since))
         << "the drawn wall costs 10 mana and 5 a metre, then 10 units a tick come back";
 
     const uint8_t knit = DefaultIds().knitIron;
@@ -630,7 +630,7 @@ TEST(Magic, ARuneBurstsUnderAnEnemyInASession) {
     walk = false;
     y.Passes(60);
     EXPECT_EQ(y.server.Stats().runeBursts, 1u);
-    EXPECT_EQ(y.server.Fighter(slotB).health, healthBefore - 11);
+    EXPECT_EQ(y.server.Fighter(slotB).health, healthBefore - 30);
     EXPECT_GE(b.client->Stats().zoneCancels, 1u);
     EXPECT_GE(b.client->Stats().zonesApplied, 3u) << "the rune, its Root and its Chill";
     EXPECT_TRUE(y.HashesEqual());

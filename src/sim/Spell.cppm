@@ -212,7 +212,7 @@ export namespace vortex::sim {
         uint16_t metreQ = 128;
         // Mana (server only; 1/60 mana units) and the gap between spells.
         uint16_t manaPool = 6000;
-        uint16_t manaPerTick = 10;
+        uint16_t manaPerTick = 15;
         uint16_t spellGapTicks = 12;
         uint16_t drawBaseMana = 600;       ///< a drawn shape: this plus drawManaPerMetre per metre of its length
         uint16_t drawManaPerMetre = 300;
@@ -225,12 +225,12 @@ export namespace vortex::sim {
         uint16_t arcMaxTicks = 150;        ///< the trace stops after this many ticks
         uint8_t lobMinTicks = 6;           ///< a lob to a gesture's release point flies at least this long
         // The server's hazard scan (magic.md "Damage and hazards"): every hazardTicks, hazardDamage per Hot contact.
-        uint8_t hazardTicks = 9;
+        uint8_t hazardTicks = 6;
         uint8_t hazardDamage = 1;
         // Pitch under or beside a player, and Burning (server only); the hazard scan deals at most hazardCapHpPerSecond in all.
-        uint8_t pitchHpPerSecond = 11;
-        uint8_t burnHpPerSecond = 6;
-        uint8_t hazardCapHpPerSecond = 11;
+        uint8_t pitchHpPerSecond = 15;
+        uint8_t burnHpPerSecond = 8;
+        uint8_t hazardCapHpPerSecond = 15;
         // The server's gesture checks (q).
         uint32_t gestureReachQ = 0;        ///< each point within this of the eye
         uint32_t gestureStepQ = 0;         ///< each point at most this from the last

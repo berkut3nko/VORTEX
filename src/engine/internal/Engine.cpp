@@ -238,7 +238,16 @@ namespace vortex {
 
     void Engine::PresentBlast(const sim::BlastResult& blast) {
         sim::Simulation& sim = m_Impl->sim;
-        m_Impl->sounds.Blast(blast, sim);
+        // A bore (a Pierce spell's CarveCapsule) has no sphere: it is shown as a blast of the left-click size at its entry,
+        // so a spell that bores hits with the same flash, burst and sound as the blast (the owner's revision of 2026-12-01).
+        const bool bore = !blast.deferred && !(blast.radius > 0.0f) && !blast.ops.empty() && blast.ops[0].op.kind == sim::WorldOpKind::CarveCapsule;
+        sim::BlastResult cue;
+        if (bore) {
+            const double toMetres = static_cast<double>(sim.World().VoxelSize()) / static_cast<double>(voxel::kQuantaPerVoxel);
+            cue.center = glm::dvec3(blast.ops[0].op.shape.a) * toMetres;
+            cue.radius = kBoreCueRadius;
+        }
+        m_Impl->sounds.Blast(bore ? cue : blast, sim);
         // Spell maps (pitch, heat, frost) start lasting looks with a burst; a carve or a detach only ends them.
         for (const sim::AppliedOp& applied : blast.ops) {
             const bool mapped = applied.op.kind == sim::WorldOpKind::MapShape || applied.op.kind == sim::WorldOpKind::MapMask;
@@ -249,6 +258,7 @@ namespace vortex {
         const uint64_t crumbledBefore = rubbleBefore.crumbledByCap + rubbleBefore.crumbledByBake;
         const auto start = std::chrono::steady_clock::now();
         sim::PresentBlast(sim, blast);
+        if (bore) sim::PresentBlast(sim, cue);
         // One line per blast (docs/design/shred.md stage 0): where the main-thread time went and
         // how much the renderer has to upload (an edited chunk goes up whole; a rubble model
         // takes new slots of the same size). Its own cost counts as presentation. Edits come
