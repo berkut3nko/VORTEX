@@ -312,9 +312,10 @@ TEST(LandStructures, EachRoleStandsWhereItsReasonHolds) {
 // The village's kinds (settlements.md "The town planner"): their plans are pinned.
 TEST(LandStructures, VillageKindsGoldenHash) {
     const uint64_t hash =
-        PlansHash({LandStructureKind::Longhouse, LandStructureKind::Smithy, LandStructureKind::Market, LandStructureKind::VillageGate});
+        PlansHash({LandStructureKind::Longhouse, LandStructureKind::Smithy, LandStructureKind::Market, LandStructureKind::VillageGate,
+                   LandStructureKind::Barn, LandStructureKind::Chapel});
     std::printf("Village kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x1b4d33f568fd1d3full);
+    EXPECT_EQ(hash, 0xc6262e1811089048ull);
 }
 
 // settlements.md "The town planner": the plaza stands on the spawn with nothing within 4 m of it over its paving; the village
@@ -331,7 +332,7 @@ TEST(LandStructures, TheVillageStandsOnTheSpawnWithAClearPlaza) {
         kinds.insert(s.kind);
         if (s.kind == LandStructureKind::Market) plaza = &s;
         if (s.kind == LandStructureKind::House || s.kind == LandStructureKind::Longhouse || s.kind == LandStructureKind::Smithy ||
-            s.kind == LandStructureKind::ChimeTower)
+            s.kind == LandStructureKind::ChimeTower || s.kind == LandStructureKind::Chapel || s.kind == LandStructureKind::Barn)
             ++buildings;
         if (s.kind == LandStructureKind::House || s.kind == LandStructureKind::Longhouse) {
             EXPECT_FALSE(s.plan.openings.empty()) << LandStructureName(s.kind) << ": a door";
@@ -340,7 +341,7 @@ TEST(LandStructures, TheVillageStandsOnTheSpawnWithAClearPlaza) {
     }
     ASSERT_NE(plaza, nullptr);
     EXPECT_LT(glm::length(plaza->at - spawn), 0.1f);
-    for (const LandStructureKind k : {LandStructureKind::Longhouse, LandStructureKind::Smithy, LandStructureKind::ChimeTower, LandStructureKind::House})
+    for (const LandStructureKind k : {LandStructureKind::Longhouse, LandStructureKind::Smithy, LandStructureKind::Chapel, LandStructureKind::House})
         EXPECT_TRUE(kinds.count(k)) << LandStructureName(k);
     EXPECT_GE(buildings, 6);
     EXPECT_LE(buildings, 16);

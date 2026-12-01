@@ -23,7 +23,9 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   (the plaza on the village point, 13 buildings along the road, a gate); the game still builds its sandbox there
   without `--land` (a game change). [town-3]: furniture by room (beds, chests, shelves, counters, barrels, crates);
   [town-4]: glowing lanterns, embers and coals light the rooms (lighting pass 1.17 against 1.16 ms on the new PC), the
-  plans carry lights for the game. Next: [town-5], more structure types.
+  plans carry lights for the game. [town-5]: the barn (on the farm and at the village edge) and the chapel (the
+  village's shrine, with its chime tower); the mill is not built. Next: the game side (the sandbox out of the village,
+  the windowed start on the plaza, scene lights from the plans).
 - **The world mode, sim zones, [world-2b1] (the base): built, not reviewed** (2026-11-30; [design/open-world.md](design/open-world.md)
   "Zones"). Protocol 20: `EventKind::Skip` 43 (count u16) stands for a run of opSeqs whose events went to other
   clients; a client counts them as applied (`Client::Stats().eventsSkipped`). Each logged event of the server has an

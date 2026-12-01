@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[town-1]` built: the settlement planner ("The planner as built"). `[town-2]` built in the engine: the village on the spawn ("The town planner as built"). `[town-3]` built: furniture ("Furniture"). `[town-4]` built in the engine: glowing lanterns, embers and coals and the plans' lights ("Light inside"). `[town-5]` designed (2026-12-01). |
+| Status | `[town-1]` built: the settlement planner ("The planner as built"). `[town-2]` built in the engine: the village on the spawn ("The town planner as built"). `[town-3]` built: furniture ("Furniture"). `[town-4]` built in the engine: glowing lanterns, embers and coals and the plans' lights ("Light inside"). `[town-5]` built: the barn and the chapel ("More structure types"; the mill is not built). |
 | Decided | The owner, 2026-12-01: "Design complex system of logic structure placement, town creation, continue implementing new structures, furniture, pay attention for lighting inside. Review you're spammed random same structures on maps with no sense at all, default playground is removed, it's ok. Build village on spawn point." Us: this design. |
 | Next | `[town-1]`. |
 | Marks | (e) is an estimate. (m) is a measurement. |
@@ -218,6 +218,16 @@ The barn (a timber barn on a stone plinth with wide doors), the mill (a water mi
 one), the chapel (the Ledgerwards' shrine house: a hall with a chime turret, no real sacred forms, setting.md 4.2) and
 the market stalls as their own kind.
 
+**As built (2026-12-01):** `barn` (6 x 10 m wall faces: a stone plinth 1 m high under plank walls to 4 m, a door 2.5 m
+wide and 3 m high, a thatch or plank gable roof, hay stacked at the back, a barrel; a walk to the back corner) and
+`chapel` (the Ledgerwards' chapter house, 6 x 9 m: ashlar walls 4 m high, a slate gable roof, a door and 2 windows in
+the long front, a granite tally block with its slab at the back, 4 benches with an aisle, 2 lanterns; a stone chime
+tower 1 m off the front corner, 2 m over the eave, with 4 posts, a pyramid roof and an iron bell, its yard cut level
+like the pad). The farm places a barn beside its pen; the village plans the chapel as its shrine in place of the chime
+tower, and a barn at its edge in place of the pen. The stalls stay part of the market. Not built: the mill (no
+planner role for a river bank yet). Bench: barn and chapel on every preset at 4 turns, 0 defects (the chapel's tower
+first stood against the hall: the bench's `eaves off centre`; and in a 40 degree slope: `top under ground`).
+
 ## Stages
 
 | ID | Stage | Acceptance |
@@ -226,7 +236,7 @@ the market stalls as their own kind.
 | `[town-2]` | The town planner and the village on the spawn. **Built** in the engine ("The town planner as built") | 10-16 buildings with doors to the streets; the spawn area clear (a test); the player starts on the plaza; `--bench all` 0 defects |
 | `[town-3]` | Furniture by room purpose. **Built** ("Furniture") | the reach check reaches every room; `--bench all` 0 defects |
 | `[town-4]` | Light inside. **Built** in the engine ("Light inside") | rooms lit in a screenshot; the GPU cost with and without the lights (m) |
-| `[town-5]` | More structure types: barn, mill, chapel, market stalls | each on every preset at every turn with 0 defects |
+| `[town-5]` | More structure types: barn, mill, chapel, market stalls. **Built**: the barn and the chapel ("More structure types") | each on every preset at every turn with 0 defects |
 
 ## Rejected alternatives
 

@@ -84,6 +84,8 @@ namespace vortex::voxel {
             {4.5f, 4.5f, 3.0f, 3.5f, 0.0f, 1.2f, 0.0f, 1.0e9f, Facing::Road},       // Smithy
             {8.0f, 8.0f, 8.0f, 8.0f, 0.0f, 2.0f, 0.0f, 1.0e9f, Facing::Road},       // Market
             {0.5f, 9.5f, 0.25f, 9.0f, 0.0f, 3.0f, 0.0f, 1.0e9f, Facing::Road},      // VillageGate (u along the road)
+            {5.0f, 6.0f, 3.5f, 5.0f, 0.0f, 1.2f, 0.0f, 1.0e9f, Facing::Road},       // Barn
+            {4.5f, 7.0f, 3.0f, 6.0f, 0.0f, 1.2f, 0.0f, 1.0e9f, Facing::Road},       // Chapel (its tower at one front corner)
         }};
 
         /// Builds one structure's records in its own frame.
@@ -361,6 +363,8 @@ namespace vortex::voxel {
             void WellAt(float cu, float cv, float floor);
             void Market();
             void VillageGate();
+            void Barn();
+            void Chapel();
             /// A rubble mound around (u, v): columns of about half a metre, each on its own ground and lower towards the
             /// edge, so the mound follows a slope; a block of `top` crowns the middle.
             void Mound(float u, float v, float halfU, float halfV, float height, uint8_t id, uint8_t top) {
@@ -1127,6 +1131,60 @@ namespace vortex::voxel {
                 }
         }
 
+        /// A barn (settlements.md "More structure types"): a stone plinth under plank walls, a wide door to the yard, a
+        /// gable roof, hay stacked at the back.
+        void Builder::Barn() {
+            const float A = 3.5f, B = 5.0f, t = 0.5f;
+            const float floor = Pad(A, B), bottom = floor - kFoundation, plinth = floor + 1.0f, eave = floor + 4.0f;
+            Box(-A + t, -B + t, A - t, B - t, floor - 0.25f, floor, m.dirt);
+            Walls(A, B, 0.0f, t, bottom, plinth, m.stone);
+            Walls(A, B, 0.0f, 0.25f, plinth, eave, m.planks);
+            Gable(0.0f, 0.0f, A + 0.375f, B, eave, 0.9f, R(1) < 0.6f ? Or(m.thatch, m.planks) : m.planks);
+            Door(A - 0.25f, 0.0f, 1.25f, 0.25f, floor, floor + 3.0f);
+            const uint8_t hay = Or(m.thatch, m.planks);
+            Box(-A + t, -B + t, -A + t + 1.5f, -B + t + 3.0f, floor, floor + 1.5f, hay);
+            Box(-A + t, -B + t, -A + t + 1.0f, -B + t + 2.0f, floor + 1.5f, floor + 2.25f, hay);
+            Barrel(A - t - 0.625f, B - t - 0.625f, floor);
+            Walk(A + 1.0f, 0.0f, floor, {{-A + t + 0.5f, B - t - 0.5f}});
+        }
+
+        /// The Ledgerwards' chapter house (settlements.md "More structure types"; setting.md 4.2: no real sacred forms): a
+        /// stone hall with a door in its long front, a granite tally block at the back, benches, 2 lanterns, and a stone
+        /// chime tower at one front corner with an open belfry, a pyramid roof and an iron bell.
+        void Builder::Chapel() {
+            const float A = 3.0f, B = 4.5f, t = 0.5f;
+            const float floor = Pad(A, B), bottom = floor - kFoundation, eave = floor + 4.0f;
+            const uint8_t granite = Or(m.granite, m.stoneDark);
+            {
+                // The tower's yard, cut down to the floor like the pad.
+                float lo = 0.0f, hi = 0.0f;
+                Range(A - 3.0f, -B - 3.5f, A + 1.0f, -B - 1.0f, lo, hi);
+                Box(A - 3.0f, -B - 3.5f, A + 1.0f, -B - 1.0f, floor, hi + 14.0f, 0);
+            }
+            Box(-A + t, -B + t, A - t, B - t, floor - 0.25f, floor, Or(m.gravel, m.stone));
+            Walls(A, B, 0.0f, t, bottom, eave, Or(m.ashlar, m.stone));
+            Gable(0.0f, 0.0f, A + 0.375f, B, eave, 0.9f, Or(m.slate, m.planks));
+            Door(A - 0.5f * t, 0.0f, 0.625f, 0.5f * t, floor, floor + 2.5f);
+            for (const float v : {-2.5f, 2.5f}) Box(A - t, v - 0.375f, A, v + 0.375f, floor + 1.25f, floor + 2.75f, 0);
+            // The tally block and its slab against the back wall, 2 rows of benches with an aisle to it.
+            Box(-A + t, -0.75f, -A + t + 0.75f, 0.75f, floor, floor + 1.0f, granite);
+            Box(-A + t, -1.0f, -A + t + 1.0f, 1.0f, floor + 1.0f, floor + 1.25f, granite);
+            for (const float u : {-0.75f, 0.75f})
+                for (const float s : {-1.0f, 1.0f}) Box(u, s < 0.0f ? -B + t + 0.5f : 0.75f, u + 0.375f, s < 0.0f ? -0.75f : B - t - 0.5f, floor, floor + 0.5f, m.planks);
+            Lantern(-1.0f, -B + t, -1.0f, floor, 2.5f);
+            Lantern(-1.0f, B - t, 1.0f, floor, 2.5f);
+            // The chime tower 1 m off the front corner (v < 0): stone to 2 m over the eave, then 4 posts, a pyramid roof.
+            const float T = eave + 2.0f, top = T + 2.0f;
+            const float c1 = -B - 1.0f, c0 = c1 - 1.5f;   // the tower's faces along v
+            Box(A - 2.0f, c0, A, c1, bottom, T, Or(m.ashlar, m.stone));
+            for (const float u : {A - 2.0f, A - 0.25f})
+                for (const float v : {c0, c1 - 0.25f}) Box(u, v, u + 0.25f, v + 0.25f, T, top, m.wood);
+            Box(A - 2.0f, c0, A, c1, top, top + 0.25f, m.wood);
+            Pyramid(A - 1.0f, c0 + 0.75f, 1.0f, top + 0.125f, 1.0f, Or(m.slate, m.planks));
+            Box(A - 1.25f, c0 + 0.5f, A - 0.75f, c0 + 1.0f, T + 0.75f, top, m.iron);
+            Walk(A + 1.0f, 0.0f, floor, {{-A + t + 1.25f, B - t - 0.5f}, {-A + t + 1.25f, -B + t + 0.5f}});
+        }
+
         void Builder::Build(uint32_t hash) {
             m_Hash = hash;
             switch (m_Site.kind) {
@@ -1150,6 +1208,8 @@ namespace vortex::voxel {
             case LandStructureKind::Smithy: Smithy(); break;
             case LandStructureKind::Market: Market(); break;
             case LandStructureKind::VillageGate: VillageGate(); break;
+            case LandStructureKind::Barn: Barn(); break;
+            case LandStructureKind::Chapel: Chapel(); break;
             }
             const glm::vec2 lo = glm::vec2(float(m_Site.min.x), float(m_Site.min.z)) * vs - m_Site.at;
             const glm::vec2 hi = glm::vec2(float(m_Site.max.x), float(m_Site.max.z)) * vs - m_Site.at;
@@ -1188,6 +1248,8 @@ namespace vortex::voxel {
         case LandStructureKind::Smithy: return "smithy";
         case LandStructureKind::Market: return "market";
         case LandStructureKind::VillageGate: return "village gate";
+        case LandStructureKind::Barn: return "barn";
+        case LandStructureKind::Chapel: return "chapel";
         }
         return "?";
     }
@@ -1230,6 +1292,8 @@ namespace vortex::voxel {
         case LandStructureKind::Smithy: return {60, 60, 200};
         case LandStructureKind::Market: return {255, 230, 0};
         case LandStructureKind::VillageGate: return {100, 60, 20};
+        case LandStructureKind::Barn: return {170, 120, 60};
+        case LandStructureKind::Chapel: return {220, 220, 255};
         }
         return {255, 0, 255};
     }
@@ -1611,10 +1675,10 @@ namespace vortex::voxel {
                 out.sites.back().group = LandStructureGroup::Village;
             }
             static constexpr LandStructureKind kOrder[] = {
-                LandStructureKind::Longhouse, LandStructureKind::ChimeTower, LandStructureKind::Smithy, LandStructureKind::House,
+                LandStructureKind::Longhouse, LandStructureKind::Chapel, LandStructureKind::Smithy, LandStructureKind::House,
                 LandStructureKind::House,     LandStructureKind::Garden,     LandStructureKind::House,  LandStructureKind::House,
                 LandStructureKind::House,     LandStructureKind::Garden,     LandStructureKind::House,  LandStructureKind::House,
-                LandStructureKind::House,     LandStructureKind::House,      LandStructureKind::Pen,    LandStructureKind::House,
+                LandStructureKind::House,     LandStructureKind::House,      LandStructureKind::Barn,   LandStructureKind::House,
                 LandStructureKind::Garden,    LandStructureKind::Field,
             };
             size_t next = 0;
@@ -1797,6 +1861,8 @@ namespace vortex::voxel {
                         ++fields;
                 for (const float sv : {-side, side})
                     if (place(LandStructureKind::Pen, house + Turned(turn, {-2.0f, sv * 12.0f}), turn, Hash32(s.hash + 9u), cluster)) break;
+                for (const glm::vec2 b : {glm::vec2(-2.0f, -side * 23.0f), glm::vec2(-2.0f, side * 23.0f), glm::vec2(-30.0f, 0.0f)})
+                    if (place(LandStructureKind::Barn, house + Turned(turn, b), turn, Hash32(s.hash + 11u), cluster)) break;
             }
         }
 

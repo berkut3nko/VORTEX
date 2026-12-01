@@ -44,8 +44,10 @@ export namespace vortex::voxel {
         Smithy = 17,      ///< an open-fronted smithy: a forge and its chimney, an anvil, a trough
         Market = 18,      ///< the village plaza on the spawn: paving, a well, 3 roofed stalls, crates and barrels
         VillageGate = 19, ///< a timber gate over a road where it leaves the village, with palisades either side
+        Barn = 20,        ///< a plank barn on a stone plinth with a wide door and hay at the back
+        Chapel = 21,      ///< the Ledgerwards' chapter house: a stone hall with a tally block and a chime tower at its corner
     };
-    inline constexpr int kLandStructureKinds = 20;
+    inline constexpr int kLandStructureKinds = 22;
 
     /// @brief The name of a kind in logs ("farmstead", "burned row", ...).
     const char* LandStructureName(LandStructureKind kind);
