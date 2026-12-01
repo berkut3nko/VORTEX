@@ -21,7 +21,7 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   the goblin cave. 12 goblins hold the dungeon (`vortex.sim:goblins`): sight, chase, swings, flight, death, a respawn
   after 3 minutes with nobody near; on a session server their damage both ways goes through `DealDamage`, clients draw
   `GoblinStates` (protocol 21), and `world.session` gains `pve = 1` (health, death and a respawn at the village in a
-  sandbox). Offline the game steps the same code. Gate G27 (offline). Not run: `verify.sh full --ci`, the soak; a
+  sandbox). Offline the game steps the same code. Gate G28 (offline). Not run: `verify.sh full --ci`, the soak; a
   windowed walk, the dialogue keys and the feel of the animation (owner checks).
 - **Starter structures, the goblin dungeon [land-7c]: built, not reviewed** (2026-12-01; [design/land.md](design/land.md)
   "The goblin dungeon ([land-7c])"). Goblins hold the starter cave: the guard room in the chamber (its floor raised to

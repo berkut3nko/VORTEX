@@ -59,7 +59,9 @@
   - `#` starts a comment line.
   `core::ParseDialogue` reads it and lists errors (a missing node, more than 3 answers).
 - **Talk**: E on a villager within 3 m in the crosshair's direction (within 20 degrees) opens a HUD box: the name,
-  the lines, the numbered answers. Keys 1-3 answer; E or Escape closes. The villager turns to the player. While the
+  the lines, the numbered answers. Keys 1-3 answer; E or Escape closes (Escape then never opens the pause menu). The
+  villager turns to the player. The box has the bottom of the screen alone: the bottom HUD panels and bars are hidden
+  while it is open. While the
   box is open, E does not pick up objects.
 
 ## Goblins (`[chr-3]`)
@@ -97,27 +99,33 @@
 
 ## As built
 
-Measured on 2026-12-01 on the owner's Windows PC (dev build, headless; a parallel build shared the machine, so the GPU
-figures are noisy).
+Measured on 2026-12-01 on the owner's Windows PC (dev build, headless; except where a line says so, a parallel build shared
+the machine, so the GPU figures are noisy).
 
 - **[chr-1]** `vortex.scene:rig` (`scene::HumanRig`, `scene::GoblinRig`, `scene::Animate`, `scene::BoneTransforms`); the
   game's `Figures.cpp` builds the part models and poses 7 entities per figure. Offline the own figure; in a session the
   own figure (from the predicted state) and every remote figure (speed from the drawn feet, the ground flag, a spell's
   `CastFx`, a blast along its look, a health drop, death: a dead player now lies on the ground instead of being hidden).
-  `--figures 10` (m): the pose costs 0.01 ms per frame for 10 figures (70 instances); the GPU frame 2.85-2.93 ms
-  without them and 3.01-5.21 ms with them (4 runs; the spread is the parallel build's). Tests `Rig.*`.
+  `--figures 10 --camera=84,12.5,92,0,-0.25` (m, nothing else running, 3 runs each, the means of frames 300-499): the
+  pose costs 0.02 ms per frame for 10 figures (70 instances); the GPU frame is 2.84-2.98 ms (mean 2.90) without them and
+  3.12-3.99 ms (mean 3.49) with them, about +0.6 ms on this PC (not the UHD 620; not measured there). Tests `Rig.*`.
 - **[chr-2]** `voxel::PlanVillagers` gives 7 villagers on the first map (smith, innkeeper, 2 traders, the guard at the
   gate, 2 at house doors); `voxel::VillagerAt` walks them by the tick. `--villagers 0` shows the smith's dialogue box.
   In a session each client plans them from its own map (`Villagers: 7 placed` in the client's log). Tests
   `Villagers.*`, `Dialogue.*`.
-- **[chr-3]** 12 goblins (the chief in the boss hall). `--goblins` (gate G27): 7 kills and 10 hits on the player in
+- **[chr-3]** 12 goblins (the chief in the boss hall). `--goblins` (gate G28): 7 kills and 10 hits on the player in
   1500 frames. `vortex_server --session=world.session --land assets/world --clients 2 --client-window 48 --dungeon
   --min-goblin-kills 1 --ticks 12000 --loss 0.05 --delay-ms 40 --jitter-ms 30` (m): both bots walk into the dungeon,
   103 casts, 12 kills, hashes equal, both `Entities: ... agree`, no check mismatch; the goblins' step 0.001 ms mean,
   0.14 ms max per tick; 929 GoblinStates, 135 KiB in 200 s for 2 clients. In an earlier run of the same command, before
   the bots fought on their waypoints, the goblins hit the bots 13 times (78 hp). Tests `GoblinBrain.*`, `GoblinWire.*`.
-- **Not checked by us:** a windowed walk, the dialogue keys (E, 1-3, Escape), the feel of the clips, and a game client
-  drawing goblins in a session (the bots decode GoblinStates; no game client walked into the dungeon).
+- **A game client in a session** (`world.session`, local server): `--to-villagers` shows the traders at their stalls;
+  `--to-dungeon` walks into the guard room, draws all 12 goblins, kills them (12 deaths drawn lying, 304 GoblinStates
+  taken) and ends with its world hash equal to the server's window hash. `{cave_way}` names the direction with +x east and
+  +z south, as the map image's rows and the structure bench's terrain directions (north is -z).
+- **G26 with `pve = 1`** (by hand, 22000 ticks): exit 0, hashes equal, both entity checks agree, the window reached
+  z -67 chunks, 30 edits kept and back; the goblins saw nobody (0 sight rays, 0 hits).
+- **Not checked by us:** a windowed walk, the dialogue keys with a real keyboard, and the feel of the clips.
 
 ## Rejected alternatives
 
