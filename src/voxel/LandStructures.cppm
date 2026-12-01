@@ -40,8 +40,12 @@ export namespace vortex::voxel {
         Garden = 13,      ///< a fenced kitchen garden: beds of plants, a gate gap, a scarecrow
         Field = 14,       ///< a field of crops in furrows that step with the ground, a low fence on 2 sides
         Pen = 15,         ///< a wattle pen with a gate gap and a water trough
+        Longhouse = 16,   ///< the village's longhouse (its inn): one long hall with 2 hearths, a long table and a sign
+        Smithy = 17,      ///< an open-fronted smithy: a forge and its chimney, an anvil, a trough
+        Market = 18,      ///< the village plaza on the spawn: paving, a well, 3 roofed stalls, crates and barrels
+        VillageGate = 19, ///< a timber gate over a road where it leaves the village, with palisades either side
     };
-    inline constexpr int kLandStructureKinds = 16;
+    inline constexpr int kLandStructureKinds = 20;
 
     /// @brief The name of a kind in logs ("farmstead", "burned row", ...).
     const char* LandStructureName(LandStructureKind kind);

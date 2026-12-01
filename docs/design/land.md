@@ -514,6 +514,10 @@ dungeon and runs every planned site on its place (`site:N`).
 
 ### The village (`[land-7b]`)
 
+Since `[town-2]` the village is planned by [settlements.md](settlements.md) "The town planner": the plaza on the
+village point (the spawn), lots along the routes by zone. The kinds below are built as described; the placement below
+is the first plan.
+
 A planned settlement of 10-16 buildings along the roads round the village point (setting.md 5.1: farmsteads strung
 along the road, with a log chime tower):
 - **Houses** (`house`) in 3 sizes by hash: a small house (5 x 6 m, one stone storey), a middle house (6 x 8 m) and a large

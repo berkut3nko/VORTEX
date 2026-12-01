@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[town-1]` built: the settlement planner ("The planner as built"). `[town-2]`..`[town-5]` designed (2026-12-01). |
+| Status | `[town-1]` built: the settlement planner ("The planner as built"). `[town-2]` built in the engine: the village on the spawn ("The town planner as built"). `[town-3]`..`[town-5]` designed (2026-12-01). |
 | Decided | The owner, 2026-12-01: "Design complex system of logic structure placement, town creation, continue implementing new structures, furniture, pay attention for lighting inside. Review you're spammed random same structures on maps with no sense at all, default playground is removed, it's ok. Build village on spawn point." Us: this design. |
 | Next | `[town-1]`. |
 | Marks | (e) is an estimate. (m) is a measurement. |
@@ -118,7 +118,7 @@ The village is planned round the village point, which is the world origin (`voxe
 (`voxel::LandSpawn`; `world.session`'s empty template spawns over the middle of its play bounds, the origin). So the
 plaza is planned **on** the village point, and the spawn stands on it.
 
-1. **The plaza:** a paved square of 16 x 16 m cut level with its middle on the village point. A well 5 m from the
+1. **The plaza:** a paved square of 16 x 16 m cut level with its middle on the village point. A well 9 m from the
    middle, market stalls along 2 sides. The spawn area (4 m round the middle) holds nothing: no stall, no well, no wall.
 2. **The streets:** the routes that start at the village are the main streets. Lots line them every 2 m from the
    plaza's edge to 110 m out, on both sides, the lot's front 3 m from the route's middle, its door to the street.
@@ -132,6 +132,32 @@ plaza is planned **on** the village point, and the spawn stands on it.
    either side, where the slope allows (relief at most 3 m along it).
 
 The wayside planner keeps its sites 38 m from every village lot.
+
+### The town planner as built
+
+`voxel::PlanLandStructures` plans the village first, as the cluster of role `Village` (`LandStructureSite::group` =
+`Village`). New kinds: `market` (the plaza: 16 x 16 m paving cut level, a well at (6.5, 6.5) m from the middle, 3
+stalls with counters and gable roofs along the back at 6.5 m, crates and barrels; every record's bounds keep 4 m from
+the middle), `longhouse`, `smithy` and `village gate` (the plans of `[land-7b]`). The lots: every 2 m of each route
+that starts at the village from 12 m to 110 m, both sides, the lot's front 3, 4.5 or 6 m from the route's middle, its
+front to the route; the kinds in a fixed order (longhouse, chime tower, smithy, then houses with 3 gardens, a pen and a
+field) until 18 lots stand, so the nearest lots are the centre's. A gate on each road (not a trail) where it lies 6 m
+past the farthest lot, within 20 degrees of an axis, its palisade clear of every route and lot, 30 m from another gate,
+and the ground along its 18 m within 3 m. Each house, the longhouse and the smithy names a walk for the bench's reach
+check (`FortPlan::walkFrom` outside the door, `walkTargets` a back corner). The structure bench gains `village`
+(every village site as one plan on its place, no walk targets); `--bench all` and `quick` run it.
+
+The sandbox's playground plaza is searched round `sim::PlaygroundArea::centre` (default the origin, as before).
+
+**The first map (2026-12-01, m):** 16 village sites: the market on the spawn (0, 0) at 9.7 m, the longhouse, the chime
+tower, the smithy, 9 houses, 2 gardens and a gate, along the road south from the plaza (13 buildings); the whole plan 39
+sites in 0.05 s. `--bench village`: 0 defects in 0.24 s; `--bench all`: 1724 runs, 0 defects. Pictures (headless,
+`--land`): `build/town/above.png`, `build/town/street.png`, `build/town/market.png`. Tests:
+`LandStructures.TheVillageStandsOnTheSpawnWithAClearPlaza`, `LandStructures.VillageKindsGoldenHash`.
+
+**Not done here:** the offline game without `--land` still builds the sandbox round the origin, on the village plaza.
+The game moves it out of the village and starts a windowed player on the plaza (a game change, not in this engine
+commit).
 
 ## Furniture
 
@@ -175,7 +201,7 @@ the market stalls as their own kind.
 | ID | Stage | Acceptance |
 |---|---|---|
 | `[town-1]` | The settlement planner: features, roles, clusters, spacing; house, garden, field, pen. **Built** ("The planner as built") | the review picture before and after; no kind within 300 m of itself outside a cluster (a test); `--bench all` 0 defects; golden hashes |
-| `[town-2]` | The town planner and the village on the spawn | 10-16 buildings with doors to the streets; the spawn area clear (a test); the player starts on the plaza; `--bench all` 0 defects |
+| `[town-2]` | The town planner and the village on the spawn. **Built** in the engine ("The town planner as built") | 10-16 buildings with doors to the streets; the spawn area clear (a test); the player starts on the plaza; `--bench all` 0 defects |
 | `[town-3]` | Furniture by room purpose | the reach check reaches every room; `--bench all` 0 defects |
 | `[town-4]` | Light inside | rooms lit in a screenshot; the GPU cost with and without the lights (m) |
 | `[town-5]` | More structure types: barn, mill, chapel, market stalls | each on every preset at every turn with 0 defects |

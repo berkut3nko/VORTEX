@@ -325,6 +325,10 @@ namespace vortex::voxel {
             error = std::format("unknown fort part '{}'", part);
             return false;
         }
+        if (text == "village") {
+            out.group = LandStructureGroup::Village;
+            return true;
+        }
         if (text.starts_with("site:")) {
             const std::string_view n = text.substr(5);
             int site = -1;
@@ -344,15 +348,18 @@ namespace vortex::voxel {
             }
             names += ", " + BenchKindName(LandStructureKind(k));
         }
-        error = std::format("unknown structure '{}' (fort, fort:<part>, site:N{})", text, names);
+        error = std::format("unknown structure '{}' (fort, fort:<part>, site:N, village{})", text, names);
         return false;
     }
 
-    const char* BenchDefaultTerrain(const BenchStructure& s) { return s.fort || s.site >= 0 ? "site" : "flat"; }
+    const char* BenchDefaultTerrain(const BenchStructure& s) {
+        return s.fort || s.site >= 0 || s.group != LandStructureGroup::Wayside ? "site" : "flat";
+    }
 
     std::string BenchStructureName(const BenchStructure& s) {
         if (s.custom) return "custom";
         if (s.site >= 0) return std::format("site:{}", s.site);
+        if (s.group == LandStructureGroup::Village) return "village";
         if (s.fort) return s.part == FortPart::None ? std::string("fort") : std::format("fort:{}", FortPartName(s.part));
         return std::format("{} seed {} rot {}", BenchKindName(s.kind), s.seed, s.turn & 3);
     }
@@ -427,11 +434,12 @@ namespace vortex::voxel {
         } else {
             out.map = SyntheticMap(terrain);
         }
-        if (structure.site >= 0 && terrain.ground != BenchGround::Site) {
+        const bool planned = structure.site >= 0 || structure.group != LandStructureGroup::Wayside;
+        if (planned && terrain.ground != BenchGround::Site) {
             out.error = "a planned site stands on its own place: use the site terrain";
             return out;
         }
-        if (terrain.ground == BenchGround::Site && !structure.fort && structure.site < 0) {
+        if (terrain.ground == BenchGround::Site && !structure.fort && !planned) {
             out.error = "the site terrain is Hollowkeep's or a planned site's: use world:x,z for a structure type";
             return out;
         }
@@ -451,6 +459,32 @@ namespace vortex::voxel {
             out.plan.placed = true;
             out.plan.origin = land.origin;
             out.middle = kMiddle;
+        } else if (structure.group != LandStructureGroup::Wayside) {
+            // Every site of the group as one plan: the records one after another, each opening on its record.
+            LandStructures all = PlanLandStructures(map, land);
+            glm::vec2 lo(1.0e30f), hi(-1.0e30f);
+            int sites = 0;
+            for (LandStructureSite& site : all.sites) {
+                if (site.group != structure.group) continue;
+                const int offset = int(out.plan.records.size());
+                for (const FortRecord& r : site.plan.records) out.plan.records.push_back(r);
+                for (FortOpening o : site.plan.openings) {
+                    o.record = o.record < 0 ? -1 : o.record + offset;
+                    out.plan.openings.push_back(o);
+                }
+                lo = glm::min(lo, site.at);
+                hi = glm::max(hi, site.at);
+                ++sites;
+            }
+            if (sites == 0) {
+                out.error = "the map plans no site of this group";
+                return out;
+            }
+            out.name = std::format("{} ({} sites) on site", BenchStructureName(structure), sites);
+            out.middle = 0.5f * (lo + hi);
+            out.plan.placed = true;
+            out.plan.keep = out.middle;
+            out.plan.origin = land.origin;
         } else if (structure.site >= 0) {
             LandStructures planned = PlanLandStructures(map, land);
             if (size_t(structure.site) >= planned.sites.size()) {

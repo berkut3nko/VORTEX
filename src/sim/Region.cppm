@@ -242,6 +242,9 @@ export namespace vortex::sim {
     struct PlaygroundArea {
         glm::dvec2 min{-1.0e30};
         glm::dvec2 max{1.0e30};
+        /// The middle of the search (world metres x / z): the offline game on the world map moves the sandbox out of the
+        /// village, whose plaza is the world origin (engine/docs/design/settlements.md "The town planner").
+        glm::dvec2 centre{0.0};
     };
     /// Half size of the playground plaza (metres; authored as 80 voxels of 0.1 m).
     inline constexpr double kPlaygroundHalfMetres = 8.0;

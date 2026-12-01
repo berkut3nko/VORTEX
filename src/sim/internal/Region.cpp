@@ -316,12 +316,12 @@ namespace vortex::sim {
         };
 
         // Pick the candidate spot whose surroundings are highest above the sea and most level.
-        glm::dvec3 site(0.0);
+        glm::dvec3 site(area.centre.x, 0.0, area.centre.y);
         double best = -1.0e9;
         t.sited = false;
         for (int gx = -3; gx <= 3; ++gx)
             for (int gz = -3; gz <= 3; ++gz) {
-                const double x = gx * 8.0, z = gz * 8.0;
+                const double x = area.centre.x + gx * 8.0, z = area.centre.y + gz * 8.0;
                 if (x - kPlaygroundHalfMetres < area.min.x || x + kPlaygroundHalfMetres > area.max.x ||
                     z - kPlaygroundHalfMetres < area.min.y || z + kPlaygroundHalfMetres > area.max.y)
                     continue;                                        // the plaza would leave the area
@@ -333,7 +333,7 @@ namespace vortex::sim {
                     hi = std::max(hi, y);
                 }
                 if (!ok || lo < 1.0) continue;                       // under water or not loaded
-                const double score = -(hi - lo) * 4.0 - std::abs(x) * 0.05 - std::abs(z) * 0.05;
+                const double score = -(hi - lo) * 4.0 - std::abs(x - area.centre.x) * 0.05 - std::abs(z - area.centre.y) * 0.05;
                 if (score > best) {
                     best = score;
                     site = glm::dvec3(x, (lo + hi) * 0.5, z);

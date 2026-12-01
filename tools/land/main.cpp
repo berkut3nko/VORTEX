@@ -131,7 +131,8 @@ namespace {
         // The baked map: for the fort (its site's radii) and the world terrains.
         bool needMap = false;
         for (const BenchRun& r : runs)
-            needMap = needMap || r.structure.fort || r.structure.site >= 0 || r.terrain.ground == BenchGround::Site || r.terrain.ground == BenchGround::World;
+            needMap = needMap || r.structure.fort || r.structure.site >= 0 || r.structure.group != LandStructureGroup::Wayside ||
+                      r.terrain.ground == BenchGround::Site || r.terrain.ground == BenchGround::World;
         if (needMap) {
             const std::string dir = args.GetString("--map", "assets/world");
             LandSource source;
@@ -156,6 +157,14 @@ namespace {
                     ParseBenchTerrain("site", run.terrain, error);
                     runs.push_back(run);
                 }
+            }
+            // The village as a whole on its place (settlements.md "The town planner"), in `all` and `quick`.
+            const std::string what = args.GetString("--bench", "");
+            if (what == "all" || what == "quick") {
+                BenchRun run;
+                run.structure.group = LandStructureGroup::Village;
+                ParseBenchTerrain("site", run.terrain, error);
+                runs.push_back(run);
             }
         }
         // The baseline: one line per run, "name<TAB>floating seams buried unsupported steps misaligned unreachable".

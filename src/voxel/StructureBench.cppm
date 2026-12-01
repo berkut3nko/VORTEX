@@ -62,6 +62,9 @@ export namespace vortex::voxel {
         bool fort = false;
         FortPart part = FortPart::None;    ///< fort: None is the whole castle
         int site = -1;                     ///< >= 0: site N of PlanLandStructures on the baked map, its own plan, on its place
+        /// Village: every site of that group the baked map plans, as one plan on their places, without the walk targets
+        /// (each building's own walk is checked on its `site:N`). Wayside: none.
+        LandStructureGroup group = LandStructureGroup::Wayside;
         LandStructureKind kind = LandStructureKind::Farmstead;
         uint32_t seed = 1;                 ///< wayside: the hash its choices are taken from
         int turn = 0;                      ///< wayside: quarter turns of its front (0: +x)

@@ -4,6 +4,7 @@ module;
 
 #include <algorithm>
 #include <array>
+#include <initializer_list>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -78,6 +79,11 @@ namespace vortex::voxel {
             {3.0f, 4.0f, 3.0f, 4.0f, 0.0f, 1.5f, 0.0f, 1.0e9f, Facing::Road},       // Garden
             {6.0f, 8.0f, 6.0f, 8.0f, 0.0f, 1.5f, 0.0f, 1.0e9f, Facing::Road},       // Field
             {3.5f, 4.0f, 3.0f, 4.0f, 0.0f, 1.5f, 0.0f, 1.0e9f, Facing::Road},       // Pen (and the path from its gate)
+            // The village's kinds (settlements.md "The town planner"); the market is the plaza and skips the lot rules.
+            {5.0f, 9.0f, 3.5f, 8.0f, 0.0f, 1.2f, 0.0f, 1.0e9f, Facing::Road},       // Longhouse
+            {4.5f, 4.5f, 3.0f, 3.5f, 0.0f, 1.2f, 0.0f, 1.0e9f, Facing::Road},       // Smithy
+            {8.0f, 8.0f, 8.0f, 8.0f, 0.0f, 2.0f, 0.0f, 1.0e9f, Facing::Road},       // Market
+            {0.5f, 9.5f, 0.25f, 9.0f, 0.0f, 3.0f, 0.0f, 1.0e9f, Facing::Road},      // VillageGate (u along the road)
         }};
 
         /// Builds one structure's records in its own frame.
@@ -257,6 +263,17 @@ namespace vortex::voxel {
                 return lo;
             }
 
+            /// The reach check's walk (structure bench "unreachable"): from (u, v) outside the door to each target floor
+            /// inside, all on `floor`.
+            void Walk(float u, float v, float floor, std::initializer_list<glm::vec2> targets) {
+                const glm::vec2 a = W(u, v);
+                m_Site.plan.walkFrom = glm::vec3(a.x, floor, a.y);
+                for (const glm::vec2& t : targets) {
+                    const glm::vec2 b = W(t.x, t.y);
+                    m_Site.plan.walkTargets.emplace_back(b.x, floor, b.y);
+                }
+            }
+
             void Build(uint32_t hash);
             /// A door the plan means to leave open (the structure bench checks it): its middle at (u, v), its width along v
             /// (the front's walls run along v), `depth` through the wall along u.
@@ -301,6 +318,11 @@ namespace vortex::voxel {
             void Garden();
             void Field();
             void Pen();
+            void Longhouse();
+            void Smithy();
+            void WellAt(float cu, float cv, float floor);
+            void Market();
+            void VillageGate();
             /// A rubble mound around (u, v): columns of about half a metre, each on its own ground and lower towards the
             /// edge, so the mound follows a slope; a block of `top` crowns the middle.
             void Mound(float u, float v, float halfU, float halfV, float height, uint8_t id, uint8_t top) {
@@ -862,6 +884,8 @@ namespace vortex::voxel {
             Table(0.25f, -dv, 0.75f, 0.5f, floor, floor + 0.875f);
             for (const float v : {-dv - 1.125f, -dv + 0.75f}) Box(0.0f, v, 0.375f, v + 0.375f, floor, floor + 0.5f, m.planks);
             Hearth(-A + t, 0.0f, floor, eave + pitch * 1.25f + 1.0f, size > 0 ? -A + 0.375f : -A + t);
+            // The walk: from the door path to the back corner on the side away from the table.
+            Walk(A + 1.0f, dv, floor, {{-A + t + 0.5f, (dv >= 0.0f ? 1.0f : -1.0f) * (B - t - 0.5f)}});
         }
 
         /// A kitchen garden: a wattle fence round beds of plants, a gate gap at the front, a scarecrow.
@@ -937,6 +961,115 @@ namespace vortex::voxel {
             Box(-A + w + 0.125f, -0.875f, -A + w + 0.625f, 0.875f, b + 0.25f, b + 0.5f, m.water);
         }
 
+        /// The village's longhouse, its inn: one long hall with 2 doors to the street, 2 hearths, a long table with benches
+        /// and a sign on a post.
+        void Builder::Longhouse() {
+            const float A = 3.5f, B = 8.0f, t = 0.5f;
+            const float floor = Pad(A, B), bottom = floor - kFoundation, eave = floor + 3.25f;
+            Box(-A + t, -B + t, A - t, B - t, floor - 0.25f, floor, m.planks);
+            Walls(A, B, 0.0f, t, bottom, eave, m.stone);
+            const float pitch = 0.9f;
+            Gable(0.0f, 0.0f, A + 0.375f, B, eave, pitch, R(1) < 0.6f ? Or(m.thatch, m.planks) : Or(m.roofTile, m.planks));
+            for (const float v : {-4.0f, 4.0f}) Door(A - 0.5f * t, v, 0.625f, 0.5f * t, floor, floor + 2.25f);
+            for (const float v : {-6.0f, -1.5f, 1.5f, 6.0f}) Box(A - t, v - 0.5f, A, v + 0.5f, floor + 1.0f, floor + 1.75f, 0);
+            Table(0.0f, 0.0f, 0.5f, 4.0f, floor, floor + 0.875f);
+            for (const float u : {-1.25f, 0.875f}) Box(u, -3.5f, u + 0.375f, 3.5f, floor, floor + 0.5f, m.planks);
+            for (const float v : {-4.5f, 4.5f}) Hearth(-A + t, v, floor, eave + pitch * 1.25f + 1.0f, -A + t);
+            Box(A + 0.5f, -0.125f, A + 0.75f, 0.125f, bottom, floor + 3.0f, m.wood);
+            Box(A + 0.5f, -0.375f, A + 0.75f, 0.375f, floor + 2.0f, floor + 2.75f, m.planks);
+            Walk(A + 1.0f, -4.0f, floor, {{-A + t + 0.75f, -B + t + 0.75f}, {-A + t + 0.75f, B - t - 0.75f}});
+        }
+
+        /// The smithy: stone back and side walls, the front open under an eave plate on 2 posts, a forge with coals and a
+        /// brick chimney, an anvil on a block, a water trough.
+        void Builder::Smithy() {
+            const float A = 3.0f, B = 3.5f, t = 0.5f;
+            const float floor = Pad(A, B), bottom = floor - kFoundation, eave = floor + 3.0f;
+            Box(-A + t, -B + t, A, B - t, floor - 0.25f, floor, m.dirt);
+            Box(-A, -B, -A + t, B, bottom, eave, m.stone);
+            Box(-A + t, -B, A, -B + t, bottom, eave, m.stone);
+            Box(-A + t, B - t, A, B, bottom, eave, m.stone);
+            Box(A - 0.25f, -B + t, A, B - t, eave - 0.25f, eave, m.wood);
+            for (const float v : {-1.25f, 1.25f}) Box(A - 0.25f, v - 0.125f, A, v + 0.125f, bottom, eave - 0.25f, m.wood);
+            const float pitch = 0.8f;
+            Gable(0.0f, 0.0f, A + 0.375f, B, eave, pitch, R(1) < 0.5f ? Or(m.slate, m.planks) : m.planks);
+            // The forge in the back corner, its coals, its chimney.
+            Box(-A + t, -B + t, -A + t + 1.25f, -B + t + 1.5f, floor, floor + 0.875f, m.stone);
+            Box(-A + t + 0.25f, -B + t + 0.25f, -A + t + 1.0f, -B + t + 1.25f, floor + 0.875f, floor + 1.0f, Or(m.torch, m.charredWood));
+            Box(-A + t, -B + t, -A + t + 0.75f, -B + t + 0.75f, floor + 2.0f, eave + pitch * 1.25f + 1.0f, Or(m.brick, m.stone));
+            Box(0.5f, -0.25f, 1.0f, 0.25f, floor, floor + 0.5f, m.wood);
+            Box(0.375f, -0.125f, 1.125f, 0.125f, floor + 0.5f, floor + 0.75f, m.iron);
+            Box(-1.0f, 2.0f, 0.0f, B - t, floor, floor + 0.625f, m.wood);
+            Box(-0.875f, 2.125f, -0.125f, B - t - 0.125f, floor + 0.25f, floor + 0.625f, m.water);
+            Walk(A + 0.5f, 0.0f, floor, {{-A + t + 0.75f, 1.0f}});
+        }
+
+        /// A well round a lined shaft at (cu, cv) with its curb on `floor`: 2 posts, a crossbeam, a small roof.
+        void Builder::WellAt(float cu, float cv, float floor) {
+            const float O = 1.0f, t = 0.375f, I = O - t, curb = floor + 0.875f, shaft = floor - 4.0f;
+            Box(cu - I, cv - I, cu + I, cv + I, shaft + 1.0f, floor, 0);
+            Box(cu - I, cv - I, cu + I, cv + I, shaft, shaft + 0.5f, m.stone);
+            Box(cu - I, cv - I, cu + I, cv + I, shaft + 0.5f, shaft + 1.0f, m.water);
+            Box(cu - O, cv - O, cu + O, cv - I, shaft, curb, m.stone);
+            Box(cu - O, cv + I, cu + O, cv + O, shaft, curb, m.stone);
+            Box(cu - O, cv - I, cu - I, cv + I, shaft, curb, m.stone);
+            Box(cu + I, cv - I, cu + O, cv + I, shaft, curb, m.stone);
+            const float T = curb + 1.75f, mid = 0.5f * (I + O);
+            for (const float v : {-mid, mid}) Box(cu - 0.125f, cv + v - 0.125f, cu + 0.125f, cv + v + 0.125f, curb, T, m.wood);
+            Box(cu - 0.125f, cv - O, cu + 0.125f, cv + O, T - 0.25f, T + 0.5f, m.wood);
+            Gable(cu, cv, 1.0f, 1.25f, T - 0.125f, 0.7f, Or(m.slate, m.planks));
+        }
+
+        /// The village plaza and market (settlements.md "The town planner"): paving of 16 x 16 m cut level, its middle the spawn
+        /// with nothing within 4 m of it; a well at (6.5, 6.5), 3 roofed stalls with counters along the back, crates and barrels.
+        void Builder::Market() {
+            const float S = 8.0f;
+            float lo = 0.0f, hi = 0.0f;
+            Range(-S, -S, S, S, lo, hi);
+            m_Site.ground = lo;
+            const float floor = lo, bottom = lo - kFoundation;
+            Box(-S, -S, S, S, floor, hi + 10.0f, 0);
+            Box(-S, -S, S, S, floor - 0.25f, floor, Or(m.gravel, m.stone));
+            WellAt(6.5f, 6.5f, floor);
+            for (const float cv : {-4.0f, 0.0f, 4.0f}) {
+                const float cu = -6.5f, eave = floor + 2.25f;
+                for (const float u : {cu - 1.0f, cu + 0.75f}) {
+                    for (const float v : {cv - 1.25f, cv + 1.0f}) Box(u, v, u + 0.25f, v + 0.25f, bottom, eave, m.wood);
+                    Box(u, cv - 1.375f, u + 0.25f, cv + 1.375f, eave, eave + 0.25f, m.wood);
+                }
+                Gable(cu, cv, 1.375f, 1.375f, eave + 0.25f, 0.6f, R(10u + uint32_t(cv + 8.0f)) < 0.5f ? Or(m.thatch, m.planks) : m.planks);
+                Box(cu + 0.5f, cv - 1.0f, cu + 0.75f, cv + 1.0f, floor, floor + 0.875f, m.planks);
+            }
+            for (const float u : {2.5f, 3.5f}) Box(u, -7.5f, u + 0.75f, -6.75f, floor, floor + 0.75f, m.planks);
+            Box(2.625f, -7.375f, 3.125f, -6.875f, floor + 0.75f, floor + 1.25f, m.planks);
+            for (const float u : {-1.0f, 0.0f}) Box(u, 6.75f, u + 0.75f, 7.5f, floor, floor + 1.0f, Or(m.oakIron, m.wood));
+        }
+
+        /// A village gate on a road (u along the road): 2 posts beside it with a lintel over it, and palisades of
+        /// sharpened logs either side along v.
+        void Builder::VillageGate() {
+            float lo = 0.0f, hi = 0.0f;
+            Range(-0.25f, -9.0f, 0.25f, 9.0f, lo, hi);
+            m_Site.ground = lo;
+            const float bottom = lo - kFoundation;
+            float pLo = 0.0f, pHi = 0.0f;
+            Range(-0.25f, -3.0f, 0.25f, 3.0f, pLo, pHi);
+            const float top = pHi + 4.0f;
+            for (const float v : {-3.0f, 2.5f}) Box(-0.25f, v, 0.25f, v + 0.5f, bottom, top, m.wood);
+            Box(-0.25f, -3.0f, 0.25f, 3.0f, top, top + 0.375f, m.wood);
+            for (const float v : {-3.0f, 2.5f}) Box(-0.125f, v + 0.125f, 0.125f, v + 0.375f, top + 0.375f, top + 0.625f, Or(m.torch, m.wood));
+            for (const float s : {-1.0f, 1.0f})
+                for (int k = 0; k < 12; ++k) {
+                    const float v0 = s > 0.0f ? 3.0f + 0.5f * float(k) : -3.5f - 0.5f * float(k), v1 = v0 + 0.5f;
+                    float a = 0.0f, b = 0.0f;
+                    Range(-0.25f, v0, 0.25f, v1, a, b);
+                    const float h = b + 2.5f + ((k & 1) ? 0.5f : 0.0f);
+                    Box(-0.25f, v0, 0.25f, v1, bottom, h, m.wood);
+                    // A sharpened tip: the middle of the log's thickness, its whole width (a taller neighbour meets it face to face).
+                    Box(-0.125f, v0, 0.125f, v1, h, h + 0.375f, m.wood);
+                }
+        }
+
         void Builder::Build(uint32_t hash) {
             m_Hash = hash;
             switch (m_Site.kind) {
@@ -956,6 +1089,10 @@ namespace vortex::voxel {
             case LandStructureKind::Garden: Garden(); break;
             case LandStructureKind::Field: Field(); break;
             case LandStructureKind::Pen: Pen(); break;
+            case LandStructureKind::Longhouse: Longhouse(); break;
+            case LandStructureKind::Smithy: Smithy(); break;
+            case LandStructureKind::Market: Market(); break;
+            case LandStructureKind::VillageGate: VillageGate(); break;
             }
             const glm::vec2 lo = glm::vec2(float(m_Site.min.x), float(m_Site.min.z)) * vs - m_Site.at;
             const glm::vec2 hi = glm::vec2(float(m_Site.max.x), float(m_Site.max.z)) * vs - m_Site.at;
@@ -990,6 +1127,10 @@ namespace vortex::voxel {
         case LandStructureKind::Garden: return "garden";
         case LandStructureKind::Field: return "field";
         case LandStructureKind::Pen: return "pen";
+        case LandStructureKind::Longhouse: return "longhouse";
+        case LandStructureKind::Smithy: return "smithy";
+        case LandStructureKind::Market: return "market";
+        case LandStructureKind::VillageGate: return "village gate";
         }
         return "?";
     }
@@ -1028,13 +1169,16 @@ namespace vortex::voxel {
         case LandStructureKind::Garden: return {120, 220, 60};
         case LandStructureKind::Field: return {230, 210, 90};
         case LandStructureKind::Pen: return {150, 100, 50};
+        case LandStructureKind::Longhouse: return {255, 60, 160};
+        case LandStructureKind::Smithy: return {60, 60, 200};
+        case LandStructureKind::Market: return {255, 230, 0};
+        case LandStructureKind::VillageGate: return {100, 60, 20};
         }
         return {255, 0, 255};
     }
 
     LandStructureGroup LandStructureGroupOf(LandStructureKind kind) {
-        (void)kind;
-        return LandStructureGroup::Wayside;
+        return kind >= LandStructureKind::Longhouse && kind <= LandStructureKind::VillageGate ? LandStructureGroup::Village : LandStructureGroup::Wayside;
     }
 
     LandStructureSite PlanLandStructureAt(const LandMap& map, const LandGeneratorSettings& land, LandStructureKind kind, glm::vec2 at, int turn,
@@ -1069,6 +1213,7 @@ namespace vortex::voxel {
         struct Keepout {
             glm::vec2 at;
             float radius;
+            bool village = false;   // the village point: the village's own lots stand inside it
         };
         std::vector<Keepout> points;
         for (const LandPoint& p : map.points) {
@@ -1080,7 +1225,7 @@ namespace vortex::voxel {
             case LandPointKind::Landmark: r = 20.0f; break;
             default: break;
             }
-            points.push_back({origin + glm::vec2(p.x, p.z), r});
+            points.push_back({origin + glm::vec2(p.x, p.z), r, p.kind == LandPointKind::Village});
         }
         if (map.cave.placed)
             for (int k = 0; k < 2; ++k) points.push_back({origin + glm::vec2(map.cave.x[k], map.cave.z[k]), 30.0f});
@@ -1268,6 +1413,7 @@ namespace vortex::voxel {
                 if (along > -20.0f - reach && along < 100.0f + reach && std::abs(across) < 50.0f + reach) return false;
             }
             for (const Keepout& p : points) {
+                if (p.village && clusters[size_t(cluster)].role == LandRole::Village) continue;
                 const glm::vec2 d = c - p.at;
                 if (std::sqrt(d.x * d.x + d.y * d.y) < p.radius + reach) return false;
             }
@@ -1314,6 +1460,7 @@ namespace vortex::voxel {
             out.sites.push_back(PlanLandStructureAt(map, land, kind, c, turn, hash));
             out.sites.back().role = clusters[size_t(cluster)].role;
             out.sites.back().cluster = cluster;
+            if (clusters[size_t(cluster)].role == LandRole::Village) out.sites.back().group = LandStructureGroup::Village;
             return true;
         };
         // A cluster is opened, filled and kept, or dropped whole when its first member found no lot.
@@ -1380,6 +1527,121 @@ namespace vortex::voxel {
                 if (!done) clusters.pop_back();
             }
         };
+
+        // The village (settlements.md "The town planner"): the plaza on the village point (the spawn), lots along the routes that
+        // start there, nearest first, the kinds by zone (the inn and the shrine in the centre, the smithy next, then the
+        // homes, gardens, a pen and a field at the edge); a gate on each road past the last building.
+        int villageIndex = -1;
+        for (size_t k = 0; k < map.points.size() && villageIndex < 0; ++k)
+            if (map.points[k].kind == LandPointKind::Village) villageIndex = int(k);
+        if (villageIndex >= 0 && village.x >= fx0 + 8.0f && village.x <= fx1 - 8.0f && village.y >= fz0 + 8.0f && village.y <= fz1 - 8.0f) {
+            const uint32_t vh = Hash32(seed + 0x76696cu);
+            const int cluster = open(LandRole::Village, regionAt(village));
+            {
+                // The plaza is paved over the routes' first metres: it takes no lot test. Its back to the first road.
+                glm::vec2 out0 = village + glm::vec2(1.0f, 0.0f);
+                for (const LandRoad& r : map.roads)
+                    if (int(r.from) == villageIndex && r.x.size() > 12) {
+                        out0 = origin + glm::vec2(r.x[12], r.z[12]);
+                        break;
+                    }
+                const int turn = (toward(village, out0) + 2) & 3;
+                const glm::vec2 h = extent(LandStructureKind::Market, turn);
+                lots.push_back({village - h, village + h, village, cluster, LandStructureKind::Market});
+                out.sites.push_back(PlanLandStructureAt(map, land, LandStructureKind::Market, village, turn, vh));
+                out.sites.back().role = LandRole::Village;
+                out.sites.back().cluster = cluster;
+                out.sites.back().group = LandStructureGroup::Village;
+            }
+            static constexpr LandStructureKind kOrder[] = {
+                LandStructureKind::Longhouse, LandStructureKind::ChimeTower, LandStructureKind::Smithy, LandStructureKind::House,
+                LandStructureKind::House,     LandStructureKind::Garden,     LandStructureKind::House,  LandStructureKind::House,
+                LandStructureKind::House,     LandStructureKind::Garden,     LandStructureKind::House,  LandStructureKind::House,
+                LandStructureKind::House,     LandStructureKind::House,      LandStructureKind::Pen,    LandStructureKind::House,
+                LandStructureKind::Garden,    LandStructureKind::Field,
+            };
+            size_t next = 0;
+            for (int k = 12; k <= 110 && next < std::size(kOrder); k += 2)
+                for (size_t n = 0; n < map.roads.size() && next < std::size(kOrder); ++n) {
+                    const LandRoad& r = map.roads[n];
+                    if (int(r.from) != villageIndex || size_t(k) + 1 >= r.x.size()) continue;
+                    const glm::vec2 p = origin + glm::vec2(r.x[size_t(k)], r.z[size_t(k)]);
+                    const glm::vec2 dir(r.x[size_t(k) + 1] - r.x[size_t(k) - 1], r.z[size_t(k) + 1] - r.z[size_t(k) - 1]);
+                    const float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+                    if (len < 1.0e-3f) continue;
+                    const glm::vec2 normal(-dir.y / len, dir.x / len);
+                    const uint32_t hk = Hash3(int(n), k, 0x76696c, seed);
+                    for (int side = 0; side < 2 && next < std::size(kOrder); ++side) {
+                        const float sign = ((hk >> side) & 1u) != 0u ? 1.0f : -1.0f;
+                        const LandStructureKind kind = kOrder[next];
+                        const float depth = kRules[size_t(kind)].halfU;
+                        for (const float front : {3.0f, 4.5f, 6.0f}) {
+                            const glm::vec2 c = p + normal * (sign * (front + depth));
+                            if (place(kind, c, toward(c, p), Hash32(hk + uint32_t(side)), cluster)) {
+                                ++next;
+                                break;
+                            }
+                        }
+                    }
+                }
+            // The gates: on each road from the village, where it lies 6 m past the farthest building and runs within 20
+            // degrees of an axis, the posts and palisades clear of every route and lot, 30 m from another gate.
+            float reach = 0.0f;
+            for (const LandStructureSite& s : out.sites)
+                if (s.cluster == cluster) {
+                    const glm::vec2 d = s.at - village;
+                    reach = std::max(reach, std::sqrt(d.x * d.x + d.y * d.y) + s.radius);
+                }
+            for (size_t n = 0; n < map.roads.size(); ++n) {
+                const LandRoad& r = map.roads[n];
+                if (int(r.from) != villageIndex || r.trail) continue;
+                for (size_t k = 1; k + 1 < r.x.size(); ++k) {
+                    const glm::vec2 p = origin + glm::vec2(r.x[k], r.z[k]);
+                    const float d = villageDistance(p);
+                    if (d < reach + 6.0f) continue;
+                    if (d > reach + 36.0f) break;
+                    const glm::vec2 dir(r.x[k + 1] - r.x[k - 1], r.z[k + 1] - r.z[k - 1]);
+                    const float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+                    if (len < 1.0e-3f || std::max(std::abs(dir.x), std::abs(dir.y)) < 0.94f * len) continue;
+                    const int turn = toward(p, p + dir);
+                    const glm::vec2 across = Turned(turn, {0.0f, 1.0f});
+                    bool clear = true;
+                    for (float v = 2.5f; v <= 9.0f && clear; v += 0.5f)
+                        for (const float s : {-1.0f, 1.0f}) {
+                            const glm::vec2 q = p + across * (s * v);
+                            float closest = 1.0e30f;
+                            for (const glm::vec2& rp : road) {
+                                const glm::vec2 e = rp - q;
+                                closest = std::min(closest, e.x * e.x + e.y * e.y);
+                            }
+                            const float limit = v < 3.5f ? 2.25f : 2.0f;
+                            if (closest < limit * limit || LandWaterLevel(map, land, q.x, q.y) > kNoLandWater) clear = false;
+                            for (const Lot& l : lots)
+                                if (q.x > l.lo.x - 1.0f && q.x < l.hi.x + 1.0f && q.y > l.lo.y - 1.0f && q.y < l.hi.y + 1.0f) clear = false;
+                        }
+                    for (const LandStructureSite& s : out.sites)
+                        if (s.kind == LandStructureKind::VillageGate) {
+                            const glm::vec2 e = s.at - p;
+                            if (e.x * e.x + e.y * e.y < 900.0f) clear = false;
+                        }
+                    // The palisade steps at most 3 m along its run (where the slope allows).
+                    float lo = 1.0e30f, hi = -1.0e30f;
+                    for (float v = -9.0f; v <= 9.01f; v += 1.0f) {
+                        const float g = ground(p + across * v);
+                        lo = std::min(lo, g);
+                        hi = std::max(hi, g);
+                    }
+                    if (!clear || hi - lo > 3.0f) continue;
+                    const glm::vec2 h = extent(LandStructureKind::VillageGate, turn);
+                    lots.push_back({p - h, p + h, p, cluster, LandStructureKind::VillageGate});
+                    out.sites.push_back(PlanLandStructureAt(map, land, LandStructureKind::VillageGate, p, turn, Hash32(vh + 0x6761u + uint32_t(n))));
+                    out.sites.back().role = LandRole::Village;
+                    out.sites.back().cluster = cluster;
+                    out.sites.back().group = LandStructureGroup::Village;
+                    break;
+                }
+            }
+        }
 
         // Wayposts: a waystone beside each junction and crossing; at a dry junction a well across the route.
         for (size_t w = 0; w < wayposts.size(); ++w) {

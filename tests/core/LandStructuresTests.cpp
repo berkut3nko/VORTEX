@@ -168,7 +168,7 @@ TEST(LandStructures, NoneMeetsHollowkeepItsApproachItsSiegeSpawnOrTheVillage) {
         }
         EXPECT_GT(glm::length(s.at - arrive), s.radius + 6.0f) << LandStructureName(s.kind);
         EXPECT_GT(glm::length(s.at - glm::vec2(w.fort.keep)), s.radius + 30.0f) << LandStructureName(s.kind);
-        EXPECT_GT(glm::length(s.at - village), 50.0f) << LandStructureName(s.kind);
+        if (s.group == LandStructureGroup::Wayside) EXPECT_GT(glm::length(s.at - village), 50.0f) << LandStructureName(s.kind);
     }
 }
 
@@ -268,7 +268,7 @@ TEST(LandStructures, KindsAndRolesKeep300mOutsideTheirCluster) {
             const float d = glm::length(a.at - b.at);
             if (a.cluster == b.cluster) {
                 EXPECT_EQ(a.role, b.role);
-                EXPECT_LT(d, 80.0f) << LandStructureName(a.kind) << " and " << LandStructureName(b.kind) << " of one cluster";
+                EXPECT_LT(d, a.role == LandRole::Village ? 240.0f : 80.0f) << LandStructureName(a.kind) << " and " << LandStructureName(b.kind) << " of one cluster";
                 continue;
             }
             if (a.kind == b.kind && !lived(a.kind)) EXPECT_GE(d, 300.0f) << LandStructureName(a.kind);
@@ -307,4 +307,49 @@ TEST(LandStructures, EachRoleStandsWhereItsReasonHolds) {
         }
     }
     EXPECT_GE(roles.size(), 3u) << "the roles vary";
+}
+
+// The village's kinds (settlements.md "The town planner"): their plans are pinned.
+TEST(LandStructures, VillageKindsGoldenHash) {
+    const uint64_t hash =
+        PlansHash({LandStructureKind::Longhouse, LandStructureKind::Smithy, LandStructureKind::Market, LandStructureKind::VillageGate});
+    std::printf("Village kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
+    EXPECT_EQ(hash, 0x965155ae88d9ddf7ull);
+}
+
+// settlements.md "The town planner": the plaza stands on the spawn with nothing within 4 m of it over its paving; the village
+// has its inn, smithy and shrine and enough houses, each lived-in building with a door and a walk to its back room.
+TEST(LandStructures, TheVillageStandsOnTheSpawnWithAClearPlaza) {
+    const StructureWorld& w = StructureSetup();
+    const glm::vec2 spawn = LandSpawn(*w.map, w.land);
+    const LandStructureSite* plaza = nullptr;
+    std::set<LandStructureKind> kinds;
+    int buildings = 0;
+    for (const LandStructureSite& s : w.plan.sites) {
+        if (s.group != LandStructureGroup::Village) continue;
+        EXPECT_EQ(s.role, LandRole::Village);
+        kinds.insert(s.kind);
+        if (s.kind == LandStructureKind::Market) plaza = &s;
+        if (s.kind == LandStructureKind::House || s.kind == LandStructureKind::Longhouse || s.kind == LandStructureKind::Smithy ||
+            s.kind == LandStructureKind::ChimeTower)
+            ++buildings;
+        if (s.kind == LandStructureKind::House || s.kind == LandStructureKind::Longhouse) {
+            EXPECT_FALSE(s.plan.openings.empty()) << LandStructureName(s.kind) << ": a door";
+            EXPECT_FALSE(s.plan.walkTargets.empty()) << LandStructureName(s.kind) << ": a walk inside";
+        }
+    }
+    ASSERT_NE(plaza, nullptr);
+    EXPECT_LT(glm::length(plaza->at - spawn), 0.1f);
+    for (const LandStructureKind k : {LandStructureKind::Longhouse, LandStructureKind::Smithy, LandStructureKind::ChimeTower, LandStructureKind::House})
+        EXPECT_TRUE(kinds.count(k)) << LandStructureName(k);
+    EXPECT_GE(buildings, 6);
+    EXPECT_LE(buildings, 16);
+    const float vs = w.land.voxelSize;
+    const glm::vec2 lo = spawn - 4.0f, hi = spawn + 4.0f;
+    for (const LandStructureSite& s : w.plan.sites)
+        for (const FortRecord& r : s.plan.records) {
+            if (r.id == 0 || float(r.max.y) * vs <= plaza->ground + 0.1f) continue;
+            const bool apart = float(r.max.x) * vs <= lo.x || float(r.min.x) * vs >= hi.x || float(r.max.z) * vs <= lo.y || float(r.min.z) * vs >= hi.y;
+            EXPECT_TRUE(apart) << LandStructureName(s.kind) << " stands in the spawn area";
+        }
 }
