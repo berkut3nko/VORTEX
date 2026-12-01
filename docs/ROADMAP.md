@@ -23,6 +23,18 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   `GoblinStates` (protocol 21), and `world.session` gains `pve = 1` (health, death and a respawn at the village in a
   sandbox). Offline the game steps the same code. Gate G28 (offline). Not run: `verify.sh full --ci`, the soak; a
   windowed walk, the dialogue keys and the feel of the animation (owner checks).
+- **Metal builds and the spell bar: built, not reviewed** (2026-12-01; [design/magic.md](design/magic.md) "Metal builds
+  (decided 2026-12-01)", "Input and HUD"). The owner: "improved metal element drawing for building walls, bridges, fill
+  holes" and simpler casting with icons. The game casts from a bar of 8 pixel icons on two pages (1-8, the wheel, R,
+  RMB; X keeps the gestures); a Barricade Wave line across a gap becomes Rising Spire's bridge; Molten Pour fills a hole
+  level with the ground round it (a 1 m crater: 1080 of 1080 voxels, none above). No protocol change. Not run:
+  `verify.sh full --ci`, the soak; windowed feel (owner check 38).
+- **Spell regulation and fall damage: built, not reviewed** (2026-12-01; [design/magic.md](design/magic.md)
+  "Regulation (decided 2026-12-01)", [design/fight.md](design/fight.md) "Regulation (decided 2026-12-01)"). The owner:
+  "basic spell regulation (reduce destruction and damage), remove/reduce fall damage". The blast and every carving
+  spell remove about 40 % less (blast 1858 -> 1076 voxels, Meltdown Beam 294 -> 174), every hit takes about 30 % less
+  (blast centre 60 -> 42), no fall under 8 m hurts and no fall takes more than 25. `Regulation.*` measures it. No
+  protocol change; `buildHash` changes through the spell table. Not run: `verify.sh full --ci`, the soak; windowed feel.
 - **Starter structures, the goblin dungeon [land-7c]: built, not reviewed** (2026-12-01; [design/land.md](design/land.md)
   "The goblin dungeon ([land-7c])"). Goblins hold the starter cave: the guard room in the chamber (its floor raised to
   the tunnel's), a pit room with a rope bridge and a scaffold, a boss hall with a throne and a hoard, a store, a sleeping
@@ -543,7 +555,7 @@ never been measured.
 
 ## State
 
-Tests: **1277** in ctest: 1269 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1283** in ctest: 1275 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

@@ -630,7 +630,7 @@ TEST(Magic, ARuneBurstsUnderAnEnemyInASession) {
     walk = false;
     y.Passes(60);
     EXPECT_EQ(y.server.Stats().runeBursts, 1u);
-    EXPECT_EQ(y.server.Fighter(slotB).health, healthBefore - 15);
+    EXPECT_EQ(y.server.Fighter(slotB).health, healthBefore - 11);
     EXPECT_GE(b.client->Stats().zoneCancels, 1u);
     EXPECT_GE(b.client->Stats().zonesApplied, 3u) << "the rune, its Root and its Chill";
     EXPECT_TRUE(y.HashesEqual());

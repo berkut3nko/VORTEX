@@ -152,8 +152,8 @@ TEST(Magic, PitchBurnsThenExpires) {
     EXPECT_LE(burning, r.stats.planned);
     EXPECT_EQ(yard.World().GetVoxel({28, G, 0}), pitch) << "on the floor where it landed";
     const auto [enemyHit, enemyBurn] = DamageTo(second, 2);
-    EXPECT_EQ(enemyHit, 20u) << "the splash";
-    EXPECT_GE(enemyBurn, 13u) << "about 15 HP in its first second";
+    EXPECT_EQ(enemyHit, 14u) << "the splash";
+    EXPECT_GE(enemyBurn, 9u) << "about 11 HP in its first second";
     EXPECT_LE(enemyBurn, 17u);
     EXPECT_EQ(DamageTo(second, 3), (std::pair<uint32_t, uint32_t>{0, 0})) << "friendly fire is off";
     // The pitch is no collider: a player walks through it.
@@ -293,8 +293,8 @@ TEST(Magic, MeltdownBeamBoresAndBurns) {
     ASSERT_EQ(hit.refusal, sim::SpellRefusal::None);
     const std::vector<sim::ScheduledResult> fight = yard.RunTo(yard.simulation.Tick() + hit.flightTicks + 200, enemy);
     const auto [direct, burn] = DamageTo(fight, 2);
-    EXPECT_EQ(direct, 45u);
-    EXPECT_GE(burn, 22u);
+    EXPECT_EQ(direct, 32u);
+    EXPECT_GE(burn, 16u);
     EXPECT_LE(burn, 25u);
     EXPECT_TRUE(yard.ctx.burning.empty()) << "it burnt out";
 }
@@ -342,7 +342,7 @@ TEST(Magic, FirestormSweepTravelsAndBurnsOut) {
     for (sim::ScheduledResult& s : yard.RunTo(end + 2, enemy)) results.push_back(std::move(s));
     EXPECT_GT(yard.Count({72, G, -24}, {80, G + 1, 24}, ids.pitch), 100u) << "the last band, 9 to 9.5 m out";
     const auto [hit, burn] = DamageTo(results, 2);
-    EXPECT_EQ(hit, 15u) << "once, though the front passed over the enemy in several steps";
+    EXPECT_EQ(hit, 11u) << "once, though the front passed over the enemy in several steps";
     EXPECT_TRUE(yard.ctx.burning.contains(2));
     EXPECT_GE(yard.ctx.burning.at(2).untilTick, t0 + yard.table.zoneLeadTicks + 180u);
     EXPECT_TRUE(yard.ctx.sweepHits.empty()) << "the hit list goes with the last step";
@@ -373,7 +373,7 @@ TEST(Magic, FirestormSweepFollowsALine) {
     EXPECT_GT(floor, 700u);
     EXPECT_EQ(yard.Count({48, G, -40}, {96, G + 16, 40}, ids.pitch), 0u) << "no further than 2 m across the line";
     const auto [hit, burn] = DamageTo(results, 2);
-    EXPECT_EQ(hit, 15u);
+    EXPECT_EQ(hit, 11u);
     EXPECT_TRUE(yard.ctx.burning.contains(2));
     yard.RunTo(t0 + 400, enemy);
     EXPECT_EQ(yard.Count({0, G, -40}, {96, G + 16, 40}, ids.pitch), 0u) << "it burns out";
@@ -428,7 +428,7 @@ TEST(Magic, HotMetalBurnsOnContactUntilItCools) {
     const uint32_t landed = yard.simulation.Tick() + beam.flightTicks;
     yard.RunTo(landed, enemy);
     const std::vector<sim::ScheduledResult> hot = yard.RunTo(landed + 60, enemy);
-    EXPECT_GE(DamageTo(hot, 2).second, 8u);
+    EXPECT_GE(DamageTo(hot, 2).second, 5u);
     EXPECT_LE(DamageTo(hot, 2).second, 11u);
     yard.RunTo(landed + yard.table.spells[sim::kMeltdownBeam].heatLifetimeTicks + 1, enemy);
     const std::vector<sim::ScheduledResult> cold = yard.RunTo(yard.simulation.Tick() + 60, enemy);

@@ -615,7 +615,7 @@ TEST(Combo, ShatterSpikeDeepensABlast) {
     const int a = AirRun(plain.World(), 16, row, 0, 60), b = AirRun(spiked.World(), 16, row, 0, 60);
     std::printf("Combo: blast depth %.2f m (rimed %.2f m), bore %.2f m\n", a * kVoxel, b * kVoxel, bored * kVoxel);
     EXPECT_GT(a, 0);
-    EXPECT_GE(b * 2, a * 3) << "at least 1.5 times as deep";
+    EXPECT_GE(b * 5, a * 7) << "at least 1.4 times as deep";
 }
 
 TEST(Combo, RimedIronIsCarvedByABlast) {

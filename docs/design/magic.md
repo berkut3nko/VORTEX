@@ -247,6 +247,69 @@ Rejected at first and taken by the owner's revision on 2026-11-27: a mana bar an
 Still rejected: per-spell cooldowns (8 timers). The first knob if the heavy spells feel cheap: Meltdown Beam and Meteor Leap cost 2 charges
 (question 11).
 
+### Regulation (decided 2026-12-01)
+
+The owner: "basic spell regulation (reduce destruction and damage), remove/reduce fall damage". Decided by us on
+2026-12-01 for the weekend's sessions: about 40 % less terrain removed by every destructive cast, about 30 % less
+damage per hit, the build spells (walls, bridges, stairs) as they are. Where a number below differs from older text in
+this document, this section wins. Health per hit and falls: fight.md "Regulation".
+
+| What | Before | After | Knob |
+|---|---|---|---|
+| Left-click blast radius | 1.2 m | 1.0 m (sphere volume 0.58) | `PlayerTuning::castRadius`; offline `OfflineAimRules` takes the tuning's radius (bodies half of it) |
+| Rebar Lance bore | 1.25 m of stone | 0.75 m | `pierceBudget` 3360 -> 2016 per metre at 0.125 m |
+| Meltdown Beam bore | 3 m of stone | 1.8 m | `pierceBudget` 14400 -> 8640 |
+| Shatter Spike bore | 1 m of stone | 0.6 m | `pierceBudget` 2688 -> 1613 |
+| Punch blow | r 0.75 m, power 2.5 | r 0.625 m (volume 0.58) | `blowRadiusQ` |
+| Shatter flood (rimed matter and ice) | Meteor Leap 1.5 m, Punch 1.0 m | 1.25 m, 0.85 m | `shatterRadiusQ` |
+| Fire spread reach | - | unchanged | spread has no reach parameter (a voxel rule, offline only); sessions have no spread |
+
+Measured removal (`Regulation.DestructiveCastsRemoveTheDocumentedStone`: a stone wall, or planks for Punch, at eye
+height in front of the caster; a voxel counts when it is air or knit afterwards; before / after):
+
+| Cast | Voxels before | Voxels after | Change |
+|---|---|---|---|
+| Blast (power 6) | 1858 | 1076 | -42 % |
+| Rebar Lance (sockets refilled with knit included) | 138 | 82 | -41 % |
+| Meltdown Beam | 294 | 174 | -41 % |
+| Shatter Spike | 55 | 27 | -51 % |
+| Punch (planks) | 449 | 266 | -41 % |
+
+Damage per hit (`Regulation.HitsTakeTheDocumentedHealth`): blast centre 60 -> 42; Rebar Lance 30 -> 21; Meltdown Beam
+45 -> 32; Shatter Spike 25 -> 18; Punch 25 -> 18; Molten Pour and Pitchfall splash 20 -> 14; Wildfire scorch 20 -> 14;
+Firestorm Sweep 15 -> 11; Meteor Leap, Rune Trap and Permafrost Climb 15 -> 11; Flash Freeze 10 -> 7; pitch 15 -> 11
+HP/s, Burning 8 -> 6 HP/s, the hazard cap 15 -> 11 HP/s, the hot-contact scan every 6 -> 9 ticks.
+
+Unchanged: Barricade Wave's wall, Rising Spire's pillar, stairs and bridge, Flash Freeze's ice, Permafrost Climb's
+ledges, every mana cost, lifetime and zone. Every number is in `sim::SpellTable` (or `FightRules`, `PlayerTuning`), so
+it is in `buildHash` through `SpellTableHash` and travels to clients in `Welcome`'s tuning: no protocol change.
+
+### Metal builds (decided 2026-12-01)
+
+The owner: "improved metal element drawing for building walls, bridges, fill holes". Metal is the building element;
+three casts build, all on the bar's BUILD page and all as before on the wire (`MapMask` fills, the registry, the
+spawn guard, the absorb rule, the 6 000-voxel cap and every lifetime unchanged):
+
+- **A wall along a drawn line:** Barricade Wave with a drawn Line, as before (a knit wall 1.5 m high on the ground under
+  each point of the line, 1.5-10 m).
+- **A bridge across a gap:** a Barricade Wave line whose ends are level within 1 m, 3 m or more apart, with a point
+  between them 1.5 m or more below the lower end, goes out as Rising Spire's Rise (the client's `ResolveCast`), so the
+  server makes the knit deck from end to end (its ends on the ground within 0.5 m, up to 10 m). Rising Spire drawn on
+  the bar makes stairs or a bridge as before.
+- **A hole filled level** (`SpellDef::levelFill`, Molten Pour): the server takes the level as the median surface (the
+  air over the topmost solid voxel, `GroundUnder`) of a ring of columns `flowLateral` (3 m) out from the seed, sampled
+  every `flowLateral / 6` voxels. A seed under the level rises through open cells to the level's last row, the Flow runs
+  from there, and a face flood (a fixed neighbour order: down, +x, -x, +z, -z, up) from the seed and every Flow cell
+  under the level takes every open cell under it inside the Flow's box (3 m round the seed, `fallMax` deep). The fill is
+  those cells, lowest Flow key first, at most `fillCap` (3 000 voxels at 0.125 m, 5.9 m^3); the flood stops at the
+  visit cap (30 000). With no cell under the level (level ground, a wall's foot) the old skin and pool stand. A trench
+  longer than the ring fills within the pour's 3 m box. Integers only (the median of integer heights, the flood order,
+  the Flow key). The Flow pops 3 000 cells (1 200 before).
+
+Measured (`MetalBuild.*`, and the game's `--spell-demo pour-crater`): a 1 m blast crater of 1080 voxels takes 1080 knit
+voxels and none above the ground (the yard's crater: 1088 of 1088); a trench 1 m wide and 0.5 m deep fills to the
+ground's top within the 3 m box and stays open past it; on level ground the pool is as before.
+
 ### Readability rules (they bind every spell)
 
 1. **The form is the silhouette and the motion; the element is the colour and the material.** A cyan streak is a
@@ -348,14 +411,25 @@ plating's 25 s life and its 2 s crack set the rhythm: a breach window opens ever
 
 ### Input and HUD (game-ui.md: `HudCanvas` quads and the 5 x 9 font, no ImGui)
 
-- **Keys:** LMB blast; RMB held draws a gesture, released casts it, LMB while held cancels; 1-4 force a form (the same
-  key again: AUTO; the wheel cycles AUTO and the forms); R swaps the element; E use and Q crate (mechanisms.md); V
-  view. The editor keeps its keys while F1 is open.
-- **Spell bar** (bottom centre, 4 slots of 84 x 48 px at 720p, scaled by `TextScale`): each slot shows its key digit
-  and the form word (6 glyphs at most, which fits 70 px at scale 2); the slot's border takes the active element's
-  colour; a cooldown fill shrinks from the top with the seconds left; the selected slot is raised 6 px with a 2 px
-  border. Under the bar the full spell name ("SIEGE CANNON") shows in the element's colour for 1.5 s after any
-  change, then at 50 %.
+- **Keys (the spell bar, decided 2026-12-01, the owner: "simpler casting with icons"):** LMB blast; 1-8 pick a slot of
+  the bar, the wheel steps through all 16 spells, R shows the other page; RMB casts the selected spell at the crosshair
+  (a tap at the release point, with the spell's form forced); RMB held and drawn 1 m or more shapes it: a Burst spell
+  sends a Line, a Plume spell a Rise, a Flow spell a Fall (the release point), a Pierce spell a tap. A Barricade Wave line
+  across a gap (both ends level within 1 m, 3 m or more apart, a point between them 1.5 m or more below the lower end)
+  goes out as Rising Spire's Rise: a bridge. LMB while RMB is held cancels. X turns on the advanced gesture mode (the
+  gesture picks the form in AUTO, 1-4 force a form, the wheel cycles them, R the element) and back. The client decides
+  all of it (`ResolveCast` in the game's `SpellCasting.cpp`): the wire, the server's checks and `buildHash` are as
+  before. E use and Q crate (mechanisms.md); V view. The editor keeps its keys while F1 is open.
+- **Spell bar** (bottom centre, `DrawSpellBar`): two pages of 8 slots (FIGHT: Rebar Lance, Meltdown Beam, Shatter
+  Spike, Firestorm Sweep, Pitchfall, Flash Freeze, Punch, Dash; BUILD: Barricade Wave, Rising Spire, Molten Pour,
+  Updraft, Meteor Leap, Permafrost Climb, Wildfire, Rune Trap). Each slot is 22 x 22 px at text scale 1 with a 9 x 9
+  pixel icon in its element's colour (a light tint for highlights; one quad per run of a row, about 20 quads an icon)
+  and its key digit. The selected slot is raised 3 px with a 2 px frame in its element's colour; a dark fill shrinks
+  from the top while the gap between spells runs; a dimmed icon with a red line under it when the mana does not cover
+  the spell. Over the bar the selected spell's name and cost; right of it its draw hint, or the last refusal. The page
+  word (`[R] FIGHT`) and the mana bar stand above the bottom-left panel; the bar starts right of that panel when the
+  screen is narrow. G3's last frame draws 509 HUD quads in all with the bar (149-177 before; `HUD: N quads`). The first design's bar
+  of 4 form slots below is replaced.
 - **Element panel** (right of the bar): `[R] FROST / pressure`, the active element bright and the other dim; the
   conjured-matter meter above it while above 0.
 - **Charges:** 3 pips of 6 x 6 px under the crosshair (M2a).

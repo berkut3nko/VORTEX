@@ -65,7 +65,7 @@ against them offline through an in-process server.
   move, because a joiner waiting frozen is no fun and the client predicts them like any player.
 - **Environment damage** (server, after each player's step, slot order, `Live` only): a **fall** - on the tick a
   player becomes `OnGround` after a step that began in the air, `s = floor(-velocityBefore.y * 100)` cm/s, damage
-  `(s - 886) * 11 / 100` when `s > 886` (a 4 m fall); **lava** - the voxel at `feet - 0.05 m` or `feet + 0.2 m` is
+  `min(25, (s - 1253) * 11 / 100)` when `s > 1253` (an 8 m fall; the regulation of 2026-12-01, "Regulation"); **lava** - the voxel at `feet - 0.05 m` or `feet + 0.2 m` is
   the material `lava`: 20 every 15 ticks (the first at once); **void** - feet below the region's height minimum
   + 2 m: 999. Causes `Fall`, `Lava`, `Void`.
 - **Kill credit.** A death by `Blast` credits its source (an enemy: friendly and self damage are never dealt). A
@@ -97,8 +97,8 @@ A blast hurts every living enemy of its caster within reach, computed in `sim::R
 - centre `c = llround(centreQ * voxelSize * 1000 / 16)` per axis; feet `f = llround(feet * 1000)`;
 - the capsule's axis runs from `f.y + r` to `f.y + h - r` (`r` = 300, `h` = 1800 for the default tuning); `dy` is
   the distance of `c.y` outside it (0 inside); `d = ISqrt64(dx^2 + dz^2 + dy^2)` (floor);
-- `s = max(0, d - r)` (the distance to the capsule's surface); damage `= 60 * (1200 - s) / 1200` when
-  `s < 1200`, else 0.
+- `s = max(0, d - r)` (the distance to the capsule's surface); damage `= 42 * (1200 - s) / 1200` when
+  `s < 1200`, else 0 (60 before the regulation of 2026-12-01; the worked numbers below keep 60).
 
 A cast's ray also meets the capsules of the living enemies of its caster (`AimRules::playerRadius` /
 `playerHeight`, the session rules only; a player is a `CharacterVirtual` with no body): an enemy nearer than the
@@ -108,7 +108,23 @@ surface. Server only: the aim is never predicted, so nothing on the wire changes
 No occlusion: walls within 1.2 m are carved by the same blast. Worked numbers (`Combat.BlastDamageFallsLinearlyToZeroAt1200mm`,
 feet at y 10 m, 0.125 m voxels): centre at the feet - 60; 0.5 m aside at y 10.75 m - surface 200 mm, 50; 0.75 m
 aside - 450 mm, 37; 1.5 m aside - 1200 mm, 0; above the head at y 12.5 m - `dy` 1000, surface 700 mm, 25. Falls
-(`Combat.FallDamageStartsAtFourMetres`): -8.85 m/s 0, -12.53 m/s 40, -17.72 m/s 97, -30 m/s 232.
+(`Combat.FallDamageStartsAtEightMetresAndStopsAt25`): -12.52 m/s 0, -14 m/s 16, -17.72 m/s 25, -30 m/s 25.
+
+### Regulation (decided 2026-12-01)
+
+The owner: "basic spell regulation (reduce destruction and damage), remove/reduce fall damage". Decided:
+
+- **Damage about 30 % less.** The blast's centre 60 -> 42 (`FightRules::blast`). Every spell's hit
+  (magic.md "Regulation"): Rebar Lance 30 -> 21, Meltdown Beam 45 -> 32, Shatter Spike 25 -> 18, Punch 25 -> 18,
+  the splashes of Molten Pour and Pitchfall 20 -> 14, Wildfire's scorch 20 -> 14, Firestorm Sweep 15 -> 11, Meteor
+  Leap, Rune Trap and Permafrost Climb 15 -> 11, Flash Freeze 10 -> 7; pitch 15 -> 11 HP/s, Burning 8 -> 6 HP/s, the
+  hazard cap 15 -> 11 HP/s, the hot-contact scan every 6 -> 9 ticks. Measured by `Regulation.HitsTakeTheDocumentedHealth`.
+- **Falls.** None under 8 m (`fallSafeCmS` 886 -> 1253 cm/s), at most 25 for any fall (`fallMaxDamage`). Before: a
+  4 m fall began to hurt, 8 m took 40, 10 m 56, 16 m 97, 40 m 210. After: 8 m 0, 10 m 16, 12 m 25 and every longer
+  fall 25 (`Regulation.FallsUnderEightMetresAreFreeAndAnyFallTakesAtMost25`). Fall damage is the server's
+  (`Server::Impl::EnvironmentDamage`), not `StepPlayer`'s: `sim::kPlayerRuleRevision` stays.
+- A sandbox session (`world.session`, the owner's live server) deals no damage at all: these numbers act in the fight
+  modes and `--practice` only. The destruction cut (magic.md "Regulation") acts everywhere.
 
 Damage counts only in a `Live` round: `Countdown` and `Ended` carve but never hurt. A blast at a player's feet
 leaves it in the crater; a second blast at the crater's floor takes less (the rim stands between).

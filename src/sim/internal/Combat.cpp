@@ -107,7 +107,7 @@ namespace vortex::sim {
         const int32_t s = static_cast<int32_t>(std::floor(-velocityBeforeY * 100.0f));
         if (s <= static_cast<int32_t>(rules.fallSafeCmS)) return 0;
         const int64_t d = static_cast<int64_t>(s - rules.fallSafeCmS) * rules.fallPerMetrePerSecond / 100;
-        return static_cast<int16_t>(std::min<int64_t>(32767, d));
+        return static_cast<int16_t>(std::min<int64_t>(std::max<int16_t>(rules.fallMaxDamage, 0), d));
     }
 
     DamageResult ApplyDamage(FighterState& target, uint8_t targetPlayer, FighterState* source, const DamageEvent& event,
