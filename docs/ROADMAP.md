@@ -14,6 +14,12 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **Metal builds and the spell bar: built, not reviewed** (2026-12-01; [design/magic.md](design/magic.md) "Metal builds
+  (decided 2026-12-01)", "Input and HUD"). The owner: "improved metal element drawing for building walls, bridges, fill
+  holes" and simpler casting with icons. The game casts from a bar of 8 pixel icons on two pages (1-8, the wheel, R,
+  RMB; X keeps the gestures); a Barricade Wave line across a gap becomes Rising Spire's bridge; Molten Pour fills a hole
+  level with the ground round it (a 1 m crater: 1080 of 1080 voxels, none above). No protocol change. Not run:
+  `verify.sh full --ci`, the soak; windowed feel (owner check 38).
 - **Spell regulation and fall damage: built, not reviewed** (2026-12-01; [design/magic.md](design/magic.md)
   "Regulation (decided 2026-12-01)", [design/fight.md](design/fight.md) "Regulation (decided 2026-12-01)"). The owner:
   "basic spell regulation (reduce destruction and damage), remove/reduce fall damage". The blast and every carving
@@ -540,7 +546,7 @@ never been measured.
 
 ## State
 
-Tests: **1259** in ctest: 1251 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1262** in ctest: 1254 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

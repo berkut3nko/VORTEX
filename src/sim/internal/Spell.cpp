@@ -105,7 +105,7 @@ namespace vortex::sim {
                                      uint32_t{s.stairsMinRiseQ}, uint32_t{s.bridgeLevelQ}, uint32_t{s.bridgeMinQ}, uint32_t{s.bridgeEndQ},
                                      uint32_t{s.socketSpacing}, uint32_t{s.pegLengthQ}, uint32_t{s.aimLevel ? 1u : 0u}, uint32_t{s.armTicks},
                                      uint32_t{s.burstRadiusQ}, uint32_t{s.leapMaxTicks}, uint32_t{s.heatLifetimeTicks},
-                                     uint32_t{s.heatRadiusQ}, uint32_t{s.scorchDamage}, uint32_t{s.burnTicks}})
+                                     uint32_t{s.heatRadiusQ}, uint32_t{s.scorchDamage}, uint32_t{s.burnTicks}, uint32_t{s.levelFill ? 1u : 0u}})
                 h = voxel::HashMix64(h, v);
             h = MixZone(h, s.zone3);
             return h;
@@ -174,17 +174,19 @@ namespace vortex::sim {
         // A bore's budget per metre of stone, scaled with the slices of a metre (8 at 0.125 m).
         const auto Budget = [&V](uint32_t perMetre) { return static_cast<uint32_t>(perMetre * static_cast<uint32_t>(V(1.0)) / 8u); };
 
-        {   // Molten Pour: a lobbed Flow; slag over its Fall skin cells and its pool, set into knit after a second.
+        {   // Molten Pour: a lobbed Flow; slag that fills a hole level with the ground round it, else over its Fall skin cells
+            // and its pool; set into knit after a second.
             SpellDef& s = t.spells[kMoltenPour];
             s.built = true;
             s.flowSeedRadius = U8(V(0.5));
             s.fallMax = U16(V(8.0));
-            s.flowRunPops = 1200;
+            s.flowRunPops = 3000;
             s.flowLateral = U16(V(3.0));
             s.frontCount = 240;
-            s.flowVisitCap = 12000;
-            // The cap is a volume: 900 voxels at 0.125 m.
-            s.fillCap = U16(static_cast<int32_t>(std::lround(900.0 * (0.125 / vs) * (0.125 / vs) * (0.125 / vs))));
+            s.flowVisitCap = 30000;
+            // The cap is a volume: 3000 voxels at 0.125 m (5.9 m^3: a crater of four blasts).
+            s.fillCap = U16(static_cast<int32_t>(std::min<long>(60000, std::lround(3000.0 * (0.125 / vs) * (0.125 / vs) * (0.125 / vs)))));
+            s.levelFill = true;
             s.fillMap = voxel::Map_Slag;
             s.setDelayTicks = 60;
             s.lifetimeTicks = 1500;

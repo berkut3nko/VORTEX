@@ -284,6 +284,32 @@ Unchanged: Barricade Wave's wall, Rising Spire's pillar, stairs and bridge, Flas
 ledges, every mana cost, lifetime and zone. Every number is in `sim::SpellTable` (or `FightRules`, `PlayerTuning`), so
 it is in `buildHash` through `SpellTableHash` and travels to clients in `Welcome`'s tuning: no protocol change.
 
+### Metal builds (decided 2026-12-01)
+
+The owner: "improved metal element drawing for building walls, bridges, fill holes". Metal is the building element;
+three casts build, all on the bar's BUILD page and all as before on the wire (`MapMask` fills, the registry, the
+spawn guard, the absorb rule, the 6 000-voxel cap and every lifetime unchanged):
+
+- **A wall along a drawn line:** Barricade Wave with a drawn Line, as before (a knit wall 1.5 m high on the ground under
+  each point of the line, 1.5-10 m).
+- **A bridge across a gap:** a Barricade Wave line whose ends are level within 1 m, 3 m or more apart, with a point
+  between them 1.5 m or more below the lower end, goes out as Rising Spire's Rise (the client's `ResolveCast`), so the
+  server makes the knit deck from end to end (its ends on the ground within 0.5 m, up to 10 m). Rising Spire drawn on
+  the bar makes stairs or a bridge as before.
+- **A hole filled level** (`SpellDef::levelFill`, Molten Pour): the server takes the level as the median surface (the
+  air over the topmost solid voxel, `GroundUnder`) of a ring of columns `flowLateral` (3 m) out from the seed, sampled
+  every `flowLateral / 6` voxels. A seed under the level rises through open cells to the level's last row, the Flow runs
+  from there, and a face flood (a fixed neighbour order: down, +x, -x, +z, -z, up) from the seed and every Flow cell
+  under the level takes every open cell under it inside the Flow's box (3 m round the seed, `fallMax` deep). The fill is
+  those cells, lowest Flow key first, at most `fillCap` (3 000 voxels at 0.125 m, 5.9 m^3); the flood stops at the
+  visit cap (30 000). With no cell under the level (level ground, a wall's foot) the old skin and pool stand. A trench
+  longer than the ring fills within the pour's 3 m box. Integers only (the median of integer heights, the flood order,
+  the Flow key). The Flow pops 3 000 cells (1 200 before).
+
+Measured (`MetalBuild.*`, and the game's `--spell-demo pour-crater`): a 1 m blast crater of 1080 voxels takes 1080 knit
+voxels and none above the ground (the yard's crater: 1088 of 1088); a trench 1 m wide and 0.5 m deep fills to the
+ground's top within the 3 m box and stays open past it; on level ground the pool is as before.
+
 ### Readability rules (they bind every spell)
 
 1. **The form is the silhouette and the motion; the element is the colour and the material.** A cyan streak is a

@@ -1241,8 +1241,27 @@ namespace vortex::sim {
             if (!IsOpenId(world.GetVoxel(s0))) return finish(SpellRefusal::Missed);
             VoxelCache cache(world, ctx.walls);
             if (cast.spell == kMoltenPour) {
+                // A hole fills level with the ground round it (magic.md "Metal builds"): the level is the median surface of
+                // a ring of columns flowLateral out from the seed. A seed under it rises to the level's last open row
+                // first (Flow never rises: from there it spreads over the hole and falls into all of it).
+                int32_t rim = std::numeric_limits<int32_t>::min();
+                glm::ivec3 seed = s0;
+                if (def.levelFill) {
+                    const int32_t r = def.flowLateral, step = std::max<int32_t>(1, r / 6);
+                    const int32_t metreVoxels = std::max<int32_t>(1, table.metreQ / 16);
+                    std::vector<int32_t> tops;
+                    for (int32_t a = -r; a < r; a += step)
+                        for (const glm::ivec2 c : {glm::ivec2(a, -r), glm::ivec2(r, a), glm::ivec2(-a, r), glm::ivec2(-r, -a)}) {
+                            glm::ivec3 g;
+                            ++out.stats.visits;
+                            if (GroundUnder(cache, glm::ivec3(s0.x + c.x, s0.y, s0.z + c.y), 2 * metreVoxels, def.fallMax, g)) tops.push_back(g.y + 1);
+                        }
+                    std::sort(tops.begin(), tops.end());
+                    if (tops.size() >= 4) rim = tops[tops.size() / 2];
+                    while (seed.y + 1 < rim && IsOpenId(cache.Get(seed + glm::ivec3(0, 1, 0)))) ++seed.y;
+                }
                 FlowParams fp;
-                fp.seed = s0;
+                fp.seed = seed;
                 fp.axes = FaceAxesOf(arc.normal);
                 fp.seedRadius = def.flowSeedRadius;
                 fp.fallMax = def.fallMax;
@@ -1265,6 +1284,43 @@ namespace vortex::sim {
                     if (skin) candidates.emplace_back(FlowKeyOf(c, s0), c);
                 }
                 for (const glm::ivec3& c : flow.front) candidates.emplace_back(FlowKeyOf(c, s0), c);
+                // The level fill: every open cell under the level joined (faces only, inside the Flow's box) to the raised
+                // seed or to a Flow cell under it, found in a fixed order; with none (level ground) the skin and pool stand.
+                if (def.levelFill && rim != std::numeric_limits<int32_t>::min()) {
+                    const int32_t lat = def.flowLateral, yLo = rim - 1 - static_cast<int32_t>(def.fallMax);
+                    const glm::ivec3 lo(s0.x - lat, yLo, s0.z - lat), size(2 * lat + 1, rim - yLo, 2 * lat + 1);
+                    std::vector<uint8_t> seen(static_cast<size_t>(size.x) * size.y * size.z, 0);
+                    const auto index = [&](const glm::ivec3& c) -> int64_t {
+                        const glm::ivec3 l = c - lo;
+                        if (l.x < 0 || l.y < 0 || l.z < 0 || l.x >= size.x || l.y >= size.y || l.z >= size.z) return -1;
+                        return (int64_t{l.z} * size.y + l.y) * size.x + l.x;
+                    };
+                    static constexpr std::array<glm::ivec3, 6> kOrder = {glm::ivec3(0, -1, 0), glm::ivec3(1, 0, 0), glm::ivec3(-1, 0, 0),
+                                                                         glm::ivec3(0, 0, 1), glm::ivec3(0, 0, -1), glm::ivec3(0, 1, 0)};
+                    std::vector<glm::ivec3> found;
+                    const auto start = [&](const glm::ivec3& c) {
+                        const int64_t i = index(c);
+                        if (i < 0 || seen[static_cast<size_t>(i)] != 0 || !IsOpenId(cache.Get(c))) return;
+                        seen[static_cast<size_t>(i)] = 1;
+                        found.push_back(c);
+                    };
+                    start(seed);
+                    for (const std::vector<glm::ivec3>* part : {&flow.fall, &flow.front, &flow.run})
+                        for (const glm::ivec3& c : *part) start(c);
+                    for (size_t head = 0; head < found.size() && out.stats.visits < def.flowVisitCap; ++head)
+                        for (const glm::ivec3& d : kOrder) {
+                            const glm::ivec3 n = found[head] + d;
+                            const int64_t i = index(n);
+                            if (i < 0 || seen[static_cast<size_t>(i)] != 0) continue;
+                            seen[static_cast<size_t>(i)] = 1;
+                            ++out.stats.visits;
+                            if (IsOpenId(cache.Get(n))) found.push_back(n);
+                        }
+                    if (!found.empty()) {
+                        candidates.clear();
+                        for (const glm::ivec3& c : found) candidates.emplace_back(FlowKeyOf(c, s0), c);
+                    }
+                }
                 std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
                 if (candidates.size() > def.fillCap) candidates.resize(def.fillCap);
                 std::vector<glm::ivec3> cells;

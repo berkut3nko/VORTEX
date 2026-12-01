@@ -108,6 +108,7 @@ export namespace vortex::sim {
         uint16_t frontCount = 0;           ///< the lowest popped cells: the pool
         uint16_t flowVisitCap = 0;
         uint16_t fillCap = 0;              ///< voxels a Flow fill (slag, the rune's ice) takes at most, lowest key first
+        bool levelFill = false;            ///< Molten Pour: a hole fills level with the ground round it (magic.md "Metal builds")
         uint8_t setDelayTicks = 0;         ///< Molten Pour: the slag sets into knit this long after it lands
         uint16_t splashRadiusQ = 0;        ///< Molten Pour: enemies within this of the landing take splashDamage
         uint16_t splashDamage = 0;
