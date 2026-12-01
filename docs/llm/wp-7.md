@@ -453,7 +453,7 @@ default;` there (no behaviour change).
   (`centreQ = (0, 1280, 0)`): 60. Centre 0.7 m to the side at y 10.9 (axis distance 700 mm, surface 400): 40. 1.5 m to
   the side (surface 1200): 0. Above the head, centre y 10 + 1.8 + 0.6 m (dy = 0.6 + 0.3 = 900, surface 600): 30.
 - `Combat.ISqrt64IsTheFloorRoot`: 0, 1, 2, 3, 4, 2^62 - 1, (2^31 - 1)^2 and that value - 1.
-- `Combat.FallDamageStartsAtFourMetres`: -8.85 m/s -> 0; -12.53 -> 40; -17.72 -> 97; -30 -> 232.
+- `Combat.FallDamageStartsAtEightMetresAndStopsAt25` (regulated 2026-12-01; first built as `FallDamageStartsAtFourMetres`: -8.85 m/s -> 0; -12.53 -> 40; -17.72 -> 97; -30 -> 232).
 - `Combat.FriendlyFireAndSelfDamageAreOff`: same team source -> dealt 0; `e.source == targetPlayer` -> 0.
 - `Combat.ADeathCountsOnceAndCreditsTheBlastSource`: 60 + 60 at ticks 10, 11: second kills (`dealt 40`, `killed`,
   `credit` = source); a third event: `{}`; `deaths == 1`; `source.hits == 2`.

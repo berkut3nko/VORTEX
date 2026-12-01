@@ -107,7 +107,7 @@ export namespace vortex::sim {
         float maxSlopeDegrees = 50.0f;
         float stepHeight = 0.35f;
         uint8_t castCooldownTicks = 15;  ///< a cast is accepted at most every this many ticks
-        float castRadius = 1.2f;         ///< metres (the game's left-click blast)
+        float castRadius = 1.0f;         ///< metres (the game's left-click blast; 1.2 before the regulation of 2026-12-01)
         float castPower = 6.0f;          ///< Material::hardness units
         float castRange = 60.0f;         ///< metres from the eye to the terrain it hits
         uint16_t pushDecayGround = 45;   ///< cm/s per tick: PlayerState::push x and z toward 0 on the ground

@@ -684,7 +684,7 @@ TEST(Rules, OutsideThePlayBoundsRefuses) {
     near.playMaxChunk = {1, 1};
     EXPECT_EQ(sim::AimAction(a.simulation, request, sim::SessionAimRules(tuning, near), aim), sim::ActionRefusal::None);
     EXPECT_EQ(aim.voxel, glm::ivec3(0, 79, 0));
-    EXPECT_EQ(aim.sphere.radius, 192);   // 1.2 m / 0.1 m x 16
+    EXPECT_EQ(aim.sphere.radius, 160);   // 1.0 m / 0.1 m x 16
     EXPECT_EQ(aim.power, voxel::QuantizePower(6.0f));
 }
 
@@ -747,7 +747,7 @@ TEST(Rules, ARayAtAnEnemysChestTakesTheCastThere) {
     EXPECT_EQ(aim.player, 2);
     EXPECT_FALSE(aim.atBody);
     EXPECT_NEAR(aim.distance, glm::length(enemyFeet + glm::vec3(0.0f, 1.3f, 0.0f) - glm::vec3(request.eye)) - tuning.radius, 0.05f);
-    EXPECT_EQ(aim.sphere.radius, 192);                         // terrainRadius 1.2 m at 0.1 m
+    EXPECT_EQ(aim.sphere.radius, 160);                         // terrainRadius 1.0 m at 0.1 m
     const sim::RulesContext context{tuning, duel, 0, {60, 1200}};
     const sim::ActionOutcome got = sim::ResolveAction(a.simulation, context, request, aim);
     ASSERT_EQ(got.damage.size(), 1u);

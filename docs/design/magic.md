@@ -247,6 +247,43 @@ Rejected at first and taken by the owner's revision on 2026-11-27: a mana bar an
 Still rejected: per-spell cooldowns (8 timers). The first knob if the heavy spells feel cheap: Meltdown Beam and Meteor Leap cost 2 charges
 (question 11).
 
+### Regulation (decided 2026-12-01)
+
+The owner: "basic spell regulation (reduce destruction and damage), remove/reduce fall damage". Decided by us on
+2026-12-01 for the weekend's sessions: about 40 % less terrain removed by every destructive cast, about 30 % less
+damage per hit, the build spells (walls, bridges, stairs) as they are. Where a number below differs from older text in
+this document, this section wins. Health per hit and falls: fight.md "Regulation".
+
+| What | Before | After | Knob |
+|---|---|---|---|
+| Left-click blast radius | 1.2 m | 1.0 m (sphere volume 0.58) | `PlayerTuning::castRadius`; offline `OfflineAimRules` takes the tuning's radius (bodies half of it) |
+| Rebar Lance bore | 1.25 m of stone | 0.75 m | `pierceBudget` 3360 -> 2016 per metre at 0.125 m |
+| Meltdown Beam bore | 3 m of stone | 1.8 m | `pierceBudget` 14400 -> 8640 |
+| Shatter Spike bore | 1 m of stone | 0.6 m | `pierceBudget` 2688 -> 1613 |
+| Punch blow | r 0.75 m, power 2.5 | r 0.625 m (volume 0.58) | `blowRadiusQ` |
+| Shatter flood (rimed matter and ice) | Meteor Leap 1.5 m, Punch 1.0 m | 1.25 m, 0.85 m | `shatterRadiusQ` |
+| Fire spread reach | - | unchanged | spread has no reach parameter (a voxel rule, offline only); sessions have no spread |
+
+Measured removal (`Regulation.DestructiveCastsRemoveTheDocumentedStone`: a stone wall, or planks for Punch, at eye
+height in front of the caster; a voxel counts when it is air or knit afterwards; before / after):
+
+| Cast | Voxels before | Voxels after | Change |
+|---|---|---|---|
+| Blast (power 6) | 1858 | 1076 | -42 % |
+| Rebar Lance (sockets refilled with knit included) | 138 | 82 | -41 % |
+| Meltdown Beam | 294 | 174 | -41 % |
+| Shatter Spike | 55 | 27 | -51 % |
+| Punch (planks) | 449 | 266 | -41 % |
+
+Damage per hit (`Regulation.HitsTakeTheDocumentedHealth`): blast centre 60 -> 42; Rebar Lance 30 -> 21; Meltdown Beam
+45 -> 32; Shatter Spike 25 -> 18; Punch 25 -> 18; Molten Pour and Pitchfall splash 20 -> 14; Wildfire scorch 20 -> 14;
+Firestorm Sweep 15 -> 11; Meteor Leap, Rune Trap and Permafrost Climb 15 -> 11; Flash Freeze 10 -> 7; pitch 15 -> 11
+HP/s, Burning 8 -> 6 HP/s, the hazard cap 15 -> 11 HP/s, the hot-contact scan every 6 -> 9 ticks.
+
+Unchanged: Barricade Wave's wall, Rising Spire's pillar, stairs and bridge, Flash Freeze's ice, Permafrost Climb's
+ledges, every mana cost, lifetime and zone. Every number is in `sim::SpellTable` (or `FightRules`, `PlayerTuning`), so
+it is in `buildHash` through `SpellTableHash` and travels to clients in `Welcome`'s tuning: no protocol change.
+
 ### Readability rules (they bind every spell)
 
 1. **The form is the silhouette and the motion; the element is the colour and the material.** A cyan streak is a

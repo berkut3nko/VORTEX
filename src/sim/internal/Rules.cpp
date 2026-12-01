@@ -37,9 +37,9 @@ namespace vortex::sim {
     AimRules OfflineAimRules() {
         AimRules rules;
         rules.range = 80.0f;
-        rules.terrainRadius = 1.2f;
-        rules.bodyRadius = 0.6f;
-        rules.power = 6.0f;
+        rules.terrainRadius = PlayerTuning{}.castRadius;
+        rules.bodyRadius = 0.5f * PlayerTuning{}.castRadius;
+        rules.power = PlayerTuning{}.castPower;
         rules.bodyLayers = 0;
         rules.replicatedBodiesOnly = false;
         rules.strictBodyFirst = true;

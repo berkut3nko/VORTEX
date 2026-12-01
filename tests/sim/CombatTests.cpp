@@ -74,13 +74,14 @@ TEST(Combat, ISqrt64IsTheFloorRoot) {
     EXPECT_EQ(sim::ISqrt64(m * m - 1), m - 1);
 }
 
-// Decision 8: (s - 886) * 11 / 100 hp above 8.86 m/s (a 4 m fall).
-TEST(Combat, FallDamageStartsAtFourMetres) {
+// Decision 8 as regulated on 2026-12-01: (s - 1253) * 11 / 100 hp above 12.53 m/s (an 8 m fall), at most 25.
+TEST(Combat, FallDamageStartsAtEightMetresAndStopsAt25) {
     const sim::FightRules rules = Deathmatch();
     EXPECT_EQ(sim::FallDamage(rules, -8.85f), 0);
-    EXPECT_EQ(sim::FallDamage(rules, -12.53f), 40);
-    EXPECT_EQ(sim::FallDamage(rules, -17.72f), 97);
-    EXPECT_EQ(sim::FallDamage(rules, -30.0f), 232);
+    EXPECT_EQ(sim::FallDamage(rules, -12.52f), 0);
+    EXPECT_EQ(sim::FallDamage(rules, -14.0f), 16);
+    EXPECT_EQ(sim::FallDamage(rules, -17.72f), 25);
+    EXPECT_EQ(sim::FallDamage(rules, -30.0f), 25);
     EXPECT_EQ(sim::FallDamage(rules, 5.0f), 0);
 }
 

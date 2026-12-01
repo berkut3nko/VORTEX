@@ -394,7 +394,7 @@ TEST(Magic, SlagBurnsOnContactUntilItSets) {
             EXPECT_EQ(d.player, 2) << "the enemy only";
             EXPECT_EQ(d.source, 1);
             if (d.cause == 1) {
-                EXPECT_EQ(d.amount, 20);
+                EXPECT_EQ(d.amount, 14);
                 ++splash;
             } else {
                 EXPECT_EQ(d.cause, 3);
@@ -404,7 +404,7 @@ TEST(Magic, SlagBurnsOnContactUntilItSets) {
         }
     }
     EXPECT_EQ(splash, 1u);
-    EXPECT_GE(burns, 8u) << "about ten scans in the slag's second";
+    EXPECT_GE(burns, 5u) << "about seven scans in the slag's second";
     EXPECT_LE(burns, 11u) << "none once it has set";
 }
 
@@ -625,7 +625,7 @@ TEST(Magic, ARuneBurstsOnceUnderTheFirstEnemy) {
         }
     }
     EXPECT_EQ(bursts, 0u) << "once";
-    EXPECT_EQ(damage, 15u);
+    EXPECT_EQ(damage, 11u);
     const uint32_t ice = yard.Count({28, yard.G - 1, -20}, {68, yard.G + 2, 20}, yard.Ids().ice);
     EXPECT_GT(ice, 100u);
     EXPECT_LE(ice, 400u);
