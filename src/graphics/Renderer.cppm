@@ -44,6 +44,8 @@ export namespace vortex::graphics {
         float lightingHistory = 24.0f;       ///< Frames of temporal accumulation for the lighting buffer.
         DebugView debugView = DebugView::None;
         uint32_t maxChunkUploadsPerFrame = 128;
+        /// Shadowed point lights the lighting pass loops over at most (SelectShadowedLights; `--max-lights N`, perf.md).
+        uint32_t maxLights = kMaxShadowedLights;
     };
 
     /// @brief GPU time of one render pass, in milliseconds (0 until the first results arrive).
@@ -61,7 +63,8 @@ export namespace vortex::graphics {
         uint32_t chunkUploadsPending = 0;
         uint32_t gridBytesUploaded = 0;      ///< Grid words copied to the GPU this frame (dirty 4 KiB pages).
         uint32_t blockBytesUploaded = 0;     ///< Id blocks of chunks whose occupancy kept (a fire's stage changes) copied this frame.
-        uint32_t lights = 0;                 ///< Shadowed lights (lighting pass).
+        uint32_t sceneLights = 0;            ///< Shadowed lights in the frame input.
+        uint32_t lights = 0;                 ///< Shadowed lights the lighting pass loops over (SelectShadowedLights).
         uint32_t effectLights = 0;           ///< Effect lights after the merge (composite pass).
         uint32_t particles = 0;
         uint32_t hudQuads = 0;               ///< HUD quads drawn this frame.

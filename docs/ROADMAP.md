@@ -560,7 +560,7 @@ never been measured.
 
 ## State
 
-Tests: **1283** in ctest: 1275 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1287** in ctest: 1279 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
@@ -593,6 +593,7 @@ before `[wp-4]` (2026-11-23: G1 + G2 took 2.6 ms off the far view, 0.4 ms off th
 
 | Date | Measure | Value | Source |
 |---|---|---|---|
+| 2026-12-01 | Point lights in the lighting pass, before / after the frustum selection (`graphics::SelectShadowedLights`, cap 32; headless, 1280x720, one run each) | UHD 620: dungeon (`--frames 2400 --goblins`) lighting 14.72 -> 13.05 ms, GPU sum 23.32 -> 21.68, frames over 25 ms 180 -> 75, lights 52 -> p50 12; village start (`--frames 900`) lighting 8.22 -> 6.59 ms, GPU sum 19.05 -> 17.43. Windows PC (Intel Graphics, not the UHD 620): dungeon lighting 3.32 -> 3.07 ms, village 1.91 -> 1.72 ms. Dungeon screenshots equal by eye on both devices (m) | [design/perf.md](design/perf.md) "Point lights" |
 | 2026-11-27 | [spread-S1] the offline fire step on a burning house (the Windows PC, not the UHD 620; `Shredborne --headless --fire-demo --frames 3200 --camera fire-demo --after-fill`, 0.125 m, `Spread:` line, 2 runs) | 1.22 ms avg, 1.95-2.00 ms max per logical step (site checks not counted), at most 9-10 chunks stepped; fire out after 378 steps (m) | [history/spread/s1-as-built.md](history/spread/s1-as-built.md) |
 | 2026-11-26 | [mag-1] the four spells' cast cost (the Windows PC, not the UHD 620; `Shredborne --headless --validation --siege-matrix --after-fill --frames 2200`, 0.125 m, `Magic:` lines) | Barricade Wave: work 1654, 0.75 ms, 4 ops, 140 B, 1332 knit voxels; Updraft: work 680, 0.04 ms, 64 B, a 10 m column (lifted +10.18 m); Dash: work 664, 0.26 ms, 74 B, 7.90 m in 18 ticks; Punch: work 208, under 0.01 ms (the blow's island search runs at its zone tick, on the structure credit), 91 B, 224 planks voxels broken (m). The ms are the cast's wall time at T_run only | [design/magic.md](design/magic.md) "Stages" [mag-1]; the game's `docs/verify.md` |
 | 2026-11-26 | [audio-1] the sound set and its cost (the Windows PC, the 13 headless game runs of `verify.sh quick`, offline output) | assets 16.97 MB (256 sounds, 636 files, 1578 s; 16.53 MB and 1528 s after the owner's first listen: one step per footstep file, -4 dBTP; from 1694.5 MB of WAV takes); mixing 0.14-0.54 % of one core (up to 23 voices at once, 24-58 plays a run); main-thread `AudioSystem::Update` 0.008-0.028 ms (once 1.1 ms); the first play of a variant decodes it on the main thread offline: 2.5-4.6 ms (once 29.5 ms); decoded 0.6-4.0 MB a run. A device run decodes the sounds of every fight on miniaudio's job thread at the start instead, 18 MB of 16-bit PCM (e, from the files' lengths); the device thread's cost is the offline mixing cost (e) (m) | `build/verify/quick-20261126-105653` |
