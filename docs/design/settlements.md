@@ -1,0 +1,190 @@
+# Settlements: structures placed by reason, the village on the spawn, furniture and light inside
+
+[[../../../00 Docs Map|Docs map]] · [[../README|engine docs index]] · [[../ROADMAP|roadmap]] · [[land|land]] · [[fortress|fortress]] · [[../../../docs/world/setting|setting]]
+
+| | |
+|---|---|
+| Status | `[town-1]` built: the settlement planner ("The planner as built"). `[town-2]`..`[town-5]` designed (2026-12-01). |
+| Decided | The owner, 2026-12-01: "Design complex system of logic structure placement, town creation, continue implementing new structures, furniture, pay attention for lighting inside. Review you're spammed random same structures on maps with no sense at all, default playground is removed, it's ok. Build village on spawn point." Us: this design. |
+| Next | `[town-1]`. |
+| Marks | (e) is an estimate. (m) is a measurement. |
+
+This design replaces the placement of land.md "Wayside structures" (the roadside pass and the 50 m grid). The types, the
+records, the stamper, the structure bench and the determinism rules of land.md stay. land.md "The village" (`[land-7b]`)
+is replaced by "The town planner" below.
+
+## The fault
+
+`voxel::PlanLandStructures` put one roadside type every 30 m of road and then filled a jittered 50 m grid with any type
+whose relief and road distance held, the least placed type first. Nothing read what the land means. On the first map
+the result was 132 sites: 22 tower stumps, 22 hill towers, 24 wall runs, 21 shepherd huts and 20 stone rings, one every
+45-90 m, the same few types again and again with no reason (the owner, 2026-12-01).
+
+## Rules for every site
+
+1. **A reason.** Every site has a role, and the role names what the land must give it (below). A spot that gives no role
+   its reason stays empty. Empty land is good: fewer sites with a reason are better than many sites with none.
+2. **Clusters.** People build in groups. A role places a cluster (a hamlet, a farm, a camp) or a single site where a single
+   site has a reason (a waystone at a junction).
+3. **Spacing and variety.** The same kind never stands within 300 m of itself, except inside one cluster. Sites of
+   different clusters keep 38 m apart. Each role has a quota per region.
+4. **Determinism.** As land.md "Wayside structures": +, -, *, /, sqrt and floor on floats, integer hashes of
+   `LandGeneratorSettings::seed`, `voxel::LandHeight`, `voxel::LandWaterLevel` and the baked map's fields. No other libm
+   function. No `std::clamp` whose low bound can be above its high bound. A session's server and clients plan the same
+   sites from the same bake.
+5. **Keep-outs.** As land.md: Hollowkeep's curtain plus 30 m, its approach, the landing, the cave, the landmark. The
+   village's own area is the town planner's (below).
+
+## The settlement planner
+
+Stage `[town-1]`.
+
+### The land's features
+
+The planner scores the fine grid every 8 m (less 24 m at its border). Per point it reads:
+
+| Feature | How | Meaning |
+|---|---|---|
+| relief | highest less lowest ground over 12 x 12 m (every 3 m) | flat or steep |
+| rise | ground less the mean of 8 points 40 m out | a hill or a ridge (positive), a hollow (negative) |
+| road | distance to the nearest road or trail point (every 2 m of route) | on a road or far from roads |
+| water | distance to the first water on 8 rays at 6, 12, 24 and 36 m; river or lake | water near, a river bank |
+| wood | forest cells (forest, dark forest) of the 3 x 3 coarse cells 16 m apart round it | in a forest (7-9), a forest edge (2-6), open (0-1) |
+| biome | the coarse cell's biome | grassland, forest, mountain |
+
+Routes give two more features: the **junctions** (where a later road or trail leaves an earlier one: its last point
+within 3 m of the earlier route) and the **crossings** (`LandPointKind::Crossing`).
+
+### Roles
+
+Each role takes the points whose features hold, best score first (ties by hash), and places its cluster where every
+member fits. Quotas count per region of the map.
+
+| Role | Reason (features) | Score (best first) | Cluster | Quota |
+|---|---|---|---|---|
+| waypost | a junction or a crossing, at least 120 m from the village | nearer the village | a waystone beside the route (45 % a shrine); at a junction with no water within 36 m, a well too | 4 |
+| lookout | rise 6 m or more, relief at most 5 m, a road 30-150 m away | most rise | a hill tower on a slope (relief 1.5 m or more), else a tower stump | 2 |
+| farm | grassland, relief at most 1.5 m, water within 36 m, a road 15-60 m away, at least 150 m from the village | least relief | a farmhouse (a house) to the road, a garden beside it, 1-2 fields and a pen behind it | 2 |
+| hamlet | grassland or forest edge, relief at most 2 m, water within 36 m or none (a well), a road within 40 m, at least 250 m from the village | least relief | a well in the middle, 2-5 houses round it facing it, a chime tower, gardens and a field at the edge | 1 |
+| burned farm | as the farm, its reason the Unmaking's ruins (setting.md 5.1) | least relief | a farmstead or a burned row, and a ruined field beside it | 2 |
+| woodcutter | a forest edge, relief at most 1.5 m, a road or trail within 40 m | nearest the route | a woodcutter camp | 2 |
+| shepherd | grassland, relief 1-3 m (pasture slopes), roads 40 m or more away | farthest from roads | a shepherd hut | 2 |
+| old site | rise 2 m or more, roads 80 m or more away | farthest from roads | a stone ring; or a ruined hall | 2 |
+| border | rise 4 m or more on a ridge (relief at most 3 m), roads 60 m or more away | most rise | a wall run across the slope | 2 |
+
+**Members of a cluster** are lots: rectangles of a kind's footprint at a quarter turn. A lot keeps 2 m from every other
+lot, no road, trail, site or stream bed under it or 1.5 m round it, no water within 3 m, and its kind's relief. A house
+faces what the cluster names (the road for a farm, the well for a hamlet). A cluster whose first member (the farmhouse,
+the well) finds no lot is not placed.
+
+### New kinds
+
+| Kind | What stands |
+|---|---|
+| `house` | a house in 3 sizes by hash: small (5 x 6 m, one stone storey), middle (6 x 8 m) and large (7 x 10 m), the 2 larger with a timber upper storey; a pitched roof (thatch, tile or slate); a door, windows. Its interior: "Furniture". |
+| `garden` | a fenced kitchen garden: beds of plants, a gate gap, a scarecrow |
+| `field` | a field of 12 x 16 m: furrows of dirt with rows of crops, the rows along its long side and stepping with the ground; a low post fence on 2 sides |
+| `pen` | a wattle pen of 6 x 8 m with a gate gap and a water trough |
+
+### The review picture
+
+`vortex_land --map DIR` logs `Structures: N sites (kind n, ...) planned in T s` and writes `land_structures.png`: the
+starter picture (`land_starter.png`) with every site's voxel bounds in its kind's colour (`voxel::LandStructureColour`).
+
+### The planner as built
+
+`voxel::PlanLandStructures` (`engine/src/voxel/internal/LandStructures.cpp`) scores the fine grid every 10 m (not 8 m:
+the plan stays under 0.05 s) and runs the roles in this order: waypost, hamlet, farm, burned farm, lookout, woodcutter,
+shepherd, old site, border. Each site carries `LandStructureSite::role` and `cluster`. A single site is tried at its
+spot, 4 m to the 4 sides, 8 m to the 4 corners and 12 m all round, with a fallback kind (a lookout: a tower stump when a
+hill tower finds no lot). The 300 m rule holds for landmark kinds and for clusters of one role; the lived-in kinds (a
+house, a garden, a field, a pen, a well) keep it only from clusters of their own role, so a farm may stand near a hamlet.
+Changes against the table above, found on the first map: the lookout takes a rise of 4 m or more and a relief up to 6 m;
+the woodcutter a forest edge of 1-7 forest cells with a route within 80 m.
+
+**The first map (2026-12-01, m):** 23 sites in 14 clusters, planned in 0.03-0.04 s: a waypost (a waystone at the junction
+where the cave trail leaves the castle road), a hamlet (a well, 2 houses, 2 gardens, a field), a farm (a house, a garden,
+2 fields, a pen), a burned row, 2 lookouts (a hill tower, a tower stump), a woodcutter camp, 2 shepherd huts, 3 old sites
+(2 stone rings, a ruined hall), 2 border walls. Before: 132 sites of the fill. The review pictures:
+`build/land-before/land_structures.png` (the fill) and `build/land/land_structures.png`. `--bench all`: 1371 runs, 0 defects (18 s). `--bench --terrain presets`:
+house, garden, field and pen 0 defects in 84 runs each. Tests: `LandStructures.KindsAndRolesKeep300mOutsideTheirCluster`,
+`LandStructures.EachRoleStandsWhereItsReasonHolds`, `LandStructures.LivedInKindsGoldenHash`.
+
+## The town planner
+
+Stage `[town-2]`: the town planner and the village on the spawn.
+
+The village is planned round the village point, which is the world origin (`voxel::LandWorldOrigin`) and the spawn
+(`voxel::LandSpawn`; `world.session`'s empty template spawns over the middle of its play bounds, the origin). So the
+plaza is planned **on** the village point, and the spawn stands on it.
+
+1. **The plaza:** a paved square of 16 x 16 m cut level with its middle on the village point. A well 5 m from the
+   middle, market stalls along 2 sides. The spawn area (4 m round the middle) holds nothing: no stall, no well, no wall.
+2. **The streets:** the routes that start at the village are the main streets. Lots line them every 2 m from the
+   plaza's edge to 110 m out, on both sides, the lot's front 3 m from the route's middle, its door to the street.
+   Side lanes: none in this stage (the routes give 2-4 streets).
+3. **Zones by distance from the plaza:** the centre (first 35 m: the longhouse as the inn, the chime tower as the
+   shrine, market stalls on the plaza); the craft zone (next: the smithy with its forge, a workshop); the homes (houses
+   of 3 sizes); the edge (barns from `[town-5]`, pens, fields).
+4. **10-16 buildings.** Every building stands on a level pad (the floor at the lowest ground of its pad, the pad cut
+   down to it), has a door onto the street and a walkable interior.
+5. **The palisade:** a gate where each road leaves the village, 2 posts with a lintel and a palisade of sharpened logs
+   either side, where the slope allows (relief at most 3 m along it).
+
+The wayside planner keeps its sites 38 m from every village lot.
+
+## Furniture
+
+Stage `[town-3]`.
+
+A library of small pieces of `Box` records, placed by the room's purpose. Furniture keeps 1 m clear in front of every
+door and a path of 1 m from the door to the room's back, so the bench's reach check reaches every room.
+
+| Piece | Rooms |
+|---|---|
+| table and 2 benches | house, longhouse |
+| bed (a frame and a straw mattress) | house |
+| shelf on the wall | house, smithy, workshop |
+| chest | house |
+| barrels and crates | longhouse, market, workshop, barn |
+| hearth with embers and a chimney | house, longhouse |
+| forge with coals, anvil on a block, trough | smithy |
+| counter | longhouse (the inn), market stall |
+| stall awning | market stall |
+
+## Light inside
+
+Stage `[town-4]`.
+
+Every room with a hearth, a forge or a lantern has a point light (`FortPlan::lights`, the fort's `FortLight`: the
+records' plan already carries them for Hollowkeep). A lantern is a `torch` voxel (emissive, the material table's own)
+on a bracket, with a light of radius 6 m. The offline game makes a `scene::PointLight` for each light of the sites
+within 160 m of the spawn (the village). The renderer keeps the 256 nearest lights; the cost is measured with
+`--camera` on the village (the `lighting` pass, GPU ms) with and without the lights.
+
+## More structure types
+
+Stage `[town-5]`.
+
+The barn (a timber barn on a stone plinth with wide doors), the mill (a water mill on a river bank, when the planner finds
+one), the chapel (the Ledgerwards' shrine house: a hall with a chime turret, no real sacred forms, setting.md 4.2) and
+the market stalls as their own kind.
+
+## Stages
+
+| ID | Stage | Acceptance |
+|---|---|---|
+| `[town-1]` | The settlement planner: features, roles, clusters, spacing; house, garden, field, pen. **Built** ("The planner as built") | the review picture before and after; no kind within 300 m of itself outside a cluster (a test); `--bench all` 0 defects; golden hashes |
+| `[town-2]` | The town planner and the village on the spawn | 10-16 buildings with doors to the streets; the spawn area clear (a test); the player starts on the plaza; `--bench all` 0 defects |
+| `[town-3]` | Furniture by room purpose | the reach check reaches every room; `--bench all` 0 defects |
+| `[town-4]` | Light inside | rooms lit in a screenshot; the GPU cost with and without the lights (m) |
+| `[town-5]` | More structure types: barn, mill, chapel, market stalls | each on every preset at every turn with 0 defects |
+
+## Rejected alternatives
+
+- **Tuning the old fill** (fewer tries, a larger grid): fewer sites, still with no reason.
+- **Placing towns from noise:** a town needs roads, water and level ground; the features give them.
+
+## Open questions (with the answer we recommend)
+
+1. **Side lanes off the main street:** none until a village needs more lots than its routes give. We recommend waiting.

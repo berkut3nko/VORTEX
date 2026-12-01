@@ -21,9 +21,8 @@ import vortex.core;
 namespace vortex::voxel {
 
     namespace {
-        constexpr float kCell = 50.0f;          // the placement grid
-        constexpr int kTries = 10;              // jittered tries per cell
-        constexpr float kSpacing = 38.0f;       // the least distance between two structures' middles
+        constexpr float kSpacing = 38.0f;       // the least distance between the middles of two clusters' sites
+        constexpr float kSameKind = 300.0f;     // the least distance between two sites of one kind in different clusters
         constexpr float kEdge = 24.0f;          // metres kept from the fine grid's border
         constexpr float kFoundation = 1.5f;
         constexpr float kPiece = 1.0f;          // a ruined wall's top changes every metre
@@ -35,6 +34,8 @@ namespace vortex::voxel {
             x *= 0x94d049bb133111ebull;
             return x ^ (x >> 31);
         }
+
+        uint8_t Or(uint8_t id, uint8_t fallback) { return id != 0 ? id : fallback; }
 
         /// The world offset of a local (u, v) after `turn` quarter turns (u to +x at turn 0, turning towards +z).
         glm::vec2 Turned(int turn, glm::vec2 l) {
@@ -71,6 +72,12 @@ namespace vortex::voxel {
             {3.5f, 4.0f, 3.0f, 3.5f, 0.0f, 1.5f, 7.0f, 40.0f, Facing::Road},        // WoodcutterCamp
             {3.5f, 7.75f, 3.0f, 7.25f, 0.0f, 2.0f, 15.0f, 1.0e9f, Facing::Hashed},  // ShepherdHut (the hut and its pen side by side)
             {5.5f, 5.5f, 5.0f, 5.0f, 0.0f, 1.2f, 20.0f, 1.0e9f, Facing::Hashed},    // StoneRing
+            // The lived-in kinds: halfU is the depth from the middle to the door path's end, halfV the half width with the
+            // pad; their clusters decide the road distance and the facing.
+            {5.0f, 6.0f, 3.5f, 5.0f, 0.0f, 1.5f, 0.0f, 1.0e9f, Facing::Road},       // House (the large size)
+            {3.0f, 4.0f, 3.0f, 4.0f, 0.0f, 1.5f, 0.0f, 1.0e9f, Facing::Road},       // Garden
+            {6.0f, 8.0f, 6.0f, 8.0f, 0.0f, 1.5f, 0.0f, 1.0e9f, Facing::Road},       // Field
+            {3.5f, 4.0f, 3.0f, 4.0f, 0.0f, 1.5f, 0.0f, 1.0e9f, Facing::Road},       // Pen (and the path from its gate)
         }};
 
         /// Builds one structure's records in its own frame.
@@ -205,6 +212,51 @@ namespace vortex::voxel {
                 }
             }
 
+            /// The 4 walls of a rectangular building [-A, A] x [cv - B, cv + B], `t` thick, from y0 to y1: the front (u = +A)
+            /// and back walls run the whole width, the side walls fit between them.
+            void Walls(float A, float B, float cv, float t, float y0, float y1, uint8_t id) {
+                Box(A - t, cv - B, A, cv + B, y0, y1, id);
+                Box(-A, cv - B, -A + t, cv + B, y0, y1, id);
+                Box(-A + t, cv - B, A - t, cv - B + t, y0, y1, id);
+                Box(-A + t, cv + B - t, A - t, cv + B, y0, y1, id);
+            }
+            /// A table: a top of 2 hu x 2 hv metres at `top` on 4 legs at its corners.
+            void Table(float u, float v, float hu, float hv, float floor, float top) {
+                Box(u - hu, v - hv, u + hu, v + hv, top - 0.125f, top, m.planks);
+                for (const float a : {u - hu, u + hu - 0.125f})
+                    for (const float b : {v - hv, v + hv - 0.125f}) Box(a, b, a + 0.125f, b + 0.125f, floor, top - 0.125f, m.wood);
+            }
+            /// A hearth against the back wall at (u0, v): a stone block, embers on it, a brick chimney over it through the
+            /// roof to `stack`, its back face at `back` (the inner face of the thinnest wall it passes).
+            void Hearth(float u0, float v, float floor, float stack, float back) {
+                Box(u0, v - 0.75f, u0 + 0.75f, v + 0.75f, floor, floor + 0.5f, m.stone);
+                Box(u0, v - 0.5f, u0 + 0.625f, v + 0.5f, floor + 0.5f, floor + 0.625f, Or(m.torch, m.charredWood));
+                Box(back, v - 0.375f, u0 + 0.75f, v + 0.375f, floor + 1.75f, stack, Or(m.brick, m.stone));
+            }
+            /// A fence of 1 m pieces from (u0, v0) to (u1, v1), each `height` over the highest ground of its piece, its
+            /// pieces whose middles `gap` names left out.
+            template <class Gap>
+            void Fence(float u0, float v0, float u1, float v1, float height, uint8_t id, Gap&& gap) {
+                const float bottom = m_Site.ground - kFoundation;
+                const bool alongV = (v1 - v0) >= (u1 - u0);
+                Ruin(u0, v0, u1, v1, bottom, bottom, id, 0.0f, 0.0f, [&](float a, int) {
+                    if (gap(a)) return bottom;
+                    float lo = 0.0f, hi = 0.0f;
+                    if (alongV) Range(u0, a - 0.5f, u1, a + 0.5f, lo, hi);
+                    else Range(a - 0.5f, v0, a + 0.5f, v1, lo, hi);
+                    return hi + height;
+                });
+            }
+            /// The level pad of a building: the floor is the lowest ground over [-A - 1, A + 1] x [-B - 1, B + 1], and
+            /// everything over it is cut away (a bank on the uphill side).
+            float Pad(float A, float B) {
+                float lo = 0.0f, hi = 0.0f;
+                Range(-A - 1.0f, -B - 1.0f, A + 1.0f, B + 1.0f, lo, hi);
+                m_Site.ground = lo;
+                Box(-A - 1.0f, -B - 1.0f, A + 1.0f, B + 1.0f, lo, hi + 14.0f, 0);
+                return lo;
+            }
+
             void Build(uint32_t hash);
             /// A door the plan means to leave open (the structure bench checks it): its middle at (u, v), its width along v
             /// (the front's walls run along v), `depth` through the wall along u.
@@ -245,6 +297,10 @@ namespace vortex::voxel {
             void WoodcutterCamp();
             void ShepherdHut();
             void StoneRing();
+            void House();
+            void Garden();
+            void Field();
+            void Pen();
             /// A rubble mound around (u, v): columns of about half a metre, each on its own ground and lower towards the
             /// edge, so the mound follows a slope; a block of `top` crowns the middle.
             void Mound(float u, float v, float halfU, float halfV, float height, uint8_t id, uint8_t top) {
@@ -281,7 +337,6 @@ namespace vortex::voxel {
             uint32_t m_Hash = 0;
         };
 
-        uint8_t Or(uint8_t id, uint8_t fallback) { return id != 0 ? id : fallback; }
 
         /// A burned stone ground floor (setting.md 5.1 "Ruin"): `plots` rooms side by side along v under one front, each
         /// with a door; the upper storeys are charred post stumps on the wall tops; one corner slumped into a rubble
@@ -771,6 +826,117 @@ namespace vortex::voxel {
             }
         }
 
+        /// A lived-in house (setting.md 5.1: framed houses on stone ground floors) in 3 sizes: small (5 x 6 m, one stone
+        /// storey), middle (6 x 8 m) and large (7 x 10 m) with a timber upper storey of wattle and daub on a sill beam.
+        void Builder::House() {
+            const int size = int(Hash32(m_Hash + 21u) % 3u);
+            const float A = size == 0 ? 2.5f : (size == 1 ? 3.0f : 3.5f), B = size == 0 ? 3.0f : (size == 1 ? 4.0f : 5.0f), t = 0.5f;
+            const float floor = Pad(A, B), bottom = floor - kFoundation;
+            const float stoneTop = floor + 2.75f, eave = size == 0 ? stoneTop : stoneTop + 2.5f;
+            Box(-A + t, -B + t, A - t, B - t, floor - 0.25f, floor, m.planks);
+            Walls(A, B, 0.0f, t, bottom, stoneTop, m.stone);
+            if (size > 0) {
+                // The upper storey: a sill beam on the stone walls, daub panels between corner posts, a top plate; the plank
+                // floor rests on the stone walls.
+                Box(-A + t, -B + t, A - t, B - t, stoneTop - 0.25f, stoneTop, m.planks);
+                Walls(A, B, 0.0f, 0.375f, stoneTop, stoneTop + 0.25f, m.wood);
+                const float d0 = stoneTop + 0.25f, d1 = eave - 0.25f;
+                const uint8_t daub = Or(m.wattleDaub, m.planks);
+                Box(A - 0.375f, -B + 0.375f, A, B - 0.375f, d0, d1, daub);
+                Box(-A, -B + 0.375f, -A + 0.375f, B - 0.375f, d0, d1, daub);
+                Box(-A + 0.375f, -B, A - 0.375f, -B + 0.375f, d0, d1, daub);
+                Box(-A + 0.375f, B - 0.375f, A - 0.375f, B, d0, d1, daub);
+                for (const float u : {-A, A - 0.375f})
+                    for (const float v : {-B, B - 0.375f}) Box(u, v, u + 0.375f, v + 0.375f, d0, d1, m.wood);
+                Walls(A, B, 0.0f, 0.375f, d1, eave, m.wood);
+                for (const float v : {-0.5f * B, 0.5f * B}) Box(A - 0.375f, v - 0.375f, A, v + 0.375f, d0 + 0.75f, d0 + 1.5f, 0);
+            }
+            const float pitch = 0.9f;
+            const float pick = R(1);
+            const uint8_t cover = pick < 0.45f ? Or(m.thatch, m.planks) : (pick < 0.8f ? Or(m.roofTile, m.planks) : Or(m.slate, m.planks));
+            Gable(0.0f, 0.0f, A + 0.375f, B, eave, pitch, cover);
+            const float dv = size == 0 ? 0.0f : (R(2) < 0.5f ? -1.0f : 1.0f);
+            Door(A - 0.5f * t, dv, 0.625f, 0.5f * t, floor, floor + 2.25f);
+            for (const float s : {-1.0f, 1.0f}) Box(-0.5f, s < 0.0f ? -B : B - t, 0.5f, s < 0.0f ? -B + t : B, floor + 1.0f, floor + 1.75f, 0);
+            // Inside: a table and 2 stools, the hearth and its chimney against the back wall.
+            Table(0.25f, -dv, 0.75f, 0.5f, floor, floor + 0.875f);
+            for (const float v : {-dv - 1.125f, -dv + 0.75f}) Box(0.0f, v, 0.375f, v + 0.375f, floor, floor + 0.5f, m.planks);
+            Hearth(-A + t, 0.0f, floor, eave + pitch * 1.25f + 1.0f, size > 0 ? -A + 0.375f : -A + t);
+        }
+
+        /// A kitchen garden: a wattle fence round beds of plants, a gate gap at the front, a scarecrow.
+        void Builder::Garden() {
+            const float A = 3.0f, B = 4.0f, w = 0.25f;
+            float lo = 0.0f, hi = 0.0f;
+            Range(-A, -B, A, B, lo, hi);
+            m_Site.ground = lo;
+            const float bottom = lo - kFoundation;
+            Fence(A - w, -B, A, B, 0.875f, m.wood, [](float v) { return std::abs(v) < 0.75f; });
+            Fence(-A, -B, -A + w, B, 0.875f, m.wood, [](float) { return false; });
+            for (const float v0 : {-B, B - w}) Fence(-A + w, v0, A - w, v0 + w, 0.875f, m.wood, [](float) { return false; });
+            // Beds of dug earth with rows of greens and flowers (plants: no collision).
+            for (const float v0 : {-3.25f, 0.5f}) {
+                float a = 0.0f, b = 0.0f;
+                Range(-2.25f, v0, 1.75f, v0 + 2.75f, a, b);
+                Box(-2.25f, v0, 1.75f, v0 + 2.75f, a - 0.5f, b + 0.25f, m.dirt);
+                for (int k = 0; k < 4; ++k) {
+                    const float u = -2.0f + 1.0f * float(k);
+                    Box(u, v0 + 0.25f, u + 0.5f, v0 + 2.5f, b + 0.25f, b + 0.625f, k == 3 ? Or(m.flowerYellow, m.fern) : Or(m.fern, m.grass));
+                }
+            }
+            // The scarecrow: a post, a short crossbar, a straw head.
+            {
+                float a = 0.0f, b = 0.0f;
+                Range(2.125f, -0.125f, 2.375f, 0.125f, a, b);
+                Box(2.125f, -0.125f, 2.375f, 0.125f, bottom, b + 1.75f, m.wood);
+                Box(2.125f, -0.375f, 2.375f, 0.375f, b + 1.25f, b + 1.375f, m.wood);
+                Box(2.0f, -0.25f, 2.5f, 0.25f, b + 1.75f, b + 2.25f, Or(m.thatch, m.planks));
+            }
+        }
+
+        /// A field (settlements.md "New kinds"): 11 furrows of 1 m along v, each in pieces of about 2 m on their own ground,
+        /// a row of crops on each; a low fence along the 2 ends at v = -B and v = +B.
+        void Builder::Field() {
+            const float A = 6.0f, B = 8.0f, w = 0.25f;
+            float lo = 0.0f, hi = 0.0f;
+            Range(-A, -B, A, B, lo, hi);
+            m_Site.ground = lo;
+            const float pick = R(1);
+            const uint8_t crop = pick < 0.5f ? Or(m.reed, m.grass) : (pick < 0.8f ? Or(m.fern, m.grass) : Or(m.flowerYellow, m.grass));
+            const float tall = crop == m.reed ? 0.75f : 0.5f;
+            for (int row = 0; row < 11; ++row) {
+                const float u0 = -5.5f + float(row);
+                const int pieces = Pieces(2.0f * B - 1.0f, 2.0f);
+                for (int k = 0; k < pieces; ++k) {
+                    float v0 = 0.0f, v1 = 0.0f;
+                    PieceAt(-B + 0.5f, B - 0.5f, 2.0f, k, v0, v1);
+                    float a = 0.0f, b = 0.0f;
+                    Range(u0, v0, u0 + 1.0f, v1, a, b);
+                    Box(u0, v0, u0 + 1.0f, v1, a - 0.5f, b + 0.125f, m.dirt);
+                    Box(u0 + 0.25f, v0, u0 + 0.75f, v1, b + 0.125f, b + 0.125f + tall, crop);
+                }
+            }
+            for (const float v0 : {-B, B - w}) Fence(-A, v0, A, v0 + w, 0.625f, m.wood, [](float) { return false; });
+        }
+
+        /// A pen (settlements.md "New kinds"): a wattle fence round 6 x 8 m with a gate gap at the front, a water trough
+        /// inside against the back.
+        void Builder::Pen() {
+            const float A = 3.0f, B = 4.0f, w = 0.25f;
+            float lo = 0.0f, hi = 0.0f;
+            Range(-A, -B, A + 0.5f, B, lo, hi);
+            m_Site.ground = lo;
+            const float bottom = lo - kFoundation;
+            const uint8_t wattle = Or(m.wattleDaub, m.wood);
+            Fence(A - w, -B, A, B, 1.0f, wattle, [](float v) { return std::abs(v) < 0.75f; });
+            Fence(-A, -B, -A + w, B, 1.0f, wattle, [](float) { return false; });
+            for (const float v0 : {-B, B - w}) Fence(-A + w, v0, A - w, v0 + w, 1.0f, wattle, [](float) { return false; });
+            float a = 0.0f, b = 0.0f;
+            Range(-A + w, -1.0f, -A + w + 0.75f, 1.0f, a, b);
+            Box(-A + w, -1.0f, -A + w + 0.75f, 1.0f, bottom, b + 0.5f, m.wood);
+            Box(-A + w + 0.125f, -0.875f, -A + w + 0.625f, 0.875f, b + 0.25f, b + 0.5f, m.water);
+        }
+
         void Builder::Build(uint32_t hash) {
             m_Hash = hash;
             switch (m_Site.kind) {
@@ -786,6 +952,10 @@ namespace vortex::voxel {
             case LandStructureKind::WoodcutterCamp: WoodcutterCamp(); break;
             case LandStructureKind::ShepherdHut: ShepherdHut(); break;
             case LandStructureKind::StoneRing: StoneRing(); break;
+            case LandStructureKind::House: House(); break;
+            case LandStructureKind::Garden: Garden(); break;
+            case LandStructureKind::Field: Field(); break;
+            case LandStructureKind::Pen: Pen(); break;
             }
             const glm::vec2 lo = glm::vec2(float(m_Site.min.x), float(m_Site.min.z)) * vs - m_Site.at;
             const glm::vec2 hi = glm::vec2(float(m_Site.max.x), float(m_Site.max.z)) * vs - m_Site.at;
@@ -816,8 +986,50 @@ namespace vortex::voxel {
         case LandStructureKind::WoodcutterCamp: return "woodcutter camp";
         case LandStructureKind::ShepherdHut: return "shepherd hut";
         case LandStructureKind::StoneRing: return "stone ring";
+        case LandStructureKind::House: return "house";
+        case LandStructureKind::Garden: return "garden";
+        case LandStructureKind::Field: return "field";
+        case LandStructureKind::Pen: return "pen";
         }
         return "?";
+    }
+
+    const char* LandRoleName(LandRole role) {
+        switch (role) {
+        case LandRole::Waypost: return "waypost";
+        case LandRole::Lookout: return "lookout";
+        case LandRole::Farm: return "farm";
+        case LandRole::Hamlet: return "hamlet";
+        case LandRole::BurnedFarm: return "burned farm";
+        case LandRole::Woodcutter: return "woodcutter";
+        case LandRole::Shepherd: return "shepherd";
+        case LandRole::OldSite: return "old site";
+        case LandRole::Border: return "border";
+        case LandRole::Village: return "village";
+        }
+        return "?";
+    }
+
+    std::array<uint8_t, 3> LandStructureColour(LandStructureKind kind) {
+        switch (kind) {
+        case LandStructureKind::Farmstead: return {200, 60, 40};
+        case LandStructureKind::BurnedRow: return {240, 120, 40};
+        case LandStructureKind::TowerStump: return {130, 130, 140};
+        case LandStructureKind::ChimeTower: return {250, 250, 110};
+        case LandStructureKind::Waystone: return {255, 255, 255};
+        case LandStructureKind::HillTower: return {70, 70, 80};
+        case LandStructureKind::WallRun: return {20, 20, 20};
+        case LandStructureKind::Well: return {40, 120, 255};
+        case LandStructureKind::RuinedHall: return {140, 30, 30};
+        case LandStructureKind::WoodcutterCamp: return {20, 100, 20};
+        case LandStructureKind::ShepherdHut: return {240, 200, 160};
+        case LandStructureKind::StoneRing: return {170, 60, 220};
+        case LandStructureKind::House: return {255, 150, 0};
+        case LandStructureKind::Garden: return {120, 220, 60};
+        case LandStructureKind::Field: return {230, 210, 90};
+        case LandStructureKind::Pen: return {150, 100, 50};
+        }
+        return {255, 0, 255};
     }
 
     LandStructureGroup LandStructureGroupOf(LandStructureKind kind) {
@@ -891,13 +1103,163 @@ namespace vortex::voxel {
         const float fx0 = origin.x + float(fine.x0) + kEdge, fx1 = origin.x + float(fine.x0 + fine.width) - kEdge;
         const float fz0 = origin.y + float(fine.z0) + kEdge, fz1 = origin.y + float(fine.z0 + fine.height) - kEdge;
         const uint32_t seed = Hash32(land.seed * 0x9e3779b9u + 0x73747275u);
-        std::array<int, kLandStructureKinds> placed{};
+        const auto cellOfMap = [&](glm::vec2 p, int& cx, int& cz) {
+            cx = int(std::floor((p.x - origin.x) / map.cellSize));
+            cz = int(std::floor((p.y - origin.y) / map.cellSize));
+            return cx >= 0 && cz >= 0 && cx < map.width && cz < map.height;
+        };
+        const auto biomeAt = [&](glm::vec2 p) {
+            int cx = 0, cz = 0;
+            return cellOfMap(p, cx, cz) ? LandBiome(map.biomes[map.Index(cx, cz)]) : LandBiome::Sea;
+        };
+        const auto regionAt = [&](glm::vec2 p) {
+            int cx = 0, cz = 0;
+            return cellOfMap(p, cx, cz) ? int(map.regions[map.Index(cx, cz)]) : 0;
+        };
+        const auto riverAt = [&](glm::vec2 p) {
+            int cx = 0, cz = 0;
+            return cellOfMap(p, cx, cz) && map.waterKind[map.Index(cx, cz)] == WaterKind::River;
+        };
+        glm::vec2 village(1.0e9f);
+        for (const LandPoint& p : map.points)
+            if (p.kind == LandPointKind::Village) village = origin + glm::vec2(p.x, p.z);
+        const auto villageDistance = [&](glm::vec2 c) {
+            const glm::vec2 d = c - village;
+            return std::sqrt(d.x * d.x + d.y * d.y);
+        };
+        static constexpr float kDir8[8][2] = {{1.0f, 0.0f},  {0.70710678f, 0.70710678f},   {0.0f, 1.0f},  {-0.70710678f, 0.70710678f},
+                                              {-1.0f, 0.0f}, {-0.70710678f, -0.70710678f}, {0.0f, -1.0f}, {0.70710678f, -0.70710678f}};
+        // The first water on 8 rays at 6, 12, 24 and 36 m: its distance (1e9 if none) and whether it is a river.
+        const auto waterNear = [&](glm::vec2 c, bool& river) {
+            river = false;
+            for (const float r : {6.0f, 12.0f, 24.0f, 36.0f})
+                for (const auto& d : kDir8) {
+                    const glm::vec2 q = c + glm::vec2(d[0], d[1]) * r;
+                    if (LandWaterLevel(map, land, q.x, q.y) > kNoLandWater) {
+                        river = riverAt(q);
+                        return r;
+                    }
+                }
+            return 1.0e9f;
+        };
 
-        const auto fits = [&](LandStructureKind kind, glm::vec2 c, int turn, float roadDistance) {
+        // The land's features every 10 m (settlements.md "The land's features").
+        struct Spot {
+            glm::vec2 at;
+            float relief = 0.0f, rise = 0.0f, road = 0.0f, water = 0.0f, village = 0.0f;
+            bool river = false;
+            int wood = 0;
+            LandBiome biome = LandBiome::Grassland;
+            int region = 0;
+            uint32_t hash = 0;
+        };
+        std::vector<glm::vec2> roadEvery2;
+        for (size_t k = 0; k < road.size(); k += 2) roadEvery2.push_back(road[k]);
+        std::vector<Spot> spots;
+        constexpr float kStep = 10.0f;
+        for (int j = 0; fz0 + kStep * float(j) <= fz1; ++j)
+            for (int i = 0; fx0 + kStep * float(i) <= fx1; ++i) {
+                Spot s;
+                s.at = glm::vec2(fx0 + kStep * float(i), fz0 + kStep * float(j));
+                const float g = ground(s.at);
+                if (g < 2.0f || LandWaterLevel(map, land, s.at.x, s.at.y) > kNoLandWater) continue;
+                float lo = 1.0e30f, hi = -1.0e30f;
+                for (int b = -2; b <= 2; ++b)
+                    for (int a = -2; a <= 2; ++a) {
+                        const float h = ground(s.at + glm::vec2(3.0f * float(a), 3.0f * float(b)));
+                        lo = std::min(lo, h);
+                        hi = std::max(hi, h);
+                    }
+                s.relief = hi - lo;
+                float ring = 0.0f;
+                for (const auto& d : kDir8) ring += ground(s.at + glm::vec2(d[0], d[1]) * 40.0f);
+                s.rise = g - ring / 8.0f;
+                float best = 1.0e30f;
+                for (const glm::vec2& p : roadEvery2) {
+                    const glm::vec2 d = p - s.at;
+                    best = std::min(best, d.x * d.x + d.y * d.y);
+                }
+                s.road = roadEvery2.empty() ? 1.0e9f : std::sqrt(best);
+                s.water = waterNear(s.at, s.river);
+                for (int b = -1; b <= 1; ++b)
+                    for (int a = -1; a <= 1; ++a) {
+                        const LandBiome bio = biomeAt(s.at + glm::vec2(16.0f * float(a), 16.0f * float(b)));
+                        s.wood += bio == LandBiome::Forest || bio == LandBiome::DarkForest ? 1 : 0;
+                    }
+                s.biome = biomeAt(s.at);
+                s.region = regionAt(s.at);
+                s.village = villageDistance(s.at);
+                s.hash = Hash3(i, j, 0x7370, seed);
+                spots.push_back(s);
+            }
+
+        // The routes' junctions (a later route leaves an earlier one) and crossings, with the route's direction there.
+        struct RoutePoint {
+            glm::vec2 at, dir;
+            bool crossing = false;
+        };
+        std::vector<RoutePoint> wayposts;
+        for (size_t n = 1; n < map.roads.size(); ++n) {
+            const LandRoad& r = map.roads[n];
+            for (size_t k = 1; k + 1 < r.x.size(); ++k) {
+                const glm::vec2 p = origin + glm::vec2(r.x[k], r.z[k]);
+                bool shared = false;
+                for (size_t e = 0; e < n && !shared; ++e)
+                    for (size_t q = 0; q < map.roads[e].x.size() && !shared; ++q) {
+                        const glm::vec2 d = origin + glm::vec2(map.roads[e].x[q], map.roads[e].z[q]) - p;
+                        shared = d.x * d.x + d.y * d.y < 9.0f;
+                    }
+                if (shared) continue;
+                if (k > 1) {
+                    const glm::vec2 dir(r.x[k + 1] - r.x[k - 1], r.z[k + 1] - r.z[k - 1]);
+                    const float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
+                    if (len > 1.0e-3f) wayposts.push_back({p, dir / len, false});
+                }
+                break;
+            }
+        }
+        for (const LandPoint& p : map.points) {
+            if (p.kind != LandPointKind::Crossing) continue;
+            const glm::vec2 c = origin + glm::vec2(p.x, p.z);
+            // The direction of the route through the crossing: its nearest point and the next one.
+            float best = 1.0e30f;
+            glm::vec2 dir(1.0f, 0.0f);
+            for (const LandRoad& r : map.roads)
+                for (size_t k = 1; k + 1 < r.x.size(); ++k) {
+                    const glm::vec2 d = origin + glm::vec2(r.x[k], r.z[k]) - c;
+                    const float d2 = d.x * d.x + d.y * d.y;
+                    if (d2 >= best) continue;
+                    const glm::vec2 a(r.x[k + 1] - r.x[k - 1], r.z[k + 1] - r.z[k - 1]);
+                    const float len = std::sqrt(a.x * a.x + a.y * a.y);
+                    if (len < 1.0e-3f) continue;
+                    best = d2;
+                    dir = a / len;
+                }
+            wayposts.push_back({c, dir, true});
+        }
+
+        // Lots: one per site; sites of one cluster keep 2 m apart, of different clusters 38 m (their middles); outside its
+        // cluster a landmark kind keeps 300 m from itself and a cluster 300 m from those of its role.
+        struct Lot {
+            glm::vec2 lo, hi, at;
+            int cluster;
+            LandStructureKind kind;
+        };
+        std::vector<Lot> lots;
+        struct ClusterInfo {
+            LandRole role;
+            int region;
+        };
+        std::vector<ClusterInfo> clusters;
+        const auto extent = [&](LandStructureKind kind, int turn) {
             const Rule& rule = kRules[size_t(kind)];
-            if (roadDistance < rule.roadMin || roadDistance > rule.roadMax) return false;
-            const float reach = std::sqrt(rule.halfU * rule.halfU + rule.halfV * rule.halfV);
-            if (c.x - reach < fx0 || c.x + reach > fx1 || c.y - reach < fz0 || c.y + reach > fz1) return false;
+            return glm::abs(Turned(turn, {rule.halfU, 0.0f})) + glm::abs(Turned(turn, {0.0f, rule.halfV}));
+        };
+        const auto fits = [&](LandStructureKind kind, glm::vec2 c, int turn, int cluster) {
+            const Rule& rule = kRules[size_t(kind)];
+            const glm::vec2 h = extent(kind, turn);
+            const float reach = std::sqrt(h.x * h.x + h.y * h.y);
+            if (c.x - h.x < fx0 || c.x + h.x > fx1 || c.y - h.y < fz0 || c.y + h.y > fz1) return false;
             if (map.site.placed) {
                 const glm::vec2 k = c - keep;
                 if (std::sqrt(k.x * k.x + k.y * k.y) < castle + reach) return false;
@@ -909,9 +1271,22 @@ namespace vortex::voxel {
                 const glm::vec2 d = c - p.at;
                 if (std::sqrt(d.x * d.x + d.y * d.y) < p.radius + reach) return false;
             }
-            // Dry natural ground (no road, trail, site or stream bed) under the footprint and 1 m round it, no water within
-            // 3 m, above the shore; the body's relief within the type's range.
-            const glm::vec2 hu = glm::abs(Turned(turn, {rule.halfU, 0.0f})) + glm::abs(Turned(turn, {0.0f, rule.halfV}));
+            for (const Lot& l : lots) {
+                const glm::vec2 d = c - l.at;
+                const float d2 = d.x * d.x + d.y * d.y;
+                if (l.cluster == cluster) {
+                    if (c.x - h.x < l.hi.x + 2.0f && c.x + h.x > l.lo.x - 2.0f && c.y - h.y < l.hi.y + 2.0f && c.y + h.y > l.lo.y - 2.0f) return false;
+                } else {
+                    if (d2 < kSpacing * kSpacing) return false;
+                    // A landmark kind keeps 300 m from itself; the lived-in kinds (a house, a garden, a field, a pen, a
+                    // well) keep it from clusters of their own role only, so a farm and a hamlet may stand nearer.
+                    const bool lived = kind == LandStructureKind::House || kind == LandStructureKind::Garden || kind == LandStructureKind::Field ||
+                                       kind == LandStructureKind::Pen || kind == LandStructureKind::Well;
+                    const bool sameRole = clusters[size_t(l.cluster)].role == clusters[size_t(cluster)].role;
+                    if ((l.kind == kind && !lived) || sameRole)
+                        if (d2 < kSameKind * kSameKind) return false;
+                }
+            }
             const glm::vec2 bu = glm::abs(Turned(turn, {rule.bodyU, 0.0f})) + glm::abs(Turned(turn, {0.0f, rule.bodyV}));
             float lo = 1.0e30f, hi = -1.0e30f;
             for (float z = -bu.y; z <= bu.y + 0.01f; z += 1.0f)
@@ -923,94 +1298,221 @@ namespace vortex::voxel {
                 }
             if (lo < 2.0f || hi > 80.0f || hi - lo < rule.reliefMin) return false;
             // The fine grid's cells are 1 m and its water cells 4 m: these steps see every one.
-            for (float z = -hu.y - 1.0f; z <= hu.y + 1.01f; z += 1.0f)
-                for (float x = -hu.x - 1.0f; x <= hu.x + 1.01f; x += 1.0f)
+            for (float z = -h.y - 1.5f; z <= h.y + 1.51f; z += 1.0f)
+                for (float x = -h.x - 1.5f; x <= h.x + 1.51f; x += 1.0f)
                     if (FineSurface(map, c.x + x - origin.x, c.y + z - origin.y) != LandSurface::Natural) return false;
-            for (float z = -hu.y - 3.0f; z <= hu.y + 3.01f; z += 2.0f)
-                for (float x = -hu.x - 3.0f; x <= hu.x + 3.01f; x += 2.0f)
+            for (float z = -h.y - 3.0f; z <= h.y + 3.01f; z += 2.0f)
+                for (float x = -h.x - 3.0f; x <= h.x + 3.01f; x += 2.0f)
                     if (LandWaterLevel(map, land, c.x + x, c.y + z) > kNoLandWater) return false;
             return true;
         };
-
-        // Places one structure at c: of the types in `allowed` that this spot's road distance admits, the least placed
-        // first (ties by the hash), so the types vary.
-        const auto tryPlace = [&](glm::vec2 c, uint32_t hk, uint32_t allowed) {
+        const auto place = [&](LandStructureKind kind, glm::vec2 c, int turn, uint32_t hash, int cluster) {
             c = glm::floor(c * 2.0f) * 0.5f;
-            for (const LandStructureSite& s : out.sites) {
-                const glm::vec2 d = s.at - c;
-                if (d.x * d.x + d.y * d.y < kSpacing * kSpacing) return false;
-            }
-            glm::vec2 roadAt(0.0f);
-            const float roadDistance = road.empty() ? 1.0e9f : nearestRoad(c, roadAt);
-            std::array<int, kLandStructureKinds> order{};
-            for (int t = 0; t < kLandStructureKinds; ++t) order[size_t(t)] = t;
-            std::sort(order.begin(), order.end(), [&](int x, int y) {
-                if (placed[size_t(x)] != placed[size_t(y)]) return placed[size_t(x)] < placed[size_t(y)];
-                return Hash32(hk + uint32_t(x) * 0x2545f491u) < Hash32(hk + uint32_t(y) * 0x2545f491u);
+            if (!fits(kind, c, turn, cluster)) return false;
+            const glm::vec2 h = extent(kind, turn);
+            lots.push_back({c - h, c + h, c, cluster, kind});
+            out.sites.push_back(PlanLandStructureAt(map, land, kind, c, turn, hash));
+            out.sites.back().role = clusters[size_t(cluster)].role;
+            out.sites.back().cluster = cluster;
+            return true;
+        };
+        // A cluster is opened, filled and kept, or dropped whole when its first member found no lot.
+        const auto open = [&](LandRole role, int region) {
+            clusters.push_back({role, region});
+            return int(clusters.size()) - 1;
+        };
+        const auto drop = [&](int cluster, size_t sites, size_t lotCount) {
+            out.sites.resize(sites);
+            lots.resize(lotCount);
+            if (cluster == int(clusters.size()) - 1) clusters.pop_back();
+        };
+        const auto used = [&](LandRole role, int region) {
+            int n = 0;
+            for (const ClusterInfo& c : clusters) n += c.role == role && c.region == region ? 1 : 0;
+            return n;
+        };
+        const auto toward = [](glm::vec2 from, glm::vec2 to) {
+            const glm::vec2 d = to - from;
+            return std::abs(d.x) >= std::abs(d.y) ? (d.x > 0.0f ? 0 : 2) : (d.y > 0.0f ? 1 : 3);
+        };
+        const auto roadTurn = [&](glm::vec2 c) {
+            glm::vec2 at(0.0f);
+            nearestRoad(c, at);
+            return road.empty() ? 0 : toward(c, at);
+        };
+        const auto downhill = [&](glm::vec2 c) {
+            const float e = ground(c + glm::vec2(6.0f, 0.0f)), w = ground(c - glm::vec2(6.0f, 0.0f));
+            const float so = ground(c + glm::vec2(0.0f, 6.0f)), no = ground(c - glm::vec2(0.0f, 6.0f));
+            return std::abs(e - w) >= std::abs(so - no) ? (e < w ? 0 : 2) : (so < no ? 1 : 3);
+        };
+        // The spots a role takes, best score first (ties by hash).
+        const auto candidates = [&](auto&& keep, auto&& score) {
+            std::vector<uint32_t> idx;
+            for (uint32_t n = 0; n < spots.size(); ++n)
+                if (keep(spots[n])) idx.push_back(n);
+            std::sort(idx.begin(), idx.end(), [&](uint32_t a, uint32_t b) {
+                const float sa = score(spots[a]), sb = score(spots[b]);
+                if (sa != sb) return sa < sb;
+                if (spots[a].hash != spots[b].hash) return spots[a].hash < spots[b].hash;
+                return a < b;
             });
-            for (const int t : order) {
-                if ((allowed >> t & 1u) == 0) continue;
-                const LandStructureKind kind = LandStructureKind(t);
-                const Rule& rule = kRules[size_t(t)];
-                if (roadDistance < rule.roadMin || roadDistance > rule.roadMax) continue;
-                int turn = int(Hash32(hk + 9u) & 3u);
-                if (rule.facing == Facing::Road) {
-                    const glm::vec2 d = roadAt - c;
-                    turn = std::abs(d.x) >= std::abs(d.y) ? (d.x > 0.0f ? 0 : 2) : (d.y > 0.0f ? 1 : 3);
-                } else if (rule.facing == Facing::Downhill) {
-                    const float e = ground(c + glm::vec2(6.0f, 0.0f)), w = ground(c - glm::vec2(6.0f, 0.0f));
-                    const float so = ground(c + glm::vec2(0.0f, 6.0f)), no = ground(c - glm::vec2(0.0f, 6.0f));
-                    turn = std::abs(e - w) >= std::abs(so - no) ? (e < w ? 0 : 2) : (so < no ? 1 : 3);
+            return idx;
+        };
+        // One single site per spot of a role: its kind and turn from the spot, tried at the spot and 4 and 8 m round it;
+        // `fallback` (if not the kind itself) is tried the same way when the kind finds no lot.
+        const auto singles = [&](LandRole role, int quota, const std::vector<uint32_t>& idx, auto&& kindOf, auto&& turnOf,
+                                 LandStructureKind fallback) {
+            for (const uint32_t n : idx) {
+                const Spot& s = spots[n];
+                if (used(role, s.region) >= quota) continue;
+                const LandStructureKind first = kindOf(s);
+                const int cluster = open(role, s.region);
+                bool done = false;
+                for (const LandStructureKind kind : {first, fallback}) {
+                    for (int k = 0; k < 17 && !done; ++k) {
+                        // The spot, then 4 m to the 4 sides, 8 m to the 4 corners and 12 m all round.
+                        const int d = k <= 4 ? 2 * (k - 1) : (k <= 8 ? 2 * (k - 5) + 1 : k - 9);
+                        const glm::vec2 c = k == 0 ? s.at : s.at + glm::vec2(kDir8[d][0], kDir8[d][1]) * (k <= 4 ? 4.0f : (k <= 8 ? 8.0f : 12.0f));
+                        done = place(kind, c, turnOf(kind, c), Hash32(s.hash + uint32_t(k)), cluster);
+                    }
+                    if (done || fallback == first) break;
                 }
-                if (!fits(kind, c, turn, roadDistance)) continue;
-                out.sites.push_back(PlanLandStructureAt(map, land, kind, c, turn, hk));
-                ++placed[size_t(t)];
-                return true;
+                if (!done) clusters.pop_back();
             }
-            return false;
         };
 
-        // First the roadside: every 60 m of road and trail a spot on either side, at the distance one of the roadside
-        // types wants (setting.md 5.7: outposts mark the roads).
-        constexpr uint32_t kRoadside = 1u << int(LandStructureKind::Farmstead) | 1u << int(LandStructureKind::BurnedRow) |
-                                       1u << int(LandStructureKind::ChimeTower) | 1u << int(LandStructureKind::Waystone) |
-                                       1u << int(LandStructureKind::Well) | 1u << int(LandStructureKind::RuinedHall) |
-                                       1u << int(LandStructureKind::WoodcutterCamp);
-        uint32_t wayside = 0;
-        for (int k = 0; k < kLandStructureKinds; ++k)
-            if (LandStructureGroupOf(LandStructureKind(k)) == LandStructureGroup::Wayside) wayside |= 1u << k;
-        for (size_t n = 0; n < map.roads.size(); ++n) {
-            const LandRoad& r = map.roads[n];
-            for (size_t k = 30; k + 1 < r.x.size(); k += 30) {
-                const uint32_t hk = Hash3(int(n), int(k), 0x726f, seed);
-                const glm::vec2 p = origin + glm::vec2(r.x[k], r.z[k]);
-                const glm::vec2 dir(r.x[k + 1] - r.x[k - 1], r.z[k + 1] - r.z[k - 1]);
-                const float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
-                if (len < 1.0e-3f) continue;
-                const glm::vec2 normal(-dir.y / len, dir.x / len);
-                // The distances of the roadside types (a waystone, a well, a chime tower, a house), nearest first.
-                static constexpr float kOut[4] = {5.0f, 7.0f, 13.0f, 19.0f};
-                bool done = false;
-                for (int side = 0; side < 2 && !done; ++side) {
-                    const float sign = ((Hash32(hk) >> side) & 1u) != 0u ? 1.0f : -1.0f;
-                    for (int d = 0; d < 4 && !done; ++d) done = tryPlace(p + normal * (sign * kOut[d]), Hash32(hk + uint32_t(side * 4 + d)), kRoadside);
+        // Wayposts: a waystone beside each junction and crossing; at a dry junction a well across the route.
+        for (size_t w = 0; w < wayposts.size(); ++w) {
+            const RoutePoint& p = wayposts[w];
+            if (villageDistance(p.at) < 120.0f || used(LandRole::Waypost, regionAt(p.at)) >= 4) continue;
+            const uint32_t hk = Hash3(int(w), 0, 0x7770, seed);
+            const glm::vec2 normal(-p.dir.y, p.dir.x);
+            const float sign = (hk & 1u) != 0u ? 1.0f : -1.0f;
+            const size_t sites = out.sites.size(), lotCount = lots.size();
+            const int cluster = open(LandRole::Waypost, regionAt(p.at));
+            bool stone = false;
+            for (int k = 0; k < 4 && !stone; ++k) {
+                const glm::vec2 c = p.at + normal * ((k & 1 ? -sign : sign) * (k < 2 ? 4.5f : 6.0f));
+                stone = place(LandStructureKind::Waystone, c, toward(c, p.at), hk, cluster);
+            }
+            if (!stone) {
+                drop(cluster, sites, lotCount);
+                continue;
+            }
+            bool river = false;
+            if (!p.crossing && waterNear(p.at, river) > 1.0e8f)
+                for (int k = 0; k < 4; ++k) {
+                    const glm::vec2 c = p.at - normal * (sign * 6.0f) + p.dir * (k < 2 ? 0.0f : (k == 2 ? 6.0f : -6.0f)) - normal * (k == 1 ? sign * 2.0f : 0.0f);
+                    if (place(LandStructureKind::Well, c, toward(c, p.at), Hash32(hk + 7u), cluster)) break;
+                }
+        }
+
+        // A hamlet: a well, 2-5 houses round it facing it, a chime tower, gardens behind 2 houses and a field.
+        {
+            const auto idx = candidates(
+                [&](const Spot& s) {
+                    return (s.biome == LandBiome::Grassland || (s.wood >= 2 && s.wood <= 6)) && s.relief <= 2.0f && s.road <= 40.0f && s.village >= 250.0f;
+                },
+                [](const Spot& s) { return s.relief; });
+            for (const uint32_t n : idx) {
+                const Spot& s = spots[n];
+                if (used(LandRole::Hamlet, s.region) >= 1) continue;
+                const size_t sites = out.sites.size(), lotCount = lots.size();
+                const int cluster = open(LandRole::Hamlet, s.region);
+                if (!place(LandStructureKind::Well, s.at, roadTurn(s.at), s.hash, cluster)) {
+                    drop(cluster, sites, lotCount);
+                    continue;
+                }
+                const glm::vec2 well = out.sites.back().at;
+                int houses = 0, gardens = 0;
+                // The 4 sides first, then the 4 corners; each house's front to the well.
+                for (int k = 0; k < 8 && houses < 5; ++k) {
+                    const int d = (k < 4 ? 2 * k : 2 * (k - 4) + 1);
+                    const glm::vec2 dir(kDir8[d][0], kDir8[d][1]);
+                    const glm::vec2 c = well + dir * (k < 4 ? 11.0f : 15.0f);
+                    const int turn = toward(c, well);
+                    if (!place(LandStructureKind::House, c, turn, Hash32(s.hash + 31u * uint32_t(k)), cluster)) continue;
+                    ++houses;
+                    if (gardens < 2 && place(LandStructureKind::Garden, c + Turned(turn, {-10.0f, 0.0f}), turn, Hash32(s.hash + 97u * uint32_t(k)), cluster))
+                        ++gardens;
+                }
+                if (houses < 2) {
+                    drop(cluster, sites, lotCount);
+                    continue;
+                }
+                for (int k = 0; k < 4; ++k) {
+                    const glm::vec2 c = well + glm::vec2(kDir8[2 * k + 1][0], kDir8[2 * k + 1][1]) * 9.0f;
+                    if (place(LandStructureKind::ChimeTower, c, toward(c, well), Hash32(s.hash + 401u), cluster)) break;
+                }
+                for (int k = 0; k < 8; ++k) {
+                    const glm::vec2 dir(kDir8[k][0], kDir8[k][1]);
+                    const glm::vec2 c = well + dir * 34.0f;
+                    if (place(LandStructureKind::Field, c, toward(c, well), Hash32(s.hash + 503u), cluster)) break;
                 }
             }
         }
 
-        // Then a jittered 50 m grid over the fine grid, a few tries a cell, any type.
-        const int i0 = int(std::floor(fx0 / kCell)), i1 = int(std::floor(fx1 / kCell));
-        const int j0 = int(std::floor(fz0 / kCell)), j1 = int(std::floor(fz1 / kCell));
-        for (int j = j0; j <= j1; ++j)
-            for (int i = i0; i <= i1; ++i) {
-                const uint32_t h = Hash3(i, j, 0x7374, seed);
-                for (int k = 0; k < kTries; ++k) {
-                    const uint32_t hk = Hash32(h + uint32_t(k) * 0x51ed27u);
-                    const glm::vec2 c((float(i) + 0.15f + 0.7f * HashToFloat(Hash32(hk + 1u))) * kCell,
-                                      (float(j) + 0.15f + 0.7f * HashToFloat(Hash32(hk + 2u))) * kCell);
-                    if (tryPlace(c, hk, wayside)) break;
+        // A farm: a farmhouse to the road, a garden beside it, 1-2 fields and a pen behind it.
+        const auto farmSpot = [&](const Spot& s) {
+            return s.biome == LandBiome::Grassland && s.relief <= 1.5f && s.water <= 36.0f && s.road >= 15.0f && s.road <= 60.0f && s.village >= 150.0f;
+        };
+        {
+            const auto idx = candidates(farmSpot, [](const Spot& s) { return s.relief; });
+            for (const uint32_t n : idx) {
+                const Spot& s = spots[n];
+                if (used(LandRole::Farm, s.region) >= 2) continue;
+                const size_t sites = out.sites.size(), lotCount = lots.size();
+                const int cluster = open(LandRole::Farm, s.region);
+                const int turn = roadTurn(s.at);
+                if (!place(LandStructureKind::House, s.at, turn, s.hash, cluster)) {
+                    drop(cluster, sites, lotCount);
+                    continue;
                 }
+                const glm::vec2 house = out.sites.back().at;
+                const float side = (s.hash & 2u) != 0u ? 1.0f : -1.0f;
+                for (const float sv : {side, -side})
+                    if (place(LandStructureKind::Garden, house + Turned(turn, {0.0f, sv * 12.0f}), turn, Hash32(s.hash + 3u), cluster)) break;
+                int fields = 0;
+                for (const float fv : {0.0f, 18.0f, -18.0f})
+                    if (fields < 1 + int(s.hash >> 8 & 1u) && place(LandStructureKind::Field, house + Turned(turn, {-15.0f, fv}), turn, Hash32(s.hash + 5u + uint32_t(fields)), cluster))
+                        ++fields;
+                for (const float sv : {-side, side})
+                    if (place(LandStructureKind::Pen, house + Turned(turn, {-2.0f, sv * 12.0f}), turn, Hash32(s.hash + 9u), cluster)) break;
             }
+        }
+
+        // A burned farm of the Unmaking: a farmstead or a burned row to the road on farm land (other spots: by hash).
+        singles(LandRole::BurnedFarm, 2, candidates([&](const Spot& s) { return farmSpot(s) && s.village >= 200.0f; }, [](const Spot& s) { return float(s.hash >> 8); }),
+                [](const Spot& s) { return (s.hash & 1u) != 0u ? LandStructureKind::Farmstead : LandStructureKind::BurnedRow; },
+                [&](LandStructureKind, glm::vec2 c) { return roadTurn(c); }, LandStructureKind::Farmstead);
+        // A lookout on a hill over a road: a hill tower on a slope, else a tower stump.
+        singles(LandRole::Lookout, 2,
+                candidates([](const Spot& s) { return s.rise >= 4.0f && s.relief <= 6.0f && s.road >= 30.0f && s.road <= 150.0f; },
+                           [](const Spot& s) { return -s.rise; }),
+                [](const Spot& s) { return s.relief >= 1.5f ? LandStructureKind::HillTower : LandStructureKind::TowerStump; },
+                [&](LandStructureKind kind, glm::vec2 c) { return kind == LandStructureKind::HillTower ? downhill(c) : roadTurn(c); },
+                LandStructureKind::TowerStump);
+        // A woodcutter's camp at a forest edge within reach of a route.
+        singles(LandRole::Woodcutter, 2,
+                candidates([](const Spot& s) { return s.wood >= 1 && s.wood <= 7 && s.relief <= 2.0f && s.road <= 80.0f && s.village >= 120.0f; },
+                           [](const Spot& s) { return s.road + 10.0f * float(s.wood > 4 ? s.wood - 4 : 4 - s.wood); }),
+                [](const Spot&) { return LandStructureKind::WoodcutterCamp; }, [&](LandStructureKind, glm::vec2 c) { return roadTurn(c); },
+                LandStructureKind::WoodcutterCamp);
+        // A shepherd's hut on pasture slopes far from roads.
+        singles(LandRole::Shepherd, 2,
+                candidates([](const Spot& s) { return s.biome == LandBiome::Grassland && s.relief >= 1.0f && s.relief <= 3.0f && s.road >= 40.0f; },
+                           [](const Spot& s) { return -s.road; }),
+                [](const Spot&) { return LandStructureKind::ShepherdHut; }, [&](LandStructureKind, glm::vec2 c) { return downhill(c); },
+                LandStructureKind::ShepherdHut);
+        // An old site on a rise far from every road: a stone ring, then a ruined hall.
+        singles(LandRole::OldSite, 2,
+                candidates([](const Spot& s) { return s.rise >= 2.0f && s.road >= 80.0f; }, [](const Spot& s) { return -s.road; }),
+                [&](const Spot& s) { return used(LandRole::OldSite, s.region) == 0 ? LandStructureKind::StoneRing : LandStructureKind::RuinedHall; },
+                [&](LandStructureKind, glm::vec2 c) { return roadTurn(c); }, LandStructureKind::StoneRing);
+        // A border wall on a ridge far from roads, across the slope.
+        singles(LandRole::Border, 2,
+                candidates([](const Spot& s) { return s.rise >= 4.0f && s.relief <= 3.0f && s.road >= 60.0f; }, [](const Spot& s) { return -s.rise; }),
+                [](const Spot&) { return LandStructureKind::WallRun; }, [&](LandStructureKind, glm::vec2 c) { return downhill(c); }, LandStructureKind::WallRun);
 
         // The index: each site under every cell its voxel bounds meet.
         out.bucket = std::max(1, int(std::floor(32.0f / vs)));

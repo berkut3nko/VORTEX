@@ -467,25 +467,21 @@ chime tower's posts stand 1.3125 m out, so their faces, the ring beams and the r
 game supports only 0.125 m voxels (the owner, 2026-11-30): the plans are checked at that size, and these rules need
 not hold at another. The load check never runs at generation (CLAUDE.md "World edits").
 
-**Placement.** On the fine grid less 24 m at its border, in two passes in a fixed order:
-1. the roadside: every 30 m of road and trail, spots 5, 7, 13 and 19 m out on either side (a side by hash) for the
-   roadside types (farmstead, burned row, chime tower, waystone, well, ruined hall, woodcutter camp);
-2. a 50 m grid: up to 10 jittered tries per cell for any type.
-
-A spot takes the first type, least placed first (ties by hash), whose rule holds: its distance to the nearest road
-point; the relief over its body; no road, trail, site or stream bed under its footprint and 1 m round it; no water
-within 3 m; ground from 2 m to 80 m. Every spot keeps 38 m from the others, 30 m plus its size from Hollowkeep's
-curtain, out of the approach (100 m out from the gate, 50 m either side: the field, the bridge and the siege's
-attacking spawn), 50 m from the village, 30 m from the landing and the cave's mouth and chamber, 20 m from the
-landmark. Trees, plants and cairns keep 6 m, 1.5 m and 1 m from them.
+**Placement.** Since `[town-1]` the settlement planner places them by reason ([settlements.md](settlements.md) "The
+settlement planner": roles, clusters, 300 m between sites of one kind). Its keep-outs are these: 30 m plus a site's size
+from Hollowkeep's curtain, out of the approach (100 m out from the gate, 50 m either side: the field, the bridge and the
+siege's attacking spawn), 50 m from the village, 30 m from the landing and the cave's mouth and chamber, 20 m from the
+landmark; no road, trail, site or stream bed under a footprint and 1.5 m round it; no water within 3 m; ground from 2 m
+to 80 m. Trees, plants and cairns keep 6 m, 1.5 m and 1 m from them. The roadside pass and the 50 m grid of `[land-7a]`
+are in [history/land/wayside-fill-2026-11-30.md](../history/land/wayside-fill-2026-11-30.md).
 
 **Determinism.** The plan uses only +, -, *, /, sqrt and floor on floats, integer hashes of the cell or road point and
 `LandGeneratorSettings::seed`, and `voxel::LandHeight`; a chunk's voxels come from the plan and the chunk only. A session's
 server and clients plan the same sites from the same bake. `kLandStructuresGoldenHash` (`LandStructures.GoldenHash`)
 joins `kLandGoldenHash`, so the build hash changes with it.
 
-**The first map (2026-11-30, m):** 132 sites (farmstead 3, burned row 1, tower stump 22, chime tower 1, waystone 5,
-hill tower 22, wall run 24, well 5, ruined hall 7, woodcutter camp 1, shepherd hut 21, stone ring 20). Chunk generation
+**The first map (2026-12-01, m):** since `[town-1]` 23 sites in 14 clusters (settlements.md "The planner as built"); on
+2026-11-30 the fill made 132. Chunk generation
 (`vortex_land --chunk-cost`, one thread, 32 x 32 columns round the sites' middle): 88 us per chunk against 91 us without
 them, the same in the noise. On 2026-11-27, with the 8 first types, a 64 m grid and 45 m apart: 97 sites, planned in
 0.015 s, none within 46 m of `hollowkeep.session`'s spawns or in its play bounds; 86 and 102 us per chunk against 84 and

@@ -2,6 +2,8 @@ module;
 
 #include "stb_image.h"
 
+#include <glm/glm.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -152,7 +154,7 @@ namespace vortex::voxel {
         /// The starter region's fine grid at 1 m: shaded relief, water, roads in brown, the site's ground lighter, and the
         /// points of interest as squares (castle red, village yellow, landing white, cave black, landmark violet,
         /// crossing cyan).
-        bool WriteStarterPicture(const LandMap& m, const std::filesystem::path& path, std::string& error) {
+        std::vector<uint8_t> StarterPicture(const LandMap& m) {
             const LandFine& f = m.fine;
             const int w = f.width, h = f.height;
             std::vector<float> height(size_t(w) * size_t(h));
@@ -208,8 +210,41 @@ namespace vortex::voxel {
                         for (int ch = 0; ch < 3; ++ch) rgb[at + size_t(ch)] = rim ? 0 : c[size_t(ch)];
                     }
             }
-            return WritePng(path, w, h, 2, 8, rgb, error);
+            return rgb;
         }
+
+        bool WriteStarterPicture(const LandMap& m, const std::filesystem::path& path, std::string& error) {
+            return WritePng(path, m.fine.width, m.fine.height, 2, 8, StarterPicture(m), error);
+        }
+    }
+
+    bool WriteLandStructuresPicture(const LandMap& m, const LandGeneratorSettings& settings, const LandStructures& structures,
+                                    const std::filesystem::path& path, std::string& error) {
+        const LandFine& f = m.fine;
+        if (f.Empty()) {
+            error = "the map has no fine grid";
+            return false;
+        }
+        const int w = f.width, h = f.height;
+        std::vector<uint8_t> rgb = StarterPicture(m);
+        // Each site's voxel bounds as a filled rectangle in its kind's colour with a black rim, at least 5 x 5 pixels.
+        for (const LandStructureSite& s : structures.sites) {
+            const glm::vec2 lo = glm::vec2(float(s.min.x), float(s.min.z)) * settings.voxelSize - settings.origin;
+            const glm::vec2 hi = glm::vec2(float(s.max.x), float(s.max.z)) * settings.voxelSize - settings.origin;
+            const glm::vec2 mid = s.at - settings.origin;
+            const int i0 = std::min(int(std::floor(lo.x)), int(std::floor(mid.x)) - 2) - f.x0;
+            const int i1 = std::max(int(std::floor(hi.x)), int(std::floor(mid.x)) + 2) - f.x0;
+            const int j0 = std::min(int(std::floor(lo.y)), int(std::floor(mid.y)) - 2) - f.z0;
+            const int j1 = std::max(int(std::floor(hi.y)), int(std::floor(mid.y)) + 2) - f.z0;
+            const std::array<uint8_t, 3> c = LandStructureColour(s.kind);
+            for (int j = std::max(j0, 0); j <= std::min(j1, h - 1); ++j)
+                for (int i = std::max(i0, 0); i <= std::min(i1, w - 1); ++i) {
+                    const bool rim = i == i0 || i == i1 || j == j0 || j == j1;
+                    const size_t at = size_t(f.Index(i, j)) * 3;
+                    for (int ch = 0; ch < 3; ++ch) rgb[at + size_t(ch)] = rim ? 0 : c[size_t(ch)];
+                }
+        }
+        return WritePng(path, w, h, 2, 8, rgb, error);
     }
 
     bool LoadLandSource(const std::filesystem::path& dir, LandSource& out, std::string& error) {

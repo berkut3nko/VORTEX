@@ -395,6 +395,38 @@ int main(int argc, char** argv) {
             Log::Info("Land: cave from ({:.1f}, {:.1f}, {:.1f}) to ({:.1f}, {:.1f}, {:.1f}) m", map.cave.x[0], map.cave.y[0], map.cave.z[0],
                       map.cave.x[1], map.cave.y[1], map.cave.z[1]);
         }
+        {
+            // The structures' plan (land.md "Wayside structures"): the count per kind and the review picture.
+            MaterialLibrary library;
+            LandGeneratorSettings plan;
+            plan.materials = RegisterDefaultWorldMaterials(library);
+            plan.origin = LandWorldOrigin(map);
+            const auto planStart = std::chrono::steady_clock::now();
+            const LandStructures structures = PlanLandStructures(map, plan);
+            const double planSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - planStart).count();
+            std::array<int, kLandStructureKinds> kinds{};
+            for (const LandStructureSite& s : structures.sites) ++kinds[size_t(s.kind)];
+            std::string counts;
+            for (int k = 0; k < kLandStructureKinds; ++k)
+                if (kinds[size_t(k)] > 0) counts += std::format("{}{} {}", counts.empty() ? "" : ", ", LandStructureName(LandStructureKind(k)), kinds[size_t(k)]);
+            Log::Info("Structures: {} sites ({}) planned in {:.3f} s; picture {}", structures.sites.size(), counts, planSeconds,
+                      (out / "land_structures.png").string());
+            for (size_t n = 0; n < structures.sites.size();) {
+                // One line per cluster: its role, where, and its kinds.
+                const LandStructureSite& first = structures.sites[n];
+                std::string members;
+                size_t m = n;
+                for (; m < structures.sites.size() && structures.sites[m].cluster == first.cluster; ++m)
+                    members += std::format("{}{}", m == n ? "" : ", ", LandStructureName(structures.sites[m].kind));
+                Log::Info("Structures: cluster {} ({}) at ({:.0f}, {:.0f}) m: {}", first.cluster, LandRoleName(first.role), first.at.x, first.at.y,
+                          members);
+                n = m;
+            }
+            if (!WriteLandStructuresPicture(map, plan, structures, out / "land_structures.png", error)) {
+                Log::Error("Land: {}", error);
+                return 1;
+            }
+        }
         if (!WriteLandPoints(map, out / "points.json", error)) {
             Log::Error("Land: {}", error);
             return 1;

@@ -14,6 +14,12 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **Settlements, the planner [town-1]: built, not reviewed** (2026-12-01; [design/settlements.md](design/settlements.md),
+  the owner's request "spammed random same structures on maps with no sense"). `voxel::PlanLandStructures` places
+  structures by reason: features of the land every 10 m (relief, rise, routes, water, forest), roles (waypost, hamlet,
+  farm, burned farm, lookout, woodcutter, shepherd, old site, border) with a quota per region, clusters, 300 m between
+  sites of one kind. New kinds: house, garden, field, pen. The first map: 23 sites in 14 clusters, 132 before. Review
+  picture `land_structures.png` (`vortex_land --map`). Next: [town-2], the village on the spawn.
 - **The world mode, sim zones, [world-2b1] (the base): built, not reviewed** (2026-11-30; [design/open-world.md](design/open-world.md)
   "Zones"). Protocol 20: `EventKind::Skip` 43 (count u16) stands for a run of opSeqs whose events went to other
   clients; a client counts them as applied (`Client::Stats().eventsSkipped`). Each logged event of the server has an
@@ -515,7 +521,7 @@ never been measured.
 
 ## State
 
-Tests: **1237** in ctest: 1229 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1239** in ctest: 1231 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

@@ -2,7 +2,10 @@ module;
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <cstdint>
+#include <filesystem>
+#include <string>
 #include <vector>
 
 export module vortex.voxel:landstructures;
@@ -33,8 +36,12 @@ export namespace vortex::voxel {
         WoodcutterCamp = 9,   ///< a woodcutter's camp: a roofed shelter on posts, a log pile, a chopping block, a fire ring
         ShepherdHut = 10, ///< a shepherd's stone hut with a thatched roof beside a dry-stone sheep pen
         StoneRing = 11,   ///< a ring of Ledgerwards marker stones round a tally slab, 2 of them fallen
+        House = 12,       ///< a lived-in house in 3 sizes: a stone ground floor, a timber upper storey on the 2 larger, a pitched roof
+        Garden = 13,      ///< a fenced kitchen garden: beds of plants, a gate gap, a scarecrow
+        Field = 14,       ///< a field of crops in furrows that step with the ground, a low fence on 2 sides
+        Pen = 15,         ///< a wattle pen with a gate gap and a water trough
     };
-    inline constexpr int kLandStructureKinds = 12;
+    inline constexpr int kLandStructureKinds = 16;
 
     /// @brief The name of a kind in logs ("farmstead", "burned row", ...).
     const char* LandStructureName(LandStructureKind kind);
@@ -43,9 +50,28 @@ export namespace vortex::voxel {
     enum class LandStructureGroup : uint8_t { Wayside = 0, Village = 1, Dungeon = 2 };
     LandStructureGroup LandStructureGroupOf(LandStructureKind kind);
 
+    /// @brief Why a site stands where it stands (engine/docs/design/settlements.md "Roles"). Logs and tests only.
+    enum class LandRole : uint8_t {
+        Waypost = 0,      ///< a junction or a crossing of the routes
+        Lookout = 1,      ///< a hill over a road
+        Farm = 2,         ///< flat fertile ground near water and a road
+        Hamlet = 3,       ///< a few houses round a well
+        BurnedFarm = 4,   ///< a farm of the Unmaking's ruins
+        Woodcutter = 5,   ///< a forest edge near a route
+        Shepherd = 6,     ///< pasture slopes far from roads
+        OldSite = 7,      ///< a rise far from every road
+        Border = 8,       ///< a ridge far from roads
+        Village = 9,      ///< the town round the village point
+    };
+    inline constexpr int kLandRoles = 10;
+    const char* LandRoleName(LandRole role);
+
     /// @brief One placed structure: what it is, where, and its records (Box, Beam and Roof only).
     struct LandStructureSite {
         LandStructureKind kind = LandStructureKind::Farmstead;
+        LandStructureGroup group = LandStructureGroup::Wayside;   ///< what planned it (not in LandStructuresHash)
+        LandRole role = LandRole::Waypost;                        ///< why it stands here (not in LandStructuresHash)
+        int cluster = -1;                                         ///< the sites of one cluster share it (not in LandStructuresHash)
         glm::vec2 at{0.0f};       ///< world metres of the footprint's middle
         int turn = 0;             ///< quarter turns (0..3) of the front, which faces +x at turn 0 and turns towards +z
         float ground = 0.0f;      ///< the floor level in metres (the footprint's lowest ground)
@@ -63,9 +89,10 @@ export namespace vortex::voxel {
     };
 
     /**
-     * @brief Places the structures on the starter region's fine grid (land.md "Wayside structures"): spots beside the
-     * roads first, then a 50 m grid with a few jittered tries per cell; each type by its rule (relief, distance to a
-     * road), 38 m apart, clear of water, roads, Hollowkeep's site and its approach, and the village, landing, cave and
+     * @brief Places the structures on the starter region's fine grid by reason (engine/docs/design/settlements.md
+     * "The settlement planner"): the land's features every 10 m, then each role's clusters where the features give it a
+     * reason, best score first, within a quota per region; the same kind 300 m from itself outside a cluster, clusters
+     * 38 m apart, clear of water, routes, Hollowkeep's site and its approach, and the village, landing, cave and
      * landmark. None without a fine grid.
      */
     LandStructures PlanLandStructures(const LandMap& map, const LandGeneratorSettings& land);
@@ -87,6 +114,14 @@ export namespace vortex::voxel {
 
     /// @brief True when world metres (x, z) lie within `margin` of a structure's voxel bounds.
     bool NearLandStructure(const LandStructures& structures, float voxelSize, float x, float z, float margin);
+
+    /// @brief The colour of a kind on the structures' review picture (RGB).
+    std::array<uint8_t, 3> LandStructureColour(LandStructureKind kind);
+
+    /// @brief The starter picture (`land_starter.png`) with every site's voxel bounds drawn in its kind's colour: the
+    /// review picture of the plan (`vortex_land` writes it as `land_structures.png`).
+    bool WriteLandStructuresPicture(const LandMap& map, const LandGeneratorSettings& settings, const LandStructures& structures,
+                                    const std::filesystem::path& path, std::string& error);
 
     /// @brief Writes the structures' voxels into one chunk (after the ground and the plants: they replace them).
     void StampLandStructures(const LandStructures& structures, const WorldMaterials& materials, float voxelSize, const glm::ivec3& coord,

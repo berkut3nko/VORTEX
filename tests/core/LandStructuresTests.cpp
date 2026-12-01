@@ -183,7 +183,8 @@ TEST(LandStructures, EachStandsOnAFoundationInDryGroundApartFromTheOthers) {
         EXPECT_EQ(LandWaterLevel(*w.map, w.land, s.at.x, s.at.y), kNoLandWater) << LandStructureName(s.kind);
         EXPECT_GT(s.ground, 1.5f) << LandStructureName(s.kind) << ": above the shore";
         EXPECT_FALSE(s.plan.records.empty());
-        for (size_t m = n + 1; m < w.plan.sites.size(); ++m) EXPECT_GE(glm::length(s.at - w.plan.sites[m].at), 38.0f);
+        for (size_t m = n + 1; m < w.plan.sites.size(); ++m)
+            if (w.plan.sites[m].cluster != s.cluster) EXPECT_GE(glm::length(s.at - w.plan.sites[m].at), 38.0f);
     }
     EXPECT_GE(kinds.size(), 4u) << "the types vary";
 }
@@ -241,4 +242,69 @@ TEST(LandStructures, WaysideFillGoldenHash) {
         PlansHash({LandStructureKind::RuinedHall, LandStructureKind::WoodcutterCamp, LandStructureKind::ShepherdHut, LandStructureKind::StoneRing});
     std::printf("Wayside fill golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
     EXPECT_EQ(hash, 0x611d84d8d511113aull);
+}
+
+// The lived-in kinds (settlements.md "New kinds"): their plans are pinned.
+TEST(LandStructures, LivedInKindsGoldenHash) {
+    const uint64_t hash = PlansHash({LandStructureKind::House, LandStructureKind::Garden, LandStructureKind::Field, LandStructureKind::Pen});
+    std::printf("Lived-in kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
+    EXPECT_EQ(hash, 0x97ca30a7a9d87c5aull);
+}
+
+// settlements.md "Rules for every site" 3: outside its cluster a landmark kind keeps 300 m from itself, and clusters of
+// one role keep 300 m apart; the sites of a cluster stand together.
+TEST(LandStructures, KindsAndRolesKeep300mOutsideTheirCluster) {
+    const StructureWorld& w = StructureSetup();
+    const auto lived = [](LandStructureKind k) {
+        return k == LandStructureKind::House || k == LandStructureKind::Garden || k == LandStructureKind::Field || k == LandStructureKind::Pen ||
+               k == LandStructureKind::Well;
+    };
+    ASSERT_FALSE(w.plan.sites.empty());
+    for (size_t n = 0; n < w.plan.sites.size(); ++n) {
+        const LandStructureSite& a = w.plan.sites[n];
+        EXPECT_GE(a.cluster, 0);
+        for (size_t m = n + 1; m < w.plan.sites.size(); ++m) {
+            const LandStructureSite& b = w.plan.sites[m];
+            const float d = glm::length(a.at - b.at);
+            if (a.cluster == b.cluster) {
+                EXPECT_EQ(a.role, b.role);
+                EXPECT_LT(d, 80.0f) << LandStructureName(a.kind) << " and " << LandStructureName(b.kind) << " of one cluster";
+                continue;
+            }
+            if (a.kind == b.kind && !lived(a.kind)) EXPECT_GE(d, 300.0f) << LandStructureName(a.kind);
+            if (a.role == b.role) EXPECT_GE(d, 300.0f) << LandRoleName(a.role);
+        }
+    }
+}
+
+// Each role's reason holds where it placed its cluster (settlements.md "Roles"): a waypost's waystone stands beside a
+// route, a farm's house near one, a shepherd's hut and an old site far from every route.
+TEST(LandStructures, EachRoleStandsWhereItsReasonHolds) {
+    const StructureWorld& w = StructureSetup();
+    std::vector<glm::vec2> route;
+    for (const LandRoad& r : w.map->roads)
+        for (size_t k = 0; k < r.x.size(); ++k) route.push_back(w.land.origin + glm::vec2(r.x[k], r.z[k]));
+    ASSERT_FALSE(route.empty());
+    const auto routeDistance = [&](glm::vec2 c) {
+        float best = 1.0e30f;
+        for (const glm::vec2& p : route) best = std::min(best, glm::length(p - c));
+        return best;
+    };
+    std::set<LandRole> roles;
+    for (const LandStructureSite& s : w.plan.sites) {
+        roles.insert(s.role);
+        const float d = routeDistance(s.at);
+        switch (s.role) {
+        case LandRole::Waypost:
+            if (s.kind == LandStructureKind::Waystone) EXPECT_LT(d, 10.0f);
+            break;
+        case LandRole::Farm:
+            if (s.kind == LandStructureKind::House) EXPECT_LT(d, 75.0f);
+            break;
+        case LandRole::Shepherd: EXPECT_GT(d, 25.0f); break;
+        case LandRole::OldSite: EXPECT_GT(d, 60.0f); break;
+        default: break;
+        }
+    }
+    EXPECT_GE(roles.size(), 3u) << "the roles vary";
 }
