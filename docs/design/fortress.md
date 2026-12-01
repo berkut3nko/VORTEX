@@ -11,7 +11,8 @@
 | History | - |
 | Marks | (e) is an estimate. Every size is a design target until a stage measures it. 1 voxel = 0.125 m; "v" after a number is voxels. |
 
-Related: [worldgen.md](worldgen.md) (kit cell, role slots, construction rules C1-C10, designed necks, tiers),
+Related: [castle-siege.md](castle-siege.md) (Hollowkeep v2: the ward maze on twin crags, the event, the routes; it
+replaces this document's layout, its grammar and matrix stay), [worldgen.md](worldgen.md) (kit cell, role slots, construction rules C1-C10, designed necks, tiers),
 [land.md](land.md) (the site, the ditch, the castle road), [mechanisms.md](mechanisms.md) (doors, portcullis, lever,
 held objects, ropes, the drawbridge of `[mech-3]`), [spread.md](spread.md) (fire), [shred.md](shred.md) Part 4b (the
 load check), [magic.md](magic.md) (blast and spell numbers), the game's
@@ -232,6 +233,9 @@ C5). Soot and the darker quoin are deco ids with the same strength as their base
 | The sanctum's floor, spine cores | never | bedrock | never falls (worldgen.md C10 keeps destructible parts apart) |
 
 ## Siege and route-building blueprint
+
+Hollowkeep v2 ([castle-siege.md](castle-siege.md), designed 2026-12-01) replaces this layout when `[castle-1]` and
+`[castle-2]` are built; until then it is the castle as built.
 
 Directions are relative to the gate: **front** is the gate's sector, **flanks** are gate +-6 directions (90 degrees),
 **rear** is gate + 12. On the first map the gate faces west to the ridge.
