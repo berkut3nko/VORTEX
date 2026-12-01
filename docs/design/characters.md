@@ -68,7 +68,7 @@
 
 - **Places** (`voxel::PlanGoblins`): 2 goblins per room of the dungeon's `walkTargets` (1 in the guard room near the
   entrance, 3 in the boss hall, the last one the chief). At most 12.
-- **State** (`sim::Goblin`): id, feet, yaw, health (30; the chief 80), brain state, target slot, and counters of
+- **State** (`sim::Goblin`): id, feet, yaw, health (50; the chief 120: 2 and 3 direct blasts of 42 since the regulation of 2026-12-01), brain state, target slot, and counters of
   attacks and hits (for the animation on the clients).
 - **The brain** (`sim::StepGoblins`, once per tick): `Idle` (stand, turn now and then); `Chase` when a living player
   is within 14 m with a clear line from eye to eye (checked every 10 ticks); `Attack` within 1.4 m (a hit of 6, the

@@ -99,10 +99,10 @@ TEST(GoblinBrain, AWoundedGoblinFleesThenDiesAndItsCorpseGoes) {
     sim::GoblinSet set = OneGoblin({0.0f, kGround, 0.0f}, rules);
     const sim::GoblinTarget player{2, {3.0f, kGround, 0.0f}, true};
     std::vector<sim::GoblinHit> hits;
-    EXPECT_FALSE(sim::DamageGoblin(set, 1, 10, 2, 1, rules));
+    EXPECT_FALSE(sim::DamageGoblin(set, 1, 20, 2, 1, rules));
     EXPECT_EQ(set.goblins[0].state, sim::GoblinState::Chase);
     EXPECT_EQ(set.goblins[0].target, 2);
-    EXPECT_FALSE(sim::DamageGoblin(set, 1, 13, 2, 2, rules));
+    EXPECT_FALSE(sim::DamageGoblin(set, 1, 20, 2, 2, rules));
     EXPECT_EQ(set.goblins[0].state, sim::GoblinState::Flee);
     for (uint32_t tick = 3; tick < 60; ++tick) sim::StepGoblins(set, world, std::span(&player, 1), tick, 1.0f / 60.0f, hits, rules);
     EXPECT_GT(glm::length(set.goblins[0].feet - player.feet), 3.5f);   // ran away

@@ -33,7 +33,7 @@ export namespace vortex::sim {
         float leash = 30.0f;          ///< metres from home a goblin never passes
         int16_t hit = 6, chiefHit = 12;
         uint16_t attackTicks = 60;
-        int16_t health = 30, chiefHealth = 80;
+        int16_t health = 50, chiefHealth = 120;
         uint16_t fleeTicks = 180;
         uint16_t sightEveryTicks = 10;
         uint16_t lostTicks = 180;     ///< no line of sight this long: back home
