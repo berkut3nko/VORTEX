@@ -41,6 +41,7 @@ namespace vortex::net {
 
     void Server::Impl::DropPlayer(Peer& p) {
         if (!p.player) return;
+        ZoneScope scope(*this, ZoneOf(p));
         ReleaseGone(p);   // [mech-1] what it held falls where it is (HolderGone)
         // Its crates go with it (review of stage 6: a reconnect loop left 8 bodies per connection).
         const std::deque<uint32_t> crates = p.player->crates;
@@ -167,6 +168,7 @@ namespace vortex::net {
         const float dt = zone->simulation->FixedTimeStep();
         ClearLostHolds();
         for (auto& [id, peer] : PlayersBySlot()) {
+            if (peer->zoneId != zone->id) continue;   // [world-2b] another sim zone steps it
             Player& pl = *peer->player;
             sim::PlayerInput input;
             const auto it = pl.queue.find(now);
@@ -246,8 +248,15 @@ namespace vortex::net {
 
     void Server::Impl::SendSnapshots(uint32_t tick) {
         const std::vector<std::pair<PeerId, Peer*>> players = PlayersBySlot();
-        const std::vector<BodySample> awake = AwakeSamples();
+        // [world-2b] Each client is sent its sim zone's bodies.
+        std::unordered_map<uint32_t, std::vector<BodySample>> awakeByZone;
+        for (const std::unique_ptr<Zone>& z : zones) {
+            ZoneScope scope(*this, *z);
+            awakeByZone[z->id] = AwakeSamples();
+        }
         for (const auto& [id, peer] : players) {
+            ZoneScope scope(*this, ZoneOf(*peer));
+            const std::vector<BodySample>& awake = awakeByZone[zone->id];
             Snapshot snap;
             snap.tick = tick;
             snap.lastOpSeq = LastOpSeq();
@@ -374,6 +383,7 @@ namespace vortex::net {
         // of the player's reach is still stale (FlushBox). Stage 8: no global Terrain().Flush()
         // here any more - it cooked every pending collider of the window in the join tick (126 ms
         // in the owner's run, the first join after the spawn's colliders were dropped).
+        p.zoneId = zone->id;   // [world-2b] Receive put the spawn's zone current
         p.player = std::make_unique<Player>();
         p.player->joinTick = Tick();          // Receive runs at the start of the tick that steps it first
         p.player->state.position = glm::vec3(welcome.spawn);

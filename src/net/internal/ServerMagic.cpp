@@ -50,8 +50,12 @@ namespace vortex::net {
     }
 
     void Server::Impl::StartMagic() {
+        spellTable = sim::BuildSpellTable(zone->simulation->World().VoxelSize());
+        InitCastContext();
+    }
+
+    void Server::Impl::InitCastContext() {
         const voxel::World& w = zone->simulation->World();
-        spellTable = sim::BuildSpellTable(w.VoxelSize());
         zone->castContext = sim::CastContext{};
         zone->castContext.tuning = settings.player;
         zone->castContext.maxZones = std::min<uint32_t>(settings.maxZones, kMaxBaselineZones);
@@ -183,6 +187,12 @@ namespace vortex::net {
                 cast.gesture = std::move(g->second);
                 p->player->gestures.erase(g);
             }
+        }
+        if (editStoreFull) {
+            // [world-2b2] The edit store is over its cap: no new edits (open-world.md "The edit store").
+            ++stats.spellsRefused;
+            if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = CastRejection::Outside;
+            return;
         }
         const std::vector<sim::SpellTarget> targets = SpellTargets();
         const sim::CastSpellResult r = sim::CastSpell(*zone->simulation, spellTable, cast, zone->castContext, targets);

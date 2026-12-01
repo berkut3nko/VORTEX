@@ -247,6 +247,9 @@ export namespace vortex::sim {
 
         /// @brief Ticks simulated so far = the number of the tick that runs next. Starts at 0.
         uint32_t Tick() const;
+        /// @brief Puts the tick counter at `tick`: a new simulation that steps on the clock of others (a session
+        /// server's sim zones). Only before its first step.
+        void SetTick(uint32_t tick);
 
         /// @brief Island searches waiting for their box to load (sim::Blast adds, at most
         /// kMaxDeferredIslandSearches; sim::RetryIslandSearches runs and removes them).

@@ -38,6 +38,10 @@ export namespace vortex::net {
         /// its players instead of holding the play bounds plus 3 chunks; edited chunks that leave it wait in the world's
         /// edit store (WorldConfig::keepUnloadedEdits). 0 = the fixed window. 64-256, an empty template, a sandbox.
         uint32_t serverWindowChunks = 0;
+        /// `zone_window`: [world-2b] (open-world.md "Zones") sim zones: a player far from the others gets a sim zone of
+        /// this many chunks per side of its own, a group or the spawn one of `server_window`. 0 = one zone. 56 up to
+        /// `server_window`; needs `server_window`.
+        uint32_t zoneWindowChunks = 0;
         bool packHidden = true;           ///< `pack_hidden`: buried chunks keep only their RLE bytes (memory only).
         /// `mechanisms`: with the playground template, the mechanism yard (a door, a gate and its lever) is built at the
         /// start and replicated ([mech-1], docs/design/mechanisms.md "Replication"). The hollowkeep template's portcullis

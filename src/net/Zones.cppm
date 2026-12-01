@@ -1,0 +1,55 @@
+module;
+
+#include <glm/glm.hpp>
+
+#include <cstdint>
+#include <span>
+#include <vector>
+
+export module vortex.net:zones;
+
+// [world-2b] The grouping of a session server's sim zones (docs/design/open-world.md "Zones"): which members share a
+// sim zone and which zone each group keeps or gets. Pure: the server applies the plan (Server::Impl::PlanZonesNow).
+export namespace vortex::net {
+
+    /// The member that stands for the spawn point: one sim zone always holds it, so a join lands in a loaded world.
+    inline constexpr int32_t kSpawnMember = -1;
+
+    struct ZoneMember {
+        int32_t key = 0;              ///< a player's slot, or kSpawnMember
+        glm::ivec2 chunk{0};          ///< the feet's chunk (x, z)
+        uint32_t zone = 0;            ///< the sim zone it is in, or is moving to (0: none)
+    };
+
+    struct ZoneInfo {
+        uint32_t id = 0;
+        int32_t size = 0;             ///< window side, chunks
+    };
+
+    struct ZoneRules {
+        int32_t lone = 64;            ///< a sim zone of one player (`zone_window`)
+        int32_t wide = 96;            ///< a sim zone of the spawn or of a wide group (`server_window`)
+        /// The feet stay this far inside a window: half a client window, a chunk of slack, the flood margin and one more.
+        int32_t inset = 29;
+        int32_t mergeChunks = 20;     ///< members of two sim zones join when their feet come this close (x and z)
+        int32_t splitChunks = 24;     ///< members of one sim zone part when their feet are further apart than this
+        /// How far apart the feet of one window's members may be (x or z).
+        int32_t Capacity(int32_t size) const { return size - 2 * inset; }
+    };
+
+    struct ZoneGroup {
+        std::vector<int32_t> keys;    ///< ascending (the spawn first)
+        uint32_t zone = 0;            ///< the sim zone it keeps or takes; 0: a new one of `size`
+        int32_t size = 0;             ///< the window it has or needs (lone or wide)
+        glm::ivec2 middle{0};         ///< the middle of its feet's box, chunks
+    };
+
+    /// Groups the members by complete linkage in key order: a member joins the first group whose every member's feet are
+    /// within mergeChunks of its own (splitChunks for one in the same sim zone), else starts a group; so no group is wider
+    /// than splitChunks. Then each group picks its zone, the spawn's group first, then the groups with more players: the
+    /// spawn's group keeps the spawn's zone; any other group the one that holds most of it (2 per player, 1 for the spawn;
+    /// then the lower id) if it is big enough and not taken, else a new one. The spawn's group and a group whose feet are
+    /// further apart than a lone window holds need a wide zone, any other a lone one. One result per group, in the order
+    /// of the groups' first keys.
+    std::vector<ZoneGroup> PlanZones(std::span<const ZoneMember> members, std::span<const ZoneInfo> zones, const ZoneRules& rules);
+}

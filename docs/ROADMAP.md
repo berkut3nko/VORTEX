@@ -14,6 +14,25 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **The world mode, several sim zones, [world-2b2] (with [world-3]'s merge and split): built, not reviewed** (2026-12-01;
+  [design/open-world.md](design/open-world.md) "Zones", "Merge and split"). Session key `zone_window` (server only, no
+  wire change: protocol stays 20): the server runs one `sim::Simulation` per group of players (`net::PlanZones`,
+  complete linkage, split 24 / merge 20 chunks with `server_window = 96` and 48-chunk clients). The spawn keeps its
+  wide zone; a group that leaves gets a new zone, lone (64) while one lone window holds it, else wide; it loads in the
+  background and a player moves when its box is loaded. Every changed chunk is written to one edit store at once and
+  copied whole into every other zone that holds it; NetIds and magic zone ids are global; a move despawns the bodies
+  of both zones (moving bodies is a later stage). Budgets: a new zone is refused over 95 % of the store slots
+  (`World: zone budget:`); over 512 MiB in the edit store casts are refused. `world.session` is now 96 / 64. Measured
+  (this PC, G27: 3 bots, 2 walk 1.5 km apart at 10 degrees, cast, and come back, 5 % loss; 3 runs): 3 zones at most, 4
+  moves, 1 zone at the end; a lone zone loaded in 525-595 ticks of the accelerated drill (about 300 ticks per wall
+  second), a move 1-40 ms of server time; store at most 35 677 / 58 140 slots (the spawn's zone about 17 000, a lone
+  zone up to 9 800); 45-48 edited chunks, 0 copies differ, both walkers' far edits back from the store (0.1 MiB);
+  corrections at most 2.3 per minute, 0 snaps, max error 0.43 m. In 1 run of 3 the west walker stopped at a terrain
+  obstacle about 1.07 km out and gave up its far point (the gate asks 1 km or more). G26 (2 bots 1 km out together)
+  now gives the pair a lone zone: 2 zones at most, 0-37 ticks leashed, max error 0.04-0.51 m (608 leashed ticks and
+  0.70 m while the spawn's zone followed the pair). `ZonePlan.*`, `WorldZones.*`, gate G27 (full). Not run: `verify.sh
+  full --ci`, the soak; a windowed session on the world map (owner check 37); the despawns at a move were seen once
+  (1 body cleared, entities agree) and have no unit test.
 - **Settlements, the planner [town-1]: built, not reviewed** (2026-12-01; [design/settlements.md](design/settlements.md),
   the owner's request "spammed random same structures on maps with no sense"). `voxel::PlanLandStructures` places
   structures by reason: features of the land every 10 m (relief, rise, routes, water, forest), roles (waypost, hamlet,
@@ -33,8 +52,7 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   without `zone_window` sends everything to everyone, as before. `WorldConfig::editStore` lets worlds share one edit
   store. The server's per-zone state (simulation, cast context and queue, body tracks, hash cache, check values) is
   `Server::Impl::Zone`, one zone so far. `World.ASharedEditStoreAndAWholeCopyKeepTwoWorldsEqual`,
-  `Wire.ASkipEventRoundTripsAndStandsForItsOpSeqs`, `Client.ASkipEventCountsItsOpSeqsAsApplied`. Next: [world-2b2], several
-  zones.
+  `Wire.ASkipEventRoundTripsAndStandsForItsOpSeqs`, `Client.ASkipEventCountsItsOpSeqsAsApplied`.
 - **Starter structures, the fill: built, not reviewed** (2026-11-30; [design/land.md](design/land.md) [land-7a], the
   owner's request "fill starter region with structures"). 4 new wayside types (ruined hall, woodcutter camp, shepherd
   hut, stone ring; setting.md 4.2's rule: no chapel, no lintel ring), a denser fill (a 50 m grid, 38 m apart): 132
@@ -527,7 +545,7 @@ never been measured.
 
 ## State
 
-Tests: **1253** in ctest: 1245 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1259** in ctest: 1251 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
