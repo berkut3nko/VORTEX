@@ -138,6 +138,12 @@ namespace vortex::net {
         sim::PlayerInput in;
         ++m_Tick;
         const glm::vec2 feet(state.position.x, state.position.z);
+        // [chr-3] Waypoints and fight mode (a dungeon bot): an enemy within the fight range is fought, then the walk goes on.
+        if (m_Settings.fight && !m_Settings.waypoints.empty()) {
+            bool near = false;
+            for (const PilotTarget& t : m_Targets) near = near || glm::length(glm::vec2(t.feet.x, t.feet.z) - feet) <= m_Settings.fightRange;
+            if (near && FightStep(state, in)) return in;
+        }
         if (!m_Settings.waypoints.empty()) {
             // Waypoint mode: run to the next point; stand once the last is behind.
             while (m_Waypoint < m_Settings.waypoints.size()) {

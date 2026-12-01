@@ -15,3 +15,5 @@ max_clients = 16
 chunk_capacity = 0
 pack_hidden = 1
 server_window = 128
+# [chr-3] The goblins of the starter cave hurt players: health, death and a respawn at the village (characters.md "Goblins").
+pve = 1

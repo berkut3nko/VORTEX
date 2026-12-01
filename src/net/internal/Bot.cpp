@@ -152,6 +152,23 @@ namespace vortex::net {
             const float z = 0.5f * static_cast<float>(r.playMinChunk.y + r.playMaxChunk.y) * chunk;
             ps.waypoints = {{x0, z}, {x1, z}, {0.5f * (x0 + x1), z}};
             ps.casts = false;
+        } else if (m_Settings.dungeon && c.Region().land) {
+            // [chr-3] Into the goblin dungeon: its entrance, then every room's floor; fight the goblins met on the way.
+            voxel::MaterialLibrary scratch;
+            const sim::RegionDesc& r = c.Region();
+            const voxel::LandStructures structures =
+                voxel::PlanLandStructures(*r.land, sim::RegionLandSettings(r, *r.land, voxel::RegisterDefaultWorldMaterials(scratch)));
+            for (const voxel::LandStructureSite& site : structures.sites) {
+                if (site.kind != voxel::LandStructureKind::GoblinDungeon) continue;
+                ps.waypoints.push_back({site.plan.walkFrom.x, site.plan.walkFrom.z});
+                for (const glm::vec3& t : site.plan.walkTargets) ps.waypoints.push_back({t.x, t.z});
+            }
+            ps.casts = false;
+            ps.fight = true;
+            ps.fightRange = 16.0f;
+            ps.keepDistance = 6.0f;
+            ps.stuckTicks = 900;
+            Log::Info("Client {}: into the goblin dungeon by {} waypoints", m_Settings.id, ps.waypoints.size());
         } else if (m_Settings.walkOut > 0.0f) {
             // [world-2a] Out from the middle of the play bounds and back (the spawn of an empty template).
             const sim::RegionDesc& r = c.Region();
@@ -214,6 +231,17 @@ namespace vortex::net {
                 m_Pilot->SetTargets(enemies);
                 const FightView& f = c.Fight();
                 m_Pilot->SetCanCast((f.charges > 0 || f.maxCharges == 0) && c.Player().cooldownTicks == 0);
+            }
+            // [chr-3] A dungeon bot's enemies are the living goblins of the last GoblinStates.
+            if (act && m_Settings.dungeon && !dead) {
+                std::vector<PilotTarget> enemies;
+                for (const GoblinRecord& g : c.Goblins().goblins) {
+                    const auto state = static_cast<sim::GoblinState>(g.flags & GoblinRecord::kStateMask);
+                    if (state == sim::GoblinState::Dead || (g.flags & GoblinRecord::kGone) != 0) continue;
+                    enemies.push_back({static_cast<uint8_t>(g.id), g.feet});
+                }
+                m_Pilot->SetTargets(enemies);
+                m_Pilot->SetCanCast(c.Player().cooldownTicks == 0);
             }
             // [world-4] A party bot with no party accepts an invite (one in a party declines); with no party, or as the
             // leader of a party with room, it invites the nearest player outside its party every 120 ticks.

@@ -1,0 +1,122 @@
+// engine/docs/design/characters.md "The rig" ([chr-1]): the rigid-part rig's clips, the animator's blending by speed and
+// state, and the bones' world transforms. GPU-free.
+
+#include <gtest/gtest.h>
+
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+#include <array>
+#include <cmath>
+
+import vortex.math;
+import vortex.scene;
+
+using namespace vortex;
+
+namespace {
+    float AngleBetween(const glm::quat& a, const glm::quat& b) {
+        const float d = std::min(1.0f, std::abs(glm::dot(a, b)));
+        return 2.0f * std::acos(d);
+    }
+    constexpr int kLegL = static_cast<int>(scene::Bone::LegL);
+    constexpr int kArmR = static_cast<int>(scene::Bone::ArmR);
+    constexpr int kPelvis = static_cast<int>(scene::Bone::Pelvis);
+    constexpr int kHead = static_cast<int>(scene::Bone::Head);
+}
+
+TEST(Rig, AtRestTheHumanStandsOnItsFeetAndIsItsHeightTall) {
+    const scene::RigDesc rig = scene::HumanRig();
+    scene::Pose rest;
+    const float vs = 1.0f / 16.0f;
+    const auto t = scene::BoneTransforms(rig, rest, glm::vec3(10.0f, 2.0f, -3.0f), 0.0f, vs);
+    // The legs' boxes reach the feet; the head's box reaches the height.
+    EXPECT_NEAR(t[kLegL].position.y, 2.0f, 1e-5f);
+    const scene::BoneDesc& head = rig.bones[kHead];
+    EXPECT_NEAR(t[kHead].position.y + static_cast<float>(head.boxMax.y - head.boxMin.y) * vs, 2.0f + rig.height * vs, 1e-5f);
+    for (const math::Transform& b : t) EXPECT_FLOAT_EQ(b.scale, vs);
+}
+
+TEST(Rig, YawTurnsTheWholeFigureAboutTheFeet) {
+    const scene::RigDesc rig = scene::GoblinRig();
+    scene::Pose rest;
+    const glm::vec3 feet(1.0f, 0.0f, 1.0f);
+    const auto a = scene::BoneTransforms(rig, rest, feet, 0.0f, 0.1f);
+    const auto b = scene::BoneTransforms(rig, rest, feet, glm::half_pi<float>(), 0.1f);
+    const glm::quat turn = glm::angleAxis(glm::half_pi<float>(), glm::vec3(0, 1, 0));
+    for (int k = 0; k < scene::kBoneCount; ++k) {
+        const glm::vec3 expected = feet + turn * (a[k].position - feet);
+        EXPECT_NEAR(glm::length(b[k].position - expected), 0.0f, 1e-4f) << k;
+    }
+}
+
+TEST(Rig, LoopingClipsWrapAndSingleClipsHoldTheirLastKey) {
+    for (int c = 0; c < scene::kClipCount; ++c) {
+        const scene::Clip clip = static_cast<scene::Clip>(c);
+        const float len = scene::ClipLength(clip);
+        const scene::Pose a = scene::EvaluateClip(clip, 0.0f);
+        const scene::Pose end = scene::EvaluateClip(clip, len);
+        const scene::Pose later = scene::EvaluateClip(clip, len * 3.25f);
+        if (scene::ClipLoops(clip)) {
+            const scene::Pose quarter = scene::EvaluateClip(clip, len * 0.25f);
+            for (int k = 0; k < scene::kBoneCount; ++k) {
+                EXPECT_LT(AngleBetween(a.local[k], end.local[k]), 2e-3f) << c;
+                EXPECT_LT(AngleBetween(quarter.local[k], later.local[k]), 2e-3f) << c;
+            }
+        } else {
+            for (int k = 0; k < scene::kBoneCount; ++k) EXPECT_LT(AngleBetween(end.local[k], later.local[k]), 2e-3f) << c;
+        }
+    }
+}
+
+TEST(Rig, SpeedBlendsIdleIntoWalkAndTheLegsSwingWithTheDistance) {
+    const scene::RigDesc rig = scene::HumanRig();
+    scene::Animator still, walker;
+    scene::Pose standing, walking;
+    float swing = 0.0f;
+    for (int i = 0; i < 120; ++i) {
+        standing = scene::Animate(still, {.speed = 0.0f}, 1.0f / 60.0f, rig);
+        walking = scene::Animate(walker, {.speed = 3.0f}, 1.0f / 60.0f, rig);
+        swing = std::max(swing, AngleBetween(walking.local[kLegL], glm::quat(1, 0, 0, 0)));
+    }
+    EXPECT_LT(AngleBetween(standing.local[kLegL], glm::quat(1, 0, 0, 0)), 0.01f);
+    EXPECT_GT(swing, glm::radians(25.0f));
+    // 2 s at 3 m/s with a 1.4 m stride: the phase moved about 4.3 cycles (it wraps in 0..1).
+    EXPECT_GE(walker.walkPhase, 0.0f);
+    EXPECT_LT(walker.walkPhase, 1.0f);
+}
+
+TEST(Rig, ACastRaisesTheRightArmThenLetsItDown) {
+    const scene::RigDesc rig = scene::HumanRig();
+    scene::Animator a;
+    scene::Animate(a, {}, 1.0f / 60.0f, rig);
+    const scene::Pose up = [&] {
+        scene::Pose p;
+        for (int i = 0; i < 9; ++i) p = scene::Animate(a, {.castSeq = 1}, 1.0f / 60.0f, rig);
+        return p;
+    }();
+    EXPECT_GT(AngleBetween(up.local[kArmR], glm::quat(1, 0, 0, 0)), glm::radians(60.0f));
+    scene::Pose after;
+    for (int i = 0; i < 60; ++i) after = scene::Animate(a, {.castSeq = 1}, 1.0f / 60.0f, rig);
+    EXPECT_LT(AngleBetween(after.local[kArmR], glm::quat(1, 0, 0, 0)), glm::radians(10.0f));
+}
+
+TEST(Rig, ADeadFigureFallsOverAndAFigureFirstSeenDeadLiesAtOnce) {
+    const scene::RigDesc rig = scene::HumanRig();
+    scene::Animator a;
+    scene::Animate(a, {}, 1.0f / 60.0f, rig);
+    scene::Pose p;
+    for (int i = 0; i < 90; ++i) p = scene::Animate(a, {.dead = true}, 1.0f / 60.0f, rig);
+    EXPECT_GT(AngleBetween(p.local[kPelvis], glm::quat(1, 0, 0, 0)), glm::radians(80.0f));
+    EXPECT_LT(p.lift, -5.0f);
+    scene::Animator b;
+    const scene::Pose first = scene::Animate(b, {.dead = true}, 1.0f / 60.0f, rig);
+    EXPECT_GT(AngleBetween(first.local[kPelvis], glm::quat(1, 0, 0, 0)), glm::radians(80.0f));
+}
+
+TEST(Rig, CountersSeenFirstPlayNothing) {
+    const scene::RigDesc rig = scene::GoblinRig();
+    scene::Animator a;
+    const scene::Pose p = scene::Animate(a, {.castSeq = 7, .hitSeq = 3, .attackSeq = 9}, 1.0f / 60.0f, rig);
+    EXPECT_LT(AngleBetween(p.local[kArmR], glm::quat(1, 0, 0, 0)), glm::radians(10.0f));
+}

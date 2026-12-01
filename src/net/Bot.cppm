@@ -44,6 +44,9 @@ export namespace vortex::net {
         float walkOut = 0.0f;
         float walkAngle = 0.0f;           ///< [world-2a] the walk-out's direction, degrees from +x towards +z
         bool walkAcross = false;          ///< waypoints from the play bounds' -x edge to +x along the middle z and back (set at the Welcome)
+        /// [chr-3] Waypoints into the goblin dungeon of a land region (its entrance, then every room) and fight mode
+        /// against the goblins of the GoblinStates (`vortex_server --dungeon`).
+        bool dungeon = false;
         bool stand = false;               ///< no controls at all
         /// Injected fault: its generator makes this chunk differently (client.wrapGenerator, BreakChunks);
         /// it stands until that chunk was installed from the server's data, then plays.

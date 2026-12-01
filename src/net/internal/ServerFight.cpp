@@ -187,7 +187,7 @@ namespace vortex::net {
     }
 
     bool Server::Impl::NotAliveAt(uint8_t slot, uint32_t inputTick) const {
-        if (!Fighting()) return false;
+        if (!Lives()) return false;
         const sim::FighterState& f = fighters[slot];
         // Dead now, or an input from before the current life (the dead time, or before a round start's teleport) that
         // arrives late (review of [wp-7]: it cast from the corpse with a charge of the new life).
@@ -203,8 +203,13 @@ namespace vortex::net {
     }
 
     void Server::Impl::DealDamage(const sim::DamageEvent& event) {
-        if (!Fighting() || round.phase != sim::RoundPhase::Live || event.target == 0) return;
+        // [chr-3] Damage to a goblin: any session, any phase (characters.md "Goblins").
+        if (event.goblin != 0) return DealGoblinDamage(event);
+        // [chr-3] A sandbox with `pve` takes only the goblins' damage (players never hurt players there).
+        const bool pve = !Fighting() && Rules().pve && event.cause == static_cast<uint8_t>(sim::DamageCause::Goblin);
+        if ((!pve && (!Fighting() || round.phase != sim::RoundPhase::Live)) || event.target == 0) return;
         const uint32_t tick = Tick();
+        if (event.cause == static_cast<uint8_t>(sim::DamageCause::Goblin)) pveHurtTick[event.target - 1] = tick;
         const uint8_t slot = static_cast<uint8_t>(event.target - 1);
         Peer* victim = PeerOfSlot(event.target);
         if (victim == nullptr) return;
@@ -219,6 +224,10 @@ namespace vortex::net {
         if (r.dealt <= 0) return;
         ++stats.damageEvents;
         stats.damageTotal += static_cast<uint32_t>(r.dealt);
+        if (event.cause == static_cast<uint8_t>(sim::DamageCause::Goblin)) {
+            ++stats.goblinHits;
+            stats.goblinDamage += static_cast<uint32_t>(r.dealt);
+        }
         if (!r.killed) return;
         ++stats.deaths;
         // [mech-1] What it held falls before the death's effects (HolderDead).
@@ -245,6 +254,7 @@ namespace vortex::net {
         Log::Info("Kill: tick {} slot {} (team {}) by {}, credit {}", tick, slot, target.team, sim::ToString(kill.cause),
                   kill.killer != 0 ? std::format("slot {}", kill.killer - 1) : std::string("none"));
         SendKill(kill);
+        if (!Fighting()) return;   // [chr-3] a PvE death: no roster, no round
         SendRoster();
         if (round.score != score || round.phase != loggedPhase) SendRound();
     }
@@ -307,7 +317,7 @@ namespace vortex::net {
     }
 
     void Server::Impl::StepFight() {
-        if (!Fighting()) return;
+        if (!Fighting()) return StepPveLives();
         if (!sessionOver) StepRoundAndLives();
         FlushRoster();
     }
@@ -353,7 +363,7 @@ namespace vortex::net {
 
     Snapshot::Fight Server::Impl::OwnerFightOf(uint8_t slot) const {
         Snapshot::Fight o;
-        if (!Fighting()) return o;                           // health 100, charges 0, flags 0
+        if (!Lives()) return o;                             // health 100, charges 0, flags 0
         const sim::FighterState& f = fighters[slot];
         const uint32_t tick = Tick();
         o.health = static_cast<uint8_t>(std::clamp<int>(f.health, 0, 255));
@@ -368,7 +378,7 @@ namespace vortex::net {
     }
 
     uint8_t Server::Impl::RemoteFightOf(uint8_t slot) const {
-        if (!Fighting()) return 100;
+        if (!Lives()) return 100;
         const sim::FighterState& f = fighters[slot];
         return static_cast<uint8_t>(std::clamp<int>(f.health, 0, 127) | (f.dead ? RemotePlayer::kDeadBit : 0));
     }

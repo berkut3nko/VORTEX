@@ -19,8 +19,8 @@ import :rules;
 // docs/design/fight.md "Rules": health, damage, charges, teams and the round; server-only results. [wp-7]
 export namespace vortex::sim {
     /// @brief Why a player lost health (fight.md "Damage"). Wire format (KillNotice).
-    enum class DamageCause : uint8_t { None = 0, Blast = 1, Fall = 2, Lava = 3, Void = 4, Crush = 5 };
-    inline constexpr uint8_t kMaxDamageCause = 5;
+    enum class DamageCause : uint8_t { None = 0, Blast = 1, Fall = 2, Lava = 3, Void = 4, Crush = 5, Goblin = 6 };
+    inline constexpr uint8_t kMaxDamageCause = 6;
     /// @brief A session's game (session key `mode`). Wire format (Welcome, RoundUpdate).
     /// Siege (fight.md "Siege"): team 1 defends Hollowkeep's sanctum, team 2 attacks it.
     enum class GameMode : uint8_t { Sandbox = 0, Deathmatch = 1, Felling = 2, Siege = 3 };
@@ -51,6 +51,9 @@ export namespace vortex::sim {
         uint16_t creditTicks = 300;                    ///< environment deaths credit the last enemy attacker this recent
         uint8_t minPlayers = 2;                        ///< [min_players]
         bool endSession = true;                        ///< [end_session]
+        /// [pve] [chr-3] A sandbox where goblins hurt players: health, death and a respawn at the spawn; players never
+        /// hurt players (characters.md "Decision" 6). Server only: no wire value.
+        bool pve = false;
         uint16_t fallSafeCmS = 1253;                   ///< an 8 m fall (sqrt(2 g 8) = 12.53 m/s); 886 (4 m) before 2026-12-01
         uint16_t fallPerMetrePerSecond = 11;
         int16_t fallMaxDamage = 25;                    ///< no fall takes more

@@ -13,6 +13,7 @@ module;
 export module vortex.scene;
 
 export import :components;
+export import :rig;
 
 import vortex.core;
 import vortex.math;

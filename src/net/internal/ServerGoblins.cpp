@@ -1,0 +1,212 @@
+module;
+
+#include <entt/entt.hpp>
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <format>
+#include <functional>
+#include <limits>
+#include <map>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <tuple>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <variant>
+#include <vector>
+
+module vortex.net;
+
+import vortex.core;
+import vortex.math;
+import vortex.voxel;
+import vortex.physics;
+import vortex.scene;
+import vortex.sim;
+import :server_impl;
+
+// Server::Impl: the goblins of a land region's dungeon (docs/design/characters.md "Goblins") and the sandbox's PvE lives
+// (`pve`). The goblins are the server's: it steps them, every damage to or from one goes through DealDamage, and the
+// clients near them get GoblinStates on the events channel.
+namespace vortex::net {
+    using namespace detail;
+
+    namespace {
+        constexpr uint32_t kGoblinSendTicks = 6;      // 10 messages a second
+        constexpr float kGoblinSendRadius = 64.0f;    // metres from the receiver's feet
+        constexpr int16_t kSpellGoblinDamage = 25;    // a spell's damage at its hit point, 0 at 2.5 m
+        constexpr float kSpellGoblinRadius = 2.5f;
+    }
+
+    void Server::Impl::StartGoblins() {
+        if (!region.land) return;
+        const voxel::LandStructures structures =
+            voxel::PlanLandStructures(*region.land, sim::RegionLandSettings(region, *region.land, zone->simulation->WorldMaterialIds()));
+        glm::vec3 middle(0.0f);
+        const std::vector<voxel::GoblinHome> homes = voxel::PlanGoblins(structures, &middle);
+        if (homes.empty()) return;
+        goblins = sim::MakeGoblins(homes, middle, goblinRules);
+        goblinsOn = true;
+        Log::Info("Goblins: {} in the dungeon at ({:.1f}, {:.1f}, {:.1f}) m (chief {}); PvE {}", goblins.goblins.size(), middle.x, middle.y, middle.z,
+                  std::count_if(homes.begin(), homes.end(), [](const voxel::GoblinHome& h) { return h.chief; }), Rules().pve ? "on" : "off");
+    }
+
+    void Server::Impl::StepGoblins() {
+        if (!goblinsOn) return;
+        const auto start = std::chrono::steady_clock::now();
+        const uint32_t tick = Tick();
+        std::vector<sim::GoblinTarget> targets;
+        for (const auto& [id, p] : PlayersBySlot()) {
+            const sim::FighterState& f = fighters[p->slot];
+            targets.push_back({static_cast<uint8_t>(p->slot + 1), p->player->state.position, !(Lives() && (f.dead || !f.spawned))});
+        }
+        std::vector<sim::GoblinHit> hits;
+        sim::StepGoblins(goblins, zone->simulation->World(), targets, tick, zone->simulation->FixedTimeStep(), hits, goblinRules);
+        for (const sim::GoblinHit& h : hits) DealDamage({h.player, 0, h.amount, static_cast<uint8_t>(sim::DamageCause::Goblin)});
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        goblinStepSeconds += seconds;
+        goblinStepMax = std::max(goblinStepMax, seconds);
+        ++goblinSteps;
+        if (tick % kGoblinSendTicks == 0) SendGoblins();
+    }
+
+    void Server::Impl::SendGoblins() {
+        const uint32_t tick = Tick();
+        for (auto& [id, p] : peers) {
+            if (!p.joined || !p.player || p.closing) continue;
+            GoblinStates m;
+            m.tick = tick;
+            for (const sim::Goblin& g : goblins.goblins) {
+                if (g.gone || glm::length(g.feet - p.player->state.position) > kGoblinSendRadius) continue;
+                if (m.goblins.size() >= kMaxGoblinRecords) break;
+                GoblinRecord r;
+                r.id = g.id;
+                r.feet = g.feet;
+                const float turn = g.yaw / 6.2831853f;
+                r.yaw = static_cast<uint8_t>(static_cast<int>(std::lround((turn - std::floor(turn)) * 256.0f)) & 0xFF);
+                r.health = static_cast<uint8_t>(std::clamp<int>(g.health, 0, 255));
+                r.flags = static_cast<uint8_t>(static_cast<uint8_t>(g.state) | (g.chief ? GoblinRecord::kChief : 0) |
+                                               (g.moving ? GoblinRecord::kMoving : 0) | (g.gone ? GoblinRecord::kGone : 0));
+                r.attackSeq = g.attackSeq;
+                r.hitSeq = g.hitSeq;
+                m.goblins.push_back(r);
+            }
+            // A client that had goblins near and has none now gets one empty message, so it removes them.
+            if (m.goblins.empty() && !p.goblinsSent) continue;
+            p.goblinsSent = !m.goblins.empty();
+            const std::vector<uint8_t> bytes = Encode(m);
+            ++stats.goblinMessages;
+            stats.goblinBytes += bytes.size();
+            Send(id, Channel::Events, bytes);
+        }
+    }
+
+    void Server::Impl::GoblinBlast(const sim::ActionRequest& request, const voxel::SphereQ& sphere) {
+        if (!goblinsOn || failed) return;
+        const float vs = zone->simulation->World().VoxelSize();
+        // The blast's own rule even in a sandbox: goblins are always fair game (PvE).
+        const sim::BlastDamageRule rule = sim::FightRules{}.blast;
+        std::vector<sim::GoblinDamage> damage;
+        sim::GoblinsInBlast(goblins, rule, sphere.center, vs, damage, goblinRules);
+        // A goblin the ray met before the blast's centre takes the centre's damage (a direct hit).
+        if (request.player != 0) {
+            const glm::dvec3 centre = glm::dvec3(sphere.center) * (static_cast<double>(vs) / 16.0);
+            double distance = 0.0;
+            const uint16_t direct = sim::RayGoblin(goblins, request.eye, request.dir, glm::length(centre - request.eye) + 0.5, distance, goblinRules);
+            if (direct != 0) {
+                auto it = std::find_if(damage.begin(), damage.end(), [&](const sim::GoblinDamage& d) { return d.goblin == direct; });
+                if (it == damage.end()) damage.push_back({direct, rule.centre});
+                else it->amount = std::max(it->amount, rule.centre);
+            }
+        }
+        for (const sim::GoblinDamage& d : damage)
+            DealDamage({0, request.player, d.amount, static_cast<uint8_t>(sim::DamageCause::Blast), d.goblin});
+    }
+
+    void Server::Impl::GoblinSpell(const glm::ivec3& hitQ, uint8_t player) {
+        if (!goblinsOn || failed || hitQ == glm::ivec3(0)) return;
+        const double vs = static_cast<double>(zone->simulation->World().VoxelSize());
+        const glm::vec3 point = glm::vec3(glm::dvec3(hitQ) * (vs / 16.0));
+        std::vector<sim::GoblinDamage> damage;
+        sim::GoblinsNear(goblins, point, kSpellGoblinRadius, kSpellGoblinDamage, damage);
+        for (const sim::GoblinDamage& d : damage)
+            DealDamage({0, player, d.amount, static_cast<uint8_t>(sim::DamageCause::Blast), d.goblin});
+    }
+
+    void Server::Impl::DealGoblinDamage(const sim::DamageEvent& event) {
+        if (!goblinsOn || event.goblin == 0 || event.goblin > goblins.goblins.size()) return;
+        const sim::Goblin& g = goblins.goblins[event.goblin - 1];
+        if (g.state == sim::GoblinState::Dead) return;
+        const int16_t before = g.health;
+        const bool killed = sim::DamageGoblin(goblins, event.goblin, event.amount, event.source, Tick(), goblinRules);
+        stats.goblinDamageTaken += static_cast<uint32_t>(before - goblins.goblins[event.goblin - 1].health);
+        if (event.source != 0 && PeerOfSlot(event.source) != nullptr) {
+            sim::FighterState& f = fighters[event.source - 1];
+            f.hits = static_cast<uint8_t>(f.hits + 1);   // the hit marker
+        }
+        if (killed) {
+            ++stats.goblinKills;
+            Log::Info("Goblins: goblin {}{} slain at tick {} by {}", event.goblin, g.chief ? " (the chief)" : "", Tick(),
+                      event.source != 0 ? std::format("slot {}", event.source - 1) : std::string("nobody"));
+        }
+    }
+
+    void Server::Impl::StepPveLives() {
+        if (Fighting() || !Rules().pve) return;
+        const uint32_t tick = Tick();
+        for (const auto& [id, p] : PlayersBySlot()) {
+            sim::FighterState& f = fighters[p->slot];
+            if (f.dead) {
+                if (tick >= f.respawnTick) PveRespawn(p->slot);
+                continue;
+            }
+            // 1 health a second after 5 s without a goblin's hit.
+            if (f.health < Rules().maxHealth && tick - pveHurtTick[p->slot] > 300 && tick % 60 == 0) f.health = static_cast<int16_t>(f.health + 1);
+        }
+    }
+
+    void Server::Impl::PveRespawn(uint8_t slot) {
+        Peer* p = PeerOfSlot(static_cast<uint8_t>(slot + 1));
+        if (p == nullptr) return;
+        sim::FighterState& f = fighters[slot];
+        const uint32_t tick = Tick();
+        glm::dvec3 feet(tmpl.spawn);
+        if (const std::optional<glm::dvec3> beside = PartySpawn(slot)) feet = *beside;
+        sim::StartLife(f, Rules(), tick);
+        Player& pl = *p->player;
+        pl.state = sim::PlayerState{};
+        pl.state.position = glm::vec3(feet);
+        pl.state.lastButtons = sim::kPlayerButtonMask;
+        sim::StartFreshLife(pl.state);
+        pl.lateJump = false;
+        sim::RestorePlayer(zone->simulation->Physics(), pl.character, pl.state);
+        tickFlushCooks += zone->simulation->Terrain().FlushBox(sim::PlayerReach(pl.state.position, settings.player));
+        pl.Store(tick);
+        ++stats.respawns;
+        Log::Info("Fight: slot {} spawns at ({:.1f}, {:.1f}, {:.1f}) life {}", slot, feet.x, feet.y, feet.z, f.lifeSeq);
+    }
+
+    std::string Server::GoblinLine() const {
+        const Impl& s = *m_Impl;
+        if (!s.goblinsOn) return {};
+        return std::format("Goblins: {} living of {}, kills {}, hits on players {}, damage to players {} hp, to goblins {} hp, respawns {}, sight rays {}, "
+                           "step {:.4f} ms mean, {:.3f} ms max, {} messages ({} B)",
+                           sim::LivingGoblins(s.goblins), s.goblins.goblins.size(), s.stats.goblinKills, s.stats.goblinHits, s.stats.goblinDamage,
+                           s.stats.goblinDamageTaken, s.goblins.respawns, s.goblins.sightChecks,
+                           s.goblinSteps > 0 ? s.goblinStepSeconds * 1000.0 / static_cast<double>(s.goblinSteps) : 0.0, s.goblinStepMax * 1000.0,
+                           s.stats.goblinMessages, s.stats.goblinBytes);
+    }
+
+    const sim::GoblinSet& Server::Goblins() const { return m_Impl->goblins; }
+}

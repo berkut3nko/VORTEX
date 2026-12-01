@@ -107,6 +107,8 @@ export namespace vortex::sim {
         uint8_t source = 0;                  ///< slot + 1 of the actor; 0 = none
         int16_t amount = 0;
         uint8_t cause = 0;                   ///< sim::DamageCause
+        /// [chr-3] Not 0: the damage goes to this goblin (sim::Goblin::id), `target` is ignored.
+        uint16_t goblin = 0;
     };
     /// @brief A velocity change of a player, cm/s per axis ([mag-1] fills; empty until then).
     struct PlayerImpulse {

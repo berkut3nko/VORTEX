@@ -294,6 +294,12 @@ namespace vortex::net {
                         if (!Decode(e.data, invite)) return Fail("malformed PartyInvite");
                         partyInvite = invite.slot;
                         ++partyInvites;
+                    } else if (*type == MessageType::GoblinStates) {
+                        // [chr-3] Taken on receipt (the events channel keeps the order).
+                        GoblinStates states;
+                        if (!Decode(e.data, states)) return Fail("malformed GoblinStates");
+                        goblins = std::move(states);
+                        ++goblinMessages;
                     } else if (*type == MessageType::PartyUpdate) {
                         if (!Decode(e.data, party)) return Fail("malformed PartyUpdate");
                     } else if (*type == MessageType::RoundUpdate) {
@@ -486,6 +492,8 @@ namespace vortex::net {
     std::optional<uint8_t> Client::PartyInviteFrom() const { return m_Impl->partyInvite; }
     uint32_t Client::PartyInviteArrivals() const { return m_Impl->partyInvites; }
     const PartyUpdate& Client::Party() const { return m_Impl->party; }
+    const GoblinStates& Client::Goblins() const { return m_Impl->goblins; }
+    uint32_t Client::GoblinMessages() const { return m_Impl->goblinMessages; }
 
     void Client::SetSpellGesture(const sim::SpellGesture& gesture) { m_Impl->pendingGesture = gesture; }
     std::vector<CastFx> Client::TakeCastFx() {
