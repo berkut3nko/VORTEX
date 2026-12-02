@@ -507,9 +507,11 @@ In rough order:
   for play), [mag-6] presentation and tuning. None needs spread S4.
 - Hollowkeep v2 and its siege event ([design/castle-siege.md](design/castle-siege.md), designed 2026-12-01, the
   owner's request): [castle-1]..[castle-4] (the twin-crag site, the gate sequence, weak spots and the secret tunnel,
-  the siege simulation with gate G29) need no protocol change; [castle-5] interactions, [castle-6] the event (claim,
-  muster, tickets; one protocol bump), [castle-7] after [mech-2]'s session part, [mech-3] and [mech-5], [castle-8]
-  tuning with [area-2]. 31-39 d (e) for [castle-1]..[castle-6].
+  the siege simulation with gate G29) need no protocol change; [castle-5] interactions, [castle-6] the event rules
+  on the fixed session (the hall claim, spawn points inside and round the castle, tickets; a protocol bump),
+  [castle-7] the siege compass (a protocol bump), [castle-8] the walk-in event on the world server after [world-2b2]
+  and [world-3] are merged, [castle-9] after [mech-2]'s session part, [mech-3] and [mech-5], [castle-10] tuning.
+  27-35 d (e) for [castle-4]..[castle-8].
 - [si-1] objects break under their own weight and [si-3] re-checks away from casts, after W1 (shred.md SI plan).
 - [mech-2]..[mech-4] ropes, siege kit, placement (mechanisms.md; the offline part of [mech-2] is built: load ropes,
   chains, cutting, release with E, drawing, the yard's gallows; its session part is not); [spread-S2]..[spread-S6] fire in a session (a

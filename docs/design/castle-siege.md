@@ -4,10 +4,10 @@
 
 | | |
 |---|---|
-| Status | `[castle-1]`-`[castle-3]` built (2026-12-01 and -02, not reviewed): "The site as built", "The gate sequence as built", "Weak spots and hidden ways as built". `[castle-4]`-`[castle-8]` designed. |
-| Decided | The owner, 2026-12-01: "castle redesign required cause medival castles always designed to tighten siedge process and infastructure looks almost as maze, with tunnel or secret route for escape, research Trosky castle as example, simultaneously plan event in this castle, first player group go inside, closes gates and start defending, design siedge simulation, routes for attakers and defenders"; and the same day: "fill castle with a lot of interactions, gates, doors, crates, ropes, weak spots on walls". Us, 2026-12-01 (the owner may veto): "Decision" items 1-16 and the answers in "Open questions". |
+| Status | `[castle-1]`-`[castle-3]` built (2026-12-01 and -02, not reviewed): "The site as built", "The gate sequence as built", "Weak spots and hidden ways as built". `[castle-4]`-`[castle-10]` designed; "The event" rewritten 2026-12-02 for the walk-in entry, the hall claim, the spawn points and the siege compass. |
+| Decided | The owner, 2026-12-01: "castle redesign required cause medival castles always designed to tighten siedge process and infastructure looks almost as maze, with tunnel or secret route for escape, research Trosky castle as example, simultaneously plan event in this castle, first player group go inside, closes gates and start defending, design siedge simulation, routes for attakers and defenders"; and the same day: "fill castle with a lot of interactions, gates, doors, crates, ropes, weak spots on walls". The owner, 2026-12-02: "defenders spawn in the hall, they shouldn't spawn(only if they die, few spawn points in castle) some where when event starts, who came first to event area, or in hall gets role of defender, so player from open map seamless comes to area, can draw some spheric zone get sync and connected to session, server start sends them updates. Make some events triggers to show defenter from which side siedge happend(compass that show where players breach walls, spawn siedge players, from different castle side behind castle walls)". Us, 2026-12-01 and -02 (the owner may veto): "Decision" items 1-18 and the answers in "Open questions". |
 | Next | `[castle-4]` (the siege simulation) and `[castle-5]` (interactions); the order is in "Stages". |
-| Open | "Open questions" 1-10, each with the answer we took. |
+| Open | "Open questions" 1-16, each with the answer we took. |
 | History | - |
 | Marks | (e) is an estimate; a stage replaces it with a measurement. 1 voxel = 0.125 m. Heights are metres over the outer ward's floor. Code read at engine `bc40b94` (protocol 20, `sim::kPlayerRuleRevision` 6). |
 
@@ -19,8 +19,8 @@ bench", [open-world.md](open-world.md) (parties), the game's
 
 This design replaces the layout of fortress.md "Siege and route-building blueprint" (one bailey, a straight gate) with
 a maze of wards on two rock crags. Fortress.md stays the reference for the wall anatomy, the towers, the roofs, the
-material matrix and the stamper. Fight.md "Siege" stays the base of the event rules; this design adds the claim, the
-muster, sides from parties and the respawn rules.
+material matrix and the stamper. Fight.md "Siege" stays the base of the event rules; this design adds the walk-in
+entry on the world server, the hall claim, the muster, sides from parties, the spawn points and the siege compass.
 
 ## Research: Trosky and what medieval sieges teach
 
@@ -70,8 +70,8 @@ Hollowkeep v2 is our own fictional castle. Its crags are the Anvil (high, the ke
    own gate and walls, and each falls only by its own route.
 5. **The sanctum stays the keep's ground-floor room** (fight.md "Siege"), now on the Anvil crag, 12 m over the outer
    ward. 2 ways reach it on foot (the timber stair, the rock stair), and 1 secret way from below (the tunnel).
-6. **The first side to throw the Great Winch claims the castle** and defends it; every later side attacks
-   ("The event").
+6. **The first side to hold the hall for 5 s claims the castle** and defends it; every later side attacks. Ties go
+   to the side that crossed the event dome first. The claim throws the Great Winch, which shuts G2 ("The event").
 7. **6 attacker routes** with designed costs and counters; no route is free ("Routes").
 8. **Interior lines for defenders:** wall walks, a timber walkway from the Horn tower and a fall-back path give
    defenders 5-12 s to every defence point ("Defender routes").
@@ -85,11 +85,18 @@ Hollowkeep v2 is our own fictional castle. Its crags are the Anvil (high, the ke
 13. **The planner writes the routes as data** (`FortPlan` siege routes, defence points, ward boxes). They are not
     in `FortPlanHash`: they change no voxel. A layout change moves the routes with it.
 14. **New materials: `basalt` and `tuff`** (appended ids; `voxel::MaterialTableHash` and `buildHash` change).
-15. **Reset by the area server's rebuild** (event-areas.md decision 8) when `[area-2]` exists; until then a castle
-    session ends after its round, as today. The settle of roadmap-and-launch.md 3.5 comes later.
-16. **One protocol bump,** in `[castle-6]` (the event's phase, end and tickets). Bars, cauldrons and the bell are
-    Lever-kind mechanisms that the server and the client recognise by their place in the plan, so `[castle-5]` adds
-    no wire value. Every other stage changes only `buildHash` or nothing.
+15. **Reset in place** on the world server: the event zone drops its edits and generates the dome's chunks again
+    ("Time limits and the reset"). The fixed `hollowkeep.session` ends after its round, as today. The settle of
+    roadmap-and-launch.md 3.5 comes later.
+16. **Two protocol bumps:** `[castle-6]` (the event's phase, end, tickets, the claim and the spawn choice) and
+    `[castle-7]` (the compass's `SiegeMark`). Bars, cauldrons and the bell are Lever-kind mechanisms that the server
+    and the client recognise by their place in the plan, so `[castle-5]` adds no wire value. Every other stage
+    changes only `buildHash` or nothing.
+17. **Walk in, no start spawn** (the owner, 2026-12-02): the event runs on the world server in a sim zone round the
+    castle; a player who crosses the event dome (96 m) takes part, with no new connection, no load and no teleport.
+    Respawns only after a death: defenders at 4 points inside, attackers at 5 points round the castle ("The event").
+18. **A siege compass for defenders:** server triggers from the ops, the respawns and the feet mark breaches,
+    spawning attackers, attackers in a ward, gates under attack, the open tunnel, digging and lost spawn points.
 
 ## Castle layout v2
 
@@ -100,24 +107,24 @@ frame so that the road's last leg comes from the site's gate direction, as fortr
 
 ```
            x = -12 m                                                            x = 130 m
-  -8 m |,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,|
+  -8 m |,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,|
   -4 m |////////////////////////////////////////////////////////////////////,,,|
    0 m |,,~~~~###h####O#######O###m######O######f####O##########O#g###O,,,,,,,,|
    4 m |,,~~~~#......2................................................#,,,,,,,,|
    8 m |,,~~~~#...#..2O...............................................#,,,,,,,,|
   12 m |,==---1...#..#................................................r,,,,,,,,|
-  16 m |,=~~~~#...#..#................................................#,,,,,,,,|
+  16 m |,=~~~~#...#..#................................................#,,,,,,A,|
   20 m |,=~~~~########................................................O,,,,,,,,|
   24 m |,=,,,,,,,,,,,#.......>>>>>>>>>>>>>>>>>>>>>>>>>>>>>3...........P,,,,,,,,|
   28 m |,=,,,,,,,,,,^^^^^^^^^#############################^^^^^^^^^^^^#,,,,,/,,|
   32 m |,=,,,,,,,,,,^^^^^^^^^#............................^^KKKKKKKK^^#,,,,,/,,|
-  36 m |,=,,,,,,,,,,^^^HHHH^^#.............LLLLLL.b.......^^KKKKKKKK^^#,,,,,/,,|
+  36 m |A=,,,,,,,,,,^^^HHHH^^#.............LLLLLL.b.......^^KKKKKKKK^^#,,,,,/,,|
   40 m |,=,,,,,,,,,,^^^HHHH^^#.........w...LLLLLL.........^^KKKsKKKK^^,,,,,,/,,|
   44 m |,=,,,,,,,,,,^^^^^^^^^#............................^^KKKKKKKK^^,,,,,,/,,|
   48 m |,=,,,,,,,,,,^^^^^^^^^###############l#############^^^^^^^^:^^^,,,,,,/,,|
   52 m |,=,,,,,,,,,,,,,,,,,,,^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^:^,,,,,,/,,|
   56 m |,=,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,:,,,,,/,,|
-  60 m |,=,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,:,,,/,,|
+  60 m |,=,,,,,,,,,,,,,,A,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,:,,,/,,|
   64 m |,======================================================================|
   68 m |,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,X,,,,,|
   72 m |,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A,,|
@@ -137,9 +144,9 @@ frame so that the road's last leg comes from the site's gate direction, as fortr
 | `P` | the postern; `X` the tunnel's outer mouth in the cleft; `:` the tunnel's line under the rock |
 | `s` | the sanctum; `L` the hall; `b` the bell; `w` the well |
 | `h`, `m`, `f`, `g`, `r`, `l` | weak spots: hoardings, the mine bay, the filled-in old gate, the drain grate, the repair patch, the latrine chute ("Weak spots") |
-| `A` | the attackers' camp (their spawn ring) at the road's foot |
+| `A` | the attackers' 5 spawn points A1-A5 round the castle ("Spawn points"); A4 is the camp at the road's foot |
 
-The walk: from the camp `A` the road runs west 138 m under the core's cliffs and the keep's crag (the castle on the
+The walk: from the camp (A4) the road runs west 138 m under the core's cliffs and the keep's crag (the castle on the
 right), turns north at the west end and climbs 52 m under the Horn crag and the barbican (the castle on the right
 again), then turns east over the drawbridge into G1. Inside, the way bends north round the spur wall, then east
 through G2 into the outer ward, east up the ramp along the core's wall (the wall on the right), and through the
@@ -175,12 +182,12 @@ dog-leg G3 into the core. The keep's door is 8 m over the core's floor.
 | Walled ramp | outer | 3 wide, 54 long, rising 4 m | ashlar, a parapet 1.2 m on the north side | the way to G3, overlooked from the core's wall |
 | Inner gate G3 | core | a gate tower 8 x 8; dog-leg passage 3 wide | granite piers, ashlar, oak_iron door, 1 portcullis | the turn under the keep's crag |
 | The core (Saddle) | core | 56 x 16 | ashlar walls 2 m, granite batters on the cliff | the hall, the chapel, the well, the bell |
-| Hall and chapel | core | hall 12 x 8, 2 storeys; chapel 6 x 5 | ashlar, plank floors, slate roofs | the defenders' spawn (D1) |
+| Hall and chapel | core | hall 12 x 8, 2 storeys; chapel 6 x 5 | ashlar, plank floors, slate roofs | the claim's room; a defenders' spawn point (D1) |
 | Horn tower | core | 7 x 7 on the Horn crag; 4 storeys | granite to +13, ashlar above | covers the road's west leg and the barbican |
 | Horn walkway | core / outer | 1.5 wide, 10 long, on 2 struts | planks on wood beams (a set piece) | the defenders' short way to the barbican's walk |
 | Keep | keep | 16 x 16, 22 high; shell 3 m low, 2 m high | granite to 8 m, ashlar above, bedrock keel | the last stand |
 | Sanctum | keep | 9.5 x 9.5, 4.5 high (fight.md "Siege") | granite shell, bedrock floor | the objective |
-| Keep upper hall | keep | 10 x 10, its floor 5 m over the sanctum | planks on joists | the defenders' fall-back spawn (D2) |
+| Keep upper hall | keep | 10 x 10, its floor 5 m over the sanctum | planks on joists | a defenders' spawn point (D2), the last one lost |
 | Timber keep stair | core / keep | 1.5 wide, 3 flights, 8 m up the crag | wood posts, planks | the main way up (fortress.md N5) |
 | Rock stair | core / keep | 1 wide, about 24 m along the crag's north face | basalt steps cut in the rock | the second way up; never falls |
 | Undercroft and cistern | keep | 6 x 4 and 4 x 3, cut in the crag | basalt, an ashlar vault | the tunnel's inner end |
@@ -234,35 +241,117 @@ Everything else is fortress.md's matrix. Terrain `stone` stays 3.0.
 
 ## The event
 
-The castle event runs on today's `mode = siege` session (fight.md "Siege") with the changes below. Sides are
-parties ([world-4]): a party is one side, a player without a party is a side alone.
+The owner, 2026-12-02: defenders do not spawn in the hall at the start; players walk in from the open map; the first
+group in the event area or in the hall defends; crossing a round zone connects the player to the event; a compass shows
+defenders where the siege happens; attackers spawn round the castle on different sides. This section is the design
+that follows from it. Sides are parties ([world-4]): a party is one side, a player without a party is a side alone.
+
+### Entry: walk in from the open world
+
+Nobody spawns at the event's start. A player walks to the castle across the open map and crosses the **event dome**.
+
+**Where the event runs.** On the world server (`mode = world`, open-world.md), not on a separate area server. The
+player is connected already ([world-1]'s start without flags) and the world server already sends the terrain round the
+feet ([world-2a]). So the hand-over changes the rules and the audience only: no new connection, no load screen, no
+teleport. The fixed `hollowkeep.session` (`mode = siege`) stays for the bots, the gates (G22, G23, G29) and private
+servers; it runs the same event rules, with its play bounds as the dome's box plus the band.
+
+**The dome.**
+- Its centre is plan (59, 32) at the outer ward's floor (the castle's middle; world (-145, 20.7, -148) on the world
+  map). Its radius is 96 m: the castle's corners are 82 m from the centre, the attacker spawn points 44-77 m.
+- Membership is by the quantised feet on x and z only (a circle on the ground, integer centimetres, squared in int64):
+  a player who flies or climbs over the castle is still inside. The server decides it once per tick.
+- The approach band is the ring from 96 m to 120 m. A player in the band is in the event zone (below) but not in the
+  event: the player sees the fighters and the bodies, and takes no part.
+- **What a player sees (decided):** a faint dome shell (the play-bounds curtain shader, `Engine::SetPlayBounds`, drawn
+  as a half sphere) that shows within 24 m of it and fades with distance; it is grey in `Open`, amber in `Muster` and
+  red in `Live`. Banner poles (a 4 m pole with a cloth, stamped by the planner, about 38 poles 16 m apart on the
+  circle; a pole that would stand in a wall, a road or water is left out) mark it on the ground. No ground marks: a
+  603 m ring of terrain edits changes trees, roads and villages for a line that the shell draws already.
+- At the crossing the HUD shows one line for 3 s: `HOLLOWKEEP - <PHASE>` and the role (`YOU DEFEND`, `YOU ATTACK`,
+  `OPEN - THE FIRST GROUP IN THE HALL DEFENDS`).
+
+**The event zone.** The server keeps one sim zone for the castle ([world-2b2]'s sim zone):
+- A fixed window of 72 x 72 chunks round the dome's centre (the band, 120 m, plus the 3-chunk flood margin, rounded
+  up), with the Hollowkeep template (mechanisms, props, lights). It does not move.
+- It loads when a player's feet come within 300 m of the centre (as [world-2b2]'s spawn is a member without a player,
+  the castle is one while a player is within 300 m) and ends 60 s after the last one leaves 300 m, only in `Open`. A
+  walk at 7 m/s from 300 m to the band takes 25 s; the load takes about 3 s (e).
+- A player whose feet enter the band transfers into the event zone ([world-2b2]'s transfer: the zone is loaded, so
+  the move happens between 2 ticks); a player who leaves the band transfers back into a world zone (a new zone loads
+  while the player plays on in the event zone, as a split). The castle's 44 mechanisms and 48 props come to the player
+  as `EntitySpawn` at the transfer, 24 m before the dome (about 30 KiB, 3 s at a walk).
+- **Loose leash:** a member's client window (48 chunks) may stand past the event zone's fixed window. Chunks there come
+  as `ChunkData` from the shared edit store, else the client generates them (open-world.md "The edit store": it feeds a
+  client whose window enters a chunk that no sim zone holds). Casts still fit the zone's window
+  (`sim::CastFitsRegion`, `insideWindow`): a cast whose centre is past it is refused `Outside`.
+- **Rules by zone:** the world mode stays a sandbox (`sim::SandboxRules`); the event zone runs the siege rules
+  (`GameMode::Siege`, this section) for players in the dome only. A player in the band takes no damage and deals none.
+- **The dome guard:** a cast or spell of a player outside the dome whose op box meets the dome is refused `Outside`
+  ([area-1]'s guard on the dome). Nobody shapes the castle from outside, and the castle stays pristine between events.
+- Store: 72 x 72 columns at about 2.5 dense chunks per column near the castle are about 13 000 slots (e). With the
+  spawn's wide zone (about 18 700) the server holds the castle and 3 lone zones (e); `[castle-8]` measures it.
+
+**What this reuses and what is new.**
+
+| Part | From | Use here |
+|---|---|---|
+| The connection, the start without flags | [world-1] | a player on the world server is connected before the castle |
+| The edit store, the window round the players | [world-2a] | the event zone's terrain; the loose leash's chunks |
+| Event audiences, `SkipEvent` | [world-2b1] | terrain ops in the dome reach every client whose window meets them; bodies and players reach the event zone's members |
+| Sim zones, the transfer, the budgets, a member without a player | [world-2b2] (on `feature/zones`, not merged) | the event zone, the hand-over at the band, its slots in the budget |
+| Parties as sides, no damage inside a party | [world-4] | the defenders' and attackers' sides |
+| The guard, the approach band, the leave under fire | event-areas.md [area-1], decision 7 | the dome guard, the band, the leave rule below |
+
+New: the event zone (a fixed window that loads by distance and carries a template), the loose leash, rules by zone, the
+dome (data in the plan, the shell, the poles), membership by feet, the reset in place ("Time limits and the reset").
+Not used: [area-1]'s prompt, the parked local world and its swap, `Hello::entry` and [area-2]'s rebuild of a whole
+`net::Server`; an offline game has no server, so it has no event (below).
+
+**Offline.** An offline game (no server, or `--offline`) draws the dome grey with the HUD line
+`THE SIEGE NEEDS THE SERVER - PLAYING OFFLINE` at the crossing, and the castle stays a sandbox place, as today.
+
+**Leaving.** A member who crosses the dome outward leaves the event. A leave within 5 s of damage from another side
+counts as a death credited to that side (event-areas.md decision 7, cause `Leave`). The server keeps each slot's side
+until the event ends: a player who comes back keeps the old side. So a defender cannot leave and come back as an
+attacker.
 
 ### Phases
 
 | Phase | Wire value | What happens | Ends |
 |---|---|---|---|
-| Open | `Warmup` (0) | The castle stands open: G1's drawbridge down, every gate up. No damage. Casts inside the castle box are refused (the held state of roadmap-and-launch.md 3.5). Players walk in and look round | a claim |
-| Muster | `Muster` (4, new) | 45 s. The defenders close the gates and set up: their casts work inside the castle box (walls, barricades); attackers' casts inside the box stay refused. No damage | 45 s, and at least 1 attacker side present |
-| Live | `Live` (2) | 600 s. Damage counts; every route is open | a win, or time |
-| Ended | `Ended` (3) | 10 s, the result on every screen | the reset |
+| Open | `Warmup` (0) | The castle stands open: G1's bridge down, every gate up. No damage. Casts inside the castle box are refused (the held state of roadmap-and-launch.md 3.5). Players walk in and look round | a claim |
+| Muster | `Muster` (4, new) | 45 s. The defenders close the gates and set up: their casts work inside the castle box (walls, barricades); attackers' casts inside the box stay refused. No damage | 45 s, and at least 1 attacker side in the dome |
+| Live | `Live` (2) | 600 s. Damage counts in the dome; every route is open | a win, or time |
+| Ended | `Ended` (3) | 10 s, the result on every member's screen | the reset |
 
-### The claim (how the first group takes the castle)
+### Roles: the claim at the hall
 
-- The **Great Winch** stands in G2's guardroom. In `Open`, a player holds E on it for 3 s (the winch hold of
-  `[mech-3]`; until then the guardroom's lever with a 3 s hold).
-- The claim needs: the claimer is alive and inside the outer curtain, and no player of another side stands in the
-  guardroom. A player of another side who comes into the guardroom stops the hold (contested, the HUD says so).
-- On the claim the claimer's side is the **defenders** (team 1, `sim::kSiegeDefenders`); every other side present
-  becomes an attacker side. The phase goes to `Muster`.
-- Players of other sides inside the outer curtain at the claim respawn at the camp (a server teleport, as a respawn:
-  a new `lifeSeq`, never a correction). The gates do not trap anybody who was not part of the claim.
-- A side joins the defenders only by the party invite of a defender ([world-4]); a member who leaves the party
-  becomes an attacker side alone at its next respawn.
+- **The claim.** In `Open`, a side claims the castle when a living member stands in the hall (D1's room: the hall's
+  ground floor, a plan box) for 5 s (300 ticks) and no player of another side is inside the outer curtain. The HUD
+  shows the progress to every player in the dome (`CLAIMING HOLLOWKEEP 3 S`).
+- **Contested.** A player of another side inside the outer curtain stops the progress (it does not reset); the HUD
+  says `CLAIM CONTESTED - 2 OTHERS INSIDE`.
+- **Ties.** After 20 s of contest in one claim (counted in ticks, the pauses added), the side in the hall whose first
+  member crossed the dome first claims (the server keeps each side's entry tick; equal ticks: the lower side id). This
+  is the owner's "who came first". Players of other sides inside the outer curtain at that claim are moved out to the
+  nearest attacker spawn point (a respawn teleport: a new `lifeSeq`, never a correction). This is the only move at the
+  event's start, and it happens only after a contest.
+- **A lone player** is a side of 1 and may claim. `Muster` then waits for attackers ("Time limits").
+- **The result.** The claimer's side is the **defenders** (team 1, `sim::kSiegeDefenders`). Every other side in the
+  dome, and every side that enters the dome later, is an **attacker side**. A player who enters the dome during
+  `Muster` or `Live` is an attacker (the crossing line says it) unless the player is in the defenders' party.
+- **The defenders' party.** A side joins the defenders only by the party invite of a defender ([world-4]; at most 4
+  members). A member who leaves the party becomes an attacker side alone at its next respawn.
+- **The Great Winch stays, as the gate-closing act.** The claim throws it: G2's 2 portcullises drop (until
+  `[mech-3]`: the server sets the 2 levers), so the castle is shut when `Muster` starts. In `Muster` and `Live` the
+  winch works by hand for every side (attackers inside can raise it). It is no longer the claim: the hall claim needs
+  the claimers inside the walls, which is the owner's rule.
 
 ### The gate-closing rule
 
-- The claim drops G2's 2 portcullises (linked to the winch) and raises G1's drawbridge (`[mech-3]`; until then the
-  outer leaves close). G3's portcullis and every door keep their state: the defenders close them by hand.
+- The claim drops G2's 2 portcullises (above). G1's bridge, G3's portcullis and every door keep their state: the
+  defenders close them by hand in `Muster` (G3's lever is 5 s from the hall).
 - In `Muster` and `Live` every gate works by its lever, winch or door for every side. A gate is no team lock:
   attackers inside can open it for their friends. A door barred from its inner side ("Interactions") refuses a use
   from the outer side.
@@ -276,54 +365,113 @@ parties ([world-4]): a party is one side, a player without a party is a side alo
 3. **Broken** (defenders, new `RoundEnd::Broken` 6): every attacker side has 0 tickets and no living player.
 4. **Abandoned** (a handicap, not a win): no living defender inside the outer curtain for 20 s in `Live`. Then the
    hold needs only 10 s until a defender comes back inside.
-5. **Forfeit**: the defenders' side has no players for 30 s: the attacker side with the most credited kills wins
-   (`Forfeit`); no attacker side: the event ends with no winner.
+5. **Forfeit**: no defender in the dome for 30 s: the attacker side with the most credited kills wins (`Forfeit`); no
+   attacker side: the event ends with no winner.
 
 Kills count in the score and give xp ([area-3]); they never end a siege.
 
-### Respawn points
+### Spawn points
 
-| Side | Point | Rule |
-|---|---|---|
-| Defenders | D1: the core's hall | while the core is not lost |
-| Defenders | D2: the keep's upper hall (outside the sanctum box) | while the core is lost: an attacker in the core's box and no living defender there for 10 s; it is regained after 10 s the other way |
-| Attackers | the camp's spawn ring (8 points round `A`, event-areas.md decision 14: the point farthest from other sides) | always |
-| Attackers | beside the party leader ([world-4]'s `PartySpawn`) | only while the leader stands outside the outer curtain |
+Nobody spawns at the start: each player is where the walk ended. A respawn happens only after a death in the dome.
 
-Respawn delays: "Uneven fights". The spawn guard (6 m, no spell reaches an enemy spawn area) covers every point.
+| Point | Plan (x, height, z) | Room | Lost when | Note |
+|---|---|---|---|---|
+| D1 the hall | (64, 4, 40) | the hall's ground floor | an attacker alive in the room and no living defender there for 10 s | the claim's room |
+| D2 the keep's upper hall | (100, 17.25, 42) | the upper hall, outside the sanctum box | as D1; also while an attacker side's hold runs | the last point |
+| D3 the Horn tower | (21, 13, 38) | its door floor | as D1 | covers the barbican and the road's west leg |
+| D4 G2's winch room | (18, 8.8, 4) | the winch room over G2 | as D1 | the forward point; lost first |
+| A1 north | (56, -12) | - | - | the north slope under the scarp: the old gate (R2), the mine (R4) |
+| A2 west | (-16, 36) | - | - | past the road's west leg: the gates (R1) |
+| A3 south-west | (20, 60) | - | - | under the Horn crag on the road's south leg: the chute (R6) |
+| A4 south-east | the camp (124, 74) | - | - | the road's start: the cleft and the tunnel (R5) |
+| A5 east | (126, 12) | - | - | the east slope: the repair patch and the climb (R3), the postern |
+
+- The plan stores the points (`FortPlan::defenderSpawns`, `attackerSpawns`, with D1 and D2 the plan's
+  `defenderSpawn` and `fallbackSpawn` of today) and their rooms. An attacker point stands on the land (a ray from 40 m
+  over it), at least 8 m from every wall, scarp foot and road, outside the outer curtain and inside the dome; the
+  planner moves a point that fails out along its bearing from the centre, at most 12 m, and a plan test fails if it
+  still fails. Each point is a 6 m spawn area for the spawn guard (no spell of the other sides reaches it).
+- **A lost defender point** gives no respawn; it is regained after 10 s the other way (a living defender in the room
+  and no attacker). The compass marks it ("Siege compass"). Attackers never spawn at a taken point: their respawns
+  stay outside the walls.
+- **Choice.** During the respawn delay a dead player picks a point with the keys 1-5 (the HUD lists the points with
+  their bearing). The default for a defender is the free point nearest to the place of death. The default for an
+  attacker is the point where the own side has the fewest living players within 30 m (ties: the one farthest from
+  the defenders' living players), so one side's deaths spread round the castle. A point with a living player of
+  another side within 20 m is never the default.
+- **No free defender point:** a dead defender waits (`NO SPAWN - RETAKE A HALL`) until one is regained; the Abandoned
+  rule runs as usual.
+- The party spawn ([world-4]'s `PartySpawn`) does not apply in the dome: it would put attackers inside the walls.
 
 ### The escape tunnel in the event
 
-- The tunnel is open to everyone who finds it. The defenders use it to sally (strike the camp, cut the attackers'
-  bridges from behind) and to escape.
+- The tunnel is open to everyone who finds it. The defenders use it to sally (strike the attackers' points, cut the
+  attackers' bridges from behind) and to escape. Its mouth lies inside the dome (68 m from the centre).
 - A defender alive outside the outer curtain when the attackers win by `Held` counts as **escaped**: the result shows
   it, and it earns the survivor's xp ([area-3]), not a loss.
 - Rule 4 above stops a "run away and wait for the time" defence: an empty castle falls in 10 s of hold.
 
+### Siege compass (defenders)
+
+A ring round the crosshair (radius 140 px at 1080 p, HUD quads, 35 % alpha) shows the defenders where the siege
+happens. Each mark is a short wedge at its bearing from the player relative to the view (the top is ahead), coloured by
+kind; the newest mark's text shows under the status line for 4 s. The ring shows only to defenders in `Muster` and
+`Live`. The server decides every mark from what it already has; the client knows the places from its own plan
+(Decision 10), so a mark sends a kind and an index.
+
+| Mark | Trigger (server) | Stays | Text |
+|---|---|---|---|
+| Breach | After an op through `Server::Impl::EmitOp`, each wall bay whose box meets a chunk in the op's `EditReport::changed` is tested: the lines across the wall's thickness in the bay, from the floor to 2 m, that are air all the way through. 112 or more lines (1 m x 1.75 m) is a breach; the drain and the plug need 64 (1 x 1 m). The bays are the plan's wall runs cut into 4 m pieces (about 110 (e)) and the weak spots, each one bay | while the test holds (a seal clears it), bright for 10 s when new | `BREACH - NORTH CURTAIN (OLD GATE)` |
+| Attackers spawn | an attacker respawn at A1-A5 | 15 s after the last respawn there; the count of respawns in it | `ATTACKERS SPAWN - EAST (3)` |
+| Attackers in a ward | every 30 ticks: living attackers with their feet in a ward box (the barbican, the outer ward, the core, the keep, the tunnel) | while 1 or more are in it, and 5 s after; at the mean of their feet in 4 m steps | `3 IN THE OUTER WARD` |
+| Gate under attack | an op whose box meets a gate's or a door's box (the plan's `closed` boxes and the doors), `[mech-1]`'s damage to its mechanism, or an attacker's Use on it | 10 s after the last | `G2 UNDER ATTACK` |
+| Tunnel plug broken | the plug's bay test (as a breach, 64 lines) | until the event ends | `TUNNEL OPEN - THE CLEFT` |
+| Digging | an op whose box meets the mine zone (R4's tuff band, plan data); replaces the listening gallery's HUD line | 10 s after the last | `DIGGING UNDER T1` |
+| Spawn point lost | D1-D4 lost (above) | until it is regained | `D4 LOST - THE WINCH ROOM` |
+
+- At most 32 marks; over the cap the oldest mark that is not sticky goes. The bell ("Other interactions") stays: its
+  8 s of attacker positions is the close view, the compass the far one.
+- **Attackers see** only the breaches their own side opened (the op's caster's side), for 10 s, so a party gathers at
+  its breach; nothing else. The compass is the defenders' edge.
+- **Cost:** a bay test reads at most 20 x 32 x 16 voxels (10 240) and runs only for bays that an op met: under 0.1 ms
+  per op (e). Ward counts: 5 boxes x the players, every 30 ticks.
+- **Wire:** `MessageType` `SiegeMark` (server -> client, events channel, to the defenders; a breach also to the side
+  that opened it): `type u8, mark u8 (0-31), kind u8 (0 clear, 1 breach, 2 spawn, 3 ward, 4 gate, 5 plug, 6 digging,
+  7 point lost), place u8 (the index in the plan's list of that kind), count u8, x i16, z i16 (plan metres x 4, ward
+  marks only), flags u8 (1 new, 2 sticky)`, 11 B. Sent on a change only; a ward mark at most twice a second. Under
+  0.3 kB/s per defender (e). The kinds are wire values.
+
 ### Uneven fights (1v1v1, 2v1, 1v2)
 
-Let `D` be the defenders' count and `S` an attacker side's count, at the start of `Live` and at each join.
+Let `D` be the defenders' count and `S` an attacker side's count, at the start of `Live` and at each dome entry.
 
 | Knob | Rule | 1 defender vs a side of 2 | 2 defenders vs 1 | 1 vs 1 vs 1 |
 |---|---|---|---|---|
-| Attacker side tickets | `4 D + 2 S` (a death costs 1; a join adds `2` per new member) | 8 | 10 | 6 each |
+| Attacker side tickets | `4 D + 2 S` (a death costs 1; a new member in the dome adds `2`) | 8 | 10 | 6 each |
 | Respawn delay (ticks) | `clamp(180 x own count / largest enemy side, 120, 600)` | def 2 s, att 6 s | def 6 s, att 2 s | 3 s all |
 | Hold time | 30 s; 10 s when abandoned | - | - | - |
 
-- A lone defender is not hopeless: the bell shows attackers inside the walls, the interior lines are short, and a
-  single gate closed in time costs a lone attacker 60-90 s.
+- A lone defender is not hopeless: the compass and the bell show where the attackers are, the interior lines are
+  short, and a single gate closed in time costs a lone attacker 60-90 s.
 - In 1v1v1 the 2 attacker sides fight each other too (friendly fire is off only inside a party). The second side
-  can steal the first side's breach (the product's "initiative changes hands").
+  can steal the first side's breach (the product's "initiative changes hands"). Their spawn defaults keep them on
+  different points.
 - The siege simulation tunes these numbers for each case ("Siege simulation"); the targets are there.
 
 ### Time limits and the reset
 
-- `Open`: no limit (the lobby). `Muster`: 45 s, extended while no attacker side is present (the HUD says
-  `WAITING FOR ATTACKERS`); after 10 min with no attacker the event goes back to `Open` and the gates open.
+- `Open`: no limit (the castle is a place on the map). `Muster`: 45 s, extended while no attacker side is in the dome
+  (the HUD says `WAITING FOR ATTACKERS`); after 10 min with no attacker the event goes back to `Open` and the gates
+  open.
 - `Live`: 600 s. `Ended`: 10 s.
-- Reset: with `[area-2]`, the area server builds a new `net::Server` from the same session file (event-areas.md
-  decision 8): the castle is pristine again in under 3 s (e). Before `[area-2]`, `end_session = 1` ends the session
-  as today. Bodies and rubble go with the rebuild.
+- **Reset in place** (the world server has no area server to rebuild): after `Ended` the HUD tells every player in the
+  dome `HOLLOWKEEP RESETS IN 60 S - LEAVE THE WALLS`. At 0, players still inside the castle's box are moved to the
+  nearest attacker point (a respawn teleport). Then the server despawns the event zone's bodies, drops the edit
+  store's entries of the dome's chunks, generates them again (the castle is stamped by the generator), sends each
+  chunk that was edited as `ChunkData` to every client whose window holds it, and makes the template's mechanisms,
+  props and lights again. The event goes back to `Open`. Target: under 3 s of server work, and 0.5-3 MiB per client
+  in view (e: 300-1 000 edited chunks).
+- The fixed `hollowkeep.session` ends its session after the round (`end_session = 1`), as today.
 
 ## Routes
 
@@ -676,13 +824,18 @@ The owner's rule of 2026-12-02 ("add relief of structure ... to add more archite
 | `[castle-3]` | Weak spots and hidden ways: the filled-in gate, the shored bay over tuff, the chute, the drain, the repair patch, the well, the cistern, the stair tunnel with its plug; `FortPlan` route data (routes, defence points, ward boxes, mine zones); the bench's `sealed`, `route` and `interior` checks | `[castle-2]` | `kFortGoldenHash` | 5-6 days | each neck releases its part within 45 000 voxels; `sealed`, `route`, `interior` pass with planted faults in their unit tests | Built, not reviewed: "Weak spots and hidden ways as built"; bench 0 defects in every check | - | - |
 | `[castle-4]` | The siege simulation: `sim::FindWalkPath`, the route and defend pilots, `--siege-sim`, the log lines, gate G29, the first tuning pass | `[castle-3]` | none | 6-8 days | G29 passes; the first matrix recorded in ROADMAP | Designed | - | - |
 | `[castle-5]` | Interactions on today's mechanisms: every door, portcullis and lever placed; bars; the hidden door; cauldrons; props (cap 48) and stone baskets; the bell, the well, torches | `[castle-4]`, `[mech-1]` | none on the wire; the bar rule in `sim::ApplyUse` | 5-6 days | the caps test (44 mechanisms, 48 props, 14 lights); the bell and well rules in sim tests; a G29 run with the defend bots using cauldrons and bars; the `Join:` bytes recorded | Designed | - | - |
-| `[castle-6]` | The event: the held castle box in `Open` (casts refused) and for attackers in `Muster`, the claim, `Muster`, sides from parties, tickets and respawn delays, D1 / D2, the abandoned rule, escaped defenders, `Broken`, the HUD lines (claim, muster, tickets, the bell's marks, the mine warning) | `[castle-5]`, `[world-4]` | protocol 22 (`RoundPhase` `Muster` 4, `RoundEnd` `Broken` 6, `RoundUpdate` + tickets per side) | 6-8 days | `CastleEvent.*` sim tests (claim contested, intruders moved, tickets, respawn delays, abandoned hold); G29's opposed runs end by each win kind once in the matrix; the owner's windowed check with friends | Designed | - | - |
-| `[castle-7]` | Siege kit and ropes: G1's and the keep's drawbridges, the Great Winch, the postern, the crane, the keep hoist, the chains, rope ladders and grapples | `[mech-2]` session part, `[mech-3]`, `[mech-5]` climb volumes | `[mech-2]`, `[mech-3]` protocols; `kPlayerRuleRevision` 7 with `[mech-5]` | 5-7 days after its dependencies | rope and winch drills with bots; G29 with chains cut; `Movement.NoCorrectionAbove2cmOnFlatGround` stays at 0 | Designed | - | - |
-| `[castle-8]` | Tuning and polish: the full matrix, the uneven-fight targets, the area reset with `[area-2]` | `[castle-6]`, `[area-2]` | none | 3-4 days | the targets of "The tuning loop" met or the owner accepts the gap | Designed | - | - |
+| `[castle-6]` | The event rules on the fixed `hollowkeep.session`: the dome and the band (plan data; play bounds grow to the dome's box plus the band, about 240 x 240 m), membership by feet, the held castle box in `Open` and for attackers in `Muster`, the hall claim (contest, the first-entry tie-break, the Great Winch thrown), `Muster`, sides from parties, the spawn points D1-D4 and A1-A5 with loss, regain and the choice, tickets and respawn delays, the leave rule, the abandoned rule, escaped defenders, `Broken`, the HUD lines | `[castle-5]`, `[world-4]` | protocol 22, or the next free number (`RoundPhase` `Muster` 4, `RoundEnd` `Broken` 6, `RoundUpdate` + tickets per side + the claim's side, progress and contest, `MessageType` 30 `SpawnChoice`, `Roster` team 0 = not in the event); the plan's spawn points and dome are data outside `FortPlanHash` | 6-8 days | `CastleEvent.*` sim tests (claim contested, the tie-break, intruders moved only after a contest, a lost and regained point, the spawn defaults on 2 sides, tickets, respawn delays, the leave death, abandoned hold); a `FortTests` test that every spawn point stands on open ground in the dome; G29's opposed runs end by each win kind once in the matrix | Designed | - | - |
+| `[castle-7]` | The siege compass: the plan's wall bays (about 110) and the weak spots' bays, the through-line test after `EmitOp`, the ward boxes, the gate and door boxes, the mine zone; the 7 mark kinds with their lifetimes; `SiegeMark` to the defenders (a breach also to the side that opened it); the HUD ring and its text line | `[castle-6]` | protocol 23, or the next free number (`MessageType` 31 `SiegeMark`, the mark kinds) | 4-5 days | `SiegeCompass.*` net tests: a blast through the old gate marks a breach and a Barricade Wave over it clears it; the plug, a gate hit, a ward count, a respawn and a lost point each mark once; attackers get only their own breach; the bay test's cost logged under 0.1 ms per op; a G29 line `SiegeSim: marks ...`; a screenshot of the ring in the owner's windowed check | Designed | - | - |
+| `[castle-8]` | The event in the open world: the event zone on the world server (a fixed 72-chunk window round the dome, loaded within 300 m, the Hollowkeep template), the hand-over at the band by a zone transfer, the loose leash (`ChunkData` from the edit store past the zone's window), rules by zone, the dome guard, the dome shell and the banner poles, the offline HUD line, the reset in place | `[castle-7]`, `[world-2b2]` and `[world-3]` merged | `kFortGoldenHash` (the poles; `buildHash`); no protocol change (e) | 6-8 days | `EventZone.*` net tests (a walk-in transfers at the band with no correction, a cast from outside is refused, the reset brings the pristine castle back to a client in view); a `vortex_server --session=world.session` drill: 2 bots walk from the village to the castle, claim, fight and walk out, with `hashes equal`, `Entities: ... agree` and the store use logged; the reset's time and bytes measured | Designed | - | - |
+| `[castle-9]` | Siege kit and ropes: G1's and the keep's drawbridges, the Great Winch, the postern, the crane, the keep hoist, the chains, rope ladders and grapples | `[mech-2]` session part, `[mech-3]`, `[mech-5]` climb volumes | `[mech-2]`, `[mech-3]` protocols; `kPlayerRuleRevision` 7 with `[mech-5]` | 5-7 days after its dependencies | rope and winch drills with bots; G29 with chains cut; `Movement.NoCorrectionAbove2cmOnFlatGround` stays at 0 | Designed | - | - |
+| `[castle-10]` | Tuning and polish: the full matrix, the uneven-fight targets, the spawn points' places, the compass's lifetimes | `[castle-8]` | none | 3-4 days | the targets of "The tuning loop" met or the owner accepts the gap | Designed | - | - |
 
 Order: `[castle-1]` to `[castle-4]` first, so the simulation tunes the layout before the interactions and rules land.
-`[castle-6]` bumps the protocol once; [chr-3] took 21, so it is 22 unless another stage takes 22 first; then it takes the next free number. `[castle-7]` waits for the mechanism stages it names. Total for `[castle-1]`-`[castle-6]`:
-31-39 days (e).
+`[castle-6]` and `[castle-7]` run on the fixed session, so bots and gates test them without the world mode;
+`[castle-8]` moves the event into the open world once [world-2b2] and [world-3] are merged. `[castle-6]` and
+`[castle-7]` bump the protocol once each ([chr-3] took 21: 22 and 23, unless another stage takes a number first; then
+each takes the next free one). `[castle-9]` waits for the mechanism stages it names. Total for `[castle-4]`-`[castle-8]`:
+27-35 days (e).
 
 ## Rejected alternatives
 
@@ -695,13 +848,20 @@ Order: `[castle-1]` to `[castle-4]` first, so the simulation tunes the layout be
 | Unlimited attacker respawns | A siege with no cost for a death never ends in `Broken`; tickets give the defenders a second way to win |
 | Team-locked gates | A gate opened by a friend inside is a classic and costs no code |
 | Bots that read the world's voxels to plan routes from scratch | Slow and hard to tune; the planner writes the routes from the same rules that place the weak spots |
+| A separate area server with a join prompt and a load ([area-1], [area-2]) | The owner asked for a seamless walk-in; the world server already syncs the player, so only the rules change at the dome |
+| The defender role to the first side that crosses the dome | A passer-by on the ring road would defend without meaning to; the hall claim needs the side inside, and the dome entry still breaks ties |
+| One attacker camp | The owner: attackers spawn on different sides; one camp makes every siege come from the road |
+| Forward attacker spawns in taken wards | A spawn inside the walls skips the walls; taken defender points only close for the defenders |
+| The compass for attackers too | The marks are what the defenders know of their own walls; attackers see only their own breach |
+| A ring of ground marks for the dome | A 603 m ring of terrain edits changes trees, roads and villages; the shell and the poles show it |
 
 ## Open questions (each with the answer we took)
 
 1. **The castle's name and crags** -> Hollowkeep keeps its name; the crags are the Anvil and the Horn.
 2. **Crag heights** -> 10 and 12 m over the outer ward (Trosky's 47-57 m would cost thousands of chunks).
-3. **Is the drawbridge in the first event?** -> No: G1 has leaves until `[mech-3]`; the claim uses the lever with a 3 s hold.
-4. **Do intruders stay inside at the claim?** -> No: they respawn at the camp.
+3. **Is the drawbridge in the first event?** -> No: G1 has a fixed bridge until `[mech-3]`; the claim sets G2's 2 levers.
+4. **Do intruders stay inside at the claim?** -> There are none after a normal claim (it needs no other side inside the
+   curtain); after a tie-break they move to the nearest attacker point (decided again 2026-12-02).
 5. **Tickets** -> `4 D + 2 S` per attacker side; the simulation re-sets it.
 6. **Can defenders win by killing?** -> Yes, `Broken`, when every attacker side has 0 tickets and nobody alive.
 7. **Escape** -> a defender outside the walls at the attackers' win counts as escaped (xp, no loss); an empty
@@ -710,3 +870,17 @@ Order: `[castle-1]` to `[castle-4]` first, so the simulation tunes the layout be
 9. **Fire in sessions** -> none (sessions have no spread); cauldrons pour pitch films, which expire.
 10. **Settle or rebuild between events** -> the area server's rebuild now; the settle later with the product's
     held state.
+11. **Where does the event run?** (2026-12-02, the owner's "seamless") -> On the world server, in an event zone round
+    the castle; the fixed `hollowkeep.session` keeps the same rules for bots, gates and private servers.
+12. **Dome or sphere, and how big?** (2026-12-02) -> A circle of 96 m on the ground (feet x and z), drawn as a half
+    sphere shell with banner poles; a band of 24 m outside it hands the player over before the edge.
+13. **Who defends?** (2026-12-02, the owner: "who came first to event area, or in hall") -> The first side to hold the
+    hall for 5 s with no other side inside the curtain; after 20 s of contest, the side in the hall that crossed the
+    dome first. A lone player may claim.
+14. **The Great Winch** (2026-12-02) -> Kept as the gate-closing act: the claim throws it; it is no longer the claim.
+15. **Spawn points** (2026-12-02, the owner: "only if they die, few spawn points in castle"; attackers "from different
+    castle side") -> Nobody spawns at the start; defenders at D1-D4 inside (each lost to attackers in its room for
+    10 s), attackers at A1-A5 outside on 5 sides, chosen with keys 1-5, the default spreading a side round the castle.
+16. **The compass** (2026-12-02, the owner: "compass that show where players breach walls, spawn siedge players") ->
+    A ring round the crosshair for defenders with 7 mark kinds from server triggers; attackers see only their own
+    breach; one `SiegeMark` message of 11 B.
