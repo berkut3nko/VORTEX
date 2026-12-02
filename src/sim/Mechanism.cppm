@@ -248,6 +248,17 @@ export namespace vortex::sim {
     /// the look for a Throw.
     HeldRelease ReleaseOf(const Simulation& simulation, scene::Entity entity, HoldEnd reason, const PlayerState& holder, uint16_t yaw,
                           int16_t pitch, const HoldEnv& env, uint32_t tick);
+    /// @brief The velocities one drag tick gives a body.
+    struct DragMotion {
+        glm::vec3 linear{0.0f};
+        glm::vec3 spin{0.0f};
+    };
+    /// @brief One tick of the drag spring (mechanisms.md "The drag") for a body with its centre, velocity, rotation and
+    /// spin, toward `goal` / `goalRotation`. The linear velocity holds the support against gravity: a caller that
+    /// integrates without Jolt adds gravity * dt itself.
+    DragMotion DragVelocities(const glm::vec3& centre, const glm::vec3& velocity, const glm::quat& rotation, const glm::vec3& spin,
+                              const glm::vec3& goal, const glm::quat& goalRotation, const glm::vec3& holderVelocity, float mass,
+                              const glm::vec3& gravity, float dt);
     /// @brief Pose: the pose is pinned. Drag: the body is over kDragStrainDistance from its hold point.
     bool HoldStrained(const Simulation& simulation, scene::Entity entity, const glm::vec3& feet, uint16_t yaw, int8_t holdPitch,
                       const HoldEnv& env, uint32_t tick);

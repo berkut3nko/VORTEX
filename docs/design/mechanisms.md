@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | Status | [mech-1] offline part built and tested (cards 1-7: doors, the portcullis and its lever, holding with E, the damage rule, the yard; the owner checked doors and the lever in a window, 2026-11-24); its session part: cards 8-11 (wire, protocol 12, server, client, session play) built and tested headless; the owner's windowed check 25 and the stage's full verify and soak not run yet. [mech-2] offline part built (2026-11-24, "Ropes: the offline part as built" below); its session part not built. |
-| Decided | - Owner's request (2026-11-17): "in game should be implemented rope with physics, in game action which moves objects such as door opening by clicking E on them or activating lever (for castle gates)".<br>- Us (this design, 2026-11-17), amended the same day after two critics' review: 27 findings, two pairs of them the same, so 25 distinct: 24 applied, two of those with a change, and 1 rejected in part ("Decision in brief").<br>- Us, placement in ROADMAP under the owner's standing rules (the owner may veto): stage 1 comes after the fight measurement (review WP8), so its yard is measured inside a known fight budget, and takes the protocol number after M2a's, because it changes the E key and adds a `PlayerButton`.<br>- Owner's request (2026-11-24): "design all those actions on the button E: toggle a lever, open / close a door, hold a small object (it gets moved with the player's movement), rope actions; add it to card 4". Us, the same day (the owner may veto): 12 decisions, written as "One use key: E"; refined there with their reasons ("Decisions refined"), after a review of the holding design (32 findings) the same day.<br>- Owner's request (2026-12-02): "add physics to object when they draged, so player not hold object on cursor, but apply force to move object to cursor direction". Us, the same day (the owner may veto): "The drag" replaces the posed hold offline; the session part follows it there. |
+| Decided | - Owner's request (2026-11-17): "in game should be implemented rope with physics, in game action which moves objects such as door opening by clicking E on them or activating lever (for castle gates)".<br>- Us (this design, 2026-11-17), amended the same day after two critics' review: 27 findings, two pairs of them the same, so 25 distinct: 24 applied, two of those with a change, and 1 rejected in part ("Decision in brief").<br>- Us, placement in ROADMAP under the owner's standing rules (the owner may veto): stage 1 comes after the fight measurement (review WP8), so its yard is measured inside a known fight budget, and takes the protocol number after M2a's, because it changes the E key and adds a `PlayerButton`.<br>- Owner's request (2026-11-24): "design all those actions on the button E: toggle a lever, open / close a door, hold a small object (it gets moved with the player's movement), rope actions; add it to card 4". Us, the same day (the owner may veto): 12 decisions, written as "One use key: E"; refined there with their reasons ("Decisions refined"), after a review of the holding design (32 findings) the same day.<br>- Owner's request (2026-12-02): "add physics to object when they draged, so player not hold object on cursor, but apply force to move object to cursor direction". Us, the same day (the owner may veto): "The drag" replaces the posed hold offline and "The drag in a session" on the server, with the own holder's predicted picture. |
 | Next | [mech-1] door and gate (M-a offline, M-b session), in ROADMAP "Next" after WP8. [mech-2]..[mech-4] in ROADMAP "Later"; [mech-5] after M2. |
 | Open | Questions 1-20 in "Open questions" (each with the recommended answer; 1 and the fixed-or-adaptive part of 2 are settled). |
 | History | [design-review-2026-11-17.md](../history/mechanisms/design-review-2026-11-17.md): "Review of the design (2026-11-17)", the findings and where each was applied (cited in the text as "Review")<br>[before-rewrite-2026-11-18.md](../history/mechanisms/before-rewrite-2026-11-18.md): the original header and the sections this rewrite changed |
@@ -25,7 +25,7 @@ server's data, or receives the result.** Mechanisms and ropes add no new kind of
 |---|---|---|---|---|
 | Door, portcullis, drawbridge, lever, button, winch | A **mechanism**: a kinematic replicated voxel object whose travel position is an integer function of (motion segment, tick) | Server, on a Use edge (or a link, a timer, a cut) | `MechanismMove` (16 B) per change; nothing in snapshots | At rest: solid. Moving: a ghost (doors, drops, drawbridges), except a gate rising out of its passage, which stays solid |
 | The use key | E = new `PlayerButton_Use = 16` (wire format, protocol bump): opens and closes doors, throws levers, picks up and drops small objects, and (from [mech-2]) releases a load rope. The crate moves to **Q** | Server, at the input's tick, with the same function the client uses for its prompt | One bit per input; the result in the snapshot owner block | - |
-| Held object (crate, barrel, small rubble) | Offline ("The drag", 2026-12-02): a dynamic body pulled toward the hold point by a capped spring; it collides. In a session: a dynamic body made kinematic and **posed** in front of its holder every tick; a ghost while held | Server (pick up, drop, throw, auto-drop); every side poses it from the holder | `EntityHold` (12 B), `EntityRelease` (44 B); no samples while held | Never while held (a ghost); after the drop, as any stage-6 body |
+| Held object (crate, barrel, small rubble) | A dynamic body pulled toward the hold point in front of its holder by a capped spring ("The drag", 2026-12-02); it collides with the terrain and bodies | Server (pick up, drop, throw, auto-drop, the drag); offline the game | `EntityHold` (12 B), `EntityRelease` (44 B); body samples while held; the own holder predicts its picture | Never while held; after the drop, as any stage-6 body |
 | Load rope (cage, chandelier, counterweight) | **One** Jolt `DistanceConstraint` (max length only) between a world anchor and a replicated load; no link bodies | Server physics; the load is an ordinary stage-6 body | Rope spawn (32 B, est.), `RopeCut` (12 B) | The load: as any stage-6 body |
 | Mechanism chain (portcullis, drawbridge) | A rope whose ends follow mechanism poses: no physics at all | Server (cuts only) | Rope spawn, `RopeCut` | Never (drawing only) |
 | Decorative rope, sway, wind, cut halves | Client-side Verlet strand (`vortex.fx`), drawn as instances of one shared link model | Each client, for itself | Nothing (the rope's spawn and cut are the server's) | Never |
@@ -403,11 +403,13 @@ A thick ray, not a thin one: the object is a sphere of radius `r` swept from the
 
 Added on 2026-12-02 for the owner's request of that day: "add physics to object when they draged, so player not hold
 object on cursor, but apply force to move object to cursor direction". Us, the same day (the owner may veto): the
-offline game holds by the drag; a session keeps "The hold pose" until the session drag is built and checked.
+offline game and the session server hold by the drag ("The drag in a session" below). "The hold pose" stays the
+hold point's rule, and `HoldStyle::Pose` stays in the sim tests only.
 
 - **The body stays dynamic.** `sim::BeginHold(..., HoldStyle::Drag)` keeps the motion type, moves the body to
   `physics::Layer::Dragged` (value 7, physics only) and turns on continuous collision (`PhysicsWorld::SetContinuous`).
-  `scene::Held::drag` records the style. `HoldStyle::Pose` is the kinematic hold of "The hold pose" (a session).
+  `scene::Held::drag` records the style. `HoldStyle::Pose` is the kinematic hold of "The hold pose"; a client copy
+  of a held body is still kinematic in `Layer::Held` (`ApplyHoldChange`).
 - **The hold point** is the centre of "The hold pose": the same anchor, pitch, clamp and play area. The clamp keeps
   the point on the near side of a wall, so the spring never pulls the object into it.
 - **The spring** (`sim::StepHeld`, every tick after the player step and before the physics step): an acceleration
@@ -438,6 +440,46 @@ offline game holds by the drag; a session keeps "The hold pose" until the sessio
   `kPlayerRuleRevision`.
 - **Measured** (`MechanismTests.cpp`, suite `Drag`; the crate of `sim::CrateModel` at 0.1 m): see "Drag: ..." lines
   of `VortexSimTests` and ROADMAP.
+
+### The drag in a session
+
+Decided on 2026-12-02 (us, for the owner's request of that day in "The drag"; the owner may veto). The server is the
+authority of the drag, as of every other body.
+
+- **Server.** A pick-up is `BeginHold(..., HoldStyle::Drag)`: the server's body stays dynamic in `Layer::Dragged`.
+  `StepHolds` runs the spring every tick from the holder's state after its step and its last input's yaw and hold
+  pitch, before `StepPhysics`. A release is `sim::ReleaseOf` (the body's pose and velocity, plus the throw).
+  `Pinned` is the drag's far rule. `sim::kSessionCharacterLayers` has no `Dragged` bit, so no character meets a
+  held body (the holder included) and `characterMovesBodies` stays false: `sim::StepPlayer` and
+  `kPlayerRuleRevision` do not change.
+- **A held body is a moving replicated body.** It is never rested or woken (`EntityHold` works as the wake, as
+  before) and keeps `Layer::Dragged` (`TrackBodies` does not put it in `Layer::Rubble`). It **sends samples**
+  (`AwakeSamples`) and **counts as awake** (`CountPieces`, `TrackBodies`, `Server::AwakeBodies`). It is never
+  evicted, and a pick-up asks no cap: the awake count can pass 64 by at most one body per player (31 B per snapshot
+  each, est.).
+- **Client copies stay kinematic.** A held copy keeps `Layer::Held` (it meets nothing) and moves from the server's
+  samples, interpolated as every moving copy (`MoveCopies`). `EntityHold` restarts its samples at the hold tick, as
+  before. `EntityRelease` removes `scene::Held` and gives the copy the moving layer; it does not teleport the copy or
+  restart its samples, since the samples before and after the release are one motion. The release no longer waits
+  for the drawn holder.
+- **The own holder predicts the picture.** Its held copy is drawn from a local spring (`sim::DragVelocities`, the
+  server's formula, integrated with gravity and without collisions) toward the hold point of the predicted player.
+  It is corrected toward the server without snaps: each tick the newest server sample is compared with the picture's
+  own centre at that sample's tick (a ring of 64 ticks), and 10 % of the difference is added to the picture and to its
+  ring. The rotation turns 5 % per tick toward the sampled rotation. When the picture ends (a drop or throw pressed,
+  a release, a refused pick-up), the copy goes to the samples with the last difference added and fading by 15 % per
+  tick. The prompt is amber while the picture is over `kDragStrainDistance` from its hold point.
+- **Checks and hashes.** The held copy is not at rest on either side, so the rest-pose rule and the EntityCheck rest
+  tolerance do not apply to it; `HeldTerm` in the model term is unchanged. Terrain hashes do not see bodies.
+- **Wire.** No byte changes: `kProtocolVersion` stays. The remote record's `holdPitch` is kept, but no client poses
+  a remote hold from it any more.
+- **Measured** (2026-12-02): `Hold.CopiesFollowTheServersDragWithoutSnaps` (30 ms each way): the own picture up to
+  0.67 m from the server's body while walking at full speed (the client runs ahead by its lead), 5 cm after 1 s still;
+  the largest change of a copy's motion in a tick 5.3 cm (own) and 0.6 cm (watcher), the drop included. The
+  `vortex_server --session=engine/tools/server/sessions/playground.session --clients 2 --bot-hold 120 --ticks 3600
+  --loss 0.05 --delay-ms 40 --jitter-ms 30` run: 14 pick-ups, 0 auto-drops, hashes equal, entities agree, player
+  corrections 0 and 4 (max 0.083 m; the posed hold in the same run: 0 and 2, max 0.030 m), 6388 body samples sent
+  against 5164. `--drill` runs no errands: the hold drill takes `--ticks`.
 
 ### Layers while held and after
 
@@ -518,6 +560,10 @@ the newest predicted tick poses it. A replay longer than 30 ticks (a round trip 
 as any late event does. `StepHeld` with `authority` false counts no pinned ticks.
 
 ### Prediction and replication
+
+Since 2026-12-02 "The drag in a session" replaces the parts below on posing a held body (the own one and other
+holders'), "No body samples while held", the release wait for the drawn holder, the hang after a predicted drop and
+"The awake cap (argued)".
 
 **The rest state of a held body.** A held body is neither resting nor awake. On the server its `BodyTrack` has
 `held` true and `resting` false from the pick-up: `EntityHold` works as the wake (no `EntityWake` is sent), and a
@@ -684,10 +730,10 @@ GPU-free (VortexSimTests, suite `Hold`; [mech-1] card 4):
 - `Hold.TwoSimulationsAgree` (the same inputs give the same poses and releases bit for bit).
 
 VortexNetTests ([mech-1] cards 8-10): `Mechanisms.WireSizes` (hold 12 B, release 44 B, held spawn +7 B, remote
-record +1 B, refusals), `Hold.ServerPicksUpAndDrops` (no samples while held; the track not resting; release,
-samples, rest), `Hold.ThrowRunsNoCast`, `Hold.HolderDeathDrops`, `Hold.HolderLeavingDrops`, `Hold.NotCountedAsAwake`,
+record +1 B, refusals), `Hold.ServerPicksUpAndDrops` (samples while held, since "The drag in a session"; the track not
+resting; release, samples, rest), `Hold.ThrowRunsNoCast`, `Hold.HolderDeathDrops`, `Hold.HolderLeavingDrops`, `Hold.AHeldBodyIsDraggedAwakeAndNeverRests`,
 `Hold.NoOneLosesTheirFloor`, `Hold.AutoDropEchoIsConsumed`, `Hold.PredictedPickupIsConfirmed`,
-`Hold.RefusedPickupIsUndone`, `Hold.RemoteHolderPosesTheObject`, `Hold.LateJoinerSeesTheHold`,
+`Hold.RefusedPickupIsUndone`, `Hold.CopiesFollowTheServersDragWithoutSnaps`, `Hold.LateJoinerSeesTheHold`,
 `Hold.EntityCheckCoversTheHold`. `Movement.NoCorrectionAbove2cmOnFlatGround` stays at 0.
 
 Headless ([mech-1] cards 6 and 11): `--hold-script` (offline: pick up a crate, walk 5 m, drop it, pick it up, throw

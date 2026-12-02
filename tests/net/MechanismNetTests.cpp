@@ -576,14 +576,16 @@ TEST(Hold, ServerPicksUpAndDrops) {
     y.Step(2);
     EXPECT_EQ(LastSnapshot(p).useResult, sim::UseResult::None);
     for (const net::EntityWake& w : p.Events<net::EntityWake>()) EXPECT_NE(w.netId, crate) << "the hold is the wake";
-    // Held: not resting, no samples for 60 ticks.
+    // Held: dragged, so not resting, sampled in the snapshots and awake for 60 ticks.
     const size_t snapshotsBefore = p.snapshots.size();
     y.Step(60);
     for (const net::EntityInfo& e : y.server.Entities())
         if (e.netId == crate) EXPECT_FALSE(e.resting);
+    size_t heldSamples = 0;
     for (size_t i = snapshotsBefore; i < p.snapshots.size(); ++i)
-        for (const net::BodySample& b : p.snapshots[i].bodies) EXPECT_NE(b.netId, crate);
-    EXPECT_EQ(y.server.AwakeBodies(), 0u);
+        for (const net::BodySample& b : p.snapshots[i].bodies) heldSamples += b.netId == crate ? 1u : 0u;
+    EXPECT_GT(heldSamples, 0u);
+    EXPECT_EQ(y.server.AwakeBodies(), 1u);
     // A model answer carries the hold, never the rest.
     p.Send(net::Channel::Events, net::Encode(net::ModelRequest{{crate}}));
     y.Step(4);
@@ -631,8 +633,12 @@ TEST(Hold, ThrowRunsNoCast) {
     ASSERT_EQ(releases.size(), 1u);
     EXPECT_EQ(releases[0].netId, crate);
     EXPECT_EQ(releases[0].reason, static_cast<uint8_t>(sim::HoldEnd::Throw));
-    const glm::vec3 expected = net::QuantizeVelocity(velocity + sim::LookDirection(look.yaw, look.pitch) * sim::kThrowSpeed);
-    EXPECT_LT(glm::length(releases[0].velocity - expected), 0.05f);
+    // A dragged body leaves with its own velocity plus the throw (mechanisms.md "The drag"): it moved little while
+    // its holder stood, so the throw is most of it.
+    const glm::vec3 lookDir = sim::LookDirection(look.yaw, look.pitch);
+    const glm::vec3 expected = net::QuantizeVelocity(velocity + lookDir * sim::kThrowSpeed);
+    EXPECT_LT(glm::length(releases[0].velocity - expected), 1.5f);
+    EXPECT_GT(glm::dot(releases[0].velocity, lookDir), sim::kThrowSpeed - 1.5f);
     EXPECT_EQ(y.server.Stats().castsQueued, before.castsQueued);
     EXPECT_EQ(y.server.Stats().castsRun, before.castsRun);
     EXPECT_EQ(y.server.Hash().hash, hash);
@@ -712,14 +718,17 @@ TEST(Hold, HolderLeavingDrops) {
     EXPECT_EQ(y.server.Stats().releases[4], 1u);
 }
 
-TEST(Hold, NotCountedAsAwake) {
+TEST(Hold, AHeldBodyIsDraggedAwakeAndNeverRests) {
     YardServer y(YardSettings(false));
     ASSERT_TRUE(y.started);
     YardPeer& p = y.Join();
     sim::PlayerInput look;
     const uint32_t crate = PickUpACrate(y, p, 0, look);
     ASSERT_NE(crate, 0u);
-    // Walking about with it: never awake for the server's snapshots nor for the piece caps.
+    const scene::Entity e = EntityOfNetId(y.Sim(), crate);
+    const physics::BodyId body = y.Sim().Scene().TryGet<scene::RigidBody>(e)->body;
+    // Dragged on the server (mechanisms.md "The drag in a session"): dynamic in Layer::Dragged, one awake body for
+    // the snapshots and the piece caps however still it is, never rested.
     y.controls[0] = [look] {
         sim::PlayerInput in = look;
         in.moveX = 60;
@@ -727,10 +736,20 @@ TEST(Hold, NotCountedAsAwake) {
     };
     for (int i = 0; i < 60; ++i) {
         y.Step();
-        EXPECT_EQ(y.server.AwakeBodies(), 0u);
-        EXPECT_EQ(sim::CountPieces(y.Sim()).awakeBodies, 0u);
+        EXPECT_EQ(y.server.AwakeBodies(), 1u);
+        EXPECT_EQ(sim::CountPieces(y.Sim()).awakeBodies, 1u);
+        EXPECT_EQ(y.Sim().Physics().GetLayer(body), physics::Layer::Dragged);
     }
-    EXPECT_NE(y.Sim().Scene().TryGet<scene::Held>(EntityOfNetId(y.Sim(), crate)), nullptr);
+    const auto rests = [&] {
+        const std::vector<net::EntityRest> all = p.Events<net::EntityRest>();
+        return std::count_if(all.begin(), all.end(), [&](const net::EntityRest& r) { return r.netId == crate; });
+    };
+    const auto restsBefore = rests();
+    y.controls[0] = [look] { return std::optional<sim::PlayerInput>(look); };
+    y.Step(120);    // standing still with it: still awake, no EntityRest
+    EXPECT_EQ(y.server.AwakeBodies(), 1u);
+    EXPECT_EQ(rests(), restsBefore);
+    EXPECT_NE(y.Sim().Scene().TryGet<scene::Held>(e), nullptr);
 }
 
 TEST(Hold, NoOneLosesTheirFloor) {
@@ -778,14 +797,26 @@ TEST(Hold, AutoDropEchoIsConsumed) {
     const uint32_t crate = PickUpACrate(y, p, 0, look);
     ASSERT_EQ(p.Events<net::EntityHold>().size(), 1u);
     y.controls[0] = [look] { return std::optional<sim::PlayerInput>(look); };
-    // A stone wall 0.7 m in front of the holder pins what it holds: an auto-drop (Pinned) after 30 ticks.
+    // The crate caged in stone while its holder walks 3 m back: over 2.5 m from its hold point for 1 s, an auto-drop
+    // (Pinned; the drag's far rule).
+    y.Step(60);
     const voxel::WorldMaterials ids = YardIds();
-    const glm::vec3 feet = y.Feet(p);
+    const glm::dvec3 c = BodyCentre(y.Sim(), EntityOfNetId(y.Sim(), crate));
     const auto V = [](double m) { return static_cast<int>(std::floor(m / static_cast<double>(kYardVoxel))); };
-    ASSERT_NE(y.server.ApplyOp(sim::WorldOp::Box(glm::ivec3(V(feet.x - 2.0), kYardGround, V(feet.z - 1.3)),
-                                                 glm::ivec3(V(feet.x + 2.0), kYardGround + 24, V(feet.z - 0.7)), ids.stone)),
-              0u);
-    for (int i = 0; i < 60 && p.Events<net::EntityRelease>().empty(); ++i) y.Step();
+    const auto box = [&](double outer, uint8_t id) {
+        return sim::WorldOp::Box(glm::ivec3(V(c.x - outer), V(c.y - outer), V(c.z - outer)),
+                                 glm::ivec3(V(c.x + outer) + 1, V(c.y + outer) + 1, V(c.z + outer) + 1), id);
+    };
+    ASSERT_NE(y.server.ApplyOp(box(0.75, ids.stone)), 0u);
+    ASSERT_NE(y.server.ApplyOp(box(0.55, 0)), 0u);
+    y.controls[0] = [look] {
+        sim::PlayerInput in = look;
+        in.moveZ = -127;
+        return std::optional<sim::PlayerInput>(in);
+    };
+    y.Step(50);
+    y.controls[0] = [look] { return std::optional<sim::PlayerInput>(look); };
+    for (int i = 0; i < 150 && p.Events<net::EntityRelease>().empty(); ++i) y.Step();
     const std::vector<net::EntityRelease> releases = p.Events<net::EntityRelease>();
     ASSERT_EQ(releases.size(), 1u);
     EXPECT_EQ(releases[0].netId, crate);
@@ -1125,7 +1156,7 @@ TEST(Hold, PredictedPickupIsConfirmed) {
         EXPECT_EQ(rigid->motion, physics::MotionType::Kinematic);
     }
     EXPECT_EQ(bot.client->Prediction().corrections, corrections);
-    // The drop: the copy hangs until the release, then follows the server's samples (none of the release tick or older).
+    // The drop: the copy follows the server's samples before and after the release (one motion: no restart).
     bot.look.moveX = 0;
     a.Passes(10);
     bot.pressOnce = sim::PlayerButton_Use;
@@ -1134,10 +1165,7 @@ TEST(Hold, PredictedPickupIsConfirmed) {
     EXPECT_EQ(bot.simulation->Scene().TryGet<scene::Held>(copy), nullptr);
     EXPECT_EQ(bot.client->Stats().holdReleases, 1u);
     a.Passes(6);
-    uint32_t oldest = 0;
-    net::BodyPose pose;
-    // The oldest kept sample is the release pose at the release tick (the seed) or a newer server sample, never older.
-    if (bot.client->Bodies().Oldest(crate, oldest, pose)) EXPECT_GE(oldest, bot.client->LastUse().tick);
+    EXPECT_TRUE(bot.client->Bodies().HasSamples(crate));
     const scene::RigidBody* rigid = bot.simulation->Scene().TryGet<scene::RigidBody>(copy);
     ASSERT_NE(rigid, nullptr);
     EXPECT_EQ(rigid->motion, physics::MotionType::Kinematic);
@@ -1178,7 +1206,7 @@ TEST(Hold, RefusedPickupIsUndone) {
     EXPECT_EQ(a.server.Stats().castsQueued, castsBefore) << "the latched press never reached the server";
 }
 
-TEST(Hold, RemoteHolderPosesTheObject) {
+TEST(Hold, CopiesFollowTheServersDragWithoutSnaps) {
     YardArena a(ArenaYardSettings(false), DelayEachWay(0.03));
     ASSERT_TRUE(a.started);
     YardArena::Bot& holder = a.AddBot();
@@ -1195,50 +1223,68 @@ TEST(Hold, RemoteHolderPosesTheObject) {
     a.Pass();
     for (int i = 0; i < 60 && holder.client->HoldPending(); ++i) a.Pass();
     ASSERT_EQ(holder.client->HeldNetId(), crate);
-    a.Passes(20);
+    a.Passes(60);
     const scene::Entity seen = CopyOn(watcher, crate);
     ASSERT_NE(seen, scene::kNoEntity);
     ASSERT_NE(watcher.simulation->Scene().TryGet<scene::Held>(seen), nullptr);
-    // Walking at full speed: the watcher's copy follows the holder as the watcher draws it.
-    holder.look.moveX = 127;
-    const sim::HoldEnv env{watcher.client->Tuning(), sim::PlayAreaOf(a.server.Region(), watcher.client->Tuning()), {}};
-    // (Compared after each pass with the remote player as the watcher draws it then; at an exact sample boundary the
-    // view read here can be one tick of walking past the one the copy was posed from: one such pass is allowed.)
-    float worst = 0.0f;
-    int over = 0;
-    for (int i = 0; i < 60; ++i) {
-        a.Pass();
-        for (const net::RemotePlayerView& v : watcher.client->RemotePlayers()) {
-            if (v.slot != holder.client->Slot()) continue;
-            const sim::HeldPose p = sim::HeldPoseAt(*watcher.simulation, seen, v.position, v.yaw, v.holdPitch, env,
-                                                    watcher.client->PredictTick() - 1);
-            const float e = glm::distance(glm::vec3(p.pose.position), watcher.simulation->Scene().TryGet<scene::Transform>(seen)->current.position);
-            over += e >= 0.05f ? 1 : 0;
-            worst = std::max(worst, e);
+    const scene::Entity server = EntityOfNetId(a.server.Simulation(), crate);
+    ASSERT_NE(server, scene::kNoEntity);
+
+    // The largest change of a copy's motion in one pass: a snap shows as a jump of it.
+    struct Motion {
+        glm::vec3 last{0.0f}, lastStep{0.0f};
+        bool any = false, anyStep = false;
+        float jump = 0.0f;
+        void Add(const glm::vec3& now) {
+            if (any) {
+                const glm::vec3 step = now - last;
+                if (anyStep) jump = std::max(jump, glm::distance(step, lastStep));
+                anyStep = true;
+                lastStep = step;
+            }
+            any = true;
+            last = now;
         }
-    }
-    EXPECT_LE(over, 1);
-    EXPECT_LT(worst, 0.07f);
-    // The drop while walking: the copy's motion changes by under 0.1 m in any tick when the release is applied (it
-    // moves on from the release pose into the server's samples).
-    holder.pressOnce = sim::PlayerButton_Use;
-    glm::vec3 last = watcher.simulation->Scene().TryGet<scene::Transform>(seen)->current.position;
-    glm::vec3 lastStep(0.0f);
-    bool anyStep = false;
-    float jump = 0.0f;
+    };
+    const auto at = [](sim::Simulation& sim, scene::Entity e) { return sim.Scene().TryGet<scene::Transform>(e)->current.position; };
+    Motion own, other;
+    // Walking at full speed for 1 s: the watcher's copy moves with the server's samples, the holder's own picture
+    // stays near the server's body (the client runs ahead of the server by its lead).
+    holder.look.moveX = 127;
+    const glm::vec3 seenFrom = at(*watcher.simulation, seen);
+    float ownWorst = 0.0f;
     for (int i = 0; i < 60; ++i) {
         a.Pass();
-        const glm::vec3 now = watcher.simulation->Scene().TryGet<scene::Transform>(seen)->current.position;
-        const glm::vec3 step = now - last;
-        if (anyStep) jump = std::max(jump, glm::distance(step, lastStep));
-        anyStep = true;
-        lastStep = step;
-        last = now;
+        own.Add(at(*holder.simulation, mine));
+        other.Add(at(*watcher.simulation, seen));
+        ownWorst = std::max(ownWorst, glm::distance(at(*holder.simulation, mine), at(a.server.Simulation(), server)));
     }
-    std::printf("[ remote hold ] worst pose error %.4f m (%d passes at 5 cm or more), largest change of the motion in a tick %.3f m\n",
-                worst, over, jump);
+    const float moved = glm::distance(at(*watcher.simulation, seen), seenFrom);
+    // Standing still for 1 s: the picture settles on the server's pose.
+    holder.look.moveX = 0;
+    a.Passes(60);
+    const float settled = glm::distance(at(*holder.simulation, mine), at(a.server.Simulation(), server));
+    // The drop while walking: neither copy jumps when the release is applied.
+    holder.look.moveX = 127;
+    a.Passes(10);
+    own.any = own.anyStep = false;
+    other.any = other.anyStep = false;
+    holder.pressOnce = sim::PlayerButton_Use;
+    for (int i = 0; i < 60; ++i) {
+        a.Pass();
+        own.Add(at(*holder.simulation, mine));
+        other.Add(at(*watcher.simulation, seen));
+    }
+    std::printf("[ drag copies ] watcher's copy moved %.2f m in 1 s; own picture up to %.2f m from the server's body while "
+                "walking, %.3f m after 1 s still; largest change of the motion in a pass: own %.3f m, watcher %.3f m\n",
+                moved, ownWorst, settled, own.jump, other.jump);
+    EXPECT_GT(moved, 2.0f);
+    EXPECT_LT(ownWorst, 1.0f);
+    EXPECT_LT(settled, 0.1f);
+    EXPECT_LT(own.jump, 0.1f);
+    EXPECT_LT(other.jump, 0.1f);
     EXPECT_EQ(watcher.simulation->Scene().TryGet<scene::Held>(seen), nullptr);
-    EXPECT_LT(jump, 0.1f);
+    EXPECT_EQ(holder.client->HeldNetId(), 0u);
 }
 
 TEST(Hold, LateJoinerSeesTheHold) {

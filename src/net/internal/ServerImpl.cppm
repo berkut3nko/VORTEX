@@ -240,7 +240,7 @@ namespace vortex::net {
             uint32_t restTick = 0;
             glm::vec3 restPosition{0.0f};
             glm::quat restRotation{1.0f, 0.0f, 0.0f, 0.0f};
-            bool held = false;            ///< [mech-1] held by a player: no rest, no wake, no sample
+            bool held = false;            ///< [mech-1] held by a player: dragged, awake and sampled, never rested or woken
         };
 
         /// A cast waiting for the cast phase. A player's cast is a ray (captured at its input tick:

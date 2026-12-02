@@ -163,7 +163,8 @@ namespace vortex::net {
                 if (other.player && other.player->groundEntity == t.entity && now - other.player->groundTick <= sim::kHoldGroundTicks)
                     stoodOn = true;
             sim::HoldChange c;
-            pl.useResult = sim::BeginHold(*zone->simulation, t.entity, p.slot, in.yaw, now, pl.holdChangeTick, pl.anyHoldChange, stoodOn, true, c);
+            pl.useResult = sim::BeginHold(*zone->simulation, t.entity, p.slot, in.yaw, now, pl.holdChangeTick, pl.anyHoldChange, stoodOn, true, c,
+                                          sim::HoldStyle::Drag);
             if (pl.useResult != sim::UseResult::None) {
                 ++stats.holdsRefused;
                 return;
@@ -240,11 +241,10 @@ namespace vortex::net {
         pl.anyHoldChange = true;
         if (!zone->simulation->Scene().IsValid(held) || !zone->simulation->Scene().TryGet<scene::Held>(held)) return;
         const sim::HoldEnv env = HoldEnvFor();
-        const sim::HeldPose pose = sim::HeldPoseAt(*zone->simulation, held, pl.state.position, yaw, sim::HoldPitch(pitch), env, now);
+        const sim::HeldRelease release = sim::ReleaseOf(*zone->simulation, held, reason, pl.state, yaw, pitch, env, now);
         const glm::dvec3 anchor = sim::HoldAnchor(pl.state.position, settings.player);
         sim::HoldChange c;
-        sim::EndHold(*zone->simulation, held, reason, pose.pose, sim::ReleaseVelocity(reason, pl.state.velocity, yaw, pitch), &anchor, env, now,
-                     true, c);
+        sim::EndHold(*zone->simulation, held, reason, release.pose, release.velocity, &anchor, env, now, true, c);
         EmitHold(c);
         stats.drops += reason == sim::HoldEnd::Drop ? 1u : 0u;
         stats.throws += reason == sim::HoldEnd::Throw ? 1u : 0u;

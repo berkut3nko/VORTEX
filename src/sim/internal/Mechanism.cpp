@@ -996,33 +996,10 @@ namespace vortex::sim {
             const glm::vec3 centre = state.position + state.rotation * half;
             const glm::vec3 goal = glm::vec3(p.pose.position) + p.pose.rotation * half;
             const glm::vec3 error = goal - centre;
-
-            // Linear: a spring and a damper relative to the holder, with the support against gravity, as one capped force.
-            const glm::vec3 relative = state.linearVelocity - holderVelocity;
-            glm::vec3 accel = error * (kDragFrequency * kDragFrequency) - relative * (2.0f * kDragDampingRatio * kDragFrequency) -
-                              physics.Gravity();
-            const float mass = physics.GetMass(body);
-            const float cap = mass > 0.0f ? std::clamp(kDragMaxForce / mass, kDragMinAccel, kDragMaxAccel) : kDragMaxAccel;
-            const float accelLength = glm::length(accel);
-            if (accelLength > cap) accel *= cap / accelLength;
-            glm::vec3 linear = state.linearVelocity + accel * dt;
-            const glm::vec3 over = linear - holderVelocity;
-            const float overLength = glm::length(over);
-            if (overLength > kDragMaxSpeed) linear = holderVelocity + over * (kDragMaxSpeed / overLength);
-
-            // Angular: turn toward the hold yaw; the body keeps part of its own spin, so a knock still swings it.
-            glm::quat turn = p.pose.rotation * glm::conjugate(state.rotation);
-            if (turn.w < 0.0f) turn = -turn;
-            const glm::vec3 axis(turn.x, turn.y, turn.z);
-            const float sinHalf = glm::length(axis);
-            glm::vec3 want(0.0f);
-            if (sinHalf > 1.0e-6f) want = axis / sinHalf * (2.0f * std::atan2(sinHalf, turn.w) * kDragTurnRate);
-            glm::vec3 spin = state.angularVelocity + (want - state.angularVelocity) * kDragSpinBlend;
-            const float spinLength = glm::length(spin);
-            if (spinLength > kDragMaxSpin) spin *= kDragMaxSpin / spinLength;
-
-            if (std::isfinite(linear.x + linear.y + linear.z) && std::isfinite(spin.x + spin.y + spin.z)) {
-                physics.SetVelocity(body, linear, spin);
+            const DragMotion m = DragVelocities(centre, state.linearVelocity, state.rotation, state.angularVelocity, goal, p.pose.rotation,
+                                                holderVelocity, physics.GetMass(body), physics.Gravity(), dt);
+            if (std::isfinite(m.linear.x + m.linear.y + m.linear.z) && std::isfinite(m.spin.x + m.spin.y + m.spin.z)) {
+                physics.SetVelocity(body, m.linear, m.spin);
                 physics.Activate(body);
             }
             if (!authority) return false;
@@ -1032,6 +1009,34 @@ namespace vortex::sim {
             const auto dropTicks = static_cast<uint32_t>(std::ceil(kDragDropSeconds / dt));
             return h->pinnedTicks >= dropTicks;
         }
+    }
+
+    DragMotion DragVelocities(const glm::vec3& centre, const glm::vec3& velocity, const glm::quat& rotation, const glm::vec3& spin,
+                              const glm::vec3& goal, const glm::quat& goalRotation, const glm::vec3& holderVelocity, float mass,
+                              const glm::vec3& gravity, float dt) {
+        DragMotion out;
+        // Linear: a spring and a damper relative to the holder, with the support against gravity, as one capped force.
+        const glm::vec3 relative = velocity - holderVelocity;
+        glm::vec3 accel = (goal - centre) * (kDragFrequency * kDragFrequency) - relative * (2.0f * kDragDampingRatio * kDragFrequency) - gravity;
+        const float cap = mass > 0.0f ? std::clamp(kDragMaxForce / mass, kDragMinAccel, kDragMaxAccel) : kDragMaxAccel;
+        const float accelLength = glm::length(accel);
+        if (accelLength > cap) accel *= cap / accelLength;
+        out.linear = velocity + accel * dt;
+        const glm::vec3 over = out.linear - holderVelocity;
+        const float overLength = glm::length(over);
+        if (overLength > kDragMaxSpeed) out.linear = holderVelocity + over * (kDragMaxSpeed / overLength);
+
+        // Angular: turn toward the hold yaw; the body keeps part of its own spin, so a knock still swings it.
+        glm::quat turn = goalRotation * glm::conjugate(rotation);
+        if (turn.w < 0.0f) turn = -turn;
+        const glm::vec3 axis(turn.x, turn.y, turn.z);
+        const float sinHalf = glm::length(axis);
+        glm::vec3 want(0.0f);
+        if (sinHalf > 1.0e-6f) want = axis / sinHalf * (2.0f * std::atan2(sinHalf, turn.w) * kDragTurnRate);
+        out.spin = spin + (want - spin) * kDragSpinBlend;
+        const float spinLength = glm::length(out.spin);
+        if (spinLength > kDragMaxSpin) out.spin *= kDragMaxSpin / spinLength;
+        return out;
     }
 
     int8_t HoldPitch(int16_t pitch) {

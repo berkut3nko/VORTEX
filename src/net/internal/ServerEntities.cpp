@@ -162,8 +162,13 @@ namespace vortex::net {
         uint32_t awake = 0;
         const scene::Scene& scene = zone->simulation->Scene();
         for (const auto [entity, id, body] : zone->simulation->Scene().Registry().view<const scene::NetId, const scene::RigidBody>().each()) {
-            // [mech-1] Mechanisms move by their segments, held bodies with their holder: no rest, no wake.
-            if (scene.TryGet<scene::Mechanism>(entity) || scene.TryGet<scene::Held>(entity)) continue;
+            // [mech-1] Mechanisms move by their segments: no rest, no wake. A held body is dragged (mechanisms.md "The drag
+            // in a session"): awake, never rested or woken (its EntityHold was the wake), and it keeps Layer::Dragged.
+            if (scene.TryGet<scene::Mechanism>(entity)) continue;
+            if (scene.TryGet<scene::Held>(entity)) {
+                ++awake;
+                continue;
+            }
             const bool moving = sim::IsAwake(physics, body.body);
             BodyTrack& t = zone->tracks[id.value];
             awake += moving ? 1u : 0u;
@@ -260,7 +265,7 @@ namespace vortex::net {
         const physics::PhysicsWorld& physics = zone->simulation->Physics();
         for (const auto [entity, id, body] : zone->simulation->Scene().Registry().view<const scene::NetId, const scene::RigidBody>().each()) {
             const auto it = zone->tracks.find(id.value);
-            if (it == zone->tracks.end() || it->second.resting || it->second.held) continue;
+            if (it == zone->tracks.end() || it->second.resting) continue;
             if (zone->simulation->Scene().TryGet<scene::Mechanism>(entity)) continue;
             const physics::BodyState state = physics.GetState(body.body);
             BodySample b;

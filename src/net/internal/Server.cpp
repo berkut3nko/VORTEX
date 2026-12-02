@@ -610,8 +610,8 @@ namespace vortex::net {
         s.StepFight();
         s.StepGoblins();   // [chr-3] after the fight: they see this tick's players
         const uint32_t tick = s.Tick();
-        // [mech-1] Held bodies follow their holders, then the mechanisms' motion of this physics step (crushed bodies
-        // are despawned by DrainDespawns below).
+        // [mech-1] Held bodies are dragged toward their holders, then the mechanisms' motion of this physics step
+        // (crushed bodies are despawned by DrainDespawns below).
         s.StepHolds();
         if (!s.zone->mechanisms.empty()) {
             const sim::MechanismStepResult moved = sim::StepMechanisms(*s.zone->simulation, tick, true);
@@ -757,7 +757,7 @@ namespace vortex::net {
 
     size_t Server::AwakeBodies() const {
         size_t n = 0;
-        for (const auto& [id, t] : m_Impl->zone->tracks) n += t.resting || t.held ? 0u : 1u;
+        for (const auto& [id, t] : m_Impl->zone->tracks) n += t.resting ? 0u : 1u;   // a held body is dragged: awake
         return n;
     }
 
