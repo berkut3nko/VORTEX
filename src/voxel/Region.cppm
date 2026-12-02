@@ -62,6 +62,8 @@ export namespace vortex::voxel {
         /// @brief Writes all modified regions. Returns the number of files written.
         size_t Flush();
         size_t StoredChunkCount() const;
+        /// @brief The bytes of every stored chunk (RLE).
+        uint64_t StoredBytes() const;
 
     private:
         struct Impl;

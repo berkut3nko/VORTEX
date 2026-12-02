@@ -163,6 +163,13 @@ namespace vortex::net {
                 ps.waypoints.push_back({site.plan.walkFrom.x, site.plan.walkFrom.z});
                 for (const glm::vec3& t : site.plan.walkTargets) ps.waypoints.push_back({t.x, t.z});
             }
+            if (m_Settings.dungeonBack && !ps.waypoints.empty()) {
+                // [world-2b2] Back out the way in, then to the middle of the play bounds (the village).
+                const float chunk = static_cast<float>(voxel::kChunkSize) * r.terrain.voxelSize;
+                const glm::vec2 entrance = ps.waypoints.front();
+                ps.waypoints.push_back(entrance);
+                ps.waypoints.push_back(0.5f * glm::vec2(r.playMinChunk + r.playMaxChunk) * chunk);
+            }
             ps.casts = false;
             ps.fight = true;
             ps.fightRange = 16.0f;
@@ -178,6 +185,7 @@ namespace vortex::net {
             const glm::vec2 out = mid + m_Settings.walkOut * glm::vec2(std::cos(a), std::sin(a)) + glm::vec2(0.0f, 2.0f * static_cast<float>(m_Settings.id));
             ps.waypoints = {out, mid};
             ps.casts = false;
+            ps.turnCasts = m_Settings.walkCasts ? 6u : 0u;   // [world-2b2] the edits at the far point
             ps.stuckTicks = 900;
         }
         if ((m_Settings.siegeRoute >= 0 || m_Settings.siegeDefence >= 0) && c.Region().land) {

@@ -434,7 +434,6 @@ namespace vortex::graphics {
         std::vector<GpuLight> gpuLights;
         std::vector<uint32_t> lightOrder;
         std::vector<float> lightDistance;
-        std::vector<uint32_t> shadowedLights;
         std::vector<fx::EffectLightIn> effectLightsIn;
         std::vector<fx::EffectLightIn> effectLightsOut;
         std::unordered_set<std::string> reported;
@@ -1290,13 +1289,13 @@ namespace vortex::graphics {
             data.frontCount = frontCount;
             data.insideCount = insideCount;
 
-            // --- lights: shadowed (nearest kMaxLights), then the merged effect lights ------------
-            shadowedLights.clear();
+            // --- lights: the shadowed lights that can light the screen (nearest first), then the merged effect lights --
+            uint32_t sceneLights = 0;
             effectLightsIn.clear();
             for (size_t i = 0; i < input.lights.size(); ++i) {
                 const PointLight& light = input.lights[i];
                 if (!light.effect) {
-                    shadowedLights.push_back(static_cast<uint32_t>(i));
+                    ++sceneLights;
                     continue;
                 }
                 fx::EffectLightIn in;
@@ -1310,17 +1309,8 @@ namespace vortex::graphics {
             }
             fx::MergeEffectLights(effectLightsIn, camera.position, effectLightsOut);
 
-            lightOrder.assign(shadowedLights.begin(), shadowedLights.end());
-            if (lightOrder.size() > kMaxLights) {
-                lightDistance.resize(input.lights.size());
-                for (const uint32_t i : shadowedLights) {
-                    const glm::dvec3 delta = input.lights[i].position - camera.position;
-                    lightDistance[i] = static_cast<float>(glm::dot(delta, delta));
-                }
-                std::nth_element(lightOrder.begin(), lightOrder.begin() + kMaxLights, lightOrder.end(),
-                                 [this](uint32_t a, uint32_t b) { return lightDistance[a] < lightDistance[b]; });
-                lightOrder.resize(kMaxLights);
-            }
+            SelectShadowedLights(input.lights, origin, camera.position, frustum, std::min(settings.maxLights, kMaxLights), lightOrder,
+                                 lightDistance);
             gpuLights.clear();
             for (uint32_t index : lightOrder) {
                 const PointLight& light = input.lights[index];
@@ -1372,6 +1362,7 @@ namespace vortex::graphics {
             prevJitter = jitter;
             stats.instancesTotal = static_cast<uint32_t>(input.instances.size());
             stats.instancesDrawn = frontCount + insideCount;
+            stats.sceneLights = sceneLights;
             stats.lights = lightCount;
             stats.effectLights = effectCount;
             stats.particles = data.particleCount;

@@ -53,7 +53,7 @@ TEST(SpellTable, SizesHoldWithinOneVoxelAcrossVoxelSizes) {
         ExpectWithinAVoxel(Metres(dash.dashRangeQ, vs), 8.0, vs, "the dash's range");
         ExpectWithinAVoxel(Metres(dash.zone.radiusQ, vs), 1.0, vs, "the dash's shove radius");
         ExpectWithinAVoxel(Metres(punch.fistRangeQ, vs), 2.5, vs, "the fist's range");
-        ExpectWithinAVoxel(Metres(punch.blowRadiusQ, vs), 0.625, vs, "the blow's radius");
+        ExpectWithinAVoxel(Metres(punch.blowRadiusQ, vs), 1.0, vs, "the blow's radius");
         ExpectWithinAVoxel(Metres(punch.zone.farQ, vs), 3.0, vs, "the shove's end");
         ExpectWithinAVoxel(Metres(punch.dispelRadiusQ, vs), 2.5, vs, "the dispel radius");
         ExpectWithinAVoxel(Metres(t.ablateRadiusQ, vs), 0.25, vs, "the ablated patch");
@@ -65,7 +65,7 @@ TEST(SpellTable, SizesHoldWithinOneVoxelAcrossVoxelSizes) {
         ExpectWithinAVoxel(freeze.burstDiscRadius * static_cast<double>(vs), 3.0, vs, "Flash Freeze's disc");
         ExpectWithinAVoxel(Metres(freeze.floeRadiusQ, vs), 3.0, vs, "the floe slab");
         ExpectWithinAVoxel(climb.riseMax * static_cast<double>(vs), 6.0, vs, "Permafrost Climb's rise");
-        ExpectWithinAVoxel(Metres(punch.shatterRadiusQ, vs), 0.85, vs, "Punch's Shatter flood");
+        ExpectWithinAVoxel(Metres(punch.shatterRadiusQ, vs), 1.25, vs, "Punch's Shatter flood");
         EXPECT_EQ(spike.pierceRadiusQ, 24) << "a bore's radius is counted in voxels";
         const sim::SpellDef& pour = t.spells[sim::kMoltenPour];
         const sim::SpellDef& spire = t.spells[sim::kRisingSpire];
@@ -73,7 +73,7 @@ TEST(SpellTable, SizesHoldWithinOneVoxelAcrossVoxelSizes) {
         const sim::SpellDef& rune = t.spells[sim::kRuneTrap];
         ExpectWithinAVoxel(pour.fallMax * static_cast<double>(vs), 8.0, vs, "Molten Pour's fall");
         ExpectWithinAVoxel(spire.riseMax * static_cast<double>(vs), 6.0, vs, "Rising Spire's rise");
-        ExpectWithinAVoxel(spire.ledgeSpacing * static_cast<double>(vs), 1.0, vs, "Rising Spire's ledges");
+        ExpectWithinAVoxel(spire.postRadius * static_cast<double>(vs), 0.75, vs, "Rising Spire's firing post");
         ExpectWithinAVoxel(spire.stepRise * static_cast<double>(vs), 0.375, vs, "a step's rise");
         ExpectWithinAVoxel(spire.stepRun * static_cast<double>(vs), 0.5, vs, "a step's run");
         ExpectWithinAVoxel(spire.deckWidth * static_cast<double>(vs), 1.5, vs, "a bridge's deck");
@@ -94,11 +94,11 @@ TEST(SpellTable, SizesHoldWithinOneVoxelAcrossVoxelSizes) {
     const sim::SpellTable t = sim::BuildSpellTable(0.125f);
     EXPECT_EQ(t.forms[static_cast<size_t>(sim::Form::Flow)].speedMs, 20);
     EXPECT_EQ(t.forms[static_cast<size_t>(sim::Form::Plume)].speedMs, 30);
-    EXPECT_EQ(t.forms[static_cast<size_t>(sim::Form::Pierce)].speedMs, 80);
-    EXPECT_EQ(t.forms[static_cast<size_t>(sim::Form::Burst)].speedMs, 40);
+    EXPECT_EQ(t.forms[static_cast<size_t>(sim::Form::Pierce)].speedMs, 240);
+    EXPECT_EQ(t.forms[static_cast<size_t>(sim::Form::Burst)].speedMs, 80);
     EXPECT_EQ(t.metreQ, 128);
     EXPECT_EQ(t.manaPool, 6000);
-    EXPECT_EQ(t.manaPerTick, 10);
+    EXPECT_EQ(t.manaPerTick, 15);
     EXPECT_EQ(t.spellGapTicks, 12);
     EXPECT_EQ(t.spells[sim::kDash].manaCost, 1200);
     EXPECT_EQ(t.spells[sim::kBarricadeWave].manaCost, 1950);
@@ -160,7 +160,7 @@ TEST(SpellTable, SizesHoldWithinOneVoxelAcrossVoxelSizes) {
 
     const sim::SpellDef& punch = t.spells[sim::kPunch];
     EXPECT_EQ(punch.fistRangeQ, 320);
-    EXPECT_EQ(punch.blowRadiusQ, 80);
+    EXPECT_EQ(punch.blowRadiusQ, 128);
     EXPECT_EQ(punch.blowPower, 40);
     EXPECT_EQ(punch.zone.kind, sim::ZoneKind::Shove);
     EXPECT_EQ(punch.zone.place, sim::ZonePlace::PunchShove);
@@ -171,7 +171,7 @@ TEST(SpellTable, SizesHoldWithinOneVoxelAcrossVoxelSizes) {
     EXPECT_EQ(punch.zone.radiusQ, 128);
     EXPECT_EQ(punch.zone.nearQ, 64);
     EXPECT_EQ(punch.zone.farQ, 384);
-    EXPECT_EQ(punch.zoneDamage, 18);
+    EXPECT_EQ(punch.zoneDamage, 45);
     EXPECT_EQ(punch.dispelRadiusQ, 320);
     EXPECT_EQ(punch.maxBodies, 8);
     EXPECT_EQ(punch.maxBodyKickCmS, 1200);

@@ -44,10 +44,12 @@ export namespace vortex::net {
         /// [world-2a] Waypoints this many metres from the play bounds' middle and back (0: none; `--walk-out M`).
         float walkOut = 0.0f;
         float walkAngle = 0.0f;           ///< [world-2a] the walk-out's direction, degrees from +x towards +z
+        bool walkCasts = false;           ///< [world-2b2] the walk-out casts 6 times at its far point (PilotSettings::turnCasts)
         bool walkAcross = false;          ///< waypoints from the play bounds' -x edge to +x along the middle z and back (set at the Welcome)
         /// [chr-3] Waypoints into the goblin dungeon of a land region (its entrance, then every room) and fight mode
         /// against the goblins of the GoblinStates (`vortex_server --dungeon`).
         bool dungeon = false;
+        bool dungeonBack = false;         ///< [world-2b2] after the dungeon's rooms, back to the play bounds' middle
         bool stand = false;               ///< no controls at all
         /// The siege simulation (castle-siege.md "Bots"; `vortex_server --siege-sim`): follow this attacker route of the
         /// region's castle (an index into MakeSiegeRoutes; -1 none), or hold this defence point (FortPlan::defences; -1 none).

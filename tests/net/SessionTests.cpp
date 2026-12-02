@@ -12,6 +12,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <cstdio>
 #include <deque>
 #include <filesystem>
@@ -1916,5 +1917,243 @@ TEST(WorldMode, ServerWindowSessionsAreCheckedAtParse) {
     text.resize(std::fread(text.data(), 1, text.size(), f));
     std::fclose(f);
     EXPECT_TRUE(net::ParseSession(text, c, error)) << error;   // not loaded: the map's bake is the server's
-    EXPECT_EQ(c.serverWindowChunks, 128u);
+    EXPECT_EQ(c.serverWindowChunks, 96u);
+    EXPECT_EQ(c.zoneWindowChunks, 72u);
+    // [world-2b2] zone_window: with server_window, at most its size; it round-trips.
+    EXPECT_FALSE(net::ParseSession(base + "zone_window = 64\n", c, error));
+    EXPECT_FALSE(net::ParseSession(base + "server_window = 64\nzone_window = 96\n", c, error));
+    EXPECT_FALSE(net::ParseSession(base + "server_window = 96\nzone_window = 40\n", c, error));
+    ASSERT_TRUE(net::ParseSession(base + "server_window = 96\nzone_window = 64\n", c, error)) << error;
+    ASSERT_TRUE(net::ParseSession(net::FormatSession(c), back, error)) << error;
+    EXPECT_EQ(back.zoneWindowChunks, 64u);
+}
+
+// [world-2b2] Sim zones (open-world.md "Zones"): a player far from the others gets a sim zone of its own and comes back
+// into the spawn's; an edit made in one zone is copied into the other zone that holds its chunk and kept in the edit
+// store, so a zone that loads it later has it; every client's hashes and entities agree all the time.
+TEST(WorldZones, AFarPlayerGetsItsOwnZoneAndEditsPassBetweenZones) {
+    sim::RegionDesc region = DrillRegion();
+    region.playMinChunk = {-150, -150};
+    region.playMaxChunk = {150, 150};
+    net::ServerSettings settings = Settings(region);
+    settings.session.serverWindowChunks = 64;
+    settings.session.zoneWindowChunks = 56;
+    Session s(settings);
+    ASSERT_TRUE(s.started);
+    net::ClientSettings cs;
+    cs.windowChunks = 16;
+    Session::Bot& a = s.AddClient(cs);
+    Session::Bot& b = s.AddClient(cs);
+    ASSERT_TRUE(s.Drain(1200));
+    EXPECT_EQ(s.server.ZoneCount(), 1u);
+    const uint8_t slotB = b.client->Slot();
+    const auto waitFor = [&](const std::function<bool()>& done, int limit) {
+        for (int i = 0; i < limit && !done(); ++i) s.Tick();
+        return done();
+    };
+    const auto agree = [&](Session::Bot& bot) {
+        const voxel::WorldHashResult server = s.server.HashOver(bot.client->SyncWindow());
+        const voxel::WorldHashResult client = bot.client->Hash();
+        EXPECT_TRUE(server.Complete());
+        EXPECT_EQ(client.hash, server.hash);
+        const net::EntityComparison e = net::CompareEntities(s.server.Entities(bot.client->Slot()), bot.client->Entities());
+        EXPECT_TRUE(e.Agree(0.05f)) << e.Describe();
+    };
+    // 110 m east (past the split distance): b gets a lone zone of its own; its window still holds the spawn.
+    s.server.TeleportPlayer(slotB, glm::vec3(110.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return s.server.ZoneCount() == 2 && s.server.ZoneOfSlot(slotB) != s.server.ZoneOfSlot(a.client->Slot()); }, 2400));
+    EXPECT_EQ(s.server.SimulationOf(slotB).World().WindowSize().x, 56);
+    ASSERT_TRUE(s.Drain(1200));
+    agree(a);
+    agree(b);
+    // An edit at the spawn, in the spawn's zone: copied whole into b's zone, which holds the chunk too.
+    const voxel::WorldMaterials ids = DefaultIds();
+    const glm::ivec3 v(4, kGround, 4);
+    ASSERT_NE(s.server.ApplyOp(sim::WorldOp::Box(v, v + glm::ivec3(2), ids.gold)), 0u);
+    net::ZoneCopies copies = s.server.CompareZoneCopies();
+    EXPECT_EQ(copies.differ, 0u);
+    EXPECT_GE(copies.copies, 3u);                 // the spawn's zone, b's zone and the store
+    // An edit 400 m east, in b's zone (ApplyOp picks the zone whose window holds it).
+    s.server.TeleportPlayer(slotB, glm::vec3(400.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return s.server.SimulationOf(slotB).World().Stats().pendingChunks == 0; }, 2400));
+    const glm::ivec3 far(3200 + 4, kGround, 4);
+    ASSERT_NE(s.server.ApplyOp(sim::WorldOp::Box(far, far + glm::ivec3(2), ids.gold)), 0u);
+    const glm::ivec3 fc = voxel::VoxelToChunk(far);
+    const net::SyncBox farBox{fc - glm::ivec3(1), glm::ivec3(3)};
+    const voxel::WorldHashResult farHash = s.server.HashOver(farBox);
+    ASSERT_TRUE(farHash.Complete());
+    ASSERT_TRUE(s.Drain(1200));
+    agree(b);
+    // Back beside a: the zones merge into the spawn's, b's ends.
+    s.server.TeleportPlayer(slotB, glm::vec3(20.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return s.server.ZoneCount() == 1 && s.server.ZoneOfSlot(slotB) == s.server.ZoneOfSlot(a.client->Slot()); }, 2400));
+    ASSERT_TRUE(s.Drain(1200));
+    agree(a);
+    agree(b);
+    // Out again: a new zone loads the far edit from the store.
+    s.server.TeleportPlayer(slotB, glm::vec3(400.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return s.server.ZoneCount() == 2 && s.server.ZoneOfSlot(slotB) != s.server.ZoneOfSlot(a.client->Slot()); }, 2400));
+    ASSERT_TRUE(waitFor([&] { return s.server.HashOver(farBox).Complete(); }, 2400));
+    EXPECT_EQ(s.server.HashOver(farBox).hash, farHash.hash);
+    ASSERT_TRUE(s.Drain(1200));
+    agree(a);
+    agree(b);
+    copies = s.server.CompareZoneCopies();
+    EXPECT_EQ(copies.differ, 0u);
+    for (const Session::Bot* bot : {&a, &b}) {
+        EXPECT_EQ(bot->client->State(), net::ClientState::Playing);
+        EXPECT_EQ(bot->client->Stats().mismatchesModified + bot->client->Stats().mismatchesPristine, 0u);
+        EXPECT_EQ(bot->client->Stats().entityMismatches, 0u);
+    }
+    EXPECT_GT(b.client->Stats().eventsSkipped, 0u);
+    EXPECT_FALSE(s.server.Failed());
+    EXPECT_NE(s.server.WorldLine().find("World: zones 2"), std::string::npos);
+}
+
+// [world-2b2] The edit store's cap (open-world.md "The edit store"): over it the server refuses new casts and says so
+// in its World line; under it nothing is refused.
+TEST(WorldZones, AnEditStoreOverItsCapRefusesCasts) {
+    sim::RegionDesc region = DrillRegion();
+    region.playMinChunk = {-150, -150};
+    region.playMaxChunk = {150, 150};
+    net::ServerSettings settings = Settings(region);
+    settings.session.serverWindowChunks = 64;
+    settings.session.zoneWindowChunks = 56;
+    settings.editStoreCapBytes = 1;
+    Session s(settings);
+    ASSERT_TRUE(s.started);
+    for (int i = 0; i < 60; ++i) s.Tick();
+    EXPECT_EQ(s.server.WorldLine().find("full: casts refused"), std::string::npos);   // nothing stored yet
+    const voxel::WorldMaterials ids = DefaultIds();
+    const glm::ivec3 v(4, kGround, 4);
+    ASSERT_NE(s.server.ApplyOp(sim::WorldOp::Box(v, v + glm::ivec3(2), ids.gold)), 0u);
+    for (int i = 0; i < 60; ++i) s.Tick();
+    EXPECT_NE(s.server.WorldLine().find("full: casts refused"), std::string::npos) << s.server.WorldLine();
+}
+
+// [world-2b2] A move between sim zones keeps every body (open-world.md "Zones", bodies): the mover's client gets a
+// despawn of each body of the zone it leaves and a spawn of each body of the zone it enters; the server destroys
+// nothing, and every client's entities agree with its own zone's at every step.
+TEST(WorldZones, BodiesSurviveAMoveAndComeBackToTheMover) {
+    sim::RegionDesc region = DrillRegion();
+    region.playMinChunk = {-150, -150};
+    region.playMaxChunk = {150, 150};
+    net::ServerSettings settings = Settings(region);
+    settings.session.serverWindowChunks = 64;
+    settings.session.zoneWindowChunks = 56;
+    Session s(settings);
+    ASSERT_TRUE(s.started);
+    net::ClientSettings cs;
+    cs.windowChunks = 16;
+    Session::Bot& a = s.AddClient(cs);
+    Session::Bot& b = s.AddClient(cs);
+    ASSERT_TRUE(s.Drain(1200));
+    const uint8_t slotA = a.client->Slot(), slotB = b.client->Slot();
+    const uint32_t crate = s.server.SpawnCrate(glm::dvec3(6.0, 20.0, 6.0));
+    ASSERT_NE(crate, 0u);
+    for (int i = 0; i < 300; ++i) s.Tick();
+    ASSERT_TRUE(s.Drain(1200));
+    const auto has = [](const std::vector<net::EntityInfo>& list, uint32_t netId) {
+        return std::any_of(list.begin(), list.end(), [netId](const net::EntityInfo& e) { return e.netId == netId; });
+    };
+    const auto waitFor = [&](const std::function<bool()>& done, int limit) {
+        for (int i = 0; i < limit && !done(); ++i) s.Tick();
+        return done();
+    };
+    const auto agree = [&](Session::Bot& bot) {
+        const net::EntityComparison e = net::CompareEntities(s.server.Entities(bot.client->Slot()), bot.client->Entities());
+        EXPECT_TRUE(e.Agree(0.05f)) << e.Describe();
+    };
+    ASSERT_TRUE(has(s.server.Entities(slotA), crate));
+    agree(a);
+    agree(b);
+    // b leaves for a zone of its own: the crate stays in the spawn's zone; b's client no longer holds it.
+    s.server.TeleportPlayer(slotB, glm::vec3(110.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return s.server.ZoneCount() == 2 && s.server.ZoneOfSlot(slotB) != s.server.ZoneOfSlot(slotA); }, 2400));
+    ASSERT_TRUE(s.Drain(1200));
+    EXPECT_TRUE(has(s.server.Entities(slotA), crate));
+    EXPECT_FALSE(has(s.server.Entities(slotB), crate));
+    EXPECT_FALSE(has(b.client->Entities(), crate));
+    agree(a);
+    agree(b);
+    // b comes back: the zones merge into the spawn's, and b's client gets the crate again.
+    s.server.TeleportPlayer(slotB, glm::vec3(20.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return s.server.ZoneCount() == 1 && s.server.ZoneOfSlot(slotB) == s.server.ZoneOfSlot(slotA); }, 2400));
+    ASSERT_TRUE(s.Drain(1200));
+    EXPECT_TRUE(has(s.server.Entities(slotB), crate));
+    EXPECT_TRUE(has(b.client->Entities(), crate));
+    EXPECT_TRUE(has(a.client->Entities(), crate));
+    agree(a);
+    agree(b);
+    for (const Session::Bot* bot : {&a, &b}) EXPECT_EQ(bot->client->Stats().entityMismatches, 0u);
+    EXPECT_FALSE(s.server.Failed());
+}
+
+// [world-2b2] A teleport into an area a loaded sim zone already holds moves the player in the same tick (a respawn
+// goes through the same path): its old zone never refocuses on a player that is no longer near it.
+TEST(WorldZones, ATeleportIntoALoadedZoneMovesInTheSameTick) {
+    sim::RegionDesc region = DrillRegion();
+    region.playMinChunk = {-150, -150};
+    region.playMaxChunk = {150, 150};
+    net::ServerSettings settings = Settings(region);
+    settings.session.serverWindowChunks = 64;
+    settings.session.zoneWindowChunks = 56;
+    Session s(settings);
+    ASSERT_TRUE(s.started);
+    net::ClientSettings cs;
+    cs.windowChunks = 16;
+    Session::Bot& a = s.AddClient(cs);
+    Session::Bot& b = s.AddClient(cs);
+    ASSERT_TRUE(s.Drain(1200));
+    const uint8_t slotA = a.client->Slot(), slotB = b.client->Slot();
+    s.server.TeleportPlayer(slotB, glm::vec3(110.0f, 13.0f, 0.0f));
+    for (int i = 0; i < 2400 && !(s.server.ZoneCount() == 2 && s.server.ZoneOfSlot(slotB) != s.server.ZoneOfSlot(slotA)); ++i) s.Tick();
+    ASSERT_NE(s.server.ZoneOfSlot(slotB), s.server.ZoneOfSlot(slotA));
+    ASSERT_TRUE(s.Drain(1200));
+    // Back beside a: the spawn's zone holds that spot loaded, so b is in it before any tick runs.
+    ASSERT_TRUE(s.server.TeleportPlayer(slotB, glm::vec3(4.0f, 13.0f, 4.0f)));
+    EXPECT_EQ(s.server.ZoneOfSlot(slotB), s.server.ZoneOfSlot(slotA));
+    ASSERT_TRUE(s.Drain(1200));
+    const net::EntityComparison e = net::CompareEntities(s.server.Entities(slotB), b.client->Entities());
+    EXPECT_TRUE(e.Agree(0.05f)) << e.Describe();
+    EXPECT_EQ(b.client->Hash().hash, s.server.HashOver(b.client->SyncWindow()).hash);
+}
+
+// [world-2b2] A client in server terrain mode that moves into a sim zone before the zone has loaded its whole window
+// still gets every chunk: the ChunkData of a cell its zone still loads waits until the cell is loaded, never dropped.
+TEST(WorldZones, ATerrainModeClientGetsEveryChunkAfterAQuickMove) {
+    sim::RegionDesc region = DrillRegion();
+    region.playMinChunk = {-150, -150};
+    region.playMaxChunk = {150, 150};
+    net::ServerSettings settings = Settings(region);
+    settings.session.serverWindowChunks = 64;
+    settings.session.zoneWindowChunks = 56;
+    Session s(settings);
+    ASSERT_TRUE(s.started);
+    net::ClientSettings cs;
+    cs.windowChunks = 16;
+    net::ClientSettings broken = cs;
+    broken.wrapGenerator = [region](std::shared_ptr<voxel::IWorldGenerator>) {
+        sim::RegionDesc other = region;
+        other.flatGroundVoxels = region.flatGroundVoxels + 40;   // another build's ground: the probes differ
+        return sim::MakeRegionGenerator(other, DefaultIds());
+    };
+    Session::Bot& a = s.AddClient(cs);
+    Session::Bot& b = s.AddClient(broken);
+    ASSERT_TRUE(s.Drain(1200));
+    ASSERT_TRUE(b.client->TerrainMode());
+    const uint8_t slotA = a.client->Slot(), slotB = b.client->Slot();
+    s.server.TeleportPlayer(slotB, glm::vec3(110.0f, 13.0f, 0.0f));
+    for (int i = 0; i < 2400 && s.server.ZoneOfSlot(slotB) == s.server.ZoneOfSlot(slotA); ++i) s.Tick();
+    ASSERT_NE(s.server.ZoneOfSlot(slotB), s.server.ZoneOfSlot(slotA));
+    // At once further on inside its new zone, whose window still loads: b's window enters cells the zone has not loaded.
+    for (const float x : {140.0f, 165.0f, 190.0f}) {
+        s.server.TeleportPlayer(slotB, glm::vec3(x, 13.0f, 0.0f));
+        s.Tick();
+        s.Tick();
+    }
+    ASSERT_TRUE(s.Drain(2400)) << "b's window never came in whole";
+    EXPECT_TRUE(b.client->Synced());
+    EXPECT_EQ(b.client->Hash().hash, s.server.HashOver(b.client->SyncWindow()).hash);
+    EXPECT_EQ(b.client->Stats().mismatchesModified + b.client->Stats().mismatchesPristine, 0u);
 }

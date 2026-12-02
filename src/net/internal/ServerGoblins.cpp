@@ -62,12 +62,41 @@ namespace vortex::net {
                   std::count_if(homes.begin(), homes.end(), [](const voxel::GoblinHome& h) { return h.chief; }), Rules().pve ? "on" : "off");
     }
 
+    Zone* Server::Impl::GoblinZone() const {
+        if (!Zoned()) return zone;
+        Zone* best = nullptr;
+        uint32_t bestPlayers = 0;
+        for (const std::unique_ptr<Zone>& z : zones) {
+            const voxel::World& w = z->simulation->World();
+            const glm::ivec3 c = voxel::VoxelToChunk(w.WorldToVoxel(glm::dvec3(goblins.middle)));
+            const glm::ivec3 lo = w.WindowMinChunk() + glm::ivec3(sim::kServerWindowMarginChunks);
+            const glm::ivec3 hi = w.WindowMinChunk() + w.WindowSize() - glm::ivec3(sim::kServerWindowMarginChunks);
+            if (c.x < lo.x || c.x >= hi.x || c.z < lo.z || c.z >= hi.z) continue;
+            uint32_t players = 0;
+            for (const auto& [id, p] : peers) players += p.joined && p.player && p.zoneId == z->id ? 1u : 0u;
+            if (best == nullptr || players > bestPlayers || (players == bestPlayers && z->id < best->id)) {
+                best = z.get();
+                bestPlayers = players;
+            }
+        }
+        return best;
+    }
+
     void Server::Impl::StepGoblins() {
         if (!goblinsOn) return;
+        // [world-2b2] The goblins live in the sim zone that holds the dungeon and see only its players; with no such
+        // zone they wait (and their clients are told so by an empty GoblinStates).
+        Zone* gz = GoblinZone();
+        if (gz == nullptr) {
+            if (Tick() % kGoblinSendTicks == 0) SendGoblins();
+            return;
+        }
+        ZoneScope scope(*this, *gz);
         const auto start = std::chrono::steady_clock::now();
         const uint32_t tick = Tick();
         std::vector<sim::GoblinTarget> targets;
         for (const auto& [id, p] : PlayersBySlot()) {
+            if (Zoned() && p->zoneId != gz->id) continue;
             const sim::FighterState& f = fighters[p->slot];
             targets.push_back({static_cast<uint8_t>(p->slot + 1), p->player->state.position, !(Lives() && (f.dead || !f.spawned))});
         }
@@ -83,12 +112,15 @@ namespace vortex::net {
 
     void Server::Impl::SendGoblins() {
         const uint32_t tick = Tick();
+        const Zone* gz = GoblinZone();
         for (auto& [id, p] : peers) {
             if (!p.joined || !p.player || p.closing) continue;
             GoblinStates m;
             m.tick = tick;
+            // [world-2b2] Only the clients of the sim zone that steps the goblins see them.
+            const bool sees = gz != nullptr && (!Zoned() || p.zoneId == gz->id);
             for (const sim::Goblin& g : goblins.goblins) {
-                if (g.gone || glm::length(g.feet - p.player->state.position) > kGoblinSendRadius) continue;
+                if (!sees || g.gone || glm::length(g.feet - p.player->state.position) > kGoblinSendRadius) continue;
                 if (m.goblins.size() >= kMaxGoblinRecords) break;
                 GoblinRecord r;
                 r.id = g.id;
@@ -185,6 +217,7 @@ namespace vortex::net {
         if (const std::optional<glm::dvec3> beside = PartySpawn(slot)) feet = *beside;
         sim::StartLife(f, Rules(), tick);
         Player& pl = *p->player;
+        ZoneScope scope(*this, ZoneOf(*p));   // [world-2b2] its character is in its own sim zone's physics
         pl.state = sim::PlayerState{};
         pl.state.position = glm::vec3(feet);
         pl.state.lastButtons = sim::kPlayerButtonMask;
@@ -195,6 +228,8 @@ namespace vortex::net {
         pl.Store(tick);
         ++stats.respawns;
         Log::Info("Fight: slot {} spawns at ({:.1f}, {:.1f}, {:.1f}) life {}", slot, feet.x, feet.y, feet.z, f.lifeSeq);
+        // [world-2b2] Into the spawn's zone in this tick: its old zone never refocuses on the spawn.
+        if (Zoned()) Relocate(*p);
     }
 
     std::string Server::GoblinLine() const {

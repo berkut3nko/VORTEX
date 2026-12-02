@@ -294,6 +294,27 @@ Stage 6's acceptance (far <= 16.7 ms) holds with about 2 ms of margin (e). After
 (about 10.7 of 14.5 ms), which only G1, G2 and C3 / C4 touch; lighting items (B1, B2, A5, B4, G3) are then worth a
 quarter of their listed saving. Stage 4's scale 0.5 alone reaches about 15-16.5 ms at once.
 
+## Point lights
+
+The game adds lights at any distance: 25 room lights near the village plaza and 14 in the goblin dungeon
+(`BuildSettlementLights`), plus template and effect-site lights, 52 shadowed lights in one frame at most. Before
+2026-12-01 the lighting pass looped over all of them for every pixel. Now the renderer gives it only the lights
+that can light the screen (`graphics::SelectShadowedLights`): a light whose sphere lies outside the view frustum
+is left out, and at most `RenderSettings::maxLights` (32, `--max-lights N`) of the nearest stay. A light outside
+the frustum lights no pixel on screen, so the picture does not change. The `Lights:` exit line gives the counts.
+
+Measured on the UHD 620 (headless, 1280x720, one run each, 2026-12-01; the live server had 0 clients):
+
+| Run | Lights in the pass, p50 / max | lighting before -> after | GPU sum before -> after |
+|---|---|---|---|
+| Dungeon (`--frames 2400 --goblins`) | 52 -> 12 / 17 | 14.72 -> 13.05 ms | 23.32 -> 21.68 ms; frames over 25 ms 180 -> 75 |
+| Village start (`--frames 900`) | 52 -> 0 / 6 | 8.22 -> 6.59 ms | 19.05 -> 17.43 ms |
+
+What is left in the dungeon (same day, after): `--max-lights 0` gives lighting 9.57 ms and `--no-light-shadows`
+10.17 ms. So the point-light shadow ray costs about 2.9 ms and the loop over 12 lights about 0.6 ms. The other
+9.6 ms are the sun and ambient rays in the cave: no light cap reaches the village's 8-9 ms. The next steps there
+are B1 (one trace call site) and L1 (light shadows beyond D).
+
 ## Rejected or low value now
 
 | Item | Why |
@@ -304,7 +325,7 @@ quarter of their listed saving. Stage 4's scale 0.5 alone reaches about 15-16.5 
 | Per-pixel checkerboarding | No gain on Intel (CLAUDE.md lessons); the 8x8 tile pattern stays. |
 | HUD work | 0.01 ms ([game-ui.md](game-ui.md) "Rendering and cost"). |
 | More sky-pixel work | Sky pixels already return early in lighting (`lighting.frag:61-62`) and in the trace; G1 is the only sky-related win. |
-| Point-light loop for the idle view | Matters in fights (fx-budget effect-light merge to 8), not on the idle peak view. |
+| A tile or cluster light list | After the frustum selection ("Point lights") the loop costs about 0.6 ms in the dungeon; the shadow ray, not the loop, is the cost. |
 | ImGui `NewFrame` / `Render` when hidden, `World::Stats` scans, `SubmitJobs` column scans, per-frame vector reallocations | Each under 0.1 ms (e); fold into whatever touches the code next. |
 
 ## Open questions (each with a recommendation)

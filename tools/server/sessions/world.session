@@ -1,9 +1,10 @@
-# The open world (docs/design/open-world.md "The world mode", [world-2a]): the whole world map (3.2 x 2.4 km, 800 x 600
-# chunks of 4 m at 0.125 m) as one sandbox. The server holds a 128 x 128 chunk window (512 m) that follows its players;
-# edited chunks that leave it wait in the edit store and come back with it. Players spawn at the village (the world
-# origin). The map is not sent: the server bakes it from land_map (run from the game's root), and every client bakes
-# its own copy and compares the baked map's hash at the Welcome.
-#   vortex_server --session=engine/tools/server/sessions/world.session --clients 2 --client-window 48 --walk-out 1000
+# The open world (docs/design/open-world.md "The world mode", "Zones"): the whole world map (3.2 x 2.4 km, 800 x 600
+# chunks of 4 m at 0.125 m) as one sandbox. The server runs sim zones ([world-2b]): the spawn and every group of players
+# in a 96 x 96 chunk window (384 m) that follows them, a group that fits one in a 72 x 72 one of its own. Edited
+# chunks are kept in one edit store and copied into every zone that holds them. Players spawn at the village (the
+# world origin). The map is not sent: the server bakes it from land_map (run from the game's root), and every client
+# bakes its own copy and compares the baked map's hash at the Welcome.
+#   vortex_server --session=engine/tools/server/sessions/world.session --land assets/world --clients 3 --client-window 48 --walk-apart 1500
 template = empty
 seed = 1337
 play_min = -400 -300
@@ -14,6 +15,7 @@ land_map = assets/world
 max_clients = 16
 chunk_capacity = 0
 pack_hidden = 1
-server_window = 128
+server_window = 96
+zone_window = 72
 # [chr-3] The goblins of the starter cave hurt players: health, death and a respawn at the village (characters.md "Goblins").
 pve = 1

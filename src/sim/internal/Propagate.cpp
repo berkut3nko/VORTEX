@@ -116,7 +116,9 @@ namespace vortex::sim {
         // Outside the box every cell reads as a wall (support, never open).
         const auto read = [&](const glm::ivec3& c) { return inBox(offsets(c)) ? cache.Get(c) : VoxelCache::kWallId; };
         const auto open = [&](const glm::ivec3& c) { return IsOpenId(read(c)); };
-        const auto burstCell = [&](const glm::ivec3& c) { return open(c) && !open(c - ax.n); };
+        // The support is real matter, read past the box: a cell on the box's deepest row is not held by the box's edge
+        // (that edge made a disc hang in the air behind thin or sloping matter: the owner's report of 2026-12-01).
+        const auto burstCell = [&](const glm::ivec3& c) { return open(c) && !IsOpenId(cache.Get(c - ax.n)); };
 
         const int64_t side = 2 * p + 1;
         std::vector<uint64_t> visited(static_cast<size_t>((side * side * (nMax - nMin + 1) + 63) / 64), 0u);

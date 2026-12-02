@@ -275,7 +275,7 @@ height in front of the caster; a voxel counts when it is air or knit afterwards;
 | Shatter Spike | 55 | 27 | -51 % |
 | Punch (planks) | 449 | 266 | -41 % |
 
-Damage per hit (`Regulation.HitsTakeTheDocumentedHealth`): blast centre 60 -> 42; Rebar Lance 30 -> 21; Meltdown Beam
+Damage per hit (`Regulation.BarSpellsHitHarderThanTheBlast`): blast centre 60 -> 42; Rebar Lance 30 -> 21; Meltdown Beam
 45 -> 32; Shatter Spike 25 -> 18; Punch 25 -> 18; Molten Pour and Pitchfall splash 20 -> 14; Wildfire scorch 20 -> 14;
 Firestorm Sweep 15 -> 11; Meteor Leap, Rune Trap and Permafrost Climb 15 -> 11; Flash Freeze 10 -> 7; pitch 15 -> 11
 HP/s, Burning 8 -> 6 HP/s, the hazard cap 15 -> 11 HP/s, the hot-contact scan every 6 -> 9 ticks.
@@ -283,6 +283,64 @@ HP/s, Burning 8 -> 6 HP/s, the hazard cap 15 -> 11 HP/s, the hot-contact scan ev
 Unchanged: Barricade Wave's wall, Rising Spire's pillar, stairs and bridge, Flash Freeze's ice, Permafrost Climb's
 ledges, every mana cost, lifetime and zone. Every number is in `sim::SpellTable` (or `FightRules`, `PlayerTuning`), so
 it is in `buildHash` through `SpellTableHash` and travels to clients in `Welcome`'s tuning: no protocol change.
+
+#### The owner's revision (decided 2026-12-01, later the same day)
+
+The owner: "i see you are reduces power of spells from casting system, but i otherwise whanna make them powerfull,
+cause friends say basic spells(LMB) feels better than specific from casting system(RMB)". Decided: the LMB blast stays
+at the regulated level (radius 1.0 m, centre 42) and is the baseline; every offensive bar spell does more per cast than
+one blast, for its purpose; the destruction and damage cuts above are taken back and raised; the build spells are as
+they are. Where this differs from the table above, this wins.
+
+Why LMB felt better (measured from the table and the code): the blast acts on the next tick at the crosshair with a
+flash, a burst and the core sound; a bar spell went at the RMB release (the click's length later), flew a projectile
+(Pierce 80 m/s: 12 ticks at 15 m; Burst 40 m/s: 23; Plume 30 m/s: 30), zone damage waited for the 0.4 s lead, a bore
+showed no flash and only the small core sound, and 10 mana a second paid for one spell in 2-3 s.
+
+Fixes: the bar's spells that take no drawn shape go at the RMB press (the game's `SpellChoice::FiresAtPress`), aimed at
+the crosshair's hit point; Pierce and Burst projectiles fly faster (Pierce 240 m/s, Burst 80; Plume keeps 30 for the
+spire's rider, Flow its arc); mana comes back at 15 a second (was 10) and the cheap attacks cost 15 (were 20); a bore
+is presented as a blast of 1 m at its entry (`Engine::PresentBlast`: the same flash, burst and core sound). Kept: the
+zone lead (24 ticks: a Dash's shove must wait for the dash, and the readability rule), the 0.2 s gap between spells.
+
+| Spell | Purpose | Per cast before (regulated) | Per cast now | Damage at 15 m before / now (ticks) | Mana before / now |
+|---|---|---|---|---|---|
+| LMB blast (baseline) | carve, damage | 1076 voxels, 42 | the same | 1 / 1 | 3 charges |
+| Rebar Lance | climb pegs, a hit | 82 voxels (0.75 m bore), 21 | 222 voxels (2 m bore), 45 | 12 / 4 | 20 / 15 |
+| Meltdown Beam | carve through | 174 voxels (1.8 m, r 2 voxels), 32 + Burning 18 | 294 voxels (3 m tunnel, r 2 voxels), 60 + Burning 24 | 12 / 4 | 20 / 25 |
+| Shatter Spike | break, chill | 27 voxels (0.6 m), 18 | 55 voxels (1 m), 45 | 12 / 4 | 20 / 15 |
+| Punch | shove, break planks | 266 planks (r 0.625 m, power 2.5), 18 | 1076 planks (r 1.0 m, power 2.5: planks, not stone), 45 | 24 / 24 | 20 / 15 |
+| Meteor Leap | slam | 11, shatter r 1.25 m | 45, shatter r 2.0 m | 24 / 24 | 45 / 45 |
+| Firestorm Sweep | burn a lane | 11 + Burning 18 | 30 + Burning 24 | lead + front | 35 / 30 |
+| Pitchfall | burn an area | splash 14, pitch 11/s | splash 45, pitch 15/s | arc (about 45) | 30 / 25 |
+| Wildfire | burn a face | scorch 14 | scorch 45 | 30 / 30 | 30 / 30 |
+| Rune Trap, Flash Freeze, Permafrost Climb | control | 11, 7, 11 | 30, 20, 15 | | 30 |
+| Molten Pour (build) | fill | splash 14 | splash 20 | | 30 |
+
+Pitch, Burning and the hazard cap are 15, 8 and 15 HP/s again, the hot-contact scan every 6 ticks. `Regulation.*`
+pins it (every offensive spell above one blast per cast; no spell under its pre-regulation damage; Rebar Lance,
+Shatter Spike, Meltdown Beam and Punch at least their pre-regulation removal).
+
+### Rising Spire, revised (decided 2026-12-02)
+
+The owner (2026-12-01): "redesign rising spire spell, to make it usefull". Players did not use the pillar with ledges
+and the ride-up Lift. Decided (our recommended answer): one tap, two uses by what it hits, 12 s (720 ticks, was 15 s),
+the same 35 mana and the same knit, registry, spawn guard and integer ops.
+
+- **At a wall or a steep face** (a hit face with a horizontal normal; `SpellDef::wallStairs`): knit stairs from the ground
+  in front of the face up to its top, the top step level with the top, built as the Rise gesture's stairs (0.375 m rise,
+  0.5 m run, 1 m wide) from a start the stairs' run out from the face. The siege use: up a wall in one cast. A face
+  under 1 m or over 6 m high gets the firing post instead.
+- **On open ground** (a floor hit): the pillar and its Lift as before (the rider rises with the bands: the movement rule
+  and `kPlayerRuleRevision` are unchanged), topped by a **firing post**: a platform of `postRadius` (0.75 m) round the
+  top and a parapet `postWall` (0.5 m) high on its rim, open over a quarter toward the caster, where a player steps off
+  (a 6 m drop: no fall damage under 8 m). The ledges are gone (`ledgeSpacing` 0). The fight use: a firing post.
+- Never traps or crushes: every fill takes only open cells, the parapet stands outside the Lift's cylinder plus the
+  player's radius, and the post is open on one side.
+- The drawn Rise (stairs and bridge, and the bar's Barricade Wave bridge) is unchanged.
+
+Tests: `Magic.RisingSpireAtAWallRaisesStairsToItsTop`, `Magic.RisingSpireLiftsItsCaster` (the post at every voxel
+size), `Movement.SpireRiderNoCorrection`; the game's `--spell-demo spire-uses` shows both uses.
 
 ### Metal builds (decided 2026-12-01)
 
@@ -414,9 +472,13 @@ plating's 25 s life and its 2 s crack set the rhythm: a breach window opens ever
 - **Keys (the spell bar, decided 2026-12-01, the owner: "simpler casting with icons"):** LMB blast; 1-8 pick a slot of
   the bar, the wheel steps through all 16 spells, R shows the other page; RMB casts the selected spell at the crosshair
   (a tap at the release point, with the spell's form forced); RMB held and drawn 1 m or more shapes it: a Burst spell
-  sends a Line, a Plume spell a Rise, a Flow spell a Fall (the release point), a Pierce spell a tap. A Barricade Wave line
-  across a gap (both ends level within 1 m, 3 m or more apart, a point between them 1.5 m or more below the lower end)
-  goes out as Rising Spire's Rise: a bridge. LMB while RMB is held cancels. X turns on the advanced gesture mode (the
+  sends a Line, a Plume spell a Rise, a Flow spell a Fall (the release point), a Pierce spell a tap. A Barricade Wave
+  drawn on the bar takes only its first and last point (decided 2026-12-02, the owner): the straight line between them,
+  sampled every metre and dropped onto the ground under it, at most 10 m. With a gap on that line (both ends level
+  within 1 m, 3 m or more apart, a sample with no ground within 1.5 m under the lower end) it goes out as Rising
+  Spire's Rise over the line's points: a bridge; else as a Line over the ground points: a wall. While RMB is held the
+  ghost line shows that straight wall or bridge and the crosshair shows `WALL 4.0 m` or `BRIDGE 6.0 m` with its cost.
+  The game's `--spell-demo bar-barricade` draws a zigzag (a straight 4 m wall) and a line over the moat (a 6 m bridge). LMB while RMB is held cancels. X turns on the advanced gesture mode (the
   gesture picks the form in AUTO, 1-4 force a form, the wheel cycles them, R the element) and back. The client decides
   all of it (`ResolveCast` in the game's `SpellCasting.cpp`): the wire, the server's checks and `buildHash` are as
   before. E use and Q crate (mechanisms.md); V view. The editor keeps its keys while F1 is open.
@@ -678,7 +740,13 @@ Depths per spell are in "The sixteen spells" (c, from slice counts at `pi * r^2`
 
 ### Burst (Torrent): a sweep in the hit face's plane
 
-- **A Burst cell** is `open(c) && support(c - n)`. `s0` must be one, or there is no footprint.
+- **A Burst cell** is `open(c) && support(c - n)`. `s0` must be one, or there is no footprint. The support is real
+  matter read past the box (decided 2026-12-02, the owner: "flash freeze should be fixed, cause it isnt how burst
+  spreading should work"): the box's edge reads as a wall for `open`, never as support, or the sweep stepped down onto
+  the box's deepest row and spread a disc in the air behind thin or sloping matter (a plate over a slope, a disc in the
+  sky behind a roof finial). Barricade Wave and Flash Freeze share the rule; Firestorm Sweep and Punch use no Burst
+  strip. `FlashFreeze.*` pins it: every ice voxel lies on matter that was solid before the cast (a wall, a slope, a
+  thin post with open air behind it); the game's `--spell-demo freeze-surfaces` shows the three.
 - **In-plane offsets** of `c` from `s0`: `(du, dv)` along `(u, v)`; `dn` along `n`. The aim's in-plane part is
   `(Du, Dv)`; `|Dp| = isqrt(Du*Du + Dv*Dv)`; if it is 0 (aim along the normal), `(Du, Dv) = (1, 0)` in units of `u`.
 - **Footprints:** a **disc**, `du*du + dv*dv <= R*R`; or a **strip** across the aim,

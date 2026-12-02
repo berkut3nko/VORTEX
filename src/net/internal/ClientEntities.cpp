@@ -142,7 +142,9 @@ namespace vortex::net {
             }
         }
         if (const EntityDespawn* d = std::get_if<EntityDespawn>(&event)) {
-            Tombstone(d->netId);
+            // [world-2b2] A body of a sim zone its player left is still alive: no tombstone, so a later spawn of it (the
+            // player came back) is taken.
+            if (d->reason != scene::DespawnReason::Left) Tombstone(d->netId);
             bodies.Remove(d->netId);
             asked.erase(d->netId);
             staleBefore.erase(d->netId);
@@ -160,7 +162,6 @@ namespace vortex::net {
             const bool wasMechanism = it->second.mechanism;
             copies.erase(it);
             ++stats.despawns;
-            pendingReleases.erase(d->netId);
             if (heldNetId == d->netId) heldNetId = 0;
             if (holdPending && holdPending->netId == d->netId) holdPending.reset();
             if (wasMechanism) RelinkMechanisms();
@@ -272,10 +273,7 @@ namespace vortex::net {
                 ++stats.ignoredEntityEvents;
                 return;
             }
-            // Another holder's release waits until that holder is drawn at its tick (no jump on screen).
-            const bool other = it->second.held && it->second.holder != welcome.slot && heldNetId != r->netId;
-            if (other) pendingReleases[r->netId] = {*r, 0};
-            else ApplyRelease(*r);
+            ApplyRelease(*r);
             return;
         }
         const ObjectModel& m = std::get<ObjectModel>(event);
@@ -371,7 +369,7 @@ namespace vortex::net {
     void Client::Impl::TakeBodySamples(uint32_t tick, const std::vector<BodySample>& samples) {
         for (const BodySample& b : samples) {
             const auto it = copies.find(b.netId);
-            if (it == copies.end() || it->second.resting || it->second.held || it->second.mechanism ||
+            if (it == copies.end() || it->second.resting || it->second.mechanism ||
                 !bodies.Add(b.netId, tick, BodyPose{b.position, b.rotation, b.velocity})) {
                 ++stats.bodySamplesIgnored;
                 continue;
@@ -414,15 +412,40 @@ namespace vortex::net {
             it = copies.erase(it);
         }
         for (const auto& [netId, c] : copies) {
-            if (c.resting || c.held || c.mechanism) continue;
+            if (c.resting || c.mechanism) continue;
             const physics::BodyId body = BodyOf(c.entity);
+            if (c.held) {
+                // A held copy is dragged on the server: its samples move it (the own one is drawn again by PoseHeld).
+                // It keeps Layer::Held: no predicted player meets it.
+                BodyPose pose;
+                if (bodies.Sample(netId, bodyTime + 1.0, static_cast<double>(dt), pose)) {
+                    if (netId == dragFadeNetId) pose.position += dragFade;   // faded below, once per tick
+                    physics.MoveKinematic(body, pose.position, pose.rotation, dt);
+                } else {
+                    physics.SetVelocity(body, glm::vec3(0.0f), glm::vec3(0.0f));
+                }
+                if (netId == dragFadeNetId) {
+                    dragFade *= kDragFadeKeep;
+                    if (glm::length(dragFade) < 0.001f) dragFadeNetId = 0;
+                }
+                continue;
+            }
             // Solid only while it carries the own player (MovingLayer; the server's rule).
             const physics::Layer layer = ground.IsValid() && ground == body ? physics::Layer::Dynamic : physics::Layer::Rubble;
             if (physics.GetLayer(body) != layer) physics.SetLayer(body, layer);
             stats.heldUnderPlayer += layer == physics::Layer::Dynamic ? 1u : 0u;
             BodyPose pose;
-            if (bodies.Sample(netId, bodyTime + 1.0, static_cast<double>(dt), pose)) physics.MoveKinematic(body, pose.position, pose.rotation, dt);
-            else physics.SetVelocity(body, glm::vec3(0.0f), glm::vec3(0.0f));
+            if (bodies.Sample(netId, bodyTime + 1.0, static_cast<double>(dt), pose)) {
+                if (netId == dragFadeNetId) {
+                    // The end of the own drag picture: from where it was drawn into the samples without a jump.
+                    pose.position += dragFade;
+                    dragFade *= kDragFadeKeep;
+                    if (glm::length(dragFade) < 0.001f) dragFadeNetId = 0;
+                }
+                physics.MoveKinematic(body, pose.position, pose.rotation, dt);
+            } else {
+                physics.SetVelocity(body, glm::vec3(0.0f), glm::vec3(0.0f));
+            }
         }
     }
 

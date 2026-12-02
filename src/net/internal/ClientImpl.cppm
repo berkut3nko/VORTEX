@@ -353,11 +353,21 @@ namespace vortex::net {
         uint8_t latchedEdges = 0;         // Use / Cast presses made while a pick-up is pending
         uint8_t latchedOut = 0;           // ... sent with the next input once the pick-up is confirmed
         uint8_t lastControls = 0;         // the controls' Use / Cast levels of the last step (presses while pending)
-        struct PendingRelease {
-            EntityRelease release;
-            uint32_t waited = 0;          ///< client ticks since it arrived
+        /// The own held copy as drawn (mechanisms.md "The drag in a session"): a local spring toward the predicted
+        /// player's hold point, corrected toward the server's samples.
+        struct DragPicture {
+            bool active = false;
+            uint32_t netId = 0;
+            glm::vec3 centre{0.0f}, velocity{0.0f}, spin{0.0f};
+            glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+            std::array<std::pair<uint32_t, glm::vec3>, 64> ring{};   ///< (tick, centre) of the last 64 predicted ticks
         };
-        std::map<uint32_t, PendingRelease> pendingReleases;   // another holder's releases, waiting for the drawn holder
+        static constexpr float kDragCorrection = 0.1f;      ///< per tick: the part of the error to the server taken
+        static constexpr float kDragTurnToServer = 0.05f;   ///< per tick: the turn toward the sampled rotation
+        static constexpr float kDragFadeKeep = 0.85f;       ///< per tick: the part of the end offset kept
+        DragPicture drag;
+        uint32_t dragFadeNetId = 0;       // a copy drawn at its samples plus a fading offset (the end of a picture)
+        glm::vec3 dragFade{0.0f};
         bool heldPinned = false;
         std::string holdNotice;
         uint32_t holdNoticeTicks = 0;
@@ -392,16 +402,19 @@ namespace vortex::net {
         uint32_t NetIdOfEntity(scene::Entity entity) const;
         /// The server's hold of a copy (EntityHold, or a spawn / baseline with kObjectHeld).
         void ApplyHold(uint32_t netId, uint8_t holder, uint16_t relYaw, uint32_t tick);
-        /// An EntityRelease applied: the copy at the release pose, moving, waiting for samples after its tick.
+        /// An EntityRelease applied: the copy is no longer held and moves on from its samples.
         void ApplyRelease(const EntityRelease& r);
         /// The own predicted pick-up and drop for the newest tick (never in replays).
         void PredictHold(const sim::PlayerStepResult& r, const sim::PlayerInput& input);
         /// A pending pick-up the server answered without a hold: undone.
         void ResolveHold(const Snapshot& snap);
         void UndoPickup();
-        /// Held copies posed from their holders (own: the predicted player; others: as they are drawn); other
-        /// holders' releases applied once the drawn holder reached their tick.
+        /// The own held copy drawn by the drag picture (others move from their samples in MoveCopies).
         void PoseHeld(const sim::PlayerInput& input);
+        /// One tick of the own drag picture of `c`.
+        void DrawDrag(uint32_t netId, const Copy& c, const sim::PlayerInput& input, uint32_t tick);
+        /// The picture ends: the copy goes to its samples with the last difference, fading.
+        void EndDrag();
         /// The use target rules of this client: a copy is holdable when its server body is Dynamic and not held.
         sim::UseTargetHooks MakeUseHooks() const;
         /// A little dust where a mechanism starts to move (a live MechanismMove, presenting): the lead cue.

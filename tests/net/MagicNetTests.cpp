@@ -125,6 +125,7 @@ namespace {
         Bot& AddBot(std::function<sim::PlayerInput(Bot&)> controls = {}) {
             auto bot = std::make_unique<Bot>();
             net::ClientSettings cs;
+            cs.windowChunks = windowChunks;
             bot->client = std::make_unique<net::Client>(cs, bot->loop);
             bot->controls = controls ? std::move(controls) : [](Bot&) { return sim::PlayerInput{}; };
             net::LoopbackTransport::Connect(serverLoop, bot->loop);
@@ -203,6 +204,7 @@ namespace {
 
         double clock = 0.0;
         double dt = 1.0 / 60.0;
+        int32_t windowChunks = 0;                        ///< the bots' client window (0: the region's)
         net::LoopbackTransport serverLoop;
         net::Server server;
         bool started = false;
@@ -487,7 +489,7 @@ TEST(Gesture, ADrawnWallIsTheSameOfflineAndOnTheServer) {
     const sim::SpellTable table = sim::BuildSpellTable(0.125f);
     const int cost = static_cast<int>(sim::SpellManaCost(table, sim::kBarricadeWave, plan.gesture));
     const int since = static_cast<int>(caster.client->Magic().tick - fx->tick);
-    EXPECT_EQ(caster.client->Magic().mana, std::min<int>(table.manaPool, 6000 - cost + 10 * since))
+    EXPECT_EQ(caster.client->Magic().mana, std::min<int>(table.manaPool, 6000 - cost + static_cast<int>(table.manaPerTick) * since))
         << "the drawn wall costs 10 mana and 5 a metre, then 10 units a tick come back";
 
     const uint8_t knit = DefaultIds().knitIron;
@@ -630,7 +632,7 @@ TEST(Magic, ARuneBurstsUnderAnEnemyInASession) {
     walk = false;
     y.Passes(60);
     EXPECT_EQ(y.server.Stats().runeBursts, 1u);
-    EXPECT_EQ(y.server.Fighter(slotB).health, healthBefore - 11);
+    EXPECT_EQ(y.server.Fighter(slotB).health, healthBefore - 30);
     EXPECT_GE(b.client->Stats().zoneCancels, 1u);
     EXPECT_GE(b.client->Stats().zonesApplied, 3u) << "the rune, its Root and its Chill";
     EXPECT_TRUE(y.HashesEqual());
@@ -704,4 +706,38 @@ TEST(Magic, BurningShowsInTheOwnerBlockAndTheRemoteRecord) {
     EXPECT_TRUE(y.Until(remoteBurning, 60)) << "the caster sees it burn";
     EXPECT_TRUE(y.Until([&] { return b.client->Magic().burnTicks == 0 && !remoteBurning(); }, 300)) << "it burnt out";
     EXPECT_TRUE(y.HashesEqual());
+}
+
+// [world-2b2] One magic zone id counter for the server: a sim zone made after a spell continues it, so a later spell's
+// zone never takes the id of a live one (ZoneSet::Insert refuses a duplicate on every side, and the duplicate's cancel
+// would end the first zone early).
+TEST(Magic, MagicZoneIdsStayUniqueWhenANewSimZoneStarts) {
+    net::ServerSettings settings = Settings();
+    settings.session.region.playMinChunk = {-150, -150};
+    settings.session.region.playMaxChunk = {150, 150};
+    settings.session.serverWindowChunks = 64;
+    settings.session.zoneWindowChunks = 56;
+    SpellYard y(settings);
+    ASSERT_TRUE(y.started);
+    y.windowChunks = 16;
+    SpellPlan plan;
+    SpellYard::Bot& caster = y.AddBot(plan.Controls());
+    SpellYard::Bot& other = y.AddBot();
+    StreamWatcher watcher;
+    y.Watch(watcher);
+    ASSERT_TRUE(y.Join());
+    y.Passes(30);
+    plan.casts[caster.client->PredictTick() + 5] = {sim::kDash, glm::vec3(4.0f, 1.62f, 0.0f)};
+    y.Passes(90);
+    // Another player far away: a new sim zone is made.
+    ASSERT_TRUE(y.server.TeleportPlayer(other.client->Slot(), glm::vec3(110.0f, kGroundMetres + 0.02f, 0.0f)));
+    ASSERT_TRUE(y.Until([&] { return y.server.ZoneCount() == 2; }, 600));
+    plan.casts[caster.client->PredictTick() + 5] = {sim::kDash, glm::vec3(-4.0f, 1.62f, 0.0f)};
+    y.Passes(90);
+    std::vector<uint16_t> ids;
+    for (const auto& [seq, event] : watcher.Events())
+        if (const net::ZoneStartEvent* start = std::get_if<net::ZoneStartEvent>(&event)) ids.push_back(start->zone.zoneId);
+    ASSERT_EQ(ids.size(), 2u);
+    EXPECT_NE(ids[0], ids[1]);
+    EXPECT_GT(ids[1], ids[0]);
 }

@@ -145,7 +145,20 @@ namespace vortex::net {
             if (near && FightStep(state, in)) return in;
         }
         if (!m_Settings.waypoints.empty()) {
+            // [world-2b2] The turn casts at the first waypoint: stand, cast, turn.
+            if (m_TurnCastsLeft > 0) {
+                const uint32_t phase = (m_Tick - m_TurnTick) % 40;
+                in.yaw = sim::QuantizeYaw(static_cast<float>(m_TurnCastsLeft) * std::numbers::pi_v<float> / 3.0f);
+                in.pitch = sim::QuantizePitch(m_Settings.castPitch);
+                if (phase == 30 || phase == 31) in.buttons = sim::PlayerButton_Cast;
+                if (phase == 31) {
+                    ++m_Casts;
+                    --m_TurnCastsLeft;
+                }
+                return in;
+            }
             // Waypoint mode: run to the next point; stand once the last is behind.
+            const size_t waypointBefore = m_Waypoint;
             while (m_Waypoint < m_Settings.waypoints.size()) {
                 const float d = glm::length(m_Settings.waypoints[m_Waypoint] - feet);
                 if (d <= m_Settings.reachMetres) {
@@ -166,6 +179,11 @@ namespace vortex::net {
                 ++m_Waypoint;
                 m_BestDistance = 0.0f;
                 m_SinceProgress = 0;
+            }
+            if (waypointBefore == 0 && m_Waypoint > 0 && m_Settings.turnCasts > 0) {
+                m_TurnCastsLeft = m_Settings.turnCasts;
+                m_TurnTick = m_Tick;
+                return in;
             }
             if (Done() && m_Settings.loopWaypoints) {
                 // Stage 8 (vortex_bot --walk-across --loop): round again from the first waypoint.
@@ -255,18 +273,21 @@ namespace vortex::net {
                 ++m_Jumps;
             }
         }
-        if (m_Settings.casts && m_Settings.castEveryTicks > 0) {
-            const uint32_t phase = m_Tick % m_Settings.castEveryTicks;
-            if (phase < 4) in.pitch = sim::QuantizePitch(m_Settings.castPitch);   // look down first, then press
-            if (phase == 2 || phase == 3) in.buttons |= sim::PlayerButton_Cast;
-            if (phase == 3) ++m_Casts;
-        }
+        CastNow(in);
         if (m_Settings.crateEveryTicks > 0) {
             const uint32_t phase = (m_Tick + m_Settings.crateEveryTicks / 2) % m_Settings.crateEveryTicks;
             if (phase < 2) in.buttons |= sim::PlayerButton_Crate;    // held for two ticks: one edge
             if (phase == 1) ++m_Crates;
         }
         return in;
+    }
+
+    void BotPilot::CastNow(sim::PlayerInput& in) {
+        if (!m_Settings.casts || m_Settings.castEveryTicks == 0) return;
+        const uint32_t phase = m_Tick % m_Settings.castEveryTicks;
+        if (phase < 4) in.pitch = sim::QuantizePitch(m_Settings.castPitch);   // look down first, then press
+        if (phase == 2 || phase == 3) in.buttons |= sim::PlayerButton_Cast;
+        if (phase == 3) ++m_Casts;
     }
 
     bool BotPilot::FightStep(const sim::PlayerState& state, sim::PlayerInput& in) {

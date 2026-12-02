@@ -10,8 +10,8 @@
 //                 [--bot-broken-chunk N[:X,Y,Z]] [--bot-broken-generator N] [--timeline FILE] [--broken-chunk-candidate]
 //                 [--terrain-bulk-ceiling KIB] [--bulk-window-floor KIB] [--pacer-delivery-interval S]
 //                 [--rendezvous [URL]] [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
-//                 [--fight] [--until-round-end] [--require-winner] [--round-seconds S] [--bot-party] [--walk-out M [--walk-angle DEG]]
-//                 [--land DIR] [--dungeon] [--min-goblin-kills K]
+//                 [--fight] [--until-round-end] [--require-winner] [--round-seconds S] [--bot-party] [--walk-out M | --walk-apart M] [--walk-angle DEG]
+//                 [--land DIR] [--dungeon] [--min-goblin-kills K] [--split-dungeon M]
 //   vortex_server --nat-probe [--stun HOST:PORT ...] [--bind ADDR] [--listen PORT]
 //   vortex_server --punch-test --room HEX [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
 //                 [--bind ADDR] [--listen PORT]
@@ -52,7 +52,9 @@
 // The world mode ([world-2a], open-world.md "The world mode"): a session with server_window = N moves the server's
 // window with its players. --walk-out M sends every bot M metres from the spawn (--walk-angle DEG from +x towards +z) and back; with --precasts the casts
 // go 30 m either side of the spawn, and the run fails unless their chunks hash the same at the end (the edits left
-// with the window and came back). Logs World: lines.
+// with the window and came back). Logs World: lines. [world-2b2]: with zone_window, --walk-apart M sends bot 0 M metres
+// out (--walk-angle) and bot 1 the other way, both casting, while the others stay; the run logs the sim zones at most and
+// fails unless every edited chunk is the same in every sim zone that holds it and in the edit store.
 //
 // Parties ([world-4], engine/docs/design/open-world.md "Parties"): --bot-party makes every in-process bot accept
 // every invite and invite the nearest player while it has no party; the run fails (exit 1) unless an invite was
@@ -125,6 +127,7 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <atomic>
 #include <chrono>
@@ -447,6 +450,12 @@ int RunServer(int argc, char** argv, uint32_t run) {
         return 2;
     }
     const bool walkAcross = args.Has("--walk-across");
+    // [world-2b2] --walk-apart M: bot 0 walks M metres out (--walk-angle), bot 1 the other way, casting as they go; the
+    // others stay at the spawn. Every bot comes back.
+    const float walkApart = static_cast<float>(Number(args, "--walk-apart", 0));
+    // [world-2b2] --split-dungeon M: the first half of the bots fight in the goblin dungeon and come back to the village,
+    // the others walk M metres out (--walk-angle), cast there and come back; the run lasts until all are back.
+    const float splitDungeon = static_cast<float>(Number(args, "--split-dungeon", 0));
     const uint32_t precasts = static_cast<uint32_t>(Number(args, "--precasts", 0));
     const bool memory = args.Has("--memory");
     // Review of stage 7a: an exit rule on the event latency during joins (networking.md "Testing":
@@ -585,6 +594,19 @@ int RunServer(int argc, char** argv, uint32_t run) {
             bs.siegeRoute = siegeBots[i].route;
             bs.siegeDefence = siegeBots[i].defence;
             bs.seed = 0x5e9e000u + 977u * (static_cast<uint64_t>(Number(args, "--seed", 1)) + run) + i;
+        }
+        if (splitDungeon > 0.0f) {
+            const bool fighter = i < (clientCount + 1) / 2;
+            bs.dungeon = fighter;
+            bs.dungeonBack = fighter;
+            bs.walkOut = fighter ? 0.0f : splitDungeon;
+            bs.walkCasts = !fighter;
+        }
+        if (walkApart > 0.0f) {
+            bs.walkOut = i < 2 ? walkApart : 0.0f;
+            bs.walkAngle += i == 1 ? 180.0f : 0.0f;
+            bs.walkCasts = i < 2;
+            bs.stand = stand || i >= 2;
         }
         // A moving window streams in play: two workers each unless --threads says otherwise.
         bs.jobThreads = threads > 0 ? std::max(1u, threads / 2) : clientWindow > 0 ? 2u : 1u;
@@ -898,6 +920,24 @@ int RunServer(int argc, char** argv, uint32_t run) {
     net::DurationHistogram passBusy;             // ... every pass's, in 0.05 ms buckets (review of stage 8: its p99 beside the
                                                  // ticks'; recheck: a fixed histogram, a listening server runs for days)
     uint32_t slowPasses = 0;                     // ... passes longer than a tick
+    size_t mostZones = 0;                        // [world-2b] sim zones at most
+    // [world-2b2] --walk-apart: each walker's casts at its far point, hashed 180 ticks after the last (they ran by then),
+    // and hashed again from the edit store at the end.
+    struct FarEdit {
+        uint32_t doneTick = 0;
+        glm::ivec3 centre{0};
+        bool recorded = false;
+        net::SyncBox box;
+        voxel::WorldHashResult hash;
+    };
+    std::vector<FarEdit> farEdits(bots.size());
+    // The bots that cast at a far point: --walk-apart's first two, --split-dungeon's walkers.
+    const auto farWalker = [&](size_t i) {
+        if (walkApart > 0.0f) return i < 2;
+        return splitDungeon > 0.0f && i >= (clientCount + 1) / 2;
+    };
+    // [world-2b2] --split-dungeon: passes in which each bot drew goblins (only the fighters' group may).
+    std::vector<uint64_t> goblinPasses(bots.size(), 0);
     // One pass: the server's due ticks (one simulated tick, or what the wall clock gives), then the bots.
     auto pass = [&] {
         const auto passStart = std::chrono::steady_clock::now();
@@ -931,6 +971,38 @@ int RunServer(int argc, char** argv, uint32_t run) {
         serverLink.Flush();
         writeTimeline(passStart);
         stepClients(step);
+        mostZones = std::max(mostZones, server.ZoneCount());
+        for (size_t i = 0; splitDungeon > 0.0f && i < bots.size(); ++i)
+            if (bots[i].bot && !bots[i].bot->GetClient().Goblins().goblins.empty()) ++goblinPasses[i];
+        for (size_t i = 0; i < bots.size(); ++i) {
+            if (!farWalker(i)) continue;
+            FarEdit& f = farEdits[i];
+            const net::BotPilot* pilot = bots[i].bot ? bots[i].bot->Pilot() : nullptr;
+            if (f.recorded || pilot == nullptr || !pilot->TurnCastsDone()) continue;
+            // Walkers of one group cast near each other: each box is hashed once every walker's casts are done.
+            bool allDone = true;
+            for (size_t j = 0; j < bots.size(); ++j)
+                if (farWalker(j)) {
+                    const net::BotPilot* other = bots[j].bot ? bots[j].bot->Pilot() : nullptr;
+                    allDone = allDone && other != nullptr && other->TurnCastsDone();
+                }
+            if (!allDone) continue;
+            const uint8_t slot = bots[i].bot->GetClient().Slot();
+            if (f.doneTick == 0) {
+                const std::optional<sim::PlayerState> st = server.GetPlayer(slot);
+                if (!st) continue;
+                f.doneTick = server.TickNumber();
+                f.centre = voxel::VoxelToChunk(server.SimulationOf(slot).World().WorldToVoxel(glm::dvec3(st->position)));
+                continue;
+            }
+            if (server.TickNumber() - f.doneTick < 180) continue;
+            const glm::ivec2 rows = sim::RegionRows(server.Region());
+            f.box = net::SyncBox{glm::ivec3(f.centre.x - 3, rows.x, f.centre.z - 3), glm::ivec3(7, rows.y - rows.x, 7)};
+            f.hash = server.HashOver(f.box);
+            f.recorded = true;
+            Log::Info("World: bot {} cast at its far point, chunks ({}, {})..({}, {}): hash {:016x} ({} chunks, {})", i, f.box.min.x, f.box.min.z,
+                      f.box.Max().x, f.box.Max().z, f.hash.hash, f.hash.solidChunks, f.hash.Complete() ? "loaded" : "NOT LOADED");
+        }
         if (listen) {
             watchClients();
             // A status line every 10 s of a listening server.
@@ -992,10 +1064,14 @@ int RunServer(int argc, char** argv, uint32_t run) {
             if (server.SessionOver() && server.RoundState().phase == sim::RoundPhase::Ended && session.fight.endSession) break;
         }
     } else {
-        // --walk-across: the run lasts until the walker is done too (at most 20 simulated minutes).
+        // --walk-across, --walk-apart: the run lasts until the walkers are done too (at most 20 simulated minutes).
+        // [world-2b2] --walk-apart: until both walkers are back.
         auto walking = [&] {
-            return walkAcross && !bots.empty() && (!bots[0].bot || !bots[0].bot->Pilot() || !bots[0].bot->Pilot()->Done()) &&
-                   server.TickNumber() < 72000;
+            const size_t walkers = walkAcross ? 1 : walkApart > 0.0f ? std::min<size_t>(bots.size(), 2) : splitDungeon > 0.0f ? bots.size() : 0;
+            bool any = false;
+            for (size_t i = 0; i < walkers; ++i)
+                any = any || !bots[i].bot || !bots[i].bot->Pilot() || !bots[i].bot->Pilot()->Done();
+            return any && server.TickNumber() < 72000;
         };
         // [wp-7] --until-round-end: until the round's Ended phase (the drain below then lets every bot catch up).
         auto roundOver = [&] { return server.RoundState().phase == sim::RoundPhase::Ended; };
@@ -1212,7 +1288,9 @@ int RunServer(int argc, char** argv, uint32_t run) {
               net::EntityListHash(serverEntities));
     for (size_t i = 0; i < bots.size(); ++i) {
         if (!bots[i].bot || !bots[i].bot->GetSimulation()) continue;
-        const net::EntityComparison c = net::CompareEntities(serverEntities, bots[i].bot->GetClient().Entities());
+        // [world-2b] The bodies of the sim zone that holds the bot's player.
+        const net::EntityComparison c =
+            net::CompareEntities(server.Entities(bots[i].bot->GetClient().Slot()), bots[i].bot->GetClient().Entities());
         const bool agree = c.Agree(0.05f);
         ok = ok && agree;
         Log::Info("Entities: client {}: {} - {}", i, c.Describe(), agree ? "agree" : "DIFFERENT");
@@ -1310,7 +1388,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
                 // after an operation near it).
                 uint32_t packedShown = 0, residentHidden = 0;
                 if (simulation) {
-                    const voxel::World& sw = server.Simulation().World();
+                    const voxel::World& sw = server.SimulationOf(client.Slot()).World();
                     const voxel::World& cw = simulation->World();
                     const net::SyncBox sbx = client.SyncWindow();
                     for (int z = sbx.min.z; z < sbx.Max().z; ++z)
@@ -1408,6 +1486,47 @@ int RunServer(int argc, char** argv, uint32_t run) {
         } else {
             Log::Error("World: the precasts' chunks hash {:016x} ({} chunks) at the end, {:016x} ({} chunks) after the casts", again.hash,
                        again.solidChunks, spawnHash.hash, spawnHash.solidChunks);
+            worldOk = false;
+        }
+    }
+    // [world-2b] Sim zones: how many there were at most, and every edited chunk the same in every zone that holds it
+    // and in the edit store.
+    if (session.zoneWindowChunks != 0) {
+        const net::ZoneCopies copies = server.CompareZoneCopies();
+        Log::Info("World: zones at most {}, {} at the end, {} moves; zone copies: {} edited chunks, {} copies compared, {} differ", mostZones,
+                  server.ZoneCount(), server.ZoneMoves(), copies.chunks, copies.copies, copies.differ);
+        if (copies.differ != 0) worldOk = false;
+        for (size_t i = 0; i < bots.size(); ++i) {
+            if (!farWalker(i)) continue;
+            const FarEdit& f = farEdits[i];
+            if (!f.recorded) {
+                Log::Error("World: bot {} made no far edits (it never finished its casts at its far point)", i);
+                worldOk = false;
+                continue;
+            }
+            const voxel::WorldHashResult again = server.StoredHash(f.box);
+            const bool same = f.hash.Complete() && again.Complete() && again.hash == f.hash.hash && again.solidChunks == f.hash.solidChunks;
+            if (same) {
+                Log::Info("World: bot {}'s far edits came back from the edit store: hash {:016x} ({} chunks)", i, again.hash, again.solidChunks);
+            } else {
+                Log::Error("World: bot {}'s far edits hash {:016x} ({} chunks) from the edit store, {:016x} ({} chunks) after the casts", i,
+                           again.hash, again.solidChunks, f.hash.hash, f.hash.solidChunks);
+                worldOk = false;
+            }
+        }
+    }
+    // [world-2b2] --split-dungeon: the goblins reach only the group in their sim zone (the fighters), never the walkers.
+    if (splitDungeon > 0.0f) {
+        uint64_t fighterPasses = 0, walkerPasses = 0;
+        for (size_t i = 0; i < bots.size(); ++i) {
+            const bool fighter = !farWalker(i);
+            (fighter ? fighterPasses : walkerPasses) += goblinPasses[i];
+            Log::Info("World: bot {} ({}) drew goblins in {} passes, {} GoblinStates", i, fighter ? "dungeon" : "walker", goblinPasses[i],
+                      bots[i].bot ? bots[i].bot->GetClient().GoblinMessages() : 0u);
+        }
+        if (fighterPasses == 0 || walkerPasses != 0) {
+            Log::Error("World: goblins drawn by the dungeon group in {} passes and by the walkers in {} (want > 0 and 0)", fighterPasses,
+                       walkerPasses);
             worldOk = false;
         }
     }

@@ -77,16 +77,27 @@ namespace vortex::voxel {
             out.push_back(Make("trader_1", At(W(-5.0f, -4.0f), y), At(W(-5.0f, -1.5f), y), f, static_cast<uint32_t>(out.size())));
             out.push_back(Make("trader_2", At(W(-5.0f, 4.0f), y), At(W(-4.25f, 1.5f), y), f, static_cast<uint32_t>(out.size())));
         }
-        // The guard on the village side of the nearest gate, else at the plaza's edge.
-        const LandStructureSite* gate = nullptr;
-        for (const LandStructureSite& s : structures.sites)
-            if (s.group == LandStructureGroup::Village && s.kind == LandStructureKind::VillageGate &&
-                (gate == nullptr || glm::length(s.at - plaza) < glm::length(gate->at - plaza)))
-                gate = &s;
-        if (gate != nullptr) {
-            const glm::vec2 in = Unit(plaza - gate->at, {1.0f, 0.0f});
+        // The guard on the village side of the nearest gate (a gate of the village ring, or a lone village gate), else at
+        // the plaza's edge.
+        bool haveGate = false;
+        glm::vec2 gateAt(0.0f);
+        float gateGround = 0.0f;
+        const auto consider = [&](glm::vec2 at, float ground) {
+            if (!haveGate || glm::length(at - plaza) < glm::length(gateAt - plaza)) {
+                haveGate = true;
+                gateAt = at;
+                gateGround = ground;
+            }
+        };
+        for (const LandStructureSite& s : structures.sites) {
+            if (s.group != LandStructureGroup::Village) continue;
+            if (s.kind == LandStructureKind::VillageGate) consider(s.at, s.ground);
+            for (const glm::vec3& g : s.gates) consider({g.x, g.z}, g.y);
+        }
+        if (haveGate) {
+            const glm::vec2 in = Unit(plaza - gateAt, {1.0f, 0.0f});
             const glm::vec2 side(-in.y, in.x);
-            out.push_back(Make("guard", At(gate->at + in * 2.5f + side * 1.5f, gate->ground), At(gate->at + in * 6.0f - side * 1.5f, gate->ground), -in,
+            out.push_back(Make("guard", At(gateAt + in * 2.5f + side * 1.5f, gateGround), At(gateAt + in * 6.0f - side * 1.5f, gateGround), -in,
                                static_cast<uint32_t>(out.size())));
         } else {
             const glm::vec2 f = Front(market->turn);

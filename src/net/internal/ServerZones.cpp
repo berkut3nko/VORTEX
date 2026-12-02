@@ -1,0 +1,490 @@
+module;
+
+#include <entt/entt.hpp>
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+#include <algorithm>
+#include <array>
+#include <bitset>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <format>
+#include <functional>
+#include <limits>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <tuple>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <variant>
+#include <vector>
+
+module vortex.net;
+
+import vortex.core;
+import vortex.math;
+import vortex.voxel;
+import vortex.physics;
+import vortex.scene;
+import vortex.sim;
+import :server_impl;
+import :zones;
+
+// Server::Impl: the sim zones of a session with zone_window (docs/design/open-world.md "Zones", "Merge and split"):
+// the current zone, the grouping, the moves of players between zones, the copies of changed chunks and the World line.
+namespace vortex::net {
+    using namespace detail;
+
+    void Server::Impl::SwitchZone(Zone* z) {
+        if (zone == z) return;
+        // One NetId and one magic zone id counter for every sim zone: each simulation's is handed over.
+        if (zone != nullptr && zone->simulation) {
+            netIdCounter = std::max(netIdCounter, zone->simulation->Replication().nextNetId);
+            magicZoneCounter = zone->castContext.nextZoneId;
+        }
+        zone = z;
+        if (zone != nullptr && zone->simulation) {
+            zone->simulation->Replication().nextNetId = netIdCounter;
+            zone->castContext.nextZoneId = magicZoneCounter;
+        }
+    }
+
+    Zone* Server::Impl::ZoneById(uint32_t id) const {
+        for (const std::unique_ptr<Zone>& z : zones)
+            if (z->id == id) return z.get();
+        return nullptr;
+    }
+
+    Zone& Server::Impl::SpawnZone() const {
+        Zone* z = ZoneById(spawnZoneId);
+        return z != nullptr ? *z : *zones.front();
+    }
+
+    Zone& Server::Impl::ZoneOf(const Peer& p) const {
+        Zone* z = ZoneById(p.zoneId);
+        return z != nullptr ? *z : SpawnZone();
+    }
+
+    SyncBox Server::Impl::ZoneBox(const Zone& z) const {
+        if (!MovingWindow()) return RegionSyncBox(region);
+        const voxel::World& w = z.simulation->World();
+        return SyncBox{w.WindowMinChunk(), w.WindowSize()};
+    }
+
+    Zone& Server::Impl::ZoneHolding(const SyncBox& box) const {
+        for (const std::unique_ptr<Zone>& z : zones) {
+            const SyncBox zb = ZoneBox(*z);
+            if (glm::all(glm::greaterThanEqual(box.min, zb.min)) && glm::all(glm::lessThanEqual(box.Max(), zb.Max()))) return *z;
+        }
+        return SpawnZone();
+    }
+
+    int32_t Server::Impl::ClientHalf(const Peer& p) const {
+        return (p.hasWindow ? std::max(p.window.size.x, p.window.size.z) : static_cast<int32_t>(kDefaultClientWindowChunks)) / 2;
+    }
+
+    Audience Server::Impl::ZoneAudience() const {
+        Audience a;
+        a.kind = Audience::Kind::Slots;
+        for (const auto& [id, p] : peers)
+            if (p.joined && p.player && p.zoneId == zone->id) a.slots.set(p.slot);
+        return a;
+    }
+
+    glm::dvec3 Server::Impl::ZoneFocus(Zone& z) const {
+        // The middle of the feet of everyone it holds or will hold (its players, those moving to it, the spawn while it
+        // is the spawn's), if one window holds them all; else the middle of those it keeps (the leavers are leashed);
+        // else where it was.
+        struct Box {
+            bool any = false;
+            glm::dvec2 lo{0.0}, hi{0.0};
+            void Add(const glm::dvec3& at) {
+                const glm::dvec2 xz(at.x, at.z);
+                lo = any ? glm::min(lo, xz) : xz;
+                hi = any ? glm::max(hi, xz) : xz;
+                any = true;
+            }
+        } all, kept;
+        int32_t half = 0;
+        for (const auto& [id, p] : peers) {
+            if (!p.player) continue;
+            half = std::max(half, ClientHalf(p));
+            const glm::dvec3 feet(p.player->state.position);
+            const uint32_t wanted = p.targetZone != 0 ? p.targetZone : p.zoneId;
+            if (p.zoneId == z.id || wanted == z.id) all.Add(feet);
+            if (wanted == z.id) kept.Add(feet);
+        }
+        const uint32_t spawnWanted = spawnTarget != 0 ? spawnTarget : spawnZoneId;
+        if (z.id == spawnZoneId || z.id == spawnWanted) all.Add(glm::dvec3(tmpl.spawn));
+        if (z.id == spawnWanted) kept.Add(glm::dvec3(tmpl.spawn));
+        const voxel::World& w = z.simulation->World();
+        const double chunk = static_cast<double>(voxel::kChunkSize) * static_cast<double>(w.VoxelSize());
+        if (half == 0) half = kDefaultClientWindowChunks / 2;
+        // In chunks, as the leash and net::PlanZones count them: the feet's chunks span at most `room` chunks (less the
+        // window's follow slack on each side, so a centred window never holds a member at its edge).
+        const int32_t room = w.WindowSize().x - 2 * (half + 1 + sim::kServerWindowMarginChunks + 1) - 2 * kZoneFollowSlackChunks;
+        const auto fits = [room, chunk](const Box& b) {
+            if (!b.any) return false;
+            const glm::dvec2 lo = glm::floor(b.lo / chunk), hi = glm::floor(b.hi / chunk);
+            return std::max(hi.x - lo.x, hi.y - lo.y) <= static_cast<double>(room);
+        };
+        // Neither fits (members wider than the window: the plan gives them a wider zone): the middle of those it keeps,
+        // so the window still follows them and the leash holds only the outliers (a fixed window would hold them all).
+        const Box* use = fits(all) ? &all : fits(kept) ? &kept : kept.any ? &kept : all.any ? &all : nullptr;
+        if (use != nullptr) {
+            z.focus = sim::RegionWindowFocus(region);
+            z.focus.x = (use->lo.x + use->hi.x) * 0.5;
+            z.focus.z = (use->lo.y + use->hi.y) * 0.5;
+        }
+        return z.focus;
+    }
+
+    std::vector<glm::dvec3> Server::Impl::ZoneColliderFocus(const Zone& z) const {
+        std::vector<glm::dvec3> focus;
+        for (const auto& [id, p] : peers)
+            if (p.player && p.zoneId == z.id) focus.push_back(glm::dvec3(p.player->state.position));
+        if (z.id == spawnZoneId) focus.push_back(glm::dvec3(tmpl.spawn));
+        return focus;
+    }
+
+    void Server::Impl::MirrorChunks(const std::vector<glm::ivec3>& changed) {
+        // open-world.md "Zones", one terrain: every changed chunk goes to the edit store at once and whole into every
+        // other sim zone whose window holds it (a cell still loading takes it and drops its generation).
+        if (!editStore) return;
+        const voxel::World& w = zone->simulation->World();
+        std::vector<uint8_t> bytes;
+        for (const glm::ivec3& c : changed) {
+            if (!w.EncodeChunkAt(c, bytes)) continue;
+            for (const std::unique_ptr<Zone>& z : zones) {
+                if (z.get() == zone) continue;
+                const voxel::SetChunkResult r = z->simulation->World().SetChunkEncoded(c, bytes, voxel::InstallMode::Edit);
+                if (r == voxel::SetChunkResult::StoreFull) {
+                    // That zone keeps its old copy: it is never saved over the newer store entry below (logged: its clients'
+                    // checks repair from it until the zone reloads the chunk).
+                    z->simulation->World().ForgetEdits(c);
+                    ++zoneStats.mirrorsFull;
+                    Log::Warn("World: zone {} has no store slot for the copy of chunk ({}, {}, {}): its old copy is kept unsaved", z->id, c.x,
+                              c.y, c.z);
+                }
+                if (r != voxel::SetChunkResult::Installed) continue;
+                ++zoneStats.mirrored;
+                if (!z->hashCache.empty()) z->hashStale.insert(c);
+            }
+            editStore->Save(c, bytes);
+        }
+    }
+
+    bool Server::Impl::ZoneBudgetAllows(int32_t size, uint64_t& estimate, uint64_t& used) const {
+        // A zone still loading counts its estimate (it will take that much; its use now is lower), a loaded one its use.
+        // The density (dense chunks per window column) comes from the loaded zones (2.1, the land's, before any is).
+        uint64_t columns = 0, loadedUse = 0;
+        used = 0;
+        for (const std::unique_ptr<Zone>& z : zones) {
+            const uint64_t use = z->simulation->Chunks().UsedCount();
+            const bool loading = z->simulation->World().Stats().pendingChunks > 0;
+            used += loading ? std::max(use, z->slotEstimate) : use;
+            if (loading) continue;
+            loadedUse += use;
+            const glm::ivec3 ws = z->simulation->World().WindowSize();
+            columns += static_cast<uint64_t>(ws.x) * static_cast<uint64_t>(ws.z);
+        }
+        const double density = columns > 0 && loadedUse > 0 ? static_cast<double>(loadedUse) / static_cast<double>(columns) : 2.1;
+        estimate = static_cast<uint64_t>(std::ceil(density * static_cast<double>(size) * static_cast<double>(size)));
+        return (used + estimate) * 100 <= static_cast<uint64_t>(zoneConfig.chunkCapacity) * 95;
+    }
+
+    bool Server::Impl::ZoneHolds(const Zone& z, const glm::dvec3& feet, int32_t half) const {
+        // The player's reach and the flood margin are loaded, and its feet are inside the leash.
+        const voxel::World& w = z.simulation->World();
+        const glm::ivec3 c = voxel::VoxelToChunk(w.WorldToVoxel(feet));
+        const glm::ivec3 wmin = w.WindowMinChunk(), ws = w.WindowSize();
+        const int32_t inset = half + 1 + sim::kServerWindowMarginChunks + 1;
+        if (c.x < wmin.x + inset || c.x >= wmin.x + ws.x - inset || c.z < wmin.z + inset || c.z >= wmin.z + ws.z - inset) return false;
+        // Only the reach and the flood margin must be loaded: the rest of the client's box loads after the move (a hash
+        // check skips a chunk the zone has not loaded, bulk waits for it), so a leaver waits a short time in its old zone,
+        // whose window may move away from it meanwhile.
+        const int32_t r = sim::kServerWindowMarginChunks + 2;
+        for (int32_t x = c.x - r; x <= c.x + r; ++x)
+            for (int32_t zc = c.z - r; zc <= c.z + r; ++zc)
+                for (int32_t y = wmin.y; y < wmin.y + ws.y; ++y) {
+                    const voxel::CellState state = w.StateOf({x, y, zc});
+                    if (state == voxel::CellState::Unloaded || state == voxel::CellState::Loading) return false;
+                }
+        return true;
+    }
+
+    void Server::Impl::StepZones() {
+        const uint32_t t = Tick();
+        if (t % 30 == 0) {
+            PlanZonesNow();
+            // open-world.md "The edit store": over the cap the server refuses new casts and logs it once.
+            editStoreBytes = editStore ? editStore->StoredBytes() : 0u;
+            const bool full = editStoreBytes > settings.editStoreCapBytes;
+            if (full && !editStoreFull)
+                Log::Warn("World: edit store full: {:.1f} MiB of {:.1f} MiB; casts and spells are refused", static_cast<double>(editStoreBytes) / 1048576.0,
+                          static_cast<double>(settings.editStoreCapBytes) / 1048576.0);
+            editStoreFull = full;
+        }
+        if (t % 10 == 5) {
+            MovePending();
+            EndIdleZones();
+        }
+    }
+
+    void Server::Impl::PlanZonesNow() {
+        const auto chunkOf = [this](const glm::dvec3& at) {
+            const glm::ivec3 c = voxel::VoxelToChunk(SpawnZone().simulation->World().WorldToVoxel(at));
+            return glm::ivec2(c.x, c.z);
+        };
+        std::vector<ZoneMember> members;
+        members.push_back({kSpawnMember, chunkOf(glm::dvec3(tmpl.spawn)), spawnTarget != 0 ? spawnTarget : spawnZoneId});
+        int32_t half = 0;                // the widest client window's half (the default without a client)
+        for (const auto& [id, p] : peers) {
+            if (!p.joined || !p.player) continue;
+            members.push_back({p.slot, chunkOf(glm::dvec3(p.player->state.position)), p.targetZone != 0 ? p.targetZone : p.zoneId});
+            half = std::max(half, ClientHalf(p));
+        }
+        if (half == 0) half = kDefaultClientWindowChunks / 2;
+        std::vector<ZoneInfo> infos;
+        for (const std::unique_ptr<Zone>& z : zones) infos.push_back({z->id, z->size});
+        ZoneRules rules;
+        rules.lone = static_cast<int32_t>(settings.session.zoneWindowChunks);
+        rules.wide = static_cast<int32_t>(settings.session.serverWindowChunks);
+        rules.inset = half + 1 + sim::kServerWindowMarginChunks + 1;
+        // The split leaves 14 chunks of a wide window for the new zone to load before the leash holds anyone.
+        rules.splitChunks = std::max(2, rules.Capacity(rules.wide) - 14);
+        rules.mergeChunks = std::max(1, rules.splitChunks - 4);
+        rules.followSlack = kZoneFollowSlackChunks;
+        rules.loneSplitChunks = std::max(2, rules.Capacity(rules.lone) - 2 * rules.followSlack);
+        rules.loneMergeChunks = std::max(1, rules.loneSplitChunks - 4);
+        const double chunkMetres = static_cast<double>(voxel::kChunkSize) * static_cast<double>(SpawnZone().simulation->World().VoxelSize());
+        for (const ZoneGroup& g : PlanZones(members, infos, rules)) {
+            Zone* z = g.zone != 0 ? ZoneById(g.zone) : nullptr;
+            if (z == nullptr) {
+                uint64_t estimate = 0, used = 0;
+                if (!ZoneBudgetAllows(g.size, estimate, used)) {
+                    if (refusedGroups.insert(g.keys).second) {
+                        ++zoneStats.refused;
+                        Log::Warn("World: zone budget: no new {}-chunk zone for {} member(s) at chunk ({}, {}): {} slots in use and about {} more "
+                                  "would pass 95 % of {}; they stay in their zones (the leash holds them at the edge)",
+                                  g.size, g.keys.size(), g.middle.x, g.middle.y, used, estimate, zoneConfig.chunkCapacity);
+                    }
+                    continue;
+                }
+                z = MakeZone(g.size);
+                if (z == nullptr) {
+                    Fail("a sim zone's physics could not be started");
+                    return;
+                }
+                z->simulation->SetTick(Tick());
+                z->slotEstimate = estimate;
+                // Every sim zone holds every magic zone (Emit inserts a new one into all): a new one starts with them.
+                for (const sim::Zone& live : SpawnZone().simulation->Zones().All()) z->simulation->Zones().Insert(live);
+                {
+                    ZoneScope scope(*this, *z);
+                    InitCastContext();
+                    // One magic zone id counter for the server: a new sim zone continues it (the scope hands it back).
+                    zone->castContext.nextZoneId = magicZoneCounter;
+                }
+                z->focus = sim::RegionWindowFocus(region);
+                z->focus.x = (static_cast<double>(g.middle.x) + 0.5) * chunkMetres;
+                z->focus.z = (static_cast<double>(g.middle.y) + 0.5) * chunkMetres;
+                z->simulation->UpdateStreaming(z->focus, {});   // its window is placed now: the leash and the moves read it
+                ++zoneStats.made;
+                std::string keys;
+                for (const int32_t key : g.keys) keys += std::format("{}{}", keys.empty() ? "" : " ", key == kSpawnMember ? std::string("spawn") : std::to_string(key));
+                Log::Info("World: zone {} made at tick {}: {} x {} chunks around chunk ({}, {}) for {}, about {} slots", z->id, Tick(), g.size,
+                          g.size, g.middle.x, g.middle.y, keys, estimate);
+            }
+            for (const int32_t key : g.keys) {
+                if (key == kSpawnMember) {
+                    spawnTarget = z->id != spawnZoneId ? z->id : 0u;
+                    continue;
+                }
+                for (auto& [id, p] : peers)
+                    if (p.joined && p.player && p.slot == key) {
+                        const uint32_t target = p.zoneId != z->id ? z->id : 0u;
+                        if (target != 0 && target != p.targetZone) {
+                            p.moveAsked = Tick();
+                            const glm::vec3 at = p.player->state.position;
+                            Log::Info("World: slot {} at ({:.0f}, {:.0f}) m is to move from zone {} to zone {} (tick {})", p.slot, at.x, at.z, p.zoneId,
+                                      target, Tick());
+                        }
+                        p.targetZone = target;
+                    }
+            }
+        }
+    }
+
+    void Server::Impl::Relocate(Peer& p) {
+        PlanZonesNow();
+        if (!p.player || p.targetZone == 0) return;
+        if (Zone* to = ZoneById(p.targetZone); to != nullptr && ZoneHolds(*to, glm::dvec3(p.player->state.position), ClientHalf(p))) MovePlayer(p, *to);
+    }
+
+    void Server::Impl::MovePending() {
+        for (auto& [id, p] : peers) {
+            if (!p.joined || !p.player || p.targetZone == 0) continue;
+            Zone* to = ZoneById(p.targetZone);
+            if (to == nullptr || to->id == p.zoneId) {
+                p.targetZone = 0;
+                p.moveAsked = 0;
+                continue;
+            }
+            if (ZoneHolds(*to, glm::dvec3(p.player->state.position), ClientHalf(p))) MovePlayer(p, *to);
+        }
+        if (spawnTarget != 0) {
+            Zone* to = ZoneById(spawnTarget);
+            if (to == nullptr) {
+                spawnTarget = 0;
+            } else if (ZoneHolds(*to, glm::dvec3(tmpl.spawn), static_cast<int32_t>(kDefaultClientWindowChunks) / 2)) {
+                Log::Info("World: the spawn moved from zone {} to zone {} at tick {}", spawnZoneId, spawnTarget, Tick());
+                spawnZoneId = spawnTarget;
+                spawnTarget = 0;
+            }
+        }
+    }
+
+    void Server::Impl::EndIdleZones() {
+        std::vector<uint32_t> idle;
+        for (const std::unique_ptr<Zone>& z : zones) {
+            if (z->id == spawnZoneId || z->id == spawnTarget) continue;
+            bool used = false;
+            for (const auto& [id, p] : peers) used = used || (p.player && (p.zoneId == z->id || p.targetZone == z->id));
+            // Conjured matter waiting to expire keeps its zone (its expiry is that zone's operation).
+            if (!used && z->castContext.schedule.empty()) idle.push_back(z->id);
+        }
+        for (const uint32_t id : idle) EndZone(id);
+    }
+
+    void Server::Impl::EndZone(uint32_t id) {
+        const auto it = std::find_if(zones.begin(), zones.end(), [id](const std::unique_ptr<Zone>& z) { return z->id == id; });
+        if (it == zones.end()) return;
+        Zone& z = **it;
+        if (zone == &z) SwitchZone(&SpawnZone());
+        // Nobody is in it: its bodies go without events (every client that knew them was sent their despawns when it left).
+        z.simulation->Scene().Registry().on_destroy<scene::NetId>().disconnect<&Zone::OnNetIdDestroyed>(z);
+        ++zoneStats.ended;
+        Log::Info("World: zone {} ended at tick {} ({} queued cast(s) dropped)", z.id, Tick(), z.queue.size());
+        zones.erase(it);
+    }
+
+    void Server::Impl::HandOverBodies(const Peer& p, Zone& from, Zone& to) {
+        // open-world.md "Zones", bodies: every body stays in its sim zone. The mover's client drops its copies of the
+        // zone it leaves (EntityDespawn, audience: that client) and gets the bodies of the zone it enters as they are now
+        // (EntitySpawn, as its baseline would hold them). DespawnReason::Left leaves no tombstone: a client takes a later
+        // spawn of that NetId.
+        Audience one;
+        one.kind = Audience::Kind::Slots;
+        one.slots.set(p.slot);
+        const auto netIdsOf = [](Zone& z) {
+            std::vector<uint32_t> ids;
+            for (const auto [entity, netId] : z.simulation->Scene().Registry().view<const scene::NetId>().each()) ids.push_back(netId.value);
+            std::sort(ids.begin(), ids.end());
+            return ids;
+        };
+        {
+            ZoneScope scope(*this, from);
+            for (const uint32_t netId : netIdsOf(from)) {
+                Emit(EntityDespawn{netId, scene::DespawnReason::Left}, &one);
+                ++zoneStats.bodiesLeft;
+            }
+        }
+        ZoneScope scope(*this, to);
+        for (const uint32_t netId : netIdsOf(to)) {
+            BaselineEntity e;
+            if (!MakeBaselineEntity(netId, e)) continue;
+            Emit(e.spawn, &one);
+            ++zoneStats.bodiesMet;
+        }
+    }
+
+    void Server::Impl::MovePlayer(Peer& p, Zone& to) {
+        const auto start = std::chrono::steady_clock::now();
+        Zone& from = ZoneOf(p);
+        Player& pl = *p.player;
+        const uint8_t key = static_cast<uint8_t>(p.slot + 1);
+        // What it holds stays in the zone it leaves and falls there (HolderGone), with the echo of an auto-drop: a Use
+        // edge its client made before it saw the release is consumed, never a grab in the new zone.
+        if (pl.held != scene::kNoEntity) {
+            ZoneScope scope(*this, from);
+            ReleaseGone(p);
+            pl.holdChangeTick = Tick();
+            pl.anyHoldChange = true;
+            pl.autoReleaseTick = Tick();
+            for (const auto& [id, q] : peers)
+                if (&q == &p) pl.autoReleaseEcho = LeadOf(id, pl);
+        }
+        HandOverBodies(p, from, to);
+        std::optional<sim::CasterState> caster;
+        std::optional<decltype(sim::CastContext::burning)::mapped_type> burn;
+        {
+            ZoneScope scope(*this, from);
+            if (const auto c = zone->castContext.casters.find(key); c != zone->castContext.casters.end()) {
+                caster = c->second;
+                zone->castContext.casters.erase(c);
+            }
+            if (const auto b = zone->castContext.burning.find(key); b != zone->castContext.burning.end()) {
+                burn = b->second;
+                zone->castContext.burning.erase(b);
+            }
+            zone->simulation->Physics().DestroyCharacter(pl.character);
+        }
+        p.zoneId = to.id;
+        p.targetZone = 0;
+        p.priority.clear();
+        pl.groundEntity = scene::kNoEntity;
+        {
+            ZoneScope scope(*this, to);
+            physics::PhysicsWorld& physics = zone->simulation->Physics();
+            pl.character = physics.CreateCharacter(sim::PlayerCharacterDesc(pl.state.position, settings.player));
+            sim::RestorePlayer(physics, pl.character, pl.state);
+            zone->castContext.casters[key] = caster ? *caster : sim::CasterState{};
+            if (burn) zone->castContext.burning[key] = *burn;
+            tickFlushCooks += zone->simulation->Terrain().FlushBox(sim::PlayerReach(pl.state.position, settings.player));
+        }
+        const double ms = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() * 1000.0;
+        ++zoneStats.moves;
+        zoneStats.maxMoveMs = std::max(zoneStats.maxMoveMs, ms);
+        const uint32_t waited = p.moveAsked != 0 ? Tick() - p.moveAsked : 0u;
+        zoneStats.maxMoveWaitTicks = std::max(zoneStats.maxMoveWaitTicks, waited);
+        p.moveAsked = 0;
+        Log::Info("World: slot {} moved from zone {} to zone {} at tick {} after {} ticks of loading ({:.1f} ms)", p.slot, from.id, to.id, Tick(),
+                  waited, ms);
+    }
+
+    std::string Server::Impl::ZonesWorldLine() const {
+        uint64_t used = 0, dense = 0;
+        for (const std::unique_ptr<Zone>& z : zones) {
+            used += z->simulation->Chunks().UsedCount();
+            dense += z->simulation->World().Stats().denseChunks;
+        }
+        std::string out = std::format("World: zones {}, chunks {} dense, store {} / {} slots, edited {}, kept {} in the edit store ({:.1f} MiB{}), {} moves, {} made, {} "
+                                      "ended, {} refused, {} mirrored, {} bodies left / {} met at moves, {} ticks leashed, spawn in zone {}",
+                                      zones.size(), dense, used, zoneConfig.chunkCapacity, modified.size(),
+                                      editStore ? editStore->StoredChunkCount() : 0u, static_cast<double>(editStoreBytes) / 1048576.0,
+                                      editStoreFull ? ", full: casts refused" : "", zoneStats.moves, zoneStats.made, zoneStats.ended,
+                                      zoneStats.refused, zoneStats.mirrored, zoneStats.bodiesLeft, zoneStats.bodiesMet, leashedTicks, spawnZoneId);
+        for (const std::unique_ptr<Zone>& z : zones) {
+            const voxel::World& w = z->simulation->World();
+            const voxel::WorldStats ws = w.Stats();
+            const SyncBox box = ZoneBox(*z);
+            uint32_t players = 0;
+            for (const auto& [id, p] : peers) players += p.player && p.zoneId == z->id ? 1u : 0u;
+            out += std::format("\nWorld: zone {}: {} player(s), window ({}, {})..({}, {}) chunks, size {}, chunks {} dense / {} packed, store {} slots, "
+                               "{} pending",
+                               z->id, players, box.min.x, box.min.z, box.Max().x, box.Max().z, z->size, ws.denseChunks, ws.packedChunks,
+                               z->simulation->Chunks().UsedCount(), ws.pendingChunks);
+        }
+        return out;
+    }
+}

@@ -118,6 +118,11 @@ export namespace vortex::sim {
         uint8_t ledgeOut = 0;              ///< voxels out of the column
         uint8_t ledgeThick = 0;            ///< voxels
         uint8_t bandVoxels = 0;            ///< voxels of height per band (band k: [k, k + 1) of them over the seed)
+        // Rising Spire's firing post (magic.md "Rising Spire, revised"): a platform of postRadius voxels round the top and a
+        // parapet postWall voxels high on its rim, open toward the caster; wallStairs: a tap at a wall raises stairs to its top.
+        uint8_t postRadius = 0;
+        uint8_t postWall = 0;
+        bool wallStairs = false;
         // Rising Spire's Rise gesture: stairs or a bridge (magic.md "Casting: mana, gestures and projectiles")
         bool drawsRise = false;
         uint8_t stepRise = 0, stepRun = 0, stepWidth = 0;    ///< voxels
@@ -212,7 +217,7 @@ export namespace vortex::sim {
         uint16_t metreQ = 128;
         // Mana (server only; 1/60 mana units) and the gap between spells.
         uint16_t manaPool = 6000;
-        uint16_t manaPerTick = 10;
+        uint16_t manaPerTick = 15;
         uint16_t spellGapTicks = 12;
         uint16_t drawBaseMana = 600;       ///< a drawn shape: this plus drawManaPerMetre per metre of its length
         uint16_t drawManaPerMetre = 300;
@@ -225,12 +230,12 @@ export namespace vortex::sim {
         uint16_t arcMaxTicks = 150;        ///< the trace stops after this many ticks
         uint8_t lobMinTicks = 6;           ///< a lob to a gesture's release point flies at least this long
         // The server's hazard scan (magic.md "Damage and hazards"): every hazardTicks, hazardDamage per Hot contact.
-        uint8_t hazardTicks = 9;
+        uint8_t hazardTicks = 6;
         uint8_t hazardDamage = 1;
         // Pitch under or beside a player, and Burning (server only); the hazard scan deals at most hazardCapHpPerSecond in all.
-        uint8_t pitchHpPerSecond = 11;
-        uint8_t burnHpPerSecond = 6;
-        uint8_t hazardCapHpPerSecond = 11;
+        uint8_t pitchHpPerSecond = 15;
+        uint8_t burnHpPerSecond = 8;
+        uint8_t hazardCapHpPerSecond = 15;
         // The server's gesture checks (q).
         uint32_t gestureReachQ = 0;        ///< each point within this of the eye
         uint32_t gestureStepQ = 0;         ///< each point at most this from the last

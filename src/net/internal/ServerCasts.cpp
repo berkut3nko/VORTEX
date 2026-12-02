@@ -90,6 +90,12 @@ namespace vortex::net {
     }
 
     bool Server::Impl::ResolveRay(QueuedCast& q) {
+        if (editStoreFull) {
+            // [world-2b2] The edit store is over its cap: no new edits (open-world.md "The edit store").
+            ++stats.castsRejected;
+            if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = CastRejection::Outside;
+            return false;
+        }
         sim::ActionAim aim;
         // The living enemies' capsules take a cast in a fight (review of [wp-7]); a sandbox's rays pass players as before.
         const std::vector<sim::PlayerView> views = Fighting() && q.request.player != 0 ? PlayerViews() : std::vector<sim::PlayerView>{};
@@ -220,7 +226,7 @@ namespace vortex::net {
         while (casts.size() > settings.castRecordLimit) casts.pop_front();
     }
 
-    void Server::Impl::RunCasts() {
+    void Server::Impl::RefillCredits() {
         const int64_t perTick = static_cast<int64_t>(settings.castWorkPerTick);
         const int64_t maxWait = static_cast<int64_t>(settings.maxCastWaitTicks);
         // Credit is never banked beyond one tick; debt (a cast larger than a tick) carries over,
@@ -231,6 +237,12 @@ namespace vortex::net {
         // The entity budget: debt (an event larger than the credit) carries over, bounded.
         const int64_t entityBurst = static_cast<int64_t>(settings.entityEventBurstBytes);
         entityCredit = std::clamp(entityCredit + static_cast<int64_t>(settings.entityEventBytesPerTick), -8 * entityBurst, entityBurst);
+    }
+
+    void Server::Impl::RunCasts() {
+        // [world-2b] Every sim zone's queue draws on the one budget, refilled once per tick (RefillCredits).
+        const int64_t maxWait = static_cast<int64_t>(settings.maxCastWaitTicks);
+        const int64_t entityBurst = static_cast<int64_t>(settings.entityEventBurstBytes);
         bool waitedForWork = false, waitedForBytes = false;
         while (!zone->queue.empty() && !failed) {
             QueuedCast q = zone->queue.front();

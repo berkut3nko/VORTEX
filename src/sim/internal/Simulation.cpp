@@ -159,6 +159,7 @@ namespace vortex::sim {
     const ZoneSet& Simulation::Zones() const { return m_Impl->zones; }
 
     uint32_t Simulation::Tick() const { return m_Impl->tick; }
+    void Simulation::SetTick(uint32_t tick) { m_Impl->tick = tick; }
 
     std::vector<DeferredIslandSearch>& Simulation::DeferredIslandSearches() { return m_Impl->deferredIslands; }
     voxel::TerrainGraphCache& Simulation::TerrainGraphs() { return m_Impl->graphs; }

@@ -125,6 +125,9 @@ export namespace vortex::net {
         HashCheckSettings hashCheck;
         /// [mag-2] Live or pending zones in the region and per player (magic.md "Caps"): a spell over them is refused
         /// TooManyZones when it runs.
+        /// [world-2b2] With zone_window: over this many bytes in the edit store, casts and spells are refused (Outside;
+        /// open-world.md "The edit store").
+        uint64_t editStoreCapBytes = 512ull << 20;
         uint32_t maxZones = 32;
         uint32_t maxZonesPerPlayer = 4;
     };
@@ -220,6 +223,7 @@ export namespace vortex::net {
         uint64_t ackedModified = 0;       ///< entering chunks the acks marked modified (queued as ChunkData)
         uint64_t chunkData = 0, chunkDataBytes = 0;
         uint32_t chunksDropped = 0;       ///< queued chunks that had left the peer's window at dequeue
+        uint32_t chunksDeferred = 0;      ///< [world-2b2] dequeued chunks its sim zone still loaded: queued again once loaded
         uint32_t chunkRequests = 0, modelRequests = 0;   ///< coordinates / NetIds asked for
         uint32_t requestsIgnored = 0;     ///< ... outside the windows, or of NetIds that are gone
         uint32_t baselineEntities = 0;    ///< BaselineEntity messages (joins and model answers)
@@ -416,6 +420,10 @@ export namespace vortex::net {
      * once and go out with the next tick. Once Failed, the session is over: peers are
      * disconnected, Tick only turns new peers away, ApplyOp and QueueCast refuse.
      */
+    struct ZoneCopies {
+        uint32_t chunks = 0, copies = 0, differ = 0;
+    };
+
     class Server {
     public:
         Server(ServerSettings settings, ITransport& transport);
@@ -457,8 +465,22 @@ export namespace vortex::net {
         /// @brief Admin / drill: destroys every replicated object whose body overlaps the box (world
         /// metres; EntityDespawn{Destroyed}); how many.
         uint32_t ClearBodies(const glm::dvec3& min, const glm::dvec3& max);
-        /// @brief The replicated objects now (the entity check: CompareEntities with a client's).
+        /// @brief The replicated objects now (the entity check: CompareEntities with a client's): the spawn's sim zone's,
+        /// or those of the sim zone that holds the player of `slot` ([world-2b]).
         std::vector<EntityInfo> Entities() const;
+        std::vector<EntityInfo> Entities(uint8_t slot) const;
+        /// @brief [world-2b] The sim zones now, the id of the one that holds the player of `slot` (0: no such player), and
+        /// that zone's simulation (the spawn's without such a player).
+        size_t ZoneCount() const;
+        uint32_t ZoneMoves() const;       ///< [world-2b] players moved between sim zones so far
+        /// @brief [world-2b] Every chunk of the modified map compared over the sim zones that hold it and the edit store:
+        /// chunks, copies compared, chunks whose copies differ (0 always).
+        ZoneCopies CompareZoneCopies() const;
+        /// @brief [world-2b2] The hash of `box` as a sim zone that loads it now would have it (the edit store's chunks, the
+        /// generator's for the rest): what an edit left behind by every zone comes back as.
+        voxel::WorldHashResult StoredHash(const SyncBox& box) const;
+        uint32_t ZoneOfSlot(uint8_t slot) const;
+        sim::Simulation& SimulationOf(uint8_t slot);
         /// @brief Replicated objects awake now (not rested since they last moved).
         size_t AwakeBodies() const;
 

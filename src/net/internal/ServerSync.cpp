@@ -114,6 +114,12 @@ namespace vortex::net {
         });
         stats.queuePruned += before - p.chunks.size();
         if (p.chunks.size() != before) p.sortedTail = 0;     // selected again before the next use
+        std::erase_if(p.deferred, [&](const glm::ivec3& c) {
+            if (box.Contains(c)) return false;
+            p.queued.erase(c);
+            if (p.terrainMode) TerrainChunkGone(p, c, 0);
+            return true;
+        });
     }
 
     void Server::Impl::TerrainQueued(Peer& p, const glm::ivec3& c, uint32_t seq) {
@@ -265,7 +271,7 @@ namespace vortex::net {
                     add(TerrainCode::HiddenData, 0);
                     ++stats.terrainHidden;
                     break;
-                default:          // Dense (the server's window is always loaded)
+                default:          // Dense, or a cell its sim zone still loads: its ChunkData waits until it is loaded
                     add(TerrainCode::Data, 0);
                     ++stats.terrainData;
                     break;
@@ -382,7 +388,25 @@ namespace vortex::net {
             ChunkData data;
             data.chunk = item.chunk;
             data.asOfOpSeq = LastOpSeq();
-            if (!p.window.Contains(item.chunk) || !zone->simulation->World().EncodeChunkAt(item.chunk, data.rle)) {
+            bool encoded = p.window.Contains(item.chunk) && zone->simulation->World().EncodeChunkAt(item.chunk, data.rle);
+            // [world-2b2] A sim zone that a player just moved into may still load the chunk: the edit store has every
+            // changed chunk as it is now (written at every change), and a pristine one the client generates itself.
+            if (!encoded && p.window.Contains(item.chunk) && editStore)
+                if (std::optional<std::vector<uint8_t>> stored = editStore->Load(item.chunk)) {
+                    data.rle = std::move(*stored);
+                    encoded = true;
+                }
+            if (!encoded && p.window.Contains(item.chunk) && ServerBox().Contains(item.chunk)) {
+                const voxel::CellState state = zone->simulation->World().StateOf(item.chunk);
+                if (state == voxel::CellState::Unloaded || state == voxel::CellState::Loading) {
+                    // [world-2b2] Its sim zone still loads it (the player moved in before its whole box was loaded).
+                    p.queued.insert(item.chunk);
+                    p.deferred.push_back(item.chunk);
+                    ++stats.chunksDeferred;
+                    return {};
+                }
+            }
+            if (!encoded) {
                 ++stats.chunksDropped;
                 if (p.terrainMode) TerrainChunkGone(p, item.chunk, 0);
                 return {};
@@ -431,6 +455,14 @@ namespace vortex::net {
         p.join.maxWindow = std::max(p.join.maxWindow, window);
         const double cap = settings.maxBulkBytesPerSecond;
         if (cap > 0.0) p.bulkCredit = std::min(p.bulkCredit + cap * dt, std::max(cap * dt, 4096.0));
+        // [world-2b2] Deferred chunks whose cell its sim zone has loaded since go back into the queue.
+        std::erase_if(p.deferred, [&](const glm::ivec3& c) {
+            const voxel::CellState state = zone->simulation->World().StateOf(c);
+            if (ServerBox().Contains(c) && (state == voxel::CellState::Unloaded || state == voxel::CellState::Loading)) return false;
+            p.chunks.push_back(c);
+            p.sortedTail = 0;
+            return true;
+        });
         SortChunks(p, false);
         const auto encodeStart = std::chrono::steady_clock::now();
         bool any = true;

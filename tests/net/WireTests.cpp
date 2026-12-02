@@ -204,7 +204,9 @@ TEST(Wire, EntityEventsRoundTripAtTheirSizes) {
         net::ByteWriter w;
         net::WriteEvent(w, despawn);
         std::vector<uint8_t> b = w.Take();
-        b.back() = 4;
+        b.back() = 4;                    // [world-2b2] Left
+        EXPECT_FALSE(refused(b));
+        b.back() = 5;
         EXPECT_TRUE(refused(b));
     }
     {

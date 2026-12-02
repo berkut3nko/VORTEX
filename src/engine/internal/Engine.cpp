@@ -43,6 +43,13 @@ namespace vortex {
         if (args.Has("--no-emissive")) render.emissiveLighting = false;
         if (args.Has("--no-taa")) render.taa = false;
         if (args.Has("--no-checkerboard")) render.checkerboardLighting = false;
+        if (args.Has("--no-light-shadows")) render.lightShadows = false;
+        // perf.md "Point lights": the cap of shadowed lights in the lighting pass, for measuring.
+        if (args.Has("--max-lights")) {
+            const int n = args.GetInt("--max-lights", -1);
+            if (n < 0) Log::Warn("--max-lights expects a count: {} ignored", n);
+            else render.maxLights = static_cast<uint32_t>(n);
+        }
         // perf.md P1: --no-vsync is immediate (else mailbox, else FIFO), for measuring; --present wins over it.
         if (args.Has("--no-vsync")) render.present = graphics::PresentPreference::Immediate;
         if (const std::optional<std::string> name = args.Get("--present")) {
@@ -153,6 +160,9 @@ namespace vortex {
         PerfSummary perf;
         // Run-wide effect statistics for the `Fx:` exit line ([wp-8]).
         FxSummary fx;
+        // The `Lights:` exit line: shadowed lights in the frame input and in the lighting pass, per frame.
+        RunStats lightsDrawn;
+        uint32_t sceneLightsMax = 0, lightsDrawnMax = 0;
         // The shared link models of ropes and chains ([mech-2] "Drawing a rope"), baked on the first rope drawn.
         std::shared_ptr<voxel::VoxelModel> ropeLink, chainLink;
         bool blastLog = false;   // Engine::SetBlastLog
@@ -238,7 +248,16 @@ namespace vortex {
 
     void Engine::PresentBlast(const sim::BlastResult& blast) {
         sim::Simulation& sim = m_Impl->sim;
-        m_Impl->sounds.Blast(blast, sim);
+        // A bore (a Pierce spell's CarveCapsule) has no sphere: it is shown as a blast of the left-click size at its entry,
+        // so a spell that bores hits with the same flash, burst and sound as the blast (the owner's revision of 2026-12-01).
+        const bool bore = !blast.deferred && !(blast.radius > 0.0f) && !blast.ops.empty() && blast.ops[0].op.kind == sim::WorldOpKind::CarveCapsule;
+        sim::BlastResult cue;
+        if (bore) {
+            const double toMetres = static_cast<double>(sim.World().VoxelSize()) / static_cast<double>(voxel::kQuantaPerVoxel);
+            cue.center = glm::dvec3(blast.ops[0].op.shape.a) * toMetres;
+            cue.radius = kBoreCueRadius;
+        }
+        m_Impl->sounds.Blast(bore ? cue : blast, sim);
         // Spell maps (pitch, heat, frost) start lasting looks with a burst; a carve or a detach only ends them.
         for (const sim::AppliedOp& applied : blast.ops) {
             const bool mapped = applied.op.kind == sim::WorldOpKind::MapShape || applied.op.kind == sim::WorldOpKind::MapMask;
@@ -249,6 +268,7 @@ namespace vortex {
         const uint64_t crumbledBefore = rubbleBefore.crumbledByCap + rubbleBefore.crumbledByBake;
         const auto start = std::chrono::steady_clock::now();
         sim::PresentBlast(sim, blast);
+        if (bore) sim::PresentBlast(sim, cue);
         // One line per blast (docs/design/shred.md stage 0): where the main-thread time went and
         // how much the renderer has to upload (an edited chunk goes up whole; a rubble model
         // takes new slots of the same size). Its own cost counts as presentation. Edits come
@@ -521,6 +541,9 @@ namespace vortex {
                 const graphics::RenderStats& rs = s.renderer.Stats();
                 s.perf.fenceWait.Add(rs.fenceWaitMs);
                 s.fx.effectLightsMax = std::max(s.fx.effectLightsMax, rs.effectLights);
+                s.lightsDrawn.Add(static_cast<double>(rs.lights));
+                s.sceneLightsMax = std::max(s.sceneLightsMax, rs.sceneLights);
+                s.lightsDrawnMax = std::max(s.lightsDrawnMax, rs.lights);
                 // The pass times of a frame slot arrive once (two frames later): count each reading once.
                 s.lastFrameTimes.gpuSumMs = 0.0;
                 if (rs.timingSerial != s.lastTimingSerial) {
@@ -609,6 +632,8 @@ namespace vortex {
         // Every run, windowed included, leaves its numbers (docs/verify.md "Game (offline, headless)", the `Perf:` line).
         Log::Info("{}", FormatPerfLine(s.perf, s.renderer.PresentModeLabel()));
         if (s.fx.blasts > 0) Log::Info("{}", FormatFxLine(s.fx));
+        Log::Info("Lights: scene at most {} shadowed, lighting pass p50 {:.0f} max {} (cap {})", s.sceneLightsMax, s.lightsDrawn.Percentile(50),
+                  s.lightsDrawnMax, s.config.render.maxLights);
         if (s.siteFx.Used()) Log::Info("{}", FormatSiteFxLine(s.siteFx.Stats(), s.siteFx.Budget()));
         if (s.audio.Output() != audio::AudioOutput::Off) {
             Log::Info("{}", s.audio.SummaryLine());

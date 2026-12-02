@@ -115,6 +115,9 @@ export namespace vortex::net {
         uint32_t detourTicks = 30;
         /// Stage 8: after the last waypoint start again from the first (never Done).
         bool loopWaypoints = false;
+        /// [world-2b2] Waypoint mode: at the first waypoint reached it stands and casts this many times, one every 40
+        /// ticks, turning 60 degrees between them and looking down at `castPitch` (the edits of a far zone), then goes on.
+        uint32_t turnCasts = 0;
         /// [wp-7] Fight mode (fight.md "Bots"; `vortex_server --fight`, `vortex_bot --fight`): with a target
         /// (BotPilot::SetTargets) it keeps its distance to the nearest enemy, strafes, aims at its feet and casts
         /// on edges; without one it wanders as above.
@@ -155,6 +158,9 @@ export namespace vortex::net {
         uint32_t Jumps() const { return m_Jumps; }
         /// @brief Waypoint mode: every waypoint reached or given up.
         bool Done() const { return !m_Settings.waypoints.empty() && m_Waypoint >= m_Settings.waypoints.size(); }
+        /// @brief [world-2b2] The waypoint it heads for (waypoints.size() once Done), and whether its turn casts are over.
+        size_t WaypointIndex() const { return m_Waypoint; }
+        bool TurnCastsDone() const { return m_TurnCastsLeft == 0 && m_Waypoint > 0; }
         uint32_t WaypointsReached() const { return m_Reached; }
         uint32_t WaypointsGivenUp() const { return m_GivenUp; }
         /// @brief Where the feet were (x / z) when a waypoint was given up: the first kMaxGiveUps.
@@ -191,6 +197,8 @@ export namespace vortex::net {
         uint32_t Laps() const { return m_Laps; }
 
     private:
+        /// The cast edge of `casts` (every castEveryTicks: look down, then press) into `in`.
+        void CastNow(sim::PlayerInput& in);
         PilotSettings m_Settings;
         Rng m_Rng;
         uint64_t m_Seed = 0;
@@ -203,6 +211,8 @@ export namespace vortex::net {
         bool m_Run = false;
         uint32_t m_Casts = 0, m_Jumps = 0, m_Crates = 0;
         size_t m_Waypoint = 0;
+        uint32_t m_TurnCastsLeft = 0;     ///< [world-2b2] turn casts still to make (set when the first waypoint is reached)
+        uint32_t m_TurnTick = 0;
         float m_BestDistance = 0.0f;
         uint32_t m_SinceProgress = 0;
         uint32_t m_Reached = 0, m_GivenUp = 0;

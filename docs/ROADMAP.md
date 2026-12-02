@@ -28,6 +28,56 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   on the lean-tos and ivy on the north and east curtain ("Relief as built"). `basalt` and `tuff` are new materials; `kFortGoldenHash`, `MaterialTableHash` and `buildHash` change; no
   protocol change. The sessions' play bounds and spawns follow the castle. Not run: `verify.sh full --ci`, the soak;
   a windowed walk (owner check 29).
+- **The world mode, several sim zones, [world-2b2] (with [world-3]'s merge and split): built, not reviewed** (2026-12-02;
+  [design/open-world.md](design/open-world.md) "Zones", "Merge and split"). Session key `zone_window` (server only):
+  the server runs one `sim::Simulation` per group of players (`net::PlanZones`, complete linkage). The spawn's group
+  keeps the spawn's wide zone (96, split 24 / merge 20 chunks); every other group uses the lone distances (split 12 /
+  merge 8 chunks with `zone_window = 72`), so it always fits a lone zone and two players who drift apart get a lone
+  zone each. A new zone loads in the background; a player moves once its reach and the flood margin are loaded (the
+  rest of its box loads after the move; `ChunkData` of a changed chunk comes from the edit store meanwhile). Every
+  changed chunk is written to one edit store at once and copied whole into every other zone that holds it; NetIds and
+  magic zone ids are global. A body stays in its zone: at a move the mover's client gets `EntityDespawn{Left}` for the
+  bodies it leaves and `EntitySpawn` for the bodies it meets (protocol 22: `DespawnReason::Left` leaves no tombstone);
+  holds step only in their zone, and a mover's held body is let go in the zone it leaves. The goblins step in the zone
+  that holds the dungeon and reach only its clients. Budgets: a new zone is refused over 95 % of the store slots, a
+  loading zone counting its estimate (`World: zone budget:`); over 512 MiB in the edit store casts are refused.
+  `world.session` is 96 / 72, `pve = 1`. Measured (this PC, 5 % loss): G27 (3 bots, 2 walk 1.5 km apart and back, 2
+  runs): 3 zones at most, 4 moves, 1 at the end, a move after 325-485 ticks of loading and 1-33 ms of server time, store
+  at most 40 515 / 58 140, 45 edited chunks, 0 copies differ, both far edits back from the store, corrections at most 8
+  per minute, 0 snaps, max error 0.47 m, 0 ticks leashed. `--split-dungeon 1000` (4 bots: 2 clear the dungeon, 2 walk
+  1 km out at 10 degrees and cast): 4 zones at most, 7 moves, the 12 goblins killed by the dungeon group (409 GoblinStates
+  each), the walkers 0, hashes equal, entities agree, 0 copies differ, store at most 48 428; the dungeon bots did not
+  find their way back out of the cave, so 2 zones at the end. G26 now walks east (10 degrees): the village ring has no
+  way out south and the walkers stood at the village with one zone too. `ZonePlan.*`, `WorldZones.*`,
+  `Hold.AHeldBodyStaysInItsZoneWhenTheHolderMovesAway`, gate G27 (full). Not run: `verify.sh full --ci`, the soak; a
+  windowed session on the world map (owner check 37); moving a held body with its holder into the new zone. Review fixes
+  (2026-12-03): one magic zone id counter that a new sim zone never resets; a spell's operators stop at its zone's
+  window less the flood margin; the `ChunkData` of a cell a zone still loads waits for it (never dropped); crates stay
+  their owner's across a move; a move that lets a held body go sets the auto-drop echo; a teleport or a respawn into a
+  loaded zone moves in the same tick (`Server::Impl::Relocate`); a copy a zone has no slot for is not saved over the
+  edit store (`World::ForgetEdits`). `ATerrainModeClientGetsEveryChunkAfterAQuickMove` passes with and without its fix
+  (the harness never dequeues a cell that is still loading).
+- **The drag: built, not reviewed** (2026-12-02; [design/mechanisms.md](design/mechanisms.md) "The drag", "The drag
+  in a session"; the owner's request "add physics to object when they draged ..."). A held object stays a dynamic body
+  in `Layer::Dragged` (it meets the terrain and other bodies, no character, and no ray but its own mask) and a capped,
+  damped spring pulls it toward the hold point every tick: a crate (581 kg) reaches it in 30 ticks, lags up to 2.2 m in a
+  fast half turn and settles in 41 ticks, stops at a wall and drops after 1 s over 2.5 m from its hold point. In a
+  session the server drags it; it is awake and sampled, client copies follow the samples and the own holder draws a
+  predicted picture corrected toward them (up to 0.67 m from the server's body while walking at 30 ms each way, 5 cm
+  after 1 s still, no jump over 5.3 cm a tick). No wire change. The `--bot-hold 120` drill at 5 % loss: 14 pick-ups,
+  0 auto-drops, hashes equal, entities agree, corrections 0 and 4 (max 0.083 m; the same run before: 0 and 2, max
+  0.030 m), 6388 body samples sent against 5164. Not run: `verify.sh full --ci`, the soak; the windowed feel (owner
+  check).
+- **The village ring [town-7]: built, not reviewed** (2026-12-02; [design/settlements.md](design/settlements.md) "The
+  review of 2026-12-02", "The village ring"; the owner's request "fence/walls around whole village, with holes ..., small
+  ditch"). A dry-stone wall on an ellipse round the village's sites (8 arcs, `village wall`), a footing course and timber
+  posts proud of it, gates where the 5 routes cross it (posts, a lintel over a road; the lone village gate is gone),
+  breaches with broken stumps, rubble and a fallen section, and a shallow ditch outside in 3 bands of 0.3 and 0.6 m.
+  `--bench all` 2071 runs, 0 defects; the walk reaches every gate and breach. Chunk cost round the sites 79 against 81 us.
+  [town-8]: relief on the houses (plinth courses, quoins, door and window frames, beam ends, a proud timber frame with
+  braces on the timber storeys, ivy on some). [town-9]: the same rule on the longhouse, the smithy, the barn, the chapel,
+  the market's stalls, the garden, the shepherd's hut, the woodcutter's shelter and the dungeon's palisade (the ruins
+  keep their ragged pieces).
 - **Characters [chr-1]..[chr-3]: built, not reviewed** (2026-12-01; [design/characters.md](design/characters.md)). The
   players' figures are a rigid-part rig of 7 voxel parts at 1/16 m (`vortex.scene:rig`: clips in code, blended by speed,
   ground, cast, hit and death; no wire change). 7 villagers stand and walk in the village by the plan and the server tick
@@ -43,6 +93,11 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   RMB; X keeps the gestures); a Barricade Wave line across a gap becomes Rising Spire's bridge; Molten Pour fills a hole
   level with the ground round it (a 1 m crater: 1080 of 1080 voxels, none above). No protocol change. Not run:
   `verify.sh full --ci`, the soak; windowed feel (owner check 38).
+- **Bar spells stronger than the blast: built, not reviewed** (2026-12-01, the owner: friends say the LMB blast feels
+  better; [design/magic.md](design/magic.md) "The owner's revision"). The blast stays at its regulated 1 m and 42; every
+  offensive bar spell does more per cast (Rebar Lance, Shatter Spike, Punch, Meteor Leap, Pitchfall, Wildfire 45,
+  Meltdown Beam 60 + Burning), the destruction cuts are taken back (Rebar Lance 2 m, Punch 1 m); tap spells go at the
+  RMB press, Pierce flies at 240 m/s, mana comes back at 15/s, a bore flashes and sounds as a blast. No protocol change.
 - **Spell regulation and fall damage: built, not reviewed** (2026-12-01; [design/magic.md](design/magic.md)
   "Regulation (decided 2026-12-01)", [design/fight.md](design/fight.md) "Regulation (decided 2026-12-01)"). The owner:
   "basic spell regulation (reduce destruction and damage), remove/reduce fall damage". The blast and every carving
@@ -75,8 +130,7 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   without `zone_window` sends everything to everyone, as before. `WorldConfig::editStore` lets worlds share one edit
   store. The server's per-zone state (simulation, cast context and queue, body tracks, hash cache, check values) is
   `Server::Impl::Zone`, one zone so far. `World.ASharedEditStoreAndAWholeCopyKeepTwoWorldsEqual`,
-  `Wire.ASkipEventRoundTripsAndStandsForItsOpSeqs`, `Client.ASkipEventCountsItsOpSeqsAsApplied`. Next: [world-2b2], several
-  zones.
+  `Wire.ASkipEventRoundTripsAndStandsForItsOpSeqs`, `Client.ASkipEventCountsItsOpSeqsAsApplied`.
 - **Starter structures, the fill: built, not reviewed** (2026-11-30; [design/land.md](design/land.md) [land-7a], the
   owner's request "fill starter region with structures"). 4 new wayside types (ruined hall, woodcutter camp, shepherd
   hut, stone ring; setting.md 4.2's rule: no chapel, no lintel ring), a denser fill (a 50 m grid, 38 m apart): 132
@@ -609,6 +663,7 @@ before `[wp-4]` (2026-11-23: G1 + G2 took 2.6 ms off the far view, 0.4 ms off th
 
 | Date | Measure | Value | Source |
 |---|---|---|---|
+| 2026-12-01 | Point lights in the lighting pass, before / after the frustum selection (`graphics::SelectShadowedLights`, cap 32; headless, 1280x720, one run each) | UHD 620: dungeon (`--frames 2400 --goblins`) lighting 14.72 -> 13.05 ms, GPU sum 23.32 -> 21.68, frames over 25 ms 180 -> 75, lights 52 -> p50 12; village start (`--frames 900`) lighting 8.22 -> 6.59 ms, GPU sum 19.05 -> 17.43. Windows PC (Intel Graphics, not the UHD 620): dungeon lighting 3.32 -> 3.07 ms, village 1.91 -> 1.72 ms. Dungeon screenshots equal by eye on both devices (m) | [design/perf.md](design/perf.md) "Point lights" |
 | 2026-11-27 | [spread-S1] the offline fire step on a burning house (the Windows PC, not the UHD 620; `Shredborne --headless --fire-demo --frames 3200 --camera fire-demo --after-fill`, 0.125 m, `Spread:` line, 2 runs) | 1.22 ms avg, 1.95-2.00 ms max per logical step (site checks not counted), at most 9-10 chunks stepped; fire out after 378 steps (m) | [history/spread/s1-as-built.md](history/spread/s1-as-built.md) |
 | 2026-11-26 | [mag-1] the four spells' cast cost (the Windows PC, not the UHD 620; `Shredborne --headless --validation --siege-matrix --after-fill --frames 2200`, 0.125 m, `Magic:` lines) | Barricade Wave: work 1654, 0.75 ms, 4 ops, 140 B, 1332 knit voxels; Updraft: work 680, 0.04 ms, 64 B, a 10 m column (lifted +10.18 m); Dash: work 664, 0.26 ms, 74 B, 7.90 m in 18 ticks; Punch: work 208, under 0.01 ms (the blow's island search runs at its zone tick, on the structure credit), 91 B, 224 planks voxels broken (m). The ms are the cast's wall time at T_run only | [design/magic.md](design/magic.md) "Stages" [mag-1]; the game's `docs/verify.md` |
 | 2026-11-26 | [audio-1] the sound set and its cost (the Windows PC, the 13 headless game runs of `verify.sh quick`, offline output) | assets 16.97 MB (256 sounds, 636 files, 1578 s; 16.53 MB and 1528 s after the owner's first listen: one step per footstep file, -4 dBTP; from 1694.5 MB of WAV takes); mixing 0.14-0.54 % of one core (up to 23 voices at once, 24-58 plays a run); main-thread `AudioSystem::Update` 0.008-0.028 ms (once 1.1 ms); the first play of a variant decodes it on the main thread offline: 2.5-4.6 ms (once 29.5 ms); decoded 0.6-4.0 MB a run. A device run decodes the sounds of every fight on miniaudio's job thread at the start instead, 18 MB of 16-bit PCM (e, from the files' lengths); the device thread's cost is the offline mixing cost (e) (m) | `build/verify/quick-20261126-105653` |

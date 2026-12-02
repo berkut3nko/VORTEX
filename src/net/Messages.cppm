@@ -46,7 +46,8 @@ export namespace vortex::net {
     /// 19: [world-4] (parties: PartyInvite 26, PartyAnswer 27, PartyUpdate 28).
     /// 20: [world-2b] (EventKind::Skip 43: a batch's opSeqs of other clients' events).
     /// 21: [chr-3] (goblins: GoblinStates 29; DamageCause::Goblin 6).
-    /// 23: [castle-6] (RoundPhase Muster 4, RoundEnd Broken 6; 22 is the zones branch's).
+    /// 22: [world-2b2] (DespawnReason::Left 4: a body of a sim zone the client's player left; no tombstone).
+    /// 23: [castle-6] (RoundPhase Muster 4, RoundEnd Broken 6).
     /// 24: [castle-7] (SiegeMark 31).
     inline constexpr uint16_t kProtocolVersion = 24;
 

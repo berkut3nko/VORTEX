@@ -178,6 +178,24 @@ export namespace vortex::sim {
     inline constexpr float kHoldReleaseMin = 0.3f;         ///< metres: the release fix-up's nearest centre
     static_assert(kHoldDistance >= 0.8660254f * kHoldMaxExtent + kHoldClearance);
 
+    /// @brief How a hold moves its body (mechanisms.md "The drag"). Not wire format.
+    enum class HoldStyle : uint8_t {
+        Pose = 0,   ///< kinematic in Layer::Held, posed at the hold point every tick (a session's client copy)
+        Drag = 1,   ///< dynamic in Layer::Dragged, pulled toward the hold point by a capped, damped spring
+    };
+    inline constexpr float kDragFrequency = 10.0f;     ///< rad/s: the spring's natural frequency
+    inline constexpr float kDragDampingRatio = 1.0f;   ///< critically damped, relative to the holder's velocity
+    inline constexpr float kDragMaxAccel = 40.0f;      ///< m/s^2: the most a light object gets, the support against gravity included
+    inline constexpr float kDragMaxForce = 18000.0f;   ///< N: the most a heavy object gets, so it lags ...
+    inline constexpr float kDragMinAccel = 15.0f;      ///< m/s^2: ... but every holdable object can still be lifted
+    inline constexpr float kDragMaxSpeed = 8.0f;       ///< m/s: the object's speed relative to its holder
+    inline constexpr float kDragTurnRate = 8.0f;       ///< 1/s: the turn toward the hold yaw
+    inline constexpr float kDragSpinBlend = 0.25f;     ///< per tick: how much of the wanted spin replaces the body's own
+    inline constexpr float kDragMaxSpin = 8.0f;        ///< rad/s
+    inline constexpr float kDragStrainDistance = 0.6f; ///< m from the hold point: the prompt turns amber
+    inline constexpr float kDragDropDistance = 2.5f;   ///< m from the hold point ...
+    inline constexpr float kDragDropSeconds = 1.0f;    ///< ... for this long drops it (HoldEnd::Pinned)
+
     /// @brief Why a hold ended (EntityRelease). Values are wire format.
     enum class HoldEnd : uint8_t { Drop = 1, Throw = 2, HolderDead = 3, HolderGone = 4, Damaged = 5, Pinned = 6 };
     inline constexpr uint8_t kMaxHoldEnd = 6;
@@ -216,17 +234,45 @@ export namespace vortex::sim {
                         const HoldEnv& env, uint32_t tick);
     /// @brief Authority: picks `entity` up for `holder` (None, Busy or NoTarget); `out` is the EntityHold. `stoodOn`:
     /// a player stood on the body within kHoldGroundTicks (the caller knows; offline the own ground body now).
+    /// `style` Drag keeps the body dynamic in Layer::Dragged with continuous collision; Pose makes it kinematic in
+    /// Layer::Held.
     UseResult BeginHold(Simulation& simulation, scene::Entity entity, uint8_t holder, uint16_t yaw, uint32_t tick,
-                        uint32_t lastChangeTick, bool anyChange, bool stoodOn, bool replicated, HoldChange& out);
-    /// @brief Every tick after the players: MoveKinematic to the pose; with `authority` counts pinned ticks and
-    /// returns true at kHoldPinnedTicks (the caller ends the hold Pinned).
+                        uint32_t lastChangeTick, bool anyChange, bool stoodOn, bool replicated, HoldChange& out,
+                        HoldStyle style = HoldStyle::Pose);
+    /// @brief Every tick after the players, before the physics step. Pose: MoveKinematic to the pose; with
+    /// `authority` counts pinned ticks and returns true at kHoldPinnedTicks. Drag: sets the velocities of one step
+    /// of the spring toward the pose; with `authority` counts the ticks the body is over kDragDropDistance from
+    /// it and returns true after kDragDropSeconds. True: the caller ends the hold Pinned.
     bool StepHeld(Simulation& simulation, scene::Entity entity, const PlayerState& holder, uint16_t yaw, int8_t holdPitch,
                   const HoldEnv& env, uint32_t tick, bool authority);
     /// @brief Server and offline: ends the hold at `pose` (a fix-up out of walls, bodies and players), Dynamic,
     /// quantised `velocity`; `out` is the EntityRelease. `anchor` (the holder's; nullptr for Damaged and
-    /// HolderGone) enables the fix-up.
+    /// HolderGone) enables the fix-up; a drag has none (its body is where the physics put it).
     void EndHold(Simulation& simulation, scene::Entity entity, HoldEnd reason, const MechanismPose& pose, const glm::vec3& velocity,
                  const glm::dvec3* anchor, const HoldEnv& env, uint32_t tick, bool replicated, HoldChange& out);
+    /// @brief The pose and velocity a hold ends with (server and offline).
+    struct HeldRelease {
+        MechanismPose pose;
+        glm::vec3 velocity{0.0f};
+    };
+    /// @brief Pose: the hold pose and ReleaseVelocity. Drag: the body's own pose and velocity, plus kThrowSpeed along
+    /// the look for a Throw.
+    HeldRelease ReleaseOf(const Simulation& simulation, scene::Entity entity, HoldEnd reason, const PlayerState& holder, uint16_t yaw,
+                          int16_t pitch, const HoldEnv& env, uint32_t tick);
+    /// @brief The velocities one drag tick gives a body.
+    struct DragMotion {
+        glm::vec3 linear{0.0f};
+        glm::vec3 spin{0.0f};
+    };
+    /// @brief One tick of the drag spring (mechanisms.md "The drag") for a body with its centre, velocity, rotation and
+    /// spin, toward `goal` / `goalRotation`. The linear velocity holds the support against gravity: a caller that
+    /// integrates without Jolt adds gravity * dt itself.
+    DragMotion DragVelocities(const glm::vec3& centre, const glm::vec3& velocity, const glm::quat& rotation, const glm::vec3& spin,
+                              const glm::vec3& goal, const glm::quat& goalRotation, const glm::vec3& holderVelocity, float mass,
+                              const glm::vec3& gravity, float dt);
+    /// @brief Pose: the pose is pinned. Drag: the body is over kDragStrainDistance from its hold point.
+    bool HoldStrained(const Simulation& simulation, scene::Entity entity, const glm::vec3& feet, uint16_t yaw, int8_t holdPitch,
+                      const HoldEnv& env, uint32_t tick);
     /// @brief Throw: the holder's velocity plus kThrowSpeed along the look; every other reason: the holder's velocity.
     glm::vec3 ReleaseVelocity(HoldEnd reason, const glm::vec3& holderVelocity, uint16_t yaw, int16_t pitch);
     /// @brief A client copy (kinematic, never simulated): `hold` emplaces Held and Layer::Held; a release removes

@@ -276,4 +276,12 @@ namespace vortex::voxel {
         for (const auto& [key, region] : m_Impl->regions) n += region.chunks.size();
         return n;
     }
+
+    uint64_t RegionStore::StoredBytes() const {
+        std::scoped_lock lock(m_Impl->mutex);
+        uint64_t n = 0;
+        for (const auto& [key, region] : m_Impl->regions)
+            for (const auto& [index, bytes] : region.chunks) n += bytes.size();
+        return n;
+    }
 }

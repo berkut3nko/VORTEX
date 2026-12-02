@@ -394,7 +394,7 @@ TEST(Magic, SlagBurnsOnContactUntilItSets) {
             EXPECT_EQ(d.player, 2) << "the enemy only";
             EXPECT_EQ(d.source, 1);
             if (d.cause == 1) {
-                EXPECT_EQ(d.amount, 14);
+                EXPECT_EQ(d.amount, 20);
                 ++splash;
             } else {
                 EXPECT_EQ(d.cause, 3);
@@ -411,7 +411,8 @@ TEST(Magic, SlagBurnsOnContactUntilItSets) {
 // --- Rising Spire ---------------------------------------------------------------------------------------------------
 
 // Cast at the caster's own feet, Rising Spire's Lift carries it up ahead of each band: when the Lift ends it stands on the
-// spire's top with knit under its whole column, and a ledge stands out every metre on its side, at every voxel size.
+// spire's top with knit under its whole column, on a firing post (a platform and a low parapet open toward the caster),
+// at every voxel size.
 TEST(Magic, RisingSpireLiftsItsCaster) {
     for (const float vs : {0.1f, 0.125f, 0.15f}) {
         MetalYard yard(vs);
@@ -436,13 +437,43 @@ TEST(Magic, RisingSpireLiftsItsCaster) {
         EXPECT_GE(knitTop - G + 1, yard.V(5.5)) << "vs " << vs << ": a spire about 6 m tall under the rider";
         for (int y = G; y <= knitTop; ++y) EXPECT_EQ(yard.World().GetVoxel({column.x, y, column.z}), yard.Ids().knitIron) << "vs " << vs << " y " << y;
         EXPECT_NEAR(top, static_cast<float>((knitTop + 1) * static_cast<double>(vs)), 0.1f) << "vs " << vs << ": the rider stands on the top";
-        // A ledge a metre up on the +x side, out of the column.
+        // The firing post: a platform round the top, a parapet on its rim on the far side, open toward the caster (+x).
         const glm::ivec3 seed = r.hitQ >> 4;
         const sim::SpellDef& d = yard.table.spells[sim::kRisingSpire];
-        const int ledgeY = seed.y + d.ledgeSpacing - 1;
-        EXPECT_EQ(yard.World().GetVoxel({seed.x + d.plumeSeedRadius + 2, ledgeY, seed.z}), yard.Ids().knitIron) << "vs " << vs;
-        EXPECT_EQ(yard.World().GetVoxel({seed.x - d.plumeSeedRadius - 2, ledgeY, seed.z}), 0) << "vs " << vs << ": not on the far side";
+        const int rim = d.postRadius + 1;
+        EXPECT_EQ(yard.World().GetVoxel({seed.x + d.postRadius, knitTop, seed.z}), yard.Ids().knitIron) << "vs " << vs << ": the platform";
+        EXPECT_EQ(yard.World().GetVoxel({seed.x - rim, knitTop + 1, seed.z}), yard.Ids().knitIron) << "vs " << vs << ": the parapet";
+        EXPECT_EQ(yard.World().GetVoxel({seed.x - rim, knitTop + d.postWall, seed.z}), yard.Ids().knitIron) << "vs " << vs;
+        EXPECT_EQ(yard.World().GetVoxel({seed.x - rim, knitTop + d.postWall + 1, seed.z}), 0) << "vs " << vs << ": a low parapet";
+        EXPECT_EQ(yard.World().GetVoxel({seed.x + rim, knitTop + 1, seed.z}), 0) << "vs " << vs << ": open toward the caster";
+        for (int y = G; y < knitTop - 1; ++y) EXPECT_EQ(yard.World().GetVoxel({seed.x + d.plumeSeedRadius + 2, y, seed.z}), 0) << "no ledges";
     }
+}
+
+// The owner's redesign of 2026-12-01: a tap at a wall raises knit stairs from the ground in front of it, the top step
+// level with the wall's top, so players climb onto it; nothing grows inside the wall or over the caster.
+TEST(Magic, RisingSpireAtAWallRaisesStairsToItsTop) {
+    MetalYard yard;
+    ASSERT_TRUE(yard.initialized);
+    const int G = yard.G;
+    yard.World().FillBox({48, G, -24}, {56, G + 24, 24}, yard.Ids().stone);   // a wall 3 m high, its face 6 m out
+    const glm::dvec3 eye(0.0625, yard.ground + kEye, 0.0625);
+    const uint32_t t0 = yard.simulation.Tick();
+    const sim::CastSpellResult r = yard.Cast(sim::kRisingSpire, 1, 1, eye, glm::dvec3(6.0, yard.ground + kEye, 0.0625));
+    ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+    EXPECT_EQ(r.stats.riseShape, static_cast<uint8_t>(sim::RiseKind::Stairs));
+    EXPECT_EQ(r.stats.steps, 8u) << "3 m in 0.375 m steps";
+    EXPECT_EQ(r.manaCost, yard.table.spells[sim::kRisingSpire].manaCost);
+    yard.RunTo(t0 + 150);
+    const uint8_t knit = yard.Ids().knitIron;
+    // The top step stands against the face, level with the wall's top; the bottom step 4 m out from it.
+    int stepTop = G + 32;
+    while (stepTop >= G && yard.World().GetVoxel({47, stepTop, 0}) != knit) --stepTop;
+    EXPECT_EQ(stepTop + 1, G + 24) << "the top step is level with the wall's top";
+    EXPECT_EQ(yard.World().GetVoxel({47 - 8 * 4 + 1, G, 0}), knit) << "the bottom step";
+    EXPECT_EQ(yard.World().GetVoxel({47 - 8 * 4 + 1, G + 3, 0}), 0);
+    EXPECT_EQ(yard.Count({48, G, -24}, {56, G + 24, 24}, knit), 0u) << "nothing inside the wall";
+    EXPECT_EQ(yard.Count({-8, G, -8}, {8, G + 32, 8}, knit), 0u) << "nothing over the caster";
 }
 
 // The bands land in order from the bottom, each once the Lift's floor is above it (the timing rule), and the Lift ends a
@@ -625,7 +656,7 @@ TEST(Magic, ARuneBurstsOnceUnderTheFirstEnemy) {
         }
     }
     EXPECT_EQ(bursts, 0u) << "once";
-    EXPECT_EQ(damage, 11u);
+    EXPECT_EQ(damage, 30u);
     const uint32_t ice = yard.Count({28, yard.G - 1, -20}, {68, yard.G + 2, 20}, yard.Ids().ice);
     EXPECT_GT(ice, 100u);
     EXPECT_LE(ice, 400u);

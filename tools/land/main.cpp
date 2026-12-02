@@ -432,6 +432,14 @@ int main(int argc, char** argv) {
                           members);
                 n = m;
             }
+            // The village ring's walk targets (its gates, breaches and the ground outside the first), for a look at them.
+            for (size_t n = 0; n < structures.sites.size(); ++n) {
+                const LandStructureSite& s = structures.sites[n];
+                if (s.kind != LandStructureKind::VillageWall || s.plan.walkTargets.empty()) continue;
+                std::string targets;
+                for (const glm::vec3& t : s.plan.walkTargets) targets += std::format(" ({:.1f}, {:.1f}, {:.1f})", t.x, t.y, t.z);
+                Log::Info("Structures: site {} (village wall) walk targets:{}", n, targets);
+            }
             if (!WriteLandStructuresPicture(map, plan, structures, out / "land_structures.png", error)) {
                 Log::Error("Land: {}", error);
                 return 1;

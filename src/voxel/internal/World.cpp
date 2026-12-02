@@ -1646,6 +1646,13 @@ namespace vortex::voxel {
         if (counted && column.surfaceLeft > 0) --column.surfaceLeft;
     }
 
+    bool World::ForgetEdits(const glm::ivec3& chunk) {
+        Cell* cell = FindCell(chunk);
+        if (cell == nullptr) return false;
+        cell->modified = false;
+        return true;
+    }
+
     SetChunkResult World::SetChunkEncoded(const glm::ivec3& chunk, std::span<const uint8_t> rle, InstallMode mode) {
         Cell* cell = FindCell(chunk);
         if (!cell) return SetChunkResult::OutsideWindow;
