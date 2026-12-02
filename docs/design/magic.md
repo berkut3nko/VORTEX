@@ -715,7 +715,13 @@ Depths per spell are in "The sixteen spells" (c, from slice counts at `pi * r^2`
 
 ### Burst (Torrent): a sweep in the hit face's plane
 
-- **A Burst cell** is `open(c) && support(c - n)`. `s0` must be one, or there is no footprint.
+- **A Burst cell** is `open(c) && support(c - n)`. `s0` must be one, or there is no footprint. The support is real
+  matter read past the box (decided 2026-12-02, the owner: "flash freeze should be fixed, cause it isnt how burst
+  spreading should work"): the box's edge reads as a wall for `open`, never as support, or the sweep stepped down onto
+  the box's deepest row and spread a disc in the air behind thin or sloping matter (a plate over a slope, a disc in the
+  sky behind a roof finial). Barricade Wave and Flash Freeze share the rule; Firestorm Sweep and Punch use no Burst
+  strip. `FlashFreeze.*` pins it: every ice voxel lies on matter that was solid before the cast (a wall, a slope, a
+  thin post with open air behind it); the game's `--spell-demo freeze-surfaces` shows the three.
 - **In-plane offsets** of `c` from `s0`: `(du, dv)` along `(u, v)`; `dn` along `n`. The aim's in-plane part is
   `(Du, Dv)`; `|Dp| = isqrt(Du*Du + Dv*Dv)`; if it is 0 (aim along the normal), `(Du, Dv) = (1, 0)` in units of `u`.
 - **Footprints:** a **disc**, `du*du + dv*dv <= R*R`; or a **strip** across the aim,

@@ -86,7 +86,7 @@ export namespace vortex::sim {
         uint32_t chunksRead = 0;
     };
     /**
-     * @brief The strip (or the disc) of a Burst: open cells with support under them (`c - n`), reached
+     * @brief The strip (or the disc) of a Burst: open cells with real matter under them (`c - n`, read past the box), reached
      * from the seed by in-plane steps that climb or drop at most `stepMax` along the normal, inside the
      * footprint and the box. A min-heap on (du^2 + dv^2, du, dv, dn, z, y, x) decides the order.
      * Empty when the seed is not such a cell.
