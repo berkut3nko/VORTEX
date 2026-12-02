@@ -217,6 +217,7 @@ export namespace vortex::net {
         uint64_t ackedModified = 0;       ///< entering chunks the acks marked modified (queued as ChunkData)
         uint64_t chunkData = 0, chunkDataBytes = 0;
         uint32_t chunksDropped = 0;       ///< queued chunks that had left the peer's window at dequeue
+        uint32_t chunksDeferred = 0;      ///< [world-2b2] dequeued chunks its sim zone still loaded: queued again once loaded
         uint32_t chunkRequests = 0, modelRequests = 0;   ///< coordinates / NetIds asked for
         uint32_t requestsIgnored = 0;     ///< ... outside the windows, or of NetIds that are gone
         uint32_t baselineEntities = 0;    ///< BaselineEntity messages (joins and model answers)

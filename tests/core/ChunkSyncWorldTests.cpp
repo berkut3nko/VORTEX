@@ -515,6 +515,30 @@ TEST(World, ASharedEditStoreAndAWholeCopyKeepTwoWorldsEqual) {
     a.jobs.WaitIdle();
 }
 
+// [world-2b2] A world whose cell holds an old copy of a chunk (a sim zone with no store slot for the newer copy) forgets
+// its edits: when the chunk leaves its window it is not saved over the newer entry of the shared edit store.
+TEST(World, ForgottenEditsAreNotSavedOverTheSharedStore) {
+    const auto shared = std::make_shared<RegionStore>(std::filesystem::path(), 0.5f);
+    Bench a(2048, false, true, 0, shared), b(2048, false, true, 0, shared);
+    a.Load();
+    b.Load();
+    const glm::ivec3 c(0, 1, 0);
+    b.world->CarveSphereQ(SphereQ{glm::ivec3(8, 40, 8) * 16, 4 * 16}, 400);       // b's old copy, modified
+    a.world->CarveSphereQ(SphereQ{glm::ivec3(20, 40, 20) * 16, 6 * 16}, 400);     // the newer copy
+    std::vector<uint8_t> bytes;
+    ASSERT_TRUE(a.world->EncodeChunkAt(c, bytes));
+    shared->Save(c, bytes);                                                      // written through, as MirrorChunks does
+    const uint64_t newer = HashOf(*a.world, c);
+    ASSERT_NE(HashOf(*b.world, c), newer);
+    ASSERT_TRUE(b.world->ForgetEdits(c));
+    b.Load(glm::dvec3(16.0 * 20.0, 20.0, 0.0));                                  // c leaves b's window
+    Bench d(2048, false, true, 0, shared);
+    d.Load();
+    EXPECT_EQ(HashOf(*d.world, c), newer);
+    a.jobs.WaitIdle();
+    b.jobs.WaitIdle();
+}
+
 // Networking stage 7b (HashCheck): ChunkHashAt is ChunkHash of the chunk's voxels whatever the cell
 // holds - Empty, Uniform, Dense, Packed (hashed from its runs), and a Dense chunk whose voxels all
 // carry one id hashes like the Uniform cell. A server holding a chunk Packed and a client holding the

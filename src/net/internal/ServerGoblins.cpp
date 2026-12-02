@@ -228,7 +228,8 @@ namespace vortex::net {
         pl.Store(tick);
         ++stats.respawns;
         Log::Info("Fight: slot {} spawns at ({:.1f}, {:.1f}, {:.1f}) life {}", slot, feet.x, feet.y, feet.z, f.lifeSeq);
-        if (Zoned()) PlanZonesNow();   // [world-2b2] its sim zone is decided at once: the spawn's holds it
+        // [world-2b2] Into the spawn's zone in this tick: its old zone never refocuses on the spawn.
+        if (Zoned()) Relocate(*p);
     }
 
     std::string Server::GoblinLine() const {

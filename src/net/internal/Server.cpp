@@ -955,7 +955,7 @@ namespace vortex::net {
                 p.player->state.velocity = glm::vec3(0.0f);
                 p.player->state.flags = 0;
                 sim::RestorePlayer(s.zone->simulation->Physics(), p.player->character, p.player->state);
-                if (s.Zoned()) s.PlanZonesNow();   // [world-2b] its zone is decided at once, before a leash could hold it
+                if (s.Zoned()) s.Relocate(p);   // [world-2b2] its zone is decided, and it moves there if that zone holds it
                 return true;
             }
         return false;

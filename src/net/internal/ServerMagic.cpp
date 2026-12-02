@@ -194,6 +194,19 @@ namespace vortex::net {
             if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = CastRejection::Outside;
             return;
         }
+        if (Zoned()) {
+            // [world-2b2] The operators stop at this sim zone's window less the flood margin (and at the play bounds), as a
+            // fixed window's do: no op changes a chunk outside the zone, so a client of another zone, which applies the
+            // whole op, and that zone's copies agree.
+            const voxel::World& w = zone->simulation->World();
+            const glm::ivec3 lo = (w.WindowMinChunk() + glm::ivec3(sim::kServerWindowMarginChunks)) * voxel::kChunkSize;
+            const glm::ivec3 hi = (w.WindowMinChunk() + w.WindowSize() - glm::ivec3(sim::kServerWindowMarginChunks)) * voxel::kChunkSize;
+            sim::CastContext& cc = zone->castContext;
+            cc.walls.min.x = std::max(region.playMinChunk.x * voxel::kChunkSize, lo.x);
+            cc.walls.min.z = std::max(region.playMinChunk.y * voxel::kChunkSize, lo.z);
+            cc.walls.max.x = std::min(region.playMaxChunk.x * voxel::kChunkSize, hi.x);
+            cc.walls.max.z = std::min(region.playMaxChunk.y * voxel::kChunkSize, hi.z);
+        }
         const std::vector<sim::SpellTarget> targets = SpellTargets();
         const sim::CastSpellResult r = sim::CastSpell(*zone->simulation, spellTable, cast, zone->castContext, targets);
         const uint64_t work = sim::CastWorkOf(r).Total();

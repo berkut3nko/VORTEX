@@ -195,7 +195,10 @@ namespace vortex::net {
             SyncBox window;
             std::deque<BulkItem> front;   ///< request answers, first in first out
             std::vector<glm::ivec3> chunks;   ///< queued chunks, farthest first (the nearest is at the back)
-            std::unordered_set<glm::ivec3, ChunkCoordHash> queued;   ///< in `chunks` or in `front`
+            std::unordered_set<glm::ivec3, ChunkCoordHash> queued;   ///< in `chunks`, in `front` or in `deferred`
+            /// [world-2b2] Chunks whose ChunkData waits for its sim zone to load the cell (a quick move): queued again once
+            /// loaded, never dropped while in the window.
+            std::vector<glm::ivec3> deferred;
             glm::ivec3 sortedFor{0};      ///< the player's chunk when `chunks` was sorted
             /// The entries at the back of `chunks` that are the nearest, sorted (review of stage 7b: only
             /// they are kept in order, the rest is selected again when they run out). 0: select now.
@@ -374,7 +377,7 @@ namespace vortex::net {
         uint16_t magicZoneCounter = 1;                   // the next magic zone id of every zone
         struct ZoneStats {
             uint32_t made = 0, ended = 0, moves = 0, refused = 0, bodiesLeft = 0, bodiesMet = 0, maxMoveWaitTicks = 0;
-            uint64_t mirrored = 0;
+            uint64_t mirrored = 0, mirrorsFull = 0;
             double maxMoveMs = 0.0;
         } zoneStats;
         uint64_t editStoreBytes = 0;                     // the edit store's RLE bytes (every 30 ticks)
@@ -405,6 +408,9 @@ namespace vortex::net {
         bool ZoneHolds(const Zone& z, const glm::dvec3& feet, int32_t half) const;
         void StepZones();                                // the plan every 30 ticks; the moves and the ends every 10
         void PlanZonesNow();
+        /// After a teleport (an admin's, a respawn): the plan at once, and the move in the same tick when the zone it is
+        /// to join already holds it (else MovePending moves it once that zone has loaded).
+        void Relocate(Peer& p);
         void MovePending();
         void EndIdleZones();
         void EndZone(uint32_t id);
@@ -828,6 +834,9 @@ namespace vortex::net {
         /// [world-2b2] The sim zone that steps the goblins: of the zones whose window holds the dungeon's middle with the
         /// flood margin, the one with most players (then the lower id); nullptr when no zone holds it (they wait).
         Zone* GoblinZone() const;
+        /// [world-2b2] Despawns the body of `netId` (Destroyed) in whichever sim zone holds it (a player's crates stay in
+        /// the zone it dropped them in); its zone drains the despawn with its own events.
+        void DespawnNetId(uint32_t netId);
         void SendGoblins();
         void GoblinBlast(const sim::ActionRequest& request, const voxel::SphereQ& sphere);
         void GoblinSpell(const glm::ivec3& hitQ, uint8_t player);

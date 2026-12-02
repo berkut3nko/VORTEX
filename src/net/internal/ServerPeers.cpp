@@ -45,8 +45,7 @@ namespace vortex::net {
         ReleaseGone(p);   // [mech-1] what it held falls where it is (HolderGone)
         // Its crates go with it (review of stage 6: a reconnect loop left 8 bodies per connection).
         const std::deque<uint32_t> crates = p.player->crates;
-        for (const uint32_t netId : crates)
-            if (const scene::Entity e = EntityOf(netId); e != scene::kNoEntity) sim::Despawn(*zone->simulation, e, scene::DespawnReason::Destroyed);
+        for (const uint32_t netId : crates) DespawnNetId(netId);   // in whichever sim zone it was dropped
         zone->simulation->Physics().DestroyCharacter(p.player->character);
         p.player.reset();
         if (p.joined) {

@@ -46,6 +46,7 @@ export namespace vortex::net {
     /// 19: [world-4] (parties: PartyInvite 26, PartyAnswer 27, PartyUpdate 28).
     /// 20: [world-2b] (EventKind::Skip 43: a batch's opSeqs of other clients' events).
     /// 21: [chr-3] (goblins: GoblinStates 29; DamageCause::Goblin 6).
+    /// 22: [world-2b2] (DespawnReason::Left 4: a body of a sim zone the client's player left; no tombstone).
     inline constexpr uint16_t kProtocolVersion = 22;
 
     /// @brief First byte of every message. Wire format.

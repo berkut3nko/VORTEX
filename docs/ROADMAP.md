@@ -36,7 +36,13 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   find their way back out of the cave, so 2 zones at the end. G26 now walks east (10 degrees): the village ring has no
   way out south and the walkers stood at the village with one zone too. `ZonePlan.*`, `WorldZones.*`,
   `Hold.AHeldBodyStaysInItsZoneWhenTheHolderMovesAway`, gate G27 (full). Not run: `verify.sh full --ci`, the soak; a
-  windowed session on the world map (owner check 37); moving a held body with its holder into the new zone.
+  windowed session on the world map (owner check 37); moving a held body with its holder into the new zone. Review fixes
+  (2026-12-03): one magic zone id counter that a new sim zone never resets; a spell's operators stop at its zone's
+  window less the flood margin; the `ChunkData` of a cell a zone still loads waits for it (never dropped); crates stay
+  their owner's across a move; a move that lets a held body go sets the auto-drop echo; a teleport or a respawn into a
+  loaded zone moves in the same tick (`Server::Impl::Relocate`); a copy a zone has no slot for is not saved over the
+  edit store (`World::ForgetEdits`). `ATerrainModeClientGetsEveryChunkAfterAQuickMove` passes with and without its fix
+  (the harness never dequeues a cell that is still loading).
 - **The drag: built, not reviewed** (2026-12-02; [design/mechanisms.md](design/mechanisms.md) "The drag", "The drag
   in a session"; the owner's request "add physics to object when they draged ..."). A held object stays a dynamic body
   in `Layer::Dragged` (it meets the terrain and other bodies, no character, and no ray but its own mask) and a capped,
@@ -608,7 +614,7 @@ never been measured.
 
 ## State
 
-Tests: **1312** in ctest: 1304 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1318** in ctest: 1310 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

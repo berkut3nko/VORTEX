@@ -1459,3 +1459,84 @@ TEST(Hold, AHeldBodyStaysInItsZoneWhenTheHolderMovesAway) {
     EXPECT_TRUE(has(y.server.Entities(p.Slot()), crate));
     EXPECT_FALSE(y.server.Failed());
 }
+
+namespace {
+    net::ServerSettings ZonedYardSettings() {
+        net::ServerSettings settings = YardSettings(false);
+        settings.session.region.playMinChunk = {-150, -150};
+        settings.session.region.playMaxChunk = {150, 150};
+        settings.session.serverWindowChunks = 64;
+        settings.session.zoneWindowChunks = 56;
+        return settings;
+    }
+}
+
+// [world-2b2] A player's crates stay its own across a move between sim zones: the cap still removes the oldest, which
+// lies in the zone the player left.
+TEST(Hold, ACrateDroppedBeforeAMoveStaysItsOwnersCrate) {
+    net::ServerSettings settings = ZonedYardSettings();
+    settings.maxCratesPerPlayer = 1;
+    YardServer y(settings);
+    ASSERT_TRUE(y.started);
+    YardPeer& p = y.Join();
+    YardPeer& q = y.Join();
+    y.controls[1] = [] { return std::optional<sim::PlayerInput>(sim::PlayerInput{}); };
+    const float ground = static_cast<float>(kYardGround) * kYardVoxel + 0.02f;
+    const auto idsOf = [](const std::vector<net::EntityInfo>& list) {
+        std::vector<uint32_t> ids;
+        for (const net::EntityInfo& e : list) ids.push_back(e.netId);
+        return ids;
+    };
+    ASSERT_TRUE(y.server.TeleportPlayer(p.Slot(), glm::vec3(3.0f, ground, 3.0f)));
+    y.controls[0] = [] { return std::optional<sim::PlayerInput>(sim::PlayerInput{}); };
+    y.Step(10);
+    const std::vector<uint32_t> before = idsOf(y.server.Entities(q.Slot()));
+    Press(y, 0, sim::PlayerInput{}, sim::PlayerButton_Crate);
+    y.Step(30);
+    std::vector<uint32_t> after = idsOf(y.server.Entities(q.Slot()));
+    ASSERT_EQ(after.size(), before.size() + 1);
+    const uint32_t first = after.back();
+    // p walks off into a zone of its own and drops another crate there: the cap removes the first one.
+    ASSERT_TRUE(y.server.TeleportPlayer(p.Slot(), glm::vec3(110.0f, ground, 0.0f)));
+    for (int i = 0; i < 2400 && y.server.ZoneOfSlot(p.Slot()) == y.server.ZoneOfSlot(q.Slot()); ++i) y.Step();
+    ASSERT_NE(y.server.ZoneOfSlot(p.Slot()), y.server.ZoneOfSlot(q.Slot()));
+    y.Step(60);
+    Press(y, 0, sim::PlayerInput{}, sim::PlayerButton_Crate);
+    y.Step(30);
+    after = idsOf(y.server.Entities(q.Slot()));
+    EXPECT_EQ(std::count(after.begin(), after.end(), first), 0) << "the first crate is the cap's oldest";
+    EXPECT_EQ(idsOf(y.server.Entities(p.Slot())).size(), 1u) << "the second crate, in p's zone";
+}
+
+// [world-2b2] A holder that moves into a loaded sim zone lets its body go (HolderGone) with the echo of an auto-drop:
+// a Use edge its client made before it saw the release is consumed, never a grab in the new zone.
+TEST(Hold, AUseEdgeRightAfterAMoveWithAHeldBodyIsAnEcho) {
+    YardServer y(ZonedYardSettings());
+    ASSERT_TRUE(y.started);
+    YardPeer& p = y.Join();
+    YardPeer& q = y.Join();
+    y.controls[1] = [] { return std::optional<sim::PlayerInput>(sim::PlayerInput{}); };
+    const float ground = static_cast<float>(kYardGround) * kYardVoxel + 0.02f;
+    // q first: a loaded zone 110 m east.
+    ASSERT_TRUE(y.server.TeleportPlayer(q.Slot(), glm::vec3(110.0f, ground, 0.0f)));
+    for (int i = 0; i < 2400 && y.server.ZoneCount() != 2; ++i) y.Step();
+    for (int i = 0; i < 2400 && y.server.ZoneOfSlot(q.Slot()) == y.server.ZoneOfSlot(p.Slot()); ++i) y.Step();
+    ASSERT_NE(y.server.ZoneOfSlot(q.Slot()), y.server.ZoneOfSlot(p.Slot()));
+    y.Step(120);
+    sim::PlayerInput look;
+    const uint32_t crate = PickUpACrate(y, p, 0, look);
+    ASSERT_NE(crate, 0u);
+    y.Step(5);
+    ASSERT_EQ(p.Events<net::EntityHold>().size(), 1u);
+    // p beside q: q's zone holds that spot, so p moves in the same tick, holding the crate.
+    ASSERT_TRUE(y.server.TeleportPlayer(p.Slot(), glm::vec3(112.0f, ground, 0.0f)));
+    ASSERT_EQ(y.server.ZoneOfSlot(p.Slot()), y.server.ZoneOfSlot(q.Slot()));
+    const uint32_t echoes = y.server.Stats().echoEdges;
+    Press(y, 0, look, sim::PlayerButton_Use);
+    y.Step(10);
+    EXPECT_EQ(y.server.Stats().echoEdges, echoes + 1) << "the edge is the release's echo";
+    const std::vector<net::EntityRelease> releases = p.Events<net::EntityRelease>();
+    ASSERT_EQ(releases.size(), 1u);
+    EXPECT_EQ(releases[0].reason, static_cast<uint8_t>(sim::HoldEnd::HolderGone));
+    EXPECT_EQ(p.Events<net::EntityHold>().size(), 1u) << "no grab in the new zone";
+}

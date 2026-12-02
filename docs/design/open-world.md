@@ -169,7 +169,9 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 - **Transfer** (between ticks, never inside a cast): a player moves into the group's zone once that zone has its reach
   and the flood margin loaded (5 chunks round the feet) and its feet are inside the leash; the rest of its box loads
   after the move (a hash check skips a chunk the zone has not loaded; `ChunkData` of a changed chunk comes from the
-  edit store meanwhile). A wait for the whole box (765 ticks in a drill) let the old zone's window move away from the
+  edit store meanwhile, and the `ChunkData` of any other cell the zone still loads waits for it, never dropped: a
+  terrain-mode client gets every chunk, `WorldZones.ATerrainModeClientGetsEveryChunkAfterAQuickMove`). A held body is let
+  go with the echo of an auto-drop (`Hold.AUseEdgeRightAfterAMoveWithAHeldBodyIsAnEcho`). A wait for the whole box (765 ticks in a drill) let the old zone's window move away from the
   leaver, which then stood outside its colliders. Its `PlayerState` and input queue go on unchanged; the character is
   made again in the new physics at the same feet, and its caster state (mana, the spell gap, burning) moves with it. A
   sim zone with no player left and no conjured matter waiting to expire ends (the spawn's zone never ends).
@@ -185,14 +187,23 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
   still loading takes the copy and drops its generation). So two sim zones never hold different voxels for one chunk,
   and a chunk that enters any window comes from the store, else from the generator.
 - **NetIds and magic zone ids** are allocated from one server counter (each simulation's counter is set from it before
-  its zone runs and read back after): unique across sim zones.
+  its zone runs and read back after): unique across sim zones. A new sim zone continues the counter (its cast context
+  starts with it, never at 1). `Magic.MagicZoneIdsStayUniqueWhenANewSimZoneStarts`.
+- **Ops stay in their zone.** A spell's operators stop at its zone's window less the flood margin (and at the play
+  bounds), as a blast's centre does (`AimRules::insideWindow`): no op changes a chunk outside the zone that ran it, so a
+  client of another zone, which applies the whole op, and that zone's copies agree.
+- **Crates and holds across a move.** A player's crates stay its own (the cap and a leave remove them in whichever zone
+  holds them: `Server::Impl::DespawnNetId`). A teleport (an admin's or a respawn) runs the grouping at once and moves the
+  player in the same tick when the zone it joins already holds it (`Server::Impl::Relocate`), so its old zone never
+  refocuses on it. `Hold.ACrateDroppedBeforeAMoveStaysItsOwnersCrate`, `WorldZones.ATeleportIntoALoadedZoneMovesInTheSameTick`.
 - **Bodies.** A replicated body lives in the sim zone that made it and stays there; the entity checks of a client are
   over its sim zone's bodies. When a player moves, its client alone gets an `EntityDespawn` (`Left`, protocol 22) of every body
   of the zone it leaves and an `EntitySpawn` of every body of the zone it enters, as its baseline would hold it (the rest
   pose of a resting body, the holder of a held one): `Server::Impl::HandOverBodies`. No body is destroyed and the other
   clients see nothing. A `Left` despawn leaves no tombstone, so a client takes a later spawn of the NetId (it met the
   body again); every other despawn still tombstones. What the mover holds is released in the zone it leaves. A sim zone ends only with nobody in it, so its
-  bodies go with no event. A Detach with a NetId reaches the clients of other zones as a Detach without it (client
+  bodies go with no event. A copy a zone could not install (no store slot) is not saved over the newer edit store
+  entry (`World::ForgetEdits`, `World.ForgottenEditsAreNotSavedOverTheSharedStore`). A Detach with a NetId reaches the clients of other zones as a Detach without it (client
   rubble). `WorldZones.BodiesSurviveAMoveAndComeBackToTheMover`.
 - **Goblins** ([chr-3]). The server has one goblin set. The sim zone that steps it is the one whose window holds the
   dungeon's middle with the flood margin (of several, the one with most players, then the lower id:

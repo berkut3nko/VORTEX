@@ -166,7 +166,16 @@ namespace vortex::net {
             if (!w.EncodeChunkAt(c, bytes)) continue;
             for (const std::unique_ptr<Zone>& z : zones) {
                 if (z.get() == zone) continue;
-                if (z->simulation->World().SetChunkEncoded(c, bytes, voxel::InstallMode::Edit) != voxel::SetChunkResult::Installed) continue;
+                const voxel::SetChunkResult r = z->simulation->World().SetChunkEncoded(c, bytes, voxel::InstallMode::Edit);
+                if (r == voxel::SetChunkResult::StoreFull) {
+                    // That zone keeps its old copy: it is never saved over the newer store entry below (logged: its clients'
+                    // checks repair from it until the zone reloads the chunk).
+                    z->simulation->World().ForgetEdits(c);
+                    ++zoneStats.mirrorsFull;
+                    Log::Warn("World: zone {} has no store slot for the copy of chunk ({}, {}, {}): its old copy is kept unsaved", z->id, c.x,
+                              c.y, c.z);
+                }
+                if (r != voxel::SetChunkResult::Installed) continue;
                 ++zoneStats.mirrored;
                 if (!z->hashCache.empty()) z->hashStale.insert(c);
             }
@@ -283,6 +292,8 @@ namespace vortex::net {
                 {
                     ZoneScope scope(*this, *z);
                     InitCastContext();
+                    // One magic zone id counter for the server: a new sim zone continues it (the scope hands it back).
+                    zone->castContext.nextZoneId = magicZoneCounter;
                 }
                 z->focus = sim::RegionWindowFocus(region);
                 z->focus.x = (static_cast<double>(g.middle.x) + 0.5) * chunkMetres;
@@ -312,6 +323,12 @@ namespace vortex::net {
                     }
             }
         }
+    }
+
+    void Server::Impl::Relocate(Peer& p) {
+        PlanZonesNow();
+        if (!p.player || p.targetZone == 0) return;
+        if (Zone* to = ZoneById(p.targetZone); to != nullptr && ZoneHolds(*to, glm::dvec3(p.player->state.position), ClientHalf(p))) MovePlayer(p, *to);
     }
 
     void Server::Impl::MovePending() {
@@ -396,10 +413,16 @@ namespace vortex::net {
         Zone& from = ZoneOf(p);
         Player& pl = *p.player;
         const uint8_t key = static_cast<uint8_t>(p.slot + 1);
-        // What it holds stays in the zone it leaves and falls there (HolderGone).
+        // What it holds stays in the zone it leaves and falls there (HolderGone), with the echo of an auto-drop: a Use
+        // edge its client made before it saw the release is consumed, never a grab in the new zone.
         if (pl.held != scene::kNoEntity) {
             ZoneScope scope(*this, from);
             ReleaseGone(p);
+            pl.holdChangeTick = Tick();
+            pl.anyHoldChange = true;
+            pl.autoReleaseTick = Tick();
+            for (const auto& [id, q] : peers)
+                if (&q == &p) pl.autoReleaseEcho = LeadOf(id, pl);
         }
         HandOverBodies(p, from, to);
         std::optional<sim::CasterState> caster;
@@ -419,7 +442,6 @@ namespace vortex::net {
         p.zoneId = to.id;
         p.targetZone = 0;
         p.priority.clear();
-        pl.crates.clear();
         pl.groundEntity = scene::kNoEntity;
         {
             ZoneScope scope(*this, to);

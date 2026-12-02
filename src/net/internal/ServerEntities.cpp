@@ -201,6 +201,15 @@ namespace vortex::net {
         return scene::kNoEntity;
     }
 
+    void Server::Impl::DespawnNetId(uint32_t netId) {
+        if (const scene::Entity e = EntityOf(netId); e != scene::kNoEntity) return sim::Despawn(*zone->simulation, e, scene::DespawnReason::Destroyed);
+        for (const std::unique_ptr<Zone>& z : zones) {
+            if (z.get() == zone) continue;
+            ZoneScope scope(*this, *z);
+            if (const scene::Entity e = EntityOf(netId); e != scene::kNoEntity) return sim::Despawn(*zone->simulation, e, scene::DespawnReason::Destroyed);
+        }
+    }
+
     uint32_t Server::Impl::SpawnCrateAt(const glm::dvec3& corner, Peer* owner) {
         if (!crateModel) crateModel = sim::CrateModel(zone->simulation->WorldMaterialIds(), sim::PlaygroundScale(zone->simulation->World().VoxelSize()));
         const uint32_t netId = SpawnObjectAt(crateModel, corner, owner);
@@ -236,7 +245,7 @@ namespace vortex::net {
             while (owner->player->crates.size() > settings.maxCratesPerPlayer) {
                 const uint32_t oldest = owner->player->crates.front();
                 owner->player->crates.pop_front();
-                sim::Despawn(*zone->simulation, EntityOf(oldest), scene::DespawnReason::Destroyed);
+                DespawnNetId(oldest);
             }
         }
         DrainDespawns();

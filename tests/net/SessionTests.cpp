@@ -2088,3 +2088,72 @@ TEST(WorldZones, BodiesSurviveAMoveAndComeBackToTheMover) {
     for (const Session::Bot* bot : {&a, &b}) EXPECT_EQ(bot->client->Stats().entityMismatches, 0u);
     EXPECT_FALSE(s.server.Failed());
 }
+
+// [world-2b2] A teleport into an area a loaded sim zone already holds moves the player in the same tick (a respawn
+// goes through the same path): its old zone never refocuses on a player that is no longer near it.
+TEST(WorldZones, ATeleportIntoALoadedZoneMovesInTheSameTick) {
+    sim::RegionDesc region = DrillRegion();
+    region.playMinChunk = {-150, -150};
+    region.playMaxChunk = {150, 150};
+    net::ServerSettings settings = Settings(region);
+    settings.session.serverWindowChunks = 64;
+    settings.session.zoneWindowChunks = 56;
+    Session s(settings);
+    ASSERT_TRUE(s.started);
+    net::ClientSettings cs;
+    cs.windowChunks = 16;
+    Session::Bot& a = s.AddClient(cs);
+    Session::Bot& b = s.AddClient(cs);
+    ASSERT_TRUE(s.Drain(1200));
+    const uint8_t slotA = a.client->Slot(), slotB = b.client->Slot();
+    s.server.TeleportPlayer(slotB, glm::vec3(110.0f, 13.0f, 0.0f));
+    for (int i = 0; i < 2400 && !(s.server.ZoneCount() == 2 && s.server.ZoneOfSlot(slotB) != s.server.ZoneOfSlot(slotA)); ++i) s.Tick();
+    ASSERT_NE(s.server.ZoneOfSlot(slotB), s.server.ZoneOfSlot(slotA));
+    ASSERT_TRUE(s.Drain(1200));
+    // Back beside a: the spawn's zone holds that spot loaded, so b is in it before any tick runs.
+    ASSERT_TRUE(s.server.TeleportPlayer(slotB, glm::vec3(4.0f, 13.0f, 4.0f)));
+    EXPECT_EQ(s.server.ZoneOfSlot(slotB), s.server.ZoneOfSlot(slotA));
+    ASSERT_TRUE(s.Drain(1200));
+    const net::EntityComparison e = net::CompareEntities(s.server.Entities(slotB), b.client->Entities());
+    EXPECT_TRUE(e.Agree(0.05f)) << e.Describe();
+    EXPECT_EQ(b.client->Hash().hash, s.server.HashOver(b.client->SyncWindow()).hash);
+}
+
+// [world-2b2] A client in server terrain mode that moves into a sim zone before the zone has loaded its whole window
+// still gets every chunk: the ChunkData of a cell its zone still loads waits until the cell is loaded, never dropped.
+TEST(WorldZones, ATerrainModeClientGetsEveryChunkAfterAQuickMove) {
+    sim::RegionDesc region = DrillRegion();
+    region.playMinChunk = {-150, -150};
+    region.playMaxChunk = {150, 150};
+    net::ServerSettings settings = Settings(region);
+    settings.session.serverWindowChunks = 64;
+    settings.session.zoneWindowChunks = 56;
+    Session s(settings);
+    ASSERT_TRUE(s.started);
+    net::ClientSettings cs;
+    cs.windowChunks = 16;
+    net::ClientSettings broken = cs;
+    broken.wrapGenerator = [region](std::shared_ptr<voxel::IWorldGenerator>) {
+        sim::RegionDesc other = region;
+        other.flatGroundVoxels = region.flatGroundVoxels + 40;   // another build's ground: the probes differ
+        return sim::MakeRegionGenerator(other, DefaultIds());
+    };
+    Session::Bot& a = s.AddClient(cs);
+    Session::Bot& b = s.AddClient(broken);
+    ASSERT_TRUE(s.Drain(1200));
+    ASSERT_TRUE(b.client->TerrainMode());
+    const uint8_t slotA = a.client->Slot(), slotB = b.client->Slot();
+    s.server.TeleportPlayer(slotB, glm::vec3(110.0f, 13.0f, 0.0f));
+    for (int i = 0; i < 2400 && s.server.ZoneOfSlot(slotB) == s.server.ZoneOfSlot(slotA); ++i) s.Tick();
+    ASSERT_NE(s.server.ZoneOfSlot(slotB), s.server.ZoneOfSlot(slotA));
+    // At once further on inside its new zone, whose window still loads: b's window enters cells the zone has not loaded.
+    for (const float x : {140.0f, 165.0f, 190.0f}) {
+        s.server.TeleportPlayer(slotB, glm::vec3(x, 13.0f, 0.0f));
+        s.Tick();
+        s.Tick();
+    }
+    ASSERT_TRUE(s.Drain(2400)) << "b's window never came in whole";
+    EXPECT_TRUE(b.client->Synced());
+    EXPECT_EQ(b.client->Hash().hash, s.server.HashOver(b.client->SyncWindow()).hash);
+    EXPECT_EQ(b.client->Stats().mismatchesModified + b.client->Stats().mismatchesPristine, 0u);
+}
