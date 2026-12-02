@@ -261,3 +261,73 @@ TEST(Hollowkeep, CuttingTheHornWalkwaysStrutsDropsItsDeck) {
     EXPECT_GT(largest, 1000u) << "the deck falls free as one piece";
     EXPECT_LT(largest, 45000u) << "within the designed-neck limit (worldgen.md)";
 }
+
+namespace {
+    sim::SimulationConfig CastleConfig(float vs) {
+        sim::SimulationConfig config;
+        config.chunkCapacity = 1536;
+        config.maxParticles = 4096;
+        config.jobThreads = 3;
+        config.world.voxelSize = vs;
+        config.world.windowSize = glm::ivec3(8, 8, 8);
+        config.physics.maxBodies = 2048;
+        config.physics.maxBodyPairs = 4096;
+        config.physics.maxContactConstraints = 4096;
+        config.physics.threads = 1;
+        return config;
+    }
+}
+
+TEST(Hollowkeep, ASiegeShotOpensTheDrainGrate) {
+    // The drain (castle-siege.md "Weak spots on walls" g): the basic blast (power 6.0) leaves the iron grate and its
+    // granite frame; a siege-strength shot (power 9.0, over iron's 8.0) opens the crawl behind it.
+    const Baked& b = Castle();
+    const auto map = std::make_shared<const voxel::LandMap>(b.map);
+    const voxel::FortPlan plan = voxel::PlanFort(b.map, b.land);
+    ASSERT_TRUE(plan.culvert);
+    const float vs = b.land.voxelSize;
+    const voxel::FortRecord* crawl = nullptr;
+    for (const voxel::FortRecord& r : plan.records)
+        if (r.shape == voxel::FortShape::Tunnel && crawl == nullptr) crawl = &r;
+    ASSERT_NE(crawl, nullptr);
+    const glm::vec2 d = glm::normalize(crawl->b - crawl->a), n(-d.y, d.x);
+    const glm::vec2 barXZ = crawl->a + d * 0.1f + n * 0.0625f;
+    const glm::ivec3 bar(int(std::floor(barXZ.x / vs)), int(std::floor((crawl->lo + 0.5f) / vs)), int(std::floor(barXZ.y / vs)));
+    for (const float power : {6.0f, 9.0f}) {
+        sim::Simulation simulation(CastleConfig(vs));
+        ASSERT_TRUE(simulation.Initialize(voxel::CreateLandGenerator(map, b.land)));
+        simulation.World().LoadBlocking(glm::dvec3(crawl->a.x, crawl->lo, crawl->a.y));
+        ASSERT_EQ(simulation.World().GetVoxel(bar), b.land.materials.iron);
+        const glm::vec2 at = crawl->a - d * 0.3f;
+        const glm::vec3 shot(at.x, crawl->lo + 0.5f, at.y);
+        const voxel::SphereQ sphere{glm::ivec3(glm::floor(shot / vs * 16.0f)), uint16_t(std::lround(1.2f / vs * 16.0f))};
+        sim::Blast(simulation, sphere, voxel::QuantizePower(power));
+        if (power < 7.0f)
+            EXPECT_EQ(simulation.World().GetVoxel(bar), b.land.materials.iron) << "the basic blast leaves the grate";
+        else
+            EXPECT_EQ(simulation.World().GetVoxel(bar), 0) << "a siege shot opens it";
+    }
+}
+
+TEST(Hollowkeep, CuttingTheShoredBaysPropsDropsTheBay) {
+    // The mine (castle-siege.md R4): the bay stands on 2 wood props over its cellar in the tuff band, cut from its
+    // neighbours by straight joints; a blast that cuts both props frees it as one piece within the designed-neck limit.
+    const Baked& b = Castle();
+    const auto map = std::make_shared<const voxel::LandMap>(b.map);
+    const voxel::FortPlan plan = voxel::PlanFort(b.map, b.land);
+    const float vs = b.land.voxelSize;
+    sim::Simulation simulation(CastleConfig(vs));
+    ASSERT_TRUE(simulation.Initialize(voxel::CreateLandGenerator(map, b.land)));
+    const glm::vec3 shot = plan.shoredBay;
+    simulation.World().LoadBlocking(glm::dvec3(shot));
+    EXPECT_EQ(simulation.World().GetVoxel(glm::ivec3(glm::floor(voxel::FortFramePoint(plan, glm::vec3(40.0f, -4.5f, 0.0f)) / vs))), b.land.materials.tuff)
+        << "the cellar's floor is tuff";
+    const voxel::SphereQ sphere{glm::ivec3(glm::floor(shot / vs * 16.0f)), uint16_t(std::lround(1.2f / vs * 16.0f))};
+    const sim::BlastResult blast = sim::Blast(simulation, sphere, voxel::QuantizePower(6.0f));
+    ASSERT_TRUE(blast.islandsSearched);
+    size_t largest = 0;
+    for (size_t i = 1; i < blast.ops.size(); ++i)
+        if (blast.ops[i].op.kind == sim::WorldOpKind::Detach) largest = std::max(largest, blast.ops[i].edits.size());
+    EXPECT_GT(largest, 10000u) << "the bay falls as one piece";
+    EXPECT_LT(largest, 45000u) << "within the designed-neck limit (worldgen.md)";
+}

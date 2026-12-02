@@ -321,7 +321,7 @@ namespace vortex::voxel {
         const auto jitter = [&](int k) { return Ragged(V(summit.x) * 31 + k, V(summit.y)); };
 
         // 2. The terrain (castle-siege.md "What the stamper must learn"): the mound and its scarps, the wards' floors, the
-        // Horn and the Anvil, the ditch, the camp and the ring road. Each record's faces run at 79 degrees out to the ground
+        // Horn and the Anvil, the ditch, the camp and the ring road. Each record's faces drop sheer to the ground
         // the records before it left.
         const auto terrainBounds = [&](FortRecord& r, glm::vec2 lo, glm::vec2 hi, float yLo, float yHi) {
             float gLo = yLo, gHi = yHi;
@@ -364,7 +364,7 @@ namespace vortex::voxel {
             }
             return out;
         };
-        crag({{-2.5f, -2.5f}, {114.5f, -2.5f}, {114.5f, 27.0f}, {116.0f, 53.0f}, {29.0f, 53.0f}, {10.0f, 51.0f}, {9.0f, 23.0f}, {-2.5f, 23.0f}}, 0.0f,
+        crag({{-2.5f, -2.5f}, {117.5f, -2.5f}, {117.5f, 27.0f}, {117.5f, 53.0f}, {29.0f, 53.0f}, {10.0f, 51.0f}, {9.0f, 23.0f}, {-2.5f, 23.0f}}, 0.0f,
              m.basalt, m.stone, m.dirt);
         crag({{1.25f, 1.25f}, {13.0f, 1.25f}, {13.0f, 19.0f}, {1.25f, 19.0f}}, -1.0f, m.stone, m.stone, m.gravel);
         crag({{29.0f, 28.5f}, {90.0f, 28.5f}, {90.0f, 49.0f}, {70.0f, 50.0f + jitter(1)}, {50.0f, 49.5f + jitter(2)}, {29.0f, 49.0f}}, 4.0f, m.basalt,
@@ -474,7 +474,7 @@ namespace vortex::voxel {
         const float curtainX[] = {23.5f, 32.0f, 54.0f, 78.0f, 100.0f, 112.0f};
         std::array<size_t, 5> northRuns{};
         for (int k = 0; k < 5; ++k) northRuns[size_t(k)] = wall({curtainX[k], 0.0f}, {curtainX[k + 1], 0.0f}, 1.25f, kWalk, kWalk, north, 4.5f, 4.5f);
-        wall({112.0f, 0.0f}, {112.0f, 18.0f}, 1.25f, kWalk, kWalk, eastOut, 4.5f, 4.5f);
+        const size_t eastRun = wall({112.0f, 0.0f}, {112.0f, 18.0f}, 1.25f, kWalk, kWalk, eastOut, 4.5f, 4.5f);
         wall({112.0f, 18.0f}, {112.0f, 29.5f}, 1.25f, kWalk, kWalk, eastOut, 4.5f, 1.5f);
         for (const int k : {0, 1}) {
             plan.records[northRuns[size_t(k)]].trim |= FortTrim_Hoarding;   // the hoardings by the gatehouse
@@ -497,11 +497,17 @@ namespace vortex::voxel {
         // The core's walls: north over the ramp, west to the Horn, south on the cliff; the Anvil closes its east.
         wall({29.0f, 29.0f}, {84.0f, 29.0f}, 1.0f, kCoreWalk, kCoreWalk, north, 1.5f, 1.5f);
         wall({31.0f, 28.0f}, {31.0f, 47.0f}, 1.0f, kCoreWalk, kCoreWalk, west, 1.5f, 1.5f);
-        wall({31.0f, 47.0f}, {90.5f, 47.0f}, 1.0f, kCoreWalk, kCoreWalk, southOut, 1.5f, 1.5f);
+        wall({8.0f, 47.0f}, {90.5f, 47.0f}, 1.0f, kCoreWalk, kCoreWalk, southOut, 1.5f, 1.5f);
+        // The Horn's west wall: where the land stands as high as the wards (the world map's plain), it closes the outer
+        // ward's west lobe and the Horn crag from the barbican's south wall to the core's, rising from the curtain's walk.
+        wall({9.0f, 19.0f}, {9.0f, 48.0f}, 1.0f, kWalk, kCoreWalk, west, 1.5f, 1.5f);
         mark(FortPart::InnerWall);
         // The walled ramp: a wall whose walk is the way up, 4 m in 54 m along the core's north wall, its parapet on the
         // outer ward's side.
         wall({30.0f, 25.0f}, {84.5f, 25.0f}, 2.25f, 0.0f, 4.0f, north, 0.5f, 2.5f);
+        // A stair off its north side down into the outer ward by G3 (the defenders' short way to the walls and the postern).
+        fbox(78.0f, 22.5f, 79.5f, 23.25f, 3.75f, 6.5f, 0);
+        for (int k = 0; k < 15; ++k) fbox(78.0f, 22.5f - 0.25f * float(k + 1), 79.5f, 22.75f - 0.25f * float(k), -0.5f, 3.5f - 0.25f * float(k), m.ashlar);
         mark(FortPart::Ramp);
 
         // 4. Blocks: the flank towers, the gate towers, the Horn tower, the keep.
@@ -709,6 +715,12 @@ namespace vortex::voxel {
                 fbox(89.75f, z1 - 0.25f, 91.0f, z1, 8.0f, top, m.ashlar);
             }
             plan.gates.push_back({P3(85.0f, 4.0f, 23.5f), P3(85.0f, 4.0f, 26.5f), 3.5f, P3(88.5f, 8.0f, 23.5f)});
+            // The defenders' way in from the core: a stair up the passage's east side to the murder room.
+            fbox(88.5f, 26.5f, 89.5f, 30.5f, 4.0f, 10.5f, 0);
+            for (int k = 0; k < 16; ++k) {
+                const float z1 = 30.5f - 0.25f * float(k), top = 4.0f + 0.25f * float(k + 1);
+                fbox(88.5f, z1 - 0.25f, 89.5f, z1, 3.5f, top, m.ashlar);
+            }
             fbox(84.0f, 28.75f, 85.0f, 29.75f, kCoreWalk, kCoreWalk + 2.25f, 0);
         }
         mark(FortPart::Gatehouse);
@@ -873,7 +885,7 @@ namespace vortex::voxel {
                 float x0, x1;
                 FortBuilding kind;
             };
-            for (const Span s : {Span{36.75f, 49.25f, FortBuilding::Forge}, Span{58.75f, 64.75f, FortBuilding::Stables},
+            for (const Span s : {Span{43.0f, 49.25f, FortBuilding::Forge}, Span{58.75f, 64.75f, FortBuilding::Stables},
                                  Span{82.75f, 95.25f, FortBuilding::Barracks}}) {
                 FortRecord r;
                 r.shape = FortShape::LeanTo;
@@ -892,6 +904,128 @@ namespace vortex::voxel {
             }
         }
         mark(FortPart::LeanTos);
+
+        // 12. Weak spots and hidden ways (castle-siege.md "Weak spots on walls", "Room list"): the filled-in old gate, the
+        // repair patch, the drain, the shored bay over tuff, the latrine chute, the well, the undercroft and the cistern
+        // under the sanctum, the secret stair tunnel with its tuff plug, the postern.
+        const auto tunnel = [&](glm::vec2 a, glm::vec2 b, float lo, float hi, float half, float height) {
+            FortRecord r;
+            r.shape = FortShape::Tunnel;
+            r.a = P(a.x, a.y);
+            r.b = P(b.x, b.y);
+            r.lo = Y(lo);
+            r.hi = Y(hi);
+            r.half = half;
+            r.height = height;
+            const float reach = half + 0.5f;
+            float gLo = 0.0f, gHi = 0.0f;
+            groundRange(glm::min(r.a, r.b) - reach, glm::max(r.a, r.b) + reach, gLo, gHi);
+            setBounds(r, glm::min(r.a, r.b) - reach, glm::max(r.a, r.b) + reach, std::min(std::min(r.lo, r.hi), gLo) - 0.5f,
+                      std::max(r.lo, r.hi) + height + 0.5f);
+            plan.records.push_back(r);
+            return plan.records.size() - 1;
+        };
+        const auto spiral = [&](glm::vec2 c, float lo, float hi, float height) {
+            FortRecord sp;
+            sp.shape = FortShape::Spiral;
+            sp.a = P(c.x, c.y);
+            sp.lo = Y(lo);
+            sp.hi = Y(hi);
+            sp.half = 1.0f;
+            sp.height = height;
+            setBounds(sp, sp.a - 1.5f, sp.a + 1.5f, sp.lo - 0.5f, sp.hi + 2.5f);
+            plan.records.push_back(sp);
+        };
+        {
+            // f: the old gate at x 68, filled with 1.75 m of brick from the outer face in a granite arch; behind it its old
+            // passage is a niche open to the outer ward.
+            fbox(66.0f, -1.25f, 70.0f, 1.25f, -1.5f, 4.5f, m.granite);
+            fbox(66.75f, -1.25f, 69.25f, 0.5f, 0.0f, 3.5f, m.brick);
+            fbox(66.75f, 0.5f, 69.25f, 1.375f, 0.0f, 3.5f, 0);
+            // r: the repair patch in the east curtain (brick in its outer face, a gap in its parapet).
+            plan.records[eastRun].patchLo = 6.0f;
+            plan.records[eastRun].patchHi = 11.5f;
+            // g: the drain at x 104 (clear of the towers' skirts): an iron grate in a granite frame in the scarp under the curtain, a crawl down through
+            // the wall to an oak bulkhead and a room under the outer ward, a spiral up to its floor.
+            const size_t crawl = tunnel({104.0f, -2.75f}, {104.0f, 6.0f}, -1.0f, -3.75f, 0.5f, 1.0f);
+            plan.records[crawl].grateTo = 0.25f;
+            plan.records[crawl].bulkheadAt = 8.25f;
+            const size_t room = tunnel({104.0f, 6.0f}, {104.0f, 9.5f}, -3.75f, -3.75f, 2.0f, 2.5f);
+            plan.records[room].caps = 3;
+            spiral({104.0f, 7.75f}, -3.75f, 0.0f, 2.5f);
+            plan.culvert = true;
+            plan.culvertMouth = P(104.0f, -2.5f);
+            plan.culvertFloor = Y(-1.0f);
+            plan.culvertExit = P(104.0f, 7.75f);
+            plan.culvertExitHeight = Y(0.0f);
+            // m: the shored bay (x 39-41): a straight joint either side through the whole wall and its hoarding,
+            // a cellar under it in the tuff band (y -7 to -2) that reaches out to the scarp's face, the bay standing on 2
+            // wood props. Cutting both lets it fall (castle-siege.md R4).
+            fbox(36.0f, -8.0f, 46.0f, 1.5f, -7.0f, -2.0f, m.tuff);
+            fbox(39.0f, -2.5f, 41.0f, 1.5f, -4.0f, -0.5f, 0);
+            for (const float x : {38.875f, 41.0f}) fbox(x, -3.25f, x + 0.125f, 1.5f, -0.5f, 12.0f, 0);
+            fbox(39.0f, -2.5f, 41.0f, -2.25f, -0.5f, 0.0f, 0);
+            fbox(39.0f, 1.25f, 41.0f, 1.5f, -0.5f, 0.0f, 0);
+            for (const float x : {39.5f, 40.5f}) fbox(x - 0.1875f, -0.1875f, x + 0.1875f, 0.1875f, -4.0f, -0.5f, m.wood);
+            plan.shoredBay = P3(40.0f, -1.0f, 0.0f);   // the props' tops: a blast there floods the whole bay (12 m up)
+            // l: the latrine chute: a plank seat in the core's alley over a 1 m shaft down through the south wall's
+            // foundation, out through the rock to the cliff.
+            fbox(59.5f, 45.5f, 60.5f, 46.5f, -4.0f, 3.75f, 0);
+            fbox(59.5f, 46.5f, 60.5f, 60.0f, -4.0f, -3.0f, 0);
+            fbox(59.25f, 45.25f, 60.75f, 46.75f, 3.75f, 4.0f, m.planks);
+            plan.chuteSeat = P3(60.0f, 3.75f, 46.0f);
+            // w: the well: a ring 0.9 m high and a round shaft of 1.5 m down to -24 m, water in its last 2 m.
+            fbox(48.75f, 38.75f, 51.25f, 41.25f, 3.0f, 4.9f, m.ashlar);
+            for (const float y0 : {-24.0f}) {
+                fbox(49.25f, 39.5f, 50.75f, 40.5f, y0, 4.9f, 0);
+                fbox(49.5f, 39.25f, 50.5f, 40.75f, y0, 4.9f, 0);
+                fbox(49.25f, 39.5f, 50.75f, 40.5f, y0, y0 + 2.0f, m.water);
+                fbox(49.5f, 39.25f, 50.5f, 40.75f, y0, y0 + 2.0f, m.water);
+            }
+            // The undercroft (6 x 4 m) and the cistern (3.5 x 3 m with a pool) under the sanctum, a spiral down from the
+            // sanctum; the tunnel leaves the cistern by its south wall (the hidden door's place).
+            fbox(96.5f, 43.0f, 102.5f, 47.0f, 7.0f, 10.5f, 0);
+            fbox(102.5f, 43.0f, 106.0f, 46.5f, 7.0f, 10.0f, 0);
+            fbox(104.5f, 43.0f, 106.0f, 44.5f, 6.5f, 7.0f, 0);
+            fbox(104.5f, 43.0f, 106.0f, 44.5f, 6.5f, 6.875f, m.water);
+            spiral({98.5f, 45.0f}, 7.0f, 12.0f, 3.5f);
+            // The secret stair tunnel: 1 m wide and 2.25 m high, south out of the keep, west under the Anvil's south rim,
+            // south through the mound to the foot of its face, where a tuff plug closes it.
+            const float foot = std::clamp(natural(P(92.0f, 60.0f)) - H0, -16.0f, -2.0f);
+            const float mouthZ = 53.0f + (0.0f - foot) / kFortRockFace + 0.5f;
+            // 3 sloping legs, then 1.75 m level to the mouth (the plug stands on a level floor).
+            const std::array<glm::vec2, 4> legs = {glm::vec2(105.0f, 46.5f), glm::vec2(105.0f, 50.5f), glm::vec2(92.0f, 50.5f), glm::vec2(92.0f, mouthZ - 1.75f)};
+            float total = 0.0f;
+            for (int k = 0; k < 3; ++k) total += Length(legs[size_t(k + 1)] - legs[size_t(k)]);
+            float run = 0.0f;
+            for (int k = 0; k < 3; ++k) {
+                const float len = Length(legs[size_t(k + 1)] - legs[size_t(k)]);
+                const float f0 = 7.0f + (foot - 7.0f) * run / total, f1 = 7.0f + (foot - 7.0f) * (run + len) / total;
+                tunnel(legs[size_t(k)], legs[size_t(k + 1)], f0, f1, 0.5f, 2.25f);
+                run += len;
+                if (k > 0) fbox(legs[size_t(k)].x - 0.5f, legs[size_t(k)].y - 0.5f, legs[size_t(k)].x + 0.5f, legs[size_t(k)].y + 0.5f, f0, f0 + 2.0f, 0);   // the turn
+            }
+            tunnel(legs[3], {92.0f, mouthZ}, foot, foot, 0.5f, 2.25f);
+            fbox(91.5f, mouthZ - 1.5f, 92.5f, mouthZ, foot, foot + 2.25f, m.tuff);
+            // The cleft (castle-siege.md "Attacker routes (unopposed times for 1 player, (e); the simulation measures them)"): a ledge before the plug, then steps of 0.25 m cut up
+            // and out to the land.
+            fbox(91.25f, mouthZ, 92.75f, mouthZ + 1.0f, foot - 1.0f, foot, m.basalt);
+            fbox(91.25f, mouthZ, 92.75f, mouthZ + 1.0f, foot, foot + 30.0f, 0);
+            float cleftZ = mouthZ + 1.0f, cleftY = foot;
+            for (int k = 0; k < 96 && cleftY < ground(P(92.0f, cleftZ + 0.125f)) - H0; ++k, cleftZ += 0.25f) {
+                cleftY += 0.25f;
+                fbox(91.25f, cleftZ, 92.75f, cleftZ + 0.25f, cleftY - 1.0f, cleftY, m.basalt);
+                fbox(91.25f, cleftZ, 92.75f, cleftZ + 0.25f, cleftY, cleftY + 30.0f, 0);
+            }
+            plan.tunnelMouth = P3(92.0f, foot, mouthZ);
+            plan.cleftTop = P3(92.0f, cleftY, cleftZ + 0.5f);
+            plan.walkTargets.push_back(P3(98.5f, 7.0f + (foot - 7.0f) * 10.5f / total, 50.5f));
+            plan.walkTargets.push_back(P3(99.0f, 7.0f, 44.0f));
+            plan.walkTargets.push_back(P3(104.0f, -3.75f, 8.75f));
+            // P: the postern, a door 1 x 2 m through the east curtain under T6 onto the scarp's top.
+            fbox(110.75f, 23.5f, 113.25f, 24.5f, 0.0f, 2.25f, 0);
+        }
+        mark(FortPart::WeakSpots);
 
         // 12. Lights and props (fortress.md "Movable props"; castle-siege.md "Interactions"): torches on iron brackets in
         // the gate passages, braziers in the murder room, the hall's torches; crates, barrels, beams and planks where the
@@ -967,9 +1101,60 @@ namespace vortex::voxel {
         plan.arrive = P3(-12.0f, -1.0f, 12.0f);
         plan.walkFrom = plan.defenderSpawn;
         for (const glm::vec3 t : {glm::vec3(kKeepX, 12.0f, kKeepZ), glm::vec3(60.0f, 0.0f, 12.0f), glm::vec3(6.0f, -1.0f, 5.0f), glm::vec3(-12.0f, -1.0f, 12.0f),
-                                  glm::vec3(campX, campLevel, 74.0f), glm::vec3(19.0f, 5.0f, 4.0f), glm::vec3(19.0f, 8.8f, 4.0f), glm::vec3(50.0f, 4.0f, 40.0f),
+                                  glm::vec3(campX, campLevel, 74.0f), glm::vec3(19.0f, 5.0f, 4.0f), glm::vec3(19.0f, 8.8f, 4.0f), glm::vec3(45.0f, 4.0f, 36.0f),
                                   glm::vec3(87.0f, 12.8f, 25.0f), glm::vec3(21.0f, 13.0f, 39.5f), glm::vec3(90.0f, 12.0f, 44.5f), glm::vec3(88.0f, 8.0f, 27.0f)})
             plan.walkTargets.push_back(P3(t.x, t.y, t.z));
+        // 13. The siege checks' data (castle-siege.md "Static checks first (the structure bench)"): what shuts, the wards,
+        // the attacker routes the bench can walk (R1 the gates, R2 the old gate, R3 the climb, R4 the mine, R5 the tunnel;
+        // R6's chute needs the Updraft, no walk) and the defence points.
+        {
+            const auto wbox = [&](float x0, float z0, float x1, float z1, float y0, float y1) {
+                const glm::vec3 a = P3(x0, y0, z0), b = P3(x1, y1, z1);
+                return FortBox{glm::min(a, b), glm::max(a, b)};
+            };
+            // A spell stair (Rising Spire's) down and out from (x, z) at height y along (dx, dz), 1 step of 0.25 m a 0.25 m.
+            const auto stair = [&](float x, float z, float y, float dx, float dz, float half) {
+                std::vector<FortBox> out;
+                for (int k = 0; k < 48; ++k) {
+                    const float a = 0.25f * float(k), b = 0.25f * float(k + 1);
+                    const float x0 = x + dx * a - std::abs(dz) * half, x1 = x + dx * b + std::abs(dz) * half;
+                    const float z0 = z + dz * a - std::abs(dx) * half, z1 = z + dz * b + std::abs(dx) * half;
+                    out.push_back(wbox(std::min(x0, x1), std::min(z0, z1), std::max(x0, x1), std::max(z0, z1), y - b - 40.0f, y - a));
+                }
+                return out;
+            };
+            plan.closed = {wbox(-1.25f, 10.0f, 1.25f, 14.0f, -1.0f, 3.0f), wbox(14.75f, 2.75f, 15.25f, 7.25f, 0.0f, 4.5f),
+                           wbox(20.75f, 2.75f, 21.25f, 7.25f, 0.0f, 4.5f), wbox(84.75f, 23.25f, 85.25f, 26.75f, 4.0f, 7.5f),
+                           wbox(110.75f, 23.5f, 113.25f, 24.5f, 0.0f, 2.25f)};
+            const glm::vec3 sanctum = P3(kKeepX, 12.0f, kKeepZ), ward = P3(60.0f, 0.0f, 12.0f);
+            plan.wards = {ward, P3(6.0f, -1.0f, 5.0f), P3(45.0f, 4.0f, 36.0f), sanctum};
+            plan.routes.push_back({"R1 gates", {}, {}, plan.camp, sanctum});
+            plan.routes.push_back({"R2 old gate", {wbox(66.75f, -1.25f, 69.25f, 0.5f, 0.0f, 3.5f)}, stair(68.0f, -1.25f, 0.0f, 0.0f, -1.0f, 1.25f),
+                                   P3(68.0f, -3.0f, -4.25f), ward});
+            {
+                // The climb starts on its stair 4 m out over the scarp's top (a spire's stair from the land below).
+                const int k = 16;
+                plan.routes.push_back({"R3 climb", {}, stair(113.25f, 9.0f, kWalk, 1.0f, 0.0f, 0.75f), P3(113.375f + 0.25f * float(k), kWalk - 0.25f * float(k), 9.0f),
+                                       P3(100.0f, 0.0f, 12.0f)});
+            }
+            {
+                std::vector<FortBox> ramp;
+                for (int k = 0; k < 16; ++k) ramp.push_back(wbox(39.0f, 1.5f + 0.25f * float(k), 41.0f, 1.75f + 0.25f * float(k), -4.5f, -4.0f + 0.25f * float(k + 1)));
+                plan.routes.push_back({"R4 mine", {wbox(39.25f, -9.0f, 40.75f, -2.5f, -4.0f, -1.75f), wbox(39.0f, -2.5f, 41.0f, 1.5f, -4.0f, 12.0f), wbox(39.0f, 1.5f, 41.0f, 5.75f, -4.0f, 3.0f)}, ramp,
+                                       P3(40.0f, -4.0f, -6.0f), P3(40.0f, 0.0f, 8.0f)});
+            }
+            {
+                const glm::vec3 mouth = plan.tunnelMouth;
+                const glm::vec2 o = glm::vec2(mouth.x, mouth.z) - plan.frameOrigin;
+                const float mz = Dot(o, S), foot = mouth.y - H0;
+                plan.routes.push_back({"R5 tunnel", {wbox(91.5f, mz - 1.5f, 92.5f, mz, foot, foot + 2.25f)}, {}, plan.cleftTop, sanctum});
+            }
+            // The times of "Defender routes"; G2's winch room (12 s there), the barbican's walk (10 s) and the postern (8 s) take
+            // this layout's walk: the core reaches the barbican over the Horn walkway, the outer ward by G3's ramp.
+            plan.defences = {{"G2's winch room", P3(19.0f, kWalk, 4.0f), 16.0f}, {"the barbican's walk", P3(7.0f, kWalk, 0.25f), 17.0f},
+                             {"G3's murder room", P3(88.5f, 8.0f, 24.0f), 5.0f}, {"the north walk at T2", P3(60.0f, kWalk, 0.25f), 13.0f},
+                             {"the postern", P3(110.0f, 0.0f, 24.0f), 10.0f}, {"the sanctum", sanctum, 9.0f}};
+        }
         return plan;
     }
 

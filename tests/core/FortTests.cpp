@@ -222,10 +222,8 @@ TEST(Fort, CragAndScarpFacesAreBasaltTooSteepToWalkUp) {
         }
     }
     EXPECT_GT(faces, 20);
-    // The mound's north scarp between T2 and T3: basalt at the face.
-    const glm::vec3 face = FortFramePoint(w.plan, glm::vec3(65.0f, 0.0f, -3.0f));
-    const float g = Designed(w, glm::vec2(face.x, face.z));
-    if (g < face.y - 1.0f) EXPECT_EQ(voxels.At(glm::vec3(face.x, g - 0.3f, face.z)), w.land.materials.basalt) << "the scarp";
+    // The mound's rim between T2 and T3 (1 m in from its sheer face), under its cover: basalt.
+    EXPECT_EQ(voxels.Plan(65.0f, -0.5f, -2.25f), w.land.materials.basalt) << "the scarp's rim";
 }
 
 TEST(Fort, TheRingRoadClimbsAtMostOneInNineToTheDrawbridge) {
@@ -297,7 +295,7 @@ TEST(Fort, TheWallWalksAreLevelPerWardAndTheRampClimbsOneInThirteen) {
             EXPECT_NEAR(r.hi, w.plan.base + 8.8f, 1.0e-3f);
             ++curtain;
         } else if (r.part == FortPart::InnerWall) {
-            EXPECT_NEAR(r.lo, w.plan.base + 12.8f, 1.0e-3f);
+            EXPECT_NEAR(r.hi, w.plan.base + 12.8f, 1.0e-3f);   // the Horn's west wall rises to it from the curtain's walk
             ++core;
         } else if (r.part == FortPart::Ramp) {
             EXPECT_NEAR(r.lo, w.plan.base, 1.0e-3f);
@@ -308,7 +306,7 @@ TEST(Fort, TheWallWalksAreLevelPerWardAndTheRampClimbsOneInThirteen) {
         }
     }
     EXPECT_GE(curtain, 13);
-    EXPECT_EQ(core, 3);
+    EXPECT_EQ(core, 4);
     EXPECT_EQ(ramps, 1);
 }
 
@@ -638,4 +636,50 @@ TEST(Fort, TheRockStairClimbsTheAnvilBesideTheTimberStair) {
             for (float h = 0.125f; h < 2.0f; h += 0.25f) EXPECT_EQ(voxels.Plan(90.0f, top + h, z), 0) << "headroom over step " << k;
     }
     EXPECT_EQ(voxels.Plan(90.0f, 11.875f, 39.0f), w.land.materials.planks) << "the landing bridges the stair";
+}
+
+TEST(Fort, TheWeakSpotsAreWhereTheDesignPutsThem) {
+    // castle-siege.md "Weak spots on walls": the filled-in gate is brick in a granite arch with a niche behind; the repair
+    // patch is brick in the east curtain's face; the latrine chute drops from its plank seat; the well reaches water; the
+    // shored bay stands on 2 props over a cellar in tuff.
+    const FortWorld& w = FortSetup();
+    const WorldMaterials& m = w.land.materials;
+    CachedVoxels voxels{w, {}};
+    EXPECT_EQ(voxels.Plan(68.0f, 1.5f, -1.0f), m.brick) << "the old gate's infill";
+    EXPECT_EQ(voxels.Plan(68.0f, 1.5f, 1.0f), 0) << "its old passage, a niche";
+    EXPECT_EQ(voxels.Plan(66.25f, 1.5f, 0.0f), m.granite) << "its arch";
+    int patch = 0;
+    for (const FortRecord& r : w.plan.records) patch += r.shape == FortShape::Wall && r.patchHi > r.patchLo ? 1 : 0;
+    EXPECT_EQ(patch, 1) << "the repair patch";
+    EXPECT_EQ(voxels.Plan(60.0f, 3.875f, 46.0f), m.planks) << "the chute's seat";
+    for (float y = -3.5f; y < 3.5f; y += 1.0f) EXPECT_EQ(voxels.Plan(60.0f, y, 46.0f), 0) << "the chute at " << y;
+    EXPECT_EQ(voxels.Plan(50.0f, -23.0f, 40.0f), m.water) << "the well's water";
+    EXPECT_EQ(voxels.Plan(50.0f, -10.0f, 40.0f), 0) << "its shaft";
+    EXPECT_EQ(voxels.Plan(39.5f, -2.0f, 0.0f), m.wood) << "a prop";
+    EXPECT_EQ(voxels.Plan(40.0f, -2.0f, 1.0f), 0) << "the cellar";
+    EXPECT_EQ(voxels.Plan(38.9375f, 5.0f, 0.0f), 0) << "the bay's straight joint";
+}
+
+TEST(Fort, TheSecretTunnelLeadsFromTheCisternToItsTuffPlug) {
+    // castle-siege.md "Room list": from the cistern under the sanctum, 1 m wide and 2 m high, down to a tuff plug at the
+    // foot of the mound's face.
+    const FortWorld& w = FortSetup();
+    CachedVoxels voxels{w, {}};
+    std::vector<const FortRecord*> legs;
+    for (const FortRecord& r : w.plan.records)
+        if (r.shape == FortShape::Tunnel && r.part == FortPart::WeakSpots && r.height == 2.25f) legs.push_back(&r);
+    ASSERT_EQ(legs.size(), 4u) << "3 sloping legs and the level one to the plug";
+    for (const FortRecord* r : legs) {
+        const float len = glm::length(r->b - r->a);
+        const glm::vec2 d = (r->b - r->a) / len;
+        const float end = r == legs.back() ? len - 1.75f : len - 0.5f;   // the last leg ends in its plug
+        for (float t = 0.5f; t < end; t += 0.5f) {
+            const glm::vec2 p = r->a + d * t;
+            const float floor = r->lo + (r->hi - r->lo) * t / len;
+            for (const float h : {0.2f, 1.0f, 1.8f}) EXPECT_EQ(voxels.At(glm::vec3(p.x, floor + h, p.y)), 0) << "the tunnel at " << t << " m, " << h << " m up";
+        }
+    }
+    const glm::vec3 mouth = w.plan.tunnelMouth;
+    const glm::vec3 inside = mouth - glm::vec3(w.plan.south.x, 0.0f, w.plan.south.y) * 0.75f;
+    EXPECT_EQ(voxels.At(inside + glm::vec3(0.0f, 1.0f, 0.0f)), w.land.materials.tuff) << "the plug";
 }

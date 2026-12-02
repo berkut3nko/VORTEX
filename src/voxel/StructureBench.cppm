@@ -90,8 +90,13 @@ export namespace vortex::voxel {
     std::string BenchKindName(LandStructureKind kind);
 
     /// @brief The automatic checks, in report order.
-    enum class BenchCheck : uint8_t { Floating = 0, Seam = 1, Buried = 2, Unsupported = 3, Step = 4, Misaligned = 5, Reach = 6 };
-    inline constexpr int kBenchChecks = 7;
+    enum class BenchCheck : uint8_t {
+        Floating = 0, Seam = 1, Buried = 2, Unsupported = 3, Step = 4, Misaligned = 5, Reach = 6,
+        Sealed = 7,     ///< a plan's ward reached from its camp with every gate and door shut (castle-siege.md "Static checks first (the structure bench)")
+        Route = 8,      ///< an attacker route of the plan that does not open
+        Interior = 9,   ///< a defence point out of its time's reach from walkFrom
+    };
+    inline constexpr int kBenchChecks = 10;
 
     /// @brief The check's name in the report line ("floating", "seams", "buried", "unsupported", "steps", "misaligned",
     /// "unreachable").

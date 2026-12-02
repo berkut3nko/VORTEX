@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | `[castle-1]` and `[castle-2]` built (2026-12-01 and -02, not reviewed): "The site as built", "The gate sequence as built". `[castle-3]`-`[castle-8]` designed. |
+| Status | `[castle-1]`-`[castle-3]` built (2026-12-01 and -02, not reviewed): "The site as built", "The gate sequence as built", "Weak spots and hidden ways as built". `[castle-4]`-`[castle-8]` designed. |
 | Decided | The owner, 2026-12-01: "castle redesign required cause medival castles always designed to tighten siedge process and infastructure looks almost as maze, with tunnel or secret route for escape, research Trosky castle as example, simultaneously plan event in this castle, first player group go inside, closes gates and start defending, design siedge simulation, routes for attakers and defenders"; and the same day: "fill castle with a lot of interactions, gates, doors, crates, ropes, weak spots on walls". Us, 2026-12-01 (the owner may veto): "Decision" items 1-16 and the answers in "Open questions". |
-| Next | `[castle-3]` (weak spots and hidden ways); the order is in "Stages". |
+| Next | `[castle-4]` (the siege simulation) and `[castle-5]` (interactions); the order is in "Stages". |
 | Open | "Open questions" 1-10, each with the answer we took. |
 | History | - |
 | Marks | (e) is an estimate; a stage replaces it with a measurement. 1 voxel = 0.125 m. Heights are metres over the outer ward's floor. Code read at engine `bc40b94` (protocol 20, `sim::kPlayerRuleRevision` 6). |
@@ -552,9 +552,8 @@ is gone (fortress.md keeps the wall anatomy, the towers, the roofs and the matri
   turn 2 (the castle runs east from the summit, down onto the plain), the outer ward at 20.7 m, the keep at (-188, -156).
 - **Terrain records.** `FortShape::Crag` (an outline cut or filled to a level top) makes the mound with its scarps,
   the barbican's floor (-1 m), the core (+4), the Horn (+10, 12 corners from the site's hash), the Anvil (+12, 10
-  corners), the ditch (-6) and the camp's pad. `FortShape::Road` makes the ring road. Each face stands at 79 degrees
-  (`voxel::kFortRockFace`, 5 m up per metre): at 70 degrees a face rises 0.34 m per voxel column, under the
-  character's step, and players and the bench's walk would climb it. StampFort chains the records: each record stands
+  corners), the ditch (-6) and the camp's pad. `FortShape::Road` makes the ring road. Each face is sheer
+  (`voxel::kFortRockFace`; "Weak spots and hidden ways as built" says why). StampFort chains the records: each record stands
   on the ground the terrain records before it left (`voxel::ShapeFortGround`, `voxel::FortGroundAt`); `FortRows`
   counts only the rows a terrain record cuts or fills in a chunk.
 - **The road.** It follows the land, rises or falls at most 1 in 9 and ends level with the drawbridge. It starts at the
@@ -578,7 +577,7 @@ is gone (fortress.md keeps the wall anatomy, the towers, the roofs and the matri
   castle's middle cost 150 us each against 71 us without it (9 619 against 8 097 chunks in 32 x 32 columns): 2.1 times
   a land chunk, over the design's 2 times. The cause: every chunk of a castle column first shapes its ground through
   all the terrain records over it (the mound, the crags and the road's 30 segments, each column against each), and
-  the 79-degree faces make dense chunks down to the land. The offline game's store holds 5 009 (the gate), 6 117 (the
+  the rock faces made dense chunks down to the land (measured with the faces of 79 degrees, before they turned sheer). The offline game's store holds 5 009 (the gate), 6 117 (the
   top view) and 6 477 (the road) of 12 288 slots; the same top view without the castle holds 4 680. The bench's fort
   run takes 2.3 s with 0 defects in every check (the reach check from D1 to 10 floors: the sanctum, the wards, the
   murder and winch rooms, G3's room, the Horn tower, the road's end and the camp).
@@ -604,13 +603,53 @@ check could walk them).
 - **Not built here:** the double leaves of G1 and G2, G3's door and the bars ("Interactions"); the drawbridge and the
   Great Winch (`[mech-3]`).
 
+## Weak spots and hidden ways as built
+
+`[castle-3]` (2026-12-02), on top of "The gate sequence as built". Plan positions as in "Plan (top view)".
+
+- **f, the filled-in old gate** (x 68): 1.75 m of brick from the curtain's outer face in a granite arch; behind it the
+  old passage is a niche open to the outer ward.
+- **r, the repair patch** (the east curtain, z 6-11.5): brick in the outer face and a gap in the parapet. No scaffold
+  yet (fortress.md H1's record exists; R3 climbs with Rising Spire's stairs).
+- **g, the drain** (x 104; its room lies 6 m inside the curtain, clear of the towers' skirts): an iron grate in a granite frame in the scarp
+  under the curtain, a crawl down to an oak bulkhead and a room under the outer ward, a spiral up to its floor.
+- **m, the shored bay** (x 39-41, 2 m wide, not 3: a 3 m bay of the 8.8 m curtain weighs over 45 000 voxels): straight
+  joints either side through the whole wall and its hoarding, a cellar under it in a tuff band (-7 to -2 m) that
+  reaches out to the scarp's face, the bay on 2 wood props. A basic blast at the props' tops frees it as one piece
+  under 45 000 voxels (`Hollowkeep.CuttingTheShoredBaysPropsDropsTheBay`). The forge lean-to moved to x 43-49 to keep
+  clear of it. No listening gallery yet.
+- **l, the latrine chute** (x 60): a plank seat in the alley behind the hall over a 1 m shaft down to -4 m, out through
+  the rock to the cliff.
+- **The well** (x 50, z 40): a ring 0.9 m high and a 1.5 m shaft to -24 m, water in its last 2 m.
+- **The undercroft and the cistern** under the sanctum (7-10.5 m), a spiral down from the sanctum, a pool.
+- **The secret tunnel**: 1 m wide and 2.25 m high (2 m in the design: the walk needs 2 m of head room on its slope),
+  south out of the cistern, west under the Anvil's south rim, south through the mound, its last 1.75 m level; a tuff
+  plug of 1.5 m closes it. The cleft before it is a ledge and steps of 0.25 m cut up to the land (on the world map the
+  land south of the castle stands over the outer ward).
+- **P, the postern** (the east curtain at z 24): a door 1 x 2 m onto the scarp's top.
+- **Hoardings**: on the curtain by G2 and on the barbican's north wall since "The site as built".
+- **Sheer rock faces.** The siege checks found walks up the 79-degree faces of `[castle-1]`: along an edge askew to the
+  grid each voxel column rises less than a step. Every terrain record's face is now sheer (`voxel::kFortRockFace`), and
+  the Horn's west wall (x 9, from the barbican's south wall to the core's, the core's south wall now from x 8) closes the
+  south-west, where the world map's plain stands as high as the wards.
+- **The siege checks** (land.md "Structure bench"; "Static checks first (the structure bench)"): `FortPlan::closed`,
+  `wards`, `routes` and `defences` feed 3 new bench checks, `unsealed`, `blocked routes` and `slow defences`
+  (`BenchCheck::Sealed`, `Route`, `Interior`), each with a planted fault in
+  `Bench.TheSiegeChecksFireOnAnOpenGateABlockedRouteAndAFarDefence`. With G1's passage, the portcullis grooves and the
+  postern shut, no walk from the camp reaches a ward; routes R1 (the gates), R2 (the old gate with spell stairs), R3
+  (the climb at the repair patch), R4 (the mine with the bay fallen) and R5 (the tunnel with its plug broken) each reach
+  their goal; R6 (the chute) needs Updraft and is not walked. The defence points take "Defender routes"' times except
+  G2's winch room (16 s, not 12), the barbican's walk (17 s, not 10) and the postern (10 s, not 8): the core reaches the
+  barbican over the Horn walkway and the outer ward by a stair off the ramp by G3. A stair up G3's passage gives the
+  core its way into G3's murder room.
+
 ## Stages
 
 | ID | Stage | Depends on | Contracts | Est. | Acceptance | State | Commits (engine / game) | History |
 |---|---|---|---|---|---|---|---|---|
 | `[castle-1]` | The twin-crag site: Crag, Scarp and Road records, `basalt` and `tuff`, the ward walls on their polygons, towers by the 30 m rule, the Horn tower, the keep on the Anvil (the sanctum's box from the plan) | - | `kFortGoldenHash`, `MaterialTableHash` (`buildHash`); no protocol | 5-6 days | `Fort.GoldenHash` updated; bench `quick` with no new defect (Hollowkeep's baseline re-recorded with the reason); `Siege.*` pass with the new sanctum; `store a/b` in the keep and the chunk cost measured; screenshots of the approach and the core | Built, not reviewed: "The site as built"; bench 0 defects, `Siege.*` pass | `9a6eeb6`, `2e5d741` / `264fd8a`, `ccd5399` | - |
-| `[castle-2]` | The gate sequence: barbican court and spur wall, G2 with 2 portcullis slots and 5 murder holes, G3's dog-leg, the walled ramp, the keep's timber stair and rock stair, the Horn walkway | `[castle-1]` | `kFortGoldenHash` | 4-5 days | bench `quick` clean; the stairs and the walkway pass the bench's `steps` check; the walkway releases within limits | Built, not reviewed: "The gate sequence as built"; bench 0 defects | - | - |
-| `[castle-3]` | Weak spots and hidden ways: the filled-in gate, the shored bay over tuff, the chute, the drain, the repair patch, the well, the cistern, the stair tunnel with its plug; `FortPlan` route data (routes, defence points, ward boxes, mine zones); the bench's `sealed`, `route` and `interior` checks | `[castle-2]` | `kFortGoldenHash` | 5-6 days | each neck releases its part within 45 000 voxels; `sealed`, `route`, `interior` pass with planted faults in their unit tests | Designed | - | - |
+| `[castle-2]` | The gate sequence: barbican court and spur wall, G2 with 2 portcullis slots and 5 murder holes, G3's dog-leg, the walled ramp, the keep's timber stair and rock stair, the Horn walkway | `[castle-1]` | `kFortGoldenHash` | 4-5 days | bench `quick` clean; the stairs and the walkway pass the bench's `steps` check; the walkway releases within limits | Built, not reviewed: "The gate sequence as built"; bench 0 defects | `5c1bdba` / `db61a8c` | - |
+| `[castle-3]` | Weak spots and hidden ways: the filled-in gate, the shored bay over tuff, the chute, the drain, the repair patch, the well, the cistern, the stair tunnel with its plug; `FortPlan` route data (routes, defence points, ward boxes, mine zones); the bench's `sealed`, `route` and `interior` checks | `[castle-2]` | `kFortGoldenHash` | 5-6 days | each neck releases its part within 45 000 voxels; `sealed`, `route`, `interior` pass with planted faults in their unit tests | Built, not reviewed: "Weak spots and hidden ways as built"; bench 0 defects in every check | - | - |
 | `[castle-4]` | The siege simulation: `sim::FindWalkPath`, the route and defend pilots, `--siege-sim`, the log lines, gate G29, the first tuning pass | `[castle-3]` | none | 6-8 days | G29 passes; the first matrix recorded in ROADMAP | Designed | - | - |
 | `[castle-5]` | Interactions on today's mechanisms: every door, portcullis and lever placed; bars; the hidden door; cauldrons; props (cap 48) and stone baskets; the bell, the well, torches | `[castle-4]`, `[mech-1]` | none on the wire; the bar rule in `sim::ApplyUse` | 5-6 days | the caps test (44 mechanisms, 48 props, 14 lights); the bell and well rules in sim tests; a G29 run with the defend bots using cauldrons and bars; the `Join:` bytes recorded | Designed | - | - |
 | `[castle-6]` | The event: the held castle box in `Open` (casts refused) and for attackers in `Muster`, the claim, `Muster`, sides from parties, tickets and respawn delays, D1 / D2, the abandoned rule, escaped defenders, `Broken`, the HUD lines (claim, muster, tickets, the bell's marks, the mine warning) | `[castle-5]`, `[world-4]` | protocol 22 (`RoundPhase` `Muster` 4, `RoundEnd` `Broken` 6, `RoundUpdate` + tickets per side) | 6-8 days | `CastleEvent.*` sim tests (claim contested, intruders moved, tickets, respawn delays, abandoned hold); G29's opposed runs end by each win kind once in the matrix; the owner's windowed check with friends | Designed | - | - |

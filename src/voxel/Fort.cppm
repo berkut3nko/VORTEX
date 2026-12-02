@@ -32,17 +32,18 @@ export namespace vortex::voxel {
         Scaffold = 9, ///< construction scaffolding along a face from a to b, standing out along `out`, decks every 2.5 m from `lo` up to `hi`; `height` the rise of a flight from the ground to `lo` (0: the lowest deck stands on the ground, solid under it; < 0: no flight from the ground)
         Beam = 10,    ///< an oriented box of `id` (0: air) from a to b, `half` either side, from `lo` to `hi`, rising `height` from a to b
         /// Terrain (castle-siege.md "What the stamper must learn"): a rock outline (`points`, x and z) cut or filled to a
-        /// level top `hi`, its faces at 79 degrees (kFortRockFace) out to where they meet the ground; `id` the faces and
+        /// level top `hi`, its faces sheer (kFortRockFace) out to where they meet the ground; `id` the faces and
         /// the rim, `fill` the inside, `cover` the top's 0.25 m (0: `id`). A crag, a scarp, a ward's floor, the ditch.
         Crag = 11,
         /// Terrain: a bed `half` either side of the line `points` (x, z, height), cut or filled to the line's height with
-        /// faces of 79 degrees; `cover` its top, `fill` the rest, `id` a kerb 0.5 m high on its edge where it stands on fill.
+        /// sheer faces; `cover` its top, `fill` the rest, `id` a kerb 0.5 m high on its edge where it stands on fill.
         Road = 12,
     };
 
-    /// @brief A rock face of the terrain records: metres up per metre out (79 degrees). At 70 degrees a face rises 0.34 m
-    /// per voxel column, under the character's step of 0.35 m: a player would walk up it.
-    inline constexpr float kFortRockFace = 5.0f;
+    /// @brief A rock face of the terrain records: metres up per metre out, so steep that a face is a cliff. A sloped face is a
+    /// stair for anyone who walks along it: where its edge runs a little askew to the grid, each voxel column rises less
+    /// than the character's step of 0.35 m (the structure bench's siege checks found such walks up 70- and 83-degree faces).
+    inline constexpr float kFortRockFace = 1000.0f;
 
     /// @brief The kinds of LeanTo records (fortress.md "Lean-to buildings").
     enum class FortBuilding : uint8_t { Stables = 0, Forge = 1, Barracks = 2, Kitchen = 3, Granary = 4, Workshop = 5 };
@@ -168,6 +169,26 @@ export namespace vortex::voxel {
         glm::vec3 lever{0.0f};
     };
 
+    /// @brief An axis-aligned box of world metres that a structure bench check makes air or solid.
+    struct FortBox {
+        glm::vec3 min{0.0f}, max{0.0f};
+    };
+
+    /// @brief An attacker route (castle-siege.md "Attacker routes") as the bench walks it: its breaches made air, its
+    /// build steps (spell stairs, a bridge) made solid, a walk from `from` that must reach `to`. Not in FortPlanHash.
+    struct FortRoute {
+        const char* name = "";
+        std::vector<FortBox> open, build;
+        glm::vec3 from{0.0f}, to{0.0f};
+    };
+
+    /// @brief A defence point a defender must reach from D1 within `seconds` (castle-siege.md "Defender routes").
+    struct FortDefence {
+        const char* name = "";
+        glm::vec3 at{0.0f};
+        float seconds = 0.0f;
+    };
+
     /// @brief The castle's plan: its records in stamp order and what the template needs (the gate, the keep).
     struct FortPlan {
         bool placed = false;
@@ -201,6 +222,16 @@ export namespace vortex::voxel {
         glm::vec3 arrive{0.0f};              ///< the road's end before the drawbridge
         glm::vec3 guardLever{0.0f};          ///< the guardroom's floor where the portcullis lever stands (its middle)
         std::vector<FortGate> gates;         ///< G2's outer and inner portcullis, G3's (castle-siege.md "Gates and doors")
+        glm::vec3 shoredBay{0.0f};           ///< the shored bay's cellar between its 2 props (castle-siege.md "Weak spots on walls" m)
+        glm::vec3 chuteSeat{0.0f};           ///< the latrine chute's seat
+        glm::vec3 tunnelMouth{0.0f};         ///< the secret tunnel's floor at its tuff plug
+        glm::vec3 cleftTop{0.0f};            ///< the top of the steps cut from the tunnel's mouth up to the land
+        /// The siege checks (castle-siege.md "Static checks first (the structure bench)"): with `closed` made solid (the gates, doors and
+        /// grates shut) no walk from the camp reaches a point of `wards`; each route opens; each defence point is near.
+        std::vector<FortBox> closed;
+        std::vector<glm::vec3> wards;
+        std::vector<FortRoute> routes;
+        std::vector<FortDefence> defences;
         std::vector<FortLight> lights;       ///< torches, braziers and hearths
         std::vector<FortPropSpot> props;     ///< the movable props, at most 48
         std::vector<FortOpening> openings;   ///< doors the plan names (the wayside structures'; the bench adds the blocks')
