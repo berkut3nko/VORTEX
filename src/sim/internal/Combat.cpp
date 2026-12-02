@@ -291,6 +291,8 @@ namespace vortex::sim {
             case RoundPhase::Ended:
                 if (tick >= round.phaseEndTick) step.sessionOver = true;
                 break;
+            case RoundPhase::Muster:   // the castle event's server rules move a muster on (sim::StepCastleEvent)
+                break;
         }
         step.changed = round.phase != before.phase || round.phaseEndTick != before.phaseEndTick || round.score != before.score ||
                        round.overtime != before.overtime || round.winner != before.winner || round.end != before.end ||
