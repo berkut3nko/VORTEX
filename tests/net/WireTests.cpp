@@ -729,7 +729,7 @@ TEST(Wire, CheckAndTerrainMessagesRoundTripAtTheirSizes) {
         longer.push_back(0);
         return !net::Decode(shorter, decoded) && !net::Decode(longer, decoded);
     };
-    EXPECT_EQ(net::kProtocolVersion, 23u);   // [castle-6]: RoundPhase Muster, RoundEnd Broken
+    EXPECT_EQ(net::kProtocolVersion, 24u);   // [castle-7]: SiegeMark
 
     // [wp-7] The fight's messages round-trip and refuse a byte too few or too many (FightWire.* for the values).
     {

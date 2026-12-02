@@ -379,10 +379,38 @@ namespace vortex::net {
         const int32_t k = sim::DefaultAttackerPoint(castleState, *castlePlan, ps, side);
         if (k < 0) return std::nullopt;
         at = castlePlan->attackers[size_t(k)];
+        if (compass && castleState.defenders != 0) compass->OnAttackerSpawn(uint32_t(k), at, Tick());
         const voxel::WorldRayHit hit = zone->simulation->World().Raycast(glm::dvec3(at.x, static_cast<double>(region.heightRange.y) - 0.5, at.z),
                                                                           glm::vec3(0.0f, -1.0f, 0.0f), 256.0f);
         if (!hit.hit) return std::nullopt;
         return glm::dvec3(at.x, hit.position.y + 0.05, at.z);
+    }
+
+    void Server::Impl::StepCompass(const std::vector<sim::CastlePlayer>& players) {
+        // The compass runs in Muster and Live; its changed marks go to the defenders (castle-siege.md "Siege compass").
+        if (!compass || castleState.defenders == 0) return;
+        std::vector<glm::vec3> attackers;
+        for (const sim::CastlePlayer& p : players) {
+            const auto it = castleState.slotSide.find(p.slot);
+            if (p.alive && (it == castleState.slotSide.end() ? p.side : it->second) != castleState.defenders) attackers.push_back(p.feet);
+        }
+        const std::vector<uint32_t> changed = compass->Step(zone->simulation->World(), zone->simulation->Materials(), attackers, Tick());
+        for (const uint32_t k : changed) {
+            const sim::SiegeMarkView& v = compass->Marks()[k];
+            SiegeMark m;
+            m.mark = uint8_t(k);
+            m.kind = v.kind;
+            m.place = v.place;
+            m.count = v.count;
+            m.x = int16_t(std::clamp(std::lround(v.at.x * 4.0f), -32768l, 32767l));
+            m.z = int16_t(std::clamp(std::lround(v.at.y * 4.0f), -32768l, 32767l));
+            m.flags = uint8_t((v.fresh ? SiegeMark::kFresh : 0) | (v.sticky ? SiegeMark::kSticky : 0));
+            if (v.kind != sim::SiegeMarkKind::Clear)
+                Log::Info("Compass: mark {} {} place {} count {} at ({:.0f}, {:.0f})", k, sim::ToString(v.kind), v.place, v.count, v.at.x, v.at.y);
+            const std::vector<uint8_t> bytes = Encode(m);
+            for (const auto& [id, p] : peers)
+                if (p.joined && p.player && fighters[p.slot].team == sim::kSiegeDefenders) Send(id, Channel::Events, bytes);
+        }
     }
 
     void Server::Impl::StepCastle() {
@@ -392,6 +420,7 @@ namespace vortex::net {
             const voxel::FortPlan plan =
                 voxel::PlanFort(*region.land, sim::RegionLandSettings(region, *region.land, voxel::RegisterDefaultWorldMaterials(scratch)));
             castlePlan = sim::MakeCastleEventPlan(plan);
+            compass.emplace(sim::MakeSiegeCompassPlan(plan));
             CastleLever(1);   // the castle stands open: G2's portcullises up
             CastleLever(3);
             Log::Info("Castle: the event at ({:.1f}, {:.1f}), dome {:.0f} m; open", castlePlan->domeCentre.x, castlePlan->domeCentre.y,
@@ -454,8 +483,11 @@ namespace vortex::net {
             Log::Info("Castle: no attacker came; open again at tick {}", tick);
             SendRound();
         }
-        for (const uint32_t k : step.pointsChanged)
+        for (const uint32_t k : step.pointsChanged) {
             Log::Info("Castle: the defenders' point {} {} at tick {}", k + 1, castleState.pointLost[k] ? "lost" : "regained", tick);
+            if (compass) compass->OnPoint(k, castlePlan->defenders[k].at, castleState.pointLost[k], tick);
+        }
+        StepCompass(ps);
         if (round.phase == sim::RoundPhase::Live || round.phase == sim::RoundPhase::Ended) {
             // Broken: every attacker side out of tickets and nobody of it alive.
             if (round.phase == sim::RoundPhase::Live && !castleTickets.empty()) {

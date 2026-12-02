@@ -6,6 +6,7 @@ module;
 #include <cstdint>
 #include <map>
 #include <span>
+#include <utility>
 #include <vector>
 
 export module vortex.sim:castle;
@@ -106,4 +107,70 @@ export namespace vortex::sim {
 
     /// @brief An attacker side's tickets (castle-siege.md "Uneven fights"): 4 D + 2 S.
     int32_t CastleTickets(uint32_t defenders, uint32_t sideSize);
+
+    // --- the siege compass ([castle-7], castle-siege.md "Siege compass (defenders)") --------------------------------
+
+    /// @brief A mark's kind; wire values (SiegeMark).
+    enum class SiegeMarkKind : uint8_t { Clear = 0, Breach = 1, Spawn = 2, Ward = 3, Gate = 4, Plug = 5, Digging = 6, PointLost = 7 };
+    inline constexpr uint8_t kMaxSiegeMarkKind = 7;
+    inline constexpr uint32_t kSiegeMarks = 32;
+    const char* ToString(SiegeMarkKind kind);
+
+    /// @brief One mark as the defenders see it: where (world metres), what, how many.
+    struct SiegeMarkView {
+        SiegeMarkKind kind = SiegeMarkKind::Clear;
+        uint8_t place = 0;                     ///< the index in the plan's list of that kind
+        uint8_t count = 0;
+        glm::vec2 at{0.0f};                    ///< world x, z
+        bool fresh = false;                    ///< bright: new within 10 s
+        bool sticky = false;                   ///< stays until its cause ends (a breach, the plug, a lost point)
+        friend bool operator==(const SiegeMarkView&, const SiegeMarkView&) = default;
+    };
+
+    /// @brief The places the compass watches (from the plan).
+    struct SiegeCompassPlan {
+        std::vector<CastleRoom> breaches;      ///< the weak spots and the gates' jambs: open when half their colliders are gone
+        std::vector<CastleRoom> gates;         ///< G1, G2, G3, the postern: an operation that meets one is an attack on it
+        std::vector<CastleRoom> wards;         ///< the barbican, the outer ward, the core, the keep, the tunnel
+        CastleRoom plug;                       ///< the tunnel's tuff plug
+        CastleRoom mine;                       ///< the mine's tuff band
+    };
+    SiegeCompassPlan MakeSiegeCompassPlan(const voxel::FortPlan& plan);
+
+    /**
+     * @brief The defenders' compass (server only): it hears the operations, the respawns and the points, reads the voxels
+     * of the places it watches and the attackers' feet, and keeps at most kSiegeMarks marks with their lifetimes.
+     */
+    class SiegeCompass {
+    public:
+        explicit SiegeCompass(SiegeCompassPlan plan) : m_Plan(std::move(plan)) {}
+        /// @brief An operation changed voxels in [lo, hi] (world metres) at `tick`.
+        void OnOperation(const glm::vec3& lo, const glm::vec3& hi, uint32_t tick);
+        /// @brief An attacker stood up at attacker point `point` (its feet `at`).
+        void OnAttackerSpawn(uint32_t point, const glm::vec3& at, uint32_t tick);
+        /// @brief A defenders' point was lost or regained.
+        void OnPoint(uint32_t point, const glm::vec3& at, bool lost, uint32_t tick);
+        /// @brief One tick: breaches and the plug read from `world` where an operation touched them, the wards counted
+        /// every 30 ticks from the living attackers' feet, lifetimes run out. Returns the mark slots that changed.
+        std::vector<uint32_t> Step(const voxel::World& world, const voxel::MaterialLibrary& materials, std::span<const glm::vec3> attackers,
+                                   uint32_t tick);
+        const std::array<SiegeMarkView, kSiegeMarks>& Marks() const { return m_Marks; }
+
+    private:
+        struct Slot {
+            uint64_t key = 0;                  ///< kind << 32 | place
+            uint32_t until = 0;                ///< 0 sticky
+            uint32_t since = 0;
+        };
+        uint32_t Put(SiegeMarkKind kind, uint8_t place, uint8_t count, glm::vec2 at, uint32_t until, bool sticky, uint32_t tick);
+        void Drop(uint64_t key);
+        SiegeCompassPlan m_Plan;
+        std::array<SiegeMarkView, kSiegeMarks> m_Marks{};
+        std::array<Slot, kSiegeMarks> m_Slots{};
+        std::vector<uint32_t> m_Changed;
+        std::vector<uint32_t> m_BreachStart, m_BreachDirty;
+        uint32_t m_PlugStart = 0;
+        bool m_PlugDirty = true, m_PlugOpen = false;
+        std::vector<bool> m_BreachOpen;
+    };
 }

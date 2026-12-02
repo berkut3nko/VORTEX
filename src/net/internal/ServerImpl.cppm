@@ -722,6 +722,8 @@ namespace vortex::net {
         std::vector<sim::CastlePlayer> CastlePlayers();
         std::optional<glm::dvec3> CastleSpawn(uint8_t slot);
         void CastleLever(size_t index);
+        std::optional<sim::SiegeCompass> compass;      ///< [castle-7] the defenders' compass
+        void StepCompass(const std::vector<sim::CastlePlayer>& players);
         void FightJoin(Peer& p);                             // log, RoundUpdate + Roster to the joiner, Roster to the others
         void FightLeave(uint8_t slot);
         void DealDamage(const sim::DamageEvent& event);      // decision 16: the one damage entry

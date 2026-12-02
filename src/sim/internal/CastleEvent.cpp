@@ -7,6 +7,7 @@ module;
 #include <limits>
 #include <map>
 #include <set>
+#include <string_view>
 #include <span>
 #include <vector>
 
@@ -222,5 +223,180 @@ namespace vortex::sim {
             if (a.own < b.own || (a.own == b.own && a.far > b.far)) best = int32_t(k);
         }
         return best;
+    }
+}
+
+namespace vortex::sim {
+
+    const char* ToString(SiegeMarkKind kind) {
+        switch (kind) {
+        case SiegeMarkKind::Clear: return "clear";
+        case SiegeMarkKind::Breach: return "breach";
+        case SiegeMarkKind::Spawn: return "spawn";
+        case SiegeMarkKind::Ward: return "ward";
+        case SiegeMarkKind::Gate: return "gate";
+        case SiegeMarkKind::Plug: return "plug";
+        case SiegeMarkKind::Digging: return "digging";
+        case SiegeMarkKind::PointLost: return "point lost";
+        }
+        return "?";
+    }
+
+    namespace {
+        CastleRoom RoomOf(const voxel::FortBox& b) { return {b.min, b.max}; }
+        CastleRoom PlanRoom(const voxel::FortPlan& plan, glm::vec3 a, glm::vec3 b) {
+            const glm::vec3 p = voxel::FortFramePoint(plan, a), q = voxel::FortFramePoint(plan, b);
+            return {glm::min(p, q), glm::max(p, q)};
+        }
+        bool Meets(const CastleRoom& r, const glm::vec3& lo, const glm::vec3& hi) {
+            return glm::all(glm::lessThanEqual(r.min, hi)) && glm::all(glm::greaterThanEqual(r.max, lo));
+        }
+        glm::vec2 Mid(const CastleRoom& r) { return {0.5f * (r.min.x + r.max.x), 0.5f * (r.min.z + r.max.z)}; }
+        uint32_t Colliders(const voxel::World& w, const voxel::MaterialLibrary& m, const CastleRoom& r) {
+            const glm::ivec3 a = w.WorldToVoxel(glm::dvec3(r.min)), b = w.WorldToVoxel(glm::dvec3(r.max) - glm::dvec3(0.01));
+            uint32_t n = 0;
+            for (int y = a.y; y <= b.y; ++y)
+                for (int z = a.z; z <= b.z; ++z)
+                    for (int x = a.x; x <= b.x; ++x) {
+                        const uint8_t id = w.GetVoxel({x, y, z});
+                        n += id != 0 && (m.Get(voxel::kWorldPalette, id).flags & voxel::kNonColliderFlags) == 0 ? 1u : 0u;
+                    }
+            return n;
+        }
+        constexpr uint32_t kFreshTicks = 600, kSpawnTicks = 900, kWardAfterTicks = 300, kGateTicks = 600, kDigTicks = 600;
+    }
+
+    SiegeCompassPlan MakeSiegeCompassPlan(const voxel::FortPlan& plan) {
+        SiegeCompassPlan out;
+        // The breaches: the old gate's brick, the mine's bay, the jambs beside G2's and G3's grooves.
+        for (const voxel::FortRoute& r : plan.routes) {
+            const std::string_view name = r.name;
+            if (name.starts_with("R2") && !r.open.empty()) out.breaches.push_back(RoomOf(r.open[0]));
+            if (name.starts_with("R4") && r.open.size() > 1) out.breaches.push_back(RoomOf(r.open[1]));
+            if (name.starts_with("R4") && !r.open.empty()) out.mine = RoomOf(r.open[0]);
+            if (name.starts_with("R5") && !r.open.empty()) out.plug = RoomOf(r.open[0]);
+        }
+        out.breaches.push_back(PlanRoom(plan, {14.0f, 0.0f, 1.75f}, {16.0f, 2.25f, 2.75f}));
+        out.breaches.push_back(PlanRoom(plan, {20.0f, 0.0f, 1.75f}, {22.0f, 2.25f, 2.75f}));
+        out.breaches.push_back(PlanRoom(plan, {84.0f, 4.0f, 22.25f}, {86.0f, 6.25f, 23.25f}));
+        for (const voxel::FortBox& b : plan.closed) out.gates.push_back(RoomOf(b));
+        out.wards = {PlanRoom(plan, {1.0f, -2.0f, 1.0f}, {13.0f, 9.0f, 19.0f}), PlanRoom(plan, {14.0f, -1.0f, 0.0f}, {112.0f, 10.0f, 24.0f}),
+                     PlanRoom(plan, {29.0f, 3.0f, 28.5f}, {90.0f, 14.0f, 49.0f}), PlanRoom(plan, {94.0f, 11.0f, 32.0f}, {110.0f, 35.0f, 48.0f}),
+                     PlanRoom(plan, {90.0f, -20.0f, 44.0f}, {106.0f, 11.0f, 58.0f})};
+        return out;
+    }
+
+    uint32_t SiegeCompass::Put(SiegeMarkKind kind, uint8_t place, uint8_t count, glm::vec2 at, uint32_t until, bool sticky, uint32_t tick) {
+        const uint64_t key = (uint64_t(kind) << 32) | place;
+        uint32_t free = kSiegeMarks, oldest = kSiegeMarks;
+        for (uint32_t k = 0; k < kSiegeMarks; ++k) {
+            if (m_Slots[k].key == key) {
+                free = k;
+                break;
+            }
+            if (m_Slots[k].key == 0 && free == kSiegeMarks) free = k;
+            if (m_Slots[k].key != 0 && m_Slots[k].until != 0 && (oldest == kSiegeMarks || m_Slots[k].since < m_Slots[oldest].since)) oldest = k;
+        }
+        if (free == kSiegeMarks) free = oldest;   // over the cap the oldest mark that is not sticky goes
+        if (free == kSiegeMarks) return kSiegeMarks;
+        Slot& slot = m_Slots[free];
+        if (slot.key != key) slot.since = tick;
+        slot.key = key;
+        slot.until = sticky ? 0 : until;
+        const SiegeMarkView view{kind, place, count, at, tick - slot.since < kFreshTicks, sticky};
+        if (!(m_Marks[free] == view)) {
+            m_Marks[free] = view;
+            m_Changed.push_back(free);
+        }
+        return free;
+    }
+
+    void SiegeCompass::Drop(uint64_t key) {
+        for (uint32_t k = 0; k < kSiegeMarks; ++k)
+            if (m_Slots[k].key == key) {
+                m_Slots[k] = {};
+                m_Marks[k] = {};
+                m_Changed.push_back(k);
+            }
+    }
+
+    void SiegeCompass::OnOperation(const glm::vec3& lo, const glm::vec3& hi, uint32_t tick) {
+        if (m_BreachDirty.size() != m_Plan.breaches.size()) m_BreachDirty.assign(m_Plan.breaches.size(), 1);
+        for (size_t k = 0; k < m_Plan.breaches.size(); ++k)
+            if (Meets(m_Plan.breaches[k], lo, hi)) m_BreachDirty[k] = 1;
+        if (Meets(m_Plan.plug, lo, hi)) m_PlugDirty = true;
+        for (size_t k = 0; k < m_Plan.gates.size(); ++k)
+            if (Meets(m_Plan.gates[k], lo, hi)) Put(SiegeMarkKind::Gate, uint8_t(k), 1, Mid(m_Plan.gates[k]), tick + kGateTicks, false, tick);
+        if (Meets(m_Plan.mine, lo, hi)) Put(SiegeMarkKind::Digging, 0, 1, Mid(m_Plan.mine), tick + kDigTicks, false, tick);
+    }
+
+    void SiegeCompass::OnAttackerSpawn(uint32_t point, const glm::vec3& at, uint32_t tick) {
+        uint8_t count = 1;
+        for (uint32_t k = 0; k < kSiegeMarks; ++k)
+            if (m_Slots[k].key == ((uint64_t(SiegeMarkKind::Spawn) << 32) | point)) count = uint8_t(std::min<uint32_t>(m_Marks[k].count + 1u, 255u));
+        Put(SiegeMarkKind::Spawn, uint8_t(point), count, {at.x, at.z}, tick + kSpawnTicks, false, tick);
+    }
+
+    void SiegeCompass::OnPoint(uint32_t point, const glm::vec3& at, bool lost, uint32_t tick) {
+        if (lost) Put(SiegeMarkKind::PointLost, uint8_t(point), 1, {at.x, at.z}, 0, true, tick);
+        else Drop((uint64_t(SiegeMarkKind::PointLost) << 32) | point);
+    }
+
+    std::vector<uint32_t> SiegeCompass::Step(const voxel::World& world, const voxel::MaterialLibrary& materials, std::span<const glm::vec3> attackers,
+                                             uint32_t tick) {
+        if (m_BreachDirty.size() != m_Plan.breaches.size()) m_BreachDirty.assign(m_Plan.breaches.size(), 1);
+        if (m_BreachStart.size() != m_Plan.breaches.size()) {
+            m_BreachStart.assign(m_Plan.breaches.size(), 0);
+            m_BreachOpen.assign(m_Plan.breaches.size(), false);
+        }
+        for (size_t k = 0; k < m_Plan.breaches.size(); ++k) {
+            if (!m_BreachDirty[k]) continue;
+            m_BreachDirty[k] = 0;
+            const uint32_t n = Colliders(world, materials, m_Plan.breaches[k]);
+            if (m_BreachStart[k] == 0) m_BreachStart[k] = n;
+            const bool open = m_BreachStart[k] > 0 && n * 2 <= m_BreachStart[k];
+            if (open && !m_BreachOpen[k]) Put(SiegeMarkKind::Breach, uint8_t(k), 1, Mid(m_Plan.breaches[k]), 0, true, tick);
+            if (!open && m_BreachOpen[k]) Drop((uint64_t(SiegeMarkKind::Breach) << 32) | k);
+            m_BreachOpen[k] = open;
+        }
+        if (m_PlugDirty) {
+            m_PlugDirty = false;
+            const uint32_t n = Colliders(world, materials, m_Plan.plug);
+            if (m_PlugStart == 0) m_PlugStart = n;
+            if (!m_PlugOpen && m_PlugStart > 0 && n * 2 <= m_PlugStart) {
+                m_PlugOpen = true;
+                Put(SiegeMarkKind::Plug, 0, 1, Mid(m_Plan.plug), 0, true, tick);
+            }
+        }
+        if (tick % 30 == 0)
+            for (size_t k = 0; k < m_Plan.wards.size(); ++k) {
+                uint32_t n = 0;
+                glm::vec2 sum(0.0f);
+                for (const glm::vec3& a : attackers)
+                    if (m_Plan.wards[k].Holds(a)) {
+                        ++n;
+                        sum += glm::vec2(a.x, a.z);
+                    }
+                if (n > 0) {
+                    const glm::vec2 mean = glm::floor(sum / float(n) / 4.0f + 0.5f) * 4.0f;
+                    Put(SiegeMarkKind::Ward, uint8_t(k), uint8_t(std::min<uint32_t>(n, 255u)), mean, tick + kWardAfterTicks, false, tick);
+                }
+            }
+        for (uint32_t k = 0; k < kSiegeMarks; ++k) {
+            if (m_Slots[k].key == 0) continue;
+            if (m_Slots[k].until != 0 && tick >= m_Slots[k].until) {
+                m_Slots[k] = {};
+                m_Marks[k] = {};
+                m_Changed.push_back(k);
+            } else if (m_Marks[k].fresh && tick - m_Slots[k].since >= kFreshTicks) {
+                m_Marks[k].fresh = false;
+                m_Changed.push_back(k);
+            }
+        }
+        std::vector<uint32_t> out;
+        out.swap(m_Changed);
+        std::sort(out.begin(), out.end());
+        out.erase(std::unique(out.begin(), out.end()), out.end());
+        return out;
     }
 }

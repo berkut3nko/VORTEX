@@ -281,3 +281,34 @@ TEST(CastleEventNet, AHallClaimMakesTheDefendersAndMusterTurnsLive) {
     ASSERT_TRUE(f.Until([&] { return second.client->RoundOf().phase == sim::RoundPhase::Muster; }, 60)) << "Muster (4) is a wire value";
     ASSERT_TRUE(f.Until([&] { return f.server.RoundState().phase == sim::RoundPhase::Live; }, 2900));
 }
+
+// [castle-7] The compass's message: 10 B, round-trips, refuses a slot past 31, a kind past 7, unknown flags and a byte
+// too few or too many.
+TEST(SiegeWire, ASiegeMarkRoundTripsAndRefusesBadValues) {
+    net::SiegeMark m;
+    m.mark = 31;
+    m.kind = sim::SiegeMarkKind::Breach;
+    m.place = 3;
+    m.count = 2;
+    m.x = -580;
+    m.z = 1200;
+    m.flags = net::SiegeMark::kFresh | net::SiegeMark::kSticky;
+    const std::vector<uint8_t> bytes = net::Encode(m);
+    ASSERT_EQ(bytes.size(), net::kSiegeMarkBytes);
+    net::SiegeMark back;
+    ASSERT_TRUE(net::Decode(bytes, back));
+    EXPECT_EQ(back, m);
+    const auto with = [&](size_t at, uint8_t value) {
+        std::vector<uint8_t> b = bytes;
+        b[at] = value;
+        net::SiegeMark out;
+        return net::Decode(b, out);
+    };
+    EXPECT_FALSE(with(1, 32));
+    EXPECT_FALSE(with(2, 8));
+    EXPECT_FALSE(with(9, 4));
+    std::vector<uint8_t> shorter(bytes.begin(), bytes.end() - 1), longer = bytes;
+    longer.push_back(0);
+    EXPECT_FALSE(net::Decode(shorter, back));
+    EXPECT_FALSE(net::Decode(longer, back));
+}

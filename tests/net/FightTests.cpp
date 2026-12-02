@@ -150,7 +150,7 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
     }
     EXPECT_STREQ(net::ToString(net::CastRejection::NoCharge), "no charge");
     EXPECT_STREQ(net::ToString(net::CastRejection::Dead), "dead");
-    EXPECT_EQ(net::kProtocolVersion, 23);   // [castle-6]: RoundPhase Muster, RoundEnd Broken
+    EXPECT_EQ(net::kProtocolVersion, 24);   // [castle-7]: SiegeMark
 }
 
 TEST(FightWire, SizesAreAsDesigned) {

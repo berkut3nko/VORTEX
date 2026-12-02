@@ -200,6 +200,10 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   `GoblinStates` (tick u32, count u8 at most 32, then per goblin 19 B: id u16, feet i32 x 3 in 1/256 m, yaw u8, health u8,
   flags u8 = state bits 0-2 (`sim::GoblinState` 0 `Idle`, 1 `Chase`, 2 `Attack`, 3 `Flee`, 4 `Return`, 5 `Dead`), 8 chief,
   16 moving, 32 gone, attackSeq u8, hitSeq u8; server -> client, every 6th tick to each client within 64 m of a goblin).
+  Protocol 24: [castle-7] the siege compass (castle-siege.md "Siege compass (defenders)"; events channel, taken on
+  receipt; 30 is kept for [castle-6]'s `SpawnChoice`): 31 `SiegeMark` (mark u8 0-31, kind u8 = `sim::SiegeMarkKind` 0
+  `Clear`, 1 `Breach`, 2 `Spawn`, 3 `Ward`, 4 `Gate`, 5 `Plug`, 6 `Digging`, 7 `PointLost`, place u8, count u8, x i16 and
+  z i16 in world quarter metres, flags u8 = 1 fresh, 2 sticky: 10 B; server -> each defender, on a change).
 - **The fight** [wp-7] (fight.md "Wire"): `CastRejection` 4 `NoCharge`, 5 `Dead`; `sim::DamageCause` 1 `Blast`, 2
   `Fall`, 3 `Lava`, 4 `Void`, 5 `Crush` (reserved for [si-2]), 6 `Goblin` ([chr-3], protocol 21); `sim::GameMode` 0 `Sandbox`, 1 `Deathmatch`, 2
   `Felling`, 3 `Siege` (protocol 16); `sim::RoundPhase` 0 `Warmup`, 1 `Countdown`, 2 `Live`, 3 `Ended`, 4 `Muster` ([castle-6],
