@@ -451,9 +451,13 @@ plating's 25 s life and its 2 s crack set the rhythm: a breach window opens ever
 - **Keys (the spell bar, decided 2026-12-01, the owner: "simpler casting with icons"):** LMB blast; 1-8 pick a slot of
   the bar, the wheel steps through all 16 spells, R shows the other page; RMB casts the selected spell at the crosshair
   (a tap at the release point, with the spell's form forced); RMB held and drawn 1 m or more shapes it: a Burst spell
-  sends a Line, a Plume spell a Rise, a Flow spell a Fall (the release point), a Pierce spell a tap. A Barricade Wave line
-  across a gap (both ends level within 1 m, 3 m or more apart, a point between them 1.5 m or more below the lower end)
-  goes out as Rising Spire's Rise: a bridge. LMB while RMB is held cancels. X turns on the advanced gesture mode (the
+  sends a Line, a Plume spell a Rise, a Flow spell a Fall (the release point), a Pierce spell a tap. A Barricade Wave
+  drawn on the bar takes only its first and last point (decided 2026-12-02, the owner): the straight line between them,
+  sampled every metre and dropped onto the ground under it, at most 10 m. With a gap on that line (both ends level
+  within 1 m, 3 m or more apart, a sample with no ground within 1.5 m under the lower end) it goes out as Rising
+  Spire's Rise over the line's points: a bridge; else as a Line over the ground points: a wall. While RMB is held the
+  ghost line shows that straight wall or bridge and the crosshair shows `WALL 4.0 m` or `BRIDGE 6.0 m` with its cost.
+  The game's `--spell-demo bar-barricade` draws a zigzag (a straight 4 m wall) and a line over the moat (a 6 m bridge). LMB while RMB is held cancels. X turns on the advanced gesture mode (the
   gesture picks the form in AUTO, 1-4 force a form, the wheel cycles them, R the element) and back. The client decides
   all of it (`ResolveCast` in the game's `SpellCasting.cpp`): the wire, the server's checks and `buildHash` are as
   before. E use and Q crate (mechanisms.md); V view. The editor keeps its keys while F1 is open.
