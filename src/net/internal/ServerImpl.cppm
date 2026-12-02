@@ -290,6 +290,7 @@ namespace vortex::net {
         struct Zone {
             uint32_t id = 0;
             int32_t size = 0;                                    ///< window side in chunks (0: the session's fixed window)
+            uint64_t slotEstimate = 0;                           ///< [world-2b2] the store slots it was made for (ZoneBudgetAllows)
             std::unique_ptr<sim::Simulation> simulation;
             sim::CastContext castContext;
             std::deque<QueuedCast> queue;
@@ -314,6 +315,9 @@ namespace vortex::net {
                 despawned.push_back({netId.value, netId.despawn});
             }
         };
+
+        /// [world-2b2] A sim zone's window follows its focus with this slack (WorldConfig::recenterSlackChunks).
+        inline constexpr int32_t kZoneFollowSlackChunks = 1;
 
         /// The client window a peer has before its first WindowUpdate (chunks per side).
         inline constexpr int32_t kDefaultClientWindowChunks = 48;

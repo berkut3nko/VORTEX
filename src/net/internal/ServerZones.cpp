@@ -129,9 +129,17 @@ namespace vortex::net {
         const voxel::World& w = z.simulation->World();
         const double chunk = static_cast<double>(voxel::kChunkSize) * static_cast<double>(w.VoxelSize());
         if (half == 0) half = kDefaultClientWindowChunks / 2;
-        const double room = static_cast<double>(w.WindowSize().x - 2 * (half + 1 + sim::kServerWindowMarginChunks + 1)) * chunk;
-        const auto fits = [room](const Box& b) { return b.any && std::max(b.hi.x - b.lo.x, b.hi.y - b.lo.y) <= room; };
-        const Box* use = fits(all) ? &all : fits(kept) ? &kept : nullptr;
+        // In chunks, as the leash and net::PlanZones count them: the feet's chunks span at most `room` chunks (less the
+        // window's follow slack on each side, so a centred window never holds a member at its edge).
+        const int32_t room = w.WindowSize().x - 2 * (half + 1 + sim::kServerWindowMarginChunks + 1) - 2 * kZoneFollowSlackChunks;
+        const auto fits = [room, chunk](const Box& b) {
+            if (!b.any) return false;
+            const glm::dvec2 lo = glm::floor(b.lo / chunk), hi = glm::floor(b.hi / chunk);
+            return std::max(hi.x - lo.x, hi.y - lo.y) <= static_cast<double>(room);
+        };
+        // Neither fits (members wider than the window: the plan gives them a wider zone): the middle of those it keeps,
+        // so the window still follows them and the leash holds only the outliers (a fixed window would hold them all).
+        const Box* use = fits(all) ? &all : fits(kept) ? &kept : kept.any ? &kept : all.any ? &all : nullptr;
         if (use != nullptr) {
             z.focus = sim::RegionWindowFocus(region);
             z.focus.x = (use->lo.x + use->hi.x) * 0.5;
@@ -167,15 +175,20 @@ namespace vortex::net {
     }
 
     bool Server::Impl::ZoneBudgetAllows(int32_t size, uint64_t& estimate, uint64_t& used) const {
-        // Slots per window column of the zones loaded now (2 dense chunks per column, the land's, before any is).
-        uint64_t columns = 0;
+        // A zone still loading counts its estimate (it will take that much; its use now is lower), a loaded one its use.
+        // The density (dense chunks per window column) comes from the loaded zones (2.1, the land's, before any is).
+        uint64_t columns = 0, loadedUse = 0;
         used = 0;
         for (const std::unique_ptr<Zone>& z : zones) {
-            used += z->simulation->Chunks().UsedCount();
+            const uint64_t use = z->simulation->Chunks().UsedCount();
+            const bool loading = z->simulation->World().Stats().pendingChunks > 0;
+            used += loading ? std::max(use, z->slotEstimate) : use;
+            if (loading) continue;
+            loadedUse += use;
             const glm::ivec3 ws = z->simulation->World().WindowSize();
             columns += static_cast<uint64_t>(ws.x) * static_cast<uint64_t>(ws.z);
         }
-        const double density = columns > 0 && used > 0 ? static_cast<double>(used) / static_cast<double>(columns) : 2.1;
+        const double density = columns > 0 && loadedUse > 0 ? static_cast<double>(loadedUse) / static_cast<double>(columns) : 2.1;
         estimate = static_cast<uint64_t>(std::ceil(density * static_cast<double>(size) * static_cast<double>(size)));
         return (used + estimate) * 100 <= static_cast<uint64_t>(zoneConfig.chunkCapacity) * 95;
     }
@@ -258,6 +271,7 @@ namespace vortex::net {
                     return;
                 }
                 z->simulation->SetTick(Tick());
+                z->slotEstimate = estimate;
                 // Every sim zone holds every magic zone (Emit inserts a new one into all): a new one starts with them.
                 for (const sim::Zone& live : SpawnZone().simulation->Zones().All()) z->simulation->Zones().Insert(live);
                 {

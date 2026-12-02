@@ -533,7 +533,7 @@ namespace vortex::net {
             config.world.editStore = s.editStore;
             // A lone zone's window holds the feet 3 chunks either side of its middle: it moves after 1 chunk, before the
             // leash would hold a walker at the border of the next.
-            config.world.recenterSlackChunks = 1;
+            config.world.recenterSlackChunks = kZoneFollowSlackChunks;
         }
         config = sim::ServerConfig(config);
         config.chunkCapacity = s.settings.session.chunkCapacity != 0 ? s.settings.session.chunkCapacity : sim::RegionChunkCapacity(s.region);

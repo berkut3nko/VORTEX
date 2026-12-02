@@ -861,6 +861,14 @@ int main(int argc, char** argv) {
             FarEdit& f = farEdits[i];
             const net::BotPilot* pilot = bots[i].bot ? bots[i].bot->Pilot() : nullptr;
             if (f.recorded || pilot == nullptr || !pilot->TurnCastsDone()) continue;
+            // Walkers of one group cast near each other: each box is hashed once every walker's casts are done.
+            bool allDone = true;
+            for (size_t j = 0; j < bots.size(); ++j)
+                if (farWalker(j)) {
+                    const net::BotPilot* other = bots[j].bot ? bots[j].bot->Pilot() : nullptr;
+                    allDone = allDone && other != nullptr && other->TurnCastsDone();
+                }
+            if (!allDone) continue;
             const uint8_t slot = bots[i].bot->GetClient().Slot();
             if (f.doneTick == 0) {
                 const std::optional<sim::PlayerState> st = server.GetPlayer(slot);

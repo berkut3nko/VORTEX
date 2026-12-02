@@ -33,6 +33,7 @@ export namespace vortex::net {
         int32_t inset = 29;
         int32_t mergeChunks = 20;     ///< members of two sim zones join when their feet come this close (x and z)
         int32_t splitChunks = 24;     ///< members of one sim zone part when their feet are further apart than this
+        int32_t followSlack = 1;      ///< a window's follow slack: a lone window holds feet Capacity - 2 * this apart
         /// How far apart the feet of one window's members may be (x or z).
         int32_t Capacity(int32_t size) const { return size - 2 * inset; }
     };

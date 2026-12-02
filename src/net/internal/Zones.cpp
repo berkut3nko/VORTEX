@@ -91,7 +91,7 @@ namespace vortex::net {
             }
             // The spawn's group and a group wider than a lone window holds need a wide zone.
             const glm::ivec2 extent = hi - lo;
-            z.size = spawn || std::max(extent.x, extent.y) > rules.Capacity(rules.lone) ? rules.wide : rules.lone;
+            z.size = spawn || std::max(extent.x, extent.y) > rules.Capacity(rules.lone) - 2 * rules.followSlack ? rules.wide : rules.lone;
             uint32_t best = 0;
             int32_t bestScore = 0;
             // The spawn keeps its zone (a join lands there, loaded): the players who leave it get a new one.
