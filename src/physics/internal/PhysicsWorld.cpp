@@ -151,7 +151,8 @@ namespace vortex::physics {
         constexpr JPH::ObjectLayer kLayerRubble = static_cast<JPH::ObjectLayer>(Layer::Rubble);
         constexpr JPH::ObjectLayer kLayerBounds = static_cast<JPH::ObjectLayer>(Layer::Bounds);
         constexpr JPH::ObjectLayer kLayerHeld = static_cast<JPH::ObjectLayer>(Layer::Held);
-        constexpr JPH::ObjectLayer kLayerCount = 7;
+        constexpr JPH::ObjectLayer kLayerDragged = static_cast<JPH::ObjectLayer>(Layer::Dragged);
+        constexpr JPH::ObjectLayer kLayerCount = 8;
 
         constexpr JPH::BroadPhaseLayer kBroadPhaseNonMoving(0);
         constexpr JPH::BroadPhaseLayer kBroadPhaseMoving(1);
@@ -191,6 +192,10 @@ namespace vortex::physics {
                 if (a == kLayerStatic && b == kLayerStatic) return false;
                 if (a == kLayerBounds || b == kLayerBounds) return false;   // only characters meet them
                 if (a == kLayerHeld || b == kLayerHeld) return false;       // a held object meets nothing
+                if (a == kLayerDragged || b == kLayerDragged) {               // a dragged one meets bodies, never a character
+                    const JPH::ObjectLayer other = a == kLayerDragged ? b : a;
+                    return other != kLayerCharacter;
+                }
                 if (a == kLayerDebris && b == kLayerDebris) return false;
                 // Rubble (a session client's own lumps and its moving copies of server bodies,
                 // networking stage 6) meets the world, ordinary bodies and itself only.
@@ -212,7 +217,7 @@ namespace vortex::physics {
                 // bodies, a server's moving bodies) never meets a character, whatever the mask says;
                 // the walls of SetCharacterWalls always do.
                 if (layer == kLayerBounds) return true;
-                if (layer == kLayerHeld) return false;
+                if (layer == kLayerHeld || layer == kLayerDragged) return false;
                 return layer != kLayerCharacter && layer != kLayerRubble && layer < 8 && ((m_Mask >> layer) & 1u) != 0;
             }
 
@@ -227,6 +232,7 @@ namespace vortex::physics {
             bool ShouldCollide(JPH::ObjectLayer layer) const override {
                 // A held object is seen only by a query that asks for it alone (mask == LayerBit(Held)).
                 if (layer == kLayerHeld) return m_Mask == static_cast<uint8_t>(1u << kLayerHeld);
+                if (layer == kLayerDragged) return m_Mask == static_cast<uint8_t>(1u << kLayerDragged);
                 return layer != kLayerBounds && layer < 8 && ((m_Mask >> layer) & 1u) != 0;
             }
 
@@ -982,6 +988,13 @@ namespace vortex::physics {
         }
         JPH::BodyInterface& bodies = m_Impl->sim->system.GetBodyInterface();
         if (bodies.GetMotionType(*id) != JPH::EMotionType::Static) bodies.ActivateBody(*id);
+    }
+
+    void PhysicsWorld::SetContinuous(BodyId body, bool continuous) {
+        const auto id = m_Impl->Find(body);
+        if (!id) return;
+        m_Impl->sim->system.GetBodyInterface().SetMotionQuality(*id, continuous ? JPH::EMotionQuality::LinearCast
+                                                                                : JPH::EMotionQuality::Discrete);
     }
 
     void PhysicsWorld::ActivateInBox(const math::AABB& box) {

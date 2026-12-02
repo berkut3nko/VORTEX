@@ -14,6 +14,12 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **The drag, offline: built, not reviewed** (2026-12-02; [design/mechanisms.md](design/mechanisms.md) "The drag";
+  the owner's request "add physics to object when they draged ..."). A held object stays a dynamic body in
+  `Layer::Dragged` (it meets the terrain and other bodies, no character, and no ray but its own mask) and a capped,
+  damped spring pulls it toward the hold point every tick: a crate (581 kg) reaches it in 30 ticks, lags up to 2.2 m in a
+  fast half turn and settles in 41 ticks, stops at a wall and drops after 1 s over 2.5 m from its hold point. A
+  session keeps the posed hold for now (no wire change). Not run: `verify.sh full --ci`; the windowed feel (owner check).
 - **The village ring [town-7]: built, not reviewed** (2026-12-02; [design/settlements.md](design/settlements.md) "The
   review of 2026-12-02", "The village ring"; the owner's request "fence/walls around whole village, with holes ..., small
   ditch"). A dry-stone wall on an ellipse round the village's sites (8 arcs, `village wall`), a footing course and timber
@@ -575,7 +581,7 @@ never been measured.
 
 ## State
 
-Tests: **1296** in ctest: 1288 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1304** in ctest: 1296 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

@@ -43,6 +43,10 @@ export namespace vortex::physics {
         /// A held object ([mech-1], mechanisms.md "One use key: E"): meets no body and no character, and only
         /// a ray whose layer mask is exactly LayerBit(Held) sees it.
         Held,
+        /// A dragged object (mechanisms.md "The drag"): a dynamic body that meets the terrain, other bodies and
+        /// itself, never a character (its holder can neither stand on it nor be lifted by it), and only a ray
+        /// whose layer mask is exactly LayerBit(Dragged) sees it.
+        Dragged,
     };
 
     /// @brief The bit of `layer` in a layer mask (PhysicsConfig::characterLayers).
@@ -233,6 +237,8 @@ export namespace vortex::physics {
         /// @brief Swaps the collision shape, keeping pose and velocities (mass is recomputed).
         void SetShape(BodyId body, const ShapeRef& shape);
         void Activate(BodyId body);
+        /// @brief Continuous collision detection on or off (BodyDesc::continuous) for a body that exists.
+        void SetContinuous(BodyId body, bool continuous);
         /// @brief Wakes every body overlapping the box (call after the ground under them changed).
         void ActivateInBox(const math::AABB& box);
 

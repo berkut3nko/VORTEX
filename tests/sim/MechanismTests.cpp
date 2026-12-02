@@ -1240,7 +1240,8 @@ namespace {
 
     /// A simulation on flat stone ground (top at y = 10 m), its window loaded at the origin.
     struct HoldYard {
-        explicit HoldYard(float voxelSize = kHoldVoxel) : simulation(Config(voxelSize)) {
+        explicit HoldYard(float voxelSize = kHoldVoxel, uint8_t characterLayers = physics::kDefaultCharacterLayers)
+            : simulation(Config(voxelSize, characterLayers)) {
             voxel::MaterialLibrary scratch;
             const voxel::WorldMaterials ids = voxel::RegisterDefaultWorldMaterials(scratch);
             const int ground = static_cast<int>(std::lround(10.0 / static_cast<double>(voxelSize)));
@@ -1250,9 +1251,10 @@ namespace {
         HoldYard(const HoldYard&) = delete;
         HoldYard& operator=(const HoldYard&) = delete;
 
-        static sim::SimulationConfig Config(float voxelSize) {
+        static sim::SimulationConfig Config(float voxelSize, uint8_t characterLayers) {
             sim::SimulationConfig config = YardConfig();
             config.world.voxelSize = voxelSize;
+            config.physics.characterLayers = characterLayers;
             return config;
         }
         scene::Scene& Scene() { return simulation.Scene(); }
@@ -1791,4 +1793,201 @@ TEST(Hold, TwoSimulationsAgree) {
     EXPECT_EQ(a.release.position, b.release.position);
     EXPECT_EQ(a.release.velocity, b.release.velocity);
     EXPECT_EQ(a.release.reason, b.release.reason);
+}
+
+// =================================================================================================
+//  The drag (mechanisms.md "The drag"): a held body stays dynamic, pulled by a capped, damped spring
+// =================================================================================================
+
+namespace {
+    /// Runs `ticks` ticks of StepHeld and Step for a holder in `holder`; returns the first tick StepHeld asked for a
+    /// drop (-1: never). `each` sees every tick after the step and may move the holder.
+    template <typename Each>
+    int DragFor(HoldYard& y, Entity crate, sim::PlayerState& holder, uint16_t yaw, int8_t holdPitch, int ticks, Each&& each) {
+        const std::array<glm::dvec3, 1> focus = {glm::dvec3(0.0, 10.0, 0.0)};
+        int dropAt = -1;
+        for (int i = 0; i < ticks; ++i) {
+            if (sim::StepHeld(y.simulation, crate, holder, yaw, holdPitch, y.Env(), y.simulation.Tick(), true) && dropAt < 0) dropAt = i;
+            y.simulation.Step(focus);
+            each(i);
+        }
+        return dropAt;
+    }
+
+    glm::dvec3 DragGoal(HoldYard& y, Entity crate, const sim::PlayerState& holder, uint16_t yaw, int8_t holdPitch) {
+        return HeldCentre(sim::HeldPoseAt(y.simulation, crate, holder.position, yaw, holdPitch, y.Env(), y.simulation.Tick()));
+    }
+
+    Entity BeginDrag(HoldYard& y, const glm::dvec3& centre) {
+        const std::array<glm::dvec3, 1> focus = {glm::dvec3(0.0, 10.0, 0.0)};
+        y.simulation.UpdateStreaming(focus);
+        y.simulation.Terrain().Flush();
+        const Entity crate = y.Crate(centre);
+        sim::HoldChange c;
+        EXPECT_EQ(sim::BeginHold(y.simulation, crate, 0, 0, y.simulation.Tick(), 0, false, false, false, c, sim::HoldStyle::Drag),
+                  sim::UseResult::None);
+        return crate;
+    }
+}
+
+TEST(Drag, TheBodyStaysDynamicInTheDraggedLayer) {
+    HoldYard y;
+    ASSERT_TRUE(y.initialized);
+    const Entity crate = BeginDrag(y, {0.0, 10.4, -1.5});
+    physics::PhysicsWorld& physics = y.simulation.Physics();
+    EXPECT_EQ(physics.GetLayer(y.Body(crate)), physics::Layer::Dragged);
+    EXPECT_EQ(y.Scene().TryGet<scene::RigidBody>(crate)->motion, physics::MotionType::Dynamic);
+    const float mass = physics.GetMass(y.Body(crate));
+    EXPECT_GT(mass, 0.0f);
+    ASSERT_NE(y.Scene().TryGet<scene::Held>(crate), nullptr);
+    EXPECT_TRUE(y.Scene().TryGet<scene::Held>(crate)->drag);
+    std::printf("Drag: crate mass %.1f kg, force cap %.0f N\n", mass, std::clamp(sim::kDragMaxForce / mass, sim::kDragMinAccel, sim::kDragMaxAccel) * mass);
+    // Rays: only a query that asks for Layer::Dragged alone sees it; casts pass through it as through a posed hold.
+    const glm::vec3 from(0.0f, 10.4f, 0.0f);
+    EXPECT_FALSE(physics.Raycast(from, kHoldLook, 3.0f).hit);
+    EXPECT_TRUE(physics.Raycast(from, kHoldLook, 3.0f, physics::LayerBit(physics::Layer::Dragged)).hit);
+}
+
+TEST(Drag, ReachesTheHoldPointInFreeSpace) {
+    HoldYard y;
+    ASSERT_TRUE(y.initialized);
+    const Entity crate = BeginDrag(y, {0.0, 10.4, -1.5});   // on the ground, under and before the hold point
+    sim::PlayerState holder;
+    holder.position = kHoldFeet;
+    int reached = -1;
+    const int drop = DragFor(y, crate, holder, 0, 0, 90, [&](int i) {
+        if (reached < 0 && glm::length(y.CentreOf(crate) - DragGoal(y, crate, holder, 0, 0)) < 0.05) reached = i;
+    });
+    std::printf("Drag: the crate within 5 cm of its hold point after %d ticks\n", reached + 1);
+    EXPECT_EQ(drop, -1);
+    ASSERT_GE(reached, 0) << "never reached";
+    EXPECT_LE(reached + 1, 45) << "within 0.75 s";
+    EXPECT_LT(glm::length(y.CentreOf(crate) - DragGoal(y, crate, holder, 0, 0)), 0.05) << "it stays there";
+}
+
+TEST(Drag, AFastTurnLagsThenSettles) {
+    HoldYard y;
+    ASSERT_TRUE(y.initialized);
+    const Entity crate = BeginDrag(y, {0.0, 10.4, -1.5});
+    sim::PlayerState holder;
+    holder.position = kHoldFeet;
+    DragFor(y, crate, holder, 0, 0, 60, [](int) {});
+    double lagMax = 0.0;
+    uint16_t yaw = 0;
+    for (int i = 0; i < 20; ++i) {   // a half turn in 1/3 s
+        yaw = static_cast<uint16_t>(32768 * (i + 1) / 20);
+        DragFor(y, crate, holder, yaw, 0, 1, [](int) {});
+        lagMax = std::max(lagMax, glm::length(y.CentreOf(crate) - DragGoal(y, crate, holder, yaw, 0)));
+    }
+    int settledAt = -1;
+    DragFor(y, crate, holder, yaw, 0, 90, [&](int i) {
+        if (settledAt < 0 && glm::length(y.CentreOf(crate) - DragGoal(y, crate, holder, yaw, 0)) < 0.05) settledAt = i;
+    });
+    const double settled = glm::length(y.CentreOf(crate) - DragGoal(y, crate, holder, yaw, 0));
+    std::printf("Drag: half turn lag up to %.2f m; within 5 cm %d ticks after it, %.3f m after 1.5 s\n", lagMax, settledAt + 1, settled);
+    EXPECT_GE(settledAt, 0);
+    EXPECT_LE(settledAt + 1, 60) << "within 1 s";
+    EXPECT_GT(lagMax, 0.2);
+    EXPECT_LT(settled, 0.05);
+}
+
+TEST(Drag, StopsAtAWallAndNeverPassesIt) {
+    HoldYard y;
+    ASSERT_TRUE(y.initialized);
+    // A thin wall (one voxel, 0.1 m) between the holder and the crate behind it: the hold point is on the near side.
+    y.Stone({-2.0, 10.0, -1.1}, {2.0, 12.5, -1.0});
+    const Entity crate = BeginDrag(y, {0.0, 10.4, -2.0});
+    sim::PlayerState holder;
+    holder.position = kHoldFeet;
+    double nearest = -10.0;
+    const int drop = DragFor(y, crate, holder, 0, 0, 120, [&](int) { nearest = std::max(nearest, y.CentreOf(crate).z); });
+    std::printf("Drag: behind a 0.1 m wall the crate centre came to z = %.3f m (wall at -1.1 .. -1.0)\n", nearest);
+    EXPECT_LT(nearest, -1.1 - 0.35) << "the crate passed into or through the wall";
+    EXPECT_EQ(drop, -1) << "the hold point is less than 2.5 m away";
+}
+
+TEST(Drag, TheHolderWalkingIntoAWallPressesTheCrateAgainstIt) {
+    HoldYard y;
+    ASSERT_TRUE(y.initialized);
+    y.Stone({-2.0, 10.0, -3.4}, {2.0, 12.5, -3.0});
+    const Entity crate = BeginDrag(y, {0.0, 10.4, -1.5});
+    sim::PlayerState holder;
+    holder.position = kHoldFeet;
+    double front = 0.0;
+    const int drop = DragFor(y, crate, holder, 0, 0, 120, [&](int) {
+        holder.position.z = std::max(holder.position.z - 0.05f, -2.6f);   // 3 m/s north, up to the wall less the capsule
+        holder.velocity = holder.position.z > -2.6f ? glm::vec3(0.0f, 0.0f, -3.0f) : glm::vec3(0.0f);
+        front = std::min(front, static_cast<double>(y.simulation.Physics().GetBounds(y.Body(crate)).min.z));
+    });
+    std::printf("Drag: pressed against the wall, the crate front reached z = %.3f m (wall face -3.0)\n", front);
+    EXPECT_GT(front, -3.0 - 0.05) << "the crate entered the wall";
+    EXPECT_EQ(drop, -1);
+    EXPECT_NE(y.Scene().TryGet<scene::Held>(crate), nullptr);
+}
+
+TEST(Drag, DropsWhenHeldFarFromItsHoldPoint) {
+    HoldYard y;
+    ASSERT_TRUE(y.initialized);
+    // A closed room: the crate is in it, the holder's hold point outside it, 3.5 m or more away.
+    y.Stone({-2.1, 10.0, -3.1}, {2.1, 12.6, -3.0});
+    y.Stone({-2.1, 10.0, -6.1}, {2.1, 12.6, -6.0});
+    y.Stone({-2.1, 10.0, -6.1}, {-2.0, 12.6, -3.0});
+    y.Stone({2.0, 10.0, -6.1}, {2.1, 12.6, -3.0});
+    y.Stone({-2.1, 12.5, -6.1}, {2.1, 12.6, -3.0});
+    const Entity crate = BeginDrag(y, {0.0, 10.4, -4.5});
+    sim::PlayerState holder;
+    holder.position = {0.0f, 10.0f, 1.5f};   // its hold point at z = 0, 3.5 m from the room's inner face
+    const int drop = DragFor(y, crate, holder, 0, 0, 90, [](int) {});
+    std::printf("Drag: held 3.5 m or more from its hold point behind a wall, the drop came at tick %d\n", drop);
+    EXPECT_EQ(drop, 59) << "after 1 s (60 ticks) over 2.5 m";
+    EXPECT_LT(y.CentreOf(crate).z, -3.1) << "still in its room";
+}
+
+TEST(Drag, TheReleaseKeepsThePhysicsPoseAndThrowAddsSixAlongTheLook) {
+    for (const sim::HoldEnd reason : {sim::HoldEnd::Drop, sim::HoldEnd::Throw}) {
+        HoldYard y;
+        ASSERT_TRUE(y.initialized);
+        const Entity crate = BeginDrag(y, {0.0, 10.4, -1.5});
+        sim::PlayerState holder;
+        holder.position = kHoldFeet;
+        DragFor(y, crate, holder, 0, 0, 60, [](int) {});
+        const physics::BodyState before = y.simulation.Physics().GetState(y.Body(crate));
+        const sim::HeldRelease r = sim::ReleaseOf(y.simulation, crate, reason, holder, 0, 0, y.Env(), y.simulation.Tick());
+        EXPECT_EQ(glm::vec3(r.pose.position), before.position);
+        const glm::vec3 throwPart = reason == sim::HoldEnd::Throw ? glm::vec3(0.0f, 0.0f, -6.0f) : glm::vec3(0.0f);
+        EXPECT_NEAR(glm::length(r.velocity - before.linearVelocity - throwPart), 0.0f, 1.0e-4f);
+        const glm::dvec3 anchor = sim::HoldAnchor(holder.position, sim::PlayerTuning{});
+        sim::HoldChange c;
+        sim::EndHold(y.simulation, crate, reason, r.pose, r.velocity, &anchor, y.Env(), y.simulation.Tick(), false, c);
+        EXPECT_EQ(y.Scene().TryGet<scene::Held>(crate), nullptr);
+        EXPECT_EQ(y.simulation.Physics().GetLayer(y.Body(crate)), physics::Layer::Dynamic);
+        EXPECT_EQ(c.position, before.position) << "no fix-up after a drag";
+        EXPECT_EQ(c.velocity, sim::QuantizeVelocity(r.velocity));
+    }
+}
+
+TEST(Drag, NoCharacterMeetsIt) {
+    for (const uint8_t mask : {physics::kDefaultCharacterLayers, sim::kSessionCharacterLayers}) {
+        EXPECT_EQ(mask & physics::LayerBit(physics::Layer::Dragged), 0);
+        HoldYard y(kHoldVoxel, mask);
+        ASSERT_TRUE(y.initialized);
+        const Entity crate = BeginDrag(y, {0.0, 10.4, -1.5});
+        physics::PhysicsWorld& physics = y.simulation.Physics();
+        const sim::PlayerTuning tuning;
+        sim::PlayerState rider;
+        rider.position = {0.0f, 10.85f, -1.5f};    // on the crate's top
+        const physics::CharacterId character = physics.CreateCharacter(sim::PlayerCharacterDesc(rider.position, tuning));
+        sim::PlayerState holder;
+        holder.position = {0.0f, 10.0f, 0.0f};
+        bool stood = false;
+        for (int i = 0; i < 30; ++i) {
+            y.simulation.Terrain().FlushBox(sim::PlayerReach(rider.position, tuning));
+            sim::StepPlayer(physics, y.simulation.Terrain(), character, rider, sim::PlayerInput{}, tuning, sim::PlayArea{},
+                            y.simulation.Config().fixedTimeStep);
+            stood = stood || physics.GetCharacterState(character).groundBody == y.Body(crate);
+            DragFor(y, crate, holder, 0, 0, 1, [](int) {});
+        }
+        EXPECT_FALSE(stood) << "a character never stands on a dragged body: it cannot lift its holder";
+        EXPECT_LT(rider.position.y, 10.1f) << "it fell through to the ground";
+    }
 }

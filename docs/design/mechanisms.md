@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | Status | [mech-1] offline part built and tested (cards 1-7: doors, the portcullis and its lever, holding with E, the damage rule, the yard; the owner checked doors and the lever in a window, 2026-11-24); its session part: cards 8-11 (wire, protocol 12, server, client, session play) built and tested headless; the owner's windowed check 25 and the stage's full verify and soak not run yet. [mech-2] offline part built (2026-11-24, "Ropes: the offline part as built" below); its session part not built. |
-| Decided | - Owner's request (2026-11-17): "in game should be implemented rope with physics, in game action which moves objects such as door opening by clicking E on them or activating lever (for castle gates)".<br>- Us (this design, 2026-11-17), amended the same day after two critics' review: 27 findings, two pairs of them the same, so 25 distinct: 24 applied, two of those with a change, and 1 rejected in part ("Decision in brief").<br>- Us, placement in ROADMAP under the owner's standing rules (the owner may veto): stage 1 comes after the fight measurement (review WP8), so its yard is measured inside a known fight budget, and takes the protocol number after M2a's, because it changes the E key and adds a `PlayerButton`.<br>- Owner's request (2026-11-24): "design all those actions on the button E: toggle a lever, open / close a door, hold a small object (it gets moved with the player's movement), rope actions; add it to card 4". Us, the same day (the owner may veto): 12 decisions, written as "One use key: E"; refined there with their reasons ("Decisions refined"), after a review of the holding design (32 findings) the same day. |
+| Decided | - Owner's request (2026-11-17): "in game should be implemented rope with physics, in game action which moves objects such as door opening by clicking E on them or activating lever (for castle gates)".<br>- Us (this design, 2026-11-17), amended the same day after two critics' review: 27 findings, two pairs of them the same, so 25 distinct: 24 applied, two of those with a change, and 1 rejected in part ("Decision in brief").<br>- Us, placement in ROADMAP under the owner's standing rules (the owner may veto): stage 1 comes after the fight measurement (review WP8), so its yard is measured inside a known fight budget, and takes the protocol number after M2a's, because it changes the E key and adds a `PlayerButton`.<br>- Owner's request (2026-11-24): "design all those actions on the button E: toggle a lever, open / close a door, hold a small object (it gets moved with the player's movement), rope actions; add it to card 4". Us, the same day (the owner may veto): 12 decisions, written as "One use key: E"; refined there with their reasons ("Decisions refined"), after a review of the holding design (32 findings) the same day.<br>- Owner's request (2026-12-02): "add physics to object when they draged, so player not hold object on cursor, but apply force to move object to cursor direction". Us, the same day (the owner may veto): "The drag" replaces the posed hold offline; the session part follows it there. |
 | Next | [mech-1] door and gate (M-a offline, M-b session), in ROADMAP "Next" after WP8. [mech-2]..[mech-4] in ROADMAP "Later"; [mech-5] after M2. |
 | Open | Questions 1-20 in "Open questions" (each with the recommended answer; 1 and the fixed-or-adaptive part of 2 are settled). |
 | History | [design-review-2026-11-17.md](../history/mechanisms/design-review-2026-11-17.md): "Review of the design (2026-11-17)", the findings and where each was applied (cited in the text as "Review")<br>[before-rewrite-2026-11-18.md](../history/mechanisms/before-rewrite-2026-11-18.md): the original header and the sections this rewrite changed |
@@ -25,7 +25,7 @@ server's data, or receives the result.** Mechanisms and ropes add no new kind of
 |---|---|---|---|---|
 | Door, portcullis, drawbridge, lever, button, winch | A **mechanism**: a kinematic replicated voxel object whose travel position is an integer function of (motion segment, tick) | Server, on a Use edge (or a link, a timer, a cut) | `MechanismMove` (16 B) per change; nothing in snapshots | At rest: solid. Moving: a ghost (doors, drops, drawbridges), except a gate rising out of its passage, which stays solid |
 | The use key | E = new `PlayerButton_Use = 16` (wire format, protocol bump): opens and closes doors, throws levers, picks up and drops small objects, and (from [mech-2]) releases a load rope. The crate moves to **Q** | Server, at the input's tick, with the same function the client uses for its prompt | One bit per input; the result in the snapshot owner block | - |
-| Held object (crate, barrel, small rubble) | A dynamic body made kinematic and **posed** in front of its holder every tick; a ghost while held | Server (pick up, drop, throw, auto-drop); every side poses it from the holder | `EntityHold` (12 B), `EntityRelease` (44 B); no samples while held | Never while held (a ghost); after the drop, as any stage-6 body |
+| Held object (crate, barrel, small rubble) | Offline ("The drag", 2026-12-02): a dynamic body pulled toward the hold point by a capped spring; it collides. In a session: a dynamic body made kinematic and **posed** in front of its holder every tick; a ghost while held | Server (pick up, drop, throw, auto-drop); every side poses it from the holder | `EntityHold` (12 B), `EntityRelease` (44 B); no samples while held | Never while held (a ghost); after the drop, as any stage-6 body |
 | Load rope (cage, chandelier, counterweight) | **One** Jolt `DistanceConstraint` (max length only) between a world anchor and a replicated load; no link bodies | Server physics; the load is an ordinary stage-6 body | Rope spawn (32 B, est.), `RopeCut` (12 B) | The load: as any stage-6 body |
 | Mechanism chain (portcullis, drawbridge) | A rope whose ends follow mechanism poses: no physics at all | Server (cuts only) | Rope spawn, `RopeCut` | Never (drawing only) |
 | Decorative rope, sway, wind, cut halves | Client-side Verlet strand (`vortex.fx`), drawn as instances of one shared link model | Each client, for itself | Nothing (the rope's spawn and cut are the server's) | Never |
@@ -398,6 +398,46 @@ A thick ray, not a thin one: the object is a sphere of radius `r` swept from the
   ghost, by at most `h - r`). The release fixes that (below).
 - Cost: the capsule's AABB is about 2-4k voxels at 0.1 m (est.), one `GetVoxel` each; 20-60 us per held object per
   tick (est.; "Budgets").
+
+### The drag
+
+Added on 2026-12-02 for the owner's request of that day: "add physics to object when they draged, so player not hold
+object on cursor, but apply force to move object to cursor direction". Us, the same day (the owner may veto): the
+offline game holds by the drag; a session keeps "The hold pose" until the session drag is built and checked.
+
+- **The body stays dynamic.** `sim::BeginHold(..., HoldStyle::Drag)` keeps the motion type, moves the body to
+  `physics::Layer::Dragged` (value 7, physics only) and turns on continuous collision (`PhysicsWorld::SetContinuous`).
+  `scene::Held::drag` records the style. `HoldStyle::Pose` is the kinematic hold of "The hold pose" (a session).
+- **The hold point** is the centre of "The hold pose": the same anchor, pitch, clamp and play area. The clamp keeps
+  the point on the near side of a wall, so the spring never pulls the object into it.
+- **The spring** (`sim::StepHeld`, every tick after the player step and before the physics step): an acceleration
+  `w^2 * error - 2 * zeta * w * (v - v_holder) - g`, with `w` = `kDragFrequency` (10 rad/s) and `zeta` =
+  `kDragDampingRatio` (1), relative to the holder's velocity and with the support against gravity. Its length is
+  capped at `clamp(kDragMaxForce / mass, kDragMinAccel, kDragMaxAccel)` (18 000 N, 15 to 40 m/s^2): a heavy object
+  lags, and every holdable object can still be lifted (the crate of `sim::CrateModel` at 0.1 m weighs 581 kg, so it
+  gets 31 m/s^2). The new velocity relative to the holder is capped at `kDragMaxSpeed` (8 m/s). The rotation turns
+  toward the hold yaw at `kDragTurnRate` (8 /s); each tick the body keeps 75 % of its own spin
+  (`kDragSpinBlend` 0.25), so a knock still swings it; the spin is capped at 8 rad/s. The step sets the velocities
+  and wakes the body; Jolt moves it, so walls, the ground and other bodies stop it.
+- **Who meets it.** `Layer::Dragged` meets the terrain, every body layer and itself, and **no character** (the
+  `CharacterLayerFilter` refuses it whatever the mask): the holder can neither stand on its object nor be lifted or
+  pushed by it, so it cannot fly on it, offline and in a session alike (a session character meets no moving server
+  body either). Other players walk through a held object. A ray sees it only when its mask is exactly
+  `LayerBit(Dragged)`, as for `Layer::Held`: every cast passes through it, and the blast's `Damaged` rule still finds
+  it (`QueryBodies` has no layer filter). Rejected: the holder meets its object and a stand on it drops it. In the
+  headless run the holder pressing the crate into a wall stepped onto it in one run of four (the drop then came from
+  the physics, not the player).
+- **Too far drops it.** With the authority, a tick where the object's centre is more than `kDragDropDistance`
+  (2.5 m) from its hold point counts; `kDragDropSeconds` (1 s, 60 ticks) of them in a row end the hold `Pinned`
+  (HUD `Dropped - blocked`). `Held::pinnedTicks` holds the count. Pressed against a wall within 2.5 m, the object
+  stays held. The prompt turns amber over `kDragStrainDistance` (0.6 m; `sim::HoldStrained`).
+- **The release** (`sim::ReleaseOf`): the body's own pose and velocity, plus `kThrowSpeed` along the look for a
+  `Throw`. `EndHold` makes no fix-up for a drag (the physics kept the object out of walls and bodies) and turns
+  continuous collision off.
+- **Not changed:** the pick-up rules, `HoldEnd` values, the wire format, `sim::StepPlayer` and
+  `kPlayerRuleRevision`.
+- **Measured** (`MechanismTests.cpp`, suite `Drag`; the crate of `sim::CrateModel` at 0.1 m): see "Drag: ..." lines
+  of `VortexSimTests` and ROADMAP.
 
 ### Layers while held and after
 
