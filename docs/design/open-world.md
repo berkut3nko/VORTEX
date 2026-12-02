@@ -6,7 +6,7 @@
 |---|---|
 | Status | [world-1] built (no token, the start without flags, the offline fallback). [world-4] built (parties, protocol 19). [world-2a] built (one zone that follows the players). [world-2b1] built (skip events, audiences, the shared edit store, protocol 20). [world-2b2] and [world-3] built (sim zones, splits and merges, gate G27). |
 | Decided | - Owner's request (2026-11-30): "improve server sessions implement real open online world with sync in zones, remove token system, if server is open on stallion-macau.tun.ply.gg:16487 connect to it if not go to offline, so friends can just double click on exe without argument flags, party maker feature, in game click on player to add to party and discover world together, dynamic sync zone". <br> - Us (2026-11-30): items 1-7 of "Decision in brief", each with the recommended answer. |
-| Next | A review of [world-2a] .. [world-4]; moving bodies between sim zones (today a move despawns both zones' bodies). |
+| Next | A review of [world-2a] .. [world-4]. |
 | Open | "Open questions" 1-4, each with the recommended answer. |
 | History | - (nothing moved yet) |
 | Marks | **(m)** measured, **(e)** estimate. Code read at engine `d794fe5`, game `c36dd69`. |
@@ -178,13 +178,19 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
   and a chunk that enters any window comes from the store, else from the generator.
 - **NetIds and magic zone ids** are allocated from one server counter (each simulation's counter is set from it before
   its zone runs and read back after): unique across sim zones.
-- **Bodies.** A replicated body lives in the sim zone that made it; the entity checks of a client are over its sim
-  zone's bodies. A client tombstones a despawned NetId (it never takes that NetId again), so a body never leaves one
-  client while it stays for others. When a player moves, every replicated body of the zone it leaves and of the zone it
-  enters is despawned (`DespawnReason::Destroyed`, to each zone's clients) before the move: no client keeps a copy of a
-  body it gets no events for. A sim zone ends only with nobody in it, so its bodies go with no event. A Detach with a
-  NetId reaches the clients of other zones as a Detach without it (client rubble). This loses the rubble of both zones
-  at a move: moving bodies between zones is a later stage.
+- **Bodies.** A replicated body lives in the sim zone that made it and stays there; the entity checks of a client are
+  over its sim zone's bodies. When a player moves, its client alone gets an `EntityDespawn` (`Destroyed`) of every body
+  of the zone it leaves and an `EntitySpawn` of every body of the zone it enters, as its baseline would hold it (the rest
+  pose of a resting body, the holder of a held one): `Server::Impl::HandOverBodies`. No body is destroyed and the other
+  clients see nothing. NetIds are never reused, so a client takes the spawn of a NetId it despawned before (it met the
+  body again). What the mover holds is released in the zone it leaves. A sim zone ends only with nobody in it, so its
+  bodies go with no event. A Detach with a NetId reaches the clients of other zones as a Detach without it (client
+  rubble). `WorldZones.BodiesSurviveAMoveAndComeBackToTheMover`.
+- **Goblins** ([chr-3]). The server has one goblin set. The sim zone that steps it is the one whose window holds the
+  dungeon's middle with the flood margin (of several, the one with most players, then the lower id:
+  `Server::Impl::GoblinZone`); the goblins see only that zone's players, and only its clients get `GoblinStates` (the
+  others get one empty message, which removes what they drew). With no such zone the goblins wait. A goblin's kill
+  respawns the player at the village and the grouping runs at once, so the player moves into the spawn's zone.
 - **Budgets.** All sim zones share the server's store budget (`chunk_capacity`, else `sim::kMaxRegionStoreSlots`):
   before a new sim zone is made, its slots are estimated from the dense chunks per column of the sim zones loaded now;
   a zone that would pass 95 % of the budget is not made, its players stay where they are (the leash holds them at the
@@ -238,8 +244,8 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
   most of them (2 per player, 1 for the spawn), takes the others if it is wide enough: its focus moves to the group's middle, the others
   move in once their boxes are loaded. Else a new wide zone is made for the group and every member moves into it. A
   sim zone left without players and without scheduled work ends (the spawn's never does).
-- Clients see no change of their window, base or opSeq stream: a move is a server matter. They get the despawns of the
-  bodies of both zones ("Zones", bodies), as ordinary events.
+- Clients see no change of their window, base or opSeq stream: a move is a server matter. The mover's client gets the despawns
+  of the bodies it leaves and the spawns of the bodies it meets ("Zones", bodies), as ordinary events.
 - Checks: a merge or a split changes no chunk; the hash and entity checks of every client go on over its own sync box
   and its sim zone's bodies.
 
@@ -270,7 +276,7 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 | [world-2a] | `server_window`: one zone whose window follows the players, the World's edit store, the leash, spawn at the village, the `World:` line, `world.session` | **Built** (not reviewed); `WorldMode.*`, the 1 km drill | - | - |
 | [world-2b] | One sim zone per group of players: [world-2b1] and [world-2b2] | **Built** (not reviewed) | - | - |
 | [world-2b1] | The base: `SkipEvent` and event audiences (protocol 20), `WorldConfig::editStore` shared by worlds, the server's `Zone` (one zone) | **Built** (not reviewed); `World.ASharedEditStoreAndAWholeCopyKeepTwoWorldsEqual`, `Wire.ASkipEventRoundTripsAndStandsForItsOpSeqs`, `Client.ASkipEventCountsItsOpSeqsAsApplied` | - | - |
-| [world-2b2] | Several sim zones (`zone_window`): the grouping (`net::PlanZones`), splits into new zones, moves, the write-through edit store and the copies between zones, budgets, the `World:` lines | **Built** (not reviewed); `ZonePlan.*`, `WorldZones.AFarPlayerGetsItsOwnZoneAndEditsPassBetweenZones`, `WorldZones.AnEditStoreOverItsCapRefusesCasts`, gate G27 | - | - |
+| [world-2b2] | Several sim zones (`zone_window`): the grouping (`net::PlanZones`), splits into new zones, moves, the write-through edit store and the copies between zones, budgets, the `World:` lines | **Built** (not reviewed); `ZonePlan.*`, `WorldZones.AFarPlayerGetsItsOwnZoneAndEditsPassBetweenZones`, `WorldZones.AnEditStoreOverItsCapRefusesCasts`, `WorldZones.BodiesSurviveAMoveAndComeBackToTheMover`, gate G27 | - | - |
 | [world-3] | Merge and split of sim zones (the same plan as [world-2b2]: a group takes a zone wide enough or a new one), `vortex_server --walk-apart`, gate G27 | **Built** (not reviewed); gate G27 | - | - |
 | [world-4] | Parties: invite, answer, HUD markers, no damage between members, spawn at the leader | **Built** (not reviewed); `Party.*`, `PartyNet.*`, `vortex_server --bot-party` | - | - |
 

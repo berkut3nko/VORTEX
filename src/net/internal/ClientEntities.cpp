@@ -122,6 +122,9 @@ namespace vortex::net {
                 if (live) MakeRubble(std::move(model), o.position, o.rotation, o.linearVelocity, o.angularVelocity);
                 return;
             }
+            // [world-2b2] NetIds are never reused: a spawn in the stream after a despawn of its NetId is the same body met
+            // again (its player came back into the body's sim zone), so it is taken.
+            Untombstone(spawn->netId);
             if (!MakeCopy(spawn->netId, std::move(model), o.position, o.rotation, (o.flags & kObjectResting) != 0, seq, o.motion)) return;
             if (spawn->kind == EntityKind::Mechanism) InstallMechanism(spawn->netId, spawn->mechanism);
             if ((o.flags & kObjectHeld) != 0) ApplyHold(spawn->netId, o.holder, o.relYaw, o.holdSince);

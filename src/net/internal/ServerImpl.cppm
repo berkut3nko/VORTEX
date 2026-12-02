@@ -366,7 +366,7 @@ namespace vortex::net {
         uint32_t netIdCounter = 1;                       // the next NetId of every zone
         uint16_t magicZoneCounter = 1;                   // the next magic zone id of every zone
         struct ZoneStats {
-            uint32_t made = 0, ended = 0, moves = 0, refused = 0, bodiesCleared = 0, maxMoveWaitTicks = 0;
+            uint32_t made = 0, ended = 0, moves = 0, refused = 0, bodiesLeft = 0, bodiesMet = 0, maxMoveWaitTicks = 0;
             uint64_t mirrored = 0;
             double maxMoveMs = 0.0;
         } zoneStats;
@@ -401,7 +401,8 @@ namespace vortex::net {
         void MovePending();
         void EndIdleZones();
         void EndZone(uint32_t id);
-        void ClearZoneBodies(Zone& z);
+        /// The mover's client drops the bodies of `from` and gets those of `to` (events to it alone); no body is destroyed.
+        void HandOverBodies(const Peer& p, Zone& from, Zone& to);
         void MovePlayer(Peer& p, Zone& to);
         std::string ZonesWorldLine() const;
         /// The cast context of the current zone (the play bounds' walls, the spawn areas).

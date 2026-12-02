@@ -48,6 +48,7 @@ export namespace vortex::net {
         /// [chr-3] Waypoints into the goblin dungeon of a land region (its entrance, then every room) and fight mode
         /// against the goblins of the GoblinStates (`vortex_server --dungeon`).
         bool dungeon = false;
+        bool dungeonBack = false;         ///< [world-2b2] after the dungeon's rooms, back to the play bounds' middle
         bool stand = false;               ///< no controls at all
         /// Injected fault: its generator makes this chunk differently (client.wrapGenerator, BreakChunks);
         /// it stands until that chunk was installed from the server's data, then plays.

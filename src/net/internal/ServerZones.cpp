@@ -341,19 +341,33 @@ namespace vortex::net {
         zones.erase(it);
     }
 
-    void Server::Impl::ClearZoneBodies(Zone& z) {
-        // Every replicated body of the zone goes (DespawnReason::Destroyed, to the zone's clients): a client never keeps a
-        // copy of a body it gets no events for (open-world.md "Zones", bodies).
-        ZoneScope scope(*this, z);
-        for (auto& [id, q] : peers)
-            if (q.player && q.zoneId == z.id && q.player->held != scene::kNoEntity) ReleaseGone(q);
-        std::vector<std::pair<uint32_t, scene::Entity>> bodies;
-        for (const auto [entity, netId] : zone->simulation->Scene().Registry().view<const scene::NetId>().each())
-            bodies.emplace_back(netId.value, entity);
-        std::sort(bodies.begin(), bodies.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-        for (const auto& [netId, entity] : bodies) sim::Despawn(*zone->simulation, entity, scene::DespawnReason::Destroyed);
-        zoneStats.bodiesCleared += static_cast<uint32_t>(bodies.size());
-        DrainDespawns();
+    void Server::Impl::HandOverBodies(const Peer& p, Zone& from, Zone& to) {
+        // open-world.md "Zones", bodies: every body stays in its sim zone. The mover's client drops its copies of the
+        // zone it leaves (EntityDespawn, audience: that client) and gets the bodies of the zone it enters as they are now
+        // (EntitySpawn, as its baseline would hold them). A client takes the spawn of a NetId it despawned before.
+        Audience one;
+        one.kind = Audience::Kind::Slots;
+        one.slots.set(p.slot);
+        const auto netIdsOf = [](Zone& z) {
+            std::vector<uint32_t> ids;
+            for (const auto [entity, netId] : z.simulation->Scene().Registry().view<const scene::NetId>().each()) ids.push_back(netId.value);
+            std::sort(ids.begin(), ids.end());
+            return ids;
+        };
+        {
+            ZoneScope scope(*this, from);
+            for (const uint32_t netId : netIdsOf(from)) {
+                Emit(EntityDespawn{netId, scene::DespawnReason::Destroyed}, &one);
+                ++zoneStats.bodiesLeft;
+            }
+        }
+        ZoneScope scope(*this, to);
+        for (const uint32_t netId : netIdsOf(to)) {
+            BaselineEntity e;
+            if (!MakeBaselineEntity(netId, e)) continue;
+            Emit(e.spawn, &one);
+            ++zoneStats.bodiesMet;
+        }
     }
 
     void Server::Impl::MovePlayer(Peer& p, Zone& to) {
@@ -361,8 +375,12 @@ namespace vortex::net {
         Zone& from = ZoneOf(p);
         Player& pl = *p.player;
         const uint8_t key = static_cast<uint8_t>(p.slot + 1);
-        ClearZoneBodies(from);
-        ClearZoneBodies(to);
+        // What it holds stays in the zone it leaves and falls there (HolderGone).
+        if (pl.held != scene::kNoEntity) {
+            ZoneScope scope(*this, from);
+            ReleaseGone(p);
+        }
+        HandOverBodies(p, from, to);
         std::optional<sim::CasterState> caster;
         std::optional<decltype(sim::CastContext::burning)::mapped_type> burn;
         {
@@ -408,11 +426,11 @@ namespace vortex::net {
             dense += z->simulation->World().Stats().denseChunks;
         }
         std::string out = std::format("World: zones {}, chunks {} dense, store {} / {} slots, edited {}, kept {} in the edit store ({:.1f} MiB{}), {} moves, {} made, {} "
-                                      "ended, {} refused, {} mirrored, {} bodies cleared, {} ticks leashed, spawn in zone {}",
+                                      "ended, {} refused, {} mirrored, {} bodies left / {} met at moves, {} ticks leashed, spawn in zone {}",
                                       zones.size(), dense, used, zoneConfig.chunkCapacity, modified.size(),
                                       editStore ? editStore->StoredChunkCount() : 0u, static_cast<double>(editStoreBytes) / 1048576.0,
                                       editStoreFull ? ", full: casts refused" : "", zoneStats.moves, zoneStats.made, zoneStats.ended,
-                                      zoneStats.refused, zoneStats.mirrored, zoneStats.bodiesCleared, leashedTicks, spawnZoneId);
+                                      zoneStats.refused, zoneStats.mirrored, zoneStats.bodiesLeft, zoneStats.bodiesMet, leashedTicks, spawnZoneId);
         for (const std::unique_ptr<Zone>& z : zones) {
             const voxel::World& w = z->simulation->World();
             const voxel::WorldStats ws = w.Stats();

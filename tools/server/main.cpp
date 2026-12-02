@@ -11,7 +11,7 @@
 //                 [--terrain-bulk-ceiling KIB] [--bulk-window-floor KIB] [--pacer-delivery-interval S]
 //                 [--rendezvous [URL]] [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
 //                 [--fight] [--until-round-end] [--require-winner] [--round-seconds S] [--bot-party] [--walk-out M | --walk-apart M] [--walk-angle DEG]
-//                 [--land DIR] [--dungeon] [--min-goblin-kills K]
+//                 [--land DIR] [--dungeon] [--min-goblin-kills K] [--split-dungeon M]
 //   vortex_server --nat-probe [--stun HOST:PORT ...] [--bind ADDR] [--listen PORT]
 //   vortex_server --punch-test --room HEX [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
 //                 [--bind ADDR] [--listen PORT]
@@ -375,6 +375,9 @@ int main(int argc, char** argv) {
     // [world-2b2] --walk-apart M: bot 0 walks M metres out (--walk-angle), bot 1 the other way, casting as they go; the
     // others stay at the spawn. Every bot comes back.
     const float walkApart = static_cast<float>(Number(args, "--walk-apart", 0));
+    // [world-2b2] --split-dungeon M: the first half of the bots fight in the goblin dungeon and come back to the village,
+    // the others walk M metres out (--walk-angle), cast there and come back; the run lasts until all are back.
+    const float splitDungeon = static_cast<float>(Number(args, "--split-dungeon", 0));
     const uint32_t precasts = static_cast<uint32_t>(Number(args, "--precasts", 0));
     const bool memory = args.Has("--memory");
     // Review of stage 7a: an exit rule on the event latency during joins (networking.md "Testing":
@@ -474,6 +477,13 @@ int main(int argc, char** argv) {
         bs.walkAngle = static_cast<float>(Number(args, "--walk-angle", 0));
         bs.dungeon = args.Has("--dungeon");   // [chr-3] every bot walks into the goblin dungeon and fights
         bs.stand = stand;
+        if (splitDungeon > 0.0f) {
+            const bool fighter = i < (clientCount + 1) / 2;
+            bs.dungeon = fighter;
+            bs.dungeonBack = fighter;
+            bs.walkOut = fighter ? 0.0f : splitDungeon;
+            bs.walkCasts = !fighter;
+        }
         if (walkApart > 0.0f) {
             bs.walkOut = i < 2 ? walkApart : 0.0f;
             bs.walkAngle += i == 1 ? 180.0f : 0.0f;
@@ -802,7 +812,14 @@ int main(int argc, char** argv) {
         net::SyncBox box;
         voxel::WorldHashResult hash;
     };
-    std::array<FarEdit, 2> farEdits{};
+    std::vector<FarEdit> farEdits(bots.size());
+    // The bots that cast at a far point: --walk-apart's first two, --split-dungeon's walkers.
+    const auto farWalker = [&](size_t i) {
+        if (walkApart > 0.0f) return i < 2;
+        return splitDungeon > 0.0f && i >= (clientCount + 1) / 2;
+    };
+    // [world-2b2] --split-dungeon: passes in which each bot drew goblins (only the fighters' group may).
+    std::vector<uint64_t> goblinPasses(bots.size(), 0);
     // One pass: the server's due ticks (one simulated tick, or what the wall clock gives), then the bots.
     auto pass = [&] {
         const auto passStart = std::chrono::steady_clock::now();
@@ -837,7 +854,10 @@ int main(int argc, char** argv) {
         writeTimeline(passStart);
         stepClients(step);
         mostZones = std::max(mostZones, server.ZoneCount());
-        for (size_t i = 0; walkApart > 0.0f && i < std::min<size_t>(bots.size(), 2); ++i) {
+        for (size_t i = 0; splitDungeon > 0.0f && i < bots.size(); ++i)
+            if (bots[i].bot && !bots[i].bot->GetClient().Goblins().goblins.empty()) ++goblinPasses[i];
+        for (size_t i = 0; i < bots.size(); ++i) {
+            if (!farWalker(i)) continue;
             FarEdit& f = farEdits[i];
             const net::BotPilot* pilot = bots[i].bot ? bots[i].bot->Pilot() : nullptr;
             if (f.recorded || pilot == nullptr || !pilot->TurnCastsDone()) continue;
@@ -921,7 +941,7 @@ int main(int argc, char** argv) {
         // --walk-across, --walk-apart: the run lasts until the walkers are done too (at most 20 simulated minutes).
         // [world-2b2] --walk-apart: until both walkers are back.
         auto walking = [&] {
-            const size_t walkers = walkAcross ? 1 : walkApart > 0.0f ? std::min<size_t>(bots.size(), 2) : 0;
+            const size_t walkers = walkAcross ? 1 : walkApart > 0.0f ? std::min<size_t>(bots.size(), 2) : splitDungeon > 0.0f ? bots.size() : 0;
             bool any = false;
             for (size_t i = 0; i < walkers; ++i)
                 any = any || !bots[i].bot || !bots[i].bot->Pilot() || !bots[i].bot->Pilot()->Done();
@@ -1342,7 +1362,8 @@ int main(int argc, char** argv) {
         Log::Info("World: zones at most {}, {} at the end, {} moves; zone copies: {} edited chunks, {} copies compared, {} differ", mostZones,
                   server.ZoneCount(), server.ZoneMoves(), copies.chunks, copies.copies, copies.differ);
         if (copies.differ != 0) worldOk = false;
-        for (size_t i = 0; walkApart > 0.0f && i < std::min<size_t>(bots.size(), 2); ++i) {
+        for (size_t i = 0; i < bots.size(); ++i) {
+            if (!farWalker(i)) continue;
             const FarEdit& f = farEdits[i];
             if (!f.recorded) {
                 Log::Error("World: bot {} made no far edits (it never finished its casts at its far point)", i);
@@ -1358,6 +1379,21 @@ int main(int argc, char** argv) {
                            again.hash, again.solidChunks, f.hash.hash, f.hash.solidChunks);
                 worldOk = false;
             }
+        }
+    }
+    // [world-2b2] --split-dungeon: the goblins reach only the group in their sim zone (the fighters), never the walkers.
+    if (splitDungeon > 0.0f) {
+        uint64_t fighterPasses = 0, walkerPasses = 0;
+        for (size_t i = 0; i < bots.size(); ++i) {
+            const bool fighter = !farWalker(i);
+            (fighter ? fighterPasses : walkerPasses) += goblinPasses[i];
+            Log::Info("World: bot {} ({}) drew goblins in {} passes, {} GoblinStates", i, fighter ? "dungeon" : "walker", goblinPasses[i],
+                      bots[i].bot ? bots[i].bot->GetClient().GoblinMessages() : 0u);
+        }
+        if (fighterPasses == 0 || walkerPasses != 0) {
+            Log::Error("World: goblins drawn by the dungeon group in {} passes and by the walkers in {} (want > 0 and 0)", fighterPasses,
+                       walkerPasses);
+            worldOk = false;
         }
     }
     // [world-4] --bot-party: every bot ends in a party.

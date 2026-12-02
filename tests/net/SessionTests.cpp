@@ -2030,3 +2030,61 @@ TEST(WorldZones, AnEditStoreOverItsCapRefusesCasts) {
     for (int i = 0; i < 60; ++i) s.Tick();
     EXPECT_NE(s.server.WorldLine().find("full: casts refused"), std::string::npos) << s.server.WorldLine();
 }
+
+// [world-2b2] A move between sim zones keeps every body (open-world.md "Zones", bodies): the mover's client gets a
+// despawn of each body of the zone it leaves and a spawn of each body of the zone it enters; the server destroys
+// nothing, and every client's entities agree with its own zone's at every step.
+TEST(WorldZones, BodiesSurviveAMoveAndComeBackToTheMover) {
+    sim::RegionDesc region = DrillRegion();
+    region.playMinChunk = {-150, -150};
+    region.playMaxChunk = {150, 150};
+    net::ServerSettings settings = Settings(region);
+    settings.session.serverWindowChunks = 64;
+    settings.session.zoneWindowChunks = 56;
+    Session s(settings);
+    ASSERT_TRUE(s.started);
+    net::ClientSettings cs;
+    cs.windowChunks = 16;
+    Session::Bot& a = s.AddClient(cs);
+    Session::Bot& b = s.AddClient(cs);
+    ASSERT_TRUE(s.Drain(1200));
+    const uint8_t slotA = a.client->Slot(), slotB = b.client->Slot();
+    const uint32_t crate = s.server.SpawnCrate(glm::dvec3(6.0, 20.0, 6.0));
+    ASSERT_NE(crate, 0u);
+    for (int i = 0; i < 300; ++i) s.Tick();
+    ASSERT_TRUE(s.Drain(1200));
+    const auto has = [](const std::vector<net::EntityInfo>& list, uint32_t netId) {
+        return std::any_of(list.begin(), list.end(), [netId](const net::EntityInfo& e) { return e.netId == netId; });
+    };
+    const auto waitFor = [&](const std::function<bool()>& done, int limit) {
+        for (int i = 0; i < limit && !done(); ++i) s.Tick();
+        return done();
+    };
+    const auto agree = [&](Session::Bot& bot) {
+        const net::EntityComparison e = net::CompareEntities(s.server.Entities(bot.client->Slot()), bot.client->Entities());
+        EXPECT_TRUE(e.Agree(0.05f)) << e.Describe();
+    };
+    ASSERT_TRUE(has(s.server.Entities(slotA), crate));
+    agree(a);
+    agree(b);
+    // b leaves for a zone of its own: the crate stays in the spawn's zone; b's client no longer holds it.
+    s.server.TeleportPlayer(slotB, glm::vec3(110.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return s.server.ZoneCount() == 2 && s.server.ZoneOfSlot(slotB) != s.server.ZoneOfSlot(slotA); }, 2400));
+    ASSERT_TRUE(s.Drain(1200));
+    EXPECT_TRUE(has(s.server.Entities(slotA), crate));
+    EXPECT_FALSE(has(s.server.Entities(slotB), crate));
+    EXPECT_FALSE(has(b.client->Entities(), crate));
+    agree(a);
+    agree(b);
+    // b comes back: the zones merge into the spawn's, and b's client gets the crate again.
+    s.server.TeleportPlayer(slotB, glm::vec3(20.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return s.server.ZoneCount() == 1 && s.server.ZoneOfSlot(slotB) == s.server.ZoneOfSlot(slotA); }, 2400));
+    ASSERT_TRUE(s.Drain(1200));
+    EXPECT_TRUE(has(s.server.Entities(slotB), crate));
+    EXPECT_TRUE(has(b.client->Entities(), crate));
+    EXPECT_TRUE(has(a.client->Entities(), crate));
+    agree(a);
+    agree(b);
+    for (const Session::Bot* bot : {&a, &b}) EXPECT_EQ(bot->client->Stats().entityMismatches, 0u);
+    EXPECT_FALSE(s.server.Failed());
+}
