@@ -364,6 +364,9 @@ namespace vortex::net {
 
         // --- [world-2b] sim zones (open-world.md "Zones"; ServerZones.cpp) ------------------------------------------------
         bool Zoned() const { return settings.session.zoneWindowChunks != 0; }
+        /// Whether `p`'s player is in the current sim zone: its character, ground and held body are handles of that
+        /// zone's physics and scene only (always true without zones).
+        bool InZone(const Peer& p) const { return !Zoned() || p.zoneId == zone->id; }
         std::shared_ptr<voxel::RegionStore> editStore;   // zone_window: every sim zone's, written at every change
         uint32_t spawnZoneId = 0;                        // the zone a join lands in (it holds the spawn)
         uint32_t spawnTarget = 0;                        // the zone the spawn moves to once it holds it (0: none)

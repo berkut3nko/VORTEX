@@ -204,7 +204,9 @@ TEST(Wire, EntityEventsRoundTripAtTheirSizes) {
         net::ByteWriter w;
         net::WriteEvent(w, despawn);
         std::vector<uint8_t> b = w.Take();
-        b.back() = 4;
+        b.back() = 4;                    // [world-2b2] Left
+        EXPECT_FALSE(refused(b));
+        b.back() = 5;
         EXPECT_TRUE(refused(b));
     }
     {
@@ -729,7 +731,7 @@ TEST(Wire, CheckAndTerrainMessagesRoundTripAtTheirSizes) {
         longer.push_back(0);
         return !net::Decode(shorter, decoded) && !net::Decode(longer, decoded);
     };
-    EXPECT_EQ(net::kProtocolVersion, 21u);   // [chr-3]: GoblinStates
+    EXPECT_EQ(net::kProtocolVersion, 22u);   // [world-2b2]: DespawnReason::Left
 
     // [wp-7] The fight's messages round-trip and refuse a byte too few or too many (FightWire.* for the values).
     {

@@ -157,7 +157,7 @@ namespace vortex::net {
         physics::PhysicsWorld& physics = zone->simulation->Physics();
         std::vector<physics::BodyId> grounds;
         for (const auto& [pid, p] : peers)
-            if (p.player)
+            if (p.player && InZone(p))
                 if (const physics::BodyId g = physics.GetCharacterState(p.player->character).groundBody; g.IsValid()) grounds.push_back(g);
         uint32_t awake = 0;
         const scene::Scene& scene = zone->simulation->Scene();

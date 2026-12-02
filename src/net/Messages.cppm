@@ -46,7 +46,7 @@ export namespace vortex::net {
     /// 19: [world-4] (parties: PartyInvite 26, PartyAnswer 27, PartyUpdate 28).
     /// 20: [world-2b] (EventKind::Skip 43: a batch's opSeqs of other clients' events).
     /// 21: [chr-3] (goblins: GoblinStates 29; DamageCause::Goblin 6).
-    inline constexpr uint16_t kProtocolVersion = 21;
+    inline constexpr uint16_t kProtocolVersion = 22;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {

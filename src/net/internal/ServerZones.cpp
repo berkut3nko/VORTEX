@@ -358,7 +358,8 @@ namespace vortex::net {
     void Server::Impl::HandOverBodies(const Peer& p, Zone& from, Zone& to) {
         // open-world.md "Zones", bodies: every body stays in its sim zone. The mover's client drops its copies of the
         // zone it leaves (EntityDespawn, audience: that client) and gets the bodies of the zone it enters as they are now
-        // (EntitySpawn, as its baseline would hold them). A client takes the spawn of a NetId it despawned before.
+        // (EntitySpawn, as its baseline would hold them). DespawnReason::Left leaves no tombstone: a client takes a later
+        // spawn of that NetId.
         Audience one;
         one.kind = Audience::Kind::Slots;
         one.slots.set(p.slot);
@@ -371,7 +372,7 @@ namespace vortex::net {
         {
             ZoneScope scope(*this, from);
             for (const uint32_t netId : netIdsOf(from)) {
-                Emit(EntityDespawn{netId, scene::DespawnReason::Destroyed}, &one);
+                Emit(EntityDespawn{netId, scene::DespawnReason::Left}, &one);
                 ++zoneStats.bodiesLeft;
             }
         }

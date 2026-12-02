@@ -162,7 +162,7 @@ TEST(Mechanisms, WireSizes) {
 TEST(Mechanisms, SnapshotCarriesTheUseResultAndTheHoldPitch) {
     EXPECT_EQ(net::kSnapshotOwnerBytes, 63u) << "[wp-7]'s 39 + lastUseTick 4 + useResult 1 + [mag-8]'s magic state 19";
     EXPECT_EQ(net::kSnapshotPlayerBytes, 19u) << "[wp-7]'s 17 + holdPitch 1 + [mag-2]'s statusBits 1";
-    EXPECT_EQ(net::kProtocolVersion, 21u);   // [chr-3]: GoblinStates
+    EXPECT_EQ(net::kProtocolVersion, 22u);   // [world-2b2]: DespawnReason::Left
 
     net::Snapshot s;
     s.tick = 10;
@@ -714,7 +714,8 @@ TEST(Hold, HolderLeavingDrops) {
     const std::vector<net::EntityRelease> releases = other.Events<net::EntityRelease>();
     ASSERT_EQ(releases.size(), 1u);
     EXPECT_EQ(releases[0].netId, crate);
-    EXPECT_EQ(releases[0].reason, static_cast<uint8_t>(sim::HoldEnd::HolderGone));
+    // The teleport leaves the crate behind: the drag lets it go after 1 s (Pinned) before the move, else the move does.
+    EXPECT_TRUE(releases[0].reason == static_cast<uint8_t>(sim::HoldEnd::Pinned) || releases[0].reason == static_cast<uint8_t>(sim::HoldEnd::HolderGone));
     EXPECT_EQ(y.server.Stats().releases[4], 1u);
 }
 
@@ -1403,4 +1404,58 @@ TEST(Mechanisms, DentedDoorKeepsItsLayerOnEverySide) {
     std::printf("[ dent ] after 2: server models %u casts run %u, client models %u\n", a.server.Stats().objectModels,
                 a.server.Stats().castsRun, user.client->Stats().models);
     EXPECT_GE(user.client->Stats().models, modelsBefore + 2) << "both dents reached the client as models";
+}
+
+// [world-2b2] A holder that moves to another sim zone lets its body go in the zone it leaves (the drag's Pinned, or
+// HolderGone at the move): the body stays there for the players of that zone, the holder's client drops its copy, and
+// gets it again when it comes back. Holds are stepped only in the holder's zone (entity handles are per zone).
+TEST(Hold, AHeldBodyStaysInItsZoneWhenTheHolderMovesAway) {
+    net::ServerSettings settings = YardSettings(false);
+    settings.session.region.playMinChunk = {-150, -150};
+    settings.session.region.playMaxChunk = {150, 150};
+    settings.session.serverWindowChunks = 64;
+    settings.session.zoneWindowChunks = 56;
+    YardServer y(settings);
+    ASSERT_TRUE(y.started);
+    YardPeer& p = y.Join();
+    YardPeer& q = y.Join();
+    y.controls[1] = [] { return std::optional<sim::PlayerInput>(sim::PlayerInput{}); };
+    sim::PlayerInput look;
+    const uint32_t crate = PickUpACrate(y, p, 0, look);
+    ASSERT_NE(crate, 0u);
+    y.Step(10);
+    ASSERT_EQ(p.Events<net::EntityHold>().size(), 1u);
+    const auto has = [](const std::vector<net::EntityInfo>& list, uint32_t netId) {
+        return std::any_of(list.begin(), list.end(), [netId](const net::EntityInfo& e) { return e.netId == netId; });
+    };
+    const float ground = static_cast<float>(kYardGround) * kYardVoxel + 0.02f;
+    const auto waitFor = [&](const std::function<bool()>& done) {
+        for (int i = 0; i < 2400 && !done(); ++i) y.Step();
+        return done();
+    };
+    // p walks off 110 m east into a zone of its own: the crate falls in the spawn's zone and stays there.
+    ASSERT_TRUE(y.server.TeleportPlayer(p.Slot(), glm::vec3(110.0f, ground, 0.0f)));
+    ASSERT_TRUE(waitFor([&] { return y.server.ZoneCount() == 2 && y.server.ZoneOfSlot(p.Slot()) != y.server.ZoneOfSlot(q.Slot()); }));
+    y.Step(60);
+    EXPECT_TRUE(has(y.server.Entities(q.Slot()), crate));
+    EXPECT_FALSE(has(y.server.Entities(p.Slot()), crate));
+    const std::vector<net::EntityRelease> releases = p.Events<net::EntityRelease>();
+    ASSERT_EQ(releases.size(), 1u);
+    EXPECT_EQ(releases[0].netId, crate);
+    // The teleport leaves the crate behind: the drag lets it go after 1 s (Pinned) before the move, else the move does.
+    EXPECT_TRUE(releases[0].reason == static_cast<uint8_t>(sim::HoldEnd::Pinned) || releases[0].reason == static_cast<uint8_t>(sim::HoldEnd::HolderGone));
+    const std::vector<net::EntityDespawn> gone = p.Events<net::EntityDespawn>();
+    ASSERT_EQ(gone.size(), 1u);
+    EXPECT_EQ(gone[0].netId, crate);
+    EXPECT_TRUE(q.Events<net::EntityDespawn>().empty());   // the others keep it
+    // p comes back: the zones merge and p's client gets the crate again.
+    const size_t spawnsBefore = p.Events<net::EntitySpawn>().size();
+    ASSERT_TRUE(y.server.TeleportPlayer(p.Slot(), glm::vec3(2.0f, ground, 3.0f)));
+    ASSERT_TRUE(waitFor([&] { return y.server.ZoneCount() == 1; }));
+    y.Step(10);
+    const std::vector<net::EntitySpawn> spawns = p.Events<net::EntitySpawn>();
+    ASSERT_EQ(spawns.size(), spawnsBefore + 1);
+    EXPECT_EQ(spawns.back().netId, crate);
+    EXPECT_TRUE(has(y.server.Entities(p.Slot()), crate));
+    EXPECT_FALSE(y.server.Failed());
 }

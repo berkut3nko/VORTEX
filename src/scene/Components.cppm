@@ -135,6 +135,9 @@ export namespace vortex::scene {
         Destroyed = 1,   ///< gone (fell out of the world, cleared by the server): a client removes its copy
         ToRubble = 2,    ///< evicted by the piece caps: a client keeps its copy as local rubble, where it is drawn
         Broken = 3,      ///< damaged apart: its remains follow as client-rubble fragments, a client removes its copy
+        /// [world-2b2] still there, in a sim zone this client's player left: a client removes its copy and takes a
+        /// later spawn of the NetId (no tombstone); only the server's zone hand-over sends it
+        Left = 4,
     };
 
     /**

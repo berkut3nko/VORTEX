@@ -122,9 +122,6 @@ namespace vortex::net {
                 if (live) MakeRubble(std::move(model), o.position, o.rotation, o.linearVelocity, o.angularVelocity);
                 return;
             }
-            // [world-2b2] NetIds are never reused: a spawn in the stream after a despawn of its NetId is the same body met
-            // again (its player came back into the body's sim zone), so it is taken.
-            Untombstone(spawn->netId);
             if (!MakeCopy(spawn->netId, std::move(model), o.position, o.rotation, (o.flags & kObjectResting) != 0, seq, o.motion)) return;
             if (spawn->kind == EntityKind::Mechanism) InstallMechanism(spawn->netId, spawn->mechanism);
             if ((o.flags & kObjectHeld) != 0) ApplyHold(spawn->netId, o.holder, o.relYaw, o.holdSince);
@@ -145,7 +142,9 @@ namespace vortex::net {
             }
         }
         if (const EntityDespawn* d = std::get_if<EntityDespawn>(&event)) {
-            Tombstone(d->netId);
+            // [world-2b2] A body of a sim zone its player left is still alive: no tombstone, so a later spawn of it (the
+            // player came back) is taken.
+            if (d->reason != scene::DespawnReason::Left) Tombstone(d->netId);
             bodies.Remove(d->netId);
             asked.erase(d->netId);
             staleBefore.erase(d->netId);

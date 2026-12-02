@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | [world-1] built (no token, the start without flags, the offline fallback). [world-4] built (parties, protocol 19). [world-2a] built (one zone that follows the players). [world-2b1] built (skip events, audiences, the shared edit store, protocol 20). [world-2b2] and [world-3] built (sim zones, splits and merges, gate G27). |
+| Status | [world-1] built (no token, the start without flags, the offline fallback). [world-4] built (parties, protocol 19). [world-2a] built (one zone that follows the players). [world-2b1] built (skip events, audiences, the shared edit store, protocol 20). [world-2b2] and [world-3] built (sim zones, splits and merges, protocol 22, gate G27). |
 | Decided | - Owner's request (2026-11-30): "improve server sessions implement real open online world with sync in zones, remove token system, if server is open on stallion-macau.tun.ply.gg:16487 connect to it if not go to offline, so friends can just double click on exe without argument flags, party maker feature, in game click on player to add to party and discover world together, dynamic sync zone". <br> - Us (2026-11-30): items 1-7 of "Decision in brief", each with the recommended answer. |
 | Next | A review of [world-2a] .. [world-4]. |
 | Open | "Open questions" 1-4, each with the recommended answer. |
@@ -180,11 +180,11 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 - **NetIds and magic zone ids** are allocated from one server counter (each simulation's counter is set from it before
   its zone runs and read back after): unique across sim zones.
 - **Bodies.** A replicated body lives in the sim zone that made it and stays there; the entity checks of a client are
-  over its sim zone's bodies. When a player moves, its client alone gets an `EntityDespawn` (`Destroyed`) of every body
+  over its sim zone's bodies. When a player moves, its client alone gets an `EntityDespawn` (`Left`, protocol 22) of every body
   of the zone it leaves and an `EntitySpawn` of every body of the zone it enters, as its baseline would hold it (the rest
   pose of a resting body, the holder of a held one): `Server::Impl::HandOverBodies`. No body is destroyed and the other
-  clients see nothing. NetIds are never reused, so a client takes the spawn of a NetId it despawned before (it met the
-  body again). What the mover holds is released in the zone it leaves. A sim zone ends only with nobody in it, so its
+  clients see nothing. A `Left` despawn leaves no tombstone, so a client takes a later spawn of the NetId (it met the
+  body again); every other despawn still tombstones. What the mover holds is released in the zone it leaves. A sim zone ends only with nobody in it, so its
   bodies go with no event. A Detach with a NetId reaches the clients of other zones as a Detach without it (client
   rubble). `WorldZones.BodiesSurviveAMoveAndComeBackToTheMover`.
 - **Goblins** ([chr-3]). The server has one goblin set. The sim zone that steps it is the one whose window holds the

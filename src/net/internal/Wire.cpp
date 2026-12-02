@@ -772,7 +772,7 @@ namespace vortex::net {
                 EntityDespawn d;
                 d.netId = in.U32();
                 const uint8_t reason = in.U8();
-                if (in.Failed() || reason < 1 || reason > 3) return false;
+                if (in.Failed() || reason < 1 || reason > 4) return false;
                 d.reason = static_cast<scene::DespawnReason>(reason);
                 event = d;
                 return true;

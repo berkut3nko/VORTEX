@@ -200,6 +200,8 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   `GoblinStates` (tick u32, count u8 at most 32, then per goblin 19 B: id u16, feet i32 x 3 in 1/256 m, yaw u8, health u8,
   flags u8 = state bits 0-2 (`sim::GoblinState` 0 `Idle`, 1 `Chase`, 2 `Attack`, 3 `Flee`, 4 `Return`, 5 `Dead`), 8 chief,
   16 moving, 32 gone, attackSeq u8, hitSeq u8; server -> client, every 6th tick to each client within 64 m of a goblin).
+  Protocol 22: [world-2b2] `scene::DespawnReason` 4 `Left` (open-world.md "Zones", bodies: the body is alive in a sim
+  zone the client's player left; the client removes its copy without a tombstone and takes a later spawn of the NetId).
 - **The fight** [wp-7] (fight.md "Wire"): `CastRejection` 4 `NoCharge`, 5 `Dead`; `sim::DamageCause` 1 `Blast`, 2
   `Fall`, 3 `Lava`, 4 `Void`, 5 `Crush` (reserved for [si-2]), 6 `Goblin` ([chr-3], protocol 21); `sim::GameMode` 0 `Sandbox`, 1 `Deathmatch`, 2
   `Felling`, 3 `Siege` (protocol 16); `sim::RoundPhase` 0 `Warmup`, 1 `Countdown`, 2 `Live`, 3 `Ended`; `sim::RoundEnd` 0
@@ -314,7 +316,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   the release pose (no jump when the samples come). The checks use the same `MechanismTerm` / `HeldTerm` as the
   server (a confirmed hold only).
 - Also wire format: `WindowUpdate::kTerrainMode` (2) and `kReset`, `EntityKind` (1 `Light`, 2 `Object`, 3 `Mechanism`),
-  `scene::DespawnReason` (1 `Destroyed`, 2 `ToRubble`, 3 `Broken`), `PlayerButton` (1 `Jump`, 2 `Run`, 4 `Cast`, 8
+  `scene::DespawnReason` (1 `Destroyed`, 2 `ToRubble`, 3 `Broken`, 4 `Left`), `PlayerButton` (1 `Jump`, 2 `Run`, 4 `Cast`, 8
   `Crate`, 16 `Use`, 32 `Spell`), `RegionGenerator` (0 `Terrain`, 1 `Flat`, 2 `Land` since protocol 13: the region then carries
   `landHash` and `landSourceHash`, 8 bytes each, after `flatGroundVoxels`), `RegionTemplateId` (0 `Empty`, 1 `Playground`,
   2 `Hollowkeep` since protocol 16),
