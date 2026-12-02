@@ -604,7 +604,9 @@ namespace vortex::voxel {
                         const float v0 = s < 0.0f ? cv - 3.875f + 0.375f * float(k) : cv + 1.25f + 0.375f * float(k);
                         float lo = 0.0f, hi = 0.0f;
                         Range(up, v0, up + 0.375f, v0 + 0.375f, lo, hi);
-                        Box(up, v0, up + 0.375f, v0 + 0.375f, lo - kFoundation, hi + 2.0f + 0.25f * float(k & 1), m.wood);
+                        const float top = hi + 2.0f + 0.25f * float(k & 1);
+                        Box(up, v0, up + 0.375f, v0 + 0.375f, lo - kFoundation, top, m.wood);
+                        Box(up + 0.125f, v0, up + 0.25f, v0 + 0.375f, top, top + 0.375f, m.wood);   // the sharpened tip
                     }
                 for (const float s : {-1.0f, 1.0f}) {
                     const float v = cv + s * 1.75f, u = up - 0.75f;
@@ -1021,6 +1023,9 @@ namespace vortex::voxel {
             for (const float u : {cu - 1.25f, cu + 1.25f}) {
                 for (const float v : {-1.5f, 1.5f}) Box(u - 0.125f, v - 0.125f, u + 0.125f, v + 0.125f, bottom, eave, m.wood);
                 Box(u - 0.125f, -1.75f, u + 0.125f, 1.75f, eave, eave + 0.25f, m.wood);
+                // Knee braces from the posts up to the plate (settlements.md "Relief").
+                Beam(u, -1.375f, u, -0.75f, 0.125f, eave - 0.5f, eave - 0.25f, m.wood, 0.375f);
+                Beam(u, 1.375f, u, 0.75f, 0.125f, eave - 0.5f, eave - 0.25f, m.wood, 0.375f);
             }
             Gable(cu, 0.0f, 1.625f, 1.75f, eave + 0.25f, 0.8f, R(1) < 0.5f ? Or(m.thatch, m.planks) : m.planks);
             // A bedroll under the roof.
@@ -1079,6 +1084,13 @@ namespace vortex::voxel {
             Box(-A, cv - B, -A + t, cv + B, bottom, eave, m.stone);
             Box(-A + t, cv - B, A - t, cv - B + t, bottom, eave, m.stone);
             Box(-A + t, cv + B - t, A - t, cv + B, bottom, eave, m.stone);
+            {
+                // Relief: a plinth course over the highest ground, quoins, a door frame.
+                const Faces F{A, B, cv};
+                Course(F, bottom, hHi + 0.375f, Or(m.stoneDark, m.stone));
+                Quoins(F, hHi + 0.375f, eave, Or(m.graniteQuoin, m.stoneDark));
+                DoorFrame(F, cv - 0.5f, cv + 0.5f, floor, floor + 2.0f);
+            }
             Door(A - 0.5f * t, cv, 0.5f, 0.5f * t, floor, floor + 2.0f);
             Gable(0.0f, cv, A + 0.375f, B, eave, 0.9f, R(1) < 0.7f ? Or(m.thatch, m.planks) : Or(m.slate, m.planks));
             Box(-A + t, cv - B + t, -A + t + 0.75f, cv - B + t + 1.75f, floor, floor + 0.375f, Or(m.thatch, m.planks));
@@ -1272,6 +1284,26 @@ namespace vortex::voxel {
             Fence(A - w, 1.0f, A, B, 0.875f, wattle, [](float) { return false; });
             Fence(-A, -B, -A + w, B, 0.875f, wattle, [](float) { return false; });
             for (const float v0 : {-B, B - w}) Fence(-A + w, v0, A - w, v0 + w, 0.875f, wattle, [](float) { return false; });
+            // Stakes through the wattle every metre, a voxel proud of both faces and 0.25 m over the top (settlements.md
+            // "Relief").
+            const auto stake = [&](float u0, float v0, float u1, float v1) {
+                float a = 0.0f, b = 0.0f;
+                Range(u0 - 1.0f, v0 - 1.0f, u1 + 1.0f, v1 + 1.0f, a, b);
+                Box(u0, v0, u1, v1, bottom, b + 0.875f + 0.25f, m.wood);
+            };
+            // On the joints between the fence's pieces, so each stake holds the ends of both.
+            const auto joints = [&](float a0, float a1) {
+                std::vector<float> out;
+                for (int k = 1; k < Pieces(a1 - a0, kPiece); ++k) out.push_back(a0 + PieceStep(a1 - a0, kPiece) * float(k));
+                return out;
+            };
+            for (const auto& run : {std::array<float, 2>{-B, -1.0f}, std::array<float, 2>{1.0f, B}})
+                for (const float v : joints(run[0], run[1])) stake(A - w - vs, v - 0.125f, A + vs, v + 0.125f);
+            for (const float v : joints(-B, B)) stake(-A - vs, v - 0.125f, -A + w + vs, v + 0.125f);
+            for (const float u : joints(-A + w, A - w)) {
+                stake(u - 0.125f, -B - vs, u + 0.125f, -B + w + vs);
+                stake(u - 0.125f, B - w - vs, u + 0.125f, B + vs);
+            }
             // The gate posts either side of the 1.5 m gap, where the path from the house meets the fence.
             for (const float v0 : {-1.0f, 0.75f}) {
                 float a = 0.0f, b = 0.0f;
@@ -1363,6 +1395,17 @@ namespace vortex::voxel {
             Walls(A, B, 0.0f, t, bottom, eave, m.stone);
             const float pitch = 0.9f;
             Gable(0.0f, 0.0f, A + 0.375f, B, eave, pitch, R(1) < 0.6f ? Or(m.thatch, m.planks) : Or(m.roofTile, m.planks));
+            {
+                // Relief (settlements.md "Relief"): a plinth course, quoins, frames round the doors and the windows, beam ends
+                // under the eaves, ivy up the back of some.
+                const Faces F{A, B, 0.0f};
+                Course(F, bottom, floor + 0.5f, Or(m.stoneDark, m.stone));
+                Quoins(F, floor + 0.5f, eave, Or(m.graniteQuoin, m.stoneDark));
+                for (const float v : {-4.0f, 4.0f}) DoorFrame(F, v - 0.625f, v + 0.625f, floor, floor + 2.25f);
+                for (const float v : {-6.0f, -1.5f, 1.5f, 6.0f}) WindowFrame(F, 0, v - 0.5f, v + 0.5f, floor + 1.0f, floor + 1.75f);
+                for (const float v : {-6.5f, -5.5f, -2.0f, 2.0f, 5.5f, 6.5f}) BeamEnds(F, {v}, eave);
+                if (R(33) < 0.5f) Ivy(F, 1, -B + 1.0f, -2.5f, floor + 0.5f, eave - 0.5f, 440u);
+            }
             for (const float v : {-4.0f, 4.0f}) Door(A - 0.5f * t, v, 0.625f, 0.5f * t, floor, floor + 2.25f);
             for (const float v : {-6.0f, -1.5f, 1.5f, 6.0f}) Box(A - t, v - 0.5f, A, v + 0.5f, floor + 1.0f, floor + 1.75f, 0);
             Table(0.0f, 0.0f, 0.5f, 4.0f, floor, floor + 0.875f);
@@ -1391,6 +1434,16 @@ namespace vortex::voxel {
             Box(-A + t, B - t, A, B, bottom, eave, m.stone);
             Box(A - 0.25f, -B + t, A, B - t, eave - 0.25f, eave, m.wood);
             for (const float v : {-1.25f, 1.25f}) Box(A - 0.25f, v - 0.125f, A, v + 0.125f, bottom, eave - 0.25f, m.wood);
+            {
+                // Relief: a plinth course round the 3 stone walls, quoins, beam ends under the eaves, ivy up a side of some.
+                const Faces F{A, B, 0.0f};
+                Proud(F, 1, -B - vs, B + vs, bottom, floor + 0.5f, Or(m.stoneDark, m.stone));
+                Proud(F, 2, -A, A, bottom, floor + 0.5f, Or(m.stoneDark, m.stone));
+                Proud(F, 3, -A, A, bottom, floor + 0.5f, Or(m.stoneDark, m.stone));
+                Quoins(F, floor + 0.5f, eave, Or(m.graniteQuoin, m.stoneDark));
+                for (const float v : {-2.0f, 0.0f, 2.0f}) BeamEnds(F, {v}, eave);
+                if (R(33) < 0.5f) Ivy(F, R(34) < 0.5f ? 2 : 3, -A + 1.0f, A - 1.25f, floor + 0.5f, eave - 0.5f, 460u);
+            }
             const float pitch = 0.8f;
             Gable(0.0f, 0.0f, A + 0.375f, B, eave, pitch, R(1) < 0.5f ? Or(m.slate, m.planks) : m.planks);
             // The forge in the back corner, its coals, its chimney.
@@ -1441,6 +1494,12 @@ namespace vortex::voxel {
                     for (const float v : {cv - 1.25f, cv + 1.0f}) Box(u, v, u + 0.25f, v + 0.25f, bottom, eave, m.wood);
                     Box(u, cv - 1.375f, u + 0.25f, cv + 1.375f, eave, eave + 0.25f, m.wood);
                 }
+                // Knee braces from each post up to its plate (settlements.md "Relief").
+                for (const float u : {cu - 1.0f, cu + 0.75f}) {
+                    // Each runs a voxel into its plate, so the ends meet on whole voxels whatever the floor's height.
+                    Beam(u + 0.125f, cv - 1.0f, u + 0.125f, cv - 0.5f, 0.125f, eave - 0.5f, eave - 0.25f, m.wood, 0.375f);
+                    Beam(u + 0.125f, cv + 1.0f, u + 0.125f, cv + 0.5f, 0.125f, eave - 0.5f, eave - 0.25f, m.wood, 0.375f);
+                }
                 Gable(cu, cv, 1.375f, 1.375f, eave + 0.25f, 0.6f, R(10u + uint32_t(cv + 8.0f)) < 0.5f ? Or(m.thatch, m.planks) : m.planks);
                 Box(cu + 0.5f, cv - 1.0f, cu + 0.75f, cv + 1.0f, floor, floor + 0.875f, m.planks);
                 // The stall's stock behind its counter: a crate and a barrel side by side.
@@ -1485,6 +1544,28 @@ namespace vortex::voxel {
             Box(-A + t, -B + t, A - t, B - t, floor - 0.25f, floor, m.dirt);
             Walls(A, B, 0.0f, t, bottom, plinth, m.stone);
             Walls(A, B, 0.0f, 0.25f, plinth, eave, m.planks);
+            {
+                // Relief: a plinth course, battens over the planks' joints, corner posts and a top plate a voxel proud, a
+                // frame round the wide door, beam ends under the eaves.
+                const Faces F{A, B, 0.0f};
+                Course(F, bottom, floor + 0.5f, Or(m.stoneDark, m.stone));
+                Course(F, eave - 0.25f, eave, m.wood);
+                for (const float su : {-1.0f, 1.0f})
+                    for (const float sv : {-1.0f, 1.0f}) {
+                        const float vEdge = sv * B, uEdge = su * A;
+                        Proud(F, su > 0.0f ? 0 : 1, std::min(vEdge - sv * 0.375f, vEdge + sv * vs), std::max(vEdge - sv * 0.375f, vEdge + sv * vs), plinth, eave - 0.25f, m.wood);
+                        Proud(F, sv > 0.0f ? 2 : 3, std::min(uEdge, uEdge - su * 0.375f), std::max(uEdge, uEdge - su * 0.375f), plinth, eave - 0.25f, m.wood);
+                    }
+                for (float a = -B + 0.875f; a < B - 0.875f; a += 0.75f) {
+                    if (std::abs(a + 0.125f) >= 2.0f) Proud(F, 0, a, a + 0.25f, plinth, eave - 0.25f, m.wood);
+                    Proud(F, 1, a, a + 0.25f, plinth, eave - 0.25f, m.wood);
+                }
+                for (float a = -A + 0.875f; a < A - 0.875f; a += 0.75f)
+                    for (const int face : {2, 3}) Proud(F, face, a, a + 0.25f, plinth, eave - 0.25f, m.wood);
+                DoorFrame(F, -1.25f, 1.25f, floor, floor + 3.0f);
+                for (const float v : {-4.125f, -3.375f, 2.625f, 3.375f}) Proud(F, 0, v, v + 0.25f, eave - 0.25f, eave, m.wood, 0.375f);
+                for (const float v : {-4.125f, -3.375f, 2.625f, 3.375f}) Proud(F, 1, v, v + 0.25f, eave - 0.25f, eave, m.wood, 0.375f);
+            }
             Gable(0.0f, 0.0f, A + 0.375f, B, eave, 0.9f, R(1) < 0.6f ? Or(m.thatch, m.planks) : m.planks);
             Door(A - 0.25f, 0.0f, 1.25f, 0.25f, floor, floor + 3.0f);
             const uint8_t hay = Hay();
@@ -1536,6 +1617,19 @@ namespace vortex::voxel {
             }
             Box(-A + t, -B + t, A - t, B - t, floor - 0.25f, floor, Or(m.gravel, m.stone));
             Walls(A, B, 0.0f, t, bottom, eave, Or(m.ashlar, m.stone));
+            {
+                // Relief: a granite plinth course, quoins, a corbel course under the eaves, frames round the door and the
+                // tall windows; the tower's own plinth and quoins.
+                const Faces F{A, B, 0.0f};
+                Course(F, bottom, floor + 0.5f, granite);
+                Quoins(F, floor + 0.5f, eave - 0.25f, Or(m.graniteQuoin, granite));
+                Course(F, eave - 0.25f, eave, granite);
+                DoorFrame(F, -0.625f, 0.625f, floor, floor + 2.5f);
+                for (const float v : {-2.5f, 2.5f}) WindowFrame(F, 0, v - 0.375f, v + 0.375f, floor + 1.25f, floor + 2.75f);
+                const Faces T{1.0f, 0.75f, -B - 1.75f, A - 1.0f};
+                Course(T, bottom, floor + 0.5f, granite);
+                Quoins(T, floor + 0.5f, eave + 1.5f, Or(m.graniteQuoin, granite));
+            }
             Gable(0.0f, 0.0f, A + 0.375f, B, eave, 0.9f, Or(m.slate, m.planks));
             Door(A - 0.5f * t, 0.0f, 0.625f, 0.5f * t, floor, floor + 2.5f);
             for (const float v : {-2.5f, 2.5f}) Box(A - t, v - 0.375f, A, v + 0.375f, floor + 1.25f, floor + 2.75f, 0);

@@ -247,14 +247,14 @@ TEST(LandStructures, WaysideFillGoldenHash) {
     const uint64_t hash =
         PlansHash({LandStructureKind::RuinedHall, LandStructureKind::WoodcutterCamp, LandStructureKind::ShepherdHut, LandStructureKind::StoneRing});
     std::printf("Wayside fill golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x611d84d8d511113aull);
+    EXPECT_EQ(hash, 0x61d86a784e67807bull);
 }
 
 // The lived-in kinds (settlements.md "New kinds"): their plans are pinned.
 TEST(LandStructures, LivedInKindsGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::House, LandStructureKind::Garden, LandStructureKind::Field, LandStructureKind::Pen});
     std::printf("Lived-in kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x70e0d4e8a5098895ull);
+    EXPECT_EQ(hash, 0x2cb731316aa450ebull);
 }
 
 // settlements.md "Rules for every site" 3: outside its cluster a landmark kind keeps 300 m from itself, and clusters of
@@ -324,7 +324,7 @@ TEST(LandStructures, VillageKindsGoldenHash) {
         PlansHash({LandStructureKind::Longhouse, LandStructureKind::Smithy, LandStructureKind::Market, LandStructureKind::VillageGate,
                    LandStructureKind::Barn, LandStructureKind::Chapel});
     std::printf("Village kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x9707ec81c2cbaef2ull);
+    EXPECT_EQ(hash, 0x04c51ebc15ea4fa8ull);
 }
 
 // settlements.md "The town planner": the plaza stands on the spawn with nothing within 4 m of it over its paving; the village
@@ -391,7 +391,7 @@ TEST(LandStructures, EveryLivedInRoomIsFurnishedAndLit) {
 TEST(LandStructures, GoblinDungeonGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::GoblinDungeon});
     std::printf("Goblin dungeon golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0xc93120a951a622dfull);
+    EXPECT_EQ(hash, 0x5dd4873d6532506aull);
 }
 
 // In a cave the dungeon stands in the chamber, its guard room's floor on the tunnel's floor, and names the 7 room floors the

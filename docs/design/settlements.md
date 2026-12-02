@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[town-1]` built: the settlement planner ("The planner as built"). `[town-2]` built in the engine: the village on the spawn ("The town planner as built"). `[town-3]` built: furniture ("Furniture"). `[town-4]` built in the engine: glowing lanterns, embers and coals and the plans' lights ("Light inside"). `[town-5]` built: the barn and the chapel ("More structure types"; the mill is not built). `[town-6]` built: fences and hay ("Fences and hay"). `[town-7]` built: the village ring ("The village ring"). `[town-8]` built: relief on the houses ("Relief"). |
+| Status | `[town-1]` built: the settlement planner ("The planner as built"). `[town-2]` built in the engine: the village on the spawn ("The town planner as built"). `[town-3]` built: furniture ("Furniture"). `[town-4]` built in the engine: glowing lanterns, embers and coals and the plans' lights ("Light inside"). `[town-5]` built: the barn and the chapel ("More structure types"; the mill is not built). `[town-6]` built: fences and hay ("Fences and hay"). `[town-7]` built: the village ring ("The village ring"). `[town-8]` built: relief on the houses ("Relief"). `[town-9]` built: relief on the other structures ("Relief"). |
 | Decided | The owner, 2026-12-01: "Design complex system of logic structure placement, town creation, continue implementing new structures, furniture, pay attention for lighting inside. Review you're spammed random same structures on maps with no sense at all, default playground is removed, it's ok. Build village on spawn point." Us: this design. |
 | Next | `[town-1]`. |
 | Marks | (e) is an estimate. (m) is a measurement. |
@@ -319,6 +319,25 @@ down to the middle post on the sides), beam ends over the posts. Ivy on 45 in 10
 its window, in strips of uneven height. Each brace runs a voxel into the sill beam and the top plate: a floor off the
 voxel planes otherwise left a voxel of air at its ends (the bench's `beam end` seam). `LandStructures.EveryHouseCarriesRelief`.
 
+**The other structures as built (2026-12-02, `[town-9]`).**
+- The longhouse: a plinth course, quoins, frames round its 2 doors and 4 windows, 6 beam ends under each eave, ivy up
+  the back of half of them.
+- The smithy: a plinth course round its 3 stone walls, quoins, 3 beam ends under each eave, ivy up a side of half.
+- The barn: a plinth course, battens 0.25 m wide over the planks' joints every 0.75 m, corner posts and a top plate a
+  voxel proud, a frame round the wide door, beam ends over 4 battens of the front and the back.
+- The chapel: a granite plinth course, quoins, a corbel course under the eaves, frames round the door and the 2 tall
+  windows; the chime tower its own plinth course and quoins.
+- The market's stalls: knee braces from every post up into its plate. The woodcutter's shelter: the same.
+- The garden: oak stakes through the wattle on every joint of its pieces, a voxel proud of both faces and 0.25 m over
+  the top.
+- The shepherd's hut: a plinth course over the highest ground of its footprint, quoins, a door frame.
+- The goblin dungeon's palisade: a sharpened tip on every log.
+- Not changed: the ruins (the burned farmstead and row, the tower stump, the hill tower, the ruined hall, the wall run)
+  keep their ragged pieces: a proud plinth band on `Ruin` put a voxel of air beside their door posts and beams and
+  buried its toe on slopes (750 seams, 160 buried on the bench), so it was taken out. The well, the waystone, the
+  chime tower and the stone ring are small blocks and posts with no flat face to relieve.
+- Every brace runs a voxel into the plate or beam it meets, as on the houses.
+
 ## Stages
 
 | ID | Stage | Acceptance |
@@ -331,7 +350,7 @@ voxel planes otherwise left a voxel of air at its ends (the bench's `beam end` s
 | `[town-6]` | Fences and hay: stone walls, post and rail, the dooryard, the hay loft, haystacks, the yards at the village edge. **Built** ("Fences and hay") | `--bench all` 0 defects; the village's edge in a screenshot |
 | `[town-7]` | The village ring: a dry-stone wall round the village with gates at the routes, breaches and a shallow ditch. **Built** ("The village ring") | `--bench all` 0 defects; every gate and breach reached; the ring, a breach and the ditch in screenshots; the store's use before and after |
 | `[town-8]` | Relief on the houses. **Built** ("Relief") | `--bench all` 0 defects; a house from the ground in a screenshot |
-| `[town-9]` | Relief on every other structure ("Relief") | `--bench all` 0 defects; screenshots; the stamp cost and the store's use |
+| `[town-9]` | Relief on every other structure. **Built** ("Relief") | `--bench all` 0 defects; screenshots; the stamp cost and the store's use |
 
 ## Rejected alternatives
 

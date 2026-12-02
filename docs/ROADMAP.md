@@ -21,7 +21,9 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   breaches with broken stumps, rubble and a fallen section, and a shallow ditch outside in 3 bands of 0.3 and 0.6 m.
   `--bench all` 2071 runs, 0 defects; the walk reaches every gate and breach. Chunk cost round the sites 79 against 81 us.
   [town-8]: relief on the houses (plinth courses, quoins, door and window frames, beam ends, a proud timber frame with
-  braces on the timber storeys, ivy on some). Next: [town-9], relief on every other structure.
+  braces on the timber storeys, ivy on some). [town-9]: the same rule on the longhouse, the smithy, the barn, the chapel,
+  the market's stalls, the garden, the shepherd's hut, the woodcutter's shelter and the dungeon's palisade (the ruins
+  keep their ragged pieces).
 - **Characters [chr-1]..[chr-3]: built, not reviewed** (2026-12-01; [design/characters.md](design/characters.md)). The
   players' figures are a rigid-part rig of 7 voxel parts at 1/16 m (`vortex.scene:rig`: clips in code, blended by speed,
   ground, cast, hit and death; no wire change). 7 villagers stand and walk in the village by the plan and the server tick
