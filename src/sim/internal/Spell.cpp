@@ -105,7 +105,8 @@ namespace vortex::sim {
                                      uint32_t{s.stairsMinRiseQ}, uint32_t{s.bridgeLevelQ}, uint32_t{s.bridgeMinQ}, uint32_t{s.bridgeEndQ},
                                      uint32_t{s.socketSpacing}, uint32_t{s.pegLengthQ}, uint32_t{s.aimLevel ? 1u : 0u}, uint32_t{s.armTicks},
                                      uint32_t{s.burstRadiusQ}, uint32_t{s.leapMaxTicks}, uint32_t{s.heatLifetimeTicks},
-                                     uint32_t{s.heatRadiusQ}, uint32_t{s.scorchDamage}, uint32_t{s.burnTicks}, uint32_t{s.levelFill ? 1u : 0u}})
+                                     uint32_t{s.heatRadiusQ}, uint32_t{s.scorchDamage}, uint32_t{s.burnTicks}, uint32_t{s.levelFill ? 1u : 0u},
+                                     uint32_t{s.postRadius}, uint32_t{s.postWall}, uint32_t{s.wallStairs ? 1u : 0u}})
                 h = voxel::HashMix64(h, v);
             h = MixZone(h, s.zone3);
             return h;
@@ -211,9 +212,14 @@ namespace vortex::sim {
             s.bandCount = 6;
             s.bandVoxels = U8(V(1.0));
             s.bandFirstTick = 18;
-            s.lifetimeTicks = 900;
+            // The owner's redesign of 2026-12-01 ("redesign rising spire spell, to make it usefull"): a firing post on open
+            // ground, stairs to the top of a wall, 12 s; the ledges are gone (ledgeSpacing 0).
+            s.lifetimeTicks = 720;
             s.expiryMap = voxel::Map_Unknit;
-            s.ledgeSpacing = U8(V(1.0));
+            s.postRadius = U8(V(0.75));
+            s.postWall = U8(V(0.5));
+            s.wallStairs = true;
+            s.ledgeSpacing = 0;
             s.ledgeWidth = U8(V(0.75));
             s.ledgeOut = U8(V(0.5));
             s.ledgeThick = U8(std::max(1, V(0.25)));

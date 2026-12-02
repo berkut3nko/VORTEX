@@ -321,6 +321,27 @@ Pitch, Burning and the hazard cap are 15, 8 and 15 HP/s again, the hot-contact s
 pins it (every offensive spell above one blast per cast; no spell under its pre-regulation damage; Rebar Lance,
 Shatter Spike, Meltdown Beam and Punch at least their pre-regulation removal).
 
+### Rising Spire, revised (decided 2026-12-02)
+
+The owner (2026-12-01): "redesign rising spire spell, to make it usefull". Players did not use the pillar with ledges
+and the ride-up Lift. Decided (our recommended answer): one tap, two uses by what it hits, 12 s (720 ticks, was 15 s),
+the same 35 mana and the same knit, registry, spawn guard and integer ops.
+
+- **At a wall or a steep face** (a hit face with a horizontal normal; `SpellDef::wallStairs`): knit stairs from the ground
+  in front of the face up to its top, the top step level with the top, built as the Rise gesture's stairs (0.375 m rise,
+  0.5 m run, 1 m wide) from a start the stairs' run out from the face. The siege use: up a wall in one cast. A face
+  under 1 m or over 6 m high gets the firing post instead.
+- **On open ground** (a floor hit): the pillar and its Lift as before (the rider rises with the bands: the movement rule
+  and `kPlayerRuleRevision` are unchanged), topped by a **firing post**: a platform of `postRadius` (0.75 m) round the
+  top and a parapet `postWall` (0.5 m) high on its rim, open over a quarter toward the caster, where a player steps off
+  (a 6 m drop: no fall damage under 8 m). The ledges are gone (`ledgeSpacing` 0). The fight use: a firing post.
+- Never traps or crushes: every fill takes only open cells, the parapet stands outside the Lift's cylinder plus the
+  player's radius, and the post is open on one side.
+- The drawn Rise (stairs and bridge, and the bar's Barricade Wave bridge) is unchanged.
+
+Tests: `Magic.RisingSpireAtAWallRaisesStairsToItsTop`, `Magic.RisingSpireLiftsItsCaster` (the post at every voxel
+size), `Movement.SpireRiderNoCorrection`; the game's `--spell-demo spire-uses` shows both uses.
+
 ### Metal builds (decided 2026-12-01)
 
 The owner: "improved metal element drawing for building walls, bridges, fill holes". Metal is the building element;

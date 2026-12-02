@@ -73,7 +73,7 @@ TEST(SpellTable, SizesHoldWithinOneVoxelAcrossVoxelSizes) {
         const sim::SpellDef& rune = t.spells[sim::kRuneTrap];
         ExpectWithinAVoxel(pour.fallMax * static_cast<double>(vs), 8.0, vs, "Molten Pour's fall");
         ExpectWithinAVoxel(spire.riseMax * static_cast<double>(vs), 6.0, vs, "Rising Spire's rise");
-        ExpectWithinAVoxel(spire.ledgeSpacing * static_cast<double>(vs), 1.0, vs, "Rising Spire's ledges");
+        ExpectWithinAVoxel(spire.postRadius * static_cast<double>(vs), 0.75, vs, "Rising Spire's firing post");
         ExpectWithinAVoxel(spire.stepRise * static_cast<double>(vs), 0.375, vs, "a step's rise");
         ExpectWithinAVoxel(spire.stepRun * static_cast<double>(vs), 0.5, vs, "a step's run");
         ExpectWithinAVoxel(spire.deckWidth * static_cast<double>(vs), 1.5, vs, "a bridge's deck");

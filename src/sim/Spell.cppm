@@ -118,6 +118,11 @@ export namespace vortex::sim {
         uint8_t ledgeOut = 0;              ///< voxels out of the column
         uint8_t ledgeThick = 0;            ///< voxels
         uint8_t bandVoxels = 0;            ///< voxels of height per band (band k: [k, k + 1) of them over the seed)
+        // Rising Spire's firing post (magic.md "Rising Spire, revised"): a platform of postRadius voxels round the top and a
+        // parapet postWall voxels high on its rim, open toward the caster; wallStairs: a tap at a wall raises stairs to its top.
+        uint8_t postRadius = 0;
+        uint8_t postWall = 0;
+        bool wallStairs = false;
         // Rising Spire's Rise gesture: stairs or a bridge (magic.md "Casting: mana, gestures and projectiles")
         bool drawsRise = false;
         uint8_t stepRise = 0, stepRun = 0, stepWidth = 0;    ///< voxels
