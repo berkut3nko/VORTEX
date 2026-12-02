@@ -919,6 +919,12 @@ namespace vortex::voxel {
         }
         mark(FortPart::LeanTos);
 
+        // The tunnel's turns, for its torches (section 12's lights): plan x, z, the floor there, and the face's normal.
+        struct TunnelTorch {
+            float x, z, floor;
+            glm::vec2 n;
+        };
+        std::vector<TunnelTorch> tunnelTorches;
         // 12. Weak spots and hidden ways (castle-siege.md "Weak spots on walls", "Room list"): the filled-in old gate, the
         // repair patch, the drain, the shored bay over tuff, the latrine chute, the well, the undercroft and the cistern
         // under the sanctum, the secret stair tunnel with its tuff plug, the postern.
@@ -1021,6 +1027,9 @@ namespace vortex::voxel {
                 tunnel(legs[size_t(k)], legs[size_t(k + 1)], f0, f1, 0.5f, 2.25f);
                 run += len;
                 if (k > 0) fbox(legs[size_t(k)].x - 0.5f, legs[size_t(k)].y - 0.5f, legs[size_t(k)].x + 0.5f, legs[size_t(k)].y + 0.5f, f0, f0 + 2.0f, 0);   // the turn
+                // A torch on each turn's outer face: the first turn's south face, the second's north face.
+                if (k == 1) tunnelTorches.push_back({legs[1].x, legs[1].y + 0.5f, f0, {0.0f, -1.0f}});
+                if (k == 2) tunnelTorches.push_back({legs[2].x, legs[2].y - 0.5f, f0, {0.0f, 1.0f}});
             }
             tunnel(legs[3], {92.0f, mouthZ}, foot, foot, 0.5f, 2.25f);
             fbox(91.5f, mouthZ - 1.5f, 92.5f, mouthZ, foot, foot + 2.25f, m.tuff);
@@ -1069,10 +1078,11 @@ namespace vortex::voxel {
                 fbox(x - 0.125f, z - 0.125f, x + 0.125f, z + 0.125f, floor + 0.75f, floor + 0.875f, m.torch);
                 plan.lights.push_back({P3(x, floor + 1.4f, z), kEmbers, 3.5f, 7.0f});
             };
-            torch(0.0f, 10.0f, {0.0f, 1.0f}, 1.25f);       // G1, both sides
-            torch(0.0f, 14.0f, {0.0f, -1.0f}, 1.25f);
-            torch(22.0f, 3.0f, {0.0f, 1.0f}, 2.0f);       // G2's passage, inside the inner portcullis
-            torch(22.0f, 7.0f, {0.0f, -1.0f}, 2.0f);
+            torch(-1.0f, 10.0f, {0.0f, 1.0f}, 1.25f);      // G1, both sides, outside its leaves
+            torch(-1.0f, 14.0f, {0.0f, -1.0f}, 1.25f);
+            torch(23.5f, 3.0f, {0.0f, 1.0f}, 2.0f);       // G2's passage, past its leaves
+            torch(23.5f, 7.0f, {0.0f, -1.0f}, 2.0f);
+            for (const TunnelTorch& tt : tunnelTorches) torch(tt.x, tt.z, tt.n, tt.floor + 1.5f);   // the tunnel's 2 turns
             brazier(16.0f, 1.0f, 5.0f);                   // the murder room
             brazier(19.5f, 7.5f, 5.0f);
             torch(84.75f, 26.5f, {0.0f, -1.0f}, 6.0f);     // G3's passage at its turn
@@ -1104,6 +1114,12 @@ namespace vortex::voxel {
             for (int k = 0; k < 3; ++k) prop(FortProp::Barrel, 76.0f + 0.875f * float(k), 33.5f, 4.0f, true);
             prop(FortProp::Table, 64.0f, 38.75f, 4.0f, true);
             prop(FortProp::Table, 64.0f, 41.5f, 4.0f, true);
+            // Stones for the murder holes (crates of them) in G2's murder room, barrels by G3, crates by the postern.
+            for (int k = 0; k < 4; ++k) prop(FortProp::Crate, 16.5f + 1.0f * float(k), 4.0f, 5.0f, true);
+            prop(FortProp::Barrel, 80.0f, 26.0f, 4.0f, true);
+            prop(FortProp::Barrel, 80.0f, 27.0f, 4.0f, true);
+            prop(FortProp::Crate, 108.0f, 22.0f, 0.0f, true);
+            prop(FortProp::Crate, 108.0f, 26.0f, 0.0f, true);
             // The keep's upper hall: 2 crates.
             prop(FortProp::Crate, 99.0f, 37.0f, 17.25f, true);
             prop(FortProp::Crate, 99.0f, 43.0f, 17.25f, true);

@@ -699,6 +699,20 @@ namespace vortex::sim {
 
         // 3. Locked or jammed, 4. busy.
         if (IsLockedOrJammed(*m) || (g && IsLockedOrJammed(*g))) return UseResult::Locked;
+        // A barred door: its thrown bar refuses an eye on the door's other side.
+        if (m->desc.kind == MechanismKind::Door)
+            if (const DoorBar* bar = scene.TryGet<DoorBar>(target.entity); bar && scene.IsValid(bar->bar))
+                if (const scene::Mechanism* b = scene.TryGet<scene::Mechanism>(bar->bar);
+                    b && b->track.count > 0 && PositionAt(*b, tick) == b->desc.maxPos) {
+                    if (const scene::Transform* t = scene.TryGet<scene::Transform>(bar->bar)) {
+                        // The door's middle at rest (its spawn rotation turns the block box) and the bar's foot.
+                        const double vs = static_cast<double>(simulation.World().VoxelSize());
+                        const glm::quat r0 = glm::angleAxis(static_cast<float>(m->quarterTurns * 1.5707963267948966), glm::vec3(0.0f, 1.0f, 0.0f));
+                        const glm::dvec3 centre = glm::dvec3(m->spawnVoxel) * vs + glm::dvec3(r0 * BoxCentre(m->desc.blockBox)) * vs;
+                        const glm::dvec3 toBar = glm::dvec3(t->current.position) - centre, toEye = eye - centre;
+                        if (toBar.x * toEye.x + toBar.z * toEye.z < 0.0) return UseResult::Locked;
+                    }
+                }
         const auto busy = [tick](const Mechanism& x) { return x.anyDecision && tick - x.lastDecisionTick < kMechanismBusyTicks; };
         if (busy(*m) || (g && busy(*g))) return UseResult::Busy;
 
@@ -750,7 +764,7 @@ namespace vortex::sim {
             changes.push_back({entity, x.track.Newest()});
         };
         push(target.entity, *m, sm, pm, to);
-        if (m->desc.kind == MechanismKind::Lever && !g) return UseResult::Broken;
+        if (m->desc.kind == MechanismKind::Lever && !g && !scene.TryGet<BarLever>(target.entity)) return UseResult::Broken;
         if (g) {
             const uint32_t sg = startOf(*g);
             push(gEntity, *g, sg, PositionAt(*g, sg), gTo);
@@ -777,6 +791,8 @@ namespace vortex::sim {
             return "Locked";
         }
         if (m->desc.kind == MechanismKind::Door) return m->track.Newest().targetPos != 0 ? "[E] Close" : "[E] Open";
+        if (simulation.Scene().TryGet<BarLever>(target.entity))
+            return m->track.Newest().targetPos == m->desc.maxPos ? "[E] Draw the bar" : "[E] Bar the door";
         return m->track.Newest().targetPos == m->desc.maxPos ? "[E] Lower gate" : "[E] Raise gate";
     }
 

@@ -94,7 +94,7 @@ TEST(Hollowkeep, TheTemplateAddsOnlyWhatIsNotVoxels) {
 TEST(Hollowkeep, ThePortcullisesAndTheirLeversPassTheAuthoringRule) {
     // G2's outer and inner portcullis and G3's, each with its own lever 3 m and more from it (castle-siege.md "Gates and doors").
     const Baked& b = Castle();
-    ASSERT_EQ(b.castle.mechanisms.size(), 6u);
+    ASSERT_EQ(b.castle.mechanisms.size(), 14u);
     for (size_t i = 0; i < 6; i += 2) {
         EXPECT_EQ(b.castle.mechanisms[i].desc.kind, sim::MechanismKind::Portcullis);
         EXPECT_EQ(b.castle.mechanisms[i + 1].desc.kind, sim::MechanismKind::Lever);
@@ -181,7 +181,15 @@ TEST(Hollowkeep, TheGuardroomsLeverLightsAndPropsStayUnderTheCaps) {
     EXPECT_LE(plan.props.size(), 48u) << "the props' cap (castle-siege.md 'Interactions')";
     EXPECT_GE(b.castle.lights.size(), 7u);
     EXPECT_LE(b.castle.lights.size(), 16u) << "a light budget for the UHD 620";
-    ASSERT_EQ(b.castle.mechanisms.size(), 6u);
+    ASSERT_EQ(b.castle.mechanisms.size(), 14u) << "3 portcullises and levers, 5 door leaves, 3 bars";
+    size_t doors = 0, bars = 0;
+    for (const sim::TemplateMechanism& tm : b.castle.mechanisms) {
+        doors += tm.desc.kind == sim::MechanismKind::Door ? 1u : 0u;
+        bars += tm.barFor >= 0 ? 1u : 0u;
+        if (tm.barFor >= 0) EXPECT_EQ(b.castle.mechanisms[size_t(tm.barFor)].desc.kind, sim::MechanismKind::Door);
+    }
+    EXPECT_EQ(doors, 5u);
+    EXPECT_EQ(bars, 3u);
     EXPECT_EQ(b.castle.mechanisms[1].spawnVoxel.y, int(std::floor((plan.base + 5.0f) / vs))) << "the lever stands on the murder room's floor";
 }
 

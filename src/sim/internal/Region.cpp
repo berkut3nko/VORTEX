@@ -815,6 +815,13 @@ namespace vortex::sim {
             if (link < 0 || static_cast<size_t>(link) >= made.size() || made[i] == scene::kNoEntity) continue;
             if (Mechanism* m = simulation.Scene().TryGet<Mechanism>(made[i])) m->linked = made[static_cast<size_t>(link)];
         }
+        for (size_t i = 0; i < t.mechanisms.size(); ++i) {
+            const int32_t door = t.mechanisms[i].barFor;
+            if (door < 0 || static_cast<size_t>(door) >= made.size() || made[i] == scene::kNoEntity || made[static_cast<size_t>(door)] == scene::kNoEntity)
+                continue;
+            simulation.Scene().Registry().emplace_or_replace<DoorBar>(made[static_cast<size_t>(door)], DoorBar{made[i]});
+            simulation.Scene().Registry().emplace_or_replace<BarLever>(made[i], BarLever{made[static_cast<size_t>(door)]});
+        }
         return made;
     }
 
