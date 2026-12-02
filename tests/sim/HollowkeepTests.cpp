@@ -91,12 +91,15 @@ TEST(Hollowkeep, TheTemplateAddsOnlyWhatIsNotVoxels) {
     EXPECT_NEAR(float(b.castle.spawn.y), plan.gateGround + 0.1f, 1.0e-3f);
 }
 
-TEST(Hollowkeep, ThePortcullisAndItsLeverPassTheAuthoringRule) {
+TEST(Hollowkeep, ThePortcullisesAndTheirLeversPassTheAuthoringRule) {
+    // G2's outer and inner portcullis and G3's, each with its own lever 3 m and more from it (castle-siege.md "Gates and doors").
     const Baked& b = Castle();
-    ASSERT_EQ(b.castle.mechanisms.size(), 2u);
-    EXPECT_EQ(b.castle.mechanisms[0].desc.kind, sim::MechanismKind::Portcullis);
-    EXPECT_EQ(b.castle.mechanisms[1].desc.kind, sim::MechanismKind::Lever);
-    EXPECT_EQ(b.castle.mechanisms[1].link, 0);
+    ASSERT_EQ(b.castle.mechanisms.size(), 6u);
+    for (size_t i = 0; i < 6; i += 2) {
+        EXPECT_EQ(b.castle.mechanisms[i].desc.kind, sim::MechanismKind::Portcullis);
+        EXPECT_EQ(b.castle.mechanisms[i + 1].desc.kind, sim::MechanismKind::Lever);
+        EXPECT_EQ(b.castle.mechanisms[i + 1].link, int32_t(i));
+    }
     std::string why;
     EXPECT_TRUE(sim::CheckMechanismAuthoring(b.castle, b.land.voxelSize, &why)) << why;
 }
@@ -178,7 +181,7 @@ TEST(Hollowkeep, TheGuardroomsLeverLightsAndPropsStayUnderTheCaps) {
     EXPECT_LE(plan.props.size(), 48u) << "the props' cap (castle-siege.md 'Interactions')";
     EXPECT_GE(b.castle.lights.size(), 7u);
     EXPECT_LE(b.castle.lights.size(), 16u) << "a light budget for the UHD 620";
-    ASSERT_EQ(b.castle.mechanisms.size(), 2u);
+    ASSERT_EQ(b.castle.mechanisms.size(), 6u);
     EXPECT_EQ(b.castle.mechanisms[1].spawnVoxel.y, int(std::floor((plan.base + 5.0f) / vs))) << "the lever stands on the murder room's floor";
 }
 
@@ -227,3 +230,34 @@ TEST(Hollowkeep, ThePropsOfTheOuterWardRestWhereTheyAreDropped) {
     }
 }
 
+TEST(Hollowkeep, CuttingTheHornWalkwaysStrutsDropsItsDeck) {
+    // The Horn walkway (castle-siege.md "Weak spots on walls"): the deck touches nothing but its 2 struts, so a blast that
+    // cuts both under the deck frees it as one piece, within the designed-neck limit.
+    const Baked& b = Castle();
+    const auto map = std::make_shared<const voxel::LandMap>(b.map);
+    const voxel::FortPlan plan = voxel::PlanFort(b.map, b.land);
+    ASSERT_TRUE(plan.walkway);
+    const float vs = b.land.voxelSize;
+    sim::SimulationConfig config;
+    config.chunkCapacity = 1536;
+    config.maxParticles = 4096;
+    config.jobThreads = 3;
+    config.world.voxelSize = vs;
+    config.world.windowSize = glm::ivec3(8, 8, 8);
+    config.physics.maxBodies = 2048;
+    config.physics.maxBodyPairs = 4096;
+    config.physics.maxContactConstraints = 4096;
+    config.physics.threads = 1;
+    sim::Simulation simulation(config);
+    ASSERT_TRUE(simulation.Initialize(voxel::CreateLandGenerator(map, b.land)));
+    const glm::vec3 shot(plan.walkwayStrut.x, plan.walkwayDeck - 1.5f, plan.walkwayStrut.y);
+    simulation.World().LoadBlocking(glm::dvec3(shot));
+    const voxel::SphereQ sphere{glm::ivec3(glm::floor(shot / vs * 16.0f)), uint16_t(std::lround(1.2f / vs * 16.0f))};
+    const sim::BlastResult blast = sim::Blast(simulation, sphere, voxel::QuantizePower(6.0f));
+    ASSERT_TRUE(blast.islandsSearched);
+    size_t largest = 0;
+    for (size_t i = 1; i < blast.ops.size(); ++i)
+        if (blast.ops[i].op.kind == sim::WorldOpKind::Detach) largest = std::max(largest, blast.ops[i].edits.size());
+    EXPECT_GT(largest, 1000u) << "the deck falls free as one piece";
+    EXPECT_LT(largest, 45000u) << "within the designed-neck limit (worldgen.md)";
+}

@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | `[castle-1]` built (2026-12-01, not reviewed): "The site as built". `[castle-2]`-`[castle-8]` designed. |
+| Status | `[castle-1]` and `[castle-2]` built (2026-12-01 and -02, not reviewed): "The site as built", "The gate sequence as built". `[castle-3]`-`[castle-8]` designed. |
 | Decided | The owner, 2026-12-01: "castle redesign required cause medival castles always designed to tighten siedge process and infastructure looks almost as maze, with tunnel or secret route for escape, research Trosky castle as example, simultaneously plan event in this castle, first player group go inside, closes gates and start defending, design siedge simulation, routes for attakers and defenders"; and the same day: "fill castle with a lot of interactions, gates, doors, crates, ropes, weak spots on walls". Us, 2026-12-01 (the owner may veto): "Decision" items 1-16 and the answers in "Open questions". |
-| Next | `[castle-2]` (the gate sequence), then `[castle-3]`; the order is in "Stages". |
+| Next | `[castle-3]` (weak spots and hidden ways); the order is in "Stages". |
 | Open | "Open questions" 1-10, each with the answer we took. |
 | History | - |
 | Marks | (e) is an estimate; a stage replaces it with a measurement. 1 voxel = 0.125 m. Heights are metres over the outer ward's floor. Code read at engine `bc40b94` (protocol 20, `sim::kPlayerRuleRevision` 6). |
@@ -583,12 +583,33 @@ is gone (fortress.md keeps the wall anatomy, the towers, the roofs and the matri
   run takes 2.3 s with 0 defects in every check (the reach check from D1 to 10 floors: the sanctum, the wards, the
   murder and winch rooms, G3's room, the Horn tower, the road's end and the camp).
 
+## The gate sequence as built
+
+`[castle-2]` (2026-12-02), on top of "The site as built" (which built G1, G2's passage and G3's dog-leg so the reach
+check could walk them).
+
+- **G2.** A second groove 6 m inside the first (x = 21), both with slots into the murder room, and 5 murder holes
+  (0.5 m) through the vault's crown between the grooves.
+- **G3.** A groove before the turn (x = 85), a murder room over the passage (8 m) with 2 holes over the turn and a
+  stone stair up to the upper room at the core's walk (12.8 m).
+- **Mechanisms.** `FortPlan::gates` lists 3 portcullises; `sim::HollowkeepTemplate` makes each with its own lever (6
+  mechanisms): G2's outer from the murder room, G2's inner from the winch room (the Great Winch's place until
+  `[mech-3]`), G3's from its murder room. Each lever stands 3.3 m or more from its gate (the authoring rule).
+- **The rock stair.** 1 m wide, cut into the Anvil's west face from the core's floor by G3 up to the crag's top, 8 m
+  in 32 steps; the timber stair's landing bridges it.
+- **The Horn walkway.** A timber deck 1.5 m wide from the Horn tower's north door (13 m) down to the barbican's
+  south-east walk, on 2 struts at its middle (the island search floods 12 m round a cut); it touches nothing else (0.375 m clear of the tower, a voxel over the walk, a plank
+  step beyond its end). A basic blast on the struts frees it as one piece under 45 000 voxels
+  (`Hollowkeep.CuttingTheHornWalkwaysStrutsDropsItsDeck`).
+- **Not built here:** the double leaves of G1 and G2, G3's door and the bars ("Interactions"); the drawbridge and the
+  Great Winch (`[mech-3]`).
+
 ## Stages
 
 | ID | Stage | Depends on | Contracts | Est. | Acceptance | State | Commits (engine / game) | History |
 |---|---|---|---|---|---|---|---|---|
-| `[castle-1]` | The twin-crag site: Crag, Scarp and Road records, `basalt` and `tuff`, the ward walls on their polygons, towers by the 30 m rule, the Horn tower, the keep on the Anvil (the sanctum's box from the plan) | - | `kFortGoldenHash`, `MaterialTableHash` (`buildHash`); no protocol | 5-6 days | `Fort.GoldenHash` updated; bench `quick` with no new defect (Hollowkeep's baseline re-recorded with the reason); `Siege.*` pass with the new sanctum; `store a/b` in the keep and the chunk cost measured; screenshots of the approach and the core | Built, not reviewed: "The site as built"; bench 0 defects, `Siege.*` pass | - | - |
-| `[castle-2]` | The gate sequence: barbican court and spur wall, G2 with 2 portcullis slots and 5 murder holes, G3's dog-leg, the walled ramp, the keep's timber stair and rock stair, the Horn walkway | `[castle-1]` | `kFortGoldenHash` | 4-5 days | bench `quick` clean; the stairs and the walkway pass the bench's `steps` check; the walkway releases within limits | Designed | - | - |
+| `[castle-1]` | The twin-crag site: Crag, Scarp and Road records, `basalt` and `tuff`, the ward walls on their polygons, towers by the 30 m rule, the Horn tower, the keep on the Anvil (the sanctum's box from the plan) | - | `kFortGoldenHash`, `MaterialTableHash` (`buildHash`); no protocol | 5-6 days | `Fort.GoldenHash` updated; bench `quick` with no new defect (Hollowkeep's baseline re-recorded with the reason); `Siege.*` pass with the new sanctum; `store a/b` in the keep and the chunk cost measured; screenshots of the approach and the core | Built, not reviewed: "The site as built"; bench 0 defects, `Siege.*` pass | `9a6eeb6`, `2e5d741` / `264fd8a`, `ccd5399` | - |
+| `[castle-2]` | The gate sequence: barbican court and spur wall, G2 with 2 portcullis slots and 5 murder holes, G3's dog-leg, the walled ramp, the keep's timber stair and rock stair, the Horn walkway | `[castle-1]` | `kFortGoldenHash` | 4-5 days | bench `quick` clean; the stairs and the walkway pass the bench's `steps` check; the walkway releases within limits | Built, not reviewed: "The gate sequence as built"; bench 0 defects | - | - |
 | `[castle-3]` | Weak spots and hidden ways: the filled-in gate, the shored bay over tuff, the chute, the drain, the repair patch, the well, the cistern, the stair tunnel with its plug; `FortPlan` route data (routes, defence points, ward boxes, mine zones); the bench's `sealed`, `route` and `interior` checks | `[castle-2]` | `kFortGoldenHash` | 5-6 days | each neck releases its part within 45 000 voxels; `sealed`, `route`, `interior` pass with planted faults in their unit tests | Designed | - | - |
 | `[castle-4]` | The siege simulation: `sim::FindWalkPath`, the route and defend pilots, `--siege-sim`, the log lines, gate G29, the first tuning pass | `[castle-3]` | none | 6-8 days | G29 passes; the first matrix recorded in ROADMAP | Designed | - | - |
 | `[castle-5]` | Interactions on today's mechanisms: every door, portcullis and lever placed; bars; the hidden door; cauldrons; props (cap 48) and stone baskets; the bell, the well, torches | `[castle-4]`, `[mech-1]` | none on the wire; the bar rule in `sim::ApplyUse` | 5-6 days | the caps test (44 mechanisms, 48 props, 14 lights); the bell and well rules in sim tests; a G29 run with the defend bots using cauldrons and bars; the `Join:` bytes recorded | Designed | - | - |

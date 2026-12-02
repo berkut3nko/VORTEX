@@ -649,6 +649,12 @@ namespace vortex::voxel {
                 fbox(21.5f, z1 - 0.25f, 23.0f, z1, 5.0f, top, m.ashlar);
             }
             fbox(14.75f, 2.75f, 15.25f, 7.25f, 4.5f, 5.0f, 0);   // the slot through the murder room's floor
+            // The inner portcullis' groove 6 m further in (x = 21) and its slot; 5 murder holes between the grooves through
+            // the vault's crown into the murder room (castle-siege.md "Gates and doors").
+            fbox(20.75f, 2.75f, 21.25f, 7.25f, 0.0f, 8.55f, 0);
+            for (const float x : {16.0f, 17.0f, 18.0f, 19.0f, 20.0f}) fbox(x - 0.25f, 4.75f, x + 0.25f, 5.25f, 4.0f, 5.0f, 0);
+            plan.gates.push_back({P3(15.0f, 0.0f, 3.0f), P3(15.0f, 0.0f, 7.0f), 4.0f, P3(19.25f, 5.0f, 1.0f)});
+            plan.gates.push_back({P3(21.0f, 0.0f, 3.0f), P3(21.0f, 0.0f, 7.0f), 4.0f, P3(17.5f, kWalk, 1.0f)});
             // The doors onto the walks: the barbican's north walk (west), the curtain's (east), the barbican's east walk
             // (south).
             fbox(14.0f, -0.25f, 15.0f, 0.75f, kWalk, kWalk + 2.25f, 0);
@@ -692,6 +698,17 @@ namespace vortex::voxel {
             fbox(85.5f, 23.5f, 88.5f, 31.0f, 4.0f, 7.5f, 0);
             // The upper room at the core's walk (12.8 m), its door onto the core's north walk.
             fbox(85.0f, 22.0f, 91.0f, 30.0f, 12.8f, 17.0f, 0);
+            // The portcullis' groove before the turn (x = 85) and its slot; the murder room over the passage (8 m) with 2 holes
+            // over the turn and a stair up to the upper room; its lever 3.5 m from the portcullis.
+            fbox(85.0f, 22.0f, 91.0f, 30.0f, 8.0f, 12.3f, 0);
+            fbox(84.75f, 23.25f, 85.25f, 26.75f, 4.0f, 11.5f, 0);
+            for (const float z : {25.0f, 28.5f}) fbox(86.75f, z - 0.25f, 87.25f, z + 0.25f, 7.5f, 8.0f, 0);
+            fbox(89.75f, 24.75f, 91.0f, 29.75f, 12.3f, 12.8f, 0);
+            for (int k = 0; k < 19; ++k) {
+                const float z1 = 29.75f - 0.25f * float(k), top = 8.0f + 4.8f * float(k + 1) / 19.0f;
+                fbox(89.75f, z1 - 0.25f, 91.0f, z1, 8.0f, top, m.ashlar);
+            }
+            plan.gates.push_back({P3(85.0f, 4.0f, 23.5f), P3(85.0f, 4.0f, 26.5f), 3.5f, P3(88.5f, 8.0f, 23.5f)});
             fbox(84.0f, 28.75f, 85.0f, 29.75f, kCoreWalk, kCoreWalk + 2.25f, 0);
         }
         mark(FortPart::Gatehouse);
@@ -746,7 +763,64 @@ namespace vortex::voxel {
             fbox(30.0f, 38.75f, 30.75f, 40.25f, kCoreWalk, kCoreWalk + 2.25f, 0);
             fbox(24.5f, 38.75f, 30.75f, 40.25f, 12.75f, 13.0f, m.planks);
         }
+        // The rock stair (castle-siege.md "Room list"): 1 m wide, cut into the Anvil's west face from the core's floor by G3
+        // south up to the crag's top, 8 m in 32 steps; the keep stair's landing bridges it.
+        fbox(87.5f, 31.25f, 90.5f, 32.75f, 4.0f, 6.25f, 0);
+        for (int k = 0; k < 32; ++k) {
+            const float z0 = 32.75f + 12.25f * float(k) / 32.0f, z1 = 32.75f + 12.25f * float(k + 1) / 32.0f;
+            fbox(89.5f, z0, 90.5f, z1, 4.0f + 0.25f * float(k + 1), 15.0f, 0);
+        }
+        fbox(86.25f, 37.0f, 93.0f, 41.0f, 11.75f, 12.0f, m.planks);
         mark(FortPart::Stairs);
+
+        // The Horn walkway (castle-siege.md "Weak spots on walls", fortress.md "Collapse-to-ramp set pieces"): a timber deck
+        // 1.5 m wide from the Horn tower's north door (13 m) down to the barbican's walk at its south-east corner. It touches
+        // nothing but its 2 struts: 0.375 m clear of the tower, a voxel over the walk with a plank step beyond its end.
+        {
+            const auto fbeam = [&](glm::vec2 a, glm::vec2 b, float half, float y0, float y1, uint8_t id, float rise) {
+                FortRecord r;
+                r.shape = FortShape::Beam;
+                r.a = P(a.x, a.y);
+                r.b = P(b.x, b.y);
+                r.half = half;
+                r.lo = Y(y0);
+                r.hi = Y(y1);
+                r.id = id;
+                r.height = rise;
+                setBounds(r, glm::min(r.a, r.b) - half - vs, glm::max(r.a, r.b) + half + vs, r.lo + std::min(0.0f, rise), r.hi + std::max(0.0f, rise));
+                plan.records.push_back(r);
+            };
+            walkDoor(horn, {21.0f, 39.5f}, {0.0f, -1.0f}, 13.0f);
+            const float landing = 13.0f, walk = kWalk, deckTop = walk + 0.25f + vs;
+            // A level piece straight out of the door (its end parallel to the tower's face), then the slope to the walk.
+            const glm::vec2 door(21.0f, 36.0f - 0.375f), from(21.0f, 34.0f), edge(16.0f, 21.75f), to(16.0f, 19.5f);
+            const float span = Length(edge - from), slope = (deckTop - landing) / span;
+            const glm::vec2 dir = (edge - from) / span, side(-dir.y, dir.x);
+            fbox(14.875f, 20.0f, 17.125f, 21.5f, walk, walk + 2.25f, 0);   // the doorway through the south wall's parapet, clear of the deck
+            fbeam({16.0f, 19.25f}, {16.0f, 18.75f}, 0.75f, walk, walk + vs, m.planks, 0.0f);
+            fbeam(door, from - glm::vec2(0.0f, 0.375f), 0.75f, landing - 0.25f, landing, m.planks, 0.0f);
+            plan.records.back().trim |= FortTrim_Free;
+            fbeam(from, edge, 0.75f, landing - 0.25f, landing, m.planks, deckTop - landing);
+            plan.records.back().trim |= FortTrim_Free;
+            fbeam(edge, to, 0.75f, deckTop - 0.25f, deckTop, m.planks, 0.0f);
+            plan.records.back().trim |= FortTrim_Free;
+            const glm::vec2 beamEnd = edge - dir * 0.5f;
+            const float beamRise = slope * Length(beamEnd - from);
+            for (const float s : {-0.625f, 0.625f}) fbeam(from + side * s, beamEnd + side * s, 0.125f, landing - 0.5f, landing - 0.25f, m.wood, beamRise);
+            // The struts at the span's middle: the island search floods 12 m round a cut, so the whole deck lies in reach.
+            const float along = span * 0.5f;
+            const glm::vec2 strut = from + dir * along;
+            const float foot = std::min(ground(P(strut.x + side.x * 0.625f, strut.y + side.y * 0.625f)), ground(P(strut.x - side.x * 0.625f, strut.y - side.y * 0.625f))) - H0;
+            const float under = landing + slope * along - 0.25f;
+            for (const float s : {-0.625f, 0.625f})
+                fbeam(strut + side * s - dir * 0.1875f, strut + side * s + dir * 0.1875f, 0.1875f, foot - 0.5f, under, m.wood, 0.0f);
+            plan.walkway = true;
+            plan.walkwayStrut = P(strut.x, strut.y);
+            plan.walkwayGround = Y(foot);
+            plan.walkwayDeck = Y(under + 0.25f);
+            plan.walkTargets.push_back(P3((from.x + edge.x) * 0.5f, (landing + deckTop) * 0.5f, (from.y + edge.y) * 0.5f));
+        }
+        mark(FortPart::Walkway);
 
         // 10. The core's buildings: the hall (D1, 12 x 8 m, 2 storeys) and the chapel, ashlar shells under slate gables.
         const auto gable = [&](float cx, float cz, bool alongX, float half, float length, float eave) {
@@ -849,7 +923,7 @@ namespace vortex::voxel {
             torch(22.0f, 3.0f, {0.0f, 1.0f}, 2.0f);       // G2's passage, inside the inner portcullis
             torch(22.0f, 7.0f, {0.0f, -1.0f}, 2.0f);
             brazier(16.0f, 1.0f, 5.0f);                   // the murder room
-            brazier(20.5f, 7.0f, 5.0f);
+            brazier(19.5f, 7.5f, 5.0f);
             torch(84.75f, 26.5f, {0.0f, -1.0f}, 6.0f);     // G3's passage at its turn
             torch(85.5f, 29.0f, {1.0f, 0.0f}, 6.0f);
             torch(64.0f, 43.25f, {0.0f, -1.0f}, 6.0f);    // the hall
@@ -894,7 +968,7 @@ namespace vortex::voxel {
         plan.walkFrom = plan.defenderSpawn;
         for (const glm::vec3 t : {glm::vec3(kKeepX, 12.0f, kKeepZ), glm::vec3(60.0f, 0.0f, 12.0f), glm::vec3(6.0f, -1.0f, 5.0f), glm::vec3(-12.0f, -1.0f, 12.0f),
                                   glm::vec3(campX, campLevel, 74.0f), glm::vec3(19.0f, 5.0f, 4.0f), glm::vec3(19.0f, 8.8f, 4.0f), glm::vec3(50.0f, 4.0f, 40.0f),
-                                  glm::vec3(87.0f, 12.8f, 25.0f), glm::vec3(21.0f, 13.0f, 39.5f)})
+                                  glm::vec3(87.0f, 12.8f, 25.0f), glm::vec3(21.0f, 13.0f, 39.5f), glm::vec3(90.0f, 12.0f, 44.5f), glm::vec3(88.0f, 8.0f, 27.0f)})
             plan.walkTargets.push_back(P3(t.x, t.y, t.z));
         return plan;
     }
@@ -948,6 +1022,8 @@ namespace vortex::voxel {
             put(uint64_t(uint32_t(r.max.y)) | uint64_t(uint32_t(r.max.z)) << 32);
         }
         for (const float f : {plan.guardLever.x, plan.guardLever.y, plan.guardLever.z}) putf(f);
+        for (const FortGate& g : plan.gates)
+            for (const float f : {g.a.x, g.a.y, g.a.z, g.b.x, g.b.y, g.b.z, g.height, g.lever.x, g.lever.y, g.lever.z}) putf(f);
         for (const FortLight& l : plan.lights)
             for (const float f : {l.at.x, l.at.y, l.at.z, l.color.x, l.color.y, l.color.z, l.intensity, l.radius}) putf(f);
         for (const FortPropSpot& o : plan.props) {

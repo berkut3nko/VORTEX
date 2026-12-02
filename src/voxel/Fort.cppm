@@ -160,6 +160,14 @@ export namespace vortex::voxel {
         int record = -1;             ///< the record that makes it, or -1
     };
 
+    /// @brief A portcullis the template makes ([mech-1]): its lattice in the plane from `a` to `b` (world metres, its bottom
+    /// edge), `height` metres high, rising as high into its slot; the lever that runs it stands on the floor at `lever`.
+    struct FortGate {
+        glm::vec3 a{0.0f}, b{0.0f};
+        float height = 4.0f;
+        glm::vec3 lever{0.0f};
+    };
+
     /// @brief The castle's plan: its records in stamp order and what the template needs (the gate, the keep).
     struct FortPlan {
         bool placed = false;
@@ -192,6 +200,7 @@ export namespace vortex::voxel {
         glm::vec3 camp{0.0f};                ///< the attackers' camp at the road's foot
         glm::vec3 arrive{0.0f};              ///< the road's end before the drawbridge
         glm::vec3 guardLever{0.0f};          ///< the guardroom's floor where the portcullis lever stands (its middle)
+        std::vector<FortGate> gates;         ///< G2's outer and inner portcullis, G3's (castle-siege.md "Gates and doors")
         std::vector<FortLight> lights;       ///< torches, braziers and hearths
         std::vector<FortPropSpot> props;     ///< the movable props, at most 48
         std::vector<FortOpening> openings;   ///< doors the plan names (the wayside structures'; the bench adds the blocks')

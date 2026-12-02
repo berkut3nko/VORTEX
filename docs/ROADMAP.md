@@ -14,12 +14,13 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
-- **Hollowkeep v2, the twin-crag site [castle-1]: built, not reviewed** (2026-12-01; [design/castle-siege.md](design/castle-siege.md)
-  "The site as built"). The owner: a castle laid out as a maze of wards. `voxel::PlanFort` makes the v2 plan in a frame
+- **Hollowkeep v2, the twin-crag site and the gate sequence [castle-1], [castle-2]: built, not reviewed** (2026-12-01
+  and -02; [design/castle-siege.md](design/castle-siege.md) "The site as built", "The gate sequence as built"). The owner: a castle laid out as a maze of wards. `voxel::PlanFort` makes the v2 plan in a frame
   turned to move the least ground: terrain records (`Crag`, `Road`) stamp the mound with its scarps, the wards'
   floors, the Horn and the Anvil crags, the ditch, the camp and the ring road; the curtain, the barbican with its
   spur wall, the core's walls, the walled ramp, the towers, G1, G2, G3's dog-leg and the keep on the Anvil stand on
-  them. `basalt` and `tuff` are new materials; `kFortGoldenHash`, `MaterialTableHash` and `buildHash` change; no
+  them. G2 traps attackers between 2 portcullises under 5 murder holes; G3 has its own portcullis; each
+  portcullis has a lever; the rock stair and the Horn walkway (a set piece on 2 struts) are built. `basalt` and `tuff` are new materials; `kFortGoldenHash`, `MaterialTableHash` and `buildHash` change; no
   protocol change. The sessions' play bounds and spawns follow the castle. Not run: `verify.sh full --ci`, the soak;
   a windowed walk (owner check 29).
 - **Characters [chr-1]..[chr-3]: built, not reviewed** (2026-12-01; [design/characters.md](design/characters.md)). The
@@ -568,7 +569,7 @@ never been measured.
 
 ## State
 
-Tests: **1275** in ctest: 1267 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1278** in ctest: 1270 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

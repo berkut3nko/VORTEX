@@ -166,52 +166,55 @@ namespace vortex::sim {
         const auto V = [vs](float metres) { return int(std::floor(metres / vs)); };
         const bool alongX = std::abs(plan.east.x) > 0.5f;   // G2's passage runs along the frame's x
 
-        // The portcullis ([mech-1]): a 4 x 4 m iron lattice in G2's outer groove (castle-siege.md "Gates and doors"), rising
-        // 3.5 m into the murder room; the lever on the murder room's floor runs it.
-        const int n4 = std::max(1, V(4.0f));
-        const glm::ivec3 size = alongX ? glm::ivec3(1, n4, n4) : glm::ivec3(n4, n4, 1);
-        voxel::VoxelVolume lattice(size);
-        for (int z = 0; z < size.z; ++z)
-            for (int y = 0; y < size.y; ++y)
-                for (int x = 0; x < size.x; ++x) {
-                    const int u = alongX ? z : x;
-                    if (u % 3 == 0 || y % 4 == 0 || y == 0) lattice.Set(x, y, z, m.iron);
-                }
-        TemplateMechanism gate;
-        gate.model = std::make_shared<voxel::VoxelModel>(std::move(lattice), voxel::kWorldPalette, "hollowkeep portcullis");
-        const glm::vec3 slotA = voxel::FortFramePoint(plan, glm::vec3(15.0f, 0.0f, 3.0f)), slotB = voxel::FortFramePoint(plan, glm::vec3(15.0f, 0.0f, 7.0f));
-        gate.spawnVoxel = glm::ivec3(V(std::min(slotA.x, slotB.x)), V(slotA.y), V(std::min(slotA.z, slotB.z)));
-        gate.desc.kind = MechanismKind::Portcullis;
-        gate.desc.axis = 2;
-        gate.desc.minPos = 0;
-        gate.desc.maxPos = static_cast<int16_t>(V(3.5f) * 16);
-        gate.desc.openTicks = 180;
-        gate.desc.closeTicks = 45;
-        gate.desc.useBox = gate.desc.blockBox = {glm::ivec3(0), size};
-        gate.desc.hingeBox = {glm::ivec3(0, size.y - 1, 0), size};
-        gate.desc.pushAxis = alongX ? 0 : 4;
-        t.mechanisms.push_back(std::move(gate));
+        // The portcullises ([mech-1]; castle-siege.md "Gates and doors"): G2's outer and inner, G3's before its turn. Each
+        // is an iron lattice in its groove that rises into its slot, run by its own lever: G2's outer from the murder room,
+        // G2's inner from the winch room (the Great Winch's place until [mech-3]), G3's from its murder room.
+        for (const voxel::FortGate& g : plan.gates) {
+            const int nW = std::max(1, int(std::lround(glm::length(g.b - g.a) / vs))), nH = std::max(1, int(std::lround(g.height / vs)));
+            const glm::ivec3 size = alongX ? glm::ivec3(1, nH, nW) : glm::ivec3(nW, nH, 1);
+            voxel::VoxelVolume lattice(size);
+            for (int z = 0; z < size.z; ++z)
+                for (int y = 0; y < size.y; ++y)
+                    for (int x = 0; x < size.x; ++x) {
+                        const int u = alongX ? z : x;
+                        if (u % 3 == 0 || y % 4 == 0 || y == 0) lattice.Set(x, y, z, m.iron);
+                    }
+            TemplateMechanism gate;
+            gate.model = std::make_shared<voxel::VoxelModel>(std::move(lattice), voxel::kWorldPalette, "hollowkeep portcullis");
+            gate.spawnVoxel = glm::ivec3(V(std::min(g.a.x, g.b.x)), V(g.a.y), V(std::min(g.a.z, g.b.z)));
+            gate.desc.kind = MechanismKind::Portcullis;
+            gate.desc.axis = 2;
+            gate.desc.minPos = 0;
+            gate.desc.maxPos = static_cast<int16_t>(V(g.height - 0.5f) * 16);
+            gate.desc.openTicks = 180;
+            gate.desc.closeTicks = 45;
+            gate.desc.useBox = gate.desc.blockBox = {glm::ivec3(0), size};
+            gate.desc.hingeBox = {glm::ivec3(0, size.y - 1, 0), size};
+            gate.desc.pushAxis = alongX ? 0 : 4;
+            const int32_t gateIndex = int32_t(t.mechanisms.size());
+            t.mechanisms.push_back(std::move(gate));
 
-        const glm::ivec3 leverSize(2, 6, 2);
-        voxel::VoxelVolume stick(leverSize);
-        for (int z = 0; z < 2; ++z)
-            for (int y = 0; y < 6; ++y)
-                for (int x = 0; x < 2; ++x) stick.Set(x, y, z, m.wood);
-        TemplateMechanism lever;
-        lever.model = std::make_shared<voxel::VoxelModel>(std::move(stick), voxel::kWorldPalette, "hollowkeep lever");
-        lever.spawnVoxel = glm::ivec3(V(plan.guardLever.x) - 1, V(plan.guardLever.y), V(plan.guardLever.z) - 1);
-        lever.desc.kind = MechanismKind::Lever;
-        lever.desc.flags = scene::MechanismDesc_Usable;
-        lever.desc.pivotQ = {16, 0, 16};
-        lever.desc.axis = 0;
-        lever.desc.minPos = 0;
-        lever.desc.maxPos = 512;
-        lever.desc.openTicks = lever.desc.closeTicks = 12;
-        lever.desc.useBox = lever.desc.blockBox = {glm::ivec3(0), leverSize};
-        lever.desc.hingeBox = {glm::ivec3(0), glm::ivec3(leverSize.x, 1, leverSize.z)};
-        lever.desc.pushAxis = 4;
-        lever.link = 0;
-        t.mechanisms.push_back(std::move(lever));
+            const glm::ivec3 leverSize(2, 6, 2);
+            voxel::VoxelVolume stick(leverSize);
+            for (int z = 0; z < 2; ++z)
+                for (int y = 0; y < 6; ++y)
+                    for (int x = 0; x < 2; ++x) stick.Set(x, y, z, m.wood);
+            TemplateMechanism lever;
+            lever.model = std::make_shared<voxel::VoxelModel>(std::move(stick), voxel::kWorldPalette, "hollowkeep lever");
+            lever.spawnVoxel = glm::ivec3(V(g.lever.x) - 1, V(g.lever.y), V(g.lever.z) - 1);
+            lever.desc.kind = MechanismKind::Lever;
+            lever.desc.flags = scene::MechanismDesc_Usable;
+            lever.desc.pivotQ = {16, 0, 16};
+            lever.desc.axis = 0;
+            lever.desc.minPos = 0;
+            lever.desc.maxPos = 512;
+            lever.desc.openTicks = lever.desc.closeTicks = 12;
+            lever.desc.useBox = lever.desc.blockBox = {glm::ivec3(0), leverSize};
+            lever.desc.hingeBox = {glm::ivec3(0), glm::ivec3(leverSize.x, 1, leverSize.z)};
+            lever.desc.pushAxis = 4;
+            lever.link = gateIndex;
+            t.mechanisms.push_back(std::move(lever));
+        }
 
         for (const voxel::FortLight& l : plan.lights)
             t.lights.push_back({.position = glm::dvec3(l.at), .color = l.color, .intensity = l.intensity, .radius = l.radius});

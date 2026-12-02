@@ -406,7 +406,10 @@ TEST(Fort, EveryFlankTowerOpensOntoItsWallWalks) {
             if (walk < -1.0e29f) continue;
             const glm::vec2 at = sign > 0 ? glm::vec2(r.walkLeftU, r.walkLeftV) : glm::vec2(r.walkRightU, r.walkRightV);
             const glm::vec2 dir = sign > 0 ? r.walkLeftDir : r.walkRightDir;
+            // The Horn tower's north door opens onto the walkway, which stands 0.375 m clear of it (a set piece).
+            const bool walkwayDoor = r.lo > w.plan.base + 5.0f && sign > 0;
             for (const float depth : {0.2f, -1.0f}) {
+                if (depth > 0.0f && walkwayDoor) continue;
                 const glm::vec2 q = at + dir * depth;
                 const glm::vec2 p = r.a + r.b * q.x + side * q.y;
                 EXPECT_NE(VoxelAt(*w.generator, vs, glm::vec3(p.x, walk - 0.125f, p.y)), 0) << "the floor under the door, depth " << depth;
@@ -604,4 +607,35 @@ TEST(Fort, DampStainsOnlyTheShadedBatters) {
     }
     EXPECT_EQ(sunny, 0) << "no damp on the sunny batters";
     (void)shaded;
+}
+
+TEST(Fort, G2TrapsBetweenTwoPortcullisesUnderFiveMurderHoles) {
+    // castle-siege.md "Gates and doors": 2 grooves 6 m apart across G2's passage and 5 holes through the vault's crown
+    // between them into the murder room; G3's groove before its turn and 2 holes over the turn.
+    const FortWorld& w = FortSetup();
+    const WorldMaterials& m = w.land.materials;
+    CachedVoxels voxels{w, {}};
+    ASSERT_EQ(w.plan.gates.size(), 3u);
+    for (const float x : {15.0f, 21.0f}) {
+        EXPECT_EQ(voxels.Plan(x, 3.0f, 3.1f), 0) << "the groove at x " << x;
+        EXPECT_EQ(voxels.Plan(x, 4.75f, 5.0f), 0) << "the slot through the murder room's floor at x " << x;
+    }
+    for (const float x : {16.0f, 17.0f, 18.0f, 19.0f, 20.0f}) EXPECT_EQ(voxels.Plan(x, 4.75f, 5.0f), 0) << "a murder hole at x " << x;
+    EXPECT_EQ(voxels.Plan(17.5f, 4.75f, 5.0f), m.planks) << "the floor between the holes";
+    EXPECT_EQ(voxels.Plan(85.0f, 5.0f, 23.4f), 0) << "G3's groove";
+    for (const float z : {25.0f, 28.5f}) EXPECT_EQ(voxels.Plan(87.0f, 7.75f, z), 0) << "G3's murder hole at z " << z;
+}
+
+TEST(Fort, TheRockStairClimbsTheAnvilBesideTheTimberStair) {
+    // castle-siege.md "Room list": 1 m wide, cut in the Anvil from the core's floor up to its top in steps of 0.25 m, with
+    // headroom over each; the timber stair's landing bridges it.
+    const FortWorld& w = FortSetup();
+    CachedVoxels voxels{w, {}};
+    for (int k = 0; k < 32; ++k) {
+        const float z = 32.75f + 12.25f * (float(k) + 0.5f) / 32.0f, top = 4.0f + 0.25f * float(k + 1);
+        EXPECT_NE(voxels.Plan(90.0f, top - 0.125f, z), 0) << "step " << k;
+        if (z < 36.75f || z > 41.25f)
+            for (float h = 0.125f; h < 2.0f; h += 0.25f) EXPECT_EQ(voxels.Plan(90.0f, top + h, z), 0) << "headroom over step " << k;
+    }
+    EXPECT_EQ(voxels.Plan(90.0f, 11.875f, 39.0f), w.land.materials.planks) << "the landing bridges the stair";
 }
