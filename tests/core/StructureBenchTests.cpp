@@ -371,3 +371,20 @@ TEST(Bench, TheGoblinDungeonReachesEveryRoomUnderAPreset) {
         EXPECT_EQ(r.defects.size(), 0u) << Lines(r);
     }
 }
+
+// settlements.md "The village ring": the bench's arc has a road gate and a breach; the walk from inside reaches both and
+// the ground outside, with no defect.
+TEST(Bench, TheVillageRingIsWalkedThroughItsGateAndItsBreach) {
+    for (const char* name : {"flat", "slope:20:east"}) {
+        BenchTerrain t;
+        std::string error;
+        ASSERT_TRUE(ParseBenchTerrain(name, t, error)) << error;
+        BenchStructure s;
+        s.kind = LandStructureKind::VillageWall;
+        BenchOptions options;
+        options.threads = 2;
+        const BenchResult r = RunStructureBench(s, t, options);
+        ASSERT_EQ(r.error, "") << name;
+        EXPECT_EQ(r.defects.size(), 0u) << Lines(r);
+    }
+}

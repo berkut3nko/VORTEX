@@ -88,7 +88,39 @@ namespace vortex::voxel {
             {5.0f, 6.0f, 3.5f, 5.0f, 0.0f, 1.2f, 0.0f, 1.0e9f, Facing::Road},       // Barn
             {4.5f, 7.0f, 3.0f, 6.0f, 0.0f, 1.2f, 0.0f, 1.0e9f, Facing::Road},       // Chapel (its tower at one front corner)
             {32.0f, 16.0f, 4.5f, 4.5f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // GoblinDungeon (planned in the cave only)
+            {24.0f, 24.0f, 1.0f, 1.0f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // VillageWall (an arc of the ring, planned with the village)
         }};
+
+        /// The village ring (settlements.md "The village ring"): a polygon of kRingChords chords on an ellipse round `centre`,
+        /// its vertices turned by multiplication only (no libm: the plan is the same on every machine). An arc site builds
+        /// chords [k0, k1); `openings` are the routes that cross it (a gate), `clear` the route points no wall or ditch
+        /// may come within 3.5 m of.
+        constexpr int kRingChords = 64;
+        struct RingOpening {
+            glm::vec2 at{0.0f};   ///< world metres where the route crosses the ring
+            float half = 2.5f;    ///< half the opening's width
+            bool road = true;     ///< a road gets posts and a lintel, a trail posts only
+        };
+        struct RingSpec {
+            glm::vec2 centre{0.0f};
+            glm::vec2 radii{30.0f};   ///< the ellipse's half axes along x and z
+            int k0 = 0, k1 = 0;
+            std::vector<RingOpening> openings;
+            std::vector<glm::vec2> clear;
+            bool preset = false;  ///< the bench's arc: chord k0 always has its breach
+        };
+        /// The ring's unit vertex directions, kRingChords + 1 of them (the last equals the first).
+        const std::array<glm::vec2, kRingChords + 1>& RingDirections() {
+            static const std::array<glm::vec2, kRingChords + 1> dirs = [] {
+                std::array<glm::vec2, kRingChords + 1> d{};
+                constexpr float c = 0.99518472667219693f, s = 0.098017140329560604f;   // the turn of 2 pi / 64
+                d[0] = {1.0f, 0.0f};
+                for (int k = 1; k <= kRingChords; ++k) d[size_t(k)] = {c * d[size_t(k - 1)].x - s * d[size_t(k - 1)].y, s * d[size_t(k - 1)].x + c * d[size_t(k - 1)].y};
+                d[size_t(kRingChords)] = d[0];
+                return d;
+            }();
+            return dirs;
+        }
 
         /// Builds one structure's records in its own frame.
         class Builder {
@@ -96,6 +128,8 @@ namespace vortex::voxel {
             Builder(const LandMap& map, const LandGeneratorSettings& land, LandStructureSite& site)
                 : m_Map(map), m_Land(land), m_Site(site), m(land.materials), vs(land.voxelSize) {}
 
+            /// The village ring an arc of it is built from (VillageWall; none: the bench's arc).
+            void SetRing(const RingSpec* ring) { m_Ring = ring; }
             glm::vec2 W(float u, float v) const { return m_Site.at + Turned(m_Site.turn, {u, v}); }
             float G(float u, float v) const {
                 const glm::vec2 p = W(u, v);
@@ -438,6 +472,7 @@ namespace vortex::voxel {
             void Barn();
             void Chapel();
             void GoblinDungeon();
+            void VillageWall();
             /// A carved cell of the dungeon over [u0, u1] x [v0, v1]: a stone floor block to `floor` (1.5 m deep, or to 1.5 m
             /// under the lowest ground of its footprint where that lies lower) and air `height` over it.
             void Cell(float u0, float v0, float u1, float v1, float floor, float height) {
@@ -523,6 +558,7 @@ namespace vortex::voxel {
             const WorldMaterials& m;
             float vs;
             uint32_t m_Hash = 0;
+            const RingSpec* m_Ring = nullptr;
         };
 
 
@@ -1493,6 +1529,191 @@ namespace vortex::voxel {
             }
         }
 
+        /// An arc of the village ring (settlements.md "The village ring"): a dry-stone wall in pieces of about 1 m along each
+        /// chord, each on its own ground (a footing course 1 voxel proud, a ragged top, a timber post through every third
+        /// piece), gates where the routes cross (2 posts, and a lintel over a road), breaches (a gap of 4 pieces with low
+        /// rubble, broken stumps either side, a fallen section lying outward), and a shallow ditch outside in 3 bands (0.3,
+        /// 0.6 and 0.3 m deep). Nothing within 3.5 m of a route, nothing in water.
+        void Builder::VillageWall() {
+            RingSpec preset;
+            if (m_Ring == nullptr) {
+                // The bench's arc: 4 chords of a ring of 70 m whose middle vertex is the site, a road gate there.
+                preset.radii = glm::vec2(70.0f);
+                const int c0 = m_Site.turn * (kRingChords / 4);
+                preset.centre = m_Site.at - RingDirections()[size_t(c0)] * preset.radii;
+                preset.k0 = c0 - 2;
+                preset.k1 = c0 + 2;
+                preset.openings.push_back({m_Site.at, 2.5f, true});
+                preset.preset = true;
+                m_Ring = &preset;
+            }
+            const RingSpec& rs = *m_Ring;
+            const auto& dirs = RingDirections();
+            const auto vertex = [&](int k) { return rs.centre + dirs[size_t(((k % kRingChords) + kRingChords) % kRingChords)] * rs.radii; };
+            const auto L = [&](glm::vec2 w) { return Turned((4 - m_Site.turn) & 3, w - m_Site.at); };
+            const auto ground = [&](glm::vec2 w) { return LandHeight(m_Map, m_Land, w.x, w.y); };
+            const auto wet = [&](glm::vec2 w) { return LandWaterLevel(m_Map, m_Land, w.x, w.y) > kNoLandWater; };
+            const auto nearRoute = [&](glm::vec2 w, float r) {
+                for (const glm::vec2& p : rs.clear)
+                    if ((p.x - w.x) * (p.x - w.x) + (p.y - w.y) * (p.y - w.y) < r * r) return true;
+                return false;
+            };
+            enum class Piece : uint8_t { Wall, Stump, Breach, Gate, Clear };
+            struct Run {
+                glm::vec2 a, b, out;
+                Piece piece;
+                int opening;
+                float lo, hi;
+            };
+            std::vector<Run> runs;
+            float lowest = 1.0e30f;
+            for (int k = rs.k0; k < rs.k1; ++k) {
+                const glm::vec2 a = vertex(k), b = vertex(k + 1), mid = 0.5f * (a + b);
+                const glm::vec2 chord = b - a;
+                const float len = std::sqrt(chord.x * chord.x + chord.y * chord.y);
+                // Out: the chord's normal away from the middle.
+                glm::vec2 out = glm::vec2(chord.y, -chord.x) / len;
+                if (out.x * (mid.x - rs.centre.x) + out.y * (mid.y - rs.centre.y) < 0.0f) out = -out;
+                const int n = Pieces(len, 1.0f);
+                // A breach on about 1 chord in 6 with no opening near it: its middle 4 pieces, a stump either side.
+                bool opened = false;
+                for (const RingOpening& o : rs.openings) {
+                    const glm::vec2 d = o.at - mid;
+                    if (d.x * d.x + d.y * d.y < (0.5f * len + 6.0f) * (0.5f * len + 6.0f)) opened = true;
+                }
+                const uint32_t ck = Hash32(m_Hash + 0x7269u + uint32_t(((k % kRingChords) + kRingChords) % kRingChords) * 2654435761u);
+                const bool breached = !opened && n >= 6 && (rs.preset ? k == rs.k0 : ck % 6u == 0u);
+                const int b0 = n / 2 - 2;
+                for (int i = 0; i < n; ++i) {
+                    const glm::vec2 p0 = a + chord * (float(i) / float(n)), p1 = a + chord * (float(i + 1) / float(n));
+                    const glm::vec2 pm = 0.5f * (p0 + p1);
+                    Run r{p0, p1, out, Piece::Wall, -1, 0.0f, 0.0f};
+                    for (size_t o = 0; o < rs.openings.size(); ++o) {
+                        const glm::vec2 d = rs.openings[o].at - pm;
+                        if (d.x * d.x + d.y * d.y < (rs.openings[o].half + 0.5f) * (rs.openings[o].half + 0.5f)) {
+                            r.piece = Piece::Gate;
+                            r.opening = int(o);
+                        }
+                    }
+                    if (r.piece == Piece::Wall && (wet(pm) || wet(p0) || wet(p1) || nearRoute(pm, 3.5f))) r.piece = Piece::Clear;
+                    if (r.piece == Piece::Wall && breached && i >= b0 - 1 && i <= b0 + 4) r.piece = (i >= b0 && i <= b0 + 3) ? Piece::Breach : Piece::Stump;
+                    r.lo = 1.0e30f;
+                    r.hi = -1.0e30f;
+                    for (const glm::vec2 q : {p0, p1, pm, pm + out * 0.5f, pm - out * 0.5f}) {
+                        r.lo = std::min(r.lo, ground(q));
+                        r.hi = std::max(r.hi, ground(q));
+                    }
+                    lowest = std::min(lowest, r.lo);
+                    runs.push_back(r);
+                }
+            }
+            // The site's ground: the lowest under what it builds; an arc that builds no wall is no site.
+            lowest = 1.0e30f;
+            for (const Run& r : runs)
+                if (r.piece == Piece::Wall || r.piece == Piece::Stump) lowest = std::min(lowest, r.lo);
+            if (lowest > 1.0e29f) {
+                if (m_Ring == &preset) m_Ring = nullptr;
+                return;
+            }
+            m_Site.ground = lowest;
+            const uint8_t stone = m.stone, dark = Or(m.stoneDark, m.stone), rubble = Or(m.rubbleCore, m.stoneDark);
+            const auto beam = [&](glm::vec2 p, glm::vec2 q, float half, float y0, float y1, uint8_t id) {
+                const glm::vec2 a = L(p), b = L(q);
+                Beam(a.x, a.y, b.x, b.y, half, y0, y1, id);
+            };
+            for (size_t i = 0; i < runs.size(); ++i) {
+                const Run& r = runs[i];
+                const float bottom = r.lo - kFoundation;
+                const float rag = R(900u + uint32_t(i));
+                if (r.piece == Piece::Wall) {
+                    const float top = r.hi + 1.75f + 0.375f * rag;
+                    beam(r.a, r.b, 0.5f, bottom, r.hi + 0.375f, dark);          // the footing course, a voxel proud
+                    beam(r.a, r.b, 0.375f, r.hi + 0.375f, top, stone);
+                    if (i % 3 == 0) {
+                        // A timber post set through the wall, standing out of its top and a voxel proud of both faces.
+                        const glm::vec2 d = (r.b - r.a) * (0.375f / std::sqrt((r.b - r.a).x * (r.b - r.a).x + (r.b - r.a).y * (r.b - r.a).y));
+                        beam(r.a, r.a + d, 0.5f, r.hi + 0.375f, top + 0.625f, m.wood);
+                    }
+                } else if (r.piece == Piece::Stump) {
+                    beam(r.a, r.b, 0.5f, bottom, r.hi + 0.375f, dark);
+                    beam(r.a, r.b, 0.375f, r.hi + 0.375f, r.hi + 0.625f + 0.75f * rag, stone);
+                    // Rubble fallen from the broken top at its foot, inside and outside, beside the breach's way through.
+                    for (const float s : {-1.0f, 1.0f}) {
+                        const glm::vec2 foot = 0.5f * (r.a + r.b) + r.out * (s * 0.5f), end = foot + r.out * (s * 0.75f);
+                        const float g0 = std::min(ground(foot), ground(end)), g1 = std::max(ground(foot), ground(end));
+                        beam(foot, end, 0.375f, g0 - 0.5f, g1 + 0.375f, rubble);
+                    }
+                }
+            }
+            // Gates: a post at each end of a run of opening pieces, a lintel over a road; the walk's targets.
+            glm::vec2 inside(0.0f);
+            bool haveInside = false;
+            std::vector<glm::vec2> targets;
+            for (size_t i = 0; i < runs.size(); ++i) {
+                if (runs[i].piece != Piece::Gate || (i > 0 && runs[i - 1].piece == Piece::Gate)) continue;
+                size_t j = i;
+                while (j + 1 < runs.size() && runs[j + 1].piece == Piece::Gate) ++j;
+                const glm::vec2 e1 = runs[i].a, e2 = runs[j].b;
+                const RingOpening& o = rs.openings[size_t(runs[i].opening)];
+                float lo = 1.0e30f, hi = -1.0e30f;
+                for (size_t k = i; k <= j; ++k) {
+                    lo = std::min(lo, runs[k].lo);
+                    hi = std::max(hi, runs[k].hi);
+                }
+                const float top = hi + (o.road ? 4.25f : 2.75f);
+                const glm::vec2 along = (e2 - e1) / std::sqrt((e2 - e1).x * (e2 - e1).x + (e2 - e1).y * (e2 - e1).y);
+                if (i > 0) beam(e1 - along * 0.5f, e1, 0.5f, lo - kFoundation, top + 0.25f, m.wood);
+                if (j + 1 < runs.size()) beam(e2, e2 + along * 0.5f, 0.5f, lo - kFoundation, top + 0.25f, m.wood);
+                if (o.road && i > 0 && j + 1 < runs.size()) beam(e1, e2, 0.375f, top - 0.375f, top, m.wood);
+                const glm::vec2 mid = 0.5f * (e1 + e2);
+                targets.push_back(mid);
+                m_Site.gates.emplace_back(mid.x, ground(mid), mid.y);
+                if (!haveInside) {
+                    inside = mid - runs[i].out * 5.0f;
+                    targets.push_back(mid + runs[i].out * 6.5f);
+                    haveInside = true;
+                }
+            }
+            // Breaches: a fallen section of wall lying outward from the first stump; the breach's middle is a target.
+            for (size_t i = 0; i + 1 < runs.size(); ++i) {
+                if (runs[i].piece != Piece::Stump || runs[i + 1].piece != Piece::Breach) continue;
+                const glm::vec2 foot = runs[i].b + runs[i].out * 0.75f, end = foot + runs[i].out * 2.5f;
+                const float g = std::min(ground(foot), ground(end));
+                beam(foot, end, 0.375f, g - 0.5f, std::max(ground(foot), ground(end)) + 0.5f, stone);
+                size_t j = i + 1;
+                while (j + 1 < runs.size() && runs[j + 1].piece == Piece::Breach) ++j;
+                const glm::vec2 mid = 0.5f * (runs[i + 1].a + runs[j].b);
+                targets.push_back(mid);
+                if (!haveInside) {
+                    inside = mid - runs[i].out * 5.0f;
+                    targets.push_back(mid + runs[i].out * 6.5f);
+                    haveInside = true;
+                }
+            }
+            // The ditch outside, in 3 bands; none at a gate or by a route, none in water.
+            static constexpr float kBand[3][3] = {{2.25f, 0.5f, 0.3125f}, {3.5f, 0.75f, 0.625f}, {4.75f, 0.5f, 0.3125f}};
+            for (const Run& r : runs) {
+                if (r.piece == Piece::Gate || r.piece == Piece::Clear) continue;
+                const glm::vec2 along = (r.b - r.a) / std::sqrt((r.b - r.a).x * (r.b - r.a).x + (r.b - r.a).y * (r.b - r.a).y);
+                for (const auto& band : kBand) {
+                    const glm::vec2 p = r.a + r.out * band[0] - along * 0.25f, q = r.b + r.out * band[0] + along * 0.25f;
+                    const glm::vec2 pm = 0.5f * (p + q);
+                    if (wet(p) || wet(q) || wet(pm) || nearRoute(pm, 4.0f)) continue;
+                    // Only on gentle ground: the bands' steps stay under a stride where the slope across them is under 1 in 8.
+                    const glm::vec2 c = 0.5f * (r.a + r.b);
+                    if (std::abs(ground(c + r.out * 5.25f) - ground(c + r.out * 1.75f)) > 3.5f * 0.125f) continue;
+                    const float g0 = std::min(std::min(ground(p), ground(q)), ground(pm));
+                    const float g1 = std::max(std::max(ground(p), ground(q)), ground(pm));
+                    beam(p, q, band[1], g0 - band[2], g1 + 4.0f, 0);
+                }
+            }
+            if (haveInside) {
+                m_Site.plan.walkFrom = glm::vec3(inside.x, ground(inside), inside.y);
+                for (const glm::vec2& t : targets) m_Site.plan.walkTargets.emplace_back(t.x, ground(t), t.y);
+            }
+            if (m_Ring == &preset) m_Ring = nullptr;
+        }
+
         void Builder::Build(uint32_t hash) {
             m_Hash = hash;
             switch (m_Site.kind) {
@@ -1519,6 +1740,7 @@ namespace vortex::voxel {
             case LandStructureKind::Barn: Barn(); break;
             case LandStructureKind::Chapel: Chapel(); break;
             case LandStructureKind::GoblinDungeon: GoblinDungeon(); break;
+            case LandStructureKind::VillageWall: VillageWall(); break;
             }
             const glm::vec2 lo = glm::vec2(float(m_Site.min.x), float(m_Site.min.z)) * vs - m_Site.at;
             const glm::vec2 hi = glm::vec2(float(m_Site.max.x), float(m_Site.max.z)) * vs - m_Site.at;
@@ -1560,6 +1782,7 @@ namespace vortex::voxel {
         case LandStructureKind::Barn: return "barn";
         case LandStructureKind::Chapel: return "chapel";
         case LandStructureKind::GoblinDungeon: return "goblin dungeon";
+        case LandStructureKind::VillageWall: return "village wall";
         }
         return "?";
     }
@@ -1606,12 +1829,14 @@ namespace vortex::voxel {
         case LandStructureKind::Barn: return {170, 120, 60};
         case LandStructureKind::Chapel: return {220, 220, 255};
         case LandStructureKind::GoblinDungeon: return {60, 170, 40};
+        case LandStructureKind::VillageWall: return {120, 110, 100};
         }
         return {255, 0, 255};
     }
 
     LandStructureGroup LandStructureGroupOf(LandStructureKind kind) {
         if (kind == LandStructureKind::GoblinDungeon) return LandStructureGroup::Dungeon;
+        if (kind == LandStructureKind::VillageWall) return LandStructureGroup::Village;
         return kind >= LandStructureKind::Longhouse && kind <= LandStructureKind::VillageGate ? LandStructureGroup::Village : LandStructureGroup::Wayside;
     }
 
@@ -2045,62 +2270,103 @@ namespace vortex::voxel {
                     }
                 }
             }
-            // The gates: on each road from the village, where it lies 6 m past the farthest building and runs within 20
-            // degrees of an axis, the posts and palisades clear of every route and lot, 30 m from another gate.
-            float reach = 0.0f;
-            for (const LandStructureSite& s : out.sites)
-                if (s.cluster == cluster) {
-                    const glm::vec2 d = s.at - village;
-                    reach = std::max(reach, std::sqrt(d.x * d.x + d.y * d.y) + s.radius);
-                }
-            for (size_t n = 0; n < map.roads.size(); ++n) {
-                const LandRoad& r = map.roads[n];
-                if (int(r.from) != villageIndex || r.trail) continue;
-                for (size_t k = 1; k + 1 < r.x.size(); ++k) {
-                    const glm::vec2 p = origin + glm::vec2(r.x[k], r.z[k]);
-                    const float d = villageDistance(p);
-                    if (d < reach + 6.0f) continue;
-                    if (d > reach + 36.0f) break;
-                    const glm::vec2 dir(r.x[k + 1] - r.x[k - 1], r.z[k + 1] - r.z[k - 1]);
-                    const float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
-                    if (len < 1.0e-3f || std::max(std::abs(dir.x), std::abs(dir.y)) < 0.94f * len) continue;
-                    const int turn = toward(p, p + dir);
-                    const glm::vec2 across = Turned(turn, {0.0f, 1.0f});
-                    bool clear = true;
-                    for (float v = 2.5f; v <= 9.0f && clear; v += 0.5f)
-                        for (const float s : {-1.0f, 1.0f}) {
-                            const glm::vec2 q = p + across * (s * v);
-                            float closest = 1.0e30f;
-                            for (const glm::vec2& rp : road) {
-                                const glm::vec2 e = rp - q;
-                                closest = std::min(closest, e.x * e.x + e.y * e.y);
-                            }
-                            const float limit = v < 3.5f ? 2.25f : 2.0f;
-                            if (closest < limit * limit || LandWaterLevel(map, land, q.x, q.y) > kNoLandWater) clear = false;
-                            for (const Lot& l : lots)
-                                if (q.x > l.lo.x - 1.0f && q.x < l.hi.x + 1.0f && q.y > l.lo.y - 1.0f && q.y < l.hi.y + 1.0f) clear = false;
-                        }
-                    for (const LandStructureSite& s : out.sites)
-                        if (s.kind == LandStructureKind::VillageGate) {
-                            const glm::vec2 e = s.at - p;
-                            if (e.x * e.x + e.y * e.y < 900.0f) clear = false;
-                        }
-                    // The palisade steps at most 3 m along its run (where the slope allows).
-                    float lo = 1.0e30f, hi = -1.0e30f;
-                    for (float v = -9.0f; v <= 9.01f; v += 1.0f) {
-                        const float g = ground(p + across * v);
-                        lo = std::min(lo, g);
-                        hi = std::max(hi, g);
+            // The ring (settlements.md "The village ring"): a dry-stone wall round the middle of the village's sites, 8 m past
+            // the farthest of them (62 m round at least), a gate where each route from the village crosses it, 8 arcs of it
+            // as sites; the wayside sites keep out.
+            {
+                glm::vec2 lo(1.0e30f), hi(-1.0e30f);
+                for (const LandStructureSite& s : out.sites)
+                    if (s.cluster == cluster) {
+                        lo = glm::min(lo, s.at - s.radius);
+                        hi = glm::max(hi, s.at + s.radius);
                     }
-                    if (!clear || hi - lo > 3.0f) continue;
-                    const glm::vec2 h = extent(LandStructureKind::VillageGate, turn);
-                    lots.push_back({p - h, p + h, p, cluster, LandStructureKind::VillageGate});
-                    out.sites.push_back(PlanLandStructureAt(map, land, LandStructureKind::VillageGate, p, turn, Hash32(vh + 0x6761u + uint32_t(n))));
-                    out.sites.back().role = LandRole::Village;
-                    out.sites.back().cluster = cluster;
-                    out.sites.back().group = LandStructureGroup::Village;
-                    break;
+                RingSpec ring;
+                ring.centre = glm::floor(0.5f * (lo + hi) + 0.5f);
+                // An ellipse of the sites' bounds' shape (40 m half axes at least), grown until every site's bounds lie
+                // inside it, then 8 m more.
+                ring.radii = glm::max(glm::vec2(40.0f), 0.5f * (hi - lo));
+                // The ring's own distance: 1 on the ellipse.
+                const auto fromCentre = [&](glm::vec2 p) {
+                    const glm::vec2 d = (p - ring.centre) / ring.radii;
+                    return std::sqrt(d.x * d.x + d.y * d.y);
+                };
+                float grow = 0.0f;
+                for (const LandStructureSite& s : out.sites)
+                    if (s.cluster == cluster)
+                        for (const glm::vec2 c : {glm::vec2(-1.0f, -1.0f), glm::vec2(1.0f, -1.0f), glm::vec2(-1.0f, 1.0f), glm::vec2(1.0f, 1.0f)})
+                            grow = std::max(grow, fromCentre(s.at + c * s.radius));
+                ring.radii = ring.radii * std::max(grow, 1.0f) + 8.0f;
+                for (const LandRoad& r : map.roads) {
+                    for (size_t k = 0; k < r.x.size(); ++k) {
+                        const glm::vec2 p = origin + glm::vec2(r.x[k], r.z[k]);
+                        if (std::abs(fromCentre(p) - 1.0f) * std::min(ring.radii.x, ring.radii.y) < 12.0f) ring.clear.push_back(p);
+                    }
+                    if (int(r.from) != villageIndex) continue;
+                    for (size_t k = 1; k < r.x.size(); ++k) {
+                        const glm::vec2 p = origin + glm::vec2(r.x[k - 1], r.z[k - 1]), q = origin + glm::vec2(r.x[k], r.z[k]);
+                        const float dp = fromCentre(p), dq = fromCentre(q);
+                        if (dp < 1.0f && dq >= 1.0f) {
+                            // Where the route crosses the ring, on the ring: its direction from the middle at the crossing.
+                            const glm::vec2 x = p + (q - p) * ((1.0f - dp) / std::max(dq - dp, 1.0e-6f));
+                            const glm::vec2 d = x - ring.centre;
+                            ring.openings.push_back({ring.centre + d / fromCentre(x), r.trail ? 1.5f : 2.5f, !r.trail});
+                            break;
+                        }
+                    }
                 }
+                // 8 arcs of 8 chords; a boundary that falls within 8 m of an opening moves on a chord, so no gate is cut.
+                const auto& dirs = RingDirections();
+                std::array<int, 9> bounds{};
+                for (int a = 0; a < 8; ++a) {
+                    int b = 8 * a;
+                    for (int tries = 0; tries < 3; ++tries) {
+                        const glm::vec2 v = ring.centre + dirs[size_t(b % kRingChords)] * ring.radii;
+                        bool near = false;
+                        for (const RingOpening& o : ring.openings)
+                            near = near || (o.at.x - v.x) * (o.at.x - v.x) + (o.at.y - v.y) * (o.at.y - v.y) < 64.0f;
+                        if (!near) break;
+                        ++b;
+                    }
+                    bounds[size_t(a)] = b;
+                }
+                bounds[8] = bounds[0] + kRingChords;
+                for (int a = 0; a < 8; ++a) {
+                    ring.k0 = bounds[size_t(a)];
+                    ring.k1 = bounds[size_t(a) + 1];
+                    // The arc's site: its middle vertex, or the dry vertex nearest it.
+                    glm::vec2 at(0.0f);
+                    bool dry = false;
+                    for (int step = 0; step <= ring.k1 - ring.k0 && !dry; ++step)
+                        for (const int k : {(ring.k0 + ring.k1) / 2 + step, (ring.k0 + ring.k1) / 2 - step}) {
+                            if (dry || k < ring.k0 || k > ring.k1) continue;
+                            at = ring.centre + dirs[size_t(k % kRingChords)] * ring.radii;
+                            dry = LandWaterLevel(map, land, at.x, at.y) <= kNoLandWater;
+                        }
+                    if (!dry) continue;
+                    LandStructureSite site;
+                    site.kind = LandStructureKind::VillageWall;
+                    site.at = glm::floor(at / vs + 0.5f) * vs;
+                    site.turn = toward(ring.centre, at);
+                    Builder builder(map, land, site);
+                    builder.SetRing(&ring);
+                    builder.Build(Hash32(vh + 0x72696e67u));
+                    if (site.plan.records.empty()) continue;
+                    // Hollowkeep's 30 m and its approach stay clear, as for every site.
+                    if (map.site.placed) {
+                        const glm::vec2 k = site.at - keep;
+                        if (std::sqrt(k.x * k.x + k.y * k.y) < castle + site.radius) continue;
+                        const glm::vec2 q = site.at - gate;
+                        const float along = q.x * axis.x + q.y * axis.y, across = q.x * -axis.y + q.y * axis.x;
+                        if (along > -20.0f - site.radius && along < 100.0f + site.radius && std::abs(across) < 50.0f + site.radius) continue;
+                    }
+                    const glm::vec2 h = glm::vec2(site.radius);
+                    lots.push_back({site.at - h, site.at + h, site.at, cluster, LandStructureKind::VillageWall});
+                    site.role = LandRole::Village;
+                    site.cluster = cluster;
+                    site.group = LandStructureGroup::Village;
+                    out.sites.push_back(std::move(site));
+                }
+                points.push_back({ring.centre, std::max(ring.radii.x, ring.radii.y) + 12.0f});
             }
         }
 

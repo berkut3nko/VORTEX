@@ -46,8 +46,9 @@
 ## Villagers and dialogue (`[chr-2]`)
 
 - **Places** (`voxel::PlanVillagers`, from `voxel::PlanLandStructures`): the smith outside the smithy's door, the
-  innkeeper outside the longhouse's door, 2 traders at the market's stalls, a guard at the village gate (or the
-  plaza's edge without a gate), and up to 2 villagers at the nearest house doors. At most 8.
+  innkeeper outside the longhouse's door, 2 traders at the market's stalls, a guard inside the gate of the village
+  ring nearest the plaza (settlements.md "The village ring"; a lone village gate counts too; the plaza's edge without a
+  gate), and up to 2 villagers at the nearest house doors. At most 8.
 - **Loops**: each villager walks between its place and a second point 3-5 m away, and stands between walks. The
   position is a function of the server tick only (`voxel::VillagerAt`). A walk is at 1.2 m/s; a stand is 4-9 s,
   hashed from the villager's index. The height comes from a world ray on each side.

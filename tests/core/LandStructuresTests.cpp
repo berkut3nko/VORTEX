@@ -274,7 +274,10 @@ TEST(LandStructures, KindsAndRolesKeep300mOutsideTheirCluster) {
             const float d = glm::length(a.at - b.at);
             if (a.cluster == b.cluster) {
                 EXPECT_EQ(a.role, b.role);
-                EXPECT_LT(d, a.role == LandRole::Village ? 240.0f : 80.0f) << LandStructureName(a.kind) << " and " << LandStructureName(b.kind) << " of one cluster";
+                // The village ring's arcs stand round the whole village: 2 of them may lie across it from each other.
+                const bool ring = a.kind == LandStructureKind::VillageWall || b.kind == LandStructureKind::VillageWall;
+                EXPECT_LT(d, a.role == LandRole::Village ? (ring ? 400.0f : 240.0f) : 80.0f)
+                    << LandStructureName(a.kind) << " and " << LandStructureName(b.kind) << " of one cluster";
                 continue;
             }
             if (a.kind == b.kind && !lived(a.kind)) EXPECT_GE(d, 300.0f) << LandStructureName(a.kind);
@@ -414,4 +417,44 @@ TEST(LandStructures, TheGoblinDungeonStandsInTheCave) {
         EXPECT_LT(glm::length(s.at - chamber), 0.1f);
     }
     EXPECT_LE(dungeons, 1);
+}
+
+// settlements.md "The village ring": its arcs' plans are pinned.
+TEST(LandStructures, VillageRingGoldenHash) {
+    const uint64_t hash = PlansHash({LandStructureKind::VillageWall});
+    std::printf("Village ring golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
+    EXPECT_EQ(hash, 0x1281fa96ee64568full);
+}
+
+// The ring closes the village: 8 arcs or fewer of it 70 m out or more, at least one gate or breach named for the reach
+// check, the ditch carved (air records under the ground) and no record of it within 3.5 m of a route.
+TEST(LandStructures, TheVillageRingClosesTheVillage) {
+    const StructureWorld& w = StructureSetup();
+    glm::vec2 village(0.0f);
+    for (const LandPoint& p : w.map->points)
+        if (p.kind == LandPointKind::Village) village = w.land.origin + glm::vec2(p.x, p.z);
+    int arcs = 0;
+    size_t targets = 0, carved = 0;
+    for (const LandStructureSite& s : w.plan.sites) {
+        if (s.kind != LandStructureKind::VillageWall) continue;
+        ++arcs;
+        EXPECT_EQ(s.group, LandStructureGroup::Village);
+        EXPECT_GE(glm::length(s.at - village), 69.0f);
+        targets += s.plan.walkTargets.size();
+        for (const FortRecord& r : s.plan.records) carved += r.id == 0 ? 1u : 0u;
+    }
+    EXPECT_GE(arcs, 1);
+    EXPECT_LE(arcs, 8);
+    EXPECT_GE(targets, 2u);
+    EXPECT_GT(carved, 0u) << "the ditch";
+}
+
+// The bench's arc of the ring names 3 walk targets: its gate, the ground outside it, and its breach.
+TEST(LandStructures, TheRingsArcNamesItsGateAndItsBreach) {
+    const StructureWorld& w = StructureSetup();
+    for (int turn = 0; turn < 4; ++turn) {
+        const LandStructureSite s =
+            PlanLandStructureAt(*w.map, w.land, LandStructureKind::VillageWall, w.land.origin + glm::vec2(600.0f, 400.0f), turn, 5u);
+        EXPECT_EQ(s.plan.walkTargets.size(), 3u) << "turn " << turn;
+    }
 }

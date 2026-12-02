@@ -14,6 +14,13 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **The village ring [town-7]: built, not reviewed** (2026-12-02; [design/settlements.md](design/settlements.md) "The
+  review of 2026-12-02", "The village ring"; the owner's request "fence/walls around whole village, with holes ..., small
+  ditch"). A dry-stone wall on an ellipse round the village's sites (8 arcs, `village wall`), a footing course and timber
+  posts proud of it, gates where the 5 routes cross it (posts, a lintel over a road; the lone village gate is gone),
+  breaches with broken stumps, rubble and a fallen section, and a shallow ditch outside in 3 bands of 0.3 and 0.6 m.
+  `--bench all` 2071 runs, 0 defects; the walk reaches every gate and breach. Chunk cost round the sites 79 against 81 us.
+  Next: [town-8] and [town-9], relief on the houses and on every structure.
 - **Characters [chr-1]..[chr-3]: built, not reviewed** (2026-12-01; [design/characters.md](design/characters.md)). The
   players' figures are a rigid-part rig of 7 voxel parts at 1/16 m (`vortex.scene:rig`: clips in code, blended by speed,
   ground, cast, hit and death; no wire change). 7 villagers stand and walk in the village by the plan and the server tick
@@ -565,7 +572,7 @@ never been measured.
 
 ## State
 
-Tests: **1291** in ctest: 1283 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1295** in ctest: 1287 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
