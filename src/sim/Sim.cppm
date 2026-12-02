@@ -21,3 +21,4 @@ export import :knit;
 export import :cast;
 export import :spread;
 export import :goblins;
+export import :walkpath;

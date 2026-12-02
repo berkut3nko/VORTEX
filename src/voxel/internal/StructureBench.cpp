@@ -1545,7 +1545,8 @@ namespace vortex::voxel {
         // each route's start with its breaches air and its build steps solid it must reach the route's goal (route); from
         // walkFrom each defence point must lie within 7 m/s x its seconds x 1.2 of walk (interior).
         if (!plan.walkTargets.empty() || !plan.wards.empty() || !plan.routes.empty() || !plan.defences.empty()) {
-            const int head = int(std::ceil(options.walkHead * inv - kEps)), climb = int(std::floor(options.walkStep * inv + kEps));
+            const int head = int(std::ceil(options.walkHead * inv - kEps));
+            int climb = int(std::floor(options.walkStep * inv + kEps));
             const glm::ivec3 lo(field.chunkMin.x * kChunkSize, field.chunkMin.y * kChunkSize + 1, field.chunkMin.z * kChunkSize);
             const glm::ivec3 hi(field.chunkMax.x * kChunkSize, field.chunkMax.y * kChunkSize - head, field.chunkMax.z * kChunkSize);
             const glm::ivec3 dim = hi - lo;
@@ -1651,9 +1652,30 @@ namespace vortex::voxel {
             }
             if (!plan.wards.empty()) {
                 voxels(plan.closed, fill);
-                walk(plan.camp, nullptr);
-                for (const glm::vec3& wpt : plan.wards)
-                    if (steps(wpt) >= 0) add(BenchCheck::Sealed, "ward reached", wpt, 1, 0.0f, -1, -1);
+                // From the camp, then from the highest standing place over each outside point.
+                std::vector<std::pair<glm::vec3, const char*>> starts = {{plan.camp, "ward reached"}};
+                for (const glm::vec3& o : plan.outside) {
+                    const int x = V(o.x), z = V(o.z);
+                    for (int y = hi.y - 1; y >= lo.y; --y)
+                        if (stand({x, y, z})) {
+                            starts.push_back({glm::vec3(o.x, (float(y) + 0.5f) * vs, o.z), "ward reached from the land"});
+                            break;
+                        }
+                }
+                // An attacker jumps: the sealed walks climb a jump's height between columns, not a step's.
+                const int stepClimb = climb;
+                climb = int(std::floor(options.jumpStep * inv + kEps));
+                bool leaked = false;
+                for (const auto& [from, what] : starts) {
+                    if (leaked) break;
+                    walk(from, nullptr);
+                    for (const glm::vec3& wpt : plan.wards)
+                        if (steps(wpt) >= 0) {
+                            add(BenchCheck::Sealed, what, wpt, 1, 0.0f, -1, -1);
+                            leaked = true;
+                        }
+                }
+                climb = stepClimb;
                 fill.clear();
             }
             for (const FortRoute& r : plan.routes) {

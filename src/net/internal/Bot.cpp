@@ -180,6 +180,21 @@ namespace vortex::net {
             ps.casts = false;
             ps.stuckTicks = 900;
         }
+        if ((m_Settings.siegeRoute >= 0 || m_Settings.siegeDefence >= 0) && c.Region().land) {
+            // The siege simulation: the castle's plan from this client's own bake (castle-siege.md decision 10).
+            voxel::MaterialLibrary scratch;
+            const sim::RegionDesc& r = c.Region();
+            const voxel::FortPlan plan = voxel::PlanFort(*r.land, sim::RegionLandSettings(r, *r.land, voxel::RegisterDefaultWorldMaterials(scratch)));
+            const std::vector<SiegeRoute> routes = MakeSiegeRoutes(plan);
+            if (m_Settings.siegeRoute >= 0 && static_cast<size_t>(m_Settings.siegeRoute) < routes.size())
+                m_Siege = std::make_unique<SiegePilot>(m_Settings.id, routes[static_cast<size_t>(m_Settings.siegeRoute)]);
+            else if (m_Settings.siegeDefence >= 0 && static_cast<size_t>(m_Settings.siegeDefence) < plan.defences.size())
+                m_Siege = std::make_unique<SiegePilot>(m_Settings.id, plan.defences[static_cast<size_t>(m_Settings.siegeDefence)].name,
+                                                       plan.defences[static_cast<size_t>(m_Settings.siegeDefence)].at);
+            else
+                Log::Error("Client {}: no siege route {} or defence point {} in this region's castle ({} routes)", m_Settings.id, m_Settings.siegeRoute,
+                           m_Settings.siegeDefence, routes.size());
+        }
         m_Pilot = std::make_unique<BotPilot>(c.Region(), m_Settings.seed != 0 ? m_Settings.seed : 0xb07u + m_Settings.id, ps);
         m_Simulation = std::make_unique<sim::Simulation>(c.MakeSimulationConfig(base, window ? kGameStoreSlots : 0));
         m_Loading = true;
@@ -266,7 +281,12 @@ namespace vortex::net {
             }
             // [mech-1] An errand (a use, a pick-up and carry) drives instead of the pilot while it runs.
             std::optional<sim::PlayerInput> errand = act && !dead ? ErrandControls() : std::nullopt;
-            const sim::PlayerInput controls = errand ? *errand : act && !dead ? m_Pilot->Next(c.Player()) : sim::PlayerInput{};
+            sim::PlayerInput controls = errand ? *errand : act && !dead ? m_Pilot->Next(c.Player()) : sim::PlayerInput{};
+            if (m_Siege && act && m_Simulation) {
+                std::optional<sim::SpellGesture> gesture;
+                controls = m_Siege->Next(c, *m_Simulation, gesture);
+                if (gesture) c.SetSpellGesture(*gesture);
+            }
             if (const Client::UseStatus u = c.LastUse(); u.tick != m_SeenUse.tick || u.result != m_SeenUse.result) {
                 m_UsesRefused += u.result != sim::UseResult::None && u.tick != m_SeenUse.tick ? 1u : 0u;
                 m_SeenUse = u;

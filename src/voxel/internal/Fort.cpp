@@ -679,6 +679,10 @@ namespace vortex::voxel {
         }
         mark(FortPart::Gatehouse);
 
+        // The jambs beside G2's grooves are ashlar, not the batter's granite: the gate by force bores or blasts a way round
+        // a dropped portcullis there (castle-siege.md R1).
+        fbox(14.0f, 1.75f, 16.0f, 2.75f, 0.0f, 2.25f, m.ashlar);
+        fbox(20.0f, 1.75f, 22.0f, 2.75f, 0.0f, 2.25f, m.ashlar);
         // 6. G1: the passage through the barbican's west wall between its gate towers, 4 m wide and 4 m high, a lintel and
         // the parapet over it; the drawbridge's deck over the ditch on 2 trestles (a fixed bridge until [mech-3]).
         {
@@ -733,6 +737,8 @@ namespace vortex::voxel {
         }
         mark(FortPart::Gatehouse);
 
+        // G3's jamb beside its groove, ashlar as G2's.
+        fbox(84.0f, 22.25f, 86.0f, 23.25f, 4.0f, 6.25f, m.ashlar);
         // 8. The keep (fortress.md "Towers") on the Anvil, 16 x 16 m and 22 m high, its door west towards the core; the
         // sanctum is its ground floor (fight.md "Siege").
         const size_t keepBlock = block(FortBlock::Keep, {kKeepX, kKeepZ}, west, 8.0f, 12.0f, 34.0f);
@@ -1139,6 +1145,11 @@ namespace vortex::voxel {
                            wbox(110.75f, 23.5f, 113.25f, 24.5f, 0.0f, 2.25f)};
             const glm::vec3 sanctum = P3(kKeepX, 12.0f, kKeepZ), ward = P3(60.0f, 0.0f, 12.0f);
             plan.wards = {ward, P3(6.0f, -1.0f, 5.0f), P3(45.0f, 4.0f, 36.0f), sanctum};
+            // The land on every side: the north slope, past the road's west leg, under the Horn, the summit south and east of
+            // the Anvil, the east hill.
+            for (const glm::vec2 o : {glm::vec2(56.0f, -14.0f), glm::vec2(-18.0f, 36.0f), glm::vec2(20.0f, 62.0f), glm::vec2(92.0f, 56.0f), glm::vec2(92.0f, 66.0f), glm::vec2(100.0f, 60.0f),
+                                      glm::vec2(122.0f, 34.0f), glm::vec2(126.0f, 8.0f)})
+                plan.outside.push_back(P3(o.x, 0.0f, o.y));
             plan.routes.push_back({"R1 gates", {}, {}, plan.camp, sanctum});
             plan.routes.push_back({"R2 old gate", {wbox(66.75f, -2.25f, 69.25f, 0.5f, 0.0f, 3.5f)}, stair(68.0f, -2.25f, 0.0f, 0.0f, -1.0f, 1.25f),
                                    P3(68.0f, -3.0f, -5.375f), ward});

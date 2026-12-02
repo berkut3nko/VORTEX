@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[castle-1]`-`[castle-3]` built (2026-12-01 and -02, not reviewed): "The site as built", "The gate sequence as built", "Weak spots and hidden ways as built". `[castle-4]`-`[castle-10]` designed; "The event" rewritten 2026-12-02 for the walk-in entry, the hall claim, the spawn points and the siege compass. |
+| Status | `[castle-1]`-`[castle-3]` built (2026-12-01 and -02, not reviewed): "The site as built", "The gate sequence as built", "Weak spots and hidden ways as built". `[castle-4]` built in part: "The siege simulation as built". `[castle-5]`-`[castle-10]` designed; "The event" rewritten 2026-12-02 for the walk-in entry, the hall claim, the spawn points and the siege compass. |
 | Decided | The owner, 2026-12-01: "castle redesign required cause medival castles always designed to tighten siedge process and infastructure looks almost as maze, with tunnel or secret route for escape, research Trosky castle as example, simultaneously plan event in this castle, first player group go inside, closes gates and start defending, design siedge simulation, routes for attakers and defenders"; and the same day: "fill castle with a lot of interactions, gates, doors, crates, ropes, weak spots on walls". The owner, 2026-12-02: "defenders spawn in the hall, they shouldn't spawn(only if they die, few spawn points in castle) some where when event starts, who came first to event area, or in hall gets role of defender, so player from open map seamless comes to area, can draw some spheric zone get sync and connected to session, server start sends them updates. Make some events triggers to show defenter from which side siedge happend(compass that show where players breach walls, spawn siedge players, from different castle side behind castle walls)". Us, 2026-12-01 and -02 (the owner may veto): "Decision" items 1-18 and the answers in "Open questions". |
 | Next | `[castle-4]` (the siege simulation) and `[castle-5]` (interactions); the order is in "Stages". |
 | Open | "Open questions" 1-16, each with the answer we took. |
@@ -815,6 +815,49 @@ The owner's rule of 2026-12-02 ("add relief of structure ... to add more archite
   every view (the ivy, the proud courses and the cleft's cut change none). The bench's fort run: 0 defects in every
   check, 4.0 s.
 
+## The siege simulation as built
+
+`[castle-4]` in part (2026-12-02, not reviewed). What works, and where each route stops.
+
+- **The walk.** `sim::FindWalkPath` is A* over standing places of 0.5 m (a footprint of 4 x 4 voxels with at least 4
+  colliders under it and 1.875 m clear over it; a bump under the step height inside the footprint is stepped over).
+  Steps rise at most 0.5 m and fall at most 5 m; diagonals need both orthogonals. `WalkSolid` leaves out liquids, films
+  and foliage, as the terrain colliders do. A short walk that fails is tried again on a grid of 0.25 m. Mechanisms
+  (portcullises, doors) and the plan's doors that are not built yet (the postern) are solid for it. `WalkPath.*` pins
+  it.
+- **The pilots.** `net::SiegePilot` drives a bot with player inputs only. A route bot follows its steps from
+  `net::MakeSiegeRoutes`: walks, breaches and Rising Spire stairs. A breach takes the softest voxels first with
+  blasts and the rest (up to oak and iron) with Meltdown Beam. It shoots only with a clear line (no gate body and no
+  fresh knit in the way), and it ends when a walk passes or a tenth of the breakable voxels is left. Stairs are a Rise
+  gesture from a foot found on the land; when they expire, the bot casts them again. A defend bot holds a defence
+  point and blasts the attackers it sees.
+- **The tool.** `vortex_server --session=engine/tools/server/sessions/hollowkeep.session --siege-sim SPEC [--runs N]
+  [--seed S]` sets each bot's team and spawn (`ServerSettings::slotTeams`, `slotSpawns`): a route bot starts at its
+  side's attacker point, a defender at D1. It logs `SiegeSim: run K seed S: sides ...`, a checkpoint line per step,
+  `SiegeSim: run K: <winner> by <held|time|forfeit> at T s` (opposed) or `unopposed, ...`, and the summary lines.
+  `--walk-probe A,B` runs the walk on the server's world and logs where it ends.
+- **Layout fixes it found.** `hollowkeep.session` (and `-dm`) now cover 176 x 120 m: the old bounds cut the ring road's
+  west leg. G2's and G3's jambs beside the grooves are ashlar (they were the batter's granite, which no spell opens in
+  time). The bench's sealed check now walks from 8 points round the castle (`FortPlan::outside`) as well as the camp,
+  climbs a jump's height (`BenchOptions::jumpStep` 1.0 m) and needs 1.875 m of head room (`walkHead`, was 2.0 m); its
+  planted fault is the land behind a pen (`Bench.TheSiegeChecksFireOnAnOpenGateABlockedRouteAndAFarDefence`). The fort
+  stays at 0 defects with it.
+- **The rim.** In the first runs, a route bot that had no walk ran straight from the camp and stood on the Anvil's top
+  over the cleft's last step after 10 s, then walked into the keep's door. Neither the walk nor the stronger sealed
+  check finds that way: the land south of the Anvil lies 12 m under its top. The suspected cause is the cleft's last
+  steps, which can run under the Anvil's jittered rim. It is not reproduced since; the cleft's line is to be checked
+  in `[castle-10]`.
+
+The first unopposed runs (one bot per route, 300 s each; fix: what is to change):
+
+| Route | Furthest step (s) | Where it stops | Fix |
+|---|---|---|---|
+| R1 | G2's outer notch blasted at 10 s | G2's inner notch: from between the portcullises the bot finds no clear shot | bot (a stand point beside the inner notch) |
+| R2 | stairs up the scarp at 1.5 s | the old gate's brick: shots meet the granite arch and the bot's own knit | bot (shots from the stairs' top) |
+| R3 | - | the walk thinks the repair patch's scaffold climbs to the walk; the bot sticks on it at +2.7 m | bot (a walk rule for the scaffold), or layout if the scaffold cannot be climbed |
+| R4 | the tuff bore (10-120 s) | the props: no clear shot from the bore's end | bot |
+| R5 | the plug blasted at 10 s | the spiral from the undercroft to the sanctum: no walk even on the fine grid | bot first (the spiral's steps), layout if its head room is under 1.875 m |
+
 ## Stages
 
 | ID | Stage | Depends on | Contracts | Est. | Acceptance | State | Commits (engine / game) | History |
@@ -822,10 +865,10 @@ The owner's rule of 2026-12-02 ("add relief of structure ... to add more archite
 | `[castle-1]` | The twin-crag site: Crag, Scarp and Road records, `basalt` and `tuff`, the ward walls on their polygons, towers by the 30 m rule, the Horn tower, the keep on the Anvil (the sanctum's box from the plan) | - | `kFortGoldenHash`, `MaterialTableHash` (`buildHash`); no protocol | 5-6 days | `Fort.GoldenHash` updated; bench `quick` with no new defect (Hollowkeep's baseline re-recorded with the reason); `Siege.*` pass with the new sanctum; `store a/b` in the keep and the chunk cost measured; screenshots of the approach and the core | Built, not reviewed: "The site as built"; bench 0 defects, `Siege.*` pass | `9a6eeb6`, `2e5d741` / `264fd8a`, `ccd5399` | - |
 | `[castle-2]` | The gate sequence: barbican court and spur wall, G2 with 2 portcullis slots and 5 murder holes, G3's dog-leg, the walled ramp, the keep's timber stair and rock stair, the Horn walkway | `[castle-1]` | `kFortGoldenHash` | 4-5 days | bench `quick` clean; the stairs and the walkway pass the bench's `steps` check; the walkway releases within limits | Built, not reviewed: "The gate sequence as built"; bench 0 defects | `5c1bdba` / `db61a8c` | - |
 | `[castle-3]` | Weak spots and hidden ways: the filled-in gate, the shored bay over tuff, the chute, the drain, the repair patch, the well, the cistern, the stair tunnel with its plug; `FortPlan` route data (routes, defence points, ward boxes, mine zones); the bench's `sealed`, `route` and `interior` checks | `[castle-2]` | `kFortGoldenHash` | 5-6 days | each neck releases its part within 45 000 voxels; `sealed`, `route`, `interior` pass with planted faults in their unit tests | Built, not reviewed: "Weak spots and hidden ways as built"; bench 0 defects in every check | - | - |
-| `[castle-4]` | The siege simulation: `sim::FindWalkPath`, the route and defend pilots, `--siege-sim`, the log lines, gate G29, the first tuning pass | `[castle-3]` | none | 6-8 days | G29 passes; the first matrix recorded in ROADMAP | Designed | - | - |
+| `[castle-4]` | The siege simulation: `sim::FindWalkPath`, the route and defend pilots, `--siege-sim`, the log lines, gate G29, the first tuning pass | `[castle-3]` | none | 6-8 days | G29 passes; the first matrix recorded in ROADMAP | Built in part (2026-12-02, not reviewed): "The siege simulation as built"; the tool, the pilots and the walk work, the opposed runs end with a winner and equal hashes; no route reaches the sanctum unopposed yet, so G29 is not in `tools/verify.sh` | - | - |
 | `[castle-5]` | Interactions on today's mechanisms: every door, portcullis and lever placed; bars; the hidden door; cauldrons; props (cap 48) and stone baskets; the bell, the well, torches | `[castle-4]`, `[mech-1]` | none on the wire; the bar rule in `sim::ApplyUse` | 5-6 days | the caps test (44 mechanisms, 48 props, 14 lights); the bell and well rules in sim tests; a G29 run with the defend bots using cauldrons and bars; the `Join:` bytes recorded | Designed | - | - |
-| `[castle-6]` | The event rules on the fixed `hollowkeep.session`: the dome and the band (plan data; play bounds grow to the dome's box plus the band, about 240 x 240 m), membership by feet, the held castle box in `Open` and for attackers in `Muster`, the hall claim (contest, the first-entry tie-break, the Great Winch thrown), `Muster`, sides from parties, the spawn points D1-D4 and A1-A5 with loss, regain and the choice, tickets and respawn delays, the leave rule, the abandoned rule, escaped defenders, `Broken`, the HUD lines | `[castle-5]`, `[world-4]` | protocol 22, or the next free number (`RoundPhase` `Muster` 4, `RoundEnd` `Broken` 6, `RoundUpdate` + tickets per side + the claim's side, progress and contest, `MessageType` 30 `SpawnChoice`, `Roster` team 0 = not in the event); the plan's spawn points and dome are data outside `FortPlanHash` | 6-8 days | `CastleEvent.*` sim tests (claim contested, the tie-break, intruders moved only after a contest, a lost and regained point, the spawn defaults on 2 sides, tickets, respawn delays, the leave death, abandoned hold); a `FortTests` test that every spawn point stands on open ground in the dome; G29's opposed runs end by each win kind once in the matrix | Designed | - | - |
-| `[castle-7]` | The siege compass: the plan's wall bays (about 110) and the weak spots' bays, the through-line test after `EmitOp`, the ward boxes, the gate and door boxes, the mine zone; the 7 mark kinds with their lifetimes; `SiegeMark` to the defenders (a breach also to the side that opened it); the HUD ring and its text line | `[castle-6]` | protocol 23, or the next free number (`MessageType` 31 `SiegeMark`, the mark kinds) | 4-5 days | `SiegeCompass.*` net tests: a blast through the old gate marks a breach and a Barricade Wave over it clears it; the plug, a gate hit, a ward count, a respawn and a lost point each mark once; attackers get only their own breach; the bay test's cost logged under 0.1 ms per op; a G29 line `SiegeSim: marks ...`; a screenshot of the ring in the owner's windowed check | Designed | - | - |
+| `[castle-6]` | The event rules on the fixed `hollowkeep.session`: the dome and the band (plan data; play bounds grow to the dome's box plus the band, about 240 x 240 m), membership by feet, the held castle box in `Open` and for attackers in `Muster`, the hall claim (contest, the first-entry tie-break, the Great Winch thrown), `Muster`, sides from parties, the spawn points D1-D4 and A1-A5 with loss, regain and the choice, tickets and respawn delays, the leave rule, the abandoned rule, escaped defenders, `Broken`, the HUD lines | `[castle-5]`, `[world-4]` | protocol 23 (the zones branch takes 22), or the next free number (`RoundPhase` `Muster` 4, `RoundEnd` `Broken` 6, `RoundUpdate` + tickets per side + the claim's side, progress and contest, `MessageType` 30 `SpawnChoice`, `Roster` team 0 = not in the event); the plan's spawn points and dome are data outside `FortPlanHash` | 6-8 days | `CastleEvent.*` sim tests (claim contested, the tie-break, intruders moved only after a contest, a lost and regained point, the spawn defaults on 2 sides, tickets, respawn delays, the leave death, abandoned hold); a `FortTests` test that every spawn point stands on open ground in the dome; G29's opposed runs end by each win kind once in the matrix | Designed | - | - |
+| `[castle-7]` | The siege compass: the plan's wall bays (about 110) and the weak spots' bays, the through-line test after `EmitOp`, the ward boxes, the gate and door boxes, the mine zone; the 7 mark kinds with their lifetimes; `SiegeMark` to the defenders (a breach also to the side that opened it); the HUD ring and its text line | `[castle-6]` | protocol 24, or the next free number (`MessageType` 31 `SiegeMark`, the mark kinds) | 4-5 days | `SiegeCompass.*` net tests: a blast through the old gate marks a breach and a Barricade Wave over it clears it; the plug, a gate hit, a ward count, a respawn and a lost point each mark once; attackers get only their own breach; the bay test's cost logged under 0.1 ms per op; a G29 line `SiegeSim: marks ...`; a screenshot of the ring in the owner's windowed check | Designed | - | - |
 | `[castle-8]` | The event in the open world: the event zone on the world server (a fixed 72-chunk window round the dome, loaded within 300 m, the Hollowkeep template), the hand-over at the band by a zone transfer, the loose leash (`ChunkData` from the edit store past the zone's window), rules by zone, the dome guard, the dome shell and the banner poles, the offline HUD line, the reset in place | `[castle-7]`, `[world-2b2]` and `[world-3]` merged | `kFortGoldenHash` (the poles; `buildHash`); no protocol change (e) | 6-8 days | `EventZone.*` net tests (a walk-in transfers at the band with no correction, a cast from outside is refused, the reset brings the pristine castle back to a client in view); a `vortex_server --session=world.session` drill: 2 bots walk from the village to the castle, claim, fight and walk out, with `hashes equal`, `Entities: ... agree` and the store use logged; the reset's time and bytes measured | Designed | - | - |
 | `[castle-9]` | Siege kit and ropes: G1's and the keep's drawbridges, the Great Winch, the postern, the crane, the keep hoist, the chains, rope ladders and grapples | `[mech-2]` session part, `[mech-3]`, `[mech-5]` climb volumes | `[mech-2]`, `[mech-3]` protocols; `kPlayerRuleRevision` 7 with `[mech-5]` | 5-7 days after its dependencies | rope and winch drills with bots; G29 with chains cut; `Movement.NoCorrectionAbove2cmOnFlatGround` stays at 0 | Designed | - | - |
 | `[castle-10]` | Tuning and polish: the full matrix, the uneven-fight targets, the spawn points' places, the compass's lifetimes | `[castle-8]` | none | 3-4 days | the targets of "The tuning loop" met or the owner accepts the gap | Designed | - | - |
@@ -833,7 +876,7 @@ The owner's rule of 2026-12-02 ("add relief of structure ... to add more archite
 Order: `[castle-1]` to `[castle-4]` first, so the simulation tunes the layout before the interactions and rules land.
 `[castle-6]` and `[castle-7]` run on the fixed session, so bots and gates test them without the world mode;
 `[castle-8]` moves the event into the open world once [world-2b2] and [world-3] are merged. `[castle-6]` and
-`[castle-7]` bump the protocol once each ([chr-3] took 21: 22 and 23, unless another stage takes a number first; then
+`[castle-7]` bump the protocol once each ([chr-3] took 21 and the zones branch 22: 23 and 24, unless another stage takes a number first; then
 each takes the next free one). `[castle-9]` waits for the mechanism stages it names. Total for `[castle-4]`-`[castle-8]`:
 27-35 days (e).
 

@@ -411,6 +411,21 @@ TEST(Bench, TheSiegeChecksFireOnAnOpenGateABlockedRouteAndAFarDefence) {
         const BenchResult open = run(plan);
         EXPECT_TRUE(Has(open, BenchCheck::Sealed, "ward reached")) << Lines(open);
     }
+    // Sealed from the land: the camp is walled in, so its walk reaches nothing, but the pen's back wall is gone; a point
+    // on the land behind the pen walks in (the castle's summit side, 2026-12-02), and without it the check passes.
+    {
+        auto plan = pen(true);
+        plan->records.erase(plan->records.begin());   // the back wall at M + 8
+        for (const float dz : {-3.0f, 3.0f}) plan->records.push_back(Box({M - 9, G - 0.5f, M + dz - 0.25f}, {M - 3, top, M + dz + 0.25f}, stone));
+        for (const float dx : {-9.0f, -3.0f}) plan->records.push_back(Box({M + dx - 0.25f, G - 0.5f, M - 3}, {M + dx + 0.25f, top, M + 3}, stone));
+        plan->wards = {{M + 6, G, M}};
+        plan->closed = {{{M + 4, G, M - 0.75f}, {M + 4.5f, G + 3, M + 0.75f}}};
+        const BenchResult camp = run(plan);
+        EXPECT_EQ(Count(camp, BenchCheck::Sealed), 0u) << Lines(camp);
+        plan->outside = {{M + 11, 0.0f, M}};
+        const BenchResult land = run(plan);
+        EXPECT_TRUE(Has(land, BenchCheck::Sealed, "ward reached from the land")) << Lines(land);
+    }
     // Route: a pen with no door opens only through its breach.
     {
         auto plan = pen(false);

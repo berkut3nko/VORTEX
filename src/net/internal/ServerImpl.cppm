@@ -711,6 +711,8 @@ namespace vortex::net {
         bool Fighting() const { return settings.session.fight.Active(); }
         /// The team a joiner gets (fewer players, ties to 1; kNoTeam in a sandbox).
         sim::TeamId JoinTeam(uint8_t slot);
+        /// @brief ServerSettings::slotSpawns' feet of `slot` (the siege simulation), if it has one.
+        std::optional<glm::dvec3> SlotSpawn(uint8_t slot);
         void FightJoin(Peer& p);                             // log, RoundUpdate + Roster to the joiner, Roster to the others
         void FightLeave(uint8_t slot);
         void DealDamage(const sim::DamageEvent& event);      // decision 16: the one damage entry

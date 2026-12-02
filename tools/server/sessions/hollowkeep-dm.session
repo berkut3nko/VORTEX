@@ -5,8 +5,8 @@
 #   vortex_server --session=engine/tools/server/sessions/hollowkeep-dm.session --listen 27015
 template = hollowkeep
 seed = 1337
-play_min = -55 -50
-play_max = -18 -26
+play_min = -58 -52
+play_max = -14 -22
 height = -48 128
 generator = land
 land_map = assets/world

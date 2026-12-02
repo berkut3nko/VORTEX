@@ -41,8 +41,19 @@ import :server_impl;
 namespace vortex::net {
     using namespace detail;
 
+    std::optional<glm::dvec3> Server::Impl::SlotSpawn(uint8_t slot) {
+        if (slot >= settings.slotSpawns.size()) return std::nullopt;
+        const glm::vec2 at = settings.slotSpawns[slot];
+        if (std::isnan(at.x)) return std::nullopt;
+        const voxel::WorldRayHit hit = zone->simulation->World().Raycast(glm::dvec3(at.x, static_cast<double>(region.heightRange.y) - 0.5, at.y),
+                                                                          glm::vec3(0.0f, -1.0f, 0.0f), 256.0f);
+        if (!hit.hit) return std::nullopt;
+        return glm::dvec3(at.x, hit.position.y + 0.05, at.y);
+    }
+
     sim::TeamId Server::Impl::JoinTeam(uint8_t slot) {
         if (!Fighting()) return sim::kNoTeam;
+        if (slot < settings.slotTeams.size() && settings.slotTeams[slot] != sim::kNoTeam) return settings.slotTeams[slot];
         std::array<bool, 256> occupied{};
         for (const auto& [id, p] : peers)
             if (p.joined && p.player) occupied[p.slot] = true;
@@ -299,6 +310,7 @@ namespace vortex::net {
         const uint32_t k = teamSpawnCount[f.team - 1]++;
         glm::dvec3 feet = sim::TeamSpawnFeet(*zone->simulation, Rules(), region, f.team, k, glm::dvec3(tmpl.spawn));
         if (const std::optional<glm::dvec3> beside = PartySpawn(slot)) feet = *beside;   // [world-4] beside the leader
+        if (const std::optional<glm::dvec3> own = SlotSpawn(slot)) feet = *own;
         sim::StartLife(f, Rules(), tick);
 
         sim::RefillMana(spellTable, zone->castContext.casters[static_cast<uint8_t>(slot + 1)], tick);   // [mag-8] a full pool each life

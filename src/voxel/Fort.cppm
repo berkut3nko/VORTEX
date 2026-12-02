@@ -228,9 +228,13 @@ export namespace vortex::voxel {
         glm::vec3 tunnelMouth{0.0f};         ///< the secret tunnel's floor at its tuff plug
         glm::vec3 cleftTop{0.0f};            ///< the top of the steps cut from the tunnel's mouth up to the land
         /// The siege checks (castle-siege.md "Static checks first (the structure bench)"): with `closed` made solid (the gates, doors and
-        /// grates shut) no walk from the camp reaches a point of `wards`; each route opens; each defence point is near.
+        /// grates shut) no walk from the camp or from a point of `outside` reaches a point of `wards`; each route opens; each
+        /// defence point is near.
         std::vector<FortBox> closed;
         std::vector<glm::vec3> wards;
+        /// Points on the land round the castle on every side (x, z; the walk starts on the highest standing place of the
+        /// column): the sealed check walks from each, so the land on any side, not only the road, is checked.
+        std::vector<glm::vec3> outside;
         std::vector<FortRoute> routes;
         std::vector<FortDefence> defences;
         std::vector<FortLight> lights;       ///< torches, braziers and hearths
