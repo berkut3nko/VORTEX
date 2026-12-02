@@ -254,7 +254,7 @@ TEST(LandStructures, WaysideFillGoldenHash) {
 TEST(LandStructures, LivedInKindsGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::House, LandStructureKind::Garden, LandStructureKind::Field, LandStructureKind::Pen});
     std::printf("Lived-in kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0xc57884bf8752f927ull);
+    EXPECT_EQ(hash, 0x70e0d4e8a5098895ull);
 }
 
 // settlements.md "Rules for every site" 3: outside its cluster a landmark kind keeps 300 m from itself, and clusters of
@@ -457,4 +457,29 @@ TEST(LandStructures, TheRingsArcNamesItsGateAndItsBreach) {
             PlanLandStructureAt(*w.map, w.land, LandStructureKind::VillageWall, w.land.origin + glm::vec2(600.0f, 400.0f), turn, 5u);
         EXPECT_EQ(s.plan.walkTargets.size(), 3u) << "turn " << turn;
     }
+}
+
+// settlements.md "Relief": every house carries frames round its door and windows (oak), and over a dozen plans some have
+// quoins and some ivy, so no 2 houses read the same.
+TEST(LandStructures, EveryHouseCarriesRelief) {
+    const StructureWorld& w = StructureSetup();
+    const WorldMaterials& m = w.land.materials;
+    int quoins = 0, ivy = 0;
+    for (uint32_t seed = 0; seed < 12; ++seed) {
+        const LandStructureSite s = PlanLandStructureAt(*w.map, w.land, LandStructureKind::House, w.land.origin + glm::vec2(600.0f, 400.0f), 0, seed * 7919u);
+        int wood = 0;
+        bool q = false, leaf = false;
+        for (const FortRecord& r : s.plan.records) {
+            wood += r.id == m.wood ? 1 : 0;
+            q = q || r.id == m.graniteQuoin;
+            leaf = leaf || r.id == m.leaves;
+        }
+        EXPECT_GE(wood, 9) << "seed " << seed << ": the door's and the windows' frames";
+        quoins += q ? 1 : 0;
+        ivy += leaf ? 1 : 0;
+    }
+    EXPECT_GT(quoins, 0);
+    EXPECT_LT(quoins, 12);
+    EXPECT_GT(ivy, 0);
+    EXPECT_LT(ivy, 12);
 }

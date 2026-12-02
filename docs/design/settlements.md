@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[town-1]` built: the settlement planner ("The planner as built"). `[town-2]` built in the engine: the village on the spawn ("The town planner as built"). `[town-3]` built: furniture ("Furniture"). `[town-4]` built in the engine: glowing lanterns, embers and coals and the plans' lights ("Light inside"). `[town-5]` built: the barn and the chapel ("More structure types"; the mill is not built). `[town-6]` built: fences and hay ("Fences and hay"). `[town-7]` built: the village ring ("The village ring"). |
+| Status | `[town-1]` built: the settlement planner ("The planner as built"). `[town-2]` built in the engine: the village on the spawn ("The town planner as built"). `[town-3]` built: furniture ("Furniture"). `[town-4]` built in the engine: glowing lanterns, embers and coals and the plans' lights ("Light inside"). `[town-5]` built: the barn and the chapel ("More structure types"; the mill is not built). `[town-6]` built: fences and hay ("Fences and hay"). `[town-7]` built: the village ring ("The village ring"). `[town-8]` built: relief on the houses ("Relief"). |
 | Decided | The owner, 2026-12-01: "Design complex system of logic structure placement, town creation, continue implementing new structures, furniture, pay attention for lighting inside. Review you're spammed random same structures on maps with no sense at all, default playground is removed, it's ok. Build village on spawn point." Us: this design. |
 | Next | `[town-1]`. |
 | Marks | (e) is an estimate. (m) is a measurement. |
@@ -309,6 +309,16 @@ records like the rest, stamped integer-exact by the same stamper:
 What stands within 2 m under the eaves is the same depth on opposite faces, so the roof stays centred on what carries
 it (the bench's `eaves off centre`). Lights do not change.
 
+**The houses as built (2026-12-02, `[town-8]`).** Every house: a plinth course to 0.5 m over the floor (dark stone or
+granite by hash), granite quoins at the 4 corners of the stone storey on 7 in 10, oak frames round the 2 side windows
+(jambs, a lintel, a stone sill) and round the door (2 posts and a lintel). The small house: 2 beam ends under each
+eave. The 2 larger: a jettied sill beam and a top plate as courses round the timber storey, corner posts proud of both
+faces, a post either side of each front window with a sill under it and one in the middle, posts at the back's middle
+and quarters, a rail along the back and the sides, braces from the corner posts (rising or falling by hash on the back,
+down to the middle post on the sides), beam ends over the posts. Ivy on 45 in 100: up the back or up one side clear of
+its window, in strips of uneven height. Each brace runs a voxel into the sill beam and the top plate: a floor off the
+voxel planes otherwise left a voxel of air at its ends (the bench's `beam end` seam). `LandStructures.EveryHouseCarriesRelief`.
+
 ## Stages
 
 | ID | Stage | Acceptance |
@@ -320,7 +330,7 @@ it (the bench's `eaves off centre`). Lights do not change.
 | `[town-5]` | More structure types: barn, mill, chapel, market stalls. **Built**: the barn and the chapel ("More structure types") | each on every preset at every turn with 0 defects |
 | `[town-6]` | Fences and hay: stone walls, post and rail, the dooryard, the hay loft, haystacks, the yards at the village edge. **Built** ("Fences and hay") | `--bench all` 0 defects; the village's edge in a screenshot |
 | `[town-7]` | The village ring: a dry-stone wall round the village with gates at the routes, breaches and a shallow ditch. **Built** ("The village ring") | `--bench all` 0 defects; every gate and breach reached; the ring, a breach and the ditch in screenshots; the store's use before and after |
-| `[town-8]` | Relief on the houses ("Relief") | `--bench all` 0 defects; a house from the ground in a screenshot |
+| `[town-8]` | Relief on the houses. **Built** ("Relief") | `--bench all` 0 defects; a house from the ground in a screenshot |
 | `[town-9]` | Relief on every other structure ("Relief") | `--bench all` 0 defects; screenshots; the stamp cost and the store's use |
 
 ## Rejected alternatives

@@ -420,6 +420,95 @@ namespace vortex::voxel {
                 m_Site.plan.lights.push_back(l);
             }
 
+            // Relief (settlements.md "Relief"): pieces that stand a voxel proud of a building's outer faces, so no wall is one
+            // plane. A building's faces: 0 the front (u = cu + A), 1 the back (u = cu - A), 2 the side v = cv + B, 3 the side
+            // v = cv - B; `a0`, `a1` run along the face (v on faces 0 and 1, u on 2 and 3).
+            struct Faces {
+                float A, B, cv;
+                float cu = 0.0f;
+            };
+            /// A box `depth` proud of face `face` from a0 to a1 along it, from y0 to y1.
+            void Proud(const Faces& f, int face, float a0, float a1, float y0, float y1, uint8_t id, float depth = -1.0f) {
+                const float d = depth > 0.0f ? depth : vs;
+                switch (face) {
+                case 0: Box(f.cu + f.A, a0, f.cu + f.A + d, a1, y0, y1, id); break;
+                case 1: Box(f.cu - f.A - d, a0, f.cu - f.A, a1, y0, y1, id); break;
+                case 2: Box(a0, f.cv + f.B, a1, f.cv + f.B + d, y0, y1, id); break;
+                default: Box(a0, f.cv - f.B - d, a1, f.cv - f.B, y0, y1, id); break;
+                }
+            }
+            /// A ring a voxel proud round all 4 faces from y0 to y1 (a plinth course, a sill beam, a string course).
+            void Course(const Faces& f, float y0, float y1, uint8_t id) {
+                const float p = vs;
+                Proud(f, 0, f.cv - f.B - p, f.cv + f.B + p, y0, y1, id);
+                Proud(f, 1, f.cv - f.B - p, f.cv + f.B + p, y0, y1, id);
+                Proud(f, 2, f.cu - f.A, f.cu + f.A, y0, y1, id);
+                Proud(f, 3, f.cu - f.A, f.cu + f.A, y0, y1, id);
+            }
+            /// Quoins at the 4 corners from y0 to y1: courses of 0.5 m, long (0.75 m) and short (0.375 m) along the faces in
+            /// turn, a voxel proud of both faces.
+            void Quoins(const Faces& f, float y0, float y1, uint8_t id) {
+                const float p = vs;
+                int k = 0;
+                for (float y = y0; y < y1 - 0.01f; y += 0.5f, ++k) {
+                    const float top = std::min(y + 0.5f, y1);
+                    for (const float su : {-1.0f, 1.0f})
+                        for (const float sv : {-1.0f, 1.0f}) {
+                            const bool longU = ((k + (su > 0.0f ? 1 : 0) + (sv > 0.0f ? 1 : 0)) & 1) == 0;
+                            const float alongV = longU ? 0.75f : 0.375f, alongU = longU ? 0.375f : 0.75f;
+                            const float vEdge = f.cv + sv * f.B;
+                            // On the front or back face: from the corner in along v, with the corner's own proud column.
+                            Proud(f, su > 0.0f ? 0 : 1, std::min(vEdge - sv * alongV, vEdge + sv * p), std::max(vEdge - sv * alongV, vEdge + sv * p), y, top, id);
+                            // On the side face: from the corner in along u.
+                            const float uEdge = f.cu + su * f.A;
+                            Proud(f, sv > 0.0f ? 2 : 3, std::min(uEdge, uEdge - su * alongU), std::max(uEdge, uEdge - su * alongU), y, top, id);
+                        }
+                }
+            }
+            /// A window's frame on face `face` round an opening from a0 to a1 along it and from sill to head: 2 jambs and a
+            /// lintel of oak, a stone sill a voxel wider either side.
+            void WindowFrame(const Faces& f, int face, float a0, float a1, float sill, float head) {
+                Proud(f, face, a0 - 0.125f, a0, sill, head, m.wood);
+                Proud(f, face, a1, a1 + 0.125f, sill, head, m.wood);
+                Proud(f, face, a0 - 0.125f, a1 + 0.125f, head, head + 0.125f, m.wood);
+                Proud(f, face, a0 - 0.25f, a1 + 0.25f, sill - 0.125f, sill, Or(m.stoneDark, m.stone));
+            }
+            /// A door's frame on the front round a door from v0 to v1, up to `head`: 2 posts and a lintel of oak.
+            void DoorFrame(const Faces& f, float v0, float v1, float floor, float head) {
+                Proud(f, 0, v0 - 0.25f, v0, floor, head, m.wood);
+                Proud(f, 0, v1, v1 + 0.25f, floor, head, m.wood);
+                Proud(f, 0, v0 - 0.25f, v1 + 0.25f, head, head + 0.25f, m.wood);
+            }
+            /// Beam ends under the eaves of the front and the back, 0.375 m out, at the v of `at`.
+            void BeamEnds(const Faces& f, std::initializer_list<float> at, float eave) {
+                for (const float v : at)
+                    for (const int face : {0, 1}) Proud(f, face, v - 0.125f, v + 0.125f, eave - 0.25f, eave, m.wood, 0.375f);
+            }
+            /// A brace on face `face`: a timber a voxel proud, 0.25 m deep, from (a0, y0) to (a1, y1) along the face.
+            void Brace(const Faces& f, int face, float a0, float y0, float a1, float y1) {
+                const float h = 0.5f * vs;
+                const float rise = y1 - y0;
+                switch (face) {
+                case 0: Beam(f.cu + f.A + h, a0, f.cu + f.A + h, a1, h, y0, y0 + 0.25f, m.wood, rise); break;
+                case 1: Beam(f.cu - f.A - h, a0, f.cu - f.A - h, a1, h, y0, y0 + 0.25f, m.wood, rise); break;
+                case 2: Beam(a0, f.cv + f.B + h, a1, f.cv + f.B + h, h, y0, y0 + 0.25f, m.wood, rise); break;
+                default: Beam(a0, f.cv - f.B - h, a1, f.cv - f.B - h, h, y0, y0 + 0.25f, m.wood, rise); break;
+                }
+            }
+            /// Ivy on face `face` from a0 to a1 along it: strips of 0.25 m from y0 up to a hashed height, whole quarter metres,
+            /// `top` at most, so the growth climbs unevenly.
+            void Ivy(const Faces& f, int face, float a0, float a1, float y0, float top, uint32_t salt) {
+                const uint8_t leaf = Or(m.leaves, m.moss);
+                int k = 0;
+                for (float a = a0; a < a1 - 0.01f; a += 0.25f, ++k) {
+                    const float edge = std::min(a - a0, a1 - a - 0.25f);
+                    const float h = (top - y0) * (0.35f + 0.65f * R(salt + uint32_t(k))) * std::min(1.0f, 0.4f + edge);
+                    // Whole quarter metres, so a strip's top never stops a voxel short of what stands over it.
+                    const float grown = std::max(0.5f, std::floor(h * 4.0f) * 0.25f);
+                    Proud(f, face, a, std::min(a + 0.25f, a1), y0, std::min(y0 + grown, top), leaf);
+                }
+            }
+
             void Build(uint32_t hash);
             /// A door the plan means to leave open (the structure bench checks it): its middle at (u, v), its width along v
             /// (the front's walls run along v), `depth` through the wall along u.
@@ -1080,6 +1169,68 @@ namespace vortex::voxel {
             const uint8_t cover = pick < 0.45f ? Or(m.thatch, m.planks) : (pick < 0.8f ? Or(m.roofTile, m.planks) : Or(m.slate, m.planks));
             Gable(0.0f, 0.0f, A + 0.375f, B, eave, pitch, cover);
             const float dv = size == 0 ? 0.0f : (R(2) < 0.5f ? -1.0f : 1.0f);
+            // Relief (settlements.md "Relief"), varied by the plan's hash: a plinth course, quoins on most, frames round the
+            // door and the windows, beam ends under the eaves; on the 2 larger sizes a jettied sill beam, posts, a rail,
+            // braces and a top plate a voxel proud of the daub; ivy up the back or a side of some.
+            {
+                const Faces F{A, B, 0.0f};
+                Course(F, bottom, floor + 0.5f, R(30) < 0.5f ? Or(m.stoneDark, m.stone) : Or(m.granite, m.stoneDark));
+                if (R(31) < 0.7f) Quoins(F, floor + 0.5f, stoneTop, Or(m.graniteQuoin, m.stoneDark));
+                for (const int face : {2, 3}) WindowFrame(F, face, -0.5f, 0.5f, floor + 1.0f, floor + 1.75f);
+                DoorFrame(F, dv - 0.625f, dv + 0.625f, floor, floor + 2.25f);
+                // Beam ends: over the upper storey's posts on the 2 larger sizes, else 1.25 m either side of the middle; a
+                // quarter metre or more from the quoins and the door's frame.
+                if (size == 0) {
+                    for (const float v : {-1.25f, 1.25f}) BeamEnds(F, {v}, eave);
+                }
+                if (size > 0) {
+                    const float d0 = stoneTop + 0.25f, d1 = eave - 0.25f;
+                    Course(F, stoneTop, d0, m.wood);
+                    Course(F, d1, eave, m.wood);
+                    // Corner posts, proud of both faces.
+                    for (const float su : {-1.0f, 1.0f})
+                        for (const float sv : {-1.0f, 1.0f}) {
+                            const float vEdge = sv * B, uEdge = su * A;
+                            Proud(F, su > 0.0f ? 0 : 1, std::min(vEdge - sv * 0.375f, vEdge + sv * vs), std::max(vEdge - sv * 0.375f, vEdge + sv * vs), d0, d1, m.wood);
+                            Proud(F, sv > 0.0f ? 2 : 3, std::min(uEdge, uEdge - su * 0.375f), std::max(uEdge, uEdge - su * 0.375f), d0, d1, m.wood);
+                        }
+                    // The front: a post either side of each window and one in the middle; sills under the windows.
+                    for (const float v : {-0.5f * B, 0.5f * B}) {
+                        Proud(F, 0, v - 0.625f, v - 0.375f, d0, d1, m.wood);
+                        Proud(F, 0, v + 0.375f, v + 0.625f, d0, d1, m.wood);
+                        Proud(F, 0, v - 0.375f, v + 0.375f, d0 + 0.625f, d0 + 0.75f, m.wood);
+                    }
+                    Proud(F, 0, -0.125f, 0.125f, d0, d1, m.wood);
+                    for (const float v : {-0.5f * B - 0.5f, -0.5f * B + 0.5f, 0.0f, 0.5f * B - 0.5f, 0.5f * B + 0.5f})
+                        Proud(F, 0, v - 0.125f, v + 0.125f, eave - 0.25f, eave, m.wood, 0.375f);
+                    // The back: posts at the middle and the quarters, a rail, braces from the corners.
+                    for (const float v : {-0.5f * B, 0.0f, 0.5f * B}) {
+                        Proud(F, 1, v - 0.125f, v + 0.125f, d0, d1, m.wood);
+                        Proud(F, 1, v - 0.125f, v + 0.125f, eave - 0.25f, eave, m.wood, 0.375f);
+                    }
+                    Proud(F, 1, -B + 0.375f, B - 0.375f, d0 + 1.0f, d0 + 1.125f, m.wood);
+                    const bool rising = R(32) < 0.5f;
+                    for (const float s : {-1.0f, 1.0f}) {
+                        const float c = s * (B - 0.375f), q = s * (0.5f * B + 0.125f);
+                        // Each brace runs a voxel into the sill beam and the top plate, so its ends meet them on whole voxels
+                        // whatever the floor's height.
+                        if (rising) Brace(F, 1, c, d0 - 0.125f, q, d1 - 0.125f);
+                        else Brace(F, 1, q, d0 - 0.125f, c, d1 - 0.125f);
+                    }
+                    // The sides: a middle post, a rail and 2 braces down to it.
+                    for (const int face : {2, 3}) {
+                        Proud(F, face, -0.125f, 0.125f, d0, d1, m.wood);
+                        Proud(F, face, -A + 0.375f, A - 0.375f, d0 + 1.0f, d0 + 1.125f, m.wood);
+                        Brace(F, face, -A + 0.375f, d1 - 0.125f, -0.125f, d0 - 0.125f);
+                        Brace(F, face, A - 0.375f, d1 - 0.125f, 0.125f, d0 - 0.125f);
+                    }
+                }
+                // Ivy on some: up the back, or up one side clear of its window.
+                const float pick = R(33);
+                const float ivyTop = (size > 0 ? stoneTop : eave) - 0.5f;
+                if (pick < 0.25f) Ivy(F, 1, -B + 1.0f, -0.5f, floor + 0.5f, ivyTop, 400u);
+                else if (pick < 0.45f) Ivy(F, R(34) < 0.5f ? 2 : 3, -A + 1.0f, -1.0f, floor + 0.5f, ivyTop, 420u);
+            }
             Door(A - 0.5f * t, dv, 0.625f, 0.5f * t, floor, floor + 2.25f);
             for (const float s : {-1.0f, 1.0f}) Box(-0.5f, s < 0.0f ? -B : B - t, 0.5f, s < 0.0f ? -B + t : B, floor + 1.0f, floor + 1.75f, 0);
             // Inside: a table and 2 stools, the hearth and its chimney against the back wall.
