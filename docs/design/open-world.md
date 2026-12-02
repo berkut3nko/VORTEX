@@ -127,7 +127,7 @@ Shredborne.exe (no flags)
   edited E, kept K in the edit store, R recenters, N pending, L ticks leashed`, every 600 ticks and at a
   `vortex_server` run's end.
 - **The drill:** `vortex_server --session=engine/tools/server/sessions/world.session --clients 2 --client-window 48
-  --precasts 10 --walk-out 1000 --walk-angle 270 --ticks 22000`. The precasts go 30 m either side of the spawn; the run
+  --precasts 10 --walk-out 1000 --walk-angle 10 --ticks 22000`. The precasts go 30 m either side of the spawn; the run
   fails unless their chunks hash the same at the end (`World: the precasts' edits came back`). The unit test is
   `WorldMode.AnEditLeavesWithTheWindowAndComesBack`.
 
@@ -153,8 +153,12 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
   window, a chunk of slack, the flood margin and one more), `split` = cap - 14 and `merge` = split - 4: with
   `server_window = 96` and 48-chunk clients, cap 38, split 24 chunks (96 m), merge 20 chunks (80 m). The 14 chunks
   between the split and the leash are the time a new zone has to load before a leaver is held (about 11 s at a walk).
-  A group needs a wide zone when it holds the spawn or its feet are further apart than a lone window holds (the lone
-  window less twice the leash inset and twice the follow slack: 12 chunks at 72), else a lone one.
+  These are the spawn's group's distances. A group without the spawn uses the lone ones: `lone split` = the lone window
+  less twice the leash inset and twice the follow slack (12 chunks at 72), `lone merge` = lone split - 4 (8 chunks).
+  So such a group always fits a lone zone; two players who drift further apart get a lone zone each, never one wide
+  zone (a wide zone for two drifting walkers took 18 000 slots, the budget refused it and the leash held them for
+  4 480 ticks in a drill). The spawn's group gets a wide zone; every other group a lone one (a wide one only when its
+  feet are further apart than a lone window holds).
 - **Which zone a group gets.** The spawn's group chooses first and keeps the spawn's zone. Then, the groups with more
   players first, the sim zone that holds most of a group (2 per player, 1 for the spawn; then the lower zone id) keeps
   it, if it is big enough and no group took it before; its focus moves to the group's middle. Otherwise the group gets
@@ -162,8 +166,11 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
   the larger group, its window stayed on the middle of the spawn and the leavers until the spawn's new zone loaded, and
   the leash held the leavers for 10 s; G26 measured 608 leashed ticks and 0.70 m of error.) A new zone loads in the background (edit store, else
   the generator) while its players go on in their old zones.
-- **Transfer** (between ticks, never inside a cast): a player moves into the group's zone once that zone has every chunk
-  of the player's zone box plus the margin loaded. Its `PlayerState` and input queue go on unchanged; the character is
+- **Transfer** (between ticks, never inside a cast): a player moves into the group's zone once that zone has its reach
+  and the flood margin loaded (5 chunks round the feet) and its feet are inside the leash; the rest of its box loads
+  after the move (a hash check skips a chunk the zone has not loaded; `ChunkData` of a changed chunk comes from the
+  edit store meanwhile). A wait for the whole box (765 ticks in a drill) let the old zone's window move away from the
+  leaver, which then stood outside its colliders. Its `PlayerState` and input queue go on unchanged; the character is
   made again in the new physics at the same feet, and its caster state (mana, the spell gap, burning) moves with it. A
   sim zone with no player left and no conjured matter waiting to expire ends (the spawn's zone never ends).
 - **One op stream.** `opSeq` stays global: every client applies the same numbered stream. Each logged event has an
@@ -230,8 +237,8 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
   budget (`chunk_capacity`, else `sim::kMaxRegionStoreSlots`, 58 140). A new zone is made only if the slots in use plus
   its estimate (its window's columns times the dense chunks per column of the zones loaded now) stay within 95 % of the
   budget; else `World: zone budget: ...` is logged once for the group, and its players stay in their zones (the leash
-  holds them at the edge). On the world map a lone zone (64) takes about 8 300 slots and a wide one (96) about 18 700
-  (m, [world-2a]'s 2.03 dense chunks per column): the spawn's zone and 4 lone players fit.
+  holds them at the edge). On the world map a lone zone (72) takes about 9 500-10 900 slots and the spawn's wide one
+  (96) about 17 200 (m, G27): the spawn's zone and 3 lone zones fit; a 4th is refused and its players are held.
 - A new zone loads in the background (the World's own jobs) while its players play on in their old zones; a player
   moves when its box and the flood margin are loaded. The `World: slot N moved ... after T ticks of loading` line
   names the wait.
@@ -277,7 +284,7 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 | [world-2a] | `server_window`: one zone whose window follows the players, the World's edit store, the leash, spawn at the village, the `World:` line, `world.session` | **Built** (not reviewed); `WorldMode.*`, the 1 km drill | - | - |
 | [world-2b] | One sim zone per group of players: [world-2b1] and [world-2b2] | **Built** (not reviewed) | - | - |
 | [world-2b1] | The base: `SkipEvent` and event audiences (protocol 20), `WorldConfig::editStore` shared by worlds, the server's `Zone` (one zone) | **Built** (not reviewed); `World.ASharedEditStoreAndAWholeCopyKeepTwoWorldsEqual`, `Wire.ASkipEventRoundTripsAndStandsForItsOpSeqs`, `Client.ASkipEventCountsItsOpSeqsAsApplied` | - | - |
-| [world-2b2] | Several sim zones (`zone_window`): the grouping (`net::PlanZones`), splits into new zones, moves, the write-through edit store and the copies between zones, budgets, the `World:` lines | **Built** (not reviewed); `ZonePlan.*`, `WorldZones.AFarPlayerGetsItsOwnZoneAndEditsPassBetweenZones`, `WorldZones.AnEditStoreOverItsCapRefusesCasts`, `WorldZones.BodiesSurviveAMoveAndComeBackToTheMover`, gate G27 | - | - |
+| [world-2b2] | Several sim zones (`zone_window`): the grouping (`net::PlanZones`), splits into new zones, moves, the write-through edit store and the copies between zones, budgets, the `World:` lines | **Built** (not reviewed); `ZonePlan.*`, `WorldZones.AFarPlayerGetsItsOwnZoneAndEditsPassBetweenZones`, `WorldZones.AnEditStoreOverItsCapRefusesCasts`, `WorldZones.BodiesSurviveAMoveAndComeBackToTheMover`, `Hold.AHeldBodyStaysInItsZoneWhenTheHolderMovesAway`, gate G27 | - | - |
 | [world-3] | Merge and split of sim zones (the same plan as [world-2b2]: a group takes a zone wide enough or a new one), `vortex_server --walk-apart`, gate G27 | **Built** (not reviewed); gate G27 | - | - |
 | [world-4] | Parties: invite, answer, HUD markers, no damage between members, spawn at the leader | **Built** (not reviewed); `Party.*`, `PartyNet.*`, `vortex_server --bot-party` | - | - |
 

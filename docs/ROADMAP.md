@@ -14,25 +14,29 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
-- **The world mode, several sim zones, [world-2b2] (with [world-3]'s merge and split): built, not reviewed** (2026-12-01;
-  [design/open-world.md](design/open-world.md) "Zones", "Merge and split"). Session key `zone_window` (server only, no
-  wire change: protocol stays 20): the server runs one `sim::Simulation` per group of players (`net::PlanZones`,
-  complete linkage, split 24 / merge 20 chunks with `server_window = 96` and 48-chunk clients). The spawn keeps its
-  wide zone; a group that leaves gets a new zone, lone (64) while one lone window holds it, else wide; it loads in the
-  background and a player moves when its box is loaded. Every changed chunk is written to one edit store at once and
-  copied whole into every other zone that holds it; NetIds and magic zone ids are global; a move despawns the bodies
-  of both zones (moving bodies is a later stage). Budgets: a new zone is refused over 95 % of the store slots
-  (`World: zone budget:`); over 512 MiB in the edit store casts are refused. `world.session` is now 96 / 64. Measured
-  (this PC, G27: 3 bots, 2 walk 1.5 km apart at 10 degrees, cast, and come back, 5 % loss; 3 runs): 3 zones at most, 4
-  moves, 1 zone at the end; a lone zone loaded in 525-595 ticks of the accelerated drill (about 300 ticks per wall
-  second), a move 1-40 ms of server time; store at most 35 677 / 58 140 slots (the spawn's zone about 17 000, a lone
-  zone up to 9 800); 45-48 edited chunks, 0 copies differ, both walkers' far edits back from the store (0.1 MiB);
-  corrections at most 2.3 per minute, 0 snaps, max error 0.43 m. In 1 run of 3 the west walker stopped at a terrain
-  obstacle about 1.07 km out and gave up its far point (the gate asks 1 km or more). G26 (2 bots 1 km out together)
-  now gives the pair a lone zone: 2 zones at most, 0-37 ticks leashed, max error 0.04-0.51 m (608 leashed ticks and
-  0.70 m while the spawn's zone followed the pair). `ZonePlan.*`, `WorldZones.*`, gate G27 (full). Not run: `verify.sh
-  full --ci`, the soak; a windowed session on the world map (owner check 37); the despawns at a move were seen once
-  (1 body cleared, entities agree) and have no unit test.
+- **The world mode, several sim zones, [world-2b2] (with [world-3]'s merge and split): built, not reviewed** (2026-12-02;
+  [design/open-world.md](design/open-world.md) "Zones", "Merge and split"). Session key `zone_window` (server only):
+  the server runs one `sim::Simulation` per group of players (`net::PlanZones`, complete linkage). The spawn's group
+  keeps the spawn's wide zone (96, split 24 / merge 20 chunks); every other group uses the lone distances (split 12 /
+  merge 8 chunks with `zone_window = 72`), so it always fits a lone zone and two players who drift apart get a lone
+  zone each. A new zone loads in the background; a player moves once its reach and the flood margin are loaded (the
+  rest of its box loads after the move; `ChunkData` of a changed chunk comes from the edit store meanwhile). Every
+  changed chunk is written to one edit store at once and copied whole into every other zone that holds it; NetIds and
+  magic zone ids are global. A body stays in its zone: at a move the mover's client gets `EntityDespawn{Left}` for the
+  bodies it leaves and `EntitySpawn` for the bodies it meets (protocol 22: `DespawnReason::Left` leaves no tombstone);
+  holds step only in their zone, and a mover's held body is let go in the zone it leaves. The goblins step in the zone
+  that holds the dungeon and reach only its clients. Budgets: a new zone is refused over 95 % of the store slots, a
+  loading zone counting its estimate (`World: zone budget:`); over 512 MiB in the edit store casts are refused.
+  `world.session` is 96 / 72, `pve = 1`. Measured (this PC, 5 % loss): G27 (3 bots, 2 walk 1.5 km apart and back, 2
+  runs): 3 zones at most, 4 moves, 1 at the end, a move after 325-485 ticks of loading and 1-33 ms of server time, store
+  at most 40 515 / 58 140, 45 edited chunks, 0 copies differ, both far edits back from the store, corrections at most 8
+  per minute, 0 snaps, max error 0.47 m, 0 ticks leashed. `--split-dungeon 1000` (4 bots: 2 clear the dungeon, 2 walk
+  1 km out at 10 degrees and cast): 4 zones at most, 7 moves, the 12 goblins killed by the dungeon group (409 GoblinStates
+  each), the walkers 0, hashes equal, entities agree, 0 copies differ, store at most 48 428; the dungeon bots did not
+  find their way back out of the cave, so 2 zones at the end. G26 now walks east (10 degrees): the village ring has no
+  way out south and the walkers stood at the village with one zone too. `ZonePlan.*`, `WorldZones.*`,
+  `Hold.AHeldBodyStaysInItsZoneWhenTheHolderMovesAway`, gate G27 (full). Not run: `verify.sh full --ci`, the soak; a
+  windowed session on the world map (owner check 37); moving a held body with its holder into the new zone.
 - **The drag: built, not reviewed** (2026-12-02; [design/mechanisms.md](design/mechanisms.md) "The drag", "The drag
   in a session"; the owner's request "add physics to object when they draged ..."). A held object stays a dynamic body
   in `Layer::Dragged` (it meets the terrain and other bodies, no character, and no ray but its own mask) and a capped,

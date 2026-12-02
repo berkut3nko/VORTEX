@@ -27,12 +27,17 @@ export namespace vortex::net {
     };
 
     struct ZoneRules {
-        int32_t lone = 64;            ///< a sim zone of one player (`zone_window`)
+        int32_t lone = 72;            ///< a sim zone of a group without the spawn (`zone_window`)
         int32_t wide = 96;            ///< a sim zone of the spawn or of a wide group (`server_window`)
         /// The feet stay this far inside a window: half a client window, a chunk of slack, the flood margin and one more.
         int32_t inset = 29;
-        int32_t mergeChunks = 20;     ///< members of two sim zones join when their feet come this close (x and z)
-        int32_t splitChunks = 24;     ///< members of one sim zone part when their feet are further apart than this
+        /// The spawn's group: members of two sim zones join it when their feet come this close to every member (x and z);
+        /// members of one sim zone part when their feet are further apart than splitChunks.
+        int32_t mergeChunks = 20;
+        int32_t splitChunks = 24;
+        /// A group without the spawn: the same, with distances a lone window holds, so it never needs a wide zone.
+        int32_t loneMergeChunks = 8;
+        int32_t loneSplitChunks = 12;
         int32_t followSlack = 1;      ///< a window's follow slack: a lone window holds feet Capacity - 2 * this apart
         /// How far apart the feet of one window's members may be (x or z).
         int32_t Capacity(int32_t size) const { return size - 2 * inset; }

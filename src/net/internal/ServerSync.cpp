@@ -382,7 +382,15 @@ namespace vortex::net {
             ChunkData data;
             data.chunk = item.chunk;
             data.asOfOpSeq = LastOpSeq();
-            if (!p.window.Contains(item.chunk) || !zone->simulation->World().EncodeChunkAt(item.chunk, data.rle)) {
+            bool encoded = p.window.Contains(item.chunk) && zone->simulation->World().EncodeChunkAt(item.chunk, data.rle);
+            // [world-2b2] A sim zone that a player just moved into may still load the chunk: the edit store has every
+            // changed chunk as it is now (written at every change), and a pristine one the client generates itself.
+            if (!encoded && p.window.Contains(item.chunk) && editStore)
+                if (std::optional<std::vector<uint8_t>> stored = editStore->Load(item.chunk)) {
+                    data.rle = std::move(*stored);
+                    encoded = true;
+                }
+            if (!encoded) {
                 ++stats.chunksDropped;
                 if (p.terrainMode) TerrainChunkGone(p, item.chunk, 0);
                 return {};

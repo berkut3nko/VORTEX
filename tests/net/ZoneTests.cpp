@@ -12,7 +12,7 @@ import vortex.net;
 using namespace vortex;
 
 namespace {
-    net::ZoneRules Rules() { return net::ZoneRules{}; }   // lone 64, wide 96, inset 29: a wide window holds feet 38 apart
+    net::ZoneRules Rules() { return net::ZoneRules{}; }   // lone 72, wide 96, inset 29: windows hold feet 14 and 38 apart
 
     const net::ZoneGroup* GroupOf(const std::vector<net::ZoneGroup>& plan, int32_t key) {
         for (const net::ZoneGroup& g : plan)
@@ -44,13 +44,13 @@ TEST(ZonePlan, APlayerWhoWalksAwaySplitsIntoALoneZone) {
     EXPECT_EQ(home->zone, 1u);
     EXPECT_EQ(home->keys, (std::vector<int32_t>{net::kSpawnMember, 1}));
     EXPECT_EQ(walker->zone, 0u);                     // a new zone
-    EXPECT_EQ(walker->size, 64);
+    EXPECT_EQ(walker->size, 72);
     EXPECT_EQ(walker->middle, glm::ivec2(28, 0));
 }
 
 // The spawn keeps its zone even when more players leave it together (a join always lands in a loaded window): the
-// leavers get a new zone, lone while one lone window holds them all, else wide. A member counted in the zone it moves to
-// (its target) keeps the plan stable while that zone loads.
+// leavers get a new lone zone. A member counted in the zone it moves to (its target) keeps the plan stable while that
+// zone loads. Away from the spawn the lone distances hold: two players who drift apart get a lone zone each.
 TEST(ZonePlan, TheSpawnKeepsItsZoneAndTheLeaversGetANewOne) {
     const std::vector<net::ZoneInfo> zones = {{1, 96}};
     std::vector<net::ZoneMember> members = {{net::kSpawnMember, {0, 0}, 1}, {0, {40, 0}, 1}, {1, {41, 2}, 1}};
@@ -59,36 +59,39 @@ TEST(ZonePlan, TheSpawnKeepsItsZoneAndTheLeaversGetANewOne) {
     EXPECT_EQ(GroupOf(plan, net::kSpawnMember)->zone, 1u);
     EXPECT_EQ(GroupOf(plan, 0)->zone, 0u);
     EXPECT_EQ(GroupOf(plan, 0), GroupOf(plan, 1));
-    EXPECT_EQ(GroupOf(plan, 0)->size, 64);           // 2 chunks apart: one lone window holds both
-    members[2].chunk = {48, 2};                      // 8 chunks apart: a lone window does not
-    plan = net::PlanZones(members, zones, Rules());
-    ASSERT_EQ(plan.size(), 2u);
-    EXPECT_EQ(GroupOf(plan, 0)->size, 96);
+    EXPECT_EQ(GroupOf(plan, 0)->size, 72);
     // The pair moves to its new zone 2: the next plan names it.
-    const std::vector<net::ZoneInfo> after = {{1, 96}, {2, 96}};
+    const std::vector<net::ZoneInfo> after = {{1, 96}, {2, 72}};
     members[1].zone = 2;
     members[2].zone = 2;
     plan = net::PlanZones(members, after, Rules());
     ASSERT_EQ(plan.size(), 2u);
     EXPECT_EQ(GroupOf(plan, 0)->zone, 2u);
     EXPECT_EQ(GroupOf(plan, net::kSpawnMember)->zone, 1u);
+    // 12 chunks apart they stay together (the lone split distance); 13 apart the one with the higher slot leaves.
+    members[2].chunk = {52, 2};
+    EXPECT_EQ(net::PlanZones(members, after, Rules()).size(), 2u);
+    members[2].chunk = {53, 2};
+    plan = net::PlanZones(members, after, Rules());
+    ASSERT_EQ(plan.size(), 3u);
+    EXPECT_EQ(GroupOf(plan, 0)->zone, 2u);
+    EXPECT_EQ(GroupOf(plan, 1)->zone, 0u);
+    EXPECT_EQ(GroupOf(plan, 1)->size, 72);
 }
 
-// Two lone zones whose players come within the merge distance become one group: a lone zone is too small, so the group
-// takes a new wide zone; with a wide zone among them, that zone takes the other's player. Hysteresis: the pair stays apart
-// between the merge and the split distance.
+// Two lone zones whose players come within the lone merge distance become one group in the zone that holds most of
+// them (then the lower id). Hysteresis: the pair stays apart between the merge and the split distance.
 TEST(ZonePlan, ZonesMergeWithinTheMergeDistanceOnly) {
-    std::vector<net::ZoneInfo> zones = {{1, 96}, {2, 64}, {3, 64}};
-    std::vector<net::ZoneMember> members = {{net::kSpawnMember, {0, 0}, 1}, {0, {300, 0}, 2}, {1, {322, 0}, 3}};
-    EXPECT_EQ(net::PlanZones(members, zones, Rules()).size(), 3u);   // 22 apart: not merged yet
-    members[2].chunk = {320, 0};                                     // 20 apart: merged
+    std::vector<net::ZoneInfo> zones = {{1, 96}, {2, 72}, {3, 72}};
+    std::vector<net::ZoneMember> members = {{net::kSpawnMember, {0, 0}, 1}, {0, {300, 0}, 2}, {1, {310, 0}, 3}};
+    EXPECT_EQ(net::PlanZones(members, zones, Rules()).size(), 3u);   // 10 apart: not merged yet
+    members[2].chunk = {308, 0};                                     // 8 apart: merged
     std::vector<net::ZoneGroup> plan = net::PlanZones(members, zones, Rules());
     ASSERT_EQ(plan.size(), 2u);
     const net::ZoneGroup* pair = GroupOf(plan, 0);
     EXPECT_EQ(pair, GroupOf(plan, 1));
-    EXPECT_EQ(pair->zone, 0u);
-    EXPECT_EQ(pair->size, 96);
-    EXPECT_EQ(pair->middle, glm::ivec2(310, 0));
+    EXPECT_EQ(pair->zone, 2u);
+    EXPECT_EQ(pair->size, 72);
     // Back at the spawn: the spawn's wide zone takes both.
     members[1].chunk = {15, 0};
     members[2].chunk = {-5, 3};
@@ -101,7 +104,7 @@ TEST(ZonePlan, ZonesMergeWithinTheMergeDistanceOnly) {
 // Complete linkage: a member joins a group only within reach of all of it, so a chain is never one group and no group is
 // wider than the split distance (the leash never holds anyone inside a group).
 TEST(ZonePlan, AChainIsNotOneGroup) {
-    const std::vector<net::ZoneInfo> zones = {{1, 96}, {2, 64}};
+    const std::vector<net::ZoneInfo> zones = {{1, 96}, {2, 72}};
     const std::vector<net::ZoneMember> members = {{net::kSpawnMember, {0, 0}, 1}, {0, {20, 0}, 1}, {1, {40, 0}, 2}};
     const std::vector<net::ZoneGroup> plan = net::PlanZones(members, zones, Rules());
     ASSERT_EQ(plan.size(), 2u);

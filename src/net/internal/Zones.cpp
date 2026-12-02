@@ -30,11 +30,14 @@ namespace vortex::net {
         const size_t n = members.size();
         // Complete linkage, in key order (the spawn first): a member joins the first group whose every member is within
         // the merge distance of it (the split distance for one in its own sim zone), so no group is wider than that and
-        // the leash never holds anyone inside a group.
-        const auto linked = [&](size_t i, size_t j) {
+        // the leash never holds anyone inside a group. The spawn's group (wide) uses the wide distances, every other
+        // group the lone ones: two players who drift apart get two lone zones, never one wide zone.
+        const auto linked = [&](size_t i, size_t j, bool spawnGroup) {
             const glm::ivec2 d = glm::abs(members[i].chunk - members[j].chunk);
             const bool together = members[i].zone != 0 && members[i].zone == members[j].zone;
-            return std::max(d.x, d.y) <= (together ? rules.splitChunks : rules.mergeChunks);
+            const int32_t split = spawnGroup ? rules.splitChunks : rules.loneSplitChunks;
+            const int32_t merge = spawnGroup ? rules.mergeChunks : rules.loneMergeChunks;
+            return std::max(d.x, d.y) <= (together ? split : merge);
         };
         const auto add = [&members](Linked& g, size_t i) {
             if (g.members.empty()) g.firstKey = members[i].key;
@@ -45,7 +48,7 @@ namespace vortex::net {
         for (size_t i = 0; i < n; ++i) {
             Linked* home = nullptr;
             for (Linked& g : groups)
-                if (std::all_of(g.members.begin(), g.members.end(), [&](size_t j) { return linked(i, j); })) {
+                if (std::all_of(g.members.begin(), g.members.end(), [&](size_t j) { return linked(i, j, members[g.members.front()].key == kSpawnMember); })) {
                     home = &g;
                     break;
                 }
