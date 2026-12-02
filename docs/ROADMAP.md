@@ -33,6 +33,17 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   0.70 m while the spawn's zone followed the pair). `ZonePlan.*`, `WorldZones.*`, gate G27 (full). Not run: `verify.sh
   full --ci`, the soak; a windowed session on the world map (owner check 37); the despawns at a move were seen once
   (1 body cleared, entities agree) and have no unit test.
+- **The drag: built, not reviewed** (2026-12-02; [design/mechanisms.md](design/mechanisms.md) "The drag", "The drag
+  in a session"; the owner's request "add physics to object when they draged ..."). A held object stays a dynamic body
+  in `Layer::Dragged` (it meets the terrain and other bodies, no character, and no ray but its own mask) and a capped,
+  damped spring pulls it toward the hold point every tick: a crate (581 kg) reaches it in 30 ticks, lags up to 2.2 m in a
+  fast half turn and settles in 41 ticks, stops at a wall and drops after 1 s over 2.5 m from its hold point. In a
+  session the server drags it; it is awake and sampled, client copies follow the samples and the own holder draws a
+  predicted picture corrected toward them (up to 0.67 m from the server's body while walking at 30 ms each way, 5 cm
+  after 1 s still, no jump over 5.3 cm a tick). No wire change. The `--bot-hold 120` drill at 5 % loss: 14 pick-ups,
+  0 auto-drops, hashes equal, entities agree, corrections 0 and 4 (max 0.083 m; the same run before: 0 and 2, max
+  0.030 m), 6388 body samples sent against 5164. Not run: `verify.sh full --ci`, the soak; the windowed feel (owner
+  check).
 - **The village ring [town-7]: built, not reviewed** (2026-12-02; [design/settlements.md](design/settlements.md) "The
   review of 2026-12-02", "The village ring"; the owner's request "fence/walls around whole village, with holes ..., small
   ditch"). A dry-stone wall on an ellipse round the village's sites (8 arcs, `village wall`), a footing course and timber
@@ -593,7 +604,7 @@ never been measured.
 
 ## State
 
-Tests: **1302** in ctest: 1294 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1311** in ctest: 1303 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

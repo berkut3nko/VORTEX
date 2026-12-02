@@ -246,6 +246,8 @@ export namespace vortex::net {
         bool HasSamples(uint32_t netId) const;
         /// @brief The oldest sample kept for `netId` (tests: a baseline's first sample).
         bool Oldest(uint32_t netId, uint32_t& tick, BodyPose& pose) const;
+        /// @brief The newest sample kept for `netId` (the own drag picture's correction).
+        bool Newest(uint32_t netId, uint32_t& tick, BodyPose& pose) const;
         uint32_t MaxGap() const { return m_MaxGap; }
         uint32_t MaxGap(uint32_t netId) const;
         /// @brief Samples of `netId` accepted since it was first seen (0 for an unknown body).

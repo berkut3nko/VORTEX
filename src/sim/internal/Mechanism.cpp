@@ -981,6 +981,64 @@ namespace vortex::sim {
         }
     }
 
+    namespace {
+        /// One tick of the drag (mechanisms.md "The drag"): the velocities a capped, damped spring gives the body for
+        /// the next physics step toward the hold pose `p`. True (authority) when it was too far for too long.
+        bool StepDrag(Simulation& simulation, scene::Entity entity, physics::BodyId body, const HeldPose& p, const glm::vec3& holderVelocity,
+                      bool authority) {
+            scene::Scene& scene = simulation.Scene();
+            const scene::VoxelBody* voxels = scene.TryGet<scene::VoxelBody>(entity);
+            if (!voxels || !voxels->model) return false;
+            physics::PhysicsWorld& physics = simulation.Physics();
+            const physics::BodyState state = physics.GetState(body);
+            const float dt = simulation.Config().fixedTimeStep;
+            const glm::vec3 half = glm::vec3(voxels->model->Volume().Size()) * (0.5f * simulation.World().VoxelSize());
+            const glm::vec3 centre = state.position + state.rotation * half;
+            const glm::vec3 goal = glm::vec3(p.pose.position) + p.pose.rotation * half;
+            const glm::vec3 error = goal - centre;
+            const DragMotion m = DragVelocities(centre, state.linearVelocity, state.rotation, state.angularVelocity, goal, p.pose.rotation,
+                                                holderVelocity, physics.GetMass(body), physics.Gravity(), dt);
+            if (std::isfinite(m.linear.x + m.linear.y + m.linear.z) && std::isfinite(m.spin.x + m.spin.y + m.spin.z)) {
+                physics.SetVelocity(body, m.linear, m.spin);
+                physics.Activate(body);
+            }
+            if (!authority) return false;
+            scene::Held* h = scene.TryGet<scene::Held>(entity);
+            const bool far = glm::length(error) > kDragDropDistance;
+            h->pinnedTicks = far ? static_cast<uint16_t>(std::min<uint32_t>(h->pinnedTicks + 1u, 65535u)) : uint16_t{0};
+            const auto dropTicks = static_cast<uint32_t>(std::ceil(kDragDropSeconds / dt));
+            return h->pinnedTicks >= dropTicks;
+        }
+    }
+
+    DragMotion DragVelocities(const glm::vec3& centre, const glm::vec3& velocity, const glm::quat& rotation, const glm::vec3& spin,
+                              const glm::vec3& goal, const glm::quat& goalRotation, const glm::vec3& holderVelocity, float mass,
+                              const glm::vec3& gravity, float dt) {
+        DragMotion out;
+        // Linear: a spring and a damper relative to the holder, with the support against gravity, as one capped force.
+        const glm::vec3 relative = velocity - holderVelocity;
+        glm::vec3 accel = (goal - centre) * (kDragFrequency * kDragFrequency) - relative * (2.0f * kDragDampingRatio * kDragFrequency) - gravity;
+        const float cap = mass > 0.0f ? std::clamp(kDragMaxForce / mass, kDragMinAccel, kDragMaxAccel) : kDragMaxAccel;
+        const float accelLength = glm::length(accel);
+        if (accelLength > cap) accel *= cap / accelLength;
+        out.linear = velocity + accel * dt;
+        const glm::vec3 over = out.linear - holderVelocity;
+        const float overLength = glm::length(over);
+        if (overLength > kDragMaxSpeed) out.linear = holderVelocity + over * (kDragMaxSpeed / overLength);
+
+        // Angular: turn toward the hold yaw; the body keeps part of its own spin, so a knock still swings it.
+        glm::quat turn = goalRotation * glm::conjugate(rotation);
+        if (turn.w < 0.0f) turn = -turn;
+        const glm::vec3 axis(turn.x, turn.y, turn.z);
+        const float sinHalf = glm::length(axis);
+        glm::vec3 want(0.0f);
+        if (sinHalf > 1.0e-6f) want = axis / sinHalf * (2.0f * std::atan2(sinHalf, turn.w) * kDragTurnRate);
+        out.spin = spin + (want - spin) * kDragSpinBlend;
+        const float spinLength = glm::length(out.spin);
+        if (spinLength > kDragMaxSpin) out.spin *= kDragMaxSpin / spinLength;
+        return out;
+    }
+
     int8_t HoldPitch(int16_t pitch) {
         return static_cast<int8_t>(std::clamp<int32_t>(pitch, -kHoldPitchLimit, kHoldPitchLimit) / 256);
     }
@@ -1077,7 +1135,7 @@ namespace vortex::sim {
     }
 
     UseResult BeginHold(Simulation& simulation, scene::Entity entity, uint8_t holder, uint16_t yaw, uint32_t tick,
-                        uint32_t lastChangeTick, bool anyChange, bool stoodOn, bool replicated, HoldChange& out) {
+                        uint32_t lastChangeTick, bool anyChange, bool stoodOn, bool replicated, HoldChange& out, HoldStyle style) {
         if (anyChange && tick - lastChangeTick < kHoldBusyTicks) return UseResult::Busy;
         if (stoodOn) return UseResult::Busy;
         scene::Scene& scene = simulation.Scene();
@@ -1086,11 +1144,18 @@ namespace vortex::sim {
         const scene::Transform* transform = scene.TryGet<scene::Transform>(entity);
         const scene::RigidBody* rigid = scene.TryGet<scene::RigidBody>(entity);
         const uint16_t relYaw = RelYawAtPickup(transform ? transform->current.rotation : glm::quat(1.0f, 0.0f, 0.0f, 0.0f), yaw);
-        scene.Registry().emplace_or_replace<scene::Held>(entity, scene::Held{holder, relYaw, tick, 0});
+        const bool drag = style == HoldStyle::Drag;
+        scene.Registry().emplace_or_replace<scene::Held>(entity, scene::Held{holder, relYaw, tick, 0, drag});
         physics::PhysicsWorld& physics = simulation.Physics();
-        physics.SetMotionType(rigid->body, physics::MotionType::Kinematic);   // RigidBody::motion stays Dynamic: the motion after the release
-        physics.SetLayer(rigid->body, physics::Layer::Held);
-        physics.SetVelocity(rigid->body, glm::vec3(0.0f), glm::vec3(0.0f));
+        if (drag) {
+            physics.SetLayer(rigid->body, physics::Layer::Dragged);
+            physics.SetContinuous(rigid->body, true);   // a small piece pulled at kDragMaxSpeed must not pass a thin wall
+            physics.Activate(rigid->body);
+        } else {
+            physics.SetMotionType(rigid->body, physics::MotionType::Kinematic);   // RigidBody::motion stays Dynamic: the motion after the release
+            physics.SetLayer(rigid->body, physics::Layer::Held);
+            physics.SetVelocity(rigid->body, glm::vec3(0.0f), glm::vec3(0.0f));
+        }
         out = HoldChange{};
         out.entity = entity;
         out.hold = true;
@@ -1108,6 +1173,7 @@ namespace vortex::sim {
         const scene::RigidBody* rigid = scene.TryGet<scene::RigidBody>(entity);
         if (!h || !rigid) return false;
         const HeldPose p = HeldPoseAt(simulation, entity, holder.position, yaw, holdPitch, env, tick);
+        if (h->drag) return StepDrag(simulation, entity, rigid->body, p, holder.velocity, authority);
         simulation.Physics().MoveKinematic(rigid->body, glm::vec3(p.pose.position), p.pose.rotation, simulation.Config().fixedTimeStep);
         if (!authority) return false;
         h = scene.TryGet<scene::Held>(entity);
@@ -1130,9 +1196,11 @@ namespace vortex::sim {
         }
         const float vs = simulation.World().VoxelSize();
 
-        // 1. The fix-up: step back toward the anchor, one voxel at a time, until the box is clear.
+        // 1. The fix-up: step back toward the anchor, one voxel at a time, until the box is clear. A dragged body
+        //    needs none: the physics kept it out of walls and resting bodies.
+        const bool drag = h && h->drag;
         MechanismPose at = pose;
-        if (anchor && voxels && voxels->model) {
+        if (anchor && !drag && voxels && voxels->model) {
             const glm::vec3 size(voxels->model->Volume().Size());
             if (!ReleaseClear(simulation, entity, pose, size, env, tick)) {
                 const glm::dvec3 c = BoxCentreOf(pose, size, vs);
@@ -1159,6 +1227,7 @@ namespace vortex::sim {
         if (rigid) {
             physics::PhysicsWorld& physics = simulation.Physics();
             physics.SetMotionType(rigid->body, physics::MotionType::Dynamic);
+            if (drag) physics.SetContinuous(rigid->body, false);
             physics.SetVelocity(rigid->body, vq, glm::vec3(0.0f));
             physics.SetLayer(rigid->body, replicated ? physics::Layer::Rubble : physics::Layer::Dynamic);
             physics.Activate(rigid->body);
@@ -1171,6 +1240,41 @@ namespace vortex::sim {
         out.position = glm::vec3(at.position);
         out.rotation = at.rotation;
         out.velocity = vq;
+    }
+
+    HeldRelease ReleaseOf(const Simulation& simulation, scene::Entity entity, HoldEnd reason, const PlayerState& holder, uint16_t yaw,
+                          int16_t pitch, const HoldEnv& env, uint32_t tick) {
+        HeldRelease out;
+        const scene::Scene& scene = simulation.Scene();
+        const scene::Held* h = scene.IsValid(entity) ? scene.TryGet<scene::Held>(entity) : nullptr;
+        const scene::RigidBody* rigid = scene.IsValid(entity) ? scene.TryGet<scene::RigidBody>(entity) : nullptr;
+        if (h && h->drag && rigid) {
+            const physics::BodyState state = const_cast<Simulation&>(simulation).Physics().GetState(rigid->body);
+            out.pose.position = glm::dvec3(state.position);
+            out.pose.rotation = state.rotation;
+            out.velocity = state.linearVelocity;
+            if (reason == HoldEnd::Throw) out.velocity += LookDirection(yaw, pitch) * kThrowSpeed;
+            return out;
+        }
+        out.pose = HeldPoseAt(simulation, entity, holder.position, yaw, HoldPitch(pitch), env, tick).pose;
+        out.velocity = ReleaseVelocity(reason, holder.velocity, yaw, pitch);
+        return out;
+    }
+
+    bool HoldStrained(const Simulation& simulation, scene::Entity entity, const glm::vec3& feet, uint16_t yaw, int8_t holdPitch,
+                      const HoldEnv& env, uint32_t tick) {
+        const scene::Scene& scene = simulation.Scene();
+        if (!scene.IsValid(entity)) return false;
+        const scene::Held* h = scene.TryGet<scene::Held>(entity);
+        const scene::RigidBody* rigid = scene.TryGet<scene::RigidBody>(entity);
+        const scene::VoxelBody* voxels = scene.TryGet<scene::VoxelBody>(entity);
+        const HeldPose p = HeldPoseAt(simulation, entity, feet, yaw, holdPitch, env, tick);
+        if (!h || !h->drag || !rigid || !voxels || !voxels->model) return p.pinned;
+        const physics::BodyState state = const_cast<Simulation&>(simulation).Physics().GetState(rigid->body);
+        const glm::vec3 half = glm::vec3(voxels->model->Volume().Size()) * (0.5f * simulation.World().VoxelSize());
+        const glm::vec3 centre = state.position + state.rotation * half;
+        const glm::vec3 goal = glm::vec3(p.pose.position) + p.pose.rotation * half;
+        return glm::length(goal - centre) > kDragStrainDistance;
     }
 
     glm::vec3 ReleaseVelocity(HoldEnd reason, const glm::vec3& holderVelocity, uint16_t yaw, int16_t pitch) {

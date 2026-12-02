@@ -265,7 +265,8 @@ export namespace vortex::scene {
         uint8_t holder = 0;                    ///< session slot; 0 offline
         uint16_t relYaw = 0;                   ///< object yaw - holder yaw at the pick-up (PlayerInput yaw units)
         uint32_t sinceTick = 0;                ///< the tick the hold started
-        uint16_t pinnedTicks = 0;              ///< consecutive pinned ticks (authority only)
+        uint16_t pinnedTicks = 0;              ///< consecutive pinned ticks, or a drag's ticks far from its hold point (authority only)
+        bool drag = false;                     ///< a dynamic body pulled by a spring (sim::HoldStyle::Drag), not posed
     };
 
     /**

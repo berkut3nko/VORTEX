@@ -134,7 +134,6 @@ namespace vortex::net {
         c.holdSince = tick;
         c.resting = false;
         bodies.Restart(netId, tick);
-        pendingReleases.erase(netId);
         if (holder != welcome.slot) {
             if (heldNetId == netId) heldNetId = 0;           // another player's now: the own prediction lost it
             if (holdPending && holdPending->netId == netId) holdPending.reset();
@@ -151,26 +150,18 @@ namespace vortex::net {
     }
 
     void Client::Impl::ApplyRelease(const EntityRelease& r) {
-        pendingReleases.erase(r.netId);
         const auto it = copies.find(r.netId);
         if (it == copies.end()) return;
         Copy& c = it->second;
-        sim::HoldChange change;
-        change.entity = c.entity;
-        change.hold = false;
-        change.tick = r.tick;
-        change.reason = r.reason;
-        change.position = r.position;
-        change.rotation = r.rotation;
-        sim::ApplyHoldChange(*simulation, c.entity, change);
+        // The server dragged the body: its samples before and after the release are one motion, so the copy is not
+        // moved here and its samples are kept (mechanisms.md "The drag in a session").
+        simulation->Scene().Registry().remove<scene::Held>(c.entity);
         const bool own = c.holder == welcome.slot || heldNetId == r.netId;
         c.held = false;
         c.holdConfirmed = false;
         c.resting = false;
         const physics::BodyId body = BodyOf(c.entity);
         simulation->Physics().SetLayer(body, MovingLayer(body));
-        const BodyPose seed{r.position, r.rotation, r.velocity};
-        bodies.Restart(r.netId, r.tick, &seed);
         if (!own) return;
         if (heldNetId == r.netId) heldNetId = 0;
         if (holdPending && holdPending->netId == r.netId) holdPending.reset();
@@ -186,7 +177,7 @@ namespace vortex::net {
         const uint8_t pressed = static_cast<uint8_t>(r.pressed & kHoldButtons);
         if (pressed == 0 || holdPending) return;
         if (heldNetId != 0) {
-            // A drop or a throw: the copy hangs where it is (Layer::Held) until the server's EntityRelease.
+            // A drop or a throw: the drag picture ends, the copy follows the server's samples.
             holdPending = HoldPending{heldNetId, input.tick, true};
             ++stats.dropsPredicted;
             return;
@@ -286,40 +277,77 @@ namespace vortex::net {
 
     void Client::Impl::PoseHeld(const sim::PlayerInput& input) {
         if (holdNoticeTicks > 0 && --holdNoticeTicks == 0) holdNotice.clear();
-        bool any = heldNetId != 0 || !pendingReleases.empty();
-        for (const auto& [netId, c] : copies) any = any || c.held;
-        if (!any) return;
-        const sim::HoldEnv env{welcome.player, playArea, {}};
-        const uint32_t tick = predicting ? nextTick - 1 : PoseTick();
         heldPinned = false;
-        // The own held copy follows the predicted player (not while a drop is pending: it hangs).
-        if (heldNetId != 0 && predicting && !(holdPending && holdPending->drop))
-            if (const auto it = copies.find(heldNetId); it != copies.end() && it->second.held) {
-                const int8_t pitch = sim::HoldPitch(input.pitch);
-                heldPinned = sim::HeldPoseAt(*simulation, it->second.entity, player.position, input.yaw, pitch, env, tick).pinned;
-                sim::StepHeld(*simulation, it->second.entity, player, input.yaw, pitch, env, tick, false);
-            }
-        // Other holders: from the player as it is drawn; a release waits for the drawn holder to reach its tick.
-        const std::vector<RemotePlayerView> remotesNow = remotes.Sample(serverTime.Now());
-        std::vector<EntityRelease> due;
-        for (auto& [netId, p] : pendingReleases) {
-            ++p.waited;
-            const auto c = copies.find(netId);
-            // The copy's own interpolation time (MoveCopies samples it there next tick) has reached the release: from
-            // here it moves on from the release pose into the server's samples without a jump.
-            const double bodyAt = bodyTime + 1.0 - bodies.Delay(netId);
-            const bool reached = p.waited >= static_cast<uint32_t>(RemoteBodies::kMaxDelayTicks) || c == copies.end() ||
-                                 bodyAt >= static_cast<double>(p.release.tick);
-            if (reached) due.push_back(p.release);
+        // The own held copy is drawn by the picture while it is held and no drop is pending; other held copies move
+        // from their samples (MoveCopies).
+        const bool draw = heldNetId != 0 && predicting && !(holdPending && holdPending->drop);
+        const auto it = draw ? copies.find(heldNetId) : copies.end();
+        if (it == copies.end() || !it->second.held) {
+            EndDrag();
+            return;
         }
-        for (const EntityRelease& r : due) ApplyRelease(r);
-        for (const auto& [netId, c] : copies) {
-            if (!c.held || c.holder == welcome.slot) continue;
-            for (const RemotePlayerView& v : remotesNow) {
-                if (v.slot != c.holder) continue;
-                const sim::HeldPose p = sim::HeldPoseAt(*simulation, c.entity, v.position, v.yaw, v.holdPitch, env, tick);
-                simulation->Scene().SetTransform(c.entity, glm::vec3(p.pose.position), p.pose.rotation, true);
-            }
+        DrawDrag(it->first, it->second, input, nextTick - 1);
+    }
+
+    void Client::Impl::DrawDrag(uint32_t netId, const Copy& c, const sim::PlayerInput& input, uint32_t tick) {
+        scene::Scene& scene = simulation->Scene();
+        const scene::VoxelBody* voxels = scene.TryGet<scene::VoxelBody>(c.entity);
+        if (!voxels || !voxels->model) return;
+        physics::PhysicsWorld& physics = simulation->Physics();
+        const physics::BodyId body = BodyOf(c.entity);
+        const float dt = Dt();
+        const glm::vec3 half = glm::vec3(voxels->model->Volume().Size()) * (0.5f * simulation->World().VoxelSize());
+        if (!drag.active || drag.netId != netId) {
+            const physics::BodyState state = physics.GetState(body);
+            drag = DragPicture{};
+            drag.active = true;
+            drag.netId = netId;
+            drag.rotation = state.rotation;
+            drag.centre = state.position + state.rotation * half;
+            dragFadeNetId = 0;
+            dragFade = glm::vec3(0.0f);
         }
+        // The correction: the newest server sample against the picture at that sample's tick. The ring takes the same
+        // step, so one difference is taken once, 10 % a tick.
+        uint32_t sampleTick = 0;
+        BodyPose sample;
+        if (bodies.Newest(netId, sampleTick, sample)) {
+            const auto& slot = drag.ring[sampleTick % drag.ring.size()];
+            if (slot.first == sampleTick) {
+                const glm::vec3 step = (sample.position + sample.rotation * half - slot.second) * kDragCorrection;
+                drag.centre += step;
+                for (auto& entry : drag.ring) entry.second += step;
+            }
+            drag.rotation = glm::slerp(drag.rotation, sample.rotation, kDragTurnToServer);
+        }
+        // The spring of the server, toward the predicted player's hold point; gravity integrated here (no Jolt).
+        const sim::HoldEnv env{welcome.player, playArea, {}};
+        const sim::HeldPose goal = sim::HeldPoseAt(*simulation, c.entity, player.position, input.yaw, sim::HoldPitch(input.pitch), env, tick);
+        const glm::vec3 goalCentre = glm::vec3(goal.pose.position) + goal.pose.rotation * half;
+        const glm::vec3 gravity = physics.Gravity();
+        const sim::DragMotion m = sim::DragVelocities(drag.centre, drag.velocity, drag.rotation, drag.spin, goalCentre, goal.pose.rotation,
+                                                      player.velocity, physics.GetMass(body), gravity, dt);
+        drag.velocity = m.linear + gravity * dt;
+        drag.spin = m.spin;
+        drag.centre += drag.velocity * dt;
+        const glm::quat w(0.0f, drag.spin.x, drag.spin.y, drag.spin.z);
+        drag.rotation = glm::normalize(drag.rotation + (w * drag.rotation) * (0.5f * dt));
+        drag.ring[tick % drag.ring.size()] = {tick, drag.centre};
+        heldPinned = glm::length(goalCentre - drag.centre) > sim::kDragStrainDistance;
+        physics.MoveKinematic(body, drag.centre - drag.rotation * half, drag.rotation, dt);
+    }
+
+    void Client::Impl::EndDrag() {
+        if (!drag.active) return;
+        const uint32_t netId = drag.netId;
+        drag = DragPicture{};
+        const auto it = copies.find(netId);
+        if (it == copies.end() || it->second.resting) return;   // a refused pick-up: UndoPickup put it back
+        BodyPose sample;
+        if (!bodies.Sample(netId, bodyTime + 1.0, static_cast<double>(Dt()), sample)) return;
+        const physics::BodyId body = BodyOf(it->second.entity);
+        dragFadeNetId = netId;
+        dragFade = simulation->Physics().GetState(body).position - sample.position;
+        simulation->Physics().MoveKinematic(body, sample.position + dragFade, sample.rotation, Dt());
     }
 }
