@@ -497,9 +497,10 @@ int main(int argc, char** argv) {
             const FortPlan fort = PlanFort(*shared, landSettings);
             const glm::vec3 g1 = FortFramePoint(fort, glm::vec3(0.0f, -1.0f, 12.0f));
             Log::Info("Fort: frame turn {}, east ({:.0f}, {:.0f}), outer ward at {:.1f} m; keep at ({:.1f}, {:.1f}, {:.1f}) m, G1 at ({:.1f}, {:.1f}, {:.1f}) m, "
-                      "D1 at ({:.1f}, {:.1f}, {:.1f}) m, camp at ({:.1f}, {:.1f}, {:.1f}) m",
+                      "D1 at ({:.1f}, {:.1f}, {:.1f}) m, camp at ({:.1f}, {:.1f}, {:.1f}) m, tunnel mouth at ({:.1f}, {:.1f}, {:.1f}) m",
                       fort.turn, fort.east.x, fort.east.y, fort.base, fort.keep.x, fort.keepGround, fort.keep.y, g1.x, g1.y, g1.z, fort.defenderSpawn.x,
-                      fort.defenderSpawn.y, fort.defenderSpawn.z, fort.camp.x, fort.camp.y, fort.camp.z);
+                      fort.defenderSpawn.y, fort.defenderSpawn.z, fort.camp.x, fort.camp.y, fort.camp.z, fort.tunnelMouth.x, fort.tunnelMouth.y,
+                      fort.tunnelMouth.z);
         }
         // Around the middle of the wayside structures (land.md "Wayside structures"), with and without them.
         const LandStructures structures = PlanLandStructures(*shared, landSettings);

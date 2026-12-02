@@ -157,6 +157,9 @@ export namespace vortex::voxel {
         /// Hollowkeep's rock (castle-siege.md "Materials"): basalt for the crags and the scarps (as hard as granite), tuff for
         /// the mine band and the tunnel's plug (soft, and weak under load).
         uint8_t basalt = 0, tuff = 0;
+        /// Hollowkeep's coursed masonry (fortress.md "Material and structural integrity matrix"): ashlar blocks of a darker and a
+        /// warmer tone, as strong as ashlar, so a face is not one flat colour.
+        uint8_t ashlarDark = 0, ashlarWarm = 0;
     };
 
     /// @brief Fills the world palette with a starter set of natural and building materials.

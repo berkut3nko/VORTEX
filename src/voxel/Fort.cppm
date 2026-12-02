@@ -61,6 +61,7 @@ export namespace vortex::voxel {
         FortTrim_Unfinished = 4,       ///< Block: the top 2 m of the shell ragged, no crown and no roof (under construction)
         FortTrim_NoBackDoor = 8,       ///< Block (a tower): no door at its back (the keep or the inner wall stands behind it)
         FortTrim_Free = 16,            ///< Beam: meant to hang free of what lies under its ends (a collapse set piece)
+        FortTrim_Ivy = 32,             ///< Wall: ivy in strands on its outer face (an old face)
     };
 
     /// @brief The kinds of Block records.

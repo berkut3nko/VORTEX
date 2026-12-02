@@ -95,6 +95,14 @@ namespace vortex::voxel {
             return x ^ (x >> 31);
         }
 
+        /// Coursed masonry: blocks 0.75 x 0.375 m, each course offset by half a block; about 1 in 5 darker, 1 in 7 warmer.
+        uint8_t Tone(const WorldMaterials& m, float along, float ym) {
+            const int course = int(std::floor(ym / 0.375f));
+            const int block = int(std::floor((along + 50.0f + ((course & 1) != 0 ? 0.375f : 0.0f)) / 0.75f));
+            const float h = Ragged(block * 131 + course, course * 7 + 3);
+            return h < 0.2f ? m.ashlarDark : h < 0.34f ? m.ashlarWarm : m.ashlar;
+        }
+
         bool IsTerrain(const FortRecord& r) { return r.shape == FortShape::Crag || r.shape == FortShape::Road; }
 
         /// The horizontal distance from p to a Crag's outline: negative inside.
@@ -939,12 +947,15 @@ namespace vortex::voxel {
         {
             // f: the old gate at x 68, filled with 1.75 m of brick from the outer face in a granite arch; behind it its old
             // passage is a niche open to the outer ward.
-            fbox(66.0f, -1.25f, 70.0f, 1.25f, -1.5f, 4.5f, m.granite);
-            fbox(66.75f, -1.25f, 69.25f, 0.5f, 0.0f, 3.5f, m.brick);
+            // The arch and its infill come out through the batter, so the brick shows from outside.
+            fbox(66.0f, -2.25f, 70.0f, 1.25f, -1.5f, 4.5f, m.granite);
+            fbox(66.75f, -2.25f, 69.25f, 0.5f, 0.0f, 3.5f, m.brick);
             fbox(66.75f, 0.5f, 69.25f, 1.375f, 0.0f, 3.5f, 0);
             // r: the repair patch in the east curtain (brick in its outer face, a gap in its parapet).
             plan.records[eastRun].patchLo = 6.0f;
             plan.records[eastRun].patchHi = 11.5f;
+            plan.records[eastRun].trim |= FortTrim_Ivy;   // an old face: ivy over the patch's neighbours
+            for (const int k : {1, 3, 4}) plan.records[northRuns[size_t(k)]].trim |= FortTrim_Ivy;   // the north curtain, clear of the old gate
             // g: the drain at x 104 (clear of the towers' skirts): an iron grate in a granite frame in the scarp under the curtain, a crawl down through
             // the wall to an oak bulkhead and a room under the outer ward, a spiral up to its floor.
             const size_t crawl = tunnel({104.0f, -2.75f}, {104.0f, 6.0f}, -1.0f, -3.75f, 0.5f, 1.0f);
@@ -1010,12 +1021,12 @@ namespace vortex::voxel {
             // The cleft (castle-siege.md "Attacker routes (unopposed times for 1 player, (e); the simulation measures them)"): a ledge before the plug, then steps of 0.25 m cut up
             // and out to the land.
             fbox(91.25f, mouthZ, 92.75f, mouthZ + 1.0f, foot - 1.0f, foot, m.basalt);
-            fbox(91.25f, mouthZ, 92.75f, mouthZ + 1.0f, foot, foot + 30.0f, 0);
+            fbox(91.25f, mouthZ, 92.75f, mouthZ + 1.0f, foot, std::max(foot + 2.5f, ground(P(92.0f, mouthZ + 0.5f)) - H0 + 0.5f), 0);
             float cleftZ = mouthZ + 1.0f, cleftY = foot;
             for (int k = 0; k < 96 && cleftY < ground(P(92.0f, cleftZ + 0.125f)) - H0; ++k, cleftZ += 0.25f) {
                 cleftY += 0.25f;
                 fbox(91.25f, cleftZ, 92.75f, cleftZ + 0.25f, cleftY - 1.0f, cleftY, m.basalt);
-                fbox(91.25f, cleftZ, 92.75f, cleftZ + 0.25f, cleftY, cleftY + 30.0f, 0);
+                fbox(91.25f, cleftZ, 92.75f, cleftZ + 0.25f, cleftY, std::max(cleftY + 2.5f, ground(P(92.0f, cleftZ + 0.125f)) - H0 + 0.5f), 0);
             }
             plan.tunnelMouth = P3(92.0f, foot, mouthZ);
             plan.cleftTop = P3(92.0f, cleftY, cleftZ + 0.5f);
@@ -1129,8 +1140,8 @@ namespace vortex::voxel {
             const glm::vec3 sanctum = P3(kKeepX, 12.0f, kKeepZ), ward = P3(60.0f, 0.0f, 12.0f);
             plan.wards = {ward, P3(6.0f, -1.0f, 5.0f), P3(45.0f, 4.0f, 36.0f), sanctum};
             plan.routes.push_back({"R1 gates", {}, {}, plan.camp, sanctum});
-            plan.routes.push_back({"R2 old gate", {wbox(66.75f, -1.25f, 69.25f, 0.5f, 0.0f, 3.5f)}, stair(68.0f, -1.25f, 0.0f, 0.0f, -1.0f, 1.25f),
-                                   P3(68.0f, -3.0f, -4.25f), ward});
+            plan.routes.push_back({"R2 old gate", {wbox(66.75f, -2.25f, 69.25f, 0.5f, 0.0f, 3.5f)}, stair(68.0f, -2.25f, 0.0f, 0.0f, -1.0f, 1.25f),
+                                   P3(68.0f, -3.0f, -5.375f), ward});
             {
                 // The climb starts on its stair 4 m out over the scarp's top (a spire's stair from the land below).
                 const int k = 16;
@@ -1373,11 +1384,27 @@ namespace vortex::voxel {
                             }
                             if (ym < walk) {
                                 const float flare = Batter(ym, batterTop);
-                                const bool band = ym >= walk - 0.25f || (ym >= batterTop && ym < batterTop + 0.25f);
+                                // Courses a voxel proud: the plinth over the batter, a string course every 3 m, the walk's.
+                                const float overBatter = ym - batterTop;
+                                const bool band = ym >= walk - 0.25f || (overBatter >= 0.0f && overBatter - 3.0f * std::floor(overBatter / 3.0f) < 0.25f);
                                 float outer = r.half + std::max(flare, band ? 0.125f : 0.0f);
                                 if (buttress && ym < walk - 2.0f) {
                                     const float depth = ym < batterTop ? 1.0f + flare : std::max(0.25f, 1.0f - 0.25f * std::floor((ym - batterTop) / 2.0f));
                                     outer = std::max(outer, r.half + depth);
+                                }
+                                // Stone corbels under the hoarding's putlog beams: 2 steps out under each beam.
+                                if (hoard && s > outer && beat >= 1.0f && beat < 1.25f && ym >= walk - 1.0f && ym < walk - 0.5f &&
+                                    s - r.half <= (ym < walk - 0.75f ? 0.25f : 0.5f)) {
+                                    set(x, y, z, m.ashlar);
+                                    continue;
+                                }
+                                // Ivy on the old faces: in strands up from the foot of the face, each to its own height.
+                                if ((r.trim & FortTrim_Ivy) != 0 && !buttress && ym >= batterTop && s > outer && s <= outer + vs && (t < r.patchLo - 1.0f || t > r.patchHi + 1.0f)) {
+                                    const int strand = int(std::floor((t + 50.0f) * 1.5f));
+                                    const float reach = batterTop + 1.0f + 5.0f * Ragged(strand, 17);
+                                    if (Ragged(strand, 29) < 0.55f && ym < reach && Ragged(int(std::floor((t + 50.0f) * 4.0f)), int(std::floor(ym * 4.0f))) < 0.8f)
+                                        set(x, y, z, m.leaves);
+                                    continue;
                                 }
                                 if (s > outer) continue;
                                 // Putlog holes (0.25 m square, every 2 m) just under the curtain's walk, for hoardings and
@@ -1395,9 +1422,14 @@ namespace vortex::voxel {
                                     set(x, y, z, m.brick);
                                     continue;
                                 }
-                                if (ym < batterTop || s > r.half)
+                                if (band && s > r.half && ym >= batterTop)
+                                    id = m.graniteQuoin;   // the proud courses in a darker dressed stone
+                                else if (ym < batterTop || s > r.half)
                                     id = Damp(n.x * kShadeX + n.y * kShadeZ, outer - s, ym - g, int(std::floor(t * 2.0f))) ? m.graniteDamp : m.granite;
-                                else if (s > r.half - 0.75f || s < -r.half + 0.75f || ym >= walk - 0.5f) id = m.ashlar;
+                                else if (s > r.half - 0.25f || s < -r.half + 0.25f)
+                                    id = Tone(m, t, ym);   // the faces: coursed blocks of 3 tones
+                                else if (s > r.half - 0.75f || s < -r.half + 0.75f || ym >= walk - 0.5f)
+                                    id = m.ashlar;
                                 set(x, y, z, id);
                             } else if (s >= r.half - 0.5f && s <= r.half && (ym < walk + kParapet || (ym < walk + kParapet + kMerlon && Merlon(t + 50.0f)))) {
                                 // An arrow slit (one voxel wide) through every second merlon.
@@ -1580,6 +1612,16 @@ namespace vortex::voxel {
                             }
                             if (ym >= roofY - shell) {
                                 set(x, y, z, r.id);   // the roof, overhanging 0.25 m at the ends and 0.5 m at the front
+                                continue;
+                            }
+                            // The front's frame stands a voxel proud of its infill: posts, the sill, the storey plates, the braces
+                            // and the joists' ends.
+                            if (w > depth && w <= depth + vs && t >= 0.0f && t <= len && ym >= floorTop && ym < roofY - shell) {
+                                const float rel = ym - floorTop, storeyRel = rel - 3.0f * std::floor(rel / 3.0f);
+                                const bool brace = (bay == 0 || t > len - 2.0f) && std::abs((t > len - 2.0f ? len - t : t) - storeyRel * 0.6667f) < 0.15f;
+                                const bool joistEnd = storeys > 1 && rel >= 2.75f && rel < 3.0f && t + 50.0f - std::floor(t + 50.0f) < 0.25f;
+                                const bool door = bay == doorBay && inBay >= 0.25f && inBay < 1.75f && rel < 2.25f;
+                                if (!door && (inBay < 0.25f || t > len - 0.25f || rel < 0.25f || storeyRel >= 2.75f || brace || joistEnd)) set(x, y, z, m.wood);
                                 continue;
                             }
                             if (!inside) continue;
@@ -1826,6 +1868,24 @@ namespace vortex::voxel {
                                 continue;
                             }
                             const float outer = R + std::max(Batter(ym, batterTop), band && ym >= batterTop ? 0.125f : 0.0f);
+                            // A voxel proud of the shell over the batter: quoins at the square corners, dressed surrounds round
+                            // the slits and the keep's windows.
+                            if (dist > R && dist <= R + vs && ym >= batterTop && ym < r.hi - 1.25f) {
+                                bool proud = squareCorner && au > R - 0.75f && av > R - 0.75f && Quoin(R + vs - au, R + vs - av, ym - r.lo);
+                                const float floorAt = ym < r.lo + first ? r.lo : r.lo + first + step * std::floor((ym - r.lo - first) / step) + 0.25f;
+                                const float inStorey = ym - floorAt;
+                                if (isKeep && floorAt >= r.lo + 8.0f) {
+                                    proud = proud || (windowOff < 0.625f && inStorey >= 0.75f && inStorey < 2.5f && windowOff >= 0.375f) ||
+                                            (windowOff < 0.625f && inStorey >= 0.75f && inStorey < 0.9f);
+                                } else {
+                                    for (int i = 0; i < slits && !proud; ++i)
+                                        proud = slitLateral[i] < 0.375f && slitLateral[i] >= 0.07f && inStorey >= 0.5f && inStorey < 2.5f;
+                                }
+                                if (proud) {
+                                    set(x, y, z, m.graniteQuoin);
+                                    continue;
+                                }
+                            }
                             if (dist > outer) continue;
                             const float shell = isKeep ? (ym < r.lo + 8.0f ? 3.0f : 2.0f) : towerShell;
                             if (dist < R - shell) {
@@ -1860,7 +1920,7 @@ namespace vortex::voxel {
                                 set(x, y, z, 0);
                                 continue;
                             }
-                            uint8_t id = m.ashlar;
+                            uint8_t id = dist > R - 0.25f ? Tone(m, along, ym) : m.ashlar;   // the faces: coursed blocks of 3 tones
                             if (ym < batterTop || dist > R || (isKeep && ym < r.lo + 8.0f)) {
                                 id = Damp(shadeFacing, outer - dist, ym - g, dampAlong) ? m.graniteDamp : m.granite;
                             }

@@ -23,7 +23,9 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   them. G2 traps attackers between 2 portcullises under 5 murder holes; G3 has its own portcullis; each
   portcullis has a lever; the rock stair and the Horn walkway (a set piece on 2 struts) are built. The filled-in gate, the repair patch, the drain, the shored bay
   over tuff, the chute, the well, the undercroft and cistern and the secret tunnel with its tuff plug follow; the
-  structure bench gains 3 siege checks (unsealed, blocked routes, slow defences). `basalt` and `tuff` are new materials; `kFortGoldenHash`, `MaterialTableHash` and `buildHash` change; no
+  structure bench gains 3 siege checks (unsealed, blocked routes, slow defences). Relief (the owner's rule of 2026-12-02): proud
+  courses, quoins and slit surrounds, coursed faces in 3 ashlar tones, corbels under the hoardings, proud timber frames
+  on the lean-tos and ivy on the north and east curtain ("Relief as built"). `basalt` and `tuff` are new materials; `kFortGoldenHash`, `MaterialTableHash` and `buildHash` change; no
   protocol change. The sessions' play bounds and spawns follow the castle. Not run: `verify.sh full --ci`, the soak;
   a windowed walk (owner check 29).
 - **Characters [chr-1]..[chr-3]: built, not reviewed** (2026-12-01; [design/characters.md](design/characters.md)). The

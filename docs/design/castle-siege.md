@@ -607,7 +607,7 @@ check could walk them).
 
 `[castle-3]` (2026-12-02), on top of "The gate sequence as built". Plan positions as in "Plan (top view)".
 
-- **f, the filled-in old gate** (x 68): 1.75 m of brick from the curtain's outer face in a granite arch; behind it the
+- **f, the filled-in old gate** (x 68): 2.75 m of brick from the batter's face in a granite arch; behind it the
   old passage is a niche open to the outer ward.
 - **r, the repair patch** (the east curtain, z 6-11.5): brick in the outer face and a gap in the parapet. No scaffold
   yet (fortress.md H1's record exists; R3 climbs with Rising Spire's stairs).
@@ -642,6 +642,30 @@ check could walk them).
   G2's winch room (16 s, not 12), the barbican's walk (17 s, not 10) and the postern (10 s, not 8): the core reaches the
   barbican over the Horn walkway and the outer ward by a stair off the ramp by G3. A stair up G3's passage gives the
   core its way into G3's murder room.
+
+## Relief as built
+
+The owner's rule of 2026-12-02 ("add relief of structure ... to add more architectural volume") on Hollowkeep, after
+`[castle-3]`:
+
+- **Courses.** On every wall a plinth course over the batter, a string course every 3 m and the walk's course stand a
+  voxel proud in `granite_quoin`; the towers' and the keep's storey bands as before.
+- **Coursed faces.** The outer 0.25 m of every wall face and block shell is laid in blocks of 0.75 x 0.375 m, each
+  course offset by half a block, about 1 in 5 in `ashlar_dark` and 1 in 7 in `ashlar_warm` (2 appended materials with
+  ashlar's hardness and bonds; `MaterialTableHash` and `buildHash` change).
+- **Quoins and surrounds.** The square corners' quoins and dressed surrounds round every slit and the keep's windows
+  stand a voxel proud.
+- **Corbels, beam ends, putlog holes.** Stone corbels in 2 steps under each putlog beam of the hoardings; the putlog
+  holes stay under every curtain walk.
+- **Timber frames.** The lean-tos' posts, sills, storey plates, braces and joist ends stand a voxel proud of the infill.
+- **Ivy.** Strands of ivy (`leaves`, no collider) from the batter up to 6 m over it, off the buttresses, on the north curtain's runs T1-T2, T3-T4 and T4-T5 and on
+  the east curtain, clear of the old gate and the repair patch: the weak spots keep their brick visible.
+- **Measured** (world map, dev build, no other build running): the chunks round the castle's middle cost 158 us each
+  against 89 us without it (1.8 times a land chunk). The offline game's store holds 5 912-6 249 slots in the north,
+  ward and top views, 6 609 on the ring road by the camp and 6 744 in the tunnel's cleft, over the 6 500 aimed at: the
+  same 2 views without the castle hold 5 045 and 5 256 (the mountain's land), and the castle adds about 1 550 slots in
+  every view (the ivy, the proud courses and the cleft's cut change none). The bench's fort run: 0 defects in every
+  check, 4.0 s.
 
 ## Stages
 
