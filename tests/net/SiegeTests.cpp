@@ -258,3 +258,26 @@ TEST(Siege, HollowkeepReplicatesItsPortcullisLeverAndPropsAndTheHoldWins) {
     ASSERT_TRUE(f.Until([&] { return defender.client->RoundOf().phase == sim::RoundPhase::Ended; }, 30));
     EXPECT_EQ(defender.client->RoundOf().end, sim::RoundEnd::Held);
 }
+
+// [castle-6] Hollowkeep's event (castle-siege.md "The event"): nobody defends at the start; a player alone in the hall
+// claims after 5 s (the team changes, the round goes to Muster on every client), and Muster turns Live once 45 s are over
+// with an attacker in the dome.
+TEST(CastleEventNet, AHallClaimMakesTheDefendersAndMusterTurnsLive) {
+    const Castle& c = KnollCastle();
+    net::ServerSettings s = SiegeSettings(c);
+    s.session.fight.castleEvent = true;
+    SiegeField f(s);
+    ASSERT_TRUE(f.started);
+    SiegeField::Bot& first = f.AddBot();
+    SiegeField::Bot& second = f.AddBot();
+    ASSERT_TRUE(f.Until([&] { return second.client->State() == net::ClientState::Playing && first.client->State() == net::ClientState::Playing; }, 1200));
+    EXPECT_EQ(f.server.RoundState().phase, sim::RoundPhase::Warmup) << "open: nobody defends yet";
+    EXPECT_EQ(f.server.Fighter(first.client->Slot()).team, sim::kSiegeAttackers);
+    ASSERT_TRUE(f.server.TeleportPlayer(first.client->Slot(), voxel::FortFramePoint(c.plan, {64.0f, 4.05f, 40.0f})));
+    ASSERT_TRUE(f.server.TeleportPlayer(second.client->Slot(), c.plan.camp + glm::vec3(0.0f, 0.1f, 0.0f)));
+    ASSERT_TRUE(f.Until([&] { return f.server.RoundState().phase == sim::RoundPhase::Muster; }, 600));
+    EXPECT_EQ(f.server.Fighter(first.client->Slot()).team, sim::kSiegeDefenders);
+    EXPECT_EQ(f.server.Fighter(second.client->Slot()).team, sim::kSiegeAttackers);
+    ASSERT_TRUE(f.Until([&] { return second.client->RoundOf().phase == sim::RoundPhase::Muster; }, 60)) << "Muster (4) is a wire value";
+    ASSERT_TRUE(f.Until([&] { return f.server.RoundState().phase == sim::RoundPhase::Live; }, 2900));
+}

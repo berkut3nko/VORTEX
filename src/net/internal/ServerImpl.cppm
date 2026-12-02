@@ -713,6 +713,15 @@ namespace vortex::net {
         sim::TeamId JoinTeam(uint8_t slot);
         /// @brief ServerSettings::slotSpawns' feet of `slot` (the siege simulation), if it has one.
         std::optional<glm::dvec3> SlotSpawn(uint8_t slot);
+        // [castle-6] Hollowkeep's event (castle-siege.md "The event"; FightRules::castleEvent).
+        std::optional<sim::CastleEventPlan> castlePlan;
+        sim::CastleEventState castleState;
+        std::map<uint32_t, int32_t> castleTickets;    ///< an attacker side's tickets in Live
+        std::array<bool, 256> castleWasDead{};
+        void StepCastle();
+        std::vector<sim::CastlePlayer> CastlePlayers();
+        std::optional<glm::dvec3> CastleSpawn(uint8_t slot);
+        void CastleLever(size_t index);
         void FightJoin(Peer& p);                             // log, RoundUpdate + Roster to the joiner, Roster to the others
         void FightLeave(uint8_t slot);
         void DealDamage(const sim::DamageEvent& event);      // decision 16: the one damage entry

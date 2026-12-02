@@ -202,8 +202,9 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   16 moving, 32 gone, attackSeq u8, hitSeq u8; server -> client, every 6th tick to each client within 64 m of a goblin).
 - **The fight** [wp-7] (fight.md "Wire"): `CastRejection` 4 `NoCharge`, 5 `Dead`; `sim::DamageCause` 1 `Blast`, 2
   `Fall`, 3 `Lava`, 4 `Void`, 5 `Crush` (reserved for [si-2]), 6 `Goblin` ([chr-3], protocol 21); `sim::GameMode` 0 `Sandbox`, 1 `Deathmatch`, 2
-  `Felling`, 3 `Siege` (protocol 16); `sim::RoundPhase` 0 `Warmup`, 1 `Countdown`, 2 `Live`, 3 `Ended`; `sim::RoundEnd` 0
-  `None`, 1 `Score`, 2 `Time`, 3 `Felled`, 4 `Forfeit`, 5 `Held` (protocol 16); `RoundUpdate::winner` 0 none, 1, 2, 255 draw; `RoundUpdate` 22 B
+  `Felling`, 3 `Siege` (protocol 16); `sim::RoundPhase` 0 `Warmup`, 1 `Countdown`, 2 `Live`, 3 `Ended`, 4 `Muster` ([castle-6],
+  protocol 23); `sim::RoundEnd` 0 `None`, 1 `Score`, 2 `Time`, 3 `Felled`, 4 `Forfeit`, 5 `Held` (protocol 16), 6 `Broken`
+  ([castle-6], protocol 23); `RoundUpdate::winner` 0 none, 1, 2, 255 draw; `RoundUpdate` 22 B
   since protocol 16 (+ `holdSince` u32, `holdTicks` u16 after `overtime`); owner-block fight flags 1 `kDead`, 2
   `kProtected`, 4 `kSpectator`; `RemotePlayer::fight` bit 7 dead; `KillNotice::kCredited` 1. `kSnapshotOwnerBytes`
   39, `kSnapshotPlayerBytes` 17, `Welcome` +7 B.

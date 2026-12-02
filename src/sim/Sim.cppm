@@ -22,3 +22,4 @@ export import :cast;
 export import :spread;
 export import :goblins;
 export import :walkpath;
+export import :castle;

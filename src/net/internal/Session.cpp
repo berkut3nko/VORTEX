@@ -158,6 +158,9 @@ namespace vortex::net {
                 ok = Bool(value, config.mechanisms);
             } else if (key == "port") {
                 ok = Number(value, config.port);
+            } else if (key == "event") {
+                if (value == "castle") fight.castleEvent = true;
+                else ok = false;
             } else if (key == "pve") {
                 ok = Bool(value, fight.pve);
             } else if (key == "mode") {

@@ -1,0 +1,23 @@
+# Hollowkeep's event (castle-siege.md "The event", [castle-6]) on its fixed session: the dome's box and its band, 244 x 240 m
+# (61 x 60 chunks of 4 m). Nobody spawns at the start: a joiner stands at an attacker point round the castle; the first
+# side to hold the hall for 5 s with nobody else inside the curtain defends (G2's portcullises drop), Muster lasts 45 s,
+# then the round is Live; defenders respawn at the free point nearest their death, attackers at the point their side
+# holds least. The map is not sent (as hollowkeep.session).
+#   vortex_server --session=engine/tools/server/sessions/hollowkeep-event.session --listen PORT
+template = hollowkeep
+seed = 1337
+play_min = -67 -67
+play_max = -6 -7
+height = -48 128
+generator = land
+land_map = assets/world
+max_clients = 8
+chunk_capacity = 0
+pack_hidden = 1
+mode = siege
+event = castle
+team_spawn_1 = -150 -156
+team_spawn_2 = -140 -190
+min_players = 2
+round_seconds = 600
+hold_seconds = 30

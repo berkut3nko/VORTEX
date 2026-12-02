@@ -729,7 +729,7 @@ TEST(Wire, CheckAndTerrainMessagesRoundTripAtTheirSizes) {
         longer.push_back(0);
         return !net::Decode(shorter, decoded) && !net::Decode(longer, decoded);
     };
-    EXPECT_EQ(net::kProtocolVersion, 21u);   // [chr-3]: GoblinStates
+    EXPECT_EQ(net::kProtocolVersion, 23u);   // [castle-6]: RoundPhase Muster, RoundEnd Broken
 
     // [wp-7] The fight's messages round-trip and refuse a byte too few or too many (FightWire.* for the values).
     {

@@ -35,6 +35,9 @@ export namespace vortex::sim {
     /// @brief A session's fight rules (session keys in brackets). Sandbox: every rule off.
     struct FightRules {
         GameMode mode = GameMode::Sandbox;             ///< [mode]
+        /// [event] = castle: Hollowkeep's event (castle-siege.md "The event"): the hall claim, Muster, the spawn points and
+        /// the tickets replace the round's Warmup, Countdown and team spawns. A server key: no wire byte.
+        bool castleEvent = false;
         int16_t maxHealth = 100;
         BlastDamageRule blast{42, 1200};               ///< centre damage, zero at mm (60 before the regulation of 2026-12-01)
         uint16_t respawnTicks = 180;                   ///< [respawn_ticks]
@@ -119,11 +122,11 @@ export namespace vortex::sim {
     /// @brief Yaw / pitch (PlayerInput units) that LookDirection turns back into `dir` (within 0.1 degree).
     void AimAngles(const glm::vec3& dir, uint16_t& yaw, int16_t& pitch);
 
-    enum class RoundPhase : uint8_t { Warmup = 0, Countdown = 1, Live = 2, Ended = 3 };
+    enum class RoundPhase : uint8_t { Warmup = 0, Countdown = 1, Live = 2, Ended = 3, Muster = 4 };
     /// Held: a siege's attackers held the sanctum for FightRules::holdTicks.
-    enum class RoundEnd : uint8_t { None = 0, Score = 1, Time = 2, Felled = 3, Forfeit = 4, Held = 5 };
-    inline constexpr uint8_t kMaxRoundPhase = 3;
-    inline constexpr uint8_t kMaxRoundEnd = 5;
+    enum class RoundEnd : uint8_t { None = 0, Score = 1, Time = 2, Felled = 3, Forfeit = 4, Held = 5, Broken = 6 };
+    inline constexpr uint8_t kMaxRoundPhase = 4;
+    inline constexpr uint8_t kMaxRoundEnd = 6;
     inline constexpr uint8_t kDraw = 255;              ///< Round::winner of a draw
     const char* ToString(RoundPhase phase);
     const char* ToString(RoundEnd end);

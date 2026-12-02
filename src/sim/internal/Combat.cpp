@@ -50,6 +50,7 @@ namespace vortex::sim {
             case RoundPhase::Countdown: return "Countdown";
             case RoundPhase::Live: return "Live";
             case RoundPhase::Ended: return "Ended";
+            case RoundPhase::Muster: return "Muster";
         }
         return "?";
     }
@@ -62,6 +63,7 @@ namespace vortex::sim {
             case RoundEnd::Felled: return "felled";
             case RoundEnd::Forfeit: return "forfeit";
             case RoundEnd::Held: return "held";
+            case RoundEnd::Broken: return "broken";
         }
         return "?";
     }
