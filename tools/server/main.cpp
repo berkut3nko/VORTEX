@@ -11,7 +11,7 @@
 //                 [--terrain-bulk-ceiling KIB] [--bulk-window-floor KIB] [--pacer-delivery-interval S]
 //                 [--rendezvous [URL]] [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
 //                 [--fight] [--until-round-end] [--require-winner] [--round-seconds S] [--bot-party] [--walk-out M | --walk-apart M] [--walk-angle DEG]
-//                 [--land DIR]
+//                 [--land DIR] [--dungeon] [--min-goblin-kills K]
 //   vortex_server --nat-probe [--stun HOST:PORT ...] [--bind ADDR] [--listen PORT]
 //   vortex_server --punch-test --room HEX [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
 //                 [--bind ADDR] [--listen PORT]
@@ -472,6 +472,7 @@ int main(int argc, char** argv) {
         bs.walkAcross = i == 0 && walkAcross;
         bs.walkOut = static_cast<float>(Number(args, "--walk-out", 0));   // [world-2a] every bot
         bs.walkAngle = static_cast<float>(Number(args, "--walk-angle", 0));
+        bs.dungeon = args.Has("--dungeon");   // [chr-3] every bot walks into the goblin dungeon and fights
         bs.stand = stand;
         if (walkApart > 0.0f) {
             bs.walkOut = i < 2 ? walkApart : 0.0f;
@@ -1293,6 +1294,16 @@ int main(int argc, char** argv) {
         Log::Info("{}", server.MagicLine());
         Log::Info("{}", server.ZonesLine());
     }
+    // [chr-3] The goblins (characters.md "Goblins"): what they did; --min-goblin-kills K fails a run with fewer kills.
+    bool goblinsOk = true;
+    if (const std::string line = server.GoblinLine(); !line.empty()) {
+        Log::Info("{}", line);
+        const uint32_t minKills = static_cast<uint32_t>(Number(args, "--min-goblin-kills", 0));
+        if (server.Stats().goblinKills < minKills) {
+            Log::Error("Goblins: {} kills, fewer than --min-goblin-kills {}", server.Stats().goblinKills, minKills);
+            goblinsOk = false;
+        }
+    }
     // [wp-7] The fight (fight.md "Rules"): what it did, and --until-round-end / --require-winner.
     bool fightOk = true;
     if (session.fight.Active()) {
@@ -1363,5 +1374,5 @@ int main(int argc, char** argv) {
         }
     }
     Log::Info("Session: {} ({})", ok ? "hashes equal" : "FAILED", hashes);
-    return ok && fightOk && partyOk && worldOk ? 0 : 1;
+    return ok && fightOk && partyOk && worldOk && goblinsOk ? 0 : 1;
 }

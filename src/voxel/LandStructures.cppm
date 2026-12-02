@@ -46,8 +46,10 @@ export namespace vortex::voxel {
         VillageGate = 19, ///< a timber gate over a road where it leaves the village, with palisades either side
         Barn = 20,        ///< a plank barn on a stone plinth with a wide door and hay at the back
         Chapel = 21,      ///< the Ledgerwards' chapter house: a stone hall with a tally block and a chime tower at its corner
+        GoblinDungeon = 22,   ///< the goblins' rooms in the starter cave (or dug under the ground off the map): 6 rooms and their tunnels
+        VillageWall = 23, ///< an arc of the village ring: a dry-stone wall with gates, breaches and a shallow ditch outside
     };
-    inline constexpr int kLandStructureKinds = 22;
+    inline constexpr int kLandStructureKinds = 24;
 
     /// @brief The name of a kind in logs ("farmstead", "burned row", ...).
     const char* LandStructureName(LandStructureKind kind);
@@ -68,8 +70,9 @@ export namespace vortex::voxel {
         OldSite = 7,      ///< a rise far from every road
         Border = 8,       ///< a ridge far from roads
         Village = 9,      ///< the town round the village point
+        Dungeon = 10,     ///< the goblins in the starter cave
     };
-    inline constexpr int kLandRoles = 10;
+    inline constexpr int kLandRoles = 11;
     const char* LandRoleName(LandRole role);
 
     /// @brief One placed structure: what it is, where, and its records (Box, Beam and Roof only).
@@ -84,6 +87,7 @@ export namespace vortex::voxel {
         float radius = 0.0f;      ///< metres from `at` that hold every record's footprint
         FortPlan plan;            ///< `records` in stamp order; the other fields stay unset
         glm::ivec3 min{0}, max{0};   ///< voxel bounds of every record, [min, max)
+        std::vector<glm::vec3> gates;   ///< a village ring arc's gates: the middle of each on its ground (not in LandStructuresHash)
     };
 
     /// @brief Every structure of a map and a spatial index of their voxel bounds.

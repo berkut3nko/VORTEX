@@ -119,9 +119,9 @@ TEST(Mana, RegeneratesTenPerTickUpToThePool) {
     c.mana = 0;
     c.manaTick = 100;
     EXPECT_EQ(sim::ManaAt(t, c, 100), 0);
-    EXPECT_EQ(sim::ManaAt(t, c, 150), 500) << "10 units (1/6 mana) per tick";
-    EXPECT_EQ(sim::ManaAt(t, c, 699), 5990);
-    EXPECT_EQ(sim::ManaAt(t, c, 700), 6000) << "a full pool refills in 10 s";
+    EXPECT_EQ(sim::ManaAt(t, c, 150), 750) << "15 units (1/4 mana) per tick";
+    EXPECT_EQ(sim::ManaAt(t, c, 499), 5985);
+    EXPECT_EQ(sim::ManaAt(t, c, 500), 6000) << "a full pool refills in 6.7 s";
     EXPECT_EQ(sim::ManaAt(t, c, 100000), 6000);
     sim::RefillMana(t, c, 800);
     EXPECT_EQ(c.mana, 6000);
@@ -131,9 +131,9 @@ TEST(Mana, RegeneratesTenPerTickUpToThePool) {
 TEST(Mana, CostsFollowTheTable) {
     const sim::SpellTable t = sim::BuildSpellTable(kVoxel);
     const sim::SpellGesture tap;
-    EXPECT_EQ(sim::SpellManaCost(t, sim::kShatterSpike, tap), 1200u) << "Pierce 20";
+    EXPECT_EQ(sim::SpellManaCost(t, sim::kShatterSpike, tap), 900u) << "Pierce 15";
     EXPECT_EQ(sim::SpellManaCost(t, sim::kUpdraft, tap), 1200u);
-    EXPECT_EQ(sim::SpellManaCost(t, sim::kPunch, tap), 1200u);
+    EXPECT_EQ(sim::SpellManaCost(t, sim::kPunch, tap), 900u);
     EXPECT_EQ(sim::SpellManaCost(t, sim::kDash, tap), 1200u);
     EXPECT_EQ(sim::SpellManaCost(t, sim::kBarricadeWave, tap), 1950u) << "a tapped wall costs as a drawn 4.5 m";
     // A drawn shape: 10 + 5 per metre of its length (a 4.5 m wall 32.5, an 8 m one 50), within 1.5-10 m for a wall.
@@ -149,7 +149,7 @@ TEST(Mana, CostsFollowTheTable) {
     sim::SpellGesture rise = LineOf({GroundQ(0, 0), GroundQ(4, 0)});
     rise.kind = sim::GestureKind::Rise;
     EXPECT_EQ(sim::SpellManaCost(t, sim::kBarricadeWave, rise), 1950u) << "only a Line draws";
-    EXPECT_EQ(sim::SpellManaCost(t, sim::kPunch, LineOf({GroundQ(0, 0), GroundQ(4, 0)})), 1200u) << "Punch's Line is a tap";
+    EXPECT_EQ(sim::SpellManaCost(t, sim::kPunch, LineOf({GroundQ(0, 0), GroundQ(4, 0)})), 900u) << "Punch's Line is a tap";
 }
 
 // The cost is charged at T_run after every other check: a refused cast costs nothing, a script pays nothing, and a
@@ -181,8 +181,8 @@ TEST(Mana, ChargedAtRunAfterEveryOtherCheck) {
     EXPECT_EQ(yard.ctx.casters[2].mana, 1000);
     yard.RunTo(t0 + 20);
     EXPECT_EQ(yard.Cast(sim::kUpdraft, 2, eye, glm::dvec3(2.0625, kGround, 2.0625)).refusal, sim::SpellRefusal::None)
-        << "20 ticks later the pool holds 1200";
-    EXPECT_EQ(yard.ctx.casters[2].mana, 0);
+        << "20 ticks later the pool holds 1300";
+    EXPECT_EQ(yard.ctx.casters[2].mana, 100);
 }
 
 // --- gestures ------------------------------------------------------------------------------------------------------
@@ -383,26 +383,26 @@ TEST(Gesture, PunchShovesAlongTheLastSegment) {
     EXPECT_EQ(axis.x, 0);
     EXPECT_EQ(axis.y, 0);
     EXPECT_GT(axis.z, 0);
-    EXPECT_EQ(r.manaCost, 1200);
+    EXPECT_EQ(r.manaCost, 900);
 }
 
 // --- projectiles ---------------------------------------------------------------------------------------------------
 
-// Every effect of a spell lands when its projectile arrives: flight = ceil(dist * 60 / speed) ticks (Burst 40 m/s,
-// Pierce 80 m/s), the ops at T_run + flight, the zones at max(that, T_run + the lead).
+// Every effect of a spell lands when its projectile arrives: flight = ceil(dist * 60 / speed) ticks (Burst 80 m/s,
+// Pierce 240 m/s), the ops at T_run + flight, the zones at max(that, T_run + the lead).
 TEST(Projectile, EffectsLandOnArrival) {
     CastYard yard;
     ASSERT_TRUE(yard.initialized);
-    // Flash Freeze 20 m away along the ground: the eye 1.6 m up; the hit about 20.06 m away: 31 ticks at 40 m/s.
+    // Flash Freeze 20 m away along the ground: the eye 1.6 m up; the hit about 20.06 m away: 16 ticks at 80 m/s.
     const glm::dvec3 eye(-10.0, kGround + 1.6, 0.0625);
     const uint32_t t0 = yard.simulation.Tick();
     const sim::CastSpellResult r = yard.Cast(sim::kFlashFreeze, 1, eye, glm::dvec3(10.0, kGround, 0.0625));
     ASSERT_EQ(r.refusal, sim::SpellRefusal::None);
-    EXPECT_EQ(r.flightTicks, sim::FlightTicks(yard.table, glm::ivec3(glm::round(eye * 128.0)), r.hitQ, 40));
-    EXPECT_GE(r.flightTicks, 30);
-    EXPECT_LE(r.flightTicks, 32);
-    EXPECT_EQ(r.zoneTick, t0 + r.flightTicks);
-    for (const sim::Zone& z : r.zonesStarted) EXPECT_EQ(z.startTick, t0 + r.flightTicks);
+    EXPECT_EQ(r.flightTicks, sim::FlightTicks(yard.table, glm::ivec3(glm::round(eye * 128.0)), r.hitQ, 80));
+    EXPECT_GE(r.flightTicks, 15);
+    EXPECT_LE(r.flightTicks, 16);
+    EXPECT_EQ(r.zoneTick, t0 + std::max<uint32_t>(r.flightTicks, yard.table.zoneLeadTicks));
+    for (const sim::Zone& z : r.zonesStarted) EXPECT_EQ(z.startTick, t0 + std::max<uint32_t>(r.flightTicks, yard.table.zoneLeadTicks));
     EXPECT_TRUE(r.groups.empty()) << "nothing lands at T_run";
     const uint8_t ice = yard.Ids().ice;
     const glm::ivec3 lo(48, kG - 2, -40), hi(112, kG + 4, 40);
@@ -411,7 +411,7 @@ TEST(Projectile, EffectsLandOnArrival) {
     yard.RunTo(t0 + r.flightTicks);
     EXPECT_EQ(yard.VoxelsOf(ice, lo, hi).size(), r.stats.planned) << "landed on arrival";
 
-    // Shatter Spike at a wall 12 m away: 9 ticks at 80 m/s; the bore and the rime land together.
+    // Shatter Spike at a wall 12 m away: 3 ticks at 240 m/s; the bore and the rime land together.
     for (int y = kG; y < kG + 24; ++y)
         for (int z = -8; z < 8; ++z)
             for (int x = 96; x < 104; ++x) yard.World().SetVoxel({x, y, z}, yard.Ids().stone);
@@ -419,13 +419,13 @@ TEST(Projectile, EffectsLandOnArrival) {
     const uint32_t t1 = yard.simulation.Tick();
     const sim::CastSpellResult spike = yard.Cast(sim::kShatterSpike, 1, eye2, eye2 + glm::dvec3(1.0, 0.0, 0.0));
     ASSERT_EQ(spike.refusal, sim::SpellRefusal::None);
-    EXPECT_EQ(spike.flightTicks, 9);
+    EXPECT_EQ(spike.flightTicks, 3);
     EXPECT_EQ(spike.zoneTick, t1 + 24) << "the lead is longer than the flight";
     const glm::ivec3 face(96, kG + 8, 0);
     EXPECT_EQ(yard.World().GetVoxel(face), yard.Ids().stone);
-    yard.RunTo(t1 + 8);
+    yard.RunTo(t1 + 2);
     EXPECT_EQ(yard.World().GetVoxel(face), yard.Ids().stone) << "in flight";
-    yard.RunTo(t1 + 9);
+    yard.RunTo(t1 + 3);
     EXPECT_NE(yard.World().GetVoxel(face), yard.Ids().stone) << "bored or rimed on arrival";
 
     // Punch and Dash fly nothing.

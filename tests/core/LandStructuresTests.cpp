@@ -117,6 +117,12 @@ TEST(LandStructures, GoldenHash) {
         const glm::ivec3 v(int(std::floor(s.at.x / vs)), int(std::floor((s.ground + 1.0f) / vs)), int(std::floor(s.at.y / vs)));
         hash = hash * 0x100000001b3ull ^ HashOf(*w.generator, glm::ivec3(v.x >> 5, v.y >> 5, v.z >> 5));
     }
+    // The goblin dungeon's plan in the test map's cave (the planner leaves it out there: the cave lies beside the castle).
+    const LandCave& cave = w.map->cave;
+    if (cave.placed) {
+        const glm::vec2 chamber = w.land.origin + glm::vec2(cave.x[1], cave.z[1]);
+        hash = hash * 0x100000001b3ull ^ FortPlanHash(PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, chamber, 0, 1u).plan);
+    }
     std::printf("LandStructures golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
     EXPECT_EQ(hash, kLandStructuresGoldenHash);
 }
@@ -241,14 +247,14 @@ TEST(LandStructures, WaysideFillGoldenHash) {
     const uint64_t hash =
         PlansHash({LandStructureKind::RuinedHall, LandStructureKind::WoodcutterCamp, LandStructureKind::ShepherdHut, LandStructureKind::StoneRing});
     std::printf("Wayside fill golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x611d84d8d511113aull);
+    EXPECT_EQ(hash, 0x61d86a784e67807bull);
 }
 
 // The lived-in kinds (settlements.md "New kinds"): their plans are pinned.
 TEST(LandStructures, LivedInKindsGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::House, LandStructureKind::Garden, LandStructureKind::Field, LandStructureKind::Pen});
     std::printf("Lived-in kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0xc57884bf8752f927ull);
+    EXPECT_EQ(hash, 0x2cb731316aa450ebull);
 }
 
 // settlements.md "Rules for every site" 3: outside its cluster a landmark kind keeps 300 m from itself, and clusters of
@@ -268,7 +274,10 @@ TEST(LandStructures, KindsAndRolesKeep300mOutsideTheirCluster) {
             const float d = glm::length(a.at - b.at);
             if (a.cluster == b.cluster) {
                 EXPECT_EQ(a.role, b.role);
-                EXPECT_LT(d, a.role == LandRole::Village ? 240.0f : 80.0f) << LandStructureName(a.kind) << " and " << LandStructureName(b.kind) << " of one cluster";
+                // The village ring's arcs stand round the whole village: 2 of them may lie across it from each other.
+                const bool ring = a.kind == LandStructureKind::VillageWall || b.kind == LandStructureKind::VillageWall;
+                EXPECT_LT(d, a.role == LandRole::Village ? (ring ? 400.0f : 240.0f) : 80.0f)
+                    << LandStructureName(a.kind) << " and " << LandStructureName(b.kind) << " of one cluster";
                 continue;
             }
             if (a.kind == b.kind && !lived(a.kind)) EXPECT_GE(d, 300.0f) << LandStructureName(a.kind);
@@ -315,7 +324,7 @@ TEST(LandStructures, VillageKindsGoldenHash) {
         PlansHash({LandStructureKind::Longhouse, LandStructureKind::Smithy, LandStructureKind::Market, LandStructureKind::VillageGate,
                    LandStructureKind::Barn, LandStructureKind::Chapel});
     std::printf("Village kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x9707ec81c2cbaef2ull);
+    EXPECT_EQ(hash, 0x04c51ebc15ea4fa8ull);
 }
 
 // settlements.md "The town planner": the plaza stands on the spawn with nothing within 4 m of it over its paving; the village
@@ -376,4 +385,101 @@ TEST(LandStructures, EveryLivedInRoomIsFurnishedAndLit) {
                 EXPECT_GT(l.at.y, s.ground);
             }
         }
+}
+
+// land.md "The goblin dungeon ([land-7c])": its plan is pinned.
+TEST(LandStructures, GoblinDungeonGoldenHash) {
+    const uint64_t hash = PlansHash({LandStructureKind::GoblinDungeon});
+    std::printf("Goblin dungeon golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
+    EXPECT_EQ(hash, 0x5dd4873d6532506aull);
+}
+
+// In a cave the dungeon stands in the chamber, its guard room's floor on the tunnel's floor, and names the 7 room floors the
+// reach check walks to; its torches and fires light it. The planner puts it there unless its rooms would reach
+// Hollowkeep's 30 m (the test map's cave lies beside the castle).
+TEST(LandStructures, TheGoblinDungeonStandsInTheCave) {
+    const StructureWorld& w = StructureSetup();
+    const LandCave& cave = w.map->cave;
+    ASSERT_TRUE(cave.placed);
+    const glm::vec2 chamber = w.land.origin + glm::vec2(cave.x[1], cave.z[1]);
+    for (int turn = 0; turn < 4; ++turn) {
+        const LandStructureSite s = PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, chamber, turn, 9u);
+        EXPECT_NEAR(s.ground, cave.y[1] - 0.55f * cave.radius, w.land.voxelSize);
+        EXPECT_EQ(s.plan.walkTargets.size(), 7u);
+        EXPECT_EQ(s.plan.lights.size(), 14u);
+    }
+    int dungeons = 0;
+    for (const LandStructureSite& s : w.plan.sites) {
+        if (s.kind != LandStructureKind::GoblinDungeon) continue;
+        ++dungeons;
+        EXPECT_EQ(s.group, LandStructureGroup::Dungeon);
+        EXPECT_EQ(s.role, LandRole::Dungeon);
+        EXPECT_LT(glm::length(s.at - chamber), 0.1f);
+    }
+    EXPECT_LE(dungeons, 1);
+}
+
+// settlements.md "The village ring": its arcs' plans are pinned.
+TEST(LandStructures, VillageRingGoldenHash) {
+    const uint64_t hash = PlansHash({LandStructureKind::VillageWall});
+    std::printf("Village ring golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
+    EXPECT_EQ(hash, 0x1281fa96ee64568full);
+}
+
+// The ring closes the village: 8 arcs or fewer of it 70 m out or more, at least one gate or breach named for the reach
+// check, the ditch carved (air records under the ground) and no record of it within 3.5 m of a route.
+TEST(LandStructures, TheVillageRingClosesTheVillage) {
+    const StructureWorld& w = StructureSetup();
+    glm::vec2 village(0.0f);
+    for (const LandPoint& p : w.map->points)
+        if (p.kind == LandPointKind::Village) village = w.land.origin + glm::vec2(p.x, p.z);
+    int arcs = 0;
+    size_t targets = 0, carved = 0;
+    for (const LandStructureSite& s : w.plan.sites) {
+        if (s.kind != LandStructureKind::VillageWall) continue;
+        ++arcs;
+        EXPECT_EQ(s.group, LandStructureGroup::Village);
+        EXPECT_GE(glm::length(s.at - village), 69.0f);
+        targets += s.plan.walkTargets.size();
+        for (const FortRecord& r : s.plan.records) carved += r.id == 0 ? 1u : 0u;
+    }
+    EXPECT_GE(arcs, 1);
+    EXPECT_LE(arcs, 8);
+    EXPECT_GE(targets, 2u);
+    EXPECT_GT(carved, 0u) << "the ditch";
+}
+
+// The bench's arc of the ring names 3 walk targets: its gate, the ground outside it, and its breach.
+TEST(LandStructures, TheRingsArcNamesItsGateAndItsBreach) {
+    const StructureWorld& w = StructureSetup();
+    for (int turn = 0; turn < 4; ++turn) {
+        const LandStructureSite s =
+            PlanLandStructureAt(*w.map, w.land, LandStructureKind::VillageWall, w.land.origin + glm::vec2(600.0f, 400.0f), turn, 5u);
+        EXPECT_EQ(s.plan.walkTargets.size(), 3u) << "turn " << turn;
+    }
+}
+
+// settlements.md "Relief": every house carries frames round its door and windows (oak), and over a dozen plans some have
+// quoins and some ivy, so no 2 houses read the same.
+TEST(LandStructures, EveryHouseCarriesRelief) {
+    const StructureWorld& w = StructureSetup();
+    const WorldMaterials& m = w.land.materials;
+    int quoins = 0, ivy = 0;
+    for (uint32_t seed = 0; seed < 12; ++seed) {
+        const LandStructureSite s = PlanLandStructureAt(*w.map, w.land, LandStructureKind::House, w.land.origin + glm::vec2(600.0f, 400.0f), 0, seed * 7919u);
+        int wood = 0;
+        bool q = false, leaf = false;
+        for (const FortRecord& r : s.plan.records) {
+            wood += r.id == m.wood ? 1 : 0;
+            q = q || r.id == m.graniteQuoin;
+            leaf = leaf || r.id == m.leaves;
+        }
+        EXPECT_GE(wood, 9) << "seed " << seed << ": the door's and the windows' frames";
+        quoins += q ? 1 : 0;
+        ivy += leaf ? 1 : 0;
+    }
+    EXPECT_GT(quoins, 0);
+    EXPECT_LT(quoins, 12);
+    EXPECT_GT(ivy, 0);
+    EXPECT_LT(ivy, 12);
 }

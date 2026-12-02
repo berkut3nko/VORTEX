@@ -564,6 +564,7 @@ namespace vortex::net {
         }
         s.started = true;
         s.StartMagic();
+        s.StartGoblins();   // [chr-3] a land region's dungeon
 
         // The template: operations 1..k, lights as EntitySpawn, objects as server bodies.
         s.tmpl = sim::BuildRegionTemplate(*s.zone->simulation, s.region);
@@ -679,6 +680,7 @@ namespace vortex::net {
             Impl::ZoneScope scope(s, s.SpawnZone());
             s.StepFight();
         }
+        s.StepGoblins();   // [chr-3] after the fight: they see this tick's players (in the sim zone that holds the dungeon)
         const uint32_t tick = s.Tick();
         s.steppedTick = tick;
         for (Zone* z : order) {

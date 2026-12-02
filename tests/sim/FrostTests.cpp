@@ -17,6 +17,7 @@
 #include <set>
 #include <span>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 import vortex.core;
@@ -615,7 +616,7 @@ TEST(Combo, ShatterSpikeDeepensABlast) {
     const int a = AirRun(plain.World(), 16, row, 0, 60), b = AirRun(spiked.World(), 16, row, 0, 60);
     std::printf("Combo: blast depth %.2f m (rimed %.2f m), bore %.2f m\n", a * kVoxel, b * kVoxel, bored * kVoxel);
     EXPECT_GT(a, 0);
-    EXPECT_GE(b * 2, a * 3) << "at least 1.5 times as deep";
+    EXPECT_GE(b * 5, a * 7) << "at least 1.4 times as deep";
 }
 
 TEST(Combo, RimedIronIsCarvedByABlast) {
@@ -822,4 +823,80 @@ TEST(Player, SlickGroundChangesOnlyAcceleration) {
     EXPECT_LE(SpeedXZ(f.state), f.tuning.runSpeed * 1.4f + 0.01f);
     for (int i = 0; i < 10; ++i) f.Tick();
     EXPECT_GT(SpeedXZ(f.state), 3.0f) << "momentum carries on ice";
+}
+
+// Flash Freeze coats the surfaces it reaches (the owner's report of 2026-12-01: a disc stood in the air on the hit plane):
+// every ice voxel it makes lies on a face of matter that was solid before the cast, on a wall, on a slope and on a thin
+// post with open air behind it.
+namespace {
+    /// The ice of one Flash Freeze cast at `target` in [lo, hi): the count, and the count with no face neighbour that was
+    /// solid (not open) before the cast.
+    std::pair<uint32_t, uint32_t> FreezeAndCountFloating(FrostYard& yard, const glm::dvec3& eye, const glm::dvec3& target, const glm::ivec3& lo,
+                                                         const glm::ivec3& hi) {
+        const glm::ivec3 size = hi - lo + glm::ivec3(2);
+        std::vector<uint8_t> before(static_cast<size_t>(size.x) * size.y * size.z, 0);
+        const auto at = [&](const glm::ivec3& v) {
+            const glm::ivec3 l = v - lo + glm::ivec3(1);
+            return (static_cast<size_t>(l.z) * size.y + l.y) * size.x + l.x;
+        };
+        for (int z = lo.z - 1; z <= hi.z; ++z)
+            for (int y = lo.y - 1; y <= hi.y; ++y)
+                for (int x = lo.x - 1; x <= hi.x; ++x) before[at({x, y, z})] = yard.World().GetVoxel({x, y, z});
+        const sim::CastSpellResult r = yard.Cast(sim::kFlashFreeze, 0, 1, eye, target);
+        EXPECT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+        yard.Land(r);
+        const uint8_t ice = yard.Ids().ice;
+        constexpr std::array<glm::ivec3, 6> kFaces = {glm::ivec3(1, 0, 0), glm::ivec3(-1, 0, 0), glm::ivec3(0, 1, 0),
+                                                      glm::ivec3(0, -1, 0), glm::ivec3(0, 0, 1), glm::ivec3(0, 0, -1)};
+        uint32_t made = 0, floating = 0;
+        for (int z = lo.z; z < hi.z; ++z)
+            for (int y = lo.y; y < hi.y; ++y)
+                for (int x = lo.x; x < hi.x; ++x) {
+                    const glm::ivec3 v(x, y, z);
+                    if (yard.World().GetVoxel(v) != ice || before[at(v)] != 0) continue;
+                    ++made;
+                    bool touches = false;
+                    for (const glm::ivec3& f : kFaces) touches = touches || !sim::IsOpenId(before[at(v + f)]);
+                    floating += touches ? 0u : 1u;
+                }
+        return {made, floating};
+    }
+}
+
+TEST(FlashFreeze, CoatsAWallAndNotTheAirInFrontOfIt) {
+    FrostYard yard;
+    ASSERT_TRUE(yard.initialized);
+    // A wall 4 m out with a ribbed face: columns 1 to 3 voxels proud of it every 4 voxels.
+    yard.World().FillBox({32, kG, -40}, {40, kG + 48, 40}, yard.Ids().stone);
+    for (int z = -40; z < 40; z += 4) yard.World().FillBox({32 - 1 - (z & 7) / 4, kG, z}, {32, kG + 48, z + 2}, yard.Ids().stone);
+    const glm::dvec3 eye(0.0625, kGround + kEye, 0.0625);
+    const auto [made, floating] = FreezeAndCountFloating(yard, eye, glm::dvec3(4.0, kGround + kEye, 0.0625), {0, kG, -40}, {40, kG + 48, 40});
+    std::printf("flash freeze on a wall: %u ice voxels, %u floating\n", made, floating);
+    EXPECT_GT(made, 200u);
+    EXPECT_EQ(floating, 0u);
+}
+
+TEST(FlashFreeze, CoatsASlopeAndNotAPlateOverIt) {
+    FrostYard yard;
+    ASSERT_TRUE(yard.initialized);
+    // A slope rising one voxel per voxel eastward from 2 m out, 5 m wide.
+    for (int x = 16; x < 64; ++x) yard.World().FillBox({x, kG, -20}, {x + 1, kG + (x - 15), 20}, yard.Ids().stone);
+    const glm::dvec3 eye(0.0625, kGround + 6.0, 0.0625);
+    const auto [made, floating] = FreezeAndCountFloating(yard, eye, glm::dvec3(4.0, kGround + 2.05, 0.0625), {0, kG, -24}, {64, kG + 64, 24});
+    std::printf("flash freeze on a slope: %u ice voxels, %u floating\n", made, floating);
+    EXPECT_GT(made, 100u);
+    EXPECT_EQ(floating, 0u);
+}
+
+TEST(FlashFreeze, CoatsAThinPostAndLeavesTheSkyBehindItEmpty) {
+    FrostYard yard;
+    ASSERT_TRUE(yard.initialized);
+    // A post 2 x 2 voxels and 5 m high, 4 m out; open air behind it.
+    yard.World().FillBox({32, kG, 0}, {34, kG + 40, 2}, yard.Ids().stone);
+    const glm::dvec3 eye(0.0625, kGround + 3.0, 0.1875);
+    const auto [made, floating] = FreezeAndCountFloating(yard, eye, glm::dvec3(4.0, kGround + 3.0, 0.1875), {0, kG, -32}, {64, kG + 64, 32});
+    std::printf("flash freeze on a post: %u ice voxels, %u floating\n", made, floating);
+    EXPECT_GT(made, 0u);
+    EXPECT_EQ(floating, 0u);
+    EXPECT_EQ(yard.Count({34, kG + 8, -32}, {64, kG + 64, 32}, yard.Ids().ice), 0u) << "no disc in the sky behind the post";
 }

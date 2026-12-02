@@ -5,10 +5,12 @@ module;
 
 #include <cstdint>
 #include <span>
+#include <vector>
 
 export module vortex.graphics:frame;
 
 import vortex.core;
+import vortex.math;
 import vortex.voxel;
 import vortex.fx;
 
@@ -122,6 +124,21 @@ export namespace vortex::graphics {
         bool effect = false;                     ///< Unshadowed effect light: composite pass only ([wp-8]).
         glm::dvec3 clipMin{0.0}, clipMax{0.0};   ///< effect only: world box the light reaches
     };
+
+    /// @brief At most this many shadowed point lights reach the lighting pass in one frame (RenderSettings::maxLights).
+    inline constexpr uint32_t kMaxShadowedLights = 32;
+
+    /**
+     * @brief Picks the shadowed point lights that the lighting pass loops over (lighting.frag "Point lights").
+     * @details Effect lights are left out. A light whose sphere (its radius plus 0.5 m and 1 % of its distance from
+     * the camera, for the TAA jitter) lies outside one plane of `frustum` lights no pixel on screen and is left out.
+     * Of the rest, the `maxLights` lights nearest to the camera (distance to the sphere, ties by index) stay. `out`
+     * gets their indices into `lights` in increasing order. `frustum` is relative to `origin` (the render origin),
+     * as the renderer builds it. Deterministic; no allocation once `out` and `scratch` have grown.
+     */
+    void SelectShadowedLights(std::span<const PointLight> lights, const glm::dvec3& origin, const glm::dvec3& camera,
+                              const math::Frustum& frustum, uint32_t maxLights, std::vector<uint32_t>& out,
+                              std::vector<float>& scratch);
 
     /// @brief One chunk of a dynamic voxel object to draw this frame.
     struct InstanceDesc {

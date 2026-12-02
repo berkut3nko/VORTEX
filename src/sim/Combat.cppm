@@ -19,8 +19,8 @@ import :rules;
 // docs/design/fight.md "Rules": health, damage, charges, teams and the round; server-only results. [wp-7]
 export namespace vortex::sim {
     /// @brief Why a player lost health (fight.md "Damage"). Wire format (KillNotice).
-    enum class DamageCause : uint8_t { None = 0, Blast = 1, Fall = 2, Lava = 3, Void = 4, Crush = 5 };
-    inline constexpr uint8_t kMaxDamageCause = 5;
+    enum class DamageCause : uint8_t { None = 0, Blast = 1, Fall = 2, Lava = 3, Void = 4, Crush = 5, Goblin = 6 };
+    inline constexpr uint8_t kMaxDamageCause = 6;
     /// @brief A session's game (session key `mode`). Wire format (Welcome, RoundUpdate).
     /// Siege (fight.md "Siege"): team 1 defends Hollowkeep's sanctum, team 2 attacks it.
     enum class GameMode : uint8_t { Sandbox = 0, Deathmatch = 1, Felling = 2, Siege = 3 };
@@ -36,7 +36,7 @@ export namespace vortex::sim {
     struct FightRules {
         GameMode mode = GameMode::Sandbox;             ///< [mode]
         int16_t maxHealth = 100;
-        BlastDamageRule blast{60, 1200};               ///< centre damage, zero at mm
+        BlastDamageRule blast{42, 1200};               ///< centre damage, zero at mm (60 before the regulation of 2026-12-01)
         uint16_t respawnTicks = 180;                   ///< [respawn_ticks]
         uint16_t protectTicks = 120;
         uint8_t maxCharges = 3;                        ///< [max_charges]; 0 = unlimited (sandbox)
@@ -51,8 +51,12 @@ export namespace vortex::sim {
         uint16_t creditTicks = 300;                    ///< environment deaths credit the last enemy attacker this recent
         uint8_t minPlayers = 2;                        ///< [min_players]
         bool endSession = true;                        ///< [end_session]
-        uint16_t fallSafeCmS = 886;
+        /// [pve] [chr-3] A sandbox where goblins hurt players: health, death and a respawn at the spawn; players never
+        /// hurt players (characters.md "Decision" 6). Server only: no wire value.
+        bool pve = false;
+        uint16_t fallSafeCmS = 1253;                   ///< an 8 m fall (sqrt(2 g 8) = 12.53 m/s); 886 (4 m) before 2026-12-01
         uint16_t fallPerMetrePerSecond = 11;
+        int16_t fallMaxDamage = 25;                    ///< no fall takes more
         int16_t lavaDamage = 20;
         uint16_t lavaEveryTicks = 15;
         std::array<glm::vec2, 2> teamSpawns{};         ///< [team_spawn_1], [team_spawn_2] metres x / z
@@ -95,7 +99,8 @@ export namespace vortex::sim {
     /// @brief Decision 9: a blast at `centreQ` (1/16 voxel) against a player with feet at `feet`.
     int16_t BlastDamageAt(const BlastDamageRule& rule, const glm::ivec3& centreQ, float voxelSize, const glm::vec3& feet,
                           const PlayerTuning& tuning);
-    /// @brief Fall damage for the vertical speed (m/s, negative down) before a landing; 0 under fallSafeCmS.
+    /// @brief Fall damage for the vertical speed (m/s, negative down) before a landing; 0 under fallSafeCmS, at most
+    /// fallMaxDamage.
     int16_t FallDamage(const FightRules& rules, float velocityBeforeY);
     /// @brief Takes `event.amount` from `target` (team rules, protection, credit; decision 10). `source` may be null.
     DamageResult ApplyDamage(FighterState& target, uint8_t targetPlayer, FighterState* source, const DamageEvent& event,

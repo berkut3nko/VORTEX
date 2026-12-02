@@ -160,6 +160,8 @@ namespace vortex::net {
                 ok = Bool(value, config.mechanisms);
             } else if (key == "port") {
                 ok = Number(value, config.port);
+            } else if (key == "pve") {
+                ok = Bool(value, fight.pve);
             } else if (key == "mode") {
                 if (value == "sandbox") fight.mode = sim::GameMode::Sandbox;
                 else if (value == "deathmatch") fight.mode = sim::GameMode::Deathmatch;
@@ -247,6 +249,7 @@ namespace vortex::net {
         // inside the play bounds; a sandbox session is the sandbox's rules whatever the other keys say.
         if (fight.mode == sim::GameMode::Sandbox) {
             config.fight = sim::SandboxRules();
+            config.fight.pve = fight.pve;   // [chr-3] goblins may hurt players in a sandbox
         } else {
             const sim::RegionDesc& r = config.region;
             const float chunk = static_cast<float>(voxel::kChunkSize) * r.terrain.voxelSize;
@@ -360,6 +363,7 @@ namespace vortex::net {
         s += std::format("port = {}\n", c.port);
         // [wp-7] The fight keys, for a fight mode only (a sandbox session is SandboxRules()).
         const sim::FightRules& f = c.fight;
+        if (f.pve) s += "pve = 1\n";
         if (f.Active()) {
             s += std::format("mode = {}\n", sim::ToString(f.mode));
             for (size_t i = 0; i < 2; ++i) s += std::format("team_spawn_{} = {} {}\n", i + 1, f.teamSpawns[i].x, f.teamSpawns[i].y);

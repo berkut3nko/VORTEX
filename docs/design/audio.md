@@ -146,7 +146,8 @@ distance on (S 2 / 25 m, M 3 / 60 m, L 5 / 150 m, XL 10 / 300 m). The mixer comp
 thread for streams). A one-shot variant is decoded into memory on its first play and kept (a prototype `ma_sound`); a
 voice is a copy of it (a copy of a variant still loading starts once its data is there). A loop streams from its
 file. With a device, `Engine::Initialize` starts decoding the sounds of every fight on miniaudio's job thread
-(`AudioSystem::Preload`: steps, blasts, casts, breaks, impacts, patter, rubble, jump, landings, the menu; about 18 MB
+(`AudioSystem::Preload`: steps, blasts, casts, breaks, impacts, patter, rubble, jump, landings, the menu, the casters' voice
+lines; about 18 MB
 of 16-bit PCM), so their first play never decodes on the main thread. Every other one-shot decodes on its first play,
 on the main thread (2.5-4.6 ms in the gate runs, once 29.5 ms; measured offline). Offline, `AudioSystem::Update` pulls the frames a device would have pulled
 (`ma_engine_read_pcm_frames`) and times it: the `Audio:` exit line reports the mixing cost.
@@ -171,6 +172,7 @@ Sounds play where pictures are made. `vortex.sim` calls nothing.
 | A body is picked up | `SoundEffects::Watch` (a new `scene::Held`) | `sfx.obj.pickup` (a client's predicted pick-up that the server refuses still sounded: `[audio-2]`) |
 | The own player steps | the game (`GameAudio::PlayerStep`, after `sim::StepPlayer`) | `sfx.foot.<material>` at a person's cadence: `clamp(1.6 + 0.23 x speed, 1.8, 3.2)` steps a second, so one step per 1.5 m at the 3.8 m/s walk and per 2.2 m at the 7 m/s run (running: +2 dB, +0.5 semitone); `sfx.player.jump`; landing `land.soft` from 3 m/s, `land.hard` from 9 m/s |
 | The own cast | the game | `sfx.cast.blast`; `sfx.blast.miss` into the sky |
+| A spell goes out | the game (`GameAudio::Voice`: offline every cast the spell scripts run, in a session every `CastFx`) | the caster's call `sfx.voice.<spell>` (one per spell, decided 2026-12-01: the spell's name or a 1-3 word call, made with the owner's local Qwen3-TTS 1.7B, `tools/audio/make_voice_lines.py`): 2D for the own cast, placed at the caster's eye (class M) for another player's; priority 2 |
 | The use key | the game | a refusal `ui.use.refused`, a locked door `sfx.mech.door.locked`; a throw `sfx.obj.throw`; a hold lost `ui.hold.dropped` |
 | The menus | the game | `ui.menu.open/close/move/select/back/value` |
 

@@ -108,6 +108,7 @@ export namespace vortex::sim {
         uint16_t frontCount = 0;           ///< the lowest popped cells: the pool
         uint16_t flowVisitCap = 0;
         uint16_t fillCap = 0;              ///< voxels a Flow fill (slag, the rune's ice) takes at most, lowest key first
+        bool levelFill = false;            ///< Molten Pour: a hole fills level with the ground round it (magic.md "Metal builds")
         uint8_t setDelayTicks = 0;         ///< Molten Pour: the slag sets into knit this long after it lands
         uint16_t splashRadiusQ = 0;        ///< Molten Pour: enemies within this of the landing take splashDamage
         uint16_t splashDamage = 0;
@@ -117,6 +118,11 @@ export namespace vortex::sim {
         uint8_t ledgeOut = 0;              ///< voxels out of the column
         uint8_t ledgeThick = 0;            ///< voxels
         uint8_t bandVoxels = 0;            ///< voxels of height per band (band k: [k, k + 1) of them over the seed)
+        // Rising Spire's firing post (magic.md "Rising Spire, revised"): a platform of postRadius voxels round the top and a
+        // parapet postWall voxels high on its rim, open toward the caster; wallStairs: a tap at a wall raises stairs to its top.
+        uint8_t postRadius = 0;
+        uint8_t postWall = 0;
+        bool wallStairs = false;
         // Rising Spire's Rise gesture: stairs or a bridge (magic.md "Casting: mana, gestures and projectiles")
         bool drawsRise = false;
         uint8_t stepRise = 0, stepRun = 0, stepWidth = 0;    ///< voxels
@@ -211,7 +217,7 @@ export namespace vortex::sim {
         uint16_t metreQ = 128;
         // Mana (server only; 1/60 mana units) and the gap between spells.
         uint16_t manaPool = 6000;
-        uint16_t manaPerTick = 10;
+        uint16_t manaPerTick = 15;
         uint16_t spellGapTicks = 12;
         uint16_t drawBaseMana = 600;       ///< a drawn shape: this plus drawManaPerMetre per metre of its length
         uint16_t drawManaPerMetre = 300;

@@ -179,6 +179,7 @@ namespace vortex::net {
             uint32_t zoneId = 0, targetZone = 0, moveAsked = 0;
             bool joined = false;
             bool closing = false;         ///< refused: disconnect once the refusal is delivered
+            bool goblinsSent = false;     ///< [chr-3] its last GoblinStates held goblins
             uint8_t slot = 0;
             uint32_t sentUpTo = 0;        ///< last opSeq handed to the transport for it
             uint32_t connectTick = 0;     ///< Hello timeout
@@ -802,6 +803,29 @@ namespace vortex::net {
         uint8_t RemoteFightOf(uint8_t slot) const;
         void BuildFellingTowers();
         void CheckCrowns();
+        // --- the goblins ([chr-3], docs/design/characters.md "Goblins"; ServerGoblins.cpp) -----------------
+        // StepGoblins runs after StepFight: the goblins see the players of this tick, their swings go through DealDamage
+        // (DamageCause::Goblin), and every 6th tick the clients near them get a GoblinStates. A blast's or a spell's
+        // damage to a goblin goes through DealDamage too (DamageEvent::goblin).
+        sim::GoblinSet goblins;
+        sim::GoblinRules goblinRules;
+        bool goblinsOn = false;
+        std::array<uint32_t, 256> pveHurtTick{};             // [pve] the last tick a goblin hurt the slot (the regeneration waits)
+        double goblinStepSeconds = 0.0, goblinStepMax = 0.0;
+        uint64_t goblinSteps = 0;
+        /// Health, death and respawn are on: a fight, or a sandbox with `pve`.
+        bool Lives() const { return Fighting() || Rules().pve; }
+        void StartGoblins();
+        void StepGoblins();
+        /// [world-2b2] The sim zone that steps the goblins: of the zones whose window holds the dungeon's middle with the
+        /// flood margin, the one with most players (then the lower id); nullptr when no zone holds it (they wait).
+        Zone* GoblinZone() const;
+        void SendGoblins();
+        void GoblinBlast(const sim::ActionRequest& request, const voxel::SphereQ& sphere);
+        void GoblinSpell(const glm::ivec3& hitQ, uint8_t player);
+        void DealGoblinDamage(const sim::DamageEvent& event);
+        void StepPveLives();                                 // [pve] respawns and the slow regeneration
+        void PveRespawn(uint8_t slot);
 
         // --- mechanisms and holding ([mech-1], docs/design/mechanisms.md; ServerMechanisms.cpp) ---------------------
         // Order per tick: StepPlayers (PoseMechanisms and PushOutOfMechanisms before each StepPlayer; after it the

@@ -248,8 +248,10 @@ export namespace vortex {
         /// @brief The presentation half of a blast in this engine's simulation: sim::PresentBlast
         /// (debris particles, rubble for Detach operations and object fragments, particles for
         /// the crumbs of a ClearMask, the explosion and a flash) and its sounds (SoundEffects::Blast).
-        /// Simulates nothing else.
+        /// Simulates nothing else. A bore (a first CarveCapsule operation, no sphere) also flashes and sounds as a blast of
+        /// kBoreCueRadius at its entry.
         void PresentBlast(const sim::BlastResult& blast);
+        static constexpr float kBoreCueRadius = 1.0f;
 
         /// @brief Shows an outcome of the rules seam: PresentBlast for each of its blasts, in order ([wp-6]).
         void PresentOutcome(const sim::ActionOutcome& outcome);

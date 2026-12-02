@@ -1,0 +1,584 @@
+# Castle siege: Hollowkeep v2, its siege event, routes and a siege simulation
+
+[[../../../00 Docs Map|Docs map]] · [[../README|engine docs index]] · [[../ROADMAP|roadmap]] · [[fortress|fortress]] · [[fight|fight]] · [[event-areas|event areas]] · [[mechanisms|mechanisms]] · [[magic|magic]] · [[land|land]]
+
+| | |
+|---|---|
+| Status | Designed (2026-12-01). Nothing built or measured for it. |
+| Decided | The owner, 2026-12-01: "castle redesign required cause medival castles always designed to tighten siedge process and infastructure looks almost as maze, with tunnel or secret route for escape, research Trosky castle as example, simultaneously plan event in this castle, first player group go inside, closes gates and start defending, design siedge simulation, routes for attakers and defenders"; and the same day: "fill castle with a lot of interactions, gates, doors, crates, ropes, weak spots on walls". Us, 2026-12-01 (the owner may veto): "Decision" items 1-16 and the answers in "Open questions". |
+| Next | `[castle-1]` (the twin-crag site) after the current ROADMAP "Next" items; the order is in "Stages". |
+| Open | "Open questions" 1-10, each with the answer we took. |
+| History | - |
+| Marks | (e) is an estimate; a stage replaces it with a measurement. 1 voxel = 0.125 m. Heights are metres over the outer ward's floor. Code read at engine `bc40b94` (protocol 20, `sim::kPlayerRuleRevision` 6). |
+
+Related: [fortress.md](fortress.md) (wall anatomy, materials, the stamper), [fight.md](fight.md) "Siege" (the
+sanctum hold), [event-areas.md](event-areas.md) (areas, lifecycle, reset), [mechanisms.md](mechanisms.md) (doors,
+gates, ropes, the siege kit), [magic.md](magic.md) (route spells, mana, "Regulation"), [land.md](land.md) "Structure
+bench", [open-world.md](open-world.md) (parties), the game's
+[roadmap-and-launch.md](../../../docs/product/roadmap-and-launch.md) section 3 (the castle event's loop).
+
+This design replaces the layout of fortress.md "Siege and route-building blueprint" (one bailey, a straight gate) with
+a maze of wards on two rock crags. Fortress.md stays the reference for the wall anatomy, the towers, the roofs, the
+material matrix and the stamper. Fight.md "Siege" stays the base of the event rules; this design adds the claim, the
+muster, sides from parties and the respawn rules.
+
+## Research: Trosky and what medieval sieges teach
+
+Trosky (Bohemian Paradise, Czech Republic) is the model of the site, not of the buildings. The facts we use:
+
+| Fact | Source |
+|---|---|
+| The castle stands on 2 basalt volcanic plugs. Baba, the lower one, is 47 m high and Panna, the higher one, 57 m (measured from the first courtyard). A tower stands on each. | [en.wikipedia: Trosky Castle](https://en.wikipedia.org/wiki/Trosky_Castle), [cs.wikipedia: Trosky (hrad)](https://cs.wikipedia.org/wiki/Trosky_(hrad)) |
+| A walled core runs on the saddle between the 2 rocks. It holds 2 palaces; its walls are 1.5-2 m thick and up to about 15 m high. | [cs.wikipedia: Trosky (hrad)](https://cs.wikipedia.org/wiki/Trosky_(hrad)) |
+| A fortified outer bailey runs along the north side of the core. | [cs.wikipedia: Trosky (hrad)](https://cs.wikipedia.org/wiki/Trosky_(hrad)) |
+| The approach is a long path (about 500 m today) through 2 gates into 2 courtyards in turn. English Wikipedia says 3 rings of walls with no source; the official site describes the bailey and the core only. | [hrad-trosky.cz: areál hradu](https://www.hrad-trosky.cz/cs/o-hradu/areal-hradu), [en.wikipedia](https://en.wikipedia.org/wiki/Trosky_Castle) |
+| The towers are reached only from the core, by narrow stairs; Panna's medieval access is not known. | [hrad-trosky.cz](https://www.hrad-trosky.cz/cs/o-hradu/areal-hradu) |
+| Water: sources do not agree. One report names a 30 m well in the first courtyard and rock-cut cisterns; another says no trace of a well was found. | [tn.nova.cz](https://tn.nova.cz/zpravodajstvi/clanek/100779-tajemna-mista-1-trosky), [kudyznudy.cz](https://www.kudyznudy.cz/aktivity/hrad-trosky-symbol-ceskeho-raje) |
+| A legend tells of a passage through rock fissures to a cave about 500 m east; no entrance from the castle was ever found. | [kudyznudy.cz](https://www.kudyznudy.cz/aktivity/hrad-trosky-symbol-ceskeho-raje) |
+| Built about 1380-1390 by Čeněk of Vartenberk. The Hussites failed to take it in 1424 and 1428; a land army failed in 1438-1444; it fell in 1469, changed hands in the Thirty Years' War and burned in 1648. | [cs.wikipedia](https://cs.wikipedia.org/wiki/Trosky_(hrad)), [hrad-trosky.cz: historie](https://www.hrad-trosky.cz/cs/o-hradu/historie) |
+
+General principles and the rule we take from each:
+
+| Principle | Source | Our rule |
+|---|---|---|
+| A barbican is an outwork before the gate, joined to the walls by a walled neck | [Barbican](https://en.wikipedia.org/wiki/Barbican) | The barbican court is a killing pen before the main gate |
+| 2 portcullises can trap attackers in the passage between them, under slits | [Portcullis](https://en.wikipedia.org/wiki/Portcullis) | The gatehouse has an outer and an inner portcullis |
+| Murder holes in the passage vault: rocks, hot sand or water dropped on attackers | [Murder hole](https://en.wikipedia.org/wiki/Murder_hole) | Holes over both gate passages, with cauldrons and stone baskets |
+| A bent entrance slows a rush and makes a killing zone | [Bent entrance](https://en.wikipedia.org/wiki/Bent_entrance) | 2 bends before the outer ward, 1 dog-leg before the core |
+| Concentric castles: the inner wall stands higher and covers the outer one | [Concentric castle](https://en.wikipedia.org/wiki/Concentric_castle) | The core stands 4 m higher than the outer ward; the crags higher still |
+| The keep is the refuge of last resort, entered at the first floor | [Keep](https://en.wikipedia.org/wiki/Keep) | The keep stands on the high crag; its door is reached by a timber stair that can fall |
+| Posterns and sally ports let defenders strike out | [Sally port](https://en.wikipedia.org/wiki/Sally_port) | A postern in the east curtain |
+| Escape tunnels are mostly legend, but real ones exist (Pevensey) | [Ley tunnel](https://en.wikipedia.org/wiki/Ley_tunnel) | 1 secret stair tunnel from the keep's undercroft, the only one |
+| Water decides a long siege (Exeter, 1136); wells were cut very deep | [Rougemont Castle](https://en.wikipedia.org/wiki/Rougemont_Castle), [Castle well](https://en.wikipedia.org/wiki/Castle_well) | A rock-cut well in the core, a cistern in the keep: both are play objects |
+| Mining: at Rochester (1215) miners burned the props under the keep's corner and it fell | [Rochester Castle](https://en.wikipedia.org/wiki/Rochester_Castle) | A shored wall bay over a soft rock band: cut the props, the bay falls |
+| At Dover (1216) a mine brought down a gate tower; the defenders closed the gap with timber | [Kent HER: Dover](https://heritage.kent.gov.uk/Designation/DKE19127) | Defenders close breaches with props and metal walls |
+| Approach along the wall with the unshielded right side toward it | weak: [a hobby blog](https://templarmilitaris.blogspot.com/2012/01/fighting-positions.html); the shield-on-the-left fact: [Shield wall](https://en.wikipedia.org/wiki/Shield_wall) | The road runs with the wall on the attackers' right on its 2 long legs. Kept as a layout rule, not as a claim of history |
+| Clockwise spiral stairs "for the defender's sword arm" is a myth | [IFLScience](https://www.iflscience.com/why-do-medieval-staircases-usually-go-clockwise-we-promise-its-not-what-you-think-77070) | No rule on stair direction |
+
+Hollowkeep v2 is our own fictional castle. Its crags are the Anvil (high, the keep) and the Horn (low, a tower).
+
+## Decision
+
+1. **A new layout on the same machinery.** Hollowkeep v2 stays stamped generator output (fortress.md Decision 1):
+   `voxel::PlanFort` makes integer records, `voxel::StampFort` writes them per chunk, and `sim::HollowkeepTemplate`
+   keeps mechanisms, props and lights. The plan's golden hash (`kFortGoldenHash`) changes; the wire does not.
+2. **A twin-crag site.** The planner stamps 2 basalt crags and rock-cut scarps on the site the bake chose. The bake
+   does not need to find twin plugs, so every map keeps a castle.
+3. **A ring road with the wall on the right.** The only foot path to the gate runs about 200 m round the hill under
+   the walls, with the castle on the attackers' right on its 2 long legs. Every other way in costs mana or blasts.
+4. **4 wards, each holdable alone:** the barbican, the outer ward, the core (the Saddle) and the keep. Each has its
+   own gate and walls, and each falls only by its own route.
+5. **The sanctum stays the keep's ground-floor room** (fight.md "Siege"), now on the Anvil crag, 12 m over the outer
+   ward. 2 ways reach it on foot (the timber stair, the rock stair), and 1 secret way from below (the tunnel).
+6. **The first side to throw the Great Winch claims the castle** and defends it; every later side attacks
+   ("The event").
+7. **6 attacker routes** with designed costs and counters; no route is free ("Routes").
+8. **Interior lines for defenders:** wall walks, a timber walkway from the Horn tower and a fall-back path give
+   defenders 5-12 s to every defence point ("Defender routes").
+9. **Interactions are placed by the plan**, counted per ward and kept under the caps of CLAUDE.md "Replicated
+   bodies": at most 48 mechanisms, 48 props, 24 ropes ("Interactions").
+10. **Clients know the plan.** Each side makes the plan from its own bake, so a client knows where the bell, the
+    wards, the mine zones and the defence points are without a byte on the wire.
+11. **Uneven fights scale by integers:** attacker tickets and respawn delays follow the side sizes ("Uneven fights").
+12. **A headless siege simulation** tunes the layout: route bots and defender bots on `vortex_server`, a structure
+    bench check that every route opens and that the closed castle seals ("Siege simulation").
+13. **The planner writes the routes as data** (`FortPlan` siege routes, defence points, ward boxes). They are not
+    in `FortPlanHash`: they change no voxel. A layout change moves the routes with it.
+14. **New materials: `basalt` and `tuff`** (appended ids; `voxel::MaterialTableHash` and `buildHash` change).
+15. **Reset by the area server's rebuild** (event-areas.md decision 8) when `[area-2]` exists; until then a castle
+    session ends after its round, as today. The settle of roadmap-and-launch.md 3.5 comes later.
+16. **One protocol bump,** in `[castle-6]` (the event's phase, end and tickets). Bars, cauldrons and the bell are
+    Lever-kind mechanisms that the server and the client recognise by their place in the plan, so `[castle-5]` adds
+    no wire value. Every other stage changes only `buildHash` or nothing.
+
+## Castle layout v2
+
+### Plan (top view)
+
+1 column = 2 m along x (east), 1 row = 4 m along z (south). The left edge is x = -12 m. The planner turns this
+frame so that the road's last leg comes from the site's gate direction, as fortress.md's sectors do today.
+
+```
+           x = -12 m                                                            x = 130 m
+  -8 m |,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,|
+  -4 m |////////////////////////////////////////////////////////////////////,,,|
+   0 m |,,~~~~###h####O#######O###m######O######f####O##########O#g###O,,,,,,,,|
+   4 m |,,~~~~#......2................................................#,,,,,,,,|
+   8 m |,,~~~~#...#..2O...............................................#,,,,,,,,|
+  12 m |,==---1...#..#................................................r,,,,,,,,|
+  16 m |,=~~~~#...#..#................................................#,,,,,,,,|
+  20 m |,=~~~~########................................................O,,,,,,,,|
+  24 m |,=,,,,,,,,,,,#.......>>>>>>>>>>>>>>>>>>>>>>>>>>>>>3...........P,,,,,,,,|
+  28 m |,=,,,,,,,,,,^^^^^^^^^#############################^^^^^^^^^^^^#,,,,,/,,|
+  32 m |,=,,,,,,,,,,^^^^^^^^^#............................^^KKKKKKKK^^#,,,,,/,,|
+  36 m |,=,,,,,,,,,,^^^HHHH^^#.............LLLLLL.b.......^^KKKKKKKK^^#,,,,,/,,|
+  40 m |,=,,,,,,,,,,^^^HHHH^^#.........w...LLLLLL.........^^KKKsKKKK^^,,,,,,/,,|
+  44 m |,=,,,,,,,,,,^^^^^^^^^#............................^^KKKKKKKK^^,,,,,,/,,|
+  48 m |,=,,,,,,,,,,^^^^^^^^^###############l#############^^^^^^^^:^^^,,,,,,/,,|
+  52 m |,=,,,,,,,,,,,,,,,,,,,^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^:^,,,,,,/,,|
+  56 m |,=,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,:,,,,,/,,|
+  60 m |,=,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,:,,,/,,|
+  64 m |,======================================================================|
+  68 m |,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,X,,,,,|
+  72 m |,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A,,|
+```
+
+| Mark | Meaning |
+|---|---|
+| `,` | ground outside the walls (the hill's slopes) |
+| `/` | a rock-cut scarp, 5-6 m of basalt at 70 degrees: no foot path, a spell climbs it |
+| `~` | the rock-cut ditch, 5 m deep |
+| `=` | the ring road (4 m wide); `-` the drawbridge |
+| `#` | a wall (curtain 2.5 m, ward walls 2 m) |
+| `O` | a flank or gate tower; `H` the Horn tower; `K` the keep |
+| `^` | crag rock (basalt) and the cliffs under the core's south wall |
+| `.` | a ward's floor; `>` the walled ramp from the outer ward up to the core's gate (rising east) |
+| `1`, `2`, `3` | the outer gate (G1), the gatehouse (G2), the inner gate (G3) |
+| `P` | the postern; `X` the tunnel's outer mouth in the cleft; `:` the tunnel's line under the rock |
+| `s` | the sanctum; `L` the hall; `b` the bell; `w` the well |
+| `h`, `m`, `f`, `g`, `r`, `l` | weak spots: hoardings, the mine bay, the filled-in old gate, the drain grate, the repair patch, the latrine chute ("Weak spots") |
+| `A` | the attackers' camp (their spawn ring) at the road's foot |
+
+The walk: from the camp `A` the road runs west 138 m under the core's cliffs and the keep's crag (the castle on the
+right), turns north at the west end and climbs 52 m under the Horn crag and the barbican (the castle on the right
+again), then turns east over the drawbridge into G1. Inside, the way bends north round the spur wall, then east
+through G2 into the outer ward, east up the ramp along the core's wall (the wall on the right), and through the
+dog-leg G3 into the core. The keep's door is 8 m over the core's floor.
+
+### Heights and sections
+
+| Place | Floor (m) | Wall walk or top (m) | Note |
+|---|---|---|---|
+| The road at the camp | -22 | - | rises 1 in 10 to the drawbridge |
+| Ditch floor / drawbridge deck | -6 / -1 | - | the ditch is cut in the hill's rock |
+| North slope at the scarp's foot | -6 | - | the mine's way in (`tuff` band from -7 to -2) |
+| Barbican court | -1 | 7.8 | its walls stand 8.8 m over its floor |
+| Outer ward | 0 | 8.8 | fortress.md's walk rule |
+| The core (Saddle) | +4 | 12.8 | 4 m over the outer ward: its wall covers the outer ward |
+| Horn crag top / Horn tower top | +10 / +24 | - | the tower is 7 m across, 14 m high |
+| Anvil crag top (sanctum floor) | +12 | - | the keep is 16 m square, 22 m high, top at +34 |
+| Keep undercroft and cistern | +6 to +11 | - | cut in the crag under the sanctum |
+| Well (in the core) | +4 | shaft to -24 | 28 m, 1.5 m across, water in its last 2 m |
+| Tunnel mouth in the cleft (`X`) | -20 | - | the tunnel climbs 26 m to the undercroft |
+
+### Room list
+
+| Room | Ward | Size (m) | Materials (fortress.md matrix) | Function |
+|---|---|---|---|---|
+| Ring road | outside | 4 wide, about 200 long | terrain, a gravel bed | the only foot path in |
+| Ditch and drawbridge | barbican | ditch 6 wide, 5 deep; bridge 4 x 6 | basalt cut; bridge planks on wood beams | G1's first obstacle |
+| Barbican court | barbican | 12 x 18 inside; the spur wall 2 x 10 | granite batter, ashlar faces, rubble core | the bent killing pen |
+| Outer gate G1 | barbican | passage 4 x 4, 4 high | granite piers, oak_iron leaves | a barred double door |
+| Gatehouse G2 | barbican / outer | 10 x 8, passage 4 wide, 4.5 high; guardroom 10 x 6 over it | as fortress.md "The chokepoint" | 2 portcullises, 5 murder holes, the Great Winch |
+| Outer ward | outer | 94 x 22 | lean-tos as fortress.md "The bailey as built" | supplies, the crane, the scaffold |
+| Flank towers T1-T6 | outer | D-shaped, 7 x 7, 14 high | granite batter, ashlar shell, plank floors | cover the north and east curtain; 22-26 m apart |
+| Walled ramp | outer | 3 wide, 54 long, rising 4 m | ashlar, a parapet 1.2 m on the north side | the way to G3, overlooked from the core's wall |
+| Inner gate G3 | core | a gate tower 8 x 8; dog-leg passage 3 wide | granite piers, ashlar, oak_iron door, 1 portcullis | the turn under the keep's crag |
+| The core (Saddle) | core | 56 x 16 | ashlar walls 2 m, granite batters on the cliff | the hall, the chapel, the well, the bell |
+| Hall and chapel | core | hall 12 x 8, 2 storeys; chapel 6 x 5 | ashlar, plank floors, slate roofs | the defenders' spawn (D1) |
+| Horn tower | core | 7 x 7 on the Horn crag; 4 storeys | granite to +13, ashlar above | covers the road's west leg and the barbican |
+| Horn walkway | core / outer | 1.5 wide, 10 long, on 2 struts | planks on wood beams (a set piece) | the defenders' short way to the barbican's walk |
+| Keep | keep | 16 x 16, 22 high; shell 3 m low, 2 m high | granite to 8 m, ashlar above, bedrock keel | the last stand |
+| Sanctum | keep | 9.5 x 9.5, 4.5 high (fight.md "Siege") | granite shell, bedrock floor | the objective |
+| Keep upper hall | keep | 10 x 10, its floor 5 m over the sanctum | planks on joists | the defenders' fall-back spawn (D2) |
+| Timber keep stair | core / keep | 1.5 wide, 3 flights, 8 m up the crag | wood posts, planks | the main way up (fortress.md N5) |
+| Rock stair | core / keep | 1 wide, about 24 m along the crag's north face | basalt steps cut in the rock | the second way up; never falls |
+| Undercroft and cistern | keep | 6 x 4 and 4 x 3, cut in the crag | basalt, an ashlar vault | the tunnel's inner end |
+| Secret tunnel | outside / keep | 1 wide, 2 high, about 60 long, 2 switchbacks | basalt cut, tuff where it leaves the crag | escape, and the attackers' long shot |
+| Postern | outer | door 1 x 2 in the east curtain under T6 | oak_iron sally door | the defenders' sally |
+
+### Towers that cover each other
+
+Every stretch of the north and east curtain lies within 30 m of 2 towers' slits (T1-T6, the gate towers and the
+Horn tower), and every gate lies within 20 m of 2 towers. The core's south wall and both crags cover the road's south
+leg from 6-12 m above it. The keep's top covers the core, the ramp and G3. The planner checks the 30 m rule per wall
+bay (a plan check, like fortress.md's proportion checks).
+
+### What the stamper must learn
+
+| New record or rule | What it stamps | Stage |
+|---|---|---|
+| `FortShape::Crag` | a basalt plug from an integer outline (8-12 corners from the site's hash), a 70-degree face, joints as deco ids | `[castle-1]` |
+| `FortShape::Scarp` | the rock-cut face along a wall run: the ground cut to a 70-degree basalt face, 5-6 m high | `[castle-1]` |
+| `FortShape::Road` | the ring road as a cut-and-fill bed on the slope (1 in 10), with a low basalt kerb on the downhill side | `[castle-1]` |
+| Ward walls on their own polygons | the core's walls and the barbican's walls as Wall runs, each with its walk height (fortress.md `FortWalk`) | `[castle-1]` |
+| A bent passage | a passage (Vault) that turns 90 degrees inside a gate tower (G3) | `[castle-2]` |
+| 2 portcullis slots in one passage | 2 grooves 6 m apart, 5 murder holes between them | `[castle-2]` |
+| Stairs cut in rock | a straight stair (the scaffold's flight rule) cut into a Crag record | `[castle-2]` |
+| A shored bay | a 3 m wall bay whose foundation stands on 2 wood props in a cellar over the `tuff` band | `[castle-3]` |
+| A filled-in gate | a brick infill in a granite arch, the old passage behind it as air | `[castle-3]` |
+| The latrine chute | a 1 x 1 m shaft through the core's south wall, from a plank seat to the cliff | `[castle-3]` |
+| The well shaft | a 1.5 m round shaft, 28 m down, water voxels at its foot | `[castle-3]` |
+| The stair tunnel | the culvert's Tunnel record with steps (0.25 m rise), and a tuff plug at its mouth | `[castle-3]` |
+
+### Materials (appended ids)
+
+| Material | Tier | Look | Hardness | Density kg/m^3 | C / S / T kg/m^2 | Why |
+|---|---|---|---|---|---|---|
+| basalt | 1 | dark grey, columnar joints | 7.5 | 2900 | as granite | crags and scarps: the blast does not carve them, Meltdown Beam bores them slowly |
+| tuff | 2 | pale yellow-grey, soft | 1.5 (e) | 1400 | 20 000 / 5 000 / 1 000 (e) | the mine band and the tunnel's plug: fast to dig, weak under load |
+
+Everything else is fortress.md's matrix. Terrain `stone` stays 3.0.
+
+### Footprint, voxels and chunks
+
+- Footprint: about 136 x 80 m with the ditch, the road and the cleft (the castle inside the walls about 112 x 56 m).
+  The session's play bounds grow from today's 148 x 120 m to about 160 x 128 m (40 x 32 chunks).
+- Chunks: the castle's columns hold about 680 chunk columns; at 2-4 dense chunks per column (crags 8-12 m, walls
+  9 m, the keep 22 m) the castle makes 1 400-2 000 dense chunks (e), against 780 today. With the window's other
+  columns the session uses about 5 000 of 12 288 slots and the game stays under 7 000 (e). `[castle-1]` measures it
+  by the `store a/b` line inside the keep.
+- Stamp cost: under 2x a land chunk (fortress.md "Budgets"); the crags are cheap (one material, a solid interior).
+- Released parts: every designed neck stays under worldgen.md's 45 000 voxels per part (the shored bay: 3 x 8 x 2 m
+  = 24 576 voxels).
+
+## The event
+
+The castle event runs on today's `mode = siege` session (fight.md "Siege") with the changes below. Sides are
+parties ([world-4]): a party is one side, a player without a party is a side alone.
+
+### Phases
+
+| Phase | Wire value | What happens | Ends |
+|---|---|---|---|
+| Open | `Warmup` (0) | The castle stands open: G1's drawbridge down, every gate up. No damage. Casts inside the castle box are refused (the held state of roadmap-and-launch.md 3.5). Players walk in and look round | a claim |
+| Muster | `Muster` (4, new) | 45 s. The defenders close the gates and set up: their casts work inside the castle box (walls, barricades); attackers' casts inside the box stay refused. No damage | 45 s, and at least 1 attacker side present |
+| Live | `Live` (2) | 600 s. Damage counts; every route is open | a win, or time |
+| Ended | `Ended` (3) | 10 s, the result on every screen | the reset |
+
+### The claim (how the first group takes the castle)
+
+- The **Great Winch** stands in G2's guardroom. In `Open`, a player holds E on it for 3 s (the winch hold of
+  `[mech-3]`; until then the guardroom's lever with a 3 s hold).
+- The claim needs: the claimer is alive and inside the outer curtain, and no player of another side stands in the
+  guardroom. A player of another side who comes into the guardroom stops the hold (contested, the HUD says so).
+- On the claim the claimer's side is the **defenders** (team 1, `sim::kSiegeDefenders`); every other side present
+  becomes an attacker side. The phase goes to `Muster`.
+- Players of other sides inside the outer curtain at the claim respawn at the camp (a server teleport, as a respawn:
+  a new `lifeSeq`, never a correction). The gates do not trap anybody who was not part of the claim.
+- A side joins the defenders only by the party invite of a defender ([world-4]); a member who leaves the party
+  becomes an attacker side alone at its next respawn.
+
+### The gate-closing rule
+
+- The claim drops G2's 2 portcullises (linked to the winch) and raises G1's drawbridge (`[mech-3]`; until then the
+  outer leaves close). G3's portcullis and every door keep their state: the defenders close them by hand.
+- In `Muster` and `Live` every gate works by its lever, winch or door for every side. A gate is no team lock:
+  attackers inside can open it for their friends. A door barred from its inner side ("Interactions") refuses a use
+  from the outer side.
+
+### Win conditions
+
+1. **Held** (attackers; fight.md's rule per side): a `Live` tick with exactly 1 attacker side in the sanctum and no
+   defender holds it for that side; any other tick breaks the hold. 30 s (`hold_seconds`) of continuous hold wins for
+   that side (`RoundEnd::Held`). 2 attacker sides in the sanctum are contested: the hold breaks.
+2. **Time** (defenders): `round_seconds` (600) run out (`RoundEnd::Time`).
+3. **Broken** (defenders, new `RoundEnd::Broken` 6): every attacker side has 0 tickets and no living player.
+4. **Abandoned** (a handicap, not a win): no living defender inside the outer curtain for 20 s in `Live`. Then the
+   hold needs only 10 s until a defender comes back inside.
+5. **Forfeit**: the defenders' side has no players for 30 s: the attacker side with the most credited kills wins
+   (`Forfeit`); no attacker side: the event ends with no winner.
+
+Kills count in the score and give xp ([area-3]); they never end a siege.
+
+### Respawn points
+
+| Side | Point | Rule |
+|---|---|---|
+| Defenders | D1: the core's hall | while the core is not lost |
+| Defenders | D2: the keep's upper hall (outside the sanctum box) | while the core is lost: an attacker in the core's box and no living defender there for 10 s; it is regained after 10 s the other way |
+| Attackers | the camp's spawn ring (8 points round `A`, event-areas.md decision 14: the point farthest from other sides) | always |
+| Attackers | beside the party leader ([world-4]'s `PartySpawn`) | only while the leader stands outside the outer curtain |
+
+Respawn delays: "Uneven fights". The spawn guard (6 m, no spell reaches an enemy spawn area) covers every point.
+
+### The escape tunnel in the event
+
+- The tunnel is open to everyone who finds it. The defenders use it to sally (strike the camp, cut the attackers'
+  bridges from behind) and to escape.
+- A defender alive outside the outer curtain when the attackers win by `Held` counts as **escaped**: the result shows
+  it, and it earns the survivor's xp ([area-3]), not a loss.
+- Rule 4 above stops a "run away and wait for the time" defence: an empty castle falls in 10 s of hold.
+
+### Uneven fights (1v1v1, 2v1, 1v2)
+
+Let `D` be the defenders' count and `S` an attacker side's count, at the start of `Live` and at each join.
+
+| Knob | Rule | 1 defender vs a side of 2 | 2 defenders vs 1 | 1 vs 1 vs 1 |
+|---|---|---|---|---|
+| Attacker side tickets | `4 D + 2 S` (a death costs 1; a join adds `2` per new member) | 8 | 10 | 6 each |
+| Respawn delay (ticks) | `clamp(180 x own count / largest enemy side, 120, 600)` | def 2 s, att 6 s | def 6 s, att 2 s | 3 s all |
+| Hold time | 30 s; 10 s when abandoned | - | - | - |
+
+- A lone defender is not hopeless: the bell shows attackers inside the walls, the interior lines are short, and a
+  single gate closed in time costs a lone attacker 60-90 s.
+- In 1v1v1 the 2 attacker sides fight each other too (friendly fire is off only inside a party). The second side
+  can steal the first side's breach (the product's "initiative changes hands").
+- The siege simulation tunes these numbers for each case ("Siege simulation"); the targets are there.
+
+### Time limits and the reset
+
+- `Open`: no limit (the lobby). `Muster`: 45 s, extended while no attacker side is present (the HUD says
+  `WAITING FOR ATTACKERS`); after 10 min with no attacker the event goes back to `Open` and the gates open.
+- `Live`: 600 s. `Ended`: 10 s.
+- Reset: with `[area-2]`, the area server builds a new `net::Server` from the same session file (event-areas.md
+  decision 8): the castle is pristine again in under 3 s (e). Before `[area-2]`, `end_session = 1` ends the session
+  as today. Bodies and rubble go with the rebuild.
+
+## Routes
+
+### Attacker routes (unopposed times for 1 player, (e); the simulation measures them)
+
+Mana: 100, 10/s back (magic.md "Casting"). Blast: power 6.0, 1.0 m radius, 3 charges, 1 back per 1.2 s. Run 7 m/s.
+
+| Route | Way | Opens with | Time | Mana | Blasts | Defenders' counter |
+|---|---|---|---|---|---|---|
+| R1 The gate by force | road (30 s) -> ditch -> G1 -> bent court -> G2 -> outer ward -> ramp -> G3 -> core -> keep stair | a Rising Spire bridge over the ditch (50) or cut the drawbridge's 2 chains (2 blasts); Meltdown Beam at G1's leaf hinge (2 x 20); bore G2's ashlar jamb beside each portcullis (3 x 20); G3's door (oak_iron) by Meltdown (2 x 20) | 170-230 s | 190-230 | 8-12 | murder holes and cauldrons over G2 and G3; stones from the hoardings; both portcullises dropped with attackers between; a Barricade Wave (knit 7.0) behind a broken leaf; props dragged into the passage |
+| R2 The north breach | road to the NW, then east under the scarp; stairs up the 6 m scarp; breach the filled-in old gate (`f`, brick 2.5) -> outer ward -> G3 | Rising Spire stairs (60); 5-7 blasts on the brick | 110-150 s to the outer ward, then R1's last leg | 60 + R1's G3 | 5-7 + 3 | T2 and T3 cover the scarp; a Barricade Wave or props across the breach; Punch shoves climbers off the stairs; the stairs are knit (a blast chips them only) |
+| R3 The climb | from the NE slope: Updraft (20) to the scarp's top, then the repair patch's scaffold (`r`, fortress.md H1) or Rising Spire stairs to the east wall walk (8.8 m: 2 casts) | climbing, metal | 80-110 s to the wall walk | 20-120 | 0-2 | cut a scaffold leg (N2); shove climbers with Punch; T5 and T6 slits; a Barricade Wave on the walk |
+| R4 The mine | north slope to the `tuff` outcrop under T1 (`m`); bore 10 m of tuff to the shored cellar; cut its 2 wood props; the bay (24 576 voxels) falls into a rubble ramp | Meltdown Beam (3 x 20 in tuff, about 3.5 m each (e)), 6-8 blasts to widen to walk height, 2 blasts on the props | 120-170 s to the breach | 60-80 | 8-10 | the listening gallery: the HUD tells defenders `DIGGING UNDER THE NORTH WALL` when an op lands in the mine zone; they enter the gallery from T1's cellar and fill the bore (Molten Pour's level fill) or meet the miners |
+| R5 The secret tunnel | find the cleft's tuff plug (`X`, near the road's foot); blast it (2-3); climb 60 m of stairs (15 s); break or bore round the hidden door into the undercroft; the sanctum is 1 flight up | blasts on tuff; the hidden door (oak_iron) by Meltdown (2 x 20) or bore 1.5 m of basalt round it (4-5 x 20) | 70-110 s once found | 40-100 | 3-5 | bar the hidden door from inside; the tunnel's 2 switchbacks are 1 m wide (a single blast holds them); the cistern room above is a trap room with 2 murder holes |
+| R6 The latrine chute | from the road's south leg: Permafrost Climb ledges (50) up the 7 m basalt cliff to the chute's mouth (`l`); Updraft (20) up the 8 m chute; break the plank seat (1 blast) into the hall's garderobe | climbing, Frost, Pressure | 60-90 s | 70 | 1 | the chute is 1 m wide: one blast or a held crate drop stops a climber; a Barricade Wave plate over the seat; the hall is the defenders' spawn |
+
+How a player finds the tunnel: the cleft is a dark gap with a draught (falling dust particles, no wire) and the plug
+is tuff, a different colour in a basalt face. A defender who leaves by the tunnel opens the plug: it stays open.
+
+Every route ends at the keep. The keep's 3 ways up: the timber stair (cut a post: N5, the door is then 8 m up), the
+rock stair (1 m wide, 24 m long, in sight of the keep's slits), and the tunnel from below.
+
+### Defender routes (from D1, the core's hall; run 7 m/s, stairs at half speed, (e))
+
+| To | Path | Length | Time |
+|---|---|---|---|
+| G2's guardroom (the winch, cauldrons) | west through the Horn tower's first floor, the Horn walkway, the barbican's east wall walk, the guardroom's door | about 70 m | 12 s |
+| Barbican wall walk (the hoardings) | as above, without the guardroom | 55 m | 10 s |
+| G3's gate tower (portcullis lever, cauldron) | east across the core, the gate tower's stair | 26 m | 5 s |
+| North curtain walk at T2 / T3 | down through G3, west on the ramp, T2's stair, the walk | 60-75 m | 11-13 s |
+| T1's listening gallery (the mine) | as T2, then T1's cellar stair | 55 m | 10 s |
+| The postern | down through G3, east across the outer ward | 50 m | 8 s |
+| The sanctum | the timber stair, the keep door, 1 flight down | 40 m + 8 m up | 9 s |
+| The sanctum by the rock stair | north from G3's court | 50 m | 10 s |
+| From D2 (keep upper hall) to the sanctum | the keep's spiral stair | 12 m | 6 s |
+| Sanctum to the tunnel's mouth | the undercroft, 60 m of stairs down | 70 m | 15 s |
+
+The fall-back path is the order of the wards: barbican -> G2 -> outer ward -> G3 -> core -> keep stair -> keep ->
+sanctum, and the tunnel as the last way out. Each step back is shorter than the attackers' next breach (the
+simulation checks it). Cutting the Horn walkway (its 2 struts) breaks the defenders' short line to G2: they must go
+round by G3 (about 90 m, 16 s).
+
+## Interactions
+
+Every interaction is placed by the plan (`FortPlan` records and template spots), so its position comes from the site
+and the layout above. Positions below use the plan's x, z frame.
+
+### What exists in the engine today, and what is new
+
+| Kind | Today | New for the castle | Authority | Wire | Budget |
+|---|---|---|---|---|---|
+| Doors, portcullises, levers | `[mech-1]` built offline and in sessions: Door, Portcullis, Lever, `MechanismMove`, the damage rule | more of them; a portcullis pair linked to one winch | server, on a Use edge | none | 48 mechanisms in the castle (the region cap is 128); `MechanismMove` 16 B per use |
+| Bars (lock from one side) | `sim::UseResult::Locked` exists; `MechanismFlag_Locked` stays set once set, so it is no bar | a bar is a Lever-kind mechanism (a sliding beam model) linked to the door on its inner side; E on it throws it; while it is in, `sim::ApplyUse` refuses a use of the door from the outer side with `Locked`; the client reads the bar's pose for its prompt | server | none (existing kind, pose and refusal) | 1 mechanism per barred door |
+| Winch, drawbridge, sally door | designed in `[mech-3]`, not built | G1's drawbridge, the keep's small drawbridge, the Great Winch, the postern | server | `[mech-3]`'s own | in the 48 |
+| Hold and carry, throw | `[mech-1]` built: `EntityHold`, `EntityRelease` | supply stacks, barricade material, stones to throw | server | none | props: 48 (today's cap 40, raised); at rest they take no awake slot |
+| Load ropes and chains | `[mech-2]` offline part built (load ropes, cuts); its session part not built | drawbridge and portcullis chains to cut, the crane, the keep hoist, the well rope | server | `[mech-2]`'s `EntityKind::Rope`, `RopeCut` | 24 ropes (the region cap is 32) |
+| Climbable ropes (rope ladders, grapples) | none: a player cannot climb a ladder (fortress.md) | rope ladders that defenders hang and cut; grapples that attackers set | server | `[mech-2]` + `[mech-5]` climb volumes: a `StepPlayer` change, `sim::kPlayerRuleRevision` 7, `buildHash` | in the 24 ropes |
+| Cauldrons (murder holes) | none | a Lever-kind mechanism with a cauldron model; when it is thrown, the server (which knows the cauldron's place from the plan) pours a pitch film under its holes as the Pitchfall op | server | none (an existing mechanism kind and op kind) | 3 mechanisms; 1 pour per 20 s each |
+| The bell | none | a Lever-like mechanism; when it swings, every defender's HUD marks attackers inside the walls for 8 s | server (the swing); the HUD rule is client-side | none: the client knows the bell's place from its own plan | 1 mechanism; cooldown 60 s |
+| The well | none | a mana spring: a defender within 2 m of the well head regains mana at 2x; a blast on the well head's designed neck fills the shaft and ends it | server (mana is server-only) | none | - |
+| Torches | lights are template entities (`EntitySpawn` of kind Light) | E or a Frost or Pressure hit within 1 m puts a torch out (the light despawns, the flame voxel turns cold); E next to a lit torch lights it again | server | none (existing events and ops) | 14 lights in the castle |
+| Weak spots | the load check, designed necks, the material table | the shored bay, the filled-in gate, the chute ("Weak spots") | server (`sim::Blast`, the load check) | none | each neck under 45 000 voxels |
+| Thrown stones and dropped loads | thrown props shove, they do not hurt | they hurt with `[si-2]`'s crush damage | server | `[si-2]`'s | - |
+
+### Gates and doors
+
+| Id | Where (x, z) | Mechanism | Barred from | Opened by |
+|---|---|---|---|---|
+| G1 drawbridge | (-4, 12) | drawbridge on 2 chains, winch in the barbican's gate passage | - | the winch; cut both chains: it drops and stays down |
+| G1 leaves | (0, 12) | double door, oak_iron | the barbican court | E; Meltdown Beam on a hinge |
+| G2 outer portcullis | (14, 4) | portcullis, iron | - | the Great Winch (both), the guardroom's lever (the outer only) |
+| G2 inner portcullis | (20, 4) | portcullis, iron | - | the Great Winch |
+| G2 leaves | (22, 4) | double door, oak_iron | the outer ward | E |
+| G3 portcullis | (88, 24) | portcullis, iron | - | lever in G3's gate tower |
+| G3 door | (88, 30) after the turn | door, oak_iron | the core | E |
+| Tower doors T1-T6 | the bailey side of each tower | door, planks | inside the tower | E |
+| Horn tower door | (24, 36), first floor | door, oak_iron | inside the tower | E |
+| Hall and chapel doors | (58, 40), (72, 44) | door, planks | inside | E |
+| Keep drawbridge | (90, 38), the stair's top landing to the door | small drawbridge (3 m), winch inside the keep | - | the winch |
+| Keep door | (92, 38) | door, oak_iron | the keep | E |
+| Sanctum door | inside the keep | door, planks | - | E |
+| Undercroft door | under the sanctum's spiral | door, planks | the undercroft | E |
+| Hidden door | (104, 46), the undercroft's east wall | door with a basalt face (a Door, its model rock) | the undercroft | E from inside; from the tunnel side its use prompt shows only within 2 m (it looks like the rock round it) |
+| Tunnel hatch | (118, 66), behind the tuff plug | door, planks | the tunnel | E |
+| Postern | (112, 24) | sally door (`[mech-3]`: closes by itself after 4 s) | the outer ward | E |
+
+### Crates, barrels and movable objects (48 props)
+
+| Ward | Props | Use |
+|---|---|---|
+| Barbican | 2 beams, 2 barrels | block the spur wall's gap |
+| Gatehouse and hoardings | 8 stone baskets (a 0.5 m stone prop) | thrown down through murder holes and hoarding slots |
+| Outer ward | 6 crates, 5 barrels, 6 planks, 3 beams, 3 ladders, 1 cart, 1 hay wagon (the supply stacks by the lean-tos, the scaffold's site) | barricade material for a breach; attackers stack crates and set planks to climb |
+| Core | 4 crates, 3 barrels, 2 tables | close the G3 door from inside, block the chute's seat |
+| Keep | 2 crates (the upper hall) | block the sanctum stair |
+| Total | 48 | - |
+
+### Ropes (24)
+
+| Rope | Where | Kind | Cut by |
+|---|---|---|---|
+| G1 drawbridge chains (2) | barbican | mechanism chain | a blast or a cast's ray |
+| Portcullis chains (3) | G2, G3 | mechanism chain: a cut drops and jams the gate (`[mech-2]`) | as above |
+| Keep drawbridge chains (2) | keep | mechanism chain | as above |
+| Crane rope (1) | outer ward, the treadwheel crane | load rope: a pallet of 4 crates | E on its cleat, a blast |
+| Keep hoist (1) | from the core to the keep's door landing | load rope with a platform | as above |
+| Well rope (1) | core | load rope with a bucket (looks only) | as above |
+| Rope ladders (6 spots) | inner faces: 3 from the north curtain's walk to the outer ward, 1 from the core's wall to the ramp, 2 from the keep's upper hall windows | climbable (`[mech-5]`); a defender hangs it with E | E on its top cleat; any cut |
+| Grapple points (8 spots) | merlons on the north and east curtain | climbable; an attacker carries a grapnel prop to the wall's foot under the spot and holds E for 3 s | E on the merlon's cleat; a blast on the merlon |
+
+At most 24 ropes live at once; a grapple over the cap is refused (`HUD: TOO MANY ROPES`).
+
+### Weak spots on walls
+
+| Spot | Where | Material | Breaks by | Becomes |
+|---|---|---|---|---|
+| `f` the filled-in old gate | north curtain (68, 0) | brick 2.5 in a granite arch | 5-7 blasts | a 3 m breach into the outer ward |
+| `r` the repair patch | east curtain (112, 12) | brick, with its scaffold (fortress.md H1) | 4-6 blasts, or climb the scaffold | a breach or a way onto the walk |
+| `g` the drain grate | north curtain (104, 0), 2 m over the scarp's top | iron grate in a granite frame (fortress.md L1) | a power-9 shot or Meltdown Beam on the frame | a crawl into the outer ward's cellar |
+| `h` the hoardings | the curtain by the barbican and G2 | planks on wood putlogs | 1 blast per bay; cut the putlogs | the gallery falls; the walk behind opens |
+| `m` the shored bay (the mine) | north curtain (40, 0), T1's side | ashlar bay on 2 wood props over `tuff` | the mine (R4), then 2 blasts on the props | the bay falls into a rubble ramp (designed neck, 24 576 voxels) |
+| `l` the latrine chute | core's south wall (60, 48) | 1 m shaft, a plank seat | 1 blast on the seat | a way into the hall |
+| Rubble cores | every curtain run | ashlar faces over rubble_core | Meltdown Beam into a face (fortress.md N6) | a slump into a ramp |
+| The timber keep stair | (88-92, 36-40) | wood posts, planks | 1-2 blasts on a post | the door is 8 m up (N5) |
+| The Horn walkway | (14-24, 24-32) | planks on 2 wood struts | 2 blasts on the struts | the defenders' short line is cut |
+
+### Other interactions
+
+- **Murder holes:** 5 over G2's passage, 2 over G3's turn, 2 in the cistern room's floor. Players shoot, pour and
+  drop through them.
+- **Cauldrons** (3: 2 in G2's guardroom, 1 over G3): E tips it; the server pours a pitch film under the holes (the
+  Pitchfall op). Refill 20 s.
+- **The bell** (`b`, the core): E swings it. For 8 s each defender's HUD marks every attacker inside the outer curtain
+  (positions the client already has). Cooldown 60 s.
+- **The well** (`w`): the mana spring for defenders; its head is a designed neck (a blast fills the shaft).
+- **Torches** (14): the gate passages, the guardroom, the hall, the keep's stairs and the tunnel's 2 switchbacks.
+  The tunnel is dark when its torches are out.
+
+### Counts per ward
+
+| Ward | Mechanisms | Props | Ropes | Lights | Weak spots |
+|---|---|---|---|---|---|
+| Barbican and G1 | 5 (drawbridge, its winch, 2 leaves, 1 bar) | 4 | 2 + 0-2 grapples | 2 | hoardings |
+| G2 | 9 (2 portcullises, the Great Winch, the lever, 2 leaves, 1 bar, 2 cauldrons) | 8 stones | 2 | 3 | - |
+| Outer ward | 9 (6 tower doors, the postern and its bar, the crane's treadwheel) | 25 | 1 + 3 ladders + 0-6 grapples | 2 | f, r, g, m, rubble cores |
+| G3 and the core | 12 (portcullis, lever, door, bar, cauldron, hall, chapel, Horn door and bar, bell, well windlass, the keep hoist's winch) | 9 | 3 + 1 ladder | 4 | l, the Horn walkway, the keep stair |
+| Keep and tunnel | 9 (drawbridge, its winch, door, bar, sanctum door, undercroft door, hidden door and its bar, the tunnel hatch) | 2 | 2 + 2 ladders | 3 | - |
+| Total | 44 | 48 | at most 24 | 14 | 9 |
+
+Join cost (e): 44 mechanism baselines at 200 B-1.5 KiB (about 30 KiB) and 48 prop baselines; `[castle-5]` measures
+the `Join:` line. In a fight: `MechanismMove` 16 B per use (8-16 B/s per client), charged to the 12 kB/s entity
+budget and never refused.
+
+## Siege simulation
+
+A headless tool that plays sieges with bots, measures each route and each choke point, and tunes the layout. It runs
+on `vortex_server` with no GPU, so every run is a server test.
+
+### Static checks first (the structure bench)
+
+The structure bench (land.md "Structure bench") gains 3 checks on the plan's route data. They run in G24's `quick`
+set in under 1 s (e) more.
+
+| Check | Rule |
+|---|---|
+| `sealed` | With every gate and door closed and no spell, no walk (the bench's `unreachable` walk) leads from the camp into any ward. With the gates open, the walk reaches the sanctum |
+| `route` | For each attacker route, the plan with that route's breach boxes made air and its build steps made solid (the knit stairs, the bridge) lets the walk reach the route's ward, and the sanctum |
+| `interior` | From D1 and D2 the walk reaches every defence point; each walk's length / 7 m/s is under its time in "Defender routes" plus 20 % |
+
+### Bots
+
+| Part | What | New code |
+|---|---|---|
+| Walk paths | A* over standing places (the bench's rule: solid under, 2 m of air over, steps of 0.5 m) on the server's live `World` in a box round the bot; replanned every 2 s or when stuck for 1 s | `sim::FindWalkPath` (GPU-free, in Sim) |
+| `RoutePilot` (attacker) | follows its route's steps from `FortPlan`: walk to a point; breach a box with blasts until the walk passes; build stairs or a bridge with a gesture (`SpellGesture`, as a player); bore with Meltdown Beam; use a mechanism (`--bot-use`); wait for mana | `net::BotPilot` grows a route mode |
+| `DefendPilot` | holds a defence point; casts at attackers in sight (a ray from the eye: the CPU trace); uses cauldrons, levers and the bell; falls back to the next point of the fall-back path when its ward is lost; seals a breach with a Barricade Wave | `net::BotPilot` grows a defend mode |
+| Mixed | `--fight` bots stay; route and defend bots fight with the same rules | - |
+
+The bots use only player inputs, so a run is a real session: hashes, entities and checks are compared as in G11.
+
+### The tool
+
+`vortex_server --session=engine/tools/server/sessions/hollowkeep.session --siege-sim SPEC [--runs N] [--seed S]
+[--loss ... --delay-ms ... --jitter-ms ...]`, where `SPEC` names the sides, for example `att:R2,R4;def:2` (2 attackers
+on R2 and R4 against 2 defenders) or `att:R1;att:R6;def:1` (1v1v1). `--runs N` repeats with seeds S..S+N-1.
+
+### Log lines (docs/verify.md lists them when built)
+
+- `SiegeSim: run K seed S: sides <spec>`
+- `SiegeSim: bot N route R: <checkpoint> at T s (mana M, blasts B, deaths D)` for each checkpoint (a gate passed, a
+  ward entered, the sanctum)
+- `SiegeSim: choke <name>: passed at T s, held H s, deaths att A def D`
+- `SiegeSim: defender N at <point> from T s` and `fell back to <point> at T s`
+- `SiegeSim: run K: <winner> by <held|time|broken|forfeit> at T s`
+- `SiegeSim: summary: route R: reached P of N runs, median T s, p90 T s, mana M, deaths D` and
+  `SiegeSim: summary: <spec>: attackers won A of N, defenders D of N`
+
+### Gate G29 (tier full; no UDP port)
+
+`vortex_server --session=hollowkeep.session --siege-sim att:R1,R2,R3,R4,R5,R6 --runs 1` (unopposed), then
+`--siege-sim att:R2;def:1 --runs 4 --loss 0.05 --delay-ms 40 --jitter-ms 30`. Must: exit 0; every route reaches the
+sanctum unopposed within its band (90-240 s); `hashes equal`; every `Entities: ... agree`; no `Checks:` mismatch;
+each opposed run ends with a winner line. About 10 min (e).
+
+### The tuning loop
+
+1. Run the static checks (G24) and the unopposed set: each route inside 90-240 s, none under half the median.
+2. Run the matrix: 1v1 on each route, 2v1, 1v2 and 1v1v1, 8 seeds each (about 40 min, a background run).
+3. Read the summary: targets are attackers' wins 40-60 % in 1v1 and 2v2, and each side 30-70 % in the uneven cases;
+   no route chosen by the route bots' fastest-first rule in more than half the wins; no choke with more than 40 % of
+   all deaths.
+4. Change one knob: a plan value (a weak spot's material or thickness, a wall height, a tower's place, the road's
+   length), a rule value (tickets, respawn, hold, muster) or a prop's place. A plan change updates `kFortGoldenHash`.
+5. Run again and record the result in ROADMAP "Performance and measured values".
+
+## Stages
+
+| ID | Stage | Depends on | Contracts | Est. | Acceptance | State | Commits (engine / game) | History |
+|---|---|---|---|---|---|---|---|---|
+| `[castle-1]` | The twin-crag site: Crag, Scarp and Road records, `basalt` and `tuff`, the ward walls on their polygons, towers by the 30 m rule, the Horn tower, the keep on the Anvil (the sanctum's box from the plan) | - | `kFortGoldenHash`, `MaterialTableHash` (`buildHash`); no protocol | 5-6 days | `Fort.GoldenHash` updated; bench `quick` with no new defect (Hollowkeep's baseline re-recorded with the reason); `Siege.*` pass with the new sanctum; `store a/b` in the keep and the chunk cost measured; screenshots of the approach and the core | Designed | - | - |
+| `[castle-2]` | The gate sequence: barbican court and spur wall, G2 with 2 portcullis slots and 5 murder holes, G3's dog-leg, the walled ramp, the keep's timber stair and rock stair, the Horn walkway | `[castle-1]` | `kFortGoldenHash` | 4-5 days | bench `quick` clean; the stairs and the walkway pass the bench's `steps` check; the walkway releases within limits | Designed | - | - |
+| `[castle-3]` | Weak spots and hidden ways: the filled-in gate, the shored bay over tuff, the chute, the drain, the repair patch, the well, the cistern, the stair tunnel with its plug; `FortPlan` route data (routes, defence points, ward boxes, mine zones); the bench's `sealed`, `route` and `interior` checks | `[castle-2]` | `kFortGoldenHash` | 5-6 days | each neck releases its part within 45 000 voxels; `sealed`, `route`, `interior` pass with planted faults in their unit tests | Designed | - | - |
+| `[castle-4]` | The siege simulation: `sim::FindWalkPath`, the route and defend pilots, `--siege-sim`, the log lines, gate G29, the first tuning pass | `[castle-3]` | none | 6-8 days | G29 passes; the first matrix recorded in ROADMAP | Designed | - | - |
+| `[castle-5]` | Interactions on today's mechanisms: every door, portcullis and lever placed; bars; the hidden door; cauldrons; props (cap 48) and stone baskets; the bell, the well, torches | `[castle-4]`, `[mech-1]` | none on the wire; the bar rule in `sim::ApplyUse` | 5-6 days | the caps test (44 mechanisms, 48 props, 14 lights); the bell and well rules in sim tests; a G29 run with the defend bots using cauldrons and bars; the `Join:` bytes recorded | Designed | - | - |
+| `[castle-6]` | The event: the held castle box in `Open` (casts refused) and for attackers in `Muster`, the claim, `Muster`, sides from parties, tickets and respawn delays, D1 / D2, the abandoned rule, escaped defenders, `Broken`, the HUD lines (claim, muster, tickets, the bell's marks, the mine warning) | `[castle-5]`, `[world-4]` | protocol 22 (`RoundPhase` `Muster` 4, `RoundEnd` `Broken` 6, `RoundUpdate` + tickets per side) | 6-8 days | `CastleEvent.*` sim tests (claim contested, intruders moved, tickets, respawn delays, abandoned hold); G29's opposed runs end by each win kind once in the matrix; the owner's windowed check with friends | Designed | - | - |
+| `[castle-7]` | Siege kit and ropes: G1's and the keep's drawbridges, the Great Winch, the postern, the crane, the keep hoist, the chains, rope ladders and grapples | `[mech-2]` session part, `[mech-3]`, `[mech-5]` climb volumes | `[mech-2]`, `[mech-3]` protocols; `kPlayerRuleRevision` 7 with `[mech-5]` | 5-7 days after its dependencies | rope and winch drills with bots; G29 with chains cut; `Movement.NoCorrectionAbove2cmOnFlatGround` stays at 0 | Designed | - | - |
+| `[castle-8]` | Tuning and polish: the full matrix, the uneven-fight targets, the area reset with `[area-2]` | `[castle-6]`, `[area-2]` | none | 3-4 days | the targets of "The tuning loop" met or the owner accepts the gap | Designed | - | - |
+
+Order: `[castle-1]` to `[castle-4]` first, so the simulation tunes the layout before the interactions and rules land.
+`[castle-6]` bumps the protocol once; [chr-3] took 21, so it is 22 unless another stage takes 22 first; then it takes the next free number. `[castle-7]` waits for the mechanism stages it names. Total for `[castle-1]`-`[castle-6]`:
+31-39 days (e).
+
+## Rejected alternatives
+
+| Rejected | Reason |
+|---|---|
+| Wait for a bake that finds twin plugs | Most maps would have no such site; stamping the crags keeps every map's castle |
+| Copy Trosky's plan | The owner asked for research and inspiration; our wards, gates and routes are our own and fit the voxel grid |
+| A fixed defender team chosen at the join | The owner's rule: the first group inside defends |
+| Many escape tunnels | Real ones were rare; one secret way keeps it worth finding |
+| Unlimited attacker respawns | A siege with no cost for a death never ends in `Broken`; tickets give the defenders a second way to win |
+| Team-locked gates | A gate opened by a friend inside is a classic and costs no code |
+| Bots that read the world's voxels to plan routes from scratch | Slow and hard to tune; the planner writes the routes from the same rules that place the weak spots |
+
+## Open questions (each with the answer we took)
+
+1. **The castle's name and crags** -> Hollowkeep keeps its name; the crags are the Anvil and the Horn.
+2. **Crag heights** -> 10 and 12 m over the outer ward (Trosky's 47-57 m would cost thousands of chunks).
+3. **Is the drawbridge in the first event?** -> No: G1 has leaves until `[mech-3]`; the claim uses the lever with a 3 s hold.
+4. **Do intruders stay inside at the claim?** -> No: they respawn at the camp.
+5. **Tickets** -> `4 D + 2 S` per attacker side; the simulation re-sets it.
+6. **Can defenders win by killing?** -> Yes, `Broken`, when every attacker side has 0 tickets and nobody alive.
+7. **Escape** -> a defender outside the walls at the attackers' win counts as escaped (xp, no loss); an empty
+   castle falls in 10 s of hold.
+8. **Props cap** -> 48 (from 40); every prop rests at the start, so the awake cap of 64 is not touched.
+9. **Fire in sessions** -> none (sessions have no spread); cauldrons pour pitch films, which expire.
+10. **Settle or rebuild between events** -> the area server's rebuild now; the settle later with the product's
+    held state.

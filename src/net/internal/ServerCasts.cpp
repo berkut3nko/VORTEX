@@ -187,6 +187,8 @@ namespace vortex::net {
         // Then its damage, in the outcome's order (fight.md "Damage": the one entry, DealDamage).
         if (!failed)
             for (const sim::DamageEvent& d : outcome.damage) DealDamage(d);
+        // [chr-3] Then the goblins it hurt (characters.md "Goblins"), through DealDamage too.
+        if (!failed) GoblinBlast(q.request, q.sphere);
         rec.eventBytes = static_cast<uint32_t>(creditBefore - eventCredit);
         rec.work = sim::CastWorkOf(r);
         rec.islands = r.IslandCount();

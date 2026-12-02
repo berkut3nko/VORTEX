@@ -33,6 +33,49 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   0.70 m while the spawn's zone followed the pair). `ZonePlan.*`, `WorldZones.*`, gate G27 (full). Not run: `verify.sh
   full --ci`, the soak; a windowed session on the world map (owner check 37); the despawns at a move were seen once
   (1 body cleared, entities agree) and have no unit test.
+- **The village ring [town-7]: built, not reviewed** (2026-12-02; [design/settlements.md](design/settlements.md) "The
+  review of 2026-12-02", "The village ring"; the owner's request "fence/walls around whole village, with holes ..., small
+  ditch"). A dry-stone wall on an ellipse round the village's sites (8 arcs, `village wall`), a footing course and timber
+  posts proud of it, gates where the 5 routes cross it (posts, a lintel over a road; the lone village gate is gone),
+  breaches with broken stumps, rubble and a fallen section, and a shallow ditch outside in 3 bands of 0.3 and 0.6 m.
+  `--bench all` 2071 runs, 0 defects; the walk reaches every gate and breach. Chunk cost round the sites 79 against 81 us.
+  [town-8]: relief on the houses (plinth courses, quoins, door and window frames, beam ends, a proud timber frame with
+  braces on the timber storeys, ivy on some). [town-9]: the same rule on the longhouse, the smithy, the barn, the chapel,
+  the market's stalls, the garden, the shepherd's hut, the woodcutter's shelter and the dungeon's palisade (the ruins
+  keep their ragged pieces).
+- **Characters [chr-1]..[chr-3]: built, not reviewed** (2026-12-01; [design/characters.md](design/characters.md)). The
+  players' figures are a rigid-part rig of 7 voxel parts at 1/16 m (`vortex.scene:rig`: clips in code, blended by speed,
+  ground, cast, hit and death; no wire change). 7 villagers stand and walk in the village by the plan and the server tick
+  (`voxel::PlanVillagers`, `voxel::VillagerAt`); E opens a HUD dialogue from `assets/dialogue/<id>.txt` that points at
+  the goblin cave. 12 goblins hold the dungeon (`vortex.sim:goblins`): sight, chase, swings, flight, death, a respawn
+  after 3 minutes with nobody near; on a session server their damage both ways goes through `DealDamage`, clients draw
+  `GoblinStates` (protocol 21), and `world.session` gains `pve = 1` (health, death and a respawn at the village in a
+  sandbox). Offline the game steps the same code. Gate G28 (offline). Not run: `verify.sh full --ci`, the soak; a
+  windowed walk, the dialogue keys and the feel of the animation (owner checks).
+- **Metal builds and the spell bar: built, not reviewed** (2026-12-01; [design/magic.md](design/magic.md) "Metal builds
+  (decided 2026-12-01)", "Input and HUD"). The owner: "improved metal element drawing for building walls, bridges, fill
+  holes" and simpler casting with icons. The game casts from a bar of 8 pixel icons on two pages (1-8, the wheel, R,
+  RMB; X keeps the gestures); a Barricade Wave line across a gap becomes Rising Spire's bridge; Molten Pour fills a hole
+  level with the ground round it (a 1 m crater: 1080 of 1080 voxels, none above). No protocol change. Not run:
+  `verify.sh full --ci`, the soak; windowed feel (owner check 38).
+- **Bar spells stronger than the blast: built, not reviewed** (2026-12-01, the owner: friends say the LMB blast feels
+  better; [design/magic.md](design/magic.md) "The owner's revision"). The blast stays at its regulated 1 m and 42; every
+  offensive bar spell does more per cast (Rebar Lance, Shatter Spike, Punch, Meteor Leap, Pitchfall, Wildfire 45,
+  Meltdown Beam 60 + Burning), the destruction cuts are taken back (Rebar Lance 2 m, Punch 1 m); tap spells go at the
+  RMB press, Pierce flies at 240 m/s, mana comes back at 15/s, a bore flashes and sounds as a blast. No protocol change.
+- **Spell regulation and fall damage: built, not reviewed** (2026-12-01; [design/magic.md](design/magic.md)
+  "Regulation (decided 2026-12-01)", [design/fight.md](design/fight.md) "Regulation (decided 2026-12-01)"). The owner:
+  "basic spell regulation (reduce destruction and damage), remove/reduce fall damage". The blast and every carving
+  spell remove about 40 % less (blast 1858 -> 1076 voxels, Meltdown Beam 294 -> 174), every hit takes about 30 % less
+  (blast centre 60 -> 42), no fall under 8 m hurts and no fall takes more than 25. `Regulation.*` measures it. No
+  protocol change; `buildHash` changes through the spell table. Not run: `verify.sh full --ci`, the soak; windowed feel.
+- **Starter structures, the goblin dungeon [land-7c]: built, not reviewed** (2026-12-01; [design/land.md](design/land.md)
+  "The goblin dungeon ([land-7c])"). Goblins hold the starter cave: the guard room in the chamber (its floor raised to
+  the tunnel's), a pit room with a rope bridge and a scaffold, a boss hall with a throne and a hoard, a store, a sleeping
+  den and a shaman room, joined by tunnels; a palisade and 2 totems at the mouth. Lit by standing torches, 2 fires and
+  the totems' torches only (14 lights; the game makes scene lights of them). On a bench preset the rooms are dug under
+  the ground behind a ramp of 1 in 2.5. `--bench all`: 1980 runs, 0 defects, every room reached on every preset at 4
+  turns and on its site. Chunk cost round it 75 against 75 us. Not run: `verify.sh full --ci`, the soak; a windowed walk.
 - **Settlements, the planner [town-1]: built, not reviewed** (2026-12-01; [design/settlements.md](design/settlements.md),
   the owner's request "spammed random same structures on maps with no sense"). `voxel::PlanLandStructures` places
   structures by reason: features of the land every 10 m (relief, rise, routes, water, forest), roles (waypost, hamlet,
@@ -59,7 +102,7 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   sites on the first map, 97 before. The structure bench gains the reach check (`unreachable`, for the goblin dungeon)
   and `site:N` (a planned site on its own place); `--bench all` runs every type on every preset at 4 turns, the fort
   and every planned site: 0 defects. Chunk cost round the sites unchanged (88 against 91 us, noise). The village
-  ([land-7b]) and the goblin dungeon ([land-7c]) are designed and come next. Not run: `verify.sh full --ci`, the soak;
+  ([land-7b]) and the goblin dungeon ([land-7c]) came next. Not run: `verify.sh full --ci`, the soak;
   a windowed walk.
 - **The world mode, one moving zone: built, not reviewed** (2026-11-30; [design/open-world.md](design/open-world.md)
   [world-2a]). A session key `server_window = N` (server only: no wire change) gives the server a window of N x N chunks
@@ -481,6 +524,11 @@ In rough order:
   Flow, climbing, the rune and the rest of Metal (Molten Pour, Rising Spire, Rebar Lance, Rune Trap) after [mag-3],
   [mag-7] Meteor Leap after [si-2] and [mag-4], [mag-5] Thermal (after [spread-S1] headless, [spread-S2] / [spread-S3]
   for play), [mag-6] presentation and tuning. None needs spread S4.
+- Hollowkeep v2 and its siege event ([design/castle-siege.md](design/castle-siege.md), designed 2026-12-01, the
+  owner's request): [castle-1]..[castle-4] (the twin-crag site, the gate sequence, weak spots and the secret tunnel,
+  the siege simulation with gate G29) need no protocol change; [castle-5] interactions, [castle-6] the event (claim,
+  muster, tickets; one protocol bump), [castle-7] after [mech-2]'s session part, [mech-3] and [mech-5], [castle-8]
+  tuning with [area-2]. 31-39 d (e) for [castle-1]..[castle-6].
 - [si-1] objects break under their own weight and [si-3] re-checks away from casts, after W1 (shred.md SI plan).
 - [mech-2]..[mech-4] ropes, siege kit, placement (mechanisms.md; the offline part of [mech-2] is built: load ropes,
   chains, cutting, release with E, drawing, the yard's gallows; its session part is not); [spread-S2]..[spread-S6] fire in a session (a
@@ -545,7 +593,7 @@ never been measured.
 
 ## State
 
-Tests: **1259** in ctest: 1251 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1302** in ctest: 1294 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
@@ -578,6 +626,7 @@ before `[wp-4]` (2026-11-23: G1 + G2 took 2.6 ms off the far view, 0.4 ms off th
 
 | Date | Measure | Value | Source |
 |---|---|---|---|
+| 2026-12-01 | Point lights in the lighting pass, before / after the frustum selection (`graphics::SelectShadowedLights`, cap 32; headless, 1280x720, one run each) | UHD 620: dungeon (`--frames 2400 --goblins`) lighting 14.72 -> 13.05 ms, GPU sum 23.32 -> 21.68, frames over 25 ms 180 -> 75, lights 52 -> p50 12; village start (`--frames 900`) lighting 8.22 -> 6.59 ms, GPU sum 19.05 -> 17.43. Windows PC (Intel Graphics, not the UHD 620): dungeon lighting 3.32 -> 3.07 ms, village 1.91 -> 1.72 ms. Dungeon screenshots equal by eye on both devices (m) | [design/perf.md](design/perf.md) "Point lights" |
 | 2026-11-27 | [spread-S1] the offline fire step on a burning house (the Windows PC, not the UHD 620; `Shredborne --headless --fire-demo --frames 3200 --camera fire-demo --after-fill`, 0.125 m, `Spread:` line, 2 runs) | 1.22 ms avg, 1.95-2.00 ms max per logical step (site checks not counted), at most 9-10 chunks stepped; fire out after 378 steps (m) | [history/spread/s1-as-built.md](history/spread/s1-as-built.md) |
 | 2026-11-26 | [mag-1] the four spells' cast cost (the Windows PC, not the UHD 620; `Shredborne --headless --validation --siege-matrix --after-fill --frames 2200`, 0.125 m, `Magic:` lines) | Barricade Wave: work 1654, 0.75 ms, 4 ops, 140 B, 1332 knit voxels; Updraft: work 680, 0.04 ms, 64 B, a 10 m column (lifted +10.18 m); Dash: work 664, 0.26 ms, 74 B, 7.90 m in 18 ticks; Punch: work 208, under 0.01 ms (the blow's island search runs at its zone tick, on the structure credit), 91 B, 224 planks voxels broken (m). The ms are the cast's wall time at T_run only | [design/magic.md](design/magic.md) "Stages" [mag-1]; the game's `docs/verify.md` |
 | 2026-11-26 | [audio-1] the sound set and its cost (the Windows PC, the 13 headless game runs of `verify.sh quick`, offline output) | assets 16.97 MB (256 sounds, 636 files, 1578 s; 16.53 MB and 1528 s after the owner's first listen: one step per footstep file, -4 dBTP; from 1694.5 MB of WAV takes); mixing 0.14-0.54 % of one core (up to 23 voices at once, 24-58 plays a run); main-thread `AudioSystem::Update` 0.008-0.028 ms (once 1.1 ms); the first play of a variant decodes it on the main thread offline: 2.5-4.6 ms (once 29.5 ms); decoded 0.6-4.0 MB a run. A device run decodes the sounds of every fight on miniaudio's job thread at the start instead, 18 MB of 16-bit PCM (e, from the files' lengths); the device thread's cost is the offline mixing cost (e) (m) | `build/verify/quick-20261126-105653` |

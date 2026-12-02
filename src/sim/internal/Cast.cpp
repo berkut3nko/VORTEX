@@ -859,8 +859,7 @@ namespace vortex::sim {
                 riseShape = RiseShape{RiseKind::Pillar, 0, 0};
             out.stats.chunksRead += ends.ChunksRead();
         }
-        const bool riseDrawn = riseShape.kind == RiseKind::Stairs || riseShape.kind == RiseKind::Bridge;
-        out.stats.riseShape = static_cast<uint8_t>(riseShape.kind);
+        bool riseDrawn = riseShape.kind == RiseKind::Stairs || riseShape.kind == RiseKind::Bridge;
         // Firestorm Sweep's Line steers its front along the polyline.
         const bool sweepLine = line && cast.spell == kFirestormSweep;
         if (hasPoints && !drawn && !lob && !riseDrawn && !sweepLine && cast.spell != kDash) {
@@ -868,6 +867,41 @@ namespace vortex::sim {
             const glm::dvec3 release = glm::dvec3(atStart ? gesture.pointsQ.front() : gesture.pointsQ.back()) / q;
             if (glm::length(release - cast.eye) > 1.0e-6) cast.dir = glm::vec3(glm::normalize(release - cast.eye));
         }
+        // Rising Spire at a wall or a steep face (magic.md "Rising Spire, revised"): stairs from the ground in front of the
+        // face up to its top, the top step level with it; at most 6 m high (else the firing post).
+        SpellGesture wallStairs;
+        if (cast.spell == kRisingSpire && def.wallStairs && !riseDrawn) {
+            const FaceHit wall = CastFaceRay(simulation, cast, range);
+            if (wall.hit && wall.normal.y == 0 && InsideWalls(ctx.walls, wall.seed)) {
+                VoxelCache cache(world, ctx.walls);
+                const int32_t metreVoxels = std::max<int32_t>(1, table.metreQ / 16);
+                const glm::ivec3 face = wall.seed - wall.normal;
+                glm::ivec3 ground;
+                if (GroundUnder(cache, wall.seed, 0, 4 * metreVoxels, ground)) {
+                    const int32_t cap = ground.y + 6 * metreVoxels;
+                    int32_t top = std::max(face.y, ground.y);
+                    while (top < cap && IsSupportId(cache.Get(glm::ivec3(face.x, top + 1, face.z)))) ++top;
+                    if (top < cap && def.stepRise > 0 && def.stepRun > 0) {
+                        const glm::ivec3 E(16 * face.x + 8, 16 * (top + 1), 16 * face.z + 8);
+                        SpellGesture probe;
+                        probe.kind = GestureKind::Rise;
+                        probe.form = static_cast<uint8_t>(Form::Plume);
+                        probe.pointsQ = {E + wall.normal * 16 - glm::ivec3(0, 16 * (top - ground.y), 0), E};
+                        const RiseShape steps = RiseShapeOf(table, cast.spell, probe);
+                        if (steps.kind == RiseKind::Stairs) {
+                            const int32_t back = static_cast<int32_t>(steps.steps) * def.stepRun * 16 + 8;
+                            probe.pointsQ.front() = glm::ivec3(E.x, 16 * (ground.y + 1), E.z) + wall.normal * back;
+                            wallStairs = std::move(probe);
+                            riseShape = steps;
+                            riseDrawn = true;
+                        }
+                    }
+                }
+                out.stats.chunksRead += cache.ChunksRead();
+            }
+        }
+        out.stats.riseShape = static_cast<uint8_t>(riseShape.kind);
+        const SpellGesture& riseGesture = wallStairs.pointsQ.empty() ? gesture : wallStairs;
         std::vector<glm::ivec3> drawnLine;
         if (drawn) {
             drawnLine = ClampPolyline(gesture.pointsQ, def.drawMinQ, def.drawMaxQ, out.stats.drawnLengthQ);
@@ -1080,7 +1114,7 @@ namespace vortex::sim {
         } else if (riseDrawn) {
             // Rising Spire's stairs or bridge from S toward E, on the ground under S (magic.md "Casting: mana, gestures and
             // projectiles"); the projectile flies to S, and the shape grows along its line from there.
-            const glm::ivec3 S = gesture.pointsQ.front(), E = gesture.pointsQ.back();
+            const glm::ivec3 S = riseGesture.pointsQ.front(), E = riseGesture.pointsQ.back();
             out.hitQ = S;
             out.face = 2;
             out.drawnPointsQ = {S, E};
@@ -1241,8 +1275,27 @@ namespace vortex::sim {
             if (!IsOpenId(world.GetVoxel(s0))) return finish(SpellRefusal::Missed);
             VoxelCache cache(world, ctx.walls);
             if (cast.spell == kMoltenPour) {
+                // A hole fills level with the ground round it (magic.md "Metal builds"): the level is the median surface of
+                // a ring of columns flowLateral out from the seed. A seed under it rises to the level's last open row
+                // first (Flow never rises: from there it spreads over the hole and falls into all of it).
+                int32_t rim = std::numeric_limits<int32_t>::min();
+                glm::ivec3 seed = s0;
+                if (def.levelFill) {
+                    const int32_t r = def.flowLateral, step = std::max<int32_t>(1, r / 6);
+                    const int32_t metreVoxels = std::max<int32_t>(1, table.metreQ / 16);
+                    std::vector<int32_t> tops;
+                    for (int32_t a = -r; a < r; a += step)
+                        for (const glm::ivec2 c : {glm::ivec2(a, -r), glm::ivec2(r, a), glm::ivec2(-a, r), glm::ivec2(-r, -a)}) {
+                            glm::ivec3 g;
+                            ++out.stats.visits;
+                            if (GroundUnder(cache, glm::ivec3(s0.x + c.x, s0.y, s0.z + c.y), 2 * metreVoxels, def.fallMax, g)) tops.push_back(g.y + 1);
+                        }
+                    std::sort(tops.begin(), tops.end());
+                    if (tops.size() >= 4) rim = tops[tops.size() / 2];
+                    while (seed.y + 1 < rim && IsOpenId(cache.Get(seed + glm::ivec3(0, 1, 0)))) ++seed.y;
+                }
                 FlowParams fp;
-                fp.seed = s0;
+                fp.seed = seed;
                 fp.axes = FaceAxesOf(arc.normal);
                 fp.seedRadius = def.flowSeedRadius;
                 fp.fallMax = def.fallMax;
@@ -1265,6 +1318,43 @@ namespace vortex::sim {
                     if (skin) candidates.emplace_back(FlowKeyOf(c, s0), c);
                 }
                 for (const glm::ivec3& c : flow.front) candidates.emplace_back(FlowKeyOf(c, s0), c);
+                // The level fill: every open cell under the level joined (faces only, inside the Flow's box) to the raised
+                // seed or to a Flow cell under it, found in a fixed order; with none (level ground) the skin and pool stand.
+                if (def.levelFill && rim != std::numeric_limits<int32_t>::min()) {
+                    const int32_t lat = def.flowLateral, yLo = rim - 1 - static_cast<int32_t>(def.fallMax);
+                    const glm::ivec3 lo(s0.x - lat, yLo, s0.z - lat), size(2 * lat + 1, rim - yLo, 2 * lat + 1);
+                    std::vector<uint8_t> seen(static_cast<size_t>(size.x) * size.y * size.z, 0);
+                    const auto index = [&](const glm::ivec3& c) -> int64_t {
+                        const glm::ivec3 l = c - lo;
+                        if (l.x < 0 || l.y < 0 || l.z < 0 || l.x >= size.x || l.y >= size.y || l.z >= size.z) return -1;
+                        return (int64_t{l.z} * size.y + l.y) * size.x + l.x;
+                    };
+                    static constexpr std::array<glm::ivec3, 6> kOrder = {glm::ivec3(0, -1, 0), glm::ivec3(1, 0, 0), glm::ivec3(-1, 0, 0),
+                                                                         glm::ivec3(0, 0, 1), glm::ivec3(0, 0, -1), glm::ivec3(0, 1, 0)};
+                    std::vector<glm::ivec3> found;
+                    const auto start = [&](const glm::ivec3& c) {
+                        const int64_t i = index(c);
+                        if (i < 0 || seen[static_cast<size_t>(i)] != 0 || !IsOpenId(cache.Get(c))) return;
+                        seen[static_cast<size_t>(i)] = 1;
+                        found.push_back(c);
+                    };
+                    start(seed);
+                    for (const std::vector<glm::ivec3>* part : {&flow.fall, &flow.front, &flow.run})
+                        for (const glm::ivec3& c : *part) start(c);
+                    for (size_t head = 0; head < found.size() && out.stats.visits < def.flowVisitCap; ++head)
+                        for (const glm::ivec3& d : kOrder) {
+                            const glm::ivec3 n = found[head] + d;
+                            const int64_t i = index(n);
+                            if (i < 0 || seen[static_cast<size_t>(i)] != 0) continue;
+                            seen[static_cast<size_t>(i)] = 1;
+                            ++out.stats.visits;
+                            if (IsOpenId(cache.Get(n))) found.push_back(n);
+                        }
+                    if (!found.empty()) {
+                        candidates.clear();
+                        for (const glm::ivec3& c : found) candidates.emplace_back(FlowKeyOf(c, s0), c);
+                    }
+                }
                 std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
                 if (candidates.size() > def.fillCap) candidates.resize(def.fillCap);
                 std::vector<glm::ivec3> cells;
@@ -1465,6 +1555,32 @@ namespace vortex::sim {
             for (const glm::ivec3& c : plume.front) take(c);
             int32_t topY = s0.y;
             for (const glm::ivec3& c : cells) topY = std::max(topY, c.y);
+            // The firing post (a floor hit only): a platform round the top and a low parapet on its rim, open over a
+            // quarter toward the caster, where a player steps off.
+            if (hit.normal.y > 0 && def.postRadius > 0) {
+                const int64_t r = def.postRadius;
+                const glm::dvec3 toCaster = -glm::dvec3(cast.dir);
+                const int64_t cx = static_cast<int64_t>(std::llround(toCaster.x * 1024.0)), cz = static_cast<int64_t>(std::llround(toCaster.z * 1024.0));
+                const int64_t cLen = static_cast<int64_t>(math::ISqrt64(static_cast<uint64_t>(cx * cx + cz * cz)));
+                VoxelCache cache(world, ctx.walls);
+                for (int32_t b = -static_cast<int32_t>(r) - 1; b <= static_cast<int32_t>(r) + 1; ++b)
+                    for (int32_t a = -static_cast<int32_t>(r) - 1; a <= static_cast<int32_t>(r) + 1; ++a) {
+                        const int64_t d2 = int64_t{a} * a + int64_t{b} * b;
+                        if (d2 <= r * r) {
+                            const glm::ivec3 c(s0.x + a, topY, s0.z + b);
+                            if (IsOpenId(cache.Get(c))) take(c);
+                        } else if (d2 <= (r + 1) * (r + 1)) {
+                            // The gap: within 45 degrees of the way to the caster (integer: the dot over the length).
+                            const int64_t dot = a * cx + b * cz, len = static_cast<int64_t>(math::ISqrt64(static_cast<uint64_t>(d2)));
+                            if (cLen > 0 && dot * 1000 >= len * cLen * 707) continue;
+                            for (int32_t y = topY + 1; y <= topY + def.postWall; ++y) {
+                                const glm::ivec3 c(s0.x + a, y, s0.z + b);
+                                if (IsOpenId(cache.Get(c))) take(c);
+                            }
+                        }
+                    }
+                out.stats.chunksRead += cache.ChunksRead();
+            }
             // Ledges every ledgeSpacing of height on the side facing the caster (a floor hit only).
             if (hit.normal.y > 0 && def.ledgeSpacing > 0) {
                 const glm::dvec3 toCaster = -glm::dvec3(cast.dir);

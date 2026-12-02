@@ -310,6 +310,12 @@ export namespace vortex::net {
         uint32_t castsRefusedDead = 0;    ///< cast edges of a dead player (CastRejection::Dead)
         uint32_t castsRefusedNoCharge = 0;///< cast edges without a charge (CastRejection::NoCharge)
         uint32_t respawns = 0;            ///< lives started (the round's start counts every player)
+        // [chr-3] the goblins (characters.md "Goblins"; the `Goblins:` line).
+        uint32_t goblinKills = 0;         ///< goblins killed by players
+        uint32_t goblinHits = 0;          ///< goblin swings that took a player's health
+        uint32_t goblinDamage = 0;        ///< health the players took from goblins
+        uint32_t goblinDamageTaken = 0;   ///< health the goblins took from players
+        uint64_t goblinMessages = 0, goblinBytes = 0;   ///< GoblinStates sent
         // [world-4] parties (open-world.md "Parties").
         uint32_t partyInvites = 0;        ///< PartyInvite messages taken (sent on or refused)
         uint32_t partyJoins = 0;          ///< accepted invites
@@ -484,6 +490,10 @@ export namespace vortex::net {
         bool SessionOver() const;
         /// @brief The `Fight: kills K, deaths D, ...` line (fight.md "Rules"; G22 reads it).
         std::string FightLine() const;
+        /// @brief [chr-3] `Goblins: N living of M, kills K, ...` (characters.md "Goblins"); empty without goblins.
+        std::string GoblinLine() const;
+        /// @brief [chr-3] The server's goblins (tests).
+        const sim::GoblinSet& Goblins() const;
         /// @brief [mag-2] The `Magic: server: casts N, refused R, ops O, bytes B, scheduled S, sites C` and the `Zones:
         /// emitted Z, late 0, cancelled C` lines (the server's zones are never late).
         std::string MagicLine() const;

@@ -15,3 +15,4 @@ export import :hud;
 export import :runstats;
 export import :settings;
 export import :build;
+export import :dialogue;
