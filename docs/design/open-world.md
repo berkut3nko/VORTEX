@@ -110,7 +110,7 @@ Shredborne.exe (no flags)
   `template = empty` and a sandbox. Its play bounds may reach `sim::kMaxWorldRegionChunks` (1024) per axis; a fixed
   window still stops at `sim::kMaxRegionChunks` (512). `engine/tools/server/sessions/world.session` was the whole map
   (800 x 600 chunks) with a 128-chunk window; it is a server-only key, so no wire byte changed. Since [world-2b2]
-  `world.session` sets `server_window = 96` and `zone_window = 64` ("Zones" below); a session without `zone_window`
+  `world.session` sets `server_window = 96` and `zone_window = 72` ("Zones" below); a session without `zone_window`
   keeps this one zone.
 - **The window:** `World::Update` centres it on the middle of the joined players' feet (`Server::Impl::WindowFocus`,
   2 chunks of slack, `recenterSlackChunks`); the start loads it at the play bounds' middle, the village.
@@ -138,9 +138,10 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 - A **zone box** is a player's client window (its `WindowUpdate`, else 48 x 48 chunks) around the feet, full height.
 - A **sim zone** is one `sim::Simulation` (its own `voxel::World` window, physics, scene, `sim::CastContext` and cast
   queue) in `Server::Impl::zones`. Its window follows the middle of its members (the leash keeps every member's zone box
-  plus the 3-chunk flood margin inside it). A sim zone has one of two sizes: **lone** (`zone_window`, 64 chunks: one
-  zone box, the margin and 2 chunks of slack each side) or **wide** (`server_window`, 128 chunks: members up to 70 chunks
-  apart). The session key `zone_window` turns the zones on; without it a `server_window` session keeps [world-2a]'s one
+  plus the 3-chunk flood margin inside it). A sim zone has one of two sizes: **lone** (`zone_window`, 72 chunks on the world
+  map: a 48-chunk zone box, the leash inset and members up to 12 chunks apart) or **wide** (`server_window`, 96 chunks:
+  members up to 38 chunks apart). (Settled at [world-2b2]: with a 64-chunk lone window two players who walk together
+  could be only 4 chunks apart, and the leash held the leader in the drills: 72 chunks.) The session key `zone_window` turns the zones on; without it a `server_window` session keeps [world-2a]'s one
   zone.
 - **The spawn is a member.** Every grouping counts the spawn point (the village) as a member without a player, so one
   sim zone always holds the spawn: a join lands in a loaded world and is never held. The spawn's zone is wide (about
@@ -152,8 +153,8 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
   window, a chunk of slack, the flood margin and one more), `split` = cap - 14 and `merge` = split - 4: with
   `server_window = 96` and 48-chunk clients, cap 38, split 24 chunks (96 m), merge 20 chunks (80 m). The 14 chunks
   between the split and the leash are the time a new zone has to load before a leaver is held (about 11 s at a walk).
-  A group needs a wide zone when it holds the spawn or its feet are further apart than a lone window holds (64 less
-  twice the inset: 6 chunks), else a lone one.
+  A group needs a wide zone when it holds the spawn or its feet are further apart than a lone window holds (the lone
+  window less twice the leash inset and twice the follow slack: 12 chunks at 72), else a lone one.
 - **Which zone a group gets.** The spawn's group chooses first and keeps the spawn's zone. Then, the groups with more
   players first, the sim zone that holds most of a group (2 per player, 1 for the spawn; then the lower zone id) keeps
   it, if it is big enough and no group took it before; its focus moves to the group's middle. Otherwise the group gets

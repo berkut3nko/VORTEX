@@ -1,6 +1,6 @@
 # The open world (docs/design/open-world.md "The world mode", "Zones"): the whole world map (3.2 x 2.4 km, 800 x 600
 # chunks of 4 m at 0.125 m) as one sandbox. The server runs sim zones ([world-2b]): the spawn and every group of players
-# in a 96 x 96 chunk window (384 m) that follows them, a player far from the others in a 64 x 64 one of its own. Edited
+# in a 96 x 96 chunk window (384 m) that follows them, a group that fits one in a 72 x 72 one of its own. Edited
 # chunks are kept in one edit store and copied into every zone that holds them. Players spawn at the village (the
 # world origin). The map is not sent: the server bakes it from land_map (run from the game's root), and every client
 # bakes its own copy and compares the baked map's hash at the Welcome.
@@ -16,6 +16,6 @@ max_clients = 16
 chunk_capacity = 0
 pack_hidden = 1
 server_window = 96
-zone_window = 64
+zone_window = 72
 # [chr-3] The goblins of the starter cave hurt players: health, death and a respawn at the village (characters.md "Goblins").
 pve = 1

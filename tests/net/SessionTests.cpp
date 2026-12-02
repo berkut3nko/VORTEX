@@ -1918,7 +1918,7 @@ TEST(WorldMode, ServerWindowSessionsAreCheckedAtParse) {
     std::fclose(f);
     EXPECT_TRUE(net::ParseSession(text, c, error)) << error;   // not loaded: the map's bake is the server's
     EXPECT_EQ(c.serverWindowChunks, 96u);
-    EXPECT_EQ(c.zoneWindowChunks, 64u);
+    EXPECT_EQ(c.zoneWindowChunks, 72u);
     // [world-2b2] zone_window: with server_window, at most its size; it round-trips.
     EXPECT_FALSE(net::ParseSession(base + "zone_window = 64\n", c, error));
     EXPECT_FALSE(net::ParseSession(base + "server_window = 64\nzone_window = 96\n", c, error));
