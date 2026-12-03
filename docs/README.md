@@ -261,6 +261,7 @@ two-pc-test-windows.md 1) and the second 761 stage tokens.
 | rules.md "The seam", "Aim rules", "Outcome", "File map" | [design/rules.md](design/rules.md) (headings kept) |
 | fight.md "Decision", "Rules", "Damage", "Round", "Wire", "Bots", "Practice", "HUD" | [design/fight.md](design/fight.md) (headings kept) |
 | rendezvous.md "Keeping mappings", "Choosing", "Timeouts", "R0's pair test" | [design/rendezvous.md](design/rendezvous.md) "Flow" (its bold bullets) and "Stages" ("R0's pair test, with no Worker") |
+| castle-interiors.md "Data", "Rules every room keeps" | [design/castle-interiors.md](design/castle-interiors.md) "4. Data" and "3. Rules every room keeps" |
 
 Bare stage tokens with no document name (the second grep) are read by their context: a token in `src/net`,
 `tests/net` or `tools/` is networking; 1b-1e and 4b are shred.md; "stage 4" next to a graph or a search is shred.md
