@@ -171,7 +171,7 @@ namespace vortex::net {
                 ps.waypoints.push_back(0.5f * glm::vec2(r.playMinChunk + r.playMaxChunk) * chunk);
             }
             ps.casts = false;
-            ps.fight = true;
+            ps.fight = !m_Settings.dungeonPassive;   // [chr-4] a passive bot walks on through the rooms and lets them come
             ps.fightRange = 16.0f;
             ps.keepDistance = 6.0f;
             ps.stuckTicks = 900;
@@ -249,7 +249,7 @@ namespace vortex::net {
                     enemies.push_back({static_cast<uint8_t>(g.id), g.feet});
                 }
                 m_Pilot->SetTargets(enemies);
-                m_Pilot->SetCanCast(c.Player().cooldownTicks == 0);
+                m_Pilot->SetCanCast(!m_Settings.dungeonPassive && c.Player().cooldownTicks == 0);
             }
             // [world-4] A party bot with no party accepts an invite (one in a party declines); with no party, or as the
             // leader of a party with room, it invites the nearest player outside its party every 120 ticks.

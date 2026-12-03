@@ -148,7 +148,7 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
     }
     EXPECT_STREQ(net::ToString(net::CastRejection::NoCharge), "no charge");
     EXPECT_STREQ(net::ToString(net::CastRejection::Dead), "dead");
-    EXPECT_EQ(net::kProtocolVersion, 23);   // the kill marker (22: DespawnReason::Left, 21: DamageCause::Goblin)
+    EXPECT_EQ(net::kProtocolVersion, 25);   // the kill marker and [chr-4]'s goblin record (22: DespawnReason::Left, 21: DamageCause::Goblin)
 }
 
 TEST(FightWire, SizesAreAsDesigned) {

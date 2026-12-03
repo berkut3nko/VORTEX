@@ -197,13 +197,17 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   receipt): 26 `PartyInvite` (slot u8; client -> server: the invitee, server -> client: the inviter), 27 `PartyAnswer`
   (slot u8, accept u8 0 / 1; client -> server), 28 `PartyUpdate` (count u8 0 or 2-4, then the slots, leader first;
   server -> client). Protocol 21: [chr-3] the goblins (characters.md "Goblins"; events channel, taken on receipt): 29
-  `GoblinStates` (tick u32, count u8 at most 32, then per goblin 19 B: id u16, feet i32 x 3 in 1/256 m, yaw u8, health u8,
+  `GoblinStates` (tick u32, count u8 at most 32, then per goblin 19 B (22 B since protocol 25): id u16, feet i32 x 3 in 1/256 m, yaw u8, health u8,
   flags u8 = state bits 0-2 (`sim::GoblinState` 0 `Idle`, 1 `Chase`, 2 `Attack`, 3 `Flee`, 4 `Return`, 5 `Dead`), 8 chief,
   16 moving, 32 gone, attackSeq u8, hitSeq u8; server -> client, every 6th tick to each client within 64 m of a goblin).
   Protocol 22: [world-2b2] `scene::DespawnReason` 4 `Left` (open-world.md "Zones", bodies: the body is alive in a sim
   zone the client's player left; the client removes its copy without a tombstone and takes a later spawn of the NetId).
-  Protocol 23: the kill marker (fight.md "Wire"): the owner block's `killSeq u8` after `hits` (`kSnapshotOwnerBytes`
-  64).
+  Protocols 23 and 24 are retired: separate builds of the next four changes used them before they were merged. Protocol
+  25 (fight.md "Wire"): the kill marker: the owner block's `killSeq u8` after `hits` (`kSnapshotOwnerBytes` 64).
+  Protocol 25: [chr-4] the goblin record is 22 B: after hitSeq, action u8 (`sim::GoblinAction` 0 `None`, 1 `SlamWindup`,
+  2 `Slam`, 3 `ChargeWindup`, 4 `Charge`; a value over 4 is refused), actionTicks u8 (ticks left in the phase, at most
+  255), maxHealth u8. A chief's slam pushes players through an Impulse zone (`ZoneStart`, a y-cylinder) whose start tick
+  is the slam's landing, sent when the wind-up starts.
 - **The fight** [wp-7] (fight.md "Wire"): `CastRejection` 4 `NoCharge`, 5 `Dead`; `sim::DamageCause` 1 `Blast`, 2
   `Fall`, 3 `Lava`, 4 `Void`, 5 `Crush` (reserved for [si-2]), 6 `Goblin` ([chr-3], protocol 21); `sim::GameMode` 0 `Sandbox`, 1 `Deathmatch`, 2
   `Felling`, 3 `Siege` (protocol 16); `sim::RoundPhase` 0 `Warmup`, 1 `Countdown`, 2 `Live`, 3 `Ended`; `sim::RoundEnd` 0
@@ -254,7 +258,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
     refuse (`NotAttuned`), never the decoder's.
   - `CastRejection` 6 `FormCooling` (retired by protocol 15: the decoder refuses it, never reuse it), 7 `NotAttuned`, 8
     `TooMuchConjured`, 9 `TooManyZones`, 10 `TooMuchFire` (reserved for spread's fire cap), 11 `NearSpawn`.
-  - Owner block +19 B after `useResult` (`kSnapshotOwnerBytes` 63 since protocol 15, 64 since protocol 23): push i16 x 3 (each within +-1 500),
+  - Owner block +19 B after `useResult` (`kSnapshotOwnerBytes` 63 since protocol 15, 64 since protocol 25): push i16 x 3 (each within +-1 500),
     status, slowQ (at most 16), slowLeft, rootLeft, pinLeft, ccGuardLeft, dashLeft (u8 each), dashDir i8 x 2 (the client
     restores these 12 and the dash's 3 before every replay; status bit 6, 64, is [mag-7]'s `PlayerStatus_Leaping`, owner
     block only), [mag-8]'s mana u16 (1/60 mana, at most 6 000; refused above)

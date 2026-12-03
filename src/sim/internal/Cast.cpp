@@ -699,6 +699,8 @@ namespace vortex::sim {
 
     uint32_t ZoneStartTick(const SpellTable& table, uint32_t runTick) { return runTick + table.zoneLeadTicks; }
 
+    uint16_t TakeFreeZoneId(CastContext& ctx, const ZoneSet& zones) { return TakeZoneId(ctx, zones); }
+
     uint8_t ZoneTeamMask(ZoneTarget target, TeamId casterTeam) {
         switch (target) {
         case ZoneTarget::Everyone: return 0xFF;

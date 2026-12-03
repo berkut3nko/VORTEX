@@ -37,8 +37,18 @@ export namespace vortex::scene {
     /// @brief A goblin: 18 voxels (1.13 m at 1/16 m), a large head, short legs.
     RigDesc GoblinRig();
 
-    enum class Clip : uint8_t { Idle = 0, Walk = 1, Run = 2, Fall = 3, Cast = 4, Hit = 5, Die = 6, Attack = 7 };
-    inline constexpr int kClipCount = 8;
+    enum class Clip : uint8_t {
+        Idle = 0, Walk = 1, Run = 2, Fall = 3, Cast = 4, Hit = 5, Die = 6, Attack = 7,
+        Flinch = 8,          ///< a strong hit: the body thrown back (a goblin)
+        SlamRaise = 9,       ///< both arms over the head, held (a slam's wind-up)
+        SlamStrike = 10,     ///< the arms down, the body bent into the ground (the slam lands)
+        ChargeCrouch = 11,   ///< a low crouch, the head up, the arms back, held (a charge's wind-up)
+        ChargeRun = 12,      ///< the body leant far forward, the arms back (the charge)
+    };
+    inline constexpr int kClipCount = 13;
+
+    /// @brief A held full-body pose that an action asks for (AnimInput::special).
+    enum class Special : uint8_t { None = 0, SlamRaise = 1, SlamStrike = 2, ChargeCrouch = 3, ChargeRun = 4 };
 
     /// @brief A pose: each bone's rotation in its parent's frame and the pelvis lift (figure voxels).
     struct Pose {
@@ -64,6 +74,8 @@ export namespace vortex::scene {
         uint8_t castSeq = 0;          ///< +1 per cast seen (wrapping); a change plays Cast
         uint8_t hitSeq = 0;           ///< +1 per hit taken; a change plays Hit
         uint8_t attackSeq = 0;        ///< +1 per melee swing; a change plays Attack
+        bool flinch = false;          ///< a hit plays Flinch instead of Hit (a stronger reaction)
+        Special special = Special::None;   ///< a held pose over the others, blended in over 0.12 s
     };
 
     /// @brief The state that blends the clips over time (one per figure).
@@ -74,6 +86,9 @@ export namespace vortex::scene {
         float castAge = 1.0e9f, hitAge = 1.0e9f, attackAge = 1.0e9f, deadAge = 0.0f;
         float speed = 0.0f;           ///< smoothed speed
         uint8_t castSeq = 0, hitSeq = 0, attackSeq = 0;
+        Special special = Special::None;
+        float specialAge = 0.0f;      ///< seconds since `special` changed
+        Special lastSpecial = Special::None;   ///< the pose blending out after a change
         bool seen = false;            ///< false until the first Animate (takes the counters without playing)
         bool dead = false;
     };

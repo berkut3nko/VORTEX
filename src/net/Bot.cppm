@@ -49,6 +49,7 @@ export namespace vortex::net {
         /// against the goblins of the GoblinStates (`vortex_server --dungeon`).
         bool dungeon = false;
         bool dungeonBack = false;         ///< [world-2b2] after the dungeon's rooms, back to the play bounds' middle
+        bool dungeonPassive = false;      ///< [chr-4] with `dungeon`: walks the rooms and never fights (`vortex_server --dungeon-passive`)
         bool stand = false;               ///< no controls at all
         /// Injected fault: its generator makes this chunk differently (client.wrapGenerator, BreakChunks);
         /// it stands until that chunk was installed from the server's data, then plays.

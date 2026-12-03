@@ -4,8 +4,8 @@
 
 | | |
 |---|---|
-| Status | `[chr-1]`, `[chr-2]` and `[chr-3]` built, not reviewed (2026-12-01): see "As built". |
-| Decided | The owner, product roadmap (game repository `docs/product/roadmap-and-launch.md` 4.1, 4.3, 6.2 C4 and C7): animation between Minecraft and Hytale, no face animation; NPCs are voxel figures with a small idle motion and text dialogue on the HUD; the cave is a PvE dungeon. Us (this design, 2026-12-01): everything else. |
+| Status | `[chr-1]`, `[chr-2]` and `[chr-3]` built, not reviewed (2026-12-01); `[chr-4]` built, not reviewed (2026-12-03): see "As built". |
+| Decided | The owner, product roadmap (game repository `docs/product/roadmap-and-launch.md` 4.1, 4.3, 6.2 C4 and C7): animation between Minecraft and Hytale, no face animation; NPCs are voxel figures with a small idle motion and text dialogue on the HUD; the cave is a PvE dungeon. The owner (2026-12-03, `[chr-4]`): goblins smarter, faster and more dangerous, an animation when they are hurt, red blood voxels, special attacks for the chief. Us (this design, 2026-12-01 and 2026-12-03): everything else. |
 | Marks | (e) is an estimate. (m) is a measurement. Code read at engine `35b81d0`. |
 
 ## Decision
@@ -70,26 +70,69 @@
 
 - **Places** (`voxel::PlanGoblins`): 2 goblins per room of the dungeon's `walkTargets` (1 in the guard room near the
   entrance, 3 in the boss hall, the last one the chief). At most 12.
-- **State** (`sim::Goblin`): id, feet, yaw, health (50; the chief 120: 2 and 3 direct blasts of 42 since the regulation of 2026-12-01), brain state, target slot, and counters of
-  attacks and hits (for the animation on the clients).
+- **State** (`sim::Goblin`): id, feet, yaw, health (50; the chief 120: 2 and 3 direct blasts of 42 since the regulation
+  of 2026-12-01), brain state, target slot, counters of attacks and hits (for the animation on the clients), the retreat
+  (once per life, its cover point) and the chief's action (`sim::GoblinAction`, the tick its phase ends, cooldowns, the
+  charge's direction and length). [chr-4]
 - **The brain** (`sim::StepGoblins`, once per tick): `Idle` (stand, turn now and then); `Chase` when a living player
-  is within 14 m with a clear line from eye to eye (checked every 10 ticks); `Attack` within 1.4 m (a hit of 6, the
-  chief 12, every 60 ticks); `Flee` from the target at 25 % health or less for 3 s, then back; `Dead` (it falls and
-  stays 10 s, then is gone). A goblin never leaves 30 m from its home; past that it goes back.
-- **Movement** is kinematic on voxels: 2.6 m/s (chase), 1.4 m/s (back), steps up 0.6 m, falls at most 1 m per tick;
-  a solid voxel at knee or head height blocks the move; the move along x or z alone is tried next.
+  is within 16 m with a clear line from eye to eye (checked every 10 ticks); `Attack` within 1.4 m (a hit of 9, the
+  chief 15, every 42 ticks: one goblin takes 12.9 health a second, so a player of 100 lasts 7.8 s against one);
+  `Dead` (it falls and stays 10 s, then is gone). A goblin never leaves 30 m from its home; past that it goes back.
+- **Flanks** ([chr-4]): the goblins that chase one target spread round it. The one with the lowest id keeps its
+  bearing from the target; the others keep their order round the target and take the bearings 360 / n degrees apart.
+  Farther than 4 m each goes to its point 2.5 m from the target, nearer to its point inside the reach. A goblin alone
+  goes straight; a blocked flank goes straight too. `GoblinBrain.ThreeGoblinsSpreadRoundTheTargetInsteadOfALine`.
+- **Retreat to cover** ([chr-4]): a goblin (never the chief) at 40 % health or less retreats once per life for 150
+  ticks (`Flee`). It tests 7 points 5 m away (straight away from the target, then 45, 90 and 135 degrees either side),
+  one ray each, once: the first with a floor near its own and no line from the target's eye is its cover; else the first
+  with a floor. It runs there at 4.2 m/s, gets 1 health back every 15 ticks, then chases the same target again.
+  `GoblinBrain.AHurtGoblinRetreatsToCoverHealsAndComesBack`, `GoblinBrain.TheChiefNeverRetreats`.
+- **The chief's specials** ([chr-4]); an action runs to its end whatever the target does, and nothing breaks it off but
+  death:
+  - **Slam**: with the target within 2.6 m, at most every 6 s. A wind-up of 48 ticks (0.8 s) standing with the club
+    raised, then damage round its feet: 24 at the centre to 8 at 3.5 m (horizontal, within 1.5 m up or down), 0
+    outside; then 24 ticks of recovery. The push is an Impulse zone (`sim::GoblinSlamZone`: a y-cylinder of 3.5 m, 1100
+    cm/s away and 450 cm/s up at the centre, on the landing tick alone) that the server starts with a `ZoneStart` when
+    the wind-up starts: the wind-up is the clients' lead, so prediction takes the push without a correction. A chief
+    killed in its wind-up cancels the zone (`ZoneCancel` at the tick of its death). Only where goblins may hurt players
+    (a fight, or `pve`). `GoblinBrain.TheChiefsSlamWindsUpThenHitsWithinItsRadiusOnly`.
+  - **Charge**: with the target 5 to 13 m away and seen in the last 10 ticks, at most every 7 s. A wind-up of 42 ticks
+    (0.7 s) crouched, turning to the target until 8 ticks before the run; then a straight run at 10 m/s along the locked
+    direction, to 2.5 m past the target's place at the lock (at most 54 ticks). The first living player within 1.1 m of
+    its feet takes 20 and stops it; a voxel in the way stops it too. `GoblinBrain.TheChiefsChargeWindsUpThenHitsThePlayerInItsPathOnly`.
+- **Movement** is kinematic on voxels: 3.8 m/s (chase; a player walks at 3.8 and runs at 7), 1.8 m/s (back), 4.2 m/s
+  (retreat), steps up 0.6 m, falls at most 1 m per tick; a solid voxel at knee or head height blocks the move; the move
+  along x or z alone is tried next (not in a charge); when that is blocked too, or makes less than a third of the step,
+  it follows the wall to one side (by its id, the other side when that is blocked) until the whole move is open again.
 - **Damage to goblins**: a blast's damage with `sim::BlastDamageAt` at the goblin's feet; a spell's damage boxes with
   15 per hit. On the server each goes through `DealDamage` as a `sim::DamageEvent` with `goblin` set. Offline the game
   applies the same values.
-- **Damage to players**: `DamageCause::Goblin` (6) through `DealDamage`.
+- **Damage to players**: swings, slams and charges are `DamageCause::Goblin` (6) through `DealDamage`.
 - **Respawn**: when no player has been within 60 m of the dungeon's middle for 3 minutes, every dead goblin comes
   back at its home with full health.
-- **Wire** (protocol 21): `MessageType::GoblinStates` (29), server to client on the events channel (taken on receipt),
+- **Wire** (protocol 25): `MessageType::GoblinStates` (29), server to client on the events channel (taken on receipt),
   every 6th tick to each client with a goblin within 64 m of its feet (and one empty message when the last one leaves).
-  6 bytes (the type, tick u32, count u8) and 19 bytes per goblin: id u16, feet as 3 x i32 in 1/256 m, yaw u8, health u8,
-  flags u8 (the state, chief, moving, gone), attack and hit counters u8. The values: engine/docs/notes/net.md section 2.
-  `GoblinWire.StatesRoundTripAtTheirSizes`.
-- **Cost**: 12 goblins, one line check every 10 ticks each; the per-tick time is in "Stages".
+  6 bytes (the type, tick u32, count u8) and 22 bytes per goblin: id u16, feet as 3 x i32 in 1/256 m, yaw u8, health u8,
+  flags u8 (the state, chief, moving, gone), attack and hit counters u8, and since protocol 25 action u8, actionTicks u8
+  (ticks left in the phase) and maxHealth u8. The values: engine/docs/notes/net.md section 2.
+  `GoblinWire.StatesRoundTripAtTheirSizes`, `GoblinWire.TheActionBytesRoundTripAndAnUnknownActionIsRefused`.
+- **On the client** ([chr-4], the game's `GoblinCrowd`; presentation only):
+  - **Blood**: 3 stages by the health fraction (`sim::GoblinBloodStage`: above 3/4 none, above 1/2 stage 1, above 1/4
+    stage 2, else 3; a dead goblin 3). Each stage is its own set of part models with blotches of 2 x 2 x 2 voxels and
+    single drops of the world palette's `blood` (id 94), from a fixed hash, more with each stage (a stage holds the
+    voxels of the stages below). A stage change gives the figure the other set (`ChangeFigureKind`); no model is changed
+    in place. 2 kinds x 4 stages, made once.
+  - **Hurt**: a new hitSeq plays the `Flinch` clip (the body thrown back), throws the drawn figure 0.35 m away from the
+    viewer and back in 0.3 s, and sprays blood particles. `GoblinCrowd::HurtThisFrame()` lists the hits learnt of on
+    the last Draw (id, feet, health lost, hits, killed, chief) and `GoblinCrowd::WasHit(id)` asks for one goblin: the
+    HUD's hit marker and sound read these.
+  - **Wind-ups**: the slam's wind-up holds the `SlamRaise` pose and draws a red ring at its 3.5 m reach and a second
+    ring that closes on the chief as the landing nears; the landing plays `SlamStrike` and throws dust round it. The
+    charge's wind-up holds `ChargeCrouch` and draws a red lane 13 m long and as wide as the hit along its facing; the run
+    plays `ChargeRun` with dust at its feet. `--goblin-show slam|charge` shows the 4 blood stages, a flinch every 40
+    frames and the chief's wind-up in front of the camera.
+- **Cost**: 12 goblins, one line check every 10 ticks each, 7 rays at most per retreat; the flank angles are one pass
+  over the goblins per tick; the per-tick time is in "Stages".
 
 ## Stages
 
@@ -98,6 +141,7 @@
 | `[chr-1]` | The rig: parts, clips, blending; players' figures offline and in a session | pose tests; 10 figures' draw cost (m); a screenshot of a walking and of a casting figure. **Built** |
 | `[chr-2]` | Villagers and dialogue | the placement and the loop are functions of the plan and the tick (a test); the dialogue parser (a test); a screenshot of the dialogue box. **Built** |
 | `[chr-3]` | Goblins: the brain, damage, the wire, respawn | sim tests; a `vortex_server` bot run in the dungeon with hashes equal and entities agreeing; a headless offline script. **Built** |
+| `[chr-4]` | Goblins remade: faster and harder hits, flanks, a retreat to cover, the chief's slam and charge with wind-ups, the hurt flinch and 3 blood stages (protocol 25) | `GoblinBrain.*` tests of the flanks, the retreat and each special (wind-up ticks, then damage in range only); `GoblinWire.*` for the new bytes; G28; a `vortex_server` bot run in the dungeon with hashes equal and entities agreeing; screenshots of the blood stages and of each wind-up. **Built** |
 
 ## As built
 
@@ -128,6 +172,20 @@ the machine, so the GPU figures are noisy).
 - **G26 with `pve = 1`** (by hand, 22000 ticks): exit 0, hashes equal, both entity checks agree, the window reached
   z -67 chunks, 30 edits kept and back; the goblins saw nobody (0 sight rays, 0 hits).
 - **Not checked by us:** a windowed walk, the dialogue keys with a real keyboard, and the feel of the clips.
+- **[chr-4]** (2026-12-03, the owner's Windows PC, dev build, headless.) `GoblinBrain.DISABLED_StepCostWithManyGoblins`
+  (48 goblins in 4 packs, 4 players, 1200 ticks): the step costs 0.0075 ms mean, 0.048 ms max per tick (11 353 sight
+  rays, 16 slams, 4 charges, 10 retreats). `--goblins` (G28): 6 kills, 2 hits on the player; the script now blasts from
+  frame 60, as the faster goblins killed a player who waited until frame 240 (12 hits in 4 s, the player slain at
+  tick 232). `vortex_server ... --dungeon --min-goblin-kills 1 --ticks 12000` (the [chr-3] command): 12 kills,
+  hashes equal, both `Entities: ... agree`, no check mismatch, the step 0.0047 ms mean, 0.91 ms max, 10 retreats; the
+  bots kill from range, so no goblin hit them. With `--dungeon-passive` (the bots walk on and never fight, 30 000
+  ticks): 24 hits, 200 hp, both bots slain once in the first rooms, hashes equal, entities agree, no check mismatch,
+  0 snaps, at most 0.44 m of correction. The respawned bots do not walk back, so no run reached the chief: the slam's
+  zone in a session (`ZoneStart`, `ZoneCancel`) is checked only by the sim tests and the code, not by a bot run.
+  `--goblin-show slam` and `--goblin-show charge`: the 4 blood stages read, the chief holds the raised club or the
+  crouch; the red marks show, paler in daylight than in the cave.
+- **Not checked by us ([chr-4]):** the feel and the difficulty of a fight in a window, whether the wind-ups can be read
+  and dodged, how the flanks and the retreat look, and the slam's push in a real session (owner check 40).
 
 ## Rejected alternatives
 

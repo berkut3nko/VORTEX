@@ -162,7 +162,7 @@ TEST(Mechanisms, WireSizes) {
 TEST(Mechanisms, SnapshotCarriesTheUseResultAndTheHoldPitch) {
     EXPECT_EQ(net::kSnapshotOwnerBytes, 64u) << "[wp-7]'s 39 + lastUseTick 4 + useResult 1 + [mag-8]'s magic state 19 + killSeq 1";
     EXPECT_EQ(net::kSnapshotPlayerBytes, 19u) << "[wp-7]'s 17 + holdPitch 1 + [mag-2]'s statusBits 1";
-    EXPECT_EQ(net::kProtocolVersion, 23u);   // the kill marker (22: DespawnReason::Left)
+    EXPECT_EQ(net::kProtocolVersion, 25u);   // the kill marker and [chr-4]'s goblin record (22: DespawnReason::Left)
 
     net::Snapshot s;
     s.tick = 10;

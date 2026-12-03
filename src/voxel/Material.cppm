@@ -154,6 +154,8 @@ export namespace vortex::voxel {
         /// Fire (spread.md "New world-palette ids"): the first id of each run of consecutive stages (planks k1..k6 and
         /// b1..b6, wood k1..k8 and b1..b8, foliage k1..k3 and b1..b2), then the residues: charred wood and burnt ground cover.
         uint8_t planksK1 = 0, planksB1 = 0, woodK1 = 0, woodB1 = 0, foliageK1 = 0, foliageB1 = 0, charredWood = 0, scorched = 0;
+        /// Blood: the red of a wounded goblin's figure (characters.md "Goblins"). No terrain holds it.
+        uint8_t blood = 0;
     };
 
     /// @brief Fills the world palette with a starter set of natural and building materials.

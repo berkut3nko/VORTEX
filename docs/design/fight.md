@@ -199,7 +199,7 @@ Protocol 11, the only bump in WP4-WP8 (`net::kProtocolVersion`; the values in no
 |---|---|
 | `Welcome` after the probes | `mode u8` (<= 2), `maxHealth u8` (>= 1), `maxCharges u8`, `chargeTicks u16`, `respawnTicks u16`: +7 B |
 | Owner block after `castRejected` | `health, charges, chargeTicks, flags, respawnTicks, lifeSeq, hits`, u8 each: +7 B (`kSnapshotOwnerBytes` 39; 44 since [mech-1] adds `lastUseTick`, `useResult` after them). Ticks left clamped to 255; flags `kDead` 1, `kProtected` 2, `kSpectator` 4 (more refused) |
-| Owner block after `hits` (protocol 23) | `killSeq u8`: +1 per kill the owner's damage made (a credited player kill in `StepFight`, a goblin kill in `DealGoblinDamage`), wrapping; the client shows the kill marker when it changes (`kSnapshotOwnerBytes` 64) |
+| Owner block after `hits` (protocol 25) | `killSeq u8`: +1 per kill the owner's damage made (a credited player kill in `StepFight`, a goblin kill in `DealGoblinDamage`), wrapping; the client shows the kill marker when it changes (`kSnapshotOwnerBytes` 64) |
 | Remote record after `flags` | `fight u8`: bits 0-6 health (at most 127), bit 7 dead (`kSnapshotPlayerBytes` 17) |
 | `Roster` (21) | `type, count u8` (<= 64), per player `slot u8, team u8` (<= 2), `kills u16, deaths u16`: 2 + 6 B each; duplicate slots refused; at most one per tick (sent at the end of `StepFight` when a kill, join, leave or the round start changed it) |
 | `RoundUpdate` (22) | `type, mode, phase, phaseEndTick u32, score1 u16, score2 u16, scoreLimit u16, winner u8` (0, 1, 2, 255), `end u8` (<= 4), `overtime u8` (<= 1): 16 B; protocol 16 (siege) adds `holdSince u32, holdTicks u16` (22 B), mode <= 3, end <= 5 |
@@ -249,7 +249,7 @@ The game's fight HUD (`src/FightHud.cpp`, `HudCanvas`; no ImGui), drawn only in 
 - charges: `maxCharges` pips of 6 x 6 px under the crosshair, the next one filling from the bottom;
 - the combat feel (`src/CombatFeel.cpp` over `fx::HitMarker` and `fx::DamageVignette`, fx-budget.md "Combat feel"):
   a hit marker (a short X of dots round the crosshair, 0.22 s, with `ui.hit.confirm`) whenever the owner block's
-  `hits` changes, and a larger red X (0.5 s, with `ui.hit.kill`) when its `killSeq` changes (protocol 23); a red
+  `hits` changes, and a larger red X (0.5 s, with `ui.hit.kill`) when its `killSeq` changes (protocol 25); a red
   screen edge in the present pass when the own health drops (a pulse per hit, larger for a larger hit, stronger
   towards the side of the newest threat within 1 s and 40 m: a goblin's swing or another player's cast), a faint
   beating edge under 35 % health, and `sfx.player.hurt` (-4 to 0 dB by the share lost). The offline game feeds the same

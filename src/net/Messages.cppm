@@ -47,8 +47,10 @@ export namespace vortex::net {
     /// 20: [world-2b] (EventKind::Skip 43: a batch's opSeqs of other clients' events).
     /// 21: [chr-3] (goblins: GoblinStates 29; DamageCause::Goblin 6).
     /// 22: [world-2b2] (DespawnReason::Left 4: a body of a sim zone the client's player left; no tombstone).
-    /// 23: the kill marker (the owner block's killSeq after hits, +1 B: kSnapshotOwnerBytes 64).
-    inline constexpr uint16_t kProtocolVersion = 23;
+    /// 23, 24: retired (separate builds of the changes in 25 used them before they were merged; never reuse).
+    /// 25: the kill marker (the owner block's killSeq after hits, +1 B: kSnapshotOwnerBytes 64); [chr-4] (GoblinRecord
+    /// +3 B, 22 B: action, actionTicks, maxHealth; the chief's slam is an Impulse zone).
+    inline constexpr uint16_t kProtocolVersion = 25;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
@@ -418,8 +420,9 @@ export namespace vortex::net {
 
     // --- goblins ([chr-3], docs/design/characters.md "Goblins") ---------------------------------
 
-    /// @brief One goblin as the server stepped it (19 B): id u16, feet as 3 x i32 in 1/256 m, yaw u8 (1/256 turn),
-    /// health u8, flags u8 (bits 0-2 sim::GoblinState, bit 3 chief, bit 4 moving, bit 5 gone), attackSeq u8, hitSeq u8.
+    /// @brief One goblin as the server stepped it (22 B): id u16, feet as 3 x i32 in 1/256 m, yaw u8 (1/256 turn),
+    /// health u8, flags u8 (bits 0-2 sim::GoblinState, bit 3 chief, bit 4 moving, bit 5 gone), attackSeq u8, hitSeq u8,
+    /// action u8 (sim::GoblinAction), actionTicks u8 (ticks left in the action's phase, at most 255), maxHealth u8.
     struct GoblinRecord {
         uint16_t id = 0;
         glm::vec3 feet{0.0f};             ///< quantised to 1/256 m by the encoding
@@ -427,12 +430,15 @@ export namespace vortex::net {
         uint8_t health = 0;
         uint8_t flags = 0;
         uint8_t attackSeq = 0, hitSeq = 0;
+        uint8_t action = 0;               ///< sim::GoblinAction
+        uint8_t actionTicks = 0;
+        uint8_t maxHealth = 0;
         static constexpr uint8_t kStateMask = 0x07, kChief = 0x08, kMoving = 0x10, kGone = 0x20;
         friend bool operator==(const GoblinRecord&, const GoblinRecord&) = default;
     };
-    inline constexpr size_t kGoblinRecordBytes = 19;
+    inline constexpr size_t kGoblinRecordBytes = 22;
     inline constexpr size_t kMaxGoblinRecords = 32;
-    /// @brief The goblins near the receiver at `tick` (6 B + 19 B per goblin with the type byte): tick u32, count u8.
+    /// @brief The goblins near the receiver at `tick` (6 B + 22 B per goblin with the type byte): tick u32, count u8.
     struct GoblinStates {
         uint32_t tick = 0;
         std::vector<GoblinRecord> goblins;
@@ -440,7 +446,8 @@ export namespace vortex::net {
     };
     inline constexpr size_t kGoblinStatesHeaderBytes = 6;
     std::vector<uint8_t> Encode(const GoblinStates& m);
-    /// @brief Refuses more than kMaxGoblinRecords, an id of 0, a state over sim::kMaxGoblinState, flag bits over 5.
+    /// @brief Refuses more than kMaxGoblinRecords, an id of 0, a state over sim::kMaxGoblinState, flag bits over 5, an
+    /// action over sim::kMaxGoblinAction.
     bool Decode(std::span<const uint8_t> bytes, GoblinStates& out);
 
     // --- chunk sync (stage 7a) -------------------------------------------------------------------
