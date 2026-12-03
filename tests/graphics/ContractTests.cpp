@@ -83,6 +83,7 @@ namespace {
         {"u_Lights", 8, BindingType::StorageBuffer, "LightBuffer"},
         {"u_Particles", 9, BindingType::StorageBuffer, "ParticleBuffer"},
         {"u_Hud", 10, BindingType::StorageBuffer, "HudBuffer"},
+        {"u_FogPuffs", 11, BindingType::StorageBuffer, "FogPuffBuffer"},
     };
     constexpr uint32_t kFirstTextureBinding = 16;
 
@@ -123,7 +124,9 @@ namespace {
               {20, "u_PrevLighting"}, {21, "u_PrevLightCount"}, {22, "u_PrevDepth"}, {23, "u_PrevNormal"}}},
             {"composite", "fullscreen.vert", "composite.frag", {"u_Frame", "u_Materials", "u_Lights"},
              {{16, "u_GMaterial"}, {17, "u_GNormal"}, {18, "u_GDepth"}, {19, "u_Lighting"}, {20, "u_LightCount"}}},
-            {"particles", "particles.vert", "particles.frag", {"u_Frame", "u_Particles"}, {}},
+            {"composite_fog", "fullscreen.vert", "composite_fog.frag", {"u_Frame", "u_Materials", "u_Lights", "u_FogPuffs"},
+             {{16, "u_GMaterial"}, {17, "u_GNormal"}, {18, "u_GDepth"}, {19, "u_Lighting"}, {20, "u_LightCount"}}},
+            {"particles", "particles.vert", "particles.frag", {"u_Frame", "u_Particles", "u_FogPuffs"}, {}},
             {"taa", "fullscreen.vert", "taa.frag", {"u_Frame"},
              {{16, "u_Color"}, {17, "u_History"}, {18, "u_GVelocity"}, {19, "u_GDepth"}}},
             {"present", "fullscreen.vert", "present.frag", {"u_Frame"}, {{16, "u_Color"}}},
@@ -134,7 +137,7 @@ namespace {
 
     const char* const kShaderFiles[] = {
         "fullscreen.vert", "gbuffer_world.frag", "gbuffer_object.vert", "gbuffer_object_front.frag",
-        "gbuffer_object_inside.frag", "lighting.frag", "composite.frag", "particles.vert",
+        "gbuffer_object_inside.frag", "lighting.frag", "composite.frag", "composite_fog.frag", "particles.vert",
         "particles.frag", "taa.frag", "present.frag", "hud.vert", "hud.frag",
     };
 
@@ -427,7 +430,7 @@ TEST(ShaderContract, LightingWritesIrradianceAndCount) {
 }
 
 TEST(ShaderContract, SingleTargetPassesWriteOneFloatColour) {
-    for (const char* file : {"composite.frag", "particles.frag", "taa.frag", "present.frag", "hud.frag"}) {
+    for (const char* file : {"composite.frag", "composite_fog.frag", "particles.frag", "taa.frag", "present.frag", "hud.frag"}) {
         LOAD_SHADER(r, file);
         ASSERT_EQ(r.outputs.size(), 1u) << file;
         EXPECT_EQ(r.outputs[0].location, 0u) << file;
@@ -435,7 +438,7 @@ TEST(ShaderContract, SingleTargetPassesWriteOneFloatColour) {
         EXPECT_EQ(r.outputs[0].components, 4u) << file;
     }
     // These passes render without a depth attachment, so they cannot write depth.
-    for (const char* file : {"composite.frag", "taa.frag", "present.frag", "hud.frag"}) {
+    for (const char* file : {"composite.frag", "composite_fog.frag", "taa.frag", "present.frag", "hud.frag"}) {
         LOAD_SHADER(r, file);
         EXPECT_FALSE(r.writesDepth) << file;
     }
@@ -466,7 +469,7 @@ TEST(LayoutContract, FrameUniformsMatchTheGlslBlock) {
         const BlockLayout& block = *blockPtr;
         SCOPED_TRACE(file);
 
-        EXPECT_EQ(block.members.size(), 27u);
+        EXPECT_EQ(block.members.size(), 33u);
         EXPECT_EQ(block.arrayStride, 0u);
 #define VX_EXPECT_FRAME_MEMBER(member) ExpectMember(block, #member, offsetof(FrameUniforms, member))
         VX_EXPECT_FRAME_MEMBER(viewProj);
@@ -496,6 +499,12 @@ TEST(LayoutContract, FrameUniformsMatchTheGlslBlock) {
         VX_EXPECT_FRAME_MEMBER(playBounds);
         VX_EXPECT_FRAME_MEMBER(effectLights);
         VX_EXPECT_FRAME_MEMBER(edgeVignette);
+        VX_EXPECT_FRAME_MEMBER(fogSun);
+        VX_EXPECT_FRAME_MEMBER(fogMist);
+        VX_EXPECT_FRAME_MEMBER(fogLocal);
+        VX_EXPECT_FRAME_MEMBER(fogMap);
+        VX_EXPECT_FRAME_MEMBER(fogWind);
+        VX_EXPECT_FRAME_MEMBER(fogCounts);
 #undef VX_EXPECT_FRAME_MEMBER
 
         // The members are declared in the same order as in C++ and the block is as large as the struct.
@@ -503,8 +512,8 @@ TEST(LayoutContract, FrameUniformsMatchTheGlslBlock) {
             EXPECT_LT(block.members[i - 1].offset, block.members[i].offset) << block.members[i].name;
         }
         if (!block.members.empty()) {
-            EXPECT_EQ(block.members.back().name, "edgeVignette");
-            EXPECT_EQ(block.members.back().offset + sizeof(glm::vec4), sizeof(FrameUniforms));
+            EXPECT_EQ(block.members.back().name, "fogCounts");
+            EXPECT_EQ(block.members.back().offset + sizeof(glm::ivec4), sizeof(FrameUniforms));
         }
     }
     EXPECT_GT(checked, 0) << "no shader declares u_Frame";
@@ -557,7 +566,7 @@ TEST(LayoutContract, WaterChunkSizeMatchesTheChunkSize) {
         if (value == std::string::npos) return std::nullopt;
         return std::strtof(text.c_str() + value + 1, nullptr);
     };
-    const std::optional<float> water = constant("composite.frag", "const float VX_WATER_CHUNK_VOXELS");
+    const std::optional<float> water = constant("include/composite.glsl", "const float VX_WATER_CHUNK_VOXELS");
     const std::optional<float> trace = constant("shared/trace.glsl", "VX_CONST_INT(VX_CHUNK_SIZE");
     ASSERT_TRUE(water.has_value());
     ASSERT_TRUE(trace.has_value());
@@ -655,6 +664,16 @@ TEST(LayoutContract, HudQuadMatchesVxHudQuad) {
     // data.y / data.z are bitsLo / bitsHi, read as a uvec4 after the colour.
     EXPECT_EQ(offsetof(HudQuad, bitsLo), offsetof(HudQuad, color) + 4);
     EXPECT_EQ(offsetof(HudQuad, bitsHi), offsetof(HudQuad, color) + 8);
+}
+
+TEST(LayoutContract, FogPuffMatchesVxFogPuff) {
+    const BlockLayout* layout = FindBlockInAnyShader("VxFogPuff", true);
+    ASSERT_NE(layout, nullptr) << "no shader declares VxFogPuff puffs[]";
+    EXPECT_EQ(layout->arrayStride, sizeof(fx::GpuFogPuff));
+    EXPECT_EQ(layout->members.size(), 3u);
+    ExpectMember(*layout, "centerRadius", offsetof(fx::GpuFogPuff, centerRadius));
+    ExpectMember(*layout, "colorDensity", offsetof(fx::GpuFogPuff, colorDensity));
+    ExpectMember(*layout, "pixelRect", offsetof(fx::GpuFogPuff, pixelRect));
 }
 
 // hud.frag finds a glyph cell's bit with the grid size from common.glsl; the CPU font packs the

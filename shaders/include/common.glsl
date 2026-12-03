@@ -16,6 +16,7 @@
 //      VX_NEED_LIGHTS      point lights
 //      VX_NEED_PARTICLES   particle instances
 //      VX_NEED_HUD         HUD quads (game interface, drawn after tone mapping)
+//      VX_NEED_FOG_PUFFS   blast-dust puffs (fog.md stage 1)
 //  Only declared resources end up in the pipeline layout (layouts are reflected from SPIR-V),
 //  and the renderer binds resources BY NAME (u_Frame, u_Grid, ...), so names here matter.
 //
@@ -58,6 +59,12 @@ layout(set = 0, binding = 0, std140) uniform FrameUniforms {
     vec4 playBounds;             // xy = min x / z, zw = max x / z of the session's play bounds (render space, m); zw <= xy: none (offline)
     ivec4 effectLights;          // x effect light count, y first record (two records per light in u_Lights after the shadowed ones), zw 0
     vec4 edgeVignette;           // x damage edge strength 0..1, yz its direction (screen, x right, y down; 0 = none), w direction share (present pass)
+    vec4 fogSun;                 // x phase g, y sun in-scatter scale (0 = no lobe), z ambient scale, w fog top (zw: fog.md stage 2)
+    vec4 fogMist;                // ground mist: x density d0 (1/m; 0 = none), y falloff k (1/m), z base (render space y), w start distance (m)
+    vec4 fogLocal;               // x layer density, y dust scale, z cave density (xyz: fog.md stage 2), w largest added density (1/m)
+    vec4 fogMap;                 // xy window min xz (render space), zw window size (m) (fog.md stage 2)
+    vec4 fogWind;                // xy wind (m/s), z sim blend, w noise scale (fog.md stage 3)
+    ivec4 fogCounts;             // x puff records in u_FogPuffs, y march segments (stage 2), z fog preset (0 off .. 3 high), w 0
 } u_Frame;
 
 const int VX_FEATURE_SUN_SHADOWS      = 1;
@@ -124,6 +131,12 @@ struct VxHudQuad {           // mirrors vortex::HudQuad (32 bytes)
 // A HUD quad is covered by VX_HUD_CELLS_X x VX_HUD_CELLS_Y cells (row-major from the top-left,
 // bit = row * VX_HUD_CELLS_X + column); a cell is drawn when its bit is set. Mirrors
 // vortex::BitmapFont::kGlyphWidth / kGlyphHeight.
+struct VxFogPuff {           // mirrors fx::GpuFogPuff (48 bytes)
+    vec4 centerRadius;       // xyz = centre (render space, m), w = radius (m)
+    vec4 colorDensity;       // rgb = dust colour (linear), w = density at the centre (1/m)
+    vec4 pixelRect;          // x0, y0, x1, y1 in render pixels (gl_FragCoord); x1 <= x0: none
+};
+
 const int VX_HUD_CELLS_X = 5;
 const int VX_HUD_CELLS_Y = 9;
 
@@ -160,6 +173,10 @@ layout(set = 0, binding = 9, std430) readonly buffer ParticleBuffer  { VxParticl
 
 #ifdef VX_NEED_HUD
 layout(set = 0, binding = 10, std430) readonly buffer HudBuffer      { VxHudQuad quads[]; } u_Hud;
+#endif
+
+#ifdef VX_NEED_FOG_PUFFS
+layout(set = 0, binding = 11, std430) readonly buffer FogPuffBuffer  { VxFogPuff puffs[]; } u_FogPuffs;
 #endif
 
 // ---- Accessors for shared/trace.glsl ---------------------------------------------------------

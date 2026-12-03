@@ -263,6 +263,15 @@ export namespace vortex {
         /// (at most 32 each per call), and PresentBlast for each site check that released something.
         void PresentSpread(std::span<const voxel::VoxelEdit> edits, std::span<const sim::BlastResult> released);
 
+        // --- fog (docs/design/fog.md stage 1): presentation only --------------------------------------
+        /// @brief Fills `fog`'s ground mist from the style table (its base at `seaLevel` plus the style's height) and
+        /// sets the sun lobe. The engine starts with the default style at sea level 0.
+        void SetFogStyle(fx::FogStyleId style, float seaLevel);
+        fx::FogStyleId FogStyle() const;
+        const fx::FogPuffs& FogPuffs() const;
+        static constexpr float kFogPhaseG = 0.6f;        ///< the sun lobe's Henyey-Greenstein g
+        static constexpr float kFogSunScatter = 0.12f;   ///< the sun lobe's in-scatter scale
+
         /// @brief Print the per-blast `Blast:` line for every blast this engine presents (Decision 3
         /// of [wp-8]: default false; the game turns it on for offline runs and with `--blast-log`).
         void SetBlastLog(bool on);

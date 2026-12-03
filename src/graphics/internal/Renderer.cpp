@@ -72,7 +72,7 @@ namespace vortex::graphics {
                                                                     "upload"};
 
         enum class PipelineId : size_t {
-            GBufferWorld, GBufferObjectFront, GBufferObjectInside, Lighting, Composite, Particles, Taa, Present, Hud, Count
+            GBufferWorld, GBufferObjectFront, GBufferObjectInside, Lighting, Composite, CompositeFog, Particles, Taa, Present, Hud, Count
         };
         constexpr size_t kPipelineCount = static_cast<size_t>(PipelineId::Count);
 
@@ -244,6 +244,8 @@ namespace vortex::graphics {
 
             fullscreen(PipelineId::Lighting, "lighting", "lighting.frag.spv", {kHdrFormat, kCountFormat});
             fullscreen(PipelineId::Composite, "composite", "composite.frag.spv", {kHdrFormat});
+            // fog.md stage 1: the same body with the fog terms; every fog preset but `off` draws with it.
+            fullscreen(PipelineId::CompositeFog, "composite_fog", "composite_fog.frag.spv", {kHdrFormat});
 
             PipelineDesc& particles = descs[static_cast<size_t>(PipelineId::Particles)];
             particles.name = "particles";
@@ -303,6 +305,7 @@ namespace vortex::graphics {
             Buffer lights;
             Buffer particles;
             Buffer hud;
+            Buffer fogPuffs;
             Buffer staging;
             DeletionQueue deletions;
         };
@@ -575,9 +578,11 @@ namespace vortex::graphics {
                 frame.particles = CreateBuffer(*device, 256 * sizeof(fx::GpuParticle), storage, BufferKind::CpuToGpu,
                                                std::format("Frame {} particles", i));
                 frame.hud = CreateBuffer(*device, 256 * sizeof(HudQuad), storage, BufferKind::CpuToGpu, std::format("Frame {} hud", i));
+                frame.fogPuffs = CreateBuffer(*device, fx::FogPuffs::kSlots * sizeof(fx::GpuFogPuff), storage, BufferKind::CpuToGpu,
+                                              std::format("Frame {} fog puffs", i));
                 frame.staging = CreateBuffer(*device, kStagingBytes, 0, BufferKind::Staging, std::format("Frame {} staging", i));
                 if (!frame.uniforms || !frame.instances || !frame.bvh || !frame.drawList || !frame.lights || !frame.particles ||
-                    !frame.hud || !frame.staging) {
+                    !frame.hud || !frame.fogPuffs || !frame.staging) {
                     return false;
                 }
             }
@@ -589,6 +594,7 @@ namespace vortex::graphics {
             for (FrameContext& frame : frames) {
                 frame.deletions.Flush();
                 DestroyBuffer(*device, frame.staging);
+                DestroyBuffer(*device, frame.fogPuffs);
                 DestroyBuffer(*device, frame.hud);
                 DestroyBuffer(*device, frame.particles);
                 DestroyBuffer(*device, frame.lights);
@@ -1341,6 +1347,21 @@ namespace vortex::graphics {
             data.particleCount = Upload<fx::GpuParticle>(frame, frame.particles, input.particles, "particles");
             data.hudCount = Upload<HudQuad>(frame, frame.hud, input.hud, "hud");
 
+            // --- fog (fog.md stage 1): the lobe, the ground mist and the puffs; `off` draws none ----------------
+            // u_FogPuffs stays bound when no puff is uploaded: particles.vert declares it on every preset.
+            const bool fogTerms = settings.fogPreset != FogPreset::Off;
+            const std::span<const fx::GpuFogPuff> puffs =
+                fogTerms ? input.fogPuffs.first(std::min<size_t>(input.fogPuffs.size(), fx::FogPuffs::kSlots)) : std::span<const fx::GpuFogPuff>{};
+            const uint32_t puffCount = Upload<fx::GpuFogPuff>(frame, frame.fogPuffs, puffs, "fog puffs");
+            u.fogSun = glm::vec4(input.fog.phaseG, fogTerms ? input.fog.sunScatter : 0.0f, 1.0f, 0.0f);
+            u.fogMist = glm::vec4(fogTerms ? input.fog.mistDensity : 0.0f, input.fog.mistFalloff,
+                                  static_cast<float>(static_cast<double>(input.fog.mistBase) - origin.y), input.fog.startDistance);
+            u.fogLocal = glm::vec4(0.0f, 0.0f, 0.0f, fogTerms ? input.fog.addMax : 0.0f);
+            u.fogMap = glm::vec4(0.0f);
+            u.fogWind = glm::vec4(0.0f);
+            u.fogCounts = glm::ivec4(static_cast<int>(puffCount), 0, static_cast<int>(settings.fogPreset), 0);
+            stats.fogPuffs = puffCount;
+
             // --- uniforms ------------------------------------------------------------------------
             int features = 0;
             if (settings.sunShadows) features |= Feature_SunShadows;
@@ -1390,6 +1411,7 @@ namespace vortex::graphics {
             if (name == "u_Lights") return &frame.lights;
             if (name == "u_Particles") return &frame.particles;
             if (name == "u_Hud") return &frame.hud;
+            if (name == "u_FogPuffs") return &frame.fogPuffs;
             return nullptr;
         }
 
@@ -1518,7 +1540,8 @@ namespace vortex::graphics {
                 TextureBinding{"u_LightCount", targets.lightCount[cur].view, nearestSampler},
             };
             BeginRendering(cmd, targets.render, colors, nullptr);
-            if (BindPipeline(frame, PipelineId::Composite, targets.render, textures)) vkCmdDraw(cmd, 3, 1, 0, 0);
+            const PipelineId composite = settings.fogPreset == FogPreset::Off ? PipelineId::Composite : PipelineId::CompositeFog;
+            if (BindPipeline(frame, composite, targets.render, textures)) vkCmdDraw(cmd, 3, 1, 0, 0);
             vkCmdEndRendering(cmd);
             EndPass(frame, Pass::Composite);
         }
@@ -1648,7 +1671,7 @@ namespace vortex::graphics {
             uint64_t bytes = voxels.occ.size + voxels.ids.size + voxels.grid.size + voxels.materials.size;
             for (const FrameContext& frame : frames) {
                 bytes += frame.uniforms.size + frame.instances.size + frame.bvh.size + frame.drawList.size + frame.lights.size +
-                         frame.particles.size + frame.hud.size + frame.staging.size;
+                         frame.particles.size + frame.hud.size + frame.fogPuffs.size + frame.staging.size;
             }
             targets.ForEach([&bytes](Image& image) {
                 if (image) bytes += static_cast<uint64_t>(image.extent.width) * image.extent.height * BytesPerPixel(image.format);
@@ -1967,6 +1990,26 @@ namespace vortex::graphics {
     // =============================================================================================
     //  Renderer
     // =============================================================================================
+    bool ParseFogPreset(std::string_view name, FogPreset& out) {
+        for (FogPreset preset : {FogPreset::Off, FogPreset::Low, FogPreset::Medium, FogPreset::High}) {
+            if (name == FogPresetName(preset)) {
+                out = preset;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    const char* FogPresetName(FogPreset preset) {
+        switch (preset) {
+        case FogPreset::Off: return "off";
+        case FogPreset::Low: return "low";
+        case FogPreset::Medium: return "medium";
+        case FogPreset::High: return "high";
+        }
+        return "low";
+    }
+
     Renderer::Renderer() : m_Impl(std::make_unique<Impl>()) {}
 
     Renderer::~Renderer() { Shutdown(); }

@@ -14,6 +14,13 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **Fog stage 1 ([fog-1]): built, not reviewed** (2026-12-03; [design/fog.md](design/fog.md) "Stages" 1, the game's
+  docs/owner-checks.md check 42). With `--fog low` (the default; a session never draws `off`) the composite draws
+  a haze lobe towards the sun, a bounded ground mist per region style (`--fog-style` offline) and up to 8 blast-dust
+  puffs (`fx::FogPuffs`, 2.5 s each, from `Engine::PresentBlast`), with no new pass; `--fog off` draws with
+  `composite.frag` as before. Measured on the stronger PC (`Intel(R) Graphics`): composite +0.04 ms at the valley
+  view, +0.05 ms at the probe, +0.07 ms with 8 puffs; the UHD 620 is not measured yet. Not done: the Thermal smoke
+  and steam (magic.md), a puff for a cast over a chunk that still syncs, the SIMD16 check (Mesa only).
 - **Film mode: built, not reviewed** (2026-12-03; the game's README "Controls", docs/owner-checks.md check 41). For the
   pre-demo clips: F10 hides every HUD item but the damage edge, and the drawn camera is smoothed by a critically damped
   spring that never passes its target (`fx::FilmCamera`, one strength `fx::kFilmSmoothSeconds`); aims, casts and the
@@ -579,7 +586,7 @@ In this order:
 4. **[si-2] Impacts with crush damage** (with the `NeckCheck` split and a chunk-source interface first). A falling
     tower cracks walls and kills. [design/shred.md](design/shred.md), "SI-2 - impacts (inertial contact)". 7-11 d (e).
 5. **[fog-1] Fog stage 1.** Haze toward the sun, low mist and blast dust puffs, without losing frame rate.
-    [design/fog.md](design/fog.md), "Stages" 1. About 4 d (e).
+    [design/fog.md](design/fog.md), "Stages" 1. About 4 d (e). State: built 2026-12-03, not reviewed (see "Now").
 6. **[spread-S1] Fire offline.** A burning house that falls, offline only, no wire change (its smoke feeds fog later).
     [design/spread.md](design/spread.md), "Stages" S1. Large (e). State: built 2026-11-27, ahead of [si-2] and [fog-1]
     (the owner's call), not reviewed (see "Now").
@@ -678,7 +685,7 @@ never been measured.
 
 ## State
 
-Tests: **1386** in ctest: 1378 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1398** in ctest: 1390 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
@@ -698,7 +705,7 @@ found), none needing a GPU (the ENet and relay ones use UDP on 127.0.0.1). The o
 | Import | MagicaVoxel `.vox` read / write, glTF voxelisation. | |
 | Physics | Jolt behind an engine interface, fixed step, character moved by `sim::StepPlayer` (restorable for replays); terrain colliders streamed and requested by moving bodies; bodies without a ready (or not yet re-cooked) collider frozen with their velocity; a parked body woken when its edited ground gets a collider. | Guard gaps under Later. |
 | Particles | CPU pool with emitters, voxel collision, presets. | Pool of 8192, blended particles sorted every frame, additive ones not; fight cost unmeasured ([wp-8]). |
-| Renderer | Ray-marched G-buffer (primary rays end at the edge-fog radius), ray-traced sun shadows, AO, emissive voxel light, point lights, temporal accumulation, fog, particles, TAA, tone mapping; headless screenshots; validation-clean on the UHD 620. Present mode FIFO_RELAXED / FIFO / IMMEDIATE by preference, 3 images; per-pass GPU timers with `upload`, the `Perf:` line. | perf.md stages 1-3 built: M0, P1, G1, G2; block B next (L1, H1); P1's windowed result is the owner's; reflections, bloom, shadowed particles. |
+| Renderer | Ray-marched G-buffer (primary rays end at the edge-fog radius), ray-traced sun shadows, AO, emissive voxel light, point lights, temporal accumulation, fog (presets off / low / medium / high: stage 1 adds the sun lobe, a ground mist and 8 blast-dust puffs in composite, [fog-1]), particles, TAA, tone mapping; headless screenshots; validation-clean on the UHD 620. Present mode FIFO_RELAXED / FIFO / IMMEDIATE by preference, 3 images; per-pass GPU timers with `upload`, the `Perf:` line. | perf.md stages 1-3 built: M0, P1, G1, G2; block B next (L1, H1); P1's windowed result is the owner's; reflections, bloom, shadowed particles. |
 | Editor | `vortex.editor` (F1): fly camera, selection with translate / rotate gizmo, inspector, terrain brush, primitives, `.vox` / glTF import, environment / render / profiler / world panels; tool logic unit tested. | Editor list under Later. |
 | Simulation | `sim::Simulation`: world, physics, terrain colliders and scene on a numbered fixed tick; `sim::WorldOp` / `ApplyOp`; `sim::Blast`; the rules seam `vortex.sim:rules` (`sim::AimAction`, `sim::ResolveAction`: every cast, server and offline; [wp-6]); no renderer or window. The fight's rules `vortex.sim:combat` ([wp-7]: damage, charges, lives, teams, the round, Felling's tower). | Crush damage waits for [si-2]; spells for [mag-1]. |
 | Sessions (M1) | Networking stages 0-8 built, reviewed and committed ([design/networking.md](design/networking.md), "Stages"). `vortex.net` over ENet: server-authoritative terrain operations, predicted movement, replicated bodies with NetIds (2 new per tick, 64 awake, 256 live), joins by chunk sync, a moving 48-chunk client window on every region whose window is not exactly 48 chunks (the playground sees 88 m, [wp-5]), the play bounds drawn as a curtain with an edge hint ([wp-5]), hash and entity checks with repair, server terrain mode; `vortex_server`, `vortex_bot`, `tools/soak.sh`, `tools/session-check.sh`. Owner LAN run 2026-11-17 (stage 7b's commits): "seamless". | M1 acceptance (owner's LAN run on stage 8 or a later pair); the play-bounds curtain's look confirmed only by the owner (owner check 15); 5v5 never run; the arena walker's 1.49 s quiet p99 unexplained; the arena walker's 150 s still stretch in G19 of 2026-11-22 unexplained (trees on its line were only a contributing weakness; the walk line now names the next one's surroundings, and the walker's verdict fails one over 20 s); pacer on a slow lossy link (M6); re-sent chunks for a walker (memory); bodies frozen awake count against the cap; a server body that never sleeps (creeps about 1 mm/s) holds a soak bot's drain open: G17 fails intermittently with `drain did not hold again` (known flake since 2026-11-17, 2 of 5 runs on 2026-11-24; measured values 2026-11-24); Windows build not reproducible. |
