@@ -443,7 +443,9 @@ current layout per image). All full-screen passes use `fullscreen.vert` (3 verti
    gNormal[prev]) with weight `1 / min(count + 1, maxHistory)`.
 3. **composite** - attachment hdr. Sky for empty pixels; otherwise albedo (material colour
    with per-voxel variation) x filtered lighting + emission + specular, then the effect lights,
-   then height fog. Effect lights (blast flashes, `PointLight::effect`) are not traced in the
+   then height fog (with preset `low` and up also the sun lobe, the ground mist and the blast-dust puffs of
+   fog.md stage 1: `shared/fog.glsl`, closed forms only, no extra pass). Effect lights
+   (blast flashes, `PointLight::effect`) are not traced in the
    lighting pass: the renderer merges them on the CPU into at most 8 (`fx::MergeEffectLights`)
    and puts two `u_Lights` records per light after the shadowed ones (A: position and radius,
    radiance; B: the clip box min and max, render space). `FrameUniforms::effectLights` holds the
@@ -511,7 +513,7 @@ renderer binds (both clamp-to-edge); G-buffer inputs are read with `texelFetch`.
 | gbuffer_object_front | `gbuffer_object.vert` / `gbuffer_object_front.frag` | same | D32, test GREATER, write | BACK, CCW | opaque |
 | gbuffer_object_inside | `gbuffer_object.vert` / `gbuffer_object_inside.frag` | same | D32, test GREATER, write | FRONT, CCW | opaque |
 | lighting | `fullscreen.vert` / `lighting.frag` | RGBA16F, R8_UNORM | - | none | opaque |
-| composite | `fullscreen.vert` / `composite.frag` | RGBA16F | - | none | opaque |
+| composite | `fullscreen.vert` / `composite.frag` (fog preset `off`) or `composite_fog.frag` (`low` and up), both from `include/composite.glsl` | RGBA16F | - | none | opaque |
 | particles | `particles.vert` / `particles.frag` | RGBA16F | D32, test GREATER, no write | none | premultiplied |
 | taa | `fullscreen.vert` / `taa.frag` | RGBA16F | - | none | opaque |
 | present | `fullscreen.vert` / `present.frag` | backbuffer format | - | none | opaque |
@@ -532,8 +534,8 @@ Resources per shader (set 0):
 | `gbuffer_object.vert` | `u_Frame`, `u_Instances`, `u_DrawList` | - |
 | `gbuffer_object_*.frag` | `u_Frame`, `u_Grid`, `u_Occ`, `u_Ids`, `u_Instances`, `u_Bvh` | - |
 | `lighting.frag` | `u_Frame`, trace buffers, `u_Materials`, `u_Lights` | 16 `u_GMaterial` usampler2D nearest; 17 `u_GNormal` sampler2D nearest; 18 `u_GDepth` sampler2D nearest; 19 `u_GVelocity` sampler2D nearest; 20 `u_PrevLighting` sampler2D linear; 21 `u_PrevLightCount` sampler2D linear; 22 `u_PrevDepth` sampler2D nearest; 23 `u_PrevNormal` sampler2D nearest |
-| `composite.frag` | `u_Frame`, `u_Materials`, `u_Lights` (effect lights only) | 16 `u_GMaterial` usampler2D nearest; 17 `u_GNormal` sampler2D nearest; 18 `u_GDepth` sampler2D nearest; 19 `u_Lighting` sampler2D nearest; 20 `u_LightCount` sampler2D nearest |
-| `particles.vert` / `.frag` | `u_Frame`, `u_Particles` | - |
+| `composite.frag` | `u_Frame`, `u_Materials`, `u_Lights` (effect lights only); `composite_fog.frag` also 11 `u_FogPuffs` | 16 `u_GMaterial` usampler2D nearest; 17 `u_GNormal` sampler2D nearest; 18 `u_GDepth` sampler2D nearest; 19 `u_Lighting` sampler2D nearest; 20 `u_LightCount` sampler2D nearest |
+| `particles.vert` / `.frag` | `u_Frame`, `u_Particles`, `u_FogPuffs` | - |
 | `taa.frag` | `u_Frame` | 16 `u_Color` sampler2D nearest; 17 `u_History` sampler2D linear; 18 `u_GVelocity` sampler2D nearest; 19 `u_GDepth` sampler2D nearest |
 | `present.frag` | `u_Frame` | 16 `u_Color` sampler2D linear |
 | `hud.vert` / `.frag` | `u_Frame`, `u_Hud` | - |

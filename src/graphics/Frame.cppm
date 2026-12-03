@@ -50,8 +50,14 @@ export namespace vortex::graphics {
         glm::vec4 playBounds{0.0f};      ///< min x, min z, max x, max z of the session's play bounds (render space, m); max <= min: none
         glm::ivec4 effectLights{0};      ///< x effect light count (<= 8), y first record in u_Lights (= counts.z), zw 0
         glm::vec4 edgeVignette{0.0f};    ///< x damage edge strength 0..1, yz its direction (screen, y down), w direction share
+        glm::vec4 fogSun{0.0f};          ///< x phase g, y sun in-scatter scale, z ambient scale, w fog top (zw: stage 2)
+        glm::vec4 fogMist{0.0f};         ///< x d0 (1/m), y k (1/m), z base (render space y), w start (m)
+        glm::vec4 fogLocal{0.0f};        ///< x layer, y dust, z cave (stage 2), w largest added density (1/m)
+        glm::vec4 fogMap{0.0f};          ///< stage 2: window min xz (render space), size xz (m)
+        glm::vec4 fogWind{0.0f};         ///< stage 3: wind xy (m/s), z sim blend, w noise scale
+        glm::ivec4 fogCounts{0};         ///< x puffs, y segments (stage 2), z preset (0 off .. 3 high), w 0
     };
-    static_assert(sizeof(FrameUniforms) == 3 * 64 + 24 * 16);
+    static_assert(sizeof(FrameUniforms) == 3 * 64 + 30 * 16);
 
     /// @brief Feature bits of FrameUniforms::settings.x (VX_FEATURE_* in common.glsl).
     enum FeatureFlags : int {
@@ -114,6 +120,13 @@ export namespace vortex::graphics {
         float baseHeight = 0.0f;                 ///< World Y where the fog is densest.
         float startDistance = 8.0f;
         float maxOpacity = 1.0f;
+        // fog.md stage 1: drawn by composite_fog and the particles; the `off` preset draws none of them.
+        float mistDensity = 0.0f;                ///< Ground mist d0 per metre below mistBase (0 = none).
+        float mistFalloff = 0.3f;                ///< Per metre above mistBase.
+        float mistBase = 1.0f;                   ///< World Y of the mist base.
+        float phaseG = 0.6f;                     ///< Henyey-Greenstein g of the sun lobe.
+        float sunScatter = 0.0f;                 ///< Sun in-scatter scale of the lobe (0 = the flat fog colour).
+        float addMax = 0.0f;                     ///< The style's largest added density per metre (caps the mist).
     };
 
     struct PointLight {
@@ -166,6 +179,8 @@ export namespace vortex::graphics {
         std::span<const PointLight> lights;
         /// Particles relative to the render origin (see ParticleSystem::BuildRenderData and Renderer::RenderOrigin).
         std::span<const fx::GpuParticle> particles;
+        /// Blast-dust puffs relative to the render origin (fx::FogPuffs::Build), at most fx::FogPuffs::kSlots. May be empty.
+        std::span<const fx::GpuFogPuff> fogPuffs;
         /// HUD quads in output pixels (HudCanvas::Quads), drawn in order after tone mapping and
         /// before the ImGui layer. May be empty.
         std::span<const HudQuad> hud;

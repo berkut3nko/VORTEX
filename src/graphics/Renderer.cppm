@@ -7,6 +7,7 @@ module;
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 export module vortex.graphics:renderer;
@@ -20,6 +21,14 @@ import :swapchain;
 
 export namespace vortex::graphics {
 
+    /// @brief Fog detail (fog.md "Quality presets"). Off draws today's composite.frag (offline only); Low, Medium and
+    /// High draw composite_fog.frag and do not differ yet (stage 1).
+    enum class FogPreset : uint8_t { Off = 0, Low = 1, Medium = 2, High = 3 };
+
+    /// @brief "off", "low", "medium", "high"; false for any other name (`out` unchanged).
+    bool ParseFogPreset(std::string_view name, FogPreset& out);
+    const char* FogPresetName(FogPreset preset);
+
     struct RenderSettings {
         float renderScale = 0.6f;            ///< Internal resolution as a fraction of the output (0.25 .. 1).
         /// Windowed only: FIFO_RELAXED (FIFO where the surface lacks it) by default; `Immediate` (IMMEDIATE, else
@@ -31,6 +40,9 @@ export namespace vortex::graphics {
         bool emissiveLighting = true;        ///< Emissive voxels light their surroundings.
         bool lightShadows = true;            ///< Point light shadows.
         bool fog = true;
+        /// fog.md stage 1: the composite variant (Off: composite.frag, the look before the fog stages) and whether the
+        /// sun lobe, the ground mist and the puffs are drawn. A session never runs Off (the game turns it into Low).
+        FogPreset fogPreset = FogPreset::Low;
         /// Fade surfaces to the sky colour over the last 15 % of the world's horizontal view
         /// radius (voxel::World::ViewRadius), so the edge of the loaded window is never a cut.
         bool edgeFog = true;
@@ -68,6 +80,7 @@ export namespace vortex::graphics {
         uint32_t effectLights = 0;           ///< Effect lights after the merge (composite pass).
         uint32_t particles = 0;
         uint32_t hudQuads = 0;               ///< HUD quads drawn this frame.
+        uint32_t fogPuffs = 0;               ///< Blast-dust puffs uploaded this frame (on screen, fog.md stage 1).
         uint64_t gpuMemoryBytes = 0;         ///< Buffers + images owned by the renderer.
         uint64_t frameIndex = 0;
         float fenceWaitMs = 0.0f;            ///< CPU wait for this frame slot's fence (0 for a skipped frame).

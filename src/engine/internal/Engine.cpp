@@ -167,6 +167,12 @@ namespace vortex {
         std::shared_ptr<voxel::VoxelModel> ropeLink, chainLink;
         bool blastLog = false;   // Engine::SetBlastLog
         Engine::FrameTimes lastFrameTimes;   // Engine::LastFrameTimes
+        // Fog of fog.md stage 1: the style, the blast-dust puffs on the engine's own clock (frame dt: headless runs are
+        // reproducible) and their GPU records of this frame.
+        fx::FogStyleId fogStyle = fx::FogStyleId::Default;
+        fx::FogPuffs fogPuffs;
+        std::vector<fx::GpuFogPuff> gpuFogPuffs;
+        double fogTime = 0.0;
         uint64_t lastTimingSerial = 0;
         // The GPU clock, read every 60 frames (perf.md M0: an integrated GPU's clock explains its timings).
         std::filesystem::path gpuClockFile;
@@ -174,7 +180,7 @@ namespace vortex {
         RunStats gpuClock;
     };
 
-    Engine::Engine(const EngineConfig& config) : m_Impl(std::make_unique<Impl>(config)) {}
+    Engine::Engine(const EngineConfig& config) : m_Impl(std::make_unique<Impl>(config)) { SetFogStyle(fx::FogStyleId::Default, 0.0f); }
 
     Engine::~Engine() {
         Impl& s = *m_Impl;
@@ -258,6 +264,8 @@ namespace vortex {
             cue.radius = kBoreCueRadius;
         }
         m_Impl->sounds.Blast(bore ? cue : blast, sim);
+        // The dust of a blast with a sphere ([fog-1]): offline and every session cast this client presents.
+        if (!blast.deferred && blast.radius > 0.0f) m_Impl->fogPuffs.Add(blast.center, blast.radius, m_Impl->fogTime);
         // Spell maps (pitch, heat, frost) start lasting looks with a burst; a carve or a detach only ends them.
         for (const sim::AppliedOp& applied : blast.ops) {
             const bool mapped = applied.op.kind == sim::WorldOpKind::MapShape || applied.op.kind == sim::WorldOpKind::MapMask;
@@ -523,6 +531,21 @@ namespace vortex {
             in.instances = s.instances;
             in.lights = s.lights;
             in.particles = s.gpuParticles;
+            // [fog-1] The puffs on the engine's clock; their records relative to the render origin, culled to the screen.
+            s.fogTime += dt;
+            s.fogPuffs.Update(s.fogTime);
+            s.gpuFogPuffs.clear();
+            if (s.renderer.Settings().fogPreset != graphics::FogPreset::Off && s.fogPuffs.Alive() > 0) {
+                const voxel::World& world = sim.World();
+                const glm::uvec2 render = s.renderer.Stats().renderSize;
+                const glm::vec2 renderSize = render.x > 0 && render.y > 0 ? glm::vec2(render) : glm::vec2(size) * s.renderer.Settings().renderScale;
+                const glm::dvec3 origin = world.WindowOrigin();
+                const glm::vec3 eye = glm::vec3(camera.position - origin);
+                const glm::mat4 view = glm::lookAt(eye, eye + camera.Forward(), camera.Up());
+                const glm::mat4 viewProj = math::PerspectiveReverseZ(camera.fovY, renderSize.x / std::max(renderSize.y, 1.0f), camera.nearPlane) * view;
+                s.fogPuffs.Build(origin, viewProj, eye, renderSize, s.fogTime, s.gpuFogPuffs);
+            }
+            in.fogPuffs = s.gpuFogPuffs;
             in.hud = s.hud.Quads();
             in.hudDim = s.hud.BackgroundDim();
             in.hudVignette = s.hud.Vignette();
@@ -633,6 +656,8 @@ namespace vortex {
         // Every run, windowed included, leaves its numbers (docs/verify.md "Game (offline, headless)", the `Perf:` line).
         Log::Info("{}", FormatPerfLine(s.perf, s.renderer.PresentModeLabel()));
         if (s.fx.blasts > 0) Log::Info("{}", FormatFxLine(s.fx));
+        Log::Info("Fog: preset {} style {}, puffs at most {} (added {}, replaced {})", graphics::FogPresetName(s.renderer.Settings().fogPreset),
+                  fx::FogStyleName(s.fogStyle), s.fogPuffs.MaxAlive(), s.fogPuffs.Added(), s.fogPuffs.Replaced());
         Log::Info("Lights: scene at most {} shadowed, lighting pass p50 {:.0f} max {} (cap {})", s.sceneLightsMax, s.lightsDrawn.Percentile(50),
                   s.lightsDrawnMax, s.config.render.maxLights);
         if (s.siteFx.Used()) Log::Info("{}", FormatSiteFxLine(s.siteFx.Stats(), s.siteFx.Budget()));
@@ -705,6 +730,19 @@ namespace vortex {
     scene::Scene& Engine::Scene() { return m_Impl->sim.Scene(); }
     audio::AudioSystem& Engine::Audio() { return m_Impl->audio; }
     SoundEffects& Engine::Sounds() { return m_Impl->sounds; }
+
+    void Engine::SetFogStyle(fx::FogStyleId style, float seaLevel) {
+        const fx::FogStyle table = fx::FogStyleOf(style);
+        m_Impl->fogStyle = style;
+        fog.mistDensity = table.mistDensity;
+        fog.mistFalloff = table.mistFalloff;
+        fog.mistBase = seaLevel + table.mistBaseAboveSea;
+        fog.addMax = table.addMax;
+        fog.phaseG = kFogPhaseG;
+        fog.sunScatter = kFogSunScatter;
+    }
+    fx::FogStyleId Engine::FogStyle() const { return m_Impl->fogStyle; }
+    const fx::FogPuffs& Engine::FogPuffs() const { return m_Impl->fogPuffs; }
 
     void Engine::SetBlastLog(bool on) { m_Impl->blastLog = on; }
     Engine::FrameTimes Engine::LastFrameTimes() const { return m_Impl->lastFrameTimes; }

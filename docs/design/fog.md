@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | Designed, nothing built or measured for it. Reviewed once by a critic (13 findings, all applied or answered). |
+| Status | Stage 1 ([fog-1], the analytic extras) built 2026-12-03, not reviewed: measured on the stronger PC ("Stages" 1), not yet on the UHD 620; the owner's look is owner check 42. Stages 2-4 designed. Reviewed once by a critic (13 findings, all applied or answered). |
 | Decided | - Owner's request (2026-11-17): "add some easy volumetric simulation of fog (maybe dependent on dense maps)". "Dense maps" is read as **density maps**: 2D maps of fog density built from the terrain.<br>- Us (this design, 2026-11-17): fog is presentation only; every client sees the same fog from what clients already share; in a session it cannot be switched off or thinned, presets change detail only ("Decision in brief").<br>- Us, the ROADMAP order (project review 2026-11-17, section 6.1; the owner did not object): fog stage 1 comes after SI-2 and before spread S1 and W1. This settles open question 9. |
-| Next | [fog-1] analytic extras, in ROADMAP "Next" after SI-2 (review WP10). The owner looks at it before [fog-2]. |
+| Next | The review of [fog-1] and the owner's look at it (owner check 42) before [fog-2]. |
 | Open | Questions 1-8 in "Open questions" (each has a recommended answer, taken when its stage starts unless the owner objects); question 9 is settled by the ROADMAP order. |
 | History | [design-review-2026-11-17.md](../history/fog/design-review-2026-11-17.md): "Review of the design (critic, 2026-11-17)", the findings and what changed<br>[before-rewrite-2026-11-18.md](../history/fog/before-rewrite-2026-11-18.md): the original header |
 | Marks | **(m)** measured (quoted from perf.md, view-distance.md, lod.md and the notes), **(c)** computed from sizes, **(e)** estimate; every (e) names the measurement that replaces it. Code `file:line` references were read at engine `71dc23e` / game `ad0fe69`. |
@@ -98,7 +98,7 @@ Verified in the working tree.
 | Change feeds are single-consumer: `World::TakeChunkChanges` / `TakeChangedChunks` ("either call empties it") feed `TerrainColliders::ConsumeChanges`; `TakeLoadedChunks` feeds `net::Client`'s chunk sync; `ChunkStore::TakeDirty` feeds the renderer. Dense in-chunk edits do not change `GridRevision` | `World.cppm:442-446`, `World.cpp:659-670`, `Terrain.cpp:305-309`, `Client.cpp:1153, 1587, 1863`, `Renderer.cpp:916` | The fog may call none of them; it reads a new per-column revision (see "The terrain map") |
 | TAA: 3x3 min/max clamp of render-resolution neighbours, history weight 0.9 | `taa.frag:49-77`, `Renderer.cpp` `kTaaHistoryWeight` | A 3x3 box is 0.75 of a 1/4-res fog texel: per-frame fog noise passes almost unfiltered (clamped away). Hence no per-frame jitter |
 | Composite 1.24-1.40 ms (far) / 1.83-2.15 ms (probe) (m), about 15 fetches per pixel; frame about 21.5 ms (m) | perf.md | **Per full-screen fetch about 0.04 ms**: an extra `u_LightCount` fetch per spatial-filter tap (9 taps) cost +0.3 ms (m, notes/graphics.md) |
-| Particles in a session: a client presents a cast only when the operation was complete there (`present && out.complete`), `present` = presentation on and `seq > joinOpSeq` | `Client.cpp:995` (and `present` above it) | Puffs cannot hang on `PresentBlast` in a session: they take every live `CarveSphere` with `present`, complete or not |
+| Particles in a session: a client presents a cast only when the operation was complete there (`present && out.complete`), `present` = presentation on and `seq > joinOpSeq` | `Client.cpp:995` (and `present` above it) | The design wanted every live `CarveSphere` with `present`, complete or not; stage 1 takes the presented ones only ("Rendering", "Sessions") |
 
 ## Density sources
 
@@ -248,9 +248,11 @@ narrower than 8 m, read as open. Accepted.
   least 0.24 ms at the UHD 620's about 221 G lane-operations/s (24 EU x 8 lanes x 1.15 GHz); the rectangles cut it
   to the covered pixels. Est. composite +0.05-0.08 ms idle (lobe + clamped mist), +0.1-0.15 ms with 8 puffs over a
   third of the screen.
-- **Sessions.** A puff is made from every live `CarveSphere` operation the client applies with `present` (presentation
-  on, `seq > joinOpSeq`), **whether or not `out.complete`**: it needs only the operation's sphere. A client still
-  syncing or repairing a chunk under the cast shows the same smoke as everyone else. Offline: `Engine::PresentBlast`.
+- **Sessions.** A puff is made from every live `CarveSphere` cast the client presents (`Engine::PresentBlast`, the same
+  path as offline): presentation on, `seq > joinOpSeq` and the operation complete there (`out.complete`). As built,
+  a client that is still syncing or repairing a chunk under a cast shows no puff for that cast: the rule "complete
+  here or not" needs a queue in `net::Client`, and stage 1 changes nothing in Sim, Net or the server. A puff lives
+  2.5 s, so the difference is short and rare (a chunk under a fresh cast during a join or a repair).
 
 **Stage 2 (the fog pass).**
 
@@ -322,7 +324,7 @@ session checks).
 
 | Contract | Change |
 |---|---|
-| `FrameUniforms` (`common.glsl` / `Frame.cppm`) | Six new members at the end: `fogSun` (x phase g, y sun in-scatter scale, z ambient scale, w `fogTop` (render-space m)), `fogMist` (the clamped mist: d0, k, base, start), `fogLocal` (x sigma_layer, y dust scale, z sigma_cave, w sigma_add_max), `fogMap` (xy window min xz in render space, zw window size m), `fogWind` (xy wind m/s, z sim blend fraction, w noise scale), `ivec4 fogCounts` (x puffs, y segments, z preset, w reserved). `static_assert(sizeof == 3*64 + 27*16)`; `FrameUniformsMatchTheGlslBlock` covers the new offsets |
+| `FrameUniforms` (`common.glsl` / `Frame.cppm`) | Six new members at the end: `fogSun` (x phase g, y sun in-scatter scale, z ambient scale, w `fogTop` (render-space m)), `fogMist` (the clamped mist: d0, k, base, start), `fogLocal` (x sigma_layer, y dust scale, z sigma_cave, w sigma_add_max), `fogMap` (xy window min xz in render space, zw window size m), `fogWind` (xy wind m/s, z sim blend fraction, w noise scale), `ivec4 fogCounts` (x puffs, y segments, z preset, w reserved). `static_assert(sizeof == 3*64 + 30*16)`; `FrameUniformsMatchTheGlslBlock` covers the new offsets |
 | New buffer binding 11 | `layout(std430) readonly buffer FogPuffBuffer { VxFogPuff puffs[]; } u_FogPuffs;` with `VxFogPuff { vec4 centerRadius; vec4 colorDensity; vec4 pixelRect; }` mirrored in C++ and checked like `VxHudQuad`; at most 8; composite_fog and particles |
 | New texture names (resolved by name: renaming breaks the C++) | fog pass: `u_GDepth` (16), `u_FogTerrain` (17), `u_FogSim` (18), `u_FogSimPrev` (19); `composite_fog` and particles: `u_Fog` (21), `u_FogDistance` (22) |
 | Pipelines | `composite` (off) and `composite_fog` (low, medium, high) from `include/composite.glsl`; `fog` |
@@ -346,7 +348,7 @@ single-consumer change queue.
 | `--fog-wind X,Z` | Offline only: fixed wind in m/s (screenshots that do not move) |
 | `--camera valley` | Alias of perf.md's far view `-1,61,65,-0.241,-0.55` ("peak over the valley"): the **performance** view only; its valley lies beyond R |
 | `--camera fog-slope` | Stage 2: a pose 20-40 m above the lowest dry ground within 60 m of the spawn, looking at it (found from `TerrainHeight` like `--climb`; the found pose is written here); the fog acceptance view |
-| `--fog-blast [N]` | Offline script: N blasts (default 3) in view of `--camera fog-slope` (stage 1: of `--camera valley`) at script frame 30 (with `--after-fill` after the window filled); logs `Fog: dust ... at +1 s / +4 s / +8 s` (grid dust total, puffs alive); `--fog-blast 8` is the puff cost gate |
+| `--fog-blast [N]` | Offline script: N blasts (default 3) in view of `--camera fog-slope` (stage 1: of `--camera valley`) at script frame 30 (with `--after-fill` after the window filled); logs `Fog: dust ... at +1 s / +4 s / +8 s` (grid dust total, puffs alive; stage 1 logs the puffs only, docs/verify.md); `--fog-blast 8` is the puff cost gate |
 | `--fog-flicker` | Offline: reads the fog target back on each of the last 120 frames and logs `Fog: flicker mean D of mean in-scatter I` (a still `--camera` only) |
 | `--fog-debug` | Screenshot shows `VX_DEBUG_FOG` |
 
@@ -386,6 +388,60 @@ Every stage passes the standard build (warning-free), `ctest`, both headless val
    SPIR-V unchanged; both composite variants SIMD16 top-down without new spills; the stage 1 gates above (m);
    screenshots: the haze toward the sun brighter than away from it, a puff at +1 s and gone at +8 s in `--fog-blast`
    with its debris dimmed inside it; a session client with `--fog off` logs `low`.
+   *As built (2026-12-03, not reviewed):*
+   - Shaders: `include/composite.glsl` holds the old `composite.frag` body; `composite.frag` includes it as it is,
+     `composite_fog.frag` defines `VX_LOCAL_FOG` first. `shared/fog.glsl` (GLSL and C++): `VxFogPhase`,
+     `VxFogMistDepth` (the clamped mist, split at its base), `VxFogPuffDepth` (the closed-form sphere integral up to
+     the surface depth, so a wall in front hides a puff). Composite adds the lobe to the fog colour of the floor and of
+     the sky, the mist after the floor (its optical depth also capped at sigma_add_max x the length past the fog
+     start), and the summed, capped puffs after `ApplyFog` and before the edge fog, on surfaces and on the sky.
+     `particles.vert` takes the same terms (the puffs without the rectangle test).
+   - `FrameUniforms` +6 members (`fogSun`, `fogMist`, `fogLocal`, `fogMap`, `fogWind`, `fogCounts`; `fogMap` and
+     `fogWind` are 0 until stages 2 and 3): 33 members, `sizeof == 3 * 64 + 30 * 16` (the block had grown from the
+     21 vec4 slots the design read to 24 before stage 1). Binding 11 `u_FogPuffs`, one buffer per frame in flight (8 x 48 B).
+   - `vortex.fx:fog`: `fx::FogPuffs` (8 slots, the oldest replaced, 2.5 s lifetime, radius 1.5 x the blast radius
+     growing by 60 %, strength in over 0.2 s and out from 0.5 s to 2.5 s, frustum culling and pixel rectangles from
+     the 8 corners of the puff's box), `fx::FogStyleOf` (`default` d0 0.006 / m, `fen` 0.02 / m, `clear` 0; k 0.3 / m;
+     base 1 m above the lowest water; sigma_add_max 0.017 / 0.054 / 0). The puff clock is the engine's frame time,
+     so headless runs repeat.
+   - `Engine::PresentBlast` adds a puff for every blast with a sphere that is not a late search, offline and in a
+     session (see "Sessions" under "Rendering": the presented casts only). `Engine::SetFogStyle`: the game sets the
+     default style offline and in a session; offline `--fog-style` chooses another. The game's land world puts the
+     mist on its lowest lake (3.0 m), the generated terrain on its sea (y = 0); a session uses the region's sea level.
+   - `RenderSettings::fogPreset` (`graphics::FogPreset`; `RenderSettings::fog`, the old on / off switch of the floor
+     fog, stays): `off` picks the `composite` pipeline, `low` / `medium` / `high` the `composite_fog` pipeline. In
+     a session `off` becomes `low`.
+   - Not built: the Thermal smoke and the steam of magic.md "Presentation" (a puff colour per cause; a small step on
+     this code, left for the review); a SIMD16 check (`INTEL_DEBUG=fs` needs Mesa on Linux).
+   - Tests: `FogShading.PhaseIntegratesToOne`, `FogShading.MistBelowItsBaseIsBounded`,
+     `FogShading.MistMatchesNumericIntegral`, `FogShading.PuffMatchesNumericIntegral`,
+     `FogShading.OverlappingPuffsKeepTheCap`, `FogPuffs.OldestIsReplacedWhenFull`, `FogPuffs.ExpireAfterTheirLifetime`,
+     `FogPuffs.RectangleContainsTheSphere`, `FogPuffs.BehindTheCameraIsCulled`, `FogPuffs.StylesAndNames`,
+     `LayoutContract.FogPuffMatchesVxFogPuff`, `Blast.CueCentreIsTheBlastCentre` (a session's puff sits at the blast's
+     centre within 1/16 voxel), and the changed `LayoutContract.FrameUniformsMatchTheGlslBlock` and
+     `ShaderContract.*` rows.
+   - `composite.frag`'s SPIR-V against the previous commit (`spirv-dis --raw-id`, debug names stripped): the same
+     instructions; only the `FrameUniforms` struct type has the 6 new members and their offsets.
+
+   *Measured (m) (2026-12-03, the stronger PC: `Intel(R) Graphics`, Vulkan 1.4, 768 x 432 internal; `GPU composite`
+   median of the last 120 frames, `--frames 1200`, no validation, 3 runs each, off and low alternated):*
+
+   | View | `--fog off` | `--fog low` | Gate |
+   |---|---|---|---|
+   | `--camera valley` | 0.11, 0.11, 0.11 ms | 0.15, 0.15, 0.15 ms | +0.04 ms; gate +0.08 ms: held |
+   | `--camera probe` | 0.26, 0.19, 0.18 ms | 0.23, 0.24, 0.23 ms | +0.05 ms against runs 2 and 3 (run 1's `off` had a slower GPU clock: GPU sum 3.69 ms against 3.0); held |
+   | `--fog-blast 8 --after-fill`, `--camera valley` | | 0.160, 0.155, 0.154 ms before, 0.182, 0.186, 0.182 ms with 8 puffs | +0.07 ms over `off`; gate +0.15 ms: held |
+   | `--fog-blast 8 --after-fill`, `--camera probe-far` | | 0.218, 0.190, 0.190 ms before, 0.265, 0.236, 0.239 ms with 8 puffs | +0.05 ms over `low` idle |
+
+   The particles pass stays at 0.00 ms in these views (no particles alive in the measured frames); the GPU sum at
+   the valley view went from 2.09 to 2.13 ms. The UHD 620 numbers are still to be measured (the gates are written
+   for it). Screenshots (headless, `--validation`, exit 0): the haze is 1.5-1.8 levels of 255 brighter than with
+   `--fog off` towards the sun and 0.2-0.4 levels away from it (a mean over the horizon band, camera at y = 40 m,
+   pitch -0.1): the lobe at `Engine::kFogSunScatter` 0.12 is faint, for the owner's look. `--fog-blast 3 --camera
+   probe-far`: a soft grey-brown cloud over each crater at +1 s, behind the walls in front of it, gone at +8 s.
+   `--fog-style fen --camera valley`: the village ground lies about 8 m over the lake's mist base, so the mist there
+   is thin (a light wash). `tools/session-check.sh`: `PASS`, both clients log `Fog: preset low ...` with 5 and 8
+   puffs made; a client with `--fog off --connect` logs `Fog: off is offline only, low in a session`.
 2. **Terrain map and the fog pass (6-8 days, est.).** `World::ColumnRevision`; `FogField` terrain map over the window
    (H, S with the sun check, incremental refresh, the shared 0.3 ms budget); the static fog grid on the window (f =
    f_target, no stepping) and `fogTop`; the upload path (helper, transitions, re-upload flag); the `fog` pass, MRT and

@@ -812,3 +812,33 @@ TEST(Blast, PresentBlastSamplesAtMost96Bursts) {
     EXPECT_GT(particles.AliveCount(), 0u);
     EXPECT_LE(particles.AliveCount(), carvingOps * (96u * 6u + 24u * 2u));
 }
+
+// fog.md stage 1: a session client places a blast's dust puff from the cue of the CarveSphere it applied. The cue gives
+// back the blast's centre and radius to 1/16 voxel, at both voxel sizes.
+TEST(Blast, CueCentreIsTheBlastCentre) {
+    const auto expectCue = [](const sim::WorldOp& carve, const glm::dvec3& centre, float radius, float vs) {
+        ASSERT_EQ(carve.kind, sim::WorldOpKind::CarveSphere);
+        const sim::EffectCue cue = sim::BlastCueOf(carve);
+        const double tolerance = static_cast<double>(vs) / 16.0;
+        const glm::dvec3 got = sim::CueCentreMetres(cue, vs);
+        EXPECT_NEAR(got.x, centre.x, tolerance);
+        EXPECT_NEAR(got.y, centre.y, tolerance);
+        EXPECT_NEAR(got.z, centre.z, tolerance);
+        EXPECT_NEAR(sim::CueRadiusMetres(cue, vs), radius, tolerance);
+    };
+    for (float vs : {0.125f, 0.1f}) {
+        for (const glm::dvec3& centre : {glm::dvec3(1.3, 2.0, -4.7), glm::dvec3(-12.06, 5.5, 3.01)}) {
+            SCOPED_TRACE(testing::Message() << "voxel " << vs << " centre " << centre.x);
+            const voxel::SphereQ sphere = voxel::QuantizeSphere(centre / static_cast<double>(vs), 1.2 / static_cast<double>(vs));
+            expectCue(sim::WorldOp::Carve(sphere, kStrong), centre, 1.2f, vs);
+        }
+    }
+    // The same through a blast's own first operation.
+    Arena a;
+    ASSERT_TRUE(a.initialized);
+    for (const glm::dvec3& centre : {glm::dvec3(1.3, 8.0, -4.7), glm::dvec3(-6.06, 7.5, 3.01)}) {
+        const sim::BlastResult blast = sim::Blast(a.simulation, sim::BlastDesc{centre, 1.2f, 6.0f});
+        ASSERT_FALSE(blast.ops.empty());
+        expectCue(blast.ops[0].op, centre, 1.2f, kVoxel);
+    }
+}
