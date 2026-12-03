@@ -14,6 +14,13 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **Film mode: built, not reviewed** (2026-12-03; the game's README "Controls", docs/owner-checks.md check 41). For the
+  pre-demo clips: F10 hides every HUD item but the damage edge, and the drawn camera is smoothed by a critically damped
+  spring that never passes its target (`fx::FilmCamera`, one strength `fx::kFilmSmoothSeconds`); aims, casts and the
+  sent look stay raw. Offline, F flight flies slowly in film mode; in a session, F flies a free camera inside the
+  loaded window (`fx::FilmLeash`) while the player sends `sim::HeldLookInput` (no move, no button, the held look).
+  `FilmCamera.*`, `FilmLeash.*`, `Player.AFreeCameraSendsNeutralButtonsWithTheHeldLook`, the game's `--film` and
+  `--film-free`. No protocol or rule change. Not checked by us: the feel in a window.
 - **The combat feel: built, not reviewed** (2026-12-03; [design/fx-budget.md](design/fx-budget.md) "Combat feel",
   [design/fight.md](design/fight.md) "HUD", [design/audio.md](design/audio.md) "Mumble"). A red screen edge in the present
   pass for the own damage (a pulse per hit by its size, towards the threat's side, faint below 35 % health) with
@@ -663,7 +670,7 @@ never been measured.
 
 ## State
 
-Tests: **1374** in ctest: 1366 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1381** in ctest: 1373 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

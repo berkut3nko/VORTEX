@@ -134,6 +134,14 @@ namespace vortex::sim {
         return static_cast<float>(static_cast<double>(std::max<int16_t>(pitch, -32767)) * (kHalfPi / 32767.0));
     }
 
+    PlayerInput HeldLookInput(const PlayerInput& held) {
+        PlayerInput input;
+        input.yaw = held.yaw;
+        input.pitch = held.pitch;
+        input.spell = held.spell;
+        return input;
+    }
+
     int8_t QuantizeAxis(float value) {
         if (!Finite(value)) return 0;
         return static_cast<int8_t>(std::lround(std::clamp(value, -1.0f, 1.0f) * 127.0f));

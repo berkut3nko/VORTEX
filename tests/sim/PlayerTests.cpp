@@ -177,6 +177,34 @@ TEST(Player, EdgesComeFromLevelsAndTheCooldownTakesOneCast) {
     EXPECT_FALSE(sim::TakeCast(s, sim::PlayerButton_Jump, t));
 }
 
+TEST(Player, AFreeCameraSendsNeutralButtonsWithTheHeldLook) {
+    // Film mode's free camera: the client keeps sending the look it had, with no move and no button.
+    sim::PlayerInput last;
+    last.tick = 900;
+    last.moveX = -127;
+    last.moveZ = 127;
+    last.yaw = sim::QuantizeYaw(1.25f);
+    last.pitch = sim::QuantizePitch(-0.4f);
+    last.buttons = sim::PlayerButton_Run | sim::PlayerButton_Jump | sim::PlayerButton_Cast | sim::PlayerButton_Spell;
+    last.spell = 5;
+    const sim::PlayerInput held = sim::HeldLookInput(last);
+    EXPECT_EQ(held.moveX, 0);
+    EXPECT_EQ(held.moveZ, 0);
+    EXPECT_EQ(held.buttons, 0);
+    EXPECT_EQ(held.yaw, last.yaw);
+    EXPECT_EQ(held.pitch, last.pitch);
+    EXPECT_EQ(held.spell, last.spell);
+    EXPECT_EQ(held.tick, 0u);   // the client stamps its own tick
+    EXPECT_EQ(sim::MoveDirection(held), glm::vec3(0.0f));
+    // Held for many ticks it is the same input, and it makes no edge after any input that came before it.
+    EXPECT_EQ(sim::HeldLookInput(held), held);
+    sim::PlayerState s;
+    sim::PressButtons(s, last.buttons);
+    EXPECT_EQ(sim::PressButtons(s, held.buttons), 0);
+    EXPECT_EQ(sim::PressButtons(s, held.buttons), 0);
+    EXPECT_EQ(s.lastButtons, 0);
+}
+
 TEST(Player, WalksRunsJumpsAndIsHeldWithoutACollider) {
     Field f;
     ASSERT_TRUE(f.initialized);
