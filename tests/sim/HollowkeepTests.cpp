@@ -339,3 +339,30 @@ TEST(Hollowkeep, CuttingTheShoredBaysPropsDropsTheBay) {
     EXPECT_GT(largest, 10000u) << "the bay falls as one piece";
     EXPECT_LT(largest, 45000u) << "within the designed-neck limit (worldgen.md)";
 }
+
+TEST(CastleFolk, HiddenOutsideTheOpenPhase) {
+    // castle-interiors.md "Castle people": offline always drawn; in a session only in the event's Open phase (Warmup).
+    for (uint8_t p = 0; p <= sim::kMaxRoundPhase; ++p) EXPECT_TRUE(sim::CastleFolkShown(false, sim::RoundPhase(p))) << int(p);
+    EXPECT_TRUE(sim::CastleFolkShown(true, sim::RoundPhase::Warmup));
+    for (const sim::RoundPhase p : {sim::RoundPhase::Countdown, sim::RoundPhase::Live, sim::RoundPhase::Ended, sim::RoundPhase::Muster})
+        EXPECT_FALSE(sim::CastleFolkShown(true, p)) << sim::ToString(p);
+}
+
+TEST(Fort, ReadablesKeep2mFromEveryMechanism) {
+    // castle-interiors.md "Rules every room keeps" 9: E never picks a mechanism when it means a note. Each mechanism's box is
+    // its model's extent from its spawn voxel, either way round (a quarter turn swaps x and z).
+    const Baked& b = Castle();
+    const voxel::FortPlan plan = voxel::PlanFort(b.map, b.land);
+    const float vs = b.land.voxelSize;
+    ASSERT_FALSE(plan.readables.empty());
+    ASSERT_FALSE(b.castle.mechanisms.empty());
+    for (const voxel::FortReadable& r : plan.readables)
+        for (const sim::TemplateMechanism& tm : b.castle.mechanisms) {
+            const glm::ivec3 size = tm.model ? tm.model->Size() : glm::ivec3(1);
+            const int reach = std::max(size.x, size.z);
+            const glm::vec3 lo = glm::vec3(tm.spawnVoxel - glm::ivec3(reach, 0, reach)) * vs;
+            const glm::vec3 hi = glm::vec3(tm.spawnVoxel + glm::ivec3(reach, size.y, reach)) * vs;
+            const glm::vec3 nearest = glm::clamp(r.at, lo, hi);
+            EXPECT_GE(glm::length(r.at - nearest), 2.0f) << r.id;
+        }
+}

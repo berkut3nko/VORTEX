@@ -602,7 +602,7 @@ TEST(Fort, TheHallAndTheChapelStandInTheCore) {
     CachedVoxels voxels{w, {}};
     EXPECT_EQ(voxels.Plan(64.0f, 3.875f, 40.0f), m.planks) << "the hall's floor";
     EXPECT_EQ(voxels.Plan(64.0f, 5.0f, 40.0f), 0) << "the hall is open";
-    EXPECT_EQ(voxels.Plan(64.0f, 7.875f, 42.0f), m.planks) << "its upper floor";
+    EXPECT_EQ(voxels.Plan(60.5f, 7.875f, 42.0f), m.planks) << "its loft";
     EXPECT_EQ(voxels.Plan(64.0f, 5.0f, 36.25f), 0) << "its door to the core";
     EXPECT_EQ(voxels.Plan(58.25f, 5.0f, 40.0f), m.ashlar) << "its wall";
     EXPECT_EQ(voxels.Plan(77.0f, 5.0f, 40.5f), 0) << "the chapel is open";
@@ -839,13 +839,15 @@ TEST(Fort, CarveWritesTheGlyphsOfItsText) {
         r.part = FortPart::Interiors;
         r.shape = FortShape::Carve;
         r.id = m.gold;
-        r.a = glm::vec2(0.0f, 0.0f);
+        // The wall's layer lies on the right of b, (b.y, -b.x) = -z: the face is at z = 1 voxel. The floor's is the row
+        // under hi. The bounds are wider than either layer: the record decides its layer itself.
+        r.a = floor ? glm::vec2(0.0f, 0.0f) : glm::vec2(0.0f, vs);
         r.b = glm::vec2(1.0f, 0.0f);
         r.hi = 1.0f;
         r.text = 0;
         if (floor) r.out = glm::vec2(0.0f, 1.0f);
         r.min = floor ? glm::ivec3(0, 4, 0) : glm::ivec3(0, 0, 0);
-        r.max = floor ? glm::ivec3(16, 5, 8) : glm::ivec3(16, 8, 1);
+        r.max = floor ? glm::ivec3(16, 9, 8) : glm::ivec3(16, 8, 3);
         plan.records.push_back(r);
         std::vector<float> ground(size_t(kChunkSize) * kChunkSize, -1000.0f);
         auto chunk = std::make_unique<Chunk>();
@@ -854,7 +856,7 @@ TEST(Fort, CarveWritesTheGlyphsOfItsText) {
         for (int z = 0; z < kChunkSize; ++z)
             for (int y = 0; y < kChunkSize; ++y)
                 for (int x = 0; x < kChunkSize; ++x) {
-                    const bool inside = x >= r.min.x && x < r.max.x && y >= r.min.y && y < r.max.y && z >= r.min.z && z < r.max.z;
+                    const bool inside = x < 16 && (floor ? y == 7 && z < 8 : y < 8 && z == 0);
                     const int row = floor ? z : 7 - y;
                     const bool glyph = inside && FortGlyph(plan.texts[0][size_t(x / kFortGlyphAdvance)], x % kFortGlyphAdvance, row);
                     EXPECT_EQ(chunk->Get(x, y, z), glyph ? m.gold : 0) << (floor ? "floor " : "wall ") << x << " " << y << " " << z;
@@ -905,4 +907,127 @@ TEST(Fort, EveryRoomBoxLiesInsideTheCastleBox) {
     EXPECT_NE(FindFortRoom(w.plan, "hall"), nullptr);
     EXPECT_EQ(FindFortRoom(w.plan, "dungeon"), nullptr);
     for (const FortReadable& rd : w.plan.readables) EXPECT_TRUE(in(rd.at)) << rd.id;
+}
+
+TEST(Fort, TheHallAisleAndD1StayClear) {
+    // castle-interiors.md "Rules every room keeps" 1 and 2: from the north door to the aisle, the aisle z 39.5-40.75 to the
+    // dais, and 1.5 m round D1 are air up to 2 m over the hall's floor, on a floor; the throne, the law and the fireplace
+    // stand where the design puts them.
+    const FortWorld& w = FortSetup();
+    const WorldMaterials& m = w.land.materials;
+    const float vs = w.land.voxelSize;
+    CachedVoxels voxels{w, {}};
+    const auto clear = [&](float x0, float z0, float x1, float z1, const char* what) {
+        for (float z = z0 + 0.5f * vs; z < z1; z += vs)
+            for (float x = x0 + 0.5f * vs; x < x1; x += vs) {
+                for (float y = 4.0f + 0.5f * vs; y < 6.0f; y += vs) ASSERT_EQ(voxels.Plan(x, y, z), 0) << what << " at " << x << " " << y << " " << z;
+                ASSERT_NE(voxels.Plan(x, 4.0f - 0.5f * vs, z), 0) << what << ": a floor at " << x << " " << z;
+            }
+    };
+    clear(63.25f, 36.75f, 64.75f, 39.5f, "the way from the north door");
+    clear(58.75f + 1.25f, 39.5f, 66.75f, 40.75f, "the aisle");
+    for (float z = 38.5f; z < 41.5f; z += vs)
+        for (float x = 62.5f; x < 65.5f; x += vs) {
+            if ((x - 64.0f) * (x - 64.0f) + (z - 40.0f) * (z - 40.0f) > 1.5f * 1.5f) continue;
+            for (float y = 4.0f + 0.5f * vs; y < 6.0f; y += vs) ASSERT_EQ(voxels.Plan(x, y, z), 0) << "D1's circle at " << x << " " << y << " " << z;
+        }
+    EXPECT_EQ(voxels.Plan(68.0f, 4.5f - 0.5f * vs, 40.0f - 0.5f * vs), m.ashlar) << "the dais";
+    EXPECT_EQ(voxels.Plan(68.5f, 5.0f - 0.5f * vs, 40.0f), m.wood) << "the throne's seat";
+    EXPECT_EQ(voxels.Plan(68.5f, 7.25f - 0.5f * vs, 40.0f), m.clothCrimson) << "the canopy";
+    EXPECT_EQ(voxels.Plan(65.0f, 7.875f, 42.0f), 0) << "the hall is open to the roof over its middle";
+    EXPECT_EQ(voxels.Plan(60.5f, 7.875f, 42.0f), m.planks) << "the loft";
+    EXPECT_EQ(voxels.Plan(65.5f, 7.875f, 37.5f), m.planks) << "the gallery";
+    EXPECT_EQ(voxels.Plan(65.0f, 4.5f, 43.0f), 0) << "the fireplace's opening";
+    EXPECT_EQ(voxels.Plan(65.0f, 6.25f, 43.0f), m.ashlar) << "its hood";
+    // The law: some voxels of the gable's inner face are carved dark, none deeper than 1 voxel.
+    int carved = 0;
+    for (float z = 37.5f; z < 42.5f; z += vs)
+        for (float y = 8.0f; y < 11.5f; y += vs) {
+            carved += voxels.Plan(69.25f + 0.5f * vs, y, z) == m.ashlarDark ? 1 : 0;
+            EXPECT_NE(voxels.Plan(69.25f + 1.5f * vs, y, z), m.ashlarDark) << "1 voxel deep at " << y << " " << z;
+        }
+    EXPECT_GT(carved, 150) << "4 lines of letters";
+}
+
+TEST(Fort, NoMarketRecordInTheStreetOrTheLanes) {
+    // castle-interiors.md "The market" and "Rules every room keeps" 4: no fit-out record meets the street z 11-17.5, the
+    // old gate's lane x 65.5-70.5, z 0-11, or the ramp stair's foot x 77-80.5, z 17.5-22.5; the street stays air to 3 m
+    // over a floor; 7 stalls stand on the ward's floor with their counters 1 m high; the cross stands at (65.25, 18.75).
+    const FortWorld& w = FortSetup();
+    const WorldMaterials& m = w.land.materials;
+    const float vs = w.land.voxelSize;
+    const auto worldBox = [&](float x0, float z0, float x1, float z1, float y0, float y1) {
+        const glm::vec3 a = FortFramePoint(w.plan, glm::vec3(x0, y0, z0)), b = FortFramePoint(w.plan, glm::vec3(x1, y1, z1));
+        return FortBox{glm::min(a, b), glm::max(a, b)};
+    };
+    const FortBox lanes[] = {worldBox(56.0f, 11.0f, 80.0f, 17.5f, 0.0f, 3.0f), worldBox(65.5f, 0.0f, 70.5f, 11.0f, 0.0f, 3.0f),
+                             worldBox(77.0f, 17.5f, 80.5f, 22.5f, 0.0f, 3.0f)};
+    size_t fitOut = 0;
+    for (const FortRecord& r : w.plan.records) {
+        if (r.part != FortPart::Interiors || r.shape != FortShape::Box) continue;
+        ++fitOut;
+        const glm::vec3 lo(std::min(r.a.x, r.b.x), r.lo, std::min(r.a.y, r.b.y)), hi(std::max(r.a.x, r.b.x), r.hi, std::max(r.a.y, r.b.y));
+        for (const FortBox& lane : lanes) {
+            const bool meets = lo.x < lane.max.x - 1.0e-3f && hi.x > lane.min.x + 1.0e-3f && lo.y < lane.max.y - 1.0e-3f && hi.y > lane.min.y + 1.0e-3f &&
+                               lo.z < lane.max.z - 1.0e-3f && hi.z > lane.min.z + 1.0e-3f;
+            EXPECT_FALSE(meets) << "a fit-out box at (" << lo.x << ", " << lo.y << ", " << lo.z << ") meets a kept lane";
+        }
+    }
+    EXPECT_GT(fitOut, 100u);
+    CachedVoxels voxels{w, {}};
+    for (float z = 11.0f + 0.5f * vs; z < 17.5f; z += 4.0f * vs)
+        for (float x = 56.0f + 0.5f * vs; x < 80.0f; x += 4.0f * vs) {
+            ASSERT_NE(voxels.Plan(x, -0.5f * vs, z), 0) << "the street's floor at " << x << " " << z;
+            for (float y = 0.5f * vs; y < 3.0f; y += vs) ASSERT_EQ(voxels.Plan(x, y, z), 0) << "the street at " << x << " " << y << " " << z;
+        }
+    // Each stall's counter is 1 m high on its street side; the torn ironmonger's stall has no awning.
+    for (const glm::vec2 c : {glm::vec2(57.75f, 9.75f), glm::vec2(61.25f, 9.75f), glm::vec2(73.75f, 9.75f), glm::vec2(59.25f, 18.75f),
+                              glm::vec2(63.25f, 18.75f), glm::vec2(67.25f, 18.75f), glm::vec2(71.25f, 18.75f)}) {
+        EXPECT_EQ(voxels.Plan(c.x, 1.0f - 0.5f * vs, c.y), m.wood) << "a counter's top at " << c.x << " " << c.y;
+        EXPECT_EQ(voxels.Plan(c.x, 1.0f + 1.5f * vs + 1.0f, c.y), 0) << "air under the awning at " << c.x << " " << c.y;
+    }
+    EXPECT_EQ(voxels.Plan(58.75f, 2.5f - 0.5f * vs, 9.75f), m.clothOchre) << "the baker's awning";
+    for (float y = 2.25f; y < 2.5f; y += vs) EXPECT_EQ(voxels.Plan(71.375f, y + 0.5f * vs, 19.25f), 0) << "the ironmonger's stall has no awning";
+    EXPECT_EQ(voxels.Plan(65.25f, 0.125f, 18.75f), m.granite) << "the cross's step";
+    EXPECT_EQ(voxels.Plan(65.25f, 2.25f, 18.75f), m.granite) << "its shaft";
+}
+
+TEST(CastleFolk, AtMostFourAndEachStandsOnItsFloor) {
+    // castle-interiors.md "Castle people": at most 4; at both ends of each walk the voxel under the plan floor is solid and
+    // the 1.75 m over it are air, so the ray from 1.5 m over the floor lands each person on that floor.
+    const FortWorld& w = FortSetup();
+    const float vs = w.land.voxelSize;
+    const std::vector<Villager> folk = PlanCastleFolk(w.plan);
+    ASSERT_FALSE(folk.empty());
+    EXPECT_LE(folk.size(), kMaxCastleFolk);
+    CachedVoxels voxels{w, {}};
+    for (const Villager& v : folk)
+        for (const glm::vec3 at : {v.home, v.away}) {
+            EXPECT_NE(voxels.At(at - glm::vec3(0.0f, 0.5f * vs, 0.0f)), 0) << v.id << ": a floor under " << at.x << " " << at.y << " " << at.z;
+            for (float y = 0.5f * vs; y < 1.75f; y += vs)
+                EXPECT_EQ(voxels.At(at + glm::vec3(0.0f, y, 0.0f)), 0) << v.id << ": air at " << y << " m over its floor";
+        }
+}
+
+TEST(CastleFolk, OnlyPeopleWhoseRoomExistsArePlaced) {
+    // castle-interiors.md "Castle people": the jail and the mage tower come later, so Wick and Lessa wait for their rooms.
+    const FortWorld& w = FortSetup();
+    const auto ids = [](const std::vector<Villager>& folk) {
+        std::vector<std::string> out;
+        for (const Villager& v : folk) out.push_back(v.id);
+        return out;
+    };
+    EXPECT_EQ(ids(PlanCastleFolk(w.plan)), (std::vector<std::string>{"castle_chaplain", "castle_peddler"}));
+    FortPlan more = w.plan;
+    more.rooms.push_back({"jail", {}, {}, {}, 0.0f});
+    more.rooms.push_back({"tower-library", {}, {}, {}, 0.0f});
+    EXPECT_EQ(ids(PlanCastleFolk(more)), (std::vector<std::string>{"castle_prisoner", "castle_chaplain", "castle_scholar", "castle_peddler"}));
+    FortPlan none = w.plan;
+    none.rooms.clear();
+    EXPECT_TRUE(PlanCastleFolk(none).empty());
+    EXPECT_TRUE(PlanCastleFolk(FortPlan{}).empty());
+    // Each person stands in its room's plan point: Dobbin by the market cross, on the street's side of it.
+    const std::vector<Villager> folk = PlanCastleFolk(w.plan);
+    const glm::vec3 dobbin = FortFramePoint(w.plan, glm::vec3(65.25f, 0.0f, 16.75f));
+    EXPECT_NEAR(glm::length(folk[1].home - dobbin), 0.0f, 1.0e-3f);
 }

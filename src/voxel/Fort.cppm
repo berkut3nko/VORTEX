@@ -40,10 +40,12 @@ export namespace vortex::voxel {
         /// Terrain: a bed `half` either side of the line `points` (x, z, height), cut or filled to the line's height with
         /// sheer faces; `cover` its top, `fill` the rest, `id` a kerb 0.5 m high on its edge where it stands on fill.
         Road = 12,
-        /// Letters cut into a face (castle-interiors.md "Data"): the voxels of `min`..`max` (one layer, the face) that the
-        /// glyphs of `FortPlan::texts[text]` cover become `id`. The text starts at `a` (world x, z of its first column's
-        /// near edge) and reads along `b`; its rows fall from `hi` down (on a wall, `out` zero) or run along `out` from `a`
-        /// (on a floor). Each glyph is 3 x 5 voxels with 1 voxel between glyphs (kFortGlyphFont).
+        /// Letters cut into a face (castle-interiors.md "Data"): the voxels of one layer that the glyphs of
+        /// `FortPlan::texts[text]` cover become `id`. The text starts at `a` (world x, z of its first column's near edge)
+        /// and reads along `b`. On a wall (`out` zero) the layer is the voxels whose centres lie within 1 voxel on the
+        /// right of `b`, (b.y, -b.x), and the rows fall from `hi` down; on a floor the layer is the row under `hi` and the
+        /// rows run along `out` from `a`. `min`..`max` only bound the layer. Each glyph is 3 x 5 voxels with 1 voxel
+        /// between glyphs (FortGlyph).
         Carve = 13,
     };
 
