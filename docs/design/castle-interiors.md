@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[room-1]`-`[room-10]` designed (2026-12-03). `[room-1]`-`[room-7]` and `[room-9]` built, not reviewed (2026-12-03). |
+| Status | `[room-1]`-`[room-10]` designed (2026-12-03). `[room-1]`-`[room-9]` built, not reviewed (2026-12-03). |
 | Decided | The owner, 2026-12-03: "continue improving the castle: add more story, a jail, a kitchen, a market, the king's hall, a mage tower, an armory, living rooms". |
 | Next | `[room-1]`-`[room-4]` before Saturday 2026-12-05; `[room-5]`-`[room-10]` after it. The order is in "Stages". |
 | Open | None. Questions 1-14 are settled with the recommended answers (2026-12-03, "Open questions (with the answer we recommend)"). |
@@ -398,7 +398,7 @@ Records it replaces: the barracks fit-out (bunks, chests) of the lean-to kit.
 - **Library (8.4)**: shelves on 5 of the 8 walls, book spines as single voxels of `cloth_crimson`, `cloth_ochre`,
   `cloth_indigo` and `wood`, a lectern, a table. Lessa stands here.
 - **The study (12.8)**: Ysolde's desk at (43.5, 39) with the journal. The half-knit ring: a vertical ring, radius
-  1 m, 1 voxel thick, centred at (42.5, 14.0, 35.5): its west half `iron`, its east half `crystal` voxels with gaps.
+  1 m, 2 voxels thick, centred at (42.5, 14.0, 35.625): its west half `iron`, its east half `crystal` voxels with gaps.
   2 focus stones (`crystal` blocks 0.25 m) on stands.
 - **The observatory (17.2)**: an armillary sphere (3 iron rings, radius 0.75 m) and a telescope (a gold tube 1.5 m
   on an oak tripod), pointing north-east.
@@ -631,7 +631,7 @@ block, no new mechanism, no light count change):
 | `[room-5]` (built 2026-12-03, not reviewed) | The kitchen: the cut, the spiral, the door and bar, the hearth under the fireplace, the oven, the larder, the well passage and grate, the slop drain (weak spot R6b); the caps test to 28 lights | `Fort.TheKitchenMeetsTheHallOnlyAtItsDoor`, `Fort.TheWellGrateIsNoWay`; the weak spot test of castle-siege.md "Weak spots" for R6b (its part releases within limits); the caps test at 19 mechanisms when `[room-8]` lands, 16 now | kitchen, larder, well window; route R6b added to the bench routes | `room:kitchen` | 1.5 days |
 | `[room-6]` (built 2026-12-03, not reviewed) | The jail: the cut, the guard room, the corridor, the bars, the 4 cells, Wick's marks and niche; Wick placed | `Fort.TheJailStaysInsideTheBasalt` (no jail record within 1 m of the crag's face; the bench's `sealed` check too) | guard room, corridor end | `room:jail` | 1 day |
 | `[room-7]` (built 2026-12-03, not reviewed) | The armory: `FortBuilding::Armory`, the forge corner, racks, stands, shields | `Fort.TheArmoryKeepsTheLeanTosShell` | armory | `room:armory` | 0.5 day |
-| `[room-8]` | The mage tower: `FortBlock::MageTower`, the octagon, the spiral, 3 doors, the bridge, the 4 storeys, the cupola, the ring; Lessa placed | `Fort.TheMageTowerKeepsTheShoredBayLaneClear`; the bench's `steps` check on its spiral; a G29 run: the D1-to-D3 defender route and every attacker route within 5 % of the times before | 5 targets | `room:tower-study`, `room:tower-deck` | 2-3 days |
+| `[room-8]` (built 2026-12-03, not reviewed) | The mage tower: `FortBlock::MageTower`, the octagon, the spiral, 3 doors, the bridge, the 4 storeys, the cupola, the ring; Lessa placed | `Fort.TheMageTowerKeepsTheShoredBayLaneClear`; the bench's `steps` check on its spiral; a G29 run: the D1-to-D3 defender route and every attacker route within 5 % of the times before | 5 targets | `room:tower-study`, `room:tower-deck` | 2-3 days |
 | `[room-9]` (built 2026-12-03, not reviewed) | The living rooms: the sanctum's boxes, the guard hall, floor 23, the solar, the chapel, the servants' loft | `Hollowkeep.TheSanctumFloorStaysClear`, `Fort.D2KeepsItsClearCircle` | 4 targets | `room:bedchamber`, `room:solar`, `room:chapel`, `room:sanctum` | 1.5 days |
 | `[room-10]` | Measure and tune: the `store a/b` peak, the light pass, the plan time, the chunk cost, the G29 matrix before and after; the owner walks every room (docs/owner-checks.md, a new item) | none new | the Hollowkeep row at 0 | every `room:` camera | 1 day |
 
@@ -716,6 +716,27 @@ Each stage also updates this document's "Stages" state, ROADMAP "Now" and the te
   us without it). The store holds 6 406 slots at `room:armory`, 6 793 at the tunnel's mouth, 6 677 by the camp and
   6 173 over the outer ward. The bench's fort run takes 6.3 s with 0 defects (the machine was busy with another
   build).
+- `[room-8]` (2026-12-03): the mage tower as "The mage tower" gives it. `FortBlock::MageTower` (3) is an octagon
+  (`kMageTowerShell` 1.25 m, no batter, graniteQuoin on the 8 corners, a parapet 1 m high round the deck). Its floors
+  are planks on joists at 8.4 and 12.8 and an ashlar slab at 17.2; `FortStairOf` puts its spiral 1.75 m west of the
+  middle (`kMageTowerStairOffset`), so the spiral stands at (39.25, 37). The ground door has its bar at (40.125, 39.875);
+  the north door has none (19 mechanisms: 8 door leaves, 5 bars). The bridge is planks x 40.25-41.75 from the north
+  wall's inner face (z 30) to the door, on 2 stringers with a rail each side. The ring is 2 voxels thick at z 35.625,
+  not 1 voxel at z 35.5: a 1-voxel ring on the grid's rows touches itself only at its corners (floating pieces for the
+  bench), and at 35.5 it was a near miss to the athanor's flue. Its rows span every x the ring has in their band, on the
+  voxel grid, so the 2 halves mirror each other; the crystal half's gaps are in its south layer. The telescope is 2
+  gold tubes under 1 m that meet over the tripod (a beam of 1 m or more needs a rest at each end). The armillary
+  stands on a voxel's centre at (42.3125, 38.8125), and its diagonal sides are 2 voxels across, so each ring is one
+  piece. The bench's "roof on block" seam leaves out the tower's cone: it is a cupola on 8 posts, and the floating
+  check sees the posts. The west focus stone has a torch voxel on it for the study's light (21 lights). The core's
+  ward point and its reach target move from (45, 4, 36) to (47, 4, 36): the old point is in the tower's shell.
+- Measured after `[room-8]` (2026-12-03): the bench's route walks are the same with and without the tower (G2's
+  winch room 133.00 m, the barbican's walk 141.75 m, G3's murder room 39.88 m, the north walk at T2 94.88 m, the
+  postern 81.75 m, the sanctum 59.00 m; R1 292.00 m, R2 23.88 m, R3 39.62 m, R4 14.50 m, R5 52.88 m, R6b 7.62 m).
+  G29 does not exist yet: the D1-to-D3 walk, measured with a defence at (21, 13, 38) added for the run only, is 65.25
+  m with and without the tower. 1 151 records planned in 61 ms; 139 us a chunk round the castle's middle (73 us
+  without it). The store holds 6 341 slots at each of the 4 `room:tower-*` cameras and 6 578 over the core from the
+  south-east (camera `-146,55.7,-171,-2.33,-0.52`). The bench's fort run takes 5.7-6.6 s with 0 defects.
 - `[room-9]` (2026-12-03): the living rooms as "The living rooms" gives them, on the keep's floors as the block stamps
   them: the walking heights are 12, 17.25, 23.25 and 29.25 (not 17, 23 and 29), and the reach targets use them. The
   sanctum has 3 open `oakIron` strongboxes at x 98.5-103.5, z 35.25-36, their lids raised against the north wall, and a
@@ -740,6 +761,7 @@ Each stage also updates this document's "Stages" state, ROADMAP "Now" and the te
   us without it). The store holds 6 656 slots at `room:bedchamber` and `room:solar`, 6 596 at `room:queen`, 6 664 at
   `room:guard-hall`, 6 640 at `room:sanctum`, 6 595 at `room:chapel` and 6 429 at `room:hall`. The bench's fort run
   takes 5.8 s with 0 defects (the quick bench 8.3 s in all, run alone).
+- Measured after `[room-8]` and `[room-9]` together (2026-12-03): 25 lights (18 + 3 + 4) and 19 mechanisms.
 
 ## Rejected alternatives
 

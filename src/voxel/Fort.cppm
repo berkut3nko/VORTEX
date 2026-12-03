@@ -89,7 +89,14 @@ export namespace vortex::voxel {
         Tower = 0,       ///< a D-shaped flank tower: square at the back, half an octagon outward
         Keep = 1,        ///< the keep: square, a granite lower shell, corner turrets, the sanctum's keel floor
         GateTower = 2,   ///< a round-fronted gate tower: as a flank tower, facing along the gate's axis
+        /// The mage tower (castle-interiors.md "The mage tower"): a free-standing octagon of half `half` with a 1.25 m
+        /// shell and no batter, plank floors every 4.4 m, a flat deck at `hi` with a parapet, its stair 1.75 m from its
+        /// middle along -(-b.y, b.x); the door at its back, and a door on its front at the level of a walk (walkLeft or
+        /// walkRight).
+        MageTower = 3,
     };
+    /// @brief The mage tower's shell, the height from one of its floors to the next, and its stair's offset from its middle.
+    inline constexpr float kMageTowerShell = 1.25f, kMageTowerStorey = 4.4f, kMageTowerStairOffset = 1.75f;
 
     /// @brief The part of the castle a record belongs to (the plan's sections; the structure bench groups and filters by
     /// it). Not in FortPlanHash: it changes no voxel.

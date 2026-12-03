@@ -190,7 +190,7 @@ TEST(Fort, TheWardsFloorsLieAtTheirLevels) {
         float x, z, level;
         uint8_t cover;
     };
-    for (const Floor f : {Floor{6.0f, 4.0f, -1.0f, m.gravel}, Floor{60.0f, 14.0f, 0.0f, m.dirt}, Floor{45.0f, 36.0f, 4.0f, m.dirt},
+    for (const Floor f : {Floor{6.0f, 4.0f, -1.0f, m.gravel}, Floor{60.0f, 14.0f, 0.0f, m.dirt}, Floor{47.0f, 36.0f, 4.0f, m.dirt},
                           Floor{17.0f, 45.0f, 10.0f, m.basalt}, Floor{112.5f, 40.0f, 12.0f, m.basalt}}) {
         const glm::vec3 at = FortFramePoint(w.plan, glm::vec3(f.x, f.level, f.z));
         EXPECT_NEAR(Designed(w, glm::vec2(at.x, at.z)), at.y, 1.0e-3f) << "the floor at (" << f.x << ", " << f.z << ")";
@@ -422,8 +422,8 @@ TEST(Fort, EverySpiralStairClimbsToItsTopAndOpensOntoEachFloor) {
         // The storeys' floor tops (blocks only), which a flush step must open onto.
         std::vector<float> floors;
         if (block) {
-            const bool keep = r.block == FortBlock::Keep;
-            const float first = keep ? 5.0f : 3.0f, step = keep ? 6.0f : 3.0f;
+            const bool keep = r.block == FortBlock::Keep, mage = r.block == FortBlock::MageTower;
+            const float first = keep ? 5.0f : mage ? kMageTowerStorey - 0.25f : 3.0f, step = keep ? 6.0f : mage ? kMageTowerStorey : 3.0f;
             for (float f = r.lo + first + 0.25f; f < r.hi - 2.5f; f += step) floors.push_back(f);
         }
         float last = st.foot;
@@ -1010,25 +1010,29 @@ TEST(CastleFolk, AtMostFourAndEachStandsOnItsFloor) {
 }
 
 TEST(CastleFolk, OnlyPeopleWhoseRoomExistsArePlaced) {
-    // castle-interiors.md "Castle people": the mage tower comes later, so Lessa waits for her room; Wick has his jail.
+    // castle-interiors.md "Castle people": each person waits for the room named in the table; Wick has his jail, Lessa
+    // the mage tower's library.
     const FortWorld& w = FortSetup();
     const auto ids = [](const std::vector<Villager>& folk) {
         std::vector<std::string> out;
         for (const Villager& v : folk) out.push_back(v.id);
         return out;
     };
-    EXPECT_EQ(ids(PlanCastleFolk(w.plan)), (std::vector<std::string>{"castle_prisoner", "castle_chaplain", "castle_peddler"}));
-    FortPlan more = w.plan;
-    more.rooms.push_back({"tower-library", {}, {}, {}, 0.0f});
-    EXPECT_EQ(ids(PlanCastleFolk(more)), (std::vector<std::string>{"castle_prisoner", "castle_chaplain", "castle_scholar", "castle_peddler"}));
+    EXPECT_EQ(ids(PlanCastleFolk(w.plan)), (std::vector<std::string>{"castle_prisoner", "castle_chaplain", "castle_scholar", "castle_peddler"}));
+    FortPlan fewer = w.plan;
+    std::erase_if(fewer.rooms, [](const FortRoom& r) { return std::string_view(r.name) == "tower-library"; });
+    EXPECT_EQ(ids(PlanCastleFolk(fewer)), (std::vector<std::string>{"castle_prisoner", "castle_chaplain", "castle_peddler"}));
     FortPlan none = w.plan;
     none.rooms.clear();
     EXPECT_TRUE(PlanCastleFolk(none).empty());
     EXPECT_TRUE(PlanCastleFolk(FortPlan{}).empty());
-    // Each person stands in its room's plan point: Dobbin by the market cross, on the street's side of it.
+    // Each person stands in its room's plan point: Dobbin by the market cross, on the street's side of it; Lessa in the
+    // library, east of the table.
     const std::vector<Villager> folk = PlanCastleFolk(w.plan);
     const glm::vec3 dobbin = FortFramePoint(w.plan, glm::vec3(65.25f, 0.0f, 16.75f));
-    EXPECT_NEAR(glm::length(folk[2].home - dobbin), 0.0f, 1.0e-3f);
+    EXPECT_NEAR(glm::length(folk[3].home - dobbin), 0.0f, 1.0e-3f);
+    const glm::vec3 lessa = FortFramePoint(w.plan, glm::vec3(42.0f, 8.4f, 38.5f));
+    EXPECT_NEAR(glm::length(folk[2].home - lessa), 0.0f, 1.0e-3f);
 }
 
 TEST(Fort, TheKitchenMeetsTheHallOnlyAtItsDoor) {
@@ -1193,4 +1197,74 @@ TEST(Fort, D2KeepsItsClearCircle) {
             EXPECT_EQ(voxels.Plan(x, 4.0f + 0.5f * vs, z), 0) << "flush with the floor at " << x << " " << z;
         }
     EXPECT_GT(carved, 30) << "ELSA";
+}
+
+TEST(Fort, TheMageTowerKeepsTheShoredBayLaneClear) {
+    // castle-interiors.md "The mage tower" and "Rules every room keeps" 4 and 5: the shored bay's lane x 38-42 from the core's
+    // north wall to the tower, the lane x 33.5-36.5 by the stone stair and 3.75 m round the well stay air to 2.5 m over the
+    // core's floor; both doors are 1 x 2.25 m; each floor is solid under its reach target with head room over it; the
+    // bridge carries the walk to the north door; the ring is plain iron and crystal.
+    const FortWorld& w = FortSetup();
+    const WorldMaterials& m = w.land.materials;
+    const float vs = w.land.voxelSize;
+    CachedVoxels voxels{w, {}};
+    int towers = 0;
+    for (const FortRecord& r : w.plan.records) towers += r.shape == FortShape::Block && r.block == FortBlock::MageTower ? 1 : 0;
+    EXPECT_EQ(towers, 1);
+    const auto clear = [&](float x0, float z0, float x1, float z1, float floor, float height, const char* what) {
+        for (float z = z0 + 0.5f * vs; z < z1; z += vs)
+            for (float x = x0 + 0.5f * vs; x < x1; x += vs)
+                for (float y = floor + 0.5f * vs; y < floor + height; y += vs)
+                    ASSERT_EQ(voxels.Plan(x, y, z), 0) << what << " at " << x << " " << y << " " << z;
+    };
+    clear(38.0f, 30.0f, 42.0f, 32.5f, 4.0f, 2.5f, "the shored bay's lane");
+    clear(33.5f, 32.5f, 36.5f, 41.5f, 4.0f, 2.5f, "the lane by the stone stair");
+    for (float z = 36.25f + 0.5f * vs; z < 43.75f; z += vs)
+        for (float x = 46.25f + 0.5f * vs; x < 53.75f; x += vs) {
+            const float dx = x - 50.0f, dz = z - 40.0f;
+            if (dx * dx + dz * dz > 3.75f * 3.75f || (std::abs(dx) < 1.25f && std::abs(dz) < 1.25f)) continue;
+            for (float y = 4.0f + 0.5f * vs; y < 6.5f; y += vs) ASSERT_EQ(voxels.Plan(x, y, z), 0) << "round the well at " << x << " " << y << " " << z;
+        }
+    clear(40.5f, 40.25f, 41.5f, 41.5f, 4.0f, 2.25f, "the ground door");
+    clear(40.5f, 32.5f, 41.5f, 33.75f, 12.8f, 2.25f, "the north door");
+    EXPECT_NE(voxels.Plan(41.0f, 4.0f - 0.5f * vs, 41.0f), 0) << "the ground door's sill";
+    EXPECT_NE(voxels.Plan(41.0f, 12.8f - 0.5f * vs, 33.0f), 0) << "the north door's sill";
+    EXPECT_NE(voxels.Plan(42.0f, 5.0f, 41.0f), 0) << "the shell beside the ground door";
+    EXPECT_NE(voxels.Plan(42.0f, 13.5f, 33.0f), 0) << "the shell beside the north door";
+    // The bridge: planks level with the walk from the wall's inner edge to the door, head room over them.
+    for (float z = 30.0f + 0.5f * vs; z < 32.5f; z += vs) {
+        EXPECT_EQ(voxels.Plan(41.0f, 12.8f - 0.5f * vs, z), m.planks) << "the bridge at " << z;
+        for (float y = 12.8f + 0.5f * vs; y < 14.75f; y += vs) EXPECT_EQ(voxels.Plan(41.0f, y, z), 0) << "over the bridge at " << y << " " << z;
+    }
+    EXPECT_NE(voxels.Plan(41.0f, 12.8f - 0.5f * vs, 29.75f), 0) << "the walk";
+    // The floors: alchemy, library, study, deck.
+    for (const float floor : {4.0f, 8.4f, 12.8f, 17.2f}) {
+        EXPECT_NE(voxels.Plan(43.0f, floor - 0.5f * vs, 37.0f), 0) << "the floor at " << floor;
+        for (float y = floor + 0.5f * vs; y < floor + 2.0f; y += vs) EXPECT_EQ(voxels.Plan(43.0f, y, 37.0f), 0) << "head room at " << y;
+    }
+    EXPECT_EQ(voxels.Plan(42.5f, 21.0f, 37.0f), m.slate) << "the cupola's cone";
+    EXPECT_EQ(voxels.Plan(41.0f, 18.5f, 33.0f), 0) << "the cupola is open over the parapet";
+    // The ring: its west half iron, its east half crystal, nothing conjured.
+    // The ring is 1 voxel thick and the frame is not on the voxel grid, so look 1 voxel round each point.
+    const auto near = [&](float x, float y, uint8_t id) {
+        for (float dx = -vs; dx <= vs; dx += vs)
+            for (float dy = -vs; dy <= vs; dy += vs)
+                for (float dz = -vs; dz <= vs; dz += vs)
+                    if (voxels.Plan(x + dx, y + dy, 35.5f + dz) == id) return true;
+        return false;
+    };
+    EXPECT_TRUE(near(41.5f, 14.0f, m.iron)) << "the ring's west half";
+    EXPECT_TRUE(near(43.5f, 14.0f, m.crystal)) << "the ring's east half";
+    int iron = 0, crystal = 0;
+    for (float z = 35.25f + 0.5f * vs; z < 35.75f; z += vs)
+        for (float y = 12.8f + 0.5f * vs; y < 15.25f; y += vs)
+            for (float x = 41.25f + 0.5f * vs; x < 43.75f; x += vs) {
+                const uint8_t id = voxels.Plan(x, y, z);
+                EXPECT_TRUE(id == 0 || id == m.iron || id == m.crystal || id == m.wood) << "the ring at " << x << " " << y << " " << z << ": " << int(id);
+                iron += id == m.iron ? 1 : 0;
+                crystal += id == m.crystal ? 1 : 0;
+            }
+    EXPECT_GT(iron, 20);
+    EXPECT_GT(crystal, 10);
+    EXPECT_LT(crystal, iron) << "the crystal half has gaps";
 }
