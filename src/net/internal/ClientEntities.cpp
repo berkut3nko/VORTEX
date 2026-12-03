@@ -414,9 +414,9 @@ namespace vortex::net {
         for (const auto& [netId, c] : copies) {
             if (c.resting || c.mechanism) continue;
             const physics::BodyId body = BodyOf(c.entity);
+            if (drag.active && drag.netId == netId && drag.body == body) continue;   // the own drag picture (PoseHeld)
             if (c.held) {
-                // A held copy is dragged on the server: its samples move it (the own one is drawn again by PoseHeld).
-                // It keeps Layer::Held: no predicted player meets it.
+                // A held copy is dragged on the server: its samples move it. It keeps Layer::Held: nothing meets it.
                 BodyPose pose;
                 if (bodies.Sample(netId, bodyTime + 1.0, static_cast<double>(dt), pose)) {
                     if (netId == dragFadeNetId) pose.position += dragFade;   // faded below, once per tick

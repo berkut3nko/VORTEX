@@ -50,7 +50,10 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   fast half turn and settles in 41 ticks, stops at a wall and drops after 1 s over 2.5 m from its hold point. In a
   session the server drags it; it is awake and sampled, client copies follow the samples and the own holder draws a
   predicted picture corrected toward them (up to 0.67 m from the server's body while walking at 30 ms each way, 5 cm
-  after 1 s still, no jump over 5.3 cm a tick). No wire change. The `--bot-hold 120` drill at 5 % loss: 14 pick-ups,
+  after 1 s still, no jump over 5.3 cm a tick). Since 2026-12-03 (the owner's request "apply physics on holding objects
+  is collision not just gravity") that picture is a dynamic body in `Layer::Dragged` in the client's physics too, and
+  the correction is a velocity: in a quick turn past a pillar the own picture went 0.245 m into it before and 0.053 m
+  after (the server's body 0.044 m; `Hold.TheOwnPictureCollidesWithAPillarOnATurn`). No wire change. The `--bot-hold 120` drill at 5 % loss: 14 pick-ups,
   0 auto-drops, hashes equal, entities agree, corrections 0 and 4 (max 0.083 m; the same run before: 0 and 2, max
   0.030 m), 6388 body samples sent against 5164. Not run: `verify.sh full --ci`, the soak; the windowed feel (owner
   check).
@@ -614,7 +617,7 @@ never been measured.
 
 ## State
 
-Tests: **1318** in ctest: 1310 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1319** in ctest: 1311 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

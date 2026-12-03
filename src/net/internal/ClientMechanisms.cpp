@@ -126,7 +126,16 @@ namespace vortex::net {
         change.holder = holder;
         change.relYaw = relYaw;
         change.tick = tick;
+        const physics::BodyId body = BodyOf(c.entity);
+        const bool drawn = drag.active && drag.netId == netId && drag.body == body;
+        physics::BodyState before;
+        if (drawn) before = simulation->Physics().GetState(body);
         sim::ApplyHoldChange(*simulation, c.entity, change);
+        if (drawn) {
+            // The own drag picture goes on as one motion: the confirmation keeps its layer and velocities.
+            simulation->Physics().SetLayer(body, physics::Layer::Dragged);
+            simulation->Physics().SetVelocity(body, before.linearVelocity, before.angularVelocity);
+        }
         c.held = true;
         c.holdConfirmed = true;
         c.holder = holder;
@@ -162,6 +171,7 @@ namespace vortex::net {
         c.resting = false;
         const physics::BodyId body = BodyOf(c.entity);
         simulation->Physics().SetLayer(body, MovingLayer(body));
+        if (drag.active && drag.netId == r.netId) EndDrag();
         if (!own) return;
         if (heldNetId == r.netId) heldNetId = 0;
         if (holdPending && holdPending->netId == r.netId) holdPending.reset();
@@ -266,6 +276,7 @@ namespace vortex::net {
         scene.SetTransform(c.entity, p.position, p.rotation, true);
         simulation->Physics().SetVelocity(body, glm::vec3(0.0f), glm::vec3(0.0f));
         simulation->Physics().SetLayer(body, c.resting ? physics::Layer::Dynamic : MovingLayer(body));
+        if (drag.active && drag.netId == p.netId) EndDrag();
     }
 
     void Client::Impl::ResolveHold(const Snapshot& snap) {
@@ -295,59 +306,94 @@ namespace vortex::net {
         if (!voxels || !voxels->model) return;
         physics::PhysicsWorld& physics = simulation->Physics();
         const physics::BodyId body = BodyOf(c.entity);
+        if (!physics.IsValid(body)) return;
         const float dt = Dt();
         const glm::vec3 half = glm::vec3(voxels->model->Volume().Size()) * (0.5f * simulation->World().VoxelSize());
-        if (!drag.active || drag.netId != netId) {
-            const physics::BodyState state = physics.GetState(body);
+        const physics::BodyState state = physics.GetState(body);
+        const glm::vec3 centre = state.position + state.rotation * half;
+        glm::vec3 velocity = state.linearVelocity, spin = state.angularVelocity;
+        if (!drag.active || drag.netId != netId || drag.body != body) {
+            // The copy (new, or re-made by an ObjectModel) becomes the server's kind of body: dynamic in
+            // Layer::Dragged, so it meets the terrain and bodies here too, never a character (it never carries its
+            // holder and StepPlayer does not change). The terrain guard (L8) freezes it over unready colliders.
             drag = DragPicture{};
             drag.active = true;
             drag.netId = netId;
-            drag.rotation = state.rotation;
-            drag.centre = state.position + state.rotation * half;
+            drag.body = body;
+            physics.SetMotionType(body, physics::MotionType::Dynamic);
+            physics.SetLayer(body, physics::Layer::Dragged);
+            physics.SetContinuous(body, true);
+            velocity = spin = glm::vec3(0.0f);
             dragFadeNetId = 0;
             dragFade = glm::vec3(0.0f);
+        } else {
+            // The physics step after the last call moved the body: that is the picture at the last call's tick. Its
+            // own motion is the velocity less the correction kick set for that step.
+            drag.ring[drag.tick % drag.ring.size()] = {drag.tick, centre};
+            if (!state.frozen) {
+                velocity -= drag.kick;
+                spin -= drag.spinKick;
+            }
         }
-        // The correction: the newest server sample against the picture at that sample's tick. The ring takes the same
-        // step, so one difference is taken once, 10 % a tick.
+        // The correction: the newest server sample against the picture at that sample's tick, as a velocity for the
+        // coming step (so the physics keeps it out of walls too). The ring takes the same step, so one difference is
+        // taken once, 10 % a tick.
+        glm::vec3 kick(0.0f), spinKick(0.0f);
         uint32_t sampleTick = 0;
         BodyPose sample;
         if (bodies.Newest(netId, sampleTick, sample)) {
             const auto& slot = drag.ring[sampleTick % drag.ring.size()];
             if (slot.first == sampleTick) {
                 const glm::vec3 step = (sample.position + sample.rotation * half - slot.second) * kDragCorrection;
-                drag.centre += step;
+                kick = step / dt;
                 for (auto& entry : drag.ring) entry.second += step;
             }
-            drag.rotation = glm::slerp(drag.rotation, sample.rotation, kDragTurnToServer);
+            glm::quat turn = glm::slerp(state.rotation, sample.rotation, kDragTurnToServer) * glm::conjugate(state.rotation);
+            if (turn.w < 0.0f) turn = -turn;
+            const glm::vec3 axis(turn.x, turn.y, turn.z);
+            const float sinHalf = glm::length(axis);
+            if (sinHalf > 1.0e-6f) spinKick = axis / sinHalf * (2.0f * std::atan2(sinHalf, turn.w) / dt);
         }
-        // The spring of the server, toward the predicted player's hold point; gravity integrated here (no Jolt).
+        // The spring of the server toward the predicted player's hold point; Jolt adds gravity in the step.
         const sim::HoldEnv env{welcome.player, playArea, {}};
         const sim::HeldPose goal = sim::HeldPoseAt(*simulation, c.entity, player.position, input.yaw, sim::HoldPitch(input.pitch), env, tick);
         const glm::vec3 goalCentre = glm::vec3(goal.pose.position) + goal.pose.rotation * half;
-        const glm::vec3 gravity = physics.Gravity();
-        const sim::DragMotion m = sim::DragVelocities(drag.centre, drag.velocity, drag.rotation, drag.spin, goalCentre, goal.pose.rotation,
-                                                      player.velocity, physics.GetMass(body), gravity, dt);
-        drag.velocity = m.linear + gravity * dt;
-        drag.spin = m.spin;
-        drag.centre += drag.velocity * dt;
-        const glm::quat w(0.0f, drag.spin.x, drag.spin.y, drag.spin.z);
-        drag.rotation = glm::normalize(drag.rotation + (w * drag.rotation) * (0.5f * dt));
-        drag.ring[tick % drag.ring.size()] = {tick, drag.centre};
-        heldPinned = glm::length(goalCentre - drag.centre) > sim::kDragStrainDistance;
-        physics.MoveKinematic(body, drag.centre - drag.rotation * half, drag.rotation, dt);
+        const sim::DragMotion m = sim::DragVelocities(centre, velocity, state.rotation, spin, goalCentre, goal.pose.rotation, player.velocity,
+                                                      physics.GetMass(body), physics.Gravity(), dt);
+        const glm::vec3 linear = m.linear + kick, angular = m.spin + spinKick;
+        if (std::isfinite(linear.x + linear.y + linear.z) && std::isfinite(angular.x + angular.y + angular.z)) {
+            physics.SetVelocity(body, linear, angular);
+            physics.Activate(body);
+            drag.kick = kick;
+            drag.spinKick = spinKick;
+        } else {
+            drag.kick = drag.spinKick = glm::vec3(0.0f);
+        }
+        drag.tick = tick;
+        heldPinned = glm::length(goalCentre - centre) > sim::kDragStrainDistance;
     }
 
     void Client::Impl::EndDrag() {
         if (!drag.active) return;
-        const uint32_t netId = drag.netId;
+        const DragPicture ended = drag;
         drag = DragPicture{};
-        const auto it = copies.find(netId);
-        if (it == copies.end() || it->second.resting) return;   // a refused pick-up: UndoPickup put it back
+        const auto it = copies.find(ended.netId);
+        if (it == copies.end()) return;
+        const Copy& c = it->second;
+        physics::PhysicsWorld& physics = simulation->Physics();
+        const physics::BodyId body = BodyOf(c.entity);
+        if (body != ended.body || !physics.IsValid(body)) return;   // re-made or gone: the new copy is kinematic
+        // A copy again: kinematic, in the layer of its state (UndoPickup and ApplyRelease set it already).
+        physics.SetMotionType(body, physics::MotionType::Kinematic);
+        physics.SetContinuous(body, false);
+        if (c.held) physics.SetLayer(body, physics::Layer::Held);
+        else if (physics.GetLayer(body) == physics::Layer::Dragged) physics.SetLayer(body, c.resting ? physics::Layer::Dynamic : MovingLayer(body));
+        physics.SetVelocity(body, glm::vec3(0.0f), glm::vec3(0.0f));
+        if (c.resting) return;   // a refused pick-up: UndoPickup put it back
         BodyPose sample;
-        if (!bodies.Sample(netId, bodyTime + 1.0, static_cast<double>(Dt()), sample)) return;
-        const physics::BodyId body = BodyOf(it->second.entity);
-        dragFadeNetId = netId;
-        dragFade = simulation->Physics().GetState(body).position - sample.position;
-        simulation->Physics().MoveKinematic(body, sample.position + dragFade, sample.rotation, Dt());
+        if (!bodies.Sample(ended.netId, bodyTime + 1.0, static_cast<double>(Dt()), sample)) return;
+        dragFadeNetId = ended.netId;
+        dragFade = physics.GetState(body).position - sample.position;
+        physics.MoveKinematic(body, sample.position + dragFade, sample.rotation, Dt());
     }
 }
