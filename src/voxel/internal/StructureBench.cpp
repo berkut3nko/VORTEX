@@ -1646,6 +1646,7 @@ namespace vortex::voxel {
                 for (const FortDefence& d : plan.defences) {
                     const int32_t s = steps(d.at);
                     const float metres = float(s) * vs;
+                    if (s >= 0) out.walks.push_back({d.name, metres});
                     if (s < 0 || metres > 7.0f * d.seconds * 1.2f) add(BenchCheck::Interior, d.name, d.at, 1, s < 0 ? -1.0f : metres, -1, -1);
                 }
             }
@@ -1681,7 +1682,9 @@ namespace vortex::voxel {
                 voxels(r.open, air);
                 voxels(r.build, fill);
                 walk(r.from, &r.to);
-                if (steps(r.to) < 0) add(BenchCheck::Route, r.name, r.to, 1, 0.0f, -1, -1);
+                const int32_t s = steps(r.to);
+                if (s >= 0) out.walks.push_back({r.name, float(s) * vs});
+                else add(BenchCheck::Route, r.name, r.to, 1, 0.0f, -1, -1);
             }
             air.clear();
             fill.clear();

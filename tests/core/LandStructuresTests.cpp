@@ -252,14 +252,14 @@ TEST(LandStructures, WaysideFillGoldenHash) {
     const uint64_t hash =
         PlansHash({LandStructureKind::RuinedHall, LandStructureKind::WoodcutterCamp, LandStructureKind::ShepherdHut, LandStructureKind::StoneRing});
     std::printf("Wayside fill golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x9d730b482c39f1d6ull);
+    EXPECT_EQ(hash, 0xa204dcc109ef6f56ull);
 }
 
 // The lived-in kinds (settlements.md "New kinds"): their plans are pinned.
 TEST(LandStructures, LivedInKindsGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::House, LandStructureKind::Garden, LandStructureKind::Field, LandStructureKind::Pen});
     std::printf("Lived-in kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x2af4b5e290dc27eaull);
+    EXPECT_EQ(hash, 0x363ce57c98d2be62ull);
 }
 
 // settlements.md "Rules for every site" 3: outside its cluster a landmark kind keeps 300 m from itself, and clusters of
@@ -329,7 +329,7 @@ TEST(LandStructures, VillageKindsGoldenHash) {
         PlansHash({LandStructureKind::Longhouse, LandStructureKind::Smithy, LandStructureKind::Market, LandStructureKind::VillageGate,
                    LandStructureKind::Barn, LandStructureKind::Chapel});
     std::printf("Village kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x95b31b6c67ce15aeull);
+    EXPECT_EQ(hash, 0x82544b8851028a3cull);
 }
 
 // settlements.md "The town planner": the plaza stands on the spawn with nothing within 4 m of it over its paving; the village
@@ -396,7 +396,7 @@ TEST(LandStructures, EveryLivedInRoomIsFurnishedAndLit) {
 TEST(LandStructures, GoblinDungeonGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::GoblinDungeon});
     std::printf("Goblin dungeon golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x99596f318f94addeull);
+    EXPECT_EQ(hash, 0xc08f03ccb9ae46c4ull);
 }
 
 // In a cave the dungeon stands in the chamber, its guard room's floor on the tunnel's floor, and names the 7 room floors the
@@ -428,7 +428,7 @@ TEST(LandStructures, TheGoblinDungeonStandsInTheCave) {
 TEST(LandStructures, VillageRingGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::VillageWall});
     std::printf("Village ring golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0xcbea25773020d2bdull);
+    EXPECT_EQ(hash, 0x07f468ec4ad2d562ull);
 }
 
 // The ring closes the village: 8 arcs or fewer of it 70 m out or more, at least one gate or breach named for the reach

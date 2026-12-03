@@ -2,7 +2,7 @@
 //
 //   vortex_land --map DIR [--out DIR] [--twice] [--chunk-cost]
 //   vortex_land --bench STRUCTURE|all|quick [--terrain T|presets] [--seed N] [--rot R] [--map DIR] [--verbose]
-//               [--bench-dump FILE] [--baseline FILE] [--write-baseline FILE] [--records] [--column x,z]
+//               [--bench-dump FILE] [--baseline FILE] [--write-baseline FILE] [--records] [--column x,z] [--walks]
 //   vortex_land --version
 //
 // --map is the folder the game's tools/worldmap/worldmap.py writes (height.png, biome_ids.png, region_ids.png,
@@ -223,6 +223,9 @@ namespace {
             for (int c = 0; c < kBenchChecks; ++c) totals[size_t(c)] += r.counts[size_t(c)];
             if (verbose)
                 for (const BenchDefect& d : r.defects) Log::Info("{}", BenchDefectLine(r, d));
+            // --walks: the walk in metres to each defence and along each route (the 4-way walk's steps, not a path's length).
+            if (args.Has("--walks"))
+                for (const auto& [name, metres] : r.walks) Log::Info("  walk {}: {:.2f} m", name, metres);
             if (args.Has("--records"))
                 for (size_t i = 0; i < r.plan.records.size(); ++i) {
                     const FortRecord& c = r.plan.records[i];

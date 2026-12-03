@@ -1010,16 +1010,15 @@ TEST(CastleFolk, AtMostFourAndEachStandsOnItsFloor) {
 }
 
 TEST(CastleFolk, OnlyPeopleWhoseRoomExistsArePlaced) {
-    // castle-interiors.md "Castle people": the jail and the mage tower come later, so Wick and Lessa wait for their rooms.
+    // castle-interiors.md "Castle people": the mage tower comes later, so Lessa waits for her room; Wick has his jail.
     const FortWorld& w = FortSetup();
     const auto ids = [](const std::vector<Villager>& folk) {
         std::vector<std::string> out;
         for (const Villager& v : folk) out.push_back(v.id);
         return out;
     };
-    EXPECT_EQ(ids(PlanCastleFolk(w.plan)), (std::vector<std::string>{"castle_chaplain", "castle_peddler"}));
+    EXPECT_EQ(ids(PlanCastleFolk(w.plan)), (std::vector<std::string>{"castle_prisoner", "castle_chaplain", "castle_peddler"}));
     FortPlan more = w.plan;
-    more.rooms.push_back({"jail", {}, {}, {}, 0.0f});
     more.rooms.push_back({"tower-library", {}, {}, {}, 0.0f});
     EXPECT_EQ(ids(PlanCastleFolk(more)), (std::vector<std::string>{"castle_prisoner", "castle_chaplain", "castle_scholar", "castle_peddler"}));
     FortPlan none = w.plan;
@@ -1029,5 +1028,127 @@ TEST(CastleFolk, OnlyPeopleWhoseRoomExistsArePlaced) {
     // Each person stands in its room's plan point: Dobbin by the market cross, on the street's side of it.
     const std::vector<Villager> folk = PlanCastleFolk(w.plan);
     const glm::vec3 dobbin = FortFramePoint(w.plan, glm::vec3(65.25f, 0.0f, 16.75f));
-    EXPECT_NEAR(glm::length(folk[1].home - dobbin), 0.0f, 1.0e-3f);
+    EXPECT_NEAR(glm::length(folk[2].home - dobbin), 0.0f, 1.0e-3f);
+}
+
+TEST(Fort, TheKitchenMeetsTheHallOnlyAtItsDoor) {
+    // castle-interiors.md "The kitchen": the hall's floor slab (3.0-4.0) is solid over the whole kitchen except the service
+    // spiral's shaft; the spiral is closed from the kitchen by its partition except the door (1 m wide, 2 m high); the
+    // kitchen is open over a solid floor; the hearth lies under the hall's fireplace.
+    const FortWorld& w = FortSetup();
+    const WorldMaterials& m = w.land.materials;
+    const float vs = w.land.voxelSize;
+    CachedVoxels voxels{w, {}};
+    const glm::vec2 spiral(60.0f, 42.25f);
+    const auto inShaft = [&](float x, float z) { return (x - spiral.x) * (x - spiral.x) + (z - spiral.y) * (z - spiral.y) < 1.5f * 1.5f; };
+    int slab = 0;
+    for (float z = 36.75f + 0.5f * vs; z < 43.25f; z += vs)
+        for (float x = 58.75f + 0.5f * vs; x < 69.25f; x += vs) {
+            if (inShaft(x, z)) continue;
+            for (float y = 3.0f + 0.5f * vs; y < 4.0f; y += vs) ASSERT_NE(voxels.Plan(x, y, z), 0) << "the slab at " << x << " " << y << " " << z;
+            ++slab;
+        }
+    EXPECT_GT(slab, 3000);
+    EXPECT_EQ(voxels.Plan(63.0f, 1.5f, 40.75f), 0) << "the kitchen is open";
+    EXPECT_NE(voxels.Plan(63.0f, 0.5f - 0.5f * vs, 40.75f), 0) << "on a floor";
+    EXPECT_EQ(voxels.Plan(62.0f, 1.0f, 38.625f), 0) << "under the work table";
+    // The partition: solid round the spiral's corner except the door.
+    for (float z = 40.5f + 0.5f * vs; z < 43.25f; z += vs) {
+        const bool door = z > 41.25f && z < 42.25f;
+        for (float y = 0.5f + 0.5f * vs; y < 3.0f; y += vs) {
+            const bool open = door && y < 2.5f;
+            EXPECT_EQ(voxels.Plan(61.875f, y, z) == 0, open) << "the partition at " << y << " " << z;
+        }
+    }
+    for (float x = 58.75f + 0.5f * vs; x < 61.75f; x += vs) EXPECT_NE(voxels.Plan(x, 1.5f, 40.625f), 0) << "its north wall at " << x;
+    EXPECT_EQ(voxels.Plan(64.875f, 0.8125f, 43.6875f), 0) << "the hearth's recess";
+    EXPECT_EQ(voxels.Plan(65.5f, 1.0f, 43.875f), m.soot) << "its back";
+    EXPECT_EQ(voxels.Plan(60.0f, 4.5f, 42.25f), 0) << "the spiral opens into the hall";
+}
+
+TEST(Fort, TheWellGrateIsNoWay) {
+    // castle-interiors.md "The kitchen": the well passage ends in a window into the well's shaft, closed by 2 iron bars
+    // that leave 3 gaps of 0.25 m; no gap in the window is as wide as a player, the shaft stays open behind it.
+    const FortWorld& w = FortSetup();
+    const WorldMaterials& m = w.land.materials;
+    const float vs = w.land.voxelSize;
+    CachedVoxels voxels{w, {}};
+    int bars = 0;
+    for (float y = 1.25f + 0.5f * vs; y < 2.25f; y += vs) {
+        int run = 0, widest = 0;
+        for (float z = 39.5f + 0.5f * vs; z < 40.5f; z += vs) {
+            const uint8_t id = voxels.Plan(50.8125f, y, z);
+            bars += id == m.iron ? 1 : 0;
+            run = id == 0 ? run + 1 : 0;
+            widest = std::max(widest, run);
+        }
+        EXPECT_LE(float(widest) * vs, 0.25f) << "a gap in the grate at " << y;
+        EXPECT_EQ(voxels.Plan(50.9375f, y, 40.0f), 0) << "the window at " << y;
+    }
+    EXPECT_EQ(bars, 2 * 8);
+    EXPECT_NE(voxels.Plan(50.9375f, 0.875f, 40.0f), 0) << "the sill 0.75 m over the floor";
+    EXPECT_EQ(voxels.Plan(50.0f, 1.5f, 40.0f), 0) << "the well's shaft behind it";
+    EXPECT_EQ(voxels.Plan(55.0f, 1.5f, 40.0f), 0) << "the passage";
+    EXPECT_NE(voxels.Plan(55.0f, 0.5f - 0.5f * vs, 40.0f), 0) << "its floor";
+}
+
+TEST(Fort, TheJailStaysInsideTheBasalt) {
+    // castle-interiors.md "The jail": the cell block is cut into the Anvil's basalt. A shell from 1 voxel (the carved
+    // marks) to 1 m round its box is solid, except the passage to the undercroft, the undercroft's spiral and Wick's dig
+    // niche; the rooms are open; the bars stand 0.25 m apart with cell 2's gate open; the cell walls between the cells
+    // stay.
+    const FortWorld& w = FortSetup();
+    const WorldMaterials& m = w.land.materials;
+    const float vs = w.land.voxelSize;
+    CachedVoxels voxels{w, {}};
+    const glm::vec3 lo(97.5f, 7.0f, 35.5f), hi(106.5f, 9.5f, 41.75f);
+    int shell = 0;
+    for (float y = lo.y - 1.0f + 0.5f * vs; y < hi.y + 1.0f; y += vs)
+        for (float z = lo.z - 1.0f + 0.5f * vs; z < hi.z + 1.0f; z += vs)
+            for (float x = lo.x - 1.0f + 0.5f * vs; x < hi.x + 1.0f; x += vs) {
+                if (x > lo.x - vs && x < hi.x + vs && y > lo.y - vs && y < hi.y + vs && z > lo.z - vs && z < hi.z + vs) continue;
+                if (x > 100.0f - vs && x < 101.0f + vs && z > hi.z && y < 9.25f + vs) continue;   // the passage
+                if (x > 98.5f - vs && x < 99.5f + vs && z < lo.z && y < 8.5f + vs && y > lo.y) continue;   // the niche
+                if ((x - 98.5f) * (x - 98.5f) + (z - 43.5f) * (z - 43.5f) < 1.5f * 1.5f) continue;   // the undercroft's spiral
+                ASSERT_NE(voxels.Plan(x, y, z), 0) << "the shell at " << x << " " << y << " " << z;
+                ++shell;
+            }
+    EXPECT_GT(shell, 100000);
+    EXPECT_EQ(voxels.Plan(99.0f, 8.0f, 40.5f), 0) << "the guard room";
+    EXPECT_EQ(voxels.Plan(106.0f, 8.0f, 40.0f), 0) << "the corridor's end";
+    EXPECT_EQ(voxels.Plan(100.5f, 8.0f, 42.375f), 0) << "the passage";
+    EXPECT_EQ(voxels.Plan(99.0f, 8.0f, 37.5f), 0) << "Wick's cell";
+    EXPECT_NE(voxels.Plan(101.125f, 8.0f, 37.0f), 0) << "the wall between cells 1 and 2";
+    int bars = 0, widest = 0, run = 0;
+    for (float x = 97.5f + 0.5f * vs; x < 101.5f; x += vs) {
+        const uint8_t id = voxels.Plan(x, 8.0f, 39.0625f);
+        bars += id == m.iron ? 1 : 0;
+        run = id == 0 ? run + 1 : 0;
+        widest = std::max(widest, run);
+    }
+    EXPECT_EQ(bars, 16) << "1 voxel bars 0.25 m apart in front of Wick's cell";
+    EXPECT_EQ(widest, 1);
+    for (float x = 101.75f + 0.5f * vs; x < 102.5f; x += vs) EXPECT_EQ(voxels.Plan(x, 8.0f, 39.0625f), 0) << "cell 2's gate at " << x;
+}
+
+TEST(Fort, TheArmoryKeepsTheLeanTosShell) {
+    // castle-interiors.md "The armory": the east lean-to keeps its walls, roof and posts and becomes 1 storey with a hearth
+    // and its flue in the west end; a plank floor, the anvil, the quench tub and the shields stand in it; its door is clear.
+    const FortWorld& w = FortSetup();
+    const WorldMaterials& m = w.land.materials;
+    CachedVoxels voxels{w, {}};
+    int armories = 0;
+    for (const FortRecord& r : w.plan.records) armories += r.shape == FortShape::LeanTo && r.building == FortBuilding::Armory ? 1 : 0;
+    EXPECT_EQ(armories, 1);
+    EXPECT_EQ(voxels.Plan(84.375f, 0.375f, 2.625f), m.brick) << "the hearth";
+    EXPECT_EQ(voxels.Plan(83.5f, 2.0f, 1.75f), m.brick) << "the hood";
+    EXPECT_EQ(voxels.Plan(83.75f, 2.0f, 2.0f), 0) << "the flue";
+    EXPECT_EQ(voxels.Plan(89.0f, -0.125f, 3.5f), m.planks) << "a plank floor";
+    EXPECT_EQ(voxels.Plan(89.0f, 3.125f, 3.5f), 0) << "no upper floor";
+    EXPECT_EQ(voxels.Plan(89.0f, 1.0f, 3.5f), 0) << "inside";
+    EXPECT_EQ(voxels.Plan(85.5f, 0.625f, 2.5f), m.iron) << "the anvil";
+    EXPECT_EQ(voxels.Plan(85.125f, 0.375f, 3.625f), m.water) << "the quench tub";
+    EXPECT_EQ(voxels.Plan(94.9375f, 1.5f, 2.25f), m.oakIron) << "a shield";
+    EXPECT_EQ(voxels.Plan(95.125f, 1.5f, 2.25f), m.wattleDaub) << "the east wall behind it";
+    EXPECT_EQ(voxels.Plan(89.75f, 1.0f, 5.625f), 0) << "the door";
 }

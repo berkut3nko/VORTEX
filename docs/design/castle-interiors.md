@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[room-1]`-`[room-10]` designed (2026-12-03). `[room-1]`-`[room-4]` built, not reviewed (2026-12-03). |
+| Status | `[room-1]`-`[room-10]` designed (2026-12-03). `[room-1]`-`[room-7]` built, not reviewed (2026-12-03). |
 | Decided | The owner, 2026-12-03: "continue improving the castle: add more story, a jail, a kitchen, a market, the king's hall, a mage tower, an armory, living rooms". |
 | Next | `[room-1]`-`[room-4]` before Saturday 2026-12-05; `[room-5]`-`[room-10]` after it. The order is in "Stages". |
 | Open | None. Questions 1-14 are settled with the recommended answers (2026-12-03, "Open questions (with the answer we recommend)"). |
@@ -287,12 +287,12 @@ A room cut into the rock under the hall.
   1.0 and an iron cauldron (a 0.75 m box with a 1 voxel lip) on the hearth stone.
 - **Oven**: a brick dome 1.5 x 1.5 x 1.25 m at (68.25, 42.25).
 - **Larder**: x 66.75-69.25, z 36.75-39.75, behind a plank partition with a 1 m gap. Shelves on 2 walls, 3 casks
-  (wood boxes 0.75 m), sacks (`thatch` boxes 0.5 m), hams and cheeses (single voxels of `wood` and `sand` on the
+  (wood boxes 0.625 x 0.5 m, 0.25 m apart), sacks (`thatch` boxes 0.5 m), hams and cheeses (single voxels of `wood` and `sand` on the
   shelves).
 - **Work table** x 62-64.5, z 38.25-39 at 0.9, a chopping block, shelves on the north wall.
 - **The well link**: a passage x 50.75-58.75, z 39.5-40.5, floor 0.5, head room 2.0, ashlar lined. It ends in a 1 m
-  window into the well shaft (x 49.25-50.75), sill 0.75 m over the floor, closed by an iron grate of 3 bars of 1 voxel
-  at 0.25 m. A windlass (an oak beam on 2 posts) over the window. The grate is not a way for a player.
+  window into the well shaft (x 49.25-50.75), sill 0.75 m over the floor, closed by an iron grate of 2 bars of 1 voxel
+  that leave 3 gaps of 0.25 m. A windlass (an oak beam on 2 posts) over the window. The grate is not a way for a player.
 - **The slop drain**: a 0.25 m square duct from the kitchen floor at (63.25-63.5, 43.25) south through the wall to
   z 45.75, then west along z 45.5-45.75 to the chute's shaft at x 60.5 (castle-siege.md "Weak spots"). A player cannot
   pass it. It is a weak spot (R6b): an attacker in the chute who carves along it pays less than for solid rock.
@@ -628,9 +628,9 @@ block, no new mechanism, no light count change):
 
 | ID | Stage | Tests (new) | Bench | Camera | Est. |
 |---|---|---|---|---|---|
-| `[room-5]` | The kitchen: the cut, the spiral, the door and bar, the hearth under the fireplace, the oven, the larder, the well passage and grate, the slop drain (weak spot R6b); the caps test to 28 lights | `Fort.TheKitchenMeetsTheHallOnlyAtItsDoor`, `Fort.TheWellGrateIsNoWay`; the weak spot test of castle-siege.md "Weak spots" for R6b (its part releases within limits); the caps test at 19 mechanisms when `[room-8]` lands, 16 now | kitchen, larder, well window; route R6b added to the bench routes | `room:kitchen` | 1.5 days |
-| `[room-6]` | The jail: the cut, the guard room, the corridor, the bars, the 4 cells, Wick's marks and niche; Wick placed | `Fort.TheJailStaysInsideTheBasalt` (no jail record within 1 m of the crag's face; the bench's `sealed` check too) | guard room, corridor end | `room:jail` | 1 day |
-| `[room-7]` | The armory: `FortBuilding::Armory`, the forge corner, racks, stands, shields | `Fort.TheArmoryKeepsTheLeanTosShell` | armory | `room:armory` | 0.5 day |
+| `[room-5]` (built 2026-12-03, not reviewed) | The kitchen: the cut, the spiral, the door and bar, the hearth under the fireplace, the oven, the larder, the well passage and grate, the slop drain (weak spot R6b); the caps test to 28 lights | `Fort.TheKitchenMeetsTheHallOnlyAtItsDoor`, `Fort.TheWellGrateIsNoWay`; the weak spot test of castle-siege.md "Weak spots" for R6b (its part releases within limits); the caps test at 19 mechanisms when `[room-8]` lands, 16 now | kitchen, larder, well window; route R6b added to the bench routes | `room:kitchen` | 1.5 days |
+| `[room-6]` (built 2026-12-03, not reviewed) | The jail: the cut, the guard room, the corridor, the bars, the 4 cells, Wick's marks and niche; Wick placed | `Fort.TheJailStaysInsideTheBasalt` (no jail record within 1 m of the crag's face; the bench's `sealed` check too) | guard room, corridor end | `room:jail` | 1 day |
+| `[room-7]` (built 2026-12-03, not reviewed) | The armory: `FortBuilding::Armory`, the forge corner, racks, stands, shields | `Fort.TheArmoryKeepsTheLeanTosShell` | armory | `room:armory` | 0.5 day |
 | `[room-8]` | The mage tower: `FortBlock::MageTower`, the octagon, the spiral, 3 doors, the bridge, the 4 storeys, the cupola, the ring; Lessa placed | `Fort.TheMageTowerKeepsTheShoredBayLaneClear`; the bench's `steps` check on its spiral; a G29 run: the D1-to-D3 defender route and every attacker route within 5 % of the times before | 5 targets | `room:tower-study`, `room:tower-deck` | 2-3 days |
 | `[room-9]` | The living rooms: the sanctum's boxes, the guard hall, floor 23, the solar, the chapel, the servants' loft | `Hollowkeep.TheSanctumFloorStaysClear`, `Fort.D2KeepsItsClearCircle` | 4 targets | `room:bedchamber`, `room:solar`, `room:chapel`, `room:sanctum` | 1.5 days |
 | `[room-10]` | Measure and tune: the `store a/b` peak, the light pass, the plan time, the chunk cost, the G29 matrix before and after; the owner walks every room (docs/owner-checks.md, a new item) | none new | the Hollowkeep row at 0 | every `room:` camera | 1 day |
@@ -676,6 +676,46 @@ Each stage also updates this document's "Stages" state, ROADMAP "Now" and the te
   The offline game's store holds 6 399 slots at `room:hall`, 6 375 at `room:market`, 6 575 at `room:chapel`, 6 752 in
   the tunnel's cleft (6 744 before the rooms), 6 659 on the ring road by the camp and 6 075 over the outer ward: under
   7 000. The bench's fort run takes 5.5-6.4 s with 0 defects.
+- `[room-5]` (2026-12-03): the kitchen as "The kitchen" gives it. The partition's door is a `Door` mechanism hinged at
+  (61.875, 41.25) with its bar on the spiral's side at (61.5, 42.625): 16 mechanisms (6 doors, 4 bars). The spiral
+  stands at (60, 42.25) and climbs from 0.5 to 4.0, its top step facing the hall's floor to the east. The partition's north arm
+  is at z 40.5-40.75, so the well passage's mouth keeps its 1 m. The grate has 2 bars, not 3: bars 0.125 m apart are
+  a near miss for the bench's seam check. The casks are 0.5 m deep with 0.25 m between them for the same reason. The
+  hearth's embers light (64.875, 1.0, 42.875), radius 5 m, makes 15 lights; the caps test allows 28. The drain is
+  air 0.25 m square from (63.25-63.5, 43.25) to z 45.75, then west to x 60.5; route R6b runs from a ledge at
+  (60, 0.5, 46) in the chute to the kitchen. `Hollowkeep.TheSlopDrainIsAWeakSpot`: a blast in the duct carves fewer
+  voxels than one in the rock beside it, its largest piece is under 45 000 voxels and the load check releases nothing.
+- Measured after `[room-5]` (2026-12-03, as after `[room-4]`): 826 records planned in 60 ms; the chunks round the
+  castle's middle cost 143 us (74 us without the castle). The offline game's store holds 6 452 slots at
+  `room:kitchen`, 6 413 at `room:hall`, 6 579 at `room:chapel`, 6 779 at the tunnel's mouth (camera
+  `-176,22,-172,-0.9,-0.2`), 6 663 by the camp (`-140,23,-190,0.6,-0.15`) and 6 159 over the outer ward
+  (`-110,45,-150,1.2,-0.5`): under 7 000. The bench's fort run takes 5.3 s with 0 defects.
+- `[room-6]` (2026-12-03): the jail as "The jail" gives it. The bars are one iron row along z 39.0-39.125 with a slot
+  of 1 voxel every 0.25 m under a top rail (separate bars 1 voxel apart are near misses for the bench), and cell 2's
+  gate is a gap of 0.75 m. The tally marks use 2 new glyphs of `FortGlyph`: '|' (2 marks) and '!' (1 mark), each 3
+  voxels high, so "||!" is a group of 5. Wick's cell has 4 rows of 2 groups on its east wall, 4 rows of 9 marks beside
+  the niche on its north wall and a row of 2 groups over "WICK" on its west wall: 86 marks, not the 300 of the design
+  (more rows would cut the cell's walls to a lattice). `kFortStampRevision` is 2 (the
+  font changed), so `kLandStructuresGoldenHash` and the wayside, lived-in, village, dungeon and village ring goldens
+  change again. The guard room's brazier is at (98.25, 41) and the corridor's torch on the east wall at (106.5, 40.25),
+  8.5 m: 17 lights. The key board has 3 empty pegs. `PlanCastleFolk` places Wick (3 castle people). The reach targets
+  are the guard room, the corridor's end and cell 2. `Fort.TheJailStaysInsideTheBasalt` checks a solid shell from
+  1 voxel to 1 m round the jail's box (except the passage, the undercroft's spiral and the niche).
+- Measured after `[room-6]` (2026-12-03): 919 records planned in 61 ms; 140 us a chunk round the castle's middle (72
+  us without it). The store holds 6 594 slots at `room:jail`, 6 466 at `room:kitchen`, 6 793 at the tunnel's mouth,
+  6 677 by the camp and 6 173 over the outer ward. The bench's fort run takes 5.2 s with 0 defects.
+- `[room-7]` (2026-12-03): the barracks lean-to is `FortBuilding::Armory` (6). Its kit is the lean-to's (walls, roof,
+  posts) with 1 storey (no upper floor, no stair) and the hearth of the forge and the kitchen (a brick hearth with a
+  hood and a flue at t = 1 m); its floor stays planks. `kFortStampRevision` is 3, so the land structure goldens change
+  again. The fit-out: embers in front of the hood, an anvil on a block at (85.5, 2.5), a quench tub of water, a
+  grindstone (a square stone between 2 oak posts), 2 rails at 0.5 and 1.75 on 2 uprights along the back wall with 3
+  spears and 7 empty pegs, 2 armour stands at (91, 4) and (93, 4), and 6 shields in 2 rows on the east wall. The
+  forge light (embers, radius 5 m) at (83.75, 1.25, 2.875) makes 18. `armory_tally` stands at (88, 0, 4.5); the
+  reach target is (89, 0, 4).
+- Measured after `[room-7]` (2026-12-03): 960 records planned in 59 ms; 140 us a chunk round the castle's middle (72
+  us without it). The store holds 6 406 slots at `room:armory`, 6 793 at the tunnel's mouth, 6 677 by the camp and
+  6 173 over the outer ward. The bench's fort run takes 6.3 s with 0 defects (the machine was busy with another
+  build).
 
 ## Rejected alternatives
 
