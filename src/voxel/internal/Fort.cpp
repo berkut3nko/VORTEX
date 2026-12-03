@@ -1246,6 +1246,89 @@ namespace vortex::voxel {
         }
         mark(FortPart::WeakSpots);
 
+        // The kitchen (castle-interiors.md "The kitchen"): a room cut into the rock under the hall, lined with warm ashlar,
+        // its ceiling the hall's floor slab (3.0-4.0). The service spiral comes down from the hall in its south-west corner
+        // behind an ashlar partition; the partition's door has its bar on the spiral's side. The well passage runs west to
+        // a grated window into the well's shaft; the slop drain runs south and west to the latrine chute.
+        {
+            fbox(58.5f, 36.5f, 69.5f, 43.5f, 0.25f, 3.0f, m.ashlarWarm);
+            fbox(58.75f, 36.75f, 69.25f, 43.25f, 0.5f, 3.0f, 0);
+            for (const float x : {62.875f, 66.375f}) fbox(x - 0.375f, 39.625f, x + 0.375f, 40.375f, 0.5f, 3.0f, m.ashlar);   // the pillars
+            // The spiral's partition and its door (1 m wide, 2 m high).
+            fbox(61.75f, 40.5f, 62.0f, 43.25f, 0.5f, 3.0f, m.ashlar);
+            fbox(58.75f, 40.5f, 61.75f, 40.75f, 0.5f, 3.0f, m.ashlar);
+            fbox(61.75f, 41.25f, 62.0f, 42.25f, 0.5f, 2.5f, 0);
+            {
+                FortOpening door;
+                door.at = P(61.875f, 41.75f);
+                door.across = Dir(0.0f, 1.0f);
+                door.half = 0.5f;
+                door.depth = 0.125f;
+                door.sill = Y(0.5f);
+                door.head = Y(2.5f);
+                door.record = int(plan.records.size()) - 1;
+                plan.openings.push_back(door);
+            }
+            spiral({60.0f, 42.25f}, 0.5f, 4.0f, 2.5f, {1.0f, 0.0f});   // its top step faces the hall's floor, east
+            // The hearth under the hall's fireplace: a recess in the south wall with a soot back, a dark hearth stone,
+            // embers, an iron spit on 2 fire dogs and an iron cauldron with a lip.
+            fbox(64.0f, 43.25f, 67.0f, 44.0f, 0.25f, 3.0f, m.soot);
+            fbox(64.25f, 43.25f, 66.75f, 43.75f, 0.5f, 1.75f, 0);
+            fbox(64.25f, 42.75f, 66.75f, 43.75f, 0.375f, 0.5f, m.ashlarDark);
+            fbox(64.625f, 43.25f, 65.125f, 43.625f, 0.5f, 0.625f, m.torch);
+            for (const float x : {64.25f, 65.375f}) fbox(x, 43.375f, x + 0.125f, 43.5f, 0.5f, 1.0f, m.iron);
+            fbox(64.25f, 43.375f, 65.5f, 43.5f, 1.0f, 1.125f, m.iron);
+            fbox(65.75f, 42.625f, 66.5f, 43.375f, 0.5f, 1.25f, m.iron);
+            fbox(65.625f, 42.5f, 66.625f, 43.5f, 1.125f, 1.25f, m.iron);
+            fbox(65.875f, 42.75f, 66.375f, 43.25f, 0.625f, 1.25f, 0);
+            // The oven: a brick dome of 1.5 x 1.5 x 1.25 m, its mouth to the north.
+            fbox(67.5f, 41.5f, 69.0f, 43.0f, 0.5f, 1.25f, m.brick);
+            fbox(67.625f, 41.625f, 68.875f, 42.875f, 1.25f, 1.5f, m.brick);
+            fbox(67.875f, 41.875f, 68.625f, 42.625f, 1.5f, 1.75f, m.brick);
+            fbox(67.75f, 41.75f, 68.75f, 42.75f, 0.625f, 1.25f, 0);
+            fbox(68.0f, 41.5f, 68.5f, 41.75f, 0.625f, 1.125f, 0);
+            // The larder behind a plank partition with a 1 m gap: shelves on its north and east walls, 3 casks, sacks, hams
+            // and cheeses on the shelves.
+            fbox(66.75f, 36.75f, 66.875f, 39.875f, 0.5f, 3.0f, m.planks);
+            fbox(66.75f, 39.75f, 67.5f, 39.875f, 0.5f, 3.0f, m.planks);
+            fbox(68.5f, 39.75f, 69.25f, 39.875f, 0.5f, 3.0f, m.planks);
+            for (const float y : {1.25f, 2.0f}) {
+                fbox(66.875f, 36.75f, 69.25f, 37.125f, y - 0.125f, y, m.planks);
+                fbox(68.875f, 37.125f, 69.25f, 39.75f, y - 0.125f, y, m.planks);
+            }
+            for (int k = 0; k < 3; ++k) fbox(66.875f, 37.375f + 0.75f * float(k), 67.5f, 37.875f + 0.75f * float(k), 0.5f, 1.25f, m.wood);   // the casks
+            fbox(68.25f, 37.25f, 68.75f, 37.75f, 0.5f, 1.0f, m.thatch);   // sacks
+            fbox(68.375f, 38.25f, 68.875f, 38.75f, 0.5f, 1.0f, m.thatch);
+            for (int k = 0; k < 4; ++k) {
+                const float x = 67.25f + 0.5f * float(k);
+                fbox(x, 36.875f, x + 0.125f, 37.0f, 1.25f, 1.375f, k % 2 == 0 ? m.wood : m.sand);   // hams and cheeses
+                fbox(69.0f, 37.5f + 0.5f * float(k), 69.125f, 37.625f + 0.5f * float(k), 2.0f, 2.125f, k % 2 == 0 ? m.sand : m.wood);
+            }
+            // The work table at 0.9 on 4 legs, a chopping block, shelves on the north wall.
+            fbox(62.0f, 38.25f, 64.5f, 39.0f, 0.775f, 0.9f, m.planks);
+            for (const float x : {62.0f, 64.375f})
+                for (const float z : {38.25f, 38.875f}) fbox(x, z, x + 0.125f, z + 0.125f, 0.5f, 0.775f, m.wood);
+            fbox(64.875f, 38.375f, 65.375f, 38.875f, 0.5f, 1.25f, m.wood);
+            for (const float y : {1.5f, 2.25f}) fbox(59.0f, 36.75f, 62.0f, 37.125f, y - 0.125f, y, m.planks);
+            // The well passage: 1 m wide, 2 m of head room, lined with ashlar, west to an end wall whose window (sill 0.75 m
+            // over the floor) opens into the well's shaft behind 2 iron bars that leave 3 gaps of 0.25 m; a windlass over
+            // the window.
+            fbox(50.75f, 39.25f, 58.75f, 40.75f, 0.25f, 2.75f, m.ashlar);
+            fbox(51.0f, 39.5f, 58.75f, 40.5f, 0.5f, 2.5f, 0);
+            fbox(50.75f, 39.5f, 51.0f, 40.5f, 1.25f, 2.25f, 0);
+            for (const float z : {39.75f, 40.125f}) fbox(50.75f, z, 50.875f, z + 0.125f, 1.25f, 2.25f, m.iron);
+            for (const float z : {39.5f, 40.375f}) fbox(51.0f, z, 51.125f, z + 0.125f, 0.5f, 2.375f, m.wood);
+            fbox(51.0f, 39.5f, 51.125f, 40.5f, 2.25f, 2.375f, m.wood);
+            // The slop drain (weak spot R6b): a 0.25 m duct from the kitchen's floor south through the wall, then west to
+            // the latrine chute's shaft.
+            fbox(63.25f, 43.25f, 63.5f, 45.75f, 0.5f, 0.75f, 0);
+            fbox(60.5f, 45.5f, 63.5f, 45.75f, 0.5f, 0.75f, 0);
+            plan.walkTargets.push_back(P3(63.0f, 0.5f, 40.5f));   // the kitchen
+            plan.walkTargets.push_back(P3(68.0f, 0.5f, 38.0f));   // the larder
+            plan.walkTargets.push_back(P3(51.5f, 0.5f, 40.0f));   // the window in the well passage
+        }
+        mark(FortPart::Interiors);
+
         // 12. Lights and props (fortress.md "Movable props"; castle-siege.md "Interactions"): torches on iron brackets in
         // the gate passages, braziers in the murder room, the hall's torches; crates, barrels, beams and planks where the
         // design keeps them.
@@ -1283,6 +1366,7 @@ namespace vortex::voxel {
             // The hall: its fireplace's embers (castle-interiors.md "The king's hall"), a torch on the east gable south of the law.
             plan.lights.push_back({P3(65.0f, 4.75f, 43.0f), kEmbers, 3.5f, 6.0f});
             torch(69.25f, 42.75f, {-1.0f, 0.0f}, 10.0f);
+            plan.lights.push_back({P3(64.875f, 1.0f, 42.875f), kEmbers, 3.0f, 5.0f});   // the kitchen's hearth
             torch(94.0f, 37.0f, {-1.0f, 0.0f}, 15.5f);    // the keep's door
             torch(58.0f, 40.0f, {-1.0f, 0.0f}, 6.5f);     // the core's west side, by the hall
             const auto prop = [&](FortProp kind, float x, float z, float floor, bool planX) {
@@ -1399,6 +1483,10 @@ namespace vortex::voxel {
                 const float mz = Dot(o, S), foot = mouth.y - H0;
                 plan.routes.push_back({"R5 tunnel", {wbox(91.5f, mz - 1.5f, 92.5f, mz, foot, foot + 2.25f)}, {}, plan.cleftTop, sanctum});
             }
+            // R6b the slop drain (castle-interiors.md "The kitchen"): an attacker lifted up the chute stands on a ledge at
+            // the duct's level, carves the duct out to a passage and comes into the kitchen; the barred door ends it there.
+            plan.routes.push_back({"R6b slop drain", {wbox(60.5f, 45.25f, 63.75f, 46.25f, 0.5f, 2.5f), wbox(62.75f, 43.25f, 63.75f, 46.25f, 0.5f, 2.5f)},
+                                   {wbox(59.5f, 45.5f, 60.5f, 46.5f, 0.25f, 0.5f)}, P3(60.0f, 0.5f, 46.0f), P3(63.0f, 0.5f, 40.5f)});
             // The times of "Defender routes"; G2's winch room (12 s there), the barbican's walk (10 s) and the postern (8 s) take
             // this layout's walk: the core reaches the barbican over the Horn walkway, the outer ward by G3's ramp.
             plan.defences = {{"G2's winch room", P3(19.0f, kWalk, 4.0f), 16.0f}, {"the barbican's walk", P3(7.0f, kWalk, 0.25f), 17.0f},
@@ -1415,6 +1503,7 @@ namespace vortex::voxel {
             room("market", {56.0f, 0.0f, 8.0f}, {80.0f, 6.0f, 21.0f}, {78.75f, 5.0f, 12.0f}, {62.0f, 0.5f, 17.0f});
             room("chapel", {74.75f, 4.0f, 38.75f}, {79.25f, 9.0f, 42.25f}, {75.0f, 6.0f, 42.0f}, {79.0f, 5.0f, 40.0f});
             room("sanctum", {97.0f, 12.0f, 35.0f}, {107.0f, 17.0f, 45.0f}, {98.0f, 14.75f, 44.0f}, {104.5f, 12.5f, 36.5f});
+            room("kitchen", {58.75f, 0.5f, 36.75f}, {69.25f, 3.0f, 43.25f}, {63.5f, 2.375f, 37.375f}, {65.5f, 1.0f, 43.0f});
             // The readable notes (castle-interiors.md "Readable notes") whose room exists.
             const auto readable = [&](const char* id, const char* in, glm::vec3 at) {
                 if (FindFortRoom(plan, in) != nullptr) plan.readables.push_back({id, P3(at.x, at.y, at.z)});

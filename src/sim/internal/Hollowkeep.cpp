@@ -289,6 +289,10 @@ namespace vortex::sim {
             // The postern under T6, 1 x 2.25 m, barred from the outer ward.
             const int32_t postern = addDoor({111.0f, 0.0f, 23.5f}, {111.0f, 0.0f, 24.5f}, 2.25f, {109.0f, 0.0f, 24.0f});
             addBar({109.75f, 0.0f, 23.25f}, postern);
+            // The kitchen's door at the service spiral's foot (castle-interiors.md "The kitchen"), 1 x 2 m, barred from the
+            // spiral's side, so the hall can bar the kitchen.
+            const int32_t kitchen = addDoor({61.875f, 0.5f, 41.25f}, {61.875f, 0.5f, 42.25f}, 2.0f, {61.0f, 0.5f, 41.75f});
+            addBar({61.5f, 0.5f, 42.625f}, kitchen);
         }
 
         for (const voxel::FortLight& l : plan.lights)

@@ -94,7 +94,7 @@ TEST(Hollowkeep, TheTemplateAddsOnlyWhatIsNotVoxels) {
 TEST(Hollowkeep, ThePortcullisesAndTheirLeversPassTheAuthoringRule) {
     // G2's outer and inner portcullis and G3's, each with its own lever 3 m and more from it (castle-siege.md "Gates and doors").
     const Baked& b = Castle();
-    ASSERT_EQ(b.castle.mechanisms.size(), 14u);
+    ASSERT_EQ(b.castle.mechanisms.size(), 16u);
     for (size_t i = 0; i < 6; i += 2) {
         EXPECT_EQ(b.castle.mechanisms[i].desc.kind, sim::MechanismKind::Portcullis);
         EXPECT_EQ(b.castle.mechanisms[i + 1].desc.kind, sim::MechanismKind::Lever);
@@ -180,16 +180,16 @@ TEST(Hollowkeep, TheGuardroomsLeverLightsAndPropsStayUnderTheCaps) {
     EXPECT_LE(b.castle.objects.size(), plan.props.size());
     EXPECT_LE(plan.props.size(), 48u) << "the props' cap (castle-siege.md 'Interactions')";
     EXPECT_GE(b.castle.lights.size(), 7u);
-    EXPECT_LE(b.castle.lights.size(), 16u) << "a light budget for the UHD 620";
-    ASSERT_EQ(b.castle.mechanisms.size(), 14u) << "3 portcullises and levers, 5 door leaves, 3 bars";
+    EXPECT_LE(b.castle.lights.size(), 28u) << "a light budget for the UHD 620 (castle-interiors.md \"Lights\")";
+    ASSERT_EQ(b.castle.mechanisms.size(), 16u) << "3 portcullises and levers, 6 door leaves, 4 bars";
     size_t doors = 0, bars = 0;
     for (const sim::TemplateMechanism& tm : b.castle.mechanisms) {
         doors += tm.desc.kind == sim::MechanismKind::Door ? 1u : 0u;
         bars += tm.barFor >= 0 ? 1u : 0u;
         if (tm.barFor >= 0) EXPECT_EQ(b.castle.mechanisms[size_t(tm.barFor)].desc.kind, sim::MechanismKind::Door);
     }
-    EXPECT_EQ(doors, 5u);
-    EXPECT_EQ(bars, 3u);
+    EXPECT_EQ(doors, 6u);
+    EXPECT_EQ(bars, 4u);
     EXPECT_EQ(b.castle.mechanisms[1].spawnVoxel.y, int(std::floor((plan.base + 5.0f) / vs))) << "the lever stands on the murder room's floor";
 }
 
@@ -338,6 +338,37 @@ TEST(Hollowkeep, CuttingTheShoredBaysPropsDropsTheBay) {
         if (blast.ops[i].op.kind == sim::WorldOpKind::Detach) largest = std::max(largest, blast.ops[i].edits.size());
     EXPECT_GT(largest, 10000u) << "the bay falls as one piece";
     EXPECT_LT(largest, 45000u) << "within the designed-neck limit (worldgen.md)";
+}
+
+TEST(Hollowkeep, TheSlopDrainIsAWeakSpot) {
+    // castle-interiors.md "The kitchen" (R6b): a blast in the duct carves less rock than the same blast in the solid
+    // rock beside it, so an attacker in the chute pays less along it; nothing the load check releases there is larger
+    // than the designed-neck limit, and the hall's floor over the kitchen does not fall.
+    const Baked& b = Castle();
+    const auto map = std::make_shared<const voxel::LandMap>(b.map);
+    const voxel::FortPlan plan = voxel::PlanFort(b.map, b.land);
+    const float vs = b.land.voxelSize;
+    size_t carved[2] = {0, 0};
+    for (int k = 0; k < 2; ++k) {
+        sim::Simulation simulation(CastleConfig(vs));
+        ASSERT_TRUE(simulation.Initialize(voxel::CreateLandGenerator(map, b.land)));
+        // The duct's middle on its west leg, and the same height 1 m south of it in the rock.
+        const glm::vec3 shot = voxel::FortFramePoint(plan, glm::vec3(62.0f, 0.625f, k == 0 ? 45.625f : 46.75f));
+        simulation.World().LoadBlocking(glm::dvec3(shot));
+        if (k == 0) EXPECT_EQ(simulation.World().GetVoxel(glm::ivec3(glm::floor(shot / vs))), 0) << "the duct is open";
+        const voxel::SphereQ sphere{glm::ivec3(glm::floor(shot / vs * 16.0f)), uint16_t(std::lround(0.75f / vs * 16.0f))};
+        const sim::BlastResult blast = sim::Blast(simulation, sphere, voxel::QuantizePower(6.0f));
+        ASSERT_FALSE(blast.ops.empty());
+        carved[k] = blast.ops[0].edits.size();
+        size_t largest = 0;
+        for (size_t i = 1; i < blast.ops.size(); ++i)
+            if (blast.ops[i].op.kind == sim::WorldOpKind::Detach) largest = std::max(largest, blast.ops[i].edits.size());
+        EXPECT_LT(largest, 45000u) << "within the designed-neck limit (worldgen.md)";
+        EXPECT_EQ(simulation.IslandSearchCheck().neckReleases, 0u);
+        const glm::vec3 floor = voxel::FortFramePoint(plan, glm::vec3(64.0f, 3.875f, 41.0f));
+        EXPECT_NE(simulation.World().GetVoxel(glm::ivec3(glm::floor(floor / vs))), 0) << "the hall's floor stands";
+    }
+    EXPECT_LT(carved[0], carved[1]) << "the duct is cheaper to carve along than the rock";
 }
 
 TEST(CastleFolk, HiddenOutsideTheOpenPhase) {

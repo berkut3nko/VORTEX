@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[room-1]`-`[room-10]` designed (2026-12-03). `[room-1]`-`[room-4]` built, not reviewed (2026-12-03). |
+| Status | `[room-1]`-`[room-10]` designed (2026-12-03). `[room-1]`-`[room-5]` built, not reviewed (2026-12-03). |
 | Decided | The owner, 2026-12-03: "continue improving the castle: add more story, a jail, a kitchen, a market, the king's hall, a mage tower, an armory, living rooms". |
 | Next | `[room-1]`-`[room-4]` before Saturday 2026-12-05; `[room-5]`-`[room-10]` after it. The order is in "Stages". |
 | Open | None. Questions 1-14 are settled with the recommended answers (2026-12-03, "Open questions (with the answer we recommend)"). |
@@ -287,12 +287,12 @@ A room cut into the rock under the hall.
   1.0 and an iron cauldron (a 0.75 m box with a 1 voxel lip) on the hearth stone.
 - **Oven**: a brick dome 1.5 x 1.5 x 1.25 m at (68.25, 42.25).
 - **Larder**: x 66.75-69.25, z 36.75-39.75, behind a plank partition with a 1 m gap. Shelves on 2 walls, 3 casks
-  (wood boxes 0.75 m), sacks (`thatch` boxes 0.5 m), hams and cheeses (single voxels of `wood` and `sand` on the
+  (wood boxes 0.625 x 0.5 m, 0.25 m apart), sacks (`thatch` boxes 0.5 m), hams and cheeses (single voxels of `wood` and `sand` on the
   shelves).
 - **Work table** x 62-64.5, z 38.25-39 at 0.9, a chopping block, shelves on the north wall.
 - **The well link**: a passage x 50.75-58.75, z 39.5-40.5, floor 0.5, head room 2.0, ashlar lined. It ends in a 1 m
-  window into the well shaft (x 49.25-50.75), sill 0.75 m over the floor, closed by an iron grate of 3 bars of 1 voxel
-  at 0.25 m. A windlass (an oak beam on 2 posts) over the window. The grate is not a way for a player.
+  window into the well shaft (x 49.25-50.75), sill 0.75 m over the floor, closed by an iron grate of 2 bars of 1 voxel
+  that leave 3 gaps of 0.25 m. A windlass (an oak beam on 2 posts) over the window. The grate is not a way for a player.
 - **The slop drain**: a 0.25 m square duct from the kitchen floor at (63.25-63.5, 43.25) south through the wall to
   z 45.75, then west along z 45.5-45.75 to the chute's shaft at x 60.5 (castle-siege.md "Weak spots"). A player cannot
   pass it. It is a weak spot (R6b): an attacker in the chute who carves along it pays less than for solid rock.
@@ -628,7 +628,7 @@ block, no new mechanism, no light count change):
 
 | ID | Stage | Tests (new) | Bench | Camera | Est. |
 |---|---|---|---|---|---|
-| `[room-5]` | The kitchen: the cut, the spiral, the door and bar, the hearth under the fireplace, the oven, the larder, the well passage and grate, the slop drain (weak spot R6b); the caps test to 28 lights | `Fort.TheKitchenMeetsTheHallOnlyAtItsDoor`, `Fort.TheWellGrateIsNoWay`; the weak spot test of castle-siege.md "Weak spots" for R6b (its part releases within limits); the caps test at 19 mechanisms when `[room-8]` lands, 16 now | kitchen, larder, well window; route R6b added to the bench routes | `room:kitchen` | 1.5 days |
+| `[room-5]` (built 2026-12-03, not reviewed) | The kitchen: the cut, the spiral, the door and bar, the hearth under the fireplace, the oven, the larder, the well passage and grate, the slop drain (weak spot R6b); the caps test to 28 lights | `Fort.TheKitchenMeetsTheHallOnlyAtItsDoor`, `Fort.TheWellGrateIsNoWay`; the weak spot test of castle-siege.md "Weak spots" for R6b (its part releases within limits); the caps test at 19 mechanisms when `[room-8]` lands, 16 now | kitchen, larder, well window; route R6b added to the bench routes | `room:kitchen` | 1.5 days |
 | `[room-6]` | The jail: the cut, the guard room, the corridor, the bars, the 4 cells, Wick's marks and niche; Wick placed | `Fort.TheJailStaysInsideTheBasalt` (no jail record within 1 m of the crag's face; the bench's `sealed` check too) | guard room, corridor end | `room:jail` | 1 day |
 | `[room-7]` | The armory: `FortBuilding::Armory`, the forge corner, racks, stands, shields | `Fort.TheArmoryKeepsTheLeanTosShell` | armory | `room:armory` | 0.5 day |
 | `[room-8]` | The mage tower: `FortBlock::MageTower`, the octagon, the spiral, 3 doors, the bridge, the 4 storeys, the cupola, the ring; Lessa placed | `Fort.TheMageTowerKeepsTheShoredBayLaneClear`; the bench's `steps` check on its spiral; a G29 run: the D1-to-D3 defender route and every attacker route within 5 % of the times before | 5 targets | `room:tower-study`, `room:tower-deck` | 2-3 days |
@@ -676,6 +676,20 @@ Each stage also updates this document's "Stages" state, ROADMAP "Now" and the te
   The offline game's store holds 6 399 slots at `room:hall`, 6 375 at `room:market`, 6 575 at `room:chapel`, 6 752 in
   the tunnel's cleft (6 744 before the rooms), 6 659 on the ring road by the camp and 6 075 over the outer ward: under
   7 000. The bench's fort run takes 5.5-6.4 s with 0 defects.
+- `[room-5]` (2026-12-03): the kitchen as "The kitchen" gives it. The partition's door is a `Door` mechanism hinged at
+  (61.875, 41.25) with its bar on the spiral's side at (61.5, 42.625): 16 mechanisms (6 doors, 4 bars). The spiral
+  stands at (60, 42.25) and climbs from 0.5 to 4.0, its top step facing the hall's floor to the east. The partition's north arm
+  is at z 40.5-40.75, so the well passage's mouth keeps its 1 m. The grate has 2 bars, not 3: bars 0.125 m apart are
+  a near miss for the bench's seam check. The casks are 0.5 m deep with 0.25 m between them for the same reason. The
+  hearth's embers light (64.875, 1.0, 42.875), radius 5 m, makes 15 lights; the caps test allows 28. The drain is
+  air 0.25 m square from (63.25-63.5, 43.25) to z 45.75, then west to x 60.5; route R6b runs from a ledge at
+  (60, 0.5, 46) in the chute to the kitchen. `Hollowkeep.TheSlopDrainIsAWeakSpot`: a blast in the duct carves fewer
+  voxels than one in the rock beside it, its largest piece is under 45 000 voxels and the load check releases nothing.
+- Measured after `[room-5]` (2026-12-03, as after `[room-4]`): 826 records planned in 60 ms; the chunks round the
+  castle's middle cost 143 us (74 us without the castle). The offline game's store holds 6 452 slots at
+  `room:kitchen`, 6 413 at `room:hall`, 6 579 at `room:chapel`, 6 779 at the tunnel's mouth (camera
+  `-176,22,-172,-0.9,-0.2`), 6 663 by the camp (`-140,23,-190,0.6,-0.15`) and 6 159 over the outer ward
+  (`-110,45,-150,1.2,-0.5`): under 7 000. The bench's fort run takes 5.3 s with 0 defects.
 
 ## Rejected alternatives
 
