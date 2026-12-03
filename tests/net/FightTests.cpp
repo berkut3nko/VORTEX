@@ -148,7 +148,7 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
     }
     EXPECT_STREQ(net::ToString(net::CastRejection::NoCharge), "no charge");
     EXPECT_STREQ(net::ToString(net::CastRejection::Dead), "dead");
-    EXPECT_EQ(net::kProtocolVersion, 22);   // [world-2b2]: DespawnReason::Left (21: DamageCause::Goblin)
+    EXPECT_EQ(net::kProtocolVersion, 23);   // [chr-4]: the goblin record's action bytes (21: DamageCause::Goblin)
 }
 
 TEST(FightWire, SizesAreAsDesigned) {

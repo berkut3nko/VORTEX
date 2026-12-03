@@ -11,7 +11,7 @@
 //                 [--terrain-bulk-ceiling KIB] [--bulk-window-floor KIB] [--pacer-delivery-interval S]
 //                 [--rendezvous [URL]] [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
 //                 [--fight] [--until-round-end] [--require-winner] [--round-seconds S] [--bot-party] [--walk-out M | --walk-apart M] [--walk-angle DEG]
-//                 [--land DIR] [--dungeon] [--min-goblin-kills K] [--split-dungeon M]
+//                 [--land DIR] [--dungeon] [--dungeon-passive] [--min-goblin-kills K] [--split-dungeon M]
 //   vortex_server --nat-probe [--stun HOST:PORT ...] [--bind ADDR] [--listen PORT]
 //   vortex_server --punch-test --room HEX [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
 //                 [--bind ADDR] [--listen PORT]
@@ -476,6 +476,7 @@ int main(int argc, char** argv) {
         bs.walkOut = static_cast<float>(Number(args, "--walk-out", 0));   // [world-2a] every bot
         bs.walkAngle = static_cast<float>(Number(args, "--walk-angle", 0));
         bs.dungeon = args.Has("--dungeon");   // [chr-3] every bot walks into the goblin dungeon and fights
+        bs.dungeonPassive = args.Has("--dungeon-passive");   // [chr-4] ... and never casts: the goblins and the chief reach it
         bs.stand = stand;
         if (splitDungeon > 0.0f) {
             const bool fighter = i < (clientCount + 1) / 2;

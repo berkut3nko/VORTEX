@@ -827,6 +827,13 @@ namespace vortex::net {
         std::array<uint32_t, 256> pveHurtTick{};             // [pve] the last tick a goblin hurt the slot (the regeneration waits)
         double goblinStepSeconds = 0.0, goblinStepMax = 0.0;
         uint64_t goblinSteps = 0;
+        /// [chr-4] The Impulse zone of each chief's slam still to land: cancelled if the chief dies in its wind-up.
+        struct PendingSlam {
+            uint16_t goblin = 0, zoneId = 0;
+            uint32_t landTick = 0;
+        };
+        std::vector<PendingSlam> pendingSlams;
+        uint32_t goblinSlamZonesStarted = 0, goblinSlamZonesCancelled = 0;
         /// Health, death and respawn are on: a fight, or a sandbox with `pve`.
         bool Lives() const { return Fighting() || Rules().pve; }
         void StartGoblins();
@@ -838,6 +845,8 @@ namespace vortex::net {
         /// the zone it dropped them in); its zone drains the despawn with its own events.
         void DespawnNetId(uint32_t netId);
         void SendGoblins();
+        /// [chr-4] Cancels the slam zone of a chief that died (or lost its wind-up) before the slam landed; forgets landed ones.
+        void CancelDeadSlams();
         void GoblinBlast(const sim::ActionRequest& request, const voxel::SphereQ& sphere);
         void GoblinSpell(const glm::ivec3& hitQ, uint8_t player);
         void DealGoblinDamage(const sim::DamageEvent& event);

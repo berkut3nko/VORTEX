@@ -101,13 +101,47 @@ namespace vortex::net {
             targets.push_back({static_cast<uint8_t>(p->slot + 1), p->player->state.position, !(Lives() && (f.dead || !f.spawned))});
         }
         std::vector<sim::GoblinHit> hits;
-        sim::StepGoblins(goblins, zone->simulation->World(), targets, tick, zone->simulation->FixedTimeStep(), hits, goblinRules);
-        for (const sim::GoblinHit& h : hits) DealDamage({h.player, 0, h.amount, static_cast<uint8_t>(sim::DamageCause::Goblin)});
+        std::vector<sim::GoblinSlam> slams;
+        sim::StepGoblins(goblins, zone->simulation->World(), targets, tick, zone->simulation->FixedTimeStep(), hits, goblinRules, &slams);
+        // [chr-4] A slam's push is an Impulse zone on its landing tick, sent now: the wind-up is the clients' lead, so
+        // their prediction takes the push without a correction. Only where goblins may hurt players.
+        for (const sim::GoblinSlam& s : slams) {
+            Log::Info("Goblins: goblin {} winds up a slam at tick {}, lands at {}", s.goblin, tick, s.landTick);
+            if (!Lives() || failed) continue;
+            sim::Zone z = sim::GoblinSlamZone(s, zone->simulation->World().VoxelSize(), goblinRules);
+            z.zoneId = sim::TakeFreeZoneId(zone->castContext, zone->simulation->Zones());
+            if (z.zoneId == 0 || !zone->simulation->Zones().Insert(z)) continue;
+            Emit(ZoneStartEvent{z});
+            ++stats.zonesEmitted;
+            ++goblinSlamZonesStarted;
+            pendingSlams.push_back({s.goblin, z.zoneId, s.landTick});
+        }
+        for (const sim::GoblinHit& h : hits) {
+            if (h.kind != sim::GoblinAction::None)
+                Log::Info("Goblins: goblin {}'s {} hits slot {} for {} at tick {}", h.goblin, sim::ToString(h.kind), h.player - 1, h.amount, tick);
+            DealDamage({h.player, 0, h.amount, static_cast<uint8_t>(sim::DamageCause::Goblin)});
+        }
+        CancelDeadSlams();
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         goblinStepSeconds += seconds;
         goblinStepMax = std::max(goblinStepMax, seconds);
         ++goblinSteps;
         if (tick % kGoblinSendTicks == 0) SendGoblins();
+    }
+
+    void Server::Impl::CancelDeadSlams() {
+        const uint32_t tick = Tick();
+        std::erase_if(pendingSlams, [&](const PendingSlam& p) {
+            if (tick >= p.landTick) return true;
+            const sim::Goblin& g = goblins.goblins[p.goblin - 1];
+            if (g.state != sim::GoblinState::Dead && g.action == sim::GoblinAction::SlamWindup) return false;
+            // The chief died in its wind-up: the push never comes (the zone acts on no tick).
+            zone->simulation->Zones().Cancel(p.zoneId, tick);
+            if (!failed) Emit(ZoneCancelEvent{p.zoneId, tick});
+            ++stats.zonesCancelled;
+            ++goblinSlamZonesCancelled;
+            return true;
+        });
     }
 
     void Server::Impl::SendGoblins() {
@@ -132,6 +166,9 @@ namespace vortex::net {
                                                (g.moving ? GoblinRecord::kMoving : 0) | (g.gone ? GoblinRecord::kGone : 0));
                 r.attackSeq = g.attackSeq;
                 r.hitSeq = g.hitSeq;
+                r.action = static_cast<uint8_t>(g.action);
+                r.actionTicks = static_cast<uint8_t>(std::min<uint32_t>(sim::ActionTicksLeft(g, tick), 255u));
+                r.maxHealth = static_cast<uint8_t>(std::clamp<int>(g.maxHealth, 0, 255));
                 m.goblins.push_back(r);
             }
             // A client that had goblins near and has none now gets one empty message, so it removes them.
@@ -236,11 +273,12 @@ namespace vortex::net {
         const Impl& s = *m_Impl;
         if (!s.goblinsOn) return {};
         return std::format("Goblins: {} living of {}, kills {}, hits on players {}, damage to players {} hp, to goblins {} hp, respawns {}, sight rays {}, "
-                           "step {:.4f} ms mean, {:.3f} ms max, {} messages ({} B)",
+                           "step {:.4f} ms mean, {:.3f} ms max, {} messages ({} B), slams {} (zones {}, cancelled {}), charges {}, retreats {}",
                            sim::LivingGoblins(s.goblins), s.goblins.goblins.size(), s.stats.goblinKills, s.stats.goblinHits, s.stats.goblinDamage,
                            s.stats.goblinDamageTaken, s.goblins.respawns, s.goblins.sightChecks,
                            s.goblinSteps > 0 ? s.goblinStepSeconds * 1000.0 / static_cast<double>(s.goblinSteps) : 0.0, s.goblinStepMax * 1000.0,
-                           s.stats.goblinMessages, s.stats.goblinBytes);
+                           s.stats.goblinMessages, s.stats.goblinBytes, s.goblins.slams, s.goblinSlamZonesStarted,
+                           s.goblinSlamZonesCancelled, s.goblins.charges, s.goblins.retreats);
     }
 
     const sim::GoblinSet& Server::Goblins() const { return m_Impl->goblins; }

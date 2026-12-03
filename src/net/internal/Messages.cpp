@@ -999,6 +999,9 @@ namespace vortex::net {
             w.U8(g.flags);
             w.U8(g.attackSeq);
             w.U8(g.hitSeq);
+            w.U8(g.action);
+            w.U8(g.actionTicks);
+            w.U8(g.maxHealth);
         }
         return w.Take();
     }
@@ -1019,7 +1022,12 @@ namespace vortex::net {
             g.flags = in.U8();
             g.attackSeq = in.U8();
             g.hitSeq = in.U8();
-            if (in.Failed() || g.id == 0 || (g.flags & GoblinRecord::kStateMask) > sim::kMaxGoblinState || g.flags > 0x3F) return false;
+            g.action = in.U8();
+            g.actionTicks = in.U8();
+            g.maxHealth = in.U8();
+            if (in.Failed() || g.id == 0 || (g.flags & GoblinRecord::kStateMask) > sim::kMaxGoblinState || g.flags > 0x3F ||
+                g.action > sim::kMaxGoblinAction)
+                return false;
             out.goblins.push_back(g);
         }
         return !in.Failed() && End(in);

@@ -276,6 +276,10 @@ export namespace vortex::sim {
      */
     uint8_t FlightTicks(const SpellTable& table, const glm::ivec3& fromQ, const glm::ivec3& toQ, uint32_t speedMs, bool horizontal = false);
 
+    /// @brief The next zone id of the context's counter that no zone in `zones` and no owner holds (0 when none is
+    /// free): a zone that is not a spell's (a goblin chief's slam) takes its id from the same counter.
+    uint16_t TakeFreeZoneId(CastContext& ctx, const ZoneSet& zones);
+
     /**
      * @brief Casts a spell at T_run = `simulation.Tick()`: checks its gesture, plans it, checks the spawn guard,
      * the caps and the caster's mana (charged then; a script pays none), then applies what lands now and schedules

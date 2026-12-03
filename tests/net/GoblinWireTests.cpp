@@ -44,7 +44,35 @@ TEST(GoblinWire, StatesRoundTripAtTheirSizes) {
     bad = m;
     bad.goblins[0].flags = 0x40;
     EXPECT_FALSE(net::Decode(net::Encode(bad), back));
-    EXPECT_EQ(net::kProtocolVersion, 22);
+    EXPECT_EQ(net::kProtocolVersion, 23);
+}
+
+TEST(GoblinWire, TheActionBytesRoundTripAndAnUnknownActionIsRefused) {
+    net::GoblinStates m;
+    m.tick = 77;
+    net::GoblinRecord r{3, glm::vec3(4.0f, 5.0f, 6.0f), 64, 90, static_cast<uint8_t>(sim::GoblinState::Attack) | net::GoblinRecord::kChief, 2, 7};
+    r.action = static_cast<uint8_t>(sim::GoblinAction::SlamWindup);
+    r.actionTicks = 31;
+    r.maxHealth = 120;
+    m.goblins.push_back(r);
+    r.id = 4;
+    r.action = static_cast<uint8_t>(sim::GoblinAction::Charge);
+    r.actionTicks = 255;
+    r.maxHealth = 50;
+    m.goblins.push_back(r);
+    const std::vector<uint8_t> bytes = net::Encode(m);
+    ASSERT_EQ(bytes.size(), net::kGoblinStatesHeaderBytes + 2 * 22u);
+    EXPECT_EQ(net::kGoblinRecordBytes, 22u);
+    // The three new bytes close each record: action, actionTicks, maxHealth.
+    EXPECT_EQ(bytes[net::kGoblinStatesHeaderBytes + 19], static_cast<uint8_t>(sim::GoblinAction::SlamWindup));
+    EXPECT_EQ(bytes[net::kGoblinStatesHeaderBytes + 20], 31);
+    EXPECT_EQ(bytes[net::kGoblinStatesHeaderBytes + 21], 120);
+    net::GoblinStates back;
+    ASSERT_TRUE(net::Decode(bytes, back));
+    EXPECT_EQ(back, m);
+    net::GoblinStates bad = m;
+    bad.goblins[1].action = sim::kMaxGoblinAction + 1;
+    EXPECT_FALSE(net::Decode(net::Encode(bad), back));
 }
 
 TEST(GoblinWire, AKillNoticeCarriesTheGoblinCause) {

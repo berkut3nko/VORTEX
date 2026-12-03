@@ -120,3 +120,28 @@ TEST(Rig, CountersSeenFirstPlayNothing) {
     const scene::Pose p = scene::Animate(a, {.castSeq = 7, .hitSeq = 3, .attackSeq = 9}, 1.0f / 60.0f, rig);
     EXPECT_LT(AngleBetween(p.local[kArmR], glm::quat(1, 0, 0, 0)), glm::radians(10.0f));
 }
+
+TEST(Rig, ASpecialPoseBlendsInIsHeldAndBlendsOut) {
+    // [chr-4] A slam's wind-up raises both arms over the head and holds them; the flinch replaces the hit clip.
+    const scene::RigDesc rig = scene::GoblinRig();
+    scene::Animator a;
+    scene::AnimInput in;
+    scene::Animate(a, in, 1.0f / 60.0f, rig);
+    in.special = scene::Special::SlamRaise;
+    const scene::Pose start = scene::Animate(a, in, 1.0f / 60.0f, rig);
+    scene::Pose held;
+    for (int i = 0; i < 60; ++i) held = scene::Animate(a, in, 1.0f / 60.0f, rig);
+    EXPECT_LT(AngleBetween(start.local[kArmR], glm::quat(1, 0, 0, 0)), glm::radians(40.0f));   // 1/60 s into a 0.12 s blend
+    EXPECT_GT(AngleBetween(held.local[kArmR], glm::quat(1, 0, 0, 0)), glm::radians(150.0f));   // over the head after 1 s
+    in.special = scene::Special::None;
+    scene::Pose after;
+    for (int i = 0; i < 30; ++i) after = scene::Animate(a, in, 1.0f / 60.0f, rig);
+    EXPECT_LT(AngleBetween(after.local[kArmR], glm::quat(1, 0, 0, 0)), glm::radians(15.0f));
+    // A flinch bends the head back further than a hit.
+    scene::Animator h, f;
+    scene::Animate(h, {}, 1.0f / 60.0f, rig);
+    scene::Animate(f, {}, 1.0f / 60.0f, rig);
+    const scene::Pose hit = scene::Animate(h, {.hitSeq = 1}, 0.07f, rig);
+    const scene::Pose flinch = scene::Animate(f, {.hitSeq = 1, .flinch = true}, 0.07f, rig);
+    EXPECT_GT(AngleBetween(flinch.local[kHead], glm::quat(1, 0, 0, 0)), AngleBetween(hit.local[kHead], glm::quat(1, 0, 0, 0)));
+}

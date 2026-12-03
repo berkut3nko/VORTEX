@@ -73,6 +73,13 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   `GoblinStates` (protocol 21), and `world.session` gains `pve = 1` (health, death and a respawn at the village in a
   sandbox). Offline the game steps the same code. Gate G28 (offline). Not run: `verify.sh full --ci`, the soak; a
   windowed walk, the dialogue keys and the feel of the animation (owner checks).
+- **Goblins remade [chr-4]: built, not reviewed** (2026-12-03; [design/characters.md](design/characters.md) "Goblins").
+  The owner: smarter, faster and more dangerous goblins, a hurt animation, blood, special attacks for the chief.
+  Goblins chase at 3.8 m/s and hit 9 (the chief 15) every 0.7 s, spread round their target, follow walls, and a hurt
+  goblin retreats once to cover and comes back. The chief winds up a slam (damage round it and an Impulse zone that the
+  server sends at the wind-up's start) and a charge. Clients draw a flinch, 3 blood stages (the `blood` material, id
+  94, as separate part models) and both wind-ups. Protocol 23 (`GoblinRecord` 22 B). Not run: `verify.sh full --ci`,
+  the soak; the feel and the difficulty in a window (owner check 40).
 - **Metal builds and the spell bar: built, not reviewed** (2026-12-01; [design/magic.md](design/magic.md) "Metal builds
   (decided 2026-12-01)", "Input and HUD"). The owner: "improved metal element drawing for building walls, bridges, fill
   holes" and simpler casting with icons. The game casts from a bar of 8 pixel icons on two pages (1-8, the wheel, R,
@@ -614,7 +621,7 @@ never been measured.
 
 ## State
 
-Tests: **1318** in ctest: 1310 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1329** in ctest: 1321 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

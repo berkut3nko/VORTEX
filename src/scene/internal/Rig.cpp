@@ -84,6 +84,29 @@ namespace vortex::scene {
             {0.5f, E{Z, Z, Z, Z, Z, Z, Z}, 0.0f},
         };
 
+        constexpr Key kFlinch[] = {
+            {0.0f, E{Z, Z, Z, Z, Z, Z, Z}, 0.0f},
+            {0.07f, E{glm::vec3(8, 0, 0), glm::vec3(28, 0, 8), glm::vec3(22, 12, 10), glm::vec3(-30, 0, -45), glm::vec3(-30, 0, 45), glm::vec3(18, 0, 0), glm::vec3(-6, 0, 0)}, -1.0f},
+            {0.18f, E{glm::vec3(4, 0, 0), glm::vec3(14, 0, -4), glm::vec3(10, -6, -4), glm::vec3(-10, 0, -20), glm::vec3(-10, 0, 20), glm::vec3(8, 0, 0), Z}, -0.5f},
+            {0.35f, E{Z, Z, Z, Z, Z, Z, Z}, 0.0f},
+        };
+        constexpr Key kSlamRaise[] = {
+            {0.0f, E{Z, glm::vec3(14, 0, 0), glm::vec3(-8, 0, 0), glm::vec3(168, 0, 12), glm::vec3(168, 0, -12), glm::vec3(-8, 0, 0), glm::vec3(8, 0, 0)}, 0.6f},
+            {0.4f, E{Z, glm::vec3(18, 0, 0), glm::vec3(-12, 0, 0), glm::vec3(175, 0, 8), glm::vec3(175, 0, -8), glm::vec3(-8, 0, 0), glm::vec3(8, 0, 0)}, 0.9f},
+        };
+        constexpr Key kSlamStrike[] = {
+            {0.0f, E{glm::vec3(-10, 0, 0), glm::vec3(-30, 0, 0), glm::vec3(20, 0, 0), glm::vec3(30, 0, -10), glm::vec3(30, 0, 10), glm::vec3(35, 0, -8), glm::vec3(35, 0, 8)}, -2.0f},
+            {0.4f, E{glm::vec3(-8, 0, 0), glm::vec3(-24, 0, 0), glm::vec3(16, 0, 0), glm::vec3(24, 0, -10), glm::vec3(24, 0, 10), glm::vec3(28, 0, -8), glm::vec3(28, 0, 8)}, -1.6f},
+        };
+        constexpr Key kChargeCrouch[] = {
+            {0.0f, E{glm::vec3(-6, 0, 0), glm::vec3(-32, 0, 0), glm::vec3(26, 0, 0), glm::vec3(-45, 0, -12), glm::vec3(-45, 0, 12), glm::vec3(32, 0, 0), glm::vec3(-12, 0, 0)}, -2.2f},
+            {0.25f, E{glm::vec3(-6, 0, 0), glm::vec3(-36, 0, 0), glm::vec3(30, 0, 0), glm::vec3(-55, 0, -14), glm::vec3(-55, 0, 14), glm::vec3(34, 0, 0), glm::vec3(-14, 0, 0)}, -2.5f},
+        };
+        constexpr Key kChargeRun[] = {
+            {0.0f, E{glm::vec3(-10, 0, 0), glm::vec3(-38, 0, 0), glm::vec3(32, 0, 0), glm::vec3(-60, 0, -18), glm::vec3(-60, 0, 18), Z, Z}, -0.5f},
+            {0.3f, E{glm::vec3(-10, 0, 0), glm::vec3(-38, 0, 0), glm::vec3(32, 0, 0), glm::vec3(-60, 0, -18), glm::vec3(-60, 0, 18), Z, Z}, -0.5f},
+        };
+
         constexpr std::array<ClipTable, kClipCount> kClips = {{
             {3.0f, true, kIdle},
             {1.0f, true, kWalk},
@@ -93,7 +116,23 @@ namespace vortex::scene {
             {0.3f, false, kHit},
             {1.0f, false, kDie},
             {0.5f, false, kAttack},
+            {0.35f, false, kFlinch},
+            {0.4f, false, kSlamRaise},
+            {0.4f, false, kSlamStrike},
+            {0.25f, false, kChargeCrouch},
+            {0.3f, false, kChargeRun},
         }};
+
+        Clip ClipOf(Special s) {
+            switch (s) {
+            case Special::SlamRaise: return Clip::SlamRaise;
+            case Special::SlamStrike: return Clip::SlamStrike;
+            case Special::ChargeCrouch: return Clip::ChargeCrouch;
+            case Special::ChargeRun: return Clip::ChargeRun;
+            case Special::None: break;
+            }
+            return Clip::Idle;
+        }
 
         glm::quat FromEuler(const glm::vec3& degrees) { return glm::quat(glm::radians(degrees)); }
 
@@ -220,7 +259,21 @@ namespace vortex::scene {
         static constexpr int kAbove[] = {P, T, H, AL, AR};
         Overlay(pose, EvaluateClip(Clip::Cast, a.castAge), LayerWeight(a.castAge, ClipLength(Clip::Cast)), kUpper);
         Overlay(pose, EvaluateClip(Clip::Attack, a.attackAge), LayerWeight(a.attackAge, ClipLength(Clip::Attack)), kUpper);
-        Overlay(pose, EvaluateClip(Clip::Hit, a.hitAge), LayerWeight(a.hitAge, ClipLength(Clip::Hit)), kAbove);
+        // A held action pose: blended in over 0.12 s; the pose it replaced blends out over the same time.
+        static constexpr int kAll[] = {P, T, H, AL, AR, LL, LR};
+        if (in.special != a.special) {
+            a.lastSpecial = a.special;
+            a.special = in.special;
+            a.specialAge = 0.0f;
+        }
+        a.specialAge += dt;
+        const float blend = std::min(1.0f, a.specialAge / 0.12f);
+        const auto bonesOf = [](Special s) { return s == Special::ChargeRun ? std::span<const int>(kAbove) : std::span<const int>(kAll); };
+        if (a.lastSpecial != Special::None && blend < 1.0f)
+            Overlay(pose, EvaluateClip(ClipOf(a.lastSpecial), a.time), 1.0f - blend, bonesOf(a.lastSpecial));
+        if (a.special != Special::None) Overlay(pose, EvaluateClip(ClipOf(a.special), a.specialAge), blend, bonesOf(a.special));
+        const Clip hit = in.flinch ? Clip::Flinch : Clip::Hit;
+        Overlay(pose, EvaluateClip(hit, a.hitAge), LayerWeight(a.hitAge, ClipLength(hit)), kAbove);
         return pose;
     }
 

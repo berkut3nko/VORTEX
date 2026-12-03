@@ -105,6 +105,14 @@ TEST(Materials, FireIdsAreAppendedInOrder) {
     EXPECT_EQ(library.Get(kWorldPalette, ids.scorched).flags, 0u);
 }
 
+TEST(Materials, BloodIsAppendedAfterTheFireIds) {
+    MaterialLibrary library;
+    const WorldMaterials ids = RegisterDefaultWorldMaterials(library);
+    EXPECT_EQ(ids.blood, 94);   // after scorched: no id is renumbered
+    EXPECT_EQ(library.Name(kWorldPalette, ids.blood), "blood");
+    EXPECT_EQ(library.Get(kWorldPalette, ids.blood).flags, 0u);
+}
+
 TEST(Materials, BurnStagesWeaken) {
     MaterialLibrary library;
     const WorldMaterials ids = RegisterDefaultWorldMaterials(library);

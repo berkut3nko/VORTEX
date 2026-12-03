@@ -234,6 +234,8 @@ namespace vortex::voxel {
         fireStages(ids.leaves, "foliage", 3, 2, ids.foliageK1, ids.foliageB1);
         ids.charredWood  = add("charred_wood", Srgb(28, 24, 22),      0.95f,  280.0f,  0.6f, 0.10f);
         ids.scorched     = add("scorched",     Srgb(58, 44, 34),      0.95f, 1500.0f,  0.8f, 0.12f);
+        // Blood for the figures of wounded goblins: wet (low roughness), dark red.
+        ids.blood        = add("blood",        Srgb(138, 10, 14),     0.35f, 1050.0f,  0.2f, 0.10f);
 
         // Bond strengths, kg/m^2: compression / shear / tension (docs/design/shred.md Part 4b,
         // "Material strengths"). A free column of height h holds while density x h <= C, a
