@@ -670,6 +670,12 @@ Each stage also updates this document's "Stages" state, ROADMAP "Now" and the te
   faced, the HUD shows `[E] Read`, and E opens `assets/lore/<id>.txt` in the dialogue box (`[E] Close` when the note
   has no answers). The 4 dialogue files and the innkeeper's and the smith's new nodes are in `assets/dialogue/`. The
   game's `--villagers N` script also presses E 1 m from the first note.
+- Measured after `[room-4]` (2026-12-03, world map, dev build on the Windows PC, another worktree's build on the
+  machine): 765 records planned in 65 ms (the target is under 90 ms); the chunks round the castle's middle cost 151 us
+  each against 79 us without the castle (the target is at most 170 us). The castle keeps 14 lights and its prop spots (45 props stand on the world map, as before the rooms).
+  The offline game's store holds 6 399 slots at `room:hall`, 6 375 at `room:market`, 6 575 at `room:chapel`, 6 752 in
+  the tunnel's cleft (6 744 before the rooms), 6 659 on the ring road by the camp and 6 075 over the outer ward: under
+  7 000. The bench's fort run takes 5.5-6.4 s with 0 defects.
 
 ## Rejected alternatives
 
