@@ -236,6 +236,11 @@ export namespace vortex::sim {
     /// @brief The character of a player at `feet`.
     physics::CharacterDesc PlayerCharacterDesc(const glm::vec3& feet, const PlayerTuning& tuning);
 
+    /// @brief The input of a player that stands still with the look of `held`: no move, no button level (so no edge),
+    /// the same yaw, pitch and spell byte. What a client sends while its free camera flies (the game's film mode):
+    /// the server and the other players see a player that stands still and looks where it last looked.
+    PlayerInput HeldLookInput(const PlayerInput& held);
+
     /// @brief Derives the edges of `buttons` against `state.lastButtons` and makes them the new
     /// levels. A repeated input (same levels) never makes an edge.
     uint8_t PressButtons(PlayerState& state, uint8_t buttons);
