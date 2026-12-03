@@ -1010,16 +1010,15 @@ TEST(CastleFolk, AtMostFourAndEachStandsOnItsFloor) {
 }
 
 TEST(CastleFolk, OnlyPeopleWhoseRoomExistsArePlaced) {
-    // castle-interiors.md "Castle people": the jail and the mage tower come later, so Wick and Lessa wait for their rooms.
+    // castle-interiors.md "Castle people": the mage tower comes later, so Lessa waits for her room; Wick has his jail.
     const FortWorld& w = FortSetup();
     const auto ids = [](const std::vector<Villager>& folk) {
         std::vector<std::string> out;
         for (const Villager& v : folk) out.push_back(v.id);
         return out;
     };
-    EXPECT_EQ(ids(PlanCastleFolk(w.plan)), (std::vector<std::string>{"castle_chaplain", "castle_peddler"}));
+    EXPECT_EQ(ids(PlanCastleFolk(w.plan)), (std::vector<std::string>{"castle_prisoner", "castle_chaplain", "castle_peddler"}));
     FortPlan more = w.plan;
-    more.rooms.push_back({"jail", {}, {}, {}, 0.0f});
     more.rooms.push_back({"tower-library", {}, {}, {}, 0.0f});
     EXPECT_EQ(ids(PlanCastleFolk(more)), (std::vector<std::string>{"castle_prisoner", "castle_chaplain", "castle_scholar", "castle_peddler"}));
     FortPlan none = w.plan;
@@ -1029,7 +1028,7 @@ TEST(CastleFolk, OnlyPeopleWhoseRoomExistsArePlaced) {
     // Each person stands in its room's plan point: Dobbin by the market cross, on the street's side of it.
     const std::vector<Villager> folk = PlanCastleFolk(w.plan);
     const glm::vec3 dobbin = FortFramePoint(w.plan, glm::vec3(65.25f, 0.0f, 16.75f));
-    EXPECT_NEAR(glm::length(folk[1].home - dobbin), 0.0f, 1.0e-3f);
+    EXPECT_NEAR(glm::length(folk[2].home - dobbin), 0.0f, 1.0e-3f);
 }
 
 TEST(Fort, TheKitchenMeetsTheHallOnlyAtItsDoor) {
@@ -1091,4 +1090,43 @@ TEST(Fort, TheWellGrateIsNoWay) {
     EXPECT_EQ(voxels.Plan(50.0f, 1.5f, 40.0f), 0) << "the well's shaft behind it";
     EXPECT_EQ(voxels.Plan(55.0f, 1.5f, 40.0f), 0) << "the passage";
     EXPECT_NE(voxels.Plan(55.0f, 0.5f - 0.5f * vs, 40.0f), 0) << "its floor";
+}
+
+TEST(Fort, TheJailStaysInsideTheBasalt) {
+    // castle-interiors.md "The jail": the cell block is cut into the Anvil's basalt. A shell from 1 voxel (the carved
+    // marks) to 1 m round its box is solid, except the passage to the undercroft, the undercroft's spiral and Wick's dig
+    // niche; the rooms are open; the bars stand 0.25 m apart with cell 2's gate open; the cell walls between the cells
+    // stay.
+    const FortWorld& w = FortSetup();
+    const WorldMaterials& m = w.land.materials;
+    const float vs = w.land.voxelSize;
+    CachedVoxels voxels{w, {}};
+    const glm::vec3 lo(97.5f, 7.0f, 35.5f), hi(106.5f, 9.5f, 41.75f);
+    int shell = 0;
+    for (float y = lo.y - 1.0f + 0.5f * vs; y < hi.y + 1.0f; y += vs)
+        for (float z = lo.z - 1.0f + 0.5f * vs; z < hi.z + 1.0f; z += vs)
+            for (float x = lo.x - 1.0f + 0.5f * vs; x < hi.x + 1.0f; x += vs) {
+                if (x > lo.x - vs && x < hi.x + vs && y > lo.y - vs && y < hi.y + vs && z > lo.z - vs && z < hi.z + vs) continue;
+                if (x > 100.0f - vs && x < 101.0f + vs && z > hi.z && y < 9.25f + vs) continue;   // the passage
+                if (x > 98.5f - vs && x < 99.5f + vs && z < lo.z && y < 8.5f + vs && y > lo.y) continue;   // the niche
+                if ((x - 98.5f) * (x - 98.5f) + (z - 43.5f) * (z - 43.5f) < 1.5f * 1.5f) continue;   // the undercroft's spiral
+                ASSERT_NE(voxels.Plan(x, y, z), 0) << "the shell at " << x << " " << y << " " << z;
+                ++shell;
+            }
+    EXPECT_GT(shell, 100000);
+    EXPECT_EQ(voxels.Plan(99.0f, 8.0f, 40.5f), 0) << "the guard room";
+    EXPECT_EQ(voxels.Plan(106.0f, 8.0f, 40.0f), 0) << "the corridor's end";
+    EXPECT_EQ(voxels.Plan(100.5f, 8.0f, 42.375f), 0) << "the passage";
+    EXPECT_EQ(voxels.Plan(99.0f, 8.0f, 37.5f), 0) << "Wick's cell";
+    EXPECT_NE(voxels.Plan(101.125f, 8.0f, 37.0f), 0) << "the wall between cells 1 and 2";
+    int bars = 0, widest = 0, run = 0;
+    for (float x = 97.5f + 0.5f * vs; x < 101.5f; x += vs) {
+        const uint8_t id = voxels.Plan(x, 8.0f, 39.0625f);
+        bars += id == m.iron ? 1 : 0;
+        run = id == 0 ? run + 1 : 0;
+        widest = std::max(widest, run);
+    }
+    EXPECT_EQ(bars, 16) << "1 voxel bars 0.25 m apart in front of Wick's cell";
+    EXPECT_EQ(widest, 1);
+    for (float x = 101.75f + 0.5f * vs; x < 102.5f; x += vs) EXPECT_EQ(voxels.Plan(x, 8.0f, 39.0625f), 0) << "cell 2's gate at " << x;
 }

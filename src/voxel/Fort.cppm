@@ -54,10 +54,10 @@ export namespace vortex::voxel {
 
     /// @brief Bumped whenever a table of the stamper changes (the lean-to kits, the glyph font): FortPlanHash mixes it in,
     /// because it hashes the records and not the tables.
-    inline constexpr uint32_t kFortStampRevision = 1;
+    inline constexpr uint32_t kFortStampRevision = 2;
 
-    /// @brief Whether the glyph of `c` (A-Z, 0-9 and the space; any other is blank) covers its voxel (column, row), row 0
-    /// at the top.
+    /// @brief Whether the glyph of `c` (A-Z, 0-9, the space, and the tally marks '|' (2 marks) and '!' (1 mark); any other
+    /// is blank) covers its voxel (column, row), row 0 at the top.
     bool FortGlyph(char c, int column, int row);
 
     /// @brief A rock face of the terrain records: metres up per metre out, so steep that a face is a cliff. A sloped face is a

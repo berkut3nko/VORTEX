@@ -163,7 +163,10 @@ namespace vortex::voxel {
 
     bool FortGlyph(char c, int column, int row) {
         if (column < 0 || column >= kFortGlyphWidth || row < 0 || row >= kFortGlyphHeight) return false;
-        const uint8_t* rows = c >= 'A' && c <= 'Z' ? kLetters[c - 'A'] : c >= '0' && c <= '9' ? kDigits[c - '0'] : nullptr;
+        // Tally marks: '|' 2 marks (the left and right columns), '!' 1 mark, each 3 voxels high; so "||!" is a group of 5
+        // marks 1 voxel apart.
+        static constexpr uint8_t kTwoMarks[5] = {5, 5, 5, 0, 0}, kOneMark[5] = {4, 4, 4, 0, 0};
+        const uint8_t* rows = c >= 'A' && c <= 'Z' ? kLetters[c - 'A'] : c >= '0' && c <= '9' ? kDigits[c - '0'] : c == '|' ? kTwoMarks : c == '!' ? kOneMark : nullptr;
         return rows != nullptr && ((rows[row] >> (kFortGlyphWidth - 1 - column)) & 1) != 0;
     }
 
@@ -1329,6 +1332,83 @@ namespace vortex::voxel {
         }
         mark(FortPart::Interiors);
 
+        // Letters carved 1 voxel deep into a face (castle-interiors.md "Data"): a line from `start` (plan x, z, on the face)
+        // reading along `dir` (plan), its top at `top`; the face's layer lies on the right of `dir`, (dir.y, -dir.x).
+        const auto carveLine = [&](const char* text, glm::vec2 start, glm::vec2 dir, float top, uint8_t id) {
+            const int columns = int(std::string_view(text).size()) * kFortGlyphAdvance - 1;
+            const glm::vec2 right(dir.y, -dir.x);
+            FortRecord r;
+            r.shape = FortShape::Carve;
+            r.id = id;
+            r.a = glm::round(P(start.x, start.y) / vs) * vs;
+            r.b = Dir(dir.x, dir.y);
+            r.hi = std::round(Y(top) / vs) * vs;
+            r.text = uint8_t(plan.texts.size());
+            plan.texts.emplace_back(text);
+            const glm::vec2 c0 = start - dir * vs - right * vs, c1 = start + dir * (float(columns + 1) * vs) + right * (2.0f * vs);
+            const glm::vec2 lo = glm::min(P(c0.x, c0.y), P(c1.x, c1.y)), hi = glm::max(P(c0.x, c0.y), P(c1.x, c1.y));
+            r.min = glm::ivec3(C(lo.x), C(r.hi) - kFortGlyphHeight - 1, C(lo.y));
+            r.max = glm::ivec3(C(hi.x), C(r.hi) + 1, C(hi.y));
+            plan.records.push_back(r);
+        };
+        // The jail (castle-interiors.md "The jail"): a cell block cut into the Anvil's basalt under the keep, from the
+        // undercroft by a passage. 4 cells north of a row of iron bars (cell 2's gate stands open), the guard room and the
+        // corridor south of them; Wick's cell holds his pallet, his bucket, his tally marks, his name and his dig niche.
+        {
+            fbox(97.5f, 35.5f, 101.0f, 39.0f, 7.0f, 9.5f, 0);    // the lord's cell (Wick's)
+            fbox(101.25f, 35.5f, 103.0f, 39.0f, 7.0f, 9.5f, 0);  // cell 2
+            fbox(103.25f, 35.5f, 104.75f, 39.0f, 7.0f, 9.5f, 0); // cell 3
+            fbox(105.0f, 35.5f, 106.5f, 39.0f, 7.0f, 9.5f, 0);   // cell 4
+            fbox(97.5f, 39.0f, 106.5f, 39.25f, 7.0f, 9.5f, 0);   // the bars' row
+            fbox(97.5f, 39.25f, 101.0f, 41.75f, 7.0f, 9.5f, 0);  // the guard room
+            fbox(101.0f, 39.25f, 106.5f, 41.0f, 7.0f, 9.5f, 0);  // the corridor
+            fbox(100.0f, 41.75f, 101.0f, 43.0f, 7.0f, 9.25f, 0); // the passage from the undercroft
+            // The bars: an iron row along z 39.0-39.125 with a slot of 1 voxel every 0.25 m under its top rail, so 1 voxel
+            // bars stand 0.25 m apart; cell 2's gate stands open (0.75 m).
+            fbox(97.5f, 39.0f, 106.5f, 39.125f, 7.0f, 9.5f, m.iron);
+            for (int k = 0; k < 36; ++k) {
+                const float x = 97.625f + 0.25f * float(k);
+                fbox(x, 39.0f, x + 0.125f, 39.125f, 7.0f, 9.375f, 0);
+            }
+            fbox(101.75f, 39.0f, 102.5f, 39.125f, 7.0f, 9.5f, 0);
+            // Wick's cell: a straw pallet, a bucket, a dig niche 1 m deep in the north wall at x 99.
+            fbox(97.75f, 35.75f, 98.75f, 37.25f, 7.0f, 7.25f, m.thatch);
+            fbox(100.3125f, 35.8125f, 100.6875f, 36.1875f, 7.0f, 7.375f, m.wood);
+            fbox(100.4375f, 35.9375f, 100.5625f, 36.0625f, 7.125f, 7.375f, 0);
+            fbox(98.5f, 34.5f, 99.5f, 35.5f, 7.0f, 8.5f, 0);
+            // His tally marks in groups of 5 (cut 1 voxel deep): 4 rows on the east wall, beside the niche on the north wall,
+            // and a row over his name on the west wall; "WICK" carved at 8.5.
+            for (int row = 0; row < 4; ++row) {
+                const float top = 9.25f - 0.5f * float(row);
+                carveLine("||!||!", {101.0f, 35.75f}, {0.0f, 1.0f}, top, 0);
+                carveLine("||", {97.625f, 35.5f}, {1.0f, 0.0f}, top, 0);
+                carveLine("||!", {99.625f, 35.5f}, {1.0f, 0.0f}, top, 0);
+            }
+            carveLine("||!||!", {97.5f, 38.75f}, {0.0f, -1.0f}, 9.25f, 0);
+            carveLine("WICK", {97.5f, 38.375f}, {0.0f, -1.0f}, 8.5f, 0);
+            // Cells 3 and 4: chains on their north walls.
+            for (const float x : {103.75f, 104.125f, 105.5f, 105.875f}) fbox(x, 35.5f, x + 0.125f, 35.625f, 7.75f, 9.0f, m.iron);
+            // The guard room: a table and 2 stools, a key board with empty iron pegs on the west wall, a weapon rack with
+            // 2 spears on the south wall.
+            fbox(98.0f, 39.75f, 99.25f, 40.5f, 7.625f, 7.75f, m.planks);
+            for (const float x : {98.0f, 99.125f})
+                for (const float z : {39.75f, 40.375f}) fbox(x, z, x + 0.125f, z + 0.125f, 7.0f, 7.625f, m.wood);
+            fbox(99.1875f, 40.8125f, 99.5625f, 41.1875f, 7.0f, 7.5f, m.wood);
+            fbox(99.4375f, 39.9375f, 99.8125f, 40.3125f, 7.0f, 7.5f, m.wood);
+            fbox(97.5f, 39.75f, 97.625f, 40.75f, 7.875f, 8.625f, m.wood);
+            for (const float z : {39.875f, 40.25f, 40.625f}) fbox(97.625f, z, 97.75f, z + 0.125f, 8.25f, 8.375f, m.iron);
+            for (const float y : {7.5f, 8.5f}) fbox(97.75f, 41.625f, 99.0f, 41.75f, y, y + 0.125f, m.wood);
+            for (const float x : {97.75f, 98.875f}) fbox(x, 41.5f, x + 0.125f, 41.75f, 7.0f, 8.75f, m.wood);
+            for (const float x : {98.125f, 98.5f}) {
+                fbox(x, 41.5f, x + 0.125f, 41.625f, 7.0f, 8.875f, m.wood);
+                fbox(x, 41.5f, x + 0.125f, 41.625f, 8.875f, 9.125f, m.iron);
+            }
+            plan.walkTargets.push_back(P3(99.0f, 7.0f, 40.5f));      // the guard room
+            plan.walkTargets.push_back(P3(106.0f, 7.0f, 40.0f));     // the corridor's end
+            plan.walkTargets.push_back(P3(102.125f, 7.0f, 37.0f));   // cell 2, through its open gate
+        }
+        mark(FortPart::Interiors);
+
         // 12. Lights and props (fortress.md "Movable props"; castle-siege.md "Interactions"): torches on iron brackets in
         // the gate passages, braziers in the murder room, the hall's torches; crates, barrels, beams and planks where the
         // design keeps them.
@@ -1367,6 +1447,8 @@ namespace vortex::voxel {
             plan.lights.push_back({P3(65.0f, 4.75f, 43.0f), kEmbers, 3.5f, 6.0f});
             torch(69.25f, 42.75f, {-1.0f, 0.0f}, 10.0f);
             plan.lights.push_back({P3(64.875f, 1.0f, 42.875f), kEmbers, 3.0f, 5.0f});   // the kitchen's hearth
+            brazier(98.25f, 41.0f, 7.0f);                  // the jail's guard room
+            torch(106.5f, 40.25f, {-1.0f, 0.0f}, 8.5f);    // the jail's corridor
             torch(94.0f, 37.0f, {-1.0f, 0.0f}, 15.5f);    // the keep's door
             torch(58.0f, 40.0f, {-1.0f, 0.0f}, 6.5f);     // the core's west side, by the hall
             const auto prop = [&](FortProp kind, float x, float z, float floor, bool planX) {
@@ -1504,6 +1586,7 @@ namespace vortex::voxel {
             room("chapel", {74.75f, 4.0f, 38.75f}, {79.25f, 9.0f, 42.25f}, {75.0f, 6.0f, 42.0f}, {79.0f, 5.0f, 40.0f});
             room("sanctum", {97.0f, 12.0f, 35.0f}, {107.0f, 17.0f, 45.0f}, {98.0f, 14.75f, 44.0f}, {104.5f, 12.5f, 36.5f});
             room("kitchen", {58.75f, 0.5f, 36.75f}, {69.25f, 3.0f, 43.25f}, {63.5f, 2.375f, 37.375f}, {65.5f, 1.0f, 43.0f});
+            room("jail", {97.5f, 7.0f, 35.5f}, {106.5f, 9.5f, 41.75f}, {106.0f, 8.75f, 40.5f}, {99.0f, 7.75f, 37.0f});
             // The readable notes (castle-interiors.md "Readable notes") whose room exists.
             const auto readable = [&](const char* id, const char* in, glm::vec3 at) {
                 if (FindFortRoom(plan, in) != nullptr) plan.readables.push_back({id, P3(at.x, at.y, at.z)});

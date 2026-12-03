@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[room-1]`-`[room-10]` designed (2026-12-03). `[room-1]`-`[room-5]` built, not reviewed (2026-12-03). |
+| Status | `[room-1]`-`[room-10]` designed (2026-12-03). `[room-1]`-`[room-6]` built, not reviewed (2026-12-03). |
 | Decided | The owner, 2026-12-03: "continue improving the castle: add more story, a jail, a kitchen, a market, the king's hall, a mage tower, an armory, living rooms". |
 | Next | `[room-1]`-`[room-4]` before Saturday 2026-12-05; `[room-5]`-`[room-10]` after it. The order is in "Stages". |
 | Open | None. Questions 1-14 are settled with the recommended answers (2026-12-03, "Open questions (with the answer we recommend)"). |
@@ -629,7 +629,7 @@ block, no new mechanism, no light count change):
 | ID | Stage | Tests (new) | Bench | Camera | Est. |
 |---|---|---|---|---|---|
 | `[room-5]` (built 2026-12-03, not reviewed) | The kitchen: the cut, the spiral, the door and bar, the hearth under the fireplace, the oven, the larder, the well passage and grate, the slop drain (weak spot R6b); the caps test to 28 lights | `Fort.TheKitchenMeetsTheHallOnlyAtItsDoor`, `Fort.TheWellGrateIsNoWay`; the weak spot test of castle-siege.md "Weak spots" for R6b (its part releases within limits); the caps test at 19 mechanisms when `[room-8]` lands, 16 now | kitchen, larder, well window; route R6b added to the bench routes | `room:kitchen` | 1.5 days |
-| `[room-6]` | The jail: the cut, the guard room, the corridor, the bars, the 4 cells, Wick's marks and niche; Wick placed | `Fort.TheJailStaysInsideTheBasalt` (no jail record within 1 m of the crag's face; the bench's `sealed` check too) | guard room, corridor end | `room:jail` | 1 day |
+| `[room-6]` (built 2026-12-03, not reviewed) | The jail: the cut, the guard room, the corridor, the bars, the 4 cells, Wick's marks and niche; Wick placed | `Fort.TheJailStaysInsideTheBasalt` (no jail record within 1 m of the crag's face; the bench's `sealed` check too) | guard room, corridor end | `room:jail` | 1 day |
 | `[room-7]` | The armory: `FortBuilding::Armory`, the forge corner, racks, stands, shields | `Fort.TheArmoryKeepsTheLeanTosShell` | armory | `room:armory` | 0.5 day |
 | `[room-8]` | The mage tower: `FortBlock::MageTower`, the octagon, the spiral, 3 doors, the bridge, the 4 storeys, the cupola, the ring; Lessa placed | `Fort.TheMageTowerKeepsTheShoredBayLaneClear`; the bench's `steps` check on its spiral; a G29 run: the D1-to-D3 defender route and every attacker route within 5 % of the times before | 5 targets | `room:tower-study`, `room:tower-deck` | 2-3 days |
 | `[room-9]` | The living rooms: the sanctum's boxes, the guard hall, floor 23, the solar, the chapel, the servants' loft | `Hollowkeep.TheSanctumFloorStaysClear`, `Fort.D2KeepsItsClearCircle` | 4 targets | `room:bedchamber`, `room:solar`, `room:chapel`, `room:sanctum` | 1.5 days |
@@ -690,6 +690,20 @@ Each stage also updates this document's "Stages" state, ROADMAP "Now" and the te
   `room:kitchen`, 6 413 at `room:hall`, 6 579 at `room:chapel`, 6 779 at the tunnel's mouth (camera
   `-176,22,-172,-0.9,-0.2`), 6 663 by the camp (`-140,23,-190,0.6,-0.15`) and 6 159 over the outer ward
   (`-110,45,-150,1.2,-0.5`): under 7 000. The bench's fort run takes 5.3 s with 0 defects.
+- `[room-6]` (2026-12-03): the jail as "The jail" gives it. The bars are one iron row along z 39.0-39.125 with a slot
+  of 1 voxel every 0.25 m under a top rail (separate bars 1 voxel apart are near misses for the bench), and cell 2's
+  gate is a gap of 0.75 m. The tally marks use 2 new glyphs of `FortGlyph`: '|' (2 marks) and '!' (1 mark), each 3
+  voxels high, so "||!" is a group of 5. Wick's cell has 4 rows of 2 groups on its east wall, 4 rows of 9 marks beside
+  the niche on its north wall and a row of 2 groups over "WICK" on its west wall: 86 marks, not the 300 of the design
+  (more rows would cut the cell's walls to a lattice). `kFortStampRevision` is 2 (the
+  font changed), so `kLandStructuresGoldenHash` and the wayside, lived-in, village, dungeon and village ring goldens
+  change again. The guard room's brazier is at (98.25, 41) and the corridor's torch on the east wall at (106.5, 40.25),
+  8.5 m: 17 lights. The key board has 3 empty pegs. `PlanCastleFolk` places Wick (3 castle people). The reach targets
+  are the guard room, the corridor's end and cell 2. `Fort.TheJailStaysInsideTheBasalt` checks a solid shell from
+  1 voxel to 1 m round the jail's box (except the passage, the undercroft's spiral and the niche).
+- Measured after `[room-6]` (2026-12-03): 919 records planned in 61 ms; 140 us a chunk round the castle's middle (72
+  us without it). The store holds 6 594 slots at `room:jail`, 6 466 at `room:kitchen`, 6 793 at the tunnel's mouth,
+  6 677 by the camp and 6 173 over the outer ward. The bench's fort run takes 5.2 s with 0 defects.
 
 ## Rejected alternatives
 
