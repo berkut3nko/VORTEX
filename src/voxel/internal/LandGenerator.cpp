@@ -278,6 +278,8 @@ namespace vortex::voxel {
                     for (const FortRecord& r : m_Fort.records) {
                         m_Bounds.min = std::min(m_Bounds.min, float(r.min.y) * settings.voxelSize);
                         m_Bounds.max = std::max(m_Bounds.max, float(r.max.y) * settings.voxelSize);
+                        m_FortMin = glm::min(m_FortMin, glm::ivec2(r.min.x, r.min.z));
+                        m_FortMax = glm::max(m_FortMax, glm::ivec2(r.max.x, r.max.z));
                     }
                 }
                 if (settings.structures) m_Structures = PlanLandStructures(*m_Map, settings);
@@ -294,7 +296,8 @@ namespace vortex::voxel {
                         if (len < 1.0e-3f) continue;
                         const float side = (k / 90) % 2 == 0 ? 2.8f : -2.8f;
                         const float x = road.x[k] + settings.origin.x - dz / len * side, z = road.z[k] + settings.origin.y + dx / len * side;
-                        if (m_Sampler.Water(x, z) > kNoLandWater || NearLandStructure(m_Structures, settings.voxelSize, x, z, 1.0f)) continue;
+                        if (m_Sampler.Water(x, z) > kNoLandWater || NearLandStructure(m_Structures, settings.voxelSize, x, z, 1.0f) || NearFort(x, z, 4.0f))
+                            continue;
                         m_Cairns.push_back(glm::vec3(x, m_Sampler.Height(x, z), z));
                     }
                 }
@@ -465,6 +468,7 @@ namespace vortex::voxel {
             bool NearFort(float x, float z, float margin) const {
                 if (!m_Fort.placed) return false;
                 const float vx = x * m_Inv, vz = z * m_Inv, mv = margin * m_Inv;
+                if (vx < float(m_FortMin.x) - mv || vx >= float(m_FortMax.x) + mv || vz < float(m_FortMin.y) - mv || vz >= float(m_FortMax.y) + mv) return false;
                 for (const FortRecord& r : m_Fort.records)
                     if (vx >= float(r.min.x) - mv && vx < float(r.max.x) + mv && vz >= float(r.min.z) - mv && vz < float(r.max.z) + mv) return true;
                 return false;
@@ -538,7 +542,10 @@ namespace vortex::voxel {
                 tile->maxHeight = mx;
                 tile->maxWater = mw;
                 int fortLo = 0, fortHi = 0;
-                if (m_Fort.placed && FortRows(m_Fort, cx * kChunkSize, cz * kChunkSize, (cx + 1) * kChunkSize, (cz + 1) * kChunkSize, fortLo, fortHi)) {
+                float natural[kChunkSize * kChunkSize];
+                for (int z = 0; z < kChunkSize; ++z)
+                    for (int x = 0; x < kChunkSize; ++x) natural[x + z * kChunkSize] = tile->At(x, z);
+                if (m_Fort.placed && FortRows(m_Fort, cx * kChunkSize, cz * kChunkSize, (cx + 1) * kChunkSize, (cz + 1) * kChunkSize, fortLo, fortHi, natural, vs)) {
                     tile->fort = true;
                     tile->fortLo = float(fortLo);
                     tile->fortHi = float(fortHi);
@@ -1008,7 +1015,11 @@ namespace vortex::voxel {
                         const uint32_t h = Hash3(i, j, 0x6e61, m_S.seed);
                         const float r1 = HashToFloat(Hash32(h + 1u)), r2 = HashToFloat(Hash32(h + 2u));
                         const float fx = (float(i) + 0.15f + 0.7f * r1) * kCell, fz = (float(j) + 0.15f + 0.7f * r2) * kCell;
-                        if (m_Sampler.Surface(fx, fz) != LandSurface::Natural || NearLandStructure(m_Structures, vs, fx, fz, 1.5f)) continue;
+                        // Hollowkeep's terrain records cut and fill the ground these stand on: none within 4 m of what it
+                        // stamps, or a rock floats over a cut ward and a log lies across its road.
+                        if (m_Sampler.Surface(fx, fz) != LandSurface::Natural || NearLandStructure(m_Structures, vs, fx, fz, 1.5f) ||
+                            NearFort(fx, fz, 4.0f))
+                            continue;
                         const uint32_t cell = m_Sampler.NearestCell(fx, fz);
                         const uint8_t biome = map.biomes[cell];
                         const float ground = m_Sampler.Height(fx, fz);
@@ -1215,6 +1226,7 @@ namespace vortex::voxel {
             float m_Inv;
             HeightBounds m_Bounds;
             FortPlan m_Fort;
+            glm::ivec2 m_FortMin{INT32_MAX}, m_FortMax{INT32_MIN};   // the records' bounds in x and z (voxels)
             LandStructures m_Structures;
             glm::vec3 m_CaveA[2]{}, m_CaveMin{0.0f}, m_CaveMax{0.0f};
             std::vector<glm::vec3> m_Cairns;              // world metres, the ground under each

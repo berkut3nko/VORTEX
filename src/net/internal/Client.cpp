@@ -304,6 +304,10 @@ namespace vortex::net {
                         if (!Decode(e.data, party)) return Fail("malformed PartyUpdate");
                     } else if (*type == MessageType::RoundUpdate) {
                         if (!Decode(e.data, roundState)) return Fail("malformed RoundUpdate");
+                    } else if (*type == MessageType::SiegeMark) {
+                        SiegeMark mark;
+                        if (!Decode(e.data, mark)) return Fail("malformed SiegeMark");
+                        siegeMarks[mark.mark] = mark;
                     } else if (*type == MessageType::KillNotice) {
                         KillNotice kill;
                         if (!Decode(e.data, kill)) return Fail("malformed KillNotice");
@@ -473,6 +477,8 @@ namespace vortex::net {
     const FightView& Client::Fight() const { return m_Impl->fight; }
     const Roster& Client::RosterOf() const { return m_Impl->roster; }
     const RoundUpdate& Client::RoundOf() const { return m_Impl->roundState; }
+    const std::array<SiegeMark, sim::kSiegeMarks>& Client::SiegeMarks() const { return m_Impl->siegeMarks; }
+
     std::vector<KillNotice> Client::TakeKillNotices() {
         std::vector<KillNotice> out(m_Impl->kills.begin(), m_Impl->kills.end());
         m_Impl->kills.clear();

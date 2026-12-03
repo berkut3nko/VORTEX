@@ -119,7 +119,7 @@
 - **On the client** ([chr-4], the game's `GoblinCrowd`; presentation only):
   - **Blood**: 3 stages by the health fraction (`sim::GoblinBloodStage`: above 3/4 none, above 1/2 stage 1, above 1/4
     stage 2, else 3; a dead goblin 3). Each stage is its own set of part models with blotches of 2 x 2 x 2 voxels and
-    single drops of the world palette's `blood` (id 94), from a fixed hash, more with each stage (a stage holds the
+    single drops of the world palette's `blood` (id 98, after Hollowkeep's basalt, tuff and 2 ashlar tones at 94-97), from a fixed hash, more with each stage (a stage holds the
     voxels of the stages below). A stage change gives the figure the other set (`ChangeFigureKind`); no model is changed
     in place. 2 kinds x 4 stages, made once.
   - **Hurt**: a new hitSeq plays the `Flinch` clip (the body thrown back), throws the drawn figure 0.35 m away from the

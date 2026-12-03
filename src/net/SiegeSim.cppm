@@ -1,0 +1,106 @@
+module;
+
+#include <glm/glm.hpp>
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+export module vortex.net:siege;
+
+import vortex.voxel;
+import vortex.sim;
+import :client;
+
+// The siege simulation's pilots (docs/design/castle-siege.md "Siege simulation"): a route bot follows one attacker
+// route of the plan with player inputs only (walk paths, blasts, Meltdown Beam, Rising Spire stairs); a defend bot holds
+// a defence point and casts at the attackers it sees. GPU-free.
+
+export namespace vortex::net {
+
+    /// @brief One step of an attacker route.
+    struct SiegeStep {
+        enum class Kind : uint8_t { Walk, Breach, Stairs } kind = Kind::Walk;
+        std::string name;
+        glm::vec3 at{0.0f};                       ///< Walk: the goal; Breach: the point behind the breach; Stairs: the top
+        voxel::FortBox box;                       ///< Breach: what to open; Stairs: the bench's stair boxes' bounds
+        glm::vec3 from{0.0f};                     ///< Stairs: the stair's outer end (its direction from `at`)
+    };
+
+    /// @brief An attacker route as steps (castle-siege.md "Attacker routes"), from the plan's route data.
+    struct SiegeRoute {
+        std::string name;
+        std::vector<SiegeStep> steps;
+        voxel::FortBox sanctum;                   ///< reached: the feet in it
+        glm::vec3 start{0.0f};                    ///< where its bot spawns (world metres; y unused): its side's attacker point
+        /// The doors to be (G1's leaves, the postern: FortPlan::closed less the portcullis grooves, whose mechanisms stand):
+        /// shut for the walk, as the bench's `sealed` check has them.
+        std::vector<voxel::FortBox> closed;
+    };
+
+    /// @brief The routes of `plan` a route bot can follow: R1 by the notches beside the portcullises, R2-R5 by their
+    /// breaches and build steps, then G3's notch for a route that ends in a ward, and the sanctum.
+    std::vector<SiegeRoute> MakeSiegeRoutes(const voxel::FortPlan& plan);
+
+    /// @brief The counters a pilot logs at its checkpoints.
+    struct SiegeCounters {
+        uint32_t blasts = 0, beams = 0, stairs = 0, deaths = 0, replans = 0;
+        uint32_t manaSpent = 0;
+    };
+
+    /**
+     * @brief A route bot or a defend bot (castle-siege.md "Bots"). Next gives the controls of the next tick from the
+     * client's predicted state and its world; a Spell edge may come with a gesture to send first (Client::SetSpellGesture).
+     */
+    class SiegePilot {
+    public:
+        /// @brief A route bot on `route`.
+        SiegePilot(uint32_t id, SiegeRoute route);
+        /// @brief A defend bot holding `at` (its name for the logs).
+        SiegePilot(uint32_t id, std::string defenceName, const glm::vec3& at);
+
+        sim::PlayerInput Next(Client& client, sim::Simulation& simulation, std::optional<sim::SpellGesture>& gesture);
+
+        bool Defender() const { return m_Defend; }
+        /// @brief A route bot: the feet reached the sanctum (the tick of Next calls it took; 0 while not).
+        uint32_t ReachedTick() const { return m_ReachedTick; }
+        const std::string& RouteName() const { return m_Route.name; }
+        const SiegeCounters& Counters() const { return m_Counters; }
+        uint32_t Ticks() const { return m_Tick; }
+        /// @brief The step it is on (its name; "sanctum" once there).
+        std::string StepName() const;
+
+    private:
+        sim::PlayerInput Follow(Client& client, sim::Simulation& simulation, const glm::vec3& goal, float reach, bool& arrived);
+        sim::PlayerInput Breach(Client& client, sim::Simulation& simulation, const SiegeStep& step, std::optional<sim::SpellGesture>& gesture,
+                                bool& done);
+        sim::PlayerInput Stairs(Client& client, sim::Simulation& simulation, const SiegeStep& step, std::optional<sim::SpellGesture>& gesture,
+                                bool& done);
+        sim::PlayerInput Defend(Client& client, sim::Simulation& simulation);
+        void Checkpoint(const Client& client, const std::string& what);
+        std::vector<sim::WalkBlock> Blocks(sim::Simulation& simulation) const;
+
+        uint32_t m_Id = 0;
+        SiegeRoute m_Route;
+        bool m_Defend = false;
+        std::string m_DefenceName;
+        glm::vec3 m_DefendAt{0.0f};
+        size_t m_Step = 0;
+        uint32_t m_Tick = 0, m_StepTick = 0, m_ReachedTick = 0;
+        SiegeCounters m_Counters;
+        // The walk.
+        sim::WalkPath m_Path;
+        size_t m_PathIndex = 0;
+        glm::vec3 m_PathGoal{0.0f};
+        uint32_t m_PathTick = 0, m_ProgressTick = 0;
+        float m_BestDistance = 1.0e9f;
+        bool m_HasPath = false;
+        uint8_t m_LastButtons = 0;
+        // A breach or a stair cast in flight.
+        uint32_t m_CastTick = 0, m_CheckTick = 0, m_Casts = 0;
+        glm::vec3 m_BreachFrom{0.0f};
+        uint32_t m_BreachStart = 0;
+        bool m_Dead = false;
+    };
+}

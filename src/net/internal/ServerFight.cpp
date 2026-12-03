@@ -41,8 +41,21 @@ import :server_impl;
 namespace vortex::net {
     using namespace detail;
 
+    std::optional<glm::dvec3> Server::Impl::SlotSpawn(uint8_t slot) {
+        if (Rules().castleEvent && slot >= settings.slotSpawns.size()) return CastleSpawn(slot);
+        if (slot >= settings.slotSpawns.size()) return std::nullopt;
+        const glm::vec2 at = settings.slotSpawns[slot];
+        if (std::isnan(at.x)) return std::nullopt;
+        const voxel::WorldRayHit hit = zone->simulation->World().Raycast(glm::dvec3(at.x, static_cast<double>(region.heightRange.y) - 0.5, at.y),
+                                                                          glm::vec3(0.0f, -1.0f, 0.0f), 256.0f);
+        if (!hit.hit) return std::nullopt;
+        return glm::dvec3(at.x, hit.position.y + 0.05, at.y);
+    }
+
     sim::TeamId Server::Impl::JoinTeam(uint8_t slot) {
         if (!Fighting()) return sim::kNoTeam;
+        if (slot < settings.slotTeams.size() && settings.slotTeams[slot] != sim::kNoTeam) return settings.slotTeams[slot];
+        if (Rules().castleEvent) return sim::kSiegeAttackers;   // the hall claim makes the defenders
         std::array<bool, 256> occupied{};
         for (const auto& [id, p] : peers)
             if (p.joined && p.player) occupied[p.slot] = true;
@@ -70,7 +83,9 @@ namespace vortex::net {
         }();
         Send(self, Channel::Events, Encode(MakeRoundUpdate()));
         SendRoster();
-        if (round.phase == sim::RoundPhase::Live || round.phase == sim::RoundPhase::Countdown) Respawn(p.slot);
+        // [castle-6] The event has no round start that spawns everyone: a joiner stands up at once (castle-siege.md
+        // "Spawn points": an attacker point on the fixed session).
+        if (round.phase == sim::RoundPhase::Live || round.phase == sim::RoundPhase::Countdown || Rules().castleEvent) Respawn(p.slot);
     }
 
     void Server::Impl::FightLeave(uint8_t slot) {
@@ -300,6 +315,7 @@ namespace vortex::net {
         const uint32_t k = teamSpawnCount[f.team - 1]++;
         glm::dvec3 feet = sim::TeamSpawnFeet(*zone->simulation, Rules(), region, f.team, k, glm::dvec3(tmpl.spawn));
         if (const std::optional<glm::dvec3> beside = PartySpawn(slot)) feet = *beside;   // [world-4] beside the leader
+        if (const std::optional<glm::dvec3> own = SlotSpawn(slot)) feet = *own;
         sim::StartLife(f, Rules(), tick);
 
         sim::RefillMana(spellTable, zone->castContext.casters[static_cast<uint8_t>(slot + 1)], tick);   // [mag-8] a full pool each life
@@ -323,7 +339,187 @@ namespace vortex::net {
         FlushRoster();
     }
 
+    std::vector<sim::CastlePlayer> Server::Impl::CastlePlayers() {
+        std::vector<sim::CastlePlayer> out;
+        for (const auto& [id, p] : PlayersBySlot()) {
+            const sim::FighterState& f = fighters[p->slot];
+            const sim::Party* party = parties.PartyOf(p->slot);
+            const uint32_t side = party && !party->members.empty() ? 1000u + party->members.front() : 2000u + p->slot;
+            out.push_back({p->slot, side, f.spawned && !f.dead, p->player->state.position});
+        }
+        return out;
+    }
+
+    void Server::Impl::CastleLever(size_t index) {
+        if (index >= zone->mechanisms.size() || zone->mechanisms[index] == scene::kNoEntity) return;
+        const scene::Entity e = zone->mechanisms[index];
+        const scene::Transform* t = zone->simulation->Scene().TryGet<scene::Transform>(e);
+        if (!t) return;
+        std::vector<sim::MechanismChange> changes;
+        sim::ApplyUse(*zone->simulation, {e, false, 1.0f}, glm::dvec3(t->current.position), Tick(), UseLead(), changes);
+        EmitMechanismChanges(changes);
+    }
+
+    std::optional<glm::dvec3> Server::Impl::CastleSpawn(uint8_t slot) {
+        if (!castlePlan) return std::nullopt;
+        const std::vector<sim::CastlePlayer> ps = CastlePlayers();
+        glm::vec3 feet(0.0f);
+        uint32_t side = 2000u + slot;
+        for (const sim::CastlePlayer& p : ps)
+            if (p.slot == slot) {
+                feet = p.feet;
+                side = p.side;
+            }
+        if (const auto it = castleState.slotSide.find(slot); it != castleState.slotSide.end()) side = it->second;
+        glm::vec3 at;
+        if (castleState.defenders != 0 && side == castleState.defenders) {
+            const int32_t k = sim::DefaultDefenderPoint(castleState, *castlePlan, ps, feet);
+            if (k < 0) return std::nullopt;
+            return glm::dvec3(castlePlan->defenders[size_t(k)].at) + glm::dvec3(0.0, 0.05, 0.0);
+        }
+        const int32_t k = sim::DefaultAttackerPoint(castleState, *castlePlan, ps, side);
+        if (k < 0) return std::nullopt;
+        at = castlePlan->attackers[size_t(k)];
+        if (compass && castleState.defenders != 0) compass->OnAttackerSpawn(uint32_t(k), at, Tick());
+        const voxel::WorldRayHit hit = zone->simulation->World().Raycast(glm::dvec3(at.x, static_cast<double>(region.heightRange.y) - 0.5, at.z),
+                                                                          glm::vec3(0.0f, -1.0f, 0.0f), 256.0f);
+        if (!hit.hit) return std::nullopt;
+        return glm::dvec3(at.x, hit.position.y + 0.05, at.z);
+    }
+
+    void Server::Impl::StepCompass(const std::vector<sim::CastlePlayer>& players) {
+        // The compass runs in Muster and Live; its changed marks go to the defenders (castle-siege.md "Siege compass").
+        if (!compass || castleState.defenders == 0) return;
+        std::vector<glm::vec3> attackers;
+        for (const sim::CastlePlayer& p : players) {
+            const auto it = castleState.slotSide.find(p.slot);
+            if (p.alive && (it == castleState.slotSide.end() ? p.side : it->second) != castleState.defenders) attackers.push_back(p.feet);
+        }
+        const std::vector<uint32_t> changed = compass->Step(zone->simulation->World(), zone->simulation->Materials(), attackers, Tick());
+        for (const uint32_t k : changed) {
+            const sim::SiegeMarkView& v = compass->Marks()[k];
+            SiegeMark m;
+            m.mark = uint8_t(k);
+            m.kind = v.kind;
+            m.place = v.place;
+            m.count = v.count;
+            m.x = int16_t(std::clamp(std::lround(v.at.x * 4.0f), -32768l, 32767l));
+            m.z = int16_t(std::clamp(std::lround(v.at.y * 4.0f), -32768l, 32767l));
+            m.flags = uint8_t((v.fresh ? SiegeMark::kFresh : 0) | (v.sticky ? SiegeMark::kSticky : 0));
+            if (v.kind != sim::SiegeMarkKind::Clear)
+                Log::Info("Compass: mark {} {} place {} count {} at ({:.0f}, {:.0f})", k, sim::ToString(v.kind), v.place, v.count, v.at.x, v.at.y);
+            const std::vector<uint8_t> bytes = Encode(m);
+            for (const auto& [id, p] : peers)
+                if (p.joined && p.player && fighters[p.slot].team == sim::kSiegeDefenders) Send(id, Channel::Events, bytes);
+        }
+    }
+
+    void Server::Impl::StepCastle() {
+        const uint32_t tick = Tick();
+        if (!castlePlan) {
+            voxel::MaterialLibrary scratch;
+            const voxel::FortPlan plan =
+                voxel::PlanFort(*region.land, sim::RegionLandSettings(region, *region.land, voxel::RegisterDefaultWorldMaterials(scratch)));
+            castlePlan = sim::MakeCastleEventPlan(plan);
+            compass.emplace(sim::MakeSiegeCompassPlan(plan));
+            CastleLever(1);   // the castle stands open: G2's portcullises up
+            CastleLever(3);
+            Log::Info("Castle: the event at ({:.1f}, {:.1f}), dome {:.0f} m; open", castlePlan->domeCentre.x, castlePlan->domeCentre.y,
+                      castlePlan->domeRadius);
+        }
+        for (const auto& [id, p] : PlayersBySlot()) {
+            sim::FighterState& f = fighters[p->slot];
+            if (!f.spawned) continue;
+            if (!f.dead) sim::TickCharges(f, Rules(), tick);
+            else if (tick >= f.respawnTick) Respawn(p->slot);
+        }
+        const std::vector<sim::CastlePlayer> ps = CastlePlayers();
+        const auto sideOf = [&](uint8_t slot, uint32_t fallback) {
+            const auto it = castleState.slotSide.find(slot);
+            return it != castleState.slotSide.end() ? it->second : fallback;
+        };
+        // An attacker's death in Live costs its side a ticket.
+        if (round.phase == sim::RoundPhase::Live)
+            for (const sim::CastlePlayer& p : ps) {
+                const sim::FighterState& f = fighters[p.slot];
+                const uint32_t side = sideOf(p.slot, p.side);
+                if (f.dead && !castleWasDead[p.slot] && side != castleState.defenders) --castleTickets[side];
+            }
+        for (const sim::CastlePlayer& p : ps) castleWasDead[p.slot] = fighters[p.slot].dead;
+
+        const sim::CastleStep step = sim::StepCastleEvent(castleState, *castlePlan, ps, tick);
+        if (step.claimed) {
+            for (const sim::CastlePlayer& p : ps) fighters[p.slot].team = sideOf(p.slot, p.side) == castleState.defenders ? sim::kSiegeDefenders : sim::kSiegeAttackers;
+            CastleLever(1);   // the Great Winch: G2's 2 portcullises drop
+            CastleLever(3);
+            for (const uint8_t slot : step.moveOut) Respawn(slot);
+            round.phase = sim::RoundPhase::Muster;
+            round.phaseEndTick = 0;
+            Log::Info("Castle: side {} claims the castle at tick {}{}; {} moved out", castleState.defenders, tick, step.tieBreak ? " (the tie-break)" : "",
+                      step.moveOut.size());
+            SendRound();
+            SendRoster();
+        }
+        if (step.live) {
+            round.phase = sim::RoundPhase::Live;
+            round.phaseEndTick = tick + Rules().roundTicks;
+            round.holdSince = 0;
+            uint32_t defenders = 0;
+            std::map<uint32_t, uint32_t> sizes;
+            for (const sim::CastlePlayer& p : ps) {
+                const uint32_t side = sideOf(p.slot, p.side);
+                if (side == castleState.defenders) ++defenders;
+                else if (sim::InDome(*castlePlan, p.feet)) ++sizes[side];
+            }
+            castleTickets.clear();
+            for (const auto& [side, n] : sizes) castleTickets[side] = sim::CastleTickets(defenders, n);
+            Log::Info("Castle: live at tick {}: {} defender(s), {} attacker side(s)", tick, defenders, sizes.size());
+            SendRound();
+        }
+        if (step.reopened) {
+            round = sim::Round{};
+            for (const sim::CastlePlayer& p : ps) fighters[p.slot].team = sim::kSiegeAttackers;
+            CastleLever(1);
+            CastleLever(3);
+            Log::Info("Castle: no attacker came; open again at tick {}", tick);
+            SendRound();
+        }
+        for (const uint32_t k : step.pointsChanged) {
+            Log::Info("Castle: the defenders' point {} {} at tick {}", k + 1, castleState.pointLost[k] ? "lost" : "regained", tick);
+            if (compass) compass->OnPoint(k, castlePlan->defenders[k].at, castleState.pointLost[k], tick);
+        }
+        StepCompass(ps);
+        if (round.phase == sim::RoundPhase::Live || round.phase == sim::RoundPhase::Ended) {
+            // Broken: every attacker side out of tickets and nobody of it alive.
+            if (round.phase == sim::RoundPhase::Live && !castleTickets.empty()) {
+                bool broken = true;
+                for (const auto& [side, left] : castleTickets) broken = broken && left <= 0;
+                for (const sim::CastlePlayer& p : ps) broken = broken && !(p.alive && sideOf(p.slot, p.side) != castleState.defenders);
+                if (broken) {
+                    round.phase = sim::RoundPhase::Ended;
+                    round.end = sim::RoundEnd::Broken;
+                    round.winner = sim::kSiegeDefenders;
+                    round.phaseEndTick = tick + Rules().endTicks;
+                    Log::Info("Round: team 1 wins by broken at tick {} (siege)", tick);
+                    SendRound();
+                    return;
+                }
+            }
+            const uint32_t holdBefore = round.holdSince;
+            const sim::RoundStep rs = sim::StepRound(round, Rules(), tick, TeamPlayers(), felled, TeamsInSanctum());
+            if (round.holdSince != holdBefore) LogHold(holdBefore);
+            if (rs.changed) SendRound();
+            if (rs.sessionOver) {
+                sessionOver = true;
+                Log::Info("Round: session over at tick {}", tick);
+                Log::Info("{}", FightLineOf(stats));
+                if (Rules().endSession) endNow = true;
+            }
+        }
+    }
+
     void Server::Impl::StepRoundAndLives() {
+        if (Rules().castleEvent) return StepCastle();
         const uint32_t tick = Tick();
         for (const auto& [id, p] : PlayersBySlot()) {
             sim::FighterState& f = fighters[p->slot];

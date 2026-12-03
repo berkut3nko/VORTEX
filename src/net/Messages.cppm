@@ -49,7 +49,8 @@ export namespace vortex::net {
     /// 22: [world-2b2] (DespawnReason::Left 4: a body of a sim zone the client's player left; no tombstone).
     /// 23, 24: retired (separate builds of the changes in 25 used them before they were merged; never reuse).
     /// 25: the kill marker (the owner block's killSeq after hits, +1 B: kSnapshotOwnerBytes 64); [chr-4] (GoblinRecord
-    /// +3 B, 22 B: action, actionTicks, maxHealth; the chief's slam is an Impulse zone).
+    /// +3 B, 22 B: action, actionTicks, maxHealth; the chief's slam is an Impulse zone); [castle-6] (RoundPhase Muster 4,
+    /// RoundEnd Broken 6); [castle-7] (SiegeMark 31).
     inline constexpr uint16_t kProtocolVersion = 25;
 
     /// @brief First byte of every message. Wire format.
@@ -88,6 +89,7 @@ export namespace vortex::net {
         PartyUpdate = 28,   ///< server -> client, events channel: the own party (leader first; empty: none)
         // [chr-3] the goblins (docs/design/characters.md "Goblins"): taken on receipt, not by opSeq.
         GoblinStates = 29,  ///< server -> client, events channel: the goblins near the receiver
+        SiegeMark = 31,     ///< [castle-7] server -> defender, events channel: one mark of the siege compass (30 is kept for SpawnChoice)
     };
 
     /// @brief The rendezvous room code (rendezvous.md): 16 bytes that find the server's room and key the punch
@@ -367,6 +369,20 @@ export namespace vortex::net {
     };
     inline constexpr size_t kKillNoticeBytes = 9;
 
+    /// @brief [castle-7] One mark of the siege compass (castle-siege.md "Siege compass (defenders)"): its slot (0-31), what
+    /// (Clear removes the slot's mark), where (world x, z in quarter metres) and its flags.
+    struct SiegeMark {
+        uint8_t mark = 0;
+        sim::SiegeMarkKind kind = sim::SiegeMarkKind::Clear;
+        uint8_t place = 0;
+        uint8_t count = 0;
+        int16_t x = 0, z = 0;
+        uint8_t flags = 0;
+        static constexpr uint8_t kFresh = 1, kSticky = 2;
+        friend bool operator==(const SiegeMark&, const SiegeMark&) = default;
+    };
+    inline constexpr size_t kSiegeMarkBytes = 10;
+
     /// @brief [world-4] An invite (2 B): the other player's slot.
     struct PartyInvite {
         uint8_t slot = 0;
@@ -395,6 +411,7 @@ export namespace vortex::net {
     std::vector<uint8_t> Encode(const Roster& m);
     std::vector<uint8_t> Encode(const RoundUpdate& m);
     std::vector<uint8_t> Encode(const KillNotice& m);
+    std::vector<uint8_t> Encode(const SiegeMark& m);
     /// @brief Refuses more than kMaxRosterPlayers, a team over 2, duplicate slots.
     bool Decode(std::span<const uint8_t> bytes, Roster& out);
 
@@ -417,6 +434,7 @@ export namespace vortex::net {
     bool Decode(std::span<const uint8_t> bytes, RoundUpdate& out);
     /// @brief Refuses a cause of 0 or over 6, flags over 1, a killer that is the victim.
     bool Decode(std::span<const uint8_t> bytes, KillNotice& out);
+    bool Decode(std::span<const uint8_t> bytes, SiegeMark& out);
 
     // --- goblins ([chr-3], docs/design/characters.md "Goblins") ---------------------------------
 

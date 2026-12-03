@@ -35,6 +35,12 @@ export namespace vortex::net {
         /// credit per tick and its cap. A queued cast waits while the credit is spent. Terrain
         /// operations charge it; entity events (stage 6) do not (ServerStats::entityEventBytes).
         uint32_t eventBytesPerTick = 400;
+        /// The siege simulation's sides (castle-siege.md "The tool"): the team of each slot in a fight; a slot past the end,
+        /// or 0, takes sim::PickTeam's.
+        std::vector<sim::TeamId> slotTeams;
+        /// The siege simulation's spawn of each slot (world x, z; the feet on the ground under it), at the join and at every
+        /// respawn; a slot past the end takes its team's.
+        std::vector<glm::vec2> slotSpawns;
         uint32_t eventBurstBytes = 16384;
         /// The entity event budget (review of stage 6), apart from the cast queue's (casts never wait
         /// for it: entity events follow from Jolt, shred.md R5): credit per tick and its cap. Every

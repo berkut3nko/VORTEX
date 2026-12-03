@@ -202,16 +202,22 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   16 moving, 32 gone, attackSeq u8, hitSeq u8; server -> client, every 6th tick to each client within 64 m of a goblin).
   Protocol 22: [world-2b2] `scene::DespawnReason` 4 `Left` (open-world.md "Zones", bodies: the body is alive in a sim
   zone the client's player left; the client removes its copy without a tombstone and takes a later spawn of the NetId).
-  Protocols 23 and 24 are retired: separate builds of the next four changes used them before they were merged. Protocol
-  25 (fight.md "Wire"): the kill marker: the owner block's `killSeq u8` after `hits` (`kSnapshotOwnerBytes` 64).
+  Protocols 23 and 24 are retired: separate builds of the changes below used them before they were merged (never reuse
+  them). Protocol 25 (fight.md "Wire"): the kill marker: the owner block's `killSeq u8` after `hits`
+  (`kSnapshotOwnerBytes` 64).
   Protocol 25: [chr-4] the goblin record is 22 B: after hitSeq, action u8 (`sim::GoblinAction` 0 `None`, 1 `SlamWindup`,
   2 `Slam`, 3 `ChargeWindup`, 4 `Charge`; a value over 4 is refused), actionTicks u8 (ticks left in the phase, at most
   255), maxHealth u8. A chief's slam pushes players through an Impulse zone (`ZoneStart`, a y-cylinder) whose start tick
   is the slam's landing, sent when the wind-up starts.
+  Protocol 25: [castle-7] the siege compass (castle-siege.md "Siege compass (defenders)"; events channel, taken on
+  receipt; 30 is kept for [castle-6]'s `SpawnChoice`): 31 `SiegeMark` (mark u8 0-31, kind u8 = `sim::SiegeMarkKind` 0
+  `Clear`, 1 `Breach`, 2 `Spawn`, 3 `Ward`, 4 `Gate`, 5 `Plug`, 6 `Digging`, 7 `PointLost`, place u8, count u8, x i16 and
+  z i16 in world quarter metres, flags u8 = 1 fresh, 2 sticky: 10 B; server -> each defender, on a change).
 - **The fight** [wp-7] (fight.md "Wire"): `CastRejection` 4 `NoCharge`, 5 `Dead`; `sim::DamageCause` 1 `Blast`, 2
   `Fall`, 3 `Lava`, 4 `Void`, 5 `Crush` (reserved for [si-2]), 6 `Goblin` ([chr-3], protocol 21); `sim::GameMode` 0 `Sandbox`, 1 `Deathmatch`, 2
-  `Felling`, 3 `Siege` (protocol 16); `sim::RoundPhase` 0 `Warmup`, 1 `Countdown`, 2 `Live`, 3 `Ended`; `sim::RoundEnd` 0
-  `None`, 1 `Score`, 2 `Time`, 3 `Felled`, 4 `Forfeit`, 5 `Held` (protocol 16); `RoundUpdate::winner` 0 none, 1, 2, 255 draw; `RoundUpdate` 22 B
+  `Felling`, 3 `Siege` (protocol 16); `sim::RoundPhase` 0 `Warmup`, 1 `Countdown`, 2 `Live`, 3 `Ended`, 4 `Muster` ([castle-6],
+  protocol 25); `sim::RoundEnd` 0 `None`, 1 `Score`, 2 `Time`, 3 `Felled`, 4 `Forfeit`, 5 `Held` (protocol 16), 6 `Broken`
+  ([castle-6], protocol 25); `RoundUpdate::winner` 0 none, 1, 2, 255 draw; `RoundUpdate` 22 B
   since protocol 16 (+ `holdSince` u32, `holdTicks` u16 after `overtime`); owner-block fight flags 1 `kDead`, 2
   `kProtected`, 4 `kSpectator`; `RemotePlayer::fight` bit 7 dead; `KillNotice::kCredited` 1. `kSnapshotOwnerBytes`
   39, `kSnapshotPlayerBytes` 17, `Welcome` +7 B.

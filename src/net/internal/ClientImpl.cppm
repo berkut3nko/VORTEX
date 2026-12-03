@@ -226,6 +226,7 @@ namespace vortex::net {
         uint32_t goblinMessages = 0;
         RoundUpdate roundState;
         std::deque<KillNotice> kills;
+        std::array<SiegeMark, sim::kSiegeMarks> siegeMarks{};   ///< [castle-7] by slot; kind Clear: none
         bool lifeKnown = false;           ///< a lifeSeq was seen
         uint32_t lifeStartTick = 0;       ///< the snapshot tick of the current life (older snapshots are not compared)
         /// A new lifeSeq was seen at `lifeStartTick` and is taken by Reconcile, once a snapshot of the new life has its

@@ -234,6 +234,11 @@ namespace vortex::voxel {
         fireStages(ids.leaves, "foliage", 3, 2, ids.foliageK1, ids.foliageB1);
         ids.charredWood  = add("charred_wood", Srgb(28, 24, 22),      0.95f,  280.0f,  0.6f, 0.10f);
         ids.scorched     = add("scorched",     Srgb(58, 44, 34),      0.95f, 1500.0f,  0.8f, 0.12f);
+        // Hollowkeep's rock: basalt resists the basic blast as granite does; tuff digs fast.
+        ids.basalt       = add("basalt",       Srgb(62, 62, 68),      0.90f, 2900.0f,  7.5f, 0.10f);
+        ids.tuff         = add("tuff",         Srgb(190, 180, 146),   0.95f, 1400.0f,  1.5f, 0.12f);
+        ids.ashlarDark   = add("ashlar_dark",  Srgb(150, 142, 124),   0.85f, 2400.0f,  3.0f, 0.06f);
+        ids.ashlarWarm   = add("ashlar_warm",  Srgb(212, 190, 152),   0.85f, 2400.0f,  3.0f, 0.06f);
         // Blood for the figures of wounded goblins: wet (low roughness), dark red.
         ids.blood        = add("blood",        Srgb(138, 10, 14),     0.35f, 1050.0f,  0.2f, 0.10f);
 
@@ -312,6 +317,10 @@ namespace vortex::voxel {
         fireBonds(ids.leaves, ids.foliageK1, 3, ids.foliageB1, 2);
         strength(ids.charredWood, 80000 / 4, 30000 / 4, 30000 / 4);
         strength(ids.scorched, 50000, 8000, 2000);
+        strength(ids.basalt, 200000, 80000, 25000);
+        strength(ids.tuff, 20000, 5000, 1000);
+        strength(ids.ashlarDark, 100000, 40000, 15000);
+        strength(ids.ashlarWarm, 100000, 40000, 15000);
         for (const uint8_t soft : {ids.needles, ids.reed, ids.fern, ids.flowerYellow, ids.flowerViolet, ids.mushroom}) strength(soft, 10000, 5000, 5000);
         return ids;
     }

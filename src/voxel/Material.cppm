@@ -154,6 +154,12 @@ export namespace vortex::voxel {
         /// Fire (spread.md "New world-palette ids"): the first id of each run of consecutive stages (planks k1..k6 and
         /// b1..b6, wood k1..k8 and b1..b8, foliage k1..k3 and b1..b2), then the residues: charred wood and burnt ground cover.
         uint8_t planksK1 = 0, planksB1 = 0, woodK1 = 0, woodB1 = 0, foliageK1 = 0, foliageB1 = 0, charredWood = 0, scorched = 0;
+        /// Hollowkeep's rock (castle-siege.md "Materials"): basalt for the crags and the scarps (as hard as granite), tuff for
+        /// the mine band and the tunnel's plug (soft, and weak under load).
+        uint8_t basalt = 0, tuff = 0;
+        /// Hollowkeep's coursed masonry (fortress.md "Material and structural integrity matrix"): ashlar blocks of a darker and a
+        /// warmer tone, as strong as ashlar, so a face is not one flat colour.
+        uint8_t ashlarDark = 0, ashlarWarm = 0;
         /// Blood: the red of a wounded goblin's figure (characters.md "Goblins"). No terrain holds it.
         uint8_t blood = 0;
     };

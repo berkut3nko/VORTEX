@@ -212,6 +212,7 @@ export namespace vortex::sim {
         scene::MechanismDesc desc;
         int16_t initialPos = 0;
         int32_t link = -1;                    ///< A lever's target: an index into RegionTemplate::mechanisms.
+        int32_t barFor = -1;                  ///< A bar (a lever with no link): the door it bars (sim::DoorBar), an index.
     };
 
     /**

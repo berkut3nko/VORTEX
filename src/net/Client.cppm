@@ -366,6 +366,8 @@ export namespace vortex::net {
         const Roster& RosterOf() const;
         const RoundUpdate& RoundOf() const;
         std::vector<KillNotice> TakeKillNotices();
+        /// @brief [castle-7] The siege compass's marks the server sent this defender, by slot (kind Clear: an empty slot).
+        const std::array<SiegeMark, sim::kSiegeMarks>& SiegeMarks() const;
         /// @brief [world-4] Parties (open-world.md "Parties"): invite the player of `slot` (sent at once; the server
         /// checks the range and the size), answer the newest invite, the newest invite not yet answered (its
         /// inviter's slot; it counts from its arrival, PartyInviteArrivals), and the own party (the newest

@@ -87,11 +87,13 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
         RefusesTrailingAndMissing<net::RoundUpdate>(bytes);
         EXPECT_TRUE(DecodesWith<net::RoundUpdate>(bytes, 1, 3));    // siege
         EXPECT_FALSE(DecodesWith<net::RoundUpdate>(bytes, 1, 4));   // mode 4
-        EXPECT_FALSE(DecodesWith<net::RoundUpdate>(bytes, 2, 4));   // phase 4
+        EXPECT_TRUE(DecodesWith<net::RoundUpdate>(bytes, 2, 4));    // [castle-6] phase 4: Muster
+        EXPECT_FALSE(DecodesWith<net::RoundUpdate>(bytes, 2, 5));   // phase 5
         EXPECT_FALSE(DecodesWith<net::RoundUpdate>(bytes, 13, 3));  // winner 3
         EXPECT_TRUE(DecodesWith<net::RoundUpdate>(bytes, 13, 2));
         EXPECT_TRUE(DecodesWith<net::RoundUpdate>(bytes, 14, 5));   // siege: Held
-        EXPECT_FALSE(DecodesWith<net::RoundUpdate>(bytes, 14, 6));  // end 6
+        EXPECT_TRUE(DecodesWith<net::RoundUpdate>(bytes, 14, 6));   // [castle-6] end 6: Broken
+        EXPECT_FALSE(DecodesWith<net::RoundUpdate>(bytes, 14, 7));  // end 7
         EXPECT_FALSE(DecodesWith<net::RoundUpdate>(bytes, 15, 2));  // overtime 2
     }
     // Siege: the attackers' hold travels after the overtime byte.
@@ -148,7 +150,7 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
     }
     EXPECT_STREQ(net::ToString(net::CastRejection::NoCharge), "no charge");
     EXPECT_STREQ(net::ToString(net::CastRejection::Dead), "dead");
-    EXPECT_EQ(net::kProtocolVersion, 25);   // the kill marker and [chr-4]'s goblin record (22: DespawnReason::Left, 21: DamageCause::Goblin)
+    EXPECT_EQ(net::kProtocolVersion, 25);   // the kill marker, [chr-4]'s goblin record, [castle-6] and [castle-7] (22: DespawnReason::Left, 21: DamageCause::Goblin)
 }
 
 TEST(FightWire, SizesAreAsDesigned) {

@@ -50,6 +50,7 @@ namespace vortex::sim {
             case RoundPhase::Countdown: return "Countdown";
             case RoundPhase::Live: return "Live";
             case RoundPhase::Ended: return "Ended";
+            case RoundPhase::Muster: return "Muster";
         }
         return "?";
     }
@@ -62,6 +63,7 @@ namespace vortex::sim {
             case RoundEnd::Felled: return "felled";
             case RoundEnd::Forfeit: return "forfeit";
             case RoundEnd::Held: return "held";
+            case RoundEnd::Broken: return "broken";
         }
         return "?";
     }
@@ -288,6 +290,8 @@ namespace vortex::sim {
             }
             case RoundPhase::Ended:
                 if (tick >= round.phaseEndTick) step.sessionOver = true;
+                break;
+            case RoundPhase::Muster:   // the castle event's server rules move a muster on (sim::StepCastleEvent)
                 break;
         }
         step.changed = round.phase != before.phase || round.phaseEndTick != before.phaseEndTick || round.score != before.score ||

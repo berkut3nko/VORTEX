@@ -68,7 +68,8 @@ namespace {
         sim::RegionDesc region;
     };
 
-    /// The baked knoll and a hollowkeep region 96 m square round the keep (24 x 24 chunks of 4 m), -16..96 m.
+    /// The baked knoll and a hollowkeep region round the whole castle (castle-siege.md "Footprint"): the plan's frame from
+    /// (-14, -10) to (132, 78) m in chunks of 4 m, -16..96 m.
     const Castle& KnollCastle() {
         static const Castle c = [] {
             Castle out;
@@ -81,9 +82,9 @@ namespace {
             sim::RegionDesc& r = out.region;
             r.templateId = sim::RegionTemplateId::Hollowkeep;
             r.seed = 7;
-            const glm::ivec2 keep(int(std::floor(out.plan.keep.x / 4.0f)), int(std::floor(out.plan.keep.y / 4.0f)));
-            r.playMinChunk = keep - glm::ivec2(12);
-            r.playMaxChunk = keep + glm::ivec2(12);
+            const glm::vec3 a = voxel::FortFramePoint(out.plan, glm::vec3(-14.0f, 0.0f, -10.0f)), b = voxel::FortFramePoint(out.plan, glm::vec3(132.0f, 0.0f, 78.0f));
+            r.playMinChunk = glm::ivec2(int(std::floor(std::min(a.x, b.x) / 4.0f)), int(std::floor(std::min(a.z, b.z) / 4.0f)));
+            r.playMaxChunk = glm::ivec2(int(std::ceil(std::max(a.x, b.x) / 4.0f)), int(std::ceil(std::max(a.z, b.z) / 4.0f)));
             r.heightRange = {-16.0f, 96.0f};
             r.terrain.voxelSize = 0.125f;
             r.terrain.materials = land.materials;
@@ -93,12 +94,11 @@ namespace {
         return c;
     }
 
-    /// Defenders 14 m beside the keep (inside the bailey), attackers 6 m out past the bridge; a 2 s hold wins.
+    /// Defenders in the hall (D1), attackers at the road's end before the drawbridge; a 2 s hold wins.
     sim::FightRules SiegeRules(const Castle& c) {
         sim::FightRules f;
         f.mode = sim::GameMode::Siege;
-        const glm::vec2 out = c.plan.gatePoint + c.plan.axis * (c.plan.bridgeSpan + 8.0f);
-        f.teamSpawns = {c.plan.keep + c.plan.across * 14.0f, out};
+        f.teamSpawns = {glm::vec2(c.plan.defenderSpawn.x, c.plan.defenderSpawn.z), glm::vec2(c.plan.arrive.x, c.plan.arrive.z)};
         f.minPlayers = 2;
         f.countdownTicks = 1;
         f.endTicks = 60;
@@ -215,7 +215,7 @@ TEST(Siege, HollowkeepReplicatesItsPortcullisLeverAndPropsAndTheHoldWins) {
     ASSERT_TRUE(f.started);
     const sim::RegionTemplate& t = f.server.Template();
     ASSERT_TRUE(t.hasSanctum);
-    ASSERT_EQ(t.mechanisms.size(), 2u) << "the portcullis and the guardroom's lever";
+    ASSERT_EQ(t.mechanisms.size(), 14u) << "3 portcullises and their levers, 5 door leaves, 3 bars";
     EXPECT_GE(t.objects.size(), 4u) << "the props inside the play bounds";
     EXPECT_GE(t.lights.size(), 4u);
     // The sanctum is the keep's ground floor round the keep's middle.
@@ -257,4 +257,58 @@ TEST(Siege, HollowkeepReplicatesItsPortcullisLeverAndPropsAndTheHoldWins) {
     EXPECT_GE(f.server.TickNumber() - 1 - since + 1, 120u);
     ASSERT_TRUE(f.Until([&] { return defender.client->RoundOf().phase == sim::RoundPhase::Ended; }, 30));
     EXPECT_EQ(defender.client->RoundOf().end, sim::RoundEnd::Held);
+}
+
+// [castle-6] Hollowkeep's event (castle-siege.md "The event"): nobody defends at the start; a player alone in the hall
+// claims after 5 s (the team changes, the round goes to Muster on every client), and Muster turns Live once 45 s are over
+// with an attacker in the dome.
+TEST(CastleEventNet, AHallClaimMakesTheDefendersAndMusterTurnsLive) {
+    const Castle& c = KnollCastle();
+    net::ServerSettings s = SiegeSettings(c);
+    s.session.fight.castleEvent = true;
+    SiegeField f(s);
+    ASSERT_TRUE(f.started);
+    SiegeField::Bot& first = f.AddBot();
+    SiegeField::Bot& second = f.AddBot();
+    ASSERT_TRUE(f.Until([&] { return second.client->State() == net::ClientState::Playing && first.client->State() == net::ClientState::Playing; }, 1200));
+    EXPECT_EQ(f.server.RoundState().phase, sim::RoundPhase::Warmup) << "open: nobody defends yet";
+    EXPECT_EQ(f.server.Fighter(first.client->Slot()).team, sim::kSiegeAttackers);
+    ASSERT_TRUE(f.server.TeleportPlayer(first.client->Slot(), voxel::FortFramePoint(c.plan, {64.0f, 4.05f, 40.0f})));
+    ASSERT_TRUE(f.server.TeleportPlayer(second.client->Slot(), c.plan.camp + glm::vec3(0.0f, 0.1f, 0.0f)));
+    ASSERT_TRUE(f.Until([&] { return f.server.RoundState().phase == sim::RoundPhase::Muster; }, 600));
+    EXPECT_EQ(f.server.Fighter(first.client->Slot()).team, sim::kSiegeDefenders);
+    EXPECT_EQ(f.server.Fighter(second.client->Slot()).team, sim::kSiegeAttackers);
+    ASSERT_TRUE(f.Until([&] { return second.client->RoundOf().phase == sim::RoundPhase::Muster; }, 60)) << "Muster (4) is a wire value";
+    ASSERT_TRUE(f.Until([&] { return f.server.RoundState().phase == sim::RoundPhase::Live; }, 2900));
+}
+
+// [castle-7] The compass's message: 10 B, round-trips, refuses a slot past 31, a kind past 7, unknown flags and a byte
+// too few or too many.
+TEST(SiegeWire, ASiegeMarkRoundTripsAndRefusesBadValues) {
+    net::SiegeMark m;
+    m.mark = 31;
+    m.kind = sim::SiegeMarkKind::Breach;
+    m.place = 3;
+    m.count = 2;
+    m.x = -580;
+    m.z = 1200;
+    m.flags = net::SiegeMark::kFresh | net::SiegeMark::kSticky;
+    const std::vector<uint8_t> bytes = net::Encode(m);
+    ASSERT_EQ(bytes.size(), net::kSiegeMarkBytes);
+    net::SiegeMark back;
+    ASSERT_TRUE(net::Decode(bytes, back));
+    EXPECT_EQ(back, m);
+    const auto with = [&](size_t at, uint8_t value) {
+        std::vector<uint8_t> b = bytes;
+        b[at] = value;
+        net::SiegeMark out;
+        return net::Decode(b, out);
+    };
+    EXPECT_FALSE(with(1, 32));
+    EXPECT_FALSE(with(2, 8));
+    EXPECT_FALSE(with(9, 4));
+    std::vector<uint8_t> shorter(bytes.begin(), bytes.end() - 1), longer = bytes;
+    longer.push_back(0);
+    EXPECT_FALSE(net::Decode(shorter, back));
+    EXPECT_FALSE(net::Decode(longer, back));
 }

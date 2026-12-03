@@ -373,6 +373,9 @@ namespace vortex::voxel {
         case BenchCheck::Step: return "steps";
         case BenchCheck::Misaligned: return "misaligned";
         case BenchCheck::Reach: return "unreachable";
+        case BenchCheck::Sealed: return "unsealed";
+        case BenchCheck::Route: return "blocked routes";
+        case BenchCheck::Interior: return "slow defences";
         }
         return "?";
     }
@@ -596,15 +599,22 @@ namespace vortex::voxel {
         }
         out.boundsMin = glm::vec3(rmin) * vs;
         out.boundsMax = glm::vec3(rmax) * vs;
-        if (!plan.walkTargets.empty()) {
-            // The reach check's start and targets lie in the field too.
-            plan.walkTargets.push_back(plan.walkFrom);
-            for (const glm::vec3& p : plan.walkTargets) {
+        {
+            // The reach check's and the siege checks' points lie in the field too.
+            std::vector<glm::vec3> points = plan.walkTargets;
+            if (!points.empty() || !plan.defences.empty()) points.push_back(plan.walkFrom);
+            if (!plan.wards.empty()) points.push_back(plan.camp);
+            for (const glm::vec3& p : plan.wards) points.push_back(p);
+            for (const FortDefence& d : plan.defences) points.push_back(d.at);
+            for (const FortRoute& r : plan.routes) {
+                points.push_back(r.from);
+                points.push_back(r.to);
+            }
+            for (const glm::vec3& p : points) {
                 const glm::ivec3 v(int(std::floor(p.x * inv)), int(std::floor(p.y * inv)), int(std::floor(p.z * inv)));
                 rmin = glm::min(rmin, v - int(std::ceil(2.0f * inv)));
                 rmax = glm::max(rmax, v + int(std::ceil(2.0f * inv)));
             }
-            plan.walkTargets.pop_back();
         }
         const int pad = int(std::ceil(options.margin * inv));
         auto fieldPtr = std::make_shared<BenchField>();
@@ -661,10 +671,17 @@ namespace vortex::voxel {
                                 const float wx = (float(cx * kChunkSize + x) + 0.5f) * vs, wz = (float(cz * kChunkSize + z) + 0.5f) * vs;
                                 const float h = LandHeight(map, land, wx, wz) * inv;
                                 ground[x + z * kChunkSize] = h;
-                                const int gi = cx * kChunkSize + x - field.columnMin.x, gj = cz * kChunkSize + z - field.columnMin.y;
-                                field.ground[size_t(gj) * size_t(field.columnSize.x) + size_t(gi)] = h;
                             }
                         const glm::ivec3 c0(cx * kChunkSize, 0, cz * kChunkSize);
+                        // The field's ground is the ground after the terrain records (a crag, a ward's floor, the road).
+                        float shaped[kChunkSize * kChunkSize];
+                        std::copy(ground, ground + kChunkSize * kChunkSize, shaped);
+                        for (const FortRecord& r : plan.records) ShapeFortGround(r, vs, c0.x, c0.z, shaped);
+                        for (int z = 0; z < kChunkSize; ++z)
+                            for (int x = 0; x < kChunkSize; ++x) {
+                                const int gi = cx * kChunkSize + x - field.columnMin.x, gj = cz * kChunkSize + z - field.columnMin.y;
+                                field.ground[size_t(gj) * size_t(field.columnSize.x) + size_t(gi)] = shaped[x + z * kChunkSize];
+                            }
                         for (int cy = field.chunkMin.y; cy < field.chunkMax.y; ++cy) {
                             const glm::ivec3 coord(cx, cy, cz);
                             const int index = field.ChunkIndex(coord);
@@ -673,14 +690,21 @@ namespace vortex::voxel {
                             if (content.kind == ChunkKind::Uniform) std::memset(chunk->ids, content.uniformId, sizeof(chunk->ids));
                             const int y0 = cy * kChunkSize;
                             std::unique_ptr<uint16_t[]> owner;
+                            float before[kChunkSize * kChunkSize];
+                            std::copy(ground, ground + kChunkSize * kChunkSize, before);
                             for (size_t ri = 0; ri < plan.records.size(); ++ri) {
                                 const FortRecord& r = plan.records[ri];
                                 const glm::ivec3 lo = glm::max(r.min, glm::ivec3(c0.x, y0, c0.z));
                                 const glm::ivec3 hi = glm::min(r.max, glm::ivec3(c0.x, y0, c0.z) + kChunkSize);
-                                if (lo.x >= hi.x || lo.y >= hi.y || lo.z >= hi.z) continue;
+                                // Each record on the ground the terrain records before it left, as StampFort chains them.
+                                if (lo.x >= hi.x || lo.y >= hi.y || lo.z >= hi.z) {
+                                    ShapeFortGround(r, vs, c0.x, c0.z, before);
+                                    continue;
+                                }
                                 std::memset(scratch->ids, kUnwritten, sizeof(scratch->ids));
                                 one.records[0] = r;
-                                StampFort(one, land.materials, vs, coord, ground, *scratch);
+                                StampFort(one, land.materials, vs, coord, before, *scratch);
+                                ShapeFortGround(r, vs, c0.x, c0.z, before);
                                 if (!owner) {
                                     owner = std::make_unique<uint16_t[]>(size_t(kChunkVolume));
                                     std::memset(owner.get(), 0, sizeof(uint16_t) * size_t(kChunkVolume));
@@ -1328,12 +1352,9 @@ namespace vortex::voxel {
             std::vector<Stair> stairs;
             for (size_t i = 0; i < n; ++i) {
                 const FortRecord& r = plan.records[i];
-                if (r.shape == FortShape::Spiral) stairs.push_back({r.a, r.lo, r.hi, int(i)});
-                if (r.shape == FortShape::Block) {
-                    const glm::vec2 o = r.b, side(-o.y, o.x);
-                    const float k = r.block == FortBlock::Keep ? -(r.half - 4.1f) : 0.0f;
-                    stairs.push_back({r.a + o * k + side * k, r.lo, r.hi - 0.5f, int(i)});
-                }
+                const FortStair s = FortStairOf(r);
+                if (s.radius <= 0.0f) continue;
+                stairs.push_back({s.centre, s.foot, r.shape == FortShape::Block ? s.top - 0.5f : s.top, int(i)});
             }
             for (const Stair& st : stairs) {
                 constexpr int kSamples = 48;
@@ -1516,9 +1537,13 @@ namespace vortex::voxel {
 
         // 7. Reach: a walk from the plan's walkFrom over standing places (solid under, walkHead of air over), between
         // neighbouring columns at most walkStep up or down with the head room over the higher of the two, must come within
-        // 0.75 m and a step of every walk target (a room's floor).
-        if (!plan.walkTargets.empty()) {
-            const int head = int(std::ceil(options.walkHead * inv - kEps)), climb = int(std::floor(options.walkStep * inv + kEps));
+        // 0.75 m and a step of every walk target (a room's floor). The same walk runs the siege checks (castle-siege.md
+        // "Static checks first (the structure bench)"): from the camp with the plan's `closed` boxes solid it must reach no ward (sealed); from
+        // each route's start with its breaches air and its build steps solid it must reach the route's goal (route); from
+        // walkFrom each defence point must lie within 7 m/s x its seconds x 1.2 of walk (interior).
+        if (!plan.walkTargets.empty() || !plan.wards.empty() || !plan.routes.empty() || !plan.defences.empty()) {
+            const int head = int(std::ceil(options.walkHead * inv - kEps));
+            int climb = int(std::floor(options.walkStep * inv + kEps));
             const glm::ivec3 lo(field.chunkMin.x * kChunkSize, field.chunkMin.y * kChunkSize + 1, field.chunkMin.z * kChunkSize);
             const glm::ivec3 hi(field.chunkMax.x * kChunkSize, field.chunkMax.y * kChunkSize - head, field.chunkMax.z * kChunkSize);
             const glm::ivec3 dim = hi - lo;
@@ -1529,45 +1554,135 @@ namespace vortex::voxel {
             const auto inside = [&](const glm::ivec3& v) {
                 return v.x >= lo.x && v.y >= lo.y && v.z >= lo.z && v.x < hi.x && v.y < hi.y && v.z < hi.z;
             };
+            struct VoxelBox {
+                glm::ivec3 min, max;
+            };
+            std::vector<VoxelBox> air, fill;
+            const auto voxels = [&](const std::vector<FortBox>& boxes, std::vector<VoxelBox>& out) {
+                out.clear();
+                for (const FortBox& b : boxes)
+                    out.push_back({glm::ivec3(glm::floor(b.min * inv + 0.5f)), glm::ivec3(glm::floor(b.max * inv + 0.5f))});
+            };
+            const auto in = [](const std::vector<VoxelBox>& boxes, const glm::ivec3& v) {
+                for (const VoxelBox& b : boxes)
+                    if (glm::all(glm::greaterThanEqual(v, b.min)) && glm::all(glm::lessThan(v, b.max))) return true;
+                return false;
+            };
+            const auto blocked = [&](const glm::ivec3& v) { return in(fill, v) || (!in(air, v) && solid(v)); };
             const auto clear = [&](int x, int y0, int y1, int z) {
                 for (int y = y0; y <= y1; ++y)
-                    if (solid({x, y, z})) return false;
+                    if (blocked({x, y, z})) return false;
                 return true;
             };
-            const auto stand = [&](const glm::ivec3& v) { return inside(v) && solid({v.x, v.y - 1, v.z}) && clear(v.x, v.y, v.y + head - 1, v.z); };
-            std::vector<glm::ivec3> queue;
-            {
-                // The start: the standing place in walkFrom's column nearest its height, within 1 m.
-                const int x = V(plan.walkFrom.x), z = V(plan.walkFrom.z), y0 = V(plan.walkFrom.y), reach = int(std::ceil(1.0f * inv));
+            const auto rawStand = [&](const glm::ivec3& v) { return blocked({v.x, v.y - 1, v.z}) && clear(v.x, v.y, v.y + head - 1, v.z); };
+            // A column next to an override box is judged afresh; every other place's answer is kept in the top 2 bits of `seen`
+            // (1 stands, 2 does not) for every walk after the first.
+            const auto affected = [&](const glm::ivec3& v) {
+                for (const std::vector<VoxelBox>* boxes : {&air, &fill})
+                    for (const VoxelBox& b : *boxes)
+                        if (v.x >= b.min.x - 1 && v.x <= b.max.x && v.z >= b.min.z - 1 && v.z <= b.max.z) return true;
+                return false;
+            };
+            const bool cache = !plan.wards.empty() || !plan.routes.empty();   // only worth it with more than one walk
+            const auto stand = [&](const glm::ivec3& v) {
+                if (!inside(v)) return false;
+                if (!cache || affected(v)) return rawStand(v);
+                uint8_t& c = seen[index(v)];
+                if ((c >> 6) != 0) return (c >> 6) == 1;
+                const bool s = rawStand(v);
+                c = uint8_t((c & 63) | (s ? 0x40 : 0x80));
+                return s;
+            };
+            // The walk: every standing place it reaches with its steps from the start (empty when no start stands).
+            std::vector<std::pair<glm::ivec3, int32_t>> queue;
+            uint8_t generation = 0;   // (seen[i] & 63) == generation: reached by this walk (no clearing between walks)
+            const int near = int(std::ceil(0.75f * inv));
+            const auto nearTo = [&](const glm::ivec3& v, glm::vec3 t) {
+                return std::abs(v.x - V(t.x)) <= near && std::abs(v.z - V(t.z)) <= near && std::abs(v.y - V(t.y + 0.5f * vs)) <= climb;
+            };
+            // The walk from `from`; with a goal it stops once a place near the goal is reached.
+            const auto walk = [&](glm::vec3 from, const glm::vec3* goal) {
+                if (++generation == 64) {
+                    for (uint8_t& c : seen) c = uint8_t(c & 0xC0);
+                    generation = 1;
+                }
+                queue.clear();
+                const int x = V(from.x), z = V(from.z), y0 = V(from.y), reach = int(std::ceil(1.0f * inv));
                 for (int d = 0; d <= reach && queue.empty(); ++d)
                     for (const int y : {y0 - d, y0 + d})
-                        if (queue.empty() && stand({x, y, z})) queue.push_back({x, y, z});
-            }
-            for (const glm::ivec3& v : queue) seen[index(v)] = 1;
-            static constexpr int kDx[4] = {1, -1, 0, 0}, kDz[4] = {0, 0, 1, -1};
-            for (size_t q = 0; q < queue.size(); ++q) {
-                const glm::ivec3 v = queue[q];
-                for (int k = 0; k < 4; ++k)
-                    for (int dy = -climb; dy <= climb; ++dy) {
-                        const glm::ivec3 w(v.x + kDx[k], v.y + dy, v.z + kDz[k]);
-                        if (!inside(w) || seen[index(w)] || !stand(w)) continue;
-                        const int top = std::max(v.y, w.y) + head - 1;
-                        if (!clear(v.x, v.y, top, v.z) || !clear(w.x, w.y, top, w.z)) continue;
-                        seen[index(w)] = 1;
-                        queue.push_back(w);
-                    }
-            }
-            const int near = int(std::ceil(0.75f * inv));
-            for (const glm::vec3& t : plan.walkTargets) {
+                        if (queue.empty() && stand({x, y, z})) queue.push_back({{x, y, z}, 0});
+                for (const auto& [v, steps] : queue) seen[index(v)] = uint8_t((seen[index(v)] & 0xC0) | generation);
+                static constexpr int kDx[4] = {1, -1, 0, 0}, kDz[4] = {0, 0, 1, -1};
+                for (size_t q = 0; q < queue.size(); ++q) {
+                    const glm::ivec3 v = queue[q].first;
+                    const int32_t steps = queue[q].second;
+                    for (int k = 0; k < 4; ++k)
+                        for (int dy = -climb; dy <= climb; ++dy) {
+                            const glm::ivec3 w(v.x + kDx[k], v.y + dy, v.z + kDz[k]);
+                            if (!inside(w) || (seen[index(w)] & 63) == generation || !stand(w)) continue;
+                            const int top = std::max(v.y, w.y) + head - 1;
+                            if (!clear(v.x, v.y, top, v.z) || !clear(w.x, w.y, top, w.z)) continue;
+                            seen[index(w)] = uint8_t((seen[index(w)] & 0xC0) | generation);
+                            queue.push_back({w, steps + 1});
+                            if (goal && nearTo(w, *goal)) return;
+                        }
+                }
+            };
+            // The fewest steps to within 0.75 m and a step of `t`, or -1.
+            const auto steps = [&](glm::vec3 t) {
                 const int tx = V(t.x), tz = V(t.z), ty = V(t.y + 0.5f * vs);
-                bool reached = false;
-                for (const glm::ivec3& v : queue)
-                    if (std::abs(v.x - tx) <= near && std::abs(v.z - tz) <= near && std::abs(v.y - ty) <= climb) {
-                        reached = true;
-                        break;
-                    }
-                if (!reached) add(BenchCheck::Reach, queue.empty() ? "no start" : "room", t, 1, 0.0f, -1, -1);
+                int32_t best = -1;
+                for (const auto& [v, s] : queue)
+                    if (std::abs(v.x - tx) <= near && std::abs(v.z - tz) <= near && std::abs(v.y - ty) <= climb && (best < 0 || s < best)) best = s;
+                return best;
+            };
+            if (!plan.walkTargets.empty() || !plan.defences.empty()) {
+                walk(plan.walkFrom, nullptr);
+                const bool started = !queue.empty();
+                for (const glm::vec3& t : plan.walkTargets)
+                    if (steps(t) < 0) add(BenchCheck::Reach, started ? "room" : "no start", t, 1, 0.0f, -1, -1);
+                for (const FortDefence& d : plan.defences) {
+                    const int32_t s = steps(d.at);
+                    const float metres = float(s) * vs;
+                    if (s < 0 || metres > 7.0f * d.seconds * 1.2f) add(BenchCheck::Interior, d.name, d.at, 1, s < 0 ? -1.0f : metres, -1, -1);
+                }
             }
+            if (!plan.wards.empty()) {
+                voxels(plan.closed, fill);
+                // From the camp, then from the highest standing place over each outside point.
+                std::vector<std::pair<glm::vec3, const char*>> starts = {{plan.camp, "ward reached"}};
+                for (const glm::vec3& o : plan.outside) {
+                    const int x = V(o.x), z = V(o.z);
+                    for (int y = hi.y - 1; y >= lo.y; --y)
+                        if (stand({x, y, z})) {
+                            starts.push_back({glm::vec3(o.x, (float(y) + 0.5f) * vs, o.z), "ward reached from the land"});
+                            break;
+                        }
+                }
+                // An attacker jumps: the sealed walks climb a jump's height between columns, not a step's.
+                const int stepClimb = climb;
+                climb = int(std::floor(options.jumpStep * inv + kEps));
+                bool leaked = false;
+                for (const auto& [from, what] : starts) {
+                    if (leaked) break;
+                    walk(from, nullptr);
+                    for (const glm::vec3& wpt : plan.wards)
+                        if (steps(wpt) >= 0) {
+                            add(BenchCheck::Sealed, what, wpt, 1, 0.0f, -1, -1);
+                            leaked = true;
+                        }
+                }
+                climb = stepClimb;
+                fill.clear();
+            }
+            for (const FortRoute& r : plan.routes) {
+                voxels(r.open, air);
+                voxels(r.build, fill);
+                walk(r.from, &r.to);
+                if (steps(r.to) < 0) add(BenchCheck::Route, r.name, r.to, 1, 0.0f, -1, -1);
+            }
+            air.clear();
+            fill.clear();
         }
 
         for (const BenchDefect& d : out.defects) ++out.counts[size_t(d.check)];

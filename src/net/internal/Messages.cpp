@@ -982,6 +982,34 @@ namespace vortex::net {
     }
 
 
+    std::vector<uint8_t> Encode(const SiegeMark& m) {
+        ByteWriter w;
+        w.U8(static_cast<uint8_t>(MessageType::SiegeMark));
+        w.U8(m.mark);
+        w.U8(static_cast<uint8_t>(m.kind));
+        w.U8(m.place);
+        w.U8(m.count);
+        w.U16(static_cast<uint16_t>(m.x));
+        w.U16(static_cast<uint16_t>(m.z));
+        w.U8(m.flags);
+        return w.Take();
+    }
+
+    bool Decode(std::span<const uint8_t> bytes, SiegeMark& out) {
+        ByteReader in(bytes);
+        if (!Begin(in, MessageType::SiegeMark)) return false;
+        out.mark = in.U8();
+        const uint8_t kind = in.U8();
+        out.place = in.U8();
+        out.count = in.U8();
+        out.x = static_cast<int16_t>(in.U16());
+        out.z = static_cast<int16_t>(in.U16());
+        out.flags = in.U8();
+        if (in.Failed() || out.mark >= sim::kSiegeMarks || kind > sim::kMaxSiegeMarkKind || out.flags > 3) return false;
+        out.kind = static_cast<sim::SiegeMarkKind>(kind);
+        return End(in);
+    }
+
     // --- goblins ([chr-3]) ------------------------------------------------------------------------
 
     std::vector<uint8_t> Encode(const GoblinStates& m) {

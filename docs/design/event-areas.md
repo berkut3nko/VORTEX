@@ -4,12 +4,20 @@
 
 | | |
 |---|---|
-| Status | Designed, nothing built or measured for it |
+| Status | Designed, nothing built or measured for it; replaced for Hollowkeep's event by castle-siege.md (2026-12-02, see the note below) |
 | Decided | Owner, 2026-11-23 (castle event areas: local open world, synced castle-fight areas at fixed places, a join prompt at the border, re-entry delay, a lobby that is a place, free for all with parties and friendly fire on, a pluggable objective, reset after each event, a server-held profile, bots test-only). Us, 2026-11-24 (the owner may veto): decisions 1-24 below, the stage split and the wire values |
 | Next | [area-1] border and handoff, right after [wp-7] and before [wp-8] |
 | Open | "Open questions" 1-12, each with the recommended answer |
 | History | - |
 | Marks | code read at engine `9474e9c`, game `9729e09` ([wp-7] committed). "est." = an estimate, replaced by the number the stage measures |
+
+**Replaced for Hollowkeep (2026-12-02, the owner's request; castle-siege.md "The event", "Entry: walk in from the open
+world").** The castle event runs on the world server in an event zone round the castle, with no join prompt, no parked
+local world and no load: a player who crosses the event dome takes part. Of this design, castle-siege.md reuses the
+guard against outside casts (as the dome guard), the approach band and the leave under fire (decision 7); it does not
+use the join prompt and the parked world (decisions 1, 4-6 and "The handoff, step by step"), `Hello::entry`, the
+separate area server, or `[area-2]`'s rebuild of a whole `net::Server` for the reset (decision 8: the castle resets in
+place). The rest stands for other areas until a decision replaces it.
 
 The open world is local: one player (later a small co-op group) plays it on their own machine, offline, with no
 server. Castle fight areas are places on that map. At an area's border the game asks "Join the siege?"; on yes it

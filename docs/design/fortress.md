@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[fort-1]`-`[fort-5]` built: the land generator stamps Hollowkeep's skeleton, openings, interiors, the low route, roofs and crowns, the bailey's buildings, scaffolds and walkway, and the rooms' furniture from `voxel::PlanFort`; `sim::HollowkeepTemplate` adds the lights, the movable props and the guardroom's lever ("The skeleton as built", "Openings and interiors as built", "Roofs and crowns as built", "The bailey as built", "Rooms, lights and props as built"). |
+| Status | Replaced by [castle-siege.md](castle-siege.md) `[castle-1]` (2026-12-01): the planner now makes the v2 layout; the "as built" sections below describe the v1 layout and stay as its record. This document stays the reference of the wall anatomy, the towers, the roofs, the material matrix and the stamper. `[fort-1]`-`[fort-5]` built: the land generator stamps Hollowkeep's skeleton, openings, interiors, the low route, roofs and crowns, the bailey's buildings, scaffolds and walkway, and the rooms' furniture from `voxel::PlanFort`; `sim::HollowkeepTemplate` adds the lights, the movable props and the guardroom's lever ("The skeleton as built", "Openings and interiors as built", "Roofs and crowns as built", "The bailey as built", "Rooms, lights and props as built"). |
 | Decided | The owner, 2026-11-25: the brief in "The brief" (a detailed medieval fortress as a destructible siege and route-making playground); the answers in the castle draft's section 10 (no trapdoor mechanism, fire spread is in the demo, furniture, medieval construction scaffolding and interactable elements). Us (this design, 2026-11-25): "Decision" items 1-10. |
 | Next | The owner walks the stamped castle (owner check 29) and answers "Open questions". What stays open is listed in "Rooms, lights and props as built" (the crane, doors, fire). The castle is in sessions (fight.md "Siege"); the siege with friends is the game's owner check 33. |
 | Open | "Open questions (with the answer we recommend)". |
@@ -112,7 +112,7 @@ Rule: a run never ends as a flat cut. It ends in a tower, a gatehouse, a buttres
 | Back | Flank towers are open at the back above the wall walk (the draft: open-backed), closed below with a door to the bailey | - |
 | Crown | Parapet and merlons, machicolations on the 2 towers next to the gate, a conical or pyramidal roof on flank towers (see Roofs) | - |
 | String courses | At every floor | - |
-| Spiral stair | In one corner turret (keep) or in the shell's thickness (flank towers): a 16 v (2 m) shaft, a 2 x 2 v newel, steps 2 v rise, each 30 degrees on (12 per turn, 3 m per turn), each step a wedge 7 v long | 2 m shaft |
+| Spiral stair | In the keep's back corner and in the middle of each tower: a shaft of 1.25 m radius (keep 1.5 m, gate towers 1 m), a 0.2 m newel, steps 0.25 m rise, each 30 degrees on (12 per turn, 3 m per turn), each step 0.5 m thick | 2.5-3 m shaft |
 
 ### Openings
 
@@ -144,7 +144,7 @@ member below 2 v.
 
 | Building | Roof | Pitch | Shell (C5) | Cover |
 |---|---|---|---|---|
-| Flank tower | Conical over a round crown, pyramidal over a square or D crown | 2:1 | 3 v | slate |
+| Keep | A spire in the middle (clear of the stair's shaft), behind the parapet; 4 corner turret cones | 2.75:1 | 4 v | slate |
 | Keep | Hipped, behind the parapet; 4 corner turret cones | 1:1 | 2 v | slate |
 | Gatehouse | Gabled across the passage; a bell turret on the ridge | 1:1 | 2 v | tile |
 | Lean-tos | Mono-pitch from the curtain's inner face down to the front | 1:2 | 2 v | thatch (stables, granary), tile (forge, kitchen), shingles (workshop, barracks) |
@@ -370,10 +370,14 @@ generator in 2 ms; chunks within 64 m of the keep cost 70 us against 67 us witho
   doors of the towers and the keep's door cut through the batter, which is a skirt 3 m over the lower of the column's
   ground and the block's floor (so high ground beside a tower does not raise it to a walk).
 - **Floors:** planks 0.25 m thick on wood joists (0.25 m, every metre).
-- **Spiral stairs:** in the middle of every tower and in the keep's back corner, from the ground floor through the
-  roof: a 1 m shaft, a 0.2 m ashlar newel, steps of 0.25 m rise per 30 degrees (3 m a turn), each 0.5 m thick so the
+- **Spiral stairs** (`voxel::FortStairOf`): in the middle of every tower and in the keep's back corner against its 3 m
+  shell, from the ground floor through the roof: a shaft of 1.25 m radius (the keep 1.5 m; the gate towers 1 m, as their
+  room is 1.5 m), a 0.2 m ashlar newel, steps of 0.25 m rise per 30 degrees (3 m a turn), each 0.5 m thick so the
   steps overlap and carry each other; floors and the roof are open over the shaft (the sector test uses a literal
-  table of 12 directions, no libm). The gate towers' shell is 1 m, so their floors leave 1 m around the shaft.
+  table of 12 directions, no libm). The keep's stair is turned so that its step level with each floor faces the room;
+  a `FortShape::Spiral` turns its top step towards its record's `b`. No storey floor lies in the 2 m under a wall
+  walk's landing. The plan's reach targets hold each block's roof and the keep's floors beside the stair
+  (`Fort.EverySpiralStairClimbsToItsTopAndOpensOntoEachFloor`).
 - **Putlog holes:** 0.25 m square every 2 m, just under the curtain's walk (moved there by `[fort-3]`, where the
   hoardings' beams pass).
 - **The gate passage:** walls to 2.5 m and a barrel vault (`FortShape::Vault`) to 4.5 m, a straight groove where
@@ -404,8 +408,9 @@ their buildings (`[fort-4]`).
   run + 1) voxels (worldgen.md C5: 3 at 2 in 1, 2 at 1 in 1); under it rafters 0.25 m deep (12 radial ones in a cone,
   one every metre on a gable, and the ridge beam), tie beams at the eaves (2 crossing ones in a cone, one every 2 m on
   a gable), king posts. Flank towers: a slate cone of 2 in 1 over the battlements, its eaves 0.25 m out. Gate
-  towers: a slate cone over a machicolated crown. The keep: a slate pyramid of 1 in 1 (5.25 m from the middle, a
-  2.75 m walk inside the parapet), a slate cone on each corner turret, the great hall's brick chimney (1 x 1 m,
+  towers: a slate cone over a machicolated crown. The keep: a slate spire of 2.75 in 1 (2.25 m from the middle, so the
+  stair in its corner comes out onto the roof walk, a 5.75 m walk inside the parapet), a slate cone on each corner
+  turret, the great hall's brick chimney (1 x 1 m,
   1.25 m over the apex). The gatehouse: a tiled gable across the passage (1 in 1; a 1 m walk all round), stone gable
   ends, a bell turret on the ridge (4 posts that rise 0.5 m into the tiled pyramid's shell, a plank floor, an iron
   bell under the roof's king post).

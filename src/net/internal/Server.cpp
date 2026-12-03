@@ -254,6 +254,12 @@ namespace vortex::net {
             modified[c] = seq;
             recentChanged.emplace_back(seq, c);
             if (!zone->hashCache.empty()) zone->hashStale.insert(c);
+            // [castle-7] The compass hears each changed chunk (its box in world metres).
+            if (compass) {
+                const float side = static_cast<float>(voxel::kChunkSize) * zone->simulation->World().VoxelSize();
+                const glm::vec3 lo = glm::vec3(c) * side;
+                compass->OnOperation(lo, lo + glm::vec3(side), Tick());
+            }
         }
         constexpr size_t kRecentChanged = 64;
         if (recentChanged.size() > kRecentChanged)

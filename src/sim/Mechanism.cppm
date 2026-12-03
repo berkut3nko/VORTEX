@@ -109,6 +109,17 @@ export namespace vortex::sim {
     /// @brief What E meets (docs/design/mechanisms.md "One use key: E"). Not wire format.
     enum class UseTargetKind : uint8_t { None = 0, Mechanism = 1, Info = 2, Holdable = 3, Rope = 4, HeldByOther = 5 };
 
+    /// @brief A door's bar (castle-siege.md "Gates and doors"): a Lever-kind mechanism with no link beside the door's inner
+    /// face. While it is thrown (at its maxPos), ApplyUse refuses the door to an eye on the other side with Locked. Server
+    /// and offline state only: a bar sends nothing new (its pose travels as any lever's).
+    struct DoorBar {
+        scene::Entity bar = scene::kNoEntity;
+    };
+    /// @brief The bar's side of the pair: a lever with no link that moves itself only (ApplyUse answers None, not Broken).
+    struct BarLever {
+        scene::Entity door = scene::kNoEntity;
+    };
+
     struct UseTarget {
         scene::Entity entity = scene::kNoEntity;
         bool info = false;          ///< kind == Info: a non-usable mechanism (a portcullis), the prompt's info line

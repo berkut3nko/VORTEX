@@ -90,8 +90,13 @@ export namespace vortex::voxel {
     std::string BenchKindName(LandStructureKind kind);
 
     /// @brief The automatic checks, in report order.
-    enum class BenchCheck : uint8_t { Floating = 0, Seam = 1, Buried = 2, Unsupported = 3, Step = 4, Misaligned = 5, Reach = 6 };
-    inline constexpr int kBenchChecks = 7;
+    enum class BenchCheck : uint8_t {
+        Floating = 0, Seam = 1, Buried = 2, Unsupported = 3, Step = 4, Misaligned = 5, Reach = 6,
+        Sealed = 7,     ///< a plan's ward reached from its camp with every gate and door shut (castle-siege.md "Static checks first (the structure bench)")
+        Route = 8,      ///< an attacker route of the plan that does not open
+        Interior = 9,   ///< a defence point out of its time's reach from walkFrom
+    };
+    inline constexpr int kBenchChecks = 10;
 
     /// @brief The check's name in the report line ("floating", "seams", "buried", "unsupported", "steps", "misaligned",
     /// "unreachable").
@@ -114,7 +119,10 @@ export namespace vortex::voxel {
         float voxelSize = kDefaultVoxelSize;
         float stepHeight = 0.35f;            ///< the character's step (sim::PlayerTuning::stepHeight)
         float walkStep = 0.5f;               ///< the reach check: the most a walk climbs or drops between neighbouring columns
-        float walkHead = 2.0f;               ///< the reach check: the clear height a walk needs over its floor
+        /// the sealed check: the most a walk climbs between neighbouring columns (a player's jump, StepPlayer's 4.6 m/s:
+        /// about 1.08 m, less a margin)
+        float jumpStep = 1.0f;
+        float walkHead = 1.875f;             ///< the reach check: the clear height a walk needs over its floor (a 1.8 m player)
         float margin = 4.0f;                 ///< metres of terrain generated around the records' bounds
         /// The baked world map: needed for Site and World terrains; the fort on a preset takes its site's radii from it.
         std::shared_ptr<const LandMap> world;

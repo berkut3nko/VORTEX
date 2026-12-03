@@ -24,6 +24,20 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   +0.01 ms in the present pass (an estimate). `DamageVignette.*`, `HitMarker.*`, `Dispersion.*`, `Mumble.*`,
   `Fight.TheAttackersOwnerBlockCountsItsHitsAndItsKill`, `--feel-test`. Not checked by us: the look in a window and the
   sounds by ear (the hit, kill and hurt sounds, the mumble).
+- **Hollowkeep v2: the twin-crag site, the gate sequence, weak spots and hidden ways [castle-1]..[castle-3]: built, not
+  reviewed** (2026-12-01 and -02; [design/castle-siege.md](design/castle-siege.md) "The site as built", "The gate
+  sequence as built", "Weak spots and hidden ways as built"). The owner: a castle laid out as a maze of wards. `voxel::PlanFort` makes the v2 plan in a frame
+  turned to move the least ground: terrain records (`Crag`, `Road`) stamp the mound with its scarps, the wards'
+  floors, the Horn and the Anvil crags, the ditch, the camp and the ring road; the curtain, the barbican with its
+  spur wall, the core's walls, the walled ramp, the towers, G1, G2, G3's dog-leg and the keep on the Anvil stand on
+  them. G2 traps attackers between 2 portcullises under 5 murder holes; G3 has its own portcullis; each
+  portcullis has a lever; the rock stair and the Horn walkway (a set piece on 2 struts) are built. The filled-in gate, the repair patch, the drain, the shored bay
+  over tuff, the chute, the well, the undercroft and cistern and the secret tunnel with its tuff plug follow; the
+  structure bench gains 3 siege checks (unsealed, blocked routes, slow defences). Relief (the owner's rule of 2026-12-02): proud
+  courses, quoins and slit surrounds, coursed faces in 3 ashlar tones, corbels under the hoardings, proud timber frames
+  on the lean-tos and ivy on the north and east curtain ("Relief as built"). `basalt` and `tuff` are new materials; `kFortGoldenHash`, `MaterialTableHash` and `buildHash` change; no
+  protocol change. The sessions' play bounds and spawns follow the castle. Not run: `verify.sh full --ci`, the soak;
+  a windowed walk (owner check 29).
 - **The world mode, several sim zones, [world-2b2] (with [world-3]'s merge and split): built, not reviewed** (2026-12-02;
   [design/open-world.md](design/open-world.md) "Zones", "Merge and split"). Session key `zone_window` (server only):
   the server runs one `sim::Simulation` per group of players (`net::PlanZones`, complete linkage). The spawn's group
@@ -91,7 +105,7 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   Goblins chase at 3.8 m/s and hit 9 (the chief 15) every 0.7 s, spread round their target, follow walls, and a hurt
   goblin retreats once to cover and comes back. The chief winds up a slam (damage round it and an Impulse zone that the
   server sends at the wind-up's start) and a charge. Clients draw a flinch, 3 blood stages (the `blood` material, id
-  94, as separate part models) and both wind-ups. Protocol 25 (`GoblinRecord` 22 B). Not run: `verify.sh full --ci`,
+  98, as separate part models) and both wind-ups. Protocol 25 (`GoblinRecord` 22 B). Not run: `verify.sh full --ci`,
   the soak; the feel and the difficulty in a window (owner check 40).
 - **Metal builds and the spell bar: built, not reviewed** (2026-12-01; [design/magic.md](design/magic.md) "Metal builds
   (decided 2026-12-01)", "Input and HUD"). The owner: "improved metal element drawing for building walls, bridges, fill
@@ -567,9 +581,11 @@ In rough order:
   for play), [mag-6] presentation and tuning. None needs spread S4.
 - Hollowkeep v2 and its siege event ([design/castle-siege.md](design/castle-siege.md), designed 2026-12-01, the
   owner's request): [castle-1]..[castle-4] (the twin-crag site, the gate sequence, weak spots and the secret tunnel,
-  the siege simulation with gate G29) need no protocol change; [castle-5] interactions, [castle-6] the event (claim,
-  muster, tickets; one protocol bump), [castle-7] after [mech-2]'s session part, [mech-3] and [mech-5], [castle-8]
-  tuning with [area-2]. 31-39 d (e) for [castle-1]..[castle-6].
+  the siege simulation with gate G29) need no protocol change ([castle-4] built in part on 2026-12-02: the walk, the pilots and `--siege-sim` work; no route reaches the sanctum unopposed yet, so G29 waits; castle-siege.md "The siege simulation as built"); [castle-5] interactions (built in part on 2026-12-02: 5 door leaves, 3 bars with the Locked rule, 48 prop spots, tunnel torches), [castle-6] the event rules
+  on the fixed session (the hall claim, spawn points inside and round the castle, tickets; protocol 25; built in part on 2026-12-02),
+  [castle-7] the siege compass (protocol 25; built in part on 2026-12-02), [castle-8] the walk-in event on the world server after [world-2b2]
+  and [world-3] are merged, [castle-9] after [mech-2]'s session part, [mech-3] and [mech-5], [castle-10] tuning.
+  27-35 d (e) for [castle-4]..[castle-8].
 - [si-1] objects break under their own weight and [si-3] re-checks away from casts, after W1 (shred.md SI plan).
 - [mech-2]..[mech-4] ropes, siege kit, placement (mechanisms.md; the offline part of [mech-2] is built: load ropes,
   chains, cutting, release with E, drawing, the yard's gallows; its session part is not); [spread-S2]..[spread-S6] fire in a session (a
@@ -634,7 +650,7 @@ never been measured.
 
 ## State
 
-Tests: **1348** in ctest: 1340 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1364** in ctest: 1356 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

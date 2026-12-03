@@ -372,6 +372,86 @@ TEST(Bench, TheGoblinDungeonReachesEveryRoomUnderAPreset) {
     }
 }
 
+// The siege checks (castle-siege.md "Static checks first (the structure bench)"), each with a planted fault: a pen whose
+// door is shut keeps the camp out and an open door lets it in (sealed); a route through a wall opens only with its breach
+// (route); a defence point fires when its time is too short for the walk (interior).
+TEST(Bench, TheSiegeChecksFireOnAnOpenGateABlockedRouteAndAFarDefence) {
+    const uint8_t stone = Ids().stone;
+    const float top = G + 3.0f;
+    const auto pen = [&](bool door) {
+        auto plan = std::make_shared<FortPlan>();
+        plan->records.push_back(Box({M + 7.5f, G - 0.5f, M - 2}, {M + 8, top, M + 2}, stone));
+        plan->records.push_back(Box({M + 4.5f, G - 0.5f, M - 2}, {M + 7.5f, top, M - 1.5f}, stone));
+        plan->records.push_back(Box({M + 4.5f, G - 0.5f, M + 1.5f}, {M + 7.5f, top, M + 2}, stone));
+        plan->records.push_back(Box({M + 4, G - 0.5f, M - 2}, {M + 4.5f, top, M - 0.75f}, stone));
+        plan->records.push_back(Box({M + 4, G - 0.5f, M + 0.75f}, {M + 4.5f, top, M + 2}, stone));
+        if (!door) plan->records.push_back(Box({M + 4, G - 0.5f, M - 0.75f}, {M + 4.5f, top, M + 0.75f}, stone));
+        plan->keep = {M, M};
+        plan->camp = {M - 6, G, M};
+        plan->walkFrom = {M + 6, G, M};
+        return plan;
+    };
+    const auto run = [&](std::shared_ptr<FortPlan> plan) {
+        BenchStructure s;
+        s.custom = plan;
+        BenchOptions options;
+        options.threads = 2;
+        BenchResult r = RunStructureBench(s, BenchTerrain{}, options);
+        EXPECT_EQ(r.error, "");
+        return r;
+    };
+    // Sealed: the door shut by its gate's box, then left open.
+    {
+        auto plan = pen(true);
+        plan->wards = {{M + 6, G, M}};
+        plan->closed = {{{M + 4, G, M - 0.75f}, {M + 4.5f, G + 3, M + 0.75f}}};
+        const BenchResult shut = run(plan);
+        EXPECT_EQ(Count(shut, BenchCheck::Sealed), 0u) << Lines(shut);
+        plan->closed.clear();
+        const BenchResult open = run(plan);
+        EXPECT_TRUE(Has(open, BenchCheck::Sealed, "ward reached")) << Lines(open);
+    }
+    // Sealed from the land: the camp is walled in, so its walk reaches nothing, but the pen's back wall is gone; a point
+    // on the land behind the pen walks in (the castle's summit side, 2026-12-02), and without it the check passes.
+    {
+        auto plan = pen(true);
+        plan->records.erase(plan->records.begin());   // the back wall at M + 8
+        for (const float dz : {-3.0f, 3.0f}) plan->records.push_back(Box({M - 9, G - 0.5f, M + dz - 0.25f}, {M - 3, top, M + dz + 0.25f}, stone));
+        for (const float dx : {-9.0f, -3.0f}) plan->records.push_back(Box({M + dx - 0.25f, G - 0.5f, M - 3}, {M + dx + 0.25f, top, M + 3}, stone));
+        plan->wards = {{M + 6, G, M}};
+        plan->closed = {{{M + 4, G, M - 0.75f}, {M + 4.5f, G + 3, M + 0.75f}}};
+        const BenchResult camp = run(plan);
+        EXPECT_EQ(Count(camp, BenchCheck::Sealed), 0u) << Lines(camp);
+        plan->outside = {{M + 11, 0.0f, M}};
+        const BenchResult land = run(plan);
+        EXPECT_TRUE(Has(land, BenchCheck::Sealed, "ward reached from the land")) << Lines(land);
+    }
+    // Route: a pen with no door opens only through its breach.
+    {
+        auto plan = pen(false);
+        FortRoute r;
+        r.name = "breach";
+        r.from = {M - 6, G, M};
+        r.to = {M + 6, G, M};
+        plan->routes = {r};
+        const BenchResult blocked = run(plan);
+        EXPECT_TRUE(Has(blocked, BenchCheck::Route, "breach")) << Lines(blocked);
+        plan->routes[0].open = {{{M + 4, G, M - 0.75f}, {M + 4.5f, G + 3, M + 0.75f}}};
+        const BenchResult breached = run(plan);
+        EXPECT_EQ(Count(breached, BenchCheck::Route), 0u) << Lines(breached);
+    }
+    // Interior: from inside the pen out through its door to a point 12 m away: 3 s is enough, 0.5 s is not.
+    {
+        auto plan = pen(true);
+        plan->defences = {{"gate", {M - 6, G, M}, 3.0f}};
+        const BenchResult near = run(plan);
+        EXPECT_EQ(Count(near, BenchCheck::Interior), 0u) << Lines(near);
+        plan->defences[0].seconds = 0.5f;
+        const BenchResult far = run(plan);
+        EXPECT_TRUE(Has(far, BenchCheck::Interior, "gate")) << Lines(far);
+    }
+}
+
 // settlements.md "The village ring": the bench's arc has a road gate and a breach; the walk from inside reaches both and
 // the ground outside, with no defect.
 TEST(Bench, TheVillageRingIsWalkedThroughItsGateAndItsBreach) {

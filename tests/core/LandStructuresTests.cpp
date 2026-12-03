@@ -159,7 +159,8 @@ TEST(LandStructures, ChunksAreTheSameInAnyOrderAndOnAnyThread) {
 TEST(LandStructures, NoneMeetsHollowkeepItsApproachItsSiegeSpawnOrTheVillage) {
     const StructureWorld& w = StructureSetup();
     ASSERT_TRUE(w.fort.placed);
-    const int margin = int(std::ceil(4.0f / w.land.voxelSize));
+    // Every record's bounds keep 6 m clear (the plan's ring road, camp and ditch reach past the 30 m circle).
+    const int margin = int(std::ceil(6.0f / w.land.voxelSize));
     // The siege's attacking spawn is the template's arrival on the castle road past the bridge (sim::HollowkeepTemplate),
     // with its 6 m spawn area; the defenders spawn in the sanctum, inside the keep's records.
     const glm::vec2 arrive = w.fort.gatePoint + w.fort.axis * (w.fort.bridgeSpan + 2.0f);
@@ -173,6 +174,10 @@ TEST(LandStructures, NoneMeetsHollowkeepItsApproachItsSiegeSpawnOrTheVillage) {
             ASSERT_TRUE(apart) << LandStructureName(s.kind) << " at " << s.at.x << ", " << s.at.y;
         }
         EXPECT_GT(glm::length(s.at - arrive), s.radius + 6.0f) << LandStructureName(s.kind);
+        // The plan's approach: 100 m out from its outer gate and 50 m either side.
+        const glm::vec2 q = s.at - w.fort.gatePoint;
+        const float along = glm::dot(q, w.fort.axis), across = q.x * -w.fort.axis.y + q.y * w.fort.axis.x;
+        EXPECT_FALSE(along > -20.0f && along < 100.0f && std::abs(across) < 50.0f) << LandStructureName(s.kind) << " on the approach";
         EXPECT_GT(glm::length(s.at - glm::vec2(w.fort.keep)), s.radius + 30.0f) << LandStructureName(s.kind);
         if (s.group == LandStructureGroup::Wayside) EXPECT_GT(glm::length(s.at - village), 50.0f) << LandStructureName(s.kind);
     }

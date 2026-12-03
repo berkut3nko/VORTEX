@@ -794,6 +794,30 @@ TEST(Use, DoorOpensAwayFromTheUser) {
     EXPECT_EQ(use(oneBack, -1.5).targetPos, 1024) << "OneWay ignores the side";
 }
 
+// A barred door (castle-siege.md "Gates and doors"): while its bar is thrown, an eye on the far side from the bar gets
+// Locked and an eye on the bar's side opens it; with the bar drawn the far side opens it too.
+TEST(Use, ABarLocksItsDoorFromTheOuterSideOnly) {
+    YardField f;
+    ASSERT_TRUE(f.initialized);
+    const Entity door = MakeYardDoor(f, {0, kGroundVoxels, 0});
+    const Entity bar = MakeYardLever(f, {2, kGroundVoxels, 8});   // 1 m in on +z: the inner side
+    ASSERT_NE(door, kNoEntity);
+    ASSERT_NE(bar, kNoEntity);
+    f.simulation.Scene().Registry().emplace_or_replace<sim::DoorBar>(door, sim::DoorBar{bar});
+    f.simulation.Scene().Registry().emplace_or_replace<sim::BarLever>(bar, sim::BarLever{door});
+    const double vs = static_cast<double>(kVoxel);
+    const glm::dvec3 outer(0.5, kGroundVoxels * vs + 1.6, -1.5), inner(0.5, kGroundVoxels * vs + 1.6, 1.5);
+    const auto use = [&](Entity e, const glm::dvec3& eye, uint32_t tick) {
+        std::vector<sim::MechanismChange> changes;
+        return sim::ApplyUse(f.simulation, {e, false, 1.0f}, eye, tick, sim::kOfflineMechanismLead, changes);
+    };
+    EXPECT_EQ(use(bar, inner, 100), sim::UseResult::None) << "the bar is thrown";
+    EXPECT_EQ(use(door, outer, 300), sim::UseResult::Locked) << "barred from outside";
+    EXPECT_EQ(use(door, inner, 300), sim::UseResult::None) << "the inner side opens it";
+    EXPECT_EQ(use(bar, inner, 600), sim::UseResult::None) << "the bar is drawn";
+    EXPECT_EQ(use(door, outer, 900), sim::UseResult::None) << "no bar: the outer side uses it";
+}
+
 TEST(Use, LeverDrivesItsTargets) {
     YardField f;
     ASSERT_TRUE(f.initialized);

@@ -351,6 +351,7 @@ namespace vortex::net {
             fighters[slot].team = JoinTeam(slot);
             welcome.spawn = sim::TeamSpawnFeet(*zone->simulation, Rules(), region, fighters[slot].team, teamSpawnCount[fighters[slot].team - 1]++,
                                                glm::dvec3(tmpl.spawn));
+            if (const std::optional<glm::dvec3> own = SlotSpawn(slot)) welcome.spawn = *own;
             welcome.fight.mode = Rules().mode;
             welcome.fight.maxHealth = static_cast<uint8_t>(std::clamp<int>(Rules().maxHealth, 1, 255));
             welcome.fight.maxCharges = Rules().maxCharges;

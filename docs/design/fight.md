@@ -162,6 +162,13 @@ at tick T`, and `Fight: kills K, deaths D, damage events E, damage H hp, refused
 Hollowkeep (fortress.md) as a session: `template = hollowkeep` on `generator = land`, `mode = siege`
 (`engine/tools/server/sessions/hollowkeep.session`). Decided by us, 2026-11-27.
 
+**Replaced in part (2026-12-02, the owner's request; castle-siege.md "The event").** The event will run on the world
+server: players walk in across the event dome (no start spawn), the first side to hold the hall defends, defenders
+respawn at 4 points inside and attackers at 5 points round the castle, and a compass shows defenders where the siege
+happens. Of the rules below, these are replaced when `[castle-6]` lands: the two fixed teams (sides come from parties,
+the defenders from the hall claim), the team spawns at the join (nobody spawns at the start) and the respawns at the
+team spawn (the spawn points). The sanctum and the continuous hold stay.
+
 - **The template in a session.** `sim::BuildRegionTemplate` runs `sim::HollowkeepTemplate` on the region's baked map
   (the server's; the land generator stamps the castle's voxels on both sides). The server replicates the portcullis
   and the guardroom's lever as mechanisms (`EntityKind::Mechanism`, built whatever the `mechanisms` key says), the

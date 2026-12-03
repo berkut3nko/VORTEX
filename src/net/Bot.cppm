@@ -21,6 +21,7 @@ import :client;
 import :drill;
 import :entities;
 import :server;
+import :siege;
 
 export namespace vortex::net {
 
@@ -51,6 +52,10 @@ export namespace vortex::net {
         bool dungeonBack = false;         ///< [world-2b2] after the dungeon's rooms, back to the play bounds' middle
         bool dungeonPassive = false;      ///< [chr-4] with `dungeon`: walks the rooms and never fights (`vortex_server --dungeon-passive`)
         bool stand = false;               ///< no controls at all
+        /// The siege simulation (castle-siege.md "Bots"; `vortex_server --siege-sim`): follow this attacker route of the
+        /// region's castle (an index into MakeSiegeRoutes; -1 none), or hold this defence point (FortPlan::defences; -1 none).
+        int32_t siegeRoute = -1;
+        int32_t siegeDefence = -1;
         /// Injected fault: its generator makes this chunk differently (client.wrapGenerator, BreakChunks);
         /// it stands until that chunk was installed from the server's data, then plays.
         bool hasBrokenChunk = false;
@@ -104,6 +109,8 @@ export namespace vortex::net {
         sim::Simulation* GetSimulation() const { return m_Simulation.get(); }
         /// @brief Its pilot: nullptr before the Welcome.
         const BotPilot* Pilot() const { return m_Pilot.get(); }
+        /// @brief Its siege pilot (BotSettings::siegeRoute or siegeDefence): nullptr when it has none.
+        const SiegePilot* Siege() const { return m_Siege.get(); }
         const BotSettings& Settings() const { return m_Settings; }
         bool AttachFailed() const { return m_AttachFailed; }
         bool Loading() const { return m_Loading; }
@@ -156,6 +163,7 @@ export namespace vortex::net {
         std::unique_ptr<Client> m_Client;
         std::unique_ptr<sim::Simulation> m_Simulation;
         std::unique_ptr<BotPilot> m_Pilot;
+        std::unique_ptr<SiegePilot> m_Siege;
         bool m_AttachFailed = false;
         bool m_Loading = false;
         bool m_Repaired = false;
