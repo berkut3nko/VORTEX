@@ -161,6 +161,7 @@ export namespace vortex::voxel {
         glm::vec2 middle{0.0f};         ///< world metres of the structure's middle
         float groundAtMiddle = 0.0f;
         std::vector<BenchDefect> defects;
+        std::vector<std::pair<std::string, float>> walks;   ///< the walk in metres to each defence and along each route that arrives
         std::array<uint32_t, kBenchChecks> counts{};
         uint64_t chunks = 0, denseChunks = 0;
         double seconds = 0.0, generateSeconds = 0.0, checkSeconds = 0.0;

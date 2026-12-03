@@ -54,7 +54,7 @@ export namespace vortex::voxel {
 
     /// @brief Bumped whenever a table of the stamper changes (the lean-to kits, the glyph font): FortPlanHash mixes it in,
     /// because it hashes the records and not the tables.
-    inline constexpr uint32_t kFortStampRevision = 2;
+    inline constexpr uint32_t kFortStampRevision = 3;
 
     /// @brief Whether the glyph of `c` (A-Z, 0-9, the space, and the tally marks '|' (2 marks) and '!' (1 mark); any other
     /// is blank) covers its voxel (column, row), row 0 at the top.
@@ -66,7 +66,7 @@ export namespace vortex::voxel {
     inline constexpr float kFortRockFace = 1000.0f;
 
     /// @brief The kinds of LeanTo records (fortress.md "Lean-to buildings").
-    enum class FortBuilding : uint8_t { Stables = 0, Forge = 1, Barracks = 2, Kitchen = 3, Granary = 4, Workshop = 5 };
+    enum class FortBuilding : uint8_t { Stables = 0, Forge = 1, Barracks = 2, Kitchen = 3, Granary = 4, Workshop = 5, Armory = 6 };
 
     /// @brief The kinds of Roof records.
     enum class FortRoof : uint8_t {

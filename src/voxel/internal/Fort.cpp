@@ -1005,7 +1005,7 @@ namespace vortex::voxel {
                 FortBuilding kind;
             };
             for (const Span s : {Span{43.0f, 49.25f, FortBuilding::Forge}, Span{58.75f, 64.75f, FortBuilding::Stables},
-                                 Span{82.75f, 95.25f, FortBuilding::Barracks}}) {
+                                 Span{82.75f, 95.25f, FortBuilding::Armory}}) {
                 FortRecord r;
                 r.shape = FortShape::LeanTo;
                 r.building = s.kind;
@@ -1408,6 +1408,39 @@ namespace vortex::voxel {
             plan.walkTargets.push_back(P3(102.125f, 7.0f, 37.0f));   // cell 2, through its open gate
         }
         mark(FortPart::Interiors);
+        // The armory (castle-interiors.md "The armory"): the east lean-to keeps its kit (walls, roof, posts) with a hearth
+        // and one storey. Its forge corner in the west end has embers on the hearth, an anvil, a quench tub and a
+        // grindstone; spear racks on the back wall, 2 armour stands and 6 shields on the east wall.
+        {
+            fbox(83.5f, 2.375f, 84.0f, 2.75f, 0.75f, 0.875f, m.torch);   // the embers in front of the hood
+            fbox(85.375f, 2.375f, 85.625f, 2.625f, 0.0f, 0.5f, m.wood);  // the anvil on its block
+            fbox(85.25f, 2.375f, 85.75f, 2.625f, 0.5f, 0.75f, m.iron);
+            fbox(84.75f, 3.25f, 85.5f, 4.0f, 0.0f, 0.625f, m.wood);      // the quench tub
+            fbox(84.875f, 3.375f, 85.375f, 3.875f, 0.125f, 0.5f, m.water);
+            for (const float x : {83.0f, 83.875f}) fbox(x, 4.5f, x + 0.125f, 4.625f, 0.0f, 0.75f, m.wood);   // the grindstone's frame
+            fbox(83.125f, 4.5f, 83.875f, 4.625f, 0.125f, 0.875f, m.stone);
+            // The spear racks: 2 oak rails at 0.5 and 1.75, 3 spears, the rest empty iron pegs.
+            for (const float y : {0.5f, 1.75f}) fbox(87.5f, 1.5f, 93.5f, 1.625f, y, y + 0.125f, m.wood);
+            for (const float x : {87.5f, 93.375f}) fbox(x, 1.5f, x + 0.125f, 1.625f, 0.0f, 2.0f, m.wood);
+            for (const float x : {88.0f, 88.5f, 89.0f}) {
+                fbox(x, 1.625f, x + 0.125f, 1.75f, 0.0f, 2.5f, m.wood);
+                fbox(x, 1.625f, x + 0.125f, 1.75f, 2.5f, 2.75f, m.iron);
+            }
+            for (int k = 0; k < 7; ++k) fbox(90.0f + 0.5f * float(k), 1.625f, 90.125f + 0.5f * float(k), 1.75f, 1.75f, 1.875f, m.iron);
+            // 2 armour stands: an iron torso 0.5 x 0.75 m on an oak post.
+            for (const float x : {91.0f, 93.0f}) {
+                fbox(x - 0.125f, 3.875f, x + 0.125f, 4.125f, 0.0f, 1.0f, m.wood);
+                fbox(x - 0.25f, 3.875f, x + 0.25f, 4.125f, 1.0f, 1.75f, m.iron);
+            }
+            // 6 round shields of 0.5 m on the east wall's inner face, in 2 rows of 3.
+            for (const float y : {1.25f, 2.25f})
+                for (const float z : {2.0f, 3.0f, 4.0f}) {
+                    fbox(94.875f, z + 0.125f, 95.0f, z + 0.375f, y, y + 0.5f, m.oakIron);
+                    fbox(94.875f, z, 95.0f, z + 0.5f, y + 0.125f, y + 0.375f, m.oakIron);
+                }
+            plan.walkTargets.push_back(P3(89.0f, 0.0f, 4.0f));   // the armory
+        }
+        mark(FortPart::Interiors);
 
         // 12. Lights and props (fortress.md "Movable props"; castle-siege.md "Interactions"): torches on iron brackets in
         // the gate passages, braziers in the murder room, the hall's torches; crates, barrels, beams and planks where the
@@ -1449,6 +1482,7 @@ namespace vortex::voxel {
             plan.lights.push_back({P3(64.875f, 1.0f, 42.875f), kEmbers, 3.0f, 5.0f});   // the kitchen's hearth
             brazier(98.25f, 41.0f, 7.0f);                  // the jail's guard room
             torch(106.5f, 40.25f, {-1.0f, 0.0f}, 8.5f);    // the jail's corridor
+            plan.lights.push_back({P3(83.75f, 1.25f, 2.875f), kEmbers, 3.0f, 5.0f});   // the armory's forge
             torch(94.0f, 37.0f, {-1.0f, 0.0f}, 15.5f);    // the keep's door
             torch(58.0f, 40.0f, {-1.0f, 0.0f}, 6.5f);     // the core's west side, by the hall
             const auto prop = [&](FortProp kind, float x, float z, float floor, bool planX) {
@@ -1587,6 +1621,7 @@ namespace vortex::voxel {
             room("sanctum", {97.0f, 12.0f, 35.0f}, {107.0f, 17.0f, 45.0f}, {98.0f, 14.75f, 44.0f}, {104.5f, 12.5f, 36.5f});
             room("kitchen", {58.75f, 0.5f, 36.75f}, {69.25f, 3.0f, 43.25f}, {63.5f, 2.375f, 37.375f}, {65.5f, 1.0f, 43.0f});
             room("jail", {97.5f, 7.0f, 35.5f}, {106.5f, 9.5f, 41.75f}, {106.0f, 8.75f, 40.5f}, {99.0f, 7.75f, 37.0f});
+            room("armory", {83.0f, 0.0f, 1.5f}, {95.0f, 4.75f, 5.5f}, {94.25f, 2.5f, 5.0f}, {85.0f, 1.0f, 2.5f});
             // The readable notes (castle-interiors.md "Readable notes") whose room exists.
             const auto readable = [&](const char* id, const char* in, glm::vec3 at) {
                 if (FindFortRoom(plan, in) != nullptr) plan.readables.push_back({id, P3(at.x, at.y, at.z)});
@@ -2081,8 +2116,8 @@ namespace vortex::voxel {
                 const glm::vec2 d = (r.b - r.a) / len, in = r.out;
                 const float depth = r.half;
                 const bool granary = r.building == FortBuilding::Granary;
-                const bool hearth = r.building == FortBuilding::Forge || r.building == FortBuilding::Kitchen;
-                const bool earth = r.building == FortBuilding::Stables || hearth;
+                const bool hearth = r.building == FortBuilding::Forge || r.building == FortBuilding::Kitchen || r.building == FortBuilding::Armory;
+                const bool earth = r.building == FortBuilding::Stables || r.building == FortBuilding::Forge || r.building == FortBuilding::Kitchen;
                 const float floorTop = r.lo + (granary ? 0.75f : 0.0f);
                 const int storeys = int(r.height);
                 const float shell = 2.0f * vs;   // 1 in 2: worldgen.md C5

@@ -1130,3 +1130,25 @@ TEST(Fort, TheJailStaysInsideTheBasalt) {
     EXPECT_EQ(widest, 1);
     for (float x = 101.75f + 0.5f * vs; x < 102.5f; x += vs) EXPECT_EQ(voxels.Plan(x, 8.0f, 39.0625f), 0) << "cell 2's gate at " << x;
 }
+
+TEST(Fort, TheArmoryKeepsTheLeanTosShell) {
+    // castle-interiors.md "The armory": the east lean-to keeps its walls, roof and posts and becomes 1 storey with a hearth
+    // and its flue in the west end; a plank floor, the anvil, the quench tub and the shields stand in it; its door is clear.
+    const FortWorld& w = FortSetup();
+    const WorldMaterials& m = w.land.materials;
+    CachedVoxels voxels{w, {}};
+    int armories = 0;
+    for (const FortRecord& r : w.plan.records) armories += r.shape == FortShape::LeanTo && r.building == FortBuilding::Armory ? 1 : 0;
+    EXPECT_EQ(armories, 1);
+    EXPECT_EQ(voxels.Plan(84.375f, 0.375f, 2.625f), m.brick) << "the hearth";
+    EXPECT_EQ(voxels.Plan(83.5f, 2.0f, 1.75f), m.brick) << "the hood";
+    EXPECT_EQ(voxels.Plan(83.75f, 2.0f, 2.0f), 0) << "the flue";
+    EXPECT_EQ(voxels.Plan(89.0f, -0.125f, 3.5f), m.planks) << "a plank floor";
+    EXPECT_EQ(voxels.Plan(89.0f, 3.125f, 3.5f), 0) << "no upper floor";
+    EXPECT_EQ(voxels.Plan(89.0f, 1.0f, 3.5f), 0) << "inside";
+    EXPECT_EQ(voxels.Plan(85.5f, 0.625f, 2.5f), m.iron) << "the anvil";
+    EXPECT_EQ(voxels.Plan(85.125f, 0.375f, 3.625f), m.water) << "the quench tub";
+    EXPECT_EQ(voxels.Plan(94.9375f, 1.5f, 2.25f), m.oakIron) << "a shield";
+    EXPECT_EQ(voxels.Plan(95.125f, 1.5f, 2.25f), m.wattleDaub) << "the east wall behind it";
+    EXPECT_EQ(voxels.Plan(89.75f, 1.0f, 5.625f), 0) << "the door";
+}

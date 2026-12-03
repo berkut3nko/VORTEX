@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[room-1]`-`[room-10]` designed (2026-12-03). `[room-1]`-`[room-6]` built, not reviewed (2026-12-03). |
+| Status | `[room-1]`-`[room-10]` designed (2026-12-03). `[room-1]`-`[room-7]` built, not reviewed (2026-12-03). |
 | Decided | The owner, 2026-12-03: "continue improving the castle: add more story, a jail, a kitchen, a market, the king's hall, a mage tower, an armory, living rooms". |
 | Next | `[room-1]`-`[room-4]` before Saturday 2026-12-05; `[room-5]`-`[room-10]` after it. The order is in "Stages". |
 | Open | None. Questions 1-14 are settled with the recommended answers (2026-12-03, "Open questions (with the answer we recommend)"). |
@@ -630,7 +630,7 @@ block, no new mechanism, no light count change):
 |---|---|---|---|---|---|
 | `[room-5]` (built 2026-12-03, not reviewed) | The kitchen: the cut, the spiral, the door and bar, the hearth under the fireplace, the oven, the larder, the well passage and grate, the slop drain (weak spot R6b); the caps test to 28 lights | `Fort.TheKitchenMeetsTheHallOnlyAtItsDoor`, `Fort.TheWellGrateIsNoWay`; the weak spot test of castle-siege.md "Weak spots" for R6b (its part releases within limits); the caps test at 19 mechanisms when `[room-8]` lands, 16 now | kitchen, larder, well window; route R6b added to the bench routes | `room:kitchen` | 1.5 days |
 | `[room-6]` (built 2026-12-03, not reviewed) | The jail: the cut, the guard room, the corridor, the bars, the 4 cells, Wick's marks and niche; Wick placed | `Fort.TheJailStaysInsideTheBasalt` (no jail record within 1 m of the crag's face; the bench's `sealed` check too) | guard room, corridor end | `room:jail` | 1 day |
-| `[room-7]` | The armory: `FortBuilding::Armory`, the forge corner, racks, stands, shields | `Fort.TheArmoryKeepsTheLeanTosShell` | armory | `room:armory` | 0.5 day |
+| `[room-7]` (built 2026-12-03, not reviewed) | The armory: `FortBuilding::Armory`, the forge corner, racks, stands, shields | `Fort.TheArmoryKeepsTheLeanTosShell` | armory | `room:armory` | 0.5 day |
 | `[room-8]` | The mage tower: `FortBlock::MageTower`, the octagon, the spiral, 3 doors, the bridge, the 4 storeys, the cupola, the ring; Lessa placed | `Fort.TheMageTowerKeepsTheShoredBayLaneClear`; the bench's `steps` check on its spiral; a G29 run: the D1-to-D3 defender route and every attacker route within 5 % of the times before | 5 targets | `room:tower-study`, `room:tower-deck` | 2-3 days |
 | `[room-9]` | The living rooms: the sanctum's boxes, the guard hall, floor 23, the solar, the chapel, the servants' loft | `Hollowkeep.TheSanctumFloorStaysClear`, `Fort.D2KeepsItsClearCircle` | 4 targets | `room:bedchamber`, `room:solar`, `room:chapel`, `room:sanctum` | 1.5 days |
 | `[room-10]` | Measure and tune: the `store a/b` peak, the light pass, the plan time, the chunk cost, the G29 matrix before and after; the owner walks every room (docs/owner-checks.md, a new item) | none new | the Hollowkeep row at 0 | every `room:` camera | 1 day |
@@ -704,6 +704,18 @@ Each stage also updates this document's "Stages" state, ROADMAP "Now" and the te
 - Measured after `[room-6]` (2026-12-03): 919 records planned in 61 ms; 140 us a chunk round the castle's middle (72
   us without it). The store holds 6 594 slots at `room:jail`, 6 466 at `room:kitchen`, 6 793 at the tunnel's mouth,
   6 677 by the camp and 6 173 over the outer ward. The bench's fort run takes 5.2 s with 0 defects.
+- `[room-7]` (2026-12-03): the barracks lean-to is `FortBuilding::Armory` (6). Its kit is the lean-to's (walls, roof,
+  posts) with 1 storey (no upper floor, no stair) and the hearth of the forge and the kitchen (a brick hearth with a
+  hood and a flue at t = 1 m); its floor stays planks. `kFortStampRevision` is 3, so the land structure goldens change
+  again. The fit-out: embers in front of the hood, an anvil on a block at (85.5, 2.5), a quench tub of water, a
+  grindstone (a square stone between 2 oak posts), 2 rails at 0.5 and 1.75 on 2 uprights along the back wall with 3
+  spears and 7 empty pegs, 2 armour stands at (91, 4) and (93, 4), and 6 shields in 2 rows on the east wall. The
+  forge light (embers, radius 5 m) at (83.75, 1.25, 2.875) makes 18. `armory_tally` stands at (88, 0, 4.5); the
+  reach target is (89, 0, 4).
+- Measured after `[room-7]` (2026-12-03): 960 records planned in 59 ms; 140 us a chunk round the castle's middle (72
+  us without it). The store holds 6 406 slots at `room:armory`, 6 793 at the tunnel's mouth, 6 677 by the camp and
+  6 173 over the outer ward. The bench's fort run takes 6.3 s with 0 defects (the machine was busy with another
+  build).
 
 ## Rejected alternatives
 
