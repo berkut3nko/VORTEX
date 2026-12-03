@@ -1441,6 +1441,132 @@ namespace vortex::voxel {
             plan.walkTargets.push_back(P3(89.0f, 0.0f, 4.0f));   // the armory
         }
         mark(FortPart::Interiors);
+        // The living rooms (castle-interiors.md "The living rooms"): the keep's floors (the sanctum at 12, the guard hall at
+        // 17.25, the king's and the queen's chambers at 23.25, the solar at 29.25; its spiral at (105.5, 43.5)), the
+        // chapel and the servants' loft over the hall. The sanctum keeps its floor clear south of z 36.25, the guard hall
+        // 1.5 m round D2, and no piece stands in the keep's stair shaft.
+        {
+            // The sanctum: 3 open strongboxes along the north wall, their lids raised against it.
+            for (const float x : {98.5f, 100.625f, 102.75f}) {
+                fbox(x, 35.25f, x + 0.75f, 36.0f, 12.0f, 12.75f, m.oakIron);
+                fbox(x + 0.125f, 35.375f, x + 0.625f, 35.875f, 12.125f, 12.75f, 0);
+                fbox(x, 35.0f, x + 0.75f, 35.25f, 12.75f, 13.5f, m.oakIron);
+            }
+            // The guard hall: a spear rack on the west wall (2 rails, 4 spears), a table with 2 benches.
+            for (const float y : {17.75f, 18.75f}) fbox(97.0f, 36.0f, 97.125f, 39.25f, y, y + 0.125f, m.wood);
+            for (const float z : {36.5f, 37.25f, 38.0f, 38.75f}) {
+                fbox(97.125f, z, 97.25f, z + 0.125f, 17.25f, 19.5f, m.wood);
+                fbox(97.125f, z, 97.25f, z + 0.125f, 19.5f, 19.75f, m.iron);
+            }
+            fbox(102.25f, 37.625f, 103.75f, 38.375f, 18.0f, 18.125f, m.planks);
+            for (const float x : {102.25f, 103.625f})
+                for (const float z : {37.625f, 38.25f}) fbox(x, z, x + 0.125f, z + 0.125f, 17.25f, 18.0f, m.wood);
+            for (const float z : {36.875f, 38.75f}) {
+                fbox(102.25f, z, 103.75f, z + 0.375f, 17.625f, 17.75f, m.wood);
+                for (const float x : {102.25f, 103.625f}) fbox(x, z + 0.125f, x + 0.125f, z + 0.25f, 17.25f, 17.625f, m.wood);
+            }
+            // Floor 23: a plank partition at x 102 with a door 1 m wide and 2.25 m high.
+            fbox(102.0f, 34.0f, 102.25f, 46.0f, 23.25f, 29.0f, m.planks);
+            fbox(102.0f, 38.5f, 102.25f, 39.5f, 23.25f, 25.5f, 0);
+            {
+                FortOpening door;
+                door.at = P(102.125f, 39.0f);
+                door.across = Dir(0.0f, 1.0f);
+                door.half = 0.5f;
+                door.depth = 0.125f;
+                door.sill = Y(23.25f);
+                door.head = Y(25.5f);
+                door.record = int(plan.records.size()) - 1;
+                plan.openings.push_back(door);
+            }
+            // A 4-post bed against the north wall: a frame, a straw mattress, 4 posts, a canopy and curtains of cloth.
+            const auto bed = [&](float x0, float x1, float z0, float z1, float floor, uint8_t cloth) {
+                fbox(x0, z0, x1, z1, floor, floor + 0.375f, m.wood);
+                fbox(x0 + 0.125f, z0 + 0.125f, x1 - 0.125f, z1 - 0.125f, floor + 0.375f, floor + 0.5f, m.thatch);
+                for (const float x : {x0, x1 - 0.125f})
+                    for (const float z : {z0, z1 - 0.125f}) fbox(x, z, x + 0.125f, z + 0.125f, floor, floor + 2.0f, m.wood);
+                fbox(x0, z0, x1, z1, floor + 2.0f, floor + 2.125f, cloth);
+                fbox(x0 + 0.125f, z1 - 0.125f, x1 - 0.125f, z1, floor + 1.25f, floor + 2.0f, cloth);
+            };
+            // A chest: an oak box 0.5 m high with an iron band.
+            const auto chest = [&](float x0, float z0, float x1, float z1, float floor) {
+                fbox(x0, z0, x1, z1, floor, floor + 0.5f, m.wood);
+                fbox(x0, z0, x1, z1, floor + 0.375f, floor + 0.5f, m.oakIron);
+            };
+            // The king's bedchamber: the bed with crimson curtains, 2 chests at its foot, the desk with the letter and a stool,
+            // the wardrobe, the empty crown stand (beat 7).
+            bed(96.5f, 98.75f, 34.0f, 36.25f, 23.25f, m.clothCrimson);
+            chest(96.75f, 36.5f, 97.5f, 37.0f, 23.25f);
+            chest(97.875f, 36.5f, 98.625f, 37.0f, 23.25f);
+            fbox(99.875f, 34.0f, 101.125f, 34.75f, 23.875f, 24.0f, m.planks);
+            for (const float x : {99.875f, 101.0f}) fbox(x, 34.0f, x + 0.125f, 34.75f, 23.25f, 23.875f, m.wood);
+            fbox(100.3125f, 35.0625f, 100.6875f, 35.4375f, 23.25f, 23.75f, m.wood);
+            fbox(96.0f, 40.0f, 96.75f, 41.75f, 23.25f, 25.25f, m.wood);
+            fbox(96.75f, 40.875f, 96.875f, 41.0f, 24.25f, 24.375f, m.iron);
+            fbox(100.375f, 44.375f, 100.625f, 44.625f, 23.25f, 24.25f, m.wood);
+            fbox(100.25f, 44.25f, 100.75f, 44.75f, 24.25f, 24.375f, m.clothCrimson);
+            // The queen's chamber: the bed with indigo curtains, a cradle, a chest.
+            bed(105.5f, 107.75f, 34.0f, 36.25f, 23.25f, m.clothIndigo);
+            fbox(103.625f, 35.25f, 104.375f, 35.75f, 23.25f, 23.625f, m.wood);
+            fbox(103.75f, 35.375f, 104.25f, 35.625f, 23.375f, 23.625f, m.thatch);
+            chest(106.0f, 36.5f, 107.25f, 37.0f, 23.25f);
+            // The solar: a long table along z with 6 chairs, a loom by the west window, the tapestry on the north wall.
+            fbox(102.75f, 37.5f, 103.75f, 42.0f, 30.0f, 30.125f, m.planks);
+            for (const float x : {102.75f, 103.625f})
+                for (const float z : {37.5f, 41.875f}) fbox(x, z, x + 0.125f, z + 0.125f, 29.25f, 30.0f, m.wood);
+            for (const float z : {38.0f, 39.5f, 41.0f})
+                for (const float x : {102.125f, 104.0f}) {
+                    fbox(x, z, x + 0.375f, z + 0.375f, 29.25f, 29.75f, m.wood);
+                    const float back = x < 103.0f ? x : x + 0.25f;   // the back away from the table
+                    fbox(back, z, back + 0.125f, z + 0.375f, 29.75f, 30.5f, m.wood);
+                }
+            for (const float z : {36.75f, 38.25f}) fbox(97.0f, z, 97.125f, z + 0.125f, 29.25f, 31.0f, m.wood);
+            for (const float y : {29.75f, 30.875f}) fbox(97.0f, 36.75f, 97.125f, 38.375f, y, y + 0.125f, m.wood);
+            fbox(97.0f, 36.875f, 97.125f, 38.25f, 29.875f, 30.875f, m.clothOchre);
+            fbox(97.5f, 37.0f, 97.875f, 38.125f, 29.25f, 29.625f, m.wood);
+            fbox(100.5f, 34.0f, 103.5f, 34.125f, 30.0f, 32.0f, m.clothIndigo);
+            fbox(100.375f, 34.0f, 103.625f, 34.125f, 32.0f, 32.125f, m.wood);
+            // The chapel: an ashlar altar under the east window with a crimson cloth and 2 candles, the window glazed,
+            // 2 benches by the aisle, and the queen's slab in the floor with "ELSA" carved flush (beat 9).
+            fbox(78.5f, 39.75f, 79.25f, 41.25f, 4.0f, 5.0f, m.ashlar);
+            fbox(78.5f, 40.0f, 79.25f, 41.0f, 5.0f, 5.125f, m.clothCrimson);
+            fbox(78.375f, 40.0f, 78.5f, 41.0f, 4.5f, 5.125f, m.clothCrimson);
+            for (const float z : {39.875f, 41.0f}) fbox(78.875f, z, 79.0f, z + 0.125f, 5.0f, 5.125f, m.torch);
+            fbox(79.5f, 40.125f, 79.625f, 40.875f, 5.5f, 7.75f, m.glass);
+            for (const float z : {38.75f, 41.875f}) {
+                fbox(75.5f, z, 77.0f, z + 0.375f, 4.375f, 4.5f, m.wood);
+                for (const float x : {75.5f, 76.875f}) fbox(x, z + 0.125f, x + 0.125f, z + 0.25f, 4.0f, 4.375f, m.wood);
+            }
+            fbox(75.875f, 40.125f, 78.0f, 41.0f, 3.75f, 4.0f, m.ashlar);
+            {
+                FortRecord r;
+                r.shape = FortShape::Carve;
+                r.id = m.ashlarDark;
+                r.a = glm::round(P(76.0f, 40.25f) / vs) * vs;
+                r.b = Dir(1.0f, 0.0f);
+                r.out = Dir(0.0f, 1.0f);
+                r.hi = std::round(Y(4.0f) / vs) * vs;
+                r.text = uint8_t(plan.texts.size());
+                plan.texts.emplace_back("ELSA");
+                const glm::vec2 a = P(75.875f, 40.125f), b = P(78.0f, 41.0f);
+                const glm::vec2 lo = glm::min(a, b), hi = glm::max(a, b);
+                r.min = glm::ivec3(C(lo.x), C(r.hi) - 2, C(lo.y));
+                r.max = glm::ivec3(C(hi.x), C(r.hi) + 1, C(hi.y));
+                plan.records.push_back(r);
+            }
+            // The servants' quarters in the hall's loft: 4 straw pallets along its south wall, 2 chests, a peg rail. The
+            // way from the loft's stair to the gallery (x 60-62.25, z 36.75-40.5) stays clear.
+            for (int k = 0; k < 4; ++k) fbox(58.75f + 0.875f * float(k), 41.625f, 59.375f + 0.875f * float(k), 43.25f, 8.0f, 8.25f, m.thatch);
+            chest(60.25f, 40.75f, 61.0f, 41.25f, 8.0f);   // at the pallets' feet, clear of the way from the stair to the gallery
+            chest(61.25f, 40.75f, 62.0f, 41.25f, 8.0f);
+            fbox(58.75f, 41.25f, 58.875f, 43.25f, 9.5f, 9.625f, m.wood);
+            for (const float z : {41.5f, 42.125f, 42.75f}) fbox(58.875f, z, 59.0f, z + 0.125f, 9.5f, 9.625f, m.wood);
+            plan.walkTargets.push_back(P3(99.0f, 23.25f, 40.0f));    // the bedchamber
+            plan.walkTargets.push_back(P3(104.0f, 23.25f, 38.0f));   // the queen's chamber
+            plan.walkTargets.push_back(P3(101.0f, 29.25f, 40.0f));   // the solar
+            plan.walkTargets.push_back(P3(77.0f, 4.0f, 40.5f));      // the chapel
+        }
+        mark(FortPart::Interiors);
 
         // 12. Lights and props (fortress.md "Movable props"; castle-siege.md "Interactions"): torches on iron brackets in
         // the gate passages, braziers in the murder room, the hall's torches; crates, barrels, beams and planks where the
@@ -1461,11 +1587,11 @@ namespace vortex::voxel {
                 const glm::vec2 l = p2 + nw * 0.3f;
                 plan.lights.push_back({glm::vec3(l.x, Y(y) + 0.35f, l.y), kFlame, 3.0f, 6.0f});
             };
-            const auto brazier = [&](float x, float z, float floor) {
+            const auto brazier = [&](float x, float z, float floor, float radius = 7.0f) {
                 fbox(x - 0.125f, z - 0.125f, x + 0.125f, z + 0.125f, floor, floor + 0.5f, m.iron);
                 fbox(x - 0.25f, z - 0.25f, x + 0.25f, z + 0.25f, floor + 0.5f, floor + 0.75f, m.iron);
                 fbox(x - 0.125f, z - 0.125f, x + 0.125f, z + 0.125f, floor + 0.75f, floor + 0.875f, m.torch);
-                plan.lights.push_back({P3(x, floor + 1.4f, z), kEmbers, 3.5f, 7.0f});
+                plan.lights.push_back({P3(x, floor + 1.4f, z), kEmbers, 3.5f, radius});
             };
             torch(-1.0f, 10.0f, {0.0f, 1.0f}, 1.25f);      // G1, both sides, outside its leaves
             torch(-1.0f, 14.0f, {0.0f, -1.0f}, 1.25f);
@@ -1483,6 +1609,12 @@ namespace vortex::voxel {
             brazier(98.25f, 41.0f, 7.0f);                  // the jail's guard room
             torch(106.5f, 40.25f, {-1.0f, 0.0f}, 8.5f);    // the jail's corridor
             plan.lights.push_back({P3(83.75f, 1.25f, 2.875f), kEmbers, 3.0f, 5.0f});   // the armory's forge
+            // The living rooms (castle-interiors.md "The living rooms"): the sanctum's, the bedchamber's and the solar's
+            // braziers and the chapel's candles, each radius 5 m. The guard hall has none (open question 13).
+            brazier(106.0f, 36.0f, 12.0f, 5.0f);
+            brazier(97.0f, 39.0f, 23.25f, 5.0f);
+            brazier(98.0f, 44.0f, 29.25f, 5.0f);
+            plan.lights.push_back({P3(78.75f, 5.5f, 40.5f), kFlame, 2.0f, 5.0f});
             torch(94.0f, 37.0f, {-1.0f, 0.0f}, 15.5f);    // the keep's door
             torch(58.0f, 40.0f, {-1.0f, 0.0f}, 6.5f);     // the core's west side, by the hall
             const auto prop = [&](FortProp kind, float x, float z, float floor, bool planX) {
@@ -1622,13 +1754,17 @@ namespace vortex::voxel {
             room("kitchen", {58.75f, 0.5f, 36.75f}, {69.25f, 3.0f, 43.25f}, {63.5f, 2.375f, 37.375f}, {65.5f, 1.0f, 43.0f});
             room("jail", {97.5f, 7.0f, 35.5f}, {106.5f, 9.5f, 41.75f}, {106.0f, 8.75f, 40.5f}, {99.0f, 7.75f, 37.0f});
             room("armory", {83.0f, 0.0f, 1.5f}, {95.0f, 4.75f, 5.5f}, {94.25f, 2.5f, 5.0f}, {85.0f, 1.0f, 2.5f});
+            room("guard-hall", {97.0f, 17.25f, 35.0f}, {107.0f, 22.75f, 45.0f}, {98.0f, 19.5f, 44.25f}, {103.0f, 17.75f, 37.0f});
+            room("bedchamber", {96.0f, 23.25f, 34.0f}, {102.0f, 28.75f, 46.0f}, {101.5f, 25.5f, 45.5f}, {97.75f, 24.0f, 35.5f});
+            room("queen", {102.25f, 23.25f, 34.0f}, {108.0f, 28.75f, 46.0f}, {102.75f, 25.5f, 41.5f}, {106.5f, 24.0f, 35.0f});
+            room("solar", {96.0f, 29.25f, 34.0f}, {108.0f, 33.5f, 46.0f}, {99.0f, 31.75f, 45.5f}, {102.0f, 30.25f, 34.5f});
             // The readable notes (castle-interiors.md "Readable notes") whose room exists.
             const auto readable = [&](const char* id, const char* in, glm::vec3 at) {
                 if (FindFortRoom(plan, in) != nullptr) plan.readables.push_back({id, P3(at.x, at.y, at.z)});
             };
             readable("kitchen_list", "kitchen", {65.5f, 0.5f, 42.75f});
             readable("ysolde_journal", "tower-study", {43.5f, 12.8f, 39.0f});
-            readable("king_letter", "bedchamber", {100.5f, 23.0f, 35.0f});
+            readable("king_letter", "bedchamber", {100.5f, 23.25f, 35.0f});
             readable("armory_tally", "armory", {88.0f, 0.0f, 4.5f});
             readable("market_board", "market", {65.75f, 0.0f, 18.25f});
         }

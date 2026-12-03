@@ -371,6 +371,39 @@ TEST(Hollowkeep, TheSlopDrainIsAWeakSpot) {
     EXPECT_LT(carved[0], carved[1]) << "the duct is cheaper to carve along than the rock";
 }
 
+TEST(Hollowkeep, TheSanctumFloorStaysClear) {
+    // castle-interiors.md "Rules every room keeps" 3: the hold reads the feet's voxel, so inside the sanctum's box nothing
+    // stands over its floor but the strip z 35-36.25 along the north wall (the strongboxes and the brazier), the keep's
+    // stair and the undercroft's spiral; the rest is air up to 2 m.
+    const Baked& b = Castle();
+    ASSERT_TRUE(b.castle.hasSanctum);
+    const auto map = std::make_shared<const voxel::LandMap>(b.map);
+    const voxel::FortPlan plan = voxel::PlanFort(b.map, b.land);
+    const float vs = b.land.voxelSize;
+    sim::Simulation simulation(CastleConfig(vs));
+    ASSERT_TRUE(simulation.Initialize(voxel::CreateLandGenerator(map, b.land)));
+    simulation.World().LoadBlocking(glm::dvec3(voxel::FortFramePoint(plan, glm::vec3(102.0f, 12.0f, 40.0f))));
+    const auto near = [](float x, float z, float cx, float cz, float r) { return (x - cx) * (x - cx) + (z - cz) * (z - cz) < r * r; };
+    size_t clear = 0, boxes = 0;
+    for (float z = 35.0f + 0.5f * vs; z < 45.0f; z += vs)
+        for (float x = 97.0f + 0.5f * vs; x < 107.0f; x += vs) {
+            if (near(x, z, 105.5f, 43.5f, 1.5f + vs) || near(x, z, 98.5f, 43.5f, 1.25f + vs)) continue;   // the 2 stairs
+            for (float y = 12.0f + 0.5f * vs; y < 14.0f; y += vs) {
+                const glm::ivec3 v(glm::floor(voxel::FortFramePoint(plan, glm::vec3(x, y, z)) / vs));
+                if (!sim::InSanctum(b.castle, v)) continue;
+                const uint8_t id = simulation.World().GetVoxel(v);
+                if (z < 36.25f) {
+                    boxes += id == b.land.materials.oakIron ? 1u : 0u;
+                    continue;
+                }
+                ++clear;
+                ASSERT_EQ(id, 0) << "the sanctum's floor at " << x << " " << y << " " << z;
+            }
+        }
+    EXPECT_GT(clear, 50000u);
+    EXPECT_GT(boxes, 200u) << "the 3 strongboxes";
+}
+
 TEST(CastleFolk, HiddenOutsideTheOpenPhase) {
     // castle-interiors.md "Castle people": offline always drawn; in a session only in the event's Open phase (Warmup).
     for (uint8_t p = 0; p <= sim::kMaxRoundPhase; ++p) EXPECT_TRUE(sim::CastleFolkShown(false, sim::RoundPhase(p))) << int(p);

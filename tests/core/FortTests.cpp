@@ -1152,3 +1152,45 @@ TEST(Fort, TheArmoryKeepsTheLeanTosShell) {
     EXPECT_EQ(voxels.Plan(95.125f, 1.5f, 2.25f), m.wattleDaub) << "the east wall behind it";
     EXPECT_EQ(voxels.Plan(89.75f, 1.0f, 5.625f), 0) << "the door";
 }
+
+TEST(Fort, D2KeepsItsClearCircle) {
+    // castle-interiors.md "Rules every room keeps" 1 and "The living rooms": 1.5 m round D2 (100, 17.25, 42) is air up to
+    // 2 m over the guard hall's floor, on a floor; floor 23's partition has its door 1 m wide and 2.25 m high; the
+    // furniture of the keep's floors and of the chapel stands where the design puts it; the queen's slab is carved flush.
+    const FortWorld& w = FortSetup();
+    const WorldMaterials& m = w.land.materials;
+    const float vs = w.land.voxelSize;
+    CachedVoxels voxels{w, {}};
+    int inside = 0;
+    for (float z = 40.5f + 0.5f * vs; z < 43.5f; z += vs)
+        for (float x = 98.5f + 0.5f * vs; x < 101.5f; x += vs) {
+            if ((x - 100.0f) * (x - 100.0f) + (z - 42.0f) * (z - 42.0f) > 1.5f * 1.5f) continue;
+            ++inside;
+            for (float y = 17.25f + 0.5f * vs; y < 19.25f; y += vs) ASSERT_EQ(voxels.Plan(x, y, z), 0) << "D2's circle at " << x << " " << y << " " << z;
+            ASSERT_NE(voxels.Plan(x, 17.25f - 0.5f * vs, z), 0) << "a floor at " << x << " " << z;
+        }
+    EXPECT_GT(inside, 400);
+    EXPECT_EQ(voxels.Plan(103.0f, 18.0625f, 38.0f), m.planks) << "the guard hall's table";
+    EXPECT_EQ(voxels.Plan(97.1875f, 18.5f, 36.5625f), m.wood) << "a spear on the guard hall's rack";
+    EXPECT_EQ(voxels.Plan(102.125f, 26.0f, 36.0f), m.planks) << "floor 23's partition";
+    for (float z = 38.5f + 0.5f * vs; z < 39.5f; z += vs)
+        for (float y = 23.25f + 0.5f * vs; y < 25.5f; y += vs) EXPECT_EQ(voxels.Plan(102.125f, y, z), 0) << "the partition's door at " << y << " " << z;
+    EXPECT_EQ(voxels.Plan(96.5625f, 24.5f, 34.0625f), m.wood) << "the king's bed's post";
+    EXPECT_EQ(voxels.Plan(97.5f, 25.3125f, 35.0f), m.clothCrimson) << "the king's canopy";
+    EXPECT_EQ(voxels.Plan(106.5f, 25.3125f, 35.0f), m.clothIndigo) << "the queen's canopy";
+    EXPECT_EQ(voxels.Plan(100.5f, 24.3125f, 44.5f), m.clothCrimson) << "the crown stand's empty cushion";
+    EXPECT_EQ(voxels.Plan(103.25f, 30.0625f, 40.0f), m.planks) << "the solar's table";
+    EXPECT_EQ(voxels.Plan(102.0f, 31.0f, 34.0625f), m.clothIndigo) << "the tapestry";
+    EXPECT_EQ(voxels.Plan(78.875f, 4.5f, 40.5f), m.ashlar) << "the altar";
+    EXPECT_EQ(voxels.Plan(79.5625f, 6.5f, 40.5f), m.glass) << "the glazed window";
+    int carved = 0;
+    for (float z = 40.125f + 0.5f * vs; z < 41.0f; z += vs)
+        for (float x = 75.875f + 0.5f * vs; x < 78.0f; x += vs) {
+            const uint8_t top = voxels.Plan(x, 4.0f - 0.5f * vs, z);
+            carved += top == m.ashlarDark ? 1 : 0;
+            EXPECT_TRUE(top == m.ashlar || top == m.ashlarDark) << "the slab at " << x << " " << z;
+            EXPECT_EQ(voxels.Plan(x, 4.0f - 1.5f * vs, z), m.ashlar) << "carved 1 voxel deep at " << x << " " << z;
+            EXPECT_EQ(voxels.Plan(x, 4.0f + 0.5f * vs, z), 0) << "flush with the floor at " << x << " " << z;
+        }
+    EXPECT_GT(carved, 30) << "ELSA";
+}

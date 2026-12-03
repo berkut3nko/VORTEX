@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[room-1]`-`[room-10]` designed (2026-12-03). `[room-1]`-`[room-7]` built, not reviewed (2026-12-03). |
+| Status | `[room-1]`-`[room-10]` designed (2026-12-03). `[room-1]`-`[room-7]` and `[room-9]` built, not reviewed (2026-12-03). |
 | Decided | The owner, 2026-12-03: "continue improving the castle: add more story, a jail, a kitchen, a market, the king's hall, a mage tower, an armory, living rooms". |
 | Next | `[room-1]`-`[room-4]` before Saturday 2026-12-05; `[room-5]`-`[room-10]` after it. The order is in "Stages". |
 | Open | None. Questions 1-14 are settled with the recommended answers (2026-12-03, "Open questions (with the answer we recommend)"). |
@@ -632,7 +632,7 @@ block, no new mechanism, no light count change):
 | `[room-6]` (built 2026-12-03, not reviewed) | The jail: the cut, the guard room, the corridor, the bars, the 4 cells, Wick's marks and niche; Wick placed | `Fort.TheJailStaysInsideTheBasalt` (no jail record within 1 m of the crag's face; the bench's `sealed` check too) | guard room, corridor end | `room:jail` | 1 day |
 | `[room-7]` (built 2026-12-03, not reviewed) | The armory: `FortBuilding::Armory`, the forge corner, racks, stands, shields | `Fort.TheArmoryKeepsTheLeanTosShell` | armory | `room:armory` | 0.5 day |
 | `[room-8]` | The mage tower: `FortBlock::MageTower`, the octagon, the spiral, 3 doors, the bridge, the 4 storeys, the cupola, the ring; Lessa placed | `Fort.TheMageTowerKeepsTheShoredBayLaneClear`; the bench's `steps` check on its spiral; a G29 run: the D1-to-D3 defender route and every attacker route within 5 % of the times before | 5 targets | `room:tower-study`, `room:tower-deck` | 2-3 days |
-| `[room-9]` | The living rooms: the sanctum's boxes, the guard hall, floor 23, the solar, the chapel, the servants' loft | `Hollowkeep.TheSanctumFloorStaysClear`, `Fort.D2KeepsItsClearCircle` | 4 targets | `room:bedchamber`, `room:solar`, `room:chapel`, `room:sanctum` | 1.5 days |
+| `[room-9]` (built 2026-12-03, not reviewed) | The living rooms: the sanctum's boxes, the guard hall, floor 23, the solar, the chapel, the servants' loft | `Hollowkeep.TheSanctumFloorStaysClear`, `Fort.D2KeepsItsClearCircle` | 4 targets | `room:bedchamber`, `room:solar`, `room:chapel`, `room:sanctum` | 1.5 days |
 | `[room-10]` | Measure and tune: the `store a/b` peak, the light pass, the plan time, the chunk cost, the G29 matrix before and after; the owner walks every room (docs/owner-checks.md, a new item) | none new | the Hollowkeep row at 0 | every `room:` camera | 1 day |
 
 Each stage also updates this document's "Stages" state, ROADMAP "Now" and the test count.
@@ -716,6 +716,30 @@ Each stage also updates this document's "Stages" state, ROADMAP "Now" and the te
   us without it). The store holds 6 406 slots at `room:armory`, 6 793 at the tunnel's mouth, 6 677 by the camp and
   6 173 over the outer ward. The bench's fort run takes 6.3 s with 0 defects (the machine was busy with another
   build).
+- `[room-9]` (2026-12-03): the living rooms as "The living rooms" gives them, on the keep's floors as the block stamps
+  them: the walking heights are 12, 17.25, 23.25 and 29.25 (not 17, 23 and 29), and the reach targets use them. The
+  sanctum has 3 open `oakIron` strongboxes at x 98.5-103.5, z 35.25-36, their lids raised against the north wall, and a
+  brazier at (106, 36): all in the strip. The guard hall has a rack of 4 spears on 2 rails at x 97, z 36-39.25 (clear of
+  the west slit), a table at (103, 38) and 2 benches; it has no brazier (open question 13). Floor 23's partition is
+  planks at x 102-102.25 with a door 1 m wide and 2.25 m high at z 38.5-39.5 (a `FortOpening`). The king's bedchamber
+  has the bed with crimson curtains, 2 chests at its foot, the desk on the north wall with a stool, the wardrobe at x
+  96-96.75, z 40-41.75 (against the wall, between the 2 west windows; at z 41-43 it covered a window) and the crown
+  stand with its empty cushion. `king_letter` stands at (100.5, 23.25, 35). The queen's chamber has her bed with indigo
+  curtains, the cradle and a chest. The solar's long table runs along z at x 102.75-103.75 with 3 chairs either side,
+  so the reach target (101, 29.25, 40) stays clear; the loom stands by the west window, the tapestry between the north
+  windows. In the chapel the altar is x 78.5-79.25 (inside the east wall's face), the benches stand against the north
+  and south walls (no 1 voxel gap), the window has 1 layer of glass, and the slab is ashlar at x 75.875-78, z
+  40.125-41 with "ELSA" carved `ashlarDark` into its top layer (a `Carve` on a floor, rows to the south). The loft has
+  4 pallets against its south wall, 2 chests at their feet and a peg rail on the west wall; the way from its stair to
+  the gallery stays clear. The braziers of the sanctum, the bedchamber and the solar and the chapel's candles have a
+  radius of 5 m: 22 lights. No stamper table changed, so `kFortStampRevision` stays 3. The reach targets are the
+  bedchamber, the queen's chamber, the solar and the chapel; `FortPlan::rooms` adds `guard-hall`, `bedchamber`,
+  `queen` and `solar`. `Hollowkeep.TheSanctumFloorStaysClear` checks the sanctum box's voxels up to 2 m (except the
+  strip and the 2 stairs); `Fort.D2KeepsItsClearCircle` checks D2's circle and the rooms' pieces.
+- Measured after `[room-9]` (2026-12-03): 1 084 records planned in 66 ms; 155 us a chunk round the castle's middle (80
+  us without it). The store holds 6 656 slots at `room:bedchamber` and `room:solar`, 6 596 at `room:queen`, 6 664 at
+  `room:guard-hall`, 6 640 at `room:sanctum`, 6 595 at `room:chapel` and 6 429 at `room:hall`. The bench's fort run
+  takes 5.8 s with 0 defects (the quick bench 8.3 s in all, run alone).
 
 ## Rejected alternatives
 
