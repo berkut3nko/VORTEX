@@ -47,7 +47,8 @@ export namespace vortex::net {
     /// 20: [world-2b] (EventKind::Skip 43: a batch's opSeqs of other clients' events).
     /// 21: [chr-3] (goblins: GoblinStates 29; DamageCause::Goblin 6).
     /// 22: [world-2b2] (DespawnReason::Left 4: a body of a sim zone the client's player left; no tombstone).
-    inline constexpr uint16_t kProtocolVersion = 22;
+    /// 23: the kill marker (the owner block's killSeq after hits, +1 B: kSnapshotOwnerBytes 64).
+    inline constexpr uint16_t kProtocolVersion = 23;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
@@ -251,7 +252,7 @@ export namespace vortex::net {
     /// Header (type, tick, lastOpSeq, ackInputTick, marginTick, inputMargin, owner flag, player
     /// count, body count), owner state, one other player and one body, in bytes.
     inline constexpr size_t kSnapshotHeaderBytes = 22;
-    inline constexpr size_t kSnapshotOwnerBytes = 63;
+    inline constexpr size_t kSnapshotOwnerBytes = 64;
     inline constexpr size_t kSnapshotPlayerBytes = 19;
     inline constexpr size_t kSnapshotBodyBytes = 31;
     /// A snapshot is at most this large (networking.md "Entity replication": 1200 B hold about 36
@@ -292,6 +293,7 @@ export namespace vortex::net {
             uint8_t respawnTicks = 0;     ///< dead: until the respawn
             uint8_t lifeSeq = 0;          ///< +1 per spawn: a new value is a respawn (never a correction)
             uint8_t hits = 0;             ///< damage events this player dealt to enemies, wrapping (hit marker)
+            uint8_t killSeq = 0;          ///< kills this player made (a credited enemy player or a goblin), wrapping (kill marker)
             static constexpr uint8_t kDead = 1, kProtected = 2, kSpectator = 4;
             friend bool operator==(const Fight&, const Fight&) = default;
         } fight;

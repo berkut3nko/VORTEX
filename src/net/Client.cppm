@@ -289,7 +289,7 @@ export namespace vortex::net {
         uint16_t chargeTicksFull = 0;           ///< Welcome chargeTicks (for the pip's fill)
         uint16_t respawnTicksFull = 0;          ///< Welcome respawnTicks
         bool dead = false, protectedNow = false, spectator = false;
-        uint8_t respawnTicks = 0, lifeSeq = 0, hits = 0;
+        uint8_t respawnTicks = 0, lifeSeq = 0, hits = 0, killSeq = 0;
         uint32_t tick = 0;                      ///< the snapshot it is from
         bool Active() const { return mode != sim::GameMode::Sandbox; }
     };

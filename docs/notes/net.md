@@ -202,6 +202,8 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   16 moving, 32 gone, attackSeq u8, hitSeq u8; server -> client, every 6th tick to each client within 64 m of a goblin).
   Protocol 22: [world-2b2] `scene::DespawnReason` 4 `Left` (open-world.md "Zones", bodies: the body is alive in a sim
   zone the client's player left; the client removes its copy without a tombstone and takes a later spawn of the NetId).
+  Protocol 23: the kill marker (fight.md "Wire"): the owner block's `killSeq u8` after `hits` (`kSnapshotOwnerBytes`
+  64).
 - **The fight** [wp-7] (fight.md "Wire"): `CastRejection` 4 `NoCharge`, 5 `Dead`; `sim::DamageCause` 1 `Blast`, 2
   `Fall`, 3 `Lava`, 4 `Void`, 5 `Crush` (reserved for [si-2]), 6 `Goblin` ([chr-3], protocol 21); `sim::GameMode` 0 `Sandbox`, 1 `Deathmatch`, 2
   `Felling`, 3 `Siege` (protocol 16); `sim::RoundPhase` 0 `Warmup`, 1 `Countdown`, 2 `Live`, 3 `Ended`; `sim::RoundEnd` 0
@@ -252,7 +254,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
     refuse (`NotAttuned`), never the decoder's.
   - `CastRejection` 6 `FormCooling` (retired by protocol 15: the decoder refuses it, never reuse it), 7 `NotAttuned`, 8
     `TooMuchConjured`, 9 `TooManyZones`, 10 `TooMuchFire` (reserved for spread's fire cap), 11 `NearSpawn`.
-  - Owner block +19 B after `useResult` (`kSnapshotOwnerBytes` 63 since protocol 15): push i16 x 3 (each within +-1 500),
+  - Owner block +19 B after `useResult` (`kSnapshotOwnerBytes` 63 since protocol 15, 64 since protocol 23): push i16 x 3 (each within +-1 500),
     status, slowQ (at most 16), slowLeft, rootLeft, pinLeft, ccGuardLeft, dashLeft (u8 each), dashDir i8 x 2 (the client
     restores these 12 and the dash's 3 before every replay; status bit 6, 64, is [mag-7]'s `PlayerStatus_Leaping`, owner
     block only), [mag-8]'s mana u16 (1/60 mana, at most 6 000; refused above)

@@ -136,6 +136,15 @@ namespace vortex {
         m_Quads.clear();
         m_Overflowed = false;
         m_Dim = 0.0f;
+        m_Vignette = glm::vec4(0.0f);
+    }
+
+    void HudCanvas::EdgeVignette(float strength, glm::vec2 direction, float directionShare) {
+        if (!(strength > 0.0f) || strength <= m_Vignette.x) return;   // also rejects NaN
+        const float length = glm::length(direction);
+        const bool aimed = std::isfinite(length) && length > 1.0e-4f && directionShare > 0.0f;
+        const glm::vec2 d = aimed ? direction / length : glm::vec2(0.0f);
+        m_Vignette = glm::vec4(std::min(strength, 1.0f), d.x, d.y, aimed ? std::min(directionShare, 1.0f) : 0.0f);
     }
 
     void HudCanvas::DimBackground(float amount) {

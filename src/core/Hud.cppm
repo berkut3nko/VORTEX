@@ -142,6 +142,12 @@ export namespace vortex {
         /// request wins. Done by the present pass at no cost, unlike a full-screen quad.
         void DimBackground(float amount);
         float BackgroundDim() const { return m_Dim; }
+        /// @brief A red edge round the screen this frame (the own damage), `strength` 0..1, drawn by the present pass
+        /// at no cost. `direction` (screen space, x right, y down; unit or zero) makes the edge stronger on one side by
+        /// `directionShare` 0..1. The strongest request wins.
+        void EdgeVignette(float strength, glm::vec2 direction = glm::vec2(0.0f), float directionShare = 0.0f);
+        /// @brief This frame's edge: x strength, yz direction, w direction share (all 0: none).
+        glm::vec4 Vignette() const { return m_Vignette; }
 
         std::span<const HudQuad> Quads() const { return m_Quads; }
         bool Overflowed() const { return m_Overflowed; }
@@ -152,6 +158,7 @@ export namespace vortex {
 
         glm::vec2 m_Size{0.0f};
         float m_Dim = 0.0f;
+        glm::vec4 m_Vignette{0.0f};
         std::vector<HudQuad> m_Quads;
         bool m_Overflowed = false;
     };

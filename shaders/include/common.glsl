@@ -57,6 +57,7 @@ layout(set = 0, binding = 0, std140) uniform FrameUniforms {
     ivec4 settings;              // x = feature flags (VX_FEATURE_*), y = debug view (VX_DEBUG_*), z = front-face draw count, w = HUD backdrop dim (0..255, present pass)
     vec4 playBounds;             // xy = min x / z, zw = max x / z of the session's play bounds (render space, m); zw <= xy: none (offline)
     ivec4 effectLights;          // x effect light count, y first record (two records per light in u_Lights after the shadowed ones), zw 0
+    vec4 edgeVignette;           // x damage edge strength 0..1, yz its direction (screen, x right, y down; 0 = none), w direction share (present pass)
 } u_Frame;
 
 const int VX_FEATURE_SUN_SHADOWS      = 1;

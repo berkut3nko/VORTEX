@@ -191,7 +191,7 @@ namespace vortex::net {
             w.U32(m.lastCastTick);
             w.U8(static_cast<uint8_t>(m.castRejected));
             const Snapshot::Fight& f = m.fight;
-            for (const uint8_t b : {f.health, f.charges, f.chargeTicks, f.flags, f.respawnTicks, f.lifeSeq, f.hits}) w.U8(b);
+            for (const uint8_t b : {f.health, f.charges, f.chargeTicks, f.flags, f.respawnTicks, f.lifeSeq, f.hits, f.killSeq}) w.U8(b);
             w.U32(m.lastUseTick);
             w.U8(static_cast<uint8_t>(m.useResult));
             for (const int16_t p : o.push) w.I16(p);
@@ -397,7 +397,7 @@ namespace vortex::net {
             if (in.Failed() || rejected > kMaxCastRejection || rejected == kRetiredCastRejection) return false;
             out.castRejected = static_cast<CastRejection>(rejected);
             Snapshot::Fight& f = out.fight;
-            for (uint8_t* b : {&f.health, &f.charges, &f.chargeTicks, &f.flags, &f.respawnTicks, &f.lifeSeq, &f.hits}) *b = in.U8();
+            for (uint8_t* b : {&f.health, &f.charges, &f.chargeTicks, &f.flags, &f.respawnTicks, &f.lifeSeq, &f.hits, &f.killSeq}) *b = in.U8();
             if (in.Failed() || f.flags > 7) return false;
             out.lastUseTick = in.U32();
             const uint8_t use = in.U8();

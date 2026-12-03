@@ -246,6 +246,7 @@ namespace vortex::net {
         if (r.credit != 0 && PeerOfSlot(r.credit) != nullptr && (fighters[r.credit - 1].team != target.team || target.team == sim::kNoTeam)) {
             sim::FighterState& killer = fighters[r.credit - 1];
             killer.kills = static_cast<uint16_t>(killer.kills + 1);
+            killer.killSeq = static_cast<uint8_t>(killer.killSeq + 1);   // the kill marker
             ++stats.kills;
             kill.killer = r.credit;
             kill.flags = KillNotice::kCredited;
@@ -374,6 +375,7 @@ namespace vortex::net {
         o.respawnTicks = f.dead && f.respawnTick > tick ? static_cast<uint8_t>(std::min<uint32_t>(f.respawnTick - tick, 255)) : 0;
         o.lifeSeq = f.lifeSeq;
         o.hits = f.hits;
+        o.killSeq = f.killSeq;
         return o;
     }
 

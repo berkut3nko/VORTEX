@@ -44,7 +44,7 @@ TEST(GoblinWire, StatesRoundTripAtTheirSizes) {
     bad = m;
     bad.goblins[0].flags = 0x40;
     EXPECT_FALSE(net::Decode(net::Encode(bad), back));
-    EXPECT_EQ(net::kProtocolVersion, 22);
+    EXPECT_EQ(net::kProtocolVersion, 23);
 }
 
 TEST(GoblinWire, AKillNoticeCarriesTheGoblinCause) {

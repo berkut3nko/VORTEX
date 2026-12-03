@@ -49,8 +49,9 @@ export namespace vortex::graphics {
         glm::ivec4 settings{0};          ///< x features, y debug view, z front-face draw count, w HUD backdrop dim 0..255
         glm::vec4 playBounds{0.0f};      ///< min x, min z, max x, max z of the session's play bounds (render space, m); max <= min: none
         glm::ivec4 effectLights{0};      ///< x effect light count (<= 8), y first record in u_Lights (= counts.z), zw 0
+        glm::vec4 edgeVignette{0.0f};    ///< x damage edge strength 0..1, yz its direction (screen, y down), w direction share
     };
-    static_assert(sizeof(FrameUniforms) == 3 * 64 + 23 * 16);
+    static_assert(sizeof(FrameUniforms) == 3 * 64 + 24 * 16);
 
     /// @brief Feature bits of FrameUniforms::settings.x (VX_FEATURE_* in common.glsl).
     enum FeatureFlags : int {
@@ -171,6 +172,8 @@ export namespace vortex::graphics {
         /// Darkens the tone-mapped image under the HUD (0 = unchanged, 1 = black), e.g. behind a
         /// menu. Free: the present pass applies it while it writes every pixel anyway.
         float hudDim = 0.0f;
+        /// The red damage edge (HudCanvas::Vignette): x strength, yz direction, w direction share. Free, as hudDim.
+        glm::vec4 hudVignette{0.0f};
         /// The session's play bounds in world metres: (min x, min z, max x, max z). max <= min: none (offline).
         glm::dvec4 playBounds{0.0};
 

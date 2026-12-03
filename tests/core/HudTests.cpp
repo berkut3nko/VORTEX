@@ -5,6 +5,7 @@
 
 #include <glm/glm.hpp>
 
+#include <cmath>
 #include <cstdint>
 #include <set>
 #include <string>
@@ -445,6 +446,22 @@ TEST(HudCanvas, DimBackgroundKeepsTheStrongestRequest) {
     canvas.Begin({10.0f, 10.0f});
     canvas.DimBackground(-1.0f);
     EXPECT_FLOAT_EQ(canvas.BackgroundDim(), 0.0f);
+}
+
+TEST(HudCanvas, EdgeVignetteKeepsTheStrongestRequestAndANormalisedDirection) {
+    HudCanvas canvas;
+    canvas.Begin({10.0f, 10.0f});
+    EXPECT_EQ(canvas.Vignette(), glm::vec4(0.0f));
+    canvas.EdgeVignette(0.4f, {0.0f, -3.0f}, 0.5f);
+    canvas.EdgeVignette(0.2f, {1.0f, 0.0f}, 1.0f);   // weaker: ignored
+    EXPECT_FLOAT_EQ(canvas.Vignette().x, 0.4f);
+    EXPECT_FLOAT_EQ(canvas.Vignette().z, -1.0f);
+    EXPECT_FLOAT_EQ(canvas.Vignette().w, 0.5f);
+    canvas.EdgeVignette(3.0f);                         // clamped, no direction
+    EXPECT_EQ(canvas.Vignette(), glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));
+    canvas.Begin({10.0f, 10.0f});
+    canvas.EdgeVignette(std::nanf(""));
+    EXPECT_EQ(canvas.Vignette(), glm::vec4(0.0f));
 }
 
 // -------------------------------------------------------------------------------------------------

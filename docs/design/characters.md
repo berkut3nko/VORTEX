@@ -63,7 +63,8 @@
   the lines, the numbered answers. Keys 1-3 answer; E or Escape closes (Escape then never opens the pause menu). The
   villager turns to the player. The box has the bottom of the screen alone: the bottom HUD panels and bars are hidden
   while it is open. While the
-  box is open, E does not pick up objects.
+  box is open, E does not pick up objects. The line shows letter by letter while the villager mumbles it
+  (audio.md "Mumble"); the box has its full size from the start.
 
 ## Goblins (`[chr-3]`)
 

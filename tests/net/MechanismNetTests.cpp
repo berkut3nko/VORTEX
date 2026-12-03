@@ -160,9 +160,9 @@ TEST(Mechanisms, WireSizes) {
 }
 
 TEST(Mechanisms, SnapshotCarriesTheUseResultAndTheHoldPitch) {
-    EXPECT_EQ(net::kSnapshotOwnerBytes, 63u) << "[wp-7]'s 39 + lastUseTick 4 + useResult 1 + [mag-8]'s magic state 19";
+    EXPECT_EQ(net::kSnapshotOwnerBytes, 64u) << "[wp-7]'s 39 + lastUseTick 4 + useResult 1 + [mag-8]'s magic state 19 + killSeq 1";
     EXPECT_EQ(net::kSnapshotPlayerBytes, 19u) << "[wp-7]'s 17 + holdPitch 1 + [mag-2]'s statusBits 1";
-    EXPECT_EQ(net::kProtocolVersion, 22u);   // [world-2b2]: DespawnReason::Left
+    EXPECT_EQ(net::kProtocolVersion, 23u);   // the kill marker (22: DespawnReason::Left)
 
     net::Snapshot s;
     s.tick = 10;
@@ -191,7 +191,7 @@ TEST(Mechanisms, SnapshotCarriesTheUseResultAndTheHoldPitch) {
     EXPECT_EQ(net::Encode(onePlayer).size() - net::Encode(bare).size(), net::kSnapshotPlayerBytes);
 
     // Refused: a use result above kMaxUseResult, a hold pitch of 65 and -65.
-    const size_t useAt = net::kSnapshotHeaderBytes - 2 + 43;   // header without the two counts; [mech-1]'s last owner byte
+    const size_t useAt = net::kSnapshotHeaderBytes - 2 + 44;   // header without the two counts; [mech-1]'s last owner byte
     std::vector<uint8_t> bad = bytes;
     bad[useAt] = 7;
     EXPECT_FALSE(net::Decode(bad, back)) << "use result 7";

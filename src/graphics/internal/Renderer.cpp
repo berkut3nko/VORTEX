@@ -1356,6 +1356,11 @@ namespace vortex::graphics {
             const float hudDim = std::isfinite(input.hudDim) ? std::clamp(input.hudDim, 0.0f, 1.0f) : 0.0f;
             u.settings = glm::ivec4(features, static_cast<int>(settings.debugView), static_cast<int>(frontCount),
                                     static_cast<int>(std::lround(hudDim * 255.0f)));
+            const glm::vec4 edge = input.hudVignette;
+            const bool edgeFinite = std::isfinite(edge.x) && std::isfinite(edge.y) && std::isfinite(edge.z) && std::isfinite(edge.w);
+            u.edgeVignette = edgeFinite ? glm::vec4(std::clamp(edge.x, 0.0f, 1.0f), glm::clamp(glm::vec2(edge.y, edge.z), -1.0f, 1.0f),
+                                                    std::clamp(edge.w, 0.0f, 1.0f))
+                                        : glm::vec4(0.0f);
             std::memcpy(frame.uniforms.mapped, &u, sizeof(u));
             Flush(frame.uniforms);
 

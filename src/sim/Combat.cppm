@@ -81,6 +81,7 @@ export namespace vortex::sim {
         uint32_t protectedUntil = 0;                   ///< no damage before this tick
         uint8_t lifeSeq = 0;                           ///< +1 per spawn (owner block)
         uint8_t hits = 0;                              ///< damage events dealt to enemies, wrapping (hit marker)
+        uint8_t killSeq = 0;                           ///< kills it made (a credited enemy player or a goblin), wrapping (kill marker)
         uint8_t lastAttacker = 0;                      ///< slot + 1 of the last enemy that damaged it
         uint32_t lastAttackTick = 0;
         uint32_t nextLavaTick = 0;

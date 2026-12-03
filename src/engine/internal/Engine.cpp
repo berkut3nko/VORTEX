@@ -525,6 +525,7 @@ namespace vortex {
             in.particles = s.gpuParticles;
             in.hud = s.hud.Quads();
             in.hudDim = s.hud.BackgroundDim();
+            in.hudVignette = s.hud.Vignette();
             in.playBounds = s.playBounds;
             if (s.hud.Overflowed() && !s.hudOverflowReported) {
                 s.hudOverflowReported = true;
