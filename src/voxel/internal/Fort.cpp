@@ -1020,6 +1020,94 @@ namespace vortex::voxel {
             }
         }
         mark(FortPart::LeanTos);
+        // The market (castle-interiors.md "The market"): 7 stalls on the outer ward's street, the market cross between S2
+        // and S3. The street z 11-17.5, the old gate's lane x 65.5-70.5 and the ramp stair's foot stay clear.
+        {
+            struct Stall {
+                float x0, z0;
+                bool north;      // a north stall: its counter on its south side (the street's side)
+                uint8_t awning;  // 0: torn (2 posts, no awning)
+                int goods;       // 0 bread, 1 fish, 2 casks, 3 pots, 4 cloth, 5 fruit, 6 hooks
+            };
+            const Stall stalls[] = {{56.5f, 8.5f, true, m.clothOchre, 0},   {60.0f, 8.5f, true, m.clothIndigo, 1},  {72.5f, 8.5f, true, m.clothCrimson, 2},
+                                    {58.0f, 18.5f, false, m.clothOchre, 3}, {62.0f, 18.5f, false, m.clothIndigo, 4}, {66.0f, 18.5f, false, m.clothCrimson, 5},
+                                    {70.0f, 18.5f, false, 0, 6}};
+            for (const Stall& s : stalls) {
+                const float x0 = s.x0, x1 = s.x0 + 2.5f, z0 = s.z0, z1 = s.z0 + 1.5f;
+                // Plan z of the street's side and of the back, and the counter's 0.5 m along the street.
+                const float front = s.north ? z1 : z0, back = s.north ? z0 : z1, in = s.north ? -1.0f : 1.0f;
+                const float c0 = std::min(front, front + 0.5f * in), c1 = std::max(front, front + 0.5f * in);
+                fbox(x0, c0, x1, c1, 0.875f, 1.0f, m.wood);   // the counter's top and its front board
+                const float fb0 = s.north ? z1 - 0.125f : z0, fb1 = fb0 + 0.125f;
+                fbox(x0 + 0.125f, fb0, x1 - 0.125f, fb1, 0.0f, 0.875f, m.planks);
+                // 4 posts: 2.5 m at the front, 2.25 m at the back; a torn stall keeps its 2 front posts only.
+                for (const float x : {x0, x1 - 0.125f}) {
+                    fbox(x, fb0, x + 0.125f, fb1, 0.0f, 2.5f, m.wood);
+                    if (s.awning != 0) fbox(x, std::min(back, back - 0.125f * in), x + 0.125f, std::max(back, back - 0.125f * in), 0.0f, 2.25f, m.wood);
+                }
+                if (s.awning != 0) {
+                    // The awning: stripes 0.5 m wide along x, the stall's colour and ochre (crimson on an ochre stall), in 2
+                    // steps from 2.5 at the front to 2.25 at the back.
+                    const uint8_t second = s.awning == m.clothOchre ? m.clothCrimson : m.clothOchre;
+                    const float mid = 0.5f * (z0 + z1);
+                    for (int k = 0; k < 5; ++k) {
+                        const float sx = x0 + 0.5f * float(k);
+                        const uint8_t id = k % 2 == 0 ? s.awning : second;
+                        fbox(sx, std::min(front, mid), sx + 0.5f, std::max(front, mid), 2.375f, 2.5f, id);
+                        fbox(sx, std::min(back, mid), sx + 0.5f, std::max(back, mid), 2.25f, 2.375f, id);
+                    }
+                }
+                // The goods on the counter (y 1.0) and behind it.
+                const float gz0 = std::min(front + 0.125f * in, front + 0.375f * in), gz1 = std::max(front + 0.125f * in, front + 0.375f * in);
+                const float bz0 = std::min(back - 0.75f * in, back - 0.125f * in), bz1 = std::max(back - 0.75f * in, back - 0.125f * in);
+                switch (s.goods) {
+                case 0:   // loaves and a flour sack
+                    for (int k = 0; k < 4; ++k) fbox(x0 + 0.375f + 0.5f * float(k), gz0, x0 + 0.625f + 0.5f * float(k), gz1, 1.0f, 1.125f, m.wood);
+                    fbox(x1 - 1.0f, bz0, x1 - 0.375f, bz1, 0.0f, 0.5f, m.thatch);
+                    break;
+                case 1:   // a tub of water behind the counter, fish on it
+                    fbox(x0 + 0.5f, bz0, x0 + 1.25f, bz1, 0.0f, 0.5f, m.wood);
+                    fbox(x0 + 0.625f, std::min(bz0 + 0.125f, bz1 - 0.125f), x0 + 1.125f, std::max(bz0 + 0.125f, bz1 - 0.125f), 0.125f, 0.5f, m.water);
+                    for (int k = 0; k < 3; ++k) fbox(x0 + 0.5f + 0.625f * float(k), gz0, x0 + 0.875f + 0.625f * float(k), gz0 + 0.125f, 1.0f, 1.125f, m.stone);
+                    break;
+                case 2:   // small casks on the counter and on the ground
+                    for (int k = 0; k < 3; ++k) fbox(x0 + 0.375f + 0.75f * float(k), gz0, x0 + 0.75f + 0.75f * float(k), gz1, 1.0f, 1.375f, m.wood);
+                    fbox(x0 + 0.5f, bz0, x0 + 1.25f, bz1, 0.0f, 0.75f, m.wood);
+                    break;
+                case 3:   // pots
+                    for (int k = 0; k < 4; ++k) fbox(x0 + 0.375f + 0.5f * float(k), gz0, x0 + 0.625f + 0.5f * float(k), gz1, 1.0f, 1.25f + 0.125f * float(k % 2), m.brick);
+                    break;
+                case 4:   // bolts of cloth
+                    for (int k = 0; k < 3; ++k) {
+                        const uint8_t bolt = k == 0 ? m.clothCrimson : k == 1 ? m.clothOchre : m.clothIndigo;
+                        fbox(x0 + 0.375f + 0.5f * float(k), gz0, x0 + 0.875f + 0.5f * float(k), gz1, 1.0f, 1.125f, bolt);   // side by side
+                    }
+                    break;
+                case 5:   // baskets of fruit
+                    for (int k = 0; k < 3; ++k) {
+                        const float bx = x0 + 0.375f + 0.75f * float(k);
+                        fbox(bx, gz0, bx + 0.375f, gz1, 1.0f, 1.125f, m.wood);
+                        fbox(bx, gz0, bx + 0.375f, gz1, 1.125f, 1.25f, m.leavesAutumn);
+                    }
+                    break;
+                default:   // the ironmonger's: a bar between the 2 posts with empty hooks
+                    fbox(x0, fb0, x1, fb1, 2.0f, 2.125f, m.wood);
+                    for (int k = 0; k < 5; ++k) fbox(x0 + 0.375f + 0.375f * float(k), fb0, x0 + 0.5f + 0.375f * float(k), fb1, 1.875f, 2.0f, m.iron);
+                    break;
+                }
+                plan.walkTargets.push_back(P3(0.5f * (x0 + x1), 0.0f, s.north ? z1 + 0.75f : z0 - 0.75f));   // the stall's front
+            }
+            // The market cross at (65.25, 18.75): a round step 1 m across, a granite shaft 0.375 m square to 2.5 m, its arm,
+            // and the board on its east side.
+            for (int k = 0; k < 8; ++k) {
+                const float dz = -0.4375f + 0.125f * float(k), half = std::floor(std::sqrt(0.25f - dz * dz) / vs + 0.5f) * vs;
+                fbox(65.25f - half, 18.75f + dz - 0.0625f, 65.25f + half, 18.75f + dz + 0.0625f, 0.0f, 0.25f, m.granite);
+            }
+            fbox(65.0625f, 18.5625f, 65.4375f, 18.9375f, 0.25f, 2.5f, m.granite);
+            fbox(65.0625f, 18.3125f, 65.4375f, 19.1875f, 1.875f, 2.125f, m.granite);
+            fbox(65.4375f, 18.5f, 65.5625f, 19.0f, 1.125f, 1.625f, m.wood);
+        }
+        mark(FortPart::Interiors);
 
         // The tunnel's turns, for its torches (section 12's lights): plan x, z, the floor there, and the face's normal.
         struct TunnelTorch {
@@ -1209,7 +1297,7 @@ namespace vortex::voxel {
             prop(FortProp::Barrel, 10.5f, 17.5f, -1.0f, true);
             // The outer ward's supply stacks by the lean-tos.
             for (int k = 0; k < 6; ++k) prop(FortProp::Crate, 52.0f + 1.0f * float(k % 3), 9.0f + 1.0f * float(k / 3), 0.0f, true);
-            for (int k = 0; k < 5; ++k) prop(FortProp::Barrel, 70.0f + 0.875f * float(k), 8.0f, 0.0f, true);
+            for (int k = 0; k < 5; ++k) prop(FortProp::Barrel, 73.0f + 0.875f * float(k), 7.0f, 0.0f, true);   // behind the cooper's stall
             for (int k = 0; k < 6; ++k) prop(FortProp::Plank, 98.0f, 10.0f + 0.5f * float(k), 0.0f, true);
             for (int k = 0; k < 3; ++k) prop(FortProp::Beam, 98.0f, 14.0f + 0.5f * float(k), 0.0f, true);
             for (int k = 0; k < 3; ++k) prop(FortProp::Ladder, 104.0f, 10.0f + 0.75f * float(k), 0.0f, false);
@@ -1324,6 +1412,7 @@ namespace vortex::voxel {
                 plan.rooms.push_back({name, FortBox{glm::min(a, b), glm::max(a, b)}, P3(eye.x, eye.y, eye.z), P3(look.x, look.y, look.z), Y(lo.y)});
             };
             room("hall", {58.75f, 4.0f, 36.75f}, {69.25f, 12.0f, 43.25f}, {61.75f, 9.25f, 42.75f}, {68.5f, 7.0f, 39.5f});
+            room("market", {56.0f, 0.0f, 8.0f}, {80.0f, 6.0f, 21.0f}, {78.75f, 5.0f, 12.0f}, {62.0f, 0.5f, 17.0f});
             room("chapel", {74.75f, 4.0f, 38.75f}, {79.25f, 9.0f, 42.25f}, {75.0f, 6.0f, 42.0f}, {79.0f, 5.0f, 40.0f});
             room("sanctum", {97.0f, 12.0f, 35.0f}, {107.0f, 17.0f, 45.0f}, {98.0f, 14.75f, 44.0f}, {104.5f, 12.5f, 36.5f});
         }

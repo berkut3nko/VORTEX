@@ -948,3 +948,46 @@ TEST(Fort, TheHallAisleAndD1StayClear) {
         }
     EXPECT_GT(carved, 150) << "4 lines of letters";
 }
+
+TEST(Fort, NoMarketRecordInTheStreetOrTheLanes) {
+    // castle-interiors.md "The market" and "Rules every room keeps" 4: no fit-out record meets the street z 11-17.5, the
+    // old gate's lane x 65.5-70.5, z 0-11, or the ramp stair's foot x 77-80.5, z 17.5-22.5; the street stays air to 3 m
+    // over a floor; 7 stalls stand on the ward's floor with their counters 1 m high; the cross stands at (65.25, 18.75).
+    const FortWorld& w = FortSetup();
+    const WorldMaterials& m = w.land.materials;
+    const float vs = w.land.voxelSize;
+    const auto worldBox = [&](float x0, float z0, float x1, float z1, float y0, float y1) {
+        const glm::vec3 a = FortFramePoint(w.plan, glm::vec3(x0, y0, z0)), b = FortFramePoint(w.plan, glm::vec3(x1, y1, z1));
+        return FortBox{glm::min(a, b), glm::max(a, b)};
+    };
+    const FortBox lanes[] = {worldBox(56.0f, 11.0f, 80.0f, 17.5f, 0.0f, 3.0f), worldBox(65.5f, 0.0f, 70.5f, 11.0f, 0.0f, 3.0f),
+                             worldBox(77.0f, 17.5f, 80.5f, 22.5f, 0.0f, 3.0f)};
+    size_t fitOut = 0;
+    for (const FortRecord& r : w.plan.records) {
+        if (r.part != FortPart::Interiors || r.shape != FortShape::Box) continue;
+        ++fitOut;
+        const glm::vec3 lo(std::min(r.a.x, r.b.x), r.lo, std::min(r.a.y, r.b.y)), hi(std::max(r.a.x, r.b.x), r.hi, std::max(r.a.y, r.b.y));
+        for (const FortBox& lane : lanes) {
+            const bool meets = lo.x < lane.max.x - 1.0e-3f && hi.x > lane.min.x + 1.0e-3f && lo.y < lane.max.y - 1.0e-3f && hi.y > lane.min.y + 1.0e-3f &&
+                               lo.z < lane.max.z - 1.0e-3f && hi.z > lane.min.z + 1.0e-3f;
+            EXPECT_FALSE(meets) << "a fit-out box at (" << lo.x << ", " << lo.y << ", " << lo.z << ") meets a kept lane";
+        }
+    }
+    EXPECT_GT(fitOut, 100u);
+    CachedVoxels voxels{w, {}};
+    for (float z = 11.0f + 0.5f * vs; z < 17.5f; z += 4.0f * vs)
+        for (float x = 56.0f + 0.5f * vs; x < 80.0f; x += 4.0f * vs) {
+            ASSERT_NE(voxels.Plan(x, -0.5f * vs, z), 0) << "the street's floor at " << x << " " << z;
+            for (float y = 0.5f * vs; y < 3.0f; y += vs) ASSERT_EQ(voxels.Plan(x, y, z), 0) << "the street at " << x << " " << y << " " << z;
+        }
+    // Each stall's counter is 1 m high on its street side; the torn ironmonger's stall has no awning.
+    for (const glm::vec2 c : {glm::vec2(57.75f, 9.75f), glm::vec2(61.25f, 9.75f), glm::vec2(73.75f, 9.75f), glm::vec2(59.25f, 18.75f),
+                              glm::vec2(63.25f, 18.75f), glm::vec2(67.25f, 18.75f), glm::vec2(71.25f, 18.75f)}) {
+        EXPECT_EQ(voxels.Plan(c.x, 1.0f - 0.5f * vs, c.y), m.wood) << "a counter's top at " << c.x << " " << c.y;
+        EXPECT_EQ(voxels.Plan(c.x, 1.0f + 1.5f * vs + 1.0f, c.y), 0) << "air under the awning at " << c.x << " " << c.y;
+    }
+    EXPECT_EQ(voxels.Plan(58.75f, 2.5f - 0.5f * vs, 9.75f), m.clothOchre) << "the baker's awning";
+    for (float y = 2.25f; y < 2.5f; y += vs) EXPECT_EQ(voxels.Plan(71.375f, y + 0.5f * vs, 19.25f), 0) << "the ironmonger's stall has no awning";
+    EXPECT_EQ(voxels.Plan(65.25f, 0.125f, 18.75f), m.granite) << "the cross's step";
+    EXPECT_EQ(voxels.Plan(65.25f, 2.25f, 18.75f), m.granite) << "its shaft";
+}
