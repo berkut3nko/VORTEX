@@ -203,13 +203,13 @@ its manifest lines and licence rows, and `make_voice_lines.py --merge` leaves th
 it returns there. Twice a second the game chooses the targets from where the camera is: under cover (rock or a roof
 within 10 m overhead) `amb.cave.bed` and the outdoor beds at 0.2; the world map's biome at the camera (grassland,
 forest, dark forest, desert, mountain, snow above 90 m, rock isle); the sea within 60 m and a lake within 40 m
-(`amb.coast.waves`, `amb.lake.lap`, louder the nearer); and wind by the height above the ground. Water counts only
+(`amb.coast.waves`, `amb.lake.lap`, louder the nearer); and wind by the height above the ground (`low`, `mid` above 20 m, `high` above 60 m). Water counts only
 where it is: a map cell of that kind whose water level holds a water voxel in the loaded world, at its 3D distance
 (`GameAudio::NearestWater`; flying high over water is far from it). A river is a line, not a bed: `amb.river.stream`
 is a placed loop (class M) at the nearest river point within 45 m on the ground and 60 m in 3D, moved twice a second
 (`AudioSystem::SetVoicePosition`) and faded over 1.5 s; its start is logged (`Audio: river stream at (x, y, z) m, D m
 from the listener`). Before 2026-11-30 the river was a flat bed whenever a ring 40 m around the camera's x / z met a
-river cell of the map: heard everywhere at once, 100 m above it, and where the map's river had no water (`low`, `mid` above 20 m, `high` above 60 m). Without a world
+river cell of the map: heard everywhere at once, 100 m above it, and where the map's river had no water. Without a world
 map (the playground) the bed is grassland. Every 5-14 s a spot of a bed at weight 0.5 or more plays 8-20 m away. A
 bed that cannot start (a missing file, no voice) is tried again after 2 s.
 
