@@ -1288,6 +1288,64 @@ TEST(Hold, CopiesFollowTheServersDragWithoutSnaps) {
     EXPECT_EQ(holder.client->HeldNetId(), 0u);
 }
 
+TEST(Hold, TheOwnPictureCollidesWithAPillarOnATurn) {
+    YardArena a(ArenaYardSettings(false), DelayEachWay(0.03));
+    ASSERT_TRUE(a.started);
+    YardArena::Bot& holder = a.AddBot();
+    ASSERT_TRUE(a.Join());
+    a.Place(holder, glm::vec3(0.0f, Ground(), 0.0f));
+    const uint32_t crate = ArenaCrate(a, 0.0, -2.0);
+    const scene::Entity mine = CopyOn(holder, crate);
+    ASSERT_NE(mine, scene::kNoEntity);
+    holder.look = LookAt(a.Feet(holder), BodyCentre(*holder.simulation, mine));
+    a.Passes(10);
+    holder.pressOnce = sim::PlayerButton_Use;
+    a.Pass();
+    for (int i = 0; i < 60 && holder.client->HoldPending(); ++i) a.Pass();
+    ASSERT_EQ(holder.client->HeldNetId(), crate);
+    a.Passes(60);
+
+    // A stone pillar (0.5 m square, 3 m high) on the chord between the hold point ahead (-z) and the one to the right
+    // (+x). The look's sweep misses it at both yaws, so only the collision keeps the crate out of it.
+    const glm::ivec3 pillarMin(4, kYardGround, -8), pillarMax(8, kYardGround + 24, -4);
+    ASSERT_NE(a.server.ApplyOp(sim::WorldOp::Box(pillarMin, pillarMax, YardIds().stone)), 0u);
+    a.Passes(60);
+    const glm::vec3 lo = glm::vec3(pillarMin) * kYardVoxel, hi = glm::vec3(pillarMax) * kYardVoxel;
+    // The deepest point of the crate's box inside the pillar (a grid of 9^3 points over the box).
+    const auto depth = [&](sim::Simulation& sim, scene::Entity e) {
+        const physics::BodyState s = sim.Physics().GetState(sim.Scene().TryGet<scene::RigidBody>(e)->body);
+        const glm::vec3 size = glm::vec3(sim.Scene().TryGet<scene::VoxelBody>(e)->model->Volume().Size()) * kYardVoxel;
+        float deepest = 0.0f;
+        for (int i = 0; i <= 8; ++i)
+            for (int j = 0; j <= 8; ++j)
+                for (int k = 0; k <= 8; ++k) {
+                    const glm::vec3 p = s.position + s.rotation * (size * glm::vec3(i, j, k) / 8.0f);
+                    float d = 1.0e9f;
+                    for (int axis = 0; axis < 3; ++axis) d = std::min(d, std::min(p[axis] - lo[axis], hi[axis] - p[axis]));
+                    deepest = std::max(deepest, d);
+                }
+        return deepest;
+    };
+    const scene::Entity server = EntityOfNetId(a.server.Simulation(), crate);
+    ASSERT_NE(server, scene::kNoEntity);
+    ASSERT_EQ(depth(*holder.simulation, mine), 0.0f);
+
+    // A quarter turn to the right in 1/6 s, then held there for 1.5 s.
+    const uint16_t from = holder.look.yaw;
+    float own = 0.0f, onServer = 0.0f;
+    for (int i = 0; i < 100; ++i) {
+        if (i < 10) holder.look.yaw = static_cast<uint16_t>(from - 16384 * (i + 1) / 10);
+        a.Pass();
+        own = std::max(own, depth(*holder.simulation, mine));
+        onServer = std::max(onServer, depth(a.server.Simulation(), server));
+    }
+    std::printf("[ drag pillar ] deepest overlap with the pillar: own picture %.3f m, server body %.3f m\n", own, onServer);
+    EXPECT_EQ(holder.client->HeldNetId(), crate) << "the hold point is less than 2.5 m away";
+    // Jolt's contacts let a body pressed by the capped spring sink a few cm: the server's body is the measure.
+    EXPECT_LT(onServer, 0.08f);
+    EXPECT_LT(own, 0.08f) << "the holder's own picture went into the pillar";
+}
+
 TEST(Hold, LateJoinerSeesTheHold) {
     YardArena a(ArenaYardSettings(false));
     ASSERT_TRUE(a.started);

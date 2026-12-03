@@ -457,25 +457,37 @@ authority of the drag, as of every other body.
   (`AwakeSamples`) and **counts as awake** (`CountPieces`, `TrackBodies`, `Server::AwakeBodies`). It is never
   evicted, and a pick-up asks no cap: the awake count can pass 64 by at most one body per player (31 B per snapshot
   each, est.).
-- **Client copies stay kinematic.** A held copy keeps `Layer::Held` (it meets nothing) and moves from the server's
-  samples, interpolated as every moving copy (`MoveCopies`). `EntityHold` restarts its samples at the hold tick, as
+- **Other players' copies stay kinematic.** A held copy that is not the own one keeps `Layer::Held` (it meets
+  nothing) and moves from the server's samples, interpolated as every moving copy (`MoveCopies`). `EntityHold` restarts its samples at the hold tick, as
   before. `EntityRelease` removes `scene::Held` and gives the copy the moving layer; it does not teleport the copy or
   restart its samples, since the samples before and after the release are one motion. The release no longer waits
   for the drawn holder.
-- **The own holder predicts the picture.** Its held copy is drawn from a local spring (`sim::DragVelocities`, the
-  server's formula, integrated with gravity and without collisions) toward the hold point of the predicted player.
-  It is corrected toward the server without snaps: each tick the newest server sample is compared with the picture's
-  own centre at that sample's tick (a ring of 64 ticks), and 10 % of the difference is added to the picture and to its
-  ring. The rotation turns 5 % per tick toward the sampled rotation. When the picture ends (a drop or throw pressed,
-  a release, a refused pick-up), the copy goes to the samples with the last difference added and fading by 15 % per
-  tick. The prompt is amber while the picture is over `kDragStrainDistance` from its hold point.
+- **The own holder predicts the picture, with collision.** While the picture runs, the own held copy is the
+  server's kind of body in the client's physics: dynamic in `Layer::Dragged` with continuous collision, so it meets
+  the terrain and every body there (copies and local rubble) and never a character. Before each physics step
+  (`PoseHeld` in `Client::StepPlayer`) `DrawDrag` reads the body's state after the last step and sets its velocities
+  from `sim::DragVelocities` (the server's formula) toward the hold point of the predicted player; Jolt adds gravity.
+  It is corrected toward the server without snaps and without a teleport: each tick the newest server sample is
+  compared with the picture's own centre at that sample's tick (a ring of 64 ticks), and 10 % of the difference is
+  added as a velocity for one step (difference x 0.1 / dt) and to the ring; the rotation turns 5 % per tick toward the
+  sampled rotation the same way. The physics stops that correction at a wall too, so the picture never goes into a
+  wall the server's body stops at. The next tick takes the correction out of the velocity it reads. The terrain guard
+  (L8) freezes the copy over unready colliders, as every dynamic body. An `EntityHold` that confirms the own pick-up
+  keeps the picture's layer and velocities. When the picture ends (a drop or throw pressed, a release, a refused
+  pick-up), the copy is kinematic again in the layer of its state and goes to the samples with the last difference
+  added and fading by 15 % per tick. The prompt is amber while the picture is over `kDragStrainDistance` from its hold
+  point. `Hold.TheOwnPictureCollidesWithAPillarOnATurn`.
 - **Checks and hashes.** The held copy is not at rest on either side, so the rest-pose rule and the EntityCheck rest
   tolerance do not apply to it; `HeldTerm` in the model term is unchanged. Terrain hashes do not see bodies.
 - **Wire.** No byte changes: `kProtocolVersion` stays. The remote record's `holdPitch` is kept, but no client poses
   a remote hold from it any more.
 - **Measured** (2026-12-02): `Hold.CopiesFollowTheServersDragWithoutSnaps` (30 ms each way): the own picture up to
   0.67 m from the server's body while walking at full speed (the client runs ahead by its lead), 5 cm after 1 s still;
-  the largest change of a copy's motion in a tick 5.3 cm (own) and 0.6 cm (watcher), the drop included. The
+  the largest change of a copy's motion in a tick 5.3 cm (own) and 0.6 cm (watcher), the drop included. Measured
+  again on 2026-12-03 with the picture's collision: own up to 0.59 m while walking, 4 mm after 1 s still, the
+  largest change 7.9 cm (own) and 0.6 cm (watcher). `Hold.TheOwnPictureCollidesWithAPillarOnATurn` (a quarter turn in
+  1/6 s past a 0.5 m stone pillar): the deepest point of the own picture in the pillar 0.053 m (0.245 m before the
+  collision), of the server's body 0.044 m. The
   `vortex_server --session=engine/tools/server/sessions/playground.session --clients 2 --bot-hold 120 --ticks 3600
   --loss 0.05 --delay-ms 40 --jitter-ms 30` run: 14 pick-ups, 0 auto-drops, hashes equal, entities agree, player
   corrections 0 and 4 (max 0.083 m; the posed hold in the same run: 0 and 2, max 0.030 m), 6388 body samples sent
