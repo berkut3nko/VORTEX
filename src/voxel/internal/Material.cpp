@@ -239,6 +239,21 @@ namespace vortex::voxel {
         ids.tuff         = add("tuff",         Srgb(190, 180, 146),   0.95f, 1400.0f,  1.5f, 0.12f);
         ids.ashlarDark   = add("ashlar_dark",  Srgb(150, 142, 124),   0.85f, 2400.0f,  3.0f, 0.06f);
         ids.ashlarWarm   = add("ashlar_warm",  Srgb(212, 190, 152),   0.85f, 2400.0f,  3.0f, 0.06f);
+        // Cloth: as light and soft as leaves, at fixed ids (Set, not Add) after the ids other branches append.
+        const auto at = [&lib](uint8_t id, std::string_view name, glm::vec3 color) {
+            Material m;
+            m.color = color;
+            m.roughness = 0.95f;
+            m.density = 200.0f;
+            m.hardness = 0.2f;
+            m.variation = 0.10f;
+            m.flags = MaterialFlag_Flammable | MaterialFlag_Foliage;
+            lib.Set(kWorldPalette, id, m, name);
+            return id;
+        };
+        ids.clothCrimson = at(kClothFirstId, "cloth_crimson", Srgb(150, 28, 36));
+        ids.clothOchre   = at(static_cast<uint8_t>(kClothFirstId + 1), "cloth_ochre", Srgb(196, 150, 52));
+        ids.clothIndigo  = at(static_cast<uint8_t>(kClothFirstId + 2), "cloth_indigo", Srgb(52, 56, 120));
 
         // Bond strengths, kg/m^2: compression / shear / tension (docs/design/shred.md Part 4b,
         // "Material strengths"). A free column of height h holds while density x h <= C, a
@@ -319,6 +334,7 @@ namespace vortex::voxel {
         strength(ids.tuff, 20000, 5000, 1000);
         strength(ids.ashlarDark, 100000, 40000, 15000);
         strength(ids.ashlarWarm, 100000, 40000, 15000);
+        for (const uint8_t cloth : {ids.clothCrimson, ids.clothOchre, ids.clothIndigo}) strength(cloth, 10000, 5000, 5000);
         for (const uint8_t soft : {ids.needles, ids.reed, ids.fern, ids.flowerYellow, ids.flowerViolet, ids.mushroom}) strength(soft, 10000, 5000, 5000);
         return ids;
     }

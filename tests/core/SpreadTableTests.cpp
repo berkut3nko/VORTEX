@@ -400,3 +400,25 @@ TEST(SpreadRule, PadIsInert) {
         ASSERT_EQ(rock.ids, air.ids) << "step " << step;
     }
 }
+
+TEST(Materials, ClothHasNoColliderAndBurns) {
+    // castle-interiors.md "Materials (appended ids)": 3 cloth ids at 99-101 (98 stays free for an id another branch
+    // appends), flagged as leaves: no collider, weightless, in the foliage fire class.
+    MaterialLibrary library;
+    const WorldMaterials ids = RegisterDefaultWorldMaterials(library);
+    EXPECT_EQ(ids.clothCrimson, 99);
+    EXPECT_EQ(ids.clothOchre, 100);
+    EXPECT_EQ(ids.clothIndigo, 101);
+    EXPECT_EQ(ids.ashlarWarm, 97) << "no id before the cloth is renumbered";
+    EXPECT_EQ(library.Name(kWorldPalette, ids.clothCrimson), "cloth_crimson");
+    EXPECT_EQ(library.Name(kWorldPalette, ids.clothOchre), "cloth_ochre");
+    EXPECT_EQ(library.Name(kWorldPalette, ids.clothIndigo), "cloth_indigo");
+    const SpreadTable& table = WorldSpreadTable();
+    for (const uint8_t cloth : {ids.clothCrimson, ids.clothOchre, ids.clothIndigo}) {
+        const Material& m = library.Get(kWorldPalette, cloth);
+        EXPECT_NE(m.flags & kNonColliderFlags, 0u) << int(cloth);
+        EXPECT_EQ(m.flags & (MaterialFlag_Foliage | MaterialFlag_Flammable), MaterialFlag_Foliage | MaterialFlag_Flammable) << int(cloth);
+        EXPECT_EQ(table.kind[cloth], SpreadKind::Flammable) << int(cloth);
+        EXPECT_EQ(table.cls[cloth], table.cls[ids.leaves]) << int(cloth);
+    }
+}

@@ -824,3 +824,85 @@ TEST(Fort, TheRoadMeetsTheDrawbridgeWithoutALip) {
         prev = top;
     }
 }
+
+TEST(Fort, CarveWritesTheGlyphsOfItsText) {
+    // castle-interiors.md "Data": a Carve record writes the 3 x 5 glyphs of its text into its face, 1 voxel deep, with 1
+    // voxel between glyphs; on a wall its rows fall from `hi`, on a floor they run along `out`.
+    MaterialLibrary library;
+    const WorldMaterials m = RegisterDefaultWorldMaterials(library);
+    const float vs = 0.125f;
+    for (const bool floor : {false, true}) {
+        FortPlan plan;
+        plan.placed = true;
+        plan.texts = {"HI 7"};
+        FortRecord r;
+        r.part = FortPart::Interiors;
+        r.shape = FortShape::Carve;
+        r.id = m.gold;
+        r.a = glm::vec2(0.0f, 0.0f);
+        r.b = glm::vec2(1.0f, 0.0f);
+        r.hi = 1.0f;
+        r.text = 0;
+        if (floor) r.out = glm::vec2(0.0f, 1.0f);
+        r.min = floor ? glm::ivec3(0, 4, 0) : glm::ivec3(0, 0, 0);
+        r.max = floor ? glm::ivec3(16, 5, 8) : glm::ivec3(16, 8, 1);
+        plan.records.push_back(r);
+        std::vector<float> ground(size_t(kChunkSize) * kChunkSize, -1000.0f);
+        auto chunk = std::make_unique<Chunk>();
+        StampFort(plan, m, vs, glm::ivec3(0), ground.data(), *chunk);
+        int written = 0;
+        for (int z = 0; z < kChunkSize; ++z)
+            for (int y = 0; y < kChunkSize; ++y)
+                for (int x = 0; x < kChunkSize; ++x) {
+                    const bool inside = x >= r.min.x && x < r.max.x && y >= r.min.y && y < r.max.y && z >= r.min.z && z < r.max.z;
+                    const int row = floor ? z : 7 - y;
+                    const bool glyph = inside && FortGlyph(plan.texts[0][size_t(x / kFortGlyphAdvance)], x % kFortGlyphAdvance, row);
+                    EXPECT_EQ(chunk->Get(x, y, z), glyph ? m.gold : 0) << (floor ? "floor " : "wall ") << x << " " << y << " " << z;
+                    written += glyph ? 1 : 0;
+                }
+        // H 11 voxels, I 9, the space none, 7 seven.
+        EXPECT_EQ(written, 11 + 9 + 0 + 7) << (floor ? "floor" : "wall");
+    }
+    EXPECT_TRUE(FortGlyph('H', 1, 2));
+    EXPECT_FALSE(FortGlyph('H', 1, 0));
+    EXPECT_FALSE(FortGlyph(' ', 1, 2));
+    EXPECT_FALSE(FortGlyph('a', 1, 2)) << "capitals and digits only";
+    EXPECT_FALSE(FortGlyph('H', 3, 2)) << "the gap between glyphs";
+}
+
+TEST(Fort, StampRevisionChangesThePlanHash) {
+    // The hash sees the records, the carve texts and the stamper's tables through kFortStampRevision.
+    const FortWorld& w = FortSetup();
+    const uint64_t h = FortPlanHash(w.plan);
+    EXPECT_EQ(FortPlanHashAt(w.plan, kFortStampRevision), h);
+    EXPECT_NE(FortPlanHashAt(w.plan, kFortStampRevision + 1), h);
+    FortPlan other = w.plan;
+    other.texts.push_back("WICK");
+    EXPECT_NE(FortPlanHash(other), h) << "a text is in the hash";
+    FortPlan same = w.plan;
+    same.rooms.clear();
+    same.readables.clear();
+    EXPECT_EQ(FortPlanHash(same), h) << "rooms and readables change no voxel";
+}
+
+TEST(Fort, EveryRoomBoxLiesInsideTheCastleBox) {
+    // castle-interiors.md "Rules every room keeps" 7: each room, its floor and its camera lie inside the castle.
+    const FortWorld& w = FortSetup();
+    const glm::vec3 a = FortFramePoint(w.plan, glm::vec3(-2.5f, -24.0f, -2.5f)), b = FortFramePoint(w.plan, glm::vec3(117.5f, 40.0f, 53.0f));
+    const glm::vec3 lo = glm::min(a, b), hi = glm::max(a, b);
+    const auto in = [&](glm::vec3 p) { return glm::all(glm::greaterThanEqual(p, lo)) && glm::all(glm::lessThanEqual(p, hi)); };
+    ASSERT_FALSE(w.plan.rooms.empty());
+    std::set<std::string> names;
+    for (const FortRoom& r : w.plan.rooms) {
+        EXPECT_TRUE(names.insert(r.name).second) << "one room per name: " << r.name;
+        EXPECT_TRUE(in(r.box.min) && in(r.box.max)) << r.name;
+        EXPECT_TRUE(in(r.eye) && in(r.look)) << r.name;
+        EXPECT_FLOAT_EQ(r.floor, r.box.min.y) << r.name;
+        EXPECT_LT(r.box.min.x, r.box.max.x);
+        EXPECT_LT(r.box.min.z, r.box.max.z);
+        EXPECT_EQ(FindFortRoom(w.plan, r.name), &r);
+    }
+    EXPECT_NE(FindFortRoom(w.plan, "hall"), nullptr);
+    EXPECT_EQ(FindFortRoom(w.plan, "dungeon"), nullptr);
+    for (const FortReadable& rd : w.plan.readables) EXPECT_TRUE(in(rd.at)) << rd.id;
+}

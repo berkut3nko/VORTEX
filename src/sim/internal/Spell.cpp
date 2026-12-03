@@ -129,6 +129,7 @@ namespace vortex::sim {
             {m.knitIron, 112}, {m.ice, 16}, {m.floe, kBoreStop}, {m.knitIronRimed, 56}, {m.stoneRimed, 24},
             {m.stoneDarkRimed, 32}, {m.brickRimed, 20}, {m.ironRimed, 64}, {m.slag, 112},
             {m.knitIronHot, 56}, {m.ironHot, 64}, {m.pitch, 0}, {m.basalt, 120}, {m.tuff, 24}, {m.ashlarDark, 48}, {m.ashlarWarm, 48},
+            {m.clothCrimson, 3}, {m.clothOchre, 3}, {m.clothIndigo, 3},
         };
         for (const auto& [id, cost] : costs) c[id] = cost;
         // Fire stages (spread.md): a kindle stage keeps its base's hardness, a burn stage 0.6 of it.
