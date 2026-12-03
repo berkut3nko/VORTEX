@@ -1704,7 +1704,7 @@ namespace vortex::voxel {
         const auto name = [&](int i) {
             if (i < 0 || size_t(i) >= r.plan.records.size()) return std::string("-");
             const FortRecord& rec = r.plan.records[size_t(i)];
-            static constexpr const char* kShapes[] = {"box", "wall", "block", "trench", "vault", "tunnel", "spiral", "roof", "lean-to", "scaffold", "beam"};
+            static constexpr const char* kShapes[] = {"box", "wall", "block", "trench", "vault", "tunnel", "spiral", "roof", "lean-to", "scaffold", "beam", "crag", "road", "carve"};
             const char* shape = size_t(rec.shape) < std::size(kShapes) ? kShapes[size_t(rec.shape)] : "?";
             return r.structure.fort ? std::format("#{} {} ({})", i, shape, FortPartName(rec.part)) : std::format("#{} {}", i, shape);
         };

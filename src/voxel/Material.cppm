@@ -162,7 +162,14 @@ export namespace vortex::voxel {
         uint8_t ashlarDark = 0, ashlarWarm = 0;
         /// Blood: the red of a wounded goblin's figure (characters.md "Goblins"). No terrain holds it.
         uint8_t blood = 0;
+        /// Cloth (castle-interiors.md "Materials (appended ids)"): banners, awnings, curtains and book spines. Foliage
+        /// flags (no collider, weightless, in the foliage fire class). Set at ids kClothFirstId.. so that an id appended
+        /// before them on another branch keeps its value.
+        uint8_t clothCrimson = 0, clothOchre = 0, clothIndigo = 0;
     };
+
+    /// @brief The world palette id of the first cloth material (crimson, then ochre and indigo).
+    inline constexpr uint8_t kClothFirstId = 99;
 
     /// @brief Fills the world palette with a starter set of natural and building materials.
     WorldMaterials RegisterDefaultWorldMaterials(MaterialLibrary& library);

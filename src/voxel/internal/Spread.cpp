@@ -78,6 +78,7 @@ namespace vortex::voxel {
         flammable(ids.wood, Class_Wood);
         flammable(ids.leaves, Class_Foliage);
         flammable(ids.leavesAutumn, Class_Foliage);
+        for (const uint8_t cloth : {ids.clothCrimson, ids.clothOchre, ids.clothIndigo}) flammable(cloth, Class_Foliage);
         if (ids.grass != 0) t.kind[ids.grass] = SpreadKind::GroundCover;
         if (ids.grassDry != 0) t.kind[ids.grassDry] = SpreadKind::GroundCover;
         if (ids.water != 0) t.kind[ids.water] = SpreadKind::WetSource;

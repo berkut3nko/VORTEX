@@ -4,6 +4,8 @@ module;
 
 #include <array>
 #include <cstdint>
+#include <string>
+#include <string_view>
 #include <vector>
 
 export module vortex.voxel:fort;
@@ -38,7 +40,23 @@ export namespace vortex::voxel {
         /// Terrain: a bed `half` either side of the line `points` (x, z, height), cut or filled to the line's height with
         /// sheer faces; `cover` its top, `fill` the rest, `id` a kerb 0.5 m high on its edge where it stands on fill.
         Road = 12,
+        /// Letters cut into a face (castle-interiors.md "Data"): the voxels of `min`..`max` (one layer, the face) that the
+        /// glyphs of `FortPlan::texts[text]` cover become `id`. The text starts at `a` (world x, z of its first column's
+        /// near edge) and reads along `b`; its rows fall from `hi` down (on a wall, `out` zero) or run along `out` from `a`
+        /// (on a floor). Each glyph is 3 x 5 voxels with 1 voxel between glyphs (kFortGlyphFont).
+        Carve = 13,
     };
+
+    /// @brief The width and the height of a carved glyph, and the voxels from one glyph's start to the next.
+    inline constexpr int kFortGlyphWidth = 3, kFortGlyphHeight = 5, kFortGlyphAdvance = 4;
+
+    /// @brief Bumped whenever a table of the stamper changes (the lean-to kits, the glyph font): FortPlanHash mixes it in,
+    /// because it hashes the records and not the tables.
+    inline constexpr uint32_t kFortStampRevision = 1;
+
+    /// @brief Whether the glyph of `c` (A-Z, 0-9 and the space; any other is blank) covers its voxel (column, row), row 0
+    /// at the top.
+    bool FortGlyph(char c, int column, int row);
 
     /// @brief A rock face of the terrain records: metres up per metre out, so steep that a face is a cliff. A sloped face is a
     /// stair for anyone who walks along it: where its edge runs a little askew to the grid, each voxel column rises less
@@ -81,8 +99,9 @@ export namespace vortex::voxel {
         Stairs,      ///< the keep's timber stair and rock stair
         WeakSpots,   ///< the filled-in gate, the shored bay, the drain, the chute, the well
         Tunnel,      ///< the secret stair tunnel, its plug and the cistern
+        Interiors,   ///< the rooms' fit-out (castle-interiors.md): furniture, hangings, carved letters
     };
-    inline constexpr int kFortParts = 20;
+    inline constexpr int kFortParts = 21;
 
     /// @brief The name of a part in logs and on the bench's command line ("curtain", "gate-towers", ...; "none").
     const char* FortPartName(FortPart part);
@@ -127,6 +146,7 @@ export namespace vortex::voxel {
         std::vector<glm::vec3> points;
         uint8_t corners = 0;         ///< Crag, Road: the size of `points`
         uint8_t fill = 0, cover = 0; ///< Crag, Road: the inside's material and the top's (0: `id`)
+        uint8_t text = 0;            ///< Carve: the index of its text in FortPlan::texts
         glm::ivec3 min{0};           ///< voxel bounds of what the record writes, [min, max)
         glm::ivec3 max{0};
     };
@@ -190,6 +210,22 @@ export namespace vortex::voxel {
         float seconds = 0.0f;
     };
 
+    /// @brief A room of the castle (castle-interiors.md "Data"), for the camera, the castle people and the tests. Not in
+    /// FortPlanHash: it changes no voxel.
+    struct FortRoom {
+        const char* name = "";       ///< a short id: "hall", "market", "chapel", ...
+        FortBox box;                 ///< world metres of the room's air
+        glm::vec3 eye{0.0f}, look{0.0f};   ///< the camera's eye and the point it looks at (world metres)
+        float floor = 0.0f;          ///< the walking height (world metres)
+    };
+
+    /// @brief A readable note (castle-interiors.md "Readable notes"): its id names `assets/lore/<id>.txt`. Not in
+    /// FortPlanHash.
+    struct FortReadable {
+        const char* id = "";
+        glm::vec3 at{0.0f};          ///< world metres
+    };
+
     /// @brief The castle's plan: its records in stamp order and what the template needs (the gate, the keep).
     struct FortPlan {
         bool placed = false;
@@ -244,7 +280,14 @@ export namespace vortex::voxel {
         /// from its entrance), world metres. Not in FortPlanHash: it changes no voxel.
         std::vector<glm::vec3> walkTargets;
         glm::vec3 walkFrom{0.0f};
+        /// The texts of the Carve records, in capitals (in FortPlanHash: a changed word changes the hash).
+        std::vector<std::string> texts;
+        std::vector<FortRoom> rooms;
+        std::vector<FortReadable> readables;
     };
+
+    /// @brief The room named `name`, or nullptr.
+    const FortRoom* FindFortRoom(const FortPlan& plan, std::string_view name);
 
     /// @brief Plans the castle on the map's site (none when the bake placed no site).
     FortPlan PlanFort(const LandMap& map, const LandGeneratorSettings& land);
@@ -277,6 +320,8 @@ export namespace vortex::voxel {
 
     /// @brief A hash of the plan's records (every field's bits, in order).
     uint64_t FortPlanHash(const FortPlan& plan);
+    /// @brief FortPlanHash with another stamp revision than kFortStampRevision (the tests show that a bump changes it).
+    uint64_t FortPlanHashAt(const FortPlan& plan, uint32_t stampRevision);
 
     /// @brief The lowest and highest voxel rows the plan writes in voxel columns [x0, x1) x [z0, z1); false if none. With
     /// `ground` (one chunk's 32 x 32 columns from (x0, z0), voxels, x fastest: the land's ground there) the terrain records

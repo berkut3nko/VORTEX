@@ -7,6 +7,7 @@ module;
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -147,6 +148,29 @@ namespace vortex::voxel {
             if (d <= 0.0f) return top;
             return std::clamp(g, top - kFortRockFace * d, top + kFortRockFace * d);
         }
+    }
+
+    namespace {
+        /// The carving font: 3 x 5 voxels per glyph, a row per byte (bit 2 the left column), row 0 at the top.
+        constexpr uint8_t kLetters[26][5] = {
+            {2, 5, 7, 5, 5}, {6, 5, 6, 5, 6}, {3, 4, 4, 4, 3}, {6, 5, 5, 5, 6}, {7, 4, 6, 4, 7}, {7, 4, 6, 4, 4}, {3, 4, 5, 5, 3},
+            {5, 5, 7, 5, 5}, {7, 2, 2, 2, 7}, {1, 1, 1, 5, 2}, {5, 5, 6, 5, 5}, {4, 4, 4, 4, 7}, {5, 7, 5, 5, 5}, {6, 5, 5, 5, 5},
+            {2, 5, 5, 5, 2}, {6, 5, 6, 4, 4}, {2, 5, 5, 6, 3}, {6, 5, 6, 5, 5}, {3, 4, 2, 1, 6}, {7, 2, 2, 2, 2}, {5, 5, 5, 5, 7},
+            {5, 5, 5, 5, 2}, {5, 5, 5, 7, 5}, {5, 5, 2, 5, 5}, {5, 5, 2, 2, 2}, {7, 1, 2, 4, 7}};
+        constexpr uint8_t kDigits[10][5] = {{7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {6, 1, 2, 4, 7}, {6, 1, 2, 1, 6}, {5, 5, 7, 1, 1},
+                                            {7, 4, 6, 1, 6}, {3, 4, 7, 5, 7}, {7, 1, 2, 2, 2}, {7, 5, 7, 5, 7}, {7, 5, 7, 1, 6}};
+    }
+
+    bool FortGlyph(char c, int column, int row) {
+        if (column < 0 || column >= kFortGlyphWidth || row < 0 || row >= kFortGlyphHeight) return false;
+        const uint8_t* rows = c >= 'A' && c <= 'Z' ? kLetters[c - 'A'] : c >= '0' && c <= '9' ? kDigits[c - '0'] : nullptr;
+        return rows != nullptr && ((rows[row] >> (kFortGlyphWidth - 1 - column)) & 1) != 0;
+    }
+
+    const FortRoom* FindFortRoom(const FortPlan& plan, std::string_view name) {
+        for (const FortRoom& r : plan.rooms)
+            if (name == r.name) return &r;
+        return nullptr;
     }
 
     glm::vec3 FortFramePoint(const FortPlan& plan, glm::vec3 f) {
@@ -1215,6 +1239,16 @@ namespace vortex::voxel {
                              {"G3's murder room", P3(88.5f, 8.0f, 24.0f), 5.0f}, {"the north walk at T2", P3(60.0f, kWalk, 0.25f), 13.0f},
                              {"the postern", P3(110.0f, 0.0f, 24.0f), 10.0f}, {"the sanctum", sanctum, 9.0f}};
         }
+        // 14. The rooms (castle-interiors.md "Data"): each room's air, a camera's eye and the point it looks at, its floor.
+        {
+            const auto room = [&](const char* name, glm::vec3 lo, glm::vec3 hi, glm::vec3 eye, glm::vec3 look) {
+                const glm::vec3 a = P3(lo.x, lo.y, lo.z), b = P3(hi.x, hi.y, hi.z);
+                plan.rooms.push_back({name, FortBox{glm::min(a, b), glm::max(a, b)}, P3(eye.x, eye.y, eye.z), P3(look.x, look.y, look.z), Y(lo.y)});
+            };
+            room("hall", {58.75f, 4.0f, 36.75f}, {69.25f, 12.0f, 43.25f}, {59.5f, 6.25f, 42.5f}, {69.0f, 8.0f, 39.5f});
+            room("chapel", {74.75f, 4.0f, 38.75f}, {79.25f, 9.0f, 42.25f}, {75.0f, 6.0f, 42.0f}, {79.0f, 5.0f, 40.0f});
+            room("sanctum", {97.0f, 12.0f, 35.0f}, {107.0f, 17.0f, 45.0f}, {98.0f, 14.75f, 44.0f}, {104.5f, 12.5f, 36.5f});
+        }
         return plan;
     }
 
@@ -1240,11 +1274,14 @@ namespace vortex::voxel {
         case FortPart::Stairs: return "stairs";
         case FortPart::WeakSpots: return "weak-spots";
         case FortPart::Tunnel: return "tunnel";
+        case FortPart::Interiors: return "interiors";
         }
         return "?";
     }
 
-    uint64_t FortPlanHash(const FortPlan& plan) {
+    uint64_t FortPlanHash(const FortPlan& plan) { return FortPlanHashAt(plan, kFortStampRevision); }
+
+    uint64_t FortPlanHashAt(const FortPlan& plan, uint32_t stampRevision) {
         uint64_t h = Mix(plan.placed ? 0x666f7274ull : 0ull);
         const auto put = [&](uint64_t v) { h = Mix(h ^ v) + 0x9e3779b97f4a7c15ull; };
         const auto putf = [&](float f) { put(std::bit_cast<uint32_t>(f)); };
@@ -1255,7 +1292,7 @@ namespace vortex::voxel {
                 putf(f);
             if (r.shape == FortShape::Block)
                 for (const float f : {r.walkLeftV, r.walkRightV, r.walkLeftDir.x, r.walkLeftDir.y, r.walkRightDir.x, r.walkRightDir.y}) putf(f);
-            put(uint64_t(r.caps) | uint64_t(r.trim) << 8 | uint64_t(r.roof) << 16 | uint64_t(r.building) << 24);
+            put(uint64_t(r.caps) | uint64_t(r.trim) << 8 | uint64_t(r.roof) << 16 | uint64_t(r.building) << 24 | uint64_t(r.text) << 32);
             for (const float f : {r.length, r.out.x, r.out.y, r.patchLo, r.patchHi}) putf(f);
             if (IsTerrain(r)) {
                 put(uint64_t(r.corners) | uint64_t(r.fill) << 8 | uint64_t(r.cover) << 16);
@@ -1265,6 +1302,11 @@ namespace vortex::voxel {
             put(uint64_t(uint32_t(r.min.x)) | uint64_t(uint32_t(r.min.y)) << 32);
             put(uint64_t(uint32_t(r.min.z)) | uint64_t(uint32_t(r.max.x)) << 32);
             put(uint64_t(uint32_t(r.max.y)) | uint64_t(uint32_t(r.max.z)) << 32);
+        }
+        put(stampRevision);
+        for (const std::string& t : plan.texts) {
+            put(t.size());
+            for (const char c : t) put(uint64_t(uint8_t(c)));
         }
         for (const float f : {plan.guardLever.x, plan.guardLever.y, plan.guardLever.z}) putf(f);
         for (const FortGate& g : plan.gates)
@@ -1398,6 +1440,22 @@ namespace vortex::voxel {
                     for (int y = lo.y; y < hi.y; ++y)
                         for (int x = lo.x; x < hi.x; ++x) set(x, y, z, r.id);
                 break;
+
+            case FortShape::Carve: {
+                if (size_t(r.text) >= plan.texts.size()) break;
+                const std::string& text = plan.texts[r.text];
+                const bool floor = r.out.x != 0.0f || r.out.y != 0.0f;
+                for (int z = lo.z; z < hi.z; ++z)
+                    for (int y = lo.y; y < hi.y; ++y)
+                        for (int x = lo.x; x < hi.x; ++x) {
+                            const glm::vec2 q = glm::vec2((float(x) + 0.5f) * vs, (float(z) + 0.5f) * vs) - r.a;
+                            const int column = int(std::floor(Dot(q, r.b) / vs));
+                            const int row = int(std::floor(floor ? Dot(q, r.out) / vs : (r.hi - (float(y) + 0.5f) * vs) / vs));
+                            if (column < 0 || size_t(column / kFortGlyphAdvance) >= text.size()) continue;
+                            if (FortGlyph(text[size_t(column / kFortGlyphAdvance)], column % kFortGlyphAdvance, row)) set(x, y, z, r.id);
+                        }
+                break;
+            }
 
             case FortShape::Trench:
                 for (int z = lo.z; z < hi.z; ++z)

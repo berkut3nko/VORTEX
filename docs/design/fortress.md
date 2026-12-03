@@ -12,7 +12,8 @@
 | Marks | (e) is an estimate. Every size is a design target until a stage measures it. 1 voxel = 0.125 m; "v" after a number is voxels. |
 
 Related: [castle-siege.md](castle-siege.md) (Hollowkeep v2: the ward maze on twin crags, the event, the routes; it
-replaces this document's layout, its grammar and matrix stay), [worldgen.md](worldgen.md) (kit cell, role slots, construction rules C1-C10, designed necks, tiers),
+replaces this document's layout, its grammar and matrix stay), [castle-interiors.md](castle-interiors.md) (the castle's
+story, its rooms and its people), [worldgen.md](worldgen.md) (kit cell, role slots, construction rules C1-C10, designed necks, tiers),
 [land.md](land.md) (the site, the ditch, the castle road), [mechanisms.md](mechanisms.md) (doors, portcullis, lever,
 held objects, ropes, the drawbridge of `[mech-3]`), [spread.md](spread.md) (fire), [shred.md](shred.md) Part 4b (the
 load check), [magic.md](magic.md) (blast and spell numbers), the game's
