@@ -172,6 +172,32 @@ most (4824 flame, 239 smoulder), 0 refused, 9458 steady particles at most 720/s,
 expiry, the fire demo's max reached 0.5-10.3 ms (a full expiry scan of every site each frame, 0.25-0.45 ms at about
 4600 sites, sometimes on the frame of both scans).
 
+### Combat feel
+
+How damage feels on the screen (`vortex.fx:feel`, GPU-free, tests `DamageVignette.*`, `HitMarker.*`, `Dispersion.*`;
+the game's `CombatFeel` and `SpellFx` feed and draw them; fight.md "HUD" says when). Presentation only: none of it
+decides damage, an op or a hash, and `sim::Blast` makes none of it.
+
+- **The damage vignette** (`fx::DamageVignette`): a red screen edge drawn in the present pass from
+  `FrameUniforms::edgeVignette` (strength, a screen direction, the direction's share; `HudCanvas::EdgeVignette` keeps the
+  strongest request of a frame). No HUD quad: the present pass already reads every pixel, and the edge is a uniform
+  branch that costs nothing while the strength is 0 (L6). A hit rises in 0.05 s to a peak of 0.35 for the smallest hit
+  and 1 for a hit of 40 % of the health, then decays with 0.32 s; a hit during a pulse adds half its peak. Under 35 %
+  health a faint edge (at most 0.3) beats about 70 times a minute; a dead player has none. With a known source the
+  pulse is up to 75 % stronger on the source's side of the screen, turned with the camera's yaw.
+- **The hit marker** (`fx::HitMarker`): an X at the crosshair for 0.22 s, a kill's larger and red for 0.5 s; a hit
+  during a kill's marker keeps the kill's.
+- **The dispersion burst** (`fx::MakeDispersion`, `fx::EmitDispersion`): a spell's impact (`SpellFx`, where its
+  flight lands) spreads particles by its element and the hit surface's normal (from a world ray, else up): Metal fast
+  sparks in a cone that die at the first contact, Thermal embers that rise, Pressure a ring of dust along the surface,
+  Frost shards that bounce. At most `kMaxDispersionParticles` (28) a burst, a Pierce 60 % of them; a full pool takes
+  what fits. Deterministic for a seed; no allocation once its scratch vector has grown.
+
+Measured (dev build, the owner's Windows PC, not the UHD 620, 2026-12-03): `--feel-test` 4 bursts, 112 particles, 10 us
+to emit them (6.7 us at most). The present pass with the edge on every frame (a temporary hook, 3 runs each, the median
+of 120 frames at `--camera=-1,61,65,-0.241,-0.55`): 0.08-0.09 ms without and 0.10 ms with it (one run 0.19 ms while
+another build ran): about +0.01 ms, an estimate.
+
 ### Authoring
 
 ```

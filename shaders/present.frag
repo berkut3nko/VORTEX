@@ -31,6 +31,18 @@ void main() {
         color = VxLinearToSrgb(color);
     }
 
+    // The own damage: a dark red edge, stronger on the side of the damage's source. A few ALU per pixel in a pass that
+    // writes every pixel anyway; a blended full-screen quad would cost a read and a write more (about 0.15 ms on the
+    // UHD 620). The branch is uniform: no cost while there is no edge.
+    vec4 edge = u_Frame.edgeVignette;
+    if (edge.x > 0.0) {
+        vec2 p = v_Uv * 2.0 - 1.0;                                   // -1..1, y down
+        float ring = smoothstep(0.45, 1.3, length(p * vec2(0.85, 1.0)));
+        float side = max(dot(p / max(length(p), 1e-4), edge.yz), 0.0);
+        float k = edge.x * ring * mix(1.0, 0.3 + 1.4 * side, edge.w);
+        color = mix(color, vec3(0.5, 0.02, 0.01), clamp(k, 0.0, 0.85));
+    }
+
     // Backdrop of a HUD menu: darkening here costs nothing, a full-screen blended quad would not.
     color *= 1.0 - float(clamp(u_Frame.settings.w, 0, 255)) * (1.0 / 255.0);
 

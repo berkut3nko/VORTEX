@@ -5,3 +5,4 @@ export module vortex.fx;
 export import :particles;
 export import :effects;
 export import :sites;
+export import :feel;

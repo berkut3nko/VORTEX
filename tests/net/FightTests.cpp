@@ -148,14 +148,14 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
     }
     EXPECT_STREQ(net::ToString(net::CastRejection::NoCharge), "no charge");
     EXPECT_STREQ(net::ToString(net::CastRejection::Dead), "dead");
-    EXPECT_EQ(net::kProtocolVersion, 22);   // [world-2b2]: DespawnReason::Left (21: DamageCause::Goblin)
+    EXPECT_EQ(net::kProtocolVersion, 23);   // the kill marker (22: DespawnReason::Left, 21: DamageCause::Goblin)
 }
 
 TEST(FightWire, SizesAreAsDesigned) {
     net::Snapshot none, owner;
     owner.hasOwner = true;
-    EXPECT_EQ(net::Encode(owner).size() - net::Encode(none).size(), 63u);   // the magic state is 19 B (mana, gap, burnTicks)
-    EXPECT_EQ(net::kSnapshotOwnerBytes, 63u);
+    EXPECT_EQ(net::Encode(owner).size() - net::Encode(none).size(), 64u);   // the magic state is 19 B (mana, gap, burnTicks), killSeq 1 B
+    EXPECT_EQ(net::kSnapshotOwnerBytes, 64u);
     net::Snapshot one = owner;
     one.others.push_back({});
     EXPECT_EQ(net::Encode(one).size() - net::Encode(owner).size(), 19u);    // + statusBits (Leaping and Burning in bits 6-7)
@@ -411,6 +411,7 @@ namespace {
         net::RoundUpdate killerRound;
         std::vector<net::KillNotice> notices, noticesAgain;
         bool deadBitSeen = false;
+        uint8_t attackerHits = 0, attackerKillSeq = 0, victimHits = 0;   // the owner blocks' hit and kill markers
     };
 
     /// Slot 0 (team 1) kills slot 1 (team 2), 2.5 m in front of it, with blasts at its feet 20 ticks apart (80 + the rest;
@@ -461,6 +462,9 @@ namespace {
         fire = false;
         f.Passes(20);
         out.victimSawDead = victim.client->Fight().dead;
+        out.attackerHits = attacker.client->Fight().hits;
+        out.attackerKillSeq = attacker.client->Fight().killSeq;
+        out.victimHits = victim.client->Fight().hits;
         out.respawnTicksSeen = victim.client->Fight().respawnTicks;
         for (const net::RemotePlayerView& o : attacker.client->RemotePlayers()) out.deadBitSeen = out.deadBitSeen || (o.slot == 1 && o.Dead());
         // Dead: every button pushed, nothing moves; its cast edges are refused Dead.
@@ -527,6 +531,15 @@ TEST(Fight, ABlastKillsAndTheVictimRespawnsAtItsTeamSpawnAfter180Ticks) {
     EXPECT_EQ(r.healthAfter, 100);
     EXPECT_EQ(r.lifeSeqAfter, 2);
     EXPECT_LT(r.fromSpawn, 2.1f);
+}
+
+TEST(Fight, TheAttackersOwnerBlockCountsItsHitsAndItsKill) {
+    const KillRun r = RunKill();
+    ASSERT_TRUE(r.ok);
+    // Two or three blasts hit (the kill's included); one kill: the client's hit and kill markers follow these counters.
+    EXPECT_GE(r.attackerHits, 2);
+    EXPECT_EQ(r.attackerKillSeq, 1);
+    EXPECT_EQ(r.victimHits, 0);
 }
 
 TEST(Fight, ADeadPlayerIsNotSteppedAndItsCastsAreRefusedDead) {

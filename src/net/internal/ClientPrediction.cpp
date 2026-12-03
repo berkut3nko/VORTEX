@@ -145,6 +145,7 @@ namespace vortex::net {
         fight.spectator = (f.flags & Snapshot::Fight::kSpectator) != 0;
         fight.respawnTicks = f.respawnTicks;
         fight.hits = f.hits;
+        fight.killSeq = f.killSeq;
         fight.tick = snap.tick;
         const bool newLife = lifeKnown && f.lifeSeq != fight.lifeSeq;
         fight.lifeSeq = f.lifeSeq;

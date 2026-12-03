@@ -175,6 +175,9 @@ Sounds play where pictures are made. `vortex.sim` calls nothing.
 | A spell goes out | the game (`GameAudio::Voice`: offline every cast the spell scripts run, in a session every `CastFx`) | the caster's call `sfx.voice.<spell>` (one per spell, decided 2026-12-01: the spell's name or a 1-3 word call, made with the owner's local Qwen3-TTS 1.7B, `tools/audio/make_voice_lines.py`): 2D for the own cast, placed at the caster's eye (class M) for another player's; priority 2 |
 | The use key | the game | a refusal `ui.use.refused`, a locked door `sfx.mech.door.locked`; a throw `sfx.obj.throw`; a hold lost `ui.hold.dropped` |
 | The menus | the game | `ui.menu.open/close/move/select/back/value` |
+| The own damage lands | the game (`CombatFeel::Hit` / `Kill`: in a session when the owner block's `hits` / `killSeq` change, offline from the goblin hits) | `ui.hit.confirm`, a kill `ui.hit.kill`, 2D |
+| The own player is hurt | the game (`CombatFeel::Hurt`) | `sfx.player.hurt`, 2D, -4 dB for a scratch to 0 dB from a quarter of the health |
+| A villager speaks | the game (`Villagers`, `audio::Mumble`) | `sfx.voice.mumble.<s>` at the villager's mouth (see "Mumble") |
 
 The material of a voxel is its world palette name (`SoundMaterialOf`): grass, dirt, stone (with the castle's
 granite, ashlar and core), brick, wood (planks, deadwood, bark), sand, snow, glass, iron, foliage, water, lava. A model
@@ -182,6 +185,17 @@ of another palette sounds as wood.
 
 `SoundEffects::Watch` reads only the scene, so a session client hears the same blasts, impacts, mechanisms, ropes and
 pick-ups from the replicated events as the offline game. Audio never travels over the network.
+
+### Mumble
+
+A villager's line shows letter by letter at its voice's rate, and a soft syllable plays for each 3 letters of a word
+(`audio::Mumble`, GPU-free, tests `Mumble.*`). `audio::MumbleVoiceOf(speaker id)` gives each villager a fixed pitch of
+-4 to +5 semitones and 42-49 letters a second. Each syllable's file and a pitch step of +-1 semitone come from a hash of
+the voice and the letter, so a word sounds the same each time; the syllables of the word before a `?` go up 3 semitones.
+A sentence end waits 0.28 s, a comma 0.12 s, and two syllables are at least 0.06 s apart. Answering moves to the next
+node and starts its line; closing the box stops the mumble, and so does a whole line. The 10 syllable files
+(`sfx.voice.mumble.*`, 40 kB together) are made by `tools/audio/make_mumble.py` (formant synthesis, no model; it merges
+its manifest lines and licence rows, and `make_voice_lines.py --merge` leaves them alone).
 
 ### Ambience
 

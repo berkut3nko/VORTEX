@@ -14,6 +14,16 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **The combat feel: built, not reviewed** (2026-12-03; [design/fx-budget.md](design/fx-budget.md) "Combat feel",
+  [design/fight.md](design/fight.md) "HUD", [design/audio.md](design/audio.md) "Mumble"). A red screen edge in the present
+  pass for the own damage (a pulse per hit by its size, towards the threat's side, faint below 35 % health) with
+  `sfx.player.hurt`; a hit marker and a red kill marker with `ui.hit.confirm` / `ui.hit.kill` (protocol 23: the owner
+  block's `killSeq`); spell impacts spread particles by the element and the surface normal (at most 28 a burst); a
+  villager's line shows letter by letter with soft syllables at its own pitch (10 synthesized files, 40 kB). Offline the
+  goblins feed the same code. Measured (this PC): G23 14 bursts, 348 particles, 52 us to emit them; the edge about
+  +0.01 ms in the present pass (an estimate). `DamageVignette.*`, `HitMarker.*`, `Dispersion.*`, `Mumble.*`,
+  `Fight.TheAttackersOwnerBlockCountsItsHitsAndItsKill`, `--feel-test`. Not checked by us: the look in a window and the
+  sounds by ear (the hit, kill and hurt sounds, the mumble).
 - **The world mode, several sim zones, [world-2b2] (with [world-3]'s merge and split): built, not reviewed** (2026-12-02;
   [design/open-world.md](design/open-world.md) "Zones", "Merge and split"). Session key `zone_window` (server only):
   the server runs one `sim::Simulation` per group of players (`net::PlanZones`, complete linkage). The spawn's group
@@ -614,7 +624,7 @@ never been measured.
 
 ## State
 
-Tests: **1318** in ctest: 1310 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1336** in ctest: 1328 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

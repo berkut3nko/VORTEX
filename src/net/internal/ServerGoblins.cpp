@@ -186,6 +186,7 @@ namespace vortex::net {
         if (event.source != 0 && PeerOfSlot(event.source) != nullptr) {
             sim::FighterState& f = fighters[event.source - 1];
             f.hits = static_cast<uint8_t>(f.hits + 1);   // the hit marker
+            if (killed) f.killSeq = static_cast<uint8_t>(f.killSeq + 1);   // the kill marker
         }
         if (killed) {
             ++stats.goblinKills;
