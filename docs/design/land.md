@@ -374,7 +374,8 @@ has three kinds, each with one rule:
   grassland: 18 % flowers, 3 % shrub; mountain: boulders, shrubs; desert and rocky isles: a few boulders).
 - **70 / 30:** a slow density field (value noise of 40 m) gives about 30 % of the ground the full odds and the rest a
   quarter of them: dense pockets and open ground.
-- **Masks (combat hygiene):** nothing on the fine grid's roads and Hollowkeep's site; only reeds in and beside fresh
+- **Masks (combat hygiene):** nothing on the fine grid's roads and Hollowkeep's site, and no tree, plant, rock or cairn
+  within 4 m of what Hollowkeep's plan stamps (its crags cut the ground away under a feature, which then floats); only reeds in and beside fresh
   water (0.5 m deep at most, its bank up to 0.6 m above); no tall feature on slopes over 0.8; nothing under 1.2 m
   above the sea but reeds and rocks; no soft plant (shrub, fern, flowers, mushrooms, log) on bare ground: slopes over
   1.1, hard strata over 0.3, mountain ground above 43 m or over 0.5 (the owner's feedback: bushes on the grey
@@ -470,7 +471,8 @@ not hold at another. The load check never runs at generation (CLAUDE.md "World e
 **Placement.** Since `[town-1]` the settlement planner places them by reason ([settlements.md](settlements.md) "The
 settlement planner": roles, clusters, 300 m between sites of one kind). Its keep-outs are these: 30 m plus a site's size
 from Hollowkeep's curtain, out of the approach (100 m out from the gate, 50 m either side: the field, the bridge and the
-siege's attacking spawn), 50 m from the village, 30 m from the landing and the cave's mouth and chamber, 20 m from the
+siege's attacking spawn), 6 m from the bounds of every record of Hollowkeep's plan and out of the plan's own approach
+(from its outer gate; the ring road, the camp and the ditch reach past the 30 m circle), 50 m from the village, 30 m from the landing and the cave's mouth and chamber, 20 m from the
 landmark; no road, trail, site or stream bed under a footprint and 1.5 m round it; no water within 3 m; ground from 2 m
 to 80 m. Trees, plants and cairns keep 6 m, 1.5 m and 1 m from them. The roadside pass and the 50 m grid of `[land-7a]`
 are in [history/land/wayside-fill-2026-11-30.md](../history/land/wayside-fill-2026-11-30.md).

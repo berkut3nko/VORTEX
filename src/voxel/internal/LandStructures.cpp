@@ -2114,6 +2114,30 @@ namespace vortex::voxel {
             gate = keep + LandSiteDirection(map.site.gate) * map.site.curtain[size_t(map.site.gate)];
             axis = LandSiteGateAxis(map.site);
         }
+        // Hollowkeep's plan reaches past that circle (its ring road, its camp, its ditch): every record's bounds stay 6 m
+        // clear, and the approach is the plan's own, out from its outer gate.
+        struct FortBox {
+            glm::vec2 lo, hi;
+        };
+        std::vector<FortBox> fortBoxes;
+        glm::vec2 fortGate(0.0f), fortAxis(0.0f);
+        if (map.site.placed) {
+            const FortPlan fort = PlanFort(map, land);
+            for (const FortRecord& r : fort.records)
+                fortBoxes.push_back({glm::vec2(float(r.min.x), float(r.min.z)) * vs - 6.0f, glm::vec2(float(r.max.x), float(r.max.z)) * vs + 6.0f});
+            fortGate = fort.gatePoint;
+            fortAxis = fort.axis;
+        }
+        // True when the box [lo, hi] (world metres) meets Hollowkeep or its approach.
+        const auto meetsFort = [&](glm::vec2 lo, glm::vec2 hi) {
+            if (!map.site.placed) return false;
+            for (const FortBox& b : fortBoxes)
+                if (lo.x < b.hi.x && hi.x > b.lo.x && lo.y < b.hi.y && hi.y > b.lo.y) return true;
+            const glm::vec2 c = (lo + hi) * 0.5f, h = (hi - lo) * 0.5f, q = c - fortGate;
+            const float reach = std::sqrt(h.x * h.x + h.y * h.y);
+            const float along = q.x * fortAxis.x + q.y * fortAxis.y, across = q.x * -fortAxis.y + q.y * fortAxis.x;
+            return along > -20.0f - reach && along < 100.0f + reach && std::abs(across) < 50.0f + reach;
+        };
         struct Keepout {
             glm::vec2 at;
             float radius;
@@ -2315,6 +2339,7 @@ namespace vortex::voxel {
                 const glm::vec2 q = c - gate;
                 const float along = q.x * axis.x + q.y * axis.y, across = q.x * -axis.y + q.y * axis.x;
                 if (along > -20.0f - reach && along < 100.0f + reach && std::abs(across) < 50.0f + reach) return false;
+                if (meetsFort(c - h, c + h)) return false;
             }
             for (const Keepout& p : points) {
                 if (p.village && clusters[size_t(cluster)].role == LandRole::Village) continue;
@@ -2603,6 +2628,7 @@ namespace vortex::voxel {
                         const glm::vec2 q = site.at - gate;
                         const float along = q.x * axis.x + q.y * axis.y, across = q.x * -axis.y + q.y * axis.x;
                         if (along > -20.0f - site.radius && along < 100.0f + site.radius && std::abs(across) < 50.0f + site.radius) continue;
+                        if (meetsFort(site.at - site.radius, site.at + site.radius)) continue;
                     }
                     const glm::vec2 h = glm::vec2(site.radius);
                     lots.push_back({site.at - h, site.at + h, site.at, cluster, LandStructureKind::VillageWall});
@@ -2623,7 +2649,8 @@ namespace vortex::voxel {
             const int turn = std::abs(d.x) >= std::abs(d.y) ? (d.x >= 0.0f ? 0 : 2) : (d.y >= 0.0f ? 1 : 3);
             LandStructureSite dungeon = PlanLandStructureAt(map, land, LandStructureKind::GoblinDungeon, chamber, turn, Hash32(seed + 0x676f62u));
             const glm::vec2 k = dungeon.at - keep;
-            if (!map.site.placed || std::sqrt(k.x * k.x + k.y * k.y) >= castle + dungeon.radius) {
+            const glm::vec2 dlo = glm::vec2(float(dungeon.min.x), float(dungeon.min.z)) * vs, dhi = glm::vec2(float(dungeon.max.x), float(dungeon.max.z)) * vs;
+            if (!map.site.placed || (std::sqrt(k.x * k.x + k.y * k.y) >= castle + dungeon.radius && !meetsFort(dlo, dhi))) {
                 const int cluster = open(LandRole::Dungeon, regionAt(chamber));
                 out.sites.push_back(std::move(dungeon));
                 LandStructureSite& site = out.sites.back();

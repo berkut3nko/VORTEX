@@ -207,7 +207,7 @@ bay (a plan check, like fortress.md's proportion checks).
 |---|---|---|
 | `FortShape::Crag` | a basalt plug from an integer outline (8-12 corners from the site's hash), a 70-degree face, joints as deco ids | `[castle-1]` |
 | `FortShape::Scarp` | the rock-cut face along a wall run: the ground cut to a 70-degree basalt face, 5-6 m high | `[castle-1]` |
-| `FortShape::Road` | the ring road as a cut-and-fill bed on the slope (1 in 10), with a low basalt kerb on the downhill side | `[castle-1]` |
+| `FortShape::Road` | the ring road as a cut-and-fill bed on the slope (1 in 10), with a low basalt kerb on the downhill side (none within 4.5 m of either end, where the drawbridge's deck and the camp's pad meet the bed) | `[castle-1]` |
 | Ward walls on their own polygons | the core's walls and the barbican's walls as Wall runs, each with its walk height (fortress.md `FortWalk`) | `[castle-1]` |
 | A bent passage | a passage (Vault) that turns 90 degrees inside a gate tower (G3) | `[castle-2]` |
 | 2 portcullis slots in one passage | 2 grooves 6 m apart, 5 murder holes between them | `[castle-2]` |

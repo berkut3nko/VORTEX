@@ -26,7 +26,7 @@ export namespace vortex::voxel {
         Trench = 3,   ///< the ditch: air down to a level floor with 1:1 sides, in the curtain's sectors at the gate
         Vault = 4,    ///< a barrel vault's air: a half circle over the footprint [a, b] from `lo`, along x (id 0) or z (id 1)
         Tunnel = 5,   ///< a lined passage from a to b, its floor rising from `lo` to `hi`: the culvert's crawl and room
-        Spiral = 6,   ///< a lined spiral stair in a 1 m shaft around a, from `lo` up to the ground at `hi`; open below `lo + height`
+        Spiral = 6,   ///< a lined spiral stair in a shaft of radius `half` around a, from `lo` up to the ground at `hi`; open below `lo + height`
         Roof = 7,     ///< a pitched roof from its eaves at `lo`: a cone or pyramid (`roof` Cone, the footprint of `block`) or a gable
         LeanTo = 8,   ///< a timber-framed building against the curtain's inner face from a to b, `half` deep, its floor at `lo`
         Scaffold = 9, ///< construction scaffolding along a face from a to b, standing out along `out`, decks every 2.5 m from `lo` up to `hi`; `height` the rise of a flight from the ground to `lo` (0: the lowest deck stands on the ground, solid under it; < 0: no flight from the ground)
@@ -97,7 +97,7 @@ export namespace vortex::voxel {
         glm::vec2 b{0.0f};           ///< Box: max (x, z). Wall: the run's end. Block: the outward unit vector
         float lo = 0.0f;             ///< Box: the bottom. Wall: the walk at a. Block: the floor level. Trench: the floor
         float hi = 0.0f;             ///< Box: the top. Wall: the walk at b. Block: the top of the shell
-        float half = 0.0f;           ///< Wall: half the thickness. Block: half the size
+        float half = 0.0f;           ///< Wall: half the thickness. Block: half the size. Spiral: the shaft's radius
         float gapLo = 0.0f;          ///< Wall: no wall where the distance along the run lies in [gapLo, gapHi]
         float gapHi = -1.0f;
         float walkLeft = -1.0e30f;   ///< Block: the wall walk on the tower's left (+side) and right; a door at each
@@ -251,6 +251,19 @@ export namespace vortex::voxel {
 
     /// @brief A Wall record's walk height at `t` metres along it from a (level beside towers, a ramp between).
     float FortWalk(const FortRecord& wall, float t);
+
+    /// @brief A spiral stair (fortress.md "Towers"): its middle (world x, z), the shaft's radius, its foot and its top. The
+    /// sector k (kTurn's 30 degrees from the record's u axis) has its lowest step's top at foot + 0.25 ((k + phase) mod 12 + 1),
+    /// and each turn rises 3 m.
+    struct FortStair {
+        glm::vec2 centre{0.0f};
+        float radius = 0.0f;
+        float foot = 0.0f, top = 0.0f;
+        int phase = 0;
+    };
+
+    /// @brief The stair of a Spiral record or a Block's shaft; radius 0 for any other record.
+    FortStair FortStairOf(const FortRecord& record);
 
     /// @brief World metres of a point of the plan's frame (x east, height, z south).
     glm::vec3 FortFramePoint(const FortPlan& plan, glm::vec3 frame);

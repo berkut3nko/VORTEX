@@ -1352,12 +1352,9 @@ namespace vortex::voxel {
             std::vector<Stair> stairs;
             for (size_t i = 0; i < n; ++i) {
                 const FortRecord& r = plan.records[i];
-                if (r.shape == FortShape::Spiral) stairs.push_back({r.a, r.lo, r.hi, int(i)});
-                if (r.shape == FortShape::Block) {
-                    const glm::vec2 o = r.b, side(-o.y, o.x);
-                    const float k = r.block == FortBlock::Keep ? -(r.half - 4.1f) : 0.0f;
-                    stairs.push_back({r.a + o * k + side * k, r.lo, r.hi - 0.5f, int(i)});
-                }
+                const FortStair s = FortStairOf(r);
+                if (s.radius <= 0.0f) continue;
+                stairs.push_back({s.centre, s.foot, r.shape == FortShape::Block ? s.top - 0.5f : s.top, int(i)});
             }
             for (const Stair& st : stairs) {
                 constexpr int kSamples = 48;

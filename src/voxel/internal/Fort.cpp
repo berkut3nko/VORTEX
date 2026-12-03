@@ -761,7 +761,8 @@ namespace vortex::voxel {
                 setBounds(r, c - reach, c + reach, eave - 0.5f, eave + pitch * half + vs);
                 plan.records.push_back(r);
             };
-            roof(plan.keep, 5.25f, top, 1.0f);
+            // The middle spire stays clear of the stair's shaft, so the stair comes out onto the roof walk.
+            roof(plan.keep, 2.25f, top, 2.75f);
             for (const float du : {-6.75f, 6.75f})
                 for (const float dv : {-6.75f, 6.75f}) roof(plan.keep + axis * du + side * dv, 1.5f, top + 2.5f + kMerlon, 2.0f);
         }
@@ -945,15 +946,17 @@ namespace vortex::voxel {
             plan.records.push_back(r);
             return plan.records.size() - 1;
         };
-        const auto spiral = [&](glm::vec2 c, float lo, float hi, float height) {
+        // A spiral stair from lo up to hi; its top step faces `out` (plan metres; none: any way).
+        const auto spiral = [&](glm::vec2 c, float lo, float hi, float height, glm::vec2 out) {
             FortRecord sp;
             sp.shape = FortShape::Spiral;
             sp.a = P(c.x, c.y);
             sp.lo = Y(lo);
             sp.hi = Y(hi);
-            sp.half = 1.0f;
+            sp.half = 1.25f;
+            sp.b = Dir(out.x, out.y);
             sp.height = height;
-            setBounds(sp, sp.a - 1.5f, sp.a + 1.5f, sp.lo - 0.5f, sp.hi + 2.5f);
+            setBounds(sp, sp.a - (sp.half + 0.5f), sp.a + (sp.half + 0.5f), sp.lo - 0.5f, sp.hi + 2.5f);
             plan.records.push_back(sp);
         };
         {
@@ -975,7 +978,7 @@ namespace vortex::voxel {
             plan.records[crawl].bulkheadAt = 8.25f;
             const size_t room = tunnel({104.0f, 6.0f}, {104.0f, 9.5f}, -3.75f, -3.75f, 2.0f, 2.5f);
             plan.records[room].caps = 3;
-            spiral({104.0f, 7.75f}, -3.75f, 0.0f, 2.5f);
+            spiral({104.0f, 7.75f}, -3.75f, 0.0f, 2.5f, {0.0f, 1.0f});   // out into the ward, away from the curtain
             plan.culvert = true;
             plan.culvertMouth = P(104.0f, -2.5f);
             plan.culvertFloor = Y(-1.0f);
@@ -1011,7 +1014,8 @@ namespace vortex::voxel {
             fbox(102.5f, 43.0f, 106.0f, 46.5f, 7.0f, 10.0f, 0);
             fbox(104.5f, 43.0f, 106.0f, 44.5f, 6.5f, 7.0f, 0);
             fbox(104.5f, 43.0f, 106.0f, 44.5f, 6.5f, 6.875f, m.water);
-            spiral({98.5f, 45.0f}, 7.0f, 12.0f, 3.5f);
+            // Inside the sanctum's 3 m shell (the keep's room is 5 m either side of its middle), out towards its middle.
+            spiral({98.5f, 43.5f}, 7.0f, 12.0f, 3.5f, {0.70710678f, -0.70710678f});
             // The secret stair tunnel: 1 m wide and 2.25 m high, south out of the keep, west under the Anvil's south rim,
             // south through the mound to the foot of its face, where a tuff plug closes it.
             const float foot = std::clamp(natural(P(92.0f, 60.0f)) - H0, -16.0f, -2.0f);
@@ -1137,6 +1141,24 @@ namespace vortex::voxel {
                                   glm::vec3(campX, campLevel, 74.0f), glm::vec3(19.0f, 5.0f, 4.0f), glm::vec3(19.0f, 8.8f, 4.0f), glm::vec3(45.0f, 4.0f, 36.0f),
                                   glm::vec3(87.0f, 12.8f, 25.0f), glm::vec3(21.0f, 13.0f, 39.5f), glm::vec3(90.0f, 12.0f, 44.5f), glm::vec3(88.0f, 8.0f, 27.0f)})
             plan.walkTargets.push_back(P3(t.x, t.y, t.z));
+        // Each block's roof (an unfinished tower has none) and the keep's floors, beside the stair's step that comes up to
+        // them: a stair that stops short or opens into a roof leaves them out of reach.
+        for (const FortRecord& r : plan.records) {
+            if (r.shape != FortShape::Block || (r.trim & FortTrim_Unfinished) != 0) continue;
+            const FortStair st = FortStairOf(r);
+            const glm::vec2 side(-r.b.y, r.b.x);
+            std::vector<float> levels;
+            if (r.block == FortBlock::Keep)
+                for (float f = r.lo + 5.25f; f < r.hi - 2.5f; f += 6.0f) levels.push_back(f);
+            levels.push_back(r.hi);
+            for (const float level : levels) {
+                const int rank = (int(std::floor((level - r.lo) / 0.25f + 1.0e-3f)) - 1) % 12;
+                const int s = ((rank - st.phase) % 12 + 12) % 12;
+                const glm::vec2 mid(kTurn[s][0] + kTurn[(s + 1) % 12][0], kTurn[s][1] + kTurn[(s + 1) % 12][1]), d = mid / Length(mid);
+                const glm::vec2 p = st.centre + (r.b * d.x + side * d.y) * (st.radius + 0.5f);
+                plan.walkTargets.push_back(glm::vec3(p.x, level, p.y));
+            }
+        }
         // 13. The siege checks' data (castle-siege.md "Static checks first (the structure bench)"): what shuts, the wards,
         // the attacker routes the bench can walk (R1 the gates, R2 the old gate, R3 the climb, R4 the mine, R5 the tunnel;
         // R6's chute needs the Updraft, no walk) and the defence points.
@@ -1264,6 +1286,34 @@ namespace vortex::voxel {
         return wall.lo + (wall.hi - wall.lo) * (t - wall.flatA) / ramp;
     }
 
+    FortStair FortStairOf(const FortRecord& r) {
+        FortStair s;
+        if (r.shape == FortShape::Spiral) {
+            s.centre = r.a;
+            s.radius = r.half;
+            s.foot = r.lo;
+            s.top = r.hi;
+            // The step that comes up to the top faces `b`.
+            if (r.b.x != 0.0f || r.b.y != 0.0f) {
+                const int top = (int(std::floor((r.hi - r.lo) / 0.25f + 0.5f)) - 1) % 12;
+                s.phase = ((top - Sector(r.b)) % 12 + 12) % 12;
+            }
+        } else if (r.shape == FortShape::Block) {
+            // A tower's stair in its middle, wide to 0.75 m short of its shell (a gate tower's 1 m: its room is 1.5 m);
+            // the keep's in its back corner away from the door, against its 3 m shell, turned so that its step flush with
+            // each floor faces the room.
+            const bool isKeep = r.block == FortBlock::Keep;
+            s.radius = isKeep ? 1.5f : (r.block == FortBlock::GateTower ? 1.0f : 1.25f);
+            const float k = isKeep ? -(r.half - 3.0f - s.radius) : 0.0f;
+            const glm::vec2 side(-r.b.y, r.b.x);
+            s.centre = r.a + r.b * k + side * k;
+            s.foot = r.lo;
+            s.top = r.hi;
+            s.phase = isKeep ? 7 : 0;
+        }
+        return s;
+    }
+
     bool FortRows(const FortPlan& plan, int x0, int z0, int x1, int z1, int& lo, int& hi, const float* ground, float vs) {
         bool any = false;
         float cur[kChunkSize * kChunkSize];
@@ -1316,8 +1366,15 @@ namespace vortex::voxel {
                         const float S = TerrainSurface(r, glm::vec2((float(x) + 0.5f) * vs, (float(z) + 0.5f) * vs), g, d, top);
                         if (d > 0.0f && std::abs(S - g) < 0.5f * vs) continue;   // past its faces
                         const bool road = r.shape == FortShape::Road;
-                        // A road's kerb: 0.5 m over its bed's edge where the bed stands on fill.
-                        const bool kerb = road && d > -0.5f && d <= 0.0f && S > g + 0.25f;
+                        // A road's kerb: 0.5 m over its bed's edge where the bed stands on fill; none across its ends (the
+                        // drawbridge's deck, the camp's pad), or it stands in the way as a lip a player cannot step over.
+                        const auto nearEnd = [&](const glm::vec3& e) {
+                            const glm::vec2 q = glm::vec2((float(x) + 0.5f) * vs, (float(z) + 0.5f) * vs) - glm::vec2(e.x, e.y);
+                            const float reach = r.half + 2.5f;   // the end's cap and the sides the deck or the pad meets
+                            return Dot(q, q) < reach * reach;
+                        };
+                        const bool kerb = road && d > -0.5f && d <= 0.0f && S > g + 0.25f && !nearEnd(r.points[0]) &&
+                                          !nearEnd(r.points[size_t(r.corners) - 1]);
                         const float bottom = std::min(g, S) - (d <= 0.0f || S < g ? 1.0f : 0.0f);
                         const int y0 = std::max(lo.y, int(std::floor(bottom / vs))), y1 = std::min(hi.y, int(std::ceil((std::max(g, S) + (kerb ? 0.5f : 0.25f)) / vs)));
                         for (int y = y0; y < y1; ++y) {
@@ -1519,14 +1576,17 @@ namespace vortex::voxel {
                 break;
             }
 
-            case FortShape::Spiral:
+            case FortShape::Spiral: {
+                // A 0.25 m lining round the shaft.
+                const float lining = (r.half + 0.25f) * (r.half + 0.25f);
+                const int phase = FortStairOf(r).phase;
                 for (int z = lo.z; z < hi.z; ++z)
                     for (int x = lo.x; x < hi.x; ++x) {
                         const glm::vec2 q = glm::vec2((float(x) + 0.5f) * vs, (float(z) + 0.5f) * vs) - r.a;
                         const float r2 = Dot(q, q);
-                        if (r2 >= 1.5625f) continue;
-                        const bool shaft = r2 < 1.0f, newel = r2 < 0.04f;
-                        const float base = shaft && !newel ? 0.25f * float(Sector(q) + 1) : 0.0f;
+                        if (r2 >= lining) continue;
+                        const bool shaft = r2 < r.half * r.half, newel = r2 < 0.04f;
+                        const float base = shaft && !newel ? 0.25f * float((Sector(q) + phase) % 12 + 1) : 0.0f;
                         for (int y = lo.y; y < hi.y; ++y) {
                             const float ym = (float(y) + 0.5f) * vs, rel = ym - r.lo;
                             if (rel < -0.25f || ym >= r.hi + 2.25f) continue;
@@ -1540,6 +1600,7 @@ namespace vortex::voxel {
                         }
                     }
                 break;
+            }
 
             case FortShape::Roof: {
                 const glm::vec2 o = r.b, side(-o.y, o.x);
@@ -1781,8 +1842,9 @@ namespace vortex::voxel {
                 const bool isKeep = r.block == FortBlock::Keep;
                 const float R = r.half;
                 const float first = isKeep ? 5.0f : 3.0f, step = isKeep ? 6.0f : 3.0f;
-                // The spiral stair: in the middle of a tower, in the keep's back corner away from the door.
-                const glm::vec2 shaft = isKeep ? glm::vec2(-(R - 4.1f), -(R - 4.1f)) : glm::vec2(0.0f);
+                const FortStair stair = FortStairOf(r);
+                const glm::vec2 shaft(Dot(stair.centre - r.a, o), Dot(stair.centre - r.a, side));
+                const float shaftR2 = stair.radius * stair.radius;
                 const float towerShell = r.block == FortBlock::GateTower ? 1.0f : 1.5f;
                 for (int z = lo.z; z < hi.z; ++z)
                     for (int x = lo.x; x < hi.x; ++x) {
@@ -1799,8 +1861,8 @@ namespace vortex::voxel {
                         // What depends on the column only: the stair, the corners, the openings' geometry.
                         const glm::vec2 q(u, v), sq = q - shaft;
                         const float sr2 = Dot(sq, sq);
-                        const bool inShaft = sr2 < 1.0f, newel = sr2 < 0.04f;
-                        const float stepBase = inShaft && !newel ? 0.25f * float(Sector(sq) + 1) : 0.0f;
+                        const bool inShaft = sr2 < shaftR2, newel = sr2 < 0.04f;
+                        const float stepBase = inShaft && !newel ? 0.25f * float((Sector(sq) + stair.phase) % 12 + 1) : 0.0f;
                         const bool turret = isKeep && R - au < 2.5f && R - av < 2.5f;
                         const bool squareCorner = isKeep || u < 0.0f;
                         const float along = au >= av ? v : u;
@@ -1863,9 +1925,10 @@ namespace vortex::voxel {
                                 continue;
                             }
                             const float rel = ym - r.lo - first;
-                            // A landing at each wall walk; the storey floors keep out of the 2.5 m over it, so its door is clear.
+                            // A landing at each wall walk; the storey floors keep out of the 2.5 m over it, so its door is clear,
+                            // and out of the 2 m under it, so no floor lies under a landing with less than a head's room.
                             const bool landing = (v > 0.0f && ym >= r.walkLeft - 0.25f && ym < r.walkLeft) || (v <= 0.0f && ym >= r.walkRight - 0.25f && ym < r.walkRight);
-                            const bool overWalk = (ym >= r.walkLeft - 0.25f && ym < r.walkLeft + 2.5f) || (ym >= r.walkRight - 0.25f && ym < r.walkRight + 2.5f);
+                            const bool overWalk = (ym >= r.walkLeft - 2.25f && ym < r.walkLeft + 2.5f) || (ym >= r.walkRight - 2.25f && ym < r.walkRight + 2.5f);
                             const bool floorRow = !overWalk && rel >= 0.0f && rel - step * std::floor(rel / step) < 0.25f;
                             const bool joistRow = !overWalk && joistColumn && rel + 0.25f >= 0.0f &&
                                                   (rel + 0.25f) - step * std::floor((rel + 0.25f) / step) < 0.25f;

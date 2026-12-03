@@ -14,6 +14,7 @@
 #include <memory>
 #include <tuple>
 #include <set>
+#include <string>
 #include <vector>
 
 import vortex.voxel;
@@ -391,6 +392,75 @@ TEST(Fort, TowersHaveSplayedSlitsAndASpiralStairToTheRoof) {
     EXPECT_GE(steps, 50);
 }
 
+TEST(Fort, EverySpiralStairClimbsToItsTopAndOpensOntoEachFloor) {
+    // Every Spiral record and every block's shaft: each step stands under 1.875 m of headroom up to the top, the step flush
+    // with the top opens onto solid ground beside the shaft with headroom over it, and so does the step flush with each
+    // storey's floor. The shafts are wide enough for a player (radius 0.3 m) beside the newel.
+    const FortWorld& w = FortSetup();
+    const float vs = w.land.voxelSize;
+    const auto clear = [&](glm::vec2 p, float floor) {
+        for (float h = 0.125f; h < 1.875f; h += 0.25f)
+            if (VoxelAt(*w.generator, vs, glm::vec3(p.x, floor + h, p.y)) != 0) return false;
+        return true;
+    };
+    // The top face of the voxels whose centres lie under h: where a surface at h stands in the voxels.
+    const auto snap = [&](float h) { return std::ceil(h / vs - 0.5f) * vs; };
+    int stairs = 0, floorExits = 0;
+    for (const FortRecord& r : w.plan.records) {
+        const FortStair st = FortStairOf(r);
+        if (st.radius <= 0.0f) continue;
+        ++stairs;
+        const bool block = r.shape == FortShape::Block;
+        const std::string name = std::string(block ? "block" : "spiral") + " at (" + std::to_string(r.a.x) + ", " + std::to_string(r.a.y) + ")";
+        EXPECT_GE(st.radius - 0.2f, 0.75f) << name << ": a 0.75 m ring beside the newel";
+        const glm::vec2 o = block ? r.b : glm::vec2(1.0f, 0.0f), side(-o.y, o.x);
+        const auto dirOf = [&](int sector) {
+            const float angle = (30.0f * float(sector) + 15.0f) * 3.14159265f / 180.0f;
+            return o * std::cos(angle) + side * std::sin(angle);
+        };
+        const float walk = 0.5f * (0.2f + st.radius);
+        // The storeys' floor tops (blocks only), which a flush step must open onto.
+        std::vector<float> floors;
+        if (block) {
+            const bool keep = r.block == FortBlock::Keep;
+            const float first = keep ? 5.0f : 3.0f, step = keep ? 6.0f : 3.0f;
+            for (float f = r.lo + first + 0.25f; f < r.hi - 2.5f; f += step) floors.push_back(f);
+        }
+        float last = st.foot;
+        int lastSector = -1, steps = 0;
+        for (int j = 0;; ++j) {
+            const int k = j % 12;   // the step's rank in its turn: its top is 0.25 (k + 1) over the turn's foot
+            const float top = st.foot + float(j / 12) * 3.0f + 0.25f * float(k + 1);
+            if (top > st.top + 1.0e-3f) break;
+            const float stand = snap(top);
+            const int sector = ((k - st.phase) % 12 + 12) % 12;
+            const glm::vec2 d = dirOf(sector), p = st.centre + d * walk;
+            EXPECT_NE(VoxelAt(*w.generator, vs, glm::vec3(p.x, stand - 0.125f, p.y)), 0) << name << ": step " << j;
+            EXPECT_TRUE(clear(p, stand)) << name << ": headroom over step " << j;
+            for (const float f : floors) {
+                if (std::abs(snap(f) - stand) > 1.0e-3f) continue;
+                const glm::vec2 out = st.centre + d * (st.radius + 0.375f);
+                // A floor a wall walk's landing replaces (a tower's storey under its door) may be missing.
+                if (VoxelAt(*w.generator, vs, glm::vec3(out.x, stand - 0.125f, out.y)) == 0) continue;
+                EXPECT_TRUE(clear(out, stand)) << name << ": headroom where the step at " << f - r.lo << " m opens onto its floor";
+                ++floorExits;
+            }
+            last = top;
+            lastSector = sector;
+            ++steps;
+        }
+        // The last step lies at most a step (0.25 m) under the top.
+        EXPECT_LE(snap(st.top) - snap(last), 0.25f + 1.0e-3f) << name << ": the last step is a step under the top";
+        ASSERT_GE(lastSector, 0) << name;
+        EXPECT_GE(steps, 12) << name;
+        const glm::vec2 out = st.centre + dirOf(lastSector) * (st.radius + 0.375f);
+        EXPECT_NE(VoxelAt(*w.generator, vs, glm::vec3(out.x, snap(st.top) - 0.125f, out.y)), 0) << name << ": ground beside the top step";
+        EXPECT_TRUE(clear(out, snap(st.top))) << name << ": the top step opens into the open";
+    }
+    EXPECT_GE(stairs, 12) << "T1-T6, the Horn tower, G1's 2 gate towers, the keep, the drain and the undercroft";
+    EXPECT_GE(floorExits, 20);
+}
+
 TEST(Fort, EveryFlankTowerOpensOntoItsWallWalks) {
     // From each walk, through the door on its centre line, there is 1.875 m of headroom just inside the tower.
     const FortWorld& w = FortSetup();
@@ -682,4 +752,75 @@ TEST(Fort, TheSecretTunnelLeadsFromTheCisternToItsTuffPlug) {
     const glm::vec3 mouth = w.plan.tunnelMouth;
     const glm::vec3 inside = mouth - glm::vec3(w.plan.south.x, 0.0f, w.plan.south.y) * 0.75f;
     EXPECT_EQ(voxels.At(inside + glm::vec3(0.0f, 1.0f, 0.0f)), w.land.materials.tuff) << "the plug";
+}
+
+TEST(Fort, NoPlantRockOrLogOfTheLandLiesInTheCastle) {
+    // The land's plants, rocks and logs stand on the natural ground; the castle's terrain records cut and fill it. None
+    // lies in a record's bounds (and 4 m round them), so none floats over a cut ward or lies across the road: with and
+    // without them the castle's chunks hold the same voxels, from 2 m under the natural ground to 4 m over it.
+    const FortWorld& w = FortSetup();
+    const float vs = w.land.voxelSize;
+    LandGeneratorSettings bare = w.land;
+    bare.trees = false;
+    const std::shared_ptr<IWorldGenerator> without = CreateLandGenerator(w.map, bare);
+    glm::ivec3 lo(INT32_MAX), hi(INT32_MIN);
+    for (const FortRecord& r : w.plan.records) {
+        lo = glm::min(lo, r.min);
+        hi = glm::max(hi, r.max);
+    }
+    const int margin = int(std::ceil(4.0f / vs));
+    auto a = std::make_unique<Chunk>(), b = std::make_unique<Chunk>();
+    int compared = 0;
+    for (int cz = (lo.z - margin) >> 5; cz <= (hi.z + margin - 1) >> 5; ++cz)
+        for (int cx = (lo.x - margin) >> 5; cx <= (hi.x + margin - 1) >> 5; ++cx) {
+            // Only columns a record's bounds (with the margin) cover entirely.
+            bool covered = false;
+            for (const FortRecord& r : w.plan.records)
+                covered = covered || (cx * kChunkSize >= r.min.x - margin && (cx + 1) * kChunkSize <= r.max.x + margin &&
+                                      cz * kChunkSize >= r.min.z - margin && (cz + 1) * kChunkSize <= r.max.z + margin);
+            if (!covered) continue;
+            float gLo = 1.0e30f, gHi = -1.0e30f;
+            for (int z = 0; z <= kChunkSize; z += 8)
+                for (int x = 0; x <= kChunkSize; x += 8) {
+                    const float g = LandHeight(*w.map, w.land, float(cx * kChunkSize + x) * vs, float(cz * kChunkSize + z) * vs);
+                    gLo = std::min(gLo, g);
+                    gHi = std::max(gHi, g);
+                }
+            for (int cy = int(std::floor((gLo - 2.0f) / vs)) >> 5; cy <= int(std::floor((gHi + 4.0f) / vs)) >> 5; ++cy) {
+                const glm::ivec3 c(cx, cy, cz);
+                *a = Chunk{};
+                *b = Chunk{};
+                const ChunkContent ca = w.generator->Generate(c, *a), cb = without->Generate(c, *b);
+                ++compared;
+                // A uniform chunk leaves its ids unset.
+                for (int i = 0; i < kChunkSize * kChunkSize * kChunkSize; ++i) {
+                    const uint8_t with = ca.kind == ChunkKind::Dense ? a->ids[size_t(i)] : ca.uniformId;
+                    const uint8_t plain = cb.kind == ChunkKind::Dense ? b->ids[size_t(i)] : cb.uniformId;
+                    ASSERT_EQ(with, plain) << "chunk (" << cx << ", " << cy << ", " << cz << "), voxel index " << i << ": id " << int(with)
+                                           << " with the land's nature, " << int(plain) << " without";
+                }
+            }
+        }
+    EXPECT_GT(compared, 300);
+}
+
+TEST(Fort, TheRoadMeetsTheDrawbridgeWithoutALip) {
+    // Along the gate's axis from the road's last metres onto the deck (the road turns away 2 m past its end): no rise a
+    // player cannot step (0.35 m). A kerb across the road's end once stood 0.5 m proud there.
+    const FortWorld& w = FortSetup();
+    const float vs = w.land.voxelSize;
+    float prev = 0.0f;
+    int samples = 0;
+    for (float t = w.plan.bridgeSpan + 2.5f; t > w.plan.bridgeSpan - 3.0f; t -= vs) {
+        const glm::vec2 p = w.plan.gatePoint + w.plan.axis * t;
+        float top = -1.0e9f;
+        for (float y = w.plan.gateGround + 3.0f; y > w.plan.gateGround - 6.0f; y -= vs)
+            if (VoxelAt(*w.generator, vs, glm::vec3(p.x, y, p.y)) != 0) {
+                top = y + 0.5f * vs;
+                break;
+            }
+        ASSERT_GT(top, -1.0e8f) << "ground at " << t << " m out";
+        if (samples++ > 0) EXPECT_LE(std::abs(top - prev), 0.35f) << "at " << t << " m out from the gate";
+        prev = top;
+    }
 }
