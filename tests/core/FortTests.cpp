@@ -602,7 +602,7 @@ TEST(Fort, TheHallAndTheChapelStandInTheCore) {
     CachedVoxels voxels{w, {}};
     EXPECT_EQ(voxels.Plan(64.0f, 3.875f, 40.0f), m.planks) << "the hall's floor";
     EXPECT_EQ(voxels.Plan(64.0f, 5.0f, 40.0f), 0) << "the hall is open";
-    EXPECT_EQ(voxels.Plan(64.0f, 7.875f, 42.0f), m.planks) << "its upper floor";
+    EXPECT_EQ(voxels.Plan(60.5f, 7.875f, 42.0f), m.planks) << "its loft";
     EXPECT_EQ(voxels.Plan(64.0f, 5.0f, 36.25f), 0) << "its door to the core";
     EXPECT_EQ(voxels.Plan(58.25f, 5.0f, 40.0f), m.ashlar) << "its wall";
     EXPECT_EQ(voxels.Plan(77.0f, 5.0f, 40.5f), 0) << "the chapel is open";
@@ -839,13 +839,15 @@ TEST(Fort, CarveWritesTheGlyphsOfItsText) {
         r.part = FortPart::Interiors;
         r.shape = FortShape::Carve;
         r.id = m.gold;
-        r.a = glm::vec2(0.0f, 0.0f);
+        // The wall's layer lies on the right of b, (b.y, -b.x) = -z: the face is at z = 1 voxel. The floor's is the row
+        // under hi. The bounds are wider than either layer: the record decides its layer itself.
+        r.a = floor ? glm::vec2(0.0f, 0.0f) : glm::vec2(0.0f, vs);
         r.b = glm::vec2(1.0f, 0.0f);
         r.hi = 1.0f;
         r.text = 0;
         if (floor) r.out = glm::vec2(0.0f, 1.0f);
         r.min = floor ? glm::ivec3(0, 4, 0) : glm::ivec3(0, 0, 0);
-        r.max = floor ? glm::ivec3(16, 5, 8) : glm::ivec3(16, 8, 1);
+        r.max = floor ? glm::ivec3(16, 9, 8) : glm::ivec3(16, 8, 3);
         plan.records.push_back(r);
         std::vector<float> ground(size_t(kChunkSize) * kChunkSize, -1000.0f);
         auto chunk = std::make_unique<Chunk>();
@@ -854,7 +856,7 @@ TEST(Fort, CarveWritesTheGlyphsOfItsText) {
         for (int z = 0; z < kChunkSize; ++z)
             for (int y = 0; y < kChunkSize; ++y)
                 for (int x = 0; x < kChunkSize; ++x) {
-                    const bool inside = x >= r.min.x && x < r.max.x && y >= r.min.y && y < r.max.y && z >= r.min.z && z < r.max.z;
+                    const bool inside = x < 16 && (floor ? y == 7 && z < 8 : y < 8 && z == 0);
                     const int row = floor ? z : 7 - y;
                     const bool glyph = inside && FortGlyph(plan.texts[0][size_t(x / kFortGlyphAdvance)], x % kFortGlyphAdvance, row);
                     EXPECT_EQ(chunk->Get(x, y, z), glyph ? m.gold : 0) << (floor ? "floor " : "wall ") << x << " " << y << " " << z;
@@ -905,4 +907,44 @@ TEST(Fort, EveryRoomBoxLiesInsideTheCastleBox) {
     EXPECT_NE(FindFortRoom(w.plan, "hall"), nullptr);
     EXPECT_EQ(FindFortRoom(w.plan, "dungeon"), nullptr);
     for (const FortReadable& rd : w.plan.readables) EXPECT_TRUE(in(rd.at)) << rd.id;
+}
+
+TEST(Fort, TheHallAisleAndD1StayClear) {
+    // castle-interiors.md "Rules every room keeps" 1 and 2: from the north door to the aisle, the aisle z 39.5-40.75 to the
+    // dais, and 1.5 m round D1 are air up to 2 m over the hall's floor, on a floor; the throne, the law and the fireplace
+    // stand where the design puts them.
+    const FortWorld& w = FortSetup();
+    const WorldMaterials& m = w.land.materials;
+    const float vs = w.land.voxelSize;
+    CachedVoxels voxels{w, {}};
+    const auto clear = [&](float x0, float z0, float x1, float z1, const char* what) {
+        for (float z = z0 + 0.5f * vs; z < z1; z += vs)
+            for (float x = x0 + 0.5f * vs; x < x1; x += vs) {
+                for (float y = 4.0f + 0.5f * vs; y < 6.0f; y += vs) ASSERT_EQ(voxels.Plan(x, y, z), 0) << what << " at " << x << " " << y << " " << z;
+                ASSERT_NE(voxels.Plan(x, 4.0f - 0.5f * vs, z), 0) << what << ": a floor at " << x << " " << z;
+            }
+    };
+    clear(63.25f, 36.75f, 64.75f, 39.5f, "the way from the north door");
+    clear(58.75f + 1.25f, 39.5f, 66.75f, 40.75f, "the aisle");
+    for (float z = 38.5f; z < 41.5f; z += vs)
+        for (float x = 62.5f; x < 65.5f; x += vs) {
+            if ((x - 64.0f) * (x - 64.0f) + (z - 40.0f) * (z - 40.0f) > 1.5f * 1.5f) continue;
+            for (float y = 4.0f + 0.5f * vs; y < 6.0f; y += vs) ASSERT_EQ(voxels.Plan(x, y, z), 0) << "D1's circle at " << x << " " << y << " " << z;
+        }
+    EXPECT_EQ(voxels.Plan(68.0f, 4.5f - 0.5f * vs, 40.0f - 0.5f * vs), m.ashlar) << "the dais";
+    EXPECT_EQ(voxels.Plan(68.5f, 5.0f - 0.5f * vs, 40.0f), m.wood) << "the throne's seat";
+    EXPECT_EQ(voxels.Plan(68.5f, 7.25f - 0.5f * vs, 40.0f), m.clothCrimson) << "the canopy";
+    EXPECT_EQ(voxels.Plan(65.0f, 7.875f, 42.0f), 0) << "the hall is open to the roof over its middle";
+    EXPECT_EQ(voxels.Plan(60.5f, 7.875f, 42.0f), m.planks) << "the loft";
+    EXPECT_EQ(voxels.Plan(65.5f, 7.875f, 37.5f), m.planks) << "the gallery";
+    EXPECT_EQ(voxels.Plan(65.0f, 4.5f, 43.0f), 0) << "the fireplace's opening";
+    EXPECT_EQ(voxels.Plan(65.0f, 6.25f, 43.0f), m.ashlar) << "its hood";
+    // The law: some voxels of the gable's inner face are carved dark, none deeper than 1 voxel.
+    int carved = 0;
+    for (float z = 37.5f; z < 42.5f; z += vs)
+        for (float y = 8.0f; y < 11.5f; y += vs) {
+            carved += voxels.Plan(69.25f + 0.5f * vs, y, z) == m.ashlarDark ? 1 : 0;
+            EXPECT_NE(voxels.Plan(69.25f + 1.5f * vs, y, z), m.ashlarDark) << "1 voxel deep at " << y << " " << z;
+        }
+    EXPECT_GT(carved, 150) << "4 lines of letters";
 }

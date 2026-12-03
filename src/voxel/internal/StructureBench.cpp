@@ -660,6 +660,7 @@ namespace vortex::voxel {
                     one.site = plan.site;
                     one.origin = plan.origin;
                     one.keep = plan.keep;
+                    one.texts = plan.texts;   // a Carve record names its text by index
                     one.records.resize(1);
                     auto scratch = std::make_unique<Chunk>();
                     auto chunk = std::make_unique<Chunk>();
@@ -810,6 +811,7 @@ namespace vortex::voxel {
         alone.site = plan.site;
         alone.origin = plan.origin;
         alone.keep = plan.keep;
+        alone.texts = plan.texts;
         alone.records.resize(1);
         auto aloneChunk = std::make_unique<Chunk>();
         const auto writtenIn = [&](int i, int y0, int y1) {

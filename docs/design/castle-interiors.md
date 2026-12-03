@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[room-1]`-`[room-10]` designed (2026-12-03). `[room-1]` built, not reviewed (2026-12-03). |
+| Status | `[room-1]`-`[room-10]` designed (2026-12-03). `[room-1]`, `[room-2]` built, not reviewed (2026-12-03). |
 | Decided | The owner, 2026-12-03: "continue improving the castle: add more story, a jail, a kitchen, a market, the king's hall, a mage tower, an armory, living rooms". |
 | Next | `[room-1]`-`[room-4]` before Saturday 2026-12-05; `[room-5]`-`[room-10]` after it. The order is in "Stages". |
 | Open | None. Questions 1-14 are settled with the recommended answers (2026-12-03, "Open questions (with the answer we recommend)"). |
@@ -253,8 +253,8 @@ The refit:
 - **The throne**: at (68.5, 4.5, 40), facing west. An oak seat 0.75 x 0.75 m, a back 1.75 m high, a gold crest (a
   3 x 3 voxel anvil) on the back. A canopy of `cloth_crimson` over it, 2.75 m high, on 2 oak posts.
 - **The law**: 4 lines carved on the east gable over the throne, centred on z 40. The glyph voxels become
-  `ashlarDark`, 1 voxel deep (new shape `Carve`). Lines and their top heights: "WHO HOLDS" 11.25, "THE HALL" 10.5,
-  "HOLDS" 9.75, "THE RIDGE" 9.0. Glyphs are 3 x 5 voxels (0.375 x 0.625 m), 1 voxel apart. The widest line is
+  `ashlarDark`, 1 voxel deep (new shape `Carve`). Lines and their top heights: "WHO HOLDS" 11.875, "THE HALL" 11.125,
+  "HOLDS" 10.375, "THE RIDGE" 9.625 (the last line clears the gallery's rail, whose top is 9.0). Glyphs are 3 x 5 voxels (0.375 x 0.625 m), 1 voxel apart. The widest line is
   4.375 m, inside the gable's 6.5 m.
 - **The fireplace**: on the south wall, x 63.75-66.25, opening 1.5 m high, hood of ashlar to 7.0. It replaces the
   torch at (64, 43.25). Its flue rises inside the south wall and leaves the roof at 17.25 as a stack. The kitchen
@@ -620,7 +620,7 @@ block, no new mechanism, no light count change):
 | ID | Stage | Tests (new) | Bench | Camera | Est. |
 |---|---|---|---|---|---|
 | `[room-1]` (built 2026-12-03, not reviewed) | Plumbing: `FortPart::Interiors`, `FortPlan::rooms`, `readables`, Hollowkeep's `walkFrom`; `FortShape::Carve` with the font and the text table; `kFortStampRevision`; the 3 cloth materials; `--camera room:<name>` | `Fort.CarveWritesTheGlyphsOfItsText`, `Fort.StampRevisionChangesThePlanHash`, `Materials.ClothHasNoColliderAndBurns`, `Fort.EveryRoomBoxLiesInsideTheCastleBox` | walkFrom stands (no `no start`) | `room:hall` (today's hall) | 0.5 day |
-| `[room-2]` | The king's hall: the loft and the gallery, the dais, the throne and canopy, the law, the fireplace and stack, banners, benches | `Fort.TheHallAisleAndD1StayClear`; the caps test unchanged (14 lights, 48 props) | dais, gallery, loft | `room:hall` | 1 day |
+| `[room-2]` (built 2026-12-03, not reviewed) | The king's hall: the loft and the gallery, the dais, the throne and canopy, the law, the fireplace and stack, banners, benches | `Fort.TheHallAisleAndD1StayClear`; the caps test unchanged (14 lights, 48 props) | dais, gallery, loft | `room:hall` | 1 day |
 | `[room-3]` | The market: 7 stalls, the cross, the barrels moved | `Fort.NoMarketRecordInTheStreetOrTheLanes` | 7 stall fronts | `room:market` | 0.5 day |
 | `[room-4]` | Castle people and readables: `PlanCastleFolk` (Dobbin, Anselm now; Wick and Lessa when their rooms exist), the height ray, the phase rule, `[E] Read`, `assets/lore/`, the 4 dialogue files, the 2 village nodes | `CastleFolk.AtMostFourAndEachStandsOnItsFloor`, `CastleFolk.OnlyPeopleWhoseRoomExistsArePlaced`, `CastleFolk.HiddenOutsideTheOpenPhase`, `Fort.ReadablesKeep2mFromEveryMechanism`; the `Castle folk:` log line in docs/verify.md | none | `room:market`, `room:chapel` | 1 day (stretch for Saturday) |
 
@@ -640,11 +640,20 @@ Each stage also updates this document's "Stages" state, ROADMAP "Now" and the te
 ### As built
 
 - `[room-1]` (2026-12-03): `FortShape::Carve` (13) writes the glyphs of `FortPlan::texts[text]` (`FortGlyph`, A-Z, 0-9
-  and the space) into the voxels of its bounds; on a wall the rows fall from `hi`, on a floor they run along `out`.
+  and the space) into one voxel layer that the record decides itself (on a wall the layer on the right of `b`, the
+  rows falling from `hi`; on a floor the row under `hi`, the rows along `out`); its bounds only limit it.
   `FortPlanHash` mixes `kFortStampRevision` (1) and the texts; rooms and readables stay out of it. `FortPlan::rooms`
   holds `hall`, `chapel` and `sanctum` (the rooms that exist); `FindFortRoom` finds one by name. The cloth ids are
   99-101 (`kClothFirstId`), bore cost 3 each. `--camera room:<name>` takes the room's eye and look; an unknown name
   fails an expectation. `walkFrom` stays D1 (open question 12).
+- `[room-2]` (2026-12-03): the hall's upper floor is split into the loft (x 58.75-62.25) and the gallery (z
+  36.75-38.25) with a rail; the dais has 2 steps to 4.5; the throne, its gold crest and a cloth canopy stand on it.
+  The fireplace on the south wall has an ashlarDark hearth, a soot back, a hood and a brick stack to 17.25; its embers
+  light replaces the torch at (64, 43.25), and the east torch moves to (69.25, 42.75), so the castle keeps 14 lights.
+  3 banners with gold anvils, 2 benches (the north one in 2 halves, so the way from the north door stays open) and the 4 lines of the law ("WHO HOLDS / THE HALL / HOLDS / THE RIDGE",
+  ashlarDark, carved into the east gable's inner face, tops 11.875 to 9.625: at the design's 9.0 the gallery's
+  rail hid "THE RIDGE") are built. The bench's reach targets are the dais, the gallery
+  and the loft. The records are in `FortPart::Interiors`; the gable stays in `FortPart::Rooms`.
 
 ## Rejected alternatives
 

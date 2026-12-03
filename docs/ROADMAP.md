@@ -14,12 +14,14 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
-- **Castle interiors [room-1]: built, not reviewed** (2026-12-03; [design/castle-interiors.md](design/castle-interiors.md)).
+- **Castle interiors [room-1], [room-2]: built, not reviewed** (2026-12-03; [design/castle-interiors.md](design/castle-interiors.md)).
   The plumbing for Hollowkeep's rooms: `FortPart::Interiors`, `FortPlan::rooms` and `readables`, the `Carve` shape
   with a 3 x 5 glyph font and the plan's text table, `kFortStampRevision` in `FortPlanHash`, 3 cloth materials at the
   fixed ids 99-101 (foliage flags and fire class; id 98 stays free for the goblin branch's blood id) and the game's
   `--camera room:<name>`. `kFortGoldenHash`, `kLandStructuresGoldenHash` (every plan hash mixes the stamp revision),
-  `MaterialTableHash`, the spell table and `buildHash` change; no protocol change.
+  `MaterialTableHash`, the spell table and `buildHash` change; no protocol change. [room-2] fits out the king's hall:
+  the loft and the gallery, the dais and the throne, the fireplace (its embers replace a torch: 14 lights), banners,
+  benches and the law carved into the east gable; the bench reaches the dais, the gallery and the loft.
 - **Hollowkeep v2: the twin-crag site, the gate sequence, weak spots and hidden ways [castle-1]..[castle-3]: built, not
   reviewed** (2026-12-01 and -02; [design/castle-siege.md](design/castle-siege.md) "The site as built", "The gate
   sequence as built", "Weak spots and hidden ways as built"). The owner: a castle laid out as a maze of wards. `voxel::PlanFort` makes the v2 plan in a frame
@@ -636,7 +638,7 @@ never been measured.
 
 ## State
 
-Tests: **1338** in ctest: 1330 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1339** in ctest: 1331 GoogleTest cases (6 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

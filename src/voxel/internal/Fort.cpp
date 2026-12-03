@@ -873,6 +873,25 @@ namespace vortex::voxel {
         }
         mark(FortPart::Walkway);
 
+        // Letters carved 1 voxel deep into the inner face of an east wall at plan x `face` (castle-interiors.md "Data"), a
+        // line of glyphs centred on z `cz` with its top at `top`, reading south. The start and the top lie on voxel edges.
+        const auto carve = [&](const char* text, float face, float cz, float top, uint8_t id) {
+            const int columns = int(std::string_view(text).size()) * kFortGlyphAdvance - 1;
+            const float z0 = cz - float(columns / 2) * vs;
+            FortRecord r;
+            r.shape = FortShape::Carve;
+            r.id = id;
+            r.a = glm::round(P(face, z0) / vs) * vs;
+            r.b = Dir(0.0f, 1.0f);
+            r.hi = std::round(Y(top) / vs) * vs;
+            r.text = uint8_t(plan.texts.size());
+            plan.texts.emplace_back(text);
+            const glm::vec2 lo = glm::min(P(face, z0 - vs), P(face + vs, z0 + float(columns + 1) * vs));
+            const glm::vec2 hi = glm::max(P(face, z0 - vs), P(face + vs, z0 + float(columns + 1) * vs));
+            r.min = glm::ivec3(C(lo.x), C(r.hi) - kFortGlyphHeight - 1, C(lo.y));
+            r.max = glm::ivec3(C(hi.x), C(r.hi) + 1, C(hi.y));
+            plan.records.push_back(r);
+        };
         // 10. The core's buildings: the hall (D1, 12 x 8 m, 2 storeys) and the chapel, ashlar shells under slate gables.
         const auto gable = [&](float cx, float cz, bool alongX, float half, float length, float eave) {
             FortRecord r;
@@ -898,8 +917,11 @@ namespace vortex::voxel {
             fbox(x0 + 0.75f, z0 + 0.75f, x1 - 0.75f, z1 - 0.75f, floor, wallTop, 0);
         };
         hallShell(58.0f, 36.0f, 70.0f, 44.0f, 4.0f, 12.0f);
-        fbox(58.75f, 36.75f, 69.25f, 43.25f, 7.75f, 8.0f, m.planks);   // the upper floor
-        fbox(58.75f, 36.75f, 60.0f, 41.0f, 7.75f, 8.0f, 0);             // its stair well
+        // The upper floor (castle-interiors.md "The king's hall"): the servants' loft over the west end and the north
+        // gallery; the rest of the hall is open to the roof.
+        fbox(58.75f, 36.75f, 62.25f, 43.25f, 7.75f, 8.0f, m.planks);   // the loft
+        fbox(62.25f, 36.75f, 69.25f, 38.25f, 7.75f, 8.0f, m.planks);   // the gallery
+        fbox(58.75f, 36.75f, 60.0f, 41.0f, 7.75f, 8.0f, 0);             // the loft's stair well
         for (int k = 0; k < 15; ++k) {
             const float z0 = 41.0f - 0.25f * float(k + 1), top = 4.0f + 0.25f * float(k + 1);
             fbox(58.75f, z0, 60.0f, z0 + 0.25f, 4.0f, std::min(top, 7.75f), m.planks);
@@ -908,6 +930,61 @@ namespace vortex::voxel {
         for (const float x : {60.5f, 67.5f})
             for (const float y : {5.25f, 9.0f}) fbox(x - 0.375f, 35.5f, x + 0.375f, 37.0f, y, y + 1.5f, 0);   // windows
         gable(64.0f, 40.0f, true, 4.75f, 6.25f, 11.25f);
+        mark(FortPart::Rooms);
+        // The hall's fit-out (castle-interiors.md "The king's hall"): the gallery's rail, the dais and the throne under
+        // its canopy, the law on the east gable, the fireplace and its stack, the banners and the benches. The aisle
+        // z 39.5-40.75 from the north door to the dais and 1.5 m round D1 stay clear.
+        {
+            for (int k = 0; k < 5; ++k) {   // the rail: oak posts 1.75 m apart and 2 rails, 1 m high
+                const float x = 62.25f + 1.75f * float(k);
+                fbox(std::min(x, 69.125f), 38.125f, std::min(x, 69.125f) + 0.125f, 38.25f, 8.0f, 8.875f, m.wood);
+            }
+            fbox(62.25f, 38.125f, 69.25f, 38.25f, 8.875f, 9.0f, m.wood);
+            fbox(62.25f, 38.125f, 69.25f, 38.25f, 8.375f, 8.5f, m.wood);
+            fbox(66.75f, 37.75f, 69.25f, 42.25f, 4.0f, 4.25f, m.ashlar);   // the dais: 2 steps of 0.25 m
+            fbox(67.25f, 37.75f, 69.25f, 42.25f, 4.25f, 4.5f, m.ashlar);
+            fbox(68.125f, 39.625f, 68.875f, 40.375f, 4.5f, 5.0f, m.wood);   // the throne's seat, facing west
+            fbox(68.875f, 39.625f, 69.125f, 40.375f, 4.5f, 6.25f, m.wood);   // its back
+            fbox(68.75f, 39.875f, 68.875f, 40.25f, 6.0f, 6.125f, m.gold);   // the crest: a gold anvil of 3 x 3 voxels
+            fbox(68.75f, 40.0f, 68.875f, 40.125f, 5.875f, 6.0f, m.gold);
+            fbox(68.75f, 39.875f, 68.875f, 40.25f, 5.75f, 5.875f, m.gold);
+            for (const float z : {39.25f, 40.625f}) fbox(67.75f, z, 67.875f, z + 0.125f, 4.5f, 7.125f, m.wood);   // the canopy's posts
+            fbox(67.75f, 39.25f, 69.25f, 40.75f, 7.125f, 7.25f, m.clothCrimson);
+            // The fireplace on the south wall: jambs and a hood of ashlar, a soot back cut 0.25 m into the wall, a stone
+            // hearth flush with the floor, embers; its stack leaves the roof at 17.25.
+            for (const float x : {63.5f, 66.25f}) fbox(x, 42.5f, x + 0.25f, 43.25f, 4.0f, 5.5f, m.ashlar);
+            fbox(63.5f, 42.5f, 66.5f, 43.25f, 5.5f, 7.0f, m.ashlar);
+            fbox(63.75f, 43.25f, 66.25f, 43.5f, 4.0f, 6.0f, m.soot);
+            fbox(63.75f, 42.5f, 66.25f, 43.25f, 3.875f, 4.0f, m.ashlarDark);
+            fbox(64.625f, 42.75f, 65.375f, 43.25f, 4.0f, 4.125f, m.torch);
+            fbox(64.5f, 43.25f, 65.5f, 44.25f, 12.0f, 17.25f, m.brick);
+            // 3 banners hanging from the rail, each with a gold anvil.
+            for (const float x : {63.5f, 65.5f, 67.5f}) {
+                fbox(x - 0.375f, 38.25f, x + 0.375f, 38.375f, 6.5f, 8.875f, m.clothCrimson);
+                fbox(x - 0.125f, 38.375f, x + 0.25f, 38.5f, 7.875f, 8.0f, m.gold);
+                fbox(x, 38.375f, x + 0.125f, 38.5f, 7.75f, 7.875f, m.gold);
+                fbox(x - 0.125f, 38.375f, x + 0.25f, 38.5f, 7.625f, 7.75f, m.gold);
+            }
+            // 2 oak benches on 2 legs each; the north one in 2 halves, so the way from the north door stays open.
+            const auto bench = [&](float x0, float x1, float z0) {
+                fbox(x0, z0, x1, z0 + 0.375f, 4.375f, 4.5f, m.wood);
+                for (const float x : {x0, x1 - 0.125f}) fbox(x, z0 + 0.125f, x + 0.125f, z0 + 0.25f, 4.0f, 4.375f, m.wood);
+            };
+            bench(62.0f, 63.125f, 37.5f);
+            bench(64.875f, 66.0f, 37.5f);
+            bench(62.0f, 66.0f, 42.125f);
+            // The law of the ridge over the throne (beat 1): 4 lines carved into the east gable's inner face, centred
+            // on z 40, reading south (left to right for a player facing the throne).
+            int line = 0;
+            for (const char* text : {"WHO HOLDS", "THE HALL", "HOLDS", "THE RIDGE"}) {
+                const float top = 11.875f - 0.75f * float(line++);   // the last line clears the gallery rail (9.0)
+                carve(text, 69.25f, 40.0f, top, m.ashlarDark);
+            }
+            plan.walkTargets.push_back(P3(68.0f, 4.5f, 40.0f));    // the dais
+            plan.walkTargets.push_back(P3(65.5f, 8.0f, 37.5f));    // the gallery
+            plan.walkTargets.push_back(P3(60.5f, 8.0f, 39.0f));    // the loft
+        }
+        mark(FortPart::Interiors);
         hallShell(74.0f, 38.0f, 80.0f, 43.0f, 4.0f, 9.0f);
         fbox(73.5f, 39.75f, 75.0f, 41.25f, 4.0f, 6.5f, 0);   // the chapel's door, west
         fbox(79.0f, 40.125f, 80.5f, 40.875f, 5.5f, 7.75f, 0);   // its east window
@@ -1115,8 +1192,9 @@ namespace vortex::voxel {
             brazier(19.5f, 7.5f, 5.0f);
             torch(84.75f, 26.5f, {0.0f, -1.0f}, 6.0f);     // G3's passage at its turn
             torch(85.5f, 29.0f, {1.0f, 0.0f}, 6.0f);
-            torch(64.0f, 43.25f, {0.0f, -1.0f}, 6.0f);    // the hall
-            torch(69.25f, 40.0f, {-1.0f, 0.0f}, 10.0f);
+            // The hall: its fireplace's embers (castle-interiors.md "The king's hall"), a torch on the east gable south of the law.
+            plan.lights.push_back({P3(65.0f, 4.75f, 43.0f), kEmbers, 3.5f, 6.0f});
+            torch(69.25f, 42.75f, {-1.0f, 0.0f}, 10.0f);
             torch(94.0f, 37.0f, {-1.0f, 0.0f}, 15.5f);    // the keep's door
             torch(58.0f, 40.0f, {-1.0f, 0.0f}, 6.5f);     // the core's west side, by the hall
             const auto prop = [&](FortProp kind, float x, float z, float floor, bool planX) {
@@ -1245,7 +1323,7 @@ namespace vortex::voxel {
                 const glm::vec3 a = P3(lo.x, lo.y, lo.z), b = P3(hi.x, hi.y, hi.z);
                 plan.rooms.push_back({name, FortBox{glm::min(a, b), glm::max(a, b)}, P3(eye.x, eye.y, eye.z), P3(look.x, look.y, look.z), Y(lo.y)});
             };
-            room("hall", {58.75f, 4.0f, 36.75f}, {69.25f, 12.0f, 43.25f}, {59.5f, 6.25f, 42.5f}, {69.0f, 8.0f, 39.5f});
+            room("hall", {58.75f, 4.0f, 36.75f}, {69.25f, 12.0f, 43.25f}, {61.75f, 9.25f, 42.75f}, {68.5f, 7.0f, 39.5f});
             room("chapel", {74.75f, 4.0f, 38.75f}, {79.25f, 9.0f, 42.25f}, {75.0f, 6.0f, 42.0f}, {79.0f, 5.0f, 40.0f});
             room("sanctum", {97.0f, 12.0f, 35.0f}, {107.0f, 17.0f, 45.0f}, {98.0f, 14.75f, 44.0f}, {104.5f, 12.5f, 36.5f});
         }
@@ -1444,11 +1522,20 @@ namespace vortex::voxel {
             case FortShape::Carve: {
                 if (size_t(r.text) >= plan.texts.size()) break;
                 const std::string& text = plan.texts[r.text];
+                // The record decides its own 1-voxel layer; its bounds only limit the loop. A floor's layer is the row
+                // under `hi`, a wall's the voxels whose centres lie within 1 voxel on the right of `b`, (b.y, -b.x).
                 const bool floor = r.out.x != 0.0f || r.out.y != 0.0f;
+                const int floorRow = int(std::round(r.hi / vs)) - 1;
+                const glm::vec2 depth(r.b.y, -r.b.x);
                 for (int z = lo.z; z < hi.z; ++z)
                     for (int y = lo.y; y < hi.y; ++y)
                         for (int x = lo.x; x < hi.x; ++x) {
+                            if (floor && y != floorRow) continue;
                             const glm::vec2 q = glm::vec2((float(x) + 0.5f) * vs, (float(z) + 0.5f) * vs) - r.a;
+                            if (!floor) {
+                                const float d = Dot(q, depth);
+                                if (d < 0.0f || d >= vs) continue;
+                            }
                             const int column = int(std::floor(Dot(q, r.b) / vs));
                             const int row = int(std::floor(floor ? Dot(q, r.out) / vs : (r.hi - (float(y) + 0.5f) * vs) / vs));
                             if (column < 0 || size_t(column / kFortGlyphAdvance) >= text.size()) continue;
