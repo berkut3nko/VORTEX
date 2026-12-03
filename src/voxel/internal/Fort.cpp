@@ -1415,6 +1415,15 @@ namespace vortex::voxel {
             room("market", {56.0f, 0.0f, 8.0f}, {80.0f, 6.0f, 21.0f}, {78.75f, 5.0f, 12.0f}, {62.0f, 0.5f, 17.0f});
             room("chapel", {74.75f, 4.0f, 38.75f}, {79.25f, 9.0f, 42.25f}, {75.0f, 6.0f, 42.0f}, {79.0f, 5.0f, 40.0f});
             room("sanctum", {97.0f, 12.0f, 35.0f}, {107.0f, 17.0f, 45.0f}, {98.0f, 14.75f, 44.0f}, {104.5f, 12.5f, 36.5f});
+            // The readable notes (castle-interiors.md "Readable notes") whose room exists.
+            const auto readable = [&](const char* id, const char* in, glm::vec3 at) {
+                if (FindFortRoom(plan, in) != nullptr) plan.readables.push_back({id, P3(at.x, at.y, at.z)});
+            };
+            readable("kitchen_list", "kitchen", {65.5f, 0.5f, 42.75f});
+            readable("ysolde_journal", "tower-study", {43.5f, 12.8f, 39.0f});
+            readable("king_letter", "bedchamber", {100.5f, 23.0f, 35.0f});
+            readable("armory_tally", "armory", {88.0f, 0.0f, 4.5f});
+            readable("market_board", "market", {65.75f, 0.0f, 18.25f});
         }
         return plan;
     }

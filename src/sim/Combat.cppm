@@ -129,6 +129,9 @@ export namespace vortex::sim {
     inline constexpr uint8_t kMaxRoundEnd = 6;
     inline constexpr uint8_t kDraw = 255;              ///< Round::winner of a draw
     const char* ToString(RoundPhase phase);
+    /// @brief Whether a client draws Hollowkeep's castle people (castle-interiors.md "Castle people"): offline always, in
+    /// a session only in the event's Open phase (`Warmup`), so no figure stands in a fight.
+    constexpr bool CastleFolkShown(bool session, RoundPhase phase) { return !session || phase == RoundPhase::Warmup; }
     const char* ToString(RoundEnd end);
     /// @brief The round machine (decision 11). Server-only; `RoundUpdate` carries it.
     struct Round {

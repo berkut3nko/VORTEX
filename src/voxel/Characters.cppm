@@ -9,6 +9,7 @@ module;
 export module vortex.voxel:characters;
 
 import :landstructures;
+import :fort;
 
 // Where the characters of the starter region stand (engine/docs/design/characters.md): the villagers from the village's
 // plan and the goblins from the dungeon's plan. Both are functions of the plan alone, so every side places them alike;
@@ -40,6 +41,15 @@ export namespace vortex::voxel {
         bool walking = false;
     };
     VillagerPose VillagerAt(const Villager& villager, uint32_t tick);
+
+    /// @brief The castle people's list stays apart from the village's (castle-interiors.md "Castle people").
+    inline constexpr size_t kMaxCastleFolk = 4;
+
+    /// @brief Hollowkeep's castle people (castle-interiors.md "Castle people"): Wick in the jail, Brother Anselm in the
+    /// chapel, Lessa in the mage tower's library and Dobbin by the market cross, each only when the plan has the room
+    /// (`FortPlan::rooms`). `y` is the plan floor (world metres); each side lays a person on the floor under a ray from
+    /// 1.5 m over it. At most kMaxCastleFolk, in that order; none for an unplaced plan.
+    std::vector<Villager> PlanCastleFolk(const FortPlan& plan);
 
     /// @brief One goblin's home in the dungeon (world metres, the floor) and whether it is the chief.
     struct GoblinHome {

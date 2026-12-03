@@ -991,3 +991,43 @@ TEST(Fort, NoMarketRecordInTheStreetOrTheLanes) {
     EXPECT_EQ(voxels.Plan(65.25f, 0.125f, 18.75f), m.granite) << "the cross's step";
     EXPECT_EQ(voxels.Plan(65.25f, 2.25f, 18.75f), m.granite) << "its shaft";
 }
+
+TEST(CastleFolk, AtMostFourAndEachStandsOnItsFloor) {
+    // castle-interiors.md "Castle people": at most 4; at both ends of each walk the voxel under the plan floor is solid and
+    // the 1.75 m over it are air, so the ray from 1.5 m over the floor lands each person on that floor.
+    const FortWorld& w = FortSetup();
+    const float vs = w.land.voxelSize;
+    const std::vector<Villager> folk = PlanCastleFolk(w.plan);
+    ASSERT_FALSE(folk.empty());
+    EXPECT_LE(folk.size(), kMaxCastleFolk);
+    CachedVoxels voxels{w, {}};
+    for (const Villager& v : folk)
+        for (const glm::vec3 at : {v.home, v.away}) {
+            EXPECT_NE(voxels.At(at - glm::vec3(0.0f, 0.5f * vs, 0.0f)), 0) << v.id << ": a floor under " << at.x << " " << at.y << " " << at.z;
+            for (float y = 0.5f * vs; y < 1.75f; y += vs)
+                EXPECT_EQ(voxels.At(at + glm::vec3(0.0f, y, 0.0f)), 0) << v.id << ": air at " << y << " m over its floor";
+        }
+}
+
+TEST(CastleFolk, OnlyPeopleWhoseRoomExistsArePlaced) {
+    // castle-interiors.md "Castle people": the jail and the mage tower come later, so Wick and Lessa wait for their rooms.
+    const FortWorld& w = FortSetup();
+    const auto ids = [](const std::vector<Villager>& folk) {
+        std::vector<std::string> out;
+        for (const Villager& v : folk) out.push_back(v.id);
+        return out;
+    };
+    EXPECT_EQ(ids(PlanCastleFolk(w.plan)), (std::vector<std::string>{"castle_chaplain", "castle_peddler"}));
+    FortPlan more = w.plan;
+    more.rooms.push_back({"jail", {}, {}, {}, 0.0f});
+    more.rooms.push_back({"tower-library", {}, {}, {}, 0.0f});
+    EXPECT_EQ(ids(PlanCastleFolk(more)), (std::vector<std::string>{"castle_prisoner", "castle_chaplain", "castle_scholar", "castle_peddler"}));
+    FortPlan none = w.plan;
+    none.rooms.clear();
+    EXPECT_TRUE(PlanCastleFolk(none).empty());
+    EXPECT_TRUE(PlanCastleFolk(FortPlan{}).empty());
+    // Each person stands in its room's plan point: Dobbin by the market cross, on the street's side of it.
+    const std::vector<Villager> folk = PlanCastleFolk(w.plan);
+    const glm::vec3 dobbin = FortFramePoint(w.plan, glm::vec3(65.25f, 0.0f, 16.75f));
+    EXPECT_NEAR(glm::length(folk[1].home - dobbin), 0.0f, 1.0e-3f);
+}

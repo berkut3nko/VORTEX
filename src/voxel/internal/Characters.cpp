@@ -124,6 +124,31 @@ namespace vortex::voxel {
         return out;
     }
 
+    std::vector<Villager> PlanCastleFolk(const FortPlan& plan) {
+        std::vector<Villager> out;
+        if (!plan.placed) return out;
+        // Plan metres (x east, height, z south), the room that must exist, and the direction a person looks at home.
+        struct Folk {
+            const char* id;
+            const char* room;
+            glm::vec3 home, away;
+            glm::vec2 look;
+        };
+        static constexpr Folk kFolk[] = {
+            {"castle_prisoner", "jail", {99.0f, 7.0f, 37.0f}, {100.0f, 7.0f, 38.5f}, {0.0f, 1.0f}},
+            {"castle_chaplain", "chapel", {76.0f, 4.0f, 40.5f}, {78.0f, 4.0f, 40.5f}, {-1.0f, 0.0f}},
+            {"castle_scholar", "tower-library", {42.0f, 8.4f, 38.5f}, {43.5f, 8.4f, 35.5f}, {0.0f, 1.0f}},
+            {"castle_peddler", "market", {65.25f, 0.0f, 16.75f}, {68.5f, 0.0f, 16.75f}, {-1.0f, 0.0f}},
+        };
+        for (const Folk& f : kFolk) {
+            if (out.size() >= kMaxCastleFolk || FindFortRoom(plan, f.room) == nullptr) continue;
+            const glm::vec2 look = plan.east * f.look.x + plan.south * f.look.y;
+            // The seeds follow the village's 8 (indices 8-11), so no castle person keeps step with a villager.
+            out.push_back(Make(f.id, FortFramePoint(plan, f.home), FortFramePoint(plan, f.away), look, static_cast<uint32_t>(kMaxVillagers + out.size())));
+        }
+        return out;
+    }
+
     VillagerPose VillagerAt(const Villager& v, uint32_t tick) {
         const uint32_t standHome = 240u + (v.seed % 5u) * 60u;          // 4-8 s
         const uint32_t standAway = 180u + ((v.seed / 5u) % 4u) * 60u;   // 3-6 s

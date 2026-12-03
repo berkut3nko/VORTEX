@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[room-1]`-`[room-10]` designed (2026-12-03). `[room-1]`-`[room-3]` built, not reviewed (2026-12-03). |
+| Status | `[room-1]`-`[room-10]` designed (2026-12-03). `[room-1]`-`[room-4]` built, not reviewed (2026-12-03). |
 | Decided | The owner, 2026-12-03: "continue improving the castle: add more story, a jail, a kitchen, a market, the king's hall, a mage tower, an armory, living rooms". |
 | Next | `[room-1]`-`[room-4]` before Saturday 2026-12-05; `[room-5]`-`[room-10]` after it. The order is in "Stages". |
 | Open | None. Questions 1-14 are settled with the recommended answers (2026-12-03, "Open questions (with the answer we recommend)"). |
@@ -622,7 +622,7 @@ block, no new mechanism, no light count change):
 | `[room-1]` (built 2026-12-03, not reviewed) | Plumbing: `FortPart::Interiors`, `FortPlan::rooms`, `readables`, Hollowkeep's `walkFrom`; `FortShape::Carve` with the font and the text table; `kFortStampRevision`; the 3 cloth materials; `--camera room:<name>` | `Fort.CarveWritesTheGlyphsOfItsText`, `Fort.StampRevisionChangesThePlanHash`, `Materials.ClothHasNoColliderAndBurns`, `Fort.EveryRoomBoxLiesInsideTheCastleBox` | walkFrom stands (no `no start`) | `room:hall` (today's hall) | 0.5 day |
 | `[room-2]` (built 2026-12-03, not reviewed) | The king's hall: the loft and the gallery, the dais, the throne and canopy, the law, the fireplace and stack, banners, benches | `Fort.TheHallAisleAndD1StayClear`; the caps test unchanged (14 lights, 48 props) | dais, gallery, loft | `room:hall` | 1 day |
 | `[room-3]` (built 2026-12-03, not reviewed) | The market: 7 stalls, the cross, the barrels moved | `Fort.NoMarketRecordInTheStreetOrTheLanes` | 7 stall fronts | `room:market` | 0.5 day |
-| `[room-4]` | Castle people and readables: `PlanCastleFolk` (Dobbin, Anselm now; Wick and Lessa when their rooms exist), the height ray, the phase rule, `[E] Read`, `assets/lore/`, the 4 dialogue files, the 2 village nodes | `CastleFolk.AtMostFourAndEachStandsOnItsFloor`, `CastleFolk.OnlyPeopleWhoseRoomExistsArePlaced`, `CastleFolk.HiddenOutsideTheOpenPhase`, `Fort.ReadablesKeep2mFromEveryMechanism`; the `Castle folk:` log line in docs/verify.md | none | `room:market`, `room:chapel` | 1 day (stretch for Saturday) |
+| `[room-4]` (built 2026-12-03, not reviewed) | Castle people and readables: `PlanCastleFolk` (Dobbin, Anselm now; Wick and Lessa when their rooms exist), the height ray, the phase rule, `[E] Read`, `assets/lore/`, the 4 dialogue files, the 2 village nodes | `CastleFolk.AtMostFourAndEachStandsOnItsFloor`, `CastleFolk.OnlyPeopleWhoseRoomExistsArePlaced`, `CastleFolk.HiddenOutsideTheOpenPhase`, `Fort.ReadablesKeep2mFromEveryMechanism`; the `Castle folk:` log line in docs/verify.md | none | `room:market`, `room:chapel` | 1 day (stretch for Saturday) |
 
 **After Saturday** (`[room-5]`-`[room-10]`: rooms cut into rock, a new block, new mechanisms and lights):
 
@@ -661,6 +661,15 @@ Each stage also updates this document's "Stages" state, ROADMAP "Now" and the te
   ironmonger's stall keeps its 2 front posts, a bar and 5 empty iron hooks, with no awning. The market cross is a
   granite step 1 m across, a shaft to 2.5 m, an arm, and an oak board on its east side. The 5 barrels stand at x 73-76.5,
   z 7 (the props stay 48). `FortPlan::rooms` has `market`. The bench's reach targets are the 7 stall fronts.
+- `[room-4]` (2026-12-03): `voxel::PlanCastleFolk` places the people of the table in "Castle people" whose room is in
+  `FortPlan::rooms` (today Brother Anselm and Dobbin; Wick waits for `jail`, Lessa for `tower-library`), at most
+  `kMaxCastleFolk` 4, with seeds after the village's 8. `sim::CastleFolkShown(session, phase)` is the phase rule. The
+  game's `Villagers` places them after the village's people, lays each on the floor under a ray from 1.5 m over its plan
+  floor and logs `Castle folk: N placed, M dialogues loaded, R readables (...)`. `FortPlan::readables` holds the notes
+  whose room exists (today `market_board`; the other 4 come with their rooms). Within 2 m of a note, when no person is
+  faced, the HUD shows `[E] Read`, and E opens `assets/lore/<id>.txt` in the dialogue box (`[E] Close` when the note
+  has no answers). The 4 dialogue files and the innkeeper's and the smith's new nodes are in `assets/dialogue/`. The
+  game's `--villagers N` script also presses E 1 m from the first note.
 
 ## Rejected alternatives
 
