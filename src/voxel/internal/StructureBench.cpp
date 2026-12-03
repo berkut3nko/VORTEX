@@ -556,7 +556,7 @@ namespace vortex::voxel {
             if (r.shape != FortShape::Block) continue;
             const glm::vec2 o = r.b, side(-o.y, o.x);
             const bool keep = r.block == FortBlock::Keep;
-            const float shell = keep ? 3.0f : r.block == FortBlock::GateTower ? 1.0f : 1.5f;
+            const float shell = keep ? 3.0f : r.block == FortBlock::GateTower ? 1.0f : r.block == FortBlock::MageTower ? kMageTowerShell : 1.5f;
             FortOpening d;
             d.record = int(i);
             d.across = side;
@@ -1083,7 +1083,8 @@ namespace vortex::voxel {
                     if (s.shape == FortShape::Block && (glm::length(r.a - s.a) < kEps || glm::length(r.b - s.a) < kEps)) seam(int(i), int(j), "wall to tower");
                 }
             }
-            if (r.shape == FortShape::Roof) {
+            // The mage tower's cone is a cupola on posts over the deck: the posts carry it, and the floating check sees them.
+            if (r.shape == FortShape::Roof && r.block != FortBlock::MageTower) {
                 for (size_t j = 0; j < n; ++j) {
                     const FortRecord& s = plan.records[j];
                     if (s.shape == FortShape::Block && glm::length(r.a - s.a) < kEps) seam(int(i), int(j), "roof on block");
@@ -1136,7 +1137,7 @@ namespace vortex::voxel {
             const float u = Dot(q, ax), w = Dot(q, side), au = std::abs(u), aw = std::abs(w);
             const bool keep = r.block == FortBlock::Keep;
             const float dist = keep || u <= 0.0f ? std::max(au, aw) : std::max(std::max(u, aw), (u + aw) * 0.70710678f);
-            const float shell = keep ? 3.0f : r.block == FortBlock::GateTower ? 1.0f : 1.5f;
+            const float shell = keep ? 3.0f : r.block == FortBlock::GateTower ? 1.0f : r.block == FortBlock::MageTower ? kMageTowerShell : 1.5f;
             if (dist < r.half - shell) return false;
             if (kind == 1) return aw < o.half && (keep ? u > 0.0f : u < 0.0f) && dist <= r.half;
             const glm::vec2 c = kind == 2 ? glm::vec2(r.walkLeftU, r.walkLeftV) : glm::vec2(r.walkRightU, r.walkRightV);

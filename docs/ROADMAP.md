@@ -24,7 +24,7 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   +0.01 ms in the present pass (an estimate). `DamageVignette.*`, `HitMarker.*`, `Dispersion.*`, `Mumble.*`,
   `Fight.TheAttackersOwnerBlockCountsItsHitsAndItsKill`, `--feel-test`. Not checked by us: the look in a window and the
   sounds by ear (the hit, kill and hurt sounds, the mumble).
-- **Castle interiors [room-1]..[room-7]: built, not reviewed** (2026-12-03; [design/castle-interiors.md](design/castle-interiors.md)).
+- **Castle interiors [room-1]..[room-8]: built, not reviewed** (2026-12-03; [design/castle-interiors.md](design/castle-interiors.md)).
   The plumbing for Hollowkeep's rooms: `FortPart::Interiors`, `FortPlan::rooms` and `readables`, the `Carve` shape
   with a 3 x 5 glyph font and the plan's text table, `kFortStampRevision` in `FortPlanHash`, 3 cloth materials at the
   fixed ids 99-101 (foliage flags and fire class; directly after the goblins' blood id 98) and the game's
@@ -44,7 +44,10 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   4 cells; Wick's cell has his pallet, his bucket, his tally marks, his carved name and his dig niche, and Wick stands
   in it. [room-7] turns the barracks lean-to into the armory (`FortBuilding::Armory`): 1 storey with a hearth and a
   flue, a forge corner with an anvil, a quench tub and a grindstone, spear racks, 2 armour stands and 6 shields; its
-  forge light makes 18.
+  forge light makes 18. [room-8] adds the mage tower (`FortBlock::MageTower`) in the core's north-west: an octagon
+  with a spiral stair, the alchemy floor, the library, the study with the half-knit ring of plain iron and crystal, and
+  the observatory deck under an open cupola. Its ground door has a bar and its north door opens onto a plank bridge
+  to the core's north walk (19 mechanisms). It has 3 lights (21) and 5 reach targets, and Lessa stands in the library.
 - **Hollowkeep v2: the twin-crag site, the gate sequence, weak spots and hidden ways [castle-1]..[castle-3]: built, not
   reviewed** (2026-12-01 and -02; [design/castle-siege.md](design/castle-siege.md) "The site as built", "The gate
   sequence as built", "Weak spots and hidden ways as built"). The owner: a castle laid out as a maze of wards. `voxel::PlanFort` makes the v2 plan in a frame
@@ -671,7 +674,7 @@ never been measured.
 
 ## State
 
-Tests: **1379** in ctest: 1371 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1380** in ctest: 1372 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

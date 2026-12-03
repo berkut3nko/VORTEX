@@ -1441,6 +1441,172 @@ namespace vortex::voxel {
             plan.walkTargets.push_back(P3(89.0f, 0.0f, 4.0f));   // the armory
         }
         mark(FortPart::Interiors);
+        // The mage tower (castle-interiors.md "The mage tower"): an octagon on the core's floor west of the well, its stair
+        // on its west side, 4 floors (the alchemy floor, the library, the study, the observatory's deck) under an open
+        // cupola. Its ground door faces south into the core; its north door opens at the walks' level onto a plank bridge
+        // to the core's north walk. The shored bay's lane, the lane by the stone stair and the well stay clear.
+        {
+            constexpr float kTowerX = 41.0f, kTowerZ = 37.0f, kTowerHalf = 4.5f, kDeck = 17.2f;
+            const size_t tower = block(FortBlock::MageTower, {kTowerX, kTowerZ}, north, kTowerHalf, 4.0f, kDeck);
+            walkDoor(tower, {kTowerX, kTowerZ}, north, kCoreWalk);
+            const auto beam = [&](glm::vec2 a, glm::vec2 b, float half, float y0, float y1, uint8_t id, float rise) {
+                FortRecord r;
+                r.shape = FortShape::Beam;
+                r.a = P(a.x, a.y);
+                r.b = P(b.x, b.y);
+                r.half = half;
+                r.lo = Y(y0);
+                r.hi = Y(y1);
+                r.id = id;
+                r.height = rise;
+                setBounds(r, glm::min(r.a, r.b) - half - vs, glm::max(r.a, r.b) + half + vs, r.lo + std::min(0.0f, rise), r.hi + std::max(0.0f, rise));
+                plan.records.push_back(r);
+            };
+            // The bridge from the north walk's inner edge (the core's north wall: 2 m thick on z 29) to the north door: planks
+            // on 2 stringers, an oak rail on 2 posts each side.
+            fbox(40.25f, 30.0f, 41.75f, 32.5f, 12.55f, kCoreWalk, m.planks);
+            for (const float x : {40.25f, 41.5f}) fbox(x, 30.0f, x + 0.25f, 32.5f, 12.3f, 12.55f, m.wood);
+            for (const float x : {40.25f, 41.625f}) {
+                for (const float z : {30.0f, 32.375f}) fbox(x, z, x + 0.125f, z + 0.125f, kCoreWalk, kCoreWalk + 1.0f, m.wood);
+                fbox(x, 30.0f, x + 0.125f, 32.5f, kCoreWalk + 0.875f, kCoreWalk + 1.0f, m.wood);
+            }
+            plan.walkTargets.push_back(P3(41.0f, kCoreWalk, 31.5f));   // the bridge
+            // Alchemy (4.0): the athanor, a brick cone with its fire mouth to the west and embers in it, its flue up the shell
+            // through every floor to over the deck; a stone bench on the east wall with alembics and jars; a brick scar.
+            fbox(42.75f, 34.25f, 44.25f, 35.75f, 4.0f, 4.75f, m.brick);
+            fbox(42.875f, 34.375f, 44.125f, 35.625f, 4.75f, 5.5f, m.brick);
+            fbox(43.0f, 34.5f, 44.0f, 35.5f, 5.5f, 6.0f, m.brick);
+            fbox(43.0f, 34.5f, 44.0f, 35.5f, 4.0f, 4.625f, 0);       // its chamber
+            fbox(42.75f, 34.75f, 43.0f, 35.25f, 4.0f, 4.5f, 0);      // its mouth
+            fbox(43.25f, 34.75f, 43.75f, 35.25f, 4.0f, 4.125f, m.torch);
+            fbox(43.25f, 34.75f, 43.75f, 35.25f, 6.0f, 18.5f, m.brick);
+            fbox(43.25f, 34.75f, 43.75f, 35.25f, 18.25f, 18.5f, m.soot);
+            fbox(43.375f, 34.875f, 43.625f, 35.125f, 4.625f, 18.5f, 0);   // the flue's draught
+            fbox(43.75f, 36.0f, 44.25f, 38.25f, 4.0f, 4.875f, m.ashlar);   // the bench
+            for (const float z : {36.125f, 37.875f}) fbox(43.875f, z, 44.125f, z + 0.25f, 4.875f, 5.25f, m.glass);   // alembics
+            fbox(43.875f, 37.0f, 44.125f, 37.25f, 4.875f, 5.375f, m.glass);
+            for (const float z : {36.625f, 37.5f}) fbox(43.875f, z, 44.0f, z + 0.125f, 4.875f, 5.125f, m.stoneDark);   // jars
+            fbox(41.25f, 35.25f, 42.25f, 36.0f, 3.875f, 4.0f, m.brick);   // the scar in the floor
+            plan.walkTargets.push_back(P3(43.5f, 4.0f, 37.0f));   // alchemy
+            // The library (8.4): shelves on 5 walls (north, east, south-east, south, south-west; the stair and the flue have
+            // the others) with book spines in 3 cloths and wood, a lectern, a table with a lamp.
+            const float library = 4.0f + kMageTowerStorey, study = library + kMageTowerStorey;
+            const auto shelf = [&](glm::vec2 a, glm::vec2 b, glm::vec2 in) {
+                const float len = Length(b - a);
+                const glm::vec2 d = (b - a) / len, s = a + d * 0.1875f + in * 0.1875f;
+                const float run = len - 0.375f, slot = run / 4.0f;
+                for (const float y : {0.0f, 0.75f, 1.5f, 2.125f}) beam(s, s + d * run, 0.1875f, library + y, library + y + 0.125f, m.wood, 0.0f);
+                const uint8_t spines[4] = {m.clothCrimson, m.clothOchre, m.clothIndigo, m.wood};
+                for (int k = 0; k < 3; ++k)
+                    for (int j = 0; j < 4; ++j) {
+                        if ((j + k) % 4 == 3) continue;   // an empty slot
+                        const float base = library + 0.75f * float(k) + 0.125f, h = 0.375f + 0.125f * float((j * 3 + k) % 2);
+                        beam(s + d * (slot * float(j)), s + d * (slot * float(j + 1)), 0.125f, base, base + h, spines[(j + 2 * k) % 4], 0.0f);
+                    }
+            };
+            const float face = 3.25f * 0.41421356f;   // half an inner face
+            shelf({kTowerX - face, 33.75f}, {kTowerX + face, 33.75f}, {0.0f, 1.0f});
+            shelf({44.25f, kTowerZ - face}, {44.25f, kTowerZ + face}, {-1.0f, 0.0f});
+            shelf({44.25f, kTowerZ + face}, {kTowerX + face, 40.25f}, {-0.70710678f, -0.70710678f});
+            shelf({kTowerX + face, 40.25f}, {kTowerX - face, 40.25f}, {0.0f, -1.0f});
+            shelf({kTowerX - face, 40.25f}, {37.75f, kTowerZ + face}, {0.70710678f, -0.70710678f});
+            fbox(40.875f, 34.875f, 41.125f, 35.125f, library, library + 0.975f, m.wood);   // the lectern and its open book
+            fbox(40.75f, 34.75f, 41.25f, 35.25f, library + 0.975f, library + 1.1f, m.wood);
+            fbox(40.875f, 34.875f, 41.125f, 35.125f, library + 1.1f, library + 1.225f, m.clothCrimson);
+            fbox(40.625f, 38.875f, 41.625f, 39.5f, library + 0.75f, library + 0.875f, m.wood);   // the table
+            for (const float x : {40.625f, 41.5f})
+                for (const float z : {38.875f, 39.375f}) fbox(x, z, x + 0.125f, z + 0.125f, library, library + 0.75f, m.wood);
+            fbox(41.0f, 39.125f, 41.125f, 39.25f, library + 0.875f, library + 1.0f, m.torch);   // the lamp
+            plan.walkTargets.push_back(P3(43.5f, library, 37.0f));   // the library
+            // The study (12.8): Ysolde's desk with her journal and a stool; the half-knit ring standing on an oak cradle, a
+            // vertical ring of radius 1 m and 1 voxel, its west half plain iron, its east half crystal with gaps (never a
+            // conjured id: nothing expires it); 2 crystal focus stones on oak stands.
+            fbox(42.5f, 38.375f, 43.5f, 38.875f, study + 0.625f, study + 0.75f, m.wood);
+            for (const float x : {42.5f, 43.375f})
+                for (const float z : {38.375f, 38.75f}) fbox(x, z, x + 0.125f, z + 0.125f, study, study + 0.625f, m.wood);
+            fbox(43.0f, 38.5f, 43.25f, 38.75f, study + 0.75f, study + 0.875f, m.clothCrimson);   // the journal
+            fbox(42.625f, 38.5f, 42.75f, 38.625f, study + 0.75f, study + 0.875f, m.iron);          // an inkwell
+            fbox(42.8125f, 37.75f, 43.1875f, 38.125f, study, study + 0.5f, m.wood);              // the stool
+            {
+                // Each row spans every x the ring has inside its band, on the voxel grid: rows overlap their neighbours, so
+                // the ring is one piece, and the 2 halves mirror each other voxel for voxel. The gaps are in its south layer.
+                constexpr float kRingX = 42.5f, kRingZ = 35.625f, kRingY = 14.0f, kOut = 1.0625f, kIn = 0.9375f;
+                fbox(kRingX - 0.25f, kRingZ - 0.125f, kRingX + 0.25f, kRingZ + 0.125f, study, kRingY - kOut, m.wood);
+                for (int k = 0; k < 17; ++k) {
+                    const float y0 = kRingY - kOut + vs * float(k), d0 = y0 - kRingY, d1 = d0 + vs;
+                    const float nearDy = d0 * d1 <= 0.0f ? 0.0f : std::min(std::abs(d0), std::abs(d1)), farDy = std::max(std::abs(d0), std::abs(d1));
+                    const float outer = std::ceil(std::sqrt(std::max(0.0f, kOut * kOut - nearDy * nearDy)) / vs) * vs;
+                    const float inner = std::floor(std::sqrt(std::max(0.0f, kIn * kIn - farDy * farDy)) / vs) * vs;
+                    fbox(kRingX - outer, kRingZ - vs, kRingX - inner, kRingZ + vs, y0, y0 + vs, m.iron);
+                    fbox(kRingX + inner, kRingZ - vs, kRingX + outer, kRingZ + vs, y0, y0 + vs, m.crystal);
+                    if (k % 4 == 1) fbox(kRingX + inner, kRingZ, kRingX + outer, kRingZ + vs, y0, y0 + vs, 0);
+                }
+            }
+            for (const glm::vec2 c : {glm::vec2(40.75f, 39.5f), glm::vec2(44.0f, 36.25f)}) {
+                fbox(c.x - 0.0625f, c.y - 0.0625f, c.x + 0.0625f, c.y + 0.0625f, study, study + 1.0f, m.wood);
+                fbox(c.x - 0.125f, c.y - 0.125f, c.x + 0.125f, c.y + 0.125f, study + 1.0f, study + 1.25f, m.crystal);
+            }
+            fbox(40.6875f, 39.4375f, 40.8125f, 39.5625f, study + 1.25f, study + 1.375f, m.torch);   // the west stone's glow
+            plan.walkTargets.push_back(P3(43.5f, study, 37.0f));   // the study
+            // The observatory (17.2): 8 oak posts on the parapet's corners carry a slate cone to about 21.75; an armillary
+            // sphere of 3 iron rings (octagons of 0.75 m) on a stone post; a gold telescope 1.5 m long on an oak tripod,
+            // pointing north-east and up.
+            for (int k = 0; k < 8; ++k) {
+                const float c = k < 4 ? 4.25f : 1.76f, s = k < 4 ? 1.76f : 4.25f;
+                const float u = (k & 1) != 0 ? -c : c, v = (k & 2) != 0 ? -s : s;   // u north, v east
+                fbox(kTowerX + v - 0.125f, kTowerZ - u - 0.125f, kTowerX + v + 0.125f, kTowerZ - u + 0.125f, kDeck + 1.0f, kDeck + 2.55f, m.wood);
+            }
+            {
+                const FortRecord& t = plan.records[tower];
+                FortRecord r;
+                r.shape = FortShape::Roof;
+                r.roof = FortRoof::Cone;
+                r.block = FortBlock::MageTower;
+                r.a = t.a;
+                r.b = t.b;
+                r.half = 4.75f;
+                r.lo = Y(kDeck + 2.55f);
+                r.height = 0.42f;
+                r.id = m.slate;
+                const float reach = r.half * (std::abs(t.b.x) + std::abs(t.b.y)) + 0.5f + vs;
+                setBounds(r, t.a - reach, t.a + reach, r.lo - 0.5f, r.lo + r.height * r.half + vs);
+                plan.records.push_back(r);
+            }
+            // An octagonal ring of apothem `a` round c, 1 voxel thick: plane 0 stands across z, 1 across x, 2 lies level.
+            const auto ring = [&](glm::vec3 c, float a, int plane, uint8_t id) {
+                const float k = a * 0.41421356f, t = 0.5f * vs;
+                const glm::vec2 corner[8] = {{k, a}, {a, k}, {a, -k}, {k, -a}, {-k, -a}, {-a, -k}, {-a, k}, {-k, a}};
+                const glm::vec2 along = plane == 0 ? glm::vec2(1.0f, 0.0f) : glm::vec2(0.0f, 1.0f), base(c.x, c.z);
+                for (int i = 0; i < 8; ++i) {
+                    const glm::vec2 p = corner[i], q = corner[(i + 1) % 8];
+                    // A diagonal side is about 2 voxels across (level) or 2 voxels high (standing), so its voxels meet face to face.
+                    const bool diagonal = p.x != q.x && p.y != q.y;
+                    if (plane == 2) {
+                        beam(base + p, base + q, diagonal ? 2.25f * t : t, c.y - t, c.y + t, id, 0.0f);
+                    } else if (p.x == q.x) {
+                        const glm::vec2 m0 = base + along * p.x - (glm::vec2(1.0f) - along) * t - along * t, m1 = base + along * p.x + glm::vec2(t);
+                        fbox(m0.x, m0.y, m1.x, m1.y, c.y + std::min(p.y, q.y), c.y + std::max(p.y, q.y), id);
+                    } else {
+                        const float thick = diagonal ? 2.0f * t : t;
+                        beam(base + along * p.x, base + along * q.x, t, c.y + p.y - thick, c.y + p.y + thick, id, q.y - p.y);
+                    }
+                }
+            };
+            {
+                // The middle on a voxel's centre: each ring's 1-voxel sides then fall on one voxel row whatever their shape.
+                const glm::vec3 c(42.3125f, kDeck + 1.3f, 38.8125f);
+                fbox(c.x - 0.1875f, c.z - 0.1875f, c.x + 0.1875f, c.z + 0.1875f, kDeck, c.y - 0.75f, m.ashlar);
+                for (int plane = 0; plane < 3; ++plane) ring(c, 0.75f, plane, m.iron);
+            }
+            fbox(41.1875f, 35.1875f, 41.3125f, 35.3125f, kDeck, kDeck + 1.25f, m.wood);   // the tripod
+            fbox(41.0f, 35.1875f, 41.5f, 35.3125f, kDeck, kDeck + 0.125f, m.wood);
+            fbox(41.1875f, 35.0f, 41.3125f, 35.5f, kDeck, kDeck + 0.125f, m.wood);
+            // The telescope in 2 parts that meet over the tripod: the draw tube and the main tube, each under 1 m.
+            beam({40.875f, 35.625f}, {41.25f, 35.25f}, 0.09375f, kDeck + 0.9f, kDeck + 1.0875f, m.gold, 0.2f);
+            beam({41.25f, 35.25f}, {41.9375f, 34.5625f}, 0.125f, kDeck + 1.1f, kDeck + 1.35f, m.gold, 0.367f);
+            plan.walkTargets.push_back(P3(43.5f, kDeck, 37.0f));   // the deck
+        }
+        mark(FortPart::Interiors);
 
         // 12. Lights and props (fortress.md "Movable props"; castle-siege.md "Interactions"): torches on iron brackets in
         // the gate passages, braziers in the murder room, the hall's torches; crates, barrels, beams and planks where the
@@ -1483,6 +1649,10 @@ namespace vortex::voxel {
             brazier(98.25f, 41.0f, 7.0f);                  // the jail's guard room
             torch(106.5f, 40.25f, {-1.0f, 0.0f}, 8.5f);    // the jail's corridor
             plan.lights.push_back({P3(83.75f, 1.25f, 2.875f), kEmbers, 3.0f, 5.0f});   // the armory's forge
+            // The mage tower: the athanor's embers, the library's lamp, the study's focus stones (blue-violet).
+            plan.lights.push_back({P3(42.875f, 4.375f, 35.0f), kEmbers, 3.0f, 5.0f});
+            plan.lights.push_back({P3(41.0625f, 9.75f, 39.1875f), glm::vec3(1.0f, 0.72f, 0.42f), 3.0f, 5.0f});
+            plan.lights.push_back({P3(40.75f, 14.4f, 39.5f), glm::vec3(0.6f, 0.45f, 1.0f), 2.5f, 5.0f});
             torch(94.0f, 37.0f, {-1.0f, 0.0f}, 15.5f);    // the keep's door
             torch(58.0f, 40.0f, {-1.0f, 0.0f}, 6.5f);     // the core's west side, by the hall
             const auto prop = [&](FortProp kind, float x, float z, float floor, bool planX) {
@@ -1528,7 +1698,7 @@ namespace vortex::voxel {
         plan.arrive = P3(-12.0f, -1.0f, 12.0f);
         plan.walkFrom = plan.defenderSpawn;
         for (const glm::vec3 t : {glm::vec3(kKeepX, 12.0f, kKeepZ), glm::vec3(60.0f, 0.0f, 12.0f), glm::vec3(6.0f, -1.0f, 5.0f), glm::vec3(-12.0f, -1.0f, 12.0f),
-                                  glm::vec3(campX, campLevel, 74.0f), glm::vec3(19.0f, 5.0f, 4.0f), glm::vec3(19.0f, 8.8f, 4.0f), glm::vec3(45.0f, 4.0f, 36.0f),
+                                  glm::vec3(campX, campLevel, 74.0f), glm::vec3(19.0f, 5.0f, 4.0f), glm::vec3(19.0f, 8.8f, 4.0f), glm::vec3(47.0f, 4.0f, 36.0f),
                                   glm::vec3(87.0f, 12.8f, 25.0f), glm::vec3(21.0f, 13.0f, 39.5f), glm::vec3(90.0f, 12.0f, 44.5f), glm::vec3(88.0f, 8.0f, 27.0f)})
             plan.walkTargets.push_back(P3(t.x, t.y, t.z));
         // Each block's roof (an unfinished tower has none) and the keep's floors, beside the stair's step that comes up to
@@ -1572,7 +1742,7 @@ namespace vortex::voxel {
                            wbox(20.75f, 2.75f, 21.25f, 7.25f, 0.0f, 4.5f), wbox(84.75f, 23.25f, 85.25f, 26.75f, 4.0f, 7.5f),
                            wbox(110.75f, 23.5f, 113.25f, 24.5f, 0.0f, 2.25f)};
             const glm::vec3 sanctum = P3(kKeepX, 12.0f, kKeepZ), ward = P3(60.0f, 0.0f, 12.0f);
-            plan.wards = {ward, P3(6.0f, -1.0f, 5.0f), P3(45.0f, 4.0f, 36.0f), sanctum};
+            plan.wards = {ward, P3(6.0f, -1.0f, 5.0f), P3(47.0f, 4.0f, 36.0f), sanctum};
             // The land on every side: the north slope, past the road's west leg, under the Horn, the summit south and east of
             // the Anvil, the east hill.
             for (const glm::vec2 o : {glm::vec2(56.0f, -14.0f), glm::vec2(-18.0f, 36.0f), glm::vec2(20.0f, 62.0f), glm::vec2(92.0f, 56.0f), glm::vec2(92.0f, 66.0f), glm::vec2(100.0f, 60.0f),
@@ -1622,6 +1792,10 @@ namespace vortex::voxel {
             room("kitchen", {58.75f, 0.5f, 36.75f}, {69.25f, 3.0f, 43.25f}, {63.5f, 2.375f, 37.375f}, {65.5f, 1.0f, 43.0f});
             room("jail", {97.5f, 7.0f, 35.5f}, {106.5f, 9.5f, 41.75f}, {106.0f, 8.75f, 40.5f}, {99.0f, 7.75f, 37.0f});
             room("armory", {83.0f, 0.0f, 1.5f}, {95.0f, 4.75f, 5.5f}, {94.25f, 2.5f, 5.0f}, {85.0f, 1.0f, 2.5f});
+            room("tower-alchemy", {37.75f, 4.0f, 33.75f}, {44.25f, 8.15f, 40.25f}, {39.5f, 6.0f, 39.5f}, {43.5f, 4.75f, 35.0f});
+            room("tower-library", {37.75f, 8.4f, 33.75f}, {44.25f, 12.55f, 40.25f}, {39.75f, 10.75f, 39.5f}, {43.5f, 9.25f, 35.5f});
+            room("tower-study", {37.75f, 12.8f, 33.75f}, {44.25f, 16.7f, 40.25f}, {39.75f, 14.75f, 39.5f}, {42.5f, 14.0f, 35.5f});
+            room("tower-deck", {36.5f, 17.2f, 32.5f}, {45.5f, 21.75f, 41.5f}, {38.5f, 19.25f, 39.25f}, {43.0f, 17.75f, 35.5f});
             // The readable notes (castle-interiors.md "Readable notes") whose room exists.
             const auto readable = [&](const char* id, const char* in, glm::vec3 at) {
                 if (FindFortRoom(plan, in) != nullptr) plan.readables.push_back({id, P3(at.x, at.y, at.z)});
@@ -1727,11 +1901,13 @@ namespace vortex::voxel {
             // A tower's stair in its middle, wide to 0.75 m short of its shell (a gate tower's 1 m: its room is 1.5 m);
             // the keep's in its back corner away from the door, against its 3 m shell, turned so that its step flush with
             // each floor faces the room.
+            // The mage tower's beside its middle, so its rooms keep their middles.
             const bool isKeep = r.block == FortBlock::Keep;
             s.radius = isKeep ? 1.5f : (r.block == FortBlock::GateTower ? 1.0f : 1.25f);
             const float k = isKeep ? -(r.half - 3.0f - s.radius) : 0.0f;
             const glm::vec2 side(-r.b.y, r.b.x);
             s.centre = r.a + r.b * k + side * k;
+            if (r.block == FortBlock::MageTower) s.centre = r.a - side * kMageTowerStairOffset;
             s.foot = r.lo;
             s.top = r.hi;
             s.phase = isKeep ? 7 : 0;
@@ -2072,6 +2248,7 @@ namespace vortex::voxel {
                         } else {
                             const bool square = r.block == FortBlock::Keep;
                             d = square || u <= 0.0f ? std::max(au, av) : std::max(std::max(u, av), (u + av) * 0.70710678f);
+                            if (r.block == FortBlock::MageTower) d = std::max(std::max(au, av), (au + av) * 0.70710678f);   // an octagon
                             for (int k = 0; k < 12 && !rafter; ++k) {
                                 const glm::vec2 dir(kTurn[k][0], kTurn[k][1]);
                                 rafter = Dot(dir, q) > 0.0f && std::abs(Cross(dir, q)) < 0.125f;
@@ -2289,6 +2466,77 @@ namespace vortex::voxel {
 
             case FortShape::Block: {
                 const glm::vec2 o = r.b, side(-o.y, o.x);
+                if (r.block == FortBlock::MageTower) {
+                    // An octagon with a plain shell (no batter: it stands free on the core's floor), granite quoins on its 8
+                    // corners, plank floors on joists every storey, an ashlar deck with a parapet 1 m high, the stair in
+                    // its shaft, slits on 3 of its diagonal faces, the door at its back and the walk's door on its front.
+                    const float R = r.half, inner = R - kMageTowerShell, height = r.hi - r.lo;
+                    const FortStair stair = FortStairOf(r);
+                    const glm::vec2 shaft(Dot(stair.centre - r.a, o), Dot(stair.centre - r.a, side));
+                    const float walk = std::max(r.walkLeft, r.walkRight);
+                    for (int z = lo.z; z < hi.z; ++z)
+                        for (int x = lo.x; x < hi.x; ++x) {
+                            const glm::vec2 p((float(x) + 0.5f) * vs, (float(z) + 0.5f) * vs);
+                            const float u = Dot(p - r.a, o), v = Dot(p - r.a, side), au = std::abs(u), av = std::abs(v);
+                            const float straight = std::max(au, av), diagonal = (au + av) * 0.70710678f;
+                            const float dist = std::max(straight, diagonal);
+                            if (dist > R) continue;
+                            const float g = ground[(x - c0.x) + (z - c0.z) * kChunkSize] * vs;
+                            const glm::vec2 sq = glm::vec2(u, v) - shaft;
+                            const float sr2 = Dot(sq, sq);
+                            const bool inShaft = sr2 < stair.radius * stair.radius, newel = sr2 < 0.04f;
+                            const float stepBase = inShaft && !newel ? 0.25f * float((Sector(sq) + stair.phase) % 12 + 1) : 0.0f;
+                            const bool joistColumn = u + 50.0f - std::floor(u + 50.0f) < 0.25f;
+                            const bool backDoor = av < 0.5f && u < 0.0f, frontDoor = walk > -1.0e29f && av < 0.5f && u > 0.0f;
+                            // A slit on the diagonal faces away from the front's right (the athanor's flue stands there).
+                            const bool slitFace = !(u > 0.0f && v > 0.0f) && diagonal > straight;
+                            const float slitLateral = std::abs(au - av) * 0.70710678f;
+                            const float along = straight >= diagonal ? (au >= av ? v : u) : (au - av) * 0.70710678f;
+                            // A corner: where a straight face meets a diagonal one; courses of 0.375 m alternate 0.5 and 0.25 m.
+                            const float corner = std::abs(straight - diagonal);
+                            const int y0 = std::max(lo.y, int(std::floor((std::min(g, r.lo - 0.5f) - kFoundation) / vs)));
+                            for (int y = y0; y < hi.y; ++y) {
+                                const float ym = (float(y) + 0.5f) * vs, rel = ym - r.lo;
+                                const bool quoin = corner < (int(std::floor((rel + 50.0f) / 0.375f)) % 2 == 0 ? 0.5f : 0.25f) && dist > R - 0.5f;
+                                if (ym >= r.hi) {
+                                    if (dist >= R - 0.5f && ym < r.hi + 1.0f) set(x, y, z, quoin ? m.graniteQuoin : m.ashlar);
+                                    continue;
+                                }
+                                if (dist > inner) {
+                                    if (rel >= 0.0f && ((backDoor && rel < 2.25f) || (frontDoor && ym >= walk && ym < walk + 2.25f))) {
+                                        set(x, y, z, 0);
+                                        continue;
+                                    }
+                                    const float inStorey = rel - kMageTowerStorey * std::floor(rel / kMageTowerStorey);
+                                    if (slitFace && rel >= 0.0f && inStorey >= 0.75f && inStorey < 2.25f && ym < r.hi - 0.5f &&
+                                        Slit(slitLateral, R - diagonal, kMageTowerShell)) {
+                                        set(x, y, z, 0);
+                                        continue;
+                                    }
+                                    uint8_t id = dist > R - 0.25f ? Tone(m, along, ym) : m.ashlar;
+                                    if (rel < 0.0f) id = m.granite;
+                                    else if (quoin) id = m.graniteQuoin;
+                                    set(x, y, z, id);
+                                    continue;
+                                }
+                                uint8_t id = 0;
+                                if (inShaft && rel >= 0.0f) id = newel || Step(rel, stepBase) ? m.ashlar : 0;
+                                else if (rel < -0.5f) id = m.rubbleCore;
+                                else if (rel < 0.0f) id = m.ashlar;
+                                else if (ym >= r.hi - 0.5f) id = m.ashlar;   // the deck
+                                else {
+                                    // The floor over this voxel: planks in its 0.25 m, joists in the 0.25 m under them.
+                                    const float above = kMageTowerStorey * std::ceil(rel / kMageTowerStorey) - rel;
+                                    if (kMageTowerStorey * std::ceil(rel / kMageTowerStorey) < height - 0.25f) {
+                                        if (above <= 0.25f) id = m.planks;
+                                        else if (above <= 0.5f && joistColumn) id = m.wood;
+                                    }
+                                }
+                                set(x, y, z, id);
+                            }
+                        }
+                    break;
+                }
                 const bool isKeep = r.block == FortBlock::Keep;
                 const float R = r.half;
                 const float first = isKeep ? 5.0f : 3.0f, step = isKeep ? 6.0f : 3.0f;

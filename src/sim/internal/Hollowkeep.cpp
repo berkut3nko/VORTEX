@@ -293,6 +293,11 @@ namespace vortex::sim {
             // spiral's side, so the hall can bar the kitchen.
             const int32_t kitchen = addDoor({61.875f, 0.5f, 41.25f}, {61.875f, 0.5f, 42.25f}, 2.0f, {61.0f, 0.5f, 41.75f});
             addBar({61.5f, 0.5f, 42.625f}, kitchen);
+            // The mage tower's doors (castle-interiors.md "The mage tower"), 1 x 2.25 m, each leaf 0.25 m into its passage from
+            // the shell's inner face: the ground door to the core, barred from inside, and the north door to the bridge at the walks' level.
+            const int32_t tower = addDoor({41.5f, 4.0f, 40.5f}, {40.5f, 4.0f, 40.5f}, 2.25f, {41.0f, 4.0f, 39.5f});
+            addBar({40.125f, 4.0f, 39.875f}, tower);
+            addDoor({41.5f, 12.8f, 33.5f}, {40.5f, 12.8f, 33.5f}, 2.25f, {41.0f, 12.8f, 34.5f});
         }
 
         for (const voxel::FortLight& l : plan.lights)
