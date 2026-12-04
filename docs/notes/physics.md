@@ -105,6 +105,14 @@ created / moved bodies and before `Step`. A player step calls `FlushBox(sim::Pla
   rejected (`Impl::Find`). Every public method goes through `Find` and is a no-op / default result for stale ids -
   keep that for any new method. How many sequence values Jolt cycles through before an index can alias an old id is
   unverified (Jolt internal): do not keep ids of destroyed bodies around.
+- `BodyDesc::orderClass` (0-7): `CreateBody` takes Jolt's next index, then gives the body the sequence number
+  `class << 5 | (Jolt's sequence & 31)` (`Impl::CreateOrderedBody`). A `CharacterVirtual` sorts its contacts by body id
+  (sequence before index), and where two bodies touch it at once that order decides its move (a step-up or a stick to
+  the floor). Ids come from the creation and destruction history, which differs between a server and its clients: one
+  side stepped 0.28 m up a chunk border and the other did not, from equal states, inputs and meshes. Terrain chunks
+  take the parity of their coordinates (`TerrainColliders`), so two chunks a character touches at once always sort in
+  one order (`PhysicsWorld.OrderClassesSortTheSameWhateverTheCreationHistory`). A classed index aliases an old id after
+  32 reuses, not 256. Bodies without a class (replicated bodies) still sort by their history.
 - `CharacterId` = 12-bit generation << 20 | 20-bit slot index (`CharacterSlot`, `FindCharacter`). Generations run
   0..0xFFE so the id is never `0xFFFFFFFF`; a slot's generation wraps after 4095 destroy cycles, after which a very
   old id can match again. Slots are reused LIFO from `freeCharacters`.

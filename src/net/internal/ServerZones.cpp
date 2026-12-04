@@ -211,15 +211,24 @@ namespace vortex::net {
         if (c.x < wmin.x + inset || c.x >= wmin.x + ws.x - inset || c.z < wmin.z + inset || c.z >= wmin.z + ws.z - inset) return false;
         // Only the reach and the flood margin must be loaded: the rest of the client's box loads after the move (a hash
         // check skips a chunk the zone has not loaded, bulk waits for it), so a leaver waits a short time in its old zone,
-        // whose window may move away from it meanwhile.
-        const int32_t r = sim::kServerWindowMarginChunks + 2;
-        for (int32_t x = c.x - r; x <= c.x + r; ++x)
-            for (int32_t zc = c.z - r; zc <= c.z + r; ++zc)
-                for (int32_t y = wmin.y; y < wmin.y + ws.y; ++y) {
+        // whose window may move away from it meanwhile. MovePending asks the zone to load this box first.
+        glm::ivec3 lo, hi;
+        MoveBox(w, feet, lo, hi);
+        for (int32_t x = lo.x; x <= hi.x; ++x)
+            for (int32_t zc = lo.z; zc <= hi.z; ++zc)
+                for (int32_t y = lo.y; y <= hi.y; ++y) {
                     const voxel::CellState state = w.StateOf({x, y, zc});
                     if (state == voxel::CellState::Unloaded || state == voxel::CellState::Loading) return false;
                 }
         return true;
+    }
+
+    void Server::Impl::MoveBox(const voxel::World& w, const glm::dvec3& feet, glm::ivec3& lo, glm::ivec3& hi) {
+        const glm::ivec3 c = voxel::VoxelToChunk(w.WorldToVoxel(feet));
+        const glm::ivec3 wmin = w.WindowMinChunk(), ws = w.WindowSize();
+        const int32_t r = sim::kServerWindowMarginChunks + 2;
+        lo = glm::ivec3(c.x - r, wmin.y, c.z - r);
+        hi = glm::ivec3(c.x + r, wmin.y + ws.y - 1, c.z + r);
     }
 
     void Server::Impl::StepZones() {
@@ -340,7 +349,18 @@ namespace vortex::net {
                 p.moveAsked = 0;
                 continue;
             }
-            if (ZoneHolds(*to, glm::dvec3(p.player->state.position), ClientHalf(p))) MovePlayer(p, *to);
+            const glm::dvec3 feet(p.player->state.position);
+            if (ZoneHolds(*to, feet, ClientHalf(p))) {
+                MovePlayer(p, *to);
+            } else {
+                // The new zone loads the leaver's box before the rest of its window: in the World's own order (every
+                // surface, then the caves) the box's lowest rows come last, about 10 s for a lone zone. Until the move
+                // the leaver walks on in its old zone, whose window may follow the players it keeps: a leaver past that
+                // window's colliders is held, and its client corrects.
+                glm::ivec3 lo, hi;
+                MoveBox(to->simulation->World(), feet, lo, hi);
+                to->simulation->World().RequestLoad(lo, hi);
+            }
         }
         if (spawnTarget != 0) {
             Zone* to = ZoneById(spawnTarget);

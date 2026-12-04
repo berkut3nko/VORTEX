@@ -82,6 +82,13 @@ export namespace vortex::physics {
         bool continuous = false;                        ///< Continuous collision detection for fast, small bodies.
         bool allowSleeping = true;
         uint64_t userData = 0;                          ///< Returned by ray casts and contact events (e.g. an entity id).
+        /// The body's place in the order of a character's contacts: 0-7, or kNoOrderClass. A character sorts its contacts
+        /// by body id, and the result of its move depends on that order where two bodies touch it at once. Ids come from
+        /// the creation history, which differs between a server and its clients. Bodies with a class get ids that sort
+        /// by the class first, so two bodies of different classes are in the same order on every machine. The terrain
+        /// gives each chunk the parity of its coordinates (TerrainColliders): face, edge and corner neighbours differ.
+        uint8_t orderClass = kNoOrderClass;
+        static constexpr uint8_t kNoOrderClass = 0xFF;
     };
 
     struct BodyState {
