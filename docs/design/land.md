@@ -397,7 +397,10 @@ deterministic and cheap enough for a per-chunk generator. Space colonisation sta
     branches per limb, a clump at every tip and one over the fork;
   - birch: 8-11 m, slim pale trunk (`bark_pale`), sometimes two stems, 7 short rising branches with small clumps;
   - spruce: 9-12 m, a straight leader, whorls every 0.5-0.8 m of 4-5 drooping branches with needle slabs, 15 % of
-    whorls missing;
+    whorls missing; the lowest whorl starts 2.3 m over the highest ground at the trunk, and a branch keeps 2.3 m over
+    the ground at a quarter, half, three quarters and its tip (its tip is lifted), so the low whorls of a stand are no
+    fence of wood at a player's chest (2026-12-04: G27's walker stood still in such a stand, the tips 0.85 m over the
+    ground; `LandSampling.TreeBranchesLeaveHeadroomOverTheGround`);
   - pine: 9-12 m, a bare bent trunk, 4-6 branches high up with flat needle clumps;
   - snag: a broken deadwood trunk with splinters and stubs (5 % of trees, 10 % on mountains).
 - **In patches:** a 35 m noise picks the species (forest: oak, birch, spruce bands; dark forest: spruce and pine;

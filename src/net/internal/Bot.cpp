@@ -299,7 +299,7 @@ namespace vortex::net {
                 m_UsesRefused += u.result != sim::UseResult::None && u.tick != m_SeenUse.tick ? 1u : 0u;
                 m_SeenUse = u;
             }
-            if (act && m_Settings.walkAcross && m_Simulation) NoteStill();
+            if (act && (m_Settings.walkAcross || m_Settings.walkOut > 0.0f) && m_Simulation) NoteStill();
             const sim::PlayerStepResult r = c.RunTick(controls);
             m_Casts += r.cast ? 1u : 0u;
             if (c.Predicting()) {
@@ -787,7 +787,7 @@ namespace vortex::net {
                                         "loaded ({} pending in the world), {} requested, {} unsynced",
                                         id, n.current, n.noBase, n.awaiting, n.basedNotReady, ws.pendingChunks, n.requested, n.unsynced));
         }
-        if (bot.Settings().walkAcross && bot.Pilot() != nullptr) {
+        if ((bot.Settings().walkAcross || bot.Settings().walkOut > 0.0f) && bot.Pilot() != nullptr) {
             const BotPilot& pilot = *bot.Pilot();
             // Where it gave up (x / z, the first 8): whatever held it there (a tree, a wall, a pit, a body).
             std::string where;
@@ -806,7 +806,7 @@ namespace vortex::net {
                                         "{}; {}; x from {:.1f} to {:.1f} m, "
                                         "feet at ({:.1f}, {:.1f}, {:.1f}); {} ticks held over chunks without a base, {} snapshots taken as they "
                                         "were, {} resumes",
-                                        id, pilot.WaypointsReached(), 3 * (pilot.Laps() + 1),
+                                        id, pilot.WaypointsReached(), pilot.WaypointCount() * (pilot.Laps() + 1),
                                         pilot.Laps() > 0 ? std::format(" ({} laps begun again, --loop)", pilot.Laps()) : std::string(),
                                         pilot.WaypointsGivenUp(), where, pilot.Detours(), pilot.DetourTicks(),
                                         pilot.WalkTicks() > 0 ? 100.0 * pilot.DetourTicks() / pilot.WalkTicks() : 0.0, pilot.WalkTicks(),

@@ -61,6 +61,14 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   charge in `CastFx`) is the magic rules work's: until it lands, other players show no rune and a bar spell still fires
   at the press (`RemoteCharging`, `CastFxCharge` in the game's src/SpellCasting.h connect it). `--charge-demo` shows
   it headless. Measured on this PC (not the UHD 620): a rune 4-10 us a frame, GPU particles 0.01 ms.
+- **G27's east walker: fixed, not reviewed** (2026-12-04; [design/land.md](design/land.md) "Trees"). The east walker
+  gave up its far point at about (420, 109) m in every run on main (and with the engine before the magic rules too):
+  it stood in a dark-forest spruce stand whose lowest whorls drooped their wood tips to 0.85 m over the ground, a
+  collider fence at a player's chest between the trunks that no detour got through. A player meets the same fence. A
+  spruce's lowest whorl now starts 2.3 m over the highest ground at its trunk, and every branch keeps 2.3 m over the
+  ground at its quarter points (its tip is lifted). `LandSampling.TreeBranchesLeaveHeadroomOverTheGround` (2290
+  columns of a test forest failed before, 0 after); `kLandSamplingGoldenHash` changes (so the build hash). The
+  walk-out bots (G26, G27) now log the `Client N walk:` line and their still stretches, as the walk-across bot does.
 - **G27's prediction errors: fixed, not reviewed** (2026-12-04; [design/open-world.md](design/open-world.md) "Transfer",
   [notes/physics.md](notes/physics.md) "Ids"). Two causes. A leaver's new sim zone loaded its box's lowest rows last
   (every surface first), so the move came after 455-605 ticks; the old zone's window left the leaver meanwhile and the
@@ -750,7 +758,7 @@ never been measured.
 
 ## State
 
-Tests: **1446** in ctest: 1438 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1447** in ctest: 1439 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
