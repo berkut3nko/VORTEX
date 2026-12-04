@@ -4,7 +4,7 @@
 //                 [--seconds S] [--exit-when-empty] [--parent-pid PID] [--version]
 //                 [--ticks N] [--drill N] [--clients N] [--enet] [--join-step K]
 //                 [--loss P] [--delay-ms D] [--jitter-ms J] [--outage-ms A,B] [--threads T]
-//                 [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-hold P] [--realtime] [--hash-out <file>]
+//                 [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-through] [--bot-hold P] [--realtime] [--hash-out <file>]
 //                 [--drill-after N] [--drill-delay S] [--drill-sites K] [--drill-every T]
 //                 [--client-window N] [--walk-across] [--precasts N] [--memory] [--max-join-p99-ticks N]
 //                 [--bot-broken-chunk N[:X,Y,Z]] [--bot-broken-generator N] [--timeline FILE] [--broken-chunk-candidate]
@@ -222,7 +222,8 @@ namespace {
         const sim::Simulation* b = bot.GetSimulation();
         if (!b) return false;
         const uint32_t t = server.TickNumber();
-        for (const auto [e, m, id] : server.Simulation().Scene().Registry().view<const scene::Mechanism, const scene::NetId>().each()) {
+        // The mechanisms of the bot's own sim zone (the village's doors live in the spawn zone of a world server).
+        for (const auto [e, m, id] : server.SimulationOf(bot.GetClient().Slot()).Scene().Registry().view<const scene::Mechanism, const scene::NetId>().each()) {
             const scene::Entity copy = bot.GetClient().CopyOf(id.value);
             const scene::Mechanism* c = copy != scene::kNoEntity ? b->Scene().TryGet<scene::Mechanism>(copy) : nullptr;
             if (!c || c->track.count == 0 || m.track.count == 0) return false;
@@ -277,7 +278,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
         std::fprintf(stderr, "usage: vortex_server --session <file> [--listen [PORT]] [--bind ADDR] [--seconds S] [--exit-when-empty] "
                              "[--room HEX | --new-room] [--ticks N] [--drill N] [--clients N] [--enet] [--join-step K] [--loss P] "
                              "[--delay-ms D] [--jitter-ms J] "
-                             "[--outage-ms A,B] [--threads T] [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-hold P] [--realtime] "
+                             "[--outage-ms A,B] [--threads T] [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-through] [--bot-hold P] [--realtime] "
                              "[--hash-out <file>] [--drill-after N] [--drill-delay S] [--drill-sites K] [--drill-every T] "
                              "[--client-window N] [--walk-across] [--precasts N] [--memory] [--max-join-p99-ticks N] "
                              "[--bot-broken-chunk N[:X,Y,Z]] [--bot-broken-generator N] [--timeline FILE] [--broken-chunk-candidate] [--terrain-bulk-ceiling KIB] [--bulk-window-floor KIB] [--pacer-delivery-interval S] "
@@ -441,6 +442,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
     // [mech-1] --bot-use P: a use at the yard's door, then its lever, every P ticks; --bot-hold P: a crate carried.
     pilotSettings.useEveryTicks = static_cast<uint32_t>(Number(args, "--bot-use", 0));
     pilotSettings.holdEveryTicks = static_cast<uint32_t>(Number(args, "--bot-hold", 0));
+    pilotSettings.throughDoors = args.Has("--bot-through");   // after a use at a door: walk through it (the village gates)
     // [wp-7] --fight: every in-process bot fights (fight.md "Bots"); --until-round-end: the run lasts until the round
     // ends (a winner or a draw), --ticks stays the cap; --require-winner: a draw fails the run.
     pilotSettings.fight = args.Has("--fight");
@@ -1536,6 +1538,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
             ok = ok && mechanisms && holds;
             Log::Info("Mechanisms: bot {}: {} uses, {} refused, positions {}", i, bot.UsePresses(), bot.UsesRefused(),
                       mechanisms ? "agree" : "DIFFERENT");
+            if (pilotSettings.throughDoors) Log::Info("Mechanisms: bot {}: {} doors walked through, {} not passed", i, bot.DoorPasses(), bot.DoorPassesFailed());
             Log::Info("Mechanisms: bot {}: late events {}, corrections at mechanisms {}", i, cs.mechanismLateEvents, cs.mechanismCorrections);
             Log::Info("Hold: bot {}: {} pickups, {} drops, {} throws, {} refused, positions {} ({} errands given up)", i, cs.holdsConfirmed,
                       bot.Drops(), bot.Throws(), cs.holdRefused, holds ? "agree" : "DIFFERENT", bot.ErrandsGivenUp());

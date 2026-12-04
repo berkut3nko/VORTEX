@@ -244,7 +244,8 @@ namespace vortex::net {
         // The client's own clock (kept ahead of the server) says how many ticks it runs now.
         const uint32_t due = c.TicksDue(seconds);
         for (uint32_t k = 0; k < due; ++k) {
-            const bool wanted = acting && !m_Settings.stand && !WaitingForRepair() && m_Pilot;
+            // --stand with --bot-through: only the door errands move it.
+            const bool wanted = acting && (!m_Settings.stand || m_Settings.pilot.throughDoors) && !WaitingForRepair() && m_Pilot;
             const bool act = wanted && c.Predicting();
             m_Predicted = m_Predicted || c.Predicting();
             m_WantedTicks += wanted && m_Predicted ? 1u : 0u;
@@ -298,7 +299,7 @@ namespace vortex::net {
             }
             // [mech-1] An errand (a use, a pick-up and carry) drives instead of the pilot while it runs.
             std::optional<sim::PlayerInput> errand = act && !dead ? ErrandControls() : std::nullopt;
-            sim::PlayerInput controls = errand ? *errand : act && !dead ? m_Pilot->Next(c.Player()) : sim::PlayerInput{};
+            sim::PlayerInput controls = errand ? *errand : act && !dead && !m_Settings.stand ? m_Pilot->Next(c.Player()) : sim::PlayerInput{};
             if (m_Siege && act && m_Simulation) {
                 std::optional<sim::SpellGesture> gesture;
                 controls = m_Siege->Next(c, *m_Simulation, gesture);
@@ -350,10 +351,26 @@ namespace vortex::net {
     bool Bot::StartUseErrand() {
         Client& c = *m_Client;
         sim::Simulation& simulation = *m_Simulation;
-        const scene::MechanismKind want = m_UseTurn++ % 2 == 0 ? scene::MechanismKind::Door : scene::MechanismKind::Lever;
+        scene::MechanismKind want = m_UseTurn++ % 2 == 0 ? scene::MechanismKind::Door : scene::MechanismKind::Lever;
         scene::Entity target = scene::kNoEntity;
-        for (const auto [e, m] : simulation.Scene().Registry().view<const scene::Mechanism>().each())
-            if (m.desc.kind == want && (target == scene::kNoEntity || e < target)) target = e;
+        if (m_Settings.pilot.throughDoors) {
+            // Through doors: the nearest door (the village has no levers).
+            want = scene::MechanismKind::Door;
+            double best = 1.0e30;
+            const glm::dvec3 at(c.Player().position);
+            for (const auto [e, m] : simulation.Scene().Registry().view<const scene::Mechanism>().each()) {
+                const scene::Transform* t = simulation.Scene().TryGet<scene::Transform>(e);
+                if (m.desc.kind != want || !t) continue;
+                const double d = glm::length(glm::dvec3(t->current.position) - at);
+                if (d < best) {
+                    best = d;
+                    target = e;
+                }
+            }
+        } else {
+            for (const auto [e, m] : simulation.Scene().Registry().view<const scene::Mechanism>().each())
+                if (m.desc.kind == want && (target == scene::kNoEntity || e < target)) target = e;
+        }
         if (target == scene::kNoEntity) {
             if (m_NoSpot++ < 3) {
                 std::string kinds;
@@ -371,11 +388,27 @@ namespace vortex::net {
         const glm::dvec3 centre = pose.position + glm::dvec3(pose.rotation * local);
         const voxel::World& world = simulation.World();
         const float eye = c.Tuning().eyeHeight;
+        // Through doors: the closed leaf's line (hinge to the use box's far corner) and its normal; the spot stays on the
+        // bot's own side of it and the far side lies across it.
+        glm::vec2 normal(0.0f);
+        float ownSide = 0.0f;
+        if (m_Settings.pilot.throughDoors) {
+            const glm::vec3 pivot = glm::vec3(m.desc.pivotQ) / 16.0f;
+            const glm::vec3 size(m.desc.useBox.max - m.desc.useBox.min);
+            const glm::vec3 tip(pivot.x * 2.0f <= size.x ? size.x : 0.0f, 0.0f, pivot.z * 2.0f <= size.z ? size.z : 0.0f);
+            const glm::vec3 leaf = pose.rotation * (tip - glm::vec3(pivot.x, 0.0f, pivot.z));
+            normal = glm::vec2(-leaf.z, leaf.x);
+            normal = glm::length(normal) > 1.0e-4f ? glm::normalize(normal) : glm::vec2(1.0f, 0.0f);
+            const glm::vec3 own = c.Player().position;
+            ownSide = glm::dot(glm::vec2(own.x - static_cast<float>(centre.x), own.z - static_cast<float>(centre.z)), normal) >= 0.0f ? 1.0f : -1.0f;
+        }
         // A spot 1.4 m from the use box on the ground whose look picks the target, +z side first (towards the plaza).
         for (const double r : {1.4, 1.8, 1.1})
             for (int k = 0; k < 16; ++k) {
                 const double a = 1.5707963267948966 + 6.283185307179586 * ((k % 2 == 0 ? 1 : -1) * ((k + 1) / 2)) / 16.0;
                 const glm::dvec3 at = centre + glm::dvec3(std::cos(a) * r, 0.0, std::sin(a) * r);
+                if (ownSide != 0.0f && glm::dot(glm::vec2(static_cast<float>(at.x - centre.x), static_cast<float>(at.z - centre.z)), normal) * ownSide < 0.5f)
+                    continue;
                 const voxel::WorldRayHit ground = world.Raycast(glm::dvec3(at.x, centre.y + 1.0, at.z), glm::vec3(0.0f, -1.0f, 0.0f), 6.0f);
                 if (!ground.hit) continue;
                 const glm::vec3 feet(static_cast<float>(at.x), static_cast<float>(ground.position.y) + 0.02f, static_cast<float>(at.z));
@@ -392,6 +425,10 @@ namespace vortex::net {
                 m_Errand.kind = Errand::Kind::Use;
                 m_Errand.spot = feet;
                 m_Errand.lookAt = centre;
+                for (const EntityInfo& info : c.Entities())
+                    if (c.CopyOf(info.netId) == target) m_Errand.netId = info.netId;
+                if (ownSide != 0.0f)   // the far side: 2.5 m across the leaf's line
+                    m_Errand.carryTo = glm::vec2(static_cast<float>(centre.x), static_cast<float>(centre.z)) - normal * (2.5f * ownSide);
                 Log::Info("Bot {}: to the {} at ({:.1f}, {:.1f}) from ({:.1f}, {:.1f})", m_Settings.id,
                           want == scene::MechanismKind::Door ? "door" : "lever", feet.x, feet.z, c.Player().position.x, c.Player().position.z);
                 return true;
@@ -485,7 +522,8 @@ namespace vortex::net {
                 in.buttons = sim::PlayerButton_Use;
                 if (e.kind == Errand::Kind::Use) {
                     ++m_UsePresses;
-                    e = Errand{};
+                    if (m_Settings.pilot.throughDoors) next(Errand::Phase::Through);
+                    else e = Errand{};
                 } else {
                     ++m_PickupPresses;
                     next(Errand::Phase::Carry);
@@ -498,6 +536,28 @@ namespace vortex::net {
                     return std::nullopt;
                 }
                 if (glm::distance(glm::vec2(feet.x, feet.z), e.carryTo) < 0.5f || e.ticks > 240) next(Errand::Phase::Drop);
+                return WalkTo(feet, e.carryTo);
+            }
+            case Errand::Phase::Through: {
+                // The door swings open in 72 ticks: wait 90, then walk across its line to the far side.
+                sim::PlayerInput in;
+                if (e.ticks < 90) {
+                    LookFrom(feet, eye, e.lookAt, in);
+                    return in;
+                }
+                if (glm::distance(glm::vec2(feet.x, feet.z), e.carryTo) < 0.5f) {
+                    ++m_DoorPasses;
+                    Log::Info("Bot {}: through the door {} to ({:.1f}, {:.1f}) in {} ticks", m_Settings.id, e.netId, feet.x, feet.z, e.ticks - 90);
+                    e = Errand{};
+                    return in;
+                }
+                if (e.ticks > 90 + 300) {
+                    ++m_DoorPassesFailed;
+                    Log::Info("Bot {}: could not pass the door {}: at ({:.1f}, {:.1f}), {:.1f} m short of ({:.1f}, {:.1f})", m_Settings.id, e.netId, feet.x,
+                              feet.z, glm::distance(glm::vec2(feet.x, feet.z), e.carryTo), e.carryTo.x, e.carryTo.y);
+                    e = Errand{};
+                    return in;
+                }
                 return WalkTo(feet, e.carryTo);
             }
             case Errand::Phase::Drop: {

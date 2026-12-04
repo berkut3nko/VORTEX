@@ -1913,6 +1913,7 @@ namespace vortex::voxel {
                 const glm::vec2 mid = 0.5f * (e1 + e2);
                 targets.push_back(mid);
                 m_Site.gates.emplace_back(mid.x, ground(mid), mid.y);
+                m_Site.gateSpans.push_back({e1, e2, lo, o.road});
                 if (!haveInside) {
                     inside = mid - runs[i].out * 5.0f;
                     targets.push_back(mid + runs[i].out * 6.5f);

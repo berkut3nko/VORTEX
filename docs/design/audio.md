@@ -62,8 +62,10 @@ Runtime fields) and the takes `<kind>/<category>/<id>_v<N>_t<T>.wav`. For each v
    1.6 x and +0.4 s of its listed length, and fades the end over 80 ms;
 5. makes a loop seamless: a bed is cut to at most 30 s, and its last 2 s are crossfaded into its start (equal
    power); a short loop takes its listed length and a 0.25 s seam;
-6. writes Ogg Vorbis at 48 kHz: mono for every `mono` row (all `sfx` and `ui`, the ambience spots), stereo for beds
-   and music. Quality 4 for one-shots and UI, 3 for music, 1 for beds (noise-like and long).
+6. writes Ogg Vorbis, mono for everything but music (a take listed stereo is the mean of its channels): one-shots, UI
+   and short loops at 24 kHz quality 0, beds (loops of 20 s or more) at 16 kHz quality 0, music stereo at 32 kHz
+   quality 1. Chosen on 2026-12-04 to keep the friends' zip under 20 MB (the shipped audio is about 8 MB); the mixer
+   resamples to 48 kHz on decode. Listening quality is the owner's check.
 
 It writes `assets/audio/<kind>/<category>/<id>_v<N>.ogg` (variants numbered 1..n with no gaps),
 `assets/audio/manifest.txt` and the licence log `docs/product/sound-licence-log.csv` (ID, variant, file, source take,

@@ -177,7 +177,7 @@ namespace vortex::net {
         const SyncBox server = ServerBox();
         // [castle-8] The loose leash: an event member's window may stand past its zone's; the chunks there that an event
         // changed are marked too (their ChunkData comes from the edit store).
-        const SyncBox inside = InEventZone(p) ? box : Intersect(box, server);
+        const SyncBox inside = LooseLeash(p) ? box : Intersect(box, server);
         size_t fresh = 0;
         auto mark = [&](const glm::ivec3& c) {
             ack.modified.Set(c - box.min, true);

@@ -140,6 +140,8 @@ export namespace vortex::net {
         /// @brief [mech-1] Errands: Use presses at mechanisms, the answers other than None seen, pick-up presses, drops,
         /// throws, and errands given up (the spot not reached in 6 s).
         uint32_t UsePresses() const { return m_UsePresses; }
+        uint32_t DoorPasses() const { return m_DoorPasses; }               ///< `--bot-through`: doors walked through
+        uint32_t DoorPassesFailed() const { return m_DoorPassesFailed; }
         uint32_t UsesRefused() const { return m_UsesRefused; }
         uint32_t PickupPresses() const { return m_PickupPresses; }
         uint32_t Drops() const { return m_Drops; }
@@ -184,15 +186,16 @@ export namespace vortex::net {
         std::vector<std::pair<uint32_t, double>> m_Applied;
         struct Errand {
             enum class Kind : uint8_t { None, Use, Hold } kind = Kind::None;
-            enum class Phase : uint8_t { Walk, Press, Carry, Drop } phase = Phase::Walk;
+            enum class Phase : uint8_t { Walk, Press, Carry, Drop, Through } phase = Phase::Walk;
             uint32_t netId = 0;
             glm::vec3 spot{0.0f};          ///< feet, where it presses
             glm::dvec3 lookAt{0.0};        ///< the use box centre (a mechanism)
-            glm::vec2 carryTo{0.0f};       ///< x / z it carries the crate to
+            glm::vec2 carryTo{0.0f};       ///< x / z it carries the crate to; through a door: the far side
             uint32_t ticks = 0;            ///< in this phase
         };
         Errand m_Errand;
         uint32_t m_ErrandClock = 0, m_UseTurn = 0, m_HoldTurn = 0;
+        uint32_t m_DoorPasses = 0, m_DoorPassesFailed = 0;
         uint32_t m_NoSpot = 0, m_UsePresses = 0, m_UsesRefused = 0, m_PickupPresses = 0, m_Drops = 0, m_Throws = 0, m_ErrandsGivenUp = 0;
         Client::UseStatus m_SeenUse;
     };

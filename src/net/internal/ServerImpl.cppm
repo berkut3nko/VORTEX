@@ -336,6 +336,10 @@ namespace vortex::net {
         inline constexpr double kEventOutMetres = 124.0;       ///< a member past this moves into its world zone
         /// The event zone's fixed window: the band, the move box and the flood margin on each side, with room for the leave.
         inline constexpr int32_t kEventZoneChunks = 80;
+        inline constexpr double kVillageInMetres = 120.0;      ///< a player this near the ring's middle moves into the village zone
+        inline constexpr double kVillagePlanOutMetres = 110.0; ///< a member past this gets a world zone loaded for it (it waits)
+        inline constexpr double kVillageOutMetres = 130.0;     ///< a member past this moves into its world zone
+        inline constexpr double kVillageGateMetres = 105.0;    ///< gates farther than this from the ring's middle get no doors
         inline constexpr uint32_t kEventEndTicks = 3600;       ///< the zone ends this long after the last player left 300 m
         /// A spell's operations may reach this far past its aim point (e): the dome guard's margin for spells.
         inline constexpr double kSpellGuardMetres = 8.0;
@@ -887,6 +891,24 @@ namespace vortex::net {
             std::optional<ZoneScope> zone;
         };
         Zone* EventZone() const { return castleWorld && castleWorld->zoneId != 0 ? ZoneById(castleWorld->zoneId) : nullptr; }
+        // The village zone (the owner's hot fix of 2026-12-04, modelled on [castle-8]'s event zone): on a land world server
+        // with sim zones, the spawn zone's window stays round the village ring and holds its gate doors. A player within
+        // kVillageInMetres of the ring's middle moves into it; a member past kVillagePlanOutMetres gets a world zone and moves into
+        // it past kVillageOutMetres. The spawn zone is no member of net::PlanZones then (ServerVillage.cpp).
+        struct VillageGates {
+            sim::RegionTemplate tmpl;                  ///< the gate doors (mechanisms only)
+            std::vector<glm::dvec3> middles;           ///< each gate's middle (metres)
+            glm::dvec2 centre{0.0};                    ///< the ring's middle (x, z): the zone's fixed focus and the band's centre
+            bool built = false;
+        };
+        std::optional<VillageGates> village;
+        bool InVillageZone(const Peer& p) const { return village && p.zoneId == spawnZoneId; }
+        /// The loose leash ([castle-8]): a member of a fixed zone (the event's, the village's) may walk to its window's edge.
+        bool LooseLeash(const Peer& p) const { return InEventZone(p) || InVillageZone(p); }
+        bool FixedZone(const Zone& z) const { return (castleWorld && z.id == castleWorld->zoneId) || (village && z.id == spawnZoneId); }
+        double VillageDistance(const glm::vec3& feet) const;
+        void StartVillage();                                 // at Start, after the template: the gates' doors to build
+        void StepVillage();                                  // every tick before the zones: the doors once their chunks load
         bool InEventZone(const Peer& p) const { return castleWorld && castleWorld->zoneId != 0 && p.zoneId == castleWorld->zoneId; }
         /// Metres on x and z from the dome's centre.
         double DomeDistance(const glm::vec3& feet) const;

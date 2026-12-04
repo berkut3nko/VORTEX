@@ -101,7 +101,7 @@ namespace vortex::net {
     }
 
     glm::dvec3 Server::Impl::ZoneFocus(Zone& z) const {
-        if (castleWorld && z.id == castleWorld->zoneId) return z.focus;   // [castle-8] the event zone never moves
+        if (FixedZone(z)) return z.focus;   // [castle-8] the event zone and the village zone never move
         // The middle of the feet of everyone it holds or will hold (its players, those moving to it, the spawn while it
         // is the spawn's), if one window holds them all; else the middle of those it keeps (the leavers are leashed);
         // else where it was.
@@ -209,7 +209,7 @@ namespace vortex::net {
         const glm::ivec3 c = voxel::VoxelToChunk(w.WorldToVoxel(feet));
         const glm::ivec3 wmin = w.WindowMinChunk(), ws = w.WindowSize();
         // [castle-8] The loose leash: in the event zone only the move box and one chunk more stay inside its window.
-        const int32_t inset = castleWorld && z.id == castleWorld->zoneId ? sim::kServerWindowMarginChunks + 3 : half + 1 + sim::kServerWindowMarginChunks + 1;
+        const int32_t inset = FixedZone(z) ? sim::kServerWindowMarginChunks + 3 : half + 1 + sim::kServerWindowMarginChunks + 1;
         if (c.x < wmin.x + inset || c.x >= wmin.x + ws.x - inset || c.z < wmin.z + inset || c.z >= wmin.z + ws.z - inset) return false;
         // Only the reach and the flood margin must be loaded: the rest of the client's box loads after the move (a hash
         // check skips a chunk the zone has not loaded, bulk waits for it), so a leaver waits a short time in its old zone,
@@ -236,6 +236,7 @@ namespace vortex::net {
     void Server::Impl::StepZones() {
         const uint32_t t = Tick();
         StepCastleWorld();   // [castle-8] the event zone's load, build and end
+        StepVillage();       // the village's gate doors once their chunks are loaded
         if (t % 30 == 0) {
             PlanZonesNow();
             // open-world.md "The edit store": over the cap the server refuses new casts and logs it once.
@@ -258,7 +259,10 @@ namespace vortex::net {
             return glm::ivec2(c.x, c.z);
         };
         std::vector<ZoneMember> members;
-        members.push_back({kSpawnMember, chunkOf(glm::dvec3(tmpl.spawn)), spawnTarget != 0 ? spawnTarget : spawnZoneId});
+        // The village zone holds the spawn for good: the spawn is no member then.
+        if (!village) members.push_back({kSpawnMember, chunkOf(glm::dvec3(tmpl.spawn)), spawnTarget != 0 ? spawnTarget : spawnZoneId});
+        Zone* villageZone = village ? &SpawnZone() : nullptr;
+        std::vector<uint8_t> toVillage;
         int32_t half = 0;                // the widest client window's half (the default without a client)
         // [castle-8] The event zone is no world zone: its members are planned only once they walk out past 108 m (their
         // world zone loads while they play on in the event), and a player within 120 m of a built castle goes to it.
@@ -282,6 +286,22 @@ namespace vortex::net {
                 toEvent.push_back(p.slot);
                 continue;
             }
+            if (villageZone != nullptr) {
+                const double out = VillageDistance(p.player->state.position);
+                if (p.zoneId == villageZone->id) {
+                    if (out <= kVillagePlanOutMetres) {
+                        p.targetZone = 0;
+                        p.moveAsked = 0;
+                        continue;
+                    }
+                    members.push_back({p.slot, chunkOf(glm::dvec3(p.player->state.position)), p.targetZone});
+                    continue;
+                }
+                if (out <= kVillageInMetres) {
+                    toVillage.push_back(p.slot);
+                    continue;
+                }
+            }
             members.push_back({p.slot, chunkOf(glm::dvec3(p.player->state.position)), p.targetZone != 0 ? p.targetZone : p.zoneId});
         }
         for (const uint8_t slot : toEvent)
@@ -293,10 +313,19 @@ namespace vortex::net {
                     Log::Info("World: slot {} at ({:.0f}, {:.0f}) m is to move from zone {} to the event zone {} (tick {})", p.slot, at.x, at.z,
                               p.zoneId, eventZone->id, Tick());
                 }
+        for (const uint8_t slot : toVillage)
+            for (auto& [id, p] : peers)
+                if (p.joined && p.player && p.slot == slot && p.targetZone != villageZone->id) {
+                    p.targetZone = villageZone->id;
+                    p.moveAsked = Tick();
+                    const glm::vec3 at = p.player->state.position;
+                    Log::Info("World: slot {} at ({:.0f}, {:.0f}) m is to move from zone {} to the village zone {} (tick {})", p.slot, at.x, at.z,
+                              p.zoneId, villageZone->id, Tick());
+                }
         if (half == 0) half = kDefaultClientWindowChunks / 2;
         std::vector<ZoneInfo> infos;
         for (const std::unique_ptr<Zone>& z : zones)
-            if (z.get() != eventZone) infos.push_back({z->id, z->size});
+            if (z.get() != eventZone && z.get() != villageZone) infos.push_back({z->id, z->size});
         ZoneRules rules;
         rules.lone = static_cast<int32_t>(settings.session.zoneWindowChunks);
         rules.wide = static_cast<int32_t>(settings.session.serverWindowChunks);
@@ -383,7 +412,8 @@ namespace vortex::net {
             }
             const glm::dvec3 feet(p.player->state.position);
             // [castle-8] A member of the event leaves it only past 124 m; its world zone loads meanwhile.
-            const bool held = InEventZone(p) && DomeDistance(p.player->state.position) <= kEventOutMetres;
+            const bool held = (InEventZone(p) && DomeDistance(p.player->state.position) <= kEventOutMetres) ||
+                              (InVillageZone(p) && VillageDistance(p.player->state.position) <= kVillageOutMetres);
             if (!held && ZoneHolds(*to, feet, ClientHalf(p))) {
                 MovePlayer(p, *to);
             } else {

@@ -164,7 +164,7 @@ namespace vortex::net {
         const int32_t clientWindow = peer.hasWindow ? std::max(peer.window.size.x, peer.window.size.z) : 48;
         // [castle-8] The loose leash: a member's client window may stand past the event zone's fixed window (its chunks
         // there come from the edit store, or the client makes them); only the move box and one chunk stay inside.
-        const int32_t inset = InEventZone(peer) ? sim::kServerWindowMarginChunks + 3 : clientWindow / 2 + 1 + sim::kServerWindowMarginChunks + 1;
+        const int32_t inset = LooseLeash(peer) ? sim::kServerWindowMarginChunks + 3 : clientWindow / 2 + 1 + sim::kServerWindowMarginChunks + 1;
         const double chunk = static_cast<double>(voxel::kChunkSize) * static_cast<double>(zone->simulation->World().VoxelSize());
         const double x0 = (box.min.x + inset) * chunk, x1 = (box.Max().x - inset) * chunk;
         const double z0 = (box.min.z + inset) * chunk, z1 = (box.Max().z - inset) * chunk;
@@ -636,6 +636,7 @@ namespace vortex::net {
         // [mech-1] The mechanism yard (session key `mechanisms`).
         s.BuildYard();
         if (s.failed) return false;
+        s.StartVillage();   // the village zone and its gate doors (a land world server with sim zones)
         s.probes = ProbeChunks(s.region, *generator);
         // Stage 8: the spawn's colliders, built once now and kept (ColliderFocus): a join never cooks them.
         {

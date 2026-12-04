@@ -286,6 +286,11 @@ export namespace vortex::sim {
 
     /// @brief The yard ([mech-1]): a hut with a door, and a wall with a portcullis and a lever, north of the playground's plaza.
     RegionTemplate MechanismYardTemplate(voxel::World& world, const voxel::WorldMaterials& m, const glm::ivec3& plazaAnchor);
+    /// @brief The village ring's gates (the owner's hot fix of 2026-12-04): a pair of wooden doors in each opening of the
+    /// ring (voxel::LandStructureSite::gateSpans), hinged on the posts and meeting in the middle, used with E. Only
+    /// mechanisms; the same on a server and offline. Their middles go to `gateMiddles` (metres) when given.
+    RegionTemplate VillageGateTemplate(const voxel::LandStructures& structures, float voxelSize, const voxel::WorldMaterials& m,
+                                       std::vector<glm::dvec3>* gateMiddles = nullptr);
     /// @brief A small castle west of the playground's plaza (the offline game): curtain walls with a brick weak spot, a
     /// gatehouse with a portcullis and its lever, a keep and a sally port with doors, a frame for a log trap, crates and
     /// barrels to carry. Mechanisms: 0 keep door, 1 sally door, 2 portcullis, 3 lever (runs 2).

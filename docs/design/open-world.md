@@ -237,7 +237,9 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 
 - A replicated body that leaves every sim zone is despawned (`DespawnReason::Destroyed`); a body at rest at the edge of
   a window that moves stays only while its chunk is loaded (L8: a body over unloaded terrain is frozen; here it goes).
-- The world mode has no template: no mechanisms, no lights, no crates at start.
+- The world mode has no template: no lights, no crates at start. Its only mechanisms are the village gates' doors
+  (`sim::VillageGateTemplate`: two hinged `Door` leaves per gate of the ring wall, from `LandStructureSite::gateSpans`,
+  the same plan data on the server and offline). They live in the village zone ("Spawn").
 - Conjured matter (`sim::KnitRegistry`) belongs to the caster's sim zone and expires there: a sim zone with scheduled
   work (`CastContext::schedule`) does not end, even with nobody in it, until the work is done (at most the longest spell
   lifetime). Its expiry operations reach every zone through the copies of changed chunks.
@@ -246,6 +248,13 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 
 - A player with no party spawns at the starter village (the land map's village point, the world origin). A party
   member spawns 2 m beside the party leader ([world-4]).
+- The village zone (`Server::Impl::StartVillage`, `ServerVillage.cpp`; land sessions with `zone_window`): the spawn
+  zone stays loaded for the whole session with its focus fixed on the middle of the village ring, as the castle
+  event's zone does. It holds the gate doors (built once their chunks are loaded; `Village: N gate doors built`).
+  `PlanZones` never plans it: a player within 120 m of the middle moves into it, a member stays up to 110 m and is
+  planned past that, and a pending move is held while the member is within 130 m (a band, no flicker at the edge).
+  Its window leash is loose, as in the event zone. `vortex_server --bot-use P --bot-through --stand --spawn-at -6,122`
+  makes each bot open the nearest door and walk through (`Mechanisms: bot N: X doors walked through, Y not passed`).
 
 ### Budgets
 
