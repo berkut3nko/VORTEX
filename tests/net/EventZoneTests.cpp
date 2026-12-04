@@ -202,7 +202,12 @@ namespace {
         ASSERT_TRUE(f.Until([&] { return f.server.SimulationOf(slot).World().Stats().pendingChunks == 0; }, 20000));
         ASSERT_TRUE(f.server.TeleportPlayer(slot, f.Ground(slot, xz.x, xz.y)));
         ASSERT_TRUE(f.Until([&] { return f.Settled(); }, 20000));
-        for (int i = 0; i < 300; ++i) f.Pass();   // the teleport's correction is over
+        // The teleport's corrections are over: 300 passes with none (a loaded machine cooks the colliders later).
+        for (int round = 0; round < 20; ++round) {
+            const uint64_t before = bot.client->Prediction().corrections;
+            for (int i = 0; i < 300; ++i) f.Pass();
+            if (bot.client->Prediction().corrections == before) break;
+        }
         ASSERT_TRUE(f.Until([&] { return f.Settled(); }, 20000));
     }
 }

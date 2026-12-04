@@ -293,7 +293,7 @@ namespace vortex::net {
         };
         const Peer* victim = peerOf(event.target);
         if (victim == nullptr || !InEventZone(*victim)) return 0;
-        // A member in the band takes none, and a player outside the dome deals none (castle-siege.md "Rules by zone").
+        // A member in the band takes none, and a player outside the dome deals none (castle-siege.md "The event in the open world as built").
         if (round.phase != sim::RoundPhase::Live || !sim::InDome(*castlePlan, victim->player->state.position)) return 2;
         if (event.source != 0 && event.source != event.target) {
             const Peer* source = peerOf(event.source);
