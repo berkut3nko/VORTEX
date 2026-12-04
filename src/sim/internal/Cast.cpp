@@ -170,10 +170,10 @@ namespace vortex::sim {
             return best;
         }
 
-        /// A target a spell treats as an enemy: a player that is not the caster, not of its team (two kNoTeam players are
-        /// not enemies, as for damage) and not of its party.
+        /// A target a spell treats as an enemy: a player that is not the caster, of a team (a player of kNoTeam, in a
+        /// sandbox session or the offline game, never stops a spell), not of the caster's team and not of its party.
         bool Hostile(const SpellCast& cast, const SpellTarget& t) {
-            if (t.player == 0 || t.player == cast.player || t.team == cast.team) return false;
+            if (t.player == 0 || t.player == cast.player || t.team == kNoTeam || t.team == cast.team) return false;
             return cast.party == 0 || t.party != cast.party;
         }
 

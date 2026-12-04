@@ -359,7 +359,7 @@ export namespace vortex::sim {
      * at the first enemy capsule its path meets (its straight ray, or Flow's arc tick by tick): the hit is the point on
      * that capsule and the operator seeds on the ground under it (at most 4 m down; the hit's voxel when none). A Pierce
      * bore passes through enemies: each enemy capsule on its line from the eye to the bore's end takes directDamage once.
-     * An enemy: a target that is not the caster, not of the caster's team (two players of kNoTeam are not enemies) and
+     * An enemy: a target that is not the caster, of a team (never kNoTeam), not of the caster's team and
      * not of its party, or a stopper. The charge: the spell is cast as ChargedSpell(def, chargePermille).
      * Zones that act on players are placed in feet space: the membership test reads the quantised
      * feet, so an aim line is moved down by the eye height.

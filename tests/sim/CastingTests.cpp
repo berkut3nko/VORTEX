@@ -494,6 +494,15 @@ TEST(EnemyStop, ABurstStopsAtTheFirstEnemyAndPassesFriends) {
         EXPECT_GT(HitX(r), 9.0);
     }
     {
+        // A player of no team (a sandbox session, the offline game's scripts) never stops a spell.
+        CastYard yard;
+        ASSERT_TRUE(yard.initialized);
+        const sim::SpellTarget loner[] = {{2, sim::kNoTeam, glm::vec3(0.0f, kGround, 0.0625f)}};
+        const sim::CastSpellResult r = CastAmong(yard, sim::kFlashFreeze, eye, aim, loner);
+        EXPECT_EQ(r.stats.stoppedPlayer, 0) << "a player of no team";
+        EXPECT_GT(HitX(r), 9.0);
+    }
+    {
         CastYard yard;
         ASSERT_TRUE(yard.initialized);
         const sim::SpellTarget member[] = {{2, 2, glm::vec3(0.0f, kGround, 0.0625f), 1}};

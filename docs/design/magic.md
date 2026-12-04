@@ -358,7 +358,7 @@ is not part of this revision's rules.
   target is the stop point.
 - **Pierce** passes through enemies: every enemy capsule on its line up to the bore's end takes the direct damage once
   (`SpellStats::pierced`), and the bore continues into the terrain. Goblins hit by a bore carry `SpellDamage::goblin`.
-- **Friends never stop a spell:** the caster, team mates (the same team, `kNoTeam` included) and the members of the
+- **Friends never stop a spell:** the caster, team mates (the same team), every player of no team (`kNoTeam`: a sandbox session, the offline game) and the members of the
   caster's party (`SpellCast::party`, the leader's slot + 1).
 - **Not stopped:** drawn shapes, the bar's Rise and Line, Firestorm Sweep's line, Punch, Dash and Meteor Leap (the
   caster is the projectile).
