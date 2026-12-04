@@ -172,6 +172,10 @@ export namespace vortex {
         /// start of every frame, filled by the game (OnUpdate), drawn after tone mapping and
         /// before ImGui. Works headless (it is part of the screenshot).
         HudCanvas& Hud();
+        /// @brief The game's lights of this frame (fx-budget.md "Spell lights"): cleared by the engine at the start of
+        /// every frame, filled by the game (OnUpdate), drawn after the lasting sites' lights. Presentation only: the
+        /// simulation never sees them. Set `effect` and the clip box for an unshadowed effect light.
+        std::vector<graphics::PointLight>& EffectLights();
         /// @brief The cursor in HUD (framebuffer) pixels. Meaningless while the cursor is captured.
         glm::vec2 HudCursor() const;
         /// @brief The window has the keyboard focus (false when headless).

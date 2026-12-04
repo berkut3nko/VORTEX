@@ -376,4 +376,31 @@ namespace vortex::fx {
             s.clipMax = glm::max(s.clipMax, in.clipMax);
         }
     }
+
+    float FireFlicker(double t, float phase) {
+        const float a = static_cast<float>(std::sin(t * 11.0 + static_cast<double>(phase)));
+        const float b = static_cast<float>(std::sin(t * 23.7 + 2.3 * static_cast<double>(phase)));
+        return 0.82f + 0.18f * (0.6f * a + 0.4f * b);
+    }
+
+    float SpellFlashFade(float age) {
+        if (!(age >= 0.0f) || age >= kSpellFlashSeconds) return age < 0.0f ? 1.0f : 0.0f;
+        const float left = 1.0f - age / kSpellFlashSeconds;
+        return left * left;
+    }
+
+    void NearestLights(std::span<const EffectLightIn> lights, const glm::dvec3& camera, uint32_t cap,
+                       std::vector<uint32_t>& out) {
+        out.clear();
+        for (size_t i = 0; i < lights.size(); ++i) out.push_back(static_cast<uint32_t>(i));
+        if (out.size() > cap) {
+            const auto nearer = [&](uint32_t a, uint32_t b) {
+                const double da = glm::distance(camera, lights[a].position), db = glm::distance(camera, lights[b].position);
+                return da != db ? da < db : a < b;
+            };
+            std::nth_element(out.begin(), out.begin() + cap, out.end(), nearer);
+            out.resize(cap);
+        }
+        std::sort(out.begin(), out.end());
+    }
 }

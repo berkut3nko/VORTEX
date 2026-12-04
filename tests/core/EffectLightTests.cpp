@@ -75,3 +75,58 @@ TEST(EffectLights, ClipBoxIsTheUnion) {
         EXPECT_DOUBLE_EQ(out[0].clipMax[axis], 3.0) << axis;
     }
 }
+
+// Spell lights (fx-budget.md "Spell lights"): the game keeps the 4 nearest to the camera and fades the impact flash.
+
+TEST(SpellLights, TheNearestFourStayInInputOrder) {
+    // Nine lights along x at 9, 8, ..., 1 m from the camera: the last four inputs are the nearest.
+    std::vector<EffectLightIn> in;
+    for (int i = 0; i < 9; ++i) in.push_back(Light(kCamera + glm::dvec3(9.0 - i, 0.0, 0.0), 6.0f));
+    std::vector<uint32_t> picked;
+    vortex::fx::NearestLights(in, kCamera, vortex::fx::kMaxSpellLights, picked);
+    EXPECT_EQ(picked, (std::vector<uint32_t>{5, 6, 7, 8}));
+}
+
+TEST(SpellLights, FewerThanTheCapAllStayAndTiesGoByIndex) {
+    std::vector<EffectLightIn> in = {Light(kCamera + glm::dvec3(3.0, 0.0, 0.0), 1.0f), Light(kCamera + glm::dvec3(0.0, 0.0, 3.0), 1.0f)};
+    std::vector<uint32_t> picked;
+    vortex::fx::NearestLights(in, kCamera, 4, picked);
+    EXPECT_EQ(picked, (std::vector<uint32_t>{0, 1}));
+    // Equal distances and room for one: the lower index stays.
+    vortex::fx::NearestLights(in, kCamera, 1, picked);
+    EXPECT_EQ(picked, (std::vector<uint32_t>{0}));
+    vortex::fx::NearestLights({}, kCamera, 4, picked);
+    EXPECT_TRUE(picked.empty());
+}
+
+TEST(SpellLights, TheFlashFadesToZeroInHalfASecond) {
+    using vortex::fx::SpellFlashFade;
+    EXPECT_FLOAT_EQ(SpellFlashFade(0.0f), 1.0f);
+    EXPECT_FLOAT_EQ(SpellFlashFade(0.25f), 0.25f);
+    EXPECT_FLOAT_EQ(SpellFlashFade(vortex::fx::kSpellFlashSeconds), 0.0f);
+    EXPECT_FLOAT_EQ(SpellFlashFade(2.0f), 0.0f);
+    float last = 2.0f;
+    for (int k = 0; k <= 50; ++k) {
+        const float f = SpellFlashFade(static_cast<float>(k) * 0.01f);
+        EXPECT_LE(f, last);
+        EXPECT_GE(f, 0.0f);
+        last = f;
+    }
+}
+
+TEST(SpellLights, FlickerStaysInItsBand) {
+    for (int k = 0; k < 1000; ++k) {
+        const float f = vortex::fx::FireFlicker(k * 0.013, static_cast<float>(k % 7));
+        EXPECT_GE(f, 0.63f);
+        EXPECT_LE(f, 1.0f);
+    }
+}
+
+TEST(SpellLights, FourSpellLightsAndFourSiteLightsStayWithinTheEight) {
+    // The spell cap and the site cap together fill the GPU's eight: nothing is merged away.
+    std::vector<EffectLightIn> in;
+    for (int i = 0; i < 8; ++i) in.push_back(Light(glm::dvec3(20.0 * i, 10.0, 0.0), 5.0f));
+    std::vector<EffectLightIn> out;
+    MergeEffectLights(in, kCamera, out);
+    EXPECT_EQ(out.size(), kMaxEffectLights);
+}

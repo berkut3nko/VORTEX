@@ -151,6 +151,7 @@ namespace vortex {
 
         std::vector<graphics::InstanceDesc> instances;
         std::vector<graphics::PointLight> lights;
+        std::vector<graphics::PointLight> gameEffectLights;   // the game's, refilled every frame
         std::vector<fx::GpuParticle> gpuParticles;
         bool exitRequested = false;
         float stepAlpha = 0.0f;
@@ -411,6 +412,7 @@ namespace vortex {
 
             const glm::uvec2 size = s.renderer.OutputSize();
             s.hud.Begin(glm::vec2(size));
+            s.gameEffectLights.clear();
             s.ui.BeginFrame(size, dt);
             s.ui.UpdateInputCapture(s.input);
 
@@ -517,6 +519,7 @@ namespace vortex {
             s.lights.clear();
             GatherLights(sim.Scene(), s.lights);
             s.siteFx.AppendLights(s.lights);
+            s.lights.insert(s.lights.end(), s.gameEffectLights.begin(), s.gameEffectLights.end());
             const double buildStart = NowSeconds();
             sim.Particles().BuildRenderData(sim.World().WindowOrigin(), camera.position, s.gpuParticles);
             s.fx.particlesBuild.Add((NowSeconds() - buildStart) * 1000.0);
@@ -717,6 +720,7 @@ namespace vortex {
     graphics::Renderer& Engine::Renderer() { return m_Impl->renderer; }
     graphics::Window* Engine::Window() { return m_Impl->config.headless ? nullptr : &m_Impl->window; }
     HudCanvas& Engine::Hud() { return m_Impl->hud; }
+    std::vector<graphics::PointLight>& Engine::EffectLights() { return m_Impl->gameEffectLights; }
 
     bool Engine::SetMapExtent(const voxel::MapExtent& extent) {
         Impl& s = *m_Impl;

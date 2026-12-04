@@ -150,12 +150,6 @@ namespace vortex {
         }
 
         fx::EmitterDesc Steam() { return Wisp(glm::vec3(0.82f, 0.84f, 0.86f), 0.4f, 0.2f, 1.4f); }
-
-        float Flicker(double t, float phase) {
-            const float a = static_cast<float>(std::sin(t * 11.0 + phase));
-            const float b = static_cast<float>(std::sin(t * 23.7 + 2.3 * phase));
-            return 0.82f + 0.18f * (0.6f * a + 0.4f * b);
-        }
     }
 
     SiteEffects::SiteEffects(const SiteFxBudget& budget) : m_Budget(budget), m_Sites(budget.capacity) {}
@@ -426,7 +420,7 @@ namespace vortex {
             graphics::PointLight p;
             p.position = light.position;
             p.color = light.color;
-            const float wave = light.phase < 0.0f ? 0.85f + 0.15f * static_cast<float>(std::sin(m_Time * 2.0)) : Flicker(m_Time, light.phase);
+            const float wave = light.phase < 0.0f ? 0.85f + 0.15f * static_cast<float>(std::sin(m_Time * 2.0)) : fx::FireFlicker(m_Time, light.phase);
             p.intensity = light.intensity * wave;
             p.radius = light.radius;
             p.effect = true;
