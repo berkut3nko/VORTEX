@@ -147,6 +147,7 @@ namespace vortex {
         SiteEffects siteFx;
         bool hudOverflowReported = false;
         glm::dvec4 playBounds{0.0};   // [wp-5]: (min x, min z, max x, max z) in world metres; zero = none
+        std::unique_ptr<voxel::MapBaker> map;   // docs/design/map.md: null until Engine::SetMapExtent
 
         std::vector<graphics::InstanceDesc> instances;
         std::vector<graphics::PointLight> lights;
@@ -482,6 +483,8 @@ namespace vortex {
             }
 
             app.OnUpdate(*this, dt);
+            // The map follows the world after the game's frame (its reveals and edits), before the frame is drawn.
+            if (s.map) s.map->Update(sim.World(), glm::dvec2(camera.position.x, camera.position.z));
             // Sound follows the camera the game has just placed; what moved, opened or landed this frame sounds.
             s.audio.SetListener(camera.position, camera.Forward(), glm::vec3(0.0f, 1.0f, 0.0f));
             s.sounds.Watch(sim, dt);
@@ -547,6 +550,7 @@ namespace vortex {
             }
             in.fogPuffs = s.gpuFogPuffs;
             in.hud = s.hud.Quads();
+            in.map = s.map ? &s.map->Image() : nullptr;
             in.hudDim = s.hud.BackgroundDim();
             in.hudVignette = s.hud.Vignette();
             in.playBounds = s.playBounds;
@@ -652,6 +656,14 @@ namespace vortex {
                 Log::Info("GPU {:<10} {:.2f} ms (median {:.2f} ms over {} frames)", pass.name, pass.milliseconds, median, samples);
             }
             Log::Info("HUD: {} quads drawn on the last frame", s.renderer.Stats().hudQuads);
+            if (s.map) {
+                const voxel::MapBakeStats& ms = s.map->Stats();
+                Log::Info("Map: baked {} columns ({} incomplete), {} texels known, max {:.2f} ms and {} columns in one frame (budget {}), "
+                          "scan max {:.3f} ms, {:.3f} ms a frame on average; {} of {} cells explored",
+                          ms.columnsBaked, ms.incomplete, ms.KnownTexels(s.map->Image()), ms.maxFrameMs, ms.maxColumnsInFrame,
+                          voxel::kBakeColumnsPerFrame, ms.maxScanMs, ms.updates > 0 ? ms.totalMs / static_cast<double>(ms.updates) : 0.0,
+                          s.map->Explored().Count(), s.map->Explored().CellsX() * s.map->Explored().CellsZ());
+            }
         }
         // Every run, windowed included, leaves its numbers (docs/verify.md "Game (offline, headless)", the `Perf:` line).
         Log::Info("{}", FormatPerfLine(s.perf, s.renderer.PresentModeLabel()));
@@ -705,6 +717,23 @@ namespace vortex {
     graphics::Renderer& Engine::Renderer() { return m_Impl->renderer; }
     graphics::Window* Engine::Window() { return m_Impl->config.headless ? nullptr : &m_Impl->window; }
     HudCanvas& Engine::Hud() { return m_Impl->hud; }
+
+    bool Engine::SetMapExtent(const voxel::MapExtent& extent) {
+        Impl& s = *m_Impl;
+        auto map = std::make_unique<voxel::MapBaker>();
+        std::string why;
+        if (!map->Start(extent, s.sim.Materials(), s.sim.WorldMaterialIds(), &why)) {
+            Log::Warn("Map: extent too large ({}), the map is off", why);
+            s.map.reset();
+            return false;
+        }
+        Log::Info("Map: extent {},{} size {}x{} texels (1 m), {} KiB", extent.originMetres.x, extent.originMetres.y, extent.sizeMetres.x,
+                  extent.sizeMetres.y, map->Image().Words().size() * 4 / 1024);
+        s.map = std::move(map);
+        return true;
+    }
+
+    voxel::MapBaker* Engine::Map() { return m_Impl->map.get(); }
 
     glm::vec2 Engine::HudCursor() const {
         const Impl& s = *m_Impl;

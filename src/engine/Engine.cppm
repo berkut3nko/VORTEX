@@ -183,6 +183,12 @@ export namespace vortex {
         /// @brief The play bounds the renderer draws (the curtain of [wp-5]); std::nullopt or an unbounded
         /// area: none. A session sets sim::PlayBoundsOf(region) once it has joined.
         void SetPlayBounds(const std::optional<sim::PlayArea>& bounds);
+        /// @brief Starts the map (docs/design/map.md): the baker keeps the image of `extent` current from the world
+        /// every frame, and the renderer mirrors it into u_Map. False (and `Map: extent too large ...` logged) for an
+        /// extent over the cap: the map stays off. Logs `Map: extent ...`.
+        bool SetMapExtent(const voxel::MapExtent& extent);
+        /// @brief The map's baker (its image, explored mask, landmarks); null until SetMapExtent started it.
+        voxel::MapBaker* Map();
         /// @brief The entities of the game: voxel objects, lights, lifetimes (see scene::Scene).
         scene::Scene& Scene();
         /// @brief Sound (docs/design/audio.md): the mixer with the game's manifest. The engine sets the listener

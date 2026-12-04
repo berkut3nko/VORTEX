@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | Designed, nothing built or measured for it. |
+| Status | [map-1] built and measured, not reviewed (2026-12-03): "As built ([map-1])" lists where the build differs from this design. [map-2] not started. |
 | Decided | - Owner (2026-11-23), the map quiz: landmarks (castles, villages, dungeons) always marked; terrain detail only where the player has been (an explored mask, later kept in the server-held profile); "hot zones" = areas where an event will start soon; inside a fight area the minimap shows only the player and the party (finding enemies is part of the fight); minimap = a live top-down picture, full map (M) = parchment style, "but choose more optimized".<br>- Us (this design, 2026-11-24; the owner may veto): no second ray-traced view. One CPU-baked map image (per metre column: top height and top material), patched only where a chunk column changed, drawn by the HUD pipeline in two looks ("Decision" 1-7; the task pack settles the rest). |
-| Next | [map-1] (after [wg-W1]; pack [llm/map-1.md](../llm/map-1.md)). [map-2] and [map-3] in "Stages". |
+| Next | The review of [map-1]; then [map-2] and [map-3] in "Stages". |
 | Open | Questions 1-5 in "Open questions" (each with the recommended answer). |
 | History | - |
 | Marks | "Code" = read on engine `9474e9c` / game `9729e09` ([wp-7] committed). "(e)" = an estimate, replaced by a measurement in [map-1]'s last card. HUD numbers measured before this design are from [game-ui.md](game-ui.md) "Rendering and cost". |
@@ -19,7 +19,7 @@
 2. **Patched, never rebuilt.** A chunk column is re-baked only when `World::ColumnRevision` (new, the largest
    `ChunkRevision` of the column's cells) differs from the revision it was baked at. Edits, loads and server chunk
    data all bump it. At most 24 columns are baked per frame, nearest first.
-3. **One buffer on the GPU** (`u_Map`, binding 11, a storage buffer like `u_Grid`): a 64-word header (extent, hot
+3. **One buffer on the GPU** (`u_Map`, binding 12, a storage buffer like `u_Grid`): a 64-word header (extent, hot
    zones), two 256-entry colour tables (minimap and parchment, by world material id), then the texels. Uploaded by
    4 KiB page through the frame's staging buffer, as the grid is ([perf.md](perf.md) M0's `upload` pass counts it).
 4. **Drawn by the HUD pipeline.** A HUD quad gets a kind in its last word (`HudQuad::reserved`, today always 0):
@@ -247,7 +247,7 @@ texel, two neighbours, a colour table word).
 
 `kind` bit 8 (`kHudFlagCircle`): circle mask. The constants are mirrored in `common.glsl` (`VX_HUD_KIND_*`,
 `VX_HUD_FLAG_CIRCLE`) and pinned by `LayoutContract.HudQuadKindsMatchTheGlslConstants`. The buffer `u_Map`
-(`MapBuffer`, binding 11) joins the binding table (`kBuffers`) and the `hud` pipeline's buffer list; its header
+(`MapBuffer`, binding 12) joins the binding table (`kBuffers`) and the `hud` pipeline's buffer list; its header
 offsets (`VX_MAP_HEADER_WORDS` 64, `VX_MAP_PALETTE_WORDS` 256, texels from word 576) are pinned by
 `LayoutContract.MapHeaderMatchesTheGlslConstants`. CLAUDE.md section 5 "HUD" names both tests.
 
@@ -280,25 +280,67 @@ inks, 576 onward the texels.
 | GPU full map | <= 0.30 ms at 720p | 0.10-0.20 ms (330 k pixels) | `GPU hud` median with `--map` |
 | Memory | 4 MiB + 2.3 KiB GPU and CPU at the 1024 m cap; 8 KiB explored | - | `Map: extent ...` start line |
 
+Measured ([map-1], 2026-12-04, this PC's Intel(R) Graphics, not the UHD 620; 1280 x 720, `--camera=-1,61,65,-0.241,-0.55
+--frames 1200`, medians of 120 frames, 3 runs each):
+
+| Item | Measured |
+|---|---|
+| GPU `hud` | 0.00 ms with `--no-minimap`, 0.01 ms with the minimap, 0.05 ms with `--map` (every run) |
+| GPU `upload` | 0.00 ms median once baked |
+| CPU bake, fixed camera | 0.017-0.020 ms a frame on average; max 0.19-0.43 ms in one frame (24 columns) |
+| CPU bake, `--neck-blast --after-fill --frames 600` | 0.055-0.061 ms a frame on average; max 0.80-2.62 ms in one frame, of which the scan 0.78-2.61 ms |
+| CPU bake before the 1.0 ms cap (`--map`, 400 frames) | max 0.53-9.05 ms in one frame |
+| Memory | 4098 KiB at 1024 m (`Map: extent` line) |
+
+The scan's outliers are far above the estimate (a few microseconds for the window's columns) and appear in single
+frames only: we think they are scheduler hitches on this loaded PC, but that is not proven. The UHD 620 numbers are
+still to be measured by the owner.
+
 Measure after `World: window filled`, a fixed `--camera`, on AC power (CLAUDE.md "Measuring"). G21's GPU baselines
 cover only passes whose baseline is at least 0.20 ms: `hud` (0.01 ms today) stays below that with the minimap;
 `upload` is idle once the map is baked.
+
+## As built ([map-1])
+
+Where the build differs from the sections above (2026-12-03):
+
+1. **Extent.** Offline: 1024 m round `voxel::LandSpawn` (the village) when the game runs on the world map, else round
+   the start camera. The village, Hollowkeep and the sandbox fit in it. A session takes `MapExtentOfBounds` (the play
+   bounds plus 16 m, `RevealAll` at join) when the play bounds plus 32 m fit in 1024 m; otherwise 1024 m round the
+   feet at join, explored by walking. There is no `--region village` extent.
+2. **Landmarks** come from the world map's points (`voxel::LandLandmarks`): `HOLLOWKEEP` (at the fort plan's site, not
+   the map's hint for the site), `VILLAGE`, `GOBLIN CAVE`, `SUMMIT`, `LANDING`. There is no `worldgen::PlanLandmarks`.
+   The built-in terrain without the world map (as under `tools/verify.sh`, whose working folder has no
+   `assets/world`) has one mark, `PLAZA`. Fight sessions add `BASE`; practice adds both bases and, in felling, both
+   towers.
+3. **Incomplete columns** record their revision too: a column becomes complete only through a load, and a load
+   changes the revision.
+4. **The bake** stops starting new columns after 1.0 ms in a frame (`kBakeFrameMs`). Packed cells are decoded there,
+   and one frame of 24 columns took up to 9 ms without the cap.
+5. **Headless runs** with a fixed `--camera` centre the reveal and the minimap on the camera, so a screenshot shows
+   the place the camera looks at.
+6. **Hot zones**: the full map writes `m:ss` above the ring (a landmark name goes under its icon). Off the minimap a
+   zone is a ring icon at the rim, not an arrow.
+7. **Explored file key**: `land-<source hash>-<originX>_<originZ>` on the world map, `classic-0-...` otherwise.
+8. **Gate** G29, not G25 (G25 is the offline fallback gate).
 
 ## Stages
 
 | Stage | What | Wire | Gate |
 |---|---|---|---|
-| [map-1] | The map image, bake, explored mask (offline file), `u_Map` and the two looks, minimap, M full map, landmarks (plan, plaza, fight sessions), party dots, hot zones from `--hot-zone`, measured costs. After [wg-W1] | no | G25 (proposed: the next free after llm/README's G23 / G24) |
+| [map-1] | Built (2026-12-03). The map image, bake, explored mask (offline file), `u_Map` and the two looks, minimap, M full map, landmarks (world map points, fight sessions), party dots, hot zones from `--hot-zone`, measured costs | no | G29 |
 | [map-2] | Hot zones and an area's landmarks from the event-area server state; explored cells in the server-held profile; parties replace teams in `ShowsOnMap`. After the event-area stages | one message (protocol bump at that stage) | - |
 | [map-3] | Map tiles for 1 km zones ([net-9], [wg-W5]): the image becomes a toroidal window of 256 m tiles; region names; player pins | no | - |
 
 ## Tests
 
-Listed with their files in the pack ([llm/map-1.md](../llm/map-1.md) "Skeleton"): `MapImage.*`, `MapBake.*`,
-`ExploredMask.*`, `MapPalette.*`, `MapProjection.*`, `HudCanvas.MapQuadPacksItsView`, `HudCanvas.CellsQuadKeepsItsBits`,
-`World.ColumnRevisionFollowsEveryCellRevision` (core); `WorldGen.PlanLandmarksNameTheVillageAndItsTower` (worldgen);
-`Combat.MapShowsTeammatesOnly` (sim); `LayoutContract.HudQuadKindsMatchTheGlslConstants`,
-`LayoutContract.MapHeaderMatchesTheGlslConstants` and the updated `ShaderContract` table (graphics).
+As built ([map-1]): `MapImage.*`, `MapBake.*`, `ExploredMask.*`, `MapPalette.*` and
+`World.ColumnRevisionFollowsEveryCellRevision` (`tests/core/MapTests.cpp`); `MapProjection.*`,
+`HudCanvas.MapQuadPacksItsView` and `HudCanvas.CellsQuadKeepsItsBits` (`tests/core/HudTests.cpp`); the minimap row in
+`SettingsPage.*` (core); `Combat.MapShowsTeammatesOnly` (sim); `LayoutContract.HudQuadKindsMatchTheGlslConstants`,
+`LayoutContract.MapHeaderMatchesTheGlslConstants` and the updated `ShaderContract` table (graphics). Gate G29 (the
+game's `--map --hot-zone` run). The worldgen test of the pack was not written: the landmarks come from the world map
+("As built ([map-1])").
 
 ## Rejected alternatives
 

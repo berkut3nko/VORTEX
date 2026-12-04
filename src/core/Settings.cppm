@@ -20,6 +20,7 @@ export namespace vortex {
         float sensitivity = 1.0f;   ///< Multiplier of the game's look sensitivity; file 0.25..4.0
         int fovDegrees = 60;        ///< Vertical field of view; file 50..110
         bool playBounds = true;     ///< RenderSettings::playBounds: draw a session's play bounds ([wp-5])
+        bool minimap = true;        ///< draw the minimap (docs/design/map.md "Minimap and full map")
         /// Sound volumes in percent, file 0..100 (docs/design/audio.md "Settings"): the master bus and the four under it.
         int masterVolume = 100;
         int sfxVolume = 100;
@@ -32,7 +33,7 @@ export namespace vortex {
     /// @brief Parses `text`. On success writes `out` and returns true; on the first bad line returns false,
     /// leaves `out` unchanged and, if `error` is given, writes "line N: ...".
     bool ParseGameSettings(std::string_view text, GameSettings& out, std::string* error);
-    /// @brief The file text: a comment line, then render_scale, vsync, sensitivity, fov, play_bounds, master_volume,
+    /// @brief The file text: a comment line, then render_scale, vsync, sensitivity, fov, play_bounds, minimap, master_volume,
     /// sfx_volume, ambience_volume, ui_volume, music_volume.
     std::string FormatGameSettings(const GameSettings& settings);
     /// @brief The default file path: `%APPDATA%/Shredborne/settings.txt` on Windows, else
@@ -49,7 +50,7 @@ export namespace vortex {
     public:
         enum Item : int {
             kRenderScale = 1, kVsync = 2, kSensitivity = 3, kFov = 4, kBack = 5, kPlayBounds = 6,
-            kMasterVolume = 7, kSfxVolume = 8, kAmbienceVolume = 9, kUiVolume = 10, kMusicVolume = 11
+            kMasterVolume = 7, kSfxVolume = 8, kAmbienceVolume = 9, kUiVolume = 10, kMusicVolume = 11, kMinimap = 12
         };
         struct Result {
             bool changed = false;   ///< A setting changed this frame (apply and save it).

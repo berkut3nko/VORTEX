@@ -84,6 +84,7 @@ namespace {
         {"u_Particles", 9, BindingType::StorageBuffer, "ParticleBuffer"},
         {"u_Hud", 10, BindingType::StorageBuffer, "HudBuffer"},
         {"u_FogPuffs", 11, BindingType::StorageBuffer, "FogPuffBuffer"},
+        {"u_Map", 12, BindingType::StorageBuffer, "MapBuffer"},
     };
     constexpr uint32_t kFirstTextureBinding = 16;
 
@@ -130,7 +131,7 @@ namespace {
             {"taa", "fullscreen.vert", "taa.frag", {"u_Frame"},
              {{16, "u_Color"}, {17, "u_History"}, {18, "u_GVelocity"}, {19, "u_GDepth"}}},
             {"present", "fullscreen.vert", "present.frag", {"u_Frame"}, {{16, "u_Color"}}},
-            {"hud", "hud.vert", "hud.frag", {"u_Frame", "u_Hud"}, {}},
+            {"hud", "hud.vert", "hud.frag", {"u_Frame", "u_Hud", "u_Map"}, {}},
         };
         return pipelines;
     }
@@ -701,6 +702,47 @@ TEST(LayoutContract, HudCellGridMatchesTheFont) {
     EXPECT_LE(BitmapFont::kGlyphWidth * BitmapFont::kGlyphHeight, 64) << "the bits must fit data.y and data.z";
 }
 
+
+namespace {
+    /// `const uint NAME = value;` of common.glsl (decimal or 0x hex, a trailing u).
+    std::optional<unsigned long> GlslUint(const std::string& text, const std::string& name) {
+        const std::string declaration = "const uint " + name + " ";
+        const size_t at = text.find(declaration);
+        if (at == std::string::npos) return std::nullopt;
+        const size_t equals = text.find('=', at + declaration.size());
+        const size_t end = text.find(';', at);
+        if (equals == std::string::npos || end == std::string::npos || equals > end) return std::nullopt;
+        char* stop = nullptr;
+        const unsigned long value = std::strtoul(text.c_str() + equals + 1, &stop, 0);
+        if (stop == nullptr || *stop != 'u') return std::nullopt;
+        return value;
+    }
+
+    std::string CommonGlsl() {
+        std::ifstream file(std::filesystem::path(VORTEX_TEST_SOURCE_DIR) / "shaders" / "include" / "common.glsl");
+        return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    }
+}
+
+TEST(LayoutContract, HudQuadKindsMatchTheGlslConstants) {
+    const std::string text = CommonGlsl();
+    ASSERT_FALSE(text.empty());
+    EXPECT_EQ(GlslUint(text, "VX_HUD_KIND_CELLS"), std::optional<unsigned long>(kHudKindCells));
+    EXPECT_EQ(GlslUint(text, "VX_HUD_KIND_MAP_MINIMAP"), std::optional<unsigned long>(kHudKindMapMinimap));
+    EXPECT_EQ(GlslUint(text, "VX_HUD_KIND_MAP_PARCHMENT"), std::optional<unsigned long>(kHudKindMapParchment));
+    EXPECT_EQ(GlslUint(text, "VX_HUD_FLAG_CIRCLE"), std::optional<unsigned long>(kHudFlagCircle));
+}
+
+TEST(LayoutContract, MapHeaderMatchesTheGlslConstants) {
+    const std::string text = CommonGlsl();
+    ASSERT_FALSE(text.empty());
+    EXPECT_EQ(GlslUint(text, "VX_MAP_HEADER_WORDS"), std::optional<unsigned long>(voxel::kMapHeaderWords));
+    EXPECT_EQ(GlslUint(text, "VX_MAP_PALETTE_WORDS"), std::optional<unsigned long>(voxel::kMapPaletteWords));
+    EXPECT_EQ(GlslUint(text, "VX_MAP_TEXELS"), std::optional<unsigned long>(voxel::kMapTexelWord));
+    EXPECT_EQ(GlslUint(text, "VX_MAP_KNOWN"), std::optional<unsigned long>(voxel::kMapKnown));
+    EXPECT_EQ(GlslUint(text, "VX_MAP_EXPLORED"), std::optional<unsigned long>(voxel::kMapExplored));
+    EXPECT_EQ(voxel::kMapTexelWord, voxel::kMapHeaderWords + 2 * voxel::kMapPaletteWords) << "two palettes follow the header";
+}
 TEST(LayoutContract, StructLayoutsAgreeAcrossShaders) {
     // The same struct must not be laid out differently by two shaders.
     for (const std::string_view name : {"VxInstance", "VxBvhNode", "VxMaterial", "VxLight", "VxParticle", "VxHudQuad", "FrameUniforms"}) {

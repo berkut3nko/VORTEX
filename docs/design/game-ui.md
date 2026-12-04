@@ -238,6 +238,9 @@ Measured on the UHD 620, headless, 1280x720 output, median of 120 frames:
 | pause menu with a full-screen dim quad (first version) | 223 | 0.17 ms |
 | `--no-hud` | 0 | 0.00 ms |
 
+The map's quads ([map-1], map.md "Costs and their measurement"; this PC's Intel(R) Graphics, not the UHD 620, fixed
+camera, 2026-12-04): GPU `hud` 0.01 ms with the minimap and 0.05 ms with the full map open.
+
 `GPU present` stayed at 0.42-0.43 ms with the dim. CPU cost of building the HUD is an estimate
 (a few hundred `push_back`s and a 2-8 KiB copy): well under 0.02 ms; not measured separately.
 
