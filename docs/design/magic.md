@@ -1544,6 +1544,37 @@ roster entry loses its attunement byte (7 B to 6 B per player).
 | Flames, embers | spread S5 | Thermal |
 | Effect light | 1 per Thermal impact, merged into at most 8 | Thermal |
 | Glow | emissive by id (slag 5, hot 3, pitch stages) | no particles |
+| Launch flash at the hand | 1 glow and 11-15 sparks in the element's style | every cast |
+| Charge rune (`fx::MakeChargeRune`) | 56 a frame, each made again every frame | a charging caster |
+| Rune burst at the release (`fx::MakeRuneBurst`) | 10-40 by the charge | a charging caster |
+| Splash on a body | a dispersion of up to 42 (scale 1.2-1.5) and a ring of 14-21 | a flight that stops at a player or a goblin |
+| Flames on a burning body (`fx::BodyFlames`) | 87 a second, 8 a frame; 1 effect light inside the 4 spell lights | Burning players |
+
+**Casting looks** (the owner's request of 2026-12-04; `vortex.fx:cast`, the game's `SpellFx` and `ChargeClock`):
+
+- **The charge rune.** While a caster charges (RMB held for up to 2 s on a spell that takes no drawn shape), a rune in
+  the element's colour stands in the air: a ring that draws itself over the first 35 % of the charge, then the
+  element's glyph stroke by stroke (Metal a diamond, Thermal a flame triangle, Pressure an arrow, Frost a snowflake), a
+  bright pen where the stroke is being drawn and a core that grows; the whole rune stands at 95 %, it grows to 1.3
+  times its size and pulses at full charge. At the release it bursts out of its ring and forward along the aim. First
+  person: 0.9 m in front of the camera, 0.3 m right and 0.24 m down, 0.1 m radius (clear of the crosshair). Third
+  person and other players: 0.6 m in front of the chest, 0.3 m radius, facing the aim.
+- **The caster** raises both hands toward the rune while it charges (the game's `PoseFigure` overlays the arms, higher
+  with more charge, in over 0.15 s); the push at the release is the Cast clip of the cast.
+- **The look** turns at half the mouse sensitivity while the own player charges (`fx::kChargeLookScale`).
+- **Burning players** carry flame tongues, embers and smoke on the body, and a small flickering fire light at the waist
+  weighed with the spell lights (fx-budget.md "Spell lights"): the own player in third person (the owner block's
+  `burnTicks`), others by the remote record's Burning bit. Goblins have no Burning status, so they show none.
+- **Every cast** flashes at the hand with a spray of sparks toward the target; trails are thicker and brighter (a
+  Pierce streak is a hot core in a soft halo).
+- **A flight that ends at a body** (a player or a goblin within 0.8 m of its axis) splashes back from it, stronger than
+  on terrain, with a ring round the point and a flash; Metal (Solid, which pierces) sends its sparks on through. Every
+  impact, the launch and the splash scale with the cast's charge (`fx::DispersionDesc::scale`, up to 1.5).
+- **Where the rules connect**: the own charge comes from the RMB hold (`ChargeClock`), other players' charge from
+  `RemoteCharging` / `RemoteChargeLevel` and a cast's charge from `CastFxCharge` (src/SpellCasting.h), which return no
+  charge until the remote record and `CastFx` carry it.
+- `--charge-demo` (offline) charges each element on a caster figure beside the first-person rune and releases it at a
+  burning target figure; its `Charge:` lines are information, no gate reads them.
 
 - At 10 casts/s this is about 2-3 k spawns a second and 2-4 k alive (e), inside the 8 192 pool; the `FxDirector`'s LOD
   and load factor scale it. Until fx-budget stage 2 exists, the per-instance caps above bound it.
