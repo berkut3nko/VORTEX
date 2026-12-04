@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <vector>
 #include <string>
@@ -429,4 +430,31 @@ TEST(Fort, ReadablesKeep2mFromEveryMechanism) {
             const glm::vec3 nearest = glm::clamp(r.at, lo, hi);
             EXPECT_GE(glm::length(r.at - nearest), 2.0f) << r.id;
         }
+}
+
+// [castle-7] The compass cuts Hollowkeep's wall runs into bays of about 4 m and leaves out the gate gaps, the doors
+// and the weak spots (each has its own test).
+TEST(Fort, TheCompassCutsTheWallsIntoBays) {
+    const Baked& b = Castle();
+    ASSERT_TRUE(b.map.site.placed);
+    const voxel::FortPlan plan = voxel::PlanFort(b.map, b.land);
+    const sim::SiegeCompassPlan compass = sim::MakeSiegeCompassPlan(plan);
+    EXPECT_GE(compass.bays.size(), 40u);
+    EXPECT_LE(compass.bays.size() + compass.breaches.size(), 256u) << "a mark's place is one byte";
+    for (const sim::WallBay& bay : compass.bays) {
+        EXPECT_GE(bay.length, 2.0f);
+        EXPECT_LE(bay.length, 6.0f);
+        EXPECT_NEAR(glm::length(bay.along), 1.0f, 1e-4f);
+        EXPECT_NEAR(glm::dot(bay.along, bay.out), 0.0f, 1e-4f);
+        for (const sim::CastleRoom& gate : compass.gates) {
+            const glm::vec3 mid(bay.a.x + bay.along.x * 0.5f * bay.length, bay.top, bay.a.y + bay.along.y * 0.5f * bay.length);
+            const bool inGate = mid.x > gate.min.x && mid.x < gate.max.x && mid.z > gate.min.z && mid.z < gate.max.z;
+            EXPECT_FALSE(inGate) << "a bay in a gate gap";
+        }
+        for (const sim::CastleRoom& spot : compass.breaches) {
+            const bool meets = spot.min.x < bay.box.max.x && spot.max.x > bay.box.min.x && spot.min.z < bay.box.max.z && spot.max.z > bay.box.min.z;
+            EXPECT_FALSE(meets) << "a bay over a weak spot";
+        }
+    }
+    std::printf("Fort: %zu wall bays\n", compass.bays.size());
 }

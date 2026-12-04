@@ -6,6 +6,8 @@
 
 #include <glm/glm.hpp>
 
+#include <chrono>
+#include <cstdio>
 #include <vector>
 
 import vortex.voxel;
@@ -118,4 +120,62 @@ TEST(SiegeCompass, GatesWardsSpawnsAndPointsMarkForTheirTimes) {
     c.OnPoint(1, {10.0f, kGround, 10.0f}, false, 1001);
     c.Step(w, f.simulation.Materials(), attackers, 1001);
     EXPECT_EQ(Find(c, sim::SiegeMarkKind::PointLost), nullptr);
+}
+
+// [castle-7] A wall bay: a hole of 1 m x 1 m through it is no breach, a hole of 1.5 m x 2 m is one, its mark names the
+// caster whose operation opened it, and a seal clears it. The test reads at most 32 x 14 lines across the wall.
+TEST(SiegeCompass, AWallBayIsABreachAt112LinesThroughForItsOpener) {
+    Field f;
+    ASSERT_TRUE(f.initialized);
+    voxel::World& w = f.simulation.World();
+    const uint8_t stone = f.simulation.WorldMaterialIds().stone;
+    // The wall: x 4..8 m, z -0.5..0.5 m, 3 m high; the attackers are on +z.
+    w.FillBox({32, kGroundVoxels, -4}, {64, kGroundVoxels + 24, 4}, stone);
+    sim::SiegeCompassPlan p;
+    sim::WallBay bay;
+    bay.a = {4.0f, 0.0f};
+    bay.along = {1.0f, 0.0f};
+    bay.out = {0.0f, 1.0f};
+    bay.length = 4.0f;
+    bay.inner = 0.75f;
+    bay.outer = 3.0f;
+    bay.top = kGround + 3.0f;
+    bay.box = {{4.0f, kGround - 1.0f, -0.75f}, {8.0f, kGround + 4.0f, 3.0f}};
+    p.bays = {bay};
+    sim::SiegeCompass c(p);
+    std::vector<glm::vec3> none;
+    EXPECT_EQ(sim::BayLinesThrough(w, f.simulation.Materials(), bay, kGround), 0u) << "the whole wall";
+
+    w.FillBox({40, kGroundVoxels, -4}, {48, kGroundVoxels + 8, 4}, 0);
+    c.OnOperation({5.0f, kGround, -0.5f}, {6.0f, kGround + 1.0f, 0.5f}, 10, 3);
+    c.Step(w, f.simulation.Materials(), none, 10);
+    EXPECT_EQ(Find(c, sim::SiegeMarkKind::Breach), nullptr) << "64 lines through: no breach";
+
+    w.FillBox({40, kGroundVoxels, -4}, {52, kGroundVoxels + 16, 4}, 0);
+    c.OnOperation({5.0f, kGround, -0.5f}, {6.5f, kGround + 2.0f, 0.5f}, 20, 7);
+    EXPECT_GE(sim::BayLinesThrough(w, f.simulation.Materials(), bay, kGround), sim::kBreachLines);
+    c.Step(w, f.simulation.Materials(), none, 20);
+    const sim::SiegeMarkView* breach = Find(c, sim::SiegeMarkKind::Breach);
+    ASSERT_NE(breach, nullptr);
+    EXPECT_EQ(breach->opener, 7u) << "the caster whose operation opened it";
+    EXPECT_EQ(breach->place, 0u) << "breaches.size() + the bay's index";
+    EXPECT_TRUE(breach->sticky);
+    EXPECT_EQ(c.BayTests(), 2u);
+    EXPECT_LE(c.BayVoxels(), 2u * 32u * 14u * 31u);
+    // The cost of one test over an open bay (its lines read through, the worst case): logged, not judged (CI load varies).
+    const auto t0 = std::chrono::steady_clock::now();
+    uint64_t reads = 0;
+    for (int i = 0; i < 20; ++i) sim::BayLinesThrough(w, f.simulation.Materials(), bay, kGround, &reads);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 20.0;
+    std::printf("SiegeCompass: a bay test %.4f ms, %llu voxels read\n", ms, static_cast<unsigned long long>(reads / 20));
+
+    // An operation away from the bay does not test it again.
+    c.OnOperation({20.0f, kGround, 20.0f}, {21.0f, kGround + 1.0f, 21.0f}, 30, 7);
+    c.Step(w, f.simulation.Materials(), none, 30);
+    EXPECT_EQ(c.BayTests(), 2u);
+
+    w.FillBox({40, kGroundVoxels, -4}, {52, kGroundVoxels + 16, 4}, stone);
+    c.OnOperation({5.0f, kGround, -0.5f}, {6.5f, kGround + 2.0f, 0.5f}, 4000, 2);
+    c.Step(w, f.simulation.Materials(), none, 4000);
+    EXPECT_EQ(Find(c, sim::SiegeMarkKind::Breach), nullptr) << "sealed";
 }

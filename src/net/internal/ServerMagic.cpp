@@ -194,6 +194,17 @@ namespace vortex::net {
             if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = CastRejection::Outside;
             return;
         }
+        if (q.player != 0 && Rules().castleEvent) {
+            // [castle-6] The held castle box: the point the caster looks at (64 m at most, else the eye) inside it refuses
+            // the spell Held before any op (castle-siege.md "Phases").
+            const voxel::WorldRayHit hit = zone->simulation->World().Raycast(cast.eye, cast.dir, 64.0f);
+            const glm::vec3 at = hit.hit ? glm::vec3(hit.position) : glm::vec3(cast.eye);
+            if (CastleHeld(static_cast<uint8_t>(q.player - 1), at)) {
+                ++stats.spellsRefused;
+                if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = CastRejection::Held;
+                return;
+            }
+        }
         if (Zoned()) {
             // [world-2b2] The operators stop at this sim zone's window less the flood margin (and at the play bounds), as a
             // fixed window's do: no op changes a chunk outside the zone, so a client of another zone, which applies the

@@ -495,6 +495,10 @@ namespace vortex::net {
         m_Impl->transport.Send(m_Impl->server, Channel::Events, Encode(PartyAnswer{*m_Impl->partyInvite, accept}));
         m_Impl->partyInvite.reset();
     }
+    void Client::ChooseSpawn(uint8_t point) {
+        if (m_Impl->state != ClientState::Playing || point > kMaxSpawnChoice) return;
+        m_Impl->transport.Send(m_Impl->server, Channel::Events, Encode(SpawnChoice{point}));
+    }
     std::optional<uint8_t> Client::PartyInviteFrom() const { return m_Impl->partyInvite; }
     uint32_t Client::PartyInviteArrivals() const { return m_Impl->partyInvites; }
     const PartyUpdate& Client::Party() const { return m_Impl->party; }
@@ -507,6 +511,12 @@ namespace vortex::net {
         m_Impl->castFx.clear();
         return out;
     }
+    uint8_t Client::SideOf(uint8_t slot) const {
+        for (const RosterEntry& e : m_Impl->roster.players)
+            if (e.slot == slot) return e.side;
+        return 0;
+    }
+
     sim::TeamId Client::TeamOf(uint8_t slot) const {
         for (const RosterEntry& e : m_Impl->roster.players)
             if (e.slot == slot) return e.team;
