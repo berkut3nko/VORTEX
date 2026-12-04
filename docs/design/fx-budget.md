@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | Stages 1 and 2 are built, not yet measured or tested ([wp-8]). Stage 1: the game's `--stress-fx N`, the run-wide `Fx:` exit line (`vortex::FxSummary`: per-blast phase times, particle update and build per frame, effect lights after the merge) and the `FxStress:` idle / fight lines (docs/verify.md), and the 10-client fight run (`fight10.session`, docs/verify.md "Fight measurement"). Stage 2: effect lights in the composite pass (at most 8 after the merge, axis clip box), 96 debris bursts per operation, dust on every fourth burst, pool 8192, alpha-only sort, flat shape varying, edited chunks uploaded first, and the collider starvation test. "Measured (stage 1)" and its numbers come with the measured runs. No `FxDirector`. Some defects it lists were fixed by other work: rubble lifetimes by size and caps (shred.md stage 1e: `scene::SceneConfig` `debrisLifetime`, `rubbleMediumLifetime`, `rubbleLargeLifetime`, `maxDebris`, `maxRubbleBodies`), crumbs as particles instead of entities (`scene::MinPieceVoxels`, 8 voxels at 0.125 m), the island search on cached cell graphs (shred.md stage 4). Lasting sites ("Lasting sites": flames, smoke, smoulder, heat and frost on the voxels spread and spells left) are built and measured (2026-12-01). |
+| Status | Stages 1 and 2 are built, not yet measured or tested ([wp-8]). Stage 1: the game's `--stress-fx N`, the run-wide `Fx:` exit line (`vortex::FxSummary`: per-blast phase times, particle update and build per frame, effect lights after the merge) and the `FxStress:` idle / fight lines (docs/verify.md), and the 10-client fight run (`fight10.session`, docs/verify.md "Fight measurement"). Stage 2: effect lights in the composite pass (at most 8 after the merge, axis clip box), 96 debris bursts per operation, dust on every fourth burst, pool 8192, alpha-only sort, flat shape varying, edited chunks uploaded first, and the collider starvation test. "Measured (stage 1)" and its numbers come with the measured runs. No `FxDirector`. Some defects it lists were fixed by other work: rubble lifetimes by size and caps (shred.md stage 1e: `scene::SceneConfig` `debrisLifetime`, `rubbleMediumLifetime`, `rubbleLargeLifetime`, `maxDebris`, `maxRubbleBodies`), crumbs as particles instead of entities (`scene::MinPieceVoxels`, 8 voxels at 0.125 m), the island search on cached cell graphs (shred.md stage 4). Lasting sites ("Lasting sites": flames, smoke, smoulder, heat and frost on the voxels spread and spells left) are built and measured (2026-12-01). Spell lights ("Spell lights": the light of Thermal spells in flight and at impact) are built (2026-12-04). |
 | Decided | - Us (this design, 2026-11-10): a cast splits into a simulation half (queued, coalesced, bounded, never dropped) and a presentation half (same frame, scaled or dropped, never delayed); effect lights leave the ray-traced pass; particle pool 8192 with LOD and a load factor ("Decision").<br>- Us, in the project review of 2026-11-17 (section 6.2; the owner may veto): the fx caps are ours to set; stages 1-2 come with the fight measurement (review WP8). |
 | Next | The measured runs of [wp-8] (card 2's three `--stress-fx` runs and the 10-client run, before and after the wins). Then `[fx-3]` (stage 3, `FxDirector`) only when those numbers ask for it. |
 | Open | The questions in "Open questions for the game" (unanswered; settled by the recommended reading when the stage starts). |
@@ -171,6 +171,25 @@ most (4824 flame, 239 smoulder), 0 refused, 9458 steady particles at most 720/s,
 0.003 ms, max 0.323 ms; `--spell-demo molten-pour` 400 hot sites: p50 0.017 ms, max 0.142 ms. Before the bounded
 expiry, the fire demo's max reached 0.5-10.3 ms (a full expiry scan of every site each frame, 0.25-0.45 ms at about
 4600 sites, sometimes on the frame of both scans).
+
+### Spell lights
+
+Thermal spells (Pitchfall, Wildfire, Meltdown Beam, Firestorm Sweep) light their surroundings while they fly and
+when they land. The game's `SpellFx::AppendLights` (`src/SpellCasting.cpp`, offline and on a session client) makes
+the candidates every frame: the head of each Thermal flight in the air (orange `(1.0, 0.5, 0.18)`, intensity 7,
+radius 6 m, `fx::FireFlicker`), Firestorm Sweep's front (one light at the middle of the front, half its height up,
+intensity 10, radius its larger half width or height plus 3 m, 4-10 m), and an impact flash at each landing
+(intensity 18, radius 7 m, 0.5 m off the surface, fading by `fx::SpellFlashFade` over `fx::kSpellFlashSeconds`
+0.5 s). Of these the `fx::kMaxSpellLights` (4) nearest to the camera stay (`fx::NearestLights`). Each gets the six
+axis rays of a blast flash for its clip box. The game hands them to the engine through `Engine::EffectLights()`
+(cleared every frame); the engine appends them after the lasting sites' lights, and the renderer merges all into
+the 8 of "Effect lights". No scene entity: a session client's scene holds replicated bodies only. Presentation
+only. Other elements give no light. Exit line: `SpellLights:` (docs/verify.md).
+
+Measured (dev build, headless, the new PC, not the UHD 620, 2026-12-04): CPU at most 6-11 us a frame for one light and
+its six rays (`SpellLights:` line). GPU composite, `--spell-demo firestorm-sweep` with a fixed camera, the front lit in
+58 of 108 frames, three A / B runs against `--no-spell-lights`: median 0.26 ms both ways, no difference the timer
+shows. The UHD 620 is not measured. `--night` shows the lights in a screenshot.
 
 ### Combat feel
 

@@ -64,4 +64,18 @@ export namespace vortex::fx {
     /// radius and takes the union of the clip boxes. Deterministic; nothing is dropped.
     void MergeEffectLights(std::span<const EffectLightIn> lights, const glm::dvec3& camera,
                            std::vector<EffectLightIn>& out);
+
+    /// @brief A fire light's flicker at time `t` (seconds) and `phase`: 0.64 to 1.0, two sine waves.
+    float FireFlicker(double t, float phase);
+
+    /// @brief At most this many spell lights a frame (fx-budget.md "Spell lights").
+    inline constexpr uint32_t kMaxSpellLights = 4;
+    /// @brief A spell's impact flash lasts this long (seconds).
+    inline constexpr float kSpellFlashSeconds = 0.5f;
+    /// @brief The impact flash's strength at `age` seconds: 1 at 0, falling as (1 - age / kSpellFlashSeconds)^2 to 0.
+    float SpellFlashFade(float age);
+    /// @brief The indices of the `cap` lights of `lights` nearest to `camera` (distance to the light's position, ties
+    /// by index), in increasing order in `out`. Deterministic.
+    void NearestLights(std::span<const EffectLightIn> lights, const glm::dvec3& camera, uint32_t cap,
+                       std::vector<uint32_t>& out);
 }
