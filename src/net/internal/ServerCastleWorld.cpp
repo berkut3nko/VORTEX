@@ -352,6 +352,7 @@ namespace vortex::net {
                 endNow = false;
                 cw.resetTick = t + std::max<uint32_t>(settings.castleResetTicks, 1);
                 round.phaseEndTick = cw.resetTick;
+                castleView.resetTick = cw.resetTick;   // the HUD shows the reset line while it is not 0
                 Log::Info("Castle: the event ended at tick {}; Hollowkeep resets at tick {} ({} s)", t, cw.resetTick, settings.castleResetTicks / 60);
                 SendRound();
             }
@@ -481,6 +482,15 @@ namespace vortex::net {
         castleState = sim::CastleEventState{};
         castleTickets.clear();
         castleWasDead = {};
+        castleSpawnChoice = {};
+        castleHoldSide = 0;
+        castleEscaped = 0;
+        castleWinnerSide = 0;
+        castleSidesKept = 0;
+        castleMembers.clear();
+        castleMarkTo = {};
+        castleView = sim::CastleEventView{};   // resetTick 0: the HUD drops the reset line
+        castleViewSent = sim::CastleEventView{};
         {
             voxel::MaterialLibrary lib;
             const voxel::FortPlan plan =

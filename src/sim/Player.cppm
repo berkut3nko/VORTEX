@@ -31,8 +31,12 @@ export namespace vortex::sim {
         /// edge: RMB, the selected spell (PlayerInput::spell; magic.md "What a player carries"). It shares the
         /// cast's cooldown; a step with both edges takes the Cast and drops the Spell.
         PlayerButton_Spell = 32,
+        /// level: RMB held for a spell that charges (magic.md "Charged casts"). While it is held the player is
+        /// Charging: it walks at kChargeWalkPermille of the walk speed, never runs, and PlayerState::spellCharge counts
+        /// the ticks; the next Spell edge takes that count as its charge.
+        PlayerButton_Charge = 64,
     };
-    inline constexpr uint8_t kPlayerButtonMask = 63;
+    inline constexpr uint8_t kPlayerButtonMask = 127;
 
     /**
      * @brief What a player does in one tick (docs/design/networking.md "Player movement"): integers
@@ -64,6 +68,9 @@ export namespace vortex::sim {
         /// A Meteor Leap's flight (StartLeap): the wish is ignored and the push does not decay until the first step that
         /// ends on the ground, which ends the flight and its horizontal push. Owner block only (remote records carry bits 0-3).
         PlayerStatus_Leaping = 64,
+        /// The input held PlayerButton_Charge (and made no Spell edge): the slow walk of a charge. Owner block only
+        /// (remote records carry the charge in net::RemotePlayer::charge).
+        PlayerStatus_Charging = 128,
     };
 
     enum PlayerFlag : uint8_t {
@@ -89,6 +96,9 @@ export namespace vortex::sim {
         uint8_t slowLeft = 0, rootLeft = 0, pinLeft = 0, ccGuardLeft = 0;   ///< ticks
         uint8_t dashLeft = 0;        ///< ticks of a dash still to run (StartDash)
         int8_t dashDir[2] = {0, 0};  ///< the dash's horizontal direction (x, z) in 1/127 units
+        /// Ticks the Charge button has been held up to and with the last input (at most 255; 0 after a Spell edge or
+        /// an input without it). A Spell edge takes the count of the inputs before it (PlayerStepResult::charge).
+        uint8_t spellCharge = 0;
         bool OnGround() const { return (flags & PlayerFlag_OnGround) != 0; }
         friend bool operator==(const PlayerState&, const PlayerState&) = default;
     };
@@ -166,8 +176,11 @@ export namespace vortex::sim {
      * 5: a Spell edge no longer takes the blast's cast cooldown (magic.md "Casting: mana, gestures and
      * projectiles", 2026-11-27).
      * 6: the Pin zone and Meteor Leap's launch and flight (magic.md spell 9, 2026-11-27).
+     * 7: the Charge button's slow walk and PlayerState::spellCharge (magic.md "Charged casts", 2026-12-04).
      */
-    inline constexpr uint32_t kPlayerRuleRevision = 6;
+    inline constexpr uint32_t kPlayerRuleRevision = 7;
+    /// @brief While Charging the wish is the walk speed times this over 1000 (no run).
+    inline constexpr uint32_t kChargeWalkPermille = 600;
 
     /// @brief Each axis of PlayerState::push stays within +- this (cm/s).
     inline constexpr int32_t kPushLimitCmS = 1500;
@@ -212,6 +225,7 @@ export namespace vortex::sim {
         bool cast = false;       ///< A cast edge the cooldown accepted (the server captures it; a client shows it).
         bool spell = false;      ///< A Spell edge the cooldown accepted (no Cast edge in the same input).
         bool spellMove = false;  ///< ... and it started the caster's own move (StartSpellMove).
+        uint8_t charge = 0;      ///< The Spell edge's charge: the ticks Charge was held before it (PlayerState::spellCharge).
         bool pushedBack = false; ///< The move ended past the play area's edge (float rounding at its walls): taken back along that axis.
     };
 
@@ -349,6 +363,9 @@ export namespace vortex::sim {
      * A leap (PlayerStatus_Leaping): no wish (the caster is the projectile; a push from zones still adds), no
      * slick rule and no push decay; the first step after the launch that ends on the ground ends it and zeroes
      * the horizontal push.
+     * The Charge button: a Spell edge takes
+     * `spellCharge` as `charge` and clears it; else a held Charge counts it up and sets PlayerStatus_Charging, and the
+     * wish is kChargeWalkPermille of the walk speed (never the run speed).
      * Then the counters count down: a chill ends with slowQ 0; when the last of root and pin ends, the
      * control guard starts (kControlGuardTicks); Fresh ends with the guard or a cast.
      */

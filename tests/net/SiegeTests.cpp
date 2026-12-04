@@ -312,3 +312,117 @@ TEST(SiegeWire, ASiegeMarkRoundTripsAndRefusesBadValues) {
     EXPECT_FALSE(net::Decode(shorter, back));
     EXPECT_FALSE(net::Decode(longer, back));
 }
+
+// [castle-6] The castle tail of a RoundUpdate, the roster's side and SpawnChoice round-trip and refuse bad values.
+TEST(CastleEventWire, TheClaimTicketsSidesAndSpawnChoiceRoundTrip) {
+    net::RoundUpdate u;
+    u.mode = sim::GameMode::Siege;
+    u.phase = sim::RoundPhase::Live;
+    sim::CastleEventView& c = u.castle;
+    c.flags = sim::CastleEventView::kEvent | sim::CastleEventView::kAbandoned;
+    c.defenders = 1;
+    c.claimSide = 0;
+    c.claimTicks = 0;
+    c.claimNeed = 300;
+    c.contest = 0;
+    c.pointsLost = 0b1010;
+    c.escaped = 2;
+    c.winnerSide = 3;
+    c.resetTick = 0x01020304;
+    c.domeX = -145;
+    c.domeZ = -148;
+    c.domeRadius = 96;
+    c.tickets = {{2, 8}, {3, 65535}};
+    const std::vector<uint8_t> bytes = net::Encode(u);
+    ASSERT_EQ(bytes.size(), net::kRoundUpdateCastleBytes + 2 * net::kRoundUpdateSideBytes);
+    net::RoundUpdate back;
+    ASSERT_TRUE(net::Decode(bytes, back));
+    EXPECT_EQ(back, u);
+    std::vector<uint8_t> cut(bytes.begin(), bytes.end() - 1), longer = bytes;
+    longer.push_back(0);
+    EXPECT_FALSE(net::Decode(cut, back));
+    EXPECT_FALSE(net::Decode(longer, back));
+    std::vector<uint8_t> badFlags = bytes;
+    badFlags[net::kRoundUpdateBytes - 1] = 8;
+    EXPECT_FALSE(net::Decode(badFlags, back)) << "an unknown flag";
+    std::vector<uint8_t> noEvent = bytes;
+    noEvent[net::kRoundUpdateBytes - 1] = sim::CastleEventView::kWaiting;
+    EXPECT_FALSE(net::Decode(noEvent, back)) << "a flag without kEvent";
+    std::vector<uint8_t> manySides = bytes;
+    manySides[net::kRoundUpdateCastleBytes - 1] = 17;
+    EXPECT_FALSE(net::Decode(manySides, back));
+    // Without an event the tail is one byte.
+    net::RoundUpdate plain;
+    plain.mode = sim::GameMode::Siege;
+    EXPECT_EQ(net::Encode(plain).size(), net::kRoundUpdateBytes);
+
+    net::Roster roster;
+    roster.players = {{0, 1, 2, 3, 4}, {3, 2, 0, 0, 255}};
+    net::Roster r;
+    ASSERT_TRUE(net::Decode(net::Encode(roster), r));
+    EXPECT_EQ(r, roster);
+
+    for (uint8_t point = 0; point <= net::kMaxSpawnChoice; ++point) {
+        net::SpawnChoice s;
+        ASSERT_TRUE(net::Decode(net::Encode(net::SpawnChoice{point}), s));
+        EXPECT_EQ(s.point, point);
+    }
+    std::vector<uint8_t> far = net::Encode(net::SpawnChoice{});
+    far[1] = net::kMaxSpawnChoice + 1;
+    net::SpawnChoice s;
+    EXPECT_FALSE(net::Decode(far, s));
+    EXPECT_EQ(static_cast<uint8_t>(net::MessageType::SpawnChoice), 30u);
+    EXPECT_EQ(static_cast<uint8_t>(net::CastRejection::Held), 15u);
+    EXPECT_EQ(static_cast<uint8_t>(sim::DamageCause::Leave), 7u);
+}
+
+// [castle-6] The event on the clients: the claim's progress reaches them, the claimers get the defenders' side tag in
+// the roster, Live brings the tickets, an attacker who dies stands up at the point it chose, and a hold wins with the
+// winner's side and the escaped defender in the result.
+TEST(CastleEventNet, TheClaimTicketsSpawnChoiceAndResultReachTheClients) {
+    const Castle& c = KnollCastle();
+    net::ServerSettings s = SiegeSettings(c);
+    s.session.fight.castleEvent = true;
+    s.session.fight.musterTicks = 300;
+    s.session.fight.holdTicks = 120;
+    SiegeField f(s);
+    ASSERT_TRUE(f.started);
+    SiegeField::Bot& first = f.AddBot();
+    SiegeField::Bot& second = f.AddBot();
+    ASSERT_TRUE(f.Until([&] { return second.client->State() == net::ClientState::Playing && first.client->State() == net::ClientState::Playing; }, 1200));
+    ASSERT_TRUE(f.Until([&] { return second.client->RoundOf().castle.Active(); }, 120)) << "the event's tail on every RoundUpdate";
+    const sim::CastleEventView& seen = second.client->RoundOf().castle;
+    EXPECT_EQ(seen.domeRadius, 96u);
+    ASSERT_TRUE(f.server.TeleportPlayer(first.client->Slot(), voxel::FortFramePoint(c.plan, {64.0f, 4.05f, 40.0f})));
+    ASSERT_TRUE(f.server.TeleportPlayer(second.client->Slot(), c.plan.camp + glm::vec3(0.0f, 0.1f, 0.0f)));
+    ASSERT_TRUE(f.Until([&] { return second.client->RoundOf().castle.claimTicks >= 60; }, 200)) << "the claim's progress";
+    EXPECT_EQ(second.client->RoundOf().castle.claimSide, first.client->SideOf(first.client->Slot()));
+    EXPECT_NE(first.client->SideOf(first.client->Slot()), 0) << "a member of the event has a side tag";
+    ASSERT_TRUE(f.Until([&] { return second.client->RoundOf().phase == sim::RoundPhase::Muster; }, 600));
+    EXPECT_EQ(second.client->RoundOf().castle.defenders, first.client->SideOf(first.client->Slot()));
+    ASSERT_TRUE(f.Until([&] { return second.client->RoundOf().phase == sim::RoundPhase::Live; }, 600));
+    ASSERT_TRUE(f.Until([&] { return !second.client->RoundOf().castle.tickets.empty(); }, 60));
+    EXPECT_EQ(second.client->RoundOf().castle.tickets[0].side, second.client->SideOf(second.client->Slot()));
+    EXPECT_EQ(second.client->RoundOf().castle.tickets[0].tickets, 6u) << "4 D + 2 S with one defender and a side of one";
+
+    // The attacker picks A3 and falls into the void: it stands up at A3, and its side pays a ticket.
+    second.client->ChooseSpawn(3);
+    const sim::CastleEventPlan plan = sim::MakeCastleEventPlan(c.plan);
+    const glm::vec3 deep(c.plan.camp.x, static_cast<float>(f.server.Region().heightRange.x) + 1.0f, c.plan.camp.z);
+    f.Until([&] { return false; }, 10);   // the SpawnChoice arrives
+    ASSERT_TRUE(f.server.TeleportPlayer(second.client->Slot(), deep));
+    ASSERT_TRUE(f.Until([&] { return f.server.Fighter(second.client->Slot()).dead; }, 60));
+    ASSERT_TRUE(f.Until([&] { return !f.server.Fighter(second.client->Slot()).dead; }, 900));
+    const glm::vec3 stood = f.server.GetPlayer(second.client->Slot())->position;
+    EXPECT_LT(glm::length(glm::vec2(stood.x - plan.attackers[2].x, stood.z - plan.attackers[2].z)), 1.0f) << "at A3, the chosen point";
+    ASSERT_TRUE(f.Until([&] { return !second.client->RoundOf().castle.tickets.empty() && second.client->RoundOf().castle.tickets[0].tickets == 5; }, 60));
+
+    // The defender walks out of the curtain and the attacker holds the sanctum: the attackers win, 1 defender escaped.
+    ASSERT_TRUE(f.server.TeleportPlayer(first.client->Slot(), c.plan.camp + glm::vec3(4.0f, 0.1f, 0.0f)));
+    const glm::vec3 room(c.plan.keep.x, c.plan.keepGround + 0.05f, c.plan.keep.y);
+    ASSERT_TRUE(f.server.TeleportPlayer(second.client->Slot(), room));
+    ASSERT_TRUE(f.Until([&] { return second.client->RoundOf().phase == sim::RoundPhase::Ended; }, 400));
+    EXPECT_EQ(second.client->RoundOf().end, sim::RoundEnd::Held);
+    EXPECT_EQ(second.client->RoundOf().castle.winnerSide, second.client->SideOf(second.client->Slot()));
+    EXPECT_EQ(second.client->RoundOf().castle.escaped, 1u);
+}

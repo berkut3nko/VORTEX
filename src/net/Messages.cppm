@@ -51,7 +51,13 @@ export namespace vortex::net {
     /// 25: the kill marker (the owner block's killSeq after hits, +1 B: kSnapshotOwnerBytes 64); [chr-4] (GoblinRecord
     /// +3 B, 22 B: action, actionTicks, maxHealth; the chief's slam is an Impulse zone); [castle-6] (RoundPhase Muster 4,
     /// RoundEnd Broken 6); [castle-7] (SiegeMark 31).
-    inline constexpr uint16_t kProtocolVersion = 25;
+    /// 26: charged casts (magic.md "Charged casts"): PlayerButton_Charge 64 in an input; the owner block's spellCharge
+    /// (+1 B: kSnapshotOwnerBytes 65) and PlayerStatus_Charging 128 in its status; the remote record's charge (+1 B:
+    /// kSnapshotPlayerBytes 20); CastFx's charge (+1 B, 35 B).
+    /// 27: [castle-6] the event on the wire: RoundUpdate's castle tail (flags u8, then for an event 20 B and 3 B per attacker
+    /// side: the claim, the tickets, the dome; 23 B without an event), the roster entry's side tag (+1 B, 7 B), SpawnChoice 30
+    /// (client -> server, 2 B), CastRejection Held 15, DamageCause Leave 7.
+    inline constexpr uint16_t kProtocolVersion = 27;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
@@ -89,6 +95,7 @@ export namespace vortex::net {
         PartyUpdate = 28,   ///< server -> client, events channel: the own party (leader first; empty: none)
         // [chr-3] the goblins (docs/design/characters.md "Goblins"): taken on receipt, not by opSeq.
         GoblinStates = 29,  ///< server -> client, events channel: the goblins near the receiver
+        SpawnChoice = 30,   ///< [castle-6] client -> server, events channel: the spawn point a dead player picked
         SiegeMark = 31,     ///< [castle-7] server -> defender, events channel: one mark of the siege compass (30 is kept for SpawnChoice)
     };
 
@@ -205,6 +212,10 @@ export namespace vortex::net {
         /// last Spell edge (the hands' colour), bit 6 Leaping (sim::PlayerStatus_Leaping), bit 7 Burning (server only).
         uint8_t statusBits = 0;
         static constexpr uint8_t kStatusMask = 0x0F, kElementShift = 4, kLeapingBit = 0x40, kBurningBit = 0x80;
+        /// Protocol 26: the ticks its Charge button has been held (sim::PlayerState::spellCharge, at most 255) while it
+        /// charges a spell (sim::PlayerStatus_Charging); 0 when it does not charge.
+        uint8_t charge = 0;
+        bool Charging() const { return charge != 0; }
         friend bool operator==(const RemotePlayer&, const RemotePlayer&) = default;
     };
 
@@ -240,8 +251,10 @@ export namespace vortex::net {
         NoMana = 12,          ///< the spell cost more than the caster's mana at T_run
         TooSoon = 13,         ///< inside the gap after the caster's last spell
         BadGesture = 14,      ///< the gesture failed the server's checks, or its form is not the spell's
+        // [castle-6] Hollowkeep's event (castle-siege.md "Phases").
+        Held = 15,            ///< the point is inside the held castle box (Open: everyone; Muster: the attackers)
     };
-    inline constexpr uint8_t kMaxCastRejection = 14;
+    inline constexpr uint8_t kMaxCastRejection = 15;
     /// The retired rejection value a decoder refuses.
     inline constexpr uint8_t kRetiredCastRejection = 6;
     const char* ToString(CastRejection rejection);
@@ -256,8 +269,8 @@ export namespace vortex::net {
     /// Header (type, tick, lastOpSeq, ackInputTick, marginTick, inputMargin, owner flag, player
     /// count, body count), owner state, one other player and one body, in bytes.
     inline constexpr size_t kSnapshotHeaderBytes = 22;
-    inline constexpr size_t kSnapshotOwnerBytes = 64;
-    inline constexpr size_t kSnapshotPlayerBytes = 19;
+    inline constexpr size_t kSnapshotOwnerBytes = 65;
+    inline constexpr size_t kSnapshotPlayerBytes = 20;
     inline constexpr size_t kSnapshotBodyBytes = 31;
     /// A snapshot is at most this large (networking.md "Entity replication": 1200 B hold about 36
     /// bodies after the players); bodies that do not fit wait for a later one (priority).
@@ -308,7 +321,7 @@ export namespace vortex::net {
         /// ccGuardLeft, dashLeft (u8 each) and dashDir (i8 x 2) travel in `owner` (the client restores them before a
         /// replay); then [mag-8]'s mana (u16, 1/60 mana, at most kMaxMana) and spellGap (u8: ticks until a Spell edge is
         /// captured again; for the HUD and the client's own Dash, never a correction) and burnTicks (u8: the ticks of
-        /// Burning left, 0 none, at most 255; server only, for the HUD).
+        /// Burning left, 0 none, at most 255; server only, for the HUD); protocol 26: `owner.spellCharge` (u8) last.
         uint16_t mana = 0;
         uint8_t spellGap = 0;
         static constexpr uint16_t kMaxMana = 6000;
@@ -333,9 +346,10 @@ export namespace vortex::net {
         uint8_t slot = 0;
         sim::TeamId team = 0;             ///< 0 (sandbox), 1 or 2
         uint16_t kills = 0, deaths = 0;
+        uint8_t side = 0;                 ///< [castle-6] the castle event's side tag (0 = not in the event)
         friend bool operator==(const RosterEntry&, const RosterEntry&) = default;
     };
-    /// @brief Every joined player's team, kills and deaths (slot ascending; count u8, 6 B each).
+    /// @brief Every joined player's team, kills, deaths and event side (slot ascending; count u8, 7 B each).
     struct Roster {
         std::vector<RosterEntry> players;
         friend bool operator==(const Roster&, const Roster&) = default;
@@ -354,9 +368,26 @@ export namespace vortex::net {
         /// hold that wins (FightRules::holdTicks). The HUD counts the hold from its own tick estimate.
         uint32_t holdSince = 0;
         uint16_t holdTicks = 0;
+        /// [castle-6] Hollowkeep's event (protocol 27): a flags byte, and while kEvent is set the claim, the tickets and the
+        /// dome (sim::CastleEventView).
+        sim::CastleEventView castle;
         friend bool operator==(const RoundUpdate&, const RoundUpdate&) = default;
     };
-    inline constexpr size_t kRoundUpdateBytes = 22;
+    /// Without an event; with one: kRoundUpdateCastleBytes + kRoundUpdateSideBytes per attacker side.
+    inline constexpr size_t kRoundUpdateBytes = 23;
+    inline constexpr size_t kRoundUpdateCastleBytes = 43;
+    inline constexpr size_t kRoundUpdateSideBytes = 3;
+    /// @brief [castle-6] The spawn point a dead player picks (2 B): 0 the default, k the side's point k - 1 (a defender's
+    /// D1-D4, an attacker's A1-A5). The server checks it at the respawn against the side's held points.
+    struct SpawnChoice {
+        uint8_t point = 0;
+        friend bool operator==(const SpawnChoice&, const SpawnChoice&) = default;
+    };
+    inline constexpr uint8_t kMaxSpawnChoice = 9;
+    inline constexpr size_t kSpawnChoiceBytes = 2;
+    std::vector<uint8_t> Encode(const SpawnChoice& m);
+    /// @brief Refuses a point over kMaxSpawnChoice.
+    bool Decode(std::span<const uint8_t> bytes, SpawnChoice& out);
     /// @brief One death (9 B with the type byte). `victim` is a slot, `killer` slot + 1 (0 = none).
     struct KillNotice {
         uint32_t tick = 0;
@@ -430,9 +461,10 @@ export namespace vortex::net {
     std::vector<uint8_t> Encode(const SpellGesture& m);
     /// @brief Refuses a kind over 3, a form over sim::kAutoForm, more than sim::kMaxGesturePoints points.
     bool Decode(std::span<const uint8_t> bytes, SpellGesture& out);
-    /// @brief Refuses a mode over 3, a phase over 3, a winner not 0, 1, 2 or 255, an end over 5, overtime over 1.
+    /// @brief Refuses a mode over 3, a phase over 4, a winner not 0, 1, 2 or 255, an end over 6, overtime over 1, unknown castle
+    /// flags, more than sim::kMaxCastleSides sides.
     bool Decode(std::span<const uint8_t> bytes, RoundUpdate& out);
-    /// @brief Refuses a cause of 0 or over 6, flags over 1, a killer that is the victim.
+    /// @brief Refuses a cause of 0 or over 7, flags over 1, a killer that is the victim.
     bool Decode(std::span<const uint8_t> bytes, KillNotice& out);
     bool Decode(std::span<const uint8_t> bytes, SiegeMark& out);
 

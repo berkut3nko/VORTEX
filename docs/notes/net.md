@@ -213,12 +213,26 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   receipt; 30 is kept for [castle-6]'s `SpawnChoice`): 31 `SiegeMark` (mark u8 0-31, kind u8 = `sim::SiegeMarkKind` 0
   `Clear`, 1 `Breach`, 2 `Spawn`, 3 `Ward`, 4 `Gate`, 5 `Plug`, 6 `Digging`, 7 `PointLost`, place u8, count u8, x i16 and
   z i16 in world quarter metres, flags u8 = 1 fresh, 2 sticky: 10 B; server -> each defender, on a change).
+  Protocol 26 (magic.md "Charged casts"): `PlayerButton` 64 `Charge` (a level; `kPlayerButtonMask` 127); the owner
+  block's `spellCharge u8` after `burnTicks`, as its last byte (`kSnapshotOwnerBytes` 65); the remote record's `charge u8` after
+  `statusBits` (`kSnapshotPlayerBytes` 20; the ticks held while it charges, 0 not charging); `CastFx`'s `charge u8`
+  after flightTicks (35 B + 12 B per point). `PlayerStatus_Charging` 128 is a `PlayerState::status` bit (owner block
+  only).
+  Protocol 27: [castle-6] the event on the wire (castle-siege.md "The event rules as built"; 26 is the charged casts'):
+  `RoundUpdate` gets a castle tail after `holdTicks`: flags u8 (1 `kEvent`, 2 `kWaiting`, 4 `kAbandoned`; 0 without an
+  event: 23 B), then with `kEvent` defenders u8, claimSide u8 (side tags), claimTicks u16, claimNeed u16, contest u8,
+  pointsLost u8 (bit k = point k), escaped u8, winnerSide u8, resetTick u32, domeX i16, domeZ i16 (whole metres),
+  domeRadius u8, count u8 (at most 16), then per attacker side tag u8 and tickets u16: 43 B + 3 B per side. A
+  `RosterEntry` ends with the side tag u8 (0 = not in the event): 7 B. 30 `SpawnChoice` (client -> server, events
+  channel): point u8 (0 the default, 1-9 the side's point k - 1; over 9 refused), 2 B. `CastRejection` 15 `Held`;
+  `sim::DamageCause` 7 `Leave`. A siege mark goes to the defenders and, for a breach, to the side whose operation
+  opened it.
 - **The fight** [wp-7] (fight.md "Wire"): `CastRejection` 4 `NoCharge`, 5 `Dead`; `sim::DamageCause` 1 `Blast`, 2
-  `Fall`, 3 `Lava`, 4 `Void`, 5 `Crush` (reserved for [si-2]), 6 `Goblin` ([chr-3], protocol 21); `sim::GameMode` 0 `Sandbox`, 1 `Deathmatch`, 2
+  `Fall`, 3 `Lava`, 4 `Void`, 5 `Crush` (reserved for [si-2]), 6 `Goblin` ([chr-3], protocol 21), 7 `Leave` ([castle-6], protocol 27); `sim::GameMode` 0 `Sandbox`, 1 `Deathmatch`, 2
   `Felling`, 3 `Siege` (protocol 16); `sim::RoundPhase` 0 `Warmup`, 1 `Countdown`, 2 `Live`, 3 `Ended`, 4 `Muster` ([castle-6],
   protocol 25); `sim::RoundEnd` 0 `None`, 1 `Score`, 2 `Time`, 3 `Felled`, 4 `Forfeit`, 5 `Held` (protocol 16), 6 `Broken`
   ([castle-6], protocol 25); `RoundUpdate::winner` 0 none, 1, 2, 255 draw; `RoundUpdate` 22 B
-  since protocol 16 (+ `holdSince` u32, `holdTicks` u16 after `overtime`); owner-block fight flags 1 `kDead`, 2
+  since protocol 16 (+ `holdSince` u32, `holdTicks` u16 after `overtime`), 23 B since protocol 27 (the castle flags); owner-block fight flags 1 `kDead`, 2
   `kProtected`, 4 `kSpectator`; `RemotePlayer::fight` bit 7 dead; `KillNotice::kCredited` 1. `kSnapshotOwnerBytes`
   39, `kSnapshotPlayerBytes` 17, `Welcome` +7 B.
 - **`ChunkRequestReason`** [net-7b]: 0 `Sync` (the ring no longer covered the chunk's base, or a slot freed for an
@@ -250,8 +264,8 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   - Events: `ZoneStart` 38: zoneId u16, zone kind u8, teamMask u8, startTick u32, duration u16, strength i16 x 2, the
     shape as `MapShape`'s: 30 / 42 / 40 / 32 B. `ZoneCancel` 39: zoneId u16, endTick u32: 7 B. `CastFx` 40: slot + 1 u8 (0 a
     server script), spell u8, originQ i32 x 3, hitQ i32 x 3, face u8 (axis * 2 + (sign < 0)), tick u32 (T_run), then
-    [mag-8]'s flightTicks u8 (at most 60) and the points of a drawn shape (count u8, at most 16; i32 x 3 q each): 34 B +
-    12 B per point.
+    [mag-8]'s flightTicks u8 (at most 60), since protocol 26 the charge u8 (ticks held) and the points of a drawn shape
+    (count u8, at most 16; i32 x 3 q each): 35 B + 12 B per point.
   - Decoder limits: map 1-15; axis 0-2; a sphere's or cylinder's radius at most `sim::kMaxCastRadiusQ`; a capsule at most
     8 192 q (64 m) long with a radius of at most 1 024 q; box corners within `kMaxSyncChunkCoordinate` chunks; mask voxels
     charged against the batch's budget before the mask is made; zone kinds 1-9 (Impulse 1 .. Block 7, Shove 8, Rune 9;
@@ -284,7 +298,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   - `SpellGesture` 25 (client -> server, events channel): inputTick u32, kind u8 (`sim::GestureKind`: 0 `Tap`, 1 `Rise`,
     2 `Fall`, 3 `Line`), form u8 (0-3 a forced `sim::Form`, 4 `sim::kAutoForm`), count u8 (at most 16), then each point
     i32 x 3 (q): 8 B + 12 B per point. Refused: a kind over 3, a form over 4, more than 16 points.
-  - `CastRejection` 12 `NoMana`, 13 `TooSoon`, 14 `BadGesture`; `kMaxCastRejection` 14.
+  - `CastRejection` 12 `NoMana`, 13 `TooSoon`, 14 `BadGesture`; `kMaxCastRejection` 14 (15 since protocol 27: [castle-6]'s `Held`).
   - `sim::kPlayerRuleRevision` 5: a Spell edge takes no cast cooldown (the blast keeps its own).
   - `buildHash` sees the spell table's mana, gap, projectile speeds and gesture limits through `SpellTableHash`.
 - **The server's spells** [mag-2], [mag-8] (`ServerMagic.cpp`): a Spell edge (no Cast edge in the same input) is taken

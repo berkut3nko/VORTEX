@@ -49,7 +49,7 @@ TEST(SpellTable, SizesHoldWithinOneVoxelAcrossVoxelSizes) {
         ExpectWithinAVoxel(wall.rimHeight * static_cast<double>(vs), 1.5, vs, "Barricade Wave's rim");
         ExpectWithinAVoxel(wall.burstHalfWidth * static_cast<double>(vs), 2.25, vs, "Barricade Wave's half width");
         ExpectWithinAVoxel(updraft.riseMax * static_cast<double>(vs), 10.0, vs, "Updraft's column");
-        ExpectWithinAVoxel(Metres(updraft.zone.radiusQ, vs), 1.0, vs, "Updraft's radius");
+        ExpectWithinAVoxel(Metres(updraft.zone.radiusQ, vs), 1.25, vs, "Updraft's radius");
         ExpectWithinAVoxel(Metres(dash.dashRangeQ, vs), 8.0, vs, "the dash's range");
         ExpectWithinAVoxel(Metres(dash.zone.radiusQ, vs), 1.0, vs, "the dash's shove radius");
         ExpectWithinAVoxel(Metres(punch.fistRangeQ, vs), 2.5, vs, "the fist's range");
@@ -62,8 +62,8 @@ TEST(SpellTable, SizesHoldWithinOneVoxelAcrossVoxelSizes) {
         const sim::SpellDef& climb = t.spells[sim::kPermafrostClimb];
         ExpectWithinAVoxel(spike.pierceMaxSlices * static_cast<double>(vs), 3.0, vs, "the spike's slices");
         ExpectWithinAVoxel(Metres(spike.rimeRadiusQ, vs), 0.75, vs, "the spike's Rime capsule");
-        ExpectWithinAVoxel(freeze.burstDiscRadius * static_cast<double>(vs), 3.0, vs, "Flash Freeze's disc");
-        ExpectWithinAVoxel(Metres(freeze.floeRadiusQ, vs), 3.0, vs, "the floe slab");
+        ExpectWithinAVoxel(freeze.burstDiscRadius * static_cast<double>(vs), 3.75, vs, "Flash Freeze's disc");
+        ExpectWithinAVoxel(Metres(freeze.floeRadiusQ, vs), 3.75, vs, "the floe slab");
         ExpectWithinAVoxel(climb.riseMax * static_cast<double>(vs), 6.0, vs, "Permafrost Climb's rise");
         ExpectWithinAVoxel(Metres(punch.shatterRadiusQ, vs), 1.25, vs, "Punch's Shatter flood");
         EXPECT_EQ(spike.pierceRadiusQ, 24) << "a bore's radius is counted in voxels";
@@ -79,8 +79,8 @@ TEST(SpellTable, SizesHoldWithinOneVoxelAcrossVoxelSizes) {
         ExpectWithinAVoxel(spire.deckWidth * static_cast<double>(vs), 1.5, vs, "a bridge's deck");
         ExpectWithinAVoxel(rebar.socketSpacing * static_cast<double>(vs), 1.0, vs, "Rebar Lance's sockets");
         ExpectWithinAVoxel(Metres(rebar.pegLengthQ, vs), 1.25, vs, "Rebar Lance's pegs");
-        ExpectWithinAVoxel(Metres(rune.zone.radiusQ, vs), 1.5, vs, "the rune");
-        ExpectWithinAVoxel(Metres(rune.burstRadiusQ, vs), 2.0, vs, "the rune's burst");
+        ExpectWithinAVoxel(Metres(rune.zone.radiusQ, vs), 1.875, vs, "the rune");
+        ExpectWithinAVoxel(Metres(rune.burstRadiusQ, vs), 2.5, vs, "the rune's burst");
         // Flow's gravity in 1/4096 voxel per tick^2 (magic.md "Inputs every operator shares"): 89, 112 and 74.
         EXPECT_EQ(t.arcGravity, vs == 0.125f ? 89u : vs == 0.1f ? 112u : 74u);
         for (sim::SpellId id = 0; id < sim::kSpellCount; ++id) {
@@ -134,7 +134,7 @@ TEST(SpellTable, SizesHoldWithinOneVoxelAcrossVoxelSizes) {
     EXPECT_EQ(updraft.zone.durationTicks, 90);
     EXPECT_EQ(updraft.zone.strength[0], 900);
     EXPECT_EQ(updraft.zone.strength[1], 0);
-    EXPECT_EQ(updraft.zone.radiusQ, 128);
+    EXPECT_EQ(updraft.zone.radiusQ, 160);   // 1.25 m since the area raise of 2026-12-04
     EXPECT_EQ(updraft.zone.rampQ, 32);
     EXPECT_EQ(updraft.zone.hoverQ, 64);
     EXPECT_EQ(updraft.maxBodies, 8);
@@ -168,7 +168,7 @@ TEST(SpellTable, SizesHoldWithinOneVoxelAcrossVoxelSizes) {
     EXPECT_EQ(punch.zone.durationTicks, 1);
     EXPECT_EQ(punch.zone.strength[0], 1200);
     EXPECT_EQ(punch.zone.strength[1], 300);
-    EXPECT_EQ(punch.zone.radiusQ, 128);
+    EXPECT_EQ(punch.zone.radiusQ, 160);     // the shove: 1.25 m since the area raise of 2026-12-04
     EXPECT_EQ(punch.zone.nearQ, 64);
     EXPECT_EQ(punch.zone.farQ, 384);
     EXPECT_EQ(punch.zoneDamage, 45);

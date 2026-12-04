@@ -276,6 +276,39 @@ TEST(Movement, NoCorrectionAbove2cmOnFlatGround) {
     }
 }
 
+// magic.md "Charged casts": two bots walk, run and jump as above and hold the Charge button for 1.5 s of every 2.5 s
+// (the slow walk, no sprint, the count and PlayerStatus_Charging), over the same lossy link: still no correction.
+TEST(Movement, AChargingWalkNoCorrection) {
+    Match m(Settings(), Lossy());
+    ASSERT_TRUE(m.started);
+    const auto Charging = [](std::function<sim::PlayerInput(Match::Bot&)> pilot) {
+        return [pilot = std::move(pilot)](Match::Bot& bot) {
+            sim::PlayerInput in = pilot(bot);
+            if (bot.client->PredictTick() % 150 < 90) in.buttons = static_cast<uint8_t>(in.buttons | sim::PlayerButton_Charge);
+            return in;
+        };
+    };
+    Match::Bot& a = m.AddBot(Charging(Pilot(FlatRegion(), 3)));
+    Match::Bot& b = m.AddBot(Charging(Pilot(FlatRegion(), 4)));
+    ASSERT_TRUE(m.Join());
+    uint32_t chargingSeen = 0;
+    for (int i = 0; i < 1200; ++i) {
+        m.Pass();
+        const std::optional<sim::PlayerState> s = m.server.GetPlayer(a.client->Slot());
+        if (s && (s->status & sim::PlayerStatus_Charging) != 0) ++chargingSeen;
+    }
+    Match::Print("A", *a.client);
+    Match::Print("B", *b.client);
+    EXPECT_GT(chargingSeen, 300u) << "the server stepped the charge";
+    for (const Match::Bot* bot : {&a, &b}) {
+        const net::PredictionStats& p = bot->client->Prediction();
+        EXPECT_GT(p.compared, 450u);
+        EXPECT_EQ(p.corrections, 0u);
+        EXPECT_EQ(p.snaps, 0u);
+        EXPECT_LT(p.maxError, 0.02f);
+    }
+}
+
 namespace {
     /// Controls that depend only on the tick being predicted (and `script`).
     std::function<sim::PlayerInput(Match::Bot&)> Scripted(std::function<sim::PlayerInput(uint32_t tick)> script) {

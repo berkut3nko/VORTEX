@@ -19,8 +19,10 @@ import :rules;
 // docs/design/fight.md "Rules": health, damage, charges, teams and the round; server-only results. [wp-7]
 export namespace vortex::sim {
     /// @brief Why a player lost health (fight.md "Damage"). Wire format (KillNotice).
-    enum class DamageCause : uint8_t { None = 0, Blast = 1, Fall = 2, Lava = 3, Void = 4, Crush = 5, Goblin = 6 };
-    inline constexpr uint8_t kMaxDamageCause = 6;
+    /// Leave (7, protocol 27): a member left Hollowkeep's dome within 5 s of damage from another side (castle-siege.md
+    /// "Leaving").
+    enum class DamageCause : uint8_t { None = 0, Blast = 1, Fall = 2, Lava = 3, Void = 4, Crush = 5, Goblin = 6, Leave = 7 };
+    inline constexpr uint8_t kMaxDamageCause = 7;
     /// @brief A session's game (session key `mode`). Wire format (Welcome, RoundUpdate).
     /// Siege (fight.md "Siege"): team 1 defends Hollowkeep's sanctum, team 2 attacks it.
     enum class GameMode : uint8_t { Sandbox = 0, Deathmatch = 1, Felling = 2, Siege = 3 };
@@ -50,6 +52,7 @@ export namespace vortex::sim {
         uint16_t endTicks = 600;                       ///< [end_ticks]
         uint32_t overtimeTicks = 3600;
         uint32_t holdTicks = 1800;                     ///< [hold_seconds] x 60: siege, the unbroken hold that wins
+        uint32_t musterTicks = 2700;                   ///< [muster_seconds] x 60: the castle event's Muster (a server key)
         uint32_t forfeitTicks = 1800;
         uint16_t creditTicks = 300;                    ///< environment deaths credit the last enemy attacker this recent
         uint8_t minPlayers = 2;                        ///< [min_players]
@@ -89,6 +92,9 @@ export namespace vortex::sim {
         uint32_t lastAttackTick = 0;
         uint32_t nextLavaTick = 0;
         uint16_t kills = 0, deaths = 0;
+        /// [castle-6] The castle event's side (0 = none): when both have one, the sides decide friendly fire, not the
+        /// teams (every attacker side is team 2, and attacker sides hurt each other).
+        uint32_t side = 0;
     };
 
     /// @brief What ApplyDamage did.

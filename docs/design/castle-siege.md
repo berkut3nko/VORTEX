@@ -903,10 +903,70 @@ The first unopposed runs (one bot per route, 300 s each; fix: what is to change)
   round start spawns everyone). Log lines: `Castle: the event at ...; open`, `Castle: side S claims the castle at tick
   T ...`, `Castle: live at tick T: ...`, `Castle: the defenders' point N lost|regained at tick T`, `Round: team 1 wins
   by broken at tick T (siege)`. `CastleEventNet.AHallClaimMakesTheDefendersAndMusterTurnsLive`.
-- **Wire:** protocol 25 (23 and 24 are retired: separate builds used them before the merge): `RoundPhase::Muster` 4 and `RoundEnd::Broken` 6. Nothing else.
-- **Open:** sides beyond 2 teams (every attacker side is team 2 today; tickets are kept per side), the held castle box
-  (casts refused in Open and for attackers in Muster), the leave rule, the Abandoned rule, escaped defenders, the spawn
-  choice (`SpawnChoice`), the claim and tickets in `RoundUpdate`, the HUD lines, and G29's opposed runs on the event.
+- **Wire:** protocol 25 (23 and 24 are retired: separate builds used them before the merge): `RoundPhase::Muster` 4 and
+  `RoundEnd::Broken` 6.
+
+`[castle-6]` the open parts (2026-12-04, not reviewed): the event on the wire, the HUD and the rules that were open.
+
+- **Sides.** A side is a party (its leader's kept side, so a defender's party invite makes a defender) or a player alone
+  (side 2000 + slot + 256 x the slot's leaves: a new joiner in a slot is a new side; a party's side is in its own range,
+  from its leader's slot and leaves). Every attacker side is team 2 and
+  keeps its own side id; `sim::FighterState::side` decides friendly fire when both players have one, so attacker sides
+  hurt each other (`sim::ApplyDamage`, and the kill credit in `Server::Impl::DealDamage`). A member who left the
+  defenders' party stands up as a side alone at its next respawn. `kSiegeDefenders` stays team 1.
+- **Side tags.** `sim::CastleSideTag` gives each side the lowest free tag (1-255); when all are taken, the tags of sides
+  with no member (not the defenders, not the claimant) are freed. The roster carries each
+  member's tag (0 = not in the event); the `RoundUpdate` names sides by tag.
+- **The held castle box** (`sim::CastleCastHeld`): the curtain's box. In Open every cast whose point is in it is
+  refused, in Muster every cast but the defenders'. A blast is judged at its aim point (`Server::Impl::ResolveRay`), a
+  spell at the point the caster looks at, 64 m at most, else the eye (`Server::Impl::RunSpell`, before any op).
+  `CastRejection::Held` 15; the HUD says `Cast not run: THE CASTLE IS HELD`.
+- **The approach band:** player damage counts only when the source and the target stand in the dome
+  (`Server::Impl::CastleDamageCounts`).
+- **The leave rule:** `CastleStep::left` names the members whose feet left the dome this tick; in Live, one with
+  damage from another side within 300 ticks dies, credited to that side (`DamageCause::Leave` 7).
+- **Abandoned:** 1 200 ticks in Live with no living defender inside the curtain sets `CastleEventState::abandoned`;
+  the hold that wins is then 600 ticks (`sim::CastleHoldTicks`) until a defender is back inside. The RoundUpdate's
+  `holdTicks` follows it.
+- **The hold with more than one side:** `sim::CastleSidesIn` lists the attacker sides alive in the sanctum; 2 or more
+  contest it (the hold breaks), 1 holds it for that side (another side that takes over on the same tick starts its own
+  hold). At a Held win the result names that side and counts the
+  defenders alive outside the curtain as **escaped**.
+- **Tickets:** `4 D + 2 S` at the start of Live; a side that enters later gets its tickets then, a new member of a side
+  adds 2. **Respawn delays:** `sim::CastleRespawnTicks` (`clamp(180 x own / largest enemy side, 120, 600)`), set at
+  each death in the event (`Server::Impl::CastleAfterDeath`).
+- **The spawn choice:** `SpawnChoice` 30 (2 B): 0 the default, k the side's point k - 1. The server keeps it for the next
+  respawn only and checks it: a defender's lost point gives the default, an attacker's point with a living enemy within
+  20 m too. A dead
+  defender with every point lost waits (`NO SPAWN - RETAKE A HALL`). The death screen lists the points with keys 1-5.
+- **The wire** (protocol 27; 26 is the charged casts'): `RoundUpdate` + the castle tail (`sim::CastleEventView`): flags
+  (`kEvent`, `kWaiting`, `kAbandoned`), the defenders' tag, the claim (side, progress, need, contest count), the lost
+  points, the escaped count, the winner's tag, `resetTick` (0 here: `[castle-8]` sets it), the dome (whole metres),
+  the tickets per side. 23 B without an event, 43 B + 3 B per side with one. The server sends it when it changes (the
+  claim's progress in 30-tick steps). `RosterEntry` + the side tag (7 B).
+- **The HUD** (`sim::MakeCastleHudText`, GPU-free, the same on every server mode): the top line `HOLLOWKEEP - OPEN`,
+  `CLAIMING HOLLOWKEEP N S`, `CLAIM CONTESTED - N OTHERS INSIDE`, `MUSTER M:SS`, `MUSTER - WAITING FOR ATTACKERS`,
+  `LIVE M:SS   TICKETS  YOU 8  S3 6`; the role `YOU DEFEND`, `YOU ATTACK` or `OPEN - THE FIRST GROUP IN THE HALL
+  DEFENDS`; the crossing line `HOLLOWKEEP - <PHASE>   <ROLE>` for 3 s when the feet enter the dome; the notices
+  `HOLLOWKEEP ABANDONED - THE HOLD NEEDS 10 S`, `HOLLOWKEEP RESETS IN N S - LEAVE THE WALLS` (while `resetTick` is
+  set) and `NO SPAWN - RETAKE A HALL`; the result `VICTORY` / `DEFEAT` with how (`SIDE 2 HELD THE SANCTUM`, `THE KEEP
+  HELD OUT`, `THE ATTACKERS ARE BROKEN`) and `N DEFENDERS ESCAPED`. Offline, the game shows
+  `THE SIEGE NEEDS THE SERVER - PLAYING OFFLINE` for 3 s at the crossing (`sim::kCastleOfflineLine`).
+- **The check:** `vortex_server --session=engine/tools/server/sessions/hollowkeep-event.session --clients 2 --stand
+  --event-drill [WAIT] --until-round-end --require-winner` (the bots stand: a walking bot leaves the hall) claims with slot 0 WAIT ticks after 2 players joined, then 600 ticks into
+  Live moves slot 0 out of the curtain and slot 1 into the sanctum (`Event drill: ...`). Measured 2026-12-04 (Windows,
+  default WAIT): the claim at tick 901, Live at 3601, Abandoned at 5401 and at once the attackers' Held win (the attacker
+  had held the sanctum for 20 s), 1 defender escaped, hashes equal, both `Entities: ... agree`. A headless game client with
+  `--screenshot F` takes `F-castle-<phase>.png` 90 frames into each phase.
+- **Entry points for `[castle-8]`:** `sim::StepCastleEvent`, `sim::MakeCastleEventView`, `sim::MakeCastleHudText`,
+  `sim::CastleCastHeld`; on the server `Server::Impl::StepCastle` (one tick of the event on the current zone),
+  `Server::Impl::CastleHeld`, `Server::Impl::CastleDamageCounts`, `Server::Impl::CastleSpawn`, and `castleView.resetTick`
+  for the reset line.
+- `CastleEvent.*`, `CastleEventNet.TheClaimTicketsSpawnChoiceAndResultReachTheClients`,
+  `CastleEventWire.TheClaimTicketsSidesAndSpawnChoiceRoundTrip`.
+- **Open:** a spell is judged at the point the caster looks at (64 m at most), so an arc (Flow) or a spell aimed over
+  the wall can still land in the held box; Forfeit for the event (rule 5), the tie-break's move-out choosing the nearest point, G29's opposed runs on the
+  event, and the windowed check of the HUD (the owner's).
 
 ## The siege compass as built
 
@@ -927,9 +987,23 @@ The first unopposed runs (one bot per route, 300 s each; fix: what is to change)
 - **The HUD** (the game's session client): a faint ring of 70 HUD pixels (times the text scale) round the crosshair,
   a square per mark at its bearing (larger while fresh), and the newest fresh mark's kind, count, place and distance
   under it. Only the owner's windowed check can show it (no screenshot: no headless session claims the castle yet).
-- **Open:** the wall bays (about 110) and the through-line test (a breach is half its colliders gone, not a hole of
-  1 x 1.75 m); a breach mark for the side that opened it; the gates' marks from mechanism damage and an attacker's Use
-  (an operation only today); the place names in the text (an index today); G29's `SiegeSim: marks ...` line.
+- **The wall bays** (`[castle-7]` open parts, 2026-12-04, not reviewed): `sim::MakeSiegeCompassPlan` cuts each wall run
+  of the curtain, the barbican and the core into 4 m bays (`sim::WallBay`; a bay that meets the run's gate gap is left
+  out, and so is a bay over a door, a gate or a weak spot: 91 bays on today's plan). An operation whose changed chunk
+  meets a bay's box (from 16 m under the walk to 4 m over it) marks it; the next `Step` reads its lines across the wall
+  (from 0.25 m inside the inner face to 2.5 m past the outer one, 0.125 m apart, 1.75 m high over the floor found under
+  the walk at the bay's inner side, `sim::BayLinesThrough`): 112 lines free of colliders all the way through
+  (`sim::kBreachLines`) is a breach, a seal under that clears it. A bay's mark place is `breaches.size() + bay index`.
+  The weak spots keep the half-of-the-colliders test. The cost: at most 32 x 14 lines of 7 m in steps of 0.125 m per
+  bay, a line stops at its first collider. Measured 2026-12-04 (`SiegeCompass.AWallBayIsABreachAt112LinesThroughForItsOpener`,
+  Windows, dev build): a test over an open bay with lines 3.75 m deep reads 6 048 voxels in 0.068 ms; the fort's lines
+  are up to about 5.5 m deep, so a test is about 0.1 ms there (estimate). The server logs `Compass: bay tests N, voxels V, X ms ...` every 600 ticks
+  with tests.
+- **The breach for its opener:** the compass keeps the caster of the last operation that met a bay or a weak spot
+  (`Server::Impl::opCaster`); a new breach goes to the defenders and, while it is fresh, to the players of the opener's
+  side (then a Clear). An attacker sees the ring only while it holds a mark.
+- **Open:** the gates' marks from mechanism damage and an attacker's Use (an operation only today); the place names in
+  the text (an index today); G29's `SiegeSim: marks ...` line.
 
 ## The event in the open world as built
 
@@ -992,8 +1066,8 @@ loose leash and the reset in place on `world.session`. No protocol change.
   later (bodies 4-5 ms); it holds 14 404 store slots (the estimate said 12 575; the spawn zone holds about 18 300,
   together 32 700 of 58 140). The walk from the village to the band: a 120 m way, the move at 117-119 m with no
   correction (the test: 0 corrections, 0 snaps). The reset: 29-96 edited chunks made again, 87-378 KiB of
-  `ChunkData` to 1-2 clients, 30-91 ms of server time in one tick, 64-68 bodies despawned and 64 made again. A
-  fight of 60 s: 2 kills, 225-267 hp of damage. The last run passed every step: `hashes equal`, entities agree in the event zone (64
+  `ChunkData` to 1-2 clients, 30-119 ms of server time in one tick, 64-68 bodies despawned and 64-65 made again. A
+  fight of 60 s: 2 kills, 225-267 hp of damage. The last run passed every step: `hashes equal`, entities agree in the event zone (64-65
   objects) and at the end, 0 hash or entity mismatches.
 - **Open:** the dome shell and the banner poles (`kFortGoldenHash`), the HUD line at the crossing, charges for the
   members' casts (they cast as in the sandbox), the event's `Live` for more than one attacker side, the leave rule,
@@ -1008,8 +1082,8 @@ loose leash and the reset in place on `world.session`. No protocol change.
 | `[castle-3]` | Weak spots and hidden ways: the filled-in gate, the shored bay over tuff, the chute, the drain, the repair patch, the well, the cistern, the stair tunnel with its plug; `FortPlan` route data (routes, defence points, ward boxes, mine zones); the bench's `sealed`, `route` and `interior` checks | `[castle-2]` | `kFortGoldenHash` | 5-6 days | each neck releases its part within 45 000 voxels; `sealed`, `route`, `interior` pass with planted faults in their unit tests | Built, not reviewed: "Weak spots and hidden ways as built"; bench 0 defects in every check | - | - |
 | `[castle-4]` | The siege simulation: `sim::FindWalkPath`, the route and defend pilots, `--siege-sim`, the log lines, gate G29, the first tuning pass | `[castle-3]` | none | 6-8 days | G29 passes; the first matrix recorded in ROADMAP | Built in part (2026-12-02, not reviewed): "The siege simulation as built"; the tool, the pilots and the walk work, the opposed runs end with a winner and equal hashes; no route reaches the sanctum unopposed yet, so G29 is not in `tools/verify.sh` | - | - |
 | `[castle-5]` | Interactions on today's mechanisms: every door, portcullis and lever placed; bars; the hidden door; cauldrons; props (cap 48) and stone baskets; the bell, the well, torches | `[castle-4]`, `[mech-1]` | none on the wire; the bar rule in `sim::ApplyUse` | 5-6 days | the caps test (44 mechanisms, 48 props, 14 lights); the bell and well rules in sim tests; a G29 run with the defend bots using cauldrons and bars; the `Join:` bytes recorded | Built in part (2026-12-02, not reviewed): "The interactions as built"; 5 door leaves, 3 bars with the Locked rule, 45 props, 2 tunnel torches; the other doors, cauldrons, the bell, the well and torches that go out are open | - | - |
-| `[castle-6]` | The event rules on the fixed `hollowkeep.session`: the dome and the band (plan data; play bounds grow to the dome's box plus the band, about 240 x 240 m), membership by feet, the held castle box in `Open` and for attackers in `Muster`, the hall claim (contest, the first-entry tie-break, the Great Winch thrown), `Muster`, sides from parties, the spawn points D1-D4 and A1-A5 with loss, regain and the choice, tickets and respawn delays, the leave rule, the abandoned rule, escaped defenders, `Broken`, the HUD lines | `[castle-5]`, `[world-4]` | protocol 23 (the zones branch takes 22), or the next free number (`RoundPhase` `Muster` 4, `RoundEnd` `Broken` 6, `RoundUpdate` + tickets per side + the claim's side, progress and contest, `MessageType` 30 `SpawnChoice`, `Roster` team 0 = not in the event); the plan's spawn points and dome are data outside `FortPlanHash` | 6-8 days | `CastleEvent.*` sim tests (claim contested, the tie-break, intruders moved only after a contest, a lost and regained point, the spawn defaults on 2 sides, tickets, respawn delays, the leave death, abandoned hold); a `FortTests` test that every spawn point stands on open ground in the dome; G29's opposed runs end by each win kind once in the matrix | Built in part (2026-12-02, not reviewed): "The event rules as built"; the claim, the tie-break, Muster, the points, the defaults, tickets and Broken on `hollowkeep-event.session`, protocol 25; sides beyond 2 teams, the held box, the leave rule, the spawn choice, the HUD lines and the claim on the wire are open | - | - |
-| `[castle-7]` | The siege compass: the plan's wall bays (about 110) and the weak spots' bays, the through-line test after `EmitOp`, the ward boxes, the gate and door boxes, the mine zone; the 7 mark kinds with their lifetimes; `SiegeMark` to the defenders (a breach also to the side that opened it); the HUD ring and its text line | `[castle-6]` | protocol 24, or the next free number (`MessageType` 31 `SiegeMark`, the mark kinds) | 4-5 days | `SiegeCompass.*` net tests: a blast through the old gate marks a breach and a Barricade Wave over it clears it; the plug, a gate hit, a ward count, a respawn and a lost point each mark once; attackers get only their own breach; the bay test's cost logged under 0.1 ms per op; a G29 line `SiegeSim: marks ...`; a screenshot of the ring in the owner's windowed check | Built in part (2026-12-02, not reviewed): "The siege compass as built"; the 7 mark kinds, `SiegeMark` (31, 10 B, protocol 25) to the defenders, the ring on the game's HUD; the wall bays, the through-line test, the breach for its opener and the windowed check are open | - | - |
+| `[castle-6]` | The event rules on the fixed `hollowkeep.session`: the dome and the band (plan data; play bounds grow to the dome's box plus the band, about 240 x 240 m), membership by feet, the held castle box in `Open` and for attackers in `Muster`, the hall claim (contest, the first-entry tie-break, the Great Winch thrown), `Muster`, sides from parties, the spawn points D1-D4 and A1-A5 with loss, regain and the choice, tickets and respawn delays, the leave rule, the abandoned rule, escaped defenders, `Broken`, the HUD lines | `[castle-5]`, `[world-4]` | protocol 23 (the zones branch takes 22), or the next free number (`RoundPhase` `Muster` 4, `RoundEnd` `Broken` 6, `RoundUpdate` + tickets per side + the claim's side, progress and contest, `MessageType` 30 `SpawnChoice`, `Roster` team 0 = not in the event); the plan's spawn points and dome are data outside `FortPlanHash` | 6-8 days | `CastleEvent.*` sim tests (claim contested, the tie-break, intruders moved only after a contest, a lost and regained point, the spawn defaults on 2 sides, tickets, respawn delays, the leave death, abandoned hold); a `FortTests` test that every spawn point stands on open ground in the dome; G29's opposed runs end by each win kind once in the matrix | Built in part (2026-12-02, not reviewed): "The event rules as built"; the claim, the tie-break, Muster, the points, the defaults, tickets and Broken on `hollowkeep-event.session`, protocol 25; the open parts built on 2026-12-04 (not reviewed), protocol 27: attacker sides beyond 2, the held box, the leave rule, Abandoned, escaped defenders, the spawn choice, the HUD lines and the claim and tickets on the wire; Forfeit and G29's opposed runs are open | - | - |
+| `[castle-7]` | The siege compass: the plan's wall bays (about 110) and the weak spots' bays, the through-line test after `EmitOp`, the ward boxes, the gate and door boxes, the mine zone; the 7 mark kinds with their lifetimes; `SiegeMark` to the defenders (a breach also to the side that opened it); the HUD ring and its text line | `[castle-6]` | protocol 24, or the next free number (`MessageType` 31 `SiegeMark`, the mark kinds) | 4-5 days | `SiegeCompass.*` net tests: a blast through the old gate marks a breach and a Barricade Wave over it clears it; the plug, a gate hit, a ward count, a respawn and a lost point each mark once; attackers get only their own breach; the bay test's cost logged under 0.1 ms per op; a G29 line `SiegeSim: marks ...`; a screenshot of the ring in the owner's windowed check | Built in part (2026-12-02, not reviewed): "The siege compass as built"; the 7 mark kinds, `SiegeMark` (31, 10 B, protocol 25) to the defenders, the ring on the game's HUD; the wall bays, the through-line test and the breach for its opener built on 2026-12-04 (not reviewed); the gates' marks from mechanisms, G29's marks line and the windowed check are open | - | - |
 | `[castle-8]` | The event in the open world: the event zone on the world server (a fixed 72-chunk window round the dome, loaded within 300 m, the Hollowkeep template), the hand-over at the band by a zone transfer, the loose leash (`ChunkData` from the edit store past the zone's window), rules by zone, the dome guard, the dome shell and the banner poles, the offline HUD line, the reset in place | `[castle-7]`, `[world-2b2]` and `[world-3]` merged | `kFortGoldenHash` (the poles; `buildHash`); no protocol change (e) | 6-8 days | `EventZone.*` net tests (a walk-in transfers at the band with no correction, a cast from outside is refused, the reset brings the pristine castle back to a client in view); a `vortex_server --session=world.session` drill: 2 bots walk from the village to the castle, claim, fight and walk out, with `hashes equal`, `Entities: ... agree` and the store use logged; the reset's time and bytes measured | Built in part (2026-12-04, not reviewed): "The event in the open world as built"; the event zone, the hand-over, rules by zone, the dome guard, the loose leash, the reset in place, the drill; no protocol change; the dome shell, the poles and the HUD line are open | - | - |
 | `[castle-9]` | Siege kit and ropes: G1's and the keep's drawbridges, the Great Winch, the postern, the crane, the keep hoist, the chains, rope ladders and grapples | `[mech-2]` session part, `[mech-3]`, `[mech-5]` climb volumes | `[mech-2]`, `[mech-3]` protocols; `kPlayerRuleRevision` 7 with `[mech-5]` | 5-7 days after its dependencies | rope and winch drills with bots; G29 with chains cut; `Movement.NoCorrectionAbove2cmOnFlatGround` stays at 0 | Designed | - | - |
 | `[castle-10]` | Tuning and polish: the full matrix, the uneven-fight targets, the spawn points' places, the compass's lifetimes | `[castle-8]` | none | 3-4 days | the targets of "The tuning loop" met or the owner accepts the gap | Designed | - | - |

@@ -202,6 +202,14 @@ namespace vortex::net {
                     return false;
                 }
                 fight.holdTicks = seconds * 60;
+            } else if (key == "muster_seconds") {
+                uint32_t seconds = 0;
+                ok = Number(value, seconds);
+                if (ok && (seconds == 0 || seconds > 600)) {
+                    error = std::format("line {}: 'muster_seconds' must be 1..600: '{}'", lineNumber, value);
+                    return false;
+                }
+                fight.musterTicks = seconds * 60;
             } else if (key == "respawn_ticks") {
                 ok = Number(value, fight.respawnTicks);
             } else if (key == "charge_ticks") {
@@ -382,6 +390,7 @@ namespace vortex::net {
             s += std::format("score_limit = {}\n", f.scoreLimit);
             s += std::format("round_seconds = {}\n", f.roundTicks / 60);
             s += std::format("hold_seconds = {}\n", f.holdTicks / 60);
+            if (f.castleEvent) s += std::format("event = castle\nmuster_seconds = {}\n", f.musterTicks / 60);
             s += std::format("respawn_ticks = {}\n", f.respawnTicks);
             s += std::format("charge_ticks = {}\n", f.chargeTicks);
             s += std::format("max_charges = {}\n", f.maxCharges);

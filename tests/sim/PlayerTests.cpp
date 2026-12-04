@@ -167,7 +167,7 @@ TEST(Player, EdgesComeFromLevelsAndTheCooldownTakesOneCast) {
     sim::PlayerTuning t;
     EXPECT_EQ(sim::PressButtons(s, sim::PlayerButton_Cast | sim::PlayerButton_Run), sim::PlayerButton_Cast | sim::PlayerButton_Run);
     EXPECT_EQ(sim::PressButtons(s, sim::PlayerButton_Cast | sim::PlayerButton_Run), 0);      // repeated: no edge
-    EXPECT_EQ(sim::PressButtons(s, sim::PlayerButton_Run | 0xC0), 0);                         // unknown bits (above Spell) ignored
+    EXPECT_EQ(sim::PressButtons(s, sim::PlayerButton_Run | 0x80), 0);                         // unknown bits (above Charge) ignored
     EXPECT_EQ(s.lastButtons, sim::PlayerButton_Run);
     EXPECT_EQ(sim::PressButtons(s, sim::PlayerButton_Cast | sim::PlayerButton_Jump), sim::PlayerButton_Cast | sim::PlayerButton_Jump);
 
@@ -1078,4 +1078,127 @@ TEST(Player, AMeteorLeapReplayedGivesTheSameStates) {
         EXPECT_EQ(f.state, recorded[k]) << "replayed tick " << k;
         if (f.state != recorded[k]) break;
     }
+}
+
+// magic.md "Charged casts": while the Charge button is held the player walks at 60 % of the walk speed and cannot run;
+// the step counts the hold and hands it to the Spell edge (PlayerStepResult::charge), then starts again at 0.
+TEST(Player, ChargingWalksSlowlyAndHandsTheHoldToTheSpellEdge) {
+    Field f({-6.0f, kGround, 0.3f});
+    ASSERT_TRUE(f.initialized);
+    Settle(f);
+    const auto Speed = [&f](const sim::PlayerInput& in) {
+        for (int i = 0; i < 20; ++i) f.Tick(in);   // up to speed
+        const glm::vec3 from = f.state.position;
+        for (int i = 0; i < 30; ++i) f.Tick(in);
+        const glm::vec3 d = f.state.position - from;
+        return glm::length(glm::vec2(d.x, d.z)) / (30.0f * f.simulation.FixedTimeStep());
+    };
+    const float walk = Speed(Walk(-1.5707963f));
+    for (int i = 0; i < 20; ++i) f.Tick(sim::PlayerInput{});
+    const float charging = Speed(Walk(-1.5707963f, true, sim::PlayerButton_Charge));
+    std::printf("walk %.2f m/s, charging (run held) %.2f m/s\n", walk, charging);
+    EXPECT_NEAR(walk, f.tuning.walkSpeed, 0.1f);
+    EXPECT_NEAR(charging, f.tuning.walkSpeed * sim::kChargeWalkPermille / 1000.0f, 0.1f) << "no sprint while charging";
+    EXPECT_EQ(f.state.spellCharge, 50) << "the hold's ticks";
+    EXPECT_NE(f.state.status & sim::PlayerStatus_Charging, 0);
+
+    sim::PlayerInput release = Walk(-1.5707963f);
+    release.buttons = sim::PlayerButton_Spell;
+    release.spell = sim::kRebarLance;
+    const sim::PlayerStepResult r = f.Tick(release);
+    ASSERT_TRUE(r.spell);
+    EXPECT_EQ(r.charge, 50);
+    EXPECT_EQ(f.state.spellCharge, 0);
+    EXPECT_EQ(f.state.status & sim::PlayerStatus_Charging, 0);
+    f.Tick(sim::PlayerInput{});
+    const sim::PlayerStepResult tap = [&] {
+        sim::PlayerInput press = release;
+        press.buttons = static_cast<uint8_t>(sim::PlayerButton_Spell | sim::PlayerButton_Charge);
+        return f.Tick(press);
+    }();
+    ASSERT_TRUE(tap.spell);
+    EXPECT_EQ(tap.charge, 0) << "an edge with no hold before it is a tap";
+    for (int i = 0; i < 300; ++i) f.Tick(Walk(1.5707963f, false, sim::PlayerButton_Charge));
+    EXPECT_EQ(f.state.spellCharge, 255) << "the count stops at 255 (the charge's cap is 120)";
+}
+
+// A charged walk replayed from a restored state gives the same states bit for bit (no correction).
+TEST(Player, AChargedWalkReplayedGivesTheSameStates) {
+    Field f({-4.0f, kGround, 0.3f});
+    ASSERT_TRUE(f.initialized);
+    Settle(f);
+    const auto input = [](uint32_t k) {
+        sim::PlayerInput in = Walk(static_cast<float>(k) * 0.02f, k % 40 < 30, k % 60 < 45 ? sim::PlayerButton_Charge : 0);
+        if (k % 60 == 45) in.buttons = sim::PlayerButton_Spell;
+        in.spell = sim::kRebarLance;
+        return in;
+    };
+    const auto step = [&f](const sim::PlayerInput& in) {
+        f.simulation.Terrain().FlushBox(sim::PlayerReach(f.state.position, f.tuning));
+        sim::StepPlayer(f.simulation.Physics(), f.simulation.Terrain(), f.character, f.state, in, f.tuning, f.area, f.simulation.FixedTimeStep());
+        f.simulation.StepPhysics();
+    };
+    std::vector<sim::PlayerState> recorded(150);
+    for (uint32_t k = 0; k < 150; ++k) {
+        step(input(k));
+        recorded[k] = f.state;
+    }
+    for (const uint32_t from : {10u, 44u, 70u}) {
+        f.state = recorded[from];
+        sim::RestorePlayer(f.simulation.Physics(), f.character, f.state);
+        for (uint32_t k = from + 1; k < std::min<uint32_t>(from + 40, 150); ++k) {
+            step(input(k));
+            EXPECT_EQ(f.state, recorded[k]) << "replayed tick " << k << " from " << from;
+        }
+        // Back to the recorded end for the next replay.
+        f.state = recorded[149];
+        sim::RestorePlayer(f.simulation.Physics(), f.character, f.state);
+    }
+}
+
+// A restore rebuilds the character's contacts from the position alone, while a step starts from the contacts its last
+// move left. Sliding along the walls of a pen, where the contacts decide the step, a replay from a restore still gives
+// the original step bit for bit.
+TEST(Player, AReplayFromARestoreAlongAWallGivesTheSameStates) {
+    Field f({0.3f, kGround, 0.3f});
+    ASSERT_TRUE(f.initialized);
+    // A pen of stone walls 2 m from the start on every side.
+    const uint8_t stone = f.simulation.WorldMaterialIds().stone;
+    for (int y = kGroundVoxels; y < kGroundVoxels + 24; ++y)
+        for (int a = -64; a < 64; ++a)
+            for (int b = 16; b < 20; ++b) {
+                f.simulation.World().SetVoxel({a, y, b}, stone);
+                f.simulation.World().SetVoxel({a, y, -b - 1}, stone);
+                f.simulation.World().SetVoxel({b, y, a}, stone);
+                f.simulation.World().SetVoxel({-b - 1, y, a}, stone);
+            }
+    Settle(f);
+    const auto input = [](uint32_t k) { return Walk(2.6f + 0.004f * static_cast<float>(k), k % 50 < 25); };
+    const auto step = [&f](const sim::PlayerInput& in) {
+        f.simulation.Terrain().FlushBox(sim::PlayerReach(f.state.position, f.tuning));
+        sim::StepPlayer(f.simulation.Physics(), f.simulation.Terrain(), f.character, f.state, in, f.tuning, f.area, f.simulation.FixedTimeStep());
+        f.simulation.StepPhysics();
+    };
+    std::vector<sim::PlayerState> recorded(160);
+    for (uint32_t k = 0; k < 160; ++k) {
+        step(input(k));
+        recorded[k] = f.state;
+    }
+    float reach = 0.0f;
+    for (const sim::PlayerState& s : recorded) reach = std::max(reach, std::max(std::abs(s.position.x), std::abs(s.position.z)));
+    EXPECT_GT(reach, 1.4f) << "it reached a wall";
+    EXPECT_LT(reach, 2.0f) << "and stayed in front of it";
+    int differ = 0;
+    for (uint32_t from = 20; from + 1 < 160; from += 7) {
+        // Restore from a far state first, so the character's last contacts are not the restored position's.
+        f.state = recorded[from + 1 < 80 ? 159 : 0];
+        sim::RestorePlayer(f.simulation.Physics(), f.character, f.state);
+        step(input(0));
+        f.state = recorded[from];
+        sim::RestorePlayer(f.simulation.Physics(), f.character, f.state);
+        step(input(from + 1));
+        differ += f.state == recorded[from + 1] ? 0 : 1;
+        EXPECT_EQ(f.state, recorded[from + 1]) << "replayed from " << from;
+    }
+    EXPECT_EQ(differ, 0);
 }

@@ -22,8 +22,21 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   into the dome is refused `Outside`; after Ended the reset makes the edited chunks and the bodies again in place.
   No protocol change. Tests `EventZone.*`; the drill `vortex_server --castle-drill`. Measured on this PC (not the UHD
   620): the event zone holds 14 404 store slots and builds in 190-230 ticks; a reset sends 87-378 KiB of `ChunkData`
-  in 30-91 ms of server time. Not done: the dome shell and the banner poles, the HUD line at the crossing, charges
+  in 30-119 ms of server time. Not done: the dome shell and the banner poles, the HUD line at the crossing, charges
   for members; windowed play is not checked by us.
+- **Magic rules of 2026-12-04: built, not reviewed** ([design/magic.md](design/magic.md) "The owner's revision (decided
+  2026-12-04): charged casts, enemies stop spells, larger areas"). Charged casts: a bar spell with no drawn shape (not
+  the Dash) charges while RMB is held (`PlayerButton_Charge`, a level) and goes at the release; under 12 ticks a tap,
+  then linear to x 1.3 at 2 s (`sim::ChargePermille`, `sim::ChargedSpell`: damage and areas, integers, mana unchanged).
+  The server reads the charge from the input levels (`PlayerStepResult::charge`). A charging player walks at 60 % with
+  no sprint (`kPlayerRuleRevision` 7). Flow, Plume and Burst projectiles stop at the first enemy player or goblin;
+  Pierce hits every enemy on its line once; team mates and party members never stop a spell. The offensive areas are
+  about 25 % larger; Meltdown Beam's direct damage 60 -> 56, so no spell kills from full health at full charge.
+  Protocol 26 (the Charge button, the owner block's `spellCharge`, the remote record's `charge`, `CastFx::charge`).
+  Not done: a rewind of the targets for late inputs (the server tests where enemies are when the cast runs), the
+  charge pictures (the visuals' part), G27's third cause (below: a refresh of the contacts before every step made
+  `Player.AtThePlayAreasEdgeAFallingGroundNeitherSinksNorBobsTheFeet` fail, so it is not in this change).
+
 - **Fog stage 1 ([fog-1]): built, not reviewed** (2026-12-03; [design/fog.md](design/fog.md) "Stages" 1, the game's
   docs/owner-checks.md check 42). With `--fog low` (the default; a session never draws `off`) the composite draws
   a haze lobe towards the sun, a bounded ground mist per region style (`--fog-style` offline) and up to 8 blast-dust
@@ -679,8 +692,12 @@ In rough order:
 - Hollowkeep v2 and its siege event ([design/castle-siege.md](design/castle-siege.md), designed 2026-12-01, the
   owner's request): [castle-1]..[castle-4] (the twin-crag site, the gate sequence, weak spots and the secret tunnel,
   the siege simulation with gate G29) need no protocol change ([castle-4] built in part on 2026-12-02: the walk, the pilots and `--siege-sim` work; no route reaches the sanctum unopposed yet, so G29 waits; castle-siege.md "The siege simulation as built"); [castle-5] interactions (built in part on 2026-12-02: 5 door leaves, 3 bars with the Locked rule, 48 prop spots, tunnel torches), [castle-6] the event rules
-  on the fixed session (the hall claim, spawn points inside and round the castle, tickets; protocol 25; built in part on 2026-12-02),
-  [castle-7] the siege compass (protocol 25; built in part on 2026-12-02), [castle-8] the walk-in event on the world server (built in part on 2026-12-04, no protocol change: the event zone, the hand-over at the band, rules by zone, the dome guard, the reset in place, `--castle-drill`; the dome shell, the poles and the HUD line are open; castle-siege.md "The event in the open world as built") after [world-2b2]
+  on the fixed session (the hall claim, spawn points inside and round the castle, tickets; protocol 25; built in part on 2026-12-02;
+  the open parts built on 2026-12-04 with protocol 27: the claim and tickets on the wire, the HUD lines, the held castle box,
+  attacker sides beyond 2, the spawn choice, the leave rule, Abandoned and escaped defenders; castle-siege.md "The event
+  rules as built"; open: Forfeit and G29's opposed runs),
+  [castle-7] the siege compass (protocol 25; built in part on 2026-12-02; the wall bays, the through-line test and the
+  breach mark for its opener built on 2026-12-04), [castle-8] the walk-in event on the world server (built in part on 2026-12-04, no protocol change: the event zone, the hand-over at the band, rules by zone, the dome guard, the reset in place, `--castle-drill`; the dome shell, the poles and the HUD line are open; castle-siege.md "The event in the open world as built") after [world-2b2]
   and [world-3] are merged, [castle-9] after [mech-2]'s session part, [mech-3] and [mech-5], [castle-10] tuning.
   27-35 d (e) for [castle-4]..[castle-8].
 - [si-1] objects break under their own weight and [si-3] re-checks away from casts, after W1 (shred.md SI plan).
@@ -747,7 +764,7 @@ never been measured.
 
 ## State
 
-Tests: **1438** in ctest: 1430 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1458** in ctest: 1450 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
