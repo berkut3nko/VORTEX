@@ -1568,7 +1568,7 @@ carries bits 0-3 (Rooted, Pinned, Chilled, Lifted), bits 4-5 the element of the 
 roster entry loses its attunement byte (7 B to 6 B per player).
 
 **Protocol 26** (charged casts, the owner's revision of 2026-12-04): `PlayerButton_Charge` 64 (`kPlayerButtonMask`
-127); the owner block gains `spellCharge` after `killSeq` (65 B); the remote record gains `charge` after its status byte
+127); the owner block gains `spellCharge` after `burnTicks`, as its last byte (65 B); the remote record gains `charge` after its status byte
 (20 B); `CastFx` gains `charge` (u8, the ticks held) after its flight ticks (35 B before the drawn points).
 `PlayerStatus_Charging` is 128 in `PlayerState::status`; the remote record's status byte is full, so the charge goes in
 its own byte. `MessageType` 30 stays kept for `SpawnChoice`.

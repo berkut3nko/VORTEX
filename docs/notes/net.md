@@ -214,7 +214,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   `Clear`, 1 `Breach`, 2 `Spawn`, 3 `Ward`, 4 `Gate`, 5 `Plug`, 6 `Digging`, 7 `PointLost`, place u8, count u8, x i16 and
   z i16 in world quarter metres, flags u8 = 1 fresh, 2 sticky: 10 B; server -> each defender, on a change).
   Protocol 26 (magic.md "Charged casts"): `PlayerButton` 64 `Charge` (a level; `kPlayerButtonMask` 127); the owner
-  block's `spellCharge u8` after `killSeq` (`kSnapshotOwnerBytes` 65); the remote record's `charge u8` after
+  block's `spellCharge u8` after `burnTicks`, as its last byte (`kSnapshotOwnerBytes` 65); the remote record's `charge u8` after
   `statusBits` (`kSnapshotPlayerBytes` 20; the ticks held while it charges, 0 not charging); `CastFx`'s `charge u8`
   after flightTicks (35 B + 12 B per point). `PlayerStatus_Charging` 128 is a `PlayerState::status` bit (owner block
   only). 30 stays kept for `SpawnChoice`.
