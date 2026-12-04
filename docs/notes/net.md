@@ -213,6 +213,11 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   receipt; 30 is kept for [castle-6]'s `SpawnChoice`): 31 `SiegeMark` (mark u8 0-31, kind u8 = `sim::SiegeMarkKind` 0
   `Clear`, 1 `Breach`, 2 `Spawn`, 3 `Ward`, 4 `Gate`, 5 `Plug`, 6 `Digging`, 7 `PointLost`, place u8, count u8, x i16 and
   z i16 in world quarter metres, flags u8 = 1 fresh, 2 sticky: 10 B; server -> each defender, on a change).
+  Protocol 26 (magic.md "Charged casts"): `PlayerButton` 64 `Charge` (a level; `kPlayerButtonMask` 127); the owner
+  block's `spellCharge u8` after `burnTicks`, as its last byte (`kSnapshotOwnerBytes` 65); the remote record's `charge u8` after
+  `statusBits` (`kSnapshotPlayerBytes` 20; the ticks held while it charges, 0 not charging); `CastFx`'s `charge u8`
+  after flightTicks (35 B + 12 B per point). `PlayerStatus_Charging` 128 is a `PlayerState::status` bit (owner block
+  only). 30 stays kept for `SpawnChoice`.
 - **The fight** [wp-7] (fight.md "Wire"): `CastRejection` 4 `NoCharge`, 5 `Dead`; `sim::DamageCause` 1 `Blast`, 2
   `Fall`, 3 `Lava`, 4 `Void`, 5 `Crush` (reserved for [si-2]), 6 `Goblin` ([chr-3], protocol 21); `sim::GameMode` 0 `Sandbox`, 1 `Deathmatch`, 2
   `Felling`, 3 `Siege` (protocol 16); `sim::RoundPhase` 0 `Warmup`, 1 `Countdown`, 2 `Live`, 3 `Ended`, 4 `Muster` ([castle-6],
@@ -250,8 +255,8 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   - Events: `ZoneStart` 38: zoneId u16, zone kind u8, teamMask u8, startTick u32, duration u16, strength i16 x 2, the
     shape as `MapShape`'s: 30 / 42 / 40 / 32 B. `ZoneCancel` 39: zoneId u16, endTick u32: 7 B. `CastFx` 40: slot + 1 u8 (0 a
     server script), spell u8, originQ i32 x 3, hitQ i32 x 3, face u8 (axis * 2 + (sign < 0)), tick u32 (T_run), then
-    [mag-8]'s flightTicks u8 (at most 60) and the points of a drawn shape (count u8, at most 16; i32 x 3 q each): 34 B +
-    12 B per point.
+    [mag-8]'s flightTicks u8 (at most 60), since protocol 26 the charge u8 (ticks held) and the points of a drawn shape
+    (count u8, at most 16; i32 x 3 q each): 35 B + 12 B per point.
   - Decoder limits: map 1-15; axis 0-2; a sphere's or cylinder's radius at most `sim::kMaxCastRadiusQ`; a capsule at most
     8 192 q (64 m) long with a radius of at most 1 024 q; box corners within `kMaxSyncChunkCoordinate` chunks; mask voxels
     charged against the batch's budget before the mask is made; zone kinds 1-9 (Impulse 1 .. Block 7, Shove 8, Rune 9;

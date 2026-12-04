@@ -44,7 +44,7 @@ TEST(GoblinWire, StatesRoundTripAtTheirSizes) {
     bad = m;
     bad.goblins[0].flags = 0x40;
     EXPECT_FALSE(net::Decode(net::Encode(bad), back));
-    EXPECT_EQ(net::kProtocolVersion, 25);
+    EXPECT_EQ(net::kProtocolVersion, 26);
 }
 
 TEST(GoblinWire, TheActionBytesRoundTripAndAnUnknownActionIsRefused) {

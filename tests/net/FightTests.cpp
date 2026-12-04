@@ -150,21 +150,21 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
     }
     EXPECT_STREQ(net::ToString(net::CastRejection::NoCharge), "no charge");
     EXPECT_STREQ(net::ToString(net::CastRejection::Dead), "dead");
-    EXPECT_EQ(net::kProtocolVersion, 25);   // the kill marker, [chr-4]'s goblin record, [castle-6] and [castle-7] (22: DespawnReason::Left, 21: DamageCause::Goblin)
+    EXPECT_EQ(net::kProtocolVersion, 26);   // 26: charged casts; 25: the kill marker, [chr-4]'s goblin record, [castle-6] and [castle-7] (22: DespawnReason::Left, 21: DamageCause::Goblin)
 }
 
 TEST(FightWire, SizesAreAsDesigned) {
     net::Snapshot none, owner;
     owner.hasOwner = true;
-    EXPECT_EQ(net::Encode(owner).size() - net::Encode(none).size(), 64u);   // the magic state is 19 B (mana, gap, burnTicks), killSeq 1 B
-    EXPECT_EQ(net::kSnapshotOwnerBytes, 64u);
+    EXPECT_EQ(net::Encode(owner).size() - net::Encode(none).size(), 65u);   // the magic state is 19 B (mana, gap, burnTicks), killSeq 1 B, spellCharge 1 B
+    EXPECT_EQ(net::kSnapshotOwnerBytes, 65u);
     net::Snapshot one = owner;
     one.others.push_back({});
-    EXPECT_EQ(net::Encode(one).size() - net::Encode(owner).size(), 19u);    // + statusBits (Leaping and Burning in bits 6-7)
+    EXPECT_EQ(net::Encode(one).size() - net::Encode(owner).size(), 20u);    // + statusBits (Leaping and Burning in bits 6-7), + charge
     net::Roster roster;
     roster.players.push_back({});
     EXPECT_EQ(net::Encode(roster).size(), 2u + 6u) << "6 B per player: no attunement byte";
-    EXPECT_EQ(net::kSnapshotPlayerBytes, 19u);
+    EXPECT_EQ(net::kSnapshotPlayerBytes, 20u);
     // The Welcome's fight fields are its 7 bytes before the zone lead ([mag-2]'s last byte): without them it does not
     // decode.
     net::Welcome w;

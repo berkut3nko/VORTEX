@@ -186,3 +186,79 @@ TEST(Regulation, FallsUnderEightMetresAreFreeAndAnyFallTakesAtMost25) {
     for (const double m : {8.0, 10.0, 12.0, 16.0, 20.0, 40.0})
         std::printf("regulation: a fall of %.0f m takes %d\n", m, sim::FallDamage(rules, Speed(m)));
 }
+
+// The charge (magic.md "Charged casts"): a hold under 12 ticks is a tap, 2 s (120 ticks) or more is +30 %, linear between,
+// integers only; a charged spell scales its damage and its areas and keeps its mana cost.
+TEST(Regulation, AChargeScalesTheSpellFromATapToThirtyPercentAtTwoSeconds) {
+    const sim::SpellTable t = sim::BuildSpellTable(kVs);
+    EXPECT_EQ(sim::ChargePermille(t, 0), 1000);
+    EXPECT_EQ(sim::ChargePermille(t, 11), 1000) << "a tap";
+    EXPECT_EQ(sim::ChargePermille(t, 12), 1000);
+    EXPECT_EQ(sim::ChargePermille(t, 66), 1150) << "half way";
+    EXPECT_EQ(sim::ChargePermille(t, 119), 1297);
+    EXPECT_EQ(sim::ChargePermille(t, 120), 1300);
+    EXPECT_EQ(sim::ChargePermille(t, 255), 1300) << "the cap";
+    uint16_t last = 1000;
+    for (uint32_t ticks = 0; ticks <= 130; ++ticks) {
+        const uint16_t p = sim::ChargePermille(t, ticks);
+        EXPECT_GE(p, last) << ticks;
+        last = p;
+    }
+    EXPECT_FLOAT_EQ(sim::ChargeFraction(t, 5), 0.0f);
+    EXPECT_FLOAT_EQ(sim::ChargeFraction(t, 120), 1.0f);
+
+    const sim::SpellDef& lance = t.spells[sim::kRebarLance];
+    const sim::SpellDef tap = sim::ChargedSpell(lance, 1000);
+    EXPECT_EQ(tap.directDamage, lance.directDamage);
+    EXPECT_EQ(tap.zone.radiusQ, lance.zone.radiusQ);
+    const sim::SpellDef full = sim::ChargedSpell(lance, 1300);
+    EXPECT_EQ(full.directDamage, lance.directDamage * 1300u / 1000u);
+    EXPECT_EQ(full.zone.radiusQ, lance.zone.radiusQ * 1300u / 1000u);
+    EXPECT_EQ(full.manaCost, lance.manaCost) << "the mana cost does not change";
+    const sim::SpellDef& freeze = t.spells[sim::kFlashFreeze];
+    const sim::SpellDef frozen = sim::ChargedSpell(freeze, 1300);
+    EXPECT_EQ(frozen.floeRadiusQ, freeze.floeRadiusQ * 1300u / 1000u);
+    EXPECT_EQ(frozen.burstDiscRadius, freeze.burstDiscRadius * 1300u / 1000u);
+    EXPECT_EQ(frozen.zone.durationTicks, freeze.zone.durationTicks) << "durations stay";
+    EXPECT_NE(sim::SpellTableHash(t), [&] {
+        sim::SpellTable other = t;
+        other.chargeMaxPermille = 1250;
+        return sim::SpellTableHash(other);
+    }()) << "the charge is in buildHash";
+}
+
+// No single spell kills from full health, at full charge: its direct, zone, splash and scorch damage plus its Burning.
+TEST(Regulation, NoSingleSpellKillsFromFullHealthAtFullCharge) {
+    const sim::SpellTable t = sim::BuildSpellTable(kVs);
+    const sim::FightRules rules;
+    const uint16_t full = sim::ChargePermille(t, t.chargeFullTicks);
+    EXPECT_EQ(full, 1300);
+    for (sim::SpellId s = 0; s < 16; ++s) {
+        const sim::SpellDef d = sim::ChargedSpell(t.spells[s], full);
+        const uint32_t total = uint32_t{d.directDamage} + d.zoneDamage + d.splashDamage + d.scorchDamage + uint32_t{d.burnTicks} * t.burnHpPerSecond / 60u;
+        std::printf("regulation: spell %u at full charge: %u\n", s, total);
+        EXPECT_LT(total, static_cast<uint32_t>(rules.maxHealth)) << int(s);
+    }
+}
+
+// The area raise of 2026-12-04 (+25 %): the offensive spells' areas grew, the build spells and the blast kept theirs.
+TEST(Regulation, OffensiveAreasGrewAQuarter) {
+    const sim::SpellTable t = sim::BuildSpellTable(kVs);
+    const auto M = [](double metres) { return static_cast<uint16_t>(std::lround(metres / 0.125 * 16.0)); };
+    EXPECT_EQ(t.spells[sim::kRebarLance].zone.radiusQ, M(0.625));
+    EXPECT_EQ(t.spells[sim::kRuneTrap].zone.radiusQ, M(1.875));
+    EXPECT_EQ(t.spells[sim::kRuneTrap].burstRadiusQ, M(2.5));
+    EXPECT_EQ(t.spells[sim::kPitchfall].splashRadiusQ, M(1.25));
+    EXPECT_EQ(t.spells[sim::kMeltdownBeam].heatRadiusQ, 80);
+    EXPECT_EQ(t.spells[sim::kMeltdownBeam].directDamage, 56);
+    EXPECT_EQ(t.spells[sim::kFirestormSweep].drawHalfWidthQ, M(2.5));
+    EXPECT_EQ(t.spells[sim::kMeteorLeap].zone.radiusQ, M(3.125));
+    EXPECT_EQ(t.spells[sim::kMeteorLeap].shatterRadiusQ, M(2.5));
+    EXPECT_EQ(t.spells[sim::kPunch].zone.radiusQ, M(1.25));
+    EXPECT_EQ(t.spells[sim::kShatterSpike].zone.radiusQ, M(1.25));
+    EXPECT_EQ(t.spells[sim::kFlashFreeze].floeRadiusQ, M(3.75));
+    EXPECT_EQ(t.spells[sim::kFlashFreeze].zone.radiusQ, M(3.75));
+    EXPECT_EQ(sim::FightRules{}.blast.centre, 42) << "the blast keeps its regulation";
+    const sim::PlayerTuning tuning;
+    EXPECT_FLOAT_EQ(tuning.castRadius, 1.0f) << "the blast's radius stays 1 m";
+}

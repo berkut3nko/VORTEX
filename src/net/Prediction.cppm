@@ -152,6 +152,7 @@ export namespace vortex::net {
         uint8_t fight = 100;              ///< [wp-7] RemotePlayer::fight
         int8_t holdPitch = 0;             ///< [mech-1] RemotePlayer::holdPitch
         uint8_t statusBits = 0;           ///< RemotePlayer::statusBits
+        uint8_t charge = 0;               ///< RemotePlayer::charge
     };
 
     /// @brief Another player as this client draws it: interpolated in the past.
@@ -169,6 +170,9 @@ export namespace vortex::net {
         /// RemotePlayer::statusBits (Rooted, Pinned, Chilled, Lifted, the element, Leaping, Burning), from the nearer
         /// sample (never blended).
         uint8_t statusBits = 0;
+        /// RemotePlayer::charge (ticks held while it charges a spell; 0 not charging), from the nearer sample.
+        uint8_t charge = 0;
+        bool Charging() const { return charge != 0; }
         /// The server tick it is drawn at (the interpolation's time).
         double drawnTick = 0.0;
     };

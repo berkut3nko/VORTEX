@@ -239,7 +239,7 @@ namespace vortex::net {
             const bool consumed = HoldEdges(*peer, input, r.pressed);
             if (!consumed && r.cast) CaptureCast(*peer, input, pl.state, false);
             else if (!consumed && (r.pressed & sim::PlayerButton_Cast) != 0) RejectCast(*peer, now);
-            if (!consumed && r.spell) CaptureSpell(*peer, input, pl.state);
+            if (!consumed && r.spell) CaptureSpell(*peer, input, pl.state, r.charge);
             if (!consumed && (r.pressed & sim::PlayerButton_Use) != 0) PlayerUse(*peer, input, &pl.state, now);
             if ((r.pressed & sim::PlayerButton_Crate) != 0) PlayerCrate(*peer, input, pl.state);
         }
@@ -273,7 +273,8 @@ namespace vortex::net {
             for (const auto& [otherId, other] : players) {
                 if (otherId == id) continue;
                 snap.others.push_back({other->slot, other->player->state.position, other->player->last.yaw, other->player->state.flags,
-                                       RemoteFightOf(other->slot), sim::HoldPitch(other->player->last.pitch), RemoteStatusOf(other->slot, *other->player)});
+                                       RemoteFightOf(other->slot), sim::HoldPitch(other->player->last.pitch), RemoteStatusOf(other->slot, *other->player),
+                                       RemoteChargeOf(*other->player)});
             }
             // Bodies by priority: what was left out longest, nearest first, as many as fit.
             const size_t fixed = kSnapshotHeaderBytes + kSnapshotOwnerBytes + snap.others.size() * kSnapshotPlayerBytes;

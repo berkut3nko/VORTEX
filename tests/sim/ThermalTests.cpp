@@ -293,7 +293,7 @@ TEST(Magic, MeltdownBeamBoresAndBurns) {
     ASSERT_EQ(hit.refusal, sim::SpellRefusal::None);
     const std::vector<sim::ScheduledResult> fight = yard.RunTo(yard.simulation.Tick() + hit.flightTicks + 200, enemy);
     const auto [direct, burn] = DamageTo(fight, 2);
-    EXPECT_EQ(direct, 60u);
+    EXPECT_EQ(direct, 56u);
     EXPECT_GE(burn, 16u);
     EXPECT_LE(burn, 25u);
     EXPECT_TRUE(yard.ctx.burning.empty()) << "it burnt out";
@@ -319,8 +319,8 @@ TEST(Magic, FirestormSweepTravelsAndBurnsOut) {
     EXPECT_EQ(r.drawnPointsQ[0], ThermalYard::Q({1.5625, kGround, 0.0625}));
     EXPECT_NEAR(static_cast<double>(r.stats.drawnLengthQ), 8.0 * 128.0, 2.0);
     EXPECT_EQ(r.stats.front, 17u) << "the front stands at 0, 0.5 .. 8 m";
-    EXPECT_GT(r.stats.planned, 1900u) << "8 m x 4 m of floor, one voxel high";
-    EXPECT_LT(r.stats.planned, 2100u);
+    EXPECT_GT(r.stats.planned, 2400u) << "8 m x 5 m of floor, one voxel high";
+    EXPECT_LT(r.stats.planned, 2700u);
     ASSERT_EQ(r.zonesStarted.size(), 2u);
     for (const sim::Zone& z : r.zonesStarted) {
         EXPECT_EQ(z.kind, sim::ZoneKind::Shove);

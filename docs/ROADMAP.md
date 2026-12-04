@@ -14,6 +14,19 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **Magic rules of 2026-12-04: built, not reviewed** ([design/magic.md](design/magic.md) "The owner's revision (decided
+  2026-12-04): charged casts, enemies stop spells, larger areas"). Charged casts: a bar spell with no drawn shape (not
+  the Dash) charges while RMB is held (`PlayerButton_Charge`, a level) and goes at the release; under 12 ticks a tap,
+  then linear to x 1.3 at 2 s (`sim::ChargePermille`, `sim::ChargedSpell`: damage and areas, integers, mana unchanged).
+  The server reads the charge from the input levels (`PlayerStepResult::charge`). A charging player walks at 60 % with
+  no sprint (`kPlayerRuleRevision` 7). Flow, Plume and Burst projectiles stop at the first enemy player or goblin;
+  Pierce hits every enemy on its line once; team mates and party members never stop a spell. The offensive areas are
+  about 25 % larger; Meltdown Beam's direct damage 60 -> 56, so no spell kills from full health at full charge.
+  Protocol 26 (the Charge button, the owner block's `spellCharge`, the remote record's `charge`, `CastFx::charge`).
+  Not done: a rewind of the targets for late inputs (the server tests where enemies are when the cast runs), the
+  charge pictures (the visuals' part), G27's third cause (below: a refresh of the contacts before every step made
+  `Player.AtThePlayAreasEdgeAFallingGroundNeitherSinksNorBobsTheFeet` fail, so it is not in this change).
+
 - **Fog stage 1 ([fog-1]): built, not reviewed** (2026-12-03; [design/fog.md](design/fog.md) "Stages" 1, the game's
   docs/owner-checks.md check 42). With `--fog low` (the default; a session never draws `off`) the composite draws
   a haze lobe towards the sun, a bounded ground mist per region style (`--fog-style` offline) and up to 8 blast-dust
@@ -737,7 +750,7 @@ never been measured.
 
 ## State
 
-Tests: **1435** in ctest: 1427 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1446** in ctest: 1438 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

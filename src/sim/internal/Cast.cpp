@@ -28,7 +28,7 @@ namespace vortex::sim {
 
     namespace {
         constexpr uint64_t kPropagateVisitWork = 1;
-        constexpr uint32_t kCastFxBytes = 32;
+        constexpr uint32_t kCastFxBytes = 33;
         constexpr uint32_t kZoneCancelBytes = 7;
 
         int64_t Dot(const glm::i64vec3& a, const glm::i64vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
@@ -168,6 +168,67 @@ namespace vortex::sim {
             take(RaySphere(o, d, glm::dvec3(feet.x, y0, feet.z), r, maxT));
             take(RaySphere(o, d, glm::dvec3(feet.x, y1, feet.z), r, maxT));
             return best;
+        }
+
+        /// A target a spell treats as an enemy: a player that is not the caster, of a team (a player of kNoTeam, in a
+        /// sandbox session or the offline game, never stops a spell), not of the caster's team and not of its party.
+        bool Hostile(const SpellCast& cast, const SpellTarget& t) {
+            if (t.player == 0 || t.player == cast.player || t.team == kNoTeam || t.team == cast.team) return false;
+            return cast.party == 0 || t.party != cast.party;
+        }
+
+        /// The first enemy capsule (a hostile target or a stopper) the ray from `o` along the unit `d` meets within `maxT`.
+        struct EnemyHit {
+            double t = -1.0;
+            uint8_t player = 0;
+            uint16_t goblin = 0;
+        };
+        EnemyHit FirstEnemy(const glm::dvec3& o, const glm::dvec3& d, double maxT, const SpellCast& cast, std::span<const SpellTarget> targets,
+                            const PlayerTuning& tuning) {
+            EnemyHit best;
+            double limit = maxT;
+            for (const SpellTarget& t : targets) {
+                if (!Hostile(cast, t)) continue;
+                const double hitT = RayCapsule(o, d, glm::dvec3(t.feet), tuning.radius, tuning.height, limit);
+                if (hitT >= 0.0 && (best.t < 0.0 || hitT < best.t)) {
+                    best = EnemyHit{hitT, t.player, 0};
+                    limit = hitT;
+                }
+            }
+            for (const SpellStopper& st : cast.stoppers) {
+                const double hitT = RayCapsule(o, d, glm::dvec3(st.feet), st.radius, st.height, limit);
+                if (hitT >= 0.0 && (best.t < 0.0 || hitT < best.t)) {
+                    best = EnemyHit{hitT, 0, st.goblin};
+                    limit = hitT;
+                }
+            }
+            return best;
+        }
+
+        /// The first enemy on Flow's integer arc (the positions TraceArc walks), up to `ticks` segments; the last segment
+        /// ends at `lastQ` when the arc met terrain there. On a hit: `point` (metres) and `tick` (1 = the first).
+        EnemyHit ArcEnemy(const ArcParams& ap, uint32_t ticks, bool endsAtTerrain, const glm::ivec3& lastQ, double q, const SpellCast& cast,
+                          std::span<const SpellTarget> targets, const PlayerTuning& tuning, glm::dvec3& point, uint32_t& tick) {
+            const double fine = static_cast<double>(1 << kArcFineShift) * q;
+            glm::i64vec3 p = glm::i64vec3(ap.startQ) * int64_t{1 << kArcFineShift};
+            glm::i64vec3 v = ap.velocity;
+            v.y -= ap.gravity / 2;
+            for (uint32_t k = 1; k <= ticks; ++k) {
+                const glm::dvec3 a = glm::dvec3(p) / fine;
+                p += v;
+                v.y -= ap.gravity;
+                const glm::dvec3 b = k == ticks && endsAtTerrain ? glm::dvec3(lastQ) / q : glm::dvec3(p) / fine;
+                const double length = glm::length(b - a);
+                if (length < 1.0e-9) continue;
+                const glm::dvec3 d = (b - a) / length;
+                const EnemyHit e = FirstEnemy(a, d, length, cast, targets, tuning);
+                if (e.t >= 0.0) {
+                    point = a + d * e.t;
+                    tick = k;
+                    return e;
+                }
+            }
+            return {};
         }
 
         /// A voxel a player's capsule meets: not air, not a liquid, not foliage (TerrainColliders' rule);
@@ -379,6 +440,27 @@ namespace vortex::sim {
             out.point = terrain.position;
             out.normal = AxisNormal(terrain.normal);
             out.seed = terrain.voxel + out.normal;
+            return out;
+        }
+
+        /// A projectile stopped at an enemy at `point` (metres): the hit is that point, the seed the open cell over the
+        /// ground under it (at most 4 m down), else the point's own cell, with an upward face.
+        FaceHit StopFace(const voxel::World& world, const OperatorWalls& walls, const glm::dvec3& point) {
+            FaceHit out;
+            out.hit = true;
+            out.point = point;
+            out.normal = {0, 1, 0};
+            VoxelCache cache(world, walls);
+            const glm::ivec3 at = world.WorldToVoxel(point);
+            out.seed = at;
+            const int32_t reach = std::max(1, static_cast<int32_t>(std::lround(4.0 / static_cast<double>(world.VoxelSize()))));
+            for (int32_t k = 0; k <= reach; ++k) {
+                const glm::ivec3 c = at - glm::ivec3(0, k, 0);
+                if (!IsOpenId(cache.Get(c))) {
+                    if (k > 0) out.seed = c + glm::ivec3(0, 1, 0);
+                    break;
+                }
+            }
             return out;
         }
 
@@ -834,7 +916,8 @@ namespace vortex::sim {
 
         voxel::World& world = simulation.World();
         const voxel::MaterialLibrary& materials = simulation.Materials();
-        const SpellDef& def = table.spells[cast.spell];
+        // The charge scales the spell's damage, areas and footprints (magic.md "Charged casts").
+        const SpellDef def = ChargedSpell(table.spells[cast.spell], cast.chargePermille);
         const double vs = static_cast<double>(world.VoxelSize());
         const double q = QPerMetre(world);
         const float range = ctx.tuning.castRange;
@@ -917,6 +1000,46 @@ namespace vortex::sim {
             alongQ += static_cast<uint64_t>(SegmentQ(drawnLine[s], drawnLine[s + 1]));
         }
 
+        std::vector<SpellDamage> direct;
+        // Enemies stop a projectile that acts at a point (magic.md "Enemies stop spells"); a bore passes through them.
+        const bool stopsAtEnemies = !drawn && !riseDrawn && !sweepLine && !def.noProjectile && cast.spell != kMeteorLeap &&
+                                    FormOf(cast.spell) != Form::Pierce;
+        const auto spellFaceRay = [&]() {
+            const FaceHit h = CastFaceRay(simulation, cast, range);
+            if (!stopsAtEnemies) return h;
+            const glm::dvec3 d = glm::normalize(glm::dvec3(cast.dir));
+            const double maxT = h.hit ? glm::length(h.point - cast.eye) : static_cast<double>(range);
+            const EnemyHit e = FirstEnemy(cast.eye, d, maxT, cast, targets, ctx.tuning);
+            if (e.t < 0.0) return h;
+            out.stats.stoppedPlayer = e.player;
+            out.stats.stoppedGoblin = e.goblin;
+            return StopFace(world, ctx.walls, cast.eye + d * e.t);
+        };
+        // A bore's damage to the goblins on its line: dealt at once, through the caller's goblin path.
+        std::vector<SpellDamage> goblinDirect;
+        // A bore's hit on every enemy capsule on its line within `reach` metres of the eye; the nearest one's distance.
+        const auto pierceThrough = [&](const glm::dvec3& d, double reach) {
+            double nearest = -1.0;
+            for (const SpellTarget& t : targets) {
+                if (!Hostile(cast, t)) continue;
+                const double hitT = RayCapsule(cast.eye, d, glm::dvec3(t.feet), ctx.tuning.radius, ctx.tuning.height, reach);
+                if (hitT < 0.0) continue;
+                direct.push_back(SpellDamage{t.player, def.directDamage, cast.player, cast.spell});
+                ++out.stats.pierced;
+                if (nearest < 0.0 || hitT < nearest) nearest = hitT;
+            }
+            for (const SpellStopper& st : cast.stoppers) {
+                const double hitT = RayCapsule(cast.eye, d, glm::dvec3(st.feet), st.radius, st.height, reach);
+                if (hitT < 0.0) continue;
+                goblinDirect.push_back(SpellDamage{0, def.directDamage, cast.player, cast.spell, 1, st.goblin});
+                ++out.stats.pierced;
+                if (nearest < 0.0 || hitT < nearest) nearest = hitT;
+            }
+            return nearest;
+        };
+        // Metres from `fromQ` to a bore capsule's end.
+        const auto boreReach = [&](const voxel::ShapeQ& capsule, const glm::ivec3& fromQ) { return glm::length(glm::dvec3(capsule.b - fromQ)) / q; };
+
         // 1. Plan: the hit, the operator, the zones and the ops; nothing is applied yet.
         std::vector<PlannedZone> zones;
         std::vector<PlannedBand> bands;
@@ -960,7 +1083,6 @@ namespace vortex::sim {
         const bool pitchBurnsOut = simulation.Config().spread && def.fillMap == voxel::Map_Pitch;
         const uint32_t pitchLife = pitchBurnsOut ? kPitchBurnoutTicks : def.lifetimeTicks;
         bool turns = false;
-        std::vector<SpellDamage> direct;
         const auto zoneFrom = [&](const ZoneDef& zd, const voxel::ShapeQ& shape) {
             Zone z;
             z.kind = zd.kind;
@@ -1263,9 +1385,25 @@ namespace vortex::sim {
             } else {
                 arcParams.velocity = ArcLaunch(AimOf(cast.dir), table.arcSpeedFine);
             }
-            const ArcHit arc = TraceArc(world, ctx.walls, arcParams);
+            ArcHit arc = TraceArc(world, ctx.walls, arcParams);
             out.stats.visits += arc.visits;
             out.stats.chunksRead += arc.chunksRead;
+            if (stopsAtEnemies) {
+                glm::dvec3 point(0.0);
+                uint32_t tick = 0;
+                const EnemyHit e = ArcEnemy(arcParams, arc.hit ? arc.ticks : arcParams.maxTicks, arc.hit, arc.hitQ, q, cast, targets, ctx.tuning, point, tick);
+                if (e.t >= 0.0) {
+                    const FaceHit stop = StopFace(world, ctx.walls, point);
+                    arc.hit = true;
+                    arc.wall = false;
+                    arc.normal = stop.normal;
+                    arc.voxel = stop.seed - stop.normal;
+                    arc.hitQ = ToQ(point, q);
+                    arc.ticks = tick;
+                    out.stats.stoppedPlayer = e.player;
+                    out.stats.stoppedGoblin = e.goblin;
+                }
+            }
             if (!arc.hit) return finish(SpellRefusal::Missed);
             if (arc.wall) return finish(SpellRefusal::Outside);
             out.hitQ = arc.hitQ;
@@ -1447,23 +1585,13 @@ namespace vortex::sim {
             if (glm::length(level) < 1.0e-3) return finish(SpellRefusal::Missed);
             level = glm::normalize(level);
             const voxel::WorldRayHit terrain = SpellRaycast(world, materials, cast.eye, cast.dir, range);
-            double nearest = terrain.hit ? static_cast<double>(terrain.distance) : static_cast<double>(range);
-            uint8_t victim = 0;
-            for (const SpellTarget& t : targets) {
-                if (t.player == cast.player || t.team == cast.team) continue;
-                const double hitT = RayCapsule(cast.eye, d, glm::dvec3(t.feet), ctx.tuning.radius, ctx.tuning.height, nearest);
-                if (hitT >= 0.0 && hitT < nearest) {
-                    nearest = hitT;
-                    victim = t.player;
-                }
-            }
-            if (!terrain.hit && victim == 0) return finish(SpellRefusal::Missed);
-            const glm::dvec3 point = victim != 0 ? cast.eye + d * nearest : terrain.position;
+            // The bore passes through enemies: with no terrain in range the nearest enemy on the line is the hit.
+            const double nearest = terrain.hit ? -1.0 : pierceThrough(d, static_cast<double>(range));
+            if (!terrain.hit && nearest < 0.0) return finish(SpellRefusal::Missed);
+            const glm::dvec3 point = terrain.hit ? terrain.position : cast.eye + d * nearest;
             out.hitQ = ToQ(point, q);
             if (!InsideWalls(ctx.walls, out.hitQ >> 4)) return finish(SpellRefusal::Outside);
-            if (victim != 0) {
-                direct.push_back(SpellDamage{victim, def.directDamage, cast.player, cast.spell});
-            } else {
+            if (terrain.hit) {
                 out.face = FaceOf(AxisNormal(terrain.normal));
                 PierceParams pp;
                 pp.aim = AimOf(glm::vec3(level));
@@ -1480,6 +1608,7 @@ namespace vortex::sim {
                     sockets.push_back(out.hitQ + glm::ivec3(0, 16 * def.socketSpacing, 0));
                 std::vector<glm::ivec3> pegs;
                 std::set<std::tuple<int32_t, int32_t, int32_t>> taken;
+                double lanceReach = 0.0;
                 for (const glm::ivec3& at : sockets) {
                     pp.hitQ = at;
                     const PierceResult bored = Pierce(world, ctx.walls, pp);
@@ -1490,6 +1619,7 @@ namespace vortex::sim {
                     out.stats.boreSlices += bored.slices;
                     boreSliceWork += uint64_t{bored.scanned} * kPierceSliceWork;
                     if (!bored.bored) continue;
+                    lanceReach = std::max(lanceReach, boreReach(bored.capsule, at));
                     bores.push_back(CapsuleSite(world, bored.capsule, def.piercePower, at));
                     ++out.stats.sockets;
                     // The peg: the socket's capsule drawn out of the face to pegLengthQ; it takes the air and what the bore
@@ -1510,6 +1640,7 @@ namespace vortex::sim {
                                 if ((id == 0 || socket) && taken.emplace(x, y, z).second) pegs.push_back(v);
                             }
                 }
+                pierceThrough(d, static_cast<double>(terrain.distance) + lanceReach);
                 if (bores.empty()) return finish(SpellRefusal::Missed);
                 std::vector<glm::ivec3> kept;
                 if (!guardCells(pegs, kept)) return finish(SpellRefusal::NearSpawn);
@@ -1527,7 +1658,7 @@ namespace vortex::sim {
             zones.push_back({zoneFrom(def.zone, shape), false, 0});
         } else if (cast.spell == kRisingSpire) {
             // The pillar: the Plume filled with knit, in bands timed against the Lift that carries a rider up.
-            const FaceHit hit = CastFaceRay(simulation, cast, range);
+            const FaceHit hit = spellFaceRay();
             if (!hit.hit) return finish(SpellRefusal::Missed);
             out.hitQ = ToQ(hit.point, q);
             out.face = FaceOf(hit.normal);
@@ -1636,7 +1767,7 @@ namespace vortex::sim {
             lift.duration = static_cast<uint16_t>(std::min<uint32_t>(lastBand + table.zoneLeadTicks, 0xFFFFu));
             zones.push_back({lift, false, 0});
         } else if (cast.spell == kUpdraft || cast.spell == kBarricadeWave) {
-            const FaceHit hit = CastFaceRay(simulation, cast, range);
+            const FaceHit hit = spellFaceRay();
             if (!hit.hit) return finish(SpellRefusal::Missed);
             out.hitQ = ToQ(hit.point, q);
             out.face = FaceOf(hit.normal);
@@ -1775,23 +1906,13 @@ namespace vortex::sim {
         } else if (cast.spell == kShatterSpike) {
             const glm::dvec3 d = glm::normalize(glm::dvec3(cast.dir));
             const voxel::WorldRayHit terrain = SpellRaycast(world, materials, cast.eye, cast.dir, range);
-            double nearest = terrain.hit ? static_cast<double>(terrain.distance) : static_cast<double>(range);
-            uint8_t victim = 0;
-            for (const SpellTarget& t : targets) {
-                if (t.player == cast.player || t.team == cast.team) continue;
-                const double hitT = RayCapsule(cast.eye, d, glm::dvec3(t.feet), ctx.tuning.radius, ctx.tuning.height, nearest);
-                if (hitT >= 0.0 && hitT < nearest) {
-                    nearest = hitT;
-                    victim = t.player;
-                }
-            }
-            if (!terrain.hit && victim == 0) return finish(SpellRefusal::Missed);
-            const glm::dvec3 point = victim != 0 ? cast.eye + d * nearest : terrain.position;
+            // The bore passes through enemies: with no terrain in range the nearest enemy on the line is the hit.
+            const double nearest = terrain.hit ? -1.0 : pierceThrough(d, static_cast<double>(range));
+            if (!terrain.hit && nearest < 0.0) return finish(SpellRefusal::Missed);
+            const glm::dvec3 point = terrain.hit ? terrain.position : cast.eye + d * nearest;
             out.hitQ = ToQ(point, q);
             if (!InsideWalls(ctx.walls, out.hitQ >> 4)) return finish(SpellRefusal::Outside);
-            if (victim != 0) {
-                direct.push_back(SpellDamage{victim, def.directDamage, cast.player, cast.spell});
-            } else {
+            if (terrain.hit) {
                 out.face = FaceOf(AxisNormal(terrain.normal));
                 PierceParams pp;
                 pp.hitQ = out.hitQ;
@@ -1809,6 +1930,7 @@ namespace vortex::sim {
                 out.stats.front = bored.frontVoxels;
                 out.stats.boreSlices = bored.slices;
                 boreSliceWork = uint64_t{bored.scanned} * kPierceSliceWork;
+                pierceThrough(d, static_cast<double>(terrain.distance) + (bored.bored ? boreReach(bored.capsule, out.hitQ) : 0.0));
                 if (bored.bored) {
                     bores.push_back(CapsuleSite(world, bored.capsule, def.piercePower, out.hitQ));
                     // The Rime capsule from the hit to the bore's end: the bore's rim and the matter past its end.
@@ -1826,7 +1948,7 @@ namespace vortex::sim {
             shape.halfHeightQ = def.zone.halfHeightQ;
             zones.push_back({zoneFrom(def.zone, shape), DispelKinds(def.zone.kind) != 0, 0});
         } else if (cast.spell == kFlashFreeze) {
-            const FaceHit hit = CastFaceRay(simulation, cast, range);
+            const FaceHit hit = spellFaceRay();
             if (!hit.hit) return finish(SpellRefusal::Missed);
             out.hitQ = ToQ(hit.point, q);
             out.face = FaceOf(hit.normal);
@@ -1880,7 +2002,7 @@ namespace vortex::sim {
             zones.push_back({zoneFrom(def.zone, shape), DispelKinds(def.zone.kind) != 0, def.zoneDamage});
             if (def.zone2.kind != ZoneKind::None) zones.push_back({zoneFrom(def.zone2, shape), DispelKinds(def.zone2.kind) != 0, 0});
         } else if (cast.spell == kWildfire) {
-            const FaceHit hit = CastFaceRay(simulation, cast, range);
+            const FaceHit hit = spellFaceRay();
             if (!hit.hit) return finish(SpellRefusal::Missed);
             out.hitQ = ToQ(hit.point, q);
             out.face = FaceOf(hit.normal);
@@ -1941,23 +2063,13 @@ namespace vortex::sim {
         } else if (cast.spell == kMeltdownBeam) {
             const glm::dvec3 d = glm::normalize(glm::dvec3(cast.dir));
             const voxel::WorldRayHit terrain = SpellRaycast(world, materials, cast.eye, cast.dir, range);
-            double nearest = terrain.hit ? static_cast<double>(terrain.distance) : static_cast<double>(range);
-            uint8_t victim = 0;
-            for (const SpellTarget& t : targets) {
-                if (t.player == cast.player || t.team == cast.team) continue;
-                const double hitT = RayCapsule(cast.eye, d, glm::dvec3(t.feet), ctx.tuning.radius, ctx.tuning.height, nearest);
-                if (hitT >= 0.0 && hitT < nearest) {
-                    nearest = hitT;
-                    victim = t.player;
-                }
-            }
-            if (!terrain.hit && victim == 0) return finish(SpellRefusal::Missed);
-            const glm::dvec3 point = victim != 0 ? cast.eye + d * nearest : terrain.position;
+            // The bore passes through enemies: with no terrain in range the nearest enemy on the line is the hit.
+            const double nearest = terrain.hit ? -1.0 : pierceThrough(d, static_cast<double>(range));
+            if (!terrain.hit && nearest < 0.0) return finish(SpellRefusal::Missed);
+            const glm::dvec3 point = terrain.hit ? terrain.position : cast.eye + d * nearest;
             out.hitQ = ToQ(point, q);
             if (!InsideWalls(ctx.walls, out.hitQ >> 4)) return finish(SpellRefusal::Outside);
-            if (victim != 0) {
-                direct.push_back(SpellDamage{victim, def.directDamage, cast.player, cast.spell});
-            } else {
+            if (terrain.hit) {
                 out.face = FaceOf(AxisNormal(terrain.normal));
                 // The bore reads metal through Heat: its own Heat capsule lands first and softens it.
                 static const voxel::TurningMap metalHeat = [] {
@@ -1989,6 +2101,7 @@ namespace vortex::sim {
                 out.stats.front = bored.frontVoxels;
                 out.stats.boreSlices = bored.slices;
                 boreSliceWork = uint64_t{bored.scanned} * kPierceSliceWork;
+                pierceThrough(d, static_cast<double>(terrain.distance) + (bored.bored ? boreReach(bored.capsule, out.hitQ) : 0.0));
                 if (bored.bored) {
                     bores.push_back(CapsuleSite(world, bored.capsule, def.piercePower, out.hitQ));
                     voxel::ShapeQ heat = bored.capsule;
@@ -2130,7 +2243,7 @@ namespace vortex::sim {
                 zoneExtras.back().minStart = stepTick((from + to) / 2) - tRun;
             }
         } else if (cast.spell == kPermafrostClimb) {
-            const FaceHit hit = CastFaceRay(simulation, cast, range);
+            const FaceHit hit = spellFaceRay();
             if (!hit.hit) return finish(SpellRefusal::Missed);
             out.hitQ = ToQ(hit.point, q);
             out.face = FaceOf(hit.normal);
@@ -2455,7 +2568,8 @@ namespace vortex::sim {
             PlannedZone& pz = zones[i];
             pz.zone.zoneId = TakeZoneId(ctx, simulation.Zones());
             if (pz.zone.zoneId == 0 || !simulation.Zones().Insert(pz.zone)) continue;
-            ctx.zoneOwners[pz.zone.zoneId] = ZoneOwner{cast.team, cast.player, pz.dispellable, zoneExtras[i].rune, zoneExtras[i].runeFloor};
+            ctx.zoneOwners[pz.zone.zoneId] =
+                ZoneOwner{cast.team, cast.player, pz.dispellable, zoneExtras[i].rune, zoneExtras[i].runeFloor, cast.chargePermille};
             out.zonesStarted.push_back(pz.zone);
             bytes += ZoneStartBytes(pz.zone);
             ScheduledAction a = scheduled(ScheduledKind::ZoneTick, pz.zone.startTick);
@@ -2469,6 +2583,7 @@ namespace vortex::sim {
             a.damage = def.scorchDamage;
             Schedule(ctx, std::move(a));
         }
+        out.damage.insert(out.damage.end(), goblinDirect.begin(), goblinDirect.end());
         if (arrival == tRun) {
             out.damage.insert(out.damage.end(), direct.begin(), direct.end());
             if (def.burnTicks > 0)
@@ -2748,7 +2863,7 @@ namespace vortex::sim {
                   ScheduledResult& out) {
         const voxel::World& world = simulation.World();
         const double q = QPerMetre(world);
-        const SpellDef& def = table.spells[kRuneTrap];
+        const SpellDef& base = table.spells[kRuneTrap];
         std::vector<Zone> live;
         for (const Zone& z : simulation.Zones().All())
             if (z.kind == ZoneKind::Rune && z.startTick <= tick && tick < z.EndTick()) live.push_back(z);
@@ -2756,6 +2871,8 @@ namespace vortex::sim {
             const auto found = ctx.zoneOwners.find(rune.zoneId);
             if (found == ctx.zoneOwners.end() || !found->second.rune) continue;
             const ZoneOwner owner = found->second;
+            // The burst keeps the cast's charge.
+            const SpellDef def = ChargedSpell(base, owner.chargePermille);
             // A carve under its middle breaks it, and so does Heat (ice under it melts) or pitch over it.
             const uint8_t above = world.GetVoxel(owner.runeFloor + glm::ivec3(0, 1, 0));
             if (world.GetVoxel(owner.runeFloor) == 0 || IsFilm(simulation.Materials(), above)) {

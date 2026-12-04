@@ -201,6 +201,7 @@ namespace vortex::net {
             w.U16(m.mana);
             w.U8(m.spellGap);
             w.U8(m.burnTicks);
+            w.U8(o.spellCharge);
         }
         w.U8(static_cast<uint8_t>(std::min<size_t>(m.others.size(), 255)));
         for (size_t i = 0; i < std::min<size_t>(m.others.size(), 255); ++i) {
@@ -214,6 +215,7 @@ namespace vortex::net {
             w.U8(p.fight);
             w.U8(static_cast<uint8_t>(p.holdPitch));
             w.U8(p.statusBits);
+            w.U8(p.charge);
         }
         const size_t bodies = std::min<size_t>(m.bodies.size(), 255);
         w.U8(static_cast<uint8_t>(bodies));
@@ -410,6 +412,7 @@ namespace vortex::net {
             out.mana = in.U16();
             out.spellGap = in.U8();
             out.burnTicks = in.U8();
+            o.spellCharge = in.U8();
             if (in.Failed() || out.mana > Snapshot::kMaxMana) return false;
             for (const int16_t p : o.push)
                 if (p < -sim::kPushLimitCmS || p > sim::kPushLimitCmS) return false;
@@ -429,6 +432,7 @@ namespace vortex::net {
             p.fight = in.U8();
             p.holdPitch = static_cast<int8_t>(in.U8());
             p.statusBits = in.U8();
+            p.charge = in.U8();
             if (!Finite(p.position) || p.holdPitch < -64 || p.holdPitch > 64) return false;
             out.others.push_back(p);
         }

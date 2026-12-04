@@ -263,7 +263,7 @@ namespace vortex::sim {
             s.zone.place = ZonePlace::HitCylinder;
             s.zone.target = ZoneTarget::Enemies;
             s.zone.durationTicks = 45;
-            s.zone.radiusQ = Q(0.5);
+            s.zone.radiusQ = Q(0.625);   // 0.5 before the area raise of 2026-12-04
             s.zone.halfHeightQ = Q(2.0);
             s.directDamage = 45;
             s.manaCost = Mana(15.0);
@@ -277,14 +277,15 @@ namespace vortex::sim {
             s.zone.place = ZonePlace::RuneFloor;
             s.zone.target = ZoneTarget::Enemies;
             s.zone.durationTicks = 3600;
-            s.zone.radiusQ = Q(1.5);
+            // The area raise of 2026-12-04 (+25 %): the rune 1.5 -> 1.875 m, its burst 2.0 -> 2.5 m.
+            s.zone.radiusQ = Q(1.875);
             s.zone.halfHeightQ = Q(1.0);
-            s.burstRadiusQ = Q(2.0);
+            s.burstRadiusQ = Q(2.5);
             s.zone2.kind = ZoneKind::Root;
             s.zone2.place = ZonePlace::RuneFloor;
             s.zone2.target = ZoneTarget::Enemies;
             s.zone2.durationTicks = 90;
-            s.zone2.radiusQ = Q(2.0);
+            s.zone2.radiusQ = Q(2.5);
             s.zone2.halfHeightQ = Q(1.0);
             s.zone3 = s.zone2;
             s.zone3.kind = ZoneKind::Chill;
@@ -293,7 +294,7 @@ namespace vortex::sim {
             s.zone3.strength[1] = 60;
             s.zoneDamage = 30;
             s.fillMap = voxel::Map_Freeze;
-            s.fillCap = 400;
+            s.fillCap = 625;   // 400 before the area raise (the patch's area, +56 %)
             s.lifetimeTicks = 720;
             s.expiryMap = voxel::Map_Unknit;
             s.manaCost = Mana(30.0);
@@ -307,32 +308,36 @@ namespace vortex::sim {
             s.built = true;
             s.flowSeedRadius = U8(V(0.5));
             s.fallMax = U16(V(8.0));
-            s.flowRunPops = 1200;
-            s.flowLateral = U16(V(3.0));
-            s.frontCount = 240;
-            s.flowVisitCap = 12000;
-            s.fillCap = U16(static_cast<int32_t>(std::lround(1600.0 * (0.125 / vs) * (0.125 / vs) * (0.125 / vs))));
+            // The area raise of 2026-12-04: the pool +25 % (fillCap 1600 -> 2000, its front 240 -> 300), the splash
+            // 1.0 -> 1.25 m.
+            s.flowRunPops = 1500;
+            s.flowLateral = U16(V(3.75));
+            s.frontCount = 300;
+            s.flowVisitCap = 15000;
+            s.fillCap = U16(static_cast<int32_t>(std::lround(2000.0 * (0.125 / vs) * (0.125 / vs) * (0.125 / vs))));
             s.fillMap = voxel::Map_Pitch;
             s.lifetimeTicks = kPitchTicks;
             s.expiryMap = voxel::Map_Unknit;
             s.heatLifetimeTicks = kHeatTicks;
-            s.splashRadiusQ = Q(1.0);
+            s.splashRadiusQ = Q(1.25);
             s.splashDamage = 45;
             s.manaCost = Mana(25.0);
         }
         {   // Wildfire: the full Plume; pitch up its Rise and Run skin cells and its joined Front, Heat on what they touch.
             SpellDef& s = t.spells[kWildfire];
             s.built = true;
-            s.plumeSeedRadius = U8(V(0.375));
+            // The area raise of 2026-12-04: the face +25 % (seed 0.375 -> 0.5 m, spread 2.0 -> 2.5 m, the scorch's rim
+            // 0.5 -> 0.625 m).
+            s.plumeSeedRadius = U8(V(0.5));
             s.riseMax = U16(V(6.0));
-            s.plumeRunPops = 400;
-            s.plumeLateral = U16(V(2.0));
-            s.plumeVisitCap = 4000;
+            s.plumeRunPops = 500;
+            s.plumeLateral = U16(V(2.5));
+            s.plumeVisitCap = 5000;
             s.fillMap = voxel::Map_Pitch;
             s.lifetimeTicks = kPitchTicks;
             s.expiryMap = voxel::Map_Unknit;
             s.heatLifetimeTicks = kHeatTicks;
-            s.zone.radiusQ = U16(V(0.5));        // the scorch: the plume's box grown sideways (voxels) ...
+            s.zone.radiusQ = U16(V(0.625));      // the scorch: the plume's box grown sideways (voxels) ...
             s.zone.halfHeightQ = U16(V(2.0));    // ... and down (voxels)
             s.scorchDamage = 45;
             s.manaCost = Mana(30.0);
@@ -346,9 +351,10 @@ namespace vortex::sim {
             // 3 m of stone at 0.125 m (24 slices of about 12.6 voxels at 48; the owner's revision of 2026-12-01 takes the
             // regulation back), scaled with the slices of a metre.
             s.pierceBudget = Budget(14400);
-            s.heatRadiusQ = 64;     // 4 voxels round the bore's axis
+            s.heatRadiusQ = 80;     // 5 voxels round the bore's axis (4 before the area raise of 2026-12-04)
             s.heatLifetimeTicks = kHeatTicks;
-            s.directDamage = 60;
+            // 60 before 2026-12-04: a full charge (x 1.3) and its Burning stay under 100 (no spell kills from full health).
+            s.directDamage = 56;
             s.burnTicks = 180;
             s.manaCost = Mana(25.0);
         }
@@ -365,7 +371,7 @@ namespace vortex::sim {
             s.burnTicks = 180;
             s.manaCost = Mana(30.0);
             s.noProjectile = true;
-            s.drawHalfWidthQ = Q(2.0);
+            s.drawHalfWidthQ = Q(2.5);   // 2.0 before the area raise of 2026-12-04: a front 5 m wide
             s.drawHeight = U8(V(1.5));
             s.drawMinQ = Q(1.5);
             s.drawMaxQ = Q(8.0);
@@ -378,7 +384,7 @@ namespace vortex::sim {
             s.zone.durationTicks = 1;
             s.zone.strength[0] = 400;
             s.zone.strength[1] = 100;
-            s.zone.radiusQ = Q(2.0);
+            s.zone.radiusQ = Q(2.5);
         }
         {   // Updraft: a Lift over a single Plume column, everyone.
             SpellDef& s = t.spells[kUpdraft];
@@ -389,7 +395,7 @@ namespace vortex::sim {
             s.zone.target = ZoneTarget::Everyone;
             s.zone.durationTicks = 90;
             s.zone.strength[0] = 900;
-            s.zone.radiusQ = Q(1.0);
+            s.zone.radiusQ = Q(1.25);   // 1.0 before the area raise of 2026-12-04
             s.zone.rampQ = Q(0.25);
             s.zone.hoverQ = Q(0.5);
             s.manaCost = Mana(20.0);
@@ -409,7 +415,7 @@ namespace vortex::sim {
             s.zone.target = ZoneTarget::Enemies;
             s.zone.durationTicks = 60;
             s.zone.strength[1] = 30;    // the tail: a pinned player stays pinned 0.5 s after the ring
-            s.zone.radiusQ = Q(2.5);
+            s.zone.radiusQ = Q(3.125);  // 2.5 before the area raise of 2026-12-04
             s.zone.halfHeightQ = Q(1.0);
             s.zone2 = s.zone;
             s.zone2.kind = ZoneKind::Impulse;
@@ -417,7 +423,7 @@ namespace vortex::sim {
             s.zone2.strength[0] = 500;
             s.zone2.strength[1] = 200;
             s.zoneDamage = 45;
-            s.shatterRadiusQ = Q(2.0);
+            s.shatterRadiusQ = Q(2.5);
             s.shatterDepth = U8(std::max(1, V(0.5)));
             s.shatterVisitCap = 4000;
             s.maxBodies = 8;
@@ -480,7 +486,7 @@ namespace vortex::sim {
             s.zone.durationTicks = 1;
             s.zone.strength[0] = 1200;
             s.zone.strength[1] = 300;
-            s.zone.radiusQ = Q(1.0);
+            s.zone.radiusQ = Q(1.25);   // the shove; 1.0 before the area raise of 2026-12-04 (the blow stays)
             s.zone.nearQ = Q(0.5);
             s.zone.farQ = Q(3.0);
             s.zoneDamage = 45;
@@ -515,7 +521,7 @@ namespace vortex::sim {
             s.zone.durationTicks = 180;
             s.zone.strength[0] = 6;
             s.zone.strength[1] = 60;
-            s.zone.radiusQ = Q(1.0);
+            s.zone.radiusQ = Q(1.25);      // 1.0 before the area raise of 2026-12-04
             s.zone.halfHeightQ = Q(2.0);   // feet below a hit on a wall at eye height are inside
             s.directDamage = 45;
             s.manaCost = Mana(15.0);
@@ -523,24 +529,25 @@ namespace vortex::sim {
         {   // Flash Freeze: a Burst disc; water under it turns into a floe slab, dry cells into an ice film.
             SpellDef& s = t.spells[kFlashFreeze];
             s.built = true;
-            s.burstDiscRadius = U16(V(3.0));
+            // The area raise of 2026-12-04: the disc, its zones and the floe 3.0 -> 3.75 m.
+            s.burstDiscRadius = U16(V(3.75));
             s.stepMax = U8(V(0.375));
-            s.burstPops = 4000;
+            s.burstPops = 6250;
             // A disc tests about 4 cells per popped cell: the cap follows its area at the voxel size.
-            s.burstVisitCap = U16(std::min(60000, 16 * V(3.0) * V(3.0)));
-            s.burstPlane = U16(V(3.0) + 2);
+            s.burstVisitCap = U16(std::min(60000, 16 * V(3.75) * V(3.75)));
+            s.burstPlane = U16(V(3.75) + 2);
             s.burstNormalMin = static_cast<int16_t>(-V(0.5));
             s.burstNormalMax = static_cast<int16_t>(V(1.75));
             s.fillMap = voxel::Map_Freeze;
             s.lifetimeTicks = 720;
             s.expiryMap = voxel::Map_Unknit;
             s.floeLifetimeTicks = 900;
-            s.floeRadiusQ = Q(3.0);
+            s.floeRadiusQ = Q(3.75);
             s.zone.kind = ZoneKind::Root;
             s.zone.place = ZonePlace::DiscCylinder;
             s.zone.target = ZoneTarget::Enemies;
             s.zone.durationTicks = 60;
-            s.zone.radiusQ = Q(3.0);
+            s.zone.radiusQ = Q(3.75);
             s.zone.halfHeightQ = Q(1.0);
             s.zone2 = s.zone;
             s.zone2.kind = ZoneKind::Chill;
@@ -586,6 +593,37 @@ namespace vortex::sim {
         return t;
     }
 
+    uint16_t ChargePermille(const SpellTable& table, uint32_t ticks) {
+        const uint32_t lo = table.chargeMinTicks, hi = std::max<uint32_t>(table.chargeFullTicks, lo + 1u);
+        const uint32_t top = std::max<uint32_t>(table.chargeMaxPermille, 1000u);
+        if (ticks < lo) return 1000;
+        if (ticks >= hi) return static_cast<uint16_t>(top);
+        return static_cast<uint16_t>(1000u + (top - 1000u) * (ticks - lo) / (hi - lo));
+    }
+
+    float ChargeFraction(const SpellTable& table, uint32_t ticks) {
+        const uint32_t top = std::max<uint32_t>(table.chargeMaxPermille, 1000u);
+        if (top == 1000u) return 0.0f;
+        return static_cast<float>(ChargePermille(table, ticks) - 1000u) / static_cast<float>(top - 1000u);
+    }
+
+    SpellDef ChargedSpell(const SpellDef& spell, uint16_t permille) {
+        if (permille <= 1000) return spell;
+        SpellDef s = spell;
+        const auto up16 = [permille](uint16_t& v) { v = static_cast<uint16_t>(std::min<uint32_t>(uint32_t{v} * permille / 1000u, 0xFFFFu)); };
+        const auto up8 = [permille](uint8_t& v) { v = static_cast<uint8_t>(std::min<uint32_t>(uint32_t{v} * permille / 1000u, 0xFFu)); };
+        for (uint16_t* v : {&s.directDamage, &s.zoneDamage, &s.splashDamage, &s.scorchDamage}) up16(*v);
+        for (ZoneDef* z : {&s.zone, &s.zone2, &s.zone3, &s.release}) up16(z->radiusQ);
+        for (uint16_t* v : {&s.splashRadiusQ, &s.burstRadiusQ, &s.floeRadiusQ, &s.rimeRadiusQ, &s.heatRadiusQ, &s.shatterRadiusQ, &s.blowRadiusQ,
+                            &s.drawZoneRadiusQ, &s.burstDiscRadius, &s.burstHalfWidth, &s.burstPlane, &s.fillCap, &s.burstPops, &s.burstVisitCap,
+                            &s.plumeRunPops, &s.plumeLateral, &s.plumeVisitCap, &s.flowRunPops, &s.flowLateral, &s.frontCount, &s.flowVisitCap,
+                            &s.shatterVisitCap, &s.riseMax, &s.pierceMaxSlices})
+            up16(*v);
+        for (uint8_t* v : {&s.plumeSeedRadius, &s.flowSeedRadius}) up8(*v);
+        s.pierceBudget = static_cast<uint32_t>(uint64_t{s.pierceBudget} * permille / 1000u);
+        return s;
+    }
+
     uint64_t SpellTableHash(const SpellTable& table) {
         uint64_t h = voxel::HashMix64(0x5350454cull, kSpellCount);   // "SPEL"
         h = voxel::HashMix64(h, std::bit_cast<uint32_t>(table.voxelSize));
@@ -593,6 +631,7 @@ namespace vortex::sim {
         h = voxel::HashMix64(h, table.ablateRadiusQ);
         for (const FormDef& form : table.forms) h = voxel::HashMix64(h, form.speedMs);
         for (const uint32_t v : {uint32_t{table.metreQ}, uint32_t{table.manaPool}, uint32_t{table.manaPerTick}, uint32_t{table.spellGapTicks},
+                                 uint32_t{table.chargeMinTicks}, uint32_t{table.chargeFullTicks}, uint32_t{table.chargeMaxPermille},
                                  uint32_t{table.drawBaseMana}, uint32_t{table.drawManaPerMetre}, uint32_t{table.maxFlightTicks},
                                  uint32_t{table.lineSpeedMs}, table.gestureReachQ, table.gestureStepQ, table.gesturePathQ,
                                  uint32_t{table.gestureSupportQ}, table.arcSpeedFine, table.arcGravity, uint32_t{table.arcMaxTicks},
