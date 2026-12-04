@@ -326,6 +326,52 @@ TEST(PhysicsWorld, BodyBudgetRunsOutGracefully) {
     f.Step(5);
 }
 
+TEST(PhysicsWorld, OrderClassesSortTheSameWhateverTheCreationHistory) {
+    // Two worlds with different histories of created and destroyed bodies, then the same 8 classed bodies made in
+    // opposite orders: in both, the ids sort by the class.
+    auto makeClassed = [](Fixture& f, int fillers, uint32_t stride, bool reverse) {
+        std::vector<BodyId> filler;
+        for (int i = 0; i < fillers; ++i) filler.push_back(f.AddBox({static_cast<float>(i) * 2.0f, 5.0f, 0.0f}));
+        for (int i = 0; i < fillers; ++i) f.physics.DestroyBody(filler[(static_cast<uint32_t>(i) * stride) % fillers]);
+        std::array<BodyId, 8> classed{};
+        for (int n = 0; n < 8; ++n) {
+            const int c = reverse ? 7 - n : n;
+            BodyDesc desc;
+            desc.shape = f.physics.CreateBoxShape(glm::vec3(0.5f));
+            desc.motion = MotionType::Static;
+            desc.layer = Layer::Static;
+            desc.position = {static_cast<float>(c) * 2.0f, 0.0f, 10.0f};
+            desc.orderClass = static_cast<uint8_t>(c);
+            classed[c] = f.physics.CreateBody(desc);
+        }
+        return classed;
+    };
+    Fixture a;
+    Fixture b;
+    ASSERT_TRUE(a.initialized);
+    ASSERT_TRUE(b.initialized);
+    const std::array<BodyId, 8> ia = makeClassed(a, 37, 11, false);
+    const std::array<BodyId, 8> ib = makeClassed(b, 5, 3, true);
+    for (int c = 0; c < 8; ++c) {
+        ASSERT_TRUE(ia[c].IsValid());
+        ASSERT_TRUE(ib[c].IsValid());
+        EXPECT_TRUE(a.physics.IsValid(ia[c]));
+        EXPECT_EQ(a.physics.GetState(ia[c]).position.x, static_cast<float>(c) * 2.0f);
+    }
+    for (int c = 0; c + 1 < 8; ++c) {
+        EXPECT_LT(ia[c].value, ia[c + 1].value) << "class " << c;
+        EXPECT_LT(ib[c].value, ib[c + 1].value) << "class " << c;
+    }
+
+    // A destroyed classed id stays stale when its index is taken again.
+    a.physics.DestroyBody(ia[3]);
+    EXPECT_FALSE(a.physics.IsValid(ia[3]));
+    const BodyId again = a.AddBox({0.0f, 20.0f, 0.0f});
+    ASSERT_TRUE(again.IsValid());
+    EXPECT_NE(again, ia[3]);
+    EXPECT_FALSE(a.physics.IsValid(ia[3]));
+}
+
 TEST(PhysicsWorld, RaycastReturnsClosestHitWithUserDataAndNormal) {
     Fixture f;
     ASSERT_TRUE(f.initialized);

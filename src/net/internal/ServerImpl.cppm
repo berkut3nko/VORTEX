@@ -406,6 +406,8 @@ namespace vortex::net {
         bool ZoneBudgetAllows(int32_t size, uint64_t& estimate, uint64_t& used) const;
         /// Its window holds the player's box and the flood margin loaded, and the feet are inside the leash.
         bool ZoneHolds(const Zone& z, const glm::dvec3& feet, int32_t half) const;
+        /// The chunks ZoneHolds needs loaded around the feet: the reach and the flood margin, every row of the window.
+        static void MoveBox(const voxel::World& w, const glm::dvec3& feet, glm::ivec3& lo, glm::ivec3& hi);
         void StepZones();                                // the plan every 30 ticks; the moves and the ends every 10
         void PlanZonesNow();
         /// After a teleport (an admin's, a respawn): the plan at once, and the move in the same tick when the zone it is

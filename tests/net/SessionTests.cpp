@@ -2119,6 +2119,45 @@ TEST(WorldZones, ATeleportIntoALoadedZoneMovesInTheSameTick) {
     EXPECT_EQ(b.client->Hash().hash, s.server.HashOver(b.client->SyncWindow()).hash);
 }
 
+// A player that leaves for a new sim zone moves into it once the zone has loaded the box around its feet, long before
+// the rest of the zone's window: the new zone loads that box first. Without that, the World loads the box's rows under
+// the surface after every surface of the window; until the move the old zone's window may leave the player, and the
+// server holds it there while its client walks on. Noise terrain (rows under the surface) makes it a slow test.
+TEST(Region250, ALeaverMovesBeforeItsNewZoneLoadsItsWholeWindow) {
+    sim::RegionDesc region = DrillRegion();
+    region.generator = sim::RegionGenerator::Terrain;   // rows under the surface: the World loads them last
+    region.heightRange = {-16.0f, 32.0f};
+    region.playMinChunk = {-150, -150};
+    region.playMaxChunk = {150, 150};
+    net::ServerSettings settings = Settings(region);
+    settings.session.packHidden = true;
+    settings.session.serverWindowChunks = 64;
+    settings.session.zoneWindowChunks = 56;
+    Session s(settings);
+    ASSERT_TRUE(s.started);
+    net::ClientSettings cs;
+    cs.windowChunks = 16;
+    Session::Bot& a = s.AddClient(cs);
+    Session::Bot& b = s.AddClient(cs);
+    ASSERT_TRUE(s.Drain(6000));
+    const uint8_t slotA = a.client->Slot(), slotB = b.client->Slot();
+    s.server.TeleportPlayer(slotB, glm::vec3(110.0f, 13.0f, 0.0f));
+    const uint32_t before = s.server.ZoneOfSlot(slotB);
+    int ticks = 0;
+    for (; ticks < 2400 && s.server.ZoneOfSlot(slotB) == before; ++ticks) s.Tick();
+    ASSERT_NE(s.server.ZoneOfSlot(slotB), before);
+    ASSERT_NE(s.server.ZoneOfSlot(slotB), s.server.ZoneOfSlot(slotA));
+    const voxel::World& w = s.server.SimulationOf(slotB).World();
+    const uint32_t cells = static_cast<uint32_t>(w.WindowSize().x * w.WindowSize().y * w.WindowSize().z);
+    const uint32_t pending = w.Stats().pendingChunks;
+    // Measured: 128 ticks with 95 % of the cells pending; without the request 2014 ticks with 28 % pending.
+    EXPECT_LT(ticks, 600);
+    EXPECT_GT(pending, cells / 2) << "moved after " << ticks << " ticks";
+    ASSERT_TRUE(s.Drain(6000));
+    EXPECT_EQ(b.client->Hash().hash, s.server.HashOver(b.client->SyncWindow()).hash);
+    EXPECT_FALSE(s.server.Failed());
+}
+
 // [world-2b2] A client in server terrain mode that moves into a sim zone before the zone has loaded its whole window
 // still gets every chunk: the ChunkData of a cell its zone still loads waits until the cell is loaded, never dropped.
 TEST(WorldZones, ATerrainModeClientGetsEveryChunkAfterAQuickMove) {

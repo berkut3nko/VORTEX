@@ -445,8 +445,9 @@ export namespace vortex::voxel {
         uint32_t EnsureResident(const glm::ivec3& minChunk, const glm::ivec3& maxChunk);
         /// @brief Loads the chunks of the box [minChunk, maxChunk] (inclusive) that lie in the
         /// window before any other chunk except those near the focus (an edit site whose
-        /// surroundings must be complete: a blast's island search). At most 16 boxes are kept
-        /// (the oldest goes); a box is dropped once every chunk of it inside the window is loaded.
+        /// surroundings must be complete: a blast's island search; a server's pending zone move).
+        /// At most 16 boxes are kept (the oldest goes); a box already kept is not added again; a
+        /// box is dropped once every chunk of it inside the window is loaded.
         void RequestLoad(const glm::ivec3& minChunk, const glm::ivec3& maxChunk);
         WorldRayHit Raycast(const glm::dvec3& origin, const glm::vec3& direction, float maxDistance) const;
 

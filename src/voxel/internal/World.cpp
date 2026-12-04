@@ -998,6 +998,9 @@ namespace vortex::voxel {
 
     void World::RequestLoad(const glm::ivec3& minChunk, const glm::ivec3& maxChunk) {
         if (glm::any(glm::lessThan(maxChunk, minChunk))) return;
+        // A caller that asks again while the box loads (a server's pending move, every 10 ticks) keeps one entry.
+        for (const Box& box : m_Requested)
+            if (box.min == minChunk && box.max == maxChunk) return;
         constexpr size_t kMaxBoxes = 16;
         if (m_Requested.size() == kMaxBoxes) m_Requested.erase(m_Requested.begin());
         m_Requested.push_back({minChunk, maxChunk});

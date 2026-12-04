@@ -37,6 +37,21 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   frame with a fixed camera; 4 MiB image (1024 m). With `--neck-blast --after-fill` the frame max reached 0.8-2.6 ms,
   nearly all of it the dirty scan (`scan max`), which is an estimate of a few microseconds: we think these are
   scheduler hitches on a loaded PC, not proven.
+- **G27's prediction errors: fixed, not reviewed** (2026-12-04; [design/open-world.md](design/open-world.md) "Transfer",
+  [notes/physics.md](notes/physics.md) "Ids"). Two causes. A leaver's new sim zone loaded its box's lowest rows last
+  (every surface first), so the move came after 455-605 ticks; the old zone's window left the leaver meanwhile and the
+  server held it while its client walked on (123-175 corrections in a run, max error up to 0.52 m). The server now asks
+  the new zone to load that box first (`World::RequestLoad`): moves after 5-75 ticks. And a character sorts its contacts
+  by body id, which came from each side's creation history: at a chunk border one side stepped up 0.28 m from equal
+  states. Terrain chunk bodies now take ids that sort by the parity of their coordinates (`BodyDesc::orderClass`).
+  `PhysicsWorld.OrderClassesSortTheSameWhateverTheCreationHistory`,
+  `Region250.ALeaverMovesBeforeItsNewZoneLoadsItsWholeWindow`. Measured (this PC, 9 G27 runs): the largest error of a run
+  0.16-0.28 m (before: 0.29-0.52 m in 9 runs), at most 1.54 corrections a minute, 0 snaps, no correction of a held
+  player. In 1 of the 9 runs (7 of the 9 before) the east walker gave up its far point at about 420 m (the pilot's stuck rule) and turned
+  back, so the run has no lone zone window with x >= 220. No protocol or rule change.
+  Still open: a replay's first step after a restore can differ from the server's step (the ground state that
+  `RefreshContacts` gives is not the one the last move left); a fix changes `StepPlayer` and bumps
+  `sim::kPlayerRuleRevision`.
 - **Film mode: built, not reviewed** (2026-12-03; the game's README "Controls", docs/owner-checks.md check 41). For the
   pre-demo clips: F10 hides every HUD item but the damage edge, and the drawn camera is smoothed by a critically damped
   spring that never passes its target (`fx::FilmCamera`, one strength `fx::kFilmSmoothSeconds`); aims, casts and the
@@ -711,7 +726,7 @@ never been measured.
 
 ## State
 
-Tests: **1426** in ctest: 1418 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1428** in ctest: 1420 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

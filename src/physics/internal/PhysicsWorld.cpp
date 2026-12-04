@@ -444,6 +444,28 @@ namespace vortex::physics {
         uint32_t reportedUpdateErrors = 0;
         bool warnedBodyLimit = false;
 
+        /// BodyDesc::orderClass: Jolt picks the index (its free list, as for any body) and the sequence number it
+        /// would give; the id then carries the class in the top 3 bits of the sequence number, which Jolt's
+        /// BodyID comparison reads before the index. The low 5 bits keep Jolt's count, so a stale id of the
+        /// index still differs from the new one. Null when no index is free.
+        static JPH::Body* CreateOrderedBody(JPH::BodyInterface& bodies, const JPH::BodyCreationSettings& settings, uint8_t orderClass) {
+            JPH::Body* body = bodies.CreateBodyWithoutID(settings);
+            if (!body) return nullptr;
+            if (!bodies.AssignBodyID(body)) {
+                bodies.DestroyBodyWithoutID(body);
+                return nullptr;
+            }
+            const JPH::BodyID picked = body->GetID();
+            // The index goes back to the head of Jolt's free list, where the custom id takes it again at once.
+            bodies.UnassignBodyID(picked);
+            const uint8_t sequence = static_cast<uint8_t>((orderClass << 5) | (picked.GetSequenceNumber() & 31u));
+            if (!bodies.AssignBodyID(body, JPH::BodyID(picked.GetIndex(), sequence))) {
+                bodies.DestroyBodyWithoutID(body);
+                return nullptr;
+            }
+            return body;
+        }
+
         /// The Jolt id behind an engine id, if that body still exists.
         std::optional<JPH::BodyID> Find(BodyId body) const {
             if (!sim || !body.IsValid()) return std::nullopt;
@@ -736,7 +758,7 @@ namespace vortex::physics {
         }
 
         JPH::BodyInterface& bodies = sim->system.GetBodyInterface();
-        JPH::Body* body = bodies.CreateBody(settings);
+        JPH::Body* body = desc.orderClass < 8 ? m_Impl->CreateOrderedBody(bodies, settings, desc.orderClass) : bodies.CreateBody(settings);
         if (!body) {
             if (!m_Impl->warnedBodyLimit) {
                 Log::Warn("PhysicsWorld::CreateBody: out of bodies ({} in use); raise PhysicsConfig::maxBodies",

@@ -525,6 +525,13 @@ namespace vortex::physics {
             if (pruneUnseen) std::erase_if(modifiedUnseen, [this](const glm::ivec3& c) { return !frozenChunks.contains(c); });
         }
 
+        /// BodyDesc::orderClass: the parity of each coordinate. Any two chunks a character can touch at once are
+        /// neighbours across a face, an edge or a corner, so their classes differ and their contacts keep one order
+        /// on the server and on every client.
+        static uint8_t OrderClass(const glm::ivec3& coord) {
+            return static_cast<uint8_t>((coord.x & 1) | ((coord.y & 1) << 1) | ((coord.z & 1) << 2));
+        }
+
         void RemoveBody(Entry& entry) {
             if (!entry.body.IsValid()) return;
             physics.DestroyBody(entry.body);
@@ -545,6 +552,7 @@ namespace vortex::physics {
                 desc.position = ChunkBounds(coord).min;
                 desc.motion = MotionType::Static;
                 desc.layer = Layer::Static;
+                desc.orderClass = OrderClass(coord);
                 entry.body = physics.CreateBody(desc);
                 if (entry.body.IsValid()) {
                     ++colliderCount;

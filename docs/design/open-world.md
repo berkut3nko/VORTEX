@@ -167,7 +167,12 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
   the leash held the leavers for 10 s; G26 measured 608 leashed ticks and 0.70 m of error.) A new zone loads in the background (edit store, else
   the generator) while its players go on in their old zones.
 - **Transfer** (between ticks, never inside a cast): a player moves into the group's zone once that zone has its reach
-  and the flood margin loaded (5 chunks round the feet) and its feet are inside the leash; the rest of its box loads
+  and the flood margin loaded (5 chunks round the feet, every row) and its feet are inside the leash. While it waits,
+  the server asks the new zone to load that box first (`World::RequestLoad`): in the World's own order (every surface,
+  then the caves) the box's lowest rows came last, the move came after 455-605 ticks, the old zone's window left the
+  leaver meanwhile and the server held it while its client walked on (G27: 123-175 corrections of a held player in one run, max error up to
+  0.52 m). With the request the move comes after 5-75 ticks
+  (`Region250.ALeaverMovesBeforeItsNewZoneLoadsItsWholeWindow`). The rest of its box loads
   after the move (a hash check skips a chunk the zone has not loaded; `ChunkData` of a changed chunk comes from the
   edit store meanwhile, and the `ChunkData` of any other cell the zone still loads waits for it, never dropped: a
   terrain-mode client gets every chunk, `WorldZones.ATerrainModeClientGetsEveryChunkAfterAQuickMove`). A held body is let
