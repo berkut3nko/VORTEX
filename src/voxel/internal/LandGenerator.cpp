@@ -23,6 +23,7 @@ namespace vortex::voxel {
     namespace {
         constexpr int kTileSize = kChunkSize + 2;          // one voxel of border for slopes
         constexpr float kMaxTreeHeight = 13.0f;            // metres above ground a tree can reach (a tall spruce or birch)
+        constexpr float kBranchHeadroom = 2.3f;            // metres a spruce branch keeps over the ground under it (a player is 1.8 m)
         constexpr float kDarkStoneDepth = 12.0f;
         constexpr float kMaxDetail = 1.6f;                 // the largest detail amplitude (mountains)
         constexpr float kShoreMetres = 1.25f;              // sand this far from the water's edge
@@ -941,7 +942,10 @@ namespace vortex::voxel {
                                 const glm::vec3 tip = glm::vec3(knee.x, vy + H * m_Inv, knee.z);
                                 segment(foot - up * (0.4f * m_Inv), knee, 1.3f * R * m_Inv, R * m_Inv, mat.wood);
                                 segment(knee, tip, R * m_Inv, 0.05f * m_Inv, mat.wood);
-                                float y = 2.4f;
+                                // The lowest whorl starts kBranchHeadroom over the highest ground at the trunk (on a slope
+                                // its uphill side), and no lower than 2.4 m over the foot.
+                                const float groundTop = std::max(std::max(gc, ge), std::max(std::max(gw, gs), gn));
+                                float y = std::max(2.4f, groundTop + kBranchHeadroom - footM);
                                 int whorl = 0;
                                 while (y < H - 0.6f) {
                                     const uint32_t hw = Hash32(h + 300u + uint32_t(whorl));
@@ -954,7 +958,16 @@ namespace vortex::voxel {
                                         glm::vec2 u = az;
                                         const glm::vec3 from = knee + (tip - knee) * ((y - 1.2f) / std::max(0.1f, H - 1.2f));
                                         for (int b = 0; b < n; ++b) {
-                                            const glm::vec3 end = from + glm::vec3(u.x, -0.3f, u.y) * L + jitter(hw + 10u + uint32_t(b), 0.1f * L);
+                                            glm::vec3 end = from + glm::vec3(u.x, -0.3f, u.y) * L + jitter(hw + 10u + uint32_t(b), 0.1f * L);
+                                            // Headroom: the branch stays kBranchHeadroom over the ground at a quarter, half,
+                                            // three quarters and its tip (lifting the tip), so the low whorls of a stand are
+                                            // no fence at a player's chest.
+                                            for (int k = 1; k <= 4; ++k) {
+                                                const float f = 0.25f * float(k);
+                                                const glm::vec3 p = from + (end - from) * f;
+                                                const float clear = (m_Sampler.Height(p.x * vs, p.z * vs) + kBranchHeadroom) * m_Inv;
+                                                end.y = std::max(end.y, from.y + (clear - from.y) / f);
+                                            }
                                             segment(from, end, 0.06f * m_Inv, 0.03f * m_Inv, mat.wood);
                                             for (int k = 1; k <= 3; ++k) {
                                                 const float f = 0.3f * float(k);

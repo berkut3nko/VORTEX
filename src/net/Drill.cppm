@@ -163,6 +163,8 @@ export namespace vortex::net {
         bool TurnCastsDone() const { return m_TurnCastsLeft == 0 && m_Waypoint > 0; }
         uint32_t WaypointsReached() const { return m_Reached; }
         uint32_t WaypointsGivenUp() const { return m_GivenUp; }
+        /// @brief The waypoints of one lap (walk-across 3, walk-out 2).
+        size_t WaypointCount() const { return m_Settings.waypoints.size(); }
         /// @brief Where the feet were (x / z) when a waypoint was given up: the first kMaxGiveUps.
         const std::vector<glm::vec2>& GiveUps() const { return m_GiveUps; }
         static constexpr size_t kMaxGiveUps = 16;
