@@ -105,6 +105,9 @@ export namespace vortex::fx {
 
     /// @brief Most particles one dispersion burst makes (fx-budget.md "Combat feel").
     inline constexpr uint32_t kMaxDispersionParticles = 28;
+    /// @brief The largest DispersionDesc::scale (a full charge on a body) and the particles a burst makes at it.
+    inline constexpr float kMaxDispersionScale = 1.5f;
+    inline constexpr uint32_t kMaxScaledDispersionParticles = 42;
 
     struct DispersionDesc {
         glm::dvec3 position{0.0};            ///< the hit point, metres
@@ -112,10 +115,12 @@ export namespace vortex::fx {
         glm::vec3 colour{1.0f};              ///< the element's linear colour
         DispersionStyle style = DispersionStyle::Pressure;
         float strength = 1.0f;               ///< 0.25..1: the share of kMaxDispersionParticles
+        float scale = 1.0f;                  ///< 1..kMaxDispersionScale: more, faster and larger particles (a charged cast, a hit on a body)
     };
 
     /**
-     * @brief The particles of one burst into `out` (cleared first): at most kMaxDispersionParticles, every velocity on
+     * @brief The particles of one burst into `out` (cleared first): at most kMaxDispersionParticles times the scale
+     * (kMaxScaledDispersionParticles at most), every velocity on
      * the normal's side (the Pressure ring along the surface). Deterministic for a seed; no allocation once `out` has grown.
      */
     void MakeDispersion(const DispersionDesc& desc, uint32_t seed, std::vector<ParticleDesc>& out);

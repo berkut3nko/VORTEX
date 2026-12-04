@@ -191,6 +191,25 @@ its six rays (`SpellLights:` line). GPU composite, `--spell-demo firestorm-sweep
 58 of 108 frames, three A / B runs against `--no-spell-lights`: median 0.26 ms both ways, no difference the timer
 shows. The UHD 620 is not measured. `--night` shows the lights in a screenshot.
 
+### Casting looks
+
+The charge rune, the release burst, the launch flash, the splash on a body and the flames on a burning player
+(magic.md "Presentation", "Casting looks"; `vortex.fx:cast`, tests `ChargeLook.*`, `ChargeRune.*`, `BodyFlames.*`,
+`Dispersion.ScaleAddsFasterLargerParticlesUpToItsCap`). Presentation only: none of it decides a cast, an op or a hash.
+
+Caps (all hard): a rune makes at most `fx::kMaxRuneParticles` (56) particles a frame, each made again every frame with
+a life of one and a half frames, so a rune holds at most about 56 alive; its release burst at most
+`fx::kMaxRuneBurstParticles` (40); a dispersion at most `fx::kMaxScaledDispersionParticles` (42) at the largest scale;
+a burning body 87 particles a second (`fx::BodyFlames`: 70 flames, 12 embers, 5 smoke), at most 8 a frame, and one
+fire light candidate at its waist that competes with the spell lights for the `fx::kMaxSpellLights` (4) nearest. Ten
+charging players add at most 560 spawns a frame, under the 1 500 of "FxDirector and its caps".
+
+Measured (dev build, headless, the new PC, not the UHD 620, 2026-12-04, while other builds loaded the PC): `--charge-demo`
+with two runes (the caster's and the first-person one) and one burning body: a rune 39-48 particles a frame, 3.6-9.8 us
+a frame to make and emit it at most; the flames 4.5-7.6 us a frame at most; GPU particles median 0.01 ms over the last
+120 frames of three runs that end while Frost charges. The composite with the body's light is not split out (0.64-0.65
+ms under load). The UHD 620 is not measured.
+
 ### Combat feel
 
 How damage feels on the screen (`vortex.fx:feel`, GPU-free, tests `DamageVignette.*`, `HitMarker.*`, `Dispersion.*`;

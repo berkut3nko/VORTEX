@@ -37,6 +37,17 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
   frame with a fixed camera; 4 MiB image (1024 m). With `--neck-blast --after-fill` the frame max reached 0.8-2.6 ms,
   nearly all of it the dirty scan (`scan max`), which is an estimate of a few microseconds: we think these are
   scheduler hitches on a loaded PC, not proven.
+- **Casting looks: built, not reviewed** (2026-12-04; [design/magic.md](design/magic.md) "Presentation",
+  [design/fx-budget.md](design/fx-budget.md) "Casting looks", the game's docs/owner-checks.md check 44). While RMB is
+  held on a bar spell that takes no drawn shape, a charge rune draws itself stroke by stroke in the element's colour
+  (first person low right of the crosshair, third person and other players before the chest), grows, pulses when full
+  at 2 s and bursts at the release (`vortex.fx:cast`); the figure raises its hands; the mouse turns at half speed.
+  Every cast flashes at the hand, trails are thicker, a flight that ends at a player or a goblin splashes back from it
+  (Metal through it), impacts scale with the charge; burning players show flames, embers, smoke and a small light.
+  Presentation only: no wire, rule or hash change. The rules' charge (fire at the release, the charging bit, the
+  charge in `CastFx`) is the magic rules work's: until it lands, other players show no rune and a bar spell still fires
+  at the press (`RemoteCharging`, `CastFxCharge` in the game's src/SpellCasting.h connect it). `--charge-demo` shows
+  it headless. Measured on this PC (not the UHD 620): a rune 4-10 us a frame, GPU particles 0.01 ms.
 - **G27's prediction errors: fixed, not reviewed** (2026-12-04; [design/open-world.md](design/open-world.md) "Transfer",
   [notes/physics.md](notes/physics.md) "Ids"). Two causes. A leaver's new sim zone loaded its box's lowest rows last
   (every surface first), so the move came after 455-605 ticks; the old zone's window left the leaver meanwhile and the
@@ -726,7 +737,7 @@ never been measured.
 
 ## State
 
-Tests: **1428** in ctest: 1420 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1435** in ctest: 1427 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

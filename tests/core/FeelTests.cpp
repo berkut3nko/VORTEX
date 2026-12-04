@@ -168,3 +168,19 @@ TEST(Dispersion, AFullPoolTakesOnlyWhatFits) {
     EXPECT_EQ(vortex::fx::EmitDispersion(particles, d, 1u), 10u);
     EXPECT_EQ(particles.AliveCount(), 10u);
 }
+
+TEST(Dispersion, ScaleAddsFasterLargerParticlesUpToItsCap) {
+    std::vector<ParticleDesc> plain, scaled, over;
+    DispersionDesc d;
+    d.style = DispersionStyle::Thermal;
+    MakeDispersion(d, 9u, plain);
+    d.scale = vortex::fx::kMaxDispersionScale;
+    MakeDispersion(d, 9u, scaled);
+    EXPECT_EQ(scaled.size(), vortex::fx::kMaxScaledDispersionParticles);
+    EXPECT_GT(scaled.size(), plain.size());
+    EXPECT_GT(scaled.front().sizeStart, plain.front().sizeStart);
+    EXPECT_GT(glm::length(scaled.front().velocity), glm::length(plain.front().velocity));
+    d.scale = 4.0f;   // clamped
+    MakeDispersion(d, 9u, over);
+    EXPECT_EQ(over.size(), vortex::fx::kMaxScaledDispersionParticles);
+}

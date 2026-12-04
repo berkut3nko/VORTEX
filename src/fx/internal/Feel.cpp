@@ -143,7 +143,8 @@ namespace vortex::fx {
         glm::vec3 u, v;
         Basis(n, u, v);
         const float strength = std::clamp(desc.strength, 0.25f, 1.0f);
-        const auto count = static_cast<uint32_t>(std::lround(static_cast<float>(kMaxDispersionParticles) * strength));
+        const float scale = std::clamp(desc.scale, 1.0f, kMaxDispersionScale);
+        const auto count = static_cast<uint32_t>(std::lround(static_cast<float>(kMaxDispersionParticles) * strength * scale));
         uint32_t state = Mix(seed ^ 0x5bd1e995u);
         // Off the surface by 5 cm, so a particle that collides does not start inside the voxel it hit.
         const glm::dvec3 origin = desc.position + glm::dvec3(n * 0.05f);
@@ -211,6 +212,9 @@ namespace vortex::fx {
                     break;
                 }
             }
+            p.velocity *= scale;
+            p.sizeStart *= scale;
+            p.sizeEnd *= scale;
             out.push_back(p);
         }
     }
