@@ -219,6 +219,12 @@ export namespace vortex::sim {
         uint16_t manaPool = 6000;
         uint16_t manaPerTick = 15;
         uint16_t spellGapTicks = 12;
+        // The charge (magic.md "Charged casts", the owner's revision of 2026-12-04): a Spell edge after the Charge button
+        // was held under chargeMinTicks (the gesture classifier's tap) is a tap; from there the effect grows linearly to
+        // chargeMaxPermille / 1000 at chargeFullTicks held, and stays there. The mana cost does not change.
+        uint16_t chargeMinTicks = 12;
+        uint16_t chargeFullTicks = 120;
+        uint16_t chargeMaxPermille = 1300;
         uint16_t drawBaseMana = 600;       ///< a drawn shape: this plus drawManaPerMetre per metre of its length
         uint16_t drawManaPerMetre = 300;
         // Projectiles.
@@ -252,6 +258,21 @@ export namespace vortex::sim {
      * session hold the same integers. Built: all sixteen spells of the matrix (Thermal without fire spread).
      */
     SpellTable BuildSpellTable(float voxelSize);
+    /**
+     * @brief The scale of a cast whose Charge button was held `ticks` before its Spell edge: 1000 under chargeMinTicks,
+     * then linear to chargeMaxPermille at chargeFullTicks, and that after it. Integers only.
+     */
+    uint16_t ChargePermille(const SpellTable& table, uint32_t ticks);
+    /// @brief The charge as the clients draw it: 0 for a tap, 1 at full charge (presentation only).
+    float ChargeFraction(const SpellTable& table, uint32_t ticks);
+    /**
+     * @brief `spell` scaled by `permille` (1000: unchanged; integer, rounded down, never below the base): its damage
+     * (direct, zone, splash, scorch), its areas (every zone's and the splash's, scorch's, burst's, floe's, rime's,
+     * heat's, shatter's, blow's and drawn zone's radius, the Burst disc, half width and plane, the seed discs) and its
+     * footprints and budgets (the bore's budget and slices, the fill cap, the operators' pops, fronts, lateral reach and
+     * visit caps, the rise). Durations, strengths, lifetimes, the bore's radius and the mana cost stay.
+     */
+    SpellDef ChargedSpell(const SpellDef& spell, uint16_t permille);
     /// @brief The bore cost of every id of the default world palette (SpellTable::boreCost).
     std::array<uint16_t, 256> BoreCostTable();
     /// @brief A hash of every field of the table.

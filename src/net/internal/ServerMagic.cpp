@@ -88,7 +88,7 @@ namespace vortex::net {
         return sim::ManaAt(spellTable, c, tick) >= sim::SpellManaCost(spellTable, input.spell, sim::SpellGesture{});
     }
 
-    void Server::Impl::CaptureSpell(Peer& p, const sim::PlayerInput& input, const sim::PlayerState& at) {
+    void Server::Impl::CaptureSpell(Peer& p, const sim::PlayerInput& input, const sim::PlayerState& at, uint8_t chargeTicks) {
         Player& pl = *p.player;
         if (input.spell < 16) pl.spellElement = static_cast<uint8_t>(sim::ElementOf(input.spell));
         const auto reject = [&](CastRejection why) {
@@ -118,6 +118,7 @@ namespace vortex::net {
             pl.gestures.erase(g);
         }
         q.spell = true;
+        q.chargeTicks = chargeTicks;
         q.team = cast.team;
         q.request.player = cast.player;
         q.request.inputTick = input.tick;
@@ -136,7 +137,9 @@ namespace vortex::net {
         // A spell takes no cast cooldown: the capture judges the gap at the input's tick.
         const bool allowed = SpellAllowed(p, in, in.tick);
         const sim::PlayerState* at = pl.StateAt(in.tick);
-        CaptureSpell(p, in, at != nullptr ? *at : pl.state);
+        // The charge: the Charge ticks counted up to the tick before the Spell edge's (the repeats of its held input).
+        const sim::PlayerState* before = in.tick > 0 ? pl.StateAt(in.tick - 1) : nullptr;
+        CaptureSpell(p, in, at != nullptr ? *at : pl.state, before != nullptr ? before->spellCharge : pl.state.spellCharge);
         // Its client moved from the input's tick on: the move starts now, less the ticks it has run there.
         if (allowed && sim::StartSpellMove(pl.state, in.spell, sim::LookDirection(in.yaw, in.pitch))) {
             const uint32_t ran = now - in.tick;
@@ -149,9 +152,27 @@ namespace vortex::net {
         for (const auto& [id, p] : PlayersBySlot()) {
             const sim::FighterState& f = fighters[p->slot];
             if (!f.spawned || f.dead) continue;
-            targets.push_back({static_cast<uint8_t>(p->slot + 1), f.team, p->player->state.position});
+            targets.push_back({static_cast<uint8_t>(p->slot + 1), f.team, p->player->state.position, SpellParty(p->slot)});
         }
         return targets;
+    }
+
+    uint8_t Server::Impl::SpellParty(uint8_t slot) const {
+        const sim::Party* party = parties.PartyOf(slot);
+        return party != nullptr && party->Leader() != sim::kNoSlot ? static_cast<uint8_t>(party->Leader() + 1) : uint8_t{0};
+    }
+
+    std::vector<sim::SpellStopper> Server::Impl::SpellStoppers() const {
+        std::vector<sim::SpellStopper> out;
+        if (!goblinsOn) return out;
+        for (const sim::Goblin& g : goblins.goblins)
+            if (g.state != sim::GoblinState::Dead) out.push_back({g.id, g.feet, goblinRules.radius, goblinRules.height});
+        return out;
+    }
+
+    uint8_t Server::Impl::RemoteChargeOf(const Player& pl) {
+        if ((pl.state.status & sim::PlayerStatus_Charging) == 0) return 0;
+        return std::max<uint8_t>(pl.state.spellCharge, 1);
     }
 
     uint32_t Server::Impl::EmitGroup(const sim::BlastResult& r) {
@@ -208,6 +229,11 @@ namespace vortex::net {
             cc.walls.max.z = std::min(region.playMaxChunk.y * voxel::kChunkSize, hi.z);
         }
         const std::vector<sim::SpellTarget> targets = SpellTargets();
+        // The charge, the caster's party (a friend never stops a spell) and the goblins (they stop one as an enemy does).
+        cast.chargePermille = sim::ChargePermille(spellTable, q.chargeTicks);
+        if (q.player != 0) cast.party = SpellParty(static_cast<uint8_t>(q.player - 1));
+        const std::vector<sim::SpellStopper> stoppers = SpellStoppers();
+        cast.stoppers = stoppers;
         const sim::CastSpellResult r = sim::CastSpell(*zone->simulation, spellTable, cast, zone->castContext, targets);
         const uint64_t work = sim::CastWorkOf(r).Total();
         castCredit -= static_cast<int64_t>(work);
@@ -224,7 +250,7 @@ namespace vortex::net {
         const uint64_t bytesBefore = stats.eventBytes;
         const double vs = static_cast<double>(zone->simulation->World().VoxelSize());
         // Decision 7: CastFx, the operations applied now, the zone starts, the cancels, then the damage.
-        Emit(CastFx{q.player, cast.spell, ToQ(cast.eye, vs), r.hitQ, r.face, r.runTick, r.flightTicks, r.drawnPointsQ});
+        Emit(CastFx{q.player, cast.spell, ToQ(cast.eye, vs), r.hitQ, r.face, r.runTick, r.flightTicks, q.chargeTicks, r.drawnPointsQ});
         for (const sim::BlastResult& group : r.groups) stats.spellOps += EmitGroup(group);
         for (const sim::Zone& zone : r.zonesStarted) {
             if (failed) break;
@@ -237,7 +263,8 @@ namespace vortex::net {
             ++stats.zonesCancelled;
         }
         if (!failed)
-            for (const sim::SpellDamage& d : r.damage) DealDamage({d.player, d.source, static_cast<int16_t>(d.amount), d.cause});
+            for (const sim::SpellDamage& d : r.damage)
+                DealDamage({d.player, d.source, static_cast<int16_t>(d.amount), d.cause, d.goblin});   // a bore's goblins carry `goblin`
         if (!failed) GoblinSpell(r.hitQ, q.request.player);   // [chr-3] the goblins round its hit point
         stats.spellBytes += stats.eventBytes - bytesBefore;
         const uint32_t delay = Tick() - q.queuedTick;

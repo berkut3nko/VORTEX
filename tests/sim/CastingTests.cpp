@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <set>
+#include <span>
 #include <tuple>
 #include <vector>
 
@@ -431,4 +432,153 @@ TEST(Projectile, EffectsLandOnArrival) {
     // Punch and Dash fly nothing.
     const sim::CastSpellResult punch = yard.Cast(sim::kPunch, 1, eye2, eye2 + glm::dvec3(0.0, 0.0, 1.0));
     EXPECT_EQ(punch.flightTicks, 0);
+}
+
+// --- enemies stop spells (magic.md "Enemies stop spells") ----------------------------------------------------------
+
+namespace {
+    /// A cast of player 1 (team 1) with `targets` and `stoppers`; `party` is the caster's party.
+    sim::CastSpellResult CastAmong(CastYard& yard, sim::SpellId spell, const glm::dvec3& eye, const glm::dvec3& target,
+                                   std::span<const sim::SpellTarget> targets, std::span<const sim::SpellStopper> stoppers = {},
+                                   uint8_t party = 0) {
+        sim::SpellCast c;
+        c.player = 1;
+        c.team = 1;
+        c.party = party;
+        c.spell = spell;
+        c.eye = eye;
+        c.dir = glm::vec3(glm::normalize(target - eye));
+        c.stoppers = stoppers;
+        return sim::CastSpell(yard.simulation, yard.table, c, yard.ctx, targets);
+    }
+
+    double HitX(const sim::CastSpellResult& r) { return static_cast<double>(r.hitQ.x) / 128.0; }
+
+    /// A stone wall 1 m thick from x = 12 m, 3 m high.
+    void BuildWall(CastYard& yard) {
+        for (int y = kG; y < kG + 24; ++y)
+            for (int z = -16; z < 16; ++z)
+                for (int x = 96; x < 104; ++x) yard.World().SetVoxel({x, y, z}, yard.Ids().stone);
+    }
+}
+
+// A Burst projectile stops at the first enemy on its line; a team mate or a party member never stops it.
+TEST(EnemyStop, ABurstStopsAtTheFirstEnemyAndPassesFriends) {
+    const glm::dvec3 eye(-10.0, kGround + 1.6, 0.0625);
+    const glm::dvec3 aim(10.0, kGround, 0.0625);
+    {
+        CastYard yard;
+        ASSERT_TRUE(yard.initialized);
+        const sim::CastSpellResult free = CastAmong(yard, sim::kFlashFreeze, eye, aim, {});
+        ASSERT_EQ(free.refusal, sim::SpellRefusal::None);
+        EXPECT_GT(HitX(free), 9.0) << "no enemy: the ground at the aim";
+        EXPECT_EQ(free.stats.stoppedPlayer, 0);
+    }
+    {
+        CastYard yard;
+        ASSERT_TRUE(yard.initialized);
+        const sim::SpellTarget targets[] = {{3, 2, glm::vec3(4.0f, kGround, 0.0625f)}, {2, 2, glm::vec3(0.0f, kGround, 0.0625f)}};
+        const sim::CastSpellResult r = CastAmong(yard, sim::kFlashFreeze, eye, aim, targets);
+        ASSERT_EQ(r.refusal, sim::SpellRefusal::None);
+        EXPECT_EQ(r.stats.stoppedPlayer, 2) << "the nearer enemy";
+        EXPECT_LT(HitX(r), 0.5);
+        EXPECT_GT(HitX(r), -1.0);
+        EXPECT_GE(r.hitQ.y, kTopQ) << "the stop point is on the ground under the hit";
+    }
+    {
+        CastYard yard;
+        ASSERT_TRUE(yard.initialized);
+        const sim::SpellTarget mate[] = {{2, 1, glm::vec3(0.0f, kGround, 0.0625f)}};
+        const sim::CastSpellResult r = CastAmong(yard, sim::kFlashFreeze, eye, aim, mate);
+        EXPECT_EQ(r.stats.stoppedPlayer, 0) << "a team mate";
+        EXPECT_GT(HitX(r), 9.0);
+    }
+    {
+        CastYard yard;
+        ASSERT_TRUE(yard.initialized);
+        const sim::SpellTarget member[] = {{2, 2, glm::vec3(0.0f, kGround, 0.0625f), 1}};
+        const sim::CastSpellResult r = CastAmong(yard, sim::kFlashFreeze, eye, aim, member, {}, 1);
+        EXPECT_EQ(r.stats.stoppedPlayer, 0) << "a party member of another team";
+        EXPECT_GT(HitX(r), 9.0);
+    }
+    {
+        CastYard yard;
+        ASSERT_TRUE(yard.initialized);
+        const sim::SpellStopper goblin[] = {{7, glm::vec3(0.0f, kGround, 0.0625f)}};
+        const sim::CastSpellResult r = CastAmong(yard, sim::kFlashFreeze, eye, aim, {}, goblin);
+        EXPECT_EQ(r.stats.stoppedGoblin, 7) << "a goblin stops it as an enemy does";
+        EXPECT_LT(HitX(r), 0.5);
+    }
+}
+
+// A Plume projectile (Wildfire) stops at an enemy in front of the wall it was aimed at.
+TEST(EnemyStop, APlumeStopsAtAnEnemyBeforeTheWall) {
+    CastYard yard;
+    ASSERT_TRUE(yard.initialized);
+    BuildWall(yard);
+    const glm::dvec3 eye(0.0625, kGround + 1.6, 0.0625);
+    const sim::SpellTarget enemy[] = {{2, 2, glm::vec3(6.0f, kGround, 0.0625f)}};
+    const sim::CastSpellResult r = CastAmong(yard, sim::kWildfire, eye, eye + glm::dvec3(1.0, 0.0, 0.0), enemy);
+    ASSERT_EQ(r.refusal, sim::SpellRefusal::None);
+    EXPECT_EQ(r.stats.stoppedPlayer, 2);
+    EXPECT_LT(HitX(r), 6.5);
+}
+
+// A Flow arc (Pitchfall) stops at an enemy standing where it would land.
+TEST(EnemyStop, AFlowArcStopsAtAnEnemyOnItsPath) {
+    const glm::dvec3 eye(0.0625, kGround + 1.6, 0.0625);
+    const glm::dvec3 aim(8.0, kGround, 0.0625);
+    double landed = 0.0;
+    {
+        CastYard yard;
+        ASSERT_TRUE(yard.initialized);
+        const sim::CastSpellResult free = CastAmong(yard, sim::kPitchfall, eye, aim, {});
+        ASSERT_EQ(free.refusal, sim::SpellRefusal::None);
+        landed = HitX(free);
+        ASSERT_GT(landed, 2.0);
+    }
+    CastYard yard;
+    ASSERT_TRUE(yard.initialized);
+    const sim::SpellTarget enemy[] = {{2, 2, glm::vec3(static_cast<float>(landed - 0.5), kGround, 0.0625f)}};
+    const sim::CastSpellResult r = CastAmong(yard, sim::kPitchfall, eye, aim, enemy);
+    ASSERT_EQ(r.refusal, sim::SpellRefusal::None);
+    EXPECT_EQ(r.stats.stoppedPlayer, 2);
+    EXPECT_LT(HitX(r), landed);
+}
+
+// A Pierce bore (Meltdown Beam) passes through every enemy on its line, hits each once, and still bores the wall.
+TEST(EnemyStop, APierceHitsEveryEnemyOnItsLineOnce) {
+    CastYard yard;
+    ASSERT_TRUE(yard.initialized);
+    BuildWall(yard);
+    const glm::dvec3 eye(0.0625, kGround + 0.9, 0.0625);   // under a goblin's 1.1 m
+    const sim::SpellTarget targets[] = {{2, 2, glm::vec3(4.0f, kGround, 0.0625f)},
+                                        {3, 2, glm::vec3(8.0f, kGround, 0.0625f)},
+                                        {4, 1, glm::vec3(6.0f, kGround, 0.0625f)}};   // a team mate
+    const sim::SpellStopper goblin[] = {{5, glm::vec3(10.0f, kGround, 0.0625f)}};
+    const sim::CastSpellResult r = CastAmong(yard, sim::kMeltdownBeam, eye, eye + glm::dvec3(1.0, 0.0, 0.0), targets, goblin);
+    ASSERT_EQ(r.refusal, sim::SpellRefusal::None);
+    EXPECT_EQ(r.stats.pierced, 3u) << "two enemies and the goblin";
+    EXPECT_EQ(r.stats.stoppedPlayer, 0) << "a Pierce is not stopped";
+    // The players' hits land with the bore at the flight's end; the goblins' go at once through the goblin path.
+    std::vector<sim::SpellDamage> damage = r.damage;
+    const uint32_t last = yard.simulation.Tick() + r.flightTicks + 2;
+    while (yard.simulation.Tick() < last) {
+        yard.simulation.StepPhysics();
+        const sim::ScheduledResult s = sim::RunScheduled(yard.simulation, yard.table, yard.ctx, yard.simulation.Tick(), targets);
+        damage.insert(damage.end(), s.damage.begin(), s.damage.end());
+    }
+    int p2 = 0, p3 = 0, p4 = 0, g5 = 0;
+    for (const sim::SpellDamage& d : damage) {
+        if (d.spell != sim::kMeltdownBeam) continue;
+        p2 += d.player == 2 ? 1 : 0;
+        p3 += d.player == 3 ? 1 : 0;
+        p4 += d.player == 4 ? 1 : 0;
+        g5 += d.goblin == 5 ? 1 : 0;
+    }
+    EXPECT_EQ(p2, 1);
+    EXPECT_EQ(p3, 1);
+    EXPECT_EQ(p4, 0) << "a team mate is never hit";
+    EXPECT_EQ(g5, 1);
+    EXPECT_GT(HitX(r), 11.5) << "the bore reaches the wall";
 }

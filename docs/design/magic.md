@@ -321,6 +321,77 @@ Pitch, Burning and the hazard cap are 15, 8 and 15 HP/s again, the hot-contact s
 pins it (every offensive spell above one blast per cast; no spell under its pre-regulation damage; Rebar Lance,
 Shatter Spike, Meltdown Beam and Punch at least their pre-regulation removal).
 
+#### The owner's revision (decided 2026-12-04): charged casts, enemies stop spells, larger areas
+
+The owner asked for spells that feel stronger and fairer in a fight: a spell held longer hits harder, a projectile
+stops at the enemy it meets, and the offensive areas are larger. Decided as below. Where this differs from the
+sections above, this wins. The presentation (the charge picture, the caster's pose, the rune glow) is client only and
+is not part of this revision's rules.
+
+##### Charged casts
+
+- **Which spells.** Every bar spell that takes no drawn shape (the game's `SpellChoice::FiresAtPress`), except the
+  Dash. The game's `SpellChoice::Charges` names them. A drawn shape, the advanced mode and the Dash do not charge.
+- **The input.** RMB held starts the charge. The game holds `sim::PlayerButton_Charge` (64, a level) on every tick of
+  the hold. The release sends the Spell edge at the crosshair, as a tap. LMB during the hold cancels the charge.
+- **The count.** `sim::StepPlayer` counts the ticks the Charge button is held (`PlayerState::spellCharge`, at most 255)
+  and sets `PlayerStatus_Charging`. A Spell edge hands the count to the cast (`PlayerStepResult::charge`) and starts the
+  count again at 0. The server reads the charge from the input levels only: a client cannot send a charge.
+- **The scale.** `sim::ChargePermille`: under 12 ticks (`chargeMinTicks`) a tap at 1000; then linear to 1300
+  (`chargeMaxPermille`) at 120 ticks (`chargeFullTicks`, 2 s); 1300 after that. `sim::ChargedSpell` multiplies the
+  damage (direct, zone, splash, scorch), the zone, splash, burst, floe, rime, heat, shatter, blow and drawn-zone radii,
+  the Burst disc, half width and plane, the seed discs, the fill and visit caps, the pops, the rise and the Pierce
+  budget and reach by the permille, rounded down. Durations, strengths, lifetimes, the bore's radius and the mana cost
+  do not change. A Rune Trap's burst keeps the charge of its cast (`ZoneOwner::chargePermille`).
+- **The slow walk.** While the Charge button is held, the player walks at 60 % of the walk speed
+  (`sim::kChargeWalkPermille`) and cannot run. This changes what `StepPlayer` returns: `kPlayerRuleRevision` 7.
+- **The pictures.** The remote record carries the charge ticks (`RemotePlayer::charge`, 0 when not charging) and
+  `CastFx` carries the charge of the cast (`CastFx::charge`). `sim::ChargeFraction` gives 0 to 1 for the pictures.
+- **Offline.** The same step, the same `ChargePermille`; flying (no step) counts the ticks since the press.
+
+##### Enemies stop spells
+
+- **Flow, Plume and Burst projectiles** stop at the first enemy capsule on their path: an enemy player (`SpellTarget`,
+  the player's radius and height) or a goblin (`sim::SpellStopper`). The Flow arc is tested along its integer
+  recurrence, segment by segment. The stop point is the ground under the hit (at most 4 m down, normal +y), so the
+  spell's operators run there. `SpellStats::stoppedPlayer` or `stoppedGoblin` names what stopped it, and `CastFx`'s
+  target is the stop point.
+- **Pierce** passes through enemies: every enemy capsule on its line up to the bore's end takes the direct damage once
+  (`SpellStats::pierced`), and the bore continues into the terrain. Goblins hit by a bore carry `SpellDamage::goblin`.
+- **Friends never stop a spell:** the caster, team mates (the same team, `kNoTeam` included) and the members of the
+  caster's party (`SpellCast::party`, the leader's slot + 1).
+- **Not stopped:** drawn shapes, the bar's Rise and Line, Firestorm Sweep's line, Punch, Dash and Meteor Leap (the
+  caster is the projectile).
+- **No rewind.** The server tests the enemies where they are on the tick the cast runs. A late input does not move them
+  back (the same as the blast).
+
+##### Areas (+25 %)
+
+The offensive spells' areas are about 25 % larger. The LMB blast and the build spells (Molten Pour, Rising Spire,
+Barricade Wave) do not change.
+
+| Spell | Before | Now | Knob |
+|---|---|---|---|
+| Rebar Lance root | 0.5 m | 0.625 m | `zone.radiusQ` |
+| Rune Trap rune / burst | 1.5 m / 2.0 m, ice cap 400 | 1.875 m / 2.5 m, ice cap 625 | `zone`, `burstRadiusQ`, `zone2`, `zone3`, `fillCap` |
+| Pitchfall pool / splash | 1600 voxels, 3.0 m lateral / 1.0 m | 2000 voxels, 3.75 m / 1.25 m | `fillCap`, `flowLateral`, `flowRunPops`, `frontCount`, `splashRadiusQ` |
+| Wildfire face / scorch rim | seed 0.375 m, spread 2.0 m / 0.5 m | 0.5 m, 2.5 m / 0.625 m | `plumeSeedRadius`, `plumeLateral`, `plumeRunPops`, `zone.radiusQ` |
+| Meltdown Beam heat | 4 voxels | 5 voxels | `heatRadiusQ` |
+| Firestorm Sweep front | 4 m wide, shove 2.0 m | 5 m wide, shove 2.5 m | `drawHalfWidthQ`, `zone.radiusQ` |
+| Updraft | 1.0 m | 1.25 m | `zone.radiusQ` |
+| Meteor Leap slam / shatter | 2.5 m / 2.0 m | 3.125 m / 2.5 m | `zone.radiusQ`, `zone2`, `shatterRadiusQ` |
+| Punch shove | 1.0 m | 1.25 m (the blow stays) | `zone.radiusQ`, `release` |
+| Shatter Spike chill | 1.0 m | 1.25 m | `zone.radiusQ` |
+| Flash Freeze disc, floe, zone | 3.0 m | 3.75 m | `burstDiscRadius`, `floeRadiusQ`, `zone.radiusQ`, `burstPops`, `burstVisitCap`, `burstPlane` |
+
+**No single spell kills from full health at full charge.** Meltdown Beam's direct damage goes from 60 to 56: at full
+charge 72 plus Burning 24 is 96. Every other spell stays under 100 at 1.3 times its damage.
+
+Tests: `Regulation.AChargeScalesTheSpellFromATapToThirtyPercentAtTwoSeconds`,
+`Regulation.NoSingleSpellKillsFromFullHealthAtFullCharge`, `Regulation.OffensiveAreasGrewAQuarter`,
+`Player.ChargingWalksSlowlyAndHandsTheHoldToTheSpellEdge`, `Player.AChargedWalkReplayedGivesTheSameStates`,
+`EnemyStop.*`.
+
 ### Rising Spire, revised (decided 2026-12-02)
 
 The owner (2026-12-01): "redesign rising spire spell, to make it usefull". Players did not use the pillar with ledges
@@ -1395,7 +1466,8 @@ arguments: `const voxel::World&` for the ground id, `const sim::ZoneSet&` and th
   top speed, the guard lengths; the lead travels beside it.
 - **`kPlayerRuleRevision` goes up in every stage that changes what `StepPlayer` returns:** 3 in [mag-1] (`push`,
   Impulse, Lift, Shove, the dash, the `vertical` parameter; 2 was taken by land.md's foliage), 4 in [mag-3] (Chill,
-  Root, Release, the control guard, `Fresh` and slick ground), 5 in [mag-7] (Pin and Meteor Leap's launch). Each stage changes `buildHash` through its tables anyway, so a bump per
+  Root, Release, the control guard, `Fresh` and slick ground), 5 in [mag-7] (Pin and Meteor Leap's launch), 6 for the
+  Pin zone and the leap's flight, 7 for the charge's slow walk and count (the owner's revision of 2026-12-04). Each stage changes `buildHash` through its tables anyway, so a bump per
   stage costs nothing and keeps every rule change visible (`SessionFile.BuildHashSeesThePlayerRuleRevision`). The
   owner block's bytes are all reserved in [mag-2]'s protocol bump.
 - The movement rule stays float, the same on both sides of one build, as today.
@@ -1494,6 +1566,12 @@ order the owner set on 2026-11-21.
 carries bits 0-3 (Rooted, Pinned, Chilled, Lifted), bits 4-5 the element of the last Spell edge, bit 6 Leaping
 (`PlayerStatus_Leaping`) and bit 7 Burning (the record stays 19 B). The `Attune` message (24) is retired, and the
 roster entry loses its attunement byte (7 B to 6 B per player).
+
+**Protocol 26** (charged casts, the owner's revision of 2026-12-04): `PlayerButton_Charge` 64 (`kPlayerButtonMask`
+127); the owner block gains `spellCharge` after `killSeq` (65 B); the remote record gains `charge` after its status byte
+(20 B); `CastFx` gains `charge` (u8, the ticks held) after its flight ticks (35 B before the drawn points).
+`PlayerStatus_Charging` is 128 in `PlayerState::status`; the remote record's status byte is full, so the charge goes in
+its own byte. `MessageType` 30 stays kept for `SpawnChoice`.
 
 ### Apply (`sim::ApplyOp`, every peer, with or without a `ChunkClip`)
 

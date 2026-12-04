@@ -75,7 +75,7 @@ namespace vortex::sim {
             if (state.pinLeft > 0) --state.pinLeft;
             if (state.ccGuardLeft > 0) --state.ccGuardLeft;
             if (held && state.rootLeft == 0 && state.pinLeft == 0) state.ccGuardLeft = kControlGuardTicks;
-            uint8_t s = static_cast<uint8_t>(state.status & (PlayerStatus_Lifted | PlayerStatus_Fresh | PlayerStatus_Leaping));
+            uint8_t s = static_cast<uint8_t>(state.status & (PlayerStatus_Lifted | PlayerStatus_Fresh | PlayerStatus_Leaping | PlayerStatus_Charging));
             if (state.ccGuardLeft == 0) s = static_cast<uint8_t>(s & ~PlayerStatus_Fresh);
             if (state.rootLeft > 0) s |= PlayerStatus_Rooted;
             if (state.pinLeft > 0) s |= PlayerStatus_Pinned;
@@ -415,6 +415,15 @@ namespace vortex::sim {
         const bool launched = r.spellMove && input.spell == kMeteorLeap;
         // A cast ends Fresh (the guard itself runs on).
         if (r.cast || r.spell) state.status = static_cast<uint8_t>(state.status & ~PlayerStatus_Fresh);
+        // The charge (magic.md "Charged casts"): a Spell edge takes the ticks held before it; a held Charge counts on.
+        const bool charging = !r.spell && (input.buttons & PlayerButton_Charge) != 0;
+        if (r.spell) {
+            r.charge = state.spellCharge;
+            state.spellCharge = 0;
+        } else {
+            state.spellCharge = charging ? static_cast<uint8_t>(std::min<int>(state.spellCharge + 1, 255)) : uint8_t{0};
+        }
+        state.status = static_cast<uint8_t>(charging ? state.status | PlayerStatus_Charging : state.status & ~PlayerStatus_Charging);
 
         // The gate: chunks loaded and a collider built at least once (never "re-cooked yet").
         if (!terrain.HasCollider(PlayerBounds(state.position, tuning))) {
@@ -430,8 +439,9 @@ namespace vortex::sim {
         const bool leaping = (state.status & PlayerStatus_Leaping) != 0;
         const bool slick = !rooted && !leaping && state.OnGround() && OnSlickGround(zones.world, state.position);
 
-        const bool run = (input.buttons & PlayerButton_Run) != 0;
-        glm::vec3 wish = MoveDirection(input) * (run ? tuning.runSpeed : tuning.walkSpeed);
+        const bool run = (input.buttons & PlayerButton_Run) != 0 && !charging;
+        const float speed = charging ? tuning.walkSpeed * static_cast<float>(kChargeWalkPermille) / 1000.0f : run ? tuning.runSpeed : tuning.walkSpeed;
+        glm::vec3 wish = MoveDirection(input) * speed;
         if (rooted) wish = glm::vec3(0.0f);
         else if (pinned) wish *= 6.0f / 16.0f;
         if (state.slowLeft > 0 && state.slowQ > 0) wish *= static_cast<float>(16 - std::min<int>(state.slowQ, 16)) / 16.0f;

@@ -51,7 +51,10 @@ export namespace vortex::net {
     /// 25: the kill marker (the owner block's killSeq after hits, +1 B: kSnapshotOwnerBytes 64); [chr-4] (GoblinRecord
     /// +3 B, 22 B: action, actionTicks, maxHealth; the chief's slam is an Impulse zone); [castle-6] (RoundPhase Muster 4,
     /// RoundEnd Broken 6); [castle-7] (SiegeMark 31).
-    inline constexpr uint16_t kProtocolVersion = 25;
+    /// 26: charged casts (magic.md "Charged casts"): PlayerButton_Charge 64 in an input; the owner block's spellCharge
+    /// (+1 B: kSnapshotOwnerBytes 65) and PlayerStatus_Charging 128 in its status; the remote record's charge (+1 B:
+    /// kSnapshotPlayerBytes 20); CastFx's charge (+1 B, 35 B).
+    inline constexpr uint16_t kProtocolVersion = 26;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
@@ -205,6 +208,10 @@ export namespace vortex::net {
         /// last Spell edge (the hands' colour), bit 6 Leaping (sim::PlayerStatus_Leaping), bit 7 Burning (server only).
         uint8_t statusBits = 0;
         static constexpr uint8_t kStatusMask = 0x0F, kElementShift = 4, kLeapingBit = 0x40, kBurningBit = 0x80;
+        /// Protocol 26: the ticks its Charge button has been held (sim::PlayerState::spellCharge, at most 255) while it
+        /// charges a spell (sim::PlayerStatus_Charging); 0 when it does not charge.
+        uint8_t charge = 0;
+        bool Charging() const { return charge != 0; }
         friend bool operator==(const RemotePlayer&, const RemotePlayer&) = default;
     };
 
@@ -256,8 +263,8 @@ export namespace vortex::net {
     /// Header (type, tick, lastOpSeq, ackInputTick, marginTick, inputMargin, owner flag, player
     /// count, body count), owner state, one other player and one body, in bytes.
     inline constexpr size_t kSnapshotHeaderBytes = 22;
-    inline constexpr size_t kSnapshotOwnerBytes = 64;
-    inline constexpr size_t kSnapshotPlayerBytes = 19;
+    inline constexpr size_t kSnapshotOwnerBytes = 65;
+    inline constexpr size_t kSnapshotPlayerBytes = 20;
     inline constexpr size_t kSnapshotBodyBytes = 31;
     /// A snapshot is at most this large (networking.md "Entity replication": 1200 B hold about 36
     /// bodies after the players); bodies that do not fit wait for a later one (priority).
@@ -308,7 +315,7 @@ export namespace vortex::net {
         /// ccGuardLeft, dashLeft (u8 each) and dashDir (i8 x 2) travel in `owner` (the client restores them before a
         /// replay); then [mag-8]'s mana (u16, 1/60 mana, at most kMaxMana) and spellGap (u8: ticks until a Spell edge is
         /// captured again; for the HUD and the client's own Dash, never a correction) and burnTicks (u8: the ticks of
-        /// Burning left, 0 none, at most 255; server only, for the HUD).
+        /// Burning left, 0 none, at most 255; server only, for the HUD); protocol 26: `owner.spellCharge` (u8) last.
         uint16_t mana = 0;
         uint8_t spellGap = 0;
         static constexpr uint16_t kMaxMana = 6000;

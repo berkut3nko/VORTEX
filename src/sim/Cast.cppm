@@ -49,6 +49,13 @@ export namespace vortex::sim {
     };
     const char* ToString(SpellRefusal refusal);
 
+    /// @brief Something that is not a player and stops a spell's projectile (magic.md "Enemies stop spells"): a goblin.
+    struct SpellStopper {
+        uint16_t goblin = 0;                  ///< the goblin's id (1..)
+        glm::vec3 feet{0.0f};
+        float radius = 0.35f, height = 1.1f;  ///< its capsule
+    };
+
     /// @brief One captured cast of a spell.
     struct SpellCast {
         uint8_t player = 0;                   ///< slot + 1; 0 = a script (no player)
@@ -63,6 +70,13 @@ export namespace vortex::sim {
         /// The gesture of the cast (no points: a tap along `dir`). The server checks it (CheckGesture) and its form
         /// must be the spell's (BadGesture).
         SpellGesture gesture;
+        /// The charge (ChargePermille of the ticks the Charge button was held before the Spell edge): the spell is cast
+        /// as ChargedSpell(def, chargePermille). 1000: a tap.
+        uint16_t chargePermille = 1000;
+        /// The caster's party (any nonzero id; 0 none): a target of the same party is a friend and never stops a spell.
+        uint8_t party = 0;
+        /// Goblins (or other enemies that are not players) a projectile meets: they stop it as an enemy player does.
+        std::span<const SpellStopper> stoppers;
     };
 
     /// @brief A living player at the tick of the call: the server's hit tests and damage use it.
@@ -70,6 +84,7 @@ export namespace vortex::sim {
         uint8_t player = 0;                   ///< slot + 1
         TeamId team = kNoTeam;
         glm::vec3 feet{0.0f};
+        uint8_t party = 0;                    ///< SpellCast::party of this player (0 none)
     };
     /// @brief Damage for the caller to apply through its damage path.
     struct SpellDamage {
@@ -78,6 +93,7 @@ export namespace vortex::sim {
         uint8_t source = 0;                   ///< the caster (slot + 1; 0 a script)
         SpellId spell = 0;
         uint8_t cause = 1;                    ///< a sim::DamageCause: Blast (1), or Lava (3) for the hazard scan's slag
+        uint16_t goblin = 0;                  ///< a goblin's id (then `player` is 0): a Pierce bore passed through it
     };
     /// @brief A team's spawn area: the voxel box [min, max) (magic.md "Readability rules" 10).
     struct SpawnArea {
@@ -98,6 +114,7 @@ export namespace vortex::sim {
         bool dispellable = false;             ///< a kind that lasts (Updraft's Lift, a Chill, a rune): a Punch ends it
         bool rune = false;                    ///< a Rune Trap's rune: the trigger test in RunScheduled reads it
         glm::ivec3 runeFloor{0};              ///< the voxel the rune lies on: when it turns to air, the rune breaks
+        uint16_t chargePermille = 1000;       ///< the cast's charge: a rune's burst is as strong as its cast
     };
 
     enum class ScheduledKind : uint8_t {
@@ -184,6 +201,9 @@ export namespace vortex::sim {
         uint32_t sockets = 0;                 ///< Rebar Lance: the sockets bored (pegs set)
         uint32_t arcTicks = 0;                ///< a Flow spell: the ticks of its arc to the hit
         uint32_t heated = 0;                  ///< Thermal: voxels its Heat op will turn (Meltdown Beam: the capsule's metal, ice and rime)
+        uint8_t stoppedPlayer = 0;            ///< the enemy player (slot + 1) whose capsule stopped the projectile (0 none)
+        uint16_t stoppedGoblin = 0;           ///< the goblin that stopped it (0 none)
+        uint32_t pierced = 0;                 ///< a Pierce bore: the enemies (players and goblins) on its line that took its hit
     };
 
     struct CastSpellResult {
@@ -334,6 +354,13 @@ export namespace vortex::sim {
      * in a player's capsule grown by one voxel, a rigid body's box or a spawn area (a cell in an
      * enemy's refuses the cast). Work: operator visits and chunks read, and every op now or
      * scheduled, charged at T_run.
+     * Enemies stop spells (magic.md "Enemies stop spells", the owner's revision of 2026-12-04): a Flow, Plume or Burst
+     * spell that flies a projectile at a point (not a drawn shape, not Firestorm Sweep, Punch, Dash or Meteor Leap) lands
+     * at the first enemy capsule its path meets (its straight ray, or Flow's arc tick by tick): the hit is the point on
+     * that capsule and the operator seeds on the ground under it (at most 4 m down; the hit's voxel when none). A Pierce
+     * bore passes through enemies: each enemy capsule on its line from the eye to the bore's end takes directDamage once.
+     * An enemy: a target that is not the caster, not of the caster's team (two players of kNoTeam are not enemies) and
+     * not of its party, or a stopper. The charge: the spell is cast as ChargedSpell(def, chargePermille).
      * Zones that act on players are placed in feet space: the membership test reads the quantised
      * feet, so an aim line is moved down by the eye height.
      * @param targets The living players at T_run.

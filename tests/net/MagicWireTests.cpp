@@ -273,20 +273,20 @@ TEST(Wire, ZoneEventsAndCastFxRoundTrip) {
     EXPECT_EQ(std::get<net::ZoneCancelEvent>(back), cancel);
     RefusesShortAndLong(cancel);
 
-    const net::CastFx fx{4, sim::kDash, {-1, 2000000, 3}, {-160, 1600, 48}, 5, 123456, 0, {}};
+    const net::CastFx fx{4, sim::kDash, {-1, 2000000, 3}, {-160, 1600, 48}, 5, 123456, 0, 97, {}};
     bytes = EventBytesOf(fx);
-    EXPECT_EQ(bytes.size(), 34u);   // [mag-8]: + the flight and the point count
+    EXPECT_EQ(bytes.size(), 35u);   // [mag-8]: + the flight and the point count; protocol 26: + the charge
     EXPECT_EQ(bytes[0], 40u);
     ASSERT_TRUE(DecodesWhole(bytes, back));
     EXPECT_EQ(std::get<net::CastFx>(back), fx);
     RefusesShortAndLong(fx);
-    for (uint8_t spell = 0; spell <= net::kMaxSpellId; ++spell) EXPECT_TRUE(Decodes(net::CastFx{1, spell, {}, {}, 0, 0, 0, {}})) << int(spell);
+    for (uint8_t spell = 0; spell <= net::kMaxSpellId; ++spell) EXPECT_TRUE(Decodes(net::CastFx{1, spell, {}, {}, 0, 0, 0, 0, {}})) << int(spell);
     // [mag-8] A drawn shape's CastFx: its flight and up to 16 points.
     net::CastFx drawn = fx;
     drawn.flightTicks = net::CastFx::kMaxFlightTicks;
     for (int i = 0; i < 16; ++i) drawn.pointsQ.push_back({i * 64, -5, 1 << 20});
     bytes = EventBytesOf(drawn);
-    EXPECT_EQ(bytes.size(), 34u + 16u * 12u);
+    EXPECT_EQ(bytes.size(), 35u + 16u * 12u);
     ASSERT_TRUE(DecodesWhole(bytes, back));
     EXPECT_EQ(std::get<net::CastFx>(back), drawn);
     RefusesShortAndLong(drawn);
@@ -294,7 +294,7 @@ TEST(Wire, ZoneEventsAndCastFxRoundTrip) {
     late.flightTicks = net::CastFx::kMaxFlightTicks + 1;
     EXPECT_FALSE(Decodes(late)) << "a flight over 60 ticks";
     bytes = EventBytesOf(drawn);
-    bytes[33] = 17;   // the point count
+    bytes[34] = 17;   // the point count (after the charge, protocol 26)
     EXPECT_FALSE(DecodesWhole(bytes, back)) << "17 points";
 }
 
@@ -323,7 +323,8 @@ TEST(Wire, ZoneStartRefusesKind0And10AndALongerDurationThanARune) {
 
 TEST(Wire, InputCarriesSpellAndRefusesUnknownButtons) {
     EXPECT_EQ(sim::PlayerButton_Spell, 32);
-    EXPECT_EQ(sim::kPlayerButtonMask, 63);
+    EXPECT_EQ(sim::PlayerButton_Charge, 64);
+    EXPECT_EQ(sim::kPlayerButtonMask, 127);
     net::InputBatch batch;
     batch.firstTick = 900;
     sim::PlayerInput in;
@@ -349,8 +350,8 @@ TEST(Wire, InputCarriesSpellAndRefusesUnknownButtons) {
     longer.push_back(0);
     EXPECT_FALSE(net::Decode(longer, back)) << "a byte too many";
     net::InputBatch unknown = batch;
-    unknown.inputs[1].buttons = static_cast<uint8_t>(in.buttons | 64);
-    EXPECT_FALSE(net::Decode(net::Encode(unknown), back)) << "button 64";
+    unknown.inputs[1].buttons = static_cast<uint8_t>(in.buttons | 128);
+    EXPECT_FALSE(net::Decode(net::Encode(unknown), back)) << "button 128";
 }
 
 TEST(Wire, SnapshotOwnerBlockCarriesMagicState) {

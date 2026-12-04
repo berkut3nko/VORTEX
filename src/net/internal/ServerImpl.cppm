@@ -271,6 +271,9 @@ namespace vortex::net {
             /// taken when the cast runs).
             bool hasGesture = false;
             sim::SpellGesture gesture;
+            /// The ticks the Charge button was held before the Spell edge (sim::PlayerStepResult::charge): the cast runs
+            /// at sim::ChargePermille of it (magic.md "Charged casts").
+            uint8_t chargeTicks = 0;
         };
 
         struct HashEntry {
@@ -725,13 +728,19 @@ namespace vortex::net {
         bool SpellAllowed(const Peer& p, const sim::PlayerInput& input, uint32_t tick) const;
         /// A Spell edge: Dead, the capture checks (sim::CheckCapture: the gap), then the gap starts and the cast queue takes
         /// it with its gesture (mana is charged when it runs). `at`: the state after the input's tick.
-        void CaptureSpell(Peer& p, const sim::PlayerInput& input, const sim::PlayerState& at);
+        void CaptureSpell(Peer& p, const sim::PlayerInput& input, const sim::PlayerState& at, uint8_t chargeTicks);
         /// A Spell edge in a late input: its capture is judged at its input's tick (no cast cooldown); a Dash allowed then
         /// starts now with the ticks it would have run taken off.
         void LateSpell(Peer& p, const sim::PlayerInput& in, uint32_t now);
         void RunSpell(const QueuedCast& q, bool overdue);
         void RunScheduledSpells();
         std::vector<sim::SpellTarget> SpellTargets();
+        /// The party id a spell reads for `slot` (its leader's slot + 1; 0 none).
+        uint8_t SpellParty(uint8_t slot) const;
+        /// The living goblins as stoppers of a spell's projectile (none while the goblins are off).
+        std::vector<sim::SpellStopper> SpellStoppers() const;
+        /// The charge a remote record shows for `pl` (RemotePlayer::charge).
+        static uint8_t RemoteChargeOf(const Player& pl);
 
         /// SpellGesture: kept by its input tick for the Spell edge of that tick; false only for a message that does not
         /// decode (the peer is dropped).

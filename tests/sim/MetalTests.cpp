@@ -659,7 +659,7 @@ TEST(Magic, ARuneBurstsOnceUnderTheFirstEnemy) {
     EXPECT_EQ(damage, 30u);
     const uint32_t ice = yard.Count({28, yard.G - 1, -20}, {68, yard.G + 2, 20}, yard.Ids().ice);
     EXPECT_GT(ice, 100u);
-    EXPECT_LE(ice, 400u);
+    EXPECT_LE(ice, 625u);   // the rune's ice cap since the area raise of 2026-12-04
     EXPECT_NE(yard.World().GetVoxel(yard.World().WorldToVoxel(glm::dvec3(targets[1].feet) + glm::dvec3(0.0, 0.5, 0.0))), yard.Ids().ice)
         << "the victim is never entombed";
 }
