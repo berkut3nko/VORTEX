@@ -10,7 +10,7 @@
 //                 [--bot-broken-chunk N[:X,Y,Z]] [--bot-broken-generator N] [--timeline FILE] [--broken-chunk-candidate]
 //                 [--terrain-bulk-ceiling KIB] [--bulk-window-floor KIB] [--pacer-delivery-interval S]
 //                 [--rendezvous [URL]] [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
-//                 [--fight] [--until-round-end] [--require-winner] [--round-seconds S] [--bot-party] [--walk-out M | --walk-apart M] [--walk-angle DEG]
+//                 [--fight] [--until-round-end] [--require-winner] [--round-seconds S] [--event-drill [WAIT]] [--bot-party] [--walk-out M | --walk-apart M] [--walk-angle DEG]
 //                 [--land DIR] [--dungeon] [--dungeon-passive] [--min-goblin-kills K] [--split-dungeon M]
 //   vortex_server --nat-probe [--stun HOST:PORT ...] [--bind ADDR] [--listen PORT]
 //   vortex_server --punch-test --room HEX [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
@@ -438,6 +438,12 @@ int RunServer(int argc, char** argv, uint32_t run) {
     pilotSettings.fight = args.Has("--fight");
     const bool untilRoundEnd = args.Has("--until-round-end") || siegeOpposed;
     const bool requireWinner = args.Has("--require-winner");
+    // [castle-6] --event-drill [WAIT]: Hollowkeep's event on a castle session (event = castle) moved on by teleports, for a
+    // headless check: WAIT ticks after the second player joins, slot 0 stands in the hall and claims; 600 ticks into Live
+    // it walks out of the curtain (it escapes) and slot 1 stands in the sanctum (it holds). The other players stay where
+    // they stood up (attacker points). Log lines: `Event drill: ...`.
+    const bool eventDrill = args.Has("--event-drill");
+    const uint32_t eventDrillWait = static_cast<uint32_t>(Number(args, "--event-drill", 600));
     const uint32_t roundSeconds = static_cast<uint32_t>(Number(args, "--round-seconds", 0));
     if (roundSeconds > 3600) {
         Log::Error("--round-seconds expects 1..3600");
@@ -939,6 +945,38 @@ int RunServer(int argc, char** argv, uint32_t run) {
     };
     // [world-2b2] --split-dungeon: passes in which each bot drew goblins (only the fighters' group may).
     std::vector<uint64_t> goblinPasses(bots.size(), 0);
+    // [castle-6] --event-drill's steps (see the option).
+    std::optional<voxel::FortPlan> drillFort;
+    uint32_t eventDrillAt = 0, eventDrillStage = 0;
+    auto eventDrillStep = [&] {
+        if (!eventDrill || !session.fight.castleEvent || !session.region.land) return;
+        if (!drillFort) {
+            voxel::MaterialLibrary scratch;
+            drillFort = voxel::PlanFort(*session.region.land, sim::RegionLandSettings(session.region, *session.region.land,
+                                                                                      voxel::RegisterDefaultWorldMaterials(scratch)));
+        }
+        const uint32_t tick = server.TickNumber();
+        const bool two = server.GetPlayer(0).has_value() && server.GetPlayer(1).has_value();
+        if (eventDrillStage == 0 && two) {
+            eventDrillStage = 1;
+            eventDrillAt = tick + eventDrillWait;
+            Log::Info("Event drill: 2 players at tick {}; the claim at tick {}", tick, eventDrillAt);
+        } else if (eventDrillStage == 1 && tick >= eventDrillAt) {
+            eventDrillStage = 2;
+            const bool ok = server.TeleportPlayer(0, voxel::FortFramePoint(*drillFort, {64.0f, 4.05f, 40.0f}));
+            Log::Info("Event drill: slot 0 into the hall at tick {} ({})", tick, ok ? "ok" : "failed");
+        } else if (eventDrillStage == 2 && server.RoundState().phase == sim::RoundPhase::Live) {
+            eventDrillStage = 3;
+            eventDrillAt = tick + 600;
+        } else if (eventDrillStage == 3 && tick >= eventDrillAt) {
+            eventDrillStage = 4;
+            const glm::vec3 out = voxel::FortFramePoint(*drillFort, {126.0f, 0.0f, 12.0f});
+            const voxel::WorldRayHit hit = server.Simulation().World().Raycast(glm::dvec3(out.x, 120.0, out.z), glm::vec3(0.0f, -1.0f, 0.0f), 200.0f);
+            const bool left = hit.hit && server.TeleportPlayer(0, glm::vec3(out.x, float(hit.position.y) + 0.1f, out.z));
+            const bool in = server.TeleportPlayer(1, glm::vec3(drillFort->keep.x, drillFort->keepGround + 0.05f, drillFort->keep.y));
+            Log::Info("Event drill: slot 0 out of the curtain ({}), slot 1 into the sanctum ({}) at tick {}", left ? "ok" : "failed", in ? "ok" : "failed", tick);
+        }
+    };
     // One pass: the server's due ticks (one simulated tick, or what the wall clock gives), then the bots.
     auto pass = [&] {
         const auto passStart = std::chrono::steady_clock::now();
@@ -973,6 +1011,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
         writeTimeline(passStart);
         stepClients(step);
         mostZones = std::max(mostZones, server.ZoneCount());
+        eventDrillStep();
         for (size_t i = 0; splitDungeon > 0.0f && i < bots.size(); ++i)
             if (bots[i].bot && !bots[i].bot->GetClient().Goblins().goblins.empty()) ++goblinPasses[i];
         for (size_t i = 0; i < bots.size(); ++i) {

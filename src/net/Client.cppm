@@ -400,6 +400,11 @@ export namespace vortex::net {
         std::vector<CastFx> TakeCastFx();
         /// @brief The roster's team of `slot` (0 when it is not listed).
         sim::TeamId TeamOf(uint8_t slot) const;
+        /// @brief [castle-6] The roster's castle event side tag of `slot` (0: not in the event, or not listed).
+        uint8_t SideOf(uint8_t slot) const;
+        /// @brief [castle-6] The spawn point to stand up at after the next death (SpawnChoice, sent at once): 0 the default,
+        /// k the side's point k - 1. The server keeps it for the next respawn only.
+        void ChooseSpawn(uint8_t point);
         /// @brief The session's player tuning (from Welcome).
         const sim::PlayerTuning& Tuning() const;
         const PredictionStats& Prediction() const;

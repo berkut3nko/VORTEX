@@ -6,12 +6,14 @@ module;
 #include <cstdint>
 #include <map>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
 export module vortex.sim:castle;
 
 import vortex.voxel;
+import :combat;
 
 // Hollowkeep's event rules (docs/design/castle-siege.md "The event"): the dome, the hall claim with its contest and
 // tie-break, the muster, the spawn points with their loss and regain, the respawn defaults and the attacker tickets.
@@ -54,6 +56,9 @@ export namespace vortex::sim {
         uint32_t musterTicks = 2700;           ///< 45 s
         uint32_t idleMusterTicks = 36000;      ///< 10 min with no attacker: back to Open
         uint32_t pointTicks = 600;             ///< 10 s to lose or regain a defenders' point
+        uint32_t abandonTicks = 1200;          ///< 20 s in Live with no living defender inside the curtain: abandoned
+        uint32_t abandonedHoldTicks = 600;     ///< the hold that wins while the castle is abandoned (10 s)
+        uint32_t leaveTicks = 300;             ///< a leave within 5 s of damage from another side is a death (cause Leave)
         float enemyNearPoint = 20.0f;          ///< metres: a point with an enemy this near is no default
         float ownNearPoint = 30.0f;            ///< metres: an attacker point's own-side count
     };
@@ -77,6 +82,12 @@ export namespace vortex::sim {
         std::vector<bool> pointLost;
         std::vector<uint32_t> pointTurning;    ///< ticks the point's room has been held the other way
         uint32_t lastAttackerTick = 0;
+        uint32_t contest = 0;                  ///< Open: living players of other sides inside the curtain this tick
+        bool waiting = false;                  ///< Muster: no attacker side in the dome this tick
+        uint32_t emptyTicks = 0;               ///< Live: ticks with no living defender inside the curtain
+        bool abandoned = false;                ///< Live: emptyTicks reached abandonTicks (until a defender comes back)
+        std::map<uint8_t, bool> inDome;        ///< each slot's membership on the last tick (the leave rule)
+        std::map<uint32_t, uint8_t> sideTag;   ///< a side's wire tag (1-255), given in order of first sight
     };
 
     /// @brief What one tick changed.
@@ -87,9 +98,25 @@ export namespace vortex::sim {
         bool live = false;                     ///< Muster ended: Live begins
         bool reopened = false;                 ///< Muster gave up waiting: Open again
         std::vector<uint32_t> pointsChanged;   ///< defenders' points lost or regained this tick
+        std::vector<uint8_t> left;             ///< slots that crossed the dome outward this tick (Muster and Live)
+        bool abandonedChanged = false;         ///< the castle became abandoned, or a defender came back
     };
 
     bool InDome(const CastleEventPlan& plan, const glm::vec3& feet);
+    /// @brief A player's side for the event: the side kept for its slot, else `fallback` (its party's side now).
+    uint32_t CastleSideOf(const CastleEventState& state, uint8_t slot, uint32_t fallback);
+    /// @brief The wire tag of `side` (1-255; 0 for side 0): given once, in order of first sight, kept for the event.
+    uint8_t CastleSideTag(CastleEventState& state, uint32_t side);
+    /// @brief The held castle box (castle-siege.md "Phases"): in Open every cast whose point is inside the curtain is held,
+    /// in Muster the casts of every side but the defenders'. Live and Ended hold nothing.
+    bool CastleCastHeld(const CastleEventState& state, const CastleEventPlan& plan, uint32_t side, const glm::vec3& at);
+    /// @brief The hold that wins now: rules.abandonedHoldTicks while the castle is abandoned, else `holdTicks`.
+    uint32_t CastleHoldTicks(const CastleEventState& state, uint32_t holdTicks, const CastleEventRules& rules = {});
+    /// @brief The attacker sides with a living player in the sanctum (`inSanctum` tells it per player, in the order of
+    /// `players`); one side holds, two or more contest.
+    std::vector<uint32_t> CastleSidesIn(const CastleEventState& state, std::span<const CastlePlayer> players, const std::vector<bool>& inSanctum);
+    /// @brief A respawn delay (castle-siege.md "Uneven fights"): clamp(180 x own count / largest enemy side, 120, 600) ticks.
+    uint32_t CastleRespawnTicks(uint32_t ownCount, uint32_t largestEnemyCount);
 
     /// @brief One tick of the event's rules (Open, Muster and the points; Live's end is the round's).
     CastleStep StepCastleEvent(CastleEventState& state, const CastleEventPlan& plan, std::span<const CastlePlayer> players, uint32_t tick,
@@ -108,6 +135,66 @@ export namespace vortex::sim {
     /// @brief An attacker side's tickets (castle-siege.md "Uneven fights"): 4 D + 2 S.
     int32_t CastleTickets(uint32_t defenders, uint32_t sideSize);
 
+    // --- the event on the wire and on the HUD ([castle-6]) ---------------------------------------------------------------
+
+    /// @brief One attacker side's tickets as the players see them.
+    struct CastleSideTickets {
+        uint8_t side = 0;                      ///< the side's tag
+        uint16_t tickets = 0;
+        friend bool operator==(const CastleSideTickets&, const CastleSideTickets&) = default;
+    };
+    inline constexpr size_t kMaxCastleSides = 16;
+
+    /// @brief The event as every member sees it (net::RoundUpdate's tail since protocol 27). Side values are tags
+    /// (CastleSideTag); the dome is in whole metres.
+    struct CastleEventView {
+        uint8_t flags = 0;                     ///< kEvent, kWaiting, kAbandoned
+        uint8_t defenders = 0;                 ///< the defending side's tag (0 before the claim)
+        uint8_t claimSide = 0;                 ///< Open: the side the claim counts for (0 none)
+        uint16_t claimTicks = 0;               ///< Open: the claim's progress
+        uint16_t claimNeed = 0;                ///< Open: the progress that claims
+        uint8_t contest = 0;                   ///< Open: living players of other sides inside the curtain
+        uint8_t pointsLost = 0;                ///< bit k: the defenders' point k is lost
+        uint8_t escaped = 0;                   ///< Ended by Held: living defenders outside the curtain
+        uint8_t winnerSide = 0;                ///< Ended by Held: the attacker side that held
+        uint32_t resetTick = 0;                ///< [castle-8]: the tick the castle resets (0 none)
+        int16_t domeX = 0, domeZ = 0;          ///< the dome's centre, world metres
+        uint8_t domeRadius = 0;                ///< metres
+        std::vector<CastleSideTickets> tickets;   ///< Live: each attacker side's tickets (at most kMaxCastleSides)
+        static constexpr uint8_t kEvent = 1, kWaiting = 2, kAbandoned = 4, kFlags = 7;
+        bool Active() const { return (flags & kEvent) != 0; }
+        friend bool operator==(const CastleEventView&, const CastleEventView&) = default;
+    };
+    /// @brief The view of the server's state; `tickets` are the attacker sides' tickets by side id (Live).
+    CastleEventView MakeCastleEventView(CastleEventState& state, const CastleEventPlan& plan, const std::map<uint32_t, int32_t>& tickets,
+                                        const CastleEventRules& rules = {});
+    /// @brief Whether `feet` (world metres) stand in the view's dome (x and z only).
+    bool InDome(const CastleEventView& view, const glm::vec3& feet);
+
+    /// @brief What the HUD reads for the event (the game's FightHud; the same text on every server mode).
+    struct CastleHudInput {
+        const CastleEventView& view;
+        RoundPhase phase = RoundPhase::Warmup;
+        uint32_t phaseEndTick = 0;
+        uint8_t winner = 0;
+        RoundEnd end = RoundEnd::None;
+        uint8_t ownSide = 0;                   ///< the own side's tag (the roster's); 0 = not in the event
+        uint32_t serverTick = 0;
+        float tickSeconds = 1.0f / 60.0f;
+        bool dead = false;
+        bool noSpawn = false;                  ///< dead with no spawn point to stand up at
+    };
+    struct CastleHudText {
+        std::string banner;                    ///< top centre: the phase with its timer, the claim, the tickets
+        std::string role;                      ///< under it: YOU DEFEND, YOU ATTACK or the open line
+        std::string crossing;                  ///< at the dome crossing, 3 s: HOLLOWKEEP - <PHASE> and the role
+        std::string notice;                    ///< a line under the role: abandoned, the reset, a dead defender's wait
+        std::string result;                    ///< Ended: who won and how
+    };
+    CastleHudText MakeCastleHudText(const CastleHudInput& in);
+    /// @brief The offline game's crossing line (an offline game has no event).
+    inline constexpr const char* kCastleOfflineLine = "THE SIEGE NEEDS THE SERVER - PLAYING OFFLINE";
+
     // --- the siege compass ([castle-7], castle-siege.md "Siege compass (defenders)") --------------------------------
 
     /// @brief A mark's kind; wire values (SiegeMark).
@@ -124,14 +211,29 @@ export namespace vortex::sim {
         glm::vec2 at{0.0f};                    ///< world x, z
         bool fresh = false;                    ///< bright: new within 10 s
         bool sticky = false;                   ///< stays until its cause ends (a breach, the plug, a lost point)
+        uint8_t opener = 0;                    ///< a breach: slot + 1 of the caster whose operation opened it (0 unknown)
         friend bool operator==(const SiegeMarkView&, const SiegeMarkView&) = default;
     };
+
+    /// @brief A 4 m piece of a wall run (castle-siege.md "Siege compass"): the through-line test reads its lines across the
+    /// wall's thickness, from the floor on its inner side to 1.75 m over it.
+    struct WallBay {
+        glm::vec2 a{0.0f};                     ///< world x, z of the bay's start on the wall's middle line
+        glm::vec2 along{1.0f, 0.0f};           ///< unit vector along the run
+        glm::vec2 out{0.0f, 1.0f};             ///< unit vector to the attackers' side
+        float length = 4.0f;
+        float inner = 1.5f, outer = 3.5f;      ///< the lines run from -inner to +outer metres along `out`
+        float top = 0.0f;                      ///< the wall walk over the bay (world metres): the floor search starts here
+        CastleRoom box;                        ///< the bay's bounds (an operation that meets it marks it for a test)
+    };
+    inline constexpr uint32_t kBreachLines = 112;   ///< 1 m x 1.75 m of lines at 0.125 m: a breach
 
     /// @brief The places the compass watches (from the plan).
     struct SiegeCompassPlan {
         std::vector<CastleRoom> breaches;      ///< the weak spots and the gates' jambs: open when half their colliders are gone
         std::vector<CastleRoom> gates;         ///< G1, G2, G3, the postern: an operation that meets one is an attack on it
         std::vector<CastleRoom> wards;         ///< the barbican, the outer ward, the core, the keep, the tunnel
+        std::vector<WallBay> bays;             ///< the wall runs in 4 m bays; a breach mark's place is breaches.size() + bay
         CastleRoom plug;                       ///< the tunnel's tuff plug
         CastleRoom mine;                       ///< the mine's tuff band
     };
@@ -144,8 +246,8 @@ export namespace vortex::sim {
     class SiegeCompass {
     public:
         explicit SiegeCompass(SiegeCompassPlan plan) : m_Plan(std::move(plan)) {}
-        /// @brief An operation changed voxels in [lo, hi] (world metres) at `tick`.
-        void OnOperation(const glm::vec3& lo, const glm::vec3& hi, uint32_t tick);
+        /// @brief An operation of player `player` (slot + 1; 0 none) changed voxels in [lo, hi] (world metres) at `tick`.
+        void OnOperation(const glm::vec3& lo, const glm::vec3& hi, uint32_t tick, uint8_t player = 0);
         /// @brief An attacker stood up at attacker point `point` (its feet `at`).
         void OnAttackerSpawn(uint32_t point, const glm::vec3& at, uint32_t tick);
         /// @brief A defenders' point was lost or regained.
@@ -155,6 +257,10 @@ export namespace vortex::sim {
         std::vector<uint32_t> Step(const voxel::World& world, const voxel::MaterialLibrary& materials, std::span<const glm::vec3> attackers,
                                    uint32_t tick);
         const std::array<SiegeMarkView, kSiegeMarks>& Marks() const { return m_Marks; }
+        const SiegeCompassPlan& Plan() const { return m_Plan; }
+        /// @brief The through-line test's work so far: bays tested and voxels read (the server logs the cost).
+        uint64_t BayTests() const { return m_BayTests; }
+        uint64_t BayVoxels() const { return m_BayVoxels; }
 
     private:
         struct Slot {
@@ -169,8 +275,17 @@ export namespace vortex::sim {
         std::array<Slot, kSiegeMarks> m_Slots{};
         std::vector<uint32_t> m_Changed;
         std::vector<uint32_t> m_BreachStart, m_BreachDirty;
+        std::vector<uint8_t> m_BreachOpener;
         uint32_t m_PlugStart = 0;
         bool m_PlugDirty = true, m_PlugOpen = false;
         std::vector<bool> m_BreachOpen;
+        std::vector<uint8_t> m_BayDirty, m_BayOpener;
+        std::vector<bool> m_BayOpen;
+        std::vector<float> m_BayFloor;         ///< the floor found at the first test (NaN: not yet)
+        uint64_t m_BayTests = 0, m_BayVoxels = 0;
     };
+    /// @brief The through-line test of one bay over `floor`: the lines across the wall that are free of colliders all the
+    /// way through (at most 32 x 14 at 0.125 m); `voxelsRead` counts the reads.
+    uint32_t BayLinesThrough(const voxel::World& world, const voxel::MaterialLibrary& materials, const WallBay& bay, float floor,
+                             uint64_t* voxelsRead = nullptr);
 }

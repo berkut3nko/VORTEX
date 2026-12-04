@@ -103,6 +103,12 @@ namespace vortex::net {
         if (aim.atBody) ++stats.castsAtBodies;        // as before: counted when a body took it, even if then Outside
         if (why == sim::ActionRefusal::Missed) ++stats.castsMissed;
         if (why == sim::ActionRefusal::Outside) ++stats.castsRejected;
+        // [castle-6] The held castle box (castle-siege.md "Phases"): a blast whose point is inside it is refused Held.
+        if (why == sim::ActionRefusal::None && q.player != 0 && CastleHeld(static_cast<uint8_t>(q.player - 1), glm::vec3(aim.point))) {
+            ++stats.castsRejected;
+            if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = CastRejection::Held;
+            return false;
+        }
         if (why == sim::ActionRefusal::None) {
             q.sphere = aim.sphere;
             q.body = aim.atBody ? aim.body : scene::kNoEntity;
@@ -256,6 +262,7 @@ namespace vortex::net {
                 break;
             }
             zone->queue.pop_front();
+            opCaster = q.player;   // [castle-7] the compass's breach goes to its opener's side too
             if (q.spell) {
                 // [mag-2] A spell: sim::CastSpell plans and applies it on the world as the casts before it left it.
                 zone->simulation->Replication().refuseNewPieces = entityCredit <= 0;
@@ -276,6 +283,7 @@ namespace vortex::net {
             RunCast(q, overdue && (castCredit <= 0 || eventCredit <= 0));
             zone->simulation->Replication().refuseNewPieces = false;
         }
+        opCaster = 0;
         stats.ticksWaitedForWork += waitedForWork ? 1u : 0u;
         stats.ticksWaitedForBytes += waitedForBytes ? 1u : 0u;
     }

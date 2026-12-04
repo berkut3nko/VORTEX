@@ -162,7 +162,7 @@ TEST(Mechanisms, WireSizes) {
 TEST(Mechanisms, SnapshotCarriesTheUseResultAndTheHoldPitch) {
     EXPECT_EQ(net::kSnapshotOwnerBytes, 65u) << "[wp-7]'s 39 + lastUseTick 4 + useResult 1 + [mag-8]'s magic state 19 + killSeq 1 + spellCharge 1";
     EXPECT_EQ(net::kSnapshotPlayerBytes, 20u) << "[wp-7]'s 17 + holdPitch 1 + [mag-2]'s statusBits 1 + charge 1";
-    EXPECT_EQ(net::kProtocolVersion, 26u);   // the charged casts (the Charge button, spellCharge, the remote charge, CastFx::charge); 22: DespawnReason::Left
+    EXPECT_EQ(net::kProtocolVersion, 27u);   // [castle-6]'s event on the wire (26: charged casts)
 
     net::Snapshot s;
     s.tick = 10;

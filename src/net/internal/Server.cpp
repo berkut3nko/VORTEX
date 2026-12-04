@@ -258,7 +258,7 @@ namespace vortex::net {
             if (compass) {
                 const float side = static_cast<float>(voxel::kChunkSize) * zone->simulation->World().VoxelSize();
                 const glm::vec3 lo = glm::vec3(c) * side;
-                compass->OnOperation(lo, lo + glm::vec3(side), Tick());
+                compass->OnOperation(lo, lo + glm::vec3(side), Tick(), opCaster);
             }
         }
         constexpr size_t kRecentChanged = 64;
@@ -411,6 +411,7 @@ namespace vortex::net {
                         else if (type == MessageType::SpellGesture) ok = OnSpellGesture(it->second, e.data);
                         else if (type == MessageType::PartyInvite) ok = OnPartyInvite(it->second, e.data);
                         else if (type == MessageType::PartyAnswer) ok = OnPartyAnswer(it->second, e.data);
+                        else if (type == MessageType::SpawnChoice) ok = OnSpawnChoice(it->second, e.data);
                         if (!ok) {
                             ++stats.malformedRequests;
                             Log::Warn("Server: client {} sent a malformed or out-of-order sync message: disconnected", e.peer);

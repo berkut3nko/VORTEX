@@ -807,9 +807,34 @@ namespace vortex::net {
         sim::CastleEventState castleState;
         std::map<uint32_t, int32_t> castleTickets;    ///< an attacker side's tickets in Live
         std::array<bool, 256> castleWasDead{};
+        std::array<uint8_t, 256> castleSpawnChoice{};  ///< SpawnChoice of each slot for its next respawn (0 the default)
+        sim::CastleEventView castleView;               ///< the newest view (RoundUpdate's tail)
+        sim::CastleEventView castleViewSent;           ///< the view the last RoundUpdate carried (claim progress in 30-tick steps)
+        uint32_t castleHoldSide = 0;                   ///< the attacker side that holds the sanctum now (0 none or contested)
+        uint8_t castleEscaped = 0, castleWinnerSide = 0;
+        size_t castleSidesKept = 0;                    ///< slotSide's size at the last roster
+        std::map<uint32_t, uint32_t> castleMembers;    ///< Live: each attacker side's members counted for its tickets
+        std::array<uint32_t, 256> castleJoins{};       ///< leaves per slot: a player alone is side 2000 + slot + 256 x joins
+        std::array<std::array<bool, 256>, sim::kSiegeMarks> castleMarkTo{};   ///< a breach mark sent to a slot of its opener's side
+        double compassMs = 0.0, compassMaxMs = 0.0;      ///< the compass's step time with bay tests since the last log
+        uint32_t compassSteps = 0;
+        uint8_t opCaster = 0;                          ///< slot + 1 of the cast that runs now (0: none), for the compass
+        uint32_t CastleAloneSide(uint8_t slot) const { return 2000u + slot + 256u * castleJoins[slot]; }
+        /// A party's side: its leader's slot and joins, in its own range (a new leader in a reused slot is a new side).
+        uint32_t CastlePartySide(uint8_t leader) const { return 0x40000000u + leader + 256u * castleJoins[leader]; }
+        /// The castle event's rules: the server's step of sim::StepCastleEvent and everything it decides (castle-siege.md
+        /// "The event"). [castle-8] calls it for the event zone.
         void StepCastle();
         std::vector<sim::CastlePlayer> CastlePlayers();
         std::optional<glm::dvec3> CastleSpawn(uint8_t slot);
+        /// The held castle box: whether a cast of `slot` at `at` (world metres) is refused CastRejection::Held.
+        bool CastleHeld(uint8_t slot, const glm::vec3& at) const;
+        /// The castle event's side of `slot` now (kept for the event, else its party's or its own).
+        uint32_t CastleSide(uint8_t slot) const;
+        /// Whether the castle event lets `source` hurt `target` (both in the dome; the Leave cause from outside).
+        bool CastleDamageCounts(const sim::DamageEvent& event);
+        void CastleAfterDeath(uint8_t slot);
+        bool OnSpawnChoice(Peer& p, std::span<const uint8_t> bytes);
         void CastleLever(size_t index);
         std::optional<sim::SiegeCompass> compass;      ///< [castle-7] the defenders' compass
         void StepCompass(const std::vector<sim::CastlePlayer>& players);
