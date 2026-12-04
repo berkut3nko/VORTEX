@@ -66,7 +66,7 @@ namespace vortex::net {
     std::vector<std::pair<PeerId, Peer*>> Server::Impl::PlayersBySlot() {
         std::vector<std::pair<PeerId, Peer*>> out;
         for (auto& [id, p] : peers)
-            if (p.joined && p.player) out.emplace_back(id, &p);
+            if (p.joined && p.player && (!castleScope || InEventZone(p))) out.emplace_back(id, &p);   // [castle-8] the event's members
         std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.second->slot < b.second->slot; });
         return out;
     }
@@ -346,6 +346,9 @@ namespace vortex::net {
         welcome.tick = Tick();
         welcome.region = region;
         welcome.spawn = tmpl.spawn;
+        // ServerSettings::slotSpawns in a sandbox too (vortex_server --spawn-at: a game client check far from the spawn).
+        if (!settings.slotSpawns.empty())
+            if (const std::optional<glm::dvec3> own = SlotSpawn(slot)) welcome.spawn = *own;
         // [wp-7] In a fight a joiner starts at its team's spawn (fight.md "Rules", decision 13).
         fighters[slot] = sim::FighterState{};
         if (Fighting()) {

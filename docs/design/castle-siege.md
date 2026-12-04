@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[castle-1]`-`[castle-3]` built (2026-12-01 and -02, not reviewed): "The site as built", "The gate sequence as built", "Weak spots and hidden ways as built". `[castle-4]` built in part: "The siege simulation as built". `[castle-5]` built in part: "The interactions as built". `[castle-6]` built in part: "The event rules as built". `[castle-7]` built in part: "The siege compass as built". `[castle-8]`-`[castle-10]` designed; "The event" rewritten 2026-12-02 for the walk-in entry, the hall claim, the spawn points and the siege compass. |
+| Status | `[castle-1]`-`[castle-3]` built (2026-12-01 and -02, not reviewed): "The site as built", "The gate sequence as built", "Weak spots and hidden ways as built". `[castle-4]` built in part: "The siege simulation as built". `[castle-5]` built in part: "The interactions as built". `[castle-6]` built in part: "The event rules as built". `[castle-7]` built in part: "The siege compass as built". `[castle-8]` built in part: "The event in the open world as built". `[castle-9]`, `[castle-10]` designed; "The event" rewritten 2026-12-02 for the walk-in entry, the hall claim, the spawn points and the siege compass. |
 | Decided | The owner, 2026-12-01: "castle redesign required cause medival castles always designed to tighten siedge process and infastructure looks almost as maze, with tunnel or secret route for escape, research Trosky castle as example, simultaneously plan event in this castle, first player group go inside, closes gates and start defending, design siedge simulation, routes for attakers and defenders"; and the same day: "fill castle with a lot of interactions, gates, doors, crates, ropes, weak spots on walls". The owner, 2026-12-02: "defenders spawn in the hall, they shouldn't spawn(only if they die, few spawn points in castle) some where when event starts, who came first to event area, or in hall gets role of defender, so player from open map seamless comes to area, can draw some spheric zone get sync and connected to session, server start sends them updates. Make some events triggers to show defenter from which side siedge happend(compass that show where players breach walls, spawn siedge players, from different castle side behind castle walls)". Us, 2026-12-01 and -02 (the owner may veto): "Decision" items 1-18 and the answers in "Open questions". |
 | Next | `[castle-4]` (the siege simulation) and `[castle-5]` (interactions); the order is in "Stages". |
 | Open | "Open questions" 1-16, each with the answer we took. |
@@ -1005,6 +1005,74 @@ The first unopposed runs (one bot per route, 300 s each; fix: what is to change)
 - **Open:** the gates' marks from mechanism damage and an attacker's Use (an operation only today); the place names in
   the text (an index today); G29's `SiegeSim: marks ...` line.
 
+## The event in the open world as built
+
+`[castle-8]` in part (2026-12-04, not reviewed): the event zone, the hand-over, rules by zone, the dome guard, the
+loose leash and the reset in place on `world.session`. No protocol change.
+
+- **The session key** `castle_event = 1` (`SessionConfig::castleEvent`; it needs `zone_window` and `generator = land`):
+  `world.session` has it. The server starts the event at `Start` (`Server::Impl::StartCastleWorld`, the
+  `vortex.net` file `ServerCastleWorld.cpp`): the plan from the land, the Hollowkeep template built for the world's
+  region, and the event's rules (`GameMode::Siege`, `castleEvent`, 2 players at least, the round
+  `ServerSettings::castleRoundTicks` or 10 min, the hold 30 s, `endSession` off, `pve` kept, the team spawns at the
+  first 2 attacker points). Log line: `Castle: the event on the world server: ...`.
+- **The event zone:** one sim zone with a fixed window of 80 x 80 chunks round the dome's centre (`ZoneFocus` keeps it
+  there). The design's 72 left only about 117 m east of the centre before the leash (the window's chunk grid and the
+  6-chunk inset of `ZoneHolds` and `LeashPlayer`), under the band's 120 m: 80 gives 133 m. It is made when a player's
+  feet are within 300 m of the centre (every 30 ticks, under `ZoneBudgetAllows`), asks for the curtain's box (every
+  row) first (`World::RequestLoad`) and makes the template's mechanisms, props and lights once that box is loaded
+  (`BuildCastleBodies`; the lights once, to every client). It ends 60 s after the last player left 300 m, only in
+  `Open`, with nobody in it or on the way and no conjured matter waiting. `EndIdleZones` never ends it. Log lines:
+  `Castle: the event zone N made at tick T: ...`, `Castle: the event zone N built at tick T after K ticks of loading:
+  ...`, `Castle: the event zone N ended at tick T: ...`. `Server::ZoneCount` (and so the `World: zones at most Z, Y at the end` line of `vortex_server`) does not count the event zone: G27 reads Y = 1 with the event zone loaded.
+- **The hand-over:** `PlanZonesNow` gives a world player within 120 m of a built castle the event zone as its target
+  (`MovePending` moves it once its box is loaded, between 2 ticks); a member stays while within 124 m and is planned
+  into a world zone from 108 m out (so that zone is loaded when it crosses 124 m). `MovePlayer` calls `CastleMoved`:
+  the member's team (the defenders' side or attackers), the event's `RoundUpdate` and the roster on entry, team 0 and
+  a cleared `RoundUpdate` on leaving. The bodies come by [world-2b2]'s `HandOverBodies`. Log lines: `Castle: slot S
+  enters the event zone at tick T, D m from the centre (team N, phase P)`, `Castle: slot S leaves the event zone ...`.
+- **Rules by zone** (hooks in the fight code, all through `CastleScope`, which puts the event's rules, template and
+  zone in place and makes `PlayersBySlot` and `SendToJoined` see the event zone's members only):
+  `Server::Impl::StepFight` runs `StepCastleWorldFight` after `StepPveLives` (the event's `StepCastle`; a `sessionOver`
+  of the event is cleared: the world goes on); `DealDamage` sends player damage through `CastleDamageOf` (dealt under
+  the event's rules when both are members in the dome in `Live`, dropped for a member in the band or a source outside
+  the dome, as before otherwise); `EnvironmentDamage` through `CastleEnvironment`; `RunCast` and `ResolveRay` of a
+  member in the dome run under `CastleScope` (`CastleCaster`: its blast damage and the enemies' capsules);
+  `StepPveLives` leaves the members out.
+- **The dome guard:** a blast (`ResolveRay`) or a spell (`RunSpell`, its aim point from `SpellAimPoint` plus 8 m) of a
+  player who is not a member in the dome is refused `Outside` when it may reach the dome. Log line: `Castle: the dome
+  guard refuses a cast of slot S at tick T: ...` (the first 8).
+- **The loose leash:** a member's client window may stand past the event zone's window (`LeashPlayer`'s inset for a
+  member; `OnWindowUpdate` takes its whole box); chunks the zone does not hold come from the edit store or the client's
+  own generator, as [world-2b2]'s bulk does.
+- **The reset in place** (`ResetCastle`): when the round ends the server sends the event's round with `phaseEndTick`
+  at the reset (the warning: `ServerSettings::castleResetTicks`, 60 s); a dead member stands up meanwhile. At the
+  reset it moves every player inside the curtain to the nearest attacker point (a new life), despawns every body of
+  the zone, makes every edited chunk that meets the dome again from the generator (out of the modified map and the
+  edit store, into every zone that holds it), sends it as `ChunkData` to every client whose window holds it (those
+  chunks are left out of its hash checks until their data went out: `Peer::resetHold`), makes the mechanisms and props
+  again and opens the castle (round, castle state, tickets and compass new). `Server::ResetCastleNow` runs it at once
+  (tests). Log line: `Castle: reset at tick T: M moved out, B bodies despawned, C edited chunks made again, K KiB of
+  ChunkData to N client(s) ..., X ms; open`.
+- **Tests:** `EventZone.AWalkInTransfersAtTheBandWithNoCorrection`, `EventZone.ACastFromOutsideTheDomeIsRefused`,
+  `EventZone.TheResetBringsThePristineCastleBackToAClientInView`; `WorldMode.ServerWindowSessionsAreCheckedAtParse`
+  parses the key. The drill: `vortex_server --session=engine/tools/server/sessions/world.session --land assets/world
+  --clients 2 --client-window 48 --castle-drill --round-seconds 60 --castle-reset-seconds 10 --ticks 600 --loss 0.05
+  --delay-ms 40 --jitter-ms 30` (2 bots walk a `sim::FindWalkPath` way from the village to the band, then to their
+  attacker points; bot 0 is put in the hall and claims; in `Live` bot 0 makes a sortie and they fight; after the reset
+  both walk back). Log lines: `CastleDrill: ...` and the end line `Castle: world: ...`.
+- **Measured** (the dev build, the Windows PC of 2026-12-04, not the UHD 620 laptop; the drill runs of that day): the event zone is made at
+  tick 30 (the village is about 207 m from the centre, so it loads with the first player) and built 190-230 ticks
+  later (bodies 4-5 ms); it holds 14 404 store slots (the estimate said 12 575; the spawn zone holds about 18 300,
+  together 32 700 of 58 140). The walk from the village to the band: a 120 m way, the move at 117-119 m with no
+  correction (the test: 0 corrections, 0 snaps). The reset: 29-96 edited chunks made again, 87-378 KiB of
+  `ChunkData` to 1-2 clients, 30-119 ms of server time in one tick, 64-68 bodies despawned and 64-65 made again. A
+  fight of 60 s: 2 kills, 225-267 hp of damage. The last run passed every step: `hashes equal`, entities agree in the event zone (64-65
+  objects) and at the end, 0 hash or entity mismatches.
+- **Open:** the dome shell and the banner poles (`kFortGoldenHash`), the HUD line at the crossing, charges for the
+  members' casts (they cast as in the sandbox), the event's `Live` for more than one attacker side, the leave rule,
+  and the owner's windowed walk to the castle.
+
 ## Stages
 
 | ID | Stage | Depends on | Contracts | Est. | Acceptance | State | Commits (engine / game) | History |
@@ -1016,7 +1084,7 @@ The first unopposed runs (one bot per route, 300 s each; fix: what is to change)
 | `[castle-5]` | Interactions on today's mechanisms: every door, portcullis and lever placed; bars; the hidden door; cauldrons; props (cap 48) and stone baskets; the bell, the well, torches | `[castle-4]`, `[mech-1]` | none on the wire; the bar rule in `sim::ApplyUse` | 5-6 days | the caps test (44 mechanisms, 48 props, 14 lights); the bell and well rules in sim tests; a G29 run with the defend bots using cauldrons and bars; the `Join:` bytes recorded | Built in part (2026-12-02, not reviewed): "The interactions as built"; 5 door leaves, 3 bars with the Locked rule, 45 props, 2 tunnel torches; the other doors, cauldrons, the bell, the well and torches that go out are open | - | - |
 | `[castle-6]` | The event rules on the fixed `hollowkeep.session`: the dome and the band (plan data; play bounds grow to the dome's box plus the band, about 240 x 240 m), membership by feet, the held castle box in `Open` and for attackers in `Muster`, the hall claim (contest, the first-entry tie-break, the Great Winch thrown), `Muster`, sides from parties, the spawn points D1-D4 and A1-A5 with loss, regain and the choice, tickets and respawn delays, the leave rule, the abandoned rule, escaped defenders, `Broken`, the HUD lines | `[castle-5]`, `[world-4]` | protocol 23 (the zones branch takes 22), or the next free number (`RoundPhase` `Muster` 4, `RoundEnd` `Broken` 6, `RoundUpdate` + tickets per side + the claim's side, progress and contest, `MessageType` 30 `SpawnChoice`, `Roster` team 0 = not in the event); the plan's spawn points and dome are data outside `FortPlanHash` | 6-8 days | `CastleEvent.*` sim tests (claim contested, the tie-break, intruders moved only after a contest, a lost and regained point, the spawn defaults on 2 sides, tickets, respawn delays, the leave death, abandoned hold); a `FortTests` test that every spawn point stands on open ground in the dome; G29's opposed runs end by each win kind once in the matrix | Built in part (2026-12-02, not reviewed): "The event rules as built"; the claim, the tie-break, Muster, the points, the defaults, tickets and Broken on `hollowkeep-event.session`, protocol 25; the open parts built on 2026-12-04 (not reviewed), protocol 27: attacker sides beyond 2, the held box, the leave rule, Abandoned, escaped defenders, the spawn choice, the HUD lines and the claim and tickets on the wire; Forfeit and G29's opposed runs are open | - | - |
 | `[castle-7]` | The siege compass: the plan's wall bays (about 110) and the weak spots' bays, the through-line test after `EmitOp`, the ward boxes, the gate and door boxes, the mine zone; the 7 mark kinds with their lifetimes; `SiegeMark` to the defenders (a breach also to the side that opened it); the HUD ring and its text line | `[castle-6]` | protocol 24, or the next free number (`MessageType` 31 `SiegeMark`, the mark kinds) | 4-5 days | `SiegeCompass.*` net tests: a blast through the old gate marks a breach and a Barricade Wave over it clears it; the plug, a gate hit, a ward count, a respawn and a lost point each mark once; attackers get only their own breach; the bay test's cost logged under 0.1 ms per op; a G29 line `SiegeSim: marks ...`; a screenshot of the ring in the owner's windowed check | Built in part (2026-12-02, not reviewed): "The siege compass as built"; the 7 mark kinds, `SiegeMark` (31, 10 B, protocol 25) to the defenders, the ring on the game's HUD; the wall bays, the through-line test and the breach for its opener built on 2026-12-04 (not reviewed); the gates' marks from mechanisms, G29's marks line and the windowed check are open | - | - |
-| `[castle-8]` | The event in the open world: the event zone on the world server (a fixed 72-chunk window round the dome, loaded within 300 m, the Hollowkeep template), the hand-over at the band by a zone transfer, the loose leash (`ChunkData` from the edit store past the zone's window), rules by zone, the dome guard, the dome shell and the banner poles, the offline HUD line, the reset in place | `[castle-7]`, `[world-2b2]` and `[world-3]` merged | `kFortGoldenHash` (the poles; `buildHash`); no protocol change (e) | 6-8 days | `EventZone.*` net tests (a walk-in transfers at the band with no correction, a cast from outside is refused, the reset brings the pristine castle back to a client in view); a `vortex_server --session=world.session` drill: 2 bots walk from the village to the castle, claim, fight and walk out, with `hashes equal`, `Entities: ... agree` and the store use logged; the reset's time and bytes measured | Designed | - | - |
+| `[castle-8]` | The event in the open world: the event zone on the world server (a fixed 72-chunk window round the dome, loaded within 300 m, the Hollowkeep template), the hand-over at the band by a zone transfer, the loose leash (`ChunkData` from the edit store past the zone's window), rules by zone, the dome guard, the dome shell and the banner poles, the offline HUD line, the reset in place | `[castle-7]`, `[world-2b2]` and `[world-3]` merged | `kFortGoldenHash` (the poles; `buildHash`); no protocol change (e) | 6-8 days | `EventZone.*` net tests (a walk-in transfers at the band with no correction, a cast from outside is refused, the reset brings the pristine castle back to a client in view); a `vortex_server --session=world.session` drill: 2 bots walk from the village to the castle, claim, fight and walk out, with `hashes equal`, `Entities: ... agree` and the store use logged; the reset's time and bytes measured | Built in part (2026-12-04, not reviewed): "The event in the open world as built"; the event zone, the hand-over, rules by zone, the dome guard, the loose leash, the reset in place, the drill; no protocol change; the dome shell, the poles and the HUD line are open | - | - |
 | `[castle-9]` | Siege kit and ropes: G1's and the keep's drawbridges, the Great Winch, the postern, the crane, the keep hoist, the chains, rope ladders and grapples | `[mech-2]` session part, `[mech-3]`, `[mech-5]` climb volumes | `[mech-2]`, `[mech-3]` protocols; `kPlayerRuleRevision` 7 with `[mech-5]` | 5-7 days after its dependencies | rope and winch drills with bots; G29 with chains cut; `Movement.NoCorrectionAbove2cmOnFlatGround` stays at 0 | Designed | - | - |
 | `[castle-10]` | Tuning and polish: the full matrix, the uneven-fight targets, the spawn points' places, the compass's lifetimes | `[castle-8]` | none | 3-4 days | the targets of "The tuning loop" met or the owner accepts the gap | Designed | - | - |
 

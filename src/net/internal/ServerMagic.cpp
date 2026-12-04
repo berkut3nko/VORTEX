@@ -215,6 +215,12 @@ namespace vortex::net {
             if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = CastRejection::Outside;
             return;
         }
+        if (castleWorld && DomeGuardRefuses(q.player, SpellAimPoint(q.request), kSpellGuardMetres)) {
+            // [castle-8] The dome guard: a spell from outside the dome that may reach it (castle-siege.md "Entry").
+            ++stats.spellsRefused;
+            if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = CastRejection::Outside;
+            return;
+        }
         if (q.player != 0 && Rules().castleEvent) {
             // [castle-6] The held castle box: the point the caster looks at (64 m at most, else the eye) inside it refuses
             // the spell Held before any op (castle-siege.md "Phases").

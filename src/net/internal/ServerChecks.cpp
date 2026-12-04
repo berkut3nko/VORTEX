@@ -88,7 +88,7 @@ namespace vortex::net {
             const voxel::CellState state = world.StateOf(c);
             return state == voxel::CellState::Dense || state == voxel::CellState::Packed;
         };
-        in.skip = [&p](const glm::ivec3& c) { return p.queued.contains(c); };
+        in.skip = [&p](const glm::ivec3& c) { return p.queued.contains(c) || p.resetHold.contains(c); };   // [castle-8] resetHold
         in.feet = p.player ? glm::dvec3(p.player->state.position) : glm::dvec3(tmpl.spawn);
         in.velocity = p.player ? glm::dvec3(p.player->state.velocity) : glm::dvec3(0.0);
         in.chunkMetres = static_cast<double>(voxel::kChunkSize) * static_cast<double>(world.VoxelSize());

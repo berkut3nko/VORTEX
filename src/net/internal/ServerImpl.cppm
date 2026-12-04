@@ -199,6 +199,9 @@ namespace vortex::net {
             /// [world-2b2] Chunks whose ChunkData waits for its sim zone to load the cell (a quick move): queued again once
             /// loaded, never dropped while in the window.
             std::vector<glm::ivec3> deferred;
+            /// [castle-8] Chunks the castle's reset sends again: no HashCheck picks them until their ChunkData is delivered
+            /// (sent, and no bulk byte in flight), so the client never compares its old copy with the new one.
+            std::unordered_set<glm::ivec3, ChunkCoordHash> resetHold;
             glm::ivec3 sortedFor{0};      ///< the player's chunk when `chunks` was sorted
             /// The entries at the back of `chunks` that are the nearest, sorted (review of stage 7b: only
             /// they are kept in order, the rest is selected again when they run out). 0: select now.
@@ -324,6 +327,36 @@ namespace vortex::net {
 
         /// [world-2b2] A sim zone's window follows its focus with this slack (WorldConfig::recenterSlackChunks).
         inline constexpr int32_t kZoneFollowSlackChunks = 1;
+
+        /// [castle-8] Hollowkeep's event on a world server (castle-siege.md "Entry: walk in from the open world";
+        /// ServerCastleWorld.cpp). Distances are metres from the dome's centre on x and z.
+        inline constexpr double kEventLoadMetres = 300.0;      ///< the event zone loads when a player's feet come this near
+        inline constexpr double kEventInMetres = 120.0;        ///< the band's outer edge: a player this near moves into the event zone
+        inline constexpr double kEventPlanOutMetres = 108.0;   ///< a member past this gets a world zone loaded for it (it waits)
+        inline constexpr double kEventOutMetres = 124.0;       ///< a member past this moves into its world zone
+        /// The event zone's fixed window: the band, the move box and the flood margin on each side, with room for the leave.
+        inline constexpr int32_t kEventZoneChunks = 80;
+        inline constexpr uint32_t kEventEndTicks = 3600;       ///< the zone ends this long after the last player left 300 m
+        /// A spell's operations may reach this far past its aim point (e): the dome guard's margin for spells.
+        inline constexpr double kSpellGuardMetres = 8.0;
+
+        struct CastleWorld {
+            sim::RegionTemplate tmpl;                  ///< the castle's template: mechanisms, props, lights (no operations)
+            sim::FightRules rules;                     ///< the event's rules (Rules() in a CastleScope)
+            uint32_t zoneId = 0;                       ///< the event zone (0: not loaded)
+            bool built = false;                        ///< its mechanisms and props are made
+            bool lightsMade = false;                   ///< the template's lights are sent (once: every client keeps them)
+            bool refusedLogged = false;
+            uint32_t madeTick = 0, lastNearTick = 0;
+            uint32_t resetTick = 0;                    ///< the reset in place runs at this tick (0: none planned)
+            struct Stats {
+                uint32_t loads = 0, ends = 0, enters = 0, leaves = 0, guardRefused = 0, resets = 0;
+                uint32_t lastResetChunks = 0, lastResetBodies = 0, lastResetMoved = 0, lastResetClients = 0;
+                uint64_t lastResetBytes = 0;
+                double lastLoadMs = 0.0, lastResetMs = 0.0;
+                uint32_t lastLoadTicks = 0;
+            } stats;
+        };
 
         /// The client window a peer has before its first WindowUpdate (chunks per side).
         inline constexpr int32_t kDefaultClientWindowChunks = 48;
@@ -796,8 +829,8 @@ namespace vortex::net {
         bool sessionOver = false;                            // the Ended phase ran out
         bool endNow = false;                                 // ... with end_session: disconnect every peer after this tick's Flush
         sim::RoundPhase loggedPhase = sim::RoundPhase::Warmup;
-        const sim::FightRules& Rules() const { return settings.session.fight; }
-        bool Fighting() const { return settings.session.fight.Active(); }
+        const sim::FightRules& Rules() const { return castleScope ? castleWorld->rules : settings.session.fight; }
+        bool Fighting() const { return Rules().Active(); }   // [castle-8] the event's rules inside a CastleScope
         /// The team a joiner gets (fewer players, ties to 1; kNoTeam in a sandbox).
         sim::TeamId JoinTeam(uint8_t slot);
         /// @brief ServerSettings::slotSpawns' feet of `slot` (the siege simulation), if it has one.
@@ -838,6 +871,44 @@ namespace vortex::net {
         void CastleLever(size_t index);
         std::optional<sim::SiegeCompass> compass;      ///< [castle-7] the defenders' compass
         void StepCompass(const std::vector<sim::CastlePlayer>& players);
+        // [castle-8] Hollowkeep's event on a world server (castle-siege.md "Entry: walk in from the open world", "Time
+        // limits and the reset"; ServerCastleWorld.cpp). The world stays a sandbox; the event zone's members play the
+        // event's rules inside a CastleScope: Rules() is the event's, PlayersBySlot and SendToJoined see the members only,
+        // `tmpl` is the castle's and the current zone is the event zone.
+        std::optional<CastleWorld> castleWorld;
+        bool castleScope = false;
+        struct CastleScope {
+            explicit CastleScope(Impl& impl);
+            ~CastleScope();
+            CastleScope(const CastleScope&) = delete;
+            CastleScope& operator=(const CastleScope&) = delete;
+            Impl& s;
+            bool was;
+            std::optional<ZoneScope> zone;
+        };
+        Zone* EventZone() const { return castleWorld && castleWorld->zoneId != 0 ? ZoneById(castleWorld->zoneId) : nullptr; }
+        bool InEventZone(const Peer& p) const { return castleWorld && castleWorld->zoneId != 0 && p.zoneId == castleWorld->zoneId; }
+        /// Metres on x and z from the dome's centre.
+        double DomeDistance(const glm::vec3& feet) const;
+        void StartCastleWorld();                             // at Start: the plan, the template, the rules
+        void StepCastleWorld();                              // every tick before the zones: the event zone's load, build and end
+        void MakeEventZone();
+        void BuildCastleBodies();                            // the template's mechanisms, props and (once) lights in the event zone
+        void CastleMoved(Peer& p, uint32_t from, uint32_t to);   // a move into or out of the event zone
+        void StepCastleWorldFight();                         // after StepPveLives: the event's rules, the warning, the reset
+        /// What DealDamage does with `event` on a world server with the event: 0 as usual, 1 deal it under the event's
+        /// rules, 2 drop it (a member in the band, or a player outside the dome).
+        int CastleDamageOf(const sim::DamageEvent& event) const;
+        bool CastleEnvironment(uint8_t slot) const;          // a member in the dome in Live: falls and lava hurt
+        bool CastleCaster(uint8_t player) const;             // a member in the dome: its casts aim and hurt under the event's rules
+        /// The dome guard: a cast of a player outside the dome (not a member in it) whose operations may reach the dome
+        /// (`point` within the dome's radius plus `reach`) is refused Outside.
+        bool DomeGuardRefuses(uint8_t player, const glm::dvec3& point, double reach);
+        /// A spell's aim: the first terrain its eye ray meets within castRange, else the ray's end.
+        glm::dvec3 SpellAimPoint(const sim::ActionRequest& request) const;
+        void ResetCastle();
+        void ReleaseResetHolds(PeerId id, Peer& p);
+        std::string CastleWorldLine() const;
         void FightJoin(Peer& p);                             // log, RoundUpdate + Roster to the joiner, Roster to the others
         void FightLeave(uint8_t slot);
         void DealDamage(const sim::DamageEvent& event);      // decision 16: the one damage entry

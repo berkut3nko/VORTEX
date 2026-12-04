@@ -59,6 +59,9 @@ export namespace vortex::voxel {
         /// @brief True if a chunk is stored (reads the region file on first use, like Load).
         bool Contains(const glm::ivec3& chunk);
         void Save(const glm::ivec3& chunk, std::vector<uint8_t> bytes);
+        /// @brief [castle-8] Removes a stored chunk (the castle's reset: the generator makes it again). False when none was
+        /// stored.
+        bool Erase(const glm::ivec3& chunk);
         /// @brief Writes all modified regions. Returns the number of files written.
         size_t Flush();
         size_t StoredChunkCount() const;

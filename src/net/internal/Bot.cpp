@@ -226,6 +226,15 @@ namespace vortex::net {
         }
     }
 
+    void Bot::SetWaypoints(std::vector<glm::vec2> waypoints, bool fight) {
+        m_Settings.pilot.waypoints = std::move(waypoints);
+        m_Settings.pilot.fight = fight;
+        m_Settings.pilot.casts = false;
+        m_Settings.pilot.stuckTicks = 900;
+        if (m_Pilot)
+            m_Pilot = std::make_unique<BotPilot>(m_Client->Region(), m_Settings.seed != 0 ? m_Settings.seed : 0xb07u + m_Settings.id, m_Settings.pilot);
+    }
+
     void Bot::Pass(double seconds, bool acting, const std::function<void()>& whileLoading) {
         Client& c = *m_Client;
         if (c.State() == ClientState::Welcomed && !m_Simulation && !m_AttachFailed) BuildAndAttach(whileLoading);

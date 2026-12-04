@@ -14,6 +14,16 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **The castle event on the world server [castle-8]: built in part, not reviewed** (2026-12-04;
+  [design/castle-siege.md](design/castle-siege.md) "The event in the open world as built"). `world.session` has
+  `castle_event = 1`: an event zone (80 x 80 chunks, the hollowkeep template) loads when a player comes within 300 m
+  and ends 60 s after the last one leaves; a player moves into it at the band (96-120 m) with no correction and no
+  snap; the castle rules act for members in the dome only, the world stays a sandbox; a cast from outside that aims
+  into the dome is refused `Outside`; after Ended the reset makes the edited chunks and the bodies again in place.
+  No protocol change. Tests `EventZone.*`; the drill `vortex_server --castle-drill`. Measured on this PC (not the UHD
+  620): the event zone holds 14 404 store slots and builds in 190-230 ticks; a reset sends 87-378 KiB of `ChunkData`
+  in 30-119 ms of server time. Not done: the dome shell and the banner poles, the HUD line at the crossing, charges
+  for members; windowed play is not checked by us.
 - **Magic rules of 2026-12-04: built, not reviewed** ([design/magic.md](design/magic.md) "The owner's revision (decided
   2026-12-04): charged casts, enemies stop spells, larger areas"). Charged casts: a bar spell with no drawn shape (not
   the Dash) charges while RMB is held (`PlayerButton_Charge`, a level) and goes at the release; under 12 ticks a tap,
@@ -687,7 +697,7 @@ In rough order:
   attacker sides beyond 2, the spawn choice, the leave rule, Abandoned and escaped defenders; castle-siege.md "The event
   rules as built"; open: Forfeit and G29's opposed runs),
   [castle-7] the siege compass (protocol 25; built in part on 2026-12-02; the wall bays, the through-line test and the
-  breach mark for its opener built on 2026-12-04), [castle-8] the walk-in event on the world server after [world-2b2]
+  breach mark for its opener built on 2026-12-04), [castle-8] the walk-in event on the world server (built in part on 2026-12-04, no protocol change: the event zone, the hand-over at the band, rules by zone, the dome guard, the reset in place, `--castle-drill`; the dome shell, the poles and the HUD line are open; castle-siege.md "The event in the open world as built") after [world-2b2]
   and [world-3] are merged, [castle-9] after [mech-2]'s session part, [mech-3] and [mech-5], [castle-10] tuning.
   27-35 d (e) for [castle-4]..[castle-8].
 - [si-1] objects break under their own weight and [si-3] re-checks away from casts, after W1 (shred.md SI plan).
@@ -754,7 +764,7 @@ never been measured.
 
 ## State
 
-Tests: **1455** in ctest: 1447 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1458** in ctest: 1450 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

@@ -1919,6 +1919,14 @@ TEST(WorldMode, ServerWindowSessionsAreCheckedAtParse) {
     EXPECT_TRUE(net::ParseSession(text, c, error)) << error;   // not loaded: the map's bake is the server's
     EXPECT_EQ(c.serverWindowChunks, 96u);
     EXPECT_EQ(c.zoneWindowChunks, 72u);
+    // [castle-8] castle_event: world.session has it; it round-trips; it needs zone_window and the land generator.
+    EXPECT_TRUE(c.castleEvent);
+    ASSERT_TRUE(net::ParseSession(net::FormatSession(c), back, error)) << error;
+    EXPECT_TRUE(back.castleEvent);
+    EXPECT_FALSE(net::ParseSession(base + "server_window = 128\ncastle_event = 1\n", c, error));
+    EXPECT_NE(error.find("castle_event"), std::string::npos) << error;
+    EXPECT_FALSE(net::ParseSession(base + "server_window = 96\nzone_window = 64\ncastle_event = 1\n", c, error));
+    EXPECT_NE(error.find("castle_event"), std::string::npos) << error;
     // [world-2b2] zone_window: with server_window, at most its size; it round-trips.
     EXPECT_FALSE(net::ParseSession(base + "zone_window = 64\n", c, error));
     EXPECT_FALSE(net::ParseSession(base + "server_window = 64\nzone_window = 96\n", c, error));
