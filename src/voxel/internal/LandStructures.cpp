@@ -2328,6 +2328,7 @@ namespace vortex::voxel {
             const Rule& rule = kRules[size_t(kind)];
             return glm::abs(Turned(turn, {rule.halfU, 0.0f})) + glm::abs(Turned(turn, {0.0f, rule.halfV}));
         };
+        float groundCap = 80.0f;   // the highest ground a site stands on (the summit lookout's is higher)
         const auto fits = [&](LandStructureKind kind, glm::vec2 c, int turn, int cluster) {
             const Rule& rule = kRules[size_t(kind)];
             const glm::vec2 h = extent(kind, turn);
@@ -2358,7 +2359,7 @@ namespace vortex::voxel {
                     const bool lived = kind == LandStructureKind::House || kind == LandStructureKind::Garden || kind == LandStructureKind::Field ||
                                        kind == LandStructureKind::Pen || kind == LandStructureKind::Well;
                     const bool sameRole = clusters[size_t(l.cluster)].role == clusters[size_t(cluster)].role;
-                    if ((l.kind == kind && !lived) || sameRole)
+                    if (groundCap <= 80.0f && ((l.kind == kind && !lived) || sameRole))   // the summit lookout keeps only the spacing
                         if (d2 < kSameKind * kSameKind) return false;
                 }
             }
@@ -2371,7 +2372,7 @@ namespace vortex::voxel {
                     hi = std::max(hi, g);
                     if (hi - lo > rule.reliefMax) return false;
                 }
-            if (lo < 2.0f || hi > 80.0f || hi - lo < rule.reliefMin) return false;
+            if (lo < 2.0f || hi > groundCap || hi - lo < rule.reliefMin) return false;
             // The fine grid's cells are 1 m and its water cells 4 m: these steps see every one.
             for (float z = -h.y - 1.5f; z <= h.y + 1.51f; z += 1.0f)
                 for (float x = -h.x - 1.5f; x <= h.x + 1.51f; x += 1.0f)
@@ -2797,6 +2798,37 @@ namespace vortex::voxel {
         singles(LandRole::Border, 2,
                 candidates([](const Spot& s) { return s.rise >= 4.0f && s.relief <= 3.0f && s.road >= 60.0f; }, [](const Spot& s) { return -s.rise; }),
                 [](const Spot&) { return LandStructureKind::WallRun; }, [&](LandStructureKind, glm::vec2 c) { return downhill(c); }, LandStructureKind::WallRun);
+
+        // A summit lookout near the village (the owner's hot fix of 2026-12-04): on the highest spot within 300 m of the
+        // village point where one fits, a hill tower, else a chime tower, else a tower stump; tried at the spot and 4 and
+        // 8 m round it.
+        if (village.x < 1.0e8f) {
+            groundCap = 120.0f;
+            const auto idx = candidates([](const Spot& s) { return s.village <= 300.0f && s.village >= 60.0f; },
+                                        [&](const Spot& s) { return -ground(s.at); });
+            bool placed = false;
+            for (size_t n = 0; n < idx.size() && n < 64 && !placed; ++n) {
+                const Spot& s = spots[idx[n]];
+                const size_t sites = out.sites.size(), lotCount = lots.size();
+                const int cluster = open(LandRole::Lookout, s.region);
+                for (const LandStructureKind kind : {LandStructureKind::HillTower, LandStructureKind::ChimeTower, LandStructureKind::TowerStump}) {
+                    for (int k = 0; k < 17 && !placed; ++k) {
+                        const glm::vec2 c = k == 0 ? s.at : s.at + glm::vec2(kDir8[(k - 1) % 8][0], kDir8[(k - 1) % 8][1]) * (k <= 8 ? 4.0f : 8.0f);
+                        const int turn = kind == LandStructureKind::HillTower ? downhill(c) : toward(c, village);
+                        placed = place(kind, c, turn, Hash32(s.hash + 0x73756du), cluster);
+                        // The top 2 m under the build ceiling (128 m) stay clear.
+                        if (placed && float(out.sites.back().max.y) * vs > 126.0f) {
+                            out.sites.pop_back();
+                            lots.pop_back();
+                            placed = false;
+                        }
+                    }
+                    if (placed) break;
+                }
+                if (!placed) drop(cluster, sites, lotCount);
+            }
+            groundCap = 80.0f;
+        }
 
         // The index: each site under every cell its voxel bounds meet.
         out.bucket = std::max(1, int(std::floor(32.0f / vs)));

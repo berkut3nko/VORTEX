@@ -331,7 +331,9 @@ is not part of this revision's rules.
 ##### Charged casts
 
 - **Which spells.** Every bar spell that takes no drawn shape (the game's `SpellChoice::FiresAtPress`), except the
-  Dash. The game's `SpellChoice::Charges` names them. A drawn shape, the advanced mode and the Dash do not charge.
+  Dash. The game's `SpellChoice::Charges` names them. A draw spell (and the advanced mode) charges while its RMB hold
+  has no second gesture point (the game's `TapHold`): its release is a charged tap. When the hold draws a shape, the
+  game drops the Charge level, the count goes to 0 and the shape casts uncharged. The Dash does not charge.
 - **The input.** RMB held starts the charge. The game holds `sim::PlayerButton_Charge` (64, a level) on every tick of
   the hold. The release sends the Spell edge at the crosshair, as a tap. LMB during the hold cancels the charge.
 - **The count.** `sim::StepPlayer` counts the ticks the Charge button is held (`PlayerState::spellCharge`, at most 255)
@@ -340,9 +342,10 @@ is not part of this revision's rules.
 - **The scale.** `sim::ChargePermille`: under 12 ticks (`chargeMinTicks`) a tap at 1000; then linear to 1300
   (`chargeMaxPermille`) at 120 ticks (`chargeFullTicks`, 2 s); 1300 after that. `sim::ChargedSpell` multiplies the
   damage (direct, zone, splash, scorch), the zone, splash, burst, floe, rime, heat, shatter, blow and drawn-zone radii,
-  the Burst disc, half width and plane, the seed discs, the fill and visit caps, the pops, the rise and the Pierce
-  budget and reach by the permille, rounded down. Durations, strengths, lifetimes, the bore's radius and the mana cost
-  do not change. A Rune Trap's burst keeps the charge of its cast (`ZoneOwner::chargePermille`).
+  the Burst disc, half width, half thickness and plane, the seed discs, the fill and visit caps, the pops, the rise
+  and the fall, the bore's radius and power, the blow's power and the Pierce reach by the permille, rounded down; the
+  Pierce budget by the permille cubed (a wider and longer bore). Durations, strengths, lifetimes and the mana cost do
+  not change (the owner's hot fix of 2026-12-04: the bore's radius and the powers grow, so a charge is visible). A Rune Trap's burst keeps the charge of its cast (`ZoneOwner::chargePermille`).
 - **The slow walk.** While the Charge button is held, the player walks at 60 % of the walk speed
   (`sim::kChargeWalkPermille`) and cannot run. This changes what `StepPlayer` returns: `kPlayerRuleRevision` 7.
 - **The pictures.** The remote record carries the charge ticks (`RemotePlayer::charge`, 0 when not charging) and
@@ -540,8 +543,9 @@ plating's 25 s life and its 2 s crack set the rhythm: a breach window opens ever
 
 ### Input and HUD (game-ui.md: `HudCanvas` quads and the 5 x 9 font, no ImGui)
 
-- **Keys (the spell bar, decided 2026-12-01, the owner: "simpler casting with icons"):** LMB blast; 1-8 pick a slot of
-  the bar, the wheel steps through all 16 spells, R shows the other page; RMB casts the selected spell at the crosshair
+- **Keys (the spell bar, decided 2026-12-01, the owner: "simpler casting with icons"):** LMB blast; 1-8 pick a FIGHT
+  spell, Shift+1-8 a BUILD spell (the owner's hot fix of 2026-12-04: one key per spell; the bar shows both pages as
+  two rows with their keys), the wheel steps through the shown page, R shows the other page; RMB casts the selected spell at the crosshair
   (a tap at the release point, with the spell's form forced); RMB held and drawn 1 m or more shapes it: a Burst spell
   sends a Line, a Plume spell a Rise, a Flow spell a Fall (the release point), a Pierce spell a tap. A Barricade Wave
   drawn on the bar takes only its first and last point (decided 2026-12-02, the owner): the straight line between them,
