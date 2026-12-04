@@ -141,7 +141,7 @@ namespace vortex::net {
 
     void Server::Impl::SendToJoined(const std::vector<uint8_t>& bytes) {
         for (const auto& [id, p] : peers)
-            if (p.joined && p.player && !p.closing) Send(id, Channel::Events, bytes);
+            if (p.joined && p.player && !p.closing && (!castleScope || InEventZone(p))) Send(id, Channel::Events, bytes);   // [castle-8]
     }
 
     Roster Server::Impl::MakeRoster() {
@@ -220,6 +220,15 @@ namespace vortex::net {
     void Server::Impl::DealDamage(const sim::DamageEvent& event) {
         // [chr-3] Damage to a goblin: any session, any phase (characters.md "Goblins").
         if (event.goblin != 0) return DealGoblinDamage(event);
+        // [castle-8] On a world server with the event: the event zone's members fight under its rules, in the dome only.
+        if (castleWorld && !castleScope) {
+            const int castle = CastleDamageOf(event);
+            if (castle == 2) return;
+            if (castle == 1) {
+                CastleScope scope(*this);
+                return DealDamage(event);
+            }
+        }
         // [chr-3] A sandbox with `pve` takes only the goblins' damage (players never hurt players there).
         const bool pve = !Fighting() && Rules().pve && event.cause == static_cast<uint8_t>(sim::DamageCause::Goblin);
         if ((!pve && (!Fighting() || round.phase != sim::RoundPhase::Live)) || event.target == 0) return;
@@ -276,6 +285,10 @@ namespace vortex::net {
     }
 
     void Server::Impl::EnvironmentDamage(uint8_t slot, const sim::PlayerState& before, const sim::PlayerState& after) {
+        if (castleWorld && !castleScope && CastleEnvironment(slot)) {   // [castle-8] a member in the dome in Live
+            CastleScope scope(*this);
+            return EnvironmentDamage(slot, before, after);
+        }
         if (!Fighting() || round.phase != sim::RoundPhase::Live) return;
         sim::FighterState& f = fighters[slot];
         if (!f.spawned || f.dead) return;
@@ -334,7 +347,10 @@ namespace vortex::net {
     }
 
     void Server::Impl::StepFight() {
-        if (!Fighting()) return StepPveLives();
+        if (!Fighting()) {
+            StepPveLives();
+            return StepCastleWorldFight();   // [castle-8] the event on a world server
+        }
         if (!sessionOver) StepRoundAndLives();
         FlushRoster();
     }

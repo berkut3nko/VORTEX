@@ -96,6 +96,8 @@ namespace vortex::net {
             if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = CastRejection::Outside;
             return false;
         }
+        std::optional<CastleScope> castle;   // [castle-8] as in RunCast
+        if (CastleCaster(q.player)) castle.emplace(*this);
         sim::ActionAim aim;
         // The living enemies' capsules take a cast in a fight (review of [wp-7]); a sandbox's rays pass players as before.
         const std::vector<sim::PlayerView> views = Fighting() && q.request.player != 0 ? PlayerViews() : std::vector<sim::PlayerView>{};
@@ -103,6 +105,17 @@ namespace vortex::net {
         if (aim.atBody) ++stats.castsAtBodies;        // as before: counted when a body took it, even if then Outside
         if (why == sim::ActionRefusal::Missed) ++stats.castsMissed;
         if (why == sim::ActionRefusal::Outside) ++stats.castsRejected;
+        // [castle-8] The dome guard: nobody shapes the castle from outside the dome (castle-siege.md "Entry").
+        if (why == sim::ActionRefusal::None && castleWorld) {
+            const double vs = static_cast<double>(zone->simulation->World().VoxelSize());
+            const glm::dvec3 centre = glm::dvec3(aim.sphere.center) * (vs / 16.0);
+            if (DomeGuardRefuses(q.player, centre, static_cast<double>(aim.sphere.radius) * (vs / 16.0))) {
+                ++stats.castsRejected;
+                if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick)
+                    p->player->castRejected = CastRejection::Outside;
+                return false;
+            }
+        }
         if (why == sim::ActionRefusal::None) {
             q.sphere = aim.sphere;
             q.body = aim.atBody ? aim.body : scene::kNoEntity;
@@ -141,6 +154,9 @@ namespace vortex::net {
     }
 
     void Server::Impl::RunCast(const QueuedCast& q, bool overdue) {
+        // [castle-8] A member in the dome casts under the event's rules (its damage, its views).
+        std::optional<CastleScope> castle;
+        if (CastleCaster(q.player)) castle.emplace(*this);
         const uint32_t tick = Tick();
         const uint32_t firstOpSeq = LastOpSeq() + 1;
         // Wall time is logged only (shred.md R5): nothing below reads it to schedule.

@@ -128,6 +128,10 @@ export namespace vortex::net {
         /// [world-2b2] With zone_window: over this many bytes in the edit store, casts and spells are refused (Outside;
         /// open-world.md "The edit store").
         uint64_t editStoreCapBytes = 512ull << 20;
+        /// [castle-8] With `castle_event`: the reset in place runs this long after the event's Ended phase (castle-siege.md
+        /// "Time limits and the reset": 60 s), and the event's Live phase lasts `castleRoundTicks` (0: the 600 s of the design).
+        uint32_t castleResetTicks = 3600;
+        uint32_t castleRoundTicks = 0;
         uint32_t maxZones = 32;
         uint32_t maxZonesPerPlayer = 4;
     };
@@ -471,6 +475,7 @@ export namespace vortex::net {
         std::vector<EntityInfo> Entities(uint8_t slot) const;
         /// @brief [world-2b] The sim zones now, the id of the one that holds the player of `slot` (0: no such player), and
         /// that zone's simulation (the spawn's without such a player).
+        /// [castle-8] ZoneCount does not count the castle event zone (EventZoneId).
         size_t ZoneCount() const;
         uint32_t ZoneMoves() const;       ///< [world-2b] players moved between sim zones so far
         /// @brief [world-2b] Every chunk of the modified map compared over the sim zones that hold it and the edit store:
@@ -527,6 +532,14 @@ export namespace vortex::net {
         voxel::WorldHashResult HashOver(const SyncBox& box) const;
         /// [world-2a] The `World:` line of a moving server window (open-world.md "The world mode"); empty otherwise.
         std::string WorldLine() const;
+        /// @brief [castle-8] With `castle_event`: the event zone (0: not loaded), the resets in place so far and the
+        /// `Castle: world ...` line (empty without the event).
+        uint32_t EventZoneId() const;
+        uint32_t CastleResets() const;
+        /// @brief [castle-8] Admin and tests: the reset in place now (castle-siege.md "Time limits and the reset"). False
+        /// without a built event zone.
+        bool ResetCastleNow();
+        std::string CastleWorldLine() const;
         /// @brief WorldHash over a box of chunks (a window-sized client's sync box).
         voxel::WorldHashResult Hash(const SyncBox& box) const;
         /// @brief Chunks the modified map holds (every chunk an event changed, never cleared).

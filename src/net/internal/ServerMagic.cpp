@@ -194,6 +194,12 @@ namespace vortex::net {
             if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = CastRejection::Outside;
             return;
         }
+        if (castleWorld && DomeGuardRefuses(q.player, SpellAimPoint(q.request), kSpellGuardMetres)) {
+            // [castle-8] The dome guard: a spell from outside the dome that may reach it (castle-siege.md "Entry").
+            ++stats.spellsRefused;
+            if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = CastRejection::Outside;
+            return;
+        }
         if (Zoned()) {
             // [world-2b2] The operators stop at this sim zone's window less the flood margin (and at the play bounds), as a
             // fixed window's do: no op changes a chunk outside the zone, so a client of another zone, which applies the

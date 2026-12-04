@@ -111,6 +111,9 @@ export namespace vortex::net {
         const BotPilot* Pilot() const { return m_Pilot.get(); }
         /// @brief Its siege pilot (BotSettings::siegeRoute or siegeDefence): nullptr when it has none.
         const SiegePilot* Siege() const { return m_Siege.get(); }
+        /// @brief [castle-8] New waypoints for its pilot (a new BotPilot with the same seed) and fight mode on or off; before the
+        /// Welcome they wait in its settings (`vortex_server --castle-drill`).
+        void SetWaypoints(std::vector<glm::vec2> waypoints, bool fight);
         const BotSettings& Settings() const { return m_Settings; }
         bool AttachFailed() const { return m_AttachFailed; }
         bool Loading() const { return m_Loading; }

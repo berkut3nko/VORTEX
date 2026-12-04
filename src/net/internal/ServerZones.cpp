@@ -101,6 +101,7 @@ namespace vortex::net {
     }
 
     glm::dvec3 Server::Impl::ZoneFocus(Zone& z) const {
+        if (castleWorld && z.id == castleWorld->zoneId) return z.focus;   // [castle-8] the event zone never moves
         // The middle of the feet of everyone it holds or will hold (its players, those moving to it, the spawn while it
         // is the spawn's), if one window holds them all; else the middle of those it keeps (the leavers are leashed);
         // else where it was.
@@ -207,7 +208,8 @@ namespace vortex::net {
         const voxel::World& w = z.simulation->World();
         const glm::ivec3 c = voxel::VoxelToChunk(w.WorldToVoxel(feet));
         const glm::ivec3 wmin = w.WindowMinChunk(), ws = w.WindowSize();
-        const int32_t inset = half + 1 + sim::kServerWindowMarginChunks + 1;
+        // [castle-8] The loose leash: in the event zone only the move box and one chunk more stay inside its window.
+        const int32_t inset = castleWorld && z.id == castleWorld->zoneId ? sim::kServerWindowMarginChunks + 3 : half + 1 + sim::kServerWindowMarginChunks + 1;
         if (c.x < wmin.x + inset || c.x >= wmin.x + ws.x - inset || c.z < wmin.z + inset || c.z >= wmin.z + ws.z - inset) return false;
         // Only the reach and the flood margin must be loaded: the rest of the client's box loads after the move (a hash
         // check skips a chunk the zone has not loaded, bulk waits for it), so a leaver waits a short time in its old zone,
@@ -233,6 +235,7 @@ namespace vortex::net {
 
     void Server::Impl::StepZones() {
         const uint32_t t = Tick();
+        StepCastleWorld();   // [castle-8] the event zone's load, build and end
         if (t % 30 == 0) {
             PlanZonesNow();
             // open-world.md "The edit store": over the cap the server refuses new casts and logs it once.
@@ -257,14 +260,43 @@ namespace vortex::net {
         std::vector<ZoneMember> members;
         members.push_back({kSpawnMember, chunkOf(glm::dvec3(tmpl.spawn)), spawnTarget != 0 ? spawnTarget : spawnZoneId});
         int32_t half = 0;                // the widest client window's half (the default without a client)
-        for (const auto& [id, p] : peers) {
+        // [castle-8] The event zone is no world zone: its members are planned only once they walk out past 108 m (their
+        // world zone loads while they play on in the event), and a player within 120 m of a built castle goes to it.
+        const Zone* eventZone = EventZone();
+        const bool eventReady = eventZone != nullptr && castleWorld->built;
+        std::vector<uint8_t> toEvent;
+        for (auto& [id, p] : peers) {
             if (!p.joined || !p.player) continue;
-            members.push_back({p.slot, chunkOf(glm::dvec3(p.player->state.position)), p.targetZone != 0 ? p.targetZone : p.zoneId});
             half = std::max(half, ClientHalf(p));
+            const double dome = DomeDistance(p.player->state.position);
+            if (eventZone != nullptr && p.zoneId == eventZone->id) {
+                if (dome <= kEventPlanOutMetres) {
+                    p.targetZone = 0;
+                    p.moveAsked = 0;
+                    continue;
+                }
+                members.push_back({p.slot, chunkOf(glm::dvec3(p.player->state.position)), p.targetZone});
+                continue;
+            }
+            if (eventReady && dome <= kEventInMetres) {
+                toEvent.push_back(p.slot);
+                continue;
+            }
+            members.push_back({p.slot, chunkOf(glm::dvec3(p.player->state.position)), p.targetZone != 0 ? p.targetZone : p.zoneId});
         }
+        for (const uint8_t slot : toEvent)
+            for (auto& [id, p] : peers)
+                if (p.joined && p.player && p.slot == slot && p.targetZone != eventZone->id) {
+                    p.targetZone = eventZone->id;
+                    p.moveAsked = Tick();
+                    const glm::vec3 at = p.player->state.position;
+                    Log::Info("World: slot {} at ({:.0f}, {:.0f}) m is to move from zone {} to the event zone {} (tick {})", p.slot, at.x, at.z,
+                              p.zoneId, eventZone->id, Tick());
+                }
         if (half == 0) half = kDefaultClientWindowChunks / 2;
         std::vector<ZoneInfo> infos;
-        for (const std::unique_ptr<Zone>& z : zones) infos.push_back({z->id, z->size});
+        for (const std::unique_ptr<Zone>& z : zones)
+            if (z.get() != eventZone) infos.push_back({z->id, z->size});
         ZoneRules rules;
         rules.lone = static_cast<int32_t>(settings.session.zoneWindowChunks);
         rules.wide = static_cast<int32_t>(settings.session.serverWindowChunks);
@@ -350,7 +382,9 @@ namespace vortex::net {
                 continue;
             }
             const glm::dvec3 feet(p.player->state.position);
-            if (ZoneHolds(*to, feet, ClientHalf(p))) {
+            // [castle-8] A member of the event leaves it only past 124 m; its world zone loads meanwhile.
+            const bool held = InEventZone(p) && DomeDistance(p.player->state.position) <= kEventOutMetres;
+            if (!held && ZoneHolds(*to, feet, ClientHalf(p))) {
                 MovePlayer(p, *to);
             } else {
                 // The new zone loads the leaver's box before the rest of its window: in the World's own order (every
@@ -378,6 +412,7 @@ namespace vortex::net {
         std::vector<uint32_t> idle;
         for (const std::unique_ptr<Zone>& z : zones) {
             if (z->id == spawnZoneId || z->id == spawnTarget) continue;
+            if (castleWorld && z->id == castleWorld->zoneId) continue;   // [castle-8] StepCastleWorld ends it
             bool used = false;
             for (const auto& [id, p] : peers) used = used || (p.player && (p.zoneId == z->id || p.targetZone == z->id));
             // Conjured matter waiting to expire keeps its zone (its expiry is that zone's operation).
@@ -480,6 +515,7 @@ namespace vortex::net {
         p.moveAsked = 0;
         Log::Info("World: slot {} moved from zone {} to zone {} at tick {} after {} ticks of loading ({:.1f} ms)", p.slot, from.id, to.id, Tick(),
                   waited, ms);
+        if (castleWorld) CastleMoved(p, from.id, to.id);   // [castle-8] into or out of the event
     }
 
     std::string Server::Impl::ZonesWorldLine() const {

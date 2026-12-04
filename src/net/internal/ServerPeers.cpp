@@ -66,7 +66,7 @@ namespace vortex::net {
     std::vector<std::pair<PeerId, Peer*>> Server::Impl::PlayersBySlot() {
         std::vector<std::pair<PeerId, Peer*>> out;
         for (auto& [id, p] : peers)
-            if (p.joined && p.player) out.emplace_back(id, &p);
+            if (p.joined && p.player && (!castleScope || InEventZone(p))) out.emplace_back(id, &p);   // [castle-8] the event's members
         std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.second->slot < b.second->slot; });
         return out;
     }

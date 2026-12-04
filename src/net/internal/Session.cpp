@@ -154,6 +154,8 @@ namespace vortex::net {
                 ok = Number(value, config.serverWindowChunks) && config.serverWindowChunks >= 64 && config.serverWindowChunks <= 256;
             } else if (key == "zone_window") {
                 ok = Number(value, config.zoneWindowChunks) && config.zoneWindowChunks >= 56 && config.zoneWindowChunks <= 256;
+            } else if (key == "castle_event") {
+                ok = Bool(value, config.castleEvent);
             } else if (key == "pack_hidden") {
                 ok = Bool(value, config.packHidden);
             } else if (key == "mechanisms") {
@@ -246,6 +248,10 @@ namespace vortex::net {
         }
         if (config.zoneWindowChunks != 0 && (config.serverWindowChunks == 0 || config.zoneWindowChunks > config.serverWindowChunks)) {
             error = "zone_window needs server_window, and at most its size";
+            return false;
+        }
+        if (config.castleEvent && (config.zoneWindowChunks == 0 || config.region.generator != sim::RegionGenerator::Land)) {
+            error = "castle_event needs zone_window and generator = land";
             return false;
         }
         // [wp-7] fight.md "Rules": a fight needs both team spawns (and Felling both towers), each at least 4 m
@@ -361,6 +367,7 @@ namespace vortex::net {
         s += std::format("chunk_capacity = {}\n", c.chunkCapacity);
         if (c.serverWindowChunks != 0) s += std::format("server_window = {}\n", c.serverWindowChunks);
         if (c.zoneWindowChunks != 0) s += std::format("zone_window = {}\n", c.zoneWindowChunks);
+        if (c.castleEvent) s += "castle_event = 1\n";
         s += std::format("pack_hidden = {}\n", c.packHidden ? 1 : 0);
         if (c.mechanisms) s += "mechanisms = 1\n";
         s += std::format("port = {}\n", c.port);

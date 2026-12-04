@@ -236,6 +236,7 @@ namespace vortex::net {
         if (Fighting() || !Rules().pve) return;
         const uint32_t tick = Tick();
         for (const auto& [id, p] : PlayersBySlot()) {
+            if (InEventZone(*p)) continue;   // [castle-8] the event's rules give its members their lives
             sim::FighterState& f = fighters[p->slot];
             if (f.dead) {
                 if (tick >= f.respawnTick) PveRespawn(p->slot);

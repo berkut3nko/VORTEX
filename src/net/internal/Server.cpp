@@ -162,7 +162,9 @@ namespace vortex::net {
         }
         const SyncBox box = ServerBox();
         const int32_t clientWindow = peer.hasWindow ? std::max(peer.window.size.x, peer.window.size.z) : 48;
-        const int32_t inset = clientWindow / 2 + 1 + sim::kServerWindowMarginChunks + 1;
+        // [castle-8] The loose leash: a member's client window may stand past the event zone's fixed window (its chunks
+        // there come from the edit store, or the client makes them); only the move box and one chunk stay inside.
+        const int32_t inset = InEventZone(peer) ? sim::kServerWindowMarginChunks + 3 : clientWindow / 2 + 1 + sim::kServerWindowMarginChunks + 1;
         const double chunk = static_cast<double>(voxel::kChunkSize) * static_cast<double>(zone->simulation->World().VoxelSize());
         const double x0 = (box.min.x + inset) * chunk, x1 = (box.Max().x - inset) * chunk;
         const double z0 = (box.min.z + inset) * chunk, z1 = (box.Max().z - inset) * chunk;
@@ -571,6 +573,7 @@ namespace vortex::net {
         s.started = true;
         s.StartMagic();
         s.StartGoblins();   // [chr-3] a land region's dungeon
+        if (s.Zoned()) s.StartCastleWorld();   // [castle-8] castle_event: Hollowkeep's event on this world server
 
         // The template: operations 1..k, lights as EntitySpawn, objects as server bodies.
         s.tmpl = sim::BuildRegionTemplate(*s.zone->simulation, s.region);
@@ -831,7 +834,8 @@ namespace vortex::net {
         return s.EntitiesIn(s.SpawnZone());
     }
 
-    size_t Server::ZoneCount() const { return m_Impl->zones.size(); }
+    // [castle-8] The event zone is not a world zone: it is not counted here (Server::EventZoneId names it).
+    size_t Server::ZoneCount() const { return m_Impl->zones.size() - (m_Impl->EventZone() != nullptr ? 1u : 0u); }
     uint32_t Server::ZoneMoves() const { return m_Impl->zoneStats.moves; }
 
     voxel::WorldHashResult Server::StoredHash(const SyncBox& box) const {
