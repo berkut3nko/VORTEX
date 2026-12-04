@@ -20,6 +20,7 @@ export import :characters;
 export import :structurebench;
 export import :hash;
 export import :land;
+export import :map;
 export import :collider;
 export import :connectivity;
 export import :structure;

@@ -4,6 +4,7 @@ module;
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -178,6 +179,118 @@ namespace vortex {
         Rect({rect.x, rect.y + t, t, rect.h - 2.0f * t}, color);           // left
         Rect({rect.x + rect.w - t, rect.y + t, t, rect.h - 2.0f * t}, color);   // right
     }
+
+    void HudCanvas::Map(const HudRect& rect, const MapView& view) {
+        if (!(rect.w > 0.0f) || !(rect.h > 0.0f)) return;
+        const long scale = std::clamp(std::lround(view.texelsPerPixel * 256.0f), 1L, 65535L);
+        HudQuad quad;
+        quad.x = rect.x;
+        quad.y = rect.y;
+        quad.w = rect.w;
+        quad.h = rect.h;
+        quad.color = static_cast<uint32_t>(scale) | static_cast<uint32_t>(view.opacity) << 24;
+        quad.bitsLo = std::bit_cast<uint32_t>(static_cast<int32_t>(std::lround(view.centreTexel.x * 16.0f)));
+        quad.bitsHi = std::bit_cast<uint32_t>(static_cast<int32_t>(std::lround(view.centreTexel.y * 16.0f)));
+        quad.kind = (view.look == MapLook::Minimap ? kHudKindMapMinimap : kHudKindMapParchment) | (view.circle ? kHudFlagCircle : 0u);
+        Push(quad);
+    }
+
+    void HudCanvas::Cells(const HudRect& rect, uint64_t bits, Rgba color) {
+        bits &= BitmapFont::kSolid;
+        if (bits == 0 || color.A() == 0) return;
+        Push(MakeQuad(rect.x, rect.y, rect.w, rect.h, color, bits));
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    //  Map projection and marker icons
+    // ---------------------------------------------------------------------------------------------
+
+    namespace {
+        /// The view as the quad carries it: the centre in 1/16 texel, the scale in 1/256.
+        glm::vec2 QuadCentre(const MapView& v) { return glm::round(v.centreTexel * 16.0f) / 16.0f; }
+        float QuadScale(const MapView& v) {
+            return static_cast<float>(std::clamp(std::lround(v.texelsPerPixel * 256.0f), 1L, 65535L)) / 256.0f;
+        }
+    }
+
+    glm::vec2 MapProjection::ToPixel(glm::vec2 texel) const { return Centre() + (texel - QuadCentre(view)) / QuadScale(view); }
+
+    glm::vec2 MapProjection::ToTexel(glm::vec2 pixel) const { return QuadCentre(view) + (pixel - Centre()) * QuadScale(view); }
+
+    bool MapProjection::Inside(glm::vec2 pixel, float inset) const {
+        if (view.circle) return glm::length(pixel - Centre()) <= 0.5f * std::min(rect.w, rect.h) - inset;
+        return pixel.x >= rect.x + inset && pixel.y >= rect.y + inset && pixel.x <= rect.x + rect.w - inset && pixel.y <= rect.y + rect.h - inset;
+    }
+
+    glm::vec2 MapProjection::ClampToRim(glm::vec2 pixel, float inset) const {
+        if (Inside(pixel, inset)) return pixel;
+        const glm::vec2 c = Centre();
+        if (view.circle) {
+            const glm::vec2 d = pixel - c;
+            const float length = glm::length(d);
+            return length > 0.0f ? c + d / length * (0.5f * std::min(rect.w, rect.h) - inset) : c;
+        }
+        return glm::clamp(pixel, glm::vec2(rect.x + inset, rect.y + inset), glm::vec2(rect.x + rect.w - inset, rect.y + rect.h - inset));
+    }
+
+    namespace {
+        /// Nine rows of 5 cells, '#' set, top row first.
+        consteval uint64_t Art(std::array<const char*, BitmapFont::kGlyphHeight> rows) {
+            uint64_t bits = 0;
+            for (int row = 0; row < BitmapFont::kGlyphHeight; ++row)
+                for (int col = 0; col < BitmapFont::kGlyphWidth; ++col) {
+                    const char cell = rows[static_cast<size_t>(row)][col];
+                    if (cell == '#') bits |= uint64_t{1} << (row * BitmapFont::kGlyphWidth + col);
+                    else if (cell != '.') throw "map icon: rows are 5 cells of '.' or '#'";
+                }
+            return bits;
+        }
+
+        /// The 5 x 5 square of rows 2-6 turned 90 degrees clockwise.
+        constexpr uint64_t TurnClockwise(uint64_t bits) {
+            uint64_t out = 0;
+            for (int r = 0; r < 5; ++r)
+                for (int c = 0; c < 5; ++c) {
+                    const int fromRow = 4 - c, fromCol = r;
+                    if (((bits >> ((fromRow + 2) * 5 + fromCol)) & 1u) != 0) out |= uint64_t{1} << ((r + 2) * 5 + c);
+                }
+            return out;
+        }
+
+        constexpr uint64_t kArrowUp = Art({".....", ".....", "..#..", ".###.", "#####", "..#..", "..#..", ".....", "....."});
+        constexpr uint64_t kArrowUpRight = Art({".....", ".....", "..###", "...##", "..#.#", ".#...", "#....", ".....", "....."});
+        constexpr uint64_t kVillage = Art({".....", "..#..", ".###.", "#####", "#...#", "#.#.#", "#.#.#", "#####", "....."});
+        constexpr uint64_t kTower = Art({"#.#.#", "#####", ".###.", ".###.", ".#.#.", ".###.", ".###.", "#####", "....."});
+        constexpr uint64_t kCastle = Art({"#.#.#", "#####", "#####", "##.##", "#...#", "#...#", "#####", ".....", "....."});
+        constexpr uint64_t kDungeon = Art({".....", ".###.", "#...#", "#...#", "#.#.#", "#.#.#", "#####", ".....", "....."});
+        constexpr uint64_t kSite = Art({".....", "..#..", ".#.#.", "#...#", ".#.#.", "..#..", ".....", ".....", "....."});
+        constexpr uint64_t kSpawn = Art({"##...", "####.", "#####", "##...", "#....", "#....", "#....", "#....", "....."});
+        constexpr uint64_t kDot = Art({".....", ".....", ".....", ".###.", ".###.", ".###.", ".....", ".....", "....."});
+        constexpr uint64_t kCross = Art({".....", ".....", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", ".....", "....."});
+        constexpr uint64_t kRing = Art({".....", ".....", ".###.", "#...#", "#...#", "#...#", ".###.", ".....", "....."});
+    }
+
+    uint64_t MapIcons::Arrow(int dir8) {
+        const int d = ((dir8 % 8) + 8) % 8;
+        uint64_t bits = (d % 2 == 0) ? kArrowUp : kArrowUpRight;
+        for (int i = 0; i < d / 2; ++i) bits = TurnClockwise(bits);
+        return bits;
+    }
+
+    uint64_t MapIcons::Landmark(uint8_t kind) {
+        switch (kind) {
+            case 1: return kCastle;
+            case 2: return kVillage;
+            case 3: return kDungeon;
+            case 4: return kTower;
+            case 6: return kSpawn;
+            default: return kSite;
+        }
+    }
+
+    uint64_t MapIcons::Dot() { return kDot; }
+    uint64_t MapIcons::Cross() { return kCross; }
+    uint64_t MapIcons::Ring() { return kRing; }
 
     glm::vec2 HudCanvas::Measure(std::string_view text, int scale) const {
         return BitmapFont::Measure(text, ResolveScale(scale));

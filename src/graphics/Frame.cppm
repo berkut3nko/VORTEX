@@ -169,6 +169,8 @@ export namespace vortex::graphics {
         /// HUD quads in output pixels (HudCanvas::Quads), drawn in order after tone mapping and
         /// before the ImGui layer. May be empty.
         std::span<const HudQuad> hud;
+        /// The map image the HUD's map quads read (u_Map, docs/design/map.md); null: an empty map (width 0).
+        const voxel::MapImage* map = nullptr;
         /// Darkens the tone-mapped image under the HUD (0 = unchanged, 1 = black), e.g. behind a
         /// menu. Free: the present pass applies it while it writes every pixel anyway.
         float hudDim = 0.0f;

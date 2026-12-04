@@ -14,6 +14,22 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **The map [map-1]: built, not reviewed** (2026-12-04; [design/map.md](design/map.md), the game's README "Controls",
+  docs/owner-checks.md check 42). A CPU-baked map image (1 texel a metre: top height and material, `voxel::MapBaker`,
+  at most 24 chunk columns a frame and no new one after 1.0 ms, nearest first; only columns whose
+  `World::ColumnRevision` changed), an explored mask of 4 m cells (a 64 m disc round the feet; offline it is saved in
+  `explored/<key>.bin` beside the settings), `u_Map` (binding 11) drawn by the HUD pipeline in two looks: a round
+  minimap top left (96 m, north up) and the M full map (parchment, contours, wheel zoom 1x / 2x / 4x). Landmarks from
+  the world map (Hollowkeep, the village, the goblin cave, the summit, the landing), the fight bases and towers, party
+  dots (`sim::ShowsOnMap`), hot zones from `--hot-zone` with a timer. A settings row `Minimap`. Gate G29. No protocol
+  or rule change; the map is not in `buildHash`. Not checked by us: the look in a window, the M key, the wheel zoom
+  and the explored file across real runs. [map-2] (the castle event's hot zones and landmarks over the wire, parties
+  in `ShowsOnMap`) waits; its server-held profile does not exist. Measured on this PC (Intel(R) Graphics, not the UHD
+  620; 1280 x 720, fixed `--camera`, medians of 3 runs): GPU `hud` 0.00 ms without the minimap, 0.01 ms with it, 0.05
+  ms with the full map open; `upload` 0.00 ms once baked; bake 0.017-0.061 ms a frame on average, max 0.19-0.43 ms a
+  frame with a fixed camera; 4 MiB image (1024 m). With `--neck-blast --after-fill` the frame max reached 0.8-2.6 ms,
+  nearly all of it the dirty scan (`scan max`), which is an estimate of a few microseconds: we think these are
+  scheduler hitches on a loaded PC, not proven.
 - **Film mode: built, not reviewed** (2026-12-03; the game's README "Controls", docs/owner-checks.md check 41). For the
   pre-demo clips: F10 hides every HUD item but the damage edge, and the drawn camera is smoothed by a critically damped
   spring that never passes its target (`fx::FilmCamera`, one strength `fx::kFilmSmoothSeconds`); aims, casts and the
@@ -684,7 +700,7 @@ never been measured.
 
 ## State
 
-Tests: **1388** in ctest: 1380 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1408** in ctest: 1400 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

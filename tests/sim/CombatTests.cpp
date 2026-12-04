@@ -403,3 +403,12 @@ TEST(Felling, TheRoundEndsWhenACrownFalls) {
     EXPECT_EQ(round.winner, 2);
     EXPECT_EQ(round.end, sim::RoundEnd::Felled);
 }
+
+TEST(Combat, MapShowsTeammatesOnly) {
+    EXPECT_TRUE(sim::ShowsOnMap(1, 1));
+    EXPECT_TRUE(sim::ShowsOnMap(2, 2));
+    EXPECT_FALSE(sim::ShowsOnMap(1, 2));
+    EXPECT_FALSE(sim::ShowsOnMap(sim::kNoTeam, sim::kNoTeam)) << "no team: no teammates on the map";
+    EXPECT_FALSE(sim::ShowsOnMap(sim::kNoTeam, 1));
+    EXPECT_FALSE(sim::ShowsOnMap(2, sim::kNoTeam));
+}

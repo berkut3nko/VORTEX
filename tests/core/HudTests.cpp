@@ -607,3 +607,88 @@ TEST(CursorCapture, TheClickThatStartsTheCaptureIsNotAShot) {
     EXPECT_FALSE(r.clicks);
     EXPECT_TRUE(capture.Update(in).clicks);
 }
+
+// The map's quads and marker positions (docs/design/map.md "The HUD contract change").
+
+TEST(HudCanvas, MapQuadPacksItsView) {
+    HudCanvas canvas;
+    canvas.Begin({1280.0f, 720.0f});
+    canvas.Map({10.0f, 20.0f, 144.0f, 144.0f}, MapView{{512.25f, -3.5f}, 0.75f, MapLook::Minimap, true, 235});
+    canvas.Map({0.0f, 0.0f, 0.0f, 50.0f}, MapView{});   // an empty rect draws nothing
+    canvas.Map({0.0f, 0.0f, 1280.0f, 720.0f}, MapView{{100.0f, 200.0f}, 2.0f, MapLook::Parchment, false, 255});
+    ASSERT_EQ(canvas.Quads().size(), 2u);
+    const HudQuad& mini = canvas.Quads()[0];
+    EXPECT_EQ(mini.kind, kHudKindMapMinimap | kHudFlagCircle);
+    EXPECT_EQ(mini.color & 0xFFFFu, 192u);   // 0.75 x 256
+    EXPECT_EQ(mini.color >> 24, 235u);
+    EXPECT_EQ(static_cast<int32_t>(mini.bitsLo), 8196);   // 512.25 x 16
+    EXPECT_EQ(static_cast<int32_t>(mini.bitsHi), -56);    // -3.5 x 16
+    EXPECT_EQ(mini.x, 10.0f);
+    EXPECT_EQ(mini.w, 144.0f);
+    const HudQuad& full = canvas.Quads()[1];
+    EXPECT_EQ(full.kind, kHudKindMapParchment);
+    EXPECT_EQ(full.color, 512u | 255u << 24);
+    EXPECT_EQ(full.bitsLo, 1600u);
+    EXPECT_EQ(full.bitsHi, 3200u);
+}
+
+TEST(HudCanvas, CellsQuadKeepsItsBits) {
+    HudCanvas canvas;
+    canvas.Begin({1280.0f, 720.0f});
+    const uint64_t arrow = MapIcons::Arrow(2);
+    canvas.Cells({5.0f, 6.0f, 10.0f, 18.0f}, arrow, Rgba(255, 255, 255));
+    canvas.Cells({5.0f, 6.0f, 10.0f, 18.0f}, 0, Rgba(255, 255, 255));                    // no bits
+    canvas.Cells({5.0f, 6.0f, 10.0f, 18.0f}, arrow, Rgba::Transparent());                // no colour
+    ASSERT_EQ(canvas.Quads().size(), 1u);
+    EXPECT_EQ(canvas.Quads()[0].kind, kHudKindCells);
+    EXPECT_EQ(QuadBits(canvas.Quads()[0]), arrow);
+    // The eight arrows are distinct, each fits the 5 x 5 square of rows 2-6, and two turns of 90 degrees are a half turn.
+    std::set<uint64_t> arrows;
+    for (int d = 0; d < 8; ++d) {
+        const uint64_t a = MapIcons::Arrow(d);
+        EXPECT_NE(a, 0u) << d;
+        EXPECT_EQ(a & ~(uint64_t{0x1FFFFFF} << 10), 0u) << d;
+        arrows.insert(a);
+    }
+    EXPECT_EQ(arrows.size(), 8u);
+    EXPECT_EQ(MapIcons::Arrow(8), MapIcons::Arrow(0));
+    EXPECT_EQ(MapIcons::Arrow(-1), MapIcons::Arrow(7));
+    // Up and down are mirror images of each other.
+    for (int row = 2; row <= 6; ++row)
+        for (int col = 0; col < 5; ++col)
+            EXPECT_EQ(BitmapFont::Pixel(MapIcons::Arrow(0), col, row), BitmapFont::Pixel(MapIcons::Arrow(4), col, 8 - row)) << row << " " << col;
+    EXPECT_EQ(MapIcons::Landmark(200), MapIcons::Landmark(5));
+    std::set<uint64_t> marks{MapIcons::Dot(), MapIcons::Cross(), MapIcons::Ring()};
+    for (uint8_t k = 1; k <= 6; ++k) marks.insert(MapIcons::Landmark(k));
+    EXPECT_EQ(marks.size(), 9u);
+}
+
+TEST(MapProjection, WorldToPixelAndBack) {
+    const MapProjection p{{100.0f, 50.0f, 200.0f, 200.0f}, MapView{{512.0f, 512.0f}, 0.5f, MapLook::Minimap, true, 255}};
+    EXPECT_EQ(p.Centre(), glm::vec2(200.0f, 150.0f));
+    EXPECT_EQ(p.ToPixel({512.0f, 512.0f}), glm::vec2(200.0f, 150.0f));
+    EXPECT_EQ(p.ToPixel({522.0f, 500.0f}), glm::vec2(220.0f, 126.0f));   // east is right, north (-z) is up
+    const glm::vec2 back = p.ToTexel(p.ToPixel({530.5f, 471.25f}));
+    EXPECT_NEAR(back.x, 530.5f, 1e-4f);
+    EXPECT_NEAR(back.y, 471.25f, 1e-4f);
+    // The projection rounds the view as the quad carries it: a centre of 512.03 draws at 512.
+    const MapProjection r{{0.0f, 0.0f, 100.0f, 100.0f}, MapView{{512.03f, 512.0f}, 1.0f, MapLook::Minimap, false, 255}};
+    EXPECT_EQ(r.ToPixel({512.0f, 512.0f}), glm::vec2(50.0f, 50.0f));
+}
+
+TEST(MapProjection, MarkersOutsideTheMinimapClampToItsRim) {
+    const MapProjection circle{{0.0f, 0.0f, 100.0f, 100.0f}, MapView{{0.0f, 0.0f}, 1.0f, MapLook::Minimap, true, 255}};
+    EXPECT_TRUE(circle.Inside({50.0f, 50.0f}));
+    EXPECT_TRUE(circle.Inside({90.0f, 50.0f}, 4.0f));
+    EXPECT_FALSE(circle.Inside({97.0f, 50.0f}, 4.0f));
+    EXPECT_FALSE(circle.Inside({95.0f, 95.0f}));   // inside the rect, outside the circle
+    const glm::vec2 east = circle.ClampToRim({400.0f, 50.0f}, 4.0f);
+    EXPECT_NEAR(east.x, 96.0f, 1e-4f);
+    EXPECT_NEAR(east.y, 50.0f, 1e-4f);
+    const glm::vec2 corner = circle.ClampToRim({150.0f, 150.0f}, 0.0f);
+    EXPECT_NEAR(glm::length(corner - glm::vec2(50.0f)), 50.0f, 1e-3f);
+    EXPECT_NEAR(corner.x, corner.y, 1e-4f);
+    EXPECT_EQ(circle.ClampToRim({60.0f, 40.0f}, 4.0f), glm::vec2(60.0f, 40.0f));   // inside: unchanged
+    const MapProjection rect{{0.0f, 0.0f, 200.0f, 100.0f}, MapView{}};
+    EXPECT_EQ(rect.ClampToRim({-50.0f, 300.0f}, 2.0f), glm::vec2(2.0f, 98.0f));
+}

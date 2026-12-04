@@ -106,6 +106,9 @@ export namespace vortex::sim {
     /// @brief Fall damage for the vertical speed (m/s, negative down) before a landing; 0 under fallSafeCmS, at most
     /// fallMaxDamage.
     int16_t FallDamage(const FightRules& rules, float velocityBeforeY);
+    /// @brief Whether the map draws a player of team `other` for a player of team `own`: teammates only; enemies never
+    /// (finding them is the fight), and nobody in a sandbox (team 0). See docs/design/map.md "Players on the map".
+    bool ShowsOnMap(TeamId own, TeamId other);
     /// @brief Takes `event.amount` from `target` (team rules, protection, credit; decision 10). `source` may be null.
     DamageResult ApplyDamage(FighterState& target, uint8_t targetPlayer, FighterState* source, const DamageEvent& event,
                              const FightRules& rules, uint32_t tick);

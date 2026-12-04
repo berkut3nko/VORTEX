@@ -140,6 +140,7 @@ namespace vortex::voxel {
         m_Fallback.assign(m_CellCount, 0u);
         m_InstanceId = g_NextWorldId.fetch_add(1);
         m_Columns.resize(m_ColumnCount);
+        m_ColumnRevisions.assign(m_ColumnCount, 0);
         m_RegionsX = static_cast<uint32_t>((s.x + 3) / 4);
         m_RegionCount = m_RegionsX * static_cast<uint32_t>((s.z + 3) / 4);
         m_Grid.assign(static_cast<size_t>(m_CellCount) + m_ColumnCount + 1u + m_RegionCount, 0u);
@@ -1355,6 +1356,16 @@ namespace vortex::voxel {
     CellState World::StateOf(const glm::ivec3& chunk) const {
         const Cell* cell = FindCell(chunk);
         return cell ? cell->state : CellState::Unloaded;
+    }
+
+    uint64_t World::ColumnRevision(int cx, int cz) const {
+        if (FindColumn(cx, cz) == nullptr) return 0;
+        return m_ColumnRevisions[ColumnIndex(cx, cz)];
+    }
+
+    int World::ColumnTopRow(int cx, int cz) const {
+        const Column* column = FindColumn(cx, cz);
+        return column != nullptr ? static_cast<int>(column->top) : -1;
     }
 
     uint64_t World::ChunkRevision(const glm::ivec3& chunk) const {

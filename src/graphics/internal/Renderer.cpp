@@ -61,6 +61,8 @@ namespace vortex::graphics {
         constexpr VkDeviceSize kChunkBytes = kOccBytes + kIdBytes;
         constexpr VkDeviceSize kStagingBytes = 8u * 1024u * 1024u;
         constexpr VkDeviceSize kMinGridBytes = 64;                                              // never bind a zero-sized buffer
+        constexpr size_t kMinMapWords = voxel::kMapTexelWord + 1;                                // no map: width 0
+        constexpr size_t kMapPagesPerFrame = 64;                                                 // 256 KiB of map a frame
 
         // Present, Hud and Imgui are three intervals inside the one rendering scope of the backbuffer.
         // Upload is the chunk / grid / material copies of SyncVoxelData at the start of the frame (perf.md M0).
@@ -367,6 +369,16 @@ namespace vortex::graphics {
             std::vector<VkBufferCopy> idCopies;
         };
 
+        /// GPU copy of the map image (u_Map, docs/design/map.md "Upload"): device-local, written by 4 KiB page.
+        struct MapGpu {
+            Buffer buffer;
+            const voxel::MapImage* source = nullptr;   // the image mirrored; null: the zero map (width 0)
+            size_t words = 0;
+            std::vector<uint64_t> pages;               // per page: the revision on the GPU (0 = none)
+            bool fill = false;                         // a new buffer: zero it before the first copies
+            std::vector<VkBufferCopy> copies;
+        };
+
         /// Result of building the per-frame buffers.
         struct FrameData {
             uint32_t frontCount = 0;
@@ -407,6 +419,7 @@ namespace vortex::graphics {
         RenderTargets targets;
         std::unique_ptr<PipelineSet> pipelines;
         VoxelGpu voxels;
+        MapGpu mapGpu;
 
         // --- temporal state ---
         bool historyValid = false;
@@ -866,6 +879,8 @@ namespace vortex::graphics {
         }
 
         void DestroyVoxelStore() {
+            DestroyBuffer(*device, mapGpu.buffer);
+            mapGpu = MapGpu{};
             DestroyBuffer(*device, voxels.materials);
             DestroyBuffer(*device, voxels.grid);
             DestroyBuffer(*device, voxels.ids);
@@ -906,6 +921,7 @@ namespace vortex::graphics {
             v.gridZeroed = false;
             v.gridWorld = 0;
             v.materialSource = nullptr;
+            std::fill(mapGpu.pages.begin(), mapGpu.pages.end(), uint64_t{0});
             const uint32_t end = std::min(v.capacity, store.HighWaterMark());
             for (uint32_t slot = 0; slot < end; ++slot) {
                 if (store.IsAllocated(slot)) EnqueueSlot(slot);
@@ -951,7 +967,24 @@ namespace vortex::graphics {
 
             const voxel::World* world = UsableWorld(input.world);
             const VkDeviceSize gridBytes = world != nullptr ? world->GridWords().size_bytes() : kMinGridBytes;
-            const VkDeviceSize reserved = materialBytes + gridBytes;
+            // The map's stale pages go after the grid, at most kMapPagesPerFrame a frame (page order: the header first).
+            static const std::array<uint32_t, kMinMapWords> zeroMap{};
+            static const std::array<uint64_t, 1> zeroMapPages{1};
+            const voxel::MapImage* map = input.map != nullptr && !input.map->Words().empty() ? input.map : nullptr;
+            const std::span<const uint32_t> mapWords = map != nullptr ? map->Words() : std::span<const uint32_t>(zeroMap);
+            const std::span<const uint64_t> mapRevisions = map != nullptr ? map->PageRevisions() : std::span<const uint64_t>(zeroMapPages);
+            const bool newMap = !mapGpu.buffer || mapGpu.source != map || mapGpu.words != mapWords.size();
+            const VkDeviceSize mapBase = materialBytes + gridBytes;
+            VkDeviceSize mapBytes = 0;
+            mapGpu.copies.clear();
+            for (size_t page = 0; page < mapRevisions.size() && mapGpu.copies.size() < kMapPagesPerFrame; ++page) {
+                if (!newMap && mapGpu.pages[page] == mapRevisions[page]) continue;
+                const size_t first = page * voxel::kMapPageWords;
+                const VkDeviceSize bytes = static_cast<VkDeviceSize>(std::min(mapWords.size() - first, size_t{voxel::kMapPageWords})) * 4u;
+                mapGpu.copies.push_back(VkBufferCopy{mapBase + mapBytes, static_cast<VkDeviceSize>(first) * 4u, bytes});
+                mapBytes += bytes;
+            }
+            const VkDeviceSize reserved = materialBytes + gridBytes + mapBytes;
 
             EnsureCapacity(frame, frame.staging, reserved + kChunkBytes, 0, BufferKind::Staging, "staging");
             if (frame.staging.size < reserved) {
@@ -1124,8 +1157,30 @@ namespace vortex::graphics {
                 v.gridStale = true;   // a world appearing later must rewrite the grid
             }
 
+            // --- map ------------------------------------------------------------------------------
+            if (newMap) {
+                Buffer created = CreateBuffer(*device, mapWords.size_bytes(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, BufferKind::GpuOnly, "u_Map");
+                if (created) {
+                    DeferDestroy(frame, mapGpu.buffer);
+                    mapGpu.buffer = created;
+                    mapGpu.source = map;
+                    mapGpu.words = mapWords.size();
+                    mapGpu.pages.assign(mapRevisions.size(), 0);
+                    mapGpu.fill = true;
+                } else {
+                    mapGpu.copies.clear();
+                    if (ReportOnce("map-create")) Log::Error("Renderer: the map buffer of {} bytes could not be made", mapWords.size_bytes());
+                }
+            }
+            for (const VkBufferCopy& copy : mapGpu.copies) {
+                std::memcpy(staging + copy.srcOffset, mapWords.data() + copy.dstOffset / 4u, static_cast<size_t>(copy.size));
+                const size_t page = static_cast<size_t>(copy.dstOffset / 4u) / voxel::kMapPageWords;
+                mapGpu.pages[page] = mapRevisions[page];
+            }
+            stats.mapBytesUploaded = static_cast<uint32_t>(mapBytes);
+
             // --- record the copies ---------------------------------------------------------------
-            if (materialsDirty || gridCopyBytes != 0 || !v.occCopies.empty() || !v.idCopies.empty()) {
+            if (materialsDirty || gridCopyBytes != 0 || !v.occCopies.empty() || !v.idCopies.empty() || !mapGpu.copies.empty() || mapGpu.fill) {
                 Flush(frame.staging);
                 TransferBarrier(cmd, true);
                 if (materialsDirty) {
@@ -1141,6 +1196,24 @@ namespace vortex::graphics {
                 if (gridCopyBytes != 0) {
                     vkCmdCopyBuffer(cmd, frame.staging.handle, v.grid.handle, static_cast<uint32_t>(v.gridCopies.size()), v.gridCopies.data());
                 }
+                if (mapGpu.fill) {
+                    vkCmdFillBuffer(cmd, mapGpu.buffer.handle, 0, VK_WHOLE_SIZE, 0u);
+                    mapGpu.fill = false;
+                    // The fill before the copies into the same buffer.
+                    VkMemoryBarrier2 fillDone{};
+                    fillDone.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+                    fillDone.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+                    fillDone.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+                    fillDone.dstStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+                    fillDone.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+                    VkDependencyInfo dependency{};
+                    dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+                    dependency.memoryBarrierCount = 1;
+                    dependency.pMemoryBarriers = &fillDone;
+                    vkCmdPipelineBarrier2(cmd, &dependency);
+                }
+                if (!mapGpu.copies.empty())
+                    vkCmdCopyBuffer(cmd, frame.staging.handle, mapGpu.buffer.handle, static_cast<uint32_t>(mapGpu.copies.size()), mapGpu.copies.data());
                 TransferBarrier(cmd, false);
             }
 
@@ -1390,6 +1463,7 @@ namespace vortex::graphics {
             if (name == "u_Lights") return &frame.lights;
             if (name == "u_Particles") return &frame.particles;
             if (name == "u_Hud") return &frame.hud;
+            if (name == "u_Map") return &mapGpu.buffer;
             return nullptr;
         }
 
@@ -1645,7 +1719,7 @@ namespace vortex::graphics {
         //  Frame
         // -----------------------------------------------------------------------------------------
         void UpdateMemoryStats() {
-            uint64_t bytes = voxels.occ.size + voxels.ids.size + voxels.grid.size + voxels.materials.size;
+            uint64_t bytes = voxels.occ.size + voxels.ids.size + voxels.grid.size + voxels.materials.size + mapGpu.buffer.size;
             for (const FrameContext& frame : frames) {
                 bytes += frame.uniforms.size + frame.instances.size + frame.bvh.size + frame.drawList.size + frame.lights.size +
                          frame.particles.size + frame.hud.size + frame.staging.size;

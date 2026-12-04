@@ -79,9 +79,48 @@ export namespace vortex {
         uint32_t color = 0;                              ///< Rgba::value
         uint32_t bitsLo = 0;                             ///< cells 0..31
         uint32_t bitsHi = 0;                             ///< cells 32..44
-        uint32_t reserved = 0;
+        uint32_t kind = 0;                               ///< kHudKind* | kHudFlag*
     };
     static_assert(sizeof(HudQuad) == 32, "HudQuad mirrors VxHudQuad (vec4 + uvec4)");
+
+    /// @brief HudQuad::kind & 0xFF (docs/design/map.md "The HUD contract change"): the 5 x 9 cells, or a map look. For
+    /// a map quad `color` holds texels per pixel x 256 (bits 0-15) and the opacity (bits 24-31), `bitsLo` / `bitsHi`
+    /// the centre texel x / z in 1/16 texel (int32 bit patterns). Mirrored by VX_HUD_KIND_* in common.glsl.
+    inline constexpr uint32_t kHudKindCells = 0, kHudKindMapMinimap = 1, kHudKindMapParchment = 2;
+    /// @brief HudQuad::kind bit 8: a map quad masked to its inscribed circle, with a ring at the edge.
+    inline constexpr uint32_t kHudFlagCircle = 0x100;
+
+    enum class MapLook : uint8_t { Minimap = 1, Parchment = 2 };
+
+    /// @brief What a map quad shows: north up (screen up is world -z, screen right is world +x).
+    struct MapView {
+        glm::vec2 centreTexel{0.0f};    ///< map texel coordinates (texel tx covers [tx, tx + 1))
+        float texelsPerPixel = 1.0f;    ///< 1/256 .. 255
+        MapLook look = MapLook::Minimap;
+        bool circle = false;
+        uint8_t opacity = 255;
+    };
+
+    /// @brief Texel <-> output pixel for a map drawn in `rect` with `view`, rounded as the quad carries the view, so
+    /// markers sit where hud.frag draws the map.
+    struct MapProjection {
+        HudRect rect;
+        MapView view;
+        glm::vec2 Centre() const { return {rect.x + 0.5f * rect.w, rect.y + 0.5f * rect.h}; }
+        glm::vec2 ToPixel(glm::vec2 texel) const;   ///< rect centre + (texel - centre) / texelsPerPixel
+        glm::vec2 ToTexel(glm::vec2 pixel) const;   ///< centre + (pixel - rect centre) * texelsPerPixel
+        bool Inside(glm::vec2 pixel, float inset = 0.0f) const;      ///< the circle or the rect, shrunk by inset
+        glm::vec2 ClampToRim(glm::vec2 pixel, float inset) const;    ///< towards the centre onto the rim less inset
+    };
+
+    /// @brief 5 x 9 cell bitmaps of the map's markers (bit = row * 5 + column).
+    namespace MapIcons {
+        uint64_t Arrow(int dir8);          ///< 0 = up (world -z), clockwise in 45 degree steps
+        uint64_t Landmark(uint8_t kind);   ///< voxel::MapLandmarkKind's value; an unknown kind gives Site's
+        uint64_t Dot();
+        uint64_t Cross();
+        uint64_t Ring();                   ///< a hot zone's mark at the minimap's rim
+    }
 
     /**
      * @brief The built-in 5 x 9 bitmap font: printable ASCII (32..126), monospace.
@@ -137,6 +176,10 @@ export namespace vortex {
         /// @brief A plus sign at the centre of the canvas: arm length and thickness in pixels
         /// (0 = from the text scale), with a one pixel dark outline for contrast.
         void Crosshair(Rgba color, float arm = 0.0f, float thickness = 0.0f);
+        /// @brief One map quad (kind 1 or 2) over `rect`; nothing for an empty rect.
+        void Map(const HudRect& rect, const MapView& view);
+        /// @brief One cell quad with these bits (a marker bitmap); nothing for no bits or a transparent colour.
+        void Cells(const HudRect& rect, uint64_t bits, Rgba color);
 
         /// @brief Darkens everything under the HUD by `amount` (0..1) this frame; the largest
         /// request wins. Done by the present pass at no cost, unlike a full-screen quad.

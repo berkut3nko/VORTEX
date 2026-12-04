@@ -421,6 +421,13 @@ export namespace vortex::voxel {
          * content change).
          */
         uint64_t ChunkRevision(const glm::ivec3& chunk) const;
+        /// @brief The largest ChunkRevision handed to a cell of the window column (cx, cz) (chunk coordinates): it
+        /// changes with every edit, load, unload and chunk data in the column. 0 when the column is not in the window.
+        /// A read-only poll for derived data (the map, docs/design/map.md "Scheduling"), beside TakeChunkChanges.
+        uint64_t ColumnRevision(int cx, int cz) const;
+        /// @brief The column-top word of (cx, cz): window rows at or above it are air (row r is chunk y
+        /// WindowMinChunk().y + r). -1 when the column is not in the window.
+        int ColumnTopRow(int cx, int cz) const;
         /// @brief Material id of a voxel; 0 for air and for chunks that are not loaded.
         uint8_t GetVoxel(const glm::ivec3& v) const;
         bool IsSolid(const glm::ivec3& v) const { return GetVoxel(v) != 0; }
@@ -653,7 +660,10 @@ export namespace vortex::voxel {
         /// `shape` false: an edit that kept every voxel's occupancy (ChunkChange::shapeChanged).
         ChunkChange& QueueChange(Cell& cell, bool shape = true);
         /// A new ChunkRevision for the cell (its content or its loaded state changed).
-        void BumpRevision(Cell& cell) { cell.revision = ++m_ContentRevision; }
+        void BumpRevision(Cell& cell) {
+            cell.revision = ++m_ContentRevision;
+            m_ColumnRevisions[ColumnIndex(cell.coord.x, cell.coord.z)] = cell.revision;
+        }
         bool Materialize(uint32_t index);
         bool Unpack(uint32_t index);
         void PromoteNear();
@@ -697,6 +707,7 @@ export namespace vortex::voxel {
         std::vector<Cell> m_Cells;
         std::vector<std::vector<uint8_t>> m_Packed;   // per cell: RLE bytes of a Packed chunk
         std::vector<Column> m_Columns;
+        std::vector<uint64_t> m_ColumnRevisions;      // per column: the newest revision of its cells (ColumnRevision)
         std::vector<uint32_t> m_Grid;                 // cells, column tops, content top
         std::vector<uint64_t> m_GridPages;
         uint64_t m_GridRevision = 1;

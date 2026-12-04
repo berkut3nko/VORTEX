@@ -84,6 +84,9 @@ namespace vortex {
             } else if (key == "play_bounds") {
                 ok = value == "on" || value == "off";
                 if (ok) s.playBounds = value == "on";
+            } else if (key == "minimap") {
+                ok = value == "on" || value == "off";
+                if (ok) s.minimap = value == "on";
             } else if (int* volume = key == "master_volume"     ? &s.masterVolume
                                      : key == "sfx_volume"      ? &s.sfxVolume
                                      : key == "ambience_volume" ? &s.ambienceVolume
@@ -105,10 +108,10 @@ namespace vortex {
     }
 
     std::string FormatGameSettings(const GameSettings& settings) {
-        return std::format("# Shredborne settings (key = value)\nrender_scale = {:.2f}\nvsync = {}\nsensitivity = {:.2f}\nfov = {}\nplay_bounds = {}\n"
+        return std::format("# Shredborne settings (key = value)\nrender_scale = {:.2f}\nvsync = {}\nsensitivity = {:.2f}\nfov = {}\nplay_bounds = {}\nminimap = {}\n"
                            "master_volume = {}\nsfx_volume = {}\nambience_volume = {}\nui_volume = {}\nmusic_volume = {}\n",
                            settings.renderScale, settings.vsync ? "on" : "off", settings.sensitivity, settings.fovDegrees,
-                           settings.playBounds ? "on" : "off", settings.masterVolume, settings.sfxVolume, settings.ambienceVolume,
+                           settings.playBounds ? "on" : "off", settings.minimap ? "on" : "off", settings.masterVolume, settings.sfxVolume, settings.ambienceVolume,
                            settings.uiVolume, settings.musicVolume);
     }
 
@@ -181,6 +184,7 @@ namespace vortex {
         m_Menu.AddItem(std::format("Mouse speed    {:.2f}", m_Settings.sensitivity), kSensitivity);
         m_Menu.AddItem(std::format("Field of view  {}", m_Settings.fovDegrees), kFov);
         m_Menu.AddItem(std::format("Play bounds    {}", m_Settings.playBounds ? "on" : "off"), kPlayBounds);
+        m_Menu.AddItem(std::format("Minimap        {}", m_Settings.minimap ? "on" : "off"), kMinimap);
         m_Menu.AddItem(std::format("Volume         {}", m_Settings.masterVolume), kMasterVolume);
         m_Menu.AddItem(std::format("  Effects      {}", m_Settings.sfxVolume), kSfxVolume);
         m_Menu.AddItem(std::format("  Ambience     {}", m_Settings.ambienceVolume), kAmbienceVolume);
@@ -205,6 +209,7 @@ namespace vortex {
             case kRenderScale: m_Settings.renderScale = NextPreset({0.5f, 0.6f, 0.75f}, m_Settings.renderScale); break;
             case kVsync: m_Settings.vsync = !m_Settings.vsync; break;
             case kPlayBounds: m_Settings.playBounds = !m_Settings.playBounds; break;
+            case kMinimap: m_Settings.minimap = !m_Settings.minimap; break;
             case kMasterVolume:
             case kSfxVolume:
             case kAmbienceVolume:

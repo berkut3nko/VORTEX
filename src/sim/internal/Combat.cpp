@@ -105,6 +105,8 @@ namespace vortex::sim {
         return static_cast<int16_t>(static_cast<int64_t>(rule.centre) * (zero - s) / zero);
     }
 
+    bool ShowsOnMap(TeamId own, TeamId other) { return own != kNoTeam && own == other; }
+
     int16_t FallDamage(const FightRules& rules, float velocityBeforeY) {
         const int32_t s = static_cast<int32_t>(std::floor(-velocityBeforeY * 100.0f));
         if (s <= static_cast<int32_t>(rules.fallSafeCmS)) return 0;

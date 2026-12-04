@@ -16,6 +16,7 @@
 //      VX_NEED_LIGHTS      point lights
 //      VX_NEED_PARTICLES   particle instances
 //      VX_NEED_HUD         HUD quads (game interface, drawn after tone mapping)
+//      VX_NEED_MAP         the map image (map quads of the HUD, docs/design/map.md)
 //  Only declared resources end up in the pipeline layout (layouts are reflected from SPIR-V),
 //  and the renderer binds resources BY NAME (u_Frame, u_Grid, ...), so names here matter.
 //
@@ -119,13 +120,27 @@ struct VxParticle {          // mirrors fx::GpuParticle (48 bytes)
 
 struct VxHudQuad {           // mirrors vortex::HudQuad (32 bytes)
     vec4 rect;               // xy = top-left corner, zw = size (output pixels, y down)
-    uvec4 data;              // x = colour (RGBA8, red in the low byte, display values), y = cells 0..31, z = cells 32..44
+    uvec4 data;              // x = colour (RGBA8, red in the low byte, display values), y = cells 0..31, z = cells 32..44, w = kind
 };
 // A HUD quad is covered by VX_HUD_CELLS_X x VX_HUD_CELLS_Y cells (row-major from the top-left,
 // bit = row * VX_HUD_CELLS_X + column); a cell is drawn when its bit is set. Mirrors
 // vortex::BitmapFont::kGlyphWidth / kGlyphHeight.
 const int VX_HUD_CELLS_X = 5;
 const int VX_HUD_CELLS_Y = 9;
+// data.w & 0xFF: the quad's kind; bit 8 masks a map quad to its circle. Mirrors vortex::kHudKind* / kHudFlagCircle.
+// A map quad's data.x holds texels per pixel x 256 (bits 0-15) and the opacity (bits 24-31), data.y / data.z the
+// centre texel x / z in 1/16 texel (int32 bit patterns).
+const uint VX_HUD_KIND_CELLS = 0u;
+const uint VX_HUD_KIND_MAP_MINIMAP = 1u;
+const uint VX_HUD_KIND_MAP_PARCHMENT = 2u;
+const uint VX_HUD_FLAG_CIRCLE = 256u;
+// u_Map's words (vortex::voxel::MapImage): a header, the minimap colours and the parchment inks by world material id,
+// then one texel per metre: bits 0-15 height (decimetres), 16-23 the top id, 24 known, 25 explored.
+const uint VX_MAP_HEADER_WORDS = 64u;
+const uint VX_MAP_PALETTE_WORDS = 256u;
+const uint VX_MAP_TEXELS = 576u;
+const uint VX_MAP_KNOWN = 0x01000000u;
+const uint VX_MAP_EXPLORED = 0x02000000u;
 
 const uint VX_OCC_STRIDE = 1042u;    // uint32 words per chunk in u_Occ (voxel::kOccupancyWords)
 const uint VX_ID_STRIDE  = 8192u;    // uint32 words per chunk in u_Ids (32768 ids, 4 per word)
@@ -160,6 +175,10 @@ layout(set = 0, binding = 9, std430) readonly buffer ParticleBuffer  { VxParticl
 
 #ifdef VX_NEED_HUD
 layout(set = 0, binding = 10, std430) readonly buffer HudBuffer      { VxHudQuad quads[]; } u_Hud;
+#endif
+
+#ifdef VX_NEED_MAP
+layout(set = 0, binding = 11, std430) readonly buffer MapBuffer      { uint words[]; } u_Map;
 #endif
 
 // ---- Accessors for shared/trace.glsl ---------------------------------------------------------
