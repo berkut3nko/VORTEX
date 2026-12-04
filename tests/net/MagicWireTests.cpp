@@ -477,7 +477,7 @@ TEST(Wire, RosterCarriesNoElements) {
     net::Roster r;
     r.players = {{1, 2, 3, 4}, {3, 1, 0, 0}};
     const std::vector<uint8_t> bytes = net::Encode(r);
-    EXPECT_EQ(bytes.size(), 2u + 2u * 6u);
+    EXPECT_EQ(bytes.size(), 2u + 2u * 7u);   // 7 B a member since protocol 27 (the castle side tag)
     net::Roster back;
     ASSERT_TRUE(net::Decode(bytes, back));
     EXPECT_EQ(back, r);
@@ -531,7 +531,7 @@ TEST(Wire, WelcomeCarriesTheZoneLeadAndThePushDecays) {
 TEST(Wire, SpellRefusalsMapToRejections) {
     using R = net::CastRejection;
     using S = sim::SpellRefusal;
-    EXPECT_EQ(net::kMaxCastRejection, 14u);
+    EXPECT_EQ(net::kMaxCastRejection, 15u);   // [castle-6] Held
     EXPECT_EQ(net::RejectionOf(S::None), R::None);
     EXPECT_EQ(net::RejectionOf(S::NotBuilt), R::NotAttuned);
     EXPECT_EQ(net::RejectionOf(S::NotAttuned), R::NotAttuned);

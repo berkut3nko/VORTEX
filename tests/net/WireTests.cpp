@@ -457,8 +457,8 @@ TEST(Wire, MessagesRoundTripAndRefuseTrailingOrMissingBytes) {
         EXPECT_EQ(sback.bodies[0].velocity, net::QuantizeVelocity(body.velocity));
         EXPECT_FALSE(net::Decode(std::span(sb).first(sb.size() - 1), sback));
         {
-            std::vector<uint8_t> bad = sb;                       // an unknown rejection is refused (14 BadGesture is the last, [mag-8])
-            bad[net::kSnapshotHeaderBytes - 2 + 31] = 15;
+            std::vector<uint8_t> bad = sb;                       // an unknown rejection is refused (15 Held is the last, [castle-6])
+            bad[net::kSnapshotHeaderBytes - 2 + 31] = 16;
             EXPECT_FALSE(net::Decode(bad, sback));
         }
         {
@@ -731,7 +731,7 @@ TEST(Wire, CheckAndTerrainMessagesRoundTripAtTheirSizes) {
         longer.push_back(0);
         return !net::Decode(shorter, decoded) && !net::Decode(longer, decoded);
     };
-    EXPECT_EQ(net::kProtocolVersion, 26u);   // the charged casts (the Charge button, spellCharge, the remote charge, CastFx::charge); 22: DespawnReason::Left
+    EXPECT_EQ(net::kProtocolVersion, 27u);   // [castle-6]'s event on the wire (26: charged casts)
 
     // [wp-7] The fight's messages round-trip and refuse a byte too few or too many (FightWire.* for the values).
     {

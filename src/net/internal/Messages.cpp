@@ -47,6 +47,7 @@ namespace vortex::net {
             case CastRejection::NoMana: return "no mana";
             case CastRejection::TooSoon: return "too soon";
             case CastRejection::BadGesture: return "bad gesture";
+            case CastRejection::Held: return "the castle is held";
         }
         return "unknown";
     }
@@ -848,6 +849,7 @@ namespace vortex::net {
             w.U8(e.team);
             w.U16(e.kills);
             w.U16(e.deaths);
+            w.U8(e.side);
         }
         return w.Take();
     }
@@ -856,7 +858,7 @@ namespace vortex::net {
         ByteReader in(bytes);
         if (!Begin(in, MessageType::Roster)) return false;
         const uint32_t count = in.U8();
-        if (in.Failed() || count > kMaxRosterPlayers || in.Remaining() != static_cast<size_t>(count) * 6) return false;
+        if (in.Failed() || count > kMaxRosterPlayers || in.Remaining() != static_cast<size_t>(count) * 7) return false;
         out.players.clear();
         std::array<bool, 256> seen{};
         for (uint32_t i = 0; i < count; ++i) {
@@ -865,6 +867,7 @@ namespace vortex::net {
             e.team = in.U8();
             e.kills = in.U16();
             e.deaths = in.U16();
+            e.side = in.U8();
             if (in.Failed() || e.team > sim::kTeamCount || seen[e.slot]) return false;
             seen[e.slot] = true;
             out.players.push_back(e);
@@ -886,6 +889,27 @@ namespace vortex::net {
         w.U8(m.overtime ? 1 : 0);
         w.U32(m.holdSince);
         w.U16(m.holdTicks);
+        const sim::CastleEventView& c = m.castle;
+        w.U8(c.flags);
+        if (!c.Active()) return w.Take();
+        w.U8(c.defenders);
+        w.U8(c.claimSide);
+        w.U16(c.claimTicks);
+        w.U16(c.claimNeed);
+        w.U8(c.contest);
+        w.U8(c.pointsLost);
+        w.U8(c.escaped);
+        w.U8(c.winnerSide);
+        w.U32(c.resetTick);
+        w.U16(static_cast<uint16_t>(c.domeX));
+        w.U16(static_cast<uint16_t>(c.domeZ));
+        w.U8(c.domeRadius);
+        const size_t count = std::min(c.tickets.size(), sim::kMaxCastleSides);
+        w.U8(static_cast<uint8_t>(count));
+        for (size_t i = 0; i < count; ++i) {
+            w.U8(c.tickets[i].side);
+            w.U16(c.tickets[i].tickets);
+        }
         return w.Take();
     }
 
@@ -901,6 +925,32 @@ namespace vortex::net {
         const uint8_t end = in.U8(), overtime = in.U8();
         out.holdSince = in.U32();
         out.holdTicks = in.U16();
+        sim::CastleEventView& c = out.castle;
+        c = sim::CastleEventView{};
+        c.flags = in.U8();
+        if (!in.Failed() && c.Active()) {
+            c.defenders = in.U8();
+            c.claimSide = in.U8();
+            c.claimTicks = in.U16();
+            c.claimNeed = in.U16();
+            c.contest = in.U8();
+            c.pointsLost = in.U8();
+            c.escaped = in.U8();
+            c.winnerSide = in.U8();
+            c.resetTick = in.U32();
+            c.domeX = static_cast<int16_t>(in.U16());
+            c.domeZ = static_cast<int16_t>(in.U16());
+            c.domeRadius = in.U8();
+            const uint8_t count = in.U8();
+            if (in.Failed() || count > sim::kMaxCastleSides) return false;
+            for (uint8_t i = 0; i < count; ++i) {
+                sim::CastleSideTickets t;
+                t.side = in.U8();
+                t.tickets = in.U16();
+                c.tickets.push_back(t);
+            }
+        }
+        if (in.Failed() || (c.flags & ~sim::CastleEventView::kFlags) != 0 || (!c.Active() && c.flags != 0)) return false;
         if (in.Failed() || mode > sim::kMaxGameMode || phase > sim::kMaxRoundPhase || end > sim::kMaxRoundEnd || overtime > 1) return false;
         if (out.winner != 0 && out.winner != 1 && out.winner != 2 && out.winner != sim::kDraw) return false;
         out.mode = static_cast<sim::GameMode>(mode);
@@ -985,6 +1035,21 @@ namespace vortex::net {
         return End(in);
     }
 
+
+    std::vector<uint8_t> Encode(const SpawnChoice& m) {
+        ByteWriter w;
+        w.U8(static_cast<uint8_t>(MessageType::SpawnChoice));
+        w.U8(m.point);
+        return w.Take();
+    }
+
+    bool Decode(std::span<const uint8_t> bytes, SpawnChoice& out) {
+        ByteReader in(bytes);
+        if (!Begin(in, MessageType::SpawnChoice)) return false;
+        out.point = in.U8();
+        if (in.Failed() || out.point > kMaxSpawnChoice) return false;
+        return End(in);
+    }
 
     std::vector<uint8_t> Encode(const SiegeMark& m) {
         ByteWriter w;

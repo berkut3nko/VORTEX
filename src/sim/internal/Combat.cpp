@@ -30,6 +30,7 @@ namespace vortex::sim {
             case DamageCause::Void: return "Void";
             case DamageCause::Crush: return "Crush";
             case DamageCause::Goblin: return "Goblin";
+            case DamageCause::Leave: return "Leave";
         }
         return "?";
     }
@@ -120,7 +121,8 @@ namespace vortex::sim {
         if (target.dead || !target.spawned || event.amount <= 0) return r;
         if (tick < target.protectedUntil) return r;
         if (source != nullptr) {
-            const bool sameTeam = source->team != kNoTeam && target.team != kNoTeam && source->team == target.team;
+            const bool sameTeam = source->side != 0 && target.side != 0 ? source->side == target.side
+                                                                          : source->team != kNoTeam && target.team != kNoTeam && source->team == target.team;
             if (sameTeam || event.source == targetPlayer) return r;   // friendly fire and self-damage are off
             target.lastAttacker = event.source;
             target.lastAttackTick = tick;

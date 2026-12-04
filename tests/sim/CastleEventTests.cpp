@@ -6,6 +6,8 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <cstdint>
+#include <string>
 #include <vector>
 
 import vortex.sim;
@@ -116,4 +118,142 @@ TEST(CastleEvent, AttackerDefaultsSpreadASideRoundTheCastle) {
     EXPECT_EQ(sim::DefaultAttackerPoint(s, plan, crowded, 9), 0);
     EXPECT_EQ(sim::CastleTickets(1, 2), 8);
     EXPECT_EQ(sim::CastleTickets(2, 1), 10);
+}
+
+// [castle-6] The held castle box (castle-siege.md "Phases"): in Open no cast inside the curtain runs; in Muster the
+// defenders build inside it and the attackers' casts there are refused; Live holds nothing; outside it nothing is held.
+TEST(CastleEvent, TheHeldBoxRefusesCastsInOpenAndTheAttackersInMuster) {
+    const sim::CastleEventPlan plan = Plan();
+    sim::CastleEventState s;
+    EXPECT_TRUE(sim::CastleCastHeld(s, plan, 7, kInside)) << "Open: everyone";
+    EXPECT_FALSE(sim::CastleCastHeld(s, plan, 7, kOutside)) << "outside the curtain";
+    std::vector<sim::CastlePlayer> ps = {{1, 7, true, kHall}};
+    uint32_t tick = 1;
+    while (!sim::StepCastleEvent(s, plan, ps, tick++).claimed) {}
+    EXPECT_FALSE(sim::CastleCastHeld(s, plan, 7, kInside)) << "Muster: the defenders build";
+    EXPECT_TRUE(sim::CastleCastHeld(s, plan, 9, kInside)) << "Muster: an attacker's cast inside";
+    EXPECT_FALSE(sim::CastleCastHeld(s, plan, 9, kOutside));
+    s.phase = sim::CastlePhase::Live;
+    EXPECT_FALSE(sim::CastleCastHeld(s, plan, 9, kInside)) << "Live: every route is open";
+}
+
+// [castle-6] The claim on the wire and on the HUD: the claimant's tag, the progress, the count of others inside.
+TEST(CastleEvent, TheClaimsProgressAndContestReachTheViewAndTheHud) {
+    const sim::CastleEventPlan plan = Plan();
+    sim::CastleEventState s;
+    std::vector<sim::CastlePlayer> ps = {{1, 7, true, kHall}, {2, 9, true, kOutside}};
+    for (uint32_t tick = 1; tick <= 120; ++tick) sim::StepCastleEvent(s, plan, ps, tick);
+    sim::CastleEventView v = sim::MakeCastleEventView(s, plan, {});
+    EXPECT_TRUE(v.Active());
+    EXPECT_EQ(v.claimSide, sim::CastleSideTag(s, 7));
+    EXPECT_EQ(v.claimTicks, 120u);
+    EXPECT_EQ(v.claimNeed, 300u);
+    EXPECT_EQ(v.contest, 0u);
+    EXPECT_EQ(v.domeRadius, 96u);
+    sim::CastleHudInput in{v};
+    in.ownSide = sim::CastleSideTag(s, 9);
+    sim::CastleHudText t = sim::MakeCastleHudText(in);
+    EXPECT_EQ(t.banner, "CLAIMING HOLLOWKEEP 3 S");
+    EXPECT_EQ(t.role, "OPEN - THE FIRST GROUP IN THE HALL DEFENDS");
+    EXPECT_EQ(t.crossing, "HOLLOWKEEP - OPEN   OPEN - THE FIRST GROUP IN THE HALL DEFENDS");
+    // Two players of side 9 walk inside the curtain: the claim pauses, the HUD counts them.
+    ps[1].feet = kInside;
+    ps.push_back({3, 9, true, kInside});
+    sim::StepCastleEvent(s, plan, ps, 121);
+    v = sim::MakeCastleEventView(s, plan, {});
+    EXPECT_EQ(v.contest, 2u);
+    EXPECT_EQ(v.claimTicks, 120u) << "a contest pauses the claim, it does not reset it";
+    EXPECT_EQ(sim::MakeCastleHudText(sim::CastleHudInput{v}).banner, "CLAIM CONTESTED - 2 OTHERS INSIDE");
+}
+
+// [castle-6] The HUD's lines in Muster, Live and Ended (castle-siege.md "Entry", "Time limits and the reset").
+TEST(CastleEvent, TheHudNamesThePhaseTheRoleTheTicketsAndTheResult) {
+    sim::CastleEventView v;
+    v.flags = sim::CastleEventView::kEvent | sim::CastleEventView::kWaiting;
+    v.defenders = 1;
+    sim::CastleHudInput in{v};
+    in.phase = sim::RoundPhase::Muster;
+    in.ownSide = 1;
+    EXPECT_EQ(sim::MakeCastleHudText(in).banner, "MUSTER - WAITING FOR ATTACKERS");
+    EXPECT_EQ(sim::MakeCastleHudText(in).role, "YOU DEFEND");
+    v.flags = sim::CastleEventView::kEvent;
+    in.phaseEndTick = 1000 + 45 * 60;
+    in.serverTick = 1000;
+    EXPECT_EQ(sim::MakeCastleHudText(in).banner, "MUSTER 0:45");
+    in.ownSide = 2;
+    EXPECT_EQ(sim::MakeCastleHudText(in).crossing, "HOLLOWKEEP - MUSTER   YOU ATTACK");
+    in.phase = sim::RoundPhase::Live;
+    in.phaseEndTick = 1000 + 600 * 60;
+    v.tickets = {{2, 8}, {3, 6}};
+    v.flags = sim::CastleEventView::kEvent | sim::CastleEventView::kAbandoned;
+    const sim::CastleHudText live = sim::MakeCastleHudText(in);
+    EXPECT_EQ(live.banner, "LIVE 10:00   TICKETS  YOU 8  S3 6");
+    EXPECT_EQ(live.notice, "HOLLOWKEEP ABANDONED - THE HOLD NEEDS 10 S");
+    in.phase = sim::RoundPhase::Ended;
+    in.end = sim::RoundEnd::Held;
+    in.winner = sim::kSiegeAttackers;
+    v.winnerSide = 2;
+    v.escaped = 1;
+    v.resetTick = 1000 + 60 * 60;
+    const sim::CastleHudText ended = sim::MakeCastleHudText(in);
+    EXPECT_EQ(ended.result, "VICTORY - SIDE 2 HELD THE SANCTUM   1 DEFENDER ESCAPED");
+    EXPECT_EQ(ended.notice, "HOLLOWKEEP RESETS IN 60 S - LEAVE THE WALLS");
+    in.ownSide = 3;
+    EXPECT_EQ(sim::MakeCastleHudText(in).result.rfind("DEFEAT - ", 0), 0u) << "another attacker side held it";
+}
+
+// [castle-6] The leave rule's crossing, the Abandoned rule and the hold of more than one attacker side.
+TEST(CastleEvent, LeavingTheDomeAndAnAbandonedCastleAreReported) {
+    const sim::CastleEventPlan plan = Plan();
+    sim::CastleEventState s;
+    std::vector<sim::CastlePlayer> ps = {{1, 7, true, kHall}, {2, 9, true, kOutside}};
+    uint32_t tick = 1;
+    while (!sim::StepCastleEvent(s, plan, ps, tick++).claimed) {}
+    while (!sim::StepCastleEvent(s, plan, ps, tick++).live) {}
+    ps[1].feet = {200.0f, 0.0f, 0.0f};
+    EXPECT_EQ(sim::StepCastleEvent(s, plan, ps, tick++).left, (std::vector<uint8_t>{2}));
+    EXPECT_TRUE(sim::StepCastleEvent(s, plan, ps, tick++).left.empty()) << "once per crossing";
+    EXPECT_EQ(sim::CastleSideOf(s, 2, 999), 9u) << "the side stays for the event";
+    // The defender walks out of the curtain: 20 s later the castle is abandoned, and the hold needs 10 s.
+    ps[0].feet = {30.0f, 0.0f, 0.0f};
+    uint32_t changedAt = 0;
+    for (uint32_t k = 1; k <= 1300 && changedAt == 0; ++k)
+        if (sim::StepCastleEvent(s, plan, ps, tick++).abandonedChanged) changedAt = k;
+    EXPECT_EQ(changedAt, 1200u);
+    EXPECT_EQ(sim::CastleHoldTicks(s, 1800), 600u);
+    ps[0].feet = kInside;
+    EXPECT_TRUE(sim::StepCastleEvent(s, plan, ps, tick++).abandonedChanged) << "a defender back inside ends it";
+    EXPECT_EQ(sim::CastleHoldTicks(s, 1800), 1800u);
+    // Two attacker sides in the sanctum contest it; one alone holds it; a defender does not count as a side.
+    const std::vector<sim::CastlePlayer> in = {{2, 9, true, kInside}, {3, 11, true, kInside}, {1, 7, true, kInside}, {4, 13, false, kInside}};
+    const std::vector<bool> all = {true, true, true, true};
+    EXPECT_EQ(sim::CastleSidesIn(s, in, all), (std::vector<uint32_t>{9, 11})) << "the dead player of side 13 holds nothing";
+    const std::vector<bool> one = {true, false, true, false};
+    EXPECT_EQ(sim::CastleSidesIn(s, in, one), (std::vector<uint32_t>{9}));
+}
+
+// [castle-6] Respawn delays (castle-siege.md "Uneven fights"), and attacker sides that hurt each other.
+TEST(CastleEvent, RespawnDelaysFollowTheSidesAndAttackerSidesHurtEachOther) {
+    EXPECT_EQ(sim::CastleRespawnTicks(1, 2), 120u) << "1 defender against a side of 2: 2 s";
+    EXPECT_EQ(sim::CastleRespawnTicks(2, 1), 360u) << "a side of 2 against 1: 6 s";
+    EXPECT_EQ(sim::CastleRespawnTicks(1, 1), 180u) << "1 v 1 v 1: 3 s";
+    EXPECT_EQ(sim::CastleRespawnTicks(8, 1), 600u);
+    sim::FightRules rules;
+    rules.mode = sim::GameMode::Siege;
+    sim::FighterState a, b, c;
+    for (sim::FighterState* f : {&a, &b, &c}) {
+        sim::StartLife(*f, rules, 0);
+        f->team = sim::kSiegeAttackers;
+    }
+    a.side = 9;
+    b.side = 11;
+    c.side = 9;
+    sim::DamageEvent hit;
+    hit.target = 2;
+    hit.source = 1;
+    hit.amount = 10;
+    hit.cause = static_cast<uint8_t>(sim::DamageCause::Blast);
+    EXPECT_EQ(sim::ApplyDamage(b, 2, &a, hit, rules, 1000).dealt, 10) << "another attacker side: one team, an enemy";
+    hit.target = 3;
+    EXPECT_EQ(sim::ApplyDamage(c, 3, &a, hit, rules, 1000).dealt, 0) << "the own side";
 }
