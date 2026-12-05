@@ -174,7 +174,7 @@ Sounds play where pictures are made. `vortex.sim` calls nothing.
 | A body is picked up | `SoundEffects::Watch` (a new `scene::Held`) | `sfx.obj.pickup` (a client's predicted pick-up that the server refuses still sounded: `[audio-2]`) |
 | The own player steps | the game (`GameAudio::PlayerStep`, after `sim::StepPlayer`) | `sfx.foot.<material>` at a person's cadence: `clamp(1.6 + 0.23 x speed, 1.8, 3.2)` steps a second, so one step per 1.5 m at the 3.8 m/s walk and per 2.2 m at the 7 m/s run (running: +2 dB, +0.5 semitone); `sfx.player.jump`; landing `land.soft` from 3 m/s, `land.hard` from 9 m/s |
 | The own cast | the game | `sfx.cast.blast`; `sfx.blast.miss` into the sky |
-| A spell goes out | the game (`GameAudio::Voice`: offline every cast the spell scripts run, in a session every `CastFx`) | the caster's call `sfx.voice.<spell>` (one per spell, decided 2026-12-01: the spell's name or a 1-3 word call, made with the owner's local Qwen3-TTS 1.7B, `tools/audio/make_voice_lines.py`): 2D for the own cast, placed at the caster's eye (class M) for another player's; priority 2 |
+| A spell goes out | the game (`GameAudio::Voice`: offline every cast the spell scripts run, in a session every `CastFx`) | the caster's call `sfx.voice.<spell>` (one per spell, decided 2026-12-01: the spell's name or a 1-3 word call, made with the owner's local Qwen3-TTS 1.7B, `tools/audio/make_voice_lines.py`; 3 variants since 2026-12-05) when `audio::CastCalls` lets the caster speak (see "Cast calls"): 2D for the own cast, placed at the caster's eye (class M) for another player's; priority 2 |
 | The use key | the game | a refusal `ui.use.refused`, a locked door `sfx.mech.door.locked`; a throw `sfx.obj.throw`; a hold lost `ui.hold.dropped` |
 | The menus | the game | `ui.menu.open/close/move/select/back/value` |
 | The own damage lands | the game (`CombatFeel::Hit` / `Kill`: in a session when the owner block's `hits` / `killSeq` change, offline from the goblin hits) | `ui.hit.confirm`, a kill `ui.hit.kill`, 2D |
@@ -198,6 +198,20 @@ A sentence end waits 0.28 s, a comma 0.12 s, and two syllables are at least 0.06
 node and starts its line; closing the box stops the mumble, and so does a whole line. The 10 syllable files
 (`sfx.voice.mumble.*`, 40 kB together) are made by `tools/audio/make_mumble.py` (formant synthesis, no model; it merges
 its manifest lines and licence rows, and `make_voice_lines.py --merge` leaves them alone).
+
+### Cast calls
+
+The owner's playtest of 2026-12-05: a call on every cast annoys a player who casts fast. `audio::CastCalls` (GPU-free,
+tests `CastCalls.*`) decides per caster which casts speak: the first cast speaks; after a line the caster is quiet for
+4-6 s (`kMinGapSeconds`, `kMaxGapSeconds`); a cast after that gap speaks with a 50 % chance (`kChance`), and always
+when the last line is 12 s old (`kAlwaysAfterSeconds`). One roll in [0, 1) decides a cast and, scaled, picks the next
+gap. The cast sound, the miss and the spell's own sounds still play on every cast. The game keys the callers by 0 (the
+own player offline) or `CastFx::slot` (a session, the own cast too) and gives the time: offline the simulation tick
+times its step, in a session the client's frame clock. A spammed minute speaks at most 16 lines (one per 4 s), about 8
+with the chance. Each call has 3 variants (v1 the spoken take, v2 1.5 semitones lower and 5 % slower, v3 1 semitone
+higher, 3 % quicker and brighter; `make_voice_lines.py --variants`, ffmpeg from v1, 206 kB for the 32 files), picked
+as every sound's ("Variation": never the last one). The offline game logs `Voice: N casts, M voice lines spoken` at
+exit when it cast.
 
 ### Ambience
 
@@ -234,7 +248,7 @@ MB preloaded, at most 91 MB if every one-shot played once; the `Audio:` line lis
 
 | ID | Stage | State | Commits (engine / game) | History |
 |---|---|---|---|---|
-| `[audio-1]` | Module, mixer, manifest, the asset tool and the shipped set; blasts, impacts, mechanisms, ropes, holds, steps, casts, menus, ambience offline (and the engine's events in a session) | **Built** | this stage's commits | - |
+| `[audio-1]` | Module, mixer, manifest, the asset tool and the shipped set; blasts, impacts, mechanisms, ropes, holds, steps, casts, menus, ambience offline (and the engine's events in a session); the casters' calls with a per-caster gap and 3 variants each (playtest 2026-12-05, "Cast calls") | **Built** | this stage's commits | - |
 | `[audio-2]` | The fight in a session: remote players' steps (`3D-S`), hurts, deaths, kills, the hit marker, round stingers (`mus.*`), the own steps of a predicting client | **Not started** | - | - |
 | `[audio-3]` | Occlusion by the voxel ray (-6 dB and a low-pass), the far layer's distance delay, cave reverb | **Not started** | - | - |
 | `[audio-4]` | Spells (`[mag-6]`), the castle's sounds, fire, weather, music beds | **Not started** | - | - |

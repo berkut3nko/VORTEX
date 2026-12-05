@@ -47,6 +47,9 @@ namespace vortex::graphics {
         constexpr uint32_t kMaxLights = 256;
         constexpr uint32_t kTaaJitterFrames = 8;
         constexpr float kTaaHistoryWeight = 0.9f;
+        /// A moved instance whose box jumped further than this since the last frame (metres) marks only its new place
+        /// (MotionVolumes): a teleport, or a previous pose that was never set, would mark everything in between.
+        constexpr float kMotionJump = 2.0f;
 
         constexpr VkFormat kMaterialFormat = VK_FORMAT_R32_UINT;
         constexpr VkFormat kNormalFormat = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
@@ -450,6 +453,9 @@ namespace vortex::graphics {
         std::vector<GpuLight> gpuLights;
         std::vector<uint32_t> lightOrder;
         std::vector<float> lightDistance;
+        MotionVolumes motion;                 // where objects moved in the last frames (lighting.frag "Motion")
+        std::vector<glm::vec4> motionSpheres;
+        std::vector<int32_t> motionPairs;
         std::vector<fx::EffectLightIn> effectLightsIn;
         std::vector<fx::EffectLightIn> effectLightsOut;
         std::unordered_set<std::string> reported;
@@ -1308,6 +1314,7 @@ namespace vortex::graphics {
             // --- instances -----------------------------------------------------------------------
             const uint32_t paletteCount = input.materials->PaletteCount();
             gpuInstances.clear();
+            motion.BeginFrame(camera.position);
             for (const InstanceDesc& desc : input.instances) {
                 // A slot the GPU has not received (or cannot hold) must never be traversed.
                 if (desc.slot >= voxels.capacity || !voxels.uploaded[desc.slot]) {
@@ -1325,6 +1332,16 @@ namespace vortex::graphics {
                 if (!(std::abs(determinant) > 1.0e-12f)) continue;   // degenerate (or NaN) transform
                 instance.worldToLocal = glm::inverse(instance.localToWorld);
                 instance.prevLocalToWorld = Rebase(desc.prevLocalToWorld, origin);
+                if (desc.localToWorld != desc.prevLocalToWorld) {
+                    // Moved since the last frame: its place now and then (render space, back to world metres). A jump
+                    // of more than kMotionJump (a teleport, a previous pose never set) marks only where it is now.
+                    const math::AABB local{glm::vec3(boundsMin), glm::vec3(boundsMax)};
+                    math::AABB box = local.Transformed(instance.localToWorld);
+                    const math::AABB before = local.Transformed(instance.prevLocalToWorld);
+                    if (glm::length(before.Center() - box.Center()) <= kMotionJump) box.Grow(before);
+                    if (std::isfinite(box.min.x + box.min.y + box.min.z + box.max.x + box.max.y + box.max.z))
+                        motion.AddMoved(origin + glm::dvec3(box.min), origin + glm::dvec3(box.max));
+                }
                 instance.boundsMinSlot = glm::ivec4(boundsMin, static_cast<int>(desc.slot));
                 const voxel::PaletteId palette = desc.palette < paletteCount ? desc.palette : voxel::kWorldPalette;
                 instance.boundsMaxPalette = glm::ivec4(boundsMax, static_cast<int>(palette * voxel::kPaletteSize));
@@ -1415,6 +1432,22 @@ namespace vortex::graphics {
             const uint32_t lightCount = std::min(uploaded, shadowedCount);
             const uint32_t effectCount = uploaded > shadowedCount ? (uploaded - shadowedCount) / 2 : 0u;
             u.effectLights = glm::ivec4(static_cast<int>(effectCount), static_cast<int>(lightCount), 0, 0);
+
+            // --- motion: the spheres where objects moved lately, and the lights whose shadows they can change -------
+            motionSpheres.clear();
+            if (settings.motionHistory > 0.0f) {
+                for (const MotionSphere& sphere : motion.Spheres())
+                    motionSpheres.push_back(glm::vec4(glm::vec3(sphere.centre - origin), sphere.radius));
+            }
+            const uint32_t pairsMet = PairMotionWithLights(motionSpheres, std::span<const GpuLight>(gpuLights.data(), lightCount), motionPairs);
+            for (size_t i = 0; i < 16; ++i) u.motionSpheres[i] = i < motionSpheres.size() ? motionSpheres[i] : glm::vec4(0.0f);
+            for (size_t i = 0; i < 8; ++i)
+                for (size_t j = 0; j < 4; ++j) u.motionPairs[i][static_cast<int>(j)] = 4 * i + j < motionPairs.size() ? motionPairs[4 * i + j] : 0;
+            // The history kept where they touch: the count a pixel keeps, so its samples are motionHistory at most.
+            u.motionCounts = glm::ivec4(static_cast<int>(motionSpheres.size()), static_cast<int>(motionPairs.size()),
+                                        static_cast<int>(std::clamp(settings.motionHistory, 1.0f, 255.0f)) - 1, 0);
+            stats.motionSpheres = static_cast<uint32_t>(motionSpheres.size());
+            stats.motionPairs = pairsMet;
 
             // --- particles (already relative to the render origin) -------------------------------
             data.particleCount = Upload<fx::GpuParticle>(frame, frame.particles, input.particles, "particles");

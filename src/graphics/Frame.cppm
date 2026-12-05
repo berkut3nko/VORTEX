@@ -56,8 +56,11 @@ export namespace vortex::graphics {
         glm::vec4 fogMap{0.0f};          ///< stage 2: window min xz (render space), size xz (m)
         glm::vec4 fogWind{0.0f};         ///< stage 3: wind xy (m/s), z sim blend, w noise scale
         glm::ivec4 fogCounts{0};         ///< x puffs, y segments (stage 2), z preset (0 off .. 3 high), w 0
+        glm::vec4 motionSpheres[16]{};   ///< MotionVolumes in render space: xyz centre, w radius (m)
+        glm::ivec4 motionPairs[8]{};     ///< PairMotionWithLights: pair i in [i / 4][i % 4], light | sphere << 8
+        glm::ivec4 motionCounts{0};      ///< x spheres, y pairs, z the history kept where they touch (frames), w 0
     };
-    static_assert(sizeof(FrameUniforms) == 3 * 64 + 30 * 16);
+    static_assert(sizeof(FrameUniforms) == 3 * 64 + 30 * 16 + 16 * 16 + 8 * 16 + 16);
 
     /// @brief Feature bits of FrameUniforms::settings.x (VX_FEATURE_* in common.glsl).
     enum FeatureFlags : int {
@@ -153,6 +156,64 @@ export namespace vortex::graphics {
     void SelectShadowedLights(std::span<const PointLight> lights, const glm::dvec3& origin, const glm::dvec3& camera,
                               const math::Frustum& frustum, uint32_t maxLights, std::vector<uint32_t>& out,
                               std::vector<float>& scratch);
+
+    /// @brief A sphere (world metres) where something moved in the last frames (lighting.frag "Motion").
+    struct MotionSphere {
+        glm::dvec3 centre{0.0};
+        float radius = 0.0f;
+    };
+
+    /**
+     * @brief The places where objects moved in the last kFrames frames, as at most kMaxSpheres spheres
+     * (docs/design/perf.md "Lighting history"). The lighting pass keeps a short history where these spheres may have
+     * changed the light (their shadows, their occlusion, their own surfaces), so a moving body leaves no ghost.
+     * @details Each frame: BeginFrame, AddMoved for every box that moved (its place now and last frame), then
+     * Spheres. A new sphere merges with the sphere it grows least (ties: the first) when the merge stays within
+     * kGroupRadius (the bones of one figure: fewer spheres to test per pixel). A frame keeps at most kMaxSpheres
+     * spheres: when full, the merge may grow to kMaxMergedRadius; otherwise the sphere farthest from the camera (the
+     * new one or a kept one) is dropped: a far ghost is small on screen, and a giant merged sphere would cut the history
+     * of half the view. Spheres() merges the last kFrames frames the same way, oldest first. Deterministic; no
+     * allocation once the vectors have grown.
+     */
+    class MotionVolumes {
+    public:
+        static constexpr uint32_t kFrames = 12;
+        static constexpr uint32_t kMaxSpheres = 16;
+        static constexpr float kGroupRadius = 1.0f;       ///< metres: merged at once while the merge stays this small (a figure)
+        static constexpr float kMaxMergedRadius = 1.5f;   ///< metres: a walking figure over kFrames frames
+
+        /// @brief Starts a frame seen from `camera` (world metres): the oldest frame's spheres leave.
+        void BeginFrame(const glm::dvec3& camera);
+        /// @brief A box (world metres) that moved this frame; give its place now and last frame as one box.
+        void AddMoved(const glm::dvec3& boxMin, const glm::dvec3& boxMax);
+        /// @brief The spheres of the last kFrames frames, merged (valid until the next BeginFrame or AddMoved).
+        std::span<const MotionSphere> Spheres();
+        /// @brief Spheres dropped (far from the camera, when merging would grow one past kMaxMergedRadius) since Clear.
+        uint64_t Dropped() const { return m_Dropped; }
+        void Clear();
+
+    private:
+        std::vector<MotionSphere> m_Frames[kFrames];
+        uint32_t m_Head = 0;
+        std::vector<MotionSphere> m_Merged;
+        glm::dvec3 m_Camera{0.0};
+        uint64_t m_Dropped = 0;
+        bool m_Dirty = true;
+    };
+
+    /// @brief The smallest sphere holding both `a` and `b`.
+    MotionSphere MergeSpheres(const MotionSphere& a, const MotionSphere& b);
+
+    /// @brief At most this many (light, motion sphere) pairs reach the lighting pass (FrameUniforms::motionPairs).
+    inline constexpr uint32_t kMaxMotionPairs = 32;
+
+    /**
+     * @brief The (light, sphere) pairs whose shadow can change: the sphere meets the light's range. `lights` are the
+     * shadowed lights in the lighting pass's order (render space); `spheres` in render space (centre, radius). `out`
+     * gets `light | sphere << 8`, by sphere then by light; at most kMaxMotionPairs (the rest are dropped). Returns the
+     * pairs that met, kept or not.
+     */
+    uint32_t PairMotionWithLights(std::span<const glm::vec4> spheres, std::span<const GpuLight> lights, std::vector<int32_t>& out);
 
     /// @brief One chunk of a dynamic voxel object to draw this frame.
     struct InstanceDesc {

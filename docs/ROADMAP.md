@@ -14,6 +14,14 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **Playtest of 2026-12-05, sound and light: built, not reviewed.** Cast voice lines: at most one per 4-6 s per
+  caster, then a 50 % chance (always after 12 s), 3 variants per spell that never repeat the last one
+  (`audio::CastCalls`, tests `CastCalls.*`; [design/audio.md](design/audio.md) "Cast calls"). Moving bodies no longer
+  leave a dark trail in the lighting history near point lights and in the sun: the history is cut to 3 frames where an
+  object moved in the last 12 frames (`graphics::MotionVolumes`, tests `Motion.*`; [design/perf.md](design/perf.md)
+  "Lighting history"). Measured on this PC (not the UHD 620): lighting +0.08 ms on G21's far camera, +0.05 ms on the
+  probe, +0.17 ms with ten walkers in view. Not done: the owner's ear check of the variants and the call rate, and a
+  windowed look at the ghosting and at the noise where things move.
 - **The castle event on the world server [castle-8]: built in part, not reviewed** (2026-12-04;
   [design/castle-siege.md](design/castle-siege.md) "The event in the open world as built"). `world.session` has
   `castle_event = 1`: an event zone (80 x 80 chunks, the hollowkeep template) loads when a player comes within 300 m
@@ -772,7 +780,7 @@ never been measured.
 
 ## State
 
-Tests: **1459** in ctest: 1451 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1470** in ctest: 1462 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
