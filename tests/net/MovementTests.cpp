@@ -16,6 +16,7 @@
 #include <functional>
 #include <memory>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -1177,4 +1178,85 @@ TEST(Movement, MeteorLeapNoCorrection) {
     EXPECT_EQ(end.status & sim::PlayerStatus_Leaping, 0);
     EXPECT_EQ(bot.client->Prediction().corrections, before) << "the caster is never corrected";
     EXPECT_LT(Disagreement(m, bot), 0.05f) << "both sides agree where the caster stands";
+}
+
+namespace {
+    /// The `L ticks leashed` figure of a server's World line (0 without one).
+    uint64_t LeashedTicks(const std::string& line) {
+        const size_t at = line.find(" ticks leashed");
+        if (at == std::string::npos) return 0;
+        size_t from = line.rfind(' ', at - 1);
+        return std::stoull(line.substr(from + 1, at - from - 1));
+    }
+}
+
+// The owner's playtest (2026-12-05): "some weak force pulls players to each other". Parties put no bound on distance
+// (open-world.md "Parties"); the pull was the sim zone's leash: two party members far from the spawn share a lone zone,
+// and when one walks away the leash held it at the zone's edge (the follow slack left the window off the members'
+// middle, and the plan that gives the walker a zone of its own ran only every 30 ticks), so its client was corrected
+// back toward the other member tick after tick. Now the window keeps every member inside its leash while they fit,
+// and a member who would meet the leash makes the plan run at once: nobody is held, nobody is pulled.
+TEST(PartyNet, PartyMembersWhoWalkApartFeelNoPull) {
+    net::ServerSettings settings = Settings();
+    settings.session.region.playMinChunk = {-150, -150};
+    settings.session.region.playMaxChunk = {150, 150};
+    settings.session.serverWindowChunks = 48;
+    settings.session.zoneWindowChunks = 40;   // with 16-chunk clients: a lone zone holds members 12 chunks apart, as the world's
+    Match m(settings);
+    ASSERT_TRUE(m.started);
+    net::ClientSettings cs;
+    cs.windowChunks = 16;
+    bool walk = false;
+    Match::Bot& a = m.AddBot([](Match::Bot&) { return sim::PlayerInput{}; }, 0, cs);
+    Match::Bot& b = m.AddBot([&walk](Match::Bot&) {
+        sim::PlayerInput in;
+        if (!walk) return in;
+        in.moveZ = 127;
+        in.yaw = sim::QuantizeYaw(-1.5707963f);   // east
+        in.buttons = sim::PlayerButton_Run;
+        return in;
+    }, 1, cs);
+    ASSERT_TRUE(m.Join());
+    m.Passes(60);
+    const uint8_t slotA = a.client->Slot(), slotB = b.client->Slot();
+    a.client->InviteToParty(slotB);
+    for (int i = 0; i < 120 && !b.client->PartyInviteFrom(); ++i) m.Pass();
+    ASSERT_TRUE(b.client->PartyInviteFrom().has_value());
+    b.client->AnswerParty(true);
+    for (int i = 0; i < 120 && a.client->Party().members.size() != 2; ++i) m.Pass();
+    ASSERT_EQ(a.client->Party().members.size(), 2u);
+    // Both 300 m east of the spawn, 2 m apart: one lone zone of their own.
+    const uint32_t spawnZone = m.server.ZoneOfSlot(slotA);
+    ASSERT_TRUE(m.server.TeleportPlayer(slotA, glm::vec3(300.0f, kGroundMetres + 0.5f, 0.0f)));
+    ASSERT_TRUE(m.server.TeleportPlayer(slotB, glm::vec3(302.0f, kGroundMetres + 0.5f, 0.0f)));
+    const auto together = [&] { return m.server.ZoneOfSlot(slotA) == m.server.ZoneOfSlot(slotB) && m.server.ZoneOfSlot(slotA) != spawnZone; };
+    for (int i = 0; i < 1200 && !together(); ++i) m.Pass();
+    m.Passes(300);
+    ASSERT_TRUE(together());
+    const uint64_t leashedBefore = LeashedTicks(m.server.WorldLine());
+    const uint64_t correctionsBefore = b.client->Prediction().corrections;
+    const uint64_t snapsBefore = a.client->Prediction().snaps + b.client->Prediction().snaps;   // the teleports'
+    const glm::vec3 startA = m.server.GetPlayer(slotA).value_or(sim::PlayerState{}).position;
+    const glm::vec3 startB = m.server.GetPlayer(slotB).value_or(sim::PlayerState{}).position;
+    walk = true;
+    float pulledA = 0.0f, farthestB = 0.0f;
+    for (int i = 0; i < 1500; ++i) {
+        m.Pass();
+        const glm::vec3 pa = m.server.GetPlayer(slotA).value_or(sim::PlayerState{}).position;
+        const glm::vec3 pb = m.server.GetPlayer(slotB).value_or(sim::PlayerState{}).position;
+        pulledA = std::max(pulledA, glm::length(glm::vec2(pa.x - startA.x, pa.z - startA.z)));
+        farthestB = std::max(farthestB, pb.x - startB.x);
+    }
+    m.PrintServer();
+    Match::Print("A", *a.client);
+    Match::Print("B", *b.client);
+    const uint64_t leashed = LeashedTicks(m.server.WorldLine()) - leashedBefore;
+    std::printf("a moved at most %.2f m; b walked %.1f m east; %llu ticks leashed; %s\n", pulledA, farthestB,
+                static_cast<unsigned long long>(leashed), m.server.WorldLine().c_str());
+    EXPECT_NE(m.server.ZoneOfSlot(slotA), m.server.ZoneOfSlot(slotB)) << "b walked into a zone of its own";
+    EXPECT_GT(farthestB, 100.0f);
+    EXPECT_EQ(leashed, 0u) << "the leash never held either member";
+    EXPECT_EQ(b.client->Prediction().corrections, correctionsBefore) << "the walker was never corrected back";
+    EXPECT_LT(pulledA, 0.05f) << "the member who stood still was never moved";
+    EXPECT_EQ(a.client->Prediction().snaps + b.client->Prediction().snaps, snapsBefore);
 }
