@@ -14,6 +14,14 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **Playtest of 2026-12-05, sound and light: built, not reviewed.** Cast voice lines: at most one per 4-6 s per
+  caster, then a 50 % chance (always after 12 s), 3 variants per spell that never repeat the last one
+  (`audio::CastCalls`, tests `CastCalls.*`; [design/audio.md](design/audio.md) "Cast calls"). Moving bodies no longer
+  leave a dark trail in the lighting history near point lights and in the sun: the history is cut to 3 frames where an
+  object moved in the last 12 frames (`graphics::MotionVolumes`, tests `Motion.*`; [design/perf.md](design/perf.md)
+  "Lighting history"). Measured on this PC (not the UHD 620): lighting +0.08 ms on G21's far camera, +0.05 ms on the
+  probe, +0.17 ms with ten walkers in view. Not done: the owner's ear check of the variants and the call rate, and a
+  windowed look at the ghosting and at the noise where things move.
 - **Playtest fixes of 2026-12-05: built, not reviewed.** (1) "A weak force pulls players to each other": the sim
   zone's leash held a member who walked away from the others at its zone's edge, because the follow slack keeps the
   window off the members' middle by a chunk and the group (11 chunks apart) never reached the 12-chunk split, so its
@@ -784,7 +792,7 @@ never been measured.
 
 ## State
 
-Tests: **1462** in ctest: 1454 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1473** in ctest: 1465 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

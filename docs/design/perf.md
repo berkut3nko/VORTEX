@@ -315,6 +315,36 @@ What is left in the dungeon (same day, after): `--max-lights 0` gives lighting 9
 9.6 ms are the sun and ambient rays in the cave: no light cap reaches the village's 8-9 ms. The next steps there
 are B1 (one trace call site) and L1 (light shadows beyond D).
 
+## Lighting history
+
+The lighting pass keeps up to `RenderSettings::lightingHistory` (24) frames per pixel, and with the checkerboard a
+settled pixel traces every other frame, so a change of light takes about 48 frames to settle. A moving body's shadow
+on still ground is such a change: the ground's history still held the shadow after the body had gone, a dark smear
+behind every walking figure, worst under a strong point light (the owner's playtest of 2026-12-05). The history
+check (depth and normal of the reprojected tap) cannot see it: the ground itself did not move.
+
+Since 2026-12-05 the renderer marks where objects moved: every instance whose transform differs from the last
+frame's adds its box (grown by last frame's box unless the centre jumped more than 2 m, a teleport) to
+`graphics::MotionVolumes`, which keeps the last 12 frames as spheres (tests `Motion.*`). A sphere merges into the one
+it grows least while the merge stays within 1 m (the bones of one figure become one sphere); at most 16 spheres are
+kept, and when they are full a merge may grow to 1.5 m, else the sphere farthest from the camera is dropped (never a
+giant sphere over spread-out movers). `graphics::PairMotionWithLights` pairs each sphere with the shadowed lights
+whose range it meets (at most 32 pairs). `lighting.frag` ("Motion") cuts the history of a pixel to `motionHistory`
+(3) frames when a sphere is within 0.5 m of it (the body's own surface and its contact occlusion), on its ray to the
+sun, or on its segment to a paired light in range. Such a pixel keeps the 8x8 checkerboard (it traces every other
+frame), so what the body left behind fades within the 12 marked frames. Nothing moved: the pass does one test and
+nothing else, and the settled picture does not change (`--ghost-test --night` with and without `--motion-history 0`:
+the walk frame loses the dark trail behind the figure's feet; the still frames differ by PSNR 49 dB, noise only). The
+cost is more noise inside the marked places while things move (3 frames instead of 24, the spatial filter widens
+there); `--motion-history N` sets the frames (0: off). Not covered: a shadowed light that moves (none today; the game's
+moving lights are effect lights without history).
+
+Measured (2026-12-05, the Windows test PC's GPU, not the UHD 620; lighting pass medians, `--motion-history 0`
+against 3): G21's far camera 1.05 -> 1.13 ms, `--camera probe` (a walking figure in view) 1.66-1.68 ->
+1.71-1.73 ms, `--figures 10` (ten walkers in view) 1.89 -> 2.06 ms; 16 spheres were in use in each view. The cost is the per-pixel sphere loop (contact
+and sun tests), not the light pairs: grouping a figure's bones into one sphere took the probe view from +0.10 to
++0.05 ms. The UHD 620 cost is not measured yet (estimate: about twice these deltas).
+
 ## Rejected or low value now
 
 | Item | Why |

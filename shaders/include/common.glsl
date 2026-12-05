@@ -66,7 +66,13 @@ layout(set = 0, binding = 0, std140) uniform FrameUniforms {
     vec4 fogMap;                 // xy window min xz (render space), zw window size (m) (fog.md stage 2)
     vec4 fogWind;                // xy wind (m/s), z sim blend, w noise scale (fog.md stage 3)
     ivec4 fogCounts;             // x puff records in u_FogPuffs, y march segments (stage 2), z fog preset (0 off .. 3 high), w 0
+    vec4 motionSpheres[16];      // where objects moved in the last 8 frames (render space): xyz centre, w radius (m); lighting.frag "Motion"
+    ivec4 motionPairs[8];        // (light, sphere) pairs whose shadow can change: pair i in [i >> 2][i & 3] = light | sphere << 8
+    ivec4 motionCounts;          // x spheres, y pairs, z the lighting history count kept where they touch, w 0
 } u_Frame;
+
+const int VX_MOTION_SPHERES = 16;
+const int VX_MOTION_PAIRS   = 32;
 
 const int VX_FEATURE_SUN_SHADOWS      = 1;
 const int VX_FEATURE_AMBIENT_OCCLUSION = 2;

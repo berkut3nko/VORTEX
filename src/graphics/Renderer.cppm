@@ -54,6 +54,9 @@ export namespace vortex::graphics {
         float emissiveScale = 1.0f;
         float exposure = 1.0f;
         float lightingHistory = 24.0f;       ///< Frames of temporal accumulation for the lighting buffer.
+        /// Frames of lighting history kept where an object moved in the last frames (its shadows, its occlusion, its
+        /// surface; MotionVolumes, perf.md "Lighting history"); 0 = off, every pixel keeps lightingHistory.
+        float motionHistory = 3.0f;
         DebugView debugView = DebugView::None;
         uint32_t maxChunkUploadsPerFrame = 128;
         /// Shadowed point lights the lighting pass loops over at most (SelectShadowedLights; `--max-lights N`, perf.md).
@@ -71,6 +74,8 @@ export namespace vortex::graphics {
         glm::uvec2 outputSize{0};
         uint32_t instancesTotal = 0;
         uint32_t instancesDrawn = 0;         ///< After frustum culling.
+        uint32_t motionSpheres = 0;          ///< MotionVolumes spheres sent to the lighting pass
+        uint32_t motionPairs = 0;            ///< (light, sphere) pairs that met (at most kMaxMotionPairs are sent)
         uint32_t chunkUploads = 0;           ///< Chunks copied to the GPU this frame.
         uint32_t chunkUploadsPending = 0;
         uint32_t gridBytesUploaded = 0;      ///< Grid words copied to the GPU this frame (dirty 4 KiB pages).
