@@ -177,6 +177,8 @@ namespace vortex::net {
             /// [world-2b] The sim zone that holds its player, the one it moves to once that one holds it (0: none) and the
             /// tick the move was planned.
             uint32_t zoneId = 0, targetZone = 0, moveAsked = 0;
+            bool leashHeld = false;        // the leash would hold it now: the plan links it to no one (net::ZoneMember::held)
+            uint32_t leashPlanAfter = 0;   // the tick from which the leash may ask for a plan again
             bool joined = false;
             bool closing = false;         ///< refused: disconnect once the refusal is delivered
             bool goblinsSent = false;     ///< [chr-3] its last GoblinStates held goblins
@@ -519,7 +521,12 @@ namespace vortex::net {
         /// [world-2a] Where the moving window centres: the middle of the joined players' feet (the spawn without any).
         glm::dvec3 WindowFocus() const;
         /// [world-2a] Keeps a player's client window inside the moving server window: its feet stay this far inside.
+        /// [world-2b] A player in a sim zone that the leash would hold asks for a plan at once, as a member of no group:
+        /// it gets a zone of its own (if the budget allows) and is spared (the owner's playtest of 2026-12-05).
         void LeashPlayer(Peer& peer);
+        /// [world-2b] A player on its way to another sim zone whose window holds its feet: the leash spares it.
+        bool LeashSpares(const Peer& peer) const;
+        bool leashPlanWanted = false;     // a player met the leash: StepZones plans at the start of the next tick
         uint32_t leashedTicks = 0;
         /// [world-2a] `World: zones Z, window ..., chunks C, edited E, ...` (every 10 s and at the end).
         std::string WorldLine() const;

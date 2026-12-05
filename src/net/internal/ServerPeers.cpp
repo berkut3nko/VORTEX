@@ -223,6 +223,10 @@ namespace vortex::net {
             const sim::PlayerStepResult r = sim::StepPlayer(zone->simulation->Physics(), zone->simulation->Terrain(), pl.character, pl.state, input,
                                                             settings.player, playArea, zones, dt);
             if (lateJump) pl.state.lastButtons = static_cast<uint8_t>(levels & sim::kPlayerButtonMask);
+            // magic.md "Presentation": while the Charge button is held, the input's spell byte names the spell being
+            // charged; the remote record's element bits show its element (not the element of the last Spell edge).
+            if ((pl.state.status & sim::PlayerStatus_Charging) != 0 && input.spell < 16)
+                pl.spellElement = static_cast<uint8_t>(sim::ElementOf(input.spell));
             stats.heldTicks += r.held ? 1u : 0u;
             EnvironmentDamage(peer->slot, before, pl.state);   // [wp-7] falls, lava, the void (Live only)
             if (MovingWindow()) LeashPlayer(*peer);            // [world-2a]

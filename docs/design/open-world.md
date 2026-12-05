@@ -166,6 +166,16 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
   the larger group, its window stayed on the middle of the spawn and the leavers until the spawn's new zone loaded, and
   the leash held the leavers for 10 s; G26 measured 608 leashed ticks and 0.70 m of error.) A new zone loads in the background (edit store, else
   the generator) while its players go on in their old zones.
+- **A held member leaves its group** (the owner's playtest of 2026-12-05, "some weak force pulls players to each
+  other"): the follow slack keeps a window up to a chunk off its members' middle, so the leash held a member who walked
+  away from the others at 11 chunks, short of the 12-chunk lone split; no plan split them, and its client was corrected
+  back toward the others every snapshot. Now a player in a sim zone that the leash would hold, with no zone to move to,
+  is not held: it asks for a plan at the start of the next tick (`Server::Impl::LeashPlayer`, `StepZones`; never
+  inside the zones' steps, where a new zone would miss the tick), in which it is linked to no other member and counts
+  for no zone (`net::ZoneMember::held`), so its group gets a new zone centred on its feet and the leash spares it. One
+  tick's step past the leash stays inside the leash's slack chunk. A zone the budget refuses leaves it held, as a wall
+  (it asks again every 30 ticks). `ZonePlan.AMemberTheLeashHoldsGetsANewZoneOfItsOwn`,
+  `PartyNet.PartyMembersWhoWalkApartFeelNoPull`.
 - **Transfer** (between ticks, never inside a cast): a player moves into the group's zone once that zone has its reach
   and the flood margin loaded (5 chunks round the feet, every row) and its feet are inside the leash. While it waits,
   the server asks the new zone to load that box first (`World::RequestLoad`): in the World's own order (every surface,
@@ -296,6 +306,8 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
   member's respawn lands 2 m beside its living leader (`sim::BesideLeader`, grounded by a ray from 3 m above;
   `Server::Impl::PartySpawn`), else at its team spawn. A join is never in a party (no identity outlives a
   connection), so it lands at the session's spawn; the world mode's spawn is the village ([world-2a]).
+- **No distance bound:** a party holds its members together by nothing (the owner, 2026-12-05: with dashes a player
+  goes any distance, so a soft pull has no use). Members far apart play in different sim zones, as any two players.
 - **HUD:** each member's name and distance over the head and, when out of view, at the screen's edge (HUD quads, as
   the status tags).
 - **Wire:** `MessageType` `PartyInvite` 26 (client -> server, then server -> invited client), `PartyAnswer` 27
@@ -309,7 +321,7 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 | [world-2a] | `server_window`: one zone whose window follows the players, the World's edit store, the leash, spawn at the village, the `World:` line, `world.session` | **Built** (not reviewed); `WorldMode.*`, the 1 km drill | - | - |
 | [world-2b] | One sim zone per group of players: [world-2b1] and [world-2b2] | **Built** (not reviewed) | - | - |
 | [world-2b1] | The base: `SkipEvent` and event audiences (protocol 20), `WorldConfig::editStore` shared by worlds, the server's `Zone` (one zone) | **Built** (not reviewed); `World.ASharedEditStoreAndAWholeCopyKeepTwoWorldsEqual`, `Wire.ASkipEventRoundTripsAndStandsForItsOpSeqs`, `Client.ASkipEventCountsItsOpSeqsAsApplied` | - | - |
-| [world-2b2] | Several sim zones (`zone_window`): the grouping (`net::PlanZones`), splits into new zones, moves, the write-through edit store and the copies between zones, budgets, the `World:` lines | **Built** (not reviewed); `ZonePlan.*`, `WorldZones.AFarPlayerGetsItsOwnZoneAndEditsPassBetweenZones`, `WorldZones.AnEditStoreOverItsCapRefusesCasts`, `WorldZones.BodiesSurviveAMoveAndComeBackToTheMover`, `Hold.AHeldBodyStaysInItsZoneWhenTheHolderMovesAway`, gate G27 | - | - |
+| [world-2b2] | Several sim zones (`zone_window`): the grouping (`net::PlanZones`), splits into new zones, moves, the write-through edit store and the copies between zones, budgets, the `World:` lines | **Built** (not reviewed); `ZonePlan.*`, `WorldZones.AFarPlayerGetsItsOwnZoneAndEditsPassBetweenZones`, `WorldZones.AnEditStoreOverItsCapRefusesCasts`, `WorldZones.BodiesSurviveAMoveAndComeBackToTheMover`, `Hold.AHeldBodyStaysInItsZoneWhenTheHolderMovesAway`, gate G27; a member the leash would hold leaves its group (playtest fix of 2026-12-05, `PartyNet.PartyMembersWhoWalkApartFeelNoPull`) | - | - |
 | [world-3] | Merge and split of sim zones (the same plan as [world-2b2]: a group takes a zone wide enough or a new one), `vortex_server --walk-apart`, gate G27 | **Built** (not reviewed); gate G27 | - | - |
 | [world-4] | Parties: invite, answer, HUD markers, no damage between members, spawn at the leader | **Built** (not reviewed); `Party.*`, `PartyNet.*`, `vortex_server --bot-party` | - | - |
 

@@ -708,6 +708,70 @@ TEST(Magic, BurningShowsInTheOwnerBlockAndTheRemoteRecord) {
     EXPECT_TRUE(y.HashesEqual());
 }
 
+// magic.md "Charged casts", "Presentation": another player's charge rune shows the element of the spell being charged
+// (the input's spell byte while the Charge button is held), not the element of the caster's last Spell edge, and its
+// count runs with the server's. Two holds in a row with different elements, each released by a Spell edge: each shows
+// its own element on the other client.
+TEST(Magic, ARemoteChargeShowsTheChargedSpellsElementAndCount) {
+    SpellYard y(Settings(Duel()));
+    ASSERT_TRUE(y.started);
+    uint32_t start = 0;
+    glm::vec3 aim(0.0f);   // the other player's chest
+    constexpr uint32_t kHold = 60;
+    // Hold 1: Shatter Spike (Frost) from start, released at start + kHold; hold 2: Meltdown Beam (Thermal) from
+    // start + 150, released at start + 150 + kHold.
+    const auto controls = [&](SpellYard::Bot& bot) {
+        const uint32_t tick = bot.client->PredictTick();
+        sim::PlayerInput in = LookAt(*bot.client, aim);
+        if (start == 0 || tick < start) return in;
+        const uint32_t k = tick - start;
+        const auto phase = [&](uint32_t from, sim::SpellId spell) {
+            if (k >= from && k < from + kHold) {
+                in.buttons = sim::PlayerButton_Charge;
+                in.spell = spell;
+            } else if (k == from + kHold) {
+                in.buttons = sim::PlayerButton_Spell;
+                in.spell = spell;
+            }
+        };
+        phase(0, sim::kShatterSpike);
+        phase(150, sim::kMeltdownBeam);
+        return in;
+    };
+    SpellYard::Bot& a = y.AddBot(controls);
+    ASSERT_TRUE(y.Until([&] { return a.client->State() == net::ClientState::Playing; }, 600));
+    y.Passes(10);
+    SpellYard::Bot& b = y.AddBot();
+    ASSERT_TRUE(y.Join());
+    ASSERT_TRUE(y.Until([&] { return y.server.RoundState().phase == sim::RoundPhase::Live; }, 600));
+    y.Passes(150);   // past the spawn protection
+    const uint8_t slotA = a.client->Slot();
+    aim = y.Feet(b.client->Slot()) + glm::vec3(0.0f, 1.0f, 0.0f);
+    start = a.client->PredictTick() + 5;
+    std::vector<sim::Element> shown;   // the elements b shows while a charges, in order, each once
+    uint32_t chargingPasses = 0, mostCharge = 0, overServer = 0;
+    for (int i = 0; i < 420; ++i) {
+        y.Pass();
+        const std::optional<sim::PlayerState> server = y.server.GetPlayer(slotA);
+        for (const net::RemotePlayerView& v : b.client->RemotePlayers()) {
+            if (v.slot != slotA || !v.Charging()) continue;
+            ++chargingPasses;
+            const auto element = static_cast<sim::Element>(v.statusBits >> net::RemotePlayer::kElementShift & 3);
+            if (shown.empty() || shown.back() != element) shown.push_back(element);
+            mostCharge = std::max<uint32_t>(mostCharge, v.charge);
+            // Drawn in the past: never ahead of the server's count while it still charges.
+            if (server && (server->status & sim::PlayerStatus_Charging) != 0 && v.charge > server->spellCharge) ++overServer;
+        }
+    }
+    EXPECT_GT(chargingPasses, 2 * kHold - 20);
+    ASSERT_EQ(shown.size(), 2u) << "first shown element " << (shown.empty() ? -1 : static_cast<int>(shown[0]));
+    EXPECT_EQ(shown[0], sim::Element::Frost);
+    EXPECT_EQ(shown[1], sim::Element::Thermal);
+    EXPECT_GE(mostCharge, kHold - 6);
+    EXPECT_LE(mostCharge, kHold);
+    EXPECT_EQ(overServer, 0u);
+}
+
 // [world-2b2] One magic zone id counter for the server: a sim zone made after a spell continues it, so a later spell's
 // zone never takes the id of a live one (ZoneSet::Insert refuses a duplicate on every side, and the duplicate's cancel
 // would end the first zone early).

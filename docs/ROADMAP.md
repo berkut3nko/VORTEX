@@ -14,6 +14,18 @@ committed. Effort is in work days, all estimates (e); calendar time has run abou
 
 ## Now
 
+- **Playtest fixes of 2026-12-05: built, not reviewed.** (1) "A weak force pulls players to each other": the sim
+  zone's leash held a member who walked away from the others at its zone's edge, because the follow slack keeps the
+  window off the members' middle by a chunk and the group (11 chunks apart) never reached the 12-chunk split, so its
+  client was corrected back toward the others every snapshot (1135 leashed ticks and 572 corrections in 25 s in the new
+  test). A member the leash would hold now leaves its group at the next tick's plan and gets a zone of its own
+  (`net::ZoneMember::held`; [design/open-world.md](design/open-world.md) "Zones"); parties put no bound on distance.
+  Only a zone that the store budget refuses still holds a player, as a wall. (2) Charge runes of other players showed
+  the element of the caster's last cast: while the Charge button is held, the input's spell byte now names the charged
+  spell and the server shows its element ([design/magic.md](design/magic.md) "Presentation"); the game draws every
+  rune from the server's count. No protocol or player rule change. Tests `PartyNet.PartyMembersWhoWalkApartFeelNoPull`,
+  `ZonePlan.AMemberTheLeashHoldsGetsANewZoneOfItsOwn`, `Magic.ARemoteChargeShowsTheChargedSpellsElementAndCount`.
+  Windowed play is not checked by us.
 - **The castle event on the world server [castle-8]: built in part, not reviewed** (2026-12-04;
   [design/castle-siege.md](design/castle-siege.md) "The event in the open world as built"). `world.session` has
   `castle_event = 1`: an event zone (80 x 80 chunks, the hollowkeep template) loads when a player comes within 300 m
@@ -772,7 +784,7 @@ never been measured.
 
 ## State
 
-Tests: **1459** in ctest: 1451 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1462** in ctest: 1454 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

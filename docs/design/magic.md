@@ -335,7 +335,9 @@ is not part of this revision's rules.
   has no second gesture point (the game's `TapHold`): its release is a charged tap. When the hold draws a shape, the
   game drops the Charge level, the count goes to 0 and the shape casts uncharged. The Dash does not charge.
 - **The input.** RMB held starts the charge. The game holds `sim::PlayerButton_Charge` (64, a level) on every tick of
-  the hold. The release sends the Spell edge at the crosshair, as a tap. LMB during the hold cancels the charge.
+  the hold. The release sends the Spell edge at the crosshair, as a tap. LMB during the hold cancels the charge. On
+  every tick of the hold the input's spell byte names the spell being charged (StepPlayer reads it only on a Spell
+  edge; the server takes its element for the remote record's element bits, so other players' runes show it).
 - **The count.** `sim::StepPlayer` counts the ticks the Charge button is held (`PlayerState::spellCharge`, at most 255)
   and sets `PlayerStatus_Charging`. A Spell edge hands the count to the cast (`PlayerStepResult::charge`) and starts the
   count again at 0. The server reads the charge from the input levels only: a client cannot send a charge.
@@ -1652,9 +1654,16 @@ its own byte. `MessageType` 30 stays kept for `SpawnChoice`.
 - **A flight that ends at a body** (a player or a goblin within 0.8 m of its axis) splashes back from it, stronger than
   on terrain, with a ring round the point and a flash; Metal (Solid, which pierces) sends its sparks on through. Every
   impact, the launch and the splash scale with the cast's charge (`fx::DispersionDesc::scale`, up to 1.5).
-- **Where the rules connect**: the own charge comes from the RMB hold (`ChargeClock`), other players' charge from
-  `RemoteCharging` / `RemoteChargeLevel` and a cast's charge from `CastFxCharge` (src/SpellCasting.h), which return no
-  charge until the remote record and `CastFx` carry it.
+- **Where the rules connect**: every rune comes from the count the server keeps (the owner's playtest of 2026-12-05:
+  runes of other players did not match). In a session the own rune is drawn from the predicted `PlayerState`
+  (`PlayerStatus_Charging`, `spellCharge`), other players' from their remote record (`RemoteCharging`,
+  `RemoteChargeLevel`), both through the game's `RuneLevel` (the ticks held over `chargeFullTicks`, so it grows from
+  the press as the offline `ChargeClock` does). The rune's element: the own player's choice; others' from the remote
+  record's element bits, which the server sets from the input's spell byte on every tick of the hold (the game's
+  `ChargeSpell` of its choice; the Spell edge carries the spell the release resolved). A rune bursts when its charge
+  ends with a Spell edge (the own) or within 0.75 s of a `CastFx` of its caster (others), else it is dropped (LMB, a
+  drawn shape, a death). Every cast's launch and impact take `CastFxCharge` of its `CastFx`, the own cast's too.
+  `Magic.ARemoteChargeShowsTheChargedSpellsElementAndCount`. Offline the own charge comes from the RMB hold (`ChargeClock`).
 - `--charge-demo` (offline) charges each element on a caster figure beside the first-person rune and releases it at a
   burning target figure; its `Charge:` lines are information, no gate reads them.
 

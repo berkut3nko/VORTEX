@@ -237,8 +237,18 @@ namespace vortex::net {
         const uint32_t t = Tick();
         StepCastleWorld();   // [castle-8] the event zone's load, build and end
         StepVillage();       // the village's gate doors once their chunks are loaded
-        if (t % 30 == 0) {
+        if (t % 30 == 0 || leashPlanWanted) {
             PlanZonesNow();
+            if (leashPlanWanted) {
+                // The members the leash would have held: a zone of their own spares them; refused, the leash holds them
+                // and asks again with the regular plan.
+                leashPlanWanted = false;
+                for (auto& [id, p] : peers) {
+                    if (!p.leashHeld) continue;
+                    p.leashHeld = false;
+                    if (!LeashSpares(p)) p.leashPlanAfter = t + 30;
+                }
+            }
             // open-world.md "The edit store": over the cap the server refuses new casts and logs it once.
             editStoreBytes = editStore ? editStore->StoredBytes() : 0u;
             const bool full = editStoreBytes > settings.editStoreCapBytes;
@@ -279,7 +289,7 @@ namespace vortex::net {
                     p.moveAsked = 0;
                     continue;
                 }
-                members.push_back({p.slot, chunkOf(glm::dvec3(p.player->state.position)), p.targetZone});
+                members.push_back({p.slot, chunkOf(glm::dvec3(p.player->state.position)), p.targetZone, p.leashHeld});
                 continue;
             }
             if (eventReady && dome <= kEventInMetres) {
@@ -294,7 +304,7 @@ namespace vortex::net {
                         p.moveAsked = 0;
                         continue;
                     }
-                    members.push_back({p.slot, chunkOf(glm::dvec3(p.player->state.position)), p.targetZone});
+                    members.push_back({p.slot, chunkOf(glm::dvec3(p.player->state.position)), p.targetZone, p.leashHeld});
                     continue;
                 }
                 if (out <= kVillageInMetres) {
@@ -302,7 +312,7 @@ namespace vortex::net {
                     continue;
                 }
             }
-            members.push_back({p.slot, chunkOf(glm::dvec3(p.player->state.position)), p.targetZone != 0 ? p.targetZone : p.zoneId});
+            members.push_back({p.slot, chunkOf(glm::dvec3(p.player->state.position)), p.targetZone != 0 ? p.targetZone : p.zoneId, p.leashHeld});
         }
         for (const uint8_t slot : toEvent)
             for (auto& [id, p] : peers)

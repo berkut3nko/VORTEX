@@ -155,11 +155,7 @@ namespace vortex::net {
         // The client's window (its feet's chunk +- half of it, one chunk of slack) and the flood margin stay inside the
         // server's window: past that the feet are held at the edge (a correction for the client; open-world.md [world-2a]).
         Player& pl = *peer.player;
-        // [world-2b] A player on its way to another sim zone whose window holds it is not held back.
-        if (const Zone* to = peer.targetZone != 0 ? ZoneById(peer.targetZone) : nullptr) {
-            const glm::ivec3 c = voxel::VoxelToChunk(to->simulation->World().WorldToVoxel(glm::dvec3(pl.state.position)));
-            if (ZoneBox(*to).Contains(c)) return;
-        }
+        if (LeashSpares(peer)) return;
         const SyncBox box = ServerBox();
         const int32_t clientWindow = peer.hasWindow ? std::max(peer.window.size.x, peer.window.size.z) : 48;
         // [castle-8] The loose leash: a member's client window may stand past the event zone's fixed window (its chunks
@@ -172,11 +168,31 @@ namespace vortex::net {
         if (x0 >= x1 || z0 >= z1) return;
         const glm::vec3 held(static_cast<float>(std::clamp<double>(p.x, x0, x1)), p.y, static_cast<float>(std::clamp<double>(p.z, z0, z1)));
         if (held == p) return;
+        // The owner's playtest of 2026-12-05 ("some weak force pulls players to each other"): the leash held a member who
+        // walked away from the others at its zone's edge (its group still fit the zone, so no plan split it), and its
+        // client was corrected back toward them tick after tick. A member the leash would hold leaves its group: the
+        // plan at the start of the next tick (StepZones; never inside the zones' steps, where a new zone would miss this
+        // tick) gives it a zone of its own centred on its feet, which spares it. Meanwhile it is not held: one tick's
+        // step past the leash stays inside the leash's slack chunk. Only a refused zone (the store budget) still holds
+        // it, as a wall.
+        if (Zoned() && peer.targetZone == 0 && Tick() >= peer.leashPlanAfter) {
+            peer.leashHeld = true;
+            leashPlanWanted = true;
+            return;
+        }
         pl.state.position = held;
         pl.state.velocity.x = 0.0f;
         pl.state.velocity.z = 0.0f;
         sim::RestorePlayer(zone->simulation->Physics(), pl.character, pl.state);
         ++leashedTicks;
+    }
+
+    bool Server::Impl::LeashSpares(const Peer& peer) const {
+        // [world-2b] A player on its way to another sim zone whose window holds it is not held back.
+        const Zone* to = peer.targetZone != 0 ? ZoneById(peer.targetZone) : nullptr;
+        if (to == nullptr || !peer.player) return false;
+        const glm::ivec3 c = voxel::VoxelToChunk(to->simulation->World().WorldToVoxel(glm::dvec3(peer.player->state.position)));
+        return ZoneBox(*to).Contains(c);
     }
 
     uint32_t Server::Impl::Emit(const Event& event, const Audience* audience) {
