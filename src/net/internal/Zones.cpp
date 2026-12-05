@@ -33,6 +33,7 @@ namespace vortex::net {
         // the leash never holds anyone inside a group. The spawn's group (wide) uses the wide distances, every other
         // group the lone ones: two players who drift apart get two lone zones, never one wide zone.
         const auto linked = [&](size_t i, size_t j, bool spawnGroup) {
+            if (members[i].held || members[j].held) return false;   // the leash would hold it: a group of its own
             const glm::ivec2 d = glm::abs(members[i].chunk - members[j].chunk);
             const bool together = members[i].zone != 0 && members[i].zone == members[j].zone;
             const int32_t split = spawnGroup ? rules.splitChunks : rules.loneSplitChunks;
@@ -90,7 +91,8 @@ namespace vortex::net {
             for (const size_t i : g.members) {
                 z.keys.push_back(members[i].key);
                 spawn = spawn || members[i].key == kSpawnMember;
-                if (members[i].zone != 0) score[members[i].zone] += members[i].key != kSpawnMember ? 2 : 1;
+                // A held member counts for no zone: it leaves the zone it shares to the others and gets a new one.
+                if (members[i].zone != 0 && !members[i].held) score[members[i].zone] += members[i].key != kSpawnMember ? 2 : 1;
             }
             // The spawn's group and a group wider than a lone window holds need a wide zone.
             const glm::ivec2 extent = hi - lo;
