@@ -31,7 +31,7 @@ Rules every document follows:
 | [design/view-distance.md](design/view-distance.md) | decision + current spec (full-height window, voxel size, LOD path) | partly built | `430fde0` | 34 |
 | [design/game-ui.md](design/game-ui.md) | current spec (HUD, pause menu, cursor capture) | built | `430fde0` | 17 |
 | [design/perf.md](design/perf.md) | plan (frame rate on the UHD 620) | designed | code read at `0388a78` | 28 |
-| [design/lod.md](design/lod.md) | plan (distance budgets, terrain LOD levels) | designed | code read at `ec073a8` | 17 |
+| [design/lod.md](design/lod.md) | current spec (stage 1: distance budgets) + plan (terrain LOD levels) | partly built | stage 1 at `1824d31`, the rest at `ec073a8` | 22 |
 | [design/fx-budget.md](design/fx-budget.md) | plan (effects in fights) | designed | code read at `ec073a8` | 17 |
 | [design/fog.md](design/fog.md) | decision + plan (volumetric fog) | designed | code read at `71dc23e` | 52 |
 | [design/mechanisms.md](design/mechanisms.md) | decision + plan (use key, doors, gates, held objects, ropes) | designed | code read on 2026-11-17 (committed as `e21a84d`) | 126 |
@@ -163,7 +163,7 @@ the owner).
 | `[vd-1]` | Full-height window | [stage-1.md](history/view-distance/stage-1.md) |
 | `[vd-2]` | Voxel preview (`--voxel-size`, furniture probe) | [stage-2.md](history/view-distance/stage-2.md) |
 | `[vd-3]` | Switch to 0.125 m | [stage-3.md](history/view-distance/stage-3.md) |
-| `[vd-4]` | Distance budgets (= `[lod-1]` = `[perf-L1]`) | - |
+| `[vd-4]` | Distance budgets (= `[lod-1]` = `[perf-L1]`) | [lod/stage-1.md](history/lod/stage-1.md) |
 | `[vd-5]` | Exact visibility flood | - |
 | `[vd-6]` | LOD level 1 at 0.25 m (= `[lod-2]`, `[lod-3]`) | - |
 | `[vd-7]` | Presets and level 2 | - |
@@ -177,7 +177,7 @@ Also: [owner-questions-2026-11-11.md](history/view-distance/owner-questions-2026
 | `[perf-A]` | Block A: M0, P1, G1, G2 (perf stages 1-3) plus a HUD settings page; ROADMAP `[wp-4]` | [perf.md](design/perf.md#stages) | - |
 | `[perf-B]` | Block B: L1, H1 (perf stages 5-6) | [perf.md](design/perf.md#stages) | - |
 | `[perf-<item>]` | One item of the ranked list: M0, P1, G1, S1, G2, T1a, H1, L1, G3, T1b, B1, U1, B2, C4, C3, C5, B5, A5, B4, X1, X2, F1, I1, J1, C6 | [perf.md](design/perf.md#ranked-list) | - |
-| `[lod-1]`..`[lod-5]` | Distance budgets; one terrain level; edits and holes; levels 2-3; multiplayer | [lod.md](design/lod.md#stages) | - |
+| `[lod-1]`..`[lod-5]` | Distance budgets; one terrain level; edits and holes; levels 2-3; multiplayer | [lod.md](design/lod.md#stages) | [lod/stage-1.md](history/lod/stage-1.md) ([lod-1]) |
 | `[fx-1]`..`[fx-6]` | Measure; cheap wins; `FxDirector`; collider churn; authoring; only if measured | [fx-budget.md](design/fx-budget.md#stages) | - |
 | `[fog-1]`..`[fog-4]` | Analytic extras; terrain map and fog pass; the simulation; only if the owner asks | [fog.md](design/fog.md#stages) | [design-review-2026-11-17.md](history/fog/design-review-2026-11-17.md) |
 | `[audio-1]`..`[audio-4]` | Module, mixer, assets and the offline events; the fight in a session; occlusion; spells, castle, fire, weather, music | [audio.md](design/audio.md#stages) | - |
@@ -289,6 +289,7 @@ header and the original of every section that was kept but changed in the WP3 re
 | [fx-budget/before-rewrite-2026-11-18.md](history/fx-budget/before-rewrite-2026-11-18.md) | design/fx-budget.md | 1-6, 8-31 |
 | [game-ui/before-rewrite-2026-11-18.md](history/game-ui/before-rewrite-2026-11-18.md) | design/game-ui.md (header; "Owner checks", now the game's `docs/owner-checks.md`) | 1-9, 245-300 |
 | [lod/before-rewrite-2026-11-18.md](history/lod/before-rewrite-2026-11-18.md) | design/lod.md | 1-9 |
+| [lod/stage-1.md](history/lod/stage-1.md) | design/lod.md "Distance budgets (lighting and instances)" and stage 1 (the plan, before [lod-1] was built) | 134-155, 189-194 |
 | [mechanisms/before-rewrite-2026-11-18.md](history/mechanisms/before-rewrite-2026-11-18.md) | design/mechanisms.md | 1-13, 43-62, 65-83, 166-187, 383-466, 780-812 |
 | [mechanisms/design-review-2026-11-17.md](history/mechanisms/design-review-2026-11-17.md) | design/mechanisms.md "Review of the design" | 866-897 |
 | [networking/before-rewrite-2026-11-18.md](history/networking/before-rewrite-2026-11-18.md) | design/networking.md | 2-21, 22-44, 63-87, 88-103, 104-125, 126-151, 152-165, 166-194, 195-219, 220-243, 244-274, 275-300, 301-321, 322-337, 3169-3180 |

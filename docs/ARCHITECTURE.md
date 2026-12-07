@@ -445,7 +445,9 @@ current layout per image). All full-screen passes use `fullscreen.vert` (3 verti
    the lights they meet in `motionPairs`) may have changed the light (near it, between the surface
    and the sun, or between the surface and a paired light), the count is cut to
    `RenderSettings::motionHistory - 1` (3 frames; such a pixel keeps the checkerboard; perf.md
-   "Lighting history").
+   "Lighting history"). Distance budgets (lod.md "Distance budgets"): beyond 30 m a settled pixel
+   traces every 4th frame; AO, emission and point-light shadows fade out from 30 m to D = 50 m;
+   only instances within 15 m or at least 3 px wide are in the BVH (`OrderShadowCastersFirst`).
 3. **composite** - attachment hdr. Sky for empty pixels; otherwise albedo (material colour
    with per-voxel variation) x filtered lighting + emission + specular, then the effect lights,
    then height fog (with preset `low` and up also the sun lobe, the ground mist and the blast-dust puffs of

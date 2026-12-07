@@ -29,6 +29,7 @@ const float VX_SHADOW_DISTANCE   = 1.0e4;    // m, the traversal clips it to the
 const float VX_HISTORY_DEPTH_TOL = 0.1;      // relative depth difference that rejects history
 const float VX_HISTORY_NORMAL    = 0.9;      // minimum cosine between current and previous normal
 const float VX_CHECKERBOARD_MIN_HISTORY = 6.0;   // frames of history before a pixel may skip
+const float VX_FAR_PERIOD_MIN_HISTORY   = 12.0;  // frames of history before a far pixel may skip 3 frames of 4 (at most the history length)
 const float VX_MAX_SAMPLE        = 64.0;     // clamp of a single frame's sample (fireflies)
 
 // Decode without the NaN a zero vector would produce.
@@ -170,16 +171,38 @@ void main() {
         moved = true;
     }
 
+    // ---- Distance budgets (lod.md "Distance budgets") --------------------------------------------
+    // detailFade is 1 up to lodParams.z * D and 0 from D on: ambient occlusion, emissive light and point-light
+    // shadows fade out over that range and are not traced beyond it. D = 0 turns the budget off.
+    float detailDistance = u_Frame.lodParams.y;
+    float detailFade = 1.0;
+    if (detailDistance > 0.0) {
+        detailFade = clamp((detailDistance - t) / max(detailDistance * (1.0 - u_Frame.lodParams.z), 1.0e-3), 0.0, 1.0);
+    }
+
     // ---- Checkerboard ---------------------------------------------------------------------
     // With an established history only half of the screen traces new rays each frame (the
     // pattern alternates), the other half keeps its history. The pattern is made of 8x8 pixel
     // tiles rather than single pixels: GPUs shade fragments in SIMD groups, and a group in
     // which only some lanes skip still pays for the full trace.
-    if (VxFeature(VX_FEATURE_CHECKERBOARD) && (count >= VX_CHECKERBOARD_MIN_HISTORY || (moved && count > 0.0)) &&
-        (((px.x >> 3) + (px.y >> 3) + u_Frame.counts.w) & 1) == 1) {
-        o_Lighting = history;
-        o_Count = count * (1.0 / 255.0);
-        return;
+    // Beyond lodParams.x a settled pixel (and not one a moving object touched) traces every 4th frame, in 16x16
+    // blocks. On the Intel test GPU an 8x8 pattern of period 4 saved nothing, and 16x16 blocks saved what the share of
+    // far pixels predicts (lod.md "Distance budgets"; why is not known: SIMD groups, or how the GPU spreads screen
+    // tiles over its units). Along the line at lodParams.x a block can trace on up to 3 frames of 4. With a lighting
+    // history under VX_CHECKERBOARD_MIN_HISTORY frames no settled pixel skips, so the far period is off as well.
+    if (VxFeature(VX_FEATURE_CHECKERBOARD) && (count >= VX_CHECKERBOARD_MIN_HISTORY || (moved && count > 0.0))) {
+        int tx = px.x >> 3;
+        int ty = px.y >> 3;
+        int frame = u_Frame.counts.w;
+        float farPeriod = u_Frame.lodParams.x;
+        float farHistory = min(VX_FAR_PERIOD_MIN_HISTORY, clamp(u_Frame.temporalParams.x, 1.0, 255.0));
+        bool farPixel = farPeriod > 0.0 && t > farPeriod && count >= farHistory && !moved;
+        bool skip = farPixel ? (((px.x >> 4) + 2 * (px.y >> 4) + frame) & 3) != 0 : ((tx + ty + frame) & 1) == 1;
+        if (skip) {
+            o_Lighting = history;
+            o_Count = count * (1.0 / 255.0);
+            return;
+        }
     }
 
     vec3 irradiance = vec3(0.0);
@@ -218,13 +241,14 @@ void main() {
         bool occlusion = VxFeature(VX_FEATURE_AMBIENT_OCCLUSION);
         bool emissive = VxFeature(VX_FEATURE_EMISSIVE_LIGHT);
         float reach = u_Frame.ambientParams.y;
-        if ((occlusion || emissive) && reach > 0.0) {
+        if ((occlusion || emissive) && reach > 0.0 && detailFade > 0.0) {
             VxHit hit = VxMiss();
             // Emission needs the closest voxel; plain occlusion is happy with any.
             if (VxTraceScene(origin, dir, 0.0, reach, !emissive, hit)) {
-                ambient = occlusion ? vec3(0.0) : sky;
+                // Distance budget: the occlusion and the emission fade out towards D.
+                ambient = occlusion ? sky * (1.0 - detailFade) : sky;
                 if (emissive) {
-                    ambient += HitEmission(hit);
+                    ambient += HitEmission(hit) * detailFade;
                 }
             }
         }
@@ -268,7 +292,9 @@ void main() {
             }
         }
 
-        if (chosen >= 0 && VxFeature(VX_FEATURE_LIGHT_SHADOWS)) {
+        // Distance budget: beyond D every light in range lights the surface unshadowed; towards D the shadowed
+        // estimate fades into that.
+        if (chosen >= 0 && VxFeature(VX_FEATURE_LIGHT_SHADOWS) && detailFade > 0.0) {
             vec4 positionRadius = u_Lights.lights[chosen].positionRadius;
             float sourceRadius = max(u_Lights.lights[chosen].colorSize.a, 0.0);
             vec3 toLight = positionRadius.xyz - origin;
@@ -287,7 +313,8 @@ void main() {
                 }
             }
             // Unbiased estimate of the shadowed sum from the one light that was tested.
-            irradiance += chosenValue * (visibility * weightSum / chosenWeight);
+            vec3 shadowed = chosenValue * (visibility * weightSum / chosenWeight);
+            irradiance += detailFade < 1.0 ? mix(unshadowed, shadowed, detailFade) : shadowed;
         } else {
             irradiance += unshadowed;
         }
