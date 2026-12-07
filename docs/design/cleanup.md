@@ -1,0 +1,116 @@
+# Cleanup and optimization tour
+
+[[../../../00 Docs Map|Docs map]] · [[../ROADMAP|roadmap]] · [[perf|perf]] · [[../ARCHITECTURE|architecture]]
+
+| | |
+|---|---|
+| Status | Plan, approved by the owner on 2026-12-07 (start: P0 and D1) |
+| Decided | The owner, 2026-12-07 |
+| Next | P0 and D1 |
+| Open | none |
+| History | - |
+| Marks | code read at game `564e9a0`, engine `3b100bb` (protocol 27) |
+
+The core is built. Most next work is polish and features, so this plan makes the code cheaper to extend: less
+duplication, smaller files by responsibility, cheaper hot paths where a measurement shows a cost, and shorter current
+documents. Every step is a short branch from `main`, passes `tools/verify.sh quick`, gets a fresh review and is
+committed engine first, then game.
+
+## Rules for every step
+
+- Refactors first. A refactor keeps the wire bytes, the log lines that gates read (docs/verify.md), the golden hashes
+  (`kGeneratorGoldenHash`, `kLandGoldenHash` and its parts, `kFortGoldenHash`, `kLandStructuresGoldenHash`) and
+  `kPlayerRuleRevision`. A step that must change one of them is not a refactor: it is planned on its own.
+- Op order is part of the contract: a helper that replaces a `std::set` or a loop keeps the visit order (CLAUDE.md
+  "World edits and blasts").
+- Rounding rules are not interchangeable: `Edge` (`-floor(0.5 - e / vs)`), `C` (`ceil(e / vs - 0.5)`) and `floor`
+  differ at ties. A shared builder takes the rule as a parameter.
+- One branch per step, at most 2 building agents at once.
+
+## Measured (the Windows PC, not the UHD 620)
+
+Measured on 2026-12-07 with the `main` build (`Build:` line game `564e9a0`, engine `3b100bb`, RelWithDebInfo, Clang
+23.1.5) on this Windows PC (16 threads, "Intel(R) Graphics"). This GPU is about 8 times faster than the UHD 620
+(G21 far view: GPU sum 2.26 ms here, 18.2 ms on the UHD 620), so only the shares carry over. One run each (m).
+
+| Run | CPU frame p50 / p99 | Simulation p50 / p99 | GPU sum p50 | Lighting share of the GPU sum |
+|---|---|---|---|---|
+| Far (`--frames 1200 --camera=-1,61,65,-0.241,-0.55`) | 2.33 / 7.32 ms | 0.03 / 0.12 ms | 2.26 ms | 1.13 ms, 50 % |
+| Near (`--camera probe`) | 3.23 / 5.28 ms | 0.03 / 0.25 ms | 3.16 ms | 1.75 ms, 55 % |
+| Dungeon (`--goblins --land assets/world`, 2400 frames) | 3.75 / 5.72 ms | 0.03 / 0.09 ms | 3.68 ms | 2.47 ms, 67 % |
+| Siege matrix (`--siege-matrix --after-fill`, 2800 frames) | 3.21 / 8.37 ms | 1.82 / 5.59 ms | 3.13 ms | 1.54 ms, 49 % |
+| Practice (`--practice`, 1500 frames) | 2.79 / 3.81 ms | 0.00 / 1.46 ms | 2.70 ms | 1.24 ms, 46 % |
+
+- Casts: the 16 spells of the siege matrix cost 0.02-0.93 ms each at T_run (`Magic:` lines; the slowest are
+  Barricade Wave 0.93, Firestorm Sweep 0.93, Pitchfall 0.91 and Molten Pour 0.57 ms). Fire spread: 0.62 ms average,
+  1.42 ms at most a logical step.
+- Server ticks with 2-4 bots (`Ticks:` line): drill (G11) p50 under 0.25, p99 under 2.75 ms; arena walk (G13) p50
+  under 0.50, p99 under 2.25 ms; 2v2 fight (G22) p50 under 0.25, p99 under 2.25 ms. Cast cost per 10 000 work units p50
+  under 0.4-0.7 ms.
+- World server, G27's command (3 bots walk 1.5 km apart, zones made and moved): ticks average 1.69 ms, p50 under
+  0.75 ms, but **p99 under 16 ms, 846.5 ms at most and 266 ticks over 16.7 ms** of 29 749 (wall clock; the 3
+  in-process bots share the cores and stream their own worlds, so part of it is the test rig). Zone moves themselves
+  log 1.3-4.0 ms; the server's checks 10.12 ms at most per peer and tick. The spikes have no per-phase line yet: item
+  P0 finds them.
+- 10 fighting bots (`duel.session --clients 10 --fight --ticks 3000`, 5 % loss): the round ended (team 1 won 5-4,
+  9 kills) and all 10 clients left at tick 1693, but the server then printed nothing more for 15 minutes at 3.2 GB
+  and was stopped by hand: no `Ticks:` line. A hang or a very slow end of run with 10 clients (G22 with 4 clients
+  ends normally). P3 starts by finding it.
+- The UHD 620 dungeon of 2026-12-01 (ROADMAP "Performance and measured values"): lighting 13.05 of 21.68 ms GPU sum
+  (60 %).
+
+What the numbers say:
+1. The frame is GPU bound on both machines, and the lighting pass is half to two thirds of it. The biggest frame-time
+   item is still in [perf.md](perf.md) "Ranked list": L1 (distance budgets) and H1 (half-resolution lighting).
+2. CPU work per frame is small offline. The siege matrix's simulation p99 (5.6 ms here) is the one CPU item worth a
+   look: casts, spread and the island search in the same frames.
+3. The open-world server has tick spikes (above): the one measured CPU hot spot that players would feel as
+   corrections and late events. It comes first among the performance items.
+4. The server is cheap at 2-4 players in one region. The code review found O(P^2) paths (below) that grow with the 5v5 design case
+   and the castle event; item P3 measures them at 10 players before any change.
+
+## Plan
+
+Ordered by value for future work, then by risk. "h" is agent-hours (estimate). R = refactor, P = performance,
+D = documents.
+
+| # | Item | Files | Gain | Risk | h |
+|---|---|---|---|---|---|
+| P0 | World-server tick spikes: a per-phase split of slow ticks (zones, streaming, mirror, checks, sends) in the `Ticks:` output, G27's command run with the bots out of process (or `vortex_bot`) to remove the rig's share, then the fix the split points at | `engine/src/net/internal/Server*.cpp`, `engine/tools/server/main.cpp` | p99 under 16 ms and ticks over budget toward 0 (m after) | low (a new log line; no judged line changes) | 3 + fix |
+| D1 | ROADMAP "Now" (about 610 lines of stage reports) to `history/roadmap/`, one line per open item; built items leave "Later" | `engine/docs/ROADMAP.md`, `history/roadmap/` | ROADMAP 987 -> about 350 lines | low (doc-check) | 2 |
+| D2 | CLAUDE.md section 5 to one or two lines per contract with its tests and a pointer; the gate table's "Must" text shortened with a pointer to docs/verify.md; old file snapshot to `docs/history/claude-md/` | `CLAUDE.md`, `docs/verify.md` | 525 -> about 250 lines, 58 -> about 25 KB read at every session start | medium: every test name cited stays in a checked document (`TEST_DOCS`) | 3 |
+| R1 | Game: shared helpers for the copies in `main.cpp` and `Session.cpp` (camera rig, input to `sim::PlayerInput`, pause menu, spell input and spell panel, use prompt, HUD frame, land bake, flag table) | `src/` new `GameCamera`, `GameInput`, `GameHud`, `PauseController`, `UsePrompt`, `WorldSetup` | about 300 duplicated lines gone; session and offline features stay in step | low: no judged log line moves | 4 |
+| R2 | Game: split `ShredborneGame` (3430 lines in `main.cpp`) and `SessionGame` (1560 lines) into a class header and out-of-line files by responsibility (HUD, scripts, build, destruction, hold, editor; session net, HUD, players, connect) | `src/` | no file over about 750 lines; `main()` and `OnUpdate` under 300 lines | low (`CMakeLists.txt` globs `src/*.cpp`); the shutdown log order stays | 5 |
+| R3 | Server: a slot-to-peer index, `Peer::id`, one players-by-slot list per tick, and small helpers (`MarkRejected`, `CastGate`, `StartNewLife`, `GroundFeet`, `NewZone`, `BoxLoaded`, `SendTo`, `ForEachZone`) | `engine/src/net/internal/Server*.cpp`, `ServerImpl.cppm` | about 300 lines gone; O(P^2) peer scans become O(P) | medium: map order decides send order and slots; keep it | 5 |
+| P1 | Server: a NetId-to-entity index per zone (today `EntityOf` scans the registry: a join's baseline is O(N^2)); `ZoneAudience` once per zone and tick; snapshot records per zone, not per pair | `ServerEntities.cpp`, `ServerZones.cpp`, `ServerPeers.cpp` | join and snapshot cost; measured by P3 | medium (snapshot bytes must stay equal: per zone, not global) | 3 |
+| P3 | Measure first: server tick at 10 players (`duel.session --clients 10 --fight`) and the castle event before and after R3 / P1 | `engine/tools/server` runs | the numbers that decide P1 | none | 1 |
+| R4 | Messages: a `Write(MessageType, body)` / `Read(bytes, type, body)` pair and counted-list helpers for about 70 encoders and decoders; one `Finite` | `engine/src/net/internal/Messages.cpp`, `Wire.cpp` | about 250 lines gone; a new message costs a body only | low: `Wire.*` round trips pin the bytes | 3 |
+| R5 | Sim: `CastSpell` (about 1700 lines in one function) into per-family planners on one `CastPlanner` context (Flow, Bore, Plume, Burst, Drawn), shared prologues (`AimFace`, `PierceAt`, `RunPlume`, `PlanFill`), one spawn-guard loop; `Cast.cpp` split by responsibility | `engine/src/sim/internal/Cast*.cpp` | a new spell is one planner; about 300 lines gone | medium: op order and `ChunksRead`; `Magic.*`, G23 and the session hashes pin it | 6 |
+| P2 | Sim: a last-chunk memo in `VoxelCache::Get` (one `std::map` lookup per voxel today) and box bitsets in place of `std::set` dedupe in the operators (keep the sorted order where it decides ops) | `engine/src/sim/internal/Propagate.cpp`, `Cast*.cpp` | cast ms; measured on the siege matrix's `Magic:` lines | low-medium (`ChunksRead` stays the count of distinct chunks) | 2 |
+| R6 | Voxel: one `Mix` / `HashStream`, one `ValueNoise2`, `math::FloorDiv` 64-bit and `CeilDiv`, `voxel::MetresToQ`, a shared `FortRecord` builder (box, beam, roof, gable) used by `Fort.cpp` and `LandStructures.cpp` | `engine/src/voxel/internal/*`, `math/Util.cppm` | about 250 lines gone | medium: every golden hash must stay equal (the golden tests run in G2) | 4 |
+| R7 | Voxel: `PlanFort` (about 1750 lines) and `StampFort` into step functions on a `FortPlanner`; `LandStructures.cpp` split by kind | `Fort*.cpp`, `LandStructures*.cpp` | files under about 800 lines | low if R6's goldens hold | 4 |
+| D3 | Design documents: as-built, review and plan text to `history/` verbatim, with the differences first written into the current text (castle-siege, castle-interiors, land, mechanisms, magic, shred, spread, fog); the finished `llm/` packs to `history/llm/` | `engine/docs/design/`, `engine/docs/llm/` | about 1500 design lines and 11 000 pack lines out of the current set | medium: code quotes about 250 headings; a moved cited heading gets an anchor-table row | 6 |
+| R8 | Server state: `Server::Impl` (about 150 fields) into parts (peer table, event log, zone set, fight state, castle event); `ResetCastle` becomes one reset of its part | `ServerImpl.cppm` | the castle reset cannot miss a field; parts can be tested alone | high: `CastleScope` swaps state by scope; NetId counters pass between zones | 6 |
+| P4 | GPU: the next items of [perf.md](perf.md) "Ranked list" (L1 distance budgets, then H1 half-resolution lighting); lighting is 50-67 % of the GPU sum | renderer, shaders | lighting -2 ms (L1) and about 4 ms (H1) on the UHD 620 (perf.md, e) | look changes: the owner reviews screenshots | per perf.md |
+
+Small removals that go with R1 / R2: `SessionGame::SessionOver()` and `SessionGame::m_Scale` (unused), and the retired
+`--token` once no document names it.
+
+## Order
+
+1. D1, D2 (docs that every session reads), with P0's split and P3 (numbers only).
+2. R1, then R2 (the game layer most features touch).
+3. R3 + P1, R4 (server and wire helpers).
+4. R5 + P2 (spells), R6 + R7 (structures).
+5. D3, then R8 and P4 when the owner chooses.
+
+About 50 agent-hours in all without P4. Each step records its measured gain (or "no change") in ROADMAP
+"Performance and measured values" and updates its row here.
+
+## Stages
+
+| Step | State |
+|---|---|
+| D1, D2, D3 | planned |
+| R1-R8 | planned |
+| P0-P4 | planned (P0 and P3 first) |

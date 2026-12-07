@@ -24,7 +24,7 @@ Rules every document follows:
 | [README.md](README.md) | index | current | `430fde0` | 28 |
 | [../README.md](../README.md) | entry point: libraries, tools, use from a game, build | current | `430fde0` | 4 |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | current spec: design and contracts, sections 1-11 | current | `430fde0` | 109 |
-| [ROADMAP.md](ROADMAP.md) | plan: Now / Next / Later, state, measured values, direction, milestones, owner decisions | current | `430fde0` | 30 |
+| [ROADMAP.md](ROADMAP.md) | plan: Now / Next / Later, state, measured values, direction, milestones, owner decisions | current | `430fde0` | 51 |
 | [design/networking.md](design/networking.md) | decision + current spec (M1 sessions) | built | `430fde0` | 53 |
 | [design/shred.md](design/shred.md) | decision + current spec + plan (destruction; structural integrity plan SI-1..3) | partly built | `430fde0` | 145 |
 | [design/collapse.md](design/collapse.md) | decision (object collapse) | partly superseded by shred.md, nothing built here | `430fde0` | 16 |
@@ -49,6 +49,7 @@ Rules every document follows:
 | [design/fight.md](design/fight.md) | decision + current spec (M2a: health, damage, teams, charges, rounds, Felling, fighting bots, the fight HUD, practice) | built | `85bf73b` + [wp-7] | 15 |
 | [design/characters.md](design/characters.md) | decision + plan (the rigid-part rig and its clips, villagers and their dialogue files, goblins in the dungeon: brain, flanks, retreat, the chief's slam and charge, damage, wire, blood, PvE in a sandbox) | built ([chr-1], [chr-2], [chr-3], [chr-4]) | code read at `35b81d0` | 10 |
 | [design/audio.md](design/audio.md) | decision + current spec (sound: `vortex.audio`, the mixer, voices and budgets, the shipped set and its tool, the events, ambience, volume settings) | partly built | `a67ec57` + [audio-1] | 17 |
+| [design/cleanup.md](design/cleanup.md) | plan (cleanup and optimization tour: duplication, file splits, measured hot spots, shorter documents) | planned | code read at `3b100bb` | 9 |
 | [llm/README.md](llm/README.md) | guide: task packs for a local model (work loop, rules, values planned across packs, card template); the packs `llm/<stage>.md` | current | `bafca16` | 22 |
 | [notes/core-fx-editor.md](notes/core-fx-editor.md) | notes: map, invariants, traps, recipes, verifying | current | `430fde0` | 33 |
 | [notes/graphics.md](notes/graphics.md) | notes | current | `430fde0` | 25 |
@@ -203,7 +204,8 @@ defines them: `[wp-1]` safety and the stuck-at-the-edge fix; `[wp-2]` `tools/ver
 rewrite; `[wp-4]` frame-rate block A + settings (`[perf-A]`); `[wp-5]` visible play boundary; `[wp-6]` rules seam +
 net split; `[wp-7]` M2a "first fight"; `[wp-8]` fight measurement (`[fx-1]`, `[fx-2]`); `[wp-9]` = `[si-2]`;
 `[wp-10]` = `[fog-1]`; `[wp-11]` = `[wg-W1]`. History: [m1-stage-log.md](history/roadmap/m1-stage-log.md) (M1's stage
-log), [drafts-2026-11-12.md](history/roadmap/drafts-2026-11-12.md).
+log), [drafts-2026-11-12.md](history/roadmap/drafts-2026-11-12.md), [now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md) (the "Now"
+log of 2026-11-19 to 2026-12-05 and the old work queue).
 
 ## Anchors cited from code
 
@@ -311,6 +313,7 @@ header and the original of every section that was kept but changed in the WP3 re
 | [roadmap/before-rewrite-2026-11-18.md](history/roadmap/before-rewrite-2026-11-18.md) | ROADMAP.md (intro, "Working now", performance, direction, milestones, "Done so far, with gaps", "Planned, not built", later lists) | 1-92, 446-543, 632-668 |
 | [roadmap/m1-stage-log.md](history/roadmap/m1-stage-log.md) | ROADMAP.md M1 "State" stage log | 93-445 |
 | [roadmap/drafts-2026-11-12.md](history/roadmap/drafts-2026-11-12.md) | ROADMAP.md "Drafts awaiting the owner (2026-11-12)" and the view-distance bullet | 544-631 |
+| [roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md) | ROADMAP.md "Now" (the dated reports), the branches paragraph and the old work queue of "Next", the built stages of "Later", owner decisions 3 and 7 (lines at engine `8c71bc6`) | 17-625, 636-639, 663-711, 720-724, 742-743, 967-968, 976-977 |
 | [shred/before-rewrite-2026-11-18.md](history/shred/before-rewrite-2026-11-18.md) | design/shred.md | 2-32, 33-63, 64-76, 126-203, 218-233, 458-493, 494-543, 544-574, 694-733, 745-759, 811-835, 858-889, 890-918, 919-956, 957-1031, 1032-1044, 1055-1081, 1150-1169, 1170-1209, 1441-1486, 1487-1508, 1509-1522, 1562-1574, 2057-2076, 2077-2104 |
 | [shred/stage-0-1e.md](history/shred/stage-0-1e.md) | design/shred.md Part 1, server loading, cost, stages 1b-1e plan, tests, as built, review | 77-125, 204-217, 234-457 |
 | [shred/stage-4.md](history/shred/stage-4.md) | design/shred.md "Stage 4 as built", "Review of stage 4", "Optional later: load flow" | 575-693, 734-744 |
