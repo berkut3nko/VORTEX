@@ -49,6 +49,7 @@ Rules every document follows:
 | [design/fight.md](design/fight.md) | decision + current spec (M2a: health, damage, teams, charges, rounds, Felling, fighting bots, the fight HUD, practice) | built | `85bf73b` + [wp-7] | 15 |
 | [design/characters.md](design/characters.md) | decision + plan (the rigid-part rig and its clips, villagers and their dialogue files, goblins in the dungeon: brain, flanks, retreat, the chief's slam and charge, damage, wire, blood, PvE in a sandbox) | built ([chr-1], [chr-2], [chr-3], [chr-4]) | code read at `35b81d0` | 10 |
 | [design/audio.md](design/audio.md) | decision + current spec (sound: `vortex.audio`, the mixer, voices and budgets, the shipped set and its tool, the events, ambience, volume settings) | partly built | `a67ec57` + [audio-1] | 17 |
+| [design/cleanup.md](design/cleanup.md) | plan (cleanup and optimization tour: duplication, file splits, measured hot spots, shorter documents) | planned | code read at `3b100bb` | 9 |
 | [llm/README.md](llm/README.md) | guide: task packs for a local model (work loop, rules, values planned across packs, card template); the packs `llm/<stage>.md` | current | `bafca16` | 22 |
 | [notes/core-fx-editor.md](notes/core-fx-editor.md) | notes: map, invariants, traps, recipes, verifying | current | `430fde0` | 33 |
 | [notes/graphics.md](notes/graphics.md) | notes | current | `430fde0` | 25 |

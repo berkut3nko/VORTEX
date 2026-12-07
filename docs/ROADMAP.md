@@ -626,6 +626,11 @@ close the output-folder lock (fd 6), `tools/build.sh` checks `DEPS_FROM` pins un
 
 ## Next
 
+### Cleanup and optimization tour (planned 2026-12-07)
+
+Approved by the owner on 2026-12-07, started with P0 and D1: [design/cleanup.md](design/cleanup.md) "Plan" (documents D1-D3, refactors R1-R8, measured
+performance items P0-P4; about 50 agent-hours without P4). Behaviour-preserving steps first, one branch each.
+
 ### Open and partly built (state of 2026-11-30)
 
 Branches: `main` holds the build of the owner's live server and of the friends' Windows zip (game `3856b52`, engine
