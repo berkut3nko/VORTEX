@@ -22,6 +22,7 @@ module vortex.sim;
 
 import vortex.math;
 import vortex.voxel;
+import :cellset;
 
 namespace vortex::sim {
 
@@ -198,9 +199,15 @@ namespace vortex::sim {
         FillBands out;
         VoxelCache cache(world, walls);
         const int64_t bandsUsed = std::clamp<int64_t>(bandCount, 1, static_cast<int64_t>(out.bands.size()));
-        std::set<std::tuple<int, int, int>> taken;
+        // The strip and its rims: the strip's box grown by the rim height.
+        glm::ivec3 boxMin = strip.cells.empty() ? glm::ivec3(0) : strip.cells.front(), boxMax = boxMin;
+        for (const glm::ivec3& c : strip.cells) {
+            boxMin = glm::min(boxMin, c);
+            boxMax = glm::max(boxMax, c);
+        }
+        CellSet taken(boxMin - glm::ivec3(rimHeight), boxMax + glm::ivec3(rimHeight + 1));
         const auto add = [&](const glm::ivec3& c, size_t band) {
-            if (!taken.emplace(c.x, c.y, c.z).second) return;
+            if (!taken.Insert(c)) return;
             out.bands[band].push_back(c);
             ++out.cells;
         };
@@ -450,9 +457,9 @@ namespace vortex::sim {
                                                  glm::ivec3(0, -1, 0), glm::ivec3(0, 0, 1), glm::ivec3(0, 0, -1)};
         using Key = std::tuple<int32_t, int32_t, int32_t, int32_t>;   // (depth, z, y, x)
         std::priority_queue<Key, std::vector<Key>, std::greater<Key>> heap;
-        std::set<std::tuple<int32_t, int32_t, int32_t>> seen;
         glm::ivec3 lo, hi;
         voxel::SphereVoxelBounds(sphere, lo, hi);
+        CellSet seen(lo, hi);   // every cell it holds is in the sphere
         for (int z = lo.z; z < hi.z; ++z)
             for (int y = lo.y; y < hi.y; ++y)
                 for (int x = lo.x; x < hi.x; ++x) {
@@ -461,7 +468,7 @@ namespace vortex::sim {
                     bool exposed = false;
                     for (const glm::ivec3& f : faces) exposed = exposed || cache.Get(v + f) == 0;
                     if (!exposed) continue;
-                    seen.emplace(x, y, z);
+                    seen.Insert(v);
                     heap.emplace(0, z, y, x);
                 }
         while (!heap.empty() && out.visits < visitCap) {
@@ -474,8 +481,8 @@ namespace vortex::sim {
             for (const glm::ivec3& f : faces) {
                 const glm::ivec3 n = v + f;
                 ++out.visits;
-                if (!voxel::InSphereQ(sphere, n) || seen.contains({n.x, n.y, n.z}) || !shatterable(cache.Get(n))) continue;
-                seen.emplace(n.x, n.y, n.z);
+                if (!voxel::InSphereQ(sphere, n) || seen.Contains(n) || !shatterable(cache.Get(n))) continue;
+                seen.Insert(n);
                 heap.emplace(depth + 1, n.z, n.y, n.x);
             }
         }

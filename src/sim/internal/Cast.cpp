@@ -23,10 +23,32 @@ import vortex.math;
 import vortex.voxel;
 import vortex.physics;
 import vortex.scene;
+import :cellset;
 
 namespace vortex::sim {
 
     namespace {
+        /// The box of a plume's cells grown by `margin` (voxels) on every side: a CellSet's bit box (cleanup.md P2).
+        CellSet PlumeCellSet(const PlumeResult& plume, int32_t margin) {
+            glm::ivec3 lo = plume.front.empty() ? glm::ivec3(0) : plume.front.front(), hi = lo;
+            for (const auto* cells : {&plume.rise, &plume.run, &plume.front})
+                for (const glm::ivec3& c : *cells) {
+                    lo = glm::min(lo, c);
+                    hi = glm::max(hi, c);
+                }
+            return CellSet(lo - glm::ivec3(margin), hi + glm::ivec3(margin + 1));
+        }
+
+        /// A column set (x, z; y is 0) over the voxels of the points `line` (q) grown by `margin` voxels.
+        CellSet ColumnSet(std::span<const glm::ivec3> line, int32_t margin) {
+            glm::ivec3 lo = line.empty() ? glm::ivec3(0) : line.front() >> 4, hi = lo;
+            for (const glm::ivec3& p : line) {
+                lo = glm::min(lo, p >> 4);
+                hi = glm::max(hi, p >> 4);
+            }
+            return CellSet(glm::ivec3(lo.x - margin, 0, lo.z - margin), glm::ivec3(hi.x + margin + 1, 1, hi.z + margin + 1));
+        }
+
         constexpr uint64_t kPropagateVisitWork = 1;
         constexpr uint32_t kCastFxBytes = 33;
         constexpr uint32_t kZoneCancelBytes = 7;
@@ -408,15 +430,16 @@ namespace vortex::sim {
         std::vector<glm::ivec3> ContactChangedBy(VoxelCache& cache, std::span<const glm::ivec3> cells, const voxel::TurningMap& map) {
             static constexpr std::array<glm::ivec3, 6> kFaces = {glm::ivec3(1, 0, 0), glm::ivec3(-1, 0, 0), glm::ivec3(0, 1, 0),
                                                                  glm::ivec3(0, -1, 0), glm::ivec3(0, 0, 1), glm::ivec3(0, 0, -1)};
-            std::set<std::tuple<int32_t, int32_t, int32_t>> found;
+            std::vector<glm::ivec3> out;
             for (const glm::ivec3& c : cells)
                 for (const glm::ivec3& f : kFaces) {
                     const glm::ivec3 n = c + f;
                     const uint8_t id = cache.Get(n);
-                    if (id != VoxelCache::kWallId && !IsOpenId(id) && map[id] != id) found.emplace(n.z, n.y, n.x);
+                    if (id != VoxelCache::kWallId && !IsOpenId(id) && map[id] != id) out.push_back(n);
                 }
-            std::vector<glm::ivec3> out;
-            for (const auto& [z, y, x] : found) out.emplace_back(x, y, z);
+            const auto zyx = [](const glm::ivec3& a, const glm::ivec3& b) { return std::tie(a.z, a.y, a.x) < std::tie(b.z, b.y, b.x); };
+            std::sort(out.begin(), out.end(), zyx);
+            out.erase(std::unique(out.begin(), out.end()), out.end());
             return out;
         }
 
@@ -729,7 +752,7 @@ namespace vortex::sim {
         std::vector<DrawnColumn> DrawnColumns(VoxelCache& cache, std::span<const glm::ivec3> line, uint32_t halfWidthQ, int32_t upVoxels,
                                               int32_t downVoxels, uint32_t& visits) {
             std::vector<DrawnColumn> out;
-            std::set<std::pair<int32_t, int32_t>> taken;
+            CellSet taken = ColumnSet(line, static_cast<int32_t>(halfWidthQ / 16) + 2);
             glm::i64vec3 lastPerp(1, 0, 0);
             int64_t lastPerpLen = 1;
             for (size_t s = 0; s + 1 < line.size(); ++s) {
@@ -750,7 +773,7 @@ namespace vortex::sim {
                     for (int64_t o = hw >= 8 ? -hw + 8 : 0; o <= std::max<int64_t>(hw - 8, 0); o += 16) {
                         const glm::ivec3 q = p + glm::ivec3(perp * o / perpLen);
                         const glm::ivec3 v = q >> 4;
-                        if (!taken.emplace(v.x, v.z).second) continue;
+                        if (!taken.Insert(glm::ivec3(v.x, 0, v.z))) continue;
                         ++visits;
                         glm::ivec3 g;
                         if (GroundUnder(cache, v, upVoxels, downVoxels, g)) out.push_back({g, s});
@@ -1272,7 +1295,8 @@ namespace vortex::sim {
             const uint32_t bandCount = std::max<uint32_t>(1, std::min<uint32_t>(def.bandCount, stairs ? riseShape.steps : 6u));
             std::vector<std::vector<glm::ivec3>> fill(bandCount);
             std::vector<int64_t> bandAlong(bandCount, -1);
-            std::set<std::pair<int32_t, int32_t>> taken;
+            const glm::ivec3 ends[] = {S, E};
+            CellSet taken = ColumnSet(ends, width + 2);
             const int64_t halfQ = int64_t{width} * 8;
             for (int64_t along = 0; along <= lengthQ; along += 8) {
                 const int64_t at = std::min(along, std::max<int64_t>(lengthQ - 1, 0));
@@ -1280,7 +1304,7 @@ namespace vortex::sim {
                 for (int64_t o = -halfQ + 8; o <= halfQ - 8; o += 16) {
                     const glm::i64vec3 p = glm::i64vec3(S) + dir * at / dirLen + perp * o / dirLen;
                     const glm::ivec3 v(static_cast<int32_t>(p.x >> 4), 0, static_cast<int32_t>(p.z >> 4));
-                    if (!taken.emplace(v.x, v.z).second) continue;
+                    if (!taken.Insert(glm::ivec3(v.x, 0, v.z))) continue;
                     ++out.stats.visits;
                     int32_t lo = floorY - static_cast<int32_t>(def.deckThick), hi = floorY;
                     if (stairs) {
@@ -1308,7 +1332,7 @@ namespace vortex::sim {
             }
             if (out.stats.planned == 0) return finish(SpellRefusal::Missed);
             out.stats.path = out.stats.planned;
-            out.stats.front = static_cast<uint32_t>(taken.size());
+            out.stats.front = static_cast<uint32_t>(taken.Size());
         } else if (cast.spell == kMeteorLeap) {
             // The caster's own arc (magic.md spell 9): the launch of LeapPushOf along the look, traced in Flow's fine fixed
             // point from the feet. The move itself started at the Spell edge inside StepPlayer (the eye is then the state
@@ -1679,10 +1703,10 @@ namespace vortex::sim {
             out.stats.path = static_cast<uint32_t>(plume.rise.size() + plume.run.size());
             out.stats.front = static_cast<uint32_t>(plume.front.size());
             if (plume.front.empty()) return finish(SpellRefusal::Missed);
-            std::set<std::tuple<int32_t, int32_t, int32_t>> taken;
+            CellSet taken = PlumeCellSet(plume, 16);   // the post and the ledges stand next to the plume
             std::vector<glm::ivec3> cells;
             const auto take = [&](const glm::ivec3& c) {
-                if (taken.emplace(c.x, c.y, c.z).second) cells.push_back(c);
+                if (taken.Insert(c)) cells.push_back(c);
             };
             for (const glm::ivec3& c : plume.rise) take(c);
             for (const glm::ivec3& c : plume.front) take(c);
@@ -2030,10 +2054,10 @@ namespace vortex::sim {
             // Pitch: the Rise and Run cells that are skin (a burning strip up the face, flames under a ceiling), then the
             // Front cells that are skin or join it, in order.
             VoxelCache cache(world, ctx.walls);
-            std::set<std::tuple<int32_t, int32_t, int32_t>> taken;
+            CellSet taken = PlumeCellSet(plume, 1);
             std::vector<glm::ivec3> cells;
             const auto take = [&](const glm::ivec3& c) {
-                if (taken.emplace(c.x, c.y, c.z).second) cells.push_back(c);
+                if (taken.Insert(c)) cells.push_back(c);
             };
             for (const glm::ivec3& c : plume.rise)
                 if (isSkin(cache, c)) take(c);
@@ -2041,7 +2065,7 @@ namespace vortex::sim {
                 if (isSkin(cache, c)) take(c);
             for (const glm::ivec3& c : plume.front) {
                 bool joins = isSkin(cache, c);
-                for (const glm::ivec3& f : kFaceSteps) joins = joins || taken.contains({c.x + f.x, c.y + f.y, c.z + f.z});
+                for (const glm::ivec3& f : kFaceSteps) joins = joins || taken.Contains(c + f);
                 if (joins) take(c);
             }
             std::vector<glm::ivec3> kept;
@@ -2157,7 +2181,7 @@ namespace vortex::sim {
             };
             const int64_t radiusQ = std::llround(static_cast<double>(ctx.tuning.radius) * q);
             VoxelCache cache(world, ctx.walls);
-            std::set<std::pair<int32_t, int32_t>> taken;
+            CellSet taken = ColumnSet(path, static_cast<int32_t>(hw / 16) + 2);
             std::vector<int32_t> groundRow;   // by step: the first open row over the centre column's ground
             int32_t row = (path.front() >> 4).y;
             for (int64_t s = 0; s <= steps; ++s) {
@@ -2179,7 +2203,7 @@ namespace vortex::sim {
                         const int64_t perpLen = std::max<int64_t>(cum[seg + 1] - cum[seg], 1);
                         for (int64_t o = -hw + 8; o <= hw - 8; o += 16) {
                             const glm::ivec3 v = (p + glm::ivec3(perp * o / perpLen)) >> 4;
-                            if (!taken.emplace(v.x, v.z).second) continue;
+                            if (!taken.Insert(glm::ivec3(v.x, 0, v.z))) continue;
                             ++out.stats.visits;
                             glm::ivec3 ground;
                             if (!GroundUnder(cache, glm::ivec3(v.x, row, v.z), metreVoxels, 2 * metreVoxels, ground)) continue;
@@ -2267,10 +2291,10 @@ namespace vortex::sim {
             static constexpr std::array<glm::ivec3, 6> kFaces = {glm::ivec3(1, 0, 0), glm::ivec3(-1, 0, 0), glm::ivec3(0, 1, 0),
                                                                  glm::ivec3(0, -1, 0), glm::ivec3(0, 0, 1), glm::ivec3(0, 0, -1)};
             VoxelCache cache(world, ctx.walls);
-            std::set<std::tuple<int32_t, int32_t, int32_t>> taken;
+            CellSet taken = PlumeCellSet(plume, 1);
             std::vector<glm::ivec3> ice;
             const auto take = [&](const glm::ivec3& c) {
-                if (taken.emplace(c.x, c.y, c.z).second) ice.push_back(c);
+                if (taken.Insert(c)) ice.push_back(c);
             };
             for (const glm::ivec3& c : plume.rise) {
                 bool near = false;
@@ -2282,7 +2306,7 @@ namespace vortex::sim {
                 bool joins = false;
                 for (const glm::ivec3& f : kFaces) {
                     const glm::ivec3 n = c + f;
-                    joins = joins || IsSupportId(cache.Get(n)) || taken.contains({n.x, n.y, n.z});
+                    joins = joins || IsSupportId(cache.Get(n)) || taken.Contains(n);
                 }
                 if (joins) take(c);
             }
