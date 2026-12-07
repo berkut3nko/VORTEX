@@ -336,3 +336,86 @@ TEST(EventZone, TheResetBringsThePristineCastleBackToAClientInView) {
     EXPECT_NE(f.server.CastleWorldLine().find("resets 1 (last: "), std::string::npos) << f.server.CastleWorldLine();
     EXPECT_FALSE(f.server.Failed());
 }
+
+// The reset is spread over ticks (castle-siege.md "Time limits and the reset", cleanup.md P1): at most 4 edited chunks
+// of the dome are made again a tick, each whole; a member's cast into the dome meanwhile is refused; at the end every
+// edited chunk is the generator's again on the server and on the client in view, the bodies are made again and every
+// check agrees.
+TEST(EventZone, TheResetIsSpreadOverTicksAndEveryChunkComesBack) {
+    const World& w = WideWorld();
+    Field f(WorldSettings());
+    ASSERT_TRUE(f.started);
+    Field::Bot& bot = f.AddBot();
+    ASSERT_TRUE(f.Until([&] { return bot.client->State() == net::ClientState::Playing; }, 1200));
+    const uint8_t slot = bot.client->Slot();
+    ASSERT_TRUE(f.Until([&] { return Built(f.server); }, 20000)) << f.server.CastleWorldLine();
+    const glm::vec2 centre = w.event.domeCentre;
+    StandAt(f, bot, centre + glm::vec2(0.0f, 80.0f));
+    ASSERT_EQ(f.server.ZoneOfSlot(slot), f.server.EventZoneId());
+    // A gold slab of 15 x 15 m round a point 70 m south of the centre: in the dome, in the client's window, many chunks.
+    const glm::vec3 feet = f.Ground(slot, centre.x, centre.y + 70.0f);
+    const glm::ivec3 v = f.server.SimulationOf(slot).World().WorldToVoxel(glm::dvec3(feet));
+    const glm::ivec3 lo = v - glm::ivec3(60, 0, 60), hi = v + glm::ivec3(60, 6, 60);
+    const glm::ivec3 cLo = voxel::VoxelToChunk(lo), cHi = voxel::VoxelToChunk(hi);
+    const net::SyncBox spot{cLo - glm::ivec3(1), cHi - cLo + glm::ivec3(3)};
+    const voxel::WorldHashResult pristine = f.server.HashOver(spot);
+    ASSERT_TRUE(pristine.Complete());
+    voxel::MaterialLibrary library;
+    const voxel::WorldMaterials ids = voxel::RegisterDefaultWorldMaterials(library);
+    ASSERT_NE(f.server.ApplyOp(sim::WorldOp::Box(lo, hi, ids.gold)), 0u);
+    std::vector<glm::ivec3> edited;
+    for (int y = cLo.y; y <= cHi.y; ++y)
+        for (int z = cLo.z; z <= cHi.z; ++z)
+            for (int x = cLo.x; x <= cHi.x; ++x)
+                if (f.server.IsModified({x, y, z})) edited.push_back({x, y, z});
+    ASSERT_GE(edited.size(), 16u);
+    ASSERT_TRUE(f.Until([&] { return f.Settled(); }, 20000));
+    f.ExpectAgree(bot);
+    const size_t bodies = f.server.Entities(slot).size();
+    ASSERT_GT(bodies, 10u);
+    const uint64_t snapsBefore = bot.client->Prediction().snaps;
+    const uint64_t rejectedBefore = bot.client->Prediction().castsRejected;
+    const auto left = [&] {
+        size_t n = 0;
+        for (const glm::ivec3& c : edited) n += f.server.IsModified(c) ? 1u : 0u;
+        return n;
+    };
+    // The reset tick: the despawns and the first 4 chunks.
+    ASSERT_TRUE(f.server.StartCastleReset());
+    EXPECT_TRUE(f.server.CastleResetRunning());
+    size_t before = left();
+    EXPECT_LT(before, edited.size());
+    EXPECT_GE(before + 4, edited.size());
+    // The member in the dome casts at the slab meanwhile: refused (the dome guard).
+    bot.input.yaw = 0;
+    bot.input.pitch = -3000;
+    bot.input.buttons = static_cast<uint8_t>(sim::PlayerButton_Cast);
+    int passes = 0;
+    while (f.server.CastleResetRunning() && passes < 200) {
+        f.Pass();
+        ++passes;
+        const size_t now = left();
+        EXPECT_LE(before, now + 4) << "at most 4 chunks a tick";
+        before = now;
+        if (passes == 6) bot.input.buttons = 0;
+        // No hash check may find a difference meanwhile: a chunk is made again whole, its data held from the checks.
+        EXPECT_EQ(bot.client->Stats().mismatchesModified + bot.client->Stats().mismatchesPristine, 0u);
+    }
+    bot.input.buttons = 0;
+    EXPECT_FALSE(f.server.CastleResetRunning());
+    EXPECT_GE(passes, static_cast<int>((edited.size() + 3) / 4) - 1) << "spread over ticks";
+    EXPECT_GT(bot.client->Prediction().castsRejected, rejectedBefore) << "the member's cast was refused";
+    EXPECT_EQ(left(), 0u);
+    EXPECT_EQ(f.server.HashOver(spot).hash, pristine.hash);
+    EXPECT_EQ(f.server.CastleResets(), 1u);
+    EXPECT_NE(f.server.CastleWorldLine().find("at most 4 chunks"), std::string::npos) << f.server.CastleWorldLine();
+    EXPECT_EQ(f.server.CastleWorldLine().find("guard refused 0,"), std::string::npos) << "the member's cast was refused: " << f.server.CastleWorldLine();
+    ASSERT_TRUE(f.Until([&] { return f.Settled(); }, 20000));
+    for (int i = 0; i < 600; ++i) f.Pass();   // the hash checks run over the window meanwhile
+    ASSERT_TRUE(f.Until([&] { return f.Settled(); }, 20000));
+    EXPECT_EQ(f.server.Entities(slot).size(), bodies) << "the template's mechanisms and props again";
+    f.ExpectAgree(bot);
+    EXPECT_EQ(bot.client->Hash().hash, f.server.HashOver(bot.client->SyncWindow()).hash);
+    EXPECT_EQ(bot.client->Prediction().snaps, snapsBefore);
+    EXPECT_FALSE(f.server.Failed());
+}

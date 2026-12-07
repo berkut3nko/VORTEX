@@ -471,6 +471,17 @@ Let `D` be the defenders' count and `S` an attacker side's count, at the start o
   chunk that was edited as `ChunkData` to every client whose window holds it, and makes the template's mechanisms,
   props and lights again. The event goes back to `Open`. Target: under 3 s of server work, and 0.5-3 MiB per client
   in view (e: 300-1 000 edited chunks).
+- **The reset is spread over ticks** (cleanup.md P1): no tick of it may cost a frame. The moves and the despawns run at
+  the reset tick; then the server makes at most 4 edited chunks again a tick (generate, install in every zone, queue
+  the `ChunkData`; about 0.3 ms a chunk on the Windows PC (m), more on the UHD 620 laptop (e)), and on the tick after
+  the last one (at once when none was edited) it makes the bodies again and opens the castle. Chunks an operation
+  edited meanwhile (an expiry of conjured matter) are made again too, looked for at most 3 times. Each chunk is made again whole within one tick, in every zone that holds it, so no zone copy and no hash
+  check ever sees half a reset. Until the castle opens the event stays `Ended` (no zone end, no new round, no claim),
+  the dome guard refuses every cast that may reach the dome, members' too (a chunk not made again yet must not be
+  edited), the dead wait for the opening (a respawn would follow the old castle state), and a member whose feet the
+  batch's made-again terrain holds is lifted. Members and clients see
+  the castle come back over a fraction of a second (96 chunks: 24 ticks, 0.4 s); a chunk not made again yet stays as
+  it was, the same on the server and the client, so its hash checks keep comparing it.
 - The fixed `hollowkeep.session` ends its session after the round (`end_session = 1`), as today.
 
 ## Routes
@@ -1047,15 +1058,22 @@ loose leash and the reset in place on `world.session`. No protocol change.
   own generator, as [world-2b2]'s bulk does.
 - **The reset in place** (`ResetCastle`): when the round ends the server sends the event's round with `phaseEndTick`
   at the reset (the warning: `ServerSettings::castleResetTicks`, 60 s); a dead member stands up meanwhile. At the
-  reset it moves every player inside the curtain to the nearest attacker point (a new life), despawns every body of
-  the zone, makes every edited chunk that meets the dome again from the generator (out of the modified map and the
-  edit store, into every zone that holds it), sends it as `ChunkData` to every client whose window holds it (those
-  chunks are left out of its hash checks until their data went out: `Peer::resetHold`), makes the mechanisms and props
-  again and opens the castle (round, castle state, tickets and compass new). `Server::ResetCastleNow` runs it at once
-  (tests). Log line: `Castle: reset at tick T: M moved out, B bodies despawned, C edited chunks made again, K KiB of
-  ChunkData to N client(s) ..., X ms; open`.
+  reset tick (`BeginCastleReset`) it moves every player inside the curtain to the nearest attacker point (a new life)
+  and despawns every body of the zone. From that tick on (`ResetCastleChunks`) it makes at most
+  `kCastleResetChunksPerTick` (4) edited chunks that meet the dome again a tick from the generator (out of the modified
+  map and the edit store, into every zone that holds it, each whole within its tick), sends each as `ChunkData` to every
+  client whose window holds it (those chunks are left out of its hash checks until their data went out:
+  `Peer::resetHold`) and lifts a member the made-again terrain holds. Chunks an operation edited meanwhile are added
+  before the castle opens (`kCastleResetRescans`, 3 looks). On the tick after the last chunk (`FinishCastleReset`) it makes the mechanisms and props
+  again and opens the castle (round, castle state, tickets and compass new; the compass keeps its plan). Until then
+  `resetTick` stays set (the event stays `Ended`, the zone does not end, the dead wait) and the dome guard refuses
+  members too.
+  `Server::ResetCastleNow` runs it at once, `Server::StartCastleReset` starts it as a round end does (tests). Log line:
+  `Castle: reset at tick T: M moved out, B bodies despawned, C edited chunks made again, K KiB of ChunkData to N
+  client(s) ..., X ms over T ticks (at most K chunks and Y ms a tick); open at tick U`.
 - **Tests:** `EventZone.AWalkInTransfersAtTheBandWithNoCorrection`, `EventZone.ACastFromOutsideTheDomeIsRefused`,
-  `EventZone.TheResetBringsThePristineCastleBackToAClientInView`; `WorldMode.ServerWindowSessionsAreCheckedAtParse`
+  `EventZone.TheResetBringsThePristineCastleBackToAClientInView`, `EventZone.TheResetIsSpreadOverTicksAndEveryChunkComesBack`;
+  `WorldMode.ServerWindowSessionsAreCheckedAtParse`
   parses the key. The drill: `vortex_server --session=engine/tools/server/sessions/world.session --land assets/world
   --clients 2 --client-window 48 --castle-drill --round-seconds 60 --castle-reset-seconds 10 --ticks 600 --loss 0.05
   --delay-ms 40 --jitter-ms 30` (2 bots walk a `sim::FindWalkPath` way from the village to the band, then to their
@@ -1066,7 +1084,7 @@ loose leash and the reset in place on `world.session`. No protocol change.
   later (bodies 4-5 ms); it holds 14 404 store slots (the estimate said 12 575; the spawn zone holds about 18 300,
   together 32 700 of 58 140). The walk from the village to the band: a 120 m way, the move at 117-119 m with no
   correction (the test: 0 corrections, 0 snaps). The reset: 29-96 edited chunks made again, 87-378 KiB of
-  `ChunkData` to 1-2 clients, 30-119 ms of server time in one tick, 64-68 bodies despawned and 64-65 made again. A
+  `ChunkData` to 1-2 clients, 30-119 ms of server time in one tick (2026-12-07, spread over ticks: 30-31 chunks over 9 ticks, at most 3.2-5.1 ms a tick), 64-68 bodies despawned and 64-65 made again. A
   fight of 60 s: 2 kills, 225-267 hp of damage. The last run passed every step: `hashes equal`, entities agree in the event zone (64-65
   objects) and at the end, 0 hash or entity mismatches.
 - **Open:** the dome shell and the banner poles (`kFortGoldenHash`), the HUD line at the crossing, charges for the
