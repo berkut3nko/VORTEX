@@ -93,7 +93,7 @@ namespace vortex::net {
         if (editStoreFull) {
             // [world-2b2] The edit store is over its cap: no new edits (open-world.md "The edit store").
             ++stats.castsRejected;
-            if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = CastRejection::Outside;
+            MarkRejected(q, CastRejection::Outside);
             return false;
         }
         std::optional<CastleScope> castle;   // [castle-8] as in RunCast
@@ -111,15 +111,14 @@ namespace vortex::net {
             const glm::dvec3 centre = glm::dvec3(aim.sphere.center) * (vs / 16.0);
             if (DomeGuardRefuses(q.player, centre, static_cast<double>(aim.sphere.radius) * (vs / 16.0))) {
                 ++stats.castsRejected;
-                if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick)
-                    p->player->castRejected = CastRejection::Outside;
+                MarkRejected(q, CastRejection::Outside);
                 return false;
             }
         }
         // [castle-6] The held castle box (castle-siege.md "Phases"): a blast whose point is inside it is refused Held.
         if (why == sim::ActionRefusal::None && q.player != 0 && CastleHeld(static_cast<uint8_t>(q.player - 1), glm::vec3(aim.point))) {
             ++stats.castsRejected;
-            if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = CastRejection::Held;
+            MarkRejected(q, CastRejection::Held);
             return false;
         }
         if (why == sim::ActionRefusal::None) {
@@ -127,8 +126,7 @@ namespace vortex::net {
             q.body = aim.atBody ? aim.body : scene::kNoEntity;
             return true;
         }
-        if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick)
-            p->player->castRejected = RejectionOf(why);
+        MarkRejected(q, RejectionOf(why));
         return false;
     }
 

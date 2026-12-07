@@ -46,10 +46,7 @@ namespace vortex::net {
         if (slot >= settings.slotSpawns.size()) return std::nullopt;
         const glm::vec2 at = settings.slotSpawns[slot];
         if (std::isnan(at.x)) return std::nullopt;
-        const voxel::WorldRayHit hit = zone->simulation->World().Raycast(glm::dvec3(at.x, static_cast<double>(region.heightRange.y) - 0.5, at.y),
-                                                                          glm::vec3(0.0f, -1.0f, 0.0f), 256.0f);
-        if (!hit.hit) return std::nullopt;
-        return glm::dvec3(at.x, hit.position.y + 0.05, at.y);
+        return GroundFeet(zone->simulation->World(), at.x, at.y);
     }
 
     sim::TeamId Server::Impl::JoinTeam(uint8_t slot) {
@@ -57,8 +54,8 @@ namespace vortex::net {
         if (slot < settings.slotTeams.size() && settings.slotTeams[slot] != sim::kNoTeam) return settings.slotTeams[slot];
         if (Rules().castleEvent) return sim::kSiegeAttackers;   // the hall claim makes the defenders
         std::array<bool, 256> occupied{};
-        for (const auto& [id, p] : peers)
-            if (p.joined && p.player) occupied[p.slot] = true;
+        for (const uint8_t s : joinedSlots)
+            if (slotPeer[s]->player) occupied[s] = true;
         occupied[slot] = false;
         return sim::PickTeam(fighters, occupied);
     }
@@ -76,12 +73,7 @@ namespace vortex::net {
         f.dead = false;
         f.kills = f.deaths = 0;
         Log::Info("Fight: slot {} joins team {}", p.slot, f.team);
-        const PeerId self = [&] {
-            for (const auto& [id, other] : peers)
-                if (&other == &p) return id;
-            return PeerId{0};
-        }();
-        Send(self, Channel::Events, Encode(MakeRoundUpdate()));
+        Send(p.id, Channel::Events, Encode(MakeRoundUpdate()));
         SendRoster();
         // [castle-6] The event has no round start that spawns everyone: a joiner stands up at once (castle-siege.md
         // "Spawn points": an attacker point on the fixed session).
@@ -110,30 +102,30 @@ namespace vortex::net {
 
     std::vector<sim::PlayerView> Server::Impl::PlayerViews() {
         std::vector<sim::PlayerView> views;
-        for (const auto& [id, p] : PlayersBySlot()) {
-            const sim::FighterState& f = fighters[p->slot];
-            views.push_back({static_cast<uint8_t>(p->slot + 1), f.team, p->player->state.position, f.spawned && !f.dead});
-        }
+        ForEachPlayerBySlot([&](const Peer& p) {
+            const sim::FighterState& f = fighters[p.slot];
+            views.push_back({static_cast<uint8_t>(p.slot + 1), f.team, p.player->state.position, f.spawned && !f.dead});
+        });
         return views;
     }
 
     std::array<uint32_t, 2> Server::Impl::TeamPlayers() {
         std::array<uint32_t, 2> n{};
-        for (const auto& [id, p] : PlayersBySlot()) {
-            const sim::TeamId t = fighters[p->slot].team;
+        ForEachPlayerBySlot([&](const Peer& p) {
+            const sim::TeamId t = fighters[p.slot].team;
             if (t >= 1 && t <= sim::kTeamCount) ++n[t - 1];
-        }
+        });
         return n;
     }
 
     std::array<uint32_t, 2> Server::Impl::TeamsInSanctum() {
         std::array<uint32_t, 2> n{};
         const voxel::World& w = zone->simulation->World();
-        for (const auto& [id, p] : PlayersBySlot()) {
-            const sim::FighterState& f = fighters[p->slot];
-            if (!f.spawned || f.dead || f.team < 1 || f.team > sim::kTeamCount) continue;
-            if (sim::InSanctum(tmpl, w.WorldToVoxel(glm::dvec3(p->player->state.position)))) ++n[f.team - 1];
-        }
+        ForEachPlayerBySlot([&](const Peer& p) {
+            const sim::FighterState& f = fighters[p.slot];
+            if (!f.spawned || f.dead || f.team < 1 || f.team > sim::kTeamCount) return;
+            if (sim::InSanctum(tmpl, w.WorldToVoxel(glm::dvec3(p.player->state.position)))) ++n[f.team - 1];
+        });
         return n;
     }
 
@@ -153,13 +145,13 @@ namespace vortex::net {
 
     Roster Server::Impl::MakeRoster() {
         Roster r;
-        for (const auto& [id, p] : PlayersBySlot()) {
-            const sim::FighterState& f = fighters[p->slot];
+        ForEachPlayerBySlot([&](const Peer& p) {
+            const sim::FighterState& f = fighters[p.slot];
             // [castle-6] The castle event's side tag of a slot in the event (0 outside it).
-            const auto kept = castleState.slotSide.find(p->slot);
+            const auto kept = castleState.slotSide.find(p.slot);
             const uint8_t side = Rules().castleEvent && kept != castleState.slotSide.end() ? sim::CastleSideTag(castleState, kept->second) : 0;
-            if (r.players.size() < kMaxRosterPlayers) r.players.push_back({p->slot, f.team, f.kills, f.deaths, side});
-        }
+            if (r.players.size() < kMaxRosterPlayers) r.players.push_back({p.slot, f.team, f.kills, f.deaths, side});
+        });
         return r;
     }
 
@@ -351,16 +343,8 @@ namespace vortex::net {
         sim::StartLife(f, Rules(), tick);
 
         sim::RefillMana(spellTable, zone->castContext.casters[static_cast<uint8_t>(slot + 1)], tick);   // [mag-8] a full pool each life
-        Player& pl = *p->player;
         // Decision 7: a teleport by the server, standing still, every button held (no edge until released).
-        pl.state = sim::PlayerState{};
-        pl.state.position = glm::vec3(feet);
-        pl.state.lastButtons = sim::kPlayerButtonMask;
-        sim::StartFreshLife(pl.state);   // magic.md: no root, pin or push for the guard's length
-        pl.lateJump = false;
-        sim::RestorePlayer(zone->simulation->Physics(), pl.character, pl.state);
-        tickFlushCooks += zone->simulation->Terrain().FlushBox(sim::PlayerReach(pl.state.position, settings.player));
-        pl.Store(tick);
+        StartNewLife(*p->player, feet, tick);
         ++stats.respawns;
         Log::Info("Fight: slot {} spawns at ({:.1f}, {:.1f}, {:.1f}) life {}", slot, feet.x, feet.y, feet.z, f.lifeSeq);
     }
@@ -389,13 +373,13 @@ namespace vortex::net {
 
     std::vector<sim::CastlePlayer> Server::Impl::CastlePlayers() {
         std::vector<sim::CastlePlayer> out;
-        for (const auto& [id, p] : PlayersBySlot()) {
-            const sim::FighterState& f = fighters[p->slot];
-            uint32_t side = CastleAloneSide(p->slot);
-            if (const sim::Party* party = parties.PartyOf(p->slot); party && !party->members.empty())
+        ForEachPlayerBySlot([&](const Peer& p) {
+            const sim::FighterState& f = fighters[p.slot];
+            uint32_t side = CastleAloneSide(p.slot);
+            if (const sim::Party* party = parties.PartyOf(p.slot); party && !party->members.empty())
                 side = sim::CastleSideOf(castleState, party->Leader(), CastlePartySide(party->Leader()));
-            out.push_back({p->slot, side, f.spawned && !f.dead, p->player->state.position});
-        }
+            out.push_back({p.slot, side, f.spawned && !f.dead, p.player->state.position});
+        });
         return out;
     }
 
@@ -494,10 +478,7 @@ namespace vortex::net {
         if (k < 0) return std::nullopt;
         const glm::vec3 at = castlePlan->attackers[size_t(k)];
         if (compass && castleState.defenders != 0) compass->OnAttackerSpawn(uint32_t(k), at, Tick());
-        const voxel::WorldRayHit hit = zone->simulation->World().Raycast(glm::dvec3(at.x, static_cast<double>(region.heightRange.y) - 0.5, at.z),
-                                                                          glm::vec3(0.0f, -1.0f, 0.0f), 256.0f);
-        if (!hit.hit) return std::nullopt;
-        return glm::dvec3(at.x, hit.position.y + 0.05, at.z);
+        return GroundFeet(zone->simulation->World(), at.x, at.z);
     }
 
     void Server::Impl::StepCompass(const std::vector<sim::CastlePlayer>& players) {

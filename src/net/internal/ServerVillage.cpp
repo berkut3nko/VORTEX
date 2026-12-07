@@ -90,10 +90,7 @@ namespace vortex::net {
         // Every gate's chunk column must be loaded before its doors are made.
         for (const glm::dvec3& m : village->middles) {
             const glm::ivec3 c = voxel::VoxelToChunk(w.WorldToVoxel(m));
-            for (int32_t y = w.WindowMinChunk().y; y < w.WindowMinChunk().y + w.WindowSize().y; ++y) {
-                const voxel::CellState state = w.StateOf({c.x, y, c.z});
-                if (state == voxel::CellState::Unloaded || state == voxel::CellState::Loading) return;
-            }
+            if (!BoxLoaded(w, {c.x, w.WindowMinChunk().y, c.z}, {c.x, w.WindowMinChunk().y + w.WindowSize().y - 1, c.z})) return;
         }
         ZoneScope scope(*this, spawn);
         sim::Simulation& sim = *zone->simulation;

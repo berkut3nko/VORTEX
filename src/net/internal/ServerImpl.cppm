@@ -175,6 +175,7 @@ namespace vortex::net {
         };
 
         struct Peer {
+            PeerId id = 0;                ///< its key in Impl::peers (set at Connected)
             /// [world-2b] The sim zone that holds its player, the one it moves to once that one holds it (0: none) and the
             /// tick the move was planned.
             uint32_t zoneId = 0, targetZone = 0, moveAsked = 0;
@@ -494,6 +495,17 @@ namespace vortex::net {
         std::unordered_map<glm::ivec3, uint32_t, ChunkCoordHash> requestCounts;   // ChunkRequest coordinates received (tests only)
         std::map<uint32_t, sim::TemplateLight> lights;    // the template's lights (a joiner's baseline)
         std::map<PeerId, Peer> peers;
+        /// The joined peer of each slot (nullptr: none) and the joined slots ascending: set at the join (IndexJoin, where
+        /// OnHello sets `joined`), cleared where a peer leaves `peers` (ErasePeer, ClearPeers). Slots of joined peers are
+        /// unique (OnHello takes the lowest free one), so a lookup finds the one peer a scan of `peers` found.
+        std::array<Peer*, 256> slotPeer{};
+        std::vector<uint8_t> joinedSlots;
+        void IndexJoin(Peer& p);
+        void Unindex(const Peer& p);
+        void ErasePeer(std::map<PeerId, Peer>::iterator it);
+        void ClearPeers();
+        /// The joined peer of `slot` (with or without a player), else nullptr.
+        Peer* JoinedPeer(uint8_t slot) const { return slotPeer[slot]; }
         int64_t castCredit = 0;
         int64_t eventCredit = 0;
         int64_t entityCredit = 0;         // the entity event budget (set to its burst at Start)
@@ -603,6 +615,12 @@ namespace vortex::net {
 
         /// The joined peers with a player, in slot order (the order players are stepped in).
         std::vector<std::pair<PeerId, Peer*>> PlayersBySlot();
+        /// PlayersBySlot's peers, in its order, without a list: `f` must not add or remove peers.
+        template <class F>
+        void ForEachPlayerBySlot(F&& f) {
+            for (const uint8_t s : joinedSlots)
+                if (Peer& p = *slotPeer[s]; p.player && (!castleScope || InEventZone(p))) f(p);
+        }
 
         std::vector<glm::dvec3> PlayerFocus() const;
 
@@ -618,7 +636,27 @@ namespace vortex::net {
 
         bool Queue(const voxel::SphereQ& sphere, uint16_t power, uint8_t player);
 
-        Peer* PeerOfSlot(uint8_t player);
+        /// The joined peer with a player in `slot`, else nullptr.
+        Peer* PlayerPeer(uint8_t slot) const {
+            Peer* p = slotPeer[slot];
+            return p != nullptr && p->player ? p : nullptr;
+        }
+        /// The joined peer with a player of `player` (slot + 1; 0: none), else nullptr.
+        Peer* PeerOfSlot(uint8_t player) const { return player == 0 ? nullptr : PlayerPeer(static_cast<uint8_t>(player - 1u)); }
+        /// A queued cast's refusal for its owner, if it is still there and its last cast is this one.
+        void MarkRejected(const QueuedCast& q, CastRejection why) {
+            if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = why;
+        }
+        /// A new life at `feet` on the server's say (fight.md decision 7): standing still, every button held, Fresh, the
+        /// character restored and its reach cooked in the current zone, the state kept for `tick`.
+        void StartNewLife(Player& pl, const glm::dvec3& feet, uint32_t tick);
+        /// The ground under (x, z): a ray down from the top of the height range (256 m), the feet 5 cm above the hit.
+        std::optional<glm::dvec3> GroundFeet(const voxel::World& w, double x, double z) const;
+        /// Every cell of the inclusive chunk box [lo, hi] is loaded (neither Unloaded nor Loading).
+        static bool BoxLoaded(const voxel::World& w, const glm::ivec3& lo, const glm::ivec3& hi);
+        /// A sim zone made for the plan: MakeZone, on the server's tick, with every magic zone, its cast context and the
+        /// magic zone id counter; nullptr (and the session failed with `failWhy`) when its physics could not start.
+        Zone* NewZone(int32_t size, uint64_t estimate, const char* failWhy);
 
         /// A player's cast at dequeue: its ray into the world as it is now. False (counted, reported
         /// to the owner if it is still there) when it meets no terrain within castRange or the hit

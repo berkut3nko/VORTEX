@@ -301,7 +301,7 @@ namespace vortex::net {
             DropPlayer(p);
             transport.Disconnect(id);
         }
-        peers.clear();
+        ClearPeers();
         zone->queue.clear();
         zone->despawned.clear();
     }
@@ -390,7 +390,9 @@ namespace vortex::net {
             switch (e.type) {
                 case TransportEvent::Type::Connected: {
                     Peer peer;
+                    peer.id = e.peer;
                     peer.connectTick = Tick();
+                    if (const auto old = peers.find(e.peer); old != peers.end()) Unindex(old->second);
                     peers[e.peer] = std::move(peer);
                     break;
                 }
@@ -403,7 +405,7 @@ namespace vortex::net {
                             if (onClientLeft) onClientLeft(it->second.slot);
                         }
                         DropPlayer(it->second);
-                        peers.erase(it);
+                        ErasePeer(it);
                     }
                     break;
                 case TransportEvent::Type::Received: {
@@ -457,8 +459,10 @@ namespace vortex::net {
         }
         for (const PeerId id : close) {
             transport.Disconnect(id);
-            DropPlayer(peers[id]);
-            peers.erase(id);
+            const auto it = peers.find(id);
+            if (it == peers.end()) continue;
+            DropPlayer(it->second);
+            ErasePeer(it);
         }
     }
 
@@ -478,7 +482,7 @@ namespace vortex::net {
         }
         transport.Disconnect(id);
         DropPlayer(it->second);
-        peers.erase(it);
+        ErasePeer(it);
     }
 
     void Server::Impl::Flush() {
@@ -882,8 +886,7 @@ namespace vortex::net {
 
     std::vector<EntityInfo> Server::Entities(uint8_t slot) const {
         const Impl& s = *m_Impl;
-        for (const auto& [id, p] : s.peers)
-            if (p.joined && p.player && p.slot == slot) return s.EntitiesIn(s.ZoneOf(p));
+        if (const Peer* p = s.PlayerPeer(slot)) return s.EntitiesIn(s.ZoneOf(*p));
         return s.EntitiesIn(s.SpawnZone());
     }
 
@@ -957,15 +960,13 @@ namespace vortex::net {
     }
 
     uint32_t Server::ZoneOfSlot(uint8_t slot) const {
-        for (const auto& [id, p] : m_Impl->peers)
-            if (p.joined && p.player && p.slot == slot) return p.zoneId;
-        return 0;
+        const Peer* p = m_Impl->PlayerPeer(slot);
+        return p != nullptr ? p->zoneId : 0u;
     }
 
     sim::Simulation& Server::SimulationOf(uint8_t slot) {
         Impl& s = *m_Impl;
-        for (const auto& [id, p] : s.peers)
-            if (p.joined && p.player && p.slot == slot) return *s.ZoneOf(p).simulation;
+        if (const Peer* p = s.PlayerPeer(slot)) return *s.ZoneOf(*p).simulation;
         return *s.SpawnZone().simulation;
     }
 
@@ -1003,25 +1004,23 @@ namespace vortex::net {
     }
 
     std::optional<sim::PlayerState> Server::GetPlayer(uint8_t slot) const {
-        for (const auto& [id, p] : m_Impl->peers)
-            if (p.player && p.slot == slot) return p.player->state;
+        // A player exists only from the join on (p.player implies p.joined).
+        if (const Peer* p = m_Impl->PlayerPeer(slot)) return p->player->state;
         return std::nullopt;
     }
 
     bool Server::TeleportPlayer(uint8_t slot, const glm::vec3& feet) {
         Impl& s = *m_Impl;
         if (!std::isfinite(feet.x) || !std::isfinite(feet.y) || !std::isfinite(feet.z)) return false;
-        for (auto& [id, p] : s.peers)
-            if (p.player && p.slot == slot) {
-                Impl::ZoneScope scope(s, s.ZoneOf(p));
-                p.player->state.position = feet;
-                p.player->state.velocity = glm::vec3(0.0f);
-                p.player->state.flags = 0;
-                sim::RestorePlayer(s.zone->simulation->Physics(), p.player->character, p.player->state);
-                if (s.Zoned()) s.Relocate(p);   // [world-2b2] its zone is decided, and it moves there if that zone holds it
-                return true;
-            }
-        return false;
+        Peer* p = s.PlayerPeer(slot);
+        if (p == nullptr) return false;
+        Impl::ZoneScope scope(s, s.ZoneOf(*p));
+        p->player->state.position = feet;
+        p->player->state.velocity = glm::vec3(0.0f);
+        p->player->state.flags = 0;
+        sim::RestorePlayer(s.zone->simulation->Physics(), p->player->character, p->player->state);
+        if (s.Zoned()) s.Relocate(*p);   // [world-2b2] its zone is decided, and it moves there if that zone holds it
+        return true;
     }
     uint32_t Server::TickNumber() const { return m_Impl->Tick(); }
     uint32_t Server::LastOpSeq() const { return m_Impl->LastOpSeq(); }
@@ -1062,8 +1061,8 @@ namespace vortex::net {
     TerrainPeerCost Server::TerrainCost(uint8_t slot) const {
         const Impl& s = *m_Impl;
         TerrainPeerCost out;
-        for (const auto& [id, p] : s.peers) {
-            if (!p.joined || p.slot != slot || !p.terrainMode) continue;
+        if (const Peer* found = s.JoinedPeer(slot); found != nullptr && found->terrainMode) {
+            const Peer& p = *found;
             out.terrainMode = true;
             out.firstSeq = p.terrainFirstSeq;
             out.joinAckBytes = p.terrainJoinAckBytes;
@@ -1090,25 +1089,22 @@ namespace vortex::net {
     }
 
     bool Server::LastHashChecked(uint8_t slot, const glm::ivec3& chunk, uint32_t& tick) const {
-        for (const auto& [id, p] : m_Impl->peers)
-            if (p.joined && p.slot == slot) return p.planner.LastChecked(chunk, tick);
-        return false;
+        const Peer* p = m_Impl->JoinedPeer(slot);
+        return p != nullptr && p->planner.LastChecked(chunk, tick);
     }
 
     bool Server::ClientJoinPoint(uint8_t slot, uint32_t& opSeq, uint32_t& tick) const {
-        for (const auto& [id, p] : m_Impl->peers)
-            if (p.joined && p.slot == slot) {
-                opSeq = p.join.joinOpSeq;
-                tick = p.join.joinTick;
-                return true;
-            }
-        return false;
+        const Peer* p = m_Impl->JoinedPeer(slot);
+        if (p == nullptr) return false;
+        opSeq = p->join.joinOpSeq;
+        tick = p->join.joinTick;
+        return true;
     }
 
     SyncBox Server::ClientSyncBox(uint8_t slot) const {
         const Impl& s = *m_Impl;
-        for (const auto& [id, p] : s.peers)
-            if (p.joined && p.slot == slot) return p.hasWindow ? Intersect(p.window, s.ZoneBox(s.ZoneOf(p))) : SyncBox{};
-        return {};
+        const Peer* p = s.JoinedPeer(slot);
+        if (p == nullptr) return {};
+        return p->hasWindow ? Intersect(p->window, s.ZoneBox(s.ZoneOf(*p))) : SyncBox{};
     }
 }

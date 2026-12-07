@@ -46,8 +46,7 @@ namespace vortex::net {
         ++stats.partyInvites;
         Log::Info("Party: slot {} invites slot {}: {}", p.slot, m.slot, sim::ToString(r));
         if (r != sim::PartyResult::Ok) return true;
-        for (auto& [id, peer] : peers)
-            if (&peer == target) Send(id, Channel::Events, Encode(PartyInvite{p.slot}));
+        Send(target->id, Channel::Events, Encode(PartyInvite{p.slot}));
         return true;
     }
 
@@ -80,8 +79,7 @@ namespace vortex::net {
         for (const uint8_t slot : slots) {
             PartyUpdate u;
             if (const sim::Party* party = parties.PartyOf(slot)) u.members = party->members;
-            for (auto& [id, peer] : peers)
-                if (peer.joined && peer.player && peer.slot == slot) Send(id, Channel::Events, Encode(u));
+            if (const Peer* peer = PlayerPeer(slot)) Send(peer->id, Channel::Events, Encode(u));
         }
     }
 

@@ -95,11 +95,11 @@ namespace vortex::net {
         const auto start = std::chrono::steady_clock::now();
         const uint32_t tick = Tick();
         std::vector<sim::GoblinTarget> targets;
-        for (const auto& [id, p] : PlayersBySlot()) {
-            if (Zoned() && p->zoneId != gz->id) continue;
-            const sim::FighterState& f = fighters[p->slot];
-            targets.push_back({static_cast<uint8_t>(p->slot + 1), p->player->state.position, !(Lives() && (f.dead || !f.spawned))});
-        }
+        ForEachPlayerBySlot([&](const Peer& p) {
+            if (Zoned() && p.zoneId != gz->id) return;
+            const sim::FighterState& f = fighters[p.slot];
+            targets.push_back({static_cast<uint8_t>(p.slot + 1), p.player->state.position, !(Lives() && (f.dead || !f.spawned))});
+        });
         std::vector<sim::GoblinHit> hits;
         std::vector<sim::GoblinSlam> slams;
         sim::StepGoblins(goblins, zone->simulation->World(), targets, tick, zone->simulation->FixedTimeStep(), hits, goblinRules, &slams);
@@ -255,16 +255,8 @@ namespace vortex::net {
         glm::dvec3 feet(tmpl.spawn);
         if (const std::optional<glm::dvec3> beside = PartySpawn(slot)) feet = *beside;
         sim::StartLife(f, Rules(), tick);
-        Player& pl = *p->player;
         ZoneScope scope(*this, ZoneOf(*p));   // [world-2b2] its character is in its own sim zone's physics
-        pl.state = sim::PlayerState{};
-        pl.state.position = glm::vec3(feet);
-        pl.state.lastButtons = sim::kPlayerButtonMask;
-        sim::StartFreshLife(pl.state);
-        pl.lateJump = false;
-        sim::RestorePlayer(zone->simulation->Physics(), pl.character, pl.state);
-        tickFlushCooks += zone->simulation->Terrain().FlushBox(sim::PlayerReach(pl.state.position, settings.player));
-        pl.Store(tick);
+        StartNewLife(*p->player, feet, tick);
         ++stats.respawns;
         Log::Info("Fight: slot {} spawns at ({:.1f}, {:.1f}, {:.1f}) life {}", slot, feet.x, feet.y, feet.z, f.lifeSeq);
         // [world-2b2] Into the spawn's zone in this tick: its old zone never refocuses on the spawn.

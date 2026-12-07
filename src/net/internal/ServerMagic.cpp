@@ -149,11 +149,10 @@ namespace vortex::net {
 
     std::vector<sim::SpellTarget> Server::Impl::SpellTargets() {
         std::vector<sim::SpellTarget> targets;
-        for (const auto& [id, p] : PlayersBySlot()) {
-            const sim::FighterState& f = fighters[p->slot];
-            if (!f.spawned || f.dead) continue;
-            targets.push_back({static_cast<uint8_t>(p->slot + 1), f.team, p->player->state.position, SpellParty(p->slot)});
-        }
+        ForEachPlayerBySlot([&](const Peer& p) {
+            const sim::FighterState& f = fighters[p.slot];
+            if (f.spawned && !f.dead) targets.push_back({static_cast<uint8_t>(p.slot + 1), f.team, p.player->state.position, SpellParty(p.slot)});
+        });
         return targets;
     }
 
@@ -212,13 +211,13 @@ namespace vortex::net {
         if (editStoreFull) {
             // [world-2b2] The edit store is over its cap: no new edits (open-world.md "The edit store").
             ++stats.spellsRefused;
-            if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = CastRejection::Outside;
+            MarkRejected(q, CastRejection::Outside);
             return;
         }
         if (castleWorld && DomeGuardRefuses(q.player, SpellAimPoint(q.request), kSpellGuardMetres)) {
             // [castle-8] The dome guard: a spell from outside the dome that may reach it (castle-siege.md "Entry").
             ++stats.spellsRefused;
-            if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = CastRejection::Outside;
+            MarkRejected(q, CastRejection::Outside);
             return;
         }
         if (q.player != 0 && Rules().castleEvent) {
@@ -228,7 +227,7 @@ namespace vortex::net {
             const glm::vec3 at = hit.hit ? glm::vec3(hit.position) : glm::vec3(cast.eye);
             if (CastleHeld(static_cast<uint8_t>(q.player - 1), at)) {
                 ++stats.spellsRefused;
-                if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = CastRejection::Held;
+                MarkRejected(q, CastRejection::Held);
                 return;
             }
         }
@@ -259,8 +258,7 @@ namespace vortex::net {
         stats.castsOverdue += overdue ? 1u : 0u;
         if (r.refusal != sim::SpellRefusal::None) {
             ++stats.spellsRefused;
-            if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick)
-                p->player->castRejected = RejectionOf(r.refusal);
+            MarkRejected(q, RejectionOf(r.refusal));
             return;
         }
         ++stats.spellCasts;

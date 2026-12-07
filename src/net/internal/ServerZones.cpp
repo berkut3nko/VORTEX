@@ -205,6 +205,41 @@ namespace vortex::net {
         return (used + estimate) * 100 <= static_cast<uint64_t>(zoneConfig.chunkCapacity) * 95;
     }
 
+    bool Server::Impl::BoxLoaded(const voxel::World& w, const glm::ivec3& lo, const glm::ivec3& hi) {
+        for (int32_t x = lo.x; x <= hi.x; ++x)
+            for (int32_t z = lo.z; z <= hi.z; ++z)
+                for (int32_t y = lo.y; y <= hi.y; ++y) {
+                    const voxel::CellState state = w.StateOf({x, y, z});
+                    if (state == voxel::CellState::Unloaded || state == voxel::CellState::Loading) return false;
+                }
+        return true;
+    }
+
+    std::optional<glm::dvec3> Server::Impl::GroundFeet(const voxel::World& w, double x, double z) const {
+        const voxel::WorldRayHit hit = w.Raycast(glm::dvec3(x, static_cast<double>(region.heightRange.y) - 0.5, z), glm::vec3(0.0f, -1.0f, 0.0f), 256.0f);
+        if (!hit.hit) return std::nullopt;
+        return glm::dvec3(x, hit.position.y + 0.05, z);
+    }
+
+    Zone* Server::Impl::NewZone(int32_t size, uint64_t estimate, const char* failWhy) {
+        Zone* z = MakeZone(size);
+        if (z == nullptr) {
+            Fail(failWhy);
+            return nullptr;
+        }
+        z->simulation->SetTick(Tick());
+        z->slotEstimate = estimate;
+        // Every sim zone holds every magic zone (Emit inserts a new one into all): a new one starts with them.
+        for (const sim::Zone& live : SpawnZone().simulation->Zones().All()) z->simulation->Zones().Insert(live);
+        {
+            ZoneScope scope(*this, *z);
+            InitCastContext();
+            // One magic zone id counter for the server: a new sim zone continues it (the scope hands it back).
+            zone->castContext.nextZoneId = magicZoneCounter;
+        }
+        return z;
+    }
+
     bool Server::Impl::ZoneHolds(const Zone& z, const glm::dvec3& feet, int32_t half) const {
         // The player's reach and the flood margin are loaded, and its feet are inside the leash.
         const voxel::World& w = z.simulation->World();
@@ -218,13 +253,7 @@ namespace vortex::net {
         // whose window may move away from it meanwhile. MovePending asks the zone to load this box first.
         glm::ivec3 lo, hi;
         MoveBox(w, feet, lo, hi);
-        for (int32_t x = lo.x; x <= hi.x; ++x)
-            for (int32_t zc = lo.z; zc <= hi.z; ++zc)
-                for (int32_t y = lo.y; y <= hi.y; ++y) {
-                    const voxel::CellState state = w.StateOf({x, y, zc});
-                    if (state == voxel::CellState::Unloaded || state == voxel::CellState::Loading) return false;
-                }
-        return true;
+        return BoxLoaded(w, lo, hi);
     }
 
     void Server::Impl::MoveBox(const voxel::World& w, const glm::dvec3& feet, glm::ivec3& lo, glm::ivec3& hi) {
@@ -317,23 +346,23 @@ namespace vortex::net {
             members.push_back({p.slot, chunkOf(glm::dvec3(p.player->state.position)), p.targetZone != 0 ? p.targetZone : p.zoneId, p.leashHeld});
         }
         for (const uint8_t slot : toEvent)
-            for (auto& [id, p] : peers)
-                if (p.joined && p.player && p.slot == slot && p.targetZone != eventZone->id) {
-                    p.targetZone = eventZone->id;
-                    p.moveAsked = Tick();
-                    const glm::vec3 at = p.player->state.position;
-                    Log::Info("World: slot {} at ({:.0f}, {:.0f}) m is to move from zone {} to the event zone {} (tick {})", p.slot, at.x, at.z,
-                              p.zoneId, eventZone->id, Tick());
-                }
+            if (Peer* q = PlayerPeer(slot); q != nullptr && q->targetZone != eventZone->id) {
+                Peer& p = *q;
+                p.targetZone = eventZone->id;
+                p.moveAsked = Tick();
+                const glm::vec3 at = p.player->state.position;
+                Log::Info("World: slot {} at ({:.0f}, {:.0f}) m is to move from zone {} to the event zone {} (tick {})", p.slot, at.x, at.z,
+                          p.zoneId, eventZone->id, Tick());
+            }
         for (const uint8_t slot : toVillage)
-            for (auto& [id, p] : peers)
-                if (p.joined && p.player && p.slot == slot && p.targetZone != villageZone->id) {
-                    p.targetZone = villageZone->id;
-                    p.moveAsked = Tick();
-                    const glm::vec3 at = p.player->state.position;
-                    Log::Info("World: slot {} at ({:.0f}, {:.0f}) m is to move from zone {} to the village zone {} (tick {})", p.slot, at.x, at.z,
-                              p.zoneId, villageZone->id, Tick());
-                }
+            if (Peer* q = PlayerPeer(slot); q != nullptr && q->targetZone != villageZone->id) {
+                Peer& p = *q;
+                p.targetZone = villageZone->id;
+                p.moveAsked = Tick();
+                const glm::vec3 at = p.player->state.position;
+                Log::Info("World: slot {} at ({:.0f}, {:.0f}) m is to move from zone {} to the village zone {} (tick {})", p.slot, at.x, at.z,
+                          p.zoneId, villageZone->id, Tick());
+            }
         if (half == 0) half = kDefaultClientWindowChunks / 2;
         std::vector<ZoneInfo> infos;
         for (const std::unique_ptr<Zone>& z : zones)
@@ -362,21 +391,8 @@ namespace vortex::net {
                     }
                     continue;
                 }
-                z = MakeZone(g.size);
-                if (z == nullptr) {
-                    Fail("a sim zone's physics could not be started");
-                    return;
-                }
-                z->simulation->SetTick(Tick());
-                z->slotEstimate = estimate;
-                // Every sim zone holds every magic zone (Emit inserts a new one into all): a new one starts with them.
-                for (const sim::Zone& live : SpawnZone().simulation->Zones().All()) z->simulation->Zones().Insert(live);
-                {
-                    ZoneScope scope(*this, *z);
-                    InitCastContext();
-                    // One magic zone id counter for the server: a new sim zone continues it (the scope hands it back).
-                    zone->castContext.nextZoneId = magicZoneCounter;
-                }
+                z = NewZone(g.size, estimate, "a sim zone's physics could not be started");
+                if (z == nullptr) return;
                 z->focus = sim::RegionWindowFocus(region);
                 z->focus.x = (static_cast<double>(g.middle.x) + 0.5) * chunkMetres;
                 z->focus.z = (static_cast<double>(g.middle.y) + 0.5) * chunkMetres;
@@ -392,17 +408,18 @@ namespace vortex::net {
                     spawnTarget = z->id != spawnZoneId ? z->id : 0u;
                     continue;
                 }
-                for (auto& [id, p] : peers)
-                    if (p.joined && p.player && p.slot == key) {
-                        const uint32_t target = p.zoneId != z->id ? z->id : 0u;
-                        if (target != 0 && target != p.targetZone) {
-                            p.moveAsked = Tick();
-                            const glm::vec3 at = p.player->state.position;
-                            Log::Info("World: slot {} at ({:.0f}, {:.0f}) m is to move from zone {} to zone {} (tick {})", p.slot, at.x, at.z, p.zoneId,
-                                      target, Tick());
-                        }
-                        p.targetZone = target;
+                if (key < 0 || key > 255) continue;
+                if (Peer* q = PlayerPeer(static_cast<uint8_t>(key)); q != nullptr) {
+                    Peer& p = *q;
+                    const uint32_t target = p.zoneId != z->id ? z->id : 0u;
+                    if (target != 0 && target != p.targetZone) {
+                        p.moveAsked = Tick();
+                        const glm::vec3 at = p.player->state.position;
+                        Log::Info("World: slot {} at ({:.0f}, {:.0f}) m is to move from zone {} to zone {} (tick {})", p.slot, at.x, at.z, p.zoneId,
+                                  target, Tick());
                     }
+                    p.targetZone = target;
+                }
             }
         }
     }
@@ -526,8 +543,7 @@ namespace vortex::net {
             pl.holdChangeTick = Tick();
             pl.anyHoldChange = true;
             pl.autoReleaseTick = Tick();
-            for (const auto& [id, q] : peers)
-                if (&q == &p) pl.autoReleaseEcho = LeadOf(id, pl);
+            pl.autoReleaseEcho = LeadOf(p.id, pl);
         }
         HandOverBodies(p, from, to);
         std::optional<sim::CasterState> caster;
