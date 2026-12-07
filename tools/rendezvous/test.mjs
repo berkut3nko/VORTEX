@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import worker, { parseIpv4, isPrivate, parseCands } from './worker.mjs';
 import { makeEnv } from './local.mjs';
 
-// The room code 00 01 .. 0f (docs/llm/nat-r1.md decision 4).
+// The room code 00 01 .. 0f (docs/history/llm/nat-r1.md decision 4).
 const ROOM = '94c0f469fd9e5d1ce662cc248d17ff7a';
 const KEY = 'f7282e40f4707117ccb8083adbd5a27a';
 const KEY_HASH = 'a93aa346bd1ff4bdc6b3779969104681545f24951254e477260694aec1a2551d';

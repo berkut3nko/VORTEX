@@ -64,7 +64,7 @@ Paths are relative to `engine/`. Code is cited by file and symbol; search for th
 - `tools/rendezvous/` [nat-R1] - the Worker the owner deploys (`worker.mjs`, `schema.sql`, `wrangler.example.toml`
   with a placeholder `database_id`; the owner's copy `wrangler.toml` and `.wrangler/` are ignored), `local.mjs` (the
   same Worker over `node:http` and `node:sqlite` on 127.0.0.1; G20's `--caller-ip` and `--server-box` /
-  `--client-box` route seam) and `test.mjs` (`node --test`, ctest `Tools.RendezvousWorker`). Requests are JSON, replies text lines (docs/llm/nat-r1.md card 1).
+  `--client-box` route seam) and `test.mjs` (`node --test`, ctest `Tools.RendezvousWorker`). Requests are JSON, replies text lines (docs/history/llm/nat-r1.md card 1).
 - `src/net/Bot.cppm`, `internal/Bot.cpp` [net-8] - `Bot` (a client, its simulation built at the Welcome with the
   game's store and packing when it has a window, a `BotPilot`, the per-pass ticks, applied times; an injected broken
   chunk makes it stand until repaired; `PassOnClock` for a wall clock; `WantedTicks` / `ActedTicks`), `DrainWatch`
@@ -218,7 +218,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   `statusBits` (`kSnapshotPlayerBytes` 20; the ticks held while it charges, 0 not charging); `CastFx`'s `charge u8`
   after flightTicks (35 B + 12 B per point). `PlayerStatus_Charging` 128 is a `PlayerState::status` bit (owner block
   only).
-  Protocol 27: [castle-6] the event on the wire (castle-siege.md "The event rules as built"; 26 is the charged casts'):
+  Protocol 27: [castle-6] the event on the wire (castle-siege.md "Roles: the claim at the hall"; 26 is the charged casts'):
   `RoundUpdate` gets a castle tail after `holdTicks`: flags u8 (1 `kEvent`, 2 `kWaiting`, 4 `kAbandoned`; 0 without an
   event: 23 B), then with `kEvent` defenders u8, claimSide u8 (side tags), claimTicks u16, claimNeed u16, contest u8,
   pointsLost u8 (bit k = point k), escaped u8, winnerSide u8, resetTick u32, domeX i16, domeZ i16 (whole metres),

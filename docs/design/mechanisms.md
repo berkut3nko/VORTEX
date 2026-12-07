@@ -4,11 +4,11 @@
 
 |         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status  | [mech-1] offline part built and tested (cards 1-7: doors, the portcullis and its lever, holding with E, the damage rule, the yard; the owner checked doors and the lever in a window, 2026-11-24); its session part: cards 8-11 (wire, protocol 12, server, client, session play) built and tested headless; the owner's windowed check 25 and the stage's full verify and soak not run yet. [mech-2] offline part built (2026-11-24, "Ropes: the offline part as built" below); its session part not built.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Status  | [mech-1] offline part built and tested (cards 1-7: doors, the portcullis and its lever, holding with E, the damage rule, the yard; the owner checked doors and the lever in a window, 2026-11-24); its session part: cards 8-11 (wire, protocol 12, server, client, session play) built and tested headless; the owner's windowed check 25 and the stage's full verify and soak not run yet. [mech-2] offline part built (2026-11-24, "What is built of ropes (offline, 2026-11-24)" below); its session part not built.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Decided | - Owner's request (2026-11-17): "in game should be implemented rope with physics, in game action which moves objects such as door opening by clicking E on them or activating lever (for castle gates)".<br>- Us (this design, 2026-11-17), amended the same day after two critics' review: 27 findings, two pairs of them the same, so 25 distinct: 24 applied, two of those with a change, and 1 rejected in part ("Decision in brief").<br>- Us, placement in ROADMAP under the owner's standing rules (the owner may veto): stage 1 comes after the fight measurement (review WP8), so its yard is measured inside a known fight budget, and takes the protocol number after M2a's, because it changes the E key and adds a `PlayerButton`.<br>- Owner's request (2026-11-24): "design all those actions on the button E: toggle a lever, open / close a door, hold a small object (it gets moved with the player's movement), rope actions; add it to card 4". Us, the same day (the owner may veto): 12 decisions, written as "One use key: E"; refined there with their reasons ("Decisions refined"), after a review of the holding design (32 findings) the same day.<br>- Owner's request (2026-12-02): "add physics to object when they draged, so player not hold object on cursor, but apply force to move object to cursor direction". Us, the same day (the owner may veto): "The drag" replaces the posed hold offline and "The drag in a session" on the server, with the own holder's predicted picture. |
 | Next    | [mech-1] door and gate (M-a offline, M-b session), in ROADMAP "Next" after WP8. [mech-2]..[mech-4] in ROADMAP "Later"; [mech-5] after M2.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Open    | Questions 1-20 in "Open questions" (each with the recommended answer; 1 and the fixed-or-adaptive part of 2 are settled).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| History | [design-review-2026-11-17.md](../history/mechanisms/design-review-2026-11-17.md): "Review of the design (2026-11-17)", the findings and where each was applied (cited in the text as "Review")<br>[before-rewrite-2026-11-18.md](../history/mechanisms/before-rewrite-2026-11-18.md): the original header and the sections this rewrite changed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| History | [moved-2026-12-07.md](../history/mechanisms/moved-2026-12-07.md): "What the code gives us today" (the code before [mech-1]), "Ropes: the offline part as built", "Coordination with other work"<br>[design-review-2026-11-17.md](../history/mechanisms/design-review-2026-11-17.md): "Review of the design (2026-11-17)", the findings and where each was applied (cited in the text as "Review")<br>[before-rewrite-2026-11-18.md](../history/mechanisms/before-rewrite-2026-11-18.md): the original header and the sections this rewrite changed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Marks   | "Measured" = a number from `docs/ROADMAP.md` or a log; "est." or (e) = an estimate, replaced by a measurement in the stage named under "Stages". "Code" = read from the working tree of 2026-11-17 on engine `4855f85` / game `ad0fe69`, with networking stage 8 uncommitted in it (`src/net` line numbers may differ a little from `e21a84d`, which committed this design, and from `430fde0`); `file:line` references are to that tree and are not updated (`PW.cpp` = `src/physics/internal/PhysicsWorld.cpp`, `Server.cpp` / `Client.cpp` = `src/net/internal/`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 Related: [networking.md](networking.md) (stage 6 entity replication, 7a baseline, 7b checks: this design adds to all
@@ -46,26 +46,6 @@ server's data, or receives the result.** Mechanisms and ropes add no new kind of
   then winches, drawbridges, buttons (stage 3), then placement in the watch tower and the fort generator (stage 4).
   A player rope tool waits for M2 (stage 5, decided later).
 
-## What the code gives us today
-
-| Need | Today (code) | Gap |
-|---|---|---|
-| Moving solid objects | `PhysicsWorld::MoveKinematic` (PW.cpp:949-962, tested `KinematicBodiesFollowMoveKinematic`); the terrain guard never freezes kinematic bodies; a character standing on a moving body takes its velocity (`UpdateGroundVelocity`, PW.cpp:1153) | None for kinematic doors |
-| Joints | Jolt v5.6.0 (pinned, `cmake/Dependencies.cmake:122-125`) ships Hinge, Slider, Distance, Pulley ... constraints with motors | `PhysicsWorld` has no constraint API: no handle, `DestroyBody` (PW.cpp:703-710) does not remove constraints (undefined behaviour in Jolt), shutdown order (PW.cpp:370-400) |
-| Replicated bodies | Stage 6: `NetId`, `EntitySpawn` (32) .. `EntityWake` (36). Server: `DescribeObject` (Server.cpp:384-399) marks a spawn resting from `sim::IsAwake(physics, body)`; `TrackBodies` (:486-517) wakes / rests every NetId body by `IsAwake` and sets moving ones to `Layer::Rubble`; `AwakeSamples` (:591-606) samples every non-resting track. Client: `MakeCopy` (Client.cpp:675-691) sets the layer from a `resting` flag; `MoveCopies` (:931-965) sets every non-resting copy to Rubble each tick and zeroes its velocity without samples; an `ObjectModel` re-makes a non-static survivor moving and waits for the server's wake / rest (:851-855) | All of it is driven by "awake", which a kinematic body under `MoveKinematic` always is: mechanisms need their own path on both sides (see "Replication") |
-| The piece budget | `sim::IsAwake(physics, body)` and `CountPieces` (`Replication.cpp:37-56`) take a body, not an entity | A mechanism must be skipped by its `scene::Mechanism` component, or doors starve blast pieces under the 64-awake cap |
-| The entity byte budget | `entityEventBytesPerTick` 200 = **12 kB/s** at 60 Hz, burst 16 KiB (`Server.cppm:46-47`); every entity event charges `entityCredit` (Server.cpp:639-641), which refills to at most the burst and may fall to -8 x burst (:1939). Over budget a damaged object's `ObjectModel` is not sent: the survivor is despawned `ToRubble` (:427-432, `modelsToRubble`) | A gate must never be deleted by the budget |
-| Object damage | `Blast` damages every body whose bounds meet the cast sphere's box (Blast.cpp:633-690, `QueryBodies`, no layer filter); `Scene::Damage` removes every non-`Indestructible` voxel in the sphere, hardness ignored (Scene.cpp:493-507); a cut that splits the model makes every piece Dynamic, the kept one is the largest (:556-563), pieces under `replicatedPieceVoxels` (262 voxels = 0.512 m^3, `Simulation.cppm:127-130`) are fragments and a kept one that small destroys the entity (:568-576); the survivor is a new body with `CreateBody`'s size layer (Scene.cpp:66-69: Debris under 25 voxels, else Dynamic) and reports `keptOffset` | A player cast is 1.2 m radius, power 6 (`sim/Player.cppm:79-80`): one cast clears a 2.4 m sphere of any door, and the kept piece's motion, layer and model origin all change |
-| A "use" input | `PlayerButton` Jump 1, Run 2, Cast 4, Crate 8, mask 15 (`sim/Player.cppm:18-26`); `PlayerCrate` (Server.cpp:573-587) runs on the step's edge (:929) with the current state, and on the late-input path (:851) **also with the current state** (`pl.state`); only casts rewind the eye (`LateCast`, :806, `pl.StateAt(in.tick)`, ring `kStateHistory` 32, :51) | No use button, no target function, no result to the client |
-| Refusal feedback | Casts: `lastCastTick` / `CastRejection` in the snapshot owner block (`net/Messages.cppm:162-207`, `kSnapshotOwnerBytes` 32 at :177), shown as "Cast not run" (`src/Session.cpp:481`) | The same pattern for use |
-| The client's lead | `StartPrediction` predicts `ceil(rtt / dt) + 2 + clock.Target()` ticks past the snapshot's tick (Client.cpp:274-279); `Target()` = `baseMargin` 2 + `packetTicks - 1` + a jitter term (`Prediction.cpp:37-40`). The server knows each player's input margin (Server.cpp:874-879) | An event made at server tick T reaches a client whose predicted tick is about T + RTT + Target + 2..3 |
-| Templates | `TemplateObject{model, position}` (`sim/Region.cppm:152-155`), made Dynamic (`Region.cpp:381-386`) | No rotation, motion, kind or links |
-| Joiners, checks | `BaselineEntity` (`Messages.cppm:275-281`; also the answer to a `ModelRequest`, Client.cpp:1026), `EntityCheck{count, idXor, modelXor}` (`:346-355`), `EntityList` of `{netId, modelHash}` 12 B entries (`:365-378`); a wrong or missing body is asked for by `ModelRequest`, never re-made from the list (Client.cpp:1373-1415) | No mechanism state in any of them |
-| Casts at thin things | `ResolveRay` (Server.cpp:770-800) hits terrain or a Dynamic / Rubble body; a ray that hits neither is `Missed` and runs nothing | A rope in front of the sky cannot be shot |
-| Drawing thin things | Instances with a full `mat4` (`voxel/Instances.cppm:20-27`); non-uniform scale traces correctly (`trace.glsl:366-369`); instances are in the shadow / AO BVH, rebuilt on the CPU every frame over all instances (`Renderer.cpp:1185-1209`) | No rope primitive; particles are billboards without shadows (`docs/notes/graphics.md` "Traps") |
-| HUD | `HudCanvas` Text / Rect / Crosshair (`core/Hud.cppm:115-143`), the HUD costs 0.01 ms (measured) | No prompt |
-| Sound | No audio module (`engine/src`: core, editor, engine, fx, graphics, math, net, physics, scene, sim, voxel) | Feedback is pictures only |
-
 ## Interaction: the use key
 
 ### E becomes "use", the crate moves to Q
@@ -84,7 +64,7 @@ server's data, or receives the result.** Mechanisms and ropes add no new kind of
   the result would be a surprise crate in a doorway. Two buttons can never be misread. The crate is a test and toy
   tool; Q next to E keeps it one finger away.
 - The input stays 7 bytes (`buttons` is one byte with 3 bits left). A new button value is wire format:
-  `kProtocolVersion` goes up by one: the number after M2a's (see "Coordination").
+  `kProtocolVersion` went up by one: 12, after M2a's 11.
 
 ### The look ray and the target
 
@@ -1146,38 +1126,29 @@ first; the first version's 64 simulated strands could never all be drawn).
   `Jammed`; stage 2, so the first rope already changes a fight in the yard); cutting both drawbridge chains drops the
   bridge (to `minPos`, 1 s, `Jammed`, stage 3).
 
-### Ropes: the offline part as built (2026-11-24)
+### What is built of ropes (offline, 2026-11-24)
 
-The owner asked for the offline part of ropes first. Built, in `vortex.physics` and `vortex.sim:rope`:
-- **Physics:** `PhysicsWorld::CreateDistanceConstraint` (a world-fixed anchor point to a dynamic body's point, min 0,
-  max the length), `DestroyConstraint`, `ConstraintBody`; `DestroyBody` and `Shutdown` remove a body's constraints
-  first. `ConstraintId` follows the `CharacterId` pattern (slot and generation).
-- **Data:** `scene::Rope` on an entity of its own: the anchor voxel (its bottom face centre is the anchor point), the
-  load or the mechanism, the attach point (a load's current model voxels; a chain's mechanism's original model
-  voxels), the length, the flags (`RopeFlag_Cleat`, `RopeFlag_Chain`), the constraint and the cut state.
-- **Load ropes and chains:** `sim::CreateLoadRope` (as long as the ends are apart now), `sim::CreateChainRope` (no
-  physics: drawn between the anchor and the mechanism's pose).
-- **Cutting:** `CutRopesAlongRay` (positions quantised to 1/16 voxel; within `kRopeRadius` + 0.1 m of the ray, nearest
-  first, at most 4 per cast; ropes never stop the ray) and `CutRopesBySphere` run in the rules seam's cast path
-  (`ActionOutcome::ropeCuts`), so the server's cast path (the session part) gets them unchanged. A cast into the sky
-  still cuts the ropes on its ray (the offline game calls `CutRopesAlongRay` on `Missed`). `StepRopes` every tick:
-  an anchor voxel turned to air cuts at 0, a lost load cuts at 1, and a load whose body `Scene::Damage` re-made keeps
-  its rope while the attach point still lies in a solid voxel of its model (the constraint is re-made on the new
-  body), else it is cut at 1. Decided by floats on quantised points on one machine; the session part must make the
-  ray and sphere tests integer as "Cutting a rope (server, integer)" says before the server uses them.
-- **A cut chain jams its portcullis:** a segment to `minPos` at its drop speed with `MechanismFlag_Jammed`; the lever
-  then answers `Locked`.
-- **E on a cleat:** a `Rope` candidate in `FindUseTarget` (the anchor voxel grown by 2 voxels), prompt `[E] Release
-  rope`, `ReleaseRope` (busy 12 ticks; a cut rope or one without a cleat is no target). A body that hangs on an uncut
-  rope is not holdable.
-- **Drawing:** `vortex::GatherRopes` draws each rope as one stretched instance of a baked 1 x 1 x 8 link model (planks
-  for ropes, iron for chains), 4 cm thick (6 cm for chains); a cut rope leaves its anchor part hanging straight down.
-  No `rope` material yet (no `MaterialTableHash` change), no cosmetic strands, no cut halves.
-- **The yard:** a gallows behind the gate wall with a cage on a plain rope and a chandelier (torches on an iron ring) on
-  a cleat rope, and the portcullis chain. `--rope-script` checks all of it.
-
-Not built: `EntityKind::Rope`, `RopeCut` on the wire, the integer server tests, cosmetic strands with wind,
-`--rope-stress` and the GPU measurement at the cap, ropes that slide or winch.
+The offline part of stage 2 is built in `vortex.physics` and `vortex.sim:rope`; its report is in [history/mechanisms/moved-2026-12-07.md](../history/mechanisms/moved-2026-12-07.md).
+Where it differs from the design above:
+- `PhysicsWorld::CreateDistanceConstraint` joins a world-fixed anchor point to a dynamic body's point (min 0, max the
+  length); `DestroyConstraint` and `ConstraintBody` complete it. `DestroyBody` and `Shutdown` remove a body's
+  constraints first.
+- A rope is `scene::Rope` on its own entity: the anchor voxel (its bottom face centre is the anchor point), the load
+  or the mechanism, the attach point, the length, `RopeFlag_Cleat`, `RopeFlag_Chain`, the constraint and the cut
+  state. `sim::CreateLoadRope` and `sim::CreateChainRope` make them.
+- `CutRopesAlongRay` and `CutRopesBySphere` run in the rules seam's cast path (`ActionOutcome::ropeCuts`); a cast
+  into the sky still cuts. Offline they decide with floats on points quantised to 1/16 voxel: the session part must
+  make them integer first. `StepRopes` cuts a rope whose anchor voxel turned to air (at 0) or whose load is lost (at
+  1); a load re-made by `Scene::Damage` keeps its rope while the attach point lies in a solid voxel of its model.
+- E on a cleat: the anchor voxel grown by 2 voxels is the target, prompt `[E] Release rope`, `ReleaseRope` (busy 12
+  ticks). A body that hangs on an uncut rope is not holdable.
+- `vortex::GatherRopes` draws each rope as one stretched instance of a 1 x 1 x 8 link model (planks for ropes, iron
+  for chains), 4 cm thick (6 cm for chains); a cut rope leaves its anchor part hanging straight down. There is no
+  `rope` material, so `MaterialTableHash` did not change.
+- The yard has a gallows with a cage on a plain rope, a chandelier on a cleat rope, and the portcullis chain;
+  `--rope-script` checks them.
+- Not built: `EntityKind::Rope`, `RopeCut` on the wire, the integer server tests, cosmetic strands with wind, cut
+  halves, `--rope-stress` and the GPU measurement at the cap, ropes that slide or winch.
 
 ### A player rope tool (tie, pull, climb): later, not in stages 1-4
 
@@ -1384,8 +1355,8 @@ Headless (the owner sees these as screenshots and log lines):
 ## Stages
 
 Each ends with green tests, the headless runs, a fresh-eyes review, ROADMAP.md updated and a commit in both repos.
-Stage 1 starts after the fight measurement (ROADMAP order), so after M2a's protocol bump and `PlayerButton` bits
-(see "Coordination").
+Stage 1 starts after the fight measurement (ROADMAP order), so after M2a's protocol bump and `PlayerButton` bits.
+The plan's coordination with networking, M2a, the SI plan and W3 is in [history/mechanisms/moved-2026-12-07.md](../history/mechanisms/moved-2026-12-07.md).
 
 | Stage | Content | Acceptance | Est. |
 |---|---|---|---|
@@ -1397,27 +1368,6 @@ Stage 1 starts after the fight measurement (ROADMAP order), so after M2a's proto
 
 Total for stages 1-4 without W3: est. 25-28 days (the first version said 19-21; the review's rules cost about 3-4
 days, mostly in stage 1; holding, added 2026-11-24, about 3 more).
-
-## Coordination with other work
-
-- **Protocol order.** Networking stage 8 is committed and changed no wire value (`kProtocolVersion`, `PlayerButton`
-  and the owner block as stage 7b left them). M2a "first fight" (ROADMAP "Next", review WP7) takes the next
-  protocol number and adds generic action-slot `PlayerButton` bits (designed in WP6); this design takes the number
-  after M2a's. `PlayerButton` values, new event kinds (37, 38), `EntityKind` 3-4, `UseResult` and the owner block size
-  are wire format: whoever lands second renumbers nothing it does not have to, and bumps. If M2a grows the owner
-  block, the +5 bytes go after its fields; if its action-slot bits take the free bits of `buttons`, Use takes the next
-  free value at merge (wire values are taken at merge time, never assumed).
-- **shred.md SI-1..3**: they promise no wire change; this design does change the wire, so they are separate commits
-  (in ROADMAP order mechanisms stage 1 comes before SI-2; SI-1 and SI-3 come after W1). SI-1 must keep skipping
-  Kinematic objects (`Mechanism.NotJudgedByTheObjectLoadCheck`); SI-2 must exclude kinematic bodies from impacts.
-  The new `Scene::Damage` overload must not change ordinary objects' damage (shred.md's logged numbers).
-- **worldgen.md W3**: the gatehouse kit's sockets (stage 4) follow the authoring rule (levers behind their targets);
-  "an open gate" as a per-session template op stays valid for gates that are only holes.
-- **Keys and checklists** (E use, Q crate, the prompt, the owner's checklist items; all changed in stage 1 M-a):
-  game-ui.md, CLAUDE.md, the game's `docs/owner-checks.md` (check 14) and `docs/two-pc-test-windows.md` (checklist
-  6.3), `src/main.cpp:415` / `:453`, `src/Session.cpp:240-241` / `:412` / `:471`.
-- **Default world:** the yard is in the default game and `playground.session` from stage 1; every scripted number in
-  CLAUDE.md is confirmed or re-recorded in the same commit.
 
 ## Rejected alternatives
 

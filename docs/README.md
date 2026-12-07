@@ -266,6 +266,7 @@ two-pc-test-windows.md 1) and the second 761 stage tokens.
 | fight.md "Decision", "Rules", "Damage", "Round", "Wire", "Bots", "Practice", "HUD" | [design/fight.md](design/fight.md) (headings kept) |
 | rendezvous.md "Keeping mappings", "Choosing", "Timeouts", "R0's pair test" | [design/rendezvous.md](design/rendezvous.md) "Flow" (its bold bullets) and "Stages" ("R0's pair test, with no Worker") |
 | castle-interiors.md "Data", "The king's hall", "The kitchen", "The jail", "The market", "The armory", "The mage tower", "The living rooms", "Rules every room keeps", "Castle people", "Readable notes" | [design/castle-interiors.md](design/castle-interiors.md) (numbered headings: section 4, sections 2.1-2.7, section 3, the subsections of section 1) |
+| castle-siege.md "The site as built", "The gate sequence as built", "Weak spots and hidden ways as built", "Relief as built", "The siege simulation as built", "The interactions as built", "The event rules as built", "The siege compass as built", "The event in the open world as built" | [history/castle-siege/as-built-2026-12-07.md](history/castle-siege/as-built-2026-12-07.md) (moved 2026-12-07, cleanup D3); what still holds is in the "As built" paragraphs of [design/castle-siege.md](design/castle-siege.md) |
 
 Bare stage tokens with no document name (the second grep) are read by their context: a token in `src/net`,
 `tests/net` or `tools/` is networking; 1b-1e and 4b are shred.md; "stage 4" next to a graph or a search is shred.md
@@ -338,6 +339,14 @@ header and the original of every section that was kept but changed in the WP3 re
 | [magic/proposal-scores-2026-11-21.md](history/magic/proposal-scores-2026-11-21.md) | written with design/magic.md, not moved: the scores of the three proposals and the synthesis brief | - |
 | [magic/design-review-2026-11-21.md](history/magic/design-review-2026-11-21.md) | written with design/magic.md's review, not moved: the two critics' 29 findings and what was done with each | - |
 | [surveys/web-survey-2026-11-21.md](history/surveys/web-survey-2026-11-21.md) | the "(web survey, 2026-11-21)" sections the owner added in engine `4f7c3fe` (merged 2026-11-21) to ARCHITECTURE.md, ROADMAP.md and design/networking, shred, collapse, view-distance, lod, fx-budget, perf, game-ui, worldgen.md; with a note on the claims an audit found false or unverifiable | lines at `4f7c3fe`: ARCHITECTURE 10-34, ROADMAP 8-26, each design document 5-7 to 5-9 |
+| [castle-siege/as-built-2026-12-07.md](history/castle-siege/as-built-2026-12-07.md) | design/castle-siege.md "The site as built" to "The event in the open world as built" (engine `1824d31`, cleanup D3) | 701-1092 |
+| [castle-interiors/as-built-2026-12-07.md](history/castle-interiors/as-built-2026-12-07.md) | design/castle-interiors.md "Stages" "As built" (engine `1824d31`, cleanup D3) | 640-764 |
+| [land/greybox-and-findings-2026-12-07.md](history/land/greybox-and-findings-2026-12-07.md) | design/land.md "Hollowkeep's greybox" (body), "The village" placement, "Structure bench" first findings (engine `1824d31`, cleanup D3) | 305-335, 547-553, 661-675 |
+| [fog/fog-1-as-built.md](history/fog/fog-1-as-built.md) | design/fog.md "Stages" 1, its "As built" and "Measured" text (engine `1824d31`, cleanup D3) | 391-444 |
+| [mechanisms/moved-2026-12-07.md](history/mechanisms/moved-2026-12-07.md) | design/mechanisms.md "What the code gives us today", "Ropes: the offline part as built (2026-11-24)", "Coordination with other work" (engine `1824d31`, cleanup D3) | 49-67, 1149-1180, 1401-1420 |
+| [shred/propagation-over-ticks.md](history/shred/propagation-over-ticks.md) | design/shred.md "Propagation over ticks (server or offline)" (engine `1824d31`, cleanup D3) | 325-370 |
+| [magic/roadmap-placement-2026-11-21.md](history/magic/roadmap-placement-2026-11-21.md) | design/magic.md "ROADMAP placement" (engine `1824d31`, cleanup D3) | 1874-1884 |
+| [llm/](history/llm/) (10 packs: nat-r0, nat-r1, wp-4 to wp-7, mag-1, fog-1, spread-s1, map-1) | llm/<stage>.md of built stages, moved whole with an added note and blank line at the top (engine `1824d31`, cleanup D3) | whole files |
 
 The game repository keeps its own history in `docs/history/` (game commit `6151db6`): the WP3 rewrite plan
 (`REWRITE-PLAN.md`), the CLAUDE.md snapshots and their rule mappings (`claude-md/CLAUDE-2026-11-18.md`,

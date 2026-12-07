@@ -20,7 +20,7 @@ module vortex.net;
 import vortex.core;
 
 // docs/design/rendezvous.md [nat-R1]: the Worker's client. The wire of the Worker (requests JSON, replies
-// text lines): docs/llm/nat-r1.md card 1. Nothing here blocks: requests are started and their answers taken.
+// text lines): docs/history/llm/nat-r1.md card 1. Nothing here blocks: requests are started and their answers taken.
 
 namespace vortex::net {
 
