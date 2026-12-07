@@ -51,6 +51,7 @@ Rules every document follows:
 | [design/audio.md](design/audio.md) | decision + current spec (sound: `vortex.audio`, the mixer, voices and budgets, the shipped set and its tool, the events, ambience, volume settings) | partly built | `a67ec57` + [audio-1] | 17 |
 | [design/cleanup.md](design/cleanup.md) | plan (cleanup and optimization tour: duplication, file splits, measured hot spots, shorter documents) | planned | code read at `3b100bb` | 9 |
 | [llm/README.md](llm/README.md) | guide: task packs for a local model (work loop, rules, values planned across packs, card template); the packs `llm/<stage>.md` | current | `bafca16` | 22 |
+| [notes/contracts.md](notes/contracts.md) | notes: every tested contract in full (the game's `CLAUDE.md` section 5 keeps one or two lines each) | current | game `7256b85` | 34 |
 | [notes/core-fx-editor.md](notes/core-fx-editor.md) | notes: map, invariants, traps, recipes, verifying | current | `430fde0` | 33 |
 | [notes/graphics.md](notes/graphics.md) | notes | current | `430fde0` | 25 |
 | [notes/net.md](notes/net.md) | notes (keeps the wire-value lists; the registry of wire values) | current | `430fde0` | 60 |
@@ -63,7 +64,8 @@ API reference: run `doxygen` in `engine/`; it writes HTML to `engine/build/doxyg
 
 ## Reading paths
 
-Read the game's `CLAUDE.md` first in every case (verify gates, contracts, lessons; 25 KiB). Then ("KiB" is the sum of
+Read the game's `CLAUDE.md` first in every case (verify gates, contracts in short, lessons; 25 KiB; the contracts in full:
+[notes/contracts.md](notes/contracts.md), 34 KiB, before you change one). Then ("KiB" is the sum of
 the files and sections named, measured on 2026-11-18, CLAUDE.md not included):
 
 | Task | Read | KiB |
@@ -338,7 +340,8 @@ header and the original of every section that was kept but changed in the WP3 re
 | [surveys/web-survey-2026-11-21.md](history/surveys/web-survey-2026-11-21.md) | the "(web survey, 2026-11-21)" sections the owner added in engine `4f7c3fe` (merged 2026-11-21) to ARCHITECTURE.md, ROADMAP.md and design/networking, shred, collapse, view-distance, lod, fx-budget, perf, game-ui, worldgen.md; with a note on the claims an audit found false or unverifiable | lines at `4f7c3fe`: ARCHITECTURE 10-34, ROADMAP 8-26, each design document 5-7 to 5-9 |
 
 The game repository keeps its own history in `docs/history/` (game commit `6151db6`): the WP3 rewrite plan
-(`REWRITE-PLAN.md`), the CLAUDE.md snapshot and its rule mapping (`claude-md/CLAUDE-2026-11-18.md`,
+(`REWRITE-PLAN.md`), the CLAUDE.md snapshots and their rule mappings (`claude-md/CLAUDE-2026-11-18.md`,
+`claude-md/CLAUDE-2026-12-07.md`, `claude-md/rule-mapping-2026-12-07.md`,
 `claude-md/rule-mapping.md`), the old README (`claude-md/README-2026-11-18.md`), the two-PC guide's replaced sections
 (`two-pc/before-rewrite-2026-11-18.md`), the setting's header if it changed (`world/before-rewrite-2026-11-18.md`) and
 the project review of 2026-11-17 (`reviews/project-review-2026-11-17.md`).
