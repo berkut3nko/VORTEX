@@ -43,6 +43,7 @@ import :session;
 import :sync;
 import :entities;
 import :server;
+import :server_parts;
 
 // The server's state and the declarations of its member functions (an internal partition: nothing outside
 // vortex.net sees it). docs/design/rules.md "File map" lists which unit defines which function. [wp-6]
@@ -353,36 +354,62 @@ namespace vortex::net {
         /// A spell's operations may reach this far past its aim point (e): the dome guard's margin for spells.
         inline constexpr double kSpellGuardMetres = 8.0;
 
-        struct CastleWorld {
-            sim::RegionTemplate tmpl;                  ///< the castle's template: mechanisms, props, lights (no operations)
-            sim::FightRules rules;                     ///< the event's rules (Rules() in a CastleScope)
-            uint32_t zoneId = 0;                       ///< the event zone (0: not loaded)
-            bool built = false;                        ///< its mechanisms and props are made
-            bool lightsMade = false;                   ///< the template's lights are sent (once: every client keeps them)
-            bool refusedLogged = false;
-            uint32_t madeTick = 0, lastNearTick = 0;
-            uint32_t resetTick = 0;                    ///< the reset in place runs at this tick (0: none planned)
-            /// The reset in place while it runs (castle-siege.md "Time limits and the reset"): from the reset tick to the
-            /// castle's opening.
-            struct Reset {
-                bool running = false;
-                uint32_t tick = 0;                     ///< the reset tick (the moves and the despawns)
-                std::vector<glm::ivec3> chunks;        ///< the dome's edited chunks, made again in this order
-                size_t next = 0;                       ///< the first of `chunks` not made again yet
-                uint32_t moved = 0, despawned = 0, ticks = 0, maxChunks = 0, rescans = 0;
-                uint64_t bytes = 0;
-                std::set<uint8_t> clients;
-                double ms = 0.0, maxTickMs = 0.0;
-            } reset;
-            struct Stats {
-                uint32_t loads = 0, ends = 0, enters = 0, leaves = 0, guardRefused = 0, resets = 0;
-                uint32_t lastResetChunks = 0, lastResetBodies = 0, lastResetMoved = 0, lastResetClients = 0;
-                uint32_t lastResetTicks = 0, lastResetMaxChunks = 0;
-                double lastResetMaxTickMs = 0.0;
-                uint64_t lastResetBytes = 0;
-                double lastLoadMs = 0.0, lastResetMs = 0.0;
-                uint32_t lastLoadTicks = 0;
-            } stats;
+        using parts::CastleWorld;
+        using parts::CastleEvent;
+        using parts::CastleEventRun;
+        using parts::FightState;
+
+        /// The peer table (design/cleanup.md R8): every peer by its id, and the joined ones by slot. The slot index is set at
+        /// the join (Server::Impl::IndexJoin, where OnHello sets `joined`) and cleared where a peer leaves `peers`
+        /// (ErasePeer, ClearPeers). Slots of joined peers are unique (OnHello takes the lowest free one), so a lookup finds
+        /// the one peer a scan of `peers` found.
+        struct PeerTable {
+            std::map<PeerId, Peer> peers;
+            std::array<Peer*, 256> slotPeer{};       ///< the joined peer of each slot (nullptr: none)
+            std::vector<uint8_t> joinedSlots;        ///< the joined slots, ascending
+        };
+
+        /// The event log (design/cleanup.md R8): events made but not handed to every joined peer yet, and what they changed.
+        struct EventLog {
+            /// backlog[i] has opSeq backlogFirst + i (stage 7a: no join log; a joiner starts at its join point).
+            std::deque<LoggedEvent> backlog;
+            uint32_t backlogFirst = 1;
+            uint32_t lastOpSeq = 0;
+            size_t backlogBytes = 0;
+            /// Every chunk an event changed and the last such event (never cleared; sparse: stage 9's on-demand world needs
+            /// nothing else). What a joiner or a moving window is sent.
+            std::unordered_map<glm::ivec3, uint32_t, ChunkCoordHash> modified;
+            /// The checks (stage 7b): the chunks the last operations changed, oldest first (at most 64).
+            std::vector<std::pair<uint32_t, glm::ivec3>> recentChanged;
+        };
+
+        /// [world-2b] The zone set (open-world.md "Zones"; design/cleanup.md R8): the sim zones (one unless the session sets
+        /// zone_window), what they share and the counters that pass between them. Server::Impl::zone, the current zone, is
+        /// not part of it: ZoneScope and CastleScope move it, and SwitchZone hands the NetId and magic zone id counters
+        /// over.
+        struct ZoneSet {
+            std::vector<std::unique_ptr<Zone>> zones;
+            /// Ended zones' simulations, freed on their own threads (design/cleanup.md P0: freeing a zone's world took
+            /// 40-620 ms of the tick). Declared after `zones`: the futures wait for every free before the zones go.
+            std::vector<std::future<void>> retiring;
+            uint32_t nextZoneId = 1;
+            sim::SimulationConfig zoneConfig;                     ///< every sim zone's, its window side apart
+            std::shared_ptr<voxel::IWorldGenerator> generator;    ///< shared by every sim zone's world
+            std::shared_ptr<voxel::RegionStore> editStore;        ///< zone_window: every sim zone's, written at every change
+            uint32_t spawnZoneId = 0;                             ///< the zone a join lands in (it holds the spawn)
+            uint32_t spawnTarget = 0;                             ///< the zone the spawn moves to once it holds it (0: none)
+            uint32_t netIdCounter = 1;                            ///< the next NetId of every zone
+            uint16_t magicZoneCounter = 1;                        ///< the next magic zone id of every zone
+            struct ZoneStats {
+                uint32_t made = 0, ended = 0, moves = 0, refused = 0, bodiesLeft = 0, bodiesMet = 0, maxMoveWaitTicks = 0;
+                uint64_t mirrored = 0, mirrorsFull = 0;
+                double maxMoveMs = 0.0;
+            } zoneStats;
+            uint64_t editStoreBytes = 0;                          ///< the edit store's RLE bytes (every 30 ticks)
+            bool editStoreFull = false;                           ///< over settings.editStoreCapBytes: casts are refused
+            std::set<std::vector<int32_t>> refusedGroups;         ///< groups whose new zone the budget refused (logged once)
+            bool leashPlanWanted = false;                         ///< a player met the leash: StepZones plans at the start of the next tick
+            uint32_t leashedTicks = 0;
         };
 
         /// The client window a peer has before its first WindowUpdate (chunks per side).
@@ -418,15 +445,11 @@ namespace vortex::net {
         ServerSettings settings;
         ITransport& transport;
         sim::RegionDesc region;
-        /// [world-2b] The sim zones (one unless the session sets zone_window) and the current one.
-        std::vector<std::unique_ptr<Zone>> zones;
-        /// Ended zones' simulations, freed on their own threads (design/cleanup.md P0: freeing a zone's world took 40-620 ms
-        /// of the tick). Declared after `zones`: the futures wait for every free before the zones and the Impl go.
-        std::vector<std::future<void>> retiring;
+        /// [world-2b] The sim zones and what they share (design/cleanup.md R8). The first of the parts: every other part
+        /// goes before the zones and their simulations.
+        ZoneSet zoneSet;
+        /// The current sim zone (one of zoneSet.zones; ZoneScope and CastleScope move it).
         Zone* zone = nullptr;
-        uint32_t nextZoneId = 1;
-        sim::SimulationConfig zoneConfig;                     // every sim zone's, its window side apart
-        std::shared_ptr<voxel::IWorldGenerator> generator;    // shared by every sim zone's world
         /// A sim zone with a window of `size` chunks (0: zoneConfig's), initialised, its window not placed yet;
         /// nullptr when its physics could not start.
         Zone* MakeZone(int32_t size);
@@ -436,19 +459,6 @@ namespace vortex::net {
         /// Whether `p`'s player is in the current sim zone: its character, ground and held body are handles of that
         /// zone's physics and scene only (always true without zones).
         bool InZone(const Peer& p) const { return !Zoned() || p.zoneId == zone->id; }
-        std::shared_ptr<voxel::RegionStore> editStore;   // zone_window: every sim zone's, written at every change
-        uint32_t spawnZoneId = 0;                        // the zone a join lands in (it holds the spawn)
-        uint32_t spawnTarget = 0;                        // the zone the spawn moves to once it holds it (0: none)
-        uint32_t netIdCounter = 1;                       // the next NetId of every zone
-        uint16_t magicZoneCounter = 1;                   // the next magic zone id of every zone
-        struct ZoneStats {
-            uint32_t made = 0, ended = 0, moves = 0, refused = 0, bodiesLeft = 0, bodiesMet = 0, maxMoveWaitTicks = 0;
-            uint64_t mirrored = 0, mirrorsFull = 0;
-            double maxMoveMs = 0.0;
-        } zoneStats;
-        uint64_t editStoreBytes = 0;                     // the edit store's RLE bytes (every 30 ticks)
-        bool editStoreFull = false;                      // over settings.editStoreCapBytes: casts are refused
-        std::set<std::vector<int32_t>> refusedGroups;    // groups whose new zone the budget refused (logged once)
         /// Makes `z` the current zone; the NetId and magic zone id counters go with it.
         void SwitchZone(Zone* z);
         struct ZoneScope {
@@ -500,31 +510,20 @@ namespace vortex::net {
         bool started = false;
         bool failed = false;
 
-        // Events made but not handed to every joined peer yet: backlog[i] has opSeq backlogFirst + i
-        // (stage 7a: no join log; a joiner starts at its join point).
-        std::deque<LoggedEvent> backlog;
-        uint32_t backlogFirst = 1;
-        uint32_t lastOpSeq = 0;
+        /// The event log (design/cleanup.md R8).
+        EventLog eventLog;
         uint32_t steppedTick = 0;         // the tick whose physics was stepped last (the bodies' state is of it)
         double encodeTickSeconds = 0.0;   // bulk encodes of the current tick (wall clock, logged only)
-        size_t backlogBytes = 0;
-        // Every chunk an event changed and the last such event (never cleared; sparse: stage 9's
-        // on-demand world needs nothing else). What a joiner or a moving window is sent.
-        std::unordered_map<glm::ivec3, uint32_t, ChunkCoordHash> modified;
         std::unordered_map<glm::ivec3, uint32_t, ChunkCoordHash> requestCounts;   // ChunkRequest coordinates received (tests only)
         std::map<uint32_t, sim::TemplateLight> lights;    // the template's lights (a joiner's baseline)
-        std::map<PeerId, Peer> peers;
-        /// The joined peer of each slot (nullptr: none) and the joined slots ascending: set at the join (IndexJoin, where
-        /// OnHello sets `joined`), cleared where a peer leaves `peers` (ErasePeer, ClearPeers). Slots of joined peers are
-        /// unique (OnHello takes the lowest free one), so a lookup finds the one peer a scan of `peers` found.
-        std::array<Peer*, 256> slotPeer{};
-        std::vector<uint8_t> joinedSlots;
+        /// The peer table (design/cleanup.md R8).
+        PeerTable peerTable;
         void IndexJoin(Peer& p);
         void Unindex(const Peer& p);
         void ErasePeer(std::map<PeerId, Peer>::iterator it);
         void ClearPeers();
         /// The joined peer of `slot` (with or without a player), else nullptr.
-        Peer* JoinedPeer(uint8_t slot) const { return slotPeer[slot]; }
+        Peer* JoinedPeer(uint8_t slot) const { return peerTable.slotPeer[slot]; }
         int64_t castCredit = 0;
         int64_t eventCredit = 0;
         int64_t entityCredit = 0;         // the entity event budget (set to its burst at Start)
@@ -561,12 +560,8 @@ namespace vortex::net {
         void LeashPlayer(Peer& peer);
         /// [world-2b] A player on its way to another sim zone whose window holds its feet: the leash spares it.
         bool LeashSpares(const Peer& peer) const;
-        bool leashPlanWanted = false;     // a player met the leash: StepZones plans at the start of the next tick
-        uint32_t leashedTicks = 0;
         /// [world-2a] `World: zones Z, window ..., chunks C, edited E, ...` (every 10 s and at the end).
         std::string WorldLine() const;
-        // The checks (stage 7b): the chunks the last operations changed, oldest first (at most 64).
-        std::vector<std::pair<uint32_t, glm::ivec3>> recentChanged;
 
         void DrainDespawns();
 
@@ -609,7 +604,7 @@ namespace vortex::net {
         std::vector<BodySample> AwakeSamples();
 
         uint32_t Tick() const { return zone && zone->simulation ? zone->simulation->Tick() : 0; }
-        uint32_t LastOpSeq() const { return lastOpSeq; }
+        uint32_t LastOpSeq() const { return eventLog.lastOpSeq; }
 
         /// Logs and numbers one event. Only terrain operations charge the event credit (the cast
         /// queue's byte budget): entity events follow from Jolt's float poses and sleep (where a
@@ -637,8 +632,8 @@ namespace vortex::net {
         /// PlayersBySlot's peers, in its order, without a list: `f` must not add or remove peers.
         template <class F>
         void ForEachPlayerBySlot(F&& f) {
-            for (const uint8_t s : joinedSlots)
-                if (Peer& p = *slotPeer[s]; p.player && (!castleScope || InEventZone(p))) f(p);
+            for (const uint8_t s : peerTable.joinedSlots)
+                if (Peer& p = *peerTable.slotPeer[s]; p.player && (!castleEvent.scope || InEventZone(p))) f(p);
         }
 
         std::vector<glm::dvec3> PlayerFocus() const;
@@ -657,7 +652,7 @@ namespace vortex::net {
 
         /// The joined peer with a player in `slot`, else nullptr.
         Peer* PlayerPeer(uint8_t slot) const {
-            Peer* p = slotPeer[slot];
+            Peer* p = peerTable.slotPeer[slot];
             return p != nullptr && p->player ? p : nullptr;
         }
         /// The joined peer with a player of `player` (slot + 1; 0: none), else nullptr.
@@ -887,46 +882,21 @@ namespace vortex::net {
         // Dead; the living take environment damage after their step while Live), CaptureCast (a charge per cast
         // in Countdown / Live / Ended, else NoCharge), RunCasts (blast damage through DealDamage while Live),
         // StepFight (charges, respawns, the round), SendSnapshots (owner block and remote record).
-        std::array<sim::FighterState, 256> fighters{};      // by slot
-        sim::Round round;
-        std::array<uint32_t, 2> teamSpawnCount{};
-        struct Crown {
-            glm::ivec3 min{0}, max{0};
-            uint32_t voxels = 0;
-        };
-        std::array<Crown, 2> crowns{};                       // Felling: each team's crown box
-        std::vector<sim::WorldOp> towerOps;                  // Felling: both towers' boxes, built at the start, again when Live begins
-        bool rosterChanged = false;                          // a Roster is sent at the end of StepFight (once per tick at most)
-        std::array<bool, 2> felled{};
-        bool sessionOver = false;                            // the Ended phase ran out
-        bool endNow = false;                                 // ... with end_session: disconnect every peer after this tick's Flush
-        sim::RoundPhase loggedPhase = sim::RoundPhase::Warmup;
-        const sim::FightRules& Rules() const { return castleScope ? castleWorld->rules : settings.session.fight; }
+        /// The fight's state (design/cleanup.md R8; parts::FightState).
+        FightState fight;
+        const sim::FightRules& Rules() const { return castleEvent.scope ? castleEvent.world->rules : settings.session.fight; }
         bool Fighting() const { return Rules().Active(); }   // [castle-8] the event's rules inside a CastleScope
         /// The team a joiner gets (fewer players, ties to 1; kNoTeam in a sandbox).
         sim::TeamId JoinTeam(uint8_t slot);
         /// @brief ServerSettings::slotSpawns' feet of `slot` (the siege simulation), if it has one.
         std::optional<glm::dvec3> SlotSpawn(uint8_t slot);
         // [castle-6] Hollowkeep's event (castle-siege.md "The event"; FightRules::castleEvent).
-        std::optional<sim::CastleEventPlan> castlePlan;
-        sim::CastleEventState castleState;
-        std::map<uint32_t, int32_t> castleTickets;    ///< an attacker side's tickets in Live
-        std::array<bool, 256> castleWasDead{};
-        std::array<uint8_t, 256> castleSpawnChoice{};  ///< SpawnChoice of each slot for its next respawn (0 the default)
-        sim::CastleEventView castleView;               ///< the newest view (RoundUpdate's tail)
-        sim::CastleEventView castleViewSent;           ///< the view the last RoundUpdate carried (claim progress in 30-tick steps)
-        uint32_t castleHoldSide = 0;                   ///< the attacker side that holds the sanctum now (0 none or contested)
-        uint8_t castleEscaped = 0, castleWinnerSide = 0;
-        size_t castleSidesKept = 0;                    ///< slotSide's size at the last roster
-        std::map<uint32_t, uint32_t> castleMembers;    ///< Live: each attacker side's members counted for its tickets
-        std::array<uint32_t, 256> castleJoins{};       ///< leaves per slot: a player alone is side 2000 + slot + 256 x joins
-        std::array<std::array<bool, 256>, sim::kSiegeMarks> castleMarkTo{};   ///< a breach mark sent to a slot of its opener's side
-        double compassMs = 0.0, compassMaxMs = 0.0;      ///< the compass's step time with bay tests since the last log
-        uint32_t compassSteps = 0;
-        uint8_t opCaster = 0;                          ///< slot + 1 of the cast that runs now (0: none), for the compass
-        uint32_t CastleAloneSide(uint8_t slot) const { return 2000u + slot + 256u * castleJoins[slot]; }
+        /// The castle event's state (design/cleanup.md R8; parts::CastleEvent): the plan, the run the reset sets back, the
+        /// slots' joins, the compass ([castle-7]) and the world server's event ([castle-8]: `castleEvent.world`, `scope`).
+        CastleEvent castleEvent;
+        uint32_t CastleAloneSide(uint8_t slot) const { return 2000u + slot + 256u * castleEvent.joins[slot]; }
         /// A party's side: its leader's slot and joins, in its own range (a new leader in a reused slot is a new side).
-        uint32_t CastlePartySide(uint8_t leader) const { return 0x40000000u + leader + 256u * castleJoins[leader]; }
+        uint32_t CastlePartySide(uint8_t leader) const { return 0x40000000u + leader + 256u * castleEvent.joins[leader]; }
         /// The castle event's rules: the server's step of sim::StepCastleEvent and everything it decides (castle-siege.md
         /// "The event"). [castle-8] calls it for the event zone.
         void StepCastle();
@@ -941,14 +911,11 @@ namespace vortex::net {
         void CastleAfterDeath(uint8_t slot);
         bool OnSpawnChoice(Peer& p, std::span<const uint8_t> bytes);
         void CastleLever(size_t index);
-        std::optional<sim::SiegeCompass> compass;      ///< [castle-7] the defenders' compass
         void StepCompass(const std::vector<sim::CastlePlayer>& players);
         // [castle-8] Hollowkeep's event on a world server (castle-siege.md "Entry: walk in from the open world", "Time
         // limits and the reset"; ServerCastleWorld.cpp). The world stays a sandbox; the event zone's members play the
         // event's rules inside a CastleScope: Rules() is the event's, PlayersBySlot and SendToJoined see the members only,
         // `tmpl` is the castle's and the current zone is the event zone.
-        std::optional<CastleWorld> castleWorld;
-        bool castleScope = false;
         struct CastleScope {
             explicit CastleScope(Impl& impl);
             ~CastleScope();
@@ -958,7 +925,7 @@ namespace vortex::net {
             bool was;
             std::optional<ZoneScope> zone;
         };
-        Zone* EventZone() const { return castleWorld && castleWorld->zoneId != 0 ? ZoneById(castleWorld->zoneId) : nullptr; }
+        Zone* EventZone() const { return castleEvent.world && castleEvent.world->zoneId != 0 ? ZoneById(castleEvent.world->zoneId) : nullptr; }
         // The village zone (the owner's hot fix of 2026-12-04, modelled on [castle-8]'s event zone): on a land world server
         // with sim zones, the spawn zone's window stays round the village ring and holds its gate doors. A player within
         // kVillageInMetres of the ring's middle moves into it; a member past kVillagePlanOutMetres gets a world zone and moves into
@@ -970,14 +937,14 @@ namespace vortex::net {
             bool built = false;
         };
         std::optional<VillageGates> village;
-        bool InVillageZone(const Peer& p) const { return village && p.zoneId == spawnZoneId; }
+        bool InVillageZone(const Peer& p) const { return village && p.zoneId == zoneSet.spawnZoneId; }
         /// The loose leash ([castle-8]): a member of a fixed zone (the event's, the village's) may walk to its window's edge.
         bool LooseLeash(const Peer& p) const { return InEventZone(p) || InVillageZone(p); }
-        bool FixedZone(const Zone& z) const { return (castleWorld && z.id == castleWorld->zoneId) || (village && z.id == spawnZoneId); }
+        bool FixedZone(const Zone& z) const { return (castleEvent.world && z.id == castleEvent.world->zoneId) || (village && z.id == zoneSet.spawnZoneId); }
         double VillageDistance(const glm::vec3& feet) const;
         void StartVillage();                                 // at Start, after the template: the gates' doors to build
         void StepVillage();                                  // every tick before the zones: the doors once their chunks load
-        bool InEventZone(const Peer& p) const { return castleWorld && castleWorld->zoneId != 0 && p.zoneId == castleWorld->zoneId; }
+        bool InEventZone(const Peer& p) const { return castleEvent.world && castleEvent.world->zoneId != 0 && p.zoneId == castleEvent.world->zoneId; }
         /// Metres on x and z from the dome's centre.
         double DomeDistance(const glm::vec3& feet) const;
         void StartCastleWorld();                             // at Start: the plan, the template, the rules

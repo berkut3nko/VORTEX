@@ -88,6 +88,7 @@ export namespace vortex::sim {
         bool abandoned = false;                ///< Live: emptyTicks reached abandonTicks (until a defender comes back)
         std::map<uint8_t, bool> inDome;        ///< each slot's membership on the last tick (the leave rule)
         std::map<uint32_t, uint8_t> sideTag;   ///< a side's wire tag (1-255), given in order of first sight
+        friend bool operator==(const CastleEventState&, const CastleEventState&) = default;
     };
 
     /// @brief What one tick changed.

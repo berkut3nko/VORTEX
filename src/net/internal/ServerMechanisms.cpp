@@ -121,7 +121,7 @@ namespace vortex::net {
 
     uint32_t Server::Impl::UseLead() {
         uint32_t lead = sim::kMechanismLeadMin;
-        for (const auto& [id, p] : peers)
+        for (const auto& [id, p] : peerTable.peers)
             if (p.joined && p.player) lead = std::max(lead, LeadOf(id, *p.player));
         stats.useLeadMin = stats.useLeadMax == 0 ? lead : std::min(stats.useLeadMin, lead);
         stats.useLeadMax = std::max(stats.useLeadMax, lead);
@@ -159,7 +159,7 @@ namespace vortex::net {
         const sim::UseTargetKind kind = found ? t.kind : sim::UseTargetKind::None;
         if (kind == sim::UseTargetKind::Holdable) {
             bool stoodOn = false;
-            for (const auto& [id, other] : peers)
+            for (const auto& [id, other] : peerTable.peers)
                 if (other.player && InZone(other) && other.player->groundEntity == t.entity && now - other.player->groundTick <= sim::kHoldGroundTicks)
                     stoodOn = true;
             sim::HoldChange c;
@@ -215,7 +215,7 @@ namespace vortex::net {
     sim::HoldEnv Server::Impl::HoldEnvFor() {
         holdFeet.clear();
         ForEachPlayerBySlot([&](const Peer& p) {
-            if (!(Fighting() && fighters[p.slot].dead)) holdFeet.push_back(p.player->state.position);
+            if (!(Fighting() && fight.fighters[p.slot].dead)) holdFeet.push_back(p.player->state.position);
         });
         return sim::HoldEnv{settings.player, playArea, holdFeet};
     }
@@ -289,7 +289,7 @@ namespace vortex::net {
 
     void Server::Impl::ClearLostHolds() {
         const scene::Scene& scene = zone->simulation->Scene();
-        for (auto& [id, p] : peers)
+        for (auto& [id, p] : peerTable.peers)
             if (p.player && InZone(p) && p.player->held != scene::kNoEntity &&
                 (!scene.IsValid(p.player->held) || !scene.TryGet<scene::Held>(p.player->held)))
                 p.player->held = scene::kNoEntity;

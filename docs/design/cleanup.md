@@ -98,11 +98,43 @@ D = documents.
 | R6 | Voxel: one `Mix` / `HashStream`, one `ValueNoise2`, `math::FloorDiv` 64-bit and `CeilDiv`, `voxel::MetresToQ`, a shared `FortRecord` builder (box, beam, roof, gable) used by `Fort.cpp` and `LandStructures.cpp` | `engine/src/voxel/internal/*`, `math/Util.cppm` | about 250 lines gone | medium: every golden hash must stay equal (the golden tests run in G2) | 4 |
 | R7 | Voxel: `PlanFort` (about 1750 lines) and `StampFort` into step functions on a `FortPlanner`; `LandStructures.cpp` split by kind | `Fort*.cpp`, `LandStructures*.cpp` | files under about 800 lines | low if R6's goldens hold | 4 |
 | D3 | Design documents: as-built, review and plan text to `history/` verbatim, with the differences first written into the current text (castle-siege, castle-interiors, land, mechanisms, magic, shred, spread, fog); the finished `llm/` packs to `history/llm/` | `engine/docs/design/`, `engine/docs/llm/` | about 1500 design lines and 11 000 pack lines out of the current set | medium: code quotes about 250 headings; a moved cited heading gets an anchor-table row | 6 |
-| R8 | Server state: `Server::Impl` (about 150 fields) into parts (peer table, event log, zone set, fight state, castle event); `ResetCastle` becomes one reset of its part | `ServerImpl.cppm` | the castle reset cannot miss a field; parts can be tested alone | high: `CastleScope` swaps state by scope; NetId counters pass between zones | 6 |
+| R8 | Done 2026-12-07 (layout: "R8: the parts of the server's state" below): 56 fields of `Server::Impl` into five parts held by value, the member functions unchanged and their accesses rewritten (`peerTable` 3 fields, `eventLog` 6, `zoneSet` 16, `fight` 10, `castleEvent` 10 with its `run` of 12); `FinishCastleReset` resets the run with one `CastleEvent::ResetRun` (27 -> 13 lines); the fight and castle parts are exported (`ServerParts.cppm`, 118 lines) and tested alone (`ServerParts.*`, 2 tests; `sim::CastleEventState` got a defaulted `==`). `ServerImpl.cppm` 1104 -> 1071 lines, `ServerCastleWorld.cpp` 586 -> 572, Server*.cpp + ServerImpl.cppm + ServerParts.cppm 7242 -> 7313 (641 lines removed, 713 added in `src/net`: the part structs are documented). No wire byte, order or log line changed: G22, G26, G27 and the castle drill pass as before, G26 and G27 with the same server hashes. Was: `Server::Impl` (about 150 fields) into parts (peer table, event log, zone set, fight state, castle event); `ResetCastle` becomes one reset of its part | `ServerImpl.cppm` | the castle reset cannot miss a field; parts can be tested alone | high: `CastleScope` swaps state by scope; NetId counters pass between zones | done |
 | P4 | GPU: the next items of [perf.md](perf.md) "Ranked list" (L1 distance budgets, then H1 half-resolution lighting); lighting is 50-67 % of the GPU sum | renderer, shaders | lighting -2 ms (L1) and about 4 ms (H1) on the UHD 620 (perf.md, e) | look changes: the owner reviews screenshots | per perf.md |
 
 Small removals that go with R1 / R2: `SessionGame::SessionOver()` and `SessionGame::m_Scale` (unused; removed in R1), and the
 retired `--token` once no document names it.
+
+## R8: the parts of the server's state
+
+`Server::Impl` holds its state in five parts, each a plain struct held by value. The member functions stay on
+`Server::Impl` and reach a field through its part (`fight.round`, `castleEvent.run.state`). No function, order, counter,
+wire byte or log line changes.
+
+| Part | Impl member | Type and file | Fields |
+|---|---|---|---|
+| Peer table | `peerTable` | `detail::PeerTable`, `internal/ServerImpl.cppm` | `peers`, the slot index `slotPeer` and `joinedSlots` (3) |
+| Event log | `eventLog` | `detail::EventLog`, `internal/ServerImpl.cppm` | `backlog`, `backlogFirst`, `lastOpSeq`, `backlogBytes`, `modified`, `recentChanged` (6) |
+| Zone set | `zoneSet` | `detail::ZoneSet`, `internal/ServerImpl.cppm` | the zones and `retiring`, the zone id, NetId and magic zone id counters, `zoneConfig`, `generator`, the edit store and its bytes and flag, the spawn zone and its target, `zoneStats`, `refusedGroups`, the leash's plan flag and ticks (16) |
+| Fight state | `fight` | `parts::FightState`, `ServerParts.cppm` | `fighters`, `round`, `teamSpawnCount`, `crowns`, `towerOps`, `rosterChanged`, `felled`, `sessionOver`, `endNow`, `loggedPhase` (10) |
+| Castle event | `castleEvent` | `parts::CastleEvent`, `ServerParts.cppm` | `plan`, `run` (`parts::CastleEventRun`: the event state, tickets, the dead and spawn choices by slot, the view and the view sent, the hold side, escaped, winner side, sides kept, members, marks sent: 12), `joins`, `compass` and its 3 timings, `opCaster`, `world` (`parts::CastleWorld`), `scope` (10; 21 fields of `Server::Impl` before) |
+
+Rules of the layout:
+
+- The zone set is the first of the parts in `Server::Impl` (after the settings, the transport and the region): every
+  other part is destroyed before the zones and their simulations, as before (`retiring` still waits for every free
+  before `zones` goes).
+- `Server::Impl::zone`, the current zone, stays on `Server::Impl`: `ZoneScope` and `CastleScope` move it, and
+  `SwitchZone` hands the NetId and magic zone id counters between the current zone and the zone set, as before.
+- `CastleScope` swaps only `tmpl` and sets `castleEvent.scope`; no field moved into or out of what it swaps.
+- `parts::CastleEventRun` is what one run of the event sets and the reset in place sets back:
+  `FinishCastleReset` calls `CastleEvent::ResetRun` (the run to its default, new compass marks on the kept plan). A new
+  field of the run is reset with the others. The joins (side ids), the plan, the compass's plan and the world part
+  outlive a run. The round and its logged phase are the fight part's, reset beside it.
+- The fight part and the castle part need no peer, zone or transport: they are exported (`vortex.net:server_parts`,
+  namespace `net::parts`) so a test makes one alone (`ServerParts.*`). The other three hold internal types (`Peer`,
+  `Zone`, `LoggedEvent`) and stay in the internal partition.
+- Left on `Server::Impl`: the settings, transport, region, template, credits, stats, casts, magic, parties, goblins,
+  village, holds, lights and the per-tick counters.
 
 ## Order
 
