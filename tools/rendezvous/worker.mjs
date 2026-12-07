@@ -1,7 +1,7 @@
 // docs/design/rendezvous.md "Worker API and D1 schema": the rendezvous Worker. It swaps the candidate strings of a
 // home server (its room) and a joining client; game traffic never passes here. Deployed by the owner with wrangler
 // (a copy of wrangler.example.toml), served locally by local.mjs over node:sqlite, tested by test.mjs. The exact replies:
-// docs/llm/nat-r1.md card 1 "Wire of the Worker". Replies are text lines; requests are JSON.
+// docs/history/llm/nat-r1.md card 1 "Wire of the Worker". Replies are text lines; requests are JSON.
 
 const ROOM_RE = /^[0-9a-f]{32}$/, HEX16_RE = /^[0-9a-f]{16}$/;
 const ABSENT_AFTER = 120, JOIN_LIFE = 60, JOINS_PER_MINUTE = 4, JOINS_KEPT = 16, MAX_BODY = 2048;

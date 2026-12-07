@@ -83,7 +83,7 @@ add_test(NAME CpuCheck.RefusesAMissingFeature
          COMMAND ${CMAKE_COMMAND} "-DPROGRAMS=${_vortex_cpu_check_programs}" -P "${CMAKE_CURRENT_SOURCE_DIR}/CpuCheckRefuses.cmake")
 set_tests_properties(CpuCheck.RefusesAMissingFeature PROPERTIES TIMEOUT 60)
 
-# rendezvous.md "Tests": the Worker over node:sqlite (decision 16 of docs/llm/nat-r1.md).
+# rendezvous.md "Tests": the Worker over node:sqlite (decision 16 of docs/history/llm/nat-r1.md).
 find_program(VORTEX_NODE node)
 if(VORTEX_NODE)
     add_test(NAME Tools.RendezvousWorker COMMAND "${VORTEX_NODE}" --test "${CMAKE_CURRENT_SOURCE_DIR}/../tools/rendezvous/test.mjs")

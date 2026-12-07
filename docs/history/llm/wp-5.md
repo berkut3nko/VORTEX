@@ -1,3 +1,5 @@
+> Moved verbatim from `docs/llm/wp-5.md` at engine `1824d31` on 2026-12-07 (cleanup tour D3): its stage is built. Its links are relative to `docs/llm/`.
+
 # [wp-5] Visible play boundary and the moving window on small regions: task pack
 
 [[../README|docs index]] · [[README|LLM guide]] · [[../design/networking|networking]]
