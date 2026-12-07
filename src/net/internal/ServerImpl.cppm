@@ -13,6 +13,7 @@ module;
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <future>
 #include <limits>
 #include <map>
 #include <memory>
@@ -399,6 +400,9 @@ namespace vortex::net {
         sim::RegionDesc region;
         /// [world-2b] The sim zones (one unless the session sets zone_window) and the current one.
         std::vector<std::unique_ptr<Zone>> zones;
+        /// Ended zones' simulations, freed on their own threads (design/cleanup.md P0: freeing a zone's world took 40-620 ms
+        /// of the tick). Declared after `zones`: the futures wait for every free before the zones and the Impl go.
+        std::vector<std::future<void>> retiring;
         Zone* zone = nullptr;
         uint32_t nextZoneId = 1;
         sim::SimulationConfig zoneConfig;                     // every sim zone's, its window side apart

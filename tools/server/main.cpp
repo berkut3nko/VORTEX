@@ -1319,6 +1319,9 @@ int RunServer(int argc, char** argv, uint32_t run) {
             pass();
             castleDrillStep();
             if (server.Failed()) break;          // the session has ended (logged); report and exit 1
+            // [wp-7] With end_session the round's end ends the session: Tick does nothing more, so the tick
+            // count never reaches --ticks (a run of --fight without --until-round-end waited for ever).
+            if (server.SessionOver() && settings.session.fight.endSession) break;
         }
     }
     // --rendezvous: delete the room (2 s at most), then the HTTPS threads.
@@ -1482,6 +1485,15 @@ int RunServer(int argc, char** argv, uint32_t run) {
               st.TickPercentile(0.99) * 1000.0, st.maxTickSeconds * 1000.0, st.ticksOverBudget, st.helloTicks, st.maxHelloTickSeconds * 1000.0,
               st.maxHelloTickCooks, st.firstWindowTicks, st.maxFirstWindowTickSeconds * 1000.0, st.leaveTicks, st.maxLeaveTickSeconds * 1000.0,
               st.spawnColliders, st.spawnColliderSeconds * 1000.0);
+    {
+        // design/cleanup.md P0: where the tick time goes, over every tick and over the ticks above 16.7 ms.
+        std::string phases;
+        for (size_t i = 0; i < net::ServerStats::kTickPhases; ++i) {
+            phases += std::format("{}{} {:.1f} / {:.1f} / {:.2f}", i == 0 ? "" : ", ", net::ServerStats::kTickPhaseNames[i],
+                                  st.phaseSeconds[i] * 1000.0, st.phaseSlowSeconds[i] * 1000.0, st.phaseMaxSeconds[i] * 1000.0);
+        }
+        Log::Info("Ticks: phases in ms (all ticks / the {} ticks over 16.7 ms / the largest one): {}", st.ticksOverBudget, phases);
+    }
     {
         // Stage 8: the histograms that replace the design's estimates (networking.md "Stage 8 measurements").
         const auto pct = [](const auto& h, double f) { return net::ServerStats::HistogramPercentile(h, f); };

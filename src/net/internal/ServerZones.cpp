@@ -8,6 +8,8 @@ module;
 #include <array>
 #include <bitset>
 #include <chrono>
+#include <future>
+#include <system_error>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -470,6 +472,14 @@ namespace vortex::net {
         z.simulation->Scene().Registry().on_destroy<scene::NetId>().disconnect<&Zone::OnNetIdDestroyed>(z);
         ++zoneStats.ended;
         Log::Info("World: zone {} ended at tick {} ({} queued cast(s) dropped)", z.id, Tick(), z.queue.size());
+        // Nothing reaches its simulation any more (its NetId observer is disconnected, no zone or peer names it): it is
+        // freed on a thread of its own, off the tick (design/cleanup.md P0).
+        std::erase_if(retiring, [](const std::future<void>& f) { return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready; });
+        try {
+            retiring.push_back(std::async(std::launch::async, [simulation = std::move(z.simulation)]() mutable { simulation.reset(); }));
+        } catch (const std::system_error&) {
+            z.simulation.reset();   // no thread to spare: freed here, as before
+        }
         zones.erase(it);
     }
 

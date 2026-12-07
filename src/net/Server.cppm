@@ -199,6 +199,13 @@ export namespace vortex::net {
             }
             return maxTickSeconds;
         }
+        /// The phases of a Tick in their order (design/cleanup.md P0; logged only): wall clock summed over every
+        /// timed tick, summed over the ticks that took longer than 1/60 s, and the largest single reading.
+        static constexpr size_t kTickPhases = 12;
+        static constexpr std::array<const char*, kTickPhases> kTickPhaseNames = {
+            "receive", "zones", "streaming", "players", "casts", "fight", "holds", "physics", "bodies", "flush", "snapshots", "hashes"};
+        std::array<double, kTickPhases> phaseSeconds{}, phaseSlowSeconds{}, phaseMaxSeconds{};
+        uint32_t slowTicksLogged = 0;     ///< `Ticks: slow tick ...` lines written (at most 20 a run).
         uint32_t templateOps = 0;         ///< Operations 1..k of the template.
         uint32_t castsQueued = 0, castsRun = 0, castsRejected = 0, castsOverdue = 0;
         /// Ticks a cast waited in the queue: [0..6] and 7 or more.

@@ -680,14 +680,24 @@ namespace vortex::net {
         // [wp-7] A session whose round ended with end_session is over: nobody joins it again, nothing runs.
         if (s.sessionOver && s.settings.session.fight.endSession) return s.ReceiveFailed();
         const auto start = std::chrono::steady_clock::now();
+        // Wall clock per phase of this tick (ServerStats::kTickPhaseNames; design/cleanup.md P0). Logged only.
+        std::array<double, ServerStats::kTickPhases> phase{};
+        auto mark = start;
+        const auto lap = [&](size_t i) {
+            const auto now = std::chrono::steady_clock::now();
+            phase[i] += std::chrono::duration<double>(now - mark).count();
+            mark = now;
+        };
         s.tickEvents = 0;
         s.tickFlushCooks = 0;
         s.Receive();
+        lap(0);
         if (s.Zoned() && !s.failed) s.StepZones();   // [world-2b] the grouping, the moves, the ends
         // [world-2b] Every sim zone in turn, on one clock (a session without zone_window has one).
         std::vector<Zone*> order;
         for (const std::unique_ptr<Zone>& z : s.zones) order.push_back(z.get());
         if (s.MovingWindow() && s.Tick() % 600 == 0) Log::Info("{}", s.WorldLine());
+        lap(1);
         for (Zone* z : order) {
             Impl::ZoneScope scope(s, *z);
             if (s.Zoned()) {
@@ -697,17 +707,21 @@ namespace vortex::net {
                 if (s.MovingWindow()) z->simulation->UpdateStreaming(s.WindowFocus(), focus);   // [world-2a]
                 else z->simulation->UpdateStreaming(focus);
             }
+            lap(2);
             // Fight order per tick (fight.md "Rules"; ServerImpl.cppm): StepPlayers, the casts, StepFight, snapshots.
             s.StepPlayers();
+            lap(3);
             if (z == order.front()) s.RefillCredits();
             s.RunCasts();
             s.RunScheduledSpells();
+            lap(4);
         }
         {
             Impl::ZoneScope scope(s, s.SpawnZone());
             s.StepFight();
         }
         s.StepGoblins();   // [chr-3] after the fight: they see this tick's players (in the sim zone that holds the dungeon)
+        lap(5);
         const uint32_t tick = s.Tick();
         s.steppedTick = tick;
         for (Zone* z : order) {
@@ -720,13 +734,17 @@ namespace vortex::net {
                 s.stats.mechanismCrushed += moved.crushed;
                 s.EmitMechanismChanges(moved.changes);
             }
+            lap(6);
             z->simulation->StepPhysics();
+            lap(7);
             z->simulation->UpdateLifetimes(z->simulation->FixedTimeStep());
             // What fell out of the world is despawned; what came to rest is announced (stage 6).
             s.DrainDespawns();
             if (!s.failed) s.TrackBodies(tick);
+            lap(8);
         }
         s.Flush();
+        lap(9);
         if (tick % 2 == 0 && !s.failed) s.SendSnapshots(tick);
         if (s.endNow) {
             // [wp-7] One round per session (fight.md "Decision"): the last RoundUpdate went with this Flush; every
@@ -736,6 +754,7 @@ namespace vortex::net {
             for (const auto& [id, p] : s.peers) ids.push_back(id);
             for (const PeerId id : ids) s.DropPeer(id);
         }
+        lap(10);
         // World::Stats walks every cell (about 0.3 ms for a 250 m region): twice a second is enough,
         // an edit that found no slot is caught at once by CheckOp.
         if (tick % 30 == 0) s.CheckStore();
@@ -744,7 +763,23 @@ namespace vortex::net {
             s.RefreshHashes(32);
         }
         s.SwitchZone(&s.SpawnZone());   // what the public calls see between ticks
-        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        lap(11);
+        const double seconds = std::chrono::duration<double>(mark - start).count();
+        const bool slow = seconds > 1.0 / 60.0;
+        for (size_t i = 0; i < ServerStats::kTickPhases; ++i) {
+            s.stats.phaseSeconds[i] += phase[i];
+            if (slow) s.stats.phaseSlowSeconds[i] += phase[i];
+            s.stats.phaseMaxSeconds[i] = std::max(s.stats.phaseMaxSeconds[i], phase[i]);
+        }
+        if (slow && s.stats.slowTicksLogged < 20) {
+            ++s.stats.slowTicksLogged;
+            std::string parts;
+            for (size_t i = 0; i < ServerStats::kTickPhases; ++i) {
+                if (phase[i] < 0.0001) continue;
+                parts += std::format("{}{} {:.2f}", parts.empty() ? "" : ", ", ServerStats::kTickPhaseNames[i], phase[i] * 1000.0);
+            }
+            Log::Info("Ticks: slow tick {} took {:.2f} ms ({} zone(s)): {} ms", s.Tick() - 1, seconds * 1000.0, order.size(), parts);
+        }
         s.stats.tickSeconds += seconds;
         s.stats.maxTickSeconds = std::max(s.stats.maxTickSeconds, seconds);
         ++s.stats.ticksTimed;

@@ -51,11 +51,17 @@ Measured on 2026-12-07 with the `main` build (`Build:` line game `564e9a0`, engi
   0.75 ms, but **p99 under 16 ms, 846.5 ms at most and 266 ticks over 16.7 ms** of 29 749 (wall clock; the 3
   in-process bots share the cores and stream their own worlds, so part of it is the test rig). Zone moves themselves
   log 1.3-4.0 ms; the server's checks 10.12 ms at most per peer and tick. The spikes have no per-phase line yet: item
-  P0 finds them.
+  P0 finds them. P0.1 (2026-12-07, the phase split): streaming is 79 % of all tick time (32 of 41 s), and most ticks
+  over 16.7 ms are 17-25 ms streaming ticks. The worst ticks (300-850 ms) were zone ends: freeing the zone's world
+  took 40-620 ms. Inside streaming the slow parts were heap allocations (a 37 KB collider snapshot took 2-9 ms), and
+  slow parts also showed in flush and physics: the in-process bots, each zone's own job pool and the Windows heap
+  together. A pool of snapshots changed nothing measurable and was dropped. One job pool for all zones did not
+  either.
 - 10 fighting bots (`duel.session --clients 10 --fight --ticks 3000`, 5 % loss): the round ended (team 1 won 5-4,
   9 kills) and all 10 clients left at tick 1693, but the server then printed nothing more for 15 minutes at 3.2 GB
   and was stopped by hand: no `Ticks:` line. A hang or a very slow end of run with 10 clients (G22 with 4 clients
-  ends normally). P3 starts by finding it.
+  ends normally). Cause (P0.1): without `--until-round-end` the session ends itself at the round's end, `Tick` then
+  does nothing, and the scripted loop waited for a `--ticks` count that never came. Fixed in `vortex_server`.
 - The UHD 620 dungeon of 2026-12-01 (ROADMAP "Performance and measured values"): lighting 13.05 of 21.68 ms GPU sum
   (60 %).
 
@@ -77,6 +83,8 @@ D = documents.
 | # | Item | Files | Gain | Risk | h |
 |---|---|---|---|---|---|
 | P0 | World-server tick spikes: a per-phase split of slow ticks (zones, streaming, mirror, checks, sends) in the `Ticks:` output, G27's command run with the bots out of process (or `vortex_bot`) to remove the rig's share, then the fix the split points at | `engine/src/net/internal/Server*.cpp`, `engine/tools/server/main.cpp` | p99 under 16 ms and ticks over budget toward 0 (m after) | low (a new log line; no judged line changes) | 3 + fix |
+| P0.1 | Done 2026-12-07: the phase split (`Ticks: slow tick ...`, `Ticks: phases ...`), an ended zone's simulation freed on its own thread, the `vortex_server` loop after a session's end | as P0 | G27's command: worst tick 648-846 ms -> 137 ms, worst zones phase 640 -> 21 ms; p99 and ticks over 16.7 ms unchanged (m, this PC, one run each) | low | done |
+| P0.2 | Streaming spikes: G27's command with the bots out of process (`vortex_bot`) and on Linux (the live server's system) before any fix; then a cap or one shared job pool if they hold there | `engine/src/sim`, `engine/src/physics/internal/Terrain.cpp` | p99 under 16 ms (m after) | medium | 3 |
 | D1 | ROADMAP "Now" (about 610 lines of stage reports) to `history/roadmap/`, one line per open item; built items leave "Later" | `engine/docs/ROADMAP.md`, `history/roadmap/` | ROADMAP 987 -> about 350 lines | low (doc-check) | 2 |
 | D2 | CLAUDE.md section 5 to one or two lines per contract with its tests and a pointer; the gate table's "Must" text shortened with a pointer to docs/verify.md; old file snapshot to `docs/history/claude-md/` | `CLAUDE.md`, `docs/verify.md` | 525 -> about 250 lines, 58 -> about 25 KB read at every session start | medium: every test name cited stays in a checked document (`TEST_DOCS`) | 3 |
 | R1 | Game: shared helpers for the copies in `main.cpp` and `Session.cpp` (camera rig, input to `sim::PlayerInput`, pause menu, spell input and spell panel, use prompt, HUD frame, land bake, flag table) | `src/` new `GameCamera`, `GameInput`, `GameHud`, `PauseController`, `UsePrompt`, `WorldSetup` | about 300 duplicated lines gone; session and offline features stay in step | low: no judged log line moves | 4 |
@@ -113,4 +121,4 @@ About 50 agent-hours in all without P4. Each step records its measured gain (or 
 |---|---|
 | D1, D2, D3 | planned |
 | R1-R8 | planned |
-| P0-P4 | planned (P0 and P3 first) |
+| P0-P4 | P0.1 done (2026-12-07); P0.2, P1-P4 planned |
