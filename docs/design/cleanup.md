@@ -120,5 +120,5 @@ About 50 agent-hours in all without P4. Each step records its measured gain (or 
 | Step | State |
 |---|---|
 | D1, D2, D3 | D1 and D2 done (2026-12-07); D3 planned |
-| R1-R8 | R1-R4 done (2026-12-07); R5-R8 planned |
-| P0-P4 | P0.1 and P3 done (2026-12-07); P1 deferred by P3; P0.2, P2, P4 planned |
+| R1-R8 | R1-R5 done (2026-12-07); R6-R8 planned |
+| P0-P4 | P0.1, P2 and P3 done (2026-12-07); P1 deferred by P3; P0.2, P4 planned |
