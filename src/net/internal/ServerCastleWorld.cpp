@@ -46,24 +46,24 @@ import :server_impl;
 namespace vortex::net {
     using namespace detail;
 
-    Server::Impl::CastleScope::CastleScope(Impl& impl) : s(impl), was(impl.castleScope) {
+    Server::Impl::CastleScope::CastleScope(Impl& impl) : s(impl), was(impl.castleEvent.scope) {
         if (Zone* z = s.EventZone()) zone.emplace(s, *z);
         if (!was) {
-            s.castleScope = true;
-            std::swap(s.tmpl, s.castleWorld->tmpl);
+            s.castleEvent.scope = true;
+            std::swap(s.tmpl, s.castleEvent.world->tmpl);
         }
     }
 
     Server::Impl::CastleScope::~CastleScope() {
         if (!was) {
-            std::swap(s.tmpl, s.castleWorld->tmpl);
-            s.castleScope = false;
+            std::swap(s.tmpl, s.castleEvent.world->tmpl);
+            s.castleEvent.scope = false;
         }
     }
 
     double Server::Impl::DomeDistance(const glm::vec3& feet) const {
-        if (!castlePlan) return std::numeric_limits<double>::max();
-        const glm::dvec2 d = glm::dvec2(feet.x, feet.z) - glm::dvec2(castlePlan->domeCentre);
+        if (!castleEvent.plan) return std::numeric_limits<double>::max();
+        const glm::dvec2 d = glm::dvec2(feet.x, feet.z) - glm::dvec2(castleEvent.plan->domeCentre);
         return std::sqrt(d.x * d.x + d.y * d.y);
     }
 
@@ -89,17 +89,17 @@ namespace vortex::net {
         voxel::MaterialLibrary scratch;
         const voxel::FortPlan plan =
             voxel::PlanFort(*region.land, sim::RegionLandSettings(region, *region.land, voxel::RegisterDefaultWorldMaterials(scratch)));
-        castlePlan = sim::MakeCastleEventPlan(plan);
-        compass.emplace(sim::MakeSiegeCompassPlan(plan));
+        castleEvent.plan = sim::MakeCastleEventPlan(plan);
+        castleEvent.compass.emplace(sim::MakeSiegeCompassPlan(plan));
         // Team spawns are only the fallback of Respawn (the event's points come first): the first two attacker points.
-        for (size_t t = 0; t < 2 && t < castlePlan->attackers.size(); ++t)
-            cw.rules.teamSpawns[t] = glm::vec2(castlePlan->attackers[t].x, castlePlan->attackers[t].z);
-        castleWorld = std::move(cw);
+        for (size_t t = 0; t < 2 && t < castleEvent.plan->attackers.size(); ++t)
+            cw.rules.teamSpawns[t] = glm::vec2(castleEvent.plan->attackers[t].x, castleEvent.plan->attackers[t].z);
+        castleEvent.world = std::move(cw);
         Log::Info("Castle: the event on the world server: dome {:.0f} m round ({:.1f}, {:.1f}), the event zone {} x {} chunks loads within "
                   "{:.0f} m; {} mechanisms, {} props, {} lights; Live {} s, the reset {} s after the end",
-                  castlePlan->domeRadius, castlePlan->domeCentre.x, castlePlan->domeCentre.y, kEventZoneChunks, kEventZoneChunks,
-                  kEventLoadMetres, castleWorld->tmpl.mechanisms.size(), castleWorld->tmpl.objects.size(), castleWorld->tmpl.lights.size(),
-                  castleWorld->rules.roundTicks / 60, settings.castleResetTicks / 60);
+                  castleEvent.plan->domeRadius, castleEvent.plan->domeCentre.x, castleEvent.plan->domeCentre.y, kEventZoneChunks, kEventZoneChunks,
+                  kEventLoadMetres, castleEvent.world->tmpl.mechanisms.size(), castleEvent.world->tmpl.objects.size(), castleEvent.world->tmpl.lights.size(),
+                  castleEvent.world->rules.roundTicks / 60, settings.castleResetTicks / 60);
     }
 
     namespace {
@@ -122,11 +122,11 @@ namespace vortex::net {
     }
 
     void Server::Impl::StepCastleWorld() {
-        if (!castleWorld || !castlePlan) return;
-        CastleWorld& cw = *castleWorld;
+        if (!castleEvent.world || !castleEvent.plan) return;
+        CastleWorld& cw = *castleEvent.world;
         const uint32_t t = Tick();
         bool near = false;
-        for (const auto& [id, p] : peers)
+        for (const auto& [id, p] : peerTable.peers)
             if (p.joined && p.player && DomeDistance(p.player->state.position) <= kEventLoadMetres) near = true;
         if (near) cw.lastNearTick = t;
         Zone* ez = EventZone();
@@ -136,32 +136,32 @@ namespace vortex::net {
         }
         if (!cw.built) {
             glm::ivec3 lo, hi;
-            CastleBox(ez->simulation->World(), *castlePlan, lo, hi);
+            CastleBox(ez->simulation->World(), *castleEvent.plan, lo, hi);
             if (t % 10 == 0 && BoxLoaded(ez->simulation->World(), lo, hi)) BuildCastleBodies();
             return;
         }
         // The zone ends only in Open, with nobody in it or on the way to it, 60 s after the last player left 300 m.
-        if (cw.resetTick != 0 || castleState.phase != sim::CastlePhase::Open || round.phase != sim::RoundPhase::Warmup) return;
+        if (cw.resetTick != 0 || castleEvent.run.state.phase != sim::CastlePhase::Open || fight.round.phase != sim::RoundPhase::Warmup) return;
         if (t - cw.lastNearTick < kEventEndTicks) return;
-        for (const auto& [id, p] : peers)
+        for (const auto& [id, p] : peerTable.peers)
             if (p.player && (p.zoneId == cw.zoneId || p.targetZone == cw.zoneId)) return;
         if (!ez->castContext.schedule.empty()) return;   // conjured matter waiting to expire keeps it (open-world.md)
         const uint32_t id = cw.zoneId;
         EndZone(id);
         cw.zoneId = 0;
         cw.built = false;
-        castleState = sim::CastleEventState{};
+        castleEvent.run.state = sim::CastleEventState{};
         ++cw.stats.ends;
         Log::Info("Castle: the event zone {} ended at tick {}: nobody within {:.0f} m for {} s", id, t, kEventLoadMetres, kEventEndTicks / 60);
     }
 
     void Server::Impl::MakeEventZone() {
-        CastleWorld& cw = *castleWorld;
+        CastleWorld& cw = *castleEvent.world;
         uint64_t estimate = 0, used = 0;
         if (!ZoneBudgetAllows(kEventZoneChunks, estimate, used)) {
             if (!cw.refusedLogged)
                 Log::Warn("Castle: zone budget: no event zone yet: {} slots in use and about {} more would pass 95 % of {}", used, estimate,
-                          zoneConfig.chunkCapacity);
+                          zoneSet.zoneConfig.chunkCapacity);
             cw.refusedLogged = true;
             return;
         }
@@ -169,30 +169,30 @@ namespace vortex::net {
         if (z == nullptr) return;
         // A fixed window round the dome's centre (ZoneFocus keeps it there).
         z->focus = sim::RegionWindowFocus(region);
-        z->focus.x = castlePlan->domeCentre.x;
-        z->focus.z = castlePlan->domeCentre.y;
+        z->focus.x = castleEvent.plan->domeCentre.x;
+        z->focus.z = castleEvent.plan->domeCentre.y;
         z->simulation->UpdateStreaming(z->focus, {});
         glm::ivec3 lo, hi;
-        CastleBox(z->simulation->World(), *castlePlan, lo, hi);
+        CastleBox(z->simulation->World(), *castleEvent.plan, lo, hi);
         z->simulation->World().RequestLoad(lo, hi);
         cw.zoneId = z->id;
         cw.madeTick = Tick();
         cw.built = false;
         ++cw.stats.loads;
-        ++zoneStats.made;
+        ++zoneSet.zoneStats.made;
         Log::Info("Castle: the event zone {} made at tick {}: {} x {} chunks round ({:.0f}, {:.0f}), about {} slots", z->id, Tick(), kEventZoneChunks,
-                  kEventZoneChunks, castlePlan->domeCentre.x, castlePlan->domeCentre.y, estimate);
+                  kEventZoneChunks, castleEvent.plan->domeCentre.x, castleEvent.plan->domeCentre.y, estimate);
     }
 
     void Server::Impl::BuildCastleBodies() {
-        CastleWorld& cw = *castleWorld;
+        CastleWorld& cw = *castleEvent.world;
         Zone* ez = EventZone();
         if (ez == nullptr) return;
         const auto start = std::chrono::steady_clock::now();
         ZoneScope scope(*this, *ez);
         sim::Simulation& sim = *zone->simulation;
-        const sim::RegionTemplate& castle = castleScope ? tmpl : cw.tmpl;   // a CastleScope holds it in `tmpl`
-        tickFlushCooks += sim.Terrain().FlushBox(sim::PlayerReach(glm::vec3(castlePlan->hall.min), settings.player));
+        const sim::RegionTemplate& castle = castleEvent.scope ? tmpl : cw.tmpl;   // a CastleScope holds it in `tmpl`
+        tickFlushCooks += sim.Terrain().FlushBox(sim::PlayerReach(glm::vec3(castleEvent.plan->hall.min), settings.player));
         uint32_t props = 0;
         for (const scene::Entity entity : sim::CreateTemplateObjects(sim, castle))
             if (entity != scene::kNoEntity) {
@@ -234,18 +234,18 @@ namespace vortex::net {
     }
 
     void Server::Impl::CastleMoved(Peer& p, uint32_t from, uint32_t to) {
-        if (!castleWorld || castleWorld->zoneId == 0) return;
-        CastleWorld& cw = *castleWorld;
-        sim::FighterState& f = fighters[p.slot];
+        if (!castleEvent.world || castleEvent.world->zoneId == 0) return;
+        CastleWorld& cw = *castleEvent.world;
+        sim::FighterState& f = fight.fighters[p.slot];
         const glm::vec3 feet = p.player->state.position;
         if (to == cw.zoneId) {
             // A member: an attacker side unless its side defends (castle-siege.md "Roles": a side keeps its role for the event).
-            const auto side = castleState.slotSide.find(p.slot);
-            f.team = side != castleState.slotSide.end() && castleState.defenders != 0 && side->second == castleState.defenders ? sim::kSiegeDefenders
+            const auto side = castleEvent.run.state.slotSide.find(p.slot);
+            f.team = side != castleEvent.run.state.slotSide.end() && castleEvent.run.state.defenders != 0 && side->second == castleEvent.run.state.defenders ? sim::kSiegeDefenders
                                                                                                                             : sim::kSiegeAttackers;
             ++cw.stats.enters;
             Log::Info("Castle: slot {} enters the event zone at tick {}, {:.1f} m from the centre (team {}, phase {})", p.slot, Tick(),
-                      DomeDistance(feet), f.team, sim::ToString(round.phase));
+                      DomeDistance(feet), f.team, sim::ToString(fight.round.phase));
             CastleScope scope(*this);
             Send(p.id, Channel::Events, Encode(MakeRoundUpdate()));
             SendRoster();
@@ -260,29 +260,29 @@ namespace vortex::net {
     }
 
     int Server::Impl::CastleDamageOf(const sim::DamageEvent& event) const {
-        if (!castleWorld || castleWorld->zoneId == 0 || event.target == 0) return 0;
+        if (!castleEvent.world || castleEvent.world->zoneId == 0 || event.target == 0) return 0;
         if (event.cause == static_cast<uint8_t>(sim::DamageCause::Goblin)) return 0;
         const Peer* victim = PeerOfSlot(event.target);
         if (victim == nullptr || !InEventZone(*victim)) return 0;
         // A member in the band takes none, and a player outside the dome deals none (castle-siege.md "The event in the open world as built").
-        if (round.phase != sim::RoundPhase::Live || !sim::InDome(*castlePlan, victim->player->state.position)) return 2;
+        if (fight.round.phase != sim::RoundPhase::Live || !sim::InDome(*castleEvent.plan, victim->player->state.position)) return 2;
         if (event.source != 0 && event.source != event.target) {
             const Peer* source = PeerOfSlot(event.source);
-            if (source == nullptr || !InEventZone(*source) || !sim::InDome(*castlePlan, source->player->state.position)) return 2;
+            if (source == nullptr || !InEventZone(*source) || !sim::InDome(*castleEvent.plan, source->player->state.position)) return 2;
         }
         return 1;
     }
 
     bool Server::Impl::CastleCaster(uint8_t player) const {
-        if (!castleWorld || castleScope || castleWorld->zoneId == 0 || player == 0) return false;
+        if (!castleEvent.world || castleEvent.scope || castleEvent.world->zoneId == 0 || player == 0) return false;
         const Peer* p = PeerOfSlot(player);
-        return p != nullptr && InEventZone(*p) && sim::InDome(*castlePlan, p->player->state.position);
+        return p != nullptr && InEventZone(*p) && sim::InDome(*castleEvent.plan, p->player->state.position);
     }
 
     bool Server::Impl::CastleEnvironment(uint8_t slot) const {
-        if (!castleWorld || castleWorld->zoneId == 0 || round.phase != sim::RoundPhase::Live) return false;
+        if (!castleEvent.world || castleEvent.world->zoneId == 0 || fight.round.phase != sim::RoundPhase::Live) return false;
         const Peer* p = PlayerPeer(slot);
-        return p != nullptr && InEventZone(*p) && sim::InDome(*castlePlan, p->player->state.position);
+        return p != nullptr && InEventZone(*p) && sim::InDome(*castleEvent.plan, p->player->state.position);
     }
 
     glm::dvec3 Server::Impl::SpellAimPoint(const sim::ActionRequest& request) const {
@@ -293,36 +293,36 @@ namespace vortex::net {
     }
 
     bool Server::Impl::DomeGuardRefuses(uint8_t player, const glm::dvec3& point, double reach) {
-        if (!castleWorld || !castlePlan || player == 0) return false;
+        if (!castleEvent.world || !castleEvent.plan || player == 0) return false;
         const Peer* p = PeerOfSlot(player);
         if (p == nullptr) return false;
         // A member in the dome shapes the castle under the event's rules; everyone else is outside. While the reset runs
         // nobody does: a chunk not made again yet must not be edited.
-        if (!castleWorld->reset.running && InEventZone(*p) && sim::InDome(*castlePlan, p->player->state.position)) return false;
-        const glm::dvec2 d = glm::dvec2(point.x, point.z) - glm::dvec2(castlePlan->domeCentre);
-        const double limit = static_cast<double>(castlePlan->domeRadius) + reach;
+        if (!castleEvent.world->reset.running && InEventZone(*p) && sim::InDome(*castleEvent.plan, p->player->state.position)) return false;
+        const glm::dvec2 d = glm::dvec2(point.x, point.z) - glm::dvec2(castleEvent.plan->domeCentre);
+        const double limit = static_cast<double>(castleEvent.plan->domeRadius) + reach;
         if (d.x * d.x + d.y * d.y > limit * limit) return false;
-        if (++castleWorld->stats.guardRefused <= 8)
+        if (++castleEvent.world->stats.guardRefused <= 8)
             Log::Info("Castle: the dome guard refuses a cast of slot {} at tick {}: its aim ({:.1f}, {:.1f}) is {:.1f} m from the centre", player - 1,
                       Tick(), point.x, point.z, std::sqrt(d.x * d.x + d.y * d.y));
         return true;
     }
 
     void Server::Impl::StepCastleWorldFight() {
-        if (!castleWorld || !castleWorld->built) return;
-        CastleWorld& cw = *castleWorld;
+        if (!castleEvent.world || !castleEvent.world->built) return;
+        CastleWorld& cw = *castleEvent.world;
         const uint32_t t = Tick();
         CastleScope scope(*this);
         if (cw.resetTick == 0) {
             StepCastle();
-            if (sessionOver) {
+            if (fight.sessionOver) {
                 // The Ended phase ran out: no session ends here; the castle resets in place after the warning (the HUD reads
                 // the Ended phase and its end tick).
-                sessionOver = false;
-                endNow = false;
+                fight.sessionOver = false;
+                fight.endNow = false;
                 cw.resetTick = t + std::max<uint32_t>(settings.castleResetTicks, 1);
-                round.phaseEndTick = cw.resetTick;
-                castleView.resetTick = cw.resetTick;   // the HUD shows the reset line while it is not 0
+                fight.round.phaseEndTick = cw.resetTick;
+                castleEvent.run.view.resetTick = cw.resetTick;   // the HUD shows the reset line while it is not 0
                 Log::Info("Castle: the event ended at tick {}; Hollowkeep resets at tick {} ({} s)", t, cw.resetTick, settings.castleResetTicks / 60);
                 SendRound();
             }
@@ -332,7 +332,7 @@ namespace vortex::net {
             // a respawn now would follow the old castle state; StepCastle stands them up once the castle is open.
             if (!cw.reset.running)
                 for (const auto& [id, p] : PlayersBySlot()) {
-                    const sim::FighterState& f = fighters[p->slot];
+                    const sim::FighterState& f = fight.fighters[p->slot];
                     if (f.spawned && f.dead && t >= f.respawnTick) Respawn(p->slot);
                 }
             if (t >= cw.resetTick) ResetCastle(kCastleResetChunksPerTick);
@@ -344,7 +344,7 @@ namespace vortex::net {
         // A respawn teleport (a new life: the client takes the state, never a correction).
         Player& pl = *p.player;
         if (pl.held != scene::kNoEntity) ReleaseGone(p);
-        sim::FighterState& f = fighters[p.slot];
+        sim::FighterState& f = fight.fighters[p.slot];
         sim::StartLife(f, Rules(), Tick());
         StartNewLife(pl, feet, Tick());
     }
@@ -352,14 +352,14 @@ namespace vortex::net {
     std::vector<glm::ivec3> Server::Impl::DomeEditedChunks() const {
         const double chunkMetres = static_cast<double>(voxel::kChunkSize) * static_cast<double>(zone->simulation->World().VoxelSize());
         std::vector<glm::ivec3> chunks;
-        for (const auto& [c, seq] : modified)
-            if (ChunkMeetsDome(c, chunkMetres, *castlePlan)) chunks.push_back(c);
+        for (const auto& [c, seq] : eventLog.modified)
+            if (ChunkMeetsDome(c, chunkMetres, *castleEvent.plan)) chunks.push_back(c);
         std::sort(chunks.begin(), chunks.end(), [](const glm::ivec3& a, const glm::ivec3& b) { return std::tie(a.y, a.z, a.x) < std::tie(b.y, b.z, b.x); });
         return chunks;
     }
 
     bool Server::Impl::ResetCastle(uint32_t chunkBudget) {
-        CastleWorld& cw = *castleWorld;
+        CastleWorld& cw = *castleEvent.world;
         if (EventZone() == nullptr) return false;
         // Inside a CastleScope (StepCastleWorldFight, ResetCastleNow): the current zone is the event zone.
         const auto start = std::chrono::steady_clock::now();
@@ -408,7 +408,7 @@ namespace vortex::net {
     }
 
     void Server::Impl::BeginCastleReset() {
-        CastleWorld::Reset& r = castleWorld->reset;
+        CastleWorld::Reset& r = castleEvent.world->reset;
         r = CastleWorld::Reset{};
         r.running = true;
         r.tick = Tick();
@@ -416,10 +416,10 @@ namespace vortex::net {
         // 1. Players still inside the castle's box go to the nearest attacker point.
         for (const auto& [id, p] : PlayersBySlot()) {
             Player& pl = *p->player;
-            if (!castlePlan->curtain.Holds(pl.state.position)) continue;
+            if (!castleEvent.plan->curtain.Holds(pl.state.position)) continue;
             std::optional<glm::dvec3> best;
             double bestD = std::numeric_limits<double>::max();
-            for (const glm::vec3& a : castlePlan->attackers) {
+            for (const glm::vec3& a : castleEvent.plan->attackers) {
                 const std::optional<glm::dvec3> ground = GroundFeet(ew, a.x, a.z);
                 if (!ground) continue;
                 const double d = glm::length(glm::dvec2(a.x - pl.state.position.x, a.z - pl.state.position.z));
@@ -432,7 +432,7 @@ namespace vortex::net {
             ResetNewLife(*p, *best);
             ++r.moved;
             Log::Info("Castle: slot {} moved out of the castle to ({:.1f}, {:.1f}, {:.1f}) for the reset, life {}", p->slot, best->x, best->y, best->z,
-                      fighters[p->slot].lifeSeq);
+                      fight.fighters[p->slot].lifeSeq);
         }
         // 2. The event zone's bodies go (every hold first), with the usual despawns to its members.
         for (const auto& [id, p] : PlayersBySlot())
@@ -448,7 +448,7 @@ namespace vortex::net {
     }
 
     uint32_t Server::Impl::ResetCastleChunks(uint32_t chunkBudget) {
-        CastleWorld::Reset& r = castleWorld->reset;
+        CastleWorld::Reset& r = castleEvent.world->reset;
         // 3. The dome's edited chunks: out of the edit store and the modified map, made again by the generator (the castle is
         // stamped by it) in every sim zone that holds them, and sent as ChunkData to every client whose window holds them.
         // Each one whole within this tick: no zone copy and no hash check sees half a reset.
@@ -459,11 +459,11 @@ namespace vortex::net {
         for (; r.next < end; ++r.next) {
             const glm::ivec3 c = r.chunks[r.next];
             *scratch = voxel::Chunk{};
-            const voxel::ChunkContent content = generator->Generate(c, *scratch);
+            const voxel::ChunkContent content = zoneSet.generator->Generate(c, *scratch);
             const std::vector<uint8_t> bytes = voxel::EncodeChunk(content.kind, content.uniformId, scratch.get());
-            modified.erase(c);
-            if (editStore) editStore->Erase(c);
-            for (const std::unique_ptr<Zone>& z : zones) {
+            eventLog.modified.erase(c);
+            if (zoneSet.editStore) zoneSet.editStore->Erase(c);
+            for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
                 voxel::World& w = z->simulation->World();
                 const glm::ivec3 local = c - w.WindowMinChunk();
                 if (glm::any(glm::lessThan(local, glm::ivec3(0))) || glm::any(glm::greaterThanEqual(local, w.WindowSize()))) continue;
@@ -471,7 +471,7 @@ namespace vortex::net {
                 w.ForgetEdits(c);   // pristine again: never saved back into the edit store
                 if (!z->hashCache.empty()) z->hashStale.insert(c);
             }
-            for (auto& [id, p] : peers) {
+            for (auto& [id, p] : peerTable.peers) {
                 if (!p.joined || !p.hasWindow || !p.window.Contains(c)) continue;
                 QueueChunk(p, c);
                 p.resetHold.insert(c);
@@ -480,7 +480,7 @@ namespace vortex::net {
             }
         }
         const std::span<const glm::ivec3> batch = std::span<const glm::ivec3>(r.chunks).subspan(first, end - first);
-        std::erase_if(recentChanged, [&](const std::pair<uint32_t, glm::ivec3>& rc) { return std::find(batch.begin(), batch.end(), rc.second) != batch.end(); });
+        std::erase_if(eventLog.recentChanged, [&](const std::pair<uint32_t, glm::ivec3>& rc) { return std::find(batch.begin(), batch.end(), rc.second) != batch.end(); });
         // 3b. A member whose body the made-again terrain now holds (a crater filled again) stands on its top: a new life
         // there, the first free place at most 50 m up.
         if (!batch.empty() && ew.Materials() != nullptr) {
@@ -512,29 +512,15 @@ namespace vortex::net {
     }
 
     void Server::Impl::FinishCastleReset() {
-        CastleWorld& cw = *castleWorld;
+        CastleWorld& cw = *castleEvent.world;
         // 4. The template's mechanisms and props again; the event back to Open.
         cw.resetTick = 0;
-        round = sim::Round{};
-        loggedPhase = sim::RoundPhase::Warmup;
-        castleState = sim::CastleEventState{};
-        castleTickets.clear();
-        castleWasDead = {};
-        castleSpawnChoice = {};
-        castleHoldSide = 0;
-        castleEscaped = 0;
-        castleWinnerSide = 0;
-        castleSidesKept = 0;
-        castleMembers.clear();
-        castleMarkTo = {};
-        castleView = sim::CastleEventView{};   // resetTick 0: the HUD drops the reset line
-        castleViewSent = sim::CastleEventView{};
-        // New marks; the plan never changes (planning the fort again took 9 ms of the one-tick reset).
-        if (compass) {
-            sim::SiegeCompassPlan plan = compass->Plan();
-            compass.emplace(std::move(plan));
-        }
-        for (const auto& [id, p] : PlayersBySlot()) fighters[p->slot].team = sim::kSiegeAttackers;
+        fight.round = sim::Round{};
+        fight.loggedPhase = sim::RoundPhase::Warmup;
+        // The event's run back to its defaults (the view's resetTick 0: the HUD drops the reset line) and new marks for the
+        // compass: one reset of the part, so no field of the run is missed (design/cleanup.md R8).
+        castleEvent.ResetRun();
+        for (const auto& [id, p] : PlayersBySlot()) fight.fighters[p->slot].team = sim::kSiegeAttackers;
         // BuildCastleBodies makes the mechanisms and props in the event zone (the lights stay: they never changed).
         BuildCastleBodies();
     }
@@ -549,38 +535,38 @@ namespace vortex::net {
     }
 
     std::string Server::Impl::CastleWorldLine() const {
-        if (!castleWorld) return {};
-        const CastleWorld& cw = *castleWorld;
+        if (!castleEvent.world) return {};
+        const CastleWorld& cw = *castleEvent.world;
         uint32_t members = 0;
-        for (const auto& [id, p] : peers) members += p.player && InEventZone(p) ? 1u : 0u;
+        for (const auto& [id, p] : peerTable.peers) members += p.player && InEventZone(p) ? 1u : 0u;
         const Zone* ez = EventZone();
         return std::format("Castle: world: event zone {} ({}), {} member(s), phase {}, loads {}, ends {}, enters {}, leaves {}, guard refused {}, "
                            "resets {} (last: {} chunks, {} bodies, {} moved out, {:.1f} KiB to {} client(s), {:.1f} ms over {} ticks, at most {} chunks and {:.1f} ms a tick){}, store {} slots",
-                           cw.zoneId, cw.built ? "built" : ez ? "loading" : "none", members, sim::ToString(round.phase), cw.stats.loads, cw.stats.ends,
+                           cw.zoneId, cw.built ? "built" : ez ? "loading" : "none", members, sim::ToString(fight.round.phase), cw.stats.loads, cw.stats.ends,
                            cw.stats.enters, cw.stats.leaves, cw.stats.guardRefused, cw.stats.resets, cw.stats.lastResetChunks,
                            cw.stats.lastResetBodies, cw.stats.lastResetMoved, static_cast<double>(cw.stats.lastResetBytes) / 1024.0,
                            cw.stats.lastResetClients, cw.stats.lastResetMs, cw.stats.lastResetTicks, cw.stats.lastResetMaxChunks,
                            cw.stats.lastResetMaxTickMs, cw.reset.running ? ", resetting" : "", ez ? ez->simulation->Chunks().UsedCount() : 0u);
     }
 
-    uint32_t Server::EventZoneId() const { return m_Impl->castleWorld ? m_Impl->castleWorld->zoneId : 0u; }
-    uint32_t Server::CastleResets() const { return m_Impl->castleWorld ? m_Impl->castleWorld->stats.resets : 0u; }
+    uint32_t Server::EventZoneId() const { return m_Impl->castleEvent.world ? m_Impl->castleEvent.world->zoneId : 0u; }
+    uint32_t Server::CastleResets() const { return m_Impl->castleEvent.world ? m_Impl->castleEvent.world->stats.resets : 0u; }
     std::string Server::CastleWorldLine() const { return m_Impl->CastleWorldLine(); }
     bool Server::ResetCastleNow() {
         Impl& s = *m_Impl;
-        if (!s.castleWorld || !s.castleWorld->built) return false;
+        if (!s.castleEvent.world || !s.castleEvent.world->built) return false;
         Impl::CastleScope scope(s);
-        if (s.castleWorld->resetTick == 0) s.castleWorld->resetTick = s.Tick();
+        if (s.castleEvent.world->resetTick == 0) s.castleEvent.world->resetTick = s.Tick();
         while (s.EventZone() != nullptr && !s.ResetCastle(std::numeric_limits<uint32_t>::max())) {}   // at once: every chunk, then the opening
         return true;
     }
     bool Server::StartCastleReset() {
         Impl& s = *m_Impl;
-        if (!s.castleWorld || !s.castleWorld->built || s.castleWorld->reset.running) return false;
+        if (!s.castleEvent.world || !s.castleEvent.world->built || s.castleEvent.world->reset.running) return false;
         Impl::CastleScope scope(s);
-        s.castleWorld->resetTick = s.Tick();   // StepCastleWorldFight continues it from the next tick
+        s.castleEvent.world->resetTick = s.Tick();   // StepCastleWorldFight continues it from the next tick
         s.ResetCastle(kCastleResetChunksPerTick);
         return true;
     }
-    bool Server::CastleResetRunning() const { return m_Impl->castleWorld && m_Impl->castleWorld->reset.running; }
+    bool Server::CastleResetRunning() const { return m_Impl->castleEvent.world && m_Impl->castleEvent.world->reset.running; }
 }

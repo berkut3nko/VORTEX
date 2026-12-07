@@ -103,14 +103,14 @@ namespace vortex::net {
         }
         sim::SpellCast cast;
         cast.player = static_cast<uint8_t>(p.slot + 1);
-        cast.team = fighters[p.slot].team;
+        cast.team = fight.fighters[p.slot].team;
         cast.spell = input.spell;
         cast.inputTick = input.tick;
         if (const sim::SpellRefusal why = sim::CheckCapture(zone->castContext, spellTable, cast, input.tick); why != sim::SpellRefusal::None)
             return reject(RejectionOf(why));
         sim::TakeCapture(zone->castContext, spellTable, cast, input.tick);
         // A spell ends the spawn protection where a charge would have (sim::SpendCharge).
-        if (Fighting() && round.phase != sim::RoundPhase::Warmup) fighters[p.slot].protectedUntil = 0;
+        if (Fighting() && fight.round.phase != sim::RoundPhase::Warmup) fight.fighters[p.slot].protectedUntil = 0;
         QueuedCast q;
         if (const auto g = pl.gestures.find(input.tick); g != pl.gestures.end()) {
             q.hasGesture = true;
@@ -150,7 +150,7 @@ namespace vortex::net {
     std::vector<sim::SpellTarget> Server::Impl::SpellTargets() {
         std::vector<sim::SpellTarget> targets;
         ForEachPlayerBySlot([&](const Peer& p) {
-            const sim::FighterState& f = fighters[p.slot];
+            const sim::FighterState& f = fight.fighters[p.slot];
             if (f.spawned && !f.dead) targets.push_back({static_cast<uint8_t>(p.slot + 1), f.team, p.player->state.position, SpellParty(p.slot)});
         });
         return targets;
@@ -208,13 +208,13 @@ namespace vortex::net {
                 p->player->gestures.erase(g);
             }
         }
-        if (editStoreFull) {
+        if (zoneSet.editStoreFull) {
             // [world-2b2] The edit store is over its cap: no new edits (open-world.md "The edit store").
             ++stats.spellsRefused;
             MarkRejected(q, CastRejection::Outside);
             return;
         }
-        if (castleWorld && DomeGuardRefuses(q.player, SpellAimPoint(q.request), kSpellGuardMetres)) {
+        if (castleEvent.world && DomeGuardRefuses(q.player, SpellAimPoint(q.request), kSpellGuardMetres)) {
             // [castle-8] The dome guard: a spell from outside the dome that may reach it (castle-siege.md "Entry").
             ++stats.spellsRefused;
             MarkRejected(q, CastRejection::Outside);

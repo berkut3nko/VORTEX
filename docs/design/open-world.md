@@ -137,7 +137,7 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 
 - A **zone box** is a player's client window (its `WindowUpdate`, else 48 x 48 chunks) around the feet, full height.
 - A **sim zone** is one `sim::Simulation` (its own `voxel::World` window, physics, scene, `sim::CastContext` and cast
-  queue) in `Server::Impl::zones`. Its window follows the middle of its members (the leash keeps every member's zone box
+  queue) in `Server::Impl::zoneSet.zones`. Its window follows the middle of its members (the leash keeps every member's zone box
   plus the 3-chunk flood margin inside it). A sim zone has one of two sizes: **lone** (`zone_window`, 72 chunks on the world
   map: a 48-chunk zone box, the leash inset and members up to 12 chunks apart) or **wide** (`server_window`, 96 chunks:
   members up to 38 chunks apart). (Settled at [world-2b2]: with a 64-chunk lone window two players who walk together

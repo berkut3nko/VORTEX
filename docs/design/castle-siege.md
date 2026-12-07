@@ -971,7 +971,7 @@ The first unopposed runs (one bot per route, 300 s each; fix: what is to change)
   `--screenshot F` takes `F-castle-<phase>.png` 90 frames into each phase.
 - **Entry points for `[castle-8]`:** `sim::StepCastleEvent`, `sim::MakeCastleEventView`, `sim::MakeCastleHudText`,
   `sim::CastleCastHeld`; on the server `Server::Impl::StepCastle` (one tick of the event on the current zone),
-  `Server::Impl::CastleHeld`, `Server::Impl::CastleDamageCounts`, `Server::Impl::CastleSpawn`, and `castleView.resetTick`
+  `Server::Impl::CastleHeld`, `Server::Impl::CastleDamageCounts`, `Server::Impl::CastleSpawn`, and `castleEvent.run.view.resetTick`
   for the reset line.
 - `CastleEvent.*`, `CastleEventNet.TheClaimTicketsSpawnChoiceAndResultReachTheClients`,
   `CastleEventWire.TheClaimTicketsSidesAndSpawnChoiceRoundTrip`.
