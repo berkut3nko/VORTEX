@@ -69,6 +69,7 @@ layout(set = 0, binding = 0, std140) uniform FrameUniforms {
     vec4 motionSpheres[16];      // where objects moved in the last 8 frames (render space): xyz centre, w radius (m); lighting.frag "Motion"
     ivec4 motionPairs[8];        // (light, sphere) pairs whose shadow can change: pair i in [i >> 2][i & 3] = light | sphere << 8
     ivec4 motionCounts;          // x spheres, y pairs, z the lighting history count kept where they touch, w 0
+    vec4 lodParams;              // distance budgets (lighting.frag): x far period distance (m; 0 off), y D for AO / emissive / light shadows (m; 0 off), z fade start (fraction of D), w 0
 } u_Frame;
 
 const int VX_MOTION_SPHERES = 16;

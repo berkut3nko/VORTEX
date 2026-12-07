@@ -59,8 +59,12 @@ export namespace vortex::graphics {
         glm::vec4 motionSpheres[16]{};   ///< MotionVolumes in render space: xyz centre, w radius (m)
         glm::ivec4 motionPairs[8]{};     ///< PairMotionWithLights: pair i in [i / 4][i % 4], light | sphere << 8
         glm::ivec4 motionCounts{0};      ///< x spheres, y pairs, z the history kept where they touch (frames), w 0
+        /// Distance budgets of the lighting pass (lod.md "Distance budgets"): x the distance beyond which a settled pixel
+        /// traces every 4th frame (m; 0 = off), y D: AO, emissive and point-light shadow rays fade out from z * D and stop
+        /// at D (m; 0 = off), z the fade start (fraction of D), w 0.
+        glm::vec4 lodParams{0.0f};
     };
-    static_assert(sizeof(FrameUniforms) == 3 * 64 + 30 * 16 + 16 * 16 + 8 * 16 + 16);
+    static_assert(sizeof(FrameUniforms) == 3 * 64 + 30 * 16 + 16 * 16 + 8 * 16 + 16 + 16);
 
     /// @brief Feature bits of FrameUniforms::settings.x (VX_FEATURE_* in common.glsl).
     enum FeatureFlags : int {
@@ -156,6 +160,28 @@ export namespace vortex::graphics {
     void SelectShadowedLights(std::span<const PointLight> lights, const glm::dvec3& origin, const glm::dvec3& camera,
                               const math::Frustum& frustum, uint32_t maxLights, std::vector<uint32_t>& out,
                               std::vector<float>& scratch);
+
+    /// @name Distance budgets of the instance lists (lod.md "Distance budgets", perf.md L1)
+    /// @details `pixelAngle` is the angle of one render pixel (radians: 2 tan(fovY / 2) / render height); a box's size is
+    /// half its diagonal, its distance that of its centre from `camera` (all in one space, metres). Not finite: kept.
+    /// @{
+    inline constexpr float kCasterNearDistance = 15.0f;   ///< metres: every instance this near casts shadows
+    inline constexpr float kCasterPixels = 3.0f;          ///< farther, an instance casts while it is this many pixels wide
+    inline constexpr float kSubPixelPixels = 0.5f;        ///< an instance under this many pixels wide is not drawn
+
+    /// @brief Whether the box is in the shadow BVH: within kCasterNearDistance, or at least kCasterPixels wide.
+    bool CastsShadow(const math::AABB& box, const glm::vec3& camera, float pixelAngle);
+    /// @brief Whether the box is narrower than kSubPixelPixels on screen (left out of the draw list).
+    bool IsSubPixel(const math::AABB& box, const glm::vec3& camera, float pixelAngle);
+    /**
+     * @brief The order that puts the shadow casters first: `order` gets every index of `bounds` once, the casters
+     * (CastsShadow) first, each part in input order; returns the caster count. The renderer builds the BVH over that
+     * prefix only, so a leaf index stays an instance index. With `budget` false (or no pixel size) every instance casts
+     * and the order is the input order. Deterministic; no allocation once `order` has grown.
+     */
+    uint32_t OrderShadowCastersFirst(std::span<const math::AABB> bounds, const glm::vec3& camera, float pixelAngle, bool budget,
+                                     std::vector<uint32_t>& order);
+    /// @}
 
     /// @brief A sphere (world metres) where something moved in the last frames (lighting.frag "Motion").
     struct MotionSphere {

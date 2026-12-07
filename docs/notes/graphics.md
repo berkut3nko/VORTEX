@@ -171,6 +171,9 @@ Spaces, units, ranges
   `TextureBinding` array.
 - Checkerboard is 8x8 tiles, keyed on `counts.w` parity (`lighting.frag`). A skipped pixel copies the reprojected
   history and does not raise its count. It needs count >= 6 first. Do not go per-pixel (CLAUDE.md lessons).
+- Beyond `lodParams.x` (30 m) a settled pixel traces every 4th frame in 16x16 blocks; an 8x8 pattern of period 4
+  saved nothing on the Intel test GPU (lod.md "Distance budgets"). Measure a new pattern with G21's cameras before
+  keeping it. AO, emissive light and point-light shadows end at `lodParams.y` (D, 50 m).
 - The lighting alpha channel has two meanings: sun specular amount, or plain sun visibility for liquids
   (`lighting.frag`), read back in `composite.frag`. The spatial filter blends alpha across a water / shore edge only
   if depth and normal match; do not relax those weights without looking at shores.

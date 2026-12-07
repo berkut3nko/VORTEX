@@ -470,7 +470,7 @@ TEST(LayoutContract, FrameUniformsMatchTheGlslBlock) {
         const BlockLayout& block = *blockPtr;
         SCOPED_TRACE(file);
 
-        EXPECT_EQ(block.members.size(), 36u);
+        EXPECT_EQ(block.members.size(), 37u);
         EXPECT_EQ(block.arrayStride, 0u);
 #define VX_EXPECT_FRAME_MEMBER(member) ExpectMember(block, #member, offsetof(FrameUniforms, member))
         VX_EXPECT_FRAME_MEMBER(viewProj);
@@ -509,6 +509,7 @@ TEST(LayoutContract, FrameUniformsMatchTheGlslBlock) {
         VX_EXPECT_FRAME_MEMBER(motionSpheres);
         VX_EXPECT_FRAME_MEMBER(motionPairs);
         VX_EXPECT_FRAME_MEMBER(motionCounts);
+        VX_EXPECT_FRAME_MEMBER(lodParams);
 #undef VX_EXPECT_FRAME_MEMBER
 
         // The members are declared in the same order as in C++ and the block is as large as the struct.
@@ -516,8 +517,8 @@ TEST(LayoutContract, FrameUniformsMatchTheGlslBlock) {
             EXPECT_LT(block.members[i - 1].offset, block.members[i].offset) << block.members[i].name;
         }
         if (!block.members.empty()) {
-            EXPECT_EQ(block.members.back().name, "motionCounts");
-            EXPECT_EQ(block.members.back().offset + sizeof(glm::ivec4), sizeof(FrameUniforms));
+            EXPECT_EQ(block.members.back().name, "lodParams");
+            EXPECT_EQ(block.members.back().offset + sizeof(glm::vec4), sizeof(FrameUniforms));
         }
     }
     EXPECT_GT(checked, 0) << "no shader declares u_Frame";

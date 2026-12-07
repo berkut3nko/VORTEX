@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | Stages 1-3 built in `[wp-4]` (2026-11-23; M0, P1, G1, G2, measured below; the windowed P1 result is the owner's check 18); stages 4-7 designed. |
+| Status | Stages 1-3 built in `[wp-4]` (2026-11-23; M0, P1, G1, G2, measured below; the windowed P1 result is the owner's check 18); stage 5 (L1) built 2026-12-07 (cleanup.md P4), measured on the Windows test PC only; stages 4, 6, 7 designed. |
 | Decided | - Us, in the project review of 2026-11-17 (section 6.2; the owner may veto), questions 1 and 3-5: `FIFO_RELAXED` preferred with a FIFO fallback; G3 only after a fight measurement; H1 after L1; target a stable 16.7 ms on the near view and under 20 ms far.<br>- Us, same review (section 4, WP4): block A = stages 1-3 here (M0, P1, G1 + G2) plus a HUD settings page (render scale preset 0.5 / 0.6 / 0.75, vsync, sensitivity, FOV); block B (L1, H1) later.<br>- Owner, 2026-11-12, at a windowed 0.125 m peak view (27 fps windowed): the 92 m view radius is "the sweet spot" on the UHD 620; frame rate comes before more distance there. |
-| Next | [perf-B] ([perf-L1] = lod.md stage 1 = view-distance [vd-4], [perf-H1]), in ROADMAP "Later". [perf-A] ([perf-M0], [perf-P1], [perf-G1], [perf-G2]: stages 1-3) was ROADMAP's [wp-4] "frame-rate block A + settings": built. |
+| Next | [perf-B]: the owner reviews [perf-L1]'s look and measures it on the UHD 620; then [perf-H1] (needs its design note), in ROADMAP "Later". [perf-A] ([perf-M0], [perf-P1], [perf-G1], [perf-G2]: stages 1-3) was ROADMAP's [wp-4] "frame-rate block A + settings": built. |
 | Open | Question 2 (render scale 0.5 as the integrated-GPU default): the owner's look call from a 0.5 / 0.6 screenshot pair; 0.6 stays the default until then. |
 | History | [before-rewrite-2026-11-18.md](../history/perf/before-rewrite-2026-11-18.md): the original header ("draft for the owner") and every section this rewrite changed |
 | Marks | **(m)** measured (quoted, with its source), **(e)** estimate; every saving is an estimate unless it cites a measurement, and each item names the measurement that confirms or kills it. Code `file:line` references were read at the working tree of 2026-11-12, committed as engine `0388a78` (shaders and `src/graphics` had no uncommitted changes then); they are not updated. Machine: i7-8650U, 4 cores / 8 threads, 15 W shared with the UHD 620 (max GPU clock 1150 MHz, `/sys/class/drm/card*/gt_max_freq_mhz`). |
@@ -116,7 +116,7 @@ after the earlier ones.
 | 4 | G2 One modulo per ray instead of six per grid step | GPU | new | gbuffer 0.2-0.8, lighting 0.1-0.4 | 0.35 d | ~2 | none (shared tests) |
 | 5 | T1a World workers at lower priority, caves throttled after the surface fills | CPU -> GPU | new (`--climb` lesson kept) | 0.5-2 GPU while streaming, 0 at rest; smaller recentre hitches | 0.3 d | ~4 (streaming) | none |
 | 6 | H1 Lighting at half resolution (a quarter of the pixels), upsampled in composite's depth-aware filter | GPU | planned (ROADMAP's list of known costs of 2026-11-12; upscaling and half-resolution lighting in ROADMAP "Later", rendering), no design | about 0.75 x remaining lighting - 0.3-0.6 upsample: 4-6 today, about 3.5 after G1, G2, L1 | 3-5 d | ~1 | softer shadow edges, halos on 1-voxel features |
-| 7 | L1 Distance budgets (period 4 beyond 30 m, AO fade / cut at D = 50 m, light shadows beyond D, caster prefix, sub-pixel culling) | GPU | **planned**: lod.md stage 1 = view-distance stage 4 | 1.5-2.5 far today (lod.md: 2-3 facing a hillside, 0.3 flat); about 1-2 after G1 | 2 d | ~0.75 | far lighting up to 4 frames late |
+| 7 | L1 Distance budgets (period 4 beyond 30 m, AO fade / cut at D = 50 m, light shadows beyond D, caster prefix, sub-pixel culling) | GPU | **built** 2026-12-07 (lod.md stage 1 = view-distance stage 4): far lighting 1.14 -> 0.55 ms, near 1.77 -> 1.71 on the Windows test PC (m); UHD 620 not measured | 1.5-2.5 far today (lod.md: 2-3 facing a hillside, 0.3 flat); about 1-2 after G1 | 2 d | ~0.75 | far lighting up to 4 frames late |
 | 8 | G3 AO ray any-hit with emissive on | GPU | new | idle 0-0.3 (few instances in the BVH); fight unmeasured, est. 0.3-1.5 with 50-250 bodies | 0.15 d | ~1 idle | slight, next to emitters |
 | 8b | T1b Jolt 1-2 threads on a session client | CPU | new; **after** shred.md stage 1e's rubble cap and a fight measurement | 0 idle; fight unknown | 0.2 d | - | none if the fight gate holds |
 | 9 | B1 One trace call site in lighting, BVH stack 32 -> 16 | GPU | new (part of the ROADMAP SIMD16 idea) | 0.3-1.5, very uncertain | 1 d | ~0.9 | none |
@@ -215,9 +215,10 @@ it is about 3.5 ms.
 History at half resolution (count R8 encoding, notes/graphics.md "Invariants"). Measured: lighting and composite medians far and
 near, far and probe screenshots, a moving-camera check.
 
-**L1 Distance budgets** (planned: lod.md "Distance budgets (lighting and instances)", stage 1 in lod.md "Stages";
-view-distance.md stage 4 gate: "lighting -2 ms facing a hillside, no change on a near view"). Unchanged here; the
-leaf-visit counter it asks for first (lod.md, shadow-BVH membership) goes into M0.
+**L1 Distance budgets** (built 2026-12-07: lod.md "Distance budgets (lighting and instances)", with the settings, the
+measurements and the look; view-distance.md stage 4 gate: "lighting -2 ms facing a hillside, no change on a near
+view", to be measured on the UHD 620 by the owner). The leaf-visit counter was not built; `--no-caster-budget`
+measures the caster prefix (0.01 ms on the far view). Far lighting now settles over about 96 frames, not 48.
 
 **B1 Lighting trace call site** (new). `lighting.frag` inlines `VxTraceScene` three times (:152 sun, :178 AO, :239
 point light); each copy carries `VxTraceWorld`, `VxTraceInstances` with `uint stack[32]` (`trace.glsl:46, 314`) and
@@ -276,7 +277,7 @@ that log and fx-budget's `--stress-fx 10` exist; U1 is sized from them.
 | 2 | P1 present path. **Built** (`[wp-4]` card 3): `PresentPreference` (FIFO_RELAXED default, `--present`, `--no-vsync`), 3 images, the acquire wait at colour output, `TransitionAcquiredImage`. Review fix: a semaphore wait holds back every command of its batch at its stage, so one batch still made the offscreen passes' colour writes wait; the frame is now two batches in one `vkQueueSubmit2` (uploads through TAA wait for nothing; present, HUD, ImGui and the screenshot copy wait for the image at colour output and signal `renderFinished`; the fence covers both). The acquire stays before recording (CPU side) | Owner: windowed fps with vsync on / relaxed / off recorded with the `Swapchain:` line; validation clean. Waiting for owner check 18 (headless cannot present) | 0.5 d |
 | 3 | G1 + G2. **Built** (`[wp-4]` cards 4-5) | Far median at least -1.5 ms in total, near unchanged within 5 %; far and near screenshots equal; `Trace.*`, `ViewDistance.*` green; both headless runs exit 0. Met (m): far gbuffer 12.18 -> 10.62 ms, lighting 6.63 -> 5.72, composite 1.00 -> 0.87 (-2.6 ms in total); near gbuffer 6.22 -> 5.96 (-4 %), lighting 8.86 -> 8.64 (-2.5 %); screenshots equal (4 of 921 600 far pixels differ, by at most 4 / 255; near none); the suites and validation runs green | 0.5-1 d |
 | 4 | S1 preset + T1a | Scale 0.5 offered as the integrated-GPU default (owner decides); `--fly` and `--climb` gates pass, GPU medians during the climb within +0.5 ms of a filled window | 0.5 d |
-| 5 | L1 = lod.md stage 1 (its debris threshold made presentation-only, shred.md Part 3) | lod.md's criteria (lighting -2 ms facing a hillside, no change near) | 2 d |
+| 5 | L1 = lod.md stage 1 (its debris threshold made presentation-only, shred.md Part 3). **Built** 2026-12-07 for lighting and instances (cleanup.md P4); the debris and particle part is not | lod.md's criteria (lighting -2 ms facing a hillside, no change near). On the Windows test PC (m): far lighting -0.59 ms (-52 %), near -0.06 ms; the UHD 620 measurement is the owner's | 2 d |
 | 6 | H1 half-resolution lighting | Far frame <= 16.7 ms GPU at scale 0.6; near lighting -3 ms; screenshots reviewed by the owner | 3-5 d |
 | 7 | B1, B2, U1, then C4 / C3 / C5 by measured need; G3 and T1b once a fight scene (`--stress-fx` / `--collapse`) exists | each: its own measurement above shows the saving; otherwise reverted | 1-2 weeks |
 
