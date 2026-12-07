@@ -93,18 +93,18 @@ Related:
 
 ## The concept, line by line
 
-| Owner's concept | Where it lands |
-|---|---|
-| Spell = Cast Type x Element | Form operator x element verbs; one pipeline (`sim::CastSpell`) and one table (`sim::SpellTable`) |
-| Liquid: downward and pooling; over edges, down walls, fills trenches and moats | **Flow**: a lobbed arc, a fall phase, then a lowest-first flood that never rises; its `Front` is the pool |
-| Flame: upward and rising; climbs faces; fills ceilings and archways | **Plume**: the exact mirror; rises, clings to faces, spreads highest-first under ceilings |
-| Solid: linear penetration, losing structural health per voxel | **Pierce**: a bore that pays every voxel it adds from an integer budget, sent as one `CarveCapsule` |
-| Torrent: lateral or radial, sweeping floors or wall faces | **Burst**: a sweep in the hit face's plane that follows the surface by up to a step height, as a disc or a strip across the aim |
-| Metal: create and reinforce; levelling raises HP | `knit_iron` (hardness 7.0, absorbs blasts), `slag`; levels later as table rows and reserved ids (question 15) |
-| Thermal: direct damage, DoT, ignition, heats metal | Server damage and Burning; `pitch` (a spread fire class); the Heat map (ignites timber, heats metal into `*_hot`, melts ice); the hazard scan |
-| Pressure: knockback, launch, objects, brittle bonus, no residue | Impulse and Lift zones; body impulses; `CarveCapsule` with no residue; the Shatter map on rimed and ice; `extraLoad` |
-| Frost: slow, freeze liquid into walkable ice, brittle 2x | Chill and Root zones; `ice`, `floe` (frozen water, an anchor); rimed ids at half hardness; `Slick` ground |
-| 16 named spells and their roles | "The sixteen spells", one entry each, with sizes, ops, bytes, work and counters |
+| Owner's concept                                                                | Where it lands                                                                                                                                |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Spell = Cast Type x Element                                                    | Form operator x element verbs; one pipeline (`sim::CastSpell`) and one table (`sim::SpellTable`)                                              |
+| Liquid: downward and pooling; over edges, down walls, fills trenches and moats | **Flow**: a lobbed arc, a fall phase, then a lowest-first flood that never rises; its `Front` is the pool                                     |
+| Flame: upward and rising; climbs faces; fills ceilings and archways            | **Plume**: the exact mirror; rises, clings to faces, spreads highest-first under ceilings                                                     |
+| Solid: linear penetration, losing structural health per voxel                  | **Pierce**: a bore that pays every voxel it adds from an integer budget, sent as one `CarveCapsule`                                           |
+| Torrent: lateral or radial, sweeping floors or wall faces                      | **Burst**: a sweep in the hit face's plane that follows the surface by up to a step height, as a disc or a strip across the aim               |
+| Metal: create and reinforce; levelling raises HP                               | `knit_iron` (hardness 7.0, absorbs blasts), `slag`; levels later as table rows and reserved ids (question 15)                                 |
+| Thermal: direct damage, DoT, ignition, heats metal                             | Server damage and Burning; `pitch` (a spread fire class); the Heat map (ignites timber, heats metal into `*_hot`, melts ice); the hazard scan |
+| Pressure: knockback, launch, objects, brittle bonus, no residue                | Impulse and Lift zones; body impulses; `CarveCapsule` with no residue; the Shatter map on rimed and ice; `extraLoad`                          |
+| Frost: slow, freeze liquid into walkable ice, brittle 2x                       | Chill and Root zones; `ice`, `floe` (frozen water, an anchor); rimed ids at half hardness; `Slick` ground                                     |
+| 16 named spells and their roles                                                | "The sixteen spells", one entry each, with sizes, ops, bytes, work and counters                                                               |
 
 Deviations, each settled below: the reach is instant with a presented sweep (question 1); casts are hitscan, so
 "deflects incoming projectiles" becomes a dispel that cuts enemy zones short and frees allies (question 7); voxels
@@ -197,19 +197,19 @@ is 0.4 spells/s per player; with the blast's 0.83/s, 10 players make about 12 ca
   casts at the release point, as a tap.
 - **What a gesture makes, per spell** (a tap casts every spell as before):
 
-| Spell | Gesture | Shape |
-|---|---|---|
-| Barricade Wave (Burst x Metal) | Line | A knit wall 1.5 m high and 0.5 m thick along the drawn polyline, on the ground under each point; 1.5-10 m |
-| Firestorm Sweep (Burst x Thermal) | Line | The fire front travels along the polyline (spell 8) |
-| Flash Freeze (Burst x Frost) | Line | The ice strip along the polyline (floe on water): a drawn ice bridge |
-| Punch (Burst x Pressure) | Line | As a tap; the shove points along the stroke's last segment |
-| Rising Spire (Plume x Metal) | Rise | From the start point S to the end point E: **stairs** when E is 1 m or more above S (knit steps 1 m wide, 0.375 m rise, 0.5 m run, along the horizontal S-E line); a **bridge** when E is within 1 m of S's height and 3 m or more away (a knit deck 1.5 m wide and 0.25 m thick, level at the lower end's height, each end on the ground or on a wall within 0.5 m); else the pillar at S. At most 10 m along the path |
-| Permafrost Climb (Plume x Frost) | Rise | Ice ledges from S up to E on the face, every 0.75 m (the stairs rule in ice) |
-| Wildfire (Plume x Thermal) | Rise | Pitch up the face from S to E |
-| Updraft (Plume x Pressure) | Rise | The Lift column at S; its height reaches E's height (3-8 m) |
-| Molten Pour, Pitchfall, Rune Trap (Flow) | Fall | Lobbed at E, the release point |
-| Meteor Leap (Flow x Pressure) | Fall | The leap lands at E |
-| Pierce spells, Dash | Tap | As before (the aim at the release) |
+| Spell                                    | Gesture | Shape                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Barricade Wave (Burst x Metal)           | Line    | A knit wall 1.5 m high and 0.5 m thick along the drawn polyline, on the ground under each point; 1.5-10 m                                                                                                                                                                                                                                                                                                               |
+| Firestorm Sweep (Burst x Thermal)        | Line    | The fire front travels along the polyline (spell 8)                                                                                                                                                                                                                                                                                                                                                                     |
+| Flash Freeze (Burst x Frost)             | Line    | The ice strip along the polyline (floe on water): a drawn ice bridge                                                                                                                                                                                                                                                                                                                                                    |
+| Punch (Burst x Pressure)                 | Line    | As a tap; the shove points along the stroke's last segment                                                                                                                                                                                                                                                                                                                                                              |
+| Rising Spire (Plume x Metal)             | Rise    | From the start point S to the end point E: **stairs** when E is 1 m or more above S (knit steps 1 m wide, 0.375 m rise, 0.5 m run, along the horizontal S-E line); a **bridge** when E is within 1 m of S's height and 3 m or more away (a knit deck 1.5 m wide and 0.25 m thick, level at the lower end's height, each end on the ground or on a wall within 0.5 m); else the pillar at S. At most 10 m along the path |
+| Permafrost Climb (Plume x Frost)         | Rise    | Ice ledges from S up to E on the face, every 0.75 m (the stairs rule in ice)                                                                                                                                                                                                                                                                                                                                            |
+| Wildfire (Plume x Thermal)               | Rise    | Pitch up the face from S to E                                                                                                                                                                                                                                                                                                                                                                                           |
+| Updraft (Plume x Pressure)               | Rise    | The Lift column at S; its height reaches E's height (3-8 m)                                                                                                                                                                                                                                                                                                                                                             |
+| Molten Pour, Pitchfall, Rune Trap (Flow) | Fall    | Lobbed at E, the release point                                                                                                                                                                                                                                                                                                                                                                                          |
+| Meteor Leap (Flow x Pressure)            | Fall    | The leap lands at E                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Pierce spells, Dash                      | Tap     | As before (the aim at the release)                                                                                                                                                                                                                                                                                                                                                                                      |
 
 - **On the wire** (`SpellGesture`, [mag-8]'s protocol bump): the client sends the kind, the forced form (or AUTO) and
   the points (int32 x 3 each, in q; the pitches are not sent) reliably, in the same tick as the Spell edge it belongs
