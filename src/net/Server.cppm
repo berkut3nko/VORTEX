@@ -546,6 +546,11 @@ export namespace vortex::net {
         /// @brief [castle-8] Admin and tests: the reset in place now (castle-siege.md "Time limits and the reset"). False
         /// without a built event zone.
         bool ResetCastleNow();
+        /// @brief [castle-8] Tests: start the reset in place at this tick as the end of a round does; the server's ticks
+        /// continue it (castle-siege.md "Time limits and the reset"). False without a built event zone or while one runs.
+        bool StartCastleReset();
+        /// @brief [castle-8] The reset in place runs (between its moves and the castle's opening).
+        bool CastleResetRunning() const;
         std::string CastleWorldLine() const;
         /// @brief WorldHash over a box of chunks (a window-sized client's sync box).
         voxel::WorldHashResult Hash(const SyncBox& box) const;

@@ -207,7 +207,7 @@ never been measured.
 
 ## State
 
-Tests: **1473** in ctest: 1465 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1474** in ctest: 1466 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
@@ -240,6 +240,7 @@ before `[wp-4]` (2026-11-23: G1 + G2 took 2.6 ms off the far view, 0.4 ms off th
 
 | Date | Measure | Value | Source |
 |---|---|---|---|
+| 2026-12-07 | The castle reset in place spread over ticks ([design/cleanup.md](design/cleanup.md) P1; the Windows PC, `world.session --land assets/world --clients 2 --client-window 48 --castle-drill --castle-reset-seconds 10`, in-process bots), before / after | one tick of 22.1 ms (the compass's fort plan 8.9, 29 chunks generated 7.8, the bodies 4.3 ms; P3: 16-21 ms) -> 30-31 chunks over 9 ticks, at most 4 a tick, 3.2-5.1 ms in the worst reset tick, 13.5-24.4 ms in all; the reset is no longer among the ticks over 16.7 ms; the run's worst tick 59.5 -> 42.8 / 71.5 ms (streaming both, P0.2) (m, one run before, two after) | [design/castle-siege.md](design/castle-siege.md) "Time limits and the reset" |
 | 2026-12-07 | Server ticks at 10 players and the castle event ([design/cleanup.md](design/cleanup.md) P3; the Windows PC, in-process bots) | `fight10.session` 10 bots fighting, 30 000 ticks: 0.67-0.68 ms on average, p99 under 4 ms, at most 13.6 ms, 0 over 16.7 ms; the players phase 44 % of the tick time, snapshots 1.5 %. The castle drill on `world.session`: 0.20-0.22 ms on average, p99 under 2.5 ms, at most 22.6-38.0 ms, 4-5 ticks over 16.7 ms (the event zone made, the one-tick reset 16-21 ms, streaming) (m, two runs each) | [design/cleanup.md](design/cleanup.md) P3 |
 | 2026-12-07 | World server ticks, G27's command (3 in-process bots walk 1.5 km apart; the Windows PC, not the laptop), before / after ending a zone off the tick ([design/cleanup.md](design/cleanup.md) P0.1) | worst tick 846.5, 703.8, 648.6 ms -> 137.0 ms; the zones phase at most 640-695 -> 21 ms; p99 under 13-16 ms both, 141-266 -> 171 ticks over 16.7 ms of about 30 000 (unchanged: streaming spikes, P0.2). Streaming is 79 % of the tick time (32 of 41 s) (m, one run each) | [design/cleanup.md](design/cleanup.md) "Measured" |
 | 2026-12-01 | Point lights in the lighting pass, before / after the frustum selection (`graphics::SelectShadowedLights`, cap 32; headless, 1280x720, one run each) | UHD 620: dungeon (`--frames 2400 --goblins`) lighting 14.72 -> 13.05 ms, GPU sum 23.32 -> 21.68, frames over 25 ms 180 -> 75, lights 52 -> p50 12; village start (`--frames 900`) lighting 8.22 -> 6.59 ms, GPU sum 19.05 -> 17.43. Windows PC (Intel Graphics, not the UHD 620): dungeon lighting 3.32 -> 3.07 ms, village 1.91 -> 1.72 ms. Dungeon screenshots equal by eye on both devices (m) | [design/perf.md](design/perf.md) "Point lights" |

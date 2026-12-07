@@ -345,6 +345,11 @@ namespace vortex::net {
         inline constexpr double kVillageOutMetres = 130.0;     ///< a member past this moves into its world zone
         inline constexpr double kVillageGateMetres = 105.0;    ///< gates farther than this from the ring's middle get no doors
         inline constexpr uint32_t kEventEndTicks = 3600;       ///< the zone ends this long after the last player left 300 m
+        /// The reset in place makes at most this many edited chunks of the dome again a tick (about 0.3 ms a chunk on the
+        /// Windows PC; castle-siege.md "Time limits and the reset").
+        inline constexpr uint32_t kCastleResetChunksPerTick = 4;
+        /// ... and looks this many times for chunks an operation edited while it ran before the castle opens.
+        inline constexpr uint32_t kCastleResetRescans = 3;
         /// A spell's operations may reach this far past its aim point (e): the dome guard's margin for spells.
         inline constexpr double kSpellGuardMetres = 8.0;
 
@@ -357,9 +362,23 @@ namespace vortex::net {
             bool refusedLogged = false;
             uint32_t madeTick = 0, lastNearTick = 0;
             uint32_t resetTick = 0;                    ///< the reset in place runs at this tick (0: none planned)
+            /// The reset in place while it runs (castle-siege.md "Time limits and the reset"): from the reset tick to the
+            /// castle's opening.
+            struct Reset {
+                bool running = false;
+                uint32_t tick = 0;                     ///< the reset tick (the moves and the despawns)
+                std::vector<glm::ivec3> chunks;        ///< the dome's edited chunks, made again in this order
+                size_t next = 0;                       ///< the first of `chunks` not made again yet
+                uint32_t moved = 0, despawned = 0, ticks = 0, maxChunks = 0, rescans = 0;
+                uint64_t bytes = 0;
+                std::set<uint8_t> clients;
+                double ms = 0.0, maxTickMs = 0.0;
+            } reset;
             struct Stats {
                 uint32_t loads = 0, ends = 0, enters = 0, leaves = 0, guardRefused = 0, resets = 0;
                 uint32_t lastResetChunks = 0, lastResetBodies = 0, lastResetMoved = 0, lastResetClients = 0;
+                uint32_t lastResetTicks = 0, lastResetMaxChunks = 0;
+                double lastResetMaxTickMs = 0.0;
                 uint64_t lastResetBytes = 0;
                 double lastLoadMs = 0.0, lastResetMs = 0.0;
                 uint32_t lastLoadTicks = 0;
@@ -977,7 +996,14 @@ namespace vortex::net {
         bool DomeGuardRefuses(uint8_t player, const glm::dvec3& point, double reach);
         /// A spell's aim: the first terrain its eye ray meets within castRange, else the ray's end.
         glm::dvec3 SpellAimPoint(const sim::ActionRequest& request) const;
-        void ResetCastle();
+        /// One tick of the reset in place: the moves and the despawns at its first, then at most `chunkBudget` edited
+        /// chunks made again a tick, then the bodies and the opening on the tick after the last one. True when it opened.
+        bool ResetCastle(uint32_t chunkBudget);
+        void BeginCastleReset();
+        uint32_t ResetCastleChunks(uint32_t chunkBudget);
+        void FinishCastleReset();
+        std::vector<glm::ivec3> DomeEditedChunks() const;
+        void ResetNewLife(Peer& p, const glm::dvec3& feet);
         void ReleaseResetHolds(PeerId id, Peer& p);
         std::string CastleWorldLine() const;
         void FightJoin(Peer& p);                             // log, RoundUpdate + Roster to the joiner, Roster to the others
