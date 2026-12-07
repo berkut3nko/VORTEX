@@ -214,10 +214,9 @@ namespace vortex::net {
 
     sim::HoldEnv Server::Impl::HoldEnvFor() {
         holdFeet.clear();
-        for (const auto& [id, p] : PlayersBySlot()) {
-            if (Fighting() && fighters[p->slot].dead) continue;
-            holdFeet.push_back(p->player->state.position);
-        }
+        ForEachPlayerBySlot([&](const Peer& p) {
+            if (!(Fighting() && fighters[p.slot].dead)) holdFeet.push_back(p.player->state.position);
+        });
         return sim::HoldEnv{settings.player, playArea, holdFeet};
     }
 
@@ -271,15 +270,14 @@ namespace vortex::net {
     }
 
     void Server::Impl::AutoReleased(uint8_t slot) {
-        for (auto& [id, p] : peers) {
-            if (!p.joined || !p.player || p.slot != slot) continue;
-            Player& pl = *p.player;
-            pl.held = scene::kNoEntity;
-            pl.holdChangeTick = Tick();
-            pl.anyHoldChange = true;
-            pl.autoReleaseTick = Tick();
-            pl.autoReleaseEcho = LeadOf(id, pl);
-        }
+        Peer* p = PlayerPeer(slot);
+        if (p == nullptr) return;
+        Player& pl = *p->player;
+        pl.held = scene::kNoEntity;
+        pl.holdChangeTick = Tick();
+        pl.anyHoldChange = true;
+        pl.autoReleaseTick = Tick();
+        pl.autoReleaseEcho = LeadOf(p->id, pl);
     }
 
     void Server::Impl::EmitHoldChanges(std::span<const sim::HoldChange> changes) {

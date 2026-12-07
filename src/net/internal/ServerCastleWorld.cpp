@@ -111,16 +111,6 @@ namespace vortex::net {
             hi = glm::ivec3(std::max(a.x, b.x) + 1, w.WindowMinChunk().y + w.WindowSize().y - 1, std::max(a.z, b.z) + 1);
         }
 
-        bool BoxLoaded(const voxel::World& w, const glm::ivec3& lo, const glm::ivec3& hi) {
-            for (int32_t x = lo.x; x <= hi.x; ++x)
-                for (int32_t z = lo.z; z <= hi.z; ++z)
-                    for (int32_t y = lo.y; y <= hi.y; ++y) {
-                        const voxel::CellState state = w.StateOf({x, y, z});
-                        if (state == voxel::CellState::Unloaded || state == voxel::CellState::Loading) return false;
-                    }
-            return true;
-        }
-
         /// A chunk column meets the dome's circle (x and z).
         bool ChunkMeetsDome(const glm::ivec3& c, double chunkMetres, const sim::CastleEventPlan& plan) {
             const double x0 = c.x * chunkMetres, z0 = c.z * chunkMetres;
@@ -175,19 +165,8 @@ namespace vortex::net {
             cw.refusedLogged = true;
             return;
         }
-        Zone* z = MakeZone(kEventZoneChunks);
-        if (z == nullptr) {
-            Fail("the event zone's physics could not be started");
-            return;
-        }
-        z->simulation->SetTick(Tick());
-        z->slotEstimate = estimate;
-        for (const sim::Zone& live : SpawnZone().simulation->Zones().All()) z->simulation->Zones().Insert(live);
-        {
-            ZoneScope scope(*this, *z);
-            InitCastContext();
-            zone->castContext.nextZoneId = magicZoneCounter;
-        }
+        Zone* z = NewZone(kEventZoneChunks, estimate, "the event zone's physics could not be started");
+        if (z == nullptr) return;
         // A fixed window round the dome's centre (ZoneFocus keeps it there).
         z->focus = sim::RegionWindowFocus(region);
         z->focus.x = castlePlan->domeCentre.x;
@@ -257,9 +236,6 @@ namespace vortex::net {
     void Server::Impl::CastleMoved(Peer& p, uint32_t from, uint32_t to) {
         if (!castleWorld || castleWorld->zoneId == 0) return;
         CastleWorld& cw = *castleWorld;
-        PeerId self = 0;
-        for (const auto& [id, q] : peers)
-            if (&q == &p) self = id;
         sim::FighterState& f = fighters[p.slot];
         const glm::vec3 feet = p.player->state.position;
         if (to == cw.zoneId) {
@@ -271,13 +247,13 @@ namespace vortex::net {
             Log::Info("Castle: slot {} enters the event zone at tick {}, {:.1f} m from the centre (team {}, phase {})", p.slot, Tick(),
                       DomeDistance(feet), f.team, sim::ToString(round.phase));
             CastleScope scope(*this);
-            Send(self, Channel::Events, Encode(MakeRoundUpdate()));
+            Send(p.id, Channel::Events, Encode(MakeRoundUpdate()));
             SendRoster();
         } else if (from == cw.zoneId) {
             f.team = sim::kNoTeam;
             ++cw.stats.leaves;
             Log::Info("Castle: slot {} leaves the event zone at tick {}, {:.1f} m from the centre", p.slot, Tick(), DomeDistance(feet));
-            Send(self, Channel::Events, Encode(RoundUpdate{}));   // the world's sandbox again
+            Send(p.id, Channel::Events, Encode(RoundUpdate{}));   // the world's sandbox again
             CastleScope scope(*this);
             SendRoster();
         }
@@ -286,17 +262,12 @@ namespace vortex::net {
     int Server::Impl::CastleDamageOf(const sim::DamageEvent& event) const {
         if (!castleWorld || castleWorld->zoneId == 0 || event.target == 0) return 0;
         if (event.cause == static_cast<uint8_t>(sim::DamageCause::Goblin)) return 0;
-        const auto peerOf = [this](uint8_t player) -> const Peer* {
-            for (const auto& [id, p] : peers)
-                if (p.joined && p.player && p.slot + 1u == player) return &p;
-            return nullptr;
-        };
-        const Peer* victim = peerOf(event.target);
+        const Peer* victim = PeerOfSlot(event.target);
         if (victim == nullptr || !InEventZone(*victim)) return 0;
         // A member in the band takes none, and a player outside the dome deals none (castle-siege.md "The event in the open world as built").
         if (round.phase != sim::RoundPhase::Live || !sim::InDome(*castlePlan, victim->player->state.position)) return 2;
         if (event.source != 0 && event.source != event.target) {
-            const Peer* source = peerOf(event.source);
+            const Peer* source = PeerOfSlot(event.source);
             if (source == nullptr || !InEventZone(*source) || !sim::InDome(*castlePlan, source->player->state.position)) return 2;
         }
         return 1;
@@ -304,16 +275,14 @@ namespace vortex::net {
 
     bool Server::Impl::CastleCaster(uint8_t player) const {
         if (!castleWorld || castleScope || castleWorld->zoneId == 0 || player == 0) return false;
-        for (const auto& [id, p] : peers)
-            if (p.joined && p.player && p.slot + 1u == player) return InEventZone(p) && sim::InDome(*castlePlan, p.player->state.position);
-        return false;
+        const Peer* p = PeerOfSlot(player);
+        return p != nullptr && InEventZone(*p) && sim::InDome(*castlePlan, p->player->state.position);
     }
 
     bool Server::Impl::CastleEnvironment(uint8_t slot) const {
         if (!castleWorld || castleWorld->zoneId == 0 || round.phase != sim::RoundPhase::Live) return false;
-        for (const auto& [id, p] : peers)
-            if (p.joined && p.player && p.slot == slot) return InEventZone(p) && sim::InDome(*castlePlan, p.player->state.position);
-        return false;
+        const Peer* p = PlayerPeer(slot);
+        return p != nullptr && InEventZone(*p) && sim::InDome(*castlePlan, p->player->state.position);
     }
 
     glm::dvec3 Server::Impl::SpellAimPoint(const sim::ActionRequest& request) const {
@@ -381,14 +350,7 @@ namespace vortex::net {
             if (pl.held != scene::kNoEntity) ReleaseGone(p);
             sim::FighterState& f = fighters[p.slot];
             sim::StartLife(f, Rules(), tick);
-            pl.state = sim::PlayerState{};
-            pl.state.position = glm::vec3(feet);
-            pl.state.lastButtons = sim::kPlayerButtonMask;
-            sim::StartFreshLife(pl.state);
-            pl.lateJump = false;
-            sim::RestorePlayer(zone->simulation->Physics(), pl.character, pl.state);
-            tickFlushCooks += zone->simulation->Terrain().FlushBox(sim::PlayerReach(pl.state.position, settings.player));
-            pl.Store(tick);
+            StartNewLife(pl, feet, tick);
         };
         // 1. Players still inside the castle's box go to the nearest attacker point.
         uint32_t moved = 0;
@@ -398,12 +360,12 @@ namespace vortex::net {
             std::optional<glm::dvec3> best;
             double bestD = std::numeric_limits<double>::max();
             for (const glm::vec3& a : castlePlan->attackers) {
-                const voxel::WorldRayHit hit = ew.Raycast(glm::dvec3(a.x, static_cast<double>(region.heightRange.y) - 0.5, a.z), glm::vec3(0.0f, -1.0f, 0.0f), 256.0f);
-                if (!hit.hit) continue;
+                const std::optional<glm::dvec3> ground = GroundFeet(ew, a.x, a.z);
+                if (!ground) continue;
                 const double d = glm::length(glm::dvec2(a.x - pl.state.position.x, a.z - pl.state.position.z));
                 if (d < bestD) {
                     bestD = d;
-                    best = glm::dvec3(a.x, hit.position.y + 0.05, a.z);
+                    best = ground;
                 }
             }
             if (!best) continue;

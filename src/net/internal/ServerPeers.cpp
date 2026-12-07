@@ -65,10 +65,43 @@ namespace vortex::net {
 
     std::vector<std::pair<PeerId, Peer*>> Server::Impl::PlayersBySlot() {
         std::vector<std::pair<PeerId, Peer*>> out;
-        for (auto& [id, p] : peers)
-            if (p.joined && p.player && (!castleScope || InEventZone(p))) out.emplace_back(id, &p);   // [castle-8] the event's members
-        std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.second->slot < b.second->slot; });
+        out.reserve(joinedSlots.size());
+        ForEachPlayerBySlot([&](Peer& p) { out.emplace_back(p.id, &p); });   // [castle-8] in a CastleScope the event's members
         return out;
+    }
+
+    void Server::Impl::IndexJoin(Peer& p) {
+        slotPeer[p.slot] = &p;
+        const auto at = std::lower_bound(joinedSlots.begin(), joinedSlots.end(), p.slot);
+        if (at == joinedSlots.end() || *at != p.slot) joinedSlots.insert(at, p.slot);
+    }
+
+    void Server::Impl::Unindex(const Peer& p) {
+        if (!p.joined || slotPeer[p.slot] != &p) return;
+        slotPeer[p.slot] = nullptr;
+        std::erase(joinedSlots, p.slot);
+    }
+
+    void Server::Impl::ErasePeer(std::map<PeerId, Peer>::iterator it) {
+        Unindex(it->second);
+        peers.erase(it);
+    }
+
+    void Server::Impl::ClearPeers() {
+        peers.clear();
+        slotPeer = {};
+        joinedSlots.clear();
+    }
+
+    void Server::Impl::StartNewLife(Player& pl, const glm::dvec3& feet, uint32_t tick) {
+        pl.state = sim::PlayerState{};
+        pl.state.position = glm::vec3(feet);
+        pl.state.lastButtons = sim::kPlayerButtonMask;
+        sim::StartFreshLife(pl.state);   // magic.md: no root, pin or push for the guard's length
+        pl.lateJump = false;
+        sim::RestorePlayer(zone->simulation->Physics(), pl.character, pl.state);
+        tickFlushCooks += zone->simulation->Terrain().FlushBox(sim::PlayerReach(pl.state.position, settings.player));
+        pl.Store(tick);
     }
 
     std::vector<glm::dvec3> Server::Impl::PlayerFocus() const {
@@ -76,13 +109,6 @@ namespace vortex::net {
         for (const auto& [id, p] : peers)
             if (p.player) focus.push_back(glm::dvec3(p.player->state.position));
         return focus;
-    }
-
-    Peer* Server::Impl::PeerOfSlot(uint8_t player) {
-        if (player == 0) return nullptr;
-        for (auto& [id, p] : peers)
-            if (p.joined && p.player && p.slot + 1u == player) return &p;
-        return nullptr;
     }
 
     void Server::Impl::OnInputs(Peer& p, std::span<const uint8_t> bytes) {
@@ -316,9 +342,7 @@ namespace vortex::net {
     }
 
     uint32_t Server::Impl::JoinedCount() const {
-        uint32_t n = 0;
-        for (const auto& [id, p] : peers) n += p.joined ? 1u : 0u;
-        return n;
+        return static_cast<uint32_t>(joinedSlots.size());
     }
 
     void Server::Impl::Refuse(PeerId peer, Peer& p, RefuseReason reason) {
@@ -335,16 +359,9 @@ namespace vortex::net {
         Hello hello;
         if (!Decode(bytes, hello)) return Refuse(peer, p, RefuseReason::Malformed);
         if (hello.buildHash != buildHash) return Refuse(peer, p, RefuseReason::Build);
-        uint32_t joined = 0;
-        std::vector<bool> used(256, false);
-        for (const auto& [id, other] : peers)
-            if (other.joined) {
-                ++joined;
-                used[other.slot] = true;
-            }
-        if (joined >= settings.session.maxClients) return Refuse(peer, p, RefuseReason::Full);
-        uint8_t slot = 0;
-        while (used[slot]) ++slot;
+        if (joinedSlots.size() >= settings.session.maxClients) return Refuse(peer, p, RefuseReason::Full);
+        uint8_t slot = 0;   // the lowest free slot
+        while (slotPeer[slot] != nullptr) ++slot;
         Welcome welcome;
         welcome.slot = slot;
         welcome.tick = Tick();
@@ -377,6 +394,7 @@ namespace vortex::net {
         // before comes as ChunkData (its WindowUpdate says where) and the entity baseline.
         p.joined = true;
         p.slot = slot;
+        IndexJoin(p);
         p.sentUpTo = LastOpSeq();
         p.pacer = std::make_unique<BulkPacer>(settings.bulkPacer);
         p.planner = HashCheckPlanner(settings.hashCheck);
