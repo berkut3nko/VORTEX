@@ -18,6 +18,7 @@ module vortex.net;
 import vortex.voxel;
 import vortex.scene;
 import vortex.sim;
+import :codec;
 
 namespace vortex::net {
 
@@ -144,10 +145,7 @@ namespace vortex::net {
     // --- object models -------------------------------------------------------------------------------
 
     void WriteVolumeRuns(ByteWriter& out, const voxel::VoxelVolume& volume) {
-        const glm::ivec3 size = volume.Size();
-        out.U16(static_cast<uint16_t>(size.x));
-        out.U16(static_cast<uint16_t>(size.y));
-        out.U16(static_cast<uint16_t>(size.z));
+        WriteSize(out, volume.Size());
         const std::vector<uint8_t>& data = volume.Data();
         size_t i = 0;
         while (i < data.size()) {
@@ -160,10 +158,7 @@ namespace vortex::net {
     }
 
     bool ReadVolumeRuns(ByteReader& in, voxel::VoxelVolume& volume, uint64_t* voxelBudget) {
-        glm::ivec3 size;
-        size.x = in.U16();
-        size.y = in.U16();
-        size.z = in.U16();
+        const glm::ivec3 size = ReadSize(in);
         if (in.Failed() || size.x > kMaxModelAxis || size.y > kMaxModelAxis || size.z > kMaxModelAxis) return false;
         const uint64_t total = static_cast<uint64_t>(size.x) * static_cast<uint64_t>(size.y) * static_cast<uint64_t>(size.z);
         if (total > kMaxMaskVoxels) return false;
@@ -227,16 +222,6 @@ namespace vortex::net {
     glm::vec3 QuantizeVelocity(const glm::vec3& v) { return sim::QuantizeVelocity(v); }   // one formula ([mech-1] releases)
 
     namespace {
-        void WriteIvec3(ByteWriter& out, const glm::ivec3& v) {
-            out.I32(v.x);
-            out.I32(v.y);
-            out.I32(v.z);
-        }
-        glm::ivec3 ReadIvec3(ByteReader& in) {
-            const int32_t x = in.I32(), y = in.I32(), z = in.I32();
-            return {x, y, z};
-        }
-
         bool ValidMap(uint8_t map) { return map != 0 && map < voxel::kTurningMapCount; }
 
         /// MapMask's runs in the order of `axis` (voxel::MaskRuns), LEB128; the first run is clear and may be 0.
@@ -393,13 +378,9 @@ namespace vortex::net {
                 case sim::WorldOpKind::ClearMask: {
                     if (op.kind == sim::WorldOpKind::Detach) out.U32(op.netId);
                     WriteIvec3(out, op.min);
-                    const glm::ivec3 size = op.mask.Size();
-                    out.U16(static_cast<uint16_t>(size.x));
-                    out.U16(static_cast<uint16_t>(size.y));
-                    out.U16(static_cast<uint16_t>(size.z));
+                    WriteSize(out, op.mask.Size());
                     if (op.kind == sim::WorldOpKind::Detach) {
-                        const glm::vec3 q = QuantizeVelocity(op.velocity) * kVelocityQuanta;
-                        for (int a = 0; a < 3; ++a) out.I16(static_cast<int16_t>(std::lround(q[a])));
+                        WriteVelocity(out, op.velocity);
                     }
                     WriteMaskRuns(out, op.mask);
                     break;
@@ -412,10 +393,7 @@ namespace vortex::net {
                     out.U8(op.map);
                     out.U8(op.axis);
                     WriteIvec3(out, op.min);
-                    const glm::ivec3 size = op.mask.Size();
-                    out.U16(static_cast<uint16_t>(size.x));
-                    out.U16(static_cast<uint16_t>(size.y));
-                    out.U16(static_cast<uint16_t>(size.z));
+                    WriteSize(out, op.mask.Size());
                     WriteAxisRuns(out, op.mask, op.axis);
                     break;
                 }
@@ -458,12 +436,9 @@ namespace vortex::net {
                 case sim::WorldOpKind::ClearMask: {
                     if (op.kind == sim::WorldOpKind::Detach) op.netId = in.U32();
                     op.min = ReadIvec3(in);
-                    glm::ivec3 size;
-                    size.x = in.U16();
-                    size.y = in.U16();
-                    size.z = in.U16();
+                    const glm::ivec3 size = ReadSize(in);
                     if (op.kind == sim::WorldOpKind::Detach) {
-                        for (int a = 0; a < 3; ++a) op.velocity[a] = static_cast<float>(in.I16()) / kVelocityQuanta;
+                        op.velocity = ReadVelocity(in);
                     }
                     if (in.Failed()) return false;
                     return ReadMaskRuns(in, size, op.mask, maskVoxelBudget);
@@ -475,10 +450,7 @@ namespace vortex::net {
                     op.map = in.U8();
                     op.axis = in.U8();
                     op.min = ReadIvec3(in);
-                    glm::ivec3 size;
-                    size.x = in.U16();
-                    size.y = in.U16();
-                    size.z = in.U16();
+                    const glm::ivec3 size = ReadSize(in);
                     if (in.Failed() || !ValidMap(op.map)) return false;
                     return ReadAxisRuns(in, size, op.axis, op.mask, maskVoxelBudget);
                 }
@@ -496,15 +468,6 @@ namespace vortex::net {
     }
 
     namespace {
-        void WriteVec3(ByteWriter& out, const glm::vec3& v) {
-            out.F32(v.x);
-            out.F32(v.y);
-            out.F32(v.z);
-        }
-        glm::vec3 ReadVec3(ByteReader& in) {
-            const float x = in.F32(), y = in.F32(), z = in.F32();
-            return {x, y, z};
-        }
         void WriteQuat(ByteWriter& out, const glm::quat& q) {
             out.F32(q.x);
             out.F32(q.y);
@@ -515,8 +478,6 @@ namespace vortex::net {
             const float x = in.F32(), y = in.F32(), z = in.F32(), w = in.F32();
             return glm::quat(w, x, y, z);
         }
-        bool Finite(const glm::vec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
-        bool Finite(const glm::quat& q) { return std::isfinite(q.x) && std::isfinite(q.y) && std::isfinite(q.z) && std::isfinite(q.w); }
 
         void WriteBox(ByteWriter& out, const scene::MechanismBox& b) {
             for (int a = 0; a < 3; ++a) out.U8(static_cast<uint8_t>(b.min[a]));
@@ -598,9 +559,11 @@ namespace vortex::net {
             if (in.Failed() || kind < 1 || kind > 3 || count == 0 || count > scene::kMechanismSegments || m.quarterTurns > 3) return false;
             d.kind = static_cast<scene::MechanismKind>(kind);
             if (!sim::ValidateMechanismDesc(d, modelSize)) return false;
-            m.segments.clear();
-            for (uint8_t i = 0; i < count; ++i) m.segments.push_back(ReadSegment(in));
-            return !in.Failed();
+            const bool segments = ReadItems(in, count, m.segments, [](ByteReader& r, scene::MechanismSegment& s) {
+                s = ReadSegment(r);
+                return true;
+            });
+            return segments && !in.Failed();
         }
 
         struct EventWriter {
@@ -655,8 +618,7 @@ namespace vortex::net {
                 out.U8(r.reason);
                 WriteVec3(out, r.position);
                 WriteQuat(out, r.rotation);
-                const glm::vec3 v = QuantizeVelocity(r.velocity) * kVelocityQuanta;
-                for (int a = 0; a < 3; ++a) out.I16(static_cast<int16_t>(std::lround(v[a])));
+                WriteVelocity(out, r.velocity);
             }
             void operator()(const EntityDespawn& d) const {
                 out.U8(static_cast<uint8_t>(EventKind::EntityDespawn));
@@ -698,9 +660,7 @@ namespace vortex::net {
                 out.U32(fx.tick);
                 out.U8(fx.flightTicks);
                 out.U8(fx.charge);
-                const size_t count = std::min(fx.pointsQ.size(), CastFx::kMaxPoints);
-                out.U8(static_cast<uint8_t>(count));
-                for (size_t i = 0; i < count; ++i) WriteIvec3(out, fx.pointsQ[i]);
+                WriteList<uint8_t>(out, fx.pointsQ, WriteIvec3, CastFx::kMaxPoints);
             }
             void operator()(const ObjectModel& m) const {
                 out.U8(static_cast<uint8_t>(EventKind::ObjectModel));
@@ -821,7 +781,7 @@ namespace vortex::net {
                 r.reason = in.U8();
                 r.position = ReadVec3(in);
                 r.rotation = ReadQuat(in);
-                for (int a = 0; a < 3; ++a) r.velocity[a] = static_cast<float>(in.I16()) / kVelocityQuanta;
+                r.velocity = ReadVelocity(in);
                 if (in.Failed() || r.reason == 0 || r.reason > sim::kMaxHoldEnd || !Finite(r.position) || !Finite(r.rotation)) return false;
                 event = r;
                 return true;
@@ -857,12 +817,12 @@ namespace vortex::net {
                 fx.tick = in.U32();
                 fx.flightTicks = in.U8();
                 fx.charge = in.U8();
-                const uint8_t count = in.U8();
-                if (in.Failed() || fx.spell > kMaxSpellId || fx.face > 5) return false;
-                if (fx.flightTicks > CastFx::kMaxFlightTicks || count > CastFx::kMaxPoints) return false;
-                fx.pointsQ.resize(count);
-                for (glm::ivec3& p : fx.pointsQ) p = ReadIvec3(in);
-                if (in.Failed()) return false;
+                if (in.Failed() || fx.spell > kMaxSpellId || fx.face > 5 || fx.flightTicks > CastFx::kMaxFlightTicks) return false;
+                const bool points = ReadList<uint8_t>(in, fx.pointsQ, {0, CastFx::kMaxPoints}, [](ByteReader& r, glm::ivec3& p) {
+                    p = ReadIvec3(r);
+                    return true;
+                });
+                if (!points || in.Failed()) return false;
                 event = fx;
                 return true;
             }
