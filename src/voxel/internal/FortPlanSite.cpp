@@ -1,0 +1,330 @@
+module;
+
+#include <glm/glm.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+module vortex.voxel;
+
+import :fortplanner;
+
+// Hollowkeep's plan, sections 1-4 (engine/docs/design/fortress.md, castle-siege.md): the frame, the terrain, the walls
+// and the blocks. FortPlanner::Plan (Fort.cpp) runs the steps in order.
+
+namespace vortex::voxel::fortplan {
+
+    void FortPlanner::Frame() {
+        // 1. The frame (castle-siege.md "Plan (top view)"): plan metres, x east and z south, heights over the outer ward's
+        // floor; the keep's middle at (102, 40) on the site's summit. Of the 4 turns from the gate's axis and the floor's
+        // heights 8-24 m under the summit, the plan takes the pair that moves the least ground (sampled every 4 m; a cut
+        // counts twice a fill: a deep cut is a canyon) and keeps the ring road and the camp in the open.
+        {
+            const glm::vec2 gate = LandSiteGateAxis(site);
+            float bestCost = 1.0e30f;
+            for (int turn = 0; turn < 4; ++turn) {
+                glm::vec2 east = -gate;
+                for (int k = 0; k < turn; ++k) east = glm::vec2(-east.y, east.x);
+                const glm::vec2 south(-east.y, east.x);
+                std::vector<float> offsets;
+                for (float fz = -2.0f; fz <= 53.0f; fz += 4.0f)
+                    for (float fx = -2.0f; fx <= 115.0f; fx += 4.0f) {
+                        const float level = DesignLevel(fx, fz);
+                        if (level < -1.0e29f) continue;
+                        offsets.push_back(natural(summit + east * (fx - kKeepX) + south * (fz - kKeepZ)) - level);
+                    }
+                const auto moved = [](float o) { return o > 0.0f ? 2.0f * o : -o; };
+                // The ring road (castle-siege.md "Plan (top view)"): every 4 m from the camp to the drawbridge, the land on its line
+                // and 4 m and 7 m to each side; the camp's pad. The road runs in the open: a turn whose road would cut into a
+                // slope beside it, or whose camp stands on steep ground, scores badly.
+                const auto at = [&](float x, float z) { return natural(summit + east * (x - kKeepX) + south * (z - kKeepZ)); };
+                std::vector<float> line;
+                std::vector<std::array<float, 4>> sides;
+                for (float t = 0.0f; t <= 190.0f; t += 4.0f) {
+                    const bool west = t >= 138.0f;
+                    const glm::vec2 q = west ? glm::vec2(-12.0f, 64.0f - (t - 138.0f)) : glm::vec2(126.0f - t, 64.0f);
+                    const glm::vec2 n = west ? glm::vec2(1.0f, 0.0f) : glm::vec2(0.0f, 1.0f);
+                    line.push_back(at(q.x, q.y));
+                    sides.push_back({at(q.x + n.x * 4.0f, q.y + n.y * 4.0f), at(q.x - n.x * 4.0f, q.y - n.y * 4.0f), at(q.x + n.x * 7.0f, q.y + n.y * 7.0f),
+                                     at(q.x - n.x * 7.0f, q.y - n.y * 7.0f)});
+                }
+                float campLo = 1.0e30f, campHi = -1.0e30f;
+                for (float z = 62.0f; z <= 76.0f; z += 2.0f)
+                    for (float x = 118.0f; x <= 132.0f; x += 2.0f) {
+                        campLo = std::min(campLo, at(x, z));
+                        campHi = std::max(campHi, at(x, z));
+                    }
+                for (int k = 0; k <= 16; ++k) {
+                    const float base = site.keepGround - 24.0f + float(k);
+                    float cost = 0.0f;
+                    for (const float o : offsets) cost += moved(o - base);
+                    std::vector<float> h(line.size());
+                    for (size_t i = 0; i < line.size(); ++i) h[i] = line[i] - base;
+                    h.back() = -1.0f;
+                    for (size_t i = h.size() - 1; i-- > 0;) h[i] = std::clamp(h[i], h[i + 1] - 4.0f / 9.0f, h[i + 1] + 4.0f / 9.0f);
+                    for (size_t i = 0; i < line.size(); ++i) {
+                        cost += 4.0f * moved(line[i] - base - h[i]);
+                        for (const float s : sides[i]) cost += 4.0f * std::max(0.0f, s - base - h[i] - 1.5f);
+                    }
+                    cost += 40.0f * (campHi - campLo) + 20.0f * moved(campLo - base - h[0]);
+                    if (cost < bestCost - 0.01f) {
+                        bestCost = cost;
+                        plan.turn = turn;
+                        plan.east = east;
+                        plan.south = south;
+                        plan.base = base;
+                    }
+                }
+            }
+        }
+        E = plan.east;
+        S = plan.south;
+        plan.frameOrigin = summit - E * kKeepX - S * kKeepZ;
+        H0 = plan.base;
+        plan.keep = P(kKeepX, kKeepZ);
+        plan.keepGround = Y(12.0f);
+        plan.axis = -E;                  // the keep's door and the outer gate face west
+        plan.across = S;
+        plan.gatePoint = P(0.0f, 12.0f);
+        plan.gateGround = Y(-1.0f);
+        plan.innerGate = P(84.0f, 25.5f);
+        plan.bridgeSpan = 10.0f;
+    }
+
+    void FortPlanner::Terrain() {
+        // 2. The terrain (castle-siege.md "What the stamper must learn"): the mound and its scarps, the wards' floors, the
+        // Horn and the Anvil, the ditch, the camp and the ring road. Each record's faces drop sheer to the ground
+        // the records before it left.
+        const auto terrainBounds = [&](FortRecord& r, glm::vec2 lo, glm::vec2 hi, float yLo, float yHi) {
+            float gLo = yLo, gHi = yHi;
+            for (float z = lo.y - 24.0f; z <= hi.y + 24.0f; z += 2.0f)
+                for (float x = lo.x - 24.0f; x <= hi.x + 24.0f; x += 2.0f) {
+                    const float g = ground(glm::vec2(x, z));
+                    gLo = std::min(gLo, g);
+                    gHi = std::max(gHi, g);
+                }
+            const float reach = std::min(24.0f, std::max(yHi - gLo, gHi - yLo) / kFortRockFace + 1.0f);
+            SetFortBounds(r, vs, lo - reach, hi + reach, std::min(gLo, yLo) - 1.5f, std::max(gHi, yHi) + 1.0f);
+        };
+        const auto crag = [&](const std::vector<glm::vec2>& outline, float top, uint8_t face, uint8_t fill, uint8_t cover) {
+            FortRecord r;
+            r.shape = FortShape::Crag;
+            r.id = face;
+            r.fill = fill;
+            r.cover = cover;
+            r.hi = Y(top);
+            glm::vec2 lo(1.0e30f), hi(-1.0e30f);
+            for (const glm::vec2 q : outline) {
+                const glm::vec2 w = P(q.x, q.y);
+                r.points.push_back(glm::vec3(w.x, w.y, 0.0f));
+                ++r.corners;
+                lo = glm::min(lo, w);
+                hi = glm::max(hi, w);
+            }
+            terrainBounds(r, lo, hi, r.hi, r.hi);
+            plan.records.push_back(r);
+        };
+        // A crag's outline round (cx, cz): `count` corners on an ellipse of radii (rx, rz), each pushed out by up to `rough`.
+        const auto rough = [&](float cx, float cz, float rx, float rz, int count, float roughness, int salt) {
+            static constexpr float kRing[12][2] = {{1.0f, 0.0f},   {0.8660254f, 0.5f},   {0.5f, 0.8660254f},   {0.0f, 1.0f},
+                                                   {-0.5f, 0.8660254f}, {-0.8660254f, 0.5f}, {-1.0f, 0.0f},  {-0.8660254f, -0.5f},
+                                                   {-0.5f, -0.8660254f}, {0.0f, -1.0f},  {0.5f, -0.8660254f}, {0.8660254f, -0.5f}};
+            std::vector<glm::vec2> out;
+            for (int k = 0; k < 12; k += 12 / count) {
+                const float grow = 1.0f + roughness * jitter(salt + k) / std::max(rx, rz);
+                out.emplace_back(cx + kRing[k][0] * rx * grow, cz + kRing[k][1] * rz * grow);
+            }
+            return out;
+        };
+        crag({{-2.5f, -2.5f}, {117.5f, -2.5f}, {117.5f, 27.0f}, {117.5f, 53.0f}, {29.0f, 53.0f}, {10.0f, 51.0f}, {9.0f, 23.0f}, {-2.5f, 23.0f}}, 0.0f,
+             m.basalt, m.stone, m.dirt);
+        crag({{1.25f, 1.25f}, {13.0f, 1.25f}, {13.0f, 19.0f}, {1.25f, 19.0f}}, -1.0f, m.stone, m.stone, m.gravel);
+        crag({{29.0f, 28.5f}, {90.0f, 28.5f}, {90.0f, 49.0f}, {70.0f, 50.0f + jitter(1)}, {50.0f, 49.5f + jitter(2)}, {29.0f, 49.0f}}, 4.0f, m.basalt,
+             m.stone, m.dirt);
+        crag(rough(21.0f, 39.5f, 8.0f, 8.5f, 12, 1.5f, 10), 10.0f, m.basalt, m.basalt, m.basalt);
+        {
+            // The Anvil: a rectangle of 10 corners round the keep, each corner pushed out by up to 1.5 m.
+            std::vector<glm::vec2> o = {{89.0f, 27.5f}, {102.0f, 27.0f}, {115.0f, 27.5f}, {115.5f, 40.0f}, {115.0f, 52.5f},
+                                        {108.0f, 53.0f}, {96.0f, 53.0f}, {89.0f, 52.5f}, {88.5f, 46.0f}, {89.0f, 34.0f}};
+            for (size_t k = 0; k < o.size(); ++k) {
+                const glm::vec2 d = glm::vec2(o[k].x - kKeepX, o[k].y - kKeepZ);
+                o[k] += d / Length(d) * (1.5f * jitter(20 + int(k)));
+            }
+            o[8].x = 88.5f;   // the timber stair's landing stays where it is
+            o[9].x = 89.0f;
+            crag(o, 12.0f, m.basalt, m.basalt, m.basalt);
+        }
+        crag({{-8.0f, -4.0f}, {-3.0f, -4.0f}, {-3.0f, 24.0f}, {-8.0f, 24.0f}}, -6.0f, m.basalt, m.basalt, m.gravel);
+        // The ring road and the camp at its foot: from the camp west under the core's cliffs, then north along the ditch to
+        // the drawbridge. The bed follows the land where it can, climbs or falls at most 1 in 9 and ends level with the
+        // drawbridge (its last 4 m level); the camp is a pad at the road's first height.
+        {
+            std::vector<glm::vec2> line;   // plan x, z every 4 m
+            for (float t = 0.0f; t <= 190.0f; t += 4.0f) line.push_back(t < 138.0f ? glm::vec2(126.0f - t, 64.0f) : glm::vec2(-12.0f, 64.0f - (t - 138.0f)));
+            line.emplace_back(-12.0f, 10.0f);
+            std::vector<float> h(line.size());
+            for (size_t i = 0; i < line.size(); ++i) h[i] = ground(P(line[i].x, line[i].y)) - H0;
+            h.back() = -1.0f;
+            h[h.size() - 2] = -1.0f;
+            for (size_t i = h.size() - 2; i-- > 0;) {
+                const float rise = Length(line[i + 1] - line[i]) / 9.0f;
+                h[i] = std::clamp(h[i], h[i + 1] - rise, h[i + 1] + rise);
+            }
+            // The camp and the road's foot stand in the open: the road starts at the first point of its south leg whose
+            // land 4 m and 7 m to each side lies at most 2 m over the bed (castle-siege.md "Plan (top view)"), keeping 100 m or
+            // more of road; the camp's pad lies 10 m out from it.
+            size_t first = 0;
+            for (size_t i = 0; i < line.size(); ++i) {
+                float cut = -1.0e30f;
+                for (const float s : {-7.0f, -4.0f, 4.0f, 7.0f}) cut = std::max(cut, natural(P(line[i].x, line[i].y + s)) - H0 - h[i]);
+                if (cut <= 2.0f || 4.0f * float(line.size() - 1 - i) <= 100.0f) {
+                    first = i;
+                    break;
+                }
+            }
+            line.erase(line.begin(), line.begin() + std::ptrdiff_t(first));
+            h.erase(h.begin(), h.begin() + std::ptrdiff_t(first));
+            campLevel = h[0];
+            campX = line[0].x;
+            crag({{campX - 7.0f, 67.0f}, {campX + 7.0f, 67.0f}, {campX + 7.0f, 81.0f}, {campX - 7.0f, 81.0f}}, campLevel, m.stone, m.stone, m.gravel);
+            FortRecord r;
+            r.shape = FortShape::Road;
+            r.id = m.basalt;
+            r.fill = m.stone;
+            r.cover = m.gravel;
+            r.half = 2.0f;
+            glm::vec2 lo(1.0e30f), hi(-1.0e30f);
+            float yLo = 1.0e30f, yHi = -1.0e30f;
+            for (size_t i = 0; i < line.size(); ++i) {
+                const glm::vec2 w = P(line[i].x, line[i].y);
+                r.points.push_back(glm::vec3(w.x, w.y, Y(h[i])));
+                ++r.corners;
+                lo = glm::min(lo, w);
+                hi = glm::max(hi, w);
+                yLo = std::min(yLo, Y(h[i]));
+                yHi = std::max(yHi, Y(h[i]));
+            }
+            terrainBounds(r, lo - r.half, hi + r.half, yLo, yHi);
+            plan.records.push_back(r);
+        }
+        mark(FortPart::Site);
+    }
+
+    void FortPlanner::Walls() {
+        // 3. Walls (fortress.md "Walls"): the curtain 2.5 m thick with its walk 8.8 m over the outer ward, the barbican's
+        // walls at the same walk, the core's walls 2 m thick with their walk 8.8 m over the core (12.8). Each run between
+        // towers is one Wall record; `out` is the side attackers stand on.
+        const auto wall = [&](glm::vec2 a, glm::vec2 b, float half, float walkA, float walkB, glm::vec2 out, float flatA, float flatB) {
+            FortRecord r;
+            r.shape = FortShape::Wall;
+            r.a = P(a.x, a.y);
+            r.b = P(b.x, b.y);
+            r.half = half;
+            r.lo = Y(walkA);
+            r.hi = Y(walkB);
+            r.out = Dir(out.x, out.y);
+            r.flatA = flatA;
+            r.flatB = flatB;
+            const float len = Length(r.b - r.a);
+            const glm::vec2 d = (r.b - r.a) / len, n = r.out;
+            float runLow = 1.0e30f;
+            for (float t = -half; t <= len + half + 0.25f; t += 0.5f) {
+                const glm::vec2 p = r.a + d * std::min(t, len + half);
+                for (const float s : {-half - 0.5f, 0.0f, half + 1.0f, half + kBatterMax + 1.25f}) runLow = std::min(runLow, ground(p + n * s));
+            }
+            const float reach = half + kBatterMax + 1.25f + vs;
+            SetFortBounds(r, vs, glm::min(r.a, r.b) - reach, glm::max(r.a, r.b) + reach, runLow - kFoundation - 1.0f, std::max(r.lo, r.hi) + kParapet + kMerlon + vs);
+            plan.records.push_back(r);
+            return plan.records.size() - 1;
+        };
+        const auto gap = [&](size_t i, float t0, float t1) {
+            plan.records[i].gapLo = t0;
+            plan.records[i].gapHi = t1;
+        };
+        // The curtain: north from the gatehouse past T1-T4 to the corner tower T5, east down to T6 and into the Anvil.
+        for (int k = 0; k < 5; ++k) northRuns[size_t(k)] = wall({curtainX[k], 0.0f}, {curtainX[k + 1], 0.0f}, 1.25f, kWalk, kWalk, north, 4.5f, 4.5f);
+        eastRun = wall({112.0f, 0.0f}, {112.0f, 18.0f}, 1.25f, kWalk, kWalk, eastOut, 4.5f, 4.5f);
+        wall({112.0f, 18.0f}, {112.0f, 29.5f}, 1.25f, kWalk, kWalk, eastOut, 4.5f, 1.5f);
+        for (const int k : {0, 1}) {
+            plan.records[northRuns[size_t(k)]].trim |= FortTrim_Hoarding;   // the hoardings by the gatehouse
+            plan.records[northRuns[size_t(k)]].max.y += V(3.0f) + 1;
+        }
+        mark(FortPart::Curtain);
+        // The barbican: its west wall with the outer gate G1 between 2 gate towers, its north and south walls, the east
+        // wall to the outer ward and the spur wall that bends the way from G1 to G2.
+        const size_t barbicanNorth = wall({0.0f, 0.0f}, {14.0f, 0.0f}, 1.25f, kWalk, kWalk, north, 1.5f, 1.5f);
+        plan.records[barbicanNorth].trim |= FortTrim_Hoarding;
+        plan.records[barbicanNorth].max.y += V(3.0f) + 1;
+        wall({0.0f, 0.0f}, {0.0f, 6.5f}, 1.25f, kWalk, kWalk, west, 1.5f, 1.5f);
+        const size_t westG1 = wall({0.0f, 6.5f}, {0.0f, 17.5f}, 1.25f, kWalk, kWalk, west, 1.5f, 1.5f);
+        gap(westG1, 3.5f, 7.5f);
+        wall({0.0f, 17.5f}, {0.0f, 20.0f}, 1.25f, kWalk, kWalk, west, 1.5f, 1.5f);
+        wall({0.0f, 20.0f}, {15.5f, 20.0f}, 1.0f, kWalk, kWalk, southOut, 1.5f, 1.5f);
+        wall({15.5f, 9.0f}, {15.5f, 20.0f}, 1.0f, kWalk, kWalk, west, 1.5f, 1.5f);
+        wall({8.0f, 8.0f}, {8.0f, 20.0f}, 1.0f, kWalk, kWalk, west, 1.5f, 1.5f);
+        mark(FortPart::Barbican);
+        // The core's walls: north over the ramp, west to the Horn, south on the cliff; the Anvil closes its east.
+        wall({29.0f, 29.0f}, {84.0f, 29.0f}, 1.0f, kCoreWalk, kCoreWalk, north, 1.5f, 1.5f);
+        wall({31.0f, 28.0f}, {31.0f, 47.0f}, 1.0f, kCoreWalk, kCoreWalk, west, 1.5f, 1.5f);
+        wall({8.0f, 47.0f}, {90.5f, 47.0f}, 1.0f, kCoreWalk, kCoreWalk, southOut, 1.5f, 1.5f);
+        // The Horn's west wall: where the land stands as high as the wards (the world map's plain), it closes the outer
+        // ward's west lobe and the Horn crag from the barbican's south wall to the core's, rising from the curtain's walk.
+        wall({9.0f, 19.0f}, {9.0f, 48.0f}, 1.0f, kWalk, kCoreWalk, west, 1.5f, 1.5f);
+        mark(FortPart::InnerWall);
+        // The walled ramp: a wall whose walk is the way up, 4 m in 54 m along the core's north wall, its parapet on the
+        // outer ward's side.
+        wall({30.0f, 25.0f}, {84.5f, 25.0f}, 2.25f, 0.0f, 4.0f, north, 0.5f, 2.5f);
+        // A stair off its north side down into the outer ward by G3 (the defenders' short way to the walls and the postern).
+        fbox(78.0f, 22.5f, 79.5f, 23.25f, 3.75f, 6.5f, 0);
+        for (int k = 0; k < 15; ++k) fbox(78.0f, 22.5f - 0.25f * float(k + 1), 79.5f, 22.75f - 0.25f * float(k), -0.5f, 3.5f - 0.25f * float(k), m.ashlar);
+        mark(FortPart::Ramp);
+    }
+
+    void FortPlanner::Blocks() {
+        // 4. Blocks: the flank towers, the gate towers, the Horn tower, the keep.
+        const auto towerRoof = [&](size_t bi, FortBlock footprint, float half) {
+            const FortRecord t = plan.records[bi];
+            const float reach = half * (std::abs(t.b.x) + std::abs(t.b.y)) + 0.5f + vs;
+            plan.records.push_back(FortConeRecord(t.a, t.b, footprint, half, t.hi + kParapet + kMerlon, 2.0f, m.slate, reach, vs));
+        };
+        const float towerTop = kWalk + 6.0f;
+        for (int k = 1; k <= 4; ++k) {
+            const float x = curtainX[k];
+            const size_t t = block(FortBlock::Tower, {x, 0.0f}, north, 3.5f, 0.0f, towerTop);
+            walkDoor(t, {x, 0.25f}, {1.0f, 0.0f}, kWalk);
+            walkDoor(t, {x, 0.25f}, {-1.0f, 0.0f}, kWalk);
+            towerRoof(t, FortBlock::Tower, 3.75f);
+        }
+        {
+            const size_t t5 = block(FortBlock::Tower, {112.0f, 0.0f}, {0.70710678f, -0.70710678f}, 3.5f, 0.0f, towerTop);
+            walkDoor(t5, {111.75f, 0.25f}, {-1.0f, 0.0f}, kWalk);
+            walkDoor(t5, {111.75f, 0.25f}, {0.0f, 1.0f}, kWalk);
+            towerRoof(t5, FortBlock::Tower, 3.75f);
+            const size_t t6 = block(FortBlock::Tower, {112.0f, 18.0f}, eastOut, 3.5f, 0.0f, towerTop);
+            walkDoor(t6, {111.75f, 18.0f}, {0.0f, -1.0f}, kWalk);
+            walkDoor(t6, {111.75f, 18.0f}, {0.0f, 1.0f}, kWalk);
+            towerRoof(t6, FortBlock::Tower, 3.75f);
+        }
+        mark(FortPart::Towers);
+        // G1's 2 gate towers on the barbican's west wall, and the Horn tower on its crag (its door to the core's west walk
+        // at its first floor, 13 m).
+        for (const float z : {6.5f, 17.5f}) {
+            const size_t g = block(FortBlock::GateTower, {0.0f, z}, west, 2.5f, -1.0f, 13.0f);
+            plan.records[g].trim = FortTrim_Machicolations;
+            walkDoor(g, {0.25f, z}, {0.0f, 1.0f}, kWalk);
+            walkDoor(g, {0.25f, z}, {0.0f, -1.0f}, kWalk);
+            towerRoof(g, FortBlock::GateTower, 3.25f);
+        }
+        horn = block(FortBlock::Tower, {21.0f, 39.5f}, west, 3.5f, 10.0f, 24.0f);
+        plan.records[horn].trim |= FortTrim_NoBackDoor;
+        walkDoor(horn, {21.0f, 39.5f}, {1.0f, 0.0f}, 13.0f);
+        towerRoof(horn, FortBlock::Tower, 3.75f);
+        mark(FortPart::GateTowers);
+    }
+}
