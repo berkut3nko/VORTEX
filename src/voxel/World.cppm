@@ -3,6 +3,7 @@ module;
 #include <glm/glm.hpp>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -104,6 +105,13 @@ export namespace vortex::voxel {
 
     inline constexpr int32_t kQuantaPerVoxel = 16;          ///< q per voxel.
     inline constexpr int32_t kPowerQuantaPerHardness = 16;  ///< Power units per Material::hardness unit.
+    /// @brief World metres to q at `voxelSize` metres per voxel: each axis times 16 / voxelSize in double, rounded half
+    /// away from zero (std::llround).
+    inline glm::ivec3 MetresToQ(const glm::dvec3& metres, float voxelSize) {
+        const double q = static_cast<double>(kQuantaPerVoxel) / static_cast<double>(voxelSize);
+        return {static_cast<int32_t>(std::llround(metres.x * q)), static_cast<int32_t>(std::llround(metres.y * q)),
+                static_cast<int32_t>(std::llround(metres.z * q))};
+    }
     /// Voxel coordinates an edit may reach: [-kMaxEditVoxel, kMaxEditVoxel). Voxels beyond are
     /// never edited (1.3 x 10^8 m at 0.125 m voxels; keeps every integer step in range). A quantised
     /// sphere centre is an int32 in q and reaches +-2^27 voxels only.

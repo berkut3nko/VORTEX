@@ -13,6 +13,7 @@ module;
 module vortex.voxel;
 
 import vortex.core;
+import vortex.math;
 
 // The baked world map as voxels (engine/docs/design/land.md "From the map to voxels", [land-3]). Unlike the bake, the
 // sampling runs on every client in a session ([land-5]), so it uses only +, -, *, / and floor on floats and integer
@@ -28,20 +29,8 @@ namespace vortex::voxel {
         constexpr float kMaxDetail = 1.6f;                 // the largest detail amplitude (mountains)
         constexpr float kShoreMetres = 1.25f;              // sand this far from the water's edge
 
-        float Lattice(uint32_t seed, int x, int z) { return float(Hash3(x, z, 0x1a7d, seed) >> 8) * (1.0f / 16777216.0f); }
-
         /// Smooth value noise in [0, 1); x and z in lattice steps.
-        float Noise(uint32_t seed, float x, float z) {
-            const float x0 = std::floor(x), z0 = std::floor(z);
-            const int ix = int(x0), iz = int(z0);
-            float fx = x - x0, fz = z - z0;
-            fx = fx * fx * (3.0f - 2.0f * fx);
-            fz = fz * fz * (3.0f - 2.0f * fz);
-            const float a = Lattice(seed, ix, iz), b = Lattice(seed, ix + 1, iz);
-            const float c = Lattice(seed, ix, iz + 1), d = Lattice(seed, ix + 1, iz + 1);
-            const float top = a + (b - a) * fx, bottom = c + (d - c) * fx;
-            return top + (bottom - top) * fz;
-        }
+        float Noise(uint32_t seed, float x, float z) { return math::ValueNoise2(seed, 0x1a7d, x, z); }
 
         float BiomeDetail(uint8_t biome) {
             switch (LandBiome(biome)) {
@@ -494,16 +483,14 @@ namespace vortex::voxel {
                 c.solidBelow = b;
                 c.solidId = m_S.materials.stoneDark;
                 const int lowestSurfaceVoxel = int(std::floor(std::min(tile.minHeight, built ? tile.fortLo : tile.minHeight))) - 1;
-                c.surfaceFrom = std::max(c.solidBelow, FloorDiv(lowestSurfaceVoxel, kChunkSize) - 1);
+                c.surfaceFrom = std::max(c.solidBelow, math::FloorDiv(lowestSurfaceVoxel, kChunkSize) - 1);
                 if (tile.cave) {
                     // The cave goes below the soil layers, and the sky sees into it through its mouth.
-                    c.solidBelow = std::min(c.solidBelow, FloorDiv(int(std::floor(m_CaveMin.y * m_Inv)), kChunkSize) - 1);
+                    c.solidBelow = std::min(c.solidBelow, math::FloorDiv(int(std::floor(m_CaveMin.y * m_Inv)), kChunkSize) - 1);
                     c.surfaceFrom = c.solidBelow;
                 }
                 return c;
             }
-
-            static int FloorDiv(int a, int b) { return a / b - ((a % b != 0) && (a < 0) ? 1 : 0); }
 
             std::shared_ptr<const LandTile> Tile(int cx, int cz) const {
                 const uint64_t key = uint64_t(uint32_t(cx)) | (uint64_t(uint32_t(cz)) << 32);

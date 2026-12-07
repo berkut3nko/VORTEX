@@ -13,6 +13,9 @@ module;
 
 module vortex.voxel;
 
+import vortex.core;
+import :fortrecords;
+
 // Hollowkeep's fort plan and stamper (engine/docs/design/fortress.md, [fort-1]). The plan turns the baked site into
 // records; the stamper decides each voxel of a record from the record and its column's ground only, so a chunk's
 // voxels never depend on the chunks around it.
@@ -86,14 +89,6 @@ namespace vortex::voxel {
         /// Damp on a battered base: the outer 0.25 m of a face turned from the sun, up to 1-1.5 m over the ground.
         bool Damp(float outward, float depthIn, float aboveGround, int along) {
             return outward > 0.25f && depthIn < 0.25f && aboveGround < 1.5f - 0.5f * Ragged(along, 7);
-        }
-
-        uint64_t Mix(uint64_t x) {
-            x ^= x >> 30;
-            x *= 0xbf58476d1ce4e5b9ull;
-            x ^= x >> 27;
-            x *= 0x94d049bb133111ebull;
-            return x ^ (x >> 31);
         }
 
         /// Coursed masonry: blocks 0.75 x 0.375 m, each course offset by half a block; about 1 in 5 darker, 1 in 7 warmer.
@@ -225,10 +220,8 @@ namespace vortex::voxel {
         plan.origin = land.origin;
         const WorldMaterials& m = land.materials;
         const float vs = land.voxelSize;
-        const auto V = [vs](float metres) { return int(std::floor(metres / vs)); };
-        // A box holds the voxels whose centres lie in it, the rule of every other shape (a wall, a block, a beam, a roof),
-        // so a box and a block whose faces the plan puts in one plane end on one voxel plane at any voxel size.
-        const auto C = [vs](float metres) { return int(std::ceil(metres / vs - 0.5f)); };
+        const auto V = [vs](float metres) { return FortVoxelOf(metres, vs); };
+        const auto C = [vs](float metres) { return FortEdgeOf(metres, vs); };
         const glm::vec2 summit = land.origin + glm::vec2(site.x, site.z);
         const auto natural = [&](glm::vec2 p) { return LandHeight(map, land, p.x, p.y); };
 
@@ -312,29 +305,17 @@ namespace vortex::voxel {
         plan.bridgeSpan = 10.0f;
         const auto ground = [&](glm::vec2 p) { return FortGroundAt(plan, p.x, p.y, natural(p)); };
 
-        const auto setBounds = [&](FortRecord& r, glm::vec2 lo, glm::vec2 hi, float y0, float y1) {
-            r.min = glm::ivec3(V(lo.x), V(y0), V(lo.y));
-            r.max = glm::max(glm::ivec3(V(hi.x) + 1, V(y1) + 1, V(hi.y) + 1), r.min + 1);
-        };
-        const auto boxRecord = [&](glm::vec3 lo, glm::vec3 hi, uint8_t id, glm::ivec3 vmin, glm::ivec3 vmax) {
-            FortRecord r;
-            r.shape = FortShape::Box;
-            r.id = id;
-            r.a = glm::vec2(lo.x, lo.z);
-            r.b = glm::vec2(hi.x, hi.z);
-            r.lo = lo.y;
-            r.hi = hi.y;
-            r.min = vmin;
-            r.max = glm::max(vmax, r.min + 1);
-            plan.records.push_back(r);
-        };
         const auto box = [&](glm::vec3 lo, glm::vec3 hi, uint8_t id) {
-            boxRecord(lo, hi, id, glm::ivec3(C(lo.x), C(lo.y), C(lo.z)), glm::ivec3(C(hi.x), C(hi.y), C(hi.z)));
+            plan.records.push_back(FortBoxRecord(glm::vec2(lo.x, lo.z), glm::vec2(hi.x, hi.z), lo.y, hi.y, id, vs));
         };
         // A box in plan metres (x, z in the frame, heights over the floor).
         const auto fbox = [&](float x0, float z0, float x1, float z1, float y0, float y1, uint8_t id) {
             const glm::vec2 a = P(x0, z0), b = P(x1, z1);
             box(glm::vec3(std::min(a.x, b.x), Y(y0), std::min(a.y, b.y)), glm::vec3(std::max(a.x, b.x), Y(y1), std::max(a.y, b.y)), id);
+        };
+        // A beam in plan metres from a to b (x, z), its heights over the floor.
+        const auto beam = [&](glm::vec2 a, glm::vec2 b, float half, float y0, float y1, uint8_t id, float rise) {
+            plan.records.push_back(FortBeamRecord(P(a.x, a.y), P(b.x, b.y), half, Y(y0), Y(y1), id, rise, vs));
         };
         // The lowest and highest ground in a world rectangle, sampled every half metre.
         const auto groundRange = [&](glm::vec2 lo, glm::vec2 hi, float& gLo, float& gHi) {
@@ -367,7 +348,7 @@ namespace vortex::voxel {
                     gHi = std::max(gHi, g);
                 }
             const float reach = std::min(24.0f, std::max(yHi - gLo, gHi - yLo) / kFortRockFace + 1.0f);
-            setBounds(r, lo - reach, hi + reach, std::min(gLo, yLo) - 1.5f, std::max(gHi, yHi) + 1.0f);
+            SetFortBounds(r, vs, lo - reach, hi + reach, std::min(gLo, yLo) - 1.5f, std::max(gHi, yHi) + 1.0f);
         };
         const auto crag = [&](const std::vector<glm::vec2>& outline, float top, uint8_t face, uint8_t fill, uint8_t cover) {
             FortRecord r;
@@ -495,7 +476,7 @@ namespace vortex::voxel {
                 for (const float s : {-half - 0.5f, 0.0f, half + 1.0f, half + kBatterMax + 1.25f}) runLow = std::min(runLow, ground(p + n * s));
             }
             const float reach = half + kBatterMax + 1.25f + vs;
-            setBounds(r, glm::min(r.a, r.b) - reach, glm::max(r.a, r.b) + reach, runLow - kFoundation - 1.0f, std::max(r.lo, r.hi) + kParapet + kMerlon + vs);
+            SetFortBounds(r, vs, glm::min(r.a, r.b) - reach, glm::max(r.a, r.b) + reach, runLow - kFoundation - 1.0f, std::max(r.lo, r.hi) + kParapet + kMerlon + vs);
             plan.records.push_back(r);
             return plan.records.size() - 1;
         };
@@ -559,7 +540,7 @@ namespace vortex::voxel {
             float gLo = 0.0f, gHi = 0.0f;
             groundRange(r.a - reach, r.a + reach, gLo, gHi);
             const float crown = kind == FortBlock::Keep ? 2.5f + kMerlon : kParapet + kMerlon;
-            setBounds(r, r.a - reach, r.a + reach, std::min(gLo, r.lo - 0.5f) - kFoundation - 1.0f, r.hi + crown + vs);
+            SetFortBounds(r, vs, r.a - reach, r.a + reach, std::min(gLo, r.lo - 0.5f) - kFoundation - 1.0f, r.hi + crown + vs);
             plan.records.push_back(r);
             return plan.records.size() - 1;
         };
@@ -593,19 +574,8 @@ namespace vortex::voxel {
         };
         const auto towerRoof = [&](size_t bi, FortBlock footprint, float half) {
             const FortRecord t = plan.records[bi];
-            FortRecord r;
-            r.shape = FortShape::Roof;
-            r.roof = FortRoof::Cone;
-            r.block = footprint;
-            r.a = t.a;
-            r.b = t.b;
-            r.half = half;
-            r.lo = t.hi + kParapet + kMerlon;
-            r.height = 2.0f;
-            r.id = m.slate;
             const float reach = half * (std::abs(t.b.x) + std::abs(t.b.y)) + 0.5f + vs;
-            setBounds(r, t.a - reach, t.a + reach, r.lo - 0.5f, r.lo + r.height * half + vs);
-            plan.records.push_back(r);
+            plan.records.push_back(FortConeRecord(t.a, t.b, footprint, half, t.hi + kParapet + kMerlon, 2.0f, m.slate, reach, vs));
         };
         const float towerTop = kWalk + 6.0f;
         for (int k = 1; k <= 4; ++k) {
@@ -671,7 +641,7 @@ namespace vortex::voxel {
                 v.id = std::abs(E.x) > 0.5f ? 0 : 1;   // along the passage (plan x)
                 v.lo = Y(2.5f);
                 v.half = 2.0f;
-                setBounds(v, v.a, v.b, v.lo, v.lo + v.half);
+                SetFortBounds(v, vs, v.a, v.b, v.lo, v.lo + v.half);
                 plan.records.push_back(v);
             }
             // The outer portcullis' groove across the passage at x = 15, and its slot up into the murder room.
@@ -774,19 +744,8 @@ namespace vortex::voxel {
             const glm::vec2 axis = plan.records[keepBlock].b, side(-axis.y, axis.x);
             const float top = Y(34.0f);
             const auto roof = [&](glm::vec2 c, float half, float eave, float pitch) {
-                FortRecord r;
-                r.shape = FortShape::Roof;
-                r.roof = FortRoof::Cone;
-                r.block = FortBlock::Keep;
-                r.a = c;
-                r.b = axis;
-                r.half = half;
-                r.lo = eave;
-                r.height = pitch;
-                r.id = m.slate;
                 const float reach = half * (std::abs(axis.x) + std::abs(axis.y)) + 0.5f + vs;
-                setBounds(r, c - reach, c + reach, eave - 0.5f, eave + pitch * half + vs);
-                plan.records.push_back(r);
+                plan.records.push_back(FortConeRecord(c, axis, FortBlock::Keep, half, eave, pitch, m.slate, reach, vs));
             };
             // The middle spire stays clear of the stair's shaft, so the stair comes out onto the roof walk.
             roof(plan.keep, 2.25f, top, 2.75f);
@@ -831,19 +790,6 @@ namespace vortex::voxel {
         // 1.5 m wide from the Horn tower's north door (13 m) down to the barbican's walk at its south-east corner. It touches
         // nothing but its 2 struts: 0.375 m clear of the tower, a voxel over the walk with a plank step beyond its end.
         {
-            const auto fbeam = [&](glm::vec2 a, glm::vec2 b, float half, float y0, float y1, uint8_t id, float rise) {
-                FortRecord r;
-                r.shape = FortShape::Beam;
-                r.a = P(a.x, a.y);
-                r.b = P(b.x, b.y);
-                r.half = half;
-                r.lo = Y(y0);
-                r.hi = Y(y1);
-                r.id = id;
-                r.height = rise;
-                setBounds(r, glm::min(r.a, r.b) - half - vs, glm::max(r.a, r.b) + half + vs, r.lo + std::min(0.0f, rise), r.hi + std::max(0.0f, rise));
-                plan.records.push_back(r);
-            };
             walkDoor(horn, {21.0f, 39.5f}, {0.0f, -1.0f}, 13.0f);
             const float landing = 13.0f, walk = kWalk, deckTop = walk + 0.25f + vs;
             // A level piece straight out of the door (its end parallel to the tower's face), then the slope to the walk.
@@ -851,23 +797,23 @@ namespace vortex::voxel {
             const float span = Length(edge - from), slope = (deckTop - landing) / span;
             const glm::vec2 dir = (edge - from) / span, side(-dir.y, dir.x);
             fbox(14.875f, 20.0f, 17.125f, 21.5f, walk, walk + 2.25f, 0);   // the doorway through the south wall's parapet, clear of the deck
-            fbeam({16.0f, 19.25f}, {16.0f, 18.75f}, 0.75f, walk, walk + vs, m.planks, 0.0f);
-            fbeam(door, from - glm::vec2(0.0f, 0.375f), 0.75f, landing - 0.25f, landing, m.planks, 0.0f);
+            beam({16.0f, 19.25f}, {16.0f, 18.75f}, 0.75f, walk, walk + vs, m.planks, 0.0f);
+            beam(door, from - glm::vec2(0.0f, 0.375f), 0.75f, landing - 0.25f, landing, m.planks, 0.0f);
             plan.records.back().trim |= FortTrim_Free;
-            fbeam(from, edge, 0.75f, landing - 0.25f, landing, m.planks, deckTop - landing);
+            beam(from, edge, 0.75f, landing - 0.25f, landing, m.planks, deckTop - landing);
             plan.records.back().trim |= FortTrim_Free;
-            fbeam(edge, to, 0.75f, deckTop - 0.25f, deckTop, m.planks, 0.0f);
+            beam(edge, to, 0.75f, deckTop - 0.25f, deckTop, m.planks, 0.0f);
             plan.records.back().trim |= FortTrim_Free;
             const glm::vec2 beamEnd = edge - dir * 0.5f;
             const float beamRise = slope * Length(beamEnd - from);
-            for (const float s : {-0.625f, 0.625f}) fbeam(from + side * s, beamEnd + side * s, 0.125f, landing - 0.5f, landing - 0.25f, m.wood, beamRise);
+            for (const float s : {-0.625f, 0.625f}) beam(from + side * s, beamEnd + side * s, 0.125f, landing - 0.5f, landing - 0.25f, m.wood, beamRise);
             // The struts at the span's middle: the island search floods 12 m round a cut, so the whole deck lies in reach.
             const float along = span * 0.5f;
             const glm::vec2 strut = from + dir * along;
             const float foot = std::min(ground(P(strut.x + side.x * 0.625f, strut.y + side.y * 0.625f)), ground(P(strut.x - side.x * 0.625f, strut.y - side.y * 0.625f))) - H0;
             const float under = landing + slope * along - 0.25f;
             for (const float s : {-0.625f, 0.625f})
-                fbeam(strut + side * s - dir * 0.1875f, strut + side * s + dir * 0.1875f, 0.1875f, foot - 0.5f, under, m.wood, 0.0f);
+                beam(strut + side * s - dir * 0.1875f, strut + side * s + dir * 0.1875f, 0.1875f, foot - 0.5f, under, m.wood, 0.0f);
             plan.walkway = true;
             plan.walkwayStrut = P(strut.x, strut.y);
             plan.walkwayGround = Y(foot);
@@ -897,22 +843,10 @@ namespace vortex::voxel {
         };
         // 10. The core's buildings: the hall (D1, 12 x 8 m, 2 storeys) and the chapel, ashlar shells under slate gables.
         const auto gable = [&](float cx, float cz, bool alongX, float half, float length, float eave) {
-            FortRecord r;
-            r.shape = FortShape::Roof;
-            r.roof = FortRoof::Gable;
-            r.block = FortBlock::Tower;
-            r.a = P(cx, cz);
-            r.b = alongX ? Dir(1.0f, 0.0f) : Dir(0.0f, 1.0f);
-            r.b = glm::abs(r.b);
-            r.half = half;
-            r.length = length;
-            r.lo = Y(eave);
-            r.height = 1.0f;
-            r.id = m.slate;
-            const float extent = std::max(half, length + 0.25f);
-            const float reach = extent * 2.0f + 0.5f + vs;
-            setBounds(r, r.a - reach, r.a + reach, r.lo - 0.5f, r.lo + half + vs);
-            plan.records.push_back(r);
+            // The slopes fall 1 m per metre, so the ridge stands `half` over the eaves.
+            const float reach = std::max(half, length + 0.25f) * 2.0f + 0.5f + vs;
+            const glm::vec2 ridge = glm::abs(alongX ? Dir(1.0f, 0.0f) : Dir(0.0f, 1.0f));
+            plan.records.push_back(FortGableRecord(P(cx, cz), ridge, half, length, Y(eave), 1.0f, m.slate, reach, vs));
         };
         const auto hallShell = [&](float x0, float z0, float x1, float z1, float floor, float wallTop) {
             fbox(x0, z0, x1, z1, floor - 1.0f, wallTop, m.ashlar);
@@ -1018,7 +952,7 @@ namespace vortex::voxel {
                 r.height = s.kind == FortBuilding::Barracks ? 2.0f : 1.0f;
                 r.id = s.kind == FortBuilding::Stables ? m.thatch : s.kind == FortBuilding::Forge ? m.roofTile : m.planks;
                 const glm::vec2 lo = glm::min(P(s.x0, 0.75f), P(s.x1, 6.25f)), hi = glm::max(P(s.x0, 0.75f), P(s.x1, 6.25f));
-                setBounds(r, lo - 0.5f, hi + 0.5f, Y(-1.5f), r.hi + 2.0f);
+                SetFortBounds(r, vs, lo - 0.5f, hi + 0.5f, Y(-1.5f), r.hi + 2.0f);
                 plan.records.push_back(r);
             }
         }
@@ -1133,8 +1067,8 @@ namespace vortex::voxel {
             const float reach = half + 0.5f;
             float gLo = 0.0f, gHi = 0.0f;
             groundRange(glm::min(r.a, r.b) - reach, glm::max(r.a, r.b) + reach, gLo, gHi);
-            setBounds(r, glm::min(r.a, r.b) - reach, glm::max(r.a, r.b) + reach, std::min(std::min(r.lo, r.hi), gLo) - 0.5f,
-                      std::max(r.lo, r.hi) + height + 0.5f);
+            SetFortBounds(r, vs, glm::min(r.a, r.b) - reach, glm::max(r.a, r.b) + reach, std::min(std::min(r.lo, r.hi), gLo) - 0.5f,
+                          std::max(r.lo, r.hi) + height + 0.5f);
             plan.records.push_back(r);
             return plan.records.size() - 1;
         };
@@ -1148,7 +1082,7 @@ namespace vortex::voxel {
             sp.half = 1.25f;
             sp.b = Dir(out.x, out.y);
             sp.height = height;
-            setBounds(sp, sp.a - (sp.half + 0.5f), sp.a + (sp.half + 0.5f), sp.lo - 0.5f, sp.hi + 2.5f);
+            SetFortBounds(sp, vs, sp.a - (sp.half + 0.5f), sp.a + (sp.half + 0.5f), sp.lo - 0.5f, sp.hi + 2.5f);
             plan.records.push_back(sp);
         };
         {
@@ -1576,19 +1510,6 @@ namespace vortex::voxel {
             constexpr float kTowerX = 41.0f, kTowerZ = 37.0f, kTowerHalf = 4.5f, kDeck = 17.2f;
             const size_t tower = block(FortBlock::MageTower, {kTowerX, kTowerZ}, north, kTowerHalf, 4.0f, kDeck);
             walkDoor(tower, {kTowerX, kTowerZ}, north, kCoreWalk);
-            const auto beam = [&](glm::vec2 a, glm::vec2 b, float half, float y0, float y1, uint8_t id, float rise) {
-                FortRecord r;
-                r.shape = FortShape::Beam;
-                r.a = P(a.x, a.y);
-                r.b = P(b.x, b.y);
-                r.half = half;
-                r.lo = Y(y0);
-                r.hi = Y(y1);
-                r.id = id;
-                r.height = rise;
-                setBounds(r, glm::min(r.a, r.b) - half - vs, glm::max(r.a, r.b) + half + vs, r.lo + std::min(0.0f, rise), r.hi + std::max(0.0f, rise));
-                plan.records.push_back(r);
-            };
             // The bridge from the north walk's inner edge (the core's north wall: 2 m thick on z 29) to the north door: planks
             // on 2 stringers, an oak rail on 2 posts each side.
             fbox(40.25f, 30.0f, 41.75f, 32.5f, 12.55f, kCoreWalk, m.planks);
@@ -1685,18 +1606,8 @@ namespace vortex::voxel {
             }
             {
                 const FortRecord& t = plan.records[tower];
-                FortRecord r;
-                r.shape = FortShape::Roof;
-                r.roof = FortRoof::Cone;
-                r.block = FortBlock::MageTower;
-                r.a = t.a;
-                r.b = t.b;
-                r.half = 4.75f;
-                r.lo = Y(kDeck + 2.55f);
-                r.height = 0.42f;
-                r.id = m.slate;
-                const float reach = r.half * (std::abs(t.b.x) + std::abs(t.b.y)) + 0.5f + vs;
-                setBounds(r, t.a - reach, t.a + reach, r.lo - 0.5f, r.lo + r.height * r.half + vs);
+                const float reach = 4.75f * (std::abs(t.b.x) + std::abs(t.b.y)) + 0.5f + vs;
+                const FortRecord r = FortConeRecord(t.a, t.b, FortBlock::MageTower, 4.75f, Y(kDeck + 2.55f), 0.42f, m.slate, reach, vs);
                 plan.records.push_back(r);
             }
             // An octagonal ring of apothem `a` round c, 1 voxel thick: plane 0 stands across z, 1 across x, 2 lies level.
@@ -1741,8 +1652,11 @@ namespace vortex::voxel {
         {
             const glm::vec3 kFlame(1.0f, 0.6f, 0.28f), kEmbers(1.0f, 0.42f, 0.16f);
             const auto cell = [&](glm::vec3 at, uint8_t id) {   // the one voxel holding `at`
-                const glm::ivec3 v(V(at.x), V(at.y), V(at.z));
-                boxRecord(at, at, id, v, v + 1);
+                FortRecord r = FortBoxRecord(glm::vec2(at.x, at.z), glm::vec2(at.x, at.z), at.y, at.y, id, vs);
+                // The bounds are the voxel that holds `at`, not the box's edge rule (which would give no voxel).
+                r.min = glm::ivec3(V(at.x), V(at.y), V(at.z));
+                r.max = r.min + 1;
+                plan.records.push_back(r);
             };
             // A torch on an iron bracket 2 voxels out of a face at plan (x, z), `n` out of it (plan), its flame at height y.
             const auto torch = [&](float x, float z, glm::vec2 n, float y) {
@@ -1976,42 +1890,40 @@ namespace vortex::voxel {
     uint64_t FortPlanHash(const FortPlan& plan) { return FortPlanHashAt(plan, kFortStampRevision); }
 
     uint64_t FortPlanHashAt(const FortPlan& plan, uint32_t stampRevision) {
-        uint64_t h = Mix(plan.placed ? 0x666f7274ull : 0ull);
-        const auto put = [&](uint64_t v) { h = Mix(h ^ v) + 0x9e3779b97f4a7c15ull; };
-        const auto putf = [&](float f) { put(std::bit_cast<uint32_t>(f)); };
+        HashStream hs(plan.placed ? 0x666f7274ull : 0ull);
         for (const FortRecord& r : plan.records) {
-            put(uint64_t(r.shape) | uint64_t(r.block) << 8 | uint64_t(r.id) << 16);
+            hs.Put(uint64_t(r.shape) | uint64_t(r.block) << 8 | uint64_t(r.id) << 16);
             for (const float f : {r.a.x, r.a.y, r.b.x, r.b.y, r.lo, r.hi, r.half, r.gapLo, r.gapHi, r.walkLeft, r.walkRight, r.walkLeftU, r.walkRightU,
                                   r.clearAt, r.flatA, r.flatB, r.height, r.grateTo, r.bulkheadAt})
-                putf(f);
+                hs.PutFloat(f);
             if (r.shape == FortShape::Block)
-                for (const float f : {r.walkLeftV, r.walkRightV, r.walkLeftDir.x, r.walkLeftDir.y, r.walkRightDir.x, r.walkRightDir.y}) putf(f);
-            put(uint64_t(r.caps) | uint64_t(r.trim) << 8 | uint64_t(r.roof) << 16 | uint64_t(r.building) << 24 | uint64_t(r.text) << 32);
-            for (const float f : {r.length, r.out.x, r.out.y, r.patchLo, r.patchHi}) putf(f);
+                for (const float f : {r.walkLeftV, r.walkRightV, r.walkLeftDir.x, r.walkLeftDir.y, r.walkRightDir.x, r.walkRightDir.y}) hs.PutFloat(f);
+            hs.Put(uint64_t(r.caps) | uint64_t(r.trim) << 8 | uint64_t(r.roof) << 16 | uint64_t(r.building) << 24 | uint64_t(r.text) << 32);
+            for (const float f : {r.length, r.out.x, r.out.y, r.patchLo, r.patchHi}) hs.PutFloat(f);
             if (IsTerrain(r)) {
-                put(uint64_t(r.corners) | uint64_t(r.fill) << 8 | uint64_t(r.cover) << 16);
+                hs.Put(uint64_t(r.corners) | uint64_t(r.fill) << 8 | uint64_t(r.cover) << 16);
                 for (int i = 0; i < int(r.corners); ++i)
-                    for (const float f : {r.points[size_t(i)].x, r.points[size_t(i)].y, r.points[size_t(i)].z}) putf(f);
+                    for (const float f : {r.points[size_t(i)].x, r.points[size_t(i)].y, r.points[size_t(i)].z}) hs.PutFloat(f);
             }
-            put(uint64_t(uint32_t(r.min.x)) | uint64_t(uint32_t(r.min.y)) << 32);
-            put(uint64_t(uint32_t(r.min.z)) | uint64_t(uint32_t(r.max.x)) << 32);
-            put(uint64_t(uint32_t(r.max.y)) | uint64_t(uint32_t(r.max.z)) << 32);
+            hs.Put(uint64_t(uint32_t(r.min.x)) | uint64_t(uint32_t(r.min.y)) << 32);
+            hs.Put(uint64_t(uint32_t(r.min.z)) | uint64_t(uint32_t(r.max.x)) << 32);
+            hs.Put(uint64_t(uint32_t(r.max.y)) | uint64_t(uint32_t(r.max.z)) << 32);
         }
-        put(stampRevision);
+        hs.Put(stampRevision);
         for (const std::string& t : plan.texts) {
-            put(t.size());
-            for (const char c : t) put(uint64_t(uint8_t(c)));
+            hs.Put(t.size());
+            for (const char c : t) hs.Put(uint64_t(uint8_t(c)));
         }
-        for (const float f : {plan.guardLever.x, plan.guardLever.y, plan.guardLever.z}) putf(f);
+        for (const float f : {plan.guardLever.x, plan.guardLever.y, plan.guardLever.z}) hs.PutFloat(f);
         for (const FortGate& g : plan.gates)
-            for (const float f : {g.a.x, g.a.y, g.a.z, g.b.x, g.b.y, g.b.z, g.height, g.lever.x, g.lever.y, g.lever.z}) putf(f);
+            for (const float f : {g.a.x, g.a.y, g.a.z, g.b.x, g.b.y, g.b.z, g.height, g.lever.x, g.lever.y, g.lever.z}) hs.PutFloat(f);
         for (const FortLight& l : plan.lights)
-            for (const float f : {l.at.x, l.at.y, l.at.z, l.color.x, l.color.y, l.color.z, l.intensity, l.radius}) putf(f);
+            for (const float f : {l.at.x, l.at.y, l.at.z, l.color.x, l.color.y, l.color.z, l.intensity, l.radius}) hs.PutFloat(f);
         for (const FortPropSpot& o : plan.props) {
-            put(uint64_t(o.kind) | uint64_t(o.alongX) << 8);
-            for (const float f : {o.at.x, o.at.y, o.at.z}) putf(f);
+            hs.Put(uint64_t(o.kind) | uint64_t(o.alongX) << 8);
+            for (const float f : {o.at.x, o.at.y, o.at.z}) hs.PutFloat(f);
         }
-        return h;
+        return hs.Value();
     }
 
     float FortWalk(const FortRecord& wall, float t) {

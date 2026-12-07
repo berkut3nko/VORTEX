@@ -23,6 +23,7 @@ module;
 module vortex.voxel;
 
 import vortex.core;
+import vortex.math;
 
 // The structure bench (engine/docs/design/land.md "Structure bench"). The field is made the way the land generator
 // makes it: the generator's ground and cover with no plants, then StampFort for each record in plan order, on the same
@@ -48,7 +49,6 @@ namespace vortex::voxel {
             }
         }
 
-        int FloorDiv(int a, int b) { return a / b - ((a % b != 0) && ((a < 0) != (b < 0)) ? 1 : 0); }
         float Dot(glm::vec2 a, glm::vec2 b) { return a.x * b.x + a.y * b.y; }
 
         /// The synthetic terrain's height over the base at `d` metres from the middle.
@@ -619,10 +619,10 @@ namespace vortex::voxel {
         const int pad = int(std::ceil(options.margin * inv));
         auto fieldPtr = std::make_shared<BenchField>();
         BenchField& field = *fieldPtr;
-        field.chunkMin = glm::ivec3(FloorDiv(rmin.x - pad, kChunkSize), 0, FloorDiv(rmin.z - pad, kChunkSize));
-        field.chunkMax = glm::ivec3(FloorDiv(rmax.x + pad - 1, kChunkSize) + 1, 0, FloorDiv(rmax.z + pad - 1, kChunkSize) + 1);
+        field.chunkMin = glm::ivec3(math::FloorDiv(rmin.x - pad, kChunkSize), 0, math::FloorDiv(rmin.z - pad, kChunkSize));
+        field.chunkMax = glm::ivec3(math::FloorDiv(rmax.x + pad - 1, kChunkSize) + 1, 0, math::FloorDiv(rmax.z + pad - 1, kChunkSize) + 1);
         const std::shared_ptr<IWorldGenerator> generator = CreateLandGenerator(out.map, land);
-        int lowRow = FloorDiv(rmin.y, kChunkSize) - 1, highRow = FloorDiv(rmax.y - 1, kChunkSize) + 1;
+        int lowRow = math::FloorDiv(rmin.y, kChunkSize) - 1, highRow = math::FloorDiv(rmax.y - 1, kChunkSize) + 1;
         uint8_t below = land.materials.stoneDark;
         for (int cz = field.chunkMin.z; cz < field.chunkMax.z; ++cz)
             for (int cx = field.chunkMin.x; cx < field.chunkMax.x; ++cx) {
@@ -821,9 +821,9 @@ namespace vortex::voxel {
             const glm::ivec3 lo(r.min.x, std::max(r.min.y, y0), r.min.z), hi(r.max.x, std::min(r.max.y, y1), r.max.z);
             if (lo.y >= hi.y) return b;
             float ground[kChunkSize * kChunkSize];
-            for (int cy = FloorDiv(lo.y, kChunkSize); cy <= FloorDiv(hi.y - 1, kChunkSize); ++cy)
-                for (int cz = FloorDiv(lo.z, kChunkSize); cz <= FloorDiv(hi.z - 1, kChunkSize); ++cz)
-                    for (int cx = FloorDiv(lo.x, kChunkSize); cx <= FloorDiv(hi.x - 1, kChunkSize); ++cx) {
+            for (int cy = math::FloorDiv(lo.y, kChunkSize); cy <= math::FloorDiv(hi.y - 1, kChunkSize); ++cy)
+                for (int cz = math::FloorDiv(lo.z, kChunkSize); cz <= math::FloorDiv(hi.z - 1, kChunkSize); ++cz)
+                    for (int cx = math::FloorDiv(lo.x, kChunkSize); cx <= math::FloorDiv(hi.x - 1, kChunkSize); ++cx) {
                         const glm::ivec3 c0 = glm::ivec3(cx, cy, cz) * kChunkSize;
                         for (int z = 0; z < kChunkSize; ++z)
                             for (int x = 0; x < kChunkSize; ++x) ground[x + z * kChunkSize] = field.Ground(c0.x + x, c0.z + z);

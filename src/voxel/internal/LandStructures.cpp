@@ -14,6 +14,8 @@ module;
 module vortex.voxel;
 
 import vortex.core;
+import vortex.math;
+import :fortrecords;
 
 // The wayside structures (engine/docs/design/land.md "Wayside structures"). Each type is a small plan of Box, Beam and
 // Roof records in the structure's own frame (u to its front, v to its left), turned in quarter turns into the world, so
@@ -28,14 +30,6 @@ namespace vortex::voxel {
         constexpr float kEdge = 24.0f;          // metres kept from the fine grid's border
         constexpr float kFoundation = 1.5f;
         constexpr float kPiece = 1.0f;          // a ruined wall's top changes every metre
-
-        uint64_t Mix(uint64_t x) {
-            x ^= x >> 30;
-            x *= 0xbf58476d1ce4e5b9ull;
-            x ^= x >> 27;
-            x *= 0x94d049bb133111ebull;
-            return x ^ (x >> 31);
-        }
 
         uint8_t Or(uint8_t id, uint8_t fallback) { return id != 0 ? id : fallback; }
 
@@ -146,11 +140,7 @@ namespace vortex::voxel {
                         hi = std::max(hi, g);
                     }
             }
-            int V(float metres) const { return int(std::floor(metres / vs)); }
-            /// A box's edge (metres) as a voxel plane: the box holds the voxels whose centres lie in it, the rule of the beams,
-            /// the roofs and Hollowkeep's boxes, so the parts of a structure meet on one voxel plane at any voxel size (the
-            /// site's middle lies on a voxel plane).
-            int Edge(float e) const { return -int(std::floor(0.5f - e / vs)); }
+            int V(float metres) const { return FortVoxelOf(metres, vs); }
             /// A run of `length` metres in pieces of about `piece`: their count and their length, a whole number of voxels,
             /// so the pieces of a run (and two doors of one run) are the same size in voxels; the last piece takes the rest.
             int Pieces(float length, float piece) const { return std::max(1, int(std::floor(length / piece + 0.5f))); }
@@ -165,71 +155,28 @@ namespace vortex::voxel {
             }
             float R(uint32_t salt) const { return HashToFloat(Hash32(m_Hash + salt * 0x9e3779b9u)); }
 
+            /// A box over the local rectangle from y0 to y1 (none when y1 <= y0). It holds the voxels whose centres lie in it,
+            /// the rule of the beams, the roofs and Hollowkeep's boxes, so the parts of a structure meet on one voxel plane
+            /// at any voxel size (the site's middle lies on a voxel plane).
             void Box(float u0, float v0, float u1, float v1, float y0, float y1, uint8_t id) {
                 if (y1 <= y0) return;
                 const glm::vec2 a = W(u0, v0), b = W(u1, v1);
-                const glm::vec2 lo = glm::min(a, b), hi = glm::max(a, b);
-                FortRecord r;
-                r.shape = FortShape::Box;
-                r.id = id;
-                r.a = lo;
-                r.b = hi;
-                r.lo = y0;
-                r.hi = y1;
-                r.min = glm::ivec3(Edge(lo.x), Edge(y0), Edge(lo.y));
-                r.max = glm::max(glm::ivec3(Edge(hi.x), Edge(y1), Edge(hi.y)), r.min + 1);
-                Add(r);
+                Add(FortBoxRecord(glm::min(a, b), glm::max(a, b), y0, y1, id, vs));
             }
             /// An oriented beam from (u0, v0) to (u1, v1), `half` either side, from y0 to y1, rising `rise` towards the end.
             void Beam(float u0, float v0, float u1, float v1, float half, float y0, float y1, uint8_t id, float rise = 0.0f) {
-                FortRecord r;
-                r.shape = FortShape::Beam;
-                r.a = W(u0, v0);
-                r.b = W(u1, v1);
-                r.half = half;
-                r.lo = y0;
-                r.hi = y1;
-                r.id = id;
-                r.height = rise;
-                const glm::vec2 lo = glm::min(r.a, r.b) - half - vs, hi = glm::max(r.a, r.b) + half + vs;
-                r.min = glm::ivec3(V(lo.x), V(y0 + std::min(0.0f, rise)), V(lo.y));
-                r.max = glm::max(glm::ivec3(V(hi.x) + 1, V(y1 + std::max(0.0f, rise)) + 1, V(hi.y) + 1), r.min + 1);
-                Add(r);
+                Add(FortBeamRecord(W(u0, v0), W(u1, v1), half, y0, y1, id, rise, vs));
             }
             /// A square pyramid roof over (u, v), its eaves `half` out at `eave`, rising `pitch` per metre in.
             void Pyramid(float u, float v, float half, float eave, float pitch, uint8_t cover) {
-                FortRecord r;
-                r.shape = FortShape::Roof;
-                r.roof = FortRoof::Cone;
-                r.block = FortBlock::Keep;
-                r.a = W(u, v);
-                r.b = Turned(m_Site.turn, {1.0f, 0.0f});
-                r.half = half;
-                r.lo = eave;
-                r.height = pitch;
-                r.id = cover;
                 const float reach = half * 2.0f + 0.5f + vs;
-                r.min = glm::ivec3(V(r.a.x - reach), V(eave - 0.5f), V(r.a.y - reach));
-                r.max = glm::max(glm::ivec3(V(r.a.x + reach) + 1, V(eave + pitch * half + vs) + 1, V(r.a.y + reach) + 1), r.min + 1);
-                Add(r);
+                Add(FortConeRecord(W(u, v), Turned(m_Site.turn, {1.0f, 0.0f}), FortBlock::Keep, half, eave, pitch, cover, reach, vs));
             }
             /// A gable roof over (u, v) whose ridge runs along v, `length` either side; the slopes fall `pitch` per metre
             /// to the eaves `half` out along u.
             void Gable(float u, float v, float half, float length, float eave, float pitch, uint8_t cover) {
-                FortRecord r;
-                r.shape = FortShape::Roof;
-                r.roof = FortRoof::Gable;
-                r.a = W(u, v);
-                r.b = Turned(m_Site.turn, {0.0f, 1.0f});
-                r.half = half;
-                r.length = length;
-                r.lo = eave;
-                r.height = pitch;
-                r.id = cover;
                 const float reach = std::max(half, length + 0.25f) + 0.5f + vs;
-                r.min = glm::ivec3(V(r.a.x - reach), V(eave - 0.5f), V(r.a.y - reach));
-                r.max = glm::max(glm::ivec3(V(r.a.x + reach) + 1, V(eave + pitch * half + vs) + 1, V(r.a.y + reach) + 1), r.min + 1);
-                Add(r);
+                Add(FortGableRecord(W(u, v), Turned(m_Site.turn, {0.0f, 1.0f}), half, length, eave, pitch, cover, reach, vs));
             }
 
             /// A ruined wall from (u0, v0) to (u1, v1) (one of them a thin axis), cut into pieces of a metre along its long
@@ -2835,7 +2782,7 @@ namespace vortex::voxel {
         out.bucket = std::max(1, int(std::floor(32.0f / vs)));
         if (!out.sites.empty()) {
             glm::ivec2 lo(INT32_MAX), hi(INT32_MIN);
-            const auto cellOf = [&](int v) { return v >= 0 ? v / out.bucket : -((-v + out.bucket - 1) / out.bucket); };
+            const auto cellOf = [&](int v) { return math::FloorDiv(v, out.bucket); };
             for (const LandStructureSite& s : out.sites) {
                 lo = glm::min(lo, glm::ivec2(cellOf(s.min.x), cellOf(s.min.z)));
                 hi = glm::max(hi, glm::ivec2(cellOf(s.max.x - 1), cellOf(s.max.z - 1)));
@@ -2854,21 +2801,20 @@ namespace vortex::voxel {
     }
 
     uint64_t LandStructuresHash(const LandStructures& structures) {
-        uint64_t h = Mix(0x77617973ull ^ structures.sites.size());
-        const auto put = [&](uint64_t v) { h = Mix(h ^ v) + 0x9e3779b97f4a7c15ull; };
+        HashStream hs(0x77617973ull ^ structures.sites.size());
         for (const LandStructureSite& s : structures.sites) {
-            put(uint64_t(s.kind) | uint64_t(uint32_t(s.turn)) << 8);
-            for (const float f : {s.at.x, s.at.y, s.ground, s.radius}) put(std::bit_cast<uint32_t>(f));
-            put(FortPlanHash(s.plan));
+            hs.Put(uint64_t(s.kind) | uint64_t(uint32_t(s.turn)) << 8);
+            for (const float f : {s.at.x, s.at.y, s.ground, s.radius}) hs.PutFloat(f);
+            hs.Put(FortPlanHash(s.plan));
         }
-        return h;
+        return hs.Value();
     }
 
     void LandStructuresIn(const LandStructures& structures, int x0, int z0, int x1, int z1, std::vector<uint32_t>& out) {
         out.clear();
         if (structures.index.empty()) return;
         const int b = structures.bucket;
-        const auto cellOf = [b](int v) { return v >= 0 ? v / b : -((-v + b - 1) / b); };
+        const auto cellOf = [b](int v) { return math::FloorDiv(v, b); };
         const int cx0 = std::max(cellOf(x0) - structures.cellMin.x, 0), cx1 = std::min(cellOf(x1 - 1) - structures.cellMin.x, structures.cells.x - 1);
         const int cz0 = std::max(cellOf(z0) - structures.cellMin.y, 0), cz1 = std::min(cellOf(z1 - 1) - structures.cellMin.y, structures.cells.y - 1);
         for (int cz = cz0; cz <= cz1; ++cz)

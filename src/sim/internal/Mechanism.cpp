@@ -163,11 +163,7 @@ namespace vortex::sim {
             return false;
         }
 
-        glm::ivec3 QuantizeSixteenth(const glm::dvec3& p, float voxelSize) {
-            const double scale = 16.0 / static_cast<double>(voxelSize);
-            return {static_cast<int>(std::llround(p.x * scale)), static_cast<int>(std::llround(p.y * scale)),
-                    static_cast<int>(std::llround(p.z * scale))};
-        }
+        glm::ivec3 QuantizeSixteenth(const glm::dvec3& p, float voxelSize) { return voxel::MetresToQ(p, voxelSize); }
     }
 
     const std::array<uint32_t, 65> kEaseOut = MakeEaseOut();
