@@ -558,9 +558,7 @@ namespace vortex::sim {
         z.kind = ZoneKind::Impulse;
         z.teamMask = 0xFF;
         z.shape.kind = voxel::kShapeCylinder;
-        z.shape.a = glm::ivec3(static_cast<int32_t>(std::llround(static_cast<double>(slam.centre.x) * q)),
-                               static_cast<int32_t>(std::llround(static_cast<double>(slam.centre.y) * q)),
-                               static_cast<int32_t>(std::llround(static_cast<double>(slam.centre.z) * q)));
+        z.shape.a = voxel::MetresToQ(glm::dvec3(slam.centre), voxelSize);
         z.shape.b = z.shape.a;
         z.shape.radiusQ = static_cast<uint16_t>(std::lround(static_cast<double>(r.slamRadius) * q));
         z.shape.halfHeightQ = static_cast<uint16_t>(std::lround(static_cast<double>(r.slamHalfHeight) * q));

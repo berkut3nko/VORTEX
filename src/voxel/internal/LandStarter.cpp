@@ -14,6 +14,7 @@ module;
 module vortex.voxel;
 
 import vortex.core;
+import vortex.math;
 
 // The starter region in detail (engine/docs/design/land.md L6-L8, [land-4]): the fine grid with strata cliffs,
 // Hollowkeep's site, the points of interest, the cave and the roads. Like the coarse bake it is deterministic on every
@@ -26,17 +27,7 @@ namespace vortex::voxel {
         constexpr float kEdgeFade = 16.0f;          // the fine grid's correction fades to 0 over its outer metres
 
         /// Smooth value noise in [0, 1) from integer hashes (no libm); x and z in lattice steps.
-        float HashNoise(uint32_t seed, float x, float z) {
-            const float x0 = std::floor(x), z0 = std::floor(z);
-            const int ix = int(x0), iz = int(z0);
-            float fx = x - x0, fz = z - z0;
-            fx = fx * fx * (3.0f - 2.0f * fx);
-            fz = fz * fz * (3.0f - 2.0f * fz);
-            auto at = [&](int a, int b) { return float(Hash3(a, b, 0x517e, seed) >> 8) * (1.0f / 16777216.0f); };
-            const float top = at(ix, iz) + (at(ix + 1, iz) - at(ix, iz)) * fx;
-            const float bottom = at(ix, iz + 1) + (at(ix + 1, iz + 1) - at(ix, iz + 1)) * fx;
-            return top + (bottom - top) * fz;
-        }
+        float HashNoise(uint32_t seed, float x, float z) { return math::ValueNoise2(seed, 0x517e, x, z); }
 
         float SmoothStep(float a, float b, float x) {
             const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);

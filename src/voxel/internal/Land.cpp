@@ -14,6 +14,9 @@ module;
 
 module vortex.voxel;
 
+import vortex.core;
+import vortex.math;
+
 // The world map bake (engine/docs/design/land.md): erosion (L3) and water at fixed levels (L4) on the coarse grid.
 // The same map files must bake to the same world on every machine (the map is the seed): the bake runs on one thread
 // in a fixed order and uses only +, -, *, /, sqrt, floor and comparisons on floats, which IEEE 754 rounds exactly.
@@ -26,32 +29,17 @@ namespace vortex::voxel {
 
         double Since(Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); }
 
-        constexpr uint64_t Mix(uint64_t x) {
-            x ^= x >> 30;
-            x *= 0xbf58476d1ce4e5b9ull;
-            x ^= x >> 27;
-            x *= 0x94d049bb133111ebull;
-            x ^= x >> 31;
-            return x;
-        }
-
-        float Unit(uint64_t a) { return float(Mix(a) >> 40) * (1.0f / 16777216.0f); }
+        float Unit(uint64_t a) { return float(Mix64(a) >> 40) * (1.0f / 16777216.0f); }
 
         float Lattice(uint64_t salt, int x, int z) {
             return Unit(salt ^ (uint64_t(uint32_t(x)) << 32 | uint32_t(z)));
         }
 
-        int FloorDiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
-
         /// Smooth value noise in [0, 1) with a lattice every `step` cells.
         float ValueNoise(uint64_t salt, int x, int z, int step) {
-            const int gx = FloorDiv(x, step), gz = FloorDiv(z, step);
-            float fx = float(x - gx * step) / float(step), fz = float(z - gz * step) / float(step);
-            fx = fx * fx * (3.0f - 2.0f * fx);
-            fz = fz * fz * (3.0f - 2.0f * fz);
-            const float a = Lattice(salt, gx, gz), b = Lattice(salt, gx + 1, gz);
-            const float c = Lattice(salt, gx, gz + 1), d = Lattice(salt, gx + 1, gz + 1);
-            return (a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fz;
+            const int gx = math::FloorDiv(x, step), gz = math::FloorDiv(z, step);
+            return math::ValueNoise2([&](int a, int b) { return Lattice(salt, a, b); }, gx, gz, float(x - gx * step) / float(step),
+                                     float(z - gz * step) / float(step));
         }
 
         constexpr int kDx[8] = {1, -1, 0, 0, 1, 1, -1, -1};
@@ -174,7 +162,7 @@ namespace vortex::voxel {
                     if (base >= 8 || hgt > 30.0f) {
                         const float tilt = ValueNoise(st.seed ^ 0x5354u, x, z, 64) * 3.0f * st.strataBand;
                         const int band = int(std::floor((hgt + tilt) / st.strataBand));
-                        if (Mix(st.seed ^ uint64_t(uint32_t(band))) % 3 == 0) base = uint8_t(std::min(15, base + 6));
+                        if (Mix64(st.seed ^ uint64_t(uint32_t(band))) % 3 == 0) base = uint8_t(std::min(15, base + 6));
                     }
                     m.hardness[i] = base;
                 }
@@ -616,61 +604,59 @@ namespace vortex::voxel {
     }
 
     uint64_t LandSourceHash(const LandSource& s) {
-        uint64_t h = Mix(0x4c414e44534f5552ull ^ (uint64_t(uint32_t(s.width)) << 32 | uint32_t(s.height)));   // "LANDSOUR"
-        auto put = [&](uint64_t v) { h = Mix(h ^ v) + 0x9e3779b97f4a7c15ull; };
-        put(std::bit_cast<uint32_t>(s.metresPerPixel) ^ uint64_t(uint32_t(s.starterRegion)) << 32);
+        HashStream hs(0x4c414e44534f5552ull ^ (uint64_t(uint32_t(s.width)) << 32 | uint32_t(s.height)));   // "LANDSOUR"
+        hs.Put(std::bit_cast<uint32_t>(s.metresPerPixel) ^ uint64_t(uint32_t(s.starterRegion)) << 32);
         for (size_t i = 0; i < s.heights.size(); ++i) {
             const uint64_t b = i < s.biomes.size() ? s.biomes[i] : 0, r = i < s.regions.size() ? s.regions[i] : 0;
-            put(std::bit_cast<uint32_t>(s.heights[i]) ^ b << 32 ^ r << 40);
+            hs.Put(std::bit_cast<uint32_t>(s.heights[i]) ^ b << 32 ^ r << 40);
         }
         for (const LandPoint& p : s.points) {
-            put(std::bit_cast<uint32_t>(p.x) ^ uint64_t(std::bit_cast<uint32_t>(p.z)) << 32);
-            put(uint64_t(p.kind));
+            hs.Put(std::bit_cast<uint32_t>(p.x) ^ uint64_t(std::bit_cast<uint32_t>(p.z)) << 32);
+            hs.Put(uint64_t(p.kind));
         }
-        return h;
+        return hs.Value();
     }
 
     uint64_t LandHash(const LandMap& m) {
-        uint64_t h = Mix(uint64_t(m.width) << 32 | uint32_t(m.height));
-        auto put = [&](uint64_t v) { h = Mix(h ^ v) + 0x9e3779b97f4a7c15ull; };
-        put(std::bit_cast<uint32_t>(m.cellSize));
+        HashStream hs(uint64_t(m.width) << 32 | uint32_t(m.height));
+        hs.Put(std::bit_cast<uint32_t>(m.cellSize));
         for (size_t i = 0; i < m.heights.size(); ++i) {
-            put(std::bit_cast<uint32_t>(m.heights[i]));
-            put(std::bit_cast<uint32_t>(m.water[i]) ^ uint64_t(m.waterKind[i]) << 32 ^ uint64_t(m.hardness[i]) << 40);
+            hs.Put(std::bit_cast<uint32_t>(m.heights[i]));
+            hs.Put(std::bit_cast<uint32_t>(m.water[i]) ^ uint64_t(m.waterKind[i]) << 32 ^ uint64_t(m.hardness[i]) << 40);
         }
-        for (const LandLake& lake : m.lakes) put(std::bit_cast<uint32_t>(lake.level) ^ uint64_t(lake.cells) << 32);
+        for (const LandLake& lake : m.lakes) hs.Put(std::bit_cast<uint32_t>(lake.level) ^ uint64_t(lake.cells) << 32);
         for (const LandRiver& river : m.rivers) {
-            put(river.cells.size() ^ uint64_t(river.end) << 40);
-            for (uint32_t c : river.cells) put(c);
+            hs.Put(river.cells.size() ^ uint64_t(river.end) << 40);
+            for (uint32_t c : river.cells) hs.Put(c);
         }
         const LandFine& f = m.fine;
-        put(uint64_t(uint32_t(f.x0)) << 32 | uint32_t(f.z0));
-        put(uint64_t(uint32_t(f.width)) << 32 | uint32_t(f.height));
+        hs.Put(uint64_t(uint32_t(f.x0)) << 32 | uint32_t(f.z0));
+        hs.Put(uint64_t(uint32_t(f.width)) << 32 | uint32_t(f.height));
         for (size_t i = 0; i < f.delta.size(); ++i) {
-            put(std::bit_cast<uint32_t>(f.delta[i]) ^ uint64_t(f.surface[i]) << 32 ^ uint64_t(f.detail[i]) << 40);
+            hs.Put(std::bit_cast<uint32_t>(f.delta[i]) ^ uint64_t(f.surface[i]) << 32 ^ uint64_t(f.detail[i]) << 40);
         }
-        put(std::bit_cast<uint32_t>(m.site.x) ^ uint64_t(std::bit_cast<uint32_t>(m.site.z)) << 32);
-        put(std::bit_cast<uint32_t>(m.site.keepGround) ^ uint64_t(m.site.placed) << 32 ^ uint64_t(uint32_t(m.site.gate)) << 40);
-        put(std::bit_cast<uint32_t>(m.site.gateGround));
+        hs.Put(std::bit_cast<uint32_t>(m.site.x) ^ uint64_t(std::bit_cast<uint32_t>(m.site.z)) << 32);
+        hs.Put(std::bit_cast<uint32_t>(m.site.keepGround) ^ uint64_t(m.site.placed) << 32 ^ uint64_t(uint32_t(m.site.gate)) << 40);
+        hs.Put(std::bit_cast<uint32_t>(m.site.gateGround));
         for (int k = 0; k < kSiteDirections; ++k) {
-            put(std::bit_cast<uint32_t>(m.site.curtain[size_t(k)]) ^ uint64_t(std::bit_cast<uint32_t>(m.site.inner[size_t(k)])) << 32);
+            hs.Put(std::bit_cast<uint32_t>(m.site.curtain[size_t(k)]) ^ uint64_t(std::bit_cast<uint32_t>(m.site.inner[size_t(k)])) << 32);
         }
         for (const LandPoint& p : m.points) {
-            put(std::bit_cast<uint32_t>(p.x) ^ uint64_t(std::bit_cast<uint32_t>(p.z)) << 32);
-            put(uint64_t(p.kind));
+            hs.Put(std::bit_cast<uint32_t>(p.x) ^ uint64_t(std::bit_cast<uint32_t>(p.z)) << 32);
+            hs.Put(uint64_t(p.kind));
         }
         for (const LandRoad& road : m.roads) {
-            put(uint64_t(road.from) << 8 | road.to | uint64_t(road.trail) << 16);
+            hs.Put(uint64_t(road.from) << 8 | road.to | uint64_t(road.trail) << 16);
             for (size_t i = 0; i < road.x.size(); ++i) {
-                put(std::bit_cast<uint32_t>(road.x[i]) ^ uint64_t(std::bit_cast<uint32_t>(road.z[i])) << 32);
-                put(std::bit_cast<uint32_t>(road.bed[i]));
+                hs.Put(std::bit_cast<uint32_t>(road.x[i]) ^ uint64_t(std::bit_cast<uint32_t>(road.z[i])) << 32);
+                hs.Put(std::bit_cast<uint32_t>(road.bed[i]));
             }
         }
         for (int k = 0; k < 2; ++k) {
-            put(std::bit_cast<uint32_t>(m.cave.x[k]) ^ uint64_t(std::bit_cast<uint32_t>(m.cave.z[k])) << 32);
-            put(std::bit_cast<uint32_t>(m.cave.y[k]) ^ uint64_t(m.cave.placed) << 32);
+            hs.Put(std::bit_cast<uint32_t>(m.cave.x[k]) ^ uint64_t(std::bit_cast<uint32_t>(m.cave.z[k])) << 32);
+            hs.Put(std::bit_cast<uint32_t>(m.cave.y[k]) ^ uint64_t(m.cave.placed) << 32);
         }
-        return h;
+        return hs.Value();
     }
 
     std::string CheckLand(const LandMap& m) {

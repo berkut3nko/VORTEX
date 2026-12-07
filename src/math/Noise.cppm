@@ -159,4 +159,25 @@ export namespace vortex::math {
 
         uint32_t m_Seed;
     };
+
+    /**
+     * @brief Smooth 2D value noise from the 4 lattice values round cell (ix, iz): smoothstep weights of fx and fz (each in
+     * [0, 1)), a blend along x on both rows, then along z. `at(x, z)` gives a lattice value.
+     * @details Uses only +, - and *, so it is the same on every machine (the land bake and the land generator use it).
+     */
+    template <class Lattice>
+    float ValueNoise2(Lattice&& at, int ix, int iz, float fx, float fz) {
+        fx = fx * fx * (3.0f - 2.0f * fx);
+        fz = fz * fz * (3.0f - 2.0f * fz);
+        const float a = at(ix, iz), b = at(ix + 1, iz);
+        const float c = at(ix, iz + 1), d = at(ix + 1, iz + 1);
+        const float top = a + (b - a) * fx, bottom = c + (d - c) * fx;
+        return top + (bottom - top) * fz;
+    }
+
+    /// @brief ValueNoise2 over the lattice HashToFloat(Hash3(x, z, salt, seed)) in [0, 1); x and z in lattice steps.
+    inline float ValueNoise2(uint32_t seed, int32_t salt, float x, float z) {
+        const float x0 = std::floor(x), z0 = std::floor(z);
+        return ValueNoise2([&](int a, int b) { return HashToFloat(Hash3(a, b, salt, seed)); }, int(x0), int(z0), x - x0, z - z0);
+    }
 }

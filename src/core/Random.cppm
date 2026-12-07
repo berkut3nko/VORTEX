@@ -1,5 +1,6 @@
 module;
 
+#include <bit>
 #include <cstdint>
 
 export module vortex.core:random;
@@ -28,6 +29,33 @@ export namespace vortex {
 
     /// @brief Maps a hash to [0, 1).
     constexpr float HashToFloat(uint32_t h) { return static_cast<float>(h >> 8) * (1.0f / 16777216.0f); }
+
+    /// @brief splitmix64's finaliser: a bijection on 64 bits with full avalanche.
+    constexpr uint64_t Mix64(uint64_t x) {
+        x ^= x >> 30;
+        x *= 0xbf58476d1ce4e5b9ull;
+        x ^= x >> 27;
+        x *= 0x94d049bb133111ebull;
+        x ^= x >> 31;
+        return x;
+    }
+
+    /**
+     * @brief A running 64-bit hash for golden values: it starts at Mix64(seed), and each value v makes
+     * h = Mix64(h ^ v) + 0x9e3779b97f4a7c15. Not commutative: the order of the values is part of the hash.
+     */
+    class HashStream {
+    public:
+        constexpr explicit HashStream(uint64_t seed) : m_Hash(Mix64(seed)) {}
+
+        constexpr void Put(uint64_t v) { m_Hash = Mix64(m_Hash ^ v) + 0x9e3779b97f4a7c15ull; }
+        /// @brief Absorbs the float's bits (so -0 and 0 differ, and every NaN payload counts).
+        constexpr void PutFloat(float f) { Put(std::bit_cast<uint32_t>(f)); }
+        constexpr uint64_t Value() const { return m_Hash; }
+
+    private:
+        uint64_t m_Hash;
+    };
 
     /**
      * @brief PCG32 random number generator: small, fast, statistically solid.
