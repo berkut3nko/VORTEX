@@ -102,8 +102,13 @@ export namespace vortex::net {
         uint8_t m_LastButtons = 0;
         // A breach or a stair cast in flight.
         uint32_t m_CastTick = 0, m_CheckTick = 0, m_Casts = 0;
+        std::optional<glm::vec3> m_StairsEnd;   ///< the top of the last stairs cast: climbed before the next cast
         glm::vec3 m_BreachFrom{0.0f};
         uint32_t m_BreachStart = 0;
+        bool m_Rework = false;                  ///< back at a breach the body did not pass: open at half of what is left
+        std::vector<uint8_t> m_Reworks;         ///< per step: the times the bot came back to it
+        uint32_t m_AdvanceTick = 0;             ///< a walk step: when it last came 0.5 m closer to its point
+        float m_AdvanceBest = 1.0e9f;
         bool m_Dead = false;
     };
 }

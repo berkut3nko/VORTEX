@@ -27,8 +27,10 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   [design/open-world.md](design/open-world.md) "Zones".
 - **[castle-4]..[castle-7] the castle-finish work (2026-12-08):** built in part, not reviewed; owner check 46.
   Built: Forfeit, the held box judged where ops land, the gates' marks, cauldrons, the bell's marks, tunnel torches
-  that go out, the event in `--siege-sim`. Open: routes that reach the sanctum unopposed, the siege gate in
-  `tools/verify.sh`, the well, the other doors, the defend bots' use of bars and cauldrons.
+  that go out, the event in `--siege-sim`. The routes work (2026-12-08): R2 reaches the sanctum unopposed in
+  32.6 s (5 % loss), the siege gate is G30 (tier full), G2's and G3's jambs reach the passage. Open: R1 (stopped at
+  G2's outer notch), R3, R4 and R5 to the sanctum, the well, the other doors, the defend bots' use of bars and
+  cauldrons.
   [design/castle-siege.md](design/castle-siege.md#stages).
 - **[castle-8] the castle event on the world server:** built in part, not reviewed. Open: the dome shell, the banner
   poles, the HUD line at the crossing, charges for members. [design/castle-siege.md](design/castle-siege.md#stages).
@@ -140,7 +142,7 @@ In rough order:
   presentation and tuning. None needs spread S4.
 - Hollowkeep v2 and its siege event ([design/castle-siege.md](design/castle-siege.md), designed 2026-12-01, the
   owner's request): [castle-1]..[castle-4] (the twin-crag site, the gate sequence, weak spots and the secret tunnel,
-  the siege simulation with gate G29) need no protocol change ([castle-4] built in part on 2026-12-02: the walk, the pilots and `--siege-sim` work; no route reaches the sanctum unopposed yet, so G29 waits; castle-siege.md "Bots"); [castle-5] interactions (built in part on 2026-12-02: 5 door leaves, 3 bars with the Locked rule, 48 prop spots, tunnel torches; on 2026-12-08: cauldrons, the bell's marks, tunnel torches that go out), [castle-6] the event rules
+  the siege simulation with gate G29) need no protocol change ([castle-4] built in part on 2026-12-02: the walk, the pilots and `--siege-sim` work; on 2026-12-08 R2 reaches the sanctum unopposed and the siege gate is G30; R1, R3-R5 do not yet; castle-siege.md "Bots"); [castle-5] interactions (built in part on 2026-12-02: 5 door leaves, 3 bars with the Locked rule, 48 prop spots, tunnel torches; on 2026-12-08: cauldrons, the bell's marks, tunnel torches that go out), [castle-6] the event rules
   on the fixed session (the hall claim, spawn points inside and round the castle, tickets; protocol 25; built in part on 2026-12-02;
   the open parts built on 2026-12-04 with protocol 27: the claim and tickets on the wire, the HUD lines, the held castle box,
   attacker sides beyond 2, the spawn choice, the leave rule, Abandoned and escaped defenders; castle-siege.md "The event
@@ -213,7 +215,7 @@ never been measured.
 
 ## State
 
-Tests: **1488** in ctest: 1480 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1489** in ctest: 1481 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
