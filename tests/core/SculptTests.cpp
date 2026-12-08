@@ -99,3 +99,22 @@ TEST(Sculpt, MirroringTwiceGivesTheSameVolume) {
     EXPECT_EQ(m.Get(0, 2, 0), 8);
     EXPECT_EQ(voxel::MirroredX(m).Data(), v.Data());
 }
+
+TEST(Sculpt, HalvingKeepsBlocksThinLinesAndRareDetailsAndDropsLoneVoxels) {
+    voxel::VoxelVolume v(glm::ivec3(8, 8, 8));
+    v.FillBox(glm::ivec3(0), glm::ivec3(4, 4, 4), 3);   // a block: coarse 2 x 2 x 2
+    v.Set(6, 0, 0, 5);                                  // a lone voxel: gone
+    for (int y = 4; y < 8; ++y) v.Set(6, y, 6, 7);      // a line one voxel thin: 2 of 8 a cell, kept
+    v.Set(1, 1, 1, 9);                                  // one rare voxel in the block: a detail, it wins its cell
+    const voxel::VoxelVolume h = voxel::Halved(v, glm::ivec3(0), glm::ivec3(4, 4, 4));
+    EXPECT_EQ(h.Get(0, 0, 0), 9);
+    EXPECT_EQ(h.Get(1, 1, 1), 3);
+    EXPECT_EQ(h.Get(3, 0, 0), 0);
+    EXPECT_EQ(h.Get(3, 2, 3), 7);
+    EXPECT_EQ(h.Get(3, 3, 3), 7);
+    // Shifted by one fine voxel: the first coarse cell holds 1 of the block's voxels: empty.
+    const voxel::VoxelVolume s = voxel::Halved(v, glm::ivec3(-1, -1, -1), glm::ivec3(5, 5, 5));
+    EXPECT_EQ(s.Get(0, 0, 0), 0);
+    EXPECT_EQ(s.Get(1, 1, 1), 9);   // fine 1..2 holds the rare voxel
+    EXPECT_EQ(s.Get(1, 0, 1), 3);   // fine y -1..0: 4 of the block's voxels
+}

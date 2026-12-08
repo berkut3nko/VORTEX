@@ -3,6 +3,7 @@ module;
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 
@@ -127,6 +128,35 @@ namespace vortex::voxel {
         for (int z = 0; z < s.z; ++z)
             for (int y = 0; y < s.y; ++y)
                 for (int x = 0; x < s.x; ++x) out.Set(s.x - 1 - x, y, z, volume.Get(x, y, z));
+        return out;
+    }
+
+    VoxelVolume Halved(const VoxelVolume& volume, const glm::ivec3& first, const glm::ivec3& size) {
+        VoxelVolume out(size);
+        std::array<uint64_t, 256> total{};   // how common each id is in the whole part: a rare one is a detail
+        for (const uint8_t id : volume.Data()) ++total[id];
+        for (int z = 0; z < size.z; ++z)
+            for (int y = 0; y < size.y; ++y)
+                for (int x = 0; x < size.x; ++x) {
+                    std::array<uint8_t, 8> ids{};
+                    std::array<int, 8> counts{};
+                    int kinds = 0, solid = 0;
+                    for (int i = 0; i < 8; ++i) {
+                        const glm::ivec3 at = first + 2 * glm::ivec3(x, y, z) + glm::ivec3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
+                        const uint8_t id = volume.Get(at);
+                        if (id == 0) continue;
+                        ++solid;
+                        int k = 0;
+                        while (k < kinds && ids[k] != id) ++k;
+                        if (k == kinds) ids[kinds++] = id;
+                        ++counts[k];
+                    }
+                    if (solid < 2) continue;
+                    int best = 0;
+                    for (int k = 1; k < kinds; ++k)   // counts[k] / total[id k] beats the best one's
+                        if (static_cast<uint64_t>(counts[k]) * total[ids[best]] > static_cast<uint64_t>(counts[best]) * total[ids[k]]) best = k;
+                    out.Set(x, y, z, ids[best]);
+                }
         return out;
     }
 }

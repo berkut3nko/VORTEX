@@ -98,7 +98,7 @@
 - **Mages** (`MageLook`, every player): a charcoal robe to the ankles with a seam, collar, cuffs and hem in the team
   colour; a tall pointed hat with its tip bent back, in the team's cloth (gold team ochre, red team crimson, blue team
   indigo) with a band in the team colour and a glowing gem; a cape of the team's cloth with a trimmed hem and gold
-  clasps; a glowing ring rune on the chest; a staff with a glowing orb in the left hand (the right hand casts). The
+  clasps; a glowing ring rune on the chest; a staff with a glowing orb through the left fist, across the forearm (the right hand casts): `PoseFigure` sets the left elbow so that the hips, the torso, the upper arm and the forearm add up to 90 degrees of pitch, and the staff stays upright in every clip (when charging, the left hand holds it out in front; a dead mage drops it with the arm). The
   hat's point and the cape make the silhouette that no villager has, and the orb and the rune glow at night.
 - **Goblins** (`MakeGoblinKind`): hunched (the rig), a round skull with a jutting muzzle, ears out and up in 2 steps
   with red insides, a long nose hooked down, glowing eyes under a dark brow, 2 teeth; an open leather vest over the
@@ -108,7 +108,19 @@
   eyes and gems stay clean).
 - **Cost**: a person is 11 parts (12 with a cape), a goblin 11: 11-12 instances a figure instead of 7. A kind shares
   its part models (left and right share where they match); each model is one small chunk-store model. The kinds made
-  in a game: 3 mages, up to 11 villager looks, 2 goblins x 4 blood stages. The measurement is in "As built".
+  in a game: 3 mages, up to 11 villager looks, 2 goblins x 4 blood stages. The measurement is in "As built". Far figures draw 7 ("Far figures").
+
+## Far figures (`[chr-5]`)
+
+The cheap path. A figure farther than the far distance from the camera (20 m; `--figure-detail M`; 1 m of hysteresis,
+`scene::FarDetail`) draws its far parts on the kind's far rig: 7 parts, as many as the `[chr-1]` figures. Each upper
+arm with its forearm and each thigh with its shin are one model (`scene::MergeChildPart`: the child at its rest
+rotation, sampled back so a bent child has no holes; the far rig takes the merged box), so the elbows and the knees no
+longer bend; the pelvis, the torso and the head are the near models. A person's far parts have no cape and no tool (the
+parts that cost the most and are 1-3 pixels wide at 20 m); a goblin keeps its club. The kind makes them once
+(`MakeHumanKind`, `MakeGoblinKind`); a figure makes its far entities the first time it turns far and then shows one set
+or the other. The pose is the same, so a switch moves no part except the forearms and shins; the hat, the robe and the
+team colours stay. The game sets the viewer once a frame (`SetFigureViewer`, offline and in a session).
 
 ## Villagers and dialogue (`[chr-2]`)
 

@@ -12,6 +12,7 @@
 
 import vortex.math;
 import vortex.scene;
+import vortex.voxel;
 
 using namespace vortex;
 
@@ -265,4 +266,54 @@ TEST(Rig, AFigureFirstSeenMovingDoesNotLeanAsIfItStarted) {
     scene::Animate(a, {.speed = 4.0f}, 1.0f / 60.0f, rig);
     for (int i = 0; i < 5; ++i) scene::Animate(a, {.speed = 4.0f}, 1.0f / 60.0f, rig);
     EXPECT_LT(std::abs(a.accel), 0.5f);
+}
+
+// [chr-5] "Far figures": a far limb is the upper part and the lower part in one model, the lower one at its rest pose.
+TEST(Rig, AFarLimbHoldsBothPartsAtTheirPlaces) {
+    scene::RigDesc rig = scene::HumanRig();
+    const int arm = static_cast<int>(scene::Bone::ArmL), forearm = static_cast<int>(scene::Bone::ForearmL);
+    rig.bones[forearm].rest = glm::vec3(0.0f);   // straight: every voxel lands exactly
+    const scene::BoneDesc& a = rig.bones[arm];
+    const scene::BoneDesc& f = rig.bones[forearm];
+    voxel::VoxelVolume upper(a.boxMax - a.boxMin), lower(f.boxMax - f.boxMin);
+    upper.FillBox(glm::ivec3(0), upper.Size(), 1);
+    lower.FillBox(glm::ivec3(0), lower.Size(), 2);
+    const scene::MergedPart m = scene::MergeChildPart(rig, arm, upper, forearm, lower);
+    // The upper arm's box and the forearm's below it (pivot y -5, box y -5..0): y -10..1.
+    EXPECT_EQ(m.boxMin, glm::ivec3(-2, -10, -2));
+    EXPECT_EQ(m.volume.Size(), glm::ivec3(4, 11, 4));
+    uint32_t ones = 0, twos = 0;
+    for (const uint8_t v : m.volume.Data()) {
+        ones += v == 1 ? 1 : 0;
+        twos += v == 2 ? 1 : 0;
+    }
+    EXPECT_EQ(ones, static_cast<uint32_t>(upper.Data().size()));   // the parent wins where both have a voxel
+    EXPECT_EQ(twos, static_cast<uint32_t>(lower.Data().size()));   // no overlap here: every forearm voxel kept
+    EXPECT_EQ(m.volume.Get(glm::ivec3(0, 0, 0)), 2);              // the hand's end
+    EXPECT_EQ(m.volume.Get(glm::ivec3(0, 10, 0)), 1);             // the shoulder
+}
+
+TEST(Rig, ABentFarLimbHasNoHolesAndKeepsAboutTheChildsVoxels) {
+    const scene::RigDesc rig = scene::GoblinRig();   // the shins rest at -26 degrees: a real bend
+    const int thigh = static_cast<int>(scene::Bone::LegL), shin = static_cast<int>(scene::Bone::ShinL);
+    const scene::BoneDesc& t = rig.bones[thigh];
+    const scene::BoneDesc& s = rig.bones[shin];
+    voxel::VoxelVolume upper(t.boxMax - t.boxMin), lower(s.boxMax - s.boxMin);
+    lower.FillBox(glm::ivec3(0), lower.Size(), 2);
+    const scene::MergedPart m = scene::MergeChildPart(rig, thigh, upper, shin, lower);
+    uint32_t twos = 0;
+    for (const uint8_t v : m.volume.Data()) twos += v == 2 ? 1 : 0;
+    const float n = static_cast<float>(lower.Data().size());
+    EXPECT_GT(static_cast<float>(twos), 0.8f * n);
+    EXPECT_LT(static_cast<float>(twos), 1.25f * n);
+}
+
+TEST(Rig, AFigureTurnsFarAndNearWithHysteresis) {
+    EXPECT_FALSE(scene::FarDetail(false, 20.5f, 20.0f));   // inside the band: as it was
+    EXPECT_TRUE(scene::FarDetail(true, 20.5f, 20.0f));
+    EXPECT_TRUE(scene::FarDetail(false, 21.5f, 20.0f));
+    EXPECT_TRUE(scene::FarDetail(true, 19.5f, 20.0f));
+    EXPECT_FALSE(scene::FarDetail(true, 18.5f, 20.0f));
+    EXPECT_FALSE(scene::FarDetail(true, 500.0f, -1.0f));   // off: always near
+    EXPECT_TRUE(scene::FarDetail(false, 0.2f, 0.0f));      // 0: always far
 }
