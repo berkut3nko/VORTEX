@@ -283,7 +283,8 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
     `SpellId` 0-17 (16 and 17 spread's drills), the whole owner block below.
   - `PlayerButton` 32 `Spell` (an edge: the selected spell; `kPlayerButtonMask` 63; the input decoder refuses other
     bits). `PlayerInput::spell` u8 after `buttons` in every input: `kInputBytes` 8. A spell over 17 is the server's to
-    refuse (`NotAttuned`), never the decoder's.
+    refuse (`NotAttuned`), never the decoder's. Protocol 29: bit 128 (`sim::kStreamSpellFlag`) over the spell while the
+    Charge level holds a stream (magic.md "The stream"); a Spell edge with it is refused `NotAttuned`.
   - `CastRejection` 6 `FormCooling` (retired by protocol 15: the decoder refuses it, never reuse it), 7 `NotAttuned`, 8
     `TooMuchConjured`, 9 `TooManyZones`, 10 `TooMuchFire` (reserved for spread's fire cap), 11 `NearSpawn`.
   - Owner block +19 B after `useResult` (`kSnapshotOwnerBytes` 63 since protocol 15, 64 since protocol 25): push i16 x 3 (each within +-1 500),

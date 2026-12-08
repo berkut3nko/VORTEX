@@ -356,16 +356,17 @@ TEST(Magic, MoltenPourPlatesAWallAndSets) {
     EXPECT_LE(r.stats.planned, yard.table.spells[sim::kMoltenPour].fillCap);
     EXPECT_EQ(r.manaCost, 1800);
     const uint8_t slag = yard.Ids().slag, knit = yard.Ids().knitIron;
-    const glm::ivec3 lo(-8, G - 2, -32), hi(40, G + 40, 32);
+    const glm::ivec3 lo(-24, G - 2, -56), hi(40, G + 40, 56);
     yard.RunTo(t0 + r.flightTicks - 1);
     EXPECT_EQ(yard.Count(lo, hi, slag), 0u) << "in flight";
     yard.RunTo(t0 + r.flightTicks);
-    EXPECT_EQ(yard.Count(lo, hi, slag), r.stats.planned) << "landed";
-    EXPECT_EQ(yard.World().GetVoxel({31, G + 4, 0}), slag) << "a shell down the face";
+    EXPECT_GT(yard.Count(lo, hi, slag), 0u) << "the first wave landed";
+    EXPECT_EQ(yard.World().GetVoxel({31, G + 12, 0}), slag) << "a shell down the face";
     EXPECT_EQ(yard.World().GetVoxel({31, G, 0}), slag) << "the pool at its foot";
     yard.RunTo(t0 + r.flightTicks + 59);
-    EXPECT_EQ(yard.Count(lo, hi, knit), 0u);
-    yard.RunTo(t0 + r.flightTicks + 60);
+    EXPECT_EQ(yard.World().GetVoxel({31, G + 12, 0}), slag) << "the shell sets no sooner than a second after the landing";
+    yard.RunTo(t0 + r.flightTicks + sim::PourSettleTicks(yard.table.spells[sim::kMoltenPour]));
+    EXPECT_EQ(yard.World().GetVoxel({31, G + 12, 0}), knit) << "and its Set group (the latest cell of the group) sets it";
     EXPECT_EQ(yard.Count(lo, hi, slag), 0u) << "set";
     EXPECT_EQ(yard.Count(lo, hi, knit), r.stats.planned);
     yard.RunTo(t0 + yard.table.spells[sim::kMoltenPour].lifetimeTicks);
@@ -421,24 +422,31 @@ TEST(Magic, SlagBurnsOnContactUntilItSets) {
     const sim::CastSpellResult r = yard.Cast(sim::kMoltenPour, 1, 1, eye, eye + glm::dvec3(1.0, 0.0, 0.0), fall, standing);
     ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
     const uint32_t landed = t0 + r.flightTicks;
+    const uint32_t settle = sim::PourSettleTicks(yard.table.spells[sim::kMoltenPour]);
     uint32_t splash = 0, burns = 0;
-    for (const sim::ScheduledResult& s : yard.RunTo(landed + 120, standing)) {
-        for (const sim::SpellDamage& d : s.damage) {
-            EXPECT_EQ(d.player, 2) << "the enemy only";
-            EXPECT_EQ(d.source, 1);
-            if (d.cause == 1) {
-                EXPECT_EQ(d.amount, 20);
-                ++splash;
-            } else {
-                EXPECT_EQ(d.cause, 3);
-                EXPECT_EQ(d.amount, 1);
-                ++burns;
+    const auto tally = [&](const std::vector<sim::ScheduledResult>& results) {
+        for (const sim::ScheduledResult& s : results) {
+            for (const sim::SpellDamage& d : s.damage) {
+                EXPECT_EQ(d.player, 2) << "the enemy only";
+                EXPECT_EQ(d.source, 1);
+                if (d.cause == 1) {
+                    EXPECT_EQ(d.amount, 20);
+                    ++splash;
+                } else {
+                    EXPECT_EQ(d.cause, 3);
+                    EXPECT_EQ(d.amount, 1);
+                    ++burns;
+                }
             }
         }
-    }
+    };
+    tally(yard.RunTo(landed + settle, standing));
     EXPECT_EQ(splash, 1u);
-    EXPECT_GE(burns, 5u) << "about seven scans in the slag's second";
-    EXPECT_LE(burns, 11u) << "none once it has set";
+    EXPECT_GE(burns, 5u) << "a scan every 6 ticks while slag lies at its feet";
+    EXPECT_LE(burns, settle / 6u + 2u);
+    const uint32_t whileSlag = burns;
+    tally(yard.RunTo(landed + settle + 120, standing));
+    EXPECT_EQ(burns, whileSlag) << "none once it has set";
 }
 
 // --- Rising Spire ---------------------------------------------------------------------------------------------------

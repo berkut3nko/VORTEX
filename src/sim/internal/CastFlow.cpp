@@ -97,6 +97,13 @@ namespace vortex::sim::castplan {
             uint32_t ticks = 0;
             const int64_t horizontal = (int64_t{table.forms[static_cast<size_t>(Form::Flow)].speedMs} * table.metreQ << kArcFineShift) / 60;
             arcParams.velocity = LobLaunch(eyeQ, gesture.pointsQ.back(), horizontal, arcParams.gravity, table.lobMinTicks, table.maxFlightTicks, ticks);
+        } else if (cast.stream) {
+            // A stream's pulse leaves the hands (under the eye, out along the aim) at the stream's speed.
+            const glm::ivec3 aim = AimOf(cast.dir);
+            const int64_t out = def.pour.streamOutQ;
+            arcParams.startQ = eyeQ + glm::ivec3(static_cast<int32_t>(int64_t{aim.x} * out / 16384), static_cast<int32_t>(int64_t{aim.y} * out / 16384) - int32_t{def.pour.streamDropQ},
+                                                 static_cast<int32_t>(int64_t{aim.z} * out / 16384));
+            arcParams.velocity = ArcLaunch(aim, def.pour.streamSpeedFine);
         } else {
             arcParams.velocity = ArcLaunch(AimOf(cast.dir), table.arcSpeedFine);
         }
@@ -135,11 +142,11 @@ namespace vortex::sim::castplan {
     }
 
     SpellRefusal CastPlanner::PlanMoltenPour(const glm::ivec3& s0, const glm::ivec3& normal, VoxelCache& cache) {
-        // A hole fills level with the ground round it (magic.md "Metal builds"): the level is the median surface of
-        // a ring of columns flowLateral out from the seed. A seed under it rises to the level's last open row
-        // first (Flow never rises: from there it spreads over the hole and falls into all of it).
+        // magic.md "Molten Pour's pour (decided 2026-12-08)". A hollow fills level with the ground round it ("Metal
+        // builds": the level is the median surface of a ring of columns flowLateral out from the seed), from the
+        // bottom up; open ground and slopes run the pour grid. The cells go out as slag bands by arrival and set by heat.
+        const PourDef& pd = def.pour;
         int32_t rim = std::numeric_limits<int32_t>::min();
-        glm::ivec3 seed = s0;
         if (def.levelFill) {
             const int32_t r = def.flowLateral, step = std::max<int32_t>(1, r / 6);
             const int32_t metreVoxels = std::max<int32_t>(1, table.metreQ / 16);
@@ -152,17 +159,30 @@ namespace vortex::sim::castplan {
                 }
             std::sort(tops.begin(), tops.end());
             if (tops.size() >= 4) rim = tops[tops.size() / 2];
-            while (seed.y + 1 < rim && IsOpenId(cache.Get(seed + glm::ivec3(0, 1, 0)))) ++seed.y;
         }
+        // A seed under the level rises to the level's last open row first (Flow never rises: from there it spreads
+        // over the hole and falls into all of it).
+        const bool hasRim = rim != std::numeric_limits<int32_t>::min();
+        glm::ivec3 seed = s0;
+        if (hasRim)
+            while (seed.y + 1 < rim && IsOpenId(cache.Get(seed + glm::ivec3(0, 1, 0)))) ++seed.y;
         const FlowResult flow = RunFlow(seed, normal);
-        // Slag: the Fall cells that are skin (the shell down a face) and the pool, lowest key first.
-        std::vector<std::pair<FlowKey, glm::ivec3>> candidates;
-        for (const glm::ivec3& c : flow.fall)
-            if (IsSkin(cache, c)) candidates.emplace_back(FlowKeyOf(c, s0), c);
-        for (const glm::ivec3& c : flow.front) candidates.emplace_back(FlowKeyOf(c, s0), c);
-        // The level fill: every open cell under the level joined (faces only, inside the Flow's box) to the raised
-        // seed or to a Flow cell under it, found in a fixed order; with none (level ground) the skin and pool stand.
-        if (def.levelFill && rim != std::numeric_limits<int32_t>::min()) {
+
+        // Every cell with its arrival and its set, in ticks after the landing.
+        struct Planned {
+            glm::ivec3 cell{0};
+            uint32_t arrive = 0, set = 0;
+        };
+        std::vector<Planned> plan;
+        const auto zyx = [](const glm::ivec3& a, const glm::ivec3& b) { return std::tie(a.z, a.y, a.x) < std::tie(b.z, b.y, b.x); };
+        std::vector<glm::ivec3> cells, kept;
+        // The level fill's cells: every open cell under the level joined (faces only, inside the Flow's box) to the raised
+        // seed or to a Flow cell under it, found in a fixed order. It is a hollow when it is hollowRows deep or more and
+        // stays off the box's sides along one axis at least (a crater, a trench); a slope's air under the level runs out
+        // of the box on both axes.
+        std::vector<glm::ivec3> found;
+        bool hollow = false;
+        if (hasRim) {
             const int32_t lat = def.flowLateral, yLo = rim - 1 - static_cast<int32_t>(def.fallMax);
             const glm::ivec3 lo(s0.x - lat, yLo, s0.z - lat), size(2 * lat + 1, rim - yLo, 2 * lat + 1);
             std::vector<uint8_t> seen(static_cast<size_t>(size.x) * size.y * size.z, 0);
@@ -173,7 +193,6 @@ namespace vortex::sim::castplan {
             };
             static constexpr std::array<glm::ivec3, 6> kOrder = {glm::ivec3(0, -1, 0), glm::ivec3(1, 0, 0), glm::ivec3(-1, 0, 0),
                                                                  glm::ivec3(0, 0, 1), glm::ivec3(0, 0, -1), glm::ivec3(0, 1, 0)};
-            std::vector<glm::ivec3> found;
             const auto start = [&](const glm::ivec3& c) {
                 const int64_t i = index(c);
                 if (i < 0 || seen[static_cast<size_t>(i)] != 0 || !IsOpenId(cache.Get(c))) return;
@@ -192,25 +211,131 @@ namespace vortex::sim::castplan {
                     ++out.stats.visits;
                     if (IsOpenId(cache.Get(n))) found.push_back(n);
                 }
-            if (!found.empty()) {
-                candidates.clear();
-                for (const glm::ivec3& c : found) candidates.emplace_back(FlowKeyOf(c, s0), c);
+            int32_t lowest = rim;
+            bool sideX = false, sideZ = false;
+            for (const glm::ivec3& c : found) {
+                lowest = std::min(lowest, c.y);
+                sideX = sideX || c.x == lo.x || c.x == lo.x + size.x - 1;
+                sideZ = sideZ || c.z == lo.z || c.z == lo.z + size.z - 1;
             }
+            hollow = !found.empty() && rim - lowest >= int32_t{pd.hollowRows} && !(sideX && sideZ);
         }
-        std::vector<glm::ivec3> cells, kept;
-        if (const SpellRefusal refusal = GuardPool(candidates, cells, kept); refusal != SpellRefusal::None) return refusal;
-        out.stats.planned += static_cast<uint32_t>(kept.size());
-        nowOps.push_back({MapCellsOp(def.fillMap, kept), NewOwner(0, def.expiryMap, def.lifetimeTicks, nullptr)});
-        // The slag sets into knit over the mask's box: a voxel carved meanwhile is air and stays air.
-        glm::ivec3 lo, hi;
-        CellBox(kept, lo, hi);
-        voxel::ShapeQ box;
-        box.kind = voxel::kShapeBox;
-        box.a = lo;
-        box.b = hi;
-        laterOps.emplace_back(WorldOp::Map(voxel::Map_Set, box), def.setDelayTicks);
+        if (hollow) {
+            // Lowest Flow key first, at most fillCap: cell k arrives k / hollowRate steps after the landing.
+            std::vector<std::pair<FlowKey, glm::ivec3>> candidates;
+            for (const glm::ivec3& c : found) candidates.emplace_back(FlowKeyOf(c, s0), c);
+            if (const SpellRefusal refusal = GuardPool(candidates, cells, kept); refusal != SpellRefusal::None) return refusal;
+            const uint32_t rate = std::max<uint32_t>(1, pd.hollowRate);
+            for (size_t k = 0; k < cells.size(); ++k) {
+                const uint32_t arrive = static_cast<uint32_t>(k) / rate * pd.stepTicks;
+                plan.push_back({cells[k], arrive, arrive + def.setDelayTicks});
+            }
+        } else {
+            // The shell down a face: the Fall cells that are skin, with the landing, set setDelayTicks after it.
+            for (const glm::ivec3& c : flow.fall)
+                if (IsSkin(cache, c)) plan.push_back({c, 0, def.setDelayTicks});
+            // The pour grid from the Flow's landings, centred on the column under the seed.
+            PourParams pp;
+            pp.centre = glm::ivec3(s0.x, s0.y, s0.z);
+            pp.sources = flow.landings;
+            if (pp.sources.empty()) pp.sources.push_back(pp.centre);
+            pp.reach = pd.reach;
+            pp.climb = pd.climb;
+            pp.fallMax = def.fallMax;
+            pp.volume = pd.volume;
+            pp.steps = pd.steps;
+            pp.emitSteps = pd.emitSteps;
+            pp.substeps = pd.substeps;
+            pp.film = pd.film;
+            pp.yieldHot = pd.yieldHot;
+            pp.yieldSpan = pd.yieldSpan;
+            pp.viscosity = pd.viscosity;
+            pp.cool = pd.cool;
+            pp.heatPour = pd.heatPour;
+            pp.heatCrust = pd.heatCrust;
+            const PourResult grid = RunPourGrid(cache, pp);
+            out.stats.visits += grid.visits;
+            const uint32_t runEnd = uint32_t{pd.steps} * pd.stepTicks;
+            // A grid cell wins over a shell cell at the same place.
+            std::sort(plan.begin(), plan.end(), [&](const Planned& a, const Planned& b) { return zyx(a.cell, b.cell); });
+            plan.erase(std::unique(plan.begin(), plan.end(), [](const Planned& a, const Planned& b) { return a.cell == b.cell; }), plan.end());
+            const size_t shell = plan.size();   // the sorted shell: the grid cells pushed after it are not searched
+            for (const PourCell& g : grid.cells) {
+                const uint32_t arrive = g.arriveStep * pd.stepTicks;
+                const uint32_t set = g.core ? runEnd + pd.coreSetTicks : std::max(g.frozenStep * pd.stepTicks, arrive + pd.crustTicks);
+                const auto end = plan.begin() + static_cast<std::ptrdiff_t>(shell);
+                const auto at = std::lower_bound(plan.begin(), end, g.cell, [&](const Planned& a, const glm::ivec3& c) { return zyx(a.cell, c); });
+                if (at != end && at->cell == g.cell) {
+                    *at = Planned{g.cell, arrive, set};
+                    continue;
+                }
+                plan.push_back({g.cell, arrive, set});
+            }
+            // At most fillCap, the earliest first.
+            std::sort(plan.begin(), plan.end(), [&](const Planned& a, const Planned& b) {
+                return a.arrive != b.arrive ? a.arrive < b.arrive : zyx(a.cell, b.cell);
+            });
+            if (plan.size() > def.fillCap) plan.resize(def.fillCap);
+            for (const Planned& p : plan) cells.push_back(p.cell);
+            if (!GuardCells(cells, kept)) return SpellRefusal::NearSpawn;
+            if (kept.empty()) return SpellRefusal::Missed;
+        }
+        // Keep the planned cells the guard kept (both lists are in the same order).
+        {
+            std::vector<Planned> keptPlan;
+            size_t k = 0;
+            for (const Planned& p : plan)
+                if (k < kept.size() && p.cell == kept[k]) {
+                    keptPlan.push_back(p);
+                    ++k;
+                }
+            plan = std::move(keptPlan);
+        }
+        out.stats.planned += static_cast<uint32_t>(plan.size());
+
+        // The slag bands by arrival (one owner), each wave's Heat on what it touches.
+        uint32_t lastArrive = 0, firstSet = std::numeric_limits<uint32_t>::max(), lastSet = 0;
+        for (const Planned& p : plan) {
+            lastArrive = std::max(lastArrive, p.arrive);
+            firstSet = std::min(firstSet, p.set);
+            lastSet = std::max(lastSet, p.set);
+        }
+        const int owner = NewOwner(0, def.expiryMap, def.lifetimeTicks, nullptr);
+        const uint32_t waves = std::max<uint32_t>(1, pd.waves), waveWidth = lastArrive / waves + 1;
+        const uint32_t flight = static_cast<uint32_t>(std::max(arcFlight, 0));
+        for (uint32_t w = 0; w < waves; ++w) {
+            std::vector<glm::ivec3> wave;
+            uint32_t along = std::numeric_limits<uint32_t>::max();
+            for (const Planned& p : plan)
+                if (p.arrive / waveWidth == w) {
+                    wave.push_back(p.cell);
+                    along = std::min(along, p.arrive);
+                }
+            if (wave.empty()) continue;
+            bands.push_back({MapCellsOp(def.fillMap, wave), along, 0, 0, owner});
+            const std::vector<glm::ivec3> contact = ContactChangedBy(cache, wave, heatMap);
+            if (contact.empty() || def.heatLifetimeTicks == 0) continue;
+            const int heatOwner = NewOwner(1, voxel::Map_Cool, def.heatLifetimeTicks, nullptr, flight + along);
+            timedOps.push_back({PlannedOp{MapCellsOp(voxel::Map_Heat, contact), heatOwner}, tRun + flight + along});
+            out.stats.heated += static_cast<uint32_t>(contact.size());
+            hotFor = std::max<uint32_t>(hotFor, along + def.heatLifetimeTicks);
+            turns = true;
+        }
+        // The Set in groups by set tick, each at its latest cell's tick: a voxel carved meanwhile is air and stays air.
+        const uint32_t groups = std::max<uint32_t>(1, pd.setGroups), groupWidth = (lastSet - firstSet) / groups + 1;
+        for (uint32_t g = 0; g < groups; ++g) {
+            std::vector<glm::ivec3> group;
+            uint32_t tick = 0;
+            for (const Planned& p : plan)
+                if ((p.set - firstSet) / groupWidth == g) {
+                    group.push_back(p.cell);
+                    tick = std::max(tick, p.set);
+                }
+            if (!group.empty()) laterOps.emplace_back(MapCellsOp(voxel::Map_Set, group), tick);
+        }
         splash = def.splashDamage > 0;
         slag = true;
+        slagFor = lastSet;
         out.stats.chunksRead += cache.ChunksRead();
         return SpellRefusal::None;
     }

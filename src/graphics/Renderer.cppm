@@ -46,6 +46,9 @@ export namespace vortex::graphics {
         /// Fade surfaces to the sky colour over the last 15 % of the world's horizontal view
         /// radius (voxel::World::ViewRadius), so the edge of the loaded window is never a cut.
         bool edgeFog = true;
+        /// ambient.md "Rendering": the detailed sky (two cloud octaves). Off is the cheap path (one octave), for the
+        /// UHD 620; the game turns it on with the fog presets medium and high or `--sky high`.
+        bool skyDetail = false;
         bool playBounds = true;              ///< Draw the session's play bounds (the curtain, composite pass; [wp-5]).
         bool spatialFilter = true;
         bool checkerboardLighting = true;    ///< Trace lighting rays for half of the pixels each frame.

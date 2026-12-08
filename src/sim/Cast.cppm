@@ -75,6 +75,8 @@ export namespace vortex::sim {
         /// as ChargedSpell(def, chargePermille). 1000: a tap.
         uint16_t chargePermille = 1000;
         /// The caster's party (any nonzero id; 0 none): a target of the same party is a friend and never stops a spell.
+        /// A pulse of a stream (magic.md "The stream"): cast as StreamedSpell(def) from the hands along the aim, with no gap.
+        bool stream = false;
         uint8_t party = 0;
         /// Goblins (or other enemies that are not players) a projectile meets: they stop it as an enemy player does.
         std::span<const SpellStopper> stoppers;
@@ -111,6 +113,11 @@ export namespace vortex::sim {
         uint16_t mana = 0xFFFF;
         uint32_t manaTick = 0;
         uint32_t spellReadyTick = 0;          ///< no Spell edge is captured before this tick (the gap)
+        /// The stream (StreamPulseDue): it runs from `streamStart` while the hold lasts; `dry` once a pulse found too little
+        /// mana, until the hold ends.
+        uint32_t streamStart = 0;
+        bool streaming = false;
+        bool dry = false;
     };
     /// @brief Who started a zone (server state, never in the zone).
     struct ZoneOwner {
@@ -292,6 +299,13 @@ export namespace vortex::sim {
 
     /// @brief The caster's mana at `tick` (tick >= its manaTick): its mana plus manaPerTick per tick, at most the pool.
     uint16_t ManaAt(const SpellTable& table, const CasterState& caster, uint32_t tick);
+    /**
+     * @brief The stream rule (magic.md "The stream"), called once a tick for each living caster after its step: true when
+     * a pulse of `spell` is due at `tick`. The stream runs while `held` (the Charge level) names a spell with a stream
+     * (PourDef::streamPeriodTicks); a pulse is due on its first tick and every streamPeriodTicks after it while the
+     * caster has the pulse's mana. Too little mana makes the stream dry until the hold ends. Integers only.
+     */
+    bool StreamPulseDue(CastContext& ctx, const SpellTable& table, uint8_t player, bool held, SpellId spell, uint32_t tick);
     /// @brief A full pool from `tick` on (a spawn, a respawn).
     void RefillMana(const SpellTable& table, CasterState& caster, uint32_t tick);
     /// @brief The length of the shape a Line draws for `spell` (q): the gesture's path within the spell's
