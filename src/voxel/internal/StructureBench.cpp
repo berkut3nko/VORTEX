@@ -1603,20 +1603,28 @@ namespace vortex::voxel {
             const auto nearTo = [&](const glm::ivec3& v, glm::vec3 t) {
                 return std::abs(v.x - V(t.x)) <= near && std::abs(v.z - V(t.z)) <= near && std::abs(v.y - V(t.y + 0.5f * vs)) <= climb;
             };
-            // The walk from `from`; with a goal it stops once a place near the goal is reached.
-            const auto walk = [&](glm::vec3 from, const glm::vec3* goal) {
-                if (++generation == 64) {
-                    for (uint8_t& c : seen) c = uint8_t(c & 0xC0);
-                    generation = 1;
+            // The walk from `from`; with a goal it stops once a place near the goal is reached. With `more` it goes on from the
+            // last walk's places: `queue` keeps them and grows by what `from` reaches beyond them (one flood for many starts).
+            const auto walk = [&](glm::vec3 from, const glm::vec3* goal, bool more = false) {
+                if (!more || generation == 0) {
+                    if (++generation == 64) {
+                        for (uint8_t& c : seen) c = uint8_t(c & 0xC0);
+                        generation = 1;
+                    }
+                    queue.clear();
                 }
-                queue.clear();
+                const size_t first = queue.size();
                 const int x = V(from.x), z = V(from.z), y0 = V(from.y), reach = int(std::ceil(1.0f * inv));
-                for (int d = 0; d <= reach && queue.empty(); ++d)
-                    for (const int y : {y0 - d, y0 + d})
-                        if (queue.empty() && stand({x, y, z})) queue.push_back({{x, y, z}, 0});
-                for (const auto& [v, steps] : queue) seen[index(v)] = uint8_t((seen[index(v)] & 0xC0) | generation);
+                for (int d = 0; d <= reach && queue.size() == first; ++d)
+                    for (const int y : {y0 - d, y0 + d}) {
+                        if (queue.size() != first || !stand({x, y, z})) continue;
+                        // A start the last walks reached already adds nothing.
+                        if ((seen[index({x, y, z})] & 63) == generation) return;
+                        queue.push_back({{x, y, z}, 0});
+                    }
+                for (size_t q = first; q < queue.size(); ++q) seen[index(queue[q].first)] = uint8_t((seen[index(queue[q].first)] & 0xC0) | generation);
                 static constexpr int kDx[4] = {1, -1, 0, 0}, kDz[4] = {0, 0, 1, -1};
-                for (size_t q = 0; q < queue.size(); ++q) {
+                for (size_t q = first; q < queue.size(); ++q) {
                     const glm::ivec3 v = queue[q].first;
                     const int32_t steps = queue[q].second;
                     for (int k = 0; k < 4; ++k)
@@ -1666,10 +1674,13 @@ namespace vortex::voxel {
                 // An attacker jumps: the sealed walks climb a jump's height between columns, not a step's.
                 const int stepClimb = climb;
                 climb = int(std::floor(options.jumpStep * inv + kEps));
-                bool leaked = false;
+                // One flood: each start goes on from the places the ones before it reached (a ward first reached once a start
+                // is added is reached from that start's side).
+                bool leaked = false, first = true;
                 for (const auto& [from, what] : starts) {
                     if (leaked) break;
-                    walk(from, nullptr);
+                    walk(from, nullptr, !first);
+                    first = false;
                     for (const glm::vec3& wpt : plan.wards)
                         if (steps(wpt) >= 0) {
                             add(BenchCheck::Sealed, what, wpt, 1, 0.0f, -1, -1);
