@@ -186,10 +186,21 @@ namespace vortex::fx {
             if (CanStep(a, dir, spec, ground)) {
                 const glm::vec2 next = here + dir * (a.speed * dt);
                 const GroundSample g = ground(next.x, next.y);
-                if (g.walkable) a.position = glm::vec3(next.x, g.y, next.y);
+                if (g.walkable) {
+                    a.position = glm::vec3(next.x, g.y, next.y);
+                    a.groundAge = 0.0f;
+                }
             } else {
                 a.speed = 0.0f;
             }
+        }
+        // The ground under a still animal can change (a blast, a spell, a Rise): it samples it twice a second, and at
+        // once after a blast within the scare distance, and stands on what it finds.
+        a.groundAge += dt;
+        if (a.groundAge >= kGroundRecheck || nearestBlast < kBlastScareDistance) {
+            a.groundAge = 0.0f;
+            const GroundSample g = ground(a.position.x, a.position.z);
+            if (g.walkable) a.position.y = g.y;
         }
         return ev;
     }

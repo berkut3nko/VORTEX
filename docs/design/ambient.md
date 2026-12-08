@@ -97,23 +97,30 @@ dust puffs of fog.md are not changed. A pinned weather (`--weather`) has no blen
   `skyLayer` (x stars 0..1, y star turn in radians, z cloud cover 0..1, w cloud darkness 0..1) and `skyClouds` (xy
   the cloud layer's offset in metres, wrapped to the noise period; zw the cos and sin of the star turn). The exposure
   scale multiplies `ambientParams.w`.
-- `composite.glsl` `SkyColor`: clouds and stars only when their amount is above 0 (a uniform branch). The cloud
-  noise is two octaves (one hash a corner); the fine octave is skipped where the coarse one cannot reach the
-  threshold, and the cloud colour only where the density is above 0. The noise is periodic in 1024 cells of 700 m,
-  so the wrapped offset never jumps. Stars: one hash a 3D cell (600 cells across the radius); 4 cells in 4096 hold a
+- `composite.glsl` `SkyColor`: clouds and stars only when their amount is above 0 (a uniform branch), only in sky
+  pixels. Two paths, chosen by `RenderSettings::skyDetail` (the feature bit `VX_FEATURE_SKY_DETAIL`):
+  - **Cheap (the default, for the UHD 620):** one cloud octave (four hashes a sky pixel) with a softer edge, and no
+    clouds under cover 0.2 (a clear day's sky costs one compare).
+  - **Detailed (`--fog medium|high`, or `--sky high`):** two octaves; the fine one is skipped where the coarse one
+    cannot reach the threshold.
+
+  Both: one hash a corner, and the cloud colour only where the density is above 0. The noise is periodic in 1024 cells of 700 m,
+  so the wrapped offset never jumps. Stars: one hash a 3D cell (600 cells across the radius, the cell's three coordinates mixed into one PCG round); 4 cells in 4096 hold a
   star, 0.4-0.6 into the cell with a glow under 0.38 cell, so none is cut at a cell face. The window edge's fade over
   terrain uses the sky without the layers.
 
 ## Wildlife
 
-`fx::StepAnimal` steps one animal from its state, the player's position, the blasts of the frame and a ground
-query that the game supplies (height, walkable, and whether the spot is forest ground). States: `Graze` (stand, head
-down, 2-6 s), `Walk` (to a point 3-10 m away at a slow pace, at most 12 s), `Flee` (away from the threat at full speed
-until it is past the safe distance, a rabbit at most 5 s, a deer 6 s), `Dead`. A rabbit hops at 1.0 / 6.0 m/s (walk /
-flee), notices the player at 9 m and is safe at 25 m; a deer walks at 1.2 / 9.0 m/s, notices at 18 m and is safe at
-35 m. A blast within 30 m makes every animal in range flee; a blast within its radius plus 1 m kills it. The animal
-steers round ground it cannot take (water, trunks, steps over 0.5 m for a rabbit, 0.7 m for a deer) with probes ahead. Its random numbers come from a
-counter-based hash of its id and step: the brain has no global state and is the same in every run of a script.
+`fx::StepAnimal` steps one animal from its state, the player's position, the blasts of the frame and a ground query
+that the game supplies (height, walkable, and whether the spot is forest ground). States: `Graze` (stand, head down,
+2-6 s), `Walk` (to a point 3-10 m away at a slow pace, at most 12 s), `Flee` (away from the threat at full speed until
+it is past the safe distance, a rabbit at most 5 s, a deer 6 s), `Dead`. A rabbit hops at 1.0 / 6.0 m/s (walk / flee),
+notices the player at 9 m and is safe at 25 m; a deer walks at 1.2 / 9.0 m/s, notices at 18 m and is safe at 35 m. A
+blast within 30 m makes every animal in range flee; a blast within its radius plus 1 m kills it. The animal samples
+the ground under it every 0.5 s while it stands still (`fx::kGroundRecheck`) and at once after a blast within 30 m, so
+it stands on ground a spell or a blast lowered or raised. It steers round ground it cannot take (water, trunks, steps
+over 0.5 m for a rabbit, 0.7 m for a deer) with probes ahead. Its random numbers come from a counter-based hash of its
+id and step: the brain has no global state and is the same in every run of a script.
 
 `fx::WildlifeSpawner` keeps at most 6 rabbits and 3 deer alive, tries one spawn point every 0.5 s (a ring 25-60 m
 around the player, in groups: deer by 1-3, rabbits by 1-2) and removes an animal past 80 m. Butterflies (at most 12)
@@ -153,23 +160,22 @@ at most 0.25 ms CPU a frame (spawn, simulate, sort), wildlife at most 0.15 ms CP
 ## Measured
 
 2026-12-08, dev build, the owner's Windows PC ("Intel(R) Graphics", not the UHD 620), headless 768x432, after
-`World: window filled`, camera `--camera=-1,61,65,-0.241,0.35` (about 60 % sky), 120-frame medians (m):
+`World: window filled`, camera `--camera=-1,61,65,-0.241,0.35` (about 60 % sky), 120-frame medians, 3 runs each, the
+same in all 3 (m). Composite pass, main before the change: 0.06 ms.
 
-| What | Value |
+| Sky | Noon clear | Rain (cover 0.95) | Night cloudy (stars and clouds) |
+|---|---|---|---|
+| Cheap (`--sky low`, the default) | 0.06 ms (+0.00) | 0.08 ms (+0.02) | 0.09 ms (+0.03) |
+| Detailed (`--sky high`) | 0.09 ms (+0.03) | 0.09-0.10 ms (+0.03) | 0.10 ms (+0.04) |
+
+| CPU | Value |
 |---|---|
-| Composite pass, main before the change | 0.08 ms |
-| Composite, noon clear (clouds at cover 0.15, no stars) | 0.11 ms (+0.03) |
-| Composite, rain (cover 0.95) | 0.13 ms (+0.05) |
-| Composite, night cloudy (stars and clouds) | 0.14 ms (+0.06) |
-| Rain spawn (CPU, 500 drops x 4) | 0.001 ms a frame; pool peak 1634 of 8192 |
-| Particles pass in rain | 0.00 ms |
-| Wildlife update (CPU, 3 animals, 9 butterflies) | 0.012-0.014 ms a frame on average, 1.1 ms max (the first frames) |
+| Rain spawn (500 drops x 4 particles) | 0.001 ms a frame; pool peak 1634 of 8192; particles pass 0.00 ms |
+| Wildlife update (3 animals, 9 butterflies) | 0.012-0.014 ms a frame on average, 1.1 ms max (the first frames) |
 
-On the UHD 620 the sky additions are estimated at 0.15-0.30 ms on this sky-filled view (e: the lighting pass runs
-about 5x slower there than on this PC, 2026-12-07 row of ROADMAP "Performance"), over the 0.10 ms target, and less on
-a view with less sky:
-owner check 56 measures them there. The cheap path if they are too much: clear and cloudy skies at cover below 0.2 skip
-the clouds (one uniform compare).
+UHD 620 (e: its passes run about 5x slower than this PC's, ROADMAP "Performance" 2026-12-07): the cheap sky 0 ms on
+a clear day, about 0.10 ms in rain and 0.15 ms on a cloudy night on this sky-filled view, less with less sky in view;
+the detailed sky 0.15-0.20 ms. Owner check 56 measures both there.
 
 ## Open questions (each with the recommended answer)
 

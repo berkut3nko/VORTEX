@@ -78,6 +78,7 @@ export namespace vortex::graphics {
         Feature_Fog              = 32,
         Feature_SpatialFilter    = 64,
         Feature_Checkerboard     = 128,
+        Feature_SkyDetail        = 256,   ///< ambient.md "Rendering": the second cloud octave (off: the cheap sky)
     };
 
     /// @brief FrameUniforms::settings.y (VX_DEBUG_* in common.glsl).

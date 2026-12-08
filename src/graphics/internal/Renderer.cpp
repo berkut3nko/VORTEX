@@ -1523,6 +1523,7 @@ namespace vortex::graphics {
             if (settings.fog) features |= Feature_Fog;
             if (settings.spatialFilter) features |= Feature_SpatialFilter;
             if (settings.checkerboardLighting) features |= Feature_Checkerboard;
+            if (settings.skyDetail) features |= Feature_SkyDetail;
             u.counts = glm::ivec4(static_cast<int>(instanceCount), static_cast<int>(bvhCount), static_cast<int>(lightCount),
                                   static_cast<int>(frameIndex & 0x7FFFFFFFu));
             const float hudDim = std::isfinite(input.hudDim) ? std::clamp(input.hudDim, 0.0f, 1.0f) : 0.0f;

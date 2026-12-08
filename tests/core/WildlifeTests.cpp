@@ -179,3 +179,23 @@ TEST(Wildlife, AnAnimalWithNoWalkableGroundAroundStaysPutAndStaysFinite) {
         EXPECT_NE(a.state, fx::AnimalState::Dead);
     }
 }
+
+TEST(Wildlife, AStillAnimalFollowsTheGroundWhenItChangesUnderIt) {
+    float level = 2.0f;
+    const fx::GroundQuery ground = [&](float, float) { return fx::GroundSample{true, level, true}; };
+    fx::Animal a = MakeAnimal(fx::AnimalKind::Deer, {0.0f, 2.0f, 0.0f});
+    a.timer = 100.0f;   // grazes, does not walk
+    const fx::WildlifeSenses calm;
+    RunFor(a, calm, 0.2f, ground);
+    level = 0.5f;       // a spell lowers the ground under it
+    RunFor(a, calm, fx::kGroundRecheck + 0.05f, ground);
+    EXPECT_FLOAT_EQ(a.position.y, 0.5f);
+    EXPECT_NEAR(a.position.x, 0.0f, 1.0e-4f);
+    // A blast within the scare distance makes it sample at once.
+    level = 1.25f;
+    const fx::WildBlast blasts[] = {{{20.0f, 1.0f, 0.0f}, 1.0f}};
+    fx::WildlifeSenses loud;
+    loud.blasts = blasts;
+    fx::StepAnimal(a, 1.0f / 60.0f, loud, ground);
+    EXPECT_FLOAT_EQ(a.position.y, 1.25f);
+}

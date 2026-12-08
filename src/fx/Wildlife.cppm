@@ -40,6 +40,7 @@ export namespace vortex::fx {
         glm::vec2 threat{0.0f};      ///< Flee: the x, z it runs from
         float timer = 0.0f;          ///< s left in the state
         float deadAge = 0.0f;
+        float groundAge = 0.0f;      ///< s since its ground height was last sampled (a still animal re-samples it)
         uint32_t step = 0;           ///< the random numbers' counter
     };
 
@@ -64,6 +65,7 @@ export namespace vortex::fx {
     };
 
     inline constexpr float kBlastScareDistance = 30.0f;   ///< m: a blast this near makes an animal flee
+    inline constexpr float kGroundRecheck = 0.5f;          ///< s: a still animal samples the ground under it this often
     inline constexpr float kBlastKillMargin = 1.0f;       ///< m: inside the blast's radius plus this, an animal dies
 
     struct StepEvents {

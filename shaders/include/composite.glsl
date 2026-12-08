@@ -290,7 +290,7 @@ vec3 SkyLayers(vec3 sky, vec3 rd) {
         vec3 d = rd * c + cross(axis, rd) * s + axis * (dot(axis, rd) * (1.0 - c));
         vec3 q = d * VX_STAR_RADIUS;
         ivec3 cell = ivec3(floor(q));
-        uint h = VxHashPcg(uint(cell.x) + VxHashPcg(uint(cell.y) + VxHashPcg(uint(cell.z) + 7919u)));
+        uint h = VxHashPcg(uint(cell.x) * 0x9E3779B1u ^ uint(cell.y) * 0x85EBCA77u ^ uint(cell.z) * 0xC2B2AE3Du ^ 7919u);
         if ((h & 4095u) < 4u) {
             // The star's place and brightness from a second hash (the first one's low bits are all but zero here). It
             // stays 0.4-0.6 into its cell and its glow under 0.38 cell, so no star is cut at a cell's face.
@@ -305,16 +305,23 @@ vec3 SkyLayers(vec3 sky, vec3 rd) {
             sky += vec3(0.85, 0.9, 1.0) * (glow * bright * layer.x * above);
         }
     }
-    if (layer.z > 0.0 && rd.y > 0.0) {
+    // The cheap sky draws no clouds under cover 0.2 (a clear sky's few clouds): a clear day costs one compare.
+    bool detail = VxFeature(VX_FEATURE_SKY_DETAIL);
+    if (layer.z > (detail ? 0.0 : 0.2) && rd.y > 0.0) {
         float t = VX_CLOUD_HEIGHT / max(rd.y, 0.03);
         vec2 p = (u_Frame.skyClouds.xy + rd.xz * t) * (1.0 / VX_CLOUD_CELL);
         float threshold = 0.5 + (0.5 - layer.z) * 0.6;
-        float n = 0.65 * CloudNoise(p, 1023, 11u);
-        // The fine octave adds at most 0.35: where that cannot reach the threshold the pixel is clear sky.
         float density = 0.0;
-        if (n + 0.35 > threshold - 0.04) {
-            n += 0.35 * CloudNoise(p * 2.0, 2047, 23u);
-            density = smoothstep(threshold - 0.04, threshold + 0.12, n) * above;
+        if (detail) {
+            float n = 0.65 * CloudNoise(p, 1023, 11u);
+            // The fine octave adds at most 0.35: where that cannot reach the threshold the pixel is clear sky.
+            if (n + 0.35 > threshold - 0.04) {
+                n += 0.35 * CloudNoise(p * 2.0, 2047, 23u);
+                density = smoothstep(threshold - 0.04, threshold + 0.12, n) * above;
+            }
+        } else {
+            // The cheap sky: one octave, a softer edge.
+            density = smoothstep(threshold - 0.08, threshold + 0.16, CloudNoise(p, 1023, 11u)) * above;
         }
         if (density > 0.0) {
             vec3 lit = (u_Frame.skyHorizon.rgb * 1.1 + u_Frame.sunRadiance.rgb * 0.22) * (1.0 - 0.6 * layer.w) * mix(1.0, 0.65, density);
