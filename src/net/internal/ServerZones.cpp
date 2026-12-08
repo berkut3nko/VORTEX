@@ -292,6 +292,7 @@ namespace vortex::net {
             MovePending();
             EndIdleZones();
         }
+        if (RegenOn()) StepRegen();   // [world-5] idle cells get their edited chunks back from the generator
     }
 
     void Server::Impl::PlanZonesNow() {
@@ -608,6 +609,7 @@ namespace vortex::net {
                                z->id, players, box.min.x, box.min.z, box.Max().x, box.Max().z, z->size, ws.denseChunks, ws.packedChunks,
                                z->simulation->Chunks().UsedCount(), ws.pendingChunks);
         }
+        if (RegenOn()) out += "\n" + RegenLine();   // [world-5]
         return out;
     }
 }

@@ -27,6 +27,13 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   with each bank and walkable (steps of 0.25 m at most); a stroke up a block with no gap still makes stairs. No
   protocol or player rule bump; `SpellTableHash` changes. Open: the tapped wall stays 4.5 m; the G23 yard has no sloped
   bridge row (unit tests only). [design/magic.md](design/magic.md) "Longer walls and sloped bridges".
+- **[world-5] idle regeneration (2026-12-08, the owner's week plan item 6):** built, not reviewed by the owner; owner
+  check 51. On a world server with `idle_regen` (120 s on `world.session`), a cell of 8 x 8 chunk columns with no
+  player near for the idle time gets its edited chunks back from the generator (out of the modified map and the edit
+  store, made again in a zone that holds them); bodies at rest and ropes there go; the castle's dome is left to the
+  castle's reset. No message, no protocol or player rule bump. G26 now wants the precasts healed. Cost (m, Windows
+  PC, G26): 30 chunks in 4 cells, at most 3.63 ms in one tick, 3.4-5.6 ms a cell; the scan under 0.02 ms. Open: offline play does not heal (by design); bodies on pristine ground in a loaded zone stay; a destroyed village
+  door is not made again. [design/open-world.md](design/open-world.md) "Idle regeneration".
 - **The Fireball and LMB, the hands (2026-12-08, the owner's week plan item 2):** built, not reviewed by the owner;
   owner check 47. Spell 9 on a tap or a part charge is the Fireball, the basic spell (a 50 m/s ball, Heat and a small
   blast on its arrival, a 20 splash with Burning 1 s, 5 mana); a full charge (RMB held 2 s) is Meltdown Beam as before.
@@ -236,7 +243,7 @@ never been measured.
 
 ## State
 
-Tests: **1525** in ctest: 1517 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1529** in ctest: 1521 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
