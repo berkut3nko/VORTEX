@@ -167,6 +167,9 @@ export namespace vortex::scene {
         Door = 1,         ///< hinge about a vertical axis, opens away from the user
         Portcullis = 2,   ///< slide up, driven by a lever (an Info target)
         Lever = 3,        ///< hinge, a small throw that drives its linked target
+        Button = 4,       ///< [mech-3] slide in, springs back (autoReturnTicks), sends its linked target to maxPos
+        Drawbridge = 5,   ///< [mech-3] hinge about a horizontal axis, 0 down .. 1024 up; an Info target driven by a lever or a winch
+        Winch = 6,        ///< [mech-3] a hold device: E held by a crew moves its linked target (sim::StepWinches)
     };
     /// @brief State flags carried in every segment. Locked, Jammed, Freed and Broken stay set once set. Wire format.
     enum MechanismFlag : uint8_t {
@@ -217,11 +220,14 @@ export namespace vortex::scene {
         int16_t minPos = 0, maxPos = 0;        ///< travel range; hinge: 4096 = one turn; slide: 1/16 voxel
         uint16_t openTicks = 0;                ///< ticks for the whole range when opening
         uint16_t closeTicks = 0;               ///< ticks for the whole range when closing
-        uint16_t autoReturnTicks = 0;          ///< 0 in [mech-1]
+        uint16_t autoReturnTicks = 0;          ///< [mech-3] doors and buttons: ticks at maxPos before the timetable returns to minPos
         MechanismBox useBox, blockBox, hingeBox;
         uint8_t pushAxis = 4;                  ///< model axis (0-5) a landing pushes players along
         uint8_t anchorCount = 0;               ///< 0 or 2
         std::array<glm::ivec3, 2> anchors{};   ///< world voxels the hinge rests in (wire 2 x 3 x int32)
+        /// [mech-5] team lock: only players of this team may use it (0 = no lock, anyone may). A player on no team is
+        /// refused by a lock too. Team locks come from the session file only; offline nothing is locked.
+        uint8_t ownerTeam = 0;
         friend bool operator==(const MechanismDesc&, const MechanismDesc&) = default;
     };
 
@@ -243,6 +249,8 @@ export namespace vortex::scene {
     enum RopeFlag : uint8_t {
         RopeFlag_Cleat = 1,   ///< E on the anchor releases it ("Rope actions")
         RopeFlag_Chain = 2,   ///< a mechanism chain: drawn between the anchor and the mechanism's pose, no physics
+        RopeFlag_Climb = 4,   ///< [mech-5] a climbable rope: a climb volume while uncut (sim::RefreshClimbVolumes); may have no load
+        RopeFlag_Tether = 8,  ///< [mech-5] the rope tool: a player (`holder`) holds one end, a body the other; no constraint
     };
 
     /// @brief A rope ([mech-2]): a load rope holds a dynamic body on one distance constraint from a world-fixed
@@ -256,11 +264,13 @@ export namespace vortex::scene {
         physics::ConstraintId constraint;      ///< load ropes, while not cut
         physics::BodyId body;                  ///< the body the constraint holds (Scene::Damage makes a new one)
         glm::dvec3 lastAttach{0.0};            ///< the attach point's world position after the last step
+        glm::dvec3 lastAnchor{0.0};            ///< [mech-5] a tether's hand point (StepTethers; a client's picture: SetTetherHand)
         bool cut = false;
         float cutFraction = 0.0f;              ///< where it was cut: 0 the anchor end .. 1 the load end
         uint32_t cutTick = 0;
         uint32_t lastDecisionTick = 0;         ///< the busy rule of a release (12 ticks)
         bool anyDecision = false;
+        uint8_t holder = 0;                    ///< [mech-5] a tether's player: session slot + 1 (offline 1); 0 for every other rope
     };
 
     /// @brief A body a player holds (docs/design/mechanisms.md "One use key: E"). Its presence is the truth.

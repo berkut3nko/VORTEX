@@ -246,6 +246,15 @@ namespace vortex::net {
         return voxel::HashMix64(h, since);
     }
 
+    uint64_t RopeTerm(const scene::Rope& rope) {
+        uint64_t h = voxel::HashMix64(0x524F5045u, static_cast<uint64_t>(static_cast<uint32_t>(rope.anchorVoxel.x)) |
+                                                       static_cast<uint64_t>(static_cast<uint32_t>(rope.anchorVoxel.y)) << 32);
+        h = voxel::HashMix64(h, static_cast<uint64_t>(static_cast<uint32_t>(rope.anchorVoxel.z)));
+        h = voxel::HashMix64(h, static_cast<uint64_t>(rope.flags) | static_cast<uint64_t>(rope.cut ? 1u : 0u) << 8 |
+                                    static_cast<uint64_t>(rope.holder) << 16 | static_cast<uint64_t>(rope.cutTick) << 32);
+        return h;
+    }
+
     std::vector<uint8_t> EncodeBatch(uint32_t firstOpSeq, uint32_t tick, uint32_t count, std::span<const uint8_t> eventBytes) {
         return Write(MessageType::EventBatch, [&](ByteWriter& w) {
             w.U32(firstOpSeq);

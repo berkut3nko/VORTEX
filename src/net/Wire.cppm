@@ -98,12 +98,14 @@ export namespace vortex::net {
         EntityHold = 41,    ///< [mech-1] a player picked a replicated body up.
         EntityRelease = 42, ///< [mech-1] a held body was let go: its pose and velocity.
         Skip = 43,          ///< [world-2b] `count` opSeqs of events made for other clients (another sim zone's).
+        RopeCut = 44,       ///< [mech-2] a rope was cut or released (protocol 28).
     };
     /// @brief What an EntitySpawn creates. Wire format.
     enum class EntityKind : uint8_t {
         Light = 1,
         Object = 2,         ///< A voxel object with a body: a crate, a piece (netId 0: client rubble).
         Mechanism = 3,      ///< [mech-1] an object that is a mechanism: the object's bytes, then its desc and track.
+        Rope = 4,           ///< [mech-2] a rope: its anchor, its load or mechanism by NetId, its cut state (protocol 28).
     };
 
     /// @brief Most voxels of one object model a decoder accepts per axis (as masks).
@@ -128,7 +130,7 @@ export namespace vortex::net {
     inline constexpr uint8_t kObjectHeld = 2;
 
     /// @brief [mech-1] What a client needs to pose a mechanism itself: its desc, spawn and segment ring (oldest first,
-    /// 1..8). Desc 63 B, state 24 B, then 11 B per segment, after the object's bytes.
+    /// 1..8). Desc 64 B ([mech-5]: ownerTeam), state 24 B, then 11 B per segment, after the object's bytes.
     struct MechanismState {
         scene::MechanismDesc desc;
         glm::ivec3 spawnVoxel{0};
@@ -139,6 +141,26 @@ export namespace vortex::net {
         friend bool operator==(const MechanismState&, const MechanismState&) = default;
     };
 
+    /// @brief [mech-2] A rope as a client makes it (EntityKind::Rope, 35 B after the spawn's 6): its anchor voxel, the NetId of
+    /// its load (a load rope) or mechanism (a chain), the attach point in that body's model voxels (1/16 voxel), its length
+    /// (raw float bits), its scene::RopeFlag, whether and where it is cut, and [mech-5] a tether's holder.
+    struct RopeState {
+        glm::ivec3 anchorVoxel{0};
+        uint32_t loadNetId = 0;
+        glm::ivec3 attachQ{0};               ///< 3 x int16 on the wire
+        float length = 0.0f;
+        uint8_t flags = 0;
+        bool cut = false;
+        uint16_t cutFraction = 0;            ///< 0 the anchor end .. 65535 the load end
+        uint32_t cutTick = 0;
+        uint8_t holder = 0;                  ///< [mech-5] a tether's player: slot + 1; 0 for every other rope
+        friend bool operator==(const RopeState&, const RopeState&) = default;
+    };
+    /// Rope flags a decoder accepts (scene::RopeFlag: Cleat, Chain, [mech-5] Climb, Tether).
+    inline constexpr uint8_t kRopeFlagsMask = 15;
+    /// [mech-5] The longest rope a decoder accepts, metres (a climb volume's box stays far inside int range).
+    inline constexpr float kRopeMaxLength = 512.0f;
+
     /// @brief `EntitySpawn`: a template light (stage 3), or an object (stage 6; `netId` 0 = a
     /// fragment every client makes into its own rubble). Not hashed; a client keeps NetId -> entity.
     struct EntitySpawn {
@@ -147,6 +169,7 @@ export namespace vortex::net {
         sim::TemplateLight light;
         ObjectSpawn object;
         MechanismState mechanism;            ///< kind == Mechanism ([mech-1])
+        RopeState rope;                      ///< kind == Rope ([mech-2])
         friend bool operator==(const EntitySpawn& a, const EntitySpawn& b);
     };
 
@@ -194,6 +217,19 @@ export namespace vortex::net {
         uint32_t netId = 0;
         scene::MechanismSegment segment;
         friend bool operator==(const MechanismMove&, const MechanismMove&) = default;
+    };
+
+    /// @brief `RopeCut{netId, tick, fraction, cause}` ([mech-2], 12 B): the rope `netId` (EntityKind::Rope) was cut at `tick` at
+    /// `fraction` (0 the anchor end .. 65535 the load end) for `cause` (sim::RopeCutCause 1-5). Its load falls on the server and
+    /// reaches clients as any body; a cut chain's jam is its own MechanismMove after it.
+    /// RopeCut causes a decoder accepts (sim::RopeCutCause 1-5).
+    inline constexpr uint8_t kMaxRopeCutCause = 5;
+    struct RopeCut {
+        uint32_t netId = 0;
+        uint32_t tick = 0;
+        uint16_t fraction = 0;
+        uint8_t cause = 0;
+        friend bool operator==(const RopeCut&, const RopeCut&) = default;
     };
 
     /// @brief `EntityHold{netId, holder, relYaw, tick}` ([mech-1], 12 B): a player picked the body up at `tick`.
@@ -259,7 +295,7 @@ export namespace vortex::net {
     };
 
     using Event = std::variant<sim::WorldOp, EntitySpawn, EntityDespawn, EntityRest, ObjectModel, EntityWake, MechanismMove, EntityHold,
-                               EntityRelease, ZoneStartEvent, ZoneCancelEvent, CastFx, SkipEvent>;
+                               EntityRelease, ZoneStartEvent, ZoneCancelEvent, CastFx, SkipEvent, RopeCut>;
 
     /// The opSeqs an event stands for: a SkipEvent's count, else 1.
     inline uint32_t OpSeqsOf(const Event& event) {

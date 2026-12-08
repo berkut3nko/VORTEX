@@ -376,7 +376,13 @@ namespace vortex {
                             if (opening) Play(m_PortTension, at);   // the chains take the weight, then the grid rises
                             Play(opening ? m_PortRaise : m_PortDrop, at);
                             break;
-                        case scene::MechanismKind::Lever: Play(opening ? m_LeverThrow : m_LeverReturn, at); break;
+                        case scene::MechanismKind::Lever:
+                        case scene::MechanismKind::Button: Play(opening ? m_LeverThrow : m_LeverReturn, at); break;   // [mech-3]
+                        case scene::MechanismKind::Drawbridge:   // [mech-3] chains as a portcullis's
+                            if (opening) Play(m_PortTension, at);
+                            Play(opening ? m_PortRaise : m_PortDrop, at);
+                            break;
+                        case scene::MechanismKind::Winch: break;   // its drum does not move; the drawbridge it drives sounds
                     }
                     ++m_Stats.mechanisms;
                 }

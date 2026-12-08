@@ -156,6 +156,9 @@ export namespace vortex::net {
         uint32_t ignoredEntityEvents = 0; ///< events for unknown or tombstoned NetIds (ignored)
         // [mech-1] Mechanisms and holding.
         uint32_t mechanismMoves = 0;      ///< MechanismMove events applied
+        uint32_t ropesSpawned = 0;        ///< [mech-2] rope spawns and baseline ropes made
+        uint32_t ropeCuts = 0;            ///< [mech-2] RopeCut events applied
+        uint32_t ropesRemoved = 0;        ///< [mech-5] rope despawns applied (tethers let go or tied)
         uint32_t mechanismLateEvents = 0; ///< ... that came after their segment's start (the lead was short)
         uint32_t mechanismCorrections = 0;   ///< corrections where a mechanism's travel meets the player's reach
         uint32_t mechanismsRepaired = 0;  ///< mechanism copies the entity list found different (asked for again)
@@ -497,6 +500,8 @@ export namespace vortex::net {
         UseStatus LastUse() const;
         /// @brief The copy of a replicated server object (kNoEntity without one).
         scene::Entity CopyOf(uint32_t netId) const;
+        /// [mech-2] The rope entity of a replicated rope NetId (kNoEntity without one).
+        scene::Entity RopeOf(uint32_t netId) const;
         /// @brief [mech-1] The use target rules of this client for sim::FindUseTarget (the game's prompt): a copy is
         /// holdable when its server body is Dynamic and nobody holds it.
         sim::UseTargetHooks UseHooks() const;

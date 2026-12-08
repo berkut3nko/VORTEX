@@ -224,6 +224,20 @@ export namespace vortex::sim {
         bool bell = false;
     };
 
+    /// @brief A rope of a template ([mech-2]): made after the mechanisms (sim::CreateTemplateRopes). A load rope holds
+    /// `load` (a dynamic body made `drop` metres under the anchor point, its attach point the centre of its top face); a
+    /// chain holds the mechanism `chain` at `attach` (that mechanism's original model voxels).
+    struct TemplateRope {
+        glm::ivec3 anchorVoxel{0};                 ///< World voxel it hangs from (its bottom face centre is the anchor point).
+        std::shared_ptr<voxel::VoxelModel> load;   ///< A load rope's body (nullptr for a chain).
+        double drop = 0.0;                         ///< Metres from the anchor point down to the load's attach point.
+        int32_t chain = -1;                        ///< A chain: an index into RegionTemplate::mechanisms.
+        glm::vec3 attach{0.0f};                    ///< A chain's attach point (mechanism model voxels).
+        uint8_t flags = 0;                         ///< scene::RopeFlag of a load rope (Cleat); a chain gets Chain.
+        /// [mech-5] A fixed climbing rope (no load, no chain, flags with Climb): metres straight down from the anchor point.
+        float length = 0.0f;
+    };
+
     /**
      * @brief The set-up of a region, split by who runs what (docs/design/networking.md stage 3):
      * `ops` change the terrain and run on the server only (operations 1..k of the session's
@@ -236,6 +250,7 @@ export namespace vortex::sim {
         std::vector<TemplateLight> lights;
         std::vector<TemplateObject> objects;
         std::vector<TemplateMechanism> mechanisms;   ///< Offline and server entities, made after the objects ([mech-1]).
+        std::vector<TemplateRope> ropes;             ///< Offline and server ropes, made after the mechanisms ([mech-2]).
         /// [castle-5] Indices into `lights` that a server puts out when an operation lands within kLightPutOutMetres of the
         /// flame (Hollowkeep's tunnel torches; castle-siege.md "Other interactions").
         std::vector<uint32_t> fragileLights;
@@ -297,7 +312,14 @@ export namespace vortex::sim {
     std::vector<scene::Entity> CreateTemplateObjects(Simulation& simulation, const RegionTemplate& t);
 
     /// @brief The yard ([mech-1]): a hut with a door, and a wall with a portcullis and a lever, north of the playground's plaza.
-    RegionTemplate MechanismYardTemplate(voxel::World& world, const voxel::WorldMaterials& m, const glm::ivec3& plazaAnchor);
+    /// [mech-2] ropes: a cage on a plain rope (0) and a chandelier on a cleat rope (1) under the gallows beam, and the
+    /// portcullis chain (2). With `gatehouse` ([mech-3]) the gatehouse kit east of it too (AddGatehouseKit).
+    RegionTemplate MechanismYardTemplate(voxel::World& world, const voxel::WorldMaterials& m, const glm::ivec3& plazaAnchor,
+                                         bool gatehouse = false);
+    /// @brief [mech-3] The gatehouse kit (mechanisms.md "The siege kit: [mech-3] as built"): a wall with a passage
+    /// over a ditch. Mechanisms appended in order: a drawbridge (+0) on two chains (ropes appended), its winch (+1), a
+    /// one-way sally door that shuts 10 s after it opened (+2) and the button that opens it (+3).
+    void AddGatehouseKit(RegionTemplate& t, voxel::World& world, const voxel::WorldMaterials& m, const glm::ivec3& plazaAnchor);
     /// @brief The village ring's gates (the owner's hot fix of 2026-12-04): a pair of wooden doors in each opening of the
     /// ring (voxel::LandStructureSite::gateSpans), hinged on the posts and meeting in the middle, used with E. Only
     /// mechanisms; the same on a server and offline. Their middles go to `gateMiddles` (metres) when given.

@@ -306,9 +306,11 @@ export namespace vortex::physics {
          * @param jumpSpeed If > 0 and the character is on the ground, it takes off with this vertical speed.
          * @param vertical If set (and finite), the vertical speed after gravity is at least this value (m/s): a lift
          * or a kick. A positive value also turns off the floor snap for this step, so the character can leave the ground.
+         * @param exactVertical With `vertical`: the vertical speed IS that value (no gravity this step) and the floor snap is
+         * off ([mech-5] climbing: a hold, a climb up or down at a fixed speed).
          */
         void UpdateCharacter(CharacterId character, float dt, const glm::vec3& desiredVelocity, float jumpSpeed = 0.0f,
-                             std::optional<float> vertical = std::nullopt);
+                             std::optional<float> vertical = std::nullopt, bool exactVertical = false);
         CharacterState GetCharacterState(CharacterId character) const;
         void SetCharacterPosition(CharacterId character, const glm::vec3& feetPosition);
         /**

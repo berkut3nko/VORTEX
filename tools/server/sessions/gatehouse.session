@@ -1,0 +1,16 @@
+# The playground with the mechanism yard and its gatehouse kit ([mech-3]): a drawbridge on two chains, its winch,
+# a button and the sally door it opens. The yard drill with bots:
+#   vortex_server --session gatehouse.session --clients 3 --bot-use 240 --drill 40 --ticks 3600
+template = playground
+seed = 1337
+play_min = -12 -12
+play_max = 12 12
+height = -48 128
+generator = terrain
+terrain_seed = 1337
+max_clients = 16
+chunk_capacity = 0
+pack_hidden = 1
+# The yard (a door, a portcullis, its lever, three ropes) and the gatehouse kit east of it.
+mechanisms = 1
+gatehouse = 1

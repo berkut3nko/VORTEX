@@ -324,7 +324,8 @@ TEST(Wire, ZoneStartRefusesKind0And10AndALongerDurationThanARune) {
 TEST(Wire, InputCarriesSpellAndRefusesUnknownButtons) {
     EXPECT_EQ(sim::PlayerButton_Spell, 32);
     EXPECT_EQ(sim::PlayerButton_Charge, 64);
-    EXPECT_EQ(sim::kPlayerButtonMask, 127);
+    EXPECT_EQ(sim::PlayerButton_Rope, 128);   // [mech-5]: the last bit; no button is unknown now
+    EXPECT_EQ(sim::kPlayerButtonMask, 255);
     net::InputBatch batch;
     batch.firstTick = 900;
     sim::PlayerInput in;
@@ -349,9 +350,10 @@ TEST(Wire, InputCarriesSpellAndRefusesUnknownButtons) {
     std::vector<uint8_t> longer = bytes;
     longer.push_back(0);
     EXPECT_FALSE(net::Decode(longer, back)) << "a byte too many";
-    net::InputBatch unknown = batch;
-    unknown.inputs[1].buttons = static_cast<uint8_t>(in.buttons | 128);
-    EXPECT_FALSE(net::Decode(net::Encode(unknown), back)) << "button 128";
+    net::InputBatch rope = batch;
+    rope.inputs[1].buttons = static_cast<uint8_t>(in.buttons | sim::PlayerButton_Rope);
+    ASSERT_TRUE(net::Decode(net::Encode(rope), back)) << "button 128 is the rope tool";
+    EXPECT_EQ(back.inputs[1].buttons, rope.inputs[1].buttons);
 }
 
 TEST(Wire, SnapshotOwnerBlockCarriesMagicState) {

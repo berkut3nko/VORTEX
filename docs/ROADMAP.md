@@ -32,6 +32,10 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   owner check 48. Permafrost Climb at a wall lays a column of ice ledges (4 m on a tap, 5.2 m at a full charge, one
   every 0.75 m, alternating sides; a Rise stroke sets the start and the height); a floor keeps the sheet. Punch reaches
   4 m (was 2.5) and shoves 16 m/s to 4 m. [design/magic.md](design/magic.md) "Punch and Permafrost Climb, reworked".
+- **[mech-2] session part, [mech-3] siege kit, [mech-5] climbing, rope tool, team locks, crush (2026-12-08):** built
+  and tested headless, not reviewed; protocol 28, player rule 8. Open: ladders, warding release, the beam drag, a
+  two-client tether test, the owner's windowed checks (climbing, the rope tool on T, the gatehouse winch, crush).
+  [design/mechanisms.md](design/mechanisms.md#stages) rows 2, 3 and 5.
 - **Playtest sound and light (2026-12-05):** built, not reviewed. Open: the owner's ear check of the cast calls and a
   windowed look at the ghosting. [design/audio.md](design/audio.md) "Cast calls", [design/perf.md](design/perf.md)
   "Lighting history".
@@ -162,8 +166,8 @@ In rough order:
   and [world-3] are merged, [castle-9] after [mech-2]'s session part, [mech-3] and [mech-5], [castle-10] tuning.
   27-35 d (e) for [castle-4]..[castle-8].
 - [si-1] objects break under their own weight and [si-3] re-checks away from casts, after W1 (shred.md SI plan).
-- [mech-2]..[mech-4] ropes, siege kit, placement (mechanisms.md; the offline part of [mech-2] is built: load ropes,
-  chains, cutting, release with E, drawing, the yard's gallows; its session part is not); [spread-S2]..[spread-S6] fire in a session (a
+- [mech-4] placement and [mech-2]'s cosmetic strands, cut halves and `--rope-stress` (mechanisms.md; [mech-2]'s
+  offline and session parts, [mech-3] and [mech-5] are built, "Now"); [spread-S2]..[spread-S6] fire in a session (a
   protocol bump), collapse from fire, liquid, presentation, tuning (spread.md).
 - Frame-rate block B: [perf-L1] (= lod.md stage 1 = [vd-4] distance budgets) is built for lighting and instances
   (2026-12-07, cleanup.md P4; the owner reviews the look and measures the UHD 620); its debris and particle part and
@@ -225,7 +229,7 @@ never been measured.
 
 ## State
 
-Tests: **1494** in ctest: 1486 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1523** in ctest: 1515 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

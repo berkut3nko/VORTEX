@@ -400,6 +400,16 @@ namespace vortex::sim {
         return StepPlayer(physics, terrain, character, state, input, tuning, area, PlayerZones{}, dt);
     }
 
+    const ClimbVolume* ClimbVolumeAt(std::span<const ClimbVolume> climbs, const glm::i64vec3& feetQ, uint32_t tick) {
+        for (const ClimbVolume& v : climbs) {
+            if (tick >= v.endTick) continue;
+            if (feetQ.x < v.minQ.x || feetQ.x > v.maxQ.x || feetQ.y < v.minQ.y || feetQ.y > v.maxQ.y || feetQ.z < v.minQ.z || feetQ.z > v.maxQ.z)
+                continue;
+            return &v;
+        }
+        return nullptr;
+    }
+
     PlayerStepResult StepPlayer(physics::PhysicsWorld& physics, const physics::TerrainColliders& terrain, physics::CharacterId character,
                                 PlayerState& state, const PlayerInput& input, const PlayerTuning& tuning, const PlayArea& area,
                                 const PlayerZones& zones, float dt) {
@@ -485,10 +495,47 @@ namespace vortex::sim {
             }
             state.push[1] = 0;
         }
-        const bool jump = (r.pressed & PlayerButton_Jump) != 0 && !rooted && !pinned;
+        bool jump = (r.pressed & PlayerButton_Jump) != 0 && !rooted && !pinned;
+        // [mech-5] Climbing (mechanisms.md "Climbing: [mech-5] as built"): a climb volume holds the quantised feet. Forward
+        // there grabs (not while rising fast, rooted or in a leap); on the rope forward climbs, back climbs down, nothing
+        // hangs still, and jump lets go with a kick up and away from the look. Back on the ground lets go too, and so does
+        // leaving the volume (a cut rope ends it at its cut tick).
+        bool climbing = false, exact = false;
+        if (zones.climbs != nullptr && !zones.climbs->empty()) {
+            const double q = 16.0 / static_cast<double>(zones.world ? zones.world->VoxelSize() : 0.125f);
+            const glm::i64vec3 feetQ(std::llround(static_cast<double>(state.position.x) * q), std::llround(static_cast<double>(state.position.y) * q),
+                                     std::llround(static_cast<double>(state.position.z) * q));
+            const ClimbVolume* volume = ClimbVolumeAt(*zones.climbs, feetQ, zones.tick);
+            const bool was = (state.flags & PlayerFlag_Climbing) != 0;
+            if (volume && !rooted && !leaping) {
+                if (was) climbing = !(state.OnGround() && input.moveZ < 0);
+                else climbing = input.moveZ > 0 && state.velocity.y <= 1.0f;
+            }
+            if (climbing && jump) {
+                climbing = false;
+                jump = false;
+                const glm::vec3 look = LookDirection(input.yaw, 0);
+                AddPush(state, 0, std::lround(-look.x * static_cast<float>(kClimbLeapAwayCmS)));
+                AddPush(state, 2, std::lround(-look.z * static_cast<float>(kClimbLeapAwayCmS)));
+                vertical = static_cast<float>(kClimbLeapUpCmS) / 100.0f;
+            } else if (climbing) {
+                const int m = input.moveZ == -128 ? -127 : input.moveZ;
+                int32_t cms = m > 0 ? kClimbUpCmS * m / 127 : kClimbDownCmS * m / 127;
+                if (cms > 0) {
+                    // The top: the step ends at the volume's top, so the feet stay in it and hang there.
+                    const double room = static_cast<double>(volume->maxQ.y - feetQ.y) / q;   // metres
+                    cms = static_cast<int32_t>(std::min<double>(cms, std::max(0.0, std::floor(room / static_cast<double>(dt) * 100.0))));
+                }
+                wish = glm::vec3(0.0f);
+                state.dashLeft = 0;
+                state.push[0] = state.push[2] = 0;
+                vertical = static_cast<float>(cms) / 100.0f;
+                exact = true;
+            }
+        }
         r.jumped = jump && state.OnGround();
         const glm::vec3 before = state.position;
-        physics.UpdateCharacter(character, dt, wish, jump ? tuning.jumpSpeed : 0.0f, vertical);
+        physics.UpdateCharacter(character, dt, wish, jump ? tuning.jumpSpeed : 0.0f, vertical, exact);
         physics::CharacterState cs = physics.GetCharacterState(character);
         if (bounded) {
             // The walls (SetPlayAreaWalls) stop the capsule at the edge; what float rounding leaves
@@ -506,7 +553,7 @@ namespace vortex::sim {
         }
         state.position = cs.position;
         state.velocity = cs.velocity;
-        state.flags = cs.onGround ? PlayerFlag_OnGround : 0;
+        state.flags = static_cast<uint8_t>((cs.onGround ? PlayerFlag_OnGround : 0) | (climbing ? PlayerFlag_Climbing : 0));
 
         const bool landed = cs.onGround && !launched;
         if (landed) state.status = static_cast<uint8_t>(state.status & ~PlayerStatus_Lifted);
