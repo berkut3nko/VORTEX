@@ -190,6 +190,9 @@ namespace vortex::net {
     }
 
     void Server::Impl::RunSpell(const QueuedCast& q, bool overdue) {
+        // [castle-8] A member in the dome casts under the event's rules (the held box, its damage), as in RunCast.
+        std::optional<CastleScope> castle;
+        if (CastleCaster(q.player)) castle.emplace(*this);
         sim::SpellCast cast;
         cast.player = q.request.player;
         cast.team = q.team;
@@ -220,15 +223,15 @@ namespace vortex::net {
             MarkRejected(q, CastRejection::Outside);
             return;
         }
-        if (q.player != 0 && Rules().castleEvent) {
-            // [castle-6] The held castle box: the point the caster looks at (64 m at most, else the eye) inside it refuses
-            // the spell Held before any op (castle-siege.md "Phases").
-            const voxel::WorldRayHit hit = zone->simulation->World().Raycast(cast.eye, cast.dir, 64.0f);
-            const glm::vec3 at = hit.hit ? glm::vec3(hit.position) : glm::vec3(cast.eye);
-            if (CastleHeld(static_cast<uint8_t>(q.player - 1), at)) {
-                ++stats.spellsRefused;
-                MarkRejected(q, CastRejection::Held);
-                return;
+        // [castle-6] The held castle box (castle-siege.md "Phases"): for a caster the event holds, no op box and no zone box
+        // of the spell may meet it, wherever the caster looks (an arc or a shot over the wall is judged where it lands);
+        // sim::CastSpell refuses it Held before any op.
+        zone->castContext.held.clear();
+        if (q.player != 0 && Rules().castleEvent && castleEvent.plan) {
+            const sim::CastleRoom& box = castleEvent.plan->curtain;
+            if (CastleHeld(static_cast<uint8_t>(q.player - 1), 0.5f * (box.min + box.max))) {
+                const voxel::World& w = zone->simulation->World();
+                zone->castContext.held.push_back({w.WorldToVoxel(glm::dvec3(box.min)), w.WorldToVoxel(glm::dvec3(box.max)) + glm::ivec3(1)});
             }
         }
         if (Zoned()) {
@@ -251,6 +254,7 @@ namespace vortex::net {
         const std::vector<sim::SpellStopper> stoppers = SpellStoppers();
         cast.stoppers = stoppers;
         const sim::CastSpellResult r = sim::CastSpell(*zone->simulation, spellTable, cast, zone->castContext, targets);
+        zone->castContext.held.clear();
         const uint64_t work = sim::CastWorkOf(r).Total();
         castCredit -= static_cast<int64_t>(work);
         stats.castWork += work;
@@ -266,7 +270,10 @@ namespace vortex::net {
         const double vs = static_cast<double>(zone->simulation->World().VoxelSize());
         // Decision 7: CastFx, the operations applied now, the zone starts, the cancels, then the damage.
         Emit(CastFx{q.player, cast.spell, ToQ(cast.eye, vs), r.hitQ, r.face, r.runTick, r.flightTicks, q.chargeTicks, r.drawnPointsQ});
-        for (const sim::BlastResult& group : r.groups) stats.spellOps += EmitGroup(group);
+        for (const sim::BlastResult& group : r.groups) {
+            stats.spellOps += EmitGroup(group);
+            CompassMechanismHits(group);   // [castle-7]
+        }
         for (const sim::Zone& zone : r.zonesStarted) {
             if (failed) break;
             Emit(ZoneStartEvent{zone});

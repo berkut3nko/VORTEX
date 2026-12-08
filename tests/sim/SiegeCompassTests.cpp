@@ -179,3 +179,26 @@ TEST(SiegeCompass, AWallBayIsABreachAt112LinesThroughForItsOpener) {
     c.Step(w, f.simulation.Materials(), none, 4000);
     EXPECT_EQ(Find(c, sim::SiegeMarkKind::Breach), nullptr) << "sealed";
 }
+
+// [castle-7] A gate's mechanism touched (a hit that took its voxels, an attacker's use of it or its lever) marks the gate
+// for 10 s when the point lies within 2 m of its box; a touch farther away marks nothing; Made counts new marks only.
+TEST(SiegeCompass, AGateMechanismTouchedMarksTheGateOnce) {
+    Field f;
+    ASSERT_TRUE(f.initialized);
+    sim::SiegeCompass c(Plan());
+    const voxel::World& w = f.simulation.World();
+    c.OnGateTouch({0.0f, kGround + 1.0f, 12.0f}, 100);   // 3 m past the box
+    c.Step(w, *w.Materials(), {}, 101);
+    EXPECT_EQ(Find(c, sim::SiegeMarkKind::Gate), nullptr);
+    c.OnGateTouch({0.0f, kGround + 1.0f, 10.5f}, 102);   // the hinge column, 1.5 m out
+    c.Step(w, *w.Materials(), {}, 103);
+    const sim::SiegeMarkView* m = Find(c, sim::SiegeMarkKind::Gate);
+    ASSERT_NE(m, nullptr);
+    EXPECT_EQ(m->place, 0);
+    EXPECT_TRUE(m->fresh);
+    c.OnGateTouch({0.0f, kGround + 1.0f, 8.5f}, 200);    // again while it lives: a refresh, not a new mark
+    c.Step(w, *w.Materials(), {}, 201);
+    EXPECT_EQ(c.Made()[size_t(sim::SiegeMarkKind::Gate)], 1u);
+    for (uint32_t t = 202; t <= 802; ++t) c.Step(w, *w.Materials(), {}, t);
+    EXPECT_EQ(Find(c, sim::SiegeMarkKind::Gate), nullptr) << "gone 10 s after the last touch";
+}

@@ -300,8 +300,69 @@ namespace vortex::sim {
             addDoor({41.5f, 12.8f, 33.5f}, {40.5f, 12.8f, 33.5f}, 2.25f, {41.0f, 12.8f, 34.5f});
         }
 
+        // The cauldrons (castle-siege.md "Other interactions"): an iron pot of 0.75 m on a wooden stand that tips over its
+        // murder hole; the server pours the pitch (sim::CauldronPour).
+        for (const voxel::FortCauldron& c : plan.cauldrons) {
+            const glm::ivec3 potSize(6, 6, 6);
+            voxel::VoxelVolume pot(potSize);
+            for (int z = 0; z < 6; ++z)
+                for (int y = 0; y < 6; ++y)
+                    for (int x = 0; x < 6; ++x) {
+                        const bool wall = x == 0 || x == 5 || z == 0 || z == 5 || y == 1;
+                        if (y == 0) {
+                            if ((x == 0 || x == 5) && (z == 0 || z == 5)) pot.Set(x, y, z, m.wood);
+                        } else if (wall) {
+                            pot.Set(x, y, z, m.iron);
+                        } else if (y <= 4) {
+                            pot.Set(x, y, z, m.stoneDark);   // the pitch, set dark (a film in a body would be no collider)
+                        }
+                    }
+            TemplateMechanism cauldron;
+            cauldron.model = std::make_shared<voxel::VoxelModel>(std::move(pot), voxel::kWorldPalette, "hollowkeep cauldron");
+            cauldron.spawnVoxel = glm::ivec3(V(c.at.x) - 3, V(c.at.y), V(c.at.z) - 3);
+            cauldron.desc.kind = MechanismKind::Lever;
+            cauldron.desc.flags = scene::MechanismDesc_Usable;
+            cauldron.desc.pivotQ = {48, 0, 48};
+            cauldron.desc.axis = 0;
+            cauldron.desc.minPos = 0;
+            cauldron.desc.maxPos = 512;
+            cauldron.desc.openTicks = cauldron.desc.closeTicks = 30;
+            cauldron.desc.useBox = cauldron.desc.blockBox = {glm::ivec3(0), potSize};
+            cauldron.desc.hingeBox = {glm::ivec3(0), glm::ivec3(potSize.x, 1, potSize.z)};
+            cauldron.desc.pushAxis = 4;
+            cauldron.cauldron = true;
+            cauldron.pourFrom = c.hole;
+            cauldron.pourTo = c.floor;
+            t.mechanisms.push_back(std::move(cauldron));
+        }
+
+        // The bell's rope (castle-siege.md "Other interactions"): a lever-kind pull under the bell; the server rings it.
+        if (plan.bellRope != glm::vec3(0.0f)) {
+            const glm::ivec3 ropeSize(2, 6, 2);
+            voxel::VoxelVolume rope(ropeSize);
+            for (int z = 0; z < 2; ++z)
+                for (int y = 0; y < 6; ++y)
+                    for (int x = 0; x < 2; ++x) rope.Set(x, y, z, m.planks);
+            TemplateMechanism pull;
+            pull.model = std::make_shared<voxel::VoxelModel>(std::move(rope), voxel::kWorldPalette, "hollowkeep bell rope");
+            pull.spawnVoxel = glm::ivec3(V(plan.bellRope.x) - 1, V(plan.bellRope.y) + 4, V(plan.bellRope.z) - 1);
+            pull.desc.kind = MechanismKind::Lever;
+            pull.desc.flags = scene::MechanismDesc_Usable;
+            pull.desc.pivotQ = {16, 96, 16};
+            pull.desc.axis = 0;
+            pull.desc.minPos = 0;
+            pull.desc.maxPos = 256;
+            pull.desc.openTicks = pull.desc.closeTicks = 12;
+            pull.desc.useBox = pull.desc.blockBox = {glm::ivec3(0), ropeSize};
+            pull.desc.hingeBox = {glm::ivec3(0, ropeSize.y - 1, 0), ropeSize};
+            pull.desc.pushAxis = 4;
+            pull.bell = true;
+            t.mechanisms.push_back(std::move(pull));
+        }
+
         for (const voxel::FortLight& l : plan.lights)
             t.lights.push_back({.position = glm::dvec3(l.at), .color = l.color, .intensity = l.intensity, .radius = l.radius});
+        t.fragileLights = plan.fragileLights;   // the tunnel's torches: one for one with plan.lights
 
         // The props: each dropped from 1.5 m over its spot onto the first solid voxels under its footprint, kept only when
         // its whole box is clear there, it lands within 1.5 m under the spot (not inside a wall, not down a hole) and it

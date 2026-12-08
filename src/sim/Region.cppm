@@ -190,6 +190,9 @@ export namespace vortex::sim {
     uint32_t RegionChunkCapacity(const RegionDesc& region);
 
     /// @brief A light of a template: an `EntitySpawn` of kind Light in a session.
+    /// [castle-5] An operation whose voxel box comes this near a fragile light puts it out (RegionTemplate::fragileLights).
+    inline constexpr float kLightPutOutMetres = 1.0f;
+
     struct TemplateLight {
         glm::dvec3 position{0.0};
         glm::vec3 color{1.0f};
@@ -213,6 +216,12 @@ export namespace vortex::sim {
         int16_t initialPos = 0;
         int32_t link = -1;                    ///< A lever's target: an index into RegionTemplate::mechanisms.
         int32_t barFor = -1;                  ///< A bar (a lever with no link): the door it bars (sim::DoorBar), an index.
+        /// A cauldron (a lever with no link; castle-siege.md "Other interactions"): each throw on a server pours a Pitchfall
+        /// from `pourFrom` (the murder hole's top) to `pourTo` (the floor under it), world metres; offline it only swings.
+        bool cauldron = false;
+        glm::vec3 pourFrom{0.0f}, pourTo{0.0f};
+        /// The bell's rope (a lever with no link): a defender's throw rings the bell on a server (SiegeCompass::OnBell).
+        bool bell = false;
     };
 
     /**
@@ -227,6 +236,9 @@ export namespace vortex::sim {
         std::vector<TemplateLight> lights;
         std::vector<TemplateObject> objects;
         std::vector<TemplateMechanism> mechanisms;   ///< Offline and server entities, made after the objects ([mech-1]).
+        /// [castle-5] Indices into `lights` that a server puts out when an operation lands within kLightPutOutMetres of the
+        /// flame (Hollowkeep's tunnel torches; castle-siege.md "Other interactions").
+        std::vector<uint32_t> fragileLights;
         glm::dvec3 spawn{0.0};
         glm::ivec3 anchor{0};                  ///< The template's own reference voxel (the plaza centre).
         /// The template found a place for itself (the playground: a level site above the sea inside

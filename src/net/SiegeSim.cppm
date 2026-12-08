@@ -58,12 +58,14 @@ export namespace vortex::net {
         /// @brief A route bot on `route`.
         SiegePilot(uint32_t id, SiegeRoute route);
         /// @brief A defend bot holding `at` (its name for the logs).
-        SiegePilot(uint32_t id, std::string defenceName, const glm::vec3& at);
+        /// `leave`: in an event (castle-siege.md "The event"), it stands still from Live on (the siege sim moves it out of
+        /// the dome, for the Forfeit run).
+        SiegePilot(uint32_t id, std::string defenceName, const glm::vec3& at, bool leave = false);
 
         sim::PlayerInput Next(Client& client, sim::Simulation& simulation, std::optional<sim::SpellGesture>& gesture);
 
         bool Defender() const { return m_Defend; }
-        /// @brief A route bot: the feet reached the sanctum (the tick of Next calls it took; 0 while not).
+        /// @brief A route bot: the feet reached the sanctum (the ticks of Next calls since its route began; 0 while not).
         uint32_t ReachedTick() const { return m_ReachedTick; }
         const std::string& RouteName() const { return m_Route.name; }
         const SiegeCounters& Counters() const { return m_Counters; }
@@ -83,7 +85,8 @@ export namespace vortex::net {
 
         uint32_t m_Id = 0;
         SiegeRoute m_Route;
-        bool m_Defend = false;
+        bool m_Defend = false, m_Leave = false;
+        uint32_t m_StartTick = 0;              ///< the tick the route began (in an event: the first Live tick)
         std::string m_DefenceName;
         glm::vec3 m_DefendAt{0.0f};
         size_t m_Step = 0;

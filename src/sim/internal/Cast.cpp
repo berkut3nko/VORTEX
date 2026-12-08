@@ -29,6 +29,17 @@ namespace vortex::sim {
 
     using namespace castplan;
 
+    SpellCast CauldronCast(const glm::vec3& pourFrom, TeamId team, uint32_t inputTick) {
+        SpellCast cast;
+        cast.player = 0;
+        cast.team = team;
+        cast.spell = kPitchfall;
+        cast.inputTick = inputTick;
+        cast.eye = glm::dvec3(pourFrom) + glm::dvec3(0.0, 0.25, 0.0);
+        cast.dir = glm::vec3(0.0f, -1.0f, 0.0f);
+        return cast;
+    }
+
     const char* ToString(SpellRefusal refusal) {
         switch (refusal) {
         case SpellRefusal::None: return "none";
@@ -43,6 +54,7 @@ namespace vortex::sim {
         case SpellRefusal::Rooted: return "rooted";
         case SpellRefusal::NoMana: return "no mana";
         case SpellRefusal::BadGesture: return "bad gesture";
+        case SpellRefusal::Held: return "held";
         }
         return "?";
     }
@@ -529,8 +541,13 @@ namespace vortex::sim {
                 ZoneVoxelBox(pz.zone, lo, hi);
                 boxes.emplace_back(lo, hi);
             }
-            for (const auto& [lo, hi] : boxes)
+            // A held box (CastContext::held: the held castle box of castle-siege.md "Phases") is judged where the ops land.
+            for (const auto& [lo, hi] : boxes) {
+                if (glm::all(glm::lessThan(lo, hi)))
+                    for (const auto& [hMin, hMax] : ctx.held)
+                        if (BoxesMeet(lo, hi, hMin, hMax)) return SpellRefusal::Held;
                 if (MeetsEnemySpawn(ctx.spawns, cast.team, lo, hi)) return SpellRefusal::NearSpawn;
+            }
             return SpellRefusal::None;
         }
 

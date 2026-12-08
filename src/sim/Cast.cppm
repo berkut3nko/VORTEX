@@ -46,6 +46,7 @@ export namespace vortex::sim {
         Rooted,            ///< a Dash while the caster is rooted or pinned
         NoMana,            ///< the cost is over the caster's mana at T_run
         BadGesture,        ///< the gesture failed the server's checks, or its form is not the spell's
+        Held,              ///< an op box or a zone box meets a held box (CastContext::held: the castle event's held box)
     };
     const char* ToString(SpellRefusal refusal);
 
@@ -78,6 +79,10 @@ export namespace vortex::sim {
         /// Goblins (or other enemies that are not players) a projectile meets: they stop it as an enemy player does.
         std::span<const SpellStopper> stoppers;
     };
+
+    /// @brief A cauldron's pour (castle-siege.md "Other interactions"): a Pitchfall of no player for `team`, tapped straight
+    /// down from 0.25 m over `pourFrom` (the murder hole's top, world metres) at `inputTick`; it costs no mana.
+    SpellCast CauldronCast(const glm::vec3& pourFrom, TeamId team, uint32_t inputTick);
 
     /// @brief A living player at the tick of the call: the server's hit tests and damage use it.
     struct SpellTarget {
@@ -172,6 +177,9 @@ export namespace vortex::sim {
         std::map<uint16_t, ZoneOwner> zoneOwners;
         std::map<uint8_t, CasterState> casters;
         std::vector<SpawnArea> spawns;
+        /// Voxel boxes [min, max) no op box or zone box of a cast may meet (SpellRefusal::Held): the server sets them for
+        /// each cast of a player its castle event holds (castle-siege.md "Phases"); empty otherwise.
+        std::vector<std::pair<glm::ivec3, glm::ivec3>> held;
         OperatorWalls walls;                            ///< WindowWalls offline; a server's play bounds
         PlayerTuning tuning;                            ///< the capsule, the eye height and castRange
         uint32_t maxZones = 32;                         ///< live or pending in the region

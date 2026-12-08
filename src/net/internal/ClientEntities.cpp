@@ -142,6 +142,14 @@ namespace vortex::net {
             }
         }
         if (const EntityDespawn* d = std::get_if<EntityDespawn>(&event)) {
+            // [castle-5] A light put out (a fragile torch): presentation only.
+            if (const auto light = entities.find(d->netId); light != entities.end()) {
+                Tombstone(d->netId);
+                scene.Destroy(light->second);
+                entities.erase(light);
+                ++stats.lightsPutOut;
+                return;
+            }
             // [world-2b2] A body of a sim zone its player left is still alive: no tombstone, so a later spawn of it (the
             // player came back) is taken.
             if (d->reason != scene::DespawnReason::Left) Tombstone(d->netId);

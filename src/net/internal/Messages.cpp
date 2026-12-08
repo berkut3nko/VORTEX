@@ -67,6 +67,7 @@ namespace vortex::net {
             case sim::SpellRefusal::Rooted: return CastRejection::Missed;
             case sim::SpellRefusal::NoMana: return CastRejection::NoMana;
             case sim::SpellRefusal::BadGesture: return CastRejection::BadGesture;
+            case sim::SpellRefusal::Held: return CastRejection::Held;
         }
         return CastRejection::Missed;
     }

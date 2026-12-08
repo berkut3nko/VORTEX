@@ -256,6 +256,19 @@ namespace {
     };
     std::vector<SiegeResult> g_SiegeResults;
     std::vector<vortex::sim::TeamId> g_SiegeWins;
+    std::vector<vortex::sim::RoundEnd> g_SiegeEnds;
+
+    /// --siege-sim's specs: SPEC split at '|' (empty parts dropped).
+    std::vector<std::string> SplitSpecs(const std::string& all) {
+        std::vector<std::string> out;
+        size_t at = 0;
+        while (at <= all.size()) {
+            const size_t end = std::min(all.find('|', at), all.size());
+            if (end > at) out.push_back(all.substr(at, end - at));
+            at = end + 1;
+        }
+        return out;
+    }
 }
 
 int RunServer(int argc, char** argv, uint32_t run) {
@@ -362,15 +375,21 @@ int RunServer(int argc, char** argv, uint32_t run) {
     const double drillDelay = Number(args, "--drill-delay", 0.0);
     const uint32_t drillSites = static_cast<uint32_t>(Number(args, "--drill-sites", 0));
     // The siege simulation (castle-siege.md "The tool"): --siege-sim SPEC names the sides, for example att:R1,R2;def:1. Each
-    // attacker is a route bot on team 2, each defender a defend bot on team 1 at the plan's defence points in turn.
+    // attacker is a route bot on team 2, each defender a defend bot on team 1 at the plan's defence points in turn. A def
+    // part is a comma list of counts and point names (sanctum, g3, g2, t2, barbican, postern; leave: a defender that leaves
+    // the dome at Live, for Forfeit); a part round:S sets the round's seconds. SPEC may hold several specs split by '|':
+    // run K plays spec K modulo their count (the matrix of castle-siege.md "The tuning loop").
     struct SiegeBot {
         int32_t route = -1, defence = -1;
         sim::TeamId team = sim::kNoTeam;
         glm::vec2 spawn{std::numeric_limits<float>::quiet_NaN()};
+        bool leave = false;
     };
     std::vector<SiegeBot> siegeBots;
     std::vector<std::string> siegeRouteNames;
-    const std::string siegeSpec = args.GetString("--siege-sim", "");
+    uint32_t siegeRoundSeconds = 0;
+    const std::vector<std::string> siegeSpecs = SplitSpecs(args.GetString("--siege-sim", ""));
+    const std::string siegeSpec = siegeSpecs.empty() ? std::string() : siegeSpecs[run % siegeSpecs.size()];
     if (!siegeSpec.empty()) {
         if (!session.region.land || session.fight.mode != sim::GameMode::Siege) {
             Log::Error("--siege-sim needs a siege session on the land (hollowkeep.session)");
@@ -384,7 +403,8 @@ int RunServer(int argc, char** argv, uint32_t run) {
         // Defence points in the order a few defenders hold them: the sanctum first, then the gates.
         const std::vector<std::string> defenceOrder = {"the sanctum", "G3's murder room", "G2's winch room", "the north walk at T2",
                                                        "the barbican's walk", "the postern"};
-        uint32_t defenders = 0;
+        const std::vector<std::string> defenceKeys = {"sanctum", "g3", "g2", "t2", "barbican", "postern"};
+        std::vector<std::pair<std::string, bool>> defenders;   // the point's name, a leaver
         size_t at = 0;
         while (at <= siegeSpec.size()) {
             const size_t end = std::min(siegeSpec.find(';', at), siegeSpec.size());
@@ -405,23 +425,47 @@ int RunServer(int argc, char** argv, uint32_t run) {
                     siegeBots.push_back({static_cast<int32_t>(it - siegeRouteNames.begin()), -1, sim::kSiegeAttackers, {route.start.x, route.start.z}});
                 }
             } else if (part.rfind("def:", 0) == 0) {
-                defenders += static_cast<uint32_t>(std::atoi(part.c_str() + 4));
+                size_t p = 4;
+                while (p <= part.size()) {
+                    const size_t q = std::min(part.find(',', p), part.size());
+                    const std::string token = part.substr(p, q - p);
+                    p = q + 1;
+                    const auto key = std::find(defenceKeys.begin(), defenceKeys.end(), token);
+                    if (key != defenceKeys.end()) {
+                        defenders.push_back({defenceOrder[size_t(key - defenceKeys.begin())], false});
+                    } else if (token == "leave") {
+                        defenders.push_back({defenceOrder[defenders.size() % defenceOrder.size()], true});
+                    } else if (!token.empty() && std::all_of(token.begin(), token.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+                        for (int n = std::atoi(token.c_str()); n > 0; --n) defenders.push_back({defenceOrder[defenders.size() % defenceOrder.size()], false});
+                    } else {
+                        Log::Error("--siege-sim: '{}' is no defender count or point (sanctum, g3, g2, t2, barbican, postern, leave)", token);
+                        return 2;
+                    }
+                }
+            } else if (part.rfind("round:", 0) == 0) {
+                siegeRoundSeconds = static_cast<uint32_t>(std::atoi(part.c_str() + 6));
+                if (siegeRoundSeconds == 0 || siegeRoundSeconds > 3600) {
+                    Log::Error("--siege-sim: round:S expects 1..3600");
+                    return 2;
+                }
             } else if (!part.empty()) {
-                Log::Error("--siege-sim: '{}' is neither att:ROUTES nor def:N", part);
+                Log::Error("--siege-sim: '{}' is neither att:ROUTES, def:N nor round:S", part);
                 return 2;
             }
         }
-        for (uint32_t d = 0; d < defenders; ++d) {
-            const std::string& want = defenceOrder[d % defenceOrder.size()];
+        for (const auto& [want, leave] : defenders) {
             int32_t index = -1;
             for (size_t k = 0; k < plan.defences.size(); ++k)
                 if (want == plan.defences[k].name) index = static_cast<int32_t>(k);
-            siegeBots.push_back({-1, index, sim::kSiegeDefenders});
+            siegeBots.push_back({-1, index, sim::kSiegeDefenders, glm::vec2(std::numeric_limits<float>::quiet_NaN()), leave});
         }
         std::string sides;
         for (const SiegeBot& b : siegeBots)
-            sides += b.route >= 0 ? std::format(" att {}", siegeRouteNames[static_cast<size_t>(b.route)]) : std::string(" def");
-        Log::Info("SiegeSim: run {} seed {}: sides{}", run, static_cast<uint64_t>(Number(args, "--seed", 1)) + run, sides);
+            sides += b.route >= 0 ? std::format(" att {}", siegeRouteNames[static_cast<size_t>(b.route)])
+                     : b.leave    ? std::string(" def leave")
+                                  : std::format(" def {}", b.defence >= 0 ? plan.defences[size_t(b.defence)].name : std::string("?"));
+        Log::Info("SiegeSim: run {} seed {}: sides{}{}", run, static_cast<uint64_t>(Number(args, "--seed", 1)) + run, sides,
+                  siegeRoundSeconds != 0 ? std::format(" round {} s", siegeRoundSeconds) : std::string());
     }
     const bool siegeOpposed = std::any_of(siegeBots.begin(), siegeBots.end(), [](const SiegeBot& b) { return b.defence >= 0; });
     const uint32_t clientCount = !siegeBots.empty() ? static_cast<uint32_t>(siegeBots.size())
@@ -430,7 +474,11 @@ int RunServer(int argc, char** argv, uint32_t run) {
     const uint32_t stepTicks = std::max<uint32_t>(1, static_cast<uint32_t>(Number(args, "--drill-every", 6)));
     // A listening server without a drill or bots runs until --seconds, --exit-when-empty or Ctrl-C.
     const bool openEnded = listen && (drillSteps == 0 || drillAfter > 0) && clientCount == 0 && !args.Has("--ticks");
-    const uint32_t ticks = static_cast<uint32_t>(Number(args, "--ticks", drillSteps > 0 ? drillSteps * stepTicks : !siegeBots.empty() ? 30000 : 120));
+    // A siege sim on the event (castle-siege.md "The event"): the claim, Muster (45 s), the round and its end.
+    const uint32_t siegeTicks = session.fight.castleEvent
+                                    ? 6000 + (siegeRoundSeconds != 0 ? siegeRoundSeconds * 60 : session.fight.roundTicks) + session.fight.endTicks
+                                    : 30000;
+    const uint32_t ticks = static_cast<uint32_t>(Number(args, "--ticks", drillSteps > 0 ? drillSteps * stepTicks : !siegeBots.empty() ? siegeTicks : 120));
     const unsigned threads = static_cast<unsigned>(Number(args, "--threads", 0));
     const bool realtime = enet || args.Has("--realtime");
     const bool stand = args.Has("--stand");
@@ -546,6 +594,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
     // [wp-7] In-process bots drain after the round (the hashes are compared then): the session is not ended under them.
     if (untilRoundEnd) settings.session.fight.endSession = false;
     if (roundSeconds > 0) settings.session.fight.roundTicks = roundSeconds * 60;
+    if (siegeRoundSeconds > 0) settings.session.fight.roundTicks = siegeRoundSeconds * 60;
     if (roundSeconds > 0) settings.castleRoundTicks = roundSeconds * 60;   // [castle-8] the event's round on a world server
     settings.castleResetTicks = std::max<uint32_t>(castleResetSeconds, 1) * 60;
     settings.simulation.jobThreads = threads;
@@ -626,6 +675,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
         if (i < siegeBots.size()) {
             bs.siegeRoute = siegeBots[i].route;
             bs.siegeDefence = siegeBots[i].defence;
+            bs.siegeLeave = siegeBots[i].leave;
             bs.seed = 0x5e9e000u + 977u * (static_cast<uint64_t>(Number(args, "--seed", 1)) + run) + i;
         }
         if (splitDungeon > 0.0f) {
@@ -835,6 +885,13 @@ int RunServer(int argc, char** argv, uint32_t run) {
         for (BotClient& bot : bots) {
             if (bot.bot && bot.bot->Loading()) continue;
             if (loading && !bot.connected) continue;   // no new joins inside a load
+            // The siege sim's teams and spawns are by slot (ServerSettings::slotTeams): bot i joins only after bot i - 1
+            // took its slot, so under loss the joins cannot finish out of order.
+            if (!bot.connected && !siegeBots.empty() && &bot != bots.data()) {
+                const BotClient& before = *(&bot - 1);
+                const net::ClientState st = before.bot ? before.bot->GetClient().State() : net::ClientState::Connecting;
+                if (st != net::ClientState::Welcomed && st != net::ClientState::Playing) continue;
+            }
             if (!bot.connected && step >= bot.joinStep) {
                 const size_t i = static_cast<size_t>(&bot - bots.data());
                 net::ITransport* base = bot.loop.get();
@@ -1054,6 +1111,50 @@ int RunServer(int argc, char** argv, uint32_t run) {
             Log::Info("Event drill: slot 0 out of the curtain ({}), slot 1 into the sanctum ({}) at tick {}", left ? "ok" : "failed", in ? "ok" : "failed", tick);
         }
     };
+    // The siege sim on the event (castle-siege.md "The tool"): once every bot stands, the defenders step into the hall and
+    // claim (the attackers wait at their points); at Live a leaver walks out of the dome (a teleport: the claim dropped G2's
+    // portcullises), so no defender is in it.
+    // A bot's slot is the one the server gave it at the join (under loss the joins can finish out of order).
+    bool siegeInHall = false, siegeLeft = false;
+    auto siegeEventStep = [&] {
+        if (siegeBots.empty() || !session.fight.castleEvent || !session.region.land) return;
+        if (!drillFort) {
+            voxel::MaterialLibrary scratch;
+            drillFort = voxel::PlanFort(*session.region.land, sim::RegionLandSettings(session.region, *session.region.land,
+                                                                                      voxel::RegisterDefaultWorldMaterials(scratch)));
+        }
+        const uint32_t tick = server.TickNumber();
+        auto slotOf = [&](size_t i) -> std::optional<uint8_t> {
+            if (i >= bots.size() || !bots[i].bot || bots[i].bot->GetClient().State() != net::ClientState::Playing) return std::nullopt;
+            const uint8_t slot = bots[i].bot->GetClient().Slot();
+            if (!server.GetPlayer(slot)) return std::nullopt;
+            return slot;
+        };
+        if (!siegeInHall) {
+            for (size_t i = 0; i < siegeBots.size(); ++i)
+                if (!slotOf(i)) return;
+            siegeInHall = true;
+            float dx = 0.0f;
+            for (size_t i = 0; i < siegeBots.size(); ++i) {
+                if (siegeBots[i].defence < 0) continue;
+                const uint8_t slot = *slotOf(i);
+                const bool ok = server.TeleportPlayer(slot, voxel::FortFramePoint(*drillFort, {62.0f + dx, 4.05f, 40.0f}));
+                dx += 1.5f;
+                Log::Info("SiegeSim: defender {} (slot {}) into the hall at tick {} ({})", i, slot, tick, ok ? "ok" : "failed");
+            }
+        } else if (!siegeLeft && server.RoundState().phase == sim::RoundPhase::Live) {
+            siegeLeft = true;
+            for (size_t i = 0; i < siegeBots.size(); ++i) {
+                if (!siegeBots[i].leave) continue;
+                const std::optional<uint8_t> slot = slotOf(i);
+                // 106 m from the dome's middle (the dome is 96 m round plan (59, 32)), on the ground.
+                const glm::vec3 out = voxel::FortFramePoint(*drillFort, {165.0f, 0.0f, 40.0f});
+                const voxel::WorldRayHit hit = server.Simulation().World().Raycast(glm::dvec3(out.x, 120.0, out.z), glm::vec3(0.0f, -1.0f, 0.0f), 200.0f);
+                const bool ok = slot && hit.hit && server.TeleportPlayer(*slot, glm::vec3(out.x, float(hit.position.y) + 0.1f, out.z));
+                Log::Info("SiegeSim: defender {} leaves the dome at tick {} ({})", i, tick, ok ? "ok" : "failed");
+            }
+        }
+    };
     // One pass: the server's due ticks (one simulated tick, or what the wall clock gives), then the bots.
     auto pass = [&] {
         const auto passStart = std::chrono::steady_clock::now();
@@ -1089,6 +1190,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
         stepClients(step);
         mostZones = std::max(mostZones, server.ZoneCount());
         eventDrillStep();
+        siegeEventStep();
         for (size_t i = 0; splitDungeon > 0.0f && i < bots.size(); ++i)
             if (bots[i].bot && !bots[i].bot->GetClient().Goblins().goblins.empty()) ++goblinPasses[i];
         for (size_t i = 0; i < bots.size(); ++i) {
@@ -1823,10 +1925,18 @@ int RunServer(int argc, char** argv, uint32_t run) {
             const char* how = round.end == sim::RoundEnd::Held ? "held"
                               : round.end == sim::RoundEnd::Time ? "time"
                               : round.end == sim::RoundEnd::Forfeit ? "forfeit"
+                              : round.end == sim::RoundEnd::Broken  ? "broken"
                                                                      : "none";
             const char* who = round.winner == sim::kSiegeAttackers ? "attackers" : round.winner == sim::kSiegeDefenders ? "defenders" : "nobody";
             Log::Info("SiegeSim: run {}: {} by {} at {:.1f} s", run, who, how, end);
             g_SiegeWins.push_back(round.winner);
+            g_SiegeEnds.push_back(round.end);
+            if (session.fight.castleEvent) {
+                // [castle-7] The compass marks the run made, by kind (castle-siege.md "Siege compass").
+                const std::array<uint32_t, 8>& m = server.Stats().siegeMarks;
+                Log::Info("SiegeSim: marks run {}: breach {}, spawn {}, ward {}, gate {}, plug {}, digging {}, point lost {}", run, m[1], m[2], m[3], m[4],
+                          m[5], m[6], m[7]);
+            }
         } else {
             Log::Info("SiegeSim: run {}: unopposed, {} at {:.1f} s", run, siegeOk ? "every route in the sanctum" : "a route short", end);
         }
@@ -1837,7 +1947,9 @@ int RunServer(int argc, char** argv, uint32_t run) {
 
 int main(int argc, char** argv) {
     const CommandLine args(argc, argv);
-    const uint32_t runs = std::max<uint32_t>(1, static_cast<uint32_t>(Number(args, "--runs", 1)));
+    // A matrix of siege specs (SPEC1|SPEC2...) runs each once unless --runs says otherwise.
+    const uint32_t specs = static_cast<uint32_t>(SplitSpecs(args.GetString("--siege-sim", "")).size());
+    const uint32_t runs = std::max<uint32_t>(1, static_cast<uint32_t>(Number(args, "--runs", std::max<uint32_t>(specs, 1))));
     int worst = 0;
     for (uint32_t run = 0; run < runs && !g_Stop; ++run) {
         const int rc = RunServer(argc, argv, run);
@@ -1872,6 +1984,11 @@ int main(int argc, char** argv) {
             }
             Log::Info("SiegeSim: summary: {}: attackers won {} of {}, defenders {} of {}", args.GetString("--siege-sim", ""), att,
                       g_SiegeWins.size(), def, g_SiegeWins.size());
+            // Each way a siege ends (castle-siege.md "Win conditions"): the siege gate's matrix is to have each once.
+            std::array<uint32_t, 5> ends{};   // held, time, broken, forfeit, none
+            for (const sim::RoundEnd e : g_SiegeEnds)
+                ++ends[e == sim::RoundEnd::Held ? 0 : e == sim::RoundEnd::Time ? 1 : e == sim::RoundEnd::Broken ? 2 : e == sim::RoundEnd::Forfeit ? 3 : 4];
+            Log::Info("SiegeSim: summary: ends held {}, time {}, broken {}, forfeit {}, none {}", ends[0], ends[1], ends[2], ends[3], ends[4]);
         }
     }
     return worst;

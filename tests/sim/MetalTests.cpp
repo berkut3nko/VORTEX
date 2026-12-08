@@ -372,6 +372,38 @@ TEST(Magic, MoltenPourPlatesAWallAndSets) {
     EXPECT_EQ(yard.ctx.registry.LiveVoxels(0), 0u);
 }
 
+// [castle-6] A held box (CastContext::held, the castle event's held castle box) is judged where a spell's ops land, not
+// where the caster looks: a pour lobbed at a wall 4 m away while the caster looks up over it (the look ray meets nothing, so a
+// look-point rule judged it at the eye, outside) is refused Held with nothing applied; the same pour with no box lands.
+TEST(Magic, AHeldBoxRefusesASpellWhereItsOpsLandNotWhereTheCasterLooks) {
+    const glm::dvec3 eye(0.0625, 12.0 + kEye, 0.0625);
+    for (const bool held : {true, false}) {
+        MetalYard yard;
+        ASSERT_TRUE(yard.initialized);
+        const int G = yard.G;
+        const glm::dvec3 lookEye(0.0625, yard.ground + kEye, 0.0625);
+        ASSERT_EQ(lookEye, eye);
+        yard.World().FillBox({32, G, -48}, {40, G + 32, 48}, yard.Ids().stone);   // the wall the pour plates
+        const sim::SpellGesture fall = GestureOf(sim::GestureKind::Fall, {yard.Q({4.0, yard.ground + 3.0, 0.0625}), yard.Q({4.0, yard.ground + 2.5, 0.0625})});
+        // The box: x 2.5 to 7 m round the wall, from under the ground to 5 m over it; the caster stands outside it.
+        if (held) yard.ctx.held = {{glm::ivec3(20, G - 8, -40), glm::ivec3(56, G + 40, 40)}};
+        const uint32_t t0 = yard.simulation.Tick();
+        const sim::CastSpellResult r = yard.Cast(sim::kMoltenPour, 1, 1, eye, eye + glm::dvec3(1.0, 1.0, 0.0), fall);
+        const uint8_t slag = yard.Ids().slag;
+        yard.RunTo(t0 + r.flightTicks + 2);
+        const uint32_t landed = yard.Count({-8, G - 2, -40}, {80, G + 40, 40}, slag);
+        if (held) {
+            EXPECT_EQ(r.refusal, sim::SpellRefusal::Held) << sim::ToString(r.refusal);
+            EXPECT_TRUE(r.groups.empty());
+            EXPECT_TRUE(yard.ctx.schedule.empty());
+            EXPECT_EQ(landed, 0u);
+        } else {
+            ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+            EXPECT_GT(landed, 0u) << "the pour lands in the box's place";
+        }
+    }
+}
+
 // Slag burns: an enemy within 1 m of the landing takes the splash on arrival, and the hazard scan burns one standing
 // in the slag every 6 ticks while it is slag, credited to the caster; set knit burns nobody.
 TEST(Magic, SlagBurnsOnContactUntilItSets) {

@@ -257,3 +257,48 @@ TEST(CastleEvent, RespawnDelaysFollowTheSidesAndAttackerSidesHurtEachOther) {
     hit.target = 3;
     EXPECT_EQ(sim::ApplyDamage(c, 3, &a, hit, rules, 1000).dealt, 0) << "the own side";
 }
+
+// [castle-6] Forfeit (castle-siege.md "Win conditions" 5): no defender, alive or dead, in the dome for 30 s; the attacker
+// side with the most credited kills wins, then the first in the dome; with no attacker side nobody wins.
+TEST(CastleEvent, NoDefenderInTheDomeForThirtySecondsIsAForfeitToTheSideWithTheMostKills) {
+    const sim::CastleEventPlan plan = Plan();
+    sim::CastleEventState s;
+    std::vector<sim::CastlePlayer> ps = {{1, 7, true, kHall}, {2, 9, true, kOutside}};
+    uint32_t tick = 1;
+    while (!sim::StepCastleEvent(s, plan, ps, tick++).claimed) {}
+    ps.push_back({3, 11, true, kOutside});   // a second attacker side, in the dome later than side 9
+    while (!sim::StepCastleEvent(s, plan, ps, tick++).live) {}
+    // A dead defender in the dome still counts: no forfeit.
+    ps[0].alive = false;
+    for (uint32_t k = 0; k < 2000; ++k) ASSERT_FALSE(sim::StepCastleEvent(s, plan, ps, tick++).forfeit);
+    // The defender leaves the dome: the forfeit falls on the 1800th tick, and one coming back first resets it.
+    ps[0] = {1, 7, true, {200.0f, 0.0f, 0.0f}};
+    for (uint32_t k = 1; k < 1000; ++k) ASSERT_FALSE(sim::StepCastleEvent(s, plan, ps, tick++).forfeit);
+    ps[0].feet = kInside;
+    EXPECT_FALSE(sim::StepCastleEvent(s, plan, ps, tick++).forfeit);
+    ps[0].feet = {200.0f, 0.0f, 0.0f};
+    uint32_t at = 0;
+    for (uint32_t k = 1; k <= 1900 && at == 0; ++k)
+        if (sim::StepCastleEvent(s, plan, ps, tick++).forfeit) at = k;
+    EXPECT_EQ(at, 1800u);
+    // The winner: the most kills, then the first in the dome; no attacker side left: nobody.
+    EXPECT_EQ(sim::CastleForfeitWinner(s, ps, {}), 9u) << "no kills: side 9 entered first";
+    EXPECT_EQ(sim::CastleForfeitWinner(s, ps, {{9, 1}, {11, 2}}), 11u);
+    EXPECT_EQ(sim::CastleForfeitWinner(s, ps, {{9, 2}, {11, 2}}), 9u);
+    const std::vector<sim::CastlePlayer> defendersOnly = {ps[0]};
+    EXPECT_EQ(sim::CastleForfeitWinner(s, defendersOnly, {}), 0u);
+    // The HUD: the winner side's line, and the line with no winner.
+    sim::CastleEventView v;
+    v.flags = sim::CastleEventView::kEvent;
+    v.defenders = 1;
+    v.winnerSide = 2;
+    sim::CastleHudInput in{v};
+    in.phase = sim::RoundPhase::Ended;
+    in.end = sim::RoundEnd::Forfeit;
+    in.winner = sim::kSiegeAttackers;
+    in.ownSide = 2;
+    EXPECT_EQ(sim::MakeCastleHudText(in).result, "VICTORY - SIDE 2 WINS - THE DEFENDERS LEFT");
+    v.winnerSide = 0;
+    in.winner = sim::kDraw;
+    EXPECT_EQ(sim::MakeCastleHudText(in).result, "NO WINNER - THE DEFENDERS LEFT");
+}

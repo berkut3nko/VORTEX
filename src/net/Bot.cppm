@@ -56,6 +56,7 @@ export namespace vortex::net {
         /// region's castle (an index into MakeSiegeRoutes; -1 none), or hold this defence point (FortPlan::defences; -1 none).
         int32_t siegeRoute = -1;
         int32_t siegeDefence = -1;
+        bool siegeLeave = false;          ///< a defender that stands still from Live on (the Forfeit run moves it out)
         /// Injected fault: its generator makes this chunk differently (client.wrapGenerator, BreakChunks);
         /// it stands until that chunk was installed from the server's data, then plays.
         bool hasBrokenChunk = false;
