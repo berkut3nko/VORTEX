@@ -495,9 +495,9 @@ namespace vortex::sim {
             if (name.starts_with("R4") && !r.open.empty()) out.mine = RoomOf(r.open[0]);
             if (name.starts_with("R5") && !r.open.empty()) out.plug = RoomOf(r.open[0]);
         }
-        out.breaches.push_back(PlanRoom(plan, {14.0f, 0.0f, 1.75f}, {16.0f, 2.25f, 2.75f}));
-        out.breaches.push_back(PlanRoom(plan, {20.0f, 0.0f, 1.75f}, {22.0f, 2.25f, 2.75f}));
-        out.breaches.push_back(PlanRoom(plan, {84.0f, 4.0f, 22.25f}, {86.0f, 6.25f, 23.25f}));
+        out.breaches.push_back(PlanRoom(plan, {14.0f, 0.0f, 1.75f}, {16.0f, 2.25f, 3.0f}));
+        out.breaches.push_back(PlanRoom(plan, {20.0f, 0.0f, 1.75f}, {22.0f, 2.25f, 3.0f}));
+        out.breaches.push_back(PlanRoom(plan, {84.0f, 4.0f, 22.25f}, {86.0f, 6.25f, 23.5f}));
         for (const voxel::FortBox& b : plan.closed) out.gates.push_back(RoomOf(b));
         // The wall bays: each wall run of the curtain, the barbican and the core cut into 4 m pieces; a piece that meets the
         // run's gap (a gate) is left out. The lines run from the inner face to past the batter on the outer side.
