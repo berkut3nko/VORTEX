@@ -635,7 +635,9 @@ Tests: `Pour.*` (the grid alone: a slope runs further and thinner than flat grou
 on, the volume is kept, the grid is the same mirrored, the edges freeze before the core), `MetalBuild.*`,
 `Magic.MoltenPourPlatesAWallAndSets`, `Magic.SlagBurnsOnContactUntilItSets`.
 
-**The stream (the owner, 2026-12-08: "pour metal stream from player on RMB hold with active mana drain").** On the
+### The stream
+
+The owner, 2026-12-08: "pour metal stream from player on RMB hold with active mana drain". On the
 bar, Molten Pour is a channelled spell: a stream of molten metal runs from the caster's hands while RMB is held, and
 mana drains while it runs. A tapped or drawn Molten Pour (the advanced mode, scripts, drills) is the lobbed pour above.
 - **Input.** The client holds `PlayerButton_Charge` with `PlayerInput::spell` = Molten Pour | `sim::kStreamSpellFlag`
@@ -668,7 +670,8 @@ mana drains while it runs. A tapped or drawn Molten Pour (the advanced mode, scr
 
 Tests: `Stream.*` (the pulse rule: start, period, the release, another spell; the dry stop that lasts until the hold
 ends; one pulse's mana, landing and puddle; a held stream from a full pool runs dry in 2.5-6 s with no refusal), and
-`Magic.AHeldStreamPoursPulsesOnTheServerAndReplicates` (a client's hold makes the server pour a pulse every 12 ticks
+`Magic.AHeldStreamPoursPulsesOnTheServerAndReplicates` (a plain charge of Molten Pour pours nothing; a client's flagged
+hold makes the server pour a pulse every 12 ticks
 until the release; another client sees them all and the hashes agree).
 
 ### Readability rules (they bind every spell)
@@ -1934,7 +1937,8 @@ Bytes are (c) from "How the bytes are counted" (aligned / worst aim with an over
 
 | Spell | Ops at the cast (+ later) | Bytes (c) | Cast work units (e) | ms (e) |
 |---|---|---|---|---|
-| Molten Pour | 1 (+ Set, Unknit) | 250-1 300 | 4-8 k | 0.4-0.9 |
+| Molten Pour (tapped) | 8: 4 slag bands, Heat, up to 4 Set groups (+ Unknit) | 2 354 (G23, measured) | 203 k (G23, measured: over 3 ticks of `kCastWorkPerTick`) | 4.5 (G23, dev build) |
+| Molten Pour (a stream pulse) | about 6: 2 bands, Heat, 2 Set groups | 0.2-0.6 k (e) | not measured yet | not measured yet |
 | Rising Spire | 0 (+ 6 bands, Unknit), 1 zone | 800-1 400 | 1.5-3 k | 0.2-0.3 |
 | Rebar Lance | 3 (+ Unknit), 1 zone | 250-800 | 4-20 k | 0.4-2 |
 | Barricade Wave | 0 (+ 4 bands, Unknit) | 200-800 | 2 k | 0.2 |
