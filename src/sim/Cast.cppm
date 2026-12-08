@@ -80,6 +80,10 @@ export namespace vortex::sim {
         std::span<const SpellStopper> stoppers;
     };
 
+    /// @brief A cauldron's pour (castle-siege.md "Other interactions"): a Pitchfall of no player for `team`, tapped straight
+    /// down from 0.25 m over `pourFrom` (the murder hole's top, world metres) at `inputTick`; it costs no mana.
+    SpellCast CauldronCast(const glm::vec3& pourFrom, TeamId team, uint32_t inputTick);
+
     /// @brief A living player at the tick of the call: the server's hit tests and damage use it.
     struct SpellTarget {
         uint8_t player = 0;                   ///< slot + 1

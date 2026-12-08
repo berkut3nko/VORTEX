@@ -127,6 +127,7 @@ export namespace vortex::net {
         uint64_t eventsApplied = 0;
         uint64_t opsApplied = 0;
         uint64_t lightsSpawned = 0;
+        uint64_t lightsPutOut = 0;        ///< [castle-5] lights an EntityDespawn removed
         uint64_t duplicateEvents = 0;     ///< opSeq already applied: ignored
         uint64_t eventsSkipped = 0;       ///< [world-2b] opSeqs a SkipEvent stood for (other sim zones' events)
         uint64_t eventBytes = 0;          ///< Event batch bytes received

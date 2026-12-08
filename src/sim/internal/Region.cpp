@@ -883,6 +883,9 @@ namespace vortex::sim {
             simulation.Scene().Registry().emplace_or_replace<DoorBar>(made[static_cast<size_t>(door)], DoorBar{made[i]});
             simulation.Scene().Registry().emplace_or_replace<BarLever>(made[i], BarLever{made[static_cast<size_t>(door)]});
         }
+        for (size_t i = 0; i < t.mechanisms.size(); ++i)
+            if ((t.mechanisms[i].cauldron || t.mechanisms[i].bell) && made[i] != scene::kNoEntity)
+                simulation.Scene().Registry().emplace_or_replace<FreeLever>(made[i]);
         return made;
     }
 

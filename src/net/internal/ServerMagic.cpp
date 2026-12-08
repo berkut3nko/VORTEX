@@ -190,6 +190,9 @@ namespace vortex::net {
     }
 
     void Server::Impl::RunSpell(const QueuedCast& q, bool overdue) {
+        // [castle-8] A member in the dome casts under the event's rules (the held box, its damage), as in RunCast.
+        std::optional<CastleScope> castle;
+        if (CastleCaster(q.player)) castle.emplace(*this);
         sim::SpellCast cast;
         cast.player = q.request.player;
         cast.team = q.team;

@@ -209,6 +209,10 @@ export namespace vortex::sim {
     enum class SiegeMarkKind : uint8_t { Clear = 0, Breach = 1, Spawn = 2, Ward = 3, Gate = 4, Plug = 5, Digging = 6, PointLost = 7 };
     inline constexpr uint8_t kMaxSiegeMarkKind = 7;
     inline constexpr uint32_t kSiegeMarks = 32;
+    /// [castle-5] The bell's marks: Ward marks with places from kBellPlace (the plan's wards are 0-4), at most kBellMarks,
+    /// for kBellTicks after a ring; the bell rings again kBellCooldownTicks after a ring.
+    inline constexpr uint8_t kBellPlace = 64, kBellMarks = 8;
+    inline constexpr uint32_t kBellTicks = 480, kBellCooldownTicks = 3600;
     const char* ToString(SiegeMarkKind kind);
 
     /// @brief One mark as the defenders see it: where (world metres), what, how many.
@@ -259,6 +263,11 @@ export namespace vortex::sim {
         /// @brief A gate's mechanism was touched at `at` (world metres): a hit that took its voxels, or an attacker's use of
         /// it or of its lever. A gate whose box, grown by 2 m, holds `at` is marked for 10 s.
         void OnGateTouch(const glm::vec3& at, uint32_t tick);
+        /// @brief [castle-5] The bell was rung at `tick` (castle-siege.md "Other interactions"): for kBellTicks every living
+        /// attacker inside the curtain (a ward but the barbican) is a Ward mark of its own (place kBellPlace + k, count 1, at
+        /// its feet, at most kBellMarks), moved every 30 ticks.
+        void OnBell(uint32_t tick);
+        bool Ringing(uint32_t tick) const { return tick < m_BellUntil; }
         /// @brief An attacker stood up at attacker point `point` (its feet `at`).
         void OnAttackerSpawn(uint32_t point, const glm::vec3& at, uint32_t tick);
         /// @brief A defenders' point was lost or regained.
@@ -297,6 +306,7 @@ export namespace vortex::sim {
         std::vector<float> m_BayFloor;         ///< the floor found at the first test (NaN: not yet)
         uint64_t m_BayTests = 0, m_BayVoxels = 0;
         std::array<uint32_t, kMaxSiegeMarkKind + 1> m_Made{};
+        uint32_t m_BellUntil = 0;
     };
     /// @brief The through-line test of one bay over `floor`: the lines across the wall that are free of colliders all the
     /// way through (at most 32 x 14 at 0.125 m); `voxelsRead` counts the reads.

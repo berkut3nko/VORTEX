@@ -29,6 +29,17 @@ namespace vortex::sim {
 
     using namespace castplan;
 
+    SpellCast CauldronCast(const glm::vec3& pourFrom, TeamId team, uint32_t inputTick) {
+        SpellCast cast;
+        cast.player = 0;
+        cast.team = team;
+        cast.spell = kPitchfall;
+        cast.inputTick = inputTick;
+        cast.eye = glm::dvec3(pourFrom) + glm::dvec3(0.0, 0.25, 0.0);
+        cast.dir = glm::vec3(0.0f, -1.0f, 0.0f);
+        return cast;
+    }
+
     const char* ToString(SpellRefusal refusal) {
         switch (refusal) {
         case SpellRefusal::None: return "none";

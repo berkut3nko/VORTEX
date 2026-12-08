@@ -78,6 +78,7 @@ namespace vortex::net {
         /// [mag-8] A SpellGesture waits this many ticks at most for its Spell edge (a late input is judged up to
         /// kStateHistory ticks back); at most this many wait per player.
         inline constexpr uint32_t kGestureKeepTicks = 64;
+        inline constexpr uint32_t kCauldronRefillTicks = 1200;   ///< [castle-5] a cauldron pours again 20 s after a pour
         inline constexpr size_t kMaxKeptGestures = 8;
 
         /// A joined client's player (docs/design/networking.md "Player movement", "Time and ticks").
@@ -322,6 +323,14 @@ namespace vortex::net {
             std::vector<EntityListEntry> entityList;
             std::unordered_map<uint32_t, ModelHash> modelHashes;
             std::vector<scene::Entity> mechanisms;               ///< the yard's, in creation order
+            /// [castle-5] The cauldrons among them: each one's pour (the murder hole's top) and the tick it may pour again.
+            struct Cauldron {
+                glm::vec3 pourFrom{0.0f};
+                uint32_t readyTick = 0;
+            };
+            std::map<scene::Entity, Cauldron> cauldrons;
+            scene::Entity bell = scene::kNoEntity;               ///< [castle-5] the bell's rope
+            uint32_t bellReadyTick = 0;
             glm::dvec3 focus{0.0};                               ///< where its window centres (ZoneFocus)
 
             void OnNetIdDestroyed(entt::registry& registry, entt::entity entity) {
@@ -516,6 +525,15 @@ namespace vortex::net {
         double encodeTickSeconds = 0.0;   // bulk encodes of the current tick (wall clock, logged only)
         std::unordered_map<glm::ivec3, uint32_t, ChunkCoordHash> requestCounts;   // ChunkRequest coordinates received (tests only)
         std::map<uint32_t, sim::TemplateLight> lights;    // the template's lights (a joiner's baseline)
+        /// [castle-5] The lit fragile lights among them (by NetId), and the ones an operation put out (a castle reset in
+        /// place lights them again).
+        std::set<uint32_t> fragileLights;
+        std::vector<sim::TemplateLight> outLights;
+        /// Spawns the template's lights (`fragile`: RegionTemplate::fragileLights) to `to` (nullptr: the default audience).
+        void SpawnLights(sim::Simulation& sim, const std::vector<sim::TemplateLight>& all, std::span<const uint32_t> fragile, const Audience* to);
+        /// An operation over voxels [lo, hi) puts out the fragile lights within sim::kLightPutOutMetres (an EntityDespawn each).
+        void PutOutLights(const glm::ivec3& lo, const glm::ivec3& hi);
+        void RelightLights(sim::Simulation& sim, const Audience* to);
         /// The peer table (design/cleanup.md R8).
         PeerTable peerTable;
         void IndexJoin(Peer& p);
@@ -915,6 +933,13 @@ namespace vortex::net {
         /// [castle-7] A gate's mechanism touched: every hit of `r` on a mechanism, or `slot`'s use (`changes`: the lever and its
         /// gate) when the slot is no defender. The compass marks the gate (castle-siege.md "Siege compass").
         void CompassMechanismHits(const sim::BlastResult& r);
+        /// [castle-5] The cauldrons of `t` (aligned with zone->mechanisms) noted in the zone; a throw of one by `slot` pours
+        /// its pitch (sim::CauldronCast, queued as a spell of no player for the slot's team) when it is ready (refill 20 s).
+        void NoteCauldrons(const sim::RegionTemplate& t);
+        void CauldronUse(uint8_t slot, scene::Entity target, std::span<const sim::MechanismChange> changes);
+        /// [castle-5] A defender's pull of the bell's rope in Muster or Live rings the bell (the compass marks the attackers
+        /// inside the curtain for 8 s; again after 60 s).
+        void BellUse(uint8_t slot, scene::Entity target);
         void CompassUse(uint8_t slot, scene::Entity target, std::span<const sim::MechanismChange> changes);
         // [castle-8] Hollowkeep's event on a world server (castle-siege.md "Entry: walk in from the open world", "Time
         // limits and the reset"; ServerCastleWorld.cpp). The world stays a sandbox; the event zone's members play the

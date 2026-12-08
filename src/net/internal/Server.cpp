@@ -279,10 +279,64 @@ namespace vortex::net {
                 castleEvent.compass->OnOperation(lo, lo + glm::vec3(side), Tick(), castleEvent.opCaster);
             }
         }
+        if (!fragileLights.empty() && !result.report.changed.empty()) {
+            glm::ivec3 lo, hi;
+            op.Bounds(lo, hi);
+            PutOutLights(lo, hi);
+        }
         constexpr size_t kRecentChanged = 64;
         if (eventLog.recentChanged.size() > kRecentChanged)
             eventLog.recentChanged.erase(eventLog.recentChanged.begin(), eventLog.recentChanged.begin() + static_cast<std::ptrdiff_t>(eventLog.recentChanged.size() - kRecentChanged));
         return seq;
+    }
+
+    void Server::Impl::SpawnLights(sim::Simulation& sim, const std::vector<sim::TemplateLight>& all, std::span<const uint32_t> fragile, const Audience* to) {
+        for (size_t i = 0; i < all.size(); ++i) {
+            EntitySpawn spawn;
+            spawn.netId = sim::AllocateNetId(sim);
+            spawn.light = all[i];
+            lights[spawn.netId] = all[i];
+            if (std::find(fragile.begin(), fragile.end(), uint32_t(i)) != fragile.end()) fragileLights.insert(spawn.netId);
+            if (to != nullptr) Emit(spawn, to);
+            else Emit(spawn);
+        }
+    }
+
+    void Server::Impl::PutOutLights(const glm::ivec3& lo, const glm::ivec3& hi) {
+        // [castle-5] A blast or a spell near a fragile light puts it out (castle-siege.md "Other interactions": the tunnel
+        // is dark when its torches are out); a joiner's baseline no longer holds it.
+        const voxel::World& w = zone->simulation->World();
+        const glm::dvec3 a = w.VoxelToWorld(lo), b = w.VoxelToWorld(hi);
+        for (auto it = fragileLights.begin(); it != fragileLights.end();) {
+            const auto light = lights.find(*it);
+            if (light == lights.end()) {
+                it = fragileLights.erase(it);
+                continue;
+            }
+            const glm::dvec3 p = light->second.position;
+            const glm::dvec3 nearest = glm::clamp(p, a, b);
+            if (glm::distance(p, nearest) > static_cast<double>(sim::kLightPutOutMetres)) {
+                ++it;
+                continue;
+            }
+            Log::Info("Light: {} put out at ({:.1f}, {:.1f}, {:.1f}) at tick {}", *it, p.x, p.y, p.z, Tick());
+            Audience all;   // to every client, as the light's spawn (a player outside the event zone sees the castle too)
+            Emit(EntityDespawn{*it, scene::DespawnReason::Destroyed}, &all);
+            outLights.push_back(light->second);
+            lights.erase(light);
+            ++stats.lightsPutOut;
+            it = fragileLights.erase(it);
+        }
+    }
+
+    void Server::Impl::RelightLights(sim::Simulation& sim, const Audience* to) {
+        if (outLights.empty()) return;
+        std::vector<uint32_t> all(outLights.size());
+        for (size_t i = 0; i < all.size(); ++i) all[i] = uint32_t(i);
+        const std::vector<sim::TemplateLight> out = std::move(outLights);
+        outLights.clear();
+        SpawnLights(sim, out, all, to);
+        Log::Info("Light: {} lit again at tick {}", out.size(), Tick());
     }
 
     bool Server::Impl::CheckOp(const sim::OpResult& r) {
@@ -643,13 +697,7 @@ namespace vortex::net {
                       sim::ToString(s.settings.session.fight.mode), s.settings.session.fight.scoreLimit, s.settings.session.fight.roundTicks / 60,
                       s.settings.session.fight.respawnTicks, s.settings.session.fight.maxCharges, s.settings.session.fight.chargeTicks,
                       s.settings.session.fight.minPlayers);
-        for (const sim::TemplateLight& light : s.tmpl.lights) {
-            EntitySpawn spawn;
-            spawn.netId = sim::AllocateNetId(*s.zone->simulation);
-            spawn.light = light;
-            s.lights[spawn.netId] = light;
-            s.Emit(spawn);
-        }
+        s.SpawnLights(*s.zone->simulation, s.tmpl.lights, s.tmpl.fragileLights, nullptr);
         // The template's objects (the crates) are replicated server bodies (stage 6).
         for (const scene::Entity entity : sim::CreateTemplateObjects(*s.zone->simulation, s.tmpl))
             if (entity != scene::kNoEntity) s.EmitObjectSpawn(sim::Replicate(*s.zone->simulation, entity, false), entity);

@@ -28,6 +28,9 @@ namespace vortex::net {
         /// What a breach takes out: voxels under this hardness (the blast below 6, Meltdown Beam's bore up to oak and iron);
         /// granite and basalt round a breach stay.
         constexpr float kBreakable = 8.0f;
+        /// Mana (1/60 units) a Meltdown Beam costs, the margin over a price, and the ticks between spell presses: the mana
+        /// the client sees is a snapshot some ticks old (a press on it was refused "no mana", which fails the bot's checks).
+        constexpr uint32_t kBeamMana = 25 * 60, kManaMargin = 5 * 60, kSpellWaitTicks = 60;
 
         void Look(const glm::vec3& feet, const glm::vec3& target, sim::PlayerInput& in) {
             const glm::dvec3 d = glm::dvec3(target) - (glm::dvec3(feet) + glm::dvec3(0.0, kEye, 0.0));
@@ -371,7 +374,7 @@ namespace vortex::net {
                 in.buttons |= sim::PlayerButton_Cast;
                 ++m_Counters.blasts;
             }
-        } else if (fresh && client.Magic().spellGap == 0 && client.Magic().mana >= 25 * 60 && m_Tick - m_CastTick > 30) {
+        } else if (fresh && client.Magic().spellGap == 0 && client.Magic().mana >= kBeamMana + kManaMargin && m_Tick - m_CastTick > kSpellWaitTicks) {
             in.buttons |= sim::PlayerButton_Spell;
             in.spell = sim::kMeltdownBeam;
             m_CastTick = m_Tick;
@@ -447,7 +450,10 @@ namespace vortex::net {
         }
         Look(feet, e, in);
         const bool fresh = (m_LastButtons & sim::PlayerButton_Spell) == 0;
-        if (fresh && client.Magic().spellGap == 0 && client.Magic().mana >= 40 * 60) {
+        // The stairs' price is the drawn shape's (its length); the mana seen is a snapshot some ticks old, so a margin and a
+        // wait after the last press keep the server from refusing the cast for its mana.
+        const uint32_t cost = sim::SpellManaCost(sim::BuildSpellTable(w.VoxelSize()), sim::kRisingSpire, g);
+        if (fresh && client.Magic().spellGap == 0 && client.Magic().mana >= cost + kManaMargin && m_Tick - m_CastTick > kSpellWaitTicks) {
             gesture = g;
             in.buttons |= sim::PlayerButton_Spell;
             in.spell = sim::kRisingSpire;

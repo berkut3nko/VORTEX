@@ -328,7 +328,10 @@ namespace vortex::voxel::fortplan {
             torch(-1.0f, 14.0f, {0.0f, -1.0f}, 1.25f);
             torch(23.5f, 3.0f, {0.0f, 1.0f}, 2.0f);       // G2's passage, past its leaves
             torch(23.5f, 7.0f, {0.0f, -1.0f}, 2.0f);
-            for (const TunnelTorch& tt : tunnelTorches) torch(tt.x, tt.z, tt.n, tt.floor + 1.5f);   // the tunnel's 2 turns
+            for (const TunnelTorch& tt : tunnelTorches) {   // the tunnel's 2 turns: a blast or a spell puts them out
+                plan.fragileLights.push_back(uint32_t(plan.lights.size()));
+                torch(tt.x, tt.z, tt.n, tt.floor + 1.5f);
+            }
             brazier(16.0f, 1.0f, 5.0f);                   // the murder room
             brazier(19.5f, 7.5f, 5.0f);
             torch(84.75f, 26.5f, {0.0f, -1.0f}, 6.0f);     // G3's passage at its turn
@@ -375,6 +378,11 @@ namespace vortex::voxel::fortplan {
             for (int k = 0; k < 3; ++k) prop(FortProp::Barrel, 76.0f + 0.875f * float(k), 33.5f, 4.0f, true);
             prop(FortProp::Table, 64.0f, 38.75f, 4.0f, true);
             prop(FortProp::Table, 64.0f, 41.5f, 4.0f, true);
+            // The cauldrons (castle-siege.md "Other interactions"): 2 in G2's murder room beside the holes at x 17 and 19 (z 5,
+            // through the vault's crown), 1 in G3's beside its hole over the turn at z 25.
+            plan.cauldrons.push_back({P3(17.0f, 5.0f, 6.0f), P3(17.0f, 5.0f, 5.0f), P3(17.0f, 0.0f, 5.0f)});
+            plan.cauldrons.push_back({P3(19.0f, 5.0f, 6.0f), P3(19.0f, 5.0f, 5.0f), P3(19.0f, 0.0f, 5.0f)});
+            plan.cauldrons.push_back({P3(88.0f, 8.0f, 25.0f), P3(87.0f, 8.0f, 25.0f), P3(87.0f, 4.0f, 25.0f)});
             // Stones for the murder holes (crates of them) in G2's murder room, barrels by G3, crates by the postern.
             for (int k = 0; k < 4; ++k) prop(FortProp::Crate, 16.5f + 1.0f * float(k), 4.0f, 5.0f, true);
             prop(FortProp::Barrel, 80.0f, 26.0f, 4.0f, true);

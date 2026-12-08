@@ -760,7 +760,8 @@ namespace vortex::sim {
             changes.push_back({entity, x.track.Newest()});
         };
         push(target.entity, *m, sm, pm, to);
-        if (m->desc.kind == MechanismKind::Lever && !g && !scene.TryGet<BarLever>(target.entity)) return UseResult::Broken;
+        if (m->desc.kind == MechanismKind::Lever && !g && !scene.TryGet<BarLever>(target.entity) && !scene.Registry().all_of<FreeLever>(target.entity))
+            return UseResult::Broken;
         if (g) {
             const uint32_t sg = startOf(*g);
             push(gEntity, *g, sg, PositionAt(*g, sg), gTo);

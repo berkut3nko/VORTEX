@@ -489,6 +489,7 @@ namespace vortex::net {
 
     void Server::Impl::CompassUse(uint8_t slot, scene::Entity target, std::span<const sim::MechanismChange> changes) {
         if (!castleEvent.compass || castleEvent.run.state.defenders == 0 || CastleSide(slot) == castleEvent.run.state.defenders) return;
+        if (target == zone->bell || zone->cauldrons.contains(target)) return;   // [castle-5] no gate's part, even beside one
         if (const scene::Transform* t = zone->simulation->Scene().TryGet<scene::Transform>(target)) castleEvent.compass->OnGateTouch(t->current.position, Tick());
         for (const sim::MechanismChange& c : changes)
             if (const scene::Transform* t = zone->simulation->Scene().TryGet<scene::Transform>(c.entity))

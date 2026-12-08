@@ -200,6 +200,7 @@ namespace vortex::net {
                 ++props;
             }
         zone->mechanisms = sim::CreateTemplateMechanisms(sim, castle);
+        NoteCauldrons(castle);
         std::vector<uint32_t> ids;
         for (const scene::Entity e : zone->mechanisms) ids.push_back(sim::Replicate(sim, e, false));
         for (size_t i = 0; i < zone->mechanisms.size(); ++i) {
@@ -207,16 +208,14 @@ namespace vortex::net {
             EmitMechanismSpawn(ids[i], zone->mechanisms[i]);
         }
         // The lights go to every client once and stay (presentation only: no check counts them, no zone holds them).
+        // A torch an operation put out is lit again here (the reset in place makes the bodies again).
         if (!cw.lightsMade) {
             Audience all;
-            for (const sim::TemplateLight& light : castle.lights) {
-                EntitySpawn spawn;
-                spawn.netId = sim::AllocateNetId(sim);
-                spawn.light = light;
-                lights[spawn.netId] = light;
-                Emit(spawn, &all);
-            }
+            SpawnLights(sim, castle.lights, castle.fragileLights, &all);
             cw.lightsMade = true;
+        } else {
+            Audience all;
+            RelightLights(sim, &all);
         }
         // The castle stands open: G2's portcullises up (the claim drops them).
         CastleLever(1);
@@ -441,6 +440,8 @@ namespace vortex::net {
         for (const auto [entity, netId] : zone->simulation->Scene().Registry().view<const scene::NetId>().each()) bodies.push_back(entity);
         for (const scene::Entity e : bodies) sim::Despawn(*zone->simulation, e, scene::DespawnReason::Destroyed);
         zone->mechanisms.clear();
+        zone->cauldrons.clear();
+        zone->bell = scene::kNoEntity;
         DrainDespawns();
         r.despawned = static_cast<uint32_t>(bodies.size());
         // 3. The dome's edited chunks, made again from this tick on (ResetCastleChunks).

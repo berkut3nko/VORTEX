@@ -611,6 +611,8 @@ namespace vortex::sim {
         }
     }
 
+    void SiegeCompass::OnBell(uint32_t tick) { m_BellUntil = tick + kBellTicks; }
+
     uint32_t BayLinesThrough(const voxel::World& w, const voxel::MaterialLibrary& m, const WallBay& bay, float floor, uint64_t* voxelsRead) {
         const float vs = w.VoxelSize();
         const int across = std::max(1, int(bay.length / vs)), up = int(1.75f / vs);
@@ -723,6 +725,18 @@ namespace vortex::sim {
                     Put(SiegeMarkKind::Ward, uint8_t(k), uint8_t(std::min<uint32_t>(n, 255u)), mean, tick + kWardAfterTicks, false, tick);
                 }
             }
+        // [castle-5] The bell: each living attacker inside the curtain, moved every 30 ticks while it rings (the marks of the
+        // ring go when it ends; an attacker no longer inside loses its mark at the next move).
+        if (tick < m_BellUntil && (tick % 30 == 0 || m_BellUntil - tick == kBellTicks)) {
+            uint8_t k = 0;
+            for (const glm::vec3& a : attackers) {
+                if (k >= kBellMarks) break;
+                bool inside = false;
+                for (size_t w = 1; w < m_Plan.wards.size(); ++w) inside = inside || m_Plan.wards[w].Holds(a);
+                if (inside) Put(SiegeMarkKind::Ward, uint8_t(kBellPlace + k++), 1, glm::floor(glm::vec2(a.x, a.z) + 0.5f), m_BellUntil, false, tick);
+            }
+            for (; k < kBellMarks; ++k) Drop((uint64_t(SiegeMarkKind::Ward) << 32) | uint64_t(kBellPlace + k));
+        }
         for (uint32_t k = 0; k < kSiegeMarks; ++k) {
             if (m_Slots[k].key == 0) continue;
             if (m_Slots[k].until != 0 && tick >= m_Slots[k].until) {

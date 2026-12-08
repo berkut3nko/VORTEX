@@ -378,7 +378,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
     // attacker is a route bot on team 2, each defender a defend bot on team 1 at the plan's defence points in turn. A def
     // part is a comma list of counts and point names (sanctum, g3, g2, t2, barbican, postern; leave: a defender that leaves
     // the dome at Live, for Forfeit); a part round:S sets the round's seconds. SPEC may hold several specs split by '|':
-    // run K plays spec K modulo their count (the matrix of castle-siege.md "Gate G30").
+    // run K plays spec K modulo their count (the matrix of castle-siege.md "The tuning loop").
     struct SiegeBot {
         int32_t route = -1, defence = -1;
         sim::TeamId team = sim::kNoTeam;
@@ -885,6 +885,13 @@ int RunServer(int argc, char** argv, uint32_t run) {
         for (BotClient& bot : bots) {
             if (bot.bot && bot.bot->Loading()) continue;
             if (loading && !bot.connected) continue;   // no new joins inside a load
+            // The siege sim's teams and spawns are by slot (ServerSettings::slotTeams): bot i joins only after bot i - 1
+            // took its slot, so under loss the joins cannot finish out of order.
+            if (!bot.connected && !siegeBots.empty() && &bot != bots.data()) {
+                const BotClient& before = *(&bot - 1);
+                const net::ClientState st = before.bot ? before.bot->GetClient().State() : net::ClientState::Connecting;
+                if (st != net::ClientState::Welcomed && st != net::ClientState::Playing) continue;
+            }
             if (!bot.connected && step >= bot.joinStep) {
                 const size_t i = static_cast<size_t>(&bot - bots.data());
                 net::ITransport* base = bot.loop.get();
@@ -1104,7 +1111,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
             Log::Info("Event drill: slot 0 out of the curtain ({}), slot 1 into the sanctum ({}) at tick {}", left ? "ok" : "failed", in ? "ok" : "failed", tick);
         }
     };
-    // The siege sim on the event (castle-siege.md "Gate G30"): once every bot stands, the defenders step into the hall and
+    // The siege sim on the event (castle-siege.md "The tool"): once every bot stands, the defenders step into the hall and
     // claim (the attackers wait at their points); at Live a leaver walks out of the dome (a teleport: the claim dropped G2's
     // portcullises), so no defender is in it.
     // A bot's slot is the one the server gave it at the join (under loss the joins can finish out of order).
@@ -1977,7 +1984,7 @@ int main(int argc, char** argv) {
             }
             Log::Info("SiegeSim: summary: {}: attackers won {} of {}, defenders {} of {}", args.GetString("--siege-sim", ""), att,
                       g_SiegeWins.size(), def, g_SiegeWins.size());
-            // Each way a siege ends (castle-siege.md "Win conditions"): the matrix of Gate G30 has each once.
+            // Each way a siege ends (castle-siege.md "Win conditions"): the siege gate's matrix is to have each once.
             std::array<uint32_t, 5> ends{};   // held, time, broken, forfeit, none
             for (const sim::RoundEnd e : g_SiegeEnds)
                 ++ends[e == sim::RoundEnd::Held ? 0 : e == sim::RoundEnd::Time ? 1 : e == sim::RoundEnd::Broken ? 2 : e == sim::RoundEnd::Forfeit ? 3 : 4];

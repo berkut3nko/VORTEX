@@ -351,6 +351,7 @@ namespace vortex::voxel::fortplan {
         for (const float z : {33.0f, 35.0f}) fbox(71.75f, z - 0.125f, 72.25f, z + 0.125f, 4.0f, 7.5f, m.wood);
         fbox(71.75f, 32.875f, 72.25f, 35.125f, 7.5f, 7.75f, m.wood);
         fbox(71.625f, 33.625f, 72.375f, 34.375f, 6.5f, 7.5f, m.iron);
+        plan.bellRope = P3(72.0f, 4.0f, 34.0f);   // its rope (a mechanism of the template) hangs under it
         mark(FortPart::Rooms);
     }
 
