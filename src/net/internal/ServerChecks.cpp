@@ -70,6 +70,9 @@ namespace vortex::net {
             seen.emplace(id.value, std::move(cached));
         }
         zone->modelHashes = std::move(seen);      // gone objects are forgotten
+        // [mech-2] Ropes have no model: their term stands in for it (RopeTerm).
+        for (const auto& [netId, rope] : zone->ropes)
+            if (const scene::Rope* r = zone->simulation->Scene().TryGet<scene::Rope>(rope)) zone->entityList.push_back({netId, RopeTerm(*r)});
         std::sort(zone->entityList.begin(), zone->entityList.end(), [](const EntityListEntry& a, const EntityListEntry& b) { return a.netId < b.netId; });
         for (const EntityListEntry& e : zone->entityList) {
             ++zone->entityValues.count;

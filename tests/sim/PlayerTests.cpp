@@ -86,7 +86,8 @@ namespace {
         sim::PlayerStepResult ZoneTick(const sim::PlayerInput& input, uint8_t teamBit = 1) {
             const std::array<glm::dvec3, 1> focus = {glm::dvec3(state.position)};
             simulation.UpdateStreaming(focus);
-            const sim::PlayerZones zones{&simulation.Zones(), &simulation.World(), simulation.Tick(), teamBit};
+            sim::PlayerZones zones{&simulation.Zones(), &simulation.World(), simulation.Tick(), teamBit};
+            zones.climbs = &climbs;
             const sim::PlayerStepResult r = sim::StepPlayer(simulation.Physics(), simulation.Terrain(), character, state, input, tuning, area,
                                                             zones, simulation.FixedTimeStep());
             simulation.StepPhysics();
@@ -99,6 +100,7 @@ namespace {
         sim::PlayArea area;                       // unbounded: the offline game
         sim::PlayerState state;
         physics::CharacterId character;
+        std::vector<sim::ClimbVolume> climbs;     // [mech-5] what ZoneTick may climb
         bool initialized = false;
     };
 
@@ -167,8 +169,8 @@ TEST(Player, EdgesComeFromLevelsAndTheCooldownTakesOneCast) {
     sim::PlayerTuning t;
     EXPECT_EQ(sim::PressButtons(s, sim::PlayerButton_Cast | sim::PlayerButton_Run), sim::PlayerButton_Cast | sim::PlayerButton_Run);
     EXPECT_EQ(sim::PressButtons(s, sim::PlayerButton_Cast | sim::PlayerButton_Run), 0);      // repeated: no edge
-    EXPECT_EQ(sim::PressButtons(s, sim::PlayerButton_Run | 0x80), 0);                         // unknown bits (above Charge) ignored
-    EXPECT_EQ(s.lastButtons, sim::PlayerButton_Run);
+    EXPECT_EQ(sim::PressButtons(s, sim::PlayerButton_Run | sim::PlayerButton_Rope), sim::PlayerButton_Rope);   // [mech-5] bit 128
+    EXPECT_EQ(s.lastButtons, sim::PlayerButton_Run | sim::PlayerButton_Rope);
     EXPECT_EQ(sim::PressButtons(s, sim::PlayerButton_Cast | sim::PlayerButton_Jump), sim::PlayerButton_Cast | sim::PlayerButton_Jump);
 
     EXPECT_TRUE(sim::TakeCast(s, sim::PlayerButton_Cast, t));
@@ -760,6 +762,101 @@ TEST(Player, LiftCarriesAPlayerToTheTopAndHovers) {
     EXPECT_TRUE(f.state.OnGround());
     EXPECT_NEAR(f.state.position.y, kGround, 0.03f);
     EXPECT_FALSE(f.state.status & sim::PlayerStatus_Lifted);
+}
+
+namespace {
+    /// A climb volume over the feet: 1 m square around (x, z), from 1 m under the ground to `top` metres over it.
+    sim::ClimbVolume ClimbOver(glm::vec3 feet, float top) {
+        const int q = static_cast<int>(16.0f / kVoxel);
+        sim::ClimbVolume v;
+        v.minQ = glm::ivec3(std::lround((feet.x - 0.5f) * q), std::lround((kGround - 1.0f) * q), std::lround((feet.z - 0.5f) * q));
+        v.maxQ = glm::ivec3(std::lround((feet.x + 0.5f) * q), std::lround((kGround + top) * q), std::lround((feet.z + 0.5f) * q));
+        return v;
+    }
+    sim::PlayerInput ClimbInput(int8_t moveZ, uint8_t buttons = 0) {
+        sim::PlayerInput in;
+        in.moveZ = moveZ;
+        in.buttons = buttons;
+        return in;
+    }
+}
+
+// [mech-5] mechanisms.md "Climbing: [mech-5] as built": forward in a climb volume grabs and climbs at 2 m/s with no
+// horizontal move, nothing hangs still, the top holds, back climbs down at 3 m/s and the ground lets go.
+TEST(Player, ForwardInAClimbVolumeClimbsHangsAndClimbsDown) {
+    Field f;
+    ASSERT_TRUE(f.initialized);
+    Settle(f);
+    ASSERT_TRUE(f.state.OnGround());
+    const glm::vec3 start = f.state.position;
+    f.climbs.push_back(ClimbOver(start, 4.0f));
+    const int second = static_cast<int>(std::lround(1.0f / f.simulation.FixedTimeStep()));
+    for (int i = 0; i < second; ++i) f.ZoneTick(ClimbInput(127));
+    EXPECT_TRUE(f.state.flags & sim::PlayerFlag_Climbing);
+    EXPECT_NEAR(f.state.position.y - start.y, 2.0f, 0.1f) << "2 m/s up";
+    EXPECT_NEAR(f.state.position.x, start.x, 1e-3f) << "no horizontal move on the rope";
+    EXPECT_NEAR(f.state.position.z, start.z, 1e-3f);
+    const float hang = f.state.position.y;
+    for (int i = 0; i < 30; ++i) f.ZoneTick(ClimbInput(0));
+    EXPECT_TRUE(f.state.flags & sim::PlayerFlag_Climbing);
+    EXPECT_NEAR(f.state.position.y, hang, 0.005f) << "nothing held: it hangs still";
+    for (int i = 0; i < 3 * second; ++i) f.ZoneTick(ClimbInput(127));
+    EXPECT_TRUE(f.state.flags & sim::PlayerFlag_Climbing);
+    EXPECT_LE(f.state.position.y, kGround + 4.0f + 0.05f) << "the top of the volume holds the feet";
+    EXPECT_GE(f.state.position.y, kGround + 4.0f - 0.05f);
+    for (int i = 0; i < 2 * second; ++i) f.ZoneTick(ClimbInput(-127));
+    EXPECT_TRUE(f.state.OnGround());
+    EXPECT_FALSE(f.state.flags & sim::PlayerFlag_Climbing) << "back on the ground lets go";
+    EXPECT_NEAR(f.state.position.y, kGround, 0.03f);
+}
+
+TEST(Player, AJumpLetsGoOfTheRopeAndALeftVolumeDropsTheClimber) {
+    Field f;
+    ASSERT_TRUE(f.initialized);
+    Settle(f);
+    const glm::vec3 start = f.state.position;
+    f.climbs.push_back(ClimbOver(start, 4.0f));
+    for (int i = 0; i < 60; ++i) f.ZoneTick(ClimbInput(127));
+    ASSERT_TRUE(f.state.flags & sim::PlayerFlag_Climbing);
+    const float high = f.state.position.y;
+    f.ZoneTick(ClimbInput(127, sim::PlayerButton_Jump));
+    f.ZoneTick(ClimbInput(0));
+    EXPECT_FALSE(f.state.flags & sim::PlayerFlag_Climbing);
+    EXPECT_GT(f.state.velocity.y, 0.0f) << "a kick up";
+    for (int i = 0; i < 20; ++i) f.ZoneTick(ClimbInput(0));
+    EXPECT_GT(std::hypot(f.state.position.x - start.x, f.state.position.z - start.z), 0.3f) << "pushed away from the look";
+    for (int i = 0; i < 120; ++i) f.ZoneTick(ClimbInput(0));
+    EXPECT_TRUE(f.state.OnGround());
+    // Grab again, then the volume ends (a cut rope's cut tick): the climber falls.
+    for (int i = 0; i < 60; ++i) f.ZoneTick(ClimbInput(0));
+    f.state.position = start;
+    f.simulation.Physics().SetCharacterState(f.character, start, glm::vec3(0.0f));
+    for (int i = 0; i < 60; ++i) f.ZoneTick(ClimbInput(127));
+    ASSERT_TRUE(f.state.flags & sim::PlayerFlag_Climbing);
+    EXPECT_GT(f.state.position.y, kGround + 1.0f);
+    f.climbs[0].endTick = f.simulation.Tick();
+    f.ZoneTick(ClimbInput(127));
+    EXPECT_FALSE(f.state.flags & sim::PlayerFlag_Climbing);
+    for (int i = 0; i < 120; ++i) f.ZoneTick(ClimbInput(127));
+    EXPECT_TRUE(f.state.OnGround());
+    EXPECT_LT(high, kGround + 4.1f);
+}
+
+TEST(Player, AClimbReplayedGivesTheSameStates) {
+    std::vector<glm::vec3> runs[2];
+    for (auto& run : runs) {
+        Field f;
+        ASSERT_TRUE(f.initialized);
+        Settle(f);
+        f.climbs.push_back(ClimbOver(f.state.position, 3.0f));
+        for (int i = 0; i < 200; ++i) {
+            const int8_t z = static_cast<int8_t>(i % 70 < 40 ? 127 : (i % 70 < 55 ? 0 : -127));
+            f.ZoneTick(ClimbInput(z, i == 150 ? sim::PlayerButton_Jump : 0));
+            run.push_back(f.state.position);
+        }
+    }
+    ASSERT_EQ(runs[0].size(), runs[1].size());
+    for (size_t i = 0; i < runs[0].size(); ++i) EXPECT_EQ(runs[0][i], runs[1][i]) << i;
 }
 
 TEST(Player, KnockbackStopsAtThePlayArea) {

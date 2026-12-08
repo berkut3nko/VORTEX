@@ -38,7 +38,7 @@ import :client_impl;
 namespace vortex::net {
     using namespace detail;
 
-    void Client::Impl::MakeRope(uint32_t netId, const RopeState& state) {
+    void Client::Impl::MakeRope(uint32_t netId, const RopeState& state, uint32_t base) {
         if (ropes.contains(netId) || tombstones.contains(netId)) {
             ++stats.baselineDiscarded;
             return;
@@ -52,11 +52,28 @@ namespace vortex::net {
         rope.cut = state.cut;
         rope.cutFraction = static_cast<float>(state.cutFraction) / 65535.0f;
         rope.cutTick = state.cutTick;
+        rope.holder = state.holder;
         const scene::Entity e = scene.Registry().create();
         scene.Registry().emplace<scene::Rope>(e, rope);
-        ropes[netId] = RopeCopy{e, state.loadNetId};
+        ropes[netId] = RopeCopy{e, state.loadNetId, base};
         ++stats.ropesSpawned;
         RelinkRopes();
+        sim::RefreshClimbVolumes(*simulation);
+    }
+
+    bool Client::Impl::RemoveRope(uint32_t netId) {
+        const auto it = ropes.find(netId);
+        if (it == ropes.end()) return false;
+        simulation->Scene().Destroy(it->second.entity);
+        ropes.erase(it);
+        ++stats.ropesRemoved;
+        sim::RefreshClimbVolumes(*simulation);
+        return true;
+    }
+
+    uint64_t Client::Impl::RopeCheckTerm(scene::Entity rope) const {
+        const scene::Rope* r = simulation->Scene().TryGet<scene::Rope>(rope);
+        return r ? RopeTerm(*r) : 0;
     }
 
     void Client::Impl::ApplyRopeCut(const RopeCut& cut) {
@@ -71,6 +88,35 @@ namespace vortex::net {
         r->cutFraction = static_cast<float>(cut.fraction) / 65535.0f;
         r->cutTick = cut.tick;
         ++stats.ropeCuts;
+        sim::RefreshClimbVolumes(*simulation);
+    }
+
+    void Client::Impl::PoseTethers() {
+        scene::Scene& scene = simulation->Scene();
+        const double up = static_cast<double>(welcome.player.eyeHeight) - 0.35;
+        std::vector<RemotePlayerView> others;
+        bool sampled = false;
+        for (const auto& [netId, copy] : ropes) {
+            const scene::Rope* r = scene.TryGet<scene::Rope>(copy.entity);
+            if (!r || r->holder == 0) continue;
+            glm::dvec3 feet(0.0);
+            bool known = false;
+            if (r->holder == welcome.slot + 1) {
+                feet = glm::dvec3(player.position);
+                known = true;
+            } else {
+                if (!sampled) {
+                    others = remotes.Sample(serverTime.Now());
+                    sampled = true;
+                }
+                for (const RemotePlayerView& o : others)
+                    if (o.slot + 1 == r->holder) {
+                        feet = glm::dvec3(o.position);
+                        known = true;
+                    }
+            }
+            if (known) sim::SetTetherHand(*simulation, copy.entity, feet + glm::dvec3(0.0, up, 0.0));
+        }
     }
 
     void Client::Impl::RelinkRopes() {

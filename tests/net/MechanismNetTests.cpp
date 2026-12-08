@@ -83,13 +83,13 @@ TEST(Mechanisms, WireSizes) {
     ASSERT_TRUE(Decodes(Bytes(move), back));
     EXPECT_EQ(std::get<net::MechanismMove>(back), move);
 
-    // A mechanism spawn: the object's spawn + 63 + 24 + 11 per segment.
+    // A mechanism spawn: the object's spawn + 64 ([mech-5] with ownerTeam) + 24 + 11 per segment.
     const size_t object = Bytes(MakeObjectSpawn(net::EntityKind::Object)).size();
     for (const size_t segments : {size_t{1}, size_t{8}}) {
         net::EntitySpawn spawn = MakeObjectSpawn(net::EntityKind::Mechanism);
         spawn.mechanism = MakeDoorState(segments);
         const std::vector<uint8_t> bytes = Bytes(spawn);
-        EXPECT_EQ(bytes.size(), object + 63 + 24 + 11 * segments) << segments;
+        EXPECT_EQ(bytes.size(), object + 64 + 24 + 11 * segments) << segments;
         ASSERT_TRUE(Decodes(bytes, back)) << segments;
         EXPECT_TRUE(std::get<net::EntitySpawn>(back) == spawn) << segments;
     }
@@ -100,7 +100,7 @@ TEST(Mechanisms, WireSizes) {
         spawn.mechanism = MakeDoorState(1);
         std::vector<uint8_t> good = Bytes(spawn);
         const size_t descAt = object;                  // the desc starts right after the object's bytes
-        const size_t countAt = descAt + 63;
+        const size_t countAt = descAt + 64;
         std::vector<uint8_t> bad = good;
         bad[countAt] = 0;
         EXPECT_FALSE(Decodes(bad, back)) << "count 0";
@@ -115,6 +115,12 @@ TEST(Mechanisms, WireSizes) {
         bad = good;
         bad.push_back(0);
         EXPECT_FALSE(Decodes(bad, back)) << "one trailing byte";
+        // [mech-5] ownerTeam: a team travels, a team past kTeamCount is refused.
+        spawn.mechanism.desc.ownerTeam = sim::kSiegeAttackers;
+        ASSERT_TRUE(Decodes(Bytes(spawn), back));
+        EXPECT_EQ(std::get<net::EntitySpawn>(back).mechanism.desc.ownerTeam, sim::kSiegeAttackers);
+        spawn.mechanism.desc.ownerTeam = sim::kTeamCount + 1;
+        EXPECT_FALSE(Decodes(Bytes(spawn), back)) << "ownerTeam 3";
     }
 
     // EntityHold 12 B, EntityRelease 44 B; round trips (the release velocity as QuantizeVelocity gives it).
@@ -162,7 +168,7 @@ TEST(Mechanisms, WireSizes) {
 TEST(Mechanisms, SnapshotCarriesTheUseResultAndTheHoldPitch) {
     EXPECT_EQ(net::kSnapshotOwnerBytes, 65u) << "[wp-7]'s 39 + lastUseTick 4 + useResult 1 + [mag-8]'s magic state 19 + killSeq 1 + spellCharge 1";
     EXPECT_EQ(net::kSnapshotPlayerBytes, 20u) << "[wp-7]'s 17 + holdPitch 1 + [mag-2]'s statusBits 1 + charge 1";
-    EXPECT_EQ(net::kProtocolVersion, 30u);   // [mech-2]: ropes in sessions (27: [castle-6]; 28, 29: castle work)
+    EXPECT_EQ(net::kProtocolVersion, 28u);   // [mech-2] ropes in sessions and [mech-5] (27: [castle-6])
 
     net::Snapshot s;
     s.tick = 10;
@@ -1613,7 +1619,7 @@ TEST(Ropes, WireSizes) {
     spawn.rope.cut = true;
     spawn.rope.cutFraction = 30000;
     spawn.rope.cutTick = 777;
-    EXPECT_EQ(Bytes(spawn).size(), 40u) << "6 B of spawn + 34 B of rope state";
+    EXPECT_EQ(Bytes(spawn).size(), 41u) << "6 B of spawn + 35 B of rope state ([mech-5] the holder byte)";
     net::Event back;
     ASSERT_TRUE(Decodes(Bytes(spawn), back));
     EXPECT_TRUE(std::get<net::EntitySpawn>(back) == spawn);
@@ -1623,7 +1629,7 @@ TEST(Ropes, WireSizes) {
     EXPECT_EQ(std::get<net::RopeCut>(back), cut);
     EXPECT_EQ(static_cast<uint8_t>(net::EventKind::RopeCut), 44);
     EXPECT_EQ(static_cast<uint8_t>(net::EntityKind::Rope), 4);
-    // Refused: a cause of 0 and 6, rope flags 4, a cut byte of 2, one byte missing.
+    // Refused: a cause of 0 and 6, rope flags 16, a cut byte of 2, a holder on a load rope, one byte missing.
     for (const uint8_t cause : {uint8_t{0}, uint8_t{6}}) {
         net::RopeCut bad = cut;
         bad.cause = cause;
@@ -1632,8 +1638,34 @@ TEST(Ropes, WireSizes) {
     const std::vector<uint8_t> bytes = Bytes(spawn);
     const size_t flagsAt = 6 + 12 + 4 + 6 + 4;
     std::vector<uint8_t> bad = bytes;
-    bad[flagsAt] = 4;
-    EXPECT_FALSE(Decodes(bad, back)) << "flags 4";
+    bad[flagsAt] = 16;
+    EXPECT_FALSE(Decodes(bad, back)) << "flags 16";
+    bad = bytes;
+    bad.back() = 3;
+    EXPECT_FALSE(Decodes(bad, back)) << "a holder on a rope that is no tether";
+    // [mech-5] A tether: its holder (slot + 1) travels; a tether needs a holder and a load and is no chain.
+    net::EntitySpawn tether = spawn;
+    tether.rope.flags = scene::RopeFlag_Tether;
+    tether.rope.cut = false;
+    tether.rope.cutFraction = 0;
+    tether.rope.cutTick = 0;
+    tether.rope.holder = 3;
+    ASSERT_TRUE(Decodes(Bytes(tether), back));
+    EXPECT_TRUE(std::get<net::EntitySpawn>(back) == tether);
+    EXPECT_EQ(std::get<net::EntitySpawn>(back).rope.holder, 3);
+    net::EntitySpawn badTether = tether;
+    badTether.rope.holder = 0;
+    EXPECT_FALSE(Decodes(Bytes(badTether), back)) << "a tether with no holder";
+    badTether = tether;
+    badTether.rope.loadNetId = 0;
+    EXPECT_FALSE(Decodes(Bytes(badTether), back)) << "a tether with no load";
+    net::EntitySpawn climb = spawn;
+    climb.rope.flags = scene::RopeFlag_Climb;
+    climb.rope.loadNetId = 0;
+    ASSERT_TRUE(Decodes(Bytes(climb), back)) << "a fixed climbing rope has no load";
+    EXPECT_TRUE(std::get<net::EntitySpawn>(back) == climb);
+    climb.rope.length = net::kRopeMaxLength * 2.0f;
+    EXPECT_FALSE(Decodes(Bytes(climb), back)) << "a rope over kRopeMaxLength";
     bad = bytes;
     bad[flagsAt + 1] = 2;
     EXPECT_FALSE(Decodes(bad, back)) << "cut 2";
@@ -1820,8 +1852,10 @@ TEST(Mechanisms, TheGatehouseKitReachesEveryClient) {
     ASSERT_TRUE(a.Join());
     a.Passes(30);
     sim::Simulation& server = a.server.Simulation();
-    EXPECT_EQ(a.server.Stats().ropes, 5u) << "the yard's 3 and the drawbridge's 2 chains";
-    EXPECT_EQ(bot.client->Stats().ropesSpawned, 5u);
+    EXPECT_EQ(a.server.Stats().ropes, 6u) << "the yard's 3, the drawbridge's 2 chains and the climbing rope";
+    EXPECT_EQ(bot.client->Stats().ropesSpawned, 6u);
+    EXPECT_EQ(bot.simulation->Climbs().size(), 1u) << "[mech-5] the climbing rope gives every client its climb volume";
+    EXPECT_EQ(bot.simulation->Climbs(), a.server.Simulation().Climbs());
     for (const scene::MechanismKind kind : {scene::MechanismKind::Drawbridge, scene::MechanismKind::Winch, scene::MechanismKind::Button}) {
         const scene::Entity e = FindMechanism(server, kind);
         ASSERT_NE(e, scene::kNoEntity) << int(kind);
@@ -1911,6 +1945,28 @@ TEST(Mechanisms, LockedMechanismsComeFromTheSessionFile) {
     ASSERT_NE(door, scene::kNoEntity);
     const scene::Mechanism& m = *y.Sim().Scene().TryGet<scene::Mechanism>(door);
     EXPECT_NE(m.desc.flags & scene::MechanismDesc_Locked, 0) << "the yard's mechanism 0 is its door";
+    sim::PlayerInput look;
+    ASSERT_TRUE(StandAt(y, p, 0, door, UseBoxCentre(y.Sim(), door), look));
+    const scene::MechanismSegment before = m.track.Newest();
+    Press(y, 0, look, sim::PlayerButton_Use);
+    y.Step(4);
+    EXPECT_EQ(LastSnapshot(p).useResult, sim::UseResult::Locked);
+    EXPECT_EQ(m.track.Newest(), before);
+}
+
+// [mech-5] team_locks: the door is the defenders'; a player on no team (no fight here) is refused, as an attacker would be.
+TEST(Mechanisms, TeamLocksComeFromTheSessionFile) {
+    net::ServerSettings settings = YardSettings(true);
+    settings.session.teamLocks = {{uint8_t{0}, sim::kSiegeDefenders}};
+    YardServer y(std::move(settings));
+    ASSERT_TRUE(y.started);
+    YardPeer& p = y.Join();
+    y.Step(5);
+    const scene::Entity door = FindMechanism(y.Sim(), scene::MechanismKind::Door);
+    ASSERT_NE(door, scene::kNoEntity);
+    const scene::Mechanism& m = *y.Sim().Scene().TryGet<scene::Mechanism>(door);
+    EXPECT_EQ(m.desc.ownerTeam, sim::kSiegeDefenders);
+    EXPECT_EQ(m.desc.flags & scene::MechanismDesc_Locked, 0) << "a team lock is no Locked flag";
     sim::PlayerInput look;
     ASSERT_TRUE(StandAt(y, p, 0, door, UseBoxCentre(y.Sim(), door), look));
     const scene::MechanismSegment before = m.track.Newest();

@@ -107,7 +107,7 @@ namespace vortex::net {
         physics::PhysicsWorld& physics = simulation->Physics();
         if (const EntitySpawn* spawn = std::get_if<EntitySpawn>(&event)) {
             if (spawn->kind == EntityKind::Rope) {   // [mech-2]
-                MakeRope(spawn->netId, spawn->rope);
+                MakeRope(spawn->netId, spawn->rope, seq);
                 return;
             }
             if (spawn->kind == EntityKind::Light) {
@@ -161,6 +161,12 @@ namespace vortex::net {
             // [world-2b2] A body of a sim zone its player left is still alive: no tombstone, so a later spawn of it (the
             // player came back) is taken.
             if (d->reason != scene::DespawnReason::Left) Tombstone(d->netId);
+            // [mech-5] A rope (a tether let go or tied, or a rope of a zone its player left): a picture and a climb volume.
+            if (RemoveRope(d->netId)) {
+                asked.erase(d->netId);
+                ++stats.despawns;
+                return;
+            }
             bodies.Remove(d->netId);
             asked.erase(d->netId);
             staleBefore.erase(d->netId);
@@ -480,7 +486,7 @@ namespace vortex::net {
         entityAsOf = std::max(entityAsOf, b.asOfOpSeq);
         asked.erase(netId);
         if (b.spawn.kind == EntityKind::Rope) {   // [mech-2]
-            MakeRope(netId, b.spawn.rope);
+            MakeRope(netId, b.spawn.rope, b.asOfOpSeq);
             return;
         }
         if (b.spawn.kind == EntityKind::Light) {

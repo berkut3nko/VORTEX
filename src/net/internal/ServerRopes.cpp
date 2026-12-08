@@ -77,6 +77,7 @@ namespace vortex::net {
         out.cut = r->cut;
         out.cutFraction = static_cast<uint16_t>(std::lround(std::clamp(r->cutFraction, 0.0f, 1.0f) * 65535.0f));
         out.cutTick = r->cutTick;
+        out.holder = r->holder;
         return true;
     }
 
@@ -129,18 +130,110 @@ namespace vortex::net {
         for (auto& [id, p] : PlayersBySlot()) {
             const Player& pl = *p->player;
             if (!InZone(*p) || !pl.anyInput || (pl.last.buttons & sim::PlayerButton_Use) == 0) continue;
-            if (Lives() && fighters[p->slot].dead) continue;
+            if (Lives() && fight.fighters[p->slot].dead) continue;
             const glm::dvec3 eye = glm::dvec3(pl.state.position) + glm::dvec3(0.0, static_cast<double>(settings.player.eyeHeight), 0.0);
-            sim::NoteWinchHolder(simulation, p->slot, eye, sim::LookDirection(pl.last.yaw, pl.last.pitch), tick);
+            sim::NoteWinchHolder(simulation, p->slot, eye, sim::LookDirection(pl.last.yaw, pl.last.pitch), tick, fight.fighters[p->slot].team);
         }
         winchScratch.clear();
         sim::StepWinches(simulation, tick, RopeLead(), winchScratch);
         if (!winchScratch.empty()) EmitMechanismChanges(winchScratch);
     }
 
+    glm::dvec3 Server::Impl::HandOf(const Player& pl) const {
+        return glm::dvec3(pl.state.position) + glm::dvec3(0.0, static_cast<double>(settings.player.eyeHeight) - 0.35, 0.0);
+    }
+
+    void Server::Impl::SpawnRope(scene::Entity rope) {
+        EntitySpawn spawn;
+        spawn.netId = sim::AllocateNetId(*zone->simulation);
+        spawn.kind = EntityKind::Rope;
+        zone->ropes[spawn.netId] = rope;
+        if (MakeRopeState(rope, spawn.rope)) Emit(spawn);
+    }
+
+    void Server::Impl::DespawnRope(scene::Entity rope) {
+        const uint32_t netId = RopeNetIdOf(rope);
+        if (netId == 0) return;
+        zone->ropes.erase(netId);
+        Emit(EntityDespawn{netId, scene::DespawnReason::Destroyed});
+    }
+
+    void Server::Impl::PlayerRopeTool(Peer& p, const sim::PlayerInput& input) {
+        if (!InZone(p) || failed) return;
+        Player& pl = *p.player;
+        sim::Simulation& simulation = *zone->simulation;
+        const glm::dvec3 eye = glm::dvec3(pl.state.position) + glm::dvec3(0.0, static_cast<double>(settings.player.eyeHeight), 0.0);
+        const glm::vec3 dir = sim::LookDirection(input.yaw, input.pitch);
+        sim::RopeToolChange change;
+        const uint8_t holder = static_cast<uint8_t>(p.slot + 1);
+        const sim::RopeToolResult result = sim::UseRopeTool(simulation, holder, HandOf(pl), eye, dir, change);
+        if (change.ended != scene::kNoEntity) {
+            DespawnRope(change.ended);
+            ++stats.tethersEnded;
+        }
+        if (change.made != scene::kNoEntity) {
+            // Only a replicated body takes a rope a client can draw.
+            const scene::Rope* r = simulation.Scene().TryGet<scene::Rope>(change.made);
+            if (!r || NetIdOf(r->load) == 0) {
+                simulation.Scene().Destroy(change.made);
+                ++stats.ropeToolMisses;
+                return;
+            }
+            SpawnRope(change.made);
+            ++(result == sim::RopeToolResult::Tied ? stats.tethersTied : stats.tethersMade);
+            Log::Info("Ropes: slot {} {} body {} at tick {}", p.slot, result == sim::RopeToolResult::Tied ? "tied" : "tethered", NetIdOf(r->load), Tick());
+        } else if (result == sim::RopeToolResult::NoTarget) {
+            ++stats.ropeToolMisses;
+        }
+        stats.ropes = static_cast<uint32_t>(zone->ropes.size());
+    }
+
+    void Server::Impl::EndTether(const Peer& p) {
+        const scene::Entity tether = sim::TetherOf(*zone->simulation, static_cast<uint8_t>(p.slot + 1));
+        if (tether == scene::kNoEntity) return;
+        zone->simulation->Scene().Destroy(tether);
+        DespawnRope(tether);
+        ++stats.tethersEnded;
+        stats.ropes = static_cast<uint32_t>(zone->ropes.size());
+    }
+
+    void Server::Impl::StepTethers() {
+        if (zone->ropes.empty()) return;
+        sim::Simulation& simulation = *zone->simulation;
+        std::vector<scene::Entity> gone;
+        sim::StepTethers(
+            simulation, simulation.FixedTimeStep(),
+            [this](uint8_t holder, glm::dvec3& hand, bool& reeling) {
+                if (holder == 0) return false;
+                const Peer* p = PeerOfSlot(holder);
+                if (!p || !p->player || !InZone(*p) || (Lives() && fight.fighters[p->slot].dead)) return false;
+                hand = HandOf(*p->player);
+                reeling = (p->player->last.buttons & sim::PlayerButton_Rope) != 0;
+                return true;
+            },
+            &gone);
+        for (const scene::Entity e : gone) {
+            DespawnRope(e);
+            ++stats.tethersEnded;
+        }
+    }
+
+    void Server::Impl::CrushPlayers(uint32_t tick) {
+        if (!Lives() || (zone->mechanisms.empty() && zone->ropes.empty())) return;
+        std::vector<sim::CrushCandidate> players;
+        for (const auto& [id, p] : PlayersBySlot()) {
+            if (!InZone(*p) || fight.fighters[p->slot].dead) continue;
+            players.push_back({static_cast<uint8_t>(p->slot + 1), p->player->state.position});
+        }
+        for (const sim::Crush& c : sim::FindCrushes(*zone->simulation, tick, players, settings.player)) {
+            ++stats.crushes;
+            DealDamage({c.key, 0, c.load ? sim::kLoadCrushDamage : sim::kCrushDamage, static_cast<uint8_t>(sim::DamageCause::Crush)});
+        }
+    }
+
     uint32_t Server::Impl::RopeLead() const {
         uint32_t lead = sim::kMechanismLeadMin;
-        for (const auto& [id, p] : peers)
+        for (const auto& [id, p] : peerTable.peers)
             if (p.joined && p.player) lead = std::max(lead, LeadOf(id, *p.player));
         return lead;
     }

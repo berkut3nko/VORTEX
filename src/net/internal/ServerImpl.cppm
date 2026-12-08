@@ -1113,5 +1113,17 @@ namespace vortex::net {
         uint32_t RopeLead() const;                               // UseLead without its statistics: a jam's lead
         void StepWinches(uint32_t tick);                         // [mech-3] crews of the zone's winches (E held), then their segments
         std::vector<sim::MechanismChange> winchScratch;
+        // [mech-5] The rope tool (mechanisms.md "The rope tool: [mech-5] as built"): a Rope edge attaches, ties or lets go;
+        // every tick before physics a tether reels and pulls (StepTethers). A tether is a rope with a NetId (a spawn with
+        // its holder); a tie is the tether's despawn and a new load rope's spawn.
+        void PlayerRopeTool(Peer& p, const sim::PlayerInput& input);
+        void EndTether(const Peer& p);                           // a leaving peer's tether: destroyed and despawned
+        /// [mech-5] Crush damage after the mechanisms' step: sim::FindCrushes over the zone's living players, each a
+        /// DealDamage with DamageCause::Crush (no source).
+        void CrushPlayers(uint32_t tick);
+        void StepTethers();
+        void SpawnRope(scene::Entity rope);                      // a NetId, the zone's map, an EntitySpawn
+        void DespawnRope(scene::Entity rope);                    // the EntityDespawn of a rope entity already destroyed
+        glm::dvec3 HandOf(const Player& pl) const;               // where a holder's tether starts: 0.35 m under the eye
     };
 }

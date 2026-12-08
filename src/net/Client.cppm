@@ -158,6 +158,7 @@ export namespace vortex::net {
         uint32_t mechanismMoves = 0;      ///< MechanismMove events applied
         uint32_t ropesSpawned = 0;        ///< [mech-2] rope spawns and baseline ropes made
         uint32_t ropeCuts = 0;            ///< [mech-2] RopeCut events applied
+        uint32_t ropesRemoved = 0;        ///< [mech-5] rope despawns applied (tethers let go or tied)
         uint32_t mechanismLateEvents = 0; ///< ... that came after their segment's start (the lead was short)
         uint32_t mechanismCorrections = 0;   ///< corrections where a mechanism's travel meets the player's reach
         uint32_t mechanismsRepaired = 0;  ///< mechanism copies the entity list found different (asked for again)

@@ -715,8 +715,91 @@ namespace vortex::sim {
                t <= kUseReach + inflate;
     }
 
+    bool TeamLocked(const Mechanism& m, uint8_t team) { return m.desc.ownerTeam != 0 && m.desc.ownerTeam != team; }
+
+    namespace {
+        /// Who a crusher already hurt (FindCrushes): the segment's start tick (a mechanism) and the keys.
+        struct CrushMemo {
+            uint32_t segmentStart = 0;
+            std::vector<uint8_t> keys;
+        };
+    }
+
+    std::vector<Crush> FindCrushes(Simulation& simulation, uint32_t tick, std::span<const CrushCandidate> players, const PlayerTuning& tuning) {
+        std::vector<Crush> out;
+        if (players.empty()) return out;
+        scene::Scene& scene = simulation.Scene();
+        const float vs = simulation.World().VoxelSize();
+        const auto memoHas = [&scene](scene::Entity e, uint8_t key) {
+            const CrushMemo* memo = scene.TryGet<CrushMemo>(e);
+            return memo && std::find(memo->keys.begin(), memo->keys.end(), key) != memo->keys.end();
+        };
+        const auto boundsOf = [&tuning](const glm::vec3& feet) {
+            math::AABB b = PlayerBounds(feet, tuning);
+            b.min += glm::vec3(0.02f);
+            b.max -= glm::vec3(0.02f);
+            return b;
+        };
+        // Landing portcullises and drawbridges.
+        for (const scene::Entity entity : MechanismsInOrder(scene)) {
+            const scene::Mechanism* m = scene.TryGet<scene::Mechanism>(entity);
+            const scene::VoxelBody* voxels = scene.TryGet<scene::VoxelBody>(entity);
+            if (!m || !voxels || !voxels->model || m->track.count == 0) continue;
+            if (m->desc.kind != MechanismKind::Portcullis && m->desc.kind != MechanismKind::Drawbridge) continue;
+            MechanismSegment s;
+            if (!EffectiveSegment(*m, tick, s) || s.durationTicks == 0 || s.targetPos != m->desc.minPos || s.startPos == s.targetPos) continue;
+            const uint32_t arrival = s.startTick + s.durationTicks;
+            if (tick > arrival || tick + kCrushWindowTicks < arrival) continue;
+            CrushMemo& memo = scene.Registry().get_or_emplace<CrushMemo>(entity);
+            if (memo.segmentStart != s.startTick) memo = CrushMemo{s.startTick, {}};
+            const MechanismPose pose = PoseAt(*m, PositionAt(*m, tick), vs);
+            const voxel::VoxelVolume& volume = voxels->model->Volume();
+            for (const CrushCandidate& p : players) {
+                if (memoHas(entity, p.key)) continue;
+                const math::AABB bounds = boundsOf(p.feet);
+                if (!m->swept.Overlaps(bounds)) continue;
+                const math::AABB local = WorldBoxInModel(pose, bounds, vs);
+                const glm::ivec3 lo = glm::max(glm::ivec3(glm::floor(local.min)), glm::ivec3(0));
+                const glm::ivec3 hi = glm::min(glm::ivec3(glm::ceil(local.max)), volume.Size());
+                bool overlap = false;
+                for (int z = lo.z; z < hi.z && !overlap; ++z)
+                    for (int y = lo.y; y < hi.y && !overlap; ++y)
+                        for (int x = lo.x; x < hi.x && !overlap; ++x)
+                            if (volume.Get(x, y, z) != 0 && bounds.Contains(glm::vec3(PosedPoint(pose, glm::vec3(x, y, z) + glm::vec3(0.5f), vs))))
+                                overlap = true;
+                if (!overlap) continue;
+                memo.keys.push_back(p.key);
+                out.push_back({p.key, entity, false});
+            }
+        }
+        // Falling loads of cut ropes.
+        physics::PhysicsWorld& physics = simulation.Physics();
+        std::vector<std::pair<uint32_t, scene::Entity>> loads;
+        for (const auto [e, r] : scene.Registry().view<const scene::Rope>().each())
+            if (r.cut && (r.flags & (scene::RopeFlag_Chain | scene::RopeFlag_Tether)) == 0 && scene.IsValid(r.load) && tick >= r.cutTick &&
+                tick - r.cutTick <= kLoadCrushTicks) {
+                loads.emplace_back(static_cast<uint32_t>(r.load), r.load);
+                // A new cut of the load (tied and cut again) may crush the same players again.
+                CrushMemo& memo = scene.Registry().get_or_emplace<CrushMemo>(r.load);
+                if (memo.segmentStart != r.cutTick) memo = CrushMemo{r.cutTick, {}};
+            }
+        std::sort(loads.begin(), loads.end());
+        for (const auto& [key, load] : loads) {
+            const scene::RigidBody* rigid = scene.TryGet<scene::RigidBody>(load);
+            if (!rigid || rigid->motion != physics::MotionType::Dynamic) continue;
+            if (physics.GetState(rigid->body).linearVelocity.y > -kLoadCrushSpeed) continue;
+            const math::AABB box = physics.GetBounds(rigid->body);
+            for (const CrushCandidate& p : players) {
+                if (memoHas(load, p.key) || !box.Overlaps(boundsOf(p.feet))) continue;
+                scene.Registry().get_or_emplace<CrushMemo>(load).keys.push_back(p.key);
+                out.push_back({p.key, load, true});
+            }
+        }
+        return out;
+    }
+
     UseResult ApplyUse(Simulation& simulation, const UseTarget& target, const glm::dvec3& eye, uint32_t tick, uint32_t leadTicks,
-                       std::vector<MechanismChange>& changes) {
+                       std::vector<MechanismChange>& changes, uint8_t userTeam) {
         scene::Scene& scene = simulation.Scene();
         if (!scene.IsValid(target.entity)) return UseResult::NoTarget;
         scene::Mechanism* m = scene.TryGet<scene::Mechanism>(target.entity);
@@ -737,6 +820,7 @@ namespace vortex::sim {
 
         // 3. Locked or jammed, 4. busy.
         if (IsLockedOrJammed(*m) || (g && IsLockedOrJammed(*g))) return UseResult::Locked;
+        if (TeamLocked(*m, userTeam) || (g && TeamLocked(*g, userTeam))) return UseResult::Locked;   // [mech-5] a team lock
         // A barred door: its thrown bar refuses an eye on the door's other side.
         if (m->desc.kind == MechanismKind::Door)
             if (const DoorBar* bar = scene.TryGet<DoorBar>(target.entity); bar && scene.IsValid(bar->bar))
@@ -862,11 +946,14 @@ namespace vortex::sim {
         return std::string(lower ? "[E] Hold to lower " : "[E] Hold to raise ") + bar;
     }
 
-    bool NoteWinchHolder(Simulation& simulation, uint8_t holder, const glm::dvec3& eye, const glm::vec3& dir, uint32_t tick) {
+    bool NoteWinchHolder(Simulation& simulation, uint8_t holder, const glm::dvec3& eye, const glm::vec3& dir, uint32_t tick, uint8_t team) {
         scene::Scene& scene = simulation.Scene();
         for (const scene::Entity entity : MechanismsInOrder(scene)) {
             const scene::Mechanism* w = scene.TryGet<scene::Mechanism>(entity);
-            if (!w || w->desc.kind != MechanismKind::Winch || w->track.count == 0) continue;
+            if (!w || w->desc.kind != MechanismKind::Winch || w->track.count == 0 || TeamLocked(*w, team)) continue;
+            // [mech-5] A lock on the gate it drives refuses its crew too (as ApplyUse refuses a lever's user).
+            if (const scene::Mechanism* g = scene.IsValid(w->linked) ? scene.TryGet<scene::Mechanism>(w->linked) : nullptr; g && TeamLocked(*g, team))
+                continue;
             if (!RayMeetsUseBox(simulation, entity, eye, dir, tick, kUseBoxInflate + kPromptHysteresis)) continue;
             WinchCrew& crew = scene.Registry().get_or_emplace<WinchCrew>(entity);
             const auto it = std::find_if(crew.held.begin(), crew.held.end(), [holder](const auto& h) { return h.first == holder; });

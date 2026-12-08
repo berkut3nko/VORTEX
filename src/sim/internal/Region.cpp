@@ -811,6 +811,15 @@ namespace vortex::sim {
             chain.attach = glm::vec3(x == 96 ? 0.5f : static_cast<float>(deckSize.x) - 0.5f, static_cast<float>(deckSize.y), 0.5f);
             t.ropes.push_back(std::move(chain));
         }
+        // [mech-5] A climbing rope (rope 5 of the kit's yard): a post on the wall east of the winch with an arm over the
+        // bailey; the rope hangs from the arm's end to 0.3 m over the pad. Its top lets the feet up to the wall's top.
+        box({140, 50, -120}, {142, 70, -117}, m.wood);
+        box({140, 68, -117}, {142, 70, -110}, m.wood);
+        TemplateRope climb;
+        climb.anchorVoxel = c + S(glm::ivec3(141, 68, -112));
+        climb.flags = scene::RopeFlag_Climb;
+        climb.length = static_cast<float>(S1(68)) * vs - 0.3f;
+        t.ropes.push_back(std::move(climb));
     }
 
     RegionTemplate PlaygroundCastleTemplate(voxel::World& world, const voxel::WorldMaterials& m, const glm::ivec3& plazaAnchor) {

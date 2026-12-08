@@ -156,9 +156,16 @@ namespace vortex::net {
         struct RopeCopy {
             scene::Entity entity = scene::kNoEntity;
             uint32_t loadNetId = 0;
+            uint32_t base = 0;   // [mech-5] the opSeq it was made at: an entity list older than it does not judge it
         };
         std::map<uint32_t, RopeCopy> ropes;                      // NetId -> rope
-        void MakeRope(uint32_t netId, const RopeState& state);
+        void MakeRope(uint32_t netId, const RopeState& state, uint32_t base);
+        /// [mech-5] A rope's EntityDespawn (a tether let go or tied) or a check's drop; false when it is no rope here.
+        bool RemoveRope(uint32_t netId);
+        /// [mech-5] Every tether's hand point for its picture: the own predicted player, or the holder's remote record.
+        void PoseTethers();
+        /// [mech-2] A rope's term of the entity checks (RopeTerm).
+        uint64_t RopeCheckTerm(scene::Entity rope) const;
         void ApplyRopeCut(const RopeCut& cut);
         void RelinkRopes();                                      // every rope's load from its loadNetId (once a tick)
         void ShiftRopeAttach(uint32_t loadNetId, const glm::ivec3& offset);   // an ObjectModel re-based the load

@@ -8,7 +8,10 @@ module;
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
+#include <limits>
 #include <span>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -193,6 +196,16 @@ namespace vortex::sim {
         if (!r) return false;
         const float vs = simulation.World().VoxelSize();
         anchor = RopeAnchorPoint(simulation.World(), r->anchorVoxel);
+        if ((r->flags & scene::RopeFlag_Tether) != 0) {
+            // [mech-5] A tether runs from its holder's hand.
+            anchor = r->lastAnchor;
+            return LoadPoint(scene, r->load, r->attach, vs, attach);
+        }
+        if (r->load == scene::kNoEntity && (r->flags & scene::RopeFlag_Climb) != 0) {
+            // [mech-5] A fixed climbing rope hangs straight down.
+            attach = anchor - glm::dvec3(0.0, static_cast<double>(r->length), 0.0);
+            return true;
+        }
         if ((r->flags & scene::RopeFlag_Chain) != 0) {
             const scene::Mechanism* m = scene.IsValid(r->load) ? scene.TryGet<scene::Mechanism>(r->load) : nullptr;
             if (!m) return false;
@@ -216,6 +229,10 @@ namespace vortex::sim {
         if (const scene::RigidBody* rigid = scene.IsValid(r->load) ? scene.TryGet<scene::RigidBody>(r->load) : nullptr)
             simulation.Physics().Activate(rigid->body);
         if (events) events->push_back({rope, tick, r->cutFraction, cause});
+        if ((r->flags & scene::RopeFlag_Climb) != 0) {
+            RefreshClimbVolumes(simulation);
+            r = scene.TryGet<scene::Rope>(rope);
+        }
 
         // A cut chain: its portcullis drops at its drop speed and jams shut. A drawbridge ([mech-3]) falls only when
         // its last chain is cut, in kChainDropTicks, and jams down.
@@ -255,7 +272,7 @@ namespace vortex::sim {
         for (const scene::Entity e : RopesInOrder(simulation.Scene())) {
             const scene::Rope& r = simulation.Scene().Registry().get<scene::Rope>(e);
             glm::dvec3 a, b;
-            if (r.cut || !RopeEnds(simulation, e, a, b)) continue;
+            if (r.cut || (r.flags & scene::RopeFlag_Tether) != 0 || !RopeEnds(simulation, e, a, b)) continue;
             const glm::i64vec3 qa = RopeQ(a, vs), qb = RopeQ(b, vs);
             if (!RopeSegmentsWithin(qa, qb, q0, q1, reachQ)) continue;
             // Where on the rope: a picture value (the client splits its strand there), from the quantised ends.
@@ -281,7 +298,7 @@ namespace vortex::sim {
         for (const scene::Entity e : RopesInOrder(simulation.Scene())) {
             const scene::Rope& r = simulation.Scene().Registry().get<scene::Rope>(e);
             glm::dvec3 a, b;
-            if (r.cut || !RopeEnds(simulation, e, a, b)) continue;
+            if (r.cut || (r.flags & scene::RopeFlag_Tether) != 0 || !RopeEnds(simulation, e, a, b)) continue;
             float s = 0.0f;
             if (!RopeSegmentMeetsSphere(RopeQ(a, vs), RopeQ(b, vs), centre, radiusQ, &s)) continue;
             CutRope(simulation, e, s, RopeCutCause::Sphere, tick, events, lead);
@@ -296,12 +313,13 @@ namespace vortex::sim {
         const float vs = world.VoxelSize();
         for (const scene::Entity e : RopesInOrder(scene)) {
             scene::Rope* r = scene.TryGet<scene::Rope>(e);
-            if (!r || r->cut) continue;
+            if (!r || r->cut || (r->flags & scene::RopeFlag_Tether) != 0) continue;   // [mech-5] tethers: StepTethers
             // The anchor turned to air (a loaded chunk only: an unloaded one is not known to be air).
             if (world.IsChunkLoaded(voxel::VoxelToChunk(r->anchorVoxel)) && world.GetVoxel(r->anchorVoxel) == 0) {
                 CutRope(simulation, e, 0.0f, RopeCutCause::Anchor, tick, events, lead);
                 continue;
             }
+            if (r->load == scene::kNoEntity && (r->flags & scene::RopeFlag_Climb) != 0) continue;   // [mech-5] a fixed rope
             // The load or the mechanism is gone.
             const bool chain = (r->flags & scene::RopeFlag_Chain) != 0;
             const bool present = scene.IsValid(r->load) && (chain ? scene.TryGet<scene::Mechanism>(r->load) != nullptr
@@ -369,12 +387,171 @@ namespace vortex::sim {
                 const glm::vec3 corner = glm::vec3(anchor) - glm::vec3(attach.x * vs, static_cast<float>(tr.drop) + attach.y * vs, attach.z * vs);
                 load = simulation.Scene().CreateVoxelObject({.model = tr.load, .position = corner});
                 if (load != scene::kNoEntity) rope = CreateLoadRope(simulation, tr.anchorVoxel, load, attach, tr.flags);
+            } else if (tr.chain < 0 && (tr.flags & scene::RopeFlag_Climb) != 0 && tr.length > 0.0f) {
+                rope = CreateFixedRope(simulation, tr.anchorVoxel, tr.length, tr.flags);   // [mech-5]
             } else if (tr.chain >= 0 && static_cast<size_t>(tr.chain) < mechanisms.size() && mechanisms[static_cast<size_t>(tr.chain)] != scene::kNoEntity) {
                 rope = CreateChainRope(simulation, tr.anchorVoxel, mechanisms[static_cast<size_t>(tr.chain)], tr.attach);
             }
             made.push_back(rope);
             if (loads) loads->push_back(load);
         }
+        RefreshClimbVolumes(simulation);
         return made;
     }
+
+    // ---------------------------------------------------------------------------------------------
+    //  [mech-5] Climbing ropes and the rope tool.
+    // ---------------------------------------------------------------------------------------------
+
+    scene::Entity CreateFixedRope(Simulation& simulation, const glm::ivec3& anchorVoxel, float length, uint8_t flags) {
+        if (!(length > 0.0f) || !std::isfinite(length)) return scene::kNoEntity;
+        scene::Rope rope;
+        rope.anchorVoxel = anchorVoxel;
+        rope.length = length;
+        rope.flags = static_cast<uint8_t>((flags | scene::RopeFlag_Climb) & ~(scene::RopeFlag_Chain | scene::RopeFlag_Tether | scene::RopeFlag_Cleat));
+        rope.lastAttach = RopeAnchorPoint(simulation.World(), anchorVoxel) - glm::dvec3(0.0, static_cast<double>(length), 0.0);
+        scene::Scene& scene = simulation.Scene();
+        const scene::Entity e = scene.Registry().create();
+        scene.Registry().emplace<scene::Rope>(e, rope);
+        RefreshClimbVolumes(simulation);
+        return e;
+    }
+
+    ClimbVolume ClimbVolumeOf(const voxel::World& world, const Rope& rope) {
+        const double q = 16.0 / static_cast<double>(world.VoxelSize());
+        const int half = static_cast<int>(std::llround(static_cast<double>(kClimbHalfWidth) * q));
+        const int length = static_cast<int>(std::llround(static_cast<double>(rope.length) * q));
+        const int below = static_cast<int>(std::llround(static_cast<double>(kClimbReachBelow) * q));
+        const int head = static_cast<int>(std::llround(static_cast<double>(kClimbHeadRoom) * q));
+        const glm::ivec3 a = rope.anchorVoxel * 16 + glm::ivec3(8, 0, 8);   // the anchor point: the anchor voxel's bottom face centre
+        ClimbVolume v;
+        v.minQ = glm::ivec3(a.x - half, a.y - length - below, a.z - half);
+        v.maxQ = glm::ivec3(a.x + half, std::max(a.y - head, a.y - length - below), a.z + half);
+        // Live through the cut tick: the server steps that tick's players before its casts cut the rope.
+        v.endTick = rope.cut ? rope.cutTick + 1 : std::numeric_limits<uint32_t>::max();
+        return v;
+    }
+
+    void RefreshClimbVolumes(Simulation& simulation) {
+        std::vector<ClimbVolume>& out = simulation.Climbs();
+        out.clear();
+        for (const auto [e, r] : simulation.Scene().Registry().view<const scene::Rope>().each())
+            if ((r.flags & scene::RopeFlag_Climb) != 0 && (r.flags & scene::RopeFlag_Tether) == 0) out.push_back(ClimbVolumeOf(simulation.World(), r));
+        const auto key = [](const ClimbVolume& v) { return std::tuple(v.minQ.x, v.minQ.y, v.minQ.z, v.maxQ.x, v.maxQ.y, v.maxQ.z, v.endTick); };
+        std::sort(out.begin(), out.end(), [&key](const ClimbVolume& x, const ClimbVolume& y) { return key(x) < key(y); });
+    }
+
+    scene::Entity TetherOf(const Simulation& simulation, uint8_t holder) {
+        if (holder == 0) return scene::kNoEntity;
+        for (const auto [e, r] : simulation.Scene().Registry().view<const scene::Rope>().each())
+            if ((r.flags & scene::RopeFlag_Tether) != 0 && r.holder == holder) return e;
+        return scene::kNoEntity;
+    }
+
+    scene::Entity FindTetherTarget(const Simulation& simulation, const glm::dvec3& eye, const glm::vec3& dir, glm::vec3& attach) {
+        const scene::Scene& scene = simulation.Scene();
+        const physics::PhysicsWorld& physics = simulation.Physics();
+        const glm::vec3 d = glm::normalize(dir);
+        const uint8_t layers = physics::LayerBit(physics::Layer::Dynamic) | physics::LayerBit(physics::Layer::Rubble);
+        const physics::RayHit body = physics.Raycast(glm::vec3(eye), d, kTetherReach, layers);
+        if (!body.hit) return scene::kNoEntity;
+        const voxel::WorldRayHit ground = simulation.World().Raycast(eye, d, kTetherReach);
+        if (ground.hit && ground.distance < body.distance) return scene::kNoEntity;   // the terrain is in front
+        const scene::Entity e = scene.EntityFromUserData(body.userData);
+        if (e == scene::kNoEntity || !scene.IsValid(e)) return scene::kNoEntity;
+        const scene::RigidBody* rigid = scene.TryGet<scene::RigidBody>(e);
+        if (!rigid || rigid->motion != physics::MotionType::Dynamic || scene.TryGet<scene::Mechanism>(e) || scene.TryGet<scene::Held>(e))
+            return scene::kNoEntity;
+        for (const auto [other, r] : scene.Registry().view<const scene::Rope>().each())
+            if (r.load == e && !r.cut) return scene::kNoEntity;   // one rope a body
+        const scene::Transform* t = scene.TryGet<scene::Transform>(e);
+        if (!t) return scene::kNoEntity;
+        attach = glm::conjugate(t->current.rotation) * (body.position - t->current.position) / simulation.World().VoxelSize();
+        return e;
+    }
+
+    RopeToolResult UseRopeTool(Simulation& simulation, uint8_t holder, const glm::dvec3& hand, const glm::dvec3& eye, const glm::vec3& dir,
+                               RopeToolChange& change) {
+        change = RopeToolChange{};
+        if (holder == 0) return RopeToolResult::NoTarget;
+        scene::Scene& scene = simulation.Scene();
+        const float vs = simulation.World().VoxelSize();
+        if (const scene::Entity tether = TetherOf(simulation, holder); tether != scene::kNoEntity) {
+            const scene::Rope held = scene.Registry().get<scene::Rope>(tether);
+            change.ended = tether;
+            scene.Destroy(tether);
+            // Tie it to the terrain the holder looks at, near enough: a load rope from that voxel.
+            const glm::vec3 d = glm::normalize(dir);
+            const voxel::WorldRayHit ground = simulation.World().Raycast(eye, d, kTetherTieReach);
+            if (ground.hit && scene.IsValid(held.load)) {
+                const glm::ivec3 anchorVoxel = ground.voxel;
+                {
+                    glm::dvec3 attach;
+                    if (LoadPoint(scene, held.load, held.attach, vs, attach) &&
+                        glm::length(attach - RopeAnchorPoint(simulation.World(), anchorVoxel)) <= static_cast<double>(kTetherBreakLength)) {
+                        change.made = CreateLoadRope(simulation, anchorVoxel, held.load, held.attach, 0);
+                        if (change.made != scene::kNoEntity) return RopeToolResult::Tied;
+                    }
+                }
+            }
+            return RopeToolResult::LetGo;
+        }
+        glm::vec3 attach;
+        const scene::Entity body = FindTetherTarget(simulation, eye, dir, attach);
+        if (body == scene::kNoEntity) return RopeToolResult::NoTarget;
+        glm::dvec3 point;
+        if (!LoadPoint(scene, body, attach, vs, point)) return RopeToolResult::NoTarget;
+        scene::Rope rope;
+        rope.load = body;
+        rope.attach = attach;
+        rope.length = std::max(kTetherMinLength, static_cast<float>(glm::length(point - hand)));
+        rope.flags = scene::RopeFlag_Tether;
+        rope.holder = holder;
+        rope.lastAnchor = hand;
+        rope.lastAttach = point;
+        if (const scene::RigidBody* rigid = scene.TryGet<scene::RigidBody>(body)) rope.body = rigid->body;
+        change.made = scene.Registry().create();
+        scene.Registry().emplace<scene::Rope>(change.made, rope);
+        return RopeToolResult::Attached;
+    }
+
+    void StepTethers(Simulation& simulation, float dt, const std::function<bool(uint8_t, glm::dvec3&, bool&)>& handOf,
+                     std::vector<scene::Entity>* gone) {
+        scene::Scene& scene = simulation.Scene();
+        physics::PhysicsWorld& physics = simulation.Physics();
+        const float vs = simulation.World().VoxelSize();
+        for (const scene::Entity e : RopesInOrder(scene)) {
+            scene::Rope* r = scene.TryGet<scene::Rope>(e);
+            if (!r || (r->flags & scene::RopeFlag_Tether) == 0) continue;
+            glm::dvec3 hand(0.0), point(0.0);
+            bool reeling = false;
+            const scene::RigidBody* rigid = scene.IsValid(r->load) ? scene.TryGet<scene::RigidBody>(r->load) : nullptr;
+            const bool alive = handOf(r->holder, hand, reeling) && rigid && rigid->motion == physics::MotionType::Dynamic &&
+                               !scene.TryGet<scene::Held>(r->load) && LoadPoint(scene, r->load, r->attach, vs, point);
+            const double apart = alive ? glm::length(point - hand) : 0.0;
+            if (!alive || apart > static_cast<double>(kTetherBreakLength)) {
+                if (gone) gone->push_back(e);
+                scene.Destroy(e);
+                continue;
+            }
+            r->lastAnchor = hand;
+            r->lastAttach = point;
+            if (reeling) r->length = std::max(kTetherMinLength, r->length - kTetherReelSpeed * dt);
+            const double over = apart - static_cast<double>(r->length);
+            if (over <= 0.0 || apart < 1.0e-6) continue;
+            // Taut: the radial velocity toward the hand is at least the pull (a capped spring); the rest is kept.
+            const glm::vec3 toward = glm::vec3((hand - point) / apart);
+            const physics::BodyState state = physics.GetState(rigid->body);
+            const float radial = glm::dot(state.linearVelocity, toward);
+            const float want = std::min(kTetherPullSpeed, static_cast<float>(over) * kTetherPullGain);
+            if (radial >= want) continue;
+            physics.Activate(rigid->body);
+            physics.SetVelocity(rigid->body, state.linearVelocity + toward * (want - radial), state.angularVelocity);
+        }
+    }
+
+    void SetTetherHand(Simulation& simulation, scene::Entity rope, const glm::dvec3& hand) {
+        if (scene::Rope* r = simulation.Scene().TryGet<scene::Rope>(rope)) r->lastAnchor = hand;
+    }
+
 }

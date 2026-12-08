@@ -106,9 +106,14 @@ namespace vortex::net {
             c.idXor ^= netId;
             c.modelXor ^= EntityModelTerm(netId, CheckHash(copy));
         }
+        for (const auto& [netId, rope] : ropes) {   // [mech-2]
+            ++c.count;
+            c.idXor ^= netId;
+            c.modelXor ^= EntityModelTerm(netId, RopeCheckTerm(rope.entity));
+        }
         if (withAsked)
             for (const uint32_t netId : asked)
-                if (!copies.contains(netId)) {
+                if (!copies.contains(netId) && !ropes.contains(netId)) {
                     ++c.count;
                     c.idXor ^= netId;
                 }
@@ -185,8 +190,11 @@ namespace vortex::net {
         std::vector<uint32_t> drop;
         for (const auto& [netId, copy] : copies)
             if (!listed.contains(netId) && copy.base <= list.asOfOpSeq) drop.push_back(netId);
+        for (const auto& [netId, rope] : ropes)   // [mech-2]; [mech-5] a tether made after the list stays
+            if (!listed.contains(netId) && rope.base <= list.asOfOpSeq) drop.push_back(netId);
         std::sort(drop.begin(), drop.end());
         for (const uint32_t netId : drop) {
+            RemoveRope(netId);
             RemoveCopy(netId);
             Tombstone(netId);
             ++stats.copiesDropped;
@@ -197,7 +205,7 @@ namespace vortex::net {
         // Synced() would wait for it for ever (review of 7b M-a).
         std::vector<uint32_t> gone;
         for (const uint32_t netId : asked)
-            if (!listed.contains(netId) && !copies.contains(netId)) gone.push_back(netId);
+            if (!listed.contains(netId) && !copies.contains(netId) && !ropes.contains(netId)) gone.push_back(netId);
         std::sort(gone.begin(), gone.end());
         for (const uint32_t netId : gone) {
             asked.erase(netId);
@@ -211,6 +219,13 @@ namespace vortex::net {
             ++stats.copiesDropped;
         }
         for (const EntityListEntry& e : list.entries) {
+            if (const auto r = ropes.find(e.netId); r != ropes.end()) {   // [mech-2] a rope that differs is asked for again
+                if (r->second.base > list.asOfOpSeq || RopeCheckTerm(r->second.entity) == e.modelHash) continue;
+                RemoveRope(e.netId);
+                AskModel(e.netId);
+                ++stats.copiesReplaced;
+                continue;
+            }
             if (const auto it = copies.find(e.netId); it != copies.end()) {
                 if (it->second.base > list.asOfOpSeq || CheckHash(it->second) == e.modelHash) continue;
                 stats.mechanismsRepaired += it->second.mechanism ? 1u : 0u;

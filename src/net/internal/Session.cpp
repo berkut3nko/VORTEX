@@ -7,6 +7,7 @@ module;
 #include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -170,6 +171,18 @@ namespace vortex::net {
                     if (ok) config.lockedMechanisms.push_back(static_cast<uint8_t>(i));
                 }
                 ok = ok && list.eof() && !config.lockedMechanisms.empty();
+            } else if (key == "team_locks") {   // [mech-5] index:team pairs
+                std::istringstream list{std::string(value)};
+                config.teamLocks.clear();
+                std::string pair;
+                while (ok && list >> pair) {
+                    const size_t colon = pair.find(':');
+                    int i = -1, t = -1;
+                    ok = colon != std::string::npos && std::sscanf(pair.c_str(), "%d:%d", &i, &t) == 2 && i >= 0 && i < 64 && t >= 1 &&
+                         t <= static_cast<int>(sim::kTeamCount);
+                    if (ok) config.teamLocks.emplace_back(static_cast<uint8_t>(i), static_cast<uint8_t>(t));
+                }
+                ok = ok && !config.teamLocks.empty();
             } else if (key == "port") {
                 ok = Number(value, config.port);
             } else if (key == "event") {
@@ -392,6 +405,11 @@ namespace vortex::net {
         if (!c.lockedMechanisms.empty()) {
             s += "locked_mechanisms =";
             for (const uint8_t i : c.lockedMechanisms) s += std::format(" {}", i);
+            s += "\n";
+        }
+        if (!c.teamLocks.empty()) {
+            s += "team_locks =";
+            for (const auto& [i, t] : c.teamLocks) s += std::format(" {}:{}", i, t);
             s += "\n";
         }
         s += std::format("port = {}\n", c.port);

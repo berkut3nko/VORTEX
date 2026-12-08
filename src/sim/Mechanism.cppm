@@ -156,13 +156,41 @@ export namespace vortex::sim {
     bool RayMeetsUseBox(const Simulation& simulation, scene::Entity entity, const glm::dvec3& eye, const glm::vec3& dir,
                         uint32_t tick, float inflate);
     /// @brief A use decided at `tick`: the segments it made (lever first, then its target) go to `changes`.
+    /// [mech-5] `userTeam`: the user's team; a mechanism (or a lever's target) with an ownerTeam answers Locked to any other.
     UseResult ApplyUse(Simulation& simulation, const UseTarget& target, const glm::dvec3& eye, uint32_t tick, uint32_t leadTicks,
-                       std::vector<MechanismChange>& changes);
+                       std::vector<MechanismChange>& changes, uint8_t userTeam = 0);
+    /// @brief [mech-5] True when a player of `team` may not use `m` (its ownerTeam is set and differs).
+    bool TeamLocked(const Mechanism& m, uint8_t team);
+
+    // ---------------------------------------------------------------------------------------------
+    //  [mech-5] Crush damage (mechanisms.md "Crush damage: [mech-5] as built"): a server sweep.
+    // ---------------------------------------------------------------------------------------------
+
+    inline constexpr int16_t kCrushDamage = 40;          ///< a landing portcullis or drawbridge
+    inline constexpr int16_t kLoadCrushDamage = 30;      ///< a falling load (a cut rope's)
+    inline constexpr uint32_t kCrushWindowTicks = 6;     ///< the last ticks of a closing segment, its arrival included
+    inline constexpr float kLoadCrushSpeed = 3.0f;       ///< m/s down a load must fall at to crush
+    inline constexpr uint32_t kLoadCrushTicks = 180;     ///< a load crushes for this long after its rope was cut
+
+    struct CrushCandidate {
+        uint8_t key = 0;             ///< slot + 1
+        glm::vec3 feet{0.0f};
+    };
+    struct Crush {
+        uint8_t key = 0;
+        scene::Entity by = scene::kNoEntity;
+        bool load = false;           ///< a falling load (kLoadCrushDamage), else a mechanism (kCrushDamage)
+    };
+    /// @brief The players crushed at `tick`, each once per closing segment of a mechanism and once per falling load: a
+    /// Portcullis or Drawbridge in the last kCrushWindowTicks of a segment toward minPos whose posed solid voxels meet the
+    /// capsule's box (2 cm inside, as PushOutOfMechanisms), and the load of a rope cut within kLoadCrushTicks falling faster
+    /// than kLoadCrushSpeed whose bounds meet that box. Candidates and mechanisms in a fixed order.
+    std::vector<Crush> FindCrushes(Simulation& simulation, uint32_t tick, std::span<const CrushCandidate> players, const PlayerTuning& tuning);
     /// @brief HUD text of a target: "[E] Open", "[E] Close", "[E] Raise gate", "[E] Lower gate", "Gate - opened by a lever", "Locked".
     std::string UsePrompt(const Simulation& simulation, const UseTarget& target, uint32_t tick, bool& greyed);
 
     // ---------------------------------------------------------------------------------------------
-    //  The winch ([mech-3], docs/design/mechanisms.md "The siege kit: decisions for [mech-3]").
+    //  The winch ([mech-3], docs/design/mechanisms.md "The siege kit: [mech-3] as built").
     // ---------------------------------------------------------------------------------------------
 
     inline constexpr uint32_t kWinchMaxCrew = 3;
@@ -179,7 +207,8 @@ export namespace vortex::sim {
     std::string WinchPrompt(const Simulation& simulation, scene::Entity winch, uint32_t tick);
     /// @brief Every tick, for every player with E held: notes `holder` on the first winch (in mechanism order) whose
     /// use box, grown by kPromptHysteresis, its look ray meets within reach at `tick`. True when it noted one.
-    bool NoteWinchHolder(Simulation& simulation, uint8_t holder, const glm::dvec3& eye, const glm::vec3& dir, uint32_t tick);
+    /// [mech-5] A winch team-locked against `team` (TeamLocked) is skipped.
+    bool NoteWinchHolder(Simulation& simulation, uint8_t holder, const glm::dvec3& eye, const glm::vec3& dir, uint32_t tick, uint8_t team = 0);
     /// @brief Every tick after the players: a winch not decided in the last kMechanismBusyTicks counts its crew (the
     /// holders seen in the last kWinchReleaseTicks, at most kWinchMaxCrew); a change gives its target a segment, starting
     /// after `leadTicks`: crew 0 stops it, a crew of n moves it at the winch's open (raise) or close (lower) ticks x 2 /

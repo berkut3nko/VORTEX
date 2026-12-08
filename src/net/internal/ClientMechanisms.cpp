@@ -100,7 +100,7 @@ namespace vortex::net {
         sim::TeamId team = sim::kNoTeam;
         for (const RosterEntry& e : roster.players)
             if (e.slot == welcome.slot) team = e.team;
-        return {&simulation->Zones(), &simulation->World(), tick, static_cast<uint8_t>(1u << team), spellMove};
+        return {&simulation->Zones(), &simulation->World(), tick, static_cast<uint8_t>(1u << team), spellMove, &simulation->Climbs()};
     }
 
     void Client::Impl::PrepareStep(uint32_t tick) {

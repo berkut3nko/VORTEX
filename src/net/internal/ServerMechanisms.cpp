@@ -55,6 +55,9 @@ namespace vortex::net {
         // [mech-3] The session file's locked mechanisms spawn Locked.
         for (const uint8_t i : settings.session.lockedMechanisms)
             if (i < yard.mechanisms.size()) yard.mechanisms[i].desc.flags |= scene::MechanismDesc_Locked;
+        // [mech-5] Team locks.
+        for (const auto& [i, team] : settings.session.teamLocks)
+            if (i < yard.mechanisms.size()) yard.mechanisms[i].desc.ownerTeam = team;
         if (!hollowkeep)
             for (const sim::WorldOp& op : yard.ops) {
                 const sim::OpResult r = sim::ApplyOp(zone->simulation->World(), op);
@@ -199,7 +202,7 @@ namespace vortex::net {
             return;
         }
         std::vector<sim::MechanismChange> changes;
-        pl.useResult = sim::ApplyUse(*zone->simulation, t, eye, now, UseLead(), changes);
+        pl.useResult = sim::ApplyUse(*zone->simulation, t, eye, now, UseLead(), changes, fight.fighters[p.slot].team);
         if (pl.useResult != sim::UseResult::None) ++stats.usesRefused;
         EmitMechanismChanges(changes);
         if (pl.useResult == sim::UseResult::None) {

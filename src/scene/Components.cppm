@@ -225,6 +225,9 @@ export namespace vortex::scene {
         uint8_t pushAxis = 4;                  ///< model axis (0-5) a landing pushes players along
         uint8_t anchorCount = 0;               ///< 0 or 2
         std::array<glm::ivec3, 2> anchors{};   ///< world voxels the hinge rests in (wire 2 x 3 x int32)
+        /// [mech-5] team lock: only players of this team may use it (0 = no lock, anyone may). A player on no team is
+        /// refused by a lock too. Team locks come from the session file only; offline nothing is locked.
+        uint8_t ownerTeam = 0;
         friend bool operator==(const MechanismDesc&, const MechanismDesc&) = default;
     };
 
@@ -246,6 +249,8 @@ export namespace vortex::scene {
     enum RopeFlag : uint8_t {
         RopeFlag_Cleat = 1,   ///< E on the anchor releases it ("Rope actions")
         RopeFlag_Chain = 2,   ///< a mechanism chain: drawn between the anchor and the mechanism's pose, no physics
+        RopeFlag_Climb = 4,   ///< [mech-5] a climbable rope: a climb volume while uncut (sim::RefreshClimbVolumes); may have no load
+        RopeFlag_Tether = 8,  ///< [mech-5] the rope tool: a player (`holder`) holds one end, a body the other; no constraint
     };
 
     /// @brief A rope ([mech-2]): a load rope holds a dynamic body on one distance constraint from a world-fixed
@@ -259,11 +264,13 @@ export namespace vortex::scene {
         physics::ConstraintId constraint;      ///< load ropes, while not cut
         physics::BodyId body;                  ///< the body the constraint holds (Scene::Damage makes a new one)
         glm::dvec3 lastAttach{0.0};            ///< the attach point's world position after the last step
+        glm::dvec3 lastAnchor{0.0};            ///< [mech-5] a tether's hand point (StepTethers; a client's picture: SetTetherHand)
         bool cut = false;
         float cutFraction = 0.0f;              ///< where it was cut: 0 the anchor end .. 1 the load end
         uint32_t cutTick = 0;
         uint32_t lastDecisionTick = 0;         ///< the busy rule of a release (12 ticks)
         bool anyDecision = false;
+        uint8_t holder = 0;                    ///< [mech-5] a tether's player: session slot + 1 (offline 1); 0 for every other rope
     };
 
     /// @brief A body a player holds (docs/design/mechanisms.md "One use key: E"). Its presence is the truth.

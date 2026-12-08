@@ -43,6 +43,7 @@ namespace vortex::net {
         if (!p.player) return;
         ZoneScope scope(*this, ZoneOf(p));
         ReleaseGone(p);   // [mech-1] what it held falls where it is (HolderGone)
+        EndTether(p);     // [mech-5] its rope tool lets go now, before a new peer can take the slot
         // Its crates go with it (review of stage 6: a reconnect loop left 8 bodies per connection).
         const std::deque<uint32_t> crates = p.player->crates;
         for (const uint32_t netId : crates) DespawnNetId(netId);   // in whichever sim zone it was dropped
@@ -243,6 +244,7 @@ namespace vortex::net {
                 pl.lateJump = false;
             }
             sim::PlayerZones zones{&zone->simulation->Zones(), &zone->simulation->World(), now, static_cast<uint8_t>(1u << fight.fighters[peer->slot].team)};
+            zones.climbs = &zone->simulation->Climbs();   // [mech-5]
             // [mag-2] A Spell edge starts the caster's own move inside StepPlayer only if its capture will pass.
             if ((input.buttons & sim::PlayerButton_Spell) != 0 && (pl.state.lastButtons & sim::PlayerButton_Spell) == 0)
                 zones.spellMoveAllowed = SpellAllowed(*peer, input, now);
@@ -272,6 +274,7 @@ namespace vortex::net {
             if (!consumed && r.spell) CaptureSpell(*peer, input, pl.state, r.charge);
             if (!consumed && (r.pressed & sim::PlayerButton_Use) != 0) PlayerUse(*peer, input, &pl.state, now);
             if ((r.pressed & sim::PlayerButton_Crate) != 0) PlayerCrate(*peer, input, pl.state);
+            if ((r.pressed & sim::PlayerButton_Rope) != 0 && !(Lives() && fight.fighters[peer->slot].dead)) PlayerRopeTool(*peer, input);   // [mech-5]
         }
     }
 

@@ -130,7 +130,7 @@ export namespace vortex::net {
     inline constexpr uint8_t kObjectHeld = 2;
 
     /// @brief [mech-1] What a client needs to pose a mechanism itself: its desc, spawn and segment ring (oldest first,
-    /// 1..8). Desc 63 B, state 24 B, then 11 B per segment, after the object's bytes.
+    /// 1..8). Desc 64 B ([mech-5]: ownerTeam), state 24 B, then 11 B per segment, after the object's bytes.
     struct MechanismState {
         scene::MechanismDesc desc;
         glm::ivec3 spawnVoxel{0};
@@ -141,9 +141,9 @@ export namespace vortex::net {
         friend bool operator==(const MechanismState&, const MechanismState&) = default;
     };
 
-    /// @brief [mech-2] A rope as a client makes it (EntityKind::Rope, 34 B after the spawn's 6): its anchor voxel, the NetId of
+    /// @brief [mech-2] A rope as a client makes it (EntityKind::Rope, 35 B after the spawn's 6): its anchor voxel, the NetId of
     /// its load (a load rope) or mechanism (a chain), the attach point in that body's model voxels (1/16 voxel), its length
-    /// (raw float bits), its scene::RopeFlag, and whether and where it is cut.
+    /// (raw float bits), its scene::RopeFlag, whether and where it is cut, and [mech-5] a tether's holder.
     struct RopeState {
         glm::ivec3 anchorVoxel{0};
         uint32_t loadNetId = 0;
@@ -153,10 +153,13 @@ export namespace vortex::net {
         bool cut = false;
         uint16_t cutFraction = 0;            ///< 0 the anchor end .. 65535 the load end
         uint32_t cutTick = 0;
+        uint8_t holder = 0;                  ///< [mech-5] a tether's player: slot + 1; 0 for every other rope
         friend bool operator==(const RopeState&, const RopeState&) = default;
     };
-    /// Rope flags a decoder accepts (scene::RopeFlag).
-    inline constexpr uint8_t kRopeFlagsMask = 3;
+    /// Rope flags a decoder accepts (scene::RopeFlag: Cleat, Chain, [mech-5] Climb, Tether).
+    inline constexpr uint8_t kRopeFlagsMask = 15;
+    /// [mech-5] The longest rope a decoder accepts, metres (a climb volume's box stays far inside int range).
+    inline constexpr float kRopeMaxLength = 512.0f;
 
     /// @brief `EntitySpawn`: a template light (stage 3), or an object (stage 6; `netId` 0 = a
     /// fragment every client makes into its own rubble). Not hashed; a client keeps NetId -> entity.

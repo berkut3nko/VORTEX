@@ -2221,3 +2221,80 @@ TEST(Winch, TheEdgeMovesNothingAndALookAwayLetsGo) {
     sim::StepWinches(y.f.simulation, 100, 4, none);
     EXPECT_TRUE(none.empty());
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+//  [mech-5] Team locks and crush damage (mechanisms.md "Team locks: [mech-5] as built", "Crush damage: [mech-5] as built").
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST(Use, ATeamLockRefusesTheOtherTeamOnly) {
+    YardField f;
+    ASSERT_TRUE(f.initialized);
+    const Entity door = MakeYardDoor(f, {0, kGroundVoxels, 0});
+    ASSERT_NE(door, kNoEntity);
+    f.MechanismOf(door)->desc.ownerTeam = sim::kSiegeDefenders;
+    EXPECT_TRUE(sim::TeamLocked(*f.MechanismOf(door), sim::kSiegeAttackers));
+    EXPECT_FALSE(sim::TeamLocked(*f.MechanismOf(door), sim::kSiegeDefenders));
+    std::vector<sim::MechanismChange> changes;
+    EXPECT_EQ(sim::ApplyUse(f.simulation, {door, false, 1.0f}, kFrontEye, 100, 2, changes, sim::kSiegeAttackers), sim::UseResult::Locked);
+    EXPECT_TRUE(changes.empty());
+    EXPECT_EQ(sim::ApplyUse(f.simulation, {door, false, 1.0f}, kFrontEye, 100, 2, changes, sim::kSiegeDefenders), sim::UseResult::None);
+    EXPECT_FALSE(changes.empty());
+    // No owner: anyone, also a player on no team (offline).
+    f.MechanismOf(door)->desc.ownerTeam = 0;
+    EXPECT_FALSE(sim::TeamLocked(*f.MechanismOf(door), 0));
+    EXPECT_FALSE(sim::TeamLocked(*f.MechanismOf(door), sim::kSiegeAttackers));
+}
+
+TEST(Winch, ATeamLockOnTheWinchOrItsGateRefusesTheOtherTeamsCrew) {
+    WinchYard y;
+    ASSERT_TRUE(y.Ready());
+    y.f.MechanismOf(y.gate)->desc.ownerTeam = sim::kSiegeDefenders;   // the lock is on the gate, not the winch
+    EXPECT_FALSE(sim::NoteWinchHolder(y.f.simulation, 0, y.eye, kLookMinusZ, 100, sim::kSiegeAttackers));
+    EXPECT_TRUE(sim::NoteWinchHolder(y.f.simulation, 1, y.eye, kLookMinusZ, 100, sim::kSiegeDefenders));
+    y.f.MechanismOf(y.gate)->desc.ownerTeam = 0;
+    y.f.MechanismOf(y.winch)->desc.ownerTeam = sim::kSiegeDefenders;
+    EXPECT_FALSE(sim::NoteWinchHolder(y.f.simulation, 2, y.eye, kLookMinusZ, 101, sim::kSiegeAttackers));
+    EXPECT_FALSE(sim::NoteWinchHolder(y.f.simulation, 2, y.eye, kLookMinusZ, 101, 0)) << "no team: refused by a lock too";
+}
+
+TEST(Mechanism, ALandingGateCrushesThePlayerUnderItOncePerClose) {
+    YardField f;
+    ASSERT_TRUE(f.initialized);
+    const Entity gate = MakeYardGate(f, {-8, kGroundVoxels, 0}, 320);
+    ASSERT_NE(gate, kNoEntity);
+    const scene::MechanismDesc desc = MakeGateDesc();
+    const uint16_t d = sim::SegmentDuration(320, 0, desc);
+    sim::PushSegment(f.MechanismOf(gate)->track, {100, 320, 0, d, 0});
+    const uint32_t arrival = 100 + d;
+    const sim::PlayerTuning tuning;
+    const std::array<sim::CrushCandidate, 2> players = {sim::CrushCandidate{1, {0.0f, kGround, 0.1f}},     // under the gate
+                                                        sim::CrushCandidate{2, {0.0f, kGround, 3.0f}}};    // clear of it
+    const auto at = [&](uint32_t tick) {
+        sim::PoseMechanisms(f.simulation, tick, sim::PlayerReach(players[0].feet, tuning));
+        return sim::FindCrushes(f.simulation, tick, players, tuning);
+    };
+    EXPECT_TRUE(at(arrival - sim::kCrushWindowTicks - 1).empty()) << "too early in the close";
+    const std::vector<sim::Crush> crushed = at(arrival - 2);
+    ASSERT_EQ(crushed.size(), 1u);
+    EXPECT_EQ(crushed[0].key, 1);
+    EXPECT_EQ(crushed[0].by, gate);
+    EXPECT_FALSE(crushed[0].load);
+    EXPECT_TRUE(at(arrival - 1).empty()) << "once per closing segment";
+    EXPECT_TRUE(at(arrival).empty());
+    EXPECT_TRUE(at(arrival + 1).empty()) << "a gate at rest crushes nobody";
+    // Opened and closed again: a new segment crushes again.
+    sim::PushSegment(f.MechanismOf(gate)->track, {arrival + 10, 0, 320, d, 0});
+    sim::PushSegment(f.MechanismOf(gate)->track, {arrival + 10 + d, 320, 0, d, 0});
+    const uint32_t second = arrival + 10 + 2 * d;
+    EXPECT_EQ(at(second - 1).size(), 1u);
+    // A rising gate crushes nobody.
+    sim::PushSegment(f.MechanismOf(gate)->track, {second + 5, 0, 320, d, 0});
+    EXPECT_TRUE(at(second + 5 + d - 1).empty());
+}
+
+TEST(Mechanism, NoCandidatesNoCrushes) {
+    YardField f;
+    ASSERT_TRUE(f.initialized);
+    const sim::PlayerTuning tuning;
+    EXPECT_TRUE(sim::FindCrushes(f.simulation, 100, {}, tuning).empty());
+}

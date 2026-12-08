@@ -234,6 +234,8 @@ export namespace vortex::sim {
         int32_t chain = -1;                        ///< A chain: an index into RegionTemplate::mechanisms.
         glm::vec3 attach{0.0f};                    ///< A chain's attach point (mechanism model voxels).
         uint8_t flags = 0;                         ///< scene::RopeFlag of a load rope (Cleat); a chain gets Chain.
+        /// [mech-5] A fixed climbing rope (no load, no chain, flags with Climb): metres straight down from the anchor point.
+        float length = 0.0f;
     };
 
     /**
@@ -314,7 +316,7 @@ export namespace vortex::sim {
     /// portcullis chain (2). With `gatehouse` ([mech-3]) the gatehouse kit east of it too (AddGatehouseKit).
     RegionTemplate MechanismYardTemplate(voxel::World& world, const voxel::WorldMaterials& m, const glm::ivec3& plazaAnchor,
                                          bool gatehouse = false);
-    /// @brief [mech-3] The gatehouse kit (mechanisms.md "The siege kit: decisions for [mech-3]"): a wall with a passage
+    /// @brief [mech-3] The gatehouse kit (mechanisms.md "The siege kit: [mech-3] as built"): a wall with a passage
     /// over a ditch. Mechanisms appended in order: a drawbridge (+0) on two chains (ropes appended), its winch (+1), a
     /// one-way sally door that shuts 10 s after it opened (+2) and the button that opens it (+3).
     void AddGatehouseKit(RegionTemplate& t, voxel::World& world, const voxel::WorldMaterials& m, const glm::ivec3& plazaAnchor);

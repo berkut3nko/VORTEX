@@ -511,6 +511,7 @@ namespace vortex::net {
         const auto netIdsOf = [](Zone& z) {
             std::vector<uint32_t> ids;
             for (const auto [entity, netId] : z.simulation->Scene().Registry().view<const scene::NetId>().each()) ids.push_back(netId.value);
+            for (const auto& [netId, rope] : z.ropes) ids.push_back(netId);   // [mech-2] ropes go and come as bodies do
             std::sort(ids.begin(), ids.end());
             return ids;
         };

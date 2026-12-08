@@ -198,6 +198,15 @@ TEST(SessionFile, RoundTripsAndNamesItsErrors) {
     EXPECT_FALSE(net::ParseSession(text + "locked_mechanisms = 64\n", back, error));
     EXPECT_FALSE(net::ParseSession(text + "locked_mechanisms =\n", back, error));
     EXPECT_FALSE(net::ParseSession(text + "locked_mechanisms = 1 x\n", back, error));
+    // [mech-5] Team locks round-trip; a team outside 1 .. kTeamCount, a bad pair or an empty list is refused.
+    kit.teamLocks = {{uint8_t{0}, uint8_t{1}}, {uint8_t{3}, uint8_t{2}}};
+    ASSERT_TRUE(net::ParseSession(net::FormatSession(kit), back, error)) << error;
+    EXPECT_EQ(back.teamLocks, kit.teamLocks);
+    EXPECT_FALSE(net::ParseSession(text + "team_locks = 0:0\n", back, error));
+    EXPECT_FALSE(net::ParseSession(text + "team_locks = 0:3\n", back, error));
+    EXPECT_FALSE(net::ParseSession(text + "team_locks = 64:1\n", back, error));
+    EXPECT_FALSE(net::ParseSession(text + "team_locks = 1\n", back, error));
+    EXPECT_FALSE(net::ParseSession(text + "team_locks =\n", back, error));
 
     // [world-1] No token: the file above has none and parses; a stale token line is refused with the reason.
     EXPECT_FALSE(net::ParseSession(text + "token = 7a3f19c2e4b80d5661a2c3e4f5061728\n", back, error));

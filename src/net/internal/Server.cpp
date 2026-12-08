@@ -781,6 +781,7 @@ namespace vortex::net {
             // [mech-1] Held bodies are dragged toward their holders, then the mechanisms' motion of this physics step
             // (crushed bodies are despawned by DrainDespawns below).
             s.StepHolds();
+            s.StepTethers();        // [mech-5] the rope tool's tethers reel and pull
             s.StepRopeCuts(tick);   // [mech-2] lost anchors and loads, before the mechanisms' step
             s.StepWinches(tick);    // [mech-3] the crews of the winches
             if (!z->mechanisms.empty()) {
@@ -788,6 +789,7 @@ namespace vortex::net {
                 s.stats.mechanismCrushed += moved.crushed;
                 s.EmitMechanismChanges(moved.changes);
             }
+            s.CrushPlayers(tick);   // [mech-5] landing gates and falling loads
             lap(6);
             z->simulation->StepPhysics();
             lap(7);

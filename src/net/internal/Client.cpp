@@ -459,6 +459,7 @@ namespace vortex::net {
         else simulation.UpdateStreaming(focus);
         Poll();
         s.RelinkRopes();   // [mech-2] a rope's load copy may have come, gone or been re-made
+        s.PoseTethers();   // [mech-5] each tether's hand: the own player or the holder's remote record
         const sim::PlayerStepResult r = StepPlayer(controls);
         simulation.StepPhysics();
         simulation.UpdateLifetimes(simulation.FixedTimeStep());

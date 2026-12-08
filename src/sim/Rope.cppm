@@ -4,6 +4,7 @@ module;
 #include <glm/gtc/type_precision.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -90,6 +91,59 @@ export namespace vortex::sim {
     /// @brief True when the segment [a, b] comes within `radiusQ` of `centre` (all in 1/16 voxel); `fraction` gets the
     /// nearest point's place on the segment (0 at a .. 1 at b; a picture value).
     bool RopeSegmentMeetsSphere(const glm::i64vec3& a, const glm::i64vec3& b, const glm::i64vec3& centre, int64_t radiusQ, float* fraction = nullptr);
+
+    // ---------------------------------------------------------------------------------------------
+    //  [mech-5] Climbing ropes and the rope tool (docs/design/mechanisms.md "Climbing: [mech-5] as built",
+    //  "The rope tool: [mech-5] as built").
+    // ---------------------------------------------------------------------------------------------
+
+    inline constexpr float kClimbHalfWidth = 0.45f;   ///< metres around the rope a climber's feet may be
+    inline constexpr float kClimbReachBelow = 1.8f;   ///< metres under the rope's end the feet may still grab it
+    inline constexpr float kClimbHeadRoom = 1.75f;    ///< the highest feet stay this far under the anchor point
+
+    /// @brief A fixed climbing rope with no load (RopeFlag_Climb): `length` metres straight down from the anchor point.
+    scene::Entity CreateFixedRope(Simulation& simulation, const glm::ivec3& anchorVoxel, float length, uint8_t flags = scene::RopeFlag_Climb);
+    /// @brief The climb volume of a climbable rope: integers from its anchor voxel and its length's float bits, so every
+    /// peer makes the same box. Ends at the cut tick of a cut rope.
+    ClimbVolume ClimbVolumeOf(const voxel::World& world, const Rope& rope);
+    /// @brief Simulation::Climbs() made again from every RopeFlag_Climb rope, sorted by box (the same on every peer
+    /// whatever the entity ids). Call after ropes are made, cut or removed.
+    void RefreshClimbVolumes(Simulation& simulation);
+
+    inline constexpr float kTetherReach = 10.0f;        ///< metres: the rope tool reaches a body this far from the eye
+    inline constexpr float kTetherTieReach = 4.0f;      ///< metres: a held tether is tied to terrain this near the eye
+    inline constexpr float kTetherMinLength = 1.5f;     ///< reeling stops here
+    inline constexpr float kTetherReelSpeed = 3.0f;     ///< m/s the tether shortens while the rope button is held
+    inline constexpr float kTetherPullSpeed = 6.0f;     ///< m/s: the most a taut tether pulls its body toward the holder
+    inline constexpr float kTetherPullGain = 8.0f;      ///< 1/s: the pull per metre the body is past the length
+    inline constexpr float kTetherBreakLength = 16.0f;  ///< a tether whose ends are further apart lets go
+
+    /// @brief What a rope button edge did (UseRopeTool).
+    enum class RopeToolResult : uint8_t { None = 0, Attached = 1, Tied = 2, LetGo = 3, NoTarget = 4 };
+    /// @brief The rope entities a rope button edge made or ended (kNoEntity when none).
+    struct RopeToolChange {
+        scene::Entity ended = scene::kNoEntity;   ///< the holder's tether, destroyed (let go, or tied)
+        scene::Entity made = scene::kNoEntity;    ///< a new tether, or the load rope a tie made
+    };
+    /// @brief The tether `holder` holds, or kNoEntity.
+    scene::Entity TetherOf(const Simulation& simulation, uint8_t holder);
+    /// @brief The body a rope tool aims at from `eye` along `dir`: the first dynamic body (Dynamic or Rubble layers) in front
+    /// of the terrain within kTetherReach that is no mechanism, is not held and has no rope; `attach` gets the hit point in
+    /// its model voxels. kNoEntity when none.
+    scene::Entity FindTetherTarget(const Simulation& simulation, const glm::dvec3& eye, const glm::vec3& dir, glm::vec3& attach);
+    /// @brief A rope button edge of `holder` (slot + 1; offline 1). Without a tether: attach one to the body it aims at
+    /// (FindTetherTarget). With one: tie it to the terrain voxel it aims at within kTetherTieReach (the tether becomes a
+    /// load rope from that voxel, as long as the ends are apart now, at most kTetherBreakLength), else let go.
+    RopeToolResult UseRopeTool(Simulation& simulation, uint8_t holder, const glm::dvec3& hand, const glm::dvec3& eye, const glm::vec3& dir,
+                               RopeToolChange& change);
+    /// @brief Every tick before physics (authority): each tether's hand point is `handOf(holder, hand, reeling)` (false: the
+    /// holder is gone); a reeling tether shortens by kTetherReelSpeed; a taut one sets its body's velocity toward the hand
+    /// (the radial part, capped). A tether whose holder or body is gone, or whose ends are over kTetherBreakLength apart,
+    /// is destroyed and listed in `gone`.
+    void StepTethers(Simulation& simulation, float dt, const std::function<bool(uint8_t, glm::dvec3&, bool&)>& handOf,
+                     std::vector<scene::Entity>* gone = nullptr);
+    /// @brief A client's picture of a tether: the hand point it is drawn from (no physics).
+    void SetTetherHand(Simulation& simulation, scene::Entity rope, const glm::dvec3& hand);
 
     /// @brief Makes a template's ropes in order (RegionTemplate::ropes): each load as a dynamic voxel object hanging under its
     /// anchor, each chain on `mechanisms[chain]` (CreateTemplateMechanisms' result). kNoEntity for a rope that could not be

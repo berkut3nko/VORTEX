@@ -398,3 +398,169 @@ TEST(Rope, BothDrawbridgeChainsCutDropIt) {
     EXPECT_EQ(sim::PositionAt(m, 136 + sim::kChainDropTicks), 0);
     EXPECT_EQ(sim::MechanismLayer(m, 150), physics::Layer::Rubble) << "a falling bridge is a ghost";
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+//  [mech-5] Climbing ropes and the rope tool (mechanisms.md "Climbing: [mech-5] as built", "The rope tool: [mech-5] as
+//  built").
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST(Rope, AFixedRopeGivesAClimbVolumeThatItsCutEnds) {
+    RopeYard y;
+    ASSERT_TRUE(y.initialized);
+    const Entity rope = sim::CreateFixedRope(y.simulation, {0, 140, 0}, 3.0f);
+    ASSERT_NE(rope, kNoEntity);
+    EXPECT_EQ(sim::CreateFixedRope(y.simulation, {0, 140, 0}, 0.0f), kNoEntity) << "no length: no rope";
+    EXPECT_TRUE(y.RopeOf(rope).flags & scene::RopeFlag_Climb);
+    ASSERT_EQ(y.simulation.Climbs().size(), 1u);
+    const sim::ClimbVolume v = y.simulation.Climbs()[0];
+    // q is 1/16 voxel (160 a metre here); the anchor point is the anchor voxel's bottom face centre, y = 14.0 m.
+    EXPECT_EQ(v.minQ, glm::ivec3(8 - 72, 2240 - 480 - 288, 8 - 72));
+    EXPECT_EQ(v.maxQ, glm::ivec3(8 + 72, 2240 - 280, 8 + 72));
+    EXPECT_EQ(v.endTick, 0xFFFFFFFFu);
+    glm::dvec3 a, b;
+    ASSERT_TRUE(sim::RopeEnds(y.simulation, rope, a, b));
+    EXPECT_NEAR(a.y - b.y, 3.0, 1e-6) << "it hangs straight down";
+    y.Step(30);
+    EXPECT_FALSE(y.RopeOf(rope).cut) << "a fixed rope has no load to lose";
+    sim::CutRope(y.simulation, rope, 0.5f, sim::RopeCutCause::Ray, y.simulation.Tick(), &y.cuts);
+    ASSERT_EQ(y.simulation.Climbs().size(), 1u);
+    EXPECT_EQ(y.simulation.Climbs()[0].endTick, y.RopeOf(rope).cutTick + 1) << "a cut rope's volume ends after its cut tick";
+    // A template's climbing rope.
+    sim::RegionTemplate t;
+    sim::TemplateRope climb;
+    climb.anchorVoxel = {10, 140, 0};
+    climb.flags = scene::RopeFlag_Climb;
+    climb.length = 2.5f;
+    t.ropes.push_back(climb);
+    const std::vector<Entity> made = sim::CreateTemplateRopes(y.simulation, t, {});
+    ASSERT_EQ(made.size(), 1u);
+    ASSERT_NE(made[0], kNoEntity);
+    EXPECT_EQ(y.simulation.Climbs().size(), 2u);
+}
+
+namespace {
+    /// A crate standing on the ground with its centre at (x, 10.4, 0).
+    Entity GroundCrate(RopeYard& y, float x) {
+        const auto model = sim::CrateModel(y.simulation.WorldMaterialIds(), sim::PlaygroundScale(kRopeVoxel));
+        return y.Scene().CreateVoxelObject({.model = model, .position = glm::vec3(x - 0.4f, 10.0f, -0.4f)});
+    }
+    glm::dvec3 CrateCentre(RopeYard& y, Entity crate) { return y.Position(crate) + glm::dvec3(0.4); }
+    glm::vec3 Toward(const glm::dvec3& from, const glm::dvec3& to) { return glm::vec3(glm::normalize(to - from)); }
+}
+
+TEST(Rope, TheRopeToolTethersReelsInAndTiesABody) {
+    RopeYard y;
+    ASSERT_TRUE(y.initialized);
+    const Entity crate = GroundCrate(y, 4.0f);
+    ASSERT_NE(crate, kNoEntity);
+    y.Step(30);
+    const glm::dvec3 eye(0.0, 11.6, 0.0), hand(0.0, 11.25, 0.0);
+    sim::RopeToolChange change;
+    ASSERT_EQ(sim::UseRopeTool(y.simulation, 1, hand, eye, Toward(eye, CrateCentre(y, crate)), change), sim::RopeToolResult::Attached);
+    ASSERT_NE(change.made, kNoEntity);
+    EXPECT_EQ(change.ended, kNoEntity);
+    EXPECT_EQ(sim::TetherOf(y.simulation, 1), change.made);
+    EXPECT_EQ(sim::TetherOf(y.simulation, 2), kNoEntity);
+    {
+        const scene::Rope& tether = y.RopeOf(change.made);
+        EXPECT_EQ(tether.flags, scene::RopeFlag_Tether);
+        EXPECT_EQ(tether.holder, 1);
+        EXPECT_EQ(tether.load, crate);
+    }
+    EXPECT_TRUE(y.simulation.Climbs().empty()) << "a tether is no climbing rope";
+    const double before = glm::length(CrateCentre(y, crate) - hand);
+    // Held with the button down: it reels in and the taut rope drags the crate toward the hand.
+    std::vector<Entity> gone;
+    const auto held = [&hand](uint8_t holder, glm::dvec3& h, bool& reeling) {
+        h = hand;
+        reeling = true;
+        return holder == 1;
+    };
+    for (int i = 0; i < 90; ++i) {
+        sim::StepTethers(y.simulation, y.simulation.FixedTimeStep(), held, &gone);
+        y.Step(1);
+    }
+    EXPECT_TRUE(gone.empty());
+    EXPECT_FLOAT_EQ(y.RopeOf(change.made).length, sim::kTetherMinLength) << "reeling stops at the shortest tether";
+    EXPECT_LT(glm::length(CrateCentre(y, crate) - hand), before - 1.0) << "the crate was dragged in";
+    glm::dvec3 a, b;
+    ASSERT_TRUE(sim::RopeEnds(y.simulation, change.made, a, b));
+    EXPECT_EQ(a, hand) << "a tether is drawn from the hand";
+    // A second edge, aimed at the ground under the eye: tied there, a load rope from that voxel.
+    const Entity tetherRope = change.made;
+    ASSERT_EQ(sim::UseRopeTool(y.simulation, 1, hand, eye, glm::vec3(0.0f, -1.0f, 0.0f), change), sim::RopeToolResult::Tied);
+    EXPECT_EQ(change.ended, tetherRope);
+    EXPECT_FALSE(y.Scene().IsValid(tetherRope));
+    ASSERT_NE(change.made, kNoEntity);
+    const scene::Rope& tied = y.RopeOf(change.made);
+    EXPECT_EQ(tied.load, crate);
+    EXPECT_EQ(tied.holder, 0);
+    EXPECT_EQ(tied.flags & scene::RopeFlag_Tether, 0);
+    EXPECT_EQ(sim::TetherOf(y.simulation, 1), kNoEntity);
+    // One rope a body: the tied crate takes no tether.
+    EXPECT_EQ(sim::UseRopeTool(y.simulation, 1, hand, eye, Toward(eye, CrateCentre(y, crate)), change), sim::RopeToolResult::NoTarget);
+    EXPECT_EQ(change.made, kNoEntity);
+}
+
+TEST(Rope, ATetherLetsGoIntoTheSkyAndBreaksWhenTooFarOrItsHolderIsGone) {
+    RopeYard y;
+    ASSERT_TRUE(y.initialized);
+    const Entity crate = GroundCrate(y, 4.0f);
+    y.Step(30);
+    const glm::dvec3 eye(0.0, 11.6, 0.0), hand(0.0, 11.25, 0.0);
+    const glm::vec3 toCrate = Toward(eye, CrateCentre(y, crate));
+    sim::RopeToolChange change;
+    // Nothing in the look: no target, nothing made.
+    EXPECT_EQ(sim::UseRopeTool(y.simulation, 1, hand, eye, glm::vec3(-1.0f, 0.0f, 0.0f), change), sim::RopeToolResult::NoTarget);
+    EXPECT_EQ(sim::UseRopeTool(y.simulation, 0, hand, eye, toCrate, change), sim::RopeToolResult::NoTarget) << "holder 0 is nobody";
+    // Attached, then an edge aimed at the sky (away from the beam overhead) lets go.
+    ASSERT_EQ(sim::UseRopeTool(y.simulation, 1, hand, eye, toCrate, change), sim::RopeToolResult::Attached);
+    const Entity first = change.made;
+    EXPECT_EQ(sim::UseRopeTool(y.simulation, 1, hand, eye, glm::normalize(glm::vec3(-1.0f, 0.5f, 0.0f)), change), sim::RopeToolResult::LetGo);
+    EXPECT_EQ(change.ended, first);
+    EXPECT_EQ(change.made, kNoEntity);
+    EXPECT_FALSE(y.Scene().IsValid(first));
+    // Over kTetherBreakLength apart: it lets go by itself.
+    ASSERT_EQ(sim::UseRopeTool(y.simulation, 1, hand, eye, toCrate, change), sim::RopeToolResult::Attached);
+    std::vector<Entity> gone;
+    sim::StepTethers(
+        y.simulation, y.simulation.FixedTimeStep(),
+        [](uint8_t, glm::dvec3& h, bool& reeling) {
+            h = glm::dvec3(-30.0, 11.25, 0.0);
+            reeling = false;
+            return true;
+        },
+        &gone);
+    ASSERT_EQ(gone.size(), 1u);
+    EXPECT_EQ(gone[0], change.made);
+    // The holder gone: it lets go too.
+    ASSERT_EQ(sim::UseRopeTool(y.simulation, 1, hand, eye, toCrate, change), sim::RopeToolResult::Attached);
+    gone.clear();
+    sim::StepTethers(y.simulation, y.simulation.FixedTimeStep(), [](uint8_t, glm::dvec3&, bool&) { return false; }, &gone);
+    ASSERT_EQ(gone.size(), 1u);
+    EXPECT_EQ(sim::TetherOf(y.simulation, 1), kNoEntity);
+}
+
+TEST(Rope, ATautTetherPullsTheSameTwice) {
+    std::vector<glm::dvec3> runs[2];
+    for (auto& run : runs) {
+        RopeYard y;
+        ASSERT_TRUE(y.initialized);
+        const Entity crate = GroundCrate(y, 5.0f);
+        y.Step(30);
+        const glm::dvec3 eye(0.0, 11.6, 0.0), hand(0.0, 11.25, 0.0);
+        sim::RopeToolChange change;
+        ASSERT_EQ(sim::UseRopeTool(y.simulation, 1, hand, eye, Toward(eye, CrateCentre(y, crate)), change), sim::RopeToolResult::Attached);
+        for (int i = 0; i < 60; ++i) {
+            sim::StepTethers(y.simulation, y.simulation.FixedTimeStep(), [&hand, i](uint8_t, glm::dvec3& h, bool& reeling) {
+                h = hand;
+                reeling = i < 40;
+                return true;
+            });
+            y.Step(1);
+            run.push_back(y.Position(crate));
+        }
+    }
+    ASSERT_EQ(runs[0].size(), runs[1].size());
+    for (size_t i = 0; i < runs[0].size(); ++i) EXPECT_EQ(runs[0][i], runs[1][i]) << i;
+}
