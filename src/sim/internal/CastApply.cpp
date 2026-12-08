@@ -125,7 +125,7 @@ namespace vortex::sim::castplan {
                 Schedule(ctx, std::move(a));
             }
         }
-        if (slag) ctx.hotUntil = std::max(ctx.hotUntil, arrival + def.setDelayTicks + 1u);
+        if (slag) ctx.hotUntil = std::max(ctx.hotUntil, arrival + std::max<uint32_t>(slagFor, def.setDelayTicks) + 1u);
         if (splash) {
             ScheduledAction a = scheduled(ScheduledKind::Splash, arrival);
             a.op.sphere = voxel::SphereQ{out.hitQ, def.splashRadiusQ};

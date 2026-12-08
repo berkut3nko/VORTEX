@@ -80,6 +80,38 @@ export namespace vortex::sim {
         uint16_t halfHeightQ = 0;       ///< DiscCylinder: the cylinder's half height (PlumeBox: voxels down)
     };
 
+    /// @brief Molten Pour's pour (magic.md "Molten Pour's pour (decided 2026-12-08)"): the pour grid's numbers
+    /// (sim::PourParams), the hollow's fill rate and the timing of the bands and the Set. Integers only.
+    struct PourDef {
+        uint16_t reach = 0;            ///< voxels: the grid's half width
+        uint16_t climb = 0;            ///< voxels a neighbour's ground may be higher
+        uint16_t volume = 0;           ///< voxels poured on open ground
+        uint8_t steps = 0;
+        uint8_t emitSteps = 0;
+        uint8_t substeps = 0;          ///< send passes a grid step
+        uint8_t stepTicks = 0;         ///< ticks a step
+        uint8_t film = 0;              ///< q
+        uint8_t yieldHot = 0;          ///< q
+        uint8_t yieldSpan = 0;         ///< q
+        uint8_t viscosity = 0;         ///< q (sim::PourParams::viscosity)
+        uint8_t cool = 0;              ///< heat a step (a column of one voxel)
+        uint16_t heatPour = 0;
+        uint16_t heatCrust = 0;
+        uint8_t crustTicks = 0;        ///< a frozen column sets at least this long after its cell arrived
+        uint8_t coreSetTicks = 0;      ///< a column still molten at the run's end sets this long after it
+        uint16_t hollowRate = 0;       ///< voxels a step a hollow fills by
+        uint8_t hollowRows = 0;        ///< a hollow: the rim is at least this many rows over the landing row
+        uint8_t waves = 0;             ///< MapMask(Slag) bands by arrival
+        uint8_t setGroups = 0;         ///< MapMask(Set) groups by set tick
+        // The stream (magic.md "The stream"): a pulse every streamPeriodTicks while RMB holds Molten Pour.
+        uint8_t streamPeriodTicks = 0;
+        uint16_t streamVolume = 0;     ///< voxels a pulse pours
+        uint16_t streamMana = 0;       ///< 1/60 mana a pulse costs
+        uint32_t streamSpeedFine = 0;  ///< the pulse's launch along the aim, 1/4096 voxel per tick
+        uint16_t streamDropQ = 0;      ///< the hands under the eye
+        uint16_t streamOutQ = 0;       ///< the hands out along the aim
+    };
+
     /// @brief Every number of one spell at the session's voxel size (0 where it has no use).
     struct SpellDef {
         bool built = false;
@@ -110,6 +142,7 @@ export namespace vortex::sim {
         uint16_t fillCap = 0;              ///< voxels a Flow fill (slag, the rune's ice) takes at most, lowest key first
         bool levelFill = false;            ///< Molten Pour: a hole fills level with the ground round it (magic.md "Metal builds")
         uint8_t setDelayTicks = 0;         ///< Molten Pour: the slag sets into knit this long after it lands
+        PourDef pour;                      ///< Molten Pour: the pour grid and its timing
         uint16_t splashRadiusQ = 0;        ///< Molten Pour: enemies within this of the landing take splashDamage
         uint16_t splashDamage = 0;
         // Rising Spire (magic.md spell 2; ledgeSpacing 0 now) and Permafrost Climb (spell 7, ledges up a faced wall): ledges
@@ -292,4 +325,10 @@ export namespace vortex::sim {
     std::array<uint16_t, 256> BoreCostTable();
     /// @brief A hash of every field of the table.
     uint64_t SpellTableHash(const SpellTable& table);
+    /// @brief Ticks after a Molten Pour's landing by which every cell it pours has arrived and set (magic.md "Molten
+    /// Pour's pour"): the later of the pour grid's run plus its core's set and the largest hollow plus its set.
+    uint32_t PourSettleTicks(const SpellDef& def);
+    /// @brief A stream pulse of Molten Pour (magic.md "The stream"): `def` with the pulse's volume (and fill cap), 2 bands
+    /// and 2 Set groups, no splash, and the pulse's mana cost.
+    SpellDef StreamedSpell(const SpellDef& def);
 }

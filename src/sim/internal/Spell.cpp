@@ -109,6 +109,14 @@ namespace vortex::sim {
                                      uint32_t{s.heatRadiusQ}, uint32_t{s.scorchDamage}, uint32_t{s.burnTicks}, uint32_t{s.levelFill ? 1u : 0u},
                                      uint32_t{s.postRadius}, uint32_t{s.postWall}, uint32_t{s.wallStairs ? 1u : 0u}})
                 h = voxel::HashMix64(h, v);
+            const PourDef& p = s.pour;
+            for (const uint32_t v : {uint32_t{p.reach}, uint32_t{p.climb}, uint32_t{p.volume}, uint32_t{p.steps}, uint32_t{p.emitSteps}, uint32_t{p.substeps},
+                                     uint32_t{p.stepTicks}, uint32_t{p.film}, uint32_t{p.yieldHot}, uint32_t{p.yieldSpan}, uint32_t{p.viscosity}, uint32_t{p.cool},
+                                     uint32_t{p.heatPour}, uint32_t{p.heatCrust}, uint32_t{p.crustTicks}, uint32_t{p.coreSetTicks},
+                                     uint32_t{p.hollowRate}, uint32_t{p.hollowRows}, uint32_t{p.waves}, uint32_t{p.setGroups},
+                                     uint32_t{p.streamPeriodTicks}, uint32_t{p.streamVolume}, uint32_t{p.streamMana}, p.streamSpeedFine,
+                                     uint32_t{p.streamDropQ}, uint32_t{p.streamOutQ}})
+                h = voxel::HashMix64(h, v);
             h = MixZone(h, s.zone3);
             return h;
         }
@@ -191,6 +199,37 @@ namespace vortex::sim {
             // The cap is a volume: 3000 voxels at 0.125 m (5.9 m^3: a crater of four blasts).
             s.fillCap = U16(static_cast<int32_t>(std::min<long>(60000, std::lround(3000.0 * (0.125 / vs) * (0.125 / vs) * (0.125 / vs)))));
             s.levelFill = true;
+            // The pour (magic.md "Molten Pour's pour (decided 2026-12-08)"): a hollow fills from the bottom up; open
+            // ground and slopes run the pour grid, 6 m round the landing, 960 voxels (scaled as a volume) over 3.2 s.
+            const double cube = (0.125 / vs) * (0.125 / vs) * (0.125 / vs);
+            s.pour.reach = U16(V(6.0));
+            s.pour.climb = U16(V(1.0));
+            s.pour.volume = U16(static_cast<int32_t>(std::min<long>(60000, std::lround(960.0 * cube))));
+            s.pour.steps = 96;
+            s.pour.emitSteps = 24;
+            s.pour.substeps = 4;
+            s.pour.stepTicks = 2;
+            s.pour.film = 8;
+            s.pour.yieldHot = 1;
+            s.pour.yieldSpan = 7;
+            s.pour.viscosity = 2;
+            s.pour.cool = 24;
+            s.pour.heatPour = 1024;
+            s.pour.heatCrust = 384;
+            s.pour.crustTicks = 30;
+            s.pour.coreSetTicks = 60;
+            s.pour.hollowRate = U16(static_cast<int32_t>(std::max<long>(1, std::min<long>(60000, std::lround(40.0 * cube)))));
+            s.pour.hollowRows = 2;
+            s.pour.waves = 4;
+            s.pour.setGroups = 4;
+            // The stream (magic.md "The stream"): 48 voxels from the hands 5 times a second at 7 m/s, 5 mana a pulse.
+            s.pour.streamPeriodTicks = 12;
+            s.pour.streamVolume = U16(static_cast<int32_t>(std::max<long>(1, std::min<long>(60000, std::lround(48.0 * cube)))));
+            s.pour.streamMana = Mana(8.0);
+            s.pour.streamSpeedFine = static_cast<uint32_t>(std::lround(7.0 / vs / 60.0 * 4096.0));
+            s.pour.streamDropQ = Q(0.45);
+            s.pour.streamOutQ = Q(0.4);
+            s.heatLifetimeTicks = 240;   // Heat on what the metal touches, Cool after 4 s (kHeatTicks)
             s.fillMap = voxel::Map_Slag;
             s.setDelayTicks = 60;
             s.lifetimeTicks = 1500;
@@ -655,7 +694,7 @@ namespace vortex::sim {
                             &s.drawZoneRadiusQ, &s.burstDiscRadius, &s.burstHalfWidth, &s.burstPlane, &s.fillCap, &s.burstPops, &s.burstVisitCap,
                             &s.plumeRunPops, &s.plumeLateral, &s.plumeVisitCap, &s.flowRunPops, &s.flowLateral, &s.frontCount, &s.flowVisitCap,
                             &s.shatterVisitCap, &s.riseMax, &s.pierceMaxSlices, &s.pierceRadiusQ, &s.piercePower, &s.blowPower,
-                            &s.burstHalfThickness, &s.fallMax})
+                            &s.burstHalfThickness, &s.fallMax, &s.pour.volume})
             up16(*v);
         for (uint8_t* v : {&s.plumeSeedRadius, &s.flowSeedRadius}) up8(*v);
         // A bore grows wider and longer: its budget pays the cross-section (permille squared) times the length.
@@ -683,5 +722,24 @@ namespace vortex::sim {
         h = voxel::HashMix64(h, table.fireballBelowPermille);
         for (const uint16_t cost : table.boreCost) h = voxel::HashMix64(h, cost);
         return h;
+    }
+
+    uint32_t PourSettleTicks(const SpellDef& def) {
+        const PourDef& p = def.pour;
+        const uint32_t grid = uint32_t{p.steps} * p.stepTicks + std::max<uint32_t>(p.coreSetTicks, p.crustTicks);
+        const uint32_t hollowSteps = p.hollowRate == 0 ? 0u : (uint32_t{def.fillCap} + p.hollowRate - 1u) / p.hollowRate;
+        const uint32_t hollow = hollowSteps * p.stepTicks + def.setDelayTicks;
+        return std::max({grid, hollow, uint32_t{def.setDelayTicks}});
+    }
+
+    SpellDef StreamedSpell(const SpellDef& def) {
+        SpellDef s = def;
+        s.pour.volume = def.pour.streamVolume;
+        s.fillCap = std::min(def.fillCap, def.pour.streamVolume);
+        s.pour.waves = 2;
+        s.pour.setGroups = 2;
+        s.splashDamage = 0;
+        s.manaCost = def.pour.streamMana;
+        return s;
     }
 }

@@ -222,6 +222,7 @@ namespace vortex::net {
                 const uint8_t levels = static_cast<uint8_t>(input.buttons & sim::kPlayerButtonMask);
                 const uint8_t edges = static_cast<uint8_t>(levels & ~pl.state.lastButtons);
                 if ((edges & (sim::PlayerButton_Cast | sim::PlayerButton_Spell)) != 0) RefuseDeadCast(*peer, now);
+                sim::StreamPulseDue(zone->castContext, spellTable, static_cast<uint8_t>(peer->slot + 1), false, input.spell, now);   // the stream ends
                 pl.state.lastButtons = levels;
                 pl.lateJump = false;
                 pl.Store(now);
@@ -272,6 +273,11 @@ namespace vortex::net {
             if (!consumed && r.cast) CaptureCast(*peer, input, pl.state, false);
             else if (!consumed && (r.pressed & sim::PlayerButton_Cast) != 0) RejectCast(*peer, now);
             if (!consumed && r.spell) CaptureSpell(*peer, input, pl.state, r.charge);
+            // magic.md "The stream": the Charge level held on a spell with a stream pours a pulse every streamPeriodTicks.
+            // The last real input holds Charge: a new life's or a join's repeated levels are "every button" (no edge there).
+            const bool streamHeld = pl.anyInput && !consumed && !r.spell && (pl.last.buttons & sim::PlayerButton_Charge) != 0;
+            if (sim::StreamPulseDue(zone->castContext, spellTable, static_cast<uint8_t>(peer->slot + 1), streamHeld, input.spell, now))
+                CaptureStream(*peer, input, pl.state);
             if (!consumed && (r.pressed & sim::PlayerButton_Use) != 0) PlayerUse(*peer, input, &pl.state, now);
             if ((r.pressed & sim::PlayerButton_Crate) != 0) PlayerCrate(*peer, input, pl.state);
             if ((r.pressed & sim::PlayerButton_Rope) != 0 && !(Lives() && fight.fighters[peer->slot].dead)) PlayerRopeTool(*peer, input);   // [mech-5]

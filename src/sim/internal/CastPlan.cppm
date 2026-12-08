@@ -484,6 +484,7 @@ namespace vortex::sim::castplan {
         std::vector<SweepStep> sweepSteps;
         bool splash = false;
         bool slag = false;
+        uint32_t slagFor = 0;           ///< Molten Pour: ticks after the arrival by which all its slag has set (the hazard window)
         int32_t arcFlight = -1;          ///< a Flow spell: its arc's ticks (the flight), else -1
         uint32_t shapeLengthQ = 0;       ///< a Rise's stairs or bridge: the mana counts its length
         bool shatter = false;

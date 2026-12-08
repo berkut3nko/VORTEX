@@ -589,7 +589,7 @@ TEST(Magic, MetalSpellsReplicateWithEqualHashes) {
     uint32_t tick = caster.client->PredictTick() + 5;
     plan.casts[tick] = {sim::kMoltenPour, glm::vec3(3.0f, -1.6f, 0.0f)};
     plan.casts[tick + 40] = {sim::kRisingSpire, glm::vec3(-3.0f, -1.6f, 2.0f)};
-    plan.casts[tick + 80] = {sim::kRebarLance, glm::vec3(0.0f, -1.6f, -2.0f)};
+    plan.casts[tick + 80] = {sim::kRebarLance, glm::vec3(-3.0f, -1.6f, -2.0f)};   // off the pour: a lance bores no conjured metal
     y.Passes(300);
     EXPECT_EQ(y.server.Stats().spellCasts, 3u);
     EXPECT_EQ(y.server.Stats().spellsRefused, 0u);
@@ -828,4 +828,37 @@ TEST(Magic, MagicZoneIdsStayUniqueWhenANewSimZoneStarts) {
     ASSERT_EQ(ids.size(), 2u);
     EXPECT_NE(ids[0], ids[1]);
     EXPECT_GT(ids[1], ids[0]);
+}
+
+// Molten Pour's stream (magic.md "The stream"): a client holds the Charge level with Molten Pour's spell byte for 60
+// ticks and sends no Spell edge; the server pours a pulse on the hold's first tick and every streamPeriodTicks after it
+// (5 pulses), charges each its mana, and stops at the release. Another client sees every pulse, and the terrain agrees.
+TEST(Magic, AHeldStreamPoursPulsesOnTheServerAndReplicates) {
+    SpellYard y;
+    ASSERT_TRUE(y.started);
+    uint32_t start = 0;
+    constexpr uint32_t kHold = 60;
+    const auto controls = [&](SpellYard::Bot& bot) {
+        const uint32_t tick = bot.client->PredictTick();
+        sim::PlayerInput in = LookAt(*bot.client, bot.client->Player().position + glm::vec3(3.0f, -0.5f, 0.0f));
+        if (start != 0 && tick >= start && tick < start + kHold) {
+            in.buttons = sim::PlayerButton_Charge;
+            in.spell = sim::kMoltenPour;
+        }
+        return in;
+    };
+    SpellYard::Bot& caster = y.AddBot(controls);
+    SpellYard::Bot& other = y.AddBot();
+    ASSERT_TRUE(y.Join());
+    y.Passes(30);
+    const uint8_t slot = caster.client->Slot();
+    start = caster.client->PredictTick() + 5;
+    y.Passes(240);
+    const uint32_t period = sim::BuildSpellTable(voxel::kDefaultVoxelSize).spells[sim::kMoltenPour].pour.streamPeriodTicks;
+    ASSERT_GT(period, 0u);
+    EXPECT_EQ(y.server.Stats().spellCasts, (kHold + period - 1) / period);
+    EXPECT_EQ(y.server.Stats().spellsRefused, 0u);
+    EXPECT_FALSE(y.server.Caster(slot).streaming) << "the release ended the stream";
+    EXPECT_EQ(other.client->Stats().castFx, y.server.Stats().spellCasts);
+    EXPECT_TRUE(y.HashesEqual());
 }

@@ -106,12 +106,38 @@ namespace vortex::sim {
         caster.manaTick = tick;
     }
 
+    bool StreamPulseDue(CastContext& ctx, const SpellTable& table, uint8_t player, bool held, SpellId spell, uint32_t tick) {
+        const bool streams = held && spell < kSpellCount && table.spells[spell].built && table.spells[spell].pour.streamPeriodTicks > 0;
+        const auto it = ctx.casters.find(player);
+        if (!streams) {
+            if (it != ctx.casters.end()) it->second.streaming = it->second.dry = false;
+            return false;
+        }
+        CasterState& c = it != ctx.casters.end() ? it->second : ctx.casters[player];
+        if (!c.streaming) {
+            c.streaming = true;
+            c.streamStart = tick;
+            c.dry = false;
+        }
+        if (c.dry || tick < c.streamStart || (tick - c.streamStart) % table.spells[spell].pour.streamPeriodTicks != 0) return false;
+        if (ManaAt(table, c, tick) < table.spells[spell].pour.streamMana) {
+            c.dry = true;
+            return false;
+        }
+        return true;
+    }
+
     uint32_t DrawnLengthQ(const SpellTable& table, SpellId spell, const SpellGesture& gesture) {
         if (spell >= kSpellCount || !table.spells[spell].drawsLine || gesture.kind != GestureKind::Line || gesture.pointsQ.size() < 2) return 0;
         const SpellDef& def = table.spells[spell];
         uint32_t length = 0;
         ClampPolyline(gesture.pointsQ, def.drawMinQ, def.drawMaxQ, length);
         return length;
+    }
+
+    namespace {
+        /// A stream's pulse is cast as StreamedSpell (magic.md "The stream").
+        SpellDef StreamOf(const SpellDef& def, bool stream) { return stream ? StreamedSpell(def) : def; }
     }
 
     namespace {
@@ -256,6 +282,7 @@ namespace vortex::sim {
             return std::move(out);
         };
         if (request.spell >= 16 || !table.spells[request.spell].built) return finish(SpellRefusal::NotBuilt);
+        if (request.stream && table.spells[request.spell].pour.streamPeriodTicks == 0) return finish(SpellRefusal::NotBuilt);
 
         out.fireball = CastsFireball(table, request.spell, request.chargePermille);
         CastPlanner planner(simulation, table, request, ctx, targets, out, tRun);
@@ -274,7 +301,7 @@ namespace vortex::sim {
         CastPlanner::CastPlanner(Simulation& simulation, const SpellTable& table, const SpellCast& request, CastContext& ctx,
                                  std::span<const SpellTarget> targets, CastSpellResult& out, uint32_t tRun)
             : simulation(simulation), table(table), ctx(ctx), targets(targets), out(out), cast(request), gesture(request.gesture),
-              world(simulation.World()), materials(simulation.Materials()), def(ChargedSpell(CastDef(table, request.spell, request.chargePermille), request.chargePermille)),
+              world(simulation.World()), materials(simulation.Materials()), def(StreamOf(ChargedSpell(CastDef(table, request.spell, request.chargePermille), request.chargePermille), request.stream)),
               vs(static_cast<double>(world.VoxelSize())), q(QPerMetre(world)), range(ctx.tuning.castRange),
               eyeToFeet(0.0, static_cast<double>(ctx.tuning.eyeHeight), 0.0), tRun(tRun), tZ(ZoneStartTick(table, tRun)),
               heatMap(voxel::WorldTurningTable().maps[voxel::Map_Heat]),
@@ -641,11 +668,15 @@ namespace vortex::sim {
         SpellRefusal CastPlanner::ChargeMana() {
             if (cast.player == 0) return SpellRefusal::None;
             const uint32_t metre = std::max<uint32_t>(table.metreQ, 1);
-            const uint32_t cost = shapeLengthQ > 0 ? table.drawBaseMana + static_cast<uint32_t>(uint64_t{table.drawManaPerMetre} * shapeLengthQ / metre)
+            const uint32_t cost = cast.stream ? uint32_t{def.manaCost}
+                                : shapeLengthQ > 0 ? table.drawBaseMana + static_cast<uint32_t>(uint64_t{table.drawManaPerMetre} * shapeLengthQ / metre)
                                                    : SpellManaCost(table, cast.spell, drawn ? gesture : SpellGesture{}, cast.chargePermille);
             CasterState& caster = ctx.casters[cast.player];
             const uint16_t have = ManaAt(table, caster, tRun);
-            if (have < cost) return SpellRefusal::NoMana;
+            if (have < cost) {
+                if (cast.stream) caster.dry = true;   // the stream runs dry until the hold ends
+                return SpellRefusal::NoMana;
+            }
             caster.mana = static_cast<uint16_t>(have - cost);
             caster.manaTick = tRun;
             out.manaCost = static_cast<uint16_t>(cost);

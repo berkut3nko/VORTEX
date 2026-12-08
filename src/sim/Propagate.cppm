@@ -224,6 +224,53 @@ export namespace vortex::sim {
      */
     FlowResult FlowOperator(const voxel::World& world, const OperatorWalls& walls, const FlowParams& params);
 
+    // --- Molten Pour's pour grid (magic.md "Molten Pour's pour (decided 2026-12-08)") --------------
+
+    /// @brief The pour grid's numbers. Metal in q (1/16 voxel), heat in integer units. Integers only.
+    struct PourParams {
+        glm::ivec3 centre{0};               ///< the grid's centre column (x, z); y is not used
+        std::vector<glm::ivec3> sources;    ///< open cells with support below (the Flow's landings), any order
+        int32_t reach = 48;                 ///< columns from the centre in x and z
+        int32_t climb = 8;                  ///< voxels a neighbour's ground may be over the sender's
+        int32_t fallMax = 64;               ///< voxels a neighbour's ground may be under the sender's
+        uint32_t volume = 960;              ///< voxels poured
+        uint32_t steps = 96;
+        uint32_t emitSteps = 24;            ///< the sources take the volume evenly over these first steps
+        uint32_t substeps = 4;              ///< send passes a step (the metal spreads this many columns a step at most)
+        int32_t film = 8;                   ///< q a column keeps when it sends
+        int32_t yieldHot = 1;               ///< q of surface drop a column at the pour heat needs to send
+        int32_t yieldSpan = 7;              ///< the yield's rise from the pour heat to the crust heat
+        int32_t viscosity = 2;              ///< q: a slope this much over half the yield runs half the mobile metal a pass
+        int32_t cool = 24;                  ///< heat a column of one voxel or less loses a step (thicker: * 16 / h)
+        int32_t heatPour = 1024;
+        int32_t heatCrust = 384;            ///< at or under it a column is frozen
+    };
+    /// @brief One cell the pour fills: its arrival, and the step its column froze for good (`core`: it never froze).
+    struct PourCell {
+        glm::ivec3 cell{0};
+        uint32_t arriveStep = 0;
+        uint32_t frozenStep = 0;
+        bool core = false;
+    };
+    struct PourResult {
+        std::vector<PourCell> cells;        ///< (z, y, x) order
+        uint32_t visits = 0;                ///< ground reads plus wet column-steps
+        uint32_t wetColumns = 0;            ///< columns that held metal at the end
+        uint64_t pouredQ = 0, keptQ = 0, lostQ = 0;   ///< keptQ + lostQ == pouredQ
+    };
+    /**
+     * @brief The pour grid (magic.md "Molten Pour's pour"): a square of columns round `centre`, each with a ground row
+     * (found once, before the first pass that may send to it, from a wet neighbour's ground row: at most `climb` up,
+     * `fallMax` down, else a wall), a metal thickness and a heat. Each step the sources take their share of the volume
+     * at the pour heat; then `substeps` passes in which every column above the crust heat sends to each lower face
+     * neighbour the larger of the spread `(drop - yield) / 2` and the run down the ground's slope (scaled down when
+     * the sum is more than `h - film`), all at once (two buffers), received metal mixing heat by volume and the border
+     * ring draining (lost); then each column loses `cool * 16 / max(h, 16)` heat. A column holds
+     * `(h + 8) / 16` voxels from its ground row up (open cells only); voxel row k arrives at the first step the column
+     * held k + 1. The result follows from the voxels and the params only.
+     */
+    PourResult RunPourGrid(VoxelCache& cache, const PourParams& params);
+
     // --- Pierce (magic.md "Pierce (Solid): a bore that pays for every voxel it adds") ------------
 
     /// A bore reaches at most this many voxels from the hit, with a radius of at most kMaxPierceRadiusVoxels.

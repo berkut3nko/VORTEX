@@ -132,6 +132,24 @@ namespace vortex::net {
         zone->queue.push_back(q);
     }
 
+    void Server::Impl::CaptureStream(Peer& p, const sim::PlayerInput& input, const sim::PlayerState& at) {
+        Player& pl = *p.player;
+        if (Fighting() && fight.round.phase != sim::RoundPhase::Warmup) fight.fighters[p.slot].protectedUntil = 0;
+        QueuedCast q;
+        q.spell = true;
+        q.stream = true;
+        q.team = fight.fighters[p.slot].team;
+        q.request.player = static_cast<uint8_t>(p.slot + 1);
+        q.request.inputTick = input.tick;
+        q.request.eye = glm::dvec3(at.position) + glm::dvec3(0.0, static_cast<double>(settings.player.eyeHeight), 0.0);
+        q.request.dir = sim::LookDirection(input.yaw, input.pitch);
+        q.request.spell = input.spell;
+        q.queuedTick = Tick();
+        q.player = q.request.player;
+        pl.lastCastTick = input.tick;
+        zone->queue.push_back(q);
+    }
+
     void Server::Impl::LateSpell(Peer& p, const sim::PlayerInput& in, uint32_t now) {
         Player& pl = *p.player;
         // A spell takes no cast cooldown: the capture judges the gap at the input's tick.
@@ -250,6 +268,7 @@ namespace vortex::net {
         const std::vector<sim::SpellTarget> targets = SpellTargets();
         // The charge, the caster's party (a friend never stops a spell) and the goblins (they stop one as an enemy does).
         cast.chargePermille = sim::ChargePermille(spellTable, q.chargeTicks);
+        cast.stream = q.stream;
         if (q.player != 0) cast.party = SpellParty(static_cast<uint8_t>(q.player - 1));
         const std::vector<sim::SpellStopper> stoppers = SpellStoppers();
         cast.stoppers = stoppers;
