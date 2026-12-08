@@ -47,6 +47,10 @@ export namespace vortex::net {
         /// world server, in an event zone round the castle's dome. Needs `zone_window` and `generator = land`. A server
         /// key: no wire byte.
         bool castleEvent = false;
+        /// [world-5] With zone_window: a cell of 8 x 8 chunk columns with no player near for this many ticks gets its
+        /// edited chunks back from the generator (open-world.md "Idle regeneration"; session key `idle_regen`, seconds;
+        /// 0 off). Server-only: no wire byte.
+        uint32_t idleRegenTicks = 0;
         bool packHidden = true;           ///< `pack_hidden`: buried chunks keep only their RLE bytes (memory only).
         /// `mechanisms`: with the playground template, the mechanism yard (a door, a gate and its lever) is built at the
         /// start and replicated ([mech-1], docs/design/mechanisms.md "Replication"). The hollowkeep template's portcullis
