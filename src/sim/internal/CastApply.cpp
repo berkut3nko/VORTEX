@@ -130,6 +130,7 @@ namespace vortex::sim::castplan {
             ScheduledAction a = scheduled(ScheduledKind::Splash, arrival);
             a.op.sphere = voxel::SphereQ{out.hitQ, def.splashRadiusQ};
             a.damage = def.splashDamage;
+            a.burnTicks = def.burnTicks;   // the Fireball's; Molten Pour and Pitchfall have none
             Schedule(ctx, std::move(a));
         }
         for (PlannedBand& band : bands) {
@@ -141,7 +142,7 @@ namespace vortex::sim::castplan {
             Schedule(ctx, std::move(a));
         }
         if (blow) {
-            ScheduledAction a = scheduled(ScheduledKind::Blow, tZ);
+            ScheduledAction a = scheduled(ScheduledKind::Blow, blowOnArrival ? arrival : tZ);
             a.op = blowOp;
             a.hasHitVoxel = blowHasVoxel;
             a.hitVoxel = blowVoxel;

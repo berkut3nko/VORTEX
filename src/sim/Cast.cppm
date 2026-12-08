@@ -147,6 +147,7 @@ export namespace vortex::sim {
         uint8_t caster = 0;
         bool hasHitVoxel = false;             ///< Blow: the fist met terrain at `hitVoxel` (the absorb rule reads it)
         glm::ivec3 hitVoxel{0};
+        uint16_t burnTicks = 0;               ///< Splash: Burning on each enemy it meets (the Fireball's)
         BlastSite site;                       ///< Bore
         uint8_t target = 0;                   ///< Hit: slot + 1
         uint32_t sweep = 0;                   ///< Sweep: the cast's id in CastContext::sweepHits
@@ -200,7 +201,7 @@ export namespace vortex::sim {
         uint8_t riseShape = 0;                ///< a RiseKind: what Rising Spire made
         uint32_t sockets = 0;                 ///< Rebar Lance: the sockets bored (pegs set)
         uint32_t arcTicks = 0;                ///< a Flow spell: the ticks of its arc to the hit
-        uint32_t heated = 0;                  ///< Thermal: voxels its Heat op will turn (Meltdown Beam: the capsule's metal, ice and rime)
+        uint32_t heated = 0;                  ///< Thermal: voxels its Heat op will turn (Meltdown Beam: the capsule's metal, ice and rime; the Fireball: its sphere's)
         uint8_t stoppedPlayer = 0;            ///< the enemy player (slot + 1) whose capsule stopped the projectile (0 none)
         uint16_t stoppedGoblin = 0;           ///< the goblin that stopped it (0 none)
         uint32_t pierced = 0;                 ///< a Pierce bore: the enemies (players and goblins) on its line that took its hit
@@ -212,6 +213,7 @@ export namespace vortex::sim {
         uint32_t zoneTick = 0;                ///< T_z = T_run + max(the flight, the zone lead)
         uint8_t flightTicks = 0;              ///< the projectile's flight: its effects land at T_run + flightTicks
         uint16_t manaCost = 0;                ///< charged at T_run (1/60 mana); 0 for a script
+        bool fireball = false;                ///< spell 9 ran as the Fireball (sim::CastsFireball; presentation)
         /// The gesture's points for CastFx when the spell drew a shape along them (else empty).
         std::vector<glm::ivec3> drawnPointsQ;
         glm::ivec3 hitQ{0};                   ///< the hit (Punch: the fist point; Dash: the path's end), q
@@ -277,7 +279,7 @@ export namespace vortex::sim {
     uint32_t DrawnLengthQ(const SpellTable& table, SpellId spell, const SpellGesture& gesture);
     /// @brief The mana a cast costs (1/60 mana): a drawn shape drawBaseMana + drawManaPerMetre per metre of
     /// DrawnLengthQ (rounded down), or of a Rise's stairs or bridge (RiseShapeOf), else the spell's tap cost.
-    uint32_t SpellManaCost(const SpellTable& table, SpellId spell, const SpellGesture& gesture);
+    uint32_t SpellManaCost(const SpellTable& table, SpellId spell, const SpellGesture& gesture, uint16_t chargePermille = 1000);
 
     /**
      * @brief The server's checks of a gesture's points (BadGesture when one fails): at most kMaxGesturePoints,
@@ -342,9 +344,11 @@ export namespace vortex::sim {
      * and lights timber; Heat's metal cools after heatLifetimeTicks): Pitchfall, a lob as Molten Pour, pitch over the Fall and Run skin cells and the
      * pool, Heat over the support voxels they touch that Heat changes, a splash round the landing. Wildfire: the full
      * Plume (a Rise gesture: from S up to E's height), pitch over its Rise and Run skin cells and the Front cells that
-     * are skin or join it, Heat on what they touch, a scorch over the plume's box on the arrival. Meltdown Beam: a bore
-     * that reads metal through Heat, preceded on its arrival by a Heat capsule of heatRadiusQ round it; a direct hit on
-     * an enemy in front of the terrain deals directDamage and Burning. Firestorm Sweep (no projectile): a front
+     * are skin or join it, Heat on what they touch, a scorch over the plume's box on the arrival. Meltdown Beam (spell 9
+     * at a full charge): a bore that reads metal through Heat, preceded on its arrival by a Heat capsule of heatRadiusQ
+     * round it; a direct hit on an enemy in front of the terrain deals directDamage and Burning. The Fireball (spell 9
+     * under a full charge, SpellTable::fireball): a projectile at its own speedMs to the first face, body or enemy; on its arrival a Heat sphere of heatRadiusQ, then a
+     * blow (a blast of blowRadiusQ and blowPower) at the point, then a splash of splashDamage and Burning round it. Firestorm Sweep (no projectile): a front
      * drawHalfWidthQ each side of its path starts sweepStartQ in front of the feet along the aim's horizontal direction
      * (a Line: along the polyline from its first point, cut to [drawMinQ, drawMaxQ]) at T_run + the lead and moves
      * drawMaxQ in steps of sweepStepQ at sweepSpeedMs; each step lays a band of pitch on the ground it crosses up to the
@@ -355,7 +359,7 @@ export namespace vortex::sim {
      * enemy's refuses the cast). Work: operator visits and chunks read, and every op now or
      * scheduled, charged at T_run.
      * Enemies stop spells (magic.md "Enemies stop spells", the owner's revision of 2026-12-04): a Flow, Plume or Burst
-     * spell that flies a projectile at a point (not a drawn shape, not Firestorm Sweep, Punch, Dash or Meteor Leap) lands
+     * spell, or the Fireball, that flies a projectile at a point (not a drawn shape, not Firestorm Sweep, Punch, Dash or Meteor Leap) lands
      * at the first enemy capsule its path meets (its straight ray, or Flow's arc tick by tick): the hit is the point on
      * that capsule and the operator seeds on the ground under it (at most 4 m down; the hit's voxel when none). A Pierce
      * bore passes through enemies: each enemy capsule on its line from the eye to the bore's end takes directDamage once.

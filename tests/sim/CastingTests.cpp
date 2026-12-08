@@ -520,6 +520,41 @@ TEST(EnemyStop, ABurstStopsAtTheFirstEnemyAndPassesFriends) {
     }
 }
 
+// The Fireball is a Pierce that acts at a point: the first enemy on its line stops it (no bore passes on), and its blast
+// and splash land there; a goblin stops it as an enemy does.
+TEST(EnemyStop, TheFireballStopsAtTheFirstEnemy) {
+    const glm::dvec3 eye(0.0625, kGround + 0.9, 0.0625);   // under a goblin's 1.1 m
+    {
+        CastYard yard;
+        ASSERT_TRUE(yard.initialized);
+        BuildWall(yard);
+        const sim::SpellTarget targets[] = {{2, 2, glm::vec3(4.0f, kGround, 0.0625f)}, {3, 2, glm::vec3(8.0f, kGround, 0.0625f)}};
+        const sim::CastSpellResult r = CastAmong(yard, sim::kMeltdownBeam, eye, eye + glm::dvec3(1.0, 0.0, 0.0), targets);
+        ASSERT_EQ(r.refusal, sim::SpellRefusal::None);
+        EXPECT_EQ(r.stats.stoppedPlayer, 2) << "the nearer enemy";
+        EXPECT_EQ(r.stats.pierced, 0u) << "no bore";
+        EXPECT_LT(HitX(r), 4.5);
+    }
+    {
+        CastYard yard;
+        ASSERT_TRUE(yard.initialized);
+        BuildWall(yard);
+        const sim::SpellStopper goblin[] = {{5, glm::vec3(6.0f, kGround, 0.0625f)}};
+        const sim::CastSpellResult r = CastAmong(yard, sim::kMeltdownBeam, eye, eye + glm::dvec3(1.0, 0.0, 0.0), {}, goblin);
+        ASSERT_EQ(r.refusal, sim::SpellRefusal::None);
+        EXPECT_EQ(r.stats.stoppedGoblin, 5);
+        EXPECT_LT(HitX(r), 6.5);
+    }
+    {
+        CastYard yard;
+        ASSERT_TRUE(yard.initialized);
+        BuildWall(yard);
+        const sim::CastSpellResult r = CastAmong(yard, sim::kMeltdownBeam, eye, eye + glm::dvec3(1.0, 0.0, 0.0), {});
+        ASSERT_EQ(r.refusal, sim::SpellRefusal::None);
+        EXPECT_GT(HitX(r), 11.5) << "no enemy: the wall";
+    }
+}
+
 // A Plume projectile (Wildfire) stops at an enemy in front of the wall it was aimed at.
 TEST(EnemyStop, APlumeStopsAtAnEnemyBeforeTheWall) {
     CastYard yard;
@@ -555,7 +590,7 @@ TEST(EnemyStop, AFlowArcStopsAtAnEnemyOnItsPath) {
     EXPECT_LT(HitX(r), landed);
 }
 
-// A Pierce bore (Meltdown Beam) passes through every enemy on its line, hits each once, and still bores the wall.
+// A Pierce bore (Rebar Lance) passes through every enemy on its line, hits each once, and still bores the wall.
 TEST(EnemyStop, APierceHitsEveryEnemyOnItsLineOnce) {
     CastYard yard;
     ASSERT_TRUE(yard.initialized);
@@ -565,7 +600,7 @@ TEST(EnemyStop, APierceHitsEveryEnemyOnItsLineOnce) {
                                         {3, 2, glm::vec3(8.0f, kGround, 0.0625f)},
                                         {4, 1, glm::vec3(6.0f, kGround, 0.0625f)}};   // a team mate
     const sim::SpellStopper goblin[] = {{5, glm::vec3(10.0f, kGround, 0.0625f)}};
-    const sim::CastSpellResult r = CastAmong(yard, sim::kMeltdownBeam, eye, eye + glm::dvec3(1.0, 0.0, 0.0), targets, goblin);
+    const sim::CastSpellResult r = CastAmong(yard, sim::kRebarLance, eye, eye + glm::dvec3(1.0, 0.0, 0.0), targets, goblin);
     ASSERT_EQ(r.refusal, sim::SpellRefusal::None);
     EXPECT_EQ(r.stats.pierced, 3u) << "two enemies and the goblin";
     EXPECT_EQ(r.stats.stoppedPlayer, 0) << "a Pierce is not stopped";
@@ -579,7 +614,7 @@ TEST(EnemyStop, APierceHitsEveryEnemyOnItsLineOnce) {
     }
     int p2 = 0, p3 = 0, p4 = 0, g5 = 0;
     for (const sim::SpellDamage& d : damage) {
-        if (d.spell != sim::kMeltdownBeam) continue;
+        if (d.spell != sim::kRebarLance) continue;
         p2 += d.player == 2 ? 1 : 0;
         p3 += d.player == 3 ? 1 : 0;
         p4 += d.player == 4 ? 1 : 0;

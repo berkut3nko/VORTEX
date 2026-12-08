@@ -291,8 +291,13 @@ namespace vortex::net {
         const scene::Scene& scene = zone->simulation->Scene();
         for (auto& [id, p] : peerTable.peers)
             if (p.player && InZone(p) && p.player->held != scene::kNoEntity &&
-                (!scene.IsValid(p.player->held) || !scene.TryGet<scene::Held>(p.player->held)))
+                (!scene.IsValid(p.player->held) || !scene.TryGet<scene::Held>(p.player->held))) {
                 p.player->held = scene::kNoEntity;
+                // An echo window as an auto-drop's: a throw edge sent before the client saw the hold end is swallowed,
+                // never a blast (the game's LMB sends Cast only while it sees a confirmed hold).
+                p.player->autoReleaseTick = Tick();
+                p.player->autoReleaseEcho = LeadOf(id, *p.player);
+            }
     }
 
     void Server::Impl::StepHolds() {

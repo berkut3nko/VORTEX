@@ -88,6 +88,7 @@ namespace vortex::sim {
             h = voxel::HashMix64(h, s.dispelRadiusQ);
             h = voxel::HashMix64(h, s.manaCost);
             h = voxel::HashMix64(h, s.noProjectile ? 1u : 0u);
+            h = voxel::HashMix64(h, s.speedMs);
             h = voxel::HashMix64(h, s.drawsLine ? 1u : 0u);
             h = voxel::HashMix64(h, s.drawHalfWidthQ);
             h = voxel::HashMix64(h, s.drawHeight);
@@ -358,6 +359,22 @@ namespace vortex::sim {
             s.burnTicks = 180;
             s.manaCost = Mana(25.0);
         }
+        {   // The Fireball (the owner's LMB rework of 2026-12-08): spell 9 under a full charge, the basic spell as a fast,
+            // cheap ball of fire. On arrival Heat in a 1 m sphere (hot metal softens, timber catches offline), then a small
+            // blast that carves the softened matter; 20 to the enemies within 1 m and Burning 1 s. Enemies stop it.
+            SpellDef& s = t.fireball;
+            s.built = true;
+            s.speedMs = 50;
+            s.heatRadiusQ = Q(1.0);
+            s.heatLifetimeTicks = kHeatTicks;
+            s.blowRadiusQ = Q(0.75);
+            s.blowPower = 64;       // 4.0: stone, brick and hot metal; not granite, knit iron or iron until the Heat
+            s.splashRadiusQ = Q(1.0);
+            s.splashDamage = 20;
+            s.burnTicks = 60;
+            s.manaCost = Mana(5.0);
+            t.fireballBelowPermille = t.chargeMaxPermille;
+        }
         {   // Firestorm Sweep (the owner's rework request of 2026-11-27): a front 4 m wide and 1.5 m high travels 8 m at 8 m/s from
             // 1.5 m in front of the caster, laying a burning band of pitch per 0.5 m step (Unknit 1 s after it lands) and Heat on
             // what it touches; 15 once and Burning 3 s to the enemies it passes, and a shove along the sweep. A Line steers it.
@@ -607,6 +624,15 @@ namespace vortex::sim {
         return static_cast<float>(ChargePermille(table, ticks) - 1000u) / static_cast<float>(top - 1000u);
     }
 
+    bool CastsFireball(const SpellTable& table, SpellId spell, uint16_t permille) {
+        return spell == kMeltdownBeam && table.fireball.built && permille < table.fireballBelowPermille;
+    }
+
+    const SpellDef& CastDef(const SpellTable& table, SpellId spell, uint16_t permille) {
+        if (CastsFireball(table, spell, permille)) return table.fireball;
+        return table.spells[spell < kSpellCount ? spell : 0];
+    }
+
     SpellDef ChargedSpell(const SpellDef& spell, uint16_t permille) {
         if (permille <= 1000) return spell;
         SpellDef s = spell;
@@ -642,6 +668,8 @@ namespace vortex::sim {
                                  uint32_t{table.burnHpPerSecond}, uint32_t{table.hazardCapHpPerSecond}})
             h = voxel::HashMix64(h, v);
         for (const SpellDef& spell : table.spells) h = MixSpell(h, spell);
+        h = MixSpell(h, table.fireball);
+        h = voxel::HashMix64(h, table.fireballBelowPermille);
         for (const uint16_t cost : table.boreCost) h = voxel::HashMix64(h, cost);
         return h;
     }
