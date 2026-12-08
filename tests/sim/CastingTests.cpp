@@ -7,6 +7,7 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <set>
 #include <span>
@@ -137,15 +138,20 @@ TEST(Mana, CostsFollowTheTable) {
     EXPECT_EQ(sim::SpellManaCost(t, sim::kPunch, tap), 900u);
     EXPECT_EQ(sim::SpellManaCost(t, sim::kDash, tap), 1200u);
     EXPECT_EQ(sim::SpellManaCost(t, sim::kBarricadeWave, tap), 1950u) << "a tapped wall costs as a drawn 4.5 m";
-    // A drawn shape: 10 + 5 per metre of its length (a 4.5 m wall 32.5, an 8 m one 50), within 1.5-10 m for a wall.
+    // A drawn shape: 10 + 5 per metre of its length (a 4.5 m wall 32.5, an 8 m one 50), within 1.5-16 m for a wall
+    // (10 m before the owner's week plan of 2026-12-07).
     EXPECT_EQ(sim::SpellManaCost(t, sim::kBarricadeWave, LineOf({GroundQ(0, 0), GroundQ(2, 0), GroundQ(4, 0), GroundQ(4.5, 0)})), 1950u);
     EXPECT_EQ(sim::SpellManaCost(t, sim::kBarricadeWave, LineOf({GroundQ(0, 0), GroundQ(2, 0), GroundQ(4, 0), GroundQ(6, 0), GroundQ(8, 0)})),
               3000u);
     EXPECT_EQ(sim::SpellManaCost(t, sim::kBarricadeWave, LineOf({GroundQ(0, 0), GroundQ(1, 0)})), 1050u) << "extended to 1.5 m";
     std::vector<glm::ivec3> twelve;
     for (int i = 0; i <= 6; ++i) twelve.push_back(GroundQ(2.0 * i, 0));
-    EXPECT_EQ(sim::DrawnLengthQ(t, sim::kBarricadeWave, LineOf(twelve)), 1280u) << "cut at 10 m";
-    EXPECT_EQ(sim::SpellManaCost(t, sim::kBarricadeWave, LineOf(twelve)), 3600u);
+    EXPECT_EQ(sim::DrawnLengthQ(t, sim::kBarricadeWave, LineOf(twelve)), 1536u) << "not cut at 10 m any more";
+    EXPECT_EQ(sim::SpellManaCost(t, sim::kBarricadeWave, LineOf(twelve)), 4200u);
+    std::vector<glm::ivec3> twenty;
+    for (int i = 0; i <= 10; ++i) twenty.push_back(GroundQ(2.0 * i, 0));
+    EXPECT_EQ(sim::DrawnLengthQ(t, sim::kBarricadeWave, LineOf(twenty)), 2048u) << "cut at 16 m";
+    EXPECT_EQ(sim::SpellManaCost(t, sim::kBarricadeWave, LineOf(twenty)), 5400u) << "90 of the pool's 100";
     EXPECT_EQ(sim::SpellManaCost(t, sim::kFlashFreeze, LineOf(twelve)), 600u + 300u * 12u) << "an ice strip up to 12 m";
     sim::SpellGesture rise = LineOf({GroundQ(0, 0), GroundQ(4, 0)});
     rise.kind = sim::GestureKind::Rise;
@@ -241,9 +247,11 @@ TEST(Gesture, ServerChecksThePoints) {
     EXPECT_EQ(check(sim::SpellGesture{}), sim::SpellRefusal::None) << "no points: a plain tap";
     EXPECT_EQ(check(LineOf({GroundQ(1, 0), GroundQ(3.1, 0)})), sim::SpellRefusal::BadGesture) << "2.1 m between two points";
     EXPECT_EQ(check(LineOf({GroundQ(31.5, 0)})), sim::SpellRefusal::BadGesture) << "beyond 31 m of the eye";
-    std::vector<glm::ivec3> long13;
-    for (int i = 0; i <= 7; ++i) long13.push_back(GroundQ(-6.0 + 1.9 * i, 1.0));
-    EXPECT_EQ(check(LineOf(long13)), sim::SpellRefusal::BadGesture) << "a path over 12 m";
+    std::vector<glm::ivec3> long24;
+    for (int i = 0; i <= 13; ++i) long24.push_back(GroundQ(-12.0 + 1.9 * i, 1.0));
+    EXPECT_EQ(check(LineOf(long24)), sim::SpellRefusal::BadGesture) << "a path over 24 m (12 m before the 16 m wall)";
+    long24.pop_back();
+    EXPECT_EQ(check(LineOf(long24)), sim::SpellRefusal::None) << "22.8 m";
     std::vector<glm::ivec3> seventeen;
     for (int i = 0; i < 17; ++i) seventeen.push_back(GroundQ(0.5 * i, 0));
     EXPECT_EQ(check(LineOf(seventeen)), sim::SpellRefusal::BadGesture) << "17 points";
@@ -314,31 +322,37 @@ TEST(Gesture, ADrawnWallStandsAlongTheLine) {
     EXPECT_FALSE(wall.contains({23, kG + 5, 34}));
 }
 
-// The drawn segments land in line order: the far end of a 10 m wall rises after its near end.
+// The drawn segments land in line order: the far end of a 16 m wall (the longest) rises after its near end. The whole
+// wall stays inside one tick's cast work budget.
 TEST(Gesture, DrawnSegmentsLandInLineOrder) {
     CastYard yard;
     ASSERT_TRUE(yard.initialized);
     const glm::dvec3 eye(-4.0, kGround + 1.6, -2.0);
     std::vector<glm::ivec3> points;
-    for (int i = 0; i <= 6; ++i) points.push_back(GroundQ(-2.0 + 2.0 * i, 0));   // 12 m drawn: cut at 10 m
+    for (int i = 0; i <= 10; ++i) points.push_back(GroundQ(-2.0 + 2.0 * i, 0));   // 20 m drawn: cut at 16 m
     const uint32_t t0 = yard.simulation.Tick();
     const sim::CastSpellResult r = yard.Cast(sim::kBarricadeWave, 1, eye, glm::dvec3(0.0, kGround, 0.0), LineOf(points));
     ASSERT_EQ(r.refusal, sim::SpellRefusal::None);
-    EXPECT_EQ(r.stats.drawnLengthQ, 1280u);
-    ASSERT_EQ(r.drawnPointsQ.size(), 6u);
-    EXPECT_EQ(r.drawnPointsQ.back(), GroundQ(8, 0));
+    EXPECT_EQ(r.stats.drawnLengthQ, 2048u);
+    EXPECT_EQ(r.manaCost, 5400u);
+    ASSERT_EQ(r.drawnPointsQ.size(), 9u);
+    EXPECT_EQ(r.drawnPointsQ.back(), GroundQ(14, 0));
+    EXPECT_LT(sim::CastWorkOf(r).Total(), sim::kCastWorkPerTick) << "the longest wall fits one tick's budget";
     const uint8_t knit = yard.Ids().knitIron;
     uint32_t nearTick = 0, farTick = 0;
-    for (uint32_t t = t0 + 1; t <= t0 + 90 && farTick == 0; ++t) {
+    for (uint32_t t = t0 + 1; t <= t0 + 120 && farTick == 0; ++t) {
         yard.RunTo(t);
         if (nearTick == 0 && yard.World().GetVoxel({-8, kG + 2, 0}) == knit) nearTick = t;
-        if (farTick == 0 && yard.World().GetVoxel({60, kG + 2, 0}) == knit) farTick = t;
+        if (farTick == 0 && yard.World().GetVoxel({108, kG + 2, 0}) == knit) farTick = t;
     }
     ASSERT_NE(nearTick, 0u);
     ASSERT_NE(farTick, 0u);
     EXPECT_EQ(nearTick, t0 + 18) << "the first segment waits for the ghost's lead";
-    EXPECT_EQ(farTick, t0 + r.flightTicks + 24) << "the last segment starts 8 m along the line: 24 ticks at 20 m/s";
-    EXPECT_NE(yard.World().GetVoxel({70, kG + 2, 0}), knit) << "nothing past 10 m";
+    EXPECT_EQ(farTick, t0 + r.flightTicks + 42) << "the last segment starts 14 m along the line: 42 ticks at 20 m/s";
+    EXPECT_NE(yard.World().GetVoxel({118, kG + 2, 0}), knit) << "nothing past 16 m";
+    std::printf("Wall 16 m: %u knit voxels, cast work %llu (search %llu, ops %llu)\n", r.stats.planned,
+                static_cast<unsigned long long>(sim::CastWorkOf(r).Total()), static_cast<unsigned long long>(sim::CastWorkOf(r).search),
+                static_cast<unsigned long long>(sim::CastWorkOf(r).ops));
 }
 
 // A Line draws Flash Freeze as an ice strip on the ground under the polyline, its Root and Chill in a capsule along it.

@@ -459,7 +459,7 @@ namespace vortex::net {
         const bool fresh = (m_LastButtons & sim::PlayerButton_Spell) == 0;
         // The stairs' price is the drawn shape's (its length); the mana seen is a snapshot some ticks old, so a margin and a
         // wait after the last press keep the server from refusing the cast for its mana.
-        const uint32_t cost = sim::SpellManaCost(sim::BuildSpellTable(w.VoxelSize()), sim::kRisingSpire, g);
+        const uint32_t cost = sim::SpellManaCostOn(w, sim::WindowWalls(w), sim::BuildSpellTable(w.VoxelSize()), sim::kRisingSpire, g);
         if (fresh && client.Magic().spellGap == 0 && client.Magic().mana >= cost + kManaMargin && m_Tick - m_CastTick > kSpellWaitTicks) {
             gesture = g;
             in.buttons |= sim::PlayerButton_Spell;

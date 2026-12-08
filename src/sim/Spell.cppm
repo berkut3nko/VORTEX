@@ -132,6 +132,9 @@ export namespace vortex::sim {
         uint16_t bridgeLevelQ = 0;         ///< E within this of S's height ...
         uint16_t bridgeMinQ = 0;           ///< ... and at least this far: a bridge
         uint16_t bridgeEndQ = 0;           ///< each end of a bridge this close to a solid voxel
+        /// A sloped bridge (E bridgeLevelQ or more above or below S): the ground under the straight S-E line has a gap
+        /// this deep under the lower end, and the slope is the stairs' (stepRise / stepRun) or flatter.
+        uint16_t bridgeDipQ = 0;
         // Rebar Lance (magic.md spell 3): two sockets along the face and their pegs
         uint8_t socketSpacing = 0;         ///< voxels from the lower socket to the upper one
         uint16_t pegLengthQ = 0;           ///< the pegs reach this far out of the face

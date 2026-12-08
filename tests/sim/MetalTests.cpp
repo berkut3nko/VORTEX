@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <deque>
 #include <memory>
 #include <set>
@@ -608,6 +609,122 @@ TEST(Gesture, ALevelRiseMakesABridge) {
         EXPECT_EQ(pillar.zonesStarted[0].kind, sim::ZoneKind::Lift);
         EXPECT_EQ(pillar.manaCost, yard.table.spells[sim::kRisingSpire].manaCost);
     }
+}
+
+namespace {
+    /// The highest knit voxel of column (x, z) between y0 and y1, or y0 - 1 when there is none.
+    int KnitTop(MetalYard& yard, int x, int z, int y0, int y1) {
+        for (int y = y1; y >= y0; --y)
+            if (yard.World().GetVoxel({x, y, z}) == yard.Ids().knitIron) return y;
+        return y0 - 1;
+    }
+
+    /// A ditch 4 m wide and 2 m deep from z = -3 to -7 m (voxels -25 to -56), and the far bank 2 m higher from z = -7
+    /// to -12 m (voxels -57 to -96; its top voxel G + 15), along -z, the way yaw 0 walks.
+    void DitchAndHighBank(MetalYard& yard) {
+        const int G = yard.G;
+        yard.World().FillBox({-24, G - 16, -56}, {24, G, -24}, 0);
+        yard.World().FillBox({-24, G, -96}, {24, G + 16, -56}, yard.Ids().stone);
+    }
+}
+
+// The owner's week plan of 2026-12-07: a Rise from low ground across a ditch to a bank 2 m higher makes a bridge that
+// ramps up (it made stairs before). The deck lies flush with each bank and ramps across the ditch; its top steps at most
+// two voxels (0.25 m, under the player's 0.35 m step) from column to column, and a player walks it up to the high bank.
+TEST(Gesture, ARiseOverAGapToHigherGroundMakesARamp) {
+    MetalYard yard;
+    ASSERT_TRUE(yard.initialized);
+    const int G = yard.G;
+    DitchAndHighBank(yard);
+    const glm::dvec3 eye(0.0625, yard.ground + kEye, 0.0);
+    // S on the near bank 1 m before the ditch, E 2 m onto the high bank: 7 m horizontally, 2 m up.
+    const sim::SpellGesture rise = GestureOf(sim::GestureKind::Rise, {yard.Q({0.0625, yard.ground, -2.0}), yard.Q({0.0625, yard.ground + 0.5, -3.75}),
+                                                                      yard.Q({0.0625, yard.ground + 1.0, -5.5}), yard.Q({0.0625, yard.ground + 1.5, -7.25}),
+                                                                      yard.Q({0.0625, yard.ground + 2.0, -9.0})});
+    EXPECT_EQ(sim::RiseShapeOf(yard.table, sim::kRisingSpire, rise).kind, sim::RiseKind::Stairs) << "the points alone say stairs";
+    const sim::RiseShape shape = sim::RiseShapeOn(yard.World(), yard.ctx.walls, yard.table, sim::kRisingSpire, rise);
+    EXPECT_EQ(shape.kind, sim::RiseKind::Bridge) << "the ditch under the line makes it a bridge";
+    EXPECT_EQ(shape.lengthQ, 931u) << "sqrt(7^2 + 2^2) m along its slope";
+    EXPECT_EQ(shape.horizontalQ, 896u) << "never cut: the deck reaches E";
+    // A sloped bridge is 16 m along its slope at most (it is never cut); a longer stroke stays stairs.
+    const auto longRise = [&](double fromZ) {
+        std::vector<glm::ivec3> points;
+        for (double z = fromZ; z > -8.0; z -= 1.9) points.push_back(yard.Q({0.0625, yard.ground + (fromZ - z) * 2.0 / (fromZ + 8.1), z}));
+        points.push_back(yard.Q({0.0625, yard.ground + 2.0, -8.1}));
+        return GestureOf(sim::GestureKind::Rise, points);
+    };
+    EXPECT_EQ(sim::RiseShapeOn(yard.World(), yard.ctx.walls, yard.table, sim::kRisingSpire, longRise(6.0)).kind, sim::RiseKind::Bridge)
+        << "14.1 m across, 14.2 m along the slope";
+    EXPECT_EQ(sim::RiseShapeOn(yard.World(), yard.ctx.walls, yard.table, sim::kRisingSpire, longRise(8.0)).kind, sim::RiseKind::Stairs)
+        << "16.1 m across, over 16 m along the slope";
+    const uint32_t t0 = yard.simulation.Tick();
+    const sim::CastSpellResult r = yard.Cast(sim::kRisingSpire, 1, 1, eye, glm::dvec3(0.0625, yard.ground, -2.0), rise);
+    ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+    EXPECT_EQ(r.stats.riseShape, static_cast<uint8_t>(sim::RiseKind::Bridge));
+    EXPECT_EQ(r.stats.drawnLengthQ, 931u);
+    EXPECT_EQ(r.manaCost, 600u + 300u * 931u / 128u);
+    EXPECT_EQ(r.manaCost, sim::SpellManaCostOn(yard.World(), yard.ctx.walls, yard.table, sim::kRisingSpire, rise));
+    yard.RunTo(t0 + 120);
+    // Over the ditch (z = -25 .. -56 voxels) the deck rises from the near bank's height to the far bank's.
+    int last = G - 1;
+    for (int z = -25; z >= -56; --z) {
+        const int top = KnitTop(yard, 0, z, G - 20, G + 24);
+        ASSERT_GE(top, G - 1) << "a deck over z = " << z;
+        EXPECT_GE(top, last) << z << ": it only rises";
+        EXPECT_LE(top - last, 2) << z << ": steps of 0.25 m at most";
+        EXPECT_EQ(yard.World().GetVoxel({0, top + 1, z}), 0) << z;
+        EXPECT_EQ(yard.World().GetVoxel({5, top, z}), yard.Ids().knitIron) << z << ": 1.5 m wide";
+        last = top;
+    }
+    EXPECT_GE(last, G + 13) << "level with the high bank at its edge (top G + 15)";
+    EXPECT_EQ(KnitTop(yard, 0, -60, G, G + 24), G - 1) << "nothing on the high bank";
+    EXPECT_EQ(KnitTop(yard, 0, -20, G, G + 24), G - 1) << "nothing on the near bank";
+
+    // A player walks from the near bank up the ramp onto the high bank.
+    Fighter& walker = yard.Add(3, 1, glm::vec3(0.0625f, static_cast<float>(yard.ground), -0.5f));
+    yard.Settle();
+    walker.input.moveZ = 127;
+    walker.input.yaw = 0;
+    for (int i = 0; i < 300 && walker.state.position.z > -10.5f; ++i) yard.Tick();
+    EXPECT_LT(walker.state.position.z, -9.0f) << "past the ditch";
+    EXPECT_GT(walker.state.position.y, static_cast<float>(yard.ground) + 1.9f) << "on the high bank";
+}
+
+// The same ditch drawn from the high bank down to the low one makes a ramp down; a stroke steeper than the stairs
+// (3 m up over 3.5 m) still makes stairs, and one with no gap under it (ARiseMakesStairs) too.
+TEST(Gesture, ARiseOverAGapDownMakesARampAndASteepOneStairs) {
+    MetalYard yard;
+    ASSERT_TRUE(yard.initialized);
+    const int G = yard.G;
+    DitchAndHighBank(yard);
+    const glm::dvec3 eye(0.0625, yard.ground + 2.0 + kEye, -11.0);
+    const sim::SpellGesture down = GestureOf(sim::GestureKind::Rise, {yard.Q({0.0625, yard.ground + 2.0, -9.0}), yard.Q({0.0625, yard.ground + 1.5, -7.25}),
+                                                                      yard.Q({0.0625, yard.ground + 1.0, -5.5}), yard.Q({0.0625, yard.ground + 0.5, -3.75}),
+                                                                      yard.Q({0.0625, yard.ground, -2.0})});
+    EXPECT_EQ(sim::RiseShapeOf(yard.table, sim::kRisingSpire, down).kind, sim::RiseKind::Pillar) << "the points alone: a pillar";
+    const uint32_t t0 = yard.simulation.Tick();
+    const sim::CastSpellResult r = yard.Cast(sim::kRisingSpire, 1, 1, eye, glm::dvec3(0.0625, yard.ground + 2.0, -9.0), down);
+    ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+    EXPECT_EQ(r.stats.riseShape, static_cast<uint8_t>(sim::RiseKind::Bridge));
+    EXPECT_TRUE(r.zonesStarted.empty()) << "a bridge lifts nobody";
+    yard.RunTo(t0 + 120);
+    int last = G + 15;
+    for (int z = -56; z <= -25; ++z) {
+        const int top = KnitTop(yard, 0, z, G - 20, G + 24);
+        ASSERT_GE(top, G - 1) << "a deck over z = " << z;
+        EXPECT_LE(top, last) << z << ": it only falls";
+        EXPECT_LE(last - top, 2) << z << ": steps of 0.25 m at most";
+        last = top;
+    }
+
+    // 3 m up over 3.5 m across the ditch: steeper than the stairs' 0.75, so stairs.
+    MetalYard steep;
+    ASSERT_TRUE(steep.initialized);
+    steep.World().FillBox({-24, G - 16, -56}, {24, G, -24}, 0);
+    steep.World().FillBox({-24, G, -96}, {24, G + 24, -56}, steep.Ids().stone);
+    const sim::SpellGesture up = GestureOf(sim::GestureKind::Rise, {steep.Q({0.0625, steep.ground, -3.5}), steep.Q({0.0625, steep.ground + 1.5, -5.25}),
+                                                                    steep.Q({0.0625, steep.ground + 3.0, -7.0})});
+    EXPECT_EQ(sim::RiseShapeOn(steep.World(), steep.ctx.walls, steep.table, sim::kRisingSpire, up).kind, sim::RiseKind::Stairs);
 }
 
 // --- Rebar Lance ----------------------------------------------------------------------------------------------------

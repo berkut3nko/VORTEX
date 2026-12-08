@@ -105,7 +105,7 @@ TEST(SpellTable, SizesHoldWithinOneVoxelAcrossVoxelSizes) {
     EXPECT_EQ(t.spells[sim::kBarricadeWave].manaCost, 1950);
     EXPECT_EQ(t.gestureReachQ, 3968u);
     EXPECT_EQ(t.gestureStepQ, 256u);
-    EXPECT_EQ(t.gesturePathQ, 1536u);
+    EXPECT_EQ(t.gesturePathQ, 3072u);
     EXPECT_EQ(t.ablateRadiusQ, 32);
     EXPECT_EQ(t.zoneLeadTicks, 24u);
 
@@ -252,6 +252,7 @@ TEST(SpellTable, HashCoversEveryField) {
         {"bridgeLevelQ", [&S](sim::SpellTable& t) { ++S(t).bridgeLevelQ; }},
         {"bridgeMinQ", [&S](sim::SpellTable& t) { ++S(t).bridgeMinQ; }},
         {"bridgeEndQ", [&S](sim::SpellTable& t) { ++S(t).bridgeEndQ; }},
+        {"bridgeDipQ", [&S](sim::SpellTable& t) { ++S(t).bridgeDipQ; }},
         {"socketSpacing", [&S](sim::SpellTable& t) { ++S(t).socketSpacing; }},
         {"pegLengthQ", [&S](sim::SpellTable& t) { ++S(t).pegLengthQ; }},
         {"aimLevel", [&S](sim::SpellTable& t) { S(t).aimLevel = !S(t).aimLevel; }},

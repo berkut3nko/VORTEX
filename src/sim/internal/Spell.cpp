@@ -103,7 +103,7 @@ namespace vortex::sim {
                                      uint32_t{s.splashRadiusQ}, uint32_t{s.splashDamage}, uint32_t{s.ledgeSpacing}, uint32_t{s.ledgeWidth},
                                      uint32_t{s.ledgeOut}, uint32_t{s.ledgeThick}, uint32_t{s.bandVoxels}, uint32_t{s.drawsRise ? 1u : 0u},
                                      uint32_t{s.stepRise}, uint32_t{s.stepRun}, uint32_t{s.stepWidth}, uint32_t{s.deckWidth}, uint32_t{s.deckThick},
-                                     uint32_t{s.stairsMinRiseQ}, uint32_t{s.bridgeLevelQ}, uint32_t{s.bridgeMinQ}, uint32_t{s.bridgeEndQ},
+                                     uint32_t{s.stairsMinRiseQ}, uint32_t{s.bridgeLevelQ}, uint32_t{s.bridgeMinQ}, uint32_t{s.bridgeEndQ}, uint32_t{s.bridgeDipQ},
                                      uint32_t{s.socketSpacing}, uint32_t{s.pegLengthQ}, uint32_t{s.aimLevel ? 1u : 0u}, uint32_t{s.armTicks},
                                      uint32_t{s.burstRadiusQ}, uint32_t{s.leapMaxTicks}, uint32_t{s.heatLifetimeTicks},
                                      uint32_t{s.heatRadiusQ}, uint32_t{s.scorchDamage}, uint32_t{s.burnTicks}, uint32_t{s.levelFill ? 1u : 0u},
@@ -165,7 +165,7 @@ namespace vortex::sim {
         t.metreQ = Q(1.0);
         t.gestureReachQ = static_cast<uint32_t>(std::lround(31.0 / vs * 16.0));
         t.gestureStepQ = Q(2.0);
-        t.gesturePathQ = Q(12.0);
+        t.gesturePathQ = Q(24.0);   // 12 m before the 16 m wall: a 16 m line on a slope of 0.75 is 20 m
         t.gestureSupportQ = Q(1.0);
         t.ablateRadiusQ = Q(0.25);
         // Tap costs in 1/60 mana (magic.md "Casting: mana, gestures and projectiles"). A shape spell's tap costs as a
@@ -244,7 +244,9 @@ namespace vortex::sim {
             s.bridgeLevelQ = Q(1.0);
             s.bridgeMinQ = Q(3.0);
             s.bridgeEndQ = Q(0.5);
-            s.drawMaxQ = Q(10.0);
+            s.bridgeDipQ = Q(1.5);
+            // The owner's week plan of 2026-12-07: stairs and bridges as long as Barricade Wave's wall (10 m before).
+            s.drawMaxQ = Q(16.0);
         }
         {   // Rebar Lance: two level bores 1 m apart up the face, knit filling both sockets and two pegs out of it.
             SpellDef& s = t.spells[kRebarLance];
@@ -488,7 +490,8 @@ namespace vortex::sim {
             s.drawHalfWidthQ = Q(0.25);
             s.drawHeight = U8(V(1.5));
             s.drawMinQ = Q(1.5);
-            s.drawMaxQ = Q(10.0);
+            // The owner's week plan of 2026-12-07 ("increase its distance"): 16 m (10 m before), 90 mana at most.
+            s.drawMaxQ = Q(16.0);
             s.expiryMap = voxel::Map_Unknit;
         }
         {   // Punch: a blow at the fist point and a Shove capsule along the aim; dispels lasting zones.

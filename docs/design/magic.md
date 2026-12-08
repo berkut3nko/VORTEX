@@ -183,7 +183,9 @@ is 0.4 spells/s per player; with the blast's 0.83/s, 10 players make about 12 ca
 **Gestures** (the client samples; the server checks and decides):
 
 - **Sampling.** While RMB is held, each tick the client traces the aim (the CPU ray query, 30 m). A hit point is kept
-  when it lies 0.5 m or more from the last kept point; at most 16 points and 12 m of path. The camera pitch at the
+  when it lies 0.5 m or more from the last kept point; at most 20 m of path and 16 points (when full, the inner point
+  that bends the line least goes, its neighbours within 1.9 m, so a long stroke keeps its corners and its far end; a bar
+  Barricade Wave, which uses only its first and last point, moves its last point when no inner one can go). The camera pitch at the
   press and at each kept point is kept too. A press with no hit keeps the point 30 m out along the aim.
 - **Preview.** While held, the path shows as a ghost line in the element's colour, and the HUD shows the gesture's
   form word and its mana cost (red when over the pool). LMB while RMB is held cancels; nothing is sent.
@@ -203,11 +205,11 @@ is 0.4 spells/s per player; with the blast's 0.83/s, 10 players make about 12 ca
 
 | Spell                                    | Gesture | Shape                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ---------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Barricade Wave (Burst x Metal)           | Line    | A knit wall 1.5 m high and 0.5 m thick along the drawn polyline, on the ground under each point; 1.5-10 m                                                                                                                                                                                                                                                                                                               |
+| Barricade Wave (Burst x Metal)           | Line    | A knit wall 1.5 m high and 0.5 m thick along the drawn polyline, on the ground under each point; 1.5-16 m (10 m before "Longer walls and sloped bridges") |
 | Firestorm Sweep (Burst x Thermal)        | Line    | The fire front travels along the polyline (spell 8)                                                                                                                                                                                                                                                                                                                                                                     |
 | Flash Freeze (Burst x Frost)             | Line    | The ice strip along the polyline (floe on water): a drawn ice bridge                                                                                                                                                                                                                                                                                                                                                    |
 | Punch (Burst x Pressure)                 | Line    | As a tap; the shove points along the stroke's last segment                                                                                                                                                                                                                                                                                                                                                              |
-| Rising Spire (Plume x Metal)             | Rise    | From the start point S to the end point E: **stairs** when E is 1 m or more above S (knit steps 1 m wide, 0.375 m rise, 0.5 m run, along the horizontal S-E line); a **bridge** when E is within 1 m of S's height and 3 m or more away (a knit deck 1.5 m wide and 0.25 m thick, level at the lower end's height, each end on the ground or on a wall within 0.5 m); else the pillar at S. At most 10 m along the path |
+| Rising Spire (Plume x Metal)             | Rise    | From the start point S to the end point E: a **bridge** when E is 3 m or more away horizontally, each end on the ground or on a wall within 0.5 m, and either E is within 1 m of S's height or the ground under the straight S-E line has a gap (a sample every metre with no solid voxel from 1.5 m over the line down to 1.5 m under the lower end) and the slope is 0.75 or flatter: a knit deck 1.5 m wide and 0.25 m thick (0.375 m when sloped), flush with each end's ground up to its edge and ramping between the edges (from the air row over S's ground to the one over E's), at most as steep as the stairs (a short gap's ramp starts earlier over the lower ground); **stairs** when E is 1 m or more above S and it is no bridge (knit steps 1 m wide, 0.375 m rise, 0.5 m run, along the horizontal S-E line); else the pillar at S. At most 16 m along the slope (10 m before "Longer walls and sloped bridges") |
 | Permafrost Climb (Plume x Frost)         | Rise    | Ice ledges from 0.75 m over S up to E's height on the face, every 0.75 m, alternating sides (a tap: from the wall's foot up 4 m)                                                                                                                                                                                                                                                                                       |
 | Wildfire (Plume x Thermal)               | Rise    | Pitch up the face from S to E                                                                                                                                                                                                                                                                                                                                                                                           |
 | Updraft (Plume x Pressure)               | Rise    | The Lift column at S; its height reaches E's height (3-8 m)                                                                                                                                                                                                                                                                                                                                                             |
@@ -218,7 +220,7 @@ is 0.4 spells/s per player; with the blast's 0.83/s, 10 players make about 12 ca
 - **On the wire** (`SpellGesture`, [mag-8]'s protocol bump): the client sends the kind, the forced form (or AUTO) and
   the points (int32 x 3 each, in q; the pitches are not sent) reliably, in the same tick as the Spell edge it belongs
   to; the server pairs them by the input tick. The server checks each point: within 31 m of the eye at the input's
-  tick, at most 2 m from the last, the path at most 12 m; a Line point and a Rise's S must lie within 1 m of a solid
+  tick, at most 2 m from the last, the path at most 24 m (12 m before "Longer walls and sloped bridges"); a Line point and a Rise's S must lie within 1 m of a solid
   voxel. A failed check refuses `BadGesture`. The spawn guard applies to every voxel of the shape.
 
 **Projectiles** (presentation; the timing is the server's):
@@ -485,6 +487,46 @@ Tests: `Magic.PermafrostClimbLaysLedgesUpTheFacedWall`, `Magic.PermafrostClimbIc
 `Propagate.PlumeLeavesNoFrontCellHanging` (the floor's sheet), `Magic.PunchReachesAPlankWallFourMetresOut`,
 `Magic.PunchTruncatesLiveEnemyZones`.
 
+### Longer walls and sloped bridges (decided 2026-12-08)
+
+The owner's week plan of 2026-12-07, items 4 and 5: "Barricade Wave: increase its distance" and the stair bridges ("a
+bridge between two heights"). The castle draft found the old lengths too short (castle-layout-draft.md R2: "4.5 m:
+too short alone" for the 6 m ditch), and a bridge was made only between ends level within 1 m.
+
+Decided (our recommended answers; same ops, registry, lifetimes and absorb rule; no wire, protocol or player-rule
+change; `SpellTableHash` and the cast golden hash change):
+
+| Value | Before | After |
+|---|---|---|
+| Barricade Wave, longest drawn wall (`drawMaxQ`) | 10 m, 60 mana | 16 m, 90 mana (10 + 5 per metre; the pool is 100) |
+| Rising Spire, longest stairs or bridge along its slope (`drawMaxQ`) | 10 m, 60 mana | 16 m, 90 mana |
+| The server's gesture path (`gesturePathQ`) | 12 m | 24 m (a 16 m line on a 0.75 slope is 20 m) |
+| The client's sampled path (`GestureSampler::kMaxPath`) | 12 m, then the stroke stopped at 16 points | 20 m; when full, the inner point that bends the line least goes (a bar Barricade Wave moves its last point) |
+| The bar's straight wall (`StraightBarricade`) | 10 m, a sample every metre | 16 m, a sample every metre, at most 16 points |
+| A tapped wall | 4.5 m | 4.5 m (unchanged: the Burst strip's budgets stay) |
+
+- **The sloped bridge** (`sim::RiseShapeOn`, integer only): a Rise whose E is 3 m or more away horizontally, both ends
+  within 0.5 m of a solid voxel, and no steeper than the stairs (|dy| x `stepRun` <= horizontal x `stepRise`, 0.75),
+  and, when sloped, 16 m or shorter along its slope (a sloped deck is never cut, so it reaches E), is a bridge when E is within 1 m of S's height (as before) or when the ground under the straight S-E line has a gap:
+  a sample every metre (the ends left out) with no solid voxel from 1.5 m over the line down to `bridgeDipQ` (1.5 m)
+  under the lower end. A voxel outside the walls or not loaded counts as solid (no gap). Else stairs when E is 1 m or
+  more above S (as before; a stroke up a block with no gap under it stays stairs), else the pillar at S.
+- **The deck** (`CastPlanner::PlanRiseDrawn`): from the air row over S's ground to the one over E's ground. It lies
+  flush with each bank up to that bank's edge (walked from the end along the centre line, the last column whose ground
+  is at the end's height), so it fills nothing on the banks, and ramps between the edges. A ramp steeper than the
+  stairs starts earlier over the lower bank (a slab above that ground). The top steps at most 2 voxels (0.25 m, under
+  the player's 0.35 m step) from column to column; a sloped deck is 3 voxels thick (0.375 m) so its columns overlap.
+  A level deck (both grounds at one height) is as before. The mana counts the length along the slope. A sloped
+  bridge's E with no ground under it (on a face) ends the deck at E's own height.
+- **The client** sends a drawn Barricade Wave over a gap as Rising Spire's Rise when its ends are 3 m or more apart,
+  no steeper than 0.75 and, when sloped, 16 m or shorter along the slope (level within 1 m before); its gap ray goes as
+  deep as the server's column. The HUD's price is the server's rule (`sim::SpellManaCostOn`, about 3 000 voxel reads
+  at most per frame while a Rise is drawn); the siege bots price their stairs the same way.
+
+Tests: `Gesture.ARiseOverAGapToHigherGroundMakesARamp` (a player walks it up onto the high bank),
+`Gesture.ARiseOverAGapDownMakesARampAndASteepOneStairs`, `Gesture.ALevelRiseMakesABridge`, `Gesture.ARiseMakesStairs`,
+`Gesture.DrawnSegmentsLandInLineOrder` (the 16 m wall inside one tick's cast work), `Mana.CostsFollowTheTable`.
+
 ### Rising Spire, revised (decided 2026-12-02)
 
 The owner (2026-12-01): "redesign rising spire spell, to make it usefull". Players did not use the pillar with ledges
@@ -513,11 +555,12 @@ three casts build, all on the bar's BUILD page and all as before on the wire (`M
 spawn guard, the absorb rule, the 6 000-voxel cap and every lifetime unchanged):
 
 - **A wall along a drawn line:** Barricade Wave with a drawn Line, as before (a knit wall 1.5 m high on the ground under
-  each point of the line, 1.5-10 m).
-- **A bridge across a gap:** a Barricade Wave line whose ends are level within 1 m, 3 m or more apart, with a point
-  between them 1.5 m or more below the lower end, goes out as Rising Spire's Rise (the client's `ResolveCast`), so the
-  server makes the knit deck from end to end (its ends on the ground within 0.5 m, up to 10 m). Rising Spire drawn on
-  the bar makes stairs or a bridge as before.
+  each point of the line, 1.5-16 m; 10 m before "Longer walls and sloped bridges").
+- **A bridge across a gap:** a Barricade Wave line whose ends are 3 m or more apart and no steeper than the stairs
+  (0.75), with a point between them 1.5 m or more below the lower end, goes out as Rising Spire's Rise (the client's
+  `ResolveCast`), so the server makes the knit deck from end to end (its ends on the ground within 0.5 m, up to 16 m
+  along its slope): level, or a ramp between two heights. Rising Spire drawn on the bar makes stairs or a
+  bridge by the same rule.
 - **A hole filled level** (`SpellDef::levelFill`, Molten Pour): the server takes the level as the median surface (the
   air over the topmost solid voxel, `GroundUnder`) of a ring of columns `flowLateral` (3 m) out from the seed, sampled
   every `flowLateral / 6` voxels. A seed under the level rises through open cells to the level's last row, the Flow runs
@@ -639,8 +682,8 @@ plating's 25 s life and its 2 s crack set the rhythm: a breach window opens ever
   (a tap at the release point, with the spell's form forced); RMB held and drawn 1 m or more shapes it: a Burst spell
   sends a Line, a Plume spell a Rise, a Flow spell a Fall (the release point), a Pierce spell a tap. A Barricade Wave
   drawn on the bar takes only its first and last point (decided 2026-12-02, the owner): the straight line between them,
-  sampled every metre and dropped onto the ground under it, at most 10 m. With a gap on that line (both ends level
-  within 1 m, 3 m or more apart, a sample with no ground within 1.5 m under the lower end) it goes out as Rising
+  sampled every metre (at most 16 points) and dropped onto the ground under it, at most 16 m. With a gap on that line
+  (both ends 3 m or more apart and no steeper than 0.75, a sample with no ground within 1.5 m under the lower end) it goes out as Rising
   Spire's Rise over the line's points: a bridge; else as a Line over the ground points: a wall. While RMB is held the
   ghost line shows that straight wall or bridge and the crosshair shows `WALL 4.0 m` or `BRIDGE 6.0 m` with its cost.
   The game's `--spell-demo bar-barricade` draws a zigzag (a straight 4 m wall) and a line over the moat (a 6 m bridge). LMB while RMB is held cancels. X turns on the advanced gesture mode (the

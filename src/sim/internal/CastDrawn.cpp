@@ -104,17 +104,54 @@ namespace vortex::sim::castplan {
         const int64_t rise = int64_t{def.stepRise}, runQ = int64_t{def.stepRun} * 16;
         int64_t lengthQ = 0;
         int32_t width = 0;
+        // A bridge's deck lies flush with S's ground (its top on the air row over it) up to S's edge, flush with E's
+        // ground from E's edge, and ramps between the edges: deckTop(along). An edge is where the ground under the
+        // centre line, walked from its end, first stops at the end's height. A ramp steeper than the stairs
+        // (stepRise / stepRun) starts earlier over the lower end's ground. Its tops step a voxel or two (under the
+        // player's step height); a sloped deck is a voxel thicker so its columns overlap.
+        int64_t deckRise = 0, rampFrom = 0, rampTo = dirLen;
+        const auto centre = [&](int64_t at) {
+            const glm::i64vec3 p = glm::i64vec3(S) + dir * at / dirLen;
+            return glm::ivec3(static_cast<int32_t>(p.x >> 4), 0, static_cast<int32_t>(p.z >> 4));
+        };
         if (stairs) {
             lengthQ = int64_t{riseShape.steps} * runQ;
             width = def.stepWidth;
             out.stats.steps = riseShape.steps;
         } else {
-            // The deck lies level at the lower end's height.
             glm::ivec3 groundE;
-            if (GroundUnder(cache, E >> 4, metreVoxels, 2 * metreVoxels, groundE)) floorY = std::min(floorY, groundE.y + 1);
-            lengthQ = riseShape.lengthQ;
+            if (GroundUnder(cache, E >> 4, metreVoxels, 2 * metreVoxels, groundE)) deckRise = int64_t{groundE.y} + 1 - floorY;
+            else if (int64_t{E.y} - S.y >= int64_t{def.bridgeLevelQ} || int64_t{S.y} - E.y >= int64_t{def.bridgeLevelQ})
+                deckRise = int64_t{E.y >> 4} - floorY;   // a sloped bridge's E on a face: the deck ends at E's height
+            lengthQ = riseShape.horizontalQ;
             width = def.deckWidth;
+            if (deckRise != 0) {
+                const int32_t floorE = floorY + static_cast<int32_t>(deckRise);
+                const auto solidAt = [&](int64_t at, int32_t floor) {
+                    ++out.stats.visits;
+                    const glm::ivec3 c = centre(at);
+                    return IsSupportId(cache.Get(glm::ivec3(c.x, floor - 1, c.z)));
+                };
+                while (rampFrom + 8 <= dirLen && solidAt(rampFrom + 8, floorY)) rampFrom += 8;
+                while (rampTo - 8 > rampFrom && solidAt(rampTo - 8, floorE)) rampTo -= 8;
+                const int64_t need = (deckRise < 0 ? -deckRise : deckRise) * 16 * def.stepRun / std::max<int64_t>(def.stepRise, 1);
+                if (rampTo - rampFrom < need) {
+                    if (deckRise > 0) rampFrom = std::max<int64_t>(0, rampTo - need);
+                    else rampTo = std::min<int64_t>(dirLen, rampFrom + need);
+                    if (rampTo - rampFrom < need) {
+                        if (deckRise > 0) rampTo = std::min<int64_t>(dirLen, rampFrom + need);
+                        else rampFrom = std::max<int64_t>(0, rampTo - need);
+                    }
+                }
+            }
         }
+        const int32_t deckThick = static_cast<int32_t>(def.deckThick) + (deckRise != 0 ? 1 : 0);
+        const auto floorDiv = [](int64_t a, int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
+        const auto deckTop = [&](int64_t at) {
+            if (deckRise == 0 || at <= rampFrom) return floorY;
+            if (at >= rampTo) return floorY + static_cast<int32_t>(deckRise);
+            return floorY + static_cast<int32_t>(floorDiv(deckRise * (at - rampFrom), std::max<int64_t>(rampTo - rampFrom, 1)));
+        };
         shapeLengthQ = riseShape.lengthQ;
         out.stats.drawnLengthQ = riseShape.lengthQ;
         const uint32_t bandCount = std::max<uint32_t>(1, std::min<uint32_t>(def.bandCount, stairs ? riseShape.steps : 6u));
@@ -131,7 +168,7 @@ namespace vortex::sim::castplan {
                 const glm::ivec3 v(static_cast<int32_t>(p.x >> 4), 0, static_cast<int32_t>(p.z >> 4));
                 if (!taken.Insert(glm::ivec3(v.x, 0, v.z))) continue;
                 ++out.stats.visits;
-                int32_t lo = floorY - static_cast<int32_t>(def.deckThick), hi = floorY;
+                int32_t hi = deckTop(at), lo = hi - deckThick;
                 if (stairs) {
                     const int64_t step = std::min<int64_t>(at / std::max<int64_t>(runQ, 1), int64_t{riseShape.steps} - 1);
                     hi = floorY + static_cast<int32_t>((step + 1) * rise);
