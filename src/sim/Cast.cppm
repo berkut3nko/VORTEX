@@ -252,17 +252,29 @@ export namespace vortex::sim {
     enum class RiseKind : uint8_t { None = 0, Stairs = 1, Bridge = 2, Pillar = 3 };
     struct RiseShape {
         RiseKind kind = RiseKind::None;
-        uint32_t lengthQ = 0;                 ///< the stairs' or the deck's length (q), at most drawMaxQ
+        uint32_t lengthQ = 0;                 ///< the stairs' or the deck's length along its slope (q), at most drawMaxQ
         uint32_t steps = 0;                   ///< the stairs' steps
+        uint32_t horizontalQ = 0;             ///< a bridge: the deck's horizontal extent from S toward E (q)
     };
     /**
      * @brief The shape of a Rise gesture from its first point S to its last point E, from the points only: stairs when E
      * is stairsMinRiseQ or more above S (ceil(rise / stepRise) steps of stepRun, cut to drawMaxQ along their slope);
      * a bridge when E is within bridgeLevelQ of S's height and bridgeMinQ or more away horizontally (the deck cut to
-     * drawMaxQ); else the pillar at S. None for a spell that draws no rise, another gesture or fewer than 2 points.
-     * CastSpell also makes a bridge a pillar when one of its ends lies over nothing.
+     * drawMaxQ along its slope); else the pillar at S. None for a spell that draws no rise, another gesture or fewer
+     * than 2 points. RiseShapeOn decides with the world.
      */
     RiseShape RiseShapeOf(const SpellTable& table, SpellId spell, const SpellGesture& gesture);
+    /**
+     * @brief The shape CastSpell builds for a Rise (magic.md "Longer walls and sloped bridges"): RiseShapeOf, then
+     * - a bridge whose end has no solid voxel within bridgeEndQ is the pillar;
+     * - stairs or the pillar become a sloped bridge when E is bridgeMinQ or more away horizontally, the slope is the
+     *   stairs' (stepRise / stepRun) or flatter, S-E is drawMaxQ or shorter, both ends lie within bridgeEndQ of a solid voxel, and the ground under
+     *   the straight S-E line has a gap: a sample (every metre, the ends left out) with no solid voxel from 1.5 m over
+     *   the line down to bridgeDipQ under the lower end. A voxel outside `walls` or not loaded counts as solid.
+     * Integer only. `visits` and `chunksRead` (optional) count the voxels and chunks read.
+     */
+    RiseShape RiseShapeOn(const voxel::World& world, const OperatorWalls& walls, const SpellTable& table, SpellId spell,
+                          const SpellGesture& gesture, uint32_t* visits = nullptr, uint32_t* chunksRead = nullptr);
 
     /// @brief The zone lead's start tick of a cast at `runTick`.
     uint32_t ZoneStartTick(const SpellTable& table, uint32_t runTick);
@@ -286,8 +298,11 @@ export namespace vortex::sim {
     /// [drawMinQ, drawMaxQ]; 0 when the spell draws no line or the gesture is not a Line of two points or more.
     uint32_t DrawnLengthQ(const SpellTable& table, SpellId spell, const SpellGesture& gesture);
     /// @brief The mana a cast costs (1/60 mana): a drawn shape drawBaseMana + drawManaPerMetre per metre of
-    /// DrawnLengthQ (rounded down), or of a Rise's stairs or bridge (RiseShapeOf), else the spell's tap cost.
+    /// DrawnLengthQ (rounded down), or of a Rise's stairs or bridge (RiseShapeOf: points only; SpellManaCostOn decides as the server), else the spell's tap cost.
     uint32_t SpellManaCost(const SpellTable& table, SpellId spell, const SpellGesture& gesture, uint16_t chargePermille = 1000);
+    /// @brief SpellManaCost with a Rise's shape from RiseShapeOn (what the server charges; the HUD's price).
+    uint32_t SpellManaCostOn(const voxel::World& world, const OperatorWalls& walls, const SpellTable& table, SpellId spell,
+                             const SpellGesture& gesture);
 
     /**
      * @brief The server's checks of a gesture's points (BadGesture when one fails): at most kMaxGesturePoints,
@@ -342,7 +357,7 @@ export namespace vortex::sim {
      * Rune zone on its floor, armed armTicks after the cast; the caster's older rune ends now. Rising Spire: the
      * Plume filled with knit in bands, ledges on the caster's side (a floor hit), a Lift over the column whose
      * floor each band waits for (the band timing rule), ending a lead after the last band; a Rise gesture makes
-     * stairs or a bridge instead (RiseShapeOf). Rebar Lance: two level bores a socketSpacing apart up the face and one
+     * stairs or a bridge instead (RiseShapeOn). Rebar Lance: two level bores a socketSpacing apart up the face and one
      * knit band over both sockets and their pegs, a Root at the hit; a direct hit on an enemy bores nothing.
      * Meteor Leap: the launch of LeapPushOf along `dir` from the feet under the eye (StartLeap in `cast.casterState` when
      * one is given; else the Spell edge's step already started it and the eye is after that step), traced with TraceArc
