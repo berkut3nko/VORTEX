@@ -21,7 +21,7 @@ import vortex.voxel;
 import :cellset;
 import :castplan;
 
-// The Pierce family (magic.md "Pierce (Solid): a bore that pays for every voxel it adds"): Rebar Lance, Shatter Spike, Meltdown Beam and the Dash (cleanup.md R5).
+// The Pierce family (magic.md "Pierce (Solid): a bore that pays for every voxel it adds"): Rebar Lance, Shatter Spike, Meltdown Beam (the Fireball under a full charge: a Pierce that acts at a point) and the Dash (cleanup.md R5).
 
 namespace vortex::sim::castplan {
 
@@ -169,6 +169,40 @@ namespace vortex::sim::castplan {
                 turns = true;
             }
         }
+        return SpellRefusal::None;
+    }
+
+    SpellRefusal CastPlanner::PlanFireball() {
+        // The basic spell (magic.md "The Fireball"; spell 9 under a full charge): a ball of fire to the first face, body or enemy on the aim. On arrival
+        // its Heat sphere lands first (hot metal softens, timber catches where the fire rule runs), then a small blast at
+        // the point that carves what the Heat softened, then the splash: damage and Burning to the enemies round it.
+        FaceHit hit;
+        if (const SpellRefusal refusal = AimFace(hit, false); refusal != SpellRefusal::None) return refusal;
+        const voxel::ShapeQ heat = CapsuleShape(out.hitQ, out.hitQ, def.heatRadiusQ);
+        glm::ivec3 lo, hi;
+        voxel::ShapeVoxelBounds(heat, lo, hi);
+        VoxelCache cache(world, ctx.walls);
+        for (int z = lo.z; z < hi.z; ++z)
+            for (int y = lo.y; y < hi.y; ++y)
+                for (int x = lo.x; x < hi.x; ++x) {
+                    const glm::ivec3 v(x, y, z);
+                    const uint8_t id = cache.Get(v);
+                    if (id != VoxelCache::kWallId && heatMap[id] != id && voxel::InShapeQ(heat, v)) ++out.stats.heated;
+                }
+        out.stats.chunksRead += cache.ChunksRead();
+        if (out.stats.heated > 0) {
+            preOps.push_back({WorldOp::Map(voxel::Map_Heat, heat), NewOwner(1, voxel::Map_Cool, def.heatLifetimeTicks, &heat)});
+            hotFor = std::max<uint32_t>(hotFor, def.heatLifetimeTicks);
+            turns = true;
+        }
+        const glm::ivec3 struck = hit.seed - hit.normal;
+        blowHasVoxel = world.GetVoxel(struck) != 0;
+        blowVoxel = struck;
+        blow = true;
+        blowOnArrival = true;
+        blowOp = WorldOp::Carve(voxel::SphereQ{out.hitQ, def.blowRadiusQ}, def.blowPower);
+        // Goblins round the point take every spell's goblin damage from the caller (GoblinSpell / OfflineSpell).
+        splash = def.splashDamage > 0;
         return SpellRefusal::None;
     }
 

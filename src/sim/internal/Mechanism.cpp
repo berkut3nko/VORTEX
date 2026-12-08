@@ -771,7 +771,7 @@ namespace vortex::sim {
 
     std::string UsePrompt(const Simulation& simulation, const UseTarget& target, uint32_t /*tick*/, bool& greyed) {
         greyed = false;
-        if (target.kind == UseTargetKind::Holdable) return "[E] Pick up";
+        if (target.kind == UseTargetKind::Holdable) return "[LMB] Pick up";   // E picks up too
         if (target.kind == UseTargetKind::Rope) return "[E] Release rope";
         if (target.kind == UseTargetKind::HeldByOther) {
             greyed = true;

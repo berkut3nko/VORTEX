@@ -130,8 +130,10 @@ namespace vortex::sim {
                 const double radius = action.op.sphere.radius / 16.0 * vs;
                 for (const SpellTarget& t : targets) {
                     if (t.player == action.caster || (action.casterTeam != kNoTeam && t.team == action.casterTeam)) continue;
-                    if (CapsuleDistance(centre, glm::dvec3(t.feet), ctx.tuning.radius, ctx.tuning.height) <= radius)
-                        out.damage.push_back(SpellDamage{t.player, action.damage, action.caster, action.spell});
+                    if (CapsuleDistance(centre, glm::dvec3(t.feet), ctx.tuning.radius, ctx.tuning.height) > radius) continue;
+                    out.damage.push_back(SpellDamage{t.player, action.damage, action.caster, action.spell});
+                    // The Fireball's splash sets Burning (Molten Pour's and Pitchfall's have no burnTicks).
+                    if (action.burnTicks > 0) ctx.burning[t.player] = Burning{tick + action.burnTicks, action.caster, action.casterTeam, action.spell};
                 }
                 break;
             }

@@ -56,11 +56,12 @@ namespace {
         }
 
         /// Casts `spell` level at the wall and runs its follow-ups for one second after the flight.
-        uint32_t CastAndCount(sim::SpellId spell) {
+        uint32_t CastAndCount(sim::SpellId spell, uint16_t charge = 1000) {
             sim::SpellCast c;
             c.player = 1;
             c.team = 1;
             c.spell = spell;
+            c.chargePermille = charge;
             c.eye = Eye();
             c.dir = glm::vec3(1.0f, 0.0f, 0.0f);
             const sim::CastSpellResult r = sim::CastSpell(simulation, table, c, ctx, {});
@@ -121,17 +122,20 @@ TEST(Regulation, DestructiveCastsRemoveTheDocumentedStone) {
         int wallX;
         bool planks;
         uint32_t least;   ///< removed before the regulation
+        uint16_t charge = 1000;
     };
+    // Meltdown Beam is spell 9 at a full charge (under it the Fireball, the basic spell: a small crater, no regulation).
     const Case cases[] = {
         {sim::kRebarLance, "rebar lance", 32, false, 138},
-        {sim::kMeltdownBeam, "meltdown beam", 32, false, 294},
+        {sim::kMeltdownBeam, "meltdown beam (a full charge)", 32, false, 294, 1300},
+        {sim::kMeltdownBeam, "fireball (a tap of spell 9)", 32, false, 100},
         {sim::kShatterSpike, "shatter spike", 32, false, 55},
         {sim::kPunch, "punch (planks)", 12, true, 449},
     };
     for (const Case& c : cases) {
         WallYard yard(c.wallX, c.planks);
         ASSERT_TRUE(yard.initialized);
-        const uint32_t removed = yard.CastAndCount(c.spell);
+        const uint32_t removed = yard.CastAndCount(c.spell, c.charge);
         std::printf("regulation: %s removed %u voxels\n", c.name, removed);
         EXPECT_GE(removed, c.least) << c.name;
     }
@@ -170,6 +174,16 @@ TEST(Regulation, BarSpellsHitHarderThanTheBlast) {
     const sim::SpellId offensive[] = {sim::kRebarLance, sim::kMeltdownBeam, sim::kShatterSpike, sim::kFirestormSweep,
                                       sim::kPitchfall,  sim::kPunch,        sim::kMeteorLeap,   sim::kWildfire};
     for (const sim::SpellId s : offensive) EXPECT_GT(PerCast(s), static_cast<uint32_t>(rules.blast.centre)) << int(s);
+    // The Fireball (spell 9 under a full charge; the owner's LMB rework of 2026-12-08) is the basic spell: it hits lighter
+    // than the old blast, for a fifth of the cheapest bar spell's mana, so it is spammed, not saved.
+    const sim::SpellDef& f = t.fireball;
+    const uint32_t fireball = uint32_t{f.directDamage} + f.zoneDamage + f.splashDamage + f.scorchDamage + uint32_t{f.burnTicks} * t.burnHpPerSecond / 60u;
+    std::printf("regulation: fireball: %u per cast (splash %u burn %u ticks), %u m/s, mana %u\n", fireball, f.splashDamage, f.burnTicks, f.speedMs,
+                (f.manaCost + 59u) / 60u);
+    EXPECT_LT(fireball, static_cast<uint32_t>(rules.blast.centre));
+    EXPECT_GE(fireball, 20u);
+    EXPECT_LE(f.manaCost, 5u * 60u);
+    EXPECT_EQ(t.fireballBelowPermille, t.chargeMaxPermille) << "only a full charge casts the beam";
     std::printf("regulation: pitch %u/s, burning %u/s, hazard cap %u/s, mana %u back per second\n", t.pitchHpPerSecond, t.burnHpPerSecond,
                 t.hazardCapHpPerSecond, t.manaPerTick);
     EXPECT_GE(t.hazardCapHpPerSecond, 15u);
@@ -239,6 +253,11 @@ TEST(Regulation, NoSingleSpellKillsFromFullHealthAtFullCharge) {
         std::printf("regulation: spell %u at full charge: %u\n", s, total);
         EXPECT_LT(total, static_cast<uint32_t>(rules.maxHealth)) << int(s);
     }
+    // The Fireball at its largest charge (one permille under the beam's).
+    const sim::SpellDef f = sim::ChargedSpell(t.fireball, static_cast<uint16_t>(t.fireballBelowPermille - 1u));
+    const uint32_t fireball = uint32_t{f.directDamage} + f.zoneDamage + f.splashDamage + f.scorchDamage + uint32_t{f.burnTicks} * t.burnHpPerSecond / 60u;
+    std::printf("regulation: the fireball at its largest charge: %u\n", fireball);
+    EXPECT_LT(fireball, static_cast<uint32_t>(rules.maxHealth));
 }
 
 // The area raise of 2026-12-04 (+25 %): the offensive spells' areas grew, the build spells and the blast kept theirs.

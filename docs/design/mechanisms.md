@@ -1099,7 +1099,8 @@ first; the first version's 64 simulated strands could never all be drawn).
 
 ### Cutting a rope (server, integer)
 
-- **The ray (a direct shot):** in `ResolveRay` (and the offline cast), before the hit, the server tests the ray
+- **The ray (a direct shot):** in `ResolveRay` (and the offline cast until 2026-12-08: since then LMB is the hands and
+  the offline game casts no blast, so offline no ray cuts a rope; a Fireball that cuts the ropes on its flight is open), before the hit, the server tests the ray
   against every rope polyline whose integer AABB meets the ray's box: segment-to-segment distance in 1/16 voxel,
   int64 (the ray is at most `castRange` 60 m = 7680 units and a rope segment at most 2048, so every product fits),
   threshold `ropeRadius + 0.1 m` of aim forgiveness. Every rope the ray passes before its hit point (or within
@@ -1161,6 +1162,48 @@ Where it differs from the design above:
 - **The cheap first step when it comes (stage 5):** climbable fixed ropes and ladders as **climb volumes** (an authored
   box; inside it `StepPlayer` maps forward input to vertical speed; one `PlayerFlag` bit), the rope itself cosmetic.
   No rope physics on players at all.
+
+### LMB, the hands (decided 2026-12-08; hold and throw built, ropes and items designed)
+
+The owner (2026-12-08): "i would leave doors and gates on E and hold/lift object and ropes on LMB also using items like
+potions will be planned". So E stays the use key for every mechanism (doors, gates, levers, the winch, a rope's
+cleat), in reach, as "One use key: E" says. LMB is the hands button: it holds, lifts, drags and throws bodies and, when
+ropes ship, attaches and pulls ropes; using an item such as a potion comes later, also on LMB. The basic spell left LMB
+and is the Fireball, spell 9 on the bar (magic.md "The Fireball and LMB, the hands").
+
+- **Built: hold, lift, drag and throw.** LMB on a body the crosshair meets that `FindUseTarget` names a Holdable sends a
+  Use edge: the server's hold ("One use key: E", "The drag in a session"; `Hold.*`) picks it up, a light body rides in front of the eyes (lift),
+  a heavy one is dragged on its capped spring ("The drag"; `Drag.*`). LMB while holding sends a Cast edge, which the
+  server reads as the throw (`HoldEdges`). E picks up and drops as before. The game sends the Cast edge only with a
+  confirmed hold (`Client::HeldNetId`, not `HoldPending`), and the Use edge only when the target is a Holdable, so LMB
+  never makes the server's blast and never uses a mechanism. The prompt reads `[LMB] Pick up`.
+- **Designed: ropes on LMB** (the rope stage `[mech-2]` is unmerged on `feature/mech-ropes-kit`; this is its input
+  mapping only, no code here):
+
+| Hands state | LMB press | LMB hold | Release |
+|---|---|---|---|
+| Empty, the crosshair on a free rope end or a coil (in use reach) | Takes the rope's end in hand (a hold of the rope's last link: the same `EntityHold` event) | - | - |
+| A rope's end in hand, the crosshair on an anchor (a ring, a hook, a post, a Holdable body) in use reach | Attaches the end there (a `RopeAttach` event; the rope becomes a load rope between its two anchors) | - | - |
+| A rope's end in hand, no anchor under the crosshair | - | Pulls: the hand reels in along the rope at 1 m/s, the drag spring on the far anchor (a body comes, a fixed anchor pulls the player) | Lets go: the end drops where it is |
+| Empty, the crosshair on a taut load rope (a cage, a chandelier) | - | Pulls the load sideways with the drag's capped spring, so it swings | The load swings free |
+| A body held | Throws it (built) | - | - |
+
+  E on a rope's cleat still releases it (mechanism use stays on E). A rope's end in hand counts as a held body for the
+  limits (one thing in hand, the same break distance). Wire: `RopeAttach` is one new event (a protocol bump when the
+  rope stage ships); pulling reuses the hold's drag. Tests when built: `Hands.RopeEndTakesAndAttaches`,
+  `Hands.PullReelsABodyIn`, `Hands.PullOnAFixedAnchorMovesThePlayerOnlyThroughStepPlayer` (a `kPlayerRuleRevision`
+  bump if the pull moves the player), `Hands.LoadRopeSwingsUnderThePull`.
+- **Designed: items later.** An item in hand (a potion, from a later inventory) is used by LMB: a press drinks or throws
+  it (the item decides). With empty hands LMB grabs as above. The order is: a held body or rope end first (LMB throws or
+  pulls), else an item in hand (LMB uses it), else a Holdable or rope end under the crosshair (LMB grabs it). Holding a
+  body puts the item away; using an item never drops a held body. The item use is the server's (one edge, one event),
+  as the hold is.
+- **The Cast button.** Today the hands' throw rides `PlayerButton_Cast`, which with no hold is still the server's blast
+  for bots, drills, the siege tool and the session scripts. When those cast the Fireball instead, the button is renamed
+  `PlayerButton_Hands` with the hands meaning only (one protocol bump, no new bit), and the rope and item actions use
+  it.
+- **Cost (est.).** No new snapshot bytes for hold and throw. Ropes: one event per attach, the drag's existing work per
+  pull. About 2 days after the rope stage merges.
 
 ## Destruction interplay
 
@@ -1364,6 +1407,7 @@ The plan's coordination with networking, M2a, the SI plan and W3 is in [history/
 | **2. Ropes** | Constraint wrapper; load ropes (a cage and a chandelier in the yard); `EntityKind::Rope`, `RopeCut` by ray, by sphere, by anchor and by despawn; the portcullis chain drawn, and **its cut drops and jams the gate**; `GatherRopes` instances and the link models (a `rope` material: `MaterialTableHash` and `buildHash` change); cut halves; `--rope-stress`; **E on a load rope's cleat releases it** (the `Rope` use-target source, `RopeCut` with `Released`, prompt `[E] Release rope`; "One use key: E", "Rope actions"). **Last, cut first if the stage overruns:** decorative strands with wind and sleep (`fx::RopeStrand`, the 24-strand cap) | Rope tests; `--rope-script` exits 0; rope GPU and BVH cost measured at `--rope-stress 26` with and without `--no-ropes` and within budget; the drill with `--bot-casts` cutting ropes ends `hashes equal` and `agree` | 6-7 days |
 | **3. Siege kit** | Winch (hold, crew once per 12 ticks, release hysteresis, HUD ring), drawbridge (riders fall when it rises after the lead cue), both drawbridge chains cut drop it, Button, auto-return sally door, `Locked` from the session file; gate-under-fire bytes measured | Tests; a yard gatehouse drill with bots holding the winch, cutting chains and shooting the gate: `modelsToRubble` counts no mechanism, event bytes per hit recorded | 4-5 days |
 | **4. Placement** | The watch tower door in the default playground (tower / neck scripts re-measured and their CLAUDE.md numbers updated); worldgen W3 gatehouse kit sockets and keep loads from plan indices | Default runs unchanged except the recorded numbers; a generated fort with working gates in a session | 3 days + W3 |
+| **LMB, the hands** (2026-12-08) | "LMB, the hands": hold, lift, drag and throw on LMB (built); ropes on LMB (take, attach, pull; `RopeAttach`, protocol bump) after stage 2; items on LMB later | The tests listed there | about 2 days after stage 2 merges |
 | **5. Later (after M2)** | Climb volumes for ropes and ladders, with **E on a climbable rope = grab to climb** (a `StepPlayer` change: `kPlayerRuleRevision` bump); a drag action for beams, planks and ladders; team locks (`ownerTeam`); crush damage to players; warding release; a player rope tool if still wanted | Decided then | - |
 
 Total for stages 1-4 without W3: est. 25-28 days (the first version said 19-21; the review's rules cost about 3-4
