@@ -731,7 +731,7 @@ TEST(Wire, CheckAndTerrainMessagesRoundTripAtTheirSizes) {
         longer.push_back(0);
         return !net::Decode(shorter, decoded) && !net::Decode(longer, decoded);
     };
-    EXPECT_EQ(net::kProtocolVersion, 27u);   // [castle-6]'s event on the wire (26: charged casts)
+    EXPECT_EQ(net::kProtocolVersion, 28u);   // [mech-2] ropes in sessions, [mech-5] holder, ownerTeam, rope button (27: [castle-6])
 
     // [wp-7] The fight's messages round-trip and refuse a byte too few or too many (FightWire.* for the values).
     {

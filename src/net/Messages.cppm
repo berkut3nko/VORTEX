@@ -57,7 +57,10 @@ export namespace vortex::net {
     /// 27: [castle-6] the event on the wire: RoundUpdate's castle tail (flags u8, then for an event 20 B and 3 B per attacker
     /// side: the claim, the tickets, the dome; 23 B without an event), the roster entry's side tag (+1 B, 7 B), SpawnChoice 30
     /// (client -> server, 2 B), CastRejection Held 15, DamageCause Leave 7.
-    inline constexpr uint16_t kProtocolVersion = 27;
+    /// 28: [mech-2] ropes in sessions: EntityKind::Rope 4 (a 35 B rope state after the spawn's 6 B, with [mech-5]'s holder
+    /// byte), RopeCut 44 (12 B); [mech-5] rope flags Climb 4 and Tether 8, the mechanism desc's ownerTeam (+1 B, 64 B),
+    /// PlayerButton_Rope 128 (kPlayerButtonMask 255).
+    inline constexpr uint16_t kProtocolVersion = 28;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
@@ -337,6 +340,10 @@ export namespace vortex::net {
     uint64_t MechanismTerm(const scene::MechanismSegment& newest, uint8_t flags, const glm::ivec3& modelOffset);
     /// @brief [mech-1] A held body's term of the entity checks: who holds it, its relative yaw and since when.
     uint64_t HeldTerm(uint8_t holder, uint16_t relYaw, uint32_t since);
+    /// @brief [mech-2] A rope's term of the entity checks (a rope has no model): its anchor, its flags, whether and when it
+    /// was cut, and a tether's holder. Not its length (a tether's changes every tick) and not its load (gone on the server
+    /// once despawned, still named on a client).
+    uint64_t RopeTerm(const scene::Rope& rope);
 
     // --- the fight ([wp-7], docs/design/fight.md "Wire") -------------------------------------------
 

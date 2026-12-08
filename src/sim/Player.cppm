@@ -5,7 +5,9 @@ module;
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
+#include <vector>
 
 export module vortex.sim:player;
 
@@ -35,8 +37,13 @@ export namespace vortex::sim {
         /// Charging: it walks at kChargeWalkPermille of the walk speed, never runs, and PlayerState::spellCharge counts
         /// the ticks; the next Spell edge takes that count as its charge.
         PlayerButton_Charge = 64,
+        /// [mech-5] edge: the rope tool (mechanisms.md "The rope tool: [mech-5] as built"): attach a tether to the body in
+        /// the look, tie a held one to the terrain in the look, or let it go; level: reel the tether in. The server
+        /// resolves it (sim::UseRopeTool); nothing is predicted. The game binds it to a key for now (the hands button,
+        /// LMB, later).
+        PlayerButton_Rope = 128,
     };
-    inline constexpr uint8_t kPlayerButtonMask = 127;
+    inline constexpr uint8_t kPlayerButtonMask = 255;
 
     /**
      * @brief What a player does in one tick (docs/design/networking.md "Player movement"): integers
@@ -76,6 +83,8 @@ export namespace vortex::sim {
     enum PlayerFlag : uint8_t {
         PlayerFlag_OnGround = 1,
         PlayerFlag_Held = 2,     ///< The last step was held: its terrain had no collider (StepPlayer's gate).
+        /// [mech-5] On a rope (a climb volume): no gravity; forward climbs, back climbs down, jump lets go (StepPlayer).
+        PlayerFlag_Climbing = 4,
     };
 
     /**
@@ -177,8 +186,17 @@ export namespace vortex::sim {
      * projectiles", 2026-11-27).
      * 6: the Pin zone and Meteor Leap's launch and flight (magic.md spell 9, 2026-11-27).
      * 7: the Charge button's slow walk and PlayerState::spellCharge (magic.md "Charged casts", 2026-12-04).
+     * 8: climbing ([mech-5], mechanisms.md "Climbing: [mech-5] as built"): PlayerFlag_Climbing in a climb volume.
      */
-    inline constexpr uint32_t kPlayerRuleRevision = 7;
+    inline constexpr uint32_t kPlayerRuleRevision = 8;
+    /// @brief [mech-5] Climbing speeds (cm/s): up with forward held, down with back held.
+    inline constexpr int32_t kClimbUpCmS = 200;
+    inline constexpr int32_t kClimbDownCmS = 300;
+    /// @brief [mech-5] A jump off a rope: the kick up and the push away from the look (cm/s).
+    inline constexpr int16_t kClimbLeapUpCmS = 350;
+    inline constexpr int16_t kClimbLeapAwayCmS = 300;
+    /// @brief [mech-5] The climb volume of the feet at `feetQ` (q) live at `tick`: the first in order, or nullptr.
+    const ClimbVolume* ClimbVolumeAt(std::span<const ClimbVolume> climbs, const glm::i64vec3& feetQ, uint32_t tick);
     /// @brief While Charging the wish is the walk speed times this over 1000 (no run).
     inline constexpr uint32_t kChargeWalkPermille = 600;
 
@@ -215,6 +233,8 @@ export namespace vortex::sim {
         /// player alive, with a charge and the spell's form ready, as far as it knows them. The server
         /// decides it from its own state; a predicting client from the owner block it last had.
         bool spellMoveAllowed = true;
+        /// [mech-5] The climb volumes (Simulation::Climbs()); nullptr or empty: nothing to climb.
+        const std::vector<ClimbVolume>* climbs = nullptr;
     };
 
     /// @brief What one StepPlayer did.

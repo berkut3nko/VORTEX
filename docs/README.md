@@ -43,7 +43,7 @@ Rules every document follows:
 | [design/castle-siege.md](design/castle-siege.md) | decision + plan (Hollowkeep v2 on twin crags: the ward maze, the gate sequence, the secret tunnel, the castle event (walk-in entry on the world server, the hall claim, spawn points, the siege compass), 6 attacker routes, the interaction plan, the siege simulation) | [castle-1]..[castle-3] built | code read at `bc40b94` | 84 |
 | [design/castle-interiors.md](design/castle-interiors.md) | decision + plan (Hollowkeep's story and rooms: the history and 10 story beats, 4 castle people and readable notes, the king's hall, kitchen, jail, market, armory, mage tower and living rooms, their budget and stages) | [room-1]..[room-9] built | code read at `b06113f` | 43 |
 | [design/rendezvous.md](design/rendezvous.md) | decision + plan (internet sessions without a public IP: STUN, UDP hole punching, Cloudflare D1) | designed | code read at `a23af7a` (committed as `84ac7e7`) | 36 |
-| [design/open-world.md](design/open-world.md) | decision + plan (no token, the start without flags with the offline fallback, the world mode with sync zones and an edit store, merge and split of zones, parties) | partly built ([world-1], [world-2a], [world-4]) | `d794fe5` + [world-1], [world-2a], [world-4] | 17 |
+| [design/open-world.md](design/open-world.md) | decision + plan (no token, the start without flags with the offline fallback, the world mode with sync zones and an edit store, merge and split of zones, parties, idle regeneration) | partly built ([world-1], [world-2a], [world-4], [world-5]) | `d794fe5` + [world-1], [world-2a], [world-4] | 17 |
 | [design/magic.md](design/magic.md) | decision + plan (spells: four forms x four elements, the 16 siege spells, conjured matter, zones) | designed | code read at `58f2650` | 145 |
 | [design/rules.md](design/rules.md) | decision + current spec (the rules seam `vortex.sim:rules`, the net split) | built | `ed409ee` + [wp-6] | 12 |
 | [design/fight.md](design/fight.md) | decision + current spec (M2a: health, damage, teams, charges, rounds, Felling, fighting bots, the fight HUD, practice) | built | `85bf73b` + [wp-7] | 15 |
@@ -133,6 +133,7 @@ the owner).
 | `[world-2b2]` | Several sim zones: grouping, splits, moves, copies between zones, budgets | - |
 | `[world-3]` | Merge and split of sim zones | - |
 | `[world-4]` | Parties: invite, answer, HUD markers, no damage between members, spawn at the leader | - |
+| `[world-5]` | Idle regeneration: idle cells get their edited chunks back from the generator | - |
 
 ### Destruction ([design/shred.md](design/shred.md#stages); [design/collapse.md](design/collapse.md#stages))
 

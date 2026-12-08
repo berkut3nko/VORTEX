@@ -124,6 +124,22 @@ namespace {
             return sim::CastSpell(simulation, table, c, ctx, targets);
         }
 
+        /// A cast with a charge and a drawn gesture (points in metres, kept as q).
+        sim::CastSpellResult CastDrawn(sim::SpellId spell, const glm::dvec3& eye, const glm::dvec3& target, uint16_t permille,
+                                       sim::GestureKind kind = sim::GestureKind::Tap, const std::vector<glm::dvec3>& points = {}) {
+            sim::SpellCast c;
+            c.player = 0;
+            c.team = 1;
+            c.spell = spell;
+            c.eye = eye;
+            c.dir = glm::vec3(glm::normalize(target - eye));
+            c.chargePermille = permille;
+            c.gesture.kind = kind;
+            for (const glm::dvec3& p : points) c.gesture.pointsQ.push_back(glm::ivec3(glm::floor(p * 128.0)));
+            const std::vector<sim::SpellTarget> targets = Targets();
+            return sim::CastSpell(simulation, table, c, ctx, targets);
+        }
+
         /// Ticks until the cast's projectile has landed (its effects run at T_run + flightTicks); the groups that ran.
         std::vector<sim::BlastResult> Land(const sim::CastSpellResult& r) {
             std::vector<sim::BlastResult> groups;
@@ -559,6 +575,45 @@ TEST(Magic, PermafrostClimbIcesAWallFaceAndRimesIt) {
     while (yard.simulation.Tick() <= r.runTick + yard.table.spells[sim::kPermafrostClimb].lifetimeTicks) yard.Tick();
     EXPECT_EQ(yard.Count({18, kG, -24}, {32, kG + 64, 24}, m.ice), 0u);
     EXPECT_EQ(yard.Count({18, kG, -24}, {32, kG + 64, 24}, m.stoneRimed), 0u);
+}
+
+// The owner's rework of 2026-12-08: a tap at a wall lays a column of ice ledges from the wall's foot up, one every
+// 0.75 m, alternating left and right, each with air above it to stand in and the wall behind it; a full charge adds a
+// ledge; a Rise stroke up the face sets the height.
+TEST(Magic, PermafrostClimbLaysLedgesUpTheFacedWall) {
+    FrostYard yard;
+    ASSERT_TRUE(yard.initialized);
+    const voxel::WorldMaterials& m = yard.Ids();
+    yard.World().FillBox({24, kG, -72}, {32, kG + 64, 72}, m.stone);
+    const glm::dvec3 eye(0.0, kGround + kEye, 0.0625);
+    const sim::CastSpellResult r = yard.Cast(sim::kPermafrostClimb, 0, 1, eye, glm::dvec3(3.0, kGround + 0.5, 0.0625));
+    ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+    EXPECT_EQ(r.stats.steps, 5u) << "4 m on a tap: 5 ledges 0.75 m apart";
+    yard.Land(r);
+    // The face is at x = 24; the ledges stand in x 19..23. Ledge m tops at kG + 6 m; odd ones left (z < 0), even right.
+    for (int ledge = 1; ledge <= 5; ++ledge) {
+        const int top = kG + 6 * ledge;
+        const int zIn = ledge % 2 == 1 ? -4 : 3, zOut = ledge % 2 == 1 ? 3 : -4;
+        EXPECT_EQ(yard.World().GetVoxel({21, top - 1, zIn}), m.ice) << "ledge " << ledge;
+        EXPECT_EQ(yard.World().GetVoxel({23, top - 1, zIn}), m.ice) << "ledge " << ledge << " joins the wall";
+        EXPECT_EQ(yard.World().GetVoxel({21, top - 1, zOut}), 0) << "ledge " << ledge << " alternates";
+        for (int y = top; y < top + 4; ++y) EXPECT_EQ(yard.World().GetVoxel({21, y, zIn}), 0) << "room to stand on ledge " << ledge;
+    }
+    EXPECT_EQ(yard.Count({18, kG + 31, -24}, {24, kG + 64, 24}, m.ice), 0u) << "nothing above 4 m";
+
+    // A full charge: 1.3 x 4 m, one more ledge.
+    const sim::CastSpellResult full = yard.CastDrawn(sim::kPermafrostClimb, glm::dvec3(0.0, kGround + kEye, -6.0), glm::dvec3(3.0, kGround + 0.5, -6.0), 1300);
+    ASSERT_EQ(full.refusal, sim::SpellRefusal::None) << sim::ToString(full.refusal);
+    EXPECT_EQ(full.stats.steps, 6u);
+
+    // A Rise stroke up the face from 1 m to 2.6 m: two ledges above its start.
+    const sim::CastSpellResult rise = yard.CastDrawn(sim::kPermafrostClimb, glm::dvec3(0.0, kGround + kEye, 6.0), glm::dvec3(3.0, kGround + 1.0, 6.0), 1000,
+                                                     sim::GestureKind::Rise, {glm::dvec3(2.99, kGround + 1.0, 6.0), glm::dvec3(2.99, kGround + 2.6, 6.0)});
+    ASSERT_EQ(rise.refusal, sim::SpellRefusal::None) << sim::ToString(rise.refusal);
+    EXPECT_EQ(rise.stats.steps, 2u);
+    yard.Land(rise);
+    EXPECT_EQ(yard.World().GetVoxel({21, kG + 8 + 5, 48 - 4}), m.ice) << "the first ledge 0.75 m above the stroke's start";
+    EXPECT_EQ(yard.Count({18, kG, 32}, {24, kG + 8, 64}, m.ice), 0u) << "nothing under the stroke";
 }
 
 TEST(Propagate, PlumeLeavesNoFrontCellHanging) {

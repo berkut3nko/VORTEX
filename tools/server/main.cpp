@@ -55,6 +55,9 @@
 // with the window and came back). Logs World: lines. [world-2b2]: with zone_window, --walk-apart M sends bot 0 M metres
 // out (--walk-angle) and bot 1 the other way, both casting, while the others stay; the run logs the sim zones at most and
 // fails unless every edited chunk is the same in every sim zone that holds it and in the edit store.
+// [world-5] With idle_regen (or --idle-regen-seconds S) idle cells get their edited chunks back from the generator; the
+// precasts' check then also passes when their chunks hash as before the casts (`World: the precasts' chunks healed`), and
+// the run logs the `Regen:` line at the end.
 //
 // Hollowkeep's event on a world server ([castle-8], castle-siege.md "Entry: walk in from the open world"): --castle-drill (a
 // session with castle_event = 1) sends every bot from the village to an attacker point, puts bot 0 in the hall (the
@@ -585,6 +588,12 @@ int RunServer(int argc, char** argv, uint32_t run) {
     net::ITransport& serverBase = enet ? static_cast<net::ITransport&>(*serverUdp) : static_cast<net::ITransport&>(serverLoop);
     net::ImpairedTransport serverLink(serverBase, impairment, 0x5e7e7u, now);
     net::ServerSettings settings;
+    // [world-5] --idle-regen-seconds S: the idle time of the idle regeneration (open-world.md "Idle regeneration"; 0 off).
+    if (args.Has("--idle-regen-seconds")) session.idleRegenTicks = static_cast<uint32_t>(Number(args, "--idle-regen-seconds", 0)) * 60;
+    if (session.idleRegenTicks != 0 && session.zoneWindowChunks == 0) {
+        Log::Error("--idle-regen-seconds needs a session with zone_window");
+        return 2;
+    }
     settings.session = session;
     for (size_t i = 0; i < siegeBots.size(); ++i) {
         settings.slotTeams.push_back(siegeBots[i].team);
@@ -814,6 +823,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
     uint32_t precastsRun = 0;                    // server casts before the drill's (its report skips them)
     std::optional<net::SyncBox> spawnBox;        // [world-2a] the precasts' chunks, hashed again at the end
     voxel::WorldHashResult spawnHash;
+    voxel::WorldHashResult spawnPristine;        // [world-5] ... and before the casts (idle regeneration heals them)
     if (precasts > 0) {
         const sim::RegionDesc& r = server.Region();
         const voxel::World& w = server.Simulation().World();
@@ -827,6 +837,14 @@ int RunServer(int argc, char** argv, uint32_t run) {
             x1 = mid + 30.0;
         }
         const double top = static_cast<double>(r.heightRange.y) - 1.0;
+        if (session.serverWindowChunks != 0) {
+            const double mid = 0.5 * (x0 + x1);
+            const auto cx = static_cast<int32_t>(std::floor(mid / chunk)), cz = static_cast<int32_t>(std::floor(z / chunk));
+            const glm::ivec2 rows = sim::RegionRows(r);
+            spawnBox = net::SyncBox{glm::ivec3(cx - 10, rows.x, cz - 4), glm::ivec3(20, rows.y - rows.x, 8)};
+            // Only with idle regeneration on: a hash before the casts builds chunks early and changes the store's use (G27).
+            if (session.idleRegenTicks != 0) spawnPristine = server.HashOver(*spawnBox);
+        }
         uint32_t queued = 0;
         for (uint32_t k = 0; k < precasts; ++k) {
             const double x = x0 + (x1 - x0) * (static_cast<double>(k) + 0.5) / static_cast<double>(precasts);
@@ -847,11 +865,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
         precastsRun = queued;
         Log::Info("Precasts: {} of {} casts along z = {:.1f} m run before any client joined; opSeq {}, {} modified chunks", queued, precasts, z,
                   server.LastOpSeq(), server.ModifiedChunks());
-        if (session.serverWindowChunks != 0) {
-            const double mid = 0.5 * (x0 + x1);
-            const auto cx = static_cast<int32_t>(std::floor(mid / chunk)), cz = static_cast<int32_t>(std::floor(z / chunk));
-            const glm::ivec2 rows = sim::RegionRows(r);
-            spawnBox = net::SyncBox{glm::ivec3(cx - 10, rows.x, cz - 4), glm::ivec3(20, rows.y - rows.x, 8)};
+        if (spawnBox) {
             spawnHash = server.HashOver(*spawnBox);
             Log::Info("World: the precasts' chunks hash {:016x} ({} chunks)", spawnHash.hash, spawnHash.solidChunks);
         }
@@ -1838,7 +1852,13 @@ int RunServer(int argc, char** argv, uint32_t run) {
     }
     if (spawnBox) {
         const voxel::WorldHashResult again = server.HashOver(*spawnBox);
-        if (again.Complete() && spawnHash.Complete() && again.hash == spawnHash.hash && again.solidChunks == spawnHash.solidChunks) {
+        const bool healed = session.idleRegenTicks != 0 && again.Complete() && spawnPristine.Complete() && again.hash == spawnPristine.hash &&
+                            again.solidChunks == spawnPristine.solidChunks && spawnPristine.hash != spawnHash.hash;
+        if (healed) {
+            // [world-5] The bots were away longer than the idle time: the village's precasts got their chunks back from the
+            // generator (open-world.md "Idle regeneration").
+            Log::Info("World: the precasts' chunks healed: hash {:016x} ({} chunks), as before the casts", again.hash, again.solidChunks);
+        } else if (again.Complete() && spawnHash.Complete() && again.hash == spawnHash.hash && again.solidChunks == spawnHash.solidChunks) {
             Log::Info("World: the precasts' edits came back: hash {:016x} ({} chunks)", again.hash, again.solidChunks);
         } else {
             Log::Error("World: the precasts' chunks hash {:016x} ({} chunks) at the end, {:016x} ({} chunks) after the casts", again.hash,

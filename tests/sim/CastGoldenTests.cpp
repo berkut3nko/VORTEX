@@ -272,10 +272,11 @@ namespace {
         tap(sim::kUpdraft, At(4.0, 2.0, 4.0), At(6.0, 0.0, 4.0));
         tap(sim::kPermafrostClimb, At(3.0, 1.62, 1.5), At(5.0, 0.8, 1.5));
         tap(sim::kPermafrostClimb, At(-4.0, 1.62, 3.5), At(-4.0, 0.0, 4.5));
-        // Pierce: bores into stone, planks and iron; a dash; a bore through the enemy.
+        // Pierce: bores into stone, planks and iron; the Fireball (spell 9 on a tap); a dash; a bore through the enemy.
         tap(sim::kRebarLance, At(2.5, 1.62, 0.5), At(5.0, 1.2, 0.5));
         tap(sim::kRebarLance, At(1.0, 1.62, -4.0), At(2.0, 1.4, -4.0));
         tap(sim::kMeltdownBeam, At(2.5, 1.62, 3.5), At(5.0, 1.0, 3.5));
+        s.push_back({sim::kMeltdownBeam, At(2.5, 1.62, 3.0), At(5.0, 1.0, 3.0), GestureKind::Tap, {}, false, 1300});   // the beam
         s.push_back({sim::kDash, At(-8.0, 1.62, 8.0), At(-4.0, 1.62, 8.0), GestureKind::Tap, {}, true});
         tap(sim::kShatterSpike, At(2.5, 1.62, 1.75), At(5.0, 2.0, 1.75));
         tap(sim::kShatterSpike, At(10.0, 1.62, -12.0), At(14.0, 1.62, -12.0));
@@ -381,9 +382,11 @@ namespace {
         return run;
     }
 
-    // The golden hashes: the op streams as CastSpell emitted them before cleanup.md P2 and R5 (2026-12-07).
-    constexpr uint64_t kOfflineGolden = 0x0d08f4767b23df51;
-    constexpr uint64_t kServerGolden = 0x0d08f4767b23df51;
+    // The golden hashes: the op streams as CastSpell emitted them before cleanup.md P2 and R5 (2026-12-07), re-pinned on
+    // 2026-12-08 when a tap of spell 9 became the Fireball and the script gained a full-charge Meltdown Beam (0x0d08f4767b23df51
+    // before), and again when Permafrost Climb laid ledges and Punch reached 4 m (0xcb5531596b60c148 before).
+    constexpr uint64_t kOfflineGolden = 0xd40ed8c09fd9eda2;
+    constexpr uint64_t kServerGolden = 0xd40ed8c09fd9eda2;
 }
 
 TEST(CastGolden, EveryOpOfEverySpellIsAsBefore) {

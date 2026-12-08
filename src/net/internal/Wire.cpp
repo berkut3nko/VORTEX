@@ -200,6 +200,7 @@ namespace vortex::net {
     bool operator==(const EntitySpawn& a, const EntitySpawn& b) {
         if (a.netId != b.netId || a.kind != b.kind) return false;
         if (a.kind == EntityKind::Light) return a.light == b.light;
+        if (a.kind == EntityKind::Rope) return a.rope == b.rope;
         const ObjectSpawn& x = a.object;
         const ObjectSpawn& y = b.object;
         const bool held = (x.flags & kObjectHeld) == 0 || (x.holder == y.holder && x.relYaw == y.relYaw && x.holdSince == y.holdSince);
@@ -506,7 +507,7 @@ namespace vortex::net {
             return s;
         }
 
-        /// The 63 B desc and the 24 B state of a mechanism spawn, then its segments ([mech-1] card 8).
+        /// The 64 B desc ([mech-5]: with ownerTeam) and the 24 B state of a mechanism spawn, then its segments ([mech-1] card 8).
         void WriteMechanism(ByteWriter& out, const MechanismState& m) {
             const scene::MechanismDesc& d = m.desc;
             out.U8(static_cast<uint8_t>(d.kind));
@@ -522,6 +523,7 @@ namespace vortex::net {
             WriteBox(out, d.blockBox);
             WriteBox(out, d.hingeBox);
             out.U8(d.pushAxis);
+            out.U8(d.ownerTeam);
             out.U8(d.anchorCount);
             for (const glm::ivec3& anchor : d.anchors)
                 for (int a = 0; a < 3; ++a) out.I32(anchor[a]);
@@ -548,6 +550,7 @@ namespace vortex::net {
             d.blockBox = ReadBox(in);
             d.hingeBox = ReadBox(in);
             d.pushAxis = in.U8();
+            d.ownerTeam = in.U8();
             d.anchorCount = in.U8();
             for (glm::ivec3& anchor : d.anchors)
                 for (int a = 0; a < 3; ++a) anchor[a] = in.I32();
@@ -556,7 +559,9 @@ namespace vortex::net {
             m.linkedNetId = in.U32();
             for (int a = 0; a < 3; ++a) m.spawnVoxel[a] = in.I32();
             m.quarterTurns = in.U8();
-            if (in.Failed() || kind < 1 || kind > 3 || count == 0 || count > scene::kMechanismSegments || m.quarterTurns > 3) return false;
+            if (in.Failed() || kind < 1 || kind > 6 || count == 0 || count > scene::kMechanismSegments || m.quarterTurns > 3 ||
+                d.ownerTeam > sim::kTeamCount)   // [mech-5] 0 (anyone) or a team
+                return false;
             d.kind = static_cast<scene::MechanismKind>(kind);
             if (!sim::ValidateMechanismDesc(d, modelSize)) return false;
             const bool segments = ReadItems(in, count, m.segments, [](ByteReader& r, scene::MechanismSegment& s) {
@@ -584,6 +589,19 @@ namespace vortex::net {
                     out.F32(spawn.light.radius);
                     return;
                 }
+                if (spawn.kind == EntityKind::Rope) {
+                    const RopeState& r = spawn.rope;
+                    for (int a = 0; a < 3; ++a) out.I32(r.anchorVoxel[a]);
+                    out.U32(r.loadNetId);
+                    for (int a = 0; a < 3; ++a) out.I16(static_cast<int16_t>(r.attachQ[a]));
+                    out.F32(r.length);
+                    out.U8(r.flags);
+                    out.U8(r.cut ? 1 : 0);
+                    out.U16(r.cutFraction);
+                    out.U32(r.cutTick);
+                    out.U8(r.holder);
+                    return;
+                }
                 const ObjectSpawn& o = spawn.object;
                 WriteVec3(out, o.position);
                 WriteQuat(out, o.rotation);
@@ -603,6 +621,13 @@ namespace vortex::net {
                 out.U8(static_cast<uint8_t>(EventKind::MechanismMove));
                 out.U32(m.netId);
                 WriteSegment(out, m.segment);
+            }
+            void operator()(const RopeCut& c) const {
+                out.U8(static_cast<uint8_t>(EventKind::RopeCut));
+                out.U32(c.netId);
+                out.U32(c.tick);
+                out.U16(c.fraction);
+                out.U8(c.cause);
             }
             void operator()(const EntityHold& h) const {
                 out.U8(static_cast<uint8_t>(EventKind::EntityHold));
@@ -701,6 +726,25 @@ namespace vortex::net {
                     spawn.light.intensity = in.F32();
                     spawn.light.radius = in.F32();
                     if (in.Failed()) return false;
+                } else if (entity == static_cast<uint8_t>(EntityKind::Rope)) {
+                    spawn.kind = EntityKind::Rope;
+                    RopeState& r = spawn.rope;
+                    for (int a = 0; a < 3; ++a) r.anchorVoxel[a] = in.I32();
+                    r.loadNetId = in.U32();
+                    for (int a = 0; a < 3; ++a) r.attachQ[a] = in.I16();
+                    r.length = in.F32();
+                    r.flags = in.U8();
+                    const uint8_t cut = in.U8();
+                    r.cutFraction = in.U16();
+                    r.cutTick = in.U32();
+                    r.holder = in.U8();
+                    if (in.Failed() || (r.flags & ~kRopeFlagsMask) != 0 || cut > 1 || !std::isfinite(r.length) || r.length < 0.0f ||
+                        r.length > kRopeMaxLength)
+                        return false;
+                    // [mech-5] a tether has a holder and a load and is no chain; every other rope has no holder.
+                    const bool tether = (r.flags & scene::RopeFlag_Tether) != 0;
+                    if (tether != (r.holder != 0) || (tether && (r.loadNetId == 0 || (r.flags & scene::RopeFlag_Chain) != 0))) return false;
+                    r.cut = cut != 0;
                 } else if (entity == static_cast<uint8_t>(EntityKind::Object) || entity == static_cast<uint8_t>(EntityKind::Mechanism)) {
                     spawn.kind = static_cast<EntityKind>(entity);
                     ObjectSpawn& o = spawn.object;
@@ -762,6 +806,16 @@ namespace vortex::net {
                 m.segment = ReadSegment(in);
                 if (in.Failed()) return false;
                 event = m;
+                return true;
+            }
+            case EventKind::RopeCut: {
+                RopeCut c;
+                c.netId = in.U32();
+                c.tick = in.U32();
+                c.fraction = in.U16();
+                c.cause = in.U8();
+                if (in.Failed() || c.cause == 0 || c.cause > kMaxRopeCutCause) return false;
+                event = c;
                 return true;
             }
             case EventKind::EntityHold: {

@@ -4,8 +4,8 @@
 
 | | |
 |---|---|
-| Status | [world-1] built (no token, the start without flags, the offline fallback). [world-4] built (parties, protocol 19). [world-2a] built (one zone that follows the players). [world-2b1] built (skip events, audiences, the shared edit store, protocol 20). [world-2b2] and [world-3] built (sim zones, splits and merges, protocol 22, gate G27). |
-| Decided | - Owner's request (2026-11-30): "improve server sessions implement real open online world with sync in zones, remove token system, if server is open on stallion-macau.tun.ply.gg:16487 connect to it if not go to offline, so friends can just double click on exe without argument flags, party maker feature, in game click on player to add to party and discover world together, dynamic sync zone". <br> - Us (2026-11-30): items 1-7 of "Decision in brief", each with the recommended answer. |
+| Status | [world-1] built (no token, the start without flags, the offline fallback). [world-4] built (parties, protocol 19). [world-2a] built (one zone that follows the players). [world-2b1] built (skip events, audiences, the shared edit store, protocol 20). [world-2b2] and [world-3] built (sim zones, splits and merges, protocol 22, gate G27). [world-5] built (idle regeneration, no protocol change). |
+| Decided | - Owner's request (2026-12-07, week plan item 6): idle regeneration, "Idle regeneration" ([world-5]); us (2026-12-08): its answers. <br> - Owner's request (2026-11-30): "improve server sessions implement real open online world with sync in zones, remove token system, if server is open on stallion-macau.tun.ply.gg:16487 connect to it if not go to offline, so friends can just double click on exe without argument flags, party maker feature, in game click on player to add to party and discover world together, dynamic sync zone". <br> - Us (2026-11-30): items 1-7 of "Decision in brief", each with the recommended answer. |
 | Next | A review of [world-2a] .. [world-4]. |
 | Open | "Open questions" 1-4, each with the recommended answer. |
 | History | - (nothing moved yet) |
@@ -278,6 +278,87 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
   moves when its box and the flood margin are loaded. The `World: slot N moved ... after T ticks of loading` line
   names the wait.
 
+## Idle regeneration ([world-5])
+
+Owner's request (2026-12-07, week plan item 6): "implement chunk regeneration of terrain, structures when no activity
+in region, 2 min delay like". Settled 2026-12-08 at the start of [world-5], each with the recommended answer.
+
+- **What it does.** On a world server, a part of the map where no player was near for `idle_regen` seconds (120 on
+  `world.session`) gets its edited chunks back from the generator: blast holes, conjured matter, broken walls and
+  houses (the land generator stamps the structures). The edit store and the `modified` map lose those entries, so the
+  open world heals and the store does not grow without limit. Session key `idle_regen = S` (seconds, 0 off, the
+  default; only with `zone_window`); `vortex_server --idle-regen-seconds S` sets it for a run
+  (`ServerSettings::session.idleRegenTicks`). Server-only: no wire byte, no protocol change, no player rule change.
+- **The unit is a cell:** 8 x 8 chunk columns (32 x 32 m), full height (`net::kRegenCellChunks`). Only the cell's
+  chunks in the `modified` map are made again; a pristine chunk costs nothing. A cell is never split over a client:
+  either all its chunks are made again, or the ones a client window holds wait (below).
+- **Activity keeps a cell.** A cell's idle clock starts again (its `lastActive` tick) when, at the scan (every 60
+  ticks, `kRegenScanTicks`), any of these holds:
+  1. A joined player's client window (as its last `WindowUpdate`, else 48 chunks round the feet) grown by one cell
+     (8 chunks, `kRegenMarginChunks`) meets it. With 48-chunk clients a player keeps everything within about 128 m
+     on x and z. So a cell that resets is at least 32 m outside every client window: no client sees it change.
+  2. An operation changed a chunk of it (`EmitOp`; also an expiry of conjured matter).
+  3. A sim zone whose window meets it has scheduled work (`CastContext::schedule`: conjured matter waiting to expire,
+     a moving front); the expiry operation must find its matter.
+  4. A replicated body in it is awake (not at rest), or a held one.
+  An operation in the first tick of a cell's reset counts too (`>=`). Recommended over "edits only" (a player who watches a ruin would see it heal) and over "a player within a radius"
+  alone (an expiry would land on pristine ground).
+- **How the clients get it: no message.** The reset marks the chunks pristine (out of the `modified` map, out of the
+  edit store, `World::ForgetEdits` in every sim zone). A client window never holds a reset chunk (activity 1), and a
+  client keeps no chunk outside its window (`keepUnloadedEdits` is refused on a client). When a client's window later
+  enters the chunk, the `WindowAck` has no modified bit for it, and the client generates it, as the server's zones
+  do: the same generator (`buildHash`), so the hashes are equal by construction. Recommended over ops in the opSeq
+  stream (a "restore" op would carry whole chunks to clients that do not hold them, and every op is integer contract)
+  and over `ChunkData` (no client holds the chunk). Guard: a chunk that a client window holds at the reset tick (a
+  teleport or a respawn landed there since the scan) is not made again; its cell is active again. A `WindowUpdate`
+  that arrives after the reset is answered from the new `modified` map; one that came before has put the chunk in
+  `p.window`, so the guard holds it.
+- **A sim zone that holds the chunk** (the village's zone, which never ends, or a lone zone near its edge) makes it
+  again from the generator, whole within the tick: `SetChunkEncoded(Edit)` in every zone whose window holds it, as the
+  castle's reset does (`Server::Impl::MakeChunkPristine`, shared with it), the hash cache marked stale. A chunk no zone
+  holds is only forgotten: the next zone that loads it generates it. Physics: the installed chunk counts as edited, so
+  its colliders are made again and a parked body over it wakes.
+- **Bodies, ropes, mechanisms, fires.** At the start of a cell's reset (after a last look that no client window holds
+  it: a respawn or a teleport since the scan makes the cell active again and nothing goes), in every sim zone whose
+  window meets the cell: replicated bodies at rest whose centre is in the cell are despawned (`Destroyed`: rubble,
+  detached pieces, crates; a crate leaves its owner's list), except mechanisms (the village's gate doors stay as they
+  are: they hinge on plan data, not on the terrain) and held bodies; a rope whose anchor is in the cell, or whose load
+  goes, is cut away (`EntityDespawn`), except a mechanism's chain. Fire on the server is voxel
+  ids only (spread is offline only), so it goes with its chunk; hot slag or metal too. Magic zones (slick ground,
+  wards) hold their zone's schedule, so their cell waits (activity 3).
+- **The castle event keeps priority.** A chunk that meets the dome (`ChunkMeetsDome`) is never in a cell's list: the
+  castle's own reset ("Time limits and the reset" in [castle-siege.md](castle-siege.md)) makes those, and only after
+  its event. While the castle's reset runs, the idle regeneration does no work that tick, so their two budgets never
+  add up in one tick.
+- **Budget, no hitch.** A due cell goes into a queue (key order: x, then z). Per tick at most 4 cells start
+  (`kRegenStartsPerTick`), at most 4 chunks are made again in a zone (`kRegenMadePerTick`) and at most 256 chunks are
+  only forgotten (`kRegenForgottenPerTick`; a map erase and a store erase each, e: 1-3 us). A cell may take several
+  ticks; every chunk is whole within its tick, so a check never sees half a chunk. A chunk whose zone has no free store
+  slot is not made again (`ZonesCanTake`): its cell waits, so no zone keeps an old copy that a later unload would write
+  back. The scan turns the keep boxes into the set of cells they cover (about 100 per player) and looks up each cell
+  that holds edited chunks once (a map of cell -> chunks, fed by `EmitOp`): under 0.1 ms with 1 000 cells (e).
+- **What is logged.** One line per reset cell, `Regen: cell (X, Z) after S s idle: N chunks (M made in zones, F
+  forgotten), B bodies, R ropes, T ticks, X ms` (a cell stopped on the way: `Regen: cell (X, Z) waits ...`), and one
+  more line in `WorldLine()`: `Regen: idle S s, C cells waiting, R cells reset, N chunks (M made in zones, F
+  forgotten), B bodies, R ropes, H held by a client window, F by a full store, at most X ms a tick (scan Y ms)`.
+- **Measured** (2026-12-08, Windows PC, dev build, G26: 2 bots 1 km out, the village's 10 precasts): 4 cells, 30
+  chunks made again in the village's zone, 2-3 ticks a cell (4 chunks a tick), 3.4-5.6 ms a cell, at most 3.63 ms in
+  one tick (about 0.9 ms a chunk under the drill's load), the scan under 0.02 ms; hashes equal, 0 hash mismatches. A
+  chunk that is only forgotten costs no generation (unit tests). On the UHD 620 laptop the tick cost is estimated at
+  1.5-2 times that (e).
+- **Offline: skipped.** The offline game has no server: its world is the player's own, and its region files keep the
+  edits on purpose (the editor). The in-process server of `--connect` is a world server like any other and does it
+  when its session sets `idle_regen`.
+- **The gates.** G26's bots are about 1 km out for longer than 120 s, so the village's precasts heal while they are
+  away: G26 now wants `World: the precasts' chunks healed` (their hash at the end equals the hash before the casts)
+  and a `Regen:` line with at least one cell reset. G27 proves the edit store across zones (the walkers' far edits
+  come back from it), and its walkers are away longer than 120 s too: it runs with `--idle-regen-seconds 0` (without
+  it, 3 of the walkers' cells healed and the far-edit check failed, as it should).
+
+Rejected: a reset by sim zone (a zone ends whenever its players leave, and the spawn's never ends, so the village would
+never heal); a reset of whole 1 km squares (one player at the edge would keep a whole square edited); a saved copy of
+the old chunks (memory for nothing: the generator makes them).
+
 ## Merge and split ([world-3])
 
 - **Split:** a sim zone whose members fall into more than one group keeps the spawn's group, else the group with most
@@ -324,6 +405,7 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 | [world-2b2] | Several sim zones (`zone_window`): the grouping (`net::PlanZones`), splits into new zones, moves, the write-through edit store and the copies between zones, budgets, the `World:` lines | **Built** (not reviewed); `ZonePlan.*`, `WorldZones.AFarPlayerGetsItsOwnZoneAndEditsPassBetweenZones`, `WorldZones.AnEditStoreOverItsCapRefusesCasts`, `WorldZones.BodiesSurviveAMoveAndComeBackToTheMover`, `Hold.AHeldBodyStaysInItsZoneWhenTheHolderMovesAway`, gate G27; a member the leash would hold leaves its group (playtest fix of 2026-12-05, `PartyNet.PartyMembersWhoWalkApartFeelNoPull`) | - | - |
 | [world-3] | Merge and split of sim zones (the same plan as [world-2b2]: a group takes a zone wide enough or a new one), `vortex_server --walk-apart`, gate G27 | **Built** (not reviewed); gate G27 | - | - |
 | [world-4] | Parties: invite, answer, HUD markers, no damage between members, spawn at the leader | **Built** (not reviewed); `Party.*`, `PartyNet.*`, `vortex_server --bot-party` | - | - |
+| [world-5] | Idle regeneration: cells of 8 x 8 chunk columns with no player near for `idle_regen` seconds get their edited chunks back from the generator (no message; the castle's dome excluded), bodies at rest and ropes there go, 4 made and 256 forgotten chunks a tick at most | **Built** (not reviewed); `IdleRegen.*`, gate G26's `healed` check | - | - |
 
 Acceptance:
 - [world-1]: a start with nothing at the address falls back to the offline game within about 3 s (`--try-connect` to

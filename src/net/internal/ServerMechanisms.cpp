@@ -49,8 +49,15 @@ namespace vortex::net {
         const bool hollowkeep = region.templateId == sim::RegionTemplateId::Hollowkeep;
         if (!hollowkeep && (!settings.session.mechanisms || region.templateId != sim::RegionTemplateId::Playground)) return;
         // Hollowkeep's portcullis and lever are the template's own (no operations: the land generator stamps the castle).
-        const sim::RegionTemplate yard =
-            hollowkeep ? tmpl : sim::MechanismYardTemplate(zone->simulation->World(), zone->simulation->WorldMaterialIds(), tmpl.anchor);
+        sim::RegionTemplate yard = hollowkeep ? tmpl
+                                              : sim::MechanismYardTemplate(zone->simulation->World(), zone->simulation->WorldMaterialIds(),
+                                                                           tmpl.anchor, settings.session.gatehouse);
+        // [mech-3] The session file's locked mechanisms spawn Locked.
+        for (const uint8_t i : settings.session.lockedMechanisms)
+            if (i < yard.mechanisms.size()) yard.mechanisms[i].desc.flags |= scene::MechanismDesc_Locked;
+        // [mech-5] Team locks.
+        for (const auto& [i, team] : settings.session.teamLocks)
+            if (i < yard.mechanisms.size()) yard.mechanisms[i].desc.ownerTeam = team;
         if (!hollowkeep)
             for (const sim::WorldOp& op : yard.ops) {
                 const sim::OpResult r = sim::ApplyOp(zone->simulation->World(), op);
@@ -67,6 +74,7 @@ namespace vortex::net {
             EmitMechanismSpawn(ids[i], zone->mechanisms[i]);
         }
         stats.mechanisms = static_cast<uint32_t>(zone->mechanisms.size());
+        BuildYardRopes(yard);   // [mech-2]
         Log::Info("Mechanisms: server: {} built: {} mechanisms, {} operations", hollowkeep ? "Hollowkeep" : "yard", zone->mechanisms.size(),
                   hollowkeep ? size_t{0} : yard.ops.size());
     }
@@ -183,13 +191,18 @@ namespace vortex::net {
             return;
         }
         ++stats.uses;
+        if (kind == sim::UseTargetKind::Rope) {   // [mech-2] E on a cleat releases its rope
+            pl.useResult = UseRope(t.entity, now);
+            if (pl.useResult != sim::UseResult::None) ++stats.usesRefused;
+            return;
+        }
         if (kind != sim::UseTargetKind::Mechanism && kind != sim::UseTargetKind::Info) {
             pl.useResult = sim::UseResult::NoTarget;
             ++stats.usesRefused;
             return;
         }
         std::vector<sim::MechanismChange> changes;
-        pl.useResult = sim::ApplyUse(*zone->simulation, t, eye, now, UseLead(), changes);
+        pl.useResult = sim::ApplyUse(*zone->simulation, t, eye, now, UseLead(), changes, fight.fighters[p.slot].team);
         if (pl.useResult != sim::UseResult::None) ++stats.usesRefused;
         EmitMechanismChanges(changes);
         if (pl.useResult == sim::UseResult::None) {
@@ -356,8 +369,13 @@ namespace vortex::net {
         const scene::Scene& scene = zone->simulation->Scene();
         for (auto& [id, p] : peerTable.peers)
             if (p.player && InZone(p) && p.player->held != scene::kNoEntity &&
-                (!scene.IsValid(p.player->held) || !scene.TryGet<scene::Held>(p.player->held)))
+                (!scene.IsValid(p.player->held) || !scene.TryGet<scene::Held>(p.player->held))) {
                 p.player->held = scene::kNoEntity;
+                // An echo window as an auto-drop's: a throw edge sent before the client saw the hold end is swallowed,
+                // never a blast (the game's LMB sends Cast only while it sees a confirmed hold).
+                p.player->autoReleaseTick = Tick();
+                p.player->autoReleaseEcho = LeadOf(id, *p.player);
+            }
     }
 
     void Server::Impl::StepHolds() {

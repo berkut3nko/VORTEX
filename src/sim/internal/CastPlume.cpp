@@ -184,8 +184,100 @@ namespace vortex::sim::castplan {
     }
 
     SpellRefusal CastPlanner::PlanPermafrostClimb() {
+        // A climb of ice ledges up the faced wall (the owner's rework of 2026-12-08: the sheet of ice gave nothing to stand
+        // on). A tap: from the floor at the wall's foot under the aim up to riseMax (the charge scales it). A Rise stroke
+        // up the face (the precise form): from its start to its end's height, the ledges following it sideways. The
+        // ledges are ledgeWidth wide, stand ledgeOut out from the face, ledgeThick thick, one every ledgeSpacing of height,
+        // and alternate left and right of the line so the one above never hangs over the head. A floor or ceiling hit
+        // keeps the sheet of ice.
         FaceHit hit;
         if (const SpellRefusal r = AimFace(hit, true); r != SpellRefusal::None) return r;
+        if (hit.normal.y != 0 || def.ledgeSpacing == 0) return PlanPermafrostSheet(hit);
+        VoxelCache cache(world, ctx.walls);
+        const glm::ivec3 n = hit.normal;
+        const int along = n.x != 0 ? 2 : 0;             // the face's horizontal axis
+        glm::ivec3 base = hit.seed;                     // the air cell in front of the face
+        int32_t height = def.riseMax;
+        int32_t endAlong = base[along];
+        const bool stroke = gesture.kind == GestureKind::Rise && gesture.pointsQ.size() >= 2;
+        bool fromStroke = false;
+        if (stroke) {
+            const glm::ivec3 sq = gesture.pointsQ.front(), eq = gesture.pointsQ.back();
+            const glm::ivec3 s(sq.x >> 4, sq.y >> 4, sq.z >> 4), e(eq.x >> 4, eq.y >> 4, eq.z >> 4);
+            if (e.y - s.y >= def.ledgeSpacing) {
+                base.y = s.y;
+                base[along] = s[along];
+                height = std::min<int32_t>(e.y - s.y, def.riseMax);
+                endAlong = e[along];
+                fromStroke = true;
+            }
+        }
+        if (!fromStroke)   // down to the floor at the wall's foot (at most riseMax)
+            for (int32_t drop = 0; drop < def.riseMax && !IsSupportId(cache.Get(base - glm::ivec3(0, 1, 0))); ++drop) --base.y;
+        const int32_t width = std::max<int32_t>(def.ledgeWidth, 1);
+        const int32_t shift = width / 2 + 1;           // each ledge's middle this far left or right of the line
+        std::vector<glm::ivec3> ice;
+        uint32_t ledges = 0;
+        for (int32_t m = 1; m * def.ledgeSpacing <= height; ++m) {
+            const int32_t top = base.y + m * def.ledgeSpacing;
+            const int32_t side = (m % 2 == 1) ? -1 : 1;
+            const int32_t line = base[along] + (endAlong - base[along]) * m * def.ledgeSpacing / std::max<int32_t>(height, 1);
+            const int32_t lo = line + side * shift - width / 2;
+            bool any = false;
+            for (int32_t a = lo; a < lo + width; ++a) {
+                // A column of the ledge stands only where the wall is behind it.
+                bool backed = false;
+                for (int32_t y = top - def.ledgeThick; y < top && !backed; ++y) {
+                    glm::ivec3 c = base;
+                    c.y = y;
+                    c[along] = a;
+                    backed = IsSupportId(cache.Get(c - n));
+                }
+                if (!backed) continue;
+                for (int32_t y = top - def.ledgeThick; y < top; ++y)
+                    for (int32_t o = 0; o < def.ledgeOut; ++o) {
+                        glm::ivec3 c = base + n * o;
+                        c.y = y;
+                        c[along] = a;
+                        if (cache.Get(c) != 0) break;   // the ledge stops at the first solid cell: no ice past a bump
+                        ice.push_back(c);
+                        any = true;
+                    }
+            }
+            ledges += any ? 1u : 0u;
+        }
+        out.stats.chunksRead += cache.ChunksRead();
+        out.stats.steps = ledges;
+        if (ice.empty()) return PlanPermafrostSheet(hit);    // no wall behind the column: the sheet
+        std::vector<glm::ivec3> kept;
+        if (!GuardCells(ice, kept)) return SpellRefusal::NearSpawn;
+        if (kept.empty()) return SpellRefusal::Missed;       // bodies stand in every ledge cell
+        out.stats.planned += static_cast<uint32_t>(kept.size());
+        glm::ivec3 lo, hi;
+        CellBox(kept, lo, hi);
+        nowOps.push_back({MapCellsOp(def.fillMap, kept), NewOwner(0, def.expiryMap, def.lifetimeTicks, nullptr)});
+        // The Rime box behind the ledges, into the face by rimeDepth; Root and Chill over the box as the sheet's.
+        voxel::ShapeQ rime;
+        rime.kind = voxel::kShapeBox;
+        rime.a = lo;
+        rime.b = hi;
+        for (int a = 0; a < 3; ++a) {
+            if (n[a] > 0) rime.a[a] -= def.rimeDepth;
+            if (n[a] < 0) rime.b[a] += def.rimeDepth;
+        }
+        nowOps.push_back({WorldOp::Map(voxel::Map_Rime, rime), NewOwner(1, voxel::Map_Thaw, def.rimeLifetimeTicks, &rime)});
+        turns = true;
+        voxel::ShapeQ box;
+        box.kind = voxel::kShapeBox;
+        box.a = lo - glm::ivec3(def.zone.radiusQ, def.zone.halfHeightQ, def.zone.radiusQ);
+        box.b = hi + glm::ivec3(def.zone.radiusQ, 0, def.zone.radiusQ);
+        zones.push_back({ZoneFrom(def.zone, box), DispelKinds(def.zone.kind) != 0, def.zoneDamage});
+        if (def.zone2.kind != ZoneKind::None) zones.push_back({ZoneFrom(def.zone2, box), DispelKinds(def.zone2.kind) != 0, 0});
+        return SpellRefusal::None;
+    }
+
+    SpellRefusal CastPlanner::PlanPermafrostSheet(const FaceHit& hit) {
+        // A sheet of ice up a face from a floor or ceiling hit (Permafrost Climb before 2026-12-08).
         PlumeResult plume;
         if (const SpellRefusal r = RunPlume(hit.seed, hit.normal, def.riseMax, plume); r != SpellRefusal::None) return r;
         // The ice: Rise cells near support, then Front cells that are skin or join the ice, in order.

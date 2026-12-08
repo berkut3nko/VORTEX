@@ -358,6 +358,32 @@ TEST(Magic, PunchBreaksPlanksNotStoneAndShovesAnEnemyAlongTheAim) {
     EXPECT_NEAR(ally.state.position.z, allyBefore.z, 1.0e-3f);
 }
 
+// The owner's rework of 2026-12-08 ("Punch doesn't work"): the fist reached only 2.5 m, so a plank wall 3.5 m away
+// took nothing. It reaches 4 m; the shove reaches 4 m too and kicks at 16 m/s.
+TEST(Magic, PunchReachesAPlankWallFourMetresOut) {
+    MagicYard yard;
+    ASSERT_TRUE(yard.initialized);
+    const uint8_t planks = yard.Ids().planks;
+    yard.World().FillBox({28, kG, -16}, {30, kG + 24, 16}, planks);   // x 3.5-3.75 m
+    Fighter& enemy = yard.Add(1, 2, {3.0f, kGround, 0.0625f});
+    yard.Settle();
+    EXPECT_EQ(yard.table.spells[sim::kPunch].zone.strength[0], 1600);
+    const glm::dvec3 eye(-0.4375, kGround + kEye, -1.4375);
+    const sim::CastSpellResult r = yard.Cast(sim::kPunch, 0, 1, eye, eye + glm::dvec3(1.0, 0.0, 0.0));
+    ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+    EXPECT_EQ(r.hitQ.x, 28 * 16) << "the fist is the plank face, 3.9 m from the eye";
+    const glm::ivec3 plank(28, kG + 12, -12);
+    while (yard.simulation.Tick() <= r.zoneTick) yard.Tick();
+    EXPECT_EQ(yard.World().GetVoxel(plank), 0) << "planks break";
+    // The shove capsule runs 4 m along the aim from z = -1.44: the enemy at x = 3 m, 1.5 m to the side, is out of it.
+    EXPECT_EQ(enemy.state.push[0], 0);
+    const glm::dvec3 eye2(-0.5, kGround + kEye, 0.0625);
+    const sim::CastSpellResult shove = yard.Cast(sim::kPunch, 0, 1, eye2, eye2 + glm::dvec3(1.0, 0.0, 0.0));
+    ASSERT_EQ(shove.refusal, sim::SpellRefusal::None);
+    while (yard.simulation.Tick() <= shove.zoneTick) yard.Tick();
+    EXPECT_GT(enemy.state.push[0], 1000) << "an enemy 3.5 m ahead is shoved along the aim";
+}
+
 TEST(Magic, PunchTruncatesLiveEnemyZones) {
     MagicYard yard;
     ASSERT_TRUE(yard.initialized);
@@ -373,6 +399,7 @@ TEST(Magic, PunchTruncatesLiveEnemyZones) {
     EXPECT_TRUE(yard.ctx.zoneOwners.at(enemyId).dispellable);
     for (int i = 0; i < 30; ++i) yard.Tick();   // the Updrafts are live
 
+    // The fist meets only air: it lands dispelRadius (2.5 m) out, not the full reach, so the dispel covers 0-5 m.
     const glm::dvec3 eye(0.0625, kGround + kEye, 0.0625);
     const sim::CastSpellResult punch = yard.Cast(sim::kPunch, 0, 1, eye, eye + glm::dvec3(1.0, 0.0, 0.0));
     ASSERT_EQ(punch.refusal, sim::SpellRefusal::None);

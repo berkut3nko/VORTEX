@@ -83,13 +83,13 @@ TEST(Mechanisms, WireSizes) {
     ASSERT_TRUE(Decodes(Bytes(move), back));
     EXPECT_EQ(std::get<net::MechanismMove>(back), move);
 
-    // A mechanism spawn: the object's spawn + 63 + 24 + 11 per segment.
+    // A mechanism spawn: the object's spawn + 64 ([mech-5] with ownerTeam) + 24 + 11 per segment.
     const size_t object = Bytes(MakeObjectSpawn(net::EntityKind::Object)).size();
     for (const size_t segments : {size_t{1}, size_t{8}}) {
         net::EntitySpawn spawn = MakeObjectSpawn(net::EntityKind::Mechanism);
         spawn.mechanism = MakeDoorState(segments);
         const std::vector<uint8_t> bytes = Bytes(spawn);
-        EXPECT_EQ(bytes.size(), object + 63 + 24 + 11 * segments) << segments;
+        EXPECT_EQ(bytes.size(), object + 64 + 24 + 11 * segments) << segments;
         ASSERT_TRUE(Decodes(bytes, back)) << segments;
         EXPECT_TRUE(std::get<net::EntitySpawn>(back) == spawn) << segments;
     }
@@ -100,7 +100,7 @@ TEST(Mechanisms, WireSizes) {
         spawn.mechanism = MakeDoorState(1);
         std::vector<uint8_t> good = Bytes(spawn);
         const size_t descAt = object;                  // the desc starts right after the object's bytes
-        const size_t countAt = descAt + 63;
+        const size_t countAt = descAt + 64;
         std::vector<uint8_t> bad = good;
         bad[countAt] = 0;
         EXPECT_FALSE(Decodes(bad, back)) << "count 0";
@@ -115,6 +115,12 @@ TEST(Mechanisms, WireSizes) {
         bad = good;
         bad.push_back(0);
         EXPECT_FALSE(Decodes(bad, back)) << "one trailing byte";
+        // [mech-5] ownerTeam: a team travels, a team past kTeamCount is refused.
+        spawn.mechanism.desc.ownerTeam = sim::kSiegeAttackers;
+        ASSERT_TRUE(Decodes(Bytes(spawn), back));
+        EXPECT_EQ(std::get<net::EntitySpawn>(back).mechanism.desc.ownerTeam, sim::kSiegeAttackers);
+        spawn.mechanism.desc.ownerTeam = sim::kTeamCount + 1;
+        EXPECT_FALSE(Decodes(Bytes(spawn), back)) << "ownerTeam 3";
     }
 
     // EntityHold 12 B, EntityRelease 44 B; round trips (the release velocity as QuantizeVelocity gives it).
@@ -162,7 +168,7 @@ TEST(Mechanisms, WireSizes) {
 TEST(Mechanisms, SnapshotCarriesTheUseResultAndTheHoldPitch) {
     EXPECT_EQ(net::kSnapshotOwnerBytes, 65u) << "[wp-7]'s 39 + lastUseTick 4 + useResult 1 + [mag-8]'s magic state 19 + killSeq 1 + spellCharge 1";
     EXPECT_EQ(net::kSnapshotPlayerBytes, 20u) << "[wp-7]'s 17 + holdPitch 1 + [mag-2]'s statusBits 1 + charge 1";
-    EXPECT_EQ(net::kProtocolVersion, 27u);   // [castle-6]'s event on the wire (26: charged casts)
+    EXPECT_EQ(net::kProtocolVersion, 28u);   // [mech-2] ropes in sessions and [mech-5] (27: [castle-6])
 
     net::Snapshot s;
     s.tick = 10;
@@ -1597,4 +1603,375 @@ TEST(Hold, AUseEdgeRightAfterAMoveWithAHeldBodyIsAnEcho) {
     ASSERT_EQ(releases.size(), 1u);
     EXPECT_EQ(releases[0].reason, static_cast<uint8_t>(sim::HoldEnd::HolderGone));
     EXPECT_EQ(p.Events<net::EntityHold>().size(), 1u) << "no grab in the new zone";
+}
+
+// --- [mech-2] session part: ropes on the wire and in a session --------------------------------------------------------
+
+TEST(Ropes, WireSizes) {
+    net::EntitySpawn spawn;
+    spawn.netId = 9;
+    spawn.kind = net::EntityKind::Rope;
+    spawn.rope.anchorVoxel = {-30, 120, -1000};
+    spawn.rope.loadNetId = 12;
+    spawn.rope.attachQ = {48, 128, 48};
+    spawn.rope.length = 1.25f;
+    spawn.rope.flags = scene::RopeFlag_Cleat;
+    spawn.rope.cut = true;
+    spawn.rope.cutFraction = 30000;
+    spawn.rope.cutTick = 777;
+    EXPECT_EQ(Bytes(spawn).size(), 41u) << "6 B of spawn + 35 B of rope state ([mech-5] the holder byte)";
+    net::Event back;
+    ASSERT_TRUE(Decodes(Bytes(spawn), back));
+    EXPECT_TRUE(std::get<net::EntitySpawn>(back) == spawn);
+    const net::RopeCut cut{9, 801, 65535, static_cast<uint8_t>(sim::RopeCutCause::Released)};
+    EXPECT_EQ(Bytes(cut).size(), 12u);
+    ASSERT_TRUE(Decodes(Bytes(cut), back));
+    EXPECT_EQ(std::get<net::RopeCut>(back), cut);
+    EXPECT_EQ(static_cast<uint8_t>(net::EventKind::RopeCut), 44);
+    EXPECT_EQ(static_cast<uint8_t>(net::EntityKind::Rope), 4);
+    // Refused: a cause of 0 and 6, rope flags 16, a cut byte of 2, a holder on a load rope, one byte missing.
+    for (const uint8_t cause : {uint8_t{0}, uint8_t{6}}) {
+        net::RopeCut bad = cut;
+        bad.cause = cause;
+        EXPECT_FALSE(Decodes(Bytes(bad), back)) << int(cause);
+    }
+    const std::vector<uint8_t> bytes = Bytes(spawn);
+    const size_t flagsAt = 6 + 12 + 4 + 6 + 4;
+    std::vector<uint8_t> bad = bytes;
+    bad[flagsAt] = 16;
+    EXPECT_FALSE(Decodes(bad, back)) << "flags 16";
+    bad = bytes;
+    bad.back() = 3;
+    EXPECT_FALSE(Decodes(bad, back)) << "a holder on a rope that is no tether";
+    // [mech-5] A tether: its holder (slot + 1) travels; a tether needs a holder and a load and is no chain.
+    net::EntitySpawn tether = spawn;
+    tether.rope.flags = scene::RopeFlag_Tether;
+    tether.rope.cut = false;
+    tether.rope.cutFraction = 0;
+    tether.rope.cutTick = 0;
+    tether.rope.holder = 3;
+    ASSERT_TRUE(Decodes(Bytes(tether), back));
+    EXPECT_TRUE(std::get<net::EntitySpawn>(back) == tether);
+    EXPECT_EQ(std::get<net::EntitySpawn>(back).rope.holder, 3);
+    net::EntitySpawn badTether = tether;
+    badTether.rope.holder = 0;
+    EXPECT_FALSE(Decodes(Bytes(badTether), back)) << "a tether with no holder";
+    badTether = tether;
+    badTether.rope.loadNetId = 0;
+    EXPECT_FALSE(Decodes(Bytes(badTether), back)) << "a tether with no load";
+    net::EntitySpawn climb = spawn;
+    climb.rope.flags = scene::RopeFlag_Climb;
+    climb.rope.loadNetId = 0;
+    ASSERT_TRUE(Decodes(Bytes(climb), back)) << "a fixed climbing rope has no load";
+    EXPECT_TRUE(std::get<net::EntitySpawn>(back) == climb);
+    climb.rope.length = net::kRopeMaxLength * 2.0f;
+    EXPECT_FALSE(Decodes(Bytes(climb), back)) << "a rope over kRopeMaxLength";
+    bad = bytes;
+    bad[flagsAt + 1] = 2;
+    EXPECT_FALSE(Decodes(bad, back)) << "cut 2";
+    bad.assign(bytes.begin(), bytes.end() - 1);
+    EXPECT_FALSE(Decodes(bad, back)) << "one byte missing";
+}
+
+namespace {
+    /// The server's ropes in entity order: 0 the cage, 1 the chandelier, 2 the portcullis chain (the yard's order).
+    std::vector<scene::Entity> ServerRopes(sim::Simulation& simulation) { return sim::RopesInOrder(simulation.Scene()); }
+
+    /// The middle of a rope now.
+    glm::dvec3 RopeMiddle(sim::Simulation& simulation, scene::Entity rope) {
+        glm::dvec3 a, b;
+        EXPECT_TRUE(sim::RopeEnds(simulation, rope, a, b));
+        return (a + b) * 0.5;
+    }
+
+    /// A server cast of 0.3 m at `at` (it cuts the ropes its sphere reaches).
+    void CastAt(net::Server& server, const glm::dvec3& at) {
+        const double vs = static_cast<double>(server.Simulation().World().VoxelSize());
+        EXPECT_TRUE(server.QueueCast(voxel::QuantizeSphere(at / vs, 0.3 / vs), voxel::QuantizePower(1.0f)));
+    }
+
+    /// The bot's rope whose anchor is `anchorVoxel` (kNoEntity when it has none).
+    scene::Entity ClientRope(YardArena::Bot& bot, const glm::ivec3& anchorVoxel) {
+        for (const auto [e, r] : bot.simulation->Scene().Registry().view<const scene::Rope>().each())
+            if (r.anchorVoxel == anchorVoxel) return e;
+        return scene::kNoEntity;
+    }
+}
+
+TEST(Ropes, TheYardsRopesReachEveryClientAndACutFallsEverywhere) {
+    YardArena a(ArenaYardSettings(true));
+    ASSERT_TRUE(a.started);
+    YardArena::Bot& bot = a.AddBot();
+    ASSERT_TRUE(a.Join());
+    a.Passes(30);
+    sim::Simulation& server = a.server.Simulation();
+    const std::vector<scene::Entity> ropes = ServerRopes(server);
+    ASSERT_EQ(ropes.size(), 3u);
+    EXPECT_EQ(a.server.Stats().ropes, 3u);
+    EXPECT_EQ(bot.client->Stats().ropesSpawned, 3u);
+    // Every client rope is linked to the copy of its server rope's load or mechanism.
+    for (const scene::Entity rope : ropes) {
+        const scene::Rope& s = server.Scene().Registry().get<scene::Rope>(rope);
+        const scene::Entity c = ClientRope(bot, s.anchorVoxel);
+        ASSERT_NE(c, scene::kNoEntity);
+        const scene::Rope& r = bot.simulation->Scene().Registry().get<scene::Rope>(c);
+        EXPECT_EQ(r.flags, s.flags);
+        EXPECT_EQ(r.load, CopyOn(bot, NetIdOfEntity(server, s.load)));
+        glm::dvec3 sa, sb, ca, cb;
+        ASSERT_TRUE(sim::RopeEnds(server, rope, sa, sb));
+        ASSERT_TRUE(sim::RopeEnds(*bot.simulation, c, ca, cb));
+        EXPECT_LT(glm::distance(sa, ca), 1e-6);
+        EXPECT_LT(glm::distance(sb, cb), 0.05) << "the load's copy is where the server's body is";
+    }
+    // The cage's rope cut by a cast's sphere: the RopeCut reaches the client, the cage falls on the server and its copy.
+    const scene::Entity cageRope = ropes[0];
+    const scene::Entity cage = server.Scene().Registry().get<scene::Rope>(cageRope).load;
+    const uint32_t cageId = NetIdOfEntity(server, cage);
+    const double cageY = BodyCentre(server, cage).y;
+    CastAt(a.server, RopeMiddle(server, cageRope));
+    a.Passes(120);
+    EXPECT_TRUE(server.Scene().Registry().get<scene::Rope>(cageRope).cut);
+    EXPECT_GE(a.server.Stats().ropeCuts, 1u);
+    EXPECT_GE(bot.client->Stats().ropeCuts, 1u);
+    const scene::Entity clientCageRope = ClientRope(bot, server.Scene().Registry().get<scene::Rope>(cageRope).anchorVoxel);
+    ASSERT_NE(clientCageRope, scene::kNoEntity);
+    EXPECT_TRUE(bot.simulation->Scene().Registry().get<scene::Rope>(clientCageRope).cut);
+    EXPECT_LT(BodyCentre(server, cage).y, cageY - 0.5) << "the cage fell";
+    const scene::Entity cageCopy = CopyOn(bot, cageId);
+    ASSERT_NE(cageCopy, scene::kNoEntity);
+    EXPECT_LT(BodyCentre(*bot.simulation, cageCopy).y, cageY - 0.5) << "and its copy with it";
+    EXPECT_FALSE(server.Scene().Registry().get<scene::Rope>(ropes[1]).cut) << "the chandelier's rope is out of the sphere";
+}
+
+TEST(Ropes, ACutChainJamsTheGateOnEveryClient) {
+    YardArena a(ArenaYardSettings(true), DelayEachWay(0.03));
+    ASSERT_TRUE(a.started);
+    YardArena::Bot& bot = a.AddBot();
+    ASSERT_TRUE(a.Join());
+    a.Passes(30);
+    sim::Simulation& server = a.server.Simulation();
+    const std::vector<scene::Entity> ropes = ServerRopes(server);
+    ASSERT_EQ(ropes.size(), 3u);
+    const scene::Entity chain = ropes[2];
+    const scene::Entity gate = server.Scene().Registry().get<scene::Rope>(chain).load;
+    ASSERT_NE(server.Scene().TryGet<scene::Mechanism>(gate), nullptr);
+    const uint32_t gateId = NetIdOfEntity(server, gate);
+    const uint32_t castTick = a.server.TickNumber();
+    CastAt(a.server, RopeMiddle(server, chain));
+    a.Passes(120);
+    const scene::Mechanism& s = *server.Scene().TryGet<scene::Mechanism>(gate);
+    EXPECT_NE(s.track.Newest().flags & scene::MechanismFlag_Jammed, 0);
+    EXPECT_GE(s.track.Newest().startTick, castTick + sim::kMechanismLeadMin) << "the jam starts after the lead";
+    const scene::Entity copy = CopyOn(bot, gateId);
+    ASSERT_NE(copy, scene::kNoEntity);
+    const scene::Mechanism* c = bot.simulation->Scene().TryGet<scene::Mechanism>(copy);
+    ASSERT_NE(c, nullptr);
+    EXPECT_EQ(c->track.Newest(), s.track.Newest()) << "the jam reached the client";
+    EXPECT_GE(bot.client->Stats().ropeCuts, 1u);
+}
+
+TEST(Ropes, EOnACleatReleasesTheChandelier) {
+    YardServer y(YardSettings(true));
+    ASSERT_TRUE(y.started);
+    YardPeer& p = y.Join();
+    y.Step(5);
+    const std::vector<scene::Entity> ropes = ServerRopes(y.Sim());
+    ASSERT_EQ(ropes.size(), 3u);
+    const scene::Entity lamp = ropes[1];
+    const glm::ivec3 anchor = y.Sim().Scene().Registry().get<scene::Rope>(lamp).anchorVoxel;
+    ASSERT_NE(y.Sim().Scene().Registry().get<scene::Rope>(lamp).flags & scene::RopeFlag_Cleat, 0);
+    sim::PlayerInput look;
+    ASSERT_TRUE(StandAt(y, p, 0, lamp, sim::RopeAnchorPoint(y.Sim().World(), anchor), look));
+    const size_t before = p.Events<net::RopeCut>().size();
+    Press(y, 0, look, sim::PlayerButton_Use);
+    y.Step(4);
+    EXPECT_TRUE(y.Sim().Scene().Registry().get<scene::Rope>(lamp).cut);
+    const std::vector<net::RopeCut> cuts = p.Events<net::RopeCut>();
+    ASSERT_EQ(cuts.size(), before + 1);
+    EXPECT_EQ(cuts.back().cause, static_cast<uint8_t>(sim::RopeCutCause::Released));
+    EXPECT_EQ(cuts.back().fraction, 0u) << "released at the anchor end";
+    EXPECT_EQ(LastSnapshot(p).useResult, sim::UseResult::None);
+    // A second E: the rope is cut, no target any more.
+    Press(y, 0, look, sim::PlayerButton_Use);
+    y.Step(4);
+    EXPECT_EQ(p.Events<net::RopeCut>().size(), before + 1);
+}
+
+TEST(Ropes, ALateJoinerSeesTheCutRope) {
+    YardArena a(ArenaYardSettings(true));
+    ASSERT_TRUE(a.started);
+    a.AddBot();
+    ASSERT_TRUE(a.Join());
+    sim::Simulation& server = a.server.Simulation();
+    const std::vector<scene::Entity> ropes = ServerRopes(server);
+    ASSERT_EQ(ropes.size(), 3u);
+    CastAt(a.server, RopeMiddle(server, ropes[0]));
+    a.Passes(30);
+    ASSERT_TRUE(server.Scene().Registry().get<scene::Rope>(ropes[0]).cut);
+    YardArena::Bot& late = a.AddBot();
+    ASSERT_TRUE(a.Join());
+    a.Passes(10);
+    EXPECT_EQ(late.client->Stats().ropesSpawned, 3u);
+    const scene::Rope& s = server.Scene().Registry().get<scene::Rope>(ropes[0]);
+    const scene::Entity c = ClientRope(late, s.anchorVoxel);
+    ASSERT_NE(c, scene::kNoEntity);
+    const scene::Rope& r = late.simulation->Scene().Registry().get<scene::Rope>(c);
+    EXPECT_TRUE(r.cut);
+    EXPECT_NEAR(r.cutFraction, s.cutFraction, 1e-4f);
+    EXPECT_EQ(r.cutTick, s.cutTick);
+    const scene::Entity lamp = ClientRope(late, server.Scene().Registry().get<scene::Rope>(ropes[1]).anchorVoxel);
+    ASSERT_NE(lamp, scene::kNoEntity);
+    EXPECT_FALSE(late.simulation->Scene().Registry().get<scene::Rope>(lamp).cut);
+}
+
+// --- [mech-3] the siege kit in a session: the gatehouse kit, the winch, locked mechanisms ---------------------------
+
+namespace {
+    net::ServerSettings GatehouseSettings() {
+        net::ServerSettings s = YardSettings(true);
+        s.session.gatehouse = true;
+        return s;
+    }
+
+    /// The world centre of a mechanism's body now.
+    glm::dvec3 MechanismCentre(sim::Simulation& simulation, scene::Entity e) {
+        const scene::Mechanism& m = *simulation.Scene().TryGet<scene::Mechanism>(e);
+        const float vs = simulation.World().VoxelSize();
+        const sim::MechanismPose pose = sim::PoseAt(m, sim::PositionAt(m, simulation.Tick()), vs);
+        const glm::vec3 size(simulation.Scene().TryGet<scene::VoxelBody>(e)->model->Volume().Size());
+        return pose.position + glm::dvec3(pose.rotation * ((0.5f * size - glm::vec3(m.modelOffset)) * vs));
+    }
+}
+
+TEST(Mechanisms, TheGatehouseKitReachesEveryClient) {
+    net::ServerSettings settings = ArenaYardSettings(true);
+    settings.session.gatehouse = true;
+    YardArena a(std::move(settings));
+    ASSERT_TRUE(a.started);
+    YardArena::Bot& bot = a.AddBot();
+    ASSERT_TRUE(a.Join());
+    a.Passes(30);
+    sim::Simulation& server = a.server.Simulation();
+    EXPECT_EQ(a.server.Stats().ropes, 6u) << "the yard's 3, the drawbridge's 2 chains and the climbing rope";
+    EXPECT_EQ(bot.client->Stats().ropesSpawned, 6u);
+    EXPECT_EQ(bot.simulation->Climbs().size(), 1u) << "[mech-5] the climbing rope gives every client its climb volume";
+    EXPECT_EQ(bot.simulation->Climbs(), a.server.Simulation().Climbs());
+    for (const scene::MechanismKind kind : {scene::MechanismKind::Drawbridge, scene::MechanismKind::Winch, scene::MechanismKind::Button}) {
+        const scene::Entity e = FindMechanism(server, kind);
+        ASSERT_NE(e, scene::kNoEntity) << int(kind);
+        const scene::Entity copy = CopyOn(bot, NetIdOfEntity(server, e));
+        ASSERT_NE(copy, scene::kNoEntity) << int(kind);
+        const scene::Mechanism* c = bot.simulation->Scene().TryGet<scene::Mechanism>(copy);
+        ASSERT_NE(c, nullptr);
+        EXPECT_EQ(c->desc.kind, kind);
+        EXPECT_EQ(c->track.Newest(), server.Scene().TryGet<scene::Mechanism>(e)->track.Newest());
+    }
+    // The drawbridge up (p = maxPos) stands against the wall, above the ground; down, it lies on it.
+    const scene::Entity bridge = FindMechanism(server, scene::MechanismKind::Drawbridge);
+    const scene::Mechanism& m = *server.Scene().TryGet<scene::Mechanism>(bridge);
+    const float vs = server.World().VoxelSize();
+    const glm::vec3 size(server.Scene().TryGet<scene::VoxelBody>(bridge)->model->Volume().Size());
+    const auto centreAt = [&](int16_t p) {
+        const sim::MechanismPose pose = sim::PoseAt(m, p, vs);
+        return pose.position + glm::dvec3(pose.rotation * ((0.5f * size - glm::vec3(m.modelOffset)) * vs));
+    };
+    EXPECT_GT(centreAt(m.desc.maxPos).y, centreAt(m.desc.minPos).y + 1.0) << "it rises, not into the ditch";
+    // Both chains cut: the bridge jams down on the server and on the client.
+    std::vector<scene::Entity> chains;
+    for (const scene::Entity rope : ServerRopes(server))
+        if (server.Scene().Registry().get<scene::Rope>(rope).load == bridge) chains.push_back(rope);
+    ASSERT_EQ(chains.size(), 2u);
+    for (const scene::Entity chain : chains) {
+        CastAt(a.server, RopeMiddle(server, chain));
+        a.Passes(30);
+    }
+    a.Passes(60);
+    EXPECT_TRUE(server.Scene().Registry().get<scene::Rope>(chains[0]).cut);
+    EXPECT_TRUE(server.Scene().Registry().get<scene::Rope>(chains[1]).cut);
+    EXPECT_NE(m.track.Newest().flags & scene::MechanismFlag_Jammed, 0);
+    const scene::Mechanism* c = bot.simulation->Scene().TryGet<scene::Mechanism>(CopyOn(bot, NetIdOfEntity(server, bridge)));
+    ASSERT_NE(c, nullptr);
+    EXPECT_EQ(c->track.Newest(), m.track.Newest()) << "the jam reached the client";
+}
+
+TEST(Mechanisms, HoldingEOnTheWinchRaisesTheDrawbridge) {
+    YardServer y(GatehouseSettings());
+    ASSERT_TRUE(y.started);
+    YardPeer& p = y.Join();
+    y.Step(5);
+    const scene::Entity winch = FindMechanism(y.Sim(), scene::MechanismKind::Winch);
+    const scene::Entity bridge = FindMechanism(y.Sim(), scene::MechanismKind::Drawbridge);
+    ASSERT_NE(winch, scene::kNoEntity);
+    ASSERT_NE(bridge, scene::kNoEntity);
+    const uint32_t bridgeId = NetIdOfEntity(y.Sim(), bridge);
+    sim::PlayerInput look;
+    ASSERT_TRUE(StandAt(y, p, 0, winch, UseBoxCentre(y.Sim(), winch), look));
+    const scene::Mechanism& m = *y.Sim().Scene().TryGet<scene::Mechanism>(bridge);
+    const glm::dvec3 down = MechanismCentre(y.Sim(), bridge);
+    // E held for 3 s: the bridge is on its way up (9 s alone), and every move went out as a MechanismMove.
+    y.controls[0] = [look] {
+        sim::PlayerInput in = look;
+        in.buttons = sim::PlayerButton_Use;
+        return std::optional<sim::PlayerInput>(in);
+    };
+    y.Step(180);
+    EXPECT_TRUE(sim::IsMoving(m, y.Sim().Tick()));
+    EXPECT_EQ(sim::TargetAt(m, y.Sim().Tick()), m.desc.maxPos);
+    // Let go: it stops where it is, after the release hysteresis and the lead.
+    y.controls[0] = [look] { return std::optional<sim::PlayerInput>(look); };
+    y.Step(60);
+    const int16_t stopped = sim::PositionAt(m, y.Sim().Tick());
+    EXPECT_FALSE(sim::IsMoving(m, y.Sim().Tick()));
+    EXPECT_GT(stopped, m.desc.minPos);
+    EXPECT_LT(stopped, m.desc.maxPos);
+    EXPECT_GT(MechanismCentre(y.Sim(), bridge).y, down.y + 0.1);
+    std::vector<net::MechanismMove> moves;
+    for (const net::MechanismMove& move : p.Events<net::MechanismMove>())
+        if (move.netId == bridgeId) moves.push_back(move);
+    ASSERT_EQ(moves.size(), 2u) << "one raise, one stop";
+    EXPECT_EQ(moves[0].segment.targetPos, m.desc.maxPos);
+    EXPECT_EQ(moves[1].segment.startPos, moves[1].segment.targetPos);
+    EXPECT_EQ(moves[1].segment, m.track.Newest());
+}
+
+TEST(Mechanisms, LockedMechanismsComeFromTheSessionFile) {
+    net::ServerSettings settings = YardSettings(true);
+    settings.session.lockedMechanisms = {0};
+    YardServer y(std::move(settings));
+    ASSERT_TRUE(y.started);
+    YardPeer& p = y.Join();
+    y.Step(5);
+    const scene::Entity door = FindMechanism(y.Sim(), scene::MechanismKind::Door);
+    ASSERT_NE(door, scene::kNoEntity);
+    const scene::Mechanism& m = *y.Sim().Scene().TryGet<scene::Mechanism>(door);
+    EXPECT_NE(m.desc.flags & scene::MechanismDesc_Locked, 0) << "the yard's mechanism 0 is its door";
+    sim::PlayerInput look;
+    ASSERT_TRUE(StandAt(y, p, 0, door, UseBoxCentre(y.Sim(), door), look));
+    const scene::MechanismSegment before = m.track.Newest();
+    Press(y, 0, look, sim::PlayerButton_Use);
+    y.Step(4);
+    EXPECT_EQ(LastSnapshot(p).useResult, sim::UseResult::Locked);
+    EXPECT_EQ(m.track.Newest(), before);
+}
+
+// [mech-5] team_locks: the door is the defenders'; a player on no team (no fight here) is refused, as an attacker would be.
+TEST(Mechanisms, TeamLocksComeFromTheSessionFile) {
+    net::ServerSettings settings = YardSettings(true);
+    settings.session.teamLocks = {{uint8_t{0}, sim::kSiegeDefenders}};
+    YardServer y(std::move(settings));
+    ASSERT_TRUE(y.started);
+    YardPeer& p = y.Join();
+    y.Step(5);
+    const scene::Entity door = FindMechanism(y.Sim(), scene::MechanismKind::Door);
+    ASSERT_NE(door, scene::kNoEntity);
+    const scene::Mechanism& m = *y.Sim().Scene().TryGet<scene::Mechanism>(door);
+    EXPECT_EQ(m.desc.ownerTeam, sim::kSiegeDefenders);
+    EXPECT_EQ(m.desc.flags & scene::MechanismDesc_Locked, 0) << "a team lock is no Locked flag";
+    sim::PlayerInput look;
+    ASSERT_TRUE(StandAt(y, p, 0, door, UseBoxCentre(y.Sim(), door), look));
+    const scene::MechanismSegment before = m.track.Newest();
+    Press(y, 0, look, sim::PlayerButton_Use);
+    y.Step(4);
+    EXPECT_EQ(LastSnapshot(p).useResult, sim::UseResult::Locked);
+    EXPECT_EQ(m.track.Newest(), before);
 }

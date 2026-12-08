@@ -99,6 +99,7 @@ namespace vortex::sim {
         IslandSearchChecks checks;
         ReplicationState replication;
         ZoneSet zones;
+        std::vector<ClimbVolume> climbs;   // [mech-5]
     };
 
     Simulation::Simulation(const SimulationConfig& config) : m_Impl(std::make_unique<Impl>(config)) {}
@@ -149,6 +150,7 @@ namespace vortex::sim {
     voxel::World& Simulation::World() { return *m_Impl->world; }
     const voxel::World& Simulation::World() const { return *m_Impl->world; }
     physics::PhysicsWorld& Simulation::Physics() { return m_Impl->physics; }
+    const physics::PhysicsWorld& Simulation::Physics() const { return m_Impl->physics; }
     physics::TerrainColliders& Simulation::Terrain() { return *m_Impl->terrain; }
     const physics::TerrainColliders& Simulation::Terrain() const { return *m_Impl->terrain; }
     fx::ParticleSystem& Simulation::Particles() { return m_Impl->particles; }
@@ -157,6 +159,8 @@ namespace vortex::sim {
 
     ZoneSet& Simulation::Zones() { return m_Impl->zones; }
     const ZoneSet& Simulation::Zones() const { return m_Impl->zones; }
+    std::vector<ClimbVolume>& Simulation::Climbs() { return m_Impl->climbs; }
+    const std::vector<ClimbVolume>& Simulation::Climbs() const { return m_Impl->climbs; }
 
     uint32_t Simulation::Tick() const { return m_Impl->tick; }
     void Simulation::SetTick(uint32_t tick) { m_Impl->tick = tick; }

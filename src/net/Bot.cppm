@@ -191,6 +191,7 @@ export namespace vortex::net {
             uint32_t netId = 0;
             glm::vec3 spot{0.0f};          ///< feet, where it presses
             glm::dvec3 lookAt{0.0};        ///< the use box centre (a mechanism)
+            uint32_t holdTicks = 0;        ///< [mech-3] a winch: ticks E stays held after the press
             glm::vec2 carryTo{0.0f};       ///< x / z it carries the crate to; through a door: the far side
             uint32_t ticks = 0;            ///< in this phase
         };

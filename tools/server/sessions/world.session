@@ -22,3 +22,6 @@ pve = 1
 # [castle-8] Hollowkeep's event on this server (castle-siege.md "Entry: walk in from the open world"): an event zone round the
 # castle loads when a player comes within 300 m; a player within 120 m of the dome's centre plays the event's rules there.
 castle_event = 1
+# [world-5] Idle regeneration (open-world.md "Idle regeneration"): a cell of 32 x 32 m where no player was near for 120 s gets
+# its edited chunks back from the generator (the castle's dome excepted: the event resets it).
+idle_regen = 120

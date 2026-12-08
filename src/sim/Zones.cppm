@@ -43,6 +43,16 @@ export namespace vortex::sim {
         friend bool operator==(const Zone&, const Zone&) = default;
     };
 
+    /**
+     * @brief [mech-5] A climb volume (docs/design/mechanisms.md "Climbing: [mech-5] as built"): feet inside it may climb.
+     * A box in q (1/16 voxel), [minQ, maxQ] inclusive, live on the ticks before `endTick` (a cut rope's cut tick).
+     */
+    struct ClimbVolume {
+        glm::ivec3 minQ{0}, maxQ{0};
+        uint32_t endTick = 0xFFFFFFFFu;
+        friend bool operator==(const ClimbVolume&, const ClimbVolume&) = default;
+    };
+
     /// @brief The records a ZoneSet holds at most (a client's cap; a server allows fewer live or pending).
     inline constexpr size_t kMaxZoneRecords = 64;
 

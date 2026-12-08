@@ -2015,3 +2015,286 @@ TEST(Drag, NoCharacterMeetsIt) {
         EXPECT_LT(rider.position.y, 10.1f) << "it fell through to the ground";
     }
 }
+
+// =================================================================================================
+//  [mech-3] The siege kit: auto-return, the button, the winch (mechanisms.md "The siege kit").
+// =================================================================================================
+
+namespace {
+    constexpr glm::ivec3 kButtonSize{2, 2, 1};
+
+    /// A sally door: one way, shut again `autoReturn` ticks after it is open.
+    scene::MechanismDesc MakeSallyDoorDesc(uint16_t autoReturn = 600) {
+        scene::MechanismDesc d = MakeDoorDesc(true);
+        d.autoReturnTicks = autoReturn;
+        return d;
+    }
+
+    /// A button pressed in 1 voxel (16) along -z in 6 ticks, back 30 ticks after it is in.
+    scene::MechanismDesc MakeButtonDesc() {
+        scene::MechanismDesc d;
+        d.kind = scene::MechanismKind::Button;
+        d.flags = scene::MechanismDesc_Usable;
+        d.axis = 5;
+        d.minPos = 0;
+        d.maxPos = 16;
+        d.openTicks = d.closeTicks = 6;
+        d.autoReturnTicks = 30;
+        d.useBox = d.blockBox = d.hingeBox = {glm::ivec3(0), kButtonSize};
+        d.pushAxis = 4;
+        return d;
+    }
+
+    /// A winch shaped as the test lever: 9 s to raise its target alone, 6 s to lower it.
+    scene::MechanismDesc MakeWinchDesc() {
+        scene::MechanismDesc d = MakeLeverDesc();
+        d.kind = scene::MechanismKind::Winch;
+        d.openTicks = 540;
+        d.closeTicks = 360;
+        return d;
+    }
+
+    struct WinchYard {
+        explicit WinchYard(int16_t gatePos = 0) {
+            if (!f.initialized) return;
+            gate = MakeYardGate(f, {-8, kGroundVoxels, 0}, gatePos);
+            winch = MakeYardMechanism(f, MakeSolidModel(kLeverSize, f.Ids().wood, "winch"), MakeWinchDesc(), {0, kGroundVoxels, 40});
+            if (gate != kNoEntity && winch != kNoEntity) f.MechanismOf(winch)->linked = gate;
+        }
+        bool Ready() const { return f.initialized && gate != kNoEntity && winch != kNoEntity; }
+        /// One tick: the holders in `holders` hold E on the winch, then the winches step.
+        std::vector<sim::MechanismChange> Tick(uint32_t tick, std::initializer_list<uint8_t> holders) {
+            for (const uint8_t h : holders) EXPECT_TRUE(sim::NoteWinchHolder(f.simulation, h, eye, kLookMinusZ, tick));
+            std::vector<sim::MechanismChange> changes;
+            sim::StepWinches(f.simulation, tick, kLead, changes);
+            return changes;
+        }
+        static constexpr uint32_t kLead = 4;
+        YardField f;
+        Entity gate = kNoEntity;
+        Entity winch = kNoEntity;
+        const glm::dvec3 eye{0.125, kGround + 0.4, 6.0};
+    };
+}
+
+TEST(Mechanism, AutoReturnIsPartOfTheTimetable) {
+    const scene::MechanismDesc door = MakeSallyDoorDesc(600);
+    const scene::Mechanism m = MakeTimetable(door, {100, 0, 1024, 36, 0});
+    EXPECT_EQ(sim::PositionAt(m, 136), 1024);
+    EXPECT_EQ(sim::PositionAt(m, 735), 1024) << "open for autoReturnTicks";
+    EXPECT_EQ(sim::TargetAt(m, 735), 1024);
+    EXPECT_TRUE(sim::IsMoving(m, 750)) << "then it shuts with no new segment";
+    EXPECT_EQ(sim::TargetAt(m, 750), 0);
+    EXPECT_LT(sim::PositionAt(m, 750), 1024);
+    EXPECT_EQ(sim::PositionAt(m, 736 + 36), 0);
+    EXPECT_FALSE(sim::IsMoving(m, 800));
+    EXPECT_EQ(m.track.count, 1u) << "the return is virtual: no event";
+
+    const scene::Mechanism jammed = MakeTimetable(door, {100, 0, 1024, 36, scene::MechanismFlag_Jammed});
+    EXPECT_EQ(sim::PositionAt(jammed, 2000), 1024) << "a jammed door does not return";
+
+    std::string why;
+    scene::MechanismDesc lever = MakeLeverDesc();
+    lever.autoReturnTicks = 30;
+    EXPECT_FALSE(sim::ValidateMechanismDesc(lever, kLeverSize, &why)) << "auto-return only on a door or a button";
+    scene::MechanismDesc button = MakeButtonDesc();
+    EXPECT_TRUE(sim::ValidateMechanismDesc(button, kButtonSize, &why)) << why;
+    button.autoReturnTicks = 0;
+    EXPECT_FALSE(sim::ValidateMechanismDesc(button, kButtonSize, &why)) << "a button always comes back";
+    scene::MechanismDesc winch = MakeWinchDesc();
+    EXPECT_TRUE(sim::ValidateMechanismDesc(winch, kLeverSize, &why)) << why;
+    winch.flags = 0;
+    EXPECT_FALSE(sim::ValidateMechanismDesc(winch, kLeverSize, &why)) << "a winch is used";
+    scene::MechanismDesc bridge = MakeGateDesc();
+    bridge.kind = scene::MechanismKind::Drawbridge;
+    bridge.axis = 0;
+    bridge.maxPos = 1024;
+    EXPECT_TRUE(sim::ValidateMechanismDesc(bridge, kGateSize, &why)) << why;
+    bridge.flags = scene::MechanismDesc_Usable;
+    EXPECT_FALSE(sim::ValidateMechanismDesc(bridge, kGateSize, &why)) << "a drawbridge is moved by its winch only";
+}
+
+TEST(Use, AButtonOpensItsDoorWhichShutsOnItsOwn) {
+    YardField f;
+    ASSERT_TRUE(f.initialized);
+    const Entity door = MakeYardMechanism(f, MakeSolidModel(kDoorSize, f.Ids().planks, "sally"), MakeSallyDoorDesc(600), kYardDoorSpawn);
+    const Entity button = MakeYardMechanism(f, MakeSolidModel(kButtonSize, f.Ids().iron, "button"), MakeButtonDesc(), {16, kGroundVoxels + 8, 40});
+    ASSERT_NE(door, kNoEntity);
+    ASSERT_NE(button, kNoEntity);
+    f.MechanismOf(button)->linked = door;
+    const glm::dvec3 eye{2.125, kGround + 1.1, 6.0};
+    const uint32_t lead = 4;
+
+    bool greyed = false;
+    EXPECT_EQ(sim::UsePrompt(f.simulation, {button, false, 1.0f}, 100, greyed), "[E] Press");
+    std::vector<sim::MechanismChange> press;
+    ASSERT_EQ(sim::ApplyUse(f.simulation, {button, false, 1.0f}, eye, 100, lead, press), sim::UseResult::None);
+    ASSERT_EQ(press.size(), 2u);
+    EXPECT_EQ(press[0].entity, button);
+    EXPECT_EQ(press[0].segment.targetPos, 16);
+    EXPECT_EQ(press[1].entity, door);
+    EXPECT_EQ(press[1].segment.targetPos, 1024) << "the button opens its door";
+    EXPECT_EQ(press[1].segment.startTick, 100 + lead);
+
+    std::vector<sim::MechanismChange> again;
+    EXPECT_EQ(sim::ApplyUse(f.simulation, {button, false, 1.0f}, eye, 120, lead, again), sim::UseResult::Busy) << "a button out is busy";
+    EXPECT_TRUE(again.empty());
+    const scene::Mechanism& b = *f.MechanismOf(button);
+    EXPECT_EQ(sim::PositionAt(b, 104 + 6 + 30 + 6), 0) << "the button comes back on its own";
+    const scene::Mechanism& d = *f.MechanismOf(door);
+    EXPECT_EQ(sim::PositionAt(d, 104 + 36), 1024);
+    EXPECT_EQ(sim::PositionAt(d, 104 + 36 + 600 + 36), 0) << "the sally door shuts on its own";
+    EXPECT_EQ(d.track.count, 2u) << "with no new segment";
+}
+
+TEST(Winch, ACrewRaisesFasterAndLettingGoStopsTheGate) {
+    WinchYard y;
+    ASSERT_TRUE(y.Ready());
+    // Alone: the full range in openTicks (540).
+    std::vector<sim::MechanismChange> c = y.Tick(100, {0});
+    ASSERT_EQ(c.size(), 1u);
+    EXPECT_EQ(c[0].entity, y.gate);
+    EXPECT_EQ(c[0].segment.startTick, 104u);
+    EXPECT_EQ(c[0].segment.targetPos, 320);
+    EXPECT_EQ(c[0].segment.durationTicks, 540);
+    for (uint32_t t = 101; t < 160; ++t) EXPECT_TRUE(y.Tick(t, {0}).empty()) << t;
+    // A second hand: what is left at 2 / 3 of the time (360 for the full range).
+    c = y.Tick(160, {0, 1});
+    ASSERT_EQ(c.size(), 1u);
+    const int16_t p0 = c[0].segment.startPos;
+    EXPECT_GT(p0, 0);
+    EXPECT_EQ(c[0].segment.startTick, 164u);
+    EXPECT_EQ(c[0].segment.targetPos, 320);
+    EXPECT_EQ(c[0].segment.durationTicks, ((320 - p0) * 360 + 319) / 320);
+    // Both let go: the gate stops kWinchReleaseTicks later, where it is.
+    for (uint32_t t = 161; t < 160 + sim::kWinchReleaseTicks; ++t) EXPECT_TRUE(y.Tick(t, {}).empty()) << t;
+    c = y.Tick(160 + sim::kWinchReleaseTicks, {});
+    ASSERT_EQ(c.size(), 1u);
+    EXPECT_EQ(c[0].segment.startTick, 160 + sim::kWinchReleaseTicks + 4);
+    EXPECT_EQ(c[0].segment.startPos, c[0].segment.targetPos) << "a stop";
+    EXPECT_GT(c[0].segment.targetPos, p0);
+    EXPECT_LT(c[0].segment.targetPos, 320);
+    // A new crew on a half-raised gate raises it on.
+    c = y.Tick(200, {2});
+    ASSERT_EQ(c.size(), 1u);
+    EXPECT_EQ(c[0].segment.targetPos, 320);
+}
+
+TEST(Winch, ACrewOnARaisedGateLowersIt) {
+    WinchYard y(320);
+    ASSERT_TRUE(y.Ready());
+    bool greyed = false;
+    EXPECT_EQ(sim::UsePrompt(y.f.simulation, {y.winch, false, 1.0f}, 100, greyed), "[E] Hold to lower [##########]");
+    const std::vector<sim::MechanismChange> c = y.Tick(100, {0, 1, 2, 3});
+    ASSERT_EQ(c.size(), 1u);
+    EXPECT_EQ(c[0].segment.targetPos, 0);
+    EXPECT_EQ(c[0].segment.durationTicks, 360 * 2 / 4) << "at most 3 in the crew";
+}
+
+TEST(Winch, AtMostOneSegmentPerBusyPeriod) {
+    WinchYard y;
+    ASSERT_TRUE(y.Ready());
+    std::vector<uint32_t> decided;
+    for (uint32_t t = 100; t < 700; ++t) {
+        std::vector<uint8_t> holders;
+        if ((t / 7) % 2 == 0) holders.push_back(0);
+        if ((t / 13) % 3 != 1) holders.push_back(1);
+        if (t % 29 == 0) holders.push_back(2);
+        for (const uint8_t h : holders) sim::NoteWinchHolder(y.f.simulation, h, y.eye, kLookMinusZ, t);
+        std::vector<sim::MechanismChange> c;
+        sim::StepWinches(y.f.simulation, t, WinchYard::kLead, c);
+        EXPECT_LE(c.size(), 1u);
+        if (!c.empty()) decided.push_back(t);
+    }
+    ASSERT_FALSE(decided.empty());
+    for (size_t i = 1; i < decided.size(); ++i) EXPECT_GE(decided[i] - decided[i - 1], sim::kMechanismBusyTicks) << decided[i];
+}
+
+TEST(Winch, TheEdgeMovesNothingAndALookAwayLetsGo) {
+    WinchYard y;
+    ASSERT_TRUE(y.Ready());
+    std::vector<sim::MechanismChange> c;
+    EXPECT_EQ(sim::ApplyUse(y.f.simulation, {y.winch, false, 1.0f}, y.eye, 100, 4, c), sim::UseResult::None);
+    EXPECT_TRUE(c.empty()) << "a winch acts while E is held, not on the edge";
+    EXPECT_FALSE(sim::NoteWinchHolder(y.f.simulation, 0, y.eye, glm::vec3(0.0f, 0.0f, 1.0f), 100)) << "looking away is not holding";
+    std::vector<sim::MechanismChange> none;
+    sim::StepWinches(y.f.simulation, 100, 4, none);
+    EXPECT_TRUE(none.empty());
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+//  [mech-5] Team locks and crush damage (mechanisms.md "Team locks: [mech-5] as built", "Crush damage: [mech-5] as built").
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST(Use, ATeamLockRefusesTheOtherTeamOnly) {
+    YardField f;
+    ASSERT_TRUE(f.initialized);
+    const Entity door = MakeYardDoor(f, {0, kGroundVoxels, 0});
+    ASSERT_NE(door, kNoEntity);
+    f.MechanismOf(door)->desc.ownerTeam = sim::kSiegeDefenders;
+    EXPECT_TRUE(sim::TeamLocked(*f.MechanismOf(door), sim::kSiegeAttackers));
+    EXPECT_FALSE(sim::TeamLocked(*f.MechanismOf(door), sim::kSiegeDefenders));
+    std::vector<sim::MechanismChange> changes;
+    EXPECT_EQ(sim::ApplyUse(f.simulation, {door, false, 1.0f}, kFrontEye, 100, 2, changes, sim::kSiegeAttackers), sim::UseResult::Locked);
+    EXPECT_TRUE(changes.empty());
+    EXPECT_EQ(sim::ApplyUse(f.simulation, {door, false, 1.0f}, kFrontEye, 100, 2, changes, sim::kSiegeDefenders), sim::UseResult::None);
+    EXPECT_FALSE(changes.empty());
+    // No owner: anyone, also a player on no team (offline).
+    f.MechanismOf(door)->desc.ownerTeam = 0;
+    EXPECT_FALSE(sim::TeamLocked(*f.MechanismOf(door), 0));
+    EXPECT_FALSE(sim::TeamLocked(*f.MechanismOf(door), sim::kSiegeAttackers));
+}
+
+TEST(Winch, ATeamLockOnTheWinchOrItsGateRefusesTheOtherTeamsCrew) {
+    WinchYard y;
+    ASSERT_TRUE(y.Ready());
+    y.f.MechanismOf(y.gate)->desc.ownerTeam = sim::kSiegeDefenders;   // the lock is on the gate, not the winch
+    EXPECT_FALSE(sim::NoteWinchHolder(y.f.simulation, 0, y.eye, kLookMinusZ, 100, sim::kSiegeAttackers));
+    EXPECT_TRUE(sim::NoteWinchHolder(y.f.simulation, 1, y.eye, kLookMinusZ, 100, sim::kSiegeDefenders));
+    y.f.MechanismOf(y.gate)->desc.ownerTeam = 0;
+    y.f.MechanismOf(y.winch)->desc.ownerTeam = sim::kSiegeDefenders;
+    EXPECT_FALSE(sim::NoteWinchHolder(y.f.simulation, 2, y.eye, kLookMinusZ, 101, sim::kSiegeAttackers));
+    EXPECT_FALSE(sim::NoteWinchHolder(y.f.simulation, 2, y.eye, kLookMinusZ, 101, 0)) << "no team: refused by a lock too";
+}
+
+TEST(Mechanism, ALandingGateCrushesThePlayerUnderItOncePerClose) {
+    YardField f;
+    ASSERT_TRUE(f.initialized);
+    const Entity gate = MakeYardGate(f, {-8, kGroundVoxels, 0}, 320);
+    ASSERT_NE(gate, kNoEntity);
+    const scene::MechanismDesc desc = MakeGateDesc();
+    const uint16_t d = sim::SegmentDuration(320, 0, desc);
+    sim::PushSegment(f.MechanismOf(gate)->track, {100, 320, 0, d, 0});
+    const uint32_t arrival = 100 + d;
+    const sim::PlayerTuning tuning;
+    const std::array<sim::CrushCandidate, 2> players = {sim::CrushCandidate{1, {0.0f, kGround, 0.1f}},     // under the gate
+                                                        sim::CrushCandidate{2, {0.0f, kGround, 3.0f}}};    // clear of it
+    const auto at = [&](uint32_t tick) {
+        sim::PoseMechanisms(f.simulation, tick, sim::PlayerReach(players[0].feet, tuning));
+        return sim::FindCrushes(f.simulation, tick, players, tuning);
+    };
+    EXPECT_TRUE(at(arrival - sim::kCrushWindowTicks - 1).empty()) << "too early in the close";
+    const std::vector<sim::Crush> crushed = at(arrival - 2);
+    ASSERT_EQ(crushed.size(), 1u);
+    EXPECT_EQ(crushed[0].key, 1);
+    EXPECT_EQ(crushed[0].by, gate);
+    EXPECT_FALSE(crushed[0].load);
+    EXPECT_TRUE(at(arrival - 1).empty()) << "once per closing segment";
+    EXPECT_TRUE(at(arrival).empty());
+    EXPECT_TRUE(at(arrival + 1).empty()) << "a gate at rest crushes nobody";
+    // Opened and closed again: a new segment crushes again.
+    sim::PushSegment(f.MechanismOf(gate)->track, {arrival + 10, 0, 320, d, 0});
+    sim::PushSegment(f.MechanismOf(gate)->track, {arrival + 10 + d, 320, 0, d, 0});
+    const uint32_t second = arrival + 10 + 2 * d;
+    EXPECT_EQ(at(second - 1).size(), 1u);
+    // A rising gate crushes nobody.
+    sim::PushSegment(f.MechanismOf(gate)->track, {second + 5, 0, 320, d, 0});
+    EXPECT_TRUE(at(second + 5 + d - 1).empty());
+}
+
+TEST(Mechanism, NoCandidatesNoCrushes) {
+    YardField f;
+    ASSERT_TRUE(f.initialized);
+    const sim::PlayerTuning tuning;
+    EXPECT_TRUE(sim::FindCrushes(f.simulation, 100, {}, tuning).empty());
+}

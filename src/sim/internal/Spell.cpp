@@ -88,6 +88,7 @@ namespace vortex::sim {
             h = voxel::HashMix64(h, s.dispelRadiusQ);
             h = voxel::HashMix64(h, s.manaCost);
             h = voxel::HashMix64(h, s.noProjectile ? 1u : 0u);
+            h = voxel::HashMix64(h, s.speedMs);
             h = voxel::HashMix64(h, s.drawsLine ? 1u : 0u);
             h = voxel::HashMix64(h, s.drawHalfWidthQ);
             h = voxel::HashMix64(h, s.drawHeight);
@@ -102,7 +103,7 @@ namespace vortex::sim {
                                      uint32_t{s.splashRadiusQ}, uint32_t{s.splashDamage}, uint32_t{s.ledgeSpacing}, uint32_t{s.ledgeWidth},
                                      uint32_t{s.ledgeOut}, uint32_t{s.ledgeThick}, uint32_t{s.bandVoxels}, uint32_t{s.drawsRise ? 1u : 0u},
                                      uint32_t{s.stepRise}, uint32_t{s.stepRun}, uint32_t{s.stepWidth}, uint32_t{s.deckWidth}, uint32_t{s.deckThick},
-                                     uint32_t{s.stairsMinRiseQ}, uint32_t{s.bridgeLevelQ}, uint32_t{s.bridgeMinQ}, uint32_t{s.bridgeEndQ},
+                                     uint32_t{s.stairsMinRiseQ}, uint32_t{s.bridgeLevelQ}, uint32_t{s.bridgeMinQ}, uint32_t{s.bridgeEndQ}, uint32_t{s.bridgeDipQ},
                                      uint32_t{s.socketSpacing}, uint32_t{s.pegLengthQ}, uint32_t{s.aimLevel ? 1u : 0u}, uint32_t{s.armTicks},
                                      uint32_t{s.burstRadiusQ}, uint32_t{s.leapMaxTicks}, uint32_t{s.heatLifetimeTicks},
                                      uint32_t{s.heatRadiusQ}, uint32_t{s.scorchDamage}, uint32_t{s.burnTicks}, uint32_t{s.levelFill ? 1u : 0u},
@@ -164,7 +165,7 @@ namespace vortex::sim {
         t.metreQ = Q(1.0);
         t.gestureReachQ = static_cast<uint32_t>(std::lround(31.0 / vs * 16.0));
         t.gestureStepQ = Q(2.0);
-        t.gesturePathQ = Q(12.0);
+        t.gesturePathQ = Q(24.0);   // 12 m before the 16 m wall: a 16 m line on a slope of 0.75 is 20 m
         t.gestureSupportQ = Q(1.0);
         t.ablateRadiusQ = Q(0.25);
         // Tap costs in 1/60 mana (magic.md "Casting: mana, gestures and projectiles"). A shape spell's tap costs as a
@@ -243,7 +244,9 @@ namespace vortex::sim {
             s.bridgeLevelQ = Q(1.0);
             s.bridgeMinQ = Q(3.0);
             s.bridgeEndQ = Q(0.5);
-            s.drawMaxQ = Q(10.0);
+            s.bridgeDipQ = Q(1.5);
+            // The owner's week plan of 2026-12-07: stairs and bridges as long as Barricade Wave's wall (10 m before).
+            s.drawMaxQ = Q(16.0);
         }
         {   // Rebar Lance: two level bores 1 m apart up the face, knit filling both sockets and two pegs out of it.
             SpellDef& s = t.spells[kRebarLance];
@@ -358,6 +361,22 @@ namespace vortex::sim {
             s.burnTicks = 180;
             s.manaCost = Mana(25.0);
         }
+        {   // The Fireball (the owner's LMB rework of 2026-12-08): spell 9 under a full charge, the basic spell as a fast,
+            // cheap ball of fire. On arrival Heat in a 1 m sphere (hot metal softens, timber catches offline), then a small
+            // blast that carves the softened matter; 20 to the enemies within 1 m and Burning 1 s. Enemies stop it.
+            SpellDef& s = t.fireball;
+            s.built = true;
+            s.speedMs = 50;
+            s.heatRadiusQ = Q(1.0);
+            s.heatLifetimeTicks = kHeatTicks;
+            s.blowRadiusQ = Q(0.75);
+            s.blowPower = 64;       // 4.0: stone, brick and hot metal; not granite, knit iron or iron until the Heat
+            s.splashRadiusQ = Q(1.0);
+            s.splashDamage = 20;
+            s.burnTicks = 60;
+            s.manaCost = Mana(5.0);
+            t.fireballBelowPermille = t.chargeMaxPermille;
+        }
         {   // Firestorm Sweep (the owner's rework request of 2026-11-27): a front 4 m wide and 1.5 m high travels 8 m at 8 m/s from
             // 1.5 m in front of the caster, laying a burning band of pitch per 0.5 m step (Unknit 1 s after it lands) and Heat on
             // what it touches; 15 once and Burning 3 s to the enemies it passes, and a shove along the sweep. A Line steers it.
@@ -471,28 +490,31 @@ namespace vortex::sim {
             s.drawHalfWidthQ = Q(0.25);
             s.drawHeight = U8(V(1.5));
             s.drawMinQ = Q(1.5);
-            s.drawMaxQ = Q(10.0);
+            // The owner's week plan of 2026-12-07 ("increase its distance"): 16 m (10 m before), 90 mana at most.
+            s.drawMaxQ = Q(16.0);
             s.expiryMap = voxel::Map_Unknit;
         }
         {   // Punch: a blow at the fist point and a Shove capsule along the aim; dispels lasting zones.
             SpellDef& s = t.spells[kPunch];
             s.built = true;
-            s.fistRangeQ = Q(2.5);
+            // The owner's rework of 2026-12-08 ("Punch doesn't work"): the fist reached 2.5 m, so at a wall farther off
+            // it broke nothing; it reaches 4 m, the shove 4 m, and shoves harder (16 m/s, bodies too; 12 before).
+            s.fistRangeQ = Q(4.0);
             s.blowRadiusQ = Q(1.0);
             s.blowPower = 40;
             s.zone.kind = ZoneKind::Shove;
             s.zone.place = ZonePlace::PunchShove;
             s.zone.target = ZoneTarget::Enemies;
             s.zone.durationTicks = 1;
-            s.zone.strength[0] = 1200;
+            s.zone.strength[0] = 1600;
             s.zone.strength[1] = 300;
             s.zone.radiusQ = Q(1.25);   // the shove; 1.0 before the area raise of 2026-12-04 (the blow stays)
             s.zone.nearQ = Q(0.5);
-            s.zone.farQ = Q(3.0);
+            s.zone.farQ = Q(4.0);
             s.zoneDamage = 45;
             s.dispelRadiusQ = Q(2.5);
             s.maxBodies = 8;
-            s.maxBodyKickCmS = 1200;
+            s.maxBodyKickCmS = 1600;
             // An ally Release of the same capsule, and the Shatter flood round the fist, at T_z.
             s.release = s.zone;
             s.release.kind = ZoneKind::Release;
@@ -562,11 +584,17 @@ namespace vortex::sim {
             s.drawMaxQ = Q(12.0);
             s.drawZoneRadiusQ = Q(1.5);
         }
-        {   // Permafrost Climb: the full Plume; ice on its Rise cells near support and on joined Front cells.
+        {   // Permafrost Climb: ice ledges up a faced wall; on a floor or ceiling the full Plume (ice on its Rise cells near support).
             SpellDef& s = t.spells[kPermafrostClimb];
             s.built = true;
             s.plumeSeedRadius = U8(V(0.375));
-            s.riseMax = U16(V(6.0));
+            // The climb (the owner's rework of 2026-12-08): ice ledges every 0.75 m up the faced wall, 4 m high on a tap
+            // (5.2 m at a full charge: 6 ledges), 0.75 m wide, 0.625 m out (ice is slick: room to land), 0.25 m thick.
+            s.riseMax = U16(V(4.0));
+            s.ledgeSpacing = U8(V(0.75));
+            s.ledgeWidth = U8(V(0.75));
+            s.ledgeOut = U8(V(0.625));
+            s.ledgeThick = U8(std::max(1, V(0.25)));
             s.plumeRunPops = 400;
             s.plumeLateral = U16(V(2.0));
             s.plumeVisitCap = 4000;
@@ -607,6 +635,15 @@ namespace vortex::sim {
         return static_cast<float>(ChargePermille(table, ticks) - 1000u) / static_cast<float>(top - 1000u);
     }
 
+    bool CastsFireball(const SpellTable& table, SpellId spell, uint16_t permille) {
+        return spell == kMeltdownBeam && table.fireball.built && permille < table.fireballBelowPermille;
+    }
+
+    const SpellDef& CastDef(const SpellTable& table, SpellId spell, uint16_t permille) {
+        if (CastsFireball(table, spell, permille)) return table.fireball;
+        return table.spells[spell < kSpellCount ? spell : 0];
+    }
+
     SpellDef ChargedSpell(const SpellDef& spell, uint16_t permille) {
         if (permille <= 1000) return spell;
         SpellDef s = spell;
@@ -642,6 +679,8 @@ namespace vortex::sim {
                                  uint32_t{table.burnHpPerSecond}, uint32_t{table.hazardCapHpPerSecond}})
             h = voxel::HashMix64(h, v);
         for (const SpellDef& spell : table.spells) h = MixSpell(h, spell);
+        h = MixSpell(h, table.fireball);
+        h = voxel::HashMix64(h, table.fireballBelowPermille);
         for (const uint16_t cost : table.boreCost) h = voxel::HashMix64(h, cost);
         return h;
     }

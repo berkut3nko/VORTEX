@@ -239,6 +239,7 @@ export namespace vortex::sim {
         voxel::World& World();
         const voxel::World& World() const;
         physics::PhysicsWorld& Physics();
+        const physics::PhysicsWorld& Physics() const;
         physics::TerrainColliders& Terrain();
         const physics::TerrainColliders& Terrain() const;
         fx::ParticleSystem& Particles();
@@ -274,6 +275,10 @@ export namespace vortex::sim {
         /// "sim::ZoneSet"). Whoever fills it prunes it (ZoneSet::PruneEndedBefore).
         ZoneSet& Zones();
         const ZoneSet& Zones() const;
+        /// @brief [mech-5] The climb volumes every peer evaluates inside sim::StepPlayer, made from the climbable ropes
+        /// (sim::RefreshClimbVolumes), in a fixed order.
+        std::vector<ClimbVolume>& Climbs();
+        const std::vector<ClimbVolume>& Climbs() const;
 
         /**
          * @brief Simulates one tick: streaming, physics, lifetimes; then `Tick()` is one higher.

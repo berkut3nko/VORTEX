@@ -407,10 +407,17 @@ namespace vortex::net {
                 ++m_Counters.blasts;
             }
         } else if (fresh && client.Magic().spellGap == 0 && client.Magic().mana >= kBeamMana + kManaMargin && m_Tick - m_CastTick > kSpellWaitTicks) {
-            in.buttons |= sim::PlayerButton_Spell;
-            in.spell = sim::kMeltdownBeam;
-            m_CastTick = m_Tick;
-            ++m_Counters.beams;
+            // Meltdown Beam is spell 9 at a full charge (under it spell 9 is the Fireball): hold Charge, then the Spell
+            // edge. Two ticks over the full charge cover a prediction a tick ahead of the server.
+            static const uint32_t kBeamCharge = sim::SpellTable{}.chargeFullTicks + 2u;
+            if (client.Player().spellCharge < kBeamCharge) {
+                in.buttons |= sim::PlayerButton_Charge;
+            } else {
+                in.buttons |= sim::PlayerButton_Spell;
+                in.spell = sim::kMeltdownBeam;
+                m_CastTick = m_Tick;
+                ++m_Counters.beams;
+            }
         }
         return in;
     }
@@ -503,7 +510,7 @@ namespace vortex::net {
         const bool fresh = (m_LastButtons & sim::PlayerButton_Spell) == 0;
         // The stairs' price is the drawn shape's (its length); the mana seen is a snapshot some ticks old, so a margin and a
         // wait after the last press keep the server from refusing the cast for its mana.
-        const uint32_t cost = sim::SpellManaCost(sim::BuildSpellTable(w.VoxelSize()), sim::kRisingSpire, g);
+        const uint32_t cost = sim::SpellManaCostOn(w, sim::WindowWalls(w), sim::BuildSpellTable(w.VoxelSize()), sim::kRisingSpire, g);
         if (fresh && client.Magic().spellGap == 0 && client.Magic().mana >= cost + kManaMargin && m_Tick - m_CastTick > kSpellWaitTicks) {
             gesture = g;
             m_StairsEnd = e;

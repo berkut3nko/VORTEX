@@ -186,6 +186,27 @@ TEST(SessionFile, RoundTripsAndNamesItsErrors) {
     EXPECT_EQ(back.maxClients, 10u);
     EXPECT_FALSE(back.packHidden);
     EXPECT_TRUE(back.mechanisms);
+    EXPECT_FALSE(back.gatehouse);
+    EXPECT_TRUE(back.lockedMechanisms.empty());
+    // [mech-3] The gatehouse kit and the locked mechanisms round-trip; a bad index or an empty list is refused.
+    net::SessionConfig kit = config;
+    kit.gatehouse = true;
+    kit.lockedMechanisms = {0, 5};
+    ASSERT_TRUE(net::ParseSession(net::FormatSession(kit), back, error)) << error;
+    EXPECT_TRUE(back.gatehouse);
+    EXPECT_EQ(back.lockedMechanisms, (std::vector<uint8_t>{0, 5}));
+    EXPECT_FALSE(net::ParseSession(text + "locked_mechanisms = 64\n", back, error));
+    EXPECT_FALSE(net::ParseSession(text + "locked_mechanisms =\n", back, error));
+    EXPECT_FALSE(net::ParseSession(text + "locked_mechanisms = 1 x\n", back, error));
+    // [mech-5] Team locks round-trip; a team outside 1 .. kTeamCount, a bad pair or an empty list is refused.
+    kit.teamLocks = {{uint8_t{0}, uint8_t{1}}, {uint8_t{3}, uint8_t{2}}};
+    ASSERT_TRUE(net::ParseSession(net::FormatSession(kit), back, error)) << error;
+    EXPECT_EQ(back.teamLocks, kit.teamLocks);
+    EXPECT_FALSE(net::ParseSession(text + "team_locks = 0:0\n", back, error));
+    EXPECT_FALSE(net::ParseSession(text + "team_locks = 0:3\n", back, error));
+    EXPECT_FALSE(net::ParseSession(text + "team_locks = 64:1\n", back, error));
+    EXPECT_FALSE(net::ParseSession(text + "team_locks = 1\n", back, error));
+    EXPECT_FALSE(net::ParseSession(text + "team_locks =\n", back, error));
 
     // [world-1] No token: the file above has none and parses; a stale token line is refused with the reason.
     EXPECT_FALSE(net::ParseSession(text + "token = 7a3f19c2e4b80d5661a2c3e4f5061728\n", back, error));
@@ -203,7 +224,7 @@ TEST(SessionFile, RoundTripsAndNamesItsErrors) {
     EXPECT_FALSE(net::ParseSession(text + "height = 0 900\n", back, error));     // 225 rows at 4 m
 
     // The example sessions of vortex_server parse.
-    for (const char* name : {"drill", "arena250", "playground", "duel", "felling", "fight10"}) {
+    for (const char* name : {"drill", "arena250", "playground", "duel", "felling", "fight10", "gatehouse"}) {
         const std::filesystem::path path = std::filesystem::path(VORTEX_TEST_SOURCE_DIR) / "tools/server/sessions" / (std::string(name) + ".session");
         EXPECT_TRUE(net::LoadSessionFile(path, back, error)) << error;
     }
@@ -2016,6 +2037,150 @@ TEST(WorldZones, AFarPlayerGetsItsOwnZoneAndEditsPassBetweenZones) {
     EXPECT_GT(b.client->Stats().eventsSkipped, 0u);
     EXPECT_FALSE(s.server.Failed());
     EXPECT_NE(s.server.WorldLine().find("World: zones 2"), std::string::npos);
+}
+
+// [world-5] Idle regeneration (open-world.md "Idle regeneration"): an edit far from every player gets its chunk back
+// from the generator after the idle time. Its zone ended, so the chunk is only forgotten: out of the modified map and the
+// edit store. When a player goes back, the zone that loads it generates it, the client generates it too (no message),
+// and the hashes agree.
+TEST(IdleRegen, AFarEditHealsAfterTheIdleTimeAndTheClientsAgree) {
+    sim::RegionDesc region = DrillRegion();
+    region.playMinChunk = {-150, -150};
+    region.playMaxChunk = {150, 150};
+    net::ServerSettings settings = Settings(region);
+    settings.session.serverWindowChunks = 64;
+    settings.session.zoneWindowChunks = 56;
+    settings.session.idleRegenTicks = 300;   // 5 s
+    Session s(settings);
+    ASSERT_TRUE(s.started);
+    net::ClientSettings cs;
+    cs.windowChunks = 16;
+    Session::Bot& a = s.AddClient(cs);
+    Session::Bot& b = s.AddClient(cs);
+    ASSERT_TRUE(s.Drain(1200));
+    const uint8_t slotB = b.client->Slot();
+    const auto waitFor = [&](const std::function<bool()>& done, int limit) {
+        for (int i = 0; i < limit && !done(); ++i) s.Tick();
+        return done();
+    };
+    const auto agree = [&](Session::Bot& bot) {
+        const voxel::WorldHashResult server = s.server.HashOver(bot.client->SyncWindow());
+        EXPECT_TRUE(server.Complete());
+        EXPECT_EQ(bot.client->Hash().hash, server.hash);
+        EXPECT_EQ(bot.client->Stats().mismatchesModified + bot.client->Stats().mismatchesPristine, 0u);
+    };
+    // b goes 400 m east and edits there.
+    s.server.TeleportPlayer(slotB, glm::vec3(400.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return s.server.ZoneCount() == 2 && s.server.ZoneOfSlot(slotB) != s.server.ZoneOfSlot(a.client->Slot()); }, 2400));
+    ASSERT_TRUE(waitFor([&] { return s.server.SimulationOf(slotB).World().Stats().pendingChunks == 0; }, 2400));
+    const glm::ivec3 far(3200 + 4, kGround, 4);
+    const glm::ivec3 fc = voxel::VoxelToChunk(far);
+    const net::SyncBox farBox{fc - glm::ivec3(1), glm::ivec3(3)};
+    const voxel::WorldHashResult pristine = s.server.HashOver(farBox);
+    ASSERT_TRUE(pristine.Complete());
+    ASSERT_NE(s.server.ApplyOp(sim::WorldOp::Box(far, far + glm::ivec3(2), DefaultIds().gold)), 0u);
+    ASSERT_NE(s.server.HashOver(farBox).hash, pristine.hash);
+    ASSERT_TRUE(s.Drain(1200));
+    agree(b);
+    // A player nearby keeps it: b stays there for twice the idle time.
+    for (int i = 0; i < 600; ++i) s.Tick();
+    EXPECT_TRUE(s.server.IsModified(fc));
+    EXPECT_EQ(s.server.RegenCellsReset(), 0u);
+    // b goes back to the spawn: its zone ends, and after the idle time the far chunk is pristine again.
+    s.server.TeleportPlayer(slotB, glm::vec3(20.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return s.server.ZoneCount() == 1; }, 2400));
+    for (int i = 0; i < 200; ++i) s.Tick();
+    EXPECT_TRUE(s.server.IsModified(fc)) << "not before the idle time";
+    ASSERT_TRUE(waitFor([&] { return !s.server.IsModified(fc); }, 600)) << s.server.RegenLine();
+    EXPECT_GE(s.server.RegenCellsReset(), 1u);
+    EXPECT_EQ(s.server.RegenLine().find(" 0 forgotten)"), std::string::npos) << s.server.RegenLine();
+    EXPECT_NE(s.server.WorldLine().find("Regen: idle 5 s"), std::string::npos) << s.server.WorldLine();
+    ASSERT_TRUE(s.Drain(1200));
+    agree(a);
+    agree(b);
+    // b goes out again: the zone generates the chunk, as b's client does; the hashes agree.
+    s.server.TeleportPlayer(slotB, glm::vec3(400.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return s.server.ZoneCount() == 2 && s.server.HashOver(farBox).Complete(); }, 2400));
+    EXPECT_EQ(s.server.HashOver(farBox).hash, pristine.hash);
+    ASSERT_TRUE(s.Drain(1200));
+    agree(a);
+    agree(b);
+    EXPECT_EQ(s.server.CompareZoneCopies().differ, 0u);
+    EXPECT_FALSE(s.server.Failed());
+}
+
+// [world-5] A cell inside a zone that stays loaded (the spawn's) is made again there by the generator, whole, and a crate
+// at rest in it goes; while a player stands by, nothing heals. (This harness never streams a client's window, so the
+// player's window as the server knows it stays at the spawn and keeps the cells within 16 chunks of it: the edit is 80 m
+// out, past that box and inside the spawn zone's 64-chunk window.)
+TEST(IdleRegen, TheSpawnZoneMakesAnIdleCellAgainAndItsBodiesGo) {
+    sim::RegionDesc region = DrillRegion();
+    region.playMinChunk = {-150, -150};
+    region.playMaxChunk = {150, 150};
+    net::ServerSettings settings = Settings(region);
+    settings.session.serverWindowChunks = 64;
+    settings.session.zoneWindowChunks = 56;
+    settings.session.idleRegenTicks = 300;
+    Session s(settings);
+    ASSERT_TRUE(s.started);
+    net::ClientSettings cs;
+    cs.windowChunks = 16;
+    Session::Bot& a = s.AddClient(cs);
+    ASSERT_TRUE(s.Drain(1200));
+    const uint8_t slot = a.client->Slot();
+    const uint32_t spawnZone = s.server.ZoneOfSlot(slot);
+    const auto waitFor = [&](const std::function<bool()>& done, int limit) {
+        for (int i = 0; i < limit && !done(); ++i) s.Tick();
+        return done();
+    };
+    // An edit 81 m from the spawn (in the spawn zone's 64-chunk window) and a crate on it.
+    const glm::ivec3 v(648, kGround, 8);
+    const glm::ivec3 c = voxel::VoxelToChunk(v);
+    const net::SyncBox spot{c - glm::ivec3(1), glm::ivec3(3)};
+    const voxel::WorldHashResult pristine = s.server.HashOver(spot);
+    ASSERT_TRUE(pristine.Complete());
+    ASSERT_NE(s.server.ApplyOp(sim::WorldOp::Box(v, v + glm::ivec3(4), DefaultIds().gold)), 0u);
+    ASSERT_NE(s.server.SpawnCrate(glm::dvec3(81.0, 13.0, 1.0)), 0u);
+    const size_t bodies = s.server.Entities().size();
+    ASSERT_GE(bodies, 1u);
+    ASSERT_TRUE(s.Drain(1200));
+    for (int i = 0; i < 900; ++i) s.Tick();
+    EXPECT_TRUE(s.server.IsModified(c)) << "the player keeps it";
+    EXPECT_EQ(s.server.Entities().size(), bodies);
+    // The player goes 400 m away; the spawn's zone stays and makes the chunk again.
+    s.server.TeleportPlayer(slot, glm::vec3(400.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return s.server.ZoneCount() == 2 && s.server.ZoneOfSlot(slot) != spawnZone; }, 2400));
+    ASSERT_TRUE(waitFor([&] { return !s.server.IsModified(c); }, 1200)) << s.server.RegenLine() << ", awake " << s.server.AwakeBodies();
+    EXPECT_EQ(s.server.HashOver(spot).hash, pristine.hash);
+    EXPECT_EQ(s.server.Entities().size(), bodies - 1) << "the crate at rest in the cell went";
+    EXPECT_EQ(s.server.RegenLine().find("(0 made in zones"), std::string::npos) << s.server.RegenLine();
+    EXPECT_EQ(s.server.RegenLine().find(" 0 bodies"), std::string::npos) << s.server.RegenLine();
+    // Back at the spawn: the client's hashes and entities agree (the crate's despawn reached it).
+    s.server.TeleportPlayer(slot, glm::vec3(4.0f, 13.0f, 4.0f));
+    ASSERT_TRUE(waitFor([&] { return s.server.ZoneCount() == 1; }, 2400));
+    ASSERT_TRUE(s.Drain(1200));
+    for (int i = 0; i < 300; ++i) s.Tick();   // the checks run meanwhile
+    ASSERT_TRUE(s.Drain(1200));
+    EXPECT_EQ(a.client->Hash().hash, s.server.HashOver(a.client->SyncWindow()).hash);
+    const net::EntityComparison e = net::CompareEntities(s.server.Entities(slot), a.client->Entities());
+    EXPECT_TRUE(e.Agree(0.05f)) << e.Describe();
+    EXPECT_EQ(a.client->Stats().mismatchesModified + a.client->Stats().mismatchesPristine, 0u);
+    EXPECT_EQ(a.client->Stats().entityMismatches, 0u);
+    EXPECT_FALSE(s.server.Failed());
+}
+
+// [world-5] `idle_regen` is a world server's key: it needs zone_window, and a session file round-trips it.
+TEST(IdleRegen, TheSessionKeyNeedsZonesAndRoundTrips) {
+    const std::string base = "template = empty\nseed = 1\nplay_min = -400 -300\nplay_max = 400 300\nheight = 0 32\ngenerator = flat\nserver_window = 96\n";
+    net::SessionConfig c;
+    std::string error;
+    ASSERT_TRUE(net::ParseSession(base + "zone_window = 72\nidle_regen = 120\n", c, error)) << error;
+    EXPECT_EQ(c.idleRegenTicks, 7200u);
+    net::SessionConfig back;
+    ASSERT_TRUE(net::ParseSession(net::FormatSession(c), back, error)) << error;
+    EXPECT_EQ(back.idleRegenTicks, 7200u);
+    EXPECT_FALSE(net::ParseSession(base + "idle_regen = 120\n", c, error));
+    EXPECT_NE(error.find("idle_regen needs zone_window"), std::string::npos) << error;
 }
 
 // [world-2b2] The edit store's cap (open-world.md "The edit store"): over it the server refuses new casts and says so

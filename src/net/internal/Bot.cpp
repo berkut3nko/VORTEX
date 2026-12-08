@@ -351,11 +351,24 @@ namespace vortex::net {
     bool Bot::StartUseErrand() {
         Client& c = *m_Client;
         sim::Simulation& simulation = *m_Simulation;
-        scene::MechanismKind want = m_UseTurn++ % 2 == 0 ? scene::MechanismKind::Door : scene::MechanismKind::Lever;
+        // Door, lever, [mech-2] an uncut cleat rope (E releases it), then [mech-3] the gatehouse's button and its winch
+        // (E held for 2 s), in turn; a turn whose target is not there goes to the door. Through doors: the nearest door.
+        const uint32_t turn = m_Settings.pilot.throughDoors ? 0u : m_UseTurn++ % 5;
+        scene::MechanismKind want = turn == 1 ? scene::MechanismKind::Lever
+                                    : turn == 3 ? scene::MechanismKind::Button
+                                    : turn == 4 ? scene::MechanismKind::Winch
+                                                : scene::MechanismKind::Door;
         scene::Entity target = scene::kNoEntity;
+        if (turn == 2)
+            for (const auto [e, r] : simulation.Scene().Registry().view<const scene::Rope>().each())
+                if (!r.cut && (r.flags & scene::RopeFlag_Cleat) != 0 && (target == scene::kNoEntity || e < target)) target = e;
+        const bool cleat = target != scene::kNoEntity;
+        const auto find = [&simulation, &target](scene::MechanismKind kind) {
+            for (const auto [e, m] : simulation.Scene().Registry().view<const scene::Mechanism>().each())
+                if (m.desc.kind == kind && (target == scene::kNoEntity || e < target)) target = e;
+        };
         if (m_Settings.pilot.throughDoors) {
             // Through doors: the nearest door (the village has no levers).
-            want = scene::MechanismKind::Door;
             double best = 1.0e30;
             const glm::dvec3 at(c.Player().position);
             for (const auto [e, m] : simulation.Scene().Registry().view<const scene::Mechanism>().each()) {
@@ -368,8 +381,8 @@ namespace vortex::net {
                 }
             }
         } else {
-            for (const auto [e, m] : simulation.Scene().Registry().view<const scene::Mechanism>().each())
-                if (m.desc.kind == want && (target == scene::kNoEntity || e < target)) target = e;
+            if (!cleat) find(want);
+            if (!cleat && target == scene::kNoEntity && want != scene::MechanismKind::Door) find(want = scene::MechanismKind::Door);
         }
         if (target == scene::kNoEntity) {
             if (m_NoSpot++ < 3) {
@@ -380,21 +393,32 @@ namespace vortex::net {
             }
             return false;
         }
-        const scene::Mechanism& m = *simulation.Scene().TryGet<scene::Mechanism>(target);
-        const float vs = simulation.World().VoxelSize();
         const uint32_t tick = c.PredictTick();
-        const sim::MechanismPose pose = sim::PoseAt(m, sim::PositionAt(m, tick), vs);
-        const glm::vec3 local = (glm::vec3(m.desc.useBox.min + m.desc.useBox.max) * 0.5f - glm::vec3(m.modelOffset)) * vs;
-        const glm::dvec3 centre = pose.position + glm::dvec3(pose.rotation * local);
+        glm::dvec3 centre;
+        const scene::Mechanism* mech = cleat ? nullptr : simulation.Scene().TryGet<scene::Mechanism>(target);
+        sim::MechanismPose pose{};
+        if (cleat) {
+            centre = sim::RopeAnchorPoint(simulation.World(), simulation.Scene().Registry().get<scene::Rope>(target).anchorVoxel);
+        } else {
+            const float vs = simulation.World().VoxelSize();
+            pose = sim::PoseAt(*mech, sim::PositionAt(*mech, tick), vs);
+            const glm::vec3 local = (glm::vec3(mech->desc.useBox.min + mech->desc.useBox.max) * 0.5f - glm::vec3(mech->modelOffset)) * vs;
+            centre = pose.position + glm::dvec3(pose.rotation * local);
+        }
+        const char* what = cleat                                  ? "cleat"
+                           : want == scene::MechanismKind::Door   ? "door"
+                           : want == scene::MechanismKind::Button ? "button"
+                           : want == scene::MechanismKind::Winch  ? "winch"
+                                                                  : "lever";
         const voxel::World& world = simulation.World();
         const float eye = c.Tuning().eyeHeight;
         // Through doors: the closed leaf's line (hinge to the use box's far corner) and its normal; the spot stays on the
         // bot's own side of it and the far side lies across it.
         glm::vec2 normal(0.0f);
         float ownSide = 0.0f;
-        if (m_Settings.pilot.throughDoors) {
-            const glm::vec3 pivot = glm::vec3(m.desc.pivotQ) / 16.0f;
-            const glm::vec3 size(m.desc.useBox.max - m.desc.useBox.min);
+        if (m_Settings.pilot.throughDoors && mech) {
+            const glm::vec3 pivot = glm::vec3(mech->desc.pivotQ) / 16.0f;
+            const glm::vec3 size(mech->desc.useBox.max - mech->desc.useBox.min);
             const glm::vec3 tip(pivot.x * 2.0f <= size.x ? size.x : 0.0f, 0.0f, pivot.z * 2.0f <= size.z ? size.z : 0.0f);
             const glm::vec3 leaf = pose.rotation * (tip - glm::vec3(pivot.x, 0.0f, pivot.z));
             normal = glm::vec2(-leaf.z, leaf.x);
@@ -425,17 +449,18 @@ namespace vortex::net {
                 m_Errand.kind = Errand::Kind::Use;
                 m_Errand.spot = feet;
                 m_Errand.lookAt = centre;
+                m_Errand.holdTicks = !cleat && want == scene::MechanismKind::Winch ? 120u : 0u;
                 for (const EntityInfo& info : c.Entities())
                     if (c.CopyOf(info.netId) == target) m_Errand.netId = info.netId;
                 if (ownSide != 0.0f)   // the far side: 2.5 m across the leaf's line
                     m_Errand.carryTo = glm::vec2(static_cast<float>(centre.x), static_cast<float>(centre.z)) - normal * (2.5f * ownSide);
                 Log::Info("Bot {}: to the {} at ({:.1f}, {:.1f}) from ({:.1f}, {:.1f})", m_Settings.id,
-                          want == scene::MechanismKind::Door ? "door" : "lever", feet.x, feet.z, c.Player().position.x, c.Player().position.z);
+                          what, feet.x, feet.z, c.Player().position.x, c.Player().position.z);
                 return true;
             }
         if (m_NoSpot++ < 3)
             Log::Info("Bot {}: no spot to use the {} from (use box at {:.1f}, {:.1f}, {:.1f})", m_Settings.id,
-                      want == scene::MechanismKind::Door ? "door" : "lever", centre.x, centre.y, centre.z);
+                      what, centre.x, centre.y, centre.z);
         return false;
     }
 
@@ -520,7 +545,15 @@ namespace vortex::net {
                 LookFrom(feet, eye, e.lookAt, in);
                 if (e.ticks < 4) return in;           // turn first
                 in.buttons = sim::PlayerButton_Use;
+                if (e.kind == Errand::Kind::Use && e.ticks < 4 + e.holdTicks) {
+                    if (e.ticks == 4) ++m_UsePresses;  // [mech-3] a winch: E held, the crank turns while it is
+                    return in;
+                }
                 if (e.kind == Errand::Kind::Use) {
+                    if (e.holdTicks > 0) {
+                        e = Errand{};                  // the hold ends: E up
+                        return std::nullopt;
+                    }
                     ++m_UsePresses;
                     if (m_Settings.pilot.throughDoors) next(Errand::Phase::Through);
                     else e = Errand{};

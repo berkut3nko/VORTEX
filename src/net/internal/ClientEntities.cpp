@@ -106,6 +106,10 @@ namespace vortex::net {
         scene::Scene& scene = simulation->Scene();
         physics::PhysicsWorld& physics = simulation->Physics();
         if (const EntitySpawn* spawn = std::get_if<EntitySpawn>(&event)) {
+            if (spawn->kind == EntityKind::Rope) {   // [mech-2]
+                MakeRope(spawn->netId, spawn->rope, seq);
+                return;
+            }
             if (spawn->kind == EntityKind::Light) {
                 if (!entities.contains(spawn->netId)) {
                     const sim::TemplateLight& l = spawn->light;
@@ -125,6 +129,10 @@ namespace vortex::net {
             if (!MakeCopy(spawn->netId, std::move(model), o.position, o.rotation, (o.flags & kObjectResting) != 0, seq, o.motion)) return;
             if (spawn->kind == EntityKind::Mechanism) InstallMechanism(spawn->netId, spawn->mechanism);
             if ((o.flags & kObjectHeld) != 0) ApplyHold(spawn->netId, o.holder, o.relYaw, o.holdSince);
+            return;
+        }
+        if (const RopeCut* cut = std::get_if<RopeCut>(&event)) {   // [mech-2] a rope is no copy: never held for one
+            ApplyRopeCut(*cut);
             return;
         }
         // Rest, wake and model of a NetId: dropped when its copy is already as of this event (the
@@ -153,6 +161,12 @@ namespace vortex::net {
             // [world-2b2] A body of a sim zone its player left is still alive: no tombstone, so a later spawn of it (the
             // player came back) is taken.
             if (d->reason != scene::DespawnReason::Left) Tombstone(d->netId);
+            // [mech-5] A rope (a tether let go or tied, or a rope of a zone its player left): a picture and a climb volume.
+            if (RemoveRope(d->netId)) {
+                asked.erase(d->netId);
+                ++stats.despawns;
+                return;
+            }
             bodies.Remove(d->netId);
             asked.erase(d->netId);
             staleBefore.erase(d->netId);
@@ -329,6 +343,7 @@ namespace vortex::net {
             PoseMechanismCopy(c, PoseTick());
         }
         ++stats.models;
+        ShiftRopeAttach(m.netId, m.offset);   // [mech-2] a load rope's attach point is in the load's current model
     }
 
     void Client::Impl::ShowRemovedVoxels(const voxel::VoxelVolume& before, const ObjectModel& after, const glm::vec3& position, const glm::quat& rotation) {
@@ -470,6 +485,10 @@ namespace vortex::net {
         }
         entityAsOf = std::max(entityAsOf, b.asOfOpSeq);
         asked.erase(netId);
+        if (b.spawn.kind == EntityKind::Rope) {   // [mech-2]
+            MakeRope(netId, b.spawn.rope, b.asOfOpSeq);
+            return;
+        }
         if (b.spawn.kind == EntityKind::Light) {
             if (!entities.contains(netId) && !tombstones.contains(netId)) {
                 const sim::TemplateLight& l = b.spawn.light;

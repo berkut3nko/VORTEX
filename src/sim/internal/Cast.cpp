@@ -114,6 +114,17 @@ namespace vortex::sim {
         return length;
     }
 
+    namespace {
+        /// A bridge's length along its slope (cut to drawMaxQ) and the horizontal extent that length covers.
+        void BridgeLength(const SpellDef& def, int64_t horizontal, int64_t dy, RiseShape& out) {
+            const int64_t slope = static_cast<int64_t>(math::ISqrt64(static_cast<uint64_t>(horizontal * horizontal + dy * dy)));
+            const int64_t length = std::min<int64_t>(slope, def.drawMaxQ);
+            out.kind = RiseKind::Bridge;
+            out.lengthQ = static_cast<uint32_t>(length);
+            out.horizontalQ = static_cast<uint32_t>(slope > 0 ? horizontal * length / slope : 0);
+        }
+    }
+
     RiseShape RiseShapeOf(const SpellTable& table, SpellId spell, const SpellGesture& gesture) {
         RiseShape out;
         if (spell >= kSpellCount || !table.spells[spell].drawsRise || gesture.kind != GestureKind::Rise || gesture.pointsQ.size() < 2) return out;
@@ -129,21 +140,77 @@ namespace vortex::sim {
             out.steps = static_cast<uint32_t>(std::min((dy + rise - 1) / rise, most));
             out.lengthQ = static_cast<uint32_t>(out.steps * slope);
         } else if ((dy < 0 ? -dy : dy) < int64_t{def.bridgeLevelQ} && horizontal >= int64_t{def.bridgeMinQ}) {
-            out.kind = RiseKind::Bridge;
-            out.lengthQ = static_cast<uint32_t>(std::min<int64_t>(horizontal, def.drawMaxQ));
+            BridgeLength(def, horizontal, dy, out);
         } else {
             out.kind = RiseKind::Pillar;
         }
         return out;
     }
 
-    uint32_t SpellManaCost(const SpellTable& table, SpellId spell, const SpellGesture& gesture) {
+    RiseShape RiseShapeOn(const voxel::World& world, const OperatorWalls& walls, const SpellTable& table, SpellId spell,
+                          const SpellGesture& gesture, uint32_t* visits, uint32_t* chunksRead) {
+        RiseShape out = RiseShapeOf(table, spell, gesture);
+        if (out.kind == RiseKind::None) return out;
+        const SpellDef& def = table.spells[spell];
+        const glm::i64vec3 s(gesture.pointsQ.front()), e(gesture.pointsQ.back());
+        const int64_t dy = e.y - s.y, ady = dy < 0 ? -dy : dy;
+        const int64_t horizontal = static_cast<int64_t>(math::ISqrt64(static_cast<uint64_t>((e.x - s.x) * (e.x - s.x) + (e.z - s.z) * (e.z - s.z))));
+        // A sloped bridge: as steep as the stairs at most (dy / horizontal <= stepRise / stepRun), and drawMaxQ along its
+        // slope at most (it is never cut, so its deck reaches E).
+        const bool slopedCandidate = out.kind != RiseKind::Bridge && def.bridgeDipQ > 0 && def.stepRun > 0 && horizontal >= int64_t{def.bridgeMinQ} &&
+                                     ady * def.stepRun <= horizontal * def.stepRise && horizontal * horizontal + dy * dy <= int64_t{def.drawMaxQ} * def.drawMaxQ;
+        if (out.kind != RiseKind::Bridge && !slopedCandidate) return out;
+        VoxelCache cache(world, walls);
+        uint32_t read = 0;
+        const bool ends = NearSupport(cache, gesture.pointsQ.front(), def.bridgeEndQ) && NearSupport(cache, gesture.pointsQ.back(), def.bridgeEndQ);
+        if (out.kind == RiseKind::Bridge) {
+            if (!ends) out = RiseShape{RiseKind::Pillar, 0, 0, 0};
+        } else if (ends) {
+            // The gap: a sample every metre along the straight line (the ends left out) with no solid voxel from 1.5 m
+            // over the line down to bridgeDipQ under the lower end.
+            const int64_t metre = std::max<int64_t>(table.metreQ, 1);
+            const int64_t n = std::max<int64_t>(2, (horizontal + metre - 1) / metre);
+            const int32_t bottom = static_cast<int32_t>((std::min(s.y, e.y) - int64_t{def.bridgeDipQ}) >> 4);
+            bool gap = false;
+            for (int64_t i = 1; i < n && !gap; ++i) {
+                const glm::i64vec3 p = s + (e - s) * i / n;
+                const glm::ivec3 v(static_cast<int32_t>(p.x >> 4), static_cast<int32_t>((p.y + 3 * metre / 2) >> 4), static_cast<int32_t>(p.z >> 4));
+                bool ground = false;
+                for (int32_t y = v.y; y >= bottom && !ground; --y) {
+                    ++read;
+                    ground = IsSupportId(cache.Get(glm::ivec3(v.x, y, v.z)));
+                }
+                gap = !ground;
+            }
+            if (gap) {
+                out = RiseShape{};
+                BridgeLength(def, horizontal, dy, out);
+            }
+        }
+        if (visits != nullptr) *visits += read;
+        if (chunksRead != nullptr) *chunksRead += cache.ChunksRead();
+        return out;
+    }
+
+    namespace {
+        uint32_t ManaOfShape(const SpellTable& table, SpellId spell, const SpellGesture& gesture, const RiseShape& rise, uint16_t chargePermille) {
+            if (spell >= kSpellCount) return 0;
+            const uint32_t length = rise.kind == RiseKind::Stairs || rise.kind == RiseKind::Bridge ? rise.lengthQ : DrawnLengthQ(table, spell, gesture);
+            if (length == 0) return CastDef(table, spell, chargePermille).manaCost;
+            const uint32_t metre = std::max<uint32_t>(table.metreQ, 1);
+            return table.drawBaseMana + static_cast<uint32_t>(uint64_t{table.drawManaPerMetre} * length / metre);
+        }
+    }
+
+    uint32_t SpellManaCost(const SpellTable& table, SpellId spell, const SpellGesture& gesture, uint16_t chargePermille) {
         if (spell >= kSpellCount) return 0;
-        const RiseShape rise = RiseShapeOf(table, spell, gesture);
-        const uint32_t length = rise.kind == RiseKind::Stairs || rise.kind == RiseKind::Bridge ? rise.lengthQ : DrawnLengthQ(table, spell, gesture);
-        if (length == 0) return table.spells[spell].manaCost;
-        const uint32_t metre = std::max<uint32_t>(table.metreQ, 1);
-        return table.drawBaseMana + static_cast<uint32_t>(uint64_t{table.drawManaPerMetre} * length / metre);
+        return ManaOfShape(table, spell, gesture, RiseShapeOf(table, spell, gesture), chargePermille);
+    }
+
+    uint32_t SpellManaCostOn(const voxel::World& world, const OperatorWalls& walls, const SpellTable& table, SpellId spell,
+                             const SpellGesture& gesture) {
+        if (spell >= kSpellCount) return 0;
+        return ManaOfShape(table, spell, gesture, RiseShapeOn(world, walls, table, spell, gesture), 1000);
     }
 
     SpellRefusal CheckGesture(const voxel::World& world, const OperatorWalls& walls, const SpellTable& table, const glm::ivec3& eyeQ,
@@ -190,6 +257,7 @@ namespace vortex::sim {
         };
         if (request.spell >= 16 || !table.spells[request.spell].built) return finish(SpellRefusal::NotBuilt);
 
+        out.fireball = CastsFireball(table, request.spell, request.chargePermille);
         CastPlanner planner(simulation, table, request, ctx, targets, out, tRun);
         if (const SpellRefusal refusal = planner.Prepare(); refusal != SpellRefusal::None) return finish(refusal);
         if (const SpellRefusal refusal = planner.Plan(); refusal != SpellRefusal::None) return finish(refusal);
@@ -206,10 +274,11 @@ namespace vortex::sim {
         CastPlanner::CastPlanner(Simulation& simulation, const SpellTable& table, const SpellCast& request, CastContext& ctx,
                                  std::span<const SpellTarget> targets, CastSpellResult& out, uint32_t tRun)
             : simulation(simulation), table(table), ctx(ctx), targets(targets), out(out), cast(request), gesture(request.gesture),
-              world(simulation.World()), materials(simulation.Materials()), def(ChargedSpell(table.spells[request.spell], request.chargePermille)),
+              world(simulation.World()), materials(simulation.Materials()), def(ChargedSpell(CastDef(table, request.spell, request.chargePermille), request.chargePermille)),
               vs(static_cast<double>(world.VoxelSize())), q(QPerMetre(world)), range(ctx.tuning.castRange),
               eyeToFeet(0.0, static_cast<double>(ctx.tuning.eyeHeight), 0.0), tRun(tRun), tZ(ZoneStartTick(table, tRun)),
               heatMap(voxel::WorldTurningTable().maps[voxel::Map_Heat]),
+              fireball(CastsFireball(table, request.spell, request.chargePermille)),
               pitchBurnsOut(simulation.Config().spread && def.fillMap == voxel::Map_Pitch),
               pitchLife(pitchBurnsOut ? kPitchBurnoutTicks : def.lifetimeTicks) {}
 
@@ -227,18 +296,13 @@ namespace vortex::sim {
             // A Flow spell is lobbed at the release point; Rising Spire's Rise makes stairs or a bridge from S to E, else
             // the pillar at S.
             lob = hasPoints && FormOf(cast.spell) == Form::Flow;
-            riseShape = RiseShapeOf(table, cast.spell, gesture);
-            if (riseShape.kind == RiseKind::Bridge) {
-                VoxelCache ends(world, ctx.walls);
-                if (!NearSupport(ends, gesture.pointsQ.front(), def.bridgeEndQ) || !NearSupport(ends, gesture.pointsQ.back(), def.bridgeEndQ))
-                    riseShape = RiseShape{RiseKind::Pillar, 0, 0};
-                out.stats.chunksRead += ends.ChunksRead();
-            }
+            riseShape = RiseShapeOn(world, ctx.walls, table, cast.spell, gesture, &out.stats.visits, &out.stats.chunksRead);
             riseDrawn = riseShape.kind == RiseKind::Stairs || riseShape.kind == RiseKind::Bridge;
             // Firestorm Sweep's Line steers its front along the polyline.
             sweepLine = line && cast.spell == kFirestormSweep;
             if (hasPoints && !drawn && !lob && !riseDrawn && !sweepLine && cast.spell != kDash) {
-                const bool atStart = riseShape.kind == RiseKind::Pillar || (cast.spell == kWildfire && gesture.kind == GestureKind::Rise);
+                const bool atStart = riseShape.kind == RiseKind::Pillar ||
+                                     ((cast.spell == kWildfire || cast.spell == kPermafrostClimb) && gesture.kind == GestureKind::Rise);
                 const glm::dvec3 release = glm::dvec3(atStart ? gesture.pointsQ.front() : gesture.pointsQ.back()) / q;
                 if (glm::length(release - cast.eye) > 1.0e-6) cast.dir = glm::vec3(glm::normalize(release - cast.eye));
             }
@@ -286,8 +350,10 @@ namespace vortex::sim {
                 segmentDelay.push_back(TravelTicks(table, alongQ, table.lineSpeedMs));
                 alongQ += static_cast<uint64_t>(SegmentQ(drawnLine[s], drawnLine[s + 1]));
             }
-            // Enemies stop a projectile that acts at a point (magic.md "Enemies stop spells"); a bore passes through them.
-            stopsAtEnemies = !drawn && !riseDrawn && !sweepLine && !def.noProjectile && cast.spell != kMeteorLeap && FormOf(cast.spell) != Form::Pierce;
+            // Enemies stop a projectile that acts at a point (magic.md "Enemies stop spells"); a bore passes through them. The
+            // Fireball (spell 9 under a full charge) is a Pierce that acts at a point: enemies stop it.
+            stopsAtEnemies = !drawn && !riseDrawn && !sweepLine && !def.noProjectile && cast.spell != kMeteorLeap &&
+                             (FormOf(cast.spell) != Form::Pierce || fireball);
             return SpellRefusal::None;
         }
 
@@ -306,7 +372,7 @@ namespace vortex::sim {
             case kShatterSpike: return PlanShatterSpike();
             case kFlashFreeze: return PlanFlashFreeze();
             case kWildfire: return PlanWildfire();
-            case kMeltdownBeam: return PlanMeltdownBeam();
+            case kMeltdownBeam: return fireball ? PlanFireball() : PlanMeltdownBeam();
             case kFirestormSweep: return PlanFirestormSweep();
             case kPermafrostClimb: return PlanPermafrostClimb();
             default: return SpellRefusal::NotBuilt;
@@ -506,7 +572,8 @@ namespace vortex::sim {
                 out.flightTicks = static_cast<uint8_t>(arcFlight);
             } else if (!def.noProjectile) {
                 const Form form = FormOf(cast.spell);
-                out.flightTicks = FlightTicks(table, eyeQ, out.hitQ, table.forms[static_cast<size_t>(form)].speedMs, form == Form::Flow);
+                const uint32_t speed = def.speedMs != 0 ? def.speedMs : table.forms[static_cast<size_t>(form)].speedMs;
+                out.flightTicks = FlightTicks(table, eyeQ, out.hitQ, speed, form == Form::Flow);
             }
             arrival = tRun + out.flightTicks;
             tZ = std::max(arrival, ZoneStartTick(table, tRun));
@@ -575,7 +642,7 @@ namespace vortex::sim {
             if (cast.player == 0) return SpellRefusal::None;
             const uint32_t metre = std::max<uint32_t>(table.metreQ, 1);
             const uint32_t cost = shapeLengthQ > 0 ? table.drawBaseMana + static_cast<uint32_t>(uint64_t{table.drawManaPerMetre} * shapeLengthQ / metre)
-                                                   : SpellManaCost(table, cast.spell, drawn ? gesture : SpellGesture{});
+                                                   : SpellManaCost(table, cast.spell, drawn ? gesture : SpellGesture{}, cast.chargePermille);
             CasterState& caster = ctx.casters[cast.player];
             const uint16_t have = ManaAt(table, caster, tRun);
             if (have < cost) return SpellRefusal::NoMana;

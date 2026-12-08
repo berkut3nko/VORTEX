@@ -20,6 +20,36 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **Longer walls and sloped bridges (2026-12-08, the owner's week plan items 4 and 5):** built, not reviewed by the
+  owner; owner check 50. A drawn Barricade Wave wall reaches 16 m (10 m before; 90 mana at most), Rising Spire's stairs
+  and bridges 16 m along the slope, the gesture path 24 m on the server (12 m) and 20 m in the client's sampler (it
+  drops inner points when full). A Rise over a gap between two heights (no steeper than 0.75) makes a knit ramp, flush
+  with each bank and walkable (steps of 0.25 m at most); a stroke up a block with no gap still makes stairs. No
+  protocol or player rule bump; `SpellTableHash` changes. Open: the tapped wall stays 4.5 m; the G23 yard has no sloped
+  bridge row (unit tests only). [design/magic.md](design/magic.md) "Longer walls and sloped bridges".
+- **[world-5] idle regeneration (2026-12-08, the owner's week plan item 6):** built, not reviewed by the owner; owner
+  check 51. On a world server with `idle_regen` (120 s on `world.session`), a cell of 8 x 8 chunk columns with no
+  player near for the idle time gets its edited chunks back from the generator (out of the modified map and the edit
+  store, made again in a zone that holds them); bodies at rest and ropes there go; the castle's dome is left to the
+  castle's reset. No message, no protocol or player rule bump. G26 now wants the precasts healed. Cost (m, Windows
+  PC, G26): 30 chunks in 4 cells, at most 3.63 ms in one tick, 3.4-5.6 ms a cell; the scan under 0.02 ms. Open: offline play does not heal (by design); bodies on pristine ground in a loaded zone stay; a destroyed village
+  door is not made again. [design/open-world.md](design/open-world.md) "Idle regeneration".
+- **The Fireball and LMB, the hands (2026-12-08, the owner's week plan item 2):** built, not reviewed by the owner;
+  owner check 47. Spell 9 on a tap or a part charge is the Fireball, the basic spell (a 50 m/s ball, Heat and a small
+  blast on its arrival, a 20 splash with Burning 1 s, 5 mana); a full charge (RMB held 2 s) is Meltdown Beam as before.
+  Spell 9 is FIGHT slot 1 and the default selection. LMB is the hands (pick up, lift, drag, throw); it never sends a
+  lone Cast edge. No protocol or player rule bump; `SpellTableHash` changes. Open: the bots, drills and the siege tool
+  still use the server's blast on the Cast button; a cast call for the Fireball; ropes and items on LMB (designed only).
+  [design/magic.md](design/magic.md) "The Fireball and LMB, the hands", [design/mechanisms.md](design/mechanisms.md)
+  "LMB, the hands".
+- **Punch and Permafrost Climb, reworked (2026-12-08, the owner: "they dont work"):** built, not reviewed by the owner;
+  owner check 48. Permafrost Climb at a wall lays a column of ice ledges (4 m on a tap, 5.2 m at a full charge, one
+  every 0.75 m, alternating sides; a Rise stroke sets the start and the height); a floor keeps the sheet. Punch reaches
+  4 m (was 2.5) and shoves 16 m/s to 4 m. [design/magic.md](design/magic.md) "Punch and Permafrost Climb, reworked".
+- **[mech-2] session part, [mech-3] siege kit, [mech-5] climbing, rope tool, team locks, crush (2026-12-08):** built
+  and tested headless, not reviewed; protocol 28, player rule 8. Open: ladders, warding release, the beam drag, a
+  two-client tether test, owner check 49 (climbing, the rope tool on T, the gatehouse winch, crush).
+  [design/mechanisms.md](design/mechanisms.md#stages) rows 2, 3 and 5.
 - **Playtest sound and light (2026-12-05):** built, not reviewed. Open: the owner's ear check of the cast calls and a
   windowed look at the ghosting. [design/audio.md](design/audio.md) "Cast calls", [design/perf.md](design/perf.md)
   "Lighting history".
@@ -152,8 +182,8 @@ In rough order:
   and [world-3] are merged, [castle-9] after [mech-2]'s session part, [mech-3] and [mech-5], [castle-10] tuning.
   27-35 d (e) for [castle-4]..[castle-8].
 - [si-1] objects break under their own weight and [si-3] re-checks away from casts, after W1 (shred.md SI plan).
-- [mech-2]..[mech-4] ropes, siege kit, placement (mechanisms.md; the offline part of [mech-2] is built: load ropes,
-  chains, cutting, release with E, drawing, the yard's gallows; its session part is not); [spread-S2]..[spread-S6] fire in a session (a
+- [mech-4] placement and [mech-2]'s cosmetic strands, cut halves and `--rope-stress` (mechanisms.md; [mech-2]'s
+  offline and session parts, [mech-3] and [mech-5] are built, "Now"); [spread-S2]..[spread-S6] fire in a session (a
   protocol bump), collapse from fire, liquid, presentation, tuning (spread.md).
 - Frame-rate block B: [perf-L1] (= lod.md stage 1 = [vd-4] distance budgets) is built for lighting and instances
   (2026-12-07, cleanup.md P4; the owner reviews the look and measures the UHD 620); its debris and particle part and
@@ -215,7 +245,7 @@ never been measured.
 
 ## State
 
-Tests: **1489** in ctest: 1481 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1530** in ctest: 1522 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

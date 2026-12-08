@@ -323,6 +323,7 @@ namespace vortex::net {
             std::vector<EntityListEntry> entityList;
             std::unordered_map<uint32_t, ModelHash> modelHashes;
             std::vector<scene::Entity> mechanisms;               ///< the yard's, in creation order
+            std::map<uint32_t, scene::Entity> ropes;            ///< [mech-2] NetId -> rope entity (a rope has no body: the lights' way)
             /// [castle-5] The cauldrons among them: each one's pour (the murder hole's top) and the tick it may pour again.
             struct Cauldron {
                 glm::vec3 pourFrom{0.0f};
@@ -424,6 +425,39 @@ namespace vortex::net {
         /// The client window a peer has before its first WindowUpdate (chunks per side).
         inline constexpr int32_t kDefaultClientWindowChunks = 48;
 
+        /// [world-5] Idle regeneration (open-world.md "Idle regeneration"; ServerRegen.cpp): the cell (chunk columns per
+        /// side), the scan period, the margin round a client window that keeps a cell, and the per-tick budget.
+        inline constexpr int32_t kRegenCellChunks = 8;
+        inline constexpr uint32_t kRegenScanTicks = 60;
+        inline constexpr int32_t kRegenMarginChunks = 8;
+        inline constexpr uint32_t kRegenMadePerTick = 4;
+        inline constexpr uint32_t kRegenForgottenPerTick = 256;
+        inline constexpr uint32_t kRegenStartsPerTick = 4;
+
+        /// [world-5] The cells that hold edited chunks, their idle clocks, the queue of due cells and the cell being reset.
+        struct IdleRegen {
+            struct Cell {
+                uint32_t lastActive = 0;
+                bool due = false;                                  ///< in `queue` or being reset
+                std::unordered_set<glm::ivec3, ChunkCoordHash> chunks;   ///< edited by an operation (may be pristine again since)
+            };
+            std::map<std::pair<int32_t, int32_t>, Cell> cells;     ///< by cell key (x, z): key order
+            std::deque<std::pair<int32_t, int32_t>> queue;
+            struct Running {
+                bool active = false;
+                std::pair<int32_t, int32_t> key{0, 0};
+                std::vector<glm::ivec3> chunks;
+                size_t next = 0;
+                uint32_t startTick = 0, idleTicks = 0, made = 0, forgotten = 0, bodies = 0, ropes = 0, ticks = 0;
+                double ms = 0.0;
+            } run;
+            struct Stats {
+                uint32_t cellsReset = 0, held = 0, storeFull = 0;
+                uint64_t made = 0, forgotten = 0, bodies = 0, ropes = 0;
+                double maxTickMs = 0.0, lastScanMs = 0.0;
+            } stats;
+        };
+
         /// A terrain-mode peer's bulk goes nearest its eyes first: this far above the feet.
         inline constexpr double kEyeMetres = 1.6;
 
@@ -457,6 +491,7 @@ namespace vortex::net {
         /// [world-2b] The sim zones and what they share (design/cleanup.md R8). The first of the parts: every other part
         /// goes before the zones and their simulations.
         ZoneSet zoneSet;
+        IdleRegen regen;   ///< [world-5]
         /// The current sim zone (one of zoneSet.zones; ZoneScope and CastleScope move it).
         Zone* zone = nullptr;
         /// A sim zone with a window of `size` chunks (0: zoneConfig's), initialised, its window not placed yet;
@@ -999,6 +1034,26 @@ namespace vortex::net {
         uint32_t ResetCastleChunks(uint32_t chunkBudget);
         void FinishCastleReset();
         std::vector<glm::ivec3> DomeEditedChunks() const;
+        /// [castle-8], [world-5] Chunk `c` pristine again: out of the modified map, the recent changes and the edit store;
+        /// with `install`, made by the generator and installed whole in every sim zone whose window holds it (its edits
+        /// forgotten, its hash stale). Returns the encoded chunk (empty without `install`).
+        std::vector<uint8_t> MakeChunkPristine(const glm::ivec3& c, bool install);
+        /// Whether a sim zone's window holds chunk `c`.
+        bool AnyZoneHolds(const glm::ivec3& c) const;
+        /// [world-5] Whether every sim zone whose window holds chunk `c` has a free store slot (a made-again chunk may be dense).
+        bool ZonesCanTake(const glm::ivec3& c) const;
+        /// [world-5] Whether chunk `c`'s column meets the castle event's dome (false without the event).
+        bool ChunkInDome(const glm::ivec3& c) const;
+        // --- [world-5] idle regeneration (open-world.md "Idle regeneration"; ServerRegen.cpp) ----------------------------
+        bool RegenOn() const { return Zoned() && settings.session.idleRegenTicks != 0; }
+        void RegenTouch(const glm::ivec3& c);                // an operation changed `c`: its cell is active
+        void StepRegen();                                    // StepZones: the scan, then the budget of this tick
+        void ScanRegen();
+        /// The chunk-column boxes (x, z; min inclusive, max exclusive) round the players that keep a cell, grown by `margin`.
+        std::vector<std::pair<glm::ivec2, glm::ivec2>> RegenKeepBoxes(int32_t margin) const;
+        void BeginRegenCell(const std::pair<int32_t, int32_t>& key);
+        void FinishRegenCell(bool held);
+        std::string RegenLine() const;
         void ResetNewLife(Peer& p, const glm::dvec3& feet);
         void ReleaseResetHolds(PeerId id, Peer& p);
         std::string CastleWorldLine() const;
@@ -1096,5 +1151,33 @@ namespace vortex::net {
         void StepHolds();
         /// The model term of the checks: VolumeHash, a mechanism's MechanismTerm or a held body's HeldTerm mixed in.
         uint64_t CheckModelHash(scene::Entity entity, uint64_t volumeHash) const;
+
+        // --- ropes ([mech-2] session part, mechanisms.md "Ropes with physics"; ServerRopes.cpp) ----------------------
+        // Cuts come from a cast (RunCast, a missed ray in ResolveRay), a release (PlayerUse) and StepRopeCuts (before the
+        // mechanisms' step): each is a RopeCut, a cut chain's jam a MechanismMove after it.
+        std::vector<sim::RopeCutEvent> ropeCutScratch;
+        void BuildYardRopes(const sim::RegionTemplate& yard);   // after the yard's mechanisms: loads, then ropes
+        uint32_t RopeNetIdOf(scene::Entity rope) const;          // 0 when it is no replicated rope
+        bool MakeRopeState(scene::Entity rope, RopeState& out) const;
+        void EmitRopeCuts(std::span<const sim::RopeCutEvent> cuts);
+        void StepRopeCuts(uint32_t tick);
+        /// A Use edge at a cleat (UseTargetKind::Rope): ReleaseRope, its RopeCut.
+        sim::UseResult UseRope(scene::Entity rope, uint32_t now);
+        void CutRopesOnMissedRay(const sim::ActionRequest& request);   // a cast into the sky still cuts the ropes on its ray
+        uint32_t RopeLead() const;                               // UseLead without its statistics: a jam's lead
+        void StepWinches(uint32_t tick);                         // [mech-3] crews of the zone's winches (E held), then their segments
+        std::vector<sim::MechanismChange> winchScratch;
+        // [mech-5] The rope tool (mechanisms.md "The rope tool: [mech-5] as built"): a Rope edge attaches, ties or lets go;
+        // every tick before physics a tether reels and pulls (StepTethers). A tether is a rope with a NetId (a spawn with
+        // its holder); a tie is the tether's despawn and a new load rope's spawn.
+        void PlayerRopeTool(Peer& p, const sim::PlayerInput& input);
+        void EndTether(const Peer& p);                           // a leaving peer's tether: destroyed and despawned
+        /// [mech-5] Crush damage after the mechanisms' step: sim::FindCrushes over the zone's living players, each a
+        /// DealDamage with DamageCause::Crush (no source).
+        void CrushPlayers(uint32_t tick);
+        void StepTethers();
+        void SpawnRope(scene::Entity rope);                      // a NetId, the zone's map, an EntitySpawn
+        void DespawnRope(scene::Entity rope);                    // the EntityDespawn of a rope entity already destroyed
+        glm::dvec3 HandOf(const Player& pl) const;               // where a holder's tether starts: 0.35 m under the eye
     };
 }

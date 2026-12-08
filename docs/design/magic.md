@@ -73,7 +73,8 @@ Related:
     own wall). Any op that turns a collider into a non-collider (air, a liquid, a film) runs a site check, whatever
     its map: expiries, shatters, ablation, Heat on ice and floe. Bores run the island search and load check like a
     blast; Meteor Leap's slam runs one on purpose with an integer `extraLoad`, on the structure credit.
-11. **Players are attuned to 2 elements per life** (8 spells), chosen on the respawn screen. LMB stays the M2a blast,
+11. **Players are attuned to 2 elements per life** (8 spells), chosen on the respawn screen. LMB stays the M2a blast (until
+    2026-12-08: LMB is the hands, the basic spell the Fireball, "The Fireball and LMB, the hands"),
     RMB casts the selected spell, keys 1-4 pick the form, R swaps the element. Each spell costs one M2a charge, and
     each form has its own cooldown. No single spell kills from full health.
 12. **Instant reach, presented as a sweep**, except where growth is the gameplay: Rising Spire's bands and Barricade
@@ -136,7 +137,10 @@ carries no contradiction. The owner confirms the colours windowed (question 23).
 
 ### What a player carries
 
-- **LMB, the blast.** The M2a cast (60 damage at the centre, 0 at 1.2 m; carves with power 6), the same for everyone.
+- **LMB, the hands** (the owner's decision of 2026-12-08): it picks up the body under the crosshair and throws a held
+  one; E stays the use key. The basic spell is the Fireball, spell 9 on the bar ("The Fireball and LMB, the hands"
+  below). The M2a blast stays a server rule on the Cast button for bots and drills (60 damage at the centre, 0 at
+  1.2 m; power 6).
 - **RMB, the spell, cast by gesture** ([mag-8], "Casting: mana, gestures and projectiles" below). Hold RMB and draw:
   the gesture picks the form (AUTO); keys **1-4** force a form (FLOW, PLUME, PIERCE, BURST) until the same key is
   pressed again; the mouse wheel cycles AUTO and the four forms. **R** swaps between the two attuned elements. The selection is the client's, sent in every input
@@ -179,7 +183,9 @@ is 0.4 spells/s per player; with the blast's 0.83/s, 10 players make about 12 ca
 **Gestures** (the client samples; the server checks and decides):
 
 - **Sampling.** While RMB is held, each tick the client traces the aim (the CPU ray query, 30 m). A hit point is kept
-  when it lies 0.5 m or more from the last kept point; at most 16 points and 12 m of path. The camera pitch at the
+  when it lies 0.5 m or more from the last kept point; at most 20 m of path and 16 points (when full, the inner point
+  that bends the line least goes, its neighbours within 1.9 m, so a long stroke keeps its corners and its far end; a bar
+  Barricade Wave, which uses only its first and last point, moves its last point when no inner one can go). The camera pitch at the
   press and at each kept point is kept too. A press with no hit keeps the point 30 m out along the aim.
 - **Preview.** While held, the path shows as a ghost line in the element's colour, and the HUD shows the gesture's
   form word and its mana cost (red when over the pool). LMB while RMB is held cancels; nothing is sent.
@@ -199,12 +205,12 @@ is 0.4 spells/s per player; with the blast's 0.83/s, 10 players make about 12 ca
 
 | Spell                                    | Gesture | Shape                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ---------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Barricade Wave (Burst x Metal)           | Line    | A knit wall 1.5 m high and 0.5 m thick along the drawn polyline, on the ground under each point; 1.5-10 m                                                                                                                                                                                                                                                                                                               |
+| Barricade Wave (Burst x Metal)           | Line    | A knit wall 1.5 m high and 0.5 m thick along the drawn polyline, on the ground under each point; 1.5-16 m (10 m before "Longer walls and sloped bridges") |
 | Firestorm Sweep (Burst x Thermal)        | Line    | The fire front travels along the polyline (spell 8)                                                                                                                                                                                                                                                                                                                                                                     |
 | Flash Freeze (Burst x Frost)             | Line    | The ice strip along the polyline (floe on water): a drawn ice bridge                                                                                                                                                                                                                                                                                                                                                    |
 | Punch (Burst x Pressure)                 | Line    | As a tap; the shove points along the stroke's last segment                                                                                                                                                                                                                                                                                                                                                              |
-| Rising Spire (Plume x Metal)             | Rise    | From the start point S to the end point E: **stairs** when E is 1 m or more above S (knit steps 1 m wide, 0.375 m rise, 0.5 m run, along the horizontal S-E line); a **bridge** when E is within 1 m of S's height and 3 m or more away (a knit deck 1.5 m wide and 0.25 m thick, level at the lower end's height, each end on the ground or on a wall within 0.5 m); else the pillar at S. At most 10 m along the path |
-| Permafrost Climb (Plume x Frost)         | Rise    | Ice ledges from S up to E on the face, every 0.75 m (the stairs rule in ice)                                                                                                                                                                                                                                                                                                                                            |
+| Rising Spire (Plume x Metal)             | Rise    | From the start point S to the end point E: a **bridge** when E is 3 m or more away horizontally, each end on the ground or on a wall within 0.5 m, and either E is within 1 m of S's height or the ground under the straight S-E line has a gap (a sample every metre with no solid voxel from 1.5 m over the line down to 1.5 m under the lower end) and the slope is 0.75 or flatter: a knit deck 1.5 m wide and 0.25 m thick (0.375 m when sloped), flush with each end's ground up to its edge and ramping between the edges (from the air row over S's ground to the one over E's), at most as steep as the stairs (a short gap's ramp starts earlier over the lower ground); **stairs** when E is 1 m or more above S and it is no bridge (knit steps 1 m wide, 0.375 m rise, 0.5 m run, along the horizontal S-E line); else the pillar at S. At most 16 m along the slope (10 m before "Longer walls and sloped bridges") |
+| Permafrost Climb (Plume x Frost)         | Rise    | Ice ledges from 0.75 m over S up to E's height on the face, every 0.75 m, alternating sides (a tap: from the wall's foot up 4 m)                                                                                                                                                                                                                                                                                       |
 | Wildfire (Plume x Thermal)               | Rise    | Pitch up the face from S to E                                                                                                                                                                                                                                                                                                                                                                                           |
 | Updraft (Plume x Pressure)               | Rise    | The Lift column at S; its height reaches E's height (3-8 m)                                                                                                                                                                                                                                                                                                                                                             |
 | Molten Pour, Pitchfall, Rune Trap (Flow) | Fall    | Lobbed at E, the release point                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -214,7 +220,7 @@ is 0.4 spells/s per player; with the blast's 0.83/s, 10 players make about 12 ca
 - **On the wire** (`SpellGesture`, [mag-8]'s protocol bump): the client sends the kind, the forced form (or AUTO) and
   the points (int32 x 3 each, in q; the pitches are not sent) reliably, in the same tick as the Spell edge it belongs
   to; the server pairs them by the input tick. The server checks each point: within 31 m of the eye at the input's
-  tick, at most 2 m from the last, the path at most 12 m; a Line point and a Rise's S must lie within 1 m of a solid
+  tick, at most 2 m from the last, the path at most 24 m (12 m before "Longer walls and sloped bridges"); a Line point and a Rise's S must lie within 1 m of a solid
   voxel. A failed check refuses `BadGesture`. The spawn guard applies to every voxel of the shape.
 
 **Projectiles** (presentation; the timing is the server's):
@@ -397,6 +403,130 @@ Tests: `Regulation.AChargeScalesTheSpellFromATapToThirtyPercentAtTwoSeconds`,
 `Player.ChargingWalksSlowlyAndHandsTheHoldToTheSpellEdge`, `Player.AChargedWalkReplayedGivesTheSameStates`,
 `EnemyStop.*`.
 
+### The Fireball and LMB, the hands (decided 2026-12-08)
+
+The owner: "rework LMB and move basic spell to Thermal Pierce spell as fireball; we will design on LMB some mech
+features"; the same day: E stays the use key (doors, gates, levers); LMB is the hands button (hold, lift, drag and
+throw bodies, ropes; using items such as potions later); the basic spell leaves LMB and is cast from the spell bar like
+the other spells; spell 9 stays Meltdown Beam at a full charge. Our decisions:
+
+- **Spell 9 has two forms by its charge.** Under `SpellTable::fireballBelowPermille` (= `chargeMaxPermille`, 1300) it
+  is the Fireball (`SpellTable::fireball`, a `SpellDef` outside the matrix); at it, Meltdown Beam (spell 7 in "The
+  sixteen spells", unchanged, at x 1.3). The threshold in time: RMB held 120 ticks (`chargeFullTicks`, 2.0 s); a
+  click under 12 ticks is a tap. `sim::CastsFireball` decides from the charge the server counts from the input levels,
+  `sim::CastDef` gives the definition, `sim::SpellManaCost` takes the charge (5 mana under it, 25 at it). No new id,
+  input, wire byte or player rule: no protocol bump (27), no `kPlayerRuleRevision` bump (7); `SpellTableHash` (in
+  `buildHash`) covers the Fireball and the threshold, so old and new builds refuse each other.
+- **The Fireball.** A ball at 50 m/s (`SpellDef::speedMs`, its own; the Pierce form's 240 m/s is a bore's) to the first
+  terrain face, Dynamic or Rubble body or enemy on the aim (enemies stop it: "Enemies stop spells"); 30 m take 36
+  ticks (0.6 s). On the arrival, in order: `MapShape(Heat, sphere r 1 m)` when it turns anything (knit and iron go hot,
+  ice melts), with Cool after 4 s; a blow `CarveSphere(r 0.75 m, power 64)` at the point with its island search and load
+  check (`ScheduledKind::Blow` at the arrival, `blowOnArrival`, not at `T_z`): power 4.0 cuts stone, brick and hot metal,
+  fresh knit iron (7.0) and cold iron (8.0) only after its own Heat; a splash of 20 to each enemy within 1 m (the
+  capsule distance) with Burning 1 s (`burnTicks` 60, about 8; `ScheduledAction::burnTicks`, Molten Pour's and
+  Pitchfall's splashes have none). Goblins round the point take the generic spell damage (`GoblinSpell`, 25 within
+  2.5 m). Mana 5: the 0.2 s gap between spells is the rate cap (5 a second), the pool covers 20 balls. A part charge
+  scales its sphere, blow and splash up to x 1.3 (just under: 1299 permille). Bytes: Heat 29 + carve results (about
+  0.3-0.8 KB) + Cool 29 + `CastFx` 32; work about 0.1-1 ms at a neck (est.).
+- **Presentation** (client only): a bright ball with a flickering tail of flame that drifts up; the landing bursts in
+  Thermal's style with the fire flash (`SpellFlight::fireball` from `CastSpellResult::fireball` offline, from the
+  CastFx charge count online). The bar shows the Fireball's icon and cost, and over the bar `full charge: Meltdown Beam
+  25`. The cast call still plays Meltdown Beam's line (`sfx.voice.meltdown_beam`) until a new line is recorded.
+- **The bar:** spell 9 is FIGHT slot 1, the default selection: RMB casts the Fireball from the first frame; hold RMB 2 s
+  for the beam. Rebar Lance moves to slot 2.
+- **LMB in the game:** a press picks up the body the crosshair meets (a Use edge, only when the use target is a
+  Holdable) or throws a held one (a Cast edge, only with a confirmed hold); it never sends a lone Cast edge, so it never
+  makes the server's blast. The pick-up test uses the ray a Use edge is judged by (the eye over the predicted feet along
+  the quantised look, as the server's `PlayerUse` and `PredictHold`), not the camera's, so in third person LMB never
+  pulls a lever behind a crate. A hold the server loses (the body gone) opens the same echo window as an auto-drop, so a
+  throw edge sent before the client saw it end is swallowed, never a blast. The pick-up prompt reads `[LMB] Pick up` (E
+  picks up and drops too). Ropes and items are designed in mechanisms.md "LMB, the hands", not built.
+- **Open:** goblins take a spell's damage at `T_run`, before a ball lands (all projectiles; visible on the 0.6 s
+  Fireball at 30 m): delay it by the flight. The advanced gesture mode's preview shows the tap cost of spell 9 while a
+  still hold charges to the beam. The siege tool's breach and the bots stay on the server's blast.
+- **Kept for now:** the server's blast on a Cast edge (`ResolveAction`), used by `vortex_bot`, the drills, the siege
+  tool and the session scripts, so G11-G27 keep their edits. The siege tool holds Charge to a full charge before its
+  beam.
+
+Tests: `Magic.SpellNineIsTheFireballUnderAFullCharge`, `Magic.FireballBlastsAndBurns`,
+`Magic.TheFireballHeatsAndCarvesKnit`, `EnemyStop.TheFireballStopsAtTheFirstEnemy`,
+`Regulation.BarSpellsHitHarderThanTheBlast` (the Fireball under the blast's 42, at most 5 mana),
+`Regulation.DestructiveCastsRemoveTheDocumentedStone` (the beam at a full charge, the Fireball's crater); G23's
+`meltdown-beam` row casts at a full charge.
+
+### Punch and Permafrost Climb, reworked (decided 2026-12-08)
+
+The owner: "also rework Punch and Permafrost Climb they dont work". Causes found (headless):
+
+- **Permafrost Climb** laid the Plume's ice skin, one voxel flat on the face, in every form: a tap and the Rise stroke
+  ran the same plume, so no form made ledges (the bar's "draw up a face: ledges" was false), and a skin of slick ice is
+  nothing to stand on.
+- **Punch** worked in the scripts (G23 "planks broken, shoved 1") but its fist reached only 2.5 m from the eye: at a
+  wall farther off it carved air, and its shove capsule ended at 3 m. Offline the shove meets only loose bodies
+  (goblins are no spell targets; they take the generic 25 within 2.5 m). The 0.4 s wind-up (`T_z`) stays: the zone lead
+  is what lets the clients predict the shove.
+
+Decided (our recommended answers; same ops, contracts, mana and registry):
+
+- **Permafrost Climb: ledges up the faced wall.** A hit face with a horizontal normal: a column of ice ledges from the
+  floor at the wall's foot under the aim (at most `riseMax` down) up to `riseMax` = 4 m (a tap: 5 ledges; a full charge
+  x 1.3: 5.2 m, 6 ledges), one every 0.75 m (`ledgeSpacing`), 0.75 m wide, 0.625 m out of the face (ice is slick: room
+  to land), 0.25 m thick, alternating left and right of the line so the one above never hangs over the head. A ledge
+  column stands only where the wall is behind it. The Rise stroke is the precise form: the ledges start 0.75 m above
+  its start S (the aim moves to S, as Wildfire's) and climb to its end E's height (at most `riseMax`), following the
+  stroke sideways. A ledge stops at the first solid cell out of the face. A floor or ceiling hit, or a face with no wall
+  behind any ledge, keeps the old sheet (`CastPlanner::PlanPermafrostSheet`); bodies in every ledge cell refuse it
+  (`Missed`). Open: the edge of the loaded world counts as a wall behind a ledge (`VoxelCache` reads it as `kWallId`). Ops as before: one `MapCells(Freeze)` with its Unknit expiry, the Rime box 2
+  voxels into the face behind the ledges, Root and Chill over the box. `stats.steps` counts the ledges.
+- **Punch: reach.** The fist reaches 4 m (`fistRangeQ`, was 2.5), the Shove capsule runs to 4 m (`zone.farQ`, was 3),
+  the shove is 16 m/s along the aim (`zone.strength[0]`, was 12) and bodies take up to 16 m/s (`maxBodyKickCmS`). A
+  fist in the air still lands 2.5 m out (`dispelRadiusQ`), so the dispel keeps covering the zones at the caster's feet.
+- No wire, protocol or player-rule change; `SpellTableHash` and the cast golden hash change.
+
+Tests: `Magic.PermafrostClimbLaysLedgesUpTheFacedWall`, `Magic.PermafrostClimbIcesAWallFaceAndRimesIt`,
+`Propagate.PlumeLeavesNoFrontCellHanging` (the floor's sheet), `Magic.PunchReachesAPlankWallFourMetresOut`,
+`Magic.PunchTruncatesLiveEnemyZones`.
+
+### Longer walls and sloped bridges (decided 2026-12-08)
+
+The owner's week plan of 2026-12-07, items 4 and 5: "Barricade Wave: increase its distance" and the stair bridges ("a
+bridge between two heights"). The castle draft found the old lengths too short (castle-layout-draft.md R2: "4.5 m:
+too short alone" for the 6 m ditch), and a bridge was made only between ends level within 1 m.
+
+Decided (our recommended answers; same ops, registry, lifetimes and absorb rule; no wire, protocol or player-rule
+change; `SpellTableHash` and the cast golden hash change):
+
+| Value | Before | After |
+|---|---|---|
+| Barricade Wave, longest drawn wall (`drawMaxQ`) | 10 m, 60 mana | 16 m, 90 mana (10 + 5 per metre; the pool is 100) |
+| Rising Spire, longest stairs or bridge along its slope (`drawMaxQ`) | 10 m, 60 mana | 16 m, 90 mana |
+| The server's gesture path (`gesturePathQ`) | 12 m | 24 m (a 16 m line on a 0.75 slope is 20 m) |
+| The client's sampled path (`GestureSampler::kMaxPath`) | 12 m, then the stroke stopped at 16 points | 20 m; when full, the inner point that bends the line least goes (a bar Barricade Wave moves its last point) |
+| The bar's straight wall (`StraightBarricade`) | 10 m, a sample every metre | 16 m, a sample every metre, at most 16 points |
+| A tapped wall | 4.5 m | 4.5 m (unchanged: the Burst strip's budgets stay) |
+
+- **The sloped bridge** (`sim::RiseShapeOn`, integer only): a Rise whose E is 3 m or more away horizontally, both ends
+  within 0.5 m of a solid voxel, and no steeper than the stairs (|dy| x `stepRun` <= horizontal x `stepRise`, 0.75),
+  and, when sloped, 16 m or shorter along its slope (a sloped deck is never cut, so it reaches E), is a bridge when E is within 1 m of S's height (as before) or when the ground under the straight S-E line has a gap:
+  a sample every metre (the ends left out) with no solid voxel from 1.5 m over the line down to `bridgeDipQ` (1.5 m)
+  under the lower end. A voxel outside the walls or not loaded counts as solid (no gap). Else stairs when E is 1 m or
+  more above S (as before; a stroke up a block with no gap under it stays stairs), else the pillar at S.
+- **The deck** (`CastPlanner::PlanRiseDrawn`): from the air row over S's ground to the one over E's ground. It lies
+  flush with each bank up to that bank's edge (walked from the end along the centre line, the last column whose ground
+  is at the end's height), so it fills nothing on the banks, and ramps between the edges. A ramp steeper than the
+  stairs starts earlier over the lower bank (a slab above that ground). The top steps at most 2 voxels (0.25 m, under
+  the player's 0.35 m step) from column to column; a sloped deck is 3 voxels thick (0.375 m) so its columns overlap.
+  A level deck (both grounds at one height) is as before. The mana counts the length along the slope. A sloped
+  bridge's E with no ground under it (on a face) ends the deck at E's own height.
+- **The client** sends a drawn Barricade Wave over a gap as Rising Spire's Rise when its ends are 3 m or more apart,
+  no steeper than 0.75 and, when sloped, 16 m or shorter along the slope (level within 1 m before); its gap ray goes as
+  deep as the server's column. The HUD's price is the server's rule (`sim::SpellManaCostOn`, about 3 000 voxel reads
+  at most per frame while a Rise is drawn); the siege bots price their stairs the same way.
+
+Tests: `Gesture.ARiseOverAGapToHigherGroundMakesARamp` (a player walks it up onto the high bank),
+`Gesture.ARiseOverAGapDownMakesARampAndASteepOneStairs`, `Gesture.ALevelRiseMakesABridge`, `Gesture.ARiseMakesStairs`,
+`Gesture.DrawnSegmentsLandInLineOrder` (the 16 m wall inside one tick's cast work), `Mana.CostsFollowTheTable`.
+
 ### Rising Spire, revised (decided 2026-12-02)
 
 The owner (2026-12-01): "redesign rising spire spell, to make it usefull". Players did not use the pillar with ledges
@@ -425,11 +555,12 @@ three casts build, all on the bar's BUILD page and all as before on the wire (`M
 spawn guard, the absorb rule, the 6 000-voxel cap and every lifetime unchanged):
 
 - **A wall along a drawn line:** Barricade Wave with a drawn Line, as before (a knit wall 1.5 m high on the ground under
-  each point of the line, 1.5-10 m).
-- **A bridge across a gap:** a Barricade Wave line whose ends are level within 1 m, 3 m or more apart, with a point
-  between them 1.5 m or more below the lower end, goes out as Rising Spire's Rise (the client's `ResolveCast`), so the
-  server makes the knit deck from end to end (its ends on the ground within 0.5 m, up to 10 m). Rising Spire drawn on
-  the bar makes stairs or a bridge as before.
+  each point of the line, 1.5-16 m; 10 m before "Longer walls and sloped bridges").
+- **A bridge across a gap:** a Barricade Wave line whose ends are 3 m or more apart and no steeper than the stairs
+  (0.75), with a point between them 1.5 m or more below the lower end, goes out as Rising Spire's Rise (the client's
+  `ResolveCast`), so the server makes the knit deck from end to end (its ends on the ground within 0.5 m, up to 16 m
+  along its slope): level, or a ramp between two heights. Rising Spire drawn on the bar makes stairs or a
+  bridge by the same rule.
 - **A hole filled level** (`SpellDef::levelFill`, Molten Pour): the server takes the level as the median surface (the
   air over the topmost solid voxel, `GroundUnder`) of a ring of columns `flowLateral` (3 m) out from the seed, sampled
   every `flowLateral / 6` voxels. A seed under the level rises through open cells to the level's last row, the Flow runs
@@ -545,22 +676,22 @@ plating's 25 s life and its 2 s crack set the rhythm: a breach window opens ever
 
 ### Input and HUD (game-ui.md: `HudCanvas` quads and the 5 x 9 font, no ImGui)
 
-- **Keys (the spell bar, decided 2026-12-01, the owner: "simpler casting with icons"):** LMB blast; 1-8 pick a FIGHT
+- **Keys (the spell bar, decided 2026-12-01, the owner: "simpler casting with icons"):** LMB the hands (2026-12-08); 1-8 pick a FIGHT
   spell, Shift+1-8 a BUILD spell (the owner's hot fix of 2026-12-04: one key per spell; the bar shows both pages as
   two rows with their keys), the wheel steps through the shown page, R shows the other page; RMB casts the selected spell at the crosshair
   (a tap at the release point, with the spell's form forced); RMB held and drawn 1 m or more shapes it: a Burst spell
   sends a Line, a Plume spell a Rise, a Flow spell a Fall (the release point), a Pierce spell a tap. A Barricade Wave
   drawn on the bar takes only its first and last point (decided 2026-12-02, the owner): the straight line between them,
-  sampled every metre and dropped onto the ground under it, at most 10 m. With a gap on that line (both ends level
-  within 1 m, 3 m or more apart, a sample with no ground within 1.5 m under the lower end) it goes out as Rising
+  sampled every metre (at most 16 points) and dropped onto the ground under it, at most 16 m. With a gap on that line
+  (both ends 3 m or more apart and no steeper than 0.75, a sample with no ground within 1.5 m under the lower end) it goes out as Rising
   Spire's Rise over the line's points: a bridge; else as a Line over the ground points: a wall. While RMB is held the
   ghost line shows that straight wall or bridge and the crosshair shows `WALL 4.0 m` or `BRIDGE 6.0 m` with its cost.
   The game's `--spell-demo bar-barricade` draws a zigzag (a straight 4 m wall) and a line over the moat (a 6 m bridge). LMB while RMB is held cancels. X turns on the advanced gesture mode (the
   gesture picks the form in AUTO, 1-4 force a form, the wheel cycles them, R the element) and back. The client decides
   all of it (`ResolveCast` in the game's `SpellCasting.cpp`): the wire, the server's checks and `buildHash` are as
   before. E use and Q crate (mechanisms.md); V view. The editor keeps its keys while F1 is open.
-- **Spell bar** (bottom centre, `DrawSpellBar`): two pages of 8 slots (FIGHT: Rebar Lance, Meltdown Beam, Shatter
-  Spike, Firestorm Sweep, Pitchfall, Flash Freeze, Punch, Dash; BUILD: Barricade Wave, Rising Spire, Molten Pour,
+- **Spell bar** (bottom centre, `DrawSpellBar`): two pages of 8 slots (FIGHT: Fireball / Meltdown Beam (spell 9, slot 1,
+  the default selection), Rebar Lance, Shatter Spike, Firestorm Sweep, Pitchfall, Flash Freeze, Punch, Dash; BUILD: Barricade Wave, Rising Spire, Molten Pour,
   Updraft, Meteor Leap, Permafrost Climb, Wildfire, Rune Trap). Each slot is 22 x 22 px at text scale 1 with a 9 x 9
   pixel icon in its element's colour (a light tint for highlights; one quad per run of a row, about 20 quads an icon)
   and its key digit. The selected slot is raised 3 px with a 2 px frame in its element's colour; a dark fill shrinks
@@ -1161,6 +1292,9 @@ and timber never catches. Heat has no Ignite rows yet in either (they would leav
 - Counter: Permafrost Climb freezes the face back; Frost quenches.
 
 **7. Meltdown Beam (Pierce x Thermal): bores through armour; lights the room behind; the hardest single hit.**
+- **A full charge only** (the owner's decision of 2026-12-08): spell 9 on a tap or a part charge is the Fireball, the
+  basic spell ("The Fireball and LMB, the hands"); the beam below is spell 9 held to a full charge (2 s), so it always
+  runs at x 1.3.
 - Pierce `r` 2 (0.25 m), `power` 80 (5.0), budget 14 400, at most 64 voxels; metals read through Heat (knit 56, iron
   64). Depths (c, about 12.6 voxels per slice): stone 3.0 m, knit 2.5 m, iron 2.2 m.
 - Ops, in order: `MapShape(Heat, capsule A..B, r 4)` **before** the carve (knit and iron become hot, so the beam cuts
@@ -1255,10 +1389,10 @@ other effect on a player does ("Why zones, and why the lead").
 - Bytes `ZoneStart` 42 + `CastFx` 32 = **about 75 B**; work about 0.02 ms.
 - Counter: a Barricade Wave or any wall ends it; a Rune Trap on the line; Root or Pin before it.
 
-**12. Punch (Burst x Pressure): a blow of force 2.5 m in front of you: knockback, breaks light matter, dispels.**
-- The fist point is the first solid voxel or capsule within 2.5 m of the eye along the aim at `T_run`, else the point
-  2.5 m out. The blow lands at `T_z`: the 0.4 s of the lead is its wind-up, drawn as a glow on the hand.
-- Zone: **Shove** along the aim, a capsule from 0.5 m to 3 m out of the eye, r 1 m, `T_z`, enemies: 12 m/s along the aim
+**12. Punch (Burst x Pressure): a blow of force 4 m in front of you: knockback, breaks light matter, dispels.**
+- The fist point is the first solid voxel or capsule within 4 m of the eye along the aim at `T_run` (2.5 m before
+  "Punch and Permafrost Climb, reworked"), else the point 2.5 m out. The blow lands at `T_z`: the 0.4 s of the lead is its wind-up, drawn as a glow on the hand.
+- Zone: **Shove** along the aim, a capsule from 0.5 m to 4 m out of the eye, r 1 m, `T_z`, enemies: 16 m/s along the aim
   + 3 m/s up, falling to 0 at the rim; 25 damage at `T_z`. Bodies in it: impulses (at most 8).
 - At `T_z`: `CarveSphereQ` at the fist point, r 0.75 m, power 2.5: planks, wattle_daub, thatch, glass, ice and rimed
   matter break; stone, iron and knit do not (they take the blast's absorb and ablate rules as any blast). A door in it
@@ -1271,7 +1405,7 @@ other effect on a player does ("Why zones, and why the lead").
 - At `T_z` (from [mag-3]): the Shatter flood in a sphere r 1 m round the fist point.
 - Bytes `ZoneStart` 42 + Release 42 + 0-3 cancels x 7 + carve results 0.1-0.6 KB + `CastFx` 32: **0.2-0.8 KB**;
   work 0.1-1 ms.
-- Counter: be more than 2.5 m away; side-step the wind-up; stand with a wall behind you (the shove stops there).
+- Counter: be more than 4 m away; side-step the wind-up; stand with a wall behind you (the shove stops there).
 
 ### Frost (Turning): control, bridges, combo setup
 
@@ -1297,6 +1431,8 @@ other effect on a player does ("Why zones, and why the lead").
 - Counter: look for the mark; Punch it; blast it or burn it; walk round it; wait 60 s.
 
 **14. Permafrost Climb (Plume x Frost): encases ladders, archers and murder holes.**
+- At a wall (a horizontal face): a column of ice ledges, "Punch and Permafrost Climb, reworked"; the Plume below is the
+  floor or ceiling form.
 - Plume `rf` 3, `riseMax` 48. Ice over the `Rise` cells within 2 voxels of support and the `Front` cells that are
   skin or join the ice (a floor hit in the open makes a ring of ice at the base, never voxels hanging 6 m up), so
   openings up to 0.25 m deep (slits, murder holes) are plugged; ice ledges every metre (as Rising Spire's) with a
@@ -1338,7 +1474,7 @@ other effect on a player does ("Why zones, and why the lead").
 |---|---|---|---|---|
 | **Flow** | Molten Pour: slag shell and pool, sets in 1 s, 25 s | Pitchfall: burning carpet, fire climbs | Meteor Leap: the caster's long jump on the lob's arc, a slam: Pin, Shatter, load check with `extraLoad` | Rune Trap: a static rune, 60 s; Root, Chill and an ice patch when an enemy steps on it |
 | **Plume** | Rising Spire: pillar, ledges, ride-up Lift, 15 s | Wildfire: pitch up the face, Heat on contact | Updraft: Lift zone 1.5 s | Permafrost Climb: ice plugs and ledges, rime, Root |
-| **Pierce** | Rebar Lance: two sockets + horizontal pegs, Root | Meltdown Beam: Heat, bore, Burning | Dash: the caster 8 m along the aim in 0.3 s, an Impulse along the path | Shatter Spike: bore, Rime capsule, Chill |
+| **Pierce** | Rebar Lance: two sockets + horizontal pegs, Root | Fireball on a tap (the basic spell: a fast ball, Heat, a small blast, Burning); Meltdown Beam at a full charge: Heat, bore, Burning | Dash: the caster 8 m along the aim in 0.3 s, an Impulse along the path | Shatter Spike: bore, Rime capsule, Chill |
 | **Burst** | Barricade Wave: 4.5 x 1.5 m wall, 20 s | Firestorm Sweep: a fire front 4 m wide travels 8 m, Heat, 15 and a shove | Punch: a 2.5 m blow, Shove, a light carve, dispel and release | Flash Freeze: floe bridge, ice, Root + Chill |
 
 Interactions fall out of the tables, with no extra code: Thermal melts ice and thaws rime (Heat); Frost quenches hot

@@ -372,6 +372,13 @@ export namespace vortex::net {
         uint32_t uses = 0, usesRefused = 0;   ///< Use edges at a mechanism or nothing; those answered other than None
         uint32_t useLeadMin = 0, useLeadMax = 0;
         uint32_t mechanismMoves = 0;      ///< MechanismMove events
+        uint32_t ropes = 0;               ///< [mech-2] ropes built at the start
+        uint32_t ropeCuts = 0;            ///< [mech-2] RopeCut events
+        uint32_t tethersMade = 0;         ///< [mech-5] rope tool: tethers attached
+        uint32_t tethersTied = 0;         ///< [mech-5] ... tied to the terrain (a load rope each)
+        uint32_t tethersEnded = 0;        ///< [mech-5] ... let go, or gone (holder or body gone, stretched too far)
+        uint32_t ropeToolMisses = 0;      ///< [mech-5] rope edges with no body in the look
+        uint32_t crushes = 0;             ///< [mech-5] players crushed (a landing gate or a falling load)
         uint32_t mechanismCrushed = 0;    ///< bodies a closing mechanism crushed
         uint32_t mechanismModelsOverBudget = 0;   ///< mechanism models sent while the entity budget was spent
         uint32_t mechanismHitsSkipped = 0;        ///< casts at a mechanism dropped at the entity budget's floor
@@ -557,6 +564,10 @@ export namespace vortex::net {
         /// @brief [castle-8] The reset in place runs (between its moves and the castle's opening).
         bool CastleResetRunning() const;
         std::string CastleWorldLine() const;
+        /// [world-5] Idle regeneration (open-world.md "Idle regeneration"): the `Regen:` line (empty when it is off) and
+        /// the cells reset so far.
+        std::string RegenLine() const;
+        uint32_t RegenCellsReset() const;
         /// @brief WorldHash over a box of chunks (a window-sized client's sync box).
         voxel::WorldHashResult Hash(const SyncBox& box) const;
         /// @brief Chunks the modified map holds (every chunk an event changed, never cleared).

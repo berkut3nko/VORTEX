@@ -223,9 +223,19 @@ namespace {
     /// Spells cast by input tick: the spell and where the bot looks, as an offset from its feet (metres).
     struct SpellPlan {
         std::map<uint32_t, std::pair<sim::SpellId, glm::vec3>> casts;
+        /// By cast tick: the ticks the Charge button is held right before it (magic.md "Charged casts"; none: a tap).
+        std::map<uint32_t, uint32_t> holds;
         std::function<sim::PlayerInput(SpellYard::Bot&)> Controls() {
             return [this](SpellYard::Bot& bot) {
                 const uint32_t tick = bot.client->PredictTick();
+                for (const auto& [at, ticks] : holds) {
+                    if (tick >= at || tick + ticks < at) continue;
+                    const auto& [spell, aim] = casts.at(at);
+                    sim::PlayerInput in = LookAt(*bot.client, bot.client->Player().position + aim);
+                    in.buttons = sim::PlayerButton_Charge;
+                    in.spell = spell;
+                    return in;
+                }
                 const auto it = casts.find(tick);
                 if (it == casts.end()) return sim::PlayerInput{};
                 sim::PlayerInput in = LookAt(*bot.client, bot.client->Player().position + it->second.second);
@@ -640,7 +650,7 @@ TEST(Magic, ARuneBurstsUnderAnEnemyInASession) {
 
 // --- Thermal ([mag-5], without fire spread) -------------------------------------------------------------------------
 
-// Pitchfall, Meltdown Beam, Wildfire and Firestorm Sweep cast by a client in a fight, aimed out of both
+// Pitchfall, the Fireball (spell 9 on a tap), Wildfire, Firestorm Sweep and Meltdown Beam (spell 9 at a full charge) cast by a client in a fight, aimed out of both
 // spawn areas: the server runs them, the stream carries their pitch, Heat, bores, Cool and the pitch's expiry, and both
 // clients end with the server's voxels.
 TEST(Magic, ThermalSpellsReplicateWithEqualHashes) {
@@ -672,13 +682,22 @@ TEST(Magic, ThermalSpellsReplicateWithEqualHashes) {
         << "the Firestorm's band still burns behind its front";
     EXPECT_EQ(b.client->Stats().castFx, 4u);
     EXPECT_TRUE(y.HashesEqual());
+    // Meltdown Beam: spell 9 held to a full charge over the wire; its Heat capsule and bore replicate alike.
+    const uint32_t hold = sim::BuildSpellTable(voxel::kDefaultVoxelSize).chargeFullTicks + 4u;
+    const uint32_t beamTick = a.client->PredictTick() + 5 + hold;
+    plan.casts[beamTick] = {sim::kMeltdownBeam, glm::vec3(3.0f, 0.0f, -9.0f)};
+    plan.holds[beamTick] = hold;
+    y.Passes(hold + 60);
+    EXPECT_EQ(y.server.Stats().spellCasts, 5u) << "beam " << static_cast<int>(a.rejections[beamTick]);
+    EXPECT_EQ(b.client->Stats().castFx, 5u);
+    EXPECT_TRUE(y.HashesEqual());
     // The pitch burns out and the metal cools everywhere alike.
     y.Passes(300);
     EXPECT_EQ(VoxelsOf(y.server.Simulation().World(), DefaultIds().pitch, centre - glm::ivec3(64, 8, 64), centre + glm::ivec3(64, 24, 64)).size(), 0u);
     EXPECT_TRUE(y.HashesEqual());
 }
 
-// Burning is the server's (protocol 17): a Meltdown Beam's direct hit sets it; the victim's owner block counts its ticks
+// Burning is the server's (protocol 17): a Meltdown Beam's direct hit (spell 9 at a full charge) sets it; the victim's owner block counts its ticks
 // down for the status row, the caster sees the Burning bit in the victim's remote record, and both clear when it ends.
 TEST(Magic, BurningShowsInTheOwnerBlockAndTheRemoteRecord) {
     SpellYard y(Settings(Duel()));
@@ -699,9 +718,14 @@ TEST(Magic, BurningShowsInTheOwnerBlockAndTheRemoteRecord) {
     };
     EXPECT_EQ(b.client->Magic().burnTicks, 0);
     EXPECT_FALSE(remoteBurning());
-    const uint32_t tick = a.client->PredictTick() + 5;
+    // Meltdown Beam: spell 9 held to a full charge (a tap is the Fireball, which the enemy in its own spawn area would
+    // stop inside that area, where no spell reaches).
+    const sim::SpellTable table = sim::BuildSpellTable(voxel::kDefaultVoxelSize);
+    const uint32_t hold = table.chargeFullTicks + 4u;
+    const uint32_t tick = a.client->PredictTick() + 5 + hold;
     plan.casts[tick] = {sim::kMeltdownBeam, y.Feet(slotB) + glm::vec3(0.0f, 1.0f, 0.0f) - y.Feet(slotA)};
-    ASSERT_TRUE(y.Until([&] { return b.client->Magic().burnTicks > 0; }, 180)) << "refused: " << static_cast<int>(a.rejections[tick]);
+    plan.holds[tick] = hold;
+    ASSERT_TRUE(y.Until([&] { return b.client->Magic().burnTicks > 0; }, 180 + hold)) << "refused: " << static_cast<int>(a.rejections[tick]);
     EXPECT_LE(b.client->Magic().burnTicks, 180);
     EXPECT_TRUE(y.Until(remoteBurning, 60)) << "the caster sees it burn";
     EXPECT_TRUE(y.Until([&] { return b.client->Magic().burnTicks == 0 && !remoteBurning(); }, 300)) << "it burnt out";
@@ -718,7 +742,7 @@ TEST(Magic, ARemoteChargeShowsTheChargedSpellsElementAndCount) {
     uint32_t start = 0;
     glm::vec3 aim(0.0f);   // the other player's chest
     constexpr uint32_t kHold = 60;
-    // Hold 1: Shatter Spike (Frost) from start, released at start + kHold; hold 2: Meltdown Beam (Thermal) from
+    // Hold 1: Shatter Spike (Frost) from start, released at start + kHold; hold 2: spell 9 (Thermal; the Fireball under a full charge) from
     // start + 150, released at start + 150 + kHold.
     const auto controls = [&](SpellYard::Bot& bot) {
         const uint32_t tick = bot.client->PredictTick();

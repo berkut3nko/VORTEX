@@ -292,6 +292,7 @@ namespace vortex::net {
             MovePending();
             EndIdleZones();
         }
+        if (RegenOn()) StepRegen();   // [world-5] idle cells get their edited chunks back from the generator
     }
 
     void Server::Impl::PlanZonesNow() {
@@ -511,6 +512,7 @@ namespace vortex::net {
         const auto netIdsOf = [](Zone& z) {
             std::vector<uint32_t> ids;
             for (const auto [entity, netId] : z.simulation->Scene().Registry().view<const scene::NetId>().each()) ids.push_back(netId.value);
+            for (const auto& [netId, rope] : z.ropes) ids.push_back(netId);   // [mech-2] ropes go and come as bodies do
             std::sort(ids.begin(), ids.end());
             return ids;
         };
@@ -607,6 +609,7 @@ namespace vortex::net {
                                z->id, players, box.min.x, box.min.z, box.Max().x, box.Max().z, z->size, ws.denseChunks, ws.packedChunks,
                                z->simulation->Chunks().UsedCount(), ws.pendingChunks);
         }
+        if (RegenOn()) out += "\n" + RegenLine();   // [world-5]
         return out;
     }
 }

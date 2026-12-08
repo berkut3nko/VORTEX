@@ -419,3 +419,50 @@ TEST(EventZone, TheResetIsSpreadOverTicksAndEveryChunkComesBack) {
     EXPECT_EQ(bot.client->Prediction().snaps, snapsBefore);
     EXPECT_FALSE(f.server.Failed());
 }
+
+// [world-5] Idle regeneration keeps away from the castle (open-world.md "Idle regeneration"): an edit in the dome stays
+// after the idle time, while one just outside the dome heals; the castle's own reset then makes the dome's chunk again.
+TEST(EventZone, IdleRegenerationLeavesTheDomeToTheCastleReset) {
+    const World& w = WideWorld();
+    net::ServerSettings settings = WorldSettings();
+    settings.session.idleRegenTicks = 300;   // 5 s
+    Field f(settings);
+    ASSERT_TRUE(f.started);
+    Field::Bot& bot = f.AddBot();
+    ASSERT_TRUE(f.Until([&] { return bot.client->State() == net::ClientState::Playing; }, 1200));
+    const uint8_t slot = bot.client->Slot();
+    ASSERT_TRUE(f.Until([&] { return Built(f.server); }, 20000)) << f.server.CastleWorldLine();
+    const glm::vec2 centre = w.event.domeCentre;
+    StandAt(f, bot, centre + glm::vec2(0.0f, 80.0f));
+    ASSERT_EQ(f.server.ZoneOfSlot(slot), f.server.EventZoneId());
+    voxel::MaterialLibrary library;
+    const voxel::WorldMaterials ids = voxel::RegisterDefaultWorldMaterials(library);
+    const auto editAt = [&](glm::vec2 xz) {
+        const glm::vec3 feet = f.Ground(slot, xz.x, xz.y);
+        const glm::ivec3 v = f.server.SimulationOf(slot).World().WorldToVoxel(glm::dvec3(feet));
+        EXPECT_NE(f.server.ApplyOp(sim::WorldOp::Box(v, v + glm::ivec3(4), ids.gold)), 0u);
+        return voxel::VoxelToChunk(v);
+    };
+    // One edit 70 m south of the centre (in the dome), one 16 m past the dome's edge on the side away from the spawn.
+    const glm::ivec3 inDome = editAt(centre + glm::vec2(0.0f, 70.0f));
+    const glm::vec2 away = glm::normalize(centre);   // the spawn is the world origin
+    const glm::ivec3 outside = editAt(centre + away * (w.event.domeRadius + 16.0f));
+    ASSERT_TRUE(f.server.IsModified(inDome));
+    ASSERT_TRUE(f.server.IsModified(outside));
+    ASSERT_TRUE(f.Until([&] { return f.Settled(); }, 20000));
+    // The player walks back to the spawn (about 220 m from the centre): after the idle time the outside edit heals, the
+    // dome's stays.
+    StandAt(f, bot, glm::vec2(0.0f, 0.0f));
+    ASSERT_TRUE(f.Until([&] { return !f.server.IsModified(outside); }, 3000)) << f.server.RegenLine();
+    for (int i = 0; i < 400; ++i) f.Pass();
+    EXPECT_TRUE(f.server.IsModified(inDome)) << "the dome is the castle's: " << f.server.RegenLine();
+    EXPECT_GE(f.server.RegenCellsReset(), 1u);
+    // The castle's reset makes it again, as before.
+    ASSERT_NE(f.server.EventZoneId(), 0u) << "the event zone stays 60 s after the last player left 300 m";
+    ASSERT_TRUE(f.server.ResetCastleNow());
+    EXPECT_FALSE(f.server.IsModified(inDome));
+    EXPECT_EQ(f.server.CastleResets(), 1u);
+    ASSERT_TRUE(f.Until([&] { return f.Settled(); }, 20000));
+    f.ExpectAgree(bot);
+    EXPECT_FALSE(f.server.Failed());
+}
