@@ -9,3 +9,5 @@ export import :feel;
 export import :film;
 export import :fog;
 export import :cast;
+export import :ambient;
+export import :wildlife;

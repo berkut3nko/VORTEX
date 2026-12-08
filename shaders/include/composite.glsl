@@ -251,10 +251,95 @@ vec3 ApplyPuffs(vec3 color, vec3 rd, float tMax, vec2 px) {
 }
 #endif
 
-// What a ray that hits nothing shows: the sky gradient and sun, with the atmospheric fog.
-vec3 SkyColor(vec3 rd) {
+// ---- Stars and clouds (ambient.md "Rendering", [amb-2]) ----------------------------------------
+// Only in what shows the sky. Both branches are uniform (their amounts are per frame): a clear day without stars pays
+// two compares.
+const float VX_CLOUD_CELL   = 700.0;      // m, the cell of the first octave
+const float VX_CLOUD_PERIOD = 716800.0;   // m, 1024 first-octave cells: every octave repeats (Renderer.cpp kCloudPeriod)
+const float VX_CLOUD_HEIGHT = 600.0;      // m over the camera
+const float VX_STAR_RADIUS  = 600.0;      // cells across the star sphere's radius: a pixel at 768x432 is about 0.35 cell
+
+// Value noise in [0, 1] that repeats every mask + 1 cells (mask = 2^n - 1), so the wrapped offset never jumps.
+// One corner's value: one PCG round over the masked cell (the mask keeps the noise periodic).
+float CloudCorner(ivec2 c, uint salt) {
+    return float(VxHashPcg(uint(c.x) * 0x9E3779B1u ^ uint(c.y) * 0x85EBCA77u ^ salt) >> 8u);
+}
+
+float CloudNoise(vec2 p, int mask, uint salt) {
+    vec2 i = floor(p);
+    vec2 f = p - i;
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    ivec2 c = ivec2(i);
+    ivec2 c1 = (c + ivec2(1)) & ivec2(mask);
+    c &= ivec2(mask);
+    float a = CloudCorner(c, salt);
+    float b = CloudCorner(ivec2(c1.x, c.y), salt);
+    float d = CloudCorner(ivec2(c.x, c1.y), salt);
+    float e = CloudCorner(c1, salt);
+    return mix(mix(a, b, u.x), mix(d, e, u.x), u.y) * (1.0 / 16777216.0);
+}
+
+vec3 SkyLayers(vec3 sky, vec3 rd) {
+    vec4 layer = u_Frame.skyLayer;
+    float above = clamp(rd.y * 8.0, 0.0, 1.0);    // both fade out towards the horizon
+    if (layer.x > 0.0 && rd.y > 0.0) {
+        // The star field turns about the pole (45 degrees up in the north, -z) once a day: Rodrigues' rotation.
+        vec3 axis = vec3(0.0, 0.70710678, -0.70710678);
+        float c = u_Frame.skyClouds.z;      // cos and sin of the turn, from the CPU
+        float s = u_Frame.skyClouds.w;
+        vec3 d = rd * c + cross(axis, rd) * s + axis * (dot(axis, rd) * (1.0 - c));
+        vec3 q = d * VX_STAR_RADIUS;
+        ivec3 cell = ivec3(floor(q));
+        uint h = VxHashPcg(uint(cell.x) * 0x9E3779B1u ^ uint(cell.y) * 0x85EBCA77u ^ uint(cell.z) * 0xC2B2AE3Du ^ 7919u);
+        if ((h & 4095u) < 4u) {
+            // The star's place and brightness from a second hash (the first one's low bits are all but zero here). It
+            // stays 0.4-0.6 into its cell and its glow under 0.38 cell, so no star is cut at a cell's face.
+            uint h2 = VxHashPcg(h);
+            vec3 star = vec3(cell) + 0.4 + 0.2 * vec3(float(h2 & 255u), float((h2 >> 8u) & 255u), float((h2 >> 16u) & 255u)) * (1.0 / 255.0);
+            vec3 to = star - q;
+            float across = length(to - d * dot(to, d));
+            float pixel = 2.0 * length(u_Frame.cameraUp.xyz) * u_Frame.renderSize.w * VX_STAR_RADIUS;
+            float glow = 1.0 - smoothstep(0.2 * pixel, min(1.1 * pixel, 0.38), across);
+            float x = float(h2 >> 28u) * (1.0 / 15.0);
+            float bright = 0.5 + 6.0 * x * x * x;     // most stars faint, a few bright
+            sky += vec3(0.85, 0.9, 1.0) * (glow * bright * layer.x * above);
+        }
+    }
+    // The cheap sky draws no clouds under cover 0.2 (a clear sky's few clouds): a clear day costs one compare.
+    bool detail = VxFeature(VX_FEATURE_SKY_DETAIL);
+    if (layer.z > (detail ? 0.0 : 0.2) && rd.y > 0.0) {
+        float t = VX_CLOUD_HEIGHT / max(rd.y, 0.03);
+        vec2 p = (u_Frame.skyClouds.xy + rd.xz * t) * (1.0 / VX_CLOUD_CELL);
+        float threshold = 0.5 + (0.5 - layer.z) * 0.6;
+        float density = 0.0;
+        if (detail) {
+            float n = 0.65 * CloudNoise(p, 1023, 11u);
+            // The fine octave adds at most 0.35: where that cannot reach the threshold the pixel is clear sky.
+            if (n + 0.35 > threshold - 0.04) {
+                n += 0.35 * CloudNoise(p * 2.0, 2047, 23u);
+                density = smoothstep(threshold - 0.04, threshold + 0.12, n) * above;
+            }
+        } else {
+            // The cheap sky: one octave, a softer edge.
+            density = smoothstep(threshold - 0.08, threshold + 0.16, CloudNoise(p, 1023, 11u)) * above;
+        }
+        if (density > 0.0) {
+            vec3 lit = (u_Frame.skyHorizon.rgb * 1.1 + u_Frame.sunRadiance.rgb * 0.22) * (1.0 - 0.6 * layer.w) * mix(1.0, 0.65, density);
+            float toward = max(dot(rd, u_Frame.sunDirection.xyz), 0.0);
+            float toward2 = toward * toward;
+            lit += u_Frame.sunRadiance.rgb * (0.15 * toward2 * toward2 * toward2 * (1.0 - density));
+            sky = mix(sky, lit, density * 0.95);
+        }
+    }
+    return sky;
+}
+
+// What a ray that hits nothing shows: the sky gradient and sun, with the stars and the clouds when `layers` (not for
+// the window edge's fade over terrain), with the atmospheric fog.
+vec3 SkyColor(vec3 rd, bool layers) {
     vec3 sky = VxSkyRadiance(rd, u_Frame.sunDirection.xyz, u_Frame.sunDirection.w, u_Frame.sunRadiance.rgb,
                              u_Frame.skyZenith.rgb, u_Frame.skyHorizon.rgb, u_Frame.skyGround.rgb, 1.0);
+    if (layers) sky = SkyLayers(sky, rd);
     return ApplyFog(sky, rd, VX_SKY_DISTANCE);
 }
 
@@ -287,7 +372,7 @@ void main() {
     // shows the sky / fog colour and hides whatever is behind it.)
     if (packed == VX_GBUFFER_SKY || depth <= 0.0) {
         vec3 sky = vec3(0.0);
-        if (debugView == VX_DEBUG_NONE) sky = SkyColor(rd);
+        if (debugView == VX_DEBUG_NONE) sky = SkyColor(rd, true);
 #ifdef VX_LOCAL_FOG
         if (debugView == VX_DEBUG_NONE) sky = ApplyPuffs(sky, rd, VX_SKY_DISTANCE, gl_FragCoord.xy);
 #endif
@@ -379,7 +464,7 @@ void main() {
     if (u_Frame.jitter.w > 0.0) {
         float horizontal = length(rd.xz * t);
         float edge = smoothstep(u_Frame.jitter.z, u_Frame.jitter.w, horizontal);
-        if (edge > 0.0) color = mix(color, SkyColor(rd), edge);
+        if (edge > 0.0) color = mix(color, SkyColor(rd, false), edge);
     }
     color = ApplyPlayBounds(color, rd, t);
 
