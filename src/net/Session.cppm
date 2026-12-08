@@ -42,6 +42,10 @@ export namespace vortex::net {
         /// this many chunks per side of its own, a group or the spawn one of `server_window`. 0 = one zone. 56 up to
         /// `server_window`; needs `server_window`.
         uint32_t zoneWindowChunks = 0;
+        /// `castle_event`: [castle-8] (castle-siege.md "Entry: walk in from the open world") Hollowkeep's event runs on this
+        /// world server, in an event zone round the castle's dome. Needs `zone_window` and `generator = land`. A server
+        /// key: no wire byte.
+        bool castleEvent = false;
         bool packHidden = true;           ///< `pack_hidden`: buried chunks keep only their RLE bytes (memory only).
         /// `mechanisms`: with the playground template, the mechanism yard (a door, a gate and its lever) is built at the
         /// start and replicated ([mech-1], docs/design/mechanisms.md "Replication"). The hollowkeep template's portcullis

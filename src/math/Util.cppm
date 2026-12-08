@@ -14,8 +14,12 @@ export namespace vortex::math {
     constexpr float kPi = 3.14159265358979323846f;
     constexpr float kTwoPi = 2.0f * kPi;
 
-    /// @brief Integer division rounding towards negative infinity (b > 0).
+    /// @brief Integer division rounding towards negative infinity (any sign of b; b != 0).
     constexpr int32_t FloorDiv(int32_t a, int32_t b) { return a / b - ((a % b != 0) && ((a < 0) != (b < 0)) ? 1 : 0); }
+    constexpr int64_t FloorDiv(int64_t a, int64_t b) { return a / b - ((a % b != 0) && ((a < 0) != (b < 0)) ? 1 : 0); }
+    /// @brief Integer division rounding towards positive infinity (any sign of b; b != 0).
+    constexpr int32_t CeilDiv(int32_t a, int32_t b) { return a / b + ((a % b != 0) && ((a < 0) == (b < 0)) ? 1 : 0); }
+    constexpr int64_t CeilDiv(int64_t a, int64_t b) { return a / b + ((a % b != 0) && ((a < 0) == (b < 0)) ? 1 : 0); }
     /// @brief Remainder that is always in [0, b) (b > 0).
     constexpr int32_t FloorMod(int32_t a, int32_t b) { const int32_t m = a % b; return m < 0 ? m + b : m; }
 

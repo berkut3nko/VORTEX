@@ -48,6 +48,29 @@ TEST(ZonePlan, APlayerWhoWalksAwaySplitsIntoALoneZone) {
     EXPECT_EQ(walker->middle, glm::ivec2(28, 0));
 }
 
+// The owner's playtest of 2026-12-05: a member the leash would hold (ZoneMember::held) leaves its group whatever the
+// distance and gets a new zone; the others keep theirs.
+TEST(ZonePlan, AMemberTheLeashHoldsGetsANewZoneOfItsOwn) {
+    const std::vector<net::ZoneInfo> zones = {{1, 96}, {2, 72}};
+    std::vector<net::ZoneMember> members = {{net::kSpawnMember, {0, 0}, 1}, {0, {200, 0}, 2}, {1, {209, 0}, 2}};
+    std::vector<net::ZoneGroup> plan = net::PlanZones(members, zones, Rules());
+    ASSERT_EQ(plan.size(), 2u);
+    EXPECT_EQ(GroupOf(plan, 0), GroupOf(plan, 1));   // 9 chunks apart: one lone zone
+    EXPECT_EQ(GroupOf(plan, 0)->zone, 2u);
+    members[2].held = true;
+    plan = net::PlanZones(members, zones, Rules());
+    ASSERT_EQ(plan.size(), 3u);
+    EXPECT_EQ(GroupOf(plan, 0)->zone, 2u);           // the member who stays keeps the zone
+    EXPECT_EQ(GroupOf(plan, 1)->zone, 0u);           // the held one gets a new zone, centred on its feet
+    EXPECT_EQ(GroupOf(plan, 1)->middle, glm::ivec2(209, 0));
+    EXPECT_EQ(GroupOf(plan, 1)->size, 72);
+    members[1].held = true;                          // the other way round: slot 0 held, slot 1 keeps the zone
+    members[2].held = false;
+    plan = net::PlanZones(members, zones, Rules());
+    EXPECT_EQ(GroupOf(plan, 1)->zone, 2u);
+    EXPECT_EQ(GroupOf(plan, 0)->zone, 0u);
+}
+
 // The spawn keeps its zone even when more players leave it together (a join always lands in a loaded window): the
 // leavers get a new lone zone. A member counted in the zone it moves to (its target) keeps the plan stable while that
 // zone loads. Away from the spawn the lone distances hold: two players who drift apart get a lone zone each.

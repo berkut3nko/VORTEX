@@ -213,7 +213,7 @@ CREATE INDEX joins_by_room ON joins (room, id);
 | `POST /v1/join` `{room, cands, nonce, build, protocol}` | client | 404 for an unknown or absent room. 409 "another build" on a `build` mismatch, and 409 for a nonce already used in the room. 403 when an IPv4 caller's `stun` candidate is another IP; the body names the IP the Worker saw. 429 after 4 joins in a minute for the room. Otherwise inserts the join and returns the server's `cands`, `nat` and the age of its `last_seen`. |
 | `DELETE /v1/host` `{room}`, the same header | server, on a clean exit | Deletes the room and its joins. |
 
-Replies are text lines (`text/plain`); docs/llm/nat-r1.md card 1 gives their exact form.
+Replies are text lines (`text/plain`); docs/history/llm/nat-r1.md card 1 gives their exact form.
 
 - **Validation.** Bodies are at most 2 KiB. Addresses are IPv4 literals, ports 1-65535, and fields have a fixed
   length. A join may list only `lan` and `stun` candidates, at most 2 `stun`, and its `lan` candidates must be
@@ -294,7 +294,7 @@ That leaves room for about 20 servers up all day, or many more for short session
   - **Two threads.** One owns only the long poll. Its transfer aborts when `HttpsClient::Cancel(id)` sets a flag
     that its progress callback reads. The other runs the short calls (register, join, delete). The STUN name lookups
     stay blocking at start-up (`ResolveStunServers`), before the server's first tick and before the game's engine
-    starts, where nothing waits behind them (docs/llm/nat-r1.md decision 6).
+    starts, where nothing waits behind them (docs/history/llm/nat-r1.md decision 6).
   - A request in flight never holds up another, and the server's tick and the client's frame only poll for results.
     This applies the lesson of stage 8's join and leave stalls.
   - On a clean exit: cancel the wait, send the DELETE with a 2 s limit (log and go on if it times out), then join

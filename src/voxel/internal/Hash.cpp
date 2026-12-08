@@ -9,27 +9,19 @@ module;
 
 module vortex.voxel;
 
+import vortex.core;
+
 namespace vortex::voxel {
 
     namespace {
         constexpr uint64_t kSeed = 0x564f52544558ull;   // "VORTEX"
 
-        /// splitmix64 finaliser: a bijection on 64 bits with full avalanche.
-        constexpr uint64_t Mix(uint64_t x) {
-            x ^= x >> 30;
-            x *= 0xbf58476d1ce4e5b9ull;
-            x ^= x >> 27;
-            x *= 0x94d049bb133111ebull;
-            x ^= x >> 31;
-            return x;
-        }
-
         /// Absorbs one maximal run: `length` (1..32768) voxels of material `id`.
         constexpr uint64_t AddRun(uint64_t h, uint8_t id, uint32_t length) {
-            return Mix(h + 0x9e3779b97f4a7c15ull + (static_cast<uint64_t>(length) << 8 | id));
+            return Mix64(h + 0x9e3779b97f4a7c15ull + (static_cast<uint64_t>(length) << 8 | id));
         }
 
-        constexpr uint64_t Finish(uint64_t h) { return Mix(h ^ 0xd6e8feb86659fd93ull); }
+        constexpr uint64_t Finish(uint64_t h) { return Mix64(h ^ 0xd6e8feb86659fd93ull); }
 
         constexpr uint64_t UniformHash(uint8_t id) { return Finish(AddRun(kSeed, id, static_cast<uint32_t>(kChunkVolume))); }
     }
@@ -100,10 +92,10 @@ namespace vortex::voxel {
     uint64_t WorldHashTerm(const glm::ivec3& coord, uint64_t chunkHash) {
         if (chunkHash == kAirChunkHash) return 0;
         // Coordinates enter as their 32-bit two's complement value, one axis at a time.
-        uint64_t h = Mix(kSeed + static_cast<uint32_t>(coord.x));
-        h = Mix(h + static_cast<uint32_t>(coord.y));
-        h = Mix(h + static_cast<uint32_t>(coord.z));
-        return Mix(h ^ chunkHash);
+        uint64_t h = Mix64(kSeed + static_cast<uint32_t>(coord.x));
+        h = Mix64(h + static_cast<uint32_t>(coord.y));
+        h = Mix64(h + static_cast<uint32_t>(coord.z));
+        return Mix64(h ^ chunkHash);
     }
 
     bool ChunkHashAt(const World& world, const glm::ivec3& coord, uint64_t& out) {
@@ -148,10 +140,10 @@ namespace vortex::voxel {
         return result;
     }
 
-    uint64_t HashMix64(uint64_t h, uint64_t value) { return Mix(h + 0x9e3779b97f4a7c15ull + value); }
+    uint64_t HashMix64(uint64_t h, uint64_t value) { return Mix64(h + 0x9e3779b97f4a7c15ull + value); }
 
     uint64_t MaterialTableHash(const MaterialLibrary& materials) {
-        uint64_t h = Mix(kSeed ^ 0x4d4154ull);   // "MAT"
+        uint64_t h = Mix64(kSeed ^ 0x4d4154ull);   // "MAT"
         for (uint32_t id = 1; id < kPaletteSize; ++id) {
             const Material& m = materials.Get(kWorldPalette, static_cast<uint8_t>(id));
             h = HashMix64(h, std::bit_cast<uint32_t>(m.hardness));

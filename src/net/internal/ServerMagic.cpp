@@ -103,14 +103,14 @@ namespace vortex::net {
         }
         sim::SpellCast cast;
         cast.player = static_cast<uint8_t>(p.slot + 1);
-        cast.team = fighters[p.slot].team;
+        cast.team = fight.fighters[p.slot].team;
         cast.spell = input.spell;
         cast.inputTick = input.tick;
         if (const sim::SpellRefusal why = sim::CheckCapture(zone->castContext, spellTable, cast, input.tick); why != sim::SpellRefusal::None)
             return reject(RejectionOf(why));
         sim::TakeCapture(zone->castContext, spellTable, cast, input.tick);
         // A spell ends the spawn protection where a charge would have (sim::SpendCharge).
-        if (Fighting() && round.phase != sim::RoundPhase::Warmup) fighters[p.slot].protectedUntil = 0;
+        if (Fighting() && fight.round.phase != sim::RoundPhase::Warmup) fight.fighters[p.slot].protectedUntil = 0;
         QueuedCast q;
         if (const auto g = pl.gestures.find(input.tick); g != pl.gestures.end()) {
             q.hasGesture = true;
@@ -149,11 +149,10 @@ namespace vortex::net {
 
     std::vector<sim::SpellTarget> Server::Impl::SpellTargets() {
         std::vector<sim::SpellTarget> targets;
-        for (const auto& [id, p] : PlayersBySlot()) {
-            const sim::FighterState& f = fighters[p->slot];
-            if (!f.spawned || f.dead) continue;
-            targets.push_back({static_cast<uint8_t>(p->slot + 1), f.team, p->player->state.position, SpellParty(p->slot)});
-        }
+        ForEachPlayerBySlot([&](const Peer& p) {
+            const sim::FighterState& f = fight.fighters[p.slot];
+            if (f.spawned && !f.dead) targets.push_back({static_cast<uint8_t>(p.slot + 1), f.team, p.player->state.position, SpellParty(p.slot)});
+        });
         return targets;
     }
 
@@ -191,6 +190,9 @@ namespace vortex::net {
     }
 
     void Server::Impl::RunSpell(const QueuedCast& q, bool overdue) {
+        // [castle-8] A member in the dome casts under the event's rules (the held box, its damage), as in RunCast.
+        std::optional<CastleScope> castle;
+        if (CastleCaster(q.player)) castle.emplace(*this);
         sim::SpellCast cast;
         cast.player = q.request.player;
         cast.team = q.team;
@@ -209,21 +211,27 @@ namespace vortex::net {
                 p->player->gestures.erase(g);
             }
         }
-        if (editStoreFull) {
+        if (zoneSet.editStoreFull) {
             // [world-2b2] The edit store is over its cap: no new edits (open-world.md "The edit store").
             ++stats.spellsRefused;
-            if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = CastRejection::Outside;
+            MarkRejected(q, CastRejection::Outside);
             return;
         }
-        if (q.player != 0 && Rules().castleEvent) {
-            // [castle-6] The held castle box: the point the caster looks at (64 m at most, else the eye) inside it refuses
-            // the spell Held before any op (castle-siege.md "Phases").
-            const voxel::WorldRayHit hit = zone->simulation->World().Raycast(cast.eye, cast.dir, 64.0f);
-            const glm::vec3 at = hit.hit ? glm::vec3(hit.position) : glm::vec3(cast.eye);
-            if (CastleHeld(static_cast<uint8_t>(q.player - 1), at)) {
-                ++stats.spellsRefused;
-                if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = CastRejection::Held;
-                return;
+        if (castleEvent.world && DomeGuardRefuses(q.player, SpellAimPoint(q.request), kSpellGuardMetres)) {
+            // [castle-8] The dome guard: a spell from outside the dome that may reach it (castle-siege.md "Entry").
+            ++stats.spellsRefused;
+            MarkRejected(q, CastRejection::Outside);
+            return;
+        }
+        // [castle-6] The held castle box (castle-siege.md "Phases"): for a caster the event holds, no op box and no zone box
+        // of the spell may meet it, wherever the caster looks (an arc or a shot over the wall is judged where it lands);
+        // sim::CastSpell refuses it Held before any op.
+        zone->castContext.held.clear();
+        if (q.player != 0 && Rules().castleEvent && castleEvent.plan) {
+            const sim::CastleRoom& box = castleEvent.plan->curtain;
+            if (CastleHeld(static_cast<uint8_t>(q.player - 1), 0.5f * (box.min + box.max))) {
+                const voxel::World& w = zone->simulation->World();
+                zone->castContext.held.push_back({w.WorldToVoxel(glm::dvec3(box.min)), w.WorldToVoxel(glm::dvec3(box.max)) + glm::ivec3(1)});
             }
         }
         if (Zoned()) {
@@ -246,6 +254,7 @@ namespace vortex::net {
         const std::vector<sim::SpellStopper> stoppers = SpellStoppers();
         cast.stoppers = stoppers;
         const sim::CastSpellResult r = sim::CastSpell(*zone->simulation, spellTable, cast, zone->castContext, targets);
+        zone->castContext.held.clear();
         const uint64_t work = sim::CastWorkOf(r).Total();
         castCredit -= static_cast<int64_t>(work);
         stats.castWork += work;
@@ -253,8 +262,7 @@ namespace vortex::net {
         stats.castsOverdue += overdue ? 1u : 0u;
         if (r.refusal != sim::SpellRefusal::None) {
             ++stats.spellsRefused;
-            if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick)
-                p->player->castRejected = RejectionOf(r.refusal);
+            MarkRejected(q, RejectionOf(r.refusal));
             return;
         }
         ++stats.spellCasts;
@@ -262,7 +270,10 @@ namespace vortex::net {
         const double vs = static_cast<double>(zone->simulation->World().VoxelSize());
         // Decision 7: CastFx, the operations applied now, the zone starts, the cancels, then the damage.
         Emit(CastFx{q.player, cast.spell, ToQ(cast.eye, vs), r.hitQ, r.face, r.runTick, r.flightTicks, q.chargeTicks, r.drawnPointsQ});
-        for (const sim::BlastResult& group : r.groups) stats.spellOps += EmitGroup(group);
+        for (const sim::BlastResult& group : r.groups) {
+            stats.spellOps += EmitGroup(group);
+            CompassMechanismHits(group);   // [castle-7]
+        }
         for (const sim::Zone& zone : r.zonesStarted) {
             if (failed) break;
             Emit(ZoneStartEvent{zone});

@@ -64,7 +64,7 @@ Paths are relative to `engine/`. Code is cited by file and symbol; search for th
 - `tools/rendezvous/` [nat-R1] - the Worker the owner deploys (`worker.mjs`, `schema.sql`, `wrangler.example.toml`
   with a placeholder `database_id`; the owner's copy `wrangler.toml` and `.wrangler/` are ignored), `local.mjs` (the
   same Worker over `node:http` and `node:sqlite` on 127.0.0.1; G20's `--caller-ip` and `--server-box` /
-  `--client-box` route seam) and `test.mjs` (`node --test`, ctest `Tools.RendezvousWorker`). Requests are JSON, replies text lines (docs/llm/nat-r1.md card 1).
+  `--client-box` route seam) and `test.mjs` (`node --test`, ctest `Tools.RendezvousWorker`). Requests are JSON, replies text lines (docs/history/llm/nat-r1.md card 1).
 - `src/net/Bot.cppm`, `internal/Bot.cpp` [net-8] - `Bot` (a client, its simulation built at the Welcome with the
   game's store and packing when it has a window, a `BotPilot`, the per-pass ticks, applied times; an injected broken
   chunk makes it stand until repaired; `PassOnClock` for a wall clock; `WantedTicks` / `ActedTicks`), `DrainWatch`
@@ -175,7 +175,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   `FillSphere`, 3 `SwapSphere`, 4 `FillBox`, 5 `Detach`, 6 `ClearMask`), 32 `EntitySpawn`, 33 `EntityDespawn`, 34
   `EntityRest`, 35 `ObjectModel`, 36 `EntityWake` [net-6]; 37 `MechanismMove`, 41 `EntityHold`, 42 `EntityRelease`
   [mech-1]; 38 `ZoneStart`, 39 `ZoneCancel`, 40 `CastFx` [mag-2]; 43 `Skip` [world-2b] (count u16, 1-65535: the
-  opSeqs of events made for other clients, protocol 20); 44 `RopeCut` [mech-2] (protocol 30). `sim::WorldOpKind` 7 `MapShape` and 8 `MapMask` landed
+  opSeqs of events made for other clients, protocol 20); 44 `RopeCut` [mech-2] (protocol 28). `sim::WorldOpKind` 7 `MapShape` and 8 `MapMask` landed
   with [mag-1] as sim values and are on the wire since protocol 14 ([mag-2]); 9 `CarveCapsule` was reserved by protocol 14
   with its layout ("Magic" below) and is decoded since [mag-3] (no protocol bump: the layout and the value were the
   bump's). A new `WorldOpKind` takes the next
@@ -184,7 +184,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   refusal, rejection, template, generator and `PlayerButton` value takes the **next free value when it lands** and is
   added here in the same commit. Numbers written in a design (spread.md, shred.md Part 3, mechanisms.md, magic.md) are
   provisional until then. Magic's values landed with [mag-2] (protocol 14, "Magic" below); `RopeCut` took 44 with
-  [mech-2]'s session part (protocol 30), spread's `SpreadStep` the `WorldOpKind` 10 (its `IgniteSphere` / `DouseSphere` become
+  [mech-2]'s session part (protocol 28), spread's `SpreadStep` the `WorldOpKind` 10 (its `IgniteSphere` / `DouseSphere` become
   `MapShape` maps). **One exception**, kept from the plan: `PlayerButton_Spell = 32`, so that mechanisms' `PlayerButton_Use =
   16` kept its value.
 - **Message types** (`MessageType`): 1 `Hello`, 2 `Welcome`, 3 `Refuse`, 4 `EventBatch`, (5 retired: `ServerStatus`),
@@ -218,7 +218,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   `statusBits` (`kSnapshotPlayerBytes` 20; the ticks held while it charges, 0 not charging); `CastFx`'s `charge u8`
   after flightTicks (35 B + 12 B per point). `PlayerStatus_Charging` 128 is a `PlayerState::status` bit (owner block
   only).
-  Protocol 27: [castle-6] the event on the wire (castle-siege.md "The event rules as built"; 26 is the charged casts'):
+  Protocol 27: [castle-6] the event on the wire (castle-siege.md "Roles: the claim at the hall"; 26 is the charged casts'):
   `RoundUpdate` gets a castle tail after `holdTicks`: flags u8 (1 `kEvent`, 2 `kWaiting`, 4 `kAbandoned`; 0 without an
   event: 23 B), then with `kEvent` defenders u8, claimSide u8 (side tags), claimTicks u16, claimNeed u16, contest u8,
   pointsLost u8 (bit k = point k), escaped u8, winnerSide u8, resetTick u32, domeX i16, domeZ i16 (whole metres),
@@ -254,8 +254,8 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   `Damaged`, 6 `Pinned`. The owner block gains `lastUseTick` and `useResult` (`kSnapshotOwnerBytes` 44), the remote
   record `holdPitch` (`kSnapshotPlayerBytes` 18). Event sizes: `MechanismMove` 16 B, `EntityHold` 12 B,
   `EntityRelease` 44 B. `ServerStats::eventsByKind` has 48 entries (kinds up to 42).
-- **Ropes in sessions** [mech-2] (mechanisms.md "Ropes: the session part as built"), protocol 30 (28 and 29 are
-  [castle-8]'s and the castle-finish work's): `EntityKind` 4 `Rope` (40 B spawn: 6 B, then anchor voxel i32 x 3, load
+- **Ropes in sessions** [mech-2] (mechanisms.md "Ropes: the session part as built"), protocol 28
+  (after [castle-6]'s 27): `EntityKind` 4 `Rope` (40 B spawn: 6 B, then anchor voxel i32 x 3, load
   NetId u32, attach i16 x 3 in 1/16 voxel, length f32, flags u8 1 `Cleat` 2 `Chain`, cut u8, cut fraction u16, cut tick
   u32); event 44 `RopeCut` (12 B: rope NetId u32, tick u32, fraction u16, cause u8); `sim::RopeCutCause` 1 `Ray`, 2
   `Sphere`, 3 `Anchor`, 4 `LoadGone`, 5 `Released`.

@@ -54,10 +54,21 @@ export namespace vortex::graphics {
         float emissiveScale = 1.0f;
         float exposure = 1.0f;
         float lightingHistory = 24.0f;       ///< Frames of temporal accumulation for the lighting buffer.
+        /// Frames of lighting history kept where an object moved in the last frames (its shadows, its occlusion, its
+        /// surface; MotionVolumes, perf.md "Lighting history"); 0 = off, every pixel keeps lightingHistory.
+        float motionHistory = 3.0f;
         DebugView debugView = DebugView::None;
         uint32_t maxChunkUploadsPerFrame = 128;
         /// Shadowed point lights the lighting pass loops over at most (SelectShadowedLights; `--max-lights N`, perf.md).
         uint32_t maxLights = kMaxShadowedLights;
+        /// Distance budgets (lod.md "Distance budgets", perf.md L1); each off value is the look before them.
+        /// Beyond this distance (m) a settled lighting pixel traces every 4th frame instead of every 2nd; 0 = off.
+        float farPeriodDistance = 30.0f;
+        /// D (m): ambient occlusion, emissive light and point-light shadows fade out from 0.6 D and are not traced
+        /// beyond D (the surface counts as unoccluded and lit by every light in range); 0 = off.
+        float detailDistance = 50.0f;
+        bool shadowCasterBudget = true;      ///< Only instances within 15 m or at least 3 px wide cast shadows (the BVH prefix).
+        bool subPixelCulling = true;         ///< Instances under half a pixel wide are not drawn.
     };
 
     /// @brief GPU time of one render pass, in milliseconds (0 until the first results arrive).
@@ -70,7 +81,12 @@ export namespace vortex::graphics {
         glm::uvec2 renderSize{0};
         glm::uvec2 outputSize{0};
         uint32_t instancesTotal = 0;
-        uint32_t instancesDrawn = 0;         ///< After frustum culling.
+        uint32_t instancesDrawn = 0;         ///< After frustum and sub-pixel culling.
+        uint32_t instancesUploaded = 0;      ///< Valid instances sent to the GPU (a slot uploaded, a usable transform).
+        uint32_t instancesCasting = 0;       ///< Of those, in the shadow BVH (RenderSettings::shadowCasterBudget).
+        uint32_t instancesSubPixel = 0;      ///< In the frustum but under half a pixel wide: not drawn.
+        uint32_t motionSpheres = 0;          ///< MotionVolumes spheres sent to the lighting pass
+        uint32_t motionPairs = 0;            ///< (light, sphere) pairs that met (at most kMaxMotionPairs are sent)
         uint32_t chunkUploads = 0;           ///< Chunks copied to the GPU this frame.
         uint32_t chunkUploadsPending = 0;
         uint32_t gridBytesUploaded = 0;      ///< Grid words copied to the GPU this frame (dirty 4 KiB pages).

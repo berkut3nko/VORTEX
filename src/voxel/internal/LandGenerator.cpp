@@ -13,6 +13,7 @@ module;
 module vortex.voxel;
 
 import vortex.core;
+import vortex.math;
 
 // The baked world map as voxels (engine/docs/design/land.md "From the map to voxels", [land-3]). Unlike the bake, the
 // sampling runs on every client in a session ([land-5]), so it uses only +, -, *, / and floor on floats and integer
@@ -23,24 +24,13 @@ namespace vortex::voxel {
     namespace {
         constexpr int kTileSize = kChunkSize + 2;          // one voxel of border for slopes
         constexpr float kMaxTreeHeight = 13.0f;            // metres above ground a tree can reach (a tall spruce or birch)
+        constexpr float kBranchHeadroom = 2.3f;            // metres a spruce branch keeps over the ground under it (a player is 1.8 m)
         constexpr float kDarkStoneDepth = 12.0f;
         constexpr float kMaxDetail = 1.6f;                 // the largest detail amplitude (mountains)
         constexpr float kShoreMetres = 1.25f;              // sand this far from the water's edge
 
-        float Lattice(uint32_t seed, int x, int z) { return float(Hash3(x, z, 0x1a7d, seed) >> 8) * (1.0f / 16777216.0f); }
-
         /// Smooth value noise in [0, 1); x and z in lattice steps.
-        float Noise(uint32_t seed, float x, float z) {
-            const float x0 = std::floor(x), z0 = std::floor(z);
-            const int ix = int(x0), iz = int(z0);
-            float fx = x - x0, fz = z - z0;
-            fx = fx * fx * (3.0f - 2.0f * fx);
-            fz = fz * fz * (3.0f - 2.0f * fz);
-            const float a = Lattice(seed, ix, iz), b = Lattice(seed, ix + 1, iz);
-            const float c = Lattice(seed, ix, iz + 1), d = Lattice(seed, ix + 1, iz + 1);
-            const float top = a + (b - a) * fx, bottom = c + (d - c) * fx;
-            return top + (bottom - top) * fz;
-        }
+        float Noise(uint32_t seed, float x, float z) { return math::ValueNoise2(seed, 0x1a7d, x, z); }
 
         float BiomeDetail(uint8_t biome) {
             switch (LandBiome(biome)) {
@@ -493,16 +483,14 @@ namespace vortex::voxel {
                 c.solidBelow = b;
                 c.solidId = m_S.materials.stoneDark;
                 const int lowestSurfaceVoxel = int(std::floor(std::min(tile.minHeight, built ? tile.fortLo : tile.minHeight))) - 1;
-                c.surfaceFrom = std::max(c.solidBelow, FloorDiv(lowestSurfaceVoxel, kChunkSize) - 1);
+                c.surfaceFrom = std::max(c.solidBelow, math::FloorDiv(lowestSurfaceVoxel, kChunkSize) - 1);
                 if (tile.cave) {
                     // The cave goes below the soil layers, and the sky sees into it through its mouth.
-                    c.solidBelow = std::min(c.solidBelow, FloorDiv(int(std::floor(m_CaveMin.y * m_Inv)), kChunkSize) - 1);
+                    c.solidBelow = std::min(c.solidBelow, math::FloorDiv(int(std::floor(m_CaveMin.y * m_Inv)), kChunkSize) - 1);
                     c.surfaceFrom = c.solidBelow;
                 }
                 return c;
             }
-
-            static int FloorDiv(int a, int b) { return a / b - ((a % b != 0) && (a < 0) ? 1 : 0); }
 
             std::shared_ptr<const LandTile> Tile(int cx, int cz) const {
                 const uint64_t key = uint64_t(uint32_t(cx)) | (uint64_t(uint32_t(cz)) << 32);
@@ -941,7 +929,10 @@ namespace vortex::voxel {
                                 const glm::vec3 tip = glm::vec3(knee.x, vy + H * m_Inv, knee.z);
                                 segment(foot - up * (0.4f * m_Inv), knee, 1.3f * R * m_Inv, R * m_Inv, mat.wood);
                                 segment(knee, tip, R * m_Inv, 0.05f * m_Inv, mat.wood);
-                                float y = 2.4f;
+                                // The lowest whorl starts kBranchHeadroom over the highest ground at the trunk (on a slope
+                                // its uphill side), and no lower than 2.4 m over the foot.
+                                const float groundTop = std::max(std::max(gc, ge), std::max(std::max(gw, gs), gn));
+                                float y = std::max(2.4f, groundTop + kBranchHeadroom - footM);
                                 int whorl = 0;
                                 while (y < H - 0.6f) {
                                     const uint32_t hw = Hash32(h + 300u + uint32_t(whorl));
@@ -954,7 +945,16 @@ namespace vortex::voxel {
                                         glm::vec2 u = az;
                                         const glm::vec3 from = knee + (tip - knee) * ((y - 1.2f) / std::max(0.1f, H - 1.2f));
                                         for (int b = 0; b < n; ++b) {
-                                            const glm::vec3 end = from + glm::vec3(u.x, -0.3f, u.y) * L + jitter(hw + 10u + uint32_t(b), 0.1f * L);
+                                            glm::vec3 end = from + glm::vec3(u.x, -0.3f, u.y) * L + jitter(hw + 10u + uint32_t(b), 0.1f * L);
+                                            // Headroom: the branch stays kBranchHeadroom over the ground at a quarter, half,
+                                            // three quarters and its tip (lifting the tip), so the low whorls of a stand are
+                                            // no fence at a player's chest.
+                                            for (int k = 1; k <= 4; ++k) {
+                                                const float f = 0.25f * float(k);
+                                                const glm::vec3 p = from + (end - from) * f;
+                                                const float clear = (m_Sampler.Height(p.x * vs, p.z * vs) + kBranchHeadroom) * m_Inv;
+                                                end.y = std::max(end.y, from.y + (clear - from.y) / f);
+                                            }
                                             segment(from, end, 0.06f * m_Inv, 0.03f * m_Inv, mat.wood);
                                             for (int k = 1; k <= 3; ++k) {
                                                 const float f = 0.3f * float(k);

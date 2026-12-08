@@ -179,6 +179,13 @@ export namespace vortex::voxel {
         float radius = 6.0f;
     };
 
+    /// @brief A cauldron of pitch over murder holes (castle-siege.md "Other interactions"): it stands on the murder room's
+    /// floor at `at`; tipped, it pours through the hole whose top is `hole` onto the passage's floor at `floor` (world
+    /// metres). Not in FortPlanHash: it changes no voxel.
+    struct FortCauldron {
+        glm::vec3 at{0.0f}, hole{0.0f}, floor{0.0f};
+    };
+
     /// @brief A walk-through opening a plan means to leave clear (a door), for the structure bench's checks. Not in
     /// FortPlanHash: it changes no voxel.
     struct FortOpening {
@@ -283,6 +290,10 @@ export namespace vortex::voxel {
         std::vector<FortRoute> routes;
         std::vector<FortDefence> defences;
         std::vector<FortLight> lights;       ///< torches, braziers and hearths
+        /// The lights a blast or a spell puts out (an op within 1 m of the flame): indices into `lights`, the tunnel's torches.
+        std::vector<uint32_t> fragileLights;
+        std::vector<FortCauldron> cauldrons; ///< 2 in G2's murder room, 1 in G3's
+        glm::vec3 bellRope{0.0f};            ///< the bell's rope under it, on the core's floor (world metres; not in FortPlanHash)
         std::vector<FortPropSpot> props;     ///< the movable props, at most 48
         std::vector<FortOpening> openings;   ///< doors the plan names (the wayside structures'; the bench adds the blocks')
         /// Floors a player must reach on foot from `walkFrom` (the structure bench's reach check: the goblin dungeon's rooms

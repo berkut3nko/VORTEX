@@ -496,6 +496,67 @@ namespace vortex::sim {
         return out;
     }
 
+    RegionTemplate VillageGateTemplate(const voxel::LandStructures& structures, float voxelSize, const voxel::WorldMaterials& m,
+                                       std::vector<glm::dvec3>* gateMiddles) {
+        RegionTemplate t;
+        const double vs = static_cast<double>(voxelSize);
+        const int height = std::max(2, static_cast<int>(std::lround(2.25 / vs)));
+        const auto voxelOf = [vs](double metres) { return static_cast<int>(std::floor(metres / vs)); };
+        for (const voxel::LandStructureSite& site : structures.sites) {
+            if (site.kind != voxel::LandStructureKind::VillageWall) continue;
+            for (const voxel::LandStructureSite::GateSpan& g : site.gateSpans) {
+                const glm::dvec2 a(g.a), b(g.b), mid = 0.5 * (a + b);
+                const double width = glm::length(b - a);
+                if (width < 1.0) continue;
+                if (gateMiddles) gateMiddles->emplace_back(mid.x, static_cast<double>(g.floor), mid.y);
+                const int floorY = voxelOf(static_cast<double>(g.floor));
+                // One leaf from each post to the middle (a hand's gap there), 2 voxels thick on the line between them.
+                for (const auto& [hinge, tip0] : {std::pair{a, mid}, std::pair{b, mid}}) {
+                    const glm::dvec2 u = (tip0 - hinge) / glm::length(tip0 - hinge);
+                    const glm::dvec2 tip = tip0 - u * 0.05;
+                    const glm::ivec2 h(voxelOf(hinge.x + u.x * 0.06), voxelOf(hinge.y + u.y * 0.06));
+                    const glm::ivec2 e(voxelOf(tip.x), voxelOf(tip.y));
+                    const glm::ivec2 lo = glm::min(h, e), hi = glm::max(h, e);
+                    const glm::ivec3 size(hi.x - lo.x + 1, height, hi.y - lo.y + 1);
+                    if (size.x > 255 || size.z > 255) continue;
+                    // A column is in the leaf when its middle lies within 0.095 m of the hinge-to-tip segment (a joined line).
+                    const glm::dvec2 s0 = (glm::dvec2(h) + 0.5) * vs, s1 = (glm::dvec2(e) + 0.5) * vs;
+                    const auto inLeaf = [&](int x, int z) {
+                        const glm::dvec2 c = (glm::dvec2(lo.x + x, lo.y + z) + 0.5) * vs;
+                        const glm::dvec2 d = s1 - s0;
+                        const double len2 = glm::dot(d, d);
+                        const double k = len2 > 0.0 ? std::clamp(glm::dot(c - s0, d) / len2, 0.0, 1.0) : 0.0;
+                        return glm::length(c - (s0 + d * k)) <= 0.095;
+                    };
+                    voxel::VoxelVolume volume(size);
+                    for (int z = 0; z < size.z; ++z)
+                        for (int x = 0; x < size.x; ++x) {
+                            const bool hingeColumn = lo.x + x == h.x && lo.y + z == h.y;
+                            if (!hingeColumn && !inLeaf(x, z)) continue;
+                            for (int y = 0; y < size.y; ++y)
+                                volume.Set(x, y, z, hingeColumn || y == 1 || y == size.y - 2 || y == size.y / 2 ? m.wood : m.planks);
+                        }
+                    TemplateMechanism door;
+                    door.model = std::make_shared<voxel::VoxelModel>(std::move(volume), voxel::kWorldPalette, "village gate door");
+                    door.spawnVoxel = glm::ivec3(lo.x, floorY, lo.y);
+                    door.desc.kind = MechanismKind::Door;
+                    door.desc.flags = scene::MechanismDesc_Usable;
+                    const glm::ivec3 hl(h.x - lo.x, 0, h.y - lo.y);
+                    door.desc.pivotQ = {hl.x * 16 + 8, 0, hl.z * 16 + 8};
+                    door.desc.axis = 2;
+                    door.desc.minPos = -1024;
+                    door.desc.maxPos = 1024;
+                    door.desc.openTicks = door.desc.closeTicks = 72;
+                    door.desc.useBox = door.desc.blockBox = {glm::ivec3(0), size};
+                    door.desc.hingeBox = {hl, hl + glm::ivec3(1, size.y, 1)};
+                    door.desc.pushAxis = 4;
+                    t.mechanisms.push_back(std::move(door));
+                }
+            }
+        }
+        return t;
+    }
+
     RegionTemplate MechanismYardTemplate(voxel::World& world, const voxel::WorldMaterials& m, const glm::ivec3& plazaAnchor, bool gatehouse) {
         RegionTemplate t;
         const float vs = world.VoxelSize();
@@ -975,6 +1036,9 @@ namespace vortex::sim {
             simulation.Scene().Registry().emplace_or_replace<DoorBar>(made[static_cast<size_t>(door)], DoorBar{made[i]});
             simulation.Scene().Registry().emplace_or_replace<BarLever>(made[i], BarLever{made[static_cast<size_t>(door)]});
         }
+        for (size_t i = 0; i < t.mechanisms.size(); ++i)
+            if ((t.mechanisms[i].cauldron || t.mechanisms[i].bell) && made[i] != scene::kNoEntity)
+                simulation.Scene().Registry().emplace_or_replace<FreeLever>(made[i]);
         return made;
     }
 

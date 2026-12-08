@@ -1073,6 +1073,7 @@ namespace vortex::sim {
         hit.removed = r.removed;
         ++into.objectsHit;
         into.objectVoxels += r.removed;
+        into.mechanismHits.push_back(glm::vec3(centre));
         TakeDamagePieces(simulation, r, glm::vec3(centre), kMechanismHitRadius, replicate, into);
 
         // The survivor stays a mechanism: kinematic, posed by its timetable, in its layer.

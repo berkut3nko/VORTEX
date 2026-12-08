@@ -169,11 +169,7 @@ namespace vortex::sim {
             return false;
         }
 
-        glm::ivec3 QuantizeSixteenth(const glm::dvec3& p, float voxelSize) {
-            const double scale = 16.0 / static_cast<double>(voxelSize);
-            return {static_cast<int>(std::llround(p.x * scale)), static_cast<int>(std::llround(p.y * scale)),
-                    static_cast<int>(std::llround(p.z * scale))};
-        }
+        glm::ivec3 QuantizeSixteenth(const glm::dvec3& p, float voxelSize) { return voxel::MetresToQ(p, voxelSize); }
     }
 
     const std::array<uint32_t, 65> kEaseOut = MakeEaseOut();
@@ -816,7 +812,8 @@ namespace vortex::sim {
             changes.push_back({entity, x.track.Newest()});
         };
         push(target.entity, *m, sm, pm, to);
-        if (drives && !g && !scene.TryGet<BarLever>(target.entity)) return UseResult::Broken;
+        if (drives && !g && !scene.TryGet<BarLever>(target.entity) && !scene.Registry().all_of<FreeLever>(target.entity))
+            return UseResult::Broken;
         if (g) {
             const uint32_t sg = startOf(*g);
             push(gEntity, *g, sg, PositionAt(*g, sg), gTo);

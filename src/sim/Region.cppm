@@ -190,6 +190,9 @@ export namespace vortex::sim {
     uint32_t RegionChunkCapacity(const RegionDesc& region);
 
     /// @brief A light of a template: an `EntitySpawn` of kind Light in a session.
+    /// [castle-5] An operation whose voxel box comes this near a fragile light puts it out (RegionTemplate::fragileLights).
+    inline constexpr float kLightPutOutMetres = 1.0f;
+
     struct TemplateLight {
         glm::dvec3 position{0.0};
         glm::vec3 color{1.0f};
@@ -213,6 +216,12 @@ export namespace vortex::sim {
         int16_t initialPos = 0;
         int32_t link = -1;                    ///< A lever's target: an index into RegionTemplate::mechanisms.
         int32_t barFor = -1;                  ///< A bar (a lever with no link): the door it bars (sim::DoorBar), an index.
+        /// A cauldron (a lever with no link; castle-siege.md "Other interactions"): each throw on a server pours a Pitchfall
+        /// from `pourFrom` (the murder hole's top) to `pourTo` (the floor under it), world metres; offline it only swings.
+        bool cauldron = false;
+        glm::vec3 pourFrom{0.0f}, pourTo{0.0f};
+        /// The bell's rope (a lever with no link): a defender's throw rings the bell on a server (SiegeCompass::OnBell).
+        bool bell = false;
     };
 
     /// @brief A rope of a template ([mech-2]): made after the mechanisms (sim::CreateTemplateRopes). A load rope holds
@@ -240,6 +249,9 @@ export namespace vortex::sim {
         std::vector<TemplateObject> objects;
         std::vector<TemplateMechanism> mechanisms;   ///< Offline and server entities, made after the objects ([mech-1]).
         std::vector<TemplateRope> ropes;             ///< Offline and server ropes, made after the mechanisms ([mech-2]).
+        /// [castle-5] Indices into `lights` that a server puts out when an operation lands within kLightPutOutMetres of the
+        /// flame (Hollowkeep's tunnel torches; castle-siege.md "Other interactions").
+        std::vector<uint32_t> fragileLights;
         glm::dvec3 spawn{0.0};
         glm::ivec3 anchor{0};                  ///< The template's own reference voxel (the plaza centre).
         /// The template found a place for itself (the playground: a level site above the sea inside
@@ -306,6 +318,11 @@ export namespace vortex::sim {
     /// over a ditch. Mechanisms appended in order: a drawbridge (+0) on two chains (ropes appended), its winch (+1), a
     /// one-way sally door that shuts 10 s after it opened (+2) and the button that opens it (+3).
     void AddGatehouseKit(RegionTemplate& t, voxel::World& world, const voxel::WorldMaterials& m, const glm::ivec3& plazaAnchor);
+    /// @brief The village ring's gates (the owner's hot fix of 2026-12-04): a pair of wooden doors in each opening of the
+    /// ring (voxel::LandStructureSite::gateSpans), hinged on the posts and meeting in the middle, used with E. Only
+    /// mechanisms; the same on a server and offline. Their middles go to `gateMiddles` (metres) when given.
+    RegionTemplate VillageGateTemplate(const voxel::LandStructures& structures, float voxelSize, const voxel::WorldMaterials& m,
+                                       std::vector<glm::dvec3>* gateMiddles = nullptr);
     /// @brief A small castle west of the playground's plaza (the offline game): curtain walls with a brick weak spot, a
     /// gatehouse with a portcullis and its lever, a keep and a sally port with doors, a frame for a log trap, crates and
     /// barrels to carry. Mechanisms: 0 keep door, 1 sally door, 2 portcullis, 3 lever (runs 2).

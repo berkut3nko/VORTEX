@@ -88,6 +88,15 @@ export namespace vortex::voxel {
         FortPlan plan;            ///< `records` in stamp order; the other fields stay unset
         glm::ivec3 min{0}, max{0};   ///< voxel bounds of every record, [min, max)
         std::vector<glm::vec3> gates;   ///< a village ring arc's gates: the middle of each on its ground (not in LandStructuresHash)
+        /// A village ring arc's gate openings, one per `gates` entry: the inner faces of its two posts (world metres, x and z),
+        /// the lowest ground in it (the floor) and whether a road goes through (not in LandStructuresHash). The village's
+        /// doors hang here (sim::VillageGateTemplate).
+        struct GateSpan {
+            glm::vec2 a{0.0f}, b{0.0f};
+            float floor = 0.0f;
+            bool road = false;
+        };
+        std::vector<GateSpan> gateSpans;
     };
 
     /// @brief Every structure of a map and a spatial index of their voxel bounds.

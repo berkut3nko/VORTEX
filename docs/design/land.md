@@ -8,6 +8,7 @@
 | Decided | The owner, 2026-11-25 (answers to the research notes' questions, [map-and-castle-research.md](../../../docs/world/map-and-castle-research.md) section 6): see "The owner's answers". Us (this design, 2026-11-25): "Decision" items 1-9, the starter site in "The starter region". |
 | Next | The owner walks the island and the starter region (owner checks 26 and 27), plays the land session on two machines (owner check 28) and measures the bake on the UHD 620 laptop. Every stage of this design is built; what follows is worldgen's structures on the map (worldgen.md). |
 | Open | "Open questions (with the answer we recommend)". |
+| History | [history/land/wayside-fill-2026-11-30.md](../history/land/wayside-fill-2026-11-30.md) (the wayside fill's placement); [history/land/greybox-and-findings-2026-12-07.md](../history/land/greybox-and-findings-2026-12-07.md) (Hollowkeep's greybox, the village's first placement, the bench's first findings) |
 | Marks | (e) is an estimate; every stage names the measurement that confirms or kills it. Code claims were read at engine `6fdd9e5` (`voxel/Generator.cppm` `TerrainSettings`, `TerrainHeight`; the build ceiling and the full-height window). |
 
 This design is about the **land**: the shape of the whole world, its relief, water, regions, biomes, points of interest
@@ -304,35 +305,13 @@ stages).
 
 ### Hollowkeep's greybox
 
-Since `[fort-1]` the land generator stamps the castle (fortress.md "The skeleton as built"); the parts and sizes
-below are the greybox it grew from, kept by the stamped skeleton. The greybox built the castle as boxes (the draft's
-section 9: greybox first), every box from 1.5 m below its own ground (`voxel::LandHeight`):
-- the curtain (2.5 m thick) and the inner wall (2 m) along the site's polygons, one column every 0.5 m; each run's
-  wall walk is its highest ground plus 8.8 m (8 m for the inner wall), so the walks step down the slope; a dark
-  battered plinth to 1.2 m over the ground; a 1.2 m parapet with merlons every 2 m on the outer side;
-- towers at every third corner of the curtain (none beside the gate): 6 x 6 m, 14 m over their highest ground,
-  hollow from the bailey's ground, two timber floors, a door on the bailey side;
-- the gatehouse on its pad, squared to the gate's direction: 14 x 8 m, 14 m high, a 4 m passage, the timber upper
-  room (N3), the portcullis slot, the portcullis ([mech-1]) and its lever 6 m inside;
-- the ditch across the neck: one trench outside the curtain's 4 edges around the gate, 4-10 m out along the ray from
-  the keep, its floor level at 5 m under the gate's ground, 3 m wide, with 1:1 sides (nothing is dug where the ground
-  already lies that low), cut on a 0.5 m grid of 0.6 m columns so no ground stands between the cuts; a level timber
-  bridge on the gate's line from 3 m out of the gate to 1 m past the trench (`voxel::LandSiteBridgeSpan`), on two
-  trestles, open to the sky (a cutting where the far bank rises); the castle road ends at its far end at the
-  gatehouse pad's level and cuts through the neck where the ground is higher; the player arrives there (the
-  drawbridge waits for [mech-3]);
-- the keep on its pad: 16 x 16 m, 22 m high, 3 m walls (dark stone to 8 m, brick above), the sanctum's keel floor
-  (bedrock), timber floors at 5, 11 and 17 m, a door towards the gate, merlons on top.
-
-The game builds it at the start whenever the map has a site (`Hollowkeep: built N operations, M mechanisms at
-(x, y, z) m in T s`; `--no-hollowkeep` leaves it out; `--camera hollowkeep` looks at it from the open side). On the
-first map: the keep at map metres (2260.5, 524.5), 44.7 m, on a spur at the ridge's north end, the gate west to the
-ridge, the curtain 16-34 m from the keep, 2773 operations in 1.7 s. Tests: `Hollowkeep.*` (every tall structure
-reaches below its own ground; the wall walk steps; the portcullis and lever pass the authoring rule) and
-`LandStarter.TheSiteKeepsTheNaturalSlope`. Not yet: the bell tower, the stables and their culvert, the scaffold, the
-postern, doors as mechanisms, the objects of the draft's section 8, a session. The detailed castle that replaces this
-greybox (wall anatomy, roofs, interiors, the bailey, 3 material tiers, bypass loops, set pieces) is designed in
-[fortress.md](fortress.md), `[fort-1]`..`[fort-5]`.
+The greybox of `[land-4]` (boxes applied as `WorldOp`s) is gone. Since `[fort-1]` the land generator stamps the castle
+(fortress.md), and since `[castle-1]` the plan is castle-siege.md's twin-crag layout on the site the bake chose. The
+road still ends at the bridge's far end at the gatehouse pad's level; `voxel::LandSiteBridgeSpan` gives the bridge's
+length (the gate's curtain point to 1 m past the ditch, 14 m if none). The game builds Hollowkeep's template (mechanisms,
+lights, props) at the start whenever the map has a site and logs `Hollowkeep: built N operations, M mechanisms, L
+lights, P props at (x, y, z) m in T s`; `--no-hollowkeep` leaves the castle out; `--camera hollowkeep` looks at it.
+The greybox's text: [history/land/greybox-and-findings-2026-12-07.md](../history/land/greybox-and-findings-2026-12-07.md).
 
 ## Nature
 
@@ -397,7 +376,10 @@ deterministic and cheap enough for a per-chunk generator. Space colonisation sta
     branches per limb, a clump at every tip and one over the fork;
   - birch: 8-11 m, slim pale trunk (`bark_pale`), sometimes two stems, 7 short rising branches with small clumps;
   - spruce: 9-12 m, a straight leader, whorls every 0.5-0.8 m of 4-5 drooping branches with needle slabs, 15 % of
-    whorls missing;
+    whorls missing; the lowest whorl starts 2.3 m over the highest ground at the trunk, and a branch keeps 2.3 m over
+    the ground at a quarter, half, three quarters and its tip (its tip is lifted), so the low whorls of a stand are no
+    fence of wood at a player's chest (2026-12-04: G27's walker stood still in such a stand, the tips 0.85 m over the
+    ground; `LandSampling.TreeBranchesLeaveHeadroomOverTheGround`);
   - pine: 9-12 m, a bare bent trunk, 4-6 branches high up with flat needle clumps;
   - snag: a broken deadwood trunk with splinters and stubs (5 % of trees, 10 % on mountains).
 - **In patches:** a 35 m noise picks the species (forest: oak, birch, spruce bands; dark forest: spruce and pine;
@@ -517,8 +499,8 @@ dungeon and runs every planned site on its place (`site:N`).
 ### The village (`[land-7b]`)
 
 Since `[town-2]` the village is planned by [settlements.md](settlements.md) "The town planner": the plaza on the
-village point (the spawn), lots along the routes by zone. The kinds below are built as described; the placement below
-is the first plan.
+village point (the spawn), lots along the routes by zone. The kinds below are built as described. The first plan's
+placement (lots every 2 m along the roads, 14 buildings, gates past the last building) is in [history/land/greybox-and-findings-2026-12-07.md](../history/land/greybox-and-findings-2026-12-07.md).
 
 A planned settlement of 10-16 buildings along the roads round the village point (setting.md 5.1: farmsteads strung
 along the road, with a log chime tower):
@@ -540,14 +522,6 @@ along the road, with a log chime tower):
 Every building faces its road and stands on a level pad: the floor is the lowest ground of its footprint, the pad
 and the room are cut down to it (a cut bank on the uphill side), and the walls reach 1.5 m under that floor. Doors are
 open (the wayside door rule: air through the wall and 1.5 m out) and the interiors walkable.
-
-**Placement** (deterministic from the map seed): the market first, at the open level spot nearest the village point;
-then lots along every road and trail that starts at the village, every 2 m from 10 m to 90 m out on both sides, the lot's
-front 3 m from the road's middle, turned to the nearest quarter turn that faces the road. The kinds come in a fixed
-order (longhouse, smithy, chime tower, then houses and gardens by hash) until 14 buildings stand. A lot keeps 2 m from
-every other lot, no road, trail or water under it or 1.5 m round it, and the relief of its body within its kind's range.
-Then a gate on each road where it first lies 6 m or more past the farthest building, its posts clear of the road.
-Wayside structures keep 38 m from every village site (the spacing of all sites).
 
 ### The goblin dungeon (`[land-7c]`)
 
@@ -655,21 +629,10 @@ field offline (no plaza, no Hollowkeep template, no world beyond the field), put
 defect with a HUD square in its check's colour, with a legend of the counts; headless with `--screenshot F.png` it
 writes `F-N.png`, `F-E.png`, `F-S.png`, `F-W.png` (45 degrees down) and `F-top.png`.
 
-**Hollowkeep's first findings (2026-11-30), fixed in the plan:** the bell turret's roof stood 3 voxels over its posts;
-the winch drum was a voxel short of its posts; a voxel slot between the gatehouse and its stone stair; the curtain's
-parapet stood in 2 towers' walk doors; one walk door lay behind its tower (never cut); one tower's back door faced the
-keep's skirt and the inner wall; gate towers a voxel or two off the gatehouse's faces on flat ground (castle boxes
-used another voxel rule). The walkway's free decks were reported unsupported; they are a set piece. A scaffold's stack of planks hung a voxel
-over a slope at one end: the stack and the stone pile now reach from under the lowest ground of their footprint to
-over the highest.
-
-**The wayside structures' first findings (2026-11-30), fixed in the plan:** the wall run's breach mounds a voxel off the
-wall's faces; farmstead and burned-row doors that did not match their 1 m pieces, charred beams a voxel over the floor at
-some floor heights, uphill walls and floors buried on a slope; the tower stump's door and lintel at +-0.5 m instead of
-the real piece's half length; the chime tower's roof a voxel off centre over its ring beams; the hill tower's twin
-pieces a voxel apart in size; mound crowns that hung over lower columns or stood a voxel beside them. After the fixes
-`--bench all` finds 0 defects in all 676 runs. The game supports only 0.125 m voxels (the owner, 2026-11-30): the bench
-runs at that size, and the plans need not hold at others.
+The first runs on Hollowkeep and on the wayside structures (2026-11-30) found faults in the plans; each was fixed in
+the plan, and `--bench all` then found 0 defects. Since then a scaffold's stack of planks and its stone pile reach from
+under the lowest ground of their footprint to over the highest. The list:
+[history/land/greybox-and-findings-2026-12-07.md](../history/land/greybox-and-findings-2026-12-07.md).
 
 **Measured (2026-11-30, the owner's PC, 0.125 m, m):** one wayside structure on one terrain 0.01-0.02 s; Hollowkeep on
 its site 0.38 s (fort on a preset 0.30-0.36 s); `--bench all` 8.6 s of runs; the world map's bake (3.6 s) is once per

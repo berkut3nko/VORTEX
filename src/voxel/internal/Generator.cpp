@@ -171,11 +171,9 @@ namespace vortex::voxel {
                 c.solidBelow = b;                                         // rows < b are solid
                 c.solidId = m_S.materials.stoneDark;
                 const int lowestSurfaceVoxel = static_cast<int>(std::floor(tile.minHeight)) - 1;
-                c.surfaceFrom = std::max(c.solidBelow, FloorDiv(lowestSurfaceVoxel, kChunkSize) - 1);
+                c.surfaceFrom = std::max(c.solidBelow, math::FloorDiv(lowestSurfaceVoxel, kChunkSize) - 1);
                 return c;
             }
-
-            static int FloorDiv(int a, int b) { return a / b - ((a % b != 0) && (a < 0) ? 1 : 0); }
 
             std::shared_ptr<const HeightTile> Tile(int cx, int cz) const {
                 const uint64_t key = static_cast<uint64_t>(static_cast<uint32_t>(cx)) | (static_cast<uint64_t>(static_cast<uint32_t>(cz)) << 32);
@@ -351,10 +349,10 @@ namespace vortex::voxel {
             ColumnClass ClassifyColumn(int, int) const override {
                 ColumnClass c;
                 c.known = true;
-                c.emptyFrom = CeilDiv(m_Height, kChunkSize);              // row * 32 >= height
-                c.solidBelow = FloorDiv(m_Height - 1, kChunkSize);        // (row + 1) * 32 <= height - 1
+                c.emptyFrom = math::CeilDiv(m_Height, kChunkSize);        // row * 32 >= height
+                c.solidBelow = math::FloorDiv(m_Height - 1, kChunkSize);  // (row + 1) * 32 <= height - 1
                 c.solidId = m_Ground;
-                c.surfaceFrom = std::max(c.solidBelow, FloorDiv(m_Height - 1, kChunkSize) - 1);
+                c.surfaceFrom = std::max(c.solidBelow, math::FloorDiv(m_Height - 1, kChunkSize) - 1);
                 return c;
             }
 
@@ -372,9 +370,6 @@ namespace vortex::voxel {
             }
 
         private:
-            static int FloorDiv(int a, int b) { return a / b - ((a % b != 0) && (a < 0) ? 1 : 0); }
-            static int CeilDiv(int a, int b) { return a / b + ((a % b != 0) && (a > 0) ? 1 : 0); }
-
             int m_Height;
             uint8_t m_Surface, m_Ground;
         };

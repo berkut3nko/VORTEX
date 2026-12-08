@@ -95,7 +95,7 @@ TEST(Hollowkeep, TheTemplateAddsOnlyWhatIsNotVoxels) {
 TEST(Hollowkeep, ThePortcullisesAndTheirLeversPassTheAuthoringRule) {
     // G2's outer and inner portcullis and G3's, each with its own lever 3 m and more from it (castle-siege.md "Gates and doors").
     const Baked& b = Castle();
-    ASSERT_EQ(b.castle.mechanisms.size(), 19u);
+    ASSERT_EQ(b.castle.mechanisms.size(), 23u);
     for (size_t i = 0; i < 6; i += 2) {
         EXPECT_EQ(b.castle.mechanisms[i].desc.kind, sim::MechanismKind::Portcullis);
         EXPECT_EQ(b.castle.mechanisms[i + 1].desc.kind, sim::MechanismKind::Lever);
@@ -182,15 +182,19 @@ TEST(Hollowkeep, TheGuardroomsLeverLightsAndPropsStayUnderTheCaps) {
     EXPECT_LE(plan.props.size(), 48u) << "the props' cap (castle-siege.md 'Interactions')";
     EXPECT_GE(b.castle.lights.size(), 7u);
     EXPECT_LE(b.castle.lights.size(), 28u) << "a light budget for the UHD 620 (castle-interiors.md \"Lights\")";
-    ASSERT_EQ(b.castle.mechanisms.size(), 19u) << "3 portcullises and levers, 8 door leaves, 5 bars";
-    size_t doors = 0, bars = 0;
+    ASSERT_EQ(b.castle.mechanisms.size(), 23u) << "3 portcullises and levers, 8 door leaves, 5 bars, 3 cauldrons, the bell's rope";
+    size_t doors = 0, bars = 0, cauldrons = 0;
     for (const sim::TemplateMechanism& tm : b.castle.mechanisms) {
         doors += tm.desc.kind == sim::MechanismKind::Door ? 1u : 0u;
         bars += tm.barFor >= 0 ? 1u : 0u;
+        cauldrons += tm.cauldron ? 1u : 0u;
+        if (tm.cauldron) EXPECT_TRUE(tm.link < 0 && tm.barFor < 0 && tm.desc.kind == sim::MechanismKind::Lever);
         if (tm.barFor >= 0) EXPECT_EQ(b.castle.mechanisms[size_t(tm.barFor)].desc.kind, sim::MechanismKind::Door);
     }
     EXPECT_EQ(doors, 8u);
     EXPECT_EQ(bars, 5u);
+    EXPECT_EQ(cauldrons, 3u);
+    EXPECT_EQ(std::count_if(b.castle.mechanisms.begin(), b.castle.mechanisms.end(), [](const sim::TemplateMechanism& tm) { return tm.bell; }), 1);
     EXPECT_EQ(b.castle.mechanisms[1].spawnVoxel.y, int(std::floor((plan.base + 5.0f) / vs))) << "the lever stands on the murder room's floor";
 }
 
@@ -457,4 +461,51 @@ TEST(Fort, TheCompassCutsTheWallsIntoBays) {
         }
     }
     std::printf("Fort: %zu wall bays\n", compass.bays.size());
+}
+
+// [castle-5] A cauldron's pour (castle-siege.md "Other interactions"): sim::CauldronCast, a Pitchfall of no player tapped
+// straight down through its murder hole, lands pitch on the passage's floor under the hole and costs no mana; the
+// fragile lights are the tunnel's 2 torches.
+TEST(Hollowkeep, ACauldronPoursPitchThroughItsMurderHole) {
+    const Baked& b = Castle();
+    const auto map = std::make_shared<const voxel::LandMap>(b.map);
+    const voxel::FortPlan plan = voxel::PlanFort(b.map, b.land);
+    ASSERT_EQ(plan.cauldrons.size(), 3u);
+    ASSERT_EQ(plan.fragileLights.size(), 2u);
+    for (const uint32_t k : plan.fragileLights) EXPECT_LT(k, plan.lights.size());
+    const float vs = b.land.voxelSize;
+    const sim::TemplateMechanism* first = nullptr;
+    for (const sim::TemplateMechanism& tm : b.castle.mechanisms)
+        if (tm.cauldron && first == nullptr) first = &tm;
+    ASSERT_NE(first, nullptr);
+    sim::Simulation simulation(CastleConfig(vs));
+    ASSERT_TRUE(simulation.Initialize(voxel::CreateLandGenerator(map, b.land)));
+    simulation.World().LoadBlocking(glm::dvec3(first->pourTo));
+    const sim::SpellTable table = sim::BuildSpellTable(vs);
+    sim::CastContext ctx;
+    ctx.walls = sim::WindowWalls(simulation.World());
+    const uint8_t pitch = simulation.WorldMaterialIds().pitch;
+    const glm::ivec3 floor = simulation.World().WorldToVoxel(glm::dvec3(first->pourTo));
+    const auto count = [&] {
+        uint32_t n = 0;
+        for (int z = floor.z - 16; z <= floor.z + 16; ++z)
+            for (int y = floor.y - 2; y <= floor.y + 4; ++y)
+                for (int x = floor.x - 16; x <= floor.x + 16; ++x) n += simulation.World().GetVoxel({x, y, z}) == pitch ? 1u : 0u;
+        return n;
+    };
+    ASSERT_EQ(count(), 0u);
+    const sim::SpellCast cast = sim::CauldronCast(first->pourFrom, sim::kSiegeDefenders, simulation.Tick());
+    EXPECT_EQ(cast.player, 0);
+    EXPECT_EQ(cast.spell, sim::kPitchfall);
+    const sim::CastSpellResult r = sim::CastSpell(simulation, table, cast, ctx, {});
+    ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+    const uint32_t landed = simulation.Tick() + r.flightTicks + 2;
+    while (simulation.Tick() <= landed) {
+        sim::RunScheduled(simulation, table, ctx, simulation.Tick(), {});
+        simulation.StepPhysics();
+    }
+    EXPECT_GT(count(), 20u) << "pitch on the passage's floor under the hole";
+    const glm::vec3 hit = glm::vec3(r.hitQ) * (vs / 16.0f);
+    EXPECT_LT(glm::length(glm::vec2(hit.x - first->pourTo.x, hit.z - first->pourTo.z)), 1.0f) << "it falls straight through the hole";
+    EXPECT_LT(std::abs(hit.y - first->pourTo.y), 0.5f) << "onto the passage's floor";
 }

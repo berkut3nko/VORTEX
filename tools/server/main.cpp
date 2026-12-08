@@ -4,14 +4,14 @@
 //                 [--seconds S] [--exit-when-empty] [--parent-pid PID] [--version]
 //                 [--ticks N] [--drill N] [--clients N] [--enet] [--join-step K]
 //                 [--loss P] [--delay-ms D] [--jitter-ms J] [--outage-ms A,B] [--threads T]
-//                 [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-hold P] [--realtime] [--hash-out <file>]
+//                 [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-through] [--bot-hold P] [--realtime] [--hash-out <file>]
 //                 [--drill-after N] [--drill-delay S] [--drill-sites K] [--drill-every T]
 //                 [--client-window N] [--walk-across] [--precasts N] [--memory] [--max-join-p99-ticks N]
 //                 [--bot-broken-chunk N[:X,Y,Z]] [--bot-broken-generator N] [--timeline FILE] [--broken-chunk-candidate]
 //                 [--terrain-bulk-ceiling KIB] [--bulk-window-floor KIB] [--pacer-delivery-interval S]
 //                 [--rendezvous [URL]] [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
 //                 [--fight] [--until-round-end] [--require-winner] [--round-seconds S] [--event-drill [WAIT]] [--bot-party] [--walk-out M | --walk-apart M] [--walk-angle DEG]
-//                 [--land DIR] [--dungeon] [--dungeon-passive] [--min-goblin-kills K] [--split-dungeon M]
+//                 [--land DIR] [--dungeon] [--dungeon-passive] [--min-goblin-kills K] [--split-dungeon M] [--castle-drill] [--castle-reset-seconds S] [--spawn-at X,Z]
 //   vortex_server --nat-probe [--stun HOST:PORT ...] [--bind ADDR] [--listen PORT]
 //   vortex_server --punch-test --room HEX [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
 //                 [--bind ADDR] [--listen PORT]
@@ -55,6 +55,14 @@
 // with the window and came back). Logs World: lines. [world-2b2]: with zone_window, --walk-apart M sends bot 0 M metres
 // out (--walk-angle) and bot 1 the other way, both casting, while the others stay; the run logs the sim zones at most and
 // fails unless every edited chunk is the same in every sim zone that holds it and in the edit store.
+//
+// Hollowkeep's event on a world server ([castle-8], castle-siege.md "Entry: walk in from the open world"): --castle-drill (a
+// session with castle_event = 1) sends every bot from the village to an attacker point, puts bot 0 in the hall (the
+// claim), lets the bots fight once the round is Live (--round-seconds S its length), waits for the reset in place
+// (--castle-reset-seconds S after the end, default 60) and sends every bot back to the village. Logs CastleDrill: and
+// Castle: lines; the run fails unless every step came.
+// --spawn-at X,Z (a check of the event with a game client): every slot without a siege bot spawn joins and respawns with its feet on
+// the ground at (X, Z) instead of the session's spawn (ServerSettings::slotSpawns).
 //
 // Parties ([world-4], engine/docs/design/open-world.md "Parties"): --bot-party makes every in-process bot accept
 // every invite and invite the nearest player while it has no party; the run fails (exit 1) unless an invite was
@@ -214,7 +222,8 @@ namespace {
         const sim::Simulation* b = bot.GetSimulation();
         if (!b) return false;
         const uint32_t t = server.TickNumber();
-        for (const auto [e, m, id] : server.Simulation().Scene().Registry().view<const scene::Mechanism, const scene::NetId>().each()) {
+        // The mechanisms of the bot's own sim zone (the village's doors live in the spawn zone of a world server).
+        for (const auto [e, m, id] : server.SimulationOf(bot.GetClient().Slot()).Scene().Registry().view<const scene::Mechanism, const scene::NetId>().each()) {
             const scene::Entity copy = bot.GetClient().CopyOf(id.value);
             const scene::Mechanism* c = copy != scene::kNoEntity ? b->Scene().TryGet<scene::Mechanism>(copy) : nullptr;
             if (!c || c->track.count == 0 || m.track.count == 0) return false;
@@ -247,6 +256,19 @@ namespace {
     };
     std::vector<SiegeResult> g_SiegeResults;
     std::vector<vortex::sim::TeamId> g_SiegeWins;
+    std::vector<vortex::sim::RoundEnd> g_SiegeEnds;
+
+    /// --siege-sim's specs: SPEC split at '|' (empty parts dropped).
+    std::vector<std::string> SplitSpecs(const std::string& all) {
+        std::vector<std::string> out;
+        size_t at = 0;
+        while (at <= all.size()) {
+            const size_t end = std::min(all.find('|', at), all.size());
+            if (end > at) out.push_back(all.substr(at, end - at));
+            at = end + 1;
+        }
+        return out;
+    }
 }
 
 int RunServer(int argc, char** argv, uint32_t run) {
@@ -269,7 +291,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
         std::fprintf(stderr, "usage: vortex_server --session <file> [--listen [PORT]] [--bind ADDR] [--seconds S] [--exit-when-empty] "
                              "[--room HEX | --new-room] [--ticks N] [--drill N] [--clients N] [--enet] [--join-step K] [--loss P] "
                              "[--delay-ms D] [--jitter-ms J] "
-                             "[--outage-ms A,B] [--threads T] [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-hold P] [--realtime] "
+                             "[--outage-ms A,B] [--threads T] [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-through] [--bot-hold P] [--realtime] "
                              "[--hash-out <file>] [--drill-after N] [--drill-delay S] [--drill-sites K] [--drill-every T] "
                              "[--client-window N] [--walk-across] [--precasts N] [--memory] [--max-join-p99-ticks N] "
                              "[--bot-broken-chunk N[:X,Y,Z]] [--bot-broken-generator N] [--timeline FILE] [--broken-chunk-candidate] [--terrain-bulk-ceiling KIB] [--bulk-window-floor KIB] [--pacer-delivery-interval S] "
@@ -353,15 +375,21 @@ int RunServer(int argc, char** argv, uint32_t run) {
     const double drillDelay = Number(args, "--drill-delay", 0.0);
     const uint32_t drillSites = static_cast<uint32_t>(Number(args, "--drill-sites", 0));
     // The siege simulation (castle-siege.md "The tool"): --siege-sim SPEC names the sides, for example att:R1,R2;def:1. Each
-    // attacker is a route bot on team 2, each defender a defend bot on team 1 at the plan's defence points in turn.
+    // attacker is a route bot on team 2, each defender a defend bot on team 1 at the plan's defence points in turn. A def
+    // part is a comma list of counts and point names (sanctum, g3, g2, t2, barbican, postern; leave: a defender that leaves
+    // the dome at Live, for Forfeit); a part round:S sets the round's seconds. SPEC may hold several specs split by '|':
+    // run K plays spec K modulo their count (the matrix of castle-siege.md "The tuning loop").
     struct SiegeBot {
         int32_t route = -1, defence = -1;
         sim::TeamId team = sim::kNoTeam;
         glm::vec2 spawn{std::numeric_limits<float>::quiet_NaN()};
+        bool leave = false;
     };
     std::vector<SiegeBot> siegeBots;
     std::vector<std::string> siegeRouteNames;
-    const std::string siegeSpec = args.GetString("--siege-sim", "");
+    uint32_t siegeRoundSeconds = 0;
+    const std::vector<std::string> siegeSpecs = SplitSpecs(args.GetString("--siege-sim", ""));
+    const std::string siegeSpec = siegeSpecs.empty() ? std::string() : siegeSpecs[run % siegeSpecs.size()];
     if (!siegeSpec.empty()) {
         if (!session.region.land || session.fight.mode != sim::GameMode::Siege) {
             Log::Error("--siege-sim needs a siege session on the land (hollowkeep.session)");
@@ -375,7 +403,8 @@ int RunServer(int argc, char** argv, uint32_t run) {
         // Defence points in the order a few defenders hold them: the sanctum first, then the gates.
         const std::vector<std::string> defenceOrder = {"the sanctum", "G3's murder room", "G2's winch room", "the north walk at T2",
                                                        "the barbican's walk", "the postern"};
-        uint32_t defenders = 0;
+        const std::vector<std::string> defenceKeys = {"sanctum", "g3", "g2", "t2", "barbican", "postern"};
+        std::vector<std::pair<std::string, bool>> defenders;   // the point's name, a leaver
         size_t at = 0;
         while (at <= siegeSpec.size()) {
             const size_t end = std::min(siegeSpec.find(';', at), siegeSpec.size());
@@ -396,23 +425,47 @@ int RunServer(int argc, char** argv, uint32_t run) {
                     siegeBots.push_back({static_cast<int32_t>(it - siegeRouteNames.begin()), -1, sim::kSiegeAttackers, {route.start.x, route.start.z}});
                 }
             } else if (part.rfind("def:", 0) == 0) {
-                defenders += static_cast<uint32_t>(std::atoi(part.c_str() + 4));
+                size_t p = 4;
+                while (p <= part.size()) {
+                    const size_t q = std::min(part.find(',', p), part.size());
+                    const std::string token = part.substr(p, q - p);
+                    p = q + 1;
+                    const auto key = std::find(defenceKeys.begin(), defenceKeys.end(), token);
+                    if (key != defenceKeys.end()) {
+                        defenders.push_back({defenceOrder[size_t(key - defenceKeys.begin())], false});
+                    } else if (token == "leave") {
+                        defenders.push_back({defenceOrder[defenders.size() % defenceOrder.size()], true});
+                    } else if (!token.empty() && std::all_of(token.begin(), token.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+                        for (int n = std::atoi(token.c_str()); n > 0; --n) defenders.push_back({defenceOrder[defenders.size() % defenceOrder.size()], false});
+                    } else {
+                        Log::Error("--siege-sim: '{}' is no defender count or point (sanctum, g3, g2, t2, barbican, postern, leave)", token);
+                        return 2;
+                    }
+                }
+            } else if (part.rfind("round:", 0) == 0) {
+                siegeRoundSeconds = static_cast<uint32_t>(std::atoi(part.c_str() + 6));
+                if (siegeRoundSeconds == 0 || siegeRoundSeconds > 3600) {
+                    Log::Error("--siege-sim: round:S expects 1..3600");
+                    return 2;
+                }
             } else if (!part.empty()) {
-                Log::Error("--siege-sim: '{}' is neither att:ROUTES nor def:N", part);
+                Log::Error("--siege-sim: '{}' is neither att:ROUTES, def:N nor round:S", part);
                 return 2;
             }
         }
-        for (uint32_t d = 0; d < defenders; ++d) {
-            const std::string& want = defenceOrder[d % defenceOrder.size()];
+        for (const auto& [want, leave] : defenders) {
             int32_t index = -1;
             for (size_t k = 0; k < plan.defences.size(); ++k)
                 if (want == plan.defences[k].name) index = static_cast<int32_t>(k);
-            siegeBots.push_back({-1, index, sim::kSiegeDefenders});
+            siegeBots.push_back({-1, index, sim::kSiegeDefenders, glm::vec2(std::numeric_limits<float>::quiet_NaN()), leave});
         }
         std::string sides;
         for (const SiegeBot& b : siegeBots)
-            sides += b.route >= 0 ? std::format(" att {}", siegeRouteNames[static_cast<size_t>(b.route)]) : std::string(" def");
-        Log::Info("SiegeSim: run {} seed {}: sides{}", run, static_cast<uint64_t>(Number(args, "--seed", 1)) + run, sides);
+            sides += b.route >= 0 ? std::format(" att {}", siegeRouteNames[static_cast<size_t>(b.route)])
+                     : b.leave    ? std::string(" def leave")
+                                  : std::format(" def {}", b.defence >= 0 ? plan.defences[size_t(b.defence)].name : std::string("?"));
+        Log::Info("SiegeSim: run {} seed {}: sides{}{}", run, static_cast<uint64_t>(Number(args, "--seed", 1)) + run, sides,
+                  siegeRoundSeconds != 0 ? std::format(" round {} s", siegeRoundSeconds) : std::string());
     }
     const bool siegeOpposed = std::any_of(siegeBots.begin(), siegeBots.end(), [](const SiegeBot& b) { return b.defence >= 0; });
     const uint32_t clientCount = !siegeBots.empty() ? static_cast<uint32_t>(siegeBots.size())
@@ -421,7 +474,11 @@ int RunServer(int argc, char** argv, uint32_t run) {
     const uint32_t stepTicks = std::max<uint32_t>(1, static_cast<uint32_t>(Number(args, "--drill-every", 6)));
     // A listening server without a drill or bots runs until --seconds, --exit-when-empty or Ctrl-C.
     const bool openEnded = listen && (drillSteps == 0 || drillAfter > 0) && clientCount == 0 && !args.Has("--ticks");
-    const uint32_t ticks = static_cast<uint32_t>(Number(args, "--ticks", drillSteps > 0 ? drillSteps * stepTicks : !siegeBots.empty() ? 30000 : 120));
+    // A siege sim on the event (castle-siege.md "The event"): the claim, Muster (45 s), the round and its end.
+    const uint32_t siegeTicks = session.fight.castleEvent
+                                    ? 6000 + (siegeRoundSeconds != 0 ? siegeRoundSeconds * 60 : session.fight.roundTicks) + session.fight.endTicks
+                                    : 30000;
+    const uint32_t ticks = static_cast<uint32_t>(Number(args, "--ticks", drillSteps > 0 ? drillSteps * stepTicks : !siegeBots.empty() ? siegeTicks : 120));
     const unsigned threads = static_cast<unsigned>(Number(args, "--threads", 0));
     const bool realtime = enet || args.Has("--realtime");
     const bool stand = args.Has("--stand");
@@ -433,6 +490,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
     // [mech-1] --bot-use P: a use at the yard's door, then its lever, every P ticks; --bot-hold P: a crate carried.
     pilotSettings.useEveryTicks = static_cast<uint32_t>(Number(args, "--bot-use", 0));
     pilotSettings.holdEveryTicks = static_cast<uint32_t>(Number(args, "--bot-hold", 0));
+    pilotSettings.throughDoors = args.Has("--bot-through");   // after a use at a door: walk through it (the village gates)
     // [wp-7] --fight: every in-process bot fights (fight.md "Bots"); --until-round-end: the run lasts until the round
     // ends (a winner or a draw), --ticks stays the cap; --require-winner: a draw fails the run.
     pilotSettings.fight = args.Has("--fight");
@@ -462,6 +520,19 @@ int RunServer(int argc, char** argv, uint32_t run) {
     // [world-2b2] --split-dungeon M: the first half of the bots fight in the goblin dungeon and come back to the village,
     // the others walk M metres out (--walk-angle), cast there and come back; the run lasts until all are back.
     const float splitDungeon = static_cast<float>(Number(args, "--split-dungeon", 0));
+    // [castle-8] --castle-drill: the walk into Hollowkeep's event and out again (below); --castle-reset-seconds S: the
+    // warning before the reset (ServerSettings::castleResetTicks).
+    const bool castleDrill = args.Has("--castle-drill");
+    const uint32_t castleResetSeconds = static_cast<uint32_t>(Number(args, "--castle-reset-seconds", 60));
+    std::optional<glm::vec2> spawnAt;
+    if (const std::optional<std::string> at = args.Get("--spawn-at")) {
+        glm::vec2 v{};
+        if (std::sscanf(at->c_str(), "%f,%f", &v.x, &v.y) != 2) {
+            Log::Error("--spawn-at needs X,Z in metres");
+            return 2;
+        }
+        spawnAt = v;
+    }
     const uint32_t precasts = static_cast<uint32_t>(Number(args, "--precasts", 0));
     const bool memory = args.Has("--memory");
     // Review of stage 7a: an exit rule on the event latency during joins (networking.md "Testing":
@@ -519,9 +590,13 @@ int RunServer(int argc, char** argv, uint32_t run) {
         settings.slotTeams.push_back(siegeBots[i].team);
         settings.slotSpawns.push_back(siegeBots[i].spawn);
     }
+    if (spawnAt) settings.slotSpawns.resize(256, *spawnAt);   // --spawn-at: every other slot joins there
     // [wp-7] In-process bots drain after the round (the hashes are compared then): the session is not ended under them.
     if (untilRoundEnd) settings.session.fight.endSession = false;
     if (roundSeconds > 0) settings.session.fight.roundTicks = roundSeconds * 60;
+    if (siegeRoundSeconds > 0) settings.session.fight.roundTicks = siegeRoundSeconds * 60;
+    if (roundSeconds > 0) settings.castleRoundTicks = roundSeconds * 60;   // [castle-8] the event's round on a world server
+    settings.castleResetTicks = std::max<uint32_t>(castleResetSeconds, 1) * 60;
     settings.simulation.jobThreads = threads;
     // The drill report reads every drill cast (review of stage 8: players' casts and the precasts share the
     // record; a limit of the drill's steps alone dropped the oldest drill casts in a 10-minute soak and the
@@ -600,6 +675,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
         if (i < siegeBots.size()) {
             bs.siegeRoute = siegeBots[i].route;
             bs.siegeDefence = siegeBots[i].defence;
+            bs.siegeLeave = siegeBots[i].leave;
             bs.seed = 0x5e9e000u + 977u * (static_cast<uint64_t>(Number(args, "--seed", 1)) + run) + i;
         }
         if (splitDungeon > 0.0f) {
@@ -620,6 +696,57 @@ int RunServer(int argc, char** argv, uint32_t run) {
         bs.chunkCapacity = session.chunkCapacity;
         bs.packHidden = session.packHidden;
         bot.joinStep = i == 0 ? 0 : joinStep;
+    }
+    // [castle-8] --castle-drill: every bot walks from the village to an attacker point of Hollowkeep (the event zone takes it
+    // at the band); then the drill puts bot 0 in the hall (the claim), the bots fight through Muster and Live until the
+    // round ends, the castle resets in place, and every bot walks back to the village.
+    std::optional<sim::CastleEventPlan> castlePlan;
+    std::vector<glm::vec2> castleWay;   // the drill's way from the village to the band
+    if (castleDrill) {
+        if (!session.castleEvent || !session.region.land) {
+            Log::Error("--castle-drill needs a session with castle_event = 1 on the land (world.session)");
+            return 2;
+        }
+        voxel::MaterialLibrary scratch;
+        const voxel::LandMap& land = *session.region.land;
+        castlePlan = sim::MakeCastleEventPlan(voxel::PlanFort(land, sim::RegionLandSettings(session.region, land, voxel::RegisterDefaultWorldMaterials(scratch))));
+        // The way out of the village: a walk path (sim::FindWalkPath, 1 m cells) on the spawn zone's world from the middle
+        // of the play bounds to a point 112 m from the dome's centre on the line to it (in the band), one waypoint each 8 m.
+        std::vector<glm::vec2>& way = castleWay;
+        {
+            const sim::RegionDesc& r = server.Region();
+            const float chunk = static_cast<float>(voxel::kChunkSize) * r.terrain.voxelSize;
+            const glm::vec2 mid = 0.5f * glm::vec2(r.playMinChunk + r.playMaxChunk) * chunk;
+            const glm::vec2 c = castlePlan->domeCentre;
+            const glm::vec2 band = c + 112.0f * glm::normalize(mid - c);
+            const voxel::World& w = server.Simulation().World();
+            const auto ground = [&](glm::vec2 xz) {
+                const voxel::WorldRayHit hit = w.Raycast(glm::dvec3(xz.x, 120.0, xz.y), glm::vec3(0.0f, -1.0f, 0.0f), 200.0f);
+                return glm::vec3(xz.x, hit.hit ? static_cast<float>(hit.position.y) + 0.05f : 10.0f, xz.y);
+            };
+            sim::WalkPathSettings ws;
+            ws.cell = 8;
+            ws.maxNodes = 400000;
+            ws.greed = 1.5f;
+            ws.reach = 3.0f;
+            const auto t0 = std::chrono::steady_clock::now();
+            const sim::WalkPath path = sim::FindWalkPath(w, *w.Materials(), ground(mid), ground(band), ws);
+            for (size_t k = 8; k < path.points.size(); k += 8) way.push_back({path.points[k].x, path.points[k].z});
+            way.push_back(band);
+            Log::Info("CastleDrill: the way from the village to the band: {} ({:.0f} m, {} waypoints, {} places, {:.0f} ms)",
+                      path.found ? "found" : "NOT FOUND", path.length, way.size(), path.expanded,
+                      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() * 1000.0);
+        }
+        for (uint32_t i = 0; i < clientCount && !castlePlan->attackers.empty(); ++i) {
+            const glm::vec3 a = castlePlan->attackers[i % castlePlan->attackers.size()];
+            bots[i].settings.pilot.waypoints = way;
+            bots[i].settings.pilot.waypoints.push_back({a.x, a.z});
+            bots[i].settings.pilot.casts = false;
+            bots[i].settings.pilot.stuckTicks = 900;
+        }
+        Log::Info("CastleDrill: {} bot(s) walk to the attacker points; the dome's centre ({:.1f}, {:.1f}), the hall ({:.1f}, {:.1f}, {:.1f})",
+                  clientCount, castlePlan->domeCentre.x, castlePlan->domeCentre.y, 0.5f * (castlePlan->hall.min.x + castlePlan->hall.max.x),
+                  castlePlan->hall.min.y, 0.5f * (castlePlan->hall.min.z + castlePlan->hall.max.z));
     }
     // --bot-broken-chunk N[:X,Y,Z] (stage 7b): one bot's generator makes one pristine chunk differently.
     glm::ivec3 brokenChunk{0};
@@ -758,6 +885,13 @@ int RunServer(int argc, char** argv, uint32_t run) {
         for (BotClient& bot : bots) {
             if (bot.bot && bot.bot->Loading()) continue;
             if (loading && !bot.connected) continue;   // no new joins inside a load
+            // The siege sim's teams and spawns are by slot (ServerSettings::slotTeams): bot i joins only after bot i - 1
+            // took its slot, so under loss the joins cannot finish out of order.
+            if (!bot.connected && !siegeBots.empty() && &bot != bots.data()) {
+                const BotClient& before = *(&bot - 1);
+                const net::ClientState st = before.bot ? before.bot->GetClient().State() : net::ClientState::Connecting;
+                if (st != net::ClientState::Welcomed && st != net::ClientState::Playing) continue;
+            }
             if (!bot.connected && step >= bot.joinStep) {
                 const size_t i = static_cast<size_t>(&bot - bots.data());
                 net::ITransport* base = bot.loop.get();
@@ -977,6 +1111,50 @@ int RunServer(int argc, char** argv, uint32_t run) {
             Log::Info("Event drill: slot 0 out of the curtain ({}), slot 1 into the sanctum ({}) at tick {}", left ? "ok" : "failed", in ? "ok" : "failed", tick);
         }
     };
+    // The siege sim on the event (castle-siege.md "The tool"): once every bot stands, the defenders step into the hall and
+    // claim (the attackers wait at their points); at Live a leaver walks out of the dome (a teleport: the claim dropped G2's
+    // portcullises), so no defender is in it.
+    // A bot's slot is the one the server gave it at the join (under loss the joins can finish out of order).
+    bool siegeInHall = false, siegeLeft = false;
+    auto siegeEventStep = [&] {
+        if (siegeBots.empty() || !session.fight.castleEvent || !session.region.land) return;
+        if (!drillFort) {
+            voxel::MaterialLibrary scratch;
+            drillFort = voxel::PlanFort(*session.region.land, sim::RegionLandSettings(session.region, *session.region.land,
+                                                                                      voxel::RegisterDefaultWorldMaterials(scratch)));
+        }
+        const uint32_t tick = server.TickNumber();
+        auto slotOf = [&](size_t i) -> std::optional<uint8_t> {
+            if (i >= bots.size() || !bots[i].bot || bots[i].bot->GetClient().State() != net::ClientState::Playing) return std::nullopt;
+            const uint8_t slot = bots[i].bot->GetClient().Slot();
+            if (!server.GetPlayer(slot)) return std::nullopt;
+            return slot;
+        };
+        if (!siegeInHall) {
+            for (size_t i = 0; i < siegeBots.size(); ++i)
+                if (!slotOf(i)) return;
+            siegeInHall = true;
+            float dx = 0.0f;
+            for (size_t i = 0; i < siegeBots.size(); ++i) {
+                if (siegeBots[i].defence < 0) continue;
+                const uint8_t slot = *slotOf(i);
+                const bool ok = server.TeleportPlayer(slot, voxel::FortFramePoint(*drillFort, {62.0f + dx, 4.05f, 40.0f}));
+                dx += 1.5f;
+                Log::Info("SiegeSim: defender {} (slot {}) into the hall at tick {} ({})", i, slot, tick, ok ? "ok" : "failed");
+            }
+        } else if (!siegeLeft && server.RoundState().phase == sim::RoundPhase::Live) {
+            siegeLeft = true;
+            for (size_t i = 0; i < siegeBots.size(); ++i) {
+                if (!siegeBots[i].leave) continue;
+                const std::optional<uint8_t> slot = slotOf(i);
+                // 106 m from the dome's middle (the dome is 96 m round plan (59, 32)), on the ground.
+                const glm::vec3 out = voxel::FortFramePoint(*drillFort, {165.0f, 0.0f, 40.0f});
+                const voxel::WorldRayHit hit = server.Simulation().World().Raycast(glm::dvec3(out.x, 120.0, out.z), glm::vec3(0.0f, -1.0f, 0.0f), 200.0f);
+                const bool ok = slot && hit.hit && server.TeleportPlayer(*slot, glm::vec3(out.x, float(hit.position.y) + 0.1f, out.z));
+                Log::Info("SiegeSim: defender {} leaves the dome at tick {} ({})", i, tick, ok ? "ok" : "failed");
+            }
+        }
+    };
     // One pass: the server's due ticks (one simulated tick, or what the wall clock gives), then the bots.
     auto pass = [&] {
         const auto passStart = std::chrono::steady_clock::now();
@@ -1012,6 +1190,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
         stepClients(step);
         mostZones = std::max(mostZones, server.ZoneCount());
         eventDrillStep();
+        siegeEventStep();
         for (size_t i = 0; splitDungeon > 0.0f && i < bots.size(); ++i)
             if (bots[i].bot && !bots[i].bot->GetClient().Goblins().goblins.empty()) ++goblinPasses[i];
         for (size_t i = 0; i < bots.size(); ++i) {
@@ -1064,6 +1243,120 @@ int RunServer(int argc, char** argv, uint32_t run) {
         if (!enet && realtime) std::this_thread::sleep_until(wallStart + std::chrono::duration<double>(clock));
     };
     nestedPass = pass;
+
+    // [castle-8] --castle-drill's steps: 0 the walk in, 1 the claim and Muster, 2 the fight until the reset, 3 the walk out,
+    // 4 done.
+    int castleStep = 0;
+    bool castleEntitiesChecked = false, castleEntitiesOk = true;
+    uint32_t castleStepTick = 0;
+    auto castleDrillStep = [&] {
+        if (!castlePlan || castleStep >= 4) return;
+        const uint32_t t = server.TickNumber();
+        const uint32_t ez = server.EventZoneId();
+        bool allDone = true, allIn = true;
+        for (const BotClient& b : bots) {
+            const bool playing = b.bot && b.bot->GetClient().State() == net::ClientState::Playing && b.bot->Pilot() != nullptr;
+            allDone = allDone && playing && b.bot->Pilot()->Done();
+            allIn = allIn && playing && ez != 0 && server.ZoneOfSlot(b.bot->GetClient().Slot()) == ez;
+        }
+        if (t % 1800 == 0)
+            for (size_t i = 0; i < bots.size(); ++i) {
+                const net::BotPilot* pilot = bots[i].bot ? bots[i].bot->Pilot() : nullptr;
+                const std::optional<sim::PlayerState> st = bots[i].bot ? server.GetPlayer(bots[i].bot->GetClient().Slot()) : std::nullopt;
+                if (pilot == nullptr || !st) continue;
+                Log::Info("CastleDrill: step {}: bot {} at ({:.1f}, {:.1f}, {:.1f}) in zone {}, waypoint {}, {} reached, {} given up", castleStep, i,
+                          st->position.x, st->position.y, st->position.z, server.ZoneOfSlot(bots[i].bot->GetClient().Slot()), pilot->WaypointIndex(),
+                          pilot->WaypointsReached(), pilot->WaypointsGivenUp());
+            }
+        const glm::vec2 hall = 0.5f * (glm::vec2(castlePlan->hall.min.x, castlePlan->hall.min.z) + glm::vec2(castlePlan->hall.max.x, castlePlan->hall.max.z));
+        const auto next = [&](const char* what) {
+            ++castleStep;
+            Log::Info("CastleDrill: {} at tick {} ({:.1f} s after the last step); {}", what, t, static_cast<double>(t - castleStepTick) / 60.0,
+                      server.CastleWorldLine());
+            castleStepTick = t;
+        };
+        if (castleStep <= 3 && allIn && !castleEntitiesChecked && server.QueuedCasts() == 0 && server.AwakeBodies() == 0) {
+            // Once every member has every event and every chunk: each holds the event zone's bodies as the server does.
+            bool caughtUp = true;
+            for (const BotClient& b : bots) caughtUp = caughtUp && b.bot->GetClient().AppliedOpSeq() == server.LastOpSeq() && b.bot->GetClient().Synced();
+            if (!caughtUp && t % 600 == 0)
+                for (size_t i = 0; i < bots.size(); ++i)
+                    Log::Info("CastleDrill: client {} at opSeq {} of {}, synced {} (chunks {}, {} not current); {} queued casts, {} awake bodies", i,
+                              bots[i].bot->GetClient().AppliedOpSeq(), server.LastOpSeq(), bots[i].bot->GetClient().Synced(),
+                              bots[i].bot->GetClient().Sync().Synced(), bots[i].bot->GetClient().Sync().NotCurrent(), server.QueuedCasts(), server.AwakeBodies());
+            if (caughtUp) {
+                castleEntitiesChecked = true;
+                for (size_t i = 0; i < bots.size(); ++i) {
+                    const net::Client& c = bots[i].bot->GetClient();
+                    const net::EntityComparison e = net::CompareEntities(server.Entities(c.Slot()), c.Entities());
+                    const bool agree = e.Agree(0.05f, 1.0e-3f, true);
+                    castleEntitiesOk = castleEntitiesOk && agree && e.server > 0;
+                    Log::Info("CastleDrill: entities of client {} in the event zone: {} - {}", i, e.Describe(), agree ? "agree" : "DIFFER");
+                }
+            }
+        }
+        if (castleStep == 0 && allDone && allIn) {
+            // The claim: bot 0 stands in the hall (a teleport, as a respawn), the others stay at their attacker points.
+            const uint8_t slot = bots[0].bot->GetClient().Slot();
+            const voxel::WorldRayHit hit = server.SimulationOf(slot).World().Raycast(
+                glm::dvec3(hall.x, static_cast<double>(castlePlan->hall.max.y) - 0.5, hall.y), glm::vec3(0.0f, -1.0f, 0.0f), 12.0f);
+            const glm::vec3 feet(hall.x, hit.hit ? static_cast<float>(hit.position.y) + 0.05f : castlePlan->hall.min.y + 0.5f, hall.y);
+            server.TeleportPlayer(slot, feet);
+            bots[0].bot->SetWaypoints({hall}, false);
+            next(std::format("every bot is at its attacker point in the event zone; bot 0 is put in the hall at ({:.1f}, {:.1f}, {:.1f})", feet.x,
+                             feet.y, feet.z)
+                     .c_str());
+        } else if (castleStep == 1 && server.RoundState().phase == sim::RoundPhase::Live) {
+            // A sortie: bot 0 (the defender) is put 14 m from bot 1 (an attacker) in the open, and both fight.
+            const uint8_t s0 = bots[0].bot->GetClient().Slot(), s1 = bots.size() > 1 ? bots[1].bot->GetClient().Slot() : s0;
+            const std::optional<sim::PlayerState> attacker = server.GetPlayer(s1);
+            if (bots.size() > 1 && attacker) {
+                const glm::vec2 a(attacker->position.x, attacker->position.z);
+                const glm::vec2 out = a + 14.0f * glm::normalize(hall - a);
+                const voxel::WorldRayHit hit = server.SimulationOf(s0).World().Raycast(glm::dvec3(out.x, attacker->position.y + 12.0, out.y),
+                                                                                    glm::vec3(0.0f, -1.0f, 0.0f), 40.0f);
+                server.TeleportPlayer(s0, glm::vec3(out.x, hit.hit ? static_cast<float>(hit.position.y) + 0.05f : attacker->position.y, out.y));
+                bots[0].bot->SetWaypoints({out}, true);
+                bots[1].bot->SetWaypoints({a}, true);
+            }
+            next("the round is Live: bot 0 makes a sortie 14 m from bot 1 and they fight");
+        } else if (castleStep == 2 && server.CastleResets() >= 1) {
+            const sim::RegionDesc& r = server.Region();
+            const float chunk = static_cast<float>(voxel::kChunkSize) * r.terrain.voxelSize;
+            const glm::vec2 mid = 0.5f * glm::vec2(r.playMinChunk + r.playMaxChunk) * chunk;
+            for (size_t i = 0; i < bots.size(); ++i) {
+                // A walk path from where it stands to the band's end of the way in (the event zone's world), then the way
+                // in, the other way, and the village.
+                std::vector<glm::vec2> back;
+                const uint8_t slot = bots[i].bot->GetClient().Slot();
+                const std::optional<sim::PlayerState> st = server.GetPlayer(slot);
+                if (st && !castleWay.empty()) {
+                    const voxel::World& w = server.SimulationOf(slot).World();
+                    const glm::vec2 band = castleWay.back();
+                    const voxel::WorldRayHit hit = w.Raycast(glm::dvec3(band.x, 120.0, band.y), glm::vec3(0.0f, -1.0f, 0.0f), 200.0f);
+                    sim::WalkPathSettings ws;
+                    ws.cell = 8;
+                    ws.maxNodes = 400000;
+                    ws.greed = 1.5f;
+                    ws.reach = 3.0f;
+                    const sim::WalkPath path = sim::FindWalkPath(w, *w.Materials(), st->position,
+                                                                 glm::vec3(band.x, hit.hit ? static_cast<float>(hit.position.y) + 0.05f : st->position.y, band.y), ws);
+                    for (size_t k = 8; k < path.points.size(); k += 8) back.push_back({path.points[k].x, path.points[k].z});
+                    Log::Info("CastleDrill: bot {}'s way out from ({:.1f}, {:.1f}): {} ({:.0f} m, {} places)", i, st->position.x, st->position.z,
+                              path.found ? "found" : "NOT FOUND", path.length, path.expanded);
+                }
+                back.insert(back.end(), castleWay.rbegin(), castleWay.rend());
+                back.push_back(mid + glm::vec2(0.0f, 2.0f * static_cast<float>(i)));
+                bots[i].bot->SetWaypoints(std::move(back), false);
+            }
+            next("Hollowkeep reset: every bot walks back to the village");
+        } else if (castleStep == 3 && allDone) {
+            bool anyIn = false;
+            for (const BotClient& b : bots) anyIn = anyIn || server.ZoneOfSlot(b.bot->GetClient().Slot()) == ez;
+            if (!anyIn) next("every bot is back in a world zone");
+        }
+    };
+    auto castleBusy = [&] { return castlePlan && castleStep < 4 && server.TickNumber() < 108000; };
 
     // The per-chunk hash cache, warmed before anyone joins (a leave then hashes only what changed).
     {
@@ -1122,11 +1415,15 @@ int RunServer(int argc, char** argv, uint32_t run) {
                 if (!b.bot || !b.bot->Siege() || (!b.bot->Siege()->Defender() && b.bot->Siege()->ReachedTick() == 0)) return false;
             return true;
         };
-        while ((untilRoundEnd ? !roundOver() : (server.TickNumber() < ticks || walking())) && !g_Stop) {
+        while ((untilRoundEnd ? !roundOver() : (server.TickNumber() < ticks || walking() || castleBusy())) && !g_Stop) {
             if (untilRoundEnd && server.TickNumber() >= ticks) break;
             if (siegeDone()) break;
             pass();
+            castleDrillStep();
             if (server.Failed()) break;          // the session has ended (logged); report and exit 1
+            // [wp-7] With end_session the round's end ends the session: Tick does nothing more, so the tick
+            // count never reaches --ticks (a run of --fight without --until-round-end waited for ever).
+            if (server.SessionOver() && settings.session.fight.endSession) break;
         }
     }
     // --rendezvous: delete the room (2 s at most), then the HTTPS threads.
@@ -1291,6 +1588,15 @@ int RunServer(int argc, char** argv, uint32_t run) {
               st.maxHelloTickCooks, st.firstWindowTicks, st.maxFirstWindowTickSeconds * 1000.0, st.leaveTicks, st.maxLeaveTickSeconds * 1000.0,
               st.spawnColliders, st.spawnColliderSeconds * 1000.0);
     {
+        // design/cleanup.md P0: where the tick time goes, over every tick and over the ticks above 16.7 ms.
+        std::string phases;
+        for (size_t i = 0; i < net::ServerStats::kTickPhases; ++i) {
+            phases += std::format("{}{} {:.1f} / {:.1f} / {:.2f}", i == 0 ? "" : ", ", net::ServerStats::kTickPhaseNames[i],
+                                  st.phaseSeconds[i] * 1000.0, st.phaseSlowSeconds[i] * 1000.0, st.phaseMaxSeconds[i] * 1000.0);
+        }
+        Log::Info("Ticks: phases in ms (all ticks / the {} ticks over 16.7 ms / the largest one): {}", st.ticksOverBudget, phases);
+    }
+    {
         // Stage 8: the histograms that replace the design's estimates (networking.md "Stage 8 measurements").
         const auto pct = [](const auto& h, double f) { return net::ServerStats::HistogramPercentile(h, f); };
         Log::Info("Server: cast cost per 10 000 work units p50 under {:.1f} ms, p99 under {:.1f} ms, {:.2f} ms at most; cast delay p50 / p99 "
@@ -1346,6 +1652,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
             ok = ok && mechanisms && holds;
             Log::Info("Mechanisms: bot {}: {} uses, {} refused, positions {}", i, bot.UsePresses(), bot.UsesRefused(),
                       mechanisms ? "agree" : "DIFFERENT");
+            if (pilotSettings.throughDoors) Log::Info("Mechanisms: bot {}: {} doors walked through, {} not passed", i, bot.DoorPasses(), bot.DoorPassesFailed());
             Log::Info("Mechanisms: bot {}: late events {}, corrections at mechanisms {}", i, cs.mechanismLateEvents, cs.mechanismCorrections);
             Log::Info("Hold: bot {}: {} pickups, {} drops, {} throws, {} refused, positions {} ({} errands given up)", i, cs.holdsConfirmed,
                       bot.Drops(), bot.Throws(), cs.holdRefused, holds ? "agree" : "DIFFERENT", bot.ErrandsGivenUp());
@@ -1519,6 +1826,16 @@ int RunServer(int argc, char** argv, uint32_t run) {
     // [world-2a] A moving window: its line, and the precasts' edits are there again (they left with the window and came back).
     bool worldOk = true;
     if (!server.WorldLine().empty()) Log::Info("{}", server.WorldLine());
+    // [castle-8] The event's line, and --castle-drill went through every step.
+    if (!server.CastleWorldLine().empty()) Log::Info("{}", server.CastleWorldLine());
+    if (castlePlan && castleStep < 4) {
+        Log::Error("CastleDrill: stopped at step {} of 4 at tick {}", castleStep, server.TickNumber());
+        worldOk = false;
+    }
+    if (castlePlan && (!castleEntitiesChecked || !castleEntitiesOk)) {
+        Log::Error("CastleDrill: the event zone's entities {}", castleEntitiesChecked ? "differ on a client" : "were never compared");
+        worldOk = false;
+    }
     if (spawnBox) {
         const voxel::WorldHashResult again = server.HashOver(*spawnBox);
         if (again.Complete() && spawnHash.Complete() && again.hash == spawnHash.hash && again.solidChunks == spawnHash.solidChunks) {
@@ -1608,10 +1925,18 @@ int RunServer(int argc, char** argv, uint32_t run) {
             const char* how = round.end == sim::RoundEnd::Held ? "held"
                               : round.end == sim::RoundEnd::Time ? "time"
                               : round.end == sim::RoundEnd::Forfeit ? "forfeit"
+                              : round.end == sim::RoundEnd::Broken  ? "broken"
                                                                      : "none";
             const char* who = round.winner == sim::kSiegeAttackers ? "attackers" : round.winner == sim::kSiegeDefenders ? "defenders" : "nobody";
             Log::Info("SiegeSim: run {}: {} by {} at {:.1f} s", run, who, how, end);
             g_SiegeWins.push_back(round.winner);
+            g_SiegeEnds.push_back(round.end);
+            if (session.fight.castleEvent) {
+                // [castle-7] The compass marks the run made, by kind (castle-siege.md "Siege compass").
+                const std::array<uint32_t, 8>& m = server.Stats().siegeMarks;
+                Log::Info("SiegeSim: marks run {}: breach {}, spawn {}, ward {}, gate {}, plug {}, digging {}, point lost {}", run, m[1], m[2], m[3], m[4],
+                          m[5], m[6], m[7]);
+            }
         } else {
             Log::Info("SiegeSim: run {}: unopposed, {} at {:.1f} s", run, siegeOk ? "every route in the sanctum" : "a route short", end);
         }
@@ -1622,7 +1947,9 @@ int RunServer(int argc, char** argv, uint32_t run) {
 
 int main(int argc, char** argv) {
     const CommandLine args(argc, argv);
-    const uint32_t runs = std::max<uint32_t>(1, static_cast<uint32_t>(Number(args, "--runs", 1)));
+    // A matrix of siege specs (SPEC1|SPEC2...) runs each once unless --runs says otherwise.
+    const uint32_t specs = static_cast<uint32_t>(SplitSpecs(args.GetString("--siege-sim", "")).size());
+    const uint32_t runs = std::max<uint32_t>(1, static_cast<uint32_t>(Number(args, "--runs", std::max<uint32_t>(specs, 1))));
     int worst = 0;
     for (uint32_t run = 0; run < runs && !g_Stop; ++run) {
         const int rc = RunServer(argc, argv, run);
@@ -1657,6 +1984,11 @@ int main(int argc, char** argv) {
             }
             Log::Info("SiegeSim: summary: {}: attackers won {} of {}, defenders {} of {}", args.GetString("--siege-sim", ""), att,
                       g_SiegeWins.size(), def, g_SiegeWins.size());
+            // Each way a siege ends (castle-siege.md "Win conditions"): the siege gate's matrix is to have each once.
+            std::array<uint32_t, 5> ends{};   // held, time, broken, forfeit, none
+            for (const sim::RoundEnd e : g_SiegeEnds)
+                ++ends[e == sim::RoundEnd::Held ? 0 : e == sim::RoundEnd::Time ? 1 : e == sim::RoundEnd::Broken ? 2 : e == sim::RoundEnd::Forfeit ? 3 : 4];
+            Log::Info("SiegeSim: summary: ends held {}, time {}, broken {}, forfeit {}, none {}", ends[0], ends[1], ends[2], ends[3], ends[4]);
         }
     }
     return worst;

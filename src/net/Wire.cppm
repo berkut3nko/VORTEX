@@ -98,14 +98,14 @@ export namespace vortex::net {
         EntityHold = 41,    ///< [mech-1] a player picked a replicated body up.
         EntityRelease = 42, ///< [mech-1] a held body was let go: its pose and velocity.
         Skip = 43,          ///< [world-2b] `count` opSeqs of events made for other clients (another sim zone's).
-        RopeCut = 44,       ///< [mech-2] a rope was cut or released (protocol 30).
+        RopeCut = 44,       ///< [mech-2] a rope was cut or released (protocol 28).
     };
     /// @brief What an EntitySpawn creates. Wire format.
     enum class EntityKind : uint8_t {
         Light = 1,
         Object = 2,         ///< A voxel object with a body: a crate, a piece (netId 0: client rubble).
         Mechanism = 3,      ///< [mech-1] an object that is a mechanism: the object's bytes, then its desc and track.
-        Rope = 4,           ///< [mech-2] a rope: its anchor, its load or mechanism by NetId, its cut state (protocol 30).
+        Rope = 4,           ///< [mech-2] a rope: its anchor, its load or mechanism by NetId, its cut state (protocol 28).
     };
 
     /// @brief Most voxels of one object model a decoder accepts per axis (as masks).

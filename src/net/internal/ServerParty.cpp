@@ -46,8 +46,7 @@ namespace vortex::net {
         ++stats.partyInvites;
         Log::Info("Party: slot {} invites slot {}: {}", p.slot, m.slot, sim::ToString(r));
         if (r != sim::PartyResult::Ok) return true;
-        for (auto& [id, peer] : peers)
-            if (&peer == target) Send(id, Channel::Events, Encode(PartyInvite{p.slot}));
+        Send(target->id, Channel::Events, Encode(PartyInvite{p.slot}));
         return true;
     }
 
@@ -80,8 +79,7 @@ namespace vortex::net {
         for (const uint8_t slot : slots) {
             PartyUpdate u;
             if (const sim::Party* party = parties.PartyOf(slot)) u.members = party->members;
-            for (auto& [id, peer] : peers)
-                if (peer.joined && peer.player && peer.slot == slot) Send(id, Channel::Events, Encode(u));
+            if (const Peer* peer = PlayerPeer(slot)) Send(peer->id, Channel::Events, Encode(u));
         }
     }
 
@@ -90,7 +88,7 @@ namespace vortex::net {
         if (party == nullptr || party->Leader() == slot) return std::nullopt;
         const uint8_t leader = party->Leader();
         Peer* lp = PeerOfSlot(static_cast<uint8_t>(leader + 1));
-        if (lp == nullptr || (Fighting() && (fighters[leader].dead || !fighters[leader].spawned))) return std::nullopt;
+        if (lp == nullptr || (Fighting() && (fight.fighters[leader].dead || !fight.fighters[leader].spawned))) return std::nullopt;
         const auto index = static_cast<uint8_t>(std::find(party->members.begin(), party->members.end(), slot) - party->members.begin());
         const glm::dvec3 beside = sim::BesideLeader(glm::dvec3(lp->player->state.position), index);
         // On the ground below a point 3 m over the leader's feet; else on the leader's feet.

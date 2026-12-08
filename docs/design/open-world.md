@@ -137,7 +137,7 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 
 - A **zone box** is a player's client window (its `WindowUpdate`, else 48 x 48 chunks) around the feet, full height.
 - A **sim zone** is one `sim::Simulation` (its own `voxel::World` window, physics, scene, `sim::CastContext` and cast
-  queue) in `Server::Impl::zones`. Its window follows the middle of its members (the leash keeps every member's zone box
+  queue) in `Server::Impl::zoneSet.zones`. Its window follows the middle of its members (the leash keeps every member's zone box
   plus the 3-chunk flood margin inside it). A sim zone has one of two sizes: **lone** (`zone_window`, 72 chunks on the world
   map: a 48-chunk zone box, the leash inset and members up to 12 chunks apart) or **wide** (`server_window`, 96 chunks:
   members up to 38 chunks apart). (Settled at [world-2b2]: with a 64-chunk lone window two players who walk together
@@ -166,6 +166,16 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
   the larger group, its window stayed on the middle of the spawn and the leavers until the spawn's new zone loaded, and
   the leash held the leavers for 10 s; G26 measured 608 leashed ticks and 0.70 m of error.) A new zone loads in the background (edit store, else
   the generator) while its players go on in their old zones.
+- **A held member leaves its group** (the owner's playtest of 2026-12-05, "some weak force pulls players to each
+  other"): the follow slack keeps a window up to a chunk off its members' middle, so the leash held a member who walked
+  away from the others at 11 chunks, short of the 12-chunk lone split; no plan split them, and its client was corrected
+  back toward the others every snapshot. Now a player in a sim zone that the leash would hold, with no zone to move to,
+  is not held: it asks for a plan at the start of the next tick (`Server::Impl::LeashPlayer`, `StepZones`; never
+  inside the zones' steps, where a new zone would miss the tick), in which it is linked to no other member and counts
+  for no zone (`net::ZoneMember::held`), so its group gets a new zone centred on its feet and the leash spares it. One
+  tick's step past the leash stays inside the leash's slack chunk. A zone the budget refuses leaves it held, as a wall
+  (it asks again every 30 ticks). `ZonePlan.AMemberTheLeashHoldsGetsANewZoneOfItsOwn`,
+  `PartyNet.PartyMembersWhoWalkApartFeelNoPull`.
 - **Transfer** (between ticks, never inside a cast): a player moves into the group's zone once that zone has its reach
   and the flood margin loaded (5 chunks round the feet, every row) and its feet are inside the leash. While it waits,
   the server asks the new zone to load that box first (`World::RequestLoad`): in the World's own order (every surface,
@@ -237,7 +247,9 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 
 - A replicated body that leaves every sim zone is despawned (`DespawnReason::Destroyed`); a body at rest at the edge of
   a window that moves stays only while its chunk is loaded (L8: a body over unloaded terrain is frozen; here it goes).
-- The world mode has no template: no mechanisms, no lights, no crates at start.
+- The world mode has no template: no lights, no crates at start. Its only mechanisms are the village gates' doors
+  (`sim::VillageGateTemplate`: two hinged `Door` leaves per gate of the ring wall, from `LandStructureSite::gateSpans`,
+  the same plan data on the server and offline). They live in the village zone ("Spawn").
 - Conjured matter (`sim::KnitRegistry`) belongs to the caster's sim zone and expires there: a sim zone with scheduled
   work (`CastContext::schedule`) does not end, even with nobody in it, until the work is done (at most the longest spell
   lifetime). Its expiry operations reach every zone through the copies of changed chunks.
@@ -246,6 +258,13 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 
 - A player with no party spawns at the starter village (the land map's village point, the world origin). A party
   member spawns 2 m beside the party leader ([world-4]).
+- The village zone (`Server::Impl::StartVillage`, `ServerVillage.cpp`; land sessions with `zone_window`): the spawn
+  zone stays loaded for the whole session with its focus fixed on the middle of the village ring, as the castle
+  event's zone does. It holds the gate doors (built once their chunks are loaded; `Village: N gate doors built`).
+  `PlanZones` never plans it: a player within 120 m of the middle moves into it, a member stays up to 110 m and is
+  planned past that, and a pending move is held while the member is within 130 m (a band, no flicker at the edge).
+  Its window leash is loose, as in the event zone. `vortex_server --bot-use P --bot-through --stand --spawn-at -6,122`
+  makes each bot open the nearest door and walk through (`Mechanisms: bot N: X doors walked through, Y not passed`).
 
 ### Budgets
 
@@ -287,6 +306,8 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
   member's respawn lands 2 m beside its living leader (`sim::BesideLeader`, grounded by a ray from 3 m above;
   `Server::Impl::PartySpawn`), else at its team spawn. A join is never in a party (no identity outlives a
   connection), so it lands at the session's spawn; the world mode's spawn is the village ([world-2a]).
+- **No distance bound:** a party holds its members together by nothing (the owner, 2026-12-05: with dashes a player
+  goes any distance, so a soft pull has no use). Members far apart play in different sim zones, as any two players.
 - **HUD:** each member's name and distance over the head and, when out of view, at the screen's edge (HUD quads, as
   the status tags).
 - **Wire:** `MessageType` `PartyInvite` 26 (client -> server, then server -> invited client), `PartyAnswer` 27
@@ -300,7 +321,7 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 | [world-2a] | `server_window`: one zone whose window follows the players, the World's edit store, the leash, spawn at the village, the `World:` line, `world.session` | **Built** (not reviewed); `WorldMode.*`, the 1 km drill | - | - |
 | [world-2b] | One sim zone per group of players: [world-2b1] and [world-2b2] | **Built** (not reviewed) | - | - |
 | [world-2b1] | The base: `SkipEvent` and event audiences (protocol 20), `WorldConfig::editStore` shared by worlds, the server's `Zone` (one zone) | **Built** (not reviewed); `World.ASharedEditStoreAndAWholeCopyKeepTwoWorldsEqual`, `Wire.ASkipEventRoundTripsAndStandsForItsOpSeqs`, `Client.ASkipEventCountsItsOpSeqsAsApplied` | - | - |
-| [world-2b2] | Several sim zones (`zone_window`): the grouping (`net::PlanZones`), splits into new zones, moves, the write-through edit store and the copies between zones, budgets, the `World:` lines | **Built** (not reviewed); `ZonePlan.*`, `WorldZones.AFarPlayerGetsItsOwnZoneAndEditsPassBetweenZones`, `WorldZones.AnEditStoreOverItsCapRefusesCasts`, `WorldZones.BodiesSurviveAMoveAndComeBackToTheMover`, `Hold.AHeldBodyStaysInItsZoneWhenTheHolderMovesAway`, gate G27 | - | - |
+| [world-2b2] | Several sim zones (`zone_window`): the grouping (`net::PlanZones`), splits into new zones, moves, the write-through edit store and the copies between zones, budgets, the `World:` lines | **Built** (not reviewed); `ZonePlan.*`, `WorldZones.AFarPlayerGetsItsOwnZoneAndEditsPassBetweenZones`, `WorldZones.AnEditStoreOverItsCapRefusesCasts`, `WorldZones.BodiesSurviveAMoveAndComeBackToTheMover`, `Hold.AHeldBodyStaysInItsZoneWhenTheHolderMovesAway`, gate G27; a member the leash would hold leaves its group (playtest fix of 2026-12-05, `PartyNet.PartyMembersWhoWalkApartFeelNoPull`) | - | - |
 | [world-3] | Merge and split of sim zones (the same plan as [world-2b2]: a group takes a zone wide enough or a new one), `vortex_server --walk-apart`, gate G27 | **Built** (not reviewed); gate G27 | - | - |
 | [world-4] | Parties: invite, answer, HUD markers, no damage between members, spawn at the leader | **Built** (not reviewed); `Party.*`, `PartyNet.*`, `vortex_server --bot-party` | - | - |
 

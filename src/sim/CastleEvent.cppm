@@ -59,6 +59,7 @@ export namespace vortex::sim {
         uint32_t abandonTicks = 1200;          ///< 20 s in Live with no living defender inside the curtain: abandoned
         uint32_t abandonedHoldTicks = 600;     ///< the hold that wins while the castle is abandoned (10 s)
         uint32_t leaveTicks = 300;             ///< a leave within 5 s of damage from another side is a death (cause Leave)
+        uint32_t forfeitTicks = 1800;          ///< 30 s in Live with no defender in the dome: Forfeit (win condition 5)
         float enemyNearPoint = 20.0f;          ///< metres: a point with an enemy this near is no default
         float ownNearPoint = 30.0f;            ///< metres: an attacker point's own-side count
     };
@@ -86,8 +87,10 @@ export namespace vortex::sim {
         bool waiting = false;                  ///< Muster: no attacker side in the dome this tick
         uint32_t emptyTicks = 0;               ///< Live: ticks with no living defender inside the curtain
         bool abandoned = false;                ///< Live: emptyTicks reached abandonTicks (until a defender comes back)
+        uint32_t noDefenderTicks = 0;          ///< Live: ticks with no defender (alive or dead) in the dome
         std::map<uint8_t, bool> inDome;        ///< each slot's membership on the last tick (the leave rule)
         std::map<uint32_t, uint8_t> sideTag;   ///< a side's wire tag (1-255), given in order of first sight
+        friend bool operator==(const CastleEventState&, const CastleEventState&) = default;
     };
 
     /// @brief What one tick changed.
@@ -100,6 +103,7 @@ export namespace vortex::sim {
         std::vector<uint32_t> pointsChanged;   ///< defenders' points lost or regained this tick
         std::vector<uint8_t> left;             ///< slots that crossed the dome outward this tick (Muster and Live)
         bool abandonedChanged = false;         ///< the castle became abandoned, or a defender came back
+        bool forfeit = false;                  ///< Live: no defender in the dome for forfeitTicks (the round ends Forfeit)
     };
 
     bool InDome(const CastleEventPlan& plan, const glm::vec3& feet);
@@ -115,6 +119,10 @@ export namespace vortex::sim {
     /// @brief The attacker sides with a living player in the sanctum (`inSanctum` tells it per player, in the order of
     /// `players`); one side holds, two or more contest.
     std::vector<uint32_t> CastleSidesIn(const CastleEventState& state, std::span<const CastlePlayer> players, const std::vector<bool>& inSanctum);
+    /// @brief Forfeit's winner (castle-siege.md "Win conditions" 5): of the attacker sides with a player in the event, the
+    /// one with the most credited kills (`kills` by side), then the one that entered the dome first, then the lowest side;
+    /// 0 when no attacker side is left (the event ends with no winner).
+    uint32_t CastleForfeitWinner(const CastleEventState& state, std::span<const CastlePlayer> players, const std::map<uint32_t, uint32_t>& kills);
     /// @brief A respawn delay (castle-siege.md "Uneven fights"): clamp(180 x own count / largest enemy side, 120, 600) ticks.
     uint32_t CastleRespawnTicks(uint32_t ownCount, uint32_t largestEnemyCount);
 
@@ -201,6 +209,10 @@ export namespace vortex::sim {
     enum class SiegeMarkKind : uint8_t { Clear = 0, Breach = 1, Spawn = 2, Ward = 3, Gate = 4, Plug = 5, Digging = 6, PointLost = 7 };
     inline constexpr uint8_t kMaxSiegeMarkKind = 7;
     inline constexpr uint32_t kSiegeMarks = 32;
+    /// [castle-5] The bell's marks: Ward marks with places from kBellPlace (the plan's wards are 0-4), at most kBellMarks,
+    /// for kBellTicks after a ring; the bell rings again kBellCooldownTicks after a ring.
+    inline constexpr uint8_t kBellPlace = 64, kBellMarks = 8;
+    inline constexpr uint32_t kBellTicks = 480, kBellCooldownTicks = 3600;
     const char* ToString(SiegeMarkKind kind);
 
     /// @brief One mark as the defenders see it: where (world metres), what, how many.
@@ -248,6 +260,14 @@ export namespace vortex::sim {
         explicit SiegeCompass(SiegeCompassPlan plan) : m_Plan(std::move(plan)) {}
         /// @brief An operation of player `player` (slot + 1; 0 none) changed voxels in [lo, hi] (world metres) at `tick`.
         void OnOperation(const glm::vec3& lo, const glm::vec3& hi, uint32_t tick, uint8_t player = 0);
+        /// @brief A gate's mechanism was touched at `at` (world metres): a hit that took its voxels, or an attacker's use of
+        /// it or of its lever. A gate whose box, grown by 2 m, holds `at` is marked for 10 s.
+        void OnGateTouch(const glm::vec3& at, uint32_t tick);
+        /// @brief [castle-5] The bell was rung at `tick` (castle-siege.md "Other interactions"): for kBellTicks every living
+        /// attacker inside the curtain (a ward but the barbican) is a Ward mark of its own (place kBellPlace + k, count 1, at
+        /// its feet, at most kBellMarks), moved every 30 ticks.
+        void OnBell(uint32_t tick);
+        bool Ringing(uint32_t tick) const { return tick < m_BellUntil; }
         /// @brief An attacker stood up at attacker point `point` (its feet `at`).
         void OnAttackerSpawn(uint32_t point, const glm::vec3& at, uint32_t tick);
         /// @brief A defenders' point was lost or regained.
@@ -261,6 +281,8 @@ export namespace vortex::sim {
         /// @brief The through-line test's work so far: bays tested and voxels read (the server logs the cost).
         uint64_t BayTests() const { return m_BayTests; }
         uint64_t BayVoxels() const { return m_BayVoxels; }
+        /// @brief Marks made so far, by kind (a refresh of a live mark is not a new one): the siege sim's marks line.
+        const std::array<uint32_t, kMaxSiegeMarkKind + 1>& Made() const { return m_Made; }
 
     private:
         struct Slot {
@@ -283,6 +305,8 @@ export namespace vortex::sim {
         std::vector<bool> m_BayOpen;
         std::vector<float> m_BayFloor;         ///< the floor found at the first test (NaN: not yet)
         uint64_t m_BayTests = 0, m_BayVoxels = 0;
+        std::array<uint32_t, kMaxSiegeMarkKind + 1> m_Made{};
+        uint32_t m_BellUntil = 0;
     };
     /// @brief The through-line test of one bay over `floor`: the lines across the wall that are free of colliders all the
     /// way through (at most 32 x 14 at 0.125 m); `voxelsRead` counts the reads.

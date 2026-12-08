@@ -129,6 +129,9 @@ export namespace vortex::sim {
     struct BarLever {
         scene::Entity door = scene::kNoEntity;
     };
+    /// @brief [castle-5] A lever with no link whose throw is its own act: a cauldron that tips, the bell's rope. ApplyUse
+    /// answers None, not Broken; the server acts on it (TemplateMechanism::cauldron, bell). Server and offline state only.
+    struct FreeLever {};
 
     struct UseTarget {
         scene::Entity entity = scene::kNoEntity;

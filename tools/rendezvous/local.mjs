@@ -2,7 +2,7 @@
 // node:sqlite. For test.mjs (makeD1, makeEnv) and gate G20 (the program). No package, no dependency.
 //   node local.mjs --port N [--db FILE] [--caller-ip A.B.C.D] [--server-box 127.0.0.1:C] [--client-box 127.0.0.1:C]
 //                  [--wait-steps N] [--wait-step-ms N] [--parent-pid PID]
-// --server-box / --client-box (G20 only, docs/llm/nat-r1.md decision 13): each wait line / the join line gets one more
+// --server-box / --client-box (G20 only, docs/history/llm/nat-r1.md decision 13): each wait line / the join line gets one more
 // field, the route: the peer's candidates as aliases in the asker's vortex_natbox. Real Workers never send a route.
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';

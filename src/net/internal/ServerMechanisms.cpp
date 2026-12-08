@@ -62,6 +62,7 @@ namespace vortex::net {
                 EmitOp(op, r);
             }
         zone->mechanisms = sim::CreateTemplateMechanisms(*zone->simulation, yard);
+        NoteCauldrons(yard);
         scene::Scene& scene = zone->simulation->Scene();
         std::vector<uint32_t> ids;
         for (const scene::Entity e : zone->mechanisms) ids.push_back(sim::Replicate(*zone->simulation, e, false));
@@ -126,7 +127,7 @@ namespace vortex::net {
 
     uint32_t Server::Impl::UseLead() {
         uint32_t lead = sim::kMechanismLeadMin;
-        for (const auto& [id, p] : peers)
+        for (const auto& [id, p] : peerTable.peers)
             if (p.joined && p.player) lead = std::max(lead, LeadOf(id, *p.player));
         stats.useLeadMin = stats.useLeadMax == 0 ? lead : std::min(stats.useLeadMin, lead);
         stats.useLeadMax = std::max(stats.useLeadMax, lead);
@@ -164,7 +165,7 @@ namespace vortex::net {
         const sim::UseTargetKind kind = found ? t.kind : sim::UseTargetKind::None;
         if (kind == sim::UseTargetKind::Holdable) {
             bool stoodOn = false;
-            for (const auto& [id, other] : peers)
+            for (const auto& [id, other] : peerTable.peers)
                 if (other.player && InZone(other) && other.player->groundEntity == t.entity && now - other.player->groundTick <= sim::kHoldGroundTicks)
                     stoodOn = true;
             sim::HoldChange c;
@@ -201,6 +202,70 @@ namespace vortex::net {
         pl.useResult = sim::ApplyUse(*zone->simulation, t, eye, now, UseLead(), changes);
         if (pl.useResult != sim::UseResult::None) ++stats.usesRefused;
         EmitMechanismChanges(changes);
+        if (pl.useResult == sim::UseResult::None) {
+            CompassUse(p.slot, t.entity, changes);   // [castle-7] an attacker's use of a gate or its lever marks the gate
+            CauldronUse(p.slot, t.entity, changes);
+            BellUse(p.slot, t.entity);
+        }
+    }
+
+    void Server::Impl::BellUse(uint8_t slot, scene::Entity target) {
+        if (target == scene::kNoEntity || target != zone->bell || !castleEvent.compass || castleEvent.run.state.defenders == 0) return;
+        if (CastleSide(slot) != castleEvent.run.state.defenders) return;
+        const uint32_t now = Tick();
+        if (now < zone->bellReadyTick) {
+            Log::Info("Bell: slot {} pulled the rope at tick {}; it rings again at tick {}", slot, now, zone->bellReadyTick);
+            return;
+        }
+        zone->bellReadyTick = now + sim::kBellCooldownTicks;
+        castleEvent.compass->OnBell(now);
+        ++stats.bellRings;
+        Log::Info("Bell: rung by slot {} at tick {}", slot, now);
+    }
+
+    void Server::Impl::NoteCauldrons(const sim::RegionTemplate& t) {
+        zone->cauldrons.clear();
+        zone->bell = scene::kNoEntity;
+        zone->bellReadyTick = 0;
+        for (size_t i = 0; i < t.mechanisms.size() && i < zone->mechanisms.size(); ++i) {
+            if (t.mechanisms[i].cauldron && zone->mechanisms[i] != scene::kNoEntity) zone->cauldrons[zone->mechanisms[i]] = {t.mechanisms[i].pourFrom, 0};
+            if (t.mechanisms[i].bell) zone->bell = zone->mechanisms[i];
+        }
+    }
+
+    void Server::Impl::CauldronUse(uint8_t slot, scene::Entity target, std::span<const sim::MechanismChange> changes) {
+        // A throw that moved the cauldron (castle-siege.md "Other interactions": E tips it; refill 20 s).
+        const auto c = zone->cauldrons.find(target);
+        if (c == zone->cauldrons.end() || changes.empty()) return;
+        // Only in the event: Live, or Muster for the defenders (in Open the castle is held for every side; a pour of
+        // no player passes the held box and the dome guard, so it is judged here).
+        const sim::RoundPhase phase = fight.round.phase;
+        const bool defender = castleEvent.run.state.defenders != 0 && CastleSide(slot) == castleEvent.run.state.defenders;
+        if (!castleEvent.plan || !(phase == sim::RoundPhase::Live || (phase == sim::RoundPhase::Muster && defender))) {
+            Log::Info("Cauldron: slot {} tipped a cauldron at tick {} outside the event: no pour", slot, Tick());
+            return;
+        }
+        const uint32_t now = Tick();
+        if (now < c->second.readyTick) {
+            Log::Info("Cauldron: slot {} tipped an empty cauldron at tick {} (full again at tick {})", slot, now, c->second.readyTick);
+            return;
+        }
+        c->second.readyTick = now + kCauldronRefillTicks;
+        const sim::SpellCast cast = sim::CauldronCast(c->second.pourFrom, fight.fighters[slot].team, now);
+        QueuedCast q;
+        q.spell = true;
+        q.team = cast.team;
+        q.request.player = 0;
+        q.request.inputTick = now;
+        q.request.eye = cast.eye;
+        q.request.dir = cast.dir;
+        q.request.spell = cast.spell;
+        q.queuedTick = now;
+        q.player = 0;
+        zone->queue.push_back(q);
+        ++stats.cauldronPours;
+        Log::Info("Cauldron: slot {} pours pitch at ({:.1f}, {:.1f}, {:.1f}) at tick {}", slot, c->second.pourFrom.x, c->second.pourFrom.y,
+                  c->second.pourFrom.z, now);
     }
 
     bool Server::Impl::HoldEdges(Peer& p, const sim::PlayerInput& in, uint8_t pressed) {
@@ -224,10 +289,9 @@ namespace vortex::net {
 
     sim::HoldEnv Server::Impl::HoldEnvFor() {
         holdFeet.clear();
-        for (const auto& [id, p] : PlayersBySlot()) {
-            if (Fighting() && fighters[p->slot].dead) continue;
-            holdFeet.push_back(p->player->state.position);
-        }
+        ForEachPlayerBySlot([&](const Peer& p) {
+            if (!(Fighting() && fight.fighters[p.slot].dead)) holdFeet.push_back(p.player->state.position);
+        });
         return sim::HoldEnv{settings.player, playArea, holdFeet};
     }
 
@@ -281,15 +345,14 @@ namespace vortex::net {
     }
 
     void Server::Impl::AutoReleased(uint8_t slot) {
-        for (auto& [id, p] : peers) {
-            if (!p.joined || !p.player || p.slot != slot) continue;
-            Player& pl = *p.player;
-            pl.held = scene::kNoEntity;
-            pl.holdChangeTick = Tick();
-            pl.anyHoldChange = true;
-            pl.autoReleaseTick = Tick();
-            pl.autoReleaseEcho = LeadOf(id, pl);
-        }
+        Peer* p = PlayerPeer(slot);
+        if (p == nullptr) return;
+        Player& pl = *p->player;
+        pl.held = scene::kNoEntity;
+        pl.holdChangeTick = Tick();
+        pl.anyHoldChange = true;
+        pl.autoReleaseTick = Tick();
+        pl.autoReleaseEcho = LeadOf(p->id, pl);
     }
 
     void Server::Impl::EmitHoldChanges(std::span<const sim::HoldChange> changes) {
@@ -301,7 +364,7 @@ namespace vortex::net {
 
     void Server::Impl::ClearLostHolds() {
         const scene::Scene& scene = zone->simulation->Scene();
-        for (auto& [id, p] : peers)
+        for (auto& [id, p] : peerTable.peers)
             if (p.player && InZone(p) && p.player->held != scene::kNoEntity &&
                 (!scene.IsValid(p.player->held) || !scene.TryGet<scene::Held>(p.player->held)))
                 p.player->held = scene::kNoEntity;

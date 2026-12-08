@@ -1,3 +1,5 @@
+> Moved verbatim from `docs/llm/mag-1.md` at engine `1824d31` on 2026-12-07 (cleanup tour D3): its stage is built. Its links are relative to `docs/llm/`.
+
 # [mag-1] Siege core in sim, headless only: task pack
 
 [[../README|docs index]] · [[README|LLM guide]] · [[../design/magic|magic]]

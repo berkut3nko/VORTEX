@@ -127,6 +127,7 @@ namespace {
             net::LoopbackTransport loop;
             std::unique_ptr<net::Client> client;
             std::unique_ptr<sim::Simulation> simulation;
+            std::function<sim::PlayerInput()> control;   ///< the bot's input each tick (none: stands still)
         };
 
         explicit SiegeField(net::ServerSettings settings) : server(std::move(settings), serverLoop) {
@@ -161,7 +162,7 @@ namespace {
             }
             const uint32_t n = bot.client->TicksDue(dt);
             for (uint32_t i = 0; i < n; ++i) {
-                bot.client->RunTick(sim::PlayerInput{});
+                bot.client->RunTick(bot.control ? bot.control() : sim::PlayerInput{});
                 if (bot.simulation && bot.simulation->Terrain().Stats().pending != 0) bot.simulation->Jobs().WaitIdle();
             }
         }
@@ -215,7 +216,7 @@ TEST(Siege, HollowkeepReplicatesItsPortcullisLeverAndPropsAndTheHoldWins) {
     ASSERT_TRUE(f.started);
     const sim::RegionTemplate& t = f.server.Template();
     ASSERT_TRUE(t.hasSanctum);
-    ASSERT_EQ(t.mechanisms.size(), 19u) << "3 portcullises and their levers, 8 door leaves, 5 bars";
+    ASSERT_EQ(t.mechanisms.size(), 23u) << "3 portcullises and their levers, 8 door leaves, 5 bars, 3 cauldrons, the bell's rope";
     EXPECT_GE(t.objects.size(), 4u) << "the props inside the play bounds";
     EXPECT_GE(t.lights.size(), 4u);
     // The sanctum is the keep's ground floor round the keep's middle.
@@ -425,4 +426,120 @@ TEST(CastleEventNet, TheClaimTicketsSpawnChoiceAndResultReachTheClients) {
     EXPECT_EQ(second.client->RoundOf().end, sim::RoundEnd::Held);
     EXPECT_EQ(second.client->RoundOf().castle.winnerSide, second.client->SideOf(second.client->Slot()));
     EXPECT_EQ(second.client->RoundOf().castle.escaped, 1u);
+}
+
+namespace {
+    /// The input that looks from `bot`'s eye at `target`.
+    sim::PlayerInput LookFrom(const SiegeField::Bot& bot, const glm::vec3& target) {
+        sim::PlayerInput in;
+        const glm::vec3 eye = bot.client->Player().position + glm::vec3(0.0f, bot.client->Tuning().eyeHeight, 0.0f);
+        sim::AimAngles(target - eye, in.yaw, in.pitch);
+        return in;
+    }
+
+    /// `bot` presses Use once at `target` (the button held for 1 tick), then stands still for `passes` passes.
+    void UseAt(SiegeField& f, SiegeField::Bot& bot, const glm::vec3& target, int passes) {
+        bot.control = [&bot, target, first = true]() mutable {
+            sim::PlayerInput in = LookFrom(bot, target);
+            if (first) in.buttons = sim::PlayerButton_Use;
+            first = false;
+            return in;
+        };
+        f.Until([] { return false; }, passes);
+        bot.control = nullptr;
+    }
+
+    /// The castle event with a short Muster: `first` claims the hall and defends, `second` attacks; returns once Live.
+    bool StartLiveEvent(SiegeField& f, const Castle& c, SiegeField::Bot& first, SiegeField::Bot& second) {
+        if (!f.Until([&] { return second.client->State() == net::ClientState::Playing && first.client->State() == net::ClientState::Playing; }, 1200)) return false;
+        if (!f.server.TeleportPlayer(first.client->Slot(), voxel::FortFramePoint(c.plan, {64.0f, 4.05f, 40.0f}))) return false;
+        if (!f.server.TeleportPlayer(second.client->Slot(), c.plan.camp + glm::vec3(0.0f, 0.1f, 0.0f))) return false;
+        if (!f.Until([&] { return f.server.RoundState().phase == sim::RoundPhase::Muster; }, 600)) return false;
+        if (f.server.Fighter(first.client->Slot()).team != sim::kSiegeDefenders) return false;
+        return f.Until([&] { return f.server.RoundState().phase == sim::RoundPhase::Live; }, 600);
+    }
+}
+
+// [castle-5] A defender tips a cauldron in G2's murder room (castle-siege.md "Other interactions"): the server pours a
+// Pitchfall of no player through its hole; the cauldron is empty for 20 s, so a second tip pours nothing.
+TEST(CastleEventNet, ACauldronPoursOnceAndRefillsLater) {
+    const Castle& c = KnollCastle();
+    net::ServerSettings s = SiegeSettings(c);
+    s.session.fight.castleEvent = true;
+    s.session.fight.musterTicks = 300;
+    SiegeField f(s);
+    ASSERT_TRUE(f.started);
+    SiegeField::Bot& defender = f.AddBot();
+    SiegeField::Bot& attacker = f.AddBot();
+    ASSERT_TRUE(StartLiveEvent(f, c, defender, attacker));
+    ASSERT_EQ(c.plan.cauldrons.size(), 3u);
+    const voxel::FortCauldron& pot = c.plan.cauldrons[0];
+    ASSERT_TRUE(f.server.TeleportPlayer(defender.client->Slot(), voxel::FortFramePoint(c.plan, {17.0f, 5.05f, 7.5f})));
+    f.Until([] { return false; }, 30);
+    const uint32_t spells = f.server.Stats().spellCasts;
+    UseAt(f, defender, pot.at + glm::vec3(0.0f, 0.4f, 0.0f), 30);
+    EXPECT_EQ(f.server.Stats().cauldronPours, 1u);
+    ASSERT_TRUE(f.Until([&] { return f.server.Stats().spellCasts > spells; }, 120)) << "the pour runs as a spell";
+    UseAt(f, defender, pot.at + glm::vec3(0.0f, 0.4f, 0.0f), 30);
+    EXPECT_EQ(f.server.Stats().cauldronPours, 1u) << "empty until kCauldronRefillTicks are over";
+    EXPECT_EQ(f.server.Stats().spellsRefused, 0u);
+    ASSERT_TRUE(f.Until([&] { return f.Settled(); }, 1800));
+    for (const auto& bot : f.bots) EXPECT_EQ(bot->client->Hash().hash, f.server.Hash(bot->client->SyncWindow()).hash);
+}
+
+// [castle-5] A defender pulls the bell's rope in Live: the compass marks the attacker inside the curtain on the defender's
+// ring (a Ward mark from kBellPlace); an attacker's pull rings nothing.
+TEST(CastleEventNet, TheBellMarksTheAttackersInsideForTheDefenders) {
+    const Castle& c = KnollCastle();
+    net::ServerSettings s = SiegeSettings(c);
+    s.session.fight.castleEvent = true;
+    s.session.fight.musterTicks = 300;
+    SiegeField f(s);
+    ASSERT_TRUE(f.started);
+    SiegeField::Bot& defender = f.AddBot();
+    SiegeField::Bot& attacker = f.AddBot();
+    ASSERT_TRUE(StartLiveEvent(f, c, defender, attacker));
+    ASSERT_NE(c.plan.bellRope, glm::vec3(0.0f));
+    const glm::vec3 rope = c.plan.bellRope + glm::vec3(0.0f, 0.9f, 0.0f);
+    ASSERT_TRUE(f.server.TeleportPlayer(attacker.client->Slot(), voxel::FortFramePoint(c.plan, {74.0f, 4.05f, 34.0f})));
+    f.Until([] { return false; }, 30);
+    UseAt(f, attacker, rope, 30);
+    EXPECT_EQ(f.server.Stats().bellRings, 0u) << "only a defender rings the bell";
+
+    ASSERT_TRUE(f.server.TeleportPlayer(defender.client->Slot(), voxel::FortFramePoint(c.plan, {70.5f, 4.05f, 34.0f})));
+    ASSERT_TRUE(f.server.TeleportPlayer(attacker.client->Slot(), voxel::FortFramePoint(c.plan, {47.0f, 4.05f, 36.0f})));
+    f.Until([] { return false; }, 30);
+    UseAt(f, defender, rope, 10);
+    EXPECT_EQ(f.server.Stats().bellRings, 1u) << "uses " << f.server.Stats().uses << ", refused " << f.server.Stats().usesRefused;
+    const auto bellMark = [&] {
+        for (const net::SiegeMark& m : defender.client->SiegeMarks())
+            if (m.kind == sim::SiegeMarkKind::Ward && m.place >= sim::kBellPlace && m.place < sim::kBellPlace + sim::kBellMarks) return true;
+        return false;
+    };
+    ASSERT_TRUE(f.Until(bellMark, 90)) << "the attacker in the core on the defender's ring";
+    ASSERT_TRUE(f.Until([&] { return !bellMark(); }, int(sim::kBellTicks) + 120)) << "the bell's marks go when it stops";
+}
+
+// [castle-5] A blast at a tunnel torch puts it out (castle-siege.md "Other interactions"): an EntityDespawn removes the
+// light on every client; the other lights stay.
+TEST(Siege, ABlastAtATunnelTorchPutsItOutOnEveryClient) {
+    const Castle& c = KnollCastle();
+    SiegeField f(SiegeSettings(c));
+    ASSERT_TRUE(f.started);
+    SiegeField::Bot& one = f.AddBot();
+    SiegeField::Bot& two = f.AddBot();
+    ASSERT_TRUE(f.Until([&] { return f.Settled() && one.client->Stats().lightsSpawned > 0 && two.client->Stats().lightsSpawned > 0; }, 1800));
+    ASSERT_GE(c.plan.fragileLights.size(), 2u);
+    const glm::vec3 torch = c.plan.lights[c.plan.fragileLights[0]].at;
+    const glm::vec3 v = torch / 0.125f;
+    ASSERT_TRUE(f.server.QueueCast(voxel::SphereQ{glm::ivec3(glm::round(v * 16.0f)), 6 * 16}, 1600));
+    ASSERT_TRUE(f.Until([&] { return f.server.Stats().lightsPutOut > 0; }, 120));
+    EXPECT_EQ(f.server.Stats().lightsPutOut, 1u) << "the other torch is a turn away";
+    ASSERT_TRUE(f.Until([&] { return one.client->Stats().lightsPutOut == 1 && two.client->Stats().lightsPutOut == 1; }, 120));
+    ASSERT_TRUE(f.Until([&] { return f.Settled(); }, 1800));
+    for (const auto& bot : f.bots) {
+        const net::EntityComparison e = net::CompareEntities(f.server.Entities(), bot->client->Entities());
+        EXPECT_EQ(e.missing, 0u);
+        EXPECT_EQ(e.extra, 0u);
+    }
 }

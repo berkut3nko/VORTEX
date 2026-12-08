@@ -1,0 +1,416 @@
+module;
+
+#include <glm/glm.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+module vortex.voxel;
+
+import :fortplanner;
+
+// Hollowkeep's plan: the market, the weak spots and hidden ways (section 12), the kitchen, the jail and the armory
+// (castle-interiors.md). FortPlanner::Plan (Fort.cpp) runs the steps in order.
+
+namespace vortex::voxel::fortplan {
+
+    void FortPlanner::Market() {
+        // The market (castle-interiors.md "The market"): 7 stalls on the outer ward's street, the market cross between S2
+        // and S3. The street z 11-17.5, the old gate's lane x 65.5-70.5 and the ramp stair's foot stay clear.
+        {
+            struct Stall {
+                float x0, z0;
+                bool north;      // a north stall: its counter on its south side (the street's side)
+                uint8_t awning;  // 0: torn (2 posts, no awning)
+                int goods;       // 0 bread, 1 fish, 2 casks, 3 pots, 4 cloth, 5 fruit, 6 hooks
+            };
+            const Stall stalls[] = {{56.5f, 8.5f, true, m.clothOchre, 0},   {60.0f, 8.5f, true, m.clothIndigo, 1},  {72.5f, 8.5f, true, m.clothCrimson, 2},
+                                    {58.0f, 18.5f, false, m.clothOchre, 3}, {62.0f, 18.5f, false, m.clothIndigo, 4}, {66.0f, 18.5f, false, m.clothCrimson, 5},
+                                    {70.0f, 18.5f, false, 0, 6}};
+            for (const Stall& s : stalls) {
+                const float x0 = s.x0, x1 = s.x0 + 2.5f, z0 = s.z0, z1 = s.z0 + 1.5f;
+                // Plan z of the street's side and of the back, and the counter's 0.5 m along the street.
+                const float front = s.north ? z1 : z0, back = s.north ? z0 : z1, in = s.north ? -1.0f : 1.0f;
+                const float c0 = std::min(front, front + 0.5f * in), c1 = std::max(front, front + 0.5f * in);
+                fbox(x0, c0, x1, c1, 0.875f, 1.0f, m.wood);   // the counter's top and its front board
+                const float fb0 = s.north ? z1 - 0.125f : z0, fb1 = fb0 + 0.125f;
+                fbox(x0 + 0.125f, fb0, x1 - 0.125f, fb1, 0.0f, 0.875f, m.planks);
+                // 4 posts: 2.5 m at the front, 2.25 m at the back; a torn stall keeps its 2 front posts only.
+                for (const float x : {x0, x1 - 0.125f}) {
+                    fbox(x, fb0, x + 0.125f, fb1, 0.0f, 2.5f, m.wood);
+                    if (s.awning != 0) fbox(x, std::min(back, back - 0.125f * in), x + 0.125f, std::max(back, back - 0.125f * in), 0.0f, 2.25f, m.wood);
+                }
+                if (s.awning != 0) {
+                    // The awning: stripes 0.5 m wide along x, the stall's colour and ochre (crimson on an ochre stall), in 2
+                    // steps from 2.5 at the front to 2.25 at the back.
+                    const uint8_t second = s.awning == m.clothOchre ? m.clothCrimson : m.clothOchre;
+                    const float mid = 0.5f * (z0 + z1);
+                    for (int k = 0; k < 5; ++k) {
+                        const float sx = x0 + 0.5f * float(k);
+                        const uint8_t id = k % 2 == 0 ? s.awning : second;
+                        fbox(sx, std::min(front, mid), sx + 0.5f, std::max(front, mid), 2.375f, 2.5f, id);
+                        fbox(sx, std::min(back, mid), sx + 0.5f, std::max(back, mid), 2.25f, 2.375f, id);
+                    }
+                }
+                // The goods on the counter (y 1.0) and behind it.
+                const float gz0 = std::min(front + 0.125f * in, front + 0.375f * in), gz1 = std::max(front + 0.125f * in, front + 0.375f * in);
+                const float bz0 = std::min(back - 0.75f * in, back - 0.125f * in), bz1 = std::max(back - 0.75f * in, back - 0.125f * in);
+                switch (s.goods) {
+                case 0:   // loaves and a flour sack
+                    for (int k = 0; k < 4; ++k) fbox(x0 + 0.375f + 0.5f * float(k), gz0, x0 + 0.625f + 0.5f * float(k), gz1, 1.0f, 1.125f, m.wood);
+                    fbox(x1 - 1.0f, bz0, x1 - 0.375f, bz1, 0.0f, 0.5f, m.thatch);
+                    break;
+                case 1:   // a tub of water behind the counter, fish on it
+                    fbox(x0 + 0.5f, bz0, x0 + 1.25f, bz1, 0.0f, 0.5f, m.wood);
+                    fbox(x0 + 0.625f, std::min(bz0 + 0.125f, bz1 - 0.125f), x0 + 1.125f, std::max(bz0 + 0.125f, bz1 - 0.125f), 0.125f, 0.5f, m.water);
+                    for (int k = 0; k < 3; ++k) fbox(x0 + 0.5f + 0.625f * float(k), gz0, x0 + 0.875f + 0.625f * float(k), gz0 + 0.125f, 1.0f, 1.125f, m.stone);
+                    break;
+                case 2:   // small casks on the counter and on the ground
+                    for (int k = 0; k < 3; ++k) fbox(x0 + 0.375f + 0.75f * float(k), gz0, x0 + 0.75f + 0.75f * float(k), gz1, 1.0f, 1.375f, m.wood);
+                    fbox(x0 + 0.5f, bz0, x0 + 1.25f, bz1, 0.0f, 0.75f, m.wood);
+                    break;
+                case 3:   // pots
+                    for (int k = 0; k < 4; ++k) fbox(x0 + 0.375f + 0.5f * float(k), gz0, x0 + 0.625f + 0.5f * float(k), gz1, 1.0f, 1.25f + 0.125f * float(k % 2), m.brick);
+                    break;
+                case 4:   // bolts of cloth
+                    for (int k = 0; k < 3; ++k) {
+                        const uint8_t bolt = k == 0 ? m.clothCrimson : k == 1 ? m.clothOchre : m.clothIndigo;
+                        fbox(x0 + 0.375f + 0.5f * float(k), gz0, x0 + 0.875f + 0.5f * float(k), gz1, 1.0f, 1.125f, bolt);   // side by side
+                    }
+                    break;
+                case 5:   // baskets of fruit
+                    for (int k = 0; k < 3; ++k) {
+                        const float bx = x0 + 0.375f + 0.75f * float(k);
+                        fbox(bx, gz0, bx + 0.375f, gz1, 1.0f, 1.125f, m.wood);
+                        fbox(bx, gz0, bx + 0.375f, gz1, 1.125f, 1.25f, m.leavesAutumn);
+                    }
+                    break;
+                default:   // the ironmonger's: a bar between the 2 posts with empty hooks
+                    fbox(x0, fb0, x1, fb1, 2.0f, 2.125f, m.wood);
+                    for (int k = 0; k < 5; ++k) fbox(x0 + 0.375f + 0.375f * float(k), fb0, x0 + 0.5f + 0.375f * float(k), fb1, 1.875f, 2.0f, m.iron);
+                    break;
+                }
+                plan.walkTargets.push_back(P3(0.5f * (x0 + x1), 0.0f, s.north ? z1 + 0.75f : z0 - 0.75f));   // the stall's front
+            }
+            // The market cross at (65.25, 18.75): a round step 1 m across, a granite shaft 0.375 m square to 2.5 m, its arm,
+            // and the board on its east side.
+            for (int k = 0; k < 8; ++k) {
+                const float dz = -0.4375f + 0.125f * float(k), half = std::floor(std::sqrt(0.25f - dz * dz) / vs + 0.5f) * vs;
+                fbox(65.25f - half, 18.75f + dz - 0.0625f, 65.25f + half, 18.75f + dz + 0.0625f, 0.0f, 0.25f, m.granite);
+            }
+            fbox(65.0625f, 18.5625f, 65.4375f, 18.9375f, 0.25f, 2.5f, m.granite);
+            fbox(65.0625f, 18.3125f, 65.4375f, 19.1875f, 1.875f, 2.125f, m.granite);
+            fbox(65.4375f, 18.5f, 65.5625f, 19.0f, 1.125f, 1.625f, m.wood);
+        }
+        mark(FortPart::Interiors);
+    }
+
+    void FortPlanner::WeakSpots() {
+        // 12. Weak spots and hidden ways (castle-siege.md "Weak spots on walls", "Room list"): the filled-in old gate, the
+        // repair patch, the drain, the shored bay over tuff, the latrine chute, the well, the undercroft and the cistern
+        // under the sanctum, the secret stair tunnel with its tuff plug, the postern.
+        {
+            // f: the old gate at x 68, filled with 1.75 m of brick from the outer face in a granite arch; behind it its old
+            // passage is a niche open to the outer ward.
+            // The arch and its infill come out through the batter, so the brick shows from outside.
+            fbox(66.0f, -2.25f, 70.0f, 1.25f, -1.5f, 4.5f, m.granite);
+            fbox(66.75f, -2.25f, 69.25f, 0.5f, 0.0f, 3.5f, m.brick);
+            fbox(66.75f, 0.5f, 69.25f, 1.375f, 0.0f, 3.5f, 0);
+            // r: the repair patch in the east curtain (brick in its outer face, a gap in its parapet).
+            plan.records[eastRun].patchLo = 6.0f;
+            plan.records[eastRun].patchHi = 11.5f;
+            plan.records[eastRun].trim |= FortTrim_Ivy;   // an old face: ivy over the patch's neighbours
+            for (const int k : {1, 3, 4}) plan.records[northRuns[size_t(k)]].trim |= FortTrim_Ivy;   // the north curtain, clear of the old gate
+            // g: the drain at x 104 (clear of the towers' skirts): an iron grate in a granite frame in the scarp under the curtain, a crawl down through
+            // the wall to an oak bulkhead and a room under the outer ward, a spiral up to its floor.
+            const size_t crawl = tunnel({104.0f, -2.75f}, {104.0f, 6.0f}, -1.0f, -3.75f, 0.5f, 1.0f);
+            plan.records[crawl].grateTo = 0.25f;
+            plan.records[crawl].bulkheadAt = 8.25f;
+            const size_t room = tunnel({104.0f, 6.0f}, {104.0f, 9.5f}, -3.75f, -3.75f, 2.0f, 2.5f);
+            plan.records[room].caps = 3;
+            spiral({104.0f, 7.75f}, -3.75f, 0.0f, 2.5f, {0.0f, 1.0f});   // out into the ward, away from the curtain
+            plan.culvert = true;
+            plan.culvertMouth = P(104.0f, -2.5f);
+            plan.culvertFloor = Y(-1.0f);
+            plan.culvertExit = P(104.0f, 7.75f);
+            plan.culvertExitHeight = Y(0.0f);
+            // m: the shored bay (x 39-41): a straight joint either side through the whole wall and its hoarding,
+            // a cellar under it in the tuff band (y -7 to -2) that reaches out to the scarp's face, the bay standing on 2
+            // wood props. Cutting both lets it fall (castle-siege.md R4).
+            fbox(36.0f, -8.0f, 46.0f, 1.5f, -7.0f, -2.0f, m.tuff);
+            fbox(39.0f, -2.5f, 41.0f, 1.5f, -4.0f, -0.5f, 0);
+            for (const float x : {38.875f, 41.0f}) fbox(x, -3.25f, x + 0.125f, 1.5f, -0.5f, 12.0f, 0);
+            fbox(39.0f, -2.5f, 41.0f, -2.25f, -0.5f, 0.0f, 0);
+            fbox(39.0f, 1.25f, 41.0f, 1.5f, -0.5f, 0.0f, 0);
+            for (const float x : {39.5f, 40.5f}) fbox(x - 0.1875f, -0.1875f, x + 0.1875f, 0.1875f, -4.0f, -0.5f, m.wood);
+            plan.shoredBay = P3(40.0f, -1.0f, 0.0f);   // the props' tops: a blast there floods the whole bay (12 m up)
+            // l: the latrine chute: a plank seat in the core's alley over a 1 m shaft down through the south wall's
+            // foundation, out through the rock to the cliff.
+            fbox(59.5f, 45.5f, 60.5f, 46.5f, -4.0f, 3.75f, 0);
+            fbox(59.5f, 46.5f, 60.5f, 60.0f, -4.0f, -3.0f, 0);
+            fbox(59.25f, 45.25f, 60.75f, 46.75f, 3.75f, 4.0f, m.planks);
+            plan.chuteSeat = P3(60.0f, 3.75f, 46.0f);
+            // w: the well: a ring 0.9 m high and a round shaft of 1.5 m down to -24 m, water in its last 2 m.
+            fbox(48.75f, 38.75f, 51.25f, 41.25f, 3.0f, 4.9f, m.ashlar);
+            for (const float y0 : {-24.0f}) {
+                fbox(49.25f, 39.5f, 50.75f, 40.5f, y0, 4.9f, 0);
+                fbox(49.5f, 39.25f, 50.5f, 40.75f, y0, 4.9f, 0);
+                fbox(49.25f, 39.5f, 50.75f, 40.5f, y0, y0 + 2.0f, m.water);
+                fbox(49.5f, 39.25f, 50.5f, 40.75f, y0, y0 + 2.0f, m.water);
+            }
+            // The undercroft (6 x 4 m) and the cistern (3.5 x 3 m with a pool) under the sanctum, a spiral down from the
+            // sanctum; the tunnel leaves the cistern by its south wall (the hidden door's place).
+            fbox(96.5f, 43.0f, 102.5f, 47.0f, 7.0f, 10.5f, 0);
+            fbox(102.5f, 43.0f, 106.0f, 46.5f, 7.0f, 10.0f, 0);
+            fbox(104.5f, 43.0f, 106.0f, 44.5f, 6.5f, 7.0f, 0);
+            fbox(104.5f, 43.0f, 106.0f, 44.5f, 6.5f, 6.875f, m.water);
+            // Inside the sanctum's 3 m shell (the keep's room is 5 m either side of its middle), out towards its middle.
+            spiral({98.5f, 43.5f}, 7.0f, 12.0f, 3.5f, {0.70710678f, -0.70710678f});
+            // The secret stair tunnel: 1 m wide and 2.25 m high, south out of the keep, west under the Anvil's south rim,
+            // south through the mound to the foot of its face, where a tuff plug closes it.
+            const float foot = std::clamp(natural(P(92.0f, 60.0f)) - H0, -16.0f, -2.0f);
+            const float mouthZ = 53.0f + (0.0f - foot) / kFortRockFace + 0.5f;
+            // 3 sloping legs, then 1.75 m level to the mouth (the plug stands on a level floor).
+            const std::array<glm::vec2, 4> legs = {glm::vec2(105.0f, 46.5f), glm::vec2(105.0f, 50.5f), glm::vec2(92.0f, 50.5f), glm::vec2(92.0f, mouthZ - 1.75f)};
+            float total = 0.0f;
+            for (int k = 0; k < 3; ++k) total += Length(legs[size_t(k + 1)] - legs[size_t(k)]);
+            float run = 0.0f;
+            for (int k = 0; k < 3; ++k) {
+                const float len = Length(legs[size_t(k + 1)] - legs[size_t(k)]);
+                const float f0 = 7.0f + (foot - 7.0f) * run / total, f1 = 7.0f + (foot - 7.0f) * (run + len) / total;
+                tunnel(legs[size_t(k)], legs[size_t(k + 1)], f0, f1, 0.5f, 2.25f);
+                run += len;
+                if (k > 0) fbox(legs[size_t(k)].x - 0.5f, legs[size_t(k)].y - 0.5f, legs[size_t(k)].x + 0.5f, legs[size_t(k)].y + 0.5f, f0, f0 + 2.0f, 0);   // the turn
+                // A torch on each turn's outer face: the first turn's south face, the second's north face.
+                if (k == 1) tunnelTorches.push_back({legs[1].x, legs[1].y + 0.5f, f0, {0.0f, -1.0f}});
+                if (k == 2) tunnelTorches.push_back({legs[2].x, legs[2].y - 0.5f, f0, {0.0f, 1.0f}});
+            }
+            tunnel(legs[3], {92.0f, mouthZ}, foot, foot, 0.5f, 2.25f);
+            fbox(91.5f, mouthZ - 1.5f, 92.5f, mouthZ, foot, foot + 2.25f, m.tuff);
+            // The cleft (castle-siege.md "Attacker routes (unopposed times for 1 player, (e); the simulation measures them)"): a ledge before the plug, then steps of 0.25 m cut up
+            // and out to the land.
+            fbox(91.25f, mouthZ, 92.75f, mouthZ + 1.0f, foot - 1.0f, foot, m.basalt);
+            fbox(91.25f, mouthZ, 92.75f, mouthZ + 1.0f, foot, std::max(foot + 2.5f, ground(P(92.0f, mouthZ + 0.5f)) - H0 + 0.5f), 0);
+            float cleftZ = mouthZ + 1.0f, cleftY = foot;
+            for (int k = 0; k < 96 && cleftY < ground(P(92.0f, cleftZ + 0.125f)) - H0; ++k, cleftZ += 0.25f) {
+                cleftY += 0.25f;
+                fbox(91.25f, cleftZ, 92.75f, cleftZ + 0.25f, cleftY - 1.0f, cleftY, m.basalt);
+                fbox(91.25f, cleftZ, 92.75f, cleftZ + 0.25f, cleftY, std::max(cleftY + 2.5f, ground(P(92.0f, cleftZ + 0.125f)) - H0 + 0.5f), 0);
+            }
+            plan.tunnelMouth = P3(92.0f, foot, mouthZ);
+            plan.cleftTop = P3(92.0f, cleftY, cleftZ + 0.5f);
+            plan.walkTargets.push_back(P3(98.5f, 7.0f + (foot - 7.0f) * 10.5f / total, 50.5f));
+            plan.walkTargets.push_back(P3(99.0f, 7.0f, 44.0f));
+            plan.walkTargets.push_back(P3(104.0f, -3.75f, 8.75f));
+            // P: the postern, a door 1 x 2 m through the east curtain under T6 onto the scarp's top.
+            fbox(110.75f, 23.5f, 113.25f, 24.5f, 0.0f, 2.25f, 0);
+        }
+        mark(FortPart::WeakSpots);
+    }
+
+    void FortPlanner::Kitchen() {
+        // The kitchen (castle-interiors.md "The kitchen"): a room cut into the rock under the hall, lined with warm ashlar,
+        // its ceiling the hall's floor slab (3.0-4.0). The service spiral comes down from the hall in its south-west corner
+        // behind an ashlar partition; the partition's door has its bar on the spiral's side. The well passage runs west to
+        // a grated window into the well's shaft; the slop drain runs south and west to the latrine chute.
+        {
+            fbox(58.5f, 36.5f, 69.5f, 43.5f, 0.25f, 3.0f, m.ashlarWarm);
+            fbox(58.75f, 36.75f, 69.25f, 43.25f, 0.5f, 3.0f, 0);
+            for (const float x : {62.875f, 66.375f}) fbox(x - 0.375f, 39.625f, x + 0.375f, 40.375f, 0.5f, 3.0f, m.ashlar);   // the pillars
+            // The spiral's partition and its door (1 m wide, 2 m high).
+            fbox(61.75f, 40.5f, 62.0f, 43.25f, 0.5f, 3.0f, m.ashlar);
+            fbox(58.75f, 40.5f, 61.75f, 40.75f, 0.5f, 3.0f, m.ashlar);
+            fbox(61.75f, 41.25f, 62.0f, 42.25f, 0.5f, 2.5f, 0);
+            {
+                FortOpening door;
+                door.at = P(61.875f, 41.75f);
+                door.across = Dir(0.0f, 1.0f);
+                door.half = 0.5f;
+                door.depth = 0.125f;
+                door.sill = Y(0.5f);
+                door.head = Y(2.5f);
+                door.record = int(plan.records.size()) - 1;
+                plan.openings.push_back(door);
+            }
+            spiral({60.0f, 42.25f}, 0.5f, 4.0f, 2.5f, {1.0f, 0.0f});   // its top step faces the hall's floor, east
+            // The hearth under the hall's fireplace: a recess in the south wall with a soot back, a dark hearth stone,
+            // embers, an iron spit on 2 fire dogs and an iron cauldron with a lip.
+            fbox(64.0f, 43.25f, 67.0f, 44.0f, 0.25f, 3.0f, m.soot);
+            fbox(64.25f, 43.25f, 66.75f, 43.75f, 0.5f, 1.75f, 0);
+            fbox(64.25f, 42.75f, 66.75f, 43.75f, 0.375f, 0.5f, m.ashlarDark);
+            fbox(64.625f, 43.25f, 65.125f, 43.625f, 0.5f, 0.625f, m.torch);
+            for (const float x : {64.25f, 65.375f}) fbox(x, 43.375f, x + 0.125f, 43.5f, 0.5f, 1.0f, m.iron);
+            fbox(64.25f, 43.375f, 65.5f, 43.5f, 1.0f, 1.125f, m.iron);
+            fbox(65.75f, 42.625f, 66.5f, 43.375f, 0.5f, 1.25f, m.iron);
+            fbox(65.625f, 42.5f, 66.625f, 43.5f, 1.125f, 1.25f, m.iron);
+            fbox(65.875f, 42.75f, 66.375f, 43.25f, 0.625f, 1.25f, 0);
+            // The oven: a brick dome of 1.5 x 1.5 x 1.25 m, its mouth to the north.
+            fbox(67.5f, 41.5f, 69.0f, 43.0f, 0.5f, 1.25f, m.brick);
+            fbox(67.625f, 41.625f, 68.875f, 42.875f, 1.25f, 1.5f, m.brick);
+            fbox(67.875f, 41.875f, 68.625f, 42.625f, 1.5f, 1.75f, m.brick);
+            fbox(67.75f, 41.75f, 68.75f, 42.75f, 0.625f, 1.25f, 0);
+            fbox(68.0f, 41.5f, 68.5f, 41.75f, 0.625f, 1.125f, 0);
+            // The larder behind a plank partition with a 1 m gap: shelves on its north and east walls, 3 casks, sacks, hams
+            // and cheeses on the shelves.
+            fbox(66.75f, 36.75f, 66.875f, 39.875f, 0.5f, 3.0f, m.planks);
+            fbox(66.75f, 39.75f, 67.5f, 39.875f, 0.5f, 3.0f, m.planks);
+            fbox(68.5f, 39.75f, 69.25f, 39.875f, 0.5f, 3.0f, m.planks);
+            for (const float y : {1.25f, 2.0f}) {
+                fbox(66.875f, 36.75f, 69.25f, 37.125f, y - 0.125f, y, m.planks);
+                fbox(68.875f, 37.125f, 69.25f, 39.75f, y - 0.125f, y, m.planks);
+            }
+            for (int k = 0; k < 3; ++k) fbox(66.875f, 37.375f + 0.75f * float(k), 67.5f, 37.875f + 0.75f * float(k), 0.5f, 1.25f, m.wood);   // the casks
+            fbox(68.25f, 37.25f, 68.75f, 37.75f, 0.5f, 1.0f, m.thatch);   // sacks
+            fbox(68.375f, 38.25f, 68.875f, 38.75f, 0.5f, 1.0f, m.thatch);
+            for (int k = 0; k < 4; ++k) {
+                const float x = 67.25f + 0.5f * float(k);
+                fbox(x, 36.875f, x + 0.125f, 37.0f, 1.25f, 1.375f, k % 2 == 0 ? m.wood : m.sand);   // hams and cheeses
+                fbox(69.0f, 37.5f + 0.5f * float(k), 69.125f, 37.625f + 0.5f * float(k), 2.0f, 2.125f, k % 2 == 0 ? m.sand : m.wood);
+            }
+            // The work table at 0.9 on 4 legs, a chopping block, shelves on the north wall.
+            fbox(62.0f, 38.25f, 64.5f, 39.0f, 0.775f, 0.9f, m.planks);
+            for (const float x : {62.0f, 64.375f})
+                for (const float z : {38.25f, 38.875f}) fbox(x, z, x + 0.125f, z + 0.125f, 0.5f, 0.775f, m.wood);
+            fbox(64.875f, 38.375f, 65.375f, 38.875f, 0.5f, 1.25f, m.wood);
+            for (const float y : {1.5f, 2.25f}) fbox(59.0f, 36.75f, 62.0f, 37.125f, y - 0.125f, y, m.planks);
+            // The well passage: 1 m wide, 2 m of head room, lined with ashlar, west to an end wall whose window (sill 0.75 m
+            // over the floor) opens into the well's shaft behind 2 iron bars that leave 3 gaps of 0.25 m; a windlass over
+            // the window.
+            fbox(50.75f, 39.25f, 58.75f, 40.75f, 0.25f, 2.75f, m.ashlar);
+            fbox(51.0f, 39.5f, 58.75f, 40.5f, 0.5f, 2.5f, 0);
+            fbox(50.75f, 39.5f, 51.0f, 40.5f, 1.25f, 2.25f, 0);
+            for (const float z : {39.75f, 40.125f}) fbox(50.75f, z, 50.875f, z + 0.125f, 1.25f, 2.25f, m.iron);
+            for (const float z : {39.5f, 40.375f}) fbox(51.0f, z, 51.125f, z + 0.125f, 0.5f, 2.375f, m.wood);
+            fbox(51.0f, 39.5f, 51.125f, 40.5f, 2.25f, 2.375f, m.wood);
+            // The slop drain (weak spot R6b): a 0.25 m duct from the kitchen's floor south through the wall, then west to
+            // the latrine chute's shaft.
+            fbox(63.25f, 43.25f, 63.5f, 45.75f, 0.5f, 0.75f, 0);
+            fbox(60.5f, 45.5f, 63.5f, 45.75f, 0.5f, 0.75f, 0);
+            plan.walkTargets.push_back(P3(63.0f, 0.5f, 40.5f));   // the kitchen
+            plan.walkTargets.push_back(P3(68.0f, 0.5f, 38.0f));   // the larder
+            plan.walkTargets.push_back(P3(51.5f, 0.5f, 40.0f));   // the window in the well passage
+        }
+        mark(FortPart::Interiors);
+    }
+
+    void FortPlanner::Jail() {
+        // Letters carved 1 voxel deep into a face (castle-interiors.md "Data"): a line from `start` (plan x, z, on the face)
+        // reading along `dir` (plan), its top at `top`; the face's layer lies on the right of `dir`, (dir.y, -dir.x).
+        const auto carveLine = [&](const char* text, glm::vec2 start, glm::vec2 dir, float top, uint8_t id) {
+            const int columns = int(std::string_view(text).size()) * kFortGlyphAdvance - 1;
+            const glm::vec2 right(dir.y, -dir.x);
+            FortRecord r;
+            r.shape = FortShape::Carve;
+            r.id = id;
+            r.a = glm::round(P(start.x, start.y) / vs) * vs;
+            r.b = Dir(dir.x, dir.y);
+            r.hi = std::round(Y(top) / vs) * vs;
+            r.text = uint8_t(plan.texts.size());
+            plan.texts.emplace_back(text);
+            const glm::vec2 c0 = start - dir * vs - right * vs, c1 = start + dir * (float(columns + 1) * vs) + right * (2.0f * vs);
+            const glm::vec2 lo = glm::min(P(c0.x, c0.y), P(c1.x, c1.y)), hi = glm::max(P(c0.x, c0.y), P(c1.x, c1.y));
+            r.min = glm::ivec3(C(lo.x), C(r.hi) - kFortGlyphHeight - 1, C(lo.y));
+            r.max = glm::ivec3(C(hi.x), C(r.hi) + 1, C(hi.y));
+            plan.records.push_back(r);
+        };
+        // The jail (castle-interiors.md "The jail"): a cell block cut into the Anvil's basalt under the keep, from the
+        // undercroft by a passage. 4 cells north of a row of iron bars (cell 2's gate stands open), the guard room and the
+        // corridor south of them; Wick's cell holds his pallet, his bucket, his tally marks, his name and his dig niche.
+        {
+            fbox(97.5f, 35.5f, 101.0f, 39.0f, 7.0f, 9.5f, 0);    // the lord's cell (Wick's)
+            fbox(101.25f, 35.5f, 103.0f, 39.0f, 7.0f, 9.5f, 0);  // cell 2
+            fbox(103.25f, 35.5f, 104.75f, 39.0f, 7.0f, 9.5f, 0); // cell 3
+            fbox(105.0f, 35.5f, 106.5f, 39.0f, 7.0f, 9.5f, 0);   // cell 4
+            fbox(97.5f, 39.0f, 106.5f, 39.25f, 7.0f, 9.5f, 0);   // the bars' row
+            fbox(97.5f, 39.25f, 101.0f, 41.75f, 7.0f, 9.5f, 0);  // the guard room
+            fbox(101.0f, 39.25f, 106.5f, 41.0f, 7.0f, 9.5f, 0);  // the corridor
+            fbox(100.0f, 41.75f, 101.0f, 43.0f, 7.0f, 9.25f, 0); // the passage from the undercroft
+            // The bars: an iron row along z 39.0-39.125 with a slot of 1 voxel every 0.25 m under its top rail, so 1 voxel
+            // bars stand 0.25 m apart; cell 2's gate stands open (0.75 m).
+            fbox(97.5f, 39.0f, 106.5f, 39.125f, 7.0f, 9.5f, m.iron);
+            for (int k = 0; k < 36; ++k) {
+                const float x = 97.625f + 0.25f * float(k);
+                fbox(x, 39.0f, x + 0.125f, 39.125f, 7.0f, 9.375f, 0);
+            }
+            fbox(101.75f, 39.0f, 102.5f, 39.125f, 7.0f, 9.5f, 0);
+            // Wick's cell: a straw pallet, a bucket, a dig niche 1 m deep in the north wall at x 99.
+            fbox(97.75f, 35.75f, 98.75f, 37.25f, 7.0f, 7.25f, m.thatch);
+            fbox(100.3125f, 35.8125f, 100.6875f, 36.1875f, 7.0f, 7.375f, m.wood);
+            fbox(100.4375f, 35.9375f, 100.5625f, 36.0625f, 7.125f, 7.375f, 0);
+            fbox(98.5f, 34.5f, 99.5f, 35.5f, 7.0f, 8.5f, 0);
+            // His tally marks in groups of 5 (cut 1 voxel deep): 4 rows on the east wall, beside the niche on the north wall,
+            // and a row over his name on the west wall; "WICK" carved at 8.5.
+            for (int row = 0; row < 4; ++row) {
+                const float top = 9.25f - 0.5f * float(row);
+                carveLine("||!||!", {101.0f, 35.75f}, {0.0f, 1.0f}, top, 0);
+                carveLine("||", {97.625f, 35.5f}, {1.0f, 0.0f}, top, 0);
+                carveLine("||!", {99.625f, 35.5f}, {1.0f, 0.0f}, top, 0);
+            }
+            carveLine("||!||!", {97.5f, 38.75f}, {0.0f, -1.0f}, 9.25f, 0);
+            carveLine("WICK", {97.5f, 38.375f}, {0.0f, -1.0f}, 8.5f, 0);
+            // Cells 3 and 4: chains on their north walls.
+            for (const float x : {103.75f, 104.125f, 105.5f, 105.875f}) fbox(x, 35.5f, x + 0.125f, 35.625f, 7.75f, 9.0f, m.iron);
+            // The guard room: a table and 2 stools, a key board with empty iron pegs on the west wall, a weapon rack with
+            // 2 spears on the south wall.
+            fbox(98.0f, 39.75f, 99.25f, 40.5f, 7.625f, 7.75f, m.planks);
+            for (const float x : {98.0f, 99.125f})
+                for (const float z : {39.75f, 40.375f}) fbox(x, z, x + 0.125f, z + 0.125f, 7.0f, 7.625f, m.wood);
+            fbox(99.1875f, 40.8125f, 99.5625f, 41.1875f, 7.0f, 7.5f, m.wood);
+            fbox(99.4375f, 39.9375f, 99.8125f, 40.3125f, 7.0f, 7.5f, m.wood);
+            fbox(97.5f, 39.75f, 97.625f, 40.75f, 7.875f, 8.625f, m.wood);
+            for (const float z : {39.875f, 40.25f, 40.625f}) fbox(97.625f, z, 97.75f, z + 0.125f, 8.25f, 8.375f, m.iron);
+            for (const float y : {7.5f, 8.5f}) fbox(97.75f, 41.625f, 99.0f, 41.75f, y, y + 0.125f, m.wood);
+            for (const float x : {97.75f, 98.875f}) fbox(x, 41.5f, x + 0.125f, 41.75f, 7.0f, 8.75f, m.wood);
+            for (const float x : {98.125f, 98.5f}) {
+                fbox(x, 41.5f, x + 0.125f, 41.625f, 7.0f, 8.875f, m.wood);
+                fbox(x, 41.5f, x + 0.125f, 41.625f, 8.875f, 9.125f, m.iron);
+            }
+            plan.walkTargets.push_back(P3(99.0f, 7.0f, 40.5f));      // the guard room
+            plan.walkTargets.push_back(P3(106.0f, 7.0f, 40.0f));     // the corridor's end
+            plan.walkTargets.push_back(P3(102.125f, 7.0f, 37.0f));   // cell 2, through its open gate
+        }
+        mark(FortPart::Interiors);
+    }
+
+    void FortPlanner::Armory() {
+        // The armory (castle-interiors.md "The armory"): the east lean-to keeps its kit (walls, roof, posts) with a hearth
+        // and one storey. Its forge corner in the west end has embers on the hearth, an anvil, a quench tub and a
+        // grindstone; spear racks on the back wall, 2 armour stands and 6 shields on the east wall.
+        {
+            fbox(83.5f, 2.375f, 84.0f, 2.75f, 0.75f, 0.875f, m.torch);   // the embers in front of the hood
+            fbox(85.375f, 2.375f, 85.625f, 2.625f, 0.0f, 0.5f, m.wood);  // the anvil on its block
+            fbox(85.25f, 2.375f, 85.75f, 2.625f, 0.5f, 0.75f, m.iron);
+            fbox(84.75f, 3.25f, 85.5f, 4.0f, 0.0f, 0.625f, m.wood);      // the quench tub
+            fbox(84.875f, 3.375f, 85.375f, 3.875f, 0.125f, 0.5f, m.water);
+            for (const float x : {83.0f, 83.875f}) fbox(x, 4.5f, x + 0.125f, 4.625f, 0.0f, 0.75f, m.wood);   // the grindstone's frame
+            fbox(83.125f, 4.5f, 83.875f, 4.625f, 0.125f, 0.875f, m.stone);
+            // The spear racks: 2 oak rails at 0.5 and 1.75, 3 spears, the rest empty iron pegs.
+            for (const float y : {0.5f, 1.75f}) fbox(87.5f, 1.5f, 93.5f, 1.625f, y, y + 0.125f, m.wood);
+            for (const float x : {87.5f, 93.375f}) fbox(x, 1.5f, x + 0.125f, 1.625f, 0.0f, 2.0f, m.wood);
+            for (const float x : {88.0f, 88.5f, 89.0f}) {
+                fbox(x, 1.625f, x + 0.125f, 1.75f, 0.0f, 2.5f, m.wood);
+                fbox(x, 1.625f, x + 0.125f, 1.75f, 2.5f, 2.75f, m.iron);
+            }
+            for (int k = 0; k < 7; ++k) fbox(90.0f + 0.5f * float(k), 1.625f, 90.125f + 0.5f * float(k), 1.75f, 1.75f, 1.875f, m.iron);
+            // 2 armour stands: an iron torso 0.5 x 0.75 m on an oak post.
+            for (const float x : {91.0f, 93.0f}) {
+                fbox(x - 0.125f, 3.875f, x + 0.125f, 4.125f, 0.0f, 1.0f, m.wood);
+                fbox(x - 0.25f, 3.875f, x + 0.25f, 4.125f, 1.0f, 1.75f, m.iron);
+            }
+            // 6 round shields of 0.5 m on the east wall's inner face, in 2 rows of 3.
+            for (const float y : {1.25f, 2.25f})
+                for (const float z : {2.0f, 3.0f, 4.0f}) {
+                    fbox(94.875f, z + 0.125f, 95.0f, z + 0.375f, y, y + 0.5f, m.oakIron);
+                    fbox(94.875f, z, 95.0f, z + 0.5f, y + 0.125f, y + 0.375f, m.oakIron);
+                }
+            plan.walkTargets.push_back(P3(89.0f, 0.0f, 4.0f));   // the armory
+        }
+        mark(FortPart::Interiors);
+    }
+}

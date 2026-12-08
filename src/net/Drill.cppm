@@ -93,6 +93,8 @@ export namespace vortex::net {
         /// (the door, then the lever, by turns) and presses Use at it, or walks to the nearest crate, picks it up,
         /// carries it 5 m towards the middle of the region and drops it (every third time it throws it). 0 = none.
         uint32_t useEveryTicks = 0;
+        /// After a use at a door the bot waits for it to open and walks through it (`--bot-through`; the village gates).
+        bool throughDoors = false;
         uint32_t holdEveryTicks = 0;
         float castPitch = -0.45f;    ///< radians: where it looks while casting (down, ahead)
         float edgeMargin = 2.0f;     ///< metres inside the play bounds it turns back towards the middle
@@ -163,6 +165,8 @@ export namespace vortex::net {
         bool TurnCastsDone() const { return m_TurnCastsLeft == 0 && m_Waypoint > 0; }
         uint32_t WaypointsReached() const { return m_Reached; }
         uint32_t WaypointsGivenUp() const { return m_GivenUp; }
+        /// @brief The waypoints of one lap (walk-across 3, walk-out 2).
+        size_t WaypointCount() const { return m_Settings.waypoints.size(); }
         /// @brief Where the feet were (x / z) when a waypoint was given up: the first kMaxGiveUps.
         const std::vector<glm::vec2>& GiveUps() const { return m_GiveUps; }
         static constexpr size_t kMaxGiveUps = 16;

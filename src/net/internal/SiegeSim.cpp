@@ -28,6 +28,9 @@ namespace vortex::net {
         /// What a breach takes out: voxels under this hardness (the blast below 6, Meltdown Beam's bore up to oak and iron);
         /// granite and basalt round a breach stay.
         constexpr float kBreakable = 8.0f;
+        /// Mana (1/60 units) a Meltdown Beam costs, the margin over a price, and the ticks between spell presses: the mana
+        /// the client sees is a snapshot some ticks old (a press on it was refused "no mana", which fails the bot's checks).
+        constexpr uint32_t kBeamMana = 25 * 60, kManaMargin = 5 * 60, kSpellWaitTicks = 60;
 
         void Look(const glm::vec3& feet, const glm::vec3& target, sim::PlayerInput& in) {
             const glm::dvec3 d = glm::dvec3(target) - (glm::dvec3(feet) + glm::dvec3(0.0, kEye, 0.0));
@@ -165,8 +168,8 @@ namespace vortex::net {
 
     SiegePilot::SiegePilot(uint32_t id, SiegeRoute route) : m_Id(id), m_Route(std::move(route)) {}
 
-    SiegePilot::SiegePilot(uint32_t id, std::string defenceName, const glm::vec3& at)
-        : m_Id(id), m_Defend(true), m_DefenceName(std::move(defenceName)), m_DefendAt(at) {}
+    SiegePilot::SiegePilot(uint32_t id, std::string defenceName, const glm::vec3& at, bool leave)
+        : m_Id(id), m_Defend(true), m_Leave(leave), m_DefenceName(std::move(defenceName)), m_DefendAt(at) {}
 
     std::string SiegePilot::StepName() const {
         if (m_Defend) return m_DefenceName;
@@ -177,7 +180,7 @@ namespace vortex::net {
     void SiegePilot::Checkpoint(const Client& client, const std::string& what) {
         const glm::vec3 feet = client.Player().position;
         Log::Info("SiegeSim: bot {} route {}: {} at {:.1f} s (mana {}, blasts {}, beams {}, stairs {}, deaths {}) feet ({:.1f}, {:.1f}, {:.1f})", m_Id,
-                  m_Route.name, what, static_cast<double>(m_Tick) / 60.0, client.Magic().mana / 60, m_Counters.blasts, m_Counters.beams,
+                  m_Route.name, what, static_cast<double>(m_Tick - m_StartTick) / 60.0, client.Magic().mana / 60, m_Counters.blasts, m_Counters.beams,
                   m_Counters.stairs, m_Counters.deaths, feet.x, feet.y, feet.z);
     }
 
@@ -371,7 +374,7 @@ namespace vortex::net {
                 in.buttons |= sim::PlayerButton_Cast;
                 ++m_Counters.blasts;
             }
-        } else if (fresh && client.Magic().spellGap == 0 && client.Magic().mana >= 25 * 60 && m_Tick - m_CastTick > 30) {
+        } else if (fresh && client.Magic().spellGap == 0 && client.Magic().mana >= kBeamMana + kManaMargin && m_Tick - m_CastTick > kSpellWaitTicks) {
             in.buttons |= sim::PlayerButton_Spell;
             in.spell = sim::kMeltdownBeam;
             m_CastTick = m_Tick;
@@ -447,7 +450,10 @@ namespace vortex::net {
         }
         Look(feet, e, in);
         const bool fresh = (m_LastButtons & sim::PlayerButton_Spell) == 0;
-        if (fresh && client.Magic().spellGap == 0 && client.Magic().mana >= 40 * 60) {
+        // The stairs' price is the drawn shape's (its length); the mana seen is a snapshot some ticks old, so a margin and a
+        // wait after the last press keep the server from refusing the cast for its mana.
+        const uint32_t cost = sim::SpellManaCost(sim::BuildSpellTable(w.VoxelSize()), sim::kRisingSpire, g);
+        if (fresh && client.Magic().spellGap == 0 && client.Magic().mana >= cost + kManaMargin && m_Tick - m_CastTick > kSpellWaitTicks) {
             gesture = g;
             in.buttons |= sim::PlayerButton_Spell;
             in.spell = sim::kRisingSpire;
@@ -498,12 +504,22 @@ namespace vortex::net {
             m_LastButtons = 0;
             return in;
         }
+        // In Hollowkeep's event (castle-siege.md "The event") a route begins with Live: an attacker waits at its point
+        // through Open and Muster (its casts in the castle box are held), so the defenders' claim is never contested.
+        const RoundUpdate& round = client.RoundOf();
+        const bool event = round.castle.Active();
+        const bool live = round.phase == sim::RoundPhase::Live || round.phase == sim::RoundPhase::Ended;
         if (m_Defend) {
             if (m_Tick == 1) Log::Info("SiegeSim: defender {} at {} from {:.1f} s", m_Id, m_DefenceName, 0.0);
-            in = Defend(client, simulation);
+            // In Open it stands in the hall for the claim (the siege sim puts it there); a leaver stands still from Live on
+            // (the siege sim moves it out of the dome).
+            const bool claiming = event && round.phase == sim::RoundPhase::Warmup;
+            if (!claiming && !(m_Leave && event && live)) in = Defend(client, simulation);
+        } else if (event && !live) {
+            m_StartTick = m_StepTick = m_ProgressTick = m_Tick;
         } else if (m_ReachedTick == 0) {
             if (Inside(m_Route.sanctum, client.Player().position, 0.25f)) {
-                m_ReachedTick = m_Tick;
+                m_ReachedTick = std::max(1u, m_Tick - m_StartTick);
                 Checkpoint(client, "sanctum");
             } else if (m_Step < m_Route.steps.size()) {
                 const SiegeStep& step = m_Route.steps[m_Step];

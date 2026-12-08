@@ -230,6 +230,14 @@ namespace vortex::voxel {
         region.dirty = true;
     }
 
+    bool RegionStore::Erase(const glm::ivec3& chunk) {
+        std::scoped_lock lock(m_Impl->mutex);
+        Impl::Region& region = m_Impl->Acquire(chunk >> kRegionShift);
+        const bool erased = region.chunks.erase(Impl::LocalIndex(chunk)) > 0;
+        region.dirty = region.dirty || erased;
+        return erased;
+    }
+
     size_t RegionStore::Flush() {
         std::scoped_lock lock(m_Impl->mutex);
         if (m_Impl->directory.empty()) return 0;

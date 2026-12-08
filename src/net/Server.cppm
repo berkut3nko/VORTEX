@@ -128,6 +128,10 @@ export namespace vortex::net {
         /// [world-2b2] With zone_window: over this many bytes in the edit store, casts and spells are refused (Outside;
         /// open-world.md "The edit store").
         uint64_t editStoreCapBytes = 512ull << 20;
+        /// [castle-8] With `castle_event`: the reset in place runs this long after the event's Ended phase (castle-siege.md
+        /// "Time limits and the reset": 60 s), and the event's Live phase lasts `castleRoundTicks` (0: the 600 s of the design).
+        uint32_t castleResetTicks = 3600;
+        uint32_t castleRoundTicks = 0;
         uint32_t maxZones = 32;
         uint32_t maxZonesPerPlayer = 4;
     };
@@ -195,6 +199,13 @@ export namespace vortex::net {
             }
             return maxTickSeconds;
         }
+        /// The phases of a Tick in their order (design/cleanup.md P0; logged only): wall clock summed over every
+        /// timed tick, summed over the ticks that took longer than 1/60 s, and the largest single reading.
+        static constexpr size_t kTickPhases = 12;
+        static constexpr std::array<const char*, kTickPhases> kTickPhaseNames = {
+            "receive", "zones", "streaming", "players", "casts", "fight", "holds", "physics", "bodies", "flush", "snapshots", "hashes"};
+        std::array<double, kTickPhases> phaseSeconds{}, phaseSlowSeconds{}, phaseMaxSeconds{};
+        uint32_t slowTicksLogged = 0;     ///< `Ticks: slow tick ...` lines written (at most 20 a run).
         uint32_t templateOps = 0;         ///< Operations 1..k of the template.
         uint32_t castsQueued = 0, castsRun = 0, castsRejected = 0, castsOverdue = 0;
         /// Ticks a cast waited in the queue: [0..6] and 7 or more.
@@ -328,6 +339,11 @@ export namespace vortex::net {
         uint32_t partyJoins = 0;          ///< accepted invites
         uint32_t partyDamageBlocked = 0;  ///< damage events dropped between members of one party
         uint32_t rostersSent = 0;         ///< Roster broadcasts (at most one per tick: StepFight sends a changed roster)
+        /// [castle-7] Siege compass marks made, by sim::SiegeMarkKind (a refresh of a live mark is not a new one).
+        std::array<uint32_t, 8> siegeMarks{};
+        uint32_t lightsPutOut = 0;        ///< [castle-5] fragile lights an operation put out
+        uint32_t bellRings = 0;           ///< [castle-5] the bell rung by a defender
+        uint32_t cauldronPours = 0;       ///< [castle-5] cauldrons tipped full (each a Pitchfall of no player)
         // [mag-2] Spells (docs/design/magic.md; the `Magic: server:` and `Zones:` lines).
         uint32_t spellCasts = 0;          ///< spells run (CastSpell passed)
         uint32_t spellsRefused = 0;       ///< Spell edges refused at capture or at the run (every CastRejection)
@@ -473,6 +489,7 @@ export namespace vortex::net {
         std::vector<EntityInfo> Entities(uint8_t slot) const;
         /// @brief [world-2b] The sim zones now, the id of the one that holds the player of `slot` (0: no such player), and
         /// that zone's simulation (the spawn's without such a player).
+        /// [castle-8] ZoneCount does not count the castle event zone (EventZoneId).
         size_t ZoneCount() const;
         uint32_t ZoneMoves() const;       ///< [world-2b] players moved between sim zones so far
         /// @brief [world-2b] Every chunk of the modified map compared over the sim zones that hold it and the edit store:
@@ -529,6 +546,19 @@ export namespace vortex::net {
         voxel::WorldHashResult HashOver(const SyncBox& box) const;
         /// [world-2a] The `World:` line of a moving server window (open-world.md "The world mode"); empty otherwise.
         std::string WorldLine() const;
+        /// @brief [castle-8] With `castle_event`: the event zone (0: not loaded), the resets in place so far and the
+        /// `Castle: world ...` line (empty without the event).
+        uint32_t EventZoneId() const;
+        uint32_t CastleResets() const;
+        /// @brief [castle-8] Admin and tests: the reset in place now (castle-siege.md "Time limits and the reset"). False
+        /// without a built event zone.
+        bool ResetCastleNow();
+        /// @brief [castle-8] Tests: start the reset in place at this tick as the end of a round does; the server's ticks
+        /// continue it (castle-siege.md "Time limits and the reset"). False without a built event zone or while one runs.
+        bool StartCastleReset();
+        /// @brief [castle-8] The reset in place runs (between its moves and the castle's opening).
+        bool CastleResetRunning() const;
+        std::string CastleWorldLine() const;
         /// @brief WorldHash over a box of chunks (a window-sized client's sync box).
         voxel::WorldHashResult Hash(const SyncBox& box) const;
         /// @brief Chunks the modified map holds (every chunk an event changed, never cleared).

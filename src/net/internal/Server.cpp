@@ -43,23 +43,23 @@ namespace vortex::net {
 
     Server::Impl::~Impl() {
         // The scene is cleared when the simulation goes: no despawn may reach a zone already gone.
-        for (const std::unique_ptr<Zone>& z : zones)
+        for (const std::unique_ptr<Zone>& z : zoneSet.zones)
             if (z->simulation) z->simulation->Scene().Registry().on_destroy<scene::NetId>().disconnect<&Zone::OnNetIdDestroyed>(*z);
     }
 
     Zone* Server::Impl::MakeZone(int32_t size) {
-        sim::SimulationConfig config = zoneConfig;
+        sim::SimulationConfig config = zoneSet.zoneConfig;
         if (size > 0) config.world.windowSize = glm::ivec3(size, config.world.windowSize.y, size);
         auto z = std::make_unique<Zone>();
-        z->id = nextZoneId++;
+        z->id = zoneSet.nextZoneId++;
         z->size = size;
         z->simulation = std::make_unique<sim::Simulation>(config);
-        if (!z->simulation->Initialize(generator)) return nullptr;
+        if (!z->simulation->Initialize(zoneSet.generator)) return nullptr;
         sim::SetPlayAreaWalls(z->simulation->Physics(), playArea, settings.player);   // StepPlayer's walls (WP1)
         // Every destruction of a replicated entity becomes an EntityDespawn (stage 6).
         z->simulation->Scene().Registry().on_destroy<scene::NetId>().connect<&Zone::OnNetIdDestroyed>(*z);
-        zones.push_back(std::move(z));
-        return zones.back().get();
+        zoneSet.zones.push_back(std::move(z));
+        return zoneSet.zones.back().get();
     }
 
     void Server::Impl::RefreshHashes(size_t budget) {
@@ -125,7 +125,7 @@ namespace vortex::net {
         glm::dvec3 focus = sim::RegionWindowFocus(region);
         bool any = false;
         glm::dvec2 lo(0.0), hi(0.0);
-        for (const auto& [id, p] : peers) {
+        for (const auto& [id, p] : peerTable.peers) {
             if (!p.joined || !p.player) continue;
             const glm::dvec2 at(p.player->state.position.x, p.player->state.position.z);
             lo = any ? glm::min(lo, at) : at;
@@ -147,22 +147,20 @@ namespace vortex::net {
         return std::format("World: zones 1, window ({}, {})..({}, {}) chunks, tick {}, chunks {} dense / {} packed, store {} / {} slots, "
                            "edited {}, kept {} in the edit store, {} recenters, {} pending, {} ticks leashed",
                            box.min.x, box.min.z, box.Max().x, box.Max().z, zone->simulation->Tick(), ws.denseChunks, ws.packedChunks,
-                           zone->simulation->Chunks().UsedCount(), zone->simulation->Chunks().Capacity(), modified.size(), ws.keptChunks, ws.recenters,
-                           ws.pendingChunks, leashedTicks);
+                           zone->simulation->Chunks().UsedCount(), zone->simulation->Chunks().Capacity(), eventLog.modified.size(), ws.keptChunks, ws.recenters,
+                           ws.pendingChunks, zoneSet.leashedTicks);
     }
 
     void Server::Impl::LeashPlayer(Peer& peer) {
         // The client's window (its feet's chunk +- half of it, one chunk of slack) and the flood margin stay inside the
         // server's window: past that the feet are held at the edge (a correction for the client; open-world.md [world-2a]).
         Player& pl = *peer.player;
-        // [world-2b] A player on its way to another sim zone whose window holds it is not held back.
-        if (const Zone* to = peer.targetZone != 0 ? ZoneById(peer.targetZone) : nullptr) {
-            const glm::ivec3 c = voxel::VoxelToChunk(to->simulation->World().WorldToVoxel(glm::dvec3(pl.state.position)));
-            if (ZoneBox(*to).Contains(c)) return;
-        }
+        if (LeashSpares(peer)) return;
         const SyncBox box = ServerBox();
         const int32_t clientWindow = peer.hasWindow ? std::max(peer.window.size.x, peer.window.size.z) : 48;
-        const int32_t inset = clientWindow / 2 + 1 + sim::kServerWindowMarginChunks + 1;
+        // [castle-8] The loose leash: a member's client window may stand past the event zone's fixed window (its chunks
+        // there come from the edit store, or the client makes them); only the move box and one chunk stay inside.
+        const int32_t inset = LooseLeash(peer) ? sim::kServerWindowMarginChunks + 3 : clientWindow / 2 + 1 + sim::kServerWindowMarginChunks + 1;
         const double chunk = static_cast<double>(voxel::kChunkSize) * static_cast<double>(zone->simulation->World().VoxelSize());
         const double x0 = (box.min.x + inset) * chunk, x1 = (box.Max().x - inset) * chunk;
         const double z0 = (box.min.z + inset) * chunk, z1 = (box.Max().z - inset) * chunk;
@@ -170,11 +168,31 @@ namespace vortex::net {
         if (x0 >= x1 || z0 >= z1) return;
         const glm::vec3 held(static_cast<float>(std::clamp<double>(p.x, x0, x1)), p.y, static_cast<float>(std::clamp<double>(p.z, z0, z1)));
         if (held == p) return;
+        // The owner's playtest of 2026-12-05 ("some weak force pulls players to each other"): the leash held a member who
+        // walked away from the others at its zone's edge (its group still fit the zone, so no plan split it), and its
+        // client was corrected back toward them tick after tick. A member the leash would hold leaves its group: the
+        // plan at the start of the next tick (StepZones; never inside the zones' steps, where a new zone would miss this
+        // tick) gives it a zone of its own centred on its feet, which spares it. Meanwhile it is not held: one tick's
+        // step past the leash stays inside the leash's slack chunk. Only a refused zone (the store budget) still holds
+        // it, as a wall.
+        if (Zoned() && peer.targetZone == 0 && Tick() >= peer.leashPlanAfter) {
+            peer.leashHeld = true;
+            zoneSet.leashPlanWanted = true;
+            return;
+        }
         pl.state.position = held;
         pl.state.velocity.x = 0.0f;
         pl.state.velocity.z = 0.0f;
         sim::RestorePlayer(zone->simulation->Physics(), pl.character, pl.state);
-        ++leashedTicks;
+        ++zoneSet.leashedTicks;
+    }
+
+    bool Server::Impl::LeashSpares(const Peer& peer) const {
+        // [world-2b] A player on its way to another sim zone whose window holds it is not held back.
+        const Zone* to = peer.targetZone != 0 ? ZoneById(peer.targetZone) : nullptr;
+        if (to == nullptr || !peer.player) return false;
+        const glm::ivec3 c = voxel::VoxelToChunk(to->simulation->World().WorldToVoxel(glm::dvec3(peer.player->state.position)));
+        return ZoneBox(*to).Contains(c);
     }
 
     uint32_t Server::Impl::Emit(const Event& event, const Audience* audience) {
@@ -183,10 +201,10 @@ namespace vortex::net {
         Audience to = audience != nullptr ? *audience : Audience{};
         if (audience == nullptr && Zoned()) {
             if (const ZoneStartEvent* start = std::get_if<ZoneStartEvent>(&event)) {
-                for (const std::unique_ptr<Zone>& z : zones)
+                for (const std::unique_ptr<Zone>& z : zoneSet.zones)
                     if (z.get() != zone) z->simulation->Zones().Insert(start->zone);
             } else if (const ZoneCancelEvent* cancel = std::get_if<ZoneCancelEvent>(&event)) {
-                for (const std::unique_ptr<Zone>& z : zones)
+                for (const std::unique_ptr<Zone>& z : zoneSet.zones)
                     if (z.get() != zone) z->simulation->Zones().Cancel(cancel->zoneId, cancel->endTick);
             } else {
                 to = ZoneAudience();
@@ -200,10 +218,10 @@ namespace vortex::net {
                             !std::holds_alternative<ZoneCancelEvent>(event) && !std::holds_alternative<CastFx>(event);
         if (bytes > settings.eventBurstBytes) {
             ++stats.oversizeEvents;
-            Log::Warn("Server: event {} is {} bytes, more than the {}-byte event burst (sent anyway)", lastOpSeq + 1, bytes,
+            Log::Warn("Server: event {} is {} bytes, more than the {}-byte event burst (sent anyway)", eventLog.lastOpSeq + 1, bytes,
                       settings.eventBurstBytes);
         }
-        if (backlog.empty()) backlogFirst = lastOpSeq + 1;
+        if (eventLog.backlog.empty()) eventLog.backlogFirst = eventLog.lastOpSeq + 1;
         std::vector<uint8_t> encoded = w.Take();
         if (!encoded.empty() && encoded[0] < stats.eventBytesByKind.size()) {
             // Stage 8: bytes by event kind (the first byte of an event is its kind).
@@ -211,9 +229,9 @@ namespace vortex::net {
             ++stats.eventsByKind[encoded[0]];
             stats.maxEventBytesByKind[encoded[0]] = std::max<uint32_t>(stats.maxEventBytesByKind[encoded[0]], static_cast<uint32_t>(bytes));
         }
-        backlog.push_back({Tick(), MaskVoxels(event), std::move(encoded), to, {}});
-        backlogBytes += bytes;
-        ++lastOpSeq;
+        eventLog.backlog.push_back({Tick(), MaskVoxels(event), std::move(encoded), to, {}});
+        eventLog.backlogBytes += bytes;
+        ++eventLog.lastOpSeq;
         ++stats.events;
         stats.eventBytes += bytes;
         if (entity) {
@@ -247,24 +265,78 @@ namespace vortex::net {
             rubble.netId = 0;
             ByteWriter w;
             WriteEvent(w, rubble);
-            backlog.back().otherBytes = w.Take();
+            eventLog.backlog.back().otherBytes = w.Take();
         }
         if (Zoned()) MirrorChunks(result.report.changed);
         for (const glm::ivec3& c : result.report.changed) {
-            modified[c] = seq;
-            recentChanged.emplace_back(seq, c);
+            eventLog.modified[c] = seq;
+            eventLog.recentChanged.emplace_back(seq, c);
             if (!zone->hashCache.empty()) zone->hashStale.insert(c);
             // [castle-7] The compass hears each changed chunk (its box in world metres).
-            if (compass) {
+            if (castleEvent.compass) {
                 const float side = static_cast<float>(voxel::kChunkSize) * zone->simulation->World().VoxelSize();
                 const glm::vec3 lo = glm::vec3(c) * side;
-                compass->OnOperation(lo, lo + glm::vec3(side), Tick(), opCaster);
+                castleEvent.compass->OnOperation(lo, lo + glm::vec3(side), Tick(), castleEvent.opCaster);
             }
         }
+        if (!fragileLights.empty() && !result.report.changed.empty()) {
+            glm::ivec3 lo, hi;
+            op.Bounds(lo, hi);
+            PutOutLights(lo, hi);
+        }
         constexpr size_t kRecentChanged = 64;
-        if (recentChanged.size() > kRecentChanged)
-            recentChanged.erase(recentChanged.begin(), recentChanged.begin() + static_cast<std::ptrdiff_t>(recentChanged.size() - kRecentChanged));
+        if (eventLog.recentChanged.size() > kRecentChanged)
+            eventLog.recentChanged.erase(eventLog.recentChanged.begin(), eventLog.recentChanged.begin() + static_cast<std::ptrdiff_t>(eventLog.recentChanged.size() - kRecentChanged));
         return seq;
+    }
+
+    void Server::Impl::SpawnLights(sim::Simulation& sim, const std::vector<sim::TemplateLight>& all, std::span<const uint32_t> fragile, const Audience* to) {
+        for (size_t i = 0; i < all.size(); ++i) {
+            EntitySpawn spawn;
+            spawn.netId = sim::AllocateNetId(sim);
+            spawn.light = all[i];
+            lights[spawn.netId] = all[i];
+            if (std::find(fragile.begin(), fragile.end(), uint32_t(i)) != fragile.end()) fragileLights.insert(spawn.netId);
+            if (to != nullptr) Emit(spawn, to);
+            else Emit(spawn);
+        }
+    }
+
+    void Server::Impl::PutOutLights(const glm::ivec3& lo, const glm::ivec3& hi) {
+        // [castle-5] A blast or a spell near a fragile light puts it out (castle-siege.md "Other interactions": the tunnel
+        // is dark when its torches are out); a joiner's baseline no longer holds it.
+        const voxel::World& w = zone->simulation->World();
+        const glm::dvec3 a = w.VoxelToWorld(lo), b = w.VoxelToWorld(hi);
+        for (auto it = fragileLights.begin(); it != fragileLights.end();) {
+            const auto light = lights.find(*it);
+            if (light == lights.end()) {
+                it = fragileLights.erase(it);
+                continue;
+            }
+            const glm::dvec3 p = light->second.position;
+            const glm::dvec3 nearest = glm::clamp(p, a, b);
+            if (glm::distance(p, nearest) > static_cast<double>(sim::kLightPutOutMetres)) {
+                ++it;
+                continue;
+            }
+            Log::Info("Light: {} put out at ({:.1f}, {:.1f}, {:.1f}) at tick {}", *it, p.x, p.y, p.z, Tick());
+            Audience all;   // to every client, as the light's spawn (a player outside the event zone sees the castle too)
+            Emit(EntityDespawn{*it, scene::DespawnReason::Destroyed}, &all);
+            outLights.push_back(light->second);
+            lights.erase(light);
+            ++stats.lightsPutOut;
+            it = fragileLights.erase(it);
+        }
+    }
+
+    void Server::Impl::RelightLights(sim::Simulation& sim, const Audience* to) {
+        if (outLights.empty()) return;
+        std::vector<uint32_t> all(outLights.size());
+        for (size_t i = 0; i < all.size(); ++i) all[i] = uint32_t(i);
+        const std::vector<sim::TemplateLight> out = std::move(outLights);
+        outLights.clear();
+        SpawnLights(sim, out, all, to);
+        Log::Info("Light: {} lit again at tick {}", out.size(), Tick());
     }
 
     bool Server::Impl::CheckOp(const sim::OpResult& r) {
@@ -278,12 +350,12 @@ namespace vortex::net {
         if (failed) return;
         Log::Error("Server: the session is broken: {}; ending it ({} client(s) disconnected)", why, JoinedCount());
         failed = true;
-        for (auto& [id, p] : peers) {
+        for (auto& [id, p] : peerTable.peers) {
             stats.clientsDisconnected += p.joined ? 1u : 0u;
             DropPlayer(p);
             transport.Disconnect(id);
         }
-        peers.clear();
+        ClearPeers();
         zone->queue.clear();
         zone->despawned.clear();
     }
@@ -292,7 +364,7 @@ namespace vortex::net {
         transport.Send(peer, channel, bytes);
         stats.sentBytes += bytes.size();
         if (channel == Channel::Events)
-            if (const auto it = peers.find(peer); it != peers.end()) it->second.eventBytesSince += bytes.size();
+            if (const auto it = peerTable.peers.find(peer); it != peerTable.peers.end()) it->second.eventBytesSince += bytes.size();
     }
 
     int Server::Impl::Reaches(const LoggedEvent& e, const Peer& p) const {
@@ -311,8 +383,8 @@ namespace vortex::net {
 
     uint32_t Server::Impl::SendBatch(PeerId peer, uint32_t from, uint32_t to) {
         const uint32_t seq = from + 1;
-        const auto at = [this](uint32_t opSeq) -> const LoggedEvent& { return backlog[opSeq - backlogFirst]; };
-        const Peer& p = peers.at(peer);
+        const auto at = [this](uint32_t opSeq) -> const LoggedEvent& { return eventLog.backlog[opSeq - eventLog.backlogFirst]; };
+        const Peer& p = peerTable.peers.at(peer);
         const uint32_t tick = at(seq).tick;
         std::vector<uint8_t> bytes;
         uint64_t maskVoxels = 0;
@@ -372,12 +444,14 @@ namespace vortex::net {
             switch (e.type) {
                 case TransportEvent::Type::Connected: {
                     Peer peer;
+                    peer.id = e.peer;
                     peer.connectTick = Tick();
-                    peers[e.peer] = std::move(peer);
+                    if (const auto old = peerTable.peers.find(e.peer); old != peerTable.peers.end()) Unindex(old->second);
+                    peerTable.peers[e.peer] = std::move(peer);
                     break;
                 }
                 case TransportEvent::Type::Disconnected:
-                    if (const auto it = peers.find(e.peer); it != peers.end()) {
+                    if (const auto it = peerTable.peers.find(e.peer); it != peerTable.peers.end()) {
                         if (it->second.joined) {
                             ++stats.clientsDisconnected;
                             Log::Info("Server: client {} left (slot {})", e.peer, it->second.slot);
@@ -385,12 +459,12 @@ namespace vortex::net {
                             if (onClientLeft) onClientLeft(it->second.slot);
                         }
                         DropPlayer(it->second);
-                        peers.erase(it);
+                        ErasePeer(it);
                     }
                     break;
                 case TransportEvent::Type::Received: {
-                    const auto it = peers.find(e.peer);
-                    if (it == peers.end() || it->second.closing) break;
+                    const auto it = peerTable.peers.find(e.peer);
+                    if (it == peerTable.peers.end() || it->second.closing) break;
                     // [world-2b] A peer's messages are handled in its sim zone; a join in the spawn's.
                     ZoneScope scope(*this, it->second.joined ? ZoneOf(it->second) : SpawnZone());
                     if (!it->second.joined && e.channel == Channel::Events) {
@@ -427,7 +501,7 @@ namespace vortex::net {
         // after a grace period; a peer that never says Hello, after the Hello timeout.
         std::vector<PeerId> close;
         const uint32_t now = Tick();
-        for (const auto& [id, p] : peers) {
+        for (const auto& [id, p] : peerTable.peers) {
             const bool refusedGone = p.closing && transport.ReliableBytesInFlight(id) == 0;
             const bool refusedStuck = p.closing && now - p.closingTick >= settings.closeGraceTicks;
             const bool silent = !p.joined && !p.closing && now - p.connectTick >= settings.helloTimeoutTicks;
@@ -439,8 +513,10 @@ namespace vortex::net {
         }
         for (const PeerId id : close) {
             transport.Disconnect(id);
-            DropPlayer(peers[id]);
-            peers.erase(id);
+            const auto it = peerTable.peers.find(id);
+            if (it == peerTable.peers.end()) continue;
+            DropPlayer(it->second);
+            ErasePeer(it);
         }
     }
 
@@ -451,8 +527,8 @@ namespace vortex::net {
     }
 
     void Server::Impl::DropPeer(PeerId id) {
-        const auto it = peers.find(id);
-        if (it == peers.end()) return;
+        const auto it = peerTable.peers.find(id);
+        if (it == peerTable.peers.end()) return;
         if (it->second.joined) {
             ++stats.clientsDisconnected;
             Log::Info("Server: client {} left (slot {})", id, it->second.slot);
@@ -460,13 +536,13 @@ namespace vortex::net {
         }
         transport.Disconnect(id);
         DropPlayer(it->second);
-        peers.erase(it);
+        ErasePeer(it);
     }
 
     void Server::Impl::Flush() {
         encodeTickSeconds = 0.0;
         std::vector<PeerId> slow;
-        for (auto& [id, p] : peers) {
+        for (auto& [id, p] : peerTable.peers) {
             if (!p.joined) continue;
             if (transport.ReliableBytesInFlight(id) > settings.maxPeerBacklogBytes) {
                 slow.push_back(id);
@@ -488,18 +564,18 @@ namespace vortex::net {
     }
 
     void Server::Impl::TrimBacklog() {
-        uint32_t keepAfter = lastOpSeq;
-        for (const auto& [id, p] : peers)
+        uint32_t keepAfter = eventLog.lastOpSeq;
+        for (const auto& [id, p] : peerTable.peers)
             if (p.joined) keepAfter = std::min(keepAfter, p.sentUpTo);
-        while (!backlog.empty() && backlogFirst <= keepAfter) {
-            backlogBytes -= backlog.front().bytes.size();
-            backlog.pop_front();
-            ++backlogFirst;
+        while (!eventLog.backlog.empty() && eventLog.backlogFirst <= keepAfter) {
+            eventLog.backlogBytes -= eventLog.backlog.front().bytes.size();
+            eventLog.backlog.pop_front();
+            ++eventLog.backlogFirst;
         }
     }
 
     void Server::Impl::CheckStore() {
-        for (const std::unique_ptr<Zone>& z : zones) {
+        for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
             const voxel::WorldStats s = z->simulation->World().Stats();
             if (s.storeFullLoads > 0 || s.storeFullDecodes > 0) return Fail("the chunk store is full");
         }
@@ -536,16 +612,16 @@ namespace vortex::net {
         }
         if (s.Zoned()) {
             // [world-2b] open-world.md "Zones": every sim zone keeps its edits in one store, written at every change.
-            s.editStore = std::make_shared<voxel::RegionStore>(std::filesystem::path(), config.world.voxelSize);
-            config.world.editStore = s.editStore;
+            s.zoneSet.editStore = std::make_shared<voxel::RegionStore>(std::filesystem::path(), config.world.voxelSize);
+            config.world.editStore = s.zoneSet.editStore;
             // A lone zone's window holds the feet 3 chunks either side of its middle: it moves after 1 chunk, before the
             // leash would hold a walker at the border of the next.
             config.world.recenterSlackChunks = kZoneFollowSlackChunks;
         }
         config = sim::ServerConfig(config);
         config.chunkCapacity = s.settings.session.chunkCapacity != 0 ? s.settings.session.chunkCapacity : sim::RegionChunkCapacity(s.region);
-        s.zoneConfig = config;
-        s.generator = sim::MakeRegionGenerator(s.region, ids);
+        s.zoneSet.zoneConfig = config;
+        s.zoneSet.generator = sim::MakeRegionGenerator(s.region, ids);
         s.playArea = sim::PlayAreaOf(s.region, s.settings.player);
         s.aimRules = sim::SessionAimRules(s.settings.player, s.region);
         s.aimRules.insideWindow = s.MovingWindow();   // [world-2a]
@@ -554,8 +630,8 @@ namespace vortex::net {
             Log::Error("Server: the simulation could not be started");
             return false;
         }
-        s.spawnZoneId = s.zone->id;
-        const std::shared_ptr<voxel::IWorldGenerator>& generator = s.generator;
+        s.zoneSet.spawnZoneId = s.zone->id;
+        const std::shared_ptr<voxel::IWorldGenerator>& generator = s.zoneSet.generator;
         s.buildHash = BuildHash(s.zone->simulation->Materials());
         s.entityCredit = static_cast<int64_t>(s.settings.entityEventBurstBytes);
 
@@ -572,6 +648,7 @@ namespace vortex::net {
         s.started = true;
         s.StartMagic();
         s.StartGoblins();   // [chr-3] a land region's dungeon
+        if (s.Zoned()) s.StartCastleWorld();   // [castle-8] castle_event: Hollowkeep's event on this world server
 
         // The template: operations 1..k, lights as EntitySpawn, objects as server bodies.
         s.tmpl = sim::BuildRegionTemplate(*s.zone->simulation, s.region);
@@ -620,19 +697,14 @@ namespace vortex::net {
                       sim::ToString(s.settings.session.fight.mode), s.settings.session.fight.scoreLimit, s.settings.session.fight.roundTicks / 60,
                       s.settings.session.fight.respawnTicks, s.settings.session.fight.maxCharges, s.settings.session.fight.chargeTicks,
                       s.settings.session.fight.minPlayers);
-        for (const sim::TemplateLight& light : s.tmpl.lights) {
-            EntitySpawn spawn;
-            spawn.netId = sim::AllocateNetId(*s.zone->simulation);
-            spawn.light = light;
-            s.lights[spawn.netId] = light;
-            s.Emit(spawn);
-        }
+        s.SpawnLights(*s.zone->simulation, s.tmpl.lights, s.tmpl.fragileLights, nullptr);
         // The template's objects (the crates) are replicated server bodies (stage 6).
         for (const scene::Entity entity : sim::CreateTemplateObjects(*s.zone->simulation, s.tmpl))
             if (entity != scene::kNoEntity) s.EmitObjectSpawn(sim::Replicate(*s.zone->simulation, entity, false), entity);
         // [mech-1] The mechanism yard (session key `mechanisms`).
         s.BuildYard();
         if (s.failed) return false;
+        s.StartVillage();   // the village zone and its gate doors (a land world server with sim zones)
         s.probes = ProbeChunks(s.region, *generator);
         // Stage 8: the spawn's colliders, built once now and kept (ColliderFocus): a join never cooks them.
         {
@@ -658,16 +730,26 @@ namespace vortex::net {
         if (!s.started) return;
         if (s.failed) return s.ReceiveFailed();
         // [wp-7] A session whose round ended with end_session is over: nobody joins it again, nothing runs.
-        if (s.sessionOver && s.settings.session.fight.endSession) return s.ReceiveFailed();
+        if (s.fight.sessionOver && s.settings.session.fight.endSession) return s.ReceiveFailed();
         const auto start = std::chrono::steady_clock::now();
+        // Wall clock per phase of this tick (ServerStats::kTickPhaseNames; design/cleanup.md P0). Logged only.
+        std::array<double, ServerStats::kTickPhases> phase{};
+        auto mark = start;
+        const auto lap = [&](size_t i) {
+            const auto now = std::chrono::steady_clock::now();
+            phase[i] += std::chrono::duration<double>(now - mark).count();
+            mark = now;
+        };
         s.tickEvents = 0;
         s.tickFlushCooks = 0;
         s.Receive();
+        lap(0);
         if (s.Zoned() && !s.failed) s.StepZones();   // [world-2b] the grouping, the moves, the ends
         // [world-2b] Every sim zone in turn, on one clock (a session without zone_window has one).
         std::vector<Zone*> order;
-        for (const std::unique_ptr<Zone>& z : s.zones) order.push_back(z.get());
+        for (const std::unique_ptr<Zone>& z : s.zoneSet.zones) order.push_back(z.get());
         if (s.MovingWindow() && s.Tick() % 600 == 0) Log::Info("{}", s.WorldLine());
+        lap(1);
         for (Zone* z : order) {
             Impl::ZoneScope scope(s, *z);
             if (s.Zoned()) {
@@ -677,17 +759,21 @@ namespace vortex::net {
                 if (s.MovingWindow()) z->simulation->UpdateStreaming(s.WindowFocus(), focus);   // [world-2a]
                 else z->simulation->UpdateStreaming(focus);
             }
+            lap(2);
             // Fight order per tick (fight.md "Rules"; ServerImpl.cppm): StepPlayers, the casts, StepFight, snapshots.
             s.StepPlayers();
+            lap(3);
             if (z == order.front()) s.RefillCredits();
             s.RunCasts();
             s.RunScheduledSpells();
+            lap(4);
         }
         {
             Impl::ZoneScope scope(s, s.SpawnZone());
             s.StepFight();
         }
         s.StepGoblins();   // [chr-3] after the fight: they see this tick's players (in the sim zone that holds the dungeon)
+        lap(5);
         const uint32_t tick = s.Tick();
         s.steppedTick = tick;
         for (Zone* z : order) {
@@ -702,22 +788,27 @@ namespace vortex::net {
                 s.stats.mechanismCrushed += moved.crushed;
                 s.EmitMechanismChanges(moved.changes);
             }
+            lap(6);
             z->simulation->StepPhysics();
+            lap(7);
             z->simulation->UpdateLifetimes(z->simulation->FixedTimeStep());
             // What fell out of the world is despawned; what came to rest is announced (stage 6).
             s.DrainDespawns();
             if (!s.failed) s.TrackBodies(tick);
+            lap(8);
         }
         s.Flush();
+        lap(9);
         if (tick % 2 == 0 && !s.failed) s.SendSnapshots(tick);
-        if (s.endNow) {
+        if (s.fight.endNow) {
             // [wp-7] One round per session (fight.md "Decision"): the last RoundUpdate went with this Flush; every
             // peer is disconnected and nobody joins this session again.
-            s.endNow = false;
+            s.fight.endNow = false;
             std::vector<PeerId> ids;
-            for (const auto& [id, p] : s.peers) ids.push_back(id);
+            for (const auto& [id, p] : s.peerTable.peers) ids.push_back(id);
             for (const PeerId id : ids) s.DropPeer(id);
         }
+        lap(10);
         // World::Stats walks every cell (about 0.3 ms for a 250 m region): twice a second is enough,
         // an edit that found no slot is caught at once by CheckOp.
         if (tick % 30 == 0) s.CheckStore();
@@ -726,7 +817,23 @@ namespace vortex::net {
             s.RefreshHashes(32);
         }
         s.SwitchZone(&s.SpawnZone());   // what the public calls see between ticks
-        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        lap(11);
+        const double seconds = std::chrono::duration<double>(mark - start).count();
+        const bool slow = seconds > 1.0 / 60.0;
+        for (size_t i = 0; i < ServerStats::kTickPhases; ++i) {
+            s.stats.phaseSeconds[i] += phase[i];
+            if (slow) s.stats.phaseSlowSeconds[i] += phase[i];
+            s.stats.phaseMaxSeconds[i] = std::max(s.stats.phaseMaxSeconds[i], phase[i]);
+        }
+        if (slow && s.stats.slowTicksLogged < 20) {
+            ++s.stats.slowTicksLogged;
+            std::string parts;
+            for (size_t i = 0; i < ServerStats::kTickPhases; ++i) {
+                if (phase[i] < 0.0001) continue;
+                parts += std::format("{}{} {:.2f}", parts.empty() ? "" : ", ", ServerStats::kTickPhaseNames[i], phase[i] * 1000.0);
+            }
+            Log::Info("Ticks: slow tick {} took {:.2f} ms ({} zone(s)): {} ms", s.Tick() - 1, seconds * 1000.0, order.size(), parts);
+        }
         s.stats.tickSeconds += seconds;
         s.stats.maxTickSeconds = std::max(s.stats.maxTickSeconds, seconds);
         ++s.stats.ticksTimed;
@@ -829,13 +936,13 @@ namespace vortex::net {
 
     std::vector<EntityInfo> Server::Entities(uint8_t slot) const {
         const Impl& s = *m_Impl;
-        for (const auto& [id, p] : s.peers)
-            if (p.joined && p.player && p.slot == slot) return s.EntitiesIn(s.ZoneOf(p));
+        if (const Peer* p = s.PlayerPeer(slot)) return s.EntitiesIn(s.ZoneOf(*p));
         return s.EntitiesIn(s.SpawnZone());
     }
 
-    size_t Server::ZoneCount() const { return m_Impl->zones.size(); }
-    uint32_t Server::ZoneMoves() const { return m_Impl->zoneStats.moves; }
+    // [castle-8] The event zone is not a world zone: it is not counted here (Server::EventZoneId names it).
+    size_t Server::ZoneCount() const { return m_Impl->zoneSet.zones.size() - (m_Impl->EventZone() != nullptr ? 1u : 0u); }
+    uint32_t Server::ZoneMoves() const { return m_Impl->zoneSet.zoneStats.moves; }
 
     voxel::WorldHashResult Server::StoredHash(const SyncBox& box) const {
         // The voxels of `box` as a sim zone that loads it now gets them: the edit store's chunk, else the generator's.
@@ -849,14 +956,14 @@ namespace vortex::net {
                     voxel::ChunkKind kind = voxel::ChunkKind::Empty;
                     uint8_t id = 0;
                     chunk.Clear();
-                    const std::optional<std::vector<uint8_t>> bytes = s.editStore ? s.editStore->Load(c) : std::nullopt;
+                    const std::optional<std::vector<uint8_t>> bytes = s.zoneSet.editStore ? s.zoneSet.editStore->Load(c) : std::nullopt;
                     if (bytes) {
                         if (!voxel::DecodeChunk(*bytes, kind, id, chunk)) {
                             ++out.notLoaded;
                             continue;
                         }
                     } else {
-                        const voxel::ChunkContent content = s.generator->Generate(c, chunk);
+                        const voxel::ChunkContent content = s.zoneSet.generator->Generate(c, chunk);
                         kind = content.kind;
                         id = content.uniformId;
                         if (kind == voxel::ChunkKind::Dense) chunk.RebuildOccupancy();
@@ -873,7 +980,7 @@ namespace vortex::net {
         // Every edited chunk: each sim zone that holds it, and the edit store, hold the same voxels.
         const Impl& s = *m_Impl;
         ZoneCopies out;
-        for (const auto& [c, seq] : s.modified) {
+        for (const auto& [c, seq] : s.eventLog.modified) {
             ++out.chunks;
             bool any = false;
             uint64_t first = 0;
@@ -884,12 +991,12 @@ namespace vortex::net {
                 differs = differs || (any && h != first);
                 any = true;
             };
-            for (const std::unique_ptr<Zone>& z : s.zones) {
+            for (const std::unique_ptr<Zone>& z : s.zoneSet.zones) {
                 uint64_t h = 0;
                 if (voxel::ChunkHashAt(z->simulation->World(), c, h)) take(h);
             }
-            if (s.editStore) {
-                if (const std::optional<std::vector<uint8_t>> bytes = s.editStore->Load(c)) {
+            if (s.zoneSet.editStore) {
+                if (const std::optional<std::vector<uint8_t>> bytes = s.zoneSet.editStore->Load(c)) {
                     static thread_local voxel::Chunk chunk;
                     voxel::ChunkKind kind = voxel::ChunkKind::Empty;
                     uint8_t id = 0;
@@ -903,15 +1010,13 @@ namespace vortex::net {
     }
 
     uint32_t Server::ZoneOfSlot(uint8_t slot) const {
-        for (const auto& [id, p] : m_Impl->peers)
-            if (p.joined && p.player && p.slot == slot) return p.zoneId;
-        return 0;
+        const Peer* p = m_Impl->PlayerPeer(slot);
+        return p != nullptr ? p->zoneId : 0u;
     }
 
     sim::Simulation& Server::SimulationOf(uint8_t slot) {
         Impl& s = *m_Impl;
-        for (const auto& [id, p] : s.peers)
-            if (p.joined && p.player && p.slot == slot) return *s.ZoneOf(p).simulation;
+        if (const Peer* p = s.PlayerPeer(slot)) return *s.ZoneOf(*p).simulation;
         return *s.SpawnZone().simulation;
     }
 
@@ -944,30 +1049,28 @@ namespace vortex::net {
 
     size_t Server::PlayerCount() const {
         size_t n = 0;
-        for (const auto& [id, p] : m_Impl->peers) n += p.player ? 1u : 0u;
+        for (const auto& [id, p] : m_Impl->peerTable.peers) n += p.player ? 1u : 0u;
         return n;
     }
 
     std::optional<sim::PlayerState> Server::GetPlayer(uint8_t slot) const {
-        for (const auto& [id, p] : m_Impl->peers)
-            if (p.player && p.slot == slot) return p.player->state;
+        // A player exists only from the join on (p.player implies p.joined).
+        if (const Peer* p = m_Impl->PlayerPeer(slot)) return p->player->state;
         return std::nullopt;
     }
 
     bool Server::TeleportPlayer(uint8_t slot, const glm::vec3& feet) {
         Impl& s = *m_Impl;
         if (!std::isfinite(feet.x) || !std::isfinite(feet.y) || !std::isfinite(feet.z)) return false;
-        for (auto& [id, p] : s.peers)
-            if (p.player && p.slot == slot) {
-                Impl::ZoneScope scope(s, s.ZoneOf(p));
-                p.player->state.position = feet;
-                p.player->state.velocity = glm::vec3(0.0f);
-                p.player->state.flags = 0;
-                sim::RestorePlayer(s.zone->simulation->Physics(), p.player->character, p.player->state);
-                if (s.Zoned()) s.Relocate(p);   // [world-2b2] its zone is decided, and it moves there if that zone holds it
-                return true;
-            }
-        return false;
+        Peer* p = s.PlayerPeer(slot);
+        if (p == nullptr) return false;
+        Impl::ZoneScope scope(s, s.ZoneOf(*p));
+        p->player->state.position = feet;
+        p->player->state.velocity = glm::vec3(0.0f);
+        p->player->state.flags = 0;
+        sim::RestorePlayer(s.zone->simulation->Physics(), p->player->character, p->player->state);
+        if (s.Zoned()) s.Relocate(*p);   // [world-2b2] its zone is decided, and it moves there if that zone holds it
+        return true;
     }
     uint32_t Server::TickNumber() const { return m_Impl->Tick(); }
     uint32_t Server::LastOpSeq() const { return m_Impl->LastOpSeq(); }
@@ -990,16 +1093,16 @@ namespace vortex::net {
     uint64_t Server::ChunkHashesComputed() const { return m_Impl->hashesComputed; }
     size_t Server::JoiningClients() const {
         size_t n = 0;
-        for (const auto& [id, p] : m_Impl->peers) n += p.joined && !p.join.done ? 1u : 0u;
+        for (const auto& [id, p] : m_Impl->peerTable.peers) n += p.joined && !p.join.done ? 1u : 0u;
         return n;
     }
     const ServerStats& Server::Stats() const { return m_Impl->stats; }
     const std::deque<CastRecord>& Server::Casts() const { return m_Impl->casts; }
-    size_t Server::BacklogBytes() const { return m_Impl->backlogBytes; }
+    size_t Server::BacklogBytes() const { return m_Impl->eventLog.backlogBytes; }
     voxel::WorldHashResult Server::Hash(const SyncBox& box) const { return m_Impl->CachedHash(m_Impl->ZoneHolding(box), box.min, box.Max()); }
-    size_t Server::ModifiedChunks() const { return m_Impl->modified.size(); }
-    bool Server::IsModified(const glm::ivec3& chunk) const { return m_Impl->modified.contains(chunk); }
-    std::vector<std::pair<uint32_t, glm::ivec3>> Server::RecentChanged() const { return m_Impl->recentChanged; }
+    size_t Server::ModifiedChunks() const { return m_Impl->eventLog.modified.size(); }
+    bool Server::IsModified(const glm::ivec3& chunk) const { return m_Impl->eventLog.modified.contains(chunk); }
+    std::vector<std::pair<uint32_t, glm::ivec3>> Server::RecentChanged() const { return m_Impl->eventLog.recentChanged; }
     std::vector<std::pair<glm::ivec3, uint32_t>> Server::ChunkRequestCounts() const {
         return {m_Impl->requestCounts.begin(), m_Impl->requestCounts.end()};
     }
@@ -1008,8 +1111,8 @@ namespace vortex::net {
     TerrainPeerCost Server::TerrainCost(uint8_t slot) const {
         const Impl& s = *m_Impl;
         TerrainPeerCost out;
-        for (const auto& [id, p] : s.peers) {
-            if (!p.joined || p.slot != slot || !p.terrainMode) continue;
+        if (const Peer* found = s.JoinedPeer(slot); found != nullptr && found->terrainMode) {
+            const Peer& p = *found;
             out.terrainMode = true;
             out.firstSeq = p.terrainFirstSeq;
             out.joinAckBytes = p.terrainJoinAckBytes;
@@ -1036,25 +1139,22 @@ namespace vortex::net {
     }
 
     bool Server::LastHashChecked(uint8_t slot, const glm::ivec3& chunk, uint32_t& tick) const {
-        for (const auto& [id, p] : m_Impl->peers)
-            if (p.joined && p.slot == slot) return p.planner.LastChecked(chunk, tick);
-        return false;
+        const Peer* p = m_Impl->JoinedPeer(slot);
+        return p != nullptr && p->planner.LastChecked(chunk, tick);
     }
 
     bool Server::ClientJoinPoint(uint8_t slot, uint32_t& opSeq, uint32_t& tick) const {
-        for (const auto& [id, p] : m_Impl->peers)
-            if (p.joined && p.slot == slot) {
-                opSeq = p.join.joinOpSeq;
-                tick = p.join.joinTick;
-                return true;
-            }
-        return false;
+        const Peer* p = m_Impl->JoinedPeer(slot);
+        if (p == nullptr) return false;
+        opSeq = p->join.joinOpSeq;
+        tick = p->join.joinTick;
+        return true;
     }
 
     SyncBox Server::ClientSyncBox(uint8_t slot) const {
         const Impl& s = *m_Impl;
-        for (const auto& [id, p] : s.peers)
-            if (p.joined && p.slot == slot) return p.hasWindow ? Intersect(p.window, s.ZoneBox(s.ZoneOf(p))) : SyncBox{};
-        return {};
+        const Peer* p = s.JoinedPeer(slot);
+        if (p == nullptr) return {};
+        return p->hasWindow ? Intersect(p->window, s.ZoneBox(s.ZoneOf(*p))) : SyncBox{};
     }
 }

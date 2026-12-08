@@ -44,7 +44,7 @@ namespace vortex::net {
         zone->despawned.clear();
         for (const EntityDespawn& d : drained) {
             zone->tracks.erase(d.netId);
-            for (auto& [pid, p] : peers)
+            for (auto& [pid, p] : peerTable.peers)
                 if (p.player) std::erase(p.player->crates, d.netId);
             if (failed) continue;
             Emit(d);
@@ -156,7 +156,7 @@ namespace vortex::net {
     void Server::Impl::TrackBodies(uint32_t tick) {
         physics::PhysicsWorld& physics = zone->simulation->Physics();
         std::vector<physics::BodyId> grounds;
-        for (const auto& [pid, p] : peers)
+        for (const auto& [pid, p] : peerTable.peers)
             if (p.player && InZone(p))
                 if (const physics::BodyId g = physics.GetCharacterState(p.player->character).groundBody; g.IsValid()) grounds.push_back(g);
         uint32_t awake = 0;
@@ -203,7 +203,7 @@ namespace vortex::net {
 
     void Server::Impl::DespawnNetId(uint32_t netId) {
         if (const scene::Entity e = EntityOf(netId); e != scene::kNoEntity) return sim::Despawn(*zone->simulation, e, scene::DespawnReason::Destroyed);
-        for (const std::unique_ptr<Zone>& z : zones) {
+        for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
             if (z.get() == zone) continue;
             ZoneScope scope(*this, *z);
             if (const scene::Entity e = EntityOf(netId); e != scene::kNoEntity) return sim::Despawn(*zone->simulation, e, scene::DespawnReason::Destroyed);
