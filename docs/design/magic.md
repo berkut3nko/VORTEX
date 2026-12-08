@@ -573,7 +573,103 @@ spawn guard, the absorb rule, the 6 000-voxel cap and every lifetime unchanged):
 
 Measured (`MetalBuild.*`, and the game's `--spell-demo pour-crater`): a 1 m blast crater of 1080 voxels takes 1080 knit
 voxels and none above the ground (the yard's crater: 1088 of 1088); a trench 1 m wide and 0.5 m deep fills to the
-ground's top within the 3 m box and stays open past it; on level ground the pool is as before.
+ground's top within the 3 m box and stays open past it; on level ground the pool is as before (now the pour grid,
+below).
+
+### Molten Pour's pour (decided 2026-12-08)
+
+The owner's week plan: "Molten Pour, a more realistic molten metal spread". The metal now runs downhill, pools in
+hollows, runs thin and far on a slope, stays thick on flat ground, slows as it cools, crusts at its edges first and
+hardens into knit. There are still no molten liquid ids (open question 21): the server plans the whole run when the
+cast lands, in integers, and sends it as timed `MapMask` ops. No new op kind, no protocol bump, no player rule change.
+It does not use spread.md's rule (that is offline only).
+
+- **The fall** is the Flow's fall phase as before: the Fall cells that are skin make the shell down a face. They
+  arrive with the landing and set `setDelayTicks` (60) after it. The Flow's landings are the pour's sources.
+- **A hollow**: the face flood of "Metal builds" (every open cell under the median rim joined to the raised seed or a
+  Flow cell, inside the Flow's box) reaches `hollowRows` (2) rows or more under the rim and touches the box's sides on
+  one axis at most (a crater, a trench; the air under the rim of a slope runs out of the box on both axes). Then the cells
+  are those of "Metal builds" (level with the ground round it, at most `fillCap`), but they fill from the bottom up. Cell k
+  in Flow key order (lowest first) arrives `k / hollowRate` steps after the landing (`hollowRate` 40 voxels a step) and
+  sets `setDelayTicks` after it arrives. A crater fills like a ladle poured into a bowl.
+- **Open ground and slopes** run the **pour grid** (`sim::RunPourGrid`, GPU-free, in `Propagate.cppm`): a square of
+  (2 `reach` + 1)^2 columns round the first landing (`reach` 6 m). Each column has a ground row, a metal thickness `h`
+  in q (1/16 voxel) and a heat `T`. The ground row is found once: the topmost solid voxel under the first metal row of
+  the wet column next to it, at most `climb` (1 m) up and `fallMax` down. A column that is higher or deeper is a wall.
+  Each step (`stepTicks` 2 ticks; `steps` 96, so 3.2 s):
+  1. The sources (the landing columns, in z then x order) take `volume` (960 voxels at 0.125 m, scaled as a volume)
+     evenly over the first `emitSteps` (24) steps, at the pour heat (1024).
+  2. `substeps` (4) send passes. Each pass first finds the ground row of every column next to a wet column, so the
+     sends read only known columns and the order of the columns changes nothing. Then every column that is not frozen
+     sends metal to each face neighbour whose surface `s = 16 ground + h` is lower: the larger of the spread
+     `(drop - Y) / 2` (when the drop is more than its yield Y) and the run downhill
+     `mobile * (S - Y/2) / (S - Y/2 + viscosity)` (when the ground's slope S, in q per column over the three ground
+     columns behind the neighbour, is more than half the yield: a sheared film; `viscosity` 2). The sends are scaled
+     down (floor) when their sum is more than the mobile metal `h - film` (a `film` of 8 q stays behind). Y rises
+     from `yieldHot` (1 q) at the pour heat to `yieldHot + yieldSpan` (8 q) at the crust heat (384). All columns send
+     at once (two buffers). Received metal mixes heat by volume (integers). Metal that leaves the grid is lost
+     (counted).
+  3. Each column loses `cool * 16 / max(h, 16)` heat (`cool` 24): a film freezes in about 1.2 s, a 3-voxel pool
+     stays molten past the run. A column at or under the crust heat is frozen: it sends nothing, but new hot metal
+     can melt it again.
+
+  On flat ground the yield holds a puddle about 3 voxels thick with a steep edge (reach about 1.6 m). On a 1:3 slope
+  the metal runs downhill and leaves its film: a tongue one voxel thick that runs about 3.7 m, and less than 1 m
+  uphill. The cooled tail of the pour gathers in a thicker toe where the tongue stops, as a lava flow's does. A dip
+  on the way fills before the metal runs on.
+
+  A column's voxels are `(h + 8) / 16`, from its ground row up, open cells only. Voxel row k of a column arrives at the
+  first step at which the column held k + 1 voxels. It sets at the step at which its column froze (at least
+  `crustTicks` (30) after it arrived), or, for the molten core, at the run's end plus `coreSetTicks` (60).
+- **The ops.** The cells go out in `waves` (4) bands of `MapMask(Slag)` by arrival (one owner, one lifetime; each
+  band is guarded again on its tick), and in at most 4 `MapMask(Set)` groups by set tick. A group sets at its latest
+  cell's tick, so never before one of its cells arrived. Each wave's contact cells that Heat changes get
+  `MapMask(Heat)` on the wave's tick (Cool after 4 s): the metal lights timber, scorches grass, melts ice and makes
+  iron and knit glow hot (and so blast-able, "Heat beats metal"). The slag burns players on contact (the hazard scan)
+  until its group sets.
+- **Cost.** Every column-step of a wet column and every ground read is a counted visit (the cast work budget). The
+  grid is at most (2 x 48 + 1)^2 columns and 96 steps, and only the box of wet columns is walked. G23's cost line
+  gives the measured value.
+
+Tests: `Pour.*` (the grid alone: a slope runs further and thinner than flat ground, a dip fills before the metal runs
+on, the volume is kept, the grid is the same mirrored, the edges freeze before the core), `MetalBuild.*`,
+`Magic.MoltenPourPlatesAWallAndSets`, `Magic.SlagBurnsOnContactUntilItSets`.
+
+**The stream (the owner, 2026-12-08: "pour metal stream from player on RMB hold with active mana drain").** On the
+bar, Molten Pour is a channelled spell: a stream of molten metal runs from the caster's hands while RMB is held, and
+mana drains while it runs. A tapped or drawn Molten Pour (the advanced mode, scripts, drills) is the lobbed pour above.
+- **Input.** The client holds `PlayerButton_Charge` with `PlayerInput::spell` = Molten Pour | `sim::kStreamSpellFlag`
+  (128) while RMB is down, and sends no Spell edge at the release. The flag keeps a charge of Molten Pour (the advanced
+  mode) or a release waiting out the gap from being read as a stream. `StepPlayer` is unchanged (the hold walks slowly,
+  as a charge does: intended, the caster stands to pour), so `kPlayerRuleRevision` stays 8. No byte is added; the
+  flag's meaning is protocol 29.
+- **The pulse rule** (`sim::StreamPulseDue`, server and offline, integers only, state in the caster's `CasterState`):
+  at each tick whose stepped input holds Charge with Molten Pour selected and no Spell edge, the stream starts (first
+  pulse at once) and pulses every `streamPeriodTicks` (12, the spell gap: 5 a second). A pulse is due only when the
+  caster has `streamMana` (8 mana); when it has not, the stream is dry and stays off until the hold ends. A release, a
+  death or another selection ends it. The server reads the Charge level and the flag of the player's last real input,
+  for at most `repeatInputTicks` after it (a client that stops sending stops pouring, as it stops walking): a join's or
+  a new life's levels ("every button", no edge there) never start a stream. Offline the game reads its own hand's
+  stream state, with the same flag.
+- **A pulse** is an ordinary cast (`SpellCast::stream`) with no spell gap (it neither waits for the gap nor starts
+  one): the cast queue and the work budget, its own `CastFx` and self-contained ops. A pulse of a spell with no stream
+  is refused `NotBuilt`. It is `sim::StreamedSpell` of Molten Pour: `streamVolume` (48 voxels at 0.125 m) on the pour
+  grid (a hollow takes its 48 lowest cells, so a crater fills over the pulses), 2 slag bands and 2
+  Set groups, no splash (the slag's contact burn stays), the cost `streamMana`. Its arc starts at the hands (0.45 m
+  under the eye, 0.4 m out along the aim) at `streamSpeed` (7 m/s) along the aim: the metal falls a few metres ahead.
+  A later pulse plans on the world of its own tick, so it flows over the slag of the pulses before it (a stack, a
+  spreading tongue). Where two pulses take the same cell, the first one's op owns it and the second one's is a no-op.
+- **Mana.** 8 a pulse is 40 mana a second against the regeneration's 15: a full pool of 100 runs 20 pulses (4 s, 960
+  voxels: one tapped pour). A pulse refused for mana also makes the stream dry.
+- **Bytes.** About 0.2-0.6 KB a pulse (`CastFx`, 2 slag masks, 2 Set masks, Heat): 1-3 KB/s for a streaming player.
+- **Presentation only.** Each pulse's flight is a Flow projectile from the hand; Metal flights draw a dense glowing
+  trail of droplets, so the pulses read as one falling stream. Offline a pulse plays no cast sound; "NO MANA" shows when
+  the stream runs dry.
+
+Tests: `Stream.*` (the pulse rule: start, period, the release, another spell; the dry stop that lasts until the hold
+ends; one pulse's mana, landing and puddle; a held stream from a full pool runs dry in 2.5-6 s with no refusal), and
+`Magic.AHeldStreamPoursPulsesOnTheServerAndReplicates` (a client's hold makes the server pour a pulse every 12 ticks
+until the release; another client sees them all and the hashes agree).
 
 ### Readability rules (they bind every spell)
 
@@ -1137,7 +1233,7 @@ which op to emit, so no op rule changes.
 | Floe (Flash Freeze bridge) | 15 s | Crossing a moat under fire |
 | Rime | 8 s | A combo window for a teammate |
 | Hot metal | 4 s, then Cool | A short punish |
-| Slag | sets into knit after 1.0 s (60 ticks), keeps the cast's lifetime | "Pour, then harden" |
+| Slag | sets into knit: the shell and a hollow's cells 1.0 s (60 ticks) after they arrive, the pour grid's crust when its column freezes, the core 1 s after the run (4.2 s); keeps the cast's lifetime | "Pour, then harden" |
 | Pitch | burns out by spread's rule, 3-4 s | Bounded by the fire rule itself |
 
 - At the Settle everything goes, by construction: the region resets from `template + seed`.
@@ -1204,15 +1300,15 @@ owner overlaps; the upper figure assumes it does and sends the mask.
 ### Metal (Knitting): build, patch, climb
 
 **1. Molten Pour (Flow x Metal): plating a crumbling gate, patching a breach, a ramp in a ditch.**
-- Lobbed. Flow `rf` 4, `fallMax` 64, `runPops` 1 200, `lateral` 24, `frontCount` 240.
-- Fill: `Fall` skin cells (the shell down the face) and `Front` (the pool, filling a breach or trench from the bottom),
-  lowest key first, at most 900 voxels, player capsules and spawn areas excluded.
-- Ops: `MapMask(Slag)` at `T_run`; `MapShape(Set, the mask's box)` at `T_run + 60` (slag hardens; a voxel carved
-  meanwhile is air and stays air; another cast's slag in the box sets early, a lifetime difference only). Registry:
+- Lobbed. Flow `rf` 4, `fallMax` 64. The fill and its timing are "Molten Pour's pour (decided 2026-12-08)": the
+  shell down the face, a hollow filled level from the bottom up, or the pour grid's run on open ground and slopes;
+  player capsules and spawn areas excluded.
+- Ops: up to 4 bands of `MapMask(Slag)` from the landing on, up to 4 `MapMask(Set)` (slag hardens, the crust first;
+  a voxel carved meanwhile is air and stays air), and `MapMask(Heat)` on the contact cells per band. Registry:
   conjure, Unknit at 25 s.
-- Players: 20 splash within 1 m of the landing; slag burns 10 HP/s on contact (hazard scan) for its first second.
-- About 450-900 voxels; bytes: slag 0.15 KB aligned to 0.6 KB on a diagonal face, Set 27, Unknit 27 B (cheap) to
-  0.6 KB, `CastFx` 32: **0.25-1.3 KB**; work about 4-8 k (**0.4-0.9 ms**), no island search (a fill).
+- Players: 20 splash within 1 m of the landing; slag burns 10 HP/s on contact (hazard scan) until it sets (1 s at
+  the crust, up to 4.2 s in the core of a thick puddle).
+- About 500-3 000 voxels; bytes and work: G23's cost line, no island search (a fill).
 - Counter: Meltdown Beam (heats, then bores), Frost then a blast, blasts chipping it
   (each takes a 0.5 m patch, "The absorb rule, ablative"), or wait 25 s.
 
@@ -2171,8 +2267,9 @@ become `MapShape` maps.
     wire format, ids are.
 20. **Can generated water freeze?** Yes, into `floe` (indestructible, an anchor), back to water at its expiry, by Heat
     or by Shatter: moat bridges with counters.
-21. **Does Molten Pour flow as a liquid first?** No molten liquid ids: the reach is the flow, it lands as slag (hot, a
-    collider) and sets in 1 s. A liquid-then-cooling model needs level x heat ids and reads worse.
+21. **Does Molten Pour flow as a liquid first?** No molten liquid ids: a liquid-then-cooling model needs level x heat
+    ids and reads worse. Since 2026-12-08 the server plans the flow (the pour grid, "Molten Pour's pour") and sends it
+    as timed slag bands that set by heat, so the run is seen without liquid ids.
 22. **The editor?** Conjured ids hidden from its palette, the registry paused (spread.md's precedent).
 23. **Keys, colours, slick and launch feel?** As above (LMB blast, RMB spell, 1-4 form, R element; violet-grey, orange,
     white, cyan with one particle shape each; ice at 3 m/s^2). The owner confirms them windowed after [mag-2] and
