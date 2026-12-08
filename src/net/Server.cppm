@@ -564,6 +564,10 @@ export namespace vortex::net {
         /// @brief [castle-8] The reset in place runs (between its moves and the castle's opening).
         bool CastleResetRunning() const;
         std::string CastleWorldLine() const;
+        /// [world-5] Idle regeneration (open-world.md "Idle regeneration"): the `Regen:` line (empty when it is off) and
+        /// the cells reset so far.
+        std::string RegenLine() const;
+        uint32_t RegenCellsReset() const;
         /// @brief WorldHash over a box of chunks (a window-sized client's sync box).
         voxel::WorldHashResult Hash(const SyncBox& box) const;
         /// @brief Chunks the modified map holds (every chunk an event changed, never cleared).

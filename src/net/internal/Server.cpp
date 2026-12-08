@@ -271,6 +271,7 @@ namespace vortex::net {
         for (const glm::ivec3& c : result.report.changed) {
             eventLog.modified[c] = seq;
             eventLog.recentChanged.emplace_back(seq, c);
+            if (RegenOn()) RegenTouch(c);   // [world-5] its cell is active
             if (!zone->hashCache.empty()) zone->hashStale.insert(c);
             // [castle-7] The compass hears each changed chunk (its box in world metres).
             if (castleEvent.compass) {
