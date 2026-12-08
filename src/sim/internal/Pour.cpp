@@ -193,7 +193,9 @@ namespace vortex::sim {
                         }
                     }
             }
-            // 3. Cool, note arrivals and freezing.
+            // 3. Cool, note arrivals and freezing. The box sweep is work too (CastWork charges it).
+            out.visits += static_cast<uint32_t>((x1 - x0 + 1) * (z1 - z0 + 1));
+            bool molten = false;
             for (int32_t lz = z0; lz <= z1; ++lz)
                 for (int32_t lx = x0; lx <= x1; ++lx) {
                     const size_t i = index(lx, lz);
@@ -206,8 +208,12 @@ namespace vortex::sim {
                         if (frozenSince[i] < 0) frozenSince[i] = static_cast<int32_t>(step);
                     } else {
                         frozenSince[i] = -1;
+                        molten = true;
                     }
                 }
+            // Once the sources are dry and every wet column has crusted, nothing moves, rises or melts again: the rest of the
+            // steps would change no state (the cells and their steps are the same).
+            if (!molten && step + 1 >= emitSteps) break;
         }
         out.pouredQ = emitted;
 

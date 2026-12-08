@@ -222,7 +222,7 @@ namespace vortex::sim {
             s.pour.hollowRows = 2;
             s.pour.waves = 4;
             s.pour.setGroups = 4;
-            // The stream (magic.md "The stream"): 48 voxels from the hands 5 times a second at 7 m/s, 5 mana a pulse.
+            // The stream (magic.md "The stream"): 48 voxels from the hands 5 times a second at 7 m/s, 8 mana a pulse.
             s.pour.streamPeriodTicks = 12;
             s.pour.streamVolume = U16(static_cast<int32_t>(std::max<long>(1, std::min<long>(60000, std::lround(48.0 * cube)))));
             s.pour.streamMana = Mana(8.0);

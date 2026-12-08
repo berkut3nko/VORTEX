@@ -60,7 +60,9 @@ export namespace vortex::net {
     /// 28: [mech-2] ropes in sessions: EntityKind::Rope 4 (a 35 B rope state after the spawn's 6 B, with [mech-5]'s holder
     /// byte), RopeCut 44 (12 B); [mech-5] rope flags Climb 4 and Tether 8, the mechanism desc's ownerTeam (+1 B, 64 B),
     /// PlayerButton_Rope 128 (kPlayerButtonMask 255).
-    inline constexpr uint16_t kProtocolVersion = 28;
+    /// 29: magic.md "The stream": PlayerInput::spell carries sim::kStreamSpellFlag 128 over the streamed spell while the
+    /// Charge level holds a stream (no byte added; a Spell edge never carries it).
+    inline constexpr uint16_t kProtocolVersion = 29;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {

@@ -638,15 +638,19 @@ on, the volume is kept, the grid is the same mirrored, the edges freeze before t
 **The stream (the owner, 2026-12-08: "pour metal stream from player on RMB hold with active mana drain").** On the
 bar, Molten Pour is a channelled spell: a stream of molten metal runs from the caster's hands while RMB is held, and
 mana drains while it runs. A tapped or drawn Molten Pour (the advanced mode, scripts, drills) is the lobbed pour above.
-- **Input.** The client holds `PlayerButton_Charge` with `PlayerInput::spell` = Molten Pour while RMB is down, and
-  sends no Spell edge at the release. `StepPlayer` is unchanged (the hold walks slowly, as a charge does), so
-  `kPlayerRuleRevision` stays 8. The input already carries both bytes every tick: no protocol bump.
+- **Input.** The client holds `PlayerButton_Charge` with `PlayerInput::spell` = Molten Pour | `sim::kStreamSpellFlag`
+  (128) while RMB is down, and sends no Spell edge at the release. The flag keeps a charge of Molten Pour (the advanced
+  mode) or a release waiting out the gap from being read as a stream. `StepPlayer` is unchanged (the hold walks slowly,
+  as a charge does: intended, the caster stands to pour), so `kPlayerRuleRevision` stays 8. No byte is added; the
+  flag's meaning is protocol 29.
 - **The pulse rule** (`sim::StreamPulseDue`, server and offline, integers only, state in the caster's `CasterState`):
   at each tick whose stepped input holds Charge with Molten Pour selected and no Spell edge, the stream starts (first
   pulse at once) and pulses every `streamPeriodTicks` (12, the spell gap: 5 a second). A pulse is due only when the
   caster has `streamMana` (8 mana); when it has not, the stream is dry and stays off until the hold ends. A release, a
-  death or another selection ends it. The server reads the Charge level of the player's last real input: a join or a
-  new life sets every level (no edge there), and a missing input repeats those levels, so they never start a stream.
+  death or another selection ends it. The server reads the Charge level and the flag of the player's last real input,
+  for at most `repeatInputTicks` after it (a client that stops sending stops pouring, as it stops walking): a join's or
+  a new life's levels ("every button", no edge there) never start a stream. Offline the game reads its own hand's
+  stream state, with the same flag.
 - **A pulse** is an ordinary cast (`SpellCast::stream`) with no spell gap (it neither waits for the gap nor starts
   one): the cast queue and the work budget, its own `CastFx` and self-contained ops. A pulse of a spell with no stream
   is refused `NotBuilt`. It is `sim::StreamedSpell` of Molten Pour: `streamVolume` (48 voxels at 0.125 m) on the pour

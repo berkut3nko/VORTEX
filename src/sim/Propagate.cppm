@@ -254,7 +254,7 @@ export namespace vortex::sim {
     };
     struct PourResult {
         std::vector<PourCell> cells;        ///< (z, y, x) order
-        uint32_t visits = 0;                ///< ground reads plus wet column-steps
+        uint32_t visits = 0;                ///< ground reads, wet column-steps and the box swept each step
         uint32_t wetColumns = 0;            ///< columns that held metal at the end
         uint64_t pouredQ = 0, keptQ = 0, lostQ = 0;   ///< keptQ + lostQ == pouredQ
     };

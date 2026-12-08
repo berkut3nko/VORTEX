@@ -26,13 +26,15 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   behind, heat lost faster where it is thin. Flat ground holds a thick puddle; a slope a thin, long tongue; a dip
   fills on the way. A hollow still fills level, now from the bottom up. The cells land in 4 slag bands by arrival and
   set in up to 4 groups by heat (the crust from about 1 s, the core 4.2 s after the landing); each band heats what
-  it touches (timber kindles, iron and knit glow hot). No protocol or player rule bump; `SpellTableHash` changes and
-  the cast goldens are re-pinned. On the bar Molten Pour is now a stream (the owner, 2026-12-08: "pour metal stream
-  from player on RMB hold with active mana drain"): while RMB holds it, the Charge level with Molten Pour's spell byte
-  makes the server (and the offline game) cast a 48-voxel pulse from the hands every 12 ticks (`sim::StreamPulseDue`),
+  it touches (timber kindles, iron and knit glow hot). Protocol 29 (the stream flag on the spell byte), no player rule
+  bump; `SpellTableHash` changes and the cast goldens are re-pinned. On the bar Molten Pour is now a stream (the owner, 2026-12-08: "pour metal stream
+  from player on RMB hold with active mana drain"): while RMB holds it, the Charge level with Molten Pour's spell byte and
+  `sim::kStreamSpellFlag` makes the server (and the offline game) cast a 48-voxel pulse from the hands every 12 ticks (`sim::StreamPulseDue`),
   8 mana each, so a full pool pours for about 4 s; too little mana makes the stream dry until RMB is released. The
   lobbed pour stays in the advanced mode. Open: no liquid look while it runs (slag ids appear band by band); the
-  stream's look is the pulses' glowing flights; a watcher also sees the caster's charge rune.
+  stream's look is the pulses' glowing flights; a watcher also sees the caster's charge rune. A pulse is about 6 ops, so
+  a streaming player adds about 30 ops a second (four of them wrap a client's 1024-op ring in about 9 s, lesson L12): not
+  yet run in G17 / G19 with streaming bots.
   [design/magic.md](design/magic.md) "Molten Pour's pour (decided 2026-12-08)".
 - **Longer walls and sloped bridges (2026-12-08, the owner's week plan items 4 and 5):** built, not reviewed by the
   owner; owner check 50. A drawn Barricade Wave wall reaches 16 m (10 m before; 90 mana at most), Rising Spire's stairs

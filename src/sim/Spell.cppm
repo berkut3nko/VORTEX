@@ -18,6 +18,9 @@ export namespace vortex::sim {
     using SpellId = uint8_t;
     /// 0..15 the matrix; 16 Kindle and 17 Pour are spread.md's drills (not built here).
     inline constexpr SpellId kSpellCount = 18;
+    /// The spell byte's stream flag (magic.md "The stream", protocol 29): PlayerInput::spell is the streamed spell with this
+    /// bit while the Charge level holds a stream, so a charge of the same spell is never a stream.
+    inline constexpr uint8_t kStreamSpellFlag = 0x80;
 
     constexpr SpellId MakeSpell(Form f, Element e) { return static_cast<SpellId>(static_cast<uint8_t>(f) * 4 + static_cast<uint8_t>(e)); }
     constexpr Form FormOf(SpellId s) { return static_cast<Form>(s / 4); }

@@ -98,6 +98,7 @@ namespace vortex::net {
         pl.state = sim::PlayerState{};
         pl.state.position = glm::vec3(feet);
         pl.state.lastButtons = sim::kPlayerButtonMask;
+        pl.last.buttons = 0;   // magic.md "The stream": a stream held before the death does not repeat into the new life
         sim::StartFreshLife(pl.state);   // magic.md: no root, pin or push for the guard's length
         pl.lateJump = false;
         sim::RestorePlayer(zone->simulation->Physics(), pl.character, pl.state);
@@ -254,8 +255,10 @@ namespace vortex::net {
             if (lateJump) pl.state.lastButtons = static_cast<uint8_t>(levels & sim::kPlayerButtonMask);
             // magic.md "Presentation": while the Charge button is held, the input's spell byte names the spell being
             // charged; the remote record's element bits show its element (not the element of the last Spell edge).
-            if ((pl.state.status & sim::PlayerStatus_Charging) != 0 && input.spell < 16)
-                pl.spellElement = static_cast<uint8_t>(sim::ElementOf(input.spell));
+            // A stream's byte carries kStreamSpellFlag over its spell.
+            const uint8_t charged = static_cast<uint8_t>(input.spell & ~sim::kStreamSpellFlag);
+            if ((pl.state.status & sim::PlayerStatus_Charging) != 0 && charged < 16)
+                pl.spellElement = static_cast<uint8_t>(sim::ElementOf(charged));
             stats.heldTicks += r.held ? 1u : 0u;
             EnvironmentDamage(peer->slot, before, pl.state);   // [wp-7] falls, lava, the void (Live only)
             if (MovingWindow()) LeashPlayer(*peer);            // [world-2a]
@@ -274,10 +277,16 @@ namespace vortex::net {
             else if (!consumed && (r.pressed & sim::PlayerButton_Cast) != 0) RejectCast(*peer, now);
             if (!consumed && r.spell) CaptureSpell(*peer, input, pl.state, r.charge);
             // magic.md "The stream": the Charge level held on a spell with a stream pours a pulse every streamPeriodTicks.
-            // The last real input holds Charge: a new life's or a join's repeated levels are "every button" (no edge there).
-            const bool streamHeld = pl.anyInput && !consumed && !r.spell && (pl.last.buttons & sim::PlayerButton_Charge) != 0;
-            if (sim::StreamPulseDue(zone->castContext, spellTable, static_cast<uint8_t>(peer->slot + 1), streamHeld, input.spell, now))
-                CaptureStream(*peer, input, pl.state);
+            // It reads the last real input (a join's or a new life's levels are "every button", no edge there), and only for
+            // repeatInputTicks after it: a client that stops sending stops its stream, as it stops walking.
+            const bool streamHeld = pl.anyInput && !consumed && !r.spell && now - pl.lastRealTick <= settings.repeatInputTicks &&
+                                    (pl.last.buttons & sim::PlayerButton_Charge) != 0 && (pl.last.spell & sim::kStreamSpellFlag) != 0;
+            const sim::SpellId streamed = static_cast<sim::SpellId>(pl.last.spell & ~sim::kStreamSpellFlag);
+            if (sim::StreamPulseDue(zone->castContext, spellTable, static_cast<uint8_t>(peer->slot + 1), streamHeld, streamed, now)) {
+                sim::PlayerInput pulse = input;
+                pulse.spell = streamed;
+                CaptureStream(*peer, pulse, pl.state);
+            }
             if (!consumed && (r.pressed & sim::PlayerButton_Use) != 0) PlayerUse(*peer, input, &pl.state, now);
             if ((r.pressed & sim::PlayerButton_Crate) != 0) PlayerCrate(*peer, input, pl.state);
             if ((r.pressed & sim::PlayerButton_Rope) != 0 && !(Lives() && fight.fighters[peer->slot].dead)) PlayerRopeTool(*peer, input);   // [mech-5]
