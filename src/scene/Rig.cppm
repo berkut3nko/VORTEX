@@ -10,13 +10,20 @@ export module vortex.scene:rig;
 
 import vortex.math;
 
-// The rigid-part rig of characters (engine/docs/design/characters.md "The rig"): 7 bones, clips as key tables, an
-// animator that blends them by speed and state. GPU-free: the game draws one voxel model per bone.
+// The rigid-part rig of characters (engine/docs/design/characters.md "The rig"): 12 bones, clips as key tables, an
+// animator that blends them by speed and state and adds the cape's spring and the lean. GPU-free: the game draws one
+// voxel model per bone that has one.
 
 export namespace vortex::scene {
 
-    enum class Bone : uint8_t { Pelvis = 0, Torso = 1, Head = 2, ArmL = 3, ArmR = 4, LegL = 5, LegR = 6 };
-    inline constexpr int kBoneCount = 7;
+    /// @brief The bones. `ArmL` / `ArmR` are the upper arms, `LegL` / `LegR` the thighs. The forearms (with the hands),
+    /// the shins (with the boots) and the cape ([chr-5]) come after them, so the first 7 keep their numbers. A parent
+    /// always has a lower number than its children.
+    enum class Bone : uint8_t {
+        Pelvis = 0, Torso = 1, Head = 2, ArmL = 3, ArmR = 4, LegL = 5, LegR = 6,
+        ForearmL = 7, ForearmR = 8, ShinL = 9, ShinR = 10, Cape = 11,
+    };
+    inline constexpr int kBoneCount = 12;
 
     /// @brief One bone at rest: its parent (-1 for the root), its pivot in the parent's frame and its box from the pivot.
     /// Units are figure voxels; the figure stands on y = 0 and faces -z at yaw 0.
@@ -24,6 +31,8 @@ export namespace vortex::scene {
         int8_t parent = -1;
         glm::vec3 pivot{0.0f};
         glm::ivec3 boxMin{0}, boxMax{0};
+        /// Euler degrees (as the clips) under every pose: a goblin's hunch and bent knees, a person's soft elbows. [chr-5]
+        glm::vec3 rest{0.0f};
     };
 
     struct RigDesc {
@@ -34,8 +43,10 @@ export namespace vortex::scene {
 
     /// @brief A person: 29 voxels (1.81 m at 1/16 m).
     RigDesc HumanRig();
-    /// @brief A goblin: 18 voxels (1.13 m at 1/16 m), a large head, short legs.
+    /// @brief A goblin: 19 voxels (1.19 m at 1/16 m) before its hunch; a large head, long arms, short bent legs.
     RigDesc GoblinRig();
+    /// @brief BoneDesc::rest of `bone` as a rotation.
+    glm::quat RestRotation(const RigDesc& rig, int bone);
 
     enum class Clip : uint8_t {
         Idle = 0, Walk = 1, Run = 2, Fall = 3, Cast = 4, Hit = 5, Die = 6, Attack = 7,
@@ -50,11 +61,11 @@ export namespace vortex::scene {
     /// @brief A held full-body pose that an action asks for (AnimInput::special).
     enum class Special : uint8_t { None = 0, SlamRaise = 1, SlamStrike = 2, ChargeCrouch = 3, ChargeRun = 4 };
 
-    /// @brief A pose: each bone's rotation in its parent's frame and the pelvis lift (figure voxels).
+    /// @brief A pose: each bone's rotation in its parent's frame (on top of its rest rotation) and the pelvis lift
+    /// (figure voxels).
     struct Pose {
-        std::array<glm::quat, kBoneCount> local{glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
-                                                glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
-                                                glm::quat(1.0f, 0.0f, 0.0f, 0.0f)};
+        Pose() { local.fill(glm::quat(1.0f, 0.0f, 0.0f, 0.0f)); }
+        std::array<glm::quat, kBoneCount> local;
         float lift = 0.0f;
     };
 
@@ -85,6 +96,9 @@ export namespace vortex::scene {
         float air = 0.0f;             ///< 0 on the ground .. 1 in the air
         float castAge = 1.0e9f, hitAge = 1.0e9f, attackAge = 1.0e9f, deadAge = 0.0f;
         float speed = 0.0f;           ///< smoothed speed
+        float accel = 0.0f;           ///< smoothed change of the smoothed speed (m/s^2); the body leans into it [chr-5]
+        float cape = 0.0f;            ///< the cape's swing, degrees about x (negative: back and up) [chr-5]
+        float capeRate = 0.0f;        ///< its rate, degrees per second
         uint8_t castSeq = 0, hitSeq = 0, attackSeq = 0;
         Special special = Special::None;
         float specialAge = 0.0f;      ///< seconds since `special` changed
@@ -92,6 +106,10 @@ export namespace vortex::scene {
         bool seen = false;            ///< false until the first Animate (takes the counters without playing)
         bool dead = false;
     };
+
+    /// @brief The cape's swing (degrees about x, negative is back) that the animator's spring follows for this smoothed
+    /// speed, air blend and walk phase. [chr-5]
+    float CapeTarget(float speed, float air, float walkPhase);
 
     /// @brief Advances `animator` by `dt` seconds and returns the blended pose.
     Pose Animate(Animator& animator, const AnimInput& input, float dt, const RigDesc& rig);
