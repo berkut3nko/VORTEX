@@ -112,15 +112,21 @@
 
 ## Far figures (`[chr-5]`)
 
-The cheap path. A figure farther than the far distance from the camera (20 m; `--figure-detail M`; 1 m of hysteresis,
-`scene::FarDetail`) draws its far parts on the kind's far rig: 7 parts, as many as the `[chr-1]` figures. Each upper
-arm with its forearm and each thigh with its shin are one model (`scene::MergeChildPart`: the child at its rest
-rotation, sampled back so a bent child has no holes; the far rig takes the merged box), so the elbows and the knees no
-longer bend; the pelvis, the torso and the head are the near models. A person's far parts have no cape and no tool (the
-parts that cost the most and are 1-3 pixels wide at 20 m); a goblin keeps its club. The kind makes them once
-(`MakeHumanKind`, `MakeGoblinKind`); a figure makes its far entities the first time it turns far and then shows one set
-or the other. The pose is the same, so a switch moves no part except the forearms and shins; the hat, the robe and the
-team colours stay. The game sets the viewer once a frame (`SetFigureViewer`, offline and in a session).
+The cheap path. A figure farther than the far distance from the camera (35 m, the owner's choice of 2026-12-08: the
+detail is much of the look, so it stays where it can be seen; `--figure-detail M`; 1 m of hysteresis,
+`scene::FarDetail`) draws its far parts on the kind's far rig: 7 parts, as many as the `[chr-1]` figures, at half the
+resolution (1/8 m voxels, the world's).
+- **Merged limbs**: each upper arm with its forearm and each thigh with its shin are one model
+  (`scene::MergeChildPart`: the child at its rest rotation, sampled back so a bent child has no holes; the far rig
+  takes the merged box), so the elbows and the knees no longer bend.
+- **No cape, no tool** on a person (the parts that cost the most, under a pixel wide at 35 m); a goblin keeps its club.
+- **Half the resolution** (`voxel::Halved`): a coarse voxel is solid when 2 of its 8 fine voxels are; its id is the one
+  with the most voxels in the cell for its count in the whole part, so a rare id (the eyes, the mouth, the rune, the
+  trim, a goblin's glowing eyes) wins its cells and stays, a little bolder. The far boxes sit on even fine voxels and
+  the parts are drawn at twice the figure voxel.
+- The kind makes them once (`MakeHumanKind`, `MakeGoblinKind`); a figure makes its far entities the first time it
+  turns far and then shows one set or the other. The pose is the same, so the hat, the robe and the team colours stay
+  in place. The game sets the viewer once a frame (`SetFigureViewer`, offline and in a session).
 
 ## Villagers and dialogue (`[chr-2]`)
 
@@ -221,7 +227,7 @@ team colours stay. The game sets the viewer once a frame (`SetFigureViewer`, off
 | `[chr-2]` | Villagers and dialogue | the placement and the loop are functions of the plan and the tick (a test); the dialogue parser (a test); a screenshot of the dialogue box. **Built** |
 | `[chr-3]` | Goblins: the brain, damage, the wire, respawn | sim tests; a `vortex_server` bot run in the dungeon with hashes equal and entities agreeing; a headless offline script. **Built** |
 | `[chr-4]` | Goblins remade: faster and harder hits, flanks, a retreat to cover, the chief's slam and charge with wind-ups, the hurt flinch and 3 blood stages (protocol 25) | `GoblinBrain.*` tests of the flanks, the retreat and each special (wind-up ticks, then damage in range only); `GoblinWire.*` for the new bytes; G28; a `vortex_server` bot run in the dungeon with hashes equal and entities agreeing; screenshots of the blood stages and of each wind-up. **Built** |
-| `[chr-5]` | Characters remade: 12 bones (forearms, shins, cape), rest poses (the goblin's hunch), sculpted rounded parts, trades for the villagers, mages in robes, pointed hats, capes and staffs, new walk, run, idle, cast, charge, hit, die and swing clips, the lean and the cape's spring. Presentation only: no wire, rule or server change | `Rig.*` (bones, hunch, knees, cape, lean, swing) and `Sculpt.*` tests; `--lineup` close-ups of every kind; the frame cost of many figures (m); G3, G23, G28 screenshots; owner check 52. **Built** |
+| `[chr-5]` | Characters remade: 12 bones (forearms, shins, cape), rest poses (the goblin's hunch), sculpted rounded parts, trades for the villagers, mages in robes, pointed hats, capes and staffs, new walk, run, idle, cast, charge, hit, die and swing clips, the lean and the cape's spring; the upright staff; far figures (7 parts at half the resolution beyond 35 m). Presentation only: no wire, rule or server change | `Rig.*` (bones, hunch, knees, cape, lean, swing) and `Sculpt.*` tests; `--lineup` close-ups of every kind; the frame cost of many figures (m); G3, G23, G28 screenshots; owner check 52. **Built** |
 
 ## As built
 
@@ -266,27 +272,32 @@ the machine, so the GPU figures are noisy).
   crouch; the red marks show, paler in daylight than in the cave.
 - **Not checked by us ([chr-4]):** the feel and the difficulty of a fight in a window, whether the wind-ups can be read
   and dodged, how the flanks and the retreat look, and the slam's push in a real session (owner check 40).
-- **[chr-5]** (2026-12-08, the owner's Windows PC, dev build, headless.) `vortex.voxel:sculpt` (`voxel::FillBlob`,
-  `FillTaper`, `FillCone`, `Paint`, `PaintFront`, `MirroredX`); the 12-bone `scene::HumanRig` and `scene::GoblinRig`
-  with rest rotations; the new clips, the lean and the cape's spring in `scene::Animate`; the game's `Figures.cpp`
-  sculpts every kind and `--lineup` shows them side by side. Tests `Rig.*` (15) and `Sculpt.*` (6). Cost:
-  `--figures N --camera=84,12.5,92,0,-0.25` (the [chr-1] command; mages, the heaviest kind; the means of frames
-  300-499; this branch 3 runs, main's build 2 runs, the same hour, nothing else on the GPU; a first run at 9.06 ms
-  with no figures was a warm-up and is left out):
+- **[chr-5]** (2026-12-08, the owner's Windows PC, dev build, headless, on AC power.) `vortex.voxel:sculpt`
+  (`voxel::FillBlob`, `FillTaper`, `FillCone`, `Paint`, `PaintFront`, `MirroredX`, `Halved`); the 12-bone
+  `scene::HumanRig` and `scene::GoblinRig` with rest rotations; the new clips, the lean and the cape's spring in
+  `scene::Animate`; `scene::MergeChildPart` and `scene::FarDetail` for far figures; the game's `Figures.cpp` sculpts
+  every kind, keeps the staff upright and switches far figures; `--lineup` shows the kinds side by side. Tests `Rig.*`
+  (18) and `Sculpt.*` (7). Cost: `--figures N --camera=84,12.5,92,0,-0.25` (the [chr-1] command; mages, the heaviest
+  kind, 7-21 m from the camera; the means of frames 300-499; the least of 4 runs, each run started only with no build,
+  test or game of another worktree running; the old figures: main's build before the merge of `feature/characters`,
+  the least of 4 runs in the same way):
 
-  | Figures | Main ([chr-1] figures) | This branch ([chr-5] figures) |
-  |---|---|---|
-  | 0 | GPU 2.71-2.73 ms | GPU 2.70-2.71 ms |
-  | 10 | 2.89-2.90 ms (70 instances), +0.18 ms | 3.26 ms (120 instances), +0.56 ms |
-  | 40 | 2.95-2.96 ms (280 instances), +0.24 ms | 3.53-3.55 ms (480 instances), +0.84 ms |
+  | Figures | Old ([chr-1], 7 parts) | Near ([chr-5], `--figure-detail -1`) | Far path (`--figure-detail 0`) |
+  |---|---|---|---|
+  | 0 | GPU 2.71 ms | 2.69 ms | 2.68 ms |
+  | 10 | 2.89 ms (70 instances), +0.18 ms | 3.22 ms (120), +0.53 ms | 3.06 ms (70), +0.38 ms |
+  | 40 | 2.94 ms (280), +0.23 ms | 3.43 ms (480), +0.74 ms | 3.22 ms (280), +0.54 ms |
 
-  The pose costs 0.011-0.013 ms per frame for 10 figures and 0.027-0.036 ms for 40 (about as before). The GPU cost is
-  about 3x the old figures', probably because the larger, partly empty boxes of the hat, the staff and the cape are traced by every
-  ray that enters them. Not measured on the UHD 620 (an estimate from the usual 3-4x ratio: 2-3 ms for 40 mages near
-  the camera). A cheap path (a distance at which the cape and the staff are hidden, or one merged model for a far
-  figure) is not built: open.
-- **Not checked by us ([chr-5]):** the windowed look and the feel of the clips; whether the staff clips through the
-  body in the charge and the cast poses; the cost on the UHD 620 (owner check 52).
+  The far path takes 0.15-0.2 ms (about 30 %) off; with the default 35 m it works only on figures that far, so this
+  view (7-21 m) costs the near column. Halving the resolution took off less than merging the limbs (7 parts at full
+  resolution: +0.42 / +0.60 ms in a noisier run), so the cost follows the screen area of the part boxes more than
+  their voxels. Part by part (`--figures`, 10 / 40 mages, a noisy hour, the differences only): no cape -0.03 / 0 ms,
+  no staff -0.19 / -0.25 ms, no pointed hat (a hood) -0.71 / -0.33 ms. The hat's tall box, mostly empty round its
+  cone, is the largest term. A tighter hat (the cone as a part of its own, its box round the cone) is the next step if
+  the cost matters: open. The pose costs 0.011-0.036 ms per frame for 10-40 figures. Not measured on the UHD 620 (an
+  estimate from the usual 3-4x ratio: 1.5-3 ms for 40 mages near the camera).
+- **Not checked by us ([chr-5]):** the windowed look and the feel of the clips; the switch at 35 m in motion; the cost
+  on the UHD 620 (owner check 52).
 
 ## Rejected alternatives
 
