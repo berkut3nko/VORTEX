@@ -20,6 +20,14 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[chr-5] characters remade (2026-12-08, the owner's request):** built, reviewed by an assistant, not by the owner;
+  owner check 52. 12 bones (forearms, shins, a cape) with rest poses (the goblin's hunch); parts sculpted from rounded
+  blobs, tapers and cones (`vortex.voxel:sculpt`); players are mages (a pointed hat, a robe, a cape, trim in the team
+  colour, a rune, a staff); villagers show their trade; goblins have big ears, a hooked nose, long arms and a club.
+  New walk, run, idle, cast, charge, hit, die and swing clips, a lean into a start and a cape on a spring.
+  Presentation only: no wire, rule or protocol bump. Cost (m, Windows PC): 40 mages near the camera +0.84 ms GPU
+  (+0.24 ms with the old figures). Open: no cheap path for far figures; the staff may clip through the body in the
+  charge and the cast poses; not measured on the UHD 620. [design/characters.md](design/characters.md) "As built".
 - **Longer walls and sloped bridges (2026-12-08, the owner's week plan items 4 and 5):** built, not reviewed by the
   owner; owner check 50. A drawn Barricade Wave wall reaches 16 m (10 m before; 90 mana at most), Rising Spire's stairs
   and bridges 16 m along the slope, the gesture path 24 m on the server (12 m) and 20 m in the client's sampler (it
@@ -243,7 +251,7 @@ never been measured.
 
 ## State
 
-Tests: **1529** in ctest: 1521 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1542** in ctest: 1534 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

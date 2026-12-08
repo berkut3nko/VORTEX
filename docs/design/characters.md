@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[chr-1]`, `[chr-2]` and `[chr-3]` built, not reviewed (2026-12-01); `[chr-4]` built, not reviewed (2026-12-03); `[chr-5]` built and reviewed (2026-12-08): see "As built". |
+| Status | `[chr-1]`, `[chr-2]` and `[chr-3]` built, not reviewed (2026-12-01); `[chr-4]` built, not reviewed (2026-12-03); `[chr-5]` built and reviewed by an assistant, not by the owner (2026-12-08): see "As built". |
 | Decided | The owner (2026-12-08, `[chr-5]`): figures need not be boxes; the player must be easy to pick out among the NPCs; mages wear cool clothing. The owner, product roadmap (game repository `docs/product/roadmap-and-launch.md` 4.1, 4.3, 6.2 C4 and C7): animation between Minecraft and Hytale, no face animation; NPCs are voxel figures with a small idle motion and text dialogue on the HUD; the cave is a PvE dungeon. The owner (2026-12-03, `[chr-4]`): goblins smarter, faster and more dangerous, an animation when they are hurt, red blood voxels, special attacks for the chief. Us (this design, 2026-12-01 and 2026-12-03): everything else. |
 | Marks | (e) is an estimate. (m) is a measurement. Code read at engine `35b81d0`. |
 
@@ -254,6 +254,27 @@ the machine, so the GPU figures are noisy).
   crouch; the red marks show, paler in daylight than in the cave.
 - **Not checked by us ([chr-4]):** the feel and the difficulty of a fight in a window, whether the wind-ups can be read
   and dodged, how the flanks and the retreat look, and the slam's push in a real session (owner check 40).
+- **[chr-5]** (2026-12-08, the owner's Windows PC, dev build, headless.) `vortex.voxel:sculpt` (`voxel::FillBlob`,
+  `FillTaper`, `FillCone`, `Paint`, `PaintFront`, `MirroredX`); the 12-bone `scene::HumanRig` and `scene::GoblinRig`
+  with rest rotations; the new clips, the lean and the cape's spring in `scene::Animate`; the game's `Figures.cpp`
+  sculpts every kind and `--lineup` shows them side by side. Tests `Rig.*` (15) and `Sculpt.*` (6). Cost:
+  `--figures N --camera=84,12.5,92,0,-0.25` (the [chr-1] command; mages, the heaviest kind; the means of frames
+  300-499; this branch 3 runs, main's build 2 runs, the same hour, nothing else on the GPU; a first run at 9.06 ms
+  with no figures was a warm-up and is left out):
+
+  | Figures | Main ([chr-1] figures) | This branch ([chr-5] figures) |
+  |---|---|---|
+  | 0 | GPU 2.71-2.73 ms | GPU 2.70-2.71 ms |
+  | 10 | 2.89-2.90 ms (70 instances), +0.18 ms | 3.26 ms (120 instances), +0.56 ms |
+  | 40 | 2.95-2.96 ms (280 instances), +0.24 ms | 3.53-3.55 ms (480 instances), +0.84 ms |
+
+  The pose costs 0.011-0.013 ms per frame for 10 figures and 0.027-0.036 ms for 40 (about as before). The GPU cost is
+  about 3x the old figures', probably because the larger, partly empty boxes of the hat, the staff and the cape are traced by every
+  ray that enters them. Not measured on the UHD 620 (an estimate from the usual 3-4x ratio: 2-3 ms for 40 mages near
+  the camera). A cheap path (a distance at which the cape and the staff are hidden, or one merged model for a far
+  figure) is not built: open.
+- **Not checked by us ([chr-5]):** the windowed look and the feel of the clips; whether the staff clips through the
+  body in the charge and the cast poses; the cost on the UHD 620 (owner check 52).
 
 ## Rejected alternatives
 
