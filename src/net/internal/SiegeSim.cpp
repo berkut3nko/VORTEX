@@ -165,8 +165,8 @@ namespace vortex::net {
 
     SiegePilot::SiegePilot(uint32_t id, SiegeRoute route) : m_Id(id), m_Route(std::move(route)) {}
 
-    SiegePilot::SiegePilot(uint32_t id, std::string defenceName, const glm::vec3& at)
-        : m_Id(id), m_Defend(true), m_DefenceName(std::move(defenceName)), m_DefendAt(at) {}
+    SiegePilot::SiegePilot(uint32_t id, std::string defenceName, const glm::vec3& at, bool leave)
+        : m_Id(id), m_Defend(true), m_Leave(leave), m_DefenceName(std::move(defenceName)), m_DefendAt(at) {}
 
     std::string SiegePilot::StepName() const {
         if (m_Defend) return m_DefenceName;
@@ -177,7 +177,7 @@ namespace vortex::net {
     void SiegePilot::Checkpoint(const Client& client, const std::string& what) {
         const glm::vec3 feet = client.Player().position;
         Log::Info("SiegeSim: bot {} route {}: {} at {:.1f} s (mana {}, blasts {}, beams {}, stairs {}, deaths {}) feet ({:.1f}, {:.1f}, {:.1f})", m_Id,
-                  m_Route.name, what, static_cast<double>(m_Tick) / 60.0, client.Magic().mana / 60, m_Counters.blasts, m_Counters.beams,
+                  m_Route.name, what, static_cast<double>(m_Tick - m_StartTick) / 60.0, client.Magic().mana / 60, m_Counters.blasts, m_Counters.beams,
                   m_Counters.stairs, m_Counters.deaths, feet.x, feet.y, feet.z);
     }
 
@@ -498,12 +498,22 @@ namespace vortex::net {
             m_LastButtons = 0;
             return in;
         }
+        // In Hollowkeep's event (castle-siege.md "The event") a route begins with Live: an attacker waits at its point
+        // through Open and Muster (its casts in the castle box are held), so the defenders' claim is never contested.
+        const RoundUpdate& round = client.RoundOf();
+        const bool event = round.castle.Active();
+        const bool live = round.phase == sim::RoundPhase::Live || round.phase == sim::RoundPhase::Ended;
         if (m_Defend) {
             if (m_Tick == 1) Log::Info("SiegeSim: defender {} at {} from {:.1f} s", m_Id, m_DefenceName, 0.0);
-            in = Defend(client, simulation);
+            // In Open it stands in the hall for the claim (the siege sim puts it there); a leaver stands still from Live on
+            // (the siege sim moves it out of the dome).
+            const bool claiming = event && round.phase == sim::RoundPhase::Warmup;
+            if (!claiming && !(m_Leave && event && live)) in = Defend(client, simulation);
+        } else if (event && !live) {
+            m_StartTick = m_StepTick = m_ProgressTick = m_Tick;
         } else if (m_ReachedTick == 0) {
             if (Inside(m_Route.sanctum, client.Player().position, 0.25f)) {
-                m_ReachedTick = m_Tick;
+                m_ReachedTick = std::max(1u, m_Tick - m_StartTick);
                 Checkpoint(client, "sanctum");
             } else if (m_Step < m_Route.steps.size()) {
                 const SiegeStep& step = m_Route.steps[m_Step];

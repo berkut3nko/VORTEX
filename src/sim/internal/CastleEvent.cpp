@@ -109,6 +109,25 @@ namespace vortex::sim {
         return {sides.begin(), sides.end()};
     }
 
+    uint32_t CastleForfeitWinner(const CastleEventState& s, std::span<const CastlePlayer> players, const std::map<uint32_t, uint32_t>& kills) {
+        uint32_t best = 0, bestKills = 0, bestEntry = 0;
+        for (const CastlePlayer& p : players) {
+            const auto kept = s.slotSide.find(p.slot);
+            if (kept == s.slotSide.end() || kept->second == s.defenders) continue;
+            const uint32_t side = kept->second;
+            const auto k = kills.find(side);
+            const uint32_t n = k != kills.end() ? k->second : 0;
+            const auto e = s.entryTick.find(side);
+            const uint32_t entry = e != s.entryTick.end() ? e->second : std::numeric_limits<uint32_t>::max();
+            if (best == 0 || n > bestKills || (n == bestKills && (entry < bestEntry || (entry == bestEntry && side < best)))) {
+                best = side;
+                bestKills = n;
+                bestEntry = entry;
+            }
+        }
+        return best;
+    }
+
     uint32_t CastleRespawnTicks(uint32_t ownCount, uint32_t largestEnemyCount) {
         const uint32_t own = std::max(ownCount, 1u), enemy = std::max(largestEnemyCount, 1u);
         return std::clamp(180u * own / enemy, 120u, 600u);
@@ -198,13 +217,16 @@ namespace vortex::sim {
         }
         case RoundPhase::Ended: {
             const bool defendersWon = in.winner == kSiegeDefenders;
+            const bool noWinner = in.winner != kSiegeDefenders && in.winner != kSiegeAttackers;
             const bool ownWon = defendersWon ? defend : (in.ownSide != 0 && !defend && (v.winnerSide == 0 || v.winnerSide == in.ownSide));
             t.banner = "HOLLOWKEEP - ENDED";
-            t.result = std::string(ownWon ? "VICTORY - " : "DEFEAT - ") +
+            t.result = std::string(noWinner ? "NO WINNER - " : ownWon ? "VICTORY - " : "DEFEAT - ") +
                        (in.end == RoundEnd::Held     ? (v.winnerSide != 0 ? "SIDE " + std::to_string(v.winnerSide) + " HELD THE SANCTUM" : std::string("THE SANCTUM HELD"))
                         : in.end == RoundEnd::Time   ? std::string("THE KEEP HELD OUT")
                         : in.end == RoundEnd::Broken ? std::string("THE ATTACKERS ARE BROKEN")
-                                                     : std::string("THE EVENT IS OVER"));
+                        : in.end == RoundEnd::Forfeit
+                            ? (v.winnerSide != 0 ? "SIDE " + std::to_string(v.winnerSide) + " WINS - THE DEFENDERS LEFT" : std::string("THE DEFENDERS LEFT"))
+                            : std::string("THE EVENT IS OVER"));
             if (in.end == RoundEnd::Held && v.escaped > 0)
                 t.result += "   " + std::to_string(v.escaped) + (v.escaped == 1 ? " DEFENDER ESCAPED" : " DEFENDERS ESCAPED");
             break;
@@ -336,6 +358,11 @@ namespace vortex::sim {
                 s.abandoned = abandoned;
                 out.abandonedChanged = true;
             }
+            // Forfeit (win condition 5): no defender, alive or dead, in the dome for forfeitTicks.
+            bool inDome = false;
+            for (const CastlePlayer& p : players) inDome = inDome || (sideOf(p) == s.defenders && InDome(plan, p.feet));
+            s.noDefenderTicks = inDome ? 0 : s.noDefenderTicks + 1;
+            out.forfeit = s.noDefenderTicks >= rules.forfeitTicks;
         }
         if (s.phase == CastlePhase::Live || s.phase == CastlePhase::Muster) {
             // The defenders' points: lost after pointTicks with an attacker alive in the room and no defender; regained the
@@ -455,6 +482,7 @@ namespace vortex::sim {
             return n;
         }
         constexpr uint32_t kFreshTicks = 600, kSpawnTicks = 900, kWardAfterTicks = 300, kGateTicks = 600, kDigTicks = 600;
+        constexpr float kGateReach = 2.0f;   ///< metres round a gate's box: its mechanism's body and its hinge column
     }
 
     SiegeCompassPlan MakeSiegeCompassPlan(const voxel::FortPlan& plan) {
@@ -529,7 +557,10 @@ namespace vortex::sim {
         if (free == kSiegeMarks) free = oldest;   // over the cap the oldest mark that is not sticky goes
         if (free == kSiegeMarks) return kSiegeMarks;
         Slot& slot = m_Slots[free];
-        if (slot.key != key) slot.since = tick;
+        if (slot.key != key) {
+            slot.since = tick;
+            ++m_Made[size_t(kind)];
+        }
         slot.key = key;
         slot.until = sticky ? 0 : until;
         const SiegeMarkView view{kind, place, count, at, tick - slot.since < kFreshTicks, sticky};
@@ -570,6 +601,14 @@ namespace vortex::sim {
         for (size_t k = 0; k < m_Plan.gates.size(); ++k)
             if (Meets(m_Plan.gates[k], lo, hi)) Put(SiegeMarkKind::Gate, uint8_t(k), 1, Mid(m_Plan.gates[k]), tick + kGateTicks, false, tick);
         if (Meets(m_Plan.mine, lo, hi)) Put(SiegeMarkKind::Digging, 0, 1, Mid(m_Plan.mine), tick + kDigTicks, false, tick);
+    }
+
+    void SiegeCompass::OnGateTouch(const glm::vec3& at, uint32_t tick) {
+        for (size_t k = 0; k < m_Plan.gates.size(); ++k) {
+            const CastleRoom& g = m_Plan.gates[k];
+            if (glm::all(glm::greaterThanEqual(at, g.min - kGateReach)) && glm::all(glm::lessThanEqual(at, g.max + kGateReach)))
+                Put(SiegeMarkKind::Gate, uint8_t(k), 1, Mid(g), tick + kGateTicks, false, tick);
+        }
     }
 
     uint32_t BayLinesThrough(const voxel::World& w, const voxel::MaterialLibrary& m, const WallBay& bay, float floor, uint64_t* voxelsRead) {

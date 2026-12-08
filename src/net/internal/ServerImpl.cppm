@@ -838,6 +838,10 @@ namespace vortex::net {
         void CastleLever(size_t index);
         std::optional<sim::SiegeCompass> compass;      ///< [castle-7] the defenders' compass
         void StepCompass(const std::vector<sim::CastlePlayer>& players);
+        /// [castle-7] A gate's mechanism touched: every hit of `r` on a mechanism, or `slot`'s use (`changes`: the lever and its
+        /// gate) when the slot is no defender. The compass marks the gate (castle-siege.md "Siege compass").
+        void CompassMechanismHits(const sim::BlastResult& r);
+        void CompassUse(uint8_t slot, scene::Entity target, std::span<const sim::MechanismChange> changes);
         void FightJoin(Peer& p);                             // log, RoundUpdate + Roster to the joiner, Roster to the others
         void FightLeave(uint8_t slot);
         void DealDamage(const sim::DamageEvent& event);      // decision 16: the one damage entry

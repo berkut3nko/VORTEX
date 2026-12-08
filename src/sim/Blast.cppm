@@ -230,6 +230,9 @@ export namespace vortex::sim {
         uint32_t crumbs = 0;           ///< Islands under scene::MinPieceVoxels(world voxel size), all in the one ClearMask.
         uint32_t objectsHit = 0;       ///< Objects that lost voxels (Scene::Damage removed > 0).
         uint32_t objectVoxels = 0;     ///< Voxels removed from objects.
+        /// The centres of the hits that took voxels from a mechanism (DamageMechanism): the siege compass marks the gate
+        /// there (castle-siege.md "Siege compass").
+        std::vector<glm::vec3> mechanismHits;
         /// Object pieces below SceneConfig::replicatedPieceVoxels (none while it is 0), their
         /// velocity already including the blast's push. Local rubble for whoever draws. With
         /// replication, also the object pieces over a piece budget (TakePieceSlot).

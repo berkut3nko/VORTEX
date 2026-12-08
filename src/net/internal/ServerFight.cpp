@@ -42,7 +42,8 @@ namespace vortex::net {
     using namespace detail;
 
     std::optional<glm::dvec3> Server::Impl::SlotSpawn(uint8_t slot) {
-        if (Rules().castleEvent && slot >= settings.slotSpawns.size()) return CastleSpawn(slot);
+        // [castle-6] A test's slot spawn holds only before the claim: after it every respawn is the event's (the points).
+        if (Rules().castleEvent && (slot >= settings.slotSpawns.size() || castleState.defenders != 0)) return CastleSpawn(slot);
         if (slot >= settings.slotSpawns.size()) return std::nullopt;
         const glm::vec2 at = settings.slotSpawns[slot];
         if (std::isnan(at.x)) return std::nullopt;
@@ -484,6 +485,19 @@ namespace vortex::net {
         return glm::dvec3(at.x, hit.position.y + 0.05, at.z);
     }
 
+    void Server::Impl::CompassMechanismHits(const sim::BlastResult& r) {
+        if (!compass || castleState.defenders == 0) return;
+        for (const glm::vec3& at : r.mechanismHits) compass->OnGateTouch(at, Tick());
+    }
+
+    void Server::Impl::CompassUse(uint8_t slot, scene::Entity target, std::span<const sim::MechanismChange> changes) {
+        if (!compass || castleState.defenders == 0 || CastleSide(slot) == castleState.defenders) return;
+        if (const scene::Transform* t = zone->simulation->Scene().TryGet<scene::Transform>(target)) compass->OnGateTouch(t->current.position, Tick());
+        for (const sim::MechanismChange& c : changes)
+            if (const scene::Transform* t = zone->simulation->Scene().TryGet<scene::Transform>(c.entity))
+                compass->OnGateTouch(t->current.position, Tick());
+    }
+
     void Server::Impl::StepCompass(const std::vector<sim::CastlePlayer>& players) {
         // The compass runs in Muster and Live; its changed marks go to the defenders (castle-siege.md "Siege compass"),
         // a breach also to the side whose operation opened it.
@@ -494,6 +508,7 @@ namespace vortex::net {
         const uint64_t testsBefore = compass->BayTests();
         const auto t0 = std::chrono::steady_clock::now();
         const std::vector<uint32_t> changed = compass->Step(zone->simulation->World(), zone->simulation->Materials(), attackers, Tick());
+        for (size_t k = 0; k < stats.siegeMarks.size() && k < compass->Made().size(); ++k) stats.siegeMarks[k] = compass->Made()[k];
         if (compass->BayTests() != testsBefore) {
             // The through-line test's cost (castle-siege.md "Siege compass": under 0.1 ms per operation), logged every
             // 600 ticks with tests.
@@ -670,6 +685,23 @@ namespace vortex::net {
             SendRound();
         }
         StepCompass(ps);
+        if (step.forfeit && round.phase == sim::RoundPhase::Live) {
+            // Forfeit (castle-siege.md "Win conditions" 5): the attacker side with the most credited kills wins; no attacker
+            // side left: nobody does.
+            std::map<uint32_t, uint32_t> kills;
+            for (const sim::CastlePlayer& p : ps) kills[CastleSide(p.slot)] += fighters[p.slot].kills;
+            const uint32_t side = sim::CastleForfeitWinner(castleState, ps, kills);
+            round.phase = sim::RoundPhase::Ended;
+            round.end = sim::RoundEnd::Forfeit;
+            round.winner = side != 0 ? sim::kSiegeAttackers : sim::kDraw;
+            round.phaseEndTick = tick + Rules().endTicks;
+            castleState.phase = sim::CastlePhase::Ended;
+            castleWinnerSide = sim::CastleSideTag(castleState, side);
+            Log::Info("Castle: no defender in the dome for {} s; side {} wins by forfeit at tick {}", rules.forfeitTicks / 60, side, tick);
+            if (side != 0) Log::Info("Round: team 2 wins by forfeit at tick {} (siege)", tick);
+            else Log::Info("Round: nobody wins by forfeit at tick {} (siege)", tick);
+            SendRound();
+        }
         if (round.phase == sim::RoundPhase::Live || round.phase == sim::RoundPhase::Ended) {
             ps = CastlePlayers();
             // Broken: every attacker side out of tickets and nobody of it alive.
@@ -702,6 +734,7 @@ namespace vortex::net {
             castleHoldSide = holder;
             sim::FightRules held = Rules();
             held.holdTicks = sim::CastleHoldTicks(castleState, Rules().holdTicks, rules);
+            held.forfeitTicks = std::numeric_limits<uint32_t>::max();   // the event's own Forfeit (above) replaces the team rule
             const uint32_t holdBefore = round.holdSince;
             const sim::RoundPhase before = round.phase;
             const sim::RoundStep rs = sim::StepRound(round, held, tick, TeamPlayers(), felled, teams);

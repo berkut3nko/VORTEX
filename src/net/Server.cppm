@@ -328,6 +328,8 @@ export namespace vortex::net {
         uint32_t partyJoins = 0;          ///< accepted invites
         uint32_t partyDamageBlocked = 0;  ///< damage events dropped between members of one party
         uint32_t rostersSent = 0;         ///< Roster broadcasts (at most one per tick: StepFight sends a changed roster)
+        /// [castle-7] Siege compass marks made, by sim::SiegeMarkKind (a refresh of a live mark is not a new one).
+        std::array<uint32_t, 8> siegeMarks{};
         // [mag-2] Spells (docs/design/magic.md; the `Magic: server:` and `Zones:` lines).
         uint32_t spellCasts = 0;          ///< spells run (CastSpell passed)
         uint32_t spellsRefused = 0;       ///< Spell edges refused at capture or at the run (every CastRejection)

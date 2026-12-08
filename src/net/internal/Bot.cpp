@@ -198,7 +198,7 @@ namespace vortex::net {
                 m_Siege = std::make_unique<SiegePilot>(m_Settings.id, routes[static_cast<size_t>(m_Settings.siegeRoute)]);
             else if (m_Settings.siegeDefence >= 0 && static_cast<size_t>(m_Settings.siegeDefence) < plan.defences.size())
                 m_Siege = std::make_unique<SiegePilot>(m_Settings.id, plan.defences[static_cast<size_t>(m_Settings.siegeDefence)].name,
-                                                       plan.defences[static_cast<size_t>(m_Settings.siegeDefence)].at);
+                                                       plan.defences[static_cast<size_t>(m_Settings.siegeDefence)].at, m_Settings.siegeLeave);
             else
                 Log::Error("Client {}: no siege route {} or defence point {} in this region's castle ({} routes)", m_Settings.id, m_Settings.siegeRoute,
                            m_Settings.siegeDefence, routes.size());

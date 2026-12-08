@@ -775,6 +775,7 @@ namespace vortex::sim {
         case SpellRefusal::Rooted: return "rooted";
         case SpellRefusal::NoMana: return "no mana";
         case SpellRefusal::BadGesture: return "bad gesture";
+        case SpellRefusal::Held: return "held";
         }
         return "?";
     }
@@ -2336,51 +2337,58 @@ namespace vortex::sim {
         zoneExtras.resize(zones.size());
         for (size_t i = 0; i < zones.size(); ++i) zones[i].zone.startTick = std::max(tZ, tRun + zoneExtras[i].minStart);
 
-        // 3. The spawn guard: no op box and no zone box may meet an enemy spawn area.
+        // 3. The spawn guard: no op box and no zone box may meet an enemy spawn area, nor a held box (CastContext::held:
+        //    the held castle box of castle-siege.md "Phases", judged where the ops land).
+        const auto guard = [&](const glm::ivec3& lo, const glm::ivec3& hi) {
+            if (glm::all(glm::lessThan(lo, hi)))
+                for (const auto& [hMin, hMax] : ctx.held)
+                    if (BoxesMeet(lo, hi, hMin, hMax)) return SpellRefusal::Held;
+            return MeetsEnemySpawn(ctx.spawns, cast.team, lo, hi) ? SpellRefusal::NearSpawn : SpellRefusal::None;
+        };
         for (const PlannedOp& planned : preOps) {
             glm::ivec3 lo, hi;
             planned.op.Bounds(lo, hi);
-            if (MeetsEnemySpawn(ctx.spawns, cast.team, lo, hi)) return finish(SpellRefusal::NearSpawn);
+            if (const SpellRefusal g = guard(lo, hi); g != SpellRefusal::None) return finish(g);
         }
         for (const PlannedOp& planned : nowOps) {
             glm::ivec3 lo, hi;
             planned.op.Bounds(lo, hi);
-            if (MeetsEnemySpawn(ctx.spawns, cast.team, lo, hi)) return finish(SpellRefusal::NearSpawn);
+            if (const SpellRefusal g = guard(lo, hi); g != SpellRefusal::None) return finish(g);
         }
         for (const BlastSite& site : bores) {
             glm::ivec3 lo, hi;
             site.carve.Bounds(lo, hi);
-            if (MeetsEnemySpawn(ctx.spawns, cast.team, lo, hi)) return finish(SpellRefusal::NearSpawn);
+            if (const SpellRefusal g = guard(lo, hi); g != SpellRefusal::None) return finish(g);
         }
         for (const auto& [op, delay] : laterOps) {
             glm::ivec3 lo, hi;
             op.Bounds(lo, hi);
-            if (MeetsEnemySpawn(ctx.spawns, cast.team, lo, hi)) return finish(SpellRefusal::NearSpawn);
+            if (const SpellRefusal g = guard(lo, hi); g != SpellRefusal::None) return finish(g);
         }
         for (const auto& [planned, tick] : timedOps) {
             glm::ivec3 lo, hi;
             planned.op.Bounds(lo, hi);
-            if (MeetsEnemySpawn(ctx.spawns, cast.team, lo, hi)) return finish(SpellRefusal::NearSpawn);
+            if (const SpellRefusal g = guard(lo, hi); g != SpellRefusal::None) return finish(g);
         }
         if (shatter) {
             glm::ivec3 lo, hi;
             voxel::SphereVoxelBounds(shatterSphere, lo, hi);
-            if (MeetsEnemySpawn(ctx.spawns, cast.team, lo, hi)) return finish(SpellRefusal::NearSpawn);
+            if (const SpellRefusal g = guard(lo, hi); g != SpellRefusal::None) return finish(g);
         }
         for (const PlannedBand& band : bands) {
             glm::ivec3 lo, hi;
             band.op.Bounds(lo, hi);
-            if (MeetsEnemySpawn(ctx.spawns, cast.team, lo, hi)) return finish(SpellRefusal::NearSpawn);
+            if (const SpellRefusal g = guard(lo, hi); g != SpellRefusal::None) return finish(g);
         }
         if (blow) {
             glm::ivec3 lo, hi;
             blowOp.Bounds(lo, hi);
-            if (MeetsEnemySpawn(ctx.spawns, cast.team, lo, hi)) return finish(SpellRefusal::NearSpawn);
+            if (const SpellRefusal g = guard(lo, hi); g != SpellRefusal::None) return finish(g);
         }
         for (const PlannedZone& pz : zones) {
             glm::ivec3 lo, hi;
             ZoneVoxelBox(pz.zone, lo, hi);
-            if (MeetsEnemySpawn(ctx.spawns, cast.team, lo, hi)) return finish(SpellRefusal::NearSpawn);
+            if (const SpellRefusal g = guard(lo, hi); g != SpellRefusal::None) return finish(g);
         }
 
         // 4. The caps.

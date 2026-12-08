@@ -195,6 +195,7 @@ namespace vortex::net {
             for (const sim::DamageEvent& d : outcome.damage) DealDamage(d);
         // [chr-3] Then the goblins it hurt (characters.md "Goblins"), through DealDamage too.
         if (!failed) GoblinBlast(q.request, q.sphere);
+        CompassMechanismHits(r);   // [castle-7] a hit on a gate's mechanism marks the gate
         rec.eventBytes = static_cast<uint32_t>(creditBefore - eventCredit);
         rec.work = sim::CastWorkOf(r);
         rec.islands = r.IslandCount();

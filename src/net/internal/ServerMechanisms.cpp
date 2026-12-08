@@ -191,6 +191,7 @@ namespace vortex::net {
         pl.useResult = sim::ApplyUse(*zone->simulation, t, eye, now, UseLead(), changes);
         if (pl.useResult != sim::UseResult::None) ++stats.usesRefused;
         EmitMechanismChanges(changes);
+        CompassUse(p.slot, t.entity, changes);   // [castle-7] an attacker's use of a gate or its lever marks the gate
     }
 
     bool Server::Impl::HoldEdges(Peer& p, const sim::PlayerInput& in, uint8_t pressed) {
