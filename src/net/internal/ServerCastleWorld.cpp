@@ -454,24 +454,11 @@ namespace vortex::net {
         // stamped by it) in every sim zone that holds them, and sent as ChunkData to every client whose window holds them.
         // Each one whole within this tick: no zone copy and no hash check sees half a reset.
         voxel::World& ew = zone->simulation->World();
-        auto scratch = std::make_unique<voxel::Chunk>();
         const size_t first = r.next;
         const size_t end = first + std::min<size_t>(chunkBudget, r.chunks.size() - first);
         for (; r.next < end; ++r.next) {
             const glm::ivec3 c = r.chunks[r.next];
-            *scratch = voxel::Chunk{};
-            const voxel::ChunkContent content = zoneSet.generator->Generate(c, *scratch);
-            const std::vector<uint8_t> bytes = voxel::EncodeChunk(content.kind, content.uniformId, scratch.get());
-            eventLog.modified.erase(c);
-            if (zoneSet.editStore) zoneSet.editStore->Erase(c);
-            for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
-                voxel::World& w = z->simulation->World();
-                const glm::ivec3 local = c - w.WindowMinChunk();
-                if (glm::any(glm::lessThan(local, glm::ivec3(0))) || glm::any(glm::greaterThanEqual(local, w.WindowSize()))) continue;
-                if (w.SetChunkEncoded(c, bytes, voxel::InstallMode::Edit) != voxel::SetChunkResult::Installed) continue;
-                w.ForgetEdits(c);   // pristine again: never saved back into the edit store
-                if (!z->hashCache.empty()) z->hashStale.insert(c);
-            }
+            const std::vector<uint8_t> bytes = MakeChunkPristine(c, true);
             for (auto& [id, p] : peerTable.peers) {
                 if (!p.joined || !p.hasWindow || !p.window.Contains(c)) continue;
                 QueueChunk(p, c);
@@ -481,7 +468,6 @@ namespace vortex::net {
             }
         }
         const std::span<const glm::ivec3> batch = std::span<const glm::ivec3>(r.chunks).subspan(first, end - first);
-        std::erase_if(eventLog.recentChanged, [&](const std::pair<uint32_t, glm::ivec3>& rc) { return std::find(batch.begin(), batch.end(), rc.second) != batch.end(); });
         // 3b. A member whose body the made-again terrain now holds (a crater filled again) stands on its top: a new life
         // there, the first free place at most 50 m up.
         if (!batch.empty() && ew.Materials() != nullptr) {
@@ -510,6 +496,60 @@ namespace vortex::net {
             }
         }
         return static_cast<uint32_t>(batch.size());
+    }
+
+    bool Server::Impl::ChunkInDome(const glm::ivec3& c) const {
+        if (!castleEvent.world || !castleEvent.plan) return false;
+        const double chunkMetres = static_cast<double>(voxel::kChunkSize) * static_cast<double>(SpawnZone().simulation->World().VoxelSize());
+        return ChunkMeetsDome(c, chunkMetres, *castleEvent.plan);
+    }
+
+    bool Server::Impl::AnyZoneHolds(const glm::ivec3& c) const {
+        for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
+            const voxel::World& w = z->simulation->World();
+            const glm::ivec3 local = c - w.WindowMinChunk();
+            if (!glm::any(glm::lessThan(local, glm::ivec3(0))) && !glm::any(glm::greaterThanEqual(local, w.WindowSize()))) return true;
+        }
+        return false;
+    }
+
+    bool Server::Impl::ZonesCanTake(const glm::ivec3& c) const {
+        for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
+            const voxel::World& w = z->simulation->World();
+            const glm::ivec3 local = c - w.WindowMinChunk();
+            if (glm::any(glm::lessThan(local, glm::ivec3(0))) || glm::any(glm::greaterThanEqual(local, w.WindowSize()))) continue;
+            if (z->simulation->Chunks().UsedCount() >= z->simulation->Chunks().Capacity()) return false;
+        }
+        return true;
+    }
+
+    std::vector<uint8_t> Server::Impl::MakeChunkPristine(const glm::ivec3& c, bool install) {
+        // Out of the modified map, the checks' recent changes and the edit store: a window that enters it later is told it
+        // is pristine, and a zone that loads it later generates it.
+        eventLog.modified.erase(c);
+        std::erase_if(eventLog.recentChanged, [&](const std::pair<uint32_t, glm::ivec3>& rc) { return rc.second == c; });
+        if (zoneSet.editStore) zoneSet.editStore->Erase(c);
+        if (!install) return {};
+        // Made again by the generator (the castle and the land's structures are stamped by it) in every sim zone whose
+        // window holds it, whole within this tick: no zone copy and no hash check sees half of it.
+        auto scratch = std::make_unique<voxel::Chunk>();
+        const voxel::ChunkContent content = zoneSet.generator->Generate(c, *scratch);
+        std::vector<uint8_t> bytes = voxel::EncodeChunk(content.kind, content.uniformId, scratch.get());
+        for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
+            voxel::World& w = z->simulation->World();
+            const glm::ivec3 local = c - w.WindowMinChunk();
+            if (glm::any(glm::lessThan(local, glm::ivec3(0))) || glm::any(glm::greaterThanEqual(local, w.WindowSize()))) continue;
+            if (const voxel::SetChunkResult r = w.SetChunkEncoded(c, bytes, voxel::InstallMode::Edit); r != voxel::SetChunkResult::Installed) {
+                // The zone keeps its old copy (the castle's reset takes that risk as before; the idle regeneration asks
+                // ZonesCanTake first). Logged: a later unload would write the edit back.
+                Log::Warn("World: chunk ({}, {}, {}) not made again in zone {}: {}", c.x, c.y, c.z, z->id,
+                          r == voxel::SetChunkResult::StoreFull ? "store full" : "not installed");
+                continue;
+            }
+            w.ForgetEdits(c);   // pristine again: never saved back into the edit store
+            if (!z->hashCache.empty()) z->hashStale.insert(c);
+        }
+        return bytes;
     }
 
     void Server::Impl::FinishCastleReset() {
