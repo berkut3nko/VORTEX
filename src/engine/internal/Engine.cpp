@@ -198,6 +198,8 @@ namespace vortex {
         // reproducible) and their GPU records of this frame.
         fx::FogStyleId fogStyle = fx::FogStyleId::Default;
         fx::FogPuffs fogPuffs;
+        std::vector<Engine::BlastMark> blastMarks;   // the last kBlastMarks presented blasts (ambient.md "Wildlife")
+        uint64_t blastSerial = 0;
         std::vector<fx::GpuFogPuff> gpuFogPuffs;
         double fogTime = 0.0;
         uint64_t lastTimingSerial = 0;
@@ -291,6 +293,13 @@ namespace vortex {
             cue.radius = kBoreCueRadius;
         }
         m_Impl->sounds.Blast(bore ? cue : blast, sim);
+        // Presentation that reacts to blasts (the wildlife, ambient.md) reads the last few by serial.
+        if (!blast.deferred && (bore || blast.radius > 0.0f)) {
+            const sim::BlastResult& mark = bore ? cue : blast;
+            std::vector<BlastMark>& marks = m_Impl->blastMarks;
+            if (marks.size() >= kBlastMarks) marks.erase(marks.begin());
+            marks.push_back({mark.center, mark.radius, ++m_Impl->blastSerial});
+        }
         // The dust of a blast with a sphere ([fog-1]): offline and every session cast this client presents.
         if (!blast.deferred && blast.radius > 0.0f) m_Impl->fogPuffs.Add(blast.center, blast.radius, m_Impl->fogTime);
         // Spell maps (pitch, heat, frost) start lasting looks with a burst; a carve or a detach only ends them.
@@ -816,6 +825,7 @@ namespace vortex {
     }
     fx::FogStyleId Engine::FogStyle() const { return m_Impl->fogStyle; }
     const fx::FogPuffs& Engine::FogPuffs() const { return m_Impl->fogPuffs; }
+    std::span<const Engine::BlastMark> Engine::RecentBlasts() const { return m_Impl->blastMarks; }
 
     void Engine::SetBlastLog(bool on) { m_Impl->blastLog = on; }
     Engine::FrameTimes Engine::LastFrameTimes() const { return m_Impl->lastFrameTimes; }

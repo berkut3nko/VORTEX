@@ -34,6 +34,7 @@ Rules every document follows:
 | [design/lod.md](design/lod.md) | current spec (stage 1: distance budgets) + plan (terrain LOD levels) | partly built | stage 1 at `1824d31`, the rest at `ec073a8` | 22 |
 | [design/fx-budget.md](design/fx-budget.md) | plan (effects in fights) | designed | code read at `ec073a8` | 17 |
 | [design/fog.md](design/fog.md) | decision + plan (volumetric fog) | designed | code read at `71dc23e` | 52 |
+| [design/ambient.md](design/ambient.md) | decision + current spec (day and night, the moon, stars, clouds, the weather schedule, rain and snow, wildlife) | built ([amb-1]..[amb-4]) | code read at `4cfb121` | 8 |
 | [design/mechanisms.md](design/mechanisms.md) | decision + plan (use key, doors, gates, held objects, ropes) | designed | code read on 2026-11-17 (committed as `e21a84d`) | 126 |
 | [design/spread.md](design/spread.md) | decision + plan (lockstep fire and liquid, no randomness) | partly built (S1, fire offline) | code read at `e21a84d` | 73 |
 | [design/worldgen.md](design/worldgen.md) | decision + plan (regions built from structures) | designed | code read on 2026-11-17 (committed as `c970f16`) | 74 |
@@ -47,7 +48,7 @@ Rules every document follows:
 | [design/magic.md](design/magic.md) | decision + plan (spells: four forms x four elements, the 16 siege spells, conjured matter, zones) | designed | code read at `58f2650` | 145 |
 | [design/rules.md](design/rules.md) | decision + current spec (the rules seam `vortex.sim:rules`, the net split) | built | `ed409ee` + [wp-6] | 12 |
 | [design/fight.md](design/fight.md) | decision + current spec (M2a: health, damage, teams, charges, rounds, Felling, fighting bots, the fight HUD, practice) | built | `85bf73b` + [wp-7] | 15 |
-| [design/characters.md](design/characters.md) | decision + plan (the rigid-part rig and its clips, villagers and their dialogue files, goblins in the dungeon: brain, flanks, retreat, the chief's slam and charge, damage, wire, blood, PvE in a sandbox) | built ([chr-1], [chr-2], [chr-3], [chr-4]) | code read at `35b81d0` | 10 |
+| [design/characters.md](design/characters.md) | decision + plan (the rigid-part rig, its clips and secondary motion, sculpted parts, the trades and the mages' clothing, villagers and their dialogue files, goblins in the dungeon: brain, flanks, retreat, the chief's slam and charge, damage, wire, blood, PvE in a sandbox) | built ([chr-1]..[chr-5]) | code read at `35b81d0` | 10 |
 | [design/audio.md](design/audio.md) | decision + current spec (sound: `vortex.audio`, the mixer, voices and budgets, the shipped set and its tool, the events, ambience, volume settings) | partly built | `a67ec57` + [audio-1] | 17 |
 | [design/cleanup.md](design/cleanup.md) | plan (cleanup and optimization tour: duplication, file splits, measured hot spots, shorter documents) | planned | code read at `3b100bb` | 9 |
 | [llm/README.md](llm/README.md) | guide: task packs for a local model (work loop, rules, values planned across packs, card template); the packs `llm/<stage>.md` | current | `bafca16` | 22 |
@@ -181,6 +182,7 @@ Also: [owner-questions-2026-11-11.md](history/view-distance/owner-questions-2026
 | `[lod-1]`..`[lod-5]` | Distance budgets; one terrain level; edits and holes; levels 2-3; multiplayer | [lod.md](design/lod.md#stages) | [lod/stage-1.md](history/lod/stage-1.md) ([lod-1]) |
 | `[fx-1]`..`[fx-6]` | Measure; cheap wins; `FxDirector`; collider churn; authoring; only if measured | [fx-budget.md](design/fx-budget.md#stages) | - |
 | `[fog-1]`..`[fog-4]` | Analytic extras; terrain map and fog pass; the simulation; only if the owner asks | [fog.md](design/fog.md#stages) | [design-review-2026-11-17.md](history/fog/design-review-2026-11-17.md) |
+| `[amb-1]`..`[amb-4]` | Sky and day and night; clouds and stars; weather; wildlife | [ambient.md](design/ambient.md#stages) | - |
 | `[audio-1]`..`[audio-4]` | Module, mixer, assets and the offline events; the fight in a session; occlusion; spells, castle, fire, weather, music | [audio.md](design/audio.md#stages) | - |
 
 ### Gameplay and world
@@ -192,7 +194,7 @@ Also: [owner-questions-2026-11-11.md](history/view-distance/owner-questions-2026
 | `[wg-W1]`..`[wg-W6]` | Stamped village offline; in a session; forts and fights; materials, history, second kit; zones; reach | [worldgen.md](design/worldgen.md#staged-delivery) | [how-it-was-chosen-2026-11-17.md](history/worldgen/how-it-was-chosen-2026-11-17.md) |
 | `[land-1]`..`[land-6]` | The world map as fields and an image (tool); erosion and water; voxels from the map offline; the starter region (site, points of interest, roads); in a session; nature (plants, rocks, ground cover, cairns) | [land.md](design/land.md#stages) | - |
 | `[land-7a]`, `[land-7b]`, `[land-7c]` | Starter structures: the wayside fill and the bench's reach check; the village; the goblin dungeon in the cave | [land.md](design/land.md#stages) | - |
-| `[chr-1]`..`[chr-4]` | Characters: the rig (the players' figures); villagers and dialogue; goblins in the dungeon; the goblins remade (flanks, cover, the chief's specials, hurt and blood) | [characters.md](design/characters.md#stages) | - |
+| `[chr-1]`..`[chr-5]` | Characters: the rig (the players' figures); villagers and dialogue; goblins in the dungeon; the goblins remade (flanks, cover, the chief's specials, hurt and blood); the figures remade (12 bones, sculpted parts, trades, mages, new clips) | [characters.md](design/characters.md#stages) | - |
 | `[town-1]`..`[town-9]` | Settlements: the planner by reason (roles, clusters, spacing); the town planner and the village on the spawn; furniture; light inside; more structure types; fences and hay; the village ring; relief on the houses; relief on every structure | [settlements.md](design/settlements.md#stages) | [wayside-fill-2026-11-30.md](history/land/wayside-fill-2026-11-30.md) |
 | `[fort-1]`..`[fort-5]` | Stamped skeleton (batter, faces and cores, buttresses, quoins, string courses, crenellations, D towers); openings and interiors (slits, floors, spiral stairs, vaults, the culvert); roofs and crowns (machicolations, hoardings); the bailey (lean-tos, scaffold, walkways, crane, set pieces); props and vignettes | [fortress.md](design/fortress.md#stages) | - |
 | `[castle-1]`..`[castle-10]` | Hollowkeep v2: the twin-crag site; the gate sequence; weak spots and hidden ways; the siege simulation (G29); interactions on today's mechanisms; the event rules; the siege compass; the event in the open world; siege kit and ropes; tuning | [castle-siege.md](design/castle-siege.md#stages) | - |

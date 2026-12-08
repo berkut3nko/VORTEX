@@ -20,6 +20,17 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[amb-1]..[amb-4] the ambient world (2026-12-08):** built, not reviewed by the owner; owner checks 55-58. A
+  20-minute day (sun from the east, the moon at night with the exposure up to 2.4x), stars and one cloud layer in the
+  composite pass's sky pixels, seeded weather in 6-minute slots (clear, cloudy, rain, fog; snow above 90 m and by
+  flag) with rain and snow particles near the camera, and rabbits, deer and butterflies in forests that flee from the
+  player and from blasts and die in a blast. All of it is client presentation from the session tick and the region's
+  seed: no wire field, no protocol or player rule bump; `FrameUniforms` gains `skyLayer` and `skyClouds`. Flags
+  `--time-of-day`, `--weather`, `--wildlife`, `--sky low|high` (the cheap sky, one cloud octave, is the default; fog
+  medium or high picks the detailed one). Cost (m, the Windows PC, a sky view): composite +0.00 to +0.03 ms cheap,
+  +0.03 to +0.04 detailed; rain spawn 0.001 ms, wildlife 0.013 ms a frame; UHD 620 cheap sky up to 0.15 ms on a cloudy
+  night (e; owner check 56 measures it). Still animals follow the ground under them (sampled every 0.5 s). Open: animals are local per client; the editor's sun is overwritten each frame by the clock; the
+  day length is an engine constant; no verify gate runs the ambient scripts. [design/ambient.md](design/ambient.md).
 - **Molten Pour's pour (2026-12-08, the owner's week plan item "a more realistic molten metal spread"):** built, not
   reviewed by the owner; owner check 53. On open ground and slopes the server runs the pour grid (`sim::RunPourGrid`,
   integers only): 960 voxels from the Flow's landings over 0.8 s, metal that runs downhill past its yield, a film left
@@ -36,6 +47,14 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   a streaming player adds about 30 ops a second (four of them wrap a client's 1024-op ring in about 9 s, lesson L12): not
   yet run in G17 / G19 with streaming bots.
   [design/magic.md](design/magic.md) "Molten Pour's pour (decided 2026-12-08)".
+- **[chr-5] characters remade (2026-12-08, the owner's request):** built, reviewed by an assistant, not by the owner;
+  owner check 52. 12 bones (forearms, shins, a cape) with rest poses (the goblin's hunch); parts sculpted from rounded
+  blobs, tapers and cones (`vortex.voxel:sculpt`); players are mages (a pointed hat, a robe, a cape, trim in the team
+  colour, a rune, a staff); villagers show their trade; goblins have big ears, a hooked nose, long arms and a club.
+  New walk, run, idle, cast, charge, hit, die and swing clips, a lean into a start and a cape on a spring.
+  Presentation only: no wire, rule or protocol bump. Cost (m, Windows PC): 40 mages near the camera +0.84 ms GPU
+  (+0.24 ms with the old figures). Open: no cheap path for far figures; the staff may clip through the body in the
+  charge and the cast poses; not measured on the UHD 620. [design/characters.md](design/characters.md) "As built".
 - **Longer walls and sloped bridges (2026-12-08, the owner's week plan items 4 and 5):** built, not reviewed by the
   owner; owner check 50. A drawn Barricade Wave wall reaches 16 m (10 m before; 90 mana at most), Rising Spire's stairs
   and bridges 16 m along the slope, the gesture path 24 m on the server (12 m) and 20 m in the client's sampler (it
@@ -259,7 +278,7 @@ never been measured.
 
 ## State
 
-Tests: **1542** in ctest: 1534 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1558** in ctest: 1550 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
@@ -292,6 +311,7 @@ before `[wp-4]` (2026-11-23: G1 + G2 took 2.6 ms off the far view, 0.4 ms off th
 
 | Date          | Measure                                                                                                                                                                                                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Source                                                                                                   |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| 2026-12-08 | [amb-2] / [amb-3] / [amb-4] the sky layers, rain and wildlife (the Windows PC's "Intel(R) Graphics", not the UHD 620; headless 768x432, `--camera=-1,61,65,-0.241,0.35` about 60 % sky, after the window filled, 120-frame medians, 3 runs) | composite 0.06 ms before; cheap sky (`--sky low`, default) noon clear 0.06, rain 0.08, night cloudy with stars 0.09 ms; detailed sky (`--sky high`) 0.09, 0.09-0.10, 0.10 ms; rain spawn 0.001 ms a frame, pool peak 1634 of 8192, particles pass 0.00 ms; wildlife update 0.012-0.014 ms a frame (max 1.1 ms on the first frames) (m). UHD 620 cheap sky 0-0.15 ms, detailed 0.15-0.20 ms (e) | [design/ambient.md](design/ambient.md) "Measured" |
 | 2026-12-07 | Distance budgets of the lighting pass and the instance lists ([design/cleanup.md](design/cleanup.md) P4 = perf.md L1 = lod.md stage 1; the Windows test PC's GPU "Intel(R) Graphics", not the UHD 620; headless, 1280x720, G21's cameras, median of 3 runs each, `--no-distance-budgets` against the defaults) | far lighting 1.14 -> 0.55 ms (D = 50 m alone is worth 0.43, the far period 0.07, the caster prefix 0.01; no instance under half a pixel), near (`--camera probe`) 1.77 -> 1.71 ms; gbuffer, composite and TAA unchanged; the look: no AO and no point-light shadows beyond 50 m (m). UHD 620: lighting -2 to -3.5 ms far (e) | [design/lod.md](design/lod.md) "Distance budgets (lighting and instances)" |
 | 2026-12-07 | The castle reset in place spread over ticks ([design/cleanup.md](design/cleanup.md) P1; the Windows PC, `world.session --land assets/world --clients 2 --client-window 48 --castle-drill --castle-reset-seconds 10`, in-process bots), before / after | one tick of 22.1 ms (the compass's fort plan 8.9, 29 chunks generated 7.8, the bodies 4.3 ms; P3: 16-21 ms) -> 30-31 chunks over 9 ticks, at most 4 a tick, 3.2-5.1 ms in the worst reset tick, 13.5-24.4 ms in all; the reset is no longer among the ticks over 16.7 ms; the run's worst tick 59.5 -> 42.8 / 71.5 ms (streaming both, P0.2) (m, one run before, two after) | [design/castle-siege.md](design/castle-siege.md) "Time limits and the reset" |
 | 2026-12-07 | Spell cast cost before / after the box bitsets ([design/cleanup.md](design/cleanup.md) P2; the Windows PC, not the UHD 620; G23's command, `Magic:` lines, median of 3 runs each) | Barricade Wave 0.942 -> 0.337 ms, Firestorm Sweep 0.682 -> 0.428, Rising Spire 0.299 -> 0.213, Rise stairs 0.180 -> 0.108, Rise bridge 0.136 -> 0.080; the 16 casts 4.16 -> 3.27 ms in all; the rest within the runs' spread (about 20 %). A last-chunk memo in `VoxelCache::Get` measured no gain and was left out (m) | [design/cleanup.md](design/cleanup.md) P2 |
