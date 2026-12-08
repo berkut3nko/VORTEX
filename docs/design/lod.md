@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| Status | Designed, nothing built or measured for it. |
+| Status | Stage 1 (distance budgets of the lighting pass and the instance lists) built and measured on the Windows test PC, 2026-12-07; the simulation part of stage 1 and stages 2-5 designed only. |
 | Decided | - Us (this design, 2026-11-10): distance budgets first; far terrain as filled clip-map cascades; no LOD for dynamic objects; simulation LOD = the terrain guard plus distance-scaled debris thresholds ("Decision").<br>- Rebased by [view-distance.md](view-distance.md) (2026-11-11, numbers rewritten for 0.125 m at view-distance stage 3, 2026-11-12): base voxel 0.125 m, levels `0.125 * 2^L` m, a full-height window at every level; the mechanisms below are unchanged. Figures marked *(0.1 m)* are kept from the original 0.1 m text where nothing was re-measured.<br>- Owner, 2026-11-12: the 92 m radius of level 0 at 0.125 m is "the sweet spot" on the UHD 620, so level 1 (192 m) is for stronger presets, not a must there (view-distance.md, "Decided"). |
-| Next | [lod-1] distance budgets = view-distance [vd-4] = perf.md L1, in ROADMAP "Later" (frame-rate block B). [lod-2]..[lod-5] with view-distance [vd-6] / [vd-7] and M6. |
+| Next | The owner reviews [lod-1]'s look and measures it on the UHD 620; then the simulation part of stage 1 (debris threshold, particle scaling). [lod-2]..[lod-5] with view-distance [vd-6] / [vd-7] and M6. |
 | Open | The questions in "Open questions for the game" (unanswered). |
-| History | [before-rewrite-2026-11-18.md](../history/lod/before-rewrite-2026-11-18.md): the original header |
+| History | [before-rewrite-2026-11-18.md](../history/lod/before-rewrite-2026-11-18.md): the original header; [stage-1.md](../history/lod/stage-1.md): the plan of the distance budgets |
 | Marks | Millisecond figures not quoted from ROADMAP are estimates; every stage names the measurement that confirms or kills them. Code claims were checked against the sources of 2026-11-10 (engine `ec073a8`, uncommitted physics work included); the two code `file:line` references (`Renderer.cpp:1146`, `Engine.cpp:234`) are from that tree. |
 
 Related: [view-distance.md](view-distance.md) (rebase, stages 4-7), [perf.md](perf.md) "Ranked list" (L1),
@@ -133,25 +133,59 @@ The level-1 `World::Update` must have `TakeChangedChunks()` drained every frame.
 
 ### Distance budgets (lighting and instances)
 
-All in `lighting.frag` from the `t` already reconstructed per pixel, thresholds in a new
-`vec4 lodParams`:
+Built 2026-12-07 ([lod-1], cleanup.md P4); the plan text is in
+[history/lod/stage-1.md](../history/lod/stage-1.md). Each budget is a `graphics::RenderSettings` field whose off value
+is the look before it; `--no-distance-budgets` turns all four off (docs/verify.md "Flags"), and every run logs the
+`Budgets:` exit line. The lighting budgets read `FrameUniforms::lodParams` (x far period distance, y D, z fade start
+0.6) in `lighting.frag` from the ray distance `t` of the pixel.
 
-- **Refresh period.** The 8x8 tile checkerboard traces every 2nd frame today
-  (`((px.x>>3)+(px.y>>3)+frame) & 1`). Period becomes 4 beyond 30 m: trace only if
-  `((tx + 2*ty + frame) & 3) == 0`, and only once `count >= 12`. Disoccluded pixels (count 0)
-  still trace every frame.
-- **AO.** Fade the occlusion to unoccluded between 0.6 D and D, no ambient / emissive ray beyond
-  D (default 50 m). Point-light shadow rays are skipped beyond D as well.
-- **Saving** = f x (AO 5.9 ms) + f x (rest / 2) with f = share of lit pixels beyond the
-  thresholds: about 0.3 ms on flat ground, 2-3 ms facing a hillside. Risk: far lighting reacts up
-  to 4 frames late (explosion flash on a distant wall).
-- **Shadow-BVH membership.** An instance casts if it is within 15 m of the camera or
-  `boundsRadius / distance >= 0.008` (3 px: a 0.5 m piece stops casting at 62 m, a 3-voxel piece
-  at 23 m at 0.125 m). Partition `gpuInstances` casters-first **before** the instance upload and build the
-  BVH over that prefix; leaf index = instance index stays valid, no shader change. Stateless, so
-  a small shadow can pop at the threshold. Gain is unknown (the instance share of lighting was
-  never isolated); add a BVH-leaf-visit counter first.
-- **Sub-pixel draw culling.** Skip draw-list entries with `radius / distance < 0.0013`.
+- **Refresh period** (`farPeriodDistance` 30 m, `--far-period-distance M`). The 8x8 tile checkerboard traces a tile
+  every 2nd frame (`((tx + ty + frame) & 1) == 0`). Beyond 30 m a pixel with at least 12 frames of history (at most
+  the history length), and no motion sphere on it ("Lighting history" in perf.md), traces only when
+  `((bx + 2*by + frame) & 3) == 0`, with `bx, by` its 16x16 block. Pixels with less history (disocclusion) trace as
+  before. Why 16x16 and not 8x8 tiles: on the Intel test GPU, the 8x8 patterns `(tx + 2*ty + frame) & 3` (the plan)
+  and `(tx + 3*ty + frame) & 3` (a subset of the 2-frame tiles) saved nothing (lighting 1.10-1.12 ms against
+  1.14), and the 16x16 blocks saved 0.14-0.16 ms, about what the share of far pixels predicts (skipping every far
+  pixel gave 0.79 ms). The cause is not known (SIMD groups, or how the GPU spreads screen tiles over its units), so
+  the pattern must be measured again on the UHD 620. A 16x16 block on the 30 m line can trace on up to 3 frames of 4.
+- **Detail distance D** (`detailDistance` 50 m, `--detail-distance M`). From 0.6 D to D the ambient occlusion and the
+  emission brought back by the ambient ray fade out linearly (a hit gives `sky * (1 - fade)` and `emission * fade`),
+  and the point-light estimate fades from the shadowed one into the unshadowed sum. Beyond D no ambient ray and no
+  point-light shadow ray is traced: the surface counts as unoccluded and lit by every light in range. Sun shadows do
+  not change. With D = 0 the fade is exactly 1 (the look before).
+- **Shadow casters** (`shadowCasterBudget`, `--no-caster-budget`). An instance casts (is in the BVH that the lighting
+  pass traces) if its box centre is within 15 m of the camera or its bounding radius (half the box diagonal) covers at
+  least 3 render pixels: `radius >= 3 * pixelAngle * distance`, with `pixelAngle = 2 tan(fovY / 2) / render height`
+  (0.00267 rad at 768 x 432). A cube of 3 voxels of 0.125 m stops casting at about 40 m, a 1 m cube at about 108 m.
+  `graphics::OrderShadowCastersFirst` puts the casters first (stable) before the instance upload; the BVH is built
+  over that prefix, so a leaf index stays an instance index and no shader changes. An instance out of the prefix
+  gives no sun shadow, no occlusion and no emissive light to its surroundings (a small glowing piece at 40 m lights
+  nothing). Stateless: a small shadow can pop at the threshold (no hysteresis). Only `lighting.frag` traces the BVH (the G-buffer draws instances from the draw list).
+- **Sub-pixel culling** (`subPixelCulling`, `--no-subpixel-culling`). A draw-list entry whose bounding radius is under
+  half a render pixel (`graphics::IsSubPixel`) is not drawn: one voxel of 0.125 m from about 81 m. Such an instance is
+  also below the caster size, so it is gone from the picture and the shadows alike.
+
+Tests: `DistanceBudgets.*` (GPU-free; the 3-voxel piece at 60 m outside the caster prefix, the order, the off path,
+sub-pixel sizes), `LayoutContract.FrameUniformsMatchTheGlslBlock` (`lodParams`).
+
+Measured (2026-12-07, the Windows test PC's GPU "Intel(R) Graphics", not the UHD 620; headless, 1280 x 720, render
+768 x 432, 1200 frames, the medians of the last 120 frames, median of 3 runs each; with `--no-distance-budgets`
+against the defaults):
+
+| View | lighting off -> on | gbuffer, composite |
+|---|---|---|
+| G21 far (`--camera=-1,61,65,-0.241,-0.55`, 24 shadowed lights in the pass) | 1.14 -> 0.55 ms (-52 %) | no change |
+| G21 near (`--camera probe`) | 1.77 -> 1.71 ms | no change |
+
+The engine before the change (`1824d31`, built clean) gave lighting 1.12 ms far and 1.72 ms near, so
+`--no-distance-budgets` costs at most 0.05 ms more than the old shader. Each budget alone on the far view (an earlier
+run of the same kind, defaults 0.54 ms): without D 0.97 ms (D is worth 0.43 ms), without the far
+period 0.61 ms (0.07 ms), without the caster budget 0.55 ms (0.01 ms: 11 of 146 instances cast, but few rays meet
+instances there). No instance was under half a pixel in these views (the siege view: 1). Every run stayed
+validation-clean. The look: beyond about 30 m the contact darkening at wall feet, under eaves and between roof tiles
+fades out, and beyond 50 m a far cave mouth or room under the sun gets the full sky light; see "Open questions" for
+the owner's review. The UHD 620 numbers are not measured yet (estimate: the far lighting pass was about 6 times
+slower there, 6.7 ms after G1 and G2, so lighting -2 to -3.5 ms on the far view).
 
 ### Simulation by distance
 
@@ -186,12 +220,12 @@ No existing exported signature changes; defaults keep every current test valid.
 
 ## Stages
 
-1. **Distance budgets** (about 2 days). Lighting period and AO cut, caster prefix + leaf-visit
-   counter, sub-pixel culling, distance-scaled piece threshold, particle scaling and query radius.
-   *Verify*: pass timers with the camera facing a hillside and on flat ground, before / after
-   (target: lighting -2 ms on the hillside, no change in a near-only view); unit tests: a
-   3-voxel piece at 60 m is outside the BVH prefix, `Damage` at 60 m creates no entity below 197
-   voxels; headless and editor runs stay validation-clean with "Beam cut: ... 1 new object(s)".
+1. **Distance budgets.** Lighting and instances **built** 2026-12-07 (cleanup.md P4, perf.md L1): the far period, the
+   detail distance D, the caster prefix and sub-pixel culling ("Distance budgets" above, with the measurements).
+   Not built: the leaf-visit counter (measured with `--no-caster-budget` instead), the distance-scaled piece threshold
+   and the particle scaling and query radius ("Simulation by distance"; the piece threshold is presentation-only after
+   shred.md Part 3). *Verify* for the rest: unit test `Damage` at 60 m creates no entity below 197 voxels; the
+   lighting target on the UHD 620 (-2 ms facing a hillside, no change near) is the owner's measurement.
 2. **One terrain level** (1-1.5 weeks). Second `World`, `windowSnap`, level-indexed trace and
    uniforms, concatenated grid, far-pixel lighting, CPU twin, `--lod 0/1`.
    *Verify*: unit test: a ray leaving level 0 hits level 1 within one coarse voxel of a 0.125 m
@@ -224,6 +258,11 @@ No existing exported signature changes; defaults keep every current test valid.
 - **Should far mountains cast shadows on the player** (estimated +0.3-1 ms), or is fog enough?
 - **Objects beyond 96 m are not drawn.** Acceptable for creatures and loose props, or must
   something (bosses, flying objects, other players) be visible further out?
-- **Late far lighting**: an explosion lights distant walls up to 4 frames late. Acceptable?
+- **Late far lighting**: beyond 30 m the first new sample comes up to 4 frames late, and a change settles over about
+  96 frames instead of 48 (a far crater keeps its old AO and shadows that long; a terrain edit or a new effect light
+  marks no motion sphere). Acceptable? The review's other open risks: history/lod/stage-1.md "Review".
+- **Far ambient light** (built, stage 1): beyond D = 50 m there is no ambient occlusion and no point-light shadow, so a
+  far cave mouth or room gets the full sky light and a far lamp lights through walls in its range. Acceptable at 50 m,
+  or must D grow (each 10 m costs part of the 0.43 ms measured above)?
 - **Debris at range**: pieces under 197 voxels of 0.125 m (0.38 m^3, about 0.7 m) hit beyond 60 m become particles
   only. Is a fight ever watched from that far (ranged spells, sieges)?

@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| Status | `[room-1]`-`[room-10]` designed (2026-12-03). `[room-1]`-`[room-9]` built, not reviewed (2026-12-03). |
+| Status | `[room-1]`-`[room-10]` designed (2026-12-03). `[room-1]`-`[room-9]` built, not reviewed (2026-12-03). Each section says "As built" where the rooms differ from the design. |
 | Decided | The owner, 2026-12-03: "continue improving the castle: add more story, a jail, a kitchen, a market, the king's hall, a mage tower, an armory, living rooms". |
-| Next | `[room-1]`-`[room-4]` before Saturday 2026-12-05; `[room-5]`-`[room-10]` after it. The order is in "Stages". |
+| Next | `[room-10]` (measure and tune). |
 | Open | None. Questions 1-14 are settled with the recommended answers (2026-12-03, "Open questions (with the answer we recommend)"). |
-| History | - |
+| History | [history/castle-interiors/as-built-2026-12-07.md](../history/castle-interiors/as-built-2026-12-07.md): the stage reports of `[room-1]`-`[room-9]` with every measurement (moved 2026-12-07) |
 | Marks | (e) is an estimate. A stage replaces it with a measurement. 1 voxel = 0.125 m. Code read at engine `b06113f`. Plan coordinates as in castle-siege.md "Plan (top view)": x is east, z is south, heights are metres over the outer ward's floor (20.7 m on the world map). |
 
 Related: [castle-siege.md](castle-siege.md) (the layout v2, the event, the routes, the interactions; this document
@@ -56,7 +56,7 @@ drums under the north wall. The steward, Morrow, did not want the digging to sto
 keep as a liar.
 
 About 40 years ago, on the **Night of the Drums**, the goblins came up through the soft tuff under the north wall
-(the shored bay, castle-siege.md "Weak spots and hidden ways as built"). Ysolde went to the wall to hold it with her
+(the shored bay, castle-siege.md "Weak spots on walls"). Ysolde went to the wall to hold it with her
 ward. The ward failed when she fell. The king sent his people out through the secret tunnel and stayed in the hall
 with his guard. Nobody saw him again. The goblins took all the iron they found: the spears from the armory, the
 strongboxes' silver, and the king's crown. The goblin chief wears that crown today (characters.md "Goblins").
@@ -113,6 +113,11 @@ only: no body, nothing on the wire. Differences from the village's 8:
 
 Before `[room-6]` and `[room-8]` the jail and the tower do not exist: `PlanCastleFolk` places only the people whose
 room is in the plan (`FortPlan::rooms`).
+
+As built (`[room-4]`, `[room-6]`, `[room-8]`): `voxel::PlanCastleFolk` places Brother Anselm, Dobbin and Wick. Since
+`[room-8]` the plan has `tower-library`, so Lessa stands there too (4 people, `kMaxCastleFolk`). Their seeds come after
+the village's 8. `sim::CastleFolkShown(session,
+phase)` is the phase rule.
 
 #### Dialogue: `castle_prisoner.txt` (Wick)
 
@@ -233,6 +238,10 @@ for the box's title, one node, answers optional). A readable is presentation onl
 | `armory_tally` | Armory, on the spear rack (88, 0, 4.5) | "Spears 120, shields 60, helms 58." Below it, in another hand: "Spears 0." |
 | `market_board` | Market, by the cross (65.75, 0, 18.25) | The market's rules: no stall on the street, no fire under an awning, bread by weight, the toll to the king. |
 
+As built (`[room-4]`): `FortPlan::readables` holds the notes whose room exists. When no person is faced, `[E] Read`
+shows within 2 m of a note, and the box shows `[E] Close` when the note has no answers. The game's `--villagers N`
+script also presses E 1 m from the first note.
+
 ## 2. Rooms
 
 Coordinates are plan metres. "Floor" is the walking height. A record named here is a `FortRecord` of today's shapes
@@ -274,6 +283,12 @@ is.
 Records it replaces: the upper floor record over x 62.25-69.25, z 38.25-43.25 (the floor becomes 2 records), the
 torch's 3 cells and its light.
 
+As built (`[room-2]`): the loft is x 58.75-62.25 and the gallery z 36.75-38.25, with a rail. The dais has 2 steps to
+4.5. The fireplace's embers light replaces the torch at (64, 43.25); the east torch moved to (69.25, 42.75). The north
+bench is in 2 halves, so the way from the north door stays open. The law is carved `ashlarDark` into the east gable's
+inner face with its tops from 11.875 to 9.625: at 9.0 the gallery's rail hid "THE RIDGE". The records are in
+`FortPart::Interiors`; the gable stays in `FortPart::Rooms`. Reach targets: the dais, the gallery, the loft.
+
 ### 2.2 The kitchen (new, under the hall)
 
 A room cut into the rock under the hall.
@@ -305,6 +320,13 @@ kitchen is a defender fallback and a hiding place.
 
 Records it replaces: none (it cuts rock).
 
+As built (`[room-5]`): the partition's door is a `Door` hinged at (61.875, 41.25), its bar on the spiral's side at
+(61.5, 42.625). The spiral stands at (60, 42.25) and climbs from 0.5 to 4.0. The partition's north arm is at z
+40.5-40.75. The well grate has 2 bars, not 3, and the casks are 0.5 m deep with 0.25 m between them: closer gaps are
+near misses for the bench's seam check. The hearth's light stands at (64.875, 1.0, 42.875), radius 5 m. The slop drain
+is air 0.25 m square from (63.25-63.5, 43.25) to z 45.75, then west to x 60.5; route R6b runs from a ledge at (60, 0.5,
+46) in the chute. `Hollowkeep.TheSlopDrainIsAWeakSpot` pins it.
+
 ### 2.3 The jail (new, under the keep)
 
 A cell block cut into the Anvil's basalt under the keep, next to the undercroft.
@@ -328,6 +350,13 @@ What it gives the siege: a dead end with cover under the keep. Wick's dialogue p
 new way into the keep.
 
 Records it replaces: none (it cuts basalt).
+
+As built (`[room-6]`): the bars are one iron row along z 39.0-39.125 with a 1-voxel slot every 0.25 m under a top rail;
+cell 2's gate is a gap of 0.75 m. The tally marks use 2 more glyphs, '|' (2 marks) and '!' (1 mark), so "||!" is a
+group of 5. Wick's cell has 86 marks, not 300: more rows would cut the cell's walls to a lattice. The guard room's
+brazier is at (98.25, 41), the corridor's torch at (106.5, 40.25). The key board has 3 empty pegs.
+`Fort.TheJailStaysInsideTheBasalt` checks a solid shell from 1 voxel to 1 m round the jail's box. Reach targets: the
+guard room, the corridor's end, cell 2.
 
 ### 2.4 The market (outer ward)
 
@@ -360,6 +389,11 @@ burn.
 
 Records it replaces: none. The barrels' props move.
 
+As built (`[room-3]`): each stall has an oak counter 1 m high with a plank front, 4 posts (2.5 m at the front, 2.25 m
+at the back) and an awning in 2 steps of cloth stripes 0.5 m wide. The ironmonger's stall has no awning: 2 front posts,
+a bar and 5 empty hooks. The cross is a granite step 1 m across, a shaft to 2.5 m, an arm and an oak board on its east
+side. The 5 barrels stand at x 73-76.5, z 7. Reach targets: the 7 stall fronts.
+
 ### 2.5 The armory (replaces the barracks lean-to)
 
 The barracks lean-to, x 82.75-95.25, depth 4.5 from z 1.25, becomes a new building kind `FortBuilding::Armory`
@@ -380,6 +414,11 @@ Lights: the forge (orange, radius 5 m). +1.
 What it gives the siege: nothing new for the routes. The forge's light marks the ward's east end at night.
 
 Records it replaces: the barracks fit-out (bunks, chests) of the lean-to kit.
+
+As built (`[room-7]`): `FortBuilding::Armory` (6) uses the lean-to's kit with 1 storey (no upper floor, no stair), a
+brick hearth with a hood and a flue, and a plank floor. The anvil stands at (85.5, 2.5); 2 rails on the back wall hold
+3 spears and 7 empty pegs; 2 armour stands at (91, 4) and (93, 4); 6 shields on the east wall. The forge light is at
+(83.75, 1.25, 2.875). Reach target: (89, 0, 4).
 
 ### 2.6 The mage tower (new, core north-west)
 
@@ -412,6 +451,15 @@ defenders from the north walk to the core floor by the spiral, and the same line
 cupola is the highest view in the core after the keep.
 
 Records it replaces: none. The core's ground in its footprint is open yard today.
+
+As built (`[room-8]`): `FortBlock::MageTower` (3) is an octagon with a 1.25 m shell (`kMageTowerShell`), no batter,
+`graniteQuoin` corners and a 1 m parapet round the deck. Its floors are planks at 8.4 and 12.8 and an ashlar slab at
+17.2. The spiral stands 1.75 m west of the middle (`kMageTowerStairOffset`), at (39.25, 37). The ground door has its
+bar at (40.125, 39.875); the north door has none. The bridge runs at x 40.25-41.75 from the north wall's inner face (z
+30), on 2 stringers with a rail each side. The ring is 2 voxels thick at z 35.625 (1 voxel touched itself only at its
+corners). The telescope is 2 gold tubes under 1 m; the armillary stands at (42.3125, 38.8125). The cone is a cupola on
+8 posts. A torch voxel on the west focus stone lights the study. The core's ward point and its reach target moved from
+(45, 4, 36) to (47, 4, 36). The bench's route walks are the same with and without the tower.
 
 ### 2.7 The living rooms
 
@@ -446,6 +494,15 @@ What it gives the siege: cover on every keep floor (D2's fight, the climb to the
 floor. The bedchamber and the solar are the last rooms before the keep's roof.
 
 Records it replaces: none. The keep floors are empty today except the 2 crates.
+
+As built (`[room-9]`): the keep's walking heights are 12, 17.25, 23.25 and 29.25 (not 17, 23 and 29). The sanctum
+holds 3 open `oakIron` strongboxes at x 98.5-103.5, z 35.25-36, and a brazier at (106, 36). The guard hall has a spear
+rack at x 97, a table and 2 benches, and no brazier (open question 13). Floor 23's partition is planks at x
+102-102.25 with a door at z 38.5-39.5 (a `FortOpening`). The wardrobe stands at x 96-96.75, z 40-41.75, between the 2
+west windows. `king_letter` stands at (100.5, 23.25, 35). The solar's table runs along z at x 102.75-103.75. In the
+chapel the altar is x 78.5-79.25 and the slab is ashlar at x 75.875-78, z 40.125-41, with "ELSA" carved into its top.
+The loft has 4 pallets, 2 chests and a peg rail. `FortPlan::rooms` adds `guard-hall`, `bedchamber`, `queen` and
+`solar`. `Hollowkeep.TheSanctumFloorStaysClear` and `Fort.D2KeepsItsClearCircle` pin the clear floors.
 
 ## 3. Rules every room keeps
 
@@ -509,12 +566,21 @@ reached is a defect, so it fails G24.
   boxes in room-local voxels. A helper `Furnish(plan, kit, origin, yaw)` turns a kit into plain `Box` and `Beam`
   records, so the hash sees every furniture voxel.
 
+As built: `FortShape::Carve` writes the glyphs of `FortPlan::texts[text]` (`FortGlyph`: A-Z, 0-9, the space, and '|'
+and '!' from `[room-6]`). It writes them into one voxel layer that the record decides (on a wall the layer on the right of `b`, rows
+falling from `hi`; on a floor the row under `hi`, rows along `out`). `FindFortRoom` finds a room by name. `walkFrom`
+stays D1 (open question 12). An unknown `--camera room:<name>` fails an expectation.
+
 ### Hash rule
 
 `FortPlanHash` hashes the records, so it sees furniture and `Carve` records. It does not see the stamper's tables
 (the lean-to kits today, and the glyph font and the text table from `[room-1]`). Add `kFortStampRevision`, a constant
 mixed into `FortPlanHash`. Bump it whenever a stamper table changes. Put the text table in the plan (records refer to
 it by index) so a text change changes the hash directly.
+
+As built: `kFortStampRevision` is 3 (1 in `[room-1]`, 2 with the jail's glyphs, 3 with the armory's kit). Each bump
+changed `kLandStructuresGoldenHash` and the land structure goldens. `FortPlanHash` mixes the revision and the texts;
+rooms and readables stay out of it.
 
 ### Materials (appended ids)
 
@@ -559,7 +625,7 @@ A room in rock or in open air turns uniform chunks into mixed ones. A room insid
 | Armory, hall, keep rooms, chapel | 0 | inside mixed chunks |
 | Total | 45-70 | |
 
-The peak today is 6 744 (the tunnel's cleft, castle-siege.md "Relief as built"). With all rooms in view it becomes
+The peak today is 6 744 (the tunnel's cleft, castle-siege.md "Footprint, voxels and chunks"). With all rooms in view it becomes
 about 6 810 (e), under 7 000. `[room-10]` measures the `store a/b` line at the 4 views that castle-siege.md measures,
 plus `room:tower-deck`.
 
@@ -587,9 +653,14 @@ room or within 8 m of its door).
 
 - About +400 records (e): hall 50, market 60, kitchen 50, jail 45, armory 30, tower 110, living rooms 70. The plan has
   about 550 today (e).
-- Plan time: 51 ms at 317 records (castle-siege.md "The site as built"). Target: under 90 ms with the rooms.
+- Plan time: 51 ms at 317 records (castle-siege.md "Footprint, voxels and chunks"). Target: under 90 ms with the rooms.
 - Chunk cost round the castle's middle: 158 us today. Target: at most 170 us. If it grows past that, give the
   stamper a record index per chunk column for `FortPart::Interiors`.
+
+Measured after `[room-9]` (2026-12-03, world map, dev build on the Windows PC): 1 084 records planned in 66 ms; 155 us a
+chunk round the castle's middle (80 us without the castle). The store holds 6 429-6 664 slots at the `room:` cameras;
+the highest view, the tunnel's mouth, held 6 793 after `[room-6]`: all under 7 000. The castle has 25 lights and 19
+mechanisms (8 door leaves, 5 bars). The bench's fort run takes 5.8 s with 0 defects.
 
 ### Golden hashes and versions
 
@@ -636,132 +707,6 @@ block, no new mechanism, no light count change):
 | `[room-10]` | Measure and tune: the `store a/b` peak, the light pass, the plan time, the chunk cost, the G29 matrix before and after; the owner walks every room (docs/owner-checks.md, a new item) | none new | the Hollowkeep row at 0 | every `room:` camera | 1 day |
 
 Each stage also updates this document's "Stages" state, ROADMAP "Now" and the test count.
-
-### As built
-
-- `[room-1]` (2026-12-03): `FortShape::Carve` (13) writes the glyphs of `FortPlan::texts[text]` (`FortGlyph`, A-Z, 0-9
-  and the space) into one voxel layer that the record decides itself (on a wall the layer on the right of `b`, the
-  rows falling from `hi`; on a floor the row under `hi`, the rows along `out`); its bounds only limit it.
-  `FortPlanHash` mixes `kFortStampRevision` (1) and the texts; rooms and readables stay out of it. `FortPlan::rooms`
-  holds `hall`, `chapel` and `sanctum` (the rooms that exist); `FindFortRoom` finds one by name. The cloth ids are
-  99-101 (`kClothFirstId`), bore cost 3 each. `--camera room:<name>` takes the room's eye and look; an unknown name
-  fails an expectation. `walkFrom` stays D1 (open question 12).
-- `[room-2]` (2026-12-03): the hall's upper floor is split into the loft (x 58.75-62.25) and the gallery (z
-  36.75-38.25) with a rail; the dais has 2 steps to 4.5; the throne, its gold crest and a cloth canopy stand on it.
-  The fireplace on the south wall has an ashlarDark hearth, a soot back, a hood and a brick stack to 17.25; its embers
-  light replaces the torch at (64, 43.25), and the east torch moves to (69.25, 42.75), so the castle keeps 14 lights.
-  3 banners with gold anvils, 2 benches (the north one in 2 halves, so the way from the north door stays open) and the 4 lines of the law ("WHO HOLDS / THE HALL / HOLDS / THE RIDGE",
-  ashlarDark, carved into the east gable's inner face, tops 11.875 to 9.625: at the design's 9.0 the gallery's
-  rail hid "THE RIDGE") are built. The bench's reach targets are the dais, the gallery
-  and the loft. The records are in `FortPart::Interiors`; the gable stays in `FortPart::Rooms`.
-- `[room-3]` (2026-12-03): 7 stalls as the table in "The market" gives them. Each has an oak counter 1 m high on the
-  street's side with a plank front, 4 posts (2.5 m at the front, 2.25 m at the back) and an awning in 2 steps of
-  cloth stripes 0.5 m wide (the stall's colour and ochre; crimson on an ochre stall). The goods are boxes on the counter
-  and behind it: loaves and a flour sack, a tub of water and fish, casks, pots, bolts of cloth, baskets of fruit. The
-  ironmonger's stall keeps its 2 front posts, a bar and 5 empty iron hooks, with no awning. The market cross is a
-  granite step 1 m across, a shaft to 2.5 m, an arm, and an oak board on its east side. The 5 barrels stand at x 73-76.5,
-  z 7 (the props stay 48). `FortPlan::rooms` has `market`. The bench's reach targets are the 7 stall fronts.
-- `[room-4]` (2026-12-03): `voxel::PlanCastleFolk` places the people of the table in "Castle people" whose room is in
-  `FortPlan::rooms` (today Brother Anselm and Dobbin; Wick waits for `jail`, Lessa for `tower-library`), at most
-  `kMaxCastleFolk` 4, with seeds after the village's 8. `sim::CastleFolkShown(session, phase)` is the phase rule. The
-  game's `Villagers` places them after the village's people, lays each on the floor under a ray from 1.5 m over its plan
-  floor and logs `Castle folk: N placed, M dialogues loaded, R readables (...)`. `FortPlan::readables` holds the notes
-  whose room exists (today `market_board`; the other 4 come with their rooms). Within 2 m of a note, when no person is
-  faced, the HUD shows `[E] Read`, and E opens `assets/lore/<id>.txt` in the dialogue box (`[E] Close` when the note
-  has no answers). The 4 dialogue files and the innkeeper's and the smith's new nodes are in `assets/dialogue/`. The
-  game's `--villagers N` script also presses E 1 m from the first note.
-- Measured after `[room-4]` (2026-12-03, world map, dev build on the Windows PC, another worktree's build on the
-  machine): 765 records planned in 65 ms (the target is under 90 ms); the chunks round the castle's middle cost 151 us
-  each against 79 us without the castle (the target is at most 170 us). The castle keeps 14 lights and its prop spots (45 props stand on the world map, as before the rooms).
-  The offline game's store holds 6 399 slots at `room:hall`, 6 375 at `room:market`, 6 575 at `room:chapel`, 6 752 in
-  the tunnel's cleft (6 744 before the rooms), 6 659 on the ring road by the camp and 6 075 over the outer ward: under
-  7 000. The bench's fort run takes 5.5-6.4 s with 0 defects.
-- `[room-5]` (2026-12-03): the kitchen as "The kitchen" gives it. The partition's door is a `Door` mechanism hinged at
-  (61.875, 41.25) with its bar on the spiral's side at (61.5, 42.625): 16 mechanisms (6 doors, 4 bars). The spiral
-  stands at (60, 42.25) and climbs from 0.5 to 4.0, its top step facing the hall's floor to the east. The partition's north arm
-  is at z 40.5-40.75, so the well passage's mouth keeps its 1 m. The grate has 2 bars, not 3: bars 0.125 m apart are
-  a near miss for the bench's seam check. The casks are 0.5 m deep with 0.25 m between them for the same reason. The
-  hearth's embers light (64.875, 1.0, 42.875), radius 5 m, makes 15 lights; the caps test allows 28. The drain is
-  air 0.25 m square from (63.25-63.5, 43.25) to z 45.75, then west to x 60.5; route R6b runs from a ledge at
-  (60, 0.5, 46) in the chute to the kitchen. `Hollowkeep.TheSlopDrainIsAWeakSpot`: a blast in the duct carves fewer
-  voxels than one in the rock beside it, its largest piece is under 45 000 voxels and the load check releases nothing.
-- Measured after `[room-5]` (2026-12-03, as after `[room-4]`): 826 records planned in 60 ms; the chunks round the
-  castle's middle cost 143 us (74 us without the castle). The offline game's store holds 6 452 slots at
-  `room:kitchen`, 6 413 at `room:hall`, 6 579 at `room:chapel`, 6 779 at the tunnel's mouth (camera
-  `-176,22,-172,-0.9,-0.2`), 6 663 by the camp (`-140,23,-190,0.6,-0.15`) and 6 159 over the outer ward
-  (`-110,45,-150,1.2,-0.5`): under 7 000. The bench's fort run takes 5.3 s with 0 defects.
-- `[room-6]` (2026-12-03): the jail as "The jail" gives it. The bars are one iron row along z 39.0-39.125 with a slot
-  of 1 voxel every 0.25 m under a top rail (separate bars 1 voxel apart are near misses for the bench), and cell 2's
-  gate is a gap of 0.75 m. The tally marks use 2 new glyphs of `FortGlyph`: '|' (2 marks) and '!' (1 mark), each 3
-  voxels high, so "||!" is a group of 5. Wick's cell has 4 rows of 2 groups on its east wall, 4 rows of 9 marks beside
-  the niche on its north wall and a row of 2 groups over "WICK" on its west wall: 86 marks, not the 300 of the design
-  (more rows would cut the cell's walls to a lattice). `kFortStampRevision` is 2 (the
-  font changed), so `kLandStructuresGoldenHash` and the wayside, lived-in, village, dungeon and village ring goldens
-  change again. The guard room's brazier is at (98.25, 41) and the corridor's torch on the east wall at (106.5, 40.25),
-  8.5 m: 17 lights. The key board has 3 empty pegs. `PlanCastleFolk` places Wick (3 castle people). The reach targets
-  are the guard room, the corridor's end and cell 2. `Fort.TheJailStaysInsideTheBasalt` checks a solid shell from
-  1 voxel to 1 m round the jail's box (except the passage, the undercroft's spiral and the niche).
-- Measured after `[room-6]` (2026-12-03): 919 records planned in 61 ms; 140 us a chunk round the castle's middle (72
-  us without it). The store holds 6 594 slots at `room:jail`, 6 466 at `room:kitchen`, 6 793 at the tunnel's mouth,
-  6 677 by the camp and 6 173 over the outer ward. The bench's fort run takes 5.2 s with 0 defects.
-- `[room-7]` (2026-12-03): the barracks lean-to is `FortBuilding::Armory` (6). Its kit is the lean-to's (walls, roof,
-  posts) with 1 storey (no upper floor, no stair) and the hearth of the forge and the kitchen (a brick hearth with a
-  hood and a flue at t = 1 m); its floor stays planks. `kFortStampRevision` is 3, so the land structure goldens change
-  again. The fit-out: embers in front of the hood, an anvil on a block at (85.5, 2.5), a quench tub of water, a
-  grindstone (a square stone between 2 oak posts), 2 rails at 0.5 and 1.75 on 2 uprights along the back wall with 3
-  spears and 7 empty pegs, 2 armour stands at (91, 4) and (93, 4), and 6 shields in 2 rows on the east wall. The
-  forge light (embers, radius 5 m) at (83.75, 1.25, 2.875) makes 18. `armory_tally` stands at (88, 0, 4.5); the
-  reach target is (89, 0, 4).
-- Measured after `[room-7]` (2026-12-03): 960 records planned in 59 ms; 140 us a chunk round the castle's middle (72
-  us without it). The store holds 6 406 slots at `room:armory`, 6 793 at the tunnel's mouth, 6 677 by the camp and
-  6 173 over the outer ward. The bench's fort run takes 6.3 s with 0 defects (the machine was busy with another
-  build).
-- `[room-8]` (2026-12-03): the mage tower as "The mage tower" gives it. `FortBlock::MageTower` (3) is an octagon
-  (`kMageTowerShell` 1.25 m, no batter, graniteQuoin on the 8 corners, a parapet 1 m high round the deck). Its floors
-  are planks on joists at 8.4 and 12.8 and an ashlar slab at 17.2; `FortStairOf` puts its spiral 1.75 m west of the
-  middle (`kMageTowerStairOffset`), so the spiral stands at (39.25, 37). The ground door has its bar at (40.125, 39.875);
-  the north door has none (19 mechanisms: 8 door leaves, 5 bars). The bridge is planks x 40.25-41.75 from the north
-  wall's inner face (z 30) to the door, on 2 stringers with a rail each side. The ring is 2 voxels thick at z 35.625,
-  not 1 voxel at z 35.5: a 1-voxel ring on the grid's rows touches itself only at its corners (floating pieces for the
-  bench), and at 35.5 it was a near miss to the athanor's flue. Its rows span every x the ring has in their band, on the
-  voxel grid, so the 2 halves mirror each other; the crystal half's gaps are in its south layer. The telescope is 2
-  gold tubes under 1 m that meet over the tripod (a beam of 1 m or more needs a rest at each end). The armillary
-  stands on a voxel's centre at (42.3125, 38.8125), and its diagonal sides are 2 voxels across, so each ring is one
-  piece. The bench's "roof on block" seam leaves out the tower's cone: it is a cupola on 8 posts, and the floating
-  check sees the posts. The west focus stone has a torch voxel on it for the study's light (21 lights). The core's
-  ward point and its reach target move from (45, 4, 36) to (47, 4, 36): the old point is in the tower's shell.
-- Measured after `[room-8]` (2026-12-03): the bench's route walks are the same with and without the tower (G2's
-  winch room 133.00 m, the barbican's walk 141.75 m, G3's murder room 39.88 m, the north walk at T2 94.88 m, the
-  postern 81.75 m, the sanctum 59.00 m; R1 292.00 m, R2 23.88 m, R3 39.62 m, R4 14.50 m, R5 52.88 m, R6b 7.62 m).
-  G29 does not exist yet: the D1-to-D3 walk, measured with a defence at (21, 13, 38) added for the run only, is 65.25
-  m with and without the tower. 1 151 records planned in 61 ms; 139 us a chunk round the castle's middle (73 us
-  without it). The store holds 6 341 slots at each of the 4 `room:tower-*` cameras and 6 578 over the core from the
-  south-east (camera `-146,55.7,-171,-2.33,-0.52`). The bench's fort run takes 5.7-6.6 s with 0 defects.
-- `[room-9]` (2026-12-03): the living rooms as "The living rooms" gives them, on the keep's floors as the block stamps
-  them: the walking heights are 12, 17.25, 23.25 and 29.25 (not 17, 23 and 29), and the reach targets use them. The
-  sanctum has 3 open `oakIron` strongboxes at x 98.5-103.5, z 35.25-36, their lids raised against the north wall, and a
-  brazier at (106, 36): all in the strip. The guard hall has a rack of 4 spears on 2 rails at x 97, z 36-39.25 (clear of
-  the west slit), a table at (103, 38) and 2 benches; it has no brazier (open question 13). Floor 23's partition is
-  planks at x 102-102.25 with a door 1 m wide and 2.25 m high at z 38.5-39.5 (a `FortOpening`). The king's bedchamber
-  has the bed with crimson curtains, 2 chests at its foot, the desk on the north wall with a stool, the wardrobe at x
-  96-96.75, z 40-41.75 (against the wall, between the 2 west windows; at z 41-43 it covered a window) and the crown
-  stand with its empty cushion. `king_letter` stands at (100.5, 23.25, 35). The queen's chamber has her bed with indigo
-  curtains, the cradle and a chest. The solar's long table runs along z at x 102.75-103.75 with 3 chairs either side,
-  so the reach target (101, 29.25, 40) stays clear; the loom stands by the west window, the tapestry between the north
-  windows. In the chapel the altar is x 78.5-79.25 (inside the east wall's face), the benches stand against the north
-  and south walls (no 1 voxel gap), the window has 1 layer of glass, and the slab is ashlar at x 75.875-78, z
-  40.125-41 with "ELSA" carved `ashlarDark` into its top layer (a `Carve` on a floor, rows to the south). The loft has
-  4 pallets against its south wall, 2 chests at their feet and a peg rail on the west wall; the way from its stair to
-  the gallery stays clear. The braziers of the sanctum, the bedchamber and the solar and the chapel's candles have a
-  radius of 5 m: 22 lights. No stamper table changed, so `kFortStampRevision` stays 3. The reach targets are the
-  bedchamber, the queen's chamber, the solar and the chapel; `FortPlan::rooms` adds `guard-hall`, `bedchamber`,
-  `queen` and `solar`. `Hollowkeep.TheSanctumFloorStaysClear` checks the sanctum box's voxels up to 2 m (except the
-  strip and the 2 stairs); `Fort.D2KeepsItsClearCircle` checks D2's circle and the rooms' pieces.
-- Measured after `[room-9]` (2026-12-03): 1 084 records planned in 66 ms; 155 us a chunk round the castle's middle (80
-  us without it). The store holds 6 656 slots at `room:bedchamber` and `room:solar`, 6 596 at `room:queen`, 6 664 at
-  `room:guard-hall`, 6 640 at `room:sanctum`, 6 595 at `room:chapel` and 6 429 at `room:hall`. The bench's fort run
-  takes 5.8 s with 0 defects (the quick bench 8.3 s in all, run alone).
-- Measured after `[room-8]` and `[room-9]` together (2026-12-03): 25 lights (18 + 3 + 4) and 19 mechanisms.
 
 ## Rejected alternatives
 

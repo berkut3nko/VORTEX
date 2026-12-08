@@ -268,9 +268,10 @@ export namespace vortex::sim {
     /**
      * @brief `spell` scaled by `permille` (1000: unchanged; integer, rounded down, never below the base): its damage
      * (direct, zone, splash, scorch), its areas (every zone's and the splash's, scorch's, burst's, floe's, rime's,
-     * heat's, shatter's, blow's and drawn zone's radius, the Burst disc, half width and plane, the seed discs) and its
-     * footprints and budgets (the bore's budget and slices, the fill cap, the operators' pops, fronts, lateral reach and
-     * visit caps, the rise). Durations, strengths, lifetimes, the bore's radius and the mana cost stay.
+     * heat's, shatter's, blow's and drawn zone's radius, the bore's radius, the Burst disc, half width, half thickness and
+     * plane, the seed discs), its powers (the bore's and the blow's) and its footprints and budgets (the bore's slices
+     * and its budget by permille cubed, the fill cap, the operators' pops, fronts, lateral reach and visit caps, the
+     * rise and the fall). Durations, strengths, lifetimes and the mana cost stay.
      */
     SpellDef ChargedSpell(const SpellDef& spell, uint16_t permille);
     /// @brief The bore cost of every id of the default world palette (SpellTable::boreCost).

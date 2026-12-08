@@ -90,6 +90,7 @@ export namespace vortex::sim {
         uint32_t noDefenderTicks = 0;          ///< Live: ticks with no defender (alive or dead) in the dome
         std::map<uint8_t, bool> inDome;        ///< each slot's membership on the last tick (the leave rule)
         std::map<uint32_t, uint8_t> sideTag;   ///< a side's wire tag (1-255), given in order of first sight
+        friend bool operator==(const CastleEventState&, const CastleEventState&) = default;
     };
 
     /// @brief What one tick changed.

@@ -1,3 +1,5 @@
+> Moved verbatim from `docs/llm/spread-s1.md` at engine `1824d31` on 2026-12-07 (cleanup tour D3): its stage is built. Its links are relative to `docs/llm/`.
+
 # [spread-S1] Fire offline: task pack
 
 [[../README|docs index]] · [[README|LLM guide]] · [[../design/spread|spread]]

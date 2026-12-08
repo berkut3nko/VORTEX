@@ -1,7 +1,7 @@
 // docs/design/rendezvous.md [nat-R1]: the client of the Worker - the server's room (net::Rendezvous:
 // register, long poll, re-register, back off, the spent quota, delete) and one client join
 // (net::RendezvousJoin) - over a fake HttpsClient. The Worker itself is tested by
-// engine/tools/rendezvous/test.mjs (Tools.RendezvousWorker); its replies are those of docs/llm/nat-r1.md
+// engine/tools/rendezvous/test.mjs (Tools.RendezvousWorker); its replies are those of docs/history/llm/nat-r1.md
 // card 1 "Wire of the Worker".
 
 #include <gtest/gtest.h>

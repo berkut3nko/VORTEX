@@ -66,14 +66,14 @@ namespace vortex::net {
         if (!Zoned()) return zone;
         Zone* best = nullptr;
         uint32_t bestPlayers = 0;
-        for (const std::unique_ptr<Zone>& z : zones) {
+        for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
             const voxel::World& w = z->simulation->World();
             const glm::ivec3 c = voxel::VoxelToChunk(w.WorldToVoxel(glm::dvec3(goblins.middle)));
             const glm::ivec3 lo = w.WindowMinChunk() + glm::ivec3(sim::kServerWindowMarginChunks);
             const glm::ivec3 hi = w.WindowMinChunk() + w.WindowSize() - glm::ivec3(sim::kServerWindowMarginChunks);
             if (c.x < lo.x || c.x >= hi.x || c.z < lo.z || c.z >= hi.z) continue;
             uint32_t players = 0;
-            for (const auto& [id, p] : peers) players += p.joined && p.player && p.zoneId == z->id ? 1u : 0u;
+            for (const auto& [id, p] : peerTable.peers) players += p.joined && p.player && p.zoneId == z->id ? 1u : 0u;
             if (best == nullptr || players > bestPlayers || (players == bestPlayers && z->id < best->id)) {
                 best = z.get();
                 bestPlayers = players;
@@ -95,11 +95,11 @@ namespace vortex::net {
         const auto start = std::chrono::steady_clock::now();
         const uint32_t tick = Tick();
         std::vector<sim::GoblinTarget> targets;
-        for (const auto& [id, p] : PlayersBySlot()) {
-            if (Zoned() && p->zoneId != gz->id) continue;
-            const sim::FighterState& f = fighters[p->slot];
-            targets.push_back({static_cast<uint8_t>(p->slot + 1), p->player->state.position, !(Lives() && (f.dead || !f.spawned))});
-        }
+        ForEachPlayerBySlot([&](const Peer& p) {
+            if (Zoned() && p.zoneId != gz->id) return;
+            const sim::FighterState& f = fight.fighters[p.slot];
+            targets.push_back({static_cast<uint8_t>(p.slot + 1), p.player->state.position, !(Lives() && (f.dead || !f.spawned))});
+        });
         std::vector<sim::GoblinHit> hits;
         std::vector<sim::GoblinSlam> slams;
         sim::StepGoblins(goblins, zone->simulation->World(), targets, tick, zone->simulation->FixedTimeStep(), hits, goblinRules, &slams);
@@ -147,7 +147,7 @@ namespace vortex::net {
     void Server::Impl::SendGoblins() {
         const uint32_t tick = Tick();
         const Zone* gz = GoblinZone();
-        for (auto& [id, p] : peers) {
+        for (auto& [id, p] : peerTable.peers) {
             if (!p.joined || !p.player || p.closing) continue;
             GoblinStates m;
             m.tick = tick;
@@ -221,7 +221,7 @@ namespace vortex::net {
         const bool killed = sim::DamageGoblin(goblins, event.goblin, event.amount, event.source, Tick(), goblinRules);
         stats.goblinDamageTaken += static_cast<uint32_t>(before - goblins.goblins[event.goblin - 1].health);
         if (event.source != 0 && PeerOfSlot(event.source) != nullptr) {
-            sim::FighterState& f = fighters[event.source - 1];
+            sim::FighterState& f = fight.fighters[event.source - 1];
             f.hits = static_cast<uint8_t>(f.hits + 1);   // the hit marker
             if (killed) f.killSeq = static_cast<uint8_t>(f.killSeq + 1);   // the kill marker
         }
@@ -236,7 +236,8 @@ namespace vortex::net {
         if (Fighting() || !Rules().pve) return;
         const uint32_t tick = Tick();
         for (const auto& [id, p] : PlayersBySlot()) {
-            sim::FighterState& f = fighters[p->slot];
+            if (InEventZone(*p)) continue;   // [castle-8] the event's rules give its members their lives
+            sim::FighterState& f = fight.fighters[p->slot];
             if (f.dead) {
                 if (tick >= f.respawnTick) PveRespawn(p->slot);
                 continue;
@@ -249,21 +250,13 @@ namespace vortex::net {
     void Server::Impl::PveRespawn(uint8_t slot) {
         Peer* p = PeerOfSlot(static_cast<uint8_t>(slot + 1));
         if (p == nullptr) return;
-        sim::FighterState& f = fighters[slot];
+        sim::FighterState& f = fight.fighters[slot];
         const uint32_t tick = Tick();
         glm::dvec3 feet(tmpl.spawn);
         if (const std::optional<glm::dvec3> beside = PartySpawn(slot)) feet = *beside;
         sim::StartLife(f, Rules(), tick);
-        Player& pl = *p->player;
         ZoneScope scope(*this, ZoneOf(*p));   // [world-2b2] its character is in its own sim zone's physics
-        pl.state = sim::PlayerState{};
-        pl.state.position = glm::vec3(feet);
-        pl.state.lastButtons = sim::kPlayerButtonMask;
-        sim::StartFreshLife(pl.state);
-        pl.lateJump = false;
-        sim::RestorePlayer(zone->simulation->Physics(), pl.character, pl.state);
-        tickFlushCooks += zone->simulation->Terrain().FlushBox(sim::PlayerReach(pl.state.position, settings.player));
-        pl.Store(tick);
+        StartNewLife(*p->player, feet, tick);
         ++stats.respawns;
         Log::Info("Fight: slot {} spawns at ({:.1f}, {:.1f}, {:.1f}) life {}", slot, feet.x, feet.y, feet.z, f.lifeSeq);
         // [world-2b2] Into the spawn's zone in this tick: its old zone never refocuses on the spawn.

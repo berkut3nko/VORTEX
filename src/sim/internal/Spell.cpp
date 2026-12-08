@@ -617,10 +617,13 @@ namespace vortex::sim {
         for (uint16_t* v : {&s.splashRadiusQ, &s.burstRadiusQ, &s.floeRadiusQ, &s.rimeRadiusQ, &s.heatRadiusQ, &s.shatterRadiusQ, &s.blowRadiusQ,
                             &s.drawZoneRadiusQ, &s.burstDiscRadius, &s.burstHalfWidth, &s.burstPlane, &s.fillCap, &s.burstPops, &s.burstVisitCap,
                             &s.plumeRunPops, &s.plumeLateral, &s.plumeVisitCap, &s.flowRunPops, &s.flowLateral, &s.frontCount, &s.flowVisitCap,
-                            &s.shatterVisitCap, &s.riseMax, &s.pierceMaxSlices})
+                            &s.shatterVisitCap, &s.riseMax, &s.pierceMaxSlices, &s.pierceRadiusQ, &s.piercePower, &s.blowPower,
+                            &s.burstHalfThickness, &s.fallMax})
             up16(*v);
         for (uint8_t* v : {&s.plumeSeedRadius, &s.flowSeedRadius}) up8(*v);
-        s.pierceBudget = static_cast<uint32_t>(uint64_t{s.pierceBudget} * permille / 1000u);
+        // A bore grows wider and longer: its budget pays the cross-section (permille squared) times the length.
+        const uint64_t budget = uint64_t{s.pierceBudget} * permille / 1000u * permille / 1000u * permille / 1000u;
+        s.pierceBudget = static_cast<uint32_t>(std::min<uint64_t>(budget, 0xFFFFFFFFu));
         return s;
     }
 

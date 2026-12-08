@@ -1781,15 +1781,11 @@ namespace vortex::voxel {
             return static_cast<int32_t>(std::llround(q));
         }
 
-        /// floor(a / b) and ceil(a / b) for b > 0, any sign of a.
-        int64_t FloorDiv64(int64_t a, int64_t b) { return a / b - ((a % b != 0) && (a < 0) ? 1 : 0); }
-        int64_t CeilDiv64(int64_t a, int64_t b) { return a / b + ((a % b != 0) && (a > 0) ? 1 : 0); }
-
         /// Smallest squared distance (q^2) from the sphere centre to the centre of a voxel of the
         /// voxel range [lo, hi) along one axis; -1 if it exceeds radius^2 already.
         int64_t AxisDistance2(int64_t center, int64_t radius, int32_t lo, int32_t hi) {
             // The voxel whose centre is nearest: 16 v + 8 closest to `center`.
-            const int64_t nearest = std::clamp<int64_t>(FloorDiv64(center, kQ), lo, static_cast<int64_t>(hi) - 1);
+            const int64_t nearest = std::clamp<int64_t>(math::FloorDiv(center, kQ), lo, static_cast<int64_t>(hi) - 1);
             const int64_t d = kQ * nearest + kQ / 2 - center;
             const int64_t a = d < 0 ? -d : d;
             if (a > radius) return -1;
@@ -1861,8 +1857,8 @@ namespace vortex::voxel {
             const int64_t c = s.center[a];
             const int64_t r = s.radius;
             // 16 v + 8 >= c - r  and  16 v + 8 <= c + r
-            int64_t lo = CeilDiv64(c - r - kQ / 2, kQ);
-            int64_t hi = FloorDiv64(c + r - kQ / 2, kQ) + 1;
+            int64_t lo = math::CeilDiv(c - r - kQ / 2, kQ);
+            int64_t hi = math::FloorDiv(c + r - kQ / 2, kQ) + 1;
             lo = std::clamp<int64_t>(lo, -kMaxEditVoxel, kMaxEditVoxel);
             hi = std::clamp<int64_t>(hi, lo, kMaxEditVoxel);
             min[a] = static_cast<int32_t>(lo);
@@ -1911,8 +1907,8 @@ namespace vortex::voxel {
 
         /// Voxels [min, max) whose centre 16 v + 8 lies in [loQ, hiQ], clipped to +-kMaxEditVoxel.
         void QToVoxelRange(int64_t loQ, int64_t hiQ, int32_t& min, int32_t& max) {
-            int64_t lo = CeilDiv64(loQ - kQ / 2, kQ);
-            int64_t hi = FloorDiv64(hiQ - kQ / 2, kQ) + 1;
+            int64_t lo = math::CeilDiv(loQ - kQ / 2, kQ);
+            int64_t hi = math::FloorDiv(hiQ - kQ / 2, kQ) + 1;
             lo = std::clamp<int64_t>(lo, -kMaxEditVoxel, kMaxEditVoxel);
             hi = std::clamp<int64_t>(hi, lo, kMaxEditVoxel);
             min = static_cast<int32_t>(lo);

@@ -103,14 +103,14 @@ namespace vortex::net {
         }
         sim::SpellCast cast;
         cast.player = static_cast<uint8_t>(p.slot + 1);
-        cast.team = fighters[p.slot].team;
+        cast.team = fight.fighters[p.slot].team;
         cast.spell = input.spell;
         cast.inputTick = input.tick;
         if (const sim::SpellRefusal why = sim::CheckCapture(zone->castContext, spellTable, cast, input.tick); why != sim::SpellRefusal::None)
             return reject(RejectionOf(why));
         sim::TakeCapture(zone->castContext, spellTable, cast, input.tick);
         // A spell ends the spawn protection where a charge would have (sim::SpendCharge).
-        if (Fighting() && round.phase != sim::RoundPhase::Warmup) fighters[p.slot].protectedUntil = 0;
+        if (Fighting() && fight.round.phase != sim::RoundPhase::Warmup) fight.fighters[p.slot].protectedUntil = 0;
         QueuedCast q;
         if (const auto g = pl.gestures.find(input.tick); g != pl.gestures.end()) {
             q.hasGesture = true;
@@ -149,11 +149,10 @@ namespace vortex::net {
 
     std::vector<sim::SpellTarget> Server::Impl::SpellTargets() {
         std::vector<sim::SpellTarget> targets;
-        for (const auto& [id, p] : PlayersBySlot()) {
-            const sim::FighterState& f = fighters[p->slot];
-            if (!f.spawned || f.dead) continue;
-            targets.push_back({static_cast<uint8_t>(p->slot + 1), f.team, p->player->state.position, SpellParty(p->slot)});
-        }
+        ForEachPlayerBySlot([&](const Peer& p) {
+            const sim::FighterState& f = fight.fighters[p.slot];
+            if (f.spawned && !f.dead) targets.push_back({static_cast<uint8_t>(p.slot + 1), f.team, p.player->state.position, SpellParty(p.slot)});
+        });
         return targets;
     }
 
@@ -209,18 +208,24 @@ namespace vortex::net {
                 p->player->gestures.erase(g);
             }
         }
-        if (editStoreFull) {
+        if (zoneSet.editStoreFull) {
             // [world-2b2] The edit store is over its cap: no new edits (open-world.md "The edit store").
             ++stats.spellsRefused;
-            if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick) p->player->castRejected = CastRejection::Outside;
+            MarkRejected(q, CastRejection::Outside);
+            return;
+        }
+        if (castleEvent.world && DomeGuardRefuses(q.player, SpellAimPoint(q.request), kSpellGuardMetres)) {
+            // [castle-8] The dome guard: a spell from outside the dome that may reach it (castle-siege.md "Entry").
+            ++stats.spellsRefused;
+            MarkRejected(q, CastRejection::Outside);
             return;
         }
         // [castle-6] The held castle box (castle-siege.md "Phases"): for a caster the event holds, no op box and no zone box
         // of the spell may meet it, wherever the caster looks (an arc or a shot over the wall is judged where it lands);
         // sim::CastSpell refuses it Held before any op.
         zone->castContext.held.clear();
-        if (q.player != 0 && Rules().castleEvent && castlePlan) {
-            const sim::CastleRoom& box = castlePlan->curtain;
+        if (q.player != 0 && Rules().castleEvent && castleEvent.plan) {
+            const sim::CastleRoom& box = castleEvent.plan->curtain;
             if (CastleHeld(static_cast<uint8_t>(q.player - 1), 0.5f * (box.min + box.max))) {
                 const voxel::World& w = zone->simulation->World();
                 zone->castContext.held.push_back({w.WorldToVoxel(glm::dvec3(box.min)), w.WorldToVoxel(glm::dvec3(box.max)) + glm::ivec3(1)});
@@ -254,8 +259,7 @@ namespace vortex::net {
         stats.castsOverdue += overdue ? 1u : 0u;
         if (r.refusal != sim::SpellRefusal::None) {
             ++stats.spellsRefused;
-            if (Peer* p = PeerOfSlot(q.player); p != nullptr && p->player->lastCastTick == q.request.inputTick)
-                p->player->castRejected = RejectionOf(r.refusal);
+            MarkRejected(q, RejectionOf(r.refusal));
             return;
         }
         ++stats.spellCasts;

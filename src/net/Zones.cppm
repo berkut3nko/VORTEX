@@ -19,6 +19,9 @@ export namespace vortex::net {
         int32_t key = 0;              ///< a player's slot, or kSpawnMember
         glm::ivec2 chunk{0};          ///< the feet's chunk (x, z)
         uint32_t zone = 0;            ///< the sim zone it is in, or is moving to (0: none)
+        /// The leash would hold it at its zone's edge (Server::Impl::LeashPlayer): it is linked to no other member, so it
+        /// gets a group of its own (the owner's playtest of 2026-12-05: no pull between players).
+        bool held = false;
     };
 
     struct ZoneInfo {
@@ -52,7 +55,7 @@ export namespace vortex::net {
 
     /// Groups the members by complete linkage in key order: a member joins the first group whose every member's feet are
     /// within mergeChunks of its own (splitChunks for one in the same sim zone), else starts a group; so no group is wider
-    /// than splitChunks. Then each group picks its zone, the spawn's group first, then the groups with more players: the
+    /// than splitChunks. A held member joins no group and counts for no zone (its group gets a new one). Then each group picks its zone, the spawn's group first, then the groups with more players: the
     /// spawn's group keeps the spawn's zone; any other group the one that holds most of it (2 per player, 1 for the spawn;
     /// then the lower id) if it is big enough and not taken, else a new one. The spawn's group and a group whose feet are
     /// further apart than a lone window holds need a wide zone, any other a lone one. One result per group, in the order

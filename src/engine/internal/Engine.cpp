@@ -63,6 +63,28 @@ namespace vortex {
             if (n < 0) Log::Warn("{} expects a count (0 = default): {} ignored", flag, n);
             else *field = static_cast<unsigned>(n);
         }
+        // perf.md "Lighting history": frames of lighting history where an object moved lately (0 = off, for A/B looks).
+        if (args.Has("--motion-history")) {
+            const int frames = args.GetInt("--motion-history", 3);
+            if (frames < 0 || frames > 255) Log::Warn("--motion-history expects 0-255 frames: {} ignored", frames);
+            else render.motionHistory = static_cast<float>(frames);
+        }
+        // lod.md "Distance budgets" (perf.md L1), for A/B looks and measuring: --no-distance-budgets is the look before
+        // them; each budget on its own (a distance of 0 turns it off).
+        if (args.Has("--no-distance-budgets")) {
+            render.farPeriodDistance = 0.0f;
+            render.detailDistance = 0.0f;
+            render.shadowCasterBudget = false;
+            render.subPixelCulling = false;
+        }
+        for (auto [flag, field] : {std::pair{"--far-period-distance", &render.farPeriodDistance}, std::pair{"--detail-distance", &render.detailDistance}}) {
+            if (!args.Has(flag)) continue;
+            const float metres = args.GetFloat(flag, -1.0f);
+            if (!(metres >= 0.0f) || !std::isfinite(metres)) Log::Warn("{} expects metres (0 = off): {} ignored", flag, metres);
+            else *field = metres;
+        }
+        if (args.Has("--no-caster-budget")) render.shadowCasterBudget = false;
+        if (args.Has("--no-subpixel-culling")) render.subPixelCulling = false;
         if (const std::optional<std::string> name = args.Get("--debug-view")) {
             // In graphics::DebugView order.
             constexpr std::string_view kNames[] = {"none", "albedo", "normal", "depth", "lighting", "steps", "motion", "material"};
@@ -165,6 +187,9 @@ namespace vortex {
         // The `Lights:` exit line: shadowed lights in the frame input and in the lighting pass, per frame.
         RunStats lightsDrawn;
         uint32_t sceneLightsMax = 0, lightsDrawnMax = 0;
+        uint32_t motionFrames = 0, motionSpheresMax = 0, motionPairsMax = 0;   // perf.md "Lighting history"
+        // The `Budgets:` exit line (lod.md "Distance budgets"): instances on the last frame, sub-pixel culls at most.
+        uint32_t instancesLast = 0, castingLast = 0, subPixelMax = 0;
         // The shared link models of ropes and chains ([mech-2] "Drawing a rope"), baked on the first rope drawn.
         std::shared_ptr<voxel::VoxelModel> ropeLink, chainLink;
         bool blastLog = false;   // Engine::SetBlastLog
@@ -575,6 +600,12 @@ namespace vortex {
                 s.lightsDrawn.Add(static_cast<double>(rs.lights));
                 s.sceneLightsMax = std::max(s.sceneLightsMax, rs.sceneLights);
                 s.lightsDrawnMax = std::max(s.lightsDrawnMax, rs.lights);
+                if (rs.motionSpheres > 0) ++s.motionFrames;
+                s.motionSpheresMax = std::max(s.motionSpheresMax, rs.motionSpheres);
+                s.motionPairsMax = std::max(s.motionPairsMax, rs.motionPairs);
+                s.instancesLast = rs.instancesUploaded;
+                s.castingLast = rs.instancesCasting;
+                s.subPixelMax = std::max(s.subPixelMax, rs.instancesSubPixel);
                 // The pass times of a frame slot arrive once (two frames later): count each reading once.
                 s.lastFrameTimes.gpuSumMs = 0.0;
                 if (rs.timingSerial != s.lastTimingSerial) {
@@ -675,6 +706,15 @@ namespace vortex {
                   fx::FogStyleName(s.fogStyle), s.fogPuffs.MaxAlive(), s.fogPuffs.Added(), s.fogPuffs.Replaced());
         Log::Info("Lights: scene at most {} shadowed, lighting pass p50 {:.0f} max {} (cap {})", s.sceneLightsMax, s.lightsDrawn.Percentile(50),
                   s.lightsDrawnMax, s.config.render.maxLights);
+        Log::Info("Motion: {} frames with moving objects, spheres at most {}, light pairs at most {} (lighting history there {} frames)",
+                  s.motionFrames, s.motionSpheresMax, s.motionPairsMax, s.config.render.motionHistory);
+        {
+            const graphics::RenderSettings& r = s.config.render;
+            Log::Info("Budgets: far period beyond {:.0f} m, detail distance {:.0f} m, caster budget {}, sub-pixel culling {}; last frame {} of {} "
+                      "instances cast shadows, at most {} not drawn (sub-pixel)",
+                      r.farPeriodDistance, r.detailDistance, r.shadowCasterBudget ? "on" : "off", r.subPixelCulling ? "on" : "off",
+                      s.castingLast, s.instancesLast, s.subPixelMax);
+        }
         if (s.siteFx.Used()) Log::Info("{}", FormatSiteFxLine(s.siteFx.Stats(), s.siteFx.Budget()));
         if (s.audio.Output() != audio::AudioOutput::Off) {
             Log::Info("{}", s.audio.SummaryLine());

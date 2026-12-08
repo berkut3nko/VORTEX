@@ -769,6 +769,11 @@ namespace vortex::editor {
             ImGui::SliderFloat("Emissive scale", &rs.emissiveScale, 0.0f, 5.0f, "%.2f");
             ImGui::SliderFloat("Exposure", &rs.exposure, 0.05f, 8.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
             ImGui::SliderFloat("Lighting history", &rs.lightingHistory, 1.0f, 64.0f, "%.0f frames");
+            // lod.md "Distance budgets": 0 m turns a distance budget off (the look before it).
+            ImGui::SliderFloat("Far lighting period from", &rs.farPeriodDistance, 0.0f, 100.0f, "%.0f m");
+            ImGui::SliderFloat("AO and light shadows to", &rs.detailDistance, 0.0f, 150.0f, "%.0f m");
+            ImGui::Checkbox("Shadow caster budget", &rs.shadowCasterBudget);
+            ImGui::Checkbox("Sub-pixel culling", &rs.subPixelCulling);
             EnumCombo("Debug view", rs.debugView, kDebugViewNames);
             int uploads = static_cast<int>(std::min<uint32_t>(rs.maxChunkUploadsPerFrame, 4096u));
             if (ImGui::SliderInt("Chunk uploads / frame", &uploads, 1, 1024)) rs.maxChunkUploadsPerFrame = static_cast<uint32_t>(std::max(uploads, 1));
@@ -777,6 +782,7 @@ namespace vortex::editor {
             const graphics::RenderStats& stats = engine.Renderer().Stats();
             ImGui::Text("Render %u x %u, output %u x %u", stats.renderSize.x, stats.renderSize.y, stats.outputSize.x, stats.outputSize.y);
             ImGui::Text("Instances: %u drawn of %u", stats.instancesDrawn, stats.instancesTotal);
+            ImGui::Text("Instances: %u cast shadows, %u sub-pixel", stats.instancesCasting, stats.instancesSubPixel);
             ImGui::Text("Chunk uploads: %u (%u pending)", stats.chunkUploads, stats.chunkUploadsPending);
             ImGui::Text("Lights: %u   particles: %u", stats.lights, stats.particles);
             ImGui::Text("GPU memory: %.1f MiB", static_cast<double>(stats.gpuMemoryBytes) / (1024.0 * 1024.0));

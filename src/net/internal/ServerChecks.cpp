@@ -82,13 +82,13 @@ namespace vortex::net {
         voxel::World& world = zone->simulation->World();
         HashCheckInput in;
         in.box = Intersect(p.window, ServerBox());
-        in.modified = &modified;
-        in.recent = recentChanged;
+        in.modified = &eventLog.modified;
+        in.recent = eventLog.recentChanged;
         in.dense = [&world](const glm::ivec3& c) {
             const voxel::CellState state = world.StateOf(c);
             return state == voxel::CellState::Dense || state == voxel::CellState::Packed;
         };
-        in.skip = [&p](const glm::ivec3& c) { return p.queued.contains(c); };
+        in.skip = [&p](const glm::ivec3& c) { return p.queued.contains(c) || p.resetHold.contains(c); };   // [castle-8] resetHold
         in.feet = p.player ? glm::dvec3(p.player->state.position) : glm::dvec3(tmpl.spawn);
         in.velocity = p.player ? glm::dvec3(p.player->state.velocity) : glm::dvec3(0.0);
         in.chunkMetres = static_cast<double>(voxel::kChunkSize) * static_cast<double>(world.VoxelSize());
@@ -99,7 +99,7 @@ namespace vortex::net {
             HashCheckEntry e;
             e.chunk = pick.chunk;
             if (!voxel::ChunkHashAt(world, pick.chunk, e.hash)) continue;    // never in the server's window
-            e.pristine = !modified.contains(pick.chunk);
+            e.pristine = !eventLog.modified.contains(pick.chunk);
             check.entries.push_back(e);
             ++stats.hashCheckEntries[static_cast<size_t>(pick.kind)];
             if (check.entries.size() >= kMaxHashCheckEntries) break;

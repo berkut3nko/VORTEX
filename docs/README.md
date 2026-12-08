@@ -24,14 +24,14 @@ Rules every document follows:
 | [README.md](README.md) | index | current | `430fde0` | 28 |
 | [../README.md](../README.md) | entry point: libraries, tools, use from a game, build | current | `430fde0` | 4 |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | current spec: design and contracts, sections 1-11 | current | `430fde0` | 109 |
-| [ROADMAP.md](ROADMAP.md) | plan: Now / Next / Later, state, measured values, direction, milestones, owner decisions | current | `430fde0` | 30 |
+| [ROADMAP.md](ROADMAP.md) | plan: Now / Next / Later, state, measured values, direction, milestones, owner decisions | current | `430fde0` | 51 |
 | [design/networking.md](design/networking.md) | decision + current spec (M1 sessions) | built | `430fde0` | 53 |
 | [design/shred.md](design/shred.md) | decision + current spec + plan (destruction; structural integrity plan SI-1..3) | partly built | `430fde0` | 145 |
 | [design/collapse.md](design/collapse.md) | decision (object collapse) | partly superseded by shred.md, nothing built here | `430fde0` | 16 |
 | [design/view-distance.md](design/view-distance.md) | decision + current spec (full-height window, voxel size, LOD path) | partly built | `430fde0` | 34 |
 | [design/game-ui.md](design/game-ui.md) | current spec (HUD, pause menu, cursor capture) | built | `430fde0` | 17 |
 | [design/perf.md](design/perf.md) | plan (frame rate on the UHD 620) | designed | code read at `0388a78` | 28 |
-| [design/lod.md](design/lod.md) | plan (distance budgets, terrain LOD levels) | designed | code read at `ec073a8` | 17 |
+| [design/lod.md](design/lod.md) | current spec (stage 1: distance budgets) + plan (terrain LOD levels) | partly built | stage 1 at `1824d31`, the rest at `ec073a8` | 22 |
 | [design/fx-budget.md](design/fx-budget.md) | plan (effects in fights) | designed | code read at `ec073a8` | 17 |
 | [design/fog.md](design/fog.md) | decision + plan (volumetric fog) | designed | code read at `71dc23e` | 52 |
 | [design/mechanisms.md](design/mechanisms.md) | decision + plan (use key, doors, gates, held objects, ropes) | designed | code read on 2026-11-17 (committed as `e21a84d`) | 126 |
@@ -49,7 +49,9 @@ Rules every document follows:
 | [design/fight.md](design/fight.md) | decision + current spec (M2a: health, damage, teams, charges, rounds, Felling, fighting bots, the fight HUD, practice) | built | `85bf73b` + [wp-7] | 15 |
 | [design/characters.md](design/characters.md) | decision + plan (the rigid-part rig and its clips, villagers and their dialogue files, goblins in the dungeon: brain, flanks, retreat, the chief's slam and charge, damage, wire, blood, PvE in a sandbox) | built ([chr-1], [chr-2], [chr-3], [chr-4]) | code read at `35b81d0` | 10 |
 | [design/audio.md](design/audio.md) | decision + current spec (sound: `vortex.audio`, the mixer, voices and budgets, the shipped set and its tool, the events, ambience, volume settings) | partly built | `a67ec57` + [audio-1] | 17 |
+| [design/cleanup.md](design/cleanup.md) | plan (cleanup and optimization tour: duplication, file splits, measured hot spots, shorter documents) | planned | code read at `3b100bb` | 9 |
 | [llm/README.md](llm/README.md) | guide: task packs for a local model (work loop, rules, values planned across packs, card template); the packs `llm/<stage>.md` | current | `bafca16` | 22 |
+| [notes/contracts.md](notes/contracts.md) | notes: every tested contract in full (the game's `CLAUDE.md` section 5 keeps one or two lines each) | current | game `7256b85` | 34 |
 | [notes/core-fx-editor.md](notes/core-fx-editor.md) | notes: map, invariants, traps, recipes, verifying | current | `430fde0` | 33 |
 | [notes/graphics.md](notes/graphics.md) | notes | current | `430fde0` | 25 |
 | [notes/net.md](notes/net.md) | notes (keeps the wire-value lists; the registry of wire values) | current | `430fde0` | 60 |
@@ -62,7 +64,8 @@ API reference: run `doxygen` in `engine/`; it writes HTML to `engine/build/doxyg
 
 ## Reading paths
 
-Read the game's `CLAUDE.md` first in every case (verify gates, contracts, lessons; 25 KiB). Then ("KiB" is the sum of
+Read the game's `CLAUDE.md` first in every case (verify gates, contracts in short, lessons; 25 KiB; the contracts in full:
+[notes/contracts.md](notes/contracts.md), 34 KiB, before you change one). Then ("KiB" is the sum of
 the files and sections named, measured on 2026-11-18, CLAUDE.md not included):
 
 | Task | Read | KiB |
@@ -160,7 +163,7 @@ the owner).
 | `[vd-1]` | Full-height window | [stage-1.md](history/view-distance/stage-1.md) |
 | `[vd-2]` | Voxel preview (`--voxel-size`, furniture probe) | [stage-2.md](history/view-distance/stage-2.md) |
 | `[vd-3]` | Switch to 0.125 m | [stage-3.md](history/view-distance/stage-3.md) |
-| `[vd-4]` | Distance budgets (= `[lod-1]` = `[perf-L1]`) | - |
+| `[vd-4]` | Distance budgets (= `[lod-1]` = `[perf-L1]`) | [lod/stage-1.md](history/lod/stage-1.md) |
 | `[vd-5]` | Exact visibility flood | - |
 | `[vd-6]` | LOD level 1 at 0.25 m (= `[lod-2]`, `[lod-3]`) | - |
 | `[vd-7]` | Presets and level 2 | - |
@@ -174,7 +177,7 @@ Also: [owner-questions-2026-11-11.md](history/view-distance/owner-questions-2026
 | `[perf-A]` | Block A: M0, P1, G1, G2 (perf stages 1-3) plus a HUD settings page; ROADMAP `[wp-4]` | [perf.md](design/perf.md#stages) | - |
 | `[perf-B]` | Block B: L1, H1 (perf stages 5-6) | [perf.md](design/perf.md#stages) | - |
 | `[perf-<item>]` | One item of the ranked list: M0, P1, G1, S1, G2, T1a, H1, L1, G3, T1b, B1, U1, B2, C4, C3, C5, B5, A5, B4, X1, X2, F1, I1, J1, C6 | [perf.md](design/perf.md#ranked-list) | - |
-| `[lod-1]`..`[lod-5]` | Distance budgets; one terrain level; edits and holes; levels 2-3; multiplayer | [lod.md](design/lod.md#stages) | - |
+| `[lod-1]`..`[lod-5]` | Distance budgets; one terrain level; edits and holes; levels 2-3; multiplayer | [lod.md](design/lod.md#stages) | [lod/stage-1.md](history/lod/stage-1.md) ([lod-1]) |
 | `[fx-1]`..`[fx-6]` | Measure; cheap wins; `FxDirector`; collider churn; authoring; only if measured | [fx-budget.md](design/fx-budget.md#stages) | - |
 | `[fog-1]`..`[fog-4]` | Analytic extras; terrain map and fog pass; the simulation; only if the owner asks | [fog.md](design/fog.md#stages) | [design-review-2026-11-17.md](history/fog/design-review-2026-11-17.md) |
 | `[audio-1]`..`[audio-4]` | Module, mixer, assets and the offline events; the fight in a session; occlusion; spells, castle, fire, weather, music | [audio.md](design/audio.md#stages) | - |
@@ -203,7 +206,8 @@ defines them: `[wp-1]` safety and the stuck-at-the-edge fix; `[wp-2]` `tools/ver
 rewrite; `[wp-4]` frame-rate block A + settings (`[perf-A]`); `[wp-5]` visible play boundary; `[wp-6]` rules seam +
 net split; `[wp-7]` M2a "first fight"; `[wp-8]` fight measurement (`[fx-1]`, `[fx-2]`); `[wp-9]` = `[si-2]`;
 `[wp-10]` = `[fog-1]`; `[wp-11]` = `[wg-W1]`. History: [m1-stage-log.md](history/roadmap/m1-stage-log.md) (M1's stage
-log), [drafts-2026-11-12.md](history/roadmap/drafts-2026-11-12.md).
+log), [drafts-2026-11-12.md](history/roadmap/drafts-2026-11-12.md), [now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md) (the "Now"
+log of 2026-11-19 to 2026-12-05 and the old work queue).
 
 ## Anchors cited from code
 
@@ -262,6 +266,7 @@ two-pc-test-windows.md 1) and the second 761 stage tokens.
 | fight.md "Decision", "Rules", "Damage", "Round", "Wire", "Bots", "Practice", "HUD" | [design/fight.md](design/fight.md) (headings kept) |
 | rendezvous.md "Keeping mappings", "Choosing", "Timeouts", "R0's pair test" | [design/rendezvous.md](design/rendezvous.md) "Flow" (its bold bullets) and "Stages" ("R0's pair test, with no Worker") |
 | castle-interiors.md "Data", "The king's hall", "The kitchen", "The jail", "The market", "The armory", "The mage tower", "The living rooms", "Rules every room keeps", "Castle people", "Readable notes" | [design/castle-interiors.md](design/castle-interiors.md) (numbered headings: section 4, sections 2.1-2.7, section 3, the subsections of section 1) |
+| castle-siege.md "The site as built", "The gate sequence as built", "Weak spots and hidden ways as built", "Relief as built", "The siege simulation as built", "The interactions as built", "The event rules as built", "The siege compass as built", "The event in the open world as built" | [history/castle-siege/as-built-2026-12-07.md](history/castle-siege/as-built-2026-12-07.md) (moved 2026-12-07, cleanup D3); what still holds is in the "As built" paragraphs of [design/castle-siege.md](design/castle-siege.md) |
 
 Bare stage tokens with no document name (the second grep) are read by their context: a token in `src/net`,
 `tests/net` or `tools/` is networking; 1b-1e and 4b are shred.md; "stage 4" next to a graph or a search is shred.md
@@ -285,6 +290,7 @@ header and the original of every section that was kept but changed in the WP3 re
 | [fx-budget/before-rewrite-2026-11-18.md](history/fx-budget/before-rewrite-2026-11-18.md) | design/fx-budget.md | 1-6, 8-31 |
 | [game-ui/before-rewrite-2026-11-18.md](history/game-ui/before-rewrite-2026-11-18.md) | design/game-ui.md (header; "Owner checks", now the game's `docs/owner-checks.md`) | 1-9, 245-300 |
 | [lod/before-rewrite-2026-11-18.md](history/lod/before-rewrite-2026-11-18.md) | design/lod.md | 1-9 |
+| [lod/stage-1.md](history/lod/stage-1.md) | design/lod.md "Distance budgets (lighting and instances)" and stage 1 (the plan, before [lod-1] was built) | 134-155, 189-194 |
 | [mechanisms/before-rewrite-2026-11-18.md](history/mechanisms/before-rewrite-2026-11-18.md) | design/mechanisms.md | 1-13, 43-62, 65-83, 166-187, 383-466, 780-812 |
 | [mechanisms/design-review-2026-11-17.md](history/mechanisms/design-review-2026-11-17.md) | design/mechanisms.md "Review of the design" | 866-897 |
 | [networking/before-rewrite-2026-11-18.md](history/networking/before-rewrite-2026-11-18.md) | design/networking.md | 2-21, 22-44, 63-87, 88-103, 104-125, 126-151, 152-165, 166-194, 195-219, 220-243, 244-274, 275-300, 301-321, 322-337, 3169-3180 |
@@ -311,6 +317,7 @@ header and the original of every section that was kept but changed in the WP3 re
 | [roadmap/before-rewrite-2026-11-18.md](history/roadmap/before-rewrite-2026-11-18.md) | ROADMAP.md (intro, "Working now", performance, direction, milestones, "Done so far, with gaps", "Planned, not built", later lists) | 1-92, 446-543, 632-668 |
 | [roadmap/m1-stage-log.md](history/roadmap/m1-stage-log.md) | ROADMAP.md M1 "State" stage log | 93-445 |
 | [roadmap/drafts-2026-11-12.md](history/roadmap/drafts-2026-11-12.md) | ROADMAP.md "Drafts awaiting the owner (2026-11-12)" and the view-distance bullet | 544-631 |
+| [roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md) | ROADMAP.md "Now" (the dated reports), the branches paragraph and the old work queue of "Next", the built stages of "Later", owner decisions 3 and 7 (lines at engine `8c71bc6`) | 17-625, 636-639, 663-711, 720-724, 742-743, 967-968, 976-977 |
 | [shred/before-rewrite-2026-11-18.md](history/shred/before-rewrite-2026-11-18.md) | design/shred.md | 2-32, 33-63, 64-76, 126-203, 218-233, 458-493, 494-543, 544-574, 694-733, 745-759, 811-835, 858-889, 890-918, 919-956, 957-1031, 1032-1044, 1055-1081, 1150-1169, 1170-1209, 1441-1486, 1487-1508, 1509-1522, 1562-1574, 2057-2076, 2077-2104 |
 | [shred/stage-0-1e.md](history/shred/stage-0-1e.md) | design/shred.md Part 1, server loading, cost, stages 1b-1e plan, tests, as built, review | 77-125, 204-217, 234-457 |
 | [shred/stage-4.md](history/shred/stage-4.md) | design/shred.md "Stage 4 as built", "Review of stage 4", "Optional later: load flow" | 575-693, 734-744 |
@@ -333,9 +340,18 @@ header and the original of every section that was kept but changed in the WP3 re
 | [magic/proposal-scores-2026-11-21.md](history/magic/proposal-scores-2026-11-21.md) | written with design/magic.md, not moved: the scores of the three proposals and the synthesis brief | - |
 | [magic/design-review-2026-11-21.md](history/magic/design-review-2026-11-21.md) | written with design/magic.md's review, not moved: the two critics' 29 findings and what was done with each | - |
 | [surveys/web-survey-2026-11-21.md](history/surveys/web-survey-2026-11-21.md) | the "(web survey, 2026-11-21)" sections the owner added in engine `4f7c3fe` (merged 2026-11-21) to ARCHITECTURE.md, ROADMAP.md and design/networking, shred, collapse, view-distance, lod, fx-budget, perf, game-ui, worldgen.md; with a note on the claims an audit found false or unverifiable | lines at `4f7c3fe`: ARCHITECTURE 10-34, ROADMAP 8-26, each design document 5-7 to 5-9 |
+| [castle-siege/as-built-2026-12-07.md](history/castle-siege/as-built-2026-12-07.md) | design/castle-siege.md "The site as built" to "The event in the open world as built" (engine `1824d31`, cleanup D3) | 701-1092 |
+| [castle-interiors/as-built-2026-12-07.md](history/castle-interiors/as-built-2026-12-07.md) | design/castle-interiors.md "Stages" "As built" (engine `1824d31`, cleanup D3) | 640-764 |
+| [land/greybox-and-findings-2026-12-07.md](history/land/greybox-and-findings-2026-12-07.md) | design/land.md "Hollowkeep's greybox" (body), "The village" placement, "Structure bench" first findings (engine `1824d31`, cleanup D3) | 305-335, 547-553, 661-675 |
+| [fog/fog-1-as-built.md](history/fog/fog-1-as-built.md) | design/fog.md "Stages" 1, its "As built" and "Measured" text (engine `1824d31`, cleanup D3) | 391-444 |
+| [mechanisms/moved-2026-12-07.md](history/mechanisms/moved-2026-12-07.md) | design/mechanisms.md "What the code gives us today", "Ropes: the offline part as built (2026-11-24)", "Coordination with other work" (engine `1824d31`, cleanup D3) | 49-67, 1149-1180, 1401-1420 |
+| [shred/propagation-over-ticks.md](history/shred/propagation-over-ticks.md) | design/shred.md "Propagation over ticks (server or offline)" (engine `1824d31`, cleanup D3) | 325-370 |
+| [magic/roadmap-placement-2026-11-21.md](history/magic/roadmap-placement-2026-11-21.md) | design/magic.md "ROADMAP placement" (engine `1824d31`, cleanup D3) | 1874-1884 |
+| [llm/](history/llm/) (10 packs: nat-r0, nat-r1, wp-4 to wp-7, mag-1, fog-1, spread-s1, map-1) | llm/<stage>.md of built stages, moved whole with an added note and blank line at the top (engine `1824d31`, cleanup D3) | whole files |
 
 The game repository keeps its own history in `docs/history/` (game commit `6151db6`): the WP3 rewrite plan
-(`REWRITE-PLAN.md`), the CLAUDE.md snapshot and its rule mapping (`claude-md/CLAUDE-2026-11-18.md`,
+(`REWRITE-PLAN.md`), the CLAUDE.md snapshots and their rule mappings (`claude-md/CLAUDE-2026-11-18.md`,
+`claude-md/CLAUDE-2026-12-07.md`, `claude-md/rule-mapping-2026-12-07.md`,
 `claude-md/rule-mapping.md`), the old README (`claude-md/README-2026-11-18.md`), the two-PC guide's replaced sections
 (`two-pc/before-rewrite-2026-11-18.md`), the setting's header if it changed (`world/before-rewrite-2026-11-18.md`) and
 the project review of 2026-11-17 (`reviews/project-review-2026-11-17.md`).

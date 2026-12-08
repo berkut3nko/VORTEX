@@ -47,6 +47,12 @@ namespace vortex::graphics {
         constexpr uint32_t kMaxLights = 256;
         constexpr uint32_t kTaaJitterFrames = 8;
         constexpr float kTaaHistoryWeight = 0.9f;
+        /// A moved instance whose box jumped further than this since the last frame (metres) marks only its new place
+        /// (MotionVolumes): a teleport, or a previous pose that was never set, would mark everything in between.
+        constexpr float kMotionJump = 2.0f;
+        // lod.md "Distance budgets": AO, emissive light and point-light shadows fade out from this fraction of
+        // RenderSettings::detailDistance on.
+        constexpr float kDetailFadeStart = 0.6f;
 
         constexpr VkFormat kMaterialFormat = VK_FORMAT_R32_UINT;
         constexpr VkFormat kNormalFormat = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
@@ -444,12 +450,18 @@ namespace vortex::graphics {
         // --- scratch (kept to avoid per-frame allocations) ---
         std::vector<voxel::GpuInstance> gpuInstances;
         std::vector<math::AABB> instanceBounds;
+        std::vector<uint32_t> casterOrder;               // OrderShadowCastersFirst
+        std::vector<voxel::GpuInstance> orderedInstances;
+        std::vector<math::AABB> orderedBounds;
         std::vector<voxel::GpuBvhNode> bvhNodes;
         std::vector<uint32_t> drawList;
         std::vector<uint32_t> insideList;
         std::vector<GpuLight> gpuLights;
         std::vector<uint32_t> lightOrder;
         std::vector<float> lightDistance;
+        MotionVolumes motion;                 // where objects moved in the last frames (lighting.frag "Motion")
+        std::vector<glm::vec4> motionSpheres;
+        std::vector<int32_t> motionPairs;
         std::vector<fx::EffectLightIn> effectLightsIn;
         std::vector<fx::EffectLightIn> effectLightsOut;
         std::unordered_set<std::string> reported;
@@ -1291,6 +1303,9 @@ namespace vortex::graphics {
             u.fogParams = glm::vec4(input.fog.heightFalloff, static_cast<float>(static_cast<double>(input.fog.baseHeight) - origin.y),
                                     input.fog.startDistance, input.fog.maxOpacity);
             u.ambientParams = glm::vec4(settings.ambientIntensity, settings.ambientDistance, settings.emissiveScale, settings.exposure);
+            // lighting.frag "Distance budgets": 0 (or a value that is not finite) turns a budget off.
+            const auto budgetDistance = [](float metres) { return std::isfinite(metres) ? std::max(metres, 0.0f) : 0.0f; };
+            u.lodParams = glm::vec4(budgetDistance(settings.farPeriodDistance), budgetDistance(settings.detailDistance), kDetailFadeStart, 0.0f);
             u.temporalParams = glm::vec4(std::clamp(settings.lightingHistory, 1.0f, 255.0f), kTaaHistoryWeight,
                                          historyValid ? 1.0f : 0.0f, static_cast<float>(std::fmod(input.time, 3600.0)));
             u.gridSize = world != nullptr ? glm::ivec4(world->WindowSize(), 0) : glm::ivec4(0);
@@ -1308,6 +1323,8 @@ namespace vortex::graphics {
             // --- instances -----------------------------------------------------------------------
             const uint32_t paletteCount = input.materials->PaletteCount();
             gpuInstances.clear();
+            instanceBounds.clear();
+            motion.BeginFrame(camera.position);
             for (const InstanceDesc& desc : input.instances) {
                 // A slot the GPU has not received (or cannot hold) must never be traversed.
                 if (desc.slot >= voxels.capacity || !voxels.uploaded[desc.slot]) {
@@ -1325,27 +1342,58 @@ namespace vortex::graphics {
                 if (!(std::abs(determinant) > 1.0e-12f)) continue;   // degenerate (or NaN) transform
                 instance.worldToLocal = glm::inverse(instance.localToWorld);
                 instance.prevLocalToWorld = Rebase(desc.prevLocalToWorld, origin);
+                if (desc.localToWorld != desc.prevLocalToWorld) {
+                    // Moved since the last frame: its place now and then (render space, back to world metres). A jump
+                    // of more than kMotionJump (a teleport, a previous pose never set) marks only where it is now.
+                    const math::AABB local{glm::vec3(boundsMin), glm::vec3(boundsMax)};
+                    math::AABB box = local.Transformed(instance.localToWorld);
+                    const math::AABB before = local.Transformed(instance.prevLocalToWorld);
+                    if (glm::length(before.Center() - box.Center()) <= kMotionJump) box.Grow(before);
+                    if (std::isfinite(box.min.x + box.min.y + box.min.z + box.max.x + box.max.y + box.max.z))
+                        motion.AddMoved(origin + glm::dvec3(box.min), origin + glm::dvec3(box.max));
+                }
                 instance.boundsMinSlot = glm::ivec4(boundsMin, static_cast<int>(desc.slot));
                 const voxel::PaletteId palette = desc.palette < paletteCount ? desc.palette : voxel::kWorldPalette;
                 instance.boundsMaxPalette = glm::ivec4(boundsMax, static_cast<int>(palette * voxel::kPaletteSize));
                 gpuInstances.push_back(instance);
+                instanceBounds.push_back(math::AABB(glm::vec3(boundsMin), glm::vec3(boundsMax)).Transformed(instance.localToWorld));
+            }
+
+            // Distance budgets (lod.md): the shadow casters first, so that the BVH covers only that prefix (a leaf index
+            // stays an instance index; the lighting pass traces nothing else). One render pixel's angle sizes both budgets.
+            const float pixelAngle = renderSize.y > 0.0f ? 2.0f * tanHalfFovY / renderSize.y : 0.0f;
+            uint32_t casterCount = OrderShadowCastersFirst(instanceBounds, cameraPos, pixelAngle, settings.shadowCasterBudget, casterOrder);
+            if (casterCount < instanceBounds.size()) {
+                orderedInstances.clear();
+                orderedBounds.clear();
+                for (uint32_t index : casterOrder) {
+                    orderedInstances.push_back(gpuInstances[index]);
+                    orderedBounds.push_back(instanceBounds[index]);
+                }
+                std::swap(gpuInstances, orderedInstances);
+                std::swap(instanceBounds, orderedBounds);
             }
             const uint32_t instanceCount = Upload<voxel::GpuInstance>(frame, frame.instances, gpuInstances, "instances");
             gpuInstances.resize(instanceCount);
+            instanceBounds.resize(instanceCount);
+            casterCount = std::min(casterCount, instanceCount);
 
-            // --- BVH over all instances + draw list ----------------------------------------------
-            instanceBounds.clear();
+            // --- BVH over the casters + draw list --------------------------------------------------
             drawList.clear();
             insideList.clear();
+            uint32_t subPixel = 0;
             const math::Frustum frustum = math::Frustum::FromViewProjection(viewProjNoJitter);
             const float insideMargin = 2.0f * camera.nearPlane + 0.05f;
             for (uint32_t i = 0; i < instanceCount; ++i) {
                 const voxel::GpuInstance& instance = gpuInstances[i];
                 const glm::vec3 boundsMin = glm::vec3(glm::ivec3(instance.boundsMinSlot));
                 const glm::vec3 boundsMax = glm::vec3(glm::ivec3(instance.boundsMaxPalette));
-                const math::AABB box = math::AABB(boundsMin, boundsMax).Transformed(instance.localToWorld);
-                instanceBounds.push_back(box);
+                const math::AABB& box = instanceBounds[i];
                 if (!frustum.Intersects(box)) continue;
+                if (settings.subPixelCulling && pixelAngle > 0.0f && IsSubPixel(box, cameraPos, pixelAngle)) {
+                    ++subPixel;
+                    continue;
+                }
 
                 // Boxes that contain the camera (or straddle the near plane) are drawn from the inside.
                 const float metresPerUnit = glm::length(glm::vec3(instance.localToWorld[0]));
@@ -1355,7 +1403,7 @@ namespace vortex::graphics {
                                     glm::all(glm::lessThanEqual(local, boundsMax + margin));
                 (inside ? insideList : drawList).push_back(i);
             }
-            voxel::BuildBvh(instanceBounds, bvhNodes);
+            voxel::BuildBvh(std::span<const math::AABB>(instanceBounds.data(), casterCount), bvhNodes);
             uint32_t bvhCount = Upload<voxel::GpuBvhNode>(frame, frame.bvh, bvhNodes, "bvh");
             if (bvhCount != bvhNodes.size()) bvhCount = 0;   // a truncated tree is not traversable
 
@@ -1416,6 +1464,22 @@ namespace vortex::graphics {
             const uint32_t effectCount = uploaded > shadowedCount ? (uploaded - shadowedCount) / 2 : 0u;
             u.effectLights = glm::ivec4(static_cast<int>(effectCount), static_cast<int>(lightCount), 0, 0);
 
+            // --- motion: the spheres where objects moved lately, and the lights whose shadows they can change -------
+            motionSpheres.clear();
+            if (settings.motionHistory > 0.0f) {
+                for (const MotionSphere& sphere : motion.Spheres())
+                    motionSpheres.push_back(glm::vec4(glm::vec3(sphere.centre - origin), sphere.radius));
+            }
+            const uint32_t pairsMet = PairMotionWithLights(motionSpheres, std::span<const GpuLight>(gpuLights.data(), lightCount), motionPairs);
+            for (size_t i = 0; i < 16; ++i) u.motionSpheres[i] = i < motionSpheres.size() ? motionSpheres[i] : glm::vec4(0.0f);
+            for (size_t i = 0; i < 8; ++i)
+                for (size_t j = 0; j < 4; ++j) u.motionPairs[i][static_cast<int>(j)] = 4 * i + j < motionPairs.size() ? motionPairs[4 * i + j] : 0;
+            // The history kept where they touch: the count a pixel keeps, so its samples are motionHistory at most.
+            u.motionCounts = glm::ivec4(static_cast<int>(motionSpheres.size()), static_cast<int>(motionPairs.size()),
+                                        static_cast<int>(std::clamp(settings.motionHistory, 1.0f, 255.0f)) - 1, 0);
+            stats.motionSpheres = static_cast<uint32_t>(motionSpheres.size());
+            stats.motionPairs = pairsMet;
+
             // --- particles (already relative to the render origin) -------------------------------
             data.particleCount = Upload<fx::GpuParticle>(frame, frame.particles, input.particles, "particles");
             data.hudCount = Upload<HudQuad>(frame, frame.hud, input.hud, "hud");
@@ -1461,6 +1525,9 @@ namespace vortex::graphics {
             prevJitter = jitter;
             stats.instancesTotal = static_cast<uint32_t>(input.instances.size());
             stats.instancesDrawn = frontCount + insideCount;
+            stats.instancesUploaded = instanceCount;
+            stats.instancesCasting = bvhCount > 0 ? casterCount : 0;
+            stats.instancesSubPixel = subPixel;
             stats.sceneLights = sceneLights;
             stats.lights = lightCount;
             stats.effectLights = effectCount;

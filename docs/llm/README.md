@@ -21,20 +21,24 @@ its file name only.
 
 | Order | Stage | Pack | Design | Depends on |
 |---|---|---|---|---|
-| 1 | `[nat-R0]` finish: review, the two tools, docs | `nat-r0.md` | [rendezvous.md](../design/rendezvous.md) "Stages" R0 | - |
-| 2 | `[nat-R1]` rendezvous: Worker + D1, `vortex_https`, `--rendezvous` / `--join`, `vortex_natbox`, G20 | `nat-r1.md` | [rendezvous.md](../design/rendezvous.md) | `[nat-R0]` |
-| 3 | `[wp-4]` frame-rate block A + settings | `wp-4.md` | [perf.md](../design/perf.md) stages 1-3; the project review "WP4" | - |
-| 4 | `[wp-5]` visible play boundary + moving window on small regions | `wp-5.md` | the project review "WP5"; [networking.md](../design/networking.md) "Player movement", "Chunk sync" | `[wp-4]` (the settings page shows the boundary toggle) |
-| 5 | `[wp-6]` rules seam + net split | `wp-6.md` | the project review "WP6" (the pack's first card writes its design) | - |
-| 6 | `[wp-7]` M2a "first fight" (protocol 11) | `wp-7.md` | the project review "WP7" (the pack's first card writes its design) | `[wp-4]`, `[wp-5]`, `[wp-6]` |
+| 1 | `[nat-R0]` finish: review, the two tools, docs | [`nat-r0.md`](../history/llm/nat-r0.md) (built; moved) | [rendezvous.md](../design/rendezvous.md) "Stages" R0 | - |
+| 2 | `[nat-R1]` rendezvous: Worker + D1, `vortex_https`, `--rendezvous` / `--join`, `vortex_natbox`, G20 | [`nat-r1.md`](../history/llm/nat-r1.md) (built; moved) | [rendezvous.md](../design/rendezvous.md) | `[nat-R0]` |
+| 3 | `[wp-4]` frame-rate block A + settings | [`wp-4.md`](../history/llm/wp-4.md) (built; moved) | [perf.md](../design/perf.md) stages 1-3; the project review "WP4" | - |
+| 4 | `[wp-5]` visible play boundary + moving window on small regions | [`wp-5.md`](../history/llm/wp-5.md) (built; moved) | the project review "WP5"; [networking.md](../design/networking.md) "Player movement", "Chunk sync" | `[wp-4]` (the settings page shows the boundary toggle) |
+| 5 | `[wp-6]` rules seam + net split | [`wp-6.md`](../history/llm/wp-6.md) (built; moved) | the project review "WP6" (the pack's first card writes its design) | - |
+| 6 | `[wp-7]` M2a "first fight" (protocol 11) | [`wp-7.md`](../history/llm/wp-7.md) (built; moved) | the project review "WP7" (the pack's first card writes its design) | `[wp-4]`, `[wp-5]`, `[wp-6]` |
 | 7 | `[wp-8]` fight measurement, fx-budget 1-2, 10 clients | `wp-8.md` | [fx-budget.md](../design/fx-budget.md) stages 1-2; the project review "WP8" | `[wp-7]` |
 | 8 | `[mech-1]` door and gate (protocol 12) | `mech-1.md` | [mechanisms.md](../design/mechanisms.md) "Stages" 1 | `[wp-7]`, `[wp-8]` |
-| 9 | `[mag-1]` siege core in sim, headless | `mag-1.md` | [magic.md](../design/magic.md) "Stages" | `[wp-6]`, `[wp-7]`, `[wp-8]` |
+| 9 | `[mag-1]` siege core in sim, headless | [`mag-1.md`](../history/llm/mag-1.md) (built; moved) | [magic.md](../design/magic.md) "Stages" | `[wp-6]`, `[wp-7]`, `[wp-8]` |
 | 10 | `[mag-2]` first playable spells (protocol 13) | `mag-2.md` | [magic.md](../design/magic.md) | `[mag-1]`, `[mech-1]` |
 | 11 | `[si-2]` impacts with crush damage | `si-2.md` | [shred.md](../design/shred.md) "SI-2 - impacts (inertial contact)" | `[wp-7]`, `[mag-1]` (its structure credit) |
-| 12 | `[fog-1]` analytic fog extras | `fog-1.md` | [fog.md](../design/fog.md) "Stages" 1 | `[wp-4]` |
-| 13 | `[spread-S1]` fire offline | `spread-s1.md` | [spread.md](../design/spread.md) "Stages" S1; magic.md "Amendments to other designs" | `[mag-1]` (`MapShape`, map 1 Ignite), `[si-2]` (structure credit) |
+| 12 | `[fog-1]` analytic fog extras | [`fog-1.md`](../history/llm/fog-1.md) (built; moved) | [fog.md](../design/fog.md) "Stages" 1 | `[wp-4]` |
+| 13 | `[spread-S1]` fire offline | [`spread-s1.md`](../history/llm/spread-s1.md) (built; moved) | [spread.md](../design/spread.md) "Stages" S1; magic.md "Amendments to other designs" | `[mag-1]` (`MapShape`, map 1 Ignite), `[si-2]` (structure credit) |
 | 14 | `[wg-W1]` stamped village, offline | `wg-w1.md` | [worldgen.md](../design/worldgen.md) "W1: a stamped village, offline" | the nightly soak tier (its first card) |
+
+The packs of built stages moved to `../history/llm/` on 2026-12-07 (cleanup tour D3): `nat-r0`, `nat-r1`, `wp-4` to
+`wp-7`, `mag-1`, `fog-1`, `spread-s1` and `map-1`. Each has an added note and blank line at the top. Their links are relative to this
+folder. The packs `area-1` to `area-3` are not in the table.
 
 The order is ROADMAP "Next" ([ROADMAP.md](../ROADMAP.md#now)). Work on one stage at a time, cards in their order. A
 stage starts only when every stage it depends on is committed (check with `git log --oneline | grep '\[<stage>\]'`

@@ -237,3 +237,96 @@ TEST(LandSampling, EveryTreeVoxelJoinsTheGroundByFaces) {
                 if (tree(ids[at(x, y, z)]) && !reached[at(x, y, z)] && loose++ == 0) first = glm::ivec3(x, y, z);
     EXPECT_EQ(loose, 0u) << "of " << trees << " tree voxels; the first at block voxel " << first.x << " " << first.y << " " << first.z;
 }
+
+namespace {
+    /// A forest without a sea (no bake): the dark forest (spruce and pine) on the near half, the forest (oak, birch,
+    /// spruce) on the far half; flat at 10 m for x < 12 cells, then a slope of 0.4 rising to the east.
+    std::shared_ptr<LandMap> ForestMap() {
+        auto m = std::make_shared<LandMap>();
+        m->width = kW;
+        m->height = kH;
+        m->cellSize = 4.0f;
+        const size_t n = size_t(kW) * kH;
+        m->heights.resize(n);
+        m->water.assign(n, 0.0f);
+        m->waterKind.assign(n, WaterKind::None);
+        m->biomes.resize(n);
+        m->regions.resize(n);
+        m->hardness.assign(n, 3);
+        m->lakeOf.assign(n, 0);
+        for (int z = 0; z < kH; ++z)
+            for (int x = 0; x < kW; ++x) {
+                const uint32_t i = m->Index(x, z);
+                m->heights[i] = x < 12 ? 10.0f : 10.0f + 1.6f * float(x - 11);
+                const LandBiome b = z < kH / 2 ? LandBiome::DarkForest : LandBiome::Forest;
+                m->biomes[i] = uint8_t(b);
+                m->regions[i] = uint8_t(b);
+            }
+        m->starterRegion = int(LandBiome::Forest);
+        return m;
+    }
+}
+
+TEST(LandSampling, TreeBranchesLeaveHeadroomOverTheGround) {
+    // A player walks under a canopy or round a trunk, never into a fence of twigs (2026-12-04: G27's walker stood still
+    // in a spruce stand whose lowest whorls drooped to 0.85 m over the ground, a wood collider at chest height between
+    // the trunks). Away from the trunks (kTrunkClear: a trunk's jagged side, a root), no living wood lies higher than a
+    // step and lower than kHeadroom (a player's 1.8 m with a margin) over the land's ground (LandHeight). Dead wood (a
+    // snag's stub, a nurse log) is one obstacle to walk round, not a fence.
+    constexpr float kStep = 0.35f, kHeadroom = 2.0f;
+    constexpr int kTrunkClear = 4;   // voxels (0.5 m)
+    const auto map = ForestMap();
+    const LandGeneratorSettings s = SampleSettings(*map);
+    const auto generator = CreateLandGenerator(map, s);
+    const WorldMaterials& m = s.materials;
+    const auto wood = [&](uint8_t v) { return v == m.wood || v == m.barkPale; };
+    // The map less 2 chunks at its edges, one chunk at a time (rows 4..48 m); per voxel column: does wood stand on the
+    // ground there (a trunk or a root), and the lowest wood over a step above it.
+    constexpr int kCx0 = -kW / 2 + 2, kCz0 = -kH / 2 + 2, kNx = kW - 4, kNz = kH - 4, kRow0 = 1, kNy = 11;
+    constexpr int kX = kNx * kChunkSize, kZ = kNz * kChunkSize;
+    std::vector<uint8_t> trunk(size_t(kX) * kZ, 0);
+    std::vector<float> ground(size_t(kX) * kZ), lowestOf(size_t(kX) * kZ, 1.0e9f);
+    for (int z = 0; z < kZ; ++z)
+        for (int x = 0; x < kX; ++x)
+            ground[size_t(x) + size_t(kX) * size_t(z)] =
+                LandHeight(*map, s, (float(kCx0 * kChunkSize + x) + 0.5f) * s.voxelSize, (float(kCz0 * kChunkSize + z) + 0.5f) * s.voxelSize);
+    auto chunk = std::make_unique<Chunk>();
+    size_t woods = 0;
+    for (int cz = 0; cz < kNz; ++cz)
+        for (int row = 0; row < kNy; ++row)
+            for (int cx = 0; cx < kNx; ++cx) {
+                *chunk = Chunk{};
+                const ChunkContent c = generator->Generate(glm::ivec3(kCx0 + cx, kRow0 + row, kCz0 + cz), *chunk);
+                if (c.kind != ChunkKind::Dense) continue;
+                for (int z = 0; z < kChunkSize; ++z)
+                    for (int y = 0; y < kChunkSize; ++y)
+                        for (int x = 0; x < kChunkSize; ++x) {
+                            if (!wood(chunk->ids[Chunk::VoxelIndex(x, y, z)])) continue;
+                            ++woods;
+                            const size_t column = size_t(cx * kChunkSize + x) + size_t(kX) * size_t(cz * kChunkSize + z);
+                            const float over = float((kRow0 + row) * kChunkSize + y) * s.voxelSize - ground[column];
+                            if (over <= kStep) trunk[column] = 1;
+                            else lowestOf[column] = std::min(lowestOf[column], over);
+                        }
+            }
+    ASSERT_GT(woods, 20000u) << "the forest holds trees";
+    size_t low = 0;
+    float lowest = 1.0e9f;
+    glm::ivec2 first(0);
+    for (int z = 0; z < kZ; ++z)
+        for (int x = 0; x < kX; ++x) {
+            const float over = lowestOf[size_t(x) + size_t(kX) * size_t(z)];
+            if (over >= kHeadroom) continue;
+            bool nearTrunk = false;
+            for (int dz = -kTrunkClear; dz <= kTrunkClear && !nearTrunk; ++dz)
+                for (int dx = -kTrunkClear; dx <= kTrunkClear && !nearTrunk; ++dx) {
+                    const int qx = x + dx, qz = z + dz;
+                    nearTrunk = qx >= 0 && qz >= 0 && qx < kX && qz < kZ && trunk[size_t(qx) + size_t(kX) * size_t(qz)] != 0;
+                }
+            if (nearTrunk) continue;
+            if (low++ == 0) first = glm::ivec2(kCx0 * kChunkSize + x, kCz0 * kChunkSize + z);
+            lowest = std::min(lowest, over);
+        }
+    EXPECT_EQ(low, 0u) << "columns with living wood " << kStep << ".." << kHeadroom << " m over the ground away from a trunk (the lowest "
+                       << lowest << " m), the first at voxel x " << first.x << ", z " << first.y;
+}

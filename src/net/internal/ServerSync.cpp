@@ -175,7 +175,9 @@ namespace vortex::net {
         ack.modified = voxel::VoxelMask(u.size);
         uint32_t marked = 0;
         const SyncBox server = ServerBox();
-        const SyncBox inside = Intersect(box, server);
+        // [castle-8] The loose leash: an event member's window may stand past its zone's; the chunks there that an event
+        // changed are marked too (their ChunkData comes from the edit store).
+        const SyncBox inside = LooseLeash(p) ? box : Intersect(box, server);
         size_t fresh = 0;
         auto mark = [&](const glm::ivec3& c) {
             ack.modified.Set(c - box.min, true);
@@ -185,10 +187,10 @@ namespace vortex::net {
         const size_t cells = static_cast<size_t>(inside.size.x) * static_cast<size_t>(inside.size.y) * static_cast<size_t>(inside.size.z);
         if (inside.Empty()) {
             // Nothing of the server's window: every chunk of it is pristine for good.
-        } else if (modified.size() < cells) {
+        } else if (eventLog.modified.size() < cells) {
             // Fewer modified chunks than cells in the box (early in a session, a large window): one
             // pass over the map. The queue's order does not depend on the map's (SortChunks).
-            for (const auto& [c, seq] : modified)
+            for (const auto& [c, seq] : eventLog.modified)
                 if (inside.Contains(c) && (all || !p.window.Contains(c))) mark(c);
         } else {
             for (int y = inside.min.y; y < inside.Max().y; ++y)
@@ -196,7 +198,7 @@ namespace vortex::net {
                     for (int x = inside.min.x; x < inside.Max().x; ++x) {
                         const glm::ivec3 c(x, y, z);
                         if (!all && p.window.Contains(c)) continue;
-                        if (modified.contains(c)) mark(c);
+                        if (eventLog.modified.contains(c)) mark(c);
                     }
         }
         p.hasWindow = true;
@@ -391,8 +393,8 @@ namespace vortex::net {
             bool encoded = p.window.Contains(item.chunk) && zone->simulation->World().EncodeChunkAt(item.chunk, data.rle);
             // [world-2b2] A sim zone that a player just moved into may still load the chunk: the edit store has every
             // changed chunk as it is now (written at every change), and a pristine one the client generates itself.
-            if (!encoded && p.window.Contains(item.chunk) && editStore)
-                if (std::optional<std::vector<uint8_t>> stored = editStore->Load(item.chunk)) {
+            if (!encoded && p.window.Contains(item.chunk) && zoneSet.editStore)
+                if (std::optional<std::vector<uint8_t>> stored = zoneSet.editStore->Load(item.chunk)) {
                     data.rle = std::move(*stored);
                     encoded = true;
                 }
@@ -463,6 +465,7 @@ namespace vortex::net {
             p.sortedTail = 0;
             return true;
         });
+        ReleaseResetHolds(id, p);   // [castle-8]
         SortChunks(p, false);
         const auto encodeStart = std::chrono::steady_clock::now();
         bool any = true;

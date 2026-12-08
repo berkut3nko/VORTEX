@@ -1,3 +1,5 @@
+> Moved verbatim from `docs/llm/nat-r1.md` at engine `1824d31` on 2026-12-07 (cleanup tour D3): its stage is built. Its links are relative to `docs/llm/`.
+
 # [nat-R1] Rendezvous: task pack
 
 [[../README|docs index]] · [[README|LLM guide]] · [[../design/rendezvous|rendezvous]]
