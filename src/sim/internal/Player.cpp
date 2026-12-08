@@ -8,6 +8,7 @@ module;
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <string>
 
 module vortex.sim;
