@@ -21,7 +21,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
 - **The Fireball and LMB, the hands (2026-12-08, the owner's week plan item 2):** built, not reviewed by the owner;
-  owner check 46. Spell 9 on a tap or a part charge is the Fireball, the basic spell (a 50 m/s ball, Heat and a small
+  owner check 47. Spell 9 on a tap or a part charge is the Fireball, the basic spell (a 50 m/s ball, Heat and a small
   blast on its arrival, a 20 splash with Burning 1 s, 5 mana); a full charge (RMB held 2 s) is Meltdown Beam as before.
   Spell 9 is FIGHT slot 1 and the default selection. LMB is the hands (pick up, lift, drag, throw); it never sends a
   lone Cast edge. No protocol or player rule bump; `SpellTableHash` changes. Open: the bots, drills and the siege tool
@@ -29,7 +29,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   [design/magic.md](design/magic.md) "The Fireball and LMB, the hands", [design/mechanisms.md](design/mechanisms.md)
   "LMB, the hands".
 - **Punch and Permafrost Climb, reworked (2026-12-08, the owner: "they dont work"):** built, not reviewed by the owner;
-  owner check 47. Permafrost Climb at a wall lays a column of ice ledges (4 m on a tap, 5.2 m at a full charge, one
+  owner check 48. Permafrost Climb at a wall lays a column of ice ledges (4 m on a tap, 5.2 m at a full charge, one
   every 0.75 m, alternating sides; a Rise stroke sets the start and the height); a floor keeps the sheet. Punch reaches
   4 m (was 2.5) and shoves 16 m/s to 4 m. [design/magic.md](design/magic.md) "Punch and Permafrost Climb, reworked".
 - **Playtest sound and light (2026-12-05):** built, not reviewed. Open: the owner's ear check of the cast calls and a
