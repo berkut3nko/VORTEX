@@ -57,7 +57,9 @@ export namespace vortex::net {
     /// 27: [castle-6] the event on the wire: RoundUpdate's castle tail (flags u8, then for an event 20 B and 3 B per attacker
     /// side: the claim, the tickets, the dome; 23 B without an event), the roster entry's side tag (+1 B, 7 B), SpawnChoice 30
     /// (client -> server, 2 B), CastRejection Held 15, DamageCause Leave 7.
-    inline constexpr uint16_t kProtocolVersion = 27;
+    /// 28, 29: taken by [castle-8] and the castle-finish work (merged in their order).
+    /// 30: [mech-2] ropes in sessions: EntityKind::Rope 4 (a 34 B rope state after the spawn's 6 B), RopeCut 44 (12 B).
+    inline constexpr uint16_t kProtocolVersion = 30;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {

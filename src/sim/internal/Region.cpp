@@ -496,7 +496,7 @@ namespace vortex::sim {
         return out;
     }
 
-    RegionTemplate MechanismYardTemplate(voxel::World& world, const voxel::WorldMaterials& m, const glm::ivec3& plazaAnchor) {
+    RegionTemplate MechanismYardTemplate(voxel::World& world, const voxel::WorldMaterials& m, const glm::ivec3& plazaAnchor, bool gatehouse) {
         RegionTemplate t;
         const float vs = world.VoxelSize();
         const double scale = PlaygroundScale(vs);
@@ -595,8 +595,161 @@ namespace vortex::sim {
         lever.link = 1;
         t.mechanisms.push_back(std::move(lever));
 
+        // [mech-2] Rope 0: the cage, wooden bars on its edges and every second column of its sides, on a plain rope 1 m
+        // under the gallows beam.
+        const glm::ivec3 cageSize(V(0.6), V(0.8), V(0.6));
+        TemplateRope cage;
+        cage.anchorVoxel = c + S(glm::ivec3(12, 30, -125));
+        cage.load = model(cageSize, "cage", [&](int x, int y, int z) {
+            const bool edgeX = x == 0 || x == cageSize.x - 1, edgeY = y == 0 || y == cageSize.y - 1, edgeZ = z == 0 || z == cageSize.z - 1;
+            const int sides = (edgeX ? 1 : 0) + (edgeY ? 1 : 0) + (edgeZ ? 1 : 0);
+            const bool bar = sides >= 2 || (sides == 1 && !edgeY && ((edgeX ? z : x) % 2 == 0)) || edgeY;
+            return bar ? m.wood : uint8_t{0};
+        });
+        cage.drop = 1.0;
+        t.ropes.push_back(std::move(cage));
+        // Rope 1: the chandelier, an iron ring with a torch on each corner, on a cleat rope (E releases it).
+        const glm::ivec3 lampSize(V(0.7), 2, V(0.7));
+        TemplateRope lamp;
+        lamp.anchorVoxel = c + S(glm::ivec3(24, 30, -125));
+        lamp.load = model(lampSize, "chandelier", [&](int x, int y, int z) {
+            const bool ring = x == 0 || z == 0 || x == lampSize.x - 1 || z == lampSize.z - 1;
+            const bool corner = (x == 0 || x == lampSize.x - 1) && (z == 0 || z == lampSize.z - 1);
+            const bool hub = x == lampSize.x / 2 && z == lampSize.z / 2;
+            if (y == 0) return ring ? m.iron : uint8_t{0};
+            return corner ? m.torch : hub ? m.iron : uint8_t{0};
+        });
+        lamp.drop = 0.8;
+        lamp.flags = scene::RopeFlag_Cleat;
+        t.ropes.push_back(std::move(lamp));
+        // Rope 2: the portcullis chain, from the wall's top voxel beside the slot to the gate's top corner.
+        TemplateRope chain;
+        chain.anchorVoxel = c + S(glm::ivec3(3, 40, -99)) - glm::ivec3(0, 1, 0);
+        chain.chain = 1;
+        chain.attach = glm::vec3(0.5f, static_cast<float>(gateSize.y), 0.5f);
+        t.ropes.push_back(std::move(chain));
+
+        if (gatehouse) AddGatehouseKit(t, world, m, c);
         t.spawn = world.VoxelCenter(c + S(glm::ivec3(20, 0, -90)));
         return t;
+    }
+
+    void AddGatehouseKit(RegionTemplate& t, voxel::World& world, const voxel::WorldMaterials& m, const glm::ivec3& c) {
+        const float vs = world.VoxelSize();
+        const double scale = PlaygroundScale(vs);
+        const auto S1 = [scale](int v) { return static_cast<int>(std::lround(static_cast<double>(v) * scale)); };
+        const auto S = [&S1](const glm::ivec3& v) { return glm::ivec3(S1(v.x), S1(v.y), S1(v.z)); };
+        const auto V = [vs](double metres) { return std::max(1, static_cast<int>(std::lround(metres / static_cast<double>(vs)))); };
+        auto box = [&t, &S, c](glm::ivec3 lo, glm::ivec3 hi, uint8_t id) {
+            const glm::ivec3 a = S(lo);
+            t.ops.push_back(WorldOp::Box(c + a, c + glm::max(S(hi), a + 1), id));
+        };
+        const auto model = [](const glm::ivec3& size, const char* name, auto solid) {
+            voxel::VoxelVolume volume(size);
+            for (int z = 0; z < size.z; ++z)
+                for (int y = 0; y < size.y; ++y)
+                    for (int x = 0; x < size.x; ++x)
+                        if (const uint8_t id = solid(x, y, z); id != 0) volume.Set(x, y, z, id);
+            return std::make_shared<voxel::VoxelModel>(std::move(volume), voxel::kWorldPalette, name);
+        };
+        const int32_t first = static_cast<int32_t>(t.mechanisms.size());
+
+        // Pad east of the yard, a gate wall across it (the field north of it, the bailey south), a 3 m passage, a
+        // ditch 2 m deep in front of the passage, a doorway for the sally door west of the passage.
+        box({70, 0, -175}, {160, 90, -84}, 0);
+        box({70, -30, -175}, {160, 0, -84}, m.stone);
+        box({70, -1, -175}, {160, 0, -84}, m.stoneDark);
+        box({70, 0, -120}, {160, 50, -117}, m.brick);
+        box({95, 0, -120}, {125, 30, -117}, 0);
+        box({93, -20, -146}, {127, 0, -120}, 0);
+        box({75, 0, -120}, {84, 21, -117}, 0);
+        // The winch's post inside, east of the passage.
+        box({130, 0, -110}, {136, 6, -104}, m.wood);
+
+        // Mechanism first + 0: the drawbridge, planks on two iron ribs, down over the ditch (p = 0) and up against the
+        // wall's outer face (p = 1024), hinged about +x at the passage's foot.
+        const glm::ivec3 deckSize(V(3.0), 2, V(3.0));
+        TemplateMechanism bridge;
+        bridge.model = model(deckSize, "drawbridge", [&](int x, int, int) {
+            return (x == 1 || x == deckSize.x - 2) ? m.iron : m.planks;
+        });
+        bridge.spawnVoxel = c + glm::ivec3(S1(95), 0, S1(-120) - deckSize.z);
+        bridge.desc.kind = MechanismKind::Drawbridge;
+        bridge.desc.flags = 0;
+        bridge.desc.pivotQ = {0, 0, deckSize.z * 16};
+        bridge.desc.axis = 0;
+        bridge.desc.minPos = 0;
+        bridge.desc.maxPos = 1024;
+        bridge.desc.openTicks = 360;    // raise 6 s (a lever's time; a winch brings its own)
+        bridge.desc.closeTicks = 240;   // lower 4 s
+        bridge.desc.useBox = bridge.desc.blockBox = {glm::ivec3(0), deckSize};
+        bridge.desc.hingeBox = {glm::ivec3(0, 0, deckSize.z - 1), deckSize};
+        bridge.desc.pushAxis = 2;
+        t.mechanisms.push_back(std::move(bridge));
+
+        // first + 1: the winch, a drum on the post; held E raises (9 s solo) or lowers (6 s) the drawbridge.
+        const glm::ivec3 winchSize(V(0.6), V(0.5), V(0.4));
+        TemplateMechanism winch;
+        winch.model = model(winchSize, "winch", [&](int x, int, int) { return (x == 0 || x == winchSize.x - 1) ? m.iron : m.wood; });
+        winch.spawnVoxel = c + S(glm::ivec3(130, 6, -108));
+        winch.desc.kind = MechanismKind::Winch;
+        winch.desc.flags = scene::MechanismDesc_Usable;
+        winch.desc.pivotQ = {0, winchSize.y * 8, winchSize.z * 8};
+        winch.desc.axis = 0;
+        winch.desc.minPos = 0;
+        winch.desc.maxPos = 1024;
+        winch.desc.openTicks = 540;
+        winch.desc.closeTicks = 360;
+        winch.desc.useBox = winch.desc.blockBox = {glm::ivec3(0), winchSize};
+        winch.desc.hingeBox = {glm::ivec3(0), glm::ivec3(winchSize.x, 1, winchSize.z)};
+        winch.desc.pushAxis = 2;
+        winch.link = first;
+        t.mechanisms.push_back(std::move(winch));
+
+        // first + 2: the sally door, one way (into the bailey), shut again 10 s after it opened.
+        const glm::ivec3 doorSize(V(0.9), V(2.1), 3);
+        TemplateMechanism door;
+        door.model = model(doorSize, "sally door", [&](int x, int, int) { return x == 0 ? m.wood : m.planks; });
+        door.spawnVoxel = c + S(glm::ivec3(75, 0, -120));
+        door.desc.kind = MechanismKind::Door;
+        door.desc.flags = scene::MechanismDesc_Usable | scene::MechanismDesc_OneWay;
+        door.desc.pivotQ = {0, 0, 24};
+        door.desc.axis = 2;
+        door.desc.minPos = 0;
+        door.desc.maxPos = 1024;
+        door.desc.openTicks = door.desc.closeTicks = 36;
+        door.desc.autoReturnTicks = 600;
+        door.desc.useBox = door.desc.blockBox = {glm::ivec3(0), doorSize};
+        door.desc.hingeBox = {glm::ivec3(0), glm::ivec3(1, doorSize.y, doorSize.z)};
+        door.desc.pushAxis = 4;
+        t.mechanisms.push_back(std::move(door));
+
+        // first + 3: the button beside the door on the wall's inner face: pressed in 2 voxels, back after 0.5 s.
+        const glm::ivec3 buttonSize(2, 2, 1);
+        TemplateMechanism button;
+        button.model = model(buttonSize, "button", [&](int, int, int) { return m.iron; });
+        button.spawnVoxel = c + glm::ivec3(S1(87), S1(12), S1(-117));
+        button.desc.kind = MechanismKind::Button;
+        button.desc.flags = scene::MechanismDesc_Usable;
+        button.desc.axis = 5;
+        button.desc.minPos = 0;
+        button.desc.maxPos = 16;
+        button.desc.openTicks = button.desc.closeTicks = 6;
+        button.desc.autoReturnTicks = 30;
+        button.desc.useBox = button.desc.blockBox = {glm::ivec3(0), buttonSize};
+        button.desc.hingeBox = {glm::ivec3(0), buttonSize};
+        button.desc.pushAxis = 4;
+        button.link = first + 2;
+        t.mechanisms.push_back(std::move(button));
+
+        // Ropes: the drawbridge's two chains, from the wall above the passage's edges to the deck's far corners.
+        for (const int x : {96, 124}) {
+            TemplateRope chain;
+            chain.anchorVoxel = c + glm::ivec3(S1(x), S1(45), S1(-120));
+            chain.chain = first;
+            chain.attach = glm::vec3(x == 96 ? 0.5f : static_cast<float>(deckSize.x) - 0.5f, static_cast<float>(deckSize.y), 0.5f);
+            t.ropes.push_back(std::move(chain));
+        }
     }
 
     RegionTemplate PlaygroundCastleTemplate(voxel::World& world, const voxel::WorldMaterials& m, const glm::ivec3& plazaAnchor) {

@@ -167,6 +167,9 @@ export namespace vortex::scene {
         Door = 1,         ///< hinge about a vertical axis, opens away from the user
         Portcullis = 2,   ///< slide up, driven by a lever (an Info target)
         Lever = 3,        ///< hinge, a small throw that drives its linked target
+        Button = 4,       ///< [mech-3] slide in, springs back (autoReturnTicks), sends its linked target to maxPos
+        Drawbridge = 5,   ///< [mech-3] hinge about a horizontal axis, 0 down .. 1024 up; an Info target driven by a lever or a winch
+        Winch = 6,        ///< [mech-3] a hold device: E held by a crew moves its linked target (sim::StepWinches)
     };
     /// @brief State flags carried in every segment. Locked, Jammed, Freed and Broken stay set once set. Wire format.
     enum MechanismFlag : uint8_t {
@@ -217,7 +220,7 @@ export namespace vortex::scene {
         int16_t minPos = 0, maxPos = 0;        ///< travel range; hinge: 4096 = one turn; slide: 1/16 voxel
         uint16_t openTicks = 0;                ///< ticks for the whole range when opening
         uint16_t closeTicks = 0;               ///< ticks for the whole range when closing
-        uint16_t autoReturnTicks = 0;          ///< 0 in [mech-1]
+        uint16_t autoReturnTicks = 0;          ///< [mech-3] doors and buttons: ticks at maxPos before the timetable returns to minPos
         MechanismBox useBox, blockBox, hingeBox;
         uint8_t pushAxis = 4;                  ///< model axis (0-5) a landing pushes players along
         uint8_t anchorCount = 0;               ///< 0 or 2

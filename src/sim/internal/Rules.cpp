@@ -168,7 +168,7 @@ namespace vortex::sim {
         switch (request.slot) {
             case ActionSlot::Blast: {
                 // Ropes the ray passes before its hit are cut; they never stop the ray ([mech-2]).
-                CutRopesAlongRay(simulation, request.eye, request.dir, aim.distance, simulation.Tick(), &outcome.ropeCuts);
+                CutRopesAlongRay(simulation, request.eye, request.dir, aim.distance, simulation.Tick(), &outcome.ropeCuts, context.mechanismLead);
                 // A cast that resolved on a mechanism ([mech-1] Decision 11): its own damage rule, no terrain
                 // operation and no explosion burst (there is no carve to present).
                 if (aim.atBody && aim.body != scene::kNoEntity && simulation.Scene().TryGet<scene::Mechanism>(aim.body)) {
@@ -179,7 +179,7 @@ namespace vortex::sim {
                 const uint8_t hitMaterial = aim.atBody || aim.player != 0 ? uint8_t{0} : simulation.World().GetVoxel(aim.voxel);
                 outcome.blasts.push_back(BlastAt(simulation, aim.sphere, aim.power, hitMaterial));
                 outcome.effects.push_back(EffectCue{EffectKind::Blast, aim.sphere.center, aim.sphere.radius});
-                CutRopesBySphere(simulation, aim.sphere, simulation.Tick(), &outcome.ropeCuts);
+                CutRopesBySphere(simulation, aim.sphere, simulation.Tick(), &outcome.ropeCuts, context.mechanismLead);
                 break;
             }
         }

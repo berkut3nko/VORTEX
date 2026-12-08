@@ -314,6 +314,7 @@ namespace vortex::net {
             std::vector<EntityListEntry> entityList;
             std::unordered_map<uint32_t, ModelHash> modelHashes;
             std::vector<scene::Entity> mechanisms;               ///< the yard's, in creation order
+            std::map<uint32_t, scene::Entity> ropes;            ///< [mech-2] NetId -> rope entity (a rope has no body: the lights' way)
             glm::dvec3 focus{0.0};                               ///< where its window centres (ZoneFocus)
 
             void OnNetIdDestroyed(entt::registry& registry, entt::entity entity) {
@@ -932,5 +933,21 @@ namespace vortex::net {
         void StepHolds();
         /// The model term of the checks: VolumeHash, a mechanism's MechanismTerm or a held body's HeldTerm mixed in.
         uint64_t CheckModelHash(scene::Entity entity, uint64_t volumeHash) const;
+
+        // --- ropes ([mech-2] session part, mechanisms.md "Ropes with physics"; ServerRopes.cpp) ----------------------
+        // Cuts come from a cast (RunCast, a missed ray in ResolveRay), a release (PlayerUse) and StepRopeCuts (before the
+        // mechanisms' step): each is a RopeCut, a cut chain's jam a MechanismMove after it.
+        std::vector<sim::RopeCutEvent> ropeCutScratch;
+        void BuildYardRopes(const sim::RegionTemplate& yard);   // after the yard's mechanisms: loads, then ropes
+        uint32_t RopeNetIdOf(scene::Entity rope) const;          // 0 when it is no replicated rope
+        bool MakeRopeState(scene::Entity rope, RopeState& out) const;
+        void EmitRopeCuts(std::span<const sim::RopeCutEvent> cuts);
+        void StepRopeCuts(uint32_t tick);
+        /// A Use edge at a cleat (UseTargetKind::Rope): ReleaseRope, its RopeCut.
+        sim::UseResult UseRope(scene::Entity rope, uint32_t now);
+        void CutRopesOnMissedRay(const sim::ActionRequest& request);   // a cast into the sky still cuts the ropes on its ray
+        uint32_t RopeLead() const;                               // UseLead without its statistics: a jam's lead
+        void StepWinches(uint32_t tick);                         // [mech-3] crews of the zone's winches (E held), then their segments
+        std::vector<sim::MechanismChange> winchScratch;
     };
 }

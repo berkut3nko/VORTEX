@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | [mech-1] offline part built and tested (cards 1-7: doors, the portcullis and its lever, holding with E, the damage rule, the yard; the owner checked doors and the lever in a window, 2026-11-24); its session part: cards 8-11 (wire, protocol 12, server, client, session play) built and tested headless; the owner's windowed check 25 and the stage's full verify and soak not run yet. [mech-2] offline part built (2026-11-24, "Ropes: the offline part as built" below); its session part not built. |
+| Status | [mech-1] offline part built and tested (cards 1-7: doors, the portcullis and its lever, holding with E, the damage rule, the yard; the owner checked doors and the lever in a window, 2026-11-24); its session part: cards 8-11 (wire, protocol 12, server, client, session play) built and tested headless; the owner's windowed check 25 and the stage's full verify and soak not run yet. [mech-2] offline part built (2026-11-24, "Ropes: the offline part as built" below); its session part built and tested headless (2026-12-04, protocol 30, "Ropes: the session part as built"); cosmetic strands, cut halves, the `rope` material and `--rope-stress` not built. [mech-3] siege kit built and tested headless (2026-12-04, "The siege kit: [mech-3] as built"): winch, drawbridge, button, auto-return sally door, `locked_mechanisms`, the gatehouse kit and its drill; the owner's windowed check of the kit not run yet. |
 | Decided | - Owner's request (2026-11-17): "in game should be implemented rope with physics, in game action which moves objects such as door opening by clicking E on them or activating lever (for castle gates)".<br>- Us (this design, 2026-11-17), amended the same day after two critics' review: 27 findings, two pairs of them the same, so 25 distinct: 24 applied, two of those with a change, and 1 rejected in part ("Decision in brief").<br>- Us, placement in ROADMAP under the owner's standing rules (the owner may veto): stage 1 comes after the fight measurement (review WP8), so its yard is measured inside a known fight budget, and takes the protocol number after M2a's, because it changes the E key and adds a `PlayerButton`.<br>- Owner's request (2026-11-24): "design all those actions on the button E: toggle a lever, open / close a door, hold a small object (it gets moved with the player's movement), rope actions; add it to card 4". Us, the same day (the owner may veto): 12 decisions, written as "One use key: E"; refined there with their reasons ("Decisions refined"), after a review of the holding design (32 findings) the same day.<br>- Owner's request (2026-12-02): "add physics to object when they draged, so player not hold object on cursor, but apply force to move object to cursor direction". Us, the same day (the owner may veto): "The drag" replaces the posed hold offline and "The drag in a session" on the server, with the own holder's predicted picture. |
 | Next | [mech-1] door and gate (M-a offline, M-b session), in ROADMAP "Next" after WP8. [mech-2]..[mech-4] in ROADMAP "Later"; [mech-5] after M2. |
 | Open | Questions 1-20 in "Open questions" (each with the recommended answer; 1 and the fixed-or-adaptive part of 2 are settled). |
@@ -1176,8 +1176,97 @@ The owner asked for the offline part of ropes first. Built, in `vortex.physics` 
 - **The yard:** a gallows behind the gate wall with a cage on a plain rope and a chandelier (torches on an iron ring) on
   a cleat rope, and the portcullis chain. `--rope-script` checks all of it.
 
-Not built: `EntityKind::Rope`, `RopeCut` on the wire, the integer server tests, cosmetic strands with wind,
-`--rope-stress` and the GPU measurement at the cap, ropes that slide or winch.
+Not built offline: cosmetic strands with wind, `--rope-stress` and the GPU measurement at the cap, ropes that slide or winch
+(the session part, below, built `EntityKind::Rope`, `RopeCut` and the integer server tests).
+
+### Ropes: the session part as built (2026-12-04)
+
+Built on the offline part, protocol 30:
+- **The template:** the yard's ropes are `RegionTemplate::ropes` (`sim::TemplateRope`: anchor voxel, load model and
+  drop, or the index of the chain's mechanism; flags). `sim::CreateTemplateRopes` makes the loads and the ropes in one
+  order on the server and in the offline game, so `--rope-script` and a `playground.session` server build the same
+  three ropes (0 the cage, 1 the chandelier on a cleat, 2 the portcullis chain).
+- **Integer cuts:** the ray and the sphere tests are integer in 1/16 voxel (`sim::RopeQ`, `sim::RopeSegmentsWithin`,
+  `sim::RopeSegmentMeetsSphere`; 128-bit products). The ray's reach is `kRopeRadius` + 0.1 m rounded to q, the
+  sphere's radius the cast's q radius + `kRopeRadius` in q. Ropes on a ray are ordered by an integer key along the ray
+  (then by entity). Only the cut fraction is a float, and it decides nothing.
+- **The lead:** a cut chain's jam starts at the cut tick + the lead (`RulesContext::mechanismLead`, the server's
+  `RopeLead`: the largest per-peer lead), never before the newest segment's start + 1. Offline the lead is 1.
+- **The server:** a rope is no body. It takes a NetId from the shared counter and lives in its zone's `ropes` map
+  (as the template lights). `Server::Impl::BuildYardRopes` sends each load as an ordinary object spawn, then each
+  rope as an `EntitySpawn` of `EntityKind::Rope`. Every cut (a cast's ray or sphere, a missed ray, E on a cleat,
+  `StepRopes`' anchor and load checks) goes out as a `RopeCut`; a cut chain sends its mechanism's jam segment as a
+  `MechanismMove` right after it. The baseline carries every rope with its cut state; a `ModelRequest` for a rope
+  NetId is answered.
+- **The client:** a rope is a picture and a use target: a `scene::Rope` entity with no constraint, its load the copy
+  of the server's load (re-linked each tick, so a load that comes later or is re-made is found) or the mechanism copy
+  of a chain. `ObjectModel` shifts a load rope's attach point by the model's offset. `GatherRopes` draws it as
+  offline.
+- **E on a cleat** in a session: `PlayerUse` with a `Rope` target calls `sim::ReleaseRope`; the result is the owner
+  block's `useResult` as for a mechanism. `--bot-use` takes the cleat as its third errand after the door and the lever.
+
+| Value | Bytes | Content |
+|---|---|---|
+| `EntityKind::Rope` = 4 | spawn 40 (6 + 34) | anchor voxel i32 x 3, load NetId u32 (the mechanism's for a chain), attach i16 x 3 in 1/16 voxel, length f32, flags u8 (1 `Cleat`, 2 `Chain`; others refused), cut u8 (0 / 1), cut fraction u16 (/ 65535), cut tick u32 |
+| Event `RopeCut` = 44 | 12 | kind u8, rope NetId u32, tick u32, fraction u16, cause u8 (`sim::RopeCutCause`: 1 `Ray`, 2 `Sphere`, 3 `Anchor`, 4 `LoadGone`, 5 `Released`; 0 and over 5 refused) |
+
+Not built (still open): the despawn of a load cuts its rope one tick after the `EntityDespawn` (by `StepRopes`), not
+in the same tick before it; ropes are not handed over at sim-zone moves (the playground has no zones); the entity
+checks do not cover ropes (`RopeTerm`); cosmetic strands, cut halves, the `rope` material and `--rope-stress`.
+
+### The siege kit: [mech-3] as built (2026-12-04)
+
+Decisions settled when the stage started, each with the recommended answer (the owner may veto):
+- **Auto-return is part of the timetable, not an event.** `sim::EffectiveSegment(m, tick)` is the segment at `tick`,
+  or, when that segment ends at `maxPos`, the desc has `autoReturnTicks`, the segment is not Jammed, Freed or Broken
+  and `tick` is at or after `start + duration + autoReturnTicks`, the implied return (`maxPos` to `minPos` at the
+  close speed, the same flags). `PositionAt`, `IsMoving`, `sim::TargetAt`, `MechanismLayer`, `PushOutOfMechanisms`,
+  the crush rule and `ApplyUse` read it, so every side derives the same return and no byte is sent. A use while the
+  return waits makes a new segment as before. Only a `Door` (the sally door) and a `Button` may have it; a button
+  must.
+- **`Button` = 4** is a usable slide with one link, as a lever. A press sends the button to `maxPos` (it springs back
+  by auto-return) and its target to `maxPos`; a target with auto-return (the sally door) then shuts on its own. A
+  press while the button is out, or on its way out, is `Busy`. Prompt `[E] Press`.
+- **`Drawbridge` = 5** is an info target hinged about a horizontal model axis, 0 (down) .. 1024 (up), driven by a
+  winch (or a lever). It is a ghost while it moves (the generic layer rule): riders fall through when it rises, after
+  the lead cue (open question 4). A drawbridge on chains drops when its last uncut chain is cut: a segment to `minPos`
+  in `sim::kChainDropTicks` (60) with `Jammed`, starting after the lead (`CutRope`'s lead argument); one cut chain of
+  two changes nothing. A portcullis chain keeps its [mech-2] rule.
+- **`Winch` = 6** is a usable hold device with one link. Its E edge moves nothing (`ApplyUse` answers `None`, or
+  `Broken` without a link). Every tick the server (and the offline game) notes each live player who holds E with the
+  look ray on the winch's use box grown by `kPromptHysteresis` (`sim::NoteWinchHolder`; occluders are not tested),
+  then `sim::StepWinches` decides: the crew is the holders seen in the last `sim::kWinchReleaseTicks` (12: the release
+  hysteresis), at most `sim::kWinchMaxCrew` (3). A winch decided in the last `kMechanismBusyTicks` waits, so a winch
+  makes at most one `MechanismMove` per 12 ticks. When the crew changes the target gets a segment from
+  `max(tick + lead, newest start + 1)`: crew 0 stops it where it is (a segment of duration 0, only if it moves); a
+  crew of n moves it at `solo x 2 / (n + 1)` ticks for the whole range (solo: the winch's `openTicks` to raise,
+  `closeTicks` to lower; the kit's winch 9 s and 6 s, 4.5 s and 3 s with three). The direction is fixed when a crew
+  forms from 0: toward `minPos` when the target stands at `maxPos`, else toward `maxPos` (a half-raised bridge is
+  raised on, never lowered). The winch's drum is not posed from its target (it stands still).
+- **The HUD ring** is text in the prompt line: `[E] Hold to raise` / `[E] Hold to lower` and the target's progress
+  `[#####.....]` from the segments the side has (`sim::WinchPrompt`; no prediction of shared state).
+- **`Locked` from the session file:** the key `locked_mechanisms` lists yard mechanism indices (0-63) that spawn with
+  `MechanismDesc_Locked`; team locks stay with open question 9.
+- **The gatehouse kit** (`gatehouse = 1` with `mechanisms = 1`; offline `--gatehouse`) is added to the yard by
+  `sim::MechanismYardTemplate(..., gatehouse)`, east of it: a pad, a gate wall with a 3 m passage and a 2 m ditch in
+  front of it, the drawbridge (down over the ditch) on two chains from the wall above the passage, its winch on a
+  post inside, the sally door (one way, auto-return 600 ticks) and the button beside it that opens it. Its mechanisms
+  follow the yard's in the template's order, so `locked_mechanisms` indices of the yard keep their meaning. The
+  castle's own drawbridges, winches and ropes are [castle-9]'s placement, not this kit.
+
+Wire: no new message and no new byte. `MechanismKind` 4-6 travel in the mechanism desc the decoder already carries
+(it accepts kinds up to 6); protocol 30 covers them with [mech-2]'s ropes.
+
+Tests: `Mechanism.AutoReturnIsPartOfTheTimetable`, `Use.AButtonOpensItsDoorWhichShutsOnItsOwn`,
+`Winch.ACrewRaisesFasterAndLettingGoStopsTheGate`, `Winch.ACrewOnARaisedGateLowersIt`,
+`Winch.AtMostOneSegmentPerBusyPeriod`, `Winch.TheEdgeMovesNothingAndALookAwayLetsGo`,
+`Rope.BothDrawbridgeChainsCutDropIt` (sim); `Mechanisms.TheGatehouseKitReachesEveryClient`,
+`Mechanisms.HoldingEOnTheWinchRaisesTheDrawbridge`, `Mechanisms.LockedMechanismsComeFromTheSessionFile` and the
+session file's round trip (net). The drill: `vortex_server --session gatehouse.session` with `--bot-use` (bots turn
+through door, lever, cleat, button and winch, holding E on the winch for 2 s) and `--bot-casts`.
+
+Not built: the drum's pose, occlusion for winch holders, team locks, crush damage, a drawbridge raise refused while
+a player stands on it.
 
 ### A player rope tool (tie, pull, climb): later, not in stages 1-4
 

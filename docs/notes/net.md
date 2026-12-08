@@ -175,16 +175,16 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   `FillSphere`, 3 `SwapSphere`, 4 `FillBox`, 5 `Detach`, 6 `ClearMask`), 32 `EntitySpawn`, 33 `EntityDespawn`, 34
   `EntityRest`, 35 `ObjectModel`, 36 `EntityWake` [net-6]; 37 `MechanismMove`, 41 `EntityHold`, 42 `EntityRelease`
   [mech-1]; 38 `ZoneStart`, 39 `ZoneCancel`, 40 `CastFx` [mag-2]; 43 `Skip` [world-2b] (count u16, 1-65535: the
-  opSeqs of events made for other clients, protocol 20). `sim::WorldOpKind` 7 `MapShape` and 8 `MapMask` landed
+  opSeqs of events made for other clients, protocol 20); 44 `RopeCut` [mech-2] (protocol 30). `sim::WorldOpKind` 7 `MapShape` and 8 `MapMask` landed
   with [mag-1] as sim values and are on the wire since protocol 14 ([mag-2]); 9 `CarveCapsule` was reserved by protocol 14
   with its layout ("Magic" below) and is decoded since [mag-3] (no protocol bump: the layout and the value were the
   bump's). A new `WorldOpKind` takes the next
-  free value (10: spread's `SpreadStep`), a new event the next free one after 43 (`RopeCut` with the session part of [mech-2]).
+  free value (10: spread's `SpreadStep`), a new event the next free one after 44.
 - **This list is the registry** (magic.md amendment 4, 2026-11-21): every new `WorldOpKind`, event kind, message type,
   refusal, rejection, template, generator and `PlayerButton` value takes the **next free value when it lands** and is
   added here in the same commit. Numbers written in a design (spread.md, shred.md Part 3, mechanisms.md, magic.md) are
-  provisional until then. Magic's values landed with [mag-2] (protocol 14, "Magic" below); `RopeCut` takes the next free
-  event after 43 with [mech-2], spread's `SpreadStep` the `WorldOpKind` 10 (its `IgniteSphere` / `DouseSphere` become
+  provisional until then. Magic's values landed with [mag-2] (protocol 14, "Magic" below); `RopeCut` took 44 with
+  [mech-2]'s session part (protocol 30), spread's `SpreadStep` the `WorldOpKind` 10 (its `IgniteSphere` / `DouseSphere` become
   `MapShape` maps). **One exception**, kept from the plan: `PlayerButton_Spell = 32`, so that mechanisms' `PlayerButton_Use =
   16` kept its value.
 - **Message types** (`MessageType`): 1 `Hello`, 2 `Welcome`, 3 `Refuse`, 4 `EventBatch`, (5 retired: `ServerStatus`),
@@ -254,6 +254,11 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   `Damaged`, 6 `Pinned`. The owner block gains `lastUseTick` and `useResult` (`kSnapshotOwnerBytes` 44), the remote
   record `holdPitch` (`kSnapshotPlayerBytes` 18). Event sizes: `MechanismMove` 16 B, `EntityHold` 12 B,
   `EntityRelease` 44 B. `ServerStats::eventsByKind` has 48 entries (kinds up to 42).
+- **Ropes in sessions** [mech-2] (mechanisms.md "Ropes: the session part as built"), protocol 30 (28 and 29 are
+  [castle-8]'s and the castle-finish work's): `EntityKind` 4 `Rope` (40 B spawn: 6 B, then anchor voxel i32 x 3, load
+  NetId u32, attach i16 x 3 in 1/16 voxel, length f32, flags u8 1 `Cleat` 2 `Chain`, cut u8, cut fraction u16, cut tick
+  u32); event 44 `RopeCut` (12 B: rope NetId u32, tick u32, fraction u16, cause u8); `sim::RopeCutCause` 1 `Ray`, 2
+  `Sphere`, 3 `Anchor`, 4 `LoadGone`, 5 `Released`.
 - **Magic** [mag-2] (magic.md "Wire values"), protocol 14 (13 was [land-5]'s). Sizes include the kind or type byte.
   - Ops: `MapShape` 7: map u8, then the shape: kind u8 (0 sphere, 1 capsule, 2 box, 3 y-cylinder); sphere centre i32 x 3 q,
     radius u16 q; capsule A, B i32 x 3 q, radius u16 q; box min, max i32 x 3 voxels; cylinder centre i32 x 3 q, radius u16
@@ -341,7 +346,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   release waits until the copy's own interpolation time reaches the release tick, and seeds the interpolation with
   the release pose (no jump when the samples come). The checks use the same `MechanismTerm` / `HeldTerm` as the
   server (a confirmed hold only).
-- Also wire format: `WindowUpdate::kTerrainMode` (2) and `kReset`, `EntityKind` (1 `Light`, 2 `Object`, 3 `Mechanism`),
+- Also wire format: `WindowUpdate::kTerrainMode` (2) and `kReset`, `EntityKind` (1 `Light`, 2 `Object`, 3 `Mechanism`, 4 `Rope`),
   `scene::DespawnReason` (1 `Destroyed`, 2 `ToRubble`, 3 `Broken`, 4 `Left`), `PlayerButton` (1 `Jump`, 2 `Run`, 4 `Cast`, 8
   `Crate`, 16 `Use`, 32 `Spell`), `RegionGenerator` (0 `Terrain`, 1 `Flat`, 2 `Land` since protocol 13: the region then carries
   `landHash` and `landSourceHash`, 8 bytes each, after `flatGroundVoxels`), `RegionTemplateId` (0 `Empty`, 1 `Playground`,

@@ -95,7 +95,13 @@ namespace vortex::sim {
             }
         }
 
-        bool IsHinged(MechanismKind kind) { return kind == MechanismKind::Door || kind == MechanismKind::Lever; }
+        bool IsHinged(MechanismKind kind) {
+            return kind == MechanismKind::Door || kind == MechanismKind::Lever || kind == MechanismKind::Drawbridge ||
+                   kind == MechanismKind::Winch;
+        }
+
+        /// A kind that drives one linked target when used (a lever toggles it, a button sends it to maxPos).
+        bool DrivesItsLink(MechanismKind kind) { return kind == MechanismKind::Lever || kind == MechanismKind::Button; }
 
         /// Every mechanism in the visit order of every loop over them: ascending NetId value when
         /// the entity has one, else the entity id. Jolt and the registry order must never decide.
@@ -202,18 +208,44 @@ namespace vortex::sim {
         return static_cast<uint16_t>(std::min<int64_t>(d, 65535));
     }
 
-    int16_t PositionAt(const Mechanism& m, uint32_t tick) {
+    bool EffectiveSegment(const Mechanism& m, uint32_t tick, MechanismSegment& out) {
         const MechanismSegment* s = SegmentAt(m.track, tick);
-        if (!s) return m.track.ring[0].startPos;
-        const uint32_t k = tick - s->startTick;
-        if (k >= s->durationTicks) return s->targetPos;
-        const int64_t e = Ease(EaseTableFor(m.desc, *s), k, s->durationTicks);
-        return static_cast<int16_t>(s->startPos + (static_cast<int64_t>(s->targetPos) - s->startPos) * e / 65536);
+        if (!s) return false;
+        out = *s;
+        // [mech-3] Auto-return: at maxPos for autoReturnTicks, the timetable goes back to minPos at the close speed.
+        constexpr uint8_t kStuck = scene::MechanismFlag_Jammed | scene::MechanismFlag_Freed | scene::MechanismFlag_Broken;
+        if (m.desc.autoReturnTicks == 0 || s->targetPos != m.desc.maxPos || (s->flags & kStuck) != 0) return true;
+        const uint32_t back = s->startTick + s->durationTicks + m.desc.autoReturnTicks;
+        if (tick < back) return true;
+        out = {back, m.desc.maxPos, m.desc.minPos, SegmentDuration(m.desc.maxPos, m.desc.minPos, m.desc), s->flags};
+        return true;
+    }
+
+    int16_t PositionAt(const Mechanism& m, uint32_t tick) {
+        MechanismSegment s;
+        if (!EffectiveSegment(m, tick, s)) return m.track.ring[0].startPos;
+        const uint32_t k = tick - s.startTick;
+        if (k >= s.durationTicks) return s.targetPos;
+        const int64_t e = Ease(EaseTableFor(m.desc, s), k, s.durationTicks);
+        return static_cast<int16_t>(s.startPos + (static_cast<int64_t>(s.targetPos) - s.startPos) * e / 65536);
     }
 
     bool IsMoving(const MechanismTrack& track, uint32_t tick) {
         const MechanismSegment* s = SegmentAt(track, tick);
         return s && s->durationTicks > 0 && tick < s->startTick + s->durationTicks;
+    }
+
+    bool IsMoving(const Mechanism& m, uint32_t tick) {
+        MechanismSegment s;
+        return EffectiveSegment(m, tick, s) && s.durationTicks > 0 && tick < s.startTick + s.durationTicks;
+    }
+
+    int16_t TargetAt(const Mechanism& m, uint32_t tick) {
+        // A segment that starts later (a decision's lead) is the newest intention.
+        const MechanismSegment& newest = m.track.Newest();
+        MechanismSegment s;
+        if (newest.startTick > tick || !EffectiveSegment(m, tick, s)) return newest.targetPos;
+        return s.targetPos;
     }
 
     uint32_t ArrivalTick(const MechanismTrack& track) {
@@ -236,19 +268,22 @@ namespace vortex::sim {
 
     bool ValidateMechanismDesc(const MechanismDesc& desc, const glm::ivec3& /*modelSize*/, std::string* why) {
         const uint8_t kind = static_cast<uint8_t>(desc.kind);
-        if (kind < static_cast<uint8_t>(MechanismKind::Door) || kind > static_cast<uint8_t>(MechanismKind::Lever))
+        if (kind < static_cast<uint8_t>(MechanismKind::Door) || kind > static_cast<uint8_t>(MechanismKind::Winch))
             return Refuse(why, "unknown kind");
         if (desc.minPos >= desc.maxPos) return Refuse(why, "minPos is not below maxPos");
         if (desc.axis > 5) return Refuse(why, "axis is not 0-5");
         if (desc.pushAxis > 5) return Refuse(why, "pushAxis is not 0-5");
-        if (desc.autoReturnTicks != 0) return Refuse(why, "autoReturnTicks is not 0");
+        const bool returns = desc.kind == MechanismKind::Door || desc.kind == MechanismKind::Button;
+        if (desc.autoReturnTicks != 0 && !returns) return Refuse(why, "only a door or a button returns on its own");
+        if (desc.kind == MechanismKind::Button && desc.autoReturnTicks == 0) return Refuse(why, "a button needs autoReturnTicks");
         if (desc.openTicks == 0 || desc.closeTicks == 0) return Refuse(why, "a full-travel time is 0");
         if (!BoxIsValid(desc.useBox)) return Refuse(why, "use box is empty or out of 0-255");
         if (!BoxIsValid(desc.blockBox)) return Refuse(why, "block box is empty or out of 0-255");
         if (!BoxIsValid(desc.hingeBox)) return Refuse(why, "hinge box is empty or out of 0-255");
         const bool usable = (desc.flags & scene::MechanismDesc_Usable) != 0;
-        if (desc.kind == MechanismKind::Portcullis && usable) return Refuse(why, "a portcullis is not usable");
-        if (desc.kind != MechanismKind::Portcullis && !usable) return Refuse(why, "a door or a lever must be usable");
+        const bool driven = desc.kind == MechanismKind::Portcullis || desc.kind == MechanismKind::Drawbridge;
+        if (driven && usable) return Refuse(why, "a portcullis or a drawbridge is not usable");
+        if (!driven && !usable) return Refuse(why, "a door, a lever, a button or a winch must be usable");
         if (desc.anchorCount != 0 && desc.anchorCount != 2) return Refuse(why, "anchorCount is not 0 or 2");
         return true;
     }
@@ -273,10 +308,11 @@ namespace vortex::sim {
     }
 
     physics::Layer MechanismLayer(const Mechanism& m, uint32_t tick) {
-        if (!IsMoving(m.track, tick)) return physics::Layer::Dynamic;
+        if (!IsMoving(m, tick)) return physics::Layer::Dynamic;
         // A rising portcullis leaves the passage: it stays solid so nothing walks into its foot.
-        const MechanismSegment* s = SegmentAt(m.track, tick);
-        if (m.desc.kind == MechanismKind::Portcullis && s && s->targetPos > s->startPos) return physics::Layer::Dynamic;
+        MechanismSegment s;
+        if (m.desc.kind == MechanismKind::Portcullis && EffectiveSegment(m, tick, s) && s.targetPos > s.startPos)
+            return physics::Layer::Dynamic;
         return physics::Layer::Rubble;
     }
 
@@ -359,8 +395,11 @@ namespace vortex::sim {
             const scene::Mechanism* m = scene.TryGet<scene::Mechanism>(entity);
             const scene::VoxelBody* voxels = scene.TryGet<scene::VoxelBody>(entity);
             if (!m || !voxels || !voxels->model || m->track.count == 0) continue;
-            const uint32_t arrival = ArrivalTick(m->track);
-            if (m->track.Newest().durationTicks == 0 || (arrival != tick && arrival + 1 != tick)) continue;
+            // The segment in force a tick ago (an auto-return included) decides the arrival.
+            MechanismSegment last;
+            if (!EffectiveSegment(*m, tick > 0 ? tick - 1 : 0, last)) continue;
+            const uint32_t arrival = last.startTick + last.durationTicks;
+            if (last.durationTicks == 0 || (arrival != tick && arrival + 1 != tick)) continue;
 
             // 1. The capsule's box, 2 cm inside on every side (a touch is not an overlap).
             math::AABB bounds = PlayerBounds(state.position, tuning);
@@ -442,12 +481,12 @@ namespace vortex::sim {
 
             // 1. The motion of the coming physics step, from the timetable.
             const MechanismPose b = PoseAt(*m, PositionAt(*m, tick + 1), vs);
-            if (IsMoving(m->track, tick) || ArrivalTick(m->track) == tick + 1) {
+            if (IsMoving(*m, tick) || PositionAt(*m, tick) != PositionAt(*m, tick + 1)) {
                 const MechanismPose a = PoseAt(*m, PositionAt(*m, tick), vs);
                 scene.SetTransform(entity, glm::vec3(a.position), a.rotation, true);
                 physics.MoveKinematic(body, glm::vec3(b.position), b.rotation, dt);
                 ++result.moving;
-            } else if (tick > 0 && IsMoving(m->track, tick - 1)) {
+            } else if (tick > 0 && IsMoving(*m, tick - 1)) {
                 // Jolt keeps a kinematic body's last velocity: stop it exactly at its arrival pose.
                 const MechanismPose a = PoseAt(*m, PositionAt(*m, tick), vs);
                 scene.SetTransform(entity, glm::vec3(a.position), a.rotation, true);
@@ -458,9 +497,11 @@ namespace vortex::sim {
             physics.SetLayer(body, MechanismLayer(*m, tick + 1));
 
             // 3. The crush rule: the last ticks of a close remove the dynamic bodies in the block box.
-            const MechanismSegment newest = m->track.Newest();
+            MechanismSegment newest = m->track.Newest();
+            EffectiveSegment(*m, tick + 1, newest);
             const uint32_t arrival = newest.startTick + newest.durationTicks;
-            if (authority && m->desc.kind != MechanismKind::Lever && newest.durationTicks > 0 &&
+            if (authority && m->desc.kind != MechanismKind::Lever && m->desc.kind != MechanismKind::Button &&
+                m->desc.kind != MechanismKind::Winch && newest.durationTicks > 0 &&
                 !IsOpening(m->desc, newest.startPos, newest.targetPos) && tick + 1 + kMechanismCrushTicks >= arrival &&
                 tick + 1 <= arrival) {
                 const glm::vec3 blockMin(m->desc.blockBox.min - m->modelOffset);
@@ -688,10 +729,11 @@ namespace vortex::sim {
         // 1. An Info target answers only.
         if (target.info || !IsUsable(*m)) return IsLockedOrJammed(*m) ? UseResult::Locked : UseResult::NotUsable;
 
-        // 2. A lever's target, while it is still a mechanism.
+        // 2. A lever's, a button's or a winch's target, while it is still a mechanism.
         scene::Entity gEntity = scene::kNoEntity;
         scene::Mechanism* g = nullptr;
-        if (m->desc.kind == MechanismKind::Lever && m->linked != scene::kNoEntity && scene.IsValid(m->linked)) {
+        if ((DrivesItsLink(m->desc.kind) || m->desc.kind == MechanismKind::Winch) && m->linked != scene::kNoEntity &&
+            scene.IsValid(m->linked)) {
             g = scene.TryGet<scene::Mechanism>(m->linked);
             if (g && g->track.count > 0) gEntity = m->linked;
             else g = nullptr;
@@ -713,6 +755,8 @@ namespace vortex::sim {
                         if (toBar.x * toEye.x + toBar.z * toEye.z < 0.0) return UseResult::Locked;
                     }
                 }
+        // [mech-3] A winch acts while E is held (StepWinches): the edge itself moves nothing.
+        if (m->desc.kind == MechanismKind::Winch) return g ? UseResult::None : UseResult::Broken;
         const auto busy = [tick](const Mechanism& x) { return x.anyDecision && tick - x.lastDecisionTick < kMechanismBusyTicks; };
         if (busy(*m) || (g && busy(*g))) return UseResult::Busy;
 
@@ -724,8 +768,13 @@ namespace vortex::sim {
         // 6. What each part moves to.
         int16_t to = 0;
         int16_t gTo = 0;
-        if (m->desc.kind == MechanismKind::Door) {
-            if (m->track.Newest().targetPos != 0) {
+        if (m->desc.kind == MechanismKind::Button) {
+            // A button out (or on its way out) answers Busy until it is back.
+            if (pm != m->desc.minPos || TargetAt(*m, sm) == m->desc.maxPos) return UseResult::Busy;
+            to = m->desc.maxPos;
+            if (g) gTo = g->desc.maxPos;
+        } else if (m->desc.kind == MechanismKind::Door) {
+            if (TargetAt(*m, sm) != 0) {
                 to = 0;
             } else if ((m->desc.flags & scene::MechanismDesc_OneWay) != 0) {
                 to = m->desc.maxPos;
@@ -741,17 +790,20 @@ namespace vortex::sim {
                 to = glm::dot(eyeO - pivot, sdir) > 0.0f ? m->desc.minPos : m->desc.maxPos;
             }
         } else {
-            to = m->track.Newest().targetPos == m->desc.maxPos ? m->desc.minPos : m->desc.maxPos;
+            to = TargetAt(*m, sm) == m->desc.maxPos ? m->desc.minPos : m->desc.maxPos;
             if (g) gTo = (to == m->desc.maxPos) ? g->desc.maxPos : g->desc.minPos;
         }
 
         // 7. Closing wins on the moving part: an open request waits until a close has settled.
-        const Mechanism* moving = m->desc.kind == MechanismKind::Lever ? g : m;
-        const bool openRequest = m->desc.kind == MechanismKind::Lever ? (g && gTo == g->desc.maxPos) : to != 0;
+        const bool drives = DrivesItsLink(m->desc.kind);
+        const Mechanism* moving = drives ? g : m;
+        const bool openRequest = drives ? (g && gTo == g->desc.maxPos) : to != 0;
         if (moving && openRequest) {
-            const MechanismSegment& newest = moving->track.Newest();
+            // The segment in force (an auto-return close included), or the newest one when it starts later.
+            MechanismSegment newest = moving->track.Newest();
+            if (newest.startTick <= tick) EffectiveSegment(*moving, tick, newest);
             if (newest.durationTicks > 0 && !IsOpening(moving->desc, newest.startPos, newest.targetPos) &&
-                tick < ArrivalTick(moving->track) + kMechanismReopenTicks)
+                tick < newest.startTick + newest.durationTicks + kMechanismReopenTicks)
                 return UseResult::Busy;
         }
 
@@ -764,7 +816,7 @@ namespace vortex::sim {
             changes.push_back({entity, x.track.Newest()});
         };
         push(target.entity, *m, sm, pm, to);
-        if (m->desc.kind == MechanismKind::Lever && !g && !scene.TryGet<BarLever>(target.entity)) return UseResult::Broken;
+        if (drives && !g && !scene.TryGet<BarLever>(target.entity)) return UseResult::Broken;
         if (g) {
             const uint32_t sg = startOf(*g);
             push(gEntity, *g, sg, PositionAt(*g, sg), gTo);
@@ -772,7 +824,7 @@ namespace vortex::sim {
         return UseResult::None;
     }
 
-    std::string UsePrompt(const Simulation& simulation, const UseTarget& target, uint32_t /*tick*/, bool& greyed) {
+    std::string UsePrompt(const Simulation& simulation, const UseTarget& target, uint32_t tick, bool& greyed) {
         greyed = false;
         if (target.kind == UseTargetKind::Holdable) return "[E] Pick up";
         if (target.kind == UseTargetKind::Rope) return "[E] Release rope";
@@ -790,10 +842,83 @@ namespace vortex::sim {
             greyed = true;
             return "Locked";
         }
-        if (m->desc.kind == MechanismKind::Door) return m->track.Newest().targetPos != 0 ? "[E] Close" : "[E] Open";
+        if (m->desc.kind == MechanismKind::Door) return TargetAt(*m, tick) != 0 ? "[E] Close" : "[E] Open";
+        if (m->desc.kind == MechanismKind::Button) return "[E] Press";
+        if (m->desc.kind == MechanismKind::Winch) return WinchPrompt(simulation, target.entity, tick);
         if (simulation.Scene().TryGet<BarLever>(target.entity))
             return m->track.Newest().targetPos == m->desc.maxPos ? "[E] Draw the bar" : "[E] Bar the door";
         return m->track.Newest().targetPos == m->desc.maxPos ? "[E] Lower gate" : "[E] Raise gate";
+    }
+
+    std::string WinchPrompt(const Simulation& simulation, scene::Entity winch, uint32_t tick) {
+        const scene::Scene& scene = simulation.Scene();
+        const scene::Mechanism* w = scene.TryGet<scene::Mechanism>(winch);
+        const scene::Mechanism* g = w && scene.IsValid(w->linked) ? scene.TryGet<scene::Mechanism>(w->linked) : nullptr;
+        if (!g || g->track.count == 0) return "Winch - nothing on it";
+        const int16_t p = PositionAt(*g, tick);
+        const int32_t range = static_cast<int32_t>(g->desc.maxPos) - g->desc.minPos;
+        const int32_t filled = range > 0 ? (static_cast<int32_t>(p) - g->desc.minPos) * 10 / range : 0;
+        std::string bar = "[";
+        for (int32_t i = 0; i < 10; ++i) bar += i < filled ? '#' : '.';
+        bar += "]";
+        const bool lower = p == g->desc.maxPos || (IsMoving(*g, tick) && TargetAt(*g, tick) == g->desc.minPos);
+        return std::string(lower ? "[E] Hold to lower " : "[E] Hold to raise ") + bar;
+    }
+
+    bool NoteWinchHolder(Simulation& simulation, uint8_t holder, const glm::dvec3& eye, const glm::vec3& dir, uint32_t tick) {
+        scene::Scene& scene = simulation.Scene();
+        for (const scene::Entity entity : MechanismsInOrder(scene)) {
+            const scene::Mechanism* w = scene.TryGet<scene::Mechanism>(entity);
+            if (!w || w->desc.kind != MechanismKind::Winch || w->track.count == 0) continue;
+            if (!RayMeetsUseBox(simulation, entity, eye, dir, tick, kUseBoxInflate + kPromptHysteresis)) continue;
+            WinchCrew& crew = scene.Registry().get_or_emplace<WinchCrew>(entity);
+            const auto it = std::find_if(crew.held.begin(), crew.held.end(), [holder](const auto& h) { return h.first == holder; });
+            if (it != crew.held.end()) it->second = tick;
+            else crew.held.insert(std::upper_bound(crew.held.begin(), crew.held.end(), std::make_pair(holder, 0u),
+                                                   [](const auto& a, const auto& b) { return a.first < b.first; }),
+                                  {holder, tick});
+            return true;
+        }
+        return false;
+    }
+
+    void StepWinches(Simulation& simulation, uint32_t tick, uint32_t leadTicks, std::vector<MechanismChange>& changes) {
+        scene::Scene& scene = simulation.Scene();
+        for (const scene::Entity entity : MechanismsInOrder(scene)) {
+            scene::Mechanism* w = scene.TryGet<scene::Mechanism>(entity);
+            if (!w || w->desc.kind != MechanismKind::Winch || w->track.count == 0) continue;
+            WinchCrew& state = scene.Registry().get_or_emplace<WinchCrew>(entity);
+            std::erase_if(state.held, [tick](const auto& h) { return tick - h.second >= kWinchReleaseTicks; });
+            if (w->anyDecision && tick - w->lastDecisionTick < kMechanismBusyTicks) continue;
+            const uint8_t crew = static_cast<uint8_t>(std::min<size_t>(state.held.size(), kWinchMaxCrew));
+            if (crew == state.crew) continue;
+            const uint8_t before = state.crew;
+            state.crew = crew;
+            scene::Mechanism* g = scene.IsValid(w->linked) ? scene.TryGet<scene::Mechanism>(w->linked) : nullptr;
+            if (!g || g->track.count == 0 || IsLockedOrJammed(*w) || IsLockedOrJammed(*g)) continue;
+            const uint32_t start = std::max(tick + leadTicks, g->track.Newest().startTick + 1);
+            const int16_t p0 = PositionAt(*g, start);
+            if (before == 0) state.lowering = p0 == g->desc.maxPos;
+            MechanismSegment seg{start, p0, p0, 0, g->track.Newest().flags};
+            if (crew > 0) {
+                const int16_t to = state.lowering ? g->desc.minPos : g->desc.maxPos;
+                if (to == p0) continue;   // already there: nothing to move
+                const int64_t solo = state.lowering ? w->desc.closeTicks : w->desc.openTicks;
+                const int64_t full = solo * 2 / (crew + 1);
+                const int64_t range = static_cast<int64_t>(g->desc.maxPos) - g->desc.minPos;
+                const int64_t delta = std::abs(static_cast<int64_t>(to) - p0);
+                seg.targetPos = to;
+                seg.durationTicks = static_cast<uint16_t>(std::clamp<int64_t>((delta * full + range - 1) / range, 1, 65535));
+            } else if (!IsMoving(*g, start)) {
+                continue;                 // the crew left a target at rest: no stop to send
+            }
+            PushSegment(g->track, seg);
+            g->lastDecisionTick = tick;
+            g->anyDecision = true;
+            w->lastDecisionTick = tick;
+            w->anyDecision = true;
+            changes.push_back({w->linked, g->track.Newest()});
+        }
     }
 
     // DamageMechanism and MechanismBlast live in Blast.cpp: they share Blast's piece handling.
@@ -820,7 +945,7 @@ namespace vortex::sim {
         PushSegment(m->track, {std::max(tick, newest.startTick + 1), p, p, 0, static_cast<uint8_t>(newest.flags | flag)});
         changes.push_back({entity, m->track.Newest()});
 
-        if (m->desc.kind == MechanismKind::Lever) {
+        if (m->desc.kind == MechanismKind::Lever || m->desc.kind == MechanismKind::Button || m->desc.kind == MechanismKind::Winch) {
             if (scene.TryGet<scene::NetId>(entity))
                 Despawn(simulation, entity, scene::DespawnReason::Broken);
             else

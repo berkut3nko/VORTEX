@@ -186,6 +186,18 @@ TEST(SessionFile, RoundTripsAndNamesItsErrors) {
     EXPECT_EQ(back.maxClients, 10u);
     EXPECT_FALSE(back.packHidden);
     EXPECT_TRUE(back.mechanisms);
+    EXPECT_FALSE(back.gatehouse);
+    EXPECT_TRUE(back.lockedMechanisms.empty());
+    // [mech-3] The gatehouse kit and the locked mechanisms round-trip; a bad index or an empty list is refused.
+    net::SessionConfig kit = config;
+    kit.gatehouse = true;
+    kit.lockedMechanisms = {0, 5};
+    ASSERT_TRUE(net::ParseSession(net::FormatSession(kit), back, error)) << error;
+    EXPECT_TRUE(back.gatehouse);
+    EXPECT_EQ(back.lockedMechanisms, (std::vector<uint8_t>{0, 5}));
+    EXPECT_FALSE(net::ParseSession(text + "locked_mechanisms = 64\n", back, error));
+    EXPECT_FALSE(net::ParseSession(text + "locked_mechanisms =\n", back, error));
+    EXPECT_FALSE(net::ParseSession(text + "locked_mechanisms = 1 x\n", back, error));
 
     // [world-1] No token: the file above has none and parses; a stale token line is refused with the reason.
     EXPECT_FALSE(net::ParseSession(text + "token = 7a3f19c2e4b80d5661a2c3e4f5061728\n", back, error));
@@ -203,7 +215,7 @@ TEST(SessionFile, RoundTripsAndNamesItsErrors) {
     EXPECT_FALSE(net::ParseSession(text + "height = 0 900\n", back, error));     // 225 rows at 4 m
 
     // The example sessions of vortex_server parse.
-    for (const char* name : {"drill", "arena250", "playground", "duel", "felling", "fight10"}) {
+    for (const char* name : {"drill", "arena250", "playground", "duel", "felling", "fight10", "gatehouse"}) {
         const std::filesystem::path path = std::filesystem::path(VORTEX_TEST_SOURCE_DIR) / "tools/server/sessions" / (std::string(name) + ".session");
         EXPECT_TRUE(net::LoadSessionFile(path, back, error)) << error;
     }

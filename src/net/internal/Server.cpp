@@ -695,6 +695,8 @@ namespace vortex::net {
             // [mech-1] Held bodies are dragged toward their holders, then the mechanisms' motion of this physics step
             // (crushed bodies are despawned by DrainDespawns below).
             s.StepHolds();
+            s.StepRopeCuts(tick);   // [mech-2] lost anchors and loads, before the mechanisms' step
+            s.StepWinches(tick);    // [mech-3] the crews of the winches
             if (!z->mechanisms.empty()) {
                 const sim::MechanismStepResult moved = sim::StepMechanisms(*z->simulation, tick, true);
                 s.stats.mechanismCrushed += moved.crushed;

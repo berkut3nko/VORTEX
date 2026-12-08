@@ -458,6 +458,7 @@ namespace vortex::net {
         if (s.moving) simulation.UpdateStreaming(focus[0], focus);
         else simulation.UpdateStreaming(focus);
         Poll();
+        s.RelinkRopes();   // [mech-2] a rope's load copy may have come, gone or been re-made
         const sim::PlayerStepResult r = StepPlayer(controls);
         simulation.StepPhysics();
         simulation.UpdateLifetimes(simulation.FixedTimeStep());
@@ -768,6 +769,10 @@ namespace vortex::net {
     scene::Entity Client::CopyOf(uint32_t netId) const {
         const auto it = m_Impl->copies.find(netId);
         return it != m_Impl->copies.end() ? it->second.entity : scene::kNoEntity;
+    }
+    scene::Entity Client::RopeOf(uint32_t netId) const {
+        const auto it = m_Impl->ropes.find(netId);
+        return it != m_Impl->ropes.end() ? it->second.entity : scene::kNoEntity;
     }
 
     std::vector<sim::BlastResult> Client::TakePresentations() {

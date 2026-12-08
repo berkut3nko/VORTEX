@@ -154,7 +154,7 @@ namespace vortex::net {
         if (!Decode(bytes, r)) return false;
         for (const uint32_t netId : r.netIds) {
             ++stats.modelRequests;
-            if (!lights.contains(netId) && EntityOf(netId) == scene::kNoEntity) {
+            if (!lights.contains(netId) && !zone->ropes.contains(netId) && EntityOf(netId) == scene::kNoEntity) {
                 ++stats.requestsIgnored;      // gone: its EntityDespawn is in the stream
                 continue;
             }

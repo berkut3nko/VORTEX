@@ -147,6 +147,8 @@ export namespace vortex::sim {
         std::span<const PlayerView> players{};
         uint32_t tick = 0;
         BlastDamageRule blastDamage{};
+        /// [mech-2] Ticks after the cast a cut chain's jam starts (a session server passes its mechanism lead; offline 1).
+        uint32_t mechanismLead = 1;
     };
     /// @brief Applies the action: a Blast slot runs sim::BlastAt(aim.sphere, aim.power, the terrain voxel hit; 0
     /// for a body or a player), which is sim::Blast unless that voxel is fresh conjured matter, and adds its effect cue; with

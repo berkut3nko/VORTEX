@@ -47,6 +47,11 @@ export namespace vortex::net {
         /// start and replicated ([mech-1], docs/design/mechanisms.md "Replication"). The hollowkeep template's portcullis
         /// and lever are built whatever this says.
         bool mechanisms = false;
+        /// `gatehouse`: [mech-3] with `mechanisms`, the yard's gatehouse kit too (a drawbridge on two chains and its
+        /// winch, a button and the sally door it opens; mechanisms.md "The siege kit: decisions for [mech-3]").
+        bool gatehouse = false;
+        /// `locked_mechanisms`: [mech-3] indices of the yard's mechanisms that spawn Locked (team locks come later).
+        std::vector<uint8_t> lockedMechanisms;
         uint16_t port = 0;                ///< `port`: UDP port (stage 5; unused on a loopback).
         /// [wp-7] The fight (docs/design/fight.md "Rules"): `mode`, `team_spawn_1`, `team_spawn_2`, `score_limit`,
         /// `round_seconds`, `respawn_ticks`, `charge_ticks`, `max_charges`, `min_players`, `countdown_ticks`,

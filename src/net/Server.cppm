@@ -356,6 +356,8 @@ export namespace vortex::net {
         uint32_t uses = 0, usesRefused = 0;   ///< Use edges at a mechanism or nothing; those answered other than None
         uint32_t useLeadMin = 0, useLeadMax = 0;
         uint32_t mechanismMoves = 0;      ///< MechanismMove events
+        uint32_t ropes = 0;               ///< [mech-2] ropes built at the start
+        uint32_t ropeCuts = 0;            ///< [mech-2] RopeCut events
         uint32_t mechanismCrushed = 0;    ///< bodies a closing mechanism crushed
         uint32_t mechanismModelsOverBudget = 0;   ///< mechanism models sent while the entity budget was spent
         uint32_t mechanismHitsSkipped = 0;        ///< casts at a mechanism dropped at the entity budget's floor

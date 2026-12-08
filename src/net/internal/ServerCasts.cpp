@@ -101,7 +101,10 @@ namespace vortex::net {
         const std::vector<sim::PlayerView> views = Fighting() && q.request.player != 0 ? PlayerViews() : std::vector<sim::PlayerView>{};
         const sim::ActionRefusal why = sim::AimAction(*zone->simulation, q.request, aimRules, aim, views);
         if (aim.atBody) ++stats.castsAtBodies;        // as before: counted when a body took it, even if then Outside
-        if (why == sim::ActionRefusal::Missed) ++stats.castsMissed;
+        if (why == sim::ActionRefusal::Missed) {
+            ++stats.castsMissed;
+            CutRopesOnMissedRay(q.request);   // [mech-2] a cast into the sky still cuts the ropes on its ray
+        }
         if (why == sim::ActionRefusal::Outside) ++stats.castsRejected;
         // [castle-6] The held castle box (castle-siege.md "Phases"): a blast whose point is inside it is refused Held.
         if (why == sim::ActionRefusal::None && q.player != 0 && CastleHeld(static_cast<uint8_t>(q.player - 1), glm::vec3(aim.point))) {
@@ -162,7 +165,7 @@ namespace vortex::net {
         // [wp-7] Blast damage while a fight's round is Live (fight.md "Damage"); the views are taken now.
         const bool hurts = Fighting() && round.phase == sim::RoundPhase::Live && q.request.player != 0;
         const std::vector<sim::PlayerView> views = hurts ? PlayerViews() : std::vector<sim::PlayerView>{};
-        const sim::RulesContext context{settings.player, views, tick, hurts ? Rules().blast : sim::BlastDamageRule{}};
+        const sim::RulesContext context{settings.player, views, tick, hurts ? Rules().blast : sim::BlastDamageRule{}, RopeLead()};
         sim::ActionOutcome outcome = sim::ResolveAction(*zone->simulation, context, q.request, aim);
         const sim::BlastResult& r = outcome.blasts.front();
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
@@ -190,6 +193,8 @@ namespace vortex::net {
         EmitObjectEvents(r);
         // [mech-1] Then its mechanism changes (a Freed move after its model).
         if (!failed) EmitMechanismChanges(r.mechanismChanges);
+        // [mech-2] Then the ropes its ray passed or its sphere reached (a cut chain's jam after its cut).
+        if (!failed) EmitRopeCuts(outcome.ropeCuts);
         // Then its damage, in the outcome's order (fight.md "Damage": the one entry, DealDamage).
         if (!failed)
             for (const sim::DamageEvent& d : outcome.damage) DealDamage(d);

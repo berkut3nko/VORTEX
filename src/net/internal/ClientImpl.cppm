@@ -152,6 +152,16 @@ namespace vortex::net {
         uint32_t serverLast = 0;
         ClientStats stats;
         std::unordered_map<uint32_t, scene::Entity> entities;   // NetId -> light entity
+        /// [mech-2] A replicated rope: a scene::Rope entity whose load is the copy of `loadNetId` (RelinkRopes).
+        struct RopeCopy {
+            scene::Entity entity = scene::kNoEntity;
+            uint32_t loadNetId = 0;
+        };
+        std::map<uint32_t, RopeCopy> ropes;                      // NetId -> rope
+        void MakeRope(uint32_t netId, const RopeState& state);
+        void ApplyRopeCut(const RopeCut& cut);
+        void RelinkRopes();                                      // every rope's load from its loadNetId (once a tick)
+        void ShiftRopeAttach(uint32_t loadNetId, const glm::ivec3& offset);   // an ObjectModel re-based the load
         /// A kinematic copy of a replicated server object (stage 6).
         struct Copy {
             scene::Entity entity = scene::kNoEntity;

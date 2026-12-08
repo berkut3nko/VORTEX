@@ -1108,9 +1108,11 @@ namespace vortex::sim {
 
         // The hinge is gone (or the whole mechanism): a lever breaks, a door or a portcullis is freed.
         if (r.destroyed || r.keptBoxVoxels == 0) {
-            const uint8_t flag = kind == MechanismKind::Lever ? uint8_t{scene::MechanismFlag_Broken} : uint8_t{scene::MechanismFlag_Freed};
+            // A device (a lever, a button, a winch) breaks; what it moves (a door, a gate, a drawbridge) is freed.
+            const bool device = kind == MechanismKind::Lever || kind == MechanismKind::Button || kind == MechanismKind::Winch;
+            const uint8_t flag = device ? uint8_t{scene::MechanismFlag_Broken} : uint8_t{scene::MechanismFlag_Freed};
             if (!r.destroyed) ReleaseMechanism(simulation, entity, tick, flag, into.mechanismChanges);
-            (kind == MechanismKind::Lever ? hit.broken : hit.freed) = true;
+            (device ? hit.broken : hit.freed) = true;
         }
         return hit;
     }

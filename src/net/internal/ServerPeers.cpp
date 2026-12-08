@@ -402,6 +402,9 @@ namespace vortex::net {
         // body's origin is a corner of its model): the near set is a prefix of the order.
         std::vector<std::pair<double, uint32_t>> ids;
         for (const auto& [netId, light] : lights) ids.emplace_back(glm::distance(glm::dvec3(light.position), at), netId);
+        for (const auto& [netId, rope] : zone->ropes)   // [mech-2]
+            if (const scene::Rope* r = zone->simulation->Scene().TryGet<scene::Rope>(rope))
+                ids.emplace_back(glm::distance(sim::RopeAnchorPoint(zone->simulation->World(), r->anchorVoxel), at), netId);
         const physics::PhysicsWorld& physics = zone->simulation->Physics();
         const double voxelSize = static_cast<double>(zone->simulation->World().VoxelSize());
         const scene::Scene& scene = zone->simulation->Scene();
@@ -435,6 +438,10 @@ namespace vortex::net {
             out.spawn.kind = EntityKind::Light;
             out.spawn.light = light->second;
             return true;
+        }
+        if (const auto rope = zone->ropes.find(netId); rope != zone->ropes.end()) {   // [mech-2]
+            out.spawn.kind = EntityKind::Rope;
+            return MakeRopeState(rope->second, out.spawn.rope);
         }
         const scene::Entity entity = EntityOf(netId);
         if (entity == scene::kNoEntity) return false;
