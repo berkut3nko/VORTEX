@@ -4,14 +4,16 @@
 
 | | |
 |---|---|
-| Status | `[chr-1]`, `[chr-2]` and `[chr-3]` built, not reviewed (2026-12-01); `[chr-4]` built, not reviewed (2026-12-03): see "As built". |
-| Decided | The owner, product roadmap (game repository `docs/product/roadmap-and-launch.md` 4.1, 4.3, 6.2 C4 and C7): animation between Minecraft and Hytale, no face animation; NPCs are voxel figures with a small idle motion and text dialogue on the HUD; the cave is a PvE dungeon. The owner (2026-12-03, `[chr-4]`): goblins smarter, faster and more dangerous, an animation when they are hurt, red blood voxels, special attacks for the chief. Us (this design, 2026-12-01 and 2026-12-03): everything else. |
+| Status | `[chr-1]`, `[chr-2]` and `[chr-3]` built, not reviewed (2026-12-01); `[chr-4]` built, not reviewed (2026-12-03); `[chr-5]` built and reviewed (2026-12-08): see "As built". |
+| Decided | The owner (2026-12-08, `[chr-5]`): figures need not be boxes; the player must be easy to pick out among the NPCs; mages wear cool clothing. The owner, product roadmap (game repository `docs/product/roadmap-and-launch.md` 4.1, 4.3, 6.2 C4 and C7): animation between Minecraft and Hytale, no face animation; NPCs are voxel figures with a small idle motion and text dialogue on the HUD; the cave is a PvE dungeon. The owner (2026-12-03, `[chr-4]`): goblins smarter, faster and more dangerous, an animation when they are hurt, red blood voxels, special attacks for the chief. Us (this design, 2026-12-01 and 2026-12-03): everything else. |
 | Marks | (e) is an estimate. (m) is a measurement. Code read at engine `35b81d0`. |
 
 ## Decision
 
-1. **A rigid-part rig.** A figure is 7 rigid parts (pelvis, torso, head, 2 arms, 2 legs) in a transform hierarchy.
-   Each part is a small voxel model of 1/16 m voxels (a scene entity with no body). No skinning, no face.
+1. **A rigid-part rig.** A figure is up to 12 rigid parts (pelvis, torso, head, 2 upper arms, 2 forearms, 2 thighs,
+   2 shins, a cape; `[chr-5]`) in a transform hierarchy.
+   Each part is a small voxel model of 1/16 m voxels (a scene entity with no body), sculpted from rounded shapes. No
+   skinning, no face animation.
 2. **Clips in code.** Each clip is a short table of keys: Euler angles per bone and a pelvis lift. The clips: idle,
    walk, run, fall, cast, hit, die and attack. The animator blends them by speed and state. It is GPU-free, in
    `vortex.scene:rig`, with tests in `VortexSimTests`.
@@ -25,23 +27,88 @@
 6. **PvE in a sandbox.** A session key `pve = 1` lets goblins hurt players in a sandbox session: health, death and a
    respawn at the session's spawn. Players never hurt players there.
 
-## The rig (`[chr-1]`)
+## The rig (`[chr-1]`, `[chr-5]`)
 
-- `scene::Bone`: `Pelvis`, `Torso`, `Head`, `ArmL`, `ArmR`, `LegL`, `LegR`. The pelvis is the root. Torso and legs
-  hang on the pelvis; head and arms hang on the torso.
-- `scene::RigDesc`: per bone its parent, its pivot (figure voxels in the parent's frame at rest) and its box (figure
-  voxels from the pivot). `scene::HumanRig()` is 29 voxels tall (1.81 m); `scene::GoblinRig()` is 18 voxels (1.13 m)
-  with a large head.
+- `scene::Bone`: `Pelvis`, `Torso`, `Head`, `ArmL`, `ArmR` (the upper arms), `LegL`, `LegR` (the thighs), then
+  `ForearmL`, `ForearmR` (with the hands), `ShinL`, `ShinR` (with the feet) and `Cape` ([chr-5]; appended, so the
+  first 7 keep their numbers). The pelvis is the root. Torso and thighs hang on the pelvis; head, upper arms and cape
+  on the torso; a forearm on its upper arm, a shin on its thigh. A parent always has a lower number than its child.
+- `scene::RigDesc`: per bone its parent, its pivot (figure voxels in the parent's frame at rest), its box (figure
+  voxels from the pivot) and its rest rotation (`BoneDesc::rest`, Euler degrees under every pose). `scene::HumanRig()`
+  is 29 voxels tall (1.81 m): 4 x 6 x 4 upper arms with a round shoulder, soft elbows (6 degrees at rest).
+  `scene::GoblinRig()` is 19 voxels (1.19 m) before its hunch: the torso leans 24 degrees forward at rest, the head
+  looks up again, the long arms (10 voxels, to below the hips) hang forward and the knees are bent. A kind may make a
+  box larger for what it wears or holds (a hat, a robe's skirt, a staff); the game does that, never the clips.
 - Facing: a figure at yaw 0 faces -z, as `sim::LookDirection`.
 - `scene::Animator` keeps the walk phase (advanced by the distance walked, one stride per cycle), the air blend, the
-  ages of the last cast, hit and attack, and the time since death. `scene::Animate(animator, input, dt)` returns a
-  `scene::Pose` (a local rotation per bone and the pelvis lift).
+  ages of the last cast, hit and attack, the time since death, the smoothed speed and its change, and the cape's swing
+  and rate. `scene::Animate(animator, input, dt)` returns a `scene::Pose` (a local rotation per bone over its rest
+  rotation, and the pelvis lift).
 - Blending: idle to walk to run by the horizontal speed (walk weight from 0.2 to 2 m/s, run from 3.5 to 6 m/s); the
-  fall pose by the air blend (in or out in 0.15 s); cast, hit and attack as layers on top (the arms, or the torso and
-  the head) with a weight that rises and falls over the clip; die replaces all and holds its last key.
+  fall pose by the air blend (in or out in 0.15 s); cast and attack as layers on the upper body (torso, head, arms,
+  forearms), hit and flinch on all but the cape, with a weight that rises and falls over the clip; die replaces all and
+  holds its last key.
 - `scene::BoneTransforms(rig, pose, feet, yaw, voxelSize)` gives each part's world transform. The game sets these on
   the part entities each frame (`Transform::previous` keeps the last frame, for the motion vectors).
-- Cost: 7 instances per figure. 10 figures are 70 instances; the measurement is in "Stages".
+
+## Clips and secondary motion (`[chr-5]`)
+
+- **Idle**: a breath every 3 s (the chest rises 2 degrees, the shoulders open, the pelvis lifts 0.25 voxel) and a slow
+  look 9 degrees to one side.
+- **Walk**: 4 keys a cycle. At a contact the front thigh is 28 degrees forward, the back shin bends 18 degrees and the
+  body is 0.4 voxel low; at a passing the swinging knee bends 48 degrees and the body is 0.5 voxel high. The arms swing
+  24 degrees against the legs with the elbows bent 10 to 28 degrees; the pelvis turns 5 degrees and the torso 8 degrees
+  against it.
+- **Run**: the torso leans 14 degrees forward, the thighs swing 55 degrees forward and 35 back, the heel rises to a
+  105-degree knee on the back swing, the elbows stay at 80-85 degrees, a flight phase lifts the body 1.2 voxels.
+- **Lean**: the body leans into a start and back against a stop: -1.6 degrees per m/s^2 of the smoothed speed's
+  change, at most 10 degrees, on the ground only.
+- **Cast**: the right hand is drawn back (0.06 s), then thrust at the target with the arm straight and the torso
+  turned 16 degrees (0.15 s), the left hand to the chest, a short step; back to the pose under it by 0.45 s.
+- **Charge** (the game's layer, `PoseFigure`): both upper arms forward 50-76 degrees and inward, the elbows bent 32-52
+  degrees so the hands meet in front of the chest at the rune; more charge raises them and leans the torso back.
+- **Hit**: the torso and head thrown back, the arms out, the knees give 12 degrees (0.3 s). **Flinch** (goblins):
+  stronger, the elbows up to 60 degrees.
+- **Die**: the knees give and the body folds forward (0.25 s), then it falls on its back (1 s) and lies there.
+- **Attack** (the goblins' club swing): the club high behind the head with the torso turned back 24 degrees (0.16 s),
+  then down and across with a step, the torso turned 22 degrees the other way (0.27 s).
+- **The cape** is a damped spring (stiffness 90, damping 11 per second, in steps of at most 1/60 s, so the same at
+  any frame rate) after `scene::CapeTarget(speed, air, walkPhase)`: 4 degrees back at rest, 10 more per m/s up to 70,
+  30 more in the air, and a flap of 4 degrees twice per walk cycle. A dead figure's cape lies along its back.
+- **The robe** has no bone of its own: its skirt is part of each thigh, so it swings with the legs and the boots show
+  under its hem.
+
+## Shapes and looks (`[chr-5]`)
+
+- **Sculpting** (`vortex.voxel:sculpt`, GPU-free, tests `Sculpt.*`): `FillBlob` (a superellipsoid: n = 2 an
+  ellipsoid, 4 a soft cube), `FillTaper` (a prism along y whose superellipse section grows or shrinks: a waist under a
+  chest, a bell sleeve), `FillCone` (a bent cone: a hat), `Paint` (recolour solid voxels), `PaintFront` (the first
+  solid voxel of each column from the front: eyes, a seam, an apron) and `MirroredX`. They test voxel centres and clip
+  to the volume. They only build figure models, which nothing replicates, so a float decides nothing in the world.
+- **People** (the game's `MakeHumanKind` from a `HumanLook`): a soft-cube head with a nose, eyes, brows and a mouth,
+  hair (or a bald fringe, a beard); a chest wider than the waist with round shoulders; tapered arms and legs; hands; a
+  boot with a toe and a cuff. Headwear: hair, bald, hood, iron helmet with a nose guard, straw hat, cap, or the mage's
+  pointed hat. Extras: apron, tabard with trim, belly, pack, long robe, cape, chest rune. Tools in the right hand:
+  hammer, spear, pitchfork, book.
+- **Trades** (`VillagerLook` by the dialogue id): the smith (bald, bearded, leather apron, bare forearms, hammer); the
+  innkeeper (bald, round belly, white apron); trader 1 (violet coat and cap, a book of accounts); trader 2 (crimson
+  hood, apron, pack); the guard (iron helmet and mail, crimson tabard trimmed in gold, spear); the farmers (straw hats,
+  one with a pitchfork); in the castle the prisoner (grey beard, rags), the chaplain (brown robe and hood, book), the
+  scholar (blue robe, book) and the peddler (cap, apron, pack).
+- **Mages** (`MageLook`, every player): a charcoal robe to the ankles with a seam, collar, cuffs and hem in the team
+  colour; a tall pointed hat with its tip bent back, in the team's cloth (gold team ochre, red team crimson, blue team
+  indigo) with a band in the team colour and a glowing gem; a cape of the team's cloth with a trimmed hem and gold
+  clasps; a glowing ring rune on the chest; a staff with a glowing orb in the left hand (the right hand casts). The
+  hat's point and the cape make the silhouette that no villager has, and the orb and the rune glow at night.
+- **Goblins** (`MakeGoblinKind`): hunched (the rig), a round skull with a jutting muzzle, ears out and up in 2 steps
+  with red insides, a long nose hooked down, glowing eyes under a dark brow, 2 teeth; an open leather vest over the
+  bare belly with a strap and a bone belt, a ragged loincloth, a wooden pauldron on the left shoulder, wrapped wrists,
+  big hands and flat feet with pale claws, a bone club thick at its end. The chief: an iron vest and pauldron, a gold
+  crown with spikes and a glowing gem, a larger club with iron spikes. The blood stages are as `[chr-4]` (the glowing
+  eyes and gems stay clean).
+- **Cost**: a person is 11 parts (12 with a cape), a goblin 11: 11-12 instances a figure instead of 7. A kind shares
+  its part models (left and right share where they match); each model is one small chunk-store model. The kinds made
+  in a game: 3 mages, up to 11 villager looks, 2 goblins x 4 blood stages. The measurement is in "As built".
 
 ## Villagers and dialogue (`[chr-2]`)
 
@@ -142,6 +209,7 @@
 | `[chr-2]` | Villagers and dialogue | the placement and the loop are functions of the plan and the tick (a test); the dialogue parser (a test); a screenshot of the dialogue box. **Built** |
 | `[chr-3]` | Goblins: the brain, damage, the wire, respawn | sim tests; a `vortex_server` bot run in the dungeon with hashes equal and entities agreeing; a headless offline script. **Built** |
 | `[chr-4]` | Goblins remade: faster and harder hits, flanks, a retreat to cover, the chief's slam and charge with wind-ups, the hurt flinch and 3 blood stages (protocol 25) | `GoblinBrain.*` tests of the flanks, the retreat and each special (wind-up ticks, then damage in range only); `GoblinWire.*` for the new bytes; G28; a `vortex_server` bot run in the dungeon with hashes equal and entities agreeing; screenshots of the blood stages and of each wind-up. **Built** |
+| `[chr-5]` | Characters remade: 12 bones (forearms, shins, cape), rest poses (the goblin's hunch), sculpted rounded parts, trades for the villagers, mages in robes, pointed hats, capes and staffs, new walk, run, idle, cast, charge, hit, die and swing clips, the lean and the cape's spring. Presentation only: no wire, rule or server change | `Rig.*` (bones, hunch, knees, cape, lean, swing) and `Sculpt.*` tests; `--lineup` close-ups of every kind; the frame cost of many figures (m); G3, G23, G28 screenshots; owner check 52. **Built** |
 
 ## As built
 
