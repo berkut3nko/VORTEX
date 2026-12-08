@@ -328,8 +328,9 @@ export namespace vortex::sim {
     std::array<uint16_t, 256> BoreCostTable();
     /// @brief A hash of every field of the table.
     uint64_t SpellTableHash(const SpellTable& table);
-    /// @brief Ticks after a Molten Pour's landing by which every cell it pours has arrived and set (magic.md "Molten
-    /// Pour's pour"): the later of the pour grid's run plus its core's set and the largest hollow plus its set.
+    /// @brief Ticks after a Molten Pour's landing by which every cell it pours has arrived and set
+    /// (magic.md "Molten Pour's pour"): the later of the pour grid's run plus its core's set and the largest hollow plus
+    /// its set.
     uint32_t PourSettleTicks(const SpellDef& def);
     /// @brief A stream pulse of Molten Pour (magic.md "The stream"): `def` with the pulse's volume (and fill cap), 2 bands
     /// and 2 Set groups, no splash, and the pulse's mana cost.
