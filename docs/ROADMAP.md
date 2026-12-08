@@ -34,7 +34,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   4 m (was 2.5) and shoves 16 m/s to 4 m. [design/magic.md](design/magic.md) "Punch and Permafrost Climb, reworked".
 - **[mech-2] session part, [mech-3] siege kit, [mech-5] climbing, rope tool, team locks, crush (2026-12-08):** built
   and tested headless, not reviewed; protocol 28, player rule 8. Open: ladders, warding release, the beam drag, a
-  two-client tether test, the owner's windowed checks (climbing, the rope tool on T, the gatehouse winch, crush).
+  two-client tether test, owner check 49 (climbing, the rope tool on T, the gatehouse winch, crush).
   [design/mechanisms.md](design/mechanisms.md#stages) rows 2, 3 and 5.
 - **Playtest sound and light (2026-12-05):** built, not reviewed. Open: the owner's ear check of the cast calls and a
   windowed look at the ghosting. [design/audio.md](design/audio.md) "Cast calls", [design/perf.md](design/perf.md)
