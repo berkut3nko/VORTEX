@@ -1,0 +1,183 @@
+# Ambient world: day and night, sky, weather, wildlife
+
+[[../../../00 Docs Map|Docs map]] · [[../README|docs index]] · [[../ROADMAP|roadmap]] · [[fog|fog]] · [[fx-budget|fx budget]] · [[characters|characters]] · [[land|land]]
+
+| | |
+|---|---|
+| Status | [amb-1]..[amb-4] built (2026-12-08), headless checks only; the owner's windowed look is owner checks 55-58. See "Stages" and "Measured". |
+| Decided | - Owner (2026-12-08): rabbits, deer and butterflies in forests; a weather system; a day and night light cycle; stars in the night sky; clouds.<br>- Us (this design, 2026-12-08; the owner may veto): all of it is client presentation. Time and weather come from the session's tick and the region's seed on each side, so nothing travels and nothing changes gameplay ("Decision" 1-9). |
+| Next | The owner's windowed look (owner checks 55-58). Then the open questions. |
+| Open | Questions 1-4 in "Open questions" (each with the recommended answer). |
+| History | - |
+| Marks | "Code" = read on engine `4cfb121` / game `dbb846e`. "(m)" measured, "(e)" an estimate. |
+
+## Decision
+
+1. **Presentation only.** The sky, the sun and moon light, stars, clouds, rain, snow, weather fog and the animals
+   are drawn on each client. No wire field, no server state, no protocol or player rule bump. No simulation code
+   reads any of it: a hash, an op, a collider or a damage never depends on the time of day or the weather.
+2. **Time and weather from the tick.** Both are pure functions of the region's seed and a tick
+   (`fx::TimeOfDay`, `fx::WeatherAt`). A session client uses the server tick it already predicts
+   (`net::Client::PredictTick`, as the villagers), so every player sees the same hour and the same weather within the
+   client clock's lead (a few ticks). Offline uses the simulation's own tick and a fixed seed. The day length is the
+   engine constant `fx::kDayLengthSeconds` (1200 s, 20 minutes). A per-session day length would need a `RegionDesc`
+   field and a protocol bump: not now (open question 1).
+3. **One light at a time.** The renderer has one shadowed directional light. By day it is the sun; at night it is the
+   moon (opposite the sun, dim and blue). Between them (twilight) the direct light fades to zero and the sky carries
+   the light. The sky disc of `VxSkyRadiance` draws the moon as it draws the sun. No new ray, no new pass.
+4. **Nights are playable.** The moon gives 4 % of the sun's light, the night sky's ambient is a dark blue, and the
+   frame's exposure rises up to 2.4x at night (an eye that adapts). Torches, glowing voxels and spell lights are not
+   scaled, so at night they read brighter against the dark.
+5. **Stars and clouds in the sky pixels only.** The composite pass's `SkyColor` adds stars (a hashed point per 3D
+   cell of the view direction, turned with the hour) and one cloud layer (a plane 600 m over the camera, two octaves
+   of periodic value noise, cover from the weather). Surfaces pay nothing. Clouds cast no per-pixel shadow: their
+   cover dims the sun for the whole view (the cheap path).
+6. **Weather is a schedule.** The tick is cut into slots of 6 minutes. A hash of the seed and the slot picks the
+   slot's weather: clear 40 %, cloudy 25 %, rain 20 %, fog 15 %. Slot 0 (the first 6 minutes of a session) is always clear. The first 60 s of a slot blend from the
+   previous slot's look. The look is four numbers: cloud cover, cloud darkness, precipitation and a fog factor. Rain falls as
+   snow above 90 m (the mountain snow line of the audio beds) and `--weather snow` forces it. Weather is visual: it
+   never changes movement, spells or damage.
+7. **Rain and snow are particles near the camera.** At most 500 rain drops (each a streak of 4 particles 7 cm apart) or 900 snowflakes live in a box of
+   22 x 22 m around the camera (4 m ahead of it), spawned by the game each frame from the shared pool (8192, fx-budget.md). Drops die on the first solid
+   voxel. When the camera is under cover (a roof or rock within 10 m above, tested twice a second) nothing spawns.
+8. **Wildlife is local.** Rabbits and deer spawn on forest ground (the land map's `Forest` and `DarkForest` biomes)
+   25-60 m from the player, wander, graze, flee from the player and from blasts, and die in a blast with a puff of fur
+   and a few red specks (particles: no body, no loot). Each client has its own animals: they do not agree between
+   players. That is the one difference from the villagers. It is acceptable because no animal blocks, hurts or
+   rewards anyone. Butterflies flutter by day over flowers and grass near the player as two wing particles each.
+9. **GPU-free logic with tests.** The cycle, the sky colours, the schedule and the animal brain are in
+   `vortex.fx:ambient` and `vortex.fx:wildlife` (Core, no GPU). The game draws: `src/Ambient.*` writes the engine's
+   sun, sky and fog each frame and spawns the precipitation; `src/Wildlife.*` makes the figures (own `FigureKind`
+   makers for a rabbit and a deer on the 7-bone rig) and the butterflies. `Figures.*` is not changed.
+
+## The day cycle
+
+`fx::TimeOfDay` gives the time of day `f` in [0, 1) (0 midnight, 0.5 noon):
+`f = frac(start + tick * tickSeconds / kDayLengthSeconds)`. The start is `fx::DayStart(seed)`, from 0.30 to 0.45 of
+the day (07:12 to 10:48), so a new session begins in the morning. Offline the seed is fixed (start 0.36, 08:38).
+
+The sun direction (x east, y up, z south, as the land map) at latitude 45 degrees and declination 23 degrees, hour
+angle `H = 2 pi (f - 0.5)`:
+
+- `up = sin(lat) sin(dec) + cos(lat) cos(dec) cos(H)`
+- `east = -cos(dec) sin(H)`
+- `south = -(cos(lat) sin(dec) - sin(lat) cos(dec) cos(H))`
+
+The sun is up 64 % of the cycle (12.8 minutes; its noon elevation is 68 degrees), the night is 7.2 minutes, twilight
+included. The moon is the opposite direction.
+
+`fx::AmbientLook AmbientAt(f, weather)` returns the sun (or moon) direction and radiance, the sky's zenith, horizon
+and ground colours, the fog colour and density factor, the star amount, the star turn, the cloud cover and darkness
+and the exposure factor. The sky colours are keyed by the sun's elevation `e` (sine): night (`e <= -0.18`), twilight
+(`e = -0.04`), golden hour (`e = 0.08`), day (`e >= 0.35`), interpolated linearly between keys. The direct light is
+`3.0 * smoothstep(-0.02, 0.10, e)` times a colour that reddens near the horizon, times `1 - 0.75 * cover^1.5`. The moon
+shines when `e <= -0.06`: `0.12 * smoothstep(0.06, 0.20, -e)` (blue-white) times the same cloud factor, so the
+light is 0 at the switch from the sun to the moon. Weather turns the sky towards grey by its cover and darkness.
+
+## Weather
+
+`fx::WeatherAt(seed, tick, tickSeconds)` returns the blended `fx::WeatherLook`:
+
+| Kind | Cover | Darkness | Precipitation | Fog factor |
+|---|---|---|---|---|
+| Clear | 0.15 | 0.0 | 0 | 1.0 |
+| Cloudy | 0.6 | 0.15 | 0 | 1.2 |
+| Rain | 0.95 | 0.7 | 1 | 2.0 |
+| Fog | 0.7 | 0.2 | 0 | 5.0 |
+| Snow (forced only) | 0.9 | 0.3 | 1 (snow) | 2.5 |
+
+The fog factor multiplies the base fog density (the floor fog of `FogSettings::density`); the ground mist and the
+dust puffs of fog.md are not changed. A pinned weather (`--weather`) has no blend.
+
+## Rendering
+
+- `graphics::SkySettings` gains `stars`, `starTurn`, `cloudCover`, `cloudDarkness`, `cloudOffset` (world metres) and
+  `exposureScale`. The engine copies it as before.
+- `FrameUniforms` gains two `vec4` at the end (contract: both sides, `LayoutContract.FrameUniformsMatchTheGlslBlock`):
+  `skyLayer` (x stars 0..1, y star turn in radians, z cloud cover 0..1, w cloud darkness 0..1) and `skyClouds` (xy
+  the cloud layer's offset in metres, wrapped to the noise period; zw the cos and sin of the star turn). The exposure
+  scale multiplies `ambientParams.w`.
+- `composite.glsl` `SkyColor`: clouds and stars only when their amount is above 0 (a uniform branch). The cloud
+  noise is two octaves (one hash a corner); the fine octave is skipped where the coarse one cannot reach the
+  threshold, and the cloud colour only where the density is above 0. The noise is periodic in 1024 cells of 700 m,
+  so the wrapped offset never jumps. Stars: one hash a 3D cell (600 cells across the radius); 4 cells in 4096 hold a
+  star, 0.4-0.6 into the cell with a glow under 0.38 cell, so none is cut at a cell face. The window edge's fade over
+  terrain uses the sky without the layers.
+
+## Wildlife
+
+`fx::StepAnimal` steps one animal from its state, the player's position, the blasts of the frame and a ground
+query that the game supplies (height, walkable, and whether the spot is forest ground). States: `Graze` (stand, head
+down, 2-6 s), `Walk` (to a point 3-10 m away at a slow pace, at most 12 s), `Flee` (away from the threat at full speed
+until it is past the safe distance, a rabbit at most 5 s, a deer 6 s), `Dead`. A rabbit hops at 1.0 / 6.0 m/s (walk /
+flee), notices the player at 9 m and is safe at 25 m; a deer walks at 1.2 / 9.0 m/s, notices at 18 m and is safe at
+35 m. A blast within 30 m makes every animal in range flee; a blast within its radius plus 1 m kills it. The animal
+steers round ground it cannot take (water, trunks, steps over 0.5 m for a rabbit, 0.7 m for a deer) with probes ahead. Its random numbers come from a
+counter-based hash of its id and step: the brain has no global state and is the same in every run of a script.
+
+`fx::WildlifeSpawner` keeps at most 6 rabbits and 3 deer alive, tries one spawn point every 0.5 s (a ring 25-60 m
+around the player, in groups: deer by 1-3, rabbits by 1-2) and removes an animal past 80 m. Butterflies (at most 12)
+anchor on flower or grass voxels found by a down ray, in daylight (`sun elevation > 0.05`) and without rain.
+
+## Headless flags (game)
+
+| Flag | What it does |
+|---|---|
+| `--time-of-day dawn\|noon\|dusk\|night\|H` | Fixes the clock at that time (H in hours, 0-24; dawn 04:30 and dusk 19:30 with the sun on the horizon, noon 12:00, night 00:30 with the moon 22 degrees up). `--night` is `--time-of-day night`. Offline and in a session client. |
+| `--weather clear\|cloudy\|rain\|fog\|snow` | Pins the weather (no schedule). Offline and in a session client. |
+| `--wildlife` | Offline script: spawns a deer and two rabbits 6-10 m before the camera on the ground and butterflies at the feet, flees them at frame 220 and blasts one rabbit at frame 300. Expects 1 kill and the flight. |
+
+Headless runs without `--weather` pin clear weather with no cloud layer, and without `--time-of-day` hold the clock
+at its first frame (08:38 offline): the gates' pictures, particle counts and GPU passes do not drift with the hour.
+Their pictures changed once with [amb-1] (the sun of 08:38 in place of the old fixed sun). While the editor is open
+the clock and the weather wait, so its Environment panel owns the sun, sky and fog. Exit lines (docs/verify.md): `Ambient: time HH:MM (f F[, fixed|, held]), sun elevation E deg, sun|moon light,
+stars S, clouds C, exposure xX`, `Weather: W[ (pinned)] (cover C, precipitation P[ as snow], fog xF), N drops made,
+pool peak P, spawn T ms per frame` and `Wildlife: N spawned (R rabbits, D deer alive), A alive at most, F fled, K
+killed by blasts, B kill puffs, M butterflies, update T ms per frame (max U)`.
+
+## Cost
+
+Targets on the UHD 620 at 768x432: the sky additions at most 0.10 ms on a view with sky (composite pass), rain and snow
+at most 0.25 ms CPU a frame (spawn, simulate, sort), wildlife at most 0.15 ms CPU. Measured values: "Measured".
+
+## Stages
+
+1. **[amb-1] Sky and day and night.** `fx::TimeOfDay`, `fx::AmbientAt`, the moon swap, the exposure scale, the game's
+   `Ambient` driver offline and in a session, `--time-of-day`. Tests: `DayCycle.*`.
+2. **[amb-2] Clouds and stars.** `SkySettings` and `FrameUniforms` fields, `SkyColor` in the composite pass. Tests:
+   `LayoutContract.FrameUniformsMatchTheGlslBlock`, `DayCycle.StarsOnlyAtNight`.
+3. **[amb-3] Weather.** `fx::WeatherAt`, the rain and snow particles, the fog factor, `--weather`. Tests: `Weather.*`.
+4. **[amb-4] Wildlife.** `fx::StepAnimal`, `fx::WildlifeSpawner`, the rabbit and deer figures, butterflies, the blast
+   hook, `--wildlife`. Tests: `Wildlife.*`.
+
+## Measured
+
+2026-12-08, dev build, the owner's Windows PC ("Intel(R) Graphics", not the UHD 620), headless 768x432, after
+`World: window filled`, camera `--camera=-1,61,65,-0.241,0.35` (about 60 % sky), 120-frame medians (m):
+
+| What | Value |
+|---|---|
+| Composite pass, main before the change | 0.08 ms |
+| Composite, noon clear (clouds at cover 0.15, no stars) | 0.11 ms (+0.03) |
+| Composite, rain (cover 0.95) | 0.13 ms (+0.05) |
+| Composite, night cloudy (stars and clouds) | 0.14 ms (+0.06) |
+| Rain spawn (CPU, 500 drops x 4) | 0.001 ms a frame; pool peak 1634 of 8192 |
+| Particles pass in rain | 0.00 ms |
+| Wildlife update (CPU, 3 animals, 9 butterflies) | 0.012-0.014 ms a frame on average, 1.1 ms max (the first frames) |
+
+On the UHD 620 the sky additions are estimated at 0.15-0.30 ms on this sky-filled view (e: the lighting pass runs
+about 5x slower there than on this PC, 2026-12-07 row of ROADMAP "Performance"), over the 0.10 ms target, and less on
+a view with less sky:
+owner check 56 measures them there. The cheap path if they are too much: clear and cloudy skies at cover below 0.2 skip
+the clouds (one uniform compare).
+
+## Open questions (each with the recommended answer)
+
+1. **A per-session day length?** Recommended: not now. Add a `dayLength` byte to `RegionDesc` with the next protocol
+   bump that needs one, and read it from the session file then.
+2. **Night sounds and night creatures?** Recommended: the audio beds switch to night variants with [audio-4]
+   (crickets, owls); bats or moths later.
+3. **Cloud shadows on the ground?** Recommended: not on the UHD 620. On a GTX 1650 tier, one noise lookup in the
+   lighting pass's sun term (cost to measure).
+4. **Animals that agree between players (hunting)?** Recommended: only with a gameplay reason; then the server spawns
+   them as it spawns goblins, from the same brain.

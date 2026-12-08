@@ -70,6 +70,8 @@ layout(set = 0, binding = 0, std140) uniform FrameUniforms {
     ivec4 motionPairs[8];        // (light, sphere) pairs whose shadow can change: pair i in [i >> 2][i & 3] = light | sphere << 8
     ivec4 motionCounts;          // x spheres, y pairs, z the lighting history count kept where they touch, w 0
     vec4 lodParams;              // distance budgets (lighting.frag): x far period distance (m; 0 off), y D for AO / emissive / light shadows (m; 0 off), z fade start (fraction of D), w 0
+    vec4 skyLayer;               // ambient.md: x stars 0..1, y star turn (rad), z cloud cover 0..1 (0 = no clouds), w cloud darkness 0..1
+    vec4 skyClouds;              // xy the cloud layer's offset under the camera (m, wrapped to the noise period), zw cos and sin of the star turn
 } u_Frame;
 
 const int VX_MOTION_SPHERES = 16;

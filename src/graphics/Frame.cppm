@@ -63,8 +63,10 @@ export namespace vortex::graphics {
         /// traces every 4th frame (m; 0 = off), y D: AO, emissive and point-light shadow rays fade out from z * D and stop
         /// at D (m; 0 = off), z the fade start (fraction of D), w 0.
         glm::vec4 lodParams{0.0f};
+        glm::vec4 skyLayer{0.0f};        ///< ambient.md: x stars 0..1, y star turn (rad), z cloud cover 0..1, w cloud darkness
+        glm::vec4 skyClouds{0.0f};       ///< xy the cloud layer's offset (m, wrapped to the noise period), zw cos and sin of the star turn
     };
-    static_assert(sizeof(FrameUniforms) == 3 * 64 + 30 * 16 + 16 * 16 + 8 * 16 + 16 + 16);
+    static_assert(sizeof(FrameUniforms) == 3 * 64 + 30 * 16 + 16 * 16 + 8 * 16 + 16 + 16 + 2 * 16);
 
     /// @brief Feature bits of FrameUniforms::settings.x (VX_FEATURE_* in common.glsl).
     enum FeatureFlags : int {
@@ -118,6 +120,13 @@ export namespace vortex::graphics {
         glm::vec3 zenith{0.18f, 0.36f, 0.72f};
         glm::vec3 horizon{0.62f, 0.74f, 0.86f};
         glm::vec3 ground{0.20f, 0.19f, 0.18f};
+        // ambient.md "Rendering" ([amb-2]): the night sky and the cloud layer, drawn only in sky pixels; 0 = none.
+        float stars = 0.0f;                      ///< 0..1
+        float starTurn = 0.0f;                   ///< radians: the star field's turn about the pole
+        float cloudCover = 0.0f;                 ///< 0..1 (0 draws no clouds)
+        float cloudDarkness = 0.0f;              ///< 0 white .. 1 storm grey
+        glm::dvec2 cloudOffset{0.0};             ///< world metres of the cloud layer under the camera (x, z): position plus drift
+        float exposureScale = 1.0f;              ///< multiplies RenderSettings::exposure (ambient.md "Decision" 4)
     };
 
     struct FogSettings {
