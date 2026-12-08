@@ -9,6 +9,7 @@ module;
 export module vortex.scene:rig;
 
 import vortex.math;
+import vortex.voxel;
 
 // The rigid-part rig of characters (engine/docs/design/characters.md "The rig"): 12 bones, clips as key tables, an
 // animator that blends them by speed and state and adds the cape's spring and the lean. GPU-free: the game draws one
@@ -110,6 +111,23 @@ export namespace vortex::scene {
     /// @brief The cape's swing (degrees about x, negative is back) that the animator's spring follows for this smoothed
     /// speed, air blend and walk phase. [chr-5]
     float CapeTarget(float speed, float air, float walkPhase);
+
+    /// @brief A part made of a parent bone's part and its child's, the child at its rest rotation: a far figure's limb
+    /// ([chr-5] "Far figures"). `boxMin` is the new box's minimum corner in the parent's voxels (the box replaces the
+    /// parent's in a far rig).
+    struct MergedPart {
+        voxel::VoxelVolume volume;
+        glm::ivec3 boxMin{0};
+    };
+    /// @brief Merges `childVolume` (the part of bone `child`, in its box) into `parentVolume` (bone `parent`, the child's
+    /// parent): every voxel of the new box takes the parent's voxel where it has one, else the child's at its rest
+    /// rotation (sampled back, so a rotated child has no holes).
+    MergedPart MergeChildPart(const RigDesc& rig, int parent, const voxel::VoxelVolume& parentVolume, int child,
+                              const voxel::VoxelVolume& childVolume);
+    /// @brief Whether a figure `distance` metres from the viewer is drawn with its far parts, with 1 m of hysteresis
+    /// round `farDistance`: far beyond farDistance + 1, near within farDistance - 1, else as `wasFar`. A negative
+    /// `farDistance` is always near, 0 always far.
+    bool FarDetail(bool wasFar, float distance, float farDistance);
 
     /// @brief Advances `animator` by `dt` seconds and returns the blended pose.
     Pose Animate(Animator& animator, const AnimInput& input, float dt, const RigDesc& rig);

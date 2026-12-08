@@ -12,6 +12,7 @@ module;
 module vortex.scene;
 
 import vortex.math;
+import vortex.voxel;
 
 namespace vortex::scene {
 
@@ -403,5 +404,49 @@ namespace vortex::scene {
             out[b].scale = voxelSize;
         }
         return out;
+    }
+}
+
+namespace vortex::scene {
+
+    MergedPart MergeChildPart(const RigDesc& rig, int parent, const voxel::VoxelVolume& parentVolume, int child,
+                              const voxel::VoxelVolume& childVolume) {
+        const BoneDesc& p = rig.bones[static_cast<size_t>(parent)];
+        const BoneDesc& c = rig.bones[static_cast<size_t>(child)];
+        const glm::quat rest = RestRotation(rig, child);
+        const glm::quat back = glm::inverse(rest);
+        // The child's box corners in the parent's voxels: the new box holds them and the parent's box.
+        glm::vec3 lo = glm::vec3(p.boxMin), hi = glm::vec3(p.boxMax);
+        for (int i = 0; i < 8; ++i) {
+            const glm::vec3 corner((i & 1) ? c.boxMax.x : c.boxMin.x, (i & 2) ? c.boxMax.y : c.boxMin.y, (i & 4) ? c.boxMax.z : c.boxMin.z);
+            const glm::vec3 at = glm::vec3(c.pivot) + rest * corner;
+            lo = glm::min(lo, at);
+            hi = glm::max(hi, at);
+        }
+        MergedPart out;
+        out.boxMin = glm::ivec3(glm::floor(lo));
+        const glm::ivec3 boxMax = glm::ivec3(glm::ceil(hi));
+        out.volume = voxel::VoxelVolume(boxMax - out.boxMin);
+        const glm::ivec3 size = out.volume.Size();
+        for (int z = 0; z < size.z; ++z)
+            for (int y = 0; y < size.y; ++y)
+                for (int x = 0; x < size.x; ++x) {
+                    const glm::ivec3 at = glm::ivec3(x, y, z) + out.boxMin;   // in the parent's voxels
+                    uint8_t id = parentVolume.Get(at - p.boxMin);
+                    if (id == 0) {
+                        const glm::vec3 local = back * (glm::vec3(at) + 0.5f - glm::vec3(c.pivot));
+                        id = childVolume.Get(glm::ivec3(glm::floor(local)) - c.boxMin);
+                    }
+                    if (id != 0) out.volume.Set(x, y, z, id);
+                }
+        return out;
+    }
+
+    bool FarDetail(bool wasFar, float distance, float farDistance) {
+        if (farDistance < 0.0f) return false;
+        if (farDistance == 0.0f) return true;
+        if (distance > farDistance + 1.0f) return true;
+        if (distance < farDistance - 1.0f) return false;
+        return wasFar;
     }
 }

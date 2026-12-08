@@ -39,4 +39,11 @@ export namespace vortex::voxel {
 
     /// @brief The volume mirrored in x (a left part from a right one).
     VoxelVolume MirroredX(const VoxelVolume& volume);
+
+    /// @brief The volume at half the resolution (a far figure's part, [chr-5] "Far figures"): coarse voxel c covers the
+    /// fine voxels `first + 2c` to `first + 2c + 1` on each axis (`first` may be negative: outside reads as empty) and is
+    /// solid when at least 2 of its 8 are. Its id is the one with the most voxels in the cell for its count in the whole
+    /// volume (the first found on a tie): a rare id (an eye, a rune, a trim line) wins its cells, so details stay. `size`
+    /// is the coarse size.
+    VoxelVolume Halved(const VoxelVolume& volume, const glm::ivec3& first, const glm::ivec3& size);
 }
