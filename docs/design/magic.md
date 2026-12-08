@@ -208,7 +208,7 @@ is 0.4 spells/s per player; with the blast's 0.83/s, 10 players make about 12 ca
 | Flash Freeze (Burst x Frost)             | Line    | The ice strip along the polyline (floe on water): a drawn ice bridge                                                                                                                                                                                                                                                                                                                                                    |
 | Punch (Burst x Pressure)                 | Line    | As a tap; the shove points along the stroke's last segment                                                                                                                                                                                                                                                                                                                                                              |
 | Rising Spire (Plume x Metal)             | Rise    | From the start point S to the end point E: **stairs** when E is 1 m or more above S (knit steps 1 m wide, 0.375 m rise, 0.5 m run, along the horizontal S-E line); a **bridge** when E is within 1 m of S's height and 3 m or more away (a knit deck 1.5 m wide and 0.25 m thick, level at the lower end's height, each end on the ground or on a wall within 0.5 m); else the pillar at S. At most 10 m along the path |
-| Permafrost Climb (Plume x Frost)         | Rise    | Ice ledges from S up to E on the face, every 0.75 m (the stairs rule in ice)                                                                                                                                                                                                                                                                                                                                            |
+| Permafrost Climb (Plume x Frost)         | Rise    | Ice ledges from 0.75 m over S up to E's height on the face, every 0.75 m, alternating sides (a tap: from the wall's foot up 4 m)                                                                                                                                                                                                                                                                                       |
 | Wildfire (Plume x Thermal)               | Rise    | Pitch up the face from S to E                                                                                                                                                                                                                                                                                                                                                                                           |
 | Updraft (Plume x Pressure)               | Rise    | The Lift column at S; its height reaches E's height (3-8 m)                                                                                                                                                                                                                                                                                                                                                             |
 | Molten Pour, Pitchfall, Rune Trap (Flow) | Fall    | Lobbed at E, the release point                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -451,6 +451,39 @@ Tests: `Magic.SpellNineIsTheFireballUnderAFullCharge`, `Magic.FireballBlastsAndB
 `Regulation.BarSpellsHitHarderThanTheBlast` (the Fireball under the blast's 42, at most 5 mana),
 `Regulation.DestructiveCastsRemoveTheDocumentedStone` (the beam at a full charge, the Fireball's crater); G23's
 `meltdown-beam` row casts at a full charge.
+
+### Punch and Permafrost Climb, reworked (decided 2026-12-08)
+
+The owner: "also rework Punch and Permafrost Climb they dont work". Causes found (headless):
+
+- **Permafrost Climb** laid the Plume's ice skin, one voxel flat on the face, in every form: a tap and the Rise stroke
+  ran the same plume, so no form made ledges (the bar's "draw up a face: ledges" was false), and a skin of slick ice is
+  nothing to stand on.
+- **Punch** worked in the scripts (G23 "planks broken, shoved 1") but its fist reached only 2.5 m from the eye: at a
+  wall farther off it carved air, and its shove capsule ended at 3 m. Offline the shove meets only loose bodies
+  (goblins are no spell targets; they take the generic 25 within 2.5 m). The 0.4 s wind-up (`T_z`) stays: the zone lead
+  is what lets the clients predict the shove.
+
+Decided (our recommended answers; same ops, contracts, mana and registry):
+
+- **Permafrost Climb: ledges up the faced wall.** A hit face with a horizontal normal: a column of ice ledges from the
+  floor at the wall's foot under the aim (at most `riseMax` down) up to `riseMax` = 4 m (a tap: 5 ledges; a full charge
+  x 1.3: 5.2 m, 6 ledges), one every 0.75 m (`ledgeSpacing`), 0.75 m wide, 0.625 m out of the face (ice is slick: room
+  to land), 0.25 m thick, alternating left and right of the line so the one above never hangs over the head. A ledge
+  column stands only where the wall is behind it. The Rise stroke is the precise form: the ledges start 0.75 m above
+  its start S (the aim moves to S, as Wildfire's) and climb to its end E's height (at most `riseMax`), following the
+  stroke sideways. A ledge stops at the first solid cell out of the face. A floor or ceiling hit, or a face with no wall
+  behind any ledge, keeps the old sheet (`CastPlanner::PlanPermafrostSheet`); bodies in every ledge cell refuse it
+  (`Missed`). Open: the edge of the loaded world counts as a wall behind a ledge (`VoxelCache` reads it as `kWallId`). Ops as before: one `MapCells(Freeze)` with its Unknit expiry, the Rime box 2
+  voxels into the face behind the ledges, Root and Chill over the box. `stats.steps` counts the ledges.
+- **Punch: reach.** The fist reaches 4 m (`fistRangeQ`, was 2.5), the Shove capsule runs to 4 m (`zone.farQ`, was 3),
+  the shove is 16 m/s along the aim (`zone.strength[0]`, was 12) and bodies take up to 16 m/s (`maxBodyKickCmS`). A
+  fist in the air still lands 2.5 m out (`dispelRadiusQ`), so the dispel keeps covering the zones at the caster's feet.
+- No wire, protocol or player-rule change; `SpellTableHash` and the cast golden hash change.
+
+Tests: `Magic.PermafrostClimbLaysLedgesUpTheFacedWall`, `Magic.PermafrostClimbIcesAWallFaceAndRimesIt`,
+`Propagate.PlumeLeavesNoFrontCellHanging` (the floor's sheet), `Magic.PunchReachesAPlankWallFourMetresOut`,
+`Magic.PunchTruncatesLiveEnemyZones`.
 
 ### Rising Spire, revised (decided 2026-12-02)
 
@@ -1313,10 +1346,10 @@ other effect on a player does ("Why zones, and why the lead").
 - Bytes `ZoneStart` 42 + `CastFx` 32 = **about 75 B**; work about 0.02 ms.
 - Counter: a Barricade Wave or any wall ends it; a Rune Trap on the line; Root or Pin before it.
 
-**12. Punch (Burst x Pressure): a blow of force 2.5 m in front of you: knockback, breaks light matter, dispels.**
-- The fist point is the first solid voxel or capsule within 2.5 m of the eye along the aim at `T_run`, else the point
-  2.5 m out. The blow lands at `T_z`: the 0.4 s of the lead is its wind-up, drawn as a glow on the hand.
-- Zone: **Shove** along the aim, a capsule from 0.5 m to 3 m out of the eye, r 1 m, `T_z`, enemies: 12 m/s along the aim
+**12. Punch (Burst x Pressure): a blow of force 4 m in front of you: knockback, breaks light matter, dispels.**
+- The fist point is the first solid voxel or capsule within 4 m of the eye along the aim at `T_run` (2.5 m before
+  "Punch and Permafrost Climb, reworked"), else the point 2.5 m out. The blow lands at `T_z`: the 0.4 s of the lead is its wind-up, drawn as a glow on the hand.
+- Zone: **Shove** along the aim, a capsule from 0.5 m to 4 m out of the eye, r 1 m, `T_z`, enemies: 16 m/s along the aim
   + 3 m/s up, falling to 0 at the rim; 25 damage at `T_z`. Bodies in it: impulses (at most 8).
 - At `T_z`: `CarveSphereQ` at the fist point, r 0.75 m, power 2.5: planks, wattle_daub, thatch, glass, ice and rimed
   matter break; stone, iron and knit do not (they take the blast's absorb and ablate rules as any blast). A door in it
@@ -1329,7 +1362,7 @@ other effect on a player does ("Why zones, and why the lead").
 - At `T_z` (from [mag-3]): the Shatter flood in a sphere r 1 m round the fist point.
 - Bytes `ZoneStart` 42 + Release 42 + 0-3 cancels x 7 + carve results 0.1-0.6 KB + `CastFx` 32: **0.2-0.8 KB**;
   work 0.1-1 ms.
-- Counter: be more than 2.5 m away; side-step the wind-up; stand with a wall behind you (the shove stops there).
+- Counter: be more than 4 m away; side-step the wind-up; stand with a wall behind you (the shove stops there).
 
 ### Frost (Turning): control, bridges, combo setup
 
@@ -1355,6 +1388,8 @@ other effect on a player does ("Why zones, and why the lead").
 - Counter: look for the mark; Punch it; blast it or burn it; walk round it; wait 60 s.
 
 **14. Permafrost Climb (Plume x Frost): encases ladders, archers and murder holes.**
+- At a wall (a horizontal face): a column of ice ledges, "Punch and Permafrost Climb, reworked"; the Plume below is the
+  floor or ceiling form.
 - Plume `rf` 3, `riseMax` 48. Ice over the `Rise` cells within 2 voxels of support and the `Front` cells that are
   skin or join the ice (a floor hit in the open makes a ring of ice at the base, never voxels hanging 6 m up), so
   openings up to 0.25 m deep (slits, murder holes) are plugged; ice ledges every metre (as Rising Spire's) with a

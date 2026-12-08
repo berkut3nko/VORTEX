@@ -52,9 +52,9 @@ TEST(SpellTable, SizesHoldWithinOneVoxelAcrossVoxelSizes) {
         ExpectWithinAVoxel(Metres(updraft.zone.radiusQ, vs), 1.25, vs, "Updraft's radius");
         ExpectWithinAVoxel(Metres(dash.dashRangeQ, vs), 8.0, vs, "the dash's range");
         ExpectWithinAVoxel(Metres(dash.zone.radiusQ, vs), 1.0, vs, "the dash's shove radius");
-        ExpectWithinAVoxel(Metres(punch.fistRangeQ, vs), 2.5, vs, "the fist's range");
+        ExpectWithinAVoxel(Metres(punch.fistRangeQ, vs), 4.0, vs, "the fist's range");
         ExpectWithinAVoxel(Metres(punch.blowRadiusQ, vs), 1.0, vs, "the blow's radius");
-        ExpectWithinAVoxel(Metres(punch.zone.farQ, vs), 3.0, vs, "the shove's end");
+        ExpectWithinAVoxel(Metres(punch.zone.farQ, vs), 4.0, vs, "the shove's end");
         ExpectWithinAVoxel(Metres(punch.dispelRadiusQ, vs), 2.5, vs, "the dispel radius");
         ExpectWithinAVoxel(Metres(t.ablateRadiusQ, vs), 0.25, vs, "the ablated patch");
         const sim::SpellDef& spike = t.spells[sim::kShatterSpike];
@@ -64,7 +64,8 @@ TEST(SpellTable, SizesHoldWithinOneVoxelAcrossVoxelSizes) {
         ExpectWithinAVoxel(Metres(spike.rimeRadiusQ, vs), 0.75, vs, "the spike's Rime capsule");
         ExpectWithinAVoxel(freeze.burstDiscRadius * static_cast<double>(vs), 3.75, vs, "Flash Freeze's disc");
         ExpectWithinAVoxel(Metres(freeze.floeRadiusQ, vs), 3.75, vs, "the floe slab");
-        ExpectWithinAVoxel(climb.riseMax * static_cast<double>(vs), 6.0, vs, "Permafrost Climb's rise");
+        ExpectWithinAVoxel(climb.riseMax * static_cast<double>(vs), 4.0, vs, "Permafrost Climb's ledges");
+        ExpectWithinAVoxel(climb.ledgeSpacing * static_cast<double>(vs), 0.75, vs, "Permafrost Climb's ledge spacing");
         ExpectWithinAVoxel(Metres(punch.shatterRadiusQ, vs), 1.25, vs, "Punch's Shatter flood");
         EXPECT_EQ(spike.pierceRadiusQ, 24) << "a bore's radius is counted in voxels";
         const sim::SpellDef& pour = t.spells[sim::kMoltenPour];
@@ -159,22 +160,22 @@ TEST(SpellTable, SizesHoldWithinOneVoxelAcrossVoxelSizes) {
     EXPECT_EQ(dash.maxBodyKickCmS, 1200);
 
     const sim::SpellDef& punch = t.spells[sim::kPunch];
-    EXPECT_EQ(punch.fistRangeQ, 320);
+    EXPECT_EQ(punch.fistRangeQ, 512);   // 4 m since the rework of 2026-12-08 (2.5 m before)
     EXPECT_EQ(punch.blowRadiusQ, 128);
     EXPECT_EQ(punch.blowPower, 40);
     EXPECT_EQ(punch.zone.kind, sim::ZoneKind::Shove);
     EXPECT_EQ(punch.zone.place, sim::ZonePlace::PunchShove);
     EXPECT_EQ(punch.zone.target, sim::ZoneTarget::Enemies);
     EXPECT_EQ(punch.zone.durationTicks, 1);
-    EXPECT_EQ(punch.zone.strength[0], 1200);
+    EXPECT_EQ(punch.zone.strength[0], 1600);
     EXPECT_EQ(punch.zone.strength[1], 300);
     EXPECT_EQ(punch.zone.radiusQ, 160);     // the shove: 1.25 m since the area raise of 2026-12-04
     EXPECT_EQ(punch.zone.nearQ, 64);
-    EXPECT_EQ(punch.zone.farQ, 384);
+    EXPECT_EQ(punch.zone.farQ, 512);
     EXPECT_EQ(punch.zoneDamage, 45);
     EXPECT_EQ(punch.dispelRadiusQ, 320);
     EXPECT_EQ(punch.maxBodies, 8);
-    EXPECT_EQ(punch.maxBodyKickCmS, 1200);
+    EXPECT_EQ(punch.maxBodyKickCmS, 1600);
 }
 
 TEST(SpellTable, HashCoversEveryField) {

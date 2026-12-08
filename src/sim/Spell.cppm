@@ -112,7 +112,8 @@ export namespace vortex::sim {
         uint8_t setDelayTicks = 0;         ///< Molten Pour: the slag sets into knit this long after it lands
         uint16_t splashRadiusQ = 0;        ///< Molten Pour: enemies within this of the landing take splashDamage
         uint16_t splashDamage = 0;
-        // Rising Spire (magic.md spell 2): ledges every `ledgeSpacing` voxels of height on the side facing the caster
+        // Rising Spire (magic.md spell 2; ledgeSpacing 0 now) and Permafrost Climb (spell 7, ledges up a faced wall): ledges
+        // every `ledgeSpacing` voxels of height on the side facing the caster
         uint8_t ledgeSpacing = 0;
         uint8_t ledgeWidth = 0;            ///< voxels across
         uint8_t ledgeOut = 0;              ///< voxels out of the column

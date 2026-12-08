@@ -84,6 +84,9 @@ namespace vortex::sim::castplan {
                 atPlayer = true;
             }
         }
+        // A fist in the air lands at most dispelRadius out (2.5 m), so the dispel still reaches the zones at the caster's
+        // feet; a wall or an enemy is met up to the full reach (4 m).
+        if (!terrain.hit && !atPlayer) nearest = std::min(nearest, def.dispelRadiusQ / 16.0 * vs);
         const glm::dvec3 fist = terrain.hit && !atPlayer ? terrain.position : cast.eye + d * nearest;
         if (terrain.hit && !atPlayer) {
             blowHasVoxel = true;

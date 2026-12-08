@@ -494,22 +494,24 @@ namespace vortex::sim {
         {   // Punch: a blow at the fist point and a Shove capsule along the aim; dispels lasting zones.
             SpellDef& s = t.spells[kPunch];
             s.built = true;
-            s.fistRangeQ = Q(2.5);
+            // The owner's rework of 2026-12-08 ("Punch doesn't work"): the fist reached 2.5 m, so at a wall farther off
+            // it broke nothing; it reaches 4 m, the shove 4 m, and shoves harder (16 m/s, bodies too; 12 before).
+            s.fistRangeQ = Q(4.0);
             s.blowRadiusQ = Q(1.0);
             s.blowPower = 40;
             s.zone.kind = ZoneKind::Shove;
             s.zone.place = ZonePlace::PunchShove;
             s.zone.target = ZoneTarget::Enemies;
             s.zone.durationTicks = 1;
-            s.zone.strength[0] = 1200;
+            s.zone.strength[0] = 1600;
             s.zone.strength[1] = 300;
             s.zone.radiusQ = Q(1.25);   // the shove; 1.0 before the area raise of 2026-12-04 (the blow stays)
             s.zone.nearQ = Q(0.5);
-            s.zone.farQ = Q(3.0);
+            s.zone.farQ = Q(4.0);
             s.zoneDamage = 45;
             s.dispelRadiusQ = Q(2.5);
             s.maxBodies = 8;
-            s.maxBodyKickCmS = 1200;
+            s.maxBodyKickCmS = 1600;
             // An ally Release of the same capsule, and the Shatter flood round the fist, at T_z.
             s.release = s.zone;
             s.release.kind = ZoneKind::Release;
@@ -579,11 +581,17 @@ namespace vortex::sim {
             s.drawMaxQ = Q(12.0);
             s.drawZoneRadiusQ = Q(1.5);
         }
-        {   // Permafrost Climb: the full Plume; ice on its Rise cells near support and on joined Front cells.
+        {   // Permafrost Climb: ice ledges up a faced wall; on a floor or ceiling the full Plume (ice on its Rise cells near support).
             SpellDef& s = t.spells[kPermafrostClimb];
             s.built = true;
             s.plumeSeedRadius = U8(V(0.375));
-            s.riseMax = U16(V(6.0));
+            // The climb (the owner's rework of 2026-12-08): ice ledges every 0.75 m up the faced wall, 4 m high on a tap
+            // (5.2 m at a full charge: 6 ledges), 0.75 m wide, 0.625 m out (ice is slick: room to land), 0.25 m thick.
+            s.riseMax = U16(V(4.0));
+            s.ledgeSpacing = U8(V(0.75));
+            s.ledgeWidth = U8(V(0.75));
+            s.ledgeOut = U8(V(0.625));
+            s.ledgeThick = U8(std::max(1, V(0.25)));
             s.plumeRunPops = 400;
             s.plumeLateral = U16(V(2.0));
             s.plumeVisitCap = 4000;

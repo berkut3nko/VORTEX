@@ -28,6 +28,10 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   still use the server's blast on the Cast button; a cast call for the Fireball; ropes and items on LMB (designed only).
   [design/magic.md](design/magic.md) "The Fireball and LMB, the hands", [design/mechanisms.md](design/mechanisms.md)
   "LMB, the hands".
+- **Punch and Permafrost Climb, reworked (2026-12-08, the owner: "they dont work"):** built, not reviewed by the owner;
+  owner check 47. Permafrost Climb at a wall lays a column of ice ledges (4 m on a tap, 5.2 m at a full charge, one
+  every 0.75 m, alternating sides; a Rise stroke sets the start and the height); a floor keeps the sheet. Punch reaches
+  4 m (was 2.5) and shoves 16 m/s to 4 m. [design/magic.md](design/magic.md) "Punch and Permafrost Climb, reworked".
 - **Playtest sound and light (2026-12-05):** built, not reviewed. Open: the owner's ear check of the cast calls and a
   windowed look at the ghosting. [design/audio.md](design/audio.md) "Cast calls", [design/perf.md](design/perf.md)
   "Lighting history".
@@ -216,7 +220,7 @@ never been measured.
 
 ## State
 
-Tests: **1485** in ctest: 1477 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1487** in ctest: 1479 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

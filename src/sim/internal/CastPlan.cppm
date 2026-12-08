@@ -370,7 +370,8 @@ namespace vortex::sim::castplan {
         SpellRefusal PlanRisingSpire();      // CastPlume.cpp
         SpellRefusal PlanUpdraft();          // CastPlume.cpp
         SpellRefusal PlanWildfire();         // CastPlume.cpp
-        SpellRefusal PlanPermafrostClimb();  // CastPlume.cpp
+        SpellRefusal PlanPermafrostClimb();  // CastPlume.cpp: ledges up the faced wall
+        SpellRefusal PlanPermafrostSheet(const FaceHit& hit);   // CastPlume.cpp: the sheet (a floor or ceiling hit)
         SpellRefusal PlanRebarLance();       // CastBore.cpp
         SpellRefusal PlanShatterSpike();     // CastBore.cpp
         SpellRefusal PlanMeltdownBeam();     // CastBore.cpp: a full charge

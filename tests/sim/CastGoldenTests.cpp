@@ -384,9 +384,9 @@ namespace {
 
     // The golden hashes: the op streams as CastSpell emitted them before cleanup.md P2 and R5 (2026-12-07), re-pinned on
     // 2026-12-08 when a tap of spell 9 became the Fireball and the script gained a full-charge Meltdown Beam (0x0d08f4767b23df51
-    // before).
-    constexpr uint64_t kOfflineGolden = 0xcb5531596b60c148;
-    constexpr uint64_t kServerGolden = 0xcb5531596b60c148;
+    // before), and again when Permafrost Climb laid ledges and Punch reached 4 m (0xcb5531596b60c148 before).
+    constexpr uint64_t kOfflineGolden = 0xd40ed8c09fd9eda2;
+    constexpr uint64_t kServerGolden = 0xd40ed8c09fd9eda2;
 }
 
 TEST(CastGolden, EveryOpOfEverySpellIsAsBefore) {
