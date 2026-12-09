@@ -692,3 +692,109 @@ TEST(MapProjection, MarkersOutsideTheMinimapClampToItsRim) {
     const MapProjection rect{{0.0f, 0.0f, 200.0f, 100.0f}, MapView{}};
     EXPECT_EQ(rect.ClampToRim({-50.0f, 300.0f}, 2.0f), glm::vec2(2.0f, 98.0f));
 }
+
+// [ui-1] game-ui.md "Spell selection, the hotbar and the clean HUD": the wheel's sector math.
+TEST(RadialPicker, SectorsGoClockwiseFromTheTopWithADeadZone) {
+    // y is down: (0, -1) is the top.
+    EXPECT_EQ(RadialPicker::SectorOf({0.0f, -50.0f}, 8, 10.0f), 0);
+    EXPECT_EQ(RadialPicker::SectorOf({50.0f, -50.0f}, 8, 10.0f), 1);
+    EXPECT_EQ(RadialPicker::SectorOf({50.0f, 0.0f}, 8, 10.0f), 2);
+    EXPECT_EQ(RadialPicker::SectorOf({0.0f, 50.0f}, 8, 10.0f), 4);
+    EXPECT_EQ(RadialPicker::SectorOf({-50.0f, 0.0f}, 8, 10.0f), 6);
+    EXPECT_EQ(RadialPicker::SectorOf({-50.0f, -50.0f}, 8, 10.0f), 7);
+    // Just left of the top is still sector 0 (it is centred on the top), the edge at 22.5 degrees splits 0 and 1.
+    EXPECT_EQ(RadialPicker::SectorOf({-1.0f, -50.0f}, 8, 10.0f), 0);
+    EXPECT_EQ(RadialPicker::SectorOf({50.0f * std::tan(0.38f), -50.0f}, 8, 10.0f), 0);
+    EXPECT_EQ(RadialPicker::SectorOf({50.0f * std::tan(0.41f), -50.0f}, 8, 10.0f), 1);
+    // The dead zone and bad input light nothing.
+    EXPECT_EQ(RadialPicker::SectorOf({5.0f, 5.0f}, 8, 10.0f), -1);
+    EXPECT_EQ(RadialPicker::SectorOf({0.0f, 0.0f}, 8, 0.0f), -1);
+    EXPECT_EQ(RadialPicker::SectorOf({NAN, 1.0f}, 8, 0.0f), -1);
+    EXPECT_EQ(RadialPicker::SectorOf({1.0f, 1.0f}, 0, 0.0f), -1);
+    // Each sector's centre lies in that sector.
+    for (int n : {4, 5, 8, 12})
+        for (int k = 0; k < n; ++k) EXPECT_EQ(RadialPicker::SectorOf(RadialPicker::SectorCentre(k, n, 100.0f), n, 10.0f), k) << n << " " << k;
+}
+
+TEST(RadialPicker, ThePointerIsClampedTheEdgeHasHysteresisAndTheMiddleCancels) {
+    RadialPicker p;
+    EXPECT_EQ(p.Lit(), -1);
+    p.Open(8, 100.0f, 20.0f);
+    EXPECT_TRUE(p.IsOpen());
+    EXPECT_EQ(p.Lit(), -1);
+    p.Move({0.0f, -10.0f});
+    EXPECT_EQ(p.Lit(), -1) << "still in the dead zone";
+    // A large flick is clamped to the radius: no distance can overshoot the wedge.
+    p.Move({0.0f, -5000.0f});
+    EXPECT_EQ(p.Lit(), 0);
+    EXPECT_NEAR(glm::length(p.Pointer()), 100.0f, 1e-3f);
+    // Over the edge to sector 1 by 2 degrees: kept (hysteresis 4 degrees); by 6 degrees: sector 1.
+    const auto at = [](float degrees) { return 100.0f * glm::vec2(std::sin(glm::radians(degrees)), -std::cos(glm::radians(degrees))); };
+    p.Move(at(24.5f) - p.Pointer());
+    EXPECT_EQ(p.Lit(), 0);
+    p.Move(at(28.5f) - p.Pointer());
+    EXPECT_EQ(p.Lit(), 1);
+    // And back: 2 degrees under the edge keeps 1, 6 degrees gives 0.
+    p.Move(at(20.5f) - p.Pointer());
+    EXPECT_EQ(p.Lit(), 1);
+    p.Move(at(16.5f) - p.Pointer());
+    EXPECT_EQ(p.Lit(), 0);
+    // A jump across the wheel switches at once.
+    p.Move(at(180.0f) - p.Pointer());
+    EXPECT_EQ(p.Lit(), 4);
+    // Back into the middle cancels; closing lights nothing; a new open starts in the middle.
+    p.Move(-p.Pointer());
+    EXPECT_EQ(p.Lit(), -1);
+    p.Move({60.0f, 0.0f});
+    EXPECT_EQ(p.Lit(), 2);
+    p.Close();
+    EXPECT_EQ(p.Lit(), -1);
+    p.Move({0.0f, -60.0f});   // closed: ignored
+    p.Open(8, 100.0f, 20.0f);
+    EXPECT_EQ(p.Pointer(), glm::vec2(0.0f));
+    p.Move({NAN, 3.0f});
+    EXPECT_EQ(p.Pointer(), glm::vec2(0.0f));
+}
+
+TEST(HudMenu, ReservedHeaderAndBodyWidenThePanel) {
+    Menu menu;
+    menu.SetTitle("SETTINGS");
+    menu.AddItem("Back", 1);
+    menu.Layout({1280.0f, 720.0f}, 2);
+    const HudRect plain = menu.PanelRect();
+    EXPECT_EQ(menu.HeaderRect(), HudRect{});
+    menu.SetReserve({300.0f, 15.0f}, {320.0f, 40.0f});
+    menu.Layout({1280.0f, 720.0f}, 2);
+    const HudRect panel = menu.PanelRect();
+    EXPECT_GE(panel.w, 640.0f);
+    EXPECT_GT(panel.h, plain.h + 2.0f * (15.0f + 40.0f));
+    const HudRect header = menu.HeaderRect(), body = menu.BodyRect(), item = menu.ItemRect(0);
+    EXPECT_EQ(header.h, 30.0f);
+    EXPECT_EQ(body.h, 80.0f);
+    // Title, header, items, body: top to bottom inside the panel, no overlap.
+    EXPECT_LE(header.y + header.h, item.y);
+    EXPECT_LE(item.y + item.h, body.y);
+    EXPECT_LE(body.y + body.h, panel.y + panel.h);
+    EXPECT_GE(header.x, panel.x);
+}
+
+TEST(HudMenu, InputReadsTheArrowsAndTheTabKeys) {
+    Input in;
+    in.NewFrame();
+    in.OnKey(static_cast<int>(Key::Left), true);
+    in.OnKey(static_cast<int>(Key::E), true);
+    MenuInput m = MenuInput::From(in, {0.0f, 0.0f}, false);
+    EXPECT_TRUE(m.left);
+    EXPECT_FALSE(m.right);
+    EXPECT_TRUE(m.nextTab);
+    EXPECT_FALSE(m.prevTab);
+    in.NewFrame();
+    in.OnKey(static_cast<int>(Key::Left), false);
+    in.OnKey(static_cast<int>(Key::E), false);
+    in.OnKey(static_cast<int>(Key::D), true);
+    in.OnKey(static_cast<int>(Key::Q), true);
+    m = MenuInput::From(in, {0.0f, 0.0f}, false);
+    EXPECT_FALSE(m.left);
+    EXPECT_TRUE(m.right);
+    EXPECT_TRUE(m.prevTab);
+}

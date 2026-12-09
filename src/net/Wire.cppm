@@ -254,7 +254,7 @@ export namespace vortex::net {
     };
 
     /// @brief `ZoneStart` ([mag-2], 34 / 46 / 44 / 36 B for a sphere / capsule / box / cylinder): zoneId u16, kind u8,
-    /// teamMask u8, spared u8 x 4, startTick u32, duration u16, strength i16 x 2, then the shape as a MapShape writes it.
+    /// teamMask u8, spared u8 x 4 (protocol 31), startTick u32, duration u16, strength i16 x 2, then the shape as a MapShape writes it.
     struct ZoneStartEvent {
         sim::Zone zone;
         friend bool operator==(const ZoneStartEvent&, const ZoneStartEvent&) = default;

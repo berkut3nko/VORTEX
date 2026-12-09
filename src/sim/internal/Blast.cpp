@@ -803,6 +803,9 @@ namespace vortex::sim {
         if (simulation.Config().replication.enabled) {
             for (const AppliedOp& applied : result.ops) {
                 if (applied.op.kind != WorldOpKind::Detach || applied.op.netId == 0) continue;
+                // Refused whole (World::SetWholeEdits: a sim zone's chunk not loaded): nothing was cut and the op is not sent, so
+                // no client knows the id; it stays unused.
+                if (applied.result.report.refusedWhole) continue;
                 voxel::VoxelVolume piece = BuildDetachedPiece(applied.op, applied.edits);
                 scene::Entity entity = scene::kNoEntity;
                 if (!piece.IsEmpty()) {

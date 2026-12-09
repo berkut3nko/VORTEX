@@ -949,3 +949,40 @@ TEST(Fight, APunchInTheOpenWorldHitsAnotherPlayerAndNeverItsCaster) {
         }
     }
 }
+
+// The live world server ended its session (2026-12-08): a spell carved through the window's floor, a row no machine holds.
+// Found by casting every spell at a flat ground 1 and 2 m over the floor of a full-height window: a charged Meltdown Beam
+// bored down and Shatter Spike, Punch and Wildfire carved there. The server's worlds take whole edits
+// (World::SetWholeEdits): the rows under the floor are no chunk anywhere, the op is complete, and the session goes on.
+TEST(Magic, ACarveThroughTheWindowFloorKeepsTheSession) {
+    struct Case {
+        int ground;
+        sim::SpellId spell;
+        uint32_t hold;
+    };
+    for (const Case c : {Case{16, sim::kMeltdownBeam, 120}, Case{8, sim::kShatterSpike, 0}}) {
+        net::ServerSettings s = Settings();
+        s.session.region.flatGroundVoxels = c.ground;
+        SpellYard y(s);
+        ASSERT_TRUE(y.started);
+        SpellPlan plan;
+        SpellYard::Bot& caster = y.AddBot(plan.Controls());
+        ASSERT_TRUE(y.Join());
+        y.Passes(30);
+        const glm::vec3 feet = y.Feet(caster.client->Slot());
+        const voxel::World& w = y.server.Simulation().World();
+        const glm::ivec3 floorVoxel = w.WorldToVoxel(glm::dvec3(feet.x, 0.5 * w.VoxelSize(), feet.z));   // the window's lowest row
+        ASSERT_NE(w.GetVoxel(floorVoxel), 0) << "solid ground down to the floor before the cast";
+        const uint32_t castTick = caster.client->PredictTick() + c.hold + 10;
+        plan.casts[castTick] = {c.spell, glm::vec3(0.1f, -10.0f, 0.2f)};
+        if (c.hold != 0) plan.holds[castTick] = c.hold;
+        y.Passes(static_cast<int>(c.hold) + 240);
+        EXPECT_FALSE(y.server.Failed()) << "spell " << int(c.spell);
+        EXPECT_EQ(y.server.Stats().incompleteOps, 0u);
+        EXPECT_EQ(y.server.Stats().opsRefusedNotLoaded, 0u);
+        EXPECT_EQ(y.server.Stats().spellCasts, 1u);
+        EXPECT_GT(y.server.Stats().spellOps, 0u);
+        EXPECT_TRUE(y.HashesEqual()) << "spell " << int(c.spell);
+        EXPECT_EQ(w.GetVoxel(floorVoxel), 0) << "spell " << int(c.spell) << ": the carve reached the window's floor row (the case the test is for)";
+    }
+}

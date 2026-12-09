@@ -203,7 +203,7 @@ export namespace vortex {
         SoundEffects& Sounds();
 
         /// @brief Applies a change of the player's settings: only the fields that differ from `previous` (render
-        /// scale, present preference from vsync, camera field of view, sound volumes), so a command-line flag (`--scale`,
+        /// scale 0.25..2, present preference from vsync, fog preset and sky detail, camera field of view, sound volumes), so a command-line flag (`--scale`,
         /// `--no-vsync`, `--present`) stays in effect until the player changes that same setting. Sensitivity is the
         /// game's (it scales its own mouse look).
         void ApplySettings(const GameSettings& settings, const GameSettings& previous);

@@ -383,7 +383,8 @@ namespace vortex::net {
             Zone* z = g.zone != 0 ? ZoneById(g.zone) : nullptr;
             if (z == nullptr) {
                 uint64_t estimate = 0, used = 0;
-                if (!ZoneBudgetAllows(g.size, estimate, used)) {
+                // Players come first: a castle event zone that nobody uses gives its slots (YieldEventZone).
+                if (!ZoneBudgetAllows(g.size, estimate, used) && !(YieldEventZone() && ZoneBudgetAllows(g.size, estimate, used))) {
                     if (zoneSet.refusedGroups.insert(g.keys).second) {
                         ++zoneSet.zoneStats.refused;
                         Log::Warn("World: zone budget: no new {}-chunk zone for {} member(s) at chunk ({}, {}): {} slots in use and about {} more "
@@ -564,6 +565,7 @@ namespace vortex::net {
         }
         p.zoneId = to.id;
         p.targetZone = 0;
+        SendRoster();   // its shared area changed (open-world.md "Shared areas")
         p.priority.clear();
         pl.groundEntity = scene::kNoEntity;
         {

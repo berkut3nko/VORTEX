@@ -1995,6 +1995,13 @@ TEST(WorldZones, AFarPlayerGetsItsOwnZoneAndEditsPassBetweenZones) {
     ASSERT_TRUE(s.Drain(1200));
     agree(a);
     agree(b);
+    // Protocol 30 (open-world.md "Shared areas"): both clients see the two areas in the Roster.
+    const uint8_t slotA = a.client->Slot();
+    for (const Session::Bot* bot : {&a, &b}) {
+        EXPECT_NE(bot->client->AreaOf(slotA), 0);
+        EXPECT_NE(bot->client->AreaOf(slotB), 0);
+        EXPECT_NE(bot->client->AreaOf(slotA), bot->client->AreaOf(slotB)) << "apart: two areas";
+    }
     // An edit at the spawn, in the spawn's zone: copied whole into b's zone, which holds the chunk too.
     const voxel::WorldMaterials ids = DefaultIds();
     const glm::ivec3 v(4, kGround, 4);
@@ -2019,6 +2026,7 @@ TEST(WorldZones, AFarPlayerGetsItsOwnZoneAndEditsPassBetweenZones) {
     ASSERT_TRUE(s.Drain(1200));
     agree(a);
     agree(b);
+    for (const Session::Bot* bot : {&a, &b}) EXPECT_EQ(bot->client->AreaOf(slotA), bot->client->AreaOf(slotB)) << "together: one area";
     // Out again: a new zone loads the far edit from the store.
     s.server.TeleportPlayer(slotB, glm::vec3(400.0f, 13.0f, 0.0f));
     ASSERT_TRUE(waitFor([&] { return s.server.ZoneCount() == 2 && s.server.ZoneOfSlot(slotB) != s.server.ZoneOfSlot(a.client->Slot()); }, 2400));
@@ -2037,6 +2045,63 @@ TEST(WorldZones, AFarPlayerGetsItsOwnZoneAndEditsPassBetweenZones) {
     EXPECT_GT(b.client->Stats().eventsSkipped, 0u);
     EXPECT_FALSE(s.server.Failed());
     EXPECT_NE(s.server.WorldLine().find("World: zones 2"), std::string::npos);
+}
+
+// [chr-3] Goblins in a zoned world (characters.md "Goblins", "Goblins in sim zones"): the goblins are the server's, one
+// set, so a player beside them sees them and they see it, whatever sim zone it plays in. The owner's playtest of
+// 2026-12-08: the starter cave lies on the village zone's edge, and a party member in a zone of its own saw no goblins.
+TEST(WorldZones, EveryPlayerNearTheGoblinsSeesThemWhateverItsZone) {
+    sim::RegionDesc region = DrillRegion();
+    region.playMinChunk = {-150, -150};
+    region.playMaxChunk = {150, 150};
+    net::ServerSettings settings = Settings(region);
+    settings.session.serverWindowChunks = 64;
+    settings.session.zoneWindowChunks = 56;
+    settings.session.fight.pve = true;   // the goblins may kill
+    Session s(settings);
+    ASSERT_TRUE(s.started);
+    net::ClientSettings cs;
+    cs.windowChunks = 16;
+    Session::Bot& a = s.AddClient(cs);
+    Session::Bot& b = s.AddClient(cs);
+    ASSERT_TRUE(s.Drain(1200));
+    const uint8_t slotA = a.client->Slot(), slotB = b.client->Slot();
+    const auto waitFor = [&](const std::function<bool()>& done, int limit) {
+        for (int i = 0; i < limit && !done(); ++i) s.Tick();
+        return done();
+    };
+    // A camp 100 m east: inside the spawn zone's window (a's, the lower id) and inside b's own zone round it.
+    const float ground = static_cast<float>(kGround) * 0.125f;
+    const std::vector<voxel::GoblinHome> homes = {{{98.0f, ground, 3.0f}, false}, {{100.0f, ground, -3.0f}, false}, {{102.0f, ground, 0.0f}, true}};
+    s.server.PlaceGoblins(homes, glm::vec3(100.0f, ground, 0.0f));
+    s.server.TeleportPlayer(slotB, glm::vec3(110.0f, ground + 1.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return s.server.ZoneCount() == 2 && s.server.ZoneOfSlot(slotB) != s.server.ZoneOfSlot(slotA); }, 2400));
+    ASSERT_TRUE(s.Drain(1200));
+    for (int i = 0; i < 240; ++i) s.Tick();
+    // b stands 8 to 12 m from every goblin: its client gets all three, as they stand on the server.
+    const net::GoblinStates& seen = b.client->Goblins();
+    ASSERT_EQ(seen.goblins.size(), homes.size());
+    for (const net::GoblinRecord& r : seen.goblins) {
+        const sim::Goblin& g = s.server.Goblins().goblins[r.id - 1];
+        EXPECT_LT(glm::length(r.feet - g.feet), 1.5f);   // at most 6 ticks old
+    }
+    // And they see b: one of them leaves its idle watch for it.
+    EXPECT_TRUE(std::any_of(s.server.Goblins().goblins.begin(), s.server.Goblins().goblins.end(),
+                            [](const sim::Goblin& g) { return g.state != sim::GoblinState::Idle; }));
+    // a, 100 m away, gets none.
+    EXPECT_TRUE(a.client->Goblins().goblins.empty());
+    // They kill b, in b's own zone: its death stops its own character, not the goblin zone's (a's) at that id. A hit
+    // pushes b out of their reach and they keep to their camp, so b goes back into it every second.
+    const glm::vec3 aBefore = s.server.GetPlayer(slotA)->position;
+    int ticks = 0;
+    ASSERT_TRUE(waitFor([&] {
+        if (s.server.Fighter(slotB).deaths >= 1) return true;
+        if (++ticks % 60 == 0) s.server.TeleportPlayer(slotB, glm::vec3(104.0f, ground + 1.0f, 0.0f));
+        return false;
+    }, 3600));
+    EXPECT_LT(glm::length(s.server.GetPlayer(slotA)->position - aBefore), 0.5f);
+    EXPECT_LT(glm::length(glm::vec2(s.server.GetPlayer(slotB)->position.x, s.server.GetPlayer(slotB)->position.z) - glm::vec2(100.0f, 0.0f)), 15.0f);
+    EXPECT_FALSE(s.server.Failed());
 }
 
 // [world-5] Idle regeneration (open-world.md "Idle regeneration"): an edit far from every player gets its chunk back

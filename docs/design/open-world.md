@@ -395,6 +395,30 @@ the old chunks (memory for nothing: the generator makes them).
 - **Wire:** `MessageType` `PartyInvite` 26 (client -> server, then server -> invited client), `PartyAnswer` 27
   (client -> server), `PartyUpdate` 28 (server -> member). Protocol 19; notes/net.md section 2 lists them. `PartyUpdate` is count u8 (0, or 2 to 4) and the slots.
 
+## Shared areas (2026-12-09)
+
+A shared area is one sim zone as the players see it. The owner read a player who left the area as a bug: the player
+went out of sync with no word on the HUD. The rule:
+
+- **Who sees what:** players in the same area see each other's terrain changes, bodies and spells. A player in another
+  area still shows as a figure and a map marker (every snapshot carries every player), but its changes are not sent
+  here until the two areas meet again (the edit store keeps them; a zone that loads the chunks later has them).
+- **Wire:** `RosterEntry::area` u8 (protocol 30): equal tags share a sim zone; 0 on a server without sim zones (all
+  share one). The server numbers the areas 1, 2, ... in slot order in each `Roster`, so a tag means nothing across two
+  rosters. A server with sim zones sends the `Roster` in a sandbox too: on a join, a leave and every zone transfer
+  (a split, a merge, a move into the castle's zone).
+- **HUD (the game's party notice line, 4 s):** `Player N is too far away: you no longer share changes` when another
+  player leaves the own area, `Player N shares your area again` when it comes back; several at once (the own move into
+  another zone) give one line with the count. The first roster gives no notice. Players in the castle event zone get
+  the event's own Roster (its members only), so they see no notice for the players outside it.
+  The minimap keeps every player: one past its 96 m circle sits on the rim, dimmed, and a player in another area has a
+  hollow ring round its dot. The full map writes each player's name beside the dot.
+- **Party members:** the zone plan keeps a party's members in one zone while they fit in it (the `PartyNet` test);
+  past that they split as any two players, and the notice says so. When no new zone fits the budget, the leash holds
+  a player at its zone's edge (a castle event zone that nobody uses gives its slots first, castle-siege.md "The event
+  zone"), and the HUD says `TOO FAR FROM THE OTHERS - THE WORLD CANNOT LOAD MORE HERE` while it
+  does (`Snapshot::Fight::kLeashed`, protocol 30).
+
 ## Stages
 
 | ID | Stage | State | Commits (engine / game) | History |

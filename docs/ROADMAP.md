@@ -38,8 +38,45 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   back. Fixed: the session key `pvp` (on in `world.session`): players of no team outside a party are enemies and hurt
   each other, the dead respawn at the village; a zone spares its caster and party (`Zone::spared`); the leaver gets its
   roster. Friendly fire: a team mate or a party member takes `friendly_fire` / 1000 of a player's area damage (default
-  250, 0 = none), with no hit, attacker or credit. Protocol 30, player rule 9. [design/fight.md](design/fight.md)
+  250, 0 = none), with no hit, attacker or credit. Protocol 31, player rule 10. [design/fight.md](design/fight.md)
   "Open-world PvP (decided 2026-12-09)" and "Friendly fire (decided 2026-12-09)".
+- **Session sync fixes (2026-12-09, the owner's 4-player playtest on game a1638d1):** built, reviewed by an
+  assistant, not by the owner. (1) Goblins: a player near them saw none, and was not hunted, when it played in another
+  sim zone than the one that steps them (the starter cave lies 143 m from the village's middle, on the village zone's
+  edge); now every player near the goblins sees them and every player the stepping zone's window holds is a target, and
+  a death from a goblin of another zone stops the victim in its own zone's physics (the review found it).
+  `WorldZones.EveryPlayerNearTheGoblinsSeesThemWhateverItsZone`; characters.md "Goblins in sim zones". (2) Wildlife
+  ([amb-5]): herd cells and closed-form plans from the region's seed and the session's time, butterflies from cells,
+  the other players scare animals too; every client shows the same animals in the same places, flights and deaths stay
+  each client's own. `Wildlife.TwoClientsShowTheSameAnimalsWhereverTheyStandAndWheneverTheyJoined`; ambient.md
+  "Wildlife". (3) Mage colours: the own figure started red (team 2) and kept it in a sandbox, where the others drew it
+  gold; now one rule for the own figure and the others' (`SessionGame::FigureTeam`), checked by G16 across its two
+  clients. No wire, protocol or player rule change. Open: a party has no colour (only its members know it); the
+  windowed look of the herds and the goblins in the cave is the owner's (owner checks 52 and 58).
+- **[ui-1] the hotbar, the spell wheel, the clean HUD and the settings tabs (2026-12-09):** built, not reviewed by the
+  owner; owner check 60. A hotbar of 5 slots on keys 1-5 (the mouse wheel steps through the 5 only) and a hold-C wheel
+  of 8 sectors per page (FIGHT / BUILD; time not slowed; 1-5 bind the lit spell, saved) replace the 16-slot bar; the
+  old keys stay as `number_keys = classic`. The HUD keeps the minimap, a vitals panel, the hotbar, the crosshair and
+  one context prompt; the key hints and the mode panel move to the settings page's Controls tab. The settings page
+  has four tabs (Graphics, Controls, Audio, Gameplay) and graphics presets Low (the default, the old values) /
+  Medium / High / Ultra: render scale up to 200 %, fog and sky detail, the offline view distance 92-124 m. Client
+  only: no wire, protocol or player rule change. Costs: game-ui.md "Graphics presets and their cost". Not done: a
+  session's view distance (its window stays 48 chunks), items on the hotbar.
+- **The live world server's end and three border bugs (2026-12-09, branch `feature/server-crash`):** built, not
+  reviewed by the owner. (1) The server ended its session when a spell's op met a chunk its sim zone had not loaded
+  (a carve under the floor or over the top of the full-height window, or into a moving zone's loading strip). A
+  zone's world now makes all-or-nothing edits (`voxel::World::SetWholeEdits`): rows outside the window are left out
+  (no machine holds them), and an op that meets a chunk not loaded inside the window changes nothing and is not sent
+  (`Server: an operation ... refused whole, not sent`); an island search that meets one only counts. (2) A Dash or a
+  Meteor Leap refused after its move started (Outside at the edge) still costs its mana; player rule 9 caps a fall at
+  55 m/s, gates the player over its step's sweep and stops the feet 24 m over a full-height window's build ceiling.
+  (3) The castle event zone loads within 200 m (was 300 m: the village kept it loaded and the zone budget leashed
+  players), only with room left for one more player zone, and gives its slots to a player's new zone when unused;
+  the owner block's flag `kLeashed` (protocol 30) shows a HUD line while the leash holds the player. (4)
+  Shared areas (open-world.md "Shared areas"): `RosterEntry::area` (protocol 30) names each player's sim zone; the HUD
+  says when another player leaves or rejoins the own area, and the minimap keeps every player (on the rim when far, a
+  ring when apart). Open: the first crash's exact op is not proven (the new warning names the next one); the HUD
+  lines are unchecked in a window (owner check 59).
 - **[amb-1]..[amb-4] the ambient world (2026-12-08):** built, not reviewed by the owner; owner checks 55-58. A
   20-minute day (sun from the east, the moon at night with the exposure up to 2.4x), stars and one cloud layer in the
   composite pass's sky pixels, seeded weather in 6-minute slots (clear, cloudy, rain, fog; snow above 90 m and by
@@ -49,7 +86,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   `--time-of-day`, `--weather`, `--wildlife`, `--sky low|high` (the cheap sky, one cloud octave, is the default; fog
   medium or high picks the detailed one). Cost (m, the Windows PC, a sky view): composite +0.00 to +0.03 ms cheap,
   +0.03 to +0.04 detailed; rain spawn 0.001 ms, wildlife 0.013 ms a frame; UHD 620 cheap sky up to 0.15 ms on a cloudy
-  night (e; owner check 56 measures it). Still animals follow the ground under them (sampled every 0.5 s). Open: animals are local per client; the editor's sun is overwritten each frame by the clock; the
+  night (e; owner check 56 measures it). Still animals follow the ground under them (sampled every 0.5 s). Since [amb-5] every client shows the same animals (above). Open: the editor's sun is overwritten each frame by the clock; the
   day length is an engine constant; no verify gate runs the ambient scripts. [design/ambient.md](design/ambient.md).
 - **Molten Pour's pour (2026-12-08, the owner's week plan item "a more realistic molten metal spread"):** built, not
   reviewed by the owner; owner check 53. On open ground and slopes the server runs the pour grid (`sim::RunPourGrid`,
@@ -300,7 +337,7 @@ never been measured.
 
 ## State
 
-Tests: **1580** in ctest: 1572 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1599** in ctest: 1591 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
@@ -310,7 +347,7 @@ found), none needing a GPU (the ENet and relay ones use UDP on 127.0.0.1). The o
 |---|---|---|
 | Build | Pinned dependencies, Vulkan headers fetched, shaders compiled to SPIR-V at build time; presets dev / debug / release / ci (-Werror on engine and game); `tools/build.sh` under build locks; `VORTEX_GRAPHICS=OFF` builds the GPU-free part without a Vulkan loader; BuildInfo (`Build:` line, `--version`); start-up CPU check (exit 4); live server from `tools/install-live.sh`'s copy. | Only Clang tested; no CI; the Windows CPU-check path unverified. |
 | Core | Logging, job system, profiler, input state, RNG, command line. | |
-| Game UI | Play mode locks the mouse (pointer lock on Wayland, grab on X11) and looks without a button; Esc pause menu. HUD without ImGui (`vortex.core:hud`, one instanced draw after tone mapping, 5 x 9 bitmap font): crosshair, mode, tool, frame rate, key hints, menu, session panel (`fps / cpu / gpu`). Settings page from the pause menu (`[wp-4]`, `vortex.core:settings`): render scale, vsync, mouse speed, field of view, play bounds (`[wp-5]`), kept in `~/.config/shredborne/settings.txt`. The fight HUD (`[wp-7]`, `src/FightHud.cpp`: health, charges, hit marker, damage flash, kill feed, round banner, Tab scoreboard, death screen). ImGui only for F3 and F1. | Windowed behaviour (the settings page with a real mouse included) confirmed only by the owner; no key rebinding, gamepad, TTF text, chat. |
+| Game UI | Play mode locks the mouse (pointer lock on Wayland, grab on X11) and looks without a button; Esc pause menu. HUD without ImGui (`vortex.core:hud`, one instanced draw after tone mapping, 5 x 9 bitmap font): crosshair, minimap, vitals, hotbar and spell wheel ([ui-1]), menu with a tabbed settings page, session panel (`fps / cpu / gpu`). Settings page from the pause menu (`[wp-4]`, `vortex.core:settings`): render scale, vsync, mouse speed, field of view, play bounds (`[wp-5]`), kept in `~/.config/shredborne/settings.txt`. The fight HUD (`[wp-7]`, `src/FightHud.cpp`: health, charges, hit marker, damage flash, kill feed, round banner, Tab scoreboard, death screen). ImGui only for F3 and F1. | Windowed behaviour (the settings page with a real mouse included) confirmed only by the owner; no key rebinding, gamepad, TTF text, chat. |
 | Voxel world | Streaming window of sparse 32^3 chunks; generation on workers; edits with material hardness; region files for the offline game and editor (record the voxel size, refuse another). Full-height window -48..128 m that follows x / z; column pass for sky and rock; buried chunks Packed (RLE, no slot); build ceiling at 128 m. | Chunks dense (37 KiB); no background saving. |
 | Terrain | Built-in generator (hills, mountains, beaches, sea, caves, trees), `IWorldGenerator` for custom ones; voxel size a world setting, 0.125 m default and the only size the game supports; content and debris thresholds keep their metre size. | Biomes, structures, ore veins (worldgen.md). |
 | Ray queries | One traversal for GPU and CPU (`shaders/shared/trace.glsl`), world + objects through a BVH. | |

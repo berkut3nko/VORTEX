@@ -276,7 +276,7 @@ namespace vortex::net {
             const bool consumed = HoldEdges(*peer, input, r.pressed);
             if (!consumed && r.cast) CaptureCast(*peer, input, pl.state, false);
             else if (!consumed && (r.pressed & sim::PlayerButton_Cast) != 0) RejectCast(*peer, now);
-            if (!consumed && r.spell) CaptureSpell(*peer, input, pl.state, r.charge);
+            if (!consumed && r.spell) CaptureSpell(*peer, input, pl.state, r.charge, r.spellMove);
             // magic.md "The stream": the Charge level held on a spell with a stream pours a pulse every streamPeriodTicks.
             // It reads the last real input (a join's or a new life's levels are "every button", no edge there), and only for
             // repeatInputTicks after it: a client that stops sending stops its stream, as it stops walking.

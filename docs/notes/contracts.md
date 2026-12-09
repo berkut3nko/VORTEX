@@ -140,7 +140,7 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   before replays: `Client::Impl::PrepareStep`). In a session the feet stay in `sim::PlayAreaOf(RegionDesc, tuning)` (play bounds less the radius; the
   outward wish is cut before Jolt moves, and both sides put walls that only characters meet at the play bounds,
   `sim::SetPlayAreaWalls`: a move is never undone); offline `sim::PlayArea{}` is unbounded. A change to what `StepPlayer`
-  returns for the same inputs bumps `sim::kPlayerRuleRevision` (in buildHash; 9 since a zone spares its caster and party (`Zone::spared`, `PlayerZones::player`, fight.md "Open-world PvP"); 8 since [mech-5]'s climbing (`PlayerZones::climbs`, `PlayerFlag_Climbing`, mechanisms.md "[mech-5] as built"); 7 since the charge's slow walk and count (magic.md "Charged casts": `PlayerButton_Charge` held walks at 60 %, no sprint, `PlayerState::spellCharge`, `PlayerStatus_Charging`, the Spell edge hands the count to `PlayerStepResult::charge`); 6 since the Pin zone and Meteor Leap's launch and flight ([mag-7]); 5 when the Spell edge left the cast cooldown ([mag-8]); 4 with Chill, Root, Release, the
+  returns for the same inputs bumps `sim::kPlayerRuleRevision` (in buildHash; 10 since a zone spares its caster and party (`Zone::spared`, `PlayerZones::player`, fight.md "Open-world PvP"); 9 since the fall speed cap `kMaxFallCmS`, the gate over the step's sweep and the sky limit `kSkyLimitOverCeilingMetres` over a full-height window (2026-12-09); 8 since [mech-5]'s climbing (`PlayerZones::climbs`, `PlayerFlag_Climbing`, mechanisms.md "[mech-5] as built"); 7 since the charge's slow walk and count (magic.md "Charged casts": `PlayerButton_Charge` held walks at 60 %, no sprint, `PlayerState::spellCharge`, `PlayerStatus_Charging`, the Spell edge hands the count to `PlayerStepResult::charge`); 6 since the Pin zone and Meteor Leap's launch and flight ([mag-7]); 5 when the Spell edge left the cast cooldown ([mag-8]); 4 with Chill, Root, Release, the
   control guard, Fresh and slick ground ([mag-3]); 3 with push, zones and the dash ([mag-1]); 2 when foliage lost its
   terrain collision: `TerrainColliders` skip `MaterialFlag_Liquid | MaterialFlag_Foliage`, land.md "Nature";
   `TerrainColliders.FoliageHasNoCollision`). Zones (`sim::ZoneSet` in the
@@ -219,7 +219,7 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   `KillNotice`, [chr-3]'s `GoblinStates`, [castle-7]'s `SiegeMark`), `sim::DamageCause`, `sim::GameMode`, `sim::RoundPhase`, `sim::RoundEnd`, [mech-1]'s `sim::UseResult` and `sim::HoldEnd`, the refusal, template
   (`sim::RegionTemplateId`) and generator values, `EntityKind` (with [mech-1]'s `Mechanism`), `scene::DespawnReason`, `PlayerButton`,
   `ChunkRequestReason`, `TerrainCode`, and the order of `net::ForEachEnteringChunk` (a `TerrainAck` codes the
-  entering cells in it). Any byte change bumps `net::kProtocolVersion` (27: [castle-6]'s castle tail, side tag, `SpawnChoice` 30,
+  entering cells in it). Any byte change bumps `net::kProtocolVersion` (31: a zone's spared players, `Zone::spared`; 30: the owner block's fight flag `kLeashed` 8; 27: [castle-6]'s castle tail, side tag, `SpawnChoice` 30,
   `Held` 15 and `Leave` 7; 26: the charged casts' `PlayerButton_Charge` 64,
   the owner block's `spellCharge`, the remote record's `charge`, `CastFx::charge`; 25: the kill marker's `killSeq`, [chr-4]'s 22 B
   goblin record, [castle-6]'s Muster and Broken, [castle-7]'s `SiegeMark` 31; 23 and 24 are retired). The values: `net/Wire.cppm`

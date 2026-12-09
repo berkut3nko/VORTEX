@@ -34,7 +34,7 @@ Rules every document follows:
 | [design/lod.md](design/lod.md) | current spec (stage 1: distance budgets) + plan (terrain LOD levels) | partly built | stage 1 at `1824d31`, the rest at `ec073a8` | 22 |
 | [design/fx-budget.md](design/fx-budget.md) | plan (effects in fights) | designed | code read at `ec073a8` | 17 |
 | [design/fog.md](design/fog.md) | decision + plan (volumetric fog) | designed | code read at `71dc23e` | 52 |
-| [design/ambient.md](design/ambient.md) | decision + current spec (day and night, the moon, stars, clouds, the weather schedule, rain and snow, wildlife) | built ([amb-1]..[amb-4]) | code read at `4cfb121` | 8 |
+| [design/ambient.md](design/ambient.md) | decision + current spec (day and night, the moon, stars, clouds, the weather schedule, rain and snow, wildlife) | built ([amb-1]..[amb-5]) | code read at `4cfb121` | 8 |
 | [design/mechanisms.md](design/mechanisms.md) | decision + plan (use key, doors, gates, held objects, ropes) | designed | code read on 2026-11-17 (committed as `e21a84d`) | 126 |
 | [design/spread.md](design/spread.md) | decision + plan (lockstep fire and liquid, no randomness) | partly built (S1, fire offline) | code read at `e21a84d` | 73 |
 | [design/worldgen.md](design/worldgen.md) | decision + plan (regions built from structures) | designed | code read on 2026-11-17 (committed as `c970f16`) | 74 |
@@ -182,7 +182,7 @@ Also: [owner-questions-2026-11-11.md](history/view-distance/owner-questions-2026
 | `[lod-1]`..`[lod-5]` | Distance budgets; one terrain level; edits and holes; levels 2-3; multiplayer | [lod.md](design/lod.md#stages) | [lod/stage-1.md](history/lod/stage-1.md) ([lod-1]) |
 | `[fx-1]`..`[fx-6]` | Measure; cheap wins; `FxDirector`; collider churn; authoring; only if measured | [fx-budget.md](design/fx-budget.md#stages) | - |
 | `[fog-1]`..`[fog-4]` | Analytic extras; terrain map and fog pass; the simulation; only if the owner asks | [fog.md](design/fog.md#stages) | [design-review-2026-11-17.md](history/fog/design-review-2026-11-17.md) |
-| `[amb-1]`..`[amb-4]` | Sky and day and night; clouds and stars; weather; wildlife | [ambient.md](design/ambient.md#stages) | - |
+| `[amb-1]`..`[amb-5]` | Sky and day and night; clouds and stars; weather; wildlife; the same wildlife for every player | [ambient.md](design/ambient.md#stages) | - |
 | `[audio-1]`..`[audio-4]` | Module, mixer, assets and the offline events; the fight in a session; occlusion; spells, castle, fire, weather, music | [audio.md](design/audio.md#stages) | - |
 
 ### Gameplay and world
@@ -195,6 +195,7 @@ Also: [owner-questions-2026-11-11.md](history/view-distance/owner-questions-2026
 | `[land-1]`..`[land-6]` | The world map as fields and an image (tool); erosion and water; voxels from the map offline; the starter region (site, points of interest, roads); in a session; nature (plants, rocks, ground cover, cairns) | [land.md](design/land.md#stages) | - |
 | `[land-7a]`, `[land-7b]`, `[land-7c]` | Starter structures: the wayside fill and the bench's reach check; the village; the goblin dungeon in the cave | [land.md](design/land.md#stages) | - |
 | `[chr-1]`..`[chr-5]` | Characters: the rig (the players' figures); villagers and dialogue; goblins in the dungeon; the goblins remade (flanks, cover, the chief's specials, hurt and blood); the figures remade (12 bones, sculpted parts, trades, mages, new clips) | [characters.md](design/characters.md#stages) | - |
+| `[ui-1]` | The game UI: the hotbar and the spell wheel, the clean HUD, the tabbed settings page with graphics presets | [game-ui.md](design/game-ui.md#stages) | - |
 | `[town-1]`..`[town-9]` | Settlements: the planner by reason (roles, clusters, spacing); the town planner and the village on the spawn; furniture; light inside; more structure types; fences and hay; the village ring; relief on the houses; relief on every structure | [settlements.md](design/settlements.md#stages) | [wayside-fill-2026-11-30.md](history/land/wayside-fill-2026-11-30.md) |
 | `[fort-1]`..`[fort-5]` | Stamped skeleton (batter, faces and cores, buttresses, quoins, string courses, crenellations, D towers); openings and interiors (slits, floors, spiral stairs, vaults, the culvert); roofs and crowns (machicolations, hoardings); the bailey (lean-tos, scaffold, walkways, crane, set pieces); props and vignettes | [fortress.md](design/fortress.md#stages) | - |
 | `[castle-1]`..`[castle-10]` | Hollowkeep v2: the twin-crag site; the gate sequence; weak spots and hidden ways; the siege simulation (G29); interactions on today's mechanisms; the event rules; the siege compass; the event in the open world; siege kit and ropes; tuning | [castle-siege.md](design/castle-siege.md#stages) | - |
@@ -238,6 +239,7 @@ two-pc-test-windows.md 1) and the second 761 stage tokens.
 | networking.md stage N with no section name; networking stage 7 (before the split into 7a / 7b) | networking.md "Stages" row `[net-<N>]`; stage 7 = `[net-7a]` + `[net-7b]` |
 | networking.md "the tick-rate scale" | networking.md "Architecture" (`Engine::SetTickSource`); history [stage-1.md](history/networking/stage-1.md), [stage-5.md](history/networking/stage-5.md) |
 | networking.md "stage 0" | [stage-0-starting-point.md](history/networking/stage-0-starting-point.md); networking.md "Known risks of terrain agreement after stage 0" |
+| characters.md "Goblins in sim zones", "Mages" | [design/characters.md](design/characters.md): bold bullets under "Goblins" and "Shapes and looks" |
 | networking.md "Stage 1 as built" | [history/networking/stage-1.md](history/networking/stage-1.md) |
 | networking.md stage 2 (world operations, crumbs, "Changed by shred.md" ...) | [history/networking/stage-2.md](history/networking/stage-2.md) |
 | networking.md "Stage 3 as built", "Review of stage 3" | [history/networking/stage-3.md](history/networking/stage-3.md) |
