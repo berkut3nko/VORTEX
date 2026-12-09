@@ -219,7 +219,7 @@ namespace vortex::net {
     }
 
     void Server::Impl::CrushPlayers(uint32_t tick) {
-        if (!Lives() || (zone->mechanisms.empty() && zone->ropes.empty())) return;
+        if (!Lives() || (!HasMechanisms(*zone) && zone->ropes.empty())) return;
         std::vector<sim::CrushCandidate> players;
         for (const auto& [id, p] : PlayersBySlot()) {
             if (!InZone(*p) || fight.fighters[p->slot].dead) continue;

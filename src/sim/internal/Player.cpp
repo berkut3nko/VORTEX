@@ -299,7 +299,7 @@ namespace vortex::sim {
         const int64_t gravityCmS2 = Finite(gravity) ? std::max<int64_t>(std::llround(static_cast<double>(gravity) * 100.0), 1) : 981;
 
         zones.zones->ForEachLive(zones.tick, reachMin, reachMax, [&](const Zone& z) {
-            if ((z.teamMask & zones.teamBit) == 0) return;
+            if ((z.teamMask & zones.teamBit) == 0 || ZoneSpares(z, zones.player)) return;
             const voxel::ShapeQ& sh = z.shape;
             const glm::i64vec3 a(sh.a), b(sh.b);
             const int64_t R = sh.radiusQ;

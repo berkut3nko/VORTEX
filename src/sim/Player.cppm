@@ -189,8 +189,9 @@ export namespace vortex::sim {
      * 8: climbing ([mech-5], mechanisms.md "Climbing: [mech-5] as built"): PlayerFlag_Climbing in a climb volume.
      * 9: the fall speed cap, the gate over the step's sweep and the sky limit over a full-height window
      *    (the live server's falls through the terrain and 5000 m leaps, 2026-12-09).
+     * 10: a zone does not act on a player it spares (Zone::spared, PlayerZones::player; fight.md "Open-world PvP", 2026-12-09).
      */
-    inline constexpr uint32_t kPlayerRuleRevision = 9;
+    inline constexpr uint32_t kPlayerRuleRevision = 10;
     /// @brief The fastest fall (cm/s): one tick at 60 Hz moves at most 0.92 m, under a quarter of a 4 m chunk.
     inline constexpr int32_t kMaxFallCmS = 5500;
     /// @brief Over a full-height window (voxel::World::FullHeight) a player's feet stay at most this far (m) over the build
@@ -242,6 +243,8 @@ export namespace vortex::sim {
         bool spellMoveAllowed = true;
         /// [mech-5] The climb volumes (Simulation::Climbs()); nullptr or empty: nothing to climb.
         const std::vector<ClimbVolume>* climbs = nullptr;
+        /// The stepped player's slot + 1 (0: none, offline): a zone that spares it (ZoneSpares) does not act on it.
+        uint8_t player = 0;
     };
 
     /// @brief What one StepPlayer did.

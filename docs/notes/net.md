@@ -269,8 +269,9 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
     3, dims u16 x 3, then `voxel::MaskRuns(mask, axis)` as LEB128 (the first run clear, may be 0): 21 B + runs.
     `CarveCapsule` 9 ([mag-3]): A, B i32 x 3 q, radius u16 q, power u16: 29 B; refused with a radius over 1024 q or A-B
     over 64 m (8 192 q, per axis and in length), as a capsule shape is.
-  - Events: `ZoneStart` 38: zoneId u16, zone kind u8, teamMask u8, startTick u32, duration u16, strength i16 x 2, the
-    shape as `MapShape`'s: 30 / 42 / 40 / 32 B. `ZoneCancel` 39: zoneId u16, endTick u32: 7 B. `CastFx` 40: slot + 1 u8 (0 a
+  - Events: `ZoneStart` 38: zoneId u16, zone kind u8, teamMask u8, since protocol 31 spared u8 x 4 (slot + 1 each, 0
+    none; fight.md "Open-world PvP"), startTick u32, duration u16, strength i16 x 2, the shape as `MapShape`'s:
+    34 / 46 / 44 / 36 B (30 / 42 / 40 / 32 before protocol 31). `ZoneCancel` 39: zoneId u16, endTick u32: 7 B. `CastFx` 40: slot + 1 u8 (0 a
     server script), spell u8, originQ i32 x 3, hitQ i32 x 3, face u8 (axis * 2 + (sign < 0)), tick u32 (T_run), then
     [mag-8]'s flightTicks u8 (at most 60), since protocol 26 the charge u8 (ticks held) and the points of a drawn shape
     (count u8, at most 16; i32 x 3 q each): 35 B + 12 B per point.

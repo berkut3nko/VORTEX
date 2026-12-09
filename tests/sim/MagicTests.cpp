@@ -56,6 +56,7 @@ namespace {
         sim::TeamId team = sim::kNoTeam;
         sim::PlayerState state;
         physics::CharacterId character;
+        uint8_t party = 0;                    ///< SpellTarget::party (0 none)
     };
 
     /// Flat ground at 0.125 m with players stepped by the movement rule and the cast pipeline's follow-ups.
@@ -79,7 +80,7 @@ namespace {
 
         std::vector<sim::SpellTarget> Targets() const {
             std::vector<sim::SpellTarget> out;
-            for (const Fighter& f : fighters) out.push_back({f.player, f.team, f.state.position});
+            for (const Fighter& f : fighters) out.push_back({f.player, f.team, f.state.position, f.party});
             return out;
         }
 
@@ -100,7 +101,8 @@ namespace {
             simulation.UpdateStreaming(focus);
             for (Fighter& f : fighters) {
                 simulation.Terrain().FlushBox(sim::PlayerReach(f.state.position, ctx.tuning));
-                const sim::PlayerZones zones{&simulation.Zones(), &simulation.World(), simulation.Tick(), static_cast<uint8_t>(1u << f.team)};
+                sim::PlayerZones zones{&simulation.Zones(), &simulation.World(), simulation.Tick(), static_cast<uint8_t>(1u << f.team)};
+                zones.player = f.player;
                 sim::StepPlayer(simulation.Physics(), simulation.Terrain(), f.character, f.state, &f == who ? input : sim::PlayerInput{}, ctx.tuning,
                                 sim::PlayArea{}, zones, simulation.FixedTimeStep());
             }
@@ -127,12 +129,16 @@ namespace {
             c.eye = eye;
             c.dir = glm::vec3(glm::normalize(target - eye));
             c.casterState = state;
+            c.pvp = pvp;
+            for (const Fighter& f : fighters)
+                if (f.player == player && player != 0) c.party = f.party;
             const std::vector<sim::SpellTarget> targets = Targets();
             return sim::CastSpell(simulation, table, c, ctx, targets);
         }
 
         voxel::World& World() { return simulation.World(); }
         const voxel::WorldMaterials& Ids() const { return simulation.WorldMaterialIds(); }
+        bool pvp = false;                     ///< SpellCast::pvp of the casts
 
         uint32_t Count(const glm::ivec3& min, const glm::ivec3& max, uint8_t id) {
             uint32_t n = 0;
@@ -356,6 +362,60 @@ TEST(Magic, PunchBreaksPlanksNotStoneAndShovesAnEnemyAlongTheAim) {
     for (int i = 0; i < 30; ++i) yard.Tick();
     EXPECT_GT(enemy.state.position.z - enemyBefore.z, 1.0f);
     EXPECT_NEAR(ally.state.position.z, allyBefore.z, 1.0e-3f);
+}
+
+// fight.md "Open-world PvP" (the owner's report of 2026-12-09: "Punch moved the caster forward and back, with no effect on
+// the target"): players of no team under `pvp` are enemies. The fist stops at a stranger, its Shove pushes and hurts it;
+// the zone spares the caster (it stands in its own capsule) and its party member, whatever team bit a step reads. Without
+// `pvp` the Shove acts on no player of no team.
+TEST(Magic, APunchUnderPvpHitsAStrangerAndSparesTheCasterAndItsParty) {
+    for (const bool pvp : {true, false}) {
+        SCOPED_TRACE(pvp ? "pvp" : "sandbox");
+        MagicYard yard;
+        ASSERT_TRUE(yard.initialized);
+        yard.pvp = pvp;
+        Fighter& caster = yard.Add(1, sim::kNoTeam, {0.0625f, kGround, 0.0625f});
+        Fighter& stranger = yard.Add(2, sim::kNoTeam, {0.0625f, kGround, 1.6f});
+        Fighter& friend_ = yard.Add(3, sim::kNoTeam, {0.6f, kGround, 1.6f});
+        caster.party = friend_.party = 7;
+        yard.Settle();
+        const glm::vec3 casterBefore = caster.state.position;
+        const glm::dvec3 eye(0.0625, kGround + kEye, 0.0625);
+        const sim::CastSpellResult r = yard.Cast(sim::kPunch, 1, sim::kNoTeam, eye, eye + glm::dvec3(0.0, 0.0, 1.0));
+        ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+        const sim::Zone* shove = nullptr;
+        for (const sim::Zone& z : yard.simulation.Zones().All())
+            if (z.kind == sim::ZoneKind::Shove) shove = &z;
+        ASSERT_NE(shove, nullptr);
+        EXPECT_EQ(shove->teamMask, pvp ? 0xFF : 0xFE);
+        EXPECT_TRUE(sim::ZoneSpares(*shove, 1)) << "the caster";
+        EXPECT_TRUE(sim::ZoneSpares(*shove, 3)) << "its party member";
+        EXPECT_FALSE(sim::ZoneSpares(*shove, 2));
+        const auto feetQ = [](const glm::vec3& feet) { return glm::ivec3(glm::round(glm::dvec3(feet) * (16.0 / kVoxel))); };
+        EXPECT_TRUE(sim::ZoneHoldsFeet(*shove, feetQ(casterBefore))) << "the caster stands in its capsule";
+        EXPECT_TRUE(sim::ZoneHoldsFeet(*shove, feetQ(friend_.state.position))) << "so does its party member";
+        // The snap-back: a client whose roster still said team 2 stepped its caster with that team's bit, which the mask
+        // 0xFE has. The spared list keeps the caster out whatever team its step reads.
+        caster.team = sim::kSiegeAttackers;
+        uint32_t damaged = 0;
+        while (yard.simulation.Tick() <= r.zoneTick)
+            for (const sim::SpellDamage& d : yard.Tick().damage) {
+                EXPECT_EQ(d.player, 2);
+                ++damaged;
+            }
+        EXPECT_EQ(caster.state.push[2], 0);
+        EXPECT_EQ(friend_.state.push[2], 0);
+        if (pvp) {
+            EXPECT_NEAR(r.hitQ.z / 128.0, 1.25, 0.1) << "the stranger's capsule stops the fist";
+            EXPECT_GT(stranger.state.push[2], 1000) << "shoved along the aim";
+            EXPECT_EQ(damaged, 1u);
+        } else {
+            EXPECT_EQ(stranger.state.push[2], 0);
+            EXPECT_EQ(damaged, 0u);
+        }
+        for (int i = 0; i < 30; ++i) yard.Tick();
+        EXPECT_LT(glm::length(caster.state.position - casterBefore), 0.02f) << "the caster never moved";
+    }
 }
 
 // The owner's rework of 2026-12-08 ("Punch doesn't work"): the fist reached only 2.5 m, so a plank wall 3.5 m away

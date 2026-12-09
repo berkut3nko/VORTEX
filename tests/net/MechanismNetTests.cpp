@@ -9,11 +9,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -168,7 +170,7 @@ TEST(Mechanisms, WireSizes) {
 TEST(Mechanisms, SnapshotCarriesTheUseResultAndTheHoldPitch) {
     EXPECT_EQ(net::kSnapshotOwnerBytes, 65u) << "[wp-7]'s 39 + lastUseTick 4 + useResult 1 + [mag-8]'s magic state 19 + killSeq 1 + spellCharge 1";
     EXPECT_EQ(net::kSnapshotPlayerBytes, 20u) << "[wp-7]'s 17 + holdPitch 1 + [mag-2]'s statusBits 1 + charge 1";
-    EXPECT_EQ(net::kProtocolVersion, 30u);   // 30: kLeashed; 29: the stream flag; 28: [mech-2] ropes in sessions and [mech-5] (27: [castle-6])
+    EXPECT_EQ(net::kProtocolVersion, 31u);   // 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2] ropes in sessions and [mech-5] (27: [castle-6])
 
     net::Snapshot s;
     s.tick = 10;
@@ -1974,4 +1976,56 @@ TEST(Mechanisms, TeamLocksComeFromTheSessionFile) {
     y.Step(4);
     EXPECT_EQ(LastSnapshot(p).useResult, sim::UseResult::Locked);
     EXPECT_EQ(m.track.Newest(), before);
+}
+
+// Building doors (mechanisms.md "Building doors"): the server builds the doors near its players once their chunks are
+// loaded and replicates them as mechanisms; E opens one, and the peer gets its MechanismMove. A door outside the loaded
+// window is never built.
+TEST(BuildingDoors, TheServerBuildsTheDoorsNearItsPlayerAndEOpensOne) {
+    YardServer y(YardSettings(false));
+    ASSERT_TRUE(y.started);
+    const float sill = static_cast<float>(kYardGround) * kYardVoxel;
+    voxel::LandStructures plan;
+    for (const float x : {3.0f, 40.0f}) {
+        voxel::LandStructureSite site;
+        site.kind = voxel::LandStructureKind::House;
+        site.group = voxel::LandStructureGroup::Village;
+        voxel::FortOpening o;
+        o.at = {x, 0.0f};
+        o.across = {0.0f, 1.0f};
+        o.half = 0.625f;
+        o.depth = 0.25f;
+        o.sill = sill;
+        o.head = sill + 2.25f;
+        site.plan.openings.push_back(o);
+        plan.sites.push_back(site);
+    }
+    y.server.SetBuildingDoors(sim::PlanBuildingDoors(plan, kYardVoxel, YardIds()));
+    y.Step(20);
+    EXPECT_NE(y.server.DoorLine().find("built 0,"), std::string::npos) << "no player: no door";
+
+    YardPeer& p = y.Join();
+    y.controls[0] = [] { return std::optional<sim::PlayerInput>(sim::PlayerInput{}); };
+    y.Step(30);
+    ASSERT_EQ(y.server.BuildingDoorsLive(p.Slot()), 1u);
+    uint32_t door = 0;
+    for (const net::EntitySpawn& s : p.Events<net::EntitySpawn>())
+        if (s.kind == net::EntityKind::Mechanism && s.mechanism.desc.kind == scene::MechanismKind::Door) door = s.netId;
+    ASSERT_NE(door, 0u) << "the door's spawn reached the peer";
+    EXPECT_NE(y.server.DoorLine().find("built 1,"), std::string::npos) << y.server.DoorLine();
+
+    const scene::Entity e = EntityOfNetId(y.Sim(), door);
+    ASSERT_NE(e, scene::kNoEntity);
+    sim::PlayerInput look;
+    ASSERT_TRUE(StandAt(y, p, 0, e, glm::dvec3(3.0, static_cast<double>(sill) + 1.2, 0.0), look));
+    Press(y, 0, look, sim::PlayerButton_Use);
+    y.Step(60);
+    bool moved = false;
+    for (const net::MechanismMove& m : p.Events<net::MechanismMove>()) moved = moved || m.netId == door;
+    EXPECT_TRUE(moved) << "the door's MechanismMove reached the peer";
+    const scene::Mechanism* m = y.Sim().Scene().TryGet<scene::Mechanism>(e);
+    ASSERT_NE(m, nullptr);
+    EXPECT_EQ(std::abs(sim::PositionAt(*m, y.Sim().Tick())), 1024);
+    EXPECT_EQ(y.server.BuildingDoorsLive(p.Slot()), 1u) << "the door 40 m east lies outside the loaded window";
+    EXPECT_FALSE(y.server.Failed());
 }

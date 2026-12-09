@@ -38,7 +38,7 @@ against them offline through an in-process server.
 
 ## Rules
 
-- **Health 100.** Friendly fire off, self-damage off.
+- **Health 100.** Friendly fire at a quarter (`friendly_fire`, "Friendly fire" below), self-damage off.
 - **Respawn 3 s** (`respawn_ticks`, 180) at the team spawn; then 2 s (120 ticks) of spawn protection (no damage
   taken), ended by the player's first cast.
 - **Charges**: 3 at most (`max_charges`), one back every 72 ticks (`charge_ticks`), the 15-tick cooldown kept as
@@ -68,7 +68,7 @@ against them offline through an in-process server.
   `min(25, (s - 1253) * 11 / 100)` when `s > 1253` (an 8 m fall; the regulation of 2026-12-01, "Regulation"); **lava** - the voxel at `feet - 0.05 m` or `feet + 0.2 m` is
   the material `lava`: 20 every 15 ticks (the first at once); **void** - feet below the region's height minimum
   + 2 m: 999. Causes `Fall`, `Lava`, `Void`.
-- **Kill credit.** A death by `Blast` credits its source (an enemy: friendly and self damage are never dealt). A
+- **Kill credit.** A death by `Blast` credits its source when it is an enemy (friendly fire credits nobody; self damage is never dealt). A
   death by `Fall`, `Lava`, `Void` or `Crush` credits the last enemy who damaged the victim within 300 ticks; else
   nobody. A credited kill: the killer's kills + 1 and its team's score + 1. Every death: the victim's deaths + 1.
   A leaving player is nobody's last attacker any more and its queued casts still carve but hurt and credit nobody
@@ -83,7 +83,8 @@ against them offline through an in-process server.
   spells and crush go through it, so kill credit, the kill feed and the score have one path.
 - **Session keys** (`net::ParseSession`): `mode`, `team_spawn_1`, `team_spawn_2`, `score_limit`, `round_seconds`
   (1..3600), `respawn_ticks`, `charge_ticks`, `max_charges` (0..9), `min_players`, `countdown_ticks`, `end_ticks`,
-  `tower_1`, `tower_2`, `end_session`, `hold_seconds` (1..600, siege). Refused: a fight mode without both team spawns, a spawn or tower less than
+  `tower_1`, `tower_2`, `end_session`, `hold_seconds` (1..600, siege), `friendly_fire` (0..1000, every mode) and, for a
+  sandbox, `pve` and `pvp` (server keys: no wire byte). Refused: a fight mode without both team spawns, a spawn or tower less than
   4 m inside the play bounds, felling without both towers, `charge_ticks` 0 with charges, `max_clients` above 64
   (the `Roster`'s bound), siege without `template = hollowkeep`. `FormatSession` writes
   them only for a fight mode. The sessions `duel.session` (2v2 deathmatch, G22), `felling.session`, `hollowkeep.session`
@@ -91,7 +92,8 @@ against them offline through an in-process server.
 
 ## Damage
 
-A blast hurts every living enemy of its caster within reach, computed in `sim::ResolveAction` (rules.md
+A blast hurts every other living player within reach (a team mate or a party member takes friendly fire's share in
+`sim::ApplyDamage`), computed in `sim::ResolveAction` (rules.md
 "Outcome") with `sim::BlastDamageAt`, in integer millimetres:
 
 - centre `c = llround(centreQ * voxelSize * 1000 / 16)` per axis; feet `f = llround(feet * 1000)`;
@@ -127,10 +129,70 @@ The owner: "basic spell regulation (reduce destruction and damage), remove/reduc
   42 and is the baseline; the spells' damage is restored and raised above it (magic.md "The owner's revision"): Rebar
   Lance, Shatter Spike, Punch, Meteor Leap, Pitchfall and Wildfire 45, Meltdown Beam 60 + Burning, Firestorm Sweep 30
   + Burning; pitch 15, Burning 8, the hazard cap 15 HP/s again. The falls stay as above.
-- A sandbox session (`world.session`, the owner's live server) deals no damage at all: these numbers act in the fight
-  modes and `--practice` only. The destruction cut (magic.md "Regulation") acts everywhere.
+- A sandbox session deals no damage between players unless it has `pvp` ("Open-world PvP" below; `world.session`, the
+  owner's live server, has it since 2026-12-09): these numbers act in the fight modes, `--practice` and open-world PvP.
+  The destruction cut (magic.md "Regulation") acts everywhere.
 
-Damage counts only in a `Live` round: `Countdown` and `Ended` carve but never hurt. A blast at a player's feet
+### Open-world PvP (decided 2026-12-09)
+
+The owner, after a 4-player playtest on the live server: "Punch somehow moved the caster forward and then back to its
+origin with no effect on the target; PvP doesn't work while players are not in the same team". Two faults:
+
+1. **No effect.** The open world (`world.session`) is a sandbox: every player outside the castle event has no team
+   (`kNoTeam`). No team was nobody's enemy (`Hostile`, Punch's fist test), an Enemies zone of a caster of no team
+   acted on no player of no team (mask `0xFE`), and `DealDamage` took a player's damage only in a `Live` round.
+2. **The snap-back.** A player who walked out of the castle event kept team 2 on its client: the server set its team to
+   none, but the roster that said so went inside `CastleScope` to the event's members only. Its client then read the
+   Punch's Shove (mask `0xFE`, the caster standing in its own capsule) as acting on it, predicted the push forward, and
+   the server, which did not push it, corrected it back.
+
+Decided (the recommended answer; it replaces open-world.md's "no damage between players" for a session with `pvp`):
+
+- **The session key `pvp`** (sandbox only; `FightRules::pvp`, a server key with no wire byte). With it, two players of
+  no team are enemies (`SpellCast::pvp`, `Hostile`): a projectile or a fist stops at the other, its Enemies zones act
+  on the other (`ZoneTeamMask` gives `0xFF`), and `DealDamage` takes a player's damage to another player outside a
+  round. A party stays friends (Hostile; its members take only friendly fire's share). The LMB blast hurts with the
+  fight modes' rule (`FightRules{}.blast`, 42 at the centre) and its ray meets the other players' capsules. Falls,
+  lava and the void stay harmless in the open world. A cast ends the spawn protection. The dead respawn at the village
+  after `respawn_ticks`, and health comes back slowly (1 a second after 5 s without a hit that took health), as with
+  `pve`. Kill credit counts (never to a party member of the victim), the score does not (no round). Charges stay
+  unlimited (a sandbox), so the cast gap and mana pace a fight. The castle event keeps its teams and rules inside the
+  dome; a player who leaves it has no team and no side. `world.session` has `pvp = 1`.
+- **A zone spares its caster's party** (`Zone::spared`, `sim::kZoneSpared` = 4 players, slot + 1): an Enemies zone of
+  a player lists the caster and the living members of its party at the cast; `StepPlayer` (`PlayerZones::player`), a
+  zone's damage and a rune's trigger skip them whatever team bit they read. A stale team can no longer push a caster
+  with its own spell. The list holds slots: a member who joins the party (or respawns) after the cast is not spared,
+  and a slot taken by a new player while the zone lives is (zones last seconds). Protocol 31 (`ZoneStart` +4 B),
+  player rule 10.
+- **The leaver's roster.** `CastleMoved` sends the leaver the world's roster at once, outside the event's scope.
+
+Pinned by `Fight.APunchInTheOpenWorldHitsAnotherPlayerAndNeverItsCaster` (two clients, with and without `pvp`: the
+target shoved and hurt, the caster with no correction), `Magic.APunchUnderPvpHitsAStrangerAndSparesTheCasterAndItsParty`
+and `EventZone.AWalkInTransfersAtTheBandWithNoCorrection` (the leaver's roster says no team).
+
+### Friendly fire (decided 2026-12-09)
+
+The owner: "add reduced friendly fire damage also". Decided:
+
+- A team mate (the same team, or in the castle event the same side) and a party member take
+  `amount * friendly_fire / 1000` of a player's damage, rounded down (`sim::ApplyDamage`, `DamageResult::friendly`).
+  The session key `friendly_fire` (0..1000, default 250: a quarter; 0 turns it off for an arena). Integers only.
+- Friendly fire marks no hit, sets no last attacker and credits no kill (not the friend, and not an enemy who hit the
+  victim before). Self-damage stays off.
+- It reaches team mates through area damage only: the blast's reach, Wildfire's scorch, Firestorm Sweep, the splashes,
+  Burning and hot matter (their skips of the caster's team are gone; `DealDamage` scales). A projectile or a fist never
+  stops at a friend, and Enemies zones (with their damage) never act on one. In the castle event the attacker sides
+  share team 2 and are enemies by side, so they now take each other's area damage whole (before: none of it).
+- Charged casts still never kill from full health: friendly fire only takes less.
+- `Server::Stats::friendlyHits` counts the friendly events that took health, `partyDamageBlocked` the party events
+  that took none.
+
+Pinned by `Combat.FriendlyFireTakesAQuarterAndSelfDamageNothing`, `PartyNet.AnInviteMakesAPartyAndMembersTakeOnlyFriendlyFire`
+(250 and 0), `CastleEvent.RespawnDelaysFollowTheSidesAndAttackerSidesHurtEachOther` (the own side takes a quarter) and the
+sim tests whose ally now gets whole events (`Rules.ABlastDamagesEnemiesInRangeOnly`, `Magic.PitchBurnsThenExpires`,
+`Magic.SlagBurnsOnContactUntilItSets`; the cast golden hash is re-pinned for the same reason, its ops unchanged).
+
+Damage counts only in a `Live` round (or under `pvp` in the open world): `Countdown` and `Ended` carve but never hurt. A blast at a player's feet
 leaves it in the crater; a second blast at the crater's floor takes less (the rim stands between).
 
 ## Round

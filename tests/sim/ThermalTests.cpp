@@ -128,7 +128,8 @@ namespace {
 }
 
 // Pitchfall lobbed onto open ground: a carpet of pitch lands on the arrival; an enemy standing in it takes the splash
-// and about 15 HP/s, an ally nothing; it burns out with its lifetime (no spread) and the hazard stops with it.
+// and about 15 HP/s, an ally friendly fire (whole events here; the server scales them); it burns out with its lifetime
+// (no spread) and the hazard stops with it.
 TEST(Magic, PitchBurnsThenExpires) {
     ThermalYard yard;
     ASSERT_TRUE(yard.initialized);
@@ -156,7 +157,9 @@ TEST(Magic, PitchBurnsThenExpires) {
     EXPECT_EQ(enemyHit, 45u) << "the splash";
     EXPECT_GE(enemyBurn, 9u) << "about 11 HP in its first second";
     EXPECT_LE(enemyBurn, 17u);
-    EXPECT_EQ(DamageTo(second, 3), (std::pair<uint32_t, uint32_t>{0, 0})) << "friendly fire is off";
+    // fight.md "Friendly fire": the ally gets whole events where it stands in the pitch; the server takes its share.
+    const auto [allyHit, allyBurn] = DamageTo(second, 3);
+    EXPECT_GT(allyHit + allyBurn, 0u) << "the ally in the pitch";
     // The pitch is no collider: a player walks through it.
     EXPECT_FALSE(sim::IsCollider(yard.simulation.Materials(), pitch));
     EXPECT_TRUE(sim::IsOpenId(pitch));

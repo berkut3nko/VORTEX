@@ -509,3 +509,30 @@ TEST(Hollowkeep, ACauldronPoursPitchThroughItsMurderHole) {
     EXPECT_LT(glm::length(glm::vec2(hit.x - first->pourTo.x, hit.z - first->pourTo.z)), 1.0f) << "it falls straight through the hole";
     EXPECT_LT(std::abs(hit.y - first->pourTo.y), 0.5f) << "onto the passage's floor";
 }
+
+// Building doors (mechanisms.md "Building doors") on a baked map: the land structures' doorways give doors, and two
+// plans of the same map give the same doors (what a server and every client build without a message).
+TEST(BuildingDoors, TheLandPlanGivesTheSameDoorsEveryTime) {
+    const Baked& b = Castle();
+    const voxel::LandStructures s1 = voxel::PlanLandStructures(b.map, b.land);
+    const voxel::LandStructures s2 = voxel::PlanLandStructures(b.map, b.land);
+    const std::vector<sim::BuildingDoor> d1 = sim::PlanBuildingDoors(s1, b.land.voxelSize, b.land.materials);
+    const std::vector<sim::BuildingDoor> d2 = sim::PlanBuildingDoors(s2, b.land.voxelSize, b.land.materials);
+    size_t doorways = 0;
+    for (const voxel::LandStructureSite& site : s1.sites)
+        if (site.group != voxel::LandStructureGroup::Dungeon && site.kind != voxel::LandStructureKind::VillageWall) doorways += site.plan.openings.size();
+    ASSERT_GT(doorways, 0u) << "the map's structures cut doorways";
+    EXPECT_GT(d1.size(), doorways / 2);
+    EXPECT_LE(d1.size(), doorways);
+    ASSERT_EQ(d1.size(), d2.size());
+    for (size_t i = 0; i < d1.size(); ++i) {
+        EXPECT_EQ(d1[i].key, d2[i].key);
+        EXPECT_EQ(d1[i].leaf.spawnVoxel, d2[i].leaf.spawnVoxel);
+        EXPECT_EQ(d1[i].leaf.model->Size(), d2[i].leaf.model->Size());
+        EXPECT_EQ(d1[i].leaf.desc.pivotQ, d2[i].leaf.desc.pivotQ);
+        // Every door stands where its doorway is: within a metre of its middle, on its sill.
+        const glm::dvec3 spawn = glm::dvec3(d1[i].leaf.spawnVoxel) * static_cast<double>(b.land.voxelSize);
+        EXPECT_LT(std::abs(spawn.y - d1[i].middle.y), static_cast<double>(b.land.voxelSize)) << i;
+        EXPECT_LT(std::abs(spawn.x - d1[i].middle.x) + std::abs(spawn.z - d1[i].middle.z), 1.5) << i;
+    }
+}

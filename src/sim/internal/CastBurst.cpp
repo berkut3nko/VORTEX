@@ -77,7 +77,7 @@ namespace vortex::sim::castplan {
         double nearest = terrain.hit ? static_cast<double>(terrain.distance) : reach;
         bool atPlayer = false;
         for (const SpellTarget& t : targets) {
-            if (t.player == cast.player || t.team == cast.team) continue;
+            if (!Hostile(cast, t)) continue;   // a friend never stops the fist (fight.md "Open-world PvP")
             const double hitT = RayCapsule(cast.eye, d, glm::dvec3(t.feet), ctx.tuning.radius, ctx.tuning.height, nearest);
             if (hitT >= 0.0 && hitT < nearest) {
                 nearest = hitT;
@@ -118,7 +118,10 @@ namespace vortex::sim::castplan {
         const int64_t reachQ = def.dispelRadiusQ;
         for (const Zone& z : simulation.Zones().All()) {
             const auto owner = ctx.zoneOwners.find(z.zoneId);
-            if (owner == ctx.zoneOwners.end() || !owner->second.dispellable || owner->second.casterTeam == cast.team) continue;
+            if (owner == ctx.zoneOwners.end() || !owner->second.dispellable) continue;
+            // A friend's zone stays: its team's, or under open-world PvP (both of no team) only the caster's own.
+            const bool open = cast.pvp && cast.team == kNoTeam && owner->second.casterTeam == kNoTeam;
+            if (open ? owner->second.caster == cast.player : owner->second.casterTeam == cast.team) continue;
             if (z.startTick > tZ || z.EndTick() <= tZ) continue;
             if (ZoneCentreDistanceSq(z, glm::i64vec3(out.hitQ)) > reachQ * reachQ) continue;
             cancels.emplace_back(z.zoneId, tZ);

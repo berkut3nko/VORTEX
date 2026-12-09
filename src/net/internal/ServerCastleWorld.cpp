@@ -86,6 +86,7 @@ namespace vortex::net {
         cw.rules.holdTicks = 30u * 60u;
         cw.rules.endSession = false;
         cw.rules.pve = settings.session.fight.pve;
+        cw.rules.friendlyFirePermille = settings.session.fight.friendlyFirePermille;   // fight.md "Friendly fire"
         voxel::MaterialLibrary scratch;
         const voxel::FortPlan plan =
             voxel::PlanFort(*region.land, sim::RegionLandSettings(region, *region.land, voxel::RegisterDefaultWorldMaterials(scratch)));
@@ -278,9 +279,13 @@ namespace vortex::net {
             SendRoster();
         } else if (from == cw.zoneId) {
             f.team = sim::kNoTeam;
+            f.side = 0;   // the event keeps the slot's side (slotSide) for a return; outside, no side is a friend
             ++cw.stats.leaves;
             Log::Info("Castle: slot {} leaves the event zone at tick {}, {:.1f} m from the centre", p.slot, Tick(), DomeDistance(feet));
             Send(p.id, Channel::Events, Encode(RoundUpdate{}));   // the world's sandbox again
+            // The world's roster, to the leaver (the owner's report of 2026-12-09): the event's roster below goes to its members
+            // only, so the leaver kept team 2 and predicted its own Enemies zones (its Punch's shove), which the server took back.
+            Send(p.id, Channel::Events, Encode(MakeRoster()));
             CastleScope scope(*this);
             SendRoster();
         }
@@ -468,6 +473,7 @@ namespace vortex::net {
         for (const auto [entity, netId] : zone->simulation->Scene().Registry().view<const scene::NetId>().each()) bodies.push_back(entity);
         for (const scene::Entity e : bodies) sim::Despawn(*zone->simulation, e, scene::DespawnReason::Destroyed);
         zone->mechanisms.clear();
+        zone->doors.Forget();
         zone->cauldrons.clear();
         zone->bell = scene::kNoEntity;
         DrainDespawns();

@@ -340,7 +340,8 @@ export namespace vortex::net {
         // [world-4] parties (open-world.md "Parties").
         uint32_t partyInvites = 0;        ///< PartyInvite messages taken (sent on or refused)
         uint32_t partyJoins = 0;          ///< accepted invites
-        uint32_t partyDamageBlocked = 0;  ///< damage events dropped between members of one party
+        uint32_t partyDamageBlocked = 0;  ///< damage events between members of one party that took no health (friendly_fire 0)
+        uint32_t friendlyHits = 0;        ///< damage events that took friendly fire's share, more than 0 (a team mate or a party member)
         uint32_t rostersSent = 0;         ///< Roster broadcasts (at most one per tick: StepFight sends a changed roster)
         /// [castle-7] Siege compass marks made, by sim::SiegeMarkKind (a refresh of a live mark is not a new one).
         std::array<uint32_t, 8> siegeMarks{};
@@ -531,6 +532,13 @@ export namespace vortex::net {
         const sim::GoblinSet& Goblins() const;
         /// @brief [chr-3] Tests: goblins at `homes` round `middle` in place of a land region's dungeon (any region).
         void PlaceGoblins(std::span<const voxel::GoblinHome> homes, const glm::vec3& middle);
+        /// @brief Building doors (mechanisms.md "Building doors"). Tests: these doors in place of a land world's plan (any
+        /// region); every sim zone builds them near its players from the next step on.
+        void SetBuildingDoors(std::vector<sim::BuildingDoor> doors);
+        /// @brief `Doors: P planned, built B, taken away D, broken L (R restored), live N in Z zones, ...`; empty without a plan.
+        std::string DoorLine() const;
+        /// @brief The building doors the sim zone of the player in `slot` holds now (0 without such a player).
+        size_t BuildingDoorsLive(uint8_t slot) const;
         /// @brief [mag-2] The `Magic: server: casts N, refused R, ops O, bytes B, scheduled S, sites C` and the `Zones:
         /// emitted Z, late 0, cancelled C` lines (the server's zones are never late).
         std::string MagicLine() const;
