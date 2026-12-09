@@ -27,10 +27,10 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   live, and takes away the ones past 64 m. The server keeps one set per sim zone; a broken door stays away until the
   idle regeneration heals its cell (G26 logs `Doors: ... built B`). Offline the game steps one set. The world map
   plans 21 doors; the bot run through the longhouse doors at the spawn: 13 passed, 1 not (a first press out of reach),
-  door step at most 0.74 ms. No wire, protocol or player rule change. Open: overlapping zones each build their own copy
-  of a door in the overlap; a broken door comes back only when its own regen cell is reset (a blast whose edits fell
-  in the next cell leaves it away); the 1.5 m "nobody in the doorway" guard is short for the 2.5 m village doorway;
-  the windowed look and feel is the owner's. mechanisms.md "Building doors".
+  door step at most 0.74 ms. No wire, protocol or player rule change. A door waits while a player stands within half
+  its width plus 0.6 m (at least 1.5 m) of its doorway's middle. Open: overlapping zones each build their own copy of
+  a door in the overlap; a broken door comes back only when its own regen cell is reset (a blast whose edits fell in
+  the next cell leaves it away); the windowed look and feel is the owner's. mechanisms.md "Building doors".
 - **Session sync fixes (2026-12-09, the owner's 4-player playtest on game a1638d1):** built, reviewed by an
   assistant, not by the owner. (1) Goblins: a player near them saw none, and was not hunted, when it played in another
   sim zone than the one that steps them (the starter cave lies 143 m from the village's middle, on the village zone's
@@ -328,7 +328,7 @@ never been measured.
 
 ## State
 
-Tests: **1598** in ctest: 1590 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1600** in ctest: 1592 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

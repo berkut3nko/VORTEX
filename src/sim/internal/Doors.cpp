@@ -83,6 +83,7 @@ namespace vortex::sim {
                 door.key = static_cast<uint32_t>(si) * 8U + static_cast<uint32_t>(oi);
                 door.kind = site.kind;
                 door.middle = glm::dvec3(o.at.x, o.sill, o.at.y);
+                door.keepClear = std::max(kDoorKeepClearMin, 0.5 * width * static_cast<double>(vs) + kDoorKeepClearMargin);
                 TemplateMechanism& t = door.leaf;
                 t.model = std::make_shared<voxel::VoxelModel>(std::move(volume), voxel::kWorldPalette, "building door");
                 t.spawnVoxel = alongX ? glm::ivec3(lo, y0, through) : glm::ivec3(through, y0, lo);
@@ -183,8 +184,8 @@ namespace vortex::sim {
         for (const auto& [d, key] : wanted) {
             if (made >= m_Budget.buildsPerStep) break;
             const BuildingDoor& door = *Find(key);
-            // A player in the doorway (within 1.5 m of its middle) would stand inside the new leaf: it waits.
-            if (d < 1.5 || !loaded(door.leaf)) continue;
+            // A player in the doorway (within the door's keepClear of its middle) would stand inside the new leaf: it waits.
+            if (d < door.keepClear || !loaded(door.leaf)) continue;
             if (m_Live.size() >= m_Budget.maxLive) {
                 // The budget is full: the farthest live door gives way if it is past the build distance, at rest and
                 // farther than this one.

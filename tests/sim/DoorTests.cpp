@@ -256,3 +256,29 @@ TEST(BuildingDoors, TheBudgetBuildsTheNearestFirstAndTakesTheFarAway) {
     EXPECT_TRUE(wide.Step(f.simulation, east, &brokenRecord).built.empty());
     EXPECT_FALSE(wide.Doors().contains(5 * 8));
 }
+
+TEST(BuildingDoors, AWideDoorWaitsWhileAPlayerStandsInItsDoorway) {
+    // A 2.5 m village doorway (half 1.25 m) in a wall along z at x = 3 m, and a 1.25 m house doorway at x = -3 m.
+    voxel::LandStructures p;
+    voxel::LandStructureSite wide = Site(voxel::LandStructureKind::Longhouse, {{{3.0f, 0.0f}, {0.0f, 1.0f}}});
+    wide.plan.openings[0].half = 1.25f;
+    p.sites.push_back(wide);
+    p.sites.push_back(Site(voxel::LandStructureKind::House, {{{-3.0f, 0.0f}, {0.0f, 1.0f}}}));
+    const auto plan = std::make_shared<const std::vector<sim::BuildingDoor>>(sim::PlanBuildingDoors(p, kDoorVoxel, DoorIds()));
+    ASSERT_EQ(plan->size(), 2u);
+    EXPECT_NEAR((*plan)[0].keepClear, 1.25 + sim::kDoorKeepClearMargin, 1e-9);
+    EXPECT_EQ((*plan)[1].keepClear, sim::kDoorKeepClearMin);
+    DoorField f;
+    ASSERT_TRUE(f.initialized);
+    sim::DoorSet set(plan);
+
+    // At the wide doorway's jamb (1.7 m along the wall from its middle, past the old flat 1.5 m): no wide door yet.
+    const glm::dvec3 jamb[] = {{3.0, kDoorGround, 1.7}};
+    StepDoorsFor(f, set, jamb, 2);
+    EXPECT_FALSE(set.Doors().contains(0));
+    EXPECT_TRUE(set.Doors().contains(8));
+    // Out of the doorway: it is built.
+    const glm::dvec3 out[] = {{3.0, kDoorGround, 2.5}};
+    StepDoorsFor(f, set, out, 1);
+    EXPECT_TRUE(set.Doors().contains(0));
+}

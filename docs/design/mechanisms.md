@@ -1050,6 +1050,9 @@ world: a doorway that a land structure cuts gets a door. Settled at the start, e
 - **Hash.** An integer hash of the doorway's voxels and the site index picks the hinge jamb (bit 0). A ruin (a burned
   farmstead or row, a tower stump, a ruined hall) keeps a door in 3 of 4 doorways (bits 8 and 9): the others burned or
   fell. The key of a door is `site index * 8 + doorway index`.
+- **Keep clear.** A door is not built while a player's feet are nearer its doorway's middle than its `keepClear`: half
+  the leaf's width plus 0.6 m (`kDoorKeepClearMargin`: the capsule's 0.3 m and room), at least 1.5 m
+  (`kDoorKeepClearMin`). The 2.5 m village doorways wait at 1.85 m, so a closed leaf is never built into a player.
 - **Session.** On a land world server with sim zones (`StartDoors`, `Doors: N building doors planned (...)`), every
   sim zone has a `sim::DoorSet` (`Zone::doors`, ServerDoors.cpp). Every `kDoorStepTicks` (10) ticks each set steps with
   the feet of its zone's players: a door within 48 m of one of them, whose leaf box (and its swing) has every chunk

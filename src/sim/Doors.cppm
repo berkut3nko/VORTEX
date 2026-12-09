@@ -29,6 +29,9 @@ export namespace vortex::sim {
         uint32_t key = 0;
         voxel::LandStructureKind kind = voxel::LandStructureKind::House;
         glm::dvec3 middle{0.0};          ///< metres: the doorway's middle on its sill
+        /// metres: no player may stand nearer the middle than this when the door is built (half the leaf's width plus
+        /// kDoorKeepClearMargin, at least kDoorKeepClearMin), so a closed leaf is never built into a player.
+        double keepClear = 1.5;
         TemplateMechanism leaf;          ///< one Door, usable with E, hinged on one jamb (DoorSet builds it from a copy of the model)
     };
 
@@ -52,6 +55,10 @@ export namespace vortex::sim {
     };
     /// @brief The ticks between two steps of a door set (server and offline).
     inline constexpr uint32_t kDoorStepTicks = 10;
+    /// metres added to half a leaf's width for its keep-clear distance (a player's capsule radius and some room)
+    inline constexpr double kDoorKeepClearMargin = 0.6;
+    /// metres: the smallest keep-clear distance
+    inline constexpr double kDoorKeepClearMin = 1.5;
 
     /// @brief What one step did.
     struct DoorStepResult {
