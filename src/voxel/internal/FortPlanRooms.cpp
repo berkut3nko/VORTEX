@@ -186,7 +186,18 @@ namespace vortex::voxel::fortplan {
                 const float f0 = 7.0f + (foot - 7.0f) * run / total, f1 = 7.0f + (foot - 7.0f) * (run + len) / total;
                 tunnel(legs[size_t(k)], legs[size_t(k + 1)], f0, f1, 0.5f, 2.25f);
                 run += len;
-                if (k > 0) fbox(legs[size_t(k)].x - 0.5f, legs[size_t(k)].y - 0.5f, legs[size_t(k)].x + 0.5f, legs[size_t(k)].y + 0.5f, f0, f0 + 2.0f, 0);   // the turn
+                // The turn, 0.25 m longer back along the leg in and on along the leg out: the leg out's lining (stamped after
+                // the leg in) narrowed the leg in's end to 0.5 m, under a body's 0.6 m; and up to the linings' top (2.5 m): at
+                // 2.0 m their lintel left a body under 1.75 m of head room where the leg in rises from the turn.
+                if (k > 0) {
+                    const glm::vec2 at = legs[size_t(k)];
+                    glm::vec2 a = at - 0.5f, b = at + 0.5f;
+                    for (const glm::vec2 d : {(legs[size_t(k - 1)] - at) / Length(legs[size_t(k - 1)] - at), (legs[size_t(k + 1)] - at) / Length(legs[size_t(k + 1)] - at)}) {
+                        a = glm::min(a, at - 0.5f + d * 0.25f);
+                        b = glm::max(b, at + 0.5f + d * 0.25f);
+                    }
+                    fbox(a.x, a.y, b.x, b.y, f0, f0 + 2.5f, 0);
+                }
                 // A torch on each turn's outer face: the first turn's south face, the second's north face.
                 if (k == 1) tunnelTorches.push_back({legs[1].x, legs[1].y + 0.5f, f0, {0.0f, -1.0f}});
                 if (k == 2) tunnelTorches.push_back({legs[2].x, legs[2].y - 0.5f, f0, {0.0f, 1.0f}});

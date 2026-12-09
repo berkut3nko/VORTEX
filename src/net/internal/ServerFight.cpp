@@ -431,6 +431,19 @@ namespace vortex::net {
         EmitMechanismChanges(changes);
     }
 
+    void Server::Impl::CastleGatesUp() {
+        // The template's order: per portcullis its gate, then its lever (G2 outer, G2 inner, G3). A lever toggles, so a
+        // gate a defender lowered in the muster is raised and one already up stays up.
+        for (size_t lever = 1; lever < zone->mechanisms.size() && lever <= 5; lever += 2) {
+            const scene::Entity gate = zone->mechanisms[lever - 1];
+            if (gate == scene::kNoEntity) continue;
+            const scene::Mechanism* m = zone->simulation->Scene().TryGet<scene::Mechanism>(gate);
+            if (!m || m->desc.kind != scene::MechanismKind::Portcullis) continue;
+            if (m->track.count > 0 && m->track.Newest().targetPos == m->desc.maxPos) continue;
+            CastleLever(lever);
+        }
+    }
+
     std::optional<glm::dvec3> Server::Impl::CastleSpawn(uint8_t slot) {
         if (!castleEvent.plan) return std::nullopt;
         const std::vector<sim::CastlePlayer> ps = CastlePlayers();
@@ -559,8 +572,9 @@ namespace vortex::net {
                 voxel::PlanFort(*region.land, sim::RegionLandSettings(region, *region.land, voxel::RegisterDefaultWorldMaterials(scratch)));
             castleEvent.plan = sim::MakeCastleEventPlan(plan);
             castleEvent.compass.emplace(sim::MakeSiegeCompassPlan(plan));
-            CastleLever(1);   // the castle stands open: G2's portcullises up
-            CastleLever(3);
+            // The castle stands open (castle-siege.md "Phases": every gate up): G2's portcullises and G3's. With G3 down the
+            // way to the hall was shut while no cast inside the walls runs (the owner's playtest of 2026-12-09).
+            CastleGatesUp();
             Log::Info("Castle: the event at ({:.1f}, {:.1f}), dome {:.0f} m; open", castleEvent.plan->domeCentre.x, castleEvent.plan->domeCentre.y,
                       castleEvent.plan->domeRadius);
         }
@@ -660,8 +674,7 @@ namespace vortex::net {
             for (const sim::CastlePlayer& p : ps) fight.fighters[p.slot].team = sim::kSiegeAttackers;
             castleEvent.run.tickets.clear();
             castleEvent.run.members.clear();
-            CastleLever(1);
-            CastleLever(3);
+            CastleGatesUp();
             Log::Info("Castle: no attacker came; open again at tick {}", tick);
             SendRound();
         }

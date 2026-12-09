@@ -964,6 +964,8 @@ namespace vortex::net {
         void CastleAfterDeath(uint8_t slot);
         bool OnSpawnChoice(Peer& p, std::span<const uint8_t> bytes);
         void CastleLever(size_t index);
+        /// Every portcullis up (castle-siege.md "Phases", Open): pulls only the levers whose gate is not on its way up.
+        void CastleGatesUp();
         void StepCompass(const std::vector<sim::CastlePlayer>& players);
         /// [castle-7] A gate's mechanism touched: every hit of `r` on a mechanism, or `slot`'s use (`changes`: the lever and its
         /// gate) when the slot is no defender. The compass marks the gate (castle-siege.md "Siege compass").

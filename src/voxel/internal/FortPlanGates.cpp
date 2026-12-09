@@ -91,10 +91,12 @@ namespace vortex::voxel::fortplan {
         // The jambs beside G2's grooves are ashlar, not the batter's granite: the gate by force bores or blasts a way round
         // a dropped portcullis there (castle-siege.md R1). They reach the passage's face (z 3): a jamb that stopped 0.25 m
         // short left granite between the notch and the passage, open only in the groove. The groove (cut before) stays open.
+        // Past the groove they reach 1.5 m in: a body (0.6 m) that came round the bars turns back into the passage there,
+        // clear of the bars and of the granite beyond the notch.
         for (const float x : {15.0f, 21.0f}) {
-            fbox(x - 1.0f, 1.75f, x + 1.0f, 2.75f, 0.0f, 2.25f, m.ashlar);
+            fbox(x - 1.0f, 1.75f, x + 1.5f, 2.75f, 0.0f, 2.25f, m.ashlar);
             fbox(x - 1.0f, 2.75f, x - 0.25f, 3.0f, 0.0f, 2.25f, m.ashlar);
-            fbox(x + 0.25f, 2.75f, x + 1.0f, 3.0f, 0.0f, 2.25f, m.ashlar);
+            fbox(x + 0.25f, 2.75f, x + 1.5f, 3.0f, 0.0f, 2.25f, m.ashlar);
         }
         // 6. G1: the passage through the barbican's west wall between its gate towers, 4 m wide and 4 m high, a lintel and
         // the parapet over it; the drawbridge's deck over the ditch on 2 trestles (a fixed bridge until [mech-3]).

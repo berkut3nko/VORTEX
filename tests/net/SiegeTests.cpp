@@ -13,10 +13,12 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 import vortex.core;
 import vortex.voxel;
+import vortex.scene;
 import vortex.sim;
 import vortex.net;
 
@@ -542,4 +544,67 @@ TEST(Siege, ABlastAtATunnelTorchPutsItOutOnEveryClient) {
         EXPECT_EQ(e.missing, 0u);
         EXPECT_EQ(e.extra, 0u);
     }
+}
+
+// [castle-4] The route bots' steps (castle-siege.md "Bots"): R1 walks out of G2's inner notch past the open door's leaf; R4
+// climbs to the mine's mouth first; R5 walks the tunnel's long leg and the undercroft; every route ends in the sanctum.
+TEST(SiegeRoutes, EachRouteHasTheStepsItsBotNeeds) {
+    const Castle& c = KnollCastle();
+    ASSERT_TRUE(c.plan.placed);
+    const std::vector<net::SiegeRoute> routes = net::MakeSiegeRoutes(c.plan);
+    const auto route = [&](const char* name) -> const net::SiegeRoute* {
+        for (const net::SiegeRoute& r : routes)
+            if (r.name == name) return &r;
+        return nullptr;
+    };
+    const auto names = [](const net::SiegeRoute& r) {
+        std::vector<std::string> out;
+        for (const net::SiegeStep& s : r.steps) out.push_back(s.name);
+        return out;
+    };
+    for (const char* name : {"R1", "R2", "R3", "R4", "R5"}) {
+        const net::SiegeRoute* r = route(name);
+        ASSERT_NE(r, nullptr) << name;
+        ASSERT_FALSE(r->steps.empty()) << name;
+        EXPECT_EQ(r->steps.back().name, "sanctum") << name;
+    }
+    const std::vector<std::string> r1 = names(*route("R1"));
+    const auto inner = std::find(r1.begin(), r1.end(), "G2 inner");
+    ASSERT_NE(inner, r1.end());
+    ASSERT_NE(inner + 1, r1.end());
+    EXPECT_EQ(*(inner + 1), "G2 doors") << "the walk out of the inner notch";
+    const net::SiegeRoute& r4 = *route("R4");
+    EXPECT_EQ(r4.steps.front().name, "mouth stairs");
+    EXPECT_EQ(r4.steps.front().kind, net::SiegeStep::Kind::Stairs);
+    EXPECT_EQ(r4.steps[1].kind, net::SiegeStep::Kind::Breach);
+    EXPECT_NEAR(r4.steps.front().at.y, r4.steps[1].box.min.y, 1.0e-4f) << "the stairs end on the bore's floor";
+    const std::vector<std::string> r5 = names(*route("R5"));
+    const auto tunnel = std::find(r5.begin(), r5.end(), "tunnel");
+    ASSERT_NE(tunnel, r5.end()) << "the walk targets in the tunnel's long leg";
+    ASSERT_NE(tunnel + 1, r5.end());
+    EXPECT_EQ(*(tunnel + 1), "undercroft");
+}
+
+// [castle-6] The castle stands open in Open (castle-siege.md "Phases"): every portcullis rises, G3's too. With G3 down
+// the way to the hall was shut while no cast inside the walls runs (the owner's playtest of 2026-12-09).
+TEST(CastleEventNet, EveryPortcullisStandsOpenWhileTheCastleIsOpen) {
+    const Castle& c = KnollCastle();
+    net::ServerSettings s = SiegeSettings(c);
+    s.session.fight.castleEvent = true;
+    SiegeField f(s);
+    ASSERT_TRUE(f.started);
+    SiegeField::Bot& bot = f.AddBot();
+    ASSERT_TRUE(f.Until([&] { return bot.client->State() == net::ClientState::Playing && bot.client->RoundOf().castle.Active(); }, 1200));
+    const auto raised = [&] {
+        uint32_t up = 0, all = 0;
+        for (const auto [e, m] : f.server.Simulation().Scene().Registry().view<const scene::Mechanism>().each()) {
+            if (m.desc.kind != scene::MechanismKind::Portcullis) continue;
+            ++all;
+            up += m.track.count > 0 && m.track.Newest().targetPos == m.desc.maxPos ? 1u : 0u;
+        }
+        return std::pair{up, all};
+    };
+    EXPECT_EQ(raised().second, 3u);
+    EXPECT_EQ(raised().first, 3u) << "G2's outer and inner and G3's portcullis rise as the event opens";
+    EXPECT_EQ(bot.client->RoundOf().phase, sim::RoundPhase::Warmup);
 }

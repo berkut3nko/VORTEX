@@ -57,10 +57,22 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   [design/open-world.md](design/open-world.md) "Zones".
 - **[castle-4]..[castle-7] the castle-finish work (2026-12-08):** built in part, not reviewed; owner check 46.
   Built: Forfeit, the held box judged where ops land, the gates' marks, cauldrons, the bell's marks, tunnel torches
-  that go out, the event in `--siege-sim`. The routes work (2026-12-08): R2 reaches the sanctum unopposed in
-  32.6 s (5 % loss), the siege gate is G30 (tier full), G2's and G3's jambs reach the passage. Open: R1 (stopped at
-  G2's outer notch), R3, R4 and R5 to the sanctum, the well, the other doors, the defend bots' use of bars and
-  cauldrons.
+  that go out, the event in `--siege-sim`. The siege gate is G30 (tier full); G2's and G3's jambs reach the
+  passage. The castle guide (2026-12-09, after the owner's 4-player playtest): a marker and the map's `EVENT START`
+  at the hall, lines in the dome that say how to start the event and why magic is off, the claim's prompt in the
+  hall, and every portcullis up while the castle is open; owner check 59. Open: R3 to the sanctum, the well, the
+  other doors, the defend bots' use of bars and cauldrons.
+
+  First siege matrix (2026-12-09, `--siege-sim att:RN`, one attacker, unopposed, no loss, 18 000 ticks; every run
+  `hashes equal`):
+
+  | Route | Way in | Sanctum at | Blasts | Stairs | Casts that hit a body |
+  |---|---|---|---|---|---|
+  | R1 | G2's two portcullises and doors, the outer ward, G3 | 43.6 s | 31 | 0 | 0 |
+  | R2 | stairs, breach 1, the ward, G3 | 29.2 s | 38 | 2 | 0 |
+  | R3 | one flight up the east wall to the ward | not reached (held on the flight's top landing) | 0 | 2 | 0 |
+  | R4 | the mouth stairs, breaches 1 and 3, stairs, the ward, G3 | 41.9-61.1 s | 89-96 | 2-5 | 1-2 |
+  | R5 | breach 1, the tunnel, the undercroft | 15.9 s | 7 | 0 | 0 |
   [design/castle-siege.md](design/castle-siege.md#stages).
 - **[castle-8] the castle event on the world server:** built in part, not reviewed. Open: the dome shell, the banner
   poles, the HUD line at the crossing, charges for members. [design/castle-siege.md](design/castle-siege.md#stages).
@@ -245,7 +257,7 @@ never been measured.
 
 ## State
 
-Tests: **1530** in ctest: 1522 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1534** in ctest: 1526 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

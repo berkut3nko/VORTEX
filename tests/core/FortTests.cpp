@@ -687,6 +687,9 @@ TEST(Fort, G2TrapsBetweenTwoPortcullisesUnderFiveMurderHoles) {
     for (const float x : {15.0f, 21.0f}) {
         EXPECT_EQ(voxels.Plan(x, 3.0f, 3.1f), 0) << "the groove at x " << x;
         EXPECT_EQ(voxels.Plan(x, 4.75f, 5.0f), 0) << "the slot through the murder room's floor at x " << x;
+        // The jamb beside each groove is ashlar 1.5 m on past it: its notch, blasted, leaves a 0.6 m body room to turn
+        // back into the passage past the bars (R1).
+        EXPECT_EQ(voxels.Plan(x + 1.375f, 1.0f, 2.25f), m.ashlar) << "the jamb past the groove at x " << x;
     }
     for (const float x : {16.0f, 17.0f, 18.0f, 19.0f, 20.0f}) EXPECT_EQ(voxels.Plan(x, 4.75f, 5.0f), 0) << "a murder hole at x " << x;
     EXPECT_EQ(voxels.Plan(17.5f, 4.75f, 5.0f), m.planks) << "the floor between the holes";

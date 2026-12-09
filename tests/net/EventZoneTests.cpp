@@ -13,12 +13,14 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 import vortex.core;
 import vortex.voxel;
 import vortex.sim;
 import vortex.net;
+import vortex.scene;
 
 using namespace vortex;
 
@@ -305,6 +307,17 @@ TEST(EventZone, TheResetBringsThePristineCastleBackToAClientInView) {
     const glm::vec2 centre = w.event.domeCentre;
     StandAt(f, bot, centre + glm::vec2(0.0f, 80.0f));
     ASSERT_EQ(f.server.ZoneOfSlot(slot), f.server.EventZoneId());
+    // The castle stands open (castle-siege.md "Phases"): every portcullis up, G3's too (the playtest of 2026-12-09).
+    const auto raised = [&] {
+        uint32_t up = 0, all = 0;
+        for (const auto [e, m] : f.server.SimulationOf(slot).Scene().Registry().view<const scene::Mechanism>().each()) {
+            if (m.desc.kind != scene::MechanismKind::Portcullis) continue;
+            ++all;
+            up += m.track.count > 0 && m.track.Newest().targetPos == m.desc.maxPos ? 1u : 0u;
+        }
+        return std::pair{up, all};
+    };
+    EXPECT_EQ(raised(), std::pair(3u, 3u)) << "after the first build";
     // A gold box 70 m south of the centre, in the dome and in the client's window.
     const glm::vec3 feet = f.Ground(slot, centre.x, centre.y + 70.0f);
     const glm::ivec3 v = f.server.SimulationOf(slot).World().WorldToVoxel(glm::dvec3(feet));
@@ -330,6 +343,7 @@ TEST(EventZone, TheResetBringsThePristineCastleBackToAClientInView) {
     for (int i = 0; i < 600; ++i) f.Pass();   // the hash checks run over the window meanwhile
     ASSERT_TRUE(f.Until([&] { return f.Settled(); }, 20000));
     EXPECT_EQ(f.server.Entities(slot).size(), bodies) << "the template's mechanisms and props again";
+    EXPECT_EQ(raised(), std::pair(3u, 3u)) << "after the reset";
     f.ExpectAgree(bot);
     const voxel::WorldHashResult client = bot.client->Hash();
     EXPECT_EQ(client.hash, f.server.HashOver(bot.client->SyncWindow()).hash);
@@ -404,7 +418,8 @@ TEST(EventZone, TheResetIsSpreadOverTicksAndEveryChunkComesBack) {
     bot.input.buttons = 0;
     EXPECT_FALSE(f.server.CastleResetRunning());
     EXPECT_GE(passes, static_cast<int>((edited.size() + 3) / 4) - 1) << "spread over ticks";
-    EXPECT_GT(bot.client->Prediction().castsRejected, rejectedBefore) << "the member's cast was refused";
+    // The refusal travels back: a cast in the reset's last ticks is refused there, and its answer comes after the end.
+    EXPECT_TRUE(f.Until([&] { return bot.client->Prediction().castsRejected > rejectedBefore; }, 60)) << "the member's cast was refused";
     EXPECT_EQ(left(), 0u);
     EXPECT_EQ(f.server.HashOver(spot).hash, pristine.hash);
     EXPECT_EQ(f.server.CastleResets(), 1u);

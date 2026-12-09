@@ -241,6 +241,66 @@ namespace vortex::sim {
         return t;
     }
 
+    CastleGuide MakeCastleGuide(const CastleGuideInput& in) {
+        CastleGuide g;
+        const CastleEventView& v = in.view;
+        if (!v.Active()) return g;
+        const bool inDome = InDome(v, in.feet);
+        const uint32_t left = in.phaseEndTick > in.serverTick ? in.phaseEndTick - in.serverTick : 0;
+        switch (in.phase) {
+        case RoundPhase::Warmup: {
+            const int claim = Seconds(v.claimNeed, in.tickSeconds);
+            g.pin = true;
+            g.pinAt = {0.5f * (in.hall.min.x + in.hall.max.x), in.hall.min.y + 1.0f, 0.5f * (in.hall.min.z + in.hall.max.z)};
+            g.pinText = "START THE EVENT HERE - THE HALL";
+            if (in.hall.Holds(in.feet)) {
+                // The contest counts the claimant's rivals: a rival reads of the claim, not of itself.
+                if (v.claimSide != 0 && v.claimSide != in.ownSide)
+                    g.prompt = "ANOTHER GROUP IS CLAIMING HOLLOWKEEP. STAY HERE: THE FIRST GROUP IN WINS";
+                else if (v.claimSide != 0 && v.contest > 0)
+                    g.prompt = "CLAIM CONTESTED - " + std::to_string(v.contest) + (v.contest == 1 ? " OTHER" : " OTHERS") +
+                               " INSIDE THE WALLS. STAY HERE: THE FIRST GROUP IN WINS";
+                else if (v.claimSide != 0)
+                    g.prompt = "CLAIMING HOLLOWKEEP - STAY IN THE HALL " +
+                               std::to_string(Seconds(v.claimNeed > v.claimTicks ? v.claimNeed - v.claimTicks : 0, in.tickSeconds)) + " S";
+                else
+                    g.prompt = "STAND IN THE HALL " + std::to_string(claim) + " S TO CLAIM HOLLOWKEEP AND DEFEND IT";
+                g.pin = false;
+            }
+            if (inDome && g.prompt.empty()) {
+                g.hints = {"CASTLE EVENT: ONE GROUP DEFENDS HOLLOWKEEP, THE OTHERS ATTACK IT",
+                           "TO START: GO TO THE HALL (THE MARKER) AND STAND IN IT FOR " + std::to_string(claim) + " S",
+                           "NO MAGIC INSIDE THE WALLS UNTIL A GROUP CLAIMS THE HALL"};
+            }
+            break;
+        }
+        case RoundPhase::Muster: {
+            if (!inDome) break;
+            const bool waiting = (v.flags & CastleEventView::kWaiting) != 0;
+            const std::string when = waiting ? std::string("WHEN AN ATTACKER COMES") : "IN " + std::to_string(Seconds(left, in.tickSeconds)) + " S";
+            if (v.defenders != 0 && in.ownSide == v.defenders)
+                g.hints = {"YOUR GROUP HOLDS HOLLOWKEEP - GET READY", "THE ATTACK STARTS " + when};
+            else
+                g.hints = {"HOLLOWKEEP IS CLAIMED - YOU ATTACK", "YOUR MAGIC INSIDE THE WALLS COMES BACK " + when,
+                           "TO WIN: HOLD THE SANCTUM IN THE KEEP"};
+            break;
+        }
+        case RoundPhase::Live:
+        case RoundPhase::Ended:
+        case RoundPhase::Countdown: break;
+        }
+        return g;
+    }
+
+    std::string CastleHeldReason(const CastleGuideInput& in) {
+        const uint32_t left = in.phaseEndTick > in.serverTick ? in.phaseEndTick - in.serverTick : 0;
+        if (in.phase == RoundPhase::Muster) {
+            if ((in.view.flags & CastleEventView::kWaiting) != 0) return "NO MAGIC INSIDE THE WALLS UNTIL THE ATTACK STARTS";
+            return "NO MAGIC INSIDE THE WALLS FOR " + std::to_string(Seconds(left, in.tickSeconds)) + " S - THE ATTACK STARTS THEN";
+        }
+        return "NO MAGIC INSIDE THE WALLS UNTIL A GROUP CLAIMS THE HALL";
+    }
+
     CastleStep StepCastleEvent(CastleEventState& s, const CastleEventPlan& plan, std::span<const CastlePlayer> players, uint32_t tick,
                                const CastleEventRules& rules) {
         CastleStep out;
@@ -495,8 +555,8 @@ namespace vortex::sim {
             if (name.starts_with("R4") && !r.open.empty()) out.mine = RoomOf(r.open[0]);
             if (name.starts_with("R5") && !r.open.empty()) out.plug = RoomOf(r.open[0]);
         }
-        out.breaches.push_back(PlanRoom(plan, {14.0f, 0.0f, 1.75f}, {16.0f, 2.25f, 3.0f}));
-        out.breaches.push_back(PlanRoom(plan, {20.0f, 0.0f, 1.75f}, {22.0f, 2.25f, 3.0f}));
+        out.breaches.push_back(PlanRoom(plan, {14.0f, 0.0f, 1.75f}, {16.5f, 2.25f, 3.0f}));
+        out.breaches.push_back(PlanRoom(plan, {20.0f, 0.0f, 1.75f}, {22.5f, 2.25f, 3.0f}));
         out.breaches.push_back(PlanRoom(plan, {84.0f, 4.0f, 22.25f}, {86.0f, 6.25f, 23.5f}));
         for (const voxel::FortBox& b : plan.closed) out.gates.push_back(RoomOf(b));
         // The wall bays: each wall run of the curtain, the barbican and the core cut into 4 m pieces; a piece that meets the
