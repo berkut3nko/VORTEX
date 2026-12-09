@@ -33,6 +33,15 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   gold; now one rule for the own figure and the others' (`SessionGame::FigureTeam`), checked by G16 across its two
   clients. No wire, protocol or player rule change. Open: a party has no colour (only its members know it); the
   windowed look of the herds and the goblins in the cave is the owner's (owner checks 52 and 58).
+- **[ui-1] the hotbar, the spell wheel, the clean HUD and the settings tabs (2026-12-09):** built, not reviewed by the
+  owner; owner check 60. A hotbar of 5 slots on keys 1-5 (the mouse wheel steps through the 5 only) and a hold-C wheel
+  of 8 sectors per page (FIGHT / BUILD; time not slowed; 1-5 bind the lit spell, saved) replace the 16-slot bar; the
+  old keys stay as `number_keys = classic`. The HUD keeps the minimap, a vitals panel, the hotbar, the crosshair and
+  one context prompt; the key hints and the mode panel move to the settings page's Controls tab. The settings page
+  has four tabs (Graphics, Controls, Audio, Gameplay) and graphics presets Low (the default, the old values) /
+  Medium / High / Ultra: render scale up to 200 %, fog and sky detail, the offline view distance 92-124 m. Client
+  only: no wire, protocol or player rule change. Costs: game-ui.md "Graphics presets and their cost". Not done: a
+  session's view distance (its window stays 48 chunks), items on the hotbar.
 - **[amb-1]..[amb-4] the ambient world (2026-12-08):** built, not reviewed by the owner; owner checks 55-58. A
   20-minute day (sun from the east, the moon at night with the exposure up to 2.4x), stars and one cloud layer in the
   composite pass's sky pixels, seeded weather in 6-minute slots (clear, cloudy, rain, fog; snow above 90 m and by
@@ -303,7 +312,7 @@ found), none needing a GPU (the ENet and relay ones use UDP on 127.0.0.1). The o
 |---|---|---|
 | Build | Pinned dependencies, Vulkan headers fetched, shaders compiled to SPIR-V at build time; presets dev / debug / release / ci (-Werror on engine and game); `tools/build.sh` under build locks; `VORTEX_GRAPHICS=OFF` builds the GPU-free part without a Vulkan loader; BuildInfo (`Build:` line, `--version`); start-up CPU check (exit 4); live server from `tools/install-live.sh`'s copy. | Only Clang tested; no CI; the Windows CPU-check path unverified. |
 | Core | Logging, job system, profiler, input state, RNG, command line. | |
-| Game UI | Play mode locks the mouse (pointer lock on Wayland, grab on X11) and looks without a button; Esc pause menu. HUD without ImGui (`vortex.core:hud`, one instanced draw after tone mapping, 5 x 9 bitmap font): crosshair, mode, tool, frame rate, key hints, menu, session panel (`fps / cpu / gpu`). Settings page from the pause menu (`[wp-4]`, `vortex.core:settings`): render scale, vsync, mouse speed, field of view, play bounds (`[wp-5]`), kept in `~/.config/shredborne/settings.txt`. The fight HUD (`[wp-7]`, `src/FightHud.cpp`: health, charges, hit marker, damage flash, kill feed, round banner, Tab scoreboard, death screen). ImGui only for F3 and F1. | Windowed behaviour (the settings page with a real mouse included) confirmed only by the owner; no key rebinding, gamepad, TTF text, chat. |
+| Game UI | Play mode locks the mouse (pointer lock on Wayland, grab on X11) and looks without a button; Esc pause menu. HUD without ImGui (`vortex.core:hud`, one instanced draw after tone mapping, 5 x 9 bitmap font): crosshair, minimap, vitals, hotbar and spell wheel ([ui-1]), menu with a tabbed settings page, session panel (`fps / cpu / gpu`). Settings page from the pause menu (`[wp-4]`, `vortex.core:settings`): render scale, vsync, mouse speed, field of view, play bounds (`[wp-5]`), kept in `~/.config/shredborne/settings.txt`. The fight HUD (`[wp-7]`, `src/FightHud.cpp`: health, charges, hit marker, damage flash, kill feed, round banner, Tab scoreboard, death screen). ImGui only for F3 and F1. | Windowed behaviour (the settings page with a real mouse included) confirmed only by the owner; no key rebinding, gamepad, TTF text, chat. |
 | Voxel world | Streaming window of sparse 32^3 chunks; generation on workers; edits with material hardness; region files for the offline game and editor (record the voxel size, refuse another). Full-height window -48..128 m that follows x / z; column pass for sky and rock; buried chunks Packed (RLE, no slot); build ceiling at 128 m. | Chunks dense (37 KiB); no background saving. |
 | Terrain | Built-in generator (hills, mountains, beaches, sea, caves, trees), `IWorldGenerator` for custom ones; voxel size a world setting, 0.125 m default and the only size the game supports; content and debris thresholds keep their metre size. | Biomes, structures, ore veins (worldgen.md). |
 | Ray queries | One traversal for GPU and CPU (`shaders/shared/trace.glsl`), world + objects through a BVH. | |
