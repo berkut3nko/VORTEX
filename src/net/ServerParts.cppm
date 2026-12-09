@@ -34,6 +34,9 @@ export namespace vortex::net::parts {
         std::array<Crown, 2> crowns{};                       ///< Felling: each team's crown box
         std::vector<sim::WorldOp> towerOps;                  ///< Felling: both towers' boxes, built at the start, again when Live begins
         bool rosterChanged = false;                          ///< a Roster is sent at the end of StepFight (once per tick at most)
+        /// A sandbox world server's shared areas (open-world.md "Shared areas"): a Roster to every joined player outside the
+        /// castle event zone (whose members get the event's scoped Roster), sent after the event's step.
+        bool areasChanged = false;
         std::array<bool, 2> felled{};
         bool sessionOver = false;                            ///< the Ended phase ran out
         bool endNow = false;                                 ///< ... with end_session: disconnect every peer after this tick's Flush
@@ -65,6 +68,7 @@ export namespace vortex::net::parts {
         } reset;
         struct Stats {
             uint32_t loads = 0, ends = 0, enters = 0, leaves = 0, guardRefused = 0, resets = 0;
+            uint32_t yields = 0;   ///< ends that gave the slots to a player's new zone (YieldEventZone)
             uint32_t lastResetChunks = 0, lastResetBodies = 0, lastResetMoved = 0, lastResetClients = 0;
             uint32_t lastResetTicks = 0, lastResetMaxChunks = 0;
             double lastResetMaxTickMs = 0.0;

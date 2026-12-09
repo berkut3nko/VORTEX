@@ -479,7 +479,7 @@ TEST(Wire, RosterCarriesNoElements) {
     net::Roster r;
     r.players = {{1, 2, 3, 4}, {3, 1, 0, 0}};
     const std::vector<uint8_t> bytes = net::Encode(r);
-    EXPECT_EQ(bytes.size(), 2u + 2u * 7u);   // 7 B a member since protocol 27 (the castle side tag)
+    EXPECT_EQ(bytes.size(), 2u + 2u * 8u);   // 8 B a member since protocol 30 (the shared area tag; the side tag since 27)
     net::Roster back;
     ASSERT_TRUE(net::Decode(bytes, back));
     EXPECT_EQ(back, r);

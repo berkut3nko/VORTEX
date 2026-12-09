@@ -61,7 +61,10 @@ namespace vortex::net {
         if (!hollowkeep)
             for (const sim::WorldOp& op : yard.ops) {
                 const sim::OpResult r = sim::ApplyOp(zone->simulation->World(), op);
-                if (!CheckOp(r)) return;
+                if (!CheckOp(r)) {
+                    if (failed) return;
+                    continue;   // refused whole in a sim zone (CheckOp): nothing changed, nothing sent
+                }
                 EmitOp(op, r);
             }
         zone->mechanisms = sim::CreateTemplateMechanisms(*zone->simulation, yard);

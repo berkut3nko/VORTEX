@@ -60,13 +60,13 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
         EXPECT_EQ(r, roster);
         RefusesTrailingAndMissing<net::Roster>(bytes);
         EXPECT_FALSE(DecodesWith<net::Roster>(bytes, 3, 3));        // team 3
-        EXPECT_FALSE(DecodesWith<net::Roster>(bytes, 9, 0));        // slot 0 twice
+        EXPECT_FALSE(DecodesWith<net::Roster>(bytes, 10, 0));       // slot 0 twice (8 B an entry since protocol 30)
         net::Roster many;
         for (uint8_t i = 0; i < 65; ++i) many.players.push_back({i, 1, 0, 0});
         std::vector<uint8_t> tooMany = net::Encode(many);           // the encoder keeps 64
         EXPECT_EQ(tooMany[1], 64);
         tooMany[1] = 65;
-        for (int i = 0; i < 7; ++i) tooMany.push_back(0);
+        for (int i = 0; i < 8; ++i) tooMany.push_back(0);
         net::Roster r2;
         EXPECT_FALSE(net::Decode(tooMany, r2));
     }
@@ -142,8 +142,8 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
         ASSERT_EQ(s.others.size(), 1u);
         EXPECT_EQ(s.others[0], snap.others[0]);
         const size_t flagsAt = net::kSnapshotHeaderBytes - 2 + 32 + 3;   // header without the counts, the old owner block, health/charges/chargeTicks
-        EXPECT_FALSE(DecodesWith<net::Snapshot>(bytes, flagsAt, 8));
-        EXPECT_TRUE(DecodesWith<net::Snapshot>(bytes, flagsAt, 7));
+        EXPECT_FALSE(DecodesWith<net::Snapshot>(bytes, flagsAt, 16));
+        EXPECT_TRUE(DecodesWith<net::Snapshot>(bytes, flagsAt, 15));   // protocol 30: kLeashed 8
         const size_t rejectedAt = net::kSnapshotHeaderBytes - 2 + 31;
         EXPECT_TRUE(DecodesWith<net::Snapshot>(bytes, rejectedAt, 15));   // [castle-6] Held is the last
         EXPECT_FALSE(DecodesWith<net::Snapshot>(bytes, rejectedAt, 16));
@@ -151,7 +151,7 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
     }
     EXPECT_STREQ(net::ToString(net::CastRejection::NoCharge), "no charge");
     EXPECT_STREQ(net::ToString(net::CastRejection::Dead), "dead");
-    EXPECT_EQ(net::kProtocolVersion, 29);   // 29: the stream flag; 28: [mech-2]; 27: [castle-6]'s event on the wire (26: charged casts; 25: the kill marker, [chr-4], Muster, SiegeMark)
+    EXPECT_EQ(net::kProtocolVersion, 30);   // 30: kLeashed; 29: the stream flag; 28: [mech-2]; 27: [castle-6]'s event on the wire (26: charged casts; 25: the kill marker, [chr-4], Muster, SiegeMark)
 }
 
 TEST(FightWire, SizesAreAsDesigned) {
@@ -164,7 +164,7 @@ TEST(FightWire, SizesAreAsDesigned) {
     EXPECT_EQ(net::Encode(one).size() - net::Encode(owner).size(), 20u);    // + statusBits (Leaping and Burning in bits 6-7), + charge
     net::Roster roster;
     roster.players.push_back({});
-    EXPECT_EQ(net::Encode(roster).size(), 2u + 7u) << "7 B per player: the castle event's side tag since protocol 27";
+    EXPECT_EQ(net::Encode(roster).size(), 2u + 8u) << "8 B per player: the shared area tag since protocol 30 (the side tag since 27)";
     EXPECT_EQ(net::kSnapshotPlayerBytes, 20u);
     // The Welcome's fight fields are its 7 bytes before the zone lead ([mag-2]'s last byte): without them it does not
     // decode.
@@ -181,7 +181,7 @@ TEST(FightWire, SizesAreAsDesigned) {
     EXPECT_EQ(bytes[bytes.size() - 1], 24);  // [mag-2] the zone lead
     net::Roster four;
     for (uint8_t i = 0; i < 4; ++i) four.players.push_back({i, static_cast<sim::TeamId>(1 + i % 2), 0, 0});
-    EXPECT_EQ(net::Encode(four).size(), 30u);   // 7 B per player since protocol 27
+    EXPECT_EQ(net::Encode(four).size(), 34u);   // 8 B per player since protocol 30
     EXPECT_EQ(net::Encode(net::RoundUpdate{}).size(), 23u);   // siege: + holdSince, holdTicks; [castle-6] + the castle flags
     EXPECT_EQ(net::kRoundUpdateBytes, 23u);
     // [castle-6] With an event: the claim, the points, the result, the reset, the dome and 3 B per attacker side.

@@ -1529,6 +1529,30 @@ namespace vortex::voxel {
         }
         std::vector<glm::ivec3> changedChunks;
 
+        if (m_WholeEdits && !clip) {
+            // All-or-nothing (SetWholeEdits): rows outside a full-height range hold no chunk anywhere; a touched chunk in
+            // range that is not loaded refuses the whole edit before any voxel changes.
+            if (m_FullHeight) {
+                cmin.y = std::max(cmin.y, m_WindowMin.y);
+                cmax.y = std::min(cmax.y, m_WindowMin.y + m_Config.windowSize.y - 1);
+            }
+            bool refuse = false;
+            for (int cy = cmin.y; cy <= cmax.y; ++cy)
+                for (int cz = cmin.z; cz <= cmax.z; ++cz)
+                    for (int cx = cmin.x; cx <= cmax.x; ++cx) {
+                        const glm::ivec3 coord(cx, cy, cz);
+                        if (IsChunkLoaded(coord)) continue;
+                        const glm::ivec3 origin = ChunkToVoxel(coord);
+                        if (!touches(glm::max(min, origin), glm::min(max, origin + glm::ivec3(kChunkSize)))) continue;
+                        refuse = true;
+                        if (report) report->skipped.push_back(coord);
+                    }
+            if (refuse) {
+                if (report) report->refusedWhole = true;
+                return 0;
+            }
+        }
+
         for (int cy = cmin.y; cy <= cmax.y; ++cy)
             for (int cz = cmin.z; cz <= cmax.z; ++cz)
                 for (int cx = cmin.x; cx <= cmax.x; ++cx) {

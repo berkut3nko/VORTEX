@@ -422,6 +422,16 @@ namespace vortex::net {
             out.result = sim::ApplyOp(world, op, edits);
             return out;
         }
+        // Rows under the floor or over the top of a full-height window: no machine holds them, the server's world left
+        // them out (World::SetWholeEdits), so they block nothing here.
+        if (world.FullHeight()) {
+            lo.y = std::max(lo.y, world.WindowMinChunk().y);
+            hi.y = std::min(hi.y, world.WindowMinChunk().y + world.WindowSize().y - 1);
+            if (lo.y > hi.y) {
+                out.result = sim::ApplyOp(world, op, edits);   // changes nothing
+                return out;
+            }
+        }
         // A kept check entry is the server's chunk only while no operation may have changed it.
         if (!m_Deferred.empty())
             m_Stats.deferredDropped += static_cast<uint32_t>(std::erase_if(m_Deferred, [&](const DeferredCheck& d) { return InRange(d.chunk, lo, hi); }));
