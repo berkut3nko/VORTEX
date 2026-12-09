@@ -222,12 +222,13 @@ namespace vortex::sim {
             s.pour.hollowRows = 2;
             s.pour.waves = 4;
             s.pour.setGroups = 4;
-            // The stream (magic.md "The stream"): 48 voxels from the hands 5 times a second at 7 m/s, 5.5 mana a pulse (8 before
-            // the playtest of 2026-12-09: "metal pour consume to much mana"; a 20-pulse pile now takes half the pool).
+            // The stream (magic.md "The stream"): a jet of 96 voxels from the hands 5 times a second at 12 m/s, 6.5 mana a
+            // pulse. The playtest of 2026-12-09: "metal pour consume to much mana" (8 mana a pulse before) and "increase
+            // molten pour force of pouring stream" (48 voxels at 7 m/s before).
             s.pour.streamPeriodTicks = 12;
-            s.pour.streamVolume = U16(static_cast<int32_t>(std::max<long>(1, std::min<long>(60000, std::lround(48.0 * cube)))));
-            s.pour.streamMana = Mana(5.5);
-            s.pour.streamSpeedFine = static_cast<uint32_t>(std::lround(7.0 / vs / 60.0 * 4096.0));
+            s.pour.streamVolume = U16(static_cast<int32_t>(std::max<long>(1, std::min<long>(60000, std::lround(96.0 * cube)))));
+            s.pour.streamMana = Mana(6.5);
+            s.pour.streamSpeedFine = static_cast<uint32_t>(std::lround(12.0 / vs / 60.0 * 4096.0));
             s.pour.streamDropQ = Q(0.45);
             s.pour.streamOutQ = Q(0.4);
             s.heatLifetimeTicks = 240;   // Heat on what the metal touches, Cool after 4 s (kHeatTicks)

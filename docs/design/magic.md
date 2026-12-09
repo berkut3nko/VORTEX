@@ -1,4 +1,4 @@
-# Magic: sixteen siege spells from four forms and four elements
+| Molten Pour (a stream pulse) | about 6: 2 bands, Heat, 2 Set groups | 0.4-1.2 k (e: 96 cells) | 38 k (`Stream.TheJetThrowsFarAndPoursFast`, measured, aimed level) | not measured yet |# Magic: sixteen siege spells from four forms and four elements
 
 [[../../../00 Docs Map|Docs map]] · [[../README|docs index]] · [[../ROADMAP|roadmap]] · [[../ARCHITECTURE|architecture]] · [[spread|spread]] · [[shred|shred]] · [[networking|networking]] · [[mechanisms|mechanisms]] · [[fx-budget|fx budget]] · [[fog|fog]] · [[game-ui|game UI]] · [[../../../docs/world/setting|setting]]
 
@@ -671,57 +671,66 @@ mana drains while it runs. A tapped or drawn Molten Pour (the advanced mode, scr
 - **The pulse rule** (`sim::StreamPulseDue`, server and offline, integers only, state in the caster's `CasterState`):
   at each tick whose stepped input holds Charge with Molten Pour selected and no Spell edge, the stream starts (first
   pulse at once) and pulses every `streamPeriodTicks` (12, the spell gap: 5 a second). A pulse is due only when the
-  caster has `streamMana` (5.5 mana); when it has not, the stream is dry and stays off until the hold ends. A release, a
+  caster has `streamMana` (6.5 mana); when it has not, the stream is dry and stays off until the hold ends. A release, a
   death or another selection ends it. The server reads the Charge level and the flag of the player's last real input,
   for at most `repeatInputTicks` after it (a client that stops sending stops pouring, as it stops walking): a join's or
   a new life's levels ("every button", no edge there) never start a stream. Offline the game reads its own hand's
   stream state, with the same flag.
 - **A pulse** is an ordinary cast (`SpellCast::stream`) with no spell gap (it neither waits for the gap nor starts
   one): the cast queue and the work budget, its own `CastFx` and self-contained ops. A pulse of a spell with no stream
-  is refused `NotBuilt`. It is `sim::StreamedSpell` of Molten Pour: `streamVolume` (48 voxels at 0.125 m) on the pour
+  is refused `NotBuilt`. It is `sim::StreamedSpell` of Molten Pour: `streamVolume` (96 voxels at 0.125 m) on the pour
   grid (a hollow takes its 48 lowest cells, so a crater fills over the pulses), 2 slag bands and 2
   Set groups, no splash (the slag's contact burn stays), the cost `streamMana`. Its arc starts at the hands (0.45 m
-  under the eye, 0.4 m out along the aim) at `streamSpeed` (7 m/s) along the aim: the metal falls a few metres ahead.
+  under the eye, 0.4 m out along the aim) at `streamSpeed` (12 m/s) along the aim: a jet that lands about 6 m out aimed level.
   A later pulse plans on the world of its own tick, so it flows over the slag of the pulses before it (a stack, a
   spreading tongue). Where two pulses take the same cell, the first one's op owns it and the second one's is a no-op.
-- **Mana.** 5.5 a pulse (since the playtest of 2026-12-09, below; 8 before) is 27.5 mana a second against the
-  regeneration's 15, a net drain of 12.5 a second: a full pool of 100 runs about 40 pulses (8 s), and half the pool
-  runs 20 pulses (4 s). A pulse refused for mana also makes the stream dry.
-- **Bytes.** About 0.2-0.6 KB a pulse (`CastFx`, 2 slag masks, 2 Set masks, Heat): 1-3 KB/s for a streaming player.
+- **Mana.** 6.5 a pulse (since the playtest of 2026-12-09, below; 8 before) is 32.5 mana a second against the
+  regeneration's 15, a net drain of 17.5 a second: a full pool of 100 runs 27 pulses (5.4 s), and half the pool
+  runs 14 pulses (2.6 s). A pulse refused for mana also makes the stream dry.
+- **Bytes.** About 0.4-1.2 KB a pulse of 96 cells (`CastFx`, 2 slag masks, 2 Set masks, Heat; 0.2-0.6 KB at 48):
+  2-6 KB/s for a streaming player.
 - **Presentation only.** Each pulse's flight is a Flow projectile from the hand; Metal flights draw a dense glowing
   trail of droplets, so the pulses read as one falling stream. Offline a pulse plays no cast sound; "NO MANA" shows when
   the stream runs dry.
 
 Tests: `Stream.*` (the pulse rule: start, period, the release, another spell; the dry stop that lasts until the hold
-ends; one pulse's mana, landing and puddle; a held stream from a full pool, swept across about 2 m, runs dry in 6-10 s
-with no refusal; half the pool pours a pile that blocks a path), and
+ends; one pulse's mana, landing and puddle; a held stream from a full pool, swept across about 2 m, runs dry in 4.5-8 s
+with no refusal; half the pool pours a pile that blocks a path; the jet lands 5 m or more out aimed level), and
 `Magic.AHeldStreamPoursPulsesOnTheServerAndReplicates` (a plain charge of Molten Pour pours nothing; a client's flagged
 hold makes the server pour a pulse every 12 ticks
 until the release; another client sees them all and the hashes agree).
 
-#### The stream's mana (decided 2026-12-09)
+#### The stream's mana and force (decided 2026-12-09)
 
-The owner's 4-player playtest (live game a1638d1): "metal pour consume to much mana". Measured (headless,
-`Stream.AUsefulPuddleTakesAboutHalfThePool`, pulses aimed at one spot on flat ground at 0.125 m):
+The owner's 4-player playtest (live game a1638d1): "metal pour consume to much mana", then "also increase molten pour
+force of pouring stream". Decided: a jet that throws twice the metal twice as far for less mana per voxel. Measured
+headless (`Stream.*`, flat ground at 0.125 m; "one spot": the pulses aimed at one spot, the drain swept across about
+2 m):
 
-| | Before (8 mana a pulse) | After (5.5 mana a pulse) |
+| | Live build | Now |
 |---|---|---|
-| Net drain (the regeneration's 15 a second counted) | 25 a second | 12.5 a second |
-| A full pool runs dry after | 3.8 s, 19 pulses | about 8 s, about 40 pulses |
-| Half the pool pours | 10 pulses in 1.8 s: 219 knit voxels, 1.6 x 1.5 m, 3 voxels high | 19 pulses in 3.6 s: 487 knit voxels, 1.75 x 2.0 m, 6 voxels (0.75 m) high |
-| The start (the first pulse, at once) | 8 | 5.5 |
+| A pulse (every 12 ticks, 5 a second) | 48 voxels, 8 mana, 7 m/s | 96 voxels, 6.5 mana, 12 m/s |
+| Voxels a second | 240 | 480 |
+| Mana a second (net of the regeneration's 15) | 40 (25) | 32.5 (17.5) |
+| Reach aimed level (from the hands, 1.17 m over the feet) | 3.75 m | 6.18 m |
+| A full pool runs dry after | 3.8 s, 19 pulses | 5.4 s, 27 pulses |
+| Half the pool pours (one spot) | 10 pulses in 1.8 s: 219 knit voxels, 1.6 x 1.5 m | 14 pulses in 2.6 s: 855 knit voxels, 2.1 x 3.1 m |
+| The start (the first pulse, at once) | 8 mana | 6.5 mana |
+| Cast work of a pulse aimed level | 23.6 k visits | 38.1 k visits (`kCastWorkPerTick` is 60 k) |
 
-A pile 2 m across and 0.75 m high blocks a path (the player's step is 0.35 m) and its slag burns what walks into it
-until it sets, so a useful pour now takes about half the pool. The start cost is the first pulse only: there is no
-other cost on the press or the release. Integers only (`streamMana` 330 in 1/60 mana); no wire, protocol or player-rule
-change; `SpellTableHash` changes (the cast golden hash does not: its casts are not pulses).
+A pile 2-3 m across blocks a path (the player's step is 0.35 m) and its slag burns what walks into it until it sets,
+so a useful pour now takes less than half the pool. The start cost is the first pulse only: there is no other cost on
+the press or the release. Integers only (`streamMana` 390 in 1/60 mana, `streamSpeedFine` from 12 m/s, `streamVolume`
+96 scaled as a volume); no wire, protocol or player-rule change; `SpellTableHash` changes (the cast golden hash does
+not: its casts are not pulses). The ops per pulse stay about 6 (about 30 a second for a streaming player); a pulse's
+masks hold twice the cells.
 
-Found while measuring, not changed: pulses aimed at one spot keep about half of their metal (10 pulses pour 480 voxels
-and leave 219). Each pulse plans on the world of its own cast tick, before the pulses ahead of it have landed (their
-flight and arrival take longer than the 12-tick period), so pulses plan the same cells and the later op is a no-op
-(above: "the first one's op owns it"). Open: plan a pulse over the caster's pending stream cells (a per-caster overlay
-in `CasterState`), which would let the same mana pour about twice the metal. About 35 pulses at one spot pile the metal
-up to the hands; the next pulses are refused `Missed` and cost nothing.
+Found while measuring, not changed: pulses aimed at one spot keep only part of their metal (at 48 voxels, 10 pulses
+poured 480 voxels and left 219). Each pulse plans on the world of its own cast tick, before the pulses ahead of it have
+landed (their flight and arrival take longer than the 12-tick period), so pulses plan the same cells and the later op
+is a no-op (above: "the first one's op owns it"). Open: plan a pulse over the caster's pending stream cells (a
+per-caster overlay in `CasterState`), which would let the same mana pour more metal. Many pulses at one spot pile the
+metal up to the hands; the next pulses are refused `Missed` and cost nothing.
 
 ### Readability rules (they bind every spell)
 

@@ -21,15 +21,16 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
 - **Spell tuning after the 4-player playtest (2026-12-09):** built, reviewed by an assistant, not by the owner; owner
-  checks 48 and 53. Molten Pour's stream costs 5.5 mana a pulse (8 before): half the pool pours about 4 s (19
-  pulses, a pile 1.75 x 2.0 m and 0.75 m high, 487 knit voxels; before 10 pulses, 219 voxels, 1.6 x 1.5 m) and a
-  full pool runs about 8 s (3.8 s before). Permafrost Climb's rework was in the friends' and the live build; a floor
+  checks 48 and 53. Molten Pour's stream is a jet: 96 voxels a pulse at 12 m/s for 6.5 mana (48 at 7 m/s
+  for 8 before): 480 voxels and 32.5 mana a second (240 and 40), a reach of 6.2 m aimed level (3.75 m); half the pool
+  pours 2.6 s, a pile 2.1 x 3.1 m of 855 knit voxels (219 voxels, 1.6 x 1.5 m before), and a full pool runs 5.4 s
+  (3.8 s); a pulse costs 38 k visits of cast work (23.6 k). Permafrost Climb's rework was in the friends' and the live build; a floor
   hit laid the old sheet, and players aim at the ground in front of a wall: a floor hit 1.5 m or less from a wall's
   foot, along the aim or the stroke, now climbs the wall (`SpellDef::wallProbe`); the bar's hint says so. No wire,
   protocol or player-rule change; `SpellTableHash` changes (old clients cannot join a new server). Open: stream pulses
   aimed at one spot keep about half of their metal (each plans before the ones ahead of it land; a per-caster overlay
   would fix it). [design/magic.md](design/magic.md) "Permafrost Climb at a wall's foot (decided 2026-12-09)" and
-  "The stream's mana (decided 2026-12-09)".
+  "The stream's mana and force (decided 2026-12-09)".
 - **[amb-1]..[amb-4] the ambient world (2026-12-08):** built, not reviewed by the owner; owner checks 55-58. A
   20-minute day (sun from the east, the moon at night with the exposure up to 2.4x), stars and one cloud layer in the
   composite pass's sky pixels, seeded weather in 6-minute slots (clear, cloudy, rain, fog; snow above 90 m and by
@@ -50,8 +51,8 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   it touches (timber kindles, iron and knit glow hot). Protocol 29 (the stream flag on the spell byte), no player rule
   bump; `SpellTableHash` changes and the cast goldens are re-pinned. On the bar Molten Pour is now a stream (the owner, 2026-12-08: "pour metal stream
   from player on RMB hold with active mana drain"): while RMB holds it, the Charge level with Molten Pour's spell byte and
-  `sim::kStreamSpellFlag` makes the server (and the offline game) cast a 48-voxel pulse from the hands every 12 ticks (`sim::StreamPulseDue`),
-  5.5 mana each since 2026-12-09 (8 before), so a full pool pours for about 8 s; too little mana makes the stream dry until RMB is released. The
+  `sim::kStreamSpellFlag` makes the server (and the offline game) cast a 96-voxel pulse from the hands at 12 m/s every 12 ticks (`sim::StreamPulseDue`),
+  6.5 mana each since 2026-12-09 (48 voxels at 7 m/s and 8 mana before), so a full pool pours for 5.4 s; too little mana makes the stream dry until RMB is released. The
   lobbed pour stays in the advanced mode. Open: no liquid look while it runs (slag ids appear band by band); the
   stream's look is the pulses' glowing flights; a watcher also sees the caster's charge rune. A pulse is about 6 ops, so
   a streaming player adds about 30 ops a second (four of them wrap a client's 1024-op ring in about 9 s, lesson L12): not
@@ -290,7 +291,7 @@ never been measured.
 
 ## State
 
-Tests: **1577** in ctest: 1569 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1578** in ctest: 1570 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

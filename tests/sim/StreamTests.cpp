@@ -147,8 +147,8 @@ TEST(Stream, APulseCostsItsManaAndPoursASmallPuddle) {
     EXPECT_EQ(yard.Pulse(glm::vec3(0.0f, -0.5f, -1.0f), sim::kRisingSpire).refusal, sim::SpellRefusal::NotBuilt);
 }
 
-// A held stream from a full pool: pulses every streamPeriodTicks until the pool runs dry after several seconds (about 8 s
-// at 5.5 mana a pulse against the regeneration's 15 a second). The aim sweeps to and fro across about 2 m, as a player's
+// A held stream from a full pool: pulses every streamPeriodTicks until the pool runs dry after several seconds (about
+// 5.7 s at 6.5 mana a pulse against the regeneration's 15 a second). The aim sweeps to and fro across about 2 m, as a player's
 // does: about 35 pulses at one spot pile the metal up to the hands, and the next pulses are refused Missed (no mana).
 TEST(Stream, AHeldStreamDrainsAFullPoolInAFewSeconds) {
     StreamYard yard;
@@ -170,15 +170,15 @@ TEST(Stream, AHeldStreamDrainsAFullPoolInAFewSeconds) {
     const double seconds = (dryTick - start) / 60.0;
     std::printf("stream: %u pulses, %u refused, dry after %.2f s\n", pulses, refused, seconds);
     EXPECT_GT(dryTick, start);
-    EXPECT_GE(seconds, 6.0) << "a full pool pours for several seconds (3.8 s at 8 mana a pulse)";
-    EXPECT_LE(seconds, 10.0);
-    EXPECT_GE(pulses, 30u);
+    EXPECT_GE(seconds, 4.5) << "a full pool pours for several seconds (3.8 s at 8 mana a pulse)";
+    EXPECT_LE(seconds, 8.0);
+    EXPECT_GE(pulses, 25u);
     EXPECT_EQ(refused, 0u);
 }
 
 // The playtest of 2026-12-09 ("metal pour consume to much mana"): a useful pour costs about half the pool (the
-// regeneration counted). Pulses aimed at one spot pile up: 20 of them (4 s) leave about 500 knit voxels, a pile about
-// 2 m across and 0.75 m high that blocks a path (at 8 mana a pulse half the pool bought 10: 219 voxels, 1.6 m).
+// regeneration counted). Pulses aimed at one spot pile up into a pile about 2 m across that blocks a path (at 8 mana
+// and 48 voxels a pulse half the pool bought 10 pulses: 219 knit voxels, 1.6 m).
 TEST(Stream, AUsefulPuddleTakesAboutHalfThePool) {
     StreamYard yard;
     ASSERT_TRUE(yard.initialized);
@@ -210,7 +210,33 @@ TEST(Stream, AUsefulPuddleTakesAboutHalfThePool) {
     const double acrossX = (maxX - minX + 1) * kVs, acrossZ = (maxZ - minZ + 1) * kVs;
     std::printf("stream: half the pool poured %u pulses in %.2f s: %u knit voxels, %.2f x %.2f m\n", pulses, (stopTick - start) / 60.0, knit,
                 acrossX, acrossZ);
-    EXPECT_GE(pulses, 18u) << "half the pool pours about 4 s";
+    EXPECT_GE(pulses, 13u) << "half the pool pours about 3 s";
     EXPECT_GE(knit, 400u);
     EXPECT_GE(std::min(acrossX, acrossZ), 1.7) << "half the pool blocks a path";
+}
+
+// The owner, 2026-12-09: "increase molten pour force of pouring stream". Aimed level, the jet lands about twice as far
+// out as the 7 m/s stream did, and pours twice the metal a second.
+TEST(Stream, TheJetThrowsFarAndPoursFast) {
+    const auto levelReach = [](uint32_t speedFine, uint16_t volume) {
+        StreamYard yard;
+        EXPECT_TRUE(yard.initialized);
+        yard.table.spells[sim::kMoltenPour].pour.streamSpeedFine = speedFine;
+        yard.table.spells[sim::kMoltenPour].pour.streamVolume = volume;
+        const sim::CastSpellResult r = yard.Pulse(glm::vec3(0.0f, 0.0f, -1.0f));
+        EXPECT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+        std::printf("stream: speed %u fine, %u voxels: lands %.2f m out after %u ticks, %u visits\n", speedFine, unsigned{volume},
+                    -r.hitQ.z / 128.0, r.flightTicks, r.stats.visits);
+        return -r.hitQ.z / 128.0;
+    };
+    const sim::SpellTable table = sim::BuildSpellTable(kVs);
+    const sim::PourDef& p = table.spells[sim::kMoltenPour].pour;
+    const double before = levelReach(static_cast<uint32_t>(std::lround(7.0 / kVs / 60.0 * 4096.0)), 48);
+    const double after = levelReach(p.streamSpeedFine, p.streamVolume);
+    const double perSecond = 60.0 / p.streamPeriodTicks;
+    std::printf("stream: reach %.2f -> %.2f m; %.0f voxels and %.1f mana a second\n", before, after, p.streamVolume * perSecond,
+                p.streamMana / 60.0 * perSecond);
+    EXPECT_GE(after, 5.0) << "a forceful jet";
+    EXPECT_GE(after, 1.6 * before);
+    EXPECT_GE(p.streamVolume * perSecond, 480.0);
 }
