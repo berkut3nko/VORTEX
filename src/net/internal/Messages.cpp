@@ -389,7 +389,7 @@ namespace vortex::net {
                 out.castRejected = static_cast<CastRejection>(rejected);
                 Snapshot::Fight& f = out.fight;
                 for (uint8_t* b : {&f.health, &f.charges, &f.chargeTicks, &f.flags, &f.respawnTicks, &f.lifeSeq, &f.hits, &f.killSeq}) *b = in.U8();
-                if (in.Failed() || f.flags > 7) return false;
+                if (in.Failed() || f.flags > 15) return false;   // kDead | kProtected | kSpectator | kLeashed (protocol 30)
                 out.lastUseTick = in.U32();
                 const uint8_t use = in.U8();
                 if (in.Failed() || use > sim::kMaxUseResult) return false;
@@ -741,6 +741,7 @@ namespace vortex::net {
                     o.U16(e.kills);
                     o.U16(e.deaths);
                     o.U8(e.side);
+                    o.U8(e.area);
                 },
                 kMaxRosterPlayers);
         });
@@ -749,12 +750,13 @@ namespace vortex::net {
     bool Decode(std::span<const uint8_t> bytes, Roster& out) {
         return Read(bytes, MessageType::Roster, [&](ByteReader& in) {
             std::array<bool, 256> seen{};   // a slot at most once
-            return ReadList<uint8_t>(in, out.players, {0, kMaxRosterPlayers, 7}, [&](ByteReader& r, RosterEntry& e) {
+            return ReadList<uint8_t>(in, out.players, {0, kMaxRosterPlayers, 8}, [&](ByteReader& r, RosterEntry& e) {
                 e.slot = r.U8();
                 e.team = r.U8();
                 e.kills = r.U16();
                 e.deaths = r.U16();
                 e.side = r.U8();
+                e.area = r.U8();
                 if (r.Failed() || e.team > sim::kTeamCount || seen[e.slot]) return false;
                 seen[e.slot] = true;
                 return true;

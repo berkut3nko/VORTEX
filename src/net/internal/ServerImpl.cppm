@@ -183,6 +183,7 @@ namespace vortex::net {
             uint32_t zoneId = 0, targetZone = 0, moveAsked = 0;
             bool leashHeld = false;        // the leash would hold it now: the plan links it to no one (net::ZoneMember::held)
             uint32_t leashPlanAfter = 0;   // the tick from which the leash may ask for a plan again
+            uint32_t leashWallTick = 0;    // the last tick the leash held it as a wall (a refused zone): the owner block says so
             bool joined = false;
             bool closing = false;         ///< refused: disconnect once the refusal is delivered
             bool goblinsSent = false;     ///< [chr-3] its last GoblinStates held goblins
@@ -285,6 +286,9 @@ namespace vortex::net {
             uint8_t chargeTicks = 0;
             /// A pulse of a stream (sim::StreamPulseDue; magic.md "The stream"): no gesture, no charge, no gap.
             bool stream = false;
+            /// A Dash or a Meteor Leap whose move started at its Spell edge (StepPlayer's spellMove, LateSpell): a later refusal
+            /// still costs its mana (RunSpell).
+            bool moveStarted = false;
         };
 
         struct HashEntry {
@@ -337,6 +341,7 @@ namespace vortex::net {
             glm::dvec3 focus{0.0};                               ///< where its window centres (ZoneFocus)
             /// [spread-S2] The zone's fire: its index of burning chunks, its step clock and credits (RunSpread).
             sim::SpreadDriver spread;
+            sim::DoorSet doors;                                  ///< the building doors it holds near its players (ServerDoors.cpp)
 
             void OnNetIdDestroyed(entt::registry& registry, entt::entity entity) {
                 const scene::NetId& netId = registry.get<scene::NetId>(entity);
@@ -349,7 +354,9 @@ namespace vortex::net {
 
         /// [castle-8] Hollowkeep's event on a world server (castle-siege.md "Entry: walk in from the open world";
         /// ServerCastleWorld.cpp). Distances are metres from the dome's centre on x and z.
-        inline constexpr double kEventLoadMetres = 300.0;      ///< the event zone loads when a player's feet come this near
+        /// The event zone loads when a player's feet come this near (300 m before 2026-12-09: the village, 242 m from the dome,
+        /// kept its 14 400 slots loaded all session and the zone budget leashed spread players).
+        inline constexpr double kEventLoadMetres = 200.0;
         inline constexpr double kEventInMetres = 120.0;        ///< the band's outer edge: a player this near moves into the event zone
         inline constexpr double kEventPlanOutMetres = 108.0;   ///< a member past this gets a world zone loaded for it (it waits)
         inline constexpr double kEventOutMetres = 124.0;       ///< a member past this moves into its world zone
@@ -359,7 +366,7 @@ namespace vortex::net {
         inline constexpr double kVillagePlanOutMetres = 110.0; ///< a member past this gets a world zone loaded for it (it waits)
         inline constexpr double kVillageOutMetres = 130.0;     ///< a member past this moves into its world zone
         inline constexpr double kVillageGateMetres = 105.0;    ///< gates farther than this from the ring's middle get no doors
-        inline constexpr uint32_t kEventEndTicks = 3600;       ///< the zone ends this long after the last player left 300 m
+        inline constexpr uint32_t kEventEndTicks = 3600;       ///< the zone ends this long after the last player left 200 m
         /// The reset in place makes at most this many edited chunks of the dome again a tick (about 0.3 ms a chunk on the
         /// Windows PC; castle-siege.md "Time limits and the reset").
         inline constexpr uint32_t kCastleResetChunksPerTick = 4;
@@ -675,7 +682,9 @@ namespace vortex::net {
         uint32_t EmitOp(const sim::WorldOp& op, const sim::OpResult& result);
 
         /// False (and the session fails) when the server's own world could not apply `r` in full.
-        bool CheckOp(const sim::OpResult& r);
+        /// True: send it. False: not sent; a refused-whole op (World::SetWholeEdits) is counted and logged, any other
+        /// incomplete one ends the session (Fail).
+        bool CheckOp(const sim::OpResult& r, const sim::WorldOp* op = nullptr);
 
         /// networking.md "Server world without a camera": a broken server world ends the session.
         /// Every peer is disconnected at once (what was not delivered yet is dropped), nothing more
@@ -897,7 +906,7 @@ namespace vortex::net {
         bool SpellAllowed(const Peer& p, const sim::PlayerInput& input, uint32_t tick) const;
         /// A Spell edge: Dead, the capture checks (sim::CheckCapture: the gap), then the gap starts and the cast queue takes
         /// it with its gesture (mana is charged when it runs). `at`: the state after the input's tick.
-        void CaptureSpell(Peer& p, const sim::PlayerInput& input, const sim::PlayerState& at, uint8_t chargeTicks);
+        void CaptureSpell(Peer& p, const sim::PlayerInput& input, const sim::PlayerState& at, uint8_t chargeTicks, bool moveStarted = false);
         /// A stream's pulse due at the input's tick (sim::StreamPulseDue): queued as a spell with QueuedCast::stream.
         void CaptureStream(Peer& p, const sim::PlayerInput& input, const sim::PlayerState& at);
         /// A Spell edge in a late input: its capture is judged at its input's tick (no cast cooldown); a Dash allowed then
@@ -1026,12 +1035,32 @@ namespace vortex::net {
         double VillageDistance(const glm::vec3& feet) const;
         void StartVillage();                                 // at Start, after the template: the gates' doors to build
         void StepVillage();                                  // every tick before the zones: the doors once their chunks load
+
+        // Building doors (mechanisms.md "Building doors"; ServerDoors.cpp): on a land world server with sim zones, every
+        // sim zone builds the doors of the land structures' doorways near its players and takes away the far ones, within a
+        // budget. A door that damage destroyed or freed is not built again until idle regeneration resets its cell.
+        std::shared_ptr<const std::vector<sim::BuildingDoor>> buildingDoors;
+        std::map<uint32_t, size_t> buildingDoorIndex;        ///< key -> index into *buildingDoors
+        std::set<uint32_t> brokenDoors;                      ///< keys of doors damage destroyed or freed
+        struct DoorStats {
+            uint64_t built = 0, dropped = 0, lost = 0, restored = 0, steps = 0;
+            uint32_t maxLive = 0;                            ///< the most doors one zone held
+            double maxStepMs = 0.0;                          ///< the longest step of every zone's set in one tick
+        } doorStats;
+        bool HasMechanisms(const Zone& z) const { return !z.mechanisms.empty() || z.doors.Live() > 0; }
+        void SetBuildingDoors(std::vector<sim::BuildingDoor> doors);
+        void StartDoors();                                   // at Start, after StartVillage: the plan's doors
+        void StepDoors();                                    // every tick after StepZones: every kDoorStepTicks, each zone's set
+        void RestoreDoors(const glm::ivec2& lo, const glm::ivec2& hi);   // a reset cell's chunk columns [lo, hi): its broken doors come back
+        std::string DoorLine() const;
         bool InEventZone(const Peer& p) const { return castleEvent.world && castleEvent.world->zoneId != 0 && p.zoneId == castleEvent.world->zoneId; }
         /// Metres on x and z from the dome's centre.
         double DomeDistance(const glm::vec3& feet) const;
         void StartCastleWorld();                             // at Start: the plan, the template, the rules
         void StepCastleWorld();                              // every tick before the zones: the event zone's load, build and end
         void MakeEventZone();
+        /// Ends the castle's event zone early for a player's new zone when nobody uses it (true if it ended).
+        bool YieldEventZone();
         void BuildCastleBodies();                            // the template's mechanisms, props and (once) lights in the event zone
         void CastleMoved(Peer& p, uint32_t from, uint32_t to);   // a move into or out of the event zone
         void StepCastleWorldFight();                         // after StepPveLives: the event's rules, the warning, the reset
@@ -1091,6 +1120,8 @@ namespace vortex::net {
         RoundUpdate MakeRoundUpdate() const;
         void SendRoster();                                   // marks the roster changed (FlushRoster sends it)
         void FlushRoster();
+        /// A sandbox world server's Roster for the shared areas (open-world.md "Shared areas"), outside any CastleScope.
+        void FlushAreas();
         void SendRound();
         void SendKill(const KillNotice& kill);
         void LogRound();
@@ -1121,7 +1152,9 @@ namespace vortex::net {
         std::vector<PendingSlam> pendingSlams;
         uint32_t goblinSlamZonesStarted = 0, goblinSlamZonesCancelled = 0;
         /// Health, death and respawn are on: a fight, or a sandbox with `pve`.
-        bool Lives() const { return Fighting() || Rules().pve; }
+        bool Lives() const { return Fighting() || Rules().pve || Rules().pvp; }
+        /// A cast ends the spawn protection: in a round past the warmup, or under `pvp` in the open world.
+        bool CastEndsProtection() const { return Fighting() ? fight.round.phase != sim::RoundPhase::Warmup : Rules().pvp; }
         void StartGoblins();
         void StepGoblins();
         /// [world-2b2] The sim zone that steps the goblins: of the zones whose window holds the dungeon's middle with the

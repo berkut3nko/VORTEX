@@ -204,6 +204,15 @@ namespace vortex::sim {
             return KindleResult::TooMuchFire;
         }
         const double vs = static_cast<double>(world.VoxelSize());
+        {
+            // No spark lights in a spawn area: a sphere whose box meets one lights nothing.
+            const glm::ivec3 lo(glm::floor(center / vs - glm::dvec3(radiusMetres / vs + 1.0)));
+            const glm::ivec3 hi(glm::floor(center / vs + glm::dvec3(radiusMetres / vs + 1.0)));
+            if (MeetsNoFire(lo, hi + glm::ivec3(1))) {
+                ++m_Stats.guarded;
+                return KindleResult::Nothing;
+            }
+        }
         if (ops != nullptr) {
             // An op is all or nothing on a server: a sphere that meets a chunk outside the window lights nothing.
             const glm::ivec3 lo = voxel::VoxelToChunk(glm::ivec3(glm::floor(center / vs - glm::dvec3(radiusMetres / vs + 1.0))));
@@ -230,6 +239,14 @@ namespace vortex::sim {
         m_Stats.peakBurningVoxels = std::max(m_Stats.peakBurningVoxels, BurningVoxels());
         return KindleResult::Done;
     }
+
+    bool SpreadDriver::MeetsNoFire(const glm::ivec3& min, const glm::ivec3& max) const {
+        for (const auto& [lo, hi] : noFire)
+            if (glm::all(glm::lessThan(min, hi)) && glm::all(glm::lessThan(lo, max))) return true;
+        return false;
+    }
+
+    bool SpreadDriver::InNoFire(const glm::ivec3& voxel) const { return MeetsNoFire(voxel, voxel + glm::ivec3(1)); }
 
     void SpreadDriver::QueueSite(const glm::ivec3& chunk) {
         const Key key = KeyOf(chunk);
@@ -364,7 +381,7 @@ namespace vortex::sim {
         const voxel::TurningMap& douseMap = turning.maps[voxel::Map_Douse];
         std::vector<voxel::SpreadCounts> counts(count);
         std::vector<std::vector<WorldOp>> planned(count);
-        std::vector<uint32_t> withheld(count, 0), mismatched(count, 0);
+        std::vector<uint32_t> withheld(count, 0), mismatched(count, 0), guarded(count, 0);
         simulation.Jobs().ParallelFor(count, 1, [&](size_t begin, size_t end) {
             auto box = std::make_unique<voxel::SpreadBox>();
             std::vector<uint8_t> out(static_cast<size_t>(voxel::kChunkVolume));
@@ -401,11 +418,21 @@ namespace vortex::sim {
                 // The changes as MapMask ops: Burn where the rule lit or advanced a voxel, Douse where it quenched one.
                 glm::ivec3 lo[2] = {glm::ivec3(n), glm::ivec3(n)}, hi[2] = {glm::ivec3(-1), glm::ivec3(-1)};
                 std::vector<uint32_t> cells[2];
+                const glm::ivec3 chunkOrigin = voxel::ChunkToVoxel(chunk);
+                const bool nearGuard = MeetsNoFire(chunkOrigin, chunkOrigin + glm::ivec3(n));
                 for (uint32_t v = 0; v < static_cast<uint32_t>(voxel::kChunkVolume); ++v) {
                     const uint8_t o = old[v], nid = out[v];
                     if (o == nid) continue;
                     if (withhold && table.kind[o] == voxel::SpreadKind::Flammable) {
                         ++withheld[i];   // the front waits
+                        continue;
+                    }
+                    // Chunk::ids order: block-major, then the block's local index.
+                    const uint32_t block = v >> 6, l = v & 63u;
+                    const glm::ivec3 p(static_cast<int>((block & 7u) * 4u + (l & 3u)), static_cast<int>(((block >> 3) & 7u) * 4u + ((l >> 2) & 3u)),
+                                       static_cast<int>((block >> 6) * 4u + (l >> 4)));
+                    if (nearGuard && table.kind[o] == voxel::SpreadKind::Flammable && InNoFire(chunkOrigin + p)) {
+                        ++guarded[i];   // no fire lights in a spawn area
                         continue;
                     }
                     int which = -1;
@@ -415,10 +442,6 @@ namespace vortex::sim {
                         ++mismatched[i];
                         continue;
                     }
-                    // Chunk::ids order: block-major, then the block's local index.
-                    const uint32_t block = v >> 6, l = v & 63u;
-                    const glm::ivec3 p(static_cast<int>((block & 7u) * 4u + (l & 3u)), static_cast<int>(((block >> 3) & 7u) * 4u + ((l >> 2) & 3u)),
-                                       static_cast<int>((block >> 6) * 4u + (l >> 4)));
                     lo[which] = glm::min(lo[which], p);
                     hi[which] = glm::max(hi[which], p);
                     cells[which].push_back(static_cast<uint32_t>(p.x | (p.y << 5) | (p.z << 10)));
@@ -442,6 +465,7 @@ namespace vortex::sim {
             const voxel::SpreadCounts& c = counts[i];
             m_Stats.evaluated += c.evaluated;
             m_Stats.withheld += withheld[i];
+            m_Stats.guarded += guarded[i];
             m_Stats.mismatched += mismatched[i];
             if (mismatched[i] > 0)
                 Log::Error("Spread: step {} chunk ({}, {}, {}): {} cell(s) neither Burn nor Douse gives (left as they were)", s, stepped[i].x,

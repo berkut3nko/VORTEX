@@ -20,6 +20,37 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **Spell tuning after the 4-player playtest (2026-12-09):** built, reviewed by an assistant, not by the owner; owner
+  checks 48 and 53. Molten Pour's stream is a jet: 96 voxels a pulse at 12 m/s for 6.5 mana (48 at 7 m/s
+  for 8 before): 480 voxels and 32.5 mana a second (240 and 40), a reach of 6.2 m aimed level (3.75 m); half the pool
+  pours 2.6 s, a pile 2.1 x 3.1 m of 855 knit voxels (219 voxels, 1.6 x 1.5 m before), and a full pool runs 5.4 s
+  (3.8 s); a pulse costs 38 k visits of cast work (23.6 k). Permafrost Climb's rework was in the friends' and the live build; a floor
+  hit laid the old sheet, and players aim at the ground in front of a wall: a floor hit 1.5 m or less from a wall's
+  foot, along the aim or the stroke, now climbs the wall (`SpellDef::wallProbe`); the bar's hint says so. No wire,
+  protocol or player-rule change; `SpellTableHash` changes (old clients cannot join a new server). Open: stream pulses
+  aimed at one spot keep about half of their metal (each plans before the ones ahead of it land; a per-caster overlay
+  would fix it). [design/magic.md](design/magic.md) "Permafrost Climb at a wall's foot (decided 2026-12-09)" and
+  "The stream's mana and force (decided 2026-12-09)".
+- **Open-world PvP and friendly fire (2026-12-09):** built, reviewed by an assistant, not by the owner; owner check 61.
+  The owner's report: a Punch moved its caster forward and back and did nothing to the target. Causes: the open world
+  had no damage and no enemies between players of no team, and a player who left the castle event kept team 2 on its
+  client (the roster went to the event's members only), so it predicted its own Punch's shove and the server took it
+  back. Fixed: the session key `pvp` (on in `world.session`): players of no team outside a party are enemies and hurt
+  each other, the dead respawn at the village; a zone spares its caster and party (`Zone::spared`); the leaver gets its
+  roster. Friendly fire: a team mate or a party member takes `friendly_fire` / 1000 of a player's area damage (default
+  250, 0 = none), with no hit, attacker or credit. Protocol 31, player rule 10. [design/fight.md](design/fight.md)
+  "Open-world PvP (decided 2026-12-09)" and "Friendly fire (decided 2026-12-09)".
+- **[mech-4] building doors (2026-12-09):** built, reviewed by an assistant, not by the owner; owner check 62. Each
+  doorway that a land structure cuts (house, longhouse, barn, chapel, farmstead, shepherd hut; 3 in 4 of the ruins)
+  gets a hinged plank door that E opens (`sim::PlanBuildingDoors`, the size and the hinge side from the doorway and an
+  integer hash). A `sim::DoorSet` builds the doors within 48 m of a player, at most 4 a step (every 10 ticks) and 32
+  live, and takes away the ones past 64 m. The server keeps one set per sim zone; a broken door stays away until the
+  idle regeneration heals its cell (G26 logs `Doors: ... built B`). Offline the game steps one set. The world map
+  plans 21 doors; the bot run through the longhouse doors at the spawn: 13 passed, 1 not (a first press out of reach),
+  door step at most 0.74 ms. No wire, protocol or player rule change. A door waits while a player stands within half
+  its width plus 0.6 m (at least 1.5 m) of its doorway's middle. Open: overlapping zones each build their own copy of
+  a door in the overlap; a broken door comes back only when its own regen cell is reset (a blast whose edits fell in
+  the next cell leaves it away); the windowed look and feel is the owner's. mechanisms.md "Building doors".
 - **Session sync fixes (2026-12-09, the owner's 4-player playtest on game a1638d1):** built, reviewed by an
   assistant, not by the owner. (1) Goblins: a player near them saw none, and was not hunted, when it played in another
   sim zone than the one that steps them (the starter cave lies 143 m from the village's middle, on the village zone's
@@ -42,6 +73,21 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   Medium / High / Ultra: render scale up to 200 %, fog and sky detail, the offline view distance 92-124 m. Client
   only: no wire, protocol or player rule change. Costs: game-ui.md "Graphics presets and their cost". Not done: a
   session's view distance (its window stays 48 chunks), items on the hotbar.
+- **The live world server's end and three border bugs (2026-12-09, branch `feature/server-crash`):** built, not
+  reviewed by the owner. (1) The server ended its session when a spell's op met a chunk its sim zone had not loaded
+  (a carve under the floor or over the top of the full-height window, or into a moving zone's loading strip). A
+  zone's world now makes all-or-nothing edits (`voxel::World::SetWholeEdits`): rows outside the window are left out
+  (no machine holds them), and an op that meets a chunk not loaded inside the window changes nothing and is not sent
+  (`Server: an operation ... refused whole, not sent`); an island search that meets one only counts. (2) A Dash or a
+  Meteor Leap refused after its move started (Outside at the edge) still costs its mana; player rule 9 caps a fall at
+  55 m/s, gates the player over its step's sweep and stops the feet 24 m over a full-height window's build ceiling.
+  (3) The castle event zone loads within 200 m (was 300 m: the village kept it loaded and the zone budget leashed
+  players), only with room left for one more player zone, and gives its slots to a player's new zone when unused;
+  the owner block's flag `kLeashed` (protocol 30) shows a HUD line while the leash holds the player. (4)
+  Shared areas (open-world.md "Shared areas"): `RosterEntry::area` (protocol 30) names each player's sim zone; the HUD
+  says when another player leaves or rejoins the own area, and the minimap keeps every player (on the rim when far, a
+  ring when apart). Open: the first crash's exact op is not proven (the new warning names the next one); the HUD
+  lines are unchecked in a window (owner check 59).
 - **[amb-1]..[amb-4] the ambient world (2026-12-08):** built, not reviewed by the owner; owner checks 55-58. A
   20-minute day (sun from the east, the moon at night with the exposure up to 2.4x), stars and one cloud layer in the
   composite pass's sky pixels, seeded weather in 6-minute slots (clear, cloudy, rain, fog; snow above 90 m and by
@@ -62,8 +108,8 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   it touches (timber kindles, iron and knit glow hot). Protocol 29 (the stream flag on the spell byte), no player rule
   bump; `SpellTableHash` changes and the cast goldens are re-pinned. On the bar Molten Pour is now a stream (the owner, 2026-12-08: "pour metal stream
   from player on RMB hold with active mana drain"): while RMB holds it, the Charge level with Molten Pour's spell byte and
-  `sim::kStreamSpellFlag` makes the server (and the offline game) cast a 48-voxel pulse from the hands every 12 ticks (`sim::StreamPulseDue`),
-  8 mana each, so a full pool pours for about 4 s; too little mana makes the stream dry until RMB is released. The
+  `sim::kStreamSpellFlag` makes the server (and the offline game) cast a 96-voxel pulse from the hands at 12 m/s every 12 ticks (`sim::StreamPulseDue`),
+  6.5 mana each since 2026-12-09 (48 voxels at 7 m/s and 8 mana before), so a full pool pours for 5.4 s; too little mana makes the stream dry until RMB is released. The
   lobbed pour stays in the advanced mode. Open: no liquid look while it runs (slag ids appear band by band); the
   stream's look is the pulses' glowing flights; a watcher also sees the caster's charge rune. A pulse is about 6 ops, so
   a streaming player adds about 30 ops a second (four of them wrap a client's 1024-op ring in about 9 s, lesson L12): not
@@ -156,8 +202,8 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 - **Status HUD and Firestorm Sweep's rework:** built, not reviewed; owner check 34.
 - **Two session fixes of 2026-11-27 (a warmup joiner's first spawn, the headless drain):** built, not reviewed.
 - **Siege at Hollowkeep:** built, not reviewed; owner check 33. [design/fight.md](design/fight.md) "Siege".
-- **[spread-S2] fire in a session, more materials that burn:** built and reviewed; owner check 62. The server's fire
-  goes out as `MapMask` ops (protocol 30); Pitchfall's pitch always burns out. [design/spread.md](design/spread.md)
+- **[spread-S2] fire in a session, more materials that burn:** built and reviewed; owner check 63. The server's fire
+  goes out as `MapMask` ops (protocol 32); Pitchfall's pitch always burns out. [design/spread.md](design/spread.md)
   "[spread-S2]: fire in a session".
 - **[spread-S1] fire offline:** built, not reviewed; owner check 32. [design/spread.md](design/spread.md) "Stages" S1.
 - **[mag-1], [mag-3], [mag-4], [mag-5], [mag-7], [mag-8] spells in sim, mana and gestures:** built, not reviewed;
@@ -242,7 +288,7 @@ In rough order:
   and [world-3] are merged, [castle-9] after [mech-2]'s session part, [mech-3] and [mech-5], [castle-10] tuning.
   27-35 d (e) for [castle-4]..[castle-8].
 - [si-1] objects break under their own weight and [si-3] re-checks away from casts, after W1 (shred.md SI plan).
-- [mech-4] placement and [mech-2]'s cosmetic strands, cut halves and `--rope-stress` (mechanisms.md; [mech-2]'s
+- [mech-4] placement (building doors are built, "Now") and [mech-2]'s cosmetic strands, cut halves and `--rope-stress` (mechanisms.md; [mech-2]'s
   offline and session parts, [mech-3] and [mech-5] are built, "Now"); [spread-S2]..[spread-S6] fire in a session (a
   protocol bump), collapse from fire, liquid, presentation, tuning (spread.md).
 - Frame-rate block B: [perf-L1] (= lod.md stage 1 = [vd-4] distance budgets) is built for lighting and instances
@@ -305,7 +351,7 @@ never been measured.
 
 ## State
 
-Tests: **1596** in ctest: 1588 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1605** in ctest: 1597 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

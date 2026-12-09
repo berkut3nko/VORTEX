@@ -64,6 +64,7 @@ export namespace vortex::sim {
         uint32_t sites = 0, sitesDropped = 0, releases = 0;
         uint32_t landingsEmitted = 0, landingsDropped = 0;
         uint32_t kindles = 0, kindlesRefused = 0;
+        uint64_t guarded = 0;   ///< ignitions the spawn guard (noFire) held back
         uint32_t slotsWaitedBytes = 0;   ///< slots skipped: the byte credit was spent
         uint64_t ops = 0, bytes = 0;     ///< the step's MapMask ops and their encoded size
         uint32_t bytesMax = 0;           ///< the most bytes one step wrote
@@ -115,6 +116,9 @@ export namespace vortex::sim {
         std::vector<glm::ivec3> TakeDropped() { return std::exchange(m_Dropped, {}); }
         /// @brief If set, a chunk enters the index only when this returns true (a server: no chunk another zone steps).
         std::function<bool(const glm::ivec3&)> mayIndex;
+        /// @brief Voxel boxes [min, max) where fire never lights a voxel (a server: every team's spawn area; magic.md
+        /// "Readability rules" 10, spread.md "[spread-S2]" item 10). A voxel that already burns there burns out as usual.
+        std::vector<std::pair<glm::ivec3, glm::ivec3>> noFire;
         uint32_t StepIndex() const { return m_S; }      ///< s of the last logical step
         uint32_t BurningVoxels() const;
         uint32_t BurningChunks() const;
@@ -147,6 +151,8 @@ export namespace vortex::sim {
         void RunSites(Simulation& simulation, std::vector<BlastResult>& out);
         void RunLandings(Simulation& simulation, uint32_t tick, std::vector<voxel::VoxelEdit>* stepEdits, std::vector<AppliedOp>* ops);
         bool CapsRefuse(const voxel::World& world, const glm::dvec3& center) const;
+        bool MeetsNoFire(const glm::ivec3& min, const glm::ivec3& max) const;   ///< a noFire box meets [min, max)
+        bool InNoFire(const glm::ivec3& voxel) const;
 
         std::map<Key, Entry> m_Index;
         uint32_t m_S = 0;

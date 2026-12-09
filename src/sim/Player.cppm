@@ -187,8 +187,16 @@ export namespace vortex::sim {
      * 6: the Pin zone and Meteor Leap's launch and flight (magic.md spell 9, 2026-11-27).
      * 7: the Charge button's slow walk and PlayerState::spellCharge (magic.md "Charged casts", 2026-12-04).
      * 8: climbing ([mech-5], mechanisms.md "Climbing: [mech-5] as built"): PlayerFlag_Climbing in a climb volume.
+     * 9: the fall speed cap, the gate over the step's sweep and the sky limit over a full-height window
+     *    (the live server's falls through the terrain and 5000 m leaps, 2026-12-09).
+     * 10: a zone does not act on a player it spares (Zone::spared, PlayerZones::player; fight.md "Open-world PvP", 2026-12-09).
      */
-    inline constexpr uint32_t kPlayerRuleRevision = 8;
+    inline constexpr uint32_t kPlayerRuleRevision = 10;
+    /// @brief The fastest fall (cm/s): one tick at 60 Hz moves at most 0.92 m, under a quarter of a 4 m chunk.
+    inline constexpr int32_t kMaxFallCmS = 5500;
+    /// @brief Over a full-height window (voxel::World::FullHeight) a player's feet stay at most this far (m) over the build
+    /// ceiling: no move, push or leap carries them higher (the sky over the ceiling has no terrain and no colliders).
+    inline constexpr float kSkyLimitOverCeilingMetres = 24.0f;
     /// @brief [mech-5] Climbing speeds (cm/s): up with forward held, down with back held.
     inline constexpr int32_t kClimbUpCmS = 200;
     inline constexpr int32_t kClimbDownCmS = 300;
@@ -235,6 +243,8 @@ export namespace vortex::sim {
         bool spellMoveAllowed = true;
         /// [mech-5] The climb volumes (Simulation::Climbs()); nullptr or empty: nothing to climb.
         const std::vector<ClimbVolume>* climbs = nullptr;
+        /// The stepped player's slot + 1 (0: none, offline): a zone that spares it (ZoneSpares) does not act on it.
+        uint8_t player = 0;
     };
 
     /// @brief What one StepPlayer did.
@@ -354,7 +364,7 @@ export namespace vortex::sim {
      * and the offline game (docs/design/networking.md "Player movement").
      * @details In order: button edges (PressButtons), cooldown down by one, a cast edge
      * (TakeCast), else a Spell edge, which takes no cooldown (when `zones.spellMoveAllowed`, its
-     * own move: StartSpellMove along the input's look), then the gate: if `terrain.HasCollider(PlayerBounds(state.position))` is false
+     * own move: StartSpellMove along the input's look), then the gate: if `terrain.HasCollider` over PlayerBounds(state.position) and the step's sweep (rule 9) is false
      * the player is held (PlayerFlag_Held, nothing moves; the gate does not wait for re-cooks, see
      * HasCollider). Otherwise the character moves with the wish velocity (run or walk speed),
      * jumps on a Jump edge if on the ground, and `state` takes its new position, velocity and

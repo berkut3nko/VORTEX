@@ -920,3 +920,118 @@ TEST(Fire, APitchPuddleSetsPlanksOnFireAndEveryClientBurnsTheSame) {
     std::printf("Fire: %u ops, %llu bytes\n", y.server.Stats().spreadOps, static_cast<unsigned long long>(y.server.Stats().spreadBytes));
     std::printf("%s\n", y.server.SpreadLine().c_str());
 }
+
+// --- Open-world PvP (fight.md "Open-world PvP", decided 2026-12-09) ----------------------------------------------------
+
+namespace {
+    /// Two players of no team on flat ground: bot B walks to `standAt` (metres), bot A punches toward it.
+    struct PunchYard {
+        explicit PunchYard(sim::FightRules rules) : y(Settings(rules)) {}
+        SpellYard y;
+        SpellPlan plan;
+        glm::vec3 walkTo{0.0f};
+        bool walk = false;
+        SpellYard::Bot* a = nullptr;
+        SpellYard::Bot* b = nullptr;
+        bool Start() {
+            if (!y.started) return false;
+            a = &y.AddBot(plan.Controls());
+            b = &y.AddBot([this](SpellYard::Bot& bot) {
+                sim::PlayerInput in;
+                if (!walk) return in;
+                const glm::vec3 feet = bot.client->Player().position;
+                const glm::vec3 to(walkTo.x - feet.x, 0.0f, walkTo.z - feet.z);
+                if (glm::length(to) < 0.15f) return in;
+                sim::AimAngles(glm::normalize(to), in.yaw, in.pitch);
+                in.moveZ = 127;
+                return in;
+            });
+            if (!y.Join()) return false;
+            y.Passes(150);   // past the spawn protection
+            walkTo = y.Feet(a->client->Slot()) + glm::vec3(2.5f, 0.0f, 0.0f);
+            walk = true;
+            const bool there = y.Until([&] {
+                const glm::vec3 f = y.Feet(b->client->Slot());
+                return glm::length(glm::vec2(f.x - walkTo.x, f.z - walkTo.z)) < 0.3f;
+            }, 900);
+            walk = false;
+            y.Passes(30);
+            return there;
+        }
+    };
+}
+
+// The owner's report of 2026-12-09: "Punch moved the caster forward and then back to its origin with no effect on the
+// target". In the open world with `pvp` a Punch at another player of no team shoves and hurts it; the caster is never in
+// its own shove (no correction); a sandbox without `pvp` shoves nobody and hurts nobody.
+TEST(Fight, APunchInTheOpenWorldHitsAnotherPlayerAndNeverItsCaster) {
+    for (const bool pvp : {true, false}) {
+        SCOPED_TRACE(pvp ? "pvp" : "sandbox");
+        sim::FightRules rules = sim::SandboxRules();
+        rules.pve = true;
+        rules.pvp = pvp;
+        PunchYard p(rules);
+        ASSERT_TRUE(p.Start());
+        SpellYard& y = p.y;
+        const uint8_t slotA = p.a->client->Slot(), slotB = p.b->client->Slot();
+        const glm::vec3 feetA = y.Feet(slotA), feetB = y.Feet(slotB);
+        const uint64_t corrections = p.a->client->Prediction().corrections;
+        const int16_t healthB = y.server.Fighter(slotB).health;
+        const uint32_t tick = p.a->client->PredictTick() + 5;
+        p.plan.casts[tick] = {sim::kPunch, glm::vec3(feetB.x - feetA.x, 1.0f, feetB.z - feetA.z)};
+        float drift = 0.0f;
+        for (int i = 0; i < 90; ++i) {
+            y.Pass();
+            drift = std::max(drift, glm::length(p.a->client->Player().position - feetA));
+        }
+        ASSERT_EQ(y.server.Stats().spellCasts, 1u) << "refused: " << static_cast<int>(p.a->rejections[tick]);
+        EXPECT_EQ(p.a->client->Prediction().corrections, corrections) << "no correction of the caster";
+        EXPECT_LT(drift, 0.1f) << "the caster's own shove never moved it";
+        EXPECT_LT(glm::length(y.Feet(slotA) - feetA), 0.1f);
+        const float pushed = glm::length(glm::vec2(y.Feet(slotB).x - feetB.x, y.Feet(slotB).z - feetB.z));
+        if (pvp) {
+            EXPECT_GT(pushed, 1.0f) << "the target was shoved";
+            EXPECT_LT(y.server.Fighter(slotB).health, healthB) << "the target was hurt";
+        } else {
+            EXPECT_LT(pushed, 0.1f);
+            EXPECT_EQ(y.server.Fighter(slotB).health, healthB);
+        }
+    }
+}
+
+// The live world server ended its session (2026-12-08): a spell carved through the window's floor, a row no machine holds.
+// Found by casting every spell at a flat ground 1 and 2 m over the floor of a full-height window: a charged Meltdown Beam
+// bored down and Shatter Spike, Punch and Wildfire carved there. The server's worlds take whole edits
+// (World::SetWholeEdits): the rows under the floor are no chunk anywhere, the op is complete, and the session goes on.
+TEST(Magic, ACarveThroughTheWindowFloorKeepsTheSession) {
+    struct Case {
+        int ground;
+        sim::SpellId spell;
+        uint32_t hold;
+    };
+    for (const Case c : {Case{16, sim::kMeltdownBeam, 120}, Case{8, sim::kShatterSpike, 0}}) {
+        net::ServerSettings s = Settings();
+        s.session.region.flatGroundVoxels = c.ground;
+        SpellYard y(s);
+        ASSERT_TRUE(y.started);
+        SpellPlan plan;
+        SpellYard::Bot& caster = y.AddBot(plan.Controls());
+        ASSERT_TRUE(y.Join());
+        y.Passes(30);
+        const glm::vec3 feet = y.Feet(caster.client->Slot());
+        const voxel::World& w = y.server.Simulation().World();
+        const glm::ivec3 floorVoxel = w.WorldToVoxel(glm::dvec3(feet.x, 0.5 * w.VoxelSize(), feet.z));   // the window's lowest row
+        ASSERT_NE(w.GetVoxel(floorVoxel), 0) << "solid ground down to the floor before the cast";
+        const uint32_t castTick = caster.client->PredictTick() + c.hold + 10;
+        plan.casts[castTick] = {c.spell, glm::vec3(0.1f, -10.0f, 0.2f)};
+        if (c.hold != 0) plan.holds[castTick] = c.hold;
+        y.Passes(static_cast<int>(c.hold) + 240);
+        EXPECT_FALSE(y.server.Failed()) << "spell " << int(c.spell);
+        EXPECT_EQ(y.server.Stats().incompleteOps, 0u);
+        EXPECT_EQ(y.server.Stats().opsRefusedNotLoaded, 0u);
+        EXPECT_EQ(y.server.Stats().spellCasts, 1u);
+        EXPECT_GT(y.server.Stats().spellOps, 0u);
+        EXPECT_TRUE(y.HashesEqual()) << "spell " << int(c.spell);
+        EXPECT_EQ(w.GetVoxel(floorVoxel), 0) << "spell " << int(c.spell) << ": the carve reached the window's floor row (the case the test is for)";
+    }
+}

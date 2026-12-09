@@ -154,9 +154,16 @@ sections below, this section is the rule.
    140 B a step; the server's step 0.46 ms avg, 0.97 ms max. Both stay far under the byte credit (3 KB a step, 30 KB/s
    a zone); the lockstep step (about 0.2 KB a step) is not needed yet. When a playtest shows fire bytes crowding the
    downlink, the lockstep step replaces the masked ops; the driver, the budgets and the tests stay. Still to measure:
-   a whole village burning on the UHD 620 server (owner check 62).
+   a whole village burning on the UHD 620 server (owner check 63).
 10. **Presentation:** a client shows a burning voxel by its id (glow and flicker, S1). Flame and ember bursts on a
     client (`PresentSpread` from applied ops) are S5.
+11. **Spawn areas:** no fire lights in a spawn area of any team (magic.md "Readability rules" 10; fire is nobody's).
+    The server copies every team's `SpawnArea` box into its zones' `SpreadDriver::noFire`. The step leaves a flammable
+    voxel inside one as it was (`SpreadStats::guarded`), and a spark whose sphere box meets one lights nothing. A voxel
+    that already burns there burns out as usual. `Spread.NoFireLightsInASpawnArea`.
+12. **Building doors:** a door leaf is a mechanism model, not a world voxel, so fire does not burn it. Its hinge rests
+    in two anchors in its jamb (mechanisms.md "Building doors"); when the jamb burns to air the door is freed and its
+    door set forgets it. `BuildingDoors.ADoorWhoseJambBurnsAwayIsFreedAndLost`.
 
 ### Materials of S2
 

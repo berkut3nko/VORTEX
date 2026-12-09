@@ -93,6 +93,7 @@ namespace {
         z.zoneId = id;
         z.kind = sim::ZoneKind::Lift;
         z.teamMask = 0x06;
+        z.spared = {3, 200, 0, 17};   // fight.md "Open-world PvP": the caster and its party
         z.shape = TestShape(shapeKind);
         z.startTick = 4000000000u;
         z.duration = 90;
@@ -248,7 +249,7 @@ TEST(MapMask, AxisOrderGivesTheSameVoxels) {
 // --- the events ------------------------------------------------------------------------------------------------
 
 TEST(Wire, ZoneEventsAndCastFxRoundTrip) {
-    constexpr size_t kZoneBytes[4] = {30, 42, 40, 32};
+    constexpr size_t kZoneBytes[4] = {34, 46, 44, 36};   // 30 / 42 / 40 / 32 before the spared players (protocol 31)
     for (uint8_t kind = 0; kind < 4; ++kind) {
         const net::ZoneStartEvent e{TestZone(kind)};
         const std::vector<uint8_t> bytes = EventBytesOf(e);
@@ -479,7 +480,7 @@ TEST(Wire, RosterCarriesNoElements) {
     net::Roster r;
     r.players = {{1, 2, 3, 4}, {3, 1, 0, 0}};
     const std::vector<uint8_t> bytes = net::Encode(r);
-    EXPECT_EQ(bytes.size(), 2u + 2u * 7u);   // 7 B a member since protocol 27 (the castle side tag)
+    EXPECT_EQ(bytes.size(), 2u + 2u * 8u);   // 8 B a member since protocol 30 (the shared area tag; the side tag since 27)
     net::Roster back;
     ASSERT_TRUE(net::Decode(bytes, back));
     EXPECT_EQ(back, r);

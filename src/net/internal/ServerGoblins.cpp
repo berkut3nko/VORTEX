@@ -243,7 +243,7 @@ namespace vortex::net {
     }
 
     void Server::Impl::StepPveLives() {
-        if (Fighting() || !Rules().pve) return;
+        if (Fighting() || !(Rules().pve || Rules().pvp)) return;
         const uint32_t tick = Tick();
         for (const auto& [id, p] : PlayersBySlot()) {
             if (InEventZone(*p)) continue;   // [castle-8] the event's rules give its members their lives
@@ -252,7 +252,7 @@ namespace vortex::net {
                 if (tick >= f.respawnTick) PveRespawn(p->slot);
                 continue;
             }
-            // 1 health a second after 5 s without a goblin's hit.
+            // 1 health a second after 5 s without a hit (a goblin's, or a player's under `pvp`).
             if (f.health < Rules().maxHealth && tick - pveHurtTick[p->slot] > 300 && tick % 60 == 0) f.health = static_cast<int16_t>(f.health + 1);
         }
     }

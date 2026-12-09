@@ -143,6 +143,7 @@ namespace vortex::net {
         fight.dead = (f.flags & Snapshot::Fight::kDead) != 0;
         fight.protectedNow = (f.flags & Snapshot::Fight::kProtected) != 0;
         fight.spectator = (f.flags & Snapshot::Fight::kSpectator) != 0;
+        fight.leashed = (f.flags & Snapshot::Fight::kLeashed) != 0;
         fight.respawnTicks = f.respawnTicks;
         fight.hits = f.hits;
         fight.killSeq = f.killSeq;

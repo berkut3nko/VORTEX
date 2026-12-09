@@ -19,6 +19,9 @@ server_window = 96
 zone_window = 72
 # [chr-3] The goblins of the starter cave hurt players: health, death and a respawn at the village (characters.md "Goblins").
 pve = 1
+# fight.md "Open-world PvP" (decided 2026-12-09): players of no team fight each other here (their spells stop at, shove and
+# hurt each other; a party stays friends and takes friendly fire's quarter). Falls and lava stay harmless outside a round.
+pvp = 1
 # [castle-8] Hollowkeep's event on this server (castle-siege.md "Entry: walk in from the open world"): an event zone round the
 # castle loads when a player comes within 300 m; a player within 120 m of the dome's centre plays the event's rules there.
 castle_event = 1

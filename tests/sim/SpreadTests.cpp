@@ -541,3 +541,22 @@ TEST(Spread, AFillThatLandsAfterItsLifetimeStillExpires) {
     EXPECT_GT(most, 0u) << "the pitch landed";
     EXPECT_EQ(pitchIn(), 0u) << "and its owner took it away";
 }
+
+// [spread-S2] No fire lights in a spawn area (magic.md "Readability rules" 10: no spell reaches an enemy spawn; fire is
+// nobody's, so every spawn area is closed to it): a planks strip that runs into a noFire box burns up to its edge and
+// no further, and a spark inside the box lights nothing.
+TEST(Spread, NoFireLightsInASpawnArea) {
+    SpreadYard yard;
+    ASSERT_TRUE(yard.initialized);
+    const voxel::WorldMaterials& m = yard.Ids();
+    yard.driver.noFire = {{glm::ivec3(8, G - 4, -4), glm::ivec3(48, G + 8, 12)}};
+    yard.World().FillBox({0, G, 0}, {32, G + 1, 8}, m.planks);
+    EXPECT_EQ(yard.driver.Kindle(yard.simulation, SpreadYard::M({20, G, 4})), sim::KindleResult::Nothing) << "a spark in the spawn area";
+    EXPECT_GT(yard.driver.Stats().guarded, 0u);
+    ASSERT_EQ(yard.driver.Kindle(yard.simulation, SpreadYard::M({2, G, 4})), sim::KindleResult::Done);
+    yard.Steps(200);
+    EXPECT_LT(yard.Count({0, G, 0}, {8, G + 1, 8}, [&m](uint8_t id) { return id == m.planks; }), 64u) << "the strip outside burned";
+    EXPECT_EQ(yard.Count({8, G, 0}, {32, G + 1, 8}, [&m](uint8_t id) { return id != m.planks; }), 0u) << "nothing lit inside";
+    EXPECT_GT(yard.driver.Stats().guarded, 1u);
+    EXPECT_EQ(yard.driver.BurningVoxels(), 0u) << "the fire outside burnt out";
+}

@@ -181,7 +181,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   bump's). A new `WorldOpKind` takes the next
   free value (10 stays reserved for spread's `SpreadStep`: [spread-S2] sends the fire as `MapMask` ops instead), a new
   event the next free one after 44. `voxel::TurningMapId` values on the wire: 1 `Ignite` to 15 as magic.md lists them,
-  16 `Burn` ([spread-S2], protocol 30; `kTurningMapCount` 17).
+  16 `Burn` ([spread-S2], protocol 32; `kTurningMapCount` 17).
 - **This list is the registry** (magic.md amendment 4, 2026-11-21): every new `WorldOpKind`, event kind, message type,
   refusal, rejection, template, generator and `PlayerButton` value takes the **next free value when it lands** and is
   added here in the same commit. Numbers written in a design (spread.md, shred.md Part 3, mechanisms.md, magic.md) are
@@ -225,7 +225,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   event: 23 B), then with `kEvent` defenders u8, claimSide u8 (side tags), claimTicks u16, claimNeed u16, contest u8,
   pointsLost u8 (bit k = point k), escaped u8, winnerSide u8, resetTick u32, domeX i16, domeZ i16 (whole metres),
   domeRadius u8, count u8 (at most 16), then per attacker side tag u8 and tickets u16: 43 B + 3 B per side. A
-  `RosterEntry` ends with the side tag u8 (0 = not in the event): 7 B. 30 `SpawnChoice` (client -> server, events
+  `RosterEntry` ends with the side tag u8 (0 = not in the event) and the shared area tag u8 (protocol 30; 0 = no sim zones; open-world.md "Shared areas"): 8 B. 30 `SpawnChoice` (client -> server, events
   channel): point u8 (0 the default, 1-9 the side's point k - 1; over 9 refused), 2 B. `CastRejection` 15 `Held`;
   `sim::DamageCause` 7 `Leave`. A siege mark goes to the defenders and, for a breach, to the side whose operation
   opened it.
@@ -235,7 +235,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   protocol 25); `sim::RoundEnd` 0 `None`, 1 `Score`, 2 `Time`, 3 `Felled`, 4 `Forfeit`, 5 `Held` (protocol 16), 6 `Broken`
   ([castle-6], protocol 25); `RoundUpdate::winner` 0 none, 1, 2, 255 draw; `RoundUpdate` 22 B
   since protocol 16 (+ `holdSince` u32, `holdTicks` u16 after `overtime`), 23 B since protocol 27 (the castle flags); owner-block fight flags 1 `kDead`, 2
-  `kProtected`, 4 `kSpectator`; `RemotePlayer::fight` bit 7 dead; `KillNotice::kCredited` 1. `kSnapshotOwnerBytes`
+  `kProtected`, 4 `kSpectator`, 8 `kLeashed` (protocol 30: the zone leash held the player in the last 60 ticks; also in a sandbox); `RemotePlayer::fight` bit 7 dead; `KillNotice::kCredited` 1. `kSnapshotOwnerBytes`
   39, `kSnapshotPlayerBytes` 17, `Welcome` +7 B.
 - **`ChunkRequestReason`** [net-7b]: 0 `Sync` (the ring no longer covered the chunk's base, or a slot freed for an
   Unsynced one), 1 `Repair` (a HashCheck found the chunk different).
@@ -271,8 +271,9 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
     3, dims u16 x 3, then `voxel::MaskRuns(mask, axis)` as LEB128 (the first run clear, may be 0): 21 B + runs.
     `CarveCapsule` 9 ([mag-3]): A, B i32 x 3 q, radius u16 q, power u16: 29 B; refused with a radius over 1024 q or A-B
     over 64 m (8 192 q, per axis and in length), as a capsule shape is.
-  - Events: `ZoneStart` 38: zoneId u16, zone kind u8, teamMask u8, startTick u32, duration u16, strength i16 x 2, the
-    shape as `MapShape`'s: 30 / 42 / 40 / 32 B. `ZoneCancel` 39: zoneId u16, endTick u32: 7 B. `CastFx` 40: slot + 1 u8 (0 a
+  - Events: `ZoneStart` 38: zoneId u16, zone kind u8, teamMask u8, since protocol 31 spared u8 x 4 (slot + 1 each, 0
+    none; fight.md "Open-world PvP"), startTick u32, duration u16, strength i16 x 2, the shape as `MapShape`'s:
+    34 / 46 / 44 / 36 B (30 / 42 / 40 / 32 before protocol 31). `ZoneCancel` 39: zoneId u16, endTick u32: 7 B. `CastFx` 40: slot + 1 u8 (0 a
     server script), spell u8, originQ i32 x 3, hitQ i32 x 3, face u8 (axis * 2 + (sign < 0)), tick u32 (T_run), then
     [mag-8]'s flightTicks u8 (at most 60), since protocol 26 the charge u8 (ticks held) and the points of a drawn shape
     (count u8, at most 16; i32 x 3 q each): 35 B + 12 B per point.

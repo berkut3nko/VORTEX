@@ -1996,6 +1996,13 @@ TEST(WorldZones, AFarPlayerGetsItsOwnZoneAndEditsPassBetweenZones) {
     ASSERT_TRUE(s.Drain(1200));
     agree(a);
     agree(b);
+    // Protocol 30 (open-world.md "Shared areas"): both clients see the two areas in the Roster.
+    const uint8_t slotA = a.client->Slot();
+    for (const Session::Bot* bot : {&a, &b}) {
+        EXPECT_NE(bot->client->AreaOf(slotA), 0);
+        EXPECT_NE(bot->client->AreaOf(slotB), 0);
+        EXPECT_NE(bot->client->AreaOf(slotA), bot->client->AreaOf(slotB)) << "apart: two areas";
+    }
     // An edit at the spawn, in the spawn's zone: copied whole into b's zone, which holds the chunk too.
     const voxel::WorldMaterials ids = DefaultIds();
     const glm::ivec3 v(4, kGround, 4);
@@ -2020,6 +2027,7 @@ TEST(WorldZones, AFarPlayerGetsItsOwnZoneAndEditsPassBetweenZones) {
     ASSERT_TRUE(s.Drain(1200));
     agree(a);
     agree(b);
+    for (const Session::Bot* bot : {&a, &b}) EXPECT_EQ(bot->client->AreaOf(slotA), bot->client->AreaOf(slotB)) << "together: one area";
     // Out again: a new zone loads the far edit from the store.
     s.server.TeleportPlayer(slotB, glm::vec3(400.0f, 13.0f, 0.0f));
     ASSERT_TRUE(waitFor([&] { return s.server.ZoneCount() == 2 && s.server.ZoneOfSlot(slotB) != s.server.ZoneOfSlot(a.client->Slot()); }, 2400));

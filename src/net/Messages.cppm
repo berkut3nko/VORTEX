@@ -62,9 +62,12 @@ export namespace vortex::net {
     /// PlayerButton_Rope 128 (kPlayerButtonMask 255).
     /// 29: magic.md "The stream": PlayerInput::spell carries sim::kStreamSpellFlag 128 over the streamed spell while the
     /// Charge level holds a stream (no byte added; a Spell edge never carries it).
-    /// 30: spread.md [spread-S2]: the server's fire goes out as MapMask ops with the new map voxel::Map_Burn 16, and the
-    /// Turning table maps more materials (Ignite, Heat, Douse); no byte added.
-    inline constexpr uint16_t kProtocolVersion = 30;
+    /// 30: Snapshot::Fight::kLeashed 8 in the owner block's fight flags (no byte added), sent with or without a fight.
+    ///     RosterEntry::area u8 after the side tag (8 B a player); a server with sim zones sends the Roster in a sandbox too.
+    /// 31: fight.md "Open-world PvP": a zone's spared players (4 x u8 after teamMask; ZoneStart 34 / 46 / 44 / 36 B).
+    /// 32: spread.md [spread-S2]: the server's fire goes out as MapMask ops with the new map voxel::Map_Burn 16, and the
+    ///     Turning table maps more materials (Ignite, Heat, Douse); no byte added.
+    inline constexpr uint16_t kProtocolVersion = 32;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
@@ -318,7 +321,9 @@ export namespace vortex::net {
             uint8_t lifeSeq = 0;          ///< +1 per spawn: a new value is a respawn (never a correction)
             uint8_t hits = 0;             ///< damage events this player dealt to enemies, wrapping (hit marker)
             uint8_t killSeq = 0;          ///< kills this player made (a credited enemy player or a goblin), wrapping (kill marker)
-            static constexpr uint8_t kDead = 1, kProtected = 2, kSpectator = 4;
+            /// kLeashed (protocol 30): the zone leash held this player at its zone's edge within the last second (no new zone
+            /// fitted the store budget): the HUD says why the player stops there.
+            static constexpr uint8_t kDead = 1, kProtected = 2, kSpectator = 4, kLeashed = 8;
             friend bool operator==(const Fight&, const Fight&) = default;
         } fight;
         /// [mech-1] The input tick of the newest Use edge the server took from this player (0 = none) and its result.
@@ -358,9 +363,12 @@ export namespace vortex::net {
         sim::TeamId team = 0;             ///< 0 (sandbox), 1 or 2
         uint16_t kills = 0, deaths = 0;
         uint8_t side = 0;                 ///< [castle-6] the castle event's side tag (0 = not in the event)
+        /// The player's shared area (protocol 30; open-world.md "Shared areas"): equal tags share a sim zone and see each other's
+        /// changes; 0 on a server without sim zones (everybody shares one). Tags are numbered afresh in each Roster.
+        uint8_t area = 0;
         friend bool operator==(const RosterEntry&, const RosterEntry&) = default;
     };
-    /// @brief Every joined player's team, kills, deaths and event side (slot ascending; count u8, 7 B each).
+    /// @brief Every joined player's team, kills, deaths and event side and shared area (slot ascending; count u8, 8 B each since protocol 30).
     struct Roster {
         std::vector<RosterEntry> players;
         friend bool operator==(const Roster&, const Roster&) = default;

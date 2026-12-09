@@ -1180,6 +1180,43 @@ TEST(Movement, MeteorLeapNoCorrection) {
     EXPECT_LT(Disagreement(m, bot), 0.05f) << "both sides agree where the caster stands";
 }
 
+// The live server (2026-12-09): at the play area's edge a Meteor Leap whose arc meets the wall is refused (Outside), but
+// the caster has already flown from its Spell edge (StepPlayer); the refused run still costs the leap's mana, or leaps at
+// the edge are free (chained, they climbed to about 5000 m).
+TEST(Movement, ALeapRefusedAtTheEdgeStillCostsMana) {
+    Match m(Settings());
+    ASSERT_TRUE(m.started);
+    bool walk = true;
+    uint32_t castAt = 0;
+    Match::Bot& bot = m.AddBot(Scripted([&walk, &castAt](uint32_t tick) {
+        sim::PlayerInput in;
+        if (walk) in.moveX = 127;   // strafe right: along +x
+        if (castAt != 0 && tick == castAt) {
+            sim::AimAngles(glm::normalize(glm::vec3(1.0f, 0.5f, 0.0f)), in.yaw, in.pitch);   // toward the wall at +x
+            in.buttons = sim::PlayerButton_Spell;
+            in.spell = sim::kMeteorLeap;
+        }
+        return in;
+    }));
+    ASSERT_TRUE(m.Join());
+    const uint8_t slot = bot.client->Slot();
+    for (int i = 0; i < 600 && m.server.GetPlayer(slot).value_or(sim::PlayerState{}).position.x < 8.0f; ++i) m.Pass();
+    walk = false;
+    m.Passes(90);
+    const sim::SpellTable table = sim::BuildSpellTable(0.125f);
+    ASSERT_EQ(bot.client->Magic().mana, table.manaPool) << "a full pool before the leap";
+    castAt = bot.client->PredictTick() + 5;
+    uint16_t lowest = bot.client->Magic().mana;
+    for (int i = 0; i < 120; ++i) {
+        m.Pass();
+        lowest = std::min(lowest, bot.client->Magic().mana);
+    }
+    EXPECT_EQ(m.server.Stats().spellCasts, 0u);
+    EXPECT_EQ(m.server.Stats().spellsRefused, 1u) << "the arc meets the play area's wall";
+    EXPECT_EQ(m.server.Stats().refusedMovesCharged, 1u);
+    EXPECT_LT(lowest, table.manaPool) << "the refused leap cost its mana";
+}
+
 namespace {
     /// The `L ticks leashed` figure of a server's World line (0 without one).
     uint64_t LeashedTicks(const std::string& line) {
