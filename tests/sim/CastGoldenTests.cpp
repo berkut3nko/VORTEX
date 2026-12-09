@@ -272,11 +272,11 @@ namespace {
         tap(sim::kUpdraft, At(4.0, 2.0, 4.0), At(6.0, 0.0, 4.0));
         tap(sim::kPermafrostClimb, At(3.0, 1.62, 1.5), At(5.0, 0.8, 1.5));
         tap(sim::kPermafrostClimb, At(-4.0, 1.62, 3.5), At(-4.0, 0.0, 4.5));
-        // Pierce: bores into stone, planks and iron; the Fireball (spell 9 on a tap); a dash; a bore through the enemy.
+        // Pierce: bores into stone, planks and iron; the Fireball (spell 9; a tap and an overcharge); a dash; a bore through the enemy.
         tap(sim::kRebarLance, At(2.5, 1.62, 0.5), At(5.0, 1.2, 0.5));
         tap(sim::kRebarLance, At(1.0, 1.62, -4.0), At(2.0, 1.4, -4.0));
-        tap(sim::kMeltdownBeam, At(2.5, 1.62, 3.5), At(5.0, 1.0, 3.5));
-        s.push_back({sim::kMeltdownBeam, At(2.5, 1.62, 3.0), At(5.0, 1.0, 3.0), GestureKind::Tap, {}, false, 1300});   // the beam
+        tap(sim::kFireball, At(2.5, 1.62, 3.5), At(5.0, 1.0, 3.5));
+        s.push_back({sim::kFireball, At(2.5, 1.62, 3.0), At(5.0, 1.0, 3.0), GestureKind::Tap, {}, false, 1500});   // overcharged
         s.push_back({sim::kDash, At(-8.0, 1.62, 8.0), At(-4.0, 1.62, 8.0), GestureKind::Tap, {}, true});
         tap(sim::kShatterSpike, At(2.5, 1.62, 1.75), At(5.0, 2.0, 1.75));
         tap(sim::kShatterSpike, At(10.0, 1.62, -12.0), At(14.0, 1.62, -12.0));
@@ -388,9 +388,11 @@ namespace {
     // Molten Pour ran the pour grid (magic.md "Molten Pour's pour"; 0xd40ed8c09fd9eda2 before), and again when the grid's box
     // sweep joined its visits (0xc6de25fdf9cda2ab before; the ops are the same), and again when the caster's team mate
     // (target 31) got friendly fire's damage events (fight.md "Friendly fire"; 0x7c7b25e25b76c72a before, and still that
-    // with target 31's events left out: the ops are the same).
-    constexpr uint64_t kOfflineGolden = 0x78494780294d68cc;
-    constexpr uint64_t kServerGolden = 0x78494780294d68cc;
+    // with target 31's events left out: the ops are the same), and again when the Meltdown Beam went and the overcharge came
+    // (magic.md "The overcharge": the script's full-charge beam became an overcharged Fireball, the Fireball's power 4.375;
+    // 0x78494780294d68cc before).
+    constexpr uint64_t kOfflineGolden = 0x41aa0821cb476158;
+    constexpr uint64_t kServerGolden = 0x41aa0821cb476158;
 }
 
 TEST(CastGolden, EveryOpOfEverySpellIsAsBefore) {

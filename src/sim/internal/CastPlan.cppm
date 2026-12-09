@@ -374,8 +374,7 @@ namespace vortex::sim::castplan {
         SpellRefusal PlanPermafrostSheet(const FaceHit& hit);   // CastPlume.cpp: the sheet (a floor or ceiling hit)
         SpellRefusal PlanRebarLance();       // CastBore.cpp
         SpellRefusal PlanShatterSpike();     // CastBore.cpp
-        SpellRefusal PlanMeltdownBeam();     // CastBore.cpp: a full charge
-        SpellRefusal PlanFireball();         // CastBore.cpp: spell 9 under a full charge
+        SpellRefusal PlanFireball();         // CastBore.cpp: spell 9
         SpellRefusal PlanDash();             // CastBore.cpp
         SpellRefusal PlanBarricadeWave();    // CastBurst.cpp: the tap's strip
         SpellRefusal PlanPunch();            // CastBurst.cpp
@@ -438,8 +437,6 @@ namespace vortex::sim::castplan {
         uint32_t tZ;
         glm::ivec3 eyeQ{0};
         const voxel::TurningMap& heatMap;
-        /// Spell 9 under a full charge: the Fireball (sim::CastsFireball); `def` is then SpellTable::fireball, charged.
-        const bool fireball;
         /// Pitch burns out by the fire rule where the simulation runs fire (offline): its owner then has no expiry op and
         /// lives as long as the slowest burnout; elsewhere it goes with Unknit at its lifetime.
         const bool pitchBurnsOut;
@@ -491,7 +488,7 @@ namespace vortex::sim::castplan {
         voxel::SphereQ shatterSphere;
         uint32_t shatterAfter = 0;       ///< the Shatter flood waits this long after T_run at least (a leap's landing)
         bool leap = false;
-        /// Thermal: ops that land before the bores on the arrival (Meltdown Beam's and the Fireball's Heat), a scorch, and how long pitch or
+        /// Thermal: ops that land before the bores on the arrival (the Fireball's Heat), a scorch, and how long pitch or
         /// hot metal may lie (the hazard scan's window).
         std::vector<PlannedOp> preOps;
         bool hasScorch = false, scorchAtZone = false;

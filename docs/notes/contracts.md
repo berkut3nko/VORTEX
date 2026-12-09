@@ -99,7 +99,7 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
 - The absorb rule: a blast whose hit voxel is fresh conjured matter harder than its power carves nothing and emits one
   `MapShape(Ablate)` of 0.25 m (`sim::BlastAt`; the rules seam's blast goes through it). `Magic.ABlastOnFreshKnitIsAbsorbed`,
   `Magic.AnAbsorbedBlastAblatesThePlate`. Hot metal (`knit_iron_hot` 3.5, `iron_hot` 4.0, [mag-5]'s Heat) is half its
-  base's hardness, so a blast carves it and the absorb rule never holds it. `Magic.HeatMakesKnitBlastable`.
+  base's hardness, so a blast carves it and the absorb rule never holds it. `Magic.TheFireballHeatsAndCarvesKnit`.
 - Films ([mag-5]: pitch's burn stages `pitch_b1..b4`, `MaterialFlag_Film`) are no colliders, are not in the cell graph
   or the load check (`voxel::kNonStructuralFlags`), are open for the spell operators (`sim::IsOpenId`) and are passed by
   the server's spell ray; Freeze turns them into ice. Without fire spread a pitch fill expires with its registry owner
@@ -107,17 +107,19 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   `Magic.FrostFreezesPitchIntoIce`, `Magic.PitchBurnsThenExpires`.
 - The spawn guard: no spell's op box or zone box meets an enemy spawn area, and no fill cell lies in any spawn area.
   `Magic.NoSpellReachesAnEnemySpawn`.
-- Charged casts and enemy stops (magic.md "Charged casts", "Enemies stop spells"): a cast's charge comes only from the
-  input levels (`sim::ChargePermille` of `PlayerStepResult::charge`; a late input reads `StateAt(tick - 1)`), scales the
-  `SpellDef` by `sim::ChargedSpell` (integers, rounded down; mana unchanged), and no spell kills from full health at full
-  charge. Flow, Plume and Burst projectiles stop at the first enemy capsule (a player or a `sim::SpellStopper` goblin);
+- Charged casts, the overcharge and enemy stops (magic.md "Charged casts", "The overcharge", "Enemies stop spells"): a
+  cast's charge comes only from the input levels (`sim::CastPermille` of the spell and `PlayerStepResult::charge`; a late
+  input reads `StateAt(tick - 1)`), scales the `SpellDef` by `sim::ChargedSpell` (integers, rounded down; mana
+  unchanged); at 120 ticks a spell whose `SpellTable::overchargePermille` is not 0 runs at it (1500), at 119 at the
+  charge (1297); the drawn spells and the Dash never overcharge; and no spell kills from full health at its largest
+  scale. Flow, Plume and Burst projectiles stop at the first enemy capsule (a player or a `sim::SpellStopper` goblin);
   Pierce hits every enemy on its line once; the caster, its team, its party and players of no team (`kNoTeam`) never stop a spell,
   except that under `pvp` (`SpellCast::pvp`, fight.md "Open-world PvP") players of no team outside the party are enemies. The server tests the
   players where they are when the cast runs (no rewind). While the Charge button is held the input's spell byte names
   the charged spell (StepPlayer reads it only on a Spell edge); the server sets the remote record's element bits from
   it, and the game draws every rune from the server's count (the own from the predicted state).
-  `Regulation.*`, `EnemyStop.*`, `Player.ChargingWalksSlowlyAndHandsTheHoldToTheSpellEdge`,
-  `Magic.ARemoteChargeShowsTheChargedSpellsElementAndCount`.
+  `Regulation.*`, `Overcharge.*`, `EnemyStop.*`, `Player.ChargingWalksSlowlyAndHandsTheHoldToTheSpellEdge`,
+  `Magic.ARemoteChargeShowsTheChargedSpellsElementAndCount`, `Magic.AnOverchargedCastRunsOnTheServerAsTheCasterHeldIt`.
 - Spread (offline, [spread-S1]): fire state lives only in voxel ids (a burning id names its class and stage;
   `voxel::SpreadTable`, integers). `voxel::StepBox` decides a chunk from its padded old ids, the step index `s` and
   world coordinates only (`kPhase` is a position pattern); no randomness (the configure step refuses `Hash3`,

@@ -386,37 +386,23 @@ namespace vortex::sim {
             s.scorchDamage = 45;
             s.manaCost = Mana(30.0);
         }
-        {   // Meltdown Beam: Heat round the bore, then the bore through what the Heat softened; 45 and Burning.
-            SpellDef& s = t.spells[kMeltdownBeam];
-            s.built = true;
-            s.pierceRadiusQ = 32;   // 2 voxels: a bore is counted in voxels
-            s.piercePower = 80;
-            s.pierceMaxSlices = 64;
-            // 3 m of stone at 0.125 m (24 slices of about 12.6 voxels at 48; the owner's revision of 2026-12-01 takes the
-            // regulation back), scaled with the slices of a metre.
-            s.pierceBudget = Budget(14400);
-            s.heatRadiusQ = 80;     // 5 voxels round the bore's axis (4 before the area raise of 2026-12-04)
-            s.heatLifetimeTicks = kHeatTicks;
-            // 60 before 2026-12-04: a full charge (x 1.3) and its Burning stay under 100 (no spell kills from full health).
-            s.directDamage = 56;
-            s.burnTicks = 180;
-            s.manaCost = Mana(25.0);
-        }
-        {   // The Fireball (the owner's LMB rework of 2026-12-08): spell 9 under a full charge, the basic spell as a fast,
-            // cheap ball of fire. On arrival Heat in a 1 m sphere (hot metal softens, timber catches offline), then a small
-            // blast that carves the softened matter; 20 to the enemies within 1 m and Burning 1 s. Enemies stop it.
-            SpellDef& s = t.fireball;
+        {   // The Fireball (the owner's LMB rework of 2026-12-08; spell 9 alone since 2026-12-09, the Meltdown Beam went):
+            // the basic spell as a fast, cheap ball of fire. On arrival Heat in a 1 m sphere (hot metal softens, timber
+            // catches offline), then a small blast that carves the softened matter; 20 to the enemies within 1 m and
+            // Burning 1 s. Enemies stop it.
+            SpellDef& s = t.spells[kFireball];
             s.built = true;
             s.speedMs = 50;
             s.heatRadiusQ = Q(1.0);
             s.heatLifetimeTicks = kHeatTicks;
             s.blowRadiusQ = Q(0.75);
-            s.blowPower = 64;       // 4.0: stone, brick and hot metal; not granite, knit iron or iron until the Heat
+            // 4.375 (4.0 until 2026-12-09): stone, brick and hot metal; not granite, knit iron or iron until the Heat. The
+            // overcharge (x 1.5) gives 6.56: oak and iron too, as the Meltdown Beam's full charge did (5.0 x 1.3).
+            s.blowPower = 70;
             s.splashRadiusQ = Q(1.0);
             s.splashDamage = 20;
             s.burnTicks = 60;
             s.manaCost = Mana(5.0);
-            t.fireballBelowPermille = t.chargeMaxPermille;
         }
         {   // Firestorm Sweep (the owner's rework request of 2026-11-27): a front 4 m wide and 1.5 m high travels 8 m at 8 m/s from
             // 1.5 m in front of the caster, laying a burning band of pitch per 0.5 m step (Unknit 1 s after it lands) and Heat on
@@ -662,6 +648,10 @@ namespace vortex::sim {
             s.zoneDamage = 15;
             s.manaCost = Mana(30.0);
         }
+        // The overcharge (magic.md "The overcharge"): 50 % greater at 2 s held, for the same mana. The bar spells that fire
+        // at the press overcharge; the drawn spells (they have their own drawing) and the Dash (it does not charge) do not.
+        for (const SpellId s : {kPitchfall, kMeteorLeap, kRuneTrap, kRebarLance, kFireball, kShatterSpike, kPunch})
+            t.overchargePermille[s] = 1500;
         return t;
     }
 
@@ -679,13 +669,17 @@ namespace vortex::sim {
         return static_cast<float>(ChargePermille(table, ticks) - 1000u) / static_cast<float>(top - 1000u);
     }
 
-    bool CastsFireball(const SpellTable& table, SpellId spell, uint16_t permille) {
-        return spell == kMeltdownBeam && table.fireball.built && permille < table.fireballBelowPermille;
+    bool Overcharges(const SpellTable& table, SpellId spell) {
+        return spell < kSpellCount && table.overchargePermille[spell] != 0;
     }
 
-    const SpellDef& CastDef(const SpellTable& table, SpellId spell, uint16_t permille) {
-        if (CastsFireball(table, spell, permille)) return table.fireball;
-        return table.spells[spell < kSpellCount ? spell : 0];
+    bool Overcharged(const SpellTable& table, SpellId spell, uint32_t ticks) {
+        return Overcharges(table, spell) && ticks >= table.chargeFullTicks;
+    }
+
+    uint16_t CastPermille(const SpellTable& table, SpellId spell, uint32_t ticks) {
+        if (Overcharged(table, spell, ticks)) return std::max<uint16_t>(table.overchargePermille[spell], 1000);
+        return ChargePermille(table, ticks);
     }
 
     SpellDef ChargedSpell(const SpellDef& spell, uint16_t permille) {
@@ -723,8 +717,7 @@ namespace vortex::sim {
                                  uint32_t{table.burnHpPerSecond}, uint32_t{table.hazardCapHpPerSecond}})
             h = voxel::HashMix64(h, v);
         for (const SpellDef& spell : table.spells) h = MixSpell(h, spell);
-        h = MixSpell(h, table.fireball);
-        h = voxel::HashMix64(h, table.fireballBelowPermille);
+        for (const uint16_t permille : table.overchargePermille) h = voxel::HashMix64(h, permille);
         for (const uint16_t cost : table.boreCost) h = voxel::HashMix64(h, cost);
         return h;
     }

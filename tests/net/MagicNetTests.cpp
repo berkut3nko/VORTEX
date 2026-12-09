@@ -122,10 +122,11 @@ namespace {
             dt = started ? static_cast<double>(server.Simulation().FixedTimeStep()) : 1.0 / 60.0;
         }
 
-        Bot& AddBot(std::function<sim::PlayerInput(Bot&)> controls = {}) {
+        Bot& AddBot(std::function<sim::PlayerInput(Bot&)> controls = {}, bool presentation = false) {
             auto bot = std::make_unique<Bot>();
             net::ClientSettings cs;
             cs.windowChunks = windowChunks;
+            cs.presentation = presentation;   // keeps CastFx for TakeCastFx
             bot->client = std::make_unique<net::Client>(cs, bot->loop);
             bot->controls = controls ? std::move(controls) : [](Bot&) { return sim::PlayerInput{}; };
             net::LoopbackTransport::Connect(serverLoop, bot->loop);
@@ -650,9 +651,9 @@ TEST(Magic, ARuneBurstsUnderAnEnemyInASession) {
 
 // --- Thermal ([mag-5], without fire spread) -------------------------------------------------------------------------
 
-// Pitchfall, the Fireball (spell 9 on a tap), Wildfire, Firestorm Sweep and Meltdown Beam (spell 9 at a full charge) cast by a client in a fight, aimed out of both
-// spawn areas: the server runs them, the stream carries their pitch, Heat, bores, Cool and the pitch's expiry, and both
-// clients end with the server's voxels.
+// Pitchfall, the Fireball (a tap and an overcharge), Wildfire and Firestorm Sweep cast by a client in a fight, aimed out of
+// both spawn areas: the server runs them, the stream carries their pitch, Heat, blasts, Cool and the pitch's expiry, and
+// both clients end with the server's voxels.
 TEST(Magic, ThermalSpellsReplicateWithEqualHashes) {
     SpellYard y(Settings(Duel()));
     ASSERT_TRUE(y.started);
@@ -668,12 +669,12 @@ TEST(Magic, ThermalSpellsReplicateWithEqualHashes) {
 
     const uint32_t tick = a.client->PredictTick() + 5;
     plan.casts[tick] = {sim::kPitchfall, glm::vec3(0.0f, 0.0f, -11.0f)};
-    plan.casts[tick + 60] = {sim::kMeltdownBeam, glm::vec3(2.0f, 0.0f, -9.0f)};
+    plan.casts[tick + 60] = {sim::kFireball, glm::vec3(2.0f, 0.0f, -9.0f)};
     plan.casts[tick + 120] = {sim::kWildfire, glm::vec3(-2.0f, 0.0f, -10.0f)};
     plan.casts[tick + 180] = {sim::kFirestormSweep, glm::vec3(0.0f, 0.0f, -10.0f)};
     y.Passes(240);
     EXPECT_EQ(y.server.Stats().spellCasts, 4u);
-    EXPECT_EQ(y.server.Stats().spellsRefused, 0u) << "pitchfall " << static_cast<int>(a.rejections[tick]) << ", meltdown "
+    EXPECT_EQ(y.server.Stats().spellsRefused, 0u) << "pitchfall " << static_cast<int>(a.rejections[tick]) << ", fireball "
                                                   << static_cast<int>(a.rejections[tick + 60]) << ", wildfire "
                                                   << static_cast<int>(a.rejections[tick + 120]) << ", firestorm "
                                                   << static_cast<int>(a.rejections[tick + 180]);
@@ -682,13 +683,13 @@ TEST(Magic, ThermalSpellsReplicateWithEqualHashes) {
         << "the Firestorm's band still burns behind its front";
     EXPECT_EQ(b.client->Stats().castFx, 4u);
     EXPECT_TRUE(y.HashesEqual());
-    // Meltdown Beam: spell 9 held to a full charge over the wire; its Heat capsule and bore replicate alike.
+    // The overcharged Fireball: spell 9 held 2 s over the wire; its larger Heat sphere and blast replicate alike.
     const uint32_t hold = sim::BuildSpellTable(voxel::kDefaultVoxelSize).chargeFullTicks + 4u;
-    const uint32_t beamTick = a.client->PredictTick() + 5 + hold;
-    plan.casts[beamTick] = {sim::kMeltdownBeam, glm::vec3(3.0f, 0.0f, -9.0f)};
-    plan.holds[beamTick] = hold;
+    const uint32_t overTick = a.client->PredictTick() + 5 + hold;
+    plan.casts[overTick] = {sim::kFireball, glm::vec3(3.0f, 0.0f, -9.0f)};
+    plan.holds[overTick] = hold;
     y.Passes(hold + 60);
-    EXPECT_EQ(y.server.Stats().spellCasts, 5u) << "beam " << static_cast<int>(a.rejections[beamTick]);
+    EXPECT_EQ(y.server.Stats().spellCasts, 5u) << "overcharge " << static_cast<int>(a.rejections[overTick]);
     EXPECT_EQ(b.client->Stats().castFx, 5u);
     EXPECT_TRUE(y.HashesEqual());
     // The pitch burns out and the metal cools everywhere alike.
@@ -697,7 +698,7 @@ TEST(Magic, ThermalSpellsReplicateWithEqualHashes) {
     EXPECT_TRUE(y.HashesEqual());
 }
 
-// Burning is the server's (protocol 17): a Meltdown Beam's direct hit (spell 9 at a full charge) sets it; the victim's owner block counts its ticks
+// Burning is the server's (protocol 17): the Fireball's splash sets it; the victim's owner block counts its ticks
 // down for the status row, the caster sees the Burning bit in the victim's remote record, and both clear when it ends.
 TEST(Magic, BurningShowsInTheOwnerBlockAndTheRemoteRecord) {
     SpellYard y(Settings(Duel()));
@@ -718,18 +719,74 @@ TEST(Magic, BurningShowsInTheOwnerBlockAndTheRemoteRecord) {
     };
     EXPECT_EQ(b.client->Magic().burnTicks, 0);
     EXPECT_FALSE(remoteBurning());
-    // Meltdown Beam: spell 9 held to a full charge (a tap is the Fireball, which the enemy in its own spawn area would
-    // stop inside that area, where no spell reaches).
-    const sim::SpellTable table = sim::BuildSpellTable(voxel::kDefaultVoxelSize);
-    const uint32_t hold = table.chargeFullTicks + 4u;
-    const uint32_t tick = a.client->PredictTick() + 5 + hold;
-    plan.casts[tick] = {sim::kMeltdownBeam, y.Feet(slotB) + glm::vec3(0.0f, 1.0f, 0.0f) - y.Feet(slotA)};
-    plan.holds[tick] = hold;
-    ASSERT_TRUE(y.Until([&] { return b.client->Magic().burnTicks > 0; }, 180 + hold)) << "refused: " << static_cast<int>(a.rejections[tick]);
-    EXPECT_LE(b.client->Magic().burnTicks, 180);
+    // The Fireball on a tap. The enemy stands 12 m off the line between the spawns first: in its own spawn area it would
+    // stop the ball inside that area, where no spell reaches.
+    const glm::vec3 middle = 0.5f * (y.Feet(slotA) + y.Feet(slotB));
+    ASSERT_TRUE(y.server.TeleportPlayer(slotB, glm::vec3(middle.x, y.Feet(slotB).y, middle.z - 12.0f)));
+    y.Passes(30);
+    const uint32_t tick = a.client->PredictTick() + 5;
+    plan.casts[tick] = {sim::kFireball, y.Feet(slotB) + glm::vec3(0.0f, 1.0f, 0.0f) - y.Feet(slotA)};
+    ASSERT_TRUE(y.Until([&] { return b.client->Magic().burnTicks > 0; }, 180)) << "refused: " << static_cast<int>(a.rejections[tick]);
+    EXPECT_LE(b.client->Magic().burnTicks, 60);
     EXPECT_TRUE(y.Until(remoteBurning, 60)) << "the caster sees it burn";
     EXPECT_TRUE(y.Until([&] { return b.client->Magic().burnTicks == 0 && !remoteBurning(); }, 300)) << "it burnt out";
     EXPECT_TRUE(y.HashesEqual());
+}
+
+// magic.md "The overcharge": the server counts the hold from the input levels and overcharges a cast held 120 ticks, not
+// one held 119. Two Fireballs over the wire, held 119 and 120 ticks: the other client's CastFx carries the server's counts,
+// sim::Overcharged of them is false and true, both cost the same mana on the server, the server's overcharged crater is
+// larger (it ran at 1500, not 1297), and every client ends with the server's voxels.
+TEST(Magic, AnOverchargedCastRunsOnTheServerAsTheCasterHeldIt) {
+    SpellYard y(Settings(Duel()));
+    ASSERT_TRUE(y.started);
+    SpellPlan plan;
+    SpellYard::Bot& a = y.AddBot(plan.Controls());
+    ASSERT_TRUE(y.Until([&] { return a.client->State() == net::ClientState::Playing; }, 600));
+    y.Passes(10);
+    SpellYard::Bot& b = y.AddBot({}, true);
+    ASSERT_TRUE(y.Join());
+    ASSERT_TRUE(y.Until([&] { return y.server.RoundState().phase == sim::RoundPhase::Live; }, 600));
+    y.Passes(150);   // past the spawn protection
+    const sim::SpellTable table = sim::BuildSpellTable(voxel::kDefaultVoxelSize);
+    b.client->TakeCastFx();
+    const uint8_t slotA = a.client->Slot();
+    // The server's solid voxels in a box round the caster: each Fireball lands on the ground 4 m ahead, 4 m apart.
+    const voxel::World& world = y.server.Simulation().World();
+    const float vs = world.VoxelSize();
+    const glm::vec3 feet = y.Feet(slotA);
+    const glm::ivec3 boxMin(glm::floor((feet + glm::vec3(-12.0f, -6.0f, -14.0f)) / vs));
+    const glm::ivec3 boxMax(glm::floor((feet + glm::vec3(12.0f, 3.0f, 2.0f)) / vs));
+    uint32_t casts = 0;
+    uint32_t removed[2] = {0, 0};
+    for (const uint32_t hold : {uint32_t{table.chargeFullTicks} - 1u, uint32_t{table.chargeFullTicks}}) {
+        const bool over = hold == table.chargeFullTicks;
+        const uint32_t tick = a.client->PredictTick() + 5 + hold;
+        plan.casts[tick] = {sim::kFireball, glm::vec3(over ? 2.0f : -2.0f, -1.6f, -4.0f)};
+        plan.holds[tick] = hold;
+        const sim::CasterState before = y.server.Caster(slotA);
+        const uint32_t solidBefore = sim::CountSolid(world, boxMin, boxMax);
+        y.Passes(static_cast<int>(hold) + 90);
+        ++casts;
+        EXPECT_EQ(y.server.Stats().spellCasts, casts) << "hold " << hold << " refused: " << static_cast<int>(a.rejections[tick]);
+        const sim::CasterState after = y.server.Caster(slotA);
+        EXPECT_EQ(static_cast<int>(after.mana),
+                  static_cast<int>(sim::ManaAt(table, before, after.manaTick)) - static_cast<int>(table.spells[sim::kFireball].manaCost))
+            << "hold " << hold << ": the same mana at 119 and 120 ticks";
+        const uint32_t solidAfter = sim::CountSolid(world, boxMin, boxMax);
+        removed[over ? 1 : 0] = solidBefore > solidAfter ? solidBefore - solidAfter : 0;
+        const std::vector<net::CastFx> fx = b.client->TakeCastFx();
+        ASSERT_EQ(fx.size(), 1u) << "hold " << hold;
+        EXPECT_EQ(fx[0].spell, sim::kFireball);
+        EXPECT_EQ(fx[0].charge, hold) << "the server counted the hold from the input levels";
+        EXPECT_EQ(sim::Overcharged(table, fx[0].spell, fx[0].charge), hold >= table.chargeFullTicks) << "hold " << hold;
+        EXPECT_EQ(sim::CastPermille(table, fx[0].spell, fx[0].charge), hold >= table.chargeFullTicks ? 1500 : 1297);
+        EXPECT_TRUE(y.HashesEqual()) << "hold " << hold;
+    }
+    EXPECT_EQ(y.server.Stats().spellsRefused, 0u);
+    // x 1500 / 1297 in radius: about x 1.5 in volume; a server that ran both at 1297 removes about the same.
+    EXPECT_GT(removed[0], 0u);
+    EXPECT_GT(removed[1] * 10u, removed[0] * 13u) << "removed " << removed[0] << " at 119 ticks, " << removed[1] << " at 120";
 }
 
 // magic.md "Charged casts", "Presentation": another player's charge rune shows the element of the spell being charged
@@ -742,7 +799,7 @@ TEST(Magic, ARemoteChargeShowsTheChargedSpellsElementAndCount) {
     uint32_t start = 0;
     glm::vec3 aim(0.0f);   // the other player's chest
     constexpr uint32_t kHold = 60;
-    // Hold 1: Shatter Spike (Frost) from start, released at start + kHold; hold 2: spell 9 (Thermal; the Fireball under a full charge) from
+    // Hold 1: Shatter Spike (Frost) from start, released at start + kHold; hold 2: spell 9 (Thermal; the Fireball) from
     // start + 150, released at start + 150 + kHold.
     const auto controls = [&](SpellYard::Bot& bot) {
         const uint32_t tick = bot.client->PredictTick();
@@ -759,7 +816,7 @@ TEST(Magic, ARemoteChargeShowsTheChargedSpellsElementAndCount) {
             }
         };
         phase(0, sim::kShatterSpike);
-        phase(150, sim::kMeltdownBeam);
+        phase(150, sim::kFireball);
         return in;
     };
     SpellYard::Bot& a = y.AddBot(controls);
@@ -952,7 +1009,7 @@ TEST(Fight, APunchInTheOpenWorldHitsAnotherPlayerAndNeverItsCaster) {
 
 // The live world server ended its session (2026-12-08): a spell carved through the window's floor, a row no machine holds.
 // Found by casting every spell at a flat ground 1 and 2 m over the floor of a full-height window: a charged Meltdown Beam
-// bored down and Shatter Spike, Punch and Wildfire carved there. The server's worlds take whole edits
+// (since removed; now the overcharged Fireball's blast, 1.125 m, at 1 m) bored down and Shatter Spike, Punch and Wildfire carved there. The server's worlds take whole edits
 // (World::SetWholeEdits): the rows under the floor are no chunk anywhere, the op is complete, and the session goes on.
 TEST(Magic, ACarveThroughTheWindowFloorKeepsTheSession) {
     struct Case {
@@ -960,7 +1017,7 @@ TEST(Magic, ACarveThroughTheWindowFloorKeepsTheSession) {
         sim::SpellId spell;
         uint32_t hold;
     };
-    for (const Case c : {Case{16, sim::kMeltdownBeam, 120}, Case{8, sim::kShatterSpike, 0}}) {
+    for (const Case c : {Case{8, sim::kFireball, 124}, Case{8, sim::kShatterSpike, 0}}) {
         net::ServerSettings s = Settings();
         s.session.region.flatGroundVoxels = c.ground;
         SpellYard y(s);

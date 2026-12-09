@@ -221,24 +221,24 @@ namespace vortex::sim {
     }
 
     namespace {
-        uint32_t ManaOfShape(const SpellTable& table, SpellId spell, const SpellGesture& gesture, const RiseShape& rise, uint16_t chargePermille) {
+        uint32_t ManaOfShape(const SpellTable& table, SpellId spell, const SpellGesture& gesture, const RiseShape& rise) {
             if (spell >= kSpellCount) return 0;
             const uint32_t length = rise.kind == RiseKind::Stairs || rise.kind == RiseKind::Bridge ? rise.lengthQ : DrawnLengthQ(table, spell, gesture);
-            if (length == 0) return CastDef(table, spell, chargePermille).manaCost;
+            if (length == 0) return table.spells[spell].manaCost;
             const uint32_t metre = std::max<uint32_t>(table.metreQ, 1);
             return table.drawBaseMana + static_cast<uint32_t>(uint64_t{table.drawManaPerMetre} * length / metre);
         }
     }
 
-    uint32_t SpellManaCost(const SpellTable& table, SpellId spell, const SpellGesture& gesture, uint16_t chargePermille) {
+    uint32_t SpellManaCost(const SpellTable& table, SpellId spell, const SpellGesture& gesture) {
         if (spell >= kSpellCount) return 0;
-        return ManaOfShape(table, spell, gesture, RiseShapeOf(table, spell, gesture), chargePermille);
+        return ManaOfShape(table, spell, gesture, RiseShapeOf(table, spell, gesture));
     }
 
     uint32_t SpellManaCostOn(const voxel::World& world, const OperatorWalls& walls, const SpellTable& table, SpellId spell,
                              const SpellGesture& gesture) {
         if (spell >= kSpellCount) return 0;
-        return ManaOfShape(table, spell, gesture, RiseShapeOn(world, walls, table, spell, gesture), 1000);
+        return ManaOfShape(table, spell, gesture, RiseShapeOn(world, walls, table, spell, gesture));
     }
 
     SpellRefusal CheckGesture(const voxel::World& world, const OperatorWalls& walls, const SpellTable& table, const glm::ivec3& eyeQ,
@@ -283,10 +283,10 @@ namespace vortex::sim {
             out.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
             return std::move(out);
         };
+        out.chargePermille = request.chargePermille;
         if (request.spell >= 16 || !table.spells[request.spell].built) return finish(SpellRefusal::NotBuilt);
         if (request.stream && table.spells[request.spell].pour.streamPeriodTicks == 0) return finish(SpellRefusal::NotBuilt);
 
-        out.fireball = CastsFireball(table, request.spell, request.chargePermille);
         CastPlanner planner(simulation, table, request, ctx, targets, out, tRun);
         if (const SpellRefusal refusal = planner.Prepare(); refusal != SpellRefusal::None) return finish(refusal);
         if (const SpellRefusal refusal = planner.Plan(); refusal != SpellRefusal::None) return finish(refusal);
@@ -303,11 +303,10 @@ namespace vortex::sim {
         CastPlanner::CastPlanner(Simulation& simulation, const SpellTable& table, const SpellCast& request, CastContext& ctx,
                                  std::span<const SpellTarget> targets, CastSpellResult& out, uint32_t tRun)
             : simulation(simulation), table(table), ctx(ctx), targets(targets), out(out), cast(request), gesture(request.gesture),
-              world(simulation.World()), materials(simulation.Materials()), def(StreamOf(ChargedSpell(CastDef(table, request.spell, request.chargePermille), request.chargePermille), request.stream)),
+              world(simulation.World()), materials(simulation.Materials()), def(StreamOf(ChargedSpell(table.spells[request.spell], request.chargePermille), request.stream)),
               vs(static_cast<double>(world.VoxelSize())), q(QPerMetre(world)), range(ctx.tuning.castRange),
               eyeToFeet(0.0, static_cast<double>(ctx.tuning.eyeHeight), 0.0), tRun(tRun), tZ(ZoneStartTick(table, tRun)),
               heatMap(voxel::WorldTurningTable().maps[voxel::Map_Heat]),
-              fireball(CastsFireball(table, request.spell, request.chargePermille)),
               pitchBurnsOut(simulation.Config().spread && def.fillMap == voxel::Map_Pitch),
               pitchLife(pitchBurnsOut ? kPitchBurnoutTicks : def.lifetimeTicks) {}
 
@@ -380,9 +379,9 @@ namespace vortex::sim {
                 alongQ += static_cast<uint64_t>(SegmentQ(drawnLine[s], drawnLine[s + 1]));
             }
             // Enemies stop a projectile that acts at a point (magic.md "Enemies stop spells"); a bore passes through them. The
-            // Fireball (spell 9 under a full charge) is a Pierce that acts at a point: enemies stop it.
+            // Fireball (spell 9) is a Pierce that acts at a point: enemies stop it.
             stopsAtEnemies = !drawn && !riseDrawn && !sweepLine && !def.noProjectile && cast.spell != kMeteorLeap &&
-                             (FormOf(cast.spell) != Form::Pierce || fireball);
+                             (FormOf(cast.spell) != Form::Pierce || cast.spell == kFireball);
             return SpellRefusal::None;
         }
 
@@ -401,7 +400,7 @@ namespace vortex::sim {
             case kShatterSpike: return PlanShatterSpike();
             case kFlashFreeze: return PlanFlashFreeze();
             case kWildfire: return PlanWildfire();
-            case kMeltdownBeam: return fireball ? PlanFireball() : PlanMeltdownBeam();
+            case kFireball: return PlanFireball();
             case kFirestormSweep: return PlanFirestormSweep();
             case kPermafrostClimb: return PlanPermafrostClimb();
             default: return SpellRefusal::NotBuilt;
@@ -681,7 +680,7 @@ namespace vortex::sim {
             const uint32_t metre = std::max<uint32_t>(table.metreQ, 1);
             const uint32_t cost = cast.stream ? uint32_t{def.manaCost}
                                 : shapeLengthQ > 0 ? table.drawBaseMana + static_cast<uint32_t>(uint64_t{table.drawManaPerMetre} * shapeLengthQ / metre)
-                                                   : SpellManaCost(table, cast.spell, drawn ? gesture : SpellGesture{}, cast.chargePermille);
+                                                   : SpellManaCost(table, cast.spell, drawn ? gesture : SpellGesture{});
             CasterState& caster = ctx.casters[cast.player];
             const uint16_t have = ManaAt(table, caster, tRun);
             if (have < cost) {

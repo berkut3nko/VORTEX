@@ -14,7 +14,7 @@ import vortex.sim;
 import :client;
 
 // The siege simulation's pilots (docs/design/castle-siege.md "Siege simulation"): a route bot follows one attacker
-// route of the plan with player inputs only (walk paths, blasts, Meltdown Beam, Rising Spire stairs); a defend bot holds
+// route of the plan with player inputs only (walk paths, blasts, overcharged Fireballs, Rising Spire stairs); a defend bot holds
 // a defence point and casts at the attackers it sees. GPU-free.
 
 export namespace vortex::net {
@@ -45,7 +45,7 @@ export namespace vortex::net {
 
     /// @brief The counters a pilot logs at its checkpoints.
     struct SiegeCounters {
-        uint32_t blasts = 0, beams = 0, stairs = 0, deaths = 0, replans = 0;
+        uint32_t blasts = 0, fireballs = 0, stairs = 0, deaths = 0, replans = 0;
         uint32_t manaSpent = 0;
     };
 
