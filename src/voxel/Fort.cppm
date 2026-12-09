@@ -35,7 +35,9 @@ export namespace vortex::voxel {
         Beam = 10,    ///< an oriented box of `id` (0: air) from a to b, `half` either side, from `lo` to `hi`, rising `height` from a to b
         /// Terrain (castle-siege.md "What the stamper must learn"): a rock outline (`points`, x and z) cut or filled to a
         /// level top `hi`, its faces sheer (kFortRockFace) out to where they meet the ground; `id` the faces and
-        /// the rim, `fill` the inside, `cover` the top's 0.25 m (0: `id`). A crag, a scarp, a ward's floor, the ditch.
+        /// the rim, `fill` the inside, `cover` the top's 0.25 m (0: `id`). A crag, a scarp, a ward's floor, the ditch; a
+        /// land structure's pad (land.md "Foundations"), whose banks slope `height` (the cut) and `length` (the fill)
+        /// metres up per metre out (0: sheer).
         Crag = 11,
         /// Terrain: a bed `half` either side of the line `points` (x, z, height), cut or filled to the line's height with
         /// sheer faces; `cover` its top, `fill` the rest, `id` a kerb 0.5 m high on its edge where it stands on fill.
@@ -198,6 +200,15 @@ export namespace vortex::voxel {
         int record = -1;             ///< the record that makes it, or -1
     };
 
+    /// @brief A floor the foundation rule set (land.md "Foundations", `[land-8]`): the building's outer faces (world metres,
+    /// x and z), its floor, and the ground's lowest and highest point under them before the cut and the fill. The
+    /// structure bench's footing check reads it. Not in FortPlanHash: it changes no voxel.
+    struct FortFooting {
+        glm::vec2 min{0.0f}, max{0.0f};
+        float floor = 0.0f;
+        float lo = 0.0f, hi = 0.0f;
+    };
+
     /// @brief A portcullis the template makes ([mech-1]): its lattice in the plane from `a` to `b` (world metres, its bottom
     /// edge), `height` metres high, rising as high into its slot; the lever that runs it stands on the floor at `lever`.
     struct FortGate {
@@ -296,6 +307,7 @@ export namespace vortex::voxel {
         glm::vec3 bellRope{0.0f};            ///< the bell's rope under it, on the core's floor (world metres; not in FortPlanHash)
         std::vector<FortPropSpot> props;     ///< the movable props, at most 48
         std::vector<FortOpening> openings;   ///< doors the plan names (the wayside structures'; the bench adds the blocks')
+        std::vector<FortFooting> footings;   ///< the floors the foundation rule set (the land structures' buildings)
         /// Floors a player must reach on foot from `walkFrom` (the structure bench's reach check: the goblin dungeon's rooms
         /// from its entrance), world metres. Not in FortPlanHash: it changes no voxel.
         std::vector<glm::vec3> walkTargets;

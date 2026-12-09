@@ -211,6 +211,8 @@ namespace {
         std::array<uint64_t, kBenchChecks> totals{};
         uint32_t failed = 0, regressions = 0;
         double seconds = 0.0, slowest = 0.0;
+        float worstGap = 0.0f, worstDug = 0.0f, worstRaised = 0.0f;
+        uint32_t footings = 0;
         for (const BenchRun& run : runs) {
             const BenchResult r = RunStructureBench(run.structure, run.terrain, options);
             Log::Info("{}", BenchSummary(r));
@@ -223,6 +225,16 @@ namespace {
             for (int c = 0; c < kBenchChecks; ++c) totals[size_t(c)] += r.counts[size_t(c)];
             if (verbose)
                 for (const BenchDefect& d : r.defects) Log::Info("{}", BenchDefectLine(r, d));
+            // --footings: what the footing check measured on each building's floor (land.md "Foundations").
+            if (args.Has("--footings"))
+                for (const BenchFooting& f : r.footings) {
+                    Log::Info("  footing at ({:.1f}, {:.1f}): floor {:.3f} m, relief {:.3f} m, raised {:.3f} m, dug in {:.3f} m, gap {:.3f} m in {} column(s)",
+                              0.5f * (f.min.x + f.max.x), 0.5f * (f.min.y + f.max.y), f.floor, f.relief, f.raised, f.dugIn, f.gap, f.gapColumns);
+                    worstGap = std::max(worstGap, f.gap);
+                    worstDug = std::max(worstDug, f.dugIn);
+                    worstRaised = std::max(worstRaised, f.raised);
+                    ++footings;
+                }
             // --walks: the walk in metres to each defence and along each route (the 4-way walk's steps, not a path's length).
             if (args.Has("--walks"))
                 for (const auto& [name, metres] : r.walks) Log::Info("  walk {}: {:.2f} m", name, metres);
@@ -286,6 +298,8 @@ namespace {
         std::string sums;
         for (int c = 0; c < kBenchChecks; ++c) sums += std::format("{}{} {}", c ? ", " : "", totals[size_t(c)], BenchCheckName(BenchCheck(c)));
         Log::Info("Bench: {} run(s) in {:.2f} s (slowest {:.2f} s), {} failed: {}", runs.size(), seconds, slowest, failed, sums);
+        if (args.Has("--footings"))
+            Log::Info("Bench: {} footing(s): worst gap {:.3f} m, deepest dug in {:.3f} m, highest raised {:.3f} m", footings, worstGap, worstDug, worstRaised);
         if (baselinePath) {
             if (regressions == 0 && failed == 0) Log::Info("Bench: baseline held: {} run(s), 0 regressions", runs.size());
             else Log::Error("Bench: baseline broken: {} regression(s), {} failed run(s)", regressions, failed);

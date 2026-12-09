@@ -137,8 +137,8 @@ The wayside planner keeps its sites 38 m from every village lot.
 
 `voxel::PlanLandStructures` plans the village first, as the cluster of role `Village` (`LandStructureSite::group` =
 `Village`). New kinds: `market` (the plaza: 16 x 16 m paving cut level, a well at (6.5, 6.5) m from the middle, 3
-stalls with counters and gable roofs along the back at 6.5 m, crates and barrels; every record's bounds keep 4 m from
-the middle), `longhouse`, `smithy` and `village gate` (the plans of `[land-7b]`). The lots: every 2 m of each route
+stalls with counters and gable roofs along the back at 6.5 m, crates and barrels; every record's bounds but its pad's
+(land.md "Foundations") keep 4 m from the middle), `longhouse`, `smithy` and `village gate` (the plans of `[land-7b]`). The lots: every 2 m of each route
 that starts at the village from 12 m to 110 m, both sides, the lot's front 3, 4.5 or 6 m from the route's middle, its
 front to the route; the kinds in a fixed order (longhouse, chime tower, smithy, then houses with 3 gardens, a pen and a
 field) until 18 lots stand, so the nearest lots are the centre's. A gate on each road (not a trail) where it lies 6 m

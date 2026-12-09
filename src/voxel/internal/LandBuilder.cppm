@@ -31,6 +31,13 @@ namespace vortex::voxel::landbuild {
     inline constexpr float kSameKind = 300.0f;     // the least distance between two sites of one kind in different clusters
     inline constexpr float kEdge = 24.0f;          // metres kept from the fine grid's border
     inline constexpr float kFoundation = 1.5f;
+    // The foundation rule (land.md "Foundations"): the deepest cut under a footprint's highest ground, the highest fill
+    // that stays an earth bank, the banks' slope (metres up per metre out: 45 degrees, a voxel column 0.125 m over the
+    // next) and the farthest a bank reaches out of its pad.
+    inline constexpr float kCutMax = 0.75f;
+    inline constexpr float kFillMax = 0.75f;
+    inline constexpr float kBank = 1.0f;
+    inline constexpr float kBankReach = 1.0f;   // lots of one cluster keep 2 m apart: no bank reaches the next lot
     inline constexpr float kPiece = 1.0f;          // a ruined wall's top changes every metre
 
     inline uint8_t Or(uint8_t id, uint8_t fallback) { return id != 0 ? id : fallback; }
@@ -127,9 +134,16 @@ namespace vortex::voxel::landbuild {
         /// The village ring an arc of it is built from (VillageWall; none: the bench's arc).
         void SetRing(const RingSpec* ring) { m_Ring = ring; }
         glm::vec2 W(float u, float v) const { return m_Site.at + Turned(m_Site.turn, {u, v}); }
+        /// The ground at local (u, v): the land's, after the pad of Foundation when there is one (inside its bounds, as the
+        /// stamper writes it), so what stands round a building stands on the ground its pad left.
         float G(float u, float v) const {
             const glm::vec2 p = W(u, v);
-            return LandHeight(m_Map, m_Land, p.x, p.y);
+            const float natural = LandHeight(m_Map, m_Land, p.x, p.y);
+            if (m_Pad.records.empty()) return natural;
+            const FortRecord& r = m_Pad.records.front();
+            const glm::vec2 v0 = glm::vec2(float(r.min.x), float(r.min.z)) * vs, v1 = glm::vec2(float(r.max.x), float(r.max.z)) * vs;
+            if (p.x < v0.x || p.y < v0.y || p.x >= v1.x || p.y >= v1.y) return natural;
+            return FortGroundAt(m_Pad, p.x, p.y, natural);
         }
         /// The lowest and highest ground over a local rectangle, every half metre.
         void Range(float u0, float v0, float u1, float v1, float& lo, float& hi) const {
@@ -138,6 +152,19 @@ namespace vortex::voxel::landbuild {
             for (float v = v0; v <= v1 + 0.25f; v += 0.5f)
                 for (float u = u0; u <= u1 + 0.25f; u += 0.5f) {
                     const float g = G(std::min(u, u1), std::min(v, v1));
+                    lo = std::min(lo, g);
+                    hi = std::max(hi, g);
+                }
+        }
+        /// The lowest and highest ground over a local rectangle at most every quarter metre, both edges included (Range can
+        /// stop up to a quarter metre short of the far edge).
+        void Span(float u0, float v0, float u1, float v1, float& lo, float& hi) const {
+            lo = 1.0e30f;
+            hi = -1.0e30f;
+            const int nu = std::max(1, int(std::ceil((u1 - u0) * 4.0f))), nv = std::max(1, int(std::ceil((v1 - v0) * 4.0f)));
+            for (int j = 0; j <= nv; ++j)
+                for (int i = 0; i <= nu; ++i) {
+                    const float g = G(u0 + (u1 - u0) * float(i) / float(nu), v0 + (v1 - v0) * float(j) / float(nv));
                     lo = std::min(lo, g);
                     hi = std::max(hi, g);
                 }
@@ -311,14 +338,89 @@ namespace vortex::voxel::landbuild {
         void Bale(float u0, float v0, float floor, bool alongU) {
             Box(u0, v0, u0 + (alongU ? 1.0f : 0.5f), v0 + (alongU ? 0.5f : 1.0f), floor, floor + 0.5f, Hay());
         }
-        /// The level pad of a building: the floor is the lowest ground over [-A - 1, A + front] x [-B - 1, B + 1], and
-        /// everything over it is cut away (a bank on the uphill side).
-        float Pad(float A, float B, float front = 1.0f) {
-            float lo = 0.0f, hi = 0.0f;
-            Range(-A - 1.0f, -B - 1.0f, A + front, B + 1.0f, lo, hi);
-            m_Site.ground = lo;
-            Box(-A - 1.0f, -B - 1.0f, A + front, B + 1.0f, lo, hi + 14.0f, 0);
-            return lo;
+        /// What carries a floor on steeper ground (land.md "Foundations"): a dry-stone platform, a log crib, or banks of
+        /// earth only (the plaza, where the roads come in on every side).
+        enum class Support : uint8_t { Stone, Timber, Earth };
+        /// The floor the foundation rule set and the bottom of the walls (1.5 m under the footprint's lowest ground).
+        struct Footing {
+            float floor = 0.0f, bottom = 0.0f;
+            bool platform = false;   ///< the pad stands on a retaining wall: steps lead down from its doors
+        };
+        /**
+         * The foundation rule (land.md "Foundations", `[land-8]`) for a building whose outer faces span [u0, u1] x [v0, v1]:
+         * the floor is the middle of the footprint's ground, or 0.75 m under its highest point when that is higher, on a
+         * voxel plane; a terrain record cuts and fills the footprint, `margin` round it and `front` before it (+u) to the
+         * floor, its banks at 45 degrees. A fill of more than 0.75 m makes a platform with a sheer retaining wall instead
+         * of a fill bank (Support::Earth keeps the banks). Records the footing (FortPlan::footings) and sets the site's
+         * ground to the floor.
+         */
+        Footing Foundation(float u0, float v0, float u1, float v1, float margin, float front, Support support) {
+            float lo = 0.0f, hi = 0.0f, plo = 0.0f, phi = 0.0f;
+            Span(u0, v0, u1, v1, lo, hi);
+            const float pu0 = u0 - margin, pv0 = v0 - margin, pu1 = u1 + front, pv1 = v1 + margin;
+            Span(pu0, pv0, pu1, pv1, plo, phi);
+            const float level = std::max(lo + 0.5f * (hi - lo), hi - kCutMax);
+            Footing out;
+            out.floor = std::floor(level / vs + 0.5f) * vs;
+            out.bottom = std::min(lo, plo) - kFoundation;
+            out.platform = support != Support::Earth && out.floor - plo > kFillMax;
+            // The ground round the pad as far as a bank can reach: the record's bounds.
+            float glo = 0.0f, ghi = 0.0f;
+            Span(pu0 - kBankReach, pv0 - kBankReach, pu1 + kBankReach, pv1 + kBankReach, glo, ghi);
+            const float reach = kBankReach;
+            uint8_t face = Or(m.grass, m.dirt);
+            if (out.platform) face = support == Support::Timber ? m.wood : (R(0x666f6f74u) < 0.5f ? m.stone : Or(m.stoneDark, m.stone));
+            const glm::vec2 a = W(pu0, pv0), b = W(pu1, pv1), pl = glm::min(a, b), ph = glm::max(a, b);
+            FortRecord r;
+            r.shape = FortShape::Crag;
+            r.id = face;
+            r.fill = Or(m.dirt, m.stone);
+            r.cover = out.platform ? Or(m.dirt, m.stone) : Or(m.grass, m.dirt);
+            r.hi = out.floor;
+            r.height = kBank;
+            r.length = out.platform ? 0.0f : kBank;
+            for (const glm::vec2 c : {pl, glm::vec2(ph.x, pl.y), ph, glm::vec2(pl.x, ph.y)}) {
+                r.points.emplace_back(c.x, c.y, 0.0f);
+                ++r.corners;
+            }
+            SetFortBounds(r, vs, pl - reach, ph + reach, std::min(glo, out.floor) - kFoundation, std::max(ghi, out.floor) + 1.0f);
+            Add(r);
+            m_Pad.records.assign(1, r);
+            m_Site.ground = out.floor;
+            Note(u0, v0, u1, v1, out.floor, lo, hi);
+            return out;
+        }
+        /// Steps from a platform's edge at u = edge down along +u across [v - half, v + half] (land.md "Foundations"):
+        /// 0.25 m rises on 0.375 m treads, each from under its own ground, until the ground meets them.
+        void Steps(const Footing& f, float edge, float v, float half, uint8_t id) {
+            if (!f.platform) return;
+            for (int k = 1; k <= 24; ++k) {
+                const float top = f.floor - 0.25f * float(k), a = edge + 0.375f * float(k - 1);
+                // The ground under the tread's voxel columns, a half voxel in from its edges (at the pad's edge itself G
+                // still gives the floor).
+                float lo = 1.0e30f, hi = -1.0e30f;
+                for (const float u : {a + 0.5f * vs, a + 0.375f - 0.5f * vs})
+                    for (float b = v - half; b <= v + half + 0.25f; b += 0.5f) {
+                        const float g = G(u, std::min(b, v + half));
+                        lo = std::min(lo, g);
+                        hi = std::max(hi, g);
+                    }
+                if (hi >= top) break;
+                Box(a, v - half, a + 0.375f, v + half, lo - 0.5f, top, id);
+            }
+        }
+
+        /// Records the floor of a building whose outer faces span [u0, u1] x [v0, v1] over ground from lo to hi
+        /// (FortPlan::footings).
+        void Note(float u0, float v0, float u1, float v1, float floor, float lo, float hi) {
+            const glm::vec2 a = W(u0, v0), b = W(u1, v1);
+            FortFooting f;
+            f.min = glm::min(a, b);
+            f.max = glm::max(a, b);
+            f.floor = floor;
+            f.lo = lo;
+            f.hi = hi;
+            m_Site.plan.footings.push_back(f);
         }
 
         /// The reach check's walk (structure bench "unreachable"): from (u, v) outside the door to each target floor
@@ -599,6 +701,7 @@ namespace vortex::voxel::landbuild {
         float vs;
         uint32_t m_Hash = 0;
         const RingSpec* m_Ring = nullptr;
+        FortPlan m_Pad;   ///< the pad Foundation laid (its one terrain record), for G
     };
 
     /// The fine grid's surface at map metres (Natural outside it).
