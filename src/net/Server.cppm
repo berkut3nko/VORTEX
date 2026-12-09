@@ -9,6 +9,7 @@ module;
 #include <deque>
 #include <memory>
 #include <optional>
+#include <span>
 #include <utility>
 #include <string>
 #include <vector>
@@ -525,6 +526,8 @@ export namespace vortex::net {
         std::string GoblinLine() const;
         /// @brief [chr-3] The server's goblins (tests).
         const sim::GoblinSet& Goblins() const;
+        /// @brief [chr-3] Tests: goblins at `homes` round `middle` in place of a land region's dungeon (any region).
+        void PlaceGoblins(std::span<const voxel::GoblinHome> homes, const glm::vec3& middle);
         /// @brief [mag-2] The `Magic: server: casts N, refused R, ops O, bytes B, scheduled S, sites C` and the `Zones:
         /// emitted Z, late 0, cancelled C` lines (the server's zones are never late).
         std::string MagicLine() const;
