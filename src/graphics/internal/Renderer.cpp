@@ -53,6 +53,7 @@ namespace vortex::graphics {
         // lod.md "Distance budgets": AO, emissive light and point-light shadows fade out from this fraction of
         // RenderSettings::detailDistance on.
         constexpr float kDetailFadeStart = 0.6f;
+        constexpr double kCloudPeriod = 716800.0;   // m: 1024 cells of 700 m, composite.glsl VX_CLOUD_PERIOD
 
         constexpr VkFormat kMaterialFormat = VK_FORMAT_R32_UINT;
         constexpr VkFormat kNormalFormat = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
@@ -1302,7 +1303,20 @@ namespace vortex::graphics {
             u.fogColor = glm::vec4(input.fog.color, input.fog.density);
             u.fogParams = glm::vec4(input.fog.heightFalloff, static_cast<float>(static_cast<double>(input.fog.baseHeight) - origin.y),
                                     input.fog.startDistance, input.fog.maxOpacity);
-            u.ambientParams = glm::vec4(settings.ambientIntensity, settings.ambientDistance, settings.emissiveScale, settings.exposure);
+            const float exposureScale = std::isfinite(input.sky.exposureScale) ? std::clamp(input.sky.exposureScale, 0.1f, 8.0f) : 1.0f;
+            u.ambientParams = glm::vec4(settings.ambientIntensity, settings.ambientDistance, settings.emissiveScale, settings.exposure * exposureScale);
+            // ambient.md "Rendering": stars and the cloud layer. The offset wraps at the cloud noise's period (composite.glsl
+            // VX_CLOUD_PERIOD), where every octave repeats, so the wrap never shows.
+            {
+                const auto unit = [](float v) { return std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f; };
+                const glm::dvec2 o = input.sky.cloudOffset;
+                const glm::dvec2 wrapped = (std::isfinite(o.x) && std::isfinite(o.y))
+                                               ? o - glm::floor(o / kCloudPeriod) * kCloudPeriod
+                                               : glm::dvec2(0.0);
+                const float turn = std::isfinite(input.sky.starTurn) ? std::fmod(input.sky.starTurn, 6.2831853f) : 0.0f;
+                u.skyLayer = glm::vec4(unit(input.sky.stars), turn, unit(input.sky.cloudCover), unit(input.sky.cloudDarkness));
+                u.skyClouds = glm::vec4(static_cast<float>(wrapped.x), static_cast<float>(wrapped.y), std::cos(turn), std::sin(turn));
+            }
             // lighting.frag "Distance budgets": 0 (or a value that is not finite) turns a budget off.
             const auto budgetDistance = [](float metres) { return std::isfinite(metres) ? std::max(metres, 0.0f) : 0.0f; };
             u.lodParams = glm::vec4(budgetDistance(settings.farPeriodDistance), budgetDistance(settings.detailDistance), kDetailFadeStart, 0.0f);
@@ -1509,6 +1523,7 @@ namespace vortex::graphics {
             if (settings.fog) features |= Feature_Fog;
             if (settings.spatialFilter) features |= Feature_SpatialFilter;
             if (settings.checkerboardLighting) features |= Feature_Checkerboard;
+            if (settings.skyDetail) features |= Feature_SkyDetail;
             u.counts = glm::ivec4(static_cast<int>(instanceCount), static_cast<int>(bvhCount), static_cast<int>(lightCount),
                                   static_cast<int>(frameIndex & 0x7FFFFFFFu));
             const float hudDim = std::isfinite(input.hudDim) ? std::clamp(input.hudDim, 0.0f, 1.0f) : 0.0f;

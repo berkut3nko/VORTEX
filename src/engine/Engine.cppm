@@ -279,6 +279,17 @@ export namespace vortex {
         void SetFogStyle(fx::FogStyleId style, float seaLevel);
         fx::FogStyleId FogStyle() const;
         const fx::FogPuffs& FogPuffs() const;
+
+        /// @brief A blast this engine presented (PresentBlast; a bore as its cue): presentation that reacts to blasts
+        /// (the wildlife, ambient.md "Wildlife") takes the marks whose serial is above the last one it saw.
+        struct BlastMark {
+            glm::dvec3 center{0.0};
+            float radius = 0.0f;
+            uint64_t serial = 0;   ///< 1, 2, ... in the order presented
+        };
+        static constexpr size_t kBlastMarks = 16;
+        /// @brief The last kBlastMarks presented blasts, oldest first.
+        std::span<const BlastMark> RecentBlasts() const;
         static constexpr float kFogPhaseG = 0.6f;        ///< the sun lobe's Henyey-Greenstein g
         static constexpr float kFogSunScatter = 0.12f;   ///< the sun lobe's in-scatter scale
 

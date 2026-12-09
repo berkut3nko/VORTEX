@@ -283,6 +283,8 @@ namespace vortex::net {
             /// The ticks the Charge button was held before the Spell edge (sim::PlayerStepResult::charge): the cast runs
             /// at sim::ChargePermille of it (magic.md "Charged casts").
             uint8_t chargeTicks = 0;
+            /// A pulse of a stream (sim::StreamPulseDue; magic.md "The stream"): no gesture, no charge, no gap.
+            bool stream = false;
         };
 
         struct HashEntry {
@@ -882,6 +884,8 @@ namespace vortex::net {
         /// A Spell edge: Dead, the capture checks (sim::CheckCapture: the gap), then the gap starts and the cast queue takes
         /// it with its gesture (mana is charged when it runs). `at`: the state after the input's tick.
         void CaptureSpell(Peer& p, const sim::PlayerInput& input, const sim::PlayerState& at, uint8_t chargeTicks);
+        /// A stream's pulse due at the input's tick (sim::StreamPulseDue): queued as a spell with QueuedCast::stream.
+        void CaptureStream(Peer& p, const sim::PlayerInput& input, const sim::PlayerState& at);
         /// A Spell edge in a late input: its capture is judged at its input's tick (no cast cooldown); a Dash allowed then
         /// starts now with the ticks it would have run taken off.
         void LateSpell(Peer& p, const sim::PlayerInput& in, uint32_t now);

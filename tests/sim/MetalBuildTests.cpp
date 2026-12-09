@@ -5,6 +5,7 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -49,8 +50,8 @@ namespace {
             ctx.walls = sim::WindowWalls(simulation.World());
         }
 
-        /// Pours at `target` (lobbed there by a Fall gesture) and runs past the Set.
-        sim::CastSpellResult Pour(const glm::dvec3& target) {
+        /// Pours at `target` (lobbed there by a Fall gesture) and, with `settle`, runs past the last Set.
+        sim::CastSpellResult Pour(const glm::dvec3& target, bool settle = true) {
             const glm::dvec3 eye(0.0625, kGround + kEye, 0.0625);
             sim::SpellCast c;
             c.player = 1;
@@ -60,14 +61,18 @@ namespace {
             c.dir = glm::vec3(glm::normalize(target - eye));
             c.gesture.kind = sim::GestureKind::Fall;
             c.gesture.pointsQ = {Q(target + glm::dvec3(0.0, 1.0, 0.0)), Q(target)};
+            castTick = simulation.Tick();
             const sim::CastSpellResult r = sim::CastSpell(simulation, table, c, ctx, {});
-            const uint32_t last = simulation.Tick() + r.flightTicks + table.spells[sim::kMoltenPour].setDelayTicks + 2;
+            if (settle) RunTo(castTick + r.flightTicks + sim::PourSettleTicks(table.spells[sim::kMoltenPour]) + 2);
+            return r;
+        }
+
+        void RunTo(uint32_t last) {
             while (simulation.Tick() <= last) {
                 sim::RunScheduled(simulation, table, ctx, simulation.Tick(), {});
                 simulation.StepPhysics();
                 if (simulation.Terrain().Stats().pending != 0) simulation.Jobs().WaitIdle();
             }
-            return r;
         }
 
         uint32_t Count(const glm::ivec3& min, const glm::ivec3& max, uint8_t id) {
@@ -87,6 +92,7 @@ namespace {
         sim::SpellTable table;
         sim::CastContext ctx;
         bool initialized = false;
+        uint32_t castTick = 0;
     };
 }
 
@@ -127,14 +133,98 @@ TEST(MetalBuild, MoltenPourFillsATrenchLevelWithinItsReach) {
     EXPECT_EQ(yard.simulation.World().GetVoxel({32, G - 2, 50}), 0) << "out of reach";
 }
 
-// On level ground there is no hole: the pour keeps its old pool on the ground (a puddle that sets).
-TEST(MetalBuild, MoltenPourOnLevelGroundKeepsItsPool) {
+// On level ground there is no hole: the pour grid spreads a thick puddle round the landing (magic.md "Molten Pour's
+// pour"), about its volume, all of it set at the end.
+TEST(MetalBuild, MoltenPourOnLevelGroundSpreadsAThickPuddle) {
     BuildYard yard;
     ASSERT_TRUE(yard.initialized);
     const sim::CastSpellResult r = yard.Pour(glm::dvec3(5.0, kGround, 0.0625));
     ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
-    EXPECT_GT(r.stats.planned, 0u);
-    EXPECT_LE(r.stats.planned, yard.table.spells[sim::kMoltenPour].frontCount + 64u);
+    const sim::SpellDef& d = yard.table.spells[sim::kMoltenPour];
+    EXPECT_GT(r.stats.planned, d.pour.volume / 2u);
+    EXPECT_LE(r.stats.planned, d.pour.volume + d.pour.volume / 2u);
     const uint8_t knit = yard.simulation.WorldMaterialIds().knitIron;
-    EXPECT_GT(yard.Count({16, G, -24}, {64, G + 4, 24}, knit), 0u);
+    EXPECT_EQ(yard.Count({-16, G, -64}, {96, G + 16, 64}, knit), r.stats.planned) << "all of it set";
+    EXPECT_EQ(yard.Count({-16, G, -64}, {96, G + 16, 64}, yard.simulation.WorldMaterialIds().slag), 0u);
+    EXPECT_GT(yard.Count({38, G + 2, -2}, {42, G + 3, 2}, knit), 0u) << "three voxels thick or more at the landing";
+}
+
+// Down a slope the metal runs further than across flat ground, and less runs back over the level ground behind.
+TEST(MetalBuild, MoltenPourRunsDownASlope) {
+    BuildYard flat, slope;
+    ASSERT_TRUE(flat.initialized && slope.initialized);
+    // Level ground to x = 40 (5 m out), then an incline: the ground falls one voxel every 3 columns toward +x.
+    for (int x = 40; x < 120; ++x) {
+        const int top = G - (x - 40) / 3;
+        if (top < G) slope.simulation.World().FillBox({x, top, -64}, {x + 1, G, 64}, 0);
+    }
+    const sim::CastSpellResult rf = flat.Pour(glm::dvec3(5.0, kGround, 0.0625));
+    const sim::CastSpellResult rs = slope.Pour(glm::dvec3(5.0, kGround, 0.0625));
+    ASSERT_EQ(rf.refusal, sim::SpellRefusal::None) << sim::ToString(rf.refusal);
+    ASSERT_EQ(rs.refusal, sim::SpellRefusal::None) << sim::ToString(rs.refusal);
+    // The reach from the landing column, in voxels along x.
+    const auto reach = [](BuildYard& yard, const sim::CastSpellResult& r, int sign) {
+        const uint8_t knit = yard.simulation.WorldMaterialIds().knitIron;
+        const int from = r.hitQ.x >> 4;
+        int far = 0;
+        for (int d = 1; d < 80; ++d)
+            if (yard.Count({from + sign * d, G - 40, -24}, {from + 1 + sign * d, G + 24, 24}, knit) > 0) far = d;
+        return far;
+    };
+    const int flatDown = reach(flat, rf, 1), slopeDown = reach(slope, rs, 1), slopeUp = reach(slope, rs, -1);
+    std::printf("metal build: the pour reaches %d voxels on flat ground, %d down the slope, %d up it (landed at x %d)\n", flatDown,
+                slopeDown, slopeUp, rs.hitQ.x >> 4);
+    EXPECT_GE(rs.hitQ.x >> 4, 36) << "landed at the top of the incline";
+    EXPECT_GT(slopeDown, flatDown + 8);
+    EXPECT_LE(slopeUp, flatDown);
+    // Less metal stays behind the landing, over the level ground: the rest drains down the incline.
+    const auto behind = [](BuildYard& yard, const sim::CastSpellResult& r) {
+        return yard.Count({-24, G - 40, -24}, {r.hitQ.x >> 4, G + 24, 24}, yard.simulation.WorldMaterialIds().knitIron);
+    };
+    const uint32_t flatBehind = behind(flat, rf), slopeBehind = behind(slope, rs);
+    std::printf("metal build: %u voxels behind the landing on flat ground, %u on the slope\n", flatBehind, slopeBehind);
+    EXPECT_LT(slopeBehind * 4u, flatBehind * 3u) << "less runs back over the level ground behind";
+}
+
+// The pour lands in waves from the landing on, its thin crust sets while its thick core is still slag, and all of
+// it is knit at PourSettleTicks.
+TEST(MetalBuild, MoltenPourLandsInWavesAndTheCrustSetsFirst) {
+    BuildYard yard;
+    ASSERT_TRUE(yard.initialized);
+    const sim::CastSpellResult r = yard.Pour(glm::dvec3(5.0, kGround, 0.0625), false);
+    ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+    const uint8_t knit = yard.simulation.WorldMaterialIds().knitIron, slag = yard.simulation.WorldMaterialIds().slag;
+    const glm::ivec3 lo(-16, G, -64), hi(96, G + 16, 64);
+    const uint32_t landed = yard.castTick + r.flightTicks;
+    yard.RunTo(landed - 1);
+    EXPECT_EQ(yard.Count(lo, hi, slag), 0u) << "in flight";
+    yard.RunTo(landed);
+    const uint32_t first = yard.Count(lo, hi, slag);
+    EXPECT_GT(first, 0u) << "the first wave with the landing";
+    EXPECT_LT(first, r.stats.planned) << "the rest later";
+    bool crustWhileCore = false;
+    const uint32_t settle = landed + sim::PourSettleTicks(yard.table.spells[sim::kMoltenPour]);
+    for (uint32_t t = landed + 1; t <= settle; ++t) {
+        yard.RunTo(t);
+        crustWhileCore = crustWhileCore || (yard.Count(lo, hi, knit) > 0 && yard.Count(lo, hi, slag) > 0);
+    }
+    EXPECT_TRUE(crustWhileCore) << "knit and slag at once";
+    EXPECT_EQ(yard.Count(lo, hi, slag), 0u);
+    EXPECT_EQ(yard.Count(lo, hi, knit), r.stats.planned);
+}
+
+// The metal heats what it touches: an iron plate in the ground under the landing glows hot, then cools back.
+TEST(MetalBuild, MoltenPourHeatsTheIronItTouches) {
+    BuildYard yard;
+    ASSERT_TRUE(yard.initialized);
+    const voxel::WorldMaterials& m = yard.simulation.WorldMaterialIds();
+    yard.simulation.World().FillBox({36, G - 1, -4}, {44, G, 4}, m.iron);
+    const sim::CastSpellResult r = yard.Pour(glm::dvec3(5.0, kGround, 0.0625), false);
+    ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+    EXPECT_GT(r.stats.heated, 0u);
+    const uint32_t landed = yard.castTick + r.flightTicks;
+    yard.RunTo(landed + 2);
+    EXPECT_GT(yard.Count({36, G - 1, -4}, {44, G, 4}, m.ironHot), 0u) << "hot under the metal";
+    yard.RunTo(landed + yard.table.spells[sim::kMoltenPour].heatLifetimeTicks + sim::PourSettleTicks(yard.table.spells[sim::kMoltenPour]));
+    EXPECT_EQ(yard.Count({36, G - 1, -4}, {44, G, 4}, m.ironHot), 0u) << "cooled";
 }

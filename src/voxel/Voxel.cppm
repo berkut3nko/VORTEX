@@ -8,6 +8,7 @@ export import :spread;
 export import :chunk;
 export import :store;
 export import :volume;
+export import :sculpt;
 export import :model;
 export import :instances;
 export import :trace;
