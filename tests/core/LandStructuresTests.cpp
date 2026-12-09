@@ -424,6 +424,57 @@ TEST(LandStructures, TheGoblinDungeonStandsInTheCave) {
     EXPECT_LE(dungeons, 1);
 }
 
+// summit-tower.md "Tests": the tower planned on two bakes of the map is the same; its plan at every turn and on flat
+// ground is pinned.
+TEST(LandStructures, SummitTowerIsTheSameOnTwoBakes) {
+    const StructureWorld& w = StructureSetup();
+    const LandMap again = BakeLand(Knoll());
+    const LandStructures plan = PlanLandStructures(again, w.land);
+    const LandStructureSite* a = FindLandStructure(w.plan, LandStructureKind::SummitTower);
+    const LandStructureSite* b = FindLandStructure(plan, LandStructureKind::SummitTower);
+    ASSERT_NE(a, nullptr);
+    ASSERT_NE(b, nullptr);
+    EXPECT_EQ(FortPlanHash(a->plan), FortPlanHash(b->plan));
+    EXPECT_EQ(a->at, b->at);
+    EXPECT_EQ(a->turn, b->turn);
+    const uint64_t hash = PlansHash({LandStructureKind::SummitTower});
+    MaterialLibrary library;
+    const WorldMaterials m = RegisterDefaultWorldMaterials(library);
+    const uint64_t flat = FortPlanHash(PlanSummitTower(m, 0.125f, {10.0f, -4.0f}, 1, 12.0f, 10.5f).plan);
+    EXPECT_EQ(flat, FortPlanHash(PlanSummitTower(m, 0.125f, {10.0f, -4.0f}, 1, 12.0f, 10.5f).plan));
+    const uint64_t pinned = hash * 0x100000001b3ull ^ flat;
+    std::printf("Summit tower golden hash: 0x%016llxull\n", static_cast<unsigned long long>(pinned));
+    EXPECT_EQ(pinned, 0xb5e3c8d8ba704507ull);
+}
+
+// summit-tower.md "The site": one tower on the map's landmark, a Landmark of the summit's role, no other site within the
+// landmark's keep-out; its course has 8 stages, each start in its own zone, and the top over every stage.
+TEST(LandStructures, TheSummitTowerStandsOnTheLandmark) {
+    const StructureWorld& w = StructureSetup();
+    const LandPoint* landmark = nullptr;
+    for (const LandPoint& p : w.map->points)
+        if (p.kind == LandPointKind::Landmark) landmark = &p;
+    const LandStructureSite* tower = FindLandStructure(w.plan, LandStructureKind::SummitTower);
+    ASSERT_NE(landmark, nullptr) << "the test map has a landmark";
+    ASSERT_NE(tower, nullptr);
+    int towers = 0;
+    for (const LandStructureSite& s : w.plan.sites) towers += s.kind == LandStructureKind::SummitTower ? 1 : 0;
+    EXPECT_EQ(towers, 1);
+    EXPECT_LT(glm::length(tower->at - (w.land.origin + glm::vec2(landmark->x, landmark->z))), w.land.voxelSize);
+    EXPECT_EQ(tower->group, LandStructureGroup::Landmark);
+    EXPECT_EQ(tower->role, LandRole::Summit);
+    for (const LandStructureSite& s : w.plan.sites)
+        if (&s != tower) EXPECT_GE(glm::length(s.at - tower->at), 36.0f) << LandStructureName(s.kind);
+    const SummitTowerCourse course = SummitTowerCourseOf(*tower);
+    ASSERT_TRUE(course.placed);
+    ASSERT_EQ(course.stages.size(), 8u);
+    for (size_t k = 0; k < course.stages.size(); ++k) {
+        EXPECT_EQ(course.StageAt(course.stages[k].start), static_cast<int>(k));
+        EXPECT_GT(course.topFloor, course.stages[k].goalFloor - 0.01f);
+    }
+    EXPECT_EQ(course.StageAt(glm::vec3(tower->at.x, course.topFloor + 0.05f, tower->at.y)), SummitTowerCourse::kTop);
+}
+
 // settlements.md "The village ring": its arcs' plans are pinned.
 TEST(LandStructures, VillageRingGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::VillageWall});

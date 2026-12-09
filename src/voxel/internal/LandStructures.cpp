@@ -95,7 +95,7 @@ namespace vortex::voxel {
             case LandPointKind::Village: r = 50.0f; break;
             case LandPointKind::Landing: r = 30.0f; break;
             case LandPointKind::Cave: r = 30.0f; break;
-            case LandPointKind::Landmark: r = 20.0f; break;
+            case LandPointKind::Landmark: r = 36.0f; break;   // the summit tower (summit-tower.md "The site")
             default: break;
             }
             points.push_back({origin + glm::vec2(p.x, p.z), r, p.kind == LandPointKind::Village});
@@ -775,25 +775,46 @@ namespace vortex::voxel {
             groundCap = 80.0f;
         }
 
-        // The index: each site under every cell its voxel bounds meet.
-        out.bucket = std::max(1, int(std::floor(32.0f / vs)));
-        if (!out.sites.empty()) {
-            glm::ivec2 lo(INT32_MAX), hi(INT32_MIN);
-            const auto cellOf = [&](int v) { return math::FloorDiv(v, out.bucket); };
-            for (const LandStructureSite& s : out.sites) {
-                lo = glm::min(lo, glm::ivec2(cellOf(s.min.x), cellOf(s.min.z)));
-                hi = glm::max(hi, glm::ivec2(cellOf(s.max.x - 1), cellOf(s.max.z - 1)));
+        // The summit tower at the landmark (summit-tower.md "The site"), its door to the trail's last metres.
+        for (size_t pi = 0; pi < map.points.size(); ++pi) {
+            const LandPoint& p = map.points[pi];
+            if (p.kind != LandPointKind::Landmark) continue;
+            const glm::vec2 at = origin + glm::vec2(p.x, p.z);
+            glm::vec2 toward(1.0f, 0.0f);
+            for (const LandRoad& r : map.roads) {
+                if (!r.trail || r.x.empty() || (size_t(r.to) != pi && size_t(r.from) != pi)) continue;
+                // Along the trail from its end at the point until 30 m from it.
+                const size_t n = r.x.size();
+                const glm::vec2 first = origin + glm::vec2(r.x[0], r.z[0]) - at, last = origin + glm::vec2(r.x[n - 1], r.z[n - 1]) - at;
+                const bool fromEnd = last.x * last.x + last.y * last.y <= first.x * first.x + first.y * first.y;
+                for (size_t k = 0; k < n; ++k) {
+                    const size_t i = fromEnd ? n - 1 - k : k;
+                    const glm::vec2 q = origin + glm::vec2(r.x[i], r.z[i]) - at;
+                    if (q.x * q.x + q.y * q.y >= 900.0f) {
+                        toward = q;
+                        break;
+                    }
+                }
             }
-            out.cellMin = lo;
-            out.cells = hi - lo + 1;
-            out.index.resize(size_t(out.cells.x) * size_t(out.cells.y));
-            for (uint32_t n = 0; n < out.sites.size(); ++n) {
-                const LandStructureSite& s = out.sites[n];
-                for (int cz = cellOf(s.min.z); cz <= cellOf(s.max.z - 1); ++cz)
-                    for (int cx = cellOf(s.min.x); cx <= cellOf(s.max.x - 1); ++cx)
-                        out.index[size_t(cx - lo.x) + size_t(cz - lo.y) * size_t(out.cells.x)].push_back(n);
+            int turn = 0;
+            float best = -1.0e30f;
+            for (int t = 0; t < 4; ++t) {
+                const glm::vec2 f = Turned(t, {1.0f, 0.0f});
+                const float d = f.x * toward.x + f.y * toward.y;
+                if (d > best) {
+                    best = d;
+                    turn = t;
+                }
             }
+            LandStructureSite tower = PlanLandStructureAt(map, land, LandStructureKind::SummitTower, at, turn, Hash32(seed + 0x746f77u));
+            tower.group = LandStructureGroup::Landmark;
+            tower.role = LandRole::Summit;
+            tower.cluster = open(LandRole::Summit, regionAt(at));
+            out.sites.push_back(std::move(tower));
+            break;
         }
+
+        IndexLandStructures(out, vs);
         return out;
     }
 }

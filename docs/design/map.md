@@ -309,7 +309,7 @@ Where the build differs from the sections above (2026-12-03):
    bounds plus 16 m, `RevealAll` at join) when the play bounds plus 32 m fit in 1024 m; otherwise 1024 m round the
    feet at join, explored by walking. There is no `--region village` extent.
 2. **Landmarks** come from the world map's points (`voxel::LandLandmarks`): `HOLLOWKEEP` (at the fort plan's site, not
-   the map's hint for the site), `VILLAGE`, `GOBLIN CAVE`, `SUMMIT`, `LANDING`. There is no `worldgen::PlanLandmarks`.
+   the map's hint for the site), `VILLAGE`, `GOBLIN CAVE`, `SUMMIT TOWER` (summit-tower.md), `LANDING`. There is no `worldgen::PlanLandmarks`.
    The built-in terrain without the world map (as under `tools/verify.sh`, whose working folder has no
    `assets/world`) has one mark, `PLAZA`. Fight sessions add `BASE`; practice adds both bases and, in felling, both
    towers.
