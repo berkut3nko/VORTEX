@@ -731,7 +731,7 @@ TEST(Wire, CheckAndTerrainMessagesRoundTripAtTheirSizes) {
         longer.push_back(0);
         return !net::Decode(shorter, decoded) && !net::Decode(longer, decoded);
     };
-    EXPECT_EQ(net::kProtocolVersion, 29u);   // 29: the stream flag; 28: [mech-2] ropes in sessions, [mech-5] holder, ownerTeam, rope button (27: [castle-6])
+    EXPECT_EQ(net::kProtocolVersion, 30u);   // 30: a zone's spared players; 29: the stream flag; 28: [mech-2] ropes in sessions, [mech-5] holder, ownerTeam, rope button (27: [castle-6])
 
     // [wp-7] The fight's messages round-trip and refuse a byte too few or too many (FightWire.* for the values).
     {

@@ -62,7 +62,8 @@ export namespace vortex::net {
     /// PlayerButton_Rope 128 (kPlayerButtonMask 255).
     /// 29: magic.md "The stream": PlayerInput::spell carries sim::kStreamSpellFlag 128 over the streamed spell while the
     /// Charge level holds a stream (no byte added; a Spell edge never carries it).
-    inline constexpr uint16_t kProtocolVersion = 29;
+    /// 30: fight.md "Open-world PvP": a zone's spared players (4 x u8 after teamMask; ZoneStart 34 / 46 / 44 / 36 B).
+    inline constexpr uint16_t kProtocolVersion = 30;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {

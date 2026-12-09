@@ -111,7 +111,8 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   input levels (`sim::ChargePermille` of `PlayerStepResult::charge`; a late input reads `StateAt(tick - 1)`), scales the
   `SpellDef` by `sim::ChargedSpell` (integers, rounded down; mana unchanged), and no spell kills from full health at full
   charge. Flow, Plume and Burst projectiles stop at the first enemy capsule (a player or a `sim::SpellStopper` goblin);
-  Pierce hits every enemy on its line once; the caster, its team, its party and players of no team (`kNoTeam`) never stop a spell. The server tests the
+  Pierce hits every enemy on its line once; the caster, its team, its party and players of no team (`kNoTeam`) never stop a spell,
+  except that under `pvp` (`SpellCast::pvp`, fight.md "Open-world PvP") players of no team outside the party are enemies. The server tests the
   players where they are when the cast runs (no rewind). While the Charge button is held the input's spell byte names
   the charged spell (StepPlayer reads it only on a Spell edge); the server sets the remote record's element bits from
   it, and the game draws every rune from the server's count (the own from the predicted state).
@@ -139,11 +140,12 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   before replays: `Client::Impl::PrepareStep`). In a session the feet stay in `sim::PlayAreaOf(RegionDesc, tuning)` (play bounds less the radius; the
   outward wish is cut before Jolt moves, and both sides put walls that only characters meet at the play bounds,
   `sim::SetPlayAreaWalls`: a move is never undone); offline `sim::PlayArea{}` is unbounded. A change to what `StepPlayer`
-  returns for the same inputs bumps `sim::kPlayerRuleRevision` (in buildHash; 8 since [mech-5]'s climbing (`PlayerZones::climbs`, `PlayerFlag_Climbing`, mechanisms.md "[mech-5] as built"); 7 since the charge's slow walk and count (magic.md "Charged casts": `PlayerButton_Charge` held walks at 60 %, no sprint, `PlayerState::spellCharge`, `PlayerStatus_Charging`, the Spell edge hands the count to `PlayerStepResult::charge`); 6 since the Pin zone and Meteor Leap's launch and flight ([mag-7]); 5 when the Spell edge left the cast cooldown ([mag-8]); 4 with Chill, Root, Release, the
+  returns for the same inputs bumps `sim::kPlayerRuleRevision` (in buildHash; 9 since a zone spares its caster and party (`Zone::spared`, `PlayerZones::player`, fight.md "Open-world PvP"); 8 since [mech-5]'s climbing (`PlayerZones::climbs`, `PlayerFlag_Climbing`, mechanisms.md "[mech-5] as built"); 7 since the charge's slow walk and count (magic.md "Charged casts": `PlayerButton_Charge` held walks at 60 %, no sprint, `PlayerState::spellCharge`, `PlayerStatus_Charging`, the Spell edge hands the count to `PlayerStepResult::charge`); 6 since the Pin zone and Meteor Leap's launch and flight ([mag-7]); 5 when the Spell edge left the cast cooldown ([mag-8]); 4 with Chill, Root, Release, the
   control guard, Fresh and slick ground ([mag-3]); 3 with push, zones and the dash ([mag-1]); 2 when foliage lost its
   terrain collision: `TerrainColliders` skip `MaterialFlag_Liquid | MaterialFlag_Foliage`, land.md "Nature";
   `TerrainColliders.FoliageHasNoCollision`). Zones (`sim::ZoneSet` in the
-  `Simulation`) act inside `StepPlayer` from the feet quantised to q, looked up at the tick being stepped (a replay
+  `Simulation`) act inside `StepPlayer` on the players whose team bit their mask has and whom they do not spare (the
+  stepping side passes the player's slot + 1: server and client alike), from the feet quantised to q, looked up at the tick being stepped (a replay
   passes its own tick, never `nextTick`); `PlayerState::push` decays in integers. Slick ground reads the voxel that holds
   the quantised feet less 8 q (`sim::GroundVoxel`), never the float feet's floor; a root or pin is followed by the
   control guard (Root and Pin do not apply while it runs) and a respawn is Fresh (`sim::StartFreshLife`). A Meteor
@@ -167,14 +169,18 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
 
 - Health, damage, death, respawn, charges, teams, score and the round are the session server's only
   (`vortex.sim:combat`, `net::Server`); every damage goes through `Server::Impl::DealDamage` (kill credit, the feed,
-  the score: one path); damage counts only in a `Live` round, and never between members of one party ([world-4],
-  `sim::Parties`, server state only; a member respawns beside its living leader: `Server::Impl::PartySpawn`;
-  `Party.*`, `PartyNet.AnInviteMakesAPartyAndMembersAreNotHurtByEachOther`). A dead player is never stepped (no change to
+  the score: one path); damage counts only in a `Live` round (in a sandbox: a goblin's with `pve`, a player's to another
+  player with `pvp`, fight.md "Open-world PvP"). Friendly fire (fight.md "Friendly fire"): a team mate or a member of
+  one party ([world-4], `sim::Parties`, server state only; a member respawns beside its living leader:
+  `Server::Impl::PartySpawn`) takes `amount * friendly_fire / 1000` (integers, default 250, 0 = none) in
+  `sim::ApplyDamage`, with no hit, no attacker and no credit; self-damage none. `Party.*`, `Combat.FriendlyFireTakesAQuarterAndSelfDamageNothing`,
+  `PartyNet.AnInviteMakesAPartyAndMembersTakeOnlyFriendlyFire`, `Fight.APunchInTheOpenWorldHitsAnotherPlayerAndNeverItsCaster`. A dead player is never stepped (no change to
   `StepPlayer` for the fight); its cast edges are refused `Dead`, a cast without a charge `NoCharge`
   (no refund). A respawn is a server teleport with every button held; a new owner-block `lifeSeq` makes the client
   take the server's state and replay, never a correction or a snap. Burning and the hazard scan (pitch, hot metal, slag)
   are the server's too (`sim::CastContext::burning`, `sim::RunScheduled`), at most 15 HP/s together. A sandbox session (`mode = sandbox`, every old
-  session file) is `sim::SandboxRules()`: today's casts, no damage, owner block health 100, charges 0. The owner block
+  session file) is `sim::SandboxRules()` with its `pve`, `pvp` and `friendly_fire`: today's casts, no damage without
+  `pve` / `pvp`, owner block health 100, charges 0. The owner block
   is `kSnapshotOwnerBytes` 65 (`burnTicks`: Burning's ticks left for the HUD, protocol 17; `killSeq`
   after `hits` for the kill marker, protocol 25; `spellCharge` after `burnTicks` as the last byte, protocol 26), the remote record
   20 (status bits with Leaping and Burning; the charge byte, protocol 26). `Combat.*`, `Felling.*`, `Rules.ABlastDamagesEnemiesInRangeOnly`,

@@ -74,10 +74,13 @@ export namespace vortex::sim {
         /// The charge (ChargePermille of the ticks the Charge button was held before the Spell edge): the spell is cast
         /// as ChargedSpell(def, chargePermille). 1000: a tap.
         uint16_t chargePermille = 1000;
-        /// The caster's party (any nonzero id; 0 none): a target of the same party is a friend and never stops a spell.
         /// A pulse of a stream (magic.md "The stream"): cast as StreamedSpell(def) from the hands along the aim, with no gap.
         bool stream = false;
+        /// The caster's party (any nonzero id; 0 none): a target of the same party is a friend and never stops a spell.
         uint8_t party = 0;
+        /// Open-world PvP (FightRules::pvp, fight.md "Open-world PvP"): a caster of no team is an enemy of every other
+        /// player of no team outside its party (Hostile; its Enemies zones act on them).
+        bool pvp = false;
         /// Goblins (or other enemies that are not players) a projectile meets: they stop it as an enemy player does.
         std::span<const SpellStopper> stoppers;
     };
@@ -434,7 +437,7 @@ export namespace vortex::sim {
     std::vector<SpawnArea> SpawnAreasOf(std::span<const std::pair<TeamId, glm::dvec3>> spawns, const voxel::World& world);
 
     /// @brief The team bits of a zone that targets `target` as seen from `casterTeam`: bit t acts on team t.
-    uint8_t ZoneTeamMask(ZoneTarget target, TeamId casterTeam);
+    uint8_t ZoneTeamMask(ZoneTarget target, TeamId casterTeam, bool pvp = false);
     /// @brief The zone membership of feet at `feetQ` (q): inside its shape, as StepPlayer tests it.
     bool ZoneHoldsFeet(const Zone& zone, const glm::ivec3& feetQ);
 }

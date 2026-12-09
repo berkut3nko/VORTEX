@@ -31,6 +31,15 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   aimed at one spot keep about half of their metal (each plans before the ones ahead of it land; a per-caster overlay
   would fix it). [design/magic.md](design/magic.md) "Permafrost Climb at a wall's foot (decided 2026-12-09)" and
   "The stream's mana and force (decided 2026-12-09)".
+- **Open-world PvP and friendly fire (2026-12-09):** built, reviewed by an assistant, not by the owner; owner check 61.
+  The owner's report: a Punch moved its caster forward and back and did nothing to the target. Causes: the open world
+  had no damage and no enemies between players of no team, and a player who left the castle event kept team 2 on its
+  client (the roster went to the event's members only), so it predicted its own Punch's shove and the server took it
+  back. Fixed: the session key `pvp` (on in `world.session`): players of no team outside a party are enemies and hurt
+  each other, the dead respawn at the village; a zone spares its caster and party (`Zone::spared`); the leaver gets its
+  roster. Friendly fire: a team mate or a party member takes `friendly_fire` / 1000 of a player's area damage (default
+  250, 0 = none), with no hit, attacker or credit. Protocol 30, player rule 9. [design/fight.md](design/fight.md)
+  "Open-world PvP (decided 2026-12-09)" and "Friendly fire (decided 2026-12-09)".
 - **[amb-1]..[amb-4] the ambient world (2026-12-08):** built, not reviewed by the owner; owner checks 55-58. A
   20-minute day (sun from the east, the moon at night with the exposure up to 2.4x), stars and one cloud layer in the
   composite pass's sky pixels, seeded weather in 6-minute slots (clear, cloudy, rain, fog; snow above 90 m and by
@@ -291,7 +300,7 @@ never been measured.
 
 ## State
 
-Tests: **1578** in ctest: 1570 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1580** in ctest: 1572 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

@@ -710,11 +710,15 @@ TEST(Rules, ABlastDamagesEnemiesInRangeOnly) {
     sim::PlayerTuning tuning;
     const sim::RulesContext context{tuning, views, 0, {60, 1200}};
     const sim::ActionOutcome got = sim::ResolveAction(a.simulation, context, request, aim);
-    ASSERT_EQ(got.damage.size(), 1u);
+    // The team mate's event is whole too: sim::ApplyDamage takes friendly fire's share of it (fight.md "Friendly fire").
+    ASSERT_EQ(got.damage.size(), 2u);
     EXPECT_EQ(got.damage[0].target, 2);
-    EXPECT_EQ(got.damage[0].source, 1);
-    EXPECT_EQ(got.damage[0].amount, 60);
-    EXPECT_EQ(got.damage[0].cause, static_cast<uint8_t>(sim::DamageCause::Blast));
+    EXPECT_EQ(got.damage[1].target, 3);
+    for (const sim::DamageEvent& d : got.damage) {
+        EXPECT_EQ(d.source, 1);
+        EXPECT_EQ(d.amount, 60);
+        EXPECT_EQ(d.cause, static_cast<uint8_t>(sim::DamageCause::Blast));
+    }
     Arena b;
     ASSERT_TRUE(b.initialized);
     const sim::RulesContext none{tuning, views, 0, {0, 1200}};

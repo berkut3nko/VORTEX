@@ -60,6 +60,12 @@ export namespace vortex::sim {
         /// [pve] [chr-3] A sandbox where goblins hurt players: health, death and a respawn at the spawn; players never
         /// hurt players (characters.md "Decision" 6). Server only: no wire value.
         bool pve = false;
+        /// [pvp] A sandbox where players of no team fight each other (fight.md "Open-world PvP"): their spells stop at,
+        /// shove and hurt each other, and the dead respawn as with `pve`. A party stays friends. Server only: no wire value.
+        bool pvp = false;
+        /// [friendly_fire] Damage from a player to a team mate or a party member, in thousandths of the amount (fight.md
+        /// "Friendly fire"): 250 = a quarter; 0 = none. Self-damage is always none. Server only: no wire value.
+        uint16_t friendlyFirePermille = 250;
         uint16_t fallSafeCmS = 1253;                   ///< an 8 m fall (sqrt(2 g 8) = 12.53 m/s); 886 (4 m) before 2026-12-01
         uint16_t fallPerMetrePerSecond = 11;
         int16_t fallMaxDamage = 25;                    ///< no fall takes more
@@ -102,6 +108,7 @@ export namespace vortex::sim {
         int16_t dealt = 0;                             ///< health actually taken
         bool killed = false;                           ///< health reached 0 now
         uint8_t credit = 0;                            ///< slot + 1 credited with the kill; 0 = none
+        bool friendly = false;                         ///< friendly fire: a team mate's or a party member's damage, scaled
     };
 
     /// @brief Floor of the square root of `v` (v >= 0), exact for every int64.
@@ -116,8 +123,11 @@ export namespace vortex::sim {
     /// (finding them is the fight), and nobody in a sandbox (team 0). See docs/design/map.md "Players on the map".
     bool ShowsOnMap(TeamId own, TeamId other);
     /// @brief Takes `event.amount` from `target` (team rules, protection, credit; decision 10). `source` may be null.
+    /// @details Self-damage takes nothing. Friendly fire (fight.md "Friendly fire"): from a team mate (`source`'s team or
+    /// side) or a party member (`sameParty`) the amount is scaled by rules.friendlyFirePermille / 1000, rounded down; it
+    /// marks no hit, sets no last attacker and credits no kill.
     DamageResult ApplyDamage(FighterState& target, uint8_t targetPlayer, FighterState* source, const DamageEvent& event,
-                             const FightRules& rules, uint32_t tick);
+                             const FightRules& rules, uint32_t tick, bool sameParty = false);
     /// @brief One back every chargeTicks up to maxCharges; call once per tick per living fighter.
     void TickCharges(FighterState& fighter, const FightRules& rules, uint32_t tick);
     /// @brief Spends one charge (true) or refuses (false). Unlimited when maxCharges is 0. A cast ends protection.

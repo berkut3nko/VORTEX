@@ -104,7 +104,7 @@ namespace vortex::sim {
                 Zone region;
                 region.shape = action.op.shape;
                 for (const SpellTarget& t : targets) {
-                    if (t.player == action.caster || (action.casterTeam != kNoTeam && t.team == action.casterTeam)) continue;
+                    if (t.player == action.caster) continue;   // a team mate takes friendly fire's share (DealDamage)
                     if (!ZoneShapeHolds(region, ToQ(glm::dvec3(t.feet), q))) continue;
                     out.damage.push_back(SpellDamage{t.player, action.damage, action.caster, action.spell});
                     if (def.burnTicks > 0) ctx.burning[t.player] = Burning{tick + def.burnTicks, action.caster, action.casterTeam, action.spell};
@@ -114,7 +114,7 @@ namespace vortex::sim {
             case ScheduledKind::Sweep: {
                 std::vector<uint8_t>& hit = ctx.sweepHits[action.sweep];
                 for (const SpellTarget& t : targets) {
-                    if (t.player == action.caster || (action.casterTeam != kNoTeam && t.team == action.casterTeam)) continue;
+                    if (t.player == action.caster) continue;   // a team mate takes friendly fire's share (DealDamage)
                     if (std::find(hit.begin(), hit.end(), t.player) != hit.end()) continue;
                     if (!SweepHolds(action.op.shape, ToQ(glm::dvec3(t.feet), q), action.belowQ)) continue;
                     hit.push_back(t.player);
@@ -129,7 +129,7 @@ namespace vortex::sim {
                 const glm::dvec3 centre = glm::dvec3(action.op.sphere.center) / q;
                 const double radius = action.op.sphere.radius / 16.0 * vs;
                 for (const SpellTarget& t : targets) {
-                    if (t.player == action.caster || (action.casterTeam != kNoTeam && t.team == action.casterTeam)) continue;
+                    if (t.player == action.caster) continue;   // a team mate takes friendly fire's share (DealDamage)
                     if (CapsuleDistance(centre, glm::dvec3(t.feet), ctx.tuning.radius, ctx.tuning.height) > radius) continue;
                     out.damage.push_back(SpellDamage{t.player, action.damage, action.caster, action.spell});
                     // The Fireball's splash sets Burning (Molten Pour's and Pitchfall's have no burnTicks).
@@ -152,7 +152,7 @@ namespace vortex::sim {
                 const Zone zone = *found;
                 if (action.damage > 0) {
                     for (const SpellTarget& t : targets) {
-                        if ((zone.teamMask & TeamBit(t.team)) == 0) continue;
+                        if ((zone.teamMask & TeamBit(t.team)) == 0 || ZoneSpares(zone, t.player)) continue;
                         if (!ZoneHoldsFeet(zone, ToQ(glm::dvec3(t.feet), q))) continue;
                         out.damage.push_back(SpellDamage{t.player, action.damage, action.caster, action.spell});
                     }
@@ -237,12 +237,12 @@ namespace vortex::sim {
                                 const bool film = (flags & voxel::MaterialFlag_Film) != 0;
                                 if (!film && ((flags & voxel::MaterialFlag_Hot) == 0 || hot)) continue;
                                 if (!VoxelInBox(v, vs, bounds, 2.0 * vs)) continue;
-                                // Friendly fire is off: the caster and its team are not burnt by their own matter. Heat's
-                                // owner (the turn layer) made hot metal; the conjure layer owns slag and pitch.
+                                // The caster is not burnt by its own matter; its team takes friendly fire's share (fight.md
+                                // "Friendly fire"). Heat's owner (the turn layer) made hot metal; the conjure layer owns slag and pitch.
                                 const KnitOwnerInfo* owner = film ? nullptr : ctx.registry.OwnerAt(v, 1);
                                 if (owner == nullptr) owner = ctx.registry.OwnerAt(v, 0);
                                 const uint8_t caster = owner != nullptr ? owner->caster : uint8_t{0};
-                                if (owner != nullptr && (t.player == caster || (owner->casterTeam != kNoTeam && owner->casterTeam == t.team))) continue;
+                                if (owner != nullptr && t.player == caster) continue;
                                 if (film) pitch = true;
                                 else hot = true;
                                 hazardCaster = caster;
@@ -308,7 +308,7 @@ namespace vortex::sim {
             }
             const SpellTarget* victim = nullptr;
             for (const SpellTarget& t : targets) {
-                if ((rune.teamMask & TeamBit(t.team)) == 0) continue;
+                if ((rune.teamMask & TeamBit(t.team)) == 0 || ZoneSpares(rune, t.player)) continue;
                 if (ZoneShapeHolds(rune, ToQ(glm::dvec3(t.feet), q))) {
                     victim = &t;
                     break;
@@ -327,6 +327,7 @@ namespace vortex::sim {
                 Zone z;
                 z.kind = zd->kind;
                 z.teamMask = rune.teamMask;
+                z.spared = rune.spared;
                 z.shape = shape;
                 z.startTick = at;
                 z.duration = zd->durationTicks;

@@ -44,7 +44,7 @@ TEST(GoblinWire, StatesRoundTripAtTheirSizes) {
     bad = m;
     bad.goblins[0].flags = 0x40;
     EXPECT_FALSE(net::Decode(net::Encode(bad), back));
-    EXPECT_EQ(net::kProtocolVersion, 29);   // 29: the stream flag
+    EXPECT_EQ(net::kProtocolVersion, 30);   // 30: a zone's spared players; 29: the stream flag
 }
 
 TEST(GoblinWire, TheActionBytesRoundTripAndAnUnknownActionIsRefused) {

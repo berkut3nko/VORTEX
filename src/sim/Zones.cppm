@@ -2,6 +2,7 @@ module;
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -27,6 +28,9 @@ export namespace vortex::sim {
         Rune = 9,      ///< no effect on a step: the server alone tests it (RunScheduled) and bursts it under the first enemy
     };
 
+    /// @brief The players a zone spares at most: its caster and the rest of a party of sim::kMaxPartySize (4).
+    inline constexpr size_t kZoneSpared = 4;
+
     /**
      * @brief A shape that acts on players on the ticks [startTick, EndTick()). Integers only: q = 1/16
      * voxel, strengths in cm/s. Every peer holds the same zones and tests its own players against them.
@@ -35,6 +39,9 @@ export namespace vortex::sim {
         uint16_t zoneId = 0;
         ZoneKind kind = ZoneKind::Impulse;
         uint8_t teamMask = 0xFF;          ///< bit t: acts on team t
+        /// Players (slot + 1; 0 = none) it never acts on, whatever their team (fight.md "Open-world PvP"): an Enemies zone
+        /// of a player spares its caster and the caster's party at the cast.
+        std::array<uint8_t, kZoneSpared> spared{};
         voxel::ShapeQ shape;              ///< sphere, capsule or y-cylinder
         uint32_t startTick = 0;
         uint16_t duration = 1;
@@ -55,6 +62,14 @@ export namespace vortex::sim {
 
     /// @brief The records a ZoneSet holds at most (a client's cap; a server allows fewer live or pending).
     inline constexpr size_t kMaxZoneRecords = 64;
+
+    /// @brief The zone never acts on `player` (slot + 1; 0 = none: no player is spared that way).
+    inline bool ZoneSpares(const Zone& zone, uint8_t player) {
+        if (player == 0) return false;
+        for (const uint8_t s : zone.spared)
+            if (s == player) return true;
+        return false;
+    }
 
     /// @brief The box of a zone's shape in q, [minQ, maxQ] inclusive. A box shape covers voxels [a, b).
     void ZoneBoundsQ(const Zone& zone, glm::ivec3& minQ, glm::ivec3& maxQ);

@@ -25,7 +25,7 @@
    `Server::Impl::DealDamage`, and a state message replicates them. Offline, the game steps them with the same sim
    code (`vortex.sim:goblins`).
 6. **PvE in a sandbox.** A session key `pve = 1` lets goblins hurt players in a sandbox session: health, death and a
-   respawn at the session's spawn. Players never hurt players there.
+   respawn at the session's spawn. Players hurt players there only with `pvp` as well (fight.md "Open-world PvP").
 
 ## The rig (`[chr-1]`, `[chr-5]`)
 

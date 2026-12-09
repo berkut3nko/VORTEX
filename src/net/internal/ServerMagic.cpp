@@ -110,7 +110,7 @@ namespace vortex::net {
             return reject(RejectionOf(why));
         sim::TakeCapture(zone->castContext, spellTable, cast, input.tick);
         // A spell ends the spawn protection where a charge would have (sim::SpendCharge).
-        if (Fighting() && fight.round.phase != sim::RoundPhase::Warmup) fight.fighters[p.slot].protectedUntil = 0;
+        if (CastEndsProtection()) fight.fighters[p.slot].protectedUntil = 0;
         QueuedCast q;
         if (const auto g = pl.gestures.find(input.tick); g != pl.gestures.end()) {
             q.hasGesture = true;
@@ -134,7 +134,7 @@ namespace vortex::net {
 
     void Server::Impl::CaptureStream(Peer& p, const sim::PlayerInput& input, const sim::PlayerState& at) {
         Player& pl = *p.player;
-        if (Fighting() && fight.round.phase != sim::RoundPhase::Warmup) fight.fighters[p.slot].protectedUntil = 0;
+        if (CastEndsProtection()) fight.fighters[p.slot].protectedUntil = 0;
         QueuedCast q;
         q.spell = true;
         q.stream = true;
@@ -270,6 +270,7 @@ namespace vortex::net {
         cast.chargePermille = sim::ChargePermille(spellTable, q.chargeTicks);
         cast.stream = q.stream;
         if (q.player != 0) cast.party = SpellParty(static_cast<uint8_t>(q.player - 1));
+        cast.pvp = !Fighting() && Rules().pvp;   // fight.md "Open-world PvP" (the castle event's members fight by team)
         const std::vector<sim::SpellStopper> stoppers = SpellStoppers();
         cast.stoppers = stoppers;
         const sim::CastSpellResult r = sim::CastSpell(*zone->simulation, spellTable, cast, zone->castContext, targets);

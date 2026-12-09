@@ -187,8 +187,9 @@ export namespace vortex::sim {
      * 6: the Pin zone and Meteor Leap's launch and flight (magic.md spell 9, 2026-11-27).
      * 7: the Charge button's slow walk and PlayerState::spellCharge (magic.md "Charged casts", 2026-12-04).
      * 8: climbing ([mech-5], mechanisms.md "Climbing: [mech-5] as built"): PlayerFlag_Climbing in a climb volume.
+     * 9: a zone does not act on a player it spares (Zone::spared, PlayerZones::player; fight.md "Open-world PvP", 2026-12-09).
      */
-    inline constexpr uint32_t kPlayerRuleRevision = 8;
+    inline constexpr uint32_t kPlayerRuleRevision = 9;
     /// @brief [mech-5] Climbing speeds (cm/s): up with forward held, down with back held.
     inline constexpr int32_t kClimbUpCmS = 200;
     inline constexpr int32_t kClimbDownCmS = 300;
@@ -235,6 +236,8 @@ export namespace vortex::sim {
         bool spellMoveAllowed = true;
         /// [mech-5] The climb volumes (Simulation::Climbs()); nullptr or empty: nothing to climb.
         const std::vector<ClimbVolume>* climbs = nullptr;
+        /// The stepped player's slot + 1 (0: none, offline): a zone that spares it (ZoneSpares) does not act on it.
+        uint8_t player = 0;
     };
 
     /// @brief What one StepPlayer did.

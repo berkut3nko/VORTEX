@@ -1,4 +1,4 @@
-| Molten Pour (a stream pulse) | about 6: 2 bands, Heat, 2 Set groups | 0.4-1.2 k (e: 96 cells) | 38 k (`Stream.TheJetThrowsFarAndPoursFast`, measured, aimed level) | not measured yet |# Magic: sixteen siege spells from four forms and four elements
+# Magic: sixteen siege spells from four forms and four elements
 
 [[../../../00 Docs Map|Docs map]] · [[../README|docs index]] · [[../ROADMAP|roadmap]] · [[../ARCHITECTURE|architecture]] · [[spread|spread]] · [[shred|shred]] · [[networking|networking]] · [[mechanisms|mechanisms]] · [[fx-budget|fx budget]] · [[fog|fog]] · [[game-ui|game UI]] · [[../../../docs/world/setting|setting]]
 
@@ -1996,7 +1996,7 @@ Bytes are (c) from "How the bytes are counted" (aligned / worst aim with an over
 | Spell | Ops at the cast (+ later) | Bytes (c) | Cast work units (e) | ms (e) |
 |---|---|---|---|---|
 | Molten Pour (tapped) | 8: 4 slag bands, Heat, up to 4 Set groups (+ Unknit) | 2 354 (G23, measured) | 203 k (G23, measured: over 3 ticks of `kCastWorkPerTick`) | 4.5 (G23, dev build) |
-| Molten Pour (a stream pulse) | about 6: 2 bands, Heat, 2 Set groups | 0.2-0.6 k (e) | not measured yet | not measured yet |
+| Molten Pour (a stream pulse) | about 6: 2 bands, Heat, 2 Set groups | 0.4-1.2 k (e: 96 cells) | 38 k (`Stream.TheJetThrowsFarAndPoursFast`, measured, aimed level) | not measured yet |
 | Rising Spire | 0 (+ 6 bands, Unknit), 1 zone | 800-1 400 | 1.5-3 k | 0.2-0.3 |
 | Rebar Lance | 3 (+ Unknit), 1 zone | 250-800 | 4-20 k | 0.4-2 |
 | Barricade Wave | 0 (+ 4 bands, Unknit) | 200-800 | 2 k | 0.2 |

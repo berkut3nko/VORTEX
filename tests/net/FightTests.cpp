@@ -151,7 +151,7 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
     }
     EXPECT_STREQ(net::ToString(net::CastRejection::NoCharge), "no charge");
     EXPECT_STREQ(net::ToString(net::CastRejection::Dead), "dead");
-    EXPECT_EQ(net::kProtocolVersion, 29);   // 29: the stream flag; 28: [mech-2]; 27: [castle-6]'s event on the wire (26: charged casts; 25: the kill marker, [chr-4], Muster, SiegeMark)
+    EXPECT_EQ(net::kProtocolVersion, 30);   // 30: a zone's spared players; 29: the stream flag; 28: [mech-2]; 27: [castle-6]'s event on the wire (26: charged casts; 25: the kill marker, [chr-4], Muster, SiegeMark)
 }
 
 TEST(FightWire, SizesAreAsDesigned) {
@@ -1050,35 +1050,51 @@ TEST(Fight, ATwoVersusTwoBotMatchEndsWithAWinner) {
 }
 
 // [world-4] open-world.md "Parties": an invite travels to the invitee, its yes makes one party on both clients, and a
-// member's blasts no longer hurt another member (even of the other team).
-TEST(PartyNet, AnInviteMakesAPartyAndMembersAreNotHurtByEachOther) {
-    FightField f;
-    ASSERT_TRUE(f.started);
-    bool fire = false;
-    uint32_t firstCast = 0;
-    auto victimFeet = [&f] { return f.Feet(1); };
-    FightField::Bot& attacker = f.AddBot(Aimer(victimFeet, [&](uint32_t tick) {
-        return fire && (tick == firstCast || tick == firstCast + 20 || tick == firstCast + 40);
-    }));
-    FightField::Bot& victim = f.AddBot([](FightField::Bot&) { return sim::PlayerInput{}; });
-    ASSERT_TRUE(f.Join());
-    ASSERT_TRUE(f.Until([&] { return f.server.RoundState().phase == sim::RoundPhase::Live; }, 600));
-    f.Passes(130);
-    f.server.TeleportPlayer(1, f.Feet(0) + glm::vec3(2.5f, 0.05f, 0.0f));
-    f.Passes(60);
-    attacker.client->InviteToParty(1);
-    ASSERT_TRUE(f.Until([&] { return victim.client->PartyInviteFrom().has_value(); }, 60));
-    EXPECT_EQ(*victim.client->PartyInviteFrom(), 0);
-    victim.client->AnswerParty(true);
-    ASSERT_TRUE(f.Until([&] { return attacker.client->Party().members.size() == 2 && victim.client->Party().members.size() == 2; }, 60));
-    EXPECT_EQ(victim.client->Party().members, (std::vector<uint8_t>{0, 1}));
-    EXPECT_EQ(f.server.Stats().partyJoins, 1u);
-    firstCast = attacker.client->PredictTick() + 5;
-    fire = true;
-    f.Passes(120);
-    EXPECT_FALSE(f.server.Fighter(1).dead);
-    EXPECT_EQ(f.server.Fighter(1).health, 100);
-    EXPECT_GT(f.server.Stats().partyDamageBlocked, 0u);
+// member's blasts hurt another member (even of the other team) only by friendly fire (fight.md "Friendly fire", decided
+// 2026-12-09): a quarter by default, nothing with friendly_fire = 0.
+TEST(PartyNet, AnInviteMakesAPartyAndMembersTakeOnlyFriendlyFire) {
+    for (const uint16_t permille : {uint16_t{250}, uint16_t{0}}) {
+        SCOPED_TRACE(permille);
+        sim::FightRules rules = FightRulesForTests();
+        rules.friendlyFirePermille = permille;
+        FightField f(Settings(rules));
+        ASSERT_TRUE(f.started);
+        bool fire = false;
+        uint32_t firstCast = 0;
+        auto victimFeet = [&f] { return f.Feet(1); };
+        FightField::Bot& attacker = f.AddBot(Aimer(victimFeet, [&](uint32_t tick) {
+            return fire && (tick == firstCast || tick == firstCast + 20 || tick == firstCast + 40);
+        }));
+        FightField::Bot& victim = f.AddBot([](FightField::Bot&) { return sim::PlayerInput{}; });
+        ASSERT_TRUE(f.Join());
+        ASSERT_TRUE(f.Until([&] { return f.server.RoundState().phase == sim::RoundPhase::Live; }, 600));
+        f.Passes(130);
+        f.server.TeleportPlayer(1, f.Feet(0) + glm::vec3(2.5f, 0.05f, 0.0f));
+        f.Passes(60);
+        attacker.client->InviteToParty(1);
+        ASSERT_TRUE(f.Until([&] { return victim.client->PartyInviteFrom().has_value(); }, 60));
+        EXPECT_EQ(*victim.client->PartyInviteFrom(), 0);
+        victim.client->AnswerParty(true);
+        ASSERT_TRUE(f.Until([&] { return attacker.client->Party().members.size() == 2 && victim.client->Party().members.size() == 2; }, 60));
+        EXPECT_EQ(victim.client->Party().members, (std::vector<uint8_t>{0, 1}));
+        EXPECT_EQ(f.server.Stats().partyJoins, 1u);
+        firstCast = attacker.client->PredictTick() + 5;
+        fire = true;
+        f.Passes(120);
+        EXPECT_FALSE(f.server.Fighter(1).dead);
+        EXPECT_EQ(f.server.Fighter(0).hits, 0) << "friendly fire marks no hit";
+        if (permille == 0) {
+            EXPECT_EQ(f.server.Stats().friendlyHits, 0u);
+            EXPECT_EQ(f.server.Fighter(1).health, 100);
+            EXPECT_GT(f.server.Stats().partyDamageBlocked, 0u);
+        } else {
+            // Three blasts of at most 80 at the centre: at most 3 x 20 taken.
+            EXPECT_GT(f.server.Stats().friendlyHits, 0u);
+            EXPECT_LT(f.server.Fighter(1).health, 100);
+            EXPECT_GE(f.server.Fighter(1).health, 100 - 3 * 20);
+            EXPECT_EQ(f.server.Stats().partyDamageBlocked, 0u);
+        }
+    }
 }
 
 TEST(PartyNet, PartyMessagesRoundTripAndRefuseBadValues) {
