@@ -247,6 +247,7 @@ namespace vortex::net {
             }
             sim::PlayerZones zones{&zone->simulation->Zones(), &zone->simulation->World(), now, static_cast<uint8_t>(1u << fight.fighters[peer->slot].team)};
             zones.climbs = &zone->simulation->Climbs();   // [mech-5]
+            zones.player = static_cast<uint8_t>(peer->slot + 1);   // a zone that spares it (its own Punch) does not act on it
             // [mag-2] A Spell edge starts the caster's own move inside StepPlayer only if its capture will pass.
             if ((input.buttons & sim::PlayerButton_Spell) != 0 && (pl.state.lastButtons & sim::PlayerButton_Spell) == 0)
                 zones.spellMoveAllowed = SpellAllowed(*peer, input, now);

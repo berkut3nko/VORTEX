@@ -256,24 +256,28 @@ namespace vortex::net {
                 return DealDamage(event);
             }
         }
-        // [chr-3] A sandbox with `pve` takes only the goblins' damage (players never hurt players there).
-        const bool pve = !Fighting() && Rules().pve && event.cause == static_cast<uint8_t>(sim::DamageCause::Goblin);
-        if ((!pve && (!Fighting() || fight.round.phase != sim::RoundPhase::Live)) || event.target == 0) return;
+        // [chr-3] A sandbox with `pve` takes the goblins' damage; with `pvp` a player's damage to another player too
+        // (fight.md "Open-world PvP"). Falls, lava and the void stay harmless there.
+        const bool goblinCause = event.cause == static_cast<uint8_t>(sim::DamageCause::Goblin);
+        const bool open = !Fighting() && ((Rules().pve && goblinCause) ||
+                                          (Rules().pvp && !goblinCause && event.source != 0 && event.source != event.target));
+        if ((!open && (!Fighting() || fight.round.phase != sim::RoundPhase::Live)) || event.target == 0) return;
         const uint32_t tick = Tick();
-        if (event.cause == static_cast<uint8_t>(sim::DamageCause::Goblin)) pveHurtTick[event.target - 1] = tick;
         const uint8_t slot = static_cast<uint8_t>(event.target - 1);
         Peer* victim = PeerOfSlot(event.target);
         if (victim == nullptr) return;
         sim::FighterState& target = fight.fighters[slot];
         sim::FighterState* source = event.source != 0 && PeerOfSlot(event.source) != nullptr ? &fight.fighters[event.source - 1] : nullptr;
-        // [world-4] No damage between members of one party (open-world.md "Parties").
-        if (event.source != 0 && event.source != event.target && parties.SameParty(static_cast<uint8_t>(event.source - 1), slot)) {
-            ++stats.partyDamageBlocked;
+        // [world-4] A member of one party hurts another only by friendly fire (fight.md "Friendly fire"): a quarter by default.
+        const bool sameParty = event.source != 0 && event.source != event.target && parties.SameParty(static_cast<uint8_t>(event.source - 1), slot);
+        if (!CastleDamageCounts(event)) return;   // [castle-6] players in the approach band take no part
+        const sim::DamageResult r = sim::ApplyDamage(target, event.target, source, event, Rules(), tick, sameParty);
+        if (r.dealt <= 0) {
+            if (sameParty) ++stats.partyDamageBlocked;
             return;
         }
-        if (!CastleDamageCounts(event)) return;   // [castle-6] players in the approach band take no part
-        const sim::DamageResult r = sim::ApplyDamage(target, event.target, source, event, Rules(), tick);
-        if (r.dealt <= 0) return;
+        if (r.friendly) ++stats.friendlyHits;
+        if (open) pveHurtTick[event.target - 1] = tick;   // the slow regeneration waits 5 s after any hit
         ++stats.damageEvents;
         stats.damageTotal += static_cast<uint32_t>(r.dealt);
         if (event.cause == static_cast<uint8_t>(sim::DamageCause::Goblin)) {
@@ -301,8 +305,9 @@ namespace vortex::net {
         // A credit goes only to a living slot of the other team (review of [wp-7]: a backstop to FightLeave's reset).
         // [castle-6] Attacker sides are enemies of each other (one team): the sides decide when both have one.
         const sim::FighterState* creditor = r.credit != 0 ? &fight.fighters[r.credit - 1] : nullptr;
-        const bool enemy = creditor != nullptr && (creditor->side != 0 && target.side != 0 ? creditor->side != target.side
-                                                                                          : creditor->team != target.team || target.team == sim::kNoTeam);
+        const bool enemy = creditor != nullptr && !parties.SameParty(static_cast<uint8_t>(r.credit - 1), slot) &&
+                           (creditor->side != 0 && target.side != 0 ? creditor->side != target.side
+                                                                    : creditor->team != target.team || target.team == sim::kNoTeam);
         if (r.credit != 0 && PeerOfSlot(r.credit) != nullptr && enemy) {
             sim::FighterState& killer = fight.fighters[r.credit - 1];
             killer.kills = static_cast<uint16_t>(killer.kills + 1);

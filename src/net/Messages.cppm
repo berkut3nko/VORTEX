@@ -64,7 +64,8 @@ export namespace vortex::net {
     /// Charge level holds a stream (no byte added; a Spell edge never carries it).
     /// 30: Snapshot::Fight::kLeashed 8 in the owner block's fight flags (no byte added), sent with or without a fight.
     ///     RosterEntry::area u8 after the side tag (8 B a player); a server with sim zones sends the Roster in a sandbox too.
-    inline constexpr uint16_t kProtocolVersion = 30;
+    /// 31: fight.md "Open-world PvP": a zone's spared players (4 x u8 after teamMask; ZoneStart 34 / 46 / 44 / 36 B).
+    inline constexpr uint16_t kProtocolVersion = 31;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {

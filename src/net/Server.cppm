@@ -340,7 +340,8 @@ export namespace vortex::net {
         // [world-4] parties (open-world.md "Parties").
         uint32_t partyInvites = 0;        ///< PartyInvite messages taken (sent on or refused)
         uint32_t partyJoins = 0;          ///< accepted invites
-        uint32_t partyDamageBlocked = 0;  ///< damage events dropped between members of one party
+        uint32_t partyDamageBlocked = 0;  ///< damage events between members of one party that took no health (friendly_fire 0)
+        uint32_t friendlyHits = 0;        ///< damage events that took friendly fire's share, more than 0 (a team mate or a party member)
         uint32_t rostersSent = 0;         ///< Roster broadcasts (at most one per tick: StepFight sends a changed roster)
         /// [castle-7] Siege compass marks made, by sim::SiegeMarkKind (a refresh of a live mark is not a new one).
         std::array<uint32_t, 8> siegeMarks{};

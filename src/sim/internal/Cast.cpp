@@ -63,12 +63,14 @@ namespace vortex::sim {
 
     uint16_t TakeFreeZoneId(CastContext& ctx, const ZoneSet& zones) { return TakeZoneId(ctx, zones); }
 
-    uint8_t ZoneTeamMask(ZoneTarget target, TeamId casterTeam) {
+    uint8_t ZoneTeamMask(ZoneTarget target, TeamId casterTeam, bool pvp) {
         switch (target) {
         case ZoneTarget::Everyone: return 0xFF;
         case ZoneTarget::Allies: return TeamBit(casterTeam);
         case ZoneTarget::Enemies: break;
         }
+        // Open-world PvP: the players of no team are each other's enemies; the zone's spared list keeps the caster's party out.
+        if (pvp && casterTeam == kNoTeam) return 0xFF;
         return static_cast<uint8_t>(0xFF & ~TeamBit(casterTeam));
     }
 
@@ -516,7 +518,16 @@ namespace vortex::sim {
         Zone CastPlanner::ZoneFrom(const ZoneDef& zd, const voxel::ShapeQ& shape) const {
             Zone z;
             z.kind = zd.kind;
-            z.teamMask = ZoneTeamMask(zd.target, cast.team);
+            z.teamMask = ZoneTeamMask(zd.target, cast.team, cast.pvp);
+            // fight.md "Open-world PvP": an Enemies zone of a player never acts on the caster or a living member of its party
+            // (whatever team a client believes it is on).
+            if (zd.target == ZoneTarget::Enemies && cast.player != 0) {
+                size_t n = 0;
+                z.spared[n++] = cast.player;
+                if (cast.party != 0)
+                    for (const SpellTarget& t : targets)
+                        if (n < z.spared.size() && t.player != cast.player && t.party == cast.party) z.spared[n++] = t.player;
+            }
             z.shape = shape;
             z.startTick = tZ;
             z.duration = zd.durationTicks;

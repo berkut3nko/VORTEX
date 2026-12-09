@@ -42,9 +42,10 @@ in a session" (the land generator in a session), [view-distance.md](view-distanc
    player sees `<name> invites you to a party - Y join, N decline`. Party members see names and distance markers,
    cannot damage each other, and respawn or join next to the party leader. At most 4 members. A player with no party
    spawns at the starter village. Party state is the server's only and travels in messages.
-6. **Damage in the world mode.** The world mode is a sandbox (`sim::SandboxRules`): no damage between players. All
-   16 spells, mana and casts work as offline. A later owner decision can turn on damage between players who are not
-   in one party.
+6. **Damage in the world mode.** The world mode is a sandbox (`sim::SandboxRules`). All 16 spells, mana and casts work
+   as offline. With the session key `pvp` (in `world.session` since 2026-12-09; fight.md "Open-world PvP") players who
+   are not in one party are enemies and hurt each other; party members take only friendly fire's share (fight.md
+   "Friendly fire"). Without it there is no damage between players.
 7. **Budgets.** Every sim zone draws on one store budget; a new zone that would pass 95 % of it is refused and its
    players stay where they are, held at the edge (`World: zone budget: ...`). The server logs `World: zones Z, chunks C,
    edited E, ...` and one line per zone every 10 s. Every stage measures its cost (zones, store use, join time, tick

@@ -93,6 +93,7 @@ namespace {
         z.zoneId = id;
         z.kind = sim::ZoneKind::Lift;
         z.teamMask = 0x06;
+        z.spared = {3, 200, 0, 17};   // fight.md "Open-world PvP": the caster and its party
         z.shape = TestShape(shapeKind);
         z.startTick = 4000000000u;
         z.duration = 90;
@@ -248,7 +249,7 @@ TEST(MapMask, AxisOrderGivesTheSameVoxels) {
 // --- the events ------------------------------------------------------------------------------------------------
 
 TEST(Wire, ZoneEventsAndCastFxRoundTrip) {
-    constexpr size_t kZoneBytes[4] = {30, 42, 40, 32};
+    constexpr size_t kZoneBytes[4] = {34, 46, 44, 36};   // 30 / 42 / 40 / 32 before the spared players (protocol 31)
     for (uint8_t kind = 0; kind < 4; ++kind) {
         const net::ZoneStartEvent e{TestZone(kind)};
         const std::vector<uint8_t> bytes = EventBytesOf(e);

@@ -1119,7 +1119,9 @@ namespace vortex::net {
         std::vector<PendingSlam> pendingSlams;
         uint32_t goblinSlamZonesStarted = 0, goblinSlamZonesCancelled = 0;
         /// Health, death and respawn are on: a fight, or a sandbox with `pve`.
-        bool Lives() const { return Fighting() || Rules().pve; }
+        bool Lives() const { return Fighting() || Rules().pve || Rules().pvp; }
+        /// A cast ends the spawn protection: in a round past the warmup, or under `pvp` in the open world.
+        bool CastEndsProtection() const { return Fighting() ? fight.round.phase != sim::RoundPhase::Warmup : Rules().pvp; }
         void StartGoblins();
         void StepGoblins();
         /// [world-2b2] The sim zone that steps the goblins: of the zones whose window holds the dungeon's middle with the

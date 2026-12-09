@@ -157,7 +157,10 @@ namespace vortex::sim::castplan {
     }
 
     bool Hostile(const SpellCast& cast, const SpellTarget& t) {
-        if (t.player == 0 || t.player == cast.player || t.team == kNoTeam || t.team == cast.team) return false;
+        if (t.player == 0 || t.player == cast.player) return false;
+        // Open-world PvP: two players of no team are enemies (fight.md "Open-world PvP"); else no team is nobody's enemy.
+        const bool open = cast.pvp && cast.team == kNoTeam && t.team == kNoTeam;
+        if (!open && (t.team == kNoTeam || t.team == cast.team)) return false;
         return cast.party == 0 || t.party != cast.party;
     }
 

@@ -487,6 +487,29 @@ Tests: `Magic.PermafrostClimbLaysLedgesUpTheFacedWall`, `Magic.PermafrostClimbIc
 `Propagate.PlumeLeavesNoFrontCellHanging` (the floor's sheet), `Magic.PunchReachesAPlankWallFourMetresOut`,
 `Magic.PunchTruncatesLiveEnemyZones`.
 
+### Permafrost Climb at a wall's foot (decided 2026-12-09)
+
+The owner's 4-player playtest (live game a1638d1): "permafrost seems un updated". The rework above is in that build
+(engine ce786bd is an ancestor of 13750bc and of the live engine), and the server plans it: the server path and the
+offline path are the same `PlanPermafrostClimb`. The HUD's name, hint and icon were the reworked ones. The cause: only
+a hit on a face with a horizontal normal made ledges. Players aim at the ground in front of a wall, or draw the stroke
+up from the floor at its foot (the Rise aims at its start S), and a floor hit laid the old flat sheet. Owner check 48
+even listed "click at the floor: the old ring of ice at the base".
+
+Decided (our recommended answer): **a floor hit at a wall's foot climbs the wall.** On a floor hit, the planner walks
+the floor's air row from the hit's seed along the main horizontal axis of the stroke (S to E, in q) or, for a tap, of
+the aim (the eye to the hit, in q), for at most `wallProbe` voxels (1.5 m), then along the other axis when it is not
+zero (an oblique aim at a wall). The first solid cell with a second solid cell over it is the wall: its face (the
+normal against the walk) is the face the ledges climb, from that floor. A one-voxel step (a kerb), a film or water in
+the way, or the edge of the play area (the operator's walls) ends the walk; with no wall in reach the sheet stays, as
+before. Integers only (the axes come from integer q vectors). No op, wire, protocol or player-rule change;
+`SpellTableHash` changes (`wallProbe` is hashed); the cast golden hash does not (its Permafrost casts hit a face, or a
+floor with no wall near). The bar's hint is now `wall or its foot: ledges, draw up: height`.
+
+Test: `Magic.PermafrostClimbAtAWallsFootClimbsTheWall` (a tap at the floor 0.75 m out lays the same 5 ledges and no
+sheet; a stroke from the floor up the face climbs it; an oblique aim climbs it; a kerb and open ground keep the sheet;
+with `wallProbe` 0, the live build's rule, the same floor tap lays the sheet).
+
 ### Longer walls and sloped bridges (decided 2026-12-08)
 
 The owner's week plan of 2026-12-07, items 4 and 5: "Barricade Wave: increase its distance" and the stair bridges ("a
@@ -648,31 +671,66 @@ mana drains while it runs. A tapped or drawn Molten Pour (the advanced mode, scr
 - **The pulse rule** (`sim::StreamPulseDue`, server and offline, integers only, state in the caster's `CasterState`):
   at each tick whose stepped input holds Charge with Molten Pour selected and no Spell edge, the stream starts (first
   pulse at once) and pulses every `streamPeriodTicks` (12, the spell gap: 5 a second). A pulse is due only when the
-  caster has `streamMana` (8 mana); when it has not, the stream is dry and stays off until the hold ends. A release, a
+  caster has `streamMana` (6.5 mana); when it has not, the stream is dry and stays off until the hold ends. A release, a
   death or another selection ends it. The server reads the Charge level and the flag of the player's last real input,
   for at most `repeatInputTicks` after it (a client that stops sending stops pouring, as it stops walking): a join's or
   a new life's levels ("every button", no edge there) never start a stream. Offline the game reads its own hand's
   stream state, with the same flag.
 - **A pulse** is an ordinary cast (`SpellCast::stream`) with no spell gap (it neither waits for the gap nor starts
   one): the cast queue and the work budget, its own `CastFx` and self-contained ops. A pulse of a spell with no stream
-  is refused `NotBuilt`. It is `sim::StreamedSpell` of Molten Pour: `streamVolume` (48 voxels at 0.125 m) on the pour
+  is refused `NotBuilt`. It is `sim::StreamedSpell` of Molten Pour: `streamVolume` (96 voxels at 0.125 m) on the pour
   grid (a hollow takes its 48 lowest cells, so a crater fills over the pulses), 2 slag bands and 2
   Set groups, no splash (the slag's contact burn stays), the cost `streamMana`. Its arc starts at the hands (0.45 m
-  under the eye, 0.4 m out along the aim) at `streamSpeed` (7 m/s) along the aim: the metal falls a few metres ahead.
+  under the eye, 0.4 m out along the aim) at `streamSpeed` (12 m/s) along the aim: a jet that lands about 6 m out aimed level.
   A later pulse plans on the world of its own tick, so it flows over the slag of the pulses before it (a stack, a
   spreading tongue). Where two pulses take the same cell, the first one's op owns it and the second one's is a no-op.
-- **Mana.** 8 a pulse is 40 mana a second against the regeneration's 15: a full pool of 100 runs 20 pulses (4 s, 960
-  voxels: one tapped pour). A pulse refused for mana also makes the stream dry.
-- **Bytes.** About 0.2-0.6 KB a pulse (`CastFx`, 2 slag masks, 2 Set masks, Heat): 1-3 KB/s for a streaming player.
+- **Mana.** 6.5 a pulse (since the playtest of 2026-12-09, below; 8 before) is 32.5 mana a second against the
+  regeneration's 15, a net drain of 17.5 a second: a full pool of 100 runs 27 pulses (5.4 s), and half the pool
+  runs 14 pulses (2.6 s). A pulse refused for mana also makes the stream dry.
+- **Bytes.** About 0.4-1.2 KB a pulse of 96 cells (`CastFx`, 2 slag masks, 2 Set masks, Heat; 0.2-0.6 KB at 48):
+  2-6 KB/s for a streaming player.
 - **Presentation only.** Each pulse's flight is a Flow projectile from the hand; Metal flights draw a dense glowing
   trail of droplets, so the pulses read as one falling stream. Offline a pulse plays no cast sound; "NO MANA" shows when
   the stream runs dry.
 
 Tests: `Stream.*` (the pulse rule: start, period, the release, another spell; the dry stop that lasts until the hold
-ends; one pulse's mana, landing and puddle; a held stream from a full pool runs dry in 2.5-6 s with no refusal), and
+ends; one pulse's mana, landing and puddle; a held stream from a full pool, swept across about 2 m, runs dry in 4.5-8 s
+with no refusal; half the pool pours a pile that blocks a path; the jet lands 5 m or more out aimed level), and
 `Magic.AHeldStreamPoursPulsesOnTheServerAndReplicates` (a plain charge of Molten Pour pours nothing; a client's flagged
 hold makes the server pour a pulse every 12 ticks
 until the release; another client sees them all and the hashes agree).
+
+#### The stream's mana and force (decided 2026-12-09)
+
+The owner's 4-player playtest (live game a1638d1): "metal pour consume to much mana", then "also increase molten pour
+force of pouring stream". Decided: a jet that throws twice the metal twice as far for less mana per voxel. Measured
+headless (`Stream.*`, flat ground at 0.125 m; "one spot": the pulses aimed at one spot, the drain swept across about
+2 m):
+
+| | Live build | Now |
+|---|---|---|
+| A pulse (every 12 ticks, 5 a second) | 48 voxels, 8 mana, 7 m/s | 96 voxels, 6.5 mana, 12 m/s |
+| Voxels a second | 240 | 480 |
+| Mana a second (net of the regeneration's 15) | 40 (25) | 32.5 (17.5) |
+| Reach aimed level (from the hands, 1.17 m over the feet) | 3.75 m | 6.18 m |
+| A full pool runs dry after | 3.8 s, 19 pulses | 5.4 s, 27 pulses |
+| Half the pool pours (one spot) | 10 pulses in 1.8 s: 219 knit voxels, 1.6 x 1.5 m | 14 pulses in 2.6 s: 855 knit voxels, 2.1 x 3.1 m |
+| The start (the first pulse, at once) | 8 mana | 6.5 mana |
+| Cast work of a pulse aimed level | 23.6 k visits | 38.1 k visits (`kCastWorkPerTick` is 60 k) |
+
+A pile 2-3 m across blocks a path (the player's step is 0.35 m) and its slag burns what walks into it until it sets,
+so a useful pour now takes less than half the pool. The start cost is the first pulse only: there is no other cost on
+the press or the release. Integers only (`streamMana` 390 in 1/60 mana, `streamSpeedFine` from 12 m/s, `streamVolume`
+96 scaled as a volume); no wire, protocol or player-rule change; `SpellTableHash` changes (the cast golden hash does
+not: its casts are not pulses). The ops per pulse stay about 6 (about 30 a second for a streaming player); a pulse's
+masks hold twice the cells.
+
+Found while measuring, not changed: pulses aimed at one spot keep only part of their metal (at 48 voxels, 10 pulses
+poured 480 voxels and left 219). Each pulse plans on the world of its own cast tick, before the pulses ahead of it have
+landed (their flight and arrival take longer than the 12-tick period), so pulses plan the same cells and the later op
+is a no-op (above: "the first one's op owns it"). Open: plan a pulse over the caster's pending stream cells (a
+per-caster overlay in `CasterState`), which would let the same mana pour more metal. Many pulses at one spot pile the
+metal up to the hands; the next pulses are refused `Missed` and cost nothing.
 
 ### Readability rules (they bind every spell)
 
@@ -1530,8 +1588,8 @@ other effect on a player does ("Why zones, and why the lead").
 - Counter: look for the mark; Punch it; blast it or burn it; walk round it; wait 60 s.
 
 **14. Permafrost Climb (Plume x Frost): encases ladders, archers and murder holes.**
-- At a wall (a horizontal face): a column of ice ledges, "Punch and Permafrost Climb, reworked"; the Plume below is the
-  floor or ceiling form.
+- At a wall (a horizontal face), or on the floor 1.5 m or less from its foot: a column of ice ledges, "Punch and
+  Permafrost Climb, reworked" and "Permafrost Climb at a wall's foot"; the Plume below is the floor or ceiling form.
 - Plume `rf` 3, `riseMax` 48. Ice over the `Rise` cells within 2 voxels of support and the `Front` cells that are
   skin or join the ice (a floor hit in the open makes a ring of ice at the base, never voxels hanging 6 m up), so
   openings up to 0.25 m deep (slits, murder holes) are plugged; ice ledges every metre (as Rising Spire's) with a
@@ -1938,7 +1996,7 @@ Bytes are (c) from "How the bytes are counted" (aligned / worst aim with an over
 | Spell | Ops at the cast (+ later) | Bytes (c) | Cast work units (e) | ms (e) |
 |---|---|---|---|---|
 | Molten Pour (tapped) | 8: 4 slag bands, Heat, up to 4 Set groups (+ Unknit) | 2 354 (G23, measured) | 203 k (G23, measured: over 3 ticks of `kCastWorkPerTick`) | 4.5 (G23, dev build) |
-| Molten Pour (a stream pulse) | about 6: 2 bands, Heat, 2 Set groups | 0.2-0.6 k (e) | not measured yet | not measured yet |
+| Molten Pour (a stream pulse) | about 6: 2 bands, Heat, 2 Set groups | 0.4-1.2 k (e: 96 cells) | 38 k (`Stream.TheJetThrowsFarAndPoursFast`, measured, aimed level) | not measured yet |
 | Rising Spire | 0 (+ 6 bands, Unknit), 1 zone | 800-1 400 | 1.5-3 k | 0.2-0.3 |
 | Rebar Lance | 3 (+ Unknit), 1 zone | 250-800 | 4-20 k | 0.4-2 |
 | Barricade Wave | 0 (+ 4 bands, Unknit) | 200-800 | 2 k | 0.2 |
