@@ -193,6 +193,8 @@ export namespace vortex::net {
             glm::dvec3 lookAt{0.0};        ///< the use box centre (a mechanism)
             uint32_t holdTicks = 0;        ///< [mech-3] a winch: ticks E stays held after the press
             glm::vec2 carryTo{0.0f};       ///< x / z it carries the crate to; through a door: the far side
+            glm::vec2 via{0.0f};           ///< through a door: 1 m in front of the closed leaf's middle, on its own side
+            bool viaReached = true;        ///< ... reached (it then walks straight across to `carryTo`)
             uint32_t ticks = 0;            ///< in this phase
         };
         Errand m_Errand;

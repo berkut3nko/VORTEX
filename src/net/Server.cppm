@@ -528,6 +528,13 @@ export namespace vortex::net {
         const sim::GoblinSet& Goblins() const;
         /// @brief [chr-3] Tests: goblins at `homes` round `middle` in place of a land region's dungeon (any region).
         void PlaceGoblins(std::span<const voxel::GoblinHome> homes, const glm::vec3& middle);
+        /// @brief Building doors (mechanisms.md "Building doors"). Tests: these doors in place of a land world's plan (any
+        /// region); every sim zone builds them near its players from the next step on.
+        void SetBuildingDoors(std::vector<sim::BuildingDoor> doors);
+        /// @brief `Doors: P planned, built B, taken away D, broken L (R restored), live N in Z zones, ...`; empty without a plan.
+        std::string DoorLine() const;
+        /// @brief The building doors the sim zone of the player in `slot` holds now (0 without such a player).
+        size_t BuildingDoorsLive(uint8_t slot) const;
         /// @brief [mag-2] The `Magic: server: casts N, refused R, ops O, bytes B, scheduled S, sites C` and the `Zones:
         /// emitted Z, late 0, cancelled C` lines (the server's zones are never late).
         std::string MagicLine() const;

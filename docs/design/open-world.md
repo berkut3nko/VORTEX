@@ -247,9 +247,11 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 
 - A replicated body that leaves every sim zone is despawned (`DespawnReason::Destroyed`); a body at rest at the edge of
   a window that moves stays only while its chunk is loaded (L8: a body over unloaded terrain is frozen; here it goes).
-- The world mode has no template: no lights, no crates at start. Its only mechanisms are the village gates' doors
+- The world mode has no template: no lights, no crates at start. Its mechanisms are the village gates' doors
   (`sim::VillageGateTemplate`: two hinged `Door` leaves per gate of the ring wall, from `LandStructureSite::gateSpans`,
-  the same plan data on the server and offline). They live in the village zone ("Spawn").
+  the same plan data on the server and offline), which live in the village zone ("Spawn"), and the buildings' doors
+  (`sim::PlanBuildingDoors`, one per doorway a land structure cuts): every sim zone builds those within 48 m of its
+  players, at most 32, and takes them away past 64 m (mechanisms.md "Building doors").
 - Conjured matter (`sim::KnitRegistry`) belongs to the caster's sim zone and expires there: a sim zone with scheduled
   work (`CastContext::schedule`) does not end, even with nobody in it, until the work is done (at most the longest spell
   lifetime). Its expiry operations reach every zone through the copies of changed chunks.

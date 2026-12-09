@@ -440,6 +440,7 @@ namespace vortex::net {
         for (const auto [entity, netId] : zone->simulation->Scene().Registry().view<const scene::NetId>().each()) bodies.push_back(entity);
         for (const scene::Entity e : bodies) sim::Despawn(*zone->simulation, e, scene::DespawnReason::Destroyed);
         zone->mechanisms.clear();
+        zone->doors.Forget();
         zone->cauldrons.clear();
         zone->bell = scene::kNoEntity;
         DrainDespawns();

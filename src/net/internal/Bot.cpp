@@ -306,7 +306,10 @@ namespace vortex::net {
                 if (gesture) c.SetSpellGesture(*gesture);
             }
             if (const Client::UseStatus u = c.LastUse(); u.tick != m_SeenUse.tick || u.result != m_SeenUse.result) {
-                m_UsesRefused += u.result != sim::UseResult::None && u.tick != m_SeenUse.tick ? 1u : 0u;
+                if (u.result != sim::UseResult::None && u.tick != m_SeenUse.tick) {
+                    ++m_UsesRefused;
+                    Log::Info("Bot {}: the use at tick {} was refused: {}", m_Settings.id, u.tick, sim::ToString(u.result));
+                }
                 m_SeenUse = u;
             }
             if (act && (m_Settings.walkAcross || m_Settings.walkOut > 0.0f) && m_Simulation) NoteStill();
@@ -416,15 +419,21 @@ namespace vortex::net {
         // bot's own side of it and the far side lies across it.
         glm::vec2 normal(0.0f);
         float ownSide = 0.0f;
+        glm::vec2 doorway(0.0f);   // the closed leaf's middle: the doorway (an open leaf stands beside it)
         if (m_Settings.pilot.throughDoors && mech) {
+            const float vs = simulation.World().VoxelSize();
+            const sim::MechanismPose closed = sim::PoseAt(*mech, 0, vs);
+            const glm::vec3 local = (glm::vec3(mech->desc.useBox.min + mech->desc.useBox.max) * 0.5f - glm::vec3(mech->modelOffset)) * vs;
+            const glm::dvec3 middle = closed.position + glm::dvec3(closed.rotation * local);
+            doorway = glm::vec2(static_cast<float>(middle.x), static_cast<float>(middle.z));
             const glm::vec3 pivot = glm::vec3(mech->desc.pivotQ) / 16.0f;
             const glm::vec3 size(mech->desc.useBox.max - mech->desc.useBox.min);
             const glm::vec3 tip(pivot.x * 2.0f <= size.x ? size.x : 0.0f, 0.0f, pivot.z * 2.0f <= size.z ? size.z : 0.0f);
-            const glm::vec3 leaf = pose.rotation * (tip - glm::vec3(pivot.x, 0.0f, pivot.z));
+            const glm::vec3 leaf = closed.rotation * (tip - glm::vec3(pivot.x, 0.0f, pivot.z));
             normal = glm::vec2(-leaf.z, leaf.x);
             normal = glm::length(normal) > 1.0e-4f ? glm::normalize(normal) : glm::vec2(1.0f, 0.0f);
             const glm::vec3 own = c.Player().position;
-            ownSide = glm::dot(glm::vec2(own.x - static_cast<float>(centre.x), own.z - static_cast<float>(centre.z)), normal) >= 0.0f ? 1.0f : -1.0f;
+            ownSide = glm::dot(glm::vec2(own.x, own.z) - doorway, normal) >= 0.0f ? 1.0f : -1.0f;
         }
         // A spot 1.4 m from the use box on the ground whose look picks the target, +z side first (towards the plaza).
         for (const double r : {1.4, 1.8, 1.1})
@@ -452,8 +461,11 @@ namespace vortex::net {
                 m_Errand.holdTicks = !cleat && want == scene::MechanismKind::Winch ? 120u : 0u;
                 for (const EntityInfo& info : c.Entities())
                     if (c.CopyOf(info.netId) == target) m_Errand.netId = info.netId;
-                if (ownSide != 0.0f)   // the far side: 2.5 m across the leaf's line
-                    m_Errand.carryTo = glm::vec2(static_cast<float>(centre.x), static_cast<float>(centre.z)) - normal * (2.5f * ownSide);
+                if (ownSide != 0.0f) {   // through the doorway's middle: 1 m before it, then 2.5 m across the leaf's line
+                    m_Errand.via = doorway + normal * ownSide;
+                    m_Errand.viaReached = false;
+                    m_Errand.carryTo = doorway - normal * (2.5f * ownSide);
+                }
                 Log::Info("Bot {}: to the {} at ({:.1f}, {:.1f}) from ({:.1f}, {:.1f})", m_Settings.id,
                           what, feet.x, feet.z, c.Player().position.x, c.Player().position.z);
                 return true;
@@ -544,6 +556,16 @@ namespace vortex::net {
                 }
                 LookFrom(feet, eye, e.lookAt, in);
                 if (e.ticks < 4) return in;           // turn first
+                if (e.kind == Errand::Kind::Use && !e.viaReached && e.ticks == 4) {
+                    // Through doors: a door left open (by this bot's last pass) is walked through; E would shut it.
+                    const scene::Entity copy = c.CopyOf(e.netId);
+                    const scene::Mechanism* m = copy != scene::kNoEntity ? m_Simulation->Scene().TryGet<scene::Mechanism>(copy) : nullptr;
+                    if (m && m->track.count > 0 && sim::PositionAt(*m, c.PredictTick()) != 0) {
+                        next(Errand::Phase::Through);
+                        e.ticks = 90;                  // no swing to wait for
+                        return in;
+                    }
+                }
                 in.buttons = sim::PlayerButton_Use;
                 if (e.kind == Errand::Kind::Use && e.ticks < 4 + e.holdTicks) {
                     if (e.ticks == 4) ++m_UsePresses;  // [mech-3] a winch: E held, the crank turns while it is
@@ -591,7 +613,9 @@ namespace vortex::net {
                     e = Errand{};
                     return in;
                 }
-                return WalkTo(feet, e.carryTo);
+                // In line with the doorway first (a house door is narrow; a straight walk from the spot met a jamb).
+                if (!e.viaReached && glm::distance(glm::vec2(feet.x, feet.z), e.via) < 0.3f) e.viaReached = true;
+                return WalkTo(feet, e.viaReached ? e.carryTo : e.via);
             }
             case Errand::Phase::Drop: {
                 sim::PlayerInput in;

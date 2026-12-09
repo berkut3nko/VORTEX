@@ -706,6 +706,7 @@ namespace vortex::net {
         s.BuildYard();
         if (s.failed) return false;
         s.StartVillage();   // the village zone and its gate doors (a land world server with sim zones)
+        s.StartDoors();     // the building doors of the land structures (a land world server with sim zones)
         s.probes = ProbeChunks(s.region, *generator);
         // Stage 8: the spawn's colliders, built once now and kept (ColliderFocus): a join never cooks them.
         {
@@ -746,10 +747,12 @@ namespace vortex::net {
         s.Receive();
         lap(0);
         if (s.Zoned() && !s.failed) s.StepZones();   // [world-2b] the grouping, the moves, the ends
+        if (!s.failed) s.StepDoors();                 // the building doors near each zone's players
         // [world-2b] Every sim zone in turn, on one clock (a session without zone_window has one).
         std::vector<Zone*> order;
         for (const std::unique_ptr<Zone>& z : s.zoneSet.zones) order.push_back(z.get());
         if (s.MovingWindow() && s.Tick() % 600 == 0) Log::Info("{}", s.WorldLine());
+        if (s.buildingDoors && s.Tick() > 0 && s.Tick() % 600 == 0) Log::Info("{}", s.DoorLine());
         lap(1);
         for (Zone* z : order) {
             Impl::ZoneScope scope(s, *z);
@@ -785,7 +788,7 @@ namespace vortex::net {
             s.StepTethers();        // [mech-5] the rope tool's tethers reel and pull
             s.StepRopeCuts(tick);   // [mech-2] lost anchors and loads, before the mechanisms' step
             s.StepWinches(tick);    // [mech-3] the crews of the winches
-            if (!z->mechanisms.empty()) {
+            if (s.HasMechanisms(*z)) {
                 const sim::MechanismStepResult moved = sim::StepMechanisms(*z->simulation, tick, true);
                 s.stats.mechanismCrushed += moved.crushed;
                 s.EmitMechanismChanges(moved.changes);

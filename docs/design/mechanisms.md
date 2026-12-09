@@ -1029,7 +1029,62 @@ gate change every 2 s: 8-16 B/s per client, about 0.1 % of the 12 kB/s entity bu
   room above, drawbridge hinge line over the ditch, a lever niche inside), and keeps get sally doors and hanging
   loads. Plan records with stable plan indices give the NetIds. setting.md's "doors stay open" in the Quiet means town
   doorways stay open holes: mechanisms are concentrated in forts and keeps, which keeps the counts in the budget.
+  Since 2026-12-09 the open world's buildings have doors (below, "Building doors").
 
+### Building doors ([mech-4], 2026-12-09)
+
+The owner asked for doors on the open world's buildings on 2026-12-09: "village and most of building still doesnt have
+doors only sees gate in village entrance". Before, only the village ring's gates had leaves (`sim::VillageGateTemplate`)
+and every building had an open doorway. setting.md's "doors stay open" (the bullet above) no longer applies to the open
+world: a doorway that a land structure cuts gets a door. Settled at the start, each with the recommended answer.
+
+- **Where.** Every doorway that a land structure cuts with `Builder::Door` (land.md "Wayside structures"; it records the
+  doorway as a `voxel::FortOpening` in `LandStructureSite::plan.openings`): houses, the longhouse (2), barns, the chapel,
+  farmsteads, burned rows (one per plot), tower stumps, ruined halls and shepherd huts. Not the village ring's gate gaps
+  (they keep the gate leaves) and not the goblin dungeon. `sim::PlanBuildingDoors` (src/sim/Doors.cppm) makes them from
+  the structure plan, so a server and every machine plan the same doors without a message.
+- **The leaf.** One `Door` mechanism, usable with E, that fills the doorway's air: its width and its height are the
+  voxels of the plan's own edge rule (`FortEdgeOf`), one voxel thick in the middle of the wall. Wood stiles and three
+  rails, planks between. It swings both ways about one jamb (`-1024..1024`, 36 ticks for a quarter turn), away from the
+  user, as every both-ways door. The push axis is the leaf's normal.
+- **Hash.** An integer hash of the doorway's voxels and the site index picks the hinge jamb (bit 0). A ruin (a burned
+  farmstead or row, a tower stump, a ruined hall) keeps a door in 3 of 4 doorways (bits 8 and 9): the others burned or
+  fell. The key of a door is `site index * 8 + doorway index`.
+- **Session.** On a land world server with sim zones (`StartDoors`, `Doors: N building doors planned (...)`), every
+  sim zone has a `sim::DoorSet` (`Zone::doors`, ServerDoors.cpp). Every `kDoorStepTicks` (10) ticks each set steps with
+  the feet of its zone's players: a door within 48 m of one of them, whose leaf box (and its swing) has every chunk
+  loaded, is built (`CreateTemplateMechanisms`), replicated (`sim::Replicate`) and spawned to the zone's members
+  (`EmitMechanismSpawn`), as the gate doors are. A door farther than 64 m from every member, or whose chunks left the
+  window, is despawned (`DespawnReason::Destroyed`). The castle event zone has no door set (its reset clears its
+  bodies). No wire byte changes: a door is an ordinary mechanism spawn, use, move and despawn (protocol 29 stays).
+- **Budget.** At most 32 doors live in one simulation, at most 4 made in one step, the nearest first (then by key).
+  When the budget is full and a nearer door waits, the farthest live door goes if it is past 48 m and at rest. A door
+  far from every player is no entity: it costs no tick, no physics body and no snapshot byte. A step reads the plan
+  (about 1 us per door, est.) and costs nothing in a zone without players and without doors. The line
+  `Doors: P planned, built B, taken away D, broken L (R restored), live N in Z zones, at most M in one zone, step at
+  most S ms` is logged every 600 ticks and at a `vortex_server` run's end.
+- **Damage.** A building door takes the damage rule ("Destruction interplay"): hit by hit it dents, then its hinge
+  goes (Freed) or it breaks. A door that is gone or Freed is lost: the server keeps its key (`brokenDoors`, shared by
+  every zone), so no zone builds it again. A door that the set takes away while it is dented comes back whole when a
+  player comes near again (est. rare: it needs every player 64 m away).
+- **Idle regeneration** ([world-5]). Doors are mechanisms, so a cell's reset never despawns them; in practice a reset
+  cell has no door, because a cell resets only when every client window is more than 32 m away. A reset cell gets its
+  houses back, so it gets their lost doors back too: `RestoreDoors` forgets the broken keys of the doorways in the
+  cell (the `restored` count of the line).
+- **Overlapping zones.** Two sim zones whose windows both hold a building each build its door for their own members.
+  Their doors are two bodies in two physics worlds and may stand differently (one open, one shut); a player sees the
+  door of its own zone. Two such players stand at least 80 m apart (the merge distance), so the door is in the view of
+  at most one of them (est.).
+- **Offline.** `ShredborneGame::StepBuildingDoors` steps one `sim::DoorSet` with the player's feet (the camera while
+  flying), with the same plan and budget; the set keeps its own record of lost doors. The exit line is
+  `Doors: offline: P planned, built B, taken away D, broken L, live N, at most M live, step at most S us`.
+- **Tests.** `BuildingDoors.ThePlanFillsEachDoorwayAndIsTheSameEveryTime`,
+  `BuildingDoors.TwoSimulationsBuildTheSameDoorsAndEOpensOne`, `BuildingDoors.TheBudgetBuildsTheNearestFirstAndTakesTheFarAway`
+  (VortexSimTests), `BuildingDoors.TheLandPlanGivesTheSameDoorsEveryTime` (VortexSimTests, a baked map),
+  `BuildingDoors.TheServerBuildsTheDoorsNearItsPlayerAndEOpensOne` (VortexNetTests). G26 reads the `Doors:` line (built
+  B >= 1). `vortex_server --session=engine/tools/server/sessions/world.session --land assets/world --clients 1
+  --bot-use 30 --bot-through --stand --spawn-at X,Z` near a village house walks a bot through its door
+  (`Mechanisms: bot N: X doors walked through, Y not passed`).
 ## Ropes with physics
 
 ### Which ropes are physics, which are pictures

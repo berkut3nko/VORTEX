@@ -1840,6 +1840,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
     // [world-2a] A moving window: its line, and the precasts' edits are there again (they left with the window and came back).
     bool worldOk = true;
     if (!server.WorldLine().empty()) Log::Info("{}", server.WorldLine());
+    if (const std::string doors = server.DoorLine(); !doors.empty()) Log::Info("{}", doors);
     // [castle-8] The event's line, and --castle-drill went through every step.
     if (!server.CastleWorldLine().empty()) Log::Info("{}", server.CastleWorldLine());
     if (castlePlan && castleStep < 4) {
