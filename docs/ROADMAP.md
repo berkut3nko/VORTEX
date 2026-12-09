@@ -20,6 +20,19 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **Session sync fixes (2026-12-09, the owner's 4-player playtest on game a1638d1):** built, reviewed by an
+  assistant, not by the owner. (1) Goblins: a player near them saw none, and was not hunted, when it played in another
+  sim zone than the one that steps them (the starter cave lies 143 m from the village's middle, on the village zone's
+  edge); now every player near the goblins sees them and every player the stepping zone's window holds is a target, and
+  a death from a goblin of another zone stops the victim in its own zone's physics (the review found it).
+  `WorldZones.EveryPlayerNearTheGoblinsSeesThemWhateverItsZone`; characters.md "Goblins in sim zones". (2) Wildlife
+  ([amb-5]): herd cells and closed-form plans from the region's seed and the session's time, butterflies from cells,
+  the other players scare animals too; every client shows the same animals in the same places, flights and deaths stay
+  each client's own. `Wildlife.TwoClientsShowTheSameAnimalsWhereverTheyStandAndWheneverTheyJoined`; ambient.md
+  "Wildlife". (3) Mage colours: the own figure started red (team 2) and kept it in a sandbox, where the others drew it
+  gold; now one rule for the own figure and the others' (`SessionGame::FigureTeam`), checked by G16 across its two
+  clients. No wire, protocol or player rule change. Open: a party has no colour (only its members know it); the
+  windowed look of the herds and the goblins in the cave is the owner's (owner checks 52 and 58).
 - **[amb-1]..[amb-4] the ambient world (2026-12-08):** built, not reviewed by the owner; owner checks 55-58. A
   20-minute day (sun from the east, the moon at night with the exposure up to 2.4x), stars and one cloud layer in the
   composite pass's sky pixels, seeded weather in 6-minute slots (clear, cloudy, rain, fog; snow above 90 m and by
@@ -29,7 +42,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   `--time-of-day`, `--weather`, `--wildlife`, `--sky low|high` (the cheap sky, one cloud octave, is the default; fog
   medium or high picks the detailed one). Cost (m, the Windows PC, a sky view): composite +0.00 to +0.03 ms cheap,
   +0.03 to +0.04 detailed; rain spawn 0.001 ms, wildlife 0.013 ms a frame; UHD 620 cheap sky up to 0.15 ms on a cloudy
-  night (e; owner check 56 measures it). Still animals follow the ground under them (sampled every 0.5 s). Open: animals are local per client; the editor's sun is overwritten each frame by the clock; the
+  night (e; owner check 56 measures it). Still animals follow the ground under them (sampled every 0.5 s). Since [amb-5] every client shows the same animals (above). Open: the editor's sun is overwritten each frame by the clock; the
   day length is an engine constant; no verify gate runs the ambient scripts. [design/ambient.md](design/ambient.md).
 - **Molten Pour's pour (2026-12-08, the owner's week plan item "a more realistic molten metal spread"):** built, not
   reviewed by the owner; owner check 53. On open ground and slopes the server runs the pour grid (`sim::RunPourGrid`,
@@ -280,7 +293,7 @@ never been measured.
 
 ## State
 
-Tests: **1575** in ctest: 1567 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1581** in ctest: 1573 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

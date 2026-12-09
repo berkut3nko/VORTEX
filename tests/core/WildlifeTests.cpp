@@ -1,4 +1,4 @@
-// fx:wildlife (ambient.md "Wildlife", [amb-4]): the brain of rabbits and deer, the spawner and the butterflies.
+// fx:wildlife (ambient.md "Wildlife", [amb-4], [amb-5]): the brain of rabbits and deer, the herds and the butterflies.
 
 #include <gtest/gtest.h>
 
@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 import vortex.fx;
@@ -100,52 +101,209 @@ TEST(Wildlife, WandersAndGrazesWithoutAThreatTheSameInEveryRun) {
     EXPECT_LT(glm::length(glm::vec2(a.position.x, a.position.z)), 60.0f) << "at walking pace";
 }
 
-TEST(Wildlife, SpawnerKeepsItsCapsOnForestGroundAndRemovesTheFarAndTheDead) {
+namespace {
+    /// Forest everywhere west of x = 300, open land east of it, a lake for z > 400.
+    fx::GroundSample Woods(float x, float z) { return {z <= 400.0f, 1.0f, x < 300.0f}; }
+
+    /// One client's wildlife: its viewer's feet, the other players' feet, from `start` s of session time to `end`.
+    struct WildClient {
+        fx::WildlifeSpawner spawner;
+        glm::vec3 viewer{0.0f};
+        std::vector<glm::vec3> others;
+        explicit WildClient(uint32_t seed, glm::vec3 at) : spawner(Config(seed)), viewer(at) {}
+        static fx::WildlifeConfig Config(uint32_t seed) {
+            fx::WildlifeConfig c;
+            c.seed = seed;
+            return c;
+        }
+        void Run(double from, double to) {
+            fx::WildlifeSenses senses;
+            senses.hasPlayer = true;
+            senses.player = viewer;
+            senses.others = others;
+            for (double t = from; t < to; t += 1.0 / 60.0) spawner.Update(t, 1.0f / 60.0f, senses, Woods, Woods);
+        }
+    };
+}
+
+// [amb-5] The owner's playtest of 2026-12-08: players saw different animals. Two clients of one session, standing 50 m
+// apart and joined 40 s apart, show the same animals: the same ids, kinds and places at the same session time.
+TEST(Wildlife, TwoClientsShowTheSameAnimalsWhereverTheyStandAndWheneverTheyJoined) {
+    int common = 0, compared = 0;
+    for (const uint32_t seed : {1337u, 2u, 3u}) {
+        WildClient a(seed, {0.0f, 1.0f, 0.0f});
+        WildClient b(seed, {50.0f, 1.0f, 10.0f});
+        a.others = {b.viewer};
+        b.others = {a.viewer};
+        a.Run(1000.0, 1100.0);
+        b.Run(1040.0, 1100.0);
+        for (const fx::Animal& x : a.spawner.Animals()) {
+            const fx::Animal* y = b.spawner.Find(x.id);
+            if (y == nullptr) continue;
+            ++common;
+            EXPECT_EQ(x.kind, y->kind);
+            EXPECT_TRUE(x.herd && y->herd);
+            // A flight is each client's own; an animal on its plan on both is in one place.
+            if (x.offPlan || y->offPlan || x.state == fx::AnimalState::Flee || y->state == fx::AnimalState::Flee) continue;
+            ++compared;
+            EXPECT_LT(glm::length(x.position - y->position), 0.01f) << "animal " << x.id << " of seed " << seed;
+        }
+    }
+    EXPECT_GE(common, 4) << "the clients' herd cells overlap";
+    EXPECT_GE(compared, 3);
+    WildClient a(1337, {0.0f, 1.0f, 0.0f});
+    a.Run(1000.0, 1000.5);
+    // Another session's seed brings other herds.
+    WildClient c(7, {0.0f, 1.0f, 0.0f});
+    c.Run(1000.0, 1000.5);
+    for (const fx::Animal& x : c.spawner.Animals()) EXPECT_EQ(a.spawner.Find(x.id), nullptr);
+}
+
+TEST(Wildlife, AHerdComesFromTheSeedAndTheCellOnForestGroundOnly) {
     fx::WildlifeConfig config;
-    config.seed = 5;
-    fx::WildlifeSpawner spawner(config);
-    const fx::GroundQuery forest = [](float x, float z) { return fx::GroundSample{true, 0.0f, x > 0.0f && std::abs(z) < 200.0f}; };
+    config.seed = 99;
+    std::vector<fx::HerdAnimal> first, again;
+    int groups = 0, deer = 0, rabbits = 0;
+    for (int cz = -6; cz < 6; ++cz)
+        for (int cx = -6; cx < 6; ++cx) {
+            fx::HerdOfCell(config, {cx, cz}, Woods, first);
+            fx::HerdOfCell(config, {cx, cz}, Woods, again);
+            ASSERT_EQ(first.size(), again.size());
+            for (size_t i = 0; i < first.size(); ++i) {
+                EXPECT_EQ(first[i].id, again[i].id);
+                EXPECT_EQ(first[i].home, again[i].home);
+                EXPECT_NE(first[i].id & 0x80000000u, 0u);
+                EXPECT_GE(first[i].home.x, static_cast<float>(cx) * config.cell);
+                EXPECT_LT(first[i].home.x, static_cast<float>(cx + 1) * config.cell);
+            }
+            if (first.empty()) continue;
+            ++groups;
+            const bool isDeer = first[0].kind == fx::AnimalKind::Deer;
+            (isDeer ? deer : rabbits) += 1;
+            EXPECT_LE(first.size(), isDeer ? 3u : 2u);
+        }
+    EXPECT_GT(groups, 30);
+    EXPECT_GT(deer, 5);
+    EXPECT_GT(rabbits, 10);
+    // No group on open land (x >= 300 m: cells 7 and on).
+    for (int cx = 7; cx < 12; ++cx) {
+        fx::HerdOfCell(config, {cx, 0}, Woods, first);
+        EXPECT_TRUE(first.empty());
+    }
+}
+
+TEST(Wildlife, AHerdAnimalsPlanStaysNearItsHomeAtItsWalkingPace) {
+    fx::WildlifeConfig config;
+    config.seed = 4;
+    std::vector<fx::HerdAnimal> herd;
+    int animals = 0;
+    for (int cx = 0; cx < 6; ++cx) {
+        fx::HerdOfCell(config, {cx, 1}, Woods, herd);
+        for (const fx::HerdAnimal& h : herd) {
+            ++animals;
+            const fx::AnimalSpec spec = fx::SpecOf(h.kind);
+            const float reach = h.kind == fx::AnimalKind::Deer ? 9.0f : 5.0f;
+            fx::HerdPose last = fx::HerdPoseAt(h, 5000.0, Woods);
+            float walked = 0.0f;
+            for (double t = 5000.05; t < 5300.0; t += 0.05) {
+                const fx::HerdPose p = fx::HerdPoseAt(h, t, Woods);
+                EXPECT_LE(glm::length(p.at - h.home), reach + 1.0e-3f);
+                const float step = glm::length(p.at - last.at);
+                EXPECT_LE(step, spec.walkSpeed * 0.05f + 1.0e-3f) << "no jump at " << t;
+                walked += step;
+                EXPECT_TRUE(p.speed == 0.0f || p.speed == spec.walkSpeed);
+                last = p;
+            }
+            EXPECT_GT(walked, 10.0f) << "it wanders";
+        }
+    }
+    EXPECT_GE(animals, 3);
+}
+
+TEST(Wildlife, AFrightenedHerdAnimalFleesAndComesBackToItsPlan) {
+    fx::WildlifeConfig config;
+    config.seed = 4;
+    std::vector<fx::HerdAnimal> herd;
+    for (int cx = 0; cx < 8 && herd.empty(); ++cx) fx::HerdOfCell(config, {cx, 2}, Woods, herd);
+    ASSERT_FALSE(herd.empty());
+    fx::Animal a;
+    a.id = herd[0].id;
+    a.kind = herd[0].kind;
+    a.herd = true;
+    a.plan = herd[0];
+    double t = 200.0;
+    const fx::HerdPose start = fx::HerdPoseAt(a.plan, t, Woods);
+    a.position = glm::vec3(start.at.x, 1.0f, start.at.y);
+    fx::WildlifeSenses calm, scared;
+    const glm::vec3 other(start.at.x + 3.0f, 1.0f, start.at.y);   // another player beside it
+    scared.others = std::span(&other, 1);
+    const fx::StepEvents ev = fx::StepHerdAnimal(a, start, 1.0f / 60.0f, scared, Woods);
+    EXPECT_TRUE(ev.fled);
+    EXPECT_EQ(a.state, fx::AnimalState::Flee);
+    for (int i = 0; i < 60; ++i) fx::StepHerdAnimal(a, fx::HerdPoseAt(a.plan, t += 1.0 / 60.0, Woods), 1.0f / 60.0f, scared, Woods);
+    EXPECT_GT(glm::length(glm::vec2(a.position.x, a.position.z) - fx::HerdPoseAt(a.plan, t, Woods).at), 3.0f) << "it ran off its plan";
+    EXPECT_TRUE(a.offPlan);
+    // The player goes: within 40 s the animal is back where its plan has it.
+    for (int i = 0; i < 40 * 60; ++i) fx::StepHerdAnimal(a, fx::HerdPoseAt(a.plan, t += 1.0 / 60.0, Woods), 1.0f / 60.0f, calm, Woods);
+    EXPECT_FALSE(a.offPlan);
+    const fx::HerdPose now = fx::HerdPoseAt(a.plan, t, Woods);
+    EXPECT_LT(glm::length(glm::vec2(a.position.x, a.position.z) - now.at), 1.0e-4f);
+}
+
+TEST(Wildlife, AKilledHerdAnimalStaysGoneAndTheFarGo) {
+    WildClient a(21, {0.0f, 1.0f, 0.0f});
+    fx::WildlifeConfig config = WildClient::Config(21);
+    a.Run(0.0, 1.0);
+    ASSERT_FALSE(a.spawner.Animals().empty());
+    const fx::Animal target = a.spawner.Animals()[0];
+    const fx::WildBlast blasts[] = {{target.position, 2.0f}};
     fx::WildlifeSenses senses;
     senses.hasPlayer = true;
-    std::vector<uint32_t> alive;
-    for (int i = 0; i < 60 * 60; ++i) {
-        spawner.Update(1.0f / 60.0f, senses, forest);
-        for (const fx::WildlifeEvent& e : spawner.Events()) {
-            if (e.kind == fx::WildlifeEvent::Kind::Spawned) {
-                EXPECT_GT(e.position.x, 0.0f) << "only on forest ground";
-                const float r = glm::length(glm::vec2(e.position.x, e.position.z));
-                EXPECT_GT(r, config.ringMin - 5.0f);
-                EXPECT_LT(r, config.ringMax + 5.0f);
-            }
-        }
-        EXPECT_LE(spawner.Count(fx::AnimalKind::Rabbit), config.maxRabbits);
-        EXPECT_LE(spawner.Count(fx::AnimalKind::Deer), config.maxDeer);
-    }
-    // Full, or one group short (an animal that wandered past the despawn distance is replaced on a later try).
-    EXPECT_GE(spawner.Count(fx::AnimalKind::Rabbit), config.maxRabbits - 2);
-    EXPECT_GE(spawner.Count(fx::AnimalKind::Deer), config.maxDeer - 2);
-    ASSERT_FALSE(spawner.Animals().empty());
-
-    // A blast on an animal kills it; it is removed in the same update, after its Killed event.
-    const fx::Animal target = spawner.Animals()[0];
-    const fx::WildBlast blasts[] = {{target.position, 2.0f}};
+    senses.player = a.viewer;
     senses.blasts = blasts;
-    spawner.Update(1.0f / 60.0f, senses, forest, false);
+    a.spawner.Update(1.0, 1.0f / 60.0f, senses, Woods, Woods);
     bool killed = false, removed = false;
-    for (const fx::WildlifeEvent& e : spawner.Events()) {
+    for (const fx::WildlifeEvent& e : a.spawner.Events()) {
         killed |= e.kind == fx::WildlifeEvent::Kind::Killed && e.id == target.id;
         removed |= e.kind == fx::WildlifeEvent::Kind::Removed && e.id == target.id && killed;
     }
     EXPECT_TRUE(killed);
     EXPECT_TRUE(removed);
-    EXPECT_EQ(spawner.Find(target.id), nullptr);
-    EXPECT_GE(spawner.Killed(), 1u);
+    a.Run(1.1, 60.0);
+    EXPECT_EQ(a.spawner.Find(target.id), nullptr) << "it stays gone";
+    a.Run(60.0, 1.2 + static_cast<double>(config.gone) + 1.0);
+    EXPECT_NE(a.spawner.Find(target.id), nullptr) << "and comes back";
+    // The viewer walks away: every animal goes with its cell.
+    a.viewer = glm::vec3(-2000.0f, 1.0f, 0.0f);
+    a.Run(400.0, 400.1);
+    for (const fx::Animal& x : a.spawner.Animals()) EXPECT_LT(glm::length(glm::vec2(x.position.x, x.position.z) - glm::vec2(-2000.0f, 0.0f)), 200.0f);
+}
 
-    // The player walks away: everything past the despawn distance goes.
-    senses.blasts = {};
-    senses.player = glm::vec3(-500.0f, 0.0f, 0.0f);
-    spawner.Update(1.0f / 60.0f, senses, forest, false);
-    EXPECT_TRUE(spawner.Animals().empty());
+TEST(Wildlife, ButterfliesComeFromTheSeedTheCellAndTheMinute) {
+    std::vector<fx::ButterflySpot> x, y;
+    int seen = 0;
+    for (int c = -10; c < 10; ++c) {
+        fx::ButterfliesOfCell(5, {c, 3}, 700.0, x);
+        fx::ButterfliesOfCell(5, {c, 3}, 700.0, y);
+        ASSERT_EQ(x.size(), y.size());
+        for (size_t i = 0; i < x.size(); ++i) {
+            EXPECT_EQ(x[i].id, y[i].id);
+            EXPECT_EQ(x[i].at, y[i].at);
+            EXPECT_GE(x[i].at.x, static_cast<float>(c) * fx::kButterflyCell);
+            EXPECT_LT(x[i].at.x, static_cast<float>(c + 1) * fx::kButterflyCell);
+        }
+        seen += static_cast<int>(x.size());
+    }
+    EXPECT_GT(seen, 5);
+    // Ten minutes on, other butterflies.
+    int same = 0;
+    for (int c = -10; c < 10; ++c) {
+        fx::ButterfliesOfCell(5, {c, 3}, 700.0, x);
+        fx::ButterfliesOfCell(5, {c, 3}, 1300.0, y);
+        for (const fx::ButterflySpot& s : x)
+            for (const fx::ButterflySpot& t : y) same += s.id == t.id ? 1 : 0;
+    }
+    EXPECT_EQ(same, 0);
 }
 
 TEST(Wildlife, ButterfliesStayNearTheirAnchor) {

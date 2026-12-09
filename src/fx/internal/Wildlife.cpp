@@ -7,6 +7,7 @@ module;
 #include <cstdint>
 #include <functional>
 #include <span>
+#include <utility>
 #include <vector>
 
 module vortex.fx;
@@ -26,6 +27,13 @@ namespace vortex::fx {
             h ^= h >> 15;
             return h;
         }
+
+        uint32_t Hash3(uint32_t a, uint32_t b, uint32_t c) { return Hash2(Hash2(a, b), c); }
+
+        /// A uniform number in [0, 1) from a hash.
+        float Unit(uint32_t h) { return static_cast<float>(h >> 8) * (1.0f / 16777216.0f); }
+
+        constexpr uint32_t kHerdBit = 0x80000000u;   // a herd animal's id has it, a free animal's not
 
         float WrapAngle(float a) {
             while (a > kPi) a -= 2.0f * kPi;
@@ -84,6 +92,82 @@ namespace vortex::fx {
         return static_cast<float>(h >> 8) * (1.0f / 16777216.0f);
     }
 
+    namespace {
+        /// Blasts and players: a blast inside its radius (and a margin) kills (false), within the scare distance the
+        /// animal runs from the nearest; the viewer or another player within its notice distance starts a flight.
+        bool Sense(Animal& a, const WildlifeSenses& senses, const AnimalSpec& spec, StepEvents& ev, float& nearestBlast) {
+            const glm::vec2 here(a.position.x, a.position.z);
+            nearestBlast = 1.0e30f;
+            glm::vec2 blastAt(0.0f);
+            for (const WildBlast& b : senses.blasts) {
+                if (!(b.radius >= 0.0f) || !std::isfinite(b.center.x) || !std::isfinite(b.center.y) || !std::isfinite(b.center.z)) continue;
+                const float d = glm::length(b.center - (a.position + glm::vec3(0.0f, 0.3f, 0.0f)));
+                if (d < b.radius + kBlastKillMargin) {
+                    a.state = AnimalState::Dead;
+                    a.speed = 0.0f;
+                    a.deadAge = 0.0f;
+                    ev.killed = true;
+                    return false;
+                }
+                if (d < nearestBlast) {
+                    nearestBlast = d;
+                    blastAt = glm::vec2(b.center.x, b.center.z);
+                }
+            }
+            const auto flee = [&](glm::vec2 from) {
+                if (a.state != AnimalState::Flee) ev.fled = true;
+                a.state = AnimalState::Flee;
+                a.threat = from;
+                a.timer = spec.maxFlee;
+            };
+            if (nearestBlast < kBlastScareDistance) flee(blastAt);
+            const auto notice = [&](const glm::vec3& feet) {
+                const glm::vec2 p(feet.x, feet.z);
+                if (a.state != AnimalState::Flee && glm::length(p - here) < spec.notice && std::abs(feet.y - a.position.y) < 12.0f) flee(p);
+            };
+            if (senses.hasPlayer) notice(senses.player);
+            for (const glm::vec3& other : senses.others) notice(other);
+            return true;
+        }
+
+        /// Turns toward `want` and moves at the smoothed `wantSpeed`, never onto ground it cannot take.
+        void Move(Animal& a, glm::vec2 want, float wantSpeed, const AnimalSpec& spec, float dt, const GroundQuery& ground) {
+            const glm::vec2 here(a.position.x, a.position.z);
+            if (wantSpeed > 0.0f) {
+                want = Steer(a, want, spec, ground);
+                const float turn = WrapAngle(YawOf(want) - a.yaw);
+                const float maxTurn = spec.turnRate * dt;
+                a.yaw = WrapAngle(a.yaw + std::clamp(turn, -maxTurn, maxTurn));
+            }
+            a.speed += (wantSpeed - a.speed) * std::min(1.0f, dt * 5.0f);
+            if (a.speed > 0.01f) {
+                const glm::vec2 dir = Facing(a.yaw);
+                // Never onto ground it cannot take: it stops (and turns on the next steps) instead.
+                if (CanStep(a, dir, spec, ground)) {
+                    const glm::vec2 next = here + dir * (a.speed * dt);
+                    const GroundSample g = ground(next.x, next.y);
+                    if (g.walkable) {
+                        a.position = glm::vec3(next.x, g.y, next.y);
+                        a.groundAge = 0.0f;
+                    }
+                } else {
+                    a.speed = 0.0f;
+                }
+            }
+        }
+
+        /// The ground under a still animal can change (a blast, a spell, a Rise): it samples it twice a second, and at
+        /// once after a blast within the scare distance, and stands on what it finds.
+        void Settle(Animal& a, float dt, float nearestBlast, const GroundQuery& ground) {
+            a.groundAge += dt;
+            if (a.groundAge >= kGroundRecheck || nearestBlast < kBlastScareDistance) {
+                a.groundAge = 0.0f;
+                const GroundSample g = ground(a.position.x, a.position.z);
+                if (g.walkable) a.position.y = g.y;
+            }
+        }
+    }
+
     StepEvents StepAnimal(Animal& a, float dt, const WildlifeSenses& senses, const GroundQuery& ground) {
         StepEvents ev;
         dt = std::clamp(dt, 0.0f, 0.25f);
@@ -93,36 +177,8 @@ namespace vortex::fx {
         }
         const AnimalSpec spec = SpecOf(a.kind);
         const glm::vec2 here(a.position.x, a.position.z);
-
-        // Blasts: inside the radius (and a margin) it dies, within the scare distance it runs from the nearest.
         float nearestBlast = 1.0e30f;
-        glm::vec2 blastAt(0.0f);
-        for (const WildBlast& b : senses.blasts) {
-            if (!(b.radius >= 0.0f) || !std::isfinite(b.center.x) || !std::isfinite(b.center.y) || !std::isfinite(b.center.z)) continue;
-            const float d = glm::length(b.center - (a.position + glm::vec3(0.0f, 0.3f, 0.0f)));
-            if (d < b.radius + kBlastKillMargin) {
-                a.state = AnimalState::Dead;
-                a.speed = 0.0f;
-                a.deadAge = 0.0f;
-                ev.killed = true;
-                return ev;
-            }
-            if (d < nearestBlast) {
-                nearestBlast = d;
-                blastAt = glm::vec2(b.center.x, b.center.z);
-            }
-        }
-        const auto flee = [&](glm::vec2 from) {
-            if (a.state != AnimalState::Flee) ev.fled = true;
-            a.state = AnimalState::Flee;
-            a.threat = from;
-            a.timer = spec.maxFlee;
-        };
-        if (nearestBlast < kBlastScareDistance) flee(blastAt);
-        if (senses.hasPlayer && a.state != AnimalState::Flee) {
-            const glm::vec2 p(senses.player.x, senses.player.z);
-            if (glm::length(p - here) < spec.notice && std::abs(senses.player.y - a.position.y) < 12.0f) flee(p);
-        }
+        if (!Sense(a, senses, spec, ev, nearestBlast)) return ev;
 
         float wantSpeed = 0.0f;
         glm::vec2 want = Facing(a.yaw);
@@ -173,36 +229,118 @@ namespace vortex::fx {
             case AnimalState::Dead: break;
         }
 
-        if (wantSpeed > 0.0f) {
-            want = Steer(a, want, spec, ground);
-            const float turn = WrapAngle(YawOf(want) - a.yaw);
-            const float maxTurn = spec.turnRate * dt;
-            a.yaw = WrapAngle(a.yaw + std::clamp(turn, -maxTurn, maxTurn));
-        }
-        a.speed += (wantSpeed - a.speed) * std::min(1.0f, dt * 5.0f);
-        if (a.speed > 0.01f) {
-            const glm::vec2 dir = Facing(a.yaw);
-            // Never onto ground it cannot take: it stops (and turns on the next steps) instead.
-            if (CanStep(a, dir, spec, ground)) {
-                const glm::vec2 next = here + dir * (a.speed * dt);
-                const GroundSample g = ground(next.x, next.y);
-                if (g.walkable) {
-                    a.position = glm::vec3(next.x, g.y, next.y);
-                    a.groundAge = 0.0f;
-                }
-            } else {
-                a.speed = 0.0f;
-            }
-        }
-        // The ground under a still animal can change (a blast, a spell, a Rise): it samples it twice a second, and at
-        // once after a blast within the scare distance, and stands on what it finds.
-        a.groundAge += dt;
-        if (a.groundAge >= kGroundRecheck || nearestBlast < kBlastScareDistance) {
-            a.groundAge = 0.0f;
-            const GroundSample g = ground(a.position.x, a.position.z);
-            if (g.walkable) a.position.y = g.y;
-        }
+        Move(a, want, wantSpeed, spec, dt, ground);
+        Settle(a, dt, nearestBlast, ground);
         return ev;
+    }
+
+    StepEvents StepHerdAnimal(Animal& a, const HerdPose& plan, float dt, const WildlifeSenses& senses, const GroundQuery& ground) {
+        if (a.state == AnimalState::Dead) return StepAnimal(a, dt, senses, ground);
+        if (a.state != AnimalState::Flee) {
+            StepEvents ev;
+            dt = std::clamp(dt, 0.0f, 0.25f);
+            const AnimalSpec spec = SpecOf(a.kind);
+            float nearestBlast = 1.0e30f;
+            if (!Sense(a, senses, spec, ev, nearestBlast)) return ev;
+            if (a.state != AnimalState::Flee) {
+                const glm::vec2 here(a.position.x, a.position.z);
+                if (a.offPlan) {
+                    // Back to where its plan is now, at a trot; within 0.5 m it is on it again (or after 20 s stuck).
+                    const glm::vec2 to = plan.at - here;
+                    const float d = glm::length(to);
+                    a.timer -= dt;
+                    if (d >= 0.5f && a.timer > -20.0f) {
+                        a.state = AnimalState::Walk;
+                        a.target = plan.at;
+                        Move(a, to / d, 2.0f * spec.walkSpeed, spec, dt, ground);
+                        Settle(a, dt, nearestBlast, ground);
+                        return ev;
+                    }
+                    a.offPlan = false;
+                }
+                // On its plan: where the plan says, on the ground there, turning and pacing as a living one does.
+                a.state = plan.speed > 0.0f ? AnimalState::Walk : AnimalState::Graze;
+                a.target = plan.at;
+                a.speed += (plan.speed - a.speed) * std::min(1.0f, dt * 5.0f);
+                const float turn = WrapAngle(plan.yaw - a.yaw);
+                const float maxTurn = spec.turnRate * dt;
+                a.yaw = WrapAngle(a.yaw + std::clamp(turn, -maxTurn, maxTurn));
+                const GroundSample g = ground(plan.at.x, plan.at.y);
+                a.position.x = plan.at.x;
+                a.position.z = plan.at.y;
+                if (g.walkable) a.position.y = g.y;
+                a.groundAge = 0.0f;
+                return ev;
+            }
+            // A flight starts in this step: it runs as a free animal does, and comes back to its plan afterwards.
+            a.offPlan = true;
+            const StepEvents more = StepAnimal(a, dt, senses, ground);
+            ev.killed = ev.killed || more.killed;
+            return ev;
+        }
+        const StepEvents ev = StepAnimal(a, dt, senses, ground);
+        a.offPlan = true;
+        return ev;
+    }
+
+    void HerdOfCell(const WildlifeConfig& config, glm::ivec2 cell, const GroundQuery& site, std::vector<HerdAnimal>& out) {
+        out.clear();
+        const uint32_t h = Hash3(config.seed ^ 0x4e7d0b1fu, static_cast<uint32_t>(cell.x), static_cast<uint32_t>(cell.y));
+        if (Unit(h) >= config.groupChance) return;
+        const glm::vec2 home = (glm::vec2(cell) + glm::vec2(0.15f + 0.7f * Unit(Hash2(h, 1u)), 0.15f + 0.7f * Unit(Hash2(h, 2u)))) * config.cell;
+        const GroundSample g = site(home.x, home.y);
+        if (!g.walkable || !g.forest) return;
+        const bool deer = Unit(Hash2(h, 3u)) < config.deerChance;
+        const int count = deer ? 1 + std::min(2, static_cast<int>(Unit(Hash2(h, 4u)) * 3.0f)) : 1 + std::min(1, static_cast<int>(Unit(Hash2(h, 4u)) * 2.0f));
+        for (int i = 0; i < count; ++i)
+            out.push_back({Hash2(h, 16u + static_cast<uint32_t>(i)) | kHerdBit, deer ? AnimalKind::Deer : AnimalKind::Rabbit, home});
+    }
+
+    HerdPose HerdPoseAt(const HerdAnimal& animal, double time, const GroundQuery& site) {
+        const bool deer = animal.kind == AnimalKind::Deer;
+        const AnimalSpec spec = SpecOf(animal.kind);
+        const float reach = deer ? 9.0f : 5.0f;
+        const double period = deer ? 24.0 : 20.0;
+        // Spots within `reach` of the home: at most 2 x reach apart, walked in 15 s at most (a period's last 12 s).
+        const auto spot = [&](int64_t k) {
+            for (uint32_t t = 0; t < 3; ++t) {
+                const uint32_t h = Hash3(animal.id, static_cast<uint32_t>(static_cast<uint64_t>(k)), t);
+                const float angle = Unit(h) * 2.0f * kPi;
+                const float dist = reach * std::sqrt(Unit(Hash2(h, 1u)));
+                const glm::vec2 p = animal.home + glm::vec2(std::cos(angle), std::sin(angle)) * dist;
+                if (site(p.x, p.y).walkable) return p;
+            }
+            return animal.home;
+        };
+        const double shifted = time + static_cast<double>(Unit(Hash2(animal.id, 0x9a5eu))) * period;
+        const auto k = static_cast<int64_t>(std::floor(shifted / period));
+        const float into = static_cast<float>(shifted - static_cast<double>(k) * period);
+        const float graze = 3.0f + 5.0f * Unit(Hash3(animal.id, static_cast<uint32_t>(static_cast<uint64_t>(k)), 7u));
+        const glm::vec2 from = spot(k), to = spot(k + 1);
+        const glm::vec2 way = to - from;
+        const float length = glm::length(way);
+        HerdPose pose;
+        if (length < 0.05f) {
+            // No walk this period: it faces the way it came.
+            const glm::vec2 came = from - spot(k - 1);
+            pose.at = from;
+            pose.yaw = glm::length(came) > 1.0e-3f ? YawOf(came) : (Unit(Hash2(animal.id, 0x7a3u)) * 2.0f - 1.0f) * kPi;
+            return pose;
+        }
+        const float walk = length / spec.walkSpeed;
+        if (into < graze) {
+            const glm::vec2 came = from - spot(k - 1);
+            pose.at = from;
+            pose.yaw = glm::length(came) > 1.0e-3f ? YawOf(came) : YawOf(way);
+        } else if (into < graze + walk) {
+            pose.at = from + way * ((into - graze) / walk);
+            pose.yaw = YawOf(way);
+            pose.speed = spec.walkSpeed;
+        } else {
+            pose.at = to;
+            pose.yaw = YawOf(way);
+        }
+        return pose;
     }
 
     WildlifeSpawner::WildlifeSpawner(const WildlifeConfig& config) : m_Config(config) {}
@@ -211,7 +349,7 @@ namespace vortex::fx {
         const GroundSample g = ground(x, z);
         if (!g.walkable) return 0;
         Animal a;
-        a.id = m_NextId++;
+        a.id = m_NextId++ & ~kHerdBit;
         a.kind = kind;
         a.position = glm::vec3(x, g.y, z);
         a.step = m_Config.seed * 7919u;
@@ -249,42 +387,52 @@ namespace vortex::fx {
         return n;
     }
 
-    void WildlifeSpawner::Update(float dt, const WildlifeSenses& senses, const GroundQuery& ground, bool spawn) {
+    void WildlifeSpawner::Update(double time, float dt, const WildlifeSenses& senses, const GroundQuery& ground, const GroundQuery& site,
+                                 bool herds) {
         m_Events.swap(m_Pending);
         m_Pending.clear();
+        std::erase_if(m_Gone, [time](const std::pair<uint32_t, double>& g) { return g.second <= time; });
+        const glm::vec2 viewer(senses.player.x, senses.player.z);
+        const auto cellMiddle = [&](glm::vec2 home) { return (glm::floor(home / m_Config.cell) + 0.5f) * m_Config.cell; };
 
-        // Spawn: one try every interval, a group on forest ground in the ring around the player.
-        m_SpawnTimer -= dt;
-        if (spawn && senses.hasPlayer && m_SpawnTimer <= 0.0f) {
-            m_SpawnTimer = m_Config.spawnInterval;
-            const int rabbits = Count(AnimalKind::Rabbit), deer = Count(AnimalKind::Deer);
-            Animal roll;
-            roll.id = 0x5eed0000u ^ m_Config.seed;
-            roll.step = (m_Tries++) * 64u;
-            const bool wantDeer = deer < m_Config.maxDeer && (rabbits >= m_Config.maxRabbits || AnimalRandom(roll) < 0.35f);
-            const bool wantRabbit = !wantDeer && rabbits < m_Config.maxRabbits;
-            if (wantDeer || wantRabbit) {
-                const float angle = AnimalRandom(roll) * 2.0f * kPi;
-                const float r = m_Config.ringMin + (m_Config.ringMax - m_Config.ringMin) * AnimalRandom(roll);
-                const glm::vec2 at = glm::vec2(senses.player.x, senses.player.z) + glm::vec2(std::cos(angle), std::sin(angle)) * r;
-                const GroundSample g = ground(at.x, at.y);
-                if (g.walkable && g.forest) {
-                    const AnimalKind kind = wantDeer ? AnimalKind::Deer : AnimalKind::Rabbit;
-                    const int room = wantDeer ? m_Config.maxDeer - deer : m_Config.maxRabbits - rabbits;
-                    const int group = std::min(room, 1 + static_cast<int>(AnimalRandom(roll) * (wantDeer ? 3.0f : 2.0f)));
-                    const float spread = wantDeer ? 4.0f : 3.0f;
-                    for (int i = 0; i < group; ++i) {
-                        const glm::vec2 p = at + glm::vec2(AnimalRandom(roll) - 0.5f, AnimalRandom(roll) - 0.5f) * (2.0f * spread);
-                        Spawn(kind, p.x, p.y, ground);
+        // [amb-5] The herds of the cells round the viewer, four times a second: each animal not out yet comes out where
+        // its plan has it now (an animal over ground this client has not loaded waits for it).
+        if (time + 1.0 < m_NextScan) m_NextScan = time;   // the client clock stepped back
+        if (herds && senses.hasPlayer && time >= m_NextScan) {
+            m_NextScan = time + 0.25;
+            const glm::ivec2 lo(glm::floor((viewer - m_Config.active) / m_Config.cell));
+            const glm::ivec2 hi(glm::floor((viewer + m_Config.active) / m_Config.cell));
+            for (int cz = lo.y; cz <= hi.y; ++cz)
+                for (int cx = lo.x; cx <= hi.x; ++cx) {
+                    const glm::vec2 middle = (glm::vec2(static_cast<float>(cx), static_cast<float>(cz)) + 0.5f) * m_Config.cell;
+                    if (glm::length(middle - viewer) > m_Config.active) continue;
+                    HerdOfCell(m_Config, glm::ivec2(cx, cz), site, m_Cell);
+                    for (const HerdAnimal& h : m_Cell) {
+                        if (Find(h.id) != nullptr) continue;
+                        if (std::any_of(m_Gone.begin(), m_Gone.end(), [&](const std::pair<uint32_t, double>& g) { return g.first == h.id; })) continue;
+                        const HerdPose pose = HerdPoseAt(h, time, site);
+                        const GroundSample g = ground(pose.at.x, pose.at.y);
+                        if (!g.walkable) continue;
+                        Animal a;
+                        a.id = h.id;
+                        a.kind = h.kind;
+                        a.herd = true;
+                        a.plan = h;
+                        a.position = glm::vec3(pose.at.x, g.y, pose.at.y);
+                        a.yaw = pose.yaw;
+                        a.speed = pose.speed;
+                        a.state = pose.speed > 0.0f ? AnimalState::Walk : AnimalState::Graze;
+                        a.step = h.id;
+                        m_Animals.push_back(a);
+                        m_Events.push_back({WildlifeEvent::Kind::Spawned, a.id, a.kind, a.position});
+                        ++m_Spawned;
                     }
-                    for (WildlifeEvent& e : m_Pending) m_Events.push_back(e);
-                    m_Pending.clear();
                 }
-            }
+            m_MaxAlive = std::max(m_MaxAlive, static_cast<uint32_t>(m_Animals.size()));
         }
 
         for (Animal& a : m_Animals) {
-            const StepEvents ev = StepAnimal(a, dt, senses, ground);
+            const StepEvents ev = a.herd ? StepHerdAnimal(a, HerdPoseAt(a.plan, time, site), dt, senses, ground) : StepAnimal(a, dt, senses, ground);
             if (ev.fled) {
                 ++m_Fled;
                 m_Events.push_back({WildlifeEvent::Kind::Fled, a.id, a.kind, a.position});
@@ -292,14 +440,15 @@ namespace vortex::fx {
             if (ev.killed) {
                 ++m_Killed;
                 m_Events.push_back({WildlifeEvent::Kind::Killed, a.id, a.kind, a.position});
+                if (a.herd) m_Gone.emplace_back(a.id, time + static_cast<double>(m_Config.gone));
             }
         }
 
-        // Remove the dead and the far.
-        const glm::vec2 player(senses.player.x, senses.player.z);
+        // Remove the dead and the far: a herd animal with its cell, a free one by its own distance.
         for (size_t i = 0; i < m_Animals.size();) {
             const Animal& a = m_Animals[i];
-            const bool far = senses.hasPlayer && glm::length(glm::vec2(a.position.x, a.position.z) - player) > m_Config.despawn;
+            const bool far = senses.hasPlayer && (a.herd ? glm::length(cellMiddle(a.plan.home) - viewer) > m_Config.leave
+                                                         : glm::length(glm::vec2(a.position.x, a.position.z) - viewer) > m_Config.despawn);
             if (a.state == AnimalState::Dead || far) {
                 m_Events.push_back({WildlifeEvent::Kind::Removed, a.id, a.kind, a.position});
                 m_Animals[i] = m_Animals.back();
@@ -335,5 +484,20 @@ namespace vortex::fx {
         pose.heading = std::atan2(-vx, -vz);
         pose.flap = std::sin(t * 17.0f + p3);
         return pose;
+    }
+
+    void ButterfliesOfCell(uint32_t seed, glm::ivec2 cell, double time, std::vector<ButterflySpot>& out) {
+        out.clear();
+        const uint32_t c = Hash3(seed ^ 0xb077e7f1u, static_cast<uint32_t>(cell.x), static_cast<uint32_t>(cell.y));
+        const double shifted = time + static_cast<double>(Unit(Hash2(c, 1u))) * 60.0;
+        const auto minute = static_cast<int64_t>(std::floor(shifted / 60.0));
+        const uint32_t h = Hash2(c, static_cast<uint32_t>(static_cast<uint64_t>(minute)));
+        const float roll = Unit(h);
+        const int count = roll < 0.35f ? 0 : roll < 0.8f ? 1 : 2;
+        for (int i = 0; i < count; ++i) {
+            const uint32_t id = Hash2(h, 100u + static_cast<uint32_t>(i)) | 1u;
+            const glm::vec2 at = (glm::vec2(cell) + glm::vec2(0.1f + 0.8f * Unit(Hash2(id, 1u)), 0.1f + 0.8f * Unit(Hash2(id, 2u)))) * kButterflyCell;
+            out.push_back({id, at});
+        }
     }
 }

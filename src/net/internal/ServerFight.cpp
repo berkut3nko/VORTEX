@@ -261,12 +261,16 @@ namespace vortex::net {
         }
         if (!r.killed) return;
         ++stats.deaths;
-        // [mech-1] What it held falls before the death's effects (HolderDead).
-        if (victim->player->held != scene::kNoEntity) ReleaseHeld(*victim, sim::HoldEnd::HolderDead, victim->player->last.yaw, victim->player->last.pitch);
-        // The dead stand still where they died (not stepped until the respawn: fight.md "Rules").
         Player& pl = *victim->player;
-        pl.state.velocity = glm::vec3(0.0f);
-        sim::RestorePlayer(zone->simulation->Physics(), pl.character, pl.state);
+        {   // [world-2b2] In the victim's own sim zone: a goblin stepped in another zone may kill it (characters.md
+            // "Goblins in sim zones"), and its character and held body are its zone's.
+            ZoneScope scope(*this, ZoneOf(*victim));
+            // [mech-1] What it held falls before the death's effects (HolderDead).
+            if (pl.held != scene::kNoEntity) ReleaseHeld(*victim, sim::HoldEnd::HolderDead, pl.last.yaw, pl.last.pitch);
+            // The dead stand still where they died (not stepped until the respawn: fight.md "Rules").
+            pl.state.velocity = glm::vec3(0.0f);
+            sim::RestorePlayer(zone->simulation->Physics(), pl.character, pl.state);
+        }
         pl.Store(tick);
         KillNotice kill;
         kill.tick = tick;
