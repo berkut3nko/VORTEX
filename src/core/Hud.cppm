@@ -220,6 +220,10 @@ export namespace vortex {
         bool mouseMoved = false;  ///< The cursor moved this frame (Input::MouseDelta* non-zero)
         glm::vec2 mouse{0.0f};
         bool click = false;       ///< Left button pressed this frame
+        bool left = false;        ///< Left arrow or A pressed (a settings value goes back one step)
+        bool right = false;       ///< Right arrow or D pressed (a settings value goes on one step)
+        bool prevTab = false;     ///< Q pressed (the tab before)
+        bool nextTab = false;     ///< E or Tab pressed (the next tab)
 
         /// @brief Reads the keys and the left button from `input` (UI-captured input reads as
         /// not pressed). `mouse` is the cursor in framebuffer pixels; pass hasMouse = false while
@@ -271,6 +275,14 @@ export namespace vortex {
         /// items and the footer.
         void Draw(HudCanvas& canvas) const;
 
+        /// @brief Room in the panel for the caller's own drawing, in pixels at text scale 1 (times the scale):
+        /// `header` under the title and over the items (a row of tabs), `body` under the items (a text block).
+        /// The panel is at least as wide as either. Zero sizes reserve nothing.
+        void SetReserve(glm::vec2 header, glm::vec2 body) { m_Header = header; m_Body = body; }
+        /// @brief The reserved rectangles after Layout (empty when nothing is reserved).
+        const HudRect& HeaderRect() const { return m_HeaderRect; }
+        const HudRect& BodyRect() const { return m_BodyRect; }
+
     private:
         struct Item {
             std::string label;
@@ -285,6 +297,47 @@ export namespace vortex {
         int m_Scale = 1;
         int m_Focus = 0;
         bool m_PointerKnown = false;   ///< The pointer moved since Open() / since it was last hidden
+        glm::vec2 m_Header{0.0f}, m_Body{0.0f};
+        HudRect m_HeaderRect, m_BodyRect;
+    };
+
+    // ---------------------------------------------------------------------------------------------
+    //  Radial picker (docs/design/game-ui.md "Spell selection, the hotbar and the clean HUD")
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * @brief The math of a hold-and-release wheel: a hidden pointer moved by the raw mouse motion and clamped to a
+     * radius, and the sector in its direction. Sector 0 is at the top and they go clockwise (y down). Inside the dead
+     * zone no sector is lit, so a release there cancels. A lit sector stays lit until the pointer is kHysteresisDegrees
+     * past its edge, so a pointer on an edge does not flicker between two sectors.
+     */
+    class RadialPicker {
+    public:
+        static constexpr float kHysteresisDegrees = 4.0f;
+
+        /// @brief Opens with `sectors` sectors (1..16), the pointer in the middle, nothing lit.
+        void Open(int sectors, float radius, float deadZone);
+        void Close() { m_Open = false; }
+        bool IsOpen() const { return m_Open; }
+        /// @brief Moves the pointer by `delta` (pixels, y down), clamped to the radius, and updates the lit sector.
+        void Move(glm::vec2 delta);
+        /// @brief The lit sector, or -1 (closed, or the pointer in the dead zone).
+        int Lit() const { return m_Open ? m_Lit : -1; }
+        glm::vec2 Pointer() const { return m_Pointer; }
+        int Sectors() const { return m_Sectors; }
+        float Radius() const { return m_Radius; }
+
+        /// @brief The sector of the direction `p` (from the middle, y down) among `sectors`, or -1 for |p| < deadZone.
+        static int SectorOf(glm::vec2 p, int sectors, float deadZone);
+        /// @brief The middle of `sector`'s wedge at `radius` from the centre (y down).
+        static glm::vec2 SectorCentre(int sector, int sectors, float radius);
+
+    private:
+        bool m_Open = false;
+        int m_Sectors = 8;
+        float m_Radius = 100.0f, m_DeadZone = 20.0f;
+        glm::vec2 m_Pointer{0.0f};
+        int m_Lit = -1;
     };
 
     // ---------------------------------------------------------------------------------------------

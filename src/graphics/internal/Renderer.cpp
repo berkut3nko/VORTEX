@@ -523,7 +523,7 @@ namespace vortex::graphics {
         VkExtent2D DesiredRenderExtent() const {
             float scale = settings.renderScale;
             if (!std::isfinite(scale)) scale = 1.0f;
-            scale = std::clamp(scale, 0.25f, 1.0f);
+            scale = std::clamp(scale, 0.25f, 2.0f);
             VkExtent2D extent;
             extent.width = std::max<uint32_t>(1u, static_cast<uint32_t>(std::lround(static_cast<float>(outputExtent.width) * scale)));
             extent.height = std::max<uint32_t>(1u, static_cast<uint32_t>(std::lround(static_cast<float>(outputExtent.height) * scale)));

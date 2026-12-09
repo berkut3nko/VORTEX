@@ -3,18 +3,24 @@ module;
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <initializer_list>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
+#include <vector>
 
 module vortex.core;
 
@@ -39,13 +45,104 @@ namespace vortex {
             return true;
         }
 
-        /// The first preset greater than `current` (+ 0.001: no float equality), else the first.
-        float NextPreset(std::initializer_list<float> presets, float current) {
-            for (float p : presets)
-                if (p > current + 0.001f) return p;
-            return *presets.begin();
+        /// The step after `current` (direction +1: the first step above it, else the first) or before it (-1: the last
+        /// step below it, else the last). Floats compare with 0.001 of slack: no float equality.
+        template <typename T>
+        T StepIn(std::span<const T> steps, T current, int direction) {
+            const T slack = static_cast<T>(std::is_floating_point_v<T> ? 0.001 : 0);
+            if (direction >= 0) {
+                for (T p : steps)
+                    if (p > current + slack) return p;
+                return steps.front();
+            }
+            for (size_t i = steps.size(); i-- > 0;)
+                if (steps[i] < current - slack) return steps[i];
+            return steps.back();
+        }
+
+        constexpr std::array<float, 7> kRenderScales{0.5f, 0.6f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
+        constexpr std::array<float, 6> kSensitivities{0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
+        constexpr std::array<int, 5> kFovs{60, 70, 80, 90, 100};
+        constexpr std::array<int, 6> kVolumes{0, 20, 40, 60, 80, 100};
+
+        /// The presets' four values (game-ui.md "Graphics presets and their cost").
+        struct PresetValues {
+            float renderScale;
+            int viewChunks;
+            FogSetting fog;
+            bool skyDetail;
+        };
+        constexpr std::array<PresetValues, kGraphicsPresets> kPresets{{
+            {0.6f, 48, FogSetting::Low, false},     // Low: the UHD 620, the build before [ui-1]
+            {0.75f, 56, FogSetting::Medium, true},  // Medium
+            {1.0f, 64, FogSetting::High, true},     // High: a GTX 1650 and up
+            {1.5f, 64, FogSetting::High, true},     // Ultra: supersampled
+        }};
+
+        const char* OnOff(bool on) { return on ? "on" : "off"; }
+        const char* FogName(FogSetting fog) { return fog == FogSetting::High ? "high" : fog == FogSetting::Medium ? "medium" : "low"; }
+        const char* FrameRateName(FrameRateCorner c) { return c == FrameRateCorner::Full ? "full" : c == FrameRateCorner::Fps ? "fps" : "off"; }
+
+        std::string HotbarText(const std::array<uint8_t, kHotbarSlots>& hotbar) {
+            std::string text;
+            for (size_t i = 0; i < hotbar.size(); ++i) {
+                if (i > 0) text += ',';
+                text += hotbar[i] == kHotbarEmpty ? std::string("-") : std::to_string(hotbar[i]);
+            }
+            return text;
+        }
+
+        bool ParseHotbar(std::string_view value, std::array<uint8_t, kHotbarSlots>& out) {
+            std::array<uint8_t, kHotbarSlots> slots{};
+            size_t count = 0;
+            for (size_t start = 0; start <= value.size();) {
+                const size_t comma = value.find(',', start);
+                const std::string_view part = Trim(value.substr(start, comma == std::string_view::npos ? std::string_view::npos : comma - start));
+                start = comma == std::string_view::npos ? value.size() + 1 : comma + 1;
+                if (count >= slots.size()) return false;
+                int id = 0;
+                if (part == "-") id = kHotbarEmpty;
+                else if (!ParseWhole(part, id) || id < 0 || id > 15) return false;   // spells 0..15 (items will take another range)
+                slots[count++] = static_cast<uint8_t>(id);
+            }
+            if (count != slots.size()) return false;
+            out = slots;
+            return true;
         }
     }
+
+    const char* GraphicsPresetName(GraphicsPreset preset) {
+        switch (preset) {
+            case GraphicsPreset::Low: return "Low";
+            case GraphicsPreset::Medium: return "Medium";
+            case GraphicsPreset::High: return "High";
+            case GraphicsPreset::Ultra: return "Ultra";
+            case GraphicsPreset::Custom: break;
+        }
+        return "Custom";
+    }
+
+    GameSettings WithGraphicsPreset(GameSettings settings, GraphicsPreset preset) {
+        const auto index = static_cast<size_t>(preset);
+        if (index >= kPresets.size()) return settings;
+        settings.renderScale = kPresets[index].renderScale;
+        settings.viewChunks = kPresets[index].viewChunks;
+        settings.fog = kPresets[index].fog;
+        settings.skyDetail = kPresets[index].skyDetail;
+        return settings;
+    }
+
+    GraphicsPreset GraphicsPresetOf(const GameSettings& settings) {
+        for (size_t i = 0; i < kPresets.size(); ++i) {
+            const PresetValues& p = kPresets[i];
+            if (std::abs(settings.renderScale - p.renderScale) < 0.001f && settings.viewChunks == p.viewChunks && settings.fog == p.fog &&
+                settings.skyDetail == p.skyDetail)
+                return static_cast<GraphicsPreset>(i);
+        }
+        return GraphicsPreset::Custom;
+    }
+
+    int ViewDistanceMetres(int viewChunks) { return (viewChunks / 2 - 1) * 4; }
 
     bool ParseGameSettings(std::string_view text, GameSettings& out, std::string* error) {
         GameSettings s = out;
@@ -68,7 +165,7 @@ namespace vortex {
             bool ok = true;
             if (key == "render_scale") {
                 float v = 0.0f;
-                ok = ParseWhole(value, v) && std::isfinite(v) && v >= 0.25f && v <= 1.0f;
+                ok = ParseWhole(value, v) && std::isfinite(v) && v >= 0.25f && v <= 2.0f;
                 if (ok) s.renderScale = v;
             } else if (key == "vsync") {
                 ok = value == "on" || value == "off";
@@ -96,6 +193,28 @@ namespace vortex {
                 int v = 0;
                 ok = ParseWhole(value, v) && v >= 0 && v <= 100;
                 if (ok) *volume = v;
+            } else if (key == "view_distance") {
+                // Window chunks across: even, 40..64 (the page offers kViewChunkSteps; 80 filled the store, game-ui.md).
+                int v = 0;
+                ok = ParseWhole(value, v) && v >= 40 && v <= 64 && v % 2 == 0;
+                if (ok) s.viewChunks = v;
+            } else if (key == "fog") {
+                ok = value == "low" || value == "medium" || value == "high";
+                if (ok) s.fog = value == "high" ? FogSetting::High : value == "medium" ? FogSetting::Medium : FogSetting::Low;
+            } else if (key == "sky") {
+                ok = value == "low" || value == "high";
+                if (ok) s.skyDetail = value == "high";
+            } else if (key == "show_fps") {
+                ok = value == "off" || value == "fps" || value == "full";
+                if (ok) s.frameRate = value == "full" ? FrameRateCorner::Full : value == "fps" ? FrameRateCorner::Fps : FrameRateCorner::Off;
+            } else if (key == "number_keys") {
+                ok = value == "hotbar" || value == "classic";
+                if (ok) s.classicKeys = value == "classic";
+            } else if (key == "mouse_wheel") {
+                ok = value == "hotbar" || value == "off";
+                if (ok) s.wheelSteps = value == "hotbar";
+            } else if (key == "hotbar") {
+                ok = ParseHotbar(value, s.hotbar);
             }
             // Any other key is skipped: a newer game's file stays readable.
             if (!ok) {
@@ -109,10 +228,13 @@ namespace vortex {
 
     std::string FormatGameSettings(const GameSettings& settings) {
         return std::format("# Shredborne settings (key = value)\nrender_scale = {:.2f}\nvsync = {}\nsensitivity = {:.2f}\nfov = {}\nplay_bounds = {}\nminimap = {}\n"
-                           "master_volume = {}\nsfx_volume = {}\nambience_volume = {}\nui_volume = {}\nmusic_volume = {}\n",
-                           settings.renderScale, settings.vsync ? "on" : "off", settings.sensitivity, settings.fovDegrees,
-                           settings.playBounds ? "on" : "off", settings.minimap ? "on" : "off", settings.masterVolume, settings.sfxVolume, settings.ambienceVolume,
-                           settings.uiVolume, settings.musicVolume);
+                           "master_volume = {}\nsfx_volume = {}\nambience_volume = {}\nui_volume = {}\nmusic_volume = {}\n"
+                           "view_distance = {}\nfog = {}\nsky = {}\nshow_fps = {}\nnumber_keys = {}\nmouse_wheel = {}\nhotbar = {}\n",
+                           settings.renderScale, OnOff(settings.vsync), settings.sensitivity, settings.fovDegrees, OnOff(settings.playBounds),
+                           OnOff(settings.minimap), settings.masterVolume, settings.sfxVolume, settings.ambienceVolume, settings.uiVolume,
+                           settings.musicVolume, settings.viewChunks, FogName(settings.fog), settings.skyDetail ? "high" : "low",
+                           FrameRateName(settings.frameRate), settings.classicKeys ? "classic" : "hotbar", settings.wheelSteps ? "hotbar" : "off",
+                           HotbarText(settings.hotbar));
     }
 
     std::filesystem::path DefaultSettingsPath() {
@@ -167,76 +289,198 @@ namespace vortex {
         return true;
     }
 
-    void SettingsPage::Open(const GameSettings& current) {
+    // ---------------------------------------------------------------------------------------------
+    //  The page
+    // ---------------------------------------------------------------------------------------------
+
+    namespace {
+        constexpr std::array<const char*, kSettingsTabs> kTabNames{"Graphics", "Controls", "Audio", "Gameplay"};
+
+        /// The Controls text's lines split at '|': the key column and the text column.
+        struct ControlLine {
+            std::string_view key, text;
+        };
+        std::vector<ControlLine> ControlLines(std::string_view text) {
+            std::vector<ControlLine> lines;
+            for (size_t start = 0; start < text.size();) {
+                const size_t newline = text.find('\n', start);
+                const std::string_view line = text.substr(start, newline == std::string_view::npos ? std::string_view::npos : newline - start);
+                start = newline == std::string_view::npos ? text.size() : newline + 1;
+                const size_t bar = line.find('|');
+                lines.push_back(bar == std::string_view::npos ? ControlLine{line, {}} : ControlLine{line.substr(0, bar), line.substr(bar + 1)});
+            }
+            return lines;
+        }
+        /// The key column's width and the whole block's size at text scale 1.
+        glm::vec2 ControlsSize(const std::vector<ControlLine>& lines, float* keyWidth) {
+            float key = 0.0f, text = 0.0f;
+            for (const ControlLine& l : lines) {
+                key = std::max(key, BitmapFont::Measure(l.key, 1).x);
+                text = std::max(text, BitmapFont::Measure(l.text, 1).x);
+            }
+            if (keyWidth != nullptr) *keyWidth = key;
+            const float rows = static_cast<float>(lines.size());
+            return lines.empty() ? glm::vec2(0.0f) : glm::vec2(key + 12.0f + text, rows * static_cast<float>(BitmapFont::kLineHeight));
+        }
+    }
+
+    void SettingsPage::Open(const GameSettings& current, SettingsTab tab) {
         m_Settings = current;
         m_Open = true;
         m_Menu.SetTitle("SETTINGS");
-        m_Menu.SetFooter("Enter / click changes   Esc back");
+        m_Menu.SetFooter("Q / E tab   Left / Right or Enter change   Esc back");
+        m_Tab = tab;
+        m_Menu.ClearItems();
         Rebuild();
         m_Menu.Open();
     }
 
+    void SettingsPage::SetTab(SettingsTab tab) {
+        m_Tab = tab;
+        m_Menu.ClearItems();   // the focus goes to the first item
+        Rebuild();
+    }
+
+    std::vector<int> SettingsPage::ItemIds() const { return m_Ids; }
+
     void SettingsPage::Rebuild() {
         const int focus = m_Menu.Focus();   // ClearItems resets it
         m_Menu.ClearItems();
-        m_Menu.AddItem(std::format("Render scale   {:.2f}", m_Settings.renderScale), kRenderScale);
-        m_Menu.AddItem(std::format("VSync          {}", m_Settings.vsync ? "on" : "off"), kVsync);
-        m_Menu.AddItem(std::format("Mouse speed    {:.2f}", m_Settings.sensitivity), kSensitivity);
-        m_Menu.AddItem(std::format("Field of view  {}", m_Settings.fovDegrees), kFov);
-        m_Menu.AddItem(std::format("Play bounds    {}", m_Settings.playBounds ? "on" : "off"), kPlayBounds);
-        m_Menu.AddItem(std::format("Minimap        {}", m_Settings.minimap ? "on" : "off"), kMinimap);
-        m_Menu.AddItem(std::format("Volume         {}", m_Settings.masterVolume), kMasterVolume);
-        m_Menu.AddItem(std::format("  Effects      {}", m_Settings.sfxVolume), kSfxVolume);
-        m_Menu.AddItem(std::format("  Ambience     {}", m_Settings.ambienceVolume), kAmbienceVolume);
-        m_Menu.AddItem(std::format("  Interface    {}", m_Settings.uiVolume), kUiVolume);
-        m_Menu.AddItem(std::format("  Music        {}", m_Settings.musicVolume), kMusicVolume);
-        m_Menu.AddItem("Back", kBack);
+        m_Ids.clear();
+        const auto add = [this](std::string label, int id) {
+            m_Menu.AddItem(std::move(label), id);
+            m_Ids.push_back(id);
+        };
+        const GameSettings& s = m_Settings;
+        switch (m_Tab) {
+            case SettingsTab::Graphics:
+                add(std::format("Preset          {}", GraphicsPresetName(GraphicsPresetOf(s))), kPreset);
+                add(std::format("Render scale    {}%", static_cast<int>(std::lround(s.renderScale * 100.0f))), kRenderScale);
+                add(std::format("View distance   {} m (next start)", ViewDistanceMetres(s.viewChunks)), kViewDistance);
+                add(std::format("Fog             {}", FogName(s.fog)), kFog);
+                add(std::format("Sky detail      {}", s.skyDetail ? "high" : "low"), kSky);
+                add(std::format("VSync           {}", OnOff(s.vsync)), kVsync);
+                break;
+            case SettingsTab::Controls:
+                add(std::format("Mouse speed     {:.2f}", s.sensitivity), kSensitivity);
+                add(std::format("Number keys     {}", s.classicKeys ? "classic 1-8" : "hotbar 1-5"), kNumberKeys);
+                add(std::format("Mouse wheel     {}", s.wheelSteps ? "hotbar" : "off"), kMouseWheel);
+                break;
+            case SettingsTab::Audio:
+                add(std::format("Volume          {}", s.masterVolume), kMasterVolume);
+                add(std::format("  Effects       {}", s.sfxVolume), kSfxVolume);
+                add(std::format("  Ambience      {}", s.ambienceVolume), kAmbienceVolume);
+                add(std::format("  Interface     {}", s.uiVolume), kUiVolume);
+                add(std::format("  Music         {}", s.musicVolume), kMusicVolume);
+                break;
+            case SettingsTab::Gameplay:
+                add(std::format("Field of view   {}", s.fovDegrees), kFov);
+                add(std::format("Minimap         {}", OnOff(s.minimap)), kMinimap);
+                add(std::format("Play bounds     {}", OnOff(s.playBounds)), kPlayBounds);
+                add(std::format("Frame rate      {}", FrameRateName(s.frameRate)), kFrameRate);
+                break;
+        }
+        add("Back", kBack);
         m_Menu.SetFocus(focus);
+    }
+
+    void SettingsPage::Layout(glm::vec2 screen, int scale) {
+        m_Scale = std::max(scale, 1);
+        float tabsWidth = 0.0f;
+        for (const char* name : kTabNames) tabsWidth += BitmapFont::Measure(name, 1).x + 16.0f;
+        // Every tab is as wide as the widest (the Controls tab's key list), so the panel keeps its width on a tab change.
+        const glm::vec2 controls = ControlsSize(ControlLines(m_Controls), nullptr);
+        const glm::vec2 header(std::max(tabsWidth, controls.x), static_cast<float>(BitmapFont::kGlyphHeight + 6));
+        const glm::vec2 body = m_Tab == SettingsTab::Controls ? controls : glm::vec2(0.0f);
+        m_Menu.SetReserve(header, body);
+        m_Menu.Layout(screen, m_Scale);
+        const HudRect row = m_Menu.HeaderRect();
+        const float gap = 2.0f * static_cast<float>(m_Scale);
+        const float w = std::floor((row.w - gap * static_cast<float>(kSettingsTabs - 1)) / static_cast<float>(kSettingsTabs));
+        for (int i = 0; i < kSettingsTabs; ++i)
+            m_Tabs[static_cast<size_t>(i)] = HudRect{row.x + static_cast<float>(i) * (w + gap), row.y, w, row.h};
+    }
+
+    bool SettingsPage::Step(int id, int direction) {
+        GameSettings& s = m_Settings;
+        switch (id) {
+            case kPreset: {
+                // From Custom the next preset is Low, the previous Ultra.
+                const GraphicsPreset now = GraphicsPresetOf(s);
+                int next = now == GraphicsPreset::Custom ? (direction >= 0 ? 0 : kGraphicsPresets - 1)
+                                                         : (static_cast<int>(now) + (direction >= 0 ? 1 : kGraphicsPresets - 1)) % kGraphicsPresets;
+                s = WithGraphicsPreset(s, static_cast<GraphicsPreset>(next));
+                return true;
+            }
+            case kRenderScale: s.renderScale = StepIn<float>(kRenderScales, s.renderScale, direction); return true;
+            case kViewDistance: s.viewChunks = StepIn<int>(kViewChunkSteps, s.viewChunks, direction); return true;
+            case kFog: {
+                constexpr std::array<int, 3> fogs{1, 2, 3};
+                s.fog = static_cast<FogSetting>(StepIn<int>(fogs, static_cast<int>(s.fog), direction));
+                return true;
+            }
+            case kSky: s.skyDetail = !s.skyDetail; return true;
+            case kVsync: s.vsync = !s.vsync; return true;
+            case kSensitivity: s.sensitivity = StepIn<float>(kSensitivities, s.sensitivity, direction); return true;
+            case kNumberKeys: s.classicKeys = !s.classicKeys; return true;
+            case kMouseWheel: s.wheelSteps = !s.wheelSteps; return true;
+            case kPlayBounds: s.playBounds = !s.playBounds; return true;
+            case kMinimap: s.minimap = !s.minimap; return true;
+            case kFrameRate: {
+                constexpr std::array<int, 3> corners{0, 1, 2};
+                s.frameRate = static_cast<FrameRateCorner>(StepIn<int>(corners, static_cast<int>(s.frameRate), direction));
+                return true;
+            }
+            case kFov: s.fovDegrees = StepIn<int>(kFovs, s.fovDegrees, direction); return true;
+            case kMasterVolume:
+            case kSfxVolume:
+            case kAmbienceVolume:
+            case kUiVolume:
+            case kMusicVolume: {
+                int& v = id == kMasterVolume     ? s.masterVolume
+                         : id == kSfxVolume      ? s.sfxVolume
+                         : id == kAmbienceVolume ? s.ambienceVolume
+                         : id == kUiVolume       ? s.uiVolume
+                                                 : s.musicVolume;
+                v = StepIn<int>(kVolumes, v, direction);   // 0, 20 ... 100, then 0 again
+                return true;
+            }
+            default: return false;
+        }
     }
 
     SettingsPage::Result SettingsPage::HandleInput(const MenuInput& input, glm::vec2 screen, int scale) {
         Result result;
         if (!m_Open) return result;
-        m_Menu.Layout(screen, scale);
+        Layout(screen, scale);
+        // The tabs: Q / E (Tab) or a click on one.
+        int tab = static_cast<int>(m_Tab);
+        if (input.prevTab) tab = (tab + kSettingsTabs - 1) % kSettingsTabs;
+        if (input.nextTab) tab = (tab + 1) % kSettingsTabs;
+        if (input.click && input.hasMouse)
+            for (int i = 0; i < kSettingsTabs; ++i)
+                if (m_Tabs[static_cast<size_t>(i)].Contains(input.mouse)) tab = i;
+        if (tab != static_cast<int>(m_Tab)) {
+            SetTab(static_cast<SettingsTab>(tab));
+            Layout(screen, scale);
+            result.tabChanged = true;
+            return result;
+        }
         const MenuEvent event = m_Menu.HandleInput(input);
         if (event.kind == MenuEvent::Kind::Back || (event.kind == MenuEvent::Kind::Activated && event.id == kBack)) {
             m_Open = false;
             result.closed = true;
             return result;
         }
-        if (event.kind != MenuEvent::Kind::Activated) return result;
-        switch (event.id) {
-            case kRenderScale: m_Settings.renderScale = NextPreset({0.5f, 0.6f, 0.75f}, m_Settings.renderScale); break;
-            case kVsync: m_Settings.vsync = !m_Settings.vsync; break;
-            case kPlayBounds: m_Settings.playBounds = !m_Settings.playBounds; break;
-            case kMinimap: m_Settings.minimap = !m_Settings.minimap; break;
-            case kMasterVolume:
-            case kSfxVolume:
-            case kAmbienceVolume:
-            case kUiVolume:
-            case kMusicVolume: {
-                int& v = event.id == kMasterVolume     ? m_Settings.masterVolume
-                         : event.id == kSfxVolume      ? m_Settings.sfxVolume
-                         : event.id == kAmbienceVolume ? m_Settings.ambienceVolume
-                         : event.id == kUiVolume       ? m_Settings.uiVolume
-                                                       : m_Settings.musicVolume;
-                v = v >= 100 ? 0 : std::min(100, (v / 20 + 1) * 20);   // 0, 20 ... 100, then 0 again
-                break;
-            }
-            case kSensitivity: m_Settings.sensitivity = NextPreset({0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f}, m_Settings.sensitivity); break;
-            case kFov: {
-                int next = 60;
-                for (int p : {60, 70, 80, 90, 100}) {
-                    if (p > m_Settings.fovDegrees) {
-                        next = p;
-                        break;
-                    }
-                }
-                m_Settings.fovDegrees = next;
-                break;
-            }
-            default: return result;
+        int id = -1, direction = 1;
+        if (event.kind == MenuEvent::Kind::Activated) {
+            id = event.id;
+        } else if (input.left || input.right) {
+            const int focus = m_Menu.Focus();
+            if (focus >= 0 && focus < static_cast<int>(m_Ids.size())) id = m_Ids[static_cast<size_t>(focus)];
+            direction = input.left ? -1 : 1;
         }
+        if (id < 0 || !Step(id, direction)) return result;
         Rebuild();
         result.changed = true;
         return result;
@@ -244,7 +488,28 @@ namespace vortex {
 
     void SettingsPage::Draw(HudCanvas& canvas, glm::vec2 screen, int scale) {
         if (!m_Open) return;
-        m_Menu.Layout(screen, scale);
+        Layout(screen, scale);
         m_Menu.Draw(canvas);
+        const float s = static_cast<float>(m_Scale);
+        // The tabs: the shown one amber with dark text, the others faint.
+        for (int i = 0; i < kSettingsTabs; ++i) {
+            const HudRect& r = m_Tabs[static_cast<size_t>(i)];
+            const bool shown = i == static_cast<int>(m_Tab);
+            canvas.Rect(r, shown ? Rgba(255, 206, 110, 230) : Rgba(255, 255, 255, 30));
+            canvas.Text({r.x + r.w * 0.5f, r.y + 3.0f * s}, kTabNames[static_cast<size_t>(i)], shown ? Rgba(20, 16, 10) : Rgba(220, 220, 225),
+                        m_Scale, Align::Center);
+        }
+        if (m_Tab != SettingsTab::Controls) return;
+        // The key list: keys amber in the left column, what they do in the right one.
+        const std::vector<ControlLine> lines = ControlLines(m_Controls);
+        float keyWidth = 0.0f;
+        ControlsSize(lines, &keyWidth);
+        const HudRect body = m_Menu.BodyRect();
+        float y = body.y;
+        for (const ControlLine& l : lines) {
+            canvas.Text({body.x, y}, l.key, Rgba(255, 206, 110), m_Scale, Align::Left);
+            canvas.Text({body.x + (keyWidth + 12.0f) * s, y}, l.text, Rgba(225, 225, 230), m_Scale, Align::Left);
+            y += static_cast<float>(BitmapFont::kLineHeight) * s;
+        }
     }
 }

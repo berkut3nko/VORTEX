@@ -834,10 +834,13 @@ namespace vortex {
 
     void Engine::ApplySettings(const GameSettings& settings, const GameSettings& previous) {
         graphics::RenderSettings& rs = m_Impl->renderer.Settings();
-        if (settings.renderScale != previous.renderScale) rs.renderScale = std::clamp(settings.renderScale, 0.25f, 1.0f);
+        if (settings.renderScale != previous.renderScale) rs.renderScale = std::clamp(settings.renderScale, 0.25f, 2.0f);
         if (settings.vsync != previous.vsync)
             rs.present = settings.vsync ? graphics::PresentPreference::FifoRelaxed : graphics::PresentPreference::Immediate;
         if (settings.playBounds != previous.playBounds) rs.playBounds = settings.playBounds;
+        // [ui-1] The fog preset and the sky detail change at once (both are per-frame uniforms and a pipeline pick).
+        if (settings.fog != previous.fog) rs.fogPreset = static_cast<graphics::FogPreset>(std::clamp(static_cast<int>(settings.fog), 1, 3));
+        if (settings.skyDetail != previous.skyDetail) rs.skyDetail = settings.skyDetail;
         if (settings.fovDegrees != previous.fovDegrees)
             camera.fovY = glm::radians(static_cast<float>(std::clamp(settings.fovDegrees, 50, 110)));
         const std::pair<int, int> volumes[] = {{settings.masterVolume, previous.masterVolume}, {settings.sfxVolume, previous.sfxVolume},

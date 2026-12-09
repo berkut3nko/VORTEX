@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | Status | Built. Sections marked **Deviation** say where the build differs from the first version of this design and why. Windowed behaviour (pointer lock on Wayland / X11, focus, menu clicks, the ImGui overlay with Alt) is confirmed only by the owner: headless runs cannot exercise it. The checks and their results are in the game's [docs/owner-checks.md](../../../docs/owner-checks.md). |
-| Decided | - Owner's request: "rework interface, make lock mouse at center on play mode (at least at wayland). Leave ImGui for debugging and map editor."<br>- Us (this design, built with networking stage 1, 2026-11-11): the game interface is a HUD drawn by the engine without ImGui; ImGui only for the F3 debug overlay and the editor ("Goals"). |
-| Next | None in this document. M2a's HUD: [fight.md](fight.md) "HUD" (built in [wp-7]). `[wp-5]` (built 2026-11-23) added the Play bounds row to the settings page (id 6, before Back) and the session's edge hint ("Settings"). |
+| Decided | - Owner's request: "rework interface, make lock mouse at center on play mode (at least at wayland). Leave ImGui for debugging and map editor."<br>- Us (this design, built with networking stage 1, 2026-11-11): the game interface is a HUD drawn by the engine without ImGui; ImGui only for the F3 debug overlay and the editor ("Goals").<br>- Owner's request ([ui-1], 2026-12-09): "make it looks finished, no extra useless info for player, think how rework spell casting make easier, usually misses with that 16 spell routing with mouse wheel ... maybe like in GTA wheel of selection guns. Also graphical settings to increase render scale and distance on high end pcs, make setting with tabs for future improvements".<br>- Us: a hotbar of 5 slots and a hold-C wheel of 8 sectors, the clean HUD, tabs and graphics presets ("Spell selection, the hotbar and the clean HUD"). |
+| Next | [ui-1]: the session's view distance (a wider client window, after its store and sync cost is measured), items on the hotbar (the inventory). M2a's HUD: [fight.md](fight.md) "HUD" (built in [wp-7]). `[wp-5]` (built 2026-11-23) added the Play bounds row to the settings page (id 6, before Back) and the session's edge hint ("Settings"). |
 | Open | none |
 | History | [before-rewrite-2026-11-18.md](../history/game-ui/before-rewrite-2026-11-18.md): the original header and the owner checks as they stood here (now in the game's `docs/owner-checks.md`) |
 | Marks | Measured = a headless run on the UHD 620 (1280x720 output, median of 120 frames), stated where it appears; the CPU cost of building the HUD is an estimate. |
@@ -174,28 +174,131 @@ in different polls (X11 click-to-focus, Wayland keyboard / pointer objects), so 
   submitted and `UiLayer::Draw` returns early (`TotalVtxCount == 0`).
 - The former "Shredborne" ImGui window is the F3 debug overlay ("Debug (F3)"), hidden by default.
 
+## Spell selection, the hotbar and the clean HUD ([ui-1])
+
+Owner's request (2026-12-09): "make it looks finished, no extra useless info for player, think how rework spell
+casting make easier, usually misses with that 16 spell routing with mouse wheel, check design in other games, since
+we will have inventar (like 5 slot) and 16 spells, maybe like in GTA wheel of selection guns. Also graphical settings
+to increase render scale and distance on high end pcs, make setting with tabs for future improvements".
+
+### What other games do
+
+| Game | Many choices | Quick access | Time while choosing | What we take |
+|---|---|---|---|---|
+| GTA V | weapon wheel: hold Tab, 8 sectors (one per weapon class), the mouse direction picks, release confirms; the scroll wheel cycles inside a class | the last weapon on a key | slowed alone, not slowed online | the hold-and-release wheel, direction only, 8 sectors; the world does not stop |
+| Witcher 3 | sign and item wheel: hold Tab, the direction picks | the chosen sign stays on one key | slowed | the chosen spell stays on RMB until the next pick |
+| Magicka | 8 elements on Q W E R A S D F, combined | none | real time | a spell is a pair (form, element): our 4 x 4 table, kept as the advanced mode (X) |
+| Skyrim | the favourites list | number keys bound from the favourites menu | stopped | put a spell on a number key from the selection screen |
+| Diablo IV, Path of Exile | 6 skill slots on keys and mouse buttons | the slots are the access | real time | a small fixed bar, always visible, keys printed on it |
+| Elden Ring | quick slots per hand, cycled with one button; a pouch of items on a modifier | one button per hand | real time | cycle only through a few slots |
+| Minecraft | a 9-slot hotbar, the wheel steps through it | 1-9 | real time | the scroll wheel steps through a few slots, never through all |
+
+Radial menus in general: a sector pick needs only a direction, not a distance, so the target is the whole wedge out
+to the edge of the screen (Fitts's law: a target with no outer edge cannot be overshot). More than 8 sectors on one
+ring make each wedge narrower than 45 degrees and the error rate rises; a second ring needs a distance and is easy to
+miss with a mouse. Moving the mouse back to the middle (the dead zone) cancels.
+
+### Recommended design
+
+The errors came from the mouse wheel: 16 spells on two pages of 8, one notch each, with no feedback but the bar. The
+fix keeps few targets on the fast paths and puts all 16 behind a wheel.
+
+1. **Hotbar: 5 slots on keys 1-5** at the bottom centre. Each slot holds a spell now and an item later (see "Room
+   for items"). The mouse wheel steps through the 5 slots only. Default slots: Fireball (spell 9), Rebar Lance,
+   Barricade Wave, Rising Spire, Dash.
+2. **Spell wheel: hold C.** A ring of 8 sectors in the middle of the screen with the 8 spells of the shown page
+   (FIGHT or BUILD, the old bar pages). The mouse moves a hidden pointer (the raw motion, clamped to the ring's
+   radius); the sector in its direction is lit, and its spell, cost and draw hint show in the middle; releasing C
+   selects it. With the pointer in the dead zone (the middle) nothing is lit: a release there cancels. The mouse
+   wheel or R flips the page while the wheel is open. While the wheel is open, 1-5 put the lit spell on that hotbar slot (Skyrim's favourites; a copy on another slot swaps with it). The camera does not turn and no spell is
+   cast while the wheel is open; the player keeps walking (W A S D). **Time is not slowed** (a session is multiplayer).
+3. **The selected spell stays on RMB** until the next pick (Witcher 3). A spell picked from the wheel that is on no
+   hotbar slot shows in the "hand" slot left of the 5 slots; the name and cost of the selected spell show over the bar.
+   Spell 9 shows as the Fireball only (the owner, 2026-12-09: the Meltdown Beam goes; a later stage removes it). A thin
+   charge meter over the selected slot fills while RMB charges a spell that takes no drawn shape (full at 2 s, the
+   coming overcharge: 50 % greater for the same mana); a drawn spell shows none. The overcharge stage sets its value
+   (`SpellPanelView::charge`; today the presentation's charge clock).
+4. **Classic keys** (Controls tab, `number_keys = classic`): 1-8 the FIGHT page, Shift+1-8 the BUILD page, R the other
+   page, the wheel through the shown page: the old scheme, for players who learnt it. The mouse wheel can be set to
+   off (`mouse_wheel = off`).
+5. **The advanced gesture mode (X)** stays as it was (1-4 force a form, R cycles the element).
+
+The selection is client-only: the input still carries the selected spell in the integer `sim::PlayerInput` spell
+byte; nothing on the wire changes (no protocol bump).
+
+**Room for items.** The hotbar is a list of 5 entries. `GameSettings::hotbar` stores spell ids 0-15 and 255 for an
+empty slot; item ids will take another range. The wheel gets a third page, ITEMS, when items exist. LMB keeps the
+hands and will use the item in hand.
+
+### The clean HUD
+
+| Place | Shows | Removed |
+|---|---|---|
+| top left | the minimap | the two key-hint lines right of it |
+| top right | nothing by default; `Frame rate` (Gameplay tab: off, fps, full = fps with the CPU and GPU ms) | the fps text and the session's `cpu / gpu` text by default |
+| bottom left | the vitals: a health bar and a mana bar with their numbers, one panel | the mode panel (WALK / AIR, 1st / 3rd person, `Hands [LMB]`..., `ONLINE host slot N`, ping, player count, `TERRAIN FROM SERVER`) and the page panel (`[R] FIGHT [X] gestures`) |
+| bottom centre | the hotbar (the hand slot and 5 slots with the keys 1-5), the selected spell's name and cost over it, its draw hint when it takes a drawn shape, `[C] spells` left of it | the 16-slot double bar |
+| middle | the crosshair, one context prompt under it (use E, a held body, castle hints), the gesture preview while RMB is held | |
+| over the bar | the status row (ROOTED, BURNING ...) | |
+
+A session that waits to join shows `JOINING` and the chunks still to come in the middle. A lost connection, the round
+banner and the scoreboard stay as they are ([fight.md](fight.md) "HUD"). A ping of 150 ms or more shows as `PING N MS`
+in the top right (a warning, not a debug number). While paused (Esc), or with Frame rate set to full, a session
+ also shows its line there: `ONLINE host:port  slot N   ping N ms   players N`, and `TERRAIN FROM SERVER` in server
+terrain mode (the owner checks look for them).
+
+**Context prompts.** One shared function draws every short prompt under the crosshair in one style
+(`DrawContextPrompt` in `src/UsePrompt.h`: a faint panel and centred text in the caller's colour), so the castle hints and the
+use prompt look the same.
+
+**Style.** One panel colour (10, 12, 16, 150) with a thin light frame (255, 255, 255, 40), the canvas text scale for
+all text and half of it (at least 1) for key digits, amber (255, 206, 110) for titles and the focus, the element
+colours for spells, red (220, 70, 60) for health, blue (90, 150, 255) for mana. Every widget takes `HudStyle`.
+
+**Controls page.** The full key list moves to the settings page's Controls tab. The pause menu gets a `Controls` item
+that opens the page on that tab.
+
+### Engine parts (GPU-free, tested)
+
+- `vortex::RadialPicker` (`vortex.core:hud`): the hidden pointer (raw motion in, clamped to a radius), the lit sector
+  (0 at the top, clockwise, y down; none in the dead zone) with a hysteresis of 4 degrees at the sector edges so a
+  pointer on an edge does not flicker, and the sector centres for drawing.
+- `vortex::GameSettings` gains the graphics preset, the view distance, the fog and sky detail, the frame-rate corner,
+  the number-key scheme, the mouse wheel and the hotbar; `SettingsPage` gains tabs.
+
 ## Settings
 
-Built in `[wp-4]` (2026-11-23). `vortex::GameSettings`, its file and the HUD `SettingsPage` are engine code
-(`vortex.core:settings`, GPU-free, tested); the game loads, applies and saves them.
+Built in `[wp-4]` (2026-11-23); tabs and the graphics preset in [ui-1]. `vortex::GameSettings`, its file and the HUD
+`SettingsPage` are engine code (`vortex.core:settings`, GPU-free, tested); the game loads, applies and saves them.
 
-- **The page.** Esc, Settings (the pause menu's middle item; a session's is Resume / Settings / Leave the session)
-  replaces the pause menu with a `Menu` titled `SETTINGS`: Render scale, VSync, Mouse speed, Field of view, Play
-  bounds ([wp-5]), Back (item ids 1-6, Play bounds 6; a later item goes before Back, which stays last). Enter, Space or a click on an item changes it to
-  the next preset and wraps: render scale 0.5 -> 0.6 -> 0.75, vsync on / off, mouse speed 0.5, 0.75, 1.0, 1.25, 1.5,
-  2.0, field of view 60, 70, 80, 90, 100 degrees, play bounds on / off. The next preset is the first one above the current value (+ 0.001
-  for floats), else the first: a value from the file that is no preset goes to the smallest. Escape or Back returns
-  to the pause menu, still paused; Resume closes both. The Enter that opens the page is not also an input of the page
-  (its input starts the next frame). It draws as the pause menu does (`Menu::Draw`, the backdrop dim in present).
+- **The page.** Esc, Settings (the pause menu: Resume / Settings / Controls / Quit; a session's quit item is Leave
+  the session) replaces the pause menu with the page titled `SETTINGS`, with a row of four tabs over the items:
+  **Graphics**, **Controls**, **Audio**, **Gameplay**. Q / E, Tab or a click on a tab change the tab. Up / Down move the
+  focus, Enter, Space, a click or Right change the focused item to the next value and wrap; Left to the previous one.
+  Escape or Back returns to the pause menu, still paused; Resume closes both. The Enter that opens the page is not
+  also an input of the page (its input starts the next frame). It draws as the pause menu does (one panel, the
+  backdrop dim in present).
+  - Graphics: Preset (Low, Medium, High, Ultra; Custom when a value below differs from every preset), Render scale
+    (0.5, 0.6, 0.75, 1.0, 1.25, 1.5, 2.0), View distance (92, 108, 124 m; offline, at the next start; a session keeps the server's 48-chunk window), Fog (low, medium,
+    high), Sky detail (low, high), VSync (on, off).
+  - Controls: Mouse speed, Number keys (hotbar, classic), Mouse wheel (hotbar, off), then the key list (read only).
+  - Audio: the five volumes.
+  - Gameplay: Field of view, Minimap, Play bounds, Frame rate (off, fps, full).
+- **Presets.** A preset sets render scale, view distance, fog and sky detail at once (values in "Graphics presets
+  and their cost"). Low is the default and equals the build before [ui-1] (render scale 0.6, 92 m, fog low, sky low),
+  so the UHD 620 costs what it cost. Changing one of the four values by hand makes the preset Custom.
 - **Applied at once** (`Engine::ApplySettings`, only the fields that changed): render scale (`RenderSettings::renderScale`, the targets are
   recreated), vsync (`RenderSettings::present`: on = `FifoRelaxed`, off = `Immediate`; the swapchain is recreated and
-  its `Swapchain:` line logged), field of view (`Camera::fovY`), play bounds (`RenderSettings::playBounds`: a
+  its `Swapchain:` line logged), fog and sky detail (`RenderSettings::fogPreset`, `skyDetail`: read every frame), field of view (`Camera::fovY`), play bounds (`RenderSettings::playBounds`: a
   session's curtain at its play bounds, [wp-5]). Mouse speed multiplies the game's own look
   sensitivity (0.0025 rad per unit of motion), offline and in a session.
 - **The file**, saved on every change: `$XDG_CONFIG_HOME/shredborne/settings.txt`, else
   `$HOME/.config/shredborne/settings.txt`; on Windows `%APPDATA%/Shredborne/settings.txt`; `--settings FILE`
-  replaces the path. `key = value` lines: `render_scale` (0.25..1.0), `vsync` (`on` / `off`), `sensitivity`
-  (0.25..4.0), `fov` (integer, 50..110), `play_bounds` (`on` / `off`, [wp-5]); `#` comments and blank lines are skipped, unknown keys are skipped (a newer
+  replaces the path. `key = value` lines: `render_scale` (0.25..2.0), `vsync` (`on` / `off`), `sensitivity`
+  (0.25..4.0), `fov` (integer, 50..110), `play_bounds` (`on` / `off`, [wp-5]); [ui-1]: `view_distance` (chunks, even,
+  40..64), `fog` (`low` / `medium` / `high`), `sky` (`low` / `high`), `show_fps` (`off` / `fps` / `full`), `number_keys`
+  (`hotbar` / `classic`), `mouse_wheel` (`hotbar` / `off`), `hotbar` (5 spell ids 0..15 or `-`, comma-separated; a wheel
+  pick that binds a slot saves it); a file from before [ui-1] reads with their defaults; `#` comments and blank lines are skipped, unknown keys are skipped (a newer
   file stays readable). A bad line makes the whole file count as absent (`Settings: PATH: line N: ...` warning) and
   the defaults are used (0.6, on, 1.0, 60, on). **Headless runs never read or write it**: gates see the defaults.
   Command-line flags win over it (`--scale`, `--no-vsync`, `--present`) until the player changes that same setting
@@ -205,8 +308,42 @@ Built in `[wp-4]` (2026-11-23). `vortex::GameSettings`, its file and the HUD `Se
   the feet area's edge (`sim::DistanceToPlayAreaEdge` against `sim::PlayAreaOf`, where the walls stop the player),
   `EDGE OF THE FIELD` is drawn centred 40 px x text scale above the screen centre, amber (255, 214, 120), its alpha
   rising from 120 to 255 as the edge comes nearer. Not while paused or joining.
-- **Session corner text**: the top right of a session shows `N fps   cpu X ms   gpu Y ms` (`Engine::LivePerformance`:
-  the `CPU: frame` profiler average and the last GPU pass sum without upload). Offline keeps `N fps` (F3 has the rest).
+- **Corner text** ([ui-1]): the top right is empty by default. Gameplay, Frame rate: `fps` shows `N fps`, `full` adds
+  `cpu X ms   gpu Y ms` (`Engine::LivePerformance`: the `CPU: frame` profiler average and the last GPU pass sum
+  without upload), offline and in a session. A session's ping of 150 ms or more shows as `PING N MS` there.
+
+### Graphics presets and their cost
+
+| Preset | Render scale | View distance | Fog | Sky detail |
+|---|---|---|---|---|
+| Low (the default) | 0.6 | 48 chunks, 92 m | low | low |
+| Medium | 0.75 | 56 chunks, 108 m | medium | high |
+| High | 1.0 | 64 chunks, 124 m | high | high |
+| Ultra | 1.5 (supersampled) | 64 chunks, 124 m | high | high |
+
+Measured (m) 2026-12-09 on this PC's Intel(R) Graphics (the Windows laptop, not the UHD 620), headless, 1280x720
+output, the G21 camera (`--camera=-1,61,65,-0.241,-0.55`), `--frames 1200`, the median of the last 120 frames
+(`GPU sum p50`), with `--scale`, `--fog`, `--sky` and `--view-chunks`. Other sessions shared the GPU: the same Low run
+gave 1.71 to 4.47 ms, so only the lowest run of each case counts, and the ratios matter more than the values.
+
+| Case | GPU sum | render target | chunk store |
+|---|---|---|---|
+| Low | 1.71 ms | 768 x 432 | 3441 / 12 288 |
+| Medium | 2.95 ms | 960 x 540 | 4745 |
+| High | 5.43 ms | 1280 x 720 | 6295 |
+| Ultra | 10.59 ms | 1920 x 1080 | 6295 |
+| render scale 2.0 (Custom), 48 chunks | 19.25 ms | 2560 x 1440 | 3441 |
+| Low with fog medium / high, sky high | 1.70-2.81 ms, within the noise: composite stays 0.20 of gbuffer in every run | | |
+| Low at 56 / 64 / 80 chunks | 2.44 / 2.62 / 2.95 ms | 768 x 432 | 4745 / 6295 / 10 454, **2012 store-full loads at 80** |
+
+- The cost follows the pixel count: High is 2.8x Low (the pixel ratio is 2.8), Ultra 6.2x (6.25). On the UHD 620 the
+  Low preset is the build before [ui-1] (same values, same cost); High and Ultra are for a GTX 1650 or better.
+- The view distance stops at 64 chunks: 80 chunks filled the chunk store (10 454 of 12 288 slots, 2012 loads refused),
+  and the game stays under 7000 (contract "A chunk is 32^3 voxels"). 64 chunks takes 6295 slots, with room for edits
+  and rubble. A session keeps the server's 48-chunk window: a wider client window needs its sync and store cost
+  measured with the bots first ("Next" in the header).
+- The HUD: the play HUD 245 quads, 0.01 ms; the spell wheel open 617 quads, 0.01 ms (`hud` pass; the dim is in present,
+  L6); the settings page 183-523 quads, 0.02-0.04 ms.
 
 ## Rendering and cost
 
@@ -233,7 +370,8 @@ Measured on the UHD 620, headless, 1280x720 output, median of 120 frames:
 
 | Case | quads | GPU hud |
 |---|---|---|
-| play HUD (crosshair, mode panel, hints, fps) | 149 | 0.01 ms |
+| play HUD before [ui-1] (crosshair, mode panel, hints, fps) | 149 | 0.01 ms |
+| play HUD of [ui-1] (minimap, vitals, hotbar; this PC's Intel(R) Graphics) | 245 | 0.01 ms |
 | pause menu (dim in present) | 71 | 0.01 ms |
 | pause menu with a full-screen dim quad (first version) | 223 | 0.17 ms |
 | `--no-hud` | 0 | 0.00 ms |
@@ -275,11 +413,23 @@ for the engine has no licence question.
   `VxHudQuad` layout == `HudQuad`, `VX_HUD_CELLS_X/Y` == font grid.
 - `GameSettings.RoundTripsAndRefusesBadValues` (format, parse, each bad value refused with `line N:` and nothing
   changed, the file saved into a new folder and read back), `GameSettings.UnknownKeysAndCommentsAreSkipped`,
-  `SettingsPage.ActivatingCyclesThePresets`, `SettingsPage.BackClosesThePage`.
-- Headless: the game run logs `HUD: N quads drawn on the last frame` (149 in the default run) and
+  `GraphicsPresets.LowIsTheDefaultAndEachPresetRoundTrips`, `SettingsPage.ActivatingCyclesThePresets`,
+  `SettingsPage.TabsAreClickedAndTheControlsListIsDrawn`, `SettingsPage.BackClosesThePage`.
+- [ui-1]: `RadialPicker.SectorsGoClockwiseFromTheTopWithADeadZone`,
+  `RadialPicker.ThePointerIsClampedTheEdgeHasHysteresisAndTheMiddleCancels`, `HudMenu.ReservedHeaderAndBodyWidenThePanel`,
+  `HudMenu.InputReadsTheArrowsAndTheTabKeys`.
+- Headless: the game run logs `HUD: N quads drawn on the last frame` (245 in the default run since [ui-1]) and
   its screenshot shows the HUD; `--pause-menu` starts with the menu open (screenshot of the
-  menu: Resume, Settings, Quit); `--settings-menu` with the settings page open; `--no-hud` draws nothing
+  menu: Resume, Settings, Controls, Quit); `--settings-menu` with the settings page open; `--settings-tab NAME`
+  (graphics, controls, audio, gameplay) on that tab; `--spell-wheel N` with the spell wheel held open, sector N lit;
+  `--view-chunks N` sets the offline window (even, 40..80 chunks: measuring the view distance); `--no-hud` draws nothing
   (`HUD: 0 quads`, screenshot differs).
+
+## Stages
+
+| ID | Stage | Acceptance |
+|---|---|---|
+| `[ui-1]` | The hotbar and the spell wheel, the clean HUD, the tabbed settings page with graphics presets | GPU-free tests (`RadialPicker.*`, `GraphicsPresets.*`, `SettingsPage.*`, `HudMenu.*`); headless screenshots of the wheel, the play HUD and each tab; the presets' measured cost ("Graphics presets and their cost"). **Built** (windowed feel: owner check 60) |
 
 ## Out of scope
 
