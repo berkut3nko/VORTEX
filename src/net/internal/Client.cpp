@@ -519,6 +519,12 @@ namespace vortex::net {
         return 0;
     }
 
+    uint8_t Client::AreaOf(uint8_t slot) const {
+        for (const RosterEntry& e : m_Impl->roster.players)
+            if (e.slot == slot) return e.area;
+        return 0;
+    }
+
     sim::TeamId Client::TeamOf(uint8_t slot) const {
         for (const RosterEntry& e : m_Impl->roster.players)
             if (e.slot == slot) return e.team;
