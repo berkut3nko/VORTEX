@@ -192,8 +192,8 @@ namespace vortex::net {
         return std::max<uint8_t>(pl.state.spellCharge, 1);
     }
 
-    uint32_t Server::Impl::EmitGroup(const sim::BlastResult& r) {
-        if (r.search.islandBoxUnloaded + r.search.attachedByUnloaded + r.search.neckUnloaded > 0)
+    uint32_t Server::Impl::EmitGroup(const sim::BlastResult& r, bool unloadedSearchOk) {
+        if (!unloadedSearchOk && r.search.islandBoxUnloaded + r.search.attachedByUnloaded + r.search.neckUnloaded > 0)
             Fail("an island search met a chunk that is not loaded (the window must hold every flood box)");
         uint32_t emitted = 0;
         for (const sim::AppliedOp& applied : r.ops) {
@@ -390,6 +390,90 @@ namespace vortex::net {
         for (const sim::Zone& z : zone->simulation->Zones().All())
             if (z.EndTick() > tick && zones.size() < kMaxBaselineZones) zones.push_back(z);
         return zones;
+    }
+
+    void Server::Impl::RunSpread() {
+        if (failed || !zone->simulation->Config().spread) return;
+        sim::SpreadDriver& driver = zone->spread;
+        if (Zoned() && !driver.mayIndex) {
+            // A chunk is stepped by one zone only: never one another zone's fire holds awake. One it holds dormant (it left
+            // that zone's window) moves here.
+            const Zone* self = zone;
+            driver.mayIndex = [this, self](const glm::ivec3& c) {
+                for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
+                    if (z.get() == self || !z->simulation || !z->spread.Indexes(c)) continue;
+                    if (!z->spread.IsDormant(c)) return false;
+                    z->spread.Forget(c);
+                }
+                return true;
+            };
+        }
+        if (Zoned() && Tick() % sim::kSpreadSlotTicks == 0) {
+            // Dormant chunks another zone holds loaded, and orphans this zone has loaded now, are taken over.
+            const std::vector<glm::ivec3> dormant = driver.DormantChunks();
+            if (!dormant.empty()) HandOverFire(*zone, dormant);
+            const voxel::World& world = zone->simulation->World();
+            std::erase_if(orphanFire, [&](const glm::ivec3& c) {
+                if (!world.IsChunkLoaded(c)) return false;
+                for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
+                    if (!z->simulation || !z->spread.Indexes(c)) continue;
+                    if (!z->spread.IsDormant(c)) return true;   // another zone steps it
+                    z->spread.Forget(c);
+                }
+                driver.Adopt(world, c);   // no fire left in it: nothing indexed, and it leaves the list
+                return true;
+            });
+        }
+        std::vector<sim::AppliedOp> ops;
+        zone->simulation->Replication().refuseNewPieces = entityCredit <= 0;
+        const std::vector<sim::BlastResult> sites = driver.Tick(*zone->simulation, nullptr, &ops);
+        zone->simulation->Replication().refuseNewPieces = false;
+        spreadEmitting = true;
+        for (const sim::AppliedOp& applied : ops) {
+            if (failed || !CheckOp(applied.result)) break;
+            EmitOp(applied.op, applied.result);
+            ++stats.spreadOps;
+        }
+        spreadEmitting = false;
+        // A site at the window's edge may meet a chunk that is not loaded: its search waits, the session goes on.
+        for (const sim::BlastResult& group : sites) {
+            if (failed) break;
+            stats.spreadOps += EmitGroup(group, true);
+        }
+        const std::vector<glm::ivec3> dropped = driver.TakeDropped();
+        if (Zoned() && !dropped.empty()) HandOverFire(*zone, dropped);
+    }
+
+    std::vector<glm::ivec3> Server::Impl::HandOverFire(Zone& from, std::span<const glm::ivec3> chunks) {
+        std::vector<glm::ivec3> left;
+        for (const glm::ivec3& c : chunks) {
+            bool taken = false;
+            for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
+                if (z.get() == &from || !z->simulation || !z->simulation->World().IsChunkLoaded(c)) continue;
+                if (z->spread.Indexes(c) && !z->spread.IsDormant(c)) {
+                    taken = true;   // that zone steps it already
+                    break;
+                }
+                z->spread.Adopt(z->simulation->World(), c);
+                taken = true;   // indexed there now, or no fire left in its copy
+                break;
+            }
+            if (taken) from.spread.Forget(c);
+            else left.push_back(c);
+        }
+        return left;
+    }
+
+    std::string Server::SpreadLine() const {
+        std::string out;
+        for (const auto& z : m_Impl->zoneSet.zones) {
+            if (!z->simulation) continue;
+            std::string line = sim::FormatSpreadLine(z->spread.Stats(), z->spread.StepIndex());
+            if (m_Impl->zoneSet.zones.size() > 1) line.insert(8, std::format("zone {}: ", z->id));
+            out += line + "\n";
+        }
+        out += std::format("Spread: server: ops {}, bytes {}", m_Impl->stats.spreadOps, m_Impl->stats.spreadBytes);
+        return out;
     }
 
     std::string Server::MagicLine() const {

@@ -166,6 +166,9 @@ export namespace vortex::voxel {
         /// flags (no collider, weightless, in the foliage fire class). Set at ids kClothFirstId.. so that an id appended
         /// before them on another branch keeps its value.
         uint8_t clothCrimson = 0, clothOchre = 0, clothIndigo = 0;
+        /// [spread-S2] The thatch fire class (spread.md "Materials of S2"): kindle stages thatch_k1..k2 and burn stages
+        /// thatch_b1..b3, appended after the cloth ids.
+        uint8_t thatchK1 = 0, thatchB1 = 0;
     };
 
     /// @brief The world palette id of the first cloth material (crimson, then ochre and indigo).

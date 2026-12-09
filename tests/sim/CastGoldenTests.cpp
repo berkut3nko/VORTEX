@@ -386,9 +386,14 @@ namespace {
     // 2026-12-08 when a tap of spell 9 became the Fireball and the script gained a full-charge Meltdown Beam (0x0d08f4767b23df51
     // before), again when Permafrost Climb laid ledges and Punch reached 4 m (0xcb5531596b60c148 before), and again when
     // Molten Pour ran the pour grid (magic.md "Molten Pour's pour"; 0xd40ed8c09fd9eda2 before), and again when the grid's box
-    // sweep joined its visits (0xc6de25fdf9cda2ab before; the ops are the same).
-    constexpr uint64_t kOfflineGolden = 0x7c7b25e25b76c72a;
-    constexpr uint64_t kServerGolden = 0x7c7b25e25b76c72a;
+    // sweep joined its visits (0xc6de25fdf9cda2ab before; the ops are the same), and again for [spread-S2]
+    // (0x7c7b25e25b76c72a for both before): the Turning table maps more materials (Heat lights timber, Ignite lights every
+    // flammable class), and ServerConfig now runs fire, so the server's pitch owners keep their expiry backstop
+    // (kPitchBackstopTicks) where the offline run without fire keeps the spell's lifetime. This script runs no fire
+    // driver, so the two runs differ from spell 7 on. The server value changed again when the backstop became
+    // kPitchBurnoutTicks + 2 slots (0x89f9d9c56cd3c4f0 with 2 x kPitchBurnoutTicks).
+    constexpr uint64_t kOfflineGolden = 0x390c109d6d70ad6d;
+    constexpr uint64_t kServerGolden = 0x7102f5cc91a234f2;
 }
 
 TEST(CastGolden, EveryOpOfEverySpellIsAsBefore) {

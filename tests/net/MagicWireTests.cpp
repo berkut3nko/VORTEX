@@ -132,7 +132,7 @@ TEST(Wire, MagicOpsRoundTrip) {
 
 TEST(Wire, MagicOpsRefuseLimitsAndTrailingBytes) {
     sim::WorldOp op = sim::WorldOp::Map(voxel::Map_Knit, TestShape(voxel::kShapeSphere));
-    for (const uint8_t map : {uint8_t{0}, uint8_t{16}}) {
+    for (const uint8_t map : {uint8_t{0}, uint8_t{voxel::kTurningMapCount}}) {
         sim::WorldOp bad = op;
         bad.map = map;
         EXPECT_FALSE(Decodes(bad)) << "map " << int(map);
@@ -567,7 +567,8 @@ TEST(SessionFile, BuildHashSeesTheSpellAndTurningTables) {
     const voxel::TurningTable& turning = voxel::WorldTurningTable();
     const uint64_t spellHash = sim::SpellTableHash(spells), turningHash = voxel::TurningTableHash(turning);
     const auto hashOf = [&](uint64_t s, uint64_t t) {
-        return net::BuildHashOf(net::kProtocolVersion, voxel::kGeneratorGoldenHash, table, sim::kPlayerRuleRevision, voxel::kLandGoldenHash, s, t);
+        return net::BuildHashOf(net::kProtocolVersion, voxel::kGeneratorGoldenHash, table, sim::kPlayerRuleRevision, voxel::kLandGoldenHash, s, t,
+                                 voxel::SpreadTableHash(voxel::WorldSpreadTable()));
     };
     EXPECT_EQ(net::BuildHash(materials), hashOf(spellHash, turningHash));
     sim::SpellTable changed = spells;
@@ -578,4 +579,11 @@ TEST(SessionFile, BuildHashSeesTheSpellAndTurningTables) {
     ++mapped.maps[voxel::Map_Knit][1];
     EXPECT_NE(voxel::TurningTableHash(mapped), turningHash);
     EXPECT_NE(hashOf(spellHash, voxel::TurningTableHash(mapped)), net::BuildHash(materials));
+    // [spread-S2]: the fire table is part of the build hash too.
+    voxel::SpreadTable fire = voxel::WorldSpreadTable();
+    ++fire.classes[voxel::Class_Pitch].pace;
+    EXPECT_NE(voxel::SpreadTableHash(fire), voxel::SpreadTableHash(voxel::WorldSpreadTable()));
+    EXPECT_NE(net::BuildHashOf(net::kProtocolVersion, voxel::kGeneratorGoldenHash, table, sim::kPlayerRuleRevision, voxel::kLandGoldenHash,
+                               spellHash, turningHash, voxel::SpreadTableHash(fire)),
+              net::BuildHash(materials));
 }

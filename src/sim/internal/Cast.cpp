@@ -532,10 +532,12 @@ namespace vortex::sim {
         }
 
         int CastPlanner::NewOwner(uint8_t layer, uint8_t expiryMap, uint32_t lifetime, const voxel::ShapeQ* shape, uint32_t delay) {
-            if (pitchBurnsOut && layer == 0 && expiryMap == def.expiryMap) {
-                expiryMap = 0;
-                lifetime = pitchLife;
-            }
+            // [spread-S2] The fire rule burns the pitch out; its expiry stays as the backstop, twice the longest burn after
+            // the fill lands (CastPlanner::Apply), so a fire the credits slowed still ends.
+            const bool fromLanding = pitchBurnsOut && layer == 0 && expiryMap == def.expiryMap;
+            if (fromLanding) lifetime = kPitchBackstopTicks;
+            ownerLife.push_back(lifetime);
+            ownerFromLanding.push_back(fromLanding);
             KnitOwnerInfo info;
             info.layer = layer;
             info.expiryMap = expiryMap;

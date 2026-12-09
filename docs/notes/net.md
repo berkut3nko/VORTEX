@@ -179,7 +179,9 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   with [mag-1] as sim values and are on the wire since protocol 14 ([mag-2]); 9 `CarveCapsule` was reserved by protocol 14
   with its layout ("Magic" below) and is decoded since [mag-3] (no protocol bump: the layout and the value were the
   bump's). A new `WorldOpKind` takes the next
-  free value (10: spread's `SpreadStep`), a new event the next free one after 44.
+  free value (10 stays reserved for spread's `SpreadStep`: [spread-S2] sends the fire as `MapMask` ops instead), a new
+  event the next free one after 44. `voxel::TurningMapId` values on the wire: 1 `Ignite` to 15 as magic.md lists them,
+  16 `Burn` ([spread-S2], protocol 30; `kTurningMapCount` 17).
 - **This list is the registry** (magic.md amendment 4, 2026-11-21): every new `WorldOpKind`, event kind, message type,
   refusal, rejection, template, generator and `PlayerButton` value takes the **next free value when it lands** and is
   added here in the same commit. Numbers written in a design (spread.md, shred.md Part 3, mechanisms.md, magic.md) are

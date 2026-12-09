@@ -237,6 +237,8 @@ namespace vortex::net {
         if (entity) {
             stats.entityEventBytes += bytes;
             entityCredit -= static_cast<int64_t>(bytes);
+        } else if (spreadEmitting) {
+            stats.spreadBytes += bytes;   // [spread-S2] the fire's own byte credit paid it (SpreadDriver)
         } else {
             eventCredit -= static_cast<int64_t>(bytes);
         }
@@ -767,6 +769,7 @@ namespace vortex::net {
             if (z == order.front()) s.RefillCredits();
             s.RunCasts();
             s.RunScheduledSpells();
+            s.RunSpread();
             lap(4);
         }
         {
