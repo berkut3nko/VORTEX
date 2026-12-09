@@ -838,3 +838,66 @@ TEST(World, AHiddenInstallNextToAnEditIsShown) {
     EXPECT_EQ(WorldHash(a, min, min + size).hash, WorldHash(b, min, min + size).hash);
     jobs.WaitIdle();
 }
+
+// The live world server ended its session twice (2026-12-08): a spell's carve met a chunk its sim zone had not loaded. With
+// World::SetWholeEdits (a session server's worlds) an edit that touches a chunk still Loading changes nothing anywhere and
+// says so (refusedWhole, the chunk in `skipped`); the same edit without it changes the loaded neighbour (the old partial
+// edit that the server could only end the session on).
+TEST(World, AWholeEditThatMeetsALoadingChunkChangesNothing) {
+    Bench b;
+    b.Load();
+    const glm::ivec3 held(0, 1, 0);
+    // Unload and reload the held chunk's column through a window move and back, holding its generation.
+    b.generator->Hold(held);
+    const ReleaseOnExit release{*b.generator};
+    b.world->Update(glm::dvec3(16.0 * 12.0, 20.0, 0.0));
+    for (int i = 0; i < 400 && b.world->StateOf(held) != CellState::Loading; ++i) {
+        b.world->Update(glm::dvec3(0.0, 20.0, 0.0));
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_EQ(b.world->StateOf(held), CellState::Loading);
+    const glm::ivec3 neighbour(-1, 1, 0);
+    for (int i = 0; i < 2000 && !b.world->IsChunkLoaded(neighbour); ++i) {   // the rest of the column comes back; held waits
+        b.world->Update(glm::dvec3(0.0, 20.0, 0.0));
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_TRUE(b.world->IsChunkLoaded(neighbour));
+    const uint64_t before = HashOf(*b.world, neighbour);
+    const SphereQ across{glm::ivec3(0, 40, 8) * 16, 4 * 16};   // over the x border of the two chunks, at the ground
+
+    b.world->SetWholeEdits(true);
+    EditReport whole;
+    EXPECT_EQ(b.world->CarveSphereQ(across, 400, nullptr, &whole), 0u);
+    EXPECT_TRUE(whole.refusedWhole);
+    EXPECT_FALSE(whole.Complete());
+    EXPECT_EQ(whole.skipped, std::vector<glm::ivec3>{held});
+    EXPECT_TRUE(whole.changed.empty());
+    EXPECT_EQ(HashOf(*b.world, neighbour), before) << "nothing changed in the loaded neighbour";
+
+    b.world->SetWholeEdits(false);
+    EditReport partial;
+    EXPECT_GT(b.world->CarveSphereQ(across, 400, nullptr, &partial), 0u);
+    EXPECT_FALSE(partial.refusedWhole);
+    EXPECT_EQ(partial.skipped, std::vector<glm::ivec3>{held});
+    EXPECT_NE(HashOf(*b.world, neighbour), before) << "without whole edits the loaded part changes";
+}
+
+// Under a full-height window's floor (and over its ceiling) no machine holds a chunk: with SetWholeEdits a carve at the floor
+// is complete (the explore run of 2026-12-09: a Meltdown Beam bored to a window floor 2 m under the ground and ended the
+// session). Its result in the window is the same as without.
+TEST(World, AWholeEditAtTheFloorOfAFullHeightWindowIsComplete) {
+    Bench a, b;
+    a.Load();
+    b.Load();
+    b.world->SetWholeEdits(true);
+    const SphereQ floor{glm::ivec3(3, -30, 5) * 16, 6 * 16};   // row -1 is voxels -32..-1: the sphere reaches row -2
+    EditReport partial, whole;
+    const uint32_t changedA = a.world->CarveSphereQ(floor, 400, nullptr, &partial);
+    const uint32_t changedB = b.world->CarveSphereQ(floor, 400, nullptr, &whole);
+    EXPECT_FALSE(partial.Complete()) << "the row under the floor is reported without whole edits";
+    EXPECT_TRUE(whole.Complete());
+    EXPECT_FALSE(whole.refusedWhole);
+    EXPECT_GT(changedB, 0u);
+    EXPECT_EQ(changedA, changedB);
+    EXPECT_EQ(a.Hash(), b.Hash());
+}

@@ -196,6 +196,9 @@ export namespace vortex::voxel {
         /// it was refused whole, nothing changed. Decided from integers and the ceiling only, so
         /// every machine with the same height range refuses the same edits; not part of Complete().
         bool outOfBounds = false;
+        /// World::SetWholeEdits only: a chunk the edit touches inside the window's range is not loaded (a zone's
+        /// loading strip): the edit was refused whole, nothing changed, and `skipped` names those chunks.
+        bool refusedWhole = false;
         /// Chunks in which the edit changed at least one voxel, in visit order (networking stage
         /// 7a: what a server marks modified; a chunk the edit did not change still equals the
         /// generator's output wherever it did not before).
@@ -402,6 +405,11 @@ export namespace vortex::voxel {
         std::span<const uint64_t> GridPageRevisions() const { return m_GridPages; }
         /// @brief True if the window has a fixed vertical range (WorldConfig::fullHeight with known bounds).
         bool FullHeight() const { return m_FullHeight; }
+        /// @brief All-or-nothing edits (a session server's worlds, networking "Chunk sync"): an edit (no clip) that
+        /// touches a chunk inside the window that is not loaded changes nothing and sets EditReport::refusedWhole;
+        /// rows above or below a full-height window's range hold no chunk on any machine and are not reported.
+        void SetWholeEdits(bool on) { m_WholeEdits = on; }
+        bool WholeEdits() const { return m_WholeEdits; }
         /// @brief World height (metres) above which nothing may be built: the top of the fixed
         /// range, +infinity without one.
         double BuildCeiling() const;
@@ -710,6 +718,7 @@ export namespace vortex::voxel {
         std::shared_ptr<Shared> m_Shared;
 
         bool m_FullHeight = false;
+        bool m_WholeEdits = false;
         bool m_Pack = false;
         uint32_t m_CellCount = 0;
         uint32_t m_ColumnCount = 0;

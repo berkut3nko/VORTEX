@@ -40,7 +40,7 @@ import :server_impl;
 
 // Server::Impl: Hollowkeep's event on a world server ([castle-8], castle-siege.md "Entry: walk in from the open world",
 // "Time limits and the reset"). One sim zone with a fixed window round the dome holds the castle's mechanisms and props;
-// it loads when a player comes within 300 m and ends 60 s after the last one left, in Open only. A player whose feet
+// it loads when a player comes within 200 m (kEventLoadMetres) and ends 60 s after the last one left, in Open only. A player whose feet
 // come within 120 m (the band's outer edge) moves into it, and moves back into a world zone past 124 m. The world stays
 // a sandbox: the event's rules run for the event zone's members only (CastleScope).
 namespace vortex::net {
@@ -140,7 +140,7 @@ namespace vortex::net {
             if (t % 10 == 0 && BoxLoaded(ez->simulation->World(), lo, hi)) BuildCastleBodies();
             return;
         }
-        // The zone ends only in Open, with nobody in it or on the way to it, 60 s after the last player left 300 m.
+        // The zone ends only in Open, with nobody in it or on the way to it, 60 s after the last player left 200 m.
         if (cw.resetTick != 0 || castleEvent.run.state.phase != sim::CastlePhase::Open || fight.round.phase != sim::RoundPhase::Warmup) return;
         if (t - cw.lastNearTick < kEventEndTicks) return;
         for (const auto& [id, p] : peerTable.peers)
@@ -155,10 +155,38 @@ namespace vortex::net {
         Log::Info("Castle: the event zone {} ended at tick {}: nobody within {:.0f} m for {} s", id, t, kEventLoadMetres, kEventEndTicks / 60);
     }
 
+    bool Server::Impl::YieldEventZone() {
+        // Players before the castle's preload (open-world.md "Shared areas", the leash): the event zone ends early when a
+        // player's new zone does not fit and nobody is in the event zone, on the way into it or waiting for its schedule,
+        // in Open only (as its normal end). A player near the dome makes it again once the budget has room.
+        if (!castleEvent.world || castleEvent.world->zoneId == 0) return false;
+        CastleWorld& cw = *castleEvent.world;
+        if (cw.resetTick != 0 || castleEvent.run.state.phase != sim::CastlePhase::Open || fight.round.phase != sim::RoundPhase::Warmup) return false;
+        for (const auto& [id, p] : peerTable.peers)
+            if (p.player && (p.zoneId == cw.zoneId || p.targetZone == cw.zoneId)) return false;
+        Zone* ez = EventZone();
+        if (ez == nullptr || !ez->castContext.schedule.empty()) return false;
+        const uint32_t id = cw.zoneId;
+        EndZone(id);
+        cw.zoneId = 0;
+        cw.built = false;
+        castleEvent.run.state = sim::CastleEventState{};
+        ++cw.stats.ends;
+        ++cw.stats.yields;
+        Log::Info("Castle: the event zone {} ended at tick {}: a player's new zone needs its slots", id, Tick());
+        return true;
+    }
+
     void Server::Impl::MakeEventZone() {
         CastleWorld& cw = *castleEvent.world;
         uint64_t estimate = 0, used = 0;
-        if (!ZoneBudgetAllows(kEventZoneChunks, estimate, used)) {
+        // The preload leaves room for one more lone zone (a player who walks out next): players come first (YieldEventZone).
+        uint64_t lone = 0, ignored = 0;
+        const bool roomForOneMore = settings.session.zoneWindowChunks == 0 ||
+                                    (ZoneBudgetAllows(static_cast<int32_t>(settings.session.zoneWindowChunks), lone, ignored) &&
+                                     ZoneBudgetAllows(kEventZoneChunks, estimate, used) &&
+                                     (used + estimate + lone) * 100 <= static_cast<uint64_t>(zoneSet.zoneConfig.chunkCapacity) * 95);
+        if (!roomForOneMore || !ZoneBudgetAllows(kEventZoneChunks, estimate, used)) {
             if (!cw.refusedLogged)
                 Log::Warn("Castle: zone budget: no event zone yet: {} slots in use and about {} more would pass 95 % of {}", used, estimate,
                           zoneSet.zoneConfig.chunkCapacity);
@@ -581,9 +609,9 @@ namespace vortex::net {
         uint32_t members = 0;
         for (const auto& [id, p] : peerTable.peers) members += p.player && InEventZone(p) ? 1u : 0u;
         const Zone* ez = EventZone();
-        return std::format("Castle: world: event zone {} ({}), {} member(s), phase {}, loads {}, ends {}, enters {}, leaves {}, guard refused {}, "
+        return std::format("Castle: world: event zone {} ({}), {} member(s), phase {}, loads {}, ends {} ({} for players' zones), enters {}, leaves {}, guard refused {}, "
                            "resets {} (last: {} chunks, {} bodies, {} moved out, {:.1f} KiB to {} client(s), {:.1f} ms over {} ticks, at most {} chunks and {:.1f} ms a tick){}, store {} slots",
-                           cw.zoneId, cw.built ? "built" : ez ? "loading" : "none", members, sim::ToString(fight.round.phase), cw.stats.loads, cw.stats.ends,
+                           cw.zoneId, cw.built ? "built" : ez ? "loading" : "none", members, sim::ToString(fight.round.phase), cw.stats.loads, cw.stats.ends, cw.stats.yields,
                            cw.stats.enters, cw.stats.leaves, cw.stats.guardRefused, cw.stats.resets, cw.stats.lastResetChunks,
                            cw.stats.lastResetBodies, cw.stats.lastResetMoved, static_cast<double>(cw.stats.lastResetBytes) / 1024.0,
                            cw.stats.lastResetClients, cw.stats.lastResetMs, cw.stats.lastResetTicks, cw.stats.lastResetMaxChunks,

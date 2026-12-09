@@ -222,6 +222,8 @@ export namespace vortex::net {
         uint32_t oversizeEvents = 0;      ///< Events larger than the burst (sent anyway, logged).
         uint32_t searchErrors = 0;        ///< Sum of CastRecord::searchErrors.
         uint32_t incompleteOps = 0;       ///< Operations the server's own world could not apply in full: an error.
+        uint32_t opsRefusedNotLoaded = 0; ///< Operations refused whole: a chunk they touch was not loaded in the zone (not sent).
+        uint32_t searchesNotLoaded = 0;   ///< Island searches that met a chunk not loaded in the zone (nothing freed; not an error).
         uint32_t clientsJoined = 0, clientsRefused = 0;
         uint32_t clientsDisconnected = 0; ///< Joined clients that left (or were dropped when the session failed).
         uint32_t peersTimedOut = 0;       ///< Peers that sent no Hello in time, or never took their refusal.
@@ -347,6 +349,7 @@ export namespace vortex::net {
         // [mag-2] Spells (docs/design/magic.md; the `Magic: server:` and `Zones:` lines).
         uint32_t spellCasts = 0;          ///< spells run (CastSpell passed)
         uint32_t spellsRefused = 0;       ///< Spell edges refused at capture or at the run (every CastRejection)
+        uint32_t refusedMovesCharged = 0; ///< Dash and Meteor Leap runs refused after their move started: charged their mana anyway
         uint32_t spellOps = 0;            ///< terrain operations of spells: at the cast, and scheduled ones (bands, blows, expiries, site checks)
         uint64_t spellBytes = 0;          ///< event bytes of spells: their CastFx, operations, object events and zone events
         uint32_t zonesEmitted = 0;        ///< ZoneStart events

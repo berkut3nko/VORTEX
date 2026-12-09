@@ -88,7 +88,7 @@ namespace vortex::net {
         return sim::ManaAt(spellTable, c, tick) >= sim::SpellManaCost(spellTable, input.spell, sim::SpellGesture{});
     }
 
-    void Server::Impl::CaptureSpell(Peer& p, const sim::PlayerInput& input, const sim::PlayerState& at, uint8_t chargeTicks) {
+    void Server::Impl::CaptureSpell(Peer& p, const sim::PlayerInput& input, const sim::PlayerState& at, uint8_t chargeTicks, bool moveStarted) {
         Player& pl = *p.player;
         if (input.spell < 16) pl.spellElement = static_cast<uint8_t>(sim::ElementOf(input.spell));
         const auto reject = [&](CastRejection why) {
@@ -119,6 +119,7 @@ namespace vortex::net {
         }
         q.spell = true;
         q.chargeTicks = chargeTicks;
+        q.moveStarted = moveStarted;
         q.team = cast.team;
         q.request.player = cast.player;
         q.request.inputTick = input.tick;
@@ -157,9 +158,12 @@ namespace vortex::net {
         const sim::PlayerState* at = pl.StateAt(in.tick);
         // The charge: the Charge ticks counted up to the tick before the Spell edge's (the repeats of its held input).
         const sim::PlayerState* before = in.tick > 0 ? pl.StateAt(in.tick - 1) : nullptr;
-        CaptureSpell(p, in, at != nullptr ? *at : pl.state, before != nullptr ? before->spellCharge : pl.state.spellCharge);
-        // Its client moved from the input's tick on: the move starts now, less the ticks it has run there.
-        if (allowed && sim::StartSpellMove(pl.state, in.spell, sim::LookDirection(in.yaw, in.pitch))) {
+        // Its client moved from the input's tick on: the move starts now, less the ticks it has run there (after the capture,
+        // which reads the state at the input's tick; a probe tells the capture whether it starts).
+        sim::PlayerState probe = pl.state;
+        const bool moves = allowed && sim::StartSpellMove(probe, in.spell, sim::LookDirection(in.yaw, in.pitch));
+        CaptureSpell(p, in, at != nullptr ? *at : pl.state, before != nullptr ? before->spellCharge : pl.state.spellCharge, moves);
+        if (moves && sim::StartSpellMove(pl.state, in.spell, sim::LookDirection(in.yaw, in.pitch))) {
             const uint32_t ran = now - in.tick;
             pl.state.dashLeft = static_cast<uint8_t>(pl.state.dashLeft > ran ? pl.state.dashLeft - ran : 0u);
         }
@@ -193,11 +197,20 @@ namespace vortex::net {
     }
 
     uint32_t Server::Impl::EmitGroup(const sim::BlastResult& r) {
-        if (r.search.islandBoxUnloaded + r.search.attachedByUnloaded + r.search.neckUnloaded > 0)
-            Fail("an island search met a chunk that is not loaded (the window must hold every flood box)");
+        // A search that met a chunk not loaded in this sim zone (its loading strip) freed nothing there: the server's own
+        // world decided it, and the clients apply only what is sent (the sim logs it).
+        // A fixed window holds every flood box (sim::CastFitsRegion): there it is a broken session.
+        if (r.search.islandBoxUnloaded + r.search.attachedByUnloaded + r.search.neckUnloaded > 0) {
+            if (Zoned()) ++stats.searchesNotLoaded;
+            else Fail("an island search met a chunk that is not loaded (the window must hold every flood box)");
+        }
         uint32_t emitted = 0;
         for (const sim::AppliedOp& applied : r.ops) {
-            if (failed || !CheckOp(applied.result)) break;
+            if (failed) break;
+            if (!CheckOp(applied.result, &applied.op)) {
+                if (failed) break;
+                continue;   // refused whole: nothing changed, nothing is sent
+            }
             EmitOp(applied.op, applied.result);
             ++emitted;
         }
@@ -229,14 +242,30 @@ namespace vortex::net {
                 p->player->gestures.erase(g);
             }
         }
+        // A Dash or a Meteor Leap moved its caster at its Spell edge (StepPlayer or LateSpell, after SpellAllowed found the
+        // mana): a run refused later (Outside at the map's or the zone's edge, the dome guard, a full edit store, an arc with
+        // no ground) still costs that mana, or such a move is free there. A move that never started costs nothing.
+        const auto chargeRefusedMove = [&] {
+            if (!q.moveStarted || q.player == 0) return;
+            const auto it = zone->castContext.casters.find(q.player);
+            if (it == zone->castContext.casters.end()) return;
+            sim::CasterState& c = it->second;
+            const uint32_t cost = sim::SpellManaCost(spellTable, cast.spell, sim::SpellGesture{});
+            const uint16_t have = sim::ManaAt(spellTable, c, Tick());
+            c.mana = static_cast<uint16_t>(have > cost ? have - cost : 0u);
+            c.manaTick = Tick();
+            ++stats.refusedMovesCharged;
+        };
         if (zoneSet.editStoreFull) {
             // [world-2b2] The edit store is over its cap: no new edits (open-world.md "The edit store").
+            chargeRefusedMove();
             ++stats.spellsRefused;
             MarkRejected(q, CastRejection::Outside);
             return;
         }
         if (castleEvent.world && DomeGuardRefuses(q.player, SpellAimPoint(q.request), kSpellGuardMetres)) {
             // [castle-8] The dome guard: a spell from outside the dome that may reach it (castle-siege.md "Entry").
+            chargeRefusedMove();
             ++stats.spellsRefused;
             MarkRejected(q, CastRejection::Outside);
             return;
@@ -280,6 +309,8 @@ namespace vortex::net {
         stats.maxCastWork = std::max(stats.maxCastWork, work);
         stats.castsOverdue += overdue ? 1u : 0u;
         if (r.refusal != sim::SpellRefusal::None) {
+            // Rooted: no move started. NoMana at run time (an earlier spell spent it): the move still went, the pool empties.
+            if (r.refusal != sim::SpellRefusal::Rooted) chargeRefusedMove();
             ++stats.spellsRefused;
             MarkRejected(q, RejectionOf(r.refusal));
             return;

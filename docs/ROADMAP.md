@@ -20,6 +20,21 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **The live world server's end and three border bugs (2026-12-09, branch `feature/server-crash`):** built, not
+  reviewed by the owner. (1) The server ended its session when a spell's op met a chunk its sim zone had not loaded
+  (a carve under the floor or over the top of the full-height window, or into a moving zone's loading strip). A
+  zone's world now makes all-or-nothing edits (`voxel::World::SetWholeEdits`): rows outside the window are left out
+  (no machine holds them), and an op that meets a chunk not loaded inside the window changes nothing and is not sent
+  (`Server: an operation ... refused whole, not sent`); an island search that meets one only counts. (2) A Dash or a
+  Meteor Leap refused after its move started (Outside at the edge) still costs its mana; player rule 9 caps a fall at
+  55 m/s, gates the player over its step's sweep and stops the feet 24 m over a full-height window's build ceiling.
+  (3) The castle event zone loads within 200 m (was 300 m: the village kept it loaded and the zone budget leashed
+  players), only with room left for one more player zone, and gives its slots to a player's new zone when unused;
+  the owner block's flag `kLeashed` (protocol 30) shows a HUD line while the leash holds the player. (4)
+  Shared areas (open-world.md "Shared areas"): `RosterEntry::area` (protocol 30) names each player's sim zone; the HUD
+  says when another player leaves or rejoins the own area, and the minimap keeps every player (on the rim when far, a
+  ring when apart). Open: the first crash's exact op is not proven (the new warning names the next one); the HUD
+  lines are unchecked in a window (owner check 59).
 - **[amb-1]..[amb-4] the ambient world (2026-12-08):** built, not reviewed by the owner; owner checks 55-58. A
   20-minute day (sun from the east, the moon at night with the exposure up to 2.4x), stars and one cloud layer in the
   composite pass's sky pixels, seeded weather in 6-minute slots (clear, cloudy, rain, fog; snow above 90 m and by
@@ -280,7 +295,7 @@ never been measured.
 
 ## State
 
-Tests: **1575** in ctest: 1567 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1582** in ctest: 1574 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

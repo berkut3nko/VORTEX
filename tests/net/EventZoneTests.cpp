@@ -212,7 +212,7 @@ namespace {
     }
 }
 
-// The event zone loads round the castle while a player is within 300 m; a player who walks from 132 m into the band moves
+// The event zone loads round the castle while a player is within 200 m; a player who walks from 132 m into the band moves
 // into it at 120 m, with no correction and no snap, and gets the castle's mechanisms and props; walking out again past
 // 124 m it moves back into a world zone.
 TEST(EventZone, AWalkInTransfersAtTheBandWithNoCorrection) {
@@ -222,6 +222,7 @@ TEST(EventZone, AWalkInTransfersAtTheBandWithNoCorrection) {
     Field::Bot& bot = f.AddBot();
     ASSERT_TRUE(f.Until([&] { return bot.client->State() == net::ClientState::Playing; }, 1200));
     const uint8_t slot = bot.client->Slot();
+    StandAt(f, bot, w.event.domeCentre + glm::vec2(0.0f, 150.0f));   // within kEventLoadMetres (200 m): the event zone loads
     ASSERT_TRUE(f.Until([&] { return Built(f.server); }, 20000)) << f.server.CastleWorldLine();
     const uint32_t eventZone = f.server.EventZoneId();
     ASSERT_NE(eventZone, 0u);
@@ -264,6 +265,7 @@ TEST(EventZone, ACastFromOutsideTheDomeIsRefused) {
     Field::Bot& bot = f.AddBot();
     ASSERT_TRUE(f.Until([&] { return bot.client->State() == net::ClientState::Playing; }, 1200));
     const uint8_t slot = bot.client->Slot();
+    StandAt(f, bot, w.event.domeCentre + glm::vec2(0.0f, 150.0f));   // within kEventLoadMetres (200 m): the event zone loads
     ASSERT_TRUE(f.Until([&] { return Built(f.server); }, 20000)) << f.server.CastleWorldLine();
     const glm::vec2 centre = w.event.domeCentre;
     // In the band, 104 m south: a member of the event zone, outside the dome. It looks north and a little down.
@@ -301,6 +303,7 @@ TEST(EventZone, TheResetBringsThePristineCastleBackToAClientInView) {
     Field::Bot& bot = f.AddBot();
     ASSERT_TRUE(f.Until([&] { return bot.client->State() == net::ClientState::Playing; }, 1200));
     const uint8_t slot = bot.client->Slot();
+    StandAt(f, bot, w.event.domeCentre + glm::vec2(0.0f, 150.0f));   // within kEventLoadMetres (200 m): the event zone loads
     ASSERT_TRUE(f.Until([&] { return Built(f.server); }, 20000)) << f.server.CastleWorldLine();
     const glm::vec2 centre = w.event.domeCentre;
     StandAt(f, bot, centre + glm::vec2(0.0f, 80.0f));
@@ -348,6 +351,7 @@ TEST(EventZone, TheResetIsSpreadOverTicksAndEveryChunkComesBack) {
     Field::Bot& bot = f.AddBot();
     ASSERT_TRUE(f.Until([&] { return bot.client->State() == net::ClientState::Playing; }, 1200));
     const uint8_t slot = bot.client->Slot();
+    StandAt(f, bot, w.event.domeCentre + glm::vec2(0.0f, 150.0f));   // within kEventLoadMetres (200 m): the event zone loads
     ASSERT_TRUE(f.Until([&] { return Built(f.server); }, 20000)) << f.server.CastleWorldLine();
     const glm::vec2 centre = w.event.domeCentre;
     StandAt(f, bot, centre + glm::vec2(0.0f, 80.0f));
@@ -431,6 +435,7 @@ TEST(EventZone, IdleRegenerationLeavesTheDomeToTheCastleReset) {
     Field::Bot& bot = f.AddBot();
     ASSERT_TRUE(f.Until([&] { return bot.client->State() == net::ClientState::Playing; }, 1200));
     const uint8_t slot = bot.client->Slot();
+    StandAt(f, bot, w.event.domeCentre + glm::vec2(0.0f, 150.0f));   // within kEventLoadMetres (200 m): the event zone loads
     ASSERT_TRUE(f.Until([&] { return Built(f.server); }, 20000)) << f.server.CastleWorldLine();
     const glm::vec2 centre = w.event.domeCentre;
     StandAt(f, bot, centre + glm::vec2(0.0f, 80.0f));
@@ -458,7 +463,7 @@ TEST(EventZone, IdleRegenerationLeavesTheDomeToTheCastleReset) {
     EXPECT_TRUE(f.server.IsModified(inDome)) << "the dome is the castle's: " << f.server.RegenLine();
     EXPECT_GE(f.server.RegenCellsReset(), 1u);
     // The castle's reset makes it again, as before.
-    ASSERT_NE(f.server.EventZoneId(), 0u) << "the event zone stays 60 s after the last player left 300 m";
+    ASSERT_NE(f.server.EventZoneId(), 0u) << "the event zone stays 60 s after the last player left 200 m";
     ASSERT_TRUE(f.server.ResetCastleNow());
     EXPECT_FALSE(f.server.IsModified(inDome));
     EXPECT_EQ(f.server.CastleResets(), 1u);

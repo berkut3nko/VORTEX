@@ -223,7 +223,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   event: 23 B), then with `kEvent` defenders u8, claimSide u8 (side tags), claimTicks u16, claimNeed u16, contest u8,
   pointsLost u8 (bit k = point k), escaped u8, winnerSide u8, resetTick u32, domeX i16, domeZ i16 (whole metres),
   domeRadius u8, count u8 (at most 16), then per attacker side tag u8 and tickets u16: 43 B + 3 B per side. A
-  `RosterEntry` ends with the side tag u8 (0 = not in the event): 7 B. 30 `SpawnChoice` (client -> server, events
+  `RosterEntry` ends with the side tag u8 (0 = not in the event) and the shared area tag u8 (protocol 30; 0 = no sim zones; open-world.md "Shared areas"): 8 B. 30 `SpawnChoice` (client -> server, events
   channel): point u8 (0 the default, 1-9 the side's point k - 1; over 9 refused), 2 B. `CastRejection` 15 `Held`;
   `sim::DamageCause` 7 `Leave`. A siege mark goes to the defenders and, for a breach, to the side whose operation
   opened it.
@@ -233,7 +233,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   protocol 25); `sim::RoundEnd` 0 `None`, 1 `Score`, 2 `Time`, 3 `Felled`, 4 `Forfeit`, 5 `Held` (protocol 16), 6 `Broken`
   ([castle-6], protocol 25); `RoundUpdate::winner` 0 none, 1, 2, 255 draw; `RoundUpdate` 22 B
   since protocol 16 (+ `holdSince` u32, `holdTicks` u16 after `overtime`), 23 B since protocol 27 (the castle flags); owner-block fight flags 1 `kDead`, 2
-  `kProtected`, 4 `kSpectator`; `RemotePlayer::fight` bit 7 dead; `KillNotice::kCredited` 1. `kSnapshotOwnerBytes`
+  `kProtected`, 4 `kSpectator`, 8 `kLeashed` (protocol 30: the zone leash held the player in the last 60 ticks; also in a sandbox); `RemotePlayer::fight` bit 7 dead; `KillNotice::kCredited` 1. `kSnapshotOwnerBytes`
   39, `kSnapshotPlayerBytes` 17, `Welcome` +7 B.
 - **`ChunkRequestReason`** [net-7b]: 0 `Sync` (the ring no longer covered the chunk's base, or a slot freed for an
   Unsynced one), 1 `Repair` (a HashCheck found the chunk different).

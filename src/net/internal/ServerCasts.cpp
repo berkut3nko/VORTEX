@@ -193,11 +193,20 @@ namespace vortex::net {
         rec.overdue = overdue;
         rec.seconds = seconds;
         rec.searchErrors = r.search.islandBoxUnloaded + r.search.attachedByUnloaded + r.search.neckUnloaded;
-        if (rec.searchErrors > 0) Fail("an island search met a chunk that is not loaded (the window must hold every flood box)");
+        // A fixed window holds every flood box (sim::CastFitsRegion); a moving sim zone's loading strip may not, and the search
+        // then freed nothing there (EmitGroup).
+        if (rec.searchErrors > 0) {
+            if (Zoned()) ++stats.searchesNotLoaded;
+            else Fail("an island search met a chunk that is not loaded (the window must hold every flood box)");
+        }
         const int64_t creditBefore = eventCredit;
-        // A cast the server could not run in full is not sent (the session has ended).
+        // An op refused whole (a chunk not loaded) is not sent; any other the server could not run in full ends the session.
         for (const sim::AppliedOp& applied : r.ops) {
-            if (failed || !CheckOp(applied.result)) break;
+            if (failed) break;
+            if (!CheckOp(applied.result, &applied.op)) {
+                if (failed) break;
+                continue;
+            }
             EmitOp(applied.op, applied.result);
             ++rec.opCount;
         }
