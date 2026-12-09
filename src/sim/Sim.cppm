@@ -23,3 +23,4 @@ export import :spread;
 export import :goblins;
 export import :walkpath;
 export import :castle;
+export import :doors;

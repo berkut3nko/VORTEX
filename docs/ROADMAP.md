@@ -40,6 +40,17 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   roster. Friendly fire: a team mate or a party member takes `friendly_fire` / 1000 of a player's area damage (default
   250, 0 = none), with no hit, attacker or credit. Protocol 31, player rule 10. [design/fight.md](design/fight.md)
   "Open-world PvP (decided 2026-12-09)" and "Friendly fire (decided 2026-12-09)".
+- **[mech-4] building doors (2026-12-09):** built, reviewed by an assistant, not by the owner; owner check 62. Each
+  doorway that a land structure cuts (house, longhouse, barn, chapel, farmstead, shepherd hut; 3 in 4 of the ruins)
+  gets a hinged plank door that E opens (`sim::PlanBuildingDoors`, the size and the hinge side from the doorway and an
+  integer hash). A `sim::DoorSet` builds the doors within 48 m of a player, at most 4 a step (every 10 ticks) and 32
+  live, and takes away the ones past 64 m. The server keeps one set per sim zone; a broken door stays away until the
+  idle regeneration heals its cell (G26 logs `Doors: ... built B`). Offline the game steps one set. The world map
+  plans 21 doors; the bot run through the longhouse doors at the spawn: 13 passed, 1 not (a first press out of reach),
+  door step at most 0.74 ms. No wire, protocol or player rule change. A door waits while a player stands within half
+  its width plus 0.6 m (at least 1.5 m) of its doorway's middle. Open: overlapping zones each build their own copy of
+  a door in the overlap; a broken door comes back only when its own regen cell is reset (a blast whose edits fell in
+  the next cell leaves it away); the windowed look and feel is the owner's. mechanisms.md "Building doors".
 - **Session sync fixes (2026-12-09, the owner's 4-player playtest on game a1638d1):** built, reviewed by an
   assistant, not by the owner. (1) Goblins: a player near them saw none, and was not hunted, when it played in another
   sim zone than the one that steps them (the starter cave lies 143 m from the village's middle, on the village zone's
@@ -274,7 +285,7 @@ In rough order:
   and [world-3] are merged, [castle-9] after [mech-2]'s session part, [mech-3] and [mech-5], [castle-10] tuning.
   27-35 d (e) for [castle-4]..[castle-8].
 - [si-1] objects break under their own weight and [si-3] re-checks away from casts, after W1 (shred.md SI plan).
-- [mech-4] placement and [mech-2]'s cosmetic strands, cut halves and `--rope-stress` (mechanisms.md; [mech-2]'s
+- [mech-4] placement (building doors are built, "Now") and [mech-2]'s cosmetic strands, cut halves and `--rope-stress` (mechanisms.md; [mech-2]'s
   offline and session parts, [mech-3] and [mech-5] are built, "Now"); [spread-S2]..[spread-S6] fire in a session (a
   protocol bump), collapse from fire, liquid, presentation, tuning (spread.md).
 - Frame-rate block B: [perf-L1] (= lod.md stage 1 = [vd-4] distance budgets) is built for lighting and instances
@@ -337,7 +348,7 @@ never been measured.
 
 ## State
 
-Tests: **1599** in ctest: 1591 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1605** in ctest: 1597 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

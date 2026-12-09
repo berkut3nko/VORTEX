@@ -233,7 +233,7 @@ namespace vortex::net {
             // The colliders this step can touch hold every edit made so far (never a worker's timing).
             tickFlushCooks += zone->simulation->Terrain().FlushBox(sim::PlayerReach(pl.state.position, settings.player));
             // [mech-1] Mechanisms take their pose at this tick before the player meets them, as on its client.
-            if (!zone->mechanisms.empty()) {
+            if (HasMechanisms(*zone)) {
                 sim::PoseMechanisms(*zone->simulation, now, sim::PlayerReach(pl.state.position, settings.player));
                 sim::PushOutOfMechanisms(*zone->simulation, now, pl.state, pl.character, settings.player);
             }

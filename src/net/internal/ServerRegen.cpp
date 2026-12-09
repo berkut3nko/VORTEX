@@ -198,6 +198,10 @@ namespace vortex::net {
                       run.chunks.size());
         } else {
             ++regen.stats.cellsReset;
+            // Its houses are whole again: so are the doors damage destroyed in it (mechanisms.md "Building doors").
+            glm::ivec2 lo, hi;
+            CellColumns(run.key, lo, hi);
+            RestoreDoors(lo, hi);
             Log::Info("Regen: cell ({}, {}) after {} s idle: {} chunks ({} made in zones, {} forgotten), {} bodies, {} ropes, {} ticks, {:.2f} ms",
                       run.key.first, run.key.second, run.idleTicks / 60, done, run.made, run.forgotten, run.bodies, run.ropes, run.ticks, run.ms);
         }

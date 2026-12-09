@@ -339,6 +339,7 @@ namespace vortex::net {
             scene::Entity bell = scene::kNoEntity;               ///< [castle-5] the bell's rope
             uint32_t bellReadyTick = 0;
             glm::dvec3 focus{0.0};                               ///< where its window centres (ZoneFocus)
+            sim::DoorSet doors;                                  ///< the building doors it holds near its players (ServerDoors.cpp)
 
             void OnNetIdDestroyed(entt::registry& registry, entt::entity entity) {
                 const scene::NetId& netId = registry.get<scene::NetId>(entity);
@@ -1020,6 +1021,24 @@ namespace vortex::net {
         double VillageDistance(const glm::vec3& feet) const;
         void StartVillage();                                 // at Start, after the template: the gates' doors to build
         void StepVillage();                                  // every tick before the zones: the doors once their chunks load
+
+        // Building doors (mechanisms.md "Building doors"; ServerDoors.cpp): on a land world server with sim zones, every
+        // sim zone builds the doors of the land structures' doorways near its players and takes away the far ones, within a
+        // budget. A door that damage destroyed or freed is not built again until idle regeneration resets its cell.
+        std::shared_ptr<const std::vector<sim::BuildingDoor>> buildingDoors;
+        std::map<uint32_t, size_t> buildingDoorIndex;        ///< key -> index into *buildingDoors
+        std::set<uint32_t> brokenDoors;                      ///< keys of doors damage destroyed or freed
+        struct DoorStats {
+            uint64_t built = 0, dropped = 0, lost = 0, restored = 0, steps = 0;
+            uint32_t maxLive = 0;                            ///< the most doors one zone held
+            double maxStepMs = 0.0;                          ///< the longest step of every zone's set in one tick
+        } doorStats;
+        bool HasMechanisms(const Zone& z) const { return !z.mechanisms.empty() || z.doors.Live() > 0; }
+        void SetBuildingDoors(std::vector<sim::BuildingDoor> doors);
+        void StartDoors();                                   // at Start, after StartVillage: the plan's doors
+        void StepDoors();                                    // every tick after StepZones: every kDoorStepTicks, each zone's set
+        void RestoreDoors(const glm::ivec2& lo, const glm::ivec2& hi);   // a reset cell's chunk columns [lo, hi): its broken doors come back
+        std::string DoorLine() const;
         bool InEventZone(const Peer& p) const { return castleEvent.world && castleEvent.world->zoneId != 0 && p.zoneId == castleEvent.world->zoneId; }
         /// Metres on x and z from the dome's centre.
         double DomeDistance(const glm::vec3& feet) const;
