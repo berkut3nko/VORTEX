@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| Status | Designed 2026-12-10. Nothing built. |
+| Status | Designed 2026-12-10. `[pz-1]` built 2026-12-10 (offline: the device core and the `rune-pair` shrine; "[pz-1] as built" below). |
 | Decided | - The owner, 2026-12-10, verbatim: "design volumetric fog, more structures, more physical simulations/interactions, traps, harder Summit parkour, make it as quest game of applying right spells, deesign puzzles as in Genshin Impact".<br>- Us (this design, 2026-12-10): puzzles use the genre's well-known ideas (element switches, braziers, frozen crossings, wind, plates and weights, timed trials, a chain of seals that opens a reward). Every puzzle is ours: made of Shredborne's 16 spells, its voxel ids, its mechanisms and its land. We copy no other game's puzzles, names or look.<br>- Us: open questions 1-10 below are settled with the recommended answer when their stage starts, unless the owner objects. |
-| Next | `[pz-1]`: the device core and one shrine, offline (ROADMAP "Next", "Play design"). |
-| Open | "Open questions" 1-10, each with the recommended answer. |
-| History | - (nothing built yet) |
+| Next | `[pz-2]`: devices in a session and the first set (ROADMAP "Next", "Play design"). |
+| Open | "Open questions" 1-10, each with the recommended answer (settled for `[pz-1]`: [history/puzzles/pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md)). |
+| History | - [history/puzzles/pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md): `[pz-1]` as built, the open questions settled, the decisions taken while building |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate; every (e) names the measurement that replaces it. Code read at engine `81b2fb1` (protocol 32, `sim::kPlayerRuleRevision` 10); the summit tower at slot1 engine `1f4487e`. |
 
 Related: [magic.md](magic.md) (the 16 spells, "Readability rules", "Combos and counters": the states puzzles read),
@@ -221,8 +221,45 @@ A **quest** is a chain of steps. Each step has one condition, tested on the serv
 | `vortex_server ... --bot-puzzle <template>` | a bot solves it in a world session with loss: `hashes equal`, `Entities: ... agree`, `Puzzle: ... solved` |
 | The structure bench (`vortex_land --bench`) | every shrine on every preset: reach from the door to each stand box (walk check at 0.5 m, 2 m head room), the sight-line rule, no device in a spawn area |
 
-A new gate **G30**: `G --frames 3000 --puzzle-run all`: exit 0; one `solved` line per template; `Expectations: N met, 0
-failed`. Tier full (about 60 s, e).
+A new gate **G30**: `G --frames 1500 --puzzle-run all
+--camera puzzle:rune-pair --screenshot g30.png`: exit 0; one `solved` line per template; `Expectations: N met, 0
+failed`. Tier full.
+
+## [pz-1] as built
+
+The device core, offline only (`vortex.sim:puzzle`, `src/sim/Puzzle.cppm`; the game's `src/PuzzleRun.cpp`).
+
+- **Kinds.** `MechanismKind::Rune` (7: still; `p` 0 dark .. `kRuneLit` 1024 lit is its glow; `PoseAt` ignores it, it
+  stays `Dynamic`, the crush rule skips it) and `MechanismKind::Seal` (10: a slide into the floor along axis 3, solid and
+  eased as a rising portcullis). Both `Warded`, both driven (never `Usable`). The wire still refuses kinds above 6.
+- **Sensors** (`sim::Sensor`, a world voxel box of at most 32 per axis): `Heat` (ids with the `Burning` or `Hot` flag),
+  `Cold` (ice, floe, the rimed ids), `Metal` (the knit ids and slag), `Clear` (no collidable id), counted by
+  `sim::CountSensorVoxels` over `sim::SensorIds`; `Wind` (`sim::WindMeets`: an Impulse, Lift or Shove zone live at the
+  tick meets the box); `Presence` (`sim::CountFeet`, feet quantised to their voxel). A voxel sensor recounts only when
+  the key of its chunks' `ChunkRevision` values changes; `Wind` every tick; `Presence` every 6 ticks.
+- **The step** (`sim::StepPuzzles`, offline after the spells' follow-ups and before `StepMechanisms`): a rune is lit
+  after `armTicks` (6) of its condition and goes dark `holdTicks` (default 1200) after it stops; while waiting its `p`
+  is `512 x count / threshold`. A seal opens when every input of its `requires` (`PuzzleDeviceSpec::inputs`) is lit and
+  stays open; a site whose seals are all open is solved and keeps its runes lit. Segments start after the lead
+  (`kOfflineMechanismLead` offline) and go to an optional `MechanismChange` list ([pz-2]'s `MechanismMove`).
+- **State.** `sim::Puzzles` holds the sites, the `sim::PuzzleStore` (by site key and device index: a solved state, a
+  few bytes each) and the sensors' counters. `StampPuzzle` builds a site from a `sim::PuzzleTemplate` at the stored
+  state; `RemovePuzzle` keeps it; `PuzzleStore::ForgetSite` is the cell reset of [pz-2].
+- **The look.** Each rune has two visual-only voxel objects of its glyph (the form's shape on its face, in the
+  element's dark id or lit id: `WorldMaterials::glyphDark` / `glyphLit`, fixed ids 120-127); `sim::ShowPuzzleGlyphs`
+  shows the lit one at `kRuneLit` (pulsing in the last 3 s of the hold), the dark one otherwise.
+- **The hint.** `sim::PuzzleHintLine`: within 4 m of an unsolved device the HUD's top centre names it (`THERMAL BASIN`,
+  `FROST FACE`, `SEAL: 1 OF 2 RUNES LIT`).
+- **`rune-pair`** (`sim::BuildPuzzleTemplate`): a level pad 14 x 16 m founded 4 m deep; a Thermal basin (Flow) and its
+  rune in the west, a Frost face (Burst: a dais that rime and ice take) and its rune in the east, a seal in a granite
+  wall over a bedrock core, a vault with a gold block behind it. Solution: Pitchfall into the basin, Flash Freeze on
+  the face (Molten Pour is an allowed alternate: slag is hot).
+- **Game.** `--puzzle NAME` stamps a shrine 32 m south of the plaza; `--puzzle-run NAME|all` also solves it with a pilot
+  (it stands at each step's spot and casts with the offline hand) and logs the `Puzzle:` lines (docs/verify.md);
+  `--camera puzzle:NAME` frames it. Gate G30, owner check 69.
+- **Tests.** `Sensors.*` (each kind against a brute-force count, tests only on revision changes), `Puzzles.*` (the
+  template solved by its solution within its ticks + 10 %, not without spells, not with the wrong element, not by 40
+  blasts and 10 Fireballs, a lone rune going dark, the store across a rebuild and a reset, the hint).
 
 ## The Ascent: the summit tower as a quest of the right spells
 
@@ -267,7 +304,7 @@ beside the easy one. These stages change that design when it merges; until then 
 
 | ID | Stage | State | Commits (engine / game) | History |
 |---|---|---|---|---|
-| `[pz-1]` | **The device core and one shrine, offline.** `sim::Sensor` (Heat, Cold, Metal, Wind, Presence, Clear), kinds `Rune` and `Seal` (the `requires` fan-in, `All` only), `sim::StepPuzzles`, `sim::PuzzleStore`, one template (`rune-pair`) stamped by `--puzzle-run rune-pair`, the glyph looks (4 lit and 4 dark material ids), the HUD's top hint line, `Puzzle:` lines. No wire (offline never encodes a mechanism). Est. 3-4 d | Designed | - | - |
+| `[pz-1]` | **The device core and one shrine, offline.** `sim::Sensor` (Heat, Cold, Metal, Wind, Presence, Clear), kinds `Rune` and `Seal` (the `requires` fan-in, `All` only), `sim::StepPuzzles`, `sim::PuzzleStore`, one template (`rune-pair`) stamped by `--puzzle-run rune-pair`, the glyph looks (4 lit and 4 dark material ids), the HUD's top hint line, `Puzzle:` lines. No wire (offline never encodes a mechanism). Est. 3-4 d | Built 2026-12-10 (offline; gate G30, owner check 69) | branch `feature/puzzle-core` | [pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md) |
 | `[pz-2]` | **Devices in a session and the first set.** The wire: kinds 7-11, the desc's puzzle block, protocol bump; `Brazier`, `Plate` (Weight, `sim::BodyWeight`), `Vane`, `InOrder` seals; `sim::DeviceSet` per zone; the server's `PuzzleStore`; reset by idle regeneration; `--bot-puzzle`; templates `brazier-ring`, `frozen-channel`, `weight-plate`, `vane-shaft`, `vault-of-three`. Est. 4-5 d | Designed | - | - |
 | `[pz-3]` | **Quests and progress.** `sim::QuestBook`, step kinds, the tally board in the village chapel, `QuestState` (protocol bump), `quests.tsv` / `quests.cfg`, tallies on the HUD and the map, the second hint line and its setting. Est. 3-4 d | Designed | - | - |
 | `[pz-4]` | **More kinds of puzzle.** Templates `timed-run`, `mould`, `shatter-seal`, `burn-way`, `old-ice-key` (the `ice_old` id: `MaterialTableHash`), the crate hatch, the fizzle cue, gate G30. Est. 3-4 d | Designed | - | - |

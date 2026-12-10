@@ -20,6 +20,11 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[pz-1] the device core and the rune-pair shrine (2026-12-10):** built offline, not reviewed by the owner; owner
+  check 69, gate G30 (tier full). `sim::Sensor` (Heat, Cold, Metal, Wind, Presence, Clear), the offline kinds `Rune`
+  and `Seal`, `sim::StepPuzzles` and `sim::PuzzleStore`, the template `rune-pair` (Pitchfall in a basin, Flash Freeze on
+  a dais, a sinking seal), glyph materials at the fixed ids 120-127, the HUD's hint line, `--puzzle` and
+  `--puzzle-run`. No wire change. Missing: puzzles in a session ([pz-2] onwards); design/puzzles.md "[pz-1] as built".
 - **[amb-6] the dragon round Hollowkeep (2026-12-10):** built, not reviewed by the owner; owner check 67. A dragon of
   about 30 m span (seven voxel parts at 0.25 m, no body, no collider, no damage) flies a figure eight round
   Hollowkeep's keep and the summit landmark (1235 m, a lap of 51.4 s, 92-157 m high, at least 39 m over the land
@@ -286,9 +291,9 @@ The owner's request of 2026-12-10, verbatim: "design volumetric fog, more struct
 simulations/interactions, traps, harder Summit parkour, make it as quest game of applying right spells, deesign
 puzzles as in Genshin Impact". Designed in [design/puzzles.md](design/puzzles.md), [design/traps.md](design/traps.md),
 [design/interactions.md](design/interactions.md), [design/structures.md](design/structures.md) and the re-check and
-stage 5 of [design/fog.md](design/fog.md). Nothing built. The recommended order (each stage one slot; efforts (e)):
+stage 5 of [design/fog.md](design/fog.md). [pz-1] built; the rest not built. The recommended order (each stage one slot; efforts (e)):
 
-1. **[pz-1] The device core and one shrine, offline** (3-4 d). Sensors, `Rune` and `Seal`, `sim::StepPuzzles`, the
+1. **[pz-1] The device core and one shrine, offline** (3-4 d; built 2026-12-10, see "Now"). Sensors, `Rune` and `Seal`, `sim::StepPuzzles`, the
    `rune-pair` template and its solvability test, `--puzzle-run`. No wire change. The first stage: small, GPU-free,
    testable, and every later stage builds on it.
 2. **[site-1] The tally shrine** (3-4 d), in a second slot beside [pz-1] once the foundations stage (land-8, branch `feature/foundations`) is merged: land
