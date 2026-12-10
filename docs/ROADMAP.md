@@ -20,6 +20,38 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[amb-6] the dragon round Hollowkeep (2026-12-10):** built, not reviewed by the owner; owner check 67. A dragon of
+  about 30 m span (seven voxel parts at 0.25 m, no body, no collider, no damage) flies a figure eight round
+  Hollowkeep's keep and the summit landmark (1235 m, a lap of 51.4 s, 92-157 m high, at least 39 m over the land
+  within 40 m of its path), from the land map and the session's time: the same place on every client, no wire change.
+  `fx::DragonRoute`, `Dragon.*` tests, gate G31 (`--camera dragon`). Cost (m, the Windows PC): CPU 0.003 ms a frame;
+  GPU +0.05-0.08 ms in the chase view that fills 15 % of the picture, about a tenth of that from the ground (e).
+  Seam: `Dragon::Show` draws any `fx::DragonPose`, so [tower-4]'s server-owned boss replaces the ambient pose. Open:
+  it ignores structures in its height (the loops keep 50 m from the keep and the tower); no sound and no shadow check
+  on the UHD 620. [design/ambient.md](design/ambient.md) "The dragon".
+- **The overcharge (2026-12-09):** built, reviewed by an assistant, not by the owner; owner check 65. A cast held
+  120 ticks (2 s) or longer of the spells in `SpellTable::overchargePermille` (Pitchfall, Meteor Leap, Rune Trap,
+  Rebar Lance, the Fireball, Shatter Spike, the Punch) casts at x 1.5 in place of x 1.3, for the same mana
+  (`sim::CastPermille`); drawn spells and the Dash stay at x 1.3. Spell 9 is only the Fireball now: the Meltdown Beam
+  is gone (text in [history/magic/meltdown-beam-2026-12-09.md](history/magic/meltdown-beam-2026-12-09.md)); the
+  Fireball's blow power is 70 (64) so the overcharged one carves oak and iron; the siege bot casts it in place of the beam (not shown yet: its R2 run
+  of 2026-12-09 reached the outer ward with no breach cast, as on 2026-12-08).
+  Measured: removed voxels from a tap to the overcharge x 3.2 to x 3.4; the largest overcharged damage 67 (under
+  100); the biggest cast work is Pitchfall's, 15.7 k visits (7.6 k at a tap; budget 60 k). No wire, protocol or
+  player-rule change; `SpellTableHash` changes. The HUD's meter turns gold with a flash at the overcharge.
+  [design/magic.md](design/magic.md) "The overcharge (decided 2026-12-09)".
+- **[tower-1] / [tower-2] the summit tower and its course (2026-12-09, branch `feature/summit-tower`):** built,
+  reviewed by an assistant, not by the owner; owner check 66. A granite keep of 24 x 24 m on the summit's landmark
+  (bedrock cores: no shortcut through a wall or a deck), its top platform 28.25 m over the ground floor (22.5 x 22.5 m
+  inside the parapet, for `[tower-4]`'s fight), and inside a course of 8 stages, one movement spell each: Updraft,
+  Dash, Permafrost Climb, Rising Spire stairs, Meteor Leap, a drawn Rising Spire bridge, Updraft, Permafrost Climb.
+  Every opening lies over a deck at most 6.875 m down (a jump in stays under 8 m). The HUD names the stage's spell and
+  key at the top centre (`TOWER N/8: SPELL [key]`) and logs `Tower: stage N passed`; the map's label reads `SUMMIT
+  TOWER`. `world.session` reaches 192 m. `SummitTower.*` passes every stage with its spell and none without;
+  `LandStructures.SummitTowerIsTheSameOnTwoBakes`. No wire, protocol or player rule change; the land golden hash moves
+  (buildHash). Found: a tap of Permafrost Climb on a wall over 2.25 m lays ledges no player can stand on (the ledge
+  two steps up is 1.25 m over it); the tower uses walls of 2 m (summit-tower.md "The course"). Planned: the dragon
+  (`[tower-3]`, `[tower-4]`).
 - **[land-8] foundations (2026-12-09):** built, reviewed by an assistant, not by the owner; owner check 64. The
   owner: "make general rule structures follows terrain, or build realistic support platform". Every land structure
   with a floor (11 kinds) takes its floor from `landbuild::Builder::Foundation`: the middle of its footprint's ground,
@@ -150,7 +182,8 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   door is not made again. [design/open-world.md](design/open-world.md) "Idle regeneration".
 - **The Fireball and LMB, the hands (2026-12-08, the owner's week plan item 2):** built, not reviewed by the owner;
   owner check 47. Spell 9 on a tap or a part charge is the Fireball, the basic spell (a 50 m/s ball, Heat and a small
-  blast on its arrival, a 20 splash with Burning 1 s, 5 mana); a full charge (RMB held 2 s) is Meltdown Beam as before.
+  blast on its arrival, a 20 splash with Burning 1 s, 5 mana); a full charge (RMB held 2 s) was the Meltdown Beam
+  until 2026-12-09; now it is an overcharged Fireball ("The overcharge (2026-12-09)" above).
   Spell 9 is FIGHT slot 1 and the default selection. LMB is the hands (pick up, lift, drag, throw); it never sends a
   lone Cast edge. No protocol or player rule bump; `SpellTableHash` changes. Open: the bots, drills and the siege tool
   still use the server's blast on the Cast button; a cast call for the Fireball; ropes and items on LMB (designed only).
@@ -252,6 +285,53 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   ([two-PC guide](../../docs/two-pc-test-windows.md) section 6.5).
 
 ## Next
+
+### Balance fix: the goblin chief and the mana delay (planned 2026-12-10)
+
+The owner, 2026-12-10, verbatim: "plan increase size of goblin chief and x3 healts amout, and add new kind of enemies
+is routing gang of thieves/smugglers, with different attack set and most of them is AOE like at goblin chief. BTW now
+0.5 sec to kill chief, just spam fireballs, they too cheap and we need mana regen delay after use". Designed in
+[design/enemies.md](design/enemies.md). First, before the play design below:
+
+1. **[foe-1] The balance fix** (2-3 d, one slot): the chief 1.5x larger (1.65 x 0.53 m) with 360 health; goblins
+   take each spell's own damage (the flat 25 goes); mana comes back only 1 s after a cast, then ramps over 1 s; the
+   Fireball costs 10. No wire, protocol or player rule change; `SpellTableHash` changes. The chief's time to kill by
+   one player goes from 1.0 s (6 Fireballs; 0.2 s with 2 Shatter Spikes) to 12.6 s with Fireball spam and 6-8 s with
+   good play (enemies.md "Time to kill the chief").
+2. Then, inside the play design's order: **[foe-2]** the foe framework with [pz-2]'s protocol bump; **[foe-3]** the
+   gang after [trap-1]; **[foe-4]** roving and **[foe-5]** loot after [pz-3]; **[foe-6]** tuning with [pz-6].
+
+### Play design: puzzles, traps, interactions, structures, fog (planned 2026-12-10)
+
+The owner's request of 2026-12-10, verbatim: "design volumetric fog, more structures, more physical
+simulations/interactions, traps, harder Summit parkour, make it as quest game of applying right spells, deesign
+puzzles as in Genshin Impact". Designed in [design/puzzles.md](design/puzzles.md), [design/traps.md](design/traps.md),
+[design/interactions.md](design/interactions.md), [design/structures.md](design/structures.md) and the re-check and
+stage 5 of [design/fog.md](design/fog.md). Nothing built. The recommended order (each stage one slot; efforts (e)):
+
+1. **[pz-1] The device core and one shrine, offline** (3-4 d). Sensors, `Rune` and `Seal`, `sim::StepPuzzles`, the
+   `rune-pair` template and its solvability test, `--puzzle-run`. No wire change. The first stage: small, GPU-free,
+   testable, and every later stage builds on it.
+2. **[site-1] The tally shrine** (3-4 d), in a second slot beside [pz-1] once the foundations stage (land-8, branch `feature/foundations`) is merged: land
+   plans only, no shared files with [pz-1].
+3. **[eye-1] The light floor** (1-2 d; the owner's second request of 2026-12-10: "design higher minimal light for
+   night and dark location as caves, maybe as eye light adoptation delay in shader", [design/exposure.md](design/exposure.md)):
+   composite and settings only, no shared files with [pz-1]; then **[eye-2] eye adaptation** (2-3 d).
+4. **[pz-2] Devices in a session and the first set** (4-5 d). Protocol bump (mechanism kinds 7-11).
+5. **[trap-1] Cycles, `Drop`, `Jet`, `DamageCause::Trap`** (4-5 d). Protocol bump; fold it into [pz-2]'s if they
+   land in one week.
+6. **[pz-3] Quests and progress** (3-4 d). Protocol bump (`QuestState`).
+7. **[ascent-1] and [ascent-2] The summit tower as a quest, trial lines on floors 1-3 and 5** (5-6 d), after
+   `feature/summit-tower` merges.
+8. **[fog-5] Puzzle fog** and **[eye-3] dark chambers** (3-4 d), after the review of [fog-1] and its UHD 620 numbers (owner check 42).
+9. **[pz-4], [trap-2], [phys-1], [site-2] with [pz-5]**: more puzzle kinds, spikes, slits and blades, the scale, the
+   shrines' content on the map (about 12 d).
+10. **[phys-6] Riding moving mechanisms** (3-4 d; player rule 11), then **[ascent-3]** the moving platform and the
+   combined storey (3-4 d).
+11. **[trap-3], [site-3], [phys-2], [phys-3], [phys-4], [site-4], [site-5]**: disarms and trap rooms, beacons and
+    bridges, zones and buoyancy on bodies, thin ice, burning bodies, mines, cave chambers (about 22 d).
+12. **[fog-2], [fog-3]** with the re-check's changes (the moving sun, weather fog, the skip rule); **[phys-5]**'s water
+    after [spread-S4]; **[pz-6], [trap-4]** tuning after the owner plays.
 
 ### Cleanup and optimization tour (planned 2026-12-07)
 
@@ -381,7 +461,7 @@ never been measured.
 
 ## State
 
-Tests: **1619** in ctest: 1611 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1621** in ctest: 1613 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
@@ -416,6 +496,7 @@ before `[wp-4]` (2026-11-23: G1 + G2 took 2.6 ms off the far view, 0.4 ms off th
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
 | 2026-12-09 | [spread-S2] fire in a session as masked ops (the Windows PC, not the UHD 620; `VortexSimTests` / `VortexNetTests` `Spread:` lines, one run each) | S1 test house: 160 steps, 328 ops, 34 193 B, at most 755 B a step; session planks slab (12 x 2 x 12): 304 ops, 8 913 B, at most 140 B a step, server step 0.46 ms avg, 0.97 ms max (m) | [design/spread.md](design/spread.md) "[spread-S2]: fire in a session" item 9 |
 | 2026-12-08 | [amb-2] / [amb-3] / [amb-4] the sky layers, rain and wildlife (the Windows PC's "Intel(R) Graphics", not the UHD 620; headless 768x432, `--camera=-1,61,65,-0.241,0.35` about 60 % sky, after the window filled, 120-frame medians, 3 runs) | composite 0.06 ms before; cheap sky (`--sky low`, default) noon clear 0.06, rain 0.08, night cloudy with stars 0.09 ms; detailed sky (`--sky high`) 0.09, 0.09-0.10, 0.10 ms; rain spawn 0.001 ms a frame, pool peak 1634 of 8192, particles pass 0.00 ms; wildlife update 0.012-0.014 ms a frame (max 1.1 ms on the first frames) (m). UHD 620 cheap sky 0-0.15 ms, detailed 0.15-0.20 ms (e) | [design/ambient.md](design/ambient.md) "Measured" |
+| 2026-12-10 | [amb-6] the dragon (the Windows PC; headless 768x432, `--camera dragon` against `--dragon-unseen`, 120-frame medians, 3 runs) | lighting +0.05-0.08 ms, gbuffer within noise, composite and taa 0, in the chase view (15 % of the picture); CPU update 0.003-0.005 ms a frame, route built in 1.7 ms (m); from the ground about a tenth (e) | [design/ambient.md](design/ambient.md) "Measured" |
 | 2026-12-07 | Distance budgets of the lighting pass and the instance lists ([design/cleanup.md](design/cleanup.md) P4 = perf.md L1 = lod.md stage 1; the Windows test PC's GPU "Intel(R) Graphics", not the UHD 620; headless, 1280x720, G21's cameras, median of 3 runs each, `--no-distance-budgets` against the defaults) | far lighting 1.14 -> 0.55 ms (D = 50 m alone is worth 0.43, the far period 0.07, the caster prefix 0.01; no instance under half a pixel), near (`--camera probe`) 1.77 -> 1.71 ms; gbuffer, composite and TAA unchanged; the look: no AO and no point-light shadows beyond 50 m (m). UHD 620: lighting -2 to -3.5 ms far (e) | [design/lod.md](design/lod.md) "Distance budgets (lighting and instances)" |
 | 2026-12-07 | The castle reset in place spread over ticks ([design/cleanup.md](design/cleanup.md) P1; the Windows PC, `world.session --land assets/world --clients 2 --client-window 48 --castle-drill --castle-reset-seconds 10`, in-process bots), before / after | one tick of 22.1 ms (the compass's fort plan 8.9, 29 chunks generated 7.8, the bodies 4.3 ms; P3: 16-21 ms) -> 30-31 chunks over 9 ticks, at most 4 a tick, 3.2-5.1 ms in the worst reset tick, 13.5-24.4 ms in all; the reset is no longer among the ticks over 16.7 ms; the run's worst tick 59.5 -> 42.8 / 71.5 ms (streaming both, P0.2) (m, one run before, two after) | [design/castle-siege.md](design/castle-siege.md) "Time limits and the reset" |
 | 2026-12-07 | Spell cast cost before / after the box bitsets ([design/cleanup.md](design/cleanup.md) P2; the Windows PC, not the UHD 620; G23's command, `Magic:` lines, median of 3 runs each) | Barricade Wave 0.942 -> 0.337 ms, Firestorm Sweep 0.682 -> 0.428, Rising Spire 0.299 -> 0.213, Rise stairs 0.180 -> 0.108, Rise bridge 0.136 -> 0.080; the 16 casts 4.16 -> 3.27 ms in all; the rest within the runs' spread (about 20 %). A last-chunk memo in `VoxelCache::Get` measured no gain and was left out (m) | [design/cleanup.md](design/cleanup.md) P2 |

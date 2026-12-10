@@ -359,6 +359,7 @@ is not part of this revision's rules.
 - **The pictures.** The remote record carries the charge ticks (`RemotePlayer::charge`, 0 when not charging) and
   `CastFx` carries the charge of the cast (`CastFx::charge`). `sim::ChargeFraction` gives 0 to 1 for the pictures.
 - **Offline.** The same step, the same `ChargePermille`; flying (no step) counts the ticks since the press.
+- **The overcharge** (2026-12-09): at 120 ticks a spell that overcharges runs at x 1.5, not x 1.3 ("The overcharge").
 
 ##### Enemies stop spells
 
@@ -408,32 +409,28 @@ Tests: `Regulation.AChargeScalesTheSpellFromATapToThirtyPercentAtTwoSeconds`,
 The owner: "rework LMB and move basic spell to Thermal Pierce spell as fireball; we will design on LMB some mech
 features"; the same day: E stays the use key (doors, gates, levers); LMB is the hands button (hold, lift, drag and
 throw bodies, ropes; using items such as potions later); the basic spell leaves LMB and is cast from the spell bar like
-the other spells; spell 9 stays Meltdown Beam at a full charge. Our decisions:
+the other spells; spell 9 stays Meltdown Beam at a full charge (until 2026-12-09: "The overcharge"). Our decisions:
 
-- **Spell 9 has two forms by its charge.** Under `SpellTable::fireballBelowPermille` (= `chargeMaxPermille`, 1300) it
-  is the Fireball (`SpellTable::fireball`, a `SpellDef` outside the matrix); at it, Meltdown Beam (spell 7 in "The
-  sixteen spells", unchanged, at x 1.3). The threshold in time: RMB held 120 ticks (`chargeFullTicks`, 2.0 s); a
-  click under 12 ticks is a tap. `sim::CastsFireball` decides from the charge the server counts from the input levels,
-  `sim::CastDef` gives the definition, `sim::SpellManaCost` takes the charge (5 mana under it, 25 at it). No new id,
-  input, wire byte or player rule: no protocol bump (27), no `kPlayerRuleRevision` bump (7); `SpellTableHash` (in
-  `buildHash`) covers the Fireball and the threshold, so old and new builds refuse each other.
+- **Spell 9 is the Fireball** at every charge (the owner, 2026-12-09: the Meltdown Beam goes; Shatter Spike covers small
+  holes). A hold of 2 s overcharges it ("The overcharge"). The beam's text is in
+  [history/magic/meltdown-beam-2026-12-09.md](../history/magic/meltdown-beam-2026-12-09.md).
 - **The Fireball.** A ball at 50 m/s (`SpellDef::speedMs`, its own; the Pierce form's 240 m/s is a bore's) to the first
   terrain face, Dynamic or Rubble body or enemy on the aim (enemies stop it: "Enemies stop spells"); 30 m take 36
   ticks (0.6 s). On the arrival, in order: `MapShape(Heat, sphere r 1 m)` when it turns anything (knit and iron go hot,
-  ice melts), with Cool after 4 s; a blow `CarveSphere(r 0.75 m, power 64)` at the point with its island search and load
-  check (`ScheduledKind::Blow` at the arrival, `blowOnArrival`, not at `T_z`): power 4.0 cuts stone, brick and hot metal,
+  ice melts), with Cool after 4 s; a blow `CarveSphere(r 0.75 m, power 70)` at the point with its island search and load
+  check (`ScheduledKind::Blow` at the arrival, `blowOnArrival`, not at `T_z`): power 4.375 cuts stone, brick and hot metal,
   fresh knit iron (7.0) and cold iron (8.0) only after its own Heat; a splash of 20 to each enemy within 1 m (the
   capsule distance) with Burning 1 s (`burnTicks` 60, about 8; `ScheduledAction::burnTicks`, Molten Pour's and
   Pitchfall's splashes have none). Goblins round the point take the generic spell damage (`GoblinSpell`, 25 within
-  2.5 m). Mana 5: the 0.2 s gap between spells is the rate cap (5 a second), the pool covers 20 balls. A part charge
-  scales its sphere, blow and splash up to x 1.3 (just under: 1299 permille). Bytes: Heat 29 + carve results (about
+  2.5 m). Mana 5: the 0.2 s gap between spells is the rate cap (5 a second), the pool covers 20 balls. A charge
+  scales its sphere, blow and splash up to x 1.3, the overcharge x 1.5. Bytes: Heat 29 + carve results (about
   0.3-0.8 KB) + Cool 29 + `CastFx` 32; work about 0.1-1 ms at a neck (est.).
 - **Presentation** (client only): a bright ball with a flickering tail of flame that drifts up; the landing bursts in
-  Thermal's style with the fire flash (`SpellFlight::fireball` from `CastSpellResult::fireball` offline, from the
-  CastFx charge count online). The bar shows the Fireball's icon and cost, and over the bar `full charge: Meltdown Beam
-  25`. The cast call still plays Meltdown Beam's line (`sfx.voice.meltdown_beam`) until a new line is recorded.
+  Thermal's style with the fire flash (`SpellFlight::spell` is 9; `SpellFlight::overcharged` scales the ball and the
+  burst by 1.5). The bar shows the Fireball's icon and cost. The cast call still plays the old line
+  (`sfx.voice.meltdown_beam`) until a new line is recorded.
 - **The bar:** spell 9 is FIGHT slot 1, the default selection: RMB casts the Fireball from the first frame; hold RMB 2 s
-  for the beam. Rebar Lance moves to slot 2.
+  to overcharge it. Rebar Lance moves to slot 2.
 - **LMB in the game:** a press picks up the body the crosshair meets (a Use edge, only when the use target is a
   Holdable) or throws a held one (a Cast edge, only with a confirmed hold); it never sends a lone Cast edge, so it never
   makes the server's blast. The pick-up test uses the ray a Use edge is judged by (the eye over the predicted feet along
@@ -442,17 +439,60 @@ the other spells; spell 9 stays Meltdown Beam at a full charge. Our decisions:
   throw edge sent before the client saw it end is swallowed, never a blast. The pick-up prompt reads `[LMB] Pick up` (E
   picks up and drops too). Ropes and items are designed in mechanisms.md "LMB, the hands", not built.
 - **Open:** goblins take a spell's damage at `T_run`, before a ball lands (all projectiles; visible on the 0.6 s
-  Fireball at 30 m): delay it by the flight. The advanced gesture mode's preview shows the tap cost of spell 9 while a
-  still hold charges to the beam. The siege tool's breach and the bots stay on the server's blast.
+  Fireball at 30 m): delay it by the flight.
 - **Kept for now:** the server's blast on a Cast edge (`ResolveAction`), used by `vortex_bot`, the drills, the siege
-  tool and the session scripts, so G11-G27 keep their edits. The siege tool holds Charge to a full charge before its
-  beam.
+  tool and the session scripts, so G11-G27 keep their edits. The siege tool breaches oak and iron with the overcharged
+  Fireball (it holds Charge 2 s).
 
-Tests: `Magic.SpellNineIsTheFireballUnderAFullCharge`, `Magic.FireballBlastsAndBurns`,
+Tests: `Magic.SpellNineIsTheFireballAtEveryCharge`, `Magic.FireballBlastsAndBurns`,
 `Magic.TheFireballHeatsAndCarvesKnit`, `EnemyStop.TheFireballStopsAtTheFirstEnemy`,
 `Regulation.BarSpellsHitHarderThanTheBlast` (the Fireball under the blast's 42, at most 5 mana),
-`Regulation.DestructiveCastsRemoveTheDocumentedStone` (the beam at a full charge, the Fireball's crater); G23's
-`meltdown-beam` row casts at a full charge.
+`Regulation.DestructiveCastsRemoveTheDocumentedStone` (the Fireball's crater); G23's `fireball` row casts overcharged.
+
+### The overcharge (decided 2026-12-09)
+
+The owner: "plan next step to cast holding for 2s make spell 50% greater for same mana add tests to test it"; the same
+day: the drawn spells do not overcharge (they have their own drawing), and the Meltdown Beam goes. Our decisions:
+
+- **The rule.** A Spell edge after the Charge button was held `chargeFullTicks` (120 ticks, 2.0 s) or more casts the
+  spell at `SpellTable::overchargePermille[spell]` (1500: 50 % greater) instead of the charge's 1300. 119 ticks is
+  still the charge (1297). The mana cost does not change: `sim::SpellManaCost` has no charge, and `ChargedSpell` keeps
+  `manaCost`.
+- **One table.** `SpellTable::overchargePermille`, one value per spell id. 1500 for the bar spells that fire at the
+  press: Pitchfall, Meteor Leap, Rune Trap, Rebar Lance, the Fireball, Shatter Spike, Punch. 0 (no overcharge) for the
+  drawn spells (Molten Pour, Rising Spire, Wildfire, Updraft, Permafrost Climb, Barricade Wave, Firestorm Sweep, Flash
+  Freeze), the Dash (it does not charge) and the ids not built (16, 17). A drawn spell held still keeps its charged tap
+  (at most 1300), as before. `SpellTableHash` (in `buildHash`) covers the table.
+- **What grows.** The overcharge runs through `sim::ChargedSpell` at 1500, the same scale as the charge: the damage
+  (direct, zone, splash, scorch), every radius, the bore's radius and power, the blow's power, the caps and pops, all
+  x 1.5 rounded down; the bore's budget by 1.5 cubed (a wider and longer bore). So each spell is 50 % greater in its
+  linear size and its hit, and more in the stone it removes. Durations, strengths and Burning stay.
+- **The decision is the server's.** `sim::CastPermille(table, spell, ticks)` gives the scale from the ticks the server
+  counts from the input levels (`PlayerStepResult::charge`, as "Charged casts"); `sim::Overcharged` says whether the
+  hold overcharged. The offline game calls the same function. No new input, wire byte or player rule: no protocol bump
+  (stays 31), no `kPlayerRuleRevision` bump (stays 10). `CastFx::charge` carries the count, so every client draws the
+  overcharge from it.
+- **No kill from full health.** `Regulation.NoSingleSpellKillsFromFullHealthAtFullCharge` checks every spell at its
+  largest scale (the overcharge where a spell has one).
+- **The Fireball's power.** 70 (4.375; was 64): a tap carves what it carved before (stone, brick, hot metal). The
+  overcharge gives 105 (6.56): oak (6.5) and hot iron, the beam's old breach. The siege tool uses it.
+- **Cost.** `CastBudget.AnOverchargedCastFitsTheBudget` measures the cast work, tap and overcharged, into a stone wall
+  and checks it against `kCastWorkPerTick` (60 000); the measured values are in ROADMAP "Performance and measured
+  values".
+- **The HUD.** The meter over the selected slot (`SpellPanelView::charge`, the game's `OverchargeMeter`) shows only for
+  a spell that overcharges. It fills in the spell's element colour; at 2 s it is full and gold, a gold frame rings the
+  slot, a white flash fades over 0.25 s, and the spell line reads `<name>  <cost>  OVERCHARGED` in gold. A cast's
+  launch and impact draw at x 1.5 (`SpellFlight::overcharged`).
+
+Tests: `Overcharge.TheTableNamesTheSpellsThatOvercharge`, `Overcharge.ComesAtExactly120TicksAndNotAt119`,
+`Overcharge.DrawnSpellsAreUnchanged`, `Overcharge.CostsTheSameMana`, `Overcharge.EachSpellIsAboutHalfAgainAsGreat`,
+`Overcharge.TheOverchargedFireballCarvesOak`, `Overcharge.TwoSimulationsGiveEqualHashes`,
+`CastBudget.AnOverchargedCastFitsTheBudget`, `Magic.AnOverchargedCastRunsOnTheServerAsTheCasterHeldIt` (a session:
+119 and 120 ticks over the wire), G23's `fireball` row (`Fireball: overcharged at 1500 permille, crater X m ...`).
+
+Older sections that name the Meltdown Beam (the regulation tables of 2026-12-01 and 2026-12-04, the counters, the
+combos and the roles) describe it as it was. Its role as a breacher is now the overcharged Fireball's (oak, hot iron)
+and Shatter Spike's (small holes).
 
 ### Punch and Permafrost Climb, reworked (decided 2026-12-08)
 
@@ -847,7 +887,7 @@ plating's 25 s life and its 2 s crack set the rhythm: a breach window opens ever
   gesture picks the form in AUTO, 1-4 force a form, the wheel cycles them, R the element) and back. The client decides
   all of it (`ResolveCast` in the game's `SpellCasting.cpp`): the wire, the server's checks and `buildHash` are as
   before. E use and Q crate (mechanisms.md); V view. The editor keeps its keys while F1 is open.
-- **Spell bar** (bottom centre, `DrawSpellBar`): two pages of 8 slots (FIGHT: Fireball / Meltdown Beam (spell 9, slot 1,
+- **Spell bar** (bottom centre, `DrawSpellBar`): two pages of 8 slots (FIGHT: Fireball (spell 9, slot 1,
   the default selection), Rebar Lance, Shatter Spike, Firestorm Sweep, Pitchfall, Flash Freeze, Punch, Dash; BUILD: Barricade Wave, Rising Spire, Molten Pour,
   Updraft, Meteor Leap, Permafrost Climb, Wildfire, Rune Trap). Each slot is 22 x 22 px at text scale 1 with a 9 x 9
   pixel icon in its element's colour (a light tint for highlights; one quad per run of a row, about 20 quads an icon)
@@ -1448,19 +1488,9 @@ and timber never catches. Heat has no Ignite rows yet in either (they would leav
 - Bytes **0.25-0.75 KB**, plus spread; work about **0.2 ms**, plus spread.
 - Counter: Permafrost Climb freezes the face back; Frost quenches.
 
-**7. Meltdown Beam (Pierce x Thermal): bores through armour; lights the room behind; the hardest single hit.**
-- **A full charge only** (the owner's decision of 2026-12-08): spell 9 on a tap or a part charge is the Fireball, the
-  basic spell ("The Fireball and LMB, the hands"); the beam below is spell 9 held to a full charge (2 s), so it always
-  runs at x 1.3.
-- Pierce `r` 2 (0.25 m), `power` 80 (5.0), budget 14 400, at most 64 voxels; metals read through Heat (knit 56, iron
-  64). Depths (c, about 12.6 voxels per slice): stone 3.0 m, knit 2.5 m, iron 2.2 m.
-- Ops, in order: `MapShape(Heat, capsule A..B, r 4)` **before** the carve (knit and iron become hot, so the beam cuts
-  them; timber within 0.5 m catches), then `CarveCapsule(A, B, 2, 80)`; then the island search and load check.
-  Registry: Cool at 4 s for what Heat turned (the cheap form: the same capsule).
-- Players: **45 direct** + Burning 3 s at 8 HP/s = 69.
-- Bytes 29 + 29 + carve results (0.5-1.5 KB, like a blast) + Cool 29 + `CastFx` 32 = **0.6-1.6 KB**; work 0.3-4.5 ms
-  at a neck.
-- Counter: distance (the shortest bore of the anti-metal tools), Frost quenches the hot walls.
+**7. (removed 2026-12-09) Meltdown Beam.** Spell 9 (Pierce x Thermal) is the Fireball ("The Fireball and LMB, the
+hands", "The overcharge"). The beam's text is in
+[history/magic/meltdown-beam-2026-12-09.md](../history/magic/meltdown-beam-2026-12-09.md).
 
 **8. Firestorm Sweep (Burst x Thermal): a moving wall of fire that clears a bridge or a courtyard.**
 
@@ -1631,7 +1661,7 @@ other effect on a player does ("Why zones, and why the lead").
 |---|---|---|---|---|
 | **Flow** | Molten Pour: slag shell and pool, sets in 1 s, 25 s | Pitchfall: burning carpet, fire climbs | Meteor Leap: the caster's long jump on the lob's arc, a slam: Pin, Shatter, load check with `extraLoad` | Rune Trap: a static rune, 60 s; Root, Chill and an ice patch when an enemy steps on it |
 | **Plume** | Rising Spire: pillar, ledges, ride-up Lift, 15 s | Wildfire: pitch up the face, Heat on contact | Updraft: Lift zone 1.5 s | Permafrost Climb: ice plugs and ledges, rime, Root |
-| **Pierce** | Rebar Lance: two sockets + horizontal pegs, Root | Fireball on a tap (the basic spell: a fast ball, Heat, a small blast, Burning); Meltdown Beam at a full charge: Heat, bore, Burning | Dash: the caster 8 m along the aim in 0.3 s, an Impulse along the path | Shatter Spike: bore, Rime capsule, Chill |
+| **Pierce** | Rebar Lance: two sockets + horizontal pegs, Root | Fireball (the basic spell: a fast ball, Heat, a small blast, Burning); held 2 s it overcharges (x 1.5) and carves oak | Dash: the caster 8 m along the aim in 0.3 s, an Impulse along the path | Shatter Spike: bore, Rime capsule, Chill |
 | **Burst** | Barricade Wave: 4.5 x 1.5 m wall, 20 s | Firestorm Sweep: a fire front 4 m wide travels 8 m, Heat, 15 and a shove | Punch: a 2.5 m blow, Shove, a light carve, dispel and release | Flash Freeze: floe bridge, ice, Root + Chill |
 
 Interactions fall out of the tables, with no extra code: Thermal melts ice and thaws rime (Heat); Frost quenches hot
@@ -2087,7 +2117,7 @@ it wraps in about 25-30 s (c); spread adds about 10 parts/s. L12 holds: no fallb
   `KnitRegistry.ReplayGivesTheSameOps`, `KnitRegistry.PlayerCapExpiresTheOldestFirst`,
   `KnitRegistry.FillRunsNoLoadCheckAndExpiryRunsASiteCheck`, `KnitRegistry.ShapeExpiryOnlyWithoutOverlap`.
 - Combos: `Combo.ShatterSpikeDeepensABlast` (at least 1.5x, and Meltdown Beam in [mag-5]), `Combo.RimedIronIsCarvedByABlast`,
-  `Combo.HeatMakesKnitBlastable`, `Combo.FrostTurnsPitchToIce`, `Combo.PunchShattersTheFloeBridge`.
+  `Magic.TheFireballHeatsAndCarvesKnit`, `Combo.FrostTurnsPitchToIce`, `Combo.PunchShattersTheFloeBridge`.
 - Structure: `Neck.ExtraLoadNeverFailsNaturalTerrain`, `Neck.ExtraLoadReleasesAWeakFloor`,
   `Magic.ExpiryUnderABridgeReleasesIt`, `Magic.HeatUnderAFloeBridgeReleasesWhatItCarried`,
   `Neck.ExtraLoadWaitsOnTheStructureCredit`; the stage-1 arenas still release nothing.

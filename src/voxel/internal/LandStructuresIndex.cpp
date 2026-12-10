@@ -51,6 +51,7 @@ namespace vortex::voxel {
         case LandStructureKind::Chapel: return "chapel";
         case LandStructureKind::GoblinDungeon: return "goblin dungeon";
         case LandStructureKind::VillageWall: return "village wall";
+        case LandStructureKind::SummitTower: return "summit tower";
         }
         return "?";
     }
@@ -68,6 +69,7 @@ namespace vortex::voxel {
         case LandRole::Border: return "border";
         case LandRole::Village: return "village";
         case LandRole::Dungeon: return "dungeon";
+        case LandRole::Summit: return "summit";
         }
         return "?";
     }
@@ -98,12 +100,14 @@ namespace vortex::voxel {
         case LandStructureKind::Chapel: return {220, 220, 255};
         case LandStructureKind::GoblinDungeon: return {60, 170, 40};
         case LandStructureKind::VillageWall: return {120, 110, 100};
+        case LandStructureKind::SummitTower: return {255, 40, 255};
         }
         return {255, 0, 255};
     }
 
     LandStructureGroup LandStructureGroupOf(LandStructureKind kind) {
         if (kind == LandStructureKind::GoblinDungeon) return LandStructureGroup::Dungeon;
+        if (kind == LandStructureKind::SummitTower) return LandStructureGroup::Landmark;
         if (kind == LandStructureKind::VillageWall) return LandStructureGroup::Village;
         return kind >= LandStructureKind::Longhouse && kind <= LandStructureKind::VillageGate ? LandStructureGroup::Village : LandStructureGroup::Wayside;
     }
@@ -157,6 +161,35 @@ namespace vortex::voxel {
         std::vector<uint32_t> near;
         LandStructuresIn(structures, vx0, vz0, vx1, vz1, near);
         return !near.empty();
+    }
+
+    void IndexLandStructures(LandStructures& out, float vs) {
+        out.bucket = std::max(1, int(std::floor(32.0f / vs)));
+        out.cellMin = glm::ivec2(0);
+        out.cells = glm::ivec2(0);
+        out.index.clear();
+        if (out.sites.empty()) return;
+        glm::ivec2 lo(INT32_MAX), hi(INT32_MIN);
+        const auto cellOf = [&](int v) { return math::FloorDiv(v, out.bucket); };
+        for (const LandStructureSite& s : out.sites) {
+            lo = glm::min(lo, glm::ivec2(cellOf(s.min.x), cellOf(s.min.z)));
+            hi = glm::max(hi, glm::ivec2(cellOf(s.max.x - 1), cellOf(s.max.z - 1)));
+        }
+        out.cellMin = lo;
+        out.cells = hi - lo + 1;
+        out.index.resize(size_t(out.cells.x) * size_t(out.cells.y));
+        for (uint32_t n = 0; n < out.sites.size(); ++n) {
+            const LandStructureSite& s = out.sites[n];
+            for (int cz = cellOf(s.min.z); cz <= cellOf(s.max.z - 1); ++cz)
+                for (int cx = cellOf(s.min.x); cx <= cellOf(s.max.x - 1); ++cx)
+                    out.index[size_t(cx - lo.x) + size_t(cz - lo.y) * size_t(out.cells.x)].push_back(n);
+        }
+    }
+
+    const LandStructureSite* FindLandStructure(const LandStructures& structures, LandStructureKind kind) {
+        for (const LandStructureSite& s : structures.sites)
+            if (s.kind == kind) return &s;
+        return nullptr;
     }
 
     void StampLandStructures(const LandStructures& structures, const WorldMaterials& materials, float voxelSize, const glm::ivec3& coord,

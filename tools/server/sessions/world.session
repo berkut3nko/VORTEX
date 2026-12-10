@@ -9,7 +9,8 @@ template = empty
 seed = 1337
 play_min = -400 -300
 play_max = 400 300
-height = -48 128
+# 192: the summit tower (summit-tower.md "Sessions") stands on ground at about 110 m and rises about 32 m over it.
+height = -48 192
 generator = land
 land_map = assets/world
 max_clients = 16

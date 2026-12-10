@@ -71,8 +71,8 @@ export namespace vortex::sim {
         /// The gesture of the cast (no points: a tap along `dir`). The server checks it (CheckGesture) and its form
         /// must be the spell's (BadGesture).
         SpellGesture gesture;
-        /// The charge (ChargePermille of the ticks the Charge button was held before the Spell edge): the spell is cast
-        /// as ChargedSpell(def, chargePermille). 1000: a tap.
+        /// The charge (CastPermille of the spell and the ticks the Charge button was held before the Spell edge: the
+        /// overcharge at 2 s for a spell that overcharges): the spell is cast as ChargedSpell(def, chargePermille). 1000: a tap.
         uint16_t chargePermille = 1000;
         /// A pulse of a stream (magic.md "The stream"): cast as StreamedSpell(def) from the hands along the aim, with no gap.
         bool stream = false;
@@ -219,7 +219,7 @@ export namespace vortex::sim {
         uint8_t riseShape = 0;                ///< a RiseKind: what Rising Spire made
         uint32_t sockets = 0;                 ///< Rebar Lance: the sockets bored (pegs set)
         uint32_t arcTicks = 0;                ///< a Flow spell: the ticks of its arc to the hit
-        uint32_t heated = 0;                  ///< Thermal: voxels its Heat op will turn (Meltdown Beam: the capsule's metal, ice and rime; the Fireball: its sphere's)
+        uint32_t heated = 0;                  ///< Thermal: voxels its Heat op will turn (the Fireball: its sphere's)
         uint8_t stoppedPlayer = 0;            ///< the enemy player (slot + 1) whose capsule stopped the projectile (0 none)
         uint16_t stoppedGoblin = 0;           ///< the goblin that stopped it (0 none)
         uint32_t pierced = 0;                 ///< a Pierce bore: the enemies (players and goblins) on its line that took its hit
@@ -231,7 +231,7 @@ export namespace vortex::sim {
         uint32_t zoneTick = 0;                ///< T_z = T_run + max(the flight, the zone lead)
         uint8_t flightTicks = 0;              ///< the projectile's flight: its effects land at T_run + flightTicks
         uint16_t manaCost = 0;                ///< charged at T_run (1/60 mana); 0 for a script
-        bool fireball = false;                ///< spell 9 ran as the Fireball (sim::CastsFireball; presentation)
+        uint16_t chargePermille = 1000;       ///< the scale it ran at (SpellCast::chargePermille; presentation)
         /// The gesture's points for CastFx when the spell drew a shape along them (else empty).
         std::vector<glm::ivec3> drawnPointsQ;
         glm::ivec3 hitQ{0};                   ///< the hit (Punch: the fist point; Dash: the path's end), q
@@ -315,8 +315,8 @@ export namespace vortex::sim {
     /// [drawMinQ, drawMaxQ]; 0 when the spell draws no line or the gesture is not a Line of two points or more.
     uint32_t DrawnLengthQ(const SpellTable& table, SpellId spell, const SpellGesture& gesture);
     /// @brief The mana a cast costs (1/60 mana): a drawn shape drawBaseMana + drawManaPerMetre per metre of
-    /// DrawnLengthQ (rounded down), or of a Rise's stairs or bridge (RiseShapeOf: points only; SpellManaCostOn decides as the server), else the spell's tap cost.
-    uint32_t SpellManaCost(const SpellTable& table, SpellId spell, const SpellGesture& gesture, uint16_t chargePermille = 1000);
+    /// DrawnLengthQ (rounded down), or of a Rise's stairs or bridge (RiseShapeOf: points only; SpellManaCostOn decides as the server), else the spell's tap cost. The charge and the overcharge do not change it.
+    uint32_t SpellManaCost(const SpellTable& table, SpellId spell, const SpellGesture& gesture);
     /// @brief SpellManaCost with a Rise's shape from RiseShapeOn (what the server charges; the HUD's price).
     uint32_t SpellManaCostOn(const voxel::World& world, const OperatorWalls& walls, const SpellTable& table, SpellId spell,
                              const SpellGesture& gesture);
@@ -384,10 +384,7 @@ export namespace vortex::sim {
      * and lights timber; Heat's metal cools after heatLifetimeTicks): Pitchfall, a lob as Molten Pour, pitch over the Fall and Run skin cells and the
      * pool, Heat over the support voxels they touch that Heat changes, a splash round the landing. Wildfire: the full
      * Plume (a Rise gesture: from S up to E's height), pitch over its Rise and Run skin cells and the Front cells that
-     * are skin or join it, Heat on what they touch, a scorch over the plume's box on the arrival. Meltdown Beam (spell 9
-     * at a full charge): a bore that reads metal through Heat, preceded on its arrival by a Heat capsule of heatRadiusQ
-     * round it; a direct hit on an enemy in front of the terrain deals directDamage and Burning. The Fireball (spell 9
-     * under a full charge, SpellTable::fireball): a projectile at its own speedMs to the first face, body or enemy; on its arrival a Heat sphere of heatRadiusQ, then a
+     * are skin or join it, Heat on what they touch, a scorch over the plume's box on the arrival. The Fireball (spell 9): a projectile at its own speedMs to the first face, body or enemy; on its arrival a Heat sphere of heatRadiusQ, then a
      * blow (a blast of blowRadiusQ and blowPower) at the point, then a splash of splashDamage and Burning round it. Firestorm Sweep (no projectile): a front
      * drawHalfWidthQ each side of its path starts sweepStartQ in front of the feet along the aim's horizontal direction
      * (a Line: along the polyline from its first point, cut to [drawMinQ, drawMaxQ]) at T_run + the lead and moves

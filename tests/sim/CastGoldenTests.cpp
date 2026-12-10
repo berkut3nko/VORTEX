@@ -272,11 +272,11 @@ namespace {
         tap(sim::kUpdraft, At(4.0, 2.0, 4.0), At(6.0, 0.0, 4.0));
         tap(sim::kPermafrostClimb, At(3.0, 1.62, 1.5), At(5.0, 0.8, 1.5));
         tap(sim::kPermafrostClimb, At(-4.0, 1.62, 3.5), At(-4.0, 0.0, 4.5));
-        // Pierce: bores into stone, planks and iron; the Fireball (spell 9 on a tap); a dash; a bore through the enemy.
+        // Pierce: bores into stone, planks and iron; the Fireball (spell 9; a tap and an overcharge); a dash; a bore through the enemy.
         tap(sim::kRebarLance, At(2.5, 1.62, 0.5), At(5.0, 1.2, 0.5));
         tap(sim::kRebarLance, At(1.0, 1.62, -4.0), At(2.0, 1.4, -4.0));
-        tap(sim::kMeltdownBeam, At(2.5, 1.62, 3.5), At(5.0, 1.0, 3.5));
-        s.push_back({sim::kMeltdownBeam, At(2.5, 1.62, 3.0), At(5.0, 1.0, 3.0), GestureKind::Tap, {}, false, 1300});   // the beam
+        tap(sim::kFireball, At(2.5, 1.62, 3.5), At(5.0, 1.0, 3.5));
+        s.push_back({sim::kFireball, At(2.5, 1.62, 3.0), At(5.0, 1.0, 3.0), GestureKind::Tap, {}, false, 1500});   // overcharged
         s.push_back({sim::kDash, At(-8.0, 1.62, 8.0), At(-4.0, 1.62, 8.0), GestureKind::Tap, {}, true});
         tap(sim::kShatterSpike, At(2.5, 1.62, 1.75), At(5.0, 2.0, 1.75));
         tap(sim::kShatterSpike, At(10.0, 1.62, -12.0), At(14.0, 1.62, -12.0));
@@ -391,9 +391,11 @@ namespace {
     // with target 31's events left out: the ops are the same), and again for [spread-S2] (0x78494780294d68cc for both
     // before): the Turning table maps more materials (Heat lights timber, Ignite lights every flammable class), and
     // ServerConfig now runs fire, so the server's pitch owners keep their expiry backstop (kPitchBackstopTicks) where the
-    // offline run without fire keeps the spell's lifetime. This script runs no fire driver, so the two runs differ.
-    constexpr uint64_t kOfflineGolden = 0xebf1ae5189d25da3;
-    constexpr uint64_t kServerGolden = 0x32f3e0e7587bb286;
+    // offline run without fire keeps the spell's lifetime. This script runs no fire driver, so the two runs differ. And
+    // again when the Meltdown Beam went and the overcharge came (magic.md "The overcharge": the script's full-charge beam
+    // became an overcharged Fireball, the Fireball's power 4.375; 0xebf1ae5189d25da3 and 0x32f3e0e7587bb286 before).
+    constexpr uint64_t kOfflineGolden = 0xfda1ee7e612c18b1;
+    constexpr uint64_t kServerGolden = 0x19c514dd49f291f0;
 }
 
 TEST(CastGolden, EveryOpOfEverySpellIsAsBefore) {

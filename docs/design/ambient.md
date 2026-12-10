@@ -4,8 +4,8 @@
 
 | | |
 |---|---|
-| Status | [amb-1]..[amb-4] built (2026-12-08), [amb-5] the same wildlife for every player built (2026-12-09), headless checks only; the owner's windowed look is owner checks 55-58. See "Stages" and "Measured". |
-| Decided | - Owner (2026-12-08): rabbits, deer and butterflies in forests; a weather system; a day and night light cycle; stars in the night sky; clouds.<br>- Us (this design, 2026-12-08; the owner may veto): all of it is client presentation. Time and weather come from the session's tick and the region's seed on each side, so nothing travels and nothing changes gameplay ("Decision" 1-9). |
+| Status | [amb-1]..[amb-4] built (2026-12-08), [amb-5] the same wildlife for every player built (2026-12-09), [amb-6] the dragon round Hollowkeep built (2026-12-10), headless checks only; the owner's windowed look is owner checks 55-58 and 67. See "Stages" and "Measured". |
+| Decided | - Owner (2026-12-08): rabbits, deer and butterflies in forests; a weather system; a day and night light cycle; stars in the night sky; clouds.<br>- Owner (2026-12-09, summit-tower.md): a dragon that flies round Hollowkeep in the sky as ambient life; later a dragon fight on top of the summit tower.<br>- Us (this design, 2026-12-08; the owner may veto): all of it is client presentation. Time and weather come from the session's tick and the region's seed on each side, so nothing travels and nothing changes gameplay ("Decision" 1-9). |
 | Next | The owner's windowed look (owner checks 55-58). Then the open questions. |
 | Open | Questions 1-4 in "Open questions" (each with the recommended answer). |
 | History | - |
@@ -56,6 +56,10 @@
    `vortex.fx:ambient` and `vortex.fx:wildlife` (Core, no GPU). The game draws: `src/Ambient.*` writes the engine's
    sun, sky and fog each frame and spawns the precipitation; `src/Wildlife.*` makes the figures (own `FigureKind`
    makers for a rabbit and a deer on the 7-bone rig) and the butterflies. `Figures.*` is not changed.
+10. **The dragon is the same for every player, without the server** ([amb-6], 2026-12-10). Its route comes from the
+   land map (the keep, the summit landmark and `voxel::LandHeight`, the same on every client) and its place on the
+   route is a closed-form function of the session's time, as a herd animal's plan. It has no body, no collider and no
+   damage, and nothing in the simulation reads it. No wire byte, no protocol bump.
 
 ## The day cycle
 
@@ -161,12 +165,52 @@ minutes start at a hashed offset), at hashed spots, from the seed, the cell and 
 (none where there is none), and the pose is `fx::ButterflyAt` of its id at the session's time. A butterfly comes and goes at its cell's minute
 edge, so one can appear or go in view.
 
+## The dragon
+
+[amb-6] (summit-tower.md's `[tower-3]`, the dragon in the sky). `fx::DragonRoute` (`vortex.fx:dragon`, Core, no GPU)
+builds the route once from a `fx::DragonRouteDesc` and a ground query; `fx::DragonRoute::At(time)` gives the
+`fx::DragonPose` at the session's time.
+
+- **The loops.** The keep (the fort plan's site, else the map's castle point) and the summit landmark (the map's
+  `Landmark` point) are about 316 m apart on the first map. The route is a figure eight (the lemniscate of Gerono)
+  along the line between them: each loop passes `ring` (80 m) beyond its point and 80 m to each side of it, so the
+  dragon flies round the keep, crosses between them and flies round the summit the other way. It never passes nearer
+  than about 50 m to the keep or the tower. Without a summit, or with the two points nearer than a ring, it is one
+  circle. The curve is spaced evenly along its length (512 points), so the dragon flies at a constant 24 m/s; a lap of
+  the first map is 1235 m, 51.4 s, at 92-157 m (m; the `Dragon: route` line).
+- **The height.** At each point, the highest land within `look` (40 m) of it (17 samples of `voxel::LandHeight`). The
+  route's height is the upper envelope of cones over that ground with a slope of `climb` (0.25), plus `clearance`
+  (45 m), plus three slow swells of `bob` (6 m) a lap. So it is always at least 39 m over the land beside it and climbs
+  or descends at most 0.25 m a metre (plus the swells). Structures are not in the land height: the loops keep clear of
+  the keep and the tower horizontally (Hollowkeep's keep is about 30 m high, the tower's top 32 m over its ground).
+- **The phase.** A hash of the region's seed picks where the lap starts at time 0 and the direction of flight; time is
+  the session's tick time (`net::Client::PredictTick` in a session, the simulation's tick offline), as the herds. Two
+  clients show it apart by the difference of their clocks' leads (each leads by about half its round trip: players
+  with 30 ms and 150 ms round trips see it 1.5-3 m apart at 24 m/s). The neck's and the tail's sway run on the same
+  time.
+- **The pose.** Yaw and pitch from the route 0.75 s ahead and behind; the bank of a coordinated turn
+  (`tan(bank) = v * turn rate / g`, at most 40 degrees), so it banks one way round the keep and the other way round the
+  summit. The wings beat (1.4 s a beat) for 5 s of each 14 s and glide the rest; a climb of more than 1-2.5 m/s always
+  beats. `DragonPose` holds the position, yaw, pitch, bank, the wing beat (-1..1), the glide (0..1) and the speed.
+- **The game** (`src/Dragon.*`): seven visual voxel objects at 0.25 m voxels, no body (`withBody = false`): the body
+  (3 x 2.5 x 7.5 m, back spines, the legs tucked), the neck and head (jaws, teeth, horns, glowing `lava` eyes), the
+  tail with a spade (9 m), and each wing as an inner half (the arm and the membrane, 6.5 x 5 m) and an outer half (the
+  hand with three fingers, 7 m): a span of about 30 m. Basalt scales, a warm ashlar belly, a crimson cloth membrane,
+  pale horns. The inner wing half turns by +-34 degrees about the body's forward axis with the beat, the outer half
+  by half that again; the neck and the tail sway slowly. It hides past 1500 m from the camera. Offline and in a session
+  it is on in a windowed run; headless only with `--camera dragon`.
+- **The seam for the fight** (`[tower-4]`, summit-tower.md): `Dragon::Show(engine, pose, dt)` draws any `DragonPose`;
+  `Dragon::Update` gives it the ambient route's. The boss stage makes the server own the dragon (health, attacks,
+  phases, a landing on the tower's top) and replicates its pose; the client then calls `Show` with that pose instead
+  of `Update`, and the route stays the ambient flight before and after the fight. Nothing of the fight exists yet.
+
 ## Headless flags (game)
 
 | Flag | What it does |
 |---|---|
 | `--time-of-day dawn\|noon\|dusk\|night\|H` | Fixes the clock at that time (H in hours, 0-24; dawn 04:30 and dusk 19:30 with the sun on the horizon, noon 12:00, night 00:30 with the moon 22 degrees up). `--night` is `--time-of-day night`. Offline and in a session client. |
 | `--weather clear\|cloudy\|rain\|fog\|snow` | Pins the weather (no schedule). Offline and in a session client. |
+| `--camera dragon` | [amb-6] Offline: the dragon on (headless it is off otherwise) and, headless, a camera that follows it (windowed it only starts there), 36 m behind, 10 m to its right and 20 m over it, looking down at it. Expects it in view on the last frame and at least 20 m over the voxels under it (a ray down twice a second). Gate G31. |
 | `--wildlife` | Offline script: spawns a deer and two rabbits 6-10 m before the camera on the ground and butterflies at the feet, flees them at frame 220 and blasts one rabbit at frame 300. Expects 1 kill and the flight. |
 
 Headless runs without `--weather` pin clear weather with no cloud layer, and without `--time-of-day` hold the clock
@@ -175,12 +219,16 @@ Their pictures changed once with [amb-1] (the sun of 08:38 in place of the old f
 the clock and the weather wait, so its Environment panel owns the sun, sky and fog. Exit lines (docs/verify.md): `Ambient: time HH:MM (f F[, fixed|, held]), sun elevation E deg, sun|moon light,
 stars S, clouds C, exposure xX`, `Weather: W[ (pinned)] (cover C, precipitation P[ as snow], fog xF), N drops made,
 pool peak P, spawn T ms per frame` and `Wildlife: N spawned (R rabbits, D deer alive), A alive at most, F fled, K
-killed by blasts, B kill puffs, M butterflies, update T ms per frame (max U)`.
+killed by blasts, B kill puffs, M butterflies, update T ms per frame (max U)`; [amb-6] at the start `Dragon: route L m round
+Hollowkeep (X, Z) and the summit (X, Z), lap S s, height LO..HI m, C m over the land at least, built in T ms` and at the
+exit `Dragon: F frames drawn, V in view[ (in view on the last frame)], at (X, Y, Z) m, G m over the voxels under it at
+least (R rays), 7 parts, update T ms per frame (max U)`.
 
 ## Cost
 
 Targets on the UHD 620 at 768x432: the sky additions at most 0.10 ms on a view with sky (composite pass), rain and snow
-at most 0.25 ms CPU a frame (spawn, simulate, sort), wildlife at most 0.15 ms CPU. Measured values: "Measured".
+at most 0.25 ms CPU a frame (spawn, simulate, sort), wildlife at most 0.15 ms CPU, [amb-6] the dragon at most 0.02 ms CPU
+and 0.1 ms GPU (seven instances; summit-tower.md `[tower-3]`). Measured values: "Measured".
 
 ## Stages
 
@@ -195,6 +243,11 @@ at most 0.25 ms CPU a frame (spawn, simulate, sort), wildlife at most 0.15 ms CP
    time (`fx::HerdOfCell`, `fx::HerdPoseAt`, `fx::StepHerdAnimal`), the other players as threats, butterflies from
    cells (`fx::ButterfliesOfCell`). No wire change. Tests:
    `Wildlife.TwoClientsShowTheSameAnimalsWhereverTheyStandAndWheneverTheyJoined` and the herd tests.
+6. **[amb-6] The dragon round Hollowkeep** (2026-12-10; summit-tower.md's `[tower-3]`). `fx::DragonRoute` (the figure
+   eight round the keep and the summit, its height over the land), `fx::DragonPose`, the game's `Dragon` (seven voxel
+   parts, no body), `--camera dragon`, gate G31, owner check 67. No wire change. Tests: `Dragon.*` (the same pose on
+   every client and each lap, the loops inside their bounds and round both points, the height over the ground and its
+   climb, the bank and the wing beat). The fight on the tower (`[tower-4]`) is not built.
 
 ## Measured
 
@@ -212,9 +265,24 @@ same in all 3 (m). Composite pass, main before the change: 0.06 ms.
 | Rain spawn (500 drops x 4 particles) | 0.001 ms a frame; pool peak 1634 of 8192; particles pass 0.00 ms |
 | Wildlife update (3 animals, 9 butterflies) | 0.012-0.014 ms a frame on average, 1.1 ms max (the first frames) |
 
+[amb-6] the dragon, 2026-12-10, the same PC and size, `--camera dragon` (the chase view: the dragon fills about 15 % of
+the picture) with its parts drawn and with `--dragon-unseen` (the same camera, the parts hidden), 600 frames, the
+last 120 frames' medians, 3 runs each (m):
+
+| Pass | Drawn | Hidden | Difference |
+|---|---|---|---|
+| gbuffer | 0.47 / 0.57 / 0.51 ms | 0.47 / 0.50 / 0.52 ms | -0.01..+0.07 ms (noise) |
+| lighting | 0.21 / 0.25 / 0.23 ms | 0.16 / 0.17 / 0.18 ms | +0.05..+0.08 ms |
+| composite, taa | 0.09-0.12 ms | 0.09-0.11 ms | 0 |
+| CPU update | 0.003-0.005 ms a frame (max 0.013-1.2 ms, one spike) | 0.002 ms | the route is closed-form; one ray down twice a second |
+
+The route builds in 1.7 ms at the start (8704 land samples). The GPU cost follows the dragon's pixels: from the
+ground it is 100-400 m away and covers 1-2 % of the picture, so about a tenth of the chase view's (e).
+
 UHD 620 (e: its passes run about 5x slower than this PC's, ROADMAP "Performance" 2026-12-07): the cheap sky 0 ms on
 a clear day, about 0.10 ms in rain and 0.15 ms on a cloudy night on this sky-filled view, less with less sky in view;
-the detailed sky 0.15-0.20 ms. Owner check 56 measures both there.
+the detailed sky 0.15-0.20 ms. Owner check 56 measures both there. The dragon: 0.3-0.5 ms in the chase view (far above
+the 0.1 ms target, but no player sees it so close), about 0.03-0.05 ms from the ground; owner check 67 measures it.
 
 ## Open questions (each with the recommended answer)
 

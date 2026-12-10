@@ -26,12 +26,12 @@ namespace vortex::net {
 
     namespace {
         constexpr float kEye = 1.62f;
-        /// What a breach takes out: voxels under this hardness (the blast below 6, Meltdown Beam's bore up to oak and iron,
-        /// 6.5); granite and basalt (7.5) round a breach stay. At 8 the granite lintel over R1's notch counted as left to open.
+        /// What a breach takes out: voxels under this hardness (the blast below 6, the overcharged Fireball up to oak and hot
+        /// iron); granite and basalt (7.5) round a breach stay. At 8 the granite lintel over R1's notch counted as left to open.
         constexpr float kBreakable = 7.0f;
-        /// Mana (1/60 units) a Meltdown Beam costs, the margin over a price, and the ticks between spell presses: the mana
+        /// Mana (1/60 units) a Fireball costs (the overcharge costs no more), the margin over a price, and the ticks between spell presses: the mana
         /// the client sees is a snapshot some ticks old (a press on it was refused "no mana", which fails the bot's checks).
-        constexpr uint32_t kBeamMana = 25 * 60, kManaMargin = 5 * 60, kSpellWaitTicks = 60;
+        constexpr uint32_t kFireballMana = 5 * 60, kManaMargin = 5 * 60, kSpellWaitTicks = 60;
 
         void Look(const glm::vec3& feet, const glm::vec3& target, sim::PlayerInput& in) {
             const glm::dvec3 d = glm::dvec3(target) - (glm::dvec3(feet) + glm::dvec3(0.0, kEye, 0.0));
@@ -220,8 +220,8 @@ namespace vortex::net {
 
     void SiegePilot::Checkpoint(const Client& client, const std::string& what) {
         const glm::vec3 feet = client.Player().position;
-        Log::Info("SiegeSim: bot {} route {}: {} at {:.1f} s (mana {}, blasts {}, beams {}, stairs {}, deaths {}) feet ({:.1f}, {:.1f}, {:.1f})", m_Id,
-                  m_Route.name, what, static_cast<double>(m_Tick - m_StartTick) / 60.0, client.Magic().mana / 60, m_Counters.blasts, m_Counters.beams,
+        Log::Info("SiegeSim: bot {} route {}: {} at {:.1f} s (mana {}, blasts {}, fireballs {}, stairs {}, deaths {}) feet ({:.1f}, {:.1f}, {:.1f})", m_Id,
+                  m_Route.name, what, static_cast<double>(m_Tick - m_StartTick) / 60.0, client.Magic().mana / 60, m_Counters.blasts, m_Counters.fireballs,
                   m_Counters.stairs, m_Counters.deaths, feet.x, feet.y, feet.z);
     }
 
@@ -523,17 +523,17 @@ namespace vortex::net {
                 in.buttons |= sim::PlayerButton_Cast;
                 ++m_Counters.blasts;
             }
-        } else if (fresh && client.Magic().spellGap == 0 && client.Magic().mana >= kBeamMana + kManaMargin && m_Tick - m_CastTick > kSpellWaitTicks) {
-            // Meltdown Beam is spell 9 at a full charge (under it spell 9 is the Fireball): hold Charge, then the Spell
-            // edge. Two ticks over the full charge cover a prediction a tick ahead of the server.
-            static const uint32_t kBeamCharge = sim::SpellTable{}.chargeFullTicks + 2u;
-            if (client.Player().spellCharge < kBeamCharge) {
+        } else if (fresh && client.Magic().spellGap == 0 && client.Magic().mana >= kFireballMana + kManaMargin && m_Tick - m_CastTick > kSpellWaitTicks) {
+            // The overcharged Fireball (spell 9 held 2 s, magic.md "The overcharge"): hold Charge, then the Spell edge. Two
+            // ticks over the full charge cover a prediction a tick ahead of the server.
+            static const uint32_t kOverchargeTicks = sim::SpellTable{}.chargeFullTicks + 2u;
+            if (client.Player().spellCharge < kOverchargeTicks) {
                 in.buttons |= sim::PlayerButton_Charge;
             } else {
                 in.buttons |= sim::PlayerButton_Spell;
-                in.spell = sim::kMeltdownBeam;
+                in.spell = sim::kFireball;
                 m_CastTick = m_Tick;
-                ++m_Counters.beams;
+                ++m_Counters.fireballs;
             }
         }
         return in;

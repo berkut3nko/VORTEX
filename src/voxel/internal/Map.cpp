@@ -131,7 +131,7 @@ namespace vortex::voxel {
                 case LandPointKind::Village: mark = {MapLandmarkKind::Village, {}, "VILLAGE"}; break;
                 case LandPointKind::Cave: mark = {MapLandmarkKind::Dungeon, {}, "GOBLIN CAVE"}; break;
                 case LandPointKind::Landing: mark = {MapLandmarkKind::Site, {}, "LANDING"}; break;
-                case LandPointKind::Landmark: mark = {MapLandmarkKind::Tower, {}, "SUMMIT"}; break;
+                case LandPointKind::Landmark: mark = {MapLandmarkKind::Tower, {}, "SUMMIT TOWER"}; break;
                 case LandPointKind::Crossing: continue;
             }
             // The castle's mark is the keep that the fort plan builds on its site, not the map's hint for the site.
