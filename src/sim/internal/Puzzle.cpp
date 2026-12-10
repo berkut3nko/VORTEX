@@ -235,7 +235,7 @@ namespace vortex::sim {
             t.solveTicks = 0;
             for (const PuzzleStep& step : t.solution) t.solveTicks += step.waitTicks;
             t.region.spawn = b.Metres(0.0, 0.0, 5.0);
-            t.view = b.Metres(0.0, 4.5, 9.5);
+            t.view = b.Metres(0.0, 4.0, 6.5);   // inside the cleared pad: outside it a hillside may stand
             t.viewAt = b.Metres(0.0, 1.0, -4.0);
         }
 
