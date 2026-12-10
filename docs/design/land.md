@@ -472,6 +472,54 @@ them, the same in the noise. On 2026-11-27, with the 8 first types, a 64 m grid 
 100 us without them (2 runs). The game logs `Structures: N sites (...) planned in T s`; `--structures-tour` lists each site with a
 camera pose, and `--camera structure:N` looks at site N. Tests: `LandStructures.*`.
 
+## Foundations
+
+Stage `[land-8]`. The owner (2026-12-09): "make general rule structures follows terrain, or build realistic support
+platform". Before this stage every building took the lowest ground of its footprint as its floor and cut everything over
+it: on a slope it stood in a pit, its uphill wall buried and a sheer bank of earth 1 m from it.
+
+**The rule.** Every land structure with a floor (the house, the longhouse, the smithy, the barn, the chapel and its
+tower, the shepherd's hut, the farmstead, the burned row, the ruined hall, the tower stump, the market's plaza) takes
+its floor from one function, `landbuild::Builder::Foundation`:
+1. **The level.** Over the building's outer faces: the lowest ground `lo`, the highest `hi`. The floor is the middle,
+   `lo + (hi - lo) / 2`, or `hi - 0.75 m` when that is higher, on the nearest voxel plane. So the floor is never more
+   than 0.75 m under the ground of its footprint (the cut) and never over its lowest point by more than it must be.
+2. **The pad.** A terrain record (`Crag`) over the footprint and a margin round it (1 m, or 0.5 m for a ruin, the
+   hut and the chapel; more in front of the door) is cut or filled to the floor. Its banks fall away at 45 degrees (1 m a metre, a
+   voxel column 0.125 m higher than the next: a player walks up it) until they meet the ground, at most 1 m past the pad. Lots of one cluster keep 2 m apart, so no bank reaches the
+   next lot.
+3. **Gentle ground.** Where the fill under the pad is 0.75 m or less, the pad is earth: dirt under the floor, the
+   banks grass. The cut and the fill blend into the slope.
+4. **Steeper ground.** Where the fill is more than 0.75 m, the pad is a platform: its downhill faces are sheer and its
+   rim (the outer 1 m) is a retaining wall, dry stone for a stone building (stone or dark stone by the plan's hash) and
+   a log crib (wood) for a timber one (the barn). Steps of 0.25 m rise on 0.375 m treads lead from the pad's edge down
+   at each door until they meet the ground.
+5. **Never float.** The walls stand from 1.5 m under the footprint's lowest ground; the pad fills everything between
+   the floor and the ground. No air lies under a floor or a wall's bottom.
+6. **Never bury a door.** The floor is the sill. The pad reaches past the door (1-1.5 m), so the ground outside a door
+   is the floor, or the cut path of `Door` leads to it.
+7. **Determinism.** As "Wayside structures": the level, the pad and the steps come from `voxel::LandHeight` on the
+   0.25 m samples of `Builder::Span`, +, -, *, / and floor, and the plan's integer hash. A terrain record's banks
+   (`TerrainSurface`) use + , -, * and a clamp. The server and every client bake the same pads.
+
+**What else stands on the ground.** The kinds with no floor already follow the ground piece by piece and keep it:
+the chime tower's footings, the waystone's plinth, the well's curb (each to the highest ground of its footprint plus a
+margin, from 1.5 m under the lowest), the wall run, fences, the dry-stone walls, the village ring and the pen (pieces of
+1 m over their own ground), the hill tower (open-backed on its slope by design), the woodcutter's camp (posts and items on
+their own ground), the stone ring, the garden and the field. Hollowkeep has its own frame (castle-siege.md "Heights and
+sections"): the planner picks the floor's height that moves the least ground and its crags cut and fill to it.
+
+**The terrain record's banks.** A `Crag` record's `height` is its cut bank's slope and `length` its fill bank's
+(metres up per metre out; 0: sheer, `kFortRockFace`). Hollowkeep's crags leave both 0, so its plan and hash do not change.
+
+**The check.** `FortPlan::footings` names each floor the rule set (the outer faces, the floor, the ground's range). The
+structure bench's `footings` check (`BenchCheck::Footing`) fails `floor over air` (a column within 0.75 m inside the faces
+with air between the floor and the ground) and `dug in` (the ground over the floor by more than 0.875 m, the cut and a
+voxel). `vortex_land --bench <...> --footings` prints each footing: its floor, the relief under it, how high it is
+raised over the lowest ground, how deep it is dug in, the gap. The group bench (`--bench all`) stamps every site of a
+chunk over its neighbours, as the game does not; the banks stop 1 m past each pad, so the pads of one cluster do not
+meet and the two agree.
+
 ## Starter structures
 
 The owner (2026-11-30): "do structures for village and goblins dungeon in cave, fill starter region with structures".
@@ -743,6 +791,7 @@ today's generator".
 | `[land-7a]` | Starter structures, the fill: 4 new wayside types (ruined hall, woodcutter camp, shepherd hut, stone ring), a denser fill (50 m grid, 38 m apart), the bench's reach check and `site:N`. **Built** ("Starter structures") | 0 defects on every preset at every turn and on every planned site (done: `--bench all`, 1109 runs); the reach check fires on its planted fault (done: `Bench.ReachFiresOnARoomBehindAWallAndPassesThroughADoor`); golden hashes (done: `LandStructures.WaysideFillGoldenHash`, `LandStructures.GoldenHash`); chunk cost (done: no change in the noise) |
 | `[land-7b]` | Starter structures, the village: houses in 3 sizes, the longhouse, the smithy, the chime tower, the market, gardens and gates along the roads round the village point ("The village") | 10-16 buildings off the roads on level pads; 0 defects on every preset and on the village's own sites; a golden hash; the game's start (G3) and the server preload (G12) no more than 10 % slower |
 | `[land-7c]` | Starter structures, the goblin dungeon in the cave ("The goblin dungeon"). **Built** | every room reached from the entrance (the reach check); 0 defects on every preset and on its site; a golden hash; the stamping cost measured |
+| `[land-8]` | Foundations: one rule for every floor of the land structures (level, pad, banks, a platform with steps on steeper ground) and the bench's `footings` check ("Foundations") | no floor over air and none dug in more than 0.875 m on the world map and on every preset (the bench); every door in its doorway; golden hashes; the bake time (G24) |
 
 The order relative to the ROADMAP (`[wg-W1]`, `[mag-1]`, the demo work) is the owner's call; `[land-1]` is a tool and
 touches no runtime code.

@@ -28,7 +28,8 @@ namespace vortex::voxel::landbuild {
     void Builder::House() {
         const int size = int(Hash32(m_Hash + 21u) % 3u);
         const float A = size == 0 ? 2.5f : (size == 1 ? 3.0f : 3.5f), B = size == 0 ? 3.0f : (size == 1 ? 4.0f : 5.0f), t = 0.5f;
-        const float floor = Pad(A, B, 1.5f), bottom = floor - kFoundation;
+        const Footing foot = Foundation(-A, -B, A, B, 1.0f, 1.5f, Support::Stone);
+        const float floor = foot.floor, bottom = foot.bottom;
         const float stoneTop = floor + 2.75f, eave = size == 0 ? stoneTop : stoneTop + 2.5f;
         Box(-A + t, -B + t, A - t, B - t, floor - 0.25f, floor, m.planks);
         Walls(A, B, 0.0f, t, bottom, stoneTop, m.stone);
@@ -116,6 +117,7 @@ namespace vortex::voxel::landbuild {
             else if (pick < 0.45f) Ivy(F, R(34) < 0.5f ? 2 : 3, -A + 1.0f, -1.0f, floor + 0.5f, ivyTop, 420u);
         }
         Door(A - 0.5f * t, dv, 0.625f, 0.5f * t, floor, floor + 2.25f);
+        Steps(foot, A + 1.5f, dv, 0.625f, Or(m.stoneDark, m.stone));
         for (const float s : {-1.0f, 1.0f}) Box(-0.5f, s < 0.0f ? -B : B - t, 0.5f, s < 0.0f ? -B + t : B, floor + 1.0f, floor + 1.75f, 0);
         // Inside: a table and 2 stools, the hearth and its chimney against the back wall.
         Table(0.25f, -dv, 0.75f, 0.5f, floor, floor + 0.875f);
@@ -262,7 +264,8 @@ namespace vortex::voxel::landbuild {
     /// and a sign on a post.
     void Builder::Longhouse() {
         const float A = 3.5f, B = 8.0f, t = 0.5f;
-        const float floor = Pad(A, B), bottom = floor - kFoundation, eave = floor + 3.25f;
+        const Footing foot = Foundation(-A, -B, A, B, 1.0f, 1.5f, Support::Stone);
+        const float floor = foot.floor, bottom = foot.bottom, eave = floor + 3.25f;
         Box(-A + t, -B + t, A - t, B - t, floor - 0.25f, floor, m.planks);
         Walls(A, B, 0.0f, t, bottom, eave, m.stone);
         const float pitch = 0.9f;
@@ -278,7 +281,10 @@ namespace vortex::voxel::landbuild {
             for (const float v : {-6.5f, -5.5f, -2.0f, 2.0f, 5.5f, 6.5f}) BeamEnds(F, {v}, eave);
             if (R(33) < 0.5f) Ivy(F, 1, -B + 1.0f, -2.5f, floor + 0.5f, eave - 0.5f, 440u);
         }
-        for (const float v : {-4.0f, 4.0f}) Door(A - 0.5f * t, v, 0.625f, 0.5f * t, floor, floor + 2.25f);
+        for (const float v : {-4.0f, 4.0f}) {
+            Door(A - 0.5f * t, v, 0.625f, 0.5f * t, floor, floor + 2.25f);
+            Steps(foot, A + 1.5f, v, 0.625f, Or(m.stoneDark, m.stone));
+        }
         for (const float v : {-6.0f, -1.5f, 1.5f, 6.0f}) Box(A - t, v - 0.5f, A, v + 0.5f, floor + 1.0f, floor + 1.75f, 0);
         Table(0.0f, 0.0f, 0.5f, 4.0f, floor, floor + 0.875f);
         for (const float u : {-1.25f, 0.875f}) Box(u, -3.5f, u + 0.375f, 3.5f, floor, floor + 0.5f, m.planks);
@@ -299,7 +305,9 @@ namespace vortex::voxel::landbuild {
     /// brick chimney, an anvil on a block, a water trough.
     void Builder::Smithy() {
         const float A = 3.0f, B = 3.5f, t = 0.5f;
-        const float floor = Pad(A, B), bottom = floor - kFoundation, eave = floor + 3.0f;
+        const Footing foot = Foundation(-A, -B, A, B, 1.0f, 1.0f, Support::Stone);
+        const float floor = foot.floor, bottom = foot.bottom, eave = floor + 3.0f;
+        Steps(foot, A + 1.0f, 0.0f, 1.0f, Or(m.stoneDark, m.stone));
         Box(-A + t, -B + t, A, B - t, floor - 0.25f, floor, m.dirt);
         Box(-A, -B, -A + t, B, bottom, eave, m.stone);
         Box(-A + t, -B, A, -B + t, bottom, eave, m.stone);
@@ -353,11 +361,8 @@ namespace vortex::voxel::landbuild {
     /// with nothing within 4 m of it; a well at (6.5, 6.5), 3 roofed stalls with counters along the back, crates and barrels.
     void Builder::Market() {
         const float S = 8.0f;
-        float lo = 0.0f, hi = 0.0f;
-        Range(-S, -S, S, S, lo, hi);
-        m_Site.ground = lo;
-        const float floor = lo, bottom = lo - kFoundation;
-        Box(-S, -S, S, S, floor, hi + 10.0f, 0);
+        const Footing foot = Foundation(-S, -S, S, S, 0.0f, 0.0f, Support::Earth);
+        const float floor = foot.floor, bottom = foot.bottom;
         Box(-S, -S, S, S, floor - 0.25f, floor, Or(m.gravel, m.stone));
         WellAt(6.5f, 6.5f, floor);
         for (const float cv : {-4.0f, 0.0f, 4.0f}) {
@@ -412,7 +417,9 @@ namespace vortex::voxel::landbuild {
     /// gable roof, hay stacked at the back.
     void Builder::Barn() {
         const float A = 3.5f, B = 5.0f, t = 0.5f;
-        const float floor = Pad(A, B), bottom = floor - kFoundation, plinth = floor + 1.0f, eave = floor + 4.0f;
+        const Footing foot = Foundation(-A, -B, A, B, 1.0f, 1.5f, Support::Timber);
+        const float floor = foot.floor, bottom = foot.bottom, plinth = floor + 1.0f, eave = floor + 4.0f;
+        Steps(foot, A + 1.5f, 0.0f, 1.25f, m.planks);
         Box(-A + t, -B + t, A - t, B - t, floor - 0.25f, floor, m.dirt);
         Walls(A, B, 0.0f, t, bottom, plinth, m.stone);
         Walls(A, B, 0.0f, 0.25f, plinth, eave, m.planks);
@@ -479,14 +486,11 @@ namespace vortex::voxel::landbuild {
     /// chime tower at one front corner with an open belfry, a pyramid roof and an iron bell.
     void Builder::Chapel() {
         const float A = 3.0f, B = 4.5f, t = 0.5f;
-        const float floor = Pad(A, B), bottom = floor - kFoundation, eave = floor + 4.0f;
+        // The footprint holds the chime tower 1 m off the front corner: its yard is part of the pad.
+        const Footing foot = Foundation(-A, -B - 2.5f, A, B, 0.5f, 1.5f, Support::Stone);
+        const float floor = foot.floor, bottom = foot.bottom, eave = floor + 4.0f;
         const uint8_t granite = Or(m.granite, m.stoneDark);
-        {
-            // The tower's yard, cut down to the floor like the pad.
-            float lo = 0.0f, hi = 0.0f;
-            Range(A - 3.0f, -B - 3.5f, A + 1.0f, -B - 1.0f, lo, hi);
-            Box(A - 3.0f, -B - 3.5f, A + 1.0f, -B - 1.0f, floor, hi + 14.0f, 0);
-        }
+        Steps(foot, A + 1.5f, 0.0f, 0.625f, granite);
         Box(-A + t, -B + t, A - t, B - t, floor - 0.25f, floor, Or(m.gravel, m.stone));
         Walls(A, B, 0.0f, t, bottom, eave, Or(m.ashlar, m.stone));
         {

@@ -20,6 +20,15 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[land-8] foundations (2026-12-09):** built, reviewed by an assistant, not by the owner; owner check 64. The
+  owner: "make general rule structures follows terrain, or build realistic support platform". Every land structure
+  with a floor (11 kinds) takes its floor from `landbuild::Builder::Foundation`: the middle of its footprint's ground,
+  or 0.75 m under the highest point when that is higher; a `Crag` terrain pad cuts and fills the footprint and a margin
+  to it with 45-degree grass banks; a fill over 0.75 m becomes a platform with a sheer dry-stone (or log crib) rim and
+  steps to each door. Before, every floor was the footprint's lowest ground in a pit with a sheer bank: on the world
+  map the ruined hall was dug in 1.40 m, the tower stump 0.81 m, houses and the burned row up to 0.70 m; after, at most
+  0.68 m (hall), 0.40 m (stump), 0.33 m (houses), no air under any floor (the bench's new `footings` check: 857 defects
+  before, 0 after on the 2072 runs of `--bench all`; the fort's preset defects are as before). Golden hashes and buildHash change (old clients cannot join). land.md "Foundations".
 - **Spell tuning after the 4-player playtest (2026-12-09):** built, reviewed by an assistant, not by the owner; owner
   checks 48 and 53. Molten Pour's stream is a jet: 96 voxels a pulse at 12 m/s for 6.5 mana (48 at 7 m/s
   for 8 before): 480 voxels and 32.5 mana a second (240 and 40), a reach of 6.2 m aimed level (3.75 m); half the pool
@@ -351,7 +360,7 @@ never been measured.
 
 ## State
 
-Tests: **1616** in ctest: 1608 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1619** in ctest: 1611 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

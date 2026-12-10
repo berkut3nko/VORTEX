@@ -62,10 +62,11 @@ namespace {
         return r;
     }
 
-    BenchResult RunBench(std::vector<FortRecord> records, std::vector<FortOpening> openings = {}) {
+    BenchResult RunBench(std::vector<FortRecord> records, std::vector<FortOpening> openings = {}, std::vector<FortFooting> footings = {}) {
         auto plan = std::make_shared<FortPlan>();
         plan->records = std::move(records);
         plan->openings = std::move(openings);
+        plan->footings = std::move(footings);
         plan->keep = {M, M};
         BenchStructure s;
         s.custom = plan;
@@ -467,4 +468,63 @@ TEST(Bench, TheVillageRingIsWalkedThroughItsGateAndItsBreach) {
         ASSERT_EQ(r.error, "") << name;
         EXPECT_EQ(r.defects.size(), 0u) << Lines(r);
     }
+}
+
+// The footing check (land.md "Foundations"): a floor over air fails, the same floor on a fill passes; a floor dug more than
+// the cut under the ground fails, one at the ground passes.
+TEST(Bench, FootingsFireOnAFloorOverAirAndAFloorDugIn) {
+    const uint8_t stone = Ids().stone, planks = Ids().planks;
+    const auto footing = [](float floor) {
+        FortFooting f;
+        f.min = {M - 2, M - 2};
+        f.max = {M + 2, M + 2};
+        f.floor = floor;
+        return f;
+    };
+    // Walls round a plank floor 1 m over the ground, from 0.5 m under it.
+    std::vector<FortRecord> house;
+    house.push_back(Box({M - 2, G - 0.5f, M - 2}, {M + 2, G + 3, M - 1.5f}, stone));
+    house.push_back(Box({M - 2, G - 0.5f, M + 1.5f}, {M + 2, G + 3, M + 2}, stone));
+    house.push_back(Box({M - 2, G - 0.5f, M - 1.5f}, {M - 1.5f, G + 3, M + 1.5f}, stone));
+    house.push_back(Box({M + 1.5f, G - 0.5f, M - 1.5f}, {M + 2, G + 3, M + 1.5f}, stone));
+    house.push_back(Box({M - 1.5f, G + 0.75f, M - 1.5f}, {M + 1.5f, G + 1, M + 1.5f}, planks));
+    const BenchResult air = RunBench(house, {}, {footing(G + 1)});
+    EXPECT_TRUE(Has(air, BenchCheck::Footing, "floor over air")) << Lines(air);
+    ASSERT_EQ(air.footings.size(), 1u);
+    EXPECT_NEAR(air.footings[0].gap, 0.75f, 0.01f);
+    std::vector<FortRecord> filled = house;
+    filled.push_back(Box({M - 1.5f, G - 0.5f, M - 1.5f}, {M + 1.5f, G + 0.75f, M + 1.5f}, Ids().dirt));
+    const BenchResult fill = RunBench(filled, {}, {footing(G + 1)});
+    EXPECT_EQ(Count(fill, BenchCheck::Footing), 0u) << Lines(fill);
+    EXPECT_NEAR(fill.footings[0].raised, 1.0f, 0.01f);
+    // A floor 1.5 m under the flat ground, its pit cut: dug in; the same floor at the ground is not.
+    const BenchResult dug = RunBench({Box({M - 2, G - 1.5f, M - 2}, {M + 2, G + 1, M + 2}, 0)}, {}, {footing(G - 1.5f)});
+    EXPECT_TRUE(Has(dug, BenchCheck::Footing, "dug in")) << Lines(dug);
+    EXPECT_NEAR(dug.footings[0].dugIn, 1.5f, 0.01f);
+    const BenchResult level = RunBench({Box({M - 2, G - 0.25f, M - 2}, {M + 2, G, M + 2}, planks)}, {}, {footing(G)});
+    EXPECT_EQ(Count(level, BenchCheck::Footing), 0u) << Lines(level);
+}
+
+// Every kind with a floor stands on its footing on every preset (land.md "Foundations"): no floor over air, none dug in
+// past the cut, no door buried or high over the ground, nothing floating; on the steepest slope the house stands on a
+// platform raised over the lowest ground.
+TEST(Bench, EveryFlooredKindStandsOnItsFootingOnEveryPreset) {
+    using K = LandStructureKind;
+    const K kinds[] = {K::Farmstead, K::BurnedRow, K::TowerStump, K::RuinedHall, K::ShepherdHut, K::House,
+                       K::Longhouse, K::Smithy, K::Market, K::Barn, K::Chapel};
+    float highest = 0.0f;
+    for (const K kind : kinds)
+        for (const BenchTerrain& t : BenchPresetTerrains()) {
+            BenchStructure s;
+            s.kind = kind;
+            BenchOptions options;
+            options.threads = 2;
+            const BenchResult r = RunStructureBench(s, t, options);
+            ASSERT_EQ(r.error, "") << r.name;
+            ASSERT_FALSE(r.footings.empty()) << r.name;
+            for (const BenchCheck c : {BenchCheck::Footing, BenchCheck::Buried, BenchCheck::Step, BenchCheck::Floating})
+                EXPECT_EQ(Count(r, c), 0u) << Lines(r);
+            if (kind == K::House) highest = std::max(highest, r.footings[0].raised);
+        }
+    EXPECT_GT(highest, 0.75f);
 }

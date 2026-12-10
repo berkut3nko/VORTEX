@@ -142,7 +142,10 @@ namespace vortex::voxel::fortplan {
             d = best - r.half;
         }
         if (d <= 0.0f) return top;
-        return std::clamp(g, top - kFortRockFace * d, top + kFortRockFace * d);
+        // A crag's banks: `height` the cut's slope, `length` the fill's (land.md "Foundations"); 0 is a sheer rock face.
+        const float cut = r.shape == FortShape::Crag && r.height > 0.0f ? r.height : kFortRockFace;
+        const float fill = r.shape == FortShape::Crag && r.length > 0.0f ? r.length : kFortRockFace;
+        return std::clamp(g, top - fill * d, top + cut * d);
     }
 
     /// The plan's levels (castle-siege.md "Heights and sections") at plan point (x, z), for the frame's choice: the

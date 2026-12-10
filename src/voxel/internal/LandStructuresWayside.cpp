@@ -33,8 +33,8 @@ namespace vortex::voxel::landbuild {
         const float B = 0.5f * plotW * float(plots);
         float lo = 0.0f, hi = 0.0f;
         Range(-A, -B, A, B, lo, hi);
-        m_Site.ground = lo;
-        const float bottom = lo - kFoundation, floor = lo;
+        const Footing foot = Foundation(-A, -B, A, B, 0.5f, 1.0f, Support::Stone);
+        const float bottom = foot.bottom, floor = foot.floor;
         const uint8_t charred = Or(m.charredWood, m.wood), scorched = Or(m.scorched, m.dirt), soot = Or(m.soot, m.stoneDark);
         // Clear the rooms (plants, bumps of ground) and lay the scorched floor.
         Box(-A + t, -B + t, A - t, B - t, floor, hi + 8.0f, 0);
@@ -104,8 +104,11 @@ namespace vortex::voxel::landbuild {
         }
         for (int p = 0; p < plots; ++p)
             if (doorHi[size_t(p)] > doorLo[size_t(p)])
+            {
                 Door(A - 0.5f * t, 0.5f * (doorLo[size_t(p)] + doorHi[size_t(p)]), 0.5f * (doorHi[size_t(p)] - doorLo[size_t(p)]), 0.5f * t, floor,
                      floor + 2.25f);
+                Steps(foot, A + 1.0f, 0.5f * (doorLo[size_t(p)] + doorHi[size_t(p)]), 0.5f * (doorHi[size_t(p)] - doorLo[size_t(p)]), Or(m.stoneDark, m.stone));
+            }
         // The chimney stack of the first plot: chimneys outlast the fire.
         const float cv = -B + 0.5f * plotW;
         Box(-A, cv - 0.625f, -A + 1.125f, cv + 0.625f, bottom, floor + base + 1.5f, m.stone);
@@ -126,8 +129,8 @@ namespace vortex::voxel::landbuild {
         const float S = 2.5f + 0.5f * R(1), t = 1.0f;
         float lo = 0.0f, hi = 0.0f;
         Range(-S, -S, S, S, lo, hi);
-        m_Site.ground = lo;
-        const float bottom = lo - kFoundation, floor = lo;
+        const Footing foot = Foundation(-S, -S, S, S, 0.5f, 1.0f, Support::Stone);
+        const float bottom = foot.bottom, floor = foot.floor;
         const float base = (hi - floor) + 4.5f + 3.0f * R(2);
         const uint8_t granite = Or(m.granite, m.stoneDark), ashlar = Or(m.ashlar, m.stone);
         Box(-S + t, -S + t, S - t, S - t, floor, hi + 12.0f, 0);
@@ -148,6 +151,7 @@ namespace vortex::voxel::landbuild {
         });
         Box(S - t, doorLo - 0.5f, S, doorHi + 0.5f, floor + 2.25f, floor + 0.7f * base, ashlar);
         Door(S - 0.5f * t, 0.5f * (doorLo + doorHi), 0.5f * (doorHi - doorLo), 0.5f * t, floor, floor + 2.25f);
+        Steps(foot, S + 1.0f, 0.5f * (doorLo + doorHi), 0.5f * (doorHi - doorLo), ashlar);
         Ruin(-S, -S, -S + t, S, bottom, floor + 1.0f, ashlar, 0.0f, 0.0f, [&](float, int k) { return top(k, 200); });
         Ruin(-S + t, -S, S - t, -S + t, bottom, floor + 1.0f, ashlar, 0.0f, 0.0f, [&](float, int k) { return top(k, 300); });
         Ruin(-S + t, S - t, S - t, S, bottom, floor + 1.0f, ashlar, 0.0f, 0.0f, [&](float, int k) { return top(k, 400); });
@@ -331,9 +335,9 @@ namespace vortex::voxel::landbuild {
     void Builder::RuinedHall() {
         const float t = 0.75f, A = 4.5f + 0.5f * R(1), B = 3.0f;
         float lo = 0.0f, hi = 0.0f;
-        Range(-A, -B - 1.5f, A + 1.0f, B + 1.5f, lo, hi);   // and 1 m in front: the sill is never over the ground at the door
-        m_Site.ground = lo;
-        const float bottom = lo - kFoundation, floor = lo;
+        Range(-A, -B, A, B, lo, hi);
+        const Footing foot = Foundation(-A, -B, A, B, 0.5f, 1.0f, Support::Stone);
+        const float bottom = foot.bottom, floor = foot.floor;
         const uint8_t ashlar = Or(m.ashlar, m.stone), granite = Or(m.granite, m.stoneDark);
         Box(-A + t, -B + t, A - t, B - t, floor, hi + 12.0f, 0);
         Box(-A + t, -B + t, A - t, B - t, floor - 0.5f, floor, Or(m.gravel, m.stone));
@@ -355,6 +359,7 @@ namespace vortex::voxel::landbuild {
         });
         Box(A - t, doorLo - 0.5f, A, doorHi + 0.5f, floor + 2.25f, floor + 2.75f, granite);
         Door(A - 0.5f * t, 0.5f * (doorLo + doorHi), 0.5f * (doorHi - doorLo), 0.5f * t, floor, floor + 2.25f);
+        Steps(foot, A + 1.0f, 0.5f * (doorLo + doorHi), 0.5f * (doorHi - doorLo), granite);
         Ruin(-A, -B, -A + t, B, bottom, floor + 0.5f, ashlar, 0.0f, 0.0f, [&](float v, int k) {
             const float slump = v * side > B - 2.5f ? 0.25f : 1.0f;
             return local(-A, v) + base * slump * (0.5f + 0.4f * R(200u + uint32_t(k)));
@@ -446,8 +451,10 @@ namespace vortex::voxel::landbuild {
         const float bottom = lo - kFoundation;
         const float A = 2.0f, B = 2.25f, cv = -2.5f, t = 0.5f;
         float hLo = 0.0f, hHi = 0.0f;
-        Range(-A, cv - B, A + 1.0f, cv + B, hLo, hHi);   // and 1 m in front of the door
-        const float floor = hLo, eave = hHi + 2.25f;
+        Range(-A, cv - B, A, cv + B, hLo, hHi);
+        const Footing foot = Foundation(-A, cv - B, A, cv + B, 0.5f, 1.0f, Support::Stone);
+        m_Site.ground = lo;   // the pen's walls stand from the whole site's lowest ground
+        const float floor = foot.floor, eave = hHi + 2.25f;
         Box(-A + t, cv - B + t, A - t, cv + B - t, floor, hHi + 10.0f, 0);
         Box(-A + t, cv - B + t, A - t, cv + B - t, floor - 0.25f, floor, m.dirt);
         Box(A - t, cv - B, A, cv + B, bottom, eave, m.stone);
@@ -462,6 +469,7 @@ namespace vortex::voxel::landbuild {
             DoorFrame(F, cv - 0.5f, cv + 0.5f, floor, floor + 2.0f);
         }
         Door(A - 0.5f * t, cv, 0.5f, 0.5f * t, floor, floor + 2.0f);
+        Steps(foot, A + 1.0f, cv, 0.5f, m.stone);
         Gable(0.0f, cv, A + 0.375f, B, eave, 0.9f, R(1) < 0.7f ? Or(m.thatch, m.planks) : Or(m.slate, m.planks));
         Box(-A + t, cv - B + t, -A + t + 0.75f, cv - B + t + 1.75f, floor, floor + 0.375f, Or(m.thatch, m.planks));
         // The pen: dry-stone walls round [-3, 3] x [0.75, 7.25], each 1 m piece 0.875 m over its own ground; a 1.5 m gate

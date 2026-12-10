@@ -376,6 +376,7 @@ namespace vortex::voxel {
         case BenchCheck::Sealed: return "unsealed";
         case BenchCheck::Route: return "blocked routes";
         case BenchCheck::Interior: return "slow defences";
+        case BenchCheck::Footing: return "footings";
         }
         return "?";
     }
@@ -475,6 +476,7 @@ namespace vortex::voxel {
                     o.record = o.record < 0 ? -1 : o.record + offset;
                     out.plan.openings.push_back(o);
                 }
+                for (const FortFooting& f : site.plan.footings) out.plan.footings.push_back(f);
                 lo = glm::min(lo, site.at);
                 hi = glm::max(hi, site.at);
                 ++sites;
@@ -1700,6 +1702,49 @@ namespace vortex::voxel {
             }
             air.clear();
             fill.clear();
+        }
+
+        // 8. Footings (land.md "Foundations"): no air between a building's floor and the ground within 0.75 m inside its faces
+        // (its walls and the floor's edge), and the floor no deeper than the cut allows under the ground of its footprint.
+        for (const FortFooting& f : plan.footings) {
+            BenchFooting m;
+            m.min = f.min;
+            m.max = f.max;
+            m.floor = f.floor;
+            const int x0 = rowOf(f.min.x), x1 = rowOf(f.max.x), z0 = rowOf(f.min.y), z1 = rowOf(f.max.y);   // columns whose centres lie in it
+            const int band = int(std::ceil(0.75f * inv));
+            const int fv = rowOf(f.floor);
+            float lo = 1.0e30f, hi = -1.0e30f;
+            int dug = 0;
+            Box3 gapAt, dugAt;
+            for (int z = z0; z < z1; ++z)
+                for (int x = x0; x < x1; ++x) {
+                    // The land's own ground (before the pad's cut and fill).
+                    const float g = LandHeight(map, land, (float(x) + 0.5f) * vs, (float(z) + 0.5f) * vs);
+                    lo = std::min(lo, g);
+                    hi = std::max(hi, g);
+                    if (g - f.floor > kBenchFootingCut) {
+                        ++dug;
+                        dugAt.Add({x, fv, z});
+                    }
+                    if (x >= x0 + band && x < x1 - band && z >= z0 + band && z < z1 - band) continue;
+                    // From the row under the floor down to the generator's ground: every voxel solid.
+                    const int stop = int(std::floor(std::min(g, field.Ground(x, z) * vs) * inv));
+                    int air = 0;
+                    for (int y = fv - 1; y >= stop; --y) air += solid({x, y, z}) ? 0 : 1;
+                    if (air > 0) {
+                        ++m.gapColumns;
+                        m.gap = std::max(m.gap, float(air) * vs);
+                        gapAt.Add({x, fv, z});
+                    }
+                }
+            if (lo > hi) continue;
+            m.relief = hi - lo;
+            m.raised = std::max(0.0f, f.floor - lo);
+            m.dugIn = std::max(0.0f, hi - f.floor);
+            out.footings.push_back(m);
+            if (m.gapColumns) add(BenchCheck::Footing, "floor over air", (glm::vec3(gapAt.min + gapAt.max) + 1.0f) * 0.5f * vs, m.gapColumns, m.gap, -1, -1);
+            if (dug) add(BenchCheck::Footing, "dug in", (glm::vec3(dugAt.min + dugAt.max) + 1.0f) * 0.5f * vs, uint32_t(dug), m.dugIn, -1, -1);
         }
 
         for (const BenchDefect& d : out.defects) ++out.counts[size_t(d.check)];
