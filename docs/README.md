@@ -33,7 +33,7 @@ Rules every document follows:
 | [design/perf.md](design/perf.md) | plan (frame rate on the UHD 620) | designed | code read at `0388a78` | 28 |
 | [design/lod.md](design/lod.md) | current spec (stage 1: distance budgets) + plan (terrain LOD levels) | partly built | stage 1 at `1824d31`, the rest at `ec073a8` | 22 |
 | [design/fx-budget.md](design/fx-budget.md) | plan (effects in fights) | designed | code read at `ec073a8` | 17 |
-| [design/fog.md](design/fog.md) | decision + plan (volumetric fog) | designed | code read at `71dc23e` | 52 |
+| [design/fog.md](design/fog.md) | decision + plan (volumetric fog; re-checked 2026-12-10: the moving sun, weather fog, a skip rule; puzzle fog [fog-5]) | [fog-1] built | code read at `71dc23e`, re-checked at `81b2fb1` | 64 |
 | [design/ambient.md](design/ambient.md) | decision + current spec (day and night, the moon, stars, clouds, the weather schedule, rain and snow, wildlife) | built ([amb-1]..[amb-5]) | code read at `4cfb121` | 8 |
 | [design/mechanisms.md](design/mechanisms.md) | decision + plan (use key, doors, gates, held objects, ropes) | designed | code read on 2026-11-17 (committed as `e21a84d`) | 126 |
 | [design/spread.md](design/spread.md) | decision + plan (lockstep fire and liquid, no randomness) | partly built (S1, fire offline) | code read at `e21a84d` | 73 |
@@ -46,6 +46,11 @@ Rules every document follows:
 | [design/rendezvous.md](design/rendezvous.md) | decision + plan (internet sessions without a public IP: STUN, UDP hole punching, Cloudflare D1) | designed | code read at `a23af7a` (committed as `84ac7e7`) | 36 |
 | [design/open-world.md](design/open-world.md) | decision + plan (no token, the start without flags with the offline fallback, the world mode with sync zones and an edit store, merge and split of zones, parties, idle regeneration) | partly built ([world-1], [world-2a], [world-4], [world-5]) | `d794fe5` + [world-1], [world-2a], [world-4] | 17 |
 | [design/magic.md](design/magic.md) | decision + plan (spells: four forms x four elements, the 16 siege spells, conjured matter, zones) | designed | code read at `58f2650` | 145 |
+| [design/exposure.md](design/exposure.md) | decision + plan (a light floor for night and caves, eye adaptation with a delay, dark chambers) | designed | code read at `81b2fb1` | 12 |
+| [design/puzzles.md](design/puzzles.md) | decision + plan (puzzles and quests by the right spell: devices and sensors, the quest chain and progress, readability, templates and their proof, the summit tower as "The Ascent") | designed | code read at `81b2fb1` | 32 |
+| [design/traps.md](design/traps.md) | decision + plan (traps: trap devices, cyclic timetables, triggers, counters by spell, disarms, `DamageCause::Trap`) | designed | code read at `81b2fb1` | 16 |
+| [design/interactions.md](design/interactions.md) | decision + plan (scales and pulleys, zones and buoyancy on bodies, thin ice, burning bodies, sluices and lava vents, riding moving platforms) | designed | code read at `81b2fb1` | 16 |
+| [design/structures.md](design/structures.md) | decision + plan (tally shrines, ruins with vaults, beacon watchtowers, bridges, mines, cave chambers; placement and foundations) | designed | code read at `81b2fb1` | 13 |
 | [design/rules.md](design/rules.md) | decision + current spec (the rules seam `vortex.sim:rules`, the net split) | built | `ed409ee` + [wp-6] | 12 |
 | [design/fight.md](design/fight.md) | decision + current spec (M2a: health, damage, teams, charges, rounds, Felling, fighting bots, the fight HUD, practice) | built | `85bf73b` + [wp-7] | 15 |
 | [design/characters.md](design/characters.md) | decision + plan (the rigid-part rig, its clips and secondary motion, sculpted parts, the trades and the mages' clothing, villagers and their dialogue files, goblins in the dungeon: brain, flanks, retreat, the chief's slam and charge, damage, wire, blood, PvE in a sandbox) | built ([chr-1]..[chr-5]) | code read at `35b81d0` | 10 |
@@ -181,8 +186,9 @@ Also: [owner-questions-2026-11-11.md](history/view-distance/owner-questions-2026
 | `[perf-<item>]` | One item of the ranked list: M0, P1, G1, S1, G2, T1a, H1, L1, G3, T1b, B1, U1, B2, C4, C3, C5, B5, A5, B4, X1, X2, F1, I1, J1, C6 | [perf.md](design/perf.md#ranked-list) | - |
 | `[lod-1]`..`[lod-5]` | Distance budgets; one terrain level; edits and holes; levels 2-3; multiplayer | [lod.md](design/lod.md#stages) | [lod/stage-1.md](history/lod/stage-1.md) ([lod-1]) |
 | `[fx-1]`..`[fx-6]` | Measure; cheap wins; `FxDirector`; collider churn; authoring; only if measured | [fx-budget.md](design/fx-budget.md#stages) | - |
-| `[fog-1]`..`[fog-4]` | Analytic extras; terrain map and fog pass; the simulation; only if the owner asks | [fog.md](design/fog.md#stages) | [design-review-2026-11-17.md](history/fog/design-review-2026-11-17.md) |
+| `[fog-1]`..`[fog-5]` | Analytic extras; terrain map and fog pass; the simulation; only if the owner asks; puzzle fog (mist volumes, warden lanterns) | [fog.md](design/fog.md#stages) | [design-review-2026-11-17.md](history/fog/design-review-2026-11-17.md) |
 | `[amb-1]`..`[amb-5]` | Sky and day and night; clouds and stars; weather; wildlife; the same wildlife for every player | [ambient.md](design/ambient.md#stages) | - |
+| `[eye-1]`..`[eye-3]` | The light floor; eye adaptation (the luma pass, `fx::EyeAdaptation`); dark chambers | [exposure.md](design/exposure.md#stages) | - |
 | `[audio-1]`..`[audio-4]` | Module, mixer, assets and the offline events; the fight in a session; occlusion; spells, castle, fire, weather, music | [audio.md](design/audio.md#stages) | - |
 
 ### Gameplay and world
@@ -201,6 +207,11 @@ Also: [owner-questions-2026-11-11.md](history/view-distance/owner-questions-2026
 | `[castle-1]`..`[castle-10]` | Hollowkeep v2: the twin-crag site; the gate sequence; weak spots and hidden ways; the siege simulation (G29); interactions on today's mechanisms; the event rules; the siege compass; the event in the open world; siege kit and ropes; tuning | [castle-siege.md](design/castle-siege.md#stages) | - |
 | `[room-1]`..`[room-10]` | Castle interiors: plumbing (rooms, the Carve shape, cloth, the room cameras); the king's hall; the market; castle people and readables; the kitchen; the jail; the armory; the mage tower; the living rooms; measure and tune | [castle-interiors.md](design/castle-interiors.md#stages) | - |
 | `[mag-1]`..`[mag-8]` | Siege core in sim (Updraft, Dash, Punch, Barricade Wave); first playable (the one protocol bump); Frost and the Shatter combo; Flow, climbing and the rest of Metal; Thermal; presentation and tuning; Meteor Leap (after [si-2]); mana, gestures and projectiles | [magic.md](design/magic.md#stages) | [owner-concept-2026-11-21.md](history/magic/owner-concept-2026-11-21.md), [proposal-scores-2026-11-21.md](history/magic/proposal-scores-2026-11-21.md), [design-review-2026-11-21.md](history/magic/design-review-2026-11-21.md) |
+| `[pz-1]`..`[pz-6]` | Puzzles and quests: the device core and one shrine offline; devices in a session and the first set; quests and progress; more kinds; placement in the world; tuning | [puzzles.md](design/puzzles.md#stages) | - |
+| `[ascent-1]`..`[ascent-3]` | The summit tower as a quest: floor seals and the keyed roof; trial lines on floors 1-3 and 5; the moving platform and the combined storey | [puzzles.md](design/puzzles.md#stages) | - |
+| `[trap-1]`..`[trap-4]` | Traps: cycles, `Drop` and `Jet`, `DamageCause::Trap`; spikes, slits and blades; disarms and trap rooms; tuning | [traps.md](design/traps.md#stages) | - |
+| `[phys-1]`..`[phys-6]` | Interactions: the scale; zones and buoyancy on bodies; thin ice; burning bodies; sluices and lava vents; riding moving mechanisms | [interactions.md](design/interactions.md#stages) | - |
+| `[site-1]`..`[site-5]` | Structures: the tally shrine; shrine content and ruins' vaults; beacons and bridges; mines; cave chambers and the wind ruin | [structures.md](design/structures.md#stages) | - |
 
 ### Work packages ([ROADMAP.md](ROADMAP.md#now) "Now" / "Next")
 
