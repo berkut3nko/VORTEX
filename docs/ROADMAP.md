@@ -21,7 +21,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
 - **[pz-1] the device core and the rune-pair shrine (2026-12-10):** built offline, not reviewed by the owner; owner
-  check 69, gate G30 (tier full). `sim::Sensor` (Heat, Cold, Metal, Wind, Presence, Clear), the offline kinds `Rune`
+  check 72, gate G34 (tier full). `sim::Sensor` (Heat, Cold, Metal, Wind, Presence, Clear), the offline kinds `Rune`
   and `Seal`, `sim::StepPuzzles` and `sim::PuzzleStore`, the template `rune-pair` (Pitchfall in a basin, Flash Freeze on
   a dais, a sinking seal), glyph materials at the fixed ids 120-127, the HUD's hint line, `--puzzle` and
   `--puzzle-run`. No wire change. Missing: puzzles in a session ([pz-2] onwards); design/puzzles.md "[pz-1] as built".

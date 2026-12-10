@@ -178,12 +178,13 @@ namespace vortex::sim {
             // The seal's slot in the floor under the doorway: the seal sinks into it.
             b.Box(-1.0, -2.75, -5.375, 1.0, 0.0, -4.875, 0);
 
-            // The Thermal basin in the west: a ring of dark stone 1.5 m square, 0.5 m high; the rune behind it.
-            b.Box(-4.25, 0.0, -2.25, -2.75, 0.5, -0.75, m.stoneDark);
-            b.Box(-4.0, 0.0, -2.0, -3.0, 0.5, -1.0, 0);
+            // The Thermal basin in the west: a pit 1 m square and 0.5 m deep in a border of dark stone 1.5 m square,
+            // flush with the floor (a raised rim stopped the aim ray and the pitch's flow outside it); the rune behind it.
+            b.Box(-4.25, -0.75, -2.25, -2.75, 0.0, -0.75, m.stoneDark);
+            b.Box(-4.0, -0.5, -2.0, -3.0, 0.0, -1.0, 0);
             Sensor heat;
             heat.kind = SensorKind::Heat;
-            heat.min = b.At(-4.0, -0.25, -2.0);
+            heat.min = b.At(-4.0, -0.5, -2.0);
             heat.max = b.At(-3.0, 0.75, -1.0);
             heat.threshold = 6;
             const uint32_t basin = b.Rune(Element::Thermal, Form::Flow, -3.5, -2.5, heat);
@@ -229,7 +230,7 @@ namespace vortex::sim {
             t.region.lights.push_back({b.Metres(1.75, 2.5, -4.5), glm::vec3(1.0f, 0.75f, 0.5f), 4.0f, 9.0f});
 
             // The solution: Pitchfall into the basin, then Flash Freeze on the face (each from 4.5 m south of it).
-            t.solution.push_back({b.Metres(-3.5, 0.0, 3.0), kPitchfall, b.Metres(-3.5, 0.0, -1.5), 90});
+            t.solution.push_back({b.Metres(-3.5, 0.0, 3.0), kPitchfall, b.Metres(-3.5, -0.5, -1.5), 90});
             t.solution.push_back({b.Metres(3.5, 0.0, 3.0), kFlashFreeze, b.Metres(3.5, 0.125, -1.5), 180});
             t.solveTicks = 0;
             for (const PuzzleStep& step : t.solution) t.solveTicks += step.waitTicks;

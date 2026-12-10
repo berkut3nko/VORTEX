@@ -221,8 +221,8 @@ A **quest** is a chain of steps. Each step has one condition, tested on the serv
 | `vortex_server ... --bot-puzzle <template>` | a bot solves it in a world session with loss: `hashes equal`, `Entities: ... agree`, `Puzzle: ... solved` |
 | The structure bench (`vortex_land --bench`) | every shrine on every preset: reach from the door to each stand box (walk check at 0.5 m, 2 m head room), the sight-line rule, no device in a spawn area |
 
-A new gate **G30**: `G --frames 1500 --puzzle-run all
---camera puzzle:rune-pair --screenshot g30.png`: exit 0; one `solved` line per template; `Expectations: N met, 0
+A new gate **G34**: `G --frames 1500 --puzzle-run all
+--camera puzzle:rune-pair --screenshot g34.png`: exit 0; one `solved` line per template; `Expectations: N met, 0
 failed`. Tier full.
 
 ## [pz-1] as built
@@ -256,7 +256,7 @@ The device core, offline only (`vortex.sim:puzzle`, `src/sim/Puzzle.cppm`; the g
   the face (Molten Pour is an allowed alternate: slag is hot).
 - **Game.** `--puzzle NAME` stamps a shrine 32 m south of the plaza; `--puzzle-run NAME|all` also solves it with a pilot
   (it stands at each step's spot and casts with the offline hand) and logs the `Puzzle:` lines (docs/verify.md);
-  `--camera puzzle:NAME` frames it. Gate G30, owner check 69.
+  `--camera puzzle:NAME` frames it. Gate G34, owner check 72.
 - **Tests.** `Sensors.*` (each kind against a brute-force count, tests only on revision changes), `Puzzles.*` (the
   template solved by its solution within its ticks + 10 %, not without spells, not with the wrong element, not by 40
   blasts and 10 Fireballs, a lone rune going dark, the store across a rebuild and a reset, the hint).
@@ -304,10 +304,10 @@ beside the easy one. These stages change that design when it merges; until then 
 
 | ID | Stage | State | Commits (engine / game) | History |
 |---|---|---|---|---|
-| `[pz-1]` | **The device core and one shrine, offline.** `sim::Sensor` (Heat, Cold, Metal, Wind, Presence, Clear), kinds `Rune` and `Seal` (the `requires` fan-in, `All` only), `sim::StepPuzzles`, `sim::PuzzleStore`, one template (`rune-pair`) stamped by `--puzzle-run rune-pair`, the glyph looks (4 lit and 4 dark material ids), the HUD's top hint line, `Puzzle:` lines. No wire (offline never encodes a mechanism). Est. 3-4 d | Built 2026-12-10 (offline; gate G30, owner check 69) | branch `feature/puzzle-core` | [pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md) |
+| `[pz-1]` | **The device core and one shrine, offline.** `sim::Sensor` (Heat, Cold, Metal, Wind, Presence, Clear), kinds `Rune` and `Seal` (the `requires` fan-in, `All` only), `sim::StepPuzzles`, `sim::PuzzleStore`, one template (`rune-pair`) stamped by `--puzzle-run rune-pair`, the glyph looks (4 lit and 4 dark material ids), the HUD's top hint line, `Puzzle:` lines. No wire (offline never encodes a mechanism). Est. 3-4 d | Built 2026-12-10 (offline; gate G34, owner check 72) | branch `feature/puzzle-core` | [pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md) |
 | `[pz-2]` | **Devices in a session and the first set.** The wire: kinds 7-11, the desc's puzzle block, protocol bump; `Brazier`, `Plate` (Weight, `sim::BodyWeight`), `Vane`, `InOrder` seals; `sim::DeviceSet` per zone; the server's `PuzzleStore`; reset by idle regeneration; `--bot-puzzle`; templates `brazier-ring`, `frozen-channel`, `weight-plate`, `vane-shaft`, `vault-of-three`. Est. 4-5 d | Designed | - | - |
 | `[pz-3]` | **Quests and progress.** `sim::QuestBook`, step kinds, the tally board in the village chapel, `QuestState` (protocol bump), `quests.tsv` / `quests.cfg`, tallies on the HUD and the map, the second hint line and its setting. Est. 3-4 d | Designed | - | - |
-| `[pz-4]` | **More kinds of puzzle.** Templates `timed-run`, `mould`, `shatter-seal`, `burn-way`, `old-ice-key` (the `ice_old` id: `MaterialTableHash`), the crate hatch, the fizzle cue, gate G30. Est. 3-4 d | Designed | - | - |
+| `[pz-4]` | **More kinds of puzzle.** Templates `timed-run`, `mould`, `shatter-seal`, `burn-way`, `old-ice-key` (the `ice_old` id: `MaterialTableHash`), the crate hatch, the fizzle cue, gate G34. Est. 3-4 d | Designed | - | - |
 | `[pz-5]` | **Placement in the world.** The shrines of [structures.md](structures.md) `[site-2]` get their templates; 8 shrines on the starter region; `--bot-puzzle all` in a world session. Est. 2-3 d after `[site-2]` | Designed | - | - |
 | `[pz-6]` | **Tuning after the owner plays.** Thresholds, hold times, hint delays. Small | Designed | - | - |
 | `[ascent-1]` | **The Ascent's seals and learn lines.** Floor seals on today's 8 stages, the roof seal with keys, `Ascent:` log lines; no new storey yet. Needs `[pz-3]` and tower-2 merged. Est. 2 d | Designed | - | - |
@@ -325,7 +325,7 @@ beside the easy one. These stages change that design when it merges; until then 
 | Replicated bodies | none new: crates from a hatch take `sim::TakePieceSlot` like any body; at most 1 per hatch | `[pz-2]` |
 | Movement | none here; riding is `[phys-6]`'s bump | - |
 | Fight | none: puzzles hurt no one | - |
-| Verification | `Puzzle:` / `Ascent:` lines, their judges and planted faults (docs/verify.md, `Tools.VerifyAssertions`); gate G30 | `[pz-1]`, `[pz-4]` |
+| Verification | `Puzzle:` / `Ascent:` lines, their judges and planted faults (docs/verify.md, `Tools.VerifyAssertions`); gate G34 | `[pz-1]`, `[pz-4]` |
 
 ## Cost on the UHD 620
 
