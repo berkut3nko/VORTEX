@@ -200,6 +200,33 @@ export namespace vortex::sim {
         std::string result;                    ///< Ended: who won and how
     };
     CastleHudText MakeCastleHudText(const CastleHudInput& in);
+    /// @brief What a player near the castle is told (castle-siege.md "The guide"; presentation only, from the view the
+    /// client has): where the event starts, how, and why magic is off. The owner's playtest of 2026-12-09: players at a
+    /// shut gate with no magic did not know how to start the event.
+    struct CastleGuideInput {
+        const CastleEventView& view;
+        RoundPhase phase = RoundPhase::Warmup;
+        uint32_t phaseEndTick = 0;
+        uint32_t serverTick = 0;
+        float tickSeconds = 1.0f / 60.0f;
+        uint8_t ownSide = 0;                   ///< the own side's tag; 0 = not in the event yet
+        glm::vec3 feet{0.0f};
+        CastleRoom hall;                       ///< CastleEventPlan::hall (the client plans the castle as the server does)
+        CastleRoom curtain;                    ///< CastleEventPlan::curtain: where casts are held
+    };
+    struct CastleGuide {
+        bool pin = false;                      ///< a world marker at `pinAt`, on the HUD and the map
+        glm::vec3 pinAt{0.0f};                 ///< world metres: the hall's floor middle
+        std::string pinText;                   ///< the marker's words (the HUD adds the distance)
+        std::vector<std::string> hints;        ///< lines while in the dome: what the event is, how it starts, the magic
+        std::string prompt;                    ///< standing in the hall: the claim's words and time
+    };
+    CastleGuide MakeCastleGuide(const CastleGuideInput& in);
+    /// @brief The refused cast's reason at the castle (CastRejection::Held): why magic is off and when it comes back.
+    std::string CastleHeldReason(const CastleGuideInput& in);
+    /// @brief The map's landmark name for the hall (at most 16 characters).
+    inline constexpr const char* kCastleHallLandmark = "EVENT START";
+
     /// @brief The offline game's crossing line (an offline game has no event).
     inline constexpr const char* kCastleOfflineLine = "THE SIEGE NEEDS THE SERVER - PLAYING OFFLINE";
 

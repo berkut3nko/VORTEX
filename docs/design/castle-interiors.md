@@ -439,7 +439,7 @@ brick hearth with a hood and a flue, and a plank floor. The anvil stands at (85.
 - **The study (12.8)**: Ysolde's desk at (43.5, 39) with the journal. The half-knit ring: a vertical ring, radius
   1 m, 2 voxels thick, centred at (42.5, 14.0, 35.625): its west half `iron`, its east half `crystal` voxels with gaps.
   2 focus stones (`crystal` blocks 0.25 m) on stands.
-- **The observatory (17.2)**: an armillary sphere (3 iron rings, radius 0.75 m) and a telescope (a gold tube 1.5 m
+- **The observatory (17.2)**: an armillary sphere (2 standing iron rings, radius 0.75 m) and a telescope (a gold tube 1.5 m
   on an oak tripod), pointing north-east.
 
 The ring is plain `iron` and `crystal`, never a conjured id: it never expires and the knit registry never sees it.
