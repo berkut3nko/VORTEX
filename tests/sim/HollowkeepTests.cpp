@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <map>
 #include <memory>
 #include <vector>
 #include <string>
@@ -508,6 +509,88 @@ TEST(Hollowkeep, ACauldronPoursPitchThroughItsMurderHole) {
     const glm::vec3 hit = glm::vec3(r.hitQ) * (vs / 16.0f);
     EXPECT_LT(glm::length(glm::vec2(hit.x - first->pourTo.x, hit.z - first->pourTo.z)), 1.0f) << "it falls straight through the hole";
     EXPECT_LT(std::abs(hit.y - first->pourTo.y), 0.5f) << "onto the passage's floor";
+}
+
+TEST(Hollowkeep, BasicBlastsOpenTheOldGate) {
+    // [castle-4] (castle-siege.md R2 "about 14 blasts on the brick"): basic blasts (1.0 m, power 6.0) from one stand
+    // outside the filled-in old gate at the nearest brick of a walk slot through it (1.5 m wide, 2 m high) open it
+    // within 16 (14 measured; a player who steps in after each blast needs fewer).
+    const Baked& b = Castle();
+    const auto map = std::make_shared<const voxel::LandMap>(b.map);
+    const voxel::FortPlan plan = voxel::PlanFort(b.map, b.land);
+    const float vs = b.land.voxelSize;
+    ASSERT_GE(plan.routes.size(), 2u);
+    const voxel::FortBox gate = plan.routes[1].open.at(0);
+    sim::SimulationConfig config;
+    config.chunkCapacity = 1536;
+    config.maxParticles = 4096;
+    config.jobThreads = 3;
+    config.world.voxelSize = vs;
+    config.world.windowSize = glm::ivec3(8, 8, 8);
+    config.physics.maxBodies = 2048;
+    config.physics.maxBodyPairs = 4096;
+    config.physics.maxContactConstraints = 4096;
+    config.physics.threads = 1;
+    sim::Simulation simulation(config);
+    ASSERT_TRUE(simulation.Initialize(voxel::CreateLandGenerator(map, b.land)));
+    const glm::vec3 mid = (gate.min + gate.max) * 0.5f;
+    simulation.World().LoadBlocking(glm::dvec3(mid));
+    voxel::World& w = simulation.World();
+    const voxel::MaterialLibrary& m = *w.Materials();
+    // The slot: the box's middle 1.5 m across the way, its lowest 2 m, its whole depth.
+    // The way runs through the box from the route's `from`: across x when `from` lies off its middle more on z.
+    const bool alongX = std::abs(plan.routes[1].from.z - mid.z) >= std::abs(plan.routes[1].from.x - mid.x);
+    voxel::FortBox slot = gate;
+    if (alongX) { slot.min.x = mid.x - 0.75f; slot.max.x = mid.x + 0.75f; } else { slot.min.z = mid.z - 0.75f; slot.max.z = mid.z + 0.75f; }
+    slot.max.y = slot.min.y + 2.0f;
+    const auto solids = [&](const voxel::FortBox& box, glm::vec3* nearestTo, glm::vec3 from) {
+        const glm::ivec3 a = w.WorldToVoxel(glm::dvec3(box.min)), c = w.WorldToVoxel(glm::dvec3(box.max) - glm::dvec3(0.01));
+        uint32_t n = 0;
+        float best = 1.0e9f;
+        std::map<int, int> ids;
+        for (int y = a.y; y <= c.y; ++y)
+            for (int z = a.z; z <= c.z; ++z)
+                for (int x = a.x; x <= c.x; ++x) {
+                    const uint8_t id = w.GetVoxel({x, y, z});
+                    if (!sim::WalkSolid(m, id)) continue;
+                    ++n;
+                    ++ids[id];
+                    const glm::vec3 p(w.VoxelToWorld({x, y, z}) + glm::dvec3(0.5 * vs));
+                    if (nearestTo && glm::length(p - from) < best) { best = glm::length(p - from); *nearestTo = p; }
+                }
+        return std::make_pair(n, ids);
+    };
+    // The outside: the box's side away from the ward (the route's `from`).
+    // The eye 0.75 m out from the box's face on the route's side (its `from`), at a standing eye's height.
+    const glm::vec3 from = plan.routes[1].from;
+    const glm::vec3 eye = alongX ? glm::vec3(mid.x, slot.min.y + 1.6f, from.z < mid.z ? gate.min.z - 0.75f : gate.max.z + 0.75f)
+                                 : glm::vec3(from.x < mid.x ? gate.min.x - 0.75f : gate.max.x + 0.75f, slot.min.y + 1.6f, mid.z);
+    auto [start, ids] = solids(slot, nullptr, eye);
+    std::string text;
+    for (const auto& [id, n] : ids) text += " " + std::to_string(id) + "x" + std::to_string(n) + "(h" + std::to_string(m.Get(voxel::kWorldPalette, uint8_t(id)).hardness) + ")";
+    std::printf("old gate box (%.2f %.2f %.2f)..(%.2f %.2f %.2f), slot solids %u:%s, eye (%.2f %.2f %.2f)\n", gate.min.x, gate.min.y, gate.min.z, gate.max.x,
+                gate.max.y, gate.max.z, start, text.c_str(), eye.x, eye.y, eye.z);
+    ASSERT_GT(start, 1000u) << "the old gate is filled in";
+    int opened = 0;
+    for (int k = 1; k <= 40; ++k) {
+        glm::vec3 target(0.0f);
+        const auto [left, _] = solids(slot, &target, eye);
+        if (left * 20 <= start) {
+            std::printf("slot open after %d blasts (%u of %u left)\n", k - 1, left, start);
+            opened = k - 1;
+            break;
+        }
+        const voxel::WorldRayHit hit = w.Raycast(glm::dvec3(eye), glm::normalize(target - eye), 12.0f);
+        const glm::vec3 at = hit.hit ? glm::vec3(hit.position) : target;
+        const voxel::SphereQ sphere{glm::ivec3(glm::floor(at / vs * 16.0f)), uint16_t(std::lround(1.0f / vs * 16.0f))};
+        const sim::BlastResult blast = sim::Blast(simulation, sphere, voxel::QuantizePower(6.0f));
+        size_t edits = 0;
+        for (const auto& op : blast.ops) edits += op.edits.size();
+        std::printf("blast %d at (%.2f %.2f %.2f) hit id %d: %zu ops, %zu edits, slot left %u\n", k, at.x, at.y, at.z, hit.hit ? int(w.GetVoxel(hit.voxel)) : -1,
+                    blast.ops.size(), edits, left);
+    }
+    EXPECT_GT(opened, 0) << "the slot opened";
+    EXPECT_LE(opened, 16) << "blasts to open the old gate";
 }
 
 // Building doors (mechanisms.md "Building doors") on a baked map: the land structures' doorways give doors, and two

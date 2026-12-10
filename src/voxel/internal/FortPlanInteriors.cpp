@@ -54,8 +54,8 @@ namespace vortex::voxel::fortplan {
                 door.across = Dir(0.0f, 1.0f);
                 door.half = 0.5f;
                 door.depth = 0.125f;
-                door.sill = Y(23.25f);
-                door.head = Y(25.5f);
+                door.sill = Yat(23.25f, 102.125f, 39.0f);
+                door.head = Yat(25.5f, 102.125f, 39.0f);
                 door.record = int(plan.records.size()) - 1;
                 plan.openings.push_back(door);
             }
@@ -125,7 +125,7 @@ namespace vortex::voxel::fortplan {
                 r.a = glm::round(P(76.0f, 40.25f) / vs) * vs;
                 r.b = Dir(1.0f, 0.0f);
                 r.out = Dir(0.0f, 1.0f);
-                r.hi = std::round(Y(4.0f) / vs) * vs;
+                r.hi = std::round(Yat(4.0f, 76.0f, 40.25f) / vs) * vs;
                 r.text = uint8_t(plan.texts.size());
                 plan.texts.emplace_back("ELSA");
                 const glm::vec2 a = P(75.875f, 40.125f), b = P(78.0f, 41.0f);
@@ -245,7 +245,7 @@ namespace vortex::voxel::fortplan {
             fbox(40.6875f, 39.4375f, 40.8125f, 39.5625f, study + 1.25f, study + 1.375f, m.torch);   // the west stone's glow
             plan.walkTargets.push_back(P3(43.5f, study, 37.0f));   // the study
             // The observatory (17.2): 8 oak posts on the parapet's corners carry a slate cone to about 21.75; an armillary
-            // sphere of 3 iron rings (octagons of 0.75 m) on a stone post; a gold telescope 1.5 m long on an oak tripod,
+            // sphere of 2 standing iron rings (octagons of 0.75 m) on a stone post; a gold telescope 1.5 m long on an oak tripod,
             // pointing north-east and up.
             for (int k = 0; k < 8; ++k) {
                 const float c = k < 4 ? 4.25f : 1.76f, s = k < 4 ? 1.76f : 4.25f;
@@ -255,7 +255,7 @@ namespace vortex::voxel::fortplan {
             {
                 const FortRecord& t = plan.records[tower];
                 const float reach = 4.75f * (std::abs(t.b.x) + std::abs(t.b.y)) + 0.5f + vs;
-                const FortRecord r = FortConeRecord(t.a, t.b, FortBlock::MageTower, 4.75f, Y(kDeck + 2.55f), 0.42f, m.slate, reach, vs);
+                const FortRecord r = FortConeRecord(t.a, t.b, FortBlock::MageTower, 4.75f, Yat(kDeck + 2.55f, kTowerX, kTowerZ), 0.42f, m.slate, reach, vs);
                 plan.records.push_back(r);
             }
             // An octagonal ring of apothem `a` round c, 1 voxel thick: plane 0 stands across z, 1 across x, 2 lies level.
@@ -281,8 +281,12 @@ namespace vortex::voxel::fortplan {
             {
                 // The middle on a voxel's centre: each ring's 1-voxel sides then fall on one voxel row whatever their shape.
                 const glm::vec3 c(42.3125f, kDeck + 1.3f, 38.8125f);
-                fbox(c.x - 0.1875f, c.z - 0.1875f, c.x + 0.1875f, c.z + 0.1875f, kDeck, c.y - 0.75f, m.ashlar);
-                for (int plane = 0; plane < 3; ++plane) ring(c, 0.75f, plane, m.iron);
+                // The post reaches 2 voxels into the rings and 0.25 m into the deck, so it holds both rings whatever the
+                // frame's height and turn.
+                fbox(c.x - 0.25f, c.z - 0.25f, c.x + 0.25f, c.z + 0.25f, kDeck - 0.25f, c.y - 0.75f + 2.0f * vs, m.ashlar);
+                // The 2 standing rings on the post (a level ring would rest on them only where the frame's turn lets its
+                // voxels meet theirs).
+                for (int plane = 0; plane < 2; ++plane) ring(c, 0.75f, plane, m.iron);
             }
             fbox(41.1875f, 35.1875f, 41.3125f, 35.3125f, kDeck, kDeck + 1.25f, m.wood);   // the tripod
             fbox(41.0f, 35.1875f, 41.5f, 35.3125f, kDeck, kDeck + 0.125f, m.wood);
@@ -312,11 +316,11 @@ namespace vortex::voxel::fortplan {
             const auto torch = [&](float x, float z, glm::vec2 n, float y) {
                 const glm::vec2 face = P(x, z), nw = Dir(n.x, n.y);
                 const glm::vec2 p1 = face + nw * (0.5f * vs), p2 = face + nw * (1.5f * vs);
-                cell(glm::vec3(p1.x, Y(y) - vs * 0.5f, p1.y), m.iron);
-                cell(glm::vec3(p2.x, Y(y) - vs * 0.5f, p2.y), m.iron);
-                cell(glm::vec3(p2.x, Y(y) + vs * 0.5f, p2.y), m.torch);
+                cell(glm::vec3(p1.x, Yat(y, x, z) - vs * 0.5f, p1.y), m.iron);
+                cell(glm::vec3(p2.x, Yat(y, x, z) - vs * 0.5f, p2.y), m.iron);
+                cell(glm::vec3(p2.x, Yat(y, x, z) + vs * 0.5f, p2.y), m.torch);
                 const glm::vec2 l = p2 + nw * 0.3f;
-                plan.lights.push_back({glm::vec3(l.x, Y(y) + 0.35f, l.y), kFlame, 3.0f, 6.0f});
+                plan.lights.push_back({glm::vec3(l.x, Yat(y, x, z) + 0.35f, l.y), kFlame, 3.0f, 6.0f});
             };
             const auto brazier = [&](float x, float z, float floor, float radius = 7.0f) {
                 fbox(x - 0.125f, z - 0.125f, x + 0.125f, z + 0.125f, floor, floor + 0.5f, m.iron);
@@ -402,11 +406,13 @@ namespace vortex::voxel::fortplan {
         plan.defenderSpawn = P3(64.0f, 4.0f, 40.0f);
         plan.fallbackSpawn = P3(kKeepX - 2.0f, 17.25f, kKeepZ + 2.0f);
         plan.camp = P3(campX, campLevel, 74.0f);
-        plan.arrive = P3(-12.0f, -1.0f, 12.0f);
+        plan.arrive = P3(-12.0f, plan.terraces[kFortWardBarbican], 12.0f);   // on the bridge's apron
         plan.walkFrom = plan.defenderSpawn;
-        for (const glm::vec3 t : {glm::vec3(kKeepX, 12.0f, kKeepZ), glm::vec3(60.0f, 0.0f, 12.0f), glm::vec3(6.0f, -1.0f, 5.0f), glm::vec3(-12.0f, -1.0f, 12.0f),
+        // G3's walk (north of the core's terrace, read in the outer ward's lift) is built in the core's lift.
+        const float g3Lift = plan.terraces[kFortWardCore] - kFortWardDesign[kFortWardCore];
+        for (const glm::vec3 t : {glm::vec3(kKeepX, 12.0f, kKeepZ), glm::vec3(60.0f, 0.0f, 12.0f), glm::vec3(6.0f, -1.0f, 5.0f), glm::vec3(-12.0f, plan.terraces[kFortWardBarbican], 12.0f),
                                   glm::vec3(campX, campLevel, 74.0f), glm::vec3(19.0f, 5.0f, 4.0f), glm::vec3(19.0f, 8.8f, 4.0f), glm::vec3(47.0f, 4.0f, 36.0f),
-                                  glm::vec3(87.0f, 12.8f, 25.0f), glm::vec3(21.0f, 13.0f, 39.5f), glm::vec3(90.0f, 12.0f, 44.5f), glm::vec3(88.0f, 8.0f, 27.0f)})
+                                  glm::vec3(87.0f, 12.8f + g3Lift, 25.0f), glm::vec3(21.0f, 13.0f, 39.5f), glm::vec3(90.0f, 12.0f, 44.5f), glm::vec3(88.0f, 8.0f, 27.0f)})
             plan.walkTargets.push_back(P3(t.x, t.y, t.z));
         // Each block's roof (an unfinished tower has none) and the keep's floors, beside the stair's step that comes up to
         // them: a stair that stops short or opens into a roof leaves them out of reach.
@@ -434,7 +440,10 @@ namespace vortex::voxel::fortplan {
         // R6's chute needs the Updraft, no walk) and the defence points.
         {
             const auto wbox = [&](float x0, float z0, float x1, float z1, float y0, float y1) {
-                const glm::vec3 a = P3(x0, y0, z0), b = P3(x1, y1, z1);
+                // One lift for the whole box: the lift at its middle.
+                const float l = liftAt(0.5f * (x0 + x1), 0.5f * (z0 + z1));
+                const glm::vec2 pa = P(x0, z0), pb = P(x1, z1);
+                const glm::vec3 a(pa.x, H0 + l + y0, pa.y), b(pb.x, H0 + l + y1, pb.y);
                 return FortBox{glm::min(a, b), glm::max(a, b)};
             };
             // A spell stair (Rising Spire's) down and out from (x, z) at height y along (dx, dz), 1 step of 0.25 m a 0.25 m.
@@ -448,8 +457,12 @@ namespace vortex::voxel::fortplan {
                 }
                 return out;
             };
+            // G3 stands north of the core's terrace but is built in the core's lift (FortPlanGates): its box takes it too.
+            pinLiftOf(plan.terraces[kFortWardCore] - kFortWardDesign[kFortWardCore]);
+            const FortBox g3Closed = wbox(84.75f, 23.25f, 85.25f, 26.75f, 4.0f, 7.5f);
+            unpin();
             plan.closed = {wbox(-1.25f, 10.0f, 1.25f, 14.0f, -1.0f, 3.0f), wbox(14.75f, 2.75f, 15.25f, 7.25f, 0.0f, 4.5f),
-                           wbox(20.75f, 2.75f, 21.25f, 7.25f, 0.0f, 4.5f), wbox(84.75f, 23.25f, 85.25f, 26.75f, 4.0f, 7.5f),
+                           wbox(20.75f, 2.75f, 21.25f, 7.25f, 0.0f, 4.5f), g3Closed,
                            wbox(110.75f, 23.5f, 113.25f, 24.5f, 0.0f, 2.25f)};
             const glm::vec3 sanctum = P3(kKeepX, 12.0f, kKeepZ), ward = P3(60.0f, 0.0f, 12.0f);
             plan.wards = {ward, P3(6.0f, -1.0f, 5.0f), P3(47.0f, 4.0f, 36.0f), sanctum};
@@ -470,13 +483,17 @@ namespace vortex::voxel::fortplan {
             {
                 std::vector<FortBox> ramp;
                 for (int k = 0; k < 16; ++k) ramp.push_back(wbox(39.0f, 1.5f + 0.25f * float(k), 41.0f, 1.75f + 0.25f * float(k), -4.5f, -4.0f + 0.25f * float(k + 1)));
+                // On a terraced site the land north of the curtain may lie under the mine's floor: the diggers' floor under
+                // the mouth and a spell stair from it down north to the land.
+                ramp.push_back(wbox(39.25f, -9.0f, 40.75f, -2.5f, -44.0f, -4.0f));
+                for (const FortBox& b : stair(40.0f, -9.0f, -4.0f, 0.0f, -1.0f, 0.75f)) ramp.push_back(b);
                 plan.routes.push_back({"R4 mine", {wbox(39.25f, -9.0f, 40.75f, -2.5f, -4.0f, -1.75f), wbox(39.0f, -2.5f, 41.0f, 1.5f, -4.0f, 12.0f), wbox(39.0f, 1.5f, 41.0f, 5.75f, -4.0f, 3.0f)}, ramp,
                                        P3(40.0f, -4.0f, -6.0f), P3(40.0f, 0.0f, 8.0f)});
             }
             {
                 const glm::vec3 mouth = plan.tunnelMouth;
                 const glm::vec2 o = glm::vec2(mouth.x, mouth.z) - plan.frameOrigin;
-                const float mz = Dot(o, S), foot = mouth.y - H0;
+                const float mz = Dot(o, S), foot = mouth.y - Yat(0.0f, 92.0f, mz - 0.75f);
                 plan.routes.push_back({"R5 tunnel", {wbox(91.5f, mz - 1.5f, 92.5f, mz, foot, foot + 2.25f)}, {}, plan.cleftTop, sanctum});
             }
             // R6b the slop drain (castle-interiors.md "The kitchen"): an attacker lifted up the chute stands on a ledge at
@@ -485,8 +502,15 @@ namespace vortex::voxel::fortplan {
                                    {wbox(59.5f, 45.5f, 60.5f, 46.5f, 0.25f, 0.5f)}, P3(60.0f, 0.5f, 46.0f), P3(63.0f, 0.5f, 40.5f)});
             // The times of "Defender routes"; G2's winch room (12 s there), the barbican's walk (10 s) and the postern (8 s) take
             // this layout's walk: the core reaches the barbican over the Horn walkway, the outer ward by G3's ramp.
-            plan.defences = {{"G2's winch room", P3(19.0f, kWalk, 4.0f), 16.0f}, {"the barbican's walk", P3(7.0f, kWalk, 0.25f), 17.0f},
-                             {"G3's murder room", P3(88.5f, 8.0f, 24.0f), 5.0f}, {"the north walk at T2", P3(60.0f, kWalk, 0.25f), 13.0f},
+            // The barbican's north walk climbs from its own terrace at x 0 to the curtain's walk at x 14: x 7 is half way.
+            const float barbicanRise = (plan.terraces[kFortWardOuter] - kFortWardDesign[kFortWardOuter]) -
+                                       (plan.terraces[kFortWardBarbican] - kFortWardDesign[kFortWardBarbican]);
+            pinLiftOf(plan.terraces[kFortWardCore] - kFortWardDesign[kFortWardCore]);   // G3's lift (FortPlanGates)
+            const glm::vec3 g3Murder = P3(88.5f, 8.0f, 24.0f);
+            unpin();
+            plan.defences = {{"G2's winch room", P3(19.0f, kWalk, 4.0f), 16.0f},
+                             {"the barbican's walk", P3(7.0f, kWalk + 0.5f * barbicanRise, 0.25f), 17.0f},
+                             {"G3's murder room", g3Murder, 5.0f}, {"the north walk at T2", P3(60.0f, kWalk, 0.25f), 13.0f},
                              {"the postern", P3(110.0f, 0.0f, 24.0f), 10.0f}, {"the sanctum", sanctum, 9.0f}};
         }
     }
@@ -496,7 +520,9 @@ namespace vortex::voxel::fortplan {
         {
             const auto room = [&](const char* name, glm::vec3 lo, glm::vec3 hi, glm::vec3 eye, glm::vec3 look) {
                 const glm::vec3 a = P3(lo.x, lo.y, lo.z), b = P3(hi.x, hi.y, hi.z);
-                plan.rooms.push_back({name, FortBox{glm::min(a, b), glm::max(a, b)}, P3(eye.x, eye.y, eye.z), P3(look.x, look.y, look.z), Y(lo.y)});
+                // The floor is the box's floor, lifted with it (its ward's terrace).
+                const FortBox box{glm::min(a, b), glm::max(a, b)};
+                plan.rooms.push_back({name, box, P3(eye.x, eye.y, eye.z), P3(look.x, look.y, look.z), box.min.y});
             };
             room("hall", {58.75f, 4.0f, 36.75f}, {69.25f, 12.0f, 43.25f}, {61.75f, 9.25f, 42.75f}, {68.5f, 7.0f, 39.5f});
             room("market", {56.0f, 0.0f, 8.0f}, {80.0f, 6.0f, 21.0f}, {78.75f, 5.0f, 12.0f}, {62.0f, 0.5f, 17.0f});

@@ -302,3 +302,78 @@ TEST(CastleEvent, NoDefenderInTheDomeForThirtySecondsIsAForfeitToTheSideWithTheM
     in.winner = sim::kDraw;
     EXPECT_EQ(sim::MakeCastleHudText(in).result, "NO WINNER - THE DEFENDERS LEFT");
 }
+
+// castle-siege.md "The guide": near an open castle the player sees where the event starts (a marker at the hall), how
+// (stand in the hall), and why magic is off and when it comes back; in the hall the claim's prompt.
+TEST(CastleGuide, AnOpenCastlePinsTheHallAndSaysHowToStartAndWhyMagicIsOff) {
+    const sim::CastleEventPlan plan = Plan();
+    sim::CastleEventView view;
+    view.flags = sim::CastleEventView::kEvent;
+    view.domeRadius = 96;
+    view.claimNeed = 300;
+    sim::CastleGuideInput in{view};
+    in.hall = plan.hall;
+    in.curtain = plan.curtain;
+    in.feet = kOutside;
+
+    const sim::CastleGuide near = sim::MakeCastleGuide(in);
+    ASSERT_TRUE(near.pin);
+    EXPECT_FLOAT_EQ(near.pinAt.x, 10.0f);
+    EXPECT_FLOAT_EQ(near.pinAt.z, 10.0f);
+    EXPECT_NE(near.pinText.find("START THE EVENT"), std::string::npos);
+    ASSERT_EQ(near.hints.size(), 3u) << "in the dome: what, how, the magic";
+    EXPECT_NE(near.hints[1].find("STAND IN IT FOR 5 S"), std::string::npos) << near.hints[1];
+    EXPECT_NE(near.hints[2].find("NO MAGIC"), std::string::npos);
+    EXPECT_TRUE(near.prompt.empty());
+    EXPECT_EQ(sim::CastleHeldReason(in), "NO MAGIC INSIDE THE WALLS UNTIL A GROUP CLAIMS THE HALL");
+
+    in.feet = {200.0f, 0.0f, 0.0f};
+    const sim::CastleGuide far = sim::MakeCastleGuide(in);
+    EXPECT_TRUE(far.pin) << "the marker shows from anywhere";
+    EXPECT_TRUE(far.hints.empty()) << "the lines only in the dome";
+
+    in.feet = kHall;
+    const sim::CastleGuide hall = sim::MakeCastleGuide(in);
+    EXPECT_FALSE(hall.pin);
+    EXPECT_EQ(hall.prompt, "STAND IN THE HALL 5 S TO CLAIM HOLLOWKEEP AND DEFEND IT");
+    view.claimSide = 2;
+    view.claimTicks = 120;
+    in.ownSide = 2;
+    EXPECT_EQ(sim::MakeCastleGuide(in).prompt, "CLAIMING HOLLOWKEEP - STAY IN THE HALL 3 S");
+    view.contest = 1;
+    EXPECT_NE(sim::MakeCastleGuide(in).prompt.find("CLAIM CONTESTED - 1 OTHER"), std::string::npos);
+
+    sim::CastleEventView none;
+    sim::CastleGuideInput off{none};
+    off.feet = kHall;
+    const sim::CastleGuide nothing = sim::MakeCastleGuide(off);
+    EXPECT_FALSE(nothing.pin);
+    EXPECT_TRUE(nothing.hints.empty() && nothing.prompt.empty()) << "no event, no guide";
+}
+
+TEST(CastleGuide, InTheMusterAnAttackerLearnsWhenItsMagicComesBack) {
+    const sim::CastleEventPlan plan = Plan();
+    sim::CastleEventView view;
+    view.flags = sim::CastleEventView::kEvent;
+    view.domeRadius = 96;
+    view.defenders = 1;
+    sim::CastleGuideInput in{view};
+    in.phase = sim::RoundPhase::Muster;
+    in.hall = plan.hall;
+    in.curtain = plan.curtain;
+    in.feet = kOutside;
+    in.serverTick = 1000;
+    in.phaseEndTick = 1000 + 45 * 60;
+    in.ownSide = 2;
+    const sim::CastleGuide attacker = sim::MakeCastleGuide(in);
+    EXPECT_FALSE(attacker.pin) << "the hall is claimed";
+    ASSERT_GE(attacker.hints.size(), 2u);
+    EXPECT_EQ(attacker.hints[1], "YOUR MAGIC INSIDE THE WALLS COMES BACK IN 45 S");
+    EXPECT_EQ(sim::CastleHeldReason(in), "NO MAGIC INSIDE THE WALLS FOR 45 S - THE ATTACK STARTS THEN");
+    in.ownSide = 1;
+    const sim::CastleGuide defender = sim::MakeCastleGuide(in);
+    ASSERT_EQ(defender.hints.size(), 2u);
+    EXPECT_EQ(defender.hints[1], "THE ATTACK STARTS IN 45 S");
+    in.phase = sim::RoundPhase::Live;
+    EXPECT_TRUE(sim::MakeCastleGuide(in).hints.empty()) << "Live: the banner says the rest";
+}
