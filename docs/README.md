@@ -34,7 +34,7 @@ Rules every document follows:
 | [design/lod.md](design/lod.md) | current spec (stage 1: distance budgets) + plan (terrain LOD levels) | partly built | stage 1 at `1824d31`, the rest at `ec073a8` | 22 |
 | [design/fx-budget.md](design/fx-budget.md) | plan (effects in fights) | designed | code read at `ec073a8` | 17 |
 | [design/fog.md](design/fog.md) | decision + plan (volumetric fog; re-checked 2026-12-10: the moving sun, weather fog, a skip rule; puzzle fog [fog-5]) | [fog-1] built | code read at `71dc23e`, re-checked at `81b2fb1` | 64 |
-| [design/ambient.md](design/ambient.md) | decision + current spec (day and night, the moon, stars, clouds, the weather schedule, rain and snow, wildlife) | built ([amb-1]..[amb-5]) | code read at `4cfb121` | 8 |
+| [design/ambient.md](design/ambient.md) | decision + current spec (day and night, the moon, stars, clouds, the weather schedule, rain and snow, wildlife, the dragon) | built ([amb-1]..[amb-6]) | code read at `4cfb121` | 8 |
 | [design/mechanisms.md](design/mechanisms.md) | decision + plan (use key, doors, gates, held objects, ropes) | designed | code read on 2026-11-17 (committed as `e21a84d`) | 126 |
 | [design/spread.md](design/spread.md) | decision + plan (lockstep fire and liquid, no randomness) | partly built (S1, fire offline) | code read at `e21a84d` | 73 |
 | [design/worldgen.md](design/worldgen.md) | decision + plan (regions built from structures) | designed | code read on 2026-11-17 (committed as `c970f16`) | 74 |
@@ -189,7 +189,7 @@ Also: [owner-questions-2026-11-11.md](history/view-distance/owner-questions-2026
 | `[lod-1]`..`[lod-5]` | Distance budgets; one terrain level; edits and holes; levels 2-3; multiplayer | [lod.md](design/lod.md#stages) | [lod/stage-1.md](history/lod/stage-1.md) ([lod-1]) |
 | `[fx-1]`..`[fx-6]` | Measure; cheap wins; `FxDirector`; collider churn; authoring; only if measured | [fx-budget.md](design/fx-budget.md#stages) | - |
 | `[fog-1]`..`[fog-5]` | Analytic extras; terrain map and fog pass; the simulation; only if the owner asks; puzzle fog (mist volumes, warden lanterns) | [fog.md](design/fog.md#stages) | [design-review-2026-11-17.md](history/fog/design-review-2026-11-17.md) |
-| `[amb-1]`..`[amb-5]` | Sky and day and night; clouds and stars; weather; wildlife; the same wildlife for every player | [ambient.md](design/ambient.md#stages) | - |
+| `[amb-1]`..`[amb-6]` | Sky and day and night; clouds and stars; weather; wildlife; the same wildlife for every player; the dragon round Hollowkeep | [ambient.md](design/ambient.md#stages) | - |
 | `[eye-1]`..`[eye-3]` | The light floor; eye adaptation (the luma pass, `fx::EyeAdaptation`); dark chambers | [exposure.md](design/exposure.md#stages) | - |
 | `[foe-1]`..`[foe-6]` | Enemies: the balance fix (chief size and health, spells' own damage on goblins, the mana delay); the foe framework; the gang offline and at a fixed place; roving; loot; tuning | [enemies.md](design/enemies.md#stages) | - |
 | `[audio-1]`..`[audio-4]` | Module, mixer, assets and the offline events; the fight in a session; occlusion; spells, castle, fire, weather, music | [audio.md](design/audio.md#stages) | - |
