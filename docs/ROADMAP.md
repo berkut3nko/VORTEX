@@ -20,6 +20,17 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[site-1] the tally shrine (2026-12-10, branch `feature/site-shrine`):** built, reviewed by an assistant, not by
+  the owner; owner check 73. A square granite hall of 12 or 14 m on a stepped plinth, on the foundation rule's pad, with
+  a vault annex at the back and 2-4 device niches; 3 layouts from the site hash (Pair, Cross, Screen) and an element
+  pair. Bedrock cores behind every niche, in the walls, the vault's back wall and the roof slab: no shortcut through
+  stone. Up to 8 on the land map (role `shrine`, 150 m apart, 40-90 m from a road, 150 m from the village, 48 m from
+  a spawn), each with a gravel footpath to the road; the map marks `TALLY SHRINE`. Lights in the session client for
+  every land structure (`BuildStructureLights`, presentation). The bench checks the walk to each niche and the vault,
+  the sight lines from the door to each glyph (`hidden glyphs`) and the cores (`cores`). The niches, glyphs, stands
+  and the vault are `voxel::TallyShrineOf`'s places for `[pz-5]`; nothing is placed in them yet. No wire, protocol or
+  player rule change; the land golden hash moves (buildHash). [design/structures.md](design/structures.md) "The tally
+  shrine (`[site-1]`, as built)".
 - **[amb-6] the dragon round Hollowkeep (2026-12-10):** built, not reviewed by the owner; owner check 67. A dragon of
   about 31 m span (ten voxel parts, no body, no collider, no damage) flies a figure eight round
   Hollowkeep's keep and the summit landmark (1235 m, a lap of 51.4 s, 92-157 m high, at least 39 m over the land
@@ -466,7 +477,7 @@ never been measured.
 
 ## State
 
-Tests: **1643** in ctest: 1635 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1648** in ctest: 1640 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
