@@ -58,7 +58,7 @@ export namespace vortex::graphics {
         float exposure = 1.0f;
         /// exposure.md "The light floor": the luminance (linear, before exposure) of the cool irradiance every lit surface
         /// gets in composite and the particles, under cover too; 0 = none (`--light-floor`).
-        float lightFloor = 0.025f;
+        float lightFloor = 0.05f;
         /// The settings' Dark brightness (0.5 .. 2): multiplies lightFloor.
         float darkBrightness = 1.0f;
         /// exposure.md "Eye adaptation" ([eye-2]): run the luma pass and read it back (LumaReadback); the engine follows it.

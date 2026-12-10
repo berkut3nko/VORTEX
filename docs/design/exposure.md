@@ -56,12 +56,21 @@ method), [game-ui.md](game-ui.md) (the settings tabs), [puzzles.md](puzzles.md) 
   effect lights and before fog: `color += albedo * (u_Frame.lightFloor.rgb * u_Frame.lightFloor.w)` (one fetch of
   albedo the pass already holds, one MAD). Emissive and sky pixels get nothing. Particles get the same term in
   `particles.vert`.
-- **Value (m):** `E_floor` = `RenderSettings::lightFloor` 0.025 (linear luminance, before exposure) times the Dark
+- **Value (m):** `E_floor` = `RenderSettings::lightFloor` 0.05 (linear luminance, before exposure) times the Dark
   brightness setting (`darkBrightness` 0.5-2.0), capped at 1; `--light-floor F` sets it for a run. `lightFloor.w` is a
-  scale, 1 outside dark chambers. Screen means (the Rec.709 mean of the sRGB bytes over 255): the unlit night cave
-  0.048 with the floor, 0.007 without; the night valley 0.215 with, 0.195 without (m, the Windows PC). At the clamp's maximum exposure 4.0 a stone of albedo 0.3 with
-  no other light gives 0.3 x 0.025 x 4.0 = 0.03 before the tone map, about 0.025 after ACES's toe (sRGB about 44 of
-  255) (c). At noon the floor adds under 1 % to a lit stone (c): unseen. At night on open ground it is about half the
+  scale, 1 outside dark chambers. The first build used 0.025; the owner's playtest of 2026-12-10 found the summit
+  tower inside all black and asked for more light in the goblin cave, so the floor doubled. Screen means at night
+  (the Rec.709 mean of the sRGB bytes over 255; adaptation off; m, the Windows PC):
+
+  | View | 0 (no floor) | 0.025 | 0.05 | 0.05 with adaptation |
+  |---|---|---|---|---|
+  | The summit tower inside (`--camera tower-inside`) | 0.089 | 0.114 | 0.139 | 0.158 |
+  | The goblin dungeon with its torches (`--camera cave`) | 0.117 | 0.155 | 0.191 | 0.205 |
+  | The guard room with no light (`--no-lights --no-emissive`) | 0.007 | 0.048 | 0.092 | - |
+  | The night valley (`--camera night-valley`) | 0.195 | 0.215 | 0.233 | - |
+
+  At 0.08 the tower looked flat grey (0.180 with adaptation): 0.05 keeps the dark. At the clamp's maximum exposure
+  4.0 a stone of albedo 0.3 with no other light gives 0.3 x 0.05 x 4.0 = 0.06 before the tone map (c). At noon the floor adds under 1 % to a lit stone (c): unseen. At night on open ground it is about half the
   moon's ambient (c); in a cave it is all there is.
 - **A cave by day is not dark.** Ambient rays that travel `ambientDistance` (6 m) without a hit count as open sky, so
   a cave room larger than that gets sky light by day (the guard room's mean is 0.106 by day without the floor). The
@@ -161,7 +170,9 @@ method), [game-ui.md](game-ui.md) (the settings tabs), [puzzles.md](puzzles.md) 
 | `LayoutContract.*`, `ShaderContract.*` | the `luma` pipeline and its textures `u_LumaSource` (16), `u_GDepth` (17) |
 | `LayoutContract.FrameUniformsMatchTheGlslBlock` | the new members |
 | G33 night: `G --frames 400 --land assets/world --camera night-valley --no-hud --screenshot g33-night.png` | `Exposure: ... screen mean M`: M between 0.06 and 0.30 (readable, still dark); look at `g33-night.png` |
-| G33 cave: `G --frames 400 --land assets/world --camera cave --time-of-day night --no-lights --no-emissive --no-hud --screenshot g33-cave.png` (the dungeon's guard room, no light at all) | `Exposure: ... screen mean M`: M between 0.04 and 0.15 with the floor (0.007 with `--light-floor 0`); look at `g33-cave.png` |
+| G33 cave: `G --frames 400 --land assets/world --camera cave --time-of-day night --no-lights --no-emissive --no-hud --screenshot g33-cave.png` (the dungeon's guard room, no light at all) | `Exposure: ... screen mean M`: M between 0.06 and 0.15 with the floor (0.007 with `--light-floor 0`); look at `g33-cave.png` |
+| G33 tower: `G --frames 400 --land assets/world --camera tower-inside --time-of-day night --no-hud --screenshot g33-tower.png` | M between 0.11 and 0.25 (0.089 without the floor); look at `g33-tower.png` |
+| G33 dungeon: `G --frames 400 --land assets/world --camera cave --time-of-day night --no-hud --screenshot g33-dungeon.png` (the guard room with its torches) | M between 0.16 and 0.30 (0.117 without the floor); look at `g33-dungeon.png` |
 | `G --frames 1200 --land assets/world --eye-adaptation --exposure-step --time-of-day noon` | the cave camera, out 8 m before the dungeon's door at frame 500, back in at frame 800; `Exposure step:` lines at +0.25, +0.5, +1, +2 s; at least 80 % of the way out at +1 s (m: 90 %), 15-45 % back in (m: 30 %), the cave's target over 1.25 x the light's (m: x2.20 against x1.61); `Expectations: N met, 0 failed`. Not a verify gate |
 | Existing gates (G3, G21, G23, G25, G28, G29) | unchanged: headless runs keep adaptation off; G21's medians re-based once for the floor's MAD (within +0.10 ms) |
 

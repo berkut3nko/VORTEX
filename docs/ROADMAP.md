@@ -29,9 +29,11 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   [design/exposure.md](design/exposure.md).
 - **[eye-1] the light floor (2026-12-10):** built, not reviewed by the owner; owner check 70 (the look, Dark
   brightness, the SIMD16 check on the laptop). Every surface gets a low, cool, constant light in composite and in
-  particles (`FrameUniforms.lightFloor`, 0.025 linear times the Dark brightness setting, 50-200 %), so a night cave
-  with no light shows its shapes: screen mean 0.048 in place of 0.007; the night valley 0.215 in place of 0.195.
-  `Exposure:` exit line, `--camera cave`, `--camera night-valley`, `--no-lights`, `--light-floor`, gate G33 (quick).
+  particles (`FrameUniforms.lightFloor`, 0.05 linear times the Dark brightness setting, 50-200 %; doubled from 0.025
+  after the owner's playtest found the summit tower inside black), so dark rooms show their shapes at night: the
+  tower inside 0.139 in place of 0.089 (screen mean), the goblin dungeon 0.191 in place of 0.117, the guard room with
+  no light 0.092 in place of 0.007.
+  `Exposure:` exit line, `--camera cave`, `--camera night-valley`, `--no-lights`, `--light-floor`, gate G33 (quick; four night views: the valley, the unlit cave, the tower inside, the dungeon).
   Cost on the Windows PC inside the noise of a shared GPU; the UHD 620 is not measured. Found: a cave by day is not
   dark (ambient rays that travel 6 m count as sky).
   [design/exposure.md](design/exposure.md).

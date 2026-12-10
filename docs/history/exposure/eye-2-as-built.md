@@ -51,3 +51,19 @@ outside the door is in the hill's shade).
   from other builds).
 - `--exposure-step`: out 90 % of the way at +1 s, back in 30 % at +1 s.
 - Unlit night cave with adaptation on: screen mean 0.079 (0.048 off).
+
+## The floor after the owner's playtest (2026-12-10)
+
+The owner played a build without this branch and wrote that the summit tower inside stayed all black and that the
+goblin cave should get more light. Measured at night on the Windows PC (screen means, adaptation off unless named):
+
+| View | 0 (the owner's build) | 0.025 | 0.05 | 0.08 |
+|---|---|---|---|---|
+| The summit tower inside | 0.089 | 0.114 (0.137 with adaptation) | 0.139 (0.158) | 0.180 with adaptation |
+| The goblin dungeon with its torches | 0.117 | 0.155 (0.177) | 0.191 (0.205) | 0.235 with adaptation |
+| The guard room with no light | 0.007 | 0.048 | 0.092 | 0.139 |
+
+At 0.025 the tower's lower half and the dungeon's far walls stayed near black; at 0.08 the tower looked flat grey.
+The default became 0.05. G33 got the tower inside and the lit dungeon as two more views, with bands that fail
+without the floor, and the unlit cave's lower bound went from 0.04 to 0.06. `--camera tower` and `tower-inside` now
+log a `Camera:` line.
