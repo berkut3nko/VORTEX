@@ -207,14 +207,14 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   that go out, the event in `--siege-sim`. The siege gate is G30 (tier full); G2's and G3's jambs reach the
   passage. The castle guide (2026-12-09, after the owner's 4-player playtest): a marker and the map's `EVENT START`
   at the hall, lines in the dome that say how to start the event and why magic is off, the claim's prompt in the
-  hall, and every portcullis up while the castle is open; owner check 59. Open: R3 to the sanctum, the well, the
+  hall, and every portcullis up while the castle is open; owner check 68. Open: R3 to the sanctum, the well, the
   other doors, the defend bots' use of bars and cauldrons.
 - **[castle-11] the castle on its hill (2026-12-10):** built, not reviewed. After the owner's "structures should
   adapt to terrain": each ward stands on its own terrace on the hill's flank (masonry retaining walls, no platform),
   every part keeps its design height over its ward, and the joints (walks, the walled ramp, the rock stair, a spiral
   above 8 m) are sized from the real levels; routes round the terraces (the north path, the berms, the neck ditch).
   The structure bench's `face banked` check holds the walls free of the hill; the fort bench is clean on the world
-  map. Open: the owner's windowed look (owner check 65) and more paths between the south terraces.
+  map. Open: the owner's windowed look (owner check 69) and more paths between the south terraces.
   [design/castle-siege.md](design/castle-siege.md) "The castle on its hill".
 
   First siege matrix (2026-12-09, `--siege-sim att:RN`, one attacker, unopposed, no loss, 18 000 ticks; every run

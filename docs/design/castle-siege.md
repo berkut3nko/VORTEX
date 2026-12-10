@@ -454,7 +454,7 @@ landmarks change; the map's known texels stay). `Server::Impl::CastleGatesUp` ra
 its way up when the event opens, after each reset (the world server's `BuildCastleBodies` too) and when nobody came
 to attack (`CastleEventNet.EveryPortcullisStandsOpenWhileTheCastleIsOpen`,
 `EventZone.TheResetBringsThePristineCastleBackToAClientInView`). The offline game has no event and no guide. Owner
-check 59 looks at it in a window.
+check 68 looks at it in a window.
 
 ### Roles: the claim at the hall
 
