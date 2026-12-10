@@ -223,6 +223,21 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 
 ## Next
 
+### Balance fix: the goblin chief and the mana delay (planned 2026-12-10)
+
+The owner, 2026-12-10, verbatim: "plan increase size of goblin chief and x3 healts amout, and add new kind of enemies
+is routing gang of thieves/smugglers, with different attack set and most of them is AOE like at goblin chief. BTW now
+0.5 sec to kill chief, just spam fireballs, they too cheap and we need mana regen delay after use". Designed in
+[design/enemies.md](design/enemies.md). First, before the play design below:
+
+1. **[foe-1] The balance fix** (2-3 d, one slot): the chief 1.5x larger (1.65 x 0.53 m) with 360 health; goblins
+   take each spell's own damage (the flat 25 goes); mana comes back only 1 s after a cast, then ramps over 1 s; the
+   Fireball costs 10. No wire, protocol or player rule change; `SpellTableHash` changes. The chief's time to kill by
+   one player goes from 1.0 s (6 Fireballs; 0.2 s with 2 Shatter Spikes) to 12.6 s with Fireball spam and 6-8 s with
+   good play (enemies.md "Time to kill the chief").
+2. Then, inside the play design's order: **[foe-2]** the foe framework with [pz-2]'s protocol bump; **[foe-3]** the
+   gang after [trap-1]; **[foe-4]** roving and **[foe-5]** loot after [pz-3]; **[foe-6]** tuning with [pz-6].
+
 ### Play design: puzzles, traps, interactions, structures, fog (planned 2026-12-10)
 
 The owner's request of 2026-12-10, verbatim: "design volumetric fog, more structures, more physical
