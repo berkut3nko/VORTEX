@@ -160,6 +160,14 @@ namespace vortex::voxel {
             const Footing foot = Foundation(back - 1.0f, -H - 1.0f, H + 1.0f, H + 1.0f, 0.5f, kFront, Support::Stone);
             const float P = foot.floor, F = P + kPlinth, E = F + kHigh, bottom = foot.bottom;
             m_Site.ground = F;
+            // The building's floor is the plinth's top, the doors' sill: the footing the rule noted (its pad) becomes the
+            // upper plinth round the hall and round the annex, at F (the bench's footing check reads the plinth's top).
+            {
+                const FortFooting pad = m_Site.plan.footings.back();
+                m_Site.plan.footings.pop_back();
+                Note(-H - 0.5f, -H - 0.5f, H + 0.5f, H + 0.5f, F, pad.lo, pad.hi);
+                Note(back - 0.5f, -kAnnexHalf - 0.5f, -H - 0.5f, kAnnexHalf + 0.5f, F, pad.lo, pad.hi);
+            }
             // The stepped plinth: 2 steps of 0.25 m round the hall and the annex; its top is the hall's floor.
             Box(-H - 1.0f, -H - 1.0f, H + 1.0f, H + 1.0f, bottom, P + 0.25f, granite);
             Box(back - 1.0f, -kAnnexHalf - 1.0f, -H, kAnnexHalf + 1.0f, bottom, P + 0.25f, granite);
@@ -197,7 +205,9 @@ namespace vortex::voxel {
             Course(hall, E + 0.75f, E + 1.0f, quoin);
             // The slate roofs: a pyramid over the hall, a gable over the annex (its ridge across the axis).
             Pyramid(0.0f, 0.0f, H + 0.375f, E + 1.0f, 0.5f, slate);
-            Gable(-H - 0.5f * kAnnex, 0.0f, 0.5f * kAnnex, kAnnexHalf + 0.375f, F + kVaultHigh + 1.0f, 0.5f, slate);
+            // The gable's eave on the hall's side stops 0.5 m out from the back wall, clear of the pyramid's overhang (the
+            // bench's roof centring reads what lies under the pyramid's eaves).
+            Gable(-H - 0.5f * kAnnex - 0.25f, 0.0f, 0.5f * kAnnex - 0.25f, kAnnexHalf + 0.375f, F + kVaultHigh + 1.0f, 0.5f, slate);
 
             // The open door (structures.md "Doors": the puzzle must be seen from outside), lined with granite.
             Box(H - kWall, -kDoorHalf - 0.25f, H, kDoorHalf + 0.25f, F, F + kDoorHigh + 0.25f, 0);
@@ -309,6 +319,9 @@ namespace vortex::voxel {
                     yHi = std::max(yHi, g);
                 }
             SetFortBounds(r, vs, lo - reach, hi + reach, yLo - 1.5f, yHi + 1.0f);
+            // The site's ground: the line's lowest point (the bounds reach 1.5 m under the lowest ground round it).
+            m_Site.ground = line.front().z;
+            for (const glm::vec3& p : line) m_Site.ground = std::min(m_Site.ground, p.z);
             Add(r);
         }
     }

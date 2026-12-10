@@ -312,8 +312,9 @@ stage 5 of [design/fog.md](design/fog.md). Nothing built. The recommended order 
 1. **[pz-1] The device core and one shrine, offline** (3-4 d). Sensors, `Rune` and `Seal`, `sim::StepPuzzles`, the
    `rune-pair` template and its solvability test, `--puzzle-run`. No wire change. The first stage: small, GPU-free,
    testable, and every later stage builds on it.
-2. **[site-1] The tally shrine** (3-4 d), in a second slot beside [pz-1] once the foundations stage (land-8, branch `feature/foundations`) is merged: land
-   plans only, no shared files with [pz-1].
+2. **[site-1] The tally shrine** (3-4 d): built 2026-12-10 (branch `feature/site-shrine`; owner check 73). Land
+   plans only, no shared files with [pz-1]; [structures.md](design/structures.md) "The tally shrine (`[site-1]`, as
+   built)".
 3. **[eye-1] The light floor** (1-2 d; the owner's second request of 2026-12-10: "design higher minimal light for
    night and dark location as caves, maybe as eye light adoptation delay in shader", [design/exposure.md](design/exposure.md)):
    composite and settings only, no shared files with [pz-1]; then **[eye-2] eye adaptation** (2-3 d).
