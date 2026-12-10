@@ -114,7 +114,7 @@ namespace {
 // --- mana ---------------------------------------------------------------------------------------------------------
 
 TEST(Mana, DelayThenRamp) {
-    // [foe-1] (enemies.md "The mana regeneration delay"): no gain for manaRegenDelayTicks after a cast, then a rate that
+    // [foe-1] (enemies.md "[foe-1]: the chief, the damage rule, the mana delay"): no gain for manaRegenDelayTicks after a cast, then a rate that
     // rises in a straight line to manaPerTick over manaRampTicks, then manaPerTick; at most the pool.
     const sim::SpellTable t = sim::BuildSpellTable(kVoxel);
     ASSERT_EQ(t.manaRegenDelayTicks, 60);

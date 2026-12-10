@@ -277,7 +277,7 @@ TEST(Magic, FireballBlastsAndBurns) {
     const glm::dvec3 eye(0.0625, kGround + kEye, 0.5);
     const sim::CastSpellResult ball = yard.Cast(sim::kFireball, 1, 1, eye, eye + glm::dvec3(1.0, 0.0, 0.0));
     ASSERT_EQ(ball.refusal, sim::SpellRefusal::None) << sim::ToString(ball.refusal);
-    EXPECT_EQ(ball.manaCost, 300);
+    EXPECT_EQ(ball.manaCost, 600);
     EXPECT_GE(ball.flightTicks, 11u) << "10 m at 50 m/s";
     EXPECT_LE(ball.flightTicks, 13u);
     const int row = static_cast<int>((kGround + kEye) / 0.125);
@@ -310,7 +310,7 @@ TEST(Magic, SpellNineIsTheFireballAtEveryCharge) {
     ThermalYard yard;
     ASSERT_TRUE(yard.initialized);
     const sim::SpellTable& t = yard.table;
-    EXPECT_EQ(sim::SpellManaCost(t, sim::kFireball, {}), 300u);
+    EXPECT_EQ(sim::SpellManaCost(t, sim::kFireball, {}), 600u);
     const voxel::WorldMaterials& ids = yard.Ids();
     yard.World().FillBox({80, G, -48}, {120, G + 24, 48}, ids.stone);   // stone, x 10..15 m
     int k = 0;
@@ -321,7 +321,7 @@ TEST(Magic, SpellNineIsTheFireballAtEveryCharge) {
         ASSERT_EQ(ball.refusal, sim::SpellRefusal::None) << ticks;
         EXPECT_EQ(ball.stats.boreSlices, 0u) << "the ball, no bore: " << ticks;
         EXPECT_GT(ball.flightTicks, 9u) << "a ball that flies: " << ticks;
-        EXPECT_EQ(ball.manaCost, 300) << ticks;
+        EXPECT_EQ(ball.manaCost, 600) << ticks;
         yard.RunTo(yard.simulation.Tick() + 30);
     }
 }

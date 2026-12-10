@@ -260,7 +260,7 @@ export namespace vortex::sim {
         // Mana (server only; 1/60 mana units) and the gap between spells.
         uint16_t manaPool = 6000;
         uint16_t manaPerTick = 15;
-        /// [foe-1] (enemies.md "The mana regeneration delay"): after a cast (and a stream's pulse) no mana comes back for
+        /// [foe-1] (enemies.md "[foe-1]: the chief, the damage rule, the mana delay"): after a cast (and a stream's pulse) no mana comes back for
         /// manaRegenDelayTicks; then the rate rises in a straight line from 0 to manaPerTick over manaRampTicks (ManaAt).
         uint16_t manaRegenDelayTicks = 60;
         uint16_t manaRampTicks = 60;

@@ -306,7 +306,7 @@ export namespace vortex::sim {
 
     /// @brief The caster's mana at `tick` (tick >= its manaTick): its mana, nothing more for manaRegenDelayTicks after
     /// manaTick, then a rate that rises in a straight line to manaPerTick over manaRampTicks, then manaPerTick; at most
-    /// the pool ([foe-1], enemies.md "The mana regeneration delay"). A closed form in integers: no per-tick state.
+    /// the pool ([foe-1], enemies.md "[foe-1]: the chief, the damage rule, the mana delay"). A closed form in integers: no per-tick state.
     uint16_t ManaAt(const SpellTable& table, const CasterState& caster, uint32_t tick);
     /// @brief The ticks of the regeneration delay left at `tick` (0 once it ended or with a full pool): the HUD dims the
     /// refill part of the mana bar while it lasts.
@@ -431,7 +431,7 @@ export namespace vortex::sim {
      * @param targets The living players at `tick`.
      * @param goblins [foe-1] The living goblins at `tick` (GoblinStoppers): they are enemies of every caster and take each
      * spell's own damage as a player in the same place does (a splash, a scorch, a sweep, a damaging zone) and its
-     * Burning, as SpellDamage with `goblin` set (enemies.md "Goblins take each spell's own damage").
+     * Burning, as SpellDamage with `goblin` set (enemies.md "[foe-1]: the chief, the damage rule, the mana delay").
      */
     ScheduledResult RunScheduled(Simulation& simulation, const SpellTable& table, CastContext& ctx, uint32_t tick,
                                  std::span<const SpellTarget> targets, std::span<const SpellStopper> goblins = {});
