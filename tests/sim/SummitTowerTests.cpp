@@ -198,6 +198,154 @@ namespace {
         return out;
     }
 
+    /// Meteor Leap's aim at `target`: sim::LeapAimToward where the arc reaches it, else the pitch whose arc comes down
+    /// through the target's height farthest along (the most a player can do from too far back).
+    glm::vec3 LeapAim(const glm::vec3& feet, const glm::vec3& target) {
+        const glm::vec3 d = target - feet;
+        const float dx = std::sqrt(d.x * d.x + d.z * d.z);
+        const float v = static_cast<float>(sim::kLeapSpeedCmS) / 100.0f, g = 9.81f;
+        if (v * v * v * v - g * (g * dx * dx + 2.0f * d.y * v * v) >= 0.0f) return sim::LeapAimToward(feet, glm::dvec3(target));
+        float best = sim::kLeapMinPitchDegrees, far = -1.0f;
+        for (float p = sim::kLeapMinPitchDegrees; p <= sim::kLeapMaxPitchDegrees; p += 0.5f) {
+            const float a = p * 3.14159265f / 180.0f, vy = v * std::sin(a), disc = vy * vy - 2.0f * g * d.y;
+            if (disc < 0.0f) continue;
+            const float range = v * std::cos(a) * (vy + std::sqrt(disc)) / g;
+            if (range > far) {
+                far = range;
+                best = a;
+            }
+        }
+        return glm::vec3(d.x / dx * std::cos(best), std::sin(best), d.z / dx * std::cos(best));
+    }
+
+    /// Runs one step of a trial from where the feet are: its cast, then onto its `onto`. `next` is the step after it
+    /// (null for the last): a Dash followed by a Dash chains at once, the feet still in the air. `wait` holds an
+    /// Updraft's hover that many ticks before the walk off. False (with `why`) if the feet never stand on `onto`.
+    bool RunStep(TowerYard& yard, const voxel::TowerStep& step, const voxel::TowerStep* next, int& t, int limit, std::string& why, int wait = 0) {
+        const auto on = [&](float reach) {
+            const glm::vec3 d = step.onto - yard.state.position;
+            return yard.state.OnGround() && std::abs(d.y) < 0.15f && d.x * d.x + d.z * d.z < reach * reach;
+        };
+        const auto walkOnto = [&](bool jump) {
+            for (; t < limit && !on(0.6f); ++t) yard.Tick(yard.WalkTo(step.onto, jump && yard.state.position.y < step.onto.y - 0.15f));
+        };
+        switch (step.move) {
+        case voxel::TowerMove::Updraft: {
+            const sim::CastSpellResult r = yard.Cast(sim::kUpdraft, glm::dvec3(step.aim));
+            if (r.refusal != sim::SpellRefusal::None) {
+                why = std::string("Updraft refused: ") + sim::ToString(r.refusal);
+                return false;
+            }
+            // Ride the Lift; once the feet are over the floor to step onto (and `wait` ticks after), walk off onto it.
+            int over = 0;
+            for (; t < limit && !on(1.2f); ++t) {
+                if (yard.state.position.y > step.onto.y + 0.3f) ++over;
+                yard.Tick(over > wait ? yard.WalkTo(step.onto, false) : sim::PlayerInput{});
+            }
+            break;
+        }
+        case voxel::TowerMove::Dash:
+        case voxel::TowerMove::MeteorLeap: {
+            const bool chain = next != nullptr && next->move == voxel::TowerMove::Dash && step.move == voxel::TowerMove::Dash;
+            // The Spell button down on this tick only: one released tick first, so the press is an edge.
+            yard.Tick(sim::PlayerInput{});
+            ++t;
+            sim::PlayerInput in;
+            in.buttons = sim::PlayerButton_Spell;
+            in.spell = step.move == voxel::TowerMove::Dash ? sim::kDash : sim::kMeteorLeap;
+            const glm::vec3 eye = yard.state.position + glm::vec3(0.0f, kEye, 0.0f);
+            const glm::vec3 aim = step.move == voxel::TowerMove::Dash ? glm::normalize(step.aim - eye) : LeapAim(yard.state.position, step.aim);
+            sim::AimAngles(aim, in.yaw, in.pitch);
+            const sim::PlayerStepResult r = yard.Tick(in);
+            ++t;
+            if (!r.spellMove) {
+                why = std::string(voxel::TowerMoveSpell(step.move)) + ": the spell edge started no move";
+                return false;
+            }
+            sim::PlayerInput held = in;
+            held.buttons = sim::PlayerButton_Spell;   // held: no new edge
+            const auto done = [&](int i) {
+                if (i <= 2) return false;
+                if (chain) return yard.state.dashLeft == 0;   // the next dash goes at once, in the air or on the slab
+                return yard.state.OnGround() && yard.state.dashLeft == 0 && (yard.state.status & sim::PlayerStatus_Leaping) == 0;
+            };
+            for (int i = 0; i < 240 && t < limit && !done(i); ++i, ++t) yard.Tick(held);
+            if (chain) return true;
+            for (int i = 0; i < 20 && t < limit && !on(0.6f); ++i, ++t) yard.Tick(sim::PlayerInput{});
+            // Landed short of `onto` on its floor: walk the rest (never off the floor below: the height says so).
+            if (std::abs(yard.state.position.y - step.onto.y) > 0.15f) break;
+            walkOnto(false);
+            break;
+        }
+        case voxel::TowerMove::PermafrostClimb: {
+            const float floorY = step.from.y;
+            for (int i = 0; i < 120 && t < limit && !(yard.state.OnGround() && std::abs(yard.state.position.y - floorY) < 0.15f); ++i, ++t)
+                yard.Tick(sim::PlayerInput{});
+            const sim::CastSpellResult r = yard.Cast(sim::kPermafrostClimb, glm::dvec3(step.aim));
+            if (r.refusal != sim::SpellRefusal::None) {
+                why = std::string("Permafrost Climb refused: ") + sim::ToString(r.refusal);
+                return false;
+            }
+            for (int i = 0; i < 40 && t < limit; ++i, ++t) yard.Tick(sim::PlayerInput{});
+            const std::vector<glm::vec3> ledges = Ledges(yard, step.aim, floorY);
+            if (ledges.size() != 2) {
+                why = std::to_string(ledges.size()) + " ledges (2 expected)";
+                return false;
+            }
+            size_t k = 0;
+            for (; t < limit && k < ledges.size(); ++t) {
+                const glm::vec3 d = ledges[k] - yard.state.position;
+                if (yard.state.OnGround() && std::abs(d.y) < 0.15f) {
+                    ++k;
+                    continue;
+                }
+                yard.Tick(yard.WalkTo(ledges[k], d.y > 0.1f && d.x * d.x + d.z * d.z < 1.5f));
+            }
+            walkOnto(true);
+            break;
+        }
+        case voxel::TowerMove::SpireStairs:
+        case voxel::TowerMove::SpireBridge: why = "no trial step uses Rising Spire yet"; return false;
+        }
+        if (!on(step.move == voxel::TowerMove::Updraft ? 1.2f : 0.6f)) {
+            why = std::string(voxel::TowerMoveSpell(step.move)) + " stopped at (" + std::to_string(yard.state.position.x) + ", " +
+                  std::to_string(yard.state.position.y) + ", " + std::to_string(yard.state.position.z) + ")";
+            return false;
+        }
+        return true;
+    }
+
+    /// Runs trial `k` from its first step's start, `back` metres behind it (away from that step's aim), `wait` ticks of
+    /// hover before an Updraft's walk off. Returns the ticks to its goal, 0 if never.
+    int PassTrial(TowerYard& yard, size_t k, std::string& why, float back = 0.0f, int wait = 0) {
+        const voxel::SummitTowerTrial& trial = yard.course.trials[k];
+        glm::vec3 from = trial.steps.front().from;
+        if (back > 0.0f) {
+            glm::vec3 d = trial.steps.front().aim - from;
+            d.y = 0.0f;
+            from -= glm::normalize(d) * back;
+        }
+        yard.Place(from);
+        const int limit = 1500;
+        int t = 0;
+        for (size_t i = 0; i < trial.steps.size(); ++i)
+            if (!RunStep(yard, trial.steps[i], i + 1 < trial.steps.size() ? &trial.steps[i + 1] : nullptr, t, limit, why, i == 0 ? wait : 0)) {
+                why = "step " + std::to_string(i + 1) + ": " + why;
+                return 0;
+            }
+        // From the last step's floor into the goal (a jump where it lies higher).
+        const glm::vec3 goal = 0.5f * (trial.goal.min + trial.goal.max);
+        const glm::vec3 g(goal.x, trial.goal.min.y + 0.3f, goal.z);
+        const auto in = [&] { return yard.state.OnGround() && trial.goal.Contains(yard.state.position); };
+        for (; t < limit && !in(); ++t) yard.Tick(yard.WalkTo(g, yard.state.position.y < g.y - 0.15f));
+        if (!in()) {
+            why = "short of the goal at (" + std::to_string(yard.state.position.x) + ", " + std::to_string(yard.state.position.y) + ", " +
+                  std::to_string(yard.state.position.z) + ")";
+            return 0;
+        }
+        return std::max(t, 1);
+    }
+
     /// Runs stage `k` with its spell, as the guide says, from its start. Returns the ticks to its goal, 0 if never.
     int PassStage(TowerYard& yard, size_t k, std::string& why) {
         const voxel::SummitTowerStage& s = yard.course.stages[k];
@@ -374,4 +522,85 @@ TEST(SummitTower, FallsLandInsideTheTower) {
             }
     }
     EXPECT_GT(openings, 100);
+}
+
+// Each trial line from its start with its floor's spell, cast after cast as its steps say, reaches its goal.
+TEST(SummitTower, EveryTrialIsPassedWithItsSpell) {
+    TowerYard yard;
+    ASSERT_TRUE(yard.initialized);
+    ASSERT_EQ(yard.course.trials.size(), 4u);
+    for (size_t k = 0; k < yard.course.trials.size(); ++k) {
+        const voxel::SummitTowerTrial& trial = yard.course.trials[k];
+        ASSERT_FALSE(trial.steps.empty());
+        ASSERT_LE(trial.steps.size(), voxel::kTowerStepsMax);
+        ASSERT_EQ(yard.course.TrialAt(trial.steps.front().from), static_cast<int>(k)) << "trial " << trial.floor << "'s start lies in its zone";
+        std::string why;
+        const int ticks = PassTrial(yard, k, why);
+        EXPECT_GT(ticks, 0) << "trial of floor " << trial.floor << " (" << voxel::TowerMoveSpell(trial.move) << "): " << why;
+        if (ticks > 0)
+            std::printf("Tower: trial %d passed (%s x %zu, %d ticks)\n", trial.floor, voxel::TowerMoveSpell(trial.move), trial.steps.size(), ticks);
+    }
+}
+
+// Walking and running jumps alone never reach a trial's goal.
+TEST(SummitTower, NoTrialIsPassedWithoutItsSpell) {
+    TowerYard yard;
+    ASSERT_TRUE(yard.initialized);
+    for (const voxel::SummitTowerTrial& trial : yard.course.trials) {
+        yard.Place(trial.steps.front().from);
+        const glm::vec3 goal = 0.5f * (trial.goal.min + trial.goal.max);
+        bool reached = false;
+        for (int t = 0; t < 600 && !reached; ++t) {
+            yard.Tick(yard.WalkTo(goal, true, true));
+            reached = yard.state.OnGround() && trial.goal.Contains(yard.state.position);
+        }
+        EXPECT_FALSE(reached) << "the trial of floor " << trial.floor << " passed with no spell";
+    }
+}
+
+// The knobs of puzzles.md "How the parkour gets harder", measured: a Dash or Meteor Leap trial still passes from a start
+// moved back, in steps of 0.125 m, and its reach (the gap, the start's 0.35 m, the farthest move back) is 1.05-1.2 x
+// the gap; a Permafrost Climb wall is 1.08-1.15 x under the 2.25 m the climb stands on; an Updraft's hover leaves at
+// least 0.5 s to step off onto the next floor.
+TEST(SummitTower, TrialMarginsHold) {
+    TowerYard yard;
+    ASSERT_TRUE(yard.initialized);
+    for (size_t k = 0; k < yard.course.trials.size(); ++k) {
+        const voxel::SummitTowerTrial& trial = yard.course.trials[k];
+        std::string why;
+        switch (trial.move) {
+        case voxel::TowerMove::Dash:
+        case voxel::TowerMove::MeteorLeap: {
+            // The step's own start is 0.35 m behind the edge: the reach is the gap, that, and the farthest move back.
+            float passed = -1.0f;
+            for (float back = 0.0f; back <= 0.3f * trial.gap; back += 0.125f) {
+                if (PassTrial(yard, k, why, back) == 0) break;
+                passed = back;
+            }
+            ASSERT_GE(passed, 0.0f) << "trial of floor " << trial.floor << ": " << why;
+            const float margin = (trial.gap + 0.35f + passed) / trial.gap;
+            std::printf("Tower: trial %d (%s) reaches %.2f x its gap of %.2f m\n", trial.floor, voxel::TowerMoveSpell(trial.move), margin, trial.gap);
+            EXPECT_GE(margin, 1.05f) << "trial of floor " << trial.floor;
+            EXPECT_LE(margin, 1.2f) << "trial of floor " << trial.floor;
+            break;
+        }
+        case voxel::TowerMove::PermafrostClimb: {
+            const float margin = 2.25f / trial.gap;
+            EXPECT_GE(margin, 1.08f);
+            EXPECT_LE(margin, 1.15f);
+            break;
+        }
+        case voxel::TowerMove::Updraft: {
+            int window = -1;
+            for (int wait = 0; wait <= 90; wait += 6) {
+                if (PassTrial(yard, k, why, 0.0f, wait) == 0) break;
+                window = wait;
+            }
+            std::printf("Tower: trial %d (Updraft) leaves %d ticks of hover to step off\n", trial.floor, window);
+            EXPECT_GE(window, 30) << "trial of floor " << trial.floor << ": " << why;
+            break;
+        }
+        default: break;
+        }
+    }
 }

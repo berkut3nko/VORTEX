@@ -196,10 +196,33 @@ export namespace vortex::voxel {
         float goalFloor = 0.0f; ///< the floor of its goal
     };
 
+    /// @brief One cast of a trial line and where the feet go after it (world metres).
+    struct TowerStep {
+        TowerMove move = TowerMove::Updraft;
+        glm::vec3 from{0.0f};   ///< the feet where the cast starts (a pad, an edge, the floor in front of a wall)
+        glm::vec3 aim{0.0f};    ///< the point to cast at
+        glm::vec3 onto{0.0f};   ///< where the feet stand once the move is done; its height is that floor's
+    };
+    inline constexpr size_t kTowerStepsMax = 4;
+
+    /// @brief A trial line of the Ascent (puzzles.md "The Ascent", summit-tower.md "Trial lines"): the hard path beside
+    /// one floor's learn line, its steps one spell's casts at the edge of its reach. No hints beyond the floor's name.
+    struct SummitTowerTrial {
+        int floor = 0;          ///< the Ascent's floor: 1 Updraft, 2 Dash, 3 Permafrost Climb, 5 Meteor Leap
+        TowerMove move = TowerMove::Updraft;
+        TowerBox zone;          ///< the feet in it: the trial's name shows
+        std::vector<TowerStep> steps;   ///< at most kTowerStepsMax, in order; the first starts at `steps[0].from`
+        TowerBox goal;          ///< the feet on its floor in it: the trial is passed (the floor seal's place, [ascent-1])
+        float gap = 0.0f;       ///< the widest gap (Dash, Meteor Leap) or face (Permafrost Climb) one step crosses, metres
+    };
+
     /// @brief The course of a summit tower site (SummitTowerCourseOf).
     struct SummitTowerCourse {
         bool placed = false;
         std::vector<SummitTowerStage> stages;
+        std::vector<SummitTowerTrial> trials;   ///< floors 1, 2, 3 and 5 (floor 4's needs a moving platform, [ascent-3])
+        /// @brief The trial whose zone holds `feet`, -1 outside every one.
+        int TrialAt(const glm::vec3& feet) const;
         TowerBox top;               ///< the air over the top platform, inside the parapet
         float topFloor = 0.0f;
         glm::vec3 door{0.0f};       ///< outside the door, on the step
