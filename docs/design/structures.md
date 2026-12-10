@@ -54,9 +54,8 @@ their tallies, the Unmaking's ruins).
   keeps the setting's rule: no real sacred forms (setting.md 4.2).
 - **Doors.** A shrine's front doorway is open (no door: the puzzle must be seen from outside). A mine's entrance gets a
   building door (`sim::PlanBuildingDoors`).
-- **Light.** Each type adds lanterns to `FortPlan::lights` (offline today; a session client makes none for any
-  structure, a known gap: ROADMAP "Next", "Open and partly built"). Puzzle sites need their light online too: `[site-1]`
-  makes `BuildSettlementLights` run in the session client for land structures (client presentation, no wire).
+- **Light.** Each type adds lanterns to `FortPlan::lights`. Since `[site-1]` the session client makes them too (the game's
+  `BuildStructureLights`, client presentation, no wire; "Lights online" below).
 
 ## The tally shrine (`[site-1]`, as built)
 
