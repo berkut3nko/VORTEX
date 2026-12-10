@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | `[tower-1]` and `[tower-2]` built (2026-12-09, headless only; the owner's windowed check 63 not run yet). `[tower-3]` (the dragon in the sky) and `[tower-4]` (the dragon fight on the top) are planned. |
+| Status | `[tower-1]` and `[tower-2]` built (2026-12-09, headless only; the owner's windowed check 64 not run yet). `[tower-3]` (the dragon in the sky) and `[tower-4]` (the dragon fight on the top) are planned. |
 | Decided | The owner, 2026-12-09: "Plan in summit make big tower with parkur platform inside, it will be as part of starter guide to study how use magic for moving around, later to finish demo we implement dragon fight on top of tower, dragon will as part of embient which flight around hollow keep in sky". Our answers to the open questions (below) were taken with the stage. |
-| Next | `[tower-3]` after the demo's open work in ROADMAP "Next"; the owner's check 63. |
+| Next | `[tower-3]` after the demo's open work in ROADMAP "Next"; the owner's check 64. |
 | Open | "Open questions" 1-6, each with the answer we took. |
 | Marks | (e) is an estimate; (m) is measured. 1 voxel = 0.125 m. "Up" heights are metres over the tower's ground floor. Code read at engine `9932eeb` (protocol 30, `sim::kPlayerRuleRevision` 9). |
 
@@ -152,7 +152,7 @@ conjured steps, ledges and bridges expire on their own.
 | ID | Stage | Acceptance |
 |---|---|---|
 | `[tower-1]` | The tower on the summit: the plan, the stamp, the keep-out, the height range of `world.session`, the map label. | Golden hash on two bakes; G26 and G27 pass; the screenshots; the chunk count and the frame time at the tower (m). |
-| `[tower-2]` | The course and the guide: the 8 stages, the HUD hints, the log lines, the tests. | Every stage passed with its spell and none without (`SummitTower.*`); the owner climbs it in a window (check 63). |
+| `[tower-2]` | The course and the guide: the 8 stages, the HUD hints, the log lines, the tests. | Every stage passed with its spell and none without (`SummitTower.*`); the owner climbs it in a window (check 64). |
 | `[tower-3]` | Planned. The dragon in the sky: an ambient flyer (presentation, no collider) that circles over Hollowkeep and the summit on a fixed path from the server's tick, so every client sees it in the same place. | Every client draws it at the same place (from the tick only); its cost under 0.1 ms on the UHD 620; the owner's check. |
 | `[tower-4]` | Planned. The dragon fight on the top: the server's boss (health, attacks, phases) that lands on the top platform; the tower's top as an event area (event-areas.md) with its own rules and a reset. | A bot party of 4 kills it in a scripted run with hashes equal; it never leaves the top's air box; the owner's check. |
 

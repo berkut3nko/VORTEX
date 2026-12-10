@@ -21,7 +21,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
 - **[tower-1] / [tower-2] the summit tower and its course (2026-12-09, branch `feature/summit-tower`):** built,
-  reviewed by an assistant, not by the owner; owner check 63. A granite keep of 24 x 24 m on the summit's landmark
+  reviewed by an assistant, not by the owner; owner check 64. A granite keep of 24 x 24 m on the summit's landmark
   (bedrock cores: no shortcut through a wall or a deck), its top platform 28.25 m over the ground floor (22.5 x 22.5 m
   inside the parapet, for `[tower-4]`'s fight), and inside a course of 8 stages, one movement spell each: Updraft,
   Dash, Permafrost Climb, Rising Spire stairs, Meteor Leap, a drawn Rising Spire bridge, Updraft, Permafrost Climb.
