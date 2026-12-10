@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | `[tower-1]` and `[tower-2]` built (2026-12-09, headless only; the owner's windowed check 64 not run yet). `[tower-3]` (the dragon in the sky) and `[tower-4]` (the dragon fight on the top) are planned. |
+| Status | `[tower-1]` and `[tower-2]` built (2026-12-09, headless only; the owner's windowed check 66 not run yet). `[tower-3]` (the dragon in the sky) and `[tower-4]` (the dragon fight on the top) are planned. |
 | Decided | The owner, 2026-12-09: "Plan in summit make big tower with parkur platform inside, it will be as part of starter guide to study how use magic for moving around, later to finish demo we implement dragon fight on top of tower, dragon will as part of embient which flight around hollow keep in sky". Our answers to the open questions (below) were taken with the stage. |
-| Next | `[tower-3]` after the demo's open work in ROADMAP "Next"; the owner's check 64. |
+| Next | `[tower-3]` after the demo's open work in ROADMAP "Next"; the owner's check 66. |
 | Open | "Open questions" 1-6, each with the answer we took. |
 | Marks | (e) is an estimate; (m) is measured. 1 voxel = 0.125 m. "Up" heights are metres over the tower's ground floor. Code read at engine `9932eeb` (protocol 30, `sim::kPlayerRuleRevision` 9). |
 
@@ -121,6 +121,43 @@ passed).
 - **The log:** the game logs `Tower: stage N (SPELL)` when the feet enter a stage's zone, and `Tower: stage N passed`
   when they reach its goal; `Tower: top reached` on the platform.
 
+## The harder course (`[tower-2b]`, planned 2026-12-10)
+
+The owner, 2026-12-10: the summit parkour must be harder. `[tower-2b]` keeps the 5 decks and their heights (so every
+fall stays under 8 m, as above) and makes the stages harder with what the movement rule has now: wider gaps near a
+spell's reach, narrow and slick landings, two moves in one stage, and Updraft as the wind that carries the player to a
+place a Dash must finish. Moving and crumbling platforms do not exist yet (no mechanism moves a floor on its own, and
+nothing breaks a deck under a player): they are the planned `[tower-2c]`.
+
+The reach that sets each margin (the table in "The course"; mana: a pool of 100, 15 a second back, Dash and Updraft
+20, Meteor Leap 45; a charge changes neither Dash nor Meteor Leap):
+
+- Dash works in the air: from the Updraft's hover (0.5 m over the column's top) it carries 8 m and drops 0.44 m.
+- Ice is slick: a Dash's 4 m/s of carry decays 6 cm/s a tick there, about 2.2 m of slide (e). A landing of ice shorter
+  than that is a timing test: the next Dash must start at once (the spell gap is 12 ticks).
+- Two Meteor Leaps in a row cost 90 mana: a full pool. Each stage starts on a floor where the pool refills.
+
+| Stage | Moves | The obstacle (harder) | The margin |
+|---|---|---|---|
+| 1 | Updraft, then Dash | the gold pad stands in a shaft 3 x 3 m; deck 1 has a ring of air round the hole, so its nearest floor is 5 m from the column | Dash 8 m against 5 m; a miss falls 7.4 m as `Lifted` |
+| 2 | Dash, Dash | under the low ceiling: a pit of 7 m, an island of ice 2.5 m long, a pit of 6 m | 8 m against 7 m; the island slides off in about 0.6 s, the spell gap is 0.2 s |
+| 3 | Permafrost Climb x2 | as now, but the shelf stands across a gap of 1.5 m from the landing, on a strip 1.5 m wide | the gap is a running jump; the ledges are as now |
+| 4 | Rising Spire stairs | a sheer wall of 4.5 m (the stairs reach 6 m) from a ledge 2 m wide | 6 m against 4.5 m |
+| 5 | Meteor Leap, Meteor Leap | a pit of 13 m in deck 3 with a pillar of 2.5 x 2.5 m, 2 m up, in its middle; deck 4's landing 1.5 m over the pillar | each leap 6-7 m, half of the leap's reach |
+| 6 | Rising Spire bridge | a chasm of 14 m (the bridge reaches 16 m) | 16 m against 14 m |
+| 7 | Updraft, then Dash | as stage 1 under deck 5, mirrored | as stage 1 |
+| 8 | Permafrost Climb x2 | as stage 3, to the top | as stage 3 |
+
+How it is built so the play-design quest (one floor per movement spell) can extend it:
+
+- A stage becomes a list of steps (`voxel::TowerStep`: the move, the start, the aim, the exit), at most 4. The HUD
+  names the step's spell (`TOWER 2/8: DASH 2/2 [key]`); the log keeps `Tower: stage N passed`.
+- Each floor is one entry of a table in `LandStructuresTower.cpp` (its height over the ground floor, its obstacle's
+  boxes in the hall's frame, its stage's steps). A new floor is a new entry; the decks above move up by its height.
+- The test drives every step with the pilot of its move (`SummitTower.EveryStageIsPassedWithItsSpell`); a stage is
+  passed only when its steps run in order. `SummitTower.NoStageIsPassedWithoutItsSpell` and
+  `SummitTower.FallsLandInsideTheTower` stay.
+
 ## Sessions
 
 The tower is a land structure: the server and every client stamp it from their own bake (land.md "The map in a
@@ -152,8 +189,10 @@ conjured steps, ledges and bridges expire on their own.
 | ID | Stage | Acceptance |
 |---|---|---|
 | `[tower-1]` | The tower on the summit: the plan, the stamp, the keep-out, the height range of `world.session`, the map label. | Golden hash on two bakes; G26 and G27 pass; the screenshots; the chunk count and the frame time at the tower (m). |
-| `[tower-2]` | The course and the guide: the 8 stages, the HUD hints, the log lines, the tests. | Every stage passed with its spell and none without (`SummitTower.*`); the owner climbs it in a window (check 64). |
-| `[tower-3]` | Planned. The dragon in the sky: an ambient flyer (presentation, no collider) that circles over Hollowkeep and the summit on a fixed path from the server's tick, so every client sees it in the same place. | Every client draws it at the same place (from the tick only); its cost under 0.1 ms on the UHD 620; the owner's check. |
+| `[tower-2]` | The course and the guide: the 8 stages, the HUD hints, the log lines, the tests. | Every stage passed with its spell and none without (`SummitTower.*`); the owner climbs it in a window (check 66). |
+| `[tower-2b]` | Planned. The harder course ("The harder course"): steps per stage, the floor table, the 8 harder stages. | Every step passed with its move (`SummitTower.*`); falls under 8 m; the owner's check 66. |
+| `[tower-2c]` | Planned. Moving and crumbling platforms: a mechanism that carries a floor on a timetable from the tick (the server's state, as the doors), and a deck that breaks after a player stands on it. | Every client sees the same platform at the same tick; a bot passes on the timetable; hashes equal. |
+| `[tower-3]` | Planned. The dragon in the sky: an ambient flyer (presentation, no collider) that circles over Hollowkeep and the summit on a fixed path from the server's tick, so every client sees it in the same place. | Every client draws it at the same place (from the tick only); its cost under 0.1 ms on the UHD 620; the owner's check 67. |
 | `[tower-4]` | Planned. The dragon fight on the top: the server's boss (health, attacks, phases) that lands on the top platform; the tower's top as an event area (event-areas.md) with its own rules and a reset. | A bot party of 4 kills it in a scripted run with hashes equal; it never leaves the top's air box; the owner's check. |
 
 ## Open questions (with the answer we took)
