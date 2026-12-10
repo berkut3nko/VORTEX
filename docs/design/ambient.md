@@ -192,15 +192,37 @@ builds the route once from a `fx::DragonRouteDesc` and a ground query; `fx::Drag
   (`tan(bank) = v * turn rate / g`, at most 40 degrees), so it banks one way round the keep and the other way round the
   summit. The wings beat (1.4 s a beat) for 5 s of each 14 s and glide the rest; a climb of more than 1-2.5 m/s always
   beats. `DragonPose` holds the position, yaw, pitch, bank, the wing beat (-1..1), the glide (0..1) and the speed.
-- **The game** (`src/Dragon.*`): seven visual voxel objects at 0.25 m voxels, no body (`withBody = false`): the body
-  (3 x 2.5 x 7.5 m, back spines, the legs tucked), the neck and head (jaws, teeth, horns, glowing `lava` eyes), the
-  tail with a spade (9 m), and each wing as an inner half (the arm and the membrane, 6.5 x 5 m) and an outer half (the
-  hand with three fingers, 7 m): a span of about 30 m. Basalt scales, a warm ashlar belly, a crimson cloth membrane,
-  pale horns. The inner wing half turns by +-34 degrees about the body's forward axis with the beat, the outer half
-  by half that again; the neck and the tail sway slowly. It hides past 1500 m from the camera. Offline and in a session
-  it is on in a windowed run; headless only with `--camera dragon`.
-- **The seam for the fight** (`[tower-4]`, summit-tower.md): `Dragon::Show(engine, pose, dt)` draws any `DragonPose`;
-  `Dragon::Update` gives it the ambient route's. The boss stage makes the server own the dragon (health, attacks,
+- **The game** (`src/Dragon.*`): ten visual voxel objects, no body (`withBody = false`), 19 200 voxels in all
+  (2026-12-10, the owner: "why it so thin, and looks as flying lizard"; rebuilt with about three times the body's
+  mass):
+  - the body at 0.25 m voxels (6 x 6.5 x 11.5 m): a deep chest (4.5 m wide, 4.5 m deep), broad shoulders where the
+    wings root, a narrower waist and heavy haunches; four legs tucked in flight (the forelegs folded under the chest,
+    the hind legs trailing), each with pale claws; back spines, tallest over the shoulders and the hips;
+  - the neck (6 m, 2.5 m thick at the chest), rising in an S, with spines;
+  - the head and the lower jaw at 0.1875 m voxels (6.4 m from the snout to the back of the skull, 2.8 m wide, the
+    horns 1.7 m beyond): a long, strong snout,
+    brow ridges over glowing eyes, heavy cheeks, teeth, a nose horn, two pairs of horns swept back and a crest. The jaw
+    is its own part: it hangs a little open and opens wide once every 17 s of the session's time (2.4 s), with the head
+    lifting;
+  - the tail in two parts (5.5 m, and 9 m with a pale bone blade at its end: 14.5 m), with spines; the second part swings later and wider;
+  - each wing as an inner part (the upper arm and the forearm along the leading edge, the thumb's claw, the last finger
+    running back from the wrist, the membrane from them to the flank) and an outer part (the hand: three long fingers
+    with knuckles and pale tips past the membrane). The membrane sags in arcs between the bones, with a torn rim, dark
+    veins and a few holes: a span of about 31 m, as before; the body now carries about three times the old body's volume
+    (e: about 85 m^3 against 27 m^3), so it holds its own against the wings.
+
+  Colours (world materials): `charred_wood` on the back and the bones of the wings, a checker of `basalt` and
+  `bedrock` on the flanks, `ashlar_warm` belly plates with `tuff` seams, a `blood` membrane with a `scorched` rim and
+  veins, `bark_pale` horns, claws, teeth, spine tips and the tail blade, `lava` eyes and glowing seams down the throat
+  and the chest (the furnace in it), a `cloth_crimson` mouth. The inner wing part turns by +-34 degrees about the
+  body's forward axis with the beat, the outer part by half that again and sweeps back a little on the up stroke; the
+  neck and the tail sway slowly, the head keeps nearly level and looks about. It hides past 1500 m from the camera.
+  Offline and in a session it is on in a windowed run; headless only with `--camera dragon`, `dragon-side` or
+  `dragon-ground`.
+- **The seam for the fight** (`[tower-4]`, summit-tower.md): `Dragon::Show(engine, pose, dt)` draws any `DragonPose`
+  (it shows the parts, which are made hidden); `Dragon::Update` gives it the ambient route's. Under `Show` the sway and
+  the jaw run on the frame clock (`dt`), so two clients may show them at different moments; the boss stage gives `Show`
+  the session's time if they must agree. The boss stage makes the server own the dragon (health, attacks,
   phases, a landing on the tower's top) and replicates its pose; the client then calls `Show` with that pose instead
   of `Update`, and the route stays the ambient flight before and after the fight. Nothing of the fight exists yet.
 
@@ -210,7 +232,7 @@ builds the route once from a `fx::DragonRouteDesc` and a ground query; `fx::Drag
 |---|---|
 | `--time-of-day dawn\|noon\|dusk\|night\|H` | Fixes the clock at that time (H in hours, 0-24; dawn 04:30 and dusk 19:30 with the sun on the horizon, noon 12:00, night 00:30 with the moon 22 degrees up). `--night` is `--time-of-day night`. Offline and in a session client. |
 | `--weather clear\|cloudy\|rain\|fog\|snow` | Pins the weather (no schedule). Offline and in a session client. |
-| `--camera dragon` | [amb-6] Offline: the dragon on (headless it is off otherwise) and, headless, a camera that follows it (windowed it only starts there), 36 m behind, 10 m to its right and 20 m over it, looking down at it. Expects it in view on the last frame and at least 20 m over the voxels under it (a ray down twice a second). Gate G31. |
+| `--camera dragon` | [amb-6] Offline: the dragon on (headless it is off otherwise) and, headless, a camera that follows it (windowed it only starts there), 36 m behind and 22 m over it, up to 10 m out on the side of its lower wing in a turn (its back and the tops of both wings), looking down at it. Expects it in view on the last frame and at least 20 m over the voxels under it (a ray down twice a second). Gate G31. `--camera dragon-side`: the same, the camera 30 m to its right, 8 m ahead and 4 m under it (its profile). `--camera dragon-ground`: the same, the camera a player's eye on the land 60 m ahead of it and 40 m to its right, looking up (the common view, 100-150 m away). |
 | `--wildlife` | Offline script: spawns a deer and two rabbits 6-10 m before the camera on the ground and butterflies at the feet, flees them at frame 220 and blasts one rabbit at frame 300. Expects 1 kill and the flight. |
 
 Headless runs without `--weather` pin clear weather with no cloud layer, and without `--time-of-day` hold the clock
@@ -220,15 +242,15 @@ the clock and the weather wait, so its Environment panel owns the sun, sky and f
 stars S, clouds C, exposure xX`, `Weather: W[ (pinned)] (cover C, precipitation P[ as snow], fog xF), N drops made,
 pool peak P, spawn T ms per frame` and `Wildlife: N spawned (R rabbits, D deer alive), A alive at most, F fled, K
 killed by blasts, B kill puffs, M butterflies, update T ms per frame (max U)`; [amb-6] at the start `Dragon: route L m round
-Hollowkeep (X, Z) and the summit (X, Z), lap S s, height LO..HI m, C m over the land at least, built in T ms` and at the
-exit `Dragon: F frames drawn, V in view[ (in view on the last frame)], at (X, Y, Z) m, G m over the voxels under it at
-least (R rays), 7 parts, update T ms per frame (max U)`.
+Hollowkeep (X, Z) and the summit (X, Z), lap S s, height LO..HI m, C m over the land at least, built in T ms; P parts, N
+voxels, made in M ms` and at the exit `Dragon: F frames drawn, V in view[ (in view on the last frame)], at (X, Y, Z) m,
+G m over the voxels under it at least (R rays), P parts, update T ms per frame (max U)`.
 
 ## Cost
 
 Targets on the UHD 620 at 768x432: the sky additions at most 0.10 ms on a view with sky (composite pass), rain and snow
 at most 0.25 ms CPU a frame (spawn, simulate, sort), wildlife at most 0.15 ms CPU, [amb-6] the dragon at most 0.02 ms CPU
-and 0.1 ms GPU (seven instances; summit-tower.md `[tower-3]`). Measured values: "Measured".
+and 0.1 ms GPU from the ground (ten instances; summit-tower.md `[tower-3]`). Measured values: "Measured".
 
 ## Stages
 
@@ -244,8 +266,9 @@ and 0.1 ms GPU (seven instances; summit-tower.md `[tower-3]`). Measured values: 
    cells (`fx::ButterfliesOfCell`). No wire change. Tests:
    `Wildlife.TwoClientsShowTheSameAnimalsWhereverTheyStandAndWheneverTheyJoined` and the herd tests.
 6. **[amb-6] The dragon round Hollowkeep** (2026-12-10; summit-tower.md's `[tower-3]`). `fx::DragonRoute` (the figure
-   eight round the keep and the summit, its height over the land), `fx::DragonPose`, the game's `Dragon` (seven voxel
-   parts, no body), `--camera dragon`, gate G31, owner check 67. No wire change. Tests: `Dragon.*` (the same pose on
+   eight round the keep and the summit, its height over the land), `fx::DragonPose`, the game's `Dragon` (ten voxel
+   parts since the rebuilt model of 2026-12-10, no body), `--camera dragon`, `dragon-side`, `dragon-ground`, gate G31,
+   owner check 67. No wire change. Tests: `Dragon.*` (the same pose on
    every client and each lap, the loops inside their bounds and round both points, the height over the ground and its
    climb, the bank and the wing beat). The fight on the tower (`[tower-4]`) is not built.
 
@@ -283,6 +306,25 @@ UHD 620 (e: its passes run about 5x slower than this PC's, ROADMAP "Performance"
 a clear day, about 0.10 ms in rain and 0.15 ms on a cloudy night on this sky-filled view, less with less sky in view;
 the detailed sky 0.15-0.20 ms. Owner check 56 measures both there. The dragon: 0.3-0.5 ms in the chase view (far above
 the 0.1 ms target, but no player sees it so close), about 0.03-0.05 ms from the ground; owner check 67 measures it.
+
+The rebuilt dragon (ten parts, 19 200 voxels; 2026-12-10, the same PC, dev build without `--validation`, 600 frames,
+the last 120 frames' medians, `--dragon-unseen` as B). Five other build slots loaded the machine, so every pass ran
+2-3x slower than above and the GPU's clock changed between runs: only pairs with equal composite and taa times are
+compared (m). The old model at its old chase camera, in the same session, for scale:
+
+| View | Model | Lighting, drawn / hidden | Gbuffer, drawn / hidden | Difference |
+|---|---|---|---|---|
+| chase (`--camera dragon`) | old, 7 parts | 0.55 / 0.42 ms | 1.33 / 1.32 ms | lighting +0.13 ms |
+| chase (`--camera dragon`) | new, 10 parts | 0.78-0.81 / 0.48-0.49 ms (3 runs) | 1.47-1.51 / 1.42 ms | lighting +0.30-0.32 ms, gbuffer +0.05-0.09 ms |
+| ground (`--camera dragon-ground`, 100-150 m away) | new | 0.67-0.68 / 0.67-0.69 ms (2 runs) | 2.24-2.26 / 2.23-2.26 ms | none to see (within +-0.02 ms) |
+
+The chase cost is about 2.4 times the old model's: the body has three times the volume and the new chase camera sees
+its back and both wings from above (more of the picture). The lighting pass pays for the moving pixels (no history
+there). From the ground, the common view, it stays under the noise. CPU: the update 0.003-0.005 ms a frame (the ten
+parts' transforms; max 0.1-0.9 ms on a few frames, the machine's load), the parts made once in 1.6-3.6 ms at the
+start. UHD 620 (e, 5x): about 1.5 ms in the chase view, which no player sees, and under 0.1 ms from the ground;
+owner check 67 measures it there. The finer head voxels (0.1875 m) cost nothing measurable on their own: the head
+and the jaw take 3 of the at most 19 chunk slots of the ten parts (the old model 9).
 
 ## Open questions (each with the recommended answer)
 
