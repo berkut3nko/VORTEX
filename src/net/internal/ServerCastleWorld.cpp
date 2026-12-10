@@ -246,9 +246,8 @@ namespace vortex::net {
             Audience all;
             RelightLights(sim, &all);
         }
-        // The castle stands open: G2's portcullises up (the claim drops them).
-        CastleLever(1);
-        CastleLever(3);
+        // The castle stands open: every portcullis up (the claim drops G2's).
+        CastleGatesUp();
         const double ms = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() * 1000.0;
         if (cw.built) {   // the reset made them again
             Log::Info("Castle: the event zone {} bodies made again at tick {}: {} mechanisms, {} props ({:.1f} ms)", cw.zoneId, Tick(), zone->mechanisms.size(), props, ms);

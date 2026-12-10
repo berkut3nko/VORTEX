@@ -74,14 +74,14 @@ export namespace vortex::net {
         std::string StepName() const;
 
     private:
-        sim::PlayerInput Follow(Client& client, sim::Simulation& simulation, const glm::vec3& goal, float reach, bool& arrived);
+        sim::PlayerInput Follow(Client& client, sim::Simulation& simulation, const glm::vec3& goal, float reach, bool& arrived, bool toNearest = false);
         sim::PlayerInput Breach(Client& client, sim::Simulation& simulation, const SiegeStep& step, std::optional<sim::SpellGesture>& gesture,
                                 bool& done);
         sim::PlayerInput Stairs(Client& client, sim::Simulation& simulation, const SiegeStep& step, std::optional<sim::SpellGesture>& gesture,
                                 bool& done);
         sim::PlayerInput Defend(Client& client, sim::Simulation& simulation);
         void Checkpoint(const Client& client, const std::string& what);
-        std::vector<sim::WalkBlock> Blocks(sim::Simulation& simulation) const;
+        std::vector<sim::WalkBlock> Blocks(sim::Simulation& simulation, bool props = true) const;
 
         uint32_t m_Id = 0;
         SiegeRoute m_Route;
@@ -102,8 +102,14 @@ export namespace vortex::net {
         uint8_t m_LastButtons = 0;
         // A breach or a stair cast in flight.
         uint32_t m_CastTick = 0, m_CheckTick = 0, m_Casts = 0;
+        std::optional<glm::vec3> m_StairsEnd;   ///< the top of the last stairs cast: climbed before the next cast
+        std::optional<std::pair<glm::vec3, glm::vec2>> m_StairsFoot;   ///< a single flight's foot and heading, found round the top
         glm::vec3 m_BreachFrom{0.0f};
         uint32_t m_BreachStart = 0;
+        bool m_Rework = false;                  ///< back at a breach the body did not pass: open at half of what is left
+        std::vector<uint8_t> m_Reworks;         ///< per step: the times the bot came back to it
+        uint32_t m_AdvanceTick = 0;             ///< a walk step: when it last came 0.5 m closer to its point
+        float m_AdvanceBest = 1.0e9f;
         bool m_Dead = false;
     };
 }
