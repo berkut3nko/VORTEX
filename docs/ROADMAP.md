@@ -20,6 +20,18 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[tower-1] / [tower-2] the summit tower and its course (2026-12-09, branch `feature/summit-tower`):** built,
+  reviewed by an assistant, not by the owner; owner check 66. A granite keep of 24 x 24 m on the summit's landmark
+  (bedrock cores: no shortcut through a wall or a deck), its top platform 28.25 m over the ground floor (22.5 x 22.5 m
+  inside the parapet, for `[tower-4]`'s fight), and inside a course of 8 stages, one movement spell each: Updraft,
+  Dash, Permafrost Climb, Rising Spire stairs, Meteor Leap, a drawn Rising Spire bridge, Updraft, Permafrost Climb.
+  Every opening lies over a deck at most 6.875 m down (a jump in stays under 8 m). The HUD names the stage's spell and
+  key at the top centre (`TOWER N/8: SPELL [key]`) and logs `Tower: stage N passed`; the map's label reads `SUMMIT
+  TOWER`. `world.session` reaches 192 m. `SummitTower.*` passes every stage with its spell and none without;
+  `LandStructures.SummitTowerIsTheSameOnTwoBakes`. No wire, protocol or player rule change; the land golden hash moves
+  (buildHash). Found: a tap of Permafrost Climb on a wall over 2.25 m lays ledges no player can stand on (the ledge
+  two steps up is 1.25 m over it); the tower uses walls of 2 m (summit-tower.md "The course"). Planned: the dragon
+  (`[tower-3]`, `[tower-4]`).
 - **[land-8] foundations (2026-12-09):** built, reviewed by an assistant, not by the owner; owner check 64. The
   owner: "make general rule structures follows terrain, or build realistic support platform". Every land structure
   with a floor (11 kinds) takes its floor from `landbuild::Builder::Foundation`: the middle of its footprint's ground,
@@ -360,7 +372,7 @@ never been measured.
 
 ## State
 
-Tests: **1619** in ctest: 1611 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1621** in ctest: 1613 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

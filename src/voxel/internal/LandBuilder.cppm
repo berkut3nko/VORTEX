@@ -92,6 +92,7 @@ namespace vortex::voxel::landbuild {
         {4.5f, 7.0f, 3.0f, 6.0f, 0.0f, 1.2f, 0.0f, 1.0e9f, Facing::Road},       // Chapel (its tower at one front corner)
         {32.0f, 16.0f, 4.5f, 4.5f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // GoblinDungeon (planned in the cave only)
         {24.0f, 24.0f, 1.0f, 1.0f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // VillageWall (an arc of the ring, planned with the village)
+        {14.0f, 12.0f, 12.0f, 12.0f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // SummitTower (planned at the landmark only; its step out front)
     }};
 
     /// The village ring (settlements.md "The village ring"): a polygon of kRingChords chords on an ellipse round `centre`,
@@ -613,6 +614,7 @@ namespace vortex::voxel::landbuild {
         void Chapel();
         void GoblinDungeon();
         void VillageWall();
+        void SummitTower();
         /// A carved cell of the dungeon over [u0, u1] x [v0, v1]: a stone floor block to `floor` (1.5 m deep, or to 1.5 m
         /// under the lowest ground of its footprint where that lies lower) and air `height` over it.
         void Cell(float u0, float v0, float u1, float v1, float floor, float height) {

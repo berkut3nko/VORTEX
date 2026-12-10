@@ -48,14 +48,16 @@ export namespace vortex::voxel {
         Chapel = 21,      ///< the Ledgerwards' chapter house: a stone hall with a tally block and a chime tower at its corner
         GoblinDungeon = 22,   ///< the goblins' rooms in the starter cave (or dug under the ground off the map): 6 rooms and their tunnels
         VillageWall = 23, ///< an arc of the village ring: a dry-stone wall with gates, breaches and a shallow ditch outside
+        SummitTower = 24, ///< the summit's tower with the movement course inside (summit-tower.md), planned at the landmark only
     };
-    inline constexpr int kLandStructureKinds = 24;
+    inline constexpr int kLandStructureKinds = 25;
 
     /// @brief The name of a kind in logs ("farmstead", "burned row", ...).
     const char* LandStructureName(LandStructureKind kind);
 
-    /// @brief What a kind belongs to: the wayside fill of the starter region, the village, or the cave's dungeon.
-    enum class LandStructureGroup : uint8_t { Wayside = 0, Village = 1, Dungeon = 2 };
+    /// @brief What a kind belongs to: the wayside fill of the starter region, the village, the cave's dungeon, or a
+    /// landmark's own structure (the summit tower).
+    enum class LandStructureGroup : uint8_t { Wayside = 0, Village = 1, Dungeon = 2, Landmark = 3 };
     LandStructureGroup LandStructureGroupOf(LandStructureKind kind);
 
     /// @brief Why a site stands where it stands (engine/docs/design/settlements.md "Roles"). Logs and tests only.
@@ -71,8 +73,9 @@ export namespace vortex::voxel {
         Border = 8,       ///< a ridge far from roads
         Village = 9,      ///< the town round the village point
         Dungeon = 10,     ///< the goblins in the starter cave
+        Summit = 11,      ///< the summit's tower at the landmark
     };
-    inline constexpr int kLandRoles = 11;
+    inline constexpr int kLandRoles = 12;
     const char* LandRoleName(LandRole role);
 
     /// @brief One placed structure: what it is, where, and its records (Box, Beam and Roof only).
@@ -145,4 +148,71 @@ export namespace vortex::voxel {
     /// @brief Writes the structures' voxels into one chunk (after the ground and the plants: they replace them).
     void StampLandStructures(const LandStructures& structures, const WorldMaterials& materials, float voxelSize, const glm::ivec3& coord,
                              const float* ground, Chunk& chunk);
+
+    /// @brief Builds the spatial index of `structures.sites` (PlanLandStructures does it; a test that makes its own sites
+    /// calls it before LandStructuresIn or StampLandStructures).
+    void IndexLandStructures(LandStructures& structures, float voxelSize);
+
+    /// @brief The first site of `kind`, or null.
+    const LandStructureSite* FindLandStructure(const LandStructures& structures, LandStructureKind kind);
+
+    // --- The summit tower's course (engine/docs/design/summit-tower.md) -------------------------------------------
+
+    /// @brief The movement spell a stage of the course teaches. The values name them in logs and the HUD only.
+    enum class TowerMove : uint8_t {
+        Updraft = 0,          ///< a tap on the floor under the feet: the Lift carries the caster up through a hole
+        Dash = 1,             ///< a tap along the aim: 8 m across a pit under a low ceiling
+        PermafrostClimb = 2,  ///< a tap on a wall: ice ledges up its face, then jumps from ledge to ledge
+        SpireStairs = 3,      ///< Rising Spire, a tap on a wall: knit stairs from the floor up to its top
+        MeteorLeap = 4,       ///< a tap at the landing: the caster's own arc over a pit to a higher deck
+        SpireBridge = 5,      ///< Rising Spire drawn across a chasm (a Rise from `from` to `aim`): a knit deck
+    };
+    inline constexpr int kTowerMoves = 6;
+    /// @brief The spell's name on the HUD ("Updraft", "Dash", "Permafrost Climb", "Rising Spire", "Meteor Leap", ...).
+    const char* TowerMoveSpell(TowerMove move);
+
+    /// @brief An axis-aligned box in world metres; `Contains` tests feet.
+    struct TowerBox {
+        glm::vec3 min{0.0f}, max{0.0f};
+        bool Contains(const glm::vec3& p) const {
+            return p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y && p.z >= min.z && p.z <= max.z;
+        }
+    };
+
+    /// @brief One stage of the course (world metres). Its goal is the next stage's zone (the top's for the last).
+    struct SummitTowerStage {
+        TowerMove move = TowerMove::Updraft;
+        TowerBox zone;          ///< the feet in it: the stage's hint shows
+        glm::vec3 start{0.0f};  ///< the feet where the guide's cast starts
+        glm::vec3 aim{0.0f};    ///< the point to cast at: the pad, along the dash, the wall, the landing, the bridge's far end
+        glm::vec3 from{0.0f};   ///< SpireBridge: the stroke's start S on the near deck's edge (else the same as `aim`)
+        glm::vec3 exit{0.0f};   ///< where to walk once the move is done: on the goal's floor
+        /// PermafrostClimb: the climb is two walls of 2 m (a tap's ledges stand 1.5 m over each other on one side; a
+        /// wall of 2 m has 2 ledges and no third over the head): the feet on the shelf between them, and the second
+        /// wall's aim. Else both equal `exit`.
+        glm::vec3 shelf{0.0f};
+        glm::vec3 aim2{0.0f};
+        float floor = 0.0f;     ///< the floor the stage starts on
+        float goalFloor = 0.0f; ///< the floor of its goal
+    };
+
+    /// @brief The course of a summit tower site (SummitTowerCourseOf).
+    struct SummitTowerCourse {
+        bool placed = false;
+        std::vector<SummitTowerStage> stages;
+        TowerBox top;               ///< the air over the top platform, inside the parapet
+        float topFloor = 0.0f;
+        glm::vec3 door{0.0f};       ///< outside the door, on the step
+        glm::vec3 centre{0.0f};     ///< the tower's middle on its ground floor
+        /// @brief The stage whose zone holds `feet` (the later stage where two meet), kTop on the top, -1 outside.
+        int StageAt(const glm::vec3& feet) const;
+        static constexpr int kTop = 1000;
+    };
+
+    /// @brief The course of `site` (a SummitTower; not placed for any other kind), from its place, turn and floor.
+    SummitTowerCourse SummitTowerCourseOf(const LandStructureSite& site);
+
+    /// @brief The summit tower on any ground: `floor` is its ground floor's level and `footing` the bottom of its
+    /// foundation (metres). PlanLandStructures takes both from the map's ground; tests build one on flat ground.
+    LandStructureSite PlanSummitTower(const WorldMaterials& materials, float voxelSize, glm::vec2 at, int turn, float floor, float footing);
 }
