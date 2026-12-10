@@ -159,7 +159,7 @@ namespace vortex::sim {
             }
         };
 
-        /// rune-pair (puzzles.md "Templates of the first set"): two runes of two elements open a seal.
+        /// rune-pair (puzzles.md "[pz-1] as built"): two runes of two elements open a seal.
         void RunePair(Builder& b) {
             PuzzleTemplate& t = b.t;
             const voxel::WorldMaterials& m = b.m;
@@ -167,7 +167,7 @@ namespace vortex::sim {
             b.Box(-7.0, -4.0, -9.0, 7.0, 0.0, 7.0, m.stone);
             b.Box(-7.0, 0.0, -9.0, 7.0, 7.0, 7.0, 0);
             b.Box(-7.0, -0.25, -9.0, 7.0, 0.0, 7.0, m.ashlar);
-            // The north wall (granite over a bedrock core: puzzles.md "Puzzles cannot be blasted open") and its doorway.
+            // The north wall (granite over a bedrock core: puzzles.md "Rules every puzzle keeps") and its doorway.
             b.Box(-6.0, 0.0, -5.5, 6.0, 4.0, -4.75, m.granite);
             b.Box(-5.5, 0.0, -5.375, 5.5, 3.75, -4.875, m.bedrock);
             b.Box(-1.0, 0.0, -5.5, 1.0, 2.5, -4.75, 0);

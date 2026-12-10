@@ -154,6 +154,11 @@ namespace vortex::sim {
             for (int i = 0; i < run.count; ++i) c[static_cast<uint8_t>(run.first + i)] = run.cost;
         c[m.charredWood] = 10;
         c[m.scorched] = 13;
+        // [pz-1] Puzzle glyphs are as hard as granite, dark and lit.
+        for (int e = 0; e < 4; ++e) {
+            c[m.glyphDark[static_cast<size_t>(e)]] = 120;
+            c[m.glyphLit[static_cast<size_t>(e)]] = 120;
+        }
         return c;
     }
 

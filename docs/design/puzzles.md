@@ -250,8 +250,8 @@ The device core, offline only (`vortex.sim:puzzle`, `src/sim/Puzzle.cppm`; the g
   shows the lit one at `kRuneLit` (pulsing in the last 3 s of the hold), the dark one otherwise.
 - **The hint.** `sim::PuzzleHintLine`: within 4 m of an unsolved device the HUD's top centre names it (`THERMAL BASIN`,
   `FROST FACE`, `SEAL: 1 OF 2 RUNES LIT`).
-- **`rune-pair`** (`sim::BuildPuzzleTemplate`): a level pad 14 x 16 m founded 4 m deep; a Thermal basin (Flow) and its
-  rune in the west, a Frost face (Burst: a dais that rime and ice take) and its rune in the east, a seal in a granite
+- **`rune-pair`** (`sim::BuildPuzzleTemplate`): a level pad 14 x 16 m founded 4 m deep; a Thermal basin (Flow: a pit 1 m
+  square and 0.5 m deep, flush with the floor) and its rune in the west, a Frost face (Burst: a dais that rime and ice take) and its rune in the east, a seal in a granite
   wall over a bedrock core, a vault with a gold block behind it. Solution: Pitchfall into the basin, Flash Freeze on
   the face (Molten Pour is an allowed alternate: slag is hot).
 - **Game.** `--puzzle NAME` stamps a shrine 32 m south of the plaza; `--puzzle-run NAME|all` also solves it with a pilot
