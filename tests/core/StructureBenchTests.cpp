@@ -258,6 +258,41 @@ TEST(Bench, BuriedFiresOnAFloorUnderTheGroundAndABlockedDoor) {
     EXPECT_EQ(Count(cut, BenchCheck::Buried), 0u) << Lines(cut);
 }
 
+TEST(Bench, BuriedFiresOnACurtainBankedByTheLand) {
+    // A curtain run along x with its outer side to -z, and a rock crag 1.25 m out of its face: 4 m over the wall's foot
+    // it banks the face (the owner's report of 2026-12-09: the hill ran onto Hollowkeep's wall); level with it, it does not.
+    const uint8_t stone = Ids().stone;
+    const auto run = [&](float rise) {
+        FortRecord crag;
+        crag.shape = FortShape::Crag;
+        crag.part = FortPart::Site;
+        crag.id = stone;
+        crag.fill = stone;
+        crag.hi = G + rise;
+        for (const glm::vec2 c : {glm::vec2(M - 7, M - 9), glm::vec2(M + 7, M - 9), glm::vec2(M + 7, M - 2.5f), glm::vec2(M - 7, M - 2.5f)})
+            crag.points.push_back(glm::vec3(c.x, c.y, 0.0f));
+        crag.corners = 4;
+        crag.min = glm::ivec3(V(M - 8), V(G - 2), V(M - 10));
+        crag.max = glm::ivec3(V(M + 8), V(G + 6), V(M - 1));
+        FortRecord wall;
+        wall.shape = FortShape::Wall;
+        wall.part = FortPart::Curtain;
+        wall.a = {M - 6, M};
+        wall.b = {M + 6, M};
+        wall.half = 1.25f;
+        wall.lo = wall.hi = G + 8.8f;
+        wall.out = {0.0f, -1.0f};
+        wall.flatA = wall.flatB = 1.5f;
+        wall.min = glm::ivec3(V(M - 9), V(G - 3), V(M - 5));
+        wall.max = glm::ivec3(V(M + 9), V(G + 12), V(M + 5));
+        return RunBench({crag, wall});
+    };
+    const BenchResult banked = run(4.0f);
+    EXPECT_TRUE(Has(banked, BenchCheck::Buried, "face banked")) << Lines(banked);
+    const BenchResult level = run(0.0f);
+    EXPECT_FALSE(Has(level, BenchCheck::Buried, "face banked")) << Lines(level);
+}
+
 TEST(Bench, UnsupportedFiresOnABeamEndInTheAir) {
     const uint8_t stone = Ids().stone, planks = Ids().planks;
     const FortRecord post = Box({M - 1, G - 0.5f, M - 0.25f}, {M - 0.5f, G + 2, M + 0.25f}, stone);

@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | Designed 2026-12-10. `[foe-1]` built 2026-12-10 (branch `feature/foe-balance`), reviewed by an assistant, not by the owner (owner check 68). `[foe-2]` and later: designed, not built. |
+| Status | Designed 2026-12-10. `[foe-1]` built 2026-12-10 (branch `feature/foe-balance`), reviewed by an assistant, not by the owner (owner check 71). `[foe-2]` and later: designed, not built. |
 | Decided | - The owner, 2026-12-10, verbatim: "plan increase size of goblin chief and x3 healts amout, and add new kind of enemies is routing gang of thieves/smugglers, with different attack set and most of them is AOE like at goblin chief. BTW now 0.5 sec to kill chief, just spam fireballs, they too cheap and we need mana regen delay after use".<br>- Us (this design): the first stage is a balance fix of one slot (`[foe-1]`): the chief 1.5x larger with 3x health, goblins take each spell's own damage, a mana regeneration delay with a ramp, the Fireball at 10 mana. The gang reuses the goblins' brain, budgets and wire, and hurts only through `DealDamage`. |
-| Next | The owner's check 68 of `[foe-1]`; then `[foe-2]` inside the play design's order. |
+| Next | The owner's check 71 of `[foe-1]`; then `[foe-2]` inside the play design's order. |
 | Open | "Open questions" 1-11, each with the recommended answer. |
 | History | - |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate. Code read at engine `81b2fb1` (`sim::GoblinRules`, `sim::SpellTable`, `Server::Impl::GoblinSpell`); the overcharge from `feature/overcharge` (slot3, magic.md "The overcharge (decided 2026-12-09)"). |
@@ -223,7 +223,7 @@ names are the owner's to change). A gang is 4-6 members of these roles:
 
 | ID | Stage | State | Commits (engine / game) | History |
 |---|---|---|---|---|
-| `[foe-1]` | **Balance fix (one slot).** The chief's size (`chiefHeight`, `chiefRadius`, `chiefScale`, `sim::GoblinSize`) and 360 health, the larger slam; goblins take each spell's own damage (splash, zone, scorch, direct, charge, Burning) through `SpellDamage`; the mana delay and ramp in `sim::ManaAt`; the Fireball at 10; the HUD's dimmed refill; `--chief-ttk` (gate G32). No wire, no protocol, no player rule change; `SpellTableHash` changes. Est. 2-3 d | Built 2026-12-10, not reviewed by the owner (owner check 68) | branch `feature/foe-balance` | - |
+| `[foe-1]` | **Balance fix (one slot).** The chief's size (`chiefHeight`, `chiefRadius`, `chiefScale`, `sim::GoblinSize`) and 360 health, the larger slam; goblins take each spell's own damage (splash, zone, scorch, direct, charge, Burning) through `SpellDamage`; the mana delay and ramp in `sim::ManaAt`; the Fireball at 10; the HUD's dimmed refill; `--chief-ttk` (gate G32). No wire, no protocol, no player rule change; `SpellTableHash` changes. Est. 2-3 d | Built 2026-12-10, not reviewed by the owner (owner check 71) | branch `feature/foe-balance` | - |
 | `[foe-2]` | **The foe framework.** `sim::FoeSet`, `FoeKind`, `FoeDef`, attacks as data (the chief's two rows), `FoeThrow`, the record's kind byte, `DamageCause::Gang`, party scaling; protocol bump. Est. 3-4 d | Designed | - | - |
 | `[foe-3]` | **The gang, offline and in a session at a fixed place.** The 5 roles, their attacks, telegraphs and counters, the gang caps, fleeing, the camp; `--gang`; `--bot-gang`. Est. 4-5 d | Designed | - | - |
 | `[foe-4]` | **Roving in the eastern forest.** The band, the camps and lookouts, the route set of forest trails, the route clock, materialise and park by zone, re-forming, the `gangs` key; G26 / G27 with a gang. Est. 4-5 d | Designed | - | - |

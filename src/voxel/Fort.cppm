@@ -84,6 +84,7 @@ export namespace vortex::voxel {
         FortTrim_NoBackDoor = 8,       ///< Block (a tower): no door at its back (the keep or the inner wall stands behind it)
         FortTrim_Free = 16,            ///< Beam: meant to hang free of what lies under its ends (a collapse set piece)
         FortTrim_Ivy = 32,             ///< Wall: ivy in strands on its outer face (an old face)
+        FortTrim_Ward = 64,            ///< Crag: a ward's terrace (castle-siege.md "The castle on its hill"; no hill to bank a wall)
     };
 
     /// @brief The kinds of Block records.
@@ -253,6 +254,15 @@ export namespace vortex::voxel {
         glm::vec3 at{0.0f};          ///< world metres
     };
 
+    /// @brief A ward's terrace as a pad (castle-siege.md "The castle on its hill"): the plan rectangle [lo, hi] (plan
+    /// metres) of the ward whose design level is `design`; its parts stand `lift` metres over their design heights (the
+    /// terrace's level is base + design + lift).
+    struct FortPad {
+        glm::vec2 lo{0.0f}, hi{0.0f};
+        float design = 0.0f;
+        float lift = 0.0f;
+    };
+
     /// @brief The castle's plan: its records in stamp order and what the template needs (the gate, the keep).
     struct FortPlan {
         bool placed = false;
@@ -280,6 +290,12 @@ export namespace vortex::voxel {
         glm::vec2 frameOrigin{0.0f};         ///< world metres of the frame's (0, 0)
         float base = 0.0f;                   ///< world height of the frame's 0 (the outer ward's floor)
         int turn = 0;                        ///< quarter turns from the gate axis to `east`
+        /// Each ward's terrace over `base` (the barbican, the outer ward (0), the core, the Horn, the keep's rock): the
+        /// design's levels -1, 0, 4, 10, 12 on a flat site.
+        std::array<float, 5> terraces{};
+        /// The wards' terraces as pads (FortLift; the last that holds a point wins). Outside them the lift is 0: a height
+        /// there is over the outer ward's terrace.
+        std::vector<FortPad> pads;
         glm::vec3 defenderSpawn{0.0f};       ///< D1, the hall's floor (world metres)
         glm::vec3 fallbackSpawn{0.0f};       ///< D2, the keep's upper hall
         glm::vec3 camp{0.0f};                ///< the attackers' camp at the road's foot
@@ -340,7 +356,12 @@ export namespace vortex::voxel {
     /// @brief The stair of a Spiral record or a Block's shaft; radius 0 for any other record.
     FortStair FortStairOf(const FortRecord& record);
 
-    /// @brief World metres of a point of the plan's frame (x east, height, z south).
+    /// @brief How far a point of the plan (x east, z south, plan metres) stands over its design height: the lift of the last
+    /// pad that holds it, else 0 (castle-siege.md "The castle on its hill" 3).
+    float FortLift(const FortPlan& plan, float x, float z);
+
+    /// @brief World metres of a point of the plan's frame (x east, a design height, z south), lifted onto the hill
+    /// (FortLift).
     glm::vec3 FortFramePoint(const FortPlan& plan, glm::vec3 frame);
 
     /// @brief The ground after the plan's terrain records (Crag, Road) at world (x, z), over the land's `natural` ground there.
