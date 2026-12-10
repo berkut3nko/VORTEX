@@ -7,7 +7,7 @@
 | Status | Designed 2026-12-10. Nothing built. |
 | Decided | - The owner, 2026-12-10, verbatim: "plan increase size of goblin chief and x3 healts amout, and add new kind of enemies is routing gang of thieves/smugglers, with different attack set and most of them is AOE like at goblin chief. BTW now 0.5 sec to kill chief, just spam fireballs, they too cheap and we need mana regen delay after use".<br>- Us (this design): the first stage is a balance fix of one slot (`[foe-1]`): the chief 1.5x larger with 3x health, goblins take each spell's own damage, a mana regeneration delay with a ramp, the Fireball at 10 mana. The gang reuses the goblins' brain, budgets and wire, and hurts only through `DealDamage`. |
 | Next | `[foe-1]`, first in ROADMAP "Next" (a balance fix). |
-| Open | "Open questions" 1-10, each with the recommended answer. |
+| Open | "Open questions" 1-11, each with the recommended answer. |
 | History | - |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate. Code read at engine `81b2fb1` (`sim::GoblinRules`, `sim::SpellTable`, `Server::Impl::GoblinSpell`); the overcharge from `feature/overcharge` (slot3, magic.md "The overcharge (decided 2026-12-09)"). |
 
@@ -146,18 +146,35 @@ names are the owner's to change). A gang is 4-6 members of these roles:
   and nets pale blue, the keg's ring red with a ticking mark.
 
 **Roving on the land map (`[foe-4]`).**
-- **Routes.** At the land's bake the server and every client plan the same **route set** (pure function of the map,
-  like the structures): loops along roads between the village's outer edge (never inside the ring wall), crossroads,
-  ruins and the shore, 800-1600 m each, with 3-5 **stops** (a camp spot by a road, 30 m or more from any structure and
-  48 m from spawns).
+- **Where: the forest east of the village and the castle** (the owner, 2026-12-10: "routing gang will route on right
+  side from castle and village in forest"). We read "right side" as **east**, the right of the drawn map (north up),
+  which is also the right hand of a player on the castle road who looks north up the grassland. On the map
+  (`assets/world/world.json`, at the village origin: world = map metres - (2448, 680)): the village is at world (0, 0),
+  Hollowkeep's middle at (-145, -148) on the western ridge's spur, and the starter grassland (region 8) runs from x
+  -178 to +172. East of it lies **forest region 4** (centre (262, 32), x -283 to +617, z -510 to +595), with the small
+  mountain region 9 north of it (z -535 to -165). The gang's band is that forest between the castle's and the
+  village's latitudes: **x from +180 to +450, z from -160 to +120** (about 270 x 280 m), its west edge facing the
+  grassland between the two. Its nearest point is about 180 m from the village middle and 330 m from the castle's
+  middle: outside the village ring and the castle event zone (200 m).
+- **Camps.** The land planner places 3-5 **smugglers' camps** in the band (a land structure type, [structures.md](structures.md)
+  rules and the foundations rule): a clearing of 14-18 m in the trees (the plant layer leaves it empty, as roads do),
+  a lean-to, a fire ring, a cart track, crates. Rules: on ground with slope under 0.3, 60 m or more apart, 25 m or
+  more inside the forest's edge, 48 m from any spawn. Two **lookout points** at the forest edge look out over the
+  grassland: one toward the village road, one toward the castle road.
+- **Routes.** At the land's bake the server and every client plan the same **route set** (a pure function of the map,
+  like the structures): forest trails (the trail tool's A\* on the fine grid, with trees as cost and the band as the
+  bounds) that join the camps and the two lookouts in one loop of 600-1000 m. A route never leaves the band, never
+  comes within 20 m of a road's middle except to cross it, and never reaches the grassland more than 10 m past the
+  forest's edge (at the lookouts). The band lies partly outside the starter region's fine grid: its trails then run
+  on the coarse grid's 5 m cells, which is enough for a walking gang.
 - **A gang between zones.** While no sim zone holds it, a gang is not simulated: its place is a closed function of the
-  server tick along its route (walk 1.4 m/s with a cart, camp 180 s at each stop), so it costs nothing and comes back
+  server tick along its route (walk 1.4 m/s with a cart, camp 180 s at each camp, 60 s at each lookout), so it costs nothing and comes back
   where it should be. When a zone's window meets that place, the zone **materialises** the gang there (members around
   a cart, at their route positions) and steps it with the brain. When it leaves every zone window (or the zone ends),
   the gang goes back to its route clock where it is (the route's nearest point and the time offset are stored: 8 B).
 - **One gang in the world at first** (`gangs = 1` session key, `world.session`); a wiped gang re-forms after 600 s at
-  the stop of its route farthest from every player.
-- **Camps.** At a stop the gang sets a campfire (a `torch` light, presentation), a cart and 2-3 crates of goods (the
+  the camp of the band farthest from every player.
+- **At a camp** the gang sets a campfire (a `torch` light, presentation), a cart and 2-3 crates of goods (the
   loot). The members idle round the fire: a gang at camp is the ambush that a player plans (puzzle-like: Frost the
   powderman's kegs first, Updraft the smoke).
 - **Offline** the same code: the offline game has one zone (its window), so the gang appears when its route clock
@@ -187,7 +204,7 @@ names are the owner's to change). A gang is 4-6 members of these roles:
 | `[foe-1]` | **Balance fix (one slot).** The chief's size (`chiefHeight`, `chiefRadius`, `chiefScale`, `sim::GoblinSize`) and 360 health, the larger slam; goblins take each spell's own damage (splash, zone, scorch, direct, charge, Burning) through `SpellDamage`; the mana delay and ramp in `sim::ManaAt`; the Fireball at 10; the HUD's dimmed refill; `--chief-ttk`. No wire, no protocol, no player rule change; `SpellTableHash` changes. Est. 2-3 d | Designed | - | - |
 | `[foe-2]` | **The foe framework.** `sim::FoeSet`, `FoeKind`, `FoeDef`, attacks as data (the chief's two rows), `FoeThrow`, the record's kind byte, `DamageCause::Gang`, party scaling; protocol bump. Est. 3-4 d | Designed | - | - |
 | `[foe-3]` | **The gang, offline and in a session at a fixed place.** The 5 roles, their attacks, telegraphs and counters, the gang caps, fleeing, the camp; `--gang`; `--bot-gang`. Est. 4-5 d | Designed | - | - |
-| `[foe-4]` | **Roving.** The route set from the land's roads, the route clock, materialise and park by zone, re-forming, the `gangs` key; G26 / G27 with a gang. Est. 4-5 d | Designed | - | - |
+| `[foe-4]` | **Roving in the eastern forest.** The band, the camps and lookouts, the route set of forest trails, the route clock, materialise and park by zone, re-forming, the `gangs` key; G26 / G27 with a gang. Est. 4-5 d | Designed | - | - |
 | `[foe-5]` | **Loot.** Bounty tallies, the key and the cache, carried goods (after `[pz-3]`). Est. 1-2 d | Designed | - | - |
 | `[foe-6]` | **Tuning after the owner plays.** Health, damage, cooldowns, the mana delay. Small | Designed | - | - |
 
@@ -201,7 +218,7 @@ names are the owner's to change). A gang is 4-6 members of these roles:
 | Wire format (`kProtocolVersion`) | `GoblinRecord::kind`, `FoeThrow`, `DamageCause::Gang` | `[foe-2]` |
 | Movement (`kPlayerRuleRevision`) | none: Root, Chill and Shove reach players as zones, which the rule already reads | - |
 | Integer ops | the fire pot's pitch and ignition, the keg's carve: server ops through the stream, as spells' | `[foe-3]` |
-| Land golden hashes | the route set is planned from the bake (a route hash joins the land hashes) | `[foe-4]` |
+| Land golden hashes | the smugglers' camps (a land structure type) and the route set are planned from the bake (`kLandStructuresGoldenHash` moves; a route hash joins the land hashes) | `[foe-4]` |
 | Verification | `Chief:`, `Gang:` lines, their judges and planted faults | `[foe-1]`, `[foe-3]` |
 
 ## Cost on the UHD 620
@@ -232,6 +249,7 @@ names are the owner's to change). A gang is 4-6 members of these roles:
 | `Gang.*` (`[foe-3]`) | each role's telegraph >= 0.4 s before damage; no attack over 45; each counter in the table stops its attack; the gang's areas spare its members |
 | `G --frames 2400 --gang --land assets/world --screenshot gang.png` | `Gang: N members, throws T, hits H, killed K, fled F`; `Expectations: N met, 0 failed`; look at `gang.png` |
 | `vortex_server --session=world.session --land assets/world --clients 2 --bot-gang --loss 0.05 --delay-ms 40 --jitter-ms 30` | `hashes equal`; entities agree; `Fight:` damage by cause `gang`; 0 snaps |
+| `GangRoutes.StayInTheEasternBand` (`[foe-4]`) | on the real map: every camp, lookout and route point inside the band, 180 m or more from the village middle, outside the castle event zone; camps keep their spacing |
 | `RouteClock.ParkAndMaterialiseAgree` (`[foe-4]`) | a gang parked and materialised by two zones at the same tick stands at the same place |
 
 ## Rejected alternatives
@@ -259,7 +277,9 @@ names are the owner's to change). A gang is 4-6 members of these roles:
 6. **Do smugglers fight goblins?** Recommended: only by accident (areas hurt whoever stands there); no brain targets
    the other kind.
 7. **How many gangs?** Recommended: one in the world, more when the map grows (`gangs` key).
-8. **Can a gang come into the village?** Recommended: no; routes keep 20 m outside the ring wall, and the brain does
-   not chase a player past it (the village is the safe spawn hub).
+8. **Can a gang come into the village?** Recommended: no; its band ends about 180 m east of the village middle, and
+   the brain does not chase a player farther than 60 m out of the band (the village is the safe spawn hub).
+11. **Which side is "right"?** Recommended: east, the right of the map with north up (the forest region 4 east of the
+    grassland); the owner may name another side, and the band is one rectangle in the route planner's data.
 9. **Do kegs break structures?** Recommended: yes, a blast of power 6 as the Cast button's; idle regeneration heals it.
 10. **Loot with power (mana potions)?** Recommended: no; tallies, keys and looks only (puzzles.md).
