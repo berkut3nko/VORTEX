@@ -157,6 +157,48 @@ namespace vortex::voxel::fortplan {
         return -1.0e30f;
     }
 
+    /// The wards (castle-siege.md "The castle on its hill"): each is one level terrace.
+    inline constexpr int kFortWardBarbican = 0, kFortWardOuter = 1, kFortWardCore = 2, kFortWardHorn = 3, kFortWardKeep = 4, kFortWards = 5;
+    /// The design level of each ward (the heights of the plan's records are over it).
+    inline constexpr float kFortWardDesign[kFortWards] = {-1.0f, 0.0f, 4.0f, 10.0f, 12.0f};
+
+    /// The ward a plan point lies in (DesignLevel's regions), or -1 outside.
+    inline int FortWardAt(float x, float z) {
+        if (x >= 89.0f && x <= 115.0f && z >= 27.5f && z <= 52.5f) return kFortWardKeep;
+        if ((x - 21.0f) * (x - 21.0f) + (z - 39.5f) * (z - 39.5f) <= 64.0f) return kFortWardHorn;
+        if (x >= 29.0f && x <= 90.0f && z >= 27.0f && z <= 49.0f) return kFortWardCore;
+        if (x >= 1.0f && x <= 13.0f && z >= 1.0f && z <= 19.0f) return kFortWardBarbican;
+        if (x >= -2.5f && x <= 114.5f && z >= -2.5f && z <= 23.0f) return kFortWardOuter;
+        if (x >= 9.0f && x <= 116.0f && z >= 23.0f && z <= 53.0f) return kFortWardOuter;
+        return -1;
+    }
+
+    /// The terraces' levels (world metres) from each ward's land: the middle of its lowest and highest quarter (half cut,
+    /// half fill), then in order up the hill: the barbican at least 1 m under the outer ward, the core at least 4 m over
+    /// it, the Horn 6 m and the keep 8 m over the core (the design's least steps; a joint never runs downhill), each on a
+    /// quarter metre.
+    inline std::array<float, kFortWards> FortTerraces(std::array<std::vector<float>, kFortWards> land, float* forced = nullptr) {
+        std::array<float, kFortWards> level{};
+        for (int w = 0; w < kFortWards; ++w) {
+            std::vector<float>& g = land[size_t(w)];
+            if (g.empty()) continue;
+            std::sort(g.begin(), g.end());
+            level[size_t(w)] = 0.5f * (g[g.size() / 4] + g[(g.size() * 3) / 4]);
+        }
+        const std::array<float, kFortWards> natural = level;
+        level[kFortWardCore] = std::max(level[kFortWardCore], level[kFortWardOuter] + 4.0f);
+        level[kFortWardHorn] = std::max(level[kFortWardHorn], level[kFortWardCore] + 6.0f);
+        level[kFortWardKeep] = std::max(level[kFortWardKeep], level[kFortWardCore] + 8.0f);
+        level[kFortWardBarbican] = std::min(level[kFortWardBarbican], level[kFortWardOuter] - 1.0f);
+        // How far the order moved the wards off their land (the metres a terrace stands built up or dug down).
+        if (forced) {
+            *forced = 0.0f;
+            for (int w = 0; w < kFortWards; ++w) *forced += std::abs(level[size_t(w)] - natural[size_t(w)]);
+        }
+        for (float& l : level) l = std::round(l * 4.0f) * 0.25f;
+        return level;
+    }
+
     /**
      * The plan of Hollowkeep (PlanFort): one step function per section of the plan, run by Plan in the order of the
      * sections (Fort*.cpp). The helpers keep the short names of the lambdas they were: P and P3 are plan metres to world
@@ -208,8 +250,29 @@ namespace vortex::voxel::fortplan {
         float natural(glm::vec2 p) const { return LandHeight(map, land, p.x, p.y); }
         glm::vec2 P(float x, float z) const { return plan.frameOrigin + E * x + S * z; }
         glm::vec2 Dir(float x, float z) const { return E * x + S * z; }
-        float Y(float h) const { return H0 + h; }
-        glm::vec3 P3(float x, float h, float z) const { return FortFramePoint(plan, glm::vec3(x, h, z)); }
+        /// The lift at a plan point (castle-siege.md "The castle on its hill" 3): the pinned lift, else FortLift there.
+        float liftAt(float x, float z) const { return pinned ? pinLift : FortLift(plan, x, z); }
+        /// A design height over the frame's floor, lifted by the pinned lift (0 when none is pinned): the helpers below
+        /// add the lift at their own place instead.
+        float Y(float h) const { return H0 + (pinned ? pinLift : 0.0f) + h; }
+        /// A design height at a plan point, lifted onto the hill there.
+        float Yat(float h, float x, float z) const { return H0 + h + liftAt(x, z); }
+        glm::vec3 P3(float x, float h, float z) const {
+            const glm::vec2 p = P(x, z);
+            return glm::vec3(p.x, Yat(h, x, z), p.y);
+        }
+        /// Pins the lift of the part at plan (x, z) for the records that follow (a part that spans pads keeps one lift).
+        void pin(float x, float z) {
+            pinned = false;
+            pinLift = FortLift(plan, x, z);
+            pinned = true;
+        }
+        /// Pins the lift `l` (0: the design heights are the frame's, the caller lifted them).
+        void pinLiftOf(float l) {
+            pinned = true;
+            pinLift = l;
+        }
+        void unpin() { pinned = false; }
         float ground(glm::vec2 p) const { return FortGroundAt(plan, p.x, p.y, natural(p)); }
         /// A number in [0, 1) from the site and k: the crags' outlines differ per map.
         float jitter(int k) const { return Ragged(V(summit.x) * 31 + k, V(summit.y)); }
@@ -234,6 +297,9 @@ namespace vortex::voxel::fortplan {
         FortPlan plan;
         glm::vec2 E{1.0f, 0.0f}, S{0.0f, 1.0f};   // the frame's east and south (Frame sets them)
         float H0 = 0.0f;                           // the frame's floor (Frame sets it)
+        glm::vec2 keepAt_{0.0f};                   // Frame: the keep's middle (world metres), near the site's summit
+        bool pinned = false;                       // pin: the lift every helper takes, in place of the lift at its place
+        float pinLift = 0.0f;
         size_t marked = 0;                         // the records that mark has named
         float campLevel = 0.0f, campX = 124.0f;    // Terrain: the camp's pad
         std::array<size_t, 5> northRuns{};         // Walls: the north curtain's runs

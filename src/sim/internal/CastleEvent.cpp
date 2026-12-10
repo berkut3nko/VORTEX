@@ -46,6 +46,18 @@ namespace vortex::sim {
         // The hall's ground floor (D1's room), the outer curtain's inside, the 4 points of castle-siege.md "Spawn points".
         out.hall = FrameRoom(plan, {58.0f, 3.5f, 36.0f}, {70.0f, 7.0f, 44.0f});
         out.curtain = FrameRoom(plan, {-1.0f, -2.0f, -0.5f}, {116.0f, 40.0f, 54.0f});
+        {
+            // The wards stand on terraces (castle-siege.md "The castle on its hill"): the box reaches from 2 m under the
+            // design's floor with the lowest ward's lift (the barbican's court) to 40 m with the highest (the keep's roof).
+            constexpr float kDesign[5] = {-1.0f, 0.0f, 4.0f, 10.0f, 12.0f};   // voxel::kFortWardDesign
+            float lowLift = 0.0f, highLift = 0.0f;
+            for (size_t w = 0; w < 5; ++w) {
+                lowLift = std::min(lowLift, plan.terraces[w] - kDesign[w]);
+                highLift = std::max(highLift, plan.terraces[w] - kDesign[w]);
+            }
+            out.curtain.min.y = plan.base - 2.0f + lowLift;
+            out.curtain.max.y = plan.base + 40.0f + highLift;
+        }
         out.defenders = {{voxel::FortFramePoint(plan, {64.0f, 4.0f, 40.0f}), out.hall},
                          {voxel::FortFramePoint(plan, {100.0f, 17.25f, 42.0f}), FrameRoom(plan, {95.0f, 16.5f, 33.0f}, {109.0f, 21.0f, 47.0f})},
                          {voxel::FortFramePoint(plan, {21.0f, 13.0f, 38.0f}), FrameRoom(plan, {17.5f, 12.5f, 35.0f}, {24.5f, 16.5f, 42.0f})},

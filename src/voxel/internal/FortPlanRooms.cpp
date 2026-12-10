@@ -137,9 +137,9 @@ namespace vortex::voxel::fortplan {
             spiral({104.0f, 7.75f}, -3.75f, 0.0f, 2.5f, {0.0f, 1.0f});   // out into the ward, away from the curtain
             plan.culvert = true;
             plan.culvertMouth = P(104.0f, -2.5f);
-            plan.culvertFloor = Y(-1.0f);
+            plan.culvertFloor = Yat(-1.0f, 104.0f, -2.5f);
             plan.culvertExit = P(104.0f, 7.75f);
-            plan.culvertExitHeight = Y(0.0f);
+            plan.culvertExitHeight = Yat(0.0f, 104.0f, 7.75f);
             // m: the shored bay (x 39-41): a straight joint either side through the whole wall and its hoarding,
             // a cellar under it in the tuff band (y -7 to -2) that reaches out to the scarp's face, the bay standing on 2
             // wood props. Cutting both lets it fall (castle-siege.md R4).
@@ -166,6 +166,7 @@ namespace vortex::voxel::fortplan {
             }
             // The undercroft (6 x 4 m) and the cistern (3.5 x 3 m with a pool) under the sanctum, a spiral down from the
             // sanctum; the tunnel leaves the cistern by its south wall (the hidden door's place).
+            pin(kKeepX, kKeepZ);   // the undercroft, the cistern and the tunnel are the keep's: one lift
             fbox(96.5f, 43.0f, 102.5f, 47.0f, 7.0f, 10.5f, 0);
             fbox(102.5f, 43.0f, 106.0f, 46.5f, 7.0f, 10.0f, 0);
             fbox(104.5f, 43.0f, 106.0f, 44.5f, 6.5f, 7.0f, 0);
@@ -174,7 +175,7 @@ namespace vortex::voxel::fortplan {
             spiral({98.5f, 43.5f}, 7.0f, 12.0f, 3.5f, {0.70710678f, -0.70710678f});
             // The secret stair tunnel: 1 m wide and 2.25 m high, south out of the keep, west under the Anvil's south rim,
             // south through the mound to the foot of its face, where a tuff plug closes it.
-            const float foot = std::clamp(natural(P(92.0f, 60.0f)) - H0, -16.0f, -2.0f);
+            const float foot = std::clamp(natural(P(92.0f, 60.0f)) - H0 - pinLift, -16.0f, -2.0f);
             const float mouthZ = 53.0f + (0.0f - foot) / kFortRockFace + 0.5f;
             // 3 sloping legs, then 1.75 m level to the mouth (the plug stands on a level floor).
             const std::array<glm::vec2, 4> legs = {glm::vec2(105.0f, 46.5f), glm::vec2(105.0f, 50.5f), glm::vec2(92.0f, 50.5f), glm::vec2(92.0f, mouthZ - 1.75f)};
@@ -207,18 +208,25 @@ namespace vortex::voxel::fortplan {
             // The cleft (castle-siege.md "Attacker routes (unopposed times for 1 player, (e); the simulation measures them)"): a ledge before the plug, then steps of 0.25 m cut up
             // and out to the land.
             fbox(91.25f, mouthZ, 92.75f, mouthZ + 1.0f, foot - 1.0f, foot, m.basalt);
-            fbox(91.25f, mouthZ, 92.75f, mouthZ + 1.0f, foot, std::max(foot + 2.5f, ground(P(92.0f, mouthZ + 0.5f)) - H0 + 0.5f), 0);
+            fbox(91.25f, mouthZ, 92.75f, mouthZ + 1.0f, foot, std::max(foot + 2.5f, ground(P(92.0f, mouthZ + 0.5f)) - H0 - pinLift + 0.5f), 0);
             float cleftZ = mouthZ + 1.0f, cleftY = foot;
-            for (int k = 0; k < 96 && cleftY < ground(P(92.0f, cleftZ + 0.125f)) - H0; ++k, cleftZ += 0.25f) {
+            for (int k = 0; k < 96 && cleftY < ground(P(92.0f, cleftZ + 0.125f)) - H0 - pinLift; ++k, cleftZ += 0.25f) {
                 cleftY += 0.25f;
                 fbox(91.25f, cleftZ, 92.75f, cleftZ + 0.25f, cleftY - 1.0f, cleftY, m.basalt);
-                fbox(91.25f, cleftZ, 92.75f, cleftZ + 0.25f, cleftY, std::max(cleftY + 2.5f, ground(P(92.0f, cleftZ + 0.125f)) - H0 + 0.5f), 0);
+                fbox(91.25f, cleftZ, 92.75f, cleftZ + 0.25f, cleftY, std::max(cleftY + 2.5f, ground(P(92.0f, cleftZ + 0.125f)) - H0 - pinLift + 0.5f), 0);
+            }
+            // Where the land falls away beyond the cleft's top (a terraced site), steps of 0.25 m lead down to it.
+            for (int k = 0; k < 48 && cleftY - 0.25f > ground(P(92.0f, cleftZ + 0.125f)) - H0 - pinLift; ++k, cleftZ += 0.25f) {
+                cleftY -= 0.25f;
+                fbox(91.25f, cleftZ, 92.75f, cleftZ + 0.25f, cleftY - 1.0f, cleftY, m.basalt);
+                fbox(91.25f, cleftZ, 92.75f, cleftZ + 0.25f, cleftY, cleftY + 2.5f, 0);
             }
             plan.tunnelMouth = P3(92.0f, foot, mouthZ);
-            plan.cleftTop = P3(92.0f, cleftY, cleftZ + 0.5f);
+            plan.cleftTop = P3(92.0f, cleftY, cleftZ - 0.125f);   // on the last step
             plan.walkTargets.push_back(P3(98.5f, 7.0f + (foot - 7.0f) * 10.5f / total, 50.5f));
             plan.walkTargets.push_back(P3(99.0f, 7.0f, 44.0f));
-            plan.walkTargets.push_back(P3(104.0f, -3.75f, 8.75f));
+            unpin();
+            plan.walkTargets.push_back(P3(104.0f, -3.75f, 8.75f));   // the drain's room (the outer ward's lift)
             // P: the postern, a door 1 x 2 m through the east curtain under T6 onto the scarp's top.
             fbox(110.75f, 23.5f, 113.25f, 24.5f, 0.0f, 2.25f, 0);
         }
@@ -244,8 +252,8 @@ namespace vortex::voxel::fortplan {
                 door.across = Dir(0.0f, 1.0f);
                 door.half = 0.5f;
                 door.depth = 0.125f;
-                door.sill = Y(0.5f);
-                door.head = Y(2.5f);
+                door.sill = Yat(0.5f, 61.875f, 41.75f);
+                door.head = Yat(2.5f, 61.875f, 41.75f);
                 door.record = int(plan.records.size()) - 1;
                 plan.openings.push_back(door);
             }
@@ -321,7 +329,7 @@ namespace vortex::voxel::fortplan {
             r.id = id;
             r.a = glm::round(P(start.x, start.y) / vs) * vs;
             r.b = Dir(dir.x, dir.y);
-            r.hi = std::round(Y(top) / vs) * vs;
+            r.hi = std::round(Yat(top, start.x, start.y) / vs) * vs;
             r.text = uint8_t(plan.texts.size());
             plan.texts.emplace_back(text);
             const glm::vec2 c0 = start - dir * vs - right * vs, c1 = start + dir * (float(columns + 1) * vs) + right * (2.0f * vs);

@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[castle-1]`-`[castle-3]` built (2026-12-01 and -02, not reviewed). `[castle-4]`-`[castle-8]` built in part (2026-12-02 to -08, not reviewed). Each section says "As built" where the code differs from the design; what is open is in the stage rows. The stage reports ("The site as built" to "The event in the open world as built") are in [history/castle-siege/as-built-2026-12-07.md](../history/castle-siege/as-built-2026-12-07.md); the castle-finish work (2026-12-08) is in [history/castle-siege/as-built-2026-12-08.md](../history/castle-siege/as-built-2026-12-08.md); the routes work (2026-12-08) is in [history/castle-siege/as-built-2026-12-08b.md](../history/castle-siege/as-built-2026-12-08b.md); R1-R5 and the castle guide (2026-12-09) are in [history/castle-siege/as-built-2026-12-09.md](../history/castle-siege/as-built-2026-12-09.md). `[castle-9]`, `[castle-10]` designed; "The event" rewritten 2026-12-02 for the walk-in entry, the hall claim, the spawn points and the siege compass. |
+| Status | `[castle-1]`-`[castle-3]` built (2026-12-01 and -02, not reviewed). `[castle-4]`-`[castle-8]` built in part (2026-12-02 to -08, not reviewed). Each section says "As built" where the code differs from the design; what is open is in the stage rows. The stage reports ("The site as built" to "The event in the open world as built") are in [history/castle-siege/as-built-2026-12-07.md](../history/castle-siege/as-built-2026-12-07.md); the castle-finish work (2026-12-08) is in [history/castle-siege/as-built-2026-12-08.md](../history/castle-siege/as-built-2026-12-08.md); the routes work (2026-12-08) is in [history/castle-siege/as-built-2026-12-08b.md](../history/castle-siege/as-built-2026-12-08b.md); R1-R5 and the castle guide (2026-12-09) are in [history/castle-siege/as-built-2026-12-09.md](../history/castle-siege/as-built-2026-12-09.md). `[castle-11]` (the castle on its hill) built 2026-12-10, not reviewed. `[castle-9]`, `[castle-10]` designed; "The event" rewritten 2026-12-02 for the walk-in entry, the hall claim, the spawn points and the siege compass. |
 | Decided | The owner, 2026-12-01: "castle redesign required cause medival castles always designed to tighten siedge process and infastructure looks almost as maze, with tunnel or secret route for escape, research Trosky castle as example, simultaneously plan event in this castle, first player group go inside, closes gates and start defending, design siedge simulation, routes for attakers and defenders"; and the same day: "fill castle with a lot of interactions, gates, doors, crates, ropes, weak spots on walls". The owner, 2026-12-02: "defenders spawn in the hall, they shouldn't spawn(only if they die, few spawn points in castle) some where when event starts, who came first to event area, or in hall gets role of defender, so player from open map seamless comes to area, can draw some spheric zone get sync and connected to session, server start sends them updates. Make some events triggers to show defenter from which side siedge happend(compass that show where players breach walls, spawn siedge players, from different castle side behind castle walls)". Us, 2026-12-01 and -02 (the owner may veto): "Decision" items 1-18 and the answers in "Open questions". |
 | Next | `[castle-4]` (R1, R3, R4 and R5 to the sanctum unopposed; R2 does, and the siege gate is G30) and `[castle-5]` (the well, the other doors, the defend bots' use of bars, cauldrons and the bell); the order is in "Stages". |
 | Open | "Open questions" 1-16, each with the answer we took. |
@@ -161,6 +161,65 @@ the drawbridge. On the world map it is about 118 m long, not 200 m, and the camp
 The Horn's west wall (x 9) closes the south-west; the core's south wall starts at x 8. Every rock face is sheer
 (`voxel::kFortRockFace`), not 70 degrees: a player could walk up the first 79-degree faces along an edge askew to the
 grid. The full reports: [history/castle-siege/as-built-2026-12-07.md](../history/castle-siege/as-built-2026-12-07.md).
+
+### The castle on its hill (`[castle-11]`)
+
+The owner, 2026-12-09: "issues with castle ... how castle implemented into terrain and side wall of castle have some
+chunk allocation defect such as solid stone chunk merged with castle wall, castle wall should have reachable
+vulnerabilities. So with castle placement you broke base rule that structures should adapt to terrain, remove not box
+of chunks to place structure, all changes should look human made by humans, not like remove mountains to place toilet
+on flat terrain"; then, of stepped rock edges round one platform: "it also looks terrible, why you can't make adoptable
+castle with slopes inside". The owner chose "follow the terrain" over "keep one platform".
+
+Measured (world map, 2026-12-09): the site is no hilltop but a shelf on the east flank of a ridge. The land falls about
+35 m to the plain in 60 m east of it (1:2), and the ridge's crest 130 m west stands 65 m over it. The planner had cut
+one 120 x 55 m platform 24 m under the keep with sheer faces; the hill stood 10-29 m over the curtain's and the core's
+feet beside them. Asked how the castle meets the hill (keep on the crest; terraces on the flank; a smaller castle),
+the owner chose "stay on the flank, terraced", then: "we build extra routes around these terraces to make castle more
+immersive".
+
+The rules:
+
+1. **A terrace per ward.** The barbican, the outer ward, the core, the Horn's rock and the keep's rock (the Anvil) are
+   each one level terrace (`FortPlan::terraces`, over `base`, the outer ward's level). A ward's level is the middle of
+   its land's lower and upper quartile (half cut, half fill), kept in order up the hill: the barbican at least 1 m under
+   the outer ward, the core at least 4 m over it, the Horn 6 m and the keep 8 m over the core (`FortTerraces`). On a
+   flat site the levels are the design's -1, 0, 4, 10, 12.
+2. **Retaining walls.** A terrace's edge is a sheer face: granite masonry round the outer ward and the core, cut basalt
+   round the Horn and the Anvil. A face may stand 6-10 m.
+3. **Heights over the terrace.** Every height of a part stays the design's height over its ward; the part is lifted by
+   its ward's lift = terrace - design level. `FortPlan::pads` holds each ward's rectangle and lift; `voxel::FortLift`
+   gives the lift of the last pad that holds a point, 0 outside every pad, and `FortFramePoint` adds it. A part that
+   stands on one ward but reaches over another (a wall, a gate) is pinned to its own ward's lift. Inside one ward
+   nothing changes; the event plan (its castle box spans the lowest to the highest lift), the template, the siege bots
+   and the tests read the lifted heights from the plan. A point read outside its ward's pad (G3 north of the core's
+   terrace) takes its builder's lift by name.
+4. **Joints from the real difference.** Where 2 wards meet, the joint is sized from their levels: the wall walks
+   (`FortWalk` ramps between the lifts at a run's ends), the walled ramp (outer ward to G3), the keep's timber stair and
+   rock stair (core to the keep's landing), the ramp's side stair to the outer ward, G3's foot (built in the core's
+   lift), the Horn walkway, the barbican's steps, the drawbridge (the ditch 5 m under the barbican).
+5. **The frame from the hill.** Of the 4 turns from the gate's axis and the keep's places up to 8 m from the site's
+   summit, the plan takes the one that moves the least ground, banks the least hill against its walls (land over a
+   ward 2-10 m out of its outline is a ditch to dig), lifts or sinks the fewest wards off their land to keep the order
+   (a heavy cost, not a rule) and keeps the ring road and the camp in the open.
+6. **Walls stand free.** No land stands more than 2 m over a curtain's, barbican's, tower's or keep's foot 1.5-3 m out
+   of its face (the structure bench's `face banked`, under "buried"). Where the hill rises outside a wall, a ditch or a
+   berm at the ward's level runs along it; the planner never banks a face. Another ward's terrace beside a wall
+   (`FortTrim_Ward`) is the plan's layout, not hill: the check skips it.
+7. **Routes round the terraces.** Paths, stairs and ledges run round and between the terraces outside the walls (the
+   owner's "extra routes"): along the foot of the retaining walls, up between levels beside them, to the postern and
+   the sally points. They are attacker routes as well as walks: each is a siege route the bench walks
+   (`FortPlan::routes`), and none bypasses a shut gate (the sealed check).
+
+   As built (2026-12-10, on the world map's site, terraces -6.25 / 0 / 4 / 10 / 24 m):
+   - **The north path**: a gravel path 3 m wide from the bridge's apron north past the ditch's end, then east 5.5 m out
+     from the outer ward's north retaining wall (2-7 m high there; the plain lies at -7 to -2 m) to the north berm.
+     Its bed follows the land at most 1 in 9 and ends level with the apron and with the berm.
+   - **The north and east berms**: 1.25 m under the outer ward, cut where the hill stands 2 m or more over it (the
+     drain's grate opens on the north berm). The bench walks from the camp to both berms (walk targets).
+   - **The neck ditch**: an L 8 m under the Anvil round its east and south sides, where the hill stands near it.
+   - **The mine (R4)**: on the terraced site the diggers' floor under the mouth and a stair down north to the land.
+   - **The tunnel's cleft (R5)**: steps of 0.25 m down from the cleft's top to the land where it falls away.
 
 ### Heights and sections
 
@@ -918,6 +977,7 @@ sanctum`; the two logs go into one `g30.log`. About 9 min.
 | `[castle-7]` | The siege compass: the plan's wall bays (about 110) and the weak spots' bays, the through-line test after `EmitOp`, the ward boxes, the gate and door boxes, the mine zone; the 7 mark kinds with their lifetimes; `SiegeMark` to the defenders (a breach also to the side that opened it); the HUD ring and its text line | `[castle-6]` | protocol 24, or the next free number (`MessageType` 31 `SiegeMark`, the mark kinds) | 4-5 days | `SiegeCompass.*` net tests: a blast through the old gate marks a breach and a Barricade Wave over it clears it; the plug, a gate hit, a ward count, a respawn and a lost point each mark once; attackers get only their own breach; the bay test's cost logged under 0.1 ms per op; a G29 line `SiegeSim: marks ...`; a screenshot of the ring in the owner's windowed check | Built in part (2026-12-02, not reviewed): "The siege compass as built"; the 7 mark kinds, `SiegeMark` (31, 10 B, protocol 25) to the defenders, the ring on the game's HUD; the wall bays, the through-line test and the breach for its opener built on 2026-12-04 (not reviewed); the gates' marks from mechanism hits and attackers' Use and the siege sim's marks line built on 2026-12-08 (not reviewed); the place names and the windowed check (owner check 46) are open | - | [as built](../history/castle-siege/as-built-2026-12-07.md), [2026-12-08](../history/castle-siege/as-built-2026-12-08.md) |
 | `[castle-8]` | The event in the open world: the event zone on the world server (a fixed 72-chunk window round the dome, loaded within 300 m, the Hollowkeep template), the hand-over at the band by a zone transfer, the loose leash (`ChunkData` from the edit store past the zone's window), rules by zone, the dome guard, the dome shell and the banner poles, the offline HUD line, the reset in place | `[castle-7]`, `[world-2b2]` and `[world-3]` merged | `kFortGoldenHash` (the poles; `buildHash`); no protocol change (e) | 6-8 days | `EventZone.*` net tests (a walk-in transfers at the band with no correction, a cast from outside is refused, the reset brings the pristine castle back to a client in view); a `vortex_server --session=world.session` drill: 2 bots walk from the village to the castle, claim, fight and walk out, with `hashes equal`, `Entities: ... agree` and the store use logged; the reset's time and bytes measured | Built in part (2026-12-04, not reviewed): "The event in the open world as built"; the event zone, the hand-over, rules by zone, the dome guard, the loose leash, the reset in place, the drill; no protocol change; the dome shell, the poles and the HUD line are open | - | [as built](../history/castle-siege/as-built-2026-12-07.md) |
 | `[castle-9]` | Siege kit and ropes: G1's and the keep's drawbridges, the Great Winch, the postern, the crane, the keep hoist, the chains, rope ladders and grapples | `[mech-2]` session part, `[mech-3]`, `[mech-5]` climb volumes | `[mech-2]`, `[mech-3]` protocols; `kPlayerRuleRevision` 7 with `[mech-5]` | 5-7 days after its dependencies | rope and winch drills with bots; G29 with chains cut; `Movement.NoCorrectionAbove2cmOnFlatGround` stays at 0 | Designed | - | - |
+| `[castle-11]` | The castle on its hill: a terrace per ward with retaining walls, heights over each terrace, joints from the real levels, the frame from the hill, walls free of the hill, routes round the terraces | `[castle-8]` | `kFortGoldenHash`, `kLandStructuresGoldenHash` (`buildHash`); no protocol change | 3-4 days | the fort bench clean on the world map (`face banked` under buried); `Fort.*` with the terraces; `Bench.BuriedFiresOnACurtainBankedByTheLand` | Built (2026-12-10, not reviewed): "The castle on its hill" | - | - |
 | `[castle-10]` | Tuning and polish: the full matrix, the uneven-fight targets, the spawn points' places, the compass's lifetimes | `[castle-8]` | none | 3-4 days | the targets of "The tuning loop" met or the owner accepts the gap | Designed | - | - |
 
 Order: `[castle-1]` to `[castle-4]` first, so the simulation tunes the layout before the interactions and rules land.

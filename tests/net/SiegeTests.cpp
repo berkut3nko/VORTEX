@@ -287,6 +287,21 @@ TEST(CastleEventNet, AHallClaimMakesTheDefendersAndMusterTurnsLive) {
 
 // [castle-7] The compass's message: 10 B, round-trips, refuses a slot past 31, a kind past 7, unknown flags and a byte
 // too few or too many.
+TEST(CastleEvent, TheCurtainBoxHoldsTheTerracedWards) {
+    // castle-siege.md "The castle on its hill": on terraces the keep's rooms stand over the box's old 40 m top and the
+    // barbican's court under its old floor; the event's box follows the lifts.
+    const Castle& c = KnollCastle();
+    const sim::CastleEventPlan plan = sim::MakeCastleEventPlan(c.plan);
+    for (const char* name : {"sanctum", "guard-hall", "bedchamber", "solar"}) {
+        const voxel::FortRoom* room = voxel::FindFortRoom(c.plan, name);
+        ASSERT_NE(room, nullptr) << name;
+        const glm::vec3 feet = (room->box.min + room->box.max) * 0.5f;
+        EXPECT_TRUE(plan.curtain.Holds(glm::vec3(feet.x, room->floor + 0.05f, feet.z))) << "a defender in the " << name;
+        EXPECT_TRUE(plan.curtain.Holds(glm::vec3(feet.x, room->box.max.y, feet.z))) << "the " << name << "'s ceiling";
+    }
+    EXPECT_TRUE(plan.curtain.Holds(voxel::FortFramePoint(c.plan, glm::vec3(6.0f, -0.95f, 10.0f)))) << "a defender in the barbican's court";
+}
+
 TEST(SiegeWire, ASiegeMarkRoundTripsAndRefusesBadValues) {
     net::SiegeMark m;
     m.mark = 31;

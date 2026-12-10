@@ -1225,6 +1225,84 @@ namespace vortex::voxel {
             if (columns) add(BenchCheck::Buried, floor ? "floor under ground" : "top under ground", (glm::vec3(at.min + at.max) + 1.0f) * 0.5f * vs, columns, 0.0f, int(i), -1);
         }
 
+        // Faces banked by the land: a castle wall or block whose outer face has land (natural ground or a terrain record)
+        // standing more than 2 m over its foot 1.5-3 m out of it. Such a face is no face: the hill runs onto the wall and no
+        // one reaches its foot (the owner's rule: a structure adapts to its terrain and its walls stand free).
+        {
+            const auto land = [&](const glm::ivec3& v) {
+                if (!solid(v)) return false;
+                const int o = own(v);
+                return o < 0 || plan.records[size_t(o)].shape == FortShape::Crag || plan.records[size_t(o)].shape == FortShape::Road;
+            };
+            // The top of the land in the column of p (metres) under `from` and over `to` (metres); -1e30 when the first
+            // solid voxel there is a building's (a tower, a wall: no ground to judge) or there is none. With `hill`, a
+            // ward's terrace is no land: another ward beside a wall is the plan's layout, not hill banking it.
+            const auto landTop = [&](glm::vec2 p, float from, float to, bool hill) {
+                const int x = V(p.x), z = V(p.y);
+                for (int y = V(from), stop = V(to); y >= stop; --y)
+                    if (solid({x, y, z})) {
+                        if (!land({x, y, z})) return -1.0e30f;
+                        const int o = own({x, y, z});
+                        if (hill && o >= 0 && (plan.records[size_t(o)].trim & FortTrim_Ward) != 0 && plan.records[size_t(o)].shape == FortShape::Crag)
+                            return -1.0e30f;
+                        return (float(y) + 1.0f) * vs;
+                    }
+                return -1.0e30f;
+            };
+            for (size_t i = 0; i < n; ++i) {
+                const FortRecord& r = plan.records[i];
+                // The outer walls and the blocks; an inner wall's outside is another ward, laid out by the plan.
+                const bool wall = r.shape == FortShape::Wall && (r.part == FortPart::Curtain || r.part == FortPart::Barbican);
+                const bool block = r.shape == FortShape::Block && (r.part == FortPart::Towers || r.part == FortPart::GateTowers || r.part == FortPart::Keep);
+                if (!wall && !block) continue;
+                uint32_t columns = 0;
+                float worst = 0.0f;
+                Box3 at;
+                const auto probe = [&](glm::vec2 p, float foot, float from) {
+                    const float top = landTop(p, from, foot + 2.0f, true);
+                    if (top < -1.0e29f || top <= foot + 2.0f) return;
+                    ++columns;
+                    worst = std::max(worst, top - foot);
+                    at.Add({V(p.x), V(top) - 1, V(p.y)});
+                };
+                if (wall) {
+                    const float len = glm::length(r.b - r.a);
+                    if (len < 0.5f) continue;
+                    const glm::vec2 d = (r.b - r.a) / len;
+                    const glm::vec2 o = r.out.x != 0.0f || r.out.y != 0.0f ? r.out : glm::vec2(d.y, -d.x);
+                    const float walk = std::max(r.lo, r.hi);
+                    // 3 m from each end a tower or the rock the run meets (the curtain runs into the Anvil) stands beside it.
+                    for (float t = 3.0f; t <= len - 3.0f; t += 0.5f) {
+                        if (t >= r.gapLo && t <= r.gapHi) continue;
+                        const glm::vec2 q = r.a + d * t;
+                        // The foot: the land on the wall's inner side (its ward's floor).
+                        const float foot = landTop(q - o * (r.half + 1.5f), walk, walk - 40.0f, false);
+                        if (foot < -1.0e29f) continue;
+                        for (const float s : {1.5f, 2.25f, 3.0f}) probe(q + o * (r.half + s), foot, walk + 6.0f);
+                    }
+                } else {
+                    // The keep is square: a square ring round it; a tower's front is round: a ring of radius half + s.
+                    const glm::vec2 ax = r.b, side(-ax.y, ax.x);
+                    for (const float s : {1.5f, 2.25f, 3.0f}) {
+                        const float e = r.half + s;
+                        if (r.block == FortBlock::Keep) {
+                            for (float t = -e; t < e; t += 0.5f)
+                                for (const glm::vec2 p : {ax * e + side * t, -ax * e + side * t, side * e + ax * t, -side * e + ax * t})
+                                    probe(r.a + p, r.lo, r.hi);
+                        } else {
+                            const int count = int(std::ceil(6.2831853f * e / 0.5f));
+                            for (int k = 0; k < count; ++k) {
+                                const float angle = 6.2831853f * float(k) / float(count);
+                                probe(r.a + (ax * std::cos(angle) + side * std::sin(angle)) * e, r.lo, r.hi);
+                            }
+                        }
+                    }
+                }
+                if (columns)
+                    add(BenchCheck::Buried, "face banked", (glm::vec3(at.min + at.max) + 1.0f) * 0.5f * vs, columns, worst, int(i), -1);
+            }
+        }
+
         // 4. Unsupported: a beam's or a thin slab's end with nothing under, over, beside or beyond it but itself; a roof whose
         // sides rest on nothing.
         for (size_t i = 0; i < n; ++i) {

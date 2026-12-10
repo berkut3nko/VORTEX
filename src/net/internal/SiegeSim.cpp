@@ -124,7 +124,11 @@ namespace vortex::net {
         // jambs, 1.25 m into the passage's north wall at each groove and 2.5 m along it, 2.25 m high.
         const voxel::FortBox g2Outer = FrameBox(plan, {14.0f, 0.0f, 1.75f}, {16.5f, 2.25f, 3.0f});
         const voxel::FortBox g2Inner = FrameBox(plan, {20.0f, 0.0f, 1.75f}, {22.5f, 2.25f, 3.0f});
-        const voxel::FortBox g3 = FrameBox(plan, {84.0f, 4.0f, 22.25f}, {86.0f, 6.25f, 23.5f});
+        voxel::FortBox g3 = FrameBox(plan, {84.0f, 4.0f, 22.25f}, {86.0f, 6.25f, 23.5f});
+        // G3 stands north of the core's terrace but is built in the core's lift (castle-siege.md "The castle on its hill").
+        const float g3Lift = plan.terraces[2] - 4.0f;   // the core's terrace over its design level
+        g3.min.y += g3Lift;
+        g3.max.y += g3Lift;
         std::vector<voxel::FortBox> doors;
         for (size_t k = 0; k < plan.closed.size(); ++k)
             if (k >= 4) doors.push_back(plan.closed[k]);   // G1 has no leaves yet ([castle-5]); the portcullises stand
