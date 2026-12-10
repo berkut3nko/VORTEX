@@ -38,16 +38,17 @@ namespace vortex::sim {
 
     std::vector<ChiefTtkRow> ChiefTtkRows(const SpellTable& table) {
         std::vector<ChiefTtkRow> rows;
-        rows.push_back({"fireball", {}, kFireball, 1000, 0, 6.0f, 12.6f});
+        // The Fireball tapped (its charge curve's first point: splash 8, 4 mana) and held to the curve's top.
+        rows.push_back({"fireball", {}, kFireball, CastPermille(table, kFireball, 0), 0, 6.0f, 23.9f});
         rows.push_back({"shatter-spike", {}, kShatterSpike, 1000, 0, 6.0f, 5.3f});
         // The Lance and the Punch: 5.3 s of mana, and a few casts lost to the caster's zone cap (4 live a player; a refusal
         // still takes the 12-tick gap, as on the server).
         rows.push_back({"rebar-lance", {}, kRebarLance, 1000, 0, 6.0f, 5.9f});
         rows.push_back({"punch", {}, kPunch, 1000, 0, 3.0f, 6.1f});
         rows.push_back({"pitchfall", {}, kPitchfall, 1000, 0, 6.0f, 13.3f});
-        // The Fireball overcharged (magic.md "The overcharge"): every ball held 2 s, x 1.5 for the same mana.
-        rows.push_back({"fireball-overcharged", {}, kFireball, CastPermille(table, kFireball, table.chargeFullTicks),
-                        table.chargeFullTicks, 6.0f, 19.0f});
+        // The Fireball charged (magic.md "The Fireball's charge curve"): every ball held 2 s, splash 60, 12 mana.
+        rows.push_back({"fireball-charged", {}, kFireball, CastPermille(table, kFireball, table.chargeFullTicks),
+                        table.chargeFullTicks, 6.0f, 8.1f});
         // The good play: the pool on the 15-mana spells (3 damage a mana), then overcharged Shatter Spikes, each held 2 s
         // while the regeneration runs.
         rows.push_back({"good-play", {kRebarLance, kShatterSpike, kPunch, kRebarLance, kShatterSpike, kPunch}, kShatterSpike,
@@ -103,11 +104,11 @@ namespace vortex::sim {
             const uint32_t tick = simulation.Tick();
             const bool opening = opened < row.opening.size();
             const SpellId spell = opening ? row.opening[opened] : row.spam;
-            const uint16_t charge = opening ? uint16_t{1000} : row.chargePermille;
+            const uint16_t charge = opening ? CastPermille(table, spell, 0) : row.chargePermille;
             CasterState& caster = ctx.casters[kPlayer];
             const bool held = opening || row.holdTicks == 0 || !started || tick - lastCast >= row.holdTicks;
             // As the server: a Spell edge is captured only after the gap and with the mana for it (ServerMagic).
-            if (held && tick >= caster.spellReadyTick && ManaAt(table, caster, tick) >= SpellManaCost(table, spell, SpellGesture{})) {
+            if (held && tick >= caster.spellReadyTick && ManaAt(table, caster, tick) >= SpellManaCostAt(table, spell, SpellGesture{}, charge)) {
                 SpellCast cast;
                 cast.player = kPlayer;
                 cast.team = 1;

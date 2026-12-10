@@ -193,6 +193,7 @@ TEST(GoblinDamage, BurningReachesGoblins) {
 TEST(ChiefTtk, WithinTargets) {
     const sim::SpellTable table = sim::BuildSpellTable(kVoxel);
     const sim::GoblinRules rules;
+    double tapped = 0.0, charged = 0.0;
     for (const sim::ChiefTtkRow& row : sim::ChiefTtkRows(table)) {
         const sim::ChiefTtkResult r = sim::MeasureChiefTtk(table, rules, row);
         const double seconds = r.ticks / 60.0;
@@ -204,5 +205,76 @@ TEST(ChiefTtk, WithinTargets) {
         EXPECT_EQ(r.chiefHealth, 360);
         EXPECT_NEAR(seconds, row.targetSeconds, row.targetSeconds * 0.15) << row.name;
         if (row.name == "fireball") EXPECT_GE(seconds, 10.0) << "Fireball spam takes 10 s or more";
+        if (row.name == "fireball") tapped = seconds;
+        if (row.name == "fireball-charged") charged = seconds;
     }
+    EXPECT_GT(charged, 0.0);
+    EXPECT_LE(charged, tapped * 0.6) << "held Fireballs beat tapped ones clearly";
+}
+
+TEST(CastRate, ALateBurstIsCapturedAtTheServerRate) {
+    // Input ticks 12 apart (the gap holds) that all reach the server in one of its ticks: castBurst pass, then one a gap.
+    const sim::SpellTable table = sim::BuildSpellTable(kVoxel);
+    sim::CastContext ctx;
+    sim::SpellCast cast;
+    cast.player = 1;
+    cast.spell = sim::kFireball;
+    const uint32_t serverTick = 1000;
+    uint32_t captured = 0;
+    for (uint32_t i = 0; i < 16; ++i) {
+        const uint32_t inputTick = 700 + i * table.spellGapTicks;
+        if (sim::CheckCapture(ctx, table, cast, inputTick, serverTick) != sim::SpellRefusal::None) continue;
+        sim::TakeCapture(ctx, table, cast, inputTick, serverTick);
+        ++captured;
+    }
+    EXPECT_EQ(captured, uint32_t{table.castBurst});
+    // A gap of server ticks later one more passes, and a steady rate of one a gap never meets the rule.
+    EXPECT_EQ(sim::CheckCapture(ctx, table, cast, 2000, serverTick + table.spellGapTicks - 1), sim::SpellRefusal::TooSoon);
+    for (uint32_t i = 0; i < 20; ++i) {
+        const uint32_t t = serverTick + (i + 2) * table.spellGapTicks;
+        ASSERT_EQ(sim::CheckCapture(ctx, table, cast, t + 2000, t), sim::SpellRefusal::None) << i;
+        sim::TakeCapture(ctx, table, cast, t + 2000, t);
+    }
+    // Offline (one clock) the gap alone decides, as before.
+    sim::CastContext offline;
+    for (uint32_t i = 0; i < 20; ++i) {
+        const uint32_t t = 100 + i * table.spellGapTicks;
+        ASSERT_EQ(sim::CheckCapture(offline, table, cast, t), sim::SpellRefusal::None) << i;
+        sim::TakeCapture(offline, table, cast, t);
+    }
+}
+
+TEST(FireballCurve, GrowsExponentiallyWithTheHold) {
+    const sim::SpellTable t = sim::BuildSpellTable(kVoxel);
+    ASSERT_NE(sim::ChargeCurveOf(t, sim::kFireball), nullptr);
+    EXPECT_EQ(sim::ChargeCurveOf(t, sim::kShatterSpike), nullptr);
+    const auto at = [&](uint32_t ticks) { return sim::ChargedDef(t, sim::kFireball, sim::CastPermille(t, sim::kFireball, ticks)); };
+    const sim::SpellDef tap = at(0), full = at(t.chargeFullTicks);
+    EXPECT_EQ(tap.splashDamage, 8);
+    EXPECT_EQ(tap.manaCost, 240) << "a tap: 4 mana";
+    EXPECT_EQ(sim::SpellManaCost(t, sim::kFireball, {}), 240u) << "the charge-free price is a tap's";
+    EXPECT_EQ(full.splashDamage, 60);
+    EXPECT_EQ(full.manaCost, 720) << "the full hold: 12 mana";
+    EXPECT_EQ(full.splashRadiusQ, t.spells[sim::kFireball].splashRadiusQ * 3 / 2) << "the overcharge's area";
+    EXPECT_EQ(at(t.chargeFullTicks + 60).splashDamage, 60) << "it stays at the top";
+    // Each step of 12 ticks multiplies the damage by the same ratio (7.5^0.1, about 1.22), and damage a mana grows.
+    uint32_t lastDamage = 0;
+    double lastPerMana = 0.0;
+    for (uint32_t h = 12; h <= t.chargeFullTicks; h += 12) {
+        const uint16_t p = sim::CastPermille(t, sim::kFireball, h), q = sim::CastPermille(t, sim::kFireball, h - 12);
+        if (h > 12) EXPECT_NEAR(static_cast<double>(p) / q, 1.223, 0.01) << h;
+        const sim::SpellDef d = at(h);
+        const uint32_t damage = uint32_t{d.splashDamage} + uint32_t{d.burnTicks} * t.burnHpPerSecond / 60u;
+        const double perMana = damage / (d.manaCost / 60.0);
+        EXPECT_GE(damage, lastDamage) << h;
+        EXPECT_GT(perMana, lastPerMana * 0.98) << h;
+        lastDamage = damage;
+        lastPerMana = perMana;
+    }
+    const auto perMana = [&](const sim::SpellDef& d) {
+        return (uint32_t{d.splashDamage} + uint32_t{d.burnTicks} * t.burnHpPerSecond / 60u) / (d.manaCost / 60.0);
+    };
+    EXPECT_GT(perMana(full), 2.0 * perMana(tap)) << "one held Fireball beats a spray of taps for the same mana";
+    // The charged-cast contract: no Fireball kills a player of 100 from full health (its splash and its Burning).
+    EXPECT_LT(uint32_t{full.splashDamage} + uint32_t{full.burnTicks} * t.burnHpPerSecond / 60u, 100u);
 }

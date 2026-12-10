@@ -153,17 +153,21 @@ TEST(Mana, DelayThenRamp) {
     EXPECT_EQ(c.manaTick, 800u);
 }
 
-TEST(Mana, FireballFromAnEmptyPoolEvery130Ticks) {
-    // [foe-1] The Fireball costs 10 mana: 10 casts from a full pool, then one every 2.17 s (the delay, the ramp's 457 by
-    // tick 120, then 143 more at 15 a tick).
+TEST(Mana, AFullFireballFromAnEmptyPoolEvery138Ticks) {
+    // [foe-1] A held Fireball costs 12 mana (its charge curve's top): from an empty pool one every 2.3 s (the delay,
+    // the ramp's 457 by tick 120, then 263 more at 15 a tick); a tap's 4 mana comes back in the ramp, in 1.73 s.
     const sim::SpellTable t = sim::BuildSpellTable(kVoxel);
-    EXPECT_EQ(t.spells[sim::kFireball].manaCost, 600);
+    const uint32_t full = sim::SpellManaCostAt(t, sim::kFireball, {}, sim::CastPermille(t, sim::kFireball, t.chargeFullTicks));
+    EXPECT_EQ(full, 720u);
     sim::CasterState c;
     c.mana = 0;
     c.manaTick = 0;
     uint32_t tick = 0;
+    while (sim::ManaAt(t, c, tick) < full) ++tick;
+    EXPECT_EQ(tick, 138u);
+    tick = 0;
     while (sim::ManaAt(t, c, tick) < t.spells[sim::kFireball].manaCost) ++tick;
-    EXPECT_EQ(tick, 130u);
+    EXPECT_EQ(tick, 104u);
 }
 
 TEST(Mana, CostsFollowTheTable) {

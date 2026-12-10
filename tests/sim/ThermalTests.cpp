@@ -267,8 +267,9 @@ TEST(Magic, TheFireballHeatsAndCarvesKnit) {
     std::printf("heat: %u hot knit voxels, the ball carved %u knit voxels\n", hot, knitBefore - knitAfter);
 }
 
-// The Fireball: a ball at 50 m/s to the stone, a small crater on the arrival (and nothing before it), 5 mana; an enemy in
-// its way stops it: 20 from the splash on the arrival, then Burning 1 s at 8 HP/s.
+// The Fireball at 1000 permille of its charge curve (between the points of 48 and 60 ticks held): a ball at 50 m/s to
+// the stone, a small crater on the arrival (and nothing before it), 6.6 mana; an enemy in its way stops it: 20 from the
+// splash on the arrival, then Burning 1 s at 8 HP/s.
 TEST(Magic, FireballBlastsAndBurns) {
     ThermalYard yard;
     ASSERT_TRUE(yard.initialized);
@@ -277,7 +278,7 @@ TEST(Magic, FireballBlastsAndBurns) {
     const glm::dvec3 eye(0.0625, kGround + kEye, 0.5);
     const sim::CastSpellResult ball = yard.Cast(sim::kFireball, 1, 1, eye, eye + glm::dvec3(1.0, 0.0, 0.0));
     ASSERT_EQ(ball.refusal, sim::SpellRefusal::None) << sim::ToString(ball.refusal);
-    EXPECT_EQ(ball.manaCost, 600);
+    EXPECT_EQ(ball.manaCost, sim::SpellManaCostAt(yard.table, sim::kFireball, {}, 1000));
     EXPECT_GE(ball.flightTicks, 11u) << "10 m at 50 m/s";
     EXPECT_LE(ball.flightTicks, 13u);
     const int row = static_cast<int>((kGround + kEye) / 0.125);
@@ -305,12 +306,12 @@ TEST(Magic, FireballBlastsAndBurns) {
 }
 
 // Spell 9 is the Fireball at every charge (the owner, 2026-12-09: the Meltdown Beam goes; small holes are Shatter Spike's):
-// a tap, a part charge and the overcharge cast the ball for 5 mana, never a bore.
+// a tap, a part charge and the overcharge cast the ball for its charge curve's mana (4 to 12), never a bore.
 TEST(Magic, SpellNineIsTheFireballAtEveryCharge) {
     ThermalYard yard;
     ASSERT_TRUE(yard.initialized);
     const sim::SpellTable& t = yard.table;
-    EXPECT_EQ(sim::SpellManaCost(t, sim::kFireball, {}), 600u);
+    EXPECT_EQ(sim::SpellManaCost(t, sim::kFireball, {}), 240u);
     const voxel::WorldMaterials& ids = yard.Ids();
     yard.World().FillBox({80, G, -48}, {120, G + 24, 48}, ids.stone);   // stone, x 10..15 m
     int k = 0;
@@ -321,7 +322,7 @@ TEST(Magic, SpellNineIsTheFireballAtEveryCharge) {
         ASSERT_EQ(ball.refusal, sim::SpellRefusal::None) << ticks;
         EXPECT_EQ(ball.stats.boreSlices, 0u) << "the ball, no bore: " << ticks;
         EXPECT_GT(ball.flightTicks, 9u) << "a ball that flies: " << ticks;
-        EXPECT_EQ(ball.manaCost, 600) << ticks;
+        EXPECT_EQ(ball.manaCost, sim::SpellManaCostAt(t, sim::kFireball, {}, permille)) << ticks;
         yard.RunTo(yard.simulation.Tick() + 30);
     }
 }

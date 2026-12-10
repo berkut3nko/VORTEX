@@ -265,6 +265,10 @@ export namespace vortex::sim {
         uint16_t manaRegenDelayTicks = 60;
         uint16_t manaRampTicks = 60;
         uint16_t spellGapTicks = 12;
+        /// [foe-1] The hard rate in server time (magic.md "The cast rate"): a caster's Spell edges are captured at most
+        /// castBurst at once and then one per spellGapTicks of server ticks, however late their inputs arrive (a burst of
+        /// late inputs is judged by its own ticks for the gap, by the server's for this rate).
+        uint8_t castBurst = 2;
         // The charge (magic.md "Charged casts", the owner's revision of 2026-12-04): a Spell edge after the Charge button
         // was held under chargeMinTicks (the gesture classifier's tap) is a tap; from there the effect grows linearly to
         // chargeMaxPermille / 1000 at chargeFullTicks held, and stays there. The mana cost does not change.
@@ -276,6 +280,16 @@ export namespace vortex::sim {
         /// for the same mana. 0: the spell does not overcharge (the drawn spells, the Dash, the spells not built); its
         /// charge stops at chargeMaxPermille.
         std::array<uint16_t, kSpellCount> overchargePermille{};
+        /// [foe-1] A charge curve (magic.md "The Fireball's charge curve", the owner's playtest of 2026-12-10): the cast's
+        /// damage permille, area permille and mana cost at holds of 0, 12, ... 120 ticks (chargeFullTicks / 10 apart),
+        /// exponential, linear between the points; a tap (under chargeMinTicks) takes the first point. The cast's
+        /// chargePermille is the damage permille (CastPermille), from which ChargedDef finds the area and the cost on the
+        /// same curve. Integers only. `on` false: the spell charges as chargeMaxPermille / overchargePermille say.
+        struct ChargeCurve {
+            bool on = false;
+            std::array<uint16_t, 11> damagePermille{}, areaPermille{}, manaCost{};
+        };
+        ChargeCurve fireballCurve;
         uint16_t drawBaseMana = 600;       ///< a drawn shape: this plus drawManaPerMetre per metre of its length
         uint16_t drawManaPerMetre = 300;
         // Projectiles.
@@ -335,6 +349,14 @@ export namespace vortex::sim {
      * rise and the fall). Durations, strengths, lifetimes and the mana cost stay.
      */
     SpellDef ChargedSpell(const SpellDef& spell, uint16_t permille);
+    /// @brief The charge curve of `spell` (SpellTable::fireballCurve for the Fireball when on), else nullptr.
+    const SpellTable::ChargeCurve* ChargeCurveOf(const SpellTable& table, SpellId spell);
+    /**
+     * @brief `spell` cast at `permille`: on a charge curve, its damage and Burning scaled by `permille` and its areas, powers
+     * and footprints by the curve's area permille at the same hold (both may be under 1000), its mana cost the curve's;
+     * else ChargedSpell(table.spells[spell], permille). Integers only.
+     */
+    SpellDef ChargedDef(const SpellTable& table, SpellId spell, uint16_t permille);
     /// @brief The bore cost of every id of the default world palette (SpellTable::boreCost).
     std::array<uint16_t, 256> BoreCostTable();
     /// @brief A hash of every field of the table.

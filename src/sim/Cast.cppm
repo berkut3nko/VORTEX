@@ -72,7 +72,9 @@ export namespace vortex::sim {
         /// must be the spell's (BadGesture).
         SpellGesture gesture;
         /// The charge (CastPermille of the spell and the ticks the Charge button was held before the Spell edge: the
-        /// overcharge at 2 s for a spell that overcharges): the spell is cast as ChargedSpell(def, chargePermille). 1000: a tap.
+        /// overcharge at 2 s for a spell that overcharges): the spell is cast as ChargedDef(table, spell, chargePermille).
+        /// 1000: a tap, except on a charge curve (the Fireball, [foe-1]), where a tap is CastPermille(table, spell, 0) (400)
+        /// and 1000 lies between the points of 48 and 60 ticks held.
         uint16_t chargePermille = 1000;
         /// A pulse of a stream (magic.md "The stream"): cast as StreamedSpell(def) from the hands along the aim, with no gap.
         bool stream = false;
@@ -116,6 +118,9 @@ export namespace vortex::sim {
         uint16_t mana = 0xFFFF;
         uint32_t manaTick = 0;
         uint32_t spellReadyTick = 0;          ///< no Spell edge is captured before this tick (the gap)
+        /// [foe-1] The cast rate in server time (SpellTable::castBurst): the theoretical arrival tick of the next capture
+        /// (a cell rate rule). A capture at server tick T needs T + (castBurst - 1) * spellGapTicks >= rateTick.
+        uint32_t rateTick = 0;
         /// The stream (StreamPulseDue): it runs from `streamStart` while the hold lasts; `dry` once a pulse found too little
         /// mana, until the hold ends.
         uint32_t streamStart = 0;
@@ -299,8 +304,12 @@ export namespace vortex::sim {
      * TakeCapture (the gap is never given back).
      */
     SpellRefusal CheckCapture(const CastContext& ctx, const SpellTable& table, const SpellCast& cast, uint32_t tick);
+    /// @brief CheckCapture, and TooSoon when the cast rate in server time (SpellTable::castBurst) is spent at `serverTick`.
+    SpellRefusal CheckCapture(const CastContext& ctx, const SpellTable& table, const SpellCast& cast, uint32_t tick, uint32_t serverTick);
     /// @brief Starts the gap of a capture at `tick`: no Spell edge is captured before tick + spellGapTicks.
     void TakeCapture(CastContext& ctx, const SpellTable& table, const SpellCast& cast, uint32_t tick);
+    /// @brief TakeCapture, and spends one cast of the rate at `serverTick` (the server: its own tick; offline the same tick).
+    void TakeCapture(CastContext& ctx, const SpellTable& table, const SpellCast& cast, uint32_t tick, uint32_t serverTick);
 
     // --- mana (magic.md "Casting: mana, gestures and projectiles"): server only, offline the same code ---
 
@@ -326,6 +335,9 @@ export namespace vortex::sim {
     /// @brief The mana a cast costs (1/60 mana): a drawn shape drawBaseMana + drawManaPerMetre per metre of
     /// DrawnLengthQ (rounded down), or of a Rise's stairs or bridge (RiseShapeOf: points only; SpellManaCostOn decides as the server), else the spell's tap cost. The charge and the overcharge do not change it.
     uint32_t SpellManaCost(const SpellTable& table, SpellId spell, const SpellGesture& gesture);
+    /// @brief SpellManaCost of a cast at `chargePermille` (CastPermille): on a charge curve (the Fireball) the curve's cost
+    /// at that charge; else SpellManaCost (the charge does not change it). The server charges this.
+    uint32_t SpellManaCostAt(const SpellTable& table, SpellId spell, const SpellGesture& gesture, uint16_t chargePermille);
     /// @brief SpellManaCost with a Rise's shape from RiseShapeOn (what the server charges; the HUD's price).
     uint32_t SpellManaCostOn(const voxel::World& world, const OperatorWalls& walls, const SpellTable& table, SpellId spell,
                              const SpellGesture& gesture);

@@ -84,7 +84,7 @@ namespace vortex::net {
         sim::SpellCast cast;
         cast.player = static_cast<uint8_t>(p.slot + 1);
         cast.spell = input.spell;
-        if (sim::CheckCapture(zone->castContext, spellTable, cast, tick) != sim::SpellRefusal::None) return false;
+        if (sim::CheckCapture(zone->castContext, spellTable, cast, tick, Tick()) != sim::SpellRefusal::None) return false;
         // The mana for the tap's cost (a Dash is a tap): the run charges it, and a moved caster must be able to pay.
         sim::CasterState c;
         if (const auto it = zone->castContext.casters.find(cast.player); it != zone->castContext.casters.end()) c = it->second;
@@ -109,9 +109,10 @@ namespace vortex::net {
         cast.team = fight.fighters[p.slot].team;
         cast.spell = input.spell;
         cast.inputTick = input.tick;
-        if (const sim::SpellRefusal why = sim::CheckCapture(zone->castContext, spellTable, cast, input.tick); why != sim::SpellRefusal::None)
+        // [foe-1] The gap at the input's tick, the cast rate at the server's (a burst of late inputs is captured at that rate).
+        if (const sim::SpellRefusal why = sim::CheckCapture(zone->castContext, spellTable, cast, input.tick, Tick()); why != sim::SpellRefusal::None)
             return reject(RejectionOf(why));
-        sim::TakeCapture(zone->castContext, spellTable, cast, input.tick);
+        sim::TakeCapture(zone->castContext, spellTable, cast, input.tick, Tick());
         // A spell ends the spawn protection where a charge would have (sim::SpendCharge).
         if (CastEndsProtection()) fight.fighters[p.slot].protectedUntil = 0;
         QueuedCast q;
