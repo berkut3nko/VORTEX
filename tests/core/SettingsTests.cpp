@@ -286,7 +286,7 @@ TEST(SettingsPage, BackClosesThePage) {
     EXPECT_EQ(page.Settings(), start);
 
     page.Open(start);
-    for (int i = 0; i < 6; ++i) Press(page, MenuInput{.down = true});
+    for (int i = 0; i < 7; ++i) Press(page, MenuInput{.down = true});
     r = Press(page, MenuInput{.activate = true});
     EXPECT_TRUE(r.closed);
     EXPECT_FALSE(r.changed);
@@ -294,7 +294,7 @@ TEST(SettingsPage, BackClosesThePage) {
     EXPECT_EQ(page.Settings(), start);
     // Left / Right on Back change nothing.
     page.Open(start);
-    for (int i = 0; i < 6; ++i) Press(page, MenuInput{.down = true});
+    for (int i = 0; i < 7; ++i) Press(page, MenuInput{.down = true});
     EXPECT_FALSE(Press(page, MenuInput{.right = true}).changed);
     EXPECT_TRUE(page.IsOpen());
     // A closed page takes no input.
