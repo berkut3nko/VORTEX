@@ -172,6 +172,7 @@ export namespace vortex::sim {
         uint32_t key = 0;
         std::string name;
         std::vector<PuzzleDevice> devices;
+        std::vector<scene::Entity> lights;   ///< the template's lights (destroyed with the site)
         uint32_t stampedTick = 0;
         bool solved = false;        ///< every seal open
         uint32_t solvedTick = 0;
@@ -206,7 +207,7 @@ export namespace vortex::sim {
     /**
      * @brief Places template `t` as site `key`: with `applyOps` its matter (ApplyTemplateOps), then its mechanisms
      * (CreateTemplateMechanisms) at the state the store keeps for the site, and with `glyphs` each rune's two glyph
-     * objects (visual only). False (nothing kept) when a mechanism could not be made or the key is taken.
+     * objects (visual only). False when the key is taken or a mechanism could not be made (no device kept; the voxels stay when applied).
      */
     bool StampPuzzle(Simulation& simulation, Puzzles& puzzles, const PuzzleTemplate& t, uint32_t key, bool applyOps, bool glyphs = true);
     /// @brief Destroys the entities of site `key`; the store keeps its state (a device re-built later starts there).

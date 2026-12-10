@@ -20,6 +20,7 @@ module vortex.sim;
 import vortex.core;
 import vortex.voxel;
 import vortex.scene;
+import vortex.physics;
 
 // Puzzles ([pz-1], engine/docs/design/puzzles.md).
 namespace vortex::sim {
@@ -64,8 +65,8 @@ namespace vortex::sim {
             scene::Mechanism* m = simulation.Scene().TryGet<scene::Mechanism>(entity);
             if (!m || m->track.count == 0) return false;
             if (ShownTarget(*m, start) == target && m->track.Newest().targetPos == target) return false;
-            const int16_t from = PositionAt(*m, start);
             const uint32_t begin = std::max(start, m->track.Newest().startTick + 1);
+            const int16_t from = PositionAt(*m, begin);
             PushSegment(m->track, {begin, from, target, SegmentDuration(from, target, m->desc), 0});
             m->lastDecisionTick = start;
             m->anyDecision = true;
@@ -363,7 +364,6 @@ namespace vortex::sim {
                 if (input >= t.devices.size() || t.devices[input].kind != scene::MechanismKind::Rune) return false;
         }
         if (applyOps) ApplyTemplateOps(simulation, t.region);
-        if (!t.region.lights.empty()) CreateTemplateLights(simulation, t.region);
 
         // The mechanisms start at the store's state: a solved site's seal open, its runes lit.
         RegionTemplate region = t.region;
@@ -385,18 +385,22 @@ namespace vortex::sim {
         }
 
         PuzzleSite site;
+        if (!t.region.lights.empty()) site.lights = CreateTemplateLights(simulation, t.region);
         site.key = key;
         site.name = t.name;
         site.stampedTick = simulation.Tick();
         const float vs = simulation.World().VoxelSize();
-        bool allOpen = false;
+        bool allOpen = true, anySeal = false;
         for (uint32_t i = 0; i < t.devices.size(); ++i) {
             PuzzleDevice d;
             d.spec = t.devices[i];
             d.entity = made[d.spec.mechanism];
             const PuzzleStore::Entry* e = puzzles.store.Find(key, i);
             d.lit = e && (e->flags & (PuzzleEntry_Lit | PuzzleEntry_Open)) != 0;
-            if (d.spec.kind == scene::MechanismKind::Seal) allOpen = d.lit || allOpen;
+            if (d.spec.kind == scene::MechanismKind::Seal) {
+                anySeal = true;
+                allOpen = allOpen && d.lit;
+            }
             const scene::Mechanism* mech = simulation.Scene().TryGet<scene::Mechanism>(d.entity);
             d.shown = mech ? TargetAt(*mech, simulation.Tick()) : int16_t{0};
             if (glyphs && d.spec.glyphDark && d.spec.glyphLit && mech) {
@@ -414,7 +418,7 @@ namespace vortex::sim {
             }
             site.devices.push_back(std::move(d));
         }
-        site.solved = any != nullptr && allOpen;
+        site.solved = any != nullptr && anySeal && allOpen;
         puzzles.sites.push_back(std::move(site));
         return true;
     }
@@ -426,6 +430,8 @@ namespace vortex::sim {
             for (PuzzleDevice& d : it->devices)
                 for (const scene::Entity e : {d.entity, d.glyphDark, d.glyphLit})
                     if (e != scene::kNoEntity && scene.IsValid(e)) scene.Destroy(e);
+            for (const scene::Entity e : it->lights)
+                if (e != scene::kNoEntity && scene.IsValid(e)) scene.Destroy(e);
             puzzles.sites.erase(it);
             return;
         }

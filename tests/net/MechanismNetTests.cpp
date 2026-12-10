@@ -112,6 +112,11 @@ TEST(Mechanisms, WireSizes) {
         bad = good;
         bad[descAt] = 4;
         EXPECT_FALSE(Decodes(bad, back)) << "kind 4";
+        for (const scene::MechanismKind offline : {scene::MechanismKind::Rune, scene::MechanismKind::Seal}) {
+            bad = good;
+            bad[descAt] = static_cast<uint8_t>(offline);   // [pz-1] puzzle devices never travel
+            EXPECT_FALSE(Decodes(bad, back)) << "kind " << int(offline);
+        }
         bad.assign(good.begin(), good.end() - 1);
         EXPECT_FALSE(Decodes(bad, back)) << "one byte missing";
         bad = good;

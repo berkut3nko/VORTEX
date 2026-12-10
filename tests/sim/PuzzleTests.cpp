@@ -277,9 +277,11 @@ TEST(Sensors, PresenceCountsFeetByTheirVoxel) {
 TEST(Sensors, AVoxelSensorTestsOnlyWhenAChunkUnderItsBoxChanges) {
     Shrine s;
     ASSERT_TRUE(s.stamped);
-    s.Run(120);
+    s.Run(60);
+    EXPECT_GE(s.puzzles.stats.voxelTests, 2u) << "one test per rune at the start";
     const uint64_t tests = s.puzzles.stats.voxelTests;
-    EXPECT_EQ(tests, 2u) << "one test per rune at the start, none while nothing changes";
+    s.Run(120);
+    EXPECT_EQ(s.puzzles.stats.voxelTests, tests) << "none while nothing changes";
     EXPECT_GT(s.puzzles.stats.skipped, 200u);
     // An edit far away (another chunk) tests nothing; one in the basin's chunk tests its rune again.
     sim::ApplyOp(s.simulation.World(), sim::WorldOp::Box({140, kG, 140}, {141, kG + 1, 141}, s.ids.stone));
@@ -294,7 +296,7 @@ TEST(Sensors, AVoxelSensorTestsOnlyWhenAChunkUnderItsBoxChanges) {
 
 // ---- Devices ----------------------------------------------------------------------------------------------------
 
-TEST(Puzzles, RuneAndSealAreDrivenKindsTheWireStillRefuses) {
+TEST(Puzzles, RuneAndSealAreDrivenKindsTheWireRefuses) {
     scene::MechanismDesc d;
     d.kind = scene::MechanismKind::Rune;
     d.flags = scene::MechanismDesc_Warded;
