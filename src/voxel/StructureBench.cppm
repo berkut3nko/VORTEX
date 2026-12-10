@@ -95,8 +95,9 @@ export namespace vortex::voxel {
         Sealed = 7,     ///< a plan's ward reached from its camp with every gate and door shut (castle-siege.md "Static checks first (the structure bench)")
         Route = 8,      ///< an attacker route of the plan that does not open
         Interior = 9,   ///< a defence point out of its time's reach from walkFrom
+        Footing = 10,   ///< a building's floor over air, or dug into the ground deeper than the foundation rule allows (land.md "Foundations")
     };
-    inline constexpr int kBenchChecks = 10;
+    inline constexpr int kBenchChecks = 11;
 
     /// @brief The check's name in the report line ("floating", "seams", "buried", "unsupported", "steps", "misaligned",
     /// "unreachable").
@@ -147,6 +148,21 @@ export namespace vortex::voxel {
         float Ground(int x, int z) const;
     };
 
+    /// @brief What the footing check measured on one of the plan's footings (FortPlan::footings), metres.
+    struct BenchFooting {
+        glm::vec2 min{0.0f}, max{0.0f};   ///< the building's outer faces (world metres, x and z)
+        float floor = 0.0f;
+        float relief = 0.0f;   ///< the ground's highest point under the footprint less its lowest (the generator's ground)
+        float raised = 0.0f;   ///< the floor over the ground's lowest point under the footprint
+        float dugIn = 0.0f;    ///< the ground's highest point under the footprint over the floor (0 when none is over it)
+        float gap = 0.0f;      ///< the most air in one column between the floor and the ground, within 0.75 m inside the faces (the walls and the floor's edge; a well's shaft lies farther in)
+        uint32_t gapColumns = 0;   ///< the columns with air there
+    };
+
+    /// @brief The deepest a floor may sit under the ground of its footprint (land.md "Foundations": the cut is at most
+    /// 0.75 m, and the floor lies on a voxel plane).
+    inline constexpr float kBenchFootingCut = 0.875f;
+
     /// @brief One bench run.
     struct BenchResult {
         std::string error;              ///< empty when it ran
@@ -161,6 +177,7 @@ export namespace vortex::voxel {
         glm::vec2 middle{0.0f};         ///< world metres of the structure's middle
         float groundAtMiddle = 0.0f;
         std::vector<BenchDefect> defects;
+        std::vector<BenchFooting> footings;   ///< one per FortPlan::footings entry, in its order
         std::vector<std::pair<std::string, float>> walks;   ///< the walk in metres to each defence and along each route that arrives
         std::array<uint32_t, kBenchChecks> counts{};
         uint64_t chunks = 0, denseChunks = 0;

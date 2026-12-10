@@ -197,6 +197,13 @@ namespace {
 
     bool Built(const net::Server& s) { return s.CastleWorldLine().find("(built)") != std::string::npos; }
 
+    /// The team the client's roster gives its own slot (kNoTeam with no entry).
+    sim::TeamId OwnRosterTeam(const net::Client& client) {
+        for (const net::RosterEntry& e : client.RosterOf().players)
+            if (e.slot == client.Slot()) return e.team;
+        return sim::kNoTeam;
+    }
+
     /// A client that joined, with the event zone built, standing at `feet` (a teleport, then the zones settle).
     void StandAt(Field& f, Field::Bot& bot, glm::vec2 xz) {
         const uint8_t slot = bot.client->Slot();
@@ -214,7 +221,7 @@ namespace {
     }
 }
 
-// The event zone loads round the castle while a player is within 300 m; a player who walks from 132 m into the band moves
+// The event zone loads round the castle while a player is within 200 m; a player who walks from 132 m into the band moves
 // into it at 120 m, with no correction and no snap, and gets the castle's mechanisms and props; walking out again past
 // 124 m it moves back into a world zone.
 TEST(EventZone, AWalkInTransfersAtTheBandWithNoCorrection) {
@@ -224,6 +231,7 @@ TEST(EventZone, AWalkInTransfersAtTheBandWithNoCorrection) {
     Field::Bot& bot = f.AddBot();
     ASSERT_TRUE(f.Until([&] { return bot.client->State() == net::ClientState::Playing; }, 1200));
     const uint8_t slot = bot.client->Slot();
+    StandAt(f, bot, w.event.domeCentre + glm::vec2(0.0f, 150.0f));   // within kEventLoadMetres (200 m): the event zone loads
     ASSERT_TRUE(f.Until([&] { return Built(f.server); }, 20000)) << f.server.CastleWorldLine();
     const uint32_t eventZone = f.server.EventZoneId();
     ASSERT_NE(eventZone, 0u);
@@ -248,11 +256,15 @@ TEST(EventZone, AWalkInTransfersAtTheBandWithNoCorrection) {
     const net::EntityComparison e = net::CompareEntities(f.server.Entities(slot), bot.client->Entities());
     EXPECT_GT(e.server, 10u);
     f.ExpectAgree(bot);
+    EXPECT_EQ(OwnRosterTeam(*bot.client), sim::kSiegeAttackers) << "a member's roster";
     // Back out south past 124 m: a world zone again.
     bot.input.moveZ = -127;
     ASSERT_TRUE(f.Until([&] { return f.server.ZoneOfSlot(slot) != eventZone; }, 900)) << f.server.CastleWorldLine();
     bot.input.moveZ = 0;
     ASSERT_TRUE(f.Until([&] { return f.Settled(); }, 20000));
+    // The owner's report of 2026-12-09: the roster that names the leaver's team went to the event's members only, so the
+    // leaver kept team 2 and predicted its own Punch's shove (the server then took it back). The leaver gets its roster.
+    EXPECT_EQ(OwnRosterTeam(*bot.client), sim::kNoTeam) << "the leaver's roster";
     EXPECT_EQ(bot.client->Prediction().snaps, snapsBefore);
     f.ExpectAgree(bot);
     EXPECT_FALSE(f.server.Failed());
@@ -266,6 +278,7 @@ TEST(EventZone, ACastFromOutsideTheDomeIsRefused) {
     Field::Bot& bot = f.AddBot();
     ASSERT_TRUE(f.Until([&] { return bot.client->State() == net::ClientState::Playing; }, 1200));
     const uint8_t slot = bot.client->Slot();
+    StandAt(f, bot, w.event.domeCentre + glm::vec2(0.0f, 150.0f));   // within kEventLoadMetres (200 m): the event zone loads
     ASSERT_TRUE(f.Until([&] { return Built(f.server); }, 20000)) << f.server.CastleWorldLine();
     const glm::vec2 centre = w.event.domeCentre;
     // In the band, 104 m south: a member of the event zone, outside the dome. It looks north and a little down.
@@ -303,6 +316,7 @@ TEST(EventZone, TheResetBringsThePristineCastleBackToAClientInView) {
     Field::Bot& bot = f.AddBot();
     ASSERT_TRUE(f.Until([&] { return bot.client->State() == net::ClientState::Playing; }, 1200));
     const uint8_t slot = bot.client->Slot();
+    StandAt(f, bot, w.event.domeCentre + glm::vec2(0.0f, 150.0f));   // within kEventLoadMetres (200 m): the event zone loads
     ASSERT_TRUE(f.Until([&] { return Built(f.server); }, 20000)) << f.server.CastleWorldLine();
     const glm::vec2 centre = w.event.domeCentre;
     StandAt(f, bot, centre + glm::vec2(0.0f, 80.0f));
@@ -362,6 +376,7 @@ TEST(EventZone, TheResetIsSpreadOverTicksAndEveryChunkComesBack) {
     Field::Bot& bot = f.AddBot();
     ASSERT_TRUE(f.Until([&] { return bot.client->State() == net::ClientState::Playing; }, 1200));
     const uint8_t slot = bot.client->Slot();
+    StandAt(f, bot, w.event.domeCentre + glm::vec2(0.0f, 150.0f));   // within kEventLoadMetres (200 m): the event zone loads
     ASSERT_TRUE(f.Until([&] { return Built(f.server); }, 20000)) << f.server.CastleWorldLine();
     const glm::vec2 centre = w.event.domeCentre;
     StandAt(f, bot, centre + glm::vec2(0.0f, 80.0f));
@@ -446,6 +461,7 @@ TEST(EventZone, IdleRegenerationLeavesTheDomeToTheCastleReset) {
     Field::Bot& bot = f.AddBot();
     ASSERT_TRUE(f.Until([&] { return bot.client->State() == net::ClientState::Playing; }, 1200));
     const uint8_t slot = bot.client->Slot();
+    StandAt(f, bot, w.event.domeCentre + glm::vec2(0.0f, 150.0f));   // within kEventLoadMetres (200 m): the event zone loads
     ASSERT_TRUE(f.Until([&] { return Built(f.server); }, 20000)) << f.server.CastleWorldLine();
     const glm::vec2 centre = w.event.domeCentre;
     StandAt(f, bot, centre + glm::vec2(0.0f, 80.0f));
@@ -473,7 +489,7 @@ TEST(EventZone, IdleRegenerationLeavesTheDomeToTheCastleReset) {
     EXPECT_TRUE(f.server.IsModified(inDome)) << "the dome is the castle's: " << f.server.RegenLine();
     EXPECT_GE(f.server.RegenCellsReset(), 1u);
     // The castle's reset makes it again, as before.
-    ASSERT_NE(f.server.EventZoneId(), 0u) << "the event zone stays 60 s after the last player left 300 m";
+    ASSERT_NE(f.server.EventZoneId(), 0u) << "the event zone stays 60 s after the last player left 200 m";
     ASSERT_TRUE(f.server.ResetCastleNow());
     EXPECT_FALSE(f.server.IsModified(inDome));
     EXPECT_EQ(f.server.CastleResets(), 1u);

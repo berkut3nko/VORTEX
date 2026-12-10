@@ -299,7 +299,7 @@ namespace vortex::sim {
         const int64_t gravityCmS2 = Finite(gravity) ? std::max<int64_t>(std::llround(static_cast<double>(gravity) * 100.0), 1) : 981;
 
         zones.zones->ForEachLive(zones.tick, reachMin, reachMax, [&](const Zone& z) {
-            if ((z.teamMask & zones.teamBit) == 0) return;
+            if ((z.teamMask & zones.teamBit) == 0 || ZoneSpares(z, zones.player)) return;
             const voxel::ShapeQ& sh = z.shape;
             const glm::i64vec3 a(sh.a), b(sh.b);
             const int64_t R = sh.radiusQ;
@@ -436,8 +436,20 @@ namespace vortex::sim {
         }
         state.status = static_cast<uint8_t>(charging ? state.status | PlayerStatus_Charging : state.status & ~PlayerStatus_Charging);
 
-        // The gate: chunks loaded and a collider built at least once (never "re-cooked yet").
-        if (!terrain.HasCollider(PlayerBounds(state.position, tuning))) {
+        // The gate: chunks loaded and a collider built at least once (never "re-cooked yet"), where the player is and where
+        // this step can carry it (its velocity for one tick, and a push or a dash that starts now): a fast fall never enters a chunk with no collider.
+        math::AABB gate = PlayerBounds(state.position, tuning);
+        if (dt > 0.0f && Finite(state.velocity.x) && Finite(state.velocity.y) && Finite(state.velocity.z)) {
+            const glm::vec3 travel = state.velocity * dt;
+            gate = math::AABB(glm::min(gate.min, gate.min + travel), glm::max(gate.max, gate.max + travel));
+            // A push or a dash that starts this tick (a Leap's launch, a Dash) is not in the velocity yet: its speed widens
+            // the box on every side (integers from the state, the same on every machine).
+            const int pushMost = std::max({std::abs(static_cast<int>(state.push[0])), std::abs(static_cast<int>(state.push[1])),
+                                           std::abs(static_cast<int>(state.push[2]))});
+            const int dashCmS = state.dashLeft > 0 ? static_cast<int>(kDashSpeedCmS) : 0;
+            if (pushMost + dashCmS > 0) gate.Expand(static_cast<float>(pushMost + dashCmS) / 100.0f * dt);
+        }
+        if (!terrain.HasCollider(gate)) {
             state.flags = static_cast<uint8_t>(state.flags | PlayerFlag_Held);
             r.held = true;
             return r;
@@ -551,6 +563,25 @@ namespace vortex::sim {
                 physics.SetCharacterState(character, cs.position, cs.velocity);
                 r.pushedBack = true;
             }
+        }
+        {
+            // The fall speed cap, and the sky limit over a full-height window's build ceiling (rule revision 9).
+            bool clamped = false;
+            const float maxFall = static_cast<float>(kMaxFallCmS) / 100.0f;
+            if (cs.velocity.y < -maxFall) {
+                cs.velocity.y = -maxFall;
+                clamped = true;
+            }
+            if (zones.world != nullptr && zones.world->FullHeight()) {
+                const float top = static_cast<float>(zones.world->BuildCeiling()) + kSkyLimitOverCeilingMetres;
+                if (cs.position.y > top) {
+                    cs.position.y = top;
+                    cs.velocity.y = std::min(cs.velocity.y, 0.0f);
+                    state.push[1] = 0;
+                    clamped = true;
+                }
+            }
+            if (clamped) physics.SetCharacterState(character, cs.position, cs.velocity);
         }
         state.position = cs.position;
         state.velocity = cs.velocity;

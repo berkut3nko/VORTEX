@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -141,12 +142,108 @@ TEST(TurningTable, IgniteMap) {
     EXPECT_EQ(ignite[ids.leavesAutumn], ids.foliageK1);
     EXPECT_EQ(ignite[ids.grass], ids.scorched);
     EXPECT_EQ(ignite[ids.grassDry], ids.scorched);
+    // [spread-S2] The other members and ground cover (spread.md "Materials of S2").
+    EXPECT_EQ(ignite[ids.deadwood], ids.woodK1);
+    EXPECT_EQ(ignite[ids.barkPale], ids.woodK1);
+    EXPECT_EQ(ignite[ids.needles], ids.foliageK1);
+    EXPECT_EQ(ignite[ids.clothOchre], ids.foliageK1);
+    EXPECT_EQ(ignite[ids.thatch], ids.thatchK1);
+    EXPECT_EQ(ignite[ids.moss], ids.scorched);
+    EXPECT_EQ(ignite[ids.litter], ids.scorched);
     EXPECT_EQ(ignite[ids.bedrock], ids.bedrock);
     EXPECT_EQ(ignite[ids.stone], ids.stone);
     EXPECT_EQ(ignite[0], 0);
     uint32_t named = 0;
     for (uint32_t id = 0; id < 256; ++id) named += ignite[id] != id ? 1u : 0u;
-    EXPECT_EQ(named, 6u);
+    EXPECT_EQ(named, 19u);   // 15 members of the fire classes, 4 ground covers
+}
+
+// [spread-S2] Thatch's 5 ids come after the cloth ids (no id is renumbered); its stages glow and weaken as timber's.
+TEST(Materials, ThatchStagesAreAppendedAfterTheCloth) {
+    MaterialLibrary library;
+    const WorldMaterials ids = RegisterDefaultWorldMaterials(library);
+    EXPECT_EQ(ids.clothIndigo, kClothFirstId + 2);
+    EXPECT_EQ(ids.thatchK1, kClothFirstId + 3);
+    EXPECT_EQ(ids.thatchB1, kClothFirstId + 5);
+    const char* names[] = {"thatch_k1", "thatch_k2", "thatch_b1", "thatch_b2", "thatch_b3"};
+    for (int i = 0; i < 5; ++i) {
+        const uint8_t id = static_cast<uint8_t>(ids.thatchK1 + i);
+        EXPECT_EQ(library.Name(kWorldPalette, id), names[i]);
+        EXPECT_NE(library.Get(kWorldPalette, id).flags & MaterialFlag_Burning, 0u) << names[i];
+        EXPECT_EQ(library.Get(kWorldPalette, id).flags & MaterialFlag_Flammable, 0u) << names[i];
+    }
+    const Material& thatch = library.Get(kWorldPalette, ids.thatch);
+    EXPECT_EQ(library.Get(kWorldPalette, static_cast<uint8_t>(ids.thatchB1 + 2)).strength[0], thatch.strength[0] / 3);
+}
+
+// [spread-S2] Which materials burn (spread.md "Materials of S2"): a class per member, ground cover only scorches, and
+// stone, metal, earth, sand, water, tiles, slate, daub and the castle's gate oak never burn.
+TEST(SpreadTable, EveryMaterialHasItsFireKind) {
+    MaterialLibrary library;
+    const WorldMaterials ids = RegisterDefaultWorldMaterials(library);
+    const SpreadTable t = BuildSpreadTable(ids);
+    const std::vector<std::pair<uint8_t, SpreadClass>> members = {
+        {ids.planks, Class_Planks},  {ids.wood, Class_Wood},       {ids.deadwood, Class_Wood},     {ids.barkPale, Class_Wood},
+        {ids.leaves, Class_Foliage}, {ids.leavesAutumn, Class_Foliage}, {ids.needles, Class_Foliage}, {ids.reed, Class_Foliage},
+        {ids.fern, Class_Foliage},   {ids.flowerYellow, Class_Foliage}, {ids.flowerViolet, Class_Foliage},
+        {ids.clothCrimson, Class_Foliage}, {ids.thatch, Class_Thatch}};
+    for (const auto& [id, cls] : members) {
+        EXPECT_EQ(t.kind[id], SpreadKind::Flammable) << library.Name(kWorldPalette, id);
+        EXPECT_EQ(t.cls[id], cls) << library.Name(kWorldPalette, id);
+    }
+    for (const uint8_t cover : {ids.grass, ids.grassDry, ids.moss, ids.litter}) EXPECT_EQ(t.kind[cover], SpreadKind::GroundCover);
+    for (const uint8_t inert : {ids.stone, ids.stoneDark, ids.granite, ids.iron, ids.gold, ids.dirt, ids.mud, ids.sand, ids.gravel, ids.snow,
+                                ids.slate, ids.roofTile, ids.wattleDaub, ids.oakIron, ids.charredWood, ids.scorched, ids.knitIron, ids.ice})
+        EXPECT_EQ(t.kind[inert], SpreadKind::None) << library.Name(kWorldPalette, inert);
+    EXPECT_EQ(t.kind[ids.water], SpreadKind::WetSource);
+    // Every burning id ends: its stages run forward to a residue that is not burning.
+    for (uint32_t id = 1; id < 256; ++id) {
+        if (t.kind[id] != SpreadKind::Burning) continue;
+        uint32_t at = id, steps = 0;
+        while (t.kind[at] == SpreadKind::Burning && steps < 64) {
+            EXPECT_GT(t.stage[t.next[at]] == 0 ? 255u : t.stage[t.next[at]], t.stage[at]) << id;
+            at = t.next[at];
+            ++steps;
+        }
+        EXPECT_NE(t.kind[at], SpreadKind::Burning) << "id " << id << " never burns out";
+    }
+}
+
+// [spread-S2] The step writes through Burn and Douse (spread.md "[spread-S2]: fire in a session", item 1): for every
+// id the rule can change, one of the two maps gives the rule's result.
+TEST(TurningTable, BurnAndDouseMatchTheRule) {
+    MaterialLibrary library;
+    const WorldMaterials ids = RegisterDefaultWorldMaterials(library);
+    const SpreadTable t = BuildSpreadTable(ids);
+    const TurningTable turning = BuildTurningTable(ids);
+    const TurningMap& burn = turning.maps[Map_Burn];
+    const TurningMap& douse = turning.maps[Map_Douse];
+    for (uint32_t id = 0; id < 256; ++id) {
+        const SpreadClassDef& c = t.classes[t.cls[id]];
+        switch (t.kind[id]) {
+            case SpreadKind::Flammable: EXPECT_EQ(burn[id], c.firstKindle) << id; break;
+            case SpreadKind::Burning:
+                EXPECT_EQ(burn[id], t.next[id]) << id;
+                EXPECT_EQ(douse[id], t.stage[id] <= c.K ? c.quenchEarly : c.quenchLate) << id;
+                break;
+            default: EXPECT_EQ(burn[id], id) << id; break;
+        }
+    }
+}
+
+// [spread-S2] A thatch roof lit at one corner burns sideways and is gone, with nothing left burning, in a fixed bound.
+TEST(SpreadRule, ThatchRoofBurnsAway) {
+    FireYard yard;
+    yard.Fill({4, 10, 4}, {28, 11, 28}, yard.m.thatch);
+    yard.At(4, 10, 4) = yard.m.thatchK1;
+    int steps = 0;
+    while (yard.Count([&yard](uint8_t id) { return yard.Burning(id) || id == yard.m.thatch; }) > 0 && steps < 400) {
+        yard.Step();
+        ++steps;
+    }
+    EXPECT_LT(steps, 400) << "the roof burnt away";
+    EXPECT_EQ(yard.Count([](uint8_t id) { return id != 0; }), 0u) << "thatch ends as air";
+    std::printf("thatch roof 24 x 24 voxels: gone after %d steps\n", steps);
 }
 
 TEST(SpreadTable, BedrockIsInert) {

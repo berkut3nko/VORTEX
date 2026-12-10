@@ -6,6 +6,7 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -146,8 +147,9 @@ TEST(Stream, APulseCostsItsManaAndPoursASmallPuddle) {
     EXPECT_EQ(yard.Pulse(glm::vec3(0.0f, -0.5f, -1.0f), sim::kRisingSpire).refusal, sim::SpellRefusal::NotBuilt);
 }
 
-// A held stream from a full pool: pulses every streamPeriodTicks until the pool runs dry in a few seconds; the metal
-// piles up where it lands.
+// A held stream from a full pool: pulses every streamPeriodTicks until the pool runs dry after several seconds (about
+// 5.7 s at 6.5 mana a pulse against the regeneration's 15 a second). The aim sweeps to and fro across about 2 m, as a player's
+// does: about 35 pulses at one spot pile the metal up to the hands, and the next pulses are refused Missed (no mana).
 TEST(Stream, AHeldStreamDrainsAFullPoolInAFewSeconds) {
     StreamYard yard;
     ASSERT_TRUE(yard.initialized);
@@ -156,7 +158,9 @@ TEST(Stream, AHeldStreamDrainsAFullPoolInAFewSeconds) {
     for (uint32_t i = 0; i < 900 && dryTick == 0; ++i) {
         const uint32_t tick = yard.simulation.Tick();
         if (sim::StreamPulseDue(yard.ctx, yard.table, 1, true, sim::kMoltenPour, tick)) {
-            const sim::CastSpellResult r = yard.Pulse(glm::vec3(0.0f, -0.45f, -1.0f));
+            const uint32_t k = (pulses + refused) % 20;
+            const float across = -0.6f + 0.12f * static_cast<float>(k < 10 ? k : 20 - k);
+            const sim::CastSpellResult r = yard.Pulse(glm::vec3(across, -0.45f, -1.0f));
             if (r.refusal == sim::SpellRefusal::None) ++pulses;
             else ++refused;
         }
@@ -166,8 +170,73 @@ TEST(Stream, AHeldStreamDrainsAFullPoolInAFewSeconds) {
     const double seconds = (dryTick - start) / 60.0;
     std::printf("stream: %u pulses, %u refused, dry after %.2f s\n", pulses, refused, seconds);
     EXPECT_GT(dryTick, start);
-    EXPECT_GE(seconds, 2.5);
-    EXPECT_LE(seconds, 6.0);
-    EXPECT_GE(pulses, 12u);
+    EXPECT_GE(seconds, 4.5) << "a full pool pours for several seconds (3.8 s at 8 mana a pulse)";
+    EXPECT_LE(seconds, 8.0);
+    EXPECT_GE(pulses, 25u);
     EXPECT_EQ(refused, 0u);
+}
+
+// The playtest of 2026-12-09 ("metal pour consume to much mana"): a useful pour costs about half the pool (the
+// regeneration counted). Pulses aimed at one spot pile up into a pile about 2 m across that blocks a path (at 8 mana
+// and 48 voxels a pulse half the pool bought 10 pulses: 219 knit voxels, 1.6 m).
+TEST(Stream, AUsefulPuddleTakesAboutHalfThePool) {
+    StreamYard yard;
+    ASSERT_TRUE(yard.initialized);
+    const uint32_t start = yard.simulation.Tick();
+    const uint16_t pool = yard.table.manaPool;
+    uint32_t pulses = 0, stopTick = 0;
+    // Hold until the pool is half spent (the regeneration counted), then release.
+    for (uint32_t i = 0; i < 1200 && stopTick == 0; ++i) {
+        const uint32_t tick = yard.simulation.Tick();
+        if (pool - sim::ManaAt(yard.table, yard.ctx.casters[1], tick) >= pool / 2) stopTick = tick;
+        else if (sim::StreamPulseDue(yard.ctx, yard.table, 1, true, sim::kMoltenPour, tick) &&
+                 yard.Pulse(glm::vec3(0.0f, -0.45f, -1.0f)).refusal == sim::SpellRefusal::None)
+            ++pulses;
+        yard.Step();
+    }
+    ASSERT_GT(stopTick, start);
+    for (int i = 0; i < 600; ++i) yard.Step();   // every pulse lands and sets
+    // The puddle's extent: the columns that hold knit over the ground.
+    const uint8_t knitId = yard.simulation.WorldMaterialIds().knitIron;
+    int minX = 1 << 20, maxX = -(1 << 20), minZ = 1 << 20, maxZ = -(1 << 20);
+    uint32_t knit = 0;
+    for (int z = -96; z < 32; ++z)
+        for (int x = -64; x < 64; ++x)
+            for (int y = G; y < G + 12; ++y)
+                if (yard.simulation.World().GetVoxel({x, y, z}) == knitId) {
+                    ++knit;
+                    minX = std::min(minX, x), maxX = std::max(maxX, x), minZ = std::min(minZ, z), maxZ = std::max(maxZ, z);
+                }
+    const double acrossX = (maxX - minX + 1) * kVs, acrossZ = (maxZ - minZ + 1) * kVs;
+    std::printf("stream: half the pool poured %u pulses in %.2f s: %u knit voxels, %.2f x %.2f m\n", pulses, (stopTick - start) / 60.0, knit,
+                acrossX, acrossZ);
+    EXPECT_GE(pulses, 13u) << "half the pool pours about 3 s";
+    EXPECT_GE(knit, 400u);
+    EXPECT_GE(std::min(acrossX, acrossZ), 1.7) << "half the pool blocks a path";
+}
+
+// The owner, 2026-12-09: "increase molten pour force of pouring stream". Aimed level, the jet lands about twice as far
+// out as the 7 m/s stream did, and pours twice the metal a second.
+TEST(Stream, TheJetThrowsFarAndPoursFast) {
+    const auto levelReach = [](uint32_t speedFine, uint16_t volume) {
+        StreamYard yard;
+        EXPECT_TRUE(yard.initialized);
+        yard.table.spells[sim::kMoltenPour].pour.streamSpeedFine = speedFine;
+        yard.table.spells[sim::kMoltenPour].pour.streamVolume = volume;
+        const sim::CastSpellResult r = yard.Pulse(glm::vec3(0.0f, 0.0f, -1.0f));
+        EXPECT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+        std::printf("stream: speed %u fine, %u voxels: lands %.2f m out after %u ticks, %u visits\n", speedFine, unsigned{volume},
+                    -r.hitQ.z / 128.0, r.flightTicks, r.stats.visits);
+        return -r.hitQ.z / 128.0;
+    };
+    const sim::SpellTable table = sim::BuildSpellTable(kVs);
+    const sim::PourDef& p = table.spells[sim::kMoltenPour].pour;
+    const double before = levelReach(static_cast<uint32_t>(std::lround(7.0 / kVs / 60.0 * 4096.0)), 48);
+    const double after = levelReach(p.streamSpeedFine, p.streamVolume);
+    const double perSecond = 60.0 / p.streamPeriodTicks;
+    std::printf("stream: reach %.2f -> %.2f m; %.0f voxels and %.1f mana a second\n", before, after, p.streamVolume * perSecond,
+                p.streamMana / 60.0 * perSecond);
+    EXPECT_GE(after, 5.0) << "a forceful jet";
+    EXPECT_GE(after, 1.6 * before);
+    EXPECT_GE(p.streamVolume * perSecond, 480.0);
 }

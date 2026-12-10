@@ -55,6 +55,8 @@ namespace vortex::net {
         z->size = size;
         z->simulation = std::make_unique<sim::Simulation>(config);
         if (!z->simulation->Initialize(zoneSet.generator)) return nullptr;
+        // All-or-nothing edits: an op that meets a chunk this zone has not loaded changes nothing (CheckOp).
+        z->simulation->World().SetWholeEdits(true);
         sim::SetPlayAreaWalls(z->simulation->Physics(), playArea, settings.player);   // StepPlayer's walls (WP1)
         // Every destruction of a replicated entity becomes an EntityDespawn (stage 6).
         z->simulation->Scene().Registry().on_destroy<scene::NetId>().connect<&Zone::OnNetIdDestroyed>(*z);
@@ -185,6 +187,7 @@ namespace vortex::net {
         pl.state.velocity.z = 0.0f;
         sim::RestorePlayer(zone->simulation->Physics(), pl.character, pl.state);
         ++zoneSet.leashedTicks;
+        peer.leashWallTick = Tick();
     }
 
     bool Server::Impl::LeashSpares(const Peer& peer) const {
@@ -237,6 +240,8 @@ namespace vortex::net {
         if (entity) {
             stats.entityEventBytes += bytes;
             entityCredit -= static_cast<int64_t>(bytes);
+        } else if (spreadEmitting) {
+            stats.spreadBytes += bytes;   // [spread-S2] the fire's own byte credit paid it (SpreadDriver)
         } else {
             eventCredit -= static_cast<int64_t>(bytes);
         }
@@ -340,8 +345,32 @@ namespace vortex::net {
         Log::Info("Light: {} lit again at tick {}", out.size(), Tick());
     }
 
-    bool Server::Impl::CheckOp(const sim::OpResult& r) {
+    bool Server::Impl::CheckOp(const sim::OpResult& r, const sim::WorldOp* op) {
         if (r.Complete()) return true;
+        if (r.report.refusedWhole && !Zoned()) {
+            // A fixed window holds every op (sim::CastFitsRegion and the margins): a refusal there is a broken session.
+            ++stats.incompleteOps;
+            Fail("an operation met chunks that are not loaded in the server's fixed window");
+            return false;
+        }
+        if (r.report.refusedWhole) {
+            // A chunk it touches is not loaded in this sim zone (a moving zone's loading strip): the world refused it
+            // whole (World::SetWholeEdits), so nothing changed here; it is not sent, and no client applies it either.
+            ++stats.opsRefusedNotLoaded;
+            if (stats.opsRefusedNotLoaded <= 20 || stats.opsRefusedNotLoaded % 100 == 0) {
+                const glm::ivec3 c = r.report.skipped.empty() ? glm::ivec3(0) : r.report.skipped.front();
+                const voxel::World& w = zone->simulation->World();
+                const glm::ivec3 lo = w.WindowMinChunk(), hi = lo + w.WindowSize() - glm::ivec3(1);
+                const bool inside = glm::all(glm::greaterThanEqual(c, lo)) && glm::all(glm::lessThanEqual(c, hi));
+                const char* where = !inside ? "outside the window" : w.StateOf(c) == voxel::CellState::Loading ? "loading" : "not loaded";
+                Log::Warn("Server: an operation{}{} in zone {} at tick {} touches {} chunk(s) that are not loaded, first ({}, {}, {}) {} "
+                          "(window ({}, {}, {})..({}, {}, {})): refused whole, not sent ({} so far)",
+                          op != nullptr ? " of kind " : "", op != nullptr ? std::to_string(static_cast<int>(op->kind)) : std::string{}, zone->id,
+                          Tick(), r.report.skipped.size(), c.x, c.y, c.z, where, lo.x, lo.y, lo.z, hi.x, hi.y, hi.z,
+                          stats.opsRefusedNotLoaded);
+            }
+            return false;
+        }
         ++stats.incompleteOps;
         Fail("an operation met chunks that are not loaded or have no store slot in the server's own window");
         return false;
@@ -706,6 +735,7 @@ namespace vortex::net {
         s.BuildYard();
         if (s.failed) return false;
         s.StartVillage();   // the village zone and its gate doors (a land world server with sim zones)
+        s.StartDoors();     // the building doors of the land structures (a land world server with sim zones)
         s.probes = ProbeChunks(s.region, *generator);
         // Stage 8: the spawn's colliders, built once now and kept (ColliderFocus): a join never cooks them.
         {
@@ -746,10 +776,12 @@ namespace vortex::net {
         s.Receive();
         lap(0);
         if (s.Zoned() && !s.failed) s.StepZones();   // [world-2b] the grouping, the moves, the ends
+        if (!s.failed) s.StepDoors();                 // the building doors near each zone's players
         // [world-2b] Every sim zone in turn, on one clock (a session without zone_window has one).
         std::vector<Zone*> order;
         for (const std::unique_ptr<Zone>& z : s.zoneSet.zones) order.push_back(z.get());
         if (s.MovingWindow() && s.Tick() % 600 == 0) Log::Info("{}", s.WorldLine());
+        if (s.buildingDoors && s.Tick() > 0 && s.Tick() % 600 == 0) Log::Info("{}", s.DoorLine());
         lap(1);
         for (Zone* z : order) {
             Impl::ZoneScope scope(s, *z);
@@ -767,6 +799,7 @@ namespace vortex::net {
             if (z == order.front()) s.RefillCredits();
             s.RunCasts();
             s.RunScheduledSpells();
+            s.RunSpread();
             lap(4);
         }
         {
@@ -785,7 +818,7 @@ namespace vortex::net {
             s.StepTethers();        // [mech-5] the rope tool's tethers reel and pull
             s.StepRopeCuts(tick);   // [mech-2] lost anchors and loads, before the mechanisms' step
             s.StepWinches(tick);    // [mech-3] the crews of the winches
-            if (!z->mechanisms.empty()) {
+            if (s.HasMechanisms(*z)) {
                 const sim::MechanismStepResult moved = sim::StepMechanisms(*z->simulation, tick, true);
                 s.stats.mechanismCrushed += moved.crushed;
                 s.EmitMechanismChanges(moved.changes);

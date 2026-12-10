@@ -616,6 +616,58 @@ TEST(Magic, PermafrostClimbLaysLedgesUpTheFacedWall) {
     EXPECT_EQ(yard.Count({18, kG, 32}, {24, kG + 8, 64}, m.ice), 0u) << "nothing under the stroke";
 }
 
+// The playtest of 2026-12-09 ("permafrost seems un updated"): a player aims at the ground in front of a wall, or draws up
+// from the floor at its foot, and the floor hit laid the old flat sheet. A floor hit within wallProbe of a wall, along the
+// aim, climbs that wall; a floor hit with no wall near keeps the sheet.
+TEST(Magic, PermafrostClimbAtAWallsFootClimbsTheWall) {
+    FrostYard yard;
+    ASSERT_TRUE(yard.initialized);
+    const voxel::WorldMaterials& m = yard.Ids();
+    yard.World().FillBox({24, kG, -72}, {32, kG + 64, 72}, m.stone);   // the face at x = 3 m
+
+    // A tap at the floor 0.75 m in front of the wall: the same 5 ledges as a tap at the face.
+    const sim::CastSpellResult tap = yard.Cast(sim::kPermafrostClimb, 0, 1, glm::dvec3(0.0, kGround + kEye, -6.0), glm::dvec3(2.25, kGround, -6.0));
+    ASSERT_EQ(tap.refusal, sim::SpellRefusal::None) << sim::ToString(tap.refusal);
+    EXPECT_EQ(tap.stats.steps, 5u) << "a floor hit at the wall's foot climbs the wall";
+    yard.Land(tap);
+    EXPECT_EQ(yard.World().GetVoxel({23, kG + 6 - 1, -48 - 4}), m.ice) << "the first ledge on the face";
+    EXPECT_EQ(yard.Count({8, kG, -60}, {19, kG + 2, -36}, m.ice), 0u) << "no sheet on the floor";
+
+    // A Rise stroke drawn from the floor at the wall's foot up the face to 2.6 m: two ledges, from the floor up.
+    // Sampled as the client samples: across the floor to the foot, then up the face.
+    std::vector<glm::dvec3> stroke{glm::dvec3(2.5, kGround + 0.01, 0.0), glm::dvec3(2.75, kGround + 0.01, 0.0)};
+    for (double y = 0.25; y < 2.6; y += 0.25) stroke.push_back(glm::dvec3(2.99, kGround + y, 0.0));
+    stroke.push_back(glm::dvec3(2.99, kGround + 2.6, 0.0));
+    const sim::CastSpellResult rise = yard.CastDrawn(sim::kPermafrostClimb, glm::dvec3(0.0, kGround + kEye, 0.0), glm::dvec3(2.5, kGround, 0.0), 1000,
+                                                     sim::GestureKind::Rise, stroke);
+    ASSERT_EQ(rise.refusal, sim::SpellRefusal::None) << sim::ToString(rise.refusal);
+    EXPECT_GE(rise.stats.steps, 3u) << "the stroke from the floor climbs the wall";
+    yard.Land(rise);
+    EXPECT_GT(yard.Count({18, kG + 4, -8}, {24, kG + 22, 8}, m.ice), 50u) << "ledges on the face";
+
+    // A floor hit with no wall within reach along the aim: the sheet, as before.
+    const sim::CastSpellResult open = yard.Cast(sim::kPermafrostClimb, 0, 1, glm::dvec3(0.0, kGround + kEye, 6.0), glm::dvec3(-2.25, kGround, 6.0));
+    ASSERT_EQ(open.refusal, sim::SpellRefusal::None) << sim::ToString(open.refusal);
+    EXPECT_EQ(open.stats.steps, 0u) << "open ground keeps the sheet";
+
+    // An oblique aim (mostly along the wall): the main axis finds no wall, the other axis does.
+    const sim::CastSpellResult oblique = yard.Cast(sim::kPermafrostClimb, 0, 1, glm::dvec3(2.0, kGround + kEye, 1.5), glm::dvec3(2.5, kGround, 4.0));
+    ASSERT_EQ(oblique.refusal, sim::SpellRefusal::None) << sim::ToString(oblique.refusal);
+    EXPECT_EQ(oblique.stats.steps, 5u) << "an oblique aim at the wall's foot climbs it";
+
+    // A kerb one voxel high in front of the wall stops the probe: the sheet.
+    yard.World().FillBox({20, kG, 56}, {21, kG + 1, 68}, m.stone);
+    const sim::CastSpellResult kerb = yard.Cast(sim::kPermafrostClimb, 0, 1, glm::dvec3(0.0, kGround + kEye, 7.75), glm::dvec3(2.0, kGround, 7.75));
+    ASSERT_EQ(kerb.refusal, sim::SpellRefusal::None) << sim::ToString(kerb.refusal);
+    EXPECT_EQ(kerb.stats.steps, 0u) << "a kerb is not a wall";
+
+    // Without the probe (the live build of the playtest) the same floor hit at the wall's foot laid the sheet.
+    yard.table.spells[sim::kPermafrostClimb].wallProbe = 0;
+    const sim::CastSpellResult old = yard.Cast(sim::kPermafrostClimb, 0, 1, glm::dvec3(0.0, kGround + kEye, -3.0), glm::dvec3(2.25, kGround, -3.0));
+    ASSERT_EQ(old.refusal, sim::SpellRefusal::None) << sim::ToString(old.refusal);
+    EXPECT_EQ(old.stats.steps, 0u) << "the old behaviour: a floor hit is a sheet";
+}
+
 TEST(Propagate, PlumeLeavesNoFrontCellHanging) {
     FrostYard yard;
     ASSERT_TRUE(yard.initialized);

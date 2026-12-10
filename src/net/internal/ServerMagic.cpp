@@ -74,6 +74,9 @@ namespace vortex::net {
             }
             zone->castContext.spawns = sim::SpawnAreasOf(spawns, w);
         }
+        // No fire lights in any team's spawn area (fire is nobody's: every spawn is an enemy one to it).
+        zone->spread.noFire.clear();
+        for (const sim::SpawnArea& a : zone->castContext.spawns) zone->spread.noFire.emplace_back(a.min, a.max);
     }
 
     bool Server::Impl::SpellAllowed(const Peer& p, const sim::PlayerInput& input, uint32_t tick) const {
@@ -88,7 +91,7 @@ namespace vortex::net {
         return sim::ManaAt(spellTable, c, tick) >= sim::SpellManaCost(spellTable, input.spell, sim::SpellGesture{});
     }
 
-    void Server::Impl::CaptureSpell(Peer& p, const sim::PlayerInput& input, const sim::PlayerState& at, uint8_t chargeTicks) {
+    void Server::Impl::CaptureSpell(Peer& p, const sim::PlayerInput& input, const sim::PlayerState& at, uint8_t chargeTicks, bool moveStarted) {
         Player& pl = *p.player;
         if (input.spell < 16) pl.spellElement = static_cast<uint8_t>(sim::ElementOf(input.spell));
         const auto reject = [&](CastRejection why) {
@@ -110,7 +113,7 @@ namespace vortex::net {
             return reject(RejectionOf(why));
         sim::TakeCapture(zone->castContext, spellTable, cast, input.tick);
         // A spell ends the spawn protection where a charge would have (sim::SpendCharge).
-        if (Fighting() && fight.round.phase != sim::RoundPhase::Warmup) fight.fighters[p.slot].protectedUntil = 0;
+        if (CastEndsProtection()) fight.fighters[p.slot].protectedUntil = 0;
         QueuedCast q;
         if (const auto g = pl.gestures.find(input.tick); g != pl.gestures.end()) {
             q.hasGesture = true;
@@ -119,6 +122,7 @@ namespace vortex::net {
         }
         q.spell = true;
         q.chargeTicks = chargeTicks;
+        q.moveStarted = moveStarted;
         q.team = cast.team;
         q.request.player = cast.player;
         q.request.inputTick = input.tick;
@@ -134,7 +138,7 @@ namespace vortex::net {
 
     void Server::Impl::CaptureStream(Peer& p, const sim::PlayerInput& input, const sim::PlayerState& at) {
         Player& pl = *p.player;
-        if (Fighting() && fight.round.phase != sim::RoundPhase::Warmup) fight.fighters[p.slot].protectedUntil = 0;
+        if (CastEndsProtection()) fight.fighters[p.slot].protectedUntil = 0;
         QueuedCast q;
         q.spell = true;
         q.stream = true;
@@ -157,9 +161,12 @@ namespace vortex::net {
         const sim::PlayerState* at = pl.StateAt(in.tick);
         // The charge: the Charge ticks counted up to the tick before the Spell edge's (the repeats of its held input).
         const sim::PlayerState* before = in.tick > 0 ? pl.StateAt(in.tick - 1) : nullptr;
-        CaptureSpell(p, in, at != nullptr ? *at : pl.state, before != nullptr ? before->spellCharge : pl.state.spellCharge);
-        // Its client moved from the input's tick on: the move starts now, less the ticks it has run there.
-        if (allowed && sim::StartSpellMove(pl.state, in.spell, sim::LookDirection(in.yaw, in.pitch))) {
+        // Its client moved from the input's tick on: the move starts now, less the ticks it has run there (after the capture,
+        // which reads the state at the input's tick; a probe tells the capture whether it starts).
+        sim::PlayerState probe = pl.state;
+        const bool moves = allowed && sim::StartSpellMove(probe, in.spell, sim::LookDirection(in.yaw, in.pitch));
+        CaptureSpell(p, in, at != nullptr ? *at : pl.state, before != nullptr ? before->spellCharge : pl.state.spellCharge, moves);
+        if (moves && sim::StartSpellMove(pl.state, in.spell, sim::LookDirection(in.yaw, in.pitch))) {
             const uint32_t ran = now - in.tick;
             pl.state.dashLeft = static_cast<uint8_t>(pl.state.dashLeft > ran ? pl.state.dashLeft - ran : 0u);
         }
@@ -192,12 +199,22 @@ namespace vortex::net {
         return std::max<uint8_t>(pl.state.spellCharge, 1);
     }
 
-    uint32_t Server::Impl::EmitGroup(const sim::BlastResult& r) {
-        if (r.search.islandBoxUnloaded + r.search.attachedByUnloaded + r.search.neckUnloaded > 0)
-            Fail("an island search met a chunk that is not loaded (the window must hold every flood box)");
+    uint32_t Server::Impl::EmitGroup(const sim::BlastResult& r, bool unloadedSearchOk) {
+        // A search that met a chunk not loaded in this sim zone (its loading strip) freed nothing there: the server's own
+        // world decided it, and the clients apply only what is sent (the sim logs it). A landing at the window's edge
+        // (unloadedSearchOk) is the same. A fixed window holds every flood box (sim::CastFitsRegion): there it is a
+        // broken session.
+        if (r.search.islandBoxUnloaded + r.search.attachedByUnloaded + r.search.neckUnloaded > 0) {
+            if (Zoned() || unloadedSearchOk) ++stats.searchesNotLoaded;
+            else Fail("an island search met a chunk that is not loaded (the window must hold every flood box)");
+        }
         uint32_t emitted = 0;
         for (const sim::AppliedOp& applied : r.ops) {
-            if (failed || !CheckOp(applied.result)) break;
+            if (failed) break;
+            if (!CheckOp(applied.result, &applied.op)) {
+                if (failed) break;
+                continue;   // refused whole: nothing changed, nothing is sent
+            }
             EmitOp(applied.op, applied.result);
             ++emitted;
         }
@@ -229,14 +246,30 @@ namespace vortex::net {
                 p->player->gestures.erase(g);
             }
         }
+        // A Dash or a Meteor Leap moved its caster at its Spell edge (StepPlayer or LateSpell, after SpellAllowed found the
+        // mana): a run refused later (Outside at the map's or the zone's edge, the dome guard, a full edit store, an arc with
+        // no ground) still costs that mana, or such a move is free there. A move that never started costs nothing.
+        const auto chargeRefusedMove = [&] {
+            if (!q.moveStarted || q.player == 0) return;
+            const auto it = zone->castContext.casters.find(q.player);
+            if (it == zone->castContext.casters.end()) return;
+            sim::CasterState& c = it->second;
+            const uint32_t cost = sim::SpellManaCost(spellTable, cast.spell, sim::SpellGesture{});
+            const uint16_t have = sim::ManaAt(spellTable, c, Tick());
+            c.mana = static_cast<uint16_t>(have > cost ? have - cost : 0u);
+            c.manaTick = Tick();
+            ++stats.refusedMovesCharged;
+        };
         if (zoneSet.editStoreFull) {
             // [world-2b2] The edit store is over its cap: no new edits (open-world.md "The edit store").
+            chargeRefusedMove();
             ++stats.spellsRefused;
             MarkRejected(q, CastRejection::Outside);
             return;
         }
         if (castleEvent.world && DomeGuardRefuses(q.player, SpellAimPoint(q.request), kSpellGuardMetres)) {
             // [castle-8] The dome guard: a spell from outside the dome that may reach it (castle-siege.md "Entry").
+            chargeRefusedMove();
             ++stats.spellsRefused;
             MarkRejected(q, CastRejection::Outside);
             return;
@@ -270,6 +303,7 @@ namespace vortex::net {
         cast.chargePermille = sim::ChargePermille(spellTable, q.chargeTicks);
         cast.stream = q.stream;
         if (q.player != 0) cast.party = SpellParty(static_cast<uint8_t>(q.player - 1));
+        cast.pvp = !Fighting() && Rules().pvp;   // fight.md "Open-world PvP" (the castle event's members fight by team)
         const std::vector<sim::SpellStopper> stoppers = SpellStoppers();
         cast.stoppers = stoppers;
         const sim::CastSpellResult r = sim::CastSpell(*zone->simulation, spellTable, cast, zone->castContext, targets);
@@ -280,6 +314,8 @@ namespace vortex::net {
         stats.maxCastWork = std::max(stats.maxCastWork, work);
         stats.castsOverdue += overdue ? 1u : 0u;
         if (r.refusal != sim::SpellRefusal::None) {
+            // Rooted: no move started. NoMana at run time (an earlier spell spent it): the move still went, the pool empties.
+            if (r.refusal != sim::SpellRefusal::Rooted) chargeRefusedMove();
             ++stats.spellsRefused;
             MarkRejected(q, RejectionOf(r.refusal));
             return;
@@ -390,6 +426,90 @@ namespace vortex::net {
         for (const sim::Zone& z : zone->simulation->Zones().All())
             if (z.EndTick() > tick && zones.size() < kMaxBaselineZones) zones.push_back(z);
         return zones;
+    }
+
+    void Server::Impl::RunSpread() {
+        if (failed || !zone->simulation->Config().spread) return;
+        sim::SpreadDriver& driver = zone->spread;
+        if (Zoned() && !driver.mayIndex) {
+            // A chunk is stepped by one zone only: never one another zone's fire holds awake. One it holds dormant (it left
+            // that zone's window) moves here.
+            const Zone* self = zone;
+            driver.mayIndex = [this, self](const glm::ivec3& c) {
+                for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
+                    if (z.get() == self || !z->simulation || !z->spread.Indexes(c)) continue;
+                    if (!z->spread.IsDormant(c)) return false;
+                    z->spread.Forget(c);
+                }
+                return true;
+            };
+        }
+        if (Zoned() && Tick() % sim::kSpreadSlotTicks == 0) {
+            // Dormant chunks another zone holds loaded, and orphans this zone has loaded now, are taken over.
+            const std::vector<glm::ivec3> dormant = driver.DormantChunks();
+            if (!dormant.empty()) HandOverFire(*zone, dormant);
+            const voxel::World& world = zone->simulation->World();
+            std::erase_if(orphanFire, [&](const glm::ivec3& c) {
+                if (!world.IsChunkLoaded(c)) return false;
+                for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
+                    if (!z->simulation || !z->spread.Indexes(c)) continue;
+                    if (!z->spread.IsDormant(c)) return true;   // another zone steps it
+                    z->spread.Forget(c);
+                }
+                driver.Adopt(world, c);   // no fire left in it: nothing indexed, and it leaves the list
+                return true;
+            });
+        }
+        std::vector<sim::AppliedOp> ops;
+        zone->simulation->Replication().refuseNewPieces = entityCredit <= 0;
+        const std::vector<sim::BlastResult> sites = driver.Tick(*zone->simulation, nullptr, &ops);
+        zone->simulation->Replication().refuseNewPieces = false;
+        spreadEmitting = true;
+        for (const sim::AppliedOp& applied : ops) {
+            if (failed || !CheckOp(applied.result)) break;
+            EmitOp(applied.op, applied.result);
+            ++stats.spreadOps;
+        }
+        spreadEmitting = false;
+        // A site at the window's edge may meet a chunk that is not loaded: its search waits, the session goes on.
+        for (const sim::BlastResult& group : sites) {
+            if (failed) break;
+            stats.spreadOps += EmitGroup(group, true);
+        }
+        const std::vector<glm::ivec3> dropped = driver.TakeDropped();
+        if (Zoned() && !dropped.empty()) HandOverFire(*zone, dropped);
+    }
+
+    std::vector<glm::ivec3> Server::Impl::HandOverFire(Zone& from, std::span<const glm::ivec3> chunks) {
+        std::vector<glm::ivec3> left;
+        for (const glm::ivec3& c : chunks) {
+            bool taken = false;
+            for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
+                if (z.get() == &from || !z->simulation || !z->simulation->World().IsChunkLoaded(c)) continue;
+                if (z->spread.Indexes(c) && !z->spread.IsDormant(c)) {
+                    taken = true;   // that zone steps it already
+                    break;
+                }
+                z->spread.Adopt(z->simulation->World(), c);
+                taken = true;   // indexed there now, or no fire left in its copy
+                break;
+            }
+            if (taken) from.spread.Forget(c);
+            else left.push_back(c);
+        }
+        return left;
+    }
+
+    std::string Server::SpreadLine() const {
+        std::string out;
+        for (const auto& z : m_Impl->zoneSet.zones) {
+            if (!z->simulation) continue;
+            std::string line = sim::FormatSpreadLine(z->spread.Stats(), z->spread.StepIndex());
+            if (m_Impl->zoneSet.zones.size() > 1) line.insert(8, std::format("zone {}: ", z->id));
+            out += line + "\n";
+        }
+        out += std::format("Spread: server: ops {}, bytes {}", m_Impl->stats.spreadOps, m_Impl->stats.spreadBytes);
+        return out;
     }
 
     std::string Server::MagicLine() const {

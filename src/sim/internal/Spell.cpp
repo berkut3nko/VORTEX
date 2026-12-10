@@ -107,7 +107,7 @@ namespace vortex::sim {
                                      uint32_t{s.socketSpacing}, uint32_t{s.pegLengthQ}, uint32_t{s.aimLevel ? 1u : 0u}, uint32_t{s.armTicks},
                                      uint32_t{s.burstRadiusQ}, uint32_t{s.leapMaxTicks}, uint32_t{s.heatLifetimeTicks},
                                      uint32_t{s.heatRadiusQ}, uint32_t{s.scorchDamage}, uint32_t{s.burnTicks}, uint32_t{s.levelFill ? 1u : 0u},
-                                     uint32_t{s.postRadius}, uint32_t{s.postWall}, uint32_t{s.wallStairs ? 1u : 0u}})
+                                     uint32_t{s.postRadius}, uint32_t{s.postWall}, uint32_t{s.wallStairs ? 1u : 0u}, uint32_t{s.wallProbe}})
                 h = voxel::HashMix64(h, v);
             const PourDef& p = s.pour;
             for (const uint32_t v : {uint32_t{p.reach}, uint32_t{p.climb}, uint32_t{p.volume}, uint32_t{p.steps}, uint32_t{p.emitSteps}, uint32_t{p.substeps},
@@ -148,7 +148,8 @@ namespace vortex::sim {
             int count;
             uint16_t cost;
         };
-        const Run fire[] = {{m.planksK1, 6, 19}, {m.planksB1, 6, 12}, {m.woodK1, 8, 24}, {m.woodB1, 8, 14}, {m.foliageK1, 3, 3}, {m.foliageB1, 2, 2}};
+        const Run fire[] = {{m.planksK1, 6, 19}, {m.planksB1, 6, 12}, {m.woodK1, 8, 24}, {m.woodB1, 8, 14}, {m.foliageK1, 3, 3}, {m.foliageB1, 2, 2},
+                            {m.thatchK1, 2, 5}, {m.thatchB1, 3, 3}};
         for (const Run& run : fire)
             for (int i = 0; i < run.count; ++i) c[static_cast<uint8_t>(run.first + i)] = run.cost;
         c[m.charredWood] = 10;
@@ -222,11 +223,13 @@ namespace vortex::sim {
             s.pour.hollowRows = 2;
             s.pour.waves = 4;
             s.pour.setGroups = 4;
-            // The stream (magic.md "The stream"): 48 voxels from the hands 5 times a second at 7 m/s, 8 mana a pulse.
+            // The stream (magic.md "The stream"): a jet of 96 voxels from the hands 5 times a second at 12 m/s, 6.5 mana a
+            // pulse. The playtest of 2026-12-09: "metal pour consume to much mana" (8 mana a pulse before) and "increase
+            // molten pour force of pouring stream" (48 voxels at 7 m/s before).
             s.pour.streamPeriodTicks = 12;
-            s.pour.streamVolume = U16(static_cast<int32_t>(std::max<long>(1, std::min<long>(60000, std::lround(48.0 * cube)))));
-            s.pour.streamMana = Mana(8.0);
-            s.pour.streamSpeedFine = static_cast<uint32_t>(std::lround(7.0 / vs / 60.0 * 4096.0));
+            s.pour.streamVolume = U16(static_cast<int32_t>(std::max<long>(1, std::min<long>(60000, std::lround(96.0 * cube)))));
+            s.pour.streamMana = Mana(6.5);
+            s.pour.streamSpeedFine = static_cast<uint32_t>(std::lround(12.0 / vs / 60.0 * 4096.0));
             s.pour.streamDropQ = Q(0.45);
             s.pour.streamOutQ = Q(0.4);
             s.heatLifetimeTicks = 240;   // Heat on what the metal touches, Cool after 4 s (kHeatTicks)
@@ -623,7 +626,7 @@ namespace vortex::sim {
             s.drawMaxQ = Q(12.0);
             s.drawZoneRadiusQ = Q(1.5);
         }
-        {   // Permafrost Climb: ice ledges up a faced wall; on a floor or ceiling the full Plume (ice on its Rise cells near support).
+        {   // Permafrost Climb: ice ledges up a faced wall or from a floor hit at its foot; else the full Plume (ice near support).
             SpellDef& s = t.spells[kPermafrostClimb];
             s.built = true;
             s.plumeSeedRadius = U8(V(0.375));
@@ -634,6 +637,9 @@ namespace vortex::sim {
             s.ledgeWidth = U8(V(0.75));
             s.ledgeOut = U8(V(0.625));
             s.ledgeThick = U8(std::max(1, V(0.25)));
+            // The playtest of 2026-12-09: a floor hit 1.5 m or less from a wall's foot, along the aim or the stroke, climbs
+            // the wall (players aim at the ground in front of it, or draw up from the floor).
+            s.wallProbe = U8(V(1.5));
             s.plumeRunPops = 400;
             s.plumeLateral = U16(V(2.0));
             s.plumeVisitCap = 4000;

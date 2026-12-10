@@ -10,6 +10,8 @@ module;
 #include <cstdint>
 #include <cstring>
 #include <format>
+#include <utility>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -112,17 +114,48 @@ namespace vortex::sim {
 
     uint32_t SpreadDriver::BurningVoxels() const {
         uint32_t n = 0;
-        for (const auto& [key, entry] : m_Index) n += entry.burning;
+        for (const auto& [key, entry] : m_Index)
+            if (!entry.dormant) n += entry.burning;
         return n;
     }
 
     uint32_t SpreadDriver::BurningChunks() const {
         uint32_t n = 0;
-        for (const auto& [key, entry] : m_Index) n += entry.burning > 0 ? 1u : 0u;
+        for (const auto& [key, entry] : m_Index) n += entry.burning > 0 && !entry.dormant ? 1u : 0u;
         return n;
     }
 
+    bool SpreadDriver::IsDormant(const glm::ivec3& chunk) const {
+        const auto it = m_Index.find(KeyOf(chunk));
+        return it != m_Index.end() && it->second.dormant;
+    }
+
+    std::vector<glm::ivec3> SpreadDriver::DormantChunks() const {
+        std::vector<glm::ivec3> out;
+        for (const auto& [key, entry] : m_Index)
+            if (entry.dormant) out.push_back(ChunkOf(key));
+        return out;
+    }
+
+    std::vector<glm::ivec3> SpreadDriver::IndexedChunks() const {
+        std::vector<glm::ivec3> out;
+        out.reserve(m_Index.size());
+        for (const auto& [key, entry] : m_Index) out.push_back(ChunkOf(key));
+        return out;
+    }
+
     void SpreadDriver::Recount(const voxel::World& world, const glm::ivec3& chunk) {
+        const Key key = KeyOf(chunk);
+        if (!world.IsChunkLoaded(chunk)) {
+            // Left the window while burning: dormant until it is loaded again (its ids keep the fire).
+            const auto it = m_Index.find(key);
+            if (it != m_Index.end() && !it->second.dormant) {
+                it->second.dormant = true;
+                if (mayIndex) m_Dropped.push_back(chunk);   // only a zoned server hands them over
+                ++m_Stats.dormant;
+            }
+            return;
+        }
         const voxel::SpreadTable& table = voxel::WorldSpreadTable();
         Source source;
         ReadSource(world, chunk, source);
@@ -134,17 +167,28 @@ namespace vortex::sim {
             entry.burning = static_cast<uint32_t>(voxel::kChunkVolume);
         }
         if (entry.burning == 0) {
-            m_Index.erase(KeyOf(chunk));
+            m_Index.erase(key);
             return;
         }
-        m_Index[KeyOf(chunk)] = entry;
+        if (!m_Index.contains(key) && mayIndex && !mayIndex(chunk)) return;   // another zone steps it
+        m_Index[key] = entry;
     }
+
+    void SpreadDriver::Adopt(const voxel::World& world, const glm::ivec3& chunk) {
+        std::function<bool(const glm::ivec3&)> filter = std::move(mayIndex);
+        mayIndex = nullptr;
+        Recount(world, chunk);
+        mayIndex = std::move(filter);
+        if (Indexes(chunk)) ++m_Stats.adopted;
+    }
+
+    void SpreadDriver::Forget(const glm::ivec3& chunk) { m_Index.erase(KeyOf(chunk)); }
 
     bool SpreadDriver::CapsRefuse(const voxel::World& world, const glm::dvec3& center) const {
         const double chunkMetres = static_cast<double>(voxel::kChunkSize) * static_cast<double>(world.VoxelSize());
         uint32_t global = 0, local = 0;
         for (const auto& [key, entry] : m_Index) {
-            if (entry.burning == 0) continue;
+            if (entry.burning == 0 || entry.dormant) continue;
             ++global;
             const glm::dvec3 middle = (glm::dvec3(ChunkOf(key)) + glm::dvec3(0.5)) * chunkMetres;
             if (glm::distance(middle, center) <= kKindleLocalMetres) ++local;
@@ -152,28 +196,57 @@ namespace vortex::sim {
         return global >= kKindleGlobalChunks || local >= kKindleLocalChunks;
     }
 
-    KindleResult SpreadDriver::Kindle(Simulation& simulation, const glm::dvec3& center, double radiusMetres, std::vector<voxel::VoxelEdit>* edits) {
+    KindleResult SpreadDriver::Kindle(Simulation& simulation, const glm::dvec3& center, double radiusMetres, std::vector<voxel::VoxelEdit>* edits,
+                                      std::vector<AppliedOp>* ops) {
         voxel::World& world = simulation.World();
         if (CapsRefuse(world, center)) {
             ++m_Stats.kindlesRefused;
             return KindleResult::TooMuchFire;
         }
         const double vs = static_cast<double>(world.VoxelSize());
+        {
+            // No spark lights in a spawn area: a sphere whose box meets one lights nothing.
+            const glm::ivec3 lo(glm::floor(center / vs - glm::dvec3(radiusMetres / vs + 1.0)));
+            const glm::ivec3 hi(glm::floor(center / vs + glm::dvec3(radiusMetres / vs + 1.0)));
+            if (MeetsNoFire(lo, hi + glm::ivec3(1))) {
+                ++m_Stats.guarded;
+                return KindleResult::Nothing;
+            }
+        }
+        if (ops != nullptr) {
+            // An op is all or nothing on a server: a sphere that meets a chunk outside the window lights nothing.
+            const glm::ivec3 lo = voxel::VoxelToChunk(glm::ivec3(glm::floor(center / vs - glm::dvec3(radiusMetres / vs + 1.0))));
+            const glm::ivec3 hi = voxel::VoxelToChunk(glm::ivec3(glm::floor(center / vs + glm::dvec3(radiusMetres / vs + 1.0))));
+            for (int z = lo.z; z <= hi.z; ++z)
+                for (int y = lo.y; y <= hi.y; ++y)
+                    for (int x = lo.x; x <= hi.x; ++x)
+                        if (!world.IsChunkLoaded({x, y, z})) return KindleResult::Nothing;
+        }
         const voxel::SphereQ sphere = voxel::QuantizeSphere(center / vs, radiusMetres / vs);
         voxel::ShapeQ shape;
         shape.kind = voxel::kShapeSphere;
         shape.a = sphere.center;
         shape.radiusQ = sphere.radius;
-        std::vector<voxel::VoxelEdit> lit;
-        const OpResult result = ApplyOp(world, WorldOp::Map(voxel::Map_Ignite, shape), &lit);
-        if (result.changed == 0) return KindleResult::Nothing;
-        for (const glm::ivec3& chunk : result.report.changed) Recount(world, chunk);
-        for (const voxel::VoxelEdit& edit : lit) m_Stats.lowestKindleRow = std::min(m_Stats.lowestKindleRow, edit.voxel.y);
-        if (edits != nullptr) edits->insert(edits->end(), lit.begin(), lit.end());
+        AppliedOp applied;
+        applied.op = WorldOp::Map(voxel::Map_Ignite, shape);
+        applied.result = ApplyOp(world, applied.op, &applied.edits);
+        if (applied.result.changed == 0) return KindleResult::Nothing;
+        for (const glm::ivec3& chunk : applied.result.report.changed) Recount(world, chunk);
+        for (const voxel::VoxelEdit& edit : applied.edits) m_Stats.lowestKindleRow = std::min(m_Stats.lowestKindleRow, edit.voxel.y);
+        if (edits != nullptr) edits->insert(edits->end(), applied.edits.begin(), applied.edits.end());
+        if (ops != nullptr) ops->push_back(std::move(applied));
         ++m_Stats.kindles;
         m_Stats.peakBurningVoxels = std::max(m_Stats.peakBurningVoxels, BurningVoxels());
         return KindleResult::Done;
     }
+
+    bool SpreadDriver::MeetsNoFire(const glm::ivec3& min, const glm::ivec3& max) const {
+        for (const auto& [lo, hi] : noFire)
+            if (glm::all(glm::lessThan(min, hi)) && glm::all(glm::lessThan(lo, max))) return true;
+        return false;
+    }
+
+    bool SpreadDriver::InNoFire(const glm::ivec3& voxel) const { return MeetsNoFire(voxel, voxel + glm::ivec3(1)); }
 
     void SpreadDriver::QueueSite(const glm::ivec3& chunk) {
         const Key key = KeyOf(chunk);
@@ -186,28 +259,36 @@ namespace vortex::sim {
         m_Sites.push_back(chunk);
     }
 
-    std::vector<BlastResult> SpreadDriver::Tick(Simulation& simulation, std::vector<voxel::VoxelEdit>* stepEdits) {
+    std::vector<BlastResult> SpreadDriver::Tick(Simulation& simulation, std::vector<voxel::VoxelEdit>* stepEdits, std::vector<AppliedOp>* ops) {
         std::vector<BlastResult> out;
         const uint32_t tick = simulation.Tick();
-        RunLandings(simulation, tick, out, stepEdits);
+        RunLandings(simulation, tick, stepEdits, ops);
         if (tick % kSpreadSlotTicks != 0) return out;
         voxel::World& world = simulation.World();
         // New fire anywhere (a Kindle, a spell's pitch, a landing) and fire that edits removed: the chunks edits changed.
         std::vector<glm::ivec3> edited = world.TakeEditedChunks();
+        // Dormant chunks that are loaded again: counted again from their ids.
+        for (const auto& [key, entry] : m_Index)
+            if (entry.dormant && world.IsChunkLoaded(ChunkOf(key))) edited.push_back(ChunkOf(key));
         std::sort(edited.begin(), edited.end(), [](const glm::ivec3& a, const glm::ivec3& b) { return KeyOf(a) < KeyOf(b); });
         edited.erase(std::unique(edited.begin(), edited.end()), edited.end());
         for (const glm::ivec3& chunk : edited) Recount(world, chunk);
         m_Credit = std::min(m_Credit + kSpreadWorkPerStep, kSpreadWorkPerStep);
+        m_ByteCredit = std::min(m_ByteCredit + kSpreadBytesPerStep, kSpreadBytesBurst);
         if (m_Credit < 0) {
             ++m_Stats.slotsWaited;
             return out;
         }
-        Step(simulation, stepEdits);
+        if (m_ByteCredit < 0) {
+            ++m_Stats.slotsWaitedBytes;
+            return out;
+        }
+        Step(simulation, stepEdits, ops);
         RunSites(simulation, out);
         return out;
     }
 
-    void SpreadDriver::Step(Simulation& simulation, std::vector<voxel::VoxelEdit>* stepEdits) {
+    void SpreadDriver::Step(Simulation& simulation, std::vector<voxel::VoxelEdit>* stepEdits, std::vector<AppliedOp>* ops) {
         const auto start = std::chrono::steady_clock::now();
         voxel::World& world = simulation.World();
         const voxel::SpreadTable& table = voxel::WorldSpreadTable();
@@ -216,7 +297,7 @@ namespace vortex::sim {
         std::map<Key, voxel::BlockMask> eval;
         std::vector<Key> awake;
         for (const auto& [key, entry] : m_Index)
-            if (entry.burning > 0) awake.push_back(key);
+            if (entry.burning > 0 && !entry.dormant) awake.push_back(key);
         if (awake.empty()) {
             ++m_S;
             ++m_Stats.silentSteps;
@@ -238,6 +319,8 @@ namespace vortex::sim {
                         if (!Any(across)) continue;
                         const Key nkey = KeyOf(neighbour);
                         if (!eval.contains(nkey) && !world.IsChunkLoaded(neighbour)) continue;
+                        // A chunk another zone steps is not this driver's to write.
+                        if (!eval.contains(nkey) && !m_Index.contains(nkey) && mayIndex && !mayIndex(neighbour)) continue;
                         voxel::BlockMask& target = eval[nkey];
                         for (size_t w = 0; w < target.size(); ++w) target[w] |= across[w];
                     }
@@ -252,20 +335,22 @@ namespace vortex::sim {
             // Over the hard cap: the awake chunks only; the fire waits at the chunk borders this step.
             for (auto it = eval.begin(); it != eval.end();) {
                 const auto found = m_Index.find(it->first);
-                if (found == m_Index.end() || found->second.burning == 0) it = eval.erase(it);
+                if (found == m_Index.end() || found->second.burning == 0 || found->second.dormant) it = eval.erase(it);
                 else ++it;
             }
             ++m_Stats.hardCapSteps;
             work = workOf();
         }
         m_Credit = std::max(m_Credit - work, kCreditFloor);
+        // The burning cap: a driver that holds kMaxBurningVoxels lights nothing new this step.
+        const bool withhold = BurningVoxels() >= kMaxBurningVoxels;
 
         std::vector<glm::ivec3> stepped;
         std::vector<voxel::BlockMask> masks;
         for (const auto& [key, mask] : eval) {
             const glm::ivec3 chunk = ChunkOf(key);
             if (!world.IsChunkLoaded(chunk)) {
-                m_Index.erase(key);   // left the window while burning: it leaves the index
+                Recount(world, chunk);   // left the window while burning: dormant
                 continue;
             }
             stepped.push_back(chunk);
@@ -291,10 +376,17 @@ namespace vortex::sim {
         ++m_S;
         const uint32_t s = m_S;
         const size_t count = stepped.size();
-        std::vector<uint8_t> outputs(count * static_cast<size_t>(voxel::kChunkVolume));
+        const voxel::TurningTable& turning = voxel::WorldTurningTable();
+        const voxel::TurningMap& burnMap = turning.maps[voxel::Map_Burn];
+        const voxel::TurningMap& douseMap = turning.maps[voxel::Map_Douse];
         std::vector<voxel::SpreadCounts> counts(count);
+        std::vector<std::vector<WorldOp>> planned(count);
+        std::vector<uint32_t> withheld(count, 0), mismatched(count, 0), guarded(count, 0);
         simulation.Jobs().ParallelFor(count, 1, [&](size_t begin, size_t end) {
             auto box = std::make_unique<voxel::SpreadBox>();
+            std::vector<uint8_t> out(static_cast<size_t>(voxel::kChunkVolume));
+            std::vector<uint8_t> old(static_cast<size_t>(voxel::kChunkVolume));
+            constexpr int n = voxel::kChunkSize;
             for (size_t i = begin; i < end; ++i) {
                 const glm::ivec3 chunk = stepped[i];
                 std::array<const Source*, 27> around{};
@@ -302,7 +394,6 @@ namespace vortex::sim {
                     for (int dy = -1; dy <= 1; ++dy)
                         for (int dx = -1; dx <= 1; ++dx)
                             around[static_cast<size_t>((dx + 1) + (dy + 1) * 3 + (dz + 1) * 9)] = &sources.at(KeyOf(chunk + glm::ivec3(dx, dy, dz)));
-                constexpr int n = voxel::kChunkSize;
                 for (int z = -voxel::kSpreadPad; z < n + voxel::kSpreadPad; ++z) {
                     const int fz = z < 0 ? -1 : (z >= n ? 1 : 0), lz = z - fz * n;
                     for (int y = -voxel::kSpreadPad; y < n + voxel::kSpreadPad; ++y) {
@@ -317,24 +408,98 @@ namespace vortex::sim {
                         }
                     }
                 }
-                uint8_t* out = outputs.data() + i * static_cast<size_t>(voxel::kChunkVolume);
                 const Source& self = *around[13];
-                if (self.ids != nullptr) std::memcpy(out, self.ids, static_cast<size_t>(voxel::kChunkVolume));
-                else std::memset(out, self.fill, static_cast<size_t>(voxel::kChunkVolume));
-                voxel::StepBox(table, *box, chunk, s, masks[i], out, counts[i]);
+                if (self.ids != nullptr) std::memcpy(old.data(), self.ids, static_cast<size_t>(voxel::kChunkVolume));
+                else std::memset(old.data(), self.fill, static_cast<size_t>(voxel::kChunkVolume));
+                std::memcpy(out.data(), old.data(), old.size());
+                voxel::SpreadCounts& c = counts[i];
+                voxel::StepBox(table, *box, chunk, s, masks[i], out.data(), c);
+                if (c.ignited + c.advanced + c.quenched == 0) continue;
+                // The changes as MapMask ops: Burn where the rule lit or advanced a voxel, Douse where it quenched one.
+                glm::ivec3 lo[2] = {glm::ivec3(n), glm::ivec3(n)}, hi[2] = {glm::ivec3(-1), glm::ivec3(-1)};
+                std::vector<uint32_t> cells[2];
+                const glm::ivec3 chunkOrigin = voxel::ChunkToVoxel(chunk);
+                const bool nearGuard = MeetsNoFire(chunkOrigin, chunkOrigin + glm::ivec3(n));
+                for (uint32_t v = 0; v < static_cast<uint32_t>(voxel::kChunkVolume); ++v) {
+                    const uint8_t o = old[v], nid = out[v];
+                    if (o == nid) continue;
+                    if (withhold && table.kind[o] == voxel::SpreadKind::Flammable) {
+                        ++withheld[i];   // the front waits
+                        continue;
+                    }
+                    // Chunk::ids order: block-major, then the block's local index.
+                    const uint32_t block = v >> 6, l = v & 63u;
+                    const glm::ivec3 p(static_cast<int>((block & 7u) * 4u + (l & 3u)), static_cast<int>(((block >> 3) & 7u) * 4u + ((l >> 2) & 3u)),
+                                       static_cast<int>((block >> 6) * 4u + (l >> 4)));
+                    if (nearGuard && table.kind[o] == voxel::SpreadKind::Flammable && InNoFire(chunkOrigin + p)) {
+                        ++guarded[i];   // no fire lights in a spawn area
+                        continue;
+                    }
+                    int which = -1;
+                    if (burnMap[o] == nid) which = 0;
+                    else if (douseMap[o] == nid) which = 1;
+                    if (which < 0) {
+                        ++mismatched[i];
+                        continue;
+                    }
+                    lo[which] = glm::min(lo[which], p);
+                    hi[which] = glm::max(hi[which], p);
+                    cells[which].push_back(static_cast<uint32_t>(p.x | (p.y << 5) | (p.z << 10)));
+                }
+                const glm::ivec3 origin = voxel::ChunkToVoxel(chunk);
+                for (int which = 0; which < 2; ++which) {
+                    if (cells[which].empty()) continue;
+                    voxel::VoxelMask mask(hi[which] - lo[which] + glm::ivec3(1));
+                    for (const uint32_t packed : cells[which]) {
+                        const glm::ivec3 p(static_cast<int>(packed & 31u), static_cast<int>((packed >> 5) & 31u), static_cast<int>(packed >> 10));
+                        mask.Set(p - lo[which], true);
+                    }
+                    planned[i].push_back(WorldOp::MapMasked(which == 0 ? voxel::Map_Burn : voxel::Map_Douse, origin + lo[which], std::move(mask)));
+                }
             }
         });
         sources.clear();   // the writes below change the chunks the sources point into
 
+        uint32_t stepBytes = 0;
         for (size_t i = 0; i < count; ++i) {
             const voxel::SpreadCounts& c = counts[i];
             m_Stats.evaluated += c.evaluated;
-            m_Stats.ignited += c.ignited;
-            m_Stats.burnedOut += c.burnedOut;
-            m_Stats.quenched += c.quenched;
-            if (c.ignited > 0) m_Stats.lowestStepIgnition = std::min(m_Stats.lowestStepIgnition, stepped[i].y * voxel::kChunkSize + c.lowestIgnited);
-            if (c.ignited + c.advanced + c.quenched == 0) continue;
-            const uint32_t changed = world.EditVoxelsInChunk(stepped[i], outputs.data() + i * static_cast<size_t>(voxel::kChunkVolume), stepEdits);
+            m_Stats.withheld += withheld[i];
+            m_Stats.guarded += guarded[i];
+            m_Stats.mismatched += mismatched[i];
+            if (mismatched[i] > 0)
+                Log::Error("Spread: step {} chunk ({}, {}, {}): {} cell(s) neither Burn nor Douse gives (left as they were)", s, stepped[i].x,
+                           stepped[i].y, stepped[i].z, mismatched[i]);
+            if (planned[i].empty()) {
+                // Nothing changed: the count is made again (an entry no edit reported stays honest).
+                if (m_Index.contains(KeyOf(stepped[i]))) Recount(world, stepped[i]);
+                continue;
+            }
+            uint32_t changed = 0;
+            for (WorldOp& op : planned[i]) {
+                AppliedOp applied;
+                applied.op = std::move(op);
+                const bool keepEdits = stepEdits != nullptr || ops != nullptr;
+                std::vector<voxel::VoxelEdit> edits;
+                applied.result = ApplyOp(world, applied.op, &edits);
+                changed += applied.result.changed;
+                const uint32_t bytes = static_cast<uint32_t>(OpWireBytes(applied.op));
+                stepBytes += bytes;
+                ++m_Stats.ops;
+                for (const voxel::VoxelEdit& edit : edits) {
+                    if (table.kind[edit.oldId] == voxel::SpreadKind::Flammable) {
+                        ++m_Stats.ignited;
+                        m_Stats.lowestStepIgnition = std::min(m_Stats.lowestStepIgnition, edit.voxel.y);
+                    } else if (applied.op.map == voxel::Map_Douse) {
+                        ++m_Stats.quenched;
+                    } else if (table.kind[edit.newId] != voxel::SpreadKind::Burning) {
+                        ++m_Stats.burnedOut;
+                    }
+                }
+                if (stepEdits != nullptr) stepEdits->insert(stepEdits->end(), edits.begin(), edits.end());
+                if (keepEdits) applied.edits = std::move(edits);
+                if (ops != nullptr) ops->push_back(std::move(applied));
+            }
             if (changed == 0) continue;
             if (c.shapeChanged) ++m_Stats.recooks;
             else ++m_Stats.recooksSkipped;
@@ -342,6 +507,9 @@ namespace vortex::sim {
             if (c.site) QueueSite(stepped[i]);
         }
         (void)world.TakeEditedChunks();   // the step's own writes, counted above
+        m_Stats.bytes += stepBytes;
+        m_Stats.bytesMax = std::max(m_Stats.bytesMax, stepBytes);
+        m_ByteCredit -= static_cast<int64_t>(stepBytes);   // the whole debt is carried: the rate holds at kSpreadBytesPerStep
 
         ++m_Stats.steps;
         m_Stats.awakeMax = std::max(m_Stats.awakeMax, static_cast<uint32_t>(awake.size()));
@@ -391,8 +559,7 @@ namespace vortex::sim {
         }
     }
 
-    void SpreadDriver::RunLandings(Simulation& simulation, uint32_t tick, std::vector<BlastResult>& out, std::vector<voxel::VoxelEdit>* stepEdits) {
-        (void)out;
+    void SpreadDriver::RunLandings(Simulation& simulation, uint32_t tick, std::vector<voxel::VoxelEdit>* stepEdits, std::vector<AppliedOp>* ops) {
         while (!m_Landings.empty() && m_Landings.begin()->first <= tick) {
             const Landing landing = m_Landings.begin()->second;
             m_Landings.erase(m_Landings.begin());
@@ -404,7 +571,7 @@ namespace vortex::sim {
             }
             const double vs = static_cast<double>(simulation.World().VoxelSize());
             const glm::dvec3 top = (glm::dvec3(floor) + glm::dvec3(0.5, 1.0, 0.5)) * vs;
-            if (Kindle(simulation, top, kLandingRadiusMetres, stepEdits) == KindleResult::Done) ++m_Stats.landingsEmitted;
+            if (Kindle(simulation, top, kLandingRadiusMetres, stepEdits, ops) == KindleResult::Done) ++m_Stats.landingsEmitted;
             else ++m_Stats.landingsDropped;
         }
     }
@@ -413,10 +580,11 @@ namespace vortex::sim {
         const double avg = stats.steps > 0 ? stats.msSum / static_cast<double>(stats.steps) : 0.0;
         return std::format("Spread: s {}, steps {} (waited {}, silent {}, hard cap {}), awake {} max, stepped {} max, evaluated {}, ignited {}, "
                            "burned out {}, quenched {}, recooks {} (skipped {}), sites {} (dropped {}), releases {}, landings {} (dropped {}), "
-                           "ms avg {:.3f} max {:.3f}, table {:016x}",
+                           "ms avg {:.3f} max {:.3f}, ops {}, bytes {} (max {}, waited {}), withheld {}, mismatched {}, dormant {}, adopted {}, "
+                           "table {:016x}",
                            s, stats.steps, stats.slotsWaited, stats.silentSteps, stats.hardCapSteps, stats.awakeMax, stats.steppedMax, stats.evaluated,
                            stats.ignited, stats.burnedOut, stats.quenched, stats.recooks, stats.recooksSkipped, stats.sites, stats.sitesDropped,
-                           stats.releases, stats.landingsEmitted, stats.landingsDropped, avg, stats.msMax,
-                           voxel::SpreadTableHash(voxel::WorldSpreadTable()));
+                           stats.releases, stats.landingsEmitted, stats.landingsDropped, avg, stats.msMax, stats.ops, stats.bytes, stats.bytesMax,
+                           stats.slotsWaitedBytes, stats.withheld, stats.mismatched, stats.dormant, stats.adopted, voxel::SpreadTableHash(voxel::WorldSpreadTable()));
     }
 }

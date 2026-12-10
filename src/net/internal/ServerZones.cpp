@@ -383,7 +383,8 @@ namespace vortex::net {
             Zone* z = g.zone != 0 ? ZoneById(g.zone) : nullptr;
             if (z == nullptr) {
                 uint64_t estimate = 0, used = 0;
-                if (!ZoneBudgetAllows(g.size, estimate, used)) {
+                // Players come first: a castle event zone that nobody uses gives its slots (YieldEventZone).
+                if (!ZoneBudgetAllows(g.size, estimate, used) && !(YieldEventZone() && ZoneBudgetAllows(g.size, estimate, used))) {
                     if (zoneSet.refusedGroups.insert(g.keys).second) {
                         ++zoneSet.zoneStats.refused;
                         Log::Warn("World: zone budget: no new {}-chunk zone for {} member(s) at chunk ({}, {}): {} slots in use and about {} more "
@@ -489,6 +490,11 @@ namespace vortex::net {
         // Nobody is in it: its bodies go without events (every client that knew them was sent their despawns when it left).
         z.simulation->Scene().Registry().on_destroy<scene::NetId>().disconnect<&Zone::OnNetIdDestroyed>(z);
         ++zoneSet.zoneStats.ended;
+        // [spread-S2] Its burning chunks go to a zone that holds them; a chunk no zone holds keeps its ids in the store
+        // and waits on the orphan list for the first zone that loads it.
+        const std::vector<glm::ivec3> burning = z.spread.IndexedChunks();
+        for (const glm::ivec3& c : HandOverFire(z, burning))
+            if (std::find(orphanFire.begin(), orphanFire.end(), c) == orphanFire.end()) orphanFire.push_back(c);
         Log::Info("World: zone {} ended at tick {} ({} queued cast(s) dropped)", z.id, Tick(), z.queue.size());
         // Nothing reaches its simulation any more (its NetId observer is disconnected, no zone or peer names it): it is
         // freed on a thread of its own, off the tick (design/cleanup.md P0).
@@ -564,6 +570,7 @@ namespace vortex::net {
         }
         p.zoneId = to.id;
         p.targetZone = 0;
+        SendRoster();   // its shared area changed (open-world.md "Shared areas")
         p.priority.clear();
         pl.groundEntity = scene::kNoEntity;
         {

@@ -67,6 +67,7 @@ namespace vortex::net {
             f = sim::FighterState{};
             f.spawned = true;
             f.charges = 0;
+            if (Zoned()) SendRoster();   // the shared areas (open-world.md "Shared areas")
             return;
         }
         // The team was picked in OnHello (its spawn is the Welcome's); a spectator until its first spawn.
@@ -98,7 +99,7 @@ namespace vortex::net {
                 f.lastAttacker = 0;
                 f.lastAttackTick = 0;
             }
-        if (Fighting() && !failed) SendRoster();
+        if ((Fighting() || Zoned()) && !failed) SendRoster();
     }
 
     std::vector<sim::PlayerView> Server::Impl::PlayerViews() {
@@ -146,12 +147,16 @@ namespace vortex::net {
 
     Roster Server::Impl::MakeRoster() {
         Roster r;
+        // The shared area tags (open-world.md "Shared areas"): the sim zones the players stand in, numbered 1, 2, ... in slot order.
+        std::map<uint32_t, uint8_t> areas;
         ForEachPlayerBySlot([&](const Peer& p) {
             const sim::FighterState& f = fight.fighters[p.slot];
             // [castle-6] The castle event's side tag of a slot in the event (0 outside it).
             const auto kept = castleEvent.run.state.slotSide.find(p.slot);
             const uint8_t side = Rules().castleEvent && kept != castleEvent.run.state.slotSide.end() ? sim::CastleSideTag(castleEvent.run.state, kept->second) : 0;
-            if (r.players.size() < kMaxRosterPlayers) r.players.push_back({p.slot, f.team, f.kills, f.deaths, side});
+            uint8_t area = 0;
+            if (Zoned()) area = areas.try_emplace(p.zoneId, static_cast<uint8_t>(std::min<size_t>(areas.size() + 1, 255))).first->second;
+            if (r.players.size() < kMaxRosterPlayers) r.players.push_back({p.slot, f.team, f.kills, f.deaths, side, area});
         });
         return r;
     }
@@ -174,7 +179,10 @@ namespace vortex::net {
         return u;
     }
 
-    void Server::Impl::SendRoster() { fight.rosterChanged = true; }
+    void Server::Impl::SendRoster() {
+        fight.rosterChanged = true;
+        fight.areasChanged = true;
+    }
 
     void Server::Impl::FlushRoster() {
         // Review of [wp-7]: one Roster per tick however many kills, joins and leaves changed it (a blast with k kills
@@ -184,6 +192,19 @@ namespace vortex::net {
         if (failed) return;
         ++stats.rostersSent;
         SendToJoined(Encode(MakeRoster()));
+    }
+
+    void Server::Impl::FlushAreas() {
+        // Outside any CastleScope: the whole roster, to every joined player outside the event zone (its members got the
+        // event's scoped Roster in StepCastleWorldFight; they see no shared area notice for the players outside).
+        if (!fight.areasChanged) return;
+        fight.areasChanged = false;
+        fight.rosterChanged = false;
+        if (failed || !Zoned()) return;
+        ++stats.rostersSent;
+        const std::vector<uint8_t> bytes = Encode(MakeRoster());
+        for (const auto& [id, p] : peerTable.peers)
+            if (p.joined && p.player && !p.closing && !InEventZone(p)) Send(id, Channel::Events, bytes);
     }
 
     void Server::Impl::SendRound() {
@@ -235,24 +256,28 @@ namespace vortex::net {
                 return DealDamage(event);
             }
         }
-        // [chr-3] A sandbox with `pve` takes only the goblins' damage (players never hurt players there).
-        const bool pve = !Fighting() && Rules().pve && event.cause == static_cast<uint8_t>(sim::DamageCause::Goblin);
-        if ((!pve && (!Fighting() || fight.round.phase != sim::RoundPhase::Live)) || event.target == 0) return;
+        // [chr-3] A sandbox with `pve` takes the goblins' damage; with `pvp` a player's damage to another player too
+        // (fight.md "Open-world PvP"). Falls, lava and the void stay harmless there.
+        const bool goblinCause = event.cause == static_cast<uint8_t>(sim::DamageCause::Goblin);
+        const bool open = !Fighting() && ((Rules().pve && goblinCause) ||
+                                          (Rules().pvp && !goblinCause && event.source != 0 && event.source != event.target));
+        if ((!open && (!Fighting() || fight.round.phase != sim::RoundPhase::Live)) || event.target == 0) return;
         const uint32_t tick = Tick();
-        if (event.cause == static_cast<uint8_t>(sim::DamageCause::Goblin)) pveHurtTick[event.target - 1] = tick;
         const uint8_t slot = static_cast<uint8_t>(event.target - 1);
         Peer* victim = PeerOfSlot(event.target);
         if (victim == nullptr) return;
         sim::FighterState& target = fight.fighters[slot];
         sim::FighterState* source = event.source != 0 && PeerOfSlot(event.source) != nullptr ? &fight.fighters[event.source - 1] : nullptr;
-        // [world-4] No damage between members of one party (open-world.md "Parties").
-        if (event.source != 0 && event.source != event.target && parties.SameParty(static_cast<uint8_t>(event.source - 1), slot)) {
-            ++stats.partyDamageBlocked;
+        // [world-4] A member of one party hurts another only by friendly fire (fight.md "Friendly fire"): a quarter by default.
+        const bool sameParty = event.source != 0 && event.source != event.target && parties.SameParty(static_cast<uint8_t>(event.source - 1), slot);
+        if (!CastleDamageCounts(event)) return;   // [castle-6] players in the approach band take no part
+        const sim::DamageResult r = sim::ApplyDamage(target, event.target, source, event, Rules(), tick, sameParty);
+        if (r.dealt <= 0) {
+            if (sameParty) ++stats.partyDamageBlocked;
             return;
         }
-        if (!CastleDamageCounts(event)) return;   // [castle-6] players in the approach band take no part
-        const sim::DamageResult r = sim::ApplyDamage(target, event.target, source, event, Rules(), tick);
-        if (r.dealt <= 0) return;
+        if (r.friendly) ++stats.friendlyHits;
+        if (open) pveHurtTick[event.target - 1] = tick;   // the slow regeneration waits 5 s after any hit
         ++stats.damageEvents;
         stats.damageTotal += static_cast<uint32_t>(r.dealt);
         if (event.cause == static_cast<uint8_t>(sim::DamageCause::Goblin)) {
@@ -261,12 +286,16 @@ namespace vortex::net {
         }
         if (!r.killed) return;
         ++stats.deaths;
-        // [mech-1] What it held falls before the death's effects (HolderDead).
-        if (victim->player->held != scene::kNoEntity) ReleaseHeld(*victim, sim::HoldEnd::HolderDead, victim->player->last.yaw, victim->player->last.pitch);
-        // The dead stand still where they died (not stepped until the respawn: fight.md "Rules").
         Player& pl = *victim->player;
-        pl.state.velocity = glm::vec3(0.0f);
-        sim::RestorePlayer(zone->simulation->Physics(), pl.character, pl.state);
+        {   // [world-2b2] In the victim's own sim zone: a goblin stepped in another zone may kill it (characters.md
+            // "Goblins in sim zones"), and its character and held body are its zone's.
+            ZoneScope scope(*this, ZoneOf(*victim));
+            // [mech-1] What it held falls before the death's effects (HolderDead).
+            if (pl.held != scene::kNoEntity) ReleaseHeld(*victim, sim::HoldEnd::HolderDead, pl.last.yaw, pl.last.pitch);
+            // The dead stand still where they died (not stepped until the respawn: fight.md "Rules").
+            pl.state.velocity = glm::vec3(0.0f);
+            sim::RestorePlayer(zone->simulation->Physics(), pl.character, pl.state);
+        }
         pl.Store(tick);
         KillNotice kill;
         kill.tick = tick;
@@ -276,8 +305,9 @@ namespace vortex::net {
         // A credit goes only to a living slot of the other team (review of [wp-7]: a backstop to FightLeave's reset).
         // [castle-6] Attacker sides are enemies of each other (one team): the sides decide when both have one.
         const sim::FighterState* creditor = r.credit != 0 ? &fight.fighters[r.credit - 1] : nullptr;
-        const bool enemy = creditor != nullptr && (creditor->side != 0 && target.side != 0 ? creditor->side != target.side
-                                                                                          : creditor->team != target.team || target.team == sim::kNoTeam);
+        const bool enemy = creditor != nullptr && !parties.SameParty(static_cast<uint8_t>(r.credit - 1), slot) &&
+                           (creditor->side != 0 && target.side != 0 ? creditor->side != target.side
+                                                                    : creditor->team != target.team || target.team == sim::kNoTeam);
         if (r.credit != 0 && PeerOfSlot(r.credit) != nullptr && enemy) {
             sim::FighterState& killer = fight.fighters[r.credit - 1];
             killer.kills = static_cast<uint16_t>(killer.kills + 1);
@@ -353,7 +383,9 @@ namespace vortex::net {
     void Server::Impl::StepFight() {
         if (!Fighting()) {
             StepPveLives();
-            return StepCastleWorldFight();   // [castle-8] the event on a world server
+            StepCastleWorldFight();   // [castle-8] the event on a world server
+            FlushAreas();
+            return;
         }
         if (!fight.sessionOver) StepRoundAndLives();
         FlushRoster();
@@ -823,14 +855,18 @@ namespace vortex::net {
 
     Snapshot::Fight Server::Impl::OwnerFightOf(uint8_t slot) const {
         Snapshot::Fight o;
-        if (!Lives()) return o;                             // health 100, charges 0, flags 0
+        // The leash held this player at its zone's edge within the last second (protocol 30; with or without a fight).
+        const Peer* peer = PeerOfSlot(static_cast<uint8_t>(slot + 1));
+        const uint8_t leashed = peer != nullptr && peer->leashWallTick != 0 && Tick() - peer->leashWallTick < 60 ? Snapshot::Fight::kLeashed : 0;
+        o.flags = leashed;
+        if (!Lives()) return o;                             // health 100, charges 0, flags: the leash only
         const sim::FighterState& f = fight.fighters[slot];
         const uint32_t tick = Tick();
         o.health = static_cast<uint8_t>(std::clamp<int>(f.health, 0, 255));
         o.charges = f.charges;
         o.chargeTicks = f.nextChargeTick > tick ? static_cast<uint8_t>(std::min<uint32_t>(f.nextChargeTick - tick, 255)) : 0;
         o.flags = static_cast<uint8_t>((f.dead ? Snapshot::Fight::kDead : 0) | (f.spawned && tick < f.protectedUntil ? Snapshot::Fight::kProtected : 0) |
-                                       (!f.spawned ? Snapshot::Fight::kSpectator : 0));
+                                       (!f.spawned ? Snapshot::Fight::kSpectator : 0) | leashed);
         o.respawnTicks = f.dead && f.respawnTick > tick ? static_cast<uint8_t>(std::min<uint32_t>(f.respawnTick - tick, 255)) : 0;
         o.lifeSeq = f.lifeSeq;
         o.hits = f.hits;
@@ -864,7 +900,10 @@ namespace vortex::net {
         // Built again when the round goes Live: the same boxes, applied and sent as any stream operation.
         for (const sim::WorldOp& op : fight.towerOps) {
             const sim::OpResult r = sim::ApplyOp(zone->simulation->World(), op);
-            if (!CheckOp(r)) return;
+            if (!CheckOp(r)) {
+                if (failed) return;
+                continue;   // refused whole in a sim zone (CheckOp): nothing changed, nothing sent
+            }
             EmitOp(op, r);
         }
         for (int t = 0; t < 2; ++t) {

@@ -328,6 +328,7 @@ namespace vortex::net {
         out.U16(z.zoneId);
         out.U8(static_cast<uint8_t>(z.kind));
         out.U8(z.teamMask);
+        for (const uint8_t s : z.spared) out.U8(s);
         out.U32(z.startTick);
         out.U16(z.duration);
         out.I16(z.strength[0]);
@@ -340,6 +341,7 @@ namespace vortex::net {
         z.zoneId = in.U16();
         const uint8_t kind = in.U8();
         z.teamMask = in.U8();
+        for (uint8_t& s : z.spared) s = in.U8();
         z.startTick = in.U32();
         z.duration = in.U16();
         z.strength[0] = in.I16();

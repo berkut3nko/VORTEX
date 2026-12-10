@@ -68,19 +68,31 @@ namespace vortex::voxel {
         if (ids.planksK1 != 0) SetClass(t, Class_Planks, planks);
         if (ids.woodK1 != 0) SetClass(t, Class_Wood, wood);
         if (ids.foliageK1 != 0) SetClass(t, Class_Foliage, foliage);
+        // Thatch ([spread-S2], spread.md "Materials of S2"): fast and sideways, so a roof burns in seconds; it ends as air.
+        SpreadClassDef thatch{2, 3, 4, 1, 2, 1, 2, 3, 0};
+        thatch.baseId = ids.thatch;
+        thatch.firstKindle = ids.thatchK1;
+        thatch.firstBurn = ids.thatchB1;
+        thatch.residue = 0;
+        thatch.quenchEarly = ids.thatch;
+        thatch.quenchLate = 0;
         if (ids.pitch != 0) SetClass(t, Class_Pitch, pitch);
+        if (ids.thatchK1 != 0) SetClass(t, Class_Thatch, thatch);
         const auto flammable = [&t](uint8_t id, SpreadClass c) {
             if (id == 0 || t.classes[c].firstKindle == 0) return;
             t.kind[id] = SpreadKind::Flammable;
             t.cls[id] = c;
         };
+        // The members of each class (spread.md "Materials of S2"): a member ignites into its class's stages.
         flammable(ids.planks, Class_Planks);
-        flammable(ids.wood, Class_Wood);
-        flammable(ids.leaves, Class_Foliage);
-        flammable(ids.leavesAutumn, Class_Foliage);
+        for (const uint8_t wood : {ids.wood, ids.deadwood, ids.barkPale}) flammable(wood, Class_Wood);
+        for (const uint8_t leaf : {ids.leaves, ids.leavesAutumn, ids.needles, ids.reed, ids.fern, ids.flowerYellow, ids.flowerViolet})
+            flammable(leaf, Class_Foliage);
         for (const uint8_t cloth : {ids.clothCrimson, ids.clothOchre, ids.clothIndigo}) flammable(cloth, Class_Foliage);
-        if (ids.grass != 0) t.kind[ids.grass] = SpreadKind::GroundCover;
-        if (ids.grassDry != 0) t.kind[ids.grassDry] = SpreadKind::GroundCover;
+        flammable(ids.thatch, Class_Thatch);
+        // Ground cover: a Kindle scorches it, a neighbour never lights it.
+        for (const uint8_t cover : {ids.grass, ids.grassDry, ids.moss, ids.litter})
+            if (cover != 0) t.kind[cover] = SpreadKind::GroundCover;
         if (ids.water != 0) t.kind[ids.water] = SpreadKind::WetSource;
         for (int a = 0; a < 2; ++a)
             for (int y = 0; y < 4; ++y)

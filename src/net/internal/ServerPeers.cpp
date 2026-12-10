@@ -233,7 +233,7 @@ namespace vortex::net {
             // The colliders this step can touch hold every edit made so far (never a worker's timing).
             tickFlushCooks += zone->simulation->Terrain().FlushBox(sim::PlayerReach(pl.state.position, settings.player));
             // [mech-1] Mechanisms take their pose at this tick before the player meets them, as on its client.
-            if (!zone->mechanisms.empty()) {
+            if (HasMechanisms(*zone)) {
                 sim::PoseMechanisms(*zone->simulation, now, sim::PlayerReach(pl.state.position, settings.player));
                 sim::PushOutOfMechanisms(*zone->simulation, now, pl.state, pl.character, settings.player);
             }
@@ -247,6 +247,7 @@ namespace vortex::net {
             }
             sim::PlayerZones zones{&zone->simulation->Zones(), &zone->simulation->World(), now, static_cast<uint8_t>(1u << fight.fighters[peer->slot].team)};
             zones.climbs = &zone->simulation->Climbs();   // [mech-5]
+            zones.player = static_cast<uint8_t>(peer->slot + 1);   // a zone that spares it (its own Punch) does not act on it
             // [mag-2] A Spell edge starts the caster's own move inside StepPlayer only if its capture will pass.
             if ((input.buttons & sim::PlayerButton_Spell) != 0 && (pl.state.lastButtons & sim::PlayerButton_Spell) == 0)
                 zones.spellMoveAllowed = SpellAllowed(*peer, input, now);
@@ -275,7 +276,7 @@ namespace vortex::net {
             const bool consumed = HoldEdges(*peer, input, r.pressed);
             if (!consumed && r.cast) CaptureCast(*peer, input, pl.state, false);
             else if (!consumed && (r.pressed & sim::PlayerButton_Cast) != 0) RejectCast(*peer, now);
-            if (!consumed && r.spell) CaptureSpell(*peer, input, pl.state, r.charge);
+            if (!consumed && r.spell) CaptureSpell(*peer, input, pl.state, r.charge, r.spellMove);
             // magic.md "The stream": the Charge level held on a spell with a stream pours a pulse every streamPeriodTicks.
             // It reads the last real input (a join's or a new life's levels are "every button", no edge there), and only for
             // repeatInputTicks after it: a client that stops sending stops its stream, as it stops walking.

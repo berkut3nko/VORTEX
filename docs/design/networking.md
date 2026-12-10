@@ -293,8 +293,8 @@ stops generating the server's terrain:
 - Every window update prunes the server's bulk queue to the window; only its nearest 1024 entries are kept sorted
   (`SortChunks`).
 - A terrain-mode join is large (the game's whole window as bulk; sizes in ROADMAP). It is shown end to end by
-  `vortex_server --bot-broken-generator N` and the game's test switch `--other-terrain` (the HUD then says
-  `TERRAIN FROM SERVER`); both log `Terrain:` lines at exit.
+  `vortex_server --bot-broken-generator N` and the game's test switch `--other-terrain` (with Esc the top right then
+  says `TERRAIN FROM SERVER`); both log `Terrain:` lines at exit.
 
 ## Player movement
 

@@ -25,7 +25,7 @@
    `Server::Impl::DealDamage`, and a state message replicates them. Offline, the game steps them with the same sim
    code (`vortex.sim:goblins`).
 6. **PvE in a sandbox.** A session key `pve = 1` lets goblins hurt players in a sandbox session: health, death and a
-   respawn at the session's spawn. Players never hurt players there.
+   respawn at the session's spawn. Players hurt players there only with `pvp` as well (fight.md "Open-world PvP").
 
 ## The rig (`[chr-1]`, `[chr-5]`)
 
@@ -100,6 +100,12 @@
   indigo) with a band in the team colour and a glowing gem; a cape of the team's cloth with a trimmed hem and gold
   clasps; a glowing ring rune on the chest; a staff with a glowing orb through the left fist, across the forearm (the right hand casts): `PoseFigure` sets the left elbow so that the hips, the torso, the upper arm and the forearm add up to 90 degrees of pitch, and the staff stays upright in every clip (when charging, the left hand holds it out in front; a dead mage drops it with the arm). The
   hat's point and the cape make the silhouette that no villager has, and the orb and the rune glow at night.
+  The colour is the roster's team (`net::Client::TeamOf`; 0 in a sandbox, gold), the same rule for the own figure and
+  every other player's (`SessionGame::FigureTeam`), so every client draws a player in one colour. Before 2026-12-09 the
+  own figure started in team 2's red and kept it in a sandbox, where every other client drew that player gold (the
+  owner's playtest: "charaters color sync broken"). Each change logs `Characters: slot N figure in team colour K (own)`
+  or `(remote)`; G16 compares them across its two clients. A party has no colour of its own: only its members know
+  it (`PartyUpdate`), so a party colour would need the roster to carry the party (a wire change).
 - **Goblins** (`MakeGoblinKind`): hunched (the rig), a round skull with a jutting muzzle, ears out and up in 2 steps
   with red insides, a long nose hooked down, glowing eyes under a dark brow, 2 teeth; an open leather vest over the
   bare belly with a strap and a bone belt, a ragged loincloth, a wooden pauldron on the left shoulder, wrapped wrists,
@@ -195,6 +201,15 @@ resolution (1/8 m voxels, the world's).
 - **Damage to players**: swings, slams and charges are `DamageCause::Goblin` (6) through `DealDamage`.
 - **Respawn**: when no player has been within 60 m of the dungeon's middle for 3 minutes, every dead goblin comes
   back at its home with full health.
+- **Goblins in sim zones** ([world-2b2]; fixed 2026-12-09 after the owner's 4-player playtest: "goblins in cave doesnt
+  sync properlly between party members"): the server steps the one goblin set in the sim zone whose window holds the
+  dungeon's middle (the one with the most players, else the lowest id), on that zone's voxels. Every player whose feet
+  that zone's window holds (inside its margin) is a target, whatever zone the player plays in, and every player gets
+  the goblins within 64 m of its feet. Before the fix both were limited to the stepping zone's players: the starter cave
+  of `world.session` lies 143 m from the village's middle, on the village zone's edge (in at 120 m, out at 130 m), so a
+  party at the cave could be split over the village zone and a world zone, and the members in the other zone saw no
+  goblins and were not attacked. A player out of that window still sees the goblins within 64 m but is no target. A slam's Impulse zone already went to every zone and client (`Emit` of a
+  `ZoneStartEvent`). `WorldZones.EveryPlayerNearTheGoblinsSeesThemWhateverItsZone`.
 - **Wire** (protocol 25): `MessageType::GoblinStates` (29), server to client on the events channel (taken on receipt),
   every 6th tick to each client with a goblin within 64 m of its feet (and one empty message when the last one leaves).
   6 bytes (the type, tick u32, count u8) and 22 bytes per goblin: id u16, feet as 3 x i32 in 1/256 m, yaw u8, health u8,

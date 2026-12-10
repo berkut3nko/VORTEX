@@ -358,6 +358,10 @@ namespace vortex {
         m.mouseMoved = hasMouse && (input.MouseDeltaX() != 0.0 || input.MouseDeltaY() != 0.0);
         m.mouse = mouse;
         m.click = hasMouse && input.MousePressed(MouseButton::Left);
+        m.left = input.KeyPressed(Key::Left) || input.KeyPressed(Key::A);
+        m.right = input.KeyPressed(Key::Right) || input.KeyPressed(Key::D);
+        m.prevTab = input.KeyPressed(Key::Q);
+        m.nextTab = input.KeyPressed(Key::E) || input.KeyPressed(Key::Tab);
         return m;
     }
 
@@ -391,20 +395,28 @@ namespace vortex {
 
         float textWidth = title.x;
         for (const Item& item : m_Items) textWidth = std::max(textWidth, BitmapFont::Measure(item.label, m_Scale).x);
-        const float itemWidth = std::max(textWidth + 2.0f * pad, 100.0f * s);
+        const glm::vec2 header = m_Header * s, body = m_Body * s;
+        const float itemWidth = std::max({textWidth + 2.0f * pad, 100.0f * s, header.x, body.x});
 
         const float itemsHeight = m_Items.empty() ? 0.0f
                                                   : static_cast<float>(m_Items.size()) * itemHeight +
                                                         static_cast<float>(m_Items.size() - 1) * gap;
         const float titleBlock = m_Title.empty() ? 0.0f : title.y + 2.0f * pad;
-        const glm::vec2 panelSize(itemWidth + 2.0f * pad, titleBlock + itemsHeight + (m_Title.empty() ? 2.0f * pad : pad));
+        const float headerBlock = header.y > 0.0f ? header.y + pad : 0.0f;
+        const float bodyBlock = body.y > 0.0f ? body.y + pad : 0.0f;
+        const glm::vec2 panelSize(itemWidth + 2.0f * pad,
+                                  titleBlock + headerBlock + itemsHeight + bodyBlock + (m_Title.empty() ? 2.0f * pad : pad));
         m_Panel = PlaceRect(Anchor::Center, panelSize, screen);
 
         float y = m_Panel.y + (m_Title.empty() ? pad : titleBlock);
+        m_HeaderRect = header.y > 0.0f ? HudRect{m_Panel.x + pad, std::floor(y), itemWidth, header.y} : HudRect{};
+        y += headerBlock;
         for (Item& item : m_Items) {
             item.rect = HudRect{m_Panel.x + pad, std::floor(y), itemWidth, itemHeight};
             y += itemHeight + gap;
         }
+        if (!m_Items.empty()) y += pad - gap;
+        m_BodyRect = body.y > 0.0f ? HudRect{m_Panel.x + pad, std::floor(y), itemWidth, body.y} : HudRect{};
         SetFocus(m_Focus);
     }
 
@@ -465,6 +477,58 @@ namespace vortex {
             canvas.Text({m_Panel.x + m_Panel.w * 0.5f, m_Panel.y + m_Panel.h + pad}, m_Footer, Rgba(200, 200, 200, 220), m_Scale,
                         Align::Center, Rgba(0, 0, 0, 160));
         }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    //  Radial picker
+    // ---------------------------------------------------------------------------------------------
+
+    void RadialPicker::Open(int sectors, float radius, float deadZone) {
+        m_Sectors = std::clamp(sectors, 1, 16);
+        m_Radius = std::isfinite(radius) && radius > 1.0f ? radius : 1.0f;
+        m_DeadZone = std::isfinite(deadZone) ? std::clamp(deadZone, 0.0f, m_Radius * 0.9f) : 0.0f;
+        m_Pointer = glm::vec2(0.0f);
+        m_Lit = -1;
+        m_Open = true;
+    }
+
+    int RadialPicker::SectorOf(glm::vec2 p, int sectors, float deadZone) {
+        if (sectors < 1 || !std::isfinite(p.x) || !std::isfinite(p.y)) return -1;
+        if (glm::dot(p, p) < deadZone * deadZone || (p.x == 0.0f && p.y == 0.0f)) return -1;
+        // The angle from the top, clockwise on the screen (y down): atan2(x, -y) in [0, 2 pi).
+        constexpr float kTwoPi = 6.28318530718f;
+        float angle = std::atan2(p.x, -p.y);
+        if (angle < 0.0f) angle += kTwoPi;
+        const float wedge = kTwoPi / static_cast<float>(sectors);
+        // Sector 0 is centred on the top: shift by half a wedge.
+        const int sector = static_cast<int>(std::floor((angle + 0.5f * wedge) / wedge));
+        return sector % sectors;
+    }
+
+    glm::vec2 RadialPicker::SectorCentre(int sector, int sectors, float radius) {
+        constexpr float kTwoPi = 6.28318530718f;
+        const float angle = kTwoPi * static_cast<float>(sector) / static_cast<float>(std::max(sectors, 1));
+        return glm::vec2(std::sin(angle) * radius, -std::cos(angle) * radius);
+    }
+
+    void RadialPicker::Move(glm::vec2 delta) {
+        if (!m_Open || !std::isfinite(delta.x) || !std::isfinite(delta.y)) return;
+        m_Pointer += delta;
+        const float length = glm::length(m_Pointer);
+        if (length > m_Radius) m_Pointer *= m_Radius / length;
+        const int sector = SectorOf(m_Pointer, m_Sectors, m_DeadZone);
+        if (sector < 0 || m_Lit < 0 || sector == m_Lit) {
+            m_Lit = sector;
+            return;
+        }
+        // Keep the lit sector while the pointer is within the hysteresis past its edge.
+        constexpr float kTwoPi = 6.28318530718f;
+        const float wedge = kTwoPi / static_cast<float>(m_Sectors);
+        float angle = std::atan2(m_Pointer.x, -m_Pointer.y);
+        float off = angle - wedge * static_cast<float>(m_Lit);
+        off = std::remainder(off, kTwoPi);   // -pi..pi from the lit sector's middle
+        const float keep = 0.5f * wedge + kHysteresisDegrees * kTwoPi / 360.0f;
+        if (std::abs(off) > keep) m_Lit = sector;
     }
 
     // ---------------------------------------------------------------------------------------------

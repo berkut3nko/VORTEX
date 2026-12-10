@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | [amb-1]..[amb-4] built (2026-12-08), headless checks only; the owner's windowed look is owner checks 55-58. See "Stages" and "Measured". |
+| Status | [amb-1]..[amb-4] built (2026-12-08), [amb-5] the same wildlife for every player built (2026-12-09), headless checks only; the owner's windowed look is owner checks 55-58. See "Stages" and "Measured". |
 | Decided | - Owner (2026-12-08): rabbits, deer and butterflies in forests; a weather system; a day and night light cycle; stars in the night sky; clouds.<br>- Us (this design, 2026-12-08; the owner may veto): all of it is client presentation. Time and weather come from the session's tick and the region's seed on each side, so nothing travels and nothing changes gameplay ("Decision" 1-9). |
 | Next | The owner's windowed look (owner checks 55-58). Then the open questions. |
 | Open | Questions 1-4 in "Open questions" (each with the recommended answer). |
@@ -40,11 +40,18 @@
 7. **Rain and snow are particles near the camera.** At most 500 rain drops (each a streak of 4 particles 7 cm apart) or 900 snowflakes live in a box of
    22 x 22 m around the camera (4 m ahead of it), spawned by the game each frame from the shared pool (8192, fx-budget.md). Drops die on the first solid
    voxel. When the camera is under cover (a roof or rock within 10 m above, tested twice a second) nothing spawns.
-8. **Wildlife is local.** Rabbits and deer spawn on forest ground (the land map's `Forest` and `DarkForest` biomes)
-   25-60 m from the player, wander, graze, flee from the player and from blasts, and die in a blast with a puff of fur
-   and a few red specks (particles: no body, no loot). Each client has its own animals: they do not agree between
-   players. That is the one difference from the villagers. It is acceptable because no animal blocks, hurts or
-   rewards anyone. Butterflies flutter by day over flowers and grass near the player as two wing particles each.
+8. **Wildlife is the same for every player, without the server** ([amb-5], 2026-12-09, after the owner's playtest:
+   players saw different rabbits, deer and butterflies). Rabbits and deer live in herd cells on forest ground (the
+   land map's `Forest` and `DarkForest` biomes); which animals a cell has comes from the region's seed and the cell,
+   and where one is comes from its plan at the session's tick time (grazing and walking between spots near its home),
+   so every client computes the same animal in the same place, as the villagers. They flee from every player (the
+   other players' feet as each client draws them) and from blasts, and die in a blast with a puff of fur and a few red
+   specks (particles: no body, no loot). A flight is each client's own (the others' feet lag a little), and so is a
+   death (a client far from the blast never saw it): after a flight the animal walks back to its plan, a killed one
+   stays away for 3 minutes on the client that saw it die. That is acceptable because no animal blocks, hurts or
+   rewards anyone; true agreement on flights and deaths would need the server to step them (a message per animal),
+   not worth it for presentation. Butterflies flutter by day over flowers and grass near the player as two wing
+   particles each, from 12 m cells and the minute of the session's time, the same on every client.
 9. **GPU-free logic with tests.** The cycle, the sky colours, the schedule and the animal brain are in
    `vortex.fx:ambient` and `vortex.fx:wildlife` (Core, no GPU). The game draws: `src/Ambient.*` writes the engine's
    sun, sky and fog each frame and spawns the precipitation; `src/Wildlife.*` makes the figures (own `FigureKind`
@@ -111,8 +118,9 @@ dust puffs of fog.md are not changed. A pinned weather (`--weather`) has no blen
 
 ## Wildlife
 
-`fx::StepAnimal` steps one animal from its state, the player's position, the blasts of the frame and a ground query
-that the game supplies (height, walkable, and whether the spot is forest ground). States: `Graze` (stand, head down,
+`fx::StepAnimal` steps one animal from its state, the players' positions (the viewer and, [amb-5], the others), the
+blasts of the frame and a ground query that the game supplies (height, walkable, and whether the spot is forest
+ground). States: `Graze` (stand, head down,
 2-6 s), `Walk` (to a point 3-10 m away at a slow pace, at most 12 s), `Flee` (away from the threat at full speed until
 it is past the safe distance, a rabbit at most 5 s, a deer 6 s), `Dead`. A rabbit hops at 1.0 / 6.0 m/s (walk / flee),
 notices the player at 9 m and is safe at 25 m; a deer walks at 1.2 / 9.0 m/s, notices at 18 m and is safe at 35 m. A
@@ -122,9 +130,36 @@ it stands on ground a spell or a blast lowered or raised. It steers round ground
 over 0.5 m for a rabbit, 0.7 m for a deer) with probes ahead. Its random numbers come from a counter-based hash of its
 id and step: the brain has no global state and is the same in every run of a script.
 
-`fx::WildlifeSpawner` keeps at most 6 rabbits and 3 deer alive, tries one spawn point every 0.5 s (a ring 25-60 m
-around the player, in groups: deer by 1-3, rabbits by 1-2) and removes an animal past 80 m. Butterflies (at most 12)
-anchor on flower or grass voxels found by a down ray, in daylight (`sun elevation > 0.05`) and without rain.
+**Herds** ([amb-5]). The world is cut into herd cells of 48 m (`fx::HerdOfCell`). A cell has a group with a chance of
+0.55: its home is a hashed point inside the cell, and the group exists only when the site query calls the home
+walkable forest; it is deer (1-3, chance 0.35) or rabbits (1-2). Ids, kinds and homes are a hash of the seed (the
+region's) and the cell. The site query is the land map (`Wildlife::Site`: the biome and `voxel::LandHeight`, the same on
+every client whether its chunks are loaded or not); the classic terrain has none and uses the voxels. An animal's plan
+(`fx::HerdPoseAt`) is closed-form in the session's time: periods of 20 s (a rabbit) or 24 s (a deer), each animal's
+shifted by a hashed offset; in period k it grazes 3-8 s at spot k, then walks to spot k + 1 at its walking pace and
+grazes there. A spot is a hashed point within 5 m (a rabbit) or 9 m (a deer) of the home on walkable site ground (3
+tries, else the home), so a walk takes at most 15 s and ends inside its period. `fx::StepHerdAnimal` puts an animal on
+its plan on the voxel ground there, turning and pacing as a living one does; a player within its notice distance or a
+blast starts a flight as `StepAnimal`; afterwards it walks back to where its plan is now at twice its walking pace and
+is on it again within 0.5 m (or after 20 s of trying). `fx::WildlifeSpawner` looks at the cells whose middle lies
+within 70 m of the viewer four times a second and brings out each animal not yet out where its plan has it (one over
+ground this client has not loaded waits for it); an animal goes when its cell's middle is past 84 m, and a killed one
+stays away for 180 s on that client. There are no caps: a forest has about 4 groups within 70 m. Scripts and tests can
+still place free animals (`Spawn`), which keep the old brain and go past 80 m.
+
+Limits of the herd agreement (known, accepted for [amb-5]): every client reads its own clock (the session tick that
+its prediction leads by a few ticks), so the same animal can stand 0.1-0.3 m apart on two screens. On its plan an
+animal does not probe its path: a walk between two spots can cross a trunk or a narrow stream; only a flight and the
+walk back steer. The classic terrain (no land map) asks this client's voxels for the site, so two clients can disagree
+there and each animal there costs about 9 ground rays a frame; the sessions that players use have a land map. A flight
+and a kill stay on the client that saw them. True agreement on flights and kills needs the server to own the animals
+(open question 4).
+
+Butterflies ([amb-5], `fx::ButterfliesOfCell`): cells of 12 m; each cell has 0-2 butterflies a minute (each cell's
+minutes start at a hashed offset), at hashed spots, from the seed, the cell and the minute. The game shows those within
+18 m in daylight (`sun elevation > 0.05`) and without rain, each over the flower, grass or fern voxel under its spot
+(none where there is none), and the pose is `fx::ButterflyAt` of its id at the session's time. A butterfly comes and goes at its cell's minute
+edge, so one can appear or go in view.
 
 ## Headless flags (game)
 
@@ -156,6 +191,10 @@ at most 0.25 ms CPU a frame (spawn, simulate, sort), wildlife at most 0.15 ms CP
 3. **[amb-3] Weather.** `fx::WeatherAt`, the rain and snow particles, the fog factor, `--weather`. Tests: `Weather.*`.
 4. **[amb-4] Wildlife.** `fx::StepAnimal`, `fx::WildlifeSpawner`, the rabbit and deer figures, butterflies, the blast
    hook, `--wildlife`. Tests: `Wildlife.*`.
+5. **[amb-5] The same wildlife for every player** (2026-12-09). Herd cells and plans from the seed and the session's
+   time (`fx::HerdOfCell`, `fx::HerdPoseAt`, `fx::StepHerdAnimal`), the other players as threats, butterflies from
+   cells (`fx::ButterfliesOfCell`). No wire change. Tests:
+   `Wildlife.TwoClientsShowTheSameAnimalsWhereverTheyStandAndWheneverTheyJoined` and the herd tests.
 
 ## Measured
 
@@ -185,5 +224,7 @@ the detailed sky 0.15-0.20 ms. Owner check 56 measures both there.
    (crickets, owls); bats or moths later.
 3. **Cloud shadows on the ground?** Recommended: not on the UHD 620. On a GTX 1650 tier, one noise lookup in the
    lighting pass's sun term (cost to measure).
-4. **Animals that agree between players (hunting)?** Recommended: only with a gameplay reason; then the server spawns
-   them as it spawns goblins, from the same brain.
+4. **Animals that agree between players (hunting)?** Settled in part by [amb-5] (2026-12-09): every client shows the
+   same animals in the same places from the seed and the session's time; flights and deaths stay each client's own.
+   Recommended for the rest: only with a gameplay reason (hunting, loot); then the server steps them as it steps
+   goblins, from the same brain, and sends their states.

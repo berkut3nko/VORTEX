@@ -6,6 +6,7 @@ module;
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <cstdint>
 #include <limits>
 #include <set>
@@ -188,18 +189,47 @@ namespace vortex::sim::castplan {
         // on). A tap: from the floor at the wall's foot under the aim up to riseMax (the charge scales it). A Rise stroke
         // up the face (the precise form): from its start to its end's height, the ledges following it sideways. The
         // ledges are ledgeWidth wide, stand ledgeOut out from the face, ledgeThick thick, one every ledgeSpacing of height,
-        // and alternate left and right of the line so the one above never hangs over the head. A floor or ceiling hit
-        // keeps the sheet of ice.
+        // and alternate left and right of the line so the one above never hangs over the head. A floor hit at a wall's foot
+        // climbs that wall; any other floor or ceiling hit keeps the sheet of ice.
         FaceHit hit;
         if (const SpellRefusal r = AimFace(hit, true); r != SpellRefusal::None) return r;
-        if (hit.normal.y != 0 || def.ledgeSpacing == 0) return PlanPermafrostSheet(hit);
+        if (def.ledgeSpacing == 0) return PlanPermafrostSheet(hit);
         VoxelCache cache(world, ctx.walls);
-        const glm::ivec3 n = hit.normal;
+        const bool stroke = gesture.kind == GestureKind::Rise && gesture.pointsQ.size() >= 2;
+        glm::ivec3 n = hit.normal;
+        glm::ivec3 seed = hit.seed;                     // the air cell in front of the face
+        // A floor hit at a wall's foot (the playtest of 2026-12-09: players aim at the ground in front of the wall, or draw
+        // up from the floor): walk the floor's air row along the main horizontal axis of the stroke (S to E) or of the aim
+        // (the eye to the hit, in q) for at most wallProbe voxels, then along the other axis when it is not zero (an
+        // oblique aim at a wall); a wall two voxels high there is the face to climb. The operator's walls are no wall
+        // here: a probe that meets the edge of the play area stops.
+        if (n.y > 0 && def.wallProbe > 0) {
+            const glm::ivec3 way = stroke ? gesture.pointsQ.back() - gesture.pointsQ.front() : out.hitQ - eyeQ;
+            const bool xFirst = std::abs(way.x) >= std::abs(way.z);
+            const std::array<glm::ivec3, 2> axes = {xFirst ? glm::ivec3(way.x > 0 ? 1 : way.x < 0 ? -1 : 0, 0, 0) : glm::ivec3(0, 0, way.z > 0 ? 1 : -1),
+                                                    xFirst ? glm::ivec3(0, 0, way.z > 0 ? 1 : way.z < 0 ? -1 : 0) : glm::ivec3(way.x > 0 ? 1 : way.x < 0 ? -1 : 0, 0, 0)};
+            for (const glm::ivec3& step : axes) {
+                if (step == glm::ivec3(0) || n.y == 0) continue;
+                for (int32_t k = 1; k <= def.wallProbe; ++k) {
+                    const glm::ivec3 c = hit.seed + step * k;
+                    if (cache.IsWall(c)) break;         // the edge of the play area
+                    if (!IsSupportId(cache.Get(c))) {
+                        if (cache.Get(c) != 0) break;   // a film or water in the way: no wall reached
+                        continue;
+                    }
+                    if (IsSupportId(cache.Get(c + glm::ivec3(0, 1, 0))) && !cache.IsWall(c + glm::ivec3(0, 1, 0))) {
+                        n = -step;
+                        seed = c - step;
+                    }
+                    break;                              // a step one voxel high is a kerb, not a wall
+                }
+            }
+        }
+        if (n.y != 0) return PlanPermafrostSheet(hit);
         const int along = n.x != 0 ? 2 : 0;             // the face's horizontal axis
-        glm::ivec3 base = hit.seed;                     // the air cell in front of the face
+        glm::ivec3 base = seed;
         int32_t height = def.riseMax;
         int32_t endAlong = base[along];
-        const bool stroke = gesture.kind == GestureKind::Rise && gesture.pointsQ.size() >= 2;
         bool fromStroke = false;
         if (stroke) {
             const glm::ivec3 sq = gesture.pointsQ.front(), eq = gesture.pointsQ.back();

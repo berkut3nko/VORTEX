@@ -42,9 +42,10 @@ in a session" (the land generator in a session), [view-distance.md](view-distanc
    player sees `<name> invites you to a party - Y join, N decline`. Party members see names and distance markers,
    cannot damage each other, and respawn or join next to the party leader. At most 4 members. A player with no party
    spawns at the starter village. Party state is the server's only and travels in messages.
-6. **Damage in the world mode.** The world mode is a sandbox (`sim::SandboxRules`): no damage between players. All
-   16 spells, mana and casts work as offline. A later owner decision can turn on damage between players who are not
-   in one party.
+6. **Damage in the world mode.** The world mode is a sandbox (`sim::SandboxRules`). All 16 spells, mana and casts work
+   as offline. With the session key `pvp` (in `world.session` since 2026-12-09; fight.md "Open-world PvP") players who
+   are not in one party are enemies and hurt each other; party members take only friendly fire's share (fight.md
+   "Friendly fire"). Without it there is no damage between players.
 7. **Budgets.** Every sim zone draws on one store budget; a new zone that would pass 95 % of it is refused and its
    players stay where they are, held at the edge (`World: zone budget: ...`). The server logs `World: zones Z, chunks C,
    edited E, ...` and one line per zone every 10 s. Every stage measures its cost (zones, store use, join time, tick
@@ -247,9 +248,11 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
 
 - A replicated body that leaves every sim zone is despawned (`DespawnReason::Destroyed`); a body at rest at the edge of
   a window that moves stays only while its chunk is loaded (L8: a body over unloaded terrain is frozen; here it goes).
-- The world mode has no template: no lights, no crates at start. Its only mechanisms are the village gates' doors
+- The world mode has no template: no lights, no crates at start. Its mechanisms are the village gates' doors
   (`sim::VillageGateTemplate`: two hinged `Door` leaves per gate of the ring wall, from `LandStructureSite::gateSpans`,
-  the same plan data on the server and offline). They live in the village zone ("Spawn").
+  the same plan data on the server and offline), which live in the village zone ("Spawn"), and the buildings' doors
+  (`sim::PlanBuildingDoors`, one per doorway a land structure cuts): every sim zone builds those within 48 m of its
+  players, at most 32, and takes them away past 64 m (mechanisms.md "Building doors").
 - Conjured matter (`sim::KnitRegistry`) belongs to the caster's sim zone and expires there: a sim zone with scheduled
   work (`CastContext::schedule`) does not end, even with nobody in it, until the work is done (at most the longest spell
   lifetime). Its expiry operations reach every zone through the copies of changed chunks.
@@ -393,6 +396,30 @@ the old chunks (memory for nothing: the generator makes them).
   the status tags).
 - **Wire:** `MessageType` `PartyInvite` 26 (client -> server, then server -> invited client), `PartyAnswer` 27
   (client -> server), `PartyUpdate` 28 (server -> member). Protocol 19; notes/net.md section 2 lists them. `PartyUpdate` is count u8 (0, or 2 to 4) and the slots.
+
+## Shared areas (2026-12-09)
+
+A shared area is one sim zone as the players see it. The owner read a player who left the area as a bug: the player
+went out of sync with no word on the HUD. The rule:
+
+- **Who sees what:** players in the same area see each other's terrain changes, bodies and spells. A player in another
+  area still shows as a figure and a map marker (every snapshot carries every player), but its changes are not sent
+  here until the two areas meet again (the edit store keeps them; a zone that loads the chunks later has them).
+- **Wire:** `RosterEntry::area` u8 (protocol 30): equal tags share a sim zone; 0 on a server without sim zones (all
+  share one). The server numbers the areas 1, 2, ... in slot order in each `Roster`, so a tag means nothing across two
+  rosters. A server with sim zones sends the `Roster` in a sandbox too: on a join, a leave and every zone transfer
+  (a split, a merge, a move into the castle's zone).
+- **HUD (the game's party notice line, 4 s):** `Player N is too far away: you no longer share changes` when another
+  player leaves the own area, `Player N shares your area again` when it comes back; several at once (the own move into
+  another zone) give one line with the count. The first roster gives no notice. Players in the castle event zone get
+  the event's own Roster (its members only), so they see no notice for the players outside it.
+  The minimap keeps every player: one past its 96 m circle sits on the rim, dimmed, and a player in another area has a
+  hollow ring round its dot. The full map writes each player's name beside the dot.
+- **Party members:** the zone plan keeps a party's members in one zone while they fit in it (the `PartyNet` test);
+  past that they split as any two players, and the notice says so. When no new zone fits the budget, the leash holds
+  a player at its zone's edge (a castle event zone that nobody uses gives its slots first, castle-siege.md "The event
+  zone"), and the HUD says `TOO FAR FROM THE OTHERS - THE WORLD CANNOT LOAD MORE HERE` while it
+  does (`Snapshot::Fight::kLeashed`, protocol 30).
 
 ## Stages
 

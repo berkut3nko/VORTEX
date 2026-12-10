@@ -194,6 +194,10 @@ namespace vortex::net {
                 else ok = false;
             } else if (key == "pve") {
                 ok = Bool(value, fight.pve);
+            } else if (key == "pvp") {
+                ok = Bool(value, fight.pvp);
+            } else if (key == "friendly_fire") {
+                ok = Number(value, fight.friendlyFirePermille) && fight.friendlyFirePermille <= 1000;
             } else if (key == "mode") {
                 if (value == "sandbox") fight.mode = sim::GameMode::Sandbox;
                 else if (value == "deathmatch") fight.mode = sim::GameMode::Deathmatch;
@@ -298,6 +302,8 @@ namespace vortex::net {
         if (fight.mode == sim::GameMode::Sandbox) {
             config.fight = sim::SandboxRules();
             config.fight.pve = fight.pve;   // [chr-3] goblins may hurt players in a sandbox
+            config.fight.pvp = fight.pvp;   // fight.md "Open-world PvP": players of no team fight each other
+            config.fight.friendlyFirePermille = fight.friendlyFirePermille;
         } else {
             const sim::RegionDesc& r = config.region;
             const float chunk = static_cast<float>(voxel::kChunkSize) * r.terrain.voxelSize;
@@ -425,6 +431,8 @@ namespace vortex::net {
         // [wp-7] The fight keys, for a fight mode only (a sandbox session is SandboxRules()).
         const sim::FightRules& f = c.fight;
         if (f.pve) s += "pve = 1\n";
+        if (f.pvp) s += "pvp = 1\n";
+        if (f.friendlyFirePermille != sim::FightRules{}.friendlyFirePermille) s += std::format("friendly_fire = {}\n", f.friendlyFirePermille);
         if (f.Active()) {
             s += std::format("mode = {}\n", sim::ToString(f.mode));
             for (size_t i = 0; i < 2; ++i) s += std::format("team_spawn_{} = {} {}\n", i + 1, f.teamSpawns[i].x, f.teamSpawns[i].y);
@@ -446,7 +454,7 @@ namespace vortex::net {
     }
 
     uint64_t BuildHashOf(uint32_t protocol, uint64_t generatorGolden, uint64_t materialTable, uint32_t playerRule, uint64_t landGolden,
-                         uint64_t spellTable, uint64_t turningTable) {
+                         uint64_t spellTable, uint64_t turningTable, uint64_t spreadTable) {
         uint64_t h = voxel::HashMix64(0x56425549ull, protocol);   // "VBUI"
         h = voxel::HashMix64(h, generatorGolden);
         h = voxel::HashMix64(h, materialTable);
@@ -456,13 +464,14 @@ namespace vortex::net {
         if (playerRule != 0) h = voxel::HashMix64(h, playerRule);
         if (landGolden != 0) h = voxel::HashMix64(h, landGolden);
         if (spellTable != 0) h = voxel::HashMix64(h, spellTable);
-        return turningTable == 0 ? h : voxel::HashMix64(h, turningTable);
+        if (turningTable != 0) h = voxel::HashMix64(h, turningTable);
+        return spreadTable == 0 ? h : voxel::HashMix64(h, spreadTable);
     }
 
     uint64_t BuildHash(const voxel::MaterialLibrary& materials) {
         return BuildHashOf(kProtocolVersion, voxel::kGeneratorGoldenHash, voxel::MaterialTableHash(materials), sim::kPlayerRuleRevision,
                            voxel::kLandGoldenHash, sim::SpellTableHash(sim::BuildSpellTable(voxel::kDefaultVoxelSize)),
-                           voxel::TurningTableHash(voxel::WorldTurningTable()));
+                           voxel::TurningTableHash(voxel::WorldTurningTable()), voxel::SpreadTableHash(voxel::WorldSpreadTable()));
     }
 
     namespace {

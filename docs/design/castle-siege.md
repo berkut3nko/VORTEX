@@ -359,9 +359,14 @@ servers; it runs the same event rules, with its play bounds as the dome's box pl
 **The event zone.** The server keeps one sim zone for the castle ([world-2b2]'s sim zone):
 - A fixed window of 72 x 72 chunks round the dome's centre (the band, 120 m, plus the 3-chunk flood margin, rounded
   up), with the Hollowkeep template (mechanisms, props, lights). It does not move.
-- It loads when a player's feet come within 300 m of the centre (as [world-2b2]'s spawn is a member without a player,
-  the castle is one while a player is within 300 m) and ends 60 s after the last one leaves 300 m, only in `Open`. A
-  walk at 7 m/s from 300 m to the band takes 25 s; the load takes about 3 s (e).
+- It loads when a player's feet come within 200 m of the centre (as [world-2b2]'s spawn is a member without a player,
+  the castle is one while a player is within 200 m) and ends 60 s after the last one leaves 200 m, only in `Open`. A
+  walk at 7 m/s from 200 m to the band takes about 11 s; the load takes about 3 s (e). Until 2026-12-09 the radius was
+  300 m: the village, about 242 m from the dome, then kept the zone (14 400 slots) loaded all session, and the zone
+  budget leashed players who walked out.
+- Players come first: the zone loads only while the budget still has room for one more lone zone after it, and a
+  player whose new zone does not fit ends it early (`Server::Impl::YieldEventZone`: nobody in it or on the way in, in
+  `Open`, no conjured matter waiting; `Castle: the event zone N ended at tick T: a player's new zone needs its slots`).
 - A player whose feet enter the band transfers into the event zone ([world-2b2]'s transfer: the zone is loaded, so
   the move happens between 2 ticks); a player who leaves the band transfers back into a world zone (a new zone loads
   while the player plays on in the event zone, as a split). The castle's 44 mechanisms and 48 props come to the player

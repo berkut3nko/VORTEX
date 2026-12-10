@@ -241,6 +241,7 @@ TEST(SpellTable, HashCoversEveryField) {
         {"ledgeWidth", [&S](sim::SpellTable& t) { ++S(t).ledgeWidth; }},
         {"ledgeOut", [&S](sim::SpellTable& t) { ++S(t).ledgeOut; }},
         {"ledgeThick", [&S](sim::SpellTable& t) { ++S(t).ledgeThick; }},
+        {"wallProbe", [&S](sim::SpellTable& t) { ++S(t).wallProbe; }},
         {"bandVoxels", [&S](sim::SpellTable& t) { ++S(t).bandVoxels; }},
         {"drawsRise", [&S](sim::SpellTable& t) { S(t).drawsRise = !S(t).drawsRise; }},
         {"stepRise", [&S](sim::SpellTable& t) { ++S(t).stepRise; }},

@@ -293,6 +293,7 @@ export namespace vortex::net {
         uint16_t chargeTicksFull = 0;           ///< Welcome chargeTicks (for the pip's fill)
         uint16_t respawnTicksFull = 0;          ///< Welcome respawnTicks
         bool dead = false, protectedNow = false, spectator = false;
+        bool leashed = false;                   ///< the leash held the player at its zone's edge within the last second (protocol 30; also in a sandbox)
         uint8_t respawnTicks = 0, lifeSeq = 0, hits = 0, killSeq = 0;
         uint32_t tick = 0;                      ///< the snapshot it is from
         bool Active() const { return mode != sim::GameMode::Sandbox; }
@@ -406,6 +407,9 @@ export namespace vortex::net {
         sim::TeamId TeamOf(uint8_t slot) const;
         /// @brief [castle-6] The roster's castle event side tag of `slot` (0: not in the event, or not listed).
         uint8_t SideOf(uint8_t slot) const;
+        /// @brief The roster's shared area tag of `slot` (open-world.md "Shared areas"; 0: no sim zones, or not listed). Two
+        /// players see each other's changes when their tags are equal or 0.
+        uint8_t AreaOf(uint8_t slot) const;
         /// @brief [castle-6] The spawn point to stand up at after the next death (SpawnChoice, sent at once): 0 the default,
         /// k the side's point k - 1. The server keeps it for the next respawn only.
         void ChooseSpawn(uint8_t point);

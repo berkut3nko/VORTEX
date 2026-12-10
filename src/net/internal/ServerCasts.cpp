@@ -50,6 +50,7 @@ namespace vortex::net {
             p.player->castRejected = CastRejection::NoCharge;
             return;
         }
+        if (!Fighting() && Rules().pvp) fight.fighters[p.slot].protectedUntil = 0;   // as a charge would (fight.md "Open-world PvP")
         QueuedCast q;
         q.ray = true;
         q.request.player = static_cast<uint8_t>(p.slot + 1);
@@ -99,8 +100,8 @@ namespace vortex::net {
         std::optional<CastleScope> castle;   // [castle-8] as in RunCast
         if (CastleCaster(q.player)) castle.emplace(*this);
         sim::ActionAim aim;
-        // The living enemies' capsules take a cast in a fight (review of [wp-7]); a sandbox's rays pass players as before.
-        const std::vector<sim::PlayerView> views = Fighting() && q.request.player != 0 ? PlayerViews() : std::vector<sim::PlayerView>{};
+        // The living enemies' capsules take a cast in a fight (review of [wp-7]) and under `pvp`; a sandbox's rays pass players.
+        const std::vector<sim::PlayerView> views = (Fighting() || Rules().pvp) && q.request.player != 0 ? PlayerViews() : std::vector<sim::PlayerView>{};
         const sim::ActionRefusal why = sim::AimAction(*zone->simulation, q.request, aimRules, aim, views);
         if (aim.atBody) ++stats.castsAtBodies;        // as before: counted when a body took it, even if then Outside
         if (why == sim::ActionRefusal::Missed) {
@@ -177,9 +178,12 @@ namespace vortex::net {
             aim.body = q.body;
         }
         // [wp-7] Blast damage while a fight's round is Live (fight.md "Damage"); the views are taken now.
-        const bool hurts = Fighting() && fight.round.phase == sim::RoundPhase::Live && q.request.player != 0;
+        // Under `pvp` in the open world (fight.md "Open-world PvP") a player's blast hurts with the fight modes' rule.
+        const bool open = !Fighting() && Rules().pvp;
+        const bool hurts = (open || (Fighting() && fight.round.phase == sim::RoundPhase::Live)) && q.request.player != 0;
         const std::vector<sim::PlayerView> views = hurts ? PlayerViews() : std::vector<sim::PlayerView>{};
-        const sim::RulesContext context{settings.player, views, tick, hurts ? Rules().blast : sim::BlastDamageRule{}, RopeLead()};
+        const sim::BlastDamageRule rule = !hurts ? sim::BlastDamageRule{} : open ? sim::FightRules{}.blast : Rules().blast;
+        const sim::RulesContext context{settings.player, views, tick, rule, RopeLead()};
         sim::ActionOutcome outcome = sim::ResolveAction(*zone->simulation, context, q.request, aim);
         const sim::BlastResult& r = outcome.blasts.front();
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
@@ -193,11 +197,20 @@ namespace vortex::net {
         rec.overdue = overdue;
         rec.seconds = seconds;
         rec.searchErrors = r.search.islandBoxUnloaded + r.search.attachedByUnloaded + r.search.neckUnloaded;
-        if (rec.searchErrors > 0) Fail("an island search met a chunk that is not loaded (the window must hold every flood box)");
+        // A fixed window holds every flood box (sim::CastFitsRegion); a moving sim zone's loading strip may not, and the search
+        // then freed nothing there (EmitGroup).
+        if (rec.searchErrors > 0) {
+            if (Zoned()) ++stats.searchesNotLoaded;
+            else Fail("an island search met a chunk that is not loaded (the window must hold every flood box)");
+        }
         const int64_t creditBefore = eventCredit;
-        // A cast the server could not run in full is not sent (the session has ended).
+        // An op refused whole (a chunk not loaded) is not sent; any other the server could not run in full ends the session.
         for (const sim::AppliedOp& applied : r.ops) {
-            if (failed || !CheckOp(applied.result)) break;
+            if (failed) break;
+            if (!CheckOp(applied.result, &applied.op)) {
+                if (failed) break;
+                continue;
+            }
             EmitOp(applied.op, applied.result);
             ++rec.opCount;
         }

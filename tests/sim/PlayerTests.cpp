@@ -50,7 +50,7 @@ namespace {
 
     /// A simulation on flat ground with one player.
     struct Field {
-        explicit Field(glm::vec3 spawn = {0.3f, kGround, 0.3f}) : simulation(PlayerConfig()) {
+        explicit Field(glm::vec3 spawn = {0.3f, kGround, 0.3f}, const sim::SimulationConfig& config = PlayerConfig()) : simulation(config) {
             initialized = simulation.Initialize(FlatGround());
             if (!initialized) return;
             simulation.World().LoadBlocking(glm::dvec3(spawn));
@@ -1298,4 +1298,82 @@ TEST(Player, AReplayFromARestoreAlongAWallGivesTheSameStates) {
         EXPECT_EQ(f.state, recorded[from + 1]) << "replayed from " << from;
     }
     EXPECT_EQ(differ, 0);
+}
+
+namespace {
+    /// Puts the player at `feet` with `velocity` on both sides (the state and the character), as a correction does.
+    void Place(Field& f, glm::vec3 feet, glm::vec3 velocity) {
+        f.state.position = feet;
+        f.state.velocity = velocity;
+        f.simulation.Physics().SetCharacterState(f.character, feet, velocity);
+    }
+}
+
+// Player rule revision 9 (the live server's falls through the terrain, 2026-12-09): a fall is capped at kMaxFallCmS, so
+// one tick moves the feet at most about 0.92 m, under a quarter of a 4 m chunk.
+TEST(Player, AFallIsCappedAtTheMaximumFallSpeed) {
+    Field f;
+    ASSERT_TRUE(f.initialized);
+    f.Cook();
+    for (int i = 0; i < 10; ++i) f.Tick(sim::PlayerInput{});
+    ASSERT_TRUE(f.state.OnGround());
+    Place(f, glm::vec3(0.3f, kGround + 8.0f, 0.3f), glm::vec3(0.0f, -200.0f, 0.0f));
+    const sim::PlayerStepResult r = f.Tick(sim::PlayerInput{});
+    EXPECT_FALSE(r.held);
+    const float maxFall = static_cast<float>(sim::kMaxFallCmS) / 100.0f;
+    EXPECT_GE(f.state.velocity.y, -maxFall - 0.001f);
+    EXPECT_GE(f.state.position.y, kGround - 0.05f) << "the feet never pass through the ground";
+    for (int i = 0; i < 60; ++i) {
+        f.Tick(sim::PlayerInput{});
+        EXPECT_GE(f.state.velocity.y, -maxFall - 0.001f);
+    }
+    EXPECT_TRUE(f.state.OnGround());
+    EXPECT_NEAR(f.state.position.y, kGround, 0.05f);
+}
+
+// Player rule revision 9: the gate covers where this step can carry the player, not only where it stands. A player moving
+// toward a chunk with no collider is held before it enters it (a fall through unbuilt terrain on the live server).
+TEST(Player, TheGateHoldsAPlayerWhoseStepReachesAChunkWithNoCollider) {
+    Field f;
+    ASSERT_TRUE(f.initialized);
+    f.Cook();   // colliders within colliderRadius (12 m) of the feet
+    for (int i = 0; i < 10; ++i) f.Tick(sim::PlayerInput{});
+    ASSERT_TRUE(f.state.OnGround());
+    const glm::vec3 feet = f.state.position;
+    ASSERT_TRUE(f.simulation.Terrain().HasCollider(sim::PlayerBounds(feet, f.tuning)));
+    // 1200 m/s along +x: one tick reaches 20 m, past the cooked chunks.
+    const glm::vec3 far = feet + glm::vec3(20.0f, 0.0f, 0.0f);
+    ASSERT_FALSE(f.simulation.Terrain().HasCollider(sim::PlayerBounds(far, f.tuning))) << "the test needs an unbuilt chunk there";
+    Place(f, feet, glm::vec3(1200.0f, 0.0f, 0.0f));
+    const sim::PlayerStepResult r =
+        sim::StepPlayer(f.simulation.Physics(), f.simulation.Terrain(), f.character, f.state, sim::PlayerInput{}, f.tuning, f.area,
+                        f.simulation.FixedTimeStep());
+    EXPECT_TRUE(r.held);
+    EXPECT_EQ(f.state.position, feet) << "held: the player did not move";
+}
+
+// Player rule revision 9: over a full-height window the feet stay at most kSkyLimitOverCeilingMetres over the build ceiling
+// (the live server's chained Meteor Leaps reached about 5000 m); offline (no full height) there is no such limit.
+TEST(Player, TheSkyOverAFullHeightWindowStopsTheFeet) {
+    sim::SimulationConfig config = PlayerConfig();
+    config.world.fullHeight = true;
+    config.world.heightRange = glm::vec2(0.0f, 32.0f);
+    Field f(glm::vec3(0.3f, kGround, 0.3f), config);
+    ASSERT_TRUE(f.initialized);
+    ASSERT_TRUE(f.simulation.World().FullHeight());
+    const float ceiling = static_cast<float>(f.simulation.World().BuildCeiling());
+    const float top = ceiling + sim::kSkyLimitOverCeilingMetres;
+    f.Cook();
+    for (int i = 0; i < 10; ++i) f.ZoneTick(sim::PlayerInput{});
+    ASSERT_TRUE(f.state.OnGround());
+    Place(f, glm::vec3(0.3f, top - 0.5f, 0.3f), glm::vec3(0.0f, 60.0f, 0.0f));   // one tick at 60 m/s crosses the limit
+    float highest = 0.0f;
+    for (int i = 0; i < 30; ++i) {
+        const sim::PlayerStepResult r = f.ZoneTick(sim::PlayerInput{});
+        EXPECT_FALSE(r.held);
+        highest = std::max(highest, f.state.position.y);
+        if (i == 0) EXPECT_LE(f.state.velocity.y, 0.0f) << "the limit takes the upward speed";
+    }
+    EXPECT_LE(highest, top + 0.001f);
+    EXPECT_LT(f.state.position.y, top) << "the player falls back";
 }

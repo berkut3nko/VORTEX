@@ -1634,10 +1634,10 @@ int RunServer(int argc, char** argv, uint32_t run) {
     if (memory) logMemory();
     const voxel::WorldStats ws = server.Simulation().World().Stats();
     Log::Info("Server: world {} dense / {} packed chunks, {:.1f} MiB RLE, store {} / {} slots, search errors {}, incomplete ops {}, "
-              "RSS {:.0f} MiB (all simulations of this process)",
+              "{} ops and {} searches met chunks not loaded in their zone, RSS {:.0f} MiB (all simulations of this process)",
               ws.denseChunks, ws.packedChunks, static_cast<double>(ws.packedBytes) / (1024.0 * 1024.0),
               server.Simulation().Chunks().UsedCount(), server.Simulation().Chunks().Capacity(), st.searchErrors, st.incompleteOps,
-              net::ResidentMiB());
+              st.opsRefusedNotLoaded, st.searchesNotLoaded, net::ResidentMiB());
 
     const voxel::WorldHashResult sh = server.Hash();
     bool ok = !server.Failed() && sh.Complete() && !interrupted;
@@ -1840,6 +1840,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
     // [world-2a] A moving window: its line, and the precasts' edits are there again (they left with the window and came back).
     bool worldOk = true;
     if (!server.WorldLine().empty()) Log::Info("{}", server.WorldLine());
+    if (const std::string doors = server.DoorLine(); !doors.empty()) Log::Info("{}", doors);
     // [castle-8] The event's line, and --castle-drill went through every step.
     if (!server.CastleWorldLine().empty()) Log::Info("{}", server.CastleWorldLine());
     if (castlePlan && castleStep < 4) {

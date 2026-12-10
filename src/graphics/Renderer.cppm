@@ -30,7 +30,7 @@ export namespace vortex::graphics {
     const char* FogPresetName(FogPreset preset);
 
     struct RenderSettings {
-        float renderScale = 0.6f;            ///< Internal resolution as a fraction of the output (0.25 .. 1).
+        float renderScale = 0.6f;            ///< Internal resolution as a fraction of the output (0.25 .. 2; above 1 supersampled).
         /// Windowed only: FIFO_RELAXED (FIFO where the surface lacks it) by default; `Immediate` (IMMEDIATE, else
         /// MAILBOX, else FIFO) is `--no-vsync`, for measuring (perf.md P1). A change recreates the swapchain.
         PresentPreference present = PresentPreference::FifoRelaxed;

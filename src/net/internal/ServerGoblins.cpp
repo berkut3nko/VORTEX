@@ -38,7 +38,8 @@ import :server_impl;
 
 // Server::Impl: the goblins of a land region's dungeon (docs/design/characters.md "Goblins") and the sandbox's PvE lives
 // (`pve`). The goblins are the server's: it steps them, every damage to or from one goes through DealDamage, and the
-// clients near them get GoblinStates on the events channel.
+// clients near them get GoblinStates on the events channel. [world-2b2] One set, stepped in one sim zone, but seen by
+// and hunting every player near them whatever its zone ("Goblins in sim zones").
 namespace vortex::net {
     using namespace detail;
 
@@ -62,16 +63,23 @@ namespace vortex::net {
                   std::count_if(homes.begin(), homes.end(), [](const voxel::GoblinHome& h) { return h.chief; }), Rules().pve ? "on" : "off");
     }
 
+    namespace {
+        /// Whether the window of `z` holds `at` inside its margin (its voxels are there for sight and footing).
+        bool WindowHolds(const Zone& z, const glm::vec3& at) {
+            const voxel::World& w = z.simulation->World();
+            const glm::ivec3 c = voxel::VoxelToChunk(w.WorldToVoxel(glm::dvec3(at)));
+            const glm::ivec3 lo = w.WindowMinChunk() + glm::ivec3(sim::kServerWindowMarginChunks);
+            const glm::ivec3 hi = w.WindowMinChunk() + w.WindowSize() - glm::ivec3(sim::kServerWindowMarginChunks);
+            return c.x >= lo.x && c.x < hi.x && c.z >= lo.z && c.z < hi.z;
+        }
+    }
+
     Zone* Server::Impl::GoblinZone() const {
         if (!Zoned()) return zone;
         Zone* best = nullptr;
         uint32_t bestPlayers = 0;
         for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
-            const voxel::World& w = z->simulation->World();
-            const glm::ivec3 c = voxel::VoxelToChunk(w.WorldToVoxel(glm::dvec3(goblins.middle)));
-            const glm::ivec3 lo = w.WindowMinChunk() + glm::ivec3(sim::kServerWindowMarginChunks);
-            const glm::ivec3 hi = w.WindowMinChunk() + w.WindowSize() - glm::ivec3(sim::kServerWindowMarginChunks);
-            if (c.x < lo.x || c.x >= hi.x || c.z < lo.z || c.z >= hi.z) continue;
+            if (!WindowHolds(*z, goblins.middle)) continue;
             uint32_t players = 0;
             for (const auto& [id, p] : peerTable.peers) players += p.joined && p.player && p.zoneId == z->id ? 1u : 0u;
             if (best == nullptr || players > bestPlayers || (players == bestPlayers && z->id < best->id)) {
@@ -84,8 +92,9 @@ namespace vortex::net {
 
     void Server::Impl::StepGoblins() {
         if (!goblinsOn) return;
-        // [world-2b2] The goblins live in the sim zone that holds the dungeon and see only its players; with no such
-        // zone they wait (and their clients are told so by an empty GoblinStates).
+        // [world-2b2] The goblins live in the sim zone that holds the dungeon. They hunt its players and every other
+        // player whose own zone's window holds the camp too (characters.md "Goblins in sim zones"); with no such zone
+        // they wait, and the players near them still get their last states.
         Zone* gz = GoblinZone();
         if (gz == nullptr) {
             if (Tick() % kGoblinSendTicks == 0) SendGoblins();
@@ -95,8 +104,10 @@ namespace vortex::net {
         const auto start = std::chrono::steady_clock::now();
         const uint32_t tick = Tick();
         std::vector<sim::GoblinTarget> targets;
+        // [world-2b2] Every player whose feet this zone's window holds, whatever its own zone: a party at the cave may
+        // be split over the village zone and a world zone (characters.md "Goblins in sim zones").
         ForEachPlayerBySlot([&](const Peer& p) {
-            if (Zoned() && p.zoneId != gz->id) return;
+            if (Zoned() && p.zoneId != gz->id && !WindowHolds(*gz, p.player->state.position)) return;
             const sim::FighterState& f = fight.fighters[p.slot];
             targets.push_back({static_cast<uint8_t>(p.slot + 1), p.player->state.position, !(Lives() && (f.dead || !f.spawned))});
         });
@@ -146,15 +157,14 @@ namespace vortex::net {
 
     void Server::Impl::SendGoblins() {
         const uint32_t tick = Tick();
-        const Zone* gz = GoblinZone();
         for (auto& [id, p] : peerTable.peers) {
             if (!p.joined || !p.player || p.closing) continue;
             GoblinStates m;
             m.tick = tick;
-            // [world-2b2] Only the clients of the sim zone that steps the goblins see them.
-            const bool sees = gz != nullptr && (!Zoned() || p.zoneId == gz->id);
+            // [world-2b2] Every client near the goblins sees them, whatever its sim zone (characters.md "Goblins in sim
+            // zones"): the goblins are one set, the same for all.
             for (const sim::Goblin& g : goblins.goblins) {
-                if (!sees || g.gone || glm::length(g.feet - p.player->state.position) > kGoblinSendRadius) continue;
+                if (g.gone || glm::length(g.feet - p.player->state.position) > kGoblinSendRadius) continue;
                 if (m.goblins.size() >= kMaxGoblinRecords) break;
                 GoblinRecord r;
                 r.id = g.id;
@@ -233,7 +243,7 @@ namespace vortex::net {
     }
 
     void Server::Impl::StepPveLives() {
-        if (Fighting() || !Rules().pve) return;
+        if (Fighting() || !(Rules().pve || Rules().pvp)) return;
         const uint32_t tick = Tick();
         for (const auto& [id, p] : PlayersBySlot()) {
             if (InEventZone(*p)) continue;   // [castle-8] the event's rules give its members their lives
@@ -242,7 +252,7 @@ namespace vortex::net {
                 if (tick >= f.respawnTick) PveRespawn(p->slot);
                 continue;
             }
-            // 1 health a second after 5 s without a goblin's hit.
+            // 1 health a second after 5 s without a hit (a goblin's, or a player's under `pvp`).
             if (f.health < Rules().maxHealth && tick - pveHurtTick[p->slot] > 300 && tick % 60 == 0) f.health = static_cast<int16_t>(f.health + 1);
         }
     }
@@ -276,4 +286,10 @@ namespace vortex::net {
     }
 
     const sim::GoblinSet& Server::Goblins() const { return m_Impl->goblins; }
+
+    void Server::PlaceGoblins(std::span<const voxel::GoblinHome> homes, const glm::vec3& middle) {
+        Impl& s = *m_Impl;
+        s.goblins = sim::MakeGoblins(homes, middle, s.goblinRules);
+        s.goblinsOn = !homes.empty();
+    }
 }

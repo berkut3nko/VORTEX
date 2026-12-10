@@ -407,7 +407,8 @@ TEST(Magic, AHeldBoxRefusesASpellWhereItsOpsLandNotWhereTheCasterLooks) {
 }
 
 // Slag burns: an enemy within 1 m of the landing takes the splash on arrival, and the hazard scan burns one standing
-// in the slag every 6 ticks while it is slag, credited to the caster; set knit burns nobody.
+// in the slag every 6 ticks while it is slag, credited to the caster; set knit burns nobody. An ally there gets the same
+// events (the server takes friendly fire's share of them).
 TEST(Magic, SlagBurnsOnContactUntilItSets) {
     MetalYard yard;
     ASSERT_TRUE(yard.initialized);
@@ -423,12 +424,16 @@ TEST(Magic, SlagBurnsOnContactUntilItSets) {
     ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
     const uint32_t landed = t0 + r.flightTicks;
     const uint32_t settle = sim::PourSettleTicks(yard.table.spells[sim::kMoltenPour]);
-    uint32_t splash = 0, burns = 0;
+    uint32_t splash = 0, burns = 0, ally = 0;
     const auto tally = [&](const std::vector<sim::ScheduledResult>& results) {
         for (const sim::ScheduledResult& s : results) {
             for (const sim::SpellDamage& d : s.damage) {
-                EXPECT_EQ(d.player, 2) << "the enemy only";
                 EXPECT_EQ(d.source, 1);
+                if (d.player == 3) {   // fight.md "Friendly fire": the whole event; DealDamage takes its share
+                    ++ally;
+                    continue;
+                }
+                EXPECT_EQ(d.player, 2);
                 if (d.cause == 1) {
                     EXPECT_EQ(d.amount, 20);
                     ++splash;
@@ -447,6 +452,7 @@ TEST(Magic, SlagBurnsOnContactUntilItSets) {
     const uint32_t whileSlag = burns;
     tally(yard.RunTo(landed + settle + 120, standing));
     EXPECT_EQ(burns, whileSlag) << "none once it has set";
+    EXPECT_GT(ally, 0u) << "the ally in the slag takes friendly fire";
 }
 
 // --- Rising Spire ---------------------------------------------------------------------------------------------------

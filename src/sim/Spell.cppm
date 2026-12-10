@@ -154,6 +154,7 @@ export namespace vortex::sim {
         uint8_t ledgeWidth = 0;            ///< voxels across
         uint8_t ledgeOut = 0;              ///< voxels out of the column
         uint8_t ledgeThick = 0;            ///< voxels
+        uint8_t wallProbe = 0;             ///< Permafrost Climb: a floor hit this many voxels or less from a wall's foot, along the aim, climbs it
         uint8_t bandVoxels = 0;            ///< voxels of height per band (band k: [k, k + 1) of them over the seed)
         // Rising Spire's firing post (magic.md "Rising Spire, revised"): a platform of postRadius voxels round the top and a
         // parapet postWall voxels high on its rim, open toward the caster; wallStairs: a tap at a wall raises stairs to its top.

@@ -85,13 +85,39 @@ TEST(Combat, FallDamageStartsAtEightMetresAndStopsAt25) {
     EXPECT_EQ(sim::FallDamage(rules, 5.0f), 0);
 }
 
-TEST(Combat, FriendlyFireAndSelfDamageAreOff) {
-    const sim::FightRules rules = Deathmatch();
-    sim::FighterState target = Alive(1), mate = Alive(1);
-    EXPECT_EQ(sim::ApplyDamage(target, 1, &mate, Hit(1, 2, 60), rules, 10).dealt, 0);
-    EXPECT_EQ(sim::ApplyDamage(target, 1, &target, Hit(1, 1, 60), rules, 10).dealt, 0);
-    EXPECT_EQ(target.health, 100);
+// fight.md "Friendly fire" (decided 2026-12-09): a team mate or a party member takes friendly_fire / 1000 of the amount
+// (250: a quarter, rounded down), with no hit marker, no last attacker and no kill credit; self-damage takes nothing.
+TEST(Combat, FriendlyFireTakesAQuarterAndSelfDamageNothing) {
+    sim::FightRules rules = Deathmatch();
+    ASSERT_EQ(rules.friendlyFirePermille, 250);
+    sim::FighterState target = Alive(1), mate = Alive(1), enemy = Alive(2);
+    const sim::DamageResult team = sim::ApplyDamage(target, 1, &mate, Hit(1, 2, 60), rules, 10);
+    EXPECT_EQ(team.dealt, 15);
+    EXPECT_TRUE(team.friendly);
+    EXPECT_EQ(sim::ApplyDamage(target, 1, &target, Hit(1, 1, 60), rules, 10).dealt, 0) << "self-damage";
+    EXPECT_EQ(target.health, 85);
     EXPECT_EQ(mate.hits, 0);
+    EXPECT_EQ(target.lastAttacker, 0);
+    // A party member of the other team (open-world.md "Parties"): the same quarter.
+    const sim::DamageResult party = sim::ApplyDamage(target, 1, &enemy, Hit(1, 3, 60), rules, 11, true);
+    EXPECT_EQ(party.dealt, 15);
+    EXPECT_TRUE(party.friendly);
+    EXPECT_EQ(enemy.hits, 0);
+    EXPECT_EQ(sim::ApplyDamage(target, 1, &mate, Hit(1, 2, 3), rules, 12).dealt, 0) << "3 x 250 / 1000 rounds down to 0";
+    // A friendly kill credits nobody: not the friend (a blast) and not an enemy who hit the victim just before.
+    EXPECT_EQ(sim::ApplyDamage(target, 1, &enemy, Hit(1, 3, 5), rules, 12).dealt, 5);
+    EXPECT_EQ(target.lastAttacker, 3);
+    target.health = 10;
+    const sim::DamageResult kill = sim::ApplyDamage(target, 1, &mate, Hit(1, 2, 100), rules, 13);
+    EXPECT_TRUE(kill.killed);
+    EXPECT_EQ(kill.credit, 0);
+    // friendly_fire = 0: none at all (an arena that turns it off); an enemy still takes the whole amount.
+    rules.friendlyFirePermille = 0;
+    sim::FighterState fresh = Alive(1);
+    EXPECT_EQ(sim::ApplyDamage(fresh, 1, &mate, Hit(1, 2, 60), rules, 20).dealt, 0);
+    EXPECT_EQ(sim::ApplyDamage(fresh, 1, &enemy, Hit(1, 3, 60), rules, 20, true).dealt, 0);
+    EXPECT_EQ(sim::ApplyDamage(fresh, 1, &enemy, Hit(1, 3, 60), rules, 20).dealt, 60);
+    EXPECT_EQ(enemy.hits, 2);
 }
 
 TEST(Combat, ADeathCountsOnceAndCreditsTheBlastSource) {

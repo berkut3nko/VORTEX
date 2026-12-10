@@ -14,6 +14,7 @@
 #include <initializer_list>
 #include <memory>
 #include <set>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -252,14 +253,14 @@ TEST(LandStructures, WaysideFillGoldenHash) {
     const uint64_t hash =
         PlansHash({LandStructureKind::RuinedHall, LandStructureKind::WoodcutterCamp, LandStructureKind::ShepherdHut, LandStructureKind::StoneRing});
     std::printf("Wayside fill golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0xa204dcc109ef6f56ull);
+    EXPECT_EQ(hash, 0x0386a2c2e05e72bbull);
 }
 
 // The lived-in kinds (settlements.md "New kinds"): their plans are pinned.
 TEST(LandStructures, LivedInKindsGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::House, LandStructureKind::Garden, LandStructureKind::Field, LandStructureKind::Pen});
     std::printf("Lived-in kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x363ce57c98d2be62ull);
+    EXPECT_EQ(hash, 0x76e57ccb68d3a2bcull);
 }
 
 // settlements.md "Rules for every site" 3: outside its cluster a landmark kind keeps 300 m from itself, and clusters of
@@ -329,7 +330,7 @@ TEST(LandStructures, VillageKindsGoldenHash) {
         PlansHash({LandStructureKind::Longhouse, LandStructureKind::Smithy, LandStructureKind::Market, LandStructureKind::VillageGate,
                    LandStructureKind::Barn, LandStructureKind::Chapel});
     std::printf("Village kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x82544b8851028a3cull);
+    EXPECT_EQ(hash, 0x766cc7c0514f4c6bull);
 }
 
 // settlements.md "The town planner": the plaza stands on the spawn with nothing within 4 m of it over its paving; the village
@@ -363,7 +364,8 @@ TEST(LandStructures, TheVillageStandsOnTheSpawnWithAClearPlaza) {
     const glm::vec2 lo = spawn - 4.0f, hi = spawn + 4.0f;
     for (const LandStructureSite& s : w.plan.sites)
         for (const FortRecord& r : s.plan.records) {
-            if (r.id == 0 || float(r.max.y) * vs <= plaza->ground + 0.1f) continue;
+            // A pad (land.md "Foundations") is the ground itself: nothing stands on the plaza over it.
+            if (r.id == 0 || r.shape == FortShape::Crag || float(r.max.y) * vs <= plaza->ground + 0.1f) continue;
             const bool apart = float(r.max.x) * vs <= lo.x || float(r.min.x) * vs >= hi.x || float(r.max.z) * vs <= lo.y || float(r.min.z) * vs >= hi.y;
             EXPECT_TRUE(apart) << LandStructureName(s.kind) << " stands in the spawn area";
         }
@@ -487,4 +489,40 @@ TEST(LandStructures, EveryHouseCarriesRelief) {
     EXPECT_LT(quoins, 12);
     EXPECT_GT(ivy, 0);
     EXPECT_LT(ivy, 12);
+}
+
+// The foundation rule on the planned sites (land.md "Foundations"): every floor the map plans stands on its pad (no air
+// under it, not dug in past the cut), every door of its building opens at the floor onto the ground, and two plans give
+// the same footings.
+TEST(LandStructures, EveryFloorStandsOnItsPadAndEveryDoorOpensOnTheGround) {
+    const StructureWorld& w = StructureSetup();
+    const LandStructures again = PlanLandStructures(*w.map, w.land);
+    ASSERT_EQ(again.sites.size(), w.plan.sites.size());
+    BenchOptions options;
+    options.threads = 2;
+    options.world = w.map;
+    BenchTerrain site;
+    std::string error;
+    ASSERT_TRUE(ParseBenchTerrain("site", site, error)) << error;
+    int floors = 0;
+    for (size_t n = 0; n < w.plan.sites.size(); ++n) {
+        const FortPlan& plan = w.plan.sites[n].plan;
+        const FortPlan& twin = again.sites[n].plan;
+        ASSERT_EQ(plan.footings.size(), twin.footings.size());
+        for (size_t k = 0; k < plan.footings.size(); ++k) {
+            EXPECT_EQ(plan.footings[k].floor, twin.footings[k].floor);
+            EXPECT_EQ(plan.footings[k].min, twin.footings[k].min);
+        }
+        if (plan.footings.empty()) continue;
+        ++floors;
+        // Each door's sill is its building's floor.
+        for (const FortOpening& o : plan.openings) EXPECT_FLOAT_EQ(o.sill, plan.footings[0].floor) << LandStructureName(w.plan.sites[n].kind);
+        BenchStructure s;
+        s.site = int(n);
+        const BenchResult r = RunStructureBench(s, site, options);
+        ASSERT_EQ(r.error, "") << r.name;
+        for (const BenchCheck c : {BenchCheck::Footing, BenchCheck::Buried, BenchCheck::Step, BenchCheck::Floating})
+            EXPECT_EQ(r.counts[size_t(c)], 0u) << BenchSummary(r);
+    }
+    EXPECT_GE(floors, 4);
 }

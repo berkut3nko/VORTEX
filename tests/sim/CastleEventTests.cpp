@@ -255,7 +255,7 @@ TEST(CastleEvent, RespawnDelaysFollowTheSidesAndAttackerSidesHurtEachOther) {
     hit.cause = static_cast<uint8_t>(sim::DamageCause::Blast);
     EXPECT_EQ(sim::ApplyDamage(b, 2, &a, hit, rules, 1000).dealt, 10) << "another attacker side: one team, an enemy";
     hit.target = 3;
-    EXPECT_EQ(sim::ApplyDamage(c, 3, &a, hit, rules, 1000).dealt, 0) << "the own side";
+    EXPECT_EQ(sim::ApplyDamage(c, 3, &a, hit, rules, 1000).dealt, 2) << "the own side: friendly fire's quarter, rounded down";
 }
 
 // [castle-6] Forfeit (castle-siege.md "Win conditions" 5): no defender, alive or dead, in the dome for 30 s; the attacker

@@ -753,7 +753,7 @@ namespace vortex::editor {
     void Editor::Impl::RenderPanel(Engine& engine) {
         graphics::RenderSettings& rs = engine.Renderer().Settings();
         if (ImGui::CollapsingHeader("Settings", ImGuiTreeNodeFlags_DefaultOpen)) {
-            ImGui::SliderFloat("Render scale", &rs.renderScale, 0.25f, 1.0f, "%.2f");
+            ImGui::SliderFloat("Render scale", &rs.renderScale, 0.25f, 2.0f, "%.2f");
             bool vsync = rs.present != graphics::PresentPreference::Immediate;
             if (ImGui::Checkbox("VSync", &vsync)) rs.present = vsync ? graphics::PresentPreference::FifoRelaxed : graphics::PresentPreference::Immediate;
             ImGui::Checkbox("TAA", &rs.taa);

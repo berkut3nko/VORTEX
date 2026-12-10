@@ -116,26 +116,34 @@ namespace vortex::sim {
     }
 
     DamageResult ApplyDamage(FighterState& target, uint8_t targetPlayer, FighterState* source, const DamageEvent& event,
-                             const FightRules& rules, uint32_t tick) {
+                             const FightRules& rules, uint32_t tick, bool sameParty) {
         DamageResult r;
         if (target.dead || !target.spawned || event.amount <= 0) return r;
         if (tick < target.protectedUntil) return r;
-        if (source != nullptr) {
-            const bool sameTeam = source->side != 0 && target.side != 0 ? source->side == target.side
-                                                                          : source->team != kNoTeam && target.team != kNoTeam && source->team == target.team;
-            if (sameTeam || event.source == targetPlayer) return r;   // friendly fire and self-damage are off
+        if (event.source != 0 && event.source == targetPlayer) return r;   // self-damage is off
+        int16_t amount = event.amount;
+        const bool sameTeam = source != nullptr && (source->side != 0 && target.side != 0
+                                                        ? source->side == target.side
+                                                        : source->team != kNoTeam && target.team != kNoTeam && source->team == target.team);
+        if (sameTeam || sameParty) {
+            // Friendly fire (fight.md "Friendly fire"): a share of the amount, in integers; no hit marker, no attacker, no credit.
+            r.friendly = true;
+            amount = static_cast<int16_t>(static_cast<int32_t>(amount) * std::min<int32_t>(rules.friendlyFirePermille, 1000) / 1000);
+            if (amount <= 0) return r;
+        } else if (source != nullptr) {
             target.lastAttacker = event.source;
             target.lastAttackTick = tick;
             source->hits = static_cast<uint8_t>(source->hits + 1);
         }
-        r.dealt = std::min<int16_t>(event.amount, target.health);
+        r.dealt = std::min<int16_t>(amount, target.health);
         target.health = static_cast<int16_t>(target.health - r.dealt);
         if (target.health == 0) {
             r.killed = true;
             target.dead = true;
             target.respawnTick = tick + rules.respawnTicks;
             target.deaths = static_cast<uint16_t>(target.deaths + 1);
-            if (event.cause == static_cast<uint8_t>(DamageCause::Blast) && source != nullptr) r.credit = event.source;
+            if (r.friendly) r.credit = 0;   // fight.md "Friendly fire": a friend's kill credits nobody
+            else if (event.cause == static_cast<uint8_t>(DamageCause::Blast) && source != nullptr) r.credit = event.source;
             else if (target.lastAttacker != 0 && tick - target.lastAttackTick <= rules.creditTicks) r.credit = target.lastAttacker;
         }
         return r;

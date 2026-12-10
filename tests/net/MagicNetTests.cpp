@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <map>
 #include <memory>
@@ -678,8 +679,11 @@ TEST(Magic, ThermalSpellsReplicateWithEqualHashes) {
                                                   << static_cast<int>(a.rejections[tick + 120]) << ", firestorm "
                                                   << static_cast<int>(a.rejections[tick + 180]);
     const glm::ivec3 centre = glm::ivec3(y.Feet(slotA) / 0.125f) + glm::ivec3(0, 0, -80);
-    EXPECT_GT(VoxelsOf(y.server.Simulation().World(), DefaultIds().pitch, centre - glm::ivec3(48, 8, 40), centre + glm::ivec3(48, 24, 72)).size(), 0u)
-        << "the Firestorm's band still burns behind its front";
+    // The Firestorm's band still burns behind its front (pitch in any burn stage: [spread-S2] runs the fire rule).
+    uint32_t pitchLeft = 0;
+    for (uint8_t id = DefaultIds().pitch; id <= DefaultIds().pitchLast && id != 0; ++id)
+        pitchLeft += static_cast<uint32_t>(VoxelsOf(y.server.Simulation().World(), id, centre - glm::ivec3(48, 8, 40), centre + glm::ivec3(48, 24, 72)).size());
+    EXPECT_GT(pitchLeft, 0u) << "the Firestorm's band still burns behind its front";
     EXPECT_EQ(b.client->Stats().castFx, 4u);
     EXPECT_TRUE(y.HashesEqual());
     // Meltdown Beam: spell 9 held to a full charge over the wire; its Heat capsule and bore replicate alike.
@@ -693,7 +697,8 @@ TEST(Magic, ThermalSpellsReplicateWithEqualHashes) {
     EXPECT_TRUE(y.HashesEqual());
     // The pitch burns out and the metal cools everywhere alike.
     y.Passes(300);
-    EXPECT_EQ(VoxelsOf(y.server.Simulation().World(), DefaultIds().pitch, centre - glm::ivec3(64, 8, 64), centre + glm::ivec3(64, 24, 64)).size(), 0u);
+    for (uint8_t id = DefaultIds().pitch; id <= DefaultIds().pitchLast && id != 0; ++id)
+        EXPECT_EQ(VoxelsOf(y.server.Simulation().World(), id, centre - glm::ivec3(64, 8, 64), centre + glm::ivec3(64, 24, 64)).size(), 0u) << int(id);
     EXPECT_TRUE(y.HashesEqual());
 }
 
@@ -870,4 +875,163 @@ TEST(Magic, AHeldStreamPoursPulsesOnTheServerAndReplicates) {
     EXPECT_FALSE(y.server.Caster(slot).streaming) << "the release ended the stream";
     EXPECT_EQ(other.client->Stats().castFx, y.server.Stats().spellCasts);
     EXPECT_TRUE(y.HashesEqual());
+}
+
+// [spread-S2]: fire in a session. The server places a planks slab and a pitch puddle on it; its fire runs as masked
+// map ops, every client burns the same voxels (equal hashes while it burns), the pitch is gone within the fire rule's
+// bound, and the whole fire burns out.
+TEST(Fire, APitchPuddleSetsPlanksOnFireAndEveryClientBurnsTheSame) {
+    SpellYard y;
+    ASSERT_TRUE(y.started);
+    SpellYard::Bot& a = y.AddBot();
+    y.AddBot();
+    ASSERT_TRUE(y.Join());
+    y.Passes(20);
+    const voxel::WorldMaterials ids = DefaultIds();
+    const voxel::SpreadTable& table = voxel::WorldSpreadTable();
+    const glm::ivec3 feet = glm::ivec3(y.Feet(a.client->Slot()) / 0.125f);
+    const glm::ivec3 lo(feet.x - 6, kGround, feet.z - 70);   // about 8 m from the players
+    const glm::ivec3 hi = lo + glm::ivec3(12, 2, 12);
+    const auto burning = [&] {
+        uint32_t n = 0;
+        for (int z = lo.z - 4; z < hi.z + 4; ++z)
+            for (int y2 = lo.y - 1; y2 < hi.y + 4; ++y2)
+                for (int x = lo.x - 4; x < hi.x + 4; ++x)
+                    if (table.kind[y.server.Simulation().World().GetVoxel({x, y2, z})] == voxel::SpreadKind::Burning) ++n;
+        return n;
+    };
+    ASSERT_NE(y.server.ApplyOp(sim::WorldOp::Box(lo, hi, ids.planks)), 0u);
+    // Fire climbs and spreads sideways, never down: the puddle lies on the ground against the slab's side.
+    ASSERT_NE(y.server.ApplyOp(sim::WorldOp::Box(lo - glm::ivec3(3, 0, 0), lo + glm::ivec3(0, 1, 3), ids.pitch)), 0u);
+    const uint32_t laid = static_cast<uint32_t>(y.clock / y.dt);
+    EXPECT_TRUE(y.Until([&] { return burning() > 9u; }, 600)) << "the fire leaves the puddle";
+    EXPECT_GT(y.server.Stats().spreadOps, 0u);
+    EXPECT_TRUE(y.HashesEqual()) << "every client burns the same voxels";
+    // The pitch is gone within its bound (the fire rule's burn-out plus two steps of slack).
+    const uint32_t bound = sim::kPitchBurnoutTicks + 2 * sim::kSpreadSlotTicks;
+    const uint32_t passed = static_cast<uint32_t>(y.clock / y.dt) - laid;
+    if (passed < bound) y.Passes(static_cast<int>(bound - passed));
+    for (uint8_t id = ids.pitch; id <= ids.pitchLast && id != 0; ++id)
+        EXPECT_EQ(VoxelsOf(y.server.Simulation().World(), id, lo - glm::ivec3(4), hi + glm::ivec3(4)).size(), 0u) << int(id);
+    EXPECT_TRUE(y.HashesEqual());
+    // The whole fire burns out.
+    EXPECT_TRUE(y.Until([&] { return burning() == 0; }, 4000)) << burning() << " voxels still burn";
+    EXPECT_TRUE(y.HashesEqual());
+    std::printf("Fire: %u ops, %llu bytes\n", y.server.Stats().spreadOps, static_cast<unsigned long long>(y.server.Stats().spreadBytes));
+    std::printf("%s\n", y.server.SpreadLine().c_str());
+}
+
+// --- Open-world PvP (fight.md "Open-world PvP", decided 2026-12-09) ----------------------------------------------------
+
+namespace {
+    /// Two players of no team on flat ground: bot B walks to `standAt` (metres), bot A punches toward it.
+    struct PunchYard {
+        explicit PunchYard(sim::FightRules rules) : y(Settings(rules)) {}
+        SpellYard y;
+        SpellPlan plan;
+        glm::vec3 walkTo{0.0f};
+        bool walk = false;
+        SpellYard::Bot* a = nullptr;
+        SpellYard::Bot* b = nullptr;
+        bool Start() {
+            if (!y.started) return false;
+            a = &y.AddBot(plan.Controls());
+            b = &y.AddBot([this](SpellYard::Bot& bot) {
+                sim::PlayerInput in;
+                if (!walk) return in;
+                const glm::vec3 feet = bot.client->Player().position;
+                const glm::vec3 to(walkTo.x - feet.x, 0.0f, walkTo.z - feet.z);
+                if (glm::length(to) < 0.15f) return in;
+                sim::AimAngles(glm::normalize(to), in.yaw, in.pitch);
+                in.moveZ = 127;
+                return in;
+            });
+            if (!y.Join()) return false;
+            y.Passes(150);   // past the spawn protection
+            walkTo = y.Feet(a->client->Slot()) + glm::vec3(2.5f, 0.0f, 0.0f);
+            walk = true;
+            const bool there = y.Until([&] {
+                const glm::vec3 f = y.Feet(b->client->Slot());
+                return glm::length(glm::vec2(f.x - walkTo.x, f.z - walkTo.z)) < 0.3f;
+            }, 900);
+            walk = false;
+            y.Passes(30);
+            return there;
+        }
+    };
+}
+
+// The owner's report of 2026-12-09: "Punch moved the caster forward and then back to its origin with no effect on the
+// target". In the open world with `pvp` a Punch at another player of no team shoves and hurts it; the caster is never in
+// its own shove (no correction); a sandbox without `pvp` shoves nobody and hurts nobody.
+TEST(Fight, APunchInTheOpenWorldHitsAnotherPlayerAndNeverItsCaster) {
+    for (const bool pvp : {true, false}) {
+        SCOPED_TRACE(pvp ? "pvp" : "sandbox");
+        sim::FightRules rules = sim::SandboxRules();
+        rules.pve = true;
+        rules.pvp = pvp;
+        PunchYard p(rules);
+        ASSERT_TRUE(p.Start());
+        SpellYard& y = p.y;
+        const uint8_t slotA = p.a->client->Slot(), slotB = p.b->client->Slot();
+        const glm::vec3 feetA = y.Feet(slotA), feetB = y.Feet(slotB);
+        const uint64_t corrections = p.a->client->Prediction().corrections;
+        const int16_t healthB = y.server.Fighter(slotB).health;
+        const uint32_t tick = p.a->client->PredictTick() + 5;
+        p.plan.casts[tick] = {sim::kPunch, glm::vec3(feetB.x - feetA.x, 1.0f, feetB.z - feetA.z)};
+        float drift = 0.0f;
+        for (int i = 0; i < 90; ++i) {
+            y.Pass();
+            drift = std::max(drift, glm::length(p.a->client->Player().position - feetA));
+        }
+        ASSERT_EQ(y.server.Stats().spellCasts, 1u) << "refused: " << static_cast<int>(p.a->rejections[tick]);
+        EXPECT_EQ(p.a->client->Prediction().corrections, corrections) << "no correction of the caster";
+        EXPECT_LT(drift, 0.1f) << "the caster's own shove never moved it";
+        EXPECT_LT(glm::length(y.Feet(slotA) - feetA), 0.1f);
+        const float pushed = glm::length(glm::vec2(y.Feet(slotB).x - feetB.x, y.Feet(slotB).z - feetB.z));
+        if (pvp) {
+            EXPECT_GT(pushed, 1.0f) << "the target was shoved";
+            EXPECT_LT(y.server.Fighter(slotB).health, healthB) << "the target was hurt";
+        } else {
+            EXPECT_LT(pushed, 0.1f);
+            EXPECT_EQ(y.server.Fighter(slotB).health, healthB);
+        }
+    }
+}
+
+// The live world server ended its session (2026-12-08): a spell carved through the window's floor, a row no machine holds.
+// Found by casting every spell at a flat ground 1 and 2 m over the floor of a full-height window: a charged Meltdown Beam
+// bored down and Shatter Spike, Punch and Wildfire carved there. The server's worlds take whole edits
+// (World::SetWholeEdits): the rows under the floor are no chunk anywhere, the op is complete, and the session goes on.
+TEST(Magic, ACarveThroughTheWindowFloorKeepsTheSession) {
+    struct Case {
+        int ground;
+        sim::SpellId spell;
+        uint32_t hold;
+    };
+    for (const Case c : {Case{16, sim::kMeltdownBeam, 120}, Case{8, sim::kShatterSpike, 0}}) {
+        net::ServerSettings s = Settings();
+        s.session.region.flatGroundVoxels = c.ground;
+        SpellYard y(s);
+        ASSERT_TRUE(y.started);
+        SpellPlan plan;
+        SpellYard::Bot& caster = y.AddBot(plan.Controls());
+        ASSERT_TRUE(y.Join());
+        y.Passes(30);
+        const glm::vec3 feet = y.Feet(caster.client->Slot());
+        const voxel::World& w = y.server.Simulation().World();
+        const glm::ivec3 floorVoxel = w.WorldToVoxel(glm::dvec3(feet.x, 0.5 * w.VoxelSize(), feet.z));   // the window's lowest row
+        ASSERT_NE(w.GetVoxel(floorVoxel), 0) << "solid ground down to the floor before the cast";
+        const uint32_t castTick = caster.client->PredictTick() + c.hold + 10;
+        plan.casts[castTick] = {c.spell, glm::vec3(0.1f, -10.0f, 0.2f)};
+        if (c.hold != 0) plan.holds[castTick] = c.hold;
+        y.Passes(static_cast<int>(c.hold) + 240);
+        EXPECT_FALSE(y.server.Failed()) << "spell " << int(c.spell);
+        EXPECT_EQ(y.server.Stats().incompleteOps, 0u);
+        EXPECT_EQ(y.server.Stats().opsRefusedNotLoaded, 0u);
+        EXPECT_EQ(y.server.Stats().spellCasts, 1u);
+        EXPECT_GT(y.server.Stats().spellOps, 0u);
+        EXPECT_TRUE(y.HashesEqual()) << "spell " << int(c.spell);
+        EXPECT_EQ(w.GetVoxel(floorVoxel), 0) << "spell " << int(c.spell) << ": the carve reached the window's floor row (the case the test is for)";
+    }
 }
