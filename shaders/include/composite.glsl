@@ -454,6 +454,9 @@ void main() {
         float d = length(l);
         color += albedo * u_Lights.lights[r].colorSize.rgb * VxLightFalloff(d, pr.w) * max(dot(n, l / max(d, 1e-4)), 0.0);
     }
+    // The light floor (exposure.md): a low, cool irradiance every surface gets, under cover too, so the shapes of a cave
+    // or of the land at night stay readable. No direction, no shadow, no specular: one MAD.
+    color += albedo * (u_Frame.lightFloor.rgb * u_Frame.lightFloor.w);
     color = ApplyFog(color, rd, t);
 #ifdef VX_LOCAL_FOG
     color = ApplyPuffs(color, rd, t, gl_FragCoord.xy);

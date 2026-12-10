@@ -310,6 +310,15 @@ export namespace vortex {
         };
         /// @brief The times of the last finished frame; all 0 before the first frame ends.
         FrameTimes LastFrameTimes() const;
+        /// @brief The exit line `Exposure: ...` (exposure.md "Tests and headless checks"): the exposure of the last frame, the
+        /// light floor and the last screenshot's mean display value (`-` without one). The game logs it at exit.
+        std::string ExposureLine();
+        /// @brief exposure.md [eye-2]: eye adaptation on or off (the luma pass and the follow; off forgets the measure).
+        void SetEyeAdaptation(bool on);
+        bool EyeAdaptationOn() const;
+        /// @brief The followed exposure and its target; 0 before the first measure or with adaptation off.
+        float EyeExposure() const;
+        float EyeTarget() const;
 
     private:
         struct Impl;

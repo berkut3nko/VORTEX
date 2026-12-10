@@ -131,6 +131,7 @@ namespace {
             {"taa", "fullscreen.vert", "taa.frag", {"u_Frame"},
              {{16, "u_Color"}, {17, "u_History"}, {18, "u_GVelocity"}, {19, "u_GDepth"}}},
             {"present", "fullscreen.vert", "present.frag", {"u_Frame"}, {{16, "u_Color"}}},
+            {"luma", "fullscreen.vert", "luma.frag", {"u_Frame"}, {{16, "u_LumaSource"}, {17, "u_GDepth"}}},
             {"hud", "hud.vert", "hud.frag", {"u_Frame", "u_Hud", "u_Map"}, {}},
         };
         return pipelines;
@@ -139,7 +140,7 @@ namespace {
     const char* const kShaderFiles[] = {
         "fullscreen.vert", "gbuffer_world.frag", "gbuffer_object.vert", "gbuffer_object_front.frag",
         "gbuffer_object_inside.frag", "lighting.frag", "composite.frag", "composite_fog.frag", "particles.vert",
-        "particles.frag", "taa.frag", "present.frag", "hud.vert", "hud.frag",
+        "particles.frag", "taa.frag", "present.frag", "luma.frag", "hud.vert", "hud.frag",
     };
 
     bool IsFragment(std::string_view file) { return file.ends_with(".frag"); }
@@ -470,7 +471,7 @@ TEST(LayoutContract, FrameUniformsMatchTheGlslBlock) {
         const BlockLayout& block = *blockPtr;
         SCOPED_TRACE(file);
 
-        EXPECT_EQ(block.members.size(), 39u);
+        EXPECT_EQ(block.members.size(), 40u);
         EXPECT_EQ(block.arrayStride, 0u);
 #define VX_EXPECT_FRAME_MEMBER(member) ExpectMember(block, #member, offsetof(FrameUniforms, member))
         VX_EXPECT_FRAME_MEMBER(viewProj);
@@ -512,6 +513,7 @@ TEST(LayoutContract, FrameUniformsMatchTheGlslBlock) {
         VX_EXPECT_FRAME_MEMBER(lodParams);
         VX_EXPECT_FRAME_MEMBER(skyLayer);
         VX_EXPECT_FRAME_MEMBER(skyClouds);
+        VX_EXPECT_FRAME_MEMBER(lightFloor);
 #undef VX_EXPECT_FRAME_MEMBER
 
         // The members are declared in the same order as in C++ and the block is as large as the struct.
@@ -519,7 +521,7 @@ TEST(LayoutContract, FrameUniformsMatchTheGlslBlock) {
             EXPECT_LT(block.members[i - 1].offset, block.members[i].offset) << block.members[i].name;
         }
         if (!block.members.empty()) {
-            EXPECT_EQ(block.members.back().name, "skyClouds");
+            EXPECT_EQ(block.members.back().name, "lightFloor");
             EXPECT_EQ(block.members.back().offset + sizeof(glm::vec4), sizeof(FrameUniforms));
         }
     }
