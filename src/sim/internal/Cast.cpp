@@ -99,8 +99,24 @@ namespace vortex::sim {
     }
 
     uint16_t ManaAt(const SpellTable& table, const CasterState& caster, uint32_t tick) {
-        const uint64_t elapsed = tick > caster.manaTick ? tick - caster.manaTick : 0u;
-        return static_cast<uint16_t>(std::min<uint64_t>(uint64_t{caster.mana} + elapsed * table.manaPerTick, table.manaPool));
+        // [foe-1] The closed form of the delay and the ramp: k ticks since the cast, n = k - D ticks of regeneration; the
+        // ramp's gain is the sum of r * i / R over i = 1..n, taken as r * n * (n + 1) / (2 R) (one rounding); then r a tick.
+        const uint64_t k = tick > caster.manaTick ? tick - caster.manaTick : 0u;
+        const uint64_t d = table.manaRegenDelayTicks, ramp = table.manaRampTicks, r = table.manaPerTick;
+        uint64_t gain = 0;
+        if (k > d) {
+            const uint64_t n = k - d;
+            if (ramp == 0) gain = n * r;
+            else if (n <= ramp) gain = r * n * (n + 1) / (2 * ramp);
+            else gain = r * ramp * (ramp + 1) / (2 * ramp) + r * (n - ramp);
+        }
+        return static_cast<uint16_t>(std::min<uint64_t>(uint64_t{caster.mana} + gain, table.manaPool));
+    }
+
+    uint32_t ManaDelayLeft(const SpellTable& table, const CasterState& caster, uint32_t tick) {
+        if (caster.mana >= table.manaPool) return 0;
+        const uint32_t end = caster.manaTick + table.manaRegenDelayTicks;
+        return tick < end ? end - tick : 0u;
     }
 
     void RefillMana(const SpellTable& table, CasterState& caster, uint32_t tick) {

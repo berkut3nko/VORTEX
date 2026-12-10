@@ -103,15 +103,15 @@ export namespace vortex::sim {
         uint8_t source = 0;                   ///< the caster (slot + 1; 0 a script)
         SpellId spell = 0;
         uint8_t cause = 1;                    ///< a sim::DamageCause: Blast (1), or Lava (3) for the hazard scan's slag
-        uint16_t goblin = 0;                  ///< a goblin's id (then `player` is 0): a Pierce bore passed through it
+        uint16_t goblin = 0;                  ///< a goblin's id (then `player` is 0): [foe-1] any spell's damage to a goblin
     };
     /// @brief A team's spawn area: the voxel box [min, max) (magic.md "Readability rules" 10).
     struct SpawnArea {
         TeamId team = kNoTeam;
         glm::ivec3 min{0}, max{0};
     };
-    /// @brief A caster's mana and its gap. The mana is `mana` at `manaTick`, plus SpellTable::manaPerTick each tick since, up
-    /// to the pool (ManaAt): a new caster is full.
+    /// @brief A caster's mana and its gap. The mana is `mana` at `manaTick` (the last cast's tick), plus the regeneration
+    /// since (ManaAt: a delay, a ramp, then SpellTable::manaPerTick a tick), up to the pool: a new caster is full.
     struct CasterState {
         uint16_t mana = 0xFFFF;
         uint32_t manaTick = 0;
@@ -197,8 +197,12 @@ export namespace vortex::sim {
         uint32_t maxZonesPerPlayer = 4;                 ///< live or pending per player (not for scripts)
         uint32_t hotUntil = 0;                          ///< the hazard scan runs up to this tick (slag, pitch or hot metal may lie until then)
         std::map<uint8_t, Burning> burning;             ///< by player (slot + 1); ends at its tick or when the player is not a target
+        /// [foe-1] Goblins on fire, by goblin id: Burning reaches goblins as players (one at a time, the latest wins); ends at
+        /// its tick or when the goblin is not a target (dead).
+        std::map<uint16_t, Burning> goblinBurning;
         /// Firestorm Sweep: the players (slot + 1) each moving front has hit, by its id, until its last step.
         std::map<uint32_t, std::vector<uint8_t>> sweepHits;
+        std::map<uint32_t, std::vector<uint16_t>> sweepGoblinHits;   ///< [foe-1] the same for goblins, by goblin id
         uint32_t nextSweepId = 1;
     };
 
@@ -300,8 +304,13 @@ export namespace vortex::sim {
 
     // --- mana (magic.md "Casting: mana, gestures and projectiles"): server only, offline the same code ---
 
-    /// @brief The caster's mana at `tick` (tick >= its manaTick): its mana plus manaPerTick per tick, at most the pool.
+    /// @brief The caster's mana at `tick` (tick >= its manaTick): its mana, nothing more for manaRegenDelayTicks after
+    /// manaTick, then a rate that rises in a straight line to manaPerTick over manaRampTicks, then manaPerTick; at most
+    /// the pool ([foe-1], enemies.md "The mana regeneration delay"). A closed form in integers: no per-tick state.
     uint16_t ManaAt(const SpellTable& table, const CasterState& caster, uint32_t tick);
+    /// @brief The ticks of the regeneration delay left at `tick` (0 once it ended or with a full pool): the HUD dims the
+    /// refill part of the mana bar while it lasts.
+    uint32_t ManaDelayLeft(const SpellTable& table, const CasterState& caster, uint32_t tick);
     /**
      * @brief The stream rule (magic.md "The stream"), called once a tick for each living caster after its step: true when
      * a pulse of `spell` is due at `tick`. The stream runs while `held` (the Charge level) names a spell with a stream
@@ -420,9 +429,12 @@ export namespace vortex::sim {
      * players' step of that tick) and the pruning of ended zones. A blow's island search is not
      * known at T_run: its work is paid from the structure credit.
      * @param targets The living players at `tick`.
+     * @param goblins [foe-1] The living goblins at `tick` (GoblinStoppers): they are enemies of every caster and take each
+     * spell's own damage as a player in the same place does (a splash, a scorch, a sweep, a damaging zone) and its
+     * Burning, as SpellDamage with `goblin` set (enemies.md "Goblins take each spell's own damage").
      */
     ScheduledResult RunScheduled(Simulation& simulation, const SpellTable& table, CastContext& ctx, uint32_t tick,
-                                 std::span<const SpellTarget> targets);
+                                 std::span<const SpellTarget> targets, std::span<const SpellStopper> goblins = {});
 
     /// @brief The work of a cast as CastSpell charged it.
     CastWork CastWorkOf(const CastSpellResult& spell);

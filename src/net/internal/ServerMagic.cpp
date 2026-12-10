@@ -189,9 +189,7 @@ namespace vortex::net {
     std::vector<sim::SpellStopper> Server::Impl::SpellStoppers() const {
         std::vector<sim::SpellStopper> out;
         if (!goblinsOn) return out;
-        for (const sim::Goblin& g : goblins.goblins)
-            if (g.state != sim::GoblinState::Dead) out.push_back({g.id, g.feet, goblinRules.radius, goblinRules.height});
-        return out;
+        return sim::GoblinStoppers(goblins, goblinRules);   // [foe-1] the chief's larger capsule
     }
 
     uint8_t Server::Impl::RemoteChargeOf(const Player& pl) {
@@ -341,8 +339,7 @@ namespace vortex::net {
         }
         if (!failed)
             for (const sim::SpellDamage& d : r.damage)
-                DealDamage({d.player, d.source, static_cast<int16_t>(d.amount), d.cause, d.goblin});   // a bore's goblins carry `goblin`
-        if (!failed) GoblinSpell(r.hitQ, q.request.player);   // [chr-3] the goblins round its hit point
+                DealDamage({d.player, d.source, static_cast<int16_t>(d.amount), d.cause, d.goblin});   // [foe-1] a goblin's carry `goblin`
         stats.spellBytes += stats.eventBytes - bytesBefore;
         const uint32_t delay = Tick() - q.queuedTick;
         ++stats.castDelay[std::min<uint32_t>(delay, 7)];
@@ -353,7 +350,7 @@ namespace vortex::net {
         if (failed) return;
         const uint64_t bytesBefore = stats.eventBytes;
         zone->simulation->Replication().refuseNewPieces = entityCredit <= 0;
-        const sim::ScheduledResult r = sim::RunScheduled(*zone->simulation, spellTable, zone->castContext, Tick(), SpellTargets());
+        const sim::ScheduledResult r = sim::RunScheduled(*zone->simulation, spellTable, zone->castContext, Tick(), SpellTargets(), SpellStoppers());
         zone->simulation->Replication().refuseNewPieces = false;
         for (const sim::BlastResult& group : r.groups) {
             stats.spellOps += EmitGroup(group);
@@ -374,7 +371,7 @@ namespace vortex::net {
         stats.runeBursts += static_cast<uint32_t>(r.runeBursts.size());
         for (const auto& [zoneId, player] : r.runeBursts) Log::Info("Rune: burst under bot {} (zone {})", static_cast<int>(player) - 1, zoneId);
         if (!failed)
-            for (const sim::SpellDamage& d : r.damage) DealDamage({d.player, d.source, static_cast<int16_t>(d.amount), d.cause});
+            for (const sim::SpellDamage& d : r.damage) DealDamage({d.player, d.source, static_cast<int16_t>(d.amount), d.cause, d.goblin});
         stats.spellBytes += stats.eventBytes - bytesBefore;
     }
 

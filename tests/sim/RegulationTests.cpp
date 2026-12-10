@@ -190,7 +190,7 @@ TEST(Regulation, BarSpellsHitHarderThanTheBlast) {
                 (f.manaCost + 59u) / 60u);
     EXPECT_LT(fireball, static_cast<uint32_t>(rules.blast.centre));
     EXPECT_GE(fireball, 20u);
-    EXPECT_LE(f.manaCost, 5u * 60u);
+    EXPECT_LE(f.manaCost, 10u * 60u);   // [foe-1]: 10 with the regeneration delay (5 before)
     std::printf("regulation: pitch %u/s, burning %u/s, hazard cap %u/s, mana %u back per second\n", t.pitchHpPerSecond, t.burnHpPerSecond,
                 t.hazardCapHpPerSecond, t.manaPerTick);
     EXPECT_GE(t.hazardCapHpPerSecond, 15u);

@@ -500,9 +500,11 @@ TEST(Gesture, ADrawnWallIsTheSameOfflineAndOnTheServer) {
     EXPECT_EQ(fx->hitQ, plan.gesture.pointsQ.front());
     const sim::SpellTable table = sim::BuildSpellTable(0.125f);
     const int cost = static_cast<int>(sim::SpellManaCost(table, sim::kBarricadeWave, plan.gesture));
-    const int since = static_cast<int>(caster.client->Magic().tick - fx->tick);
-    EXPECT_EQ(caster.client->Magic().mana, std::min<int>(table.manaPool, 6000 - cost + static_cast<int>(table.manaPerTick) * since))
-        << "the drawn wall costs 10 mana and 5 a metre, then 10 units a tick come back";
+    sim::CasterState paid;   // [foe-1] the regeneration after the cast: the delay, the ramp, then manaPerTick
+    paid.mana = static_cast<uint16_t>(6000 - cost);
+    paid.manaTick = fx->tick;
+    EXPECT_EQ(caster.client->Magic().mana, sim::ManaAt(table, paid, caster.client->Magic().tick))
+        << "the drawn wall costs 10 mana and 5 a metre, then the mana comes back after the delay";
 
     const uint8_t knit = DefaultIds().knitIron;
     const glm::ivec3 centre = plan.gesture.pointsQ[1] >> 4;

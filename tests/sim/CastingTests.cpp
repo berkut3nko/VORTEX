@@ -113,21 +113,57 @@ namespace {
 
 // --- mana ---------------------------------------------------------------------------------------------------------
 
-TEST(Mana, RegeneratesTenPerTickUpToThePool) {
+TEST(Mana, DelayThenRamp) {
+    // [foe-1] (enemies.md "The mana regeneration delay"): no gain for manaRegenDelayTicks after a cast, then a rate that
+    // rises in a straight line to manaPerTick over manaRampTicks, then manaPerTick; at most the pool.
     const sim::SpellTable t = sim::BuildSpellTable(kVoxel);
+    ASSERT_EQ(t.manaRegenDelayTicks, 60);
+    ASSERT_EQ(t.manaRampTicks, 60);
     sim::CasterState fresh;
     EXPECT_EQ(sim::ManaAt(t, fresh, 0), 6000) << "a new caster is full";
     sim::CasterState c;
     c.mana = 0;
     c.manaTick = 100;
     EXPECT_EQ(sim::ManaAt(t, c, 100), 0);
-    EXPECT_EQ(sim::ManaAt(t, c, 150), 750) << "15 units (1/4 mana) per tick";
-    EXPECT_EQ(sim::ManaAt(t, c, 499), 5985);
-    EXPECT_EQ(sim::ManaAt(t, c, 500), 6000) << "a full pool refills in 6.7 s";
+    EXPECT_EQ(sim::ManaAt(t, c, 160), 0) << "nothing for the delay";
+    // The closed form equals the tick-by-tick sum of the rate: r * i / R on ramp tick i (summed in units of 1/R), then r.
+    uint64_t sixtieths = 0;
+    for (uint32_t k = 1; k <= 600; ++k) {
+        const uint32_t i = k > 60u ? k - 60u : 0u;
+        sixtieths += i == 0 ? 0u : i <= 60u ? uint64_t{15} * i : 0u;
+        const uint64_t ramp = sixtieths / 60u;   // sum of 15 * i / 60, the rounding taken once
+        const uint64_t after = i > 60u ? uint64_t{15} * (i - 60u) : 0u;
+        EXPECT_EQ(sim::ManaAt(t, c, 100 + k), std::min<uint64_t>(ramp + after, 6000)) << "k " << k;
+    }
+    EXPECT_EQ(sim::ManaAt(t, c, 161), 0) << "15 * 1 * 2 / 120 rounds down";
+    EXPECT_EQ(sim::ManaAt(t, c, 220), 457) << "the ramp's 60 ticks give 7.6 mana";
+    EXPECT_EQ(sim::ManaAt(t, c, 230), 607) << "then 15 units (1/4 mana) a tick";
+    EXPECT_EQ(sim::ManaAt(t, c, 573), 5752);
+    EXPECT_EQ(sim::ManaAt(t, c, 589), 5992);
+    EXPECT_EQ(sim::ManaAt(t, c, 590), 6000) << "an empty pool refills in 8.2 s";
     EXPECT_EQ(sim::ManaAt(t, c, 100000), 6000);
+    // The delay left (the HUD's dimmed refill).
+    EXPECT_EQ(sim::ManaDelayLeft(t, c, 100), 60u);
+    EXPECT_EQ(sim::ManaDelayLeft(t, c, 159), 1u);
+    EXPECT_EQ(sim::ManaDelayLeft(t, c, 160), 0u);
+    c.mana = 6000;
+    EXPECT_EQ(sim::ManaDelayLeft(t, c, 100), 0u) << "a full pool waits for nothing";
     sim::RefillMana(t, c, 800);
     EXPECT_EQ(c.mana, 6000);
     EXPECT_EQ(c.manaTick, 800u);
+}
+
+TEST(Mana, FireballFromAnEmptyPoolEvery130Ticks) {
+    // [foe-1] The Fireball costs 10 mana: 10 casts from a full pool, then one every 2.17 s (the delay, the ramp's 457 by
+    // tick 120, then 143 more at 15 a tick).
+    const sim::SpellTable t = sim::BuildSpellTable(kVoxel);
+    EXPECT_EQ(t.spells[sim::kFireball].manaCost, 600);
+    sim::CasterState c;
+    c.mana = 0;
+    c.manaTick = 0;
+    uint32_t tick = 0;
+    while (sim::ManaAt(t, c, tick) < t.spells[sim::kFireball].manaCost) ++tick;
+    EXPECT_EQ(tick, 130u);
 }
 
 TEST(Mana, CostsFollowTheTable) {
@@ -186,10 +222,11 @@ TEST(Mana, ChargedAtRunAfterEveryOtherCheck) {
     EXPECT_EQ(poor.refusal, sim::SpellRefusal::NoMana);
     EXPECT_EQ(yard.simulation.Zones().All().size(), zones) << "no zone of a refused cast";
     EXPECT_EQ(yard.ctx.casters[2].mana, 1000);
-    yard.RunTo(t0 + 20);
+    // [foe-1] The delay (60 ticks) and 40 ticks of the ramp: 15 * 40 * 41 / 120 = 205 back.
+    yard.RunTo(t0 + 100);
     EXPECT_EQ(yard.Cast(sim::kUpdraft, 2, eye, glm::dvec3(2.0625, kGround, 2.0625)).refusal, sim::SpellRefusal::None)
-        << "20 ticks later the pool holds 1300";
-    EXPECT_EQ(yard.ctx.casters[2].mana, 100);
+        << "100 ticks later the pool holds 1205";
+    EXPECT_EQ(yard.ctx.casters[2].mana, 5);
 }
 
 // --- gestures ------------------------------------------------------------------------------------------------------

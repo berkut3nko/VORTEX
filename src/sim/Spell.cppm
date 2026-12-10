@@ -260,6 +260,10 @@ export namespace vortex::sim {
         // Mana (server only; 1/60 mana units) and the gap between spells.
         uint16_t manaPool = 6000;
         uint16_t manaPerTick = 15;
+        /// [foe-1] (enemies.md "The mana regeneration delay"): after a cast (and a stream's pulse) no mana comes back for
+        /// manaRegenDelayTicks; then the rate rises in a straight line from 0 to manaPerTick over manaRampTicks (ManaAt).
+        uint16_t manaRegenDelayTicks = 60;
+        uint16_t manaRampTicks = 60;
         uint16_t spellGapTicks = 12;
         // The charge (magic.md "Charged casts", the owner's revision of 2026-12-04): a Spell edge after the Charge button
         // was held under chargeMinTicks (the gesture classifier's tap) is a tap; from there the effect grows linearly to

@@ -257,7 +257,7 @@ TEST(GoblinBrain, TheChiefNeverRetreats) {
     const voxel::GoblinHome home{{0.0f, 0.0f, 0.0f}, true};
     sim::GoblinSet set = Goblins(std::span(&home, 1));
     EXPECT_FALSE(sim::DamageGoblin(set, 1, 110, 1, 5));
-    EXPECT_EQ(set.goblins[0].health, 10);
+    EXPECT_EQ(set.goblins[0].health, 250);   // [foe-1]: 360 health
     EXPECT_EQ(set.goblins[0].state, sim::GoblinState::Chase);
     EXPECT_EQ(set.retreats, 0u);
 }
@@ -270,7 +270,7 @@ TEST(GoblinBrain, TheChiefsSlamWindsUpThenHitsWithinItsRadiusOnly) {
     const voxel::GoblinHome home{{0.0f, kGround, 0.0f}, true};
     sim::GoblinSet set = Goblins(std::span(&home, 1), rules);
     // A in the slam's radius (and the nearest), B just outside it.
-    const sim::GoblinTarget players[2] = {{1, {2.0f, kGround, 0.0f}, true}, {2, {0.0f, kGround, -3.8f}, true}};
+    const sim::GoblinTarget players[2] = {{1, {2.0f, kGround, 0.0f}, true}, {2, {0.0f, kGround, -4.3f}, true}};   // [foe-1]: the slam reaches 4 m
     std::vector<sim::GoblinHit> hits;
     std::vector<sim::GoblinSlam> slams;
     uint32_t tick = 1;
@@ -306,7 +306,7 @@ TEST(GoblinBrain, TheChiefsSlamWindsUpThenHitsWithinItsRadiusOnly) {
     EXPECT_EQ(z.shape.kind, voxel::kShapeCylinder);
     EXPECT_EQ(z.startTick, slams[0].landTick);
     EXPECT_EQ(z.duration, 1);
-    EXPECT_EQ(z.shape.radiusQ, 448);   // 3.5 m at 0.125 m voxels
+    EXPECT_EQ(z.shape.radiusQ, 512);   // 4.0 m at 0.125 m voxels ([foe-1]; 3.5 m before)
     EXPECT_EQ(z.shape.a, glm::ivec3(0, kGroundVoxels * 16, 0));
     EXPECT_EQ(z.teamMask, 0xFF);
 }
@@ -351,7 +351,7 @@ TEST(GoblinBrain, AChiefKilledInItsWindUpEndsItsAction) {
     sim::GoblinSet set = Goblins(std::span(&home, 1));
     set.goblins[0].action = sim::GoblinAction::SlamWindup;
     set.goblins[0].actionEnd = 100;
-    EXPECT_TRUE(sim::DamageGoblin(set, 1, 200, 1, 50));
+    EXPECT_TRUE(sim::DamageGoblin(set, 1, 400, 1, 50));   // more than the chief's 360
     EXPECT_EQ(set.goblins[0].action, sim::GoblinAction::None);
     EXPECT_EQ(sim::ActionTicksLeft(set.goblins[0], 50), 0u);
 }

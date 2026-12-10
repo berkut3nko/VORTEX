@@ -169,7 +169,7 @@ player sees what the spell does. This section replaces the form cooldowns, the "
 | Value | Number | Why |
 |---|---|---|
 | Pool | 100 mana, full at spawn and at respawn; integers in 1/60 mana (6 000) | One meter, one number per spell |
-| Regeneration | 10 mana/s (10 units per tick), always, also while casting | A full pool refills in 10 s |
+| Regeneration | 15 mana/s (15 units per tick) since the LMB tuning; [foe-1] (enemies.md "The mana regeneration delay", 2026-12-10): none for 1 s after each cast (`SpellTable::manaRegenDelayTicks` 60), then a rate that rises in a straight line to 15 mana/s over 1 s (`manaRampTicks` 60), a closed form in `sim::ManaAt`; holding a charge is not casting | An empty pool refills in 8.2 s; spam is wasteful |
 | Anti-spam gap | 12 ticks (0.2 s) after any spell before the next spell; the blast keeps its own 15-tick limit | The owner's 0.2 s |
 | Spell cost | Pierce 20; Flow 30; Updraft and Punch 20; Dash 20; Meteor Leap 45; a drawn shape 10 + 5 per metre of path (a 4.5 m wall 32.5, an 8 m bridge 50) | A big spell is most of a pool; two big spells in a row leave the caster empty |
 | Blast | Unchanged: the M2a charges (3 pips), no mana | The blast is the weapon; mana is the craft |
@@ -421,9 +421,10 @@ the other spells; spell 9 stays Meltdown Beam at a full charge (until 2026-12-09
   check (`ScheduledKind::Blow` at the arrival, `blowOnArrival`, not at `T_z`): power 4.375 cuts stone, brick and hot metal,
   fresh knit iron (7.0) and cold iron (8.0) only after its own Heat; a splash of 20 to each enemy within 1 m (the
   capsule distance) with Burning 1 s (`burnTicks` 60, about 8; `ScheduledAction::burnTicks`, Molten Pour's and
-  Pitchfall's splashes have none). Goblins round the point take the generic spell damage (`GoblinSpell`, 25 within
-  2.5 m). Mana 5: the 0.2 s gap between spells is the rate cap (5 a second), the pool covers 20 balls. A charge
-  scales its sphere, blow and splash up to x 1.3, the overcharge x 1.5. Bytes: Heat 29 + carve results (about
+  Pitchfall's splashes have none). Goblins take the same splash and Burning by their own capsules ([foe-1]: each
+  spell's own damage; the flat 25 within 2.5 m of `GoblinSpell` went). Mana 10 ([foe-1]; 5 before): the pool covers 10
+  balls, then the regeneration delay makes it one ball every 2.17 s. A charge scales its sphere, blow and splash up to
+  x 1.3, the overcharge x 1.5. Bytes: Heat 29 + carve results (about
   0.3-0.8 KB) + Cool 29 + `CastFx` 32; work about 0.1-1 ms at a neck (est.).
 - **Presentation** (client only): a bright ball with a flickering tail of flame that drifts up; the landing bursts in
   Thermal's style with the fire flash (`SpellFlight::spell` is 9; `SpellFlight::overcharged` scales the ball and the
@@ -711,7 +712,7 @@ mana drains while it runs. A tapped or drawn Molten Pour (the advanced mode, scr
 - **The pulse rule** (`sim::StreamPulseDue`, server and offline, integers only, state in the caster's `CasterState`):
   at each tick whose stepped input holds Charge with Molten Pour selected and no Spell edge, the stream starts (first
   pulse at once) and pulses every `streamPeriodTicks` (12, the spell gap: 5 a second). A pulse is due only when the
-  caster has `streamMana` (6.5 mana); when it has not, the stream is dry and stays off until the hold ends. A release, a
+  caster has `streamMana` (3.75 mana since [foe-1]); when it has not, the stream is dry and stays off until the hold ends. A release, a
   death or another selection ends it. The server reads the Charge level and the flag of the player's last real input,
   for at most `repeatInputTicks` after it (a client that stops sending stops pouring, as it stops walking): a join's or
   a new life's levels ("every button", no edge there) never start a stream. Offline the game reads its own hand's
@@ -724,9 +725,10 @@ mana drains while it runs. A tapped or drawn Molten Pour (the advanced mode, scr
   under the eye, 0.4 m out along the aim) at `streamSpeed` (12 m/s) along the aim: a jet that lands about 6 m out aimed level.
   A later pulse plans on the world of its own tick, so it flows over the slag of the pulses before it (a stack, a
   spreading tongue). Where two pulses take the same cell, the first one's op owns it and the second one's is a no-op.
-- **Mana.** 6.5 a pulse (since the playtest of 2026-12-09, below; 8 before) is 32.5 mana a second against the
-  regeneration's 15, a net drain of 17.5 a second: a full pool of 100 runs 27 pulses (5.4 s), and half the pool
-  runs 14 pulses (2.6 s). A pulse refused for mana also makes the stream dry.
+- **Mana.** 3.75 a pulse since [foe-1] (2026-12-10: each pulse is a cast, so the regeneration delay keeps the pool
+  from refilling while it pours), 18.75 mana a second: a full pool of 100 runs 26 pulses (5.2 s), and half the pool
+  14 pulses (2.6 s), as the playtest of 2026-12-09 tuned it (6.5 a pulse against the regeneration's 15 then, a net
+  drain of 17.5 a second; 8 before the playtest). A pulse refused for mana also makes the stream dry.
 - **Bytes.** About 0.4-1.2 KB a pulse of 96 cells (`CastFx`, 2 slag masks, 2 Set masks, Heat; 0.2-0.6 KB at 48):
   2-6 KB/s for a streaming player.
 - **Presentation only.** Each pulse's flight is a Flow projectile from the hand; Metal flights draw a dense glowing

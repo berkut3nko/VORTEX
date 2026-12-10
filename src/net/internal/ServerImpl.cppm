@@ -1167,7 +1167,6 @@ namespace vortex::net {
         /// [chr-4] Cancels the slam zone of a chief that died (or lost its wind-up) before the slam landed; forgets landed ones.
         void CancelDeadSlams();
         void GoblinBlast(const sim::ActionRequest& request, const voxel::SphereQ& sphere);
-        void GoblinSpell(const glm::ivec3& hitQ, uint8_t player);
         void DealGoblinDamage(const sim::DamageEvent& event);
         void StepPveLives();                                 // [pve] respawns and the slow regeneration
         void PveRespawn(uint8_t slot);

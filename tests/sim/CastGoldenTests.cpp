@@ -393,9 +393,11 @@ namespace {
     // ServerConfig now runs fire, so the server's pitch owners keep their expiry backstop (kPitchBackstopTicks) where the
     // offline run without fire keeps the spell's lifetime. This script runs no fire driver, so the two runs differ. And
     // again when the Meltdown Beam went and the overcharge came (magic.md "The overcharge": the script's full-charge beam
-    // became an overcharged Fireball, the Fireball's power 4.375; 0xebf1ae5189d25da3 and 0x32f3e0e7587bb286 before).
-    constexpr uint64_t kOfflineGolden = 0xfda1ee7e612c18b1;
-    constexpr uint64_t kServerGolden = 0x19c514dd49f291f0;
+    // became an overcharged Fireball, the Fireball's power 4.375; 0xebf1ae5189d25da3 and 0x32f3e0e7587bb286 before). And
+    // again for [foe-1] (enemies.md): the hash holds each cast's manaCost, and the Fireball costs 10 mana (5) and a stream
+    // pulse of Molten Pour 3.75 (6.5); 0xfda1ee7e612c18b1 and 0x19c514dd49f291f0 before.
+    constexpr uint64_t kOfflineGolden = 0x5bd801dd7eecda89;
+    constexpr uint64_t kServerGolden = 0x3d0e0d93ada33f68;
 }
 
 TEST(CastGolden, EveryOpOfEverySpellIsAsBefore) {

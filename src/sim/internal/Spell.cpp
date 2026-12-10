@@ -223,12 +223,14 @@ namespace vortex::sim {
             s.pour.hollowRows = 2;
             s.pour.waves = 4;
             s.pour.setGroups = 4;
-            // The stream (magic.md "The stream"): a jet of 96 voxels from the hands 5 times a second at 12 m/s, 6.5 mana a
+            // The stream (magic.md "The stream"): a jet of 96 voxels from the hands 5 times a second at 12 m/s, 3.75 mana a
             // pulse. The playtest of 2026-12-09: "metal pour consume to much mana" (8 mana a pulse before) and "increase
-            // molten pour force of pouring stream" (48 voxels at 7 m/s before).
+            // molten pour force of pouring stream" (48 voxels at 7 m/s before). [foe-1]: each pulse is a cast, so the pool
+            // does not refill while it pours; 3.75 (6.5 before, with the regeneration running) keeps a full pool pouring
+            // about 5.3 s and half the pool 13 pulses, as the playtest tuned it.
             s.pour.streamPeriodTicks = 12;
             s.pour.streamVolume = U16(static_cast<int32_t>(std::max<long>(1, std::min<long>(60000, std::lround(96.0 * cube)))));
-            s.pour.streamMana = Mana(6.5);
+            s.pour.streamMana = Mana(3.75);
             s.pour.streamSpeedFine = static_cast<uint32_t>(std::lround(12.0 / vs / 60.0 * 4096.0));
             s.pour.streamDropQ = Q(0.45);
             s.pour.streamOutQ = Q(0.4);
@@ -390,7 +392,8 @@ namespace vortex::sim {
         {   // The Fireball (the owner's LMB rework of 2026-12-08; spell 9 alone since 2026-12-09, the Meltdown Beam went):
             // the basic spell as a fast, cheap ball of fire. On arrival Heat in a 1 m sphere (hot metal softens, timber
             // catches offline), then a small blast that carves the softened matter; 20 to the enemies within 1 m and
-            // Burning 1 s. Enemies stop it.
+            // Burning 1 s. Enemies stop it. 10 mana ([foe-1]: 5 before; with the regeneration delay, one cast every
+            // 2.17 s from an empty pool).
             SpellDef& s = t.spells[kFireball];
             s.built = true;
             s.speedMs = 50;
@@ -403,7 +406,7 @@ namespace vortex::sim {
             s.splashRadiusQ = Q(1.0);
             s.splashDamage = 20;
             s.burnTicks = 60;
-            s.manaCost = Mana(5.0);
+            s.manaCost = Mana(10.0);
         }
         {   // Firestorm Sweep (the owner's rework request of 2026-11-27): a front 4 m wide and 1.5 m high travels 8 m at 8 m/s from
             // 1.5 m in front of the caster, laying a burning band of pitch per 0.5 m step (Unknit 1 s after it lands) and Heat on
@@ -709,7 +712,8 @@ namespace vortex::sim {
         h = voxel::HashMix64(h, table.zoneLeadTicks);
         h = voxel::HashMix64(h, table.ablateRadiusQ);
         for (const FormDef& form : table.forms) h = voxel::HashMix64(h, form.speedMs);
-        for (const uint32_t v : {uint32_t{table.metreQ}, uint32_t{table.manaPool}, uint32_t{table.manaPerTick}, uint32_t{table.spellGapTicks},
+        for (const uint32_t v : {uint32_t{table.metreQ}, uint32_t{table.manaPool}, uint32_t{table.manaPerTick}, uint32_t{table.manaRegenDelayTicks},
+                                 uint32_t{table.manaRampTicks}, uint32_t{table.spellGapTicks},
                                  uint32_t{table.chargeMinTicks}, uint32_t{table.chargeFullTicks}, uint32_t{table.chargeMaxPermille},
                                  uint32_t{table.drawBaseMana}, uint32_t{table.drawManaPerMetre}, uint32_t{table.maxFlightTicks},
                                  uint32_t{table.lineSpeedMs}, table.gestureReachQ, table.gestureStepQ, table.gesturePathQ,

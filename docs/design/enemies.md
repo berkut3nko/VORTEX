@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | Designed 2026-12-10. Nothing built. |
+| Status | Designed 2026-12-10. `[foe-1]` built 2026-12-10 (branch `feature/foe-balance`), reviewed by an assistant, not by the owner (owner check 68). `[foe-2]` and later: designed, not built. |
 | Decided | - The owner, 2026-12-10, verbatim: "plan increase size of goblin chief and x3 healts amout, and add new kind of enemies is routing gang of thieves/smugglers, with different attack set and most of them is AOE like at goblin chief. BTW now 0.5 sec to kill chief, just spam fireballs, they too cheap and we need mana regen delay after use".<br>- Us (this design): the first stage is a balance fix of one slot (`[foe-1]`): the chief 1.5x larger with 3x health, goblins take each spell's own damage, a mana regeneration delay with a ramp, the Fireball at 10 mana. The gang reuses the goblins' brain, budgets and wire, and hurts only through `DealDamage`. |
-| Next | `[foe-1]`, first in ROADMAP "Next" (a balance fix). |
+| Next | The owner's check 68 of `[foe-1]`; then `[foe-2]` inside the play design's order. |
 | Open | "Open questions" 1-11, each with the recommended answer. |
 | History | - |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate. Code read at engine `81b2fb1` (`sim::GoblinRules`, `sim::SpellTable`, `Server::Impl::GoblinSpell`); the overcharge from `feature/overcharge` (slot3, magic.md "The overcharge (decided 2026-12-09)"). |
@@ -60,6 +60,25 @@ Fireball, 5 s or more for any 15-mana spell; good play by one player **6-8 s** w
 (`[foe-2]`, open question 3) **4-6 s**. A goblin of 50 health still dies to 3 Fireballs (0.4 s) or one Shatter Spike
 and a Fireball: the small goblins stay fodder.
 
+**Measured (m, `--chief-ttk`, gate G32, 2026-12-10, after the overcharge's merge):** one player, no misses, from a full
+pool, the server's gap, mana delay and zone cap; the pilot's aim walks over 8 points of the chief's capsule.
+
+| Row | Time | Casts | The design's (c) | Note |
+|---|---|---|---|---|
+| Fireball spam | **13.30 s** | 15 | 12.6 s | 60 of the 360 from Burning |
+| Shatter Spike spam | 5.05 s | 8 | 5.3 s | |
+| Rebar Lance spam | 5.73 s | 8 | 5.3 s | target 5.9 s: casts lost to the zone cap |
+| Punch spam (3 m) | 6.12 s | 8 | 5.3 s | target 6.1 s: casts lost to the zone cap |
+| Pitchfall spam | 13.52 s | 8 | 13.3 s | |
+| Overcharged Fireball (each held 2 s) | 18.12 s | 10 | 19 s | 72 from Burning |
+| Good play | **6.55 s** | 8 | 5.3 s | target 6.5 s; 7.5-8.5 s with the dodges |
+
+The (c) times left out the caster's zone cap (`CastContext::maxZonesPerPlayer`, 4 live or pending a player, as on the
+server): Shatter Spike, Rebar Lance and the Punch leave zones, and a cast over the cap is refused with its 12-tick gap
+spent. So the Lance, the Punch and good play take 0.4-1.2 s more than the table above; their targets in
+`sim::ChiefTtkRows` count it, and G32 accepts good play up to 7.5 s (its target plus 15 %). Fireball spam is still 2x
+the good play and over 10 s.
+
 ## `[foe-1]`: the chief, the damage rule, the mana delay
 
 **The chief, 1.5x larger with 3x health.**
@@ -68,7 +87,9 @@ and a Fireball: the small goblins stay fodder.
   reads the chief's pair for the chief: the kinematic step (head room, walls), `RayGoblin`, `GoblinsInBlast`, the
   spell stoppers (`GoblinCrowd::Stoppers`, the server's), `GoblinsNear`'s centre (feet + half the height). A helper
   `sim::GoblinSize(rules, goblin)` keeps it in one place.
-- `chiefHealth` 120 -> 360. The blood stages read `maxHealth`, so they follow.
+- `chiefHealth` 120 -> 360. The blood stages read `maxHealth`, so they follow. `GoblinRecord`'s health and maxHealth
+  stay one byte each: the server sends them in units of `ceil(maxHealth / 255)` (2 for the chief, 1 for a goblin of
+  50), rounded up, so the bytes and the blood stages' fractions hold with no wire change.
 - The slam grows with the body: `slamTrigger` 2.6 -> 3.0 m, `slamRadius` 3.5 -> 4.0 m (damage unchanged: 24 to 8).
   Its push zone follows (`GoblinSlamZone`).
 - The dungeon: the boss hall is 5 m high and the tunnels 2.75 m; the bench's reach check walks the chief's capsule
@@ -96,8 +117,9 @@ and a Fireball: the small goblins stay fodder.
 - **Charged casts and the overcharge stay as they are:** the charge comes only from input levels and never changes the
   cost; holding is not casting, so the regeneration runs during a hold. That is what makes the overcharge the efficient
   way to fight (1.5x for the same mana while the pool refills), and spam the wasteful way.
-- **The stream** (Molten Pour on RMB): each pulse is a cast, so the pool does not refill while it pours (5.4 s from a
-  full pool, as now).
+- **The stream** (Molten Pour on RMB): each pulse is a cast, so the pool does not refill while it pours. At the old
+  6.5 mana a pulse a full pool ran dry in about 3 s once the refill stopped (the 5.4 s of the plan counted the refill
+  that the delay takes away); `[foe-1]` sets `streamMana` to 3.75, so a full pool pours about 5.2 s again (26 pulses).
 - **What a player sees:** the HUD's mana bar dims its refill part during the delay and fills from the ramp
   (`DrawVitals`, presentation from the owner block's mana, which the server already sends).
 - **Against players (PvP, fight.md):** a player of 100 still falls to 4 Fireballs and their burn (0.6-0.8 s from a
@@ -201,7 +223,7 @@ names are the owner's to change). A gang is 4-6 members of these roles:
 
 | ID | Stage | State | Commits (engine / game) | History |
 |---|---|---|---|---|
-| `[foe-1]` | **Balance fix (one slot).** The chief's size (`chiefHeight`, `chiefRadius`, `chiefScale`, `sim::GoblinSize`) and 360 health, the larger slam; goblins take each spell's own damage (splash, zone, scorch, direct, charge, Burning) through `SpellDamage`; the mana delay and ramp in `sim::ManaAt`; the Fireball at 10; the HUD's dimmed refill; `--chief-ttk`. No wire, no protocol, no player rule change; `SpellTableHash` changes. Est. 2-3 d | Designed | - | - |
+| `[foe-1]` | **Balance fix (one slot).** The chief's size (`chiefHeight`, `chiefRadius`, `chiefScale`, `sim::GoblinSize`) and 360 health, the larger slam; goblins take each spell's own damage (splash, zone, scorch, direct, charge, Burning) through `SpellDamage`; the mana delay and ramp in `sim::ManaAt`; the Fireball at 10; the HUD's dimmed refill; `--chief-ttk` (gate G32). No wire, no protocol, no player rule change; `SpellTableHash` changes. Est. 2-3 d | Built 2026-12-10, not reviewed by the owner (owner check 68) | branch `feature/foe-balance` | - |
 | `[foe-2]` | **The foe framework.** `sim::FoeSet`, `FoeKind`, `FoeDef`, attacks as data (the chief's two rows), `FoeThrow`, the record's kind byte, `DamageCause::Gang`, party scaling; protocol bump. Est. 3-4 d | Designed | - | - |
 | `[foe-3]` | **The gang, offline and in a session at a fixed place.** The 5 roles, their attacks, telegraphs and counters, the gang caps, fleeing, the camp; `--gang`; `--bot-gang`. Est. 4-5 d | Designed | - | - |
 | `[foe-4]` | **Roving in the eastern forest.** The band, the camps and lookouts, the route set of forest trails, the route clock, materialise and park by zone, re-forming, the `gangs` key; G26 / G27 with a gang. Est. 4-5 d | Designed | - | - |
@@ -237,9 +259,9 @@ names are the owner's to change). A gang is 4-6 members of these roles:
 | Test | Proves |
 |---|---|
 | `Mana.DelayThenRamp` | no gain for 60 ticks after a cast, the ramp's closed form equals a tick-by-tick sum, then 15 a second; cap at the pool |
-| `Mana.HoldingIsNotCasting` | a 2 s hold after a cast refills as an idle caster does |
-| `Mana.StreamPulsesStopTheRegeneration` | Molten Pour's stream runs 5.4 s from a full pool |
-| `GoblinSize.ChiefIsLarger` | the chief's capsule in the step, the ray, the stoppers and the blast test |
+| `Mana.FireballFromAnEmptyPoolEvery130Ticks` | from an empty pool the next Fireball is affordable 130 ticks (2.17 s) after the last cast; a hold changes no caster state, so it refills as an idle caster does |
+| `Stream.AHeldStreamDrainsAFullPoolInAFewSeconds` | Molten Pour's stream runs about 5.2 s from a full pool with no refill between its pulses |
+| `GoblinSize.ChiefIsLarger`, `GoblinSize.TheChiefNeedsItsHeadRoom` | the chief's capsule in the step, the ray, the stoppers and the blast test; a 1.4 m gap stops it |
 | `GoblinDamage.SpellsDealTheirOwnDamage` | each spell's damage to a goblin equals its damage to a player in the same place, charged and overcharged |
 | `GoblinDamage.BurningReachesGoblins` | 8 a second for the spell's burn, one at a time |
 | `ChiefTtk.WithinTargets` (VortexSimTests) | a pilot fights the chief with each spell spammed and with the good-play script: the times of the table within 15 %, Fireball spam >= 10 s |
