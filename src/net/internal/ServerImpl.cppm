@@ -339,6 +339,8 @@ namespace vortex::net {
             scene::Entity bell = scene::kNoEntity;               ///< [castle-5] the bell's rope
             uint32_t bellReadyTick = 0;
             glm::dvec3 focus{0.0};                               ///< where its window centres (ZoneFocus)
+            /// [spread-S2] The zone's fire: its index of burning chunks, its step clock and credits (RunSpread).
+            sim::SpreadDriver spread;
             sim::DoorSet doors;                                  ///< the building doors it holds near its players (ServerDoors.cpp)
 
             void OnNetIdDestroyed(entt::registry& registry, entt::entity entity) {
@@ -877,7 +879,19 @@ namespace vortex::net {
 
         /// The events of one group of operations (a blast's, a band's, an expiry's): its operations through EmitOp, then
         /// its hold releases, object events and mechanism changes, as a blast's. The operations it emitted.
-        uint32_t EmitGroup(const sim::BlastResult& r);
+        uint32_t EmitGroup(const sim::BlastResult& r, bool unloadedSearchOk = false);
+
+        /// [spread-S2] The zone's fire (spread.md "[spread-S2]: fire in a session"): its driver's tick, after the scheduled
+        /// spells. The landing ignitions' and the step's ops go out first (never on the cast queue's credit), then the site
+        /// checks' groups; burning chunks the zone dropped go to a zone that holds them.
+        void RunSpread();
+        /// [spread-S2] Hands the burning chunks of `from` that another zone holds to that zone (a zone that ends, or chunks
+        /// it dropped). Returns the chunks no zone took.
+        std::vector<glm::ivec3> HandOverFire(Zone& from, std::span<const glm::ivec3> chunks);
+        /// [spread-S2] Burning chunks an ending zone left with no zone to take them: the first zone that loads one adopts
+        /// it (RunSpread), so its fire burns out.
+        std::vector<glm::ivec3> orphanFire;
+        bool spreadEmitting = false;   ///< Emit: the event is fire's (its bytes never charge eventCredit)
 
         // --- magic ([mag-2], docs/design/magic.md "The cast pipeline"; ServerMagic.cpp) ---------------------------
         // Order per tick: StepPlayers (a Spell edge: its own move inside StepPlayer when SpellMoveAllowed, then

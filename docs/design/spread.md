@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | Designed; reviewed by two critics and amended. **[spread-S1] built** (2026-11-27, offline only, no wire change: the fire ids, `SpreadTable`, `StepBox`, the offline `SpreadDriver` with its site checks and the landing ignition, `EditVoxelsInChunk`, `shapeChanged`, partial id uploads, the flicker, the Kindle key `G`, `--fire-demo`; pitch is the fifth fire class; what differs from this design: [s1-as-built.md](../history/spread/s1-as-built.md)); not reviewed. S2-S6 not built. |
+| Status | Designed; reviewed by two critics and amended. **[spread-S1] built** (2026-11-27, offline only, no wire change: the fire ids, `SpreadTable`, `StepBox`, the offline `SpreadDriver` with its site checks and the landing ignition, `EditVoxelsInChunk`, `shapeChanged`, partial id uploads, the flicker, the Kindle key `G`, `--fire-demo`; pitch is the fifth fire class; what differs from this design: [s1-as-built.md](../history/spread/s1-as-built.md)); not reviewed. **[spread-S2] built** (2026-12-09: fire in a session as masked map ops, the thatch class and more flammable materials, budgets, every fire goes out; see "[spread-S2]: fire in a session" below, which replaces the S2 parts of the lockstep sections for now). S3-S6 not built. |
 | Decided | - Owner's request (2026-11-17), for the magic system (ROADMAP M5, setting.md's "Kindling"): a deterministic spreading system. Fire spreads up and sideways, never down; a liquid spell spreads the other way, down and sideways, never up.<br>- Owner (2026-11-17), not reopened here: **lockstep** (every peer runs the same spread operation, driven by replicated events), **a simple spread operation** (one small integer rule for fire, one for liquid), **no randomness** (no RNG, no `Hash3`, no hash-based chances anywhere in the rules).<br>- Owner (2026-11-17): Claude implements it.<br>- Us (this design, 2026-11-17): the chosen design takes the best of two proposals, 52 of 60 against 49 and 43 ([proposal-scores-2026-11-17.md](../history/spread/proposal-scores-2026-11-17.md)); what it settles is items 1-8 of "Decision in brief".<br>- Us, ROADMAP placement under the owner's standing rules (the owner may veto): S1 "fire offline" has no wire change and comes after fog stage 1 (its smoke feeds fog later); S2 bumps the protocol, so S2-S6 are in ROADMAP "Later". |
-| Next | The review of [spread-S1]; then [spread-S2] (fire in a session), in ROADMAP "Later". |
+| Next | The owner's windowed check of [spread-S2] (fire online); then S4 (liquid). The lockstep step with border overrides ("Determinism and replication") stays the plan for when the fire's bytes must fall ("[spread-S2]: fire in a session", item 9). |
 | Open | Questions 1-18 in "Open questions" (each with the recommended answer); 16 (the burn phase pattern) asks the owner to confirm that a fixed position pattern is not "randomness". |
 (../history/spread/s1-as-built.md): what [spread-S1] built, where it differs from this design, its measured costs<br>[proposal-scores-2026-11-17.md](../history/spread/proposal-scores-2026-11-17.md): "Scores of the two proposals", what the chosen design takes from each<br>[design-review-2026-11-17.md](../history/spread/design-review-2026-11-17.md): "Review of the design (two critics, 2026-11-17)", the findings and what was done with each<br>[before-rewrite-2026-11-18.md](../history/spread/before-rewrite-2026-11-18.md): the original header and the sections this rewrite changed |
 | Marks | **(m)** measured (quoted), **(c)** computed from sizes, **(e)** estimate; every (e) names the measurement that replaces it. Code read at engine `e21a84d` / game `ad0fe69`, with networking stage 8 uncommitted in the same tree (it was committed as `430fde0`; `Server.cpp` / `Sync.cpp` line numbers may differ). |
@@ -82,6 +82,106 @@ What follows settles the rest:
 8. **Scheduling is server-only and cannot desync.** Which chunks are listed, sleep, budgets, skipped slots and how a
    step is split into parts are all server decisions carried in the ops. A mistake there can only stall spread for
    everyone. It can never make two peers disagree, because a peer's result depends only on its chunk and the op.
+
+## [spread-S2]: fire in a session
+
+Decided 2026-12-09 (the owner: the fuller fire, with online fire, comes before overcharge and the summit tower; the
+owner saw Pitchfall's pitch burn for good). This section is the system as built. Where it differs from the lockstep
+sections below, this section is the rule.
+
+1. **The server runs the fire; the clients apply its ops.** Every sim zone of a session server runs one
+   `sim::SpreadDriver`, as the offline game does. The rule (`voxel::StepBox`, the real pass with the true neighbours) is
+   unchanged. The driver writes a step only through `MapMask` ops (`WorldOpKind` 8, no new kind): per changed chunk at
+   most one op with **`Map_Burn`** (map 16: a flammable id becomes its class's first kindle stage, a burning id its next
+   stage, the last stage its residue) and at most one with **`Map_Douse`** (the quench). Each masked voxel decides from
+   (voxel, old id) as every map op does, so ChunkClip, ring replay, ChunkData ahead or behind, the window edge and
+   HashCheck all hold with no change to `ChunkSync` or `OpRing`. The offline game takes the same path: the step's ops
+   go through `ApplyOp`, and the server emits the same ops through `EmitOp`.
+   - Contract: for every cell the step changes, `Map_Burn[old]` or `Map_Douse[old]` equals the rule's new id
+     (`TurningTable.BurnAndDouseMatchTheRule`). A cell neither map gives is a bug: the step logs it and leaves the cell.
+   - Why not the lockstep step with border overrides (below): it needs a new op kind, an isolated pass on every peer,
+     list membership in `OpRing` and `ChunkSync`, and `recentSpread`. Masked map ops cost more bytes (item 9) and need
+     none of that. Spread state still lives only in voxel ids, and `StepBox` still has no randomness.
+2. **The step clock is the driver's** (as in S1): a slot every 6 ticks, a logical step is all-or-nothing over the
+   awake chunks, `s` counts emitted logical steps. Clients never see `s`: they see the ops.
+3. **Budgets (server decisions, the same offline).**
+   - **Work:** `kSpreadWorkPerStep` = 2 000 000 a slot, debt to -8 slots (S1).
+   - **Bytes:** `kSpreadBytesPerStep` = 3 072 B a slot (30 KB/s a zone at 10 Hz), burst `kSpreadBytesBurst` = 24 KiB,
+     the whole debt carried (no floor). A step is charged whole with the encoded size of its ops; the slots wait while
+     the credit is below 0, so the rate holds at 30 KB/s a zone. Over the budget the whole zone burns more slowly, never
+     wrongly (R7).
+   - **Burning cells:** while a zone holds `kMaxBurningVoxels` (40 000) burning voxels or more, the step lights no new
+     voxel (the front waits; what burns keeps burning down). Counted as `withheld`.
+   - **Ops per tick:** at most one step a slot; a step makes at most 2 ops per stepped chunk, and the hard cap (over
+     twice the work credit, the neighbours wait) bounds the stepped chunks.
+   - Fire ops never charge the cast queue's `eventCredit`: a fire does not delay casts. The server counts their bytes
+     apart (`Spread:` line).
+4. **Every fire goes out.**
+   - A burning voxel advances on every step of its pace; the last stage is its residue. Pitch: 4 burn stages of pace
+     10, at most 41 logical steps (`kPitchBurnoutTicks`, 246 ticks at full rate).
+   - **The pitch backstop:** a pitch fill keeps its registry expiry (Unknit), due `kPitchBackstopTicks` = 246 + 12 ticks
+     after the fill lands (the bound the tests hold the rule to). At full rate the rule burns the pitch out first; if the
+     byte or work credit slowed the fire, the expiry takes the rest of the pitch away. The registry never sees what the
+     fire burned, so a longer backstop only holds the owner (and the siege matrix's `Magic: all conjured matter gone`)
+     longer.
+   - **Fill owners expire after their fill lands.** A spell's fill band lands at `tRun + max(flight + along, minTicks) +
+     extra`; its registry owner was due at `tRun + delay + lifetime` without the flight. A Pitchfall lobbed far landed
+     its pitch after its owner had expired, so nothing removed the pitch: the pitch that burned for good. An owner is now
+     due at least one lifetime after its last band lands (`CastPlanner::Apply`).
+   - **A chunk that leaves the window while it burns** stays in the index as dormant and steps again when it is loaded
+     again. In a zoned session the server hands a dropped or retired zone's burning chunks to another zone that holds
+     them, and tries again every slot for a zone's dormant chunks. A burning chunk that an ending zone leaves with no
+     zone to take it goes on the server's orphan list: the first zone that loads it later adopts it.
+   - A chunk is stepped by at most one zone (`SpreadDriver::mayIndex`): a chunk another zone's driver holds awake is
+     never indexed; one it holds dormant moves to the zone that asks. Its copies in other zones follow the mirror.
+   - A landing ignition on a server lights nothing when its sphere meets a chunk outside the window (an op is all or
+     nothing there); it counts as a dropped landing.
+5. **Flammable materials** (the table in "Materials of S2" below): planks, wood, deadwood, pale bark, leaves, autumn
+   leaves, needles, reed, fern, flowers, cloth, thatch and pitch burn; grass, dry grass, moss and litter scorch only (a
+   Kindle, never a neighbour); stone, metal, earth, sand, water, slate, tiles, wattle and daub and oak with iron do not
+   burn.
+6. **Heat lights timber.** The Heat map (Pitchfall's, Wildfire's, Molten Pour's contact) gets Ignite's rows for the
+   fire classes, so a spell that heats a wooden wall sets it on fire, offline and online.
+7. **Collapse from fire in a session** (S3) comes with it: the server runs the driver's site checks (8 a step, the
+   island search and the load check) and emits their `Detach` / `ClearMask` through `EmitGroup`, and the landing
+   ignition, as offline. Pieces respect `refuseNewPieces` as the spells' do.
+8. **Wire:** no layout change. `Map_Burn` (16) is a new map value (`kTurningMapCount` 17), and `buildHash` takes
+   `SpreadTableHash`: `kProtocolVersion` takes the next number.
+9. **Cost (m, the `Spread:` lines of the tests; the Windows PC, not the UHD 620, 2026-12-09).** The S1 test house
+   (`Spread.AnotherWorldFedTheOpsBurnsTheSame`: a floor, a wall, a post and a thatch roof): 160 steps, 328 ops, 34 193 B
+   in all, at most 755 B a step (about 7.5 KB/s at 10 steps/s). The session test
+   (`Fire.APitchPuddleSetsPlanksOnFireAndEveryClientBurnsTheSame`, a 12 x 2 x 12 planks slab): 304 ops, 8 913 B, at most
+   140 B a step; the server's step 0.46 ms avg, 0.97 ms max. Both stay far under the byte credit (3 KB a step, 30 KB/s
+   a zone); the lockstep step (about 0.2 KB a step) is not needed yet. When a playtest shows fire bytes crowding the
+   downlink, the lockstep step replaces the masked ops; the driver, the budgets and the tests stay. Still to measure:
+   a whole village burning on the UHD 620 server (owner check 63).
+10. **Presentation:** a client shows a burning voxel by its id (glow and flicker, S1). Flame and ember bursts on a
+    client (`PresentSpread` from applied ops) are S5.
+11. **Spawn areas:** no fire lights in a spawn area of any team (magic.md "Readability rules" 10; fire is nobody's).
+    The server copies every team's `SpawnArea` box into its zones' `SpreadDriver::noFire`. The step leaves a flammable
+    voxel inside one as it was (`SpreadStats::guarded`), and a spark whose sphere box meets one lights nothing. A voxel
+    that already burns there burns out as usual. `Spread.NoFireLightsInASpawnArea`.
+12. **Building doors:** a door leaf is a mechanism model, not a world voxel, so fire does not burn it. Its hinge rests
+    in two anchors in its jamb (mechanisms.md "Building doors"); when the jamb burns to air the door is freed and its
+    door set forgets it. `BuildingDoors.ADoorWhoseJambBurnsAwayIsFreedAndLost`.
+
+### Materials of S2
+
+| Class | Members (ignite to the class's stages) | K, B, pace | Delays below / reach / slope / side / diag / jump | Ends as | Quench early / late |
+|---|---|---|---|---|---|
+| planks | planks | 6, 6, 10 | 2 / 4 / 3 / 3 / 4 / 10 | air | planks / charred wood |
+| wood | wood, deadwood, bark_pale | 8, 8, 10 | 3 / 5 / 5 / 6 / 8 / 12 | charred wood | wood / charred wood |
+| foliage | leaves, leaves_autumn, needles, reed, fern, flower_yellow, flower_violet, cloth (3) | 3, 2, 3 | 1 / 2 / 2 / never / never / never | air | air / air |
+| pitch | laid by the Pitch map | 0, 4, 10 | never lit by a neighbour | air | air |
+| thatch | thatch | 2, 3, 4 | 1 / 2 / 1 / 2 / 3 / never | air | thatch / air |
+
+- Thatch is new: 5 ids appended after the cloth ids (`thatch_k1..k2`, `thatch_b1..b3`). A thatch roof burns fast and
+  sideways (about 0.6 m/s, about 1.4 s a voxel), so a roof is gone in seconds; its cells end as air.
+- Deadwood and pale bark take wood's stages (they glow and char as wood; early quenched they become wood). The
+  foliage members take foliage's stages. Cloth was a foliage member since the castle interiors (castle-interiors.md); Ignite now lights it.
+- Ground cover (scorched by a Kindle only): grass, grass_dry, moss, litter.
+- Not burning, on purpose: oak with iron (castle gates; the cauldrons pour pitch at them), wattle and daub (clay over
+  sticks), roof tiles, slate. Open question 19.
 
 ## Why per-chunk closure (checked against the code)
 
@@ -887,3 +987,5 @@ imply the offline game and are refused in a session.
 18. **Spread byte credit.** 2 KiB per step (20 KB/s per client) with the compact encoding; the ten-fires test decides
     whether it moves. Reason: per-player downlink today is est. 7-37 kB/s plus 24 kB/s of events; more than about
     20 KB/s for fire alone is out of proportion.
+19. **Gates and daub.** Oak with iron and wattle and daub do not burn in S2. Reason: the castle's cauldrons pour pitch
+    at the gates, and a gate that burns changes the siege. The owner decides after play.

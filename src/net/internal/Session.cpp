@@ -454,7 +454,7 @@ namespace vortex::net {
     }
 
     uint64_t BuildHashOf(uint32_t protocol, uint64_t generatorGolden, uint64_t materialTable, uint32_t playerRule, uint64_t landGolden,
-                         uint64_t spellTable, uint64_t turningTable) {
+                         uint64_t spellTable, uint64_t turningTable, uint64_t spreadTable) {
         uint64_t h = voxel::HashMix64(0x56425549ull, protocol);   // "VBUI"
         h = voxel::HashMix64(h, generatorGolden);
         h = voxel::HashMix64(h, materialTable);
@@ -464,13 +464,14 @@ namespace vortex::net {
         if (playerRule != 0) h = voxel::HashMix64(h, playerRule);
         if (landGolden != 0) h = voxel::HashMix64(h, landGolden);
         if (spellTable != 0) h = voxel::HashMix64(h, spellTable);
-        return turningTable == 0 ? h : voxel::HashMix64(h, turningTable);
+        if (turningTable != 0) h = voxel::HashMix64(h, turningTable);
+        return spreadTable == 0 ? h : voxel::HashMix64(h, spreadTable);
     }
 
     uint64_t BuildHash(const voxel::MaterialLibrary& materials) {
         return BuildHashOf(kProtocolVersion, voxel::kGeneratorGoldenHash, voxel::MaterialTableHash(materials), sim::kPlayerRuleRevision,
                            voxel::kLandGoldenHash, sim::SpellTableHash(sim::BuildSpellTable(voxel::kDefaultVoxelSize)),
-                           voxel::TurningTableHash(voxel::WorldTurningTable()));
+                           voxel::TurningTableHash(voxel::WorldTurningTable()), voxel::SpreadTableHash(voxel::WorldSpreadTable()));
     }
 
     namespace {

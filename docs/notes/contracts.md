@@ -102,8 +102,8 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   base's hardness, so a blast carves it and the absorb rule never holds it. `Magic.HeatMakesKnitBlastable`.
 - Films ([mag-5]: pitch's burn stages `pitch_b1..b4`, `MaterialFlag_Film`) are no colliders, are not in the cell graph
   or the load check (`voxel::kNonStructuralFlags`), are open for the spell operators (`sim::IsOpenId`) and are passed by
-  the server's spell ray; Freeze turns them into ice. Without fire spread a pitch fill expires with its registry owner
-  (Unknit); spread's fire class takes it over. `Materials.ThermalIdsAreAppendedAndPitchIsAFilm`,
+  the server's spell ray; Freeze turns them into ice. Spread's fire class burns pitch out; its registry owner's
+  expiry (Unknit) stays as a backstop ([spread-S2]). `Materials.ThermalIdsAreAppendedAndPitchIsAFilm`,
   `Magic.FrostFreezesPitchIntoIce`, `Magic.PitchBurnsThenExpires`.
 - The spawn guard: no spell's op box or zone box meets an enemy spawn area, and no fill cell lies in any spawn area.
   `Magic.NoSpellReachesAnEnemySpawn`.
@@ -118,16 +118,28 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   it, and the game draws every rune from the server's count (the own from the predicted state).
   `Regulation.*`, `EnemyStop.*`, `Player.ChargingWalksSlowlyAndHandsTheHoldToTheSpellEdge`,
   `Magic.ARemoteChargeShowsTheChargedSpellsElementAndCount`.
-- Spread (offline, [spread-S1]): fire state lives only in voxel ids (a burning id names its class and stage;
+- Spread ([spread-S1], [spread-S2]): fire state lives only in voxel ids (a burning id names its class and stage;
   `voxel::SpreadTable`, integers). `voxel::StepBox` decides a chunk from its padded old ids, the step index `s` and
   world coordinates only (`kPhase` is a position pattern); no randomness (the configure step refuses `Hash3`,
   `rand(`, `random`, `mt19937` in both `internal/Spread.cpp`). A step writes each chunk through
-  `World::EditVoxelsInChunk` (an `EditRegion`). `ChunkChange::shapeChanged` (a voxel changed its collider class)
-  decides re-cooks; an edit that keeps the occupancy uploads only its 64 B id blocks (`ChunkStore::MarkDirtyBlocks`).
-  Fire runs only where `SimulationConfig::spread` is set (the offline game; `ServerConfig` clears it): there pitch has
-  no expiry op and burns out by the rule; in a session it keeps Unknit. `SpreadRule.SymmetricSetupStaysSymmetric`,
-  `Spread.ResultIndependentOfChunkOrderAndThreads`, `Spread.ShapeUnchangedSkipsRecook`,
-  `Spread.SessionsKeepPitchExpiryAndNeverStep`.
+  `World::EditVoxelsInChunk` (an `EditRegion`) offline, and through at most two `MapMask` ops a chunk (`Map_Burn`,
+  `Map_Douse`) when the caller asks for ops; for every cell the step changes, `Map_Burn[old]` or `Map_Douse[old]` is
+  the rule's new id (`TurningTable.BurnAndDouseMatchTheRule`). `ChunkChange::shapeChanged` (a voxel changed its
+  collider class) decides re-cooks; an edit that keeps the occupancy uploads only its 64 B id blocks
+  (`ChunkStore::MarkDirtyBlocks`). Fire runs where `SimulationConfig::spread` is set: offline and on a session server
+  (each sim zone has its own `SpreadDriver`; clients only apply the ops). A step waits for its work credit and for its
+  byte credit (`kSpreadBytesPerStep`, burst `kSpreadBytesBurst`); above `kMaxBurningVoxels` it kindles nothing new.
+  Fire ops never charge the cast queue. Every fire goes out: pitch burns out by the rule within `kPitchBurnoutTicks`,
+  a pitch owner keeps an expiry backstop (`kPitchBackstopTicks`) that counts from its last landing, an unloaded
+  burning chunk waits dormant and burns on when loaded again, and a zone that ends hands its fire to another zone.
+  No fire lights in a spawn area of any team (`SpreadDriver::noFire`), and a building door whose jamb burns to air is
+  freed by its anchors and lost.
+  `SpreadRule.SymmetricSetupStaysSymmetric`, `Spread.ResultIndependentOfChunkOrderAndThreads`,
+  `Spread.ShapeUnchangedSkipsRecook`, `Spread.PitchBurnsOutInASessionAndOffline`,
+  `Spread.AnotherWorldFedTheOpsBurnsTheSame`, `Spread.ByteCreditAndBurningCapHoldTheFire`,
+  `Spread.ADormantChunkBurnsOnWhenLoadedAgain`, `Spread.AFillThatLandsAfterItsLifetimeStillExpires`,
+  `Spread.NoFireLightsInASpawnArea`, `BuildingDoors.ADoorWhoseJambBurnsAwayIsFreedAndLost`,
+  `Fire.APitchPuddleSetsPlanksOnFireAndEveryClientBurnsTheSame`.
 
 ## Movement
 
@@ -219,7 +231,7 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   `KillNotice`, [chr-3]'s `GoblinStates`, [castle-7]'s `SiegeMark`), `sim::DamageCause`, `sim::GameMode`, `sim::RoundPhase`, `sim::RoundEnd`, [mech-1]'s `sim::UseResult` and `sim::HoldEnd`, the refusal, template
   (`sim::RegionTemplateId`) and generator values, `EntityKind` (with [mech-1]'s `Mechanism`), `scene::DespawnReason`, `PlayerButton`,
   `ChunkRequestReason`, `TerrainCode`, and the order of `net::ForEachEnteringChunk` (a `TerrainAck` codes the
-  entering cells in it). Any byte change bumps `net::kProtocolVersion` (31: a zone's spared players, `Zone::spared`; 30: the owner block's fight flag `kLeashed` 8; 27: [castle-6]'s castle tail, side tag, `SpawnChoice` 30,
+  entering cells in it). Any byte change bumps `net::kProtocolVersion` (32: [spread-S2] `Map_Burn` 16 and more Turning maps; 31: a zone's spared players, `Zone::spared`; 30: the owner block's fight flag `kLeashed` 8; 27: [castle-6]'s castle tail, side tag, `SpawnChoice` 30,
   `Held` 15 and `Leave` 7; 26: the charged casts' `PlayerButton_Charge` 64,
   the owner block's `spellCharge`, the remote record's `charge`, `CastFx::charge`; 25: the kill marker's `killSeq`, [chr-4]'s 22 B
   goblin record, [castle-6]'s Muster and Broken, [castle-7]'s `SiegeMark` 31; 23 and 24 are retired). The values: `net/Wire.cppm`
