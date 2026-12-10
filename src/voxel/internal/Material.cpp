@@ -256,6 +256,8 @@ namespace vortex::voxel {
         ids.clothCrimson = at(kClothFirstId, "cloth_crimson", Srgb(150, 28, 36));
         ids.clothOchre   = at(static_cast<uint8_t>(kClothFirstId + 1), "cloth_ochre", Srgb(196, 150, 52));
         ids.clothIndigo  = at(static_cast<uint8_t>(kClothFirstId + 2), "cloth_indigo", Srgb(52, 56, 120));
+        // [spread-S2] Thatch burns fast and sideways (spread.md "Materials of S2"); appended after the cloth ids.
+        fireStages(ids.thatch, "thatch", 2, 3, ids.thatchK1, ids.thatchB1);
 
         // Bond strengths, kg/m^2: compression / shear / tension (docs/design/shred.md Part 4b,
         // "Material strengths"). A free column of height h holds while density x h <= C, a
@@ -330,6 +332,7 @@ namespace vortex::voxel {
         fireBonds(ids.planks, ids.planksK1, 6, ids.planksB1, 6);
         fireBonds(ids.wood, ids.woodK1, 8, ids.woodB1, 8);
         fireBonds(ids.leaves, ids.foliageK1, 3, ids.foliageB1, 2);
+        fireBonds(ids.thatch, ids.thatchK1, 2, ids.thatchB1, 3);
         strength(ids.charredWood, 80000 / 4, 30000 / 4, 30000 / 4);
         strength(ids.scorched, 50000, 8000, 2000);
         strength(ids.basalt, 200000, 80000, 25000);

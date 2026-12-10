@@ -57,7 +57,7 @@ export namespace vortex::sim {
         voxel::VoxelMask mask;                 ///< Detach, ClearMask: voxels cleared, relative to `min`.
         /// Detach: initial velocity of the piece in m/s (the blast's push). Not used by ApplyOp.
         glm::vec3 velocity{0.0f};
-        uint8_t map = 0;                       ///< MapShape, MapMask: a voxel::TurningMapId (1..15).
+        uint8_t map = 0;                       ///< MapShape, MapMask: a voxel::TurningMapId (1..16).
         voxel::ShapeQ shape;                   ///< MapShape: the shape; CarveCapsule: its capsule.
         uint8_t axis = 0;                      ///< MapMask: the run axis of its mask's encoding (0 x, 1 y, 2 z).
 

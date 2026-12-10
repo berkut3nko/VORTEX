@@ -67,31 +67,33 @@ namespace vortex::voxel {
             table.maps[Map_Slag][stage] = ids.slag;
             unknit[stage] = 0;
         }
-        // Fire (spread.md): Ignite lights timber and leaves at their first kindle stage and scorches ground cover. Douse
-        // saves a kindling voxel (its base), chars a burning one and puts out burning leaves and pitch; Rime and Freeze
-        // carry Douse's rows for timber and leaves (Frost puts fire out; Freeze already turns pitch into ice).
+        // Fire (spread.md): Ignite lights every member of a fire class at its class's first kindle stage and scorches
+        // ground cover. Douse saves a kindling voxel (its class's quench-early id), chars or clears a burning one (its
+        // quench-late id), as the rule's quench does; Rime and Freeze carry Douse's rows except pitch's (Frost puts fire
+        // out; Freeze already turns pitch into ice). [spread-S2]: Burn is one step of the rule where it changes a voxel
+        // (a member lights, a stage advances, the last stage leaves its residue), and Heat lights what Ignite lights
+        // except ground cover. The rows come from the spread table, so they match the rule for every class.
+        const SpreadTable spread = BuildSpreadTable(ids);
         TurningMap& ignite = table.maps[Map_Ignite];
-        ignite[ids.planks] = ids.planksK1;
-        ignite[ids.wood] = ids.woodK1;
-        ignite[ids.leaves] = ids.foliageK1;
-        ignite[ids.leavesAutumn] = ids.foliageK1;
-        ignite[ids.grass] = ids.scorched;
-        ignite[ids.grassDry] = ids.scorched;
-        struct FireRun {
-            uint8_t first, count, to;
-        };
-        const FireRun douse[] = {{ids.planksK1, 6, ids.planks},     {ids.planksB1, 6, ids.charredWood}, {ids.woodK1, 8, ids.wood},
-                                 {ids.woodB1, 8, ids.charredWood}, {ids.foliageK1, 3, 0},             {ids.foliageB1, 2, 0}};
-        for (const FireRun& run : douse) {
-            if (run.first == 0) continue;
-            for (uint32_t i = 0; i < run.count; ++i) {
-                const uint32_t id = run.first + i;
-                table.maps[Map_Douse][id] = run.to;
-                table.maps[Map_Rime][id] = run.to;
-                table.maps[Map_Freeze][id] = run.to;
+        TurningMap& burn = table.maps[Map_Burn];
+        for (uint32_t id = 1; id < 256; ++id) {
+            const SpreadKind kind = spread.kind[id];
+            const SpreadClassDef& c = spread.classes[spread.cls[id]];
+            if (kind == SpreadKind::Flammable) {
+                ignite[id] = c.firstKindle;
+                burn[id] = c.firstKindle;
+                table.maps[Map_Heat][id] = c.firstKindle;
+            } else if (kind == SpreadKind::GroundCover) {
+                ignite[id] = ids.scorched;
+            } else if (kind == SpreadKind::Burning) {
+                burn[id] = spread.next[id];
+                const uint8_t quenched = spread.stage[id] <= c.K ? c.quenchEarly : c.quenchLate;
+                table.maps[Map_Douse][id] = quenched;
+                if (spread.cls[id] == Class_Pitch) continue;
+                table.maps[Map_Rime][id] = quenched;
+                table.maps[Map_Freeze][id] = quenched;
             }
         }
-        for (uint32_t stage = ids.pitch; stage != 0 && stage <= ids.pitchLast; ++stage) table.maps[Map_Douse][stage] = 0;
         return table;
     }
 

@@ -82,12 +82,34 @@ TEST(TurningTable, NeverNameBedrockAndIdentityElsewhere) {
     rows[Map_Pitch] = {{0, ids.pitch}};
     rows[Map_Heat] = {{ids.knitIron, ids.knitIronHot}, {ids.knitIronRimed, ids.knitIronHot}, {ids.iron, ids.ironHot}, {ids.ironRimed, ids.ironHot},
                       {ids.ice, 0}, {ids.floe, ids.water}, {ids.stoneRimed, ids.stone}, {ids.stoneDarkRimed, ids.stoneDark}, {ids.brickRimed, ids.brick}};
+    // [spread-S2] The members of each fire class (spread.md "Materials of S2"): Ignite, Heat and Burn light them.
+    const std::vector<std::pair<uint8_t, uint8_t>> members = {
+        {ids.planks, ids.planksK1},        {ids.wood, ids.woodK1},           {ids.deadwood, ids.woodK1},       {ids.barkPale, ids.woodK1},
+        {ids.leaves, ids.foliageK1},       {ids.leavesAutumn, ids.foliageK1}, {ids.needles, ids.foliageK1},   {ids.reed, ids.foliageK1},
+        {ids.fern, ids.foliageK1},         {ids.flowerYellow, ids.foliageK1}, {ids.flowerViolet, ids.foliageK1},
+        {ids.clothCrimson, ids.foliageK1}, {ids.clothOchre, ids.foliageK1},  {ids.clothIndigo, ids.foliageK1}, {ids.thatch, ids.thatchK1}};
+    for (const auto& row : members) {
+        rows[Map_Ignite].push_back(row);
+        rows[Map_Heat].push_back(row);
+        rows[Map_Burn].push_back(row);
+    }
+    for (const uint8_t cover : {ids.grass, ids.grassDry, ids.moss, ids.litter}) rows[Map_Ignite].push_back({cover, ids.scorched});
+    // Burn advances every stage; the last leaves its class's residue.
+    const auto stages = [&](uint8_t firstK, int K, uint8_t firstB, int B, uint8_t residue) {
+        std::vector<uint8_t> run;
+        for (int i = 0; i < K; ++i) run.push_back(static_cast<uint8_t>(firstK + i));
+        for (int j = 0; j < B; ++j) run.push_back(static_cast<uint8_t>(firstB + j));
+        for (size_t i = 0; i < run.size(); ++i) rows[Map_Burn].push_back({run[i], i + 1 < run.size() ? run[i + 1] : residue});
+    };
+    stages(ids.planksK1, 6, ids.planksB1, 6, 0);
+    stages(ids.woodK1, 8, ids.woodB1, 8, ids.charredWood);
+    stages(ids.foliageK1, 3, ids.foliageB1, 2, 0);
+    stages(0, 0, ids.pitch, 4, 0);
+    stages(ids.thatchK1, 2, ids.thatchB1, 3, 0);
     rows[Map_Cool] = {{ids.knitIronHot, ids.knitIron}, {ids.ironHot, ids.iron}};
     rows[Map_Rime].push_back({ids.knitIronHot, ids.knitIron});
     rows[Map_Rime].push_back({ids.ironHot, ids.iron});
     rows[Map_FreezeWater] = {{ids.water, ids.floe}};
-    rows[Map_Ignite] = {{ids.planks, ids.planksK1}, {ids.wood, ids.woodK1}, {ids.leaves, ids.foliageK1}, {ids.leavesAutumn, ids.foliageK1},
-                        {ids.grass, ids.scorched},   {ids.grassDry, ids.scorched}};
     // Douse saves kindling, chars burning timber and puts out leaves; Rime and Freeze carry its timber and leaf rows.
     const auto douse = [&](uint8_t first, int count, uint8_t to) {
         for (int i = 0; i < count; ++i) {
@@ -103,6 +125,8 @@ TEST(TurningTable, NeverNameBedrockAndIdentityElsewhere) {
     douse(ids.woodB1, 8, ids.charredWood);
     douse(ids.foliageK1, 3, 0);
     douse(ids.foliageB1, 2, 0);
+    douse(ids.thatchK1, 2, ids.thatch);
+    douse(ids.thatchB1, 3, 0);
     for (uint32_t stage = ids.pitch; stage <= ids.pitchLast; ++stage) rows[Map_Douse].push_back({static_cast<uint8_t>(stage), 0});
     for (uint32_t m = 0; m < kTurningMapCount; ++m) {
         const TurningMap& map = table.maps[m];

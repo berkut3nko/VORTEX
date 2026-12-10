@@ -30,9 +30,12 @@ export namespace vortex::voxel {
         Map_Shatter = 13,
         Map_Unknit = 14,
         Map_Ablate = 15,
+        /// [spread-S2] One fire step where the rule changes a voxel: a member of a fire class lights, a burning stage
+        /// advances, the last stage leaves its residue (spread.md "[spread-S2]: fire in a session").
+        Map_Burn = 16,
     };
     /// Maps in a table; map 0 is the identity and is never sent.
-    inline constexpr uint8_t kTurningMapCount = 16;
+    inline constexpr uint8_t kTurningMapCount = 17;
 
     struct TurningTable {
         std::array<TurningMap, kTurningMapCount> maps{};

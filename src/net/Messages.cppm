@@ -65,7 +65,9 @@ export namespace vortex::net {
     /// 30: Snapshot::Fight::kLeashed 8 in the owner block's fight flags (no byte added), sent with or without a fight.
     ///     RosterEntry::area u8 after the side tag (8 B a player); a server with sim zones sends the Roster in a sandbox too.
     /// 31: fight.md "Open-world PvP": a zone's spared players (4 x u8 after teamMask; ZoneStart 34 / 46 / 44 / 36 B).
-    inline constexpr uint16_t kProtocolVersion = 31;
+    /// 32: spread.md [spread-S2]: the server's fire goes out as MapMask ops with the new map voxel::Map_Burn 16, and the
+    ///     Turning table maps more materials (Ignite, Heat, Douse); no byte added.
+    inline constexpr uint16_t kProtocolVersion = 32;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
