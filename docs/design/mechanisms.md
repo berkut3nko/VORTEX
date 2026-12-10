@@ -1047,6 +1047,10 @@ world: a doorway that a land structure cuts gets a door. Settled at the start, e
   voxels of the plan's own edge rule (`FortEdgeOf`), one voxel thick in the middle of the wall. Wood stiles and three
   rails, planks between. It swings both ways about one jamb (`-1024..1024`, 36 ticks for a quarter turn), away from the
   user, as every both-ways door. The push axis is the leaf's normal.
+- **Anchors.** The hinge rests in two voxels of the hinge jamb, one above the sill and one below the head
+  (`MechanismDesc::anchors`). When fire (spread.md "[spread-S2]") or a blast leaves both air, the door is freed as every
+  anchored door (`sim::StepMechanisms`) and its set forgets it (lost, not built again). A leaf is a mechanism model, not
+  a world voxel: fire does not burn it, but it does not stay in the air when its plank wall burns away.
 - **Hash.** An integer hash of the doorway's voxels and the site index picks the hinge jamb (bit 0). A ruin (a burned
   farmstead or row, a tower stump, a ruined hall) keeps a door in 3 of 4 doorways (bits 8 and 9): the others burned or
   fell. The key of a door is `site index * 8 + doorway index`.
