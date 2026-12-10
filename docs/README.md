@@ -256,6 +256,7 @@ two-pc-test-windows.md 1) and the second 761 stage tokens.
 | networking.md "the tick-rate scale" | networking.md "Architecture" (`Engine::SetTickSource`); history [stage-1.md](history/networking/stage-1.md), [stage-5.md](history/networking/stage-5.md) |
 | networking.md "stage 0" | [stage-0-starting-point.md](history/networking/stage-0-starting-point.md); networking.md "Known risks of terrain agreement after stage 0" |
 | characters.md "Goblins in sim zones", "Mages" | [design/characters.md](design/characters.md): bold bullets under "Goblins" and "Shapes and looks" |
+| exposure.md "Measure", "Target" | [design/exposure.md](design/exposure.md): bold bullets under "Eye adaptation" |
 | networking.md "Stage 1 as built" | [history/networking/stage-1.md](history/networking/stage-1.md) |
 | networking.md stage 2 (world operations, crumbs, "Changed by shred.md" ...) | [history/networking/stage-2.md](history/networking/stage-2.md) |
 | networking.md "Stage 3 as built", "Review of stage 3" | [history/networking/stage-3.md](history/networking/stage-3.md) |
