@@ -309,7 +309,7 @@ namespace vortex::voxel {
                     // "Placement").
                     const bool shrine = kind == LandStructureKind::TallyShrine;
                     const float apart = shrine ? kShrineApart : kSameKind;
-                    if ((groundCap <= 80.0f || shrine) && ((l.kind == kind && !lived) || sameRole))
+                    if (shrine ? l.kind == kind : groundCap <= 80.0f && ((l.kind == kind && !lived) || sameRole))
                         if (d2 < apart * apart) return false;
                 }
             }
@@ -819,18 +819,19 @@ namespace vortex::voxel {
             break;
         }
 
-        // The tally shrines (structures.md "Placement", [site-1]): on high ground or a lake shore 40-90 m from a road, at
-        // most kShrines on a region, kShrineApart from each other, 48 m and their reach from the village and the landing
-        // (the spawns), facing the nearest road. Each gets a footpath from its steps straight to that road: pieces of
-        // 8 m (Footpath sites of its cluster), clear of water, routes, Hollowkeep and every other lot, no steeper than
-        // 0.7 between points 2 m apart. A shrine whose path finds no way is tried at the next place.
+        // The tally shrines (structures.md "Placement", [site-1]): on high ground (2 m over its ring) or a lake shore
+        // 40-150 m from a road, at most kShrines on a region, kShrineApart from each other shrine, 48 m and their reach
+        // from the village and the landing (the spawns), facing the nearest road. Each gets a footpath from its steps
+        // straight to a road point (the nearest whose line is clear, of those within 30 m of the nearest): pieces of 8 m
+        // (Footpath sites of its cluster), clear of water, routes, Hollowkeep and every other lot, no steeper than
+        // kPathSlope. A shrine whose path finds no way is tried at the next place.
         {
             std::vector<glm::vec2> spawns;
             for (const LandPoint& p : map.points)
                 if (p.kind == LandPointKind::Village || p.kind == LandPointKind::Landing) spawns.push_back(origin + glm::vec2(p.x, p.z));
             const auto lake = [](const Spot& s) { return s.water <= 24.0f && !s.river; };
             const auto idx = candidates(
-                [&](const Spot& s) { return s.road >= 40.0f && s.road <= 90.0f && s.village >= 150.0f && s.relief <= 3.0f && (s.rise >= 3.0f || lake(s)); },
+                [&](const Spot& s) { return s.road >= 40.0f && s.road <= 150.0f && s.village >= 150.0f && s.relief <= 4.0f && (s.rise >= 2.0f || lake(s)); },
                 [&](const Spot& s) { return -s.rise - (lake(s) ? 6.0f : 0.0f); });
             // The path's line from `from` to the road point `to`, ending 2 m short of it: points every 2 m on the natural
             // ground; empty when it meets what it must keep clear of.
@@ -844,7 +845,7 @@ namespace vortex::voxel {
                 for (int k = 0; k <= n; ++k) {
                     const glm::vec2 p = from + dir * (len * float(k) / float(n));
                     line.emplace_back(p.x, p.y, ground(p));
-                    if (k > 0 && std::abs(line[size_t(k)].z - line[size_t(k) - 1].z) > 0.7f * len / float(n)) return std::vector<glm::vec3>{};
+                    if (k > 0 && std::abs(line[size_t(k)].z - line[size_t(k) - 1].z) > kPathSlope * len / float(n)) return std::vector<glm::vec3>{};
                 }
                 for (float t = 0.0f; t <= len; t += 1.0f) {
                     const glm::vec2 p = from + dir * t;
@@ -880,9 +881,17 @@ namespace vortex::voxel {
                     if (float(shrine.max.y) * vs <= 126.0f) {
                         const glm::vec2 front = Turned(shrine.turn, {1.0f, 0.0f});
                         const glm::vec2 from = glm::vec2(shrine.plan.walkFrom.x, shrine.plan.walkFrom.z) + front * 0.75f;
-                        glm::vec2 to(0.0f);
-                        nearestRoad(from, to);
-                        line = pathLine(from, to, lots.size() - 1);
+                        // The road points within 30 m of the nearest one, nearest first: the first whose line is clear.
+                        std::vector<std::pair<float, glm::vec2>> ends;
+                        for (const glm::vec2& p : roadEvery2) {
+                            const glm::vec2 d = p - from;
+                            ends.emplace_back(std::sqrt(d.x * d.x + d.y * d.y), p);
+                        }
+                        std::sort(ends.begin(), ends.end(), [](const auto& a, const auto& b) {
+                            return a.first != b.first ? a.first < b.first : (a.second.x != b.second.x ? a.second.x < b.second.x : a.second.y < b.second.y);
+                        });
+                        for (size_t e = 0; e < ends.size() && e < 16 && ends[e].first <= ends[0].first + 30.0f && line.empty(); ++e)
+                            line = pathLine(from, ends[e].second, lots.size() - 1);
                     }
                     if (line.empty()) {
                         out.sites.pop_back();

@@ -104,16 +104,26 @@ screen is meant to break.
 **The footpath.** `LandStructureKind::Footpath`, sites of the shrine's cluster after it: a `Road` record each (a bed
 1.5 m wide of gravel over dirt, cut or filled to its line, a stone kerb where it stands more than 0.25 m on fill),
 pieces of 8 m (5 points 2 m apart on the natural ground), from 0.75 m past the walk's start (the steps' foot) straight to
-2 m short of the nearest route point. Pieces rather than one site: a site's voxel bounds keep trees and plants away
+2 m short of a route point (the nearest whose line is clear, of those within 30 m of the nearest). Pieces rather than one site: a site's voxel bounds keep trees and plants away
 (`NearLandStructure`), and a diagonal path's bounds would clear a square of forest.
 
 **Placement as built** (`voxel::PlanLandStructures`, after the summit tower, so no earlier site moves): candidate spots
-40-90 m from a route, 150 m from the village point, relief at most 3 m, and a rise of 3 m over the ring 40 m round or
-water within 24 m that is not a river (a lake shore); best rise first (a lake shore counts 6 m more). At most 8 on a
-region, 150 m between shrines (`kShrineApart`), 48 m and the shrine's reach from the village and the landing (the
+40-150 m from a route, 150 m from the village point, relief at most 4 m, and a rise of 2 m over the ring 40 m round or
+water within 24 m that is not a river (a lake shore); best rise first (a lake shore counts 6 m more). Relief at most 5 m
+under the body (the hall and the annex; the foundation rule levels it). At most 8 on a region, 150 m between shrines
+(`kShrineApart`; other shrines' footpaths do not count), 48 m and the shrine's reach from the village and the landing (the
 spawns), the landmark's 36 m and every keep-out of a wayside site, ground up to 100 m with its top under 126 m. Each spot
 is tried at 17 places (its middle, 4, 8 and 12 m round); a place whose footpath meets water, a route (but its last 3 m),
-Hollowkeep or another lot (1.5 m round), or climbs more than 0.7 between points, is not taken.
+Hollowkeep or another lot (1.5 m round), or climbs more than 1.0 between points (`kPathSlope`, 45 degrees; the character
+walks 50), is not taken.
+
+On the first map (`assets/world`) this plans **2 shrines**, both on lake shores south of the village. The starter
+region has no more room: its high ground is Hollowkeep's (the west ridge, the castle's keep-outs) and the hill south of
+the village lies in Hollowkeep's works; the other lake shore by the village is within 38 m of the farms. Measured with
+the planner's counters, 2026-12-10: 58 candidate spots tried at up to 17 places each: 217 places met Hollowkeep's
+works, 201 stood within 38 m of another cluster, 146 had too much relief under the body, 65 stood within 150 m of a
+shrine, 41 footpaths found no way.
+The spacing of 150-300 m ("Spacing" below) is a target for a larger region.
 
 **Map label.** `voxel::LandLandmarks(map, settings, extent, &structures)` adds a `MapLandmarkKind::Shrine` mark named
 `TALLY SHRINE` (its own icon) for each shrine; the offline game and the session client pass their plan (open question 7:

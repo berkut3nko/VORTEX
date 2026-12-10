@@ -31,6 +31,7 @@ namespace vortex::voxel::landbuild {
     inline constexpr float kSameKind = 300.0f;     // the least distance between two sites of one kind in different clusters
     inline constexpr float kEdge = 24.0f;          // metres kept from the fine grid's border
     inline constexpr float kShrineApart = 150.0f;  // the least distance between two tally shrines (structures.md "Placement")
+    inline constexpr float kPathSlope = 1.0f;      // a footpath's steepest rise per metre (45 degrees; the character walks 50)
     inline constexpr int kShrines = 8;             // the most tally shrines on one region
     inline constexpr float kFoundation = 1.5f;
     // The foundation rule (land.md "Foundations"): the deepest cut under a footprint's highest ground, the highest fill
@@ -97,7 +98,7 @@ namespace vortex::voxel::landbuild {
         {14.0f, 12.0f, 12.0f, 12.0f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // SummitTower (planned at the landmark only; its step out front)
         // TallyShrine (structures.md "The tally shrine"): the largest layout, the vault behind it and the pad's front; the
         // planner's own pass decides the road distance.
-        {13.5f, 8.5f, 12.0f, 8.0f, 0.0f, 3.0f, 40.0f, 90.0f, Facing::Road},
+        {13.5f, 8.5f, 12.0f, 8.0f, 0.0f, 5.0f, 40.0f, 150.0f, Facing::Road},
         {6.0f, 1.0f, 6.0f, 1.0f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed},   // Footpath (planned with its shrine)
     }};
 

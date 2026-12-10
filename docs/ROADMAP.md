@@ -24,8 +24,9 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   the owner; owner check 73. A square granite hall of 12 or 14 m on a stepped plinth, on the foundation rule's pad, with
   a vault annex at the back and 2-4 device niches; 3 layouts from the site hash (Pair, Cross, Screen) and an element
   pair. Bedrock cores behind every niche, in the walls, the vault's back wall and the roof slab: no shortcut through
-  stone. Up to 8 on the land map (role `shrine`, 150 m apart, 40-90 m from a road, 150 m from the village, 48 m from
-  a spawn), each with a gravel footpath to the road; the map marks `TALLY SHRINE`. Lights in the session client for
+  stone. 2 on the first land map, both on lake shores (role `shrine`, at most 8 on a region, 150 m apart, 40-150 m from
+  a road, 150 m from the village, 48 m from a spawn; Hollowkeep and the farms take the rest of the starter region), each
+  with a gravel footpath to the road; the map marks `TALLY SHRINE`. Lights in the session client for
   every land structure (`BuildStructureLights`, presentation). The bench checks the walk to each niche and the vault,
   the sight lines from the door to each glyph (`hidden glyphs`) and the cores (`cores`). The niches, glyphs, stands
   and the vault are `voxel::TallyShrineOf`'s places for `[pz-5]`; nothing is placed in them yet. No wire, protocol or

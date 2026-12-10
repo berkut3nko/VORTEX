@@ -200,8 +200,10 @@ TEST(LandStructures, EachStandsOnAFoundationInDryGroundApartFromTheOthers) {
         EXPECT_EQ(LandWaterLevel(*w.map, w.land, s.at.x, s.at.y), kNoLandWater) << LandStructureName(s.kind);
         EXPECT_GT(s.ground, 1.5f) << LandStructureName(s.kind) << ": above the shore";
         EXPECT_FALSE(s.plan.records.empty());
+        // A footpath piece keeps 1.5 m from every lot instead (structures.md "Placement as built").
         for (size_t m = n + 1; m < w.plan.sites.size(); ++m)
-            if (w.plan.sites[m].cluster != s.cluster) EXPECT_GE(glm::length(s.at - w.plan.sites[m].at), 38.0f);
+            if (w.plan.sites[m].cluster != s.cluster && s.kind != LandStructureKind::Footpath && w.plan.sites[m].kind != LandStructureKind::Footpath)
+                EXPECT_GE(glm::length(s.at - w.plan.sites[m].at), 38.0f);
     }
     EXPECT_GE(kinds.size(), 4u) << "the types vary";
 }
