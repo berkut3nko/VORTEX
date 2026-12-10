@@ -4,10 +4,10 @@
 
 | | |
 |---|---|
-| Status | Stage 1 ([fog-1], the analytic extras) built 2026-12-03, not reviewed: measured on the stronger PC ("Stages" 1; the report in history), not yet on the UHD 620; the owner's look is owner check 42. Stages 2-4 designed. Reviewed once by a critic (13 findings, all applied or answered). |
+| Status | Stage 1 ([fog-1], the analytic extras) built 2026-12-03, not reviewed: measured on the stronger PC ("Stages" 1; the report in history), not yet on the UHD 620; the owner's look is owner check 42. Stages 2-4 designed. Reviewed once by a critic (13 findings, all applied or answered). Re-checked on 2026-12-10 against the engine as it is now ("Re-check of 2026-12-10": the moving sun, weather fog, the world session, the frame budget, a skip rule); stage 5 ([fog-5], puzzle fog: mist volumes and warden lanterns) added, designed. |
 | Decided | - Owner's request (2026-11-17): "add some easy volumetric simulation of fog (maybe dependent on dense maps)". "Dense maps" is read as **density maps**: 2D maps of fog density built from the terrain.<br>- Us (this design, 2026-11-17): fog is presentation only; every client sees the same fog from what clients already share; in a session it cannot be switched off or thinned, presets change detail only ("Decision in brief").<br>- Us, the ROADMAP order (project review 2026-11-17, section 6.1; the owner did not object): fog stage 1 comes after SI-2 and before spread S1 and W1. This settles open question 9. |
-| Next | The review of [fog-1] and the owner's look at it (owner check 42) before [fog-2]. |
-| Open | Questions 1-8 in "Open questions" (each has a recommended answer, taken when its stage starts unless the owner objects); question 9 is settled by the ROADMAP order. |
+| Next | The review of [fog-1], its UHD 620 measurement and the owner's look at it (owner check 42); then [fog-5] (puzzle fog, it needs only stage 1 and [pz-2]); [fog-2] after it, with the re-check's changes. |
+| Open | Questions 1-8 and 10-12 in "Open questions" (each has a recommended answer, taken when its stage starts unless the owner objects); question 9 is settled by the ROADMAP order. |
 | History | [fog-1-as-built.md](../history/fog/fog-1-as-built.md): stage 1 as built and measured<br>[design-review-2026-11-17.md](../history/fog/design-review-2026-11-17.md): "Review of the design (critic, 2026-11-17)", the findings and what changed<br>[before-rewrite-2026-11-18.md](../history/fog/before-rewrite-2026-11-18.md): the original header |
 | Marks | **(m)** measured (quoted from perf.md, view-distance.md, lod.md and the notes), **(c)** computed from sizes, **(e)** estimate; every (e) names the measurement that replaces it. Code `file:line` references were read at engine `71dc23e` / game `ad0fe69`. |
 
@@ -328,6 +328,7 @@ session checks).
 | New buffer binding 11 | `layout(std430) readonly buffer FogPuffBuffer { VxFogPuff puffs[]; } u_FogPuffs;` with `VxFogPuff { vec4 centerRadius; vec4 colorDensity; vec4 pixelRect; }` mirrored in C++ and checked like `VxHudQuad`; at most 8; composite_fog and particles |
 | New texture names (resolved by name: renaming breaks the C++) | fog pass: `u_GDepth` (16), `u_FogTerrain` (17), `u_FogSim` (18), `u_FogSimPrev` (19); `composite_fog` and particles: `u_Fog` (21), `u_FogDistance` (22) |
 | Pipelines | `composite` (off) and `composite_fog` (low, medium, high) from `include/composite.glsl`; `fog` |
+| New buffer binding 13 ([fog-5]) | `u_FogVolumes`: `VxFogVolume { vec4 boxMin; vec4 boxMaxDensity; vec4 holes[4]; vec4 pixelRect; }`, at most 8, mirrored in C++ and checked like `VxFogPuff` (`LayoutContract.*`); composite_fog and particles |
 | `voxel::World` | `ColumnRevision(chunkX, chunkZ)`, raised in `BumpRevision`; read-only for every consumer |
 | Feature bits | `VX_FEATURE_LOCAL_FOG = 256` in `common.glsl` and `FeatureFlags` |
 | Debug view | `VX_DEBUG_FOG = 8` (transmittance as grey, in-scatter in colour) in `common.glsl` and `DebugView`, an early exit in `composite_fog.frag` |
@@ -367,6 +368,80 @@ Examples (for whoever builds it; not run for this design):
 ./build/Shredborne --headless --frames 600 --camera fog-slope --fog-flicker
 ./build/Shredborne --headless --validation --frames 600 --camera probe --fog medium --fog-style fen --screenshot fen.png
 ```
+
+## Re-check of 2026-12-10
+
+The plan above was written at engine `71dc23e` (2026-11-17). Read again at engine `81b2fb1` with the ambient world
+([amb-1]..[amb-5]), the world session ([world-1]..[world-5]), the graphics presets ([ui-1]) and the summit tower
+(`feature/summit-tower`). Stage 1 holds as built. These changes apply to stages 2 and 3 when they start:
+
+1. **The sun moves.** [amb-1] made a 20-minute day (the sun turns 0.3 degrees a second (c)) and a moon at night.
+   Open question 5's "fixed in play" no longer holds. **S follows the light:** the light direction is the sun's by day
+   and the moon's by night (`engine.sun.direction`, as the lighting pass uses it). When it has moved more than 1 degree
+   from the direction S was built for (about every 3.3 s), a second S buffer is rebuilt row by row inside the 0.3 ms
+   fog CPU budget and swapped in whole when done; the shader blends the two for 1 s by the swap's age, so shafts never
+   jump. A full rebuild is 2.36 M taps (est. 2.4-4.7 ms); over 3.3 s at 45 fps that is about 16 k taps a frame, est.
+   0.02-0.03 ms (c from the tap cost). Upload: 144 KiB per swap, about 44 KiB/s. **Low light:** under 12 degrees of
+   elevation the 64 m reach covers under 13.6 m of relief (c), so the sun in-scatter scales by smoothstep(5, 15
+   degrees of elevation) and a low sun gives haze without shafts. The moon's in-scatter is 0.3 of the sun's lobe.
+   Tests: `FogMap.FollowsTheMovingSun` (S after a 1-degree turn equals a fresh build within one texel's height),
+   `FogMap.SwapNeverShowsAHalfBuiltS`.
+2. **Weather fog.** [amb-3]'s fog weather multiplies the floor fog by its fog factor (up to 5.0). The local fog follows
+   the same factor F so weather and valley fog agree: f_target += style.weatherBase x (F - 1) / 4 (1.5 m at F = 5),
+   the ground mist d0 x min(F, 3), and sigma_add_max x (1 + (F - 1) / 8) (1.5x at F = 5). F comes from the session
+   tick and the region's seed ([amb-3]), so it is the same on every client: fairness holds.
+3. **Morning mist.** The `default` style's valley term follows the clock: full from 04:00 to 09:00 game time and in fog
+   weather, 0.25 x at midday on a clear day (a smooth ramp, from the session tick). It gives the day a rhythm and
+   leaves most clear afternoons with almost no layer (see 6).
+4. **Presets.** [ui-1]'s graphics presets choose the fog preset: Low `low`, Medium `medium`, High and Ultra `high`. The
+   rule "a session cannot go below `low`" holds.
+5. **The world session.** Most play is on `world.session` now: a 48-chunk client window, R = 88 m, a 96 x 96 grid (as
+   the arena). The 56 m playground case is rare. The summit tower made `world.session`'s height -48..192 m: half
+   floats hold 128..192 m to 1/8 m (c), still finer than the 1 m texel. Idle regeneration ([world-5]) remakes chunks
+   through `SetChunkEncoded`, which raises `ChunkRevision`, so `ColumnRevision` sees it (test
+   `FogField.SeesARegeneratedChunk`).
+6. **A skip rule: no pass when there is nothing to march.** The GPU frame on the UHD 620 is about 21-23 ms (43 fps on
+   the owner's LAN run), and [chr-5]'s figures and the sky added up to 0.9 ms since this plan. So the cheapest path
+   counts. Each frame the CPU knows the largest layer thickness within R, the dust total and the puffs: when the
+   layer is under 0.25 m everywhere within R, no dust and no puff is live, the renderer skips the `fog` pass and binds
+   a neutral 1 x 1 `u_Fog` (composite_fog's upsample then adds nothing; est. +0.02 ms for the two fetches). On a clear
+   afternoon this is the usual case: stage 2 costs about 0.02 ms then. Hysteresis: the pass starts at 0.25 m and
+   stops below 0.15 m, so it never flickers on and off.
+7. **The gates stay.** Stage 1 still needs its UHD 620 numbers (owner check 42) before stage 2 starts. Stage 2's `low`
+   gate (pass <= 0.25 ms, composite <= +0.2 ms) is 2 % of today's frame: kept.
+
+## Puzzle fog ([fog-5])
+
+Puzzle sites ([structures.md](structures.md): cave chambers, shrines) may hold **mist chambers**: thick fog that hides
+a room until the player clears it. The fog field above is 2.5D (one layer per column over the ground), so it cannot
+fill a room under a hill. Puzzle fog is analytic instead, like the puffs of stage 1, and needs no stage-2 work.
+
+- **Mist volumes.** A site's plan lists up to 4 `FogVolume` boxes (min, max in voxels, density sigma_v, a soft top of
+  1 m). They come from the land bake on every client, so they are shared data. The client keeps the volumes within R
+  of the camera, at most 8, in `u_FogVolumes` (binding 13: `VxFogVolume { vec4 boxMin; vec4 boxMaxDensity; vec4
+  holes[4]; vec4 pixelRect; }`, mirrored in C++ and checked like `VxFogPuff`). Composite_fog and particles add each
+  volume's optical depth along the ray segment (closed form: the clipped length through the box, with the soft top's
+  linear ramp integrated exactly), only inside the volume's screen rectangle.
+- **Lantern holes.** A **warden lantern** is a `Brazier` device ([puzzles.md](puzzles.md) "Devices") linked to a volume.
+  While it is lit, a sphere of radius 6 m round it is clear: the volume's depth minus the sphere's chord inside the
+  box (closed form; holes do not overlap by the authoring rule, checked on the bench). The lantern's `p` drives the
+  radius (0 to 6 m over 1.5 s as it lights), so every client opens the same hole at the same tick from
+  `MechanismMove`. A volume takes up to 4 holes: lanterns first, then live zones.
+- **Wind clears for a moment.** A Lift zone (Updraft) or a Shove zone (Punch) whose shape meets a volume makes a hole of
+  its own (the zone's capsule radius + 1 m) for the zone's duration + 3 s, shrinking over the last second. Zones reach
+  every client by `ZoneStart`, so every client clears the same gap. Thermal does not clear mist except by lighting a
+  lantern.
+- **The cap.** sigma_v is at most 0.14/m: T over 10 m of a volume >= 0.25 (c). A player at 10 m in a mist chamber is
+  a dim shape, not hidden; at 20 m hidden. Volumes are the one designed exception to sigma_add_max, and they exist
+  only inside puzzle sites, never on open ground or roads.
+- **Readability and traps.** No device or trap stands more than 8 m from a lantern's centre; every trap in mist keeps
+  its sound tell ([traps.md](traps.md) "Trap rooms and placement"); device glyphs are emissive and show through 8 m of
+  mist (T >= 0.33).
+- **Presets and fairness.** Closed form on every preset: `low` and `high` see the same volume. Offline `--fog off`
+  draws no volumes (today's shader): a mist chamber is then plain, an accepted offline-only gap.
+- **Cost (e):** about 10 ALU for the box clip plus 15 per live hole per pixel inside the rectangle: a volume over the
+  whole screen with 4 holes, 70 ALU x 332 k px = 23 M lane-operations, est. 0.1 ms at the UHD 620's rate; typical
+  (a third of the screen) 0.03-0.05 ms. The CPU builds the buffer only when a lantern or zone changes.
 
 ## Stages
 
@@ -439,6 +514,17 @@ Every stage passes the standard build (warning-free), `ctest`, both headless val
 4. **Only if the owner asks after seeing stage 3.** A fog history (reprojected, reset under flashes) if the fixed
    pattern shows; local fog on the editor's preview; a GTX 1650 tier with full-resolution fog; a way to place a
    session client's camera for an edge-of-play-area screenshot. Each with its own measured cost.
+5. **Puzzle fog: mist volumes and warden lanterns (2-3 days, est.; designed 2026-12-10).** "Puzzle fog" below:
+   `VxFogVolume` boxes and their lantern holes in `composite_fog` and particles (binding 13), the volumes from the
+   site plans, holes from lantern devices ([puzzles.md](puzzles.md) `[pz-2]`) and from Lift and Shove zones, the
+   template `mist-lanterns`, `--fog-volume-demo`. Needs stage 1 and `[pz-2]`; not stage 2.
+   *Cost (e):* composite +0.03-0.08 ms with a volume over the whole screen, 0 with none in view; particles under
+   0.01 ms.
+   *Accept:* `FogShading.VolumeMatchesNumericIntegral` (box with its soft top, within 1 %),
+   `FogShading.LanternHoleMatchesNumericIntegral`, `FogShading.VolumeCapHolds` (T over 10 m of a volume >= 0.25),
+   `FogShading.PresetsAgreeInVolumes` (exactly equal: closed form on every preset), `FogVolumes.SameOnTwoClients` (two
+   clients with the same devices and zones build byte-equal volume buffers), `Puzzles.EveryTemplateIsSolvedByItsSolution`
+   for `mist-lanterns`; screenshots with the lanterns dark and lit; composite cost within the gate on the UHD 620.
 
 ## Risks
 
@@ -497,9 +583,9 @@ Every stage passes the standard build (warning-free), `ctest`, both headless val
    tuned on screenshots.
 4. **Fog history (temporal accumulation)?** Recommended: no, and no per-frame jitter either; a reprojected history
    (reset where the light changed fast) only if stage 2 screenshots of a moving camera show the fixed pattern.
-5. **Will the sun move (day / night)?** Recommended: fixed in play, as now. The editor may move it: S is then rebuilt
-   whole within the 0.3 ms budget (est. 2.4-4.7 ms over 10-40 frames). A day / night cycle would need S on a worker
-   thread; decide with that feature.
+5. **Will the sun move (day / night)?** Settled by [amb-1] (2026-12-08): it moves. S follows the light in a second
+   buffer, rebuilt row by row inside the 0.3 ms budget and swapped whole ("Re-check of 2026-12-10" item 1); no worker
+   thread needed (est. 0.02-0.03 ms a frame).
 6. **Colour noise on `medium` / `high`?** Recommended: yes, on the in-scatter colour only (0.8-1.2), never on the
    extinction, so it changes looks and not visibility.
 7. **Default preset?** Recommended: `low` on every machine until the owner chooses; `high` named for the GTX 1650
@@ -511,3 +597,9 @@ Every stage passes the standard build (warning-free), `ctest`, both headless val
 9. **Where does fog sit on the roadmap?** Recommended: its own small track after networking stage 8 closes M1 (one
    build directory; no wire change, so it never blocks or waits on networking); stage 1 first, the owner looks at it
    before stage 2.
+10. **Does weather fog thicken the local fog?** Recommended: yes, by the weather's fog factor, from the shared session
+    tick and seed ("Re-check of 2026-12-10" item 2), with the cap raised to 1.5x at most.
+11. **May puzzle fog hide players?** Recommended: inside mist chambers only, at T >= 0.25 over 10 m; chambers are puzzle
+    sites, not fight places, and a lantern or a Punch clears them for everyone.
+12. **Does puzzle fog wait for the fog pass?** Recommended: no. [fog-5] is analytic (stage 1's path) and comes before
+    [fog-2]; the fog pass follows when the owner has seen stage 1 on the UHD 620.

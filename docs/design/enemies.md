@@ -1,0 +1,285 @@
+# Enemies: a larger goblin chief, a mana delay, and a roving gang of smugglers
+
+[[../../../00 Docs Map|Docs map]] · [[../README|docs index]] · [[../ROADMAP|roadmap]] · [[characters|characters]] · [[fight|fight]] · [[magic|magic]] · [[puzzles|puzzles]] · [[traps|traps]] · [[land|land]] · [[open-world|open world]] · [[fog|fog]]
+
+| | |
+|---|---|
+| Status | Designed 2026-12-10. Nothing built. |
+| Decided | - The owner, 2026-12-10, verbatim: "plan increase size of goblin chief and x3 healts amout, and add new kind of enemies is routing gang of thieves/smugglers, with different attack set and most of them is AOE like at goblin chief. BTW now 0.5 sec to kill chief, just spam fireballs, they too cheap and we need mana regen delay after use".<br>- Us (this design): the first stage is a balance fix of one slot (`[foe-1]`): the chief 1.5x larger with 3x health, goblins take each spell's own damage, a mana regeneration delay with a ramp, the Fireball at 10 mana. The gang reuses the goblins' brain, budgets and wire, and hurts only through `DealDamage`. |
+| Next | `[foe-1]`, first in ROADMAP "Next" (a balance fix). |
+| Open | "Open questions" 1-11, each with the recommended answer. |
+| History | - |
+| Marks | **(m)** measured, **(c)** computed, **(e)** estimate. Code read at engine `81b2fb1` (`sim::GoblinRules`, `sim::SpellTable`, `Server::Impl::GoblinSpell`); the overcharge from `feature/overcharge` (slot3, magic.md "The overcharge (decided 2026-12-09)"). |
+
+Related: [characters.md](characters.md) ("Goblins", the chief's slam and charge, "Goblins in sim zones"),
+[fight.md](fight.md) ("Damage": `DealDamage`), [magic.md](magic.md) ("Casting: mana, gestures and projectiles",
+"Charged casts", "The Fireball and LMB, the hands", "Readability rules"), [puzzles.md](puzzles.md) ("Quests and
+progress": the reward rules), [traps.md](traps.md) (`DamageCause::Trap`), [land.md](land.md) (roads, the village),
+[open-world.md](open-world.md) (sim zones, idle regeneration), [fog.md](fog.md) (puffs: the smoke bomb).
+
+## The numbers today (read in the code)
+
+| Value | Where | Today |
+|---|---|---|
+| Chief health / a goblin's | `sim::GoblinRules::chiefHealth`, `health` | 120 / 50 |
+| Collider and hit volume (every goblin, the chief too) | `GoblinRules::height`, `radius` | 1.1 m, 0.35 m |
+| Chief swing, slam, charge | `chiefHit`, `slamDamage` / `slamRimDamage`, `chargeDamage` | 15 every 42 ticks; 24 to 8 within 3.5 m, every 300 ticks; 20, every 420 ticks |
+| A spell's damage to goblins | `Server::Impl::GoblinSpell` (`kSpellGoblinDamage` 25, `kSpellGoblinRadius` 2.5 m); offline `GoblinCrowd::OfflineSpell` the same | **a flat 25 at the hit point, 0 at 2.5 m, for every spell**; a bore's stopped goblin takes its `directDamage` as well; Burning never reaches goblins |
+| Mana | `SpellTable::manaPool`, `manaPerTick` (1/60 units) | 100 mana; +15 a second from the tick of the last cast, no delay |
+| Gap between spells | `spellGapTicks` | 12 ticks: at most 5 casts a second |
+| Fireball | `SpellTable::fireball` | 5 mana, splash 20 within 1 m, Burning 1 s, 50 m/s |
+| Overcharge (slot3, about to merge) | `SpellTable::overchargePermille` | a 2 s hold casts the Fireball, Shatter Spike, Rebar Lance, Punch, Pitchfall, Rune Trap or Meteor Leap at x 1.5 for the same mana |
+
+A Fireball that an enemy stops lands on the chief's capsule, about 0.4 m from the point `GoblinsNear` measures from
+(feet + 0.55 m), so it deals 25 x (1 - 0.4 / 2.5) = **21** (c).
+
+## Time to kill the chief: now and after `[foe-1]`
+
+One player, standing in reach, no misses, from a full pool, the gap of 12 ticks, flight time left out. "After" is
+`[foe-1]`'s rules below: 360 health, each spell's own damage, a regeneration delay of 60 ticks and a ramp of 60
+ticks, the Fireball at 10 mana. All values (c) from the table values; the `--chief-ttk` script measures them.
+
+| Spell (tap) | Now: damage per cast, casts, time | After: damage per cast | After: time, one spell spammed |
+|---|---|---|---|
+| Fireball | 21; 6 casts; **1.0 s** (two players 0.4-0.5 s: the owner's report) | 20 + Burning 8 a second | 10 casts from the pool in 1.8 s (222 with the burn), then one cast every 2.17 s from an empty pool: **12.6 s** |
+| Shatter Spike | 45 + 21 = 66; 2 casts; **0.2 s** | 45 | 6 casts in 1.0 s (270, 10 mana left), then one after 1.8 s and one after 2.5 s: **5.3 s** |
+| Rebar Lance | 66; 2 casts; **0.2 s** | 45 and Root | **5.3 s** |
+| Punch (4 m) | 21; 6 casts; 1.0 s | 45 | **5.3 s**, inside the slam's reach |
+| Pitchfall | 21; 6 casts; 1.0 s + 3.3 s of regen = **4.3 s** | 45 | 4 casts (180) in 0.6 s, then one every 3.17 s: **13.3 s** |
+| Overcharged Fireball (2 s hold; after the slot3 merge) | 21 (flat); 6 holds; 12 s | 30 + Burning | a hold-bound 2.0 s each: 38 per 2 s, **19 s** |
+| Good play (below) | - | - | **about 5.3 s of casting, 6-8 s with the dodges** |
+
+**Good play after `[foe-1]` (c):** the 15-mana spells give 3 damage a mana, the Fireball 2 plus its burn. Open with the
+pool: Rebar Lance (its Root holds the chief out of its charge), Shatter Spike, Punch after a slam lands, three more of
+them: 6 casts, 270 in 1.0 s. Then two overcharged Shatter Spikes (67.5 each), each held 2.0-2.3 s while the
+regeneration runs during the hold: 405 by 5.3 s. The chief's slam (every 5 s) and charge (every 7 s) cost 1-2 s of
+dodging. Fewer casts, more damage a mana, and the overcharge, beat Fireball spam by more than 2x.
+
+**Targets** (accepted by `[foe-1]`'s script, within 15 %): one spell spammed by one player **10 s or more** for the
+Fireball, 5 s or more for any 15-mana spell; good play by one player **6-8 s** with the dodges; a party of 4 with party scaling
+(`[foe-2]`, open question 3) **4-6 s**. A goblin of 50 health still dies to 3 Fireballs (0.4 s) or one Shatter Spike
+and a Fireball: the small goblins stay fodder.
+
+## `[foe-1]`: the chief, the damage rule, the mana delay
+
+**The chief, 1.5x larger with 3x health.**
+- `GoblinRules` gains `chiefHeight` 1.65 m, `chiefRadius` 0.53 m and `chiefScale` 1.5 (the figure's scale on the
+  client, from the record's `kChief` flag: no wire change). Every place that reads `height` / `radius` for a goblin
+  reads the chief's pair for the chief: the kinematic step (head room, walls), `RayGoblin`, `GoblinsInBlast`, the
+  spell stoppers (`GoblinCrowd::Stoppers`, the server's), `GoblinsNear`'s centre (feet + half the height). A helper
+  `sim::GoblinSize(rules, goblin)` keeps it in one place.
+- `chiefHealth` 120 -> 360. The blood stages read `maxHealth`, so they follow.
+- The slam grows with the body: `slamTrigger` 2.6 -> 3.0 m, `slamRadius` 3.5 -> 4.0 m (damage unchanged: 24 to 8).
+  Its push zone follows (`GoblinSlamZone`).
+- The dungeon: the boss hall is 5 m high and the tunnels 2.75 m; the bench's reach check walks the chief's capsule
+  (1.65 x 0.53 m) from the boss hall to the guard room, so a chief that chases can follow (land.md "The goblin dungeon").
+
+**Goblins take each spell's own damage** (the Fight contract: goblins are the server's, damage through `DealDamage`).
+- `GoblinSpell` / `OfflineSpell`'s flat 25 goes. Each spell's damage to a goblin is what it deals to a player:
+  `directDamage` to a goblin its projectile or bore stops; `splashDamage` with the same fall-off as for players
+  (`GoblinsNear` with the spell's splash radius and centre); `zoneDamage` and `scorchDamage` in their shapes; all
+  scaled by the charge (`sim::ChargedSpell`, x 1.3, or x 1.5 overcharged). Burning reaches goblins (8 a second for the
+  spell's `burnTicks`, one Burning at a time, the strongest wins: magic.md readability rule 7). The server's Cast-button
+  blast keeps `GoblinsInBlast` with the fight's blast rule.
+- `sim::ResolveCast` already lists player damage as `SpellDamage`; goblin targets join that list (`SpellDamage::goblin`,
+  as bores do today), so one path deals both and offline calls the same code.
+
+**The mana regeneration delay** (server only, integers; offline the same code).
+- `SpellTable` gains `manaRegenDelayTicks` 60 (1 s) and `manaRampTicks` 60 (1 s). After a cast (and after each stream
+  pulse) no mana comes back for the delay; then the rate rises in a straight line from 0 to `manaPerTick` (15, 0.25
+  mana a tick) over the ramp; then it stays.
+- **Closed form** in `sim::ManaAt` (`caster.manaTick` is already the last cast's tick): with `k = tick - manaTick`,
+  `D` the delay, `R` the ramp and `r` the rate, the gain is 0 for `k <= D`; `r * n * (n + 1) / (2 * R)` (integer
+  division of the sum) for `n = k - D` up to `R`; then that plus `r * (k - D - R)`. Capped at the pool. No float, no
+  per-tick state.
+- **The Fireball costs 10 mana** (was 5): 10 from a full pool, then one every 2.17 s.
+- **Charged casts and the overcharge stay as they are:** the charge comes only from input levels and never changes the
+  cost; holding is not casting, so the regeneration runs during a hold. That is what makes the overcharge the efficient
+  way to fight (1.5x for the same mana while the pool refills), and spam the wasteful way.
+- **The stream** (Molten Pour on RMB): each pulse is a cast, so the pool does not refill while it pours (5.4 s from a
+  full pool, as now).
+- **What a player sees:** the HUD's mana bar dims its refill part during the delay and fills from the ramp
+  (`DrawVitals`, presentation from the owner block's mana, which the server already sends).
+- **Against players (PvP, fight.md):** a player of 100 still falls to 4 Fireballs and their burn (0.6-0.8 s from a
+  full pool, unchanged); a sustained duel slows (one Fireball every 2.17 s once dry instead of three a second). Updraft,
+  Dash and Meteor Leap cost what they did; the delay is the same for every spell (open question 2).
+
+## `[foe-2]`: the foe framework and party scaling
+
+- **One brain framework, kinds of foe.** `sim::GoblinSet` becomes `sim::FoeSet` with a `FoeKind` (goblin, chief, and the
+  gang's roles); `GoblinRules` becomes per-kind data (`sim::FoeDef`: size, health, speeds, sight, the attack list).
+  The brain's states (idle, chase, attack, retreat, flee, dead), sight every 10 ticks, the kinematic step and the
+  respawn stay one code path. Wire: `GoblinRecord` gains a `kind` byte (`GoblinStates` stays one message), protocol
+  bump.
+- **Attacks as data.** An attack is `{trigger range, wind-up ticks, recover ticks, cooldown ticks, shape (ring, cone,
+  line, thrown), damage centre and rim, status (Root, Chill, Burning, Blind), a zone (Impulse, Shove, Chill) and an
+  effect id}`. The chief's slam and charge become two rows; nothing in the brain names them.
+- **Thrown attacks:** an event `FoeThrow {foe u16, kind u8, from q, to q, launchTick u32, landTick u32}` (24 B) goes to
+  the clients near; they draw the arc and a ring at the landing point for the whole flight. The server deals the damage
+  at `landTick`. Integer flight time from the distance (as the Flow's arc), so the ring's time is exact.
+- **Party scaling:** the chief's health when it first sees a player is 360 x (1 + 0.75 x (players within 30 m - 1)),
+  at most x 3.25 (1170 for 4): recorded once per fight in `maxHealth`, sent as the blood stages are. Open question 3.
+- `DamageCause::Gang` = 9 (wire; `Trap` = 8 is traps.md's).
+
+## `[foe-3]` and `[foe-4]`: the roving gang of smugglers
+
+**Who they are.** Smugglers of the Tamberlough edge who carry goods past the Ledgerwards' tallies (the setting's tone;
+names are the owner's to change). A gang is 4-6 members of these roles:
+
+| Role | Count | Health | Attack (most are areas) | Telegraph (at least 0.4 s, magic.md rule 2) | Counters by spell |
+|---|---|---|---|---|---|
+| **Potter** | 1-2 | 60 | lobs a **fire pot**: a 2.5 m ring, 25 at the centre to 8 at the rim, Burning 2 s, pitch on the ground for 3 s (an `IgniteSphere` and a Pitch `MapMask`, integer ops) | a 0.5 s wind-up with the pot raised; the arc and a red ring on the ground for the whole flight (0.6-1.2 s) | Frost on the pitch freezes it (quench); Barricade Wave stops the lob (it lands on the wall); Punch's dispel; Dash out of the ring |
+| **Lookout** | 1 | 50 | throws a **smoke bomb**: a fog puff of 4 m (fog.md puffs: centre T >= 0.35) and Blind 2 s inside (the HUD dims, no damage), then runs to a flank | a hiss and a spark for 0.5 s; the throw is short (6 m) | Updraft or Punch clears the puff early (the wind holes of fog.md "Puzzle fog"); Flash Freeze roots the runner; any hit on the bomb in flight makes it burst there |
+| **Trapper** | 1 | 60 | throws **caltrops** (a 3 m disc, 5 a step and Chill while inside, for 6 s) or a **net** (Root 1 s within 1.5 m of its landing; the guard rule: then FREE 1.5 s) | caltrops scatter visibly and glint; the net's wind-up 0.6 s with the net spun overhead | Thermal burns the net in flight and the caltrops' sack; Updraft over the disc; Rebar Lance roots the trapper first |
+| **Powderman** | 1 | 70 | rolls or sets a **powder keg**: a 3 s fuse, then a blast of radius 4 m, 45 at the centre to 10 (no one-shot: readability rule 6), a terrain carve of power 6 (a server blast through the cast pipeline: integer ops, the load check as any blast) | the fuse burns with sparks and a ticking sound; a ring of 4 m on the ground for the 3 s | Frost douses the fuse (a Cold hit on the keg: no blast); Punch shoves the keg back at the gang; Barricade Wave between; Fireball sets it off early, where it is |
+| **Leader** | 1 | 180 (x party scaling as the chief) | a **cleave**: a 120-degree cone of 3 m, 20 and a Shove 8 m/s; a **rally horn** every 20 s: the gang's cooldowns run 1.5x faster for 6 s | the cleave's 0.6 s wind-up with the blade drawn back; the horn's 1 s blow with the horn raised | Rebar Lance's Root holds it out of its cleave; Shatter Spike's Chill slows the horn; kill the leader first: the gang flees (below) |
+
+- **Damage** only through `DealDamage` with `DamageCause::Gang` (`[foe-2]`). The gang hurts players (any team) and
+  goblins (two kinds of enemy may fight; a fire pot hits whoever stands in it). Their own areas spare the gang's own
+  members (the zone's `spared` rule of open-world.md).
+- **The brain.** The goblins' brain with roles' preferred ranges: potters and the trapper keep 8-14 m away and throw;
+  the powderman places a keg where players cluster (the densest 4 m circle of seen players) and backs off; the
+  lookout smokes the player who targets the leader; the leader closes in. When the leader dies, the others flee
+  (`fleeTicks` 300) and drop their goods.
+- **Readability.** One attack at a time per member; at most 3 areas on the ground at once per gang (a gang-level
+  cap, the oldest wins); every area has a ring for its whole wind-up and life. Colours: fire orange, smoke grey, Chill
+  and nets pale blue, the keg's ring red with a ticking mark.
+
+**Roving on the land map (`[foe-4]`).**
+- **Where: the forest east of the village and the castle** (the owner, 2026-12-10: "routing gang will route on right
+  side from castle and village in forest"). We read "right side" as **east**, the right of the drawn map (north up),
+  which is also the right hand of a player on the castle road who looks north up the grassland. On the map
+  (`assets/world/world.json`, at the village origin: world = map metres - (2448, 680)): the village is at world (0, 0),
+  Hollowkeep's middle at (-145, -148) on the western ridge's spur, and the starter grassland (region 8) runs from x
+  -178 to +172. East of it lies **forest region 4** (centre (262, 32), x -283 to +617, z -510 to +595), with the small
+  mountain region 9 north of it (z -535 to -165). The gang's band is that forest between the castle's and the
+  village's latitudes: **x from +180 to +450, z from -160 to +120** (about 270 x 280 m), its west edge facing the
+  grassland between the two. Its nearest point is about 180 m from the village middle and 330 m from the castle's
+  middle: outside the village ring and the castle event zone (200 m).
+- **Camps.** The land planner places 3-5 **smugglers' camps** in the band (a land structure type, [structures.md](structures.md)
+  rules and the foundations rule): a clearing of 14-18 m in the trees (the plant layer leaves it empty, as roads do),
+  a lean-to, a fire ring, a cart track, crates. Rules: on ground with slope under 0.3, 60 m or more apart, 25 m or
+  more inside the forest's edge, 48 m from any spawn. Two **lookout points** at the forest edge look out over the
+  grassland: one toward the village road, one toward the castle road.
+- **Routes.** At the land's bake the server and every client plan the same **route set** (a pure function of the map,
+  like the structures): forest trails (the trail tool's A\* on the fine grid, with trees as cost and the band as the
+  bounds) that join the camps and the two lookouts in one loop of 600-1000 m. A route never leaves the band, never
+  comes within 20 m of a road's middle except to cross it, and never reaches the grassland more than 10 m past the
+  forest's edge (at the lookouts). The band lies partly outside the starter region's fine grid: its trails then run
+  on the coarse grid's 5 m cells, which is enough for a walking gang.
+- **A gang between zones.** While no sim zone holds it, a gang is not simulated: its place is a closed function of the
+  server tick along its route (walk 1.4 m/s with a cart, camp 180 s at each camp, 60 s at each lookout), so it costs nothing and comes back
+  where it should be. When a zone's window meets that place, the zone **materialises** the gang there (members around
+  a cart, at their route positions) and steps it with the brain. When it leaves every zone window (or the zone ends),
+  the gang goes back to its route clock where it is (the route's nearest point and the time offset are stored: 8 B).
+- **One gang in the world at first** (`gangs = 1` session key, `world.session`); a wiped gang re-forms after 600 s at
+  the camp of the band farthest from every player.
+- **At a camp** the gang sets a campfire (a `torch` light, presentation), a cart and 2-3 crates of goods (the
+  loot). The members idle round the fire: a gang at camp is the ambush that a player plans (puzzle-like: Frost the
+  powderman's kegs first, Updraft the smoke).
+- **Offline** the same code: the offline game has one zone (its window), so the gang appears when its route clock
+  passes near the player, and `--gang` places it at a stop in view.
+
+**Loot and rewards** (puzzles.md's reward rules: no combat power).
+- **Bounty tallies:** a gang's leader killed gives a tally to every player within 30 m who damaged a member
+  (`QuestState`, `[pz-3]`).
+- **The smugglers' key:** the leader drops a key flag that opens the gang's **cache** (a `Seal` in a ruin's cellar,
+  structures.md "Ruin with a vault") with looks (a cape trim, a staff glyph) and lore notes.
+- **Goods:** the crates are bodies that can be carried (LMB) to the village's tally board for a second tally (a
+  `Reach` step with the crate in hand): fun, and no power. Crates take piece slots as any body (L9: a lifetime of
+  300 s once dropped).
+
+## Fairness and sessions
+
+- Server-owned: health, brain, throws, damage. Clients draw `GoblinStates` (with kinds) and `FoeThrow`. A foe's Shove,
+  Root and Chill are zones issued with the zone lead (24 ticks), so the player's step predicts them: no correction.
+- Every thrown area's ring is drawn before it lands, whatever the ping within the lead.
+- Goblins in sim zones (characters.md "Goblins in sim zones") applies to the gang: every player near sees it; the zone
+  that holds the gang's middle steps it.
+
+## Stages
+
+| ID | Stage | State | Commits (engine / game) | History |
+|---|---|---|---|---|
+| `[foe-1]` | **Balance fix (one slot).** The chief's size (`chiefHeight`, `chiefRadius`, `chiefScale`, `sim::GoblinSize`) and 360 health, the larger slam; goblins take each spell's own damage (splash, zone, scorch, direct, charge, Burning) through `SpellDamage`; the mana delay and ramp in `sim::ManaAt`; the Fireball at 10; the HUD's dimmed refill; `--chief-ttk`. No wire, no protocol, no player rule change; `SpellTableHash` changes. Est. 2-3 d | Designed | - | - |
+| `[foe-2]` | **The foe framework.** `sim::FoeSet`, `FoeKind`, `FoeDef`, attacks as data (the chief's two rows), `FoeThrow`, the record's kind byte, `DamageCause::Gang`, party scaling; protocol bump. Est. 3-4 d | Designed | - | - |
+| `[foe-3]` | **The gang, offline and in a session at a fixed place.** The 5 roles, their attacks, telegraphs and counters, the gang caps, fleeing, the camp; `--gang`; `--bot-gang`. Est. 4-5 d | Designed | - | - |
+| `[foe-4]` | **Roving in the eastern forest.** The band, the camps and lookouts, the route set of forest trails, the route clock, materialise and park by zone, re-forming, the `gangs` key; G26 / G27 with a gang. Est. 4-5 d | Designed | - | - |
+| `[foe-5]` | **Loot.** Bounty tallies, the key and the cache, carried goods (after `[pz-3]`). Est. 1-2 d | Designed | - | - |
+| `[foe-6]` | **Tuning after the owner plays.** Health, damage, cooldowns, the mana delay. Small | Designed | - | - |
+
+## Contracts touched
+
+| Contract | Change | Stage |
+|---|---|---|
+| Fight | goblins take each spell's own damage (the flat 25 goes); the chief's size and health; `DamageCause::Gang` | `[foe-1]`, `[foe-2]` |
+| `SpellTable` / `SpellTableHash` (in `buildHash`) | `manaRegenDelayTicks`, `manaRampTicks`, the Fireball's cost | `[foe-1]` |
+| Charged casts and the overcharge | unchanged: the charge comes from input levels, the cost does not change with it; holding is not casting | - |
+| Wire format (`kProtocolVersion`) | `GoblinRecord::kind`, `FoeThrow`, `DamageCause::Gang` | `[foe-2]` |
+| Movement (`kPlayerRuleRevision`) | none: Root, Chill and Shove reach players as zones, which the rule already reads | - |
+| Integer ops | the fire pot's pitch and ignition, the keg's carve: server ops through the stream, as spells' | `[foe-3]` |
+| Land golden hashes | the smugglers' camps (a land structure type) and the route set are planned from the bake (`kLandStructuresGoldenHash` moves; a route hash joins the land hashes) | `[foe-4]` |
+| Verification | `Chief:`, `Gang:` lines, their judges and planted faults | `[foe-1]`, `[foe-3]` |
+
+## Cost on the UHD 620
+
+| Item | Cost (e) | Measured by |
+|---|---|---|
+| `ManaAt` with the ramp | a few integer operations; no per-tick state | `Magic:` lines unchanged |
+| The chief's larger capsule | none measurable | `Goblins:` exit line's step max |
+| The gang's brain | as a goblin: 2-5 us per member per tick while simulated; 6 members 30 us; parked gangs 0 | `Gang:` exit line: step max us |
+| Throws | one `FoeThrow` (24 B) per throw, about 1 a second per gang in a fight; area damage tests per landing | `Sync:` lines |
+| Fire pots and kegs | ops as a small Pitchfall (25-60 B) and a blast (0.3-1 KiB) | `Sync:`, `Ticks: server:` |
+| GPU | 6 figures (characters.md: about 0.02 ms each near), rings as HUD-free ground decals in the particle budget, the smoke puff as fog.md's | `GPU particles`, `GPU composite` with `--gang` |
+
+## Tests and headless checks
+
+| Test | Proves |
+|---|---|
+| `Mana.DelayThenRamp` | no gain for 60 ticks after a cast, the ramp's closed form equals a tick-by-tick sum, then 15 a second; cap at the pool |
+| `Mana.HoldingIsNotCasting` | a 2 s hold after a cast refills as an idle caster does |
+| `Mana.StreamPulsesStopTheRegeneration` | Molten Pour's stream runs 5.4 s from a full pool |
+| `GoblinSize.ChiefIsLarger` | the chief's capsule in the step, the ray, the stoppers and the blast test |
+| `GoblinDamage.SpellsDealTheirOwnDamage` | each spell's damage to a goblin equals its damage to a player in the same place, charged and overcharged |
+| `GoblinDamage.BurningReachesGoblins` | 8 a second for the spell's burn, one at a time |
+| `ChiefTtk.WithinTargets` (VortexSimTests) | a pilot fights the chief with each spell spammed and with the good-play script: the times of the table within 15 %, Fireball spam >= 10 s |
+| `--chief-ttk` (game, offline) | logs `Chief: <spell> killed in T s with C casts, mana M` for each row; `Expectations: N met, 0 failed` |
+| `G --frames 1600 --goblins --land assets/world --screenshot g28.png` (G28) | still passes: villagers N >= 5, goblins kill K >= 1 (a goblin of 50, not the chief), hits H >= 1; the chief looks larger |
+| `Foes.*` (`[foe-2]`) | attacks as data reproduce the chief's slam and charge tick for tick |
+| `Gang.*` (`[foe-3]`) | each role's telegraph >= 0.4 s before damage; no attack over 45; each counter in the table stops its attack; the gang's areas spare its members |
+| `G --frames 2400 --gang --land assets/world --screenshot gang.png` | `Gang: N members, throws T, hits H, killed K, fled F`; `Expectations: N met, 0 failed`; look at `gang.png` |
+| `vortex_server --session=world.session --land assets/world --clients 2 --bot-gang --loss 0.05 --delay-ms 40 --jitter-ms 30` | `hashes equal`; entities agree; `Fight:` damage by cause `gang`; 0 snaps |
+| `GangRoutes.StayInTheEasternBand` (`[foe-4]`) | on the real map: every camp, lookout and route point inside the band, 180 m or more from the village middle, outside the castle event zone; camps keep their spacing |
+| `RouteClock.ParkAndMaterialiseAgree` (`[foe-4]`) | a gang parked and materialised by two zones at the same tick stands at the same place |
+
+## Rejected alternatives
+
+| Rejected | Reason |
+|---|---|
+| A cooldown on the Fireball alone | the owner asked for a mana delay; a delay for every spell rewards a planned fight over spam with any spell |
+| Mana that drains in proportion to the spell's damage | a second economy to read; cost plus delay is simpler |
+| Health x 3 with no size or damage change | Shatter Spike and Rebar Lance would still kill it in 1.0 s (66 a cast, 6 casts); the flat 25 is the real fault |
+| Gangs at fixed spawns | the owner asked for roving gangs; the route clock makes them rove at no cost while no one is near |
+| Gangs that loot players | no inventory exists, and losing what you carry is not fun in a sandbox |
+| A random route | the spread rule "no randomness" holds; routes come from the map, start offsets from the seed |
+
+## Open questions (each with the recommended answer)
+
+1. **How long is the mana delay?** Recommended: 1 s, then a 1 s ramp (60 + 60 ticks); tuned in `[foe-6]`.
+2. **The same delay for movement spells?** Recommended: yes, one rule; Dash and Updraft cost the same mana, and a
+   player who moves then fights sees the same bar.
+3. **Does the chief scale with the party?** Recommended: yes in `[foe-2]`, +75 % per extra player within 30 m, at most
+   x 3.25, set once when it first sees a player.
+4. **A boss health bar?** Recommended: yes, a HUD bar when within 20 m of the chief or the gang's leader, from the
+   blood stage today and from a health byte in the record with `[foe-2]`.
+5. **Fireball at 10 mana: too dear for the basic spell?** Recommended: 10; the overcharged Fireball (x 1.5) is the way
+   to fight, and a goblin of 50 still dies to 3.
+6. **Do smugglers fight goblins?** Recommended: only by accident (areas hurt whoever stands there); no brain targets
+   the other kind.
+7. **How many gangs?** Recommended: one in the world, more when the map grows (`gangs` key).
+8. **Can a gang come into the village?** Recommended: no; its band ends about 180 m east of the village middle, and
+   the brain does not chase a player farther than 60 m out of the band (the village is the safe spawn hub).
+11. **Which side is "right"?** Recommended: east, the right of the map with north up (the forest region 4 east of the
+    grassland); the owner may name another side, and the band is one rectangle in the route planner's data.
+9. **Do kegs break structures?** Recommended: yes, a blast of power 6 as the Cast button's; idle regeneration heals it.
+10. **Loot with power (mana potions)?** Recommended: no; tallies, keys and looks only (puzzles.md).

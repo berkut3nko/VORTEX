@@ -244,6 +244,53 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 
 ## Next
 
+### Balance fix: the goblin chief and the mana delay (planned 2026-12-10)
+
+The owner, 2026-12-10, verbatim: "plan increase size of goblin chief and x3 healts amout, and add new kind of enemies
+is routing gang of thieves/smugglers, with different attack set and most of them is AOE like at goblin chief. BTW now
+0.5 sec to kill chief, just spam fireballs, they too cheap and we need mana regen delay after use". Designed in
+[design/enemies.md](design/enemies.md). First, before the play design below:
+
+1. **[foe-1] The balance fix** (2-3 d, one slot): the chief 1.5x larger (1.65 x 0.53 m) with 360 health; goblins
+   take each spell's own damage (the flat 25 goes); mana comes back only 1 s after a cast, then ramps over 1 s; the
+   Fireball costs 10. No wire, protocol or player rule change; `SpellTableHash` changes. The chief's time to kill by
+   one player goes from 1.0 s (6 Fireballs; 0.2 s with 2 Shatter Spikes) to 12.6 s with Fireball spam and 6-8 s with
+   good play (enemies.md "Time to kill the chief").
+2. Then, inside the play design's order: **[foe-2]** the foe framework with [pz-2]'s protocol bump; **[foe-3]** the
+   gang after [trap-1]; **[foe-4]** roving and **[foe-5]** loot after [pz-3]; **[foe-6]** tuning with [pz-6].
+
+### Play design: puzzles, traps, interactions, structures, fog (planned 2026-12-10)
+
+The owner's request of 2026-12-10, verbatim: "design volumetric fog, more structures, more physical
+simulations/interactions, traps, harder Summit parkour, make it as quest game of applying right spells, deesign
+puzzles as in Genshin Impact". Designed in [design/puzzles.md](design/puzzles.md), [design/traps.md](design/traps.md),
+[design/interactions.md](design/interactions.md), [design/structures.md](design/structures.md) and the re-check and
+stage 5 of [design/fog.md](design/fog.md). Nothing built. The recommended order (each stage one slot; efforts (e)):
+
+1. **[pz-1] The device core and one shrine, offline** (3-4 d). Sensors, `Rune` and `Seal`, `sim::StepPuzzles`, the
+   `rune-pair` template and its solvability test, `--puzzle-run`. No wire change. The first stage: small, GPU-free,
+   testable, and every later stage builds on it.
+2. **[site-1] The tally shrine** (3-4 d), in a second slot beside [pz-1] once the foundations stage (land-8, branch `feature/foundations`) is merged: land
+   plans only, no shared files with [pz-1].
+3. **[eye-1] The light floor** (1-2 d; the owner's second request of 2026-12-10: "design higher minimal light for
+   night and dark location as caves, maybe as eye light adoptation delay in shader", [design/exposure.md](design/exposure.md)):
+   composite and settings only, no shared files with [pz-1]; then **[eye-2] eye adaptation** (2-3 d).
+4. **[pz-2] Devices in a session and the first set** (4-5 d). Protocol bump (mechanism kinds 7-11).
+5. **[trap-1] Cycles, `Drop`, `Jet`, `DamageCause::Trap`** (4-5 d). Protocol bump; fold it into [pz-2]'s if they
+   land in one week.
+6. **[pz-3] Quests and progress** (3-4 d). Protocol bump (`QuestState`).
+7. **[ascent-1] and [ascent-2] The summit tower as a quest, trial lines on floors 1-3 and 5** (5-6 d), after
+   `feature/summit-tower` merges.
+8. **[fog-5] Puzzle fog** and **[eye-3] dark chambers** (3-4 d), after the review of [fog-1] and its UHD 620 numbers (owner check 42).
+9. **[pz-4], [trap-2], [phys-1], [site-2] with [pz-5]**: more puzzle kinds, spikes, slits and blades, the scale, the
+   shrines' content on the map (about 12 d).
+10. **[phys-6] Riding moving mechanisms** (3-4 d; player rule 11), then **[ascent-3]** the moving platform and the
+   combined storey (3-4 d).
+11. **[trap-3], [site-3], [phys-2], [phys-3], [phys-4], [site-4], [site-5]**: disarms and trap rooms, beacons and
+    bridges, zones and buoyancy on bodies, thin ice, burning bodies, mines, cave chambers (about 22 d).
+12. **[fog-2], [fog-3]** with the re-check's changes (the moving sun, weather fog, the skip rule); **[phys-5]**'s water
+    after [spread-S4]; **[pz-6], [trap-4]** tuning after the owner plays.
+
 ### Cleanup and optimization tour (planned 2026-12-07)
 
 Approved by the owner on 2026-12-07, started with P0 and D1: [design/cleanup.md](design/cleanup.md) "Plan" (documents D1-D3, refactors R1-R8, measured
