@@ -96,8 +96,10 @@ export namespace vortex::voxel {
         Route = 8,      ///< an attacker route of the plan that does not open
         Interior = 9,   ///< a defence point out of its time's reach from walkFrom
         Footing = 10,   ///< a building's floor over air, or dug into the ground deeper than the foundation rule allows (land.md "Foundations")
+        Sight = 11,     ///< a glyph hidden from the door by more than kFortSightSolid of solid (puzzles.md "Readability" 5)
+        Core = 12,      ///< a voxel in a plan's core box that is not bedrock (structures.md "Bedrock core")
     };
-    inline constexpr int kBenchChecks = 11;
+    inline constexpr int kBenchChecks = 13;
 
     /// @brief The check's name in the report line ("floating", "seams", "buried", "unsupported", "steps", "misaligned",
     /// "unreachable").

@@ -377,6 +377,8 @@ namespace vortex::voxel {
         case BenchCheck::Route: return "blocked routes";
         case BenchCheck::Interior: return "slow defences";
         case BenchCheck::Footing: return "footings";
+        case BenchCheck::Sight: return "hidden glyphs";
+        case BenchCheck::Core: return "cores";
         }
         return "?";
     }
@@ -1823,6 +1825,32 @@ namespace vortex::voxel {
             out.footings.push_back(m);
             if (m.gapColumns) add(BenchCheck::Footing, "floor over air", (glm::vec3(gapAt.min + gapAt.max) + 1.0f) * 0.5f * vs, m.gapColumns, m.gap, -1, -1);
             if (dug) add(BenchCheck::Footing, "dug in", (glm::vec3(dugAt.min + dugAt.max) + 1.0f) * 0.5f * vs, uint32_t(dug), m.dugIn, -1, -1);
+        }
+
+        // 9. Sight lines (puzzles.md "Readability" 5): from a shrine's door to each glyph at most kFortSightSolid metres of
+        // solid, sampled every quarter voxel; the last half voxel (the glyph's own face) does not count.
+        for (const FortSight& sight : plan.sights) {
+            const glm::vec3 d = sight.to - sight.from;
+            const float len = glm::length(d);
+            const float step = 0.25f * vs;
+            float solidMetres = 0.0f;
+            for (float t = 0.5f * step; t < len - 0.5f * vs; t += step)
+                if (solid(glm::ivec3(glm::floor((sight.from + d * (t / len)) * inv)))) solidMetres += step;
+            if (solidMetres > kFortSightSolid) add(BenchCheck::Sight, sight.name, sight.to, uint32_t(std::ceil(solidMetres * inv)), solidMetres, -1, -1);
+        }
+        // 10. Cores (structures.md "Bedrock core"): every voxel whose centre lies in a core box is bedrock.
+        for (const FortBox& c : plan.cores) {
+            const glm::ivec3 a(rowOf(c.min.x), rowOf(c.min.y), rowOf(c.min.z)), b(rowOf(c.max.x), rowOf(c.max.y), rowOf(c.max.z));
+            uint32_t other = 0;
+            Box3 at;
+            for (int z = a.z; z < b.z; ++z)
+                for (int y = a.y; y < b.y; ++y)
+                    for (int x = a.x; x < b.x; ++x)
+                        if (get({x, y, z}) != land.materials.bedrock) {
+                            ++other;
+                            at.Add({x, y, z});
+                        }
+            if (other > 0) add(BenchCheck::Core, "not bedrock", (glm::vec3(at.min + at.max) + 1.0f) * 0.5f * vs, other, 0.0f, -1, -1);
         }
 
         for (const BenchDefect& d : out.defects) ++out.counts[size_t(d.check)];

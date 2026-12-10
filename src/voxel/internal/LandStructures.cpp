@@ -36,6 +36,7 @@ namespace vortex::voxel {
         site.kind = kind;
         site.at = glm::floor(at / land.voxelSize + 0.5f) * land.voxelSize;
         site.turn = turn & 3;
+        site.hash = hash;
         Builder(map, land, site).Build(hash);
         return site;
     }
@@ -304,8 +305,12 @@ namespace vortex::voxel {
                     const bool lived = kind == LandStructureKind::House || kind == LandStructureKind::Garden || kind == LandStructureKind::Field ||
                                        kind == LandStructureKind::Pen || kind == LandStructureKind::Well;
                     const bool sameRole = clusters[size_t(l.cluster)].role == clusters[size_t(cluster)].role;
-                    if (groundCap <= 80.0f && ((l.kind == kind && !lived) || sameRole))   // the summit lookout keeps only the spacing
-                        if (d2 < kSameKind * kSameKind) return false;
+                    // The summit lookout keeps only the spacing; a tally shrine keeps kShrineApart from another (structures.md
+                    // "Placement").
+                    const bool shrine = kind == LandStructureKind::TallyShrine;
+                    const float apart = shrine ? kShrineApart : kSameKind;
+                    if ((groundCap <= 80.0f || shrine) && ((l.kind == kind && !lived) || sameRole))
+                        if (d2 < apart * apart) return false;
                 }
             }
             const glm::vec2 bu = glm::abs(Turned(turn, {rule.bodyU, 0.0f})) + glm::abs(Turned(turn, {0.0f, rule.bodyV}));
@@ -812,6 +817,102 @@ namespace vortex::voxel {
             tower.cluster = open(LandRole::Summit, regionAt(at));
             out.sites.push_back(std::move(tower));
             break;
+        }
+
+        // The tally shrines (structures.md "Placement", [site-1]): on high ground or a lake shore 40-90 m from a road, at
+        // most kShrines on a region, kShrineApart from each other, 48 m and their reach from the village and the landing
+        // (the spawns), facing the nearest road. Each gets a footpath from its steps straight to that road: pieces of
+        // 8 m (Footpath sites of its cluster), clear of water, routes, Hollowkeep and every other lot, no steeper than
+        // 0.7 between points 2 m apart. A shrine whose path finds no way is tried at the next place.
+        {
+            std::vector<glm::vec2> spawns;
+            for (const LandPoint& p : map.points)
+                if (p.kind == LandPointKind::Village || p.kind == LandPointKind::Landing) spawns.push_back(origin + glm::vec2(p.x, p.z));
+            const auto lake = [](const Spot& s) { return s.water <= 24.0f && !s.river; };
+            const auto idx = candidates(
+                [&](const Spot& s) { return s.road >= 40.0f && s.road <= 90.0f && s.village >= 150.0f && s.relief <= 3.0f && (s.rise >= 3.0f || lake(s)); },
+                [&](const Spot& s) { return -s.rise - (lake(s) ? 6.0f : 0.0f); });
+            // The path's line from `from` to the road point `to`, ending 2 m short of it: points every 2 m on the natural
+            // ground; empty when it meets what it must keep clear of.
+            const auto pathLine = [&](glm::vec2 from, glm::vec2 to, size_t ownLot) {
+                std::vector<glm::vec3> line;
+                const glm::vec2 d = to - from;
+                const float len = std::sqrt(d.x * d.x + d.y * d.y) - 2.0f;
+                if (len < 2.0f) return line;
+                const glm::vec2 dir = d / (len + 2.0f);
+                const int n = std::max(1, int(std::ceil(len / 2.0f)));
+                for (int k = 0; k <= n; ++k) {
+                    const glm::vec2 p = from + dir * (len * float(k) / float(n));
+                    line.emplace_back(p.x, p.y, ground(p));
+                    if (k > 0 && std::abs(line[size_t(k)].z - line[size_t(k) - 1].z) > 0.7f * len / float(n)) return std::vector<glm::vec3>{};
+                }
+                for (float t = 0.0f; t <= len; t += 1.0f) {
+                    const glm::vec2 p = from + dir * t;
+                    if (LandWaterLevel(map, land, p.x, p.y) > kNoLandWater || meetsFort(p - 1.5f, p + 1.5f)) return std::vector<glm::vec3>{};
+                    // The road's own cells are allowed in the last 3 m.
+                    if (t < len - 3.0f && FineSurface(map, p.x - origin.x, p.y - origin.y) != LandSurface::Natural) return std::vector<glm::vec3>{};
+                    for (size_t l = 0; l < lots.size(); ++l)
+                        if (l != ownLot && p.x > lots[l].lo.x - 1.5f && p.x < lots[l].hi.x + 1.5f && p.y > lots[l].lo.y - 1.5f && p.y < lots[l].hi.y + 1.5f)
+                            return std::vector<glm::vec3>{};
+                }
+                return line;
+            };
+            groundCap = 100.0f;
+            for (const uint32_t n : idx) {
+                const Spot& s = spots[n];
+                if (used(LandRole::Shrine, s.region) >= kShrines) continue;
+                const Rule& rule = kRules[size_t(LandStructureKind::TallyShrine)];
+                const float reach = std::sqrt(rule.halfU * rule.halfU + rule.halfV * rule.halfV);
+                bool nearSpawn = false;
+                for (const glm::vec2& p : spawns) nearSpawn = nearSpawn || glm::length(p - s.at) < 48.0f + reach;
+                if (nearSpawn) continue;
+                const size_t sites = out.sites.size(), lotCount = lots.size();
+                const int cluster = open(LandRole::Shrine, s.region);
+                bool done = false;
+                for (int k = 0; k < 17 && !done; ++k) {
+                    const int d = k <= 4 ? 2 * (k - 1) : (k <= 8 ? 2 * (k - 5) + 1 : k - 9);
+                    const glm::vec2 c = k == 0 ? s.at : s.at + glm::vec2(kDir8[d][0], kDir8[d][1]) * (k <= 4 ? 4.0f : (k <= 8 ? 8.0f : 12.0f));
+                    if (!place(LandStructureKind::TallyShrine, c, roadTurn(c), Hash32(s.hash + 0x7368u + uint32_t(k)), cluster)) continue;
+                    LandStructureSite& shrine = out.sites.back();
+                    shrine.group = LandStructureGroup::Puzzle;
+                    // The top 2 m under the build ceiling (128 m) stay clear.
+                    std::vector<glm::vec3> line;
+                    if (float(shrine.max.y) * vs <= 126.0f) {
+                        const glm::vec2 front = Turned(shrine.turn, {1.0f, 0.0f});
+                        const glm::vec2 from = glm::vec2(shrine.plan.walkFrom.x, shrine.plan.walkFrom.z) + front * 0.75f;
+                        glm::vec2 to(0.0f);
+                        nearestRoad(from, to);
+                        line = pathLine(from, to, lots.size() - 1);
+                    }
+                    if (line.empty()) {
+                        out.sites.pop_back();
+                        lots.pop_back();
+                        continue;
+                    }
+                    const uint32_t hash = shrine.hash;
+                    for (size_t a = 0; a + 1 < line.size(); a += 4) {
+                        const size_t b = std::min(a + 4, line.size() - 1);
+                        const std::vector<glm::vec3> piece(line.begin() + std::ptrdiff_t(a), line.begin() + std::ptrdiff_t(b) + 1);
+                        const glm::vec2 mid = 0.5f * (glm::vec2(piece.front().x, piece.front().y) + glm::vec2(piece.back().x, piece.back().y));
+                        LandStructureSite path;
+                        path.kind = LandStructureKind::Footpath;
+                        path.at = glm::floor(mid / vs + 0.5f) * vs;
+                        path.hash = Hash32(hash + uint32_t(a));
+                        Builder builder(map, land, path);
+                        builder.SetPath(&piece);
+                        builder.Build(path.hash);
+                        path.group = LandStructureGroup::Puzzle;
+                        path.role = LandRole::Shrine;
+                        path.cluster = cluster;
+                        const glm::vec2 lo = glm::vec2(float(path.min.x), float(path.min.z)) * vs, hi = glm::vec2(float(path.max.x), float(path.max.z)) * vs;
+                        lots.push_back({lo, hi, path.at, cluster, LandStructureKind::Footpath});
+                        out.sites.push_back(std::move(path));
+                    }
+                    done = true;
+                }
+                if (!done) drop(cluster, sites, lotCount);
+            }
+            groundCap = 80.0f;
         }
 
         IndexLandStructures(out, vs);

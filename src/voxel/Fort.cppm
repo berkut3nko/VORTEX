@@ -223,6 +223,14 @@ export namespace vortex::voxel {
         glm::vec3 min{0.0f}, max{0.0f};
     };
 
+    /// @brief A sight line of the plan (world metres): what the line is to (a glyph's name) for the bench's report.
+    struct FortSight {
+        glm::vec3 from{0.0f}, to{0.0f};
+        const char* name = "";
+    };
+    /// @brief The most solid a sight line may cross (puzzles.md "Readability" 5).
+    inline constexpr float kFortSightSolid = 2.0f;
+
     /// @brief An attacker route (castle-siege.md "Attacker routes") as the bench walks it: its breaches made air, its
     /// build steps (spell stairs, a bridge) made solid, a walk from `from` that must reach `to`. Not in FortPlanHash.
     struct FortRoute {
@@ -328,6 +336,12 @@ export namespace vortex::voxel {
         /// from its entrance), world metres. Not in FortPlanHash: it changes no voxel.
         std::vector<glm::vec3> walkTargets;
         glm::vec3 walkFrom{0.0f};
+        /// Sight lines the structure bench checks (puzzles.md "Readability" 5): at most kFortSightSolid metres of solid
+        /// from `from` to `to` (a shrine's door to each device's glyph). Not in FortPlanHash.
+        std::vector<FortSight> sights;
+        /// Boxes that must hold only bedrock (structures.md "Bedrock core": behind each device niche, the vault's walls and
+        /// the roof). Not in FortPlanHash.
+        std::vector<FortBox> cores;
         /// The texts of the Carve records, in capitals (in FortPlanHash: a changed word changes the hash).
         std::vector<std::string> texts;
         std::vector<FortRoom> rooms;

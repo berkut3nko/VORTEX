@@ -124,6 +124,11 @@ TEST(LandStructures, GoldenHash) {
         const glm::vec2 chamber = w.land.origin + glm::vec2(cave.x[1], cave.z[1]);
         hash = hash * 0x100000001b3ull ^ FortPlanHash(PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, chamber, 0, 1u).plan);
     }
+    // The tally shrine ([site-1]) and a footpath piece on the plain, so the pin moves with them on any map.
+    const glm::vec2 plain = w.land.origin + glm::vec2(600.0f, 400.0f);
+    for (uint32_t h = 1; h <= 3; ++h)
+        hash = hash * 0x100000001b3ull ^ FortPlanHash(PlanLandStructureAt(*w.map, w.land, LandStructureKind::TallyShrine, plain, 0, h).plan);
+    hash = hash * 0x100000001b3ull ^ FortPlanHash(PlanLandStructureAt(*w.map, w.land, LandStructureKind::Footpath, plain, 0, 1u).plan);
     std::printf("LandStructures golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
     EXPECT_EQ(hash, kLandStructuresGoldenHash);
 }
@@ -576,4 +581,131 @@ TEST(LandStructures, EveryFloorStandsOnItsPadAndEveryDoorOpensOnTheGround) {
             EXPECT_EQ(r.counts[size_t(c)], 0u) << BenchSummary(r);
     }
     EXPECT_GE(floors, 4);
+}
+
+namespace {
+    /// The first 3 hashes whose tally shrines have the 3 layouts, at the plain's spot of PlansHash.
+    std::vector<LandStructureSite> ShrineLayouts(int turn) {
+        const StructureWorld& w = StructureSetup();
+        const glm::vec2 spot = w.land.origin + glm::vec2(600.0f, 400.0f);
+        std::vector<LandStructureSite> out(kShrineLayouts);
+        std::vector<bool> have(kShrineLayouts, false);
+        for (uint32_t hash = 1; hash < 64; ++hash) {
+            LandStructureSite s = PlanLandStructureAt(*w.map, w.land, LandStructureKind::TallyShrine, spot, turn, hash);
+            const size_t layout = size_t(TallyShrineOf(s).layout);
+            if (have[layout]) continue;
+            have[layout] = true;
+            out[layout] = std::move(s);
+        }
+        EXPECT_TRUE(have[0] && have[1] && have[2]);
+        return out;
+    }
+}
+
+// structures.md "Tests": the tally shrine's 3 layouts at every turn and a footpath piece are pinned; the shrines the test
+// map plans are the same on two bakes.
+TEST(LandStructures, TallyShrineIsTheSameOnTwoBakes) {
+    const StructureWorld& w = StructureSetup();
+    uint64_t hash = 0xcbf29ce484222325ull;
+    for (int turn = 0; turn < 4; ++turn)
+        for (const LandStructureSite& s : ShrineLayouts(turn)) hash = (hash ^ FortPlanHash(s.plan)) * 0x100000001b3ull;
+    hash = (hash ^ PlansHash({LandStructureKind::Footpath})) * 0x100000001b3ull;
+    const LandMap again = BakeLand(Knoll());
+    const LandStructures plan = PlanLandStructures(again, w.land);
+    ASSERT_EQ(plan.sites.size(), w.plan.sites.size());
+    for (size_t n = 0; n < plan.sites.size(); ++n) {
+        if (plan.sites[n].group != LandStructureGroup::Puzzle) continue;
+        EXPECT_EQ(FortPlanHash(plan.sites[n].plan), FortPlanHash(w.plan.sites[n].plan)) << n;
+        EXPECT_EQ(plan.sites[n].at, w.plan.sites[n].at) << n;
+    }
+    std::printf("Tally shrine golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
+    EXPECT_EQ(hash, 0x0ull);
+}
+
+// structures.md "The tally shrine": each layout leaves its device places (2, 4 or 3 niches of the element pair in turn,
+// the vault door between the hall and the vault behind it), names a walk, a sight line and a core for each, and has 3
+// lights; the door and the niches face into the hall.
+TEST(LandStructures, EachShrineLayoutLeavesItsDevicePlaces) {
+    const size_t niches[kShrineLayouts] = {2, 4, 3};
+    for (int turn = 0; turn < 4; ++turn) {
+        const std::vector<LandStructureSite> sites = ShrineLayouts(turn);
+        for (int layout = 0; layout < kShrineLayouts; ++layout) {
+            const LandStructureSite& site = sites[size_t(layout)];
+            const TallyShrine t = TallyShrineOf(site);
+            ASSERT_TRUE(t.placed);
+            EXPECT_EQ(t.layout, ShrineLayout(layout));
+            EXPECT_NE(t.elements[0], t.elements[1]);
+            ASSERT_EQ(t.niches.size(), niches[layout]) << ShrineLayoutName(t.layout);
+            EXPECT_EQ(site.plan.sights.size(), t.niches.size() + 1);
+            EXPECT_EQ(site.plan.cores.size(), t.niches.size() + 2);
+            EXPECT_EQ(site.plan.walkTargets.size(), t.niches.size() + 2);
+            EXPECT_EQ(site.plan.lights.size(), 3u);
+            EXPECT_FLOAT_EQ(t.floor, site.ground);
+            const glm::vec2 front = glm::vec2(t.eye.x, t.eye.z) - site.at;
+            const auto along = [&](glm::vec3 p) { return glm::dot(glm::vec2(p.x, p.z) - site.at, front) / glm::dot(front, front); };
+            EXPECT_GT(along(t.door), 1.0f);
+            EXPECT_LT(along((t.vaultDoor.min + t.vaultDoor.max) * 0.5f), -0.9f);
+            EXPECT_LT(along((t.vault.min + t.vault.max) * 0.5f), along((t.vaultDoor.min + t.vaultDoor.max) * 0.5f));
+            EXPECT_LT(along(t.tally), along((t.vault.min + t.vault.max) * 0.5f));
+            EXPECT_EQ(t.screen.max.y > t.screen.min.y, t.layout == ShrineLayout::Screen);
+            for (size_t k = 0; k < t.niches.size(); ++k) {
+                const ShrineNiche& n = t.niches[k];
+                EXPECT_EQ(n.element, t.elements[k % 2]);
+                EXPECT_TRUE(t.hall.Contains(n.stand + glm::vec3(0.0f, 0.1f, 0.0f))) << k;
+                EXPECT_FALSE(t.hall.Contains(n.glyph)) << k;
+                // The core lies behind the glyph, farther from the hall's middle.
+                const glm::vec3 c = (n.core.min + n.core.max) * 0.5f;
+                EXPECT_GT(glm::length(glm::vec2(c.x, c.z) - site.at), glm::length(glm::vec2(n.glyph.x, n.glyph.z) - site.at)) << k;
+            }
+        }
+    }
+}
+
+// structures.md "Placement": on the test map every tally shrine is a puzzle site of the shrine role, 150 m from another,
+// 48 m from the village and the landing (the spawns) and 36 m from the landmark; its footpath runs from its steps to a
+// route in pieces of its cluster, over dry ground.
+TEST(LandStructures, PuzzleSitesKeepTheirSpacing) {
+    const StructureWorld& w = StructureSetup();
+    std::vector<glm::vec2> route;
+    for (const LandRoad& r : w.map->roads)
+        for (size_t k = 0; k < r.x.size(); ++k) route.push_back(w.land.origin + glm::vec2(r.x[k], r.z[k]));
+    const auto nearestRoute = [&](glm::vec2 p) {
+        float best = 1.0e30f;
+        for (const glm::vec2& q : route) best = std::min(best, glm::length(q - p));
+        return best;
+    };
+    int shrines = 0;
+    for (size_t n = 0; n < w.plan.sites.size(); ++n) {
+        const LandStructureSite& s = w.plan.sites[n];
+        if (s.kind != LandStructureKind::TallyShrine) {
+            if (s.kind == LandStructureKind::Footpath) EXPECT_EQ(s.group, LandStructureGroup::Puzzle);
+            continue;
+        }
+        ++shrines;
+        EXPECT_EQ(s.group, LandStructureGroup::Puzzle);
+        EXPECT_EQ(s.role, LandRole::Shrine);
+        for (const LandPoint& p : w.map->points) {
+            const float d = glm::length(s.at - (w.land.origin + glm::vec2(p.x, p.z)));
+            if (p.kind == LandPointKind::Village || p.kind == LandPointKind::Landing) EXPECT_GE(d, 48.0f) << n;
+            if (p.kind == LandPointKind::Landmark) EXPECT_GE(d, 36.0f) << n;
+        }
+        for (const LandStructureSite& o : w.plan.sites)
+            if (&o != &s && o.kind == LandStructureKind::TallyShrine) EXPECT_GE(glm::length(o.at - s.at), 150.0f) << n;
+        // Its footpath: the pieces after it, of its cluster, end to end from the steps to a route.
+        std::vector<glm::vec3> line;
+        for (size_t m = n + 1; m < w.plan.sites.size() && w.plan.sites[m].kind == LandStructureKind::Footpath; ++m) {
+            EXPECT_EQ(w.plan.sites[m].cluster, s.cluster);
+            ASSERT_EQ(w.plan.sites[m].plan.records.size(), 1u);
+            const FortRecord& r = w.plan.sites[m].plan.records[0];
+            EXPECT_EQ(r.shape, FortShape::Road);
+            if (!line.empty()) EXPECT_EQ(line.back(), r.points.front());
+            line.insert(line.end(), r.points.begin(), r.points.end());
+        }
+        ASSERT_GE(line.size(), 2u) << n;
+        EXPECT_LT(glm::length(glm::vec2(line.front().x, line.front().y) - glm::vec2(s.plan.walkFrom.x, s.plan.walkFrom.z)), 1.5f);
+        EXPECT_LT(nearestRoute(glm::vec2(line.back().x, line.back().y)), 2.5f);
+        for (const glm::vec3& p : line) EXPECT_LE(LandWaterLevel(*w.map, w.land, p.x, p.y), kNoLandWater);
+    }
+    std::printf("Tally shrines on the test map: %d\n", shrines);
+    EXPECT_GE(shrines, 1);
 }

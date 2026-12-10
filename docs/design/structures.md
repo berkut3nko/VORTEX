@@ -4,10 +4,10 @@
 
 | | |
 |---|---|
-| Status | Designed 2026-12-10. Nothing built. |
+| Status | Designed 2026-12-10. `[site-1]` (the tally shrine) built 2026-12-10; `[site-2]` to `[site-5]` designed. |
 | Decided | - The owner, 2026-12-10 ("more structures", in the request quoted in [puzzles.md](puzzles.md)).<br>- Us (this design): the new structures are land structures (land.md "Wayside structures": a plan of `Box`, `Beam` and `Roof` records in the site's frame, stamped per chunk by the land generator), planned by `voxel::PlanLandStructures` and the settlement planner, and they follow the foundations rule of land-8 (`feature/foundations`) (branch `feature/foundations`, the week plan's item 18). Puzzle sites have a bedrock core so a puzzle cannot be blasted open. |
-| Next | `[site-1]` after land-8 (`feature/foundations`) merges. |
-| Open | "Open questions" 1-8, each with the recommended answer. |
+| Next | `[site-2]` (shrine content with `[pz-5]`, the ruins' vaults). |
+| Open | None: open questions 1-8 were settled with the recommended answers when `[site-1]` started (2026-12-10). |
 | History | - |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate. Code read at engine `81b2fb1`; land-8 (`feature/foundations`) from its hand-over note of 2026-12-09 (engine `d9cef07`). |
 
@@ -58,6 +58,80 @@ their tallies, the Unmaking's ruins).
   structure, a known gap: ROADMAP "Next", "Open and partly built"). Puzzle sites need their light online too: `[site-1]`
   makes `BuildSettlementLights` run in the session client for land structures (client presentation, no wire).
 
+## The tally shrine (`[site-1]`, as built)
+
+`LandStructureKind::TallyShrine` (`engine/src/voxel/internal/LandStructuresShrine.cpp`), the `Puzzle` group, the `Shrine`
+role. Its frame: the hall's middle, u to the door (it faces the nearest road), v to its left, quarter turns. The
+records and `voxel::TallyShrineOf` come from one shape, so the places below always match the stone.
+
+**Layouts** (from the site's hash, `ShrineLayout`):
+
+| Layout | Hall (outside) | Niches | Other |
+|---|---|---|---|
+| `pair` | 12 x 12 m (8 x 8 m inside) | 2: the middle of each side wall | - |
+| `cross` | 14 x 14 m (10 x 10 m inside) | 4: 2.25 m before and behind the middle of each side wall | - |
+| `screen` | 14 x 14 m | 3: one in each side wall 2 m before the middle, one behind the screen (3 m back, left wall) | a plank screen across the hall 1-1.25 m behind the middle, from the floor to the ceiling, with an arch 2 m wide and 3 m high on the axis |
+
+The element pair (`ShrineElement`: metal, thermal, pressure, frost) comes from the hash too, one of the 6 pairs; the
+niches take the 2 elements in turn. Elements are data for `[pz-5]` only: no voxel shows them yet.
+
+**What stands.** On the foundation rule's pad (`Builder::Foundation`, a stone platform where the fill passes 0.75 m,
+steps down from its front): a plinth of 2 granite steps (0.25 m each, 1 m and 0.5 m out), whose top is the hall's floor
+(ashlar paving). Walls of 2 m: 0.5 m of ashlar, 1 m of bedrock, 0.5 m of ashlar, from 1.5 m under the footprint's lowest
+ground to 5 m over the floor; granite quoins. A roof slab of 1 m (granite round a bedrock core of 0.5 m), a cornice a
+voxel proud, a slate pyramid over it (pitch 0.5). Behind the back wall the vault's annex: a vault 3 x 3 m and 3 m high
+inside walls of 2 m with the same core, a roof slab, a slate gable; the annex is solid to the vault's floor round a
+bedrock core. The front door (2 m wide, 3 m high) and the vault door (2 m wide, 2.5 m high) are lined with granite; the
+front door has a quoin surround. Lights (`FortPlan::lights`): a wall lantern on each side wall 0.75 m inside the front
+wall, a torch over the tally slab: 3 per shrine.
+
+**The bedrock core** (decision 3, open question 2): every outer wall, the roof slabs, the vault's walls and floor and
+the wall behind every niche. A niche is a recess of 1.5 x 2 m (0.5-2.5 m over the floor), 0.375 m into the inner face;
+its back is 0.125 m of damp granite, then the 1 m of bedrock. The core of each wall reaches into the roof slab's core;
+the annex's core reaches into the back wall's outer face, so no way under the vault door leads past it. Only the plank
+screen is meant to break.
+
+**Places for `[pz-5]`** (`voxel::TallyShrine`, world metres; nothing is placed there in `[site-1]`):
+- `niches[k].box`: the niche's air, where a device (a `Rune`, a `Brazier` basin) stands; `glyph` the middle of its back
+  face 1.5 m over the floor; `stand` the floor 1.25 m in front of it; `element` its element.
+- `vaultDoor`: the opening in the back wall, where the vault's `Seal` stands. Under it the back wall's core stays
+  bedrock: the seal slides aside into the vault (3 m wide) or `[pz-5]` cuts its own slot.
+- `vaultGlyph`: the seal's glyph on the hall's side, 1.25 m over the floor.
+- `vault`, `tally`: the vault's air and the tally slab's top (the quest step's reward, `[pz-3]`).
+- `screen`: the `screen` layout's arch, the place of a `burn-way` or a `shatter-seal`.
+- `hall`, `door`, `eye`: the hall's air, the walk's start on the ground in front of the steps, and the sight lines' start
+  (the doorway's inner end, 1.6 m over the sill).
+
+**The footpath.** `LandStructureKind::Footpath`, sites of the shrine's cluster after it: a `Road` record each (a bed
+1.5 m wide of gravel over dirt, cut or filled to its line, a stone kerb where it stands more than 0.25 m on fill),
+pieces of 8 m (5 points 2 m apart on the natural ground), from 0.75 m past the walk's start (the steps' foot) straight to
+2 m short of the nearest route point. Pieces rather than one site: a site's voxel bounds keep trees and plants away
+(`NearLandStructure`), and a diagonal path's bounds would clear a square of forest.
+
+**Placement as built** (`voxel::PlanLandStructures`, after the summit tower, so no earlier site moves): candidate spots
+40-90 m from a route, 150 m from the village point, relief at most 3 m, and a rise of 3 m over the ring 40 m round or
+water within 24 m that is not a river (a lake shore); best rise first (a lake shore counts 6 m more). At most 8 on a
+region, 150 m between shrines (`kShrineApart`), 48 m and the shrine's reach from the village and the landing (the
+spawns), the landmark's 36 m and every keep-out of a wayside site, ground up to 100 m with its top under 126 m. Each spot
+is tried at 17 places (its middle, 4, 8 and 12 m round); a place whose footpath meets water, a route (but its last 3 m),
+Hollowkeep or another lot (1.5 m round), or climbs more than 0.7 between points, is not taken.
+
+**Map label.** `voxel::LandLandmarks(map, settings, extent, &structures)` adds a `MapLandmarkKind::Shrine` mark named
+`TALLY SHRINE` (its own icon) for each shrine; the offline game and the session client pass their plan (open question 7:
+one name for the type; names per site wait for the owner).
+
+**Lights online** (open question 6). `BuildStructureLights` (`src/WorldSetup.cpp`) makes the scene lights of every site
+within 160 m of the plaza and of the dungeon, the summit tower and the shrines wherever they are; the offline game and,
+since `[site-1]`, the session client (`SessionGame::BuildCharacters`) call it with the same plan. Client presentation,
+nothing on the wire. Log: `Settlements: N lights in the rooms within 160 m of the village plaza, D in the goblin
+dungeon, T in the summit tower, S in the tally shrines`.
+
+**Bench checks.** `FortPlan::sights` and `FortPlan::cores` (not in `FortPlanHash`): `BenchCheck::Sight` (`hidden glyphs`:
+more than `kFortSightSolid` = 2 m of solid on the ray from the eye to a glyph, sampled every quarter voxel, the last half
+voxel not counted) and `BenchCheck::Core` (`cores`: a voxel in a core box that is not bedrock). The reach check walks
+from `door` to every niche's stand, the vault door's stand and the vault. "No device in a spawn area" is the planner's
+48 m (`LandStructures.PuzzleSitesKeepTheirSpacing`).
+
 ## Placement
 
 - **The planner.** `voxel::PlanLandStructures` gains the new types as roles. Each role scores candidate points from
@@ -88,7 +162,7 @@ their tallies, the Unmaking's ruins).
 
 | ID | Stage | State | Commits (engine / game) | History |
 |---|---|---|---|---|
-| `[site-1]` | **The tally shrine.** Its plan (3 layouts), the bedrock core, the planner role, footpaths, the map label, lights in the session client, bench checks (reach, sight lines, cores). Needs land-8 (`feature/foundations`) merged. Est. 3-4 d | Designed | - | - |
+| `[site-1]` | **The tally shrine.** Its plan (3 layouts), the bedrock core, the planner role, footpaths, the map label, lights in the session client, bench checks (reach, sight lines, cores). | Built 2026-12-10 ("The tally shrine (`[site-1]`, as built)") | `feature/site-shrine` | - |
 | `[site-2]` | **Shrine content and the ruins' vaults.** Each shrine's template from [puzzles.md](puzzles.md) (with `[pz-5]`), cellars under 1 in 3 ruins, the `vault-of-three` placement. Est. 2-3 d | Designed | - | - |
 | `[site-3]` | **Beacon watchtowers and bridges.** The beacon (brazier on top, the map reveal as a quest step), rope bridges, broken stone bridges with the pulley drawbridge (after `[phys-1]`). Est. 3-4 d | Designed | - | - |
 | `[site-4]` | **Mines.** Adit, timber sets, winch shaft, galleries, ore veins, crumbling floors and the lava vent (after `[trap-1]` and `[phys-5]`'s lava part). Est. 4-5 d | Designed | - | - |
@@ -125,7 +199,7 @@ their tallies, the Unmaking's ruins).
 | Indestructible shrines (all bedrock) | the look and the destruction game matter; only the cores and the niches are bedrock |
 | Mines as procedural tunnel networks | a fixed set of plans with hashed variants is testable on the bench |
 
-## Open questions (each with the recommended answer)
+## Open questions (settled 2026-12-10 with the recommended answers)
 
 1. **How many shrines on the starter region?** Recommended: 8, one per element pair and form mix; more on later regions.
 2. **Can players blast into a shrine through the roof?** Recommended: the roof is a bedrock-core slab too; the open

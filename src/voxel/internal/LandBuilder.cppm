@@ -30,6 +30,8 @@ namespace vortex::voxel::landbuild {
     inline constexpr float kSpacing = 38.0f;       // the least distance between the middles of two clusters' sites
     inline constexpr float kSameKind = 300.0f;     // the least distance between two sites of one kind in different clusters
     inline constexpr float kEdge = 24.0f;          // metres kept from the fine grid's border
+    inline constexpr float kShrineApart = 150.0f;  // the least distance between two tally shrines (structures.md "Placement")
+    inline constexpr int kShrines = 8;             // the most tally shrines on one region
     inline constexpr float kFoundation = 1.5f;
     // The foundation rule (land.md "Foundations"): the deepest cut under a footprint's highest ground, the highest fill
     // that stays an earth bank, the banks' slope (metres up per metre out: 45 degrees, a voxel column 0.125 m over the
@@ -93,6 +95,10 @@ namespace vortex::voxel::landbuild {
         {32.0f, 16.0f, 4.5f, 4.5f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // GoblinDungeon (planned in the cave only)
         {24.0f, 24.0f, 1.0f, 1.0f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // VillageWall (an arc of the ring, planned with the village)
         {14.0f, 12.0f, 12.0f, 12.0f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // SummitTower (planned at the landmark only; its step out front)
+        // TallyShrine (structures.md "The tally shrine"): the largest layout, the vault behind it and the pad's front; the
+        // planner's own pass decides the road distance.
+        {13.5f, 8.5f, 12.0f, 8.0f, 0.0f, 3.0f, 40.0f, 90.0f, Facing::Road},
+        {6.0f, 1.0f, 6.0f, 1.0f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed},   // Footpath (planned with its shrine)
     }};
 
     /// The village ring (settlements.md "The village ring"): a polygon of kRingChords chords on an ellipse round `centre`,
@@ -134,6 +140,8 @@ namespace vortex::voxel::landbuild {
 
         /// The village ring an arc of it is built from (VillageWall; none: the bench's arc).
         void SetRing(const RingSpec* ring) { m_Ring = ring; }
+        /// The line a Footpath follows (world x, z and the bed's height); none: the bench's straight 12 m along +u.
+        void SetPath(const std::vector<glm::vec3>* line) { m_Path = line; }
         glm::vec2 W(float u, float v) const { return m_Site.at + Turned(m_Site.turn, {u, v}); }
         /// The ground at local (u, v): the land's, after the pad of Foundation when there is one (inside its bounds, as the
         /// stamper writes it), so what stands round a building stands on the ground its pad left.
@@ -392,9 +400,10 @@ namespace vortex::voxel::landbuild {
             return out;
         }
         /// Steps from a platform's edge at u = edge down along +u across [v - half, v + half] (land.md "Foundations"):
-        /// 0.25 m rises on 0.375 m treads, each from under its own ground, until the ground meets them.
-        void Steps(const Footing& f, float edge, float v, float half, uint8_t id) {
-            if (!f.platform) return;
+        /// 0.25 m rises on 0.375 m treads, each from under its own ground, until the ground meets them. Returns the u
+        /// where they end (the edge when there are none).
+        float Steps(const Footing& f, float edge, float v, float half, uint8_t id) {
+            if (!f.platform) return edge;
             for (int k = 1; k <= 24; ++k) {
                 const float top = f.floor - 0.25f * float(k), a = edge + 0.375f * float(k - 1);
                 // The ground under the tread's voxel columns, a half voxel in from its edges (at the pad's edge itself G
@@ -406,9 +415,10 @@ namespace vortex::voxel::landbuild {
                         lo = std::min(lo, g);
                         hi = std::max(hi, g);
                     }
-                if (hi >= top) break;
+                if (hi >= top) return a;
                 Box(a, v - half, a + 0.375f, v + half, lo - 0.5f, top, id);
             }
+            return edge + 0.375f * 24.0f;
         }
 
         /// Records the floor of a building whose outer faces span [u0, u1] x [v0, v1] over ground from lo to hi
@@ -615,6 +625,8 @@ namespace vortex::voxel::landbuild {
         void GoblinDungeon();
         void VillageWall();
         void SummitTower();
+        void TallyShrine();
+        void Footpath();
         /// A carved cell of the dungeon over [u0, u1] x [v0, v1]: a stone floor block to `floor` (1.5 m deep, or to 1.5 m
         /// under the lowest ground of its footprint where that lies lower) and air `height` over it.
         void Cell(float u0, float v0, float u1, float v1, float floor, float height) {
@@ -703,6 +715,7 @@ namespace vortex::voxel::landbuild {
         float vs;
         uint32_t m_Hash = 0;
         const RingSpec* m_Ring = nullptr;
+        const std::vector<glm::vec3>* m_Path = nullptr;
         FortPlan m_Pad;   ///< the pad Foundation laid (its one terrain record), for G
     };
 
