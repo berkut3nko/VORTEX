@@ -117,7 +117,8 @@ export namespace vortex::sim {
         /// @brief If set, a chunk enters the index only when this returns true (a server: no chunk another zone steps).
         std::function<bool(const glm::ivec3&)> mayIndex;
         /// @brief Voxel boxes [min, max) where fire never lights a voxel (a server: every team's spawn area; magic.md
-        /// "Readability rules" 10, spread.md "[spread-S2]" item 10). A voxel that already burns there burns out as usual.
+        /// "Readability rules" 10, spread.md "[spread-S2]: fire in a session" item 11). A voxel that already burns
+        /// there burns out as usual.
         std::vector<std::pair<glm::ivec3, glm::ivec3>> noFire;
         uint32_t StepIndex() const { return m_S; }      ///< s of the last logical step
         uint32_t BurningVoxels() const;
