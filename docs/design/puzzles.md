@@ -226,9 +226,12 @@ failed`. Tier full (about 60 s, e).
 
 ## The Ascent: the summit tower as a quest of the right spells
 
-The summit tower (`summit-tower.md` on `feature/summit-tower`, stages tower-1 and tower-2 built) is today a
-course of 8 stages on 5 decks with a HUD guide. It stays the starter guide. The Ascent makes it a quest with a hard path
-beside the easy one. These stages change that design when it merges; until then they are planned here.
+The summit tower (`summit-tower.md`, stages tower-1 and tower-2 built) is a course of 8 stages on 5 decks with a HUD
+guide. It stays the starter guide. The Ascent makes it a quest with a hard path beside the easy one. The trial lines'
+geometry of floors 1, 2, 3 and 5 is built as `[tower-2b]` (summit-tower.md "Trial lines"), with no timed element; where
+the decks forced other numbers than the table below (floor 1: two Updrafts in 6.875 m; floor 5: a gap of 9.75 m at
+3.5 m up, Meteor Leap's reach there being about 11.1 m), summit-tower.md has the built ones. `[ascent-2]` adds the timed
+elements to those lines.
 
 **Floors** (a floor is the part of the course between two decks):
 
@@ -274,7 +277,7 @@ beside the easy one. These stages change that design when it merges; until then 
 | `[pz-5]` | **Placement in the world.** The shrines of [structures.md](structures.md) `[site-2]` get their templates; 8 shrines on the starter region; `--bot-puzzle all` in a world session. Est. 2-3 d after `[site-2]` | Designed | - | - |
 | `[pz-6]` | **Tuning after the owner plays.** Thresholds, hold times, hint delays. Small | Designed | - | - |
 | `[ascent-1]` | **The Ascent's seals and learn lines.** Floor seals on today's 8 stages, the roof seal with keys, `Ascent:` log lines; no new storey yet. Needs `[pz-3]` and tower-2 merged. Est. 2 d | Designed | - | - |
-| `[ascent-2]` | **Trial lines on floors 1-3 and 5.** Gusts (server zones on a timetable), crumbling slabs and the fire jet ([traps.md](traps.md) `[trap-1]`, `[trap-2]`), the swinging log; `Ascent.TrialMarginsHold`, `Ascent.EveryTrialIsPassedWithItsSpell`. Est. 3-4 d | Designed | - | - |
+| `[ascent-2]` | **Trial lines on floors 1-3 and 5** (their geometry and `SummitTower.TrialMarginsHold` built as `[tower-2b]`). Gusts (server zones on a timetable), crumbling slabs and the fire jet ([traps.md](traps.md) `[trap-1]`, `[trap-2]`), the swinging log; `Ascent.TrialMarginsHold`, `Ascent.EveryTrialIsPassedWithItsSpell`. Est. 3-4 d | Designed | - | - |
 | `[ascent-3]` | **Floor 4's moving platform and floor 6, the combined storey.** Needs `[phys-6]` (riding). The new storey, the 45 s trial, the tower's plan constants and golden hash. Est. 3-4 d | Designed | - | - |
 
 ## Contracts touched

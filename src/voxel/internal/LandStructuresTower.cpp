@@ -69,23 +69,28 @@ namespace vortex::voxel {
         // Floor 1, Updraft twice under a ceiling: the pad's Lift stops under deck 1, the feet hover 0.7 m over the ledge
         // beside it; the ledge's Lift rises through a hole in deck 1.
         constexpr float kLedgeT1 = 3.375f;                     // the ledge's top: over a jump's reach, under the hover
-        constexpr Rect kPadT1{0.0f, 9.0f, 3.0f, 12.0f};        // ground floor, deck 1 over it
+        constexpr Rect kPadT1{0.0f, 7.5f, 3.0f, 10.5f};        // ground floor, deck 1 over it; 1.5 m short of the ledge
         constexpr Rect kLedgeRectT1{0.0f, 12.0f, 3.0f, 15.0f}; // the ledge, and the hole in deck 1 over it
-        // Floor 2, Dash twice: a corridor along -v from the lobby to the dash's landing, two pits of 7 m in deck 1 with a
-        // 1 m slab between them; its walls go from deck 1 to deck 2.
-        constexpr float kLegT2 = 7.0f;                         // each pit: 8 m of dash is 1.14 x
+        // Floor 2, Dash twice: a corridor along -v from the lobby to the dash's landing, two pits of 7.125 m in deck 1 with a
+        // 0.875 m slab between them; its walls go from deck 1 to deck 2. A dash drops 0.44 m: each leg lands 3 voxels lower
+        // than it starts (a step 3 voxels high at the start, the slab at deck 1, the landing at the learn line's).
+        constexpr float kLegT2 = 7.125f;                       // each pit: a dash and its carry reach about 1.14 x
         constexpr Rect kWestT2{12.5f, 3.0f, 13.5f, 18.5f};     // between it and the learn line; the lobby comes in north of it
         constexpr Rect kEastT2{16.0f, 3.0f, 17.0f, kIn};
         constexpr Rect kPitAT2{13.5f, 11.75f, 16.0f, 11.75f + kLegT2};
         constexpr Rect kPitBT2{13.5f, 3.75f, 16.0f, 3.75f + kLegT2};
         constexpr Rect kDoorT2{13.5f, 3.0f, 16.0f, 4.0f};      // the learn line's inner wall open onto the dash's landing
+        constexpr Rect kStepT2{13.5f, 11.75f + kLegT2, 16.0f, kIn};
+        constexpr float kStepUpT2 = 0.375f;
         // Floor 3, Permafrost Climb up three walls of 2 m (the climb's ledges stand on walls up to 2.25 m: 1.125 x) from
         // deck 1 to 1 m under deck 3, beside the leap's pit; a hole in deck 2 over the first wall's ledges and its top.
+        // Deck 3 closes the leap's pit over that hole (a fall from deck 4 there stays under 8 m).
         constexpr std::array<float, 3> kWallT3 = {3.5f, 5.5f, 7.5f};   // the faces (the walls run to u 9.5)
         constexpr float kVT3 = 17.0f;                          // the walls from v 17 to the north wall
         constexpr Rect kHoleT3{1.5f, kVT3, 5.5f, kIn};
-        // Floor 5, Meteor Leap from deck 3 over a pit to the far side of the bridge (deck 4): 9.25 m and 3.5 m up.
-        constexpr float kLipT5 = 12.25f;
+        constexpr Rect kCoverT3{kPit5.u0, kVT3, 5.5f, kIn};
+        // Floor 5, Meteor Leap from deck 3 over a pit to the far side of the bridge (deck 4): 9.75 m and 3.5 m up.
+        constexpr float kLipT5 = 12.75f;
         constexpr Rect kPitT5{0.0f, 0.0f, kLipT5, kLipT5};
 
         /// The hall's frame turned into the world: (u, v) in metres, heights over the floor.
@@ -164,9 +169,11 @@ namespace vortex::voxel {
                 Box(kDoorT2, F + kF1, F + kF2 - kDeck, 0);
                 Box(kPitAT2, F + kF1 - kDeck, F + kF1, 0);
                 Box(kPitBT2, F + kF1 - kDeck, F + kF1, 0);
+                Box(kStepT2, F + kF1, F + kF1 + kStepUpT2, granite);
                 for (size_t k = 0; k < kWallT3.size(); ++k)
                     Slab({kWallT3[k], kVT3, k + 1 < kWallT3.size() ? kWallT3[k + 1] : 9.5f, kIn}, kF1, kF1 + float(k + 1) * kClimb, 0.25f);
                 Box(kHoleT3, F + kF2 - kDeck, F + kF2, 0);
+                Deck(kF3, {kCoverT3});
                 Box(kPitT5, F + kF3 - kDeck, F + kF3, 0);
 
                 // The marks: gold pads under the Updraft holes, damp granite on the faces to climb or to stair.
@@ -181,7 +188,7 @@ namespace vortex::voxel {
                 Box({kPit2.u0 - 0.25f, 0.0f, kPit2.u0, 3.0f}, F + kF1 - vs, F + kF1, trim);
                 Box({kPit5.u1, kPit5.v0, kPit5.u1 + 0.25f, kIn}, F + kF3 - vs, F + kF3, trim);
                 // The trials' marks: a pad, damp faces, and trim at the edges to dash and leap from.
-                Box({0.75f, 9.75f, 2.25f, 11.25f}, F + kF0 - vs, F + kF0, pad);
+                Box({0.75f, kPadT1.v0 + 0.75f, 2.25f, kPadT1.v1 - 0.75f}, F + kF0 - vs, F + kF0, pad);
                 for (size_t k = 0; k < kWallT3.size(); ++k)
                     Box({kWallT3[k], kVT3 + 0.5f, kWallT3[k] + vs, kIn - 0.5f}, F + kF1 + float(k) * kClimb, F + kF1 + float(k + 1) * kClimb, marker);
                 Box({kPitAT2.u0, kPitAT2.v1, kPitAT2.u1, kPitAT2.v1 + 0.25f}, F + kF1 - vs, F + kF1, trim);
@@ -387,16 +394,17 @@ namespace vortex::voxel {
         // Floor 1: Updraft on the pad, hover under deck 1, step onto the ledge; Updraft on the ledge through the hole.
         const size_t t1 = trial(1, TowerMove::Updraft, {0.0f, kPadT1.v0, 3.0f, kLedgeRectT1.v1}, kF0 - 0.5f, kF1 - kDeck, {0.0f, 15.0f, 3.5f, 17.0f},
                                 kF1, kLedgeT1);
-        step(t1, TowerMove::Updraft, {1.5f, 10.5f, kF0}, {1.5f, 11.0f, kF0}, {1.5f, 13.5f, kLedgeT1});
+        const float v1 = 0.5f * (kPadT1.v0 + kPadT1.v1);
+        step(t1, TowerMove::Updraft, {1.5f, v1, kF0}, {1.5f, v1 + 0.5f, kF0}, {1.5f, 13.5f, kLedgeT1});
         step(t1, TowerMove::Updraft, {1.5f, 13.5f, kLedgeT1}, {1.5f, 14.0f, kLedgeT1}, {1.5f, 16.0f, kF1});
         // Floor 2: Dash from the corridor's edge over the first pit, and at once over the second to the dash's landing.
         const size_t t2 = trial(2, TowerMove::Dash, {kPitBT2.u0, kPitBT2.v0, kPitBT2.u1, kIn}, kF1 - 0.3f, kF1 + 2.5f,
                                 {kPitBT2.u0, 0.0f, kPitBT2.u1, kPitBT2.v0}, kB, kLegT2);
         const float u2 = 0.5f * (kPitAT2.u0 + kPitAT2.u1);
-        step(t2, TowerMove::Dash, {u2, kPitAT2.v1 + 0.35f, kF1}, {u2, kPitAT2.v0 - 0.5f, kF1 + 1.0f}, {u2, kPitAT2.v0 - 0.5f, kF1});
+        step(t2, TowerMove::Dash, {u2, kPitAT2.v1 + 0.35f, kF1 + kStepUpT2}, {u2, kPitAT2.v0 - 0.5f, kF1 + 1.0f}, {u2, kPitAT2.v0 - 0.5f, kF1});
         step(t2, TowerMove::Dash, {u2, kPitAT2.v0 - 0.5f, kF1}, {u2, 1.5f, kB + 1.0f}, {u2, 1.5f, kB});
         // Floor 3: Permafrost Climb up each wall's damp face onto its top; from the last, a jump onto deck 3.
-        const size_t t3 = trial(3, TowerMove::PermafrostClimb, {0.0f, kVT3, 9.5f, kIn}, kF1 - 0.3f, kF3 - kDeck, {9.5f, kVT3, 12.5f, kIn}, kF3, kClimb);
+        const size_t t3 = trial(3, TowerMove::PermafrostClimb, {0.0f, kVT3, 9.5f, kIn}, kF1 - 0.3f, kF3 - 0.3f, {9.5f, kVT3, 12.5f, kIn}, kF3, kClimb);
         const float v3 = 18.5f;
         for (size_t k = 0; k < kWallT3.size(); ++k) {
             const float floor = kF1 + float(k) * kClimb;

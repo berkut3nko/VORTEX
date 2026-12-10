@@ -577,7 +577,8 @@ TEST(SummitTower, TrialMarginsHold) {
                 if (PassTrial(yard, k, why, back) == 0) break;
                 passed = back;
             }
-            ASSERT_GE(passed, 0.0f) << "trial of floor " << trial.floor << ": " << why;
+            EXPECT_GE(passed, 0.0f) << "trial of floor " << trial.floor << ": " << why;
+            if (passed < 0.0f) break;
             const float margin = (trial.gap + 0.35f + passed) / trial.gap;
             std::printf("Tower: trial %d (%s) reaches %.2f x its gap of %.2f m\n", trial.floor, voxel::TowerMoveSpell(trial.move), margin, trial.gap);
             EXPECT_GE(margin, 1.05f) << "trial of floor " << trial.floor;

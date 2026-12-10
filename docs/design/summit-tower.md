@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | `[tower-1]` and `[tower-2]` built (2026-12-09, headless only; the owner's windowed check 66 not run yet). `[tower-3]` (the dragon in the sky) and `[tower-4]` (the dragon fight on the top) are planned. |
+| Status | `[tower-1]` and `[tower-2]` built (2026-12-09), `[tower-2b]` (the trial lines) built (2026-12-10); headless only, the owner's windowed check 66 not run yet. `[tower-3]` (the dragon in the sky) and `[tower-4]` (the dragon fight on the top) are planned. |
 | Decided | The owner, 2026-12-09: "Plan in summit make big tower with parkur platform inside, it will be as part of starter guide to study how use magic for moving around, later to finish demo we implement dragon fight on top of tower, dragon will as part of embient which flight around hollow keep in sky". Our answers to the open questions (below) were taken with the stage. |
 | Next | `[tower-3]` after the demo's open work in ROADMAP "Next"; the owner's check 66. |
 | Open | "Open questions" 1-6, each with the answer we took. |
@@ -121,42 +121,41 @@ passed).
 - **The log:** the game logs `Tower: stage N (SPELL)` when the feet enter a stage's zone, and `Tower: stage N passed`
   when they reach its goal; `Tower: top reached` on the platform.
 
-## The harder course (`[tower-2b]`, planned 2026-12-10)
+## Trial lines (`[tower-2b]`)
 
-The owner, 2026-12-10: the summit parkour must be harder. `[tower-2b]` keeps the 5 decks and their heights (so every
-fall stays under 8 m, as above) and makes the stages harder with what the movement rule has now: wider gaps near a
-spell's reach, narrow and slick landings, two moves in one stage, and Updraft as the wind that carries the player to a
-place a Dash must finish. Moving and crumbling platforms do not exist yet (no mechanism moves a floor on its own, and
-nothing breaks a deck under a player): they are the planned `[tower-2c]`.
+The owner, 2026-12-10: the summit parkour must be harder. The play design (puzzles.md "The Ascent") turns the tower
+into a quest of the right spells: each spell's floor keeps the course above as its easy **learn line** and gets a
+hard **trial line** beside it, with a floor seal at its end. `[tower-2b]` builds the trial lines with what the movement
+rule has now, so `[ascent-1]`..`[ascent-3]` add seals, timed elements and the combined storey to them, and never rip
+them out. The 5 decks keep their heights, so every fall stays under 8 m.
 
-The reach that sets each margin (the table in "The course"; mana: a pool of 100, 15 a second back, Dash and Updraft
-20, Meteor Leap 45; a charge changes neither Dash nor Meteor Leap):
+Each trial is a list of steps (`voxel::SummitTowerTrial`, `voxel::TowerStep`: the move, the feet where it starts, the
+aim, the feet once it is done; at most `voxel::kTowerStepsMax` = 4). A new trial is a new entry in
+`SummitTowerCourseOf` and its boxes in `LandStructuresTower.cpp`; the tests drive every step with the pilot of its move.
+Up is metres over the ground floor; (u, v) the hall's frame (u to the door).
 
-- Dash works in the air: from the Updraft's hover (0.5 m over the column's top) it carries 8 m and drops 0.44 m.
-- Ice is slick: a Dash's 4 m/s of carry decays 6 cm/s a tick there, about 2.2 m of slide (e). A landing of ice shorter
-  than that is a timing test: the next Dash must start at once (the spell gap is 12 ticks).
-- Two Meteor Leaps in a row cost 90 mana: a full pool. Each stage starts on a floor where the pool refills.
-
-| Stage | Moves | The obstacle (harder) | The margin |
+| Floor | Spell | The trial line | The margin (m: measured by `SummitTower.TrialMarginsHold`) |
 |---|---|---|---|
-| 1 | Updraft, then Dash | the gold pad stands in a shaft 3 x 3 m; deck 1 has a ring of air round the hole, so its nearest floor is 5 m from the column | Dash 8 m against 5 m; a miss falls 7.4 m as `Lifted` |
-| 2 | Dash, Dash | under the low ceiling: a pit of 7 m, an island of ice 2.5 m long, a pit of 6 m | 8 m against 7 m; the island slides off in about 0.6 s, the spell gap is 0.2 s |
-| 3 | Permafrost Climb x2 | as now, but the shelf stands across a gap of 1.5 m from the landing, on a strip 1.5 m wide | the gap is a running jump; the ledges are as now |
-| 4 | Rising Spire stairs | a sheer wall of 4.5 m (the stairs reach 6 m) from a ledge 2 m wide | 6 m against 4.5 m |
-| 5 | Meteor Leap, Meteor Leap | a pit of 13 m in deck 3 with a pillar of 2.5 x 2.5 m, 2 m up, in its middle; deck 4's landing 1.5 m over the pillar | each leap 6-7 m, half of the leap's reach |
-| 6 | Rising Spire bridge | a chasm of 14 m (the bridge reaches 16 m) | 16 m against 14 m |
-| 7 | Updraft, then Dash | as stage 1 under deck 5, mirrored | as stage 1 |
-| 8 | Permafrost Climb x2 | as stage 3, to the top | as stage 3 |
+| 1 | Updraft x 2 | a gold pad on the ground floor at the west wall under deck 1: its Lift stops under the deck, and the feet hover 0.7 m over a ledge 3.375 m up beside it; the ledge's Lift rises through a hole in deck 1 | 0.7 s of hover to step off (m; puzzles.md: 0.6-1.0 s) |
+| 2 | Dash x 2 | a walled corridor along the east part of deck 1 from the lobby to the learn line's landing: two pits of 7.125 m with a slab of 0.875 m between them; each leg lands 0.375 m lower (a step at the start, the slab at deck 1, the landing at 6.5 m), as a dash drops 0.44 m | 1.15 x the gap (m) |
+| 3 | Permafrost Climb x 3 | three walls of 2 m from deck 1 against the north wall, under the leap's pit, to 12.875 m; a jump onto deck 3 | the climb's ledges stand on walls up to 2.25 m: 1.125 x |
+| 5 | Meteor Leap | from the lip of a pit 12.75 m square in deck 3 (the corner under the bridge) across a gap of 9.75 m to the bridge's far side on deck 4, 3.5 m up | 1.14 x the gap (m) |
 
-How it is built so the play-design quest (one floor per movement spell) can extend it:
-
-- A stage becomes a list of steps (`voxel::TowerStep`: the move, the start, the aim, the exit), at most 4. The HUD
-  names the step's spell (`TOWER 2/8: DASH 2/2 [key]`); the log keeps `Tower: stage N passed`.
-- Each floor is one entry of a table in `LandStructuresTower.cpp` (its height over the ground floor, its obstacle's
-  boxes in the hall's frame, its stage's steps). A new floor is a new entry; the decks above move up by its height.
-- The test drives every step with the pilot of its move (`SummitTower.EveryStageIsPassedWithItsSpell`); a stage is
-  passed only when its steps run in order. `SummitTower.NoStageIsPassedWithoutItsSpell` and
-  `SummitTower.FallsLandInsideTheTower` stay.
+- **Floor 4** (Rising Spire) has no trial line yet: puzzles.md's is a bridge to a moving platform, which needs riding
+  (`[phys-6]`). It is `[ascent-3]`'s, as is the combined storey.
+- **Timed elements** (gusts, crumbling slabs, the fire jet, the swinging log) are `[ascent-2]`'s, on top of these lines:
+  they need `[trap-1]`, `[trap-2]` and the server zones on a timetable.
+- **Where puzzles.md's numbers did not fit the decks:** floor 1 is 6.875 m high, so its trial is two Updrafts, not three
+  in a 14 m shaft; Meteor Leap reaches about 11.1 m at 3.5 m up (m), so floor 5's gap is 9.75 m, not 11 m at 4 m up; floor 3's face is 6 m in three walls as designed.
+- **The HUD:** on a trial line only the floor's name, `TRIAL, FLOOR 2: DASH` (no how-to line). The log:
+  `Tower: trial N (SPELL)` and `Tower: trial N passed` (N the floor).
+- **What changed for the learn line:** a fall off the bridge (stage 6) lands on deck 2 now, not deck 3 (6.875 m: still
+  under 8 m), so the player goes up the stairs (stage 4) again. Floor 3's second and third walls stand on deck 2's
+  corner too (0.375 m and 2.375 m over it): a player on deck 2 may join that trial halfway.
+- **The guide counts a trial** only for feet that stood on its line: grounded outside its zone and outside its goal
+  ends it, so the learn line's way into the same goal logs nothing.
+- **Skips:** a player who falls into a Dash pit can Updraft back up into the corridor (the learn line's pit allows the
+  same). The trials teach; seals (`[ascent-1]`) are the reward, not a lock.
 
 ## Sessions
 
@@ -181,8 +180,14 @@ conjured steps, ledges and bridges expire on their own.
 - `SummitTower.NoStageIsPassedWithoutItsSpell`: the same pilot with no spell (walk and jump only) reaches no goal.
 - `SummitTower.FallsLandInsideTheTower`: every pit and opening lies over a deck of the tower, under 8 m down with a
   jump's height in.
-- Screenshots: `--camera tower` (the tower from the trail) and `--camera tower-inside` (the course from stage 5's start:
-  the leap's pit and its landing).
+- `SummitTower.EveryTrialIsPassedWithItsSpell`: each trial line from its first step's start, step after step with its
+  spell, reaches its goal. It prints `Tower: trial N passed`.
+- `SummitTower.NoTrialIsPassedWithoutItsSpell`: walking and running jumps reach no trial's goal.
+- `SummitTower.TrialMarginsHold`: puzzles.md's knobs, measured: a Dash or Meteor Leap trial passes from a start moved
+  back in steps of 0.125 m, and its reach is 1.05-1.2 x its gap; a Permafrost wall is 1.08-1.15 x under 2.25 m; an
+  Updraft's hover leaves at least 0.5 s to step off.
+- Screenshots: `--camera tower` (the tower from the trail), `--camera tower-inside` (the course from stage 5's start:
+  the leap's pit and its landing) and `--camera tower-trial` (floor 5's trial from its lip).
 
 ## Stages
 
@@ -190,8 +195,8 @@ conjured steps, ledges and bridges expire on their own.
 |---|---|---|
 | `[tower-1]` | The tower on the summit: the plan, the stamp, the keep-out, the height range of `world.session`, the map label. | Golden hash on two bakes; G26 and G27 pass; the screenshots; the chunk count and the frame time at the tower (m). |
 | `[tower-2]` | The course and the guide: the 8 stages, the HUD hints, the log lines, the tests. | Every stage passed with its spell and none without (`SummitTower.*`); the owner climbs it in a window (check 66). |
-| `[tower-2b]` | Planned. The harder course ("The harder course"): steps per stage, the floor table, the 8 harder stages. | Every step passed with its move (`SummitTower.*`); falls under 8 m; the owner's check 66. |
-| `[tower-2c]` | Planned. Moving and crumbling platforms: a mechanism that carries a floor on a timetable from the tick (the server's state, as the doors), and a deck that breaks after a player stands on it. | Every client sees the same platform at the same tick; a bot passes on the timetable; hashes equal. |
+| `[tower-2b]` | Built 2026-12-10. The trial lines of floors 1, 2, 3 and 5 ("Trial lines"): steps, the HUD's floor name, the log lines, the tests, `--camera tower-trial`. | Every trial passed with its spell and none without; the margins in puzzles.md's knobs; falls under 8 m (`SummitTower.*`); the owner's check 66. |
+| `[tower-2c]` | Folded into puzzles.md: crumbling slabs are `[ascent-2]` (on `[trap-1]`'s `Drop`), the moving platform `[ascent-3]` (on `[phys-6]`'s riding). | - |
 | `[tower-3]` | Planned. The dragon in the sky: an ambient flyer (presentation, no collider) that circles over Hollowkeep and the summit on a fixed path from the server's tick, so every client sees it in the same place. | Every client draws it at the same place (from the tick only); its cost under 0.1 ms on the UHD 620; the owner's check 67. |
 | `[tower-4]` | Planned. The dragon fight on the top: the server's boss (health, attacks, phases) that lands on the top platform; the tower's top as an event area (event-areas.md) with its own rules and a reset. | A bot party of 4 kills it in a scripted run with hashes equal; it never leaves the top's air box; the owner's check. |
 

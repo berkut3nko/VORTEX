@@ -52,6 +52,13 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   (buildHash). Found: a tap of Permafrost Climb on a wall over 2.25 m lays ledges no player can stand on (the ledge
   two steps up is 1.25 m over it); the tower uses walls of 2 m (summit-tower.md "The course"). Planned: the dragon
   (`[tower-3]`, `[tower-4]`).
+- **[tower-2b] the summit tower's trial lines (2026-12-10, branch `feature/tower-harder`):** built, reviewed by an
+  assistant, not by the owner; owner check 66. The owner asked for a harder parkour; it is the hard path of puzzles.md
+  "The Ascent" beside each floor's learn line, with what moves now: floor 1 two Updrafts (a Lift capped under deck 1,
+  a step onto a ledge in the hover), floor 2 two Dashes over pits of 7.125 m, floor 3 three Permafrost walls of 2 m,
+  floor 5 a Meteor Leap over 9.75 m and 3.5 m up. `SummitTower.TrialMarginsHold` measures puzzles.md's knobs (Dash 1.15 x and
+  Meteor Leap 1.14 x the gap, 0.7 s of Updraft hover to step off). The HUD shows only `TRIAL, FLOOR N: SPELL`; the log `Tower: trial N passed`; `--camera tower-trial`.
+  Not built: floor 4's trial and the timed elements (`[ascent-2]`, `[ascent-3]`). The land golden hash moves (buildHash).
 - **[land-8] foundations (2026-12-09):** built, reviewed by an assistant, not by the owner; owner check 64. The
   owner: "make general rule structures follows terrain, or build realistic support platform". Every land structure
   with a floor (11 kinds) takes its floor from `landbuild::Builder::Foundation`: the middle of its footprint's ground,
@@ -440,7 +447,7 @@ never been measured.
 
 ## State
 
-Tests: **1636** in ctest: 1628 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1639** in ctest: 1631 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
