@@ -35,7 +35,7 @@ export namespace vortex::sim {
     inline constexpr SpellId kUpdraft = MakeSpell(Form::Plume, Element::Pressure);       // 6
     inline constexpr SpellId kPermafrostClimb = MakeSpell(Form::Plume, Element::Frost);  // 7
     inline constexpr SpellId kRebarLance = MakeSpell(Form::Pierce, Element::Metal);      // 8
-    inline constexpr SpellId kMeltdownBeam = MakeSpell(Form::Pierce, Element::Thermal);  // 9 (under a full charge: the Fireball)
+    inline constexpr SpellId kFireball = MakeSpell(Form::Pierce, Element::Thermal);      // 9 (the Meltdown Beam until 2026-12-09)
     inline constexpr SpellId kDash = MakeSpell(Form::Pierce, Element::Pressure);         // 10
     inline constexpr SpellId kShatterSpike = MakeSpell(Form::Pierce, Element::Frost);    // 11
     inline constexpr SpellId kBarricadeWave = MakeSpell(Form::Burst, Element::Metal);    // 12
@@ -182,7 +182,7 @@ export namespace vortex::sim {
         // Meteor Leap (magic.md spell 9): the caster's own arc, traced at most this many ticks
         uint16_t leapMaxTicks = 0;
         // Thermal's verbs (magic.md "The sixteen spells"): Heat on the matter a spell touches (Cool after
-        // heatLifetimeTicks), Meltdown Beam's Heat capsule round its bore (the Fireball's: a sphere), the damage of a scorch (Wildfire's plume,
+        // heatLifetimeTicks), the Fireball's Heat sphere, the damage of a scorch (Wildfire's plume,
         // Firestorm Sweep's disc or curtain) and the Burning a hit starts (server only)
         uint16_t heatLifetimeTicks = 0;
         uint16_t heatRadiusQ = 0;
@@ -253,10 +253,6 @@ export namespace vortex::sim {
         float voxelSize = 0.125f;
         std::array<FormDef, 4> forms{};
         std::array<SpellDef, kSpellCount> spells{};
-        /// The Fireball (magic.md "The Fireball"): spell 9 (Meltdown Beam) cast under fireballBelowPermille of charge, the
-        /// basic spell. Not a slot of the matrix: no id of its own, the same input; CastDef picks it.
-        SpellDef fireball{};
-        uint16_t fireballBelowPermille = 1300;   ///< chargeMaxPermille: only a full charge casts the beam
         uint16_t ablateRadiusQ = 0;        ///< the absorb rule's patch (0.25 m)
         uint32_t zoneLeadTicks = 24;
         /// q per metre, rounded (lengths and flights are integers on the quantised points).
@@ -271,6 +267,11 @@ export namespace vortex::sim {
         uint16_t chargeMinTicks = 12;
         uint16_t chargeFullTicks = 120;
         uint16_t chargeMaxPermille = 1300;
+        /// The overcharge (magic.md "The overcharge", the owner's request of 2026-12-09): a Spell edge after the Charge
+        /// button was held chargeFullTicks or more casts the spell at overchargePermille[spell] / 1000 (1500: 50 % greater)
+        /// for the same mana. 0: the spell does not overcharge (the drawn spells, the Dash, the spells not built); its
+        /// charge stops at chargeMaxPermille.
+        std::array<uint16_t, kSpellCount> overchargePermille{};
         uint16_t drawBaseMana = 600;       ///< a drawn shape: this plus drawManaPerMetre per metre of its length
         uint16_t drawManaPerMetre = 300;
         // Projectiles.
@@ -311,6 +312,16 @@ export namespace vortex::sim {
     uint16_t ChargePermille(const SpellTable& table, uint32_t ticks);
     /// @brief The charge as the clients draw it: 0 for a tap, 1 at full charge (presentation only).
     float ChargeFraction(const SpellTable& table, uint32_t ticks);
+    /// @brief The spell overcharges (SpellTable::overchargePermille is not 0).
+    bool Overcharges(const SpellTable& table, SpellId spell);
+    /// @brief A hold of `ticks` overcharges `spell`: it overcharges and ticks >= chargeFullTicks.
+    bool Overcharged(const SpellTable& table, SpellId spell, uint32_t ticks);
+    /**
+     * @brief The scale a cast of `spell` runs at after the Charge button was held `ticks` before its Spell edge:
+     * SpellTable::overchargePermille[spell] when Overcharged, else ChargePermille. Integers only. The server and the
+     * offline game cast at it (ChargedSpell); the mana cost does not change.
+     */
+    uint16_t CastPermille(const SpellTable& table, SpellId spell, uint32_t ticks);
     /**
      * @brief `spell` scaled by `permille` (1000: unchanged; integer, rounded down, never below the base): its damage
      * (direct, zone, splash, scorch), its areas (every zone's and the splash's, scorch's, burst's, floe's, rime's,
@@ -320,11 +331,6 @@ export namespace vortex::sim {
      * rise and the fall). Durations, strengths, lifetimes and the mana cost stay.
      */
     SpellDef ChargedSpell(const SpellDef& spell, uint16_t permille);
-    /// @brief Spell 9 under SpellTable::fireballBelowPermille of charge is the Fireball (a tap is 1000).
-    bool CastsFireball(const SpellTable& table, SpellId spell, uint16_t permille);
-    /// @brief The definition a cast of `spell` at `permille` runs (before ChargedSpell): SpellTable::fireball when
-    /// CastsFireball, else `spells[spell]`.
-    const SpellDef& CastDef(const SpellTable& table, SpellId spell, uint16_t permille);
     /// @brief The bore cost of every id of the default world palette (SpellTable::boreCost).
     std::array<uint16_t, 256> BoreCostTable();
     /// @brief A hash of every field of the table.

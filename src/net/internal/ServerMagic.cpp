@@ -299,8 +299,8 @@ namespace vortex::net {
             cc.walls.max.z = std::min(region.playMaxChunk.y * voxel::kChunkSize, hi.z);
         }
         const std::vector<sim::SpellTarget> targets = SpellTargets();
-        // The charge, the caster's party (a friend never stops a spell) and the goblins (they stop one as an enemy does).
-        cast.chargePermille = sim::ChargePermille(spellTable, q.chargeTicks);
+        // The charge (the overcharge at 2 s for a spell that overcharges), the caster's party (a friend never stops a spell) and the goblins (they stop one as an enemy does).
+        cast.chargePermille = sim::CastPermille(spellTable, cast.spell, q.chargeTicks);
         cast.stream = q.stream;
         if (q.player != 0) cast.party = SpellParty(static_cast<uint8_t>(q.player - 1));
         cast.pvp = !Fighting() && Rules().pvp;   // fight.md "Open-world PvP" (the castle event's members fight by team)

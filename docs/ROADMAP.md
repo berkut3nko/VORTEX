@@ -20,6 +20,17 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **The overcharge (2026-12-09):** built, reviewed by an assistant, not by the owner; owner check 65. A cast held
+  120 ticks (2 s) or longer of the spells in `SpellTable::overchargePermille` (Pitchfall, Meteor Leap, Rune Trap,
+  Rebar Lance, the Fireball, Shatter Spike, the Punch) casts at x 1.5 in place of x 1.3, for the same mana
+  (`sim::CastPermille`); drawn spells and the Dash stay at x 1.3. Spell 9 is only the Fireball now: the Meltdown Beam
+  is gone (text in [history/magic/meltdown-beam-2026-12-09.md](history/magic/meltdown-beam-2026-12-09.md)); the
+  Fireball's blow power is 70 (64) so the overcharged one carves oak and iron; the siege bot casts it in place of the beam (not shown yet: its R2 run
+  of 2026-12-09 reached the outer ward with no breach cast, as on 2026-12-08).
+  Measured: removed voxels from a tap to the overcharge x 3.2 to x 3.4; the largest overcharged damage 67 (under
+  100); the biggest cast work is Pitchfall's, 15.7 k visits (7.6 k at a tap; budget 60 k). No wire, protocol or
+  player-rule change; `SpellTableHash` changes. The HUD's meter turns gold with a flash at the overcharge.
+  [design/magic.md](design/magic.md) "The overcharge (decided 2026-12-09)".
 - **[tower-1] / [tower-2] the summit tower and its course (2026-12-09, branch `feature/summit-tower`):** built,
   reviewed by an assistant, not by the owner; owner check 66. A granite keep of 24 x 24 m on the summit's landmark
   (bedrock cores: no shortcut through a wall or a deck), its top platform 28.25 m over the ground floor (22.5 x 22.5 m
@@ -162,7 +173,8 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   door is not made again. [design/open-world.md](design/open-world.md) "Idle regeneration".
 - **The Fireball and LMB, the hands (2026-12-08, the owner's week plan item 2):** built, not reviewed by the owner;
   owner check 47. Spell 9 on a tap or a part charge is the Fireball, the basic spell (a 50 m/s ball, Heat and a small
-  blast on its arrival, a 20 splash with Burning 1 s, 5 mana); a full charge (RMB held 2 s) is Meltdown Beam as before.
+  blast on its arrival, a 20 splash with Burning 1 s, 5 mana); a full charge (RMB held 2 s) was the Meltdown Beam
+  until 2026-12-09; now it is an overcharged Fireball ("The overcharge (2026-12-09)" above).
   Spell 9 is FIGHT slot 1 and the default selection. LMB is the hands (pick up, lift, drag, throw); it never sends a
   lone Cast edge. No protocol or player rule bump; `SpellTableHash` changes. Open: the bots, drills and the siege tool
   still use the server's blast on the Cast button; a cast call for the Fireball; ropes and items on LMB (designed only).

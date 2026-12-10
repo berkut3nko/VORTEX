@@ -543,7 +543,7 @@ TEST(EnemyStop, TheFireballStopsAtTheFirstEnemy) {
         ASSERT_TRUE(yard.initialized);
         BuildWall(yard);
         const sim::SpellTarget targets[] = {{2, 2, glm::vec3(4.0f, kGround, 0.0625f)}, {3, 2, glm::vec3(8.0f, kGround, 0.0625f)}};
-        const sim::CastSpellResult r = CastAmong(yard, sim::kMeltdownBeam, eye, eye + glm::dvec3(1.0, 0.0, 0.0), targets);
+        const sim::CastSpellResult r = CastAmong(yard, sim::kFireball, eye, eye + glm::dvec3(1.0, 0.0, 0.0), targets);
         ASSERT_EQ(r.refusal, sim::SpellRefusal::None);
         EXPECT_EQ(r.stats.stoppedPlayer, 2) << "the nearer enemy";
         EXPECT_EQ(r.stats.pierced, 0u) << "no bore";
@@ -554,7 +554,7 @@ TEST(EnemyStop, TheFireballStopsAtTheFirstEnemy) {
         ASSERT_TRUE(yard.initialized);
         BuildWall(yard);
         const sim::SpellStopper goblin[] = {{5, glm::vec3(6.0f, kGround, 0.0625f)}};
-        const sim::CastSpellResult r = CastAmong(yard, sim::kMeltdownBeam, eye, eye + glm::dvec3(1.0, 0.0, 0.0), {}, goblin);
+        const sim::CastSpellResult r = CastAmong(yard, sim::kFireball, eye, eye + glm::dvec3(1.0, 0.0, 0.0), {}, goblin);
         ASSERT_EQ(r.refusal, sim::SpellRefusal::None);
         EXPECT_EQ(r.stats.stoppedGoblin, 5);
         EXPECT_LT(HitX(r), 6.5);
@@ -563,7 +563,7 @@ TEST(EnemyStop, TheFireballStopsAtTheFirstEnemy) {
         CastYard yard;
         ASSERT_TRUE(yard.initialized);
         BuildWall(yard);
-        const sim::CastSpellResult r = CastAmong(yard, sim::kMeltdownBeam, eye, eye + glm::dvec3(1.0, 0.0, 0.0), {});
+        const sim::CastSpellResult r = CastAmong(yard, sim::kFireball, eye, eye + glm::dvec3(1.0, 0.0, 0.0), {});
         ASSERT_EQ(r.refusal, sim::SpellRefusal::None);
         EXPECT_GT(HitX(r), 11.5) << "no enemy: the wall";
     }

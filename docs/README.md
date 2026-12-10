@@ -369,6 +369,7 @@ header and the original of every section that was kept but changed in the WP3 re
 | [mechanisms/moved-2026-12-07.md](history/mechanisms/moved-2026-12-07.md) | design/mechanisms.md "What the code gives us today", "Ropes: the offline part as built (2026-11-24)", "Coordination with other work" (engine `1824d31`, cleanup D3) | 49-67, 1149-1180, 1401-1420 |
 | [shred/propagation-over-ticks.md](history/shred/propagation-over-ticks.md) | design/shred.md "Propagation over ticks (server or offline)" (engine `1824d31`, cleanup D3) | 325-370 |
 | [magic/roadmap-placement-2026-11-21.md](history/magic/roadmap-placement-2026-11-21.md) | design/magic.md "ROADMAP placement" (engine `1824d31`, cleanup D3) | 1874-1884 |
+| [magic/meltdown-beam-2026-12-09.md](history/magic/meltdown-beam-2026-12-09.md) | design/magic.md "The Fireball and LMB, the hands" and spell 7 "Meltdown Beam" (the beam removed with the overcharge, 2026-12-09) | - |
 | [llm/](history/llm/) (10 packs: nat-r0, nat-r1, wp-4 to wp-7, mag-1, fog-1, spread-s1, map-1) | llm/<stage>.md of built stages, moved whole with an added note and blank line at the top (engine `1824d31`, cleanup D3) | whole files |
 
 The game repository keeps its own history in `docs/history/` (game commit `6151db6`): the WP3 rewrite plan
