@@ -220,6 +220,9 @@ namespace vortex {
                 int v = 0;
                 ok = ParseWhole(value, v) && v >= 50 && v <= 200;
                 if (ok) s.darkBrightness = v;
+            } else if (key == "eye_adaptation") {
+                ok = value == "on" || value == "off";
+                if (ok) s.eyeAdaptation = value == "on";
             }
             // Any other key is skipped: a newer game's file stays readable.
             if (!ok) {
@@ -235,12 +238,12 @@ namespace vortex {
         return std::format("# Shredborne settings (key = value)\nrender_scale = {:.2f}\nvsync = {}\nsensitivity = {:.2f}\nfov = {}\nplay_bounds = {}\nminimap = {}\n"
                            "master_volume = {}\nsfx_volume = {}\nambience_volume = {}\nui_volume = {}\nmusic_volume = {}\n"
                            "view_distance = {}\nfog = {}\nsky = {}\nshow_fps = {}\nnumber_keys = {}\nmouse_wheel = {}\nhotbar = {}\n"
-                           "dark_brightness = {}\n",
+                           "dark_brightness = {}\neye_adaptation = {}\n",
                            settings.renderScale, OnOff(settings.vsync), settings.sensitivity, settings.fovDegrees, OnOff(settings.playBounds),
                            OnOff(settings.minimap), settings.masterVolume, settings.sfxVolume, settings.ambienceVolume, settings.uiVolume,
                            settings.musicVolume, settings.viewChunks, FogName(settings.fog), settings.skyDetail ? "high" : "low",
                            FrameRateName(settings.frameRate), settings.classicKeys ? "classic" : "hotbar", settings.wheelSteps ? "hotbar" : "off",
-                           HotbarText(settings.hotbar), settings.darkBrightness);
+                           HotbarText(settings.hotbar), settings.darkBrightness, OnOff(settings.eyeAdaptation));
     }
 
     std::filesystem::path DefaultSettingsPath() {
@@ -366,6 +369,7 @@ namespace vortex {
                 add(std::format("Fog             {}", FogName(s.fog)), kFog);
                 add(std::format("Sky detail      {}", s.skyDetail ? "high" : "low"), kSky);
                 add(std::format("Dark brightness {}%", s.darkBrightness), kDarkBrightness);
+                add(std::format("Eye adaptation  {}", OnOff(s.eyeAdaptation)), kEyeAdaptation);
                 add(std::format("VSync           {}", OnOff(s.vsync)), kVsync);
                 break;
             case SettingsTab::Controls:
@@ -428,6 +432,7 @@ namespace vortex {
             }
             case kSky: s.skyDetail = !s.skyDetail; return true;
             case kDarkBrightness: s.darkBrightness = StepIn<int>(kDarkBrightnesses, s.darkBrightness, direction); return true;
+            case kEyeAdaptation: s.eyeAdaptation = !s.eyeAdaptation; return true;
             case kVsync: s.vsync = !s.vsync; return true;
             case kSensitivity: s.sensitivity = StepIn<float>(kSensitivities, s.sensitivity, direction); return true;
             case kNumberKeys: s.classicKeys = !s.classicKeys; return true;

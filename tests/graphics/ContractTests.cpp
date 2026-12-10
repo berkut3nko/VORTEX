@@ -131,6 +131,7 @@ namespace {
             {"taa", "fullscreen.vert", "taa.frag", {"u_Frame"},
              {{16, "u_Color"}, {17, "u_History"}, {18, "u_GVelocity"}, {19, "u_GDepth"}}},
             {"present", "fullscreen.vert", "present.frag", {"u_Frame"}, {{16, "u_Color"}}},
+            {"luma", "fullscreen.vert", "luma.frag", {"u_Frame"}, {{16, "u_LumaSource"}, {17, "u_GDepth"}}},
             {"hud", "hud.vert", "hud.frag", {"u_Frame", "u_Hud", "u_Map"}, {}},
         };
         return pipelines;
@@ -139,7 +140,7 @@ namespace {
     const char* const kShaderFiles[] = {
         "fullscreen.vert", "gbuffer_world.frag", "gbuffer_object.vert", "gbuffer_object_front.frag",
         "gbuffer_object_inside.frag", "lighting.frag", "composite.frag", "composite_fog.frag", "particles.vert",
-        "particles.frag", "taa.frag", "present.frag", "hud.vert", "hud.frag",
+        "particles.frag", "taa.frag", "present.frag", "luma.frag", "hud.vert", "hud.frag",
     };
 
     bool IsFragment(std::string_view file) { return file.ends_with(".frag"); }

@@ -53,6 +53,8 @@ export namespace vortex {
         std::array<uint8_t, kHotbarSlots> hotbar{9, 8, 12, 4, 10};
         /// exposure.md "The light floor": the floor in percent of its default; file 50..200 (no 0: the floor stays).
         int darkBrightness = 100;
+        /// exposure.md "Eye adaptation" ([eye-2]): follow the scene's brightness (a headless run keeps it off).
+        bool eyeAdaptation = true;
         friend bool operator==(const GameSettings&, const GameSettings&) = default;
     };
 
@@ -75,7 +77,7 @@ export namespace vortex {
     bool ParseGameSettings(std::string_view text, GameSettings& out, std::string* error);
     /// @brief The file text: a comment line, then render_scale, vsync, sensitivity, fov, play_bounds, minimap, master_volume,
     /// sfx_volume, ambience_volume, ui_volume, music_volume, view_distance, fog, sky, show_fps, number_keys, mouse_wheel, hotbar,
-    /// dark_brightness.
+    /// dark_brightness, eye_adaptation.
     std::string FormatGameSettings(const GameSettings& settings);
     /// @brief The default file path: `%APPDATA%/Shredborne/settings.txt` on Windows, else
     /// `$XDG_CONFIG_HOME/shredborne/settings.txt` or `$HOME/.config/shredborne/settings.txt`; empty when no home
@@ -101,7 +103,7 @@ export namespace vortex {
             kRenderScale = 1, kVsync = 2, kSensitivity = 3, kFov = 4, kBack = 5, kPlayBounds = 6,
             kMasterVolume = 7, kSfxVolume = 8, kAmbienceVolume = 9, kUiVolume = 10, kMusicVolume = 11, kMinimap = 12,
             kPreset = 13, kViewDistance = 14, kFog = 15, kSky = 16, kFrameRate = 17, kNumberKeys = 18, kMouseWheel = 19,
-            kDarkBrightness = 20
+            kDarkBrightness = 20, kEyeAdaptation = 21
         };
         struct Result {
             bool changed = false;     ///< A setting changed this frame (apply and save it).

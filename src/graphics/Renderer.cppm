@@ -61,6 +61,9 @@ export namespace vortex::graphics {
         float lightFloor = 0.025f;
         /// The settings' Dark brightness (0.5 .. 2): multiplies lightFloor.
         float darkBrightness = 1.0f;
+        /// exposure.md "Eye adaptation" ([eye-2]): run the luma pass and read it back (LumaReadback); the engine follows it.
+        /// Off (the default, every headless run without `--eye-adaptation`): no pass, no cost.
+        bool eyeAdaptation = false;
         float lightingHistory = 24.0f;       ///< Frames of temporal accumulation for the lighting buffer.
         /// Frames of lighting history kept where an object moved in the last frames (its shadows, its occlusion, its
         /// surface; MotionVolumes, perf.md "Lighting history"); 0 = off, every pixel keeps lightingHistory.
@@ -155,6 +158,9 @@ export namespace vortex::graphics {
 
         /// @brief Saves the next presented frame as a PNG (blocks until the file is written).
         void RequestScreenshot(const std::filesystem::path& file);
+        /// @brief exposure.md [eye-2]: the last luma measure read back (fx::kLumaWidth x fx::kLumaHeight log2 luminance,
+        /// row-major, top row first), empty before the first; `serial` grows by one with each new measure.
+        std::span<const float> LumaReadback(uint64_t& serial) const;
         /// @brief Reloads SPIR-V from disk and rebuilds every pipeline. Keeps the old ones if anything fails.
         bool ReloadShaders();
 

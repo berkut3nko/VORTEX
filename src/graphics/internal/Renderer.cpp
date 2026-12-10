@@ -3,6 +3,7 @@ module;
 #include <vulkan/vulkan.h>
 #include <vk_mem_alloc.h>
 #include <glm/glm.hpp>
+#include <glm/gtc/packing.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
 // Declarations only: the implementation is compiled once, in the voxel module (MeshImport.cpp).
@@ -65,6 +66,10 @@ namespace vortex::graphics {
         constexpr VkFormat kHdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
         constexpr VkFormat kCountFormat = VK_FORMAT_R8_UNORM;
         constexpr VkFormat kHeadlessFormat = VK_FORMAT_R8G8B8A8_UNORM;
+        /// exposure.md "Eye adaptation": the luma target, fx::kLumaWidth x fx::kLumaHeight log2 luminance, read back every frame.
+        constexpr VkFormat kLumaFormat = VK_FORMAT_R16_SFLOAT;
+        constexpr VkExtent2D kLumaExtent{static_cast<uint32_t>(fx::kLumaWidth), static_cast<uint32_t>(fx::kLumaHeight)};
+        constexpr VkDeviceSize kLumaBytes = static_cast<VkDeviceSize>(fx::kLumaWidth) * fx::kLumaHeight * 2;
 
         constexpr VkDeviceSize kOccBytes = sizeof(voxel::ChunkOccupancy);                       // 1042 words per slot
         constexpr VkDeviceSize kIdBytes = static_cast<VkDeviceSize>(voxel::kChunkVolume);       // 8192 words per slot
@@ -76,15 +81,16 @@ namespace vortex::graphics {
 
         // Present, Hud and Imgui are three intervals inside the one rendering scope of the backbuffer.
         // Upload is the chunk / grid / material copies of SyncVoxelData at the start of the frame (perf.md M0).
-        enum class Pass : uint32_t { GBuffer, Lighting, Composite, Particles, Taa, Present, Hud, Imgui, Upload, Count };
+        // Luma ([eye-2]) runs after TAA when eye adaptation is on; it is last in the list so the older passes keep their places.
+        enum class Pass : uint32_t { GBuffer, Lighting, Composite, Particles, Taa, Present, Hud, Imgui, Upload, Luma, Count };
         constexpr uint32_t kPassCount = static_cast<uint32_t>(Pass::Count);
         constexpr uint32_t kQueryCount = kPassCount * 2;
         constexpr std::array<const char*, kPassCount> kPassNames = {"gbuffer", "lighting", "composite", "particles",
                                                                     "taa",     "present",  "hud",       "imgui",
-                                                                    "upload"};
+                                                                    "upload",  "luma"};
 
         enum class PipelineId : size_t {
-            GBufferWorld, GBufferObjectFront, GBufferObjectInside, Lighting, Composite, CompositeFog, Particles, Taa, Present, Hud, Count
+            GBufferWorld, GBufferObjectFront, GBufferObjectInside, Lighting, Composite, CompositeFog, Particles, Taa, Present, Hud, Luma, Count
         };
         constexpr size_t kPipelineCount = static_cast<size_t>(PipelineId::Count);
 
@@ -189,6 +195,7 @@ namespace vortex::graphics {
         VkDeviceSize BytesPerPixel(VkFormat format) {
             switch (format) {
                 case VK_FORMAT_R8_UNORM: return 1;
+                case VK_FORMAT_R16_SFLOAT: return 2;
                 case VK_FORMAT_R16G16B16A16_SFLOAT: return 8;
                 default: return 4;
             }
@@ -273,6 +280,7 @@ namespace vortex::graphics {
 
             fullscreen(PipelineId::Taa, "taa", "taa.frag.spv", {kHdrFormat});
             fullscreen(PipelineId::Present, "present", "present.frag.spv", {backbufferFormat});
+            fullscreen(PipelineId::Luma, "luma", "luma.frag.spv", {kLumaFormat});   // exposure.md [eye-2]
 
             PipelineDesc& hud = descs[static_cast<size_t>(PipelineId::Hud)];
             hud.name = "hud";
@@ -319,6 +327,8 @@ namespace vortex::graphics {
             Buffer hud;
             Buffer fogPuffs;
             Buffer staging;
+            Buffer lumaReadback;               // exposure.md [eye-2]: the luma target's copy (host-visible)
+            bool lumaPending = false;          // the submitted frame copied the luma target into lumaReadback
             DeletionQueue deletions;
         };
 
@@ -334,6 +344,7 @@ namespace vortex::graphics {
             std::array<Image, 2> lighting;
             std::array<Image, 2> lightCount;
             std::array<Image, 2> taa;
+            Image luma;                        // exposure.md [eye-2]: 24 x 14 log2 luminance
             bool valid = false;
             bool needsClear = true;            // ping-pong targets have undefined contents
 
@@ -343,6 +354,7 @@ namespace vortex::graphics {
                 fn(gVelocity);
                 fn(hdr);
                 fn(backbuffer);
+                fn(luma);
                 for (int i = 0; i < 2; ++i) {
                     fn(gNormal[i]);
                     fn(depth[i]);
@@ -414,6 +426,10 @@ namespace vortex::graphics {
 
         RenderSettings settings;
         RenderStats stats;
+
+        // --- eye adaptation (exposure.md [eye-2]) ---
+        std::vector<float> lumaTexels;             // the last measure read back (log2 luminance)
+        uint64_t lumaSerial = 0;                   // +1 each time a measure arrives
 
         // --- presentation ---
         Swapchain swapchain;
@@ -610,8 +626,10 @@ namespace vortex::graphics {
                 frame.fogPuffs = CreateBuffer(*device, fx::FogPuffs::kSlots * sizeof(fx::GpuFogPuff), storage, BufferKind::CpuToGpu,
                                               std::format("Frame {} fog puffs", i));
                 frame.staging = CreateBuffer(*device, kStagingBytes, 0, BufferKind::Staging, std::format("Frame {} staging", i));
+                frame.lumaReadback = CreateBuffer(*device, kLumaBytes, 0, BufferKind::Readback, std::format("Frame {} luma readback", i));
+                frame.lumaPending = false;
                 if (!frame.uniforms || !frame.instances || !frame.bvh || !frame.drawList || !frame.lights || !frame.particles ||
-                    !frame.hud || !frame.fogPuffs || !frame.staging) {
+                    !frame.hud || !frame.fogPuffs || !frame.staging || !frame.lumaReadback) {
                     return false;
                 }
             }
@@ -622,6 +640,8 @@ namespace vortex::graphics {
             const VkDevice dev = deviceAlive ? device->Handle() : VK_NULL_HANDLE;
             for (FrameContext& frame : frames) {
                 frame.deletions.Flush();
+                DestroyBuffer(*device, frame.lumaReadback);
+                frame.lumaPending = false;
                 DestroyBuffer(*device, frame.staging);
                 DestroyBuffer(*device, frame.fogPuffs);
                 DestroyBuffer(*device, frame.hud);
@@ -724,7 +744,8 @@ namespace vortex::graphics {
                 targets.lightCount[i] = CreateImage2D(*device, kCountFormat, render, color, std::format("lightCount[{}]", i));
                 targets.taa[i] = CreateImage2D(*device, kHdrFormat, render, color, std::format("taa[{}]", i));
             }
-            bool ok = targets.gMaterial && targets.gVelocity && targets.hdr;
+            targets.luma = CreateImage2D(*device, kLumaFormat, kLumaExtent, color | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, "luma");
+            bool ok = targets.gMaterial && targets.gVelocity && targets.hdr && targets.luma;
             for (int i = 0; i < 2; ++i) {
                 ok = ok && targets.gNormal[i] && targets.depth[i] && targets.lighting[i] && targets.lightCount[i] && targets.taa[i];
             }
@@ -1759,6 +1780,51 @@ namespace vortex::graphics {
             EndPass(frame, Pass::Taa);
         }
 
+        /// exposure.md [eye-2]: the TAA output's log2 luminance into the 24 x 14 luma target, copied to this frame's readback
+        /// buffer (ReadLuma takes it when the slot comes round again, two frames later).
+        void PassLuma(FrameContext& frame) {
+            const VkCommandBuffer cmd = frame.cmd;
+            const uint32_t cur = parity;
+            BeginPass(frame, Pass::Luma);   // timestamps either way: a pool with unwritten queries reports no time at all
+            if (!settings.eyeAdaptation) {
+                EndPass(frame, Pass::Luma);
+                return;
+            }
+            TransitionImage(cmd, targets.taa[cur], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            TransitionImage(cmd, targets.depth[cur], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            TransitionImage(cmd, targets.luma, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            const std::array<VkRenderingAttachmentInfo, 1> colors = {ColorClear(targets.luma, kClearZero)};
+            const std::array<TextureBinding, 2> textures = {
+                TextureBinding{"u_LumaSource", targets.taa[cur].view, linearSampler},
+                TextureBinding{"u_GDepth", targets.depth[cur].view, nearestSampler},
+            };
+            BeginRendering(cmd, kLumaExtent, colors, nullptr);
+            const bool drawn = BindPipeline(frame, PipelineId::Luma, kLumaExtent, textures);
+            if (drawn) vkCmdDraw(cmd, 3, 1, 0, 0);
+            vkCmdEndRendering(cmd);
+            if (drawn) {
+                TransitionImage(cmd, targets.luma, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+                VkBufferImageCopy region{};
+                region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+                region.imageSubresource.layerCount = 1;
+                region.imageExtent = VkExtent3D{kLumaExtent.width, kLumaExtent.height, 1};
+                vkCmdCopyImageToBuffer(cmd, targets.luma.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, frame.lumaReadback.handle, 1, &region);
+                frame.lumaPending = true;
+            }
+            EndPass(frame, Pass::Luma);
+        }
+
+        /// The slot's fence has signalled: its luma copy (if any) is the measure of the frame two frames ago.
+        void ReadLuma(FrameContext& frame) {
+            if (!frame.lumaPending || !frame.lumaReadback) return;
+            frame.lumaPending = false;
+            vmaInvalidateAllocation(device->Allocator(), frame.lumaReadback.allocation, 0, VK_WHOLE_SIZE);
+            const auto* halves = static_cast<const uint16_t*>(frame.lumaReadback.mapped);
+            lumaTexels.resize(static_cast<size_t>(fx::kLumaWidth) * fx::kLumaHeight);
+            for (size_t i = 0; i < lumaTexels.size(); ++i) lumaTexels[i] = glm::unpackHalf1x16(halves[i]);
+            ++lumaSerial;
+        }
+
         /// The backbuffer must already be in COLOR_ATTACHMENT_OPTIMAL. Tone-mapped image, then the
         /// HUD quads, then ImGui, in one rendering scope; each has its own timestamp interval.
         void PassPresent(FrameContext& frame, const FrameData& data, VkImageView backbufferView) {
@@ -1842,7 +1908,7 @@ namespace vortex::graphics {
             uint64_t bytes = voxels.occ.size + voxels.ids.size + voxels.grid.size + voxels.materials.size + mapGpu.buffer.size;
             for (const FrameContext& frame : frames) {
                 bytes += frame.uniforms.size + frame.instances.size + frame.bvh.size + frame.drawList.size + frame.lights.size +
-                         frame.particles.size + frame.hud.size + frame.fogPuffs.size + frame.staging.size;
+                         frame.particles.size + frame.hud.size + frame.fogPuffs.size + frame.staging.size + frame.lumaReadback.size;
             }
             targets.ForEach([&bytes](Image& image) {
                 if (image) bytes += static_cast<uint64_t>(image.extent.width) * image.extent.height * BytesPerPixel(image.format);
@@ -1855,6 +1921,7 @@ namespace vortex::graphics {
             device->WaitIdle();
             const VkDevice dev = device->Handle();
             DestroyBuffer(*device, readback);
+            frame.lumaPending = false;   // the copy did not run
             // The fence may be unsignalled and the acquire semaphore signalled: replace both.
             if (frame.fence != VK_NULL_HANDLE) vkDestroyFence(dev, frame.fence, nullptr);
             if (frame.imageAcquired != VK_NULL_HANDLE) vkDestroySemaphore(dev, frame.imageAcquired, nullptr);
@@ -1893,6 +1960,7 @@ namespace vortex::graphics {
             // Nothing recorded by this slot is in use any more.
             frame.deletions.Flush();
             CollectTimings(frame);
+            ReadLuma(frame);
 
             if (vkResetCommandPool(dev, frame.commandPool, 0) != VK_SUCCESS ||
                 vkResetDescriptorPool(dev, frame.descriptorPool, 0) != VK_SUCCESS) {
@@ -1932,6 +2000,7 @@ namespace vortex::graphics {
             PassComposite(frame);
             PassParticles(frame, data);
             PassTaa(frame);
+            PassLuma(frame);
 
             // --- present pass + screenshot: the second batch, the only one that waits for the image ---
             Buffer readback;
@@ -2203,6 +2272,11 @@ namespace vortex::graphics {
     void Renderer::SetUiLayer(UiLayer* ui) { m_Impl->ui = ui; }
 
     bool Renderer::RenderFrame(const FrameInput& input) { return m_Impl->RenderFrame(input); }
+
+    std::span<const float> Renderer::LumaReadback(uint64_t& serial) const {
+        serial = m_Impl->lumaSerial;
+        return m_Impl->lumaTexels;
+    }
 
     void Renderer::RequestScreenshot(const std::filesystem::path& file) {
         if (file.empty()) {
