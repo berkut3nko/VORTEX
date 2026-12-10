@@ -282,3 +282,41 @@ TEST(BuildingDoors, AWideDoorWaitsWhileAPlayerStandsInItsDoorway) {
     StepDoorsFor(f, set, out, 1);
     EXPECT_TRUE(set.Doors().contains(0));
 }
+
+// [spread-S2] A door hinged in a plank jamb rests in it (two anchors); when the jamb burns away (burnt planks leave air)
+// the door is freed and the set forgets it as lost: no door is left hanging in the air. A doorway with no solid jamb
+// builds its door without anchors (else it would be freed at once).
+TEST(BuildingDoors, ADoorWhoseJambBurnsAwayIsFreedAndLost) {
+    const auto plan = std::make_shared<const std::vector<sim::BuildingDoor>>(sim::PlanBuildingDoors(Plan(), kDoorVoxel, DoorIds()));
+    const auto it = std::ranges::find_if(*plan, [](const sim::BuildingDoor& d) { return d.key == 0; });
+    ASSERT_NE(it, plan->end());
+    const scene::MechanismDesc& planned = it->leaf.desc;
+    ASSERT_EQ(planned.anchorCount, 2);
+    DoorField f;
+    ASSERT_TRUE(f.initialized);
+    const voxel::WorldMaterials ids = DoorIds();
+    // The hinge jamb as a planks column from the sill to the head.
+    const glm::ivec3 jamb0 = planned.anchors[0] - glm::ivec3(0, 1, 0);
+    const glm::ivec3 jamb1 = planned.anchors[1] + glm::ivec3(1, 2, 1);   // [min, max)
+    ASSERT_GT(f.simulation.World().FillBox(jamb0, jamb1, ids.planks), 0u);
+    sim::DoorSet set(plan);
+    const glm::dvec3 feet[] = {{5.0, kDoorGround, 0.5}};
+    StepDoorsFor(f, set, feet, 2);
+    ASSERT_TRUE(set.Doors().contains(0));
+    const scene::Entity door = set.Doors().at(0);
+    EXPECT_EQ(f.simulation.Scene().TryGet<scene::Mechanism>(door)->desc.anchorCount, 2) << "the jamb holds the hinge";
+    for (const auto& [key, e] : set.Doors())
+        if (key != 0) EXPECT_EQ(f.simulation.Scene().TryGet<scene::Mechanism>(e)->desc.anchorCount, 0) << "no jamb, no anchors: key " << key;
+    // The jamb burns to air: the door is freed, and the next step loses it.
+    f.simulation.World().FillBox(jamb0, jamb1, 0);
+    const sim::MechanismStepResult freed = sim::StepMechanisms(f.simulation, f.simulation.Tick(), true);
+    ASSERT_EQ(freed.changes.size(), 1u);
+    EXPECT_EQ(freed.changes.front().entity, door);
+    EXPECT_NE(freed.changes.front().segment.flags & scene::MechanismFlag_Freed, 0) << "freed, not left hanging";
+    EXPECT_EQ(f.simulation.Scene().TryGet<scene::Mechanism>(door), nullptr) << "an ordinary body from here (it falls)";
+    const auto r = StepDoorsFor(f, set, feet, 1);
+    EXPECT_NE(std::ranges::find(r.front().lost, 0u), r.front().lost.end());
+    EXPECT_FALSE(set.Doors().contains(0));
+    StepDoorsFor(f, set, feet, 2);
+    EXPECT_FALSE(set.Doors().contains(0)) << "a lost door is not built again";
+}

@@ -22,6 +22,27 @@ namespace vortex::sim::castplan {
     void CastPlanner::Apply() {
         uint64_t opWork = 0;
         uint32_t bytes = kCastFxBytes + 2u + 12u * static_cast<uint32_t>(out.drawnPointsQ.size());
+        // [spread-S2] An owner expires a lifetime after its last landing when that landing is at or after its due tick (a
+        // Pitchfall lobbed far landed its pitch after its owner had expired, and nothing removed it), or always for a
+        // pitch fill (spread.md "[spread-S2]: fire in a session", item 4).
+        {
+            std::vector<uint32_t> lastLand(owners.size(), 0);
+            std::vector<bool> lands(owners.size(), false);
+            const auto land = [&](int owner, uint32_t tick) {
+                if (owner < 0 || static_cast<size_t>(owner) >= owners.size()) return;
+                const size_t i = static_cast<size_t>(owner);
+                lastLand[i] = lands[i] ? std::max(lastLand[i], tick) : tick;
+                lands[i] = true;
+            };
+            for (const PlannedOp& planned : preOps) land(planned.owner, arrival);
+            for (const PlannedOp& planned : nowOps) land(planned.owner, arrival);
+            for (const auto& [planned, tick] : timedOps) land(planned.owner, tick);
+            for (const PlannedBand& band : bands) land(band.owner, tRun + std::max(out.flightTicks + band.along, band.minTicks) + band.extra);
+            for (size_t i = 0; i < owners.size(); ++i) {
+                if (!lands[i] || i >= ownerLife.size()) continue;
+                if (ownerFromLanding[i] || lastLand[i] >= owners[i].dueTick) owners[i].dueTick = std::max(owners[i].dueTick, lastLand[i] + ownerLife[i]);
+            }
+        }
         std::vector<uint32_t> ownerIds(owners.size(), 0);
         std::vector<bool> ownerMade(owners.size(), false);
         const auto ownerId = [&](int index) {

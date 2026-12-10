@@ -1,7 +1,7 @@
 // Fire offline (docs/design/spread.md stage S1): the driver's logical steps and credit, the step's independence of chunk
 // order and threads, fire across chunk faces, the Kindle caps, stage changes that re-cook nothing, a burnout that
 // releases what it held, a burning piece that lights the floor where it lands, and pitch (magic.md's Thermal) that
-// burns out by the rule and lights timber offline while a session keeps its expiry.
+// burns out by the rule and lights timber, offline and in a session ([spread-S2]: the step as MapMask ops, budgets).
 
 #include <gtest/gtest.h>
 
@@ -310,12 +310,11 @@ TEST(Spread, PitchClimbsAndLightsTimber) {
     EXPECT_GE(yard.driver.Stats().lowestStepIgnition, G);
 }
 
-// A session world (sim::ServerConfig: no fire) keeps pitch's expiry: two servers fed the same Pitchfall have equal
-// worlds, the pitch goes with Unknit at its lifetime and no edit list is kept for a fire driver. Offline the same cast
-// leaves the pitch to the fire rule: no expiry op takes it.
-TEST(Spread, SessionsKeepPitchExpiryAndNeverStep) {
-    sim::SimulationConfig asked = SpreadConfig(2, true);
-    EXPECT_FALSE(sim::ServerConfig(asked).spread);
+// [spread-S2] A session world (sim::ServerConfig) runs the fire as the offline game does: two servers fed the same
+// Pitchfall and driven by their own drivers have equal worlds, and the pitch burns out by the rule within
+// kPitchBurnoutTicks of its landing (two slots of slack: the first step waits for a slot). Offline alike.
+TEST(Spread, PitchBurnsOutInASessionAndOffline) {
+    EXPECT_TRUE(sim::ServerConfig(SpreadConfig(2, false)).spread) << "a session server runs the fire";
     const auto castPitchfall = [](sim::Simulation& simulation, sim::CastContext& ctx, const sim::SpellTable& table) {
         sim::SpellCast c;
         c.player = 1;
@@ -338,53 +337,226 @@ TEST(Spread, SessionsKeepPitchExpiryAndNeverStep) {
                 }
         return n;
     };
-    // Two session servers.
     std::vector<uint64_t> hashes;
-    for (int i = 0; i < 2; ++i) {
-        sim::Simulation server(sim::ServerConfig(SpreadConfig(2, true)));
+    for (int i = 0; i < 3; ++i) {
+        const bool session = i < 2;
+        sim::Simulation simulation(session ? sim::ServerConfig(SpreadConfig(2, true)) : SpreadConfig(2, true));
         voxel::MaterialLibrary scratch;
         const voxel::WorldMaterials ids = voxel::RegisterDefaultWorldMaterials(scratch);
-        ASSERT_TRUE(server.Initialize(voxel::CreateFlatGenerator(G, ids.grass, ids.stone)));
-        server.World().LoadBlocking(glm::dvec3(0.0, kGround, 0.0));
+        ASSERT_TRUE(simulation.Initialize(voxel::CreateFlatGenerator(G, ids.grass, ids.stone)));
+        simulation.World().LoadBlocking(glm::dvec3(0.0, kGround, 0.0));
         sim::CastContext ctx;
-        ctx.walls = sim::WindowWalls(server.World());
-        const uint32_t t0 = server.Tick();
-        const sim::CastSpellResult r = castPitchfall(server, ctx, table);
+        ctx.walls = sim::WindowWalls(simulation.World());
+        sim::SpreadDriver driver;
+        const uint32_t t0 = simulation.Tick();
+        const sim::CastSpellResult r = castPitchfall(simulation, ctx, table);
         ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+        const uint32_t landed = t0 + r.flightTicks;
         uint32_t burning = 0;
-        while (server.Tick() <= t0 + table.spells[sim::kPitchfall].lifetimeTicks) {
-            sim::RunScheduled(server, table, ctx, server.Tick(), {});
-            if (server.Tick() == t0 + r.flightTicks + 1) burning = pitchIn(server);
-            server.StepPhysics();
+        while (simulation.Tick() <= landed + sim::kPitchBurnoutTicks + 2 * sim::kSpreadSlotTicks) {
+            sim::RunScheduled(simulation, table, ctx, simulation.Tick(), {});
+            driver.Tick(simulation);
+            if (simulation.Tick() == landed + 1) burning = pitchIn(simulation);
+            simulation.StepPhysics();
         }
-        EXPECT_GT(burning, 100u);
-        EXPECT_EQ(pitchIn(server), 0u) << "Unknit took it at its lifetime";
-        EXPECT_TRUE(server.World().TakeEditedChunks().empty()) << "no edit list without fire";
-        hashes.push_back(voxel::WorldHash(server.World(), server.World().WindowMinChunk(),
-                                          server.World().WindowMinChunk() + server.World().WindowSize()).hash);
+        EXPECT_GT(burning, 100u) << i;
+        EXPECT_EQ(pitchIn(simulation), 0u) << "the fire rule burnt it out (" << (session ? "session" : "offline") << ")";
+        EXPECT_GT(driver.Stats().steps, 0u);
+        EXPECT_EQ(driver.Stats().mismatched, 0u);
+        hashes.push_back(voxel::WorldHash(simulation.World(), simulation.World().WindowMinChunk(),
+                                          simulation.World().WindowMinChunk() + simulation.World().WindowSize()).hash);
     }
-    EXPECT_EQ(hashes[0], hashes[1]);
-    // Offline with fire: no Unknit at the lifetime; the driver burns it out.
-    sim::Simulation offline(SpreadConfig(2, true));
+    EXPECT_EQ(hashes[0], hashes[1]) << "two session servers";
+    EXPECT_EQ(hashes[0], hashes[2]) << "a session server and the offline game take one path";
+}
+
+// [spread-S2] The step writes only through MapMask ops: a second world that applies the driver's ops in order (as a
+// client applies the stream) equals the world the driver stepped, at every slot, and the fire goes out on both.
+TEST(Spread, AnotherWorldFedTheOpsBurnsTheSame) {
+    SpreadYard a;
+    SpreadYard b(2, false);   // no driver of its own: a client
+    ASSERT_TRUE(a.initialized && b.initialized);
+    const voxel::WorldMaterials& m = a.Ids();
+    for (SpreadYard* yard : {&a, &b}) {
+        yard->World().FillBox({0, G, 0}, {40, G + 1, 40}, m.planks);                 // a floor across chunk faces
+        yard->World().FillBox({0, G + 1, 0}, {1, G + 24, 40}, m.planks);              // a wall on its west edge
+        yard->World().FillBox({20, G + 1, 20}, {22, G + 20, 22}, m.wood);            // a post
+        yard->World().FillBox({10, G + 20, 10}, {30, G + 21, 30}, m.thatch);         // a thatch roof over the post
+        yard->World().FillBox({14, G, 14}, {16, G + 1, 16}, m.water);                // a puddle in the floor: wet timber
+        (void)yard->World().TakeEditedChunks();
+    }
+    std::vector<sim::AppliedOp> ops;
+    ASSERT_EQ(a.driver.Kindle(a.simulation, SpreadYard::M({1, G + 1, 1}), sim::kKindleRadiusMetres, nullptr, &ops), sim::KindleResult::Done);
+    // A Kindle lights wet timber at the puddle's rim too (a map never reads a neighbour): the rule quenches it.
+    ASSERT_EQ(a.driver.Kindle(a.simulation, SpreadYard::M({12, G, 15}), sim::kKindleRadiusMetres, nullptr, &ops), sim::KindleResult::Done);
+    uint32_t slots = 0, maxOps = 0;
+    while (slots < 2000) {
+        const std::vector<sim::BlastResult> sites = a.driver.Tick(a.simulation, nullptr, &ops);
+        for (const sim::BlastResult& site : sites)
+            for (const sim::AppliedOp& applied : site.ops) ops.push_back(applied);
+        maxOps = std::max<uint32_t>(maxOps, static_cast<uint32_t>(ops.size()));
+        for (const sim::AppliedOp& applied : ops) {
+            EXPECT_TRUE(applied.op.kind == sim::WorldOpKind::MapMask || applied.op.kind == sim::WorldOpKind::MapShape ||
+                        applied.op.kind == sim::WorldOpKind::Detach || applied.op.kind == sim::WorldOpKind::ClearMask);
+            sim::ApplyOp(b.World(), applied.op);
+        }
+        ops.clear();
+        a.simulation.StepPhysics();
+        b.simulation.StepPhysics();
+        if (a.simulation.Tick() % sim::kSpreadSlotTicks == 1) {
+            ++slots;
+            ASSERT_EQ(a.Hash(), b.Hash()) << "slot " << slots;
+            if (a.driver.BurningVoxels() == 0 && a.driver.Stats().steps > 0) break;
+        }
+    }
+    EXPECT_EQ(a.driver.BurningVoxels(), 0u) << "the fire went out";
+    EXPECT_EQ(a.Count({-8, G, -8}, {48, G + 32, 48}, [&a](uint8_t id) { return a.Burning(id); }), 0u);
+    EXPECT_EQ(a.Count({0, G + 20, 0}, {40, G + 21, 40}, [&m](uint8_t id) { return id == m.thatch; }), 0u) << "the roof caught and burnt";
+    EXPECT_GT(a.driver.Stats().quenched, 0u) << "the puddle quenched its rim";
+    EXPECT_EQ(a.driver.Stats().mismatched, 0u);
+    EXPECT_EQ(a.Hash(), b.Hash());
+    const sim::SpreadStats& st = a.driver.Stats();
+    std::printf("house: %u steps, %llu ops, %llu bytes (max %u a step), %llu ignited, %llu burned out\n", st.steps,
+                static_cast<unsigned long long>(st.ops), static_cast<unsigned long long>(st.bytes), st.bytesMax,
+                static_cast<unsigned long long>(st.ignited), static_cast<unsigned long long>(st.burnedOut));
+}
+
+// [spread-S2] The byte credit: a spent credit holds the slots (the step index does not move) until it refills; the
+// burning cap: a driver holding kMaxBurningVoxels lights nothing new, and what burns still burns down.
+TEST(Spread, ByteCreditAndBurningCapHoldTheFire) {
+    SpreadYard yard;
+    ASSERT_TRUE(yard.initialized);
+    const voxel::WorldMaterials& m = yard.Ids();
+    yard.World().FillBox({0, G, 0}, {16, G + 1, 16}, m.planks);
+    ASSERT_EQ(yard.driver.Kindle(yard.simulation, SpreadYard::M({8, G, 8})), sim::KindleResult::Done);
+    yard.Steps(2);
+    const uint32_t s = yard.driver.StepIndex();
+    yard.driver.SetByteCredit(-3 * sim::kSpreadBytesPerStep);
+    for (uint32_t t = 0; t < 2 * sim::kSpreadSlotTicks; ++t) yard.Tick();
+    EXPECT_EQ(yard.driver.StepIndex(), s) << "two slots waited";
+    EXPECT_EQ(yard.driver.Stats().slotsWaitedBytes, 2u);
+    yard.Steps(1);
+    EXPECT_EQ(yard.driver.StepIndex(), s + 1);
+
+    // A field of pitch over the cap beside a planks strip: nothing new lights while it burns.
+    SpreadYard capped;
+    ASSERT_TRUE(capped.initialized);
+    capped.World().FillBox({-80, G, -80}, {80, G + 2, 46}, m.pitch);   // 160 x 2 x 126 = 40 320 burning voxels
+    capped.World().FillBox({-80, G, 46}, {80, G + 2, 48}, m.planks);
+    capped.Steps(16);
+    EXPECT_GE(capped.driver.Stats().peakBurningVoxels, sim::kMaxBurningVoxels);
+    EXPECT_GT(capped.driver.Stats().withheld, 0u);
+    EXPECT_EQ(capped.Count({-80, G, 46}, {80, G + 2, 48}, [&m](uint8_t id) { return id != m.planks; }), 0u) << "the front waits";
+    capped.Steps(60);
+    EXPECT_EQ(capped.Count({-80, G, -80}, {80, G + 2, 46}, [&m](uint8_t id) { return id >= m.pitch && id <= m.pitchLast; }), 0u)
+        << "the pitch burnt out under the cap";
+}
+
+// [spread-S2] A burning chunk that leaves the window stays in the index (dormant) and burns on when it is loaded again;
+// a dormant chunk counts for no cap. Adopt and Forget hand a chunk between zones.
+TEST(Spread, ADormantChunkBurnsOnWhenLoadedAgain) {
+    SpreadYard yard;
+    ASSERT_TRUE(yard.initialized);
+    yard.driver.mayIndex = [](const glm::ivec3&) { return true; };   // a zoned driver: it records dropped chunks
+    const voxel::WorldMaterials& m = yard.Ids();
+    yard.World().FillBox({0, G, 0}, {8, G + 1, 8}, m.pitch);
+    yard.Steps(1);
+    const glm::ivec3 chunk = voxel::VoxelToChunk(glm::ivec3(0, G, 0));
+    ASSERT_TRUE(yard.driver.Indexes(chunk));
+    sim::SpreadDriver other;
+    other.Adopt(yard.World(), chunk);
+    EXPECT_TRUE(other.Indexes(chunk));
+    EXPECT_EQ(other.Stats().adopted, 1u);
+    other.Forget(chunk);
+    EXPECT_FALSE(other.Indexes(chunk));
+    sim::SpreadDriver filtered;
+    filtered.mayIndex = [](const glm::ivec3&) { return false; };
+    filtered.Adopt(yard.World(), chunk);
+    EXPECT_TRUE(filtered.Indexes(chunk)) << "Adopt passes the filter";
+    // Move the window away until the chunk unloads (no fire step meanwhile, so it still burns), then back.
+    const glm::dvec3 far[] = {glm::dvec3(0.0, kGround, 400.0)};
+    for (int i = 0; i < 400 && yard.World().IsChunkLoaded(chunk); ++i) {
+        yard.simulation.UpdateStreaming(far[0], far);
+        yard.simulation.Jobs().WaitIdle();
+    }
+    ASSERT_FALSE(yard.World().IsChunkLoaded(chunk));
+    yard.Steps(1);
+    EXPECT_TRUE(yard.driver.Indexes(chunk)) << "dormant, still indexed";
+    EXPECT_EQ(yard.driver.TakeDropped().size(), 1u);
+    EXPECT_EQ(yard.driver.BurningChunks(), 0u) << "a dormant chunk counts for no cap";
+    const glm::dvec3 home[] = {glm::dvec3(0.0, kGround, 0.0)};
+    for (int i = 0; i < 400 && !yard.World().IsChunkLoaded(chunk); ++i) {
+        yard.simulation.UpdateStreaming(home[0], home);
+        yard.simulation.Jobs().WaitIdle();
+    }
+    ASSERT_TRUE(yard.World().IsChunkLoaded(chunk));
+    EXPECT_GT(yard.Count({0, G, 0}, {8, G + 1, 8}, [&m](uint8_t id) { return id >= m.pitch && id <= m.pitchLast; }), 0u) << "the store kept it";
+    yard.Steps(1);
+    EXPECT_EQ(yard.driver.BurningChunks(), 1u) << "awake again";
+    yard.Steps(60);
+    EXPECT_EQ(yard.Count({0, G, 0}, {8, G + 1, 8}, [&m](uint8_t id) { return id >= m.pitch && id <= m.pitchLast; }), 0u)
+        << "it burnt out once loaded again";
+}
+
+// [spread-S2] A fill that lands after its lifetime still expires (spread.md "[spread-S2]: fire in a session", item 4):
+// with a lifetime shorter than the lob's flight, the old owner expired before its pitch landed and the pitch stayed
+// for good. Now the owner is due a lifetime after its last band. No fire driver: the registry alone takes it.
+TEST(Spread, AFillThatLandsAfterItsLifetimeStillExpires) {
+    sim::SpellTable table = sim::BuildSpellTable(kVs);
+    table.spells[sim::kPitchfall].lifetimeTicks = 4;
+    sim::Simulation simulation(SpreadConfig(2, false));
     voxel::MaterialLibrary scratch;
     const voxel::WorldMaterials ids = voxel::RegisterDefaultWorldMaterials(scratch);
-    ASSERT_TRUE(offline.Initialize(voxel::CreateFlatGenerator(G, ids.grass, ids.stone)));
-    offline.World().LoadBlocking(glm::dvec3(0.0, kGround, 0.0));
+    ASSERT_TRUE(simulation.Initialize(voxel::CreateFlatGenerator(G, ids.grass, ids.stone)));
+    simulation.World().LoadBlocking(glm::dvec3(0.0, kGround, 0.0));
     sim::CastContext ctx;
-    ctx.walls = sim::WindowWalls(offline.World());
-    sim::SpreadDriver driver;
-    const uint32_t t0 = offline.Tick();
-    const sim::CastSpellResult r = castPitchfall(offline, ctx, table);
-    ASSERT_EQ(r.refusal, sim::SpellRefusal::None);
-    const uint32_t landed = t0 + r.flightTicks;
-    uint32_t atLifetime = 0;
-    while (offline.Tick() <= landed + sim::kPitchBurnoutTicks + sim::kSpreadSlotTicks) {
-        sim::RunScheduled(offline, table, ctx, offline.Tick(), {});
-        driver.Tick(offline);
-        if (offline.Tick() == t0 + table.spells[sim::kPitchfall].lifetimeTicks + 1) atLifetime = pitchIn(offline);
-        offline.StepPhysics();
+    ctx.walls = sim::WindowWalls(simulation.World());
+    sim::SpellCast c;
+    c.player = 1;
+    c.team = 1;
+    c.spell = sim::kPitchfall;
+    c.eye = glm::dvec3(0.0625, kGround + kEye, 0.0625);
+    c.dir = glm::vec3(1.0f, 0.0f, 0.0f);
+    c.gesture = GestureOf(sim::GestureKind::Fall, {Q({6.0, kGround + 0.5, 0.0625}), Q({6.0, kGround, 0.0625})});
+    const uint32_t t0 = simulation.Tick();
+    const sim::CastSpellResult r = sim::CastSpell(simulation, table, c, ctx, {});
+    ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+    ASSERT_GT(r.flightTicks, 4u) << "the fill lands after the lifetime";
+    const auto pitchIn = [&simulation, &ids]() {
+        uint32_t n = 0;
+        for (int z = -48; z < 48; ++z)
+            for (int y = G - 2; y < G + 8; ++y)
+                for (int x = -16; x < 96; ++x) {
+                    const uint8_t id = simulation.World().GetVoxel({x, y, z});
+                    n += id >= ids.pitch && id <= ids.pitchLast ? 1u : 0u;
+                }
+        return n;
+    };
+    uint32_t most = 0;
+    while (simulation.Tick() <= t0 + r.flightTicks + 600) {
+        sim::RunScheduled(simulation, table, ctx, simulation.Tick(), {});
+        most = std::max(most, pitchIn());
+        simulation.StepPhysics();
     }
-    EXPECT_EQ(pitchIn(offline), 0u) << "the fire rule burnt it out";
-    EXPECT_GT(driver.Stats().steps, 0u);
-    std::printf("offline pitch: %u voxels still burning at the session lifetime\n", atLifetime);
+    EXPECT_GT(most, 0u) << "the pitch landed";
+    EXPECT_EQ(pitchIn(), 0u) << "and its owner took it away";
+}
+
+// [spread-S2] No fire lights in a spawn area (magic.md "Readability rules" 10: no spell reaches an enemy spawn; fire is
+// nobody's, so every spawn area is closed to it): a planks strip that runs into a noFire box burns up to its edge and
+// no further, and a spark inside the box lights nothing.
+TEST(Spread, NoFireLightsInASpawnArea) {
+    SpreadYard yard;
+    ASSERT_TRUE(yard.initialized);
+    const voxel::WorldMaterials& m = yard.Ids();
+    yard.driver.noFire = {{glm::ivec3(8, G - 4, -4), glm::ivec3(48, G + 8, 12)}};
+    yard.World().FillBox({0, G, 0}, {32, G + 1, 8}, m.planks);
+    EXPECT_EQ(yard.driver.Kindle(yard.simulation, SpreadYard::M({20, G, 4})), sim::KindleResult::Nothing) << "a spark in the spawn area";
+    EXPECT_GT(yard.driver.Stats().guarded, 0u);
+    ASSERT_EQ(yard.driver.Kindle(yard.simulation, SpreadYard::M({2, G, 4})), sim::KindleResult::Done);
+    yard.Steps(200);
+    EXPECT_LT(yard.Count({0, G, 0}, {8, G + 1, 8}, [&m](uint8_t id) { return id == m.planks; }), 64u) << "the strip outside burned";
+    EXPECT_EQ(yard.Count({8, G, 0}, {32, G + 1, 8}, [&m](uint8_t id) { return id != m.planks; }), 0u) << "nothing lit inside";
+    EXPECT_GT(yard.driver.Stats().guarded, 1u);
+    EXPECT_EQ(yard.driver.BurningVoxels(), 0u) << "the fire outside burnt out";
 }

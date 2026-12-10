@@ -354,6 +354,8 @@ export namespace vortex::net {
         uint32_t refusedMovesCharged = 0; ///< Dash and Meteor Leap runs refused after their move started: charged their mana anyway
         uint32_t spellOps = 0;            ///< terrain operations of spells: at the cast, and scheduled ones (bands, blows, expiries, site checks)
         uint64_t spellBytes = 0;          ///< event bytes of spells: their CastFx, operations, object events and zone events
+        uint32_t spreadOps = 0;           ///< [spread-S2] fire's terrain operations (steps, landings, site checks)
+        uint64_t spreadBytes = 0;         ///< [spread-S2] their event bytes (never on the cast queue's credit)
         uint32_t zonesEmitted = 0;        ///< ZoneStart events
         uint32_t zonesCancelled = 0;      ///< ZoneCancel events
         uint32_t runeBursts = 0;          ///< Rune Trap runes burst under an enemy
@@ -542,6 +544,9 @@ export namespace vortex::net {
         /// @brief [mag-2] The `Magic: server: casts N, refused R, ops O, bytes B, scheduled S, sites C` and the `Zones:
         /// emitted Z, late 0, cancelled C` lines (the server's zones are never late).
         std::string MagicLine() const;
+        /// [spread-S2] The `Spread:` line of each sim zone's fire (sim::FormatSpreadLine; one line per zone), then
+        /// `Spread: server: ops N, bytes B`.
+        std::string SpreadLine() const;
         std::string ZonesLine() const;
         /// @brief [mag-2] The caster state (form cooldowns, elements) of the player in `slot`.
         sim::CasterState Caster(uint8_t slot) const;

@@ -45,7 +45,8 @@ namespace vortex::sim {
         // The metre volume in voxels of this world (kServerReplicatedPieceVoxels at the default size).
         config.scene.replicatedPieceVoxels =
             scene::VoxelsForVolume(kServerReplicatedPieceVolume, static_cast<double>(config.world.voxelSize));
-        config.spread = false;
+        // [spread-S2] Fire runs on the server: every sim zone steps it and emits the step's ops (spread.md).
+        config.spread = true;
         config.replication.enabled = true;
         return config;
     }

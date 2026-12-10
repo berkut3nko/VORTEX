@@ -18,9 +18,9 @@ export namespace vortex::voxel {
     //  index `s` and the world coordinates only. Integers only; no randomness.
 
     enum class SpreadKind : uint8_t { None = 0, Flammable = 1, Burning = 2, GroundCover = 3, WetSource = 4 };
-    /// Fire classes. Pitch is laid burning (no kindle stages) and never catches from a neighbour.
-    enum SpreadClass : uint8_t { Class_None = 0, Class_Planks = 1, Class_Wood = 2, Class_Foliage = 3, Class_Pitch = 4 };
-    inline constexpr uint32_t kSpreadClassCount = 5;
+    /// Fire classes. Pitch is laid burning (no kindle stages) and never catches from a neighbour. Thatch is [spread-S2]'s.
+    enum SpreadClass : uint8_t { Class_None = 0, Class_Planks = 1, Class_Wood = 2, Class_Foliage = 3, Class_Pitch = 4, Class_Thatch = 5 };
+    inline constexpr uint32_t kSpreadClassCount = 6;
 
     inline constexpr int kSpreadPad = 4;
     inline constexpr int kSpreadBoxEdge = kChunkSize + 2 * kSpreadPad;                     ///< 40

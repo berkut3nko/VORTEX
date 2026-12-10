@@ -148,7 +148,8 @@ namespace vortex::sim {
             int count;
             uint16_t cost;
         };
-        const Run fire[] = {{m.planksK1, 6, 19}, {m.planksB1, 6, 12}, {m.woodK1, 8, 24}, {m.woodB1, 8, 14}, {m.foliageK1, 3, 3}, {m.foliageB1, 2, 2}};
+        const Run fire[] = {{m.planksK1, 6, 19}, {m.planksB1, 6, 12}, {m.woodK1, 8, 24}, {m.woodB1, 8, 14}, {m.foliageK1, 3, 3}, {m.foliageB1, 2, 2},
+                            {m.thatchK1, 2, 5}, {m.thatchB1, 3, 3}};
         for (const Run& run : fire)
             for (int i = 0; i < run.count; ++i) c[static_cast<uint8_t>(run.first + i)] = run.cost;
         c[m.charredWood] = 10;

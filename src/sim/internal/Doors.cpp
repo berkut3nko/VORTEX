@@ -98,6 +98,12 @@ namespace vortex::sim {
                 t.desc.useBox = t.desc.blockBox = {glm::ivec3(0), size};
                 t.desc.hingeBox = {hinge, hinge + glm::ivec3(1, size.y, 1)};
                 t.desc.pushAxis = alongX ? 4 : 0;   // the leaf's normal
+                // The hinge rests in the jamb beside it, near the sill and near the head: when fire or a blast leaves both
+                // voxels air, the door is freed (sim::StepMechanisms, anchors) and the set forgets it, never left in the air.
+                const int jamb = hingeHigh ? hi : lo - 1;
+                const auto jambVoxel = [&](int y) { return alongX ? glm::ivec3(jamb, y, through) : glm::ivec3(through, y, jamb); };
+                t.desc.anchorCount = 2;
+                t.desc.anchors = {jambVoxel(y0 + 1), jambVoxel(y0 + height - 2)};
                 out.push_back(std::move(door));
             }
         }
@@ -204,6 +210,10 @@ namespace vortex::sim {
             one.mechanisms.push_back(door.leaf);
             const voxel::VoxelModel& shared = *door.leaf.model;
             one.mechanisms.back().model = std::make_shared<voxel::VoxelModel>(shared.Volume(), shared.Palette(), shared.Name());
+            // A doorway with no solid jamb (a ruin's gap, a test field) gives the hinge nothing to rest in: no anchors, or
+            // the door would be freed at once.
+            scene::MechanismDesc& desc = one.mechanisms.back().desc;
+            if (desc.anchorCount == 2 && world.GetVoxel(desc.anchors[0]) == 0 && world.GetVoxel(desc.anchors[1]) == 0) desc.anchorCount = 0;
             const std::vector<scene::Entity> e = CreateTemplateMechanisms(simulation, one);
             if (e.empty() || e.front() == scene::kNoEntity) continue;
             m_Live[key] = e.front();

@@ -471,6 +471,10 @@ namespace vortex::sim::castplan {
         glm::dvec2 dashDir{0.0};
         std::vector<std::pair<uint16_t, uint32_t>> cancels;
         std::vector<KnitOwnerInfo> owners;
+        /// [spread-S2] Per owner: its lifetime, and whether it lives that long after its last landing even when it lands
+        /// before its due tick (a pitch fill: its expiry is the backstop of the fire rule).
+        std::vector<uint32_t> ownerLife;
+        std::vector<bool> ownerFromLanding;
         std::vector<PlannedOp> nowOps;
         std::vector<BlastSite> bores;
         uint64_t boreSliceWork = 0;

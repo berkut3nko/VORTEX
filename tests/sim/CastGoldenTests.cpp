@@ -388,11 +388,14 @@ namespace {
     // Molten Pour ran the pour grid (magic.md "Molten Pour's pour"; 0xd40ed8c09fd9eda2 before), and again when the grid's box
     // sweep joined its visits (0xc6de25fdf9cda2ab before; the ops are the same), and again when the caster's team mate
     // (target 31) got friendly fire's damage events (fight.md "Friendly fire"; 0x7c7b25e25b76c72a before, and still that
-    // with target 31's events left out: the ops are the same), and again when the Meltdown Beam went and the overcharge came
-    // (magic.md "The overcharge": the script's full-charge beam became an overcharged Fireball, the Fireball's power 4.375;
-    // 0x78494780294d68cc before).
-    constexpr uint64_t kOfflineGolden = 0x41aa0821cb476158;
-    constexpr uint64_t kServerGolden = 0x41aa0821cb476158;
+    // with target 31's events left out: the ops are the same), and again for [spread-S2] (0x78494780294d68cc for both
+    // before): the Turning table maps more materials (Heat lights timber, Ignite lights every flammable class), and
+    // ServerConfig now runs fire, so the server's pitch owners keep their expiry backstop (kPitchBackstopTicks) where the
+    // offline run without fire keeps the spell's lifetime. This script runs no fire driver, so the two runs differ. And
+    // again when the Meltdown Beam went and the overcharge came (magic.md "The overcharge": the script's full-charge beam
+    // became an overcharged Fireball, the Fireball's power 4.375; 0xebf1ae5189d25da3 and 0x32f3e0e7587bb286 before).
+    constexpr uint64_t kOfflineGolden = 0xfda1ee7e612c18b1;
+    constexpr uint64_t kServerGolden = 0x19c514dd49f291f0;
 }
 
 TEST(CastGolden, EveryOpOfEverySpellIsAsBefore) {

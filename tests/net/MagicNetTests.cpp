@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <map>
 #include <memory>
@@ -679,8 +680,11 @@ TEST(Magic, ThermalSpellsReplicateWithEqualHashes) {
                                                   << static_cast<int>(a.rejections[tick + 120]) << ", firestorm "
                                                   << static_cast<int>(a.rejections[tick + 180]);
     const glm::ivec3 centre = glm::ivec3(y.Feet(slotA) / 0.125f) + glm::ivec3(0, 0, -80);
-    EXPECT_GT(VoxelsOf(y.server.Simulation().World(), DefaultIds().pitch, centre - glm::ivec3(48, 8, 40), centre + glm::ivec3(48, 24, 72)).size(), 0u)
-        << "the Firestorm's band still burns behind its front";
+    // The Firestorm's band still burns behind its front (pitch in any burn stage: [spread-S2] runs the fire rule).
+    uint32_t pitchLeft = 0;
+    for (uint8_t id = DefaultIds().pitch; id <= DefaultIds().pitchLast && id != 0; ++id)
+        pitchLeft += static_cast<uint32_t>(VoxelsOf(y.server.Simulation().World(), id, centre - glm::ivec3(48, 8, 40), centre + glm::ivec3(48, 24, 72)).size());
+    EXPECT_GT(pitchLeft, 0u) << "the Firestorm's band still burns behind its front";
     EXPECT_EQ(b.client->Stats().castFx, 4u);
     EXPECT_TRUE(y.HashesEqual());
     // The overcharged Fireball: spell 9 held 2 s over the wire; its larger Heat sphere and blast replicate alike.
@@ -694,7 +698,8 @@ TEST(Magic, ThermalSpellsReplicateWithEqualHashes) {
     EXPECT_TRUE(y.HashesEqual());
     // The pitch burns out and the metal cools everywhere alike.
     y.Passes(300);
-    EXPECT_EQ(VoxelsOf(y.server.Simulation().World(), DefaultIds().pitch, centre - glm::ivec3(64, 8, 64), centre + glm::ivec3(64, 24, 64)).size(), 0u);
+    for (uint8_t id = DefaultIds().pitch; id <= DefaultIds().pitchLast && id != 0; ++id)
+        EXPECT_EQ(VoxelsOf(y.server.Simulation().World(), id, centre - glm::ivec3(64, 8, 64), centre + glm::ivec3(64, 24, 64)).size(), 0u) << int(id);
     EXPECT_TRUE(y.HashesEqual());
 }
 
@@ -927,6 +932,50 @@ TEST(Magic, AHeldStreamPoursPulsesOnTheServerAndReplicates) {
     EXPECT_FALSE(y.server.Caster(slot).streaming) << "the release ended the stream";
     EXPECT_EQ(other.client->Stats().castFx, y.server.Stats().spellCasts);
     EXPECT_TRUE(y.HashesEqual());
+}
+
+// [spread-S2]: fire in a session. The server places a planks slab and a pitch puddle on it; its fire runs as masked
+// map ops, every client burns the same voxels (equal hashes while it burns), the pitch is gone within the fire rule's
+// bound, and the whole fire burns out.
+TEST(Fire, APitchPuddleSetsPlanksOnFireAndEveryClientBurnsTheSame) {
+    SpellYard y;
+    ASSERT_TRUE(y.started);
+    SpellYard::Bot& a = y.AddBot();
+    y.AddBot();
+    ASSERT_TRUE(y.Join());
+    y.Passes(20);
+    const voxel::WorldMaterials ids = DefaultIds();
+    const voxel::SpreadTable& table = voxel::WorldSpreadTable();
+    const glm::ivec3 feet = glm::ivec3(y.Feet(a.client->Slot()) / 0.125f);
+    const glm::ivec3 lo(feet.x - 6, kGround, feet.z - 70);   // about 8 m from the players
+    const glm::ivec3 hi = lo + glm::ivec3(12, 2, 12);
+    const auto burning = [&] {
+        uint32_t n = 0;
+        for (int z = lo.z - 4; z < hi.z + 4; ++z)
+            for (int y2 = lo.y - 1; y2 < hi.y + 4; ++y2)
+                for (int x = lo.x - 4; x < hi.x + 4; ++x)
+                    if (table.kind[y.server.Simulation().World().GetVoxel({x, y2, z})] == voxel::SpreadKind::Burning) ++n;
+        return n;
+    };
+    ASSERT_NE(y.server.ApplyOp(sim::WorldOp::Box(lo, hi, ids.planks)), 0u);
+    // Fire climbs and spreads sideways, never down: the puddle lies on the ground against the slab's side.
+    ASSERT_NE(y.server.ApplyOp(sim::WorldOp::Box(lo - glm::ivec3(3, 0, 0), lo + glm::ivec3(0, 1, 3), ids.pitch)), 0u);
+    const uint32_t laid = static_cast<uint32_t>(y.clock / y.dt);
+    EXPECT_TRUE(y.Until([&] { return burning() > 9u; }, 600)) << "the fire leaves the puddle";
+    EXPECT_GT(y.server.Stats().spreadOps, 0u);
+    EXPECT_TRUE(y.HashesEqual()) << "every client burns the same voxels";
+    // The pitch is gone within its bound (the fire rule's burn-out plus two steps of slack).
+    const uint32_t bound = sim::kPitchBurnoutTicks + 2 * sim::kSpreadSlotTicks;
+    const uint32_t passed = static_cast<uint32_t>(y.clock / y.dt) - laid;
+    if (passed < bound) y.Passes(static_cast<int>(bound - passed));
+    for (uint8_t id = ids.pitch; id <= ids.pitchLast && id != 0; ++id)
+        EXPECT_EQ(VoxelsOf(y.server.Simulation().World(), id, lo - glm::ivec3(4), hi + glm::ivec3(4)).size(), 0u) << int(id);
+    EXPECT_TRUE(y.HashesEqual());
+    // The whole fire burns out.
+    EXPECT_TRUE(y.Until([&] { return burning() == 0; }, 4000)) << burning() << " voxels still burn";
+    EXPECT_TRUE(y.HashesEqual());
+    std::printf("Fire: %u ops, %llu bytes\n", y.server.Stats().spreadOps, static_cast<unsigned long long>(y.server.Stats().spreadBytes));
+    std::printf("%s\n", y.server.SpreadLine().c_str());
 }
 
 // --- Open-world PvP (fight.md "Open-world PvP", decided 2026-12-09) ----------------------------------------------------
