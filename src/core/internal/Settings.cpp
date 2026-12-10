@@ -64,6 +64,7 @@ namespace vortex {
         constexpr std::array<float, 6> kSensitivities{0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
         constexpr std::array<int, 5> kFovs{60, 70, 80, 90, 100};
         constexpr std::array<int, 6> kVolumes{0, 20, 40, 60, 80, 100};
+        constexpr std::array<int, 7> kDarkBrightnesses{50, 75, 100, 125, 150, 175, 200};
 
         /// The presets' four values (game-ui.md "Graphics presets and their cost").
         struct PresetValues {
@@ -215,6 +216,10 @@ namespace vortex {
                 if (ok) s.wheelSteps = value == "hotbar";
             } else if (key == "hotbar") {
                 ok = ParseHotbar(value, s.hotbar);
+            } else if (key == "dark_brightness") {
+                int v = 0;
+                ok = ParseWhole(value, v) && v >= 50 && v <= 200;
+                if (ok) s.darkBrightness = v;
             }
             // Any other key is skipped: a newer game's file stays readable.
             if (!ok) {
@@ -229,12 +234,13 @@ namespace vortex {
     std::string FormatGameSettings(const GameSettings& settings) {
         return std::format("# Shredborne settings (key = value)\nrender_scale = {:.2f}\nvsync = {}\nsensitivity = {:.2f}\nfov = {}\nplay_bounds = {}\nminimap = {}\n"
                            "master_volume = {}\nsfx_volume = {}\nambience_volume = {}\nui_volume = {}\nmusic_volume = {}\n"
-                           "view_distance = {}\nfog = {}\nsky = {}\nshow_fps = {}\nnumber_keys = {}\nmouse_wheel = {}\nhotbar = {}\n",
+                           "view_distance = {}\nfog = {}\nsky = {}\nshow_fps = {}\nnumber_keys = {}\nmouse_wheel = {}\nhotbar = {}\n"
+                           "dark_brightness = {}\n",
                            settings.renderScale, OnOff(settings.vsync), settings.sensitivity, settings.fovDegrees, OnOff(settings.playBounds),
                            OnOff(settings.minimap), settings.masterVolume, settings.sfxVolume, settings.ambienceVolume, settings.uiVolume,
                            settings.musicVolume, settings.viewChunks, FogName(settings.fog), settings.skyDetail ? "high" : "low",
                            FrameRateName(settings.frameRate), settings.classicKeys ? "classic" : "hotbar", settings.wheelSteps ? "hotbar" : "off",
-                           HotbarText(settings.hotbar));
+                           HotbarText(settings.hotbar), settings.darkBrightness);
     }
 
     std::filesystem::path DefaultSettingsPath() {
@@ -359,6 +365,7 @@ namespace vortex {
                 add(std::format("View distance   {} m (next start)", ViewDistanceMetres(s.viewChunks)), kViewDistance);
                 add(std::format("Fog             {}", FogName(s.fog)), kFog);
                 add(std::format("Sky detail      {}", s.skyDetail ? "high" : "low"), kSky);
+                add(std::format("Dark brightness {}%", s.darkBrightness), kDarkBrightness);
                 add(std::format("VSync           {}", OnOff(s.vsync)), kVsync);
                 break;
             case SettingsTab::Controls:
@@ -420,6 +427,7 @@ namespace vortex {
                 return true;
             }
             case kSky: s.skyDetail = !s.skyDetail; return true;
+            case kDarkBrightness: s.darkBrightness = StepIn<int>(kDarkBrightnesses, s.darkBrightness, direction); return true;
             case kVsync: s.vsync = !s.vsync; return true;
             case kSensitivity: s.sensitivity = StepIn<float>(kSensitivities, s.sensitivity, direction); return true;
             case kNumberKeys: s.classicKeys = !s.classicKeys; return true;

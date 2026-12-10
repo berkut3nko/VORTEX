@@ -20,6 +20,14 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[eye-1] the light floor (2026-12-10):** built, not reviewed by the owner; owner check 70 (the look, Dark
+  brightness, the SIMD16 check on the laptop). Every surface gets a low, cool, constant light in composite and in
+  particles (`FrameUniforms.lightFloor`, 0.025 linear times the Dark brightness setting, 50-200 %), so a night cave
+  with no light shows its shapes: screen mean 0.048 in place of 0.007; the night valley 0.215 in place of 0.195.
+  `Exposure:` exit line, `--camera cave`, `--camera night-valley`, `--no-lights`, `--light-floor`, gate G33 (quick).
+  Cost on the Windows PC inside the noise of a shared GPU; the UHD 620 is not measured. Found: a cave by day is not
+  dark (ambient rays that travel 6 m count as sky). Next `[eye-2]`, eye adaptation.
+  [design/exposure.md](design/exposure.md).
 - **[amb-6] the dragon round Hollowkeep (2026-12-10):** built, not reviewed by the owner; owner check 67. A dragon of
   about 30 m span (seven voxel parts at 0.25 m, no body, no collider, no damage) flies a figure eight round
   Hollowkeep's keep and the summit landmark (1235 m, a lap of 51.4 s, 92-157 m high, at least 39 m over the land
@@ -295,7 +303,8 @@ stage 5 of [design/fog.md](design/fog.md). Nothing built. The recommended order 
    plans only, no shared files with [pz-1].
 3. **[eye-1] The light floor** (1-2 d; the owner's second request of 2026-12-10: "design higher minimal light for
    night and dark location as caves, maybe as eye light adoptation delay in shader", [design/exposure.md](design/exposure.md)):
-   composite and settings only, no shared files with [pz-1]; then **[eye-2] eye adaptation** (2-3 d).
+   composite and settings only, no shared files with [pz-1]; built 2026-12-10 ("Now"); then **[eye-2] eye
+   adaptation** (2-3 d).
 4. **[pz-2] Devices in a session and the first set** (4-5 d). Protocol bump (mechanism kinds 7-11).
 5. **[trap-1] Cycles, `Drop`, `Jet`, `DamageCause::Trap`** (4-5 d). Protocol bump; fold it into [pz-2]'s if they
    land in one week.
@@ -440,7 +449,7 @@ never been measured.
 
 ## State
 
-Tests: **1621** in ctest: 1613 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1636** in ctest: 1628 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
@@ -473,6 +482,7 @@ before `[wp-4]` (2026-11-23: G1 + G2 took 2.6 ms off the far view, 0.4 ms off th
 
 | Date          | Measure                                                                                                                                                                                                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Source                                                                                                   |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| 2026-12-10 | [eye-1] the light floor (the Windows PC, not the UHD 620; headless 768x432, `--land assets/world`, 400 frames, against `--light-floor 0`, 3 runs) | screen mean: night valley 0.215 (0.195 without), unlit night cave 0.048 (0.007 without); `GPU composite` at `--camera cave` 0.25-0.34 ms with the floor, 0.24-0.33 ms without: inside the noise of a GPU shared with other worktrees (m); under 0.01 ms (e) | [design/exposure.md](design/exposure.md) "Cost on the UHD 620" |
 | 2026-12-09 | [spread-S2] fire in a session as masked ops (the Windows PC, not the UHD 620; `VortexSimTests` / `VortexNetTests` `Spread:` lines, one run each) | S1 test house: 160 steps, 328 ops, 34 193 B, at most 755 B a step; session planks slab (12 x 2 x 12): 304 ops, 8 913 B, at most 140 B a step, server step 0.46 ms avg, 0.97 ms max (m) | [design/spread.md](design/spread.md) "[spread-S2]: fire in a session" item 9 |
 | 2026-12-08 | [amb-2] / [amb-3] / [amb-4] the sky layers, rain and wildlife (the Windows PC's "Intel(R) Graphics", not the UHD 620; headless 768x432, `--camera=-1,61,65,-0.241,0.35` about 60 % sky, after the window filled, 120-frame medians, 3 runs) | composite 0.06 ms before; cheap sky (`--sky low`, default) noon clear 0.06, rain 0.08, night cloudy with stars 0.09 ms; detailed sky (`--sky high`) 0.09, 0.09-0.10, 0.10 ms; rain spawn 0.001 ms a frame, pool peak 1634 of 8192, particles pass 0.00 ms; wildlife update 0.012-0.014 ms a frame (max 1.1 ms on the first frames) (m). UHD 620 cheap sky 0-0.15 ms, detailed 0.15-0.20 ms (e) | [design/ambient.md](design/ambient.md) "Measured" |
 | 2026-12-10 | [amb-6] the dragon (the Windows PC; headless 768x432, `--camera dragon` against `--dragon-unseen`, 120-frame medians, 3 runs) | lighting +0.05-0.08 ms, gbuffer within noise, composite and taa 0, in the chase view (15 % of the picture); CPU update 0.003-0.005 ms a frame, route built in 1.7 ms (m); from the ground about a tenth (e) | [design/ambient.md](design/ambient.md) "Measured" |

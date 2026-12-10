@@ -56,6 +56,11 @@ export namespace vortex::graphics {
         float ambientIntensity = 1.0f;
         float emissiveScale = 1.0f;
         float exposure = 1.0f;
+        /// exposure.md "The light floor": the luminance (linear, before exposure) of the cool irradiance every lit surface
+        /// gets in composite and the particles, under cover too; 0 = none (`--light-floor`).
+        float lightFloor = 0.025f;
+        /// The settings' Dark brightness (0.5 .. 2): multiplies lightFloor.
+        float darkBrightness = 1.0f;
         float lightingHistory = 24.0f;       ///< Frames of temporal accumulation for the lighting buffer.
         /// Frames of lighting history kept where an object moved in the last frames (its shadows, its occlusion, its
         /// surface; MotionVolumes, perf.md "Lighting history"); 0 = off, every pixel keeps lightingHistory.
@@ -105,6 +110,11 @@ export namespace vortex::graphics {
         uint64_t frameIndex = 0;
         float fenceWaitMs = 0.0f;            ///< CPU wait for this frame slot's fence (0 for a skipped frame).
         uint64_t timingSerial = 0;           ///< +1 each time CollectTimings read new pass times
+        /// exposure.md: the mean display value (Rec. 709 weights over the sRGB bytes, 0..1) of the last screenshot; -1 before
+        /// the first. The HUD is part of the screenshot: the dark views' checks run with `--no-hud`.
+        float screenshotMean = -1.0f;
+        float exposure = 0.0f;               ///< The exposure of the last frame (present.frag's `ambientParams.w`).
+        float lightFloor = 0.0f;             ///< The light floor's luminance of the last frame (exposure.md).
         std::vector<PassTiming> passes;
     };
 

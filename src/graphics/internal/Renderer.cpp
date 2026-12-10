@@ -54,6 +54,9 @@ namespace vortex::graphics {
         // RenderSettings::detailDistance on.
         constexpr float kDetailFadeStart = 0.6f;
         constexpr double kCloudPeriod = 716800.0;   // m: 1024 cells of 700 m, composite.glsl VX_CLOUD_PERIOD
+        /// exposure.md "The light floor": a desaturated blue-grey, scaled to luminance 1 so RenderSettings::lightFloor is
+        /// the floor's luminance (0.55, 0.62, 0.80 / 0.6177).
+        constexpr glm::vec3 kLightFloorColor(0.8904f, 1.0037f, 1.2951f);
 
         constexpr VkFormat kMaterialFormat = VK_FORMAT_R32_UINT;
         constexpr VkFormat kNormalFormat = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
@@ -1317,6 +1320,15 @@ namespace vortex::graphics {
                 u.skyLayer = glm::vec4(unit(input.sky.stars), turn, unit(input.sky.cloudCover), unit(input.sky.cloudDarkness));
                 u.skyClouds = glm::vec4(static_cast<float>(wrapped.x), static_cast<float>(wrapped.y), std::cos(turn), std::sin(turn));
             }
+            // exposure.md "The light floor": the floor's luminance times the Dark brightness setting; w is the dark chambers'
+            // scale ([eye-3]), 1 for now. A value that is not finite is no floor.
+            {
+                const auto finite = [](float v) { return std::isfinite(v) ? std::max(v, 0.0f) : 0.0f; };
+                const float floorLuminance = finite(settings.lightFloor) * std::clamp(finite(settings.darkBrightness), 0.0f, 2.0f);
+                u.lightFloor = glm::vec4(kLightFloorColor * std::min(floorLuminance, 1.0f), 1.0f);
+                stats.lightFloor = std::min(floorLuminance, 1.0f);
+                stats.exposure = u.ambientParams.w;
+            }
             // lighting.frag "Distance budgets": 0 (or a value that is not finite) turns a budget off.
             const auto budgetDistance = [](float metres) { return std::isfinite(metres) ? std::max(metres, 0.0f) : 0.0f; };
             u.lodParams = glm::vec4(budgetDistance(settings.farPeriodDistance), budgetDistance(settings.detailDistance), kDetailFadeStart, 0.0f);
@@ -1804,10 +1816,13 @@ namespace vortex::graphics {
             std::vector<uint8_t> pixels(bytes);
             std::memcpy(pixels.data(), readback.mapped, bytes);
             const bool bgra = backbufferFormat == VK_FORMAT_B8G8R8A8_UNORM || backbufferFormat == VK_FORMAT_B8G8R8A8_SRGB;
+            double sum = 0.0;
             for (size_t i = 0; i < bytes; i += 4) {
                 if (bgra) std::swap(pixels[i], pixels[i + 2]);
                 pixels[i + 3] = 255;
+                sum += 0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2];
             }
+            if (bytes > 0) stats.screenshotMean = static_cast<float>(sum / (static_cast<double>(bytes / 4) * 255.0));
 
             std::error_code ec;
             if (screenshotPath.has_parent_path()) std::filesystem::create_directories(screenshotPath.parent_path(), ec);

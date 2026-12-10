@@ -44,6 +44,12 @@ namespace vortex {
         if (args.Has("--no-taa")) render.taa = false;
         if (args.Has("--no-checkerboard")) render.checkerboardLighting = false;
         if (args.Has("--no-light-shadows")) render.lightShadows = false;
+        // exposure.md "The light floor": the floor's luminance (linear, before exposure); 0 = none, the baseline of its checks.
+        if (args.Has("--light-floor")) {
+            const float floor = args.GetFloat("--light-floor", -1.0f);
+            if (!std::isfinite(floor) || floor < 0.0f || floor > 1.0f) Log::Warn("--light-floor expects 0..1: {} ignored", floor);
+            else render.lightFloor = floor;
+        }
         // perf.md "Point lights": the cap of shadowed lights in the lighting pass, for measuring.
         if (args.Has("--max-lights")) {
             const int n = args.GetInt("--max-lights", -1);
@@ -829,6 +835,16 @@ namespace vortex {
 
     void Engine::SetBlastLog(bool on) { m_Impl->blastLog = on; }
     Engine::FrameTimes Engine::LastFrameTimes() const { return m_Impl->lastFrameTimes; }
+
+    std::string Engine::ExposureLine() {
+        const graphics::RenderStats& stats = m_Impl->renderer.Stats();
+        const graphics::RenderSettings& rs = m_Impl->renderer.Settings();
+        const std::string mean = stats.screenshotMean >= 0.0f ? std::format("{:.3f}", stats.screenshotMean) : std::string("-");
+        return std::format("Exposure: x{:.2f} (setting x{:.2f}, ambient x{:.2f}), adaptation off, light floor {:.4f} (dark brightness {} %), "
+                           "screen mean {}",
+                           stats.exposure, rs.exposure, stats.exposure / std::max(rs.exposure, 1.0e-6f), stats.lightFloor,
+                           static_cast<int>(std::lround(rs.darkBrightness * 100.0f)), mean);
+    }
     const FxSummary& Engine::Fx() const { return m_Impl->fx; }
     void Engine::AddSkippedBlast() { ++m_Impl->fx.skipped; }
 
@@ -841,6 +857,8 @@ namespace vortex {
         // [ui-1] The fog preset and the sky detail change at once (both are per-frame uniforms and a pipeline pick).
         if (settings.fog != previous.fog) rs.fogPreset = static_cast<graphics::FogPreset>(std::clamp(static_cast<int>(settings.fog), 1, 3));
         if (settings.skyDetail != previous.skyDetail) rs.skyDetail = settings.skyDetail;
+        if (settings.darkBrightness != previous.darkBrightness)   // exposure.md "The light floor"
+            rs.darkBrightness = static_cast<float>(std::clamp(settings.darkBrightness, 50, 200)) / 100.0f;
         if (settings.fovDegrees != previous.fovDegrees)
             camera.fovY = glm::radians(static_cast<float>(std::clamp(settings.fovDegrees, 50, 110)));
         const std::pair<int, int> volumes[] = {{settings.masterVolume, previous.masterVolume}, {settings.sfxVolume, previous.sfxVolume},

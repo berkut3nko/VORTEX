@@ -310,6 +310,9 @@ export namespace vortex {
         };
         /// @brief The times of the last finished frame; all 0 before the first frame ends.
         FrameTimes LastFrameTimes() const;
+        /// @brief The exit line `Exposure: ...` (exposure.md "Tests and headless checks"): the exposure of the last frame, the
+        /// light floor and the last screenshot's mean display value (`-` without one). The game logs it at exit.
+        std::string ExposureLine();
 
     private:
         struct Impl;

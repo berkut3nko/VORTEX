@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| Status | Designed 2026-12-10. Nothing built. |
+| Status | Designed 2026-12-10. `[eye-1]` (the light floor) built 2026-12-10, not reviewed by the owner (owner check 70). |
 | Decided | - The owner, 2026-12-10, verbatim: "design higher minimal light for night and dark location as caves, maybe as eye light adoptation delay in shader".<br>- Us (this design): a small **light floor** in the composite pass keeps the shapes of terrain readable in any dark; **eye adaptation** measures the previous frames' luminance on a tiny target, and the CPU moves the exposure toward a target at a slow rate into the dark and a fast rate into the light. Both are presentation only. |
-| Next | `[eye-1]`, the light floor (small, one slot). |
-| Open | "Open questions" 1-8, each with the recommended answer. |
-| History | - |
+| Next | `[eye-2]`, eye adaptation. |
+| Open | None: "Open questions" 1-8 settled with the recommended answers on 2026-12-10. |
+| History | [history/exposure/eye-1-as-built.md](../history/exposure/eye-1-as-built.md) |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate; every (e) names the measurement that replaces it. Code read at engine `81b2fb1`. |
 
 Related: [ambient.md](ambient.md) (the day, the moon at 4 % of the sun, the night exposure scale up to 2.4x),
@@ -33,8 +33,8 @@ method), [game-ui.md](game-ui.md) (the settings tabs), [puzzles.md](puzzles.md) 
 1. **A light floor, not a brighter moon.** The moon and the night sky stay as ambient.md made them (they light only
    what sees the sky). The floor is a constant, low, cool irradiance `E_floor` that every surface gets in composite:
    `color += albedo * E_floor`, under cover too. It is a readability term, not a light: no direction, no shadow, no
-   specular. Its colour is a desaturated blue-grey (0.55, 0.62, 0.80), so dark reads as night, and fire and torches
-   stay far brighter and warmer.
+   specular. Its colour is a desaturated blue-grey (0.55, 0.62, 0.80), scaled to a luminance of 1 (0.890, 1.004,
+   1.295), so dark reads as night, and fire and torches stay far brighter and warmer.
 2. **The floor is set in display terms.** It is chosen so that, at the exposure clamp's maximum, a stone of albedo 0.3
    with no other light shows at about 0.025 linear after the tone map (sRGB about 44 of 255) (c). Poor laptop panels and
    the UHD 620's default gamma crush values under about 20-25 of 255; 44 stays visible, and it is still under a
@@ -53,21 +53,26 @@ method), [game-ui.md](game-ui.md) (the settings tabs), [puzzles.md](puzzles.md) 
 ## The light floor
 
 - **Where:** `include/composite.glsl`, both composite variants (`composite.frag` and `composite_fog.frag`), after the
-  lit colour is assembled and before fog: `color += albedo * u_Frame.lightFloor.rgb` (one fetch of albedo the pass
-  already holds, one MAD). Emissive and sky pixels get nothing. Particles get the same term in `particles.vert`.
-- **Value (e, tuned on screenshots):** `E_floor` = 0.025 (linear, before exposure) times the Dark brightness setting;
-  `lightFloor.w` is a scale, 1 outside dark chambers. At the clamp's maximum exposure 4.0 a stone of albedo 0.3 with
+  effect lights and before fog: `color += albedo * (u_Frame.lightFloor.rgb * u_Frame.lightFloor.w)` (one fetch of
+  albedo the pass already holds, one MAD). Emissive and sky pixels get nothing. Particles get the same term in
+  `particles.vert`.
+- **Value (m):** `E_floor` = `RenderSettings::lightFloor` 0.025 (linear luminance, before exposure) times the Dark
+  brightness setting (`darkBrightness` 0.5-2.0), capped at 1; `--light-floor F` sets it for a run. `lightFloor.w` is a
+  scale, 1 outside dark chambers. Screen means (the Rec.709 mean of the sRGB bytes over 255): the unlit night cave
+  0.048 with the floor, 0.007 without; the night valley 0.215 with, 0.195 without (m, the Windows PC). At the clamp's maximum exposure 4.0 a stone of albedo 0.3 with
   no other light gives 0.3 x 0.025 x 4.0 = 0.03 before the tone map, about 0.025 after ACES's toe (sRGB about 44 of
   255) (c). At noon the floor adds under 1 % to a lit stone (c): unseen. At night on open ground it is about half the
-  moon's ambient (c); in a cave it is all there is. The first build checks the value against the cave screenshot's
-  measured mean, not only this arithmetic.
+  moon's ambient (c); in a cave it is all there is.
+- **A cave by day is not dark.** Ambient rays that travel `ambientDistance` (6 m) without a hit count as open sky, so
+  a cave room larger than that gets sky light by day (the guard room's mean is 0.106 by day without the floor). The
+  floor matters at night and in small rooms; `[eye-3]`'s dark chambers are the tool for a dark room by day.
 - **Dark chambers** (`[eye-3]`): a puzzle site may mark a box as a dark chamber; inside it the floor scales to
   `lightFloor.w` x 0.4 (never 0), so fire and braziers matter more there. The CPU picks the one chamber box the camera
   is in or nearest within 24 m and passes it in two vec4s (`darkBoxMin`: xyz, w the scale; `darkBoxMax`: xyz, w a 2 m
   fade). The boxes come from the site plans (land bake), so every client has them.
 - **SIMD16:** composite has no registers to spare on Intel (ARCHITECTURE.md 5.7). The floor adds one vec3 uniform and
   one MAD; the dark box adds a box test (about 8 ALU). Both variants are checked with `INTEL_DEBUG=fs` as fog.md says
-  (Linux only; the owner's laptop).
+  (Linux only; the owner's laptop: owner check 70).
 
 ## Eye adaptation
 
@@ -112,7 +117,7 @@ method), [game-ui.md](game-ui.md) (the settings tabs), [puzzles.md](puzzles.md) 
 
 | ID | Stage | State | Commits (engine / game) | History |
 |---|---|---|---|---|
-| `[eye-1]` | **The light floor.** `FrameUniforms.lightFloor` (rgb floor, w scale), the composite term in both variants and in particles, the Dark brightness setting, `--camera cave` and `--camera night-valley`, the `Exposure:` exit line with the screen's mean display value, the SIMD16 check. Est. 1-2 d | Designed | - | - |
+| `[eye-1]` | **The light floor.** `FrameUniforms.lightFloor` (rgb floor, w scale), the composite term in both variants and in particles, the Dark brightness setting, `--camera cave` and `--camera night-valley`, the `Exposure:` exit line with the screen's mean display value, gate G33; the SIMD16 check is owner check 70 | Built 2026-12-10 | `feature/eye-light` | [eye-1-as-built.md](../history/exposure/eye-1-as-built.md) |
 | `[eye-2]` | **Eye adaptation.** The `luma` pass and its timer, the readback, `fx::EyeAdaptation` with tests, the ambient factor rule, the setting, `--eye-adaptation`, `--exposure-step`. Est. 2-3 d | Designed | - | - |
 | `[eye-3]` | **Dark chambers.** The dark box in `FrameUniforms`, chamber boxes from site plans, brazier point lights, the cave-mouth authoring rule on the structure bench. After `[pz-2]` and `[site-5]` (or the first mine). Est. 1-2 d | Designed | - | - |
 
@@ -131,7 +136,7 @@ method), [game-ui.md](game-ui.md) (the settings tabs), [puzzles.md](puzzles.md) 
 
 | Item | Cost (e) | Measured by |
 |---|---|---|
-| Floor in composite | 1 MAD: under 0.01 ms; with the dark box about +0.01 ms | `GPU composite` at `--camera probe` and `--camera cave`, with `--light-floor 0` as the baseline |
+| Floor in composite | 1 MAD: under 0.01 ms (e); with the dark box about +0.01 ms (e). Measured on the Windows PC (m): `GPU composite` at `--camera cave` 0.25-0.34 ms with the floor, 0.24-0.33 ms without, inside the noise of a shared GPU. The UHD 620 run is still to do | `GPU composite` at `--camera probe` and `--camera cave`, with `--light-floor 0` as the baseline |
 | `luma` pass | 336 px x 16 taps: est. 0.01-0.03 ms (fill is tiny; the cost is the pass switch) | `GPU luma` median |
 | Readback | 672 B a frame | - |
 | CPU | 336 log values and one follow step: under 5 us | `Exposure:` line, max us |
@@ -145,8 +150,8 @@ method), [game-ui.md](game-ui.md) (the settings tabs), [puzzles.md](puzzles.md) 
 | `EyeAdaptation.FlashIsLimited` | one frame 6 stops brighter moves the exposure by at most the +-2 stop clamp's share |
 | `EyeAdaptation.PartialCompensation` | a scene 10x darker gets 10^0.65 = 4.5x more exposure |
 | `LayoutContract.FrameUniformsMatchTheGlslBlock` | the new members |
-| `G --frames 900 --after-fill --time-of-day night --camera night-valley --screenshot night.png` | `Exposure: ... screen mean M`: M between 0.06 and 0.30 (readable, still dark); look at `night.png` |
-| `G --frames 1600 --goblins --land assets/world --camera cave --screenshot cave.png` (the dungeon's guard room with its torches out by `--no-lights`) | `Exposure: ... screen mean M`: M >= 0.04 with the floor, M < 0.01 with `--light-floor 0`; look at `cave.png` |
+| G33 night: `G --frames 400 --land assets/world --camera night-valley --no-hud --screenshot g33-night.png` | `Exposure: ... screen mean M`: M between 0.06 and 0.30 (readable, still dark); look at `g33-night.png` |
+| G33 cave: `G --frames 400 --land assets/world --camera cave --time-of-day night --no-lights --no-emissive --no-hud --screenshot g33-cave.png` (the dungeon's guard room, no light at all) | `Exposure: ... screen mean M`: M between 0.04 and 0.15 with the floor (0.007 with `--light-floor 0`); look at `g33-cave.png` |
 | `G --frames 1200 --land assets/world --eye-adaptation --exposure-step` | the camera moves from the cave to noon at a fixed frame; logs the exposure at +0.25, +0.5, +1, +2 s; `Expectations: N met, 0 failed` |
 | Existing gates (G3, G21, G23, G25, G28, G29) | unchanged: headless runs keep adaptation off; G21's medians re-based once for the floor's MAD (within +0.10 ms) |
 
@@ -161,7 +166,7 @@ method), [game-ui.md](game-ui.md) (the settings tabs), [puzzles.md](puzzles.md) 
 | Adaptation in the shader with a 1 x 1 history target | the same result, but untestable on the CPU and harder to clamp; the CPU path is GPU-free code with tests (CLAUDE.md section 7) |
 | Full compensation (alpha 1) | night would look like a grey day; the owner wants dark to feel dark |
 
-## Open questions (each with the recommended answer)
+## Open questions (settled 2026-12-10 with the recommended answers)
 
 1. **Floor or moon?** Recommended: a floor (readability under cover) and the moon as it is.
 2. **Adaptation on by default?** Recommended: on in windowed play, off in headless runs and gates (stable pictures).
