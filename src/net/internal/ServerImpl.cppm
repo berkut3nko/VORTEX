@@ -282,7 +282,7 @@ namespace vortex::net {
             bool hasGesture = false;
             sim::SpellGesture gesture;
             /// The ticks the Charge button was held before the Spell edge (sim::PlayerStepResult::charge): the cast runs
-            /// at sim::ChargePermille of it (magic.md "Charged casts").
+            /// at sim::CastPermille of the spell and it (magic.md "Charged casts", "The overcharge").
             uint8_t chargeTicks = 0;
             /// A pulse of a stream (sim::StreamPulseDue; magic.md "The stream"): no gesture, no charge, no gap.
             bool stream = false;

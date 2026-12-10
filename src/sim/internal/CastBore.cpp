@@ -21,7 +21,7 @@ import vortex.voxel;
 import :cellset;
 import :castplan;
 
-// The Pierce family (magic.md "Pierce (Solid): a bore that pays for every voxel it adds"): Rebar Lance, Shatter Spike, Meltdown Beam (the Fireball under a full charge: a Pierce that acts at a point) and the Dash (cleanup.md R5).
+// The Pierce family (magic.md "Pierce (Solid): a bore that pays for every voxel it adds"): Rebar Lance, Shatter Spike, the Fireball (a Pierce that acts at a point) and the Dash (cleanup.md R5).
 
 namespace vortex::sim::castplan {
 
@@ -120,60 +120,8 @@ namespace vortex::sim::castplan {
         return SpellRefusal::None;
     }
 
-    SpellRefusal CastPlanner::PlanMeltdownBeam() {
-        const glm::dvec3 d = glm::normalize(glm::dvec3(cast.dir));
-        voxel::WorldRayHit terrain;
-        if (const SpellRefusal refusal = PierceAt(d, terrain); refusal != SpellRefusal::None) return refusal;
-        if (terrain.hit) {
-            out.face = FaceOf(AxisNormal(terrain.normal));
-            // The bore reads metal through Heat: its own Heat capsule lands first and softens it.
-            static const voxel::TurningMap metalHeat = [] {
-                voxel::MaterialLibrary scratch;
-                voxel::RegisterDefaultWorldMaterials(scratch);
-                const voxel::TurningMap& heat = voxel::WorldTurningTable().maps[voxel::Map_Heat];
-                voxel::TurningMap m{};
-                for (uint32_t id = 0; id < 256; ++id) {
-                    const uint8_t to = heat[id];
-                    const bool hot = to != id && (scratch.Get(voxel::kWorldPalette, to).flags & voxel::MaterialFlag_Hot) != 0;
-                    m[id] = hot ? to : static_cast<uint8_t>(id);
-                }
-                return m;
-            }();
-            PierceParams pp = BoreParams(out.hitQ, AimOf(cast.dir));
-            pp.preMap = &metalHeat;
-            const PierceResult bored = Pierce(world, ctx.walls, pp);
-            out.stats.visits += bored.visits;
-            out.stats.chunksRead += bored.chunksRead;
-            out.stats.path = bored.paidVoxels;
-            out.stats.front = bored.frontVoxels;
-            out.stats.boreSlices = bored.slices;
-            boreSliceWork = uint64_t{bored.scanned} * kPierceSliceWork;
-            PierceThrough(d, static_cast<double>(terrain.distance) + (bored.bored ? BoreReach(bored.capsule, out.hitQ) : 0.0));
-            if (bored.bored) {
-                bores.push_back(CapsuleSite(world, bored.capsule, def.piercePower, out.hitQ));
-                voxel::ShapeQ heat = bored.capsule;
-                heat.radiusQ = def.heatRadiusQ;
-                glm::ivec3 lo, hi;
-                voxel::ShapeVoxelBounds(heat, lo, hi);
-                VoxelCache cache(world, ctx.walls);
-                for (int z = lo.z; z < hi.z; ++z)
-                    for (int y = lo.y; y < hi.y; ++y)
-                        for (int x = lo.x; x < hi.x; ++x) {
-                            const glm::ivec3 v(x, y, z);
-                            const uint8_t id = cache.Get(v);
-                            if (id != VoxelCache::kWallId && heatMap[id] != id && voxel::InShapeQ(heat, v)) ++out.stats.heated;
-                        }
-                out.stats.chunksRead += cache.ChunksRead();
-                preOps.push_back({WorldOp::Map(voxel::Map_Heat, heat), NewOwner(1, voxel::Map_Cool, def.heatLifetimeTicks, &heat)});
-                hotFor = std::max<uint32_t>(hotFor, def.heatLifetimeTicks);
-                turns = true;
-            }
-        }
-        return SpellRefusal::None;
-    }
-
     SpellRefusal CastPlanner::PlanFireball() {
-        // The basic spell (magic.md "The Fireball"; spell 9 under a full charge): a ball of fire to the first face, body or enemy on the aim. On arrival
+        // The basic spell (magic.md "The Fireball"; spell 9): a ball of fire to the first face, body or enemy on the aim. On arrival
         // its Heat sphere lands first (hot metal softens, timber catches where the fire rule runs), then a small blast at
         // the point that carves what the Heat softened, then the splash: damage and Burning to the enemies round it.
         FaceHit hit;

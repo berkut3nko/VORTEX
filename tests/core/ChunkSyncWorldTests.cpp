@@ -883,7 +883,7 @@ TEST(World, AWholeEditThatMeetsALoadingChunkChangesNothing) {
 }
 
 // Under a full-height window's floor (and over its ceiling) no machine holds a chunk: with SetWholeEdits a carve at the floor
-// is complete (the explore run of 2026-12-09: a Meltdown Beam bored to a window floor 2 m under the ground and ended the
+// is complete (the explore run of 2026-12-09: a Meltdown Beam, since removed, bored to a window floor 2 m under the ground and ended the
 // session). Its result in the window is the same as without.
 TEST(World, AWholeEditAtTheFloorOfAFullHeightWindowIsComplete) {
     Bench a, b;

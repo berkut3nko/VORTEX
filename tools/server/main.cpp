@@ -1934,8 +1934,8 @@ int RunServer(int argc, char** argv, uint32_t run) {
             if (p->Defender()) continue;
             g_SiegeResults.push_back({p->RouteName(), p->ReachedTick() != 0, static_cast<double>(p->ReachedTick()) / 60.0, p->Counters().deaths});
             if (p->ReachedTick() == 0) {
-                Log::Info("SiegeSim: bot {} route {}: not in the sanctum after {:.1f} s (at '{}', blasts {}, beams {}, stairs {}, deaths {})", i,
-                          p->RouteName(), static_cast<double>(p->Ticks()) / 60.0, p->StepName(), p->Counters().blasts, p->Counters().beams,
+                Log::Info("SiegeSim: bot {} route {}: not in the sanctum after {:.1f} s (at '{}', blasts {}, fireballs {}, stairs {}, deaths {})", i,
+                          p->RouteName(), static_cast<double>(p->Ticks()) / 60.0, p->StepName(), p->Counters().blasts, p->Counters().fireballs,
                           p->Counters().stairs, p->Counters().deaths);
                 if (!siegeOpposed) siegeOk = false;
             }

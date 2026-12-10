@@ -1,7 +1,7 @@
 // Thermal (docs/design/magic.md "The sixteen spells", spells 5-8, "Damage and hazards"), without fire spread: pitch
 // burns where it lands and expires, Heat makes metal hot (half its hardness, so a blast carves it) until a Cool, melts
-// ice and thaws rime; Frost quenches hot metal and freezes pitch into ice; Meltdown Beam bores through what its Heat
-// softened; the hazard scan burns players in pitch and against hot metal, and Burning burns on.
+// ice and thaws rime; Frost quenches hot metal and freezes pitch into ice; the Fireball carves what its Heat softened;
+// the hazard scan burns players in pitch and against hot metal, and Burning burns on.
 
 #include <gtest/gtest.h>
 
@@ -171,61 +171,18 @@ TEST(Magic, PitchBurnsThenExpires) {
     std::printf("pitchfall: %u planned, %u burning, flight %u ticks\n", r.stats.planned, burning, r.flightTicks);
 }
 
-// Heat makes knit blastable: a basic blast on fresh knit is absorbed (no carve, a 0.25 m ablation), but where Meltdown
-// Beam's Heat has turned the plate hot (3.5) the same blast carves it; after 4 s the rest cools back into plain knit.
-TEST(Magic, HeatMakesKnitBlastable) {
-    ThermalYard yard;
-    yard.table.fireball.built = false;   // Meltdown Beam on a tap (in play: a full charge; under it the Fireball)
-    ASSERT_TRUE(yard.initialized);
-    const voxel::WorldMaterials& ids = yard.Ids();
-    yard.World().FillBox({32, G, -16}, {36, G + 24, 16}, ids.knitIron);   // a knit plate 0.5 m thick, x 4..4.5 m
-    const uint32_t power = voxel::QuantizePower(6.0f);
-    // Cold: the absorb rule.
-    const sim::BlastResult cold = sim::BlastAt(yard.simulation, voxel::QuantizeSphere(glm::dvec3(4.0, kGround + 2.5, -1.4) / 0.125, 1.2 / 0.125),
-                                               static_cast<uint16_t>(power), ids.knitIron);
-    ASSERT_FALSE(cold.ops.empty());
-    EXPECT_EQ(cold.ops[0].op.kind, sim::WorldOpKind::MapShape) << "absorbed: an Ablate patch, no carve";
-    // The beam at the plate at eye height.
-    const glm::dvec3 eye(0.0625, kGround + kEye, 0.5);
-    const sim::CastSpellResult beam = yard.Cast(sim::kMeltdownBeam, 1, 1, eye, eye + glm::dvec3(1.0, 0.0, 0.0));
-    ASSERT_EQ(beam.refusal, sim::SpellRefusal::None) << sim::ToString(beam.refusal);
-    EXPECT_GT(beam.stats.heated, 0u);
-    const uint32_t landed = yard.simulation.Tick() + beam.flightTicks;
-    yard.RunTo(landed);
-    const glm::ivec3 lo(28, G, -16), hi(40, G + 24, 16);
-    const uint32_t hot = yard.Count(lo, hi, ids.knitIronHot);
-    EXPECT_GT(hot, 0u) << "the Heat round the bore";
-    EXPECT_EQ(yard.World().GetVoxel({33, static_cast<int>((kGround + kEye) / 0.125), 4}), 0u) << "bored through the plate";
-    // A blast at the hot rim beside the bore carves it.
-    const glm::ivec3 rim(32, static_cast<int>((kGround + kEye) / 0.125) + 3, 4);
-    ASSERT_EQ(yard.World().GetVoxel(rim), ids.knitIronHot);
-    const sim::BlastResult blast = sim::BlastAt(yard.simulation, voxel::QuantizeSphere((glm::dvec3(rim) + glm::dvec3(0.0, 0.5, 0.5)) / 1.0, 1.2 / 0.125),
-                                                static_cast<uint16_t>(power), ids.knitIronHot);
-    ASSERT_FALSE(blast.ops.empty());
-    EXPECT_EQ(blast.ops[0].op.kind, sim::WorldOpKind::CarveSphere) << "hot knit is not absorbed";
-    uint32_t carvedHot = 0;
-    for (const voxel::VoxelEdit& e : blast.ops[0].edits) carvedHot += e.oldId == ids.knitIronHot ? 1u : 0u;
-    EXPECT_GT(carvedHot, 0u);
-    // It cools after 4 s: no hot knit left, the rest plain knit again.
-    yard.RunTo(yard.simulation.Tick() + yard.table.spells[sim::kMeltdownBeam].heatLifetimeTicks);
-    EXPECT_EQ(yard.Count(lo, hi, ids.knitIronHot), 0u) << "cooled";
-    EXPECT_EQ(yard.ctx.registry.LiveVoxels(1), 0u);
-    std::printf("heat: %u hot knit voxels, the blast carved %u\n", hot, carvedHot);
-}
-
-// Frost quenches hot metal: an iron block heated by Meltdown Beam, then rimed by Shatter Spike's capsule: the hot iron in
+// Frost quenches hot metal: an iron block heated by the Fireball, then rimed by Shatter Spike's capsule: the hot iron in
 // the capsule is plain iron again, at once (the Rime map's quench rows).
 TEST(Magic, FrostQuenchesHotMetal) {
     ThermalYard yard;
-    yard.table.fireball.built = false;   // Meltdown Beam on a tap (in play: a full charge; under it the Fireball)
     ASSERT_TRUE(yard.initialized);
     const voxel::WorldMaterials& ids = yard.Ids();
     yard.World().FillBox({32, G, -16}, {96, G + 24, 16}, ids.iron);   // x 4..12 m
     const glm::dvec3 eye(0.0625, kGround + kEye, 0.5);
-    const sim::CastSpellResult beam = yard.Cast(sim::kMeltdownBeam, 1, 1, eye, eye + glm::dvec3(1.0, 0.0, 0.0));
-    ASSERT_EQ(beam.refusal, sim::SpellRefusal::None) << sim::ToString(beam.refusal);
-    EXPECT_GT(beam.stats.boreSlices, 4u) << "iron read through Heat: the beam bores it";
-    yard.RunTo(yard.simulation.Tick() + beam.flightTicks + 1);
+    const sim::CastSpellResult ball = yard.Cast(sim::kFireball, 1, 1, eye, eye + glm::dvec3(1.0, 0.0, 0.0));
+    ASSERT_EQ(ball.refusal, sim::SpellRefusal::None) << sim::ToString(ball.refusal);
+    EXPECT_GT(ball.stats.heated, 0u) << "the ball's Heat sphere turns the iron hot";
+    yard.RunTo(yard.simulation.Tick() + ball.flightTicks + 1);
     const glm::ivec3 lo(28, G, -16), hi(48, G + 24, 16);
     const uint32_t hot = yard.Count(lo, hi, ids.ironHot);
     ASSERT_GT(hot, 0u);
@@ -273,41 +230,8 @@ TEST(Magic, FrostFreezesPitchIntoIce) {
                 freeze.stats.path, freeze.stats.front, freeze.stats.planned, freeze.hitQ.x >> 4, freeze.hitQ.y >> 4, freeze.hitQ.z >> 4, freeze.face);
 }
 
-// Meltdown Beam bores through knit and the stone behind it (metal read through its own Heat), carves the bore with its
-// island search on the arrival, and an enemy in front of the terrain takes 45 and burns on: 8 HP/s for 3 s.
-TEST(Magic, MeltdownBeamBoresAndBurns) {
-    ThermalYard yard;
-    yard.table.fireball.built = false;   // Meltdown Beam on a tap (in play: a full charge; under it the Fireball)
-    ASSERT_TRUE(yard.initialized);
-    const voxel::WorldMaterials& ids = yard.Ids();
-    yard.World().FillBox({32, G, -16}, {36, G + 24, 16}, ids.knitIron);   // knit, 0.5 m
-    yard.World().FillBox({36, G, -16}, {80, G + 24, 16}, ids.stone);      // stone behind it
-    const glm::dvec3 eye(0.0625, kGround + kEye, 0.5);
-    const sim::CastSpellResult beam = yard.Cast(sim::kMeltdownBeam, 1, 1, eye, eye + glm::dvec3(1.0, 0.0, 0.0));
-    ASSERT_EQ(beam.refusal, sim::SpellRefusal::None) << sim::ToString(beam.refusal);
-    EXPECT_EQ(beam.manaCost, 1500);
-    yard.RunTo(yard.simulation.Tick() + beam.flightTicks);
-    const int row = static_cast<int>((kGround + kEye) / 0.125);
-    int depth = 0;
-    while (depth < 80 && yard.World().GetVoxel({32 + depth, row, 4}) == 0) ++depth;
-    EXPECT_GE(depth * 0.125, 1.5) << "through 0.5 m of knit and on into the stone";
-    std::printf("meltdown: bored %.2f m (%u slices), %u heated\n", depth * 0.125, beam.stats.boreSlices, beam.stats.heated);
-
-    // A direct hit: the enemy in front of the wall takes 45 on the arrival, then burns about 24 over 3 s.
-    const std::vector<sim::SpellTarget> enemy = {{2, 2, glm::vec3(2.0f, static_cast<float>(kGround), -1.0f)}};
-    const glm::dvec3 eye2(0.0625, kGround + kEye, -1.0);
-    const sim::CastSpellResult hit = yard.Cast(sim::kMeltdownBeam, 1, 1, eye2, eye2 + glm::dvec3(1.0, -0.3, 0.0), {}, enemy);
-    ASSERT_EQ(hit.refusal, sim::SpellRefusal::None);
-    const std::vector<sim::ScheduledResult> fight = yard.RunTo(yard.simulation.Tick() + hit.flightTicks + 200, enemy);
-    const auto [direct, burn] = DamageTo(fight, 2);
-    EXPECT_EQ(direct, 56u);
-    EXPECT_GE(burn, 16u);
-    EXPECT_LE(burn, 25u);
-    EXPECT_TRUE(yard.ctx.burning.empty()) << "it burnt out";
-}
-
 // The Fireball on knit: a basic blast on fresh knit is absorbed (no carve, a 0.25 m ablation), but the Fireball's
-// Heat turns the plate hot (3.5) on its arrival and its own blast (power 4) carves it; after 4 s the rest cools back into
+// Heat turns the plate hot (3.5) on its arrival and its own blast (power 4.375) carves it; after 4 s the rest cools back into
 // plain knit.
 TEST(Magic, TheFireballHeatsAndCarvesKnit) {
     ThermalYard yard;
@@ -324,7 +248,7 @@ TEST(Magic, TheFireballHeatsAndCarvesKnit) {
     const uint32_t knitBefore = yard.Count(lo, hi, ids.knitIron);
     // The ball at the plate at eye height.
     const glm::dvec3 eye(0.0625, kGround + kEye, 0.5);
-    const sim::CastSpellResult ball = yard.Cast(sim::kMeltdownBeam, 1, 1, eye, eye + glm::dvec3(1.0, 0.0, 0.0));
+    const sim::CastSpellResult ball = yard.Cast(sim::kFireball, 1, 1, eye, eye + glm::dvec3(1.0, 0.0, 0.0));
     ASSERT_EQ(ball.refusal, sim::SpellRefusal::None) << sim::ToString(ball.refusal);
     EXPECT_GT(ball.stats.heated, 0u);
     EXPECT_GT(ball.flightTicks, 0u) << "a ball that flies, not a hitscan";
@@ -337,7 +261,7 @@ TEST(Magic, TheFireballHeatsAndCarvesKnit) {
     EXPECT_EQ(yard.World().GetVoxel({32, static_cast<int>((kGround + kEye) / 0.125), 4}), 0u) << "a crater at the point";
     EXPECT_NE(yard.World().GetVoxel({35, static_cast<int>((kGround + kEye) / 0.125) + 7, 4}), 0u) << "a small blast: the plate stands round it";
     // It cools after 4 s: no hot knit left, the rest plain knit again.
-    yard.RunTo(landed + yard.table.fireball.heatLifetimeTicks + 1);
+    yard.RunTo(landed + yard.table.spells[sim::kFireball].heatLifetimeTicks + 1);
     EXPECT_EQ(yard.Count(lo, hi, ids.knitIronHot), 0u) << "cooled";
     EXPECT_EQ(yard.ctx.registry.LiveVoxels(1), 0u);
     std::printf("heat: %u hot knit voxels, the ball carved %u knit voxels\n", hot, knitBefore - knitAfter);
@@ -351,7 +275,7 @@ TEST(Magic, FireballBlastsAndBurns) {
     const voxel::WorldMaterials& ids = yard.Ids();
     yard.World().FillBox({80, G, -16}, {120, G + 24, 16}, ids.stone);   // stone, x 10..15 m
     const glm::dvec3 eye(0.0625, kGround + kEye, 0.5);
-    const sim::CastSpellResult ball = yard.Cast(sim::kMeltdownBeam, 1, 1, eye, eye + glm::dvec3(1.0, 0.0, 0.0));
+    const sim::CastSpellResult ball = yard.Cast(sim::kFireball, 1, 1, eye, eye + glm::dvec3(1.0, 0.0, 0.0));
     ASSERT_EQ(ball.refusal, sim::SpellRefusal::None) << sim::ToString(ball.refusal);
     EXPECT_EQ(ball.manaCost, 300);
     EXPECT_GE(ball.flightTicks, 11u) << "10 m at 50 m/s";
@@ -369,7 +293,7 @@ TEST(Magic, FireballBlastsAndBurns) {
     // A hit: the enemy in front of the wall stops the ball; the splash deals 20 on the arrival, then it burns about 8.
     const std::vector<sim::SpellTarget> enemy = {{2, 2, glm::vec3(4.0f, static_cast<float>(kGround), -1.0f)}};
     const glm::dvec3 eye2(0.0625, kGround + kEye, -1.0);
-    const sim::CastSpellResult hit = yard.Cast(sim::kMeltdownBeam, 1, 1, eye2, eye2 + glm::dvec3(1.0, 0.0, 0.0), {}, enemy);
+    const sim::CastSpellResult hit = yard.Cast(sim::kFireball, 1, 1, eye2, eye2 + glm::dvec3(1.0, 0.0, 0.0), {}, enemy);
     ASSERT_EQ(hit.refusal, sim::SpellRefusal::None);
     EXPECT_EQ(hit.stats.stoppedPlayer, 2u) << "the enemy stopped it";
     const std::vector<sim::ScheduledResult> fight = yard.RunTo(yard.simulation.Tick() + hit.flightTicks + 120, enemy);
@@ -380,35 +304,26 @@ TEST(Magic, FireballBlastsAndBurns) {
     EXPECT_TRUE(yard.ctx.burning.empty()) << "it burnt out";
 }
 
-// Spell 9 is the Fireball under a full charge and Meltdown Beam at it (the owner's decision of 2026-12-08): a tap and a
-// half charge cast the ball for 5 mana, a full charge the beam's bore for 25; no other spell has two forms.
-TEST(Magic, SpellNineIsTheFireballUnderAFullCharge) {
+// Spell 9 is the Fireball at every charge (the owner, 2026-12-09: the Meltdown Beam goes; small holes are Shatter Spike's):
+// a tap, a part charge and the overcharge cast the ball for 5 mana, never a bore.
+TEST(Magic, SpellNineIsTheFireballAtEveryCharge) {
     ThermalYard yard;
     ASSERT_TRUE(yard.initialized);
     const sim::SpellTable& t = yard.table;
-    const uint16_t full = sim::ChargePermille(t, t.chargeFullTicks);
-    EXPECT_EQ(full, t.chargeMaxPermille);
-    EXPECT_TRUE(sim::CastsFireball(t, sim::kMeltdownBeam, 1000));
-    EXPECT_TRUE(sim::CastsFireball(t, sim::kMeltdownBeam, sim::ChargePermille(t, t.chargeFullTicks - 1u)));
-    EXPECT_FALSE(sim::CastsFireball(t, sim::kMeltdownBeam, full));
-    for (sim::SpellId s = 0; s < 16; ++s)
-        if (s != sim::kMeltdownBeam) EXPECT_FALSE(sim::CastsFireball(t, s, 1000)) << int(s);
-    EXPECT_EQ(sim::SpellManaCost(t, sim::kMeltdownBeam, {}), 300u);
-    EXPECT_EQ(sim::SpellManaCost(t, sim::kMeltdownBeam, {}, full), t.spells[sim::kMeltdownBeam].manaCost);
+    EXPECT_EQ(sim::SpellManaCost(t, sim::kFireball, {}), 300u);
     const voxel::WorldMaterials& ids = yard.Ids();
-    yard.World().FillBox({80, G, -16}, {120, G + 24, 16}, ids.stone);   // stone, x 10..15 m
-    const glm::dvec3 eye(0.0625, kGround + kEye, 0.5);
-    const sim::CastSpellResult ball = yard.Cast(sim::kMeltdownBeam, 1, 1, eye, eye + glm::dvec3(1.0, 0.0, 0.0));
-    ASSERT_EQ(ball.refusal, sim::SpellRefusal::None);
-    EXPECT_EQ(ball.stats.boreSlices, 0u) << "a tap: the ball, no bore";
-    EXPECT_EQ(ball.manaCost, 300);
-    yard.RunTo(yard.simulation.Tick() + 30);
-    const glm::dvec3 eye2(0.0625, kGround + kEye, -1.0);
-    const sim::CastSpellResult beam = yard.Cast(sim::kMeltdownBeam, 1, 1, eye2, eye2 + glm::dvec3(1.0, 0.0, 0.0), {}, {}, full);
-    ASSERT_EQ(beam.refusal, sim::SpellRefusal::None);
-    EXPECT_GT(beam.stats.boreSlices, 0u) << "a full charge: the beam's bore";
-    EXPECT_EQ(beam.manaCost, t.spells[sim::kMeltdownBeam].manaCost);
-    EXPECT_LT(beam.flightTicks, ball.flightTicks) << "the beam is near hitscan, the ball flies";
+    yard.World().FillBox({80, G, -48}, {120, G + 24, 48}, ids.stone);   // stone, x 10..15 m
+    int k = 0;
+    for (const uint32_t ticks : {0u, uint32_t{t.chargeFullTicks} - 1u, uint32_t{t.chargeFullTicks}}) {
+        const glm::dvec3 eye(0.0625, kGround + kEye, -4.0 + 3.0 * k++);
+        const uint16_t permille = sim::CastPermille(t, sim::kFireball, ticks);
+        const sim::CastSpellResult ball = yard.Cast(sim::kFireball, 1, 1, eye, eye + glm::dvec3(1.0, 0.0, 0.0), {}, {}, permille);
+        ASSERT_EQ(ball.refusal, sim::SpellRefusal::None) << ticks;
+        EXPECT_EQ(ball.stats.boreSlices, 0u) << "the ball, no bore: " << ticks;
+        EXPECT_GT(ball.flightTicks, 9u) << "a ball that flies: " << ticks;
+        EXPECT_EQ(ball.manaCost, 300) << ticks;
+        yard.RunTo(yard.simulation.Tick() + 30);
+    }
 }
 
 // Firestorm Sweep tapped along +x (magic.md spell 8): no projectile; the front starts 1.5 m ahead of the feet at T_run +
@@ -530,20 +445,20 @@ TEST(Magic, WildfireClimbsAFaceAndMeltsIce) {
 // Hot metal burns: a player standing against hot iron takes 10 HP/s from the hazard scan until it cools.
 TEST(Magic, HotMetalBurnsOnContactUntilItCools) {
     ThermalYard yard;
-    yard.table.fireball.built = false;   // Meltdown Beam on a tap (in play: a full charge; under it the Fireball)
     ASSERT_TRUE(yard.initialized);
     const voxel::WorldMaterials& ids = yard.Ids();
     yard.World().FillBox({32, G, -16}, {40, G + 24, 16}, ids.iron);
     const std::vector<sim::SpellTarget> enemy = {{2, 2, glm::vec3(3.68f, static_cast<float>(kGround), 1.5f)}};
     const glm::dvec3 eye(0.0625, kGround + kEye, 1.5);
-    const sim::CastSpellResult beam = yard.Cast(sim::kMeltdownBeam, 1, 1, eye, eye + glm::dvec3(1.0, -0.05, 0.0));
-    ASSERT_EQ(beam.refusal, sim::SpellRefusal::None);
-    const uint32_t landed = yard.simulation.Tick() + beam.flightTicks;
-    yard.RunTo(landed, enemy);
-    const std::vector<sim::ScheduledResult> hot = yard.RunTo(landed + 60, enemy);
+    const sim::CastSpellResult ball = yard.Cast(sim::kFireball, 1, 1, eye, eye + glm::dvec3(1.0, -0.05, 0.0));
+    ASSERT_EQ(ball.refusal, sim::SpellRefusal::None);
+    const uint32_t landed = yard.simulation.Tick() + ball.flightTicks;
+    // After the splash's Burning (1 s) only the hot iron burns.
+    yard.RunTo(landed + 70, enemy);
+    const std::vector<sim::ScheduledResult> hot = yard.RunTo(landed + 130, enemy);
     EXPECT_GE(DamageTo(hot, 2).second, 5u);
     EXPECT_LE(DamageTo(hot, 2).second, 11u);
-    yard.RunTo(landed + yard.table.spells[sim::kMeltdownBeam].heatLifetimeTicks + 1, enemy);
+    yard.RunTo(landed + yard.table.spells[sim::kFireball].heatLifetimeTicks + 1, enemy);
     const std::vector<sim::ScheduledResult> cold = yard.RunTo(yard.simulation.Tick() + 60, enemy);
     EXPECT_EQ(DamageTo(cold, 2).second, 0u) << "cooled";
 }
@@ -554,11 +469,10 @@ TEST(Magic, ThermalSpellsGiveTheSameVoxelsTwice) {
     ASSERT_TRUE(a.initialized);
     ASSERT_TRUE(b.initialized);
     for (ThermalYard* y : {&a, &b}) {
-        y->table.fireball.built = false;   // Meltdown Beam on a tap
         y->World().FillBox({32, G, -16}, {36, G + 24, 16}, y->Ids().knitIron);
         const glm::dvec3 eye(0.0625, kGround + kEye, 0.5);
         const sim::SpellGesture fall = GestureOf(sim::GestureKind::Fall, {ThermalYard::Q({3.0, kGround + 0.5, -3.0}), ThermalYard::Q({3.0, kGround, -3.0})});
-        ASSERT_EQ(y->Cast(sim::kMeltdownBeam, 1, 1, eye, eye + glm::dvec3(1.0, 0.0, 0.0)).refusal, sim::SpellRefusal::None);
+        ASSERT_EQ(y->Cast(sim::kFireball, 1, 1, eye, eye + glm::dvec3(1.0, 0.0, 0.0)).refusal, sim::SpellRefusal::None);
         ASSERT_EQ(y->Cast(sim::kPitchfall, 2, 1, eye, eye + glm::dvec3(1.0, 0.0, -1.0), fall).refusal, sim::SpellRefusal::None);
         ASSERT_EQ(y->Cast(sim::kFirestormSweep, 3, 1, eye, glm::dvec3(-3.0, kGround, 2.0)).refusal, sim::SpellRefusal::None);
         y->RunTo(y->simulation.Tick() + 120);

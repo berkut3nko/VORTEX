@@ -292,8 +292,8 @@ export namespace vortex::sim {
         const std::array<uint16_t, 256>* boreCost = nullptr;
         const voxel::MaterialLibrary* materials = nullptr;
         std::vector<glm::ivec3>* paidOut = nullptr;   ///< tests: the paid solid voxels in walk order
-        /// The element's pre-map: each voxel is read through it before its cost and power are judged (Meltdown Beam
-        /// reads metal through Heat, which its own op applies before the carve). Null: the ids as they are.
+        /// The element's pre-map: each voxel is read through it before its cost and power are judged (a bore
+        /// may read metal through Heat, which an op applies before the carve). Null: the ids as they are.
         const voxel::TurningMap* preMap = nullptr;
     };
     enum class PierceStop : uint8_t { Slices = 0, TooHard = 1, Budget = 2, Length = 3, Wall = 4, VisitCap = 5 };

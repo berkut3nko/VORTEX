@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <iterator>
 #include <utility>
 
 import vortex.core;
@@ -56,7 +57,7 @@ namespace {
         }
 
         /// Casts `spell` level at the wall and runs its follow-ups for one second after the flight.
-        uint32_t CastAndCount(sim::SpellId spell, uint16_t charge = 1000) {
+        uint32_t CastAndCount(sim::SpellId spell, uint16_t charge = 1000, sim::CastSpellResult* result = nullptr, uint64_t* followUp = nullptr) {
             sim::SpellCast c;
             c.player = 1;
             c.team = 1;
@@ -66,9 +67,12 @@ namespace {
             c.dir = glm::vec3(1.0f, 0.0f, 0.0f);
             const sim::CastSpellResult r = sim::CastSpell(simulation, table, c, ctx, {});
             EXPECT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+            if (result != nullptr) *result = r;
             const uint32_t last = simulation.Tick() + r.flightTicks + 60;
             while (simulation.Tick() <= last) {
-                sim::RunScheduled(simulation, table, ctx, simulation.Tick(), {});
+                const sim::ScheduledResult s = sim::RunScheduled(simulation, table, ctx, simulation.Tick(), {});
+                if (followUp != nullptr)
+                    for (const sim::BlastResult& g : s.groups) *followUp = std::max(*followUp, sim::CastWorkOf(g).Total());
                 simulation.StepPhysics();
                 if (simulation.Terrain().Stats().pending != 0) simulation.Jobs().WaitIdle();
             }
@@ -88,6 +92,11 @@ namespace {
         }
 
         static glm::dvec3 Eye() { return {0.0625, kGround + kEye, 0.0625}; }
+
+        uint64_t Hash() {
+            const voxel::World& w = simulation.World();
+            return voxel::WorldHash(w, w.WindowMinChunk(), w.WindowMinChunk() + w.WindowSize()).hash;
+        }
 
         sim::Simulation simulation;
         sim::SpellTable table;
@@ -124,11 +133,10 @@ TEST(Regulation, DestructiveCastsRemoveTheDocumentedStone) {
         uint32_t least;   ///< removed before the regulation
         uint16_t charge = 1000;
     };
-    // Meltdown Beam is spell 9 at a full charge (under it the Fireball, the basic spell: a small crater, no regulation).
+    // Spell 9 is the Fireball, the basic spell: a small crater, no regulation (the Meltdown Beam went on 2026-12-09).
     const Case cases[] = {
         {sim::kRebarLance, "rebar lance", 32, false, 138},
-        {sim::kMeltdownBeam, "meltdown beam (a full charge)", 32, false, 294, 1300},
-        {sim::kMeltdownBeam, "fireball (a tap of spell 9)", 32, false, 100},
+        {sim::kFireball, "fireball (a tap)", 32, false, 100},
         {sim::kShatterSpike, "shatter spike", 32, false, 55},
         {sim::kPunch, "punch (planks)", 12, true, 449},
     };
@@ -165,25 +173,24 @@ TEST(Regulation, BarSpellsHitHarderThanTheBlast) {
     // Before the regulation of 2026-12-01.
     const std::pair<sim::SpellId, uint32_t> before[] = {
         {sim::kMoltenPour, 20}, {sim::kPitchfall, 20}, {sim::kMeteorLeap, 15},  {sim::kRuneTrap, 15}, {sim::kWildfire, 20},
-        {sim::kPermafrostClimb, 15}, {sim::kRebarLance, 30}, {sim::kMeltdownBeam, 45}, {sim::kShatterSpike, 25},
+        {sim::kPermafrostClimb, 15}, {sim::kRebarLance, 30}, {sim::kShatterSpike, 25},
         {sim::kFirestormSweep, 15}, {sim::kPunch, 25}, {sim::kFlashFreeze, 10}};
     for (const auto& [s, old] : before) {
         const sim::SpellDef& d = t.spells[s];
         EXPECT_GE(uint32_t{d.directDamage} + d.zoneDamage + d.splashDamage + d.scorchDamage, old) << int(s);
     }
-    const sim::SpellId offensive[] = {sim::kRebarLance, sim::kMeltdownBeam, sim::kShatterSpike, sim::kFirestormSweep,
+    const sim::SpellId offensive[] = {sim::kRebarLance, sim::kShatterSpike, sim::kFirestormSweep,
                                       sim::kPitchfall,  sim::kPunch,        sim::kMeteorLeap,   sim::kWildfire};
     for (const sim::SpellId s : offensive) EXPECT_GT(PerCast(s), static_cast<uint32_t>(rules.blast.centre)) << int(s);
-    // The Fireball (spell 9 under a full charge; the owner's LMB rework of 2026-12-08) is the basic spell: it hits lighter
-    // than the old blast, for a fifth of the cheapest bar spell's mana, so it is spammed, not saved.
-    const sim::SpellDef& f = t.fireball;
+    // The Fireball (spell 9; the owner's LMB rework of 2026-12-08) is the basic spell: it hits lighter than the old blast,
+    // for a third of the cheapest bar spell's mana, so it is spammed, not saved.
+    const sim::SpellDef& f = t.spells[sim::kFireball];
     const uint32_t fireball = uint32_t{f.directDamage} + f.zoneDamage + f.splashDamage + f.scorchDamage + uint32_t{f.burnTicks} * t.burnHpPerSecond / 60u;
     std::printf("regulation: fireball: %u per cast (splash %u burn %u ticks), %u m/s, mana %u\n", fireball, f.splashDamage, f.burnTicks, f.speedMs,
                 (f.manaCost + 59u) / 60u);
     EXPECT_LT(fireball, static_cast<uint32_t>(rules.blast.centre));
     EXPECT_GE(fireball, 20u);
     EXPECT_LE(f.manaCost, 5u * 60u);
-    EXPECT_EQ(t.fireballBelowPermille, t.chargeMaxPermille) << "only a full charge casts the beam";
     std::printf("regulation: pitch %u/s, burning %u/s, hazard cap %u/s, mana %u back per second\n", t.pitchHpPerSecond, t.burnHpPerSecond,
                 t.hazardCapHpPerSecond, t.manaPerTick);
     EXPECT_GE(t.hazardCapHpPerSecond, 15u);
@@ -241,23 +248,19 @@ TEST(Regulation, AChargeScalesTheSpellFromATapToThirtyPercentAtTwoSeconds) {
     }()) << "the charge is in buildHash";
 }
 
-// No single spell kills from full health, at full charge: its direct, zone, splash and scorch damage plus its Burning.
+// No single spell kills from full health, at full charge or overcharged (magic.md "The overcharge"): its direct, zone,
+// splash and scorch damage plus its Burning, at the largest scale a hold gives it.
 TEST(Regulation, NoSingleSpellKillsFromFullHealthAtFullCharge) {
     const sim::SpellTable t = sim::BuildSpellTable(kVs);
     const sim::FightRules rules;
-    const uint16_t full = sim::ChargePermille(t, t.chargeFullTicks);
-    EXPECT_EQ(full, 1300);
+    EXPECT_EQ(sim::ChargePermille(t, t.chargeFullTicks), 1300);
     for (sim::SpellId s = 0; s < 16; ++s) {
-        const sim::SpellDef d = sim::ChargedSpell(t.spells[s], full);
+        const uint16_t largest = sim::CastPermille(t, s, 255);
+        const sim::SpellDef d = sim::ChargedSpell(t.spells[s], largest);
         const uint32_t total = uint32_t{d.directDamage} + d.zoneDamage + d.splashDamage + d.scorchDamage + uint32_t{d.burnTicks} * t.burnHpPerSecond / 60u;
-        std::printf("regulation: spell %u at full charge: %u\n", s, total);
+        std::printf("regulation: spell %u at %u permille: %u\n", s, largest, total);
         EXPECT_LT(total, static_cast<uint32_t>(rules.maxHealth)) << int(s);
     }
-    // The Fireball at its largest charge (one permille under the beam's).
-    const sim::SpellDef f = sim::ChargedSpell(t.fireball, static_cast<uint16_t>(t.fireballBelowPermille - 1u));
-    const uint32_t fireball = uint32_t{f.directDamage} + f.zoneDamage + f.splashDamage + f.scorchDamage + uint32_t{f.burnTicks} * t.burnHpPerSecond / 60u;
-    std::printf("regulation: the fireball at its largest charge: %u\n", fireball);
-    EXPECT_LT(fireball, static_cast<uint32_t>(rules.maxHealth));
 }
 
 // The area raise of 2026-12-04 (+25 %): the offensive spells' areas grew, the build spells and the blast kept theirs.
@@ -268,8 +271,6 @@ TEST(Regulation, OffensiveAreasGrewAQuarter) {
     EXPECT_EQ(t.spells[sim::kRuneTrap].zone.radiusQ, M(1.875));
     EXPECT_EQ(t.spells[sim::kRuneTrap].burstRadiusQ, M(2.5));
     EXPECT_EQ(t.spells[sim::kPitchfall].splashRadiusQ, M(1.25));
-    EXPECT_EQ(t.spells[sim::kMeltdownBeam].heatRadiusQ, 80);
-    EXPECT_EQ(t.spells[sim::kMeltdownBeam].directDamage, 56);
     EXPECT_EQ(t.spells[sim::kFirestormSweep].drawHalfWidthQ, M(2.5));
     EXPECT_EQ(t.spells[sim::kMeteorLeap].zone.radiusQ, M(3.125));
     EXPECT_EQ(t.spells[sim::kMeteorLeap].shatterRadiusQ, M(2.5));
@@ -280,4 +281,210 @@ TEST(Regulation, OffensiveAreasGrewAQuarter) {
     EXPECT_EQ(sim::FightRules{}.blast.centre, 42) << "the blast keeps its regulation";
     const sim::PlayerTuning tuning;
     EXPECT_FLOAT_EQ(tuning.castRadius, 1.0f) << "the blast's radius stays 1 m";
+}
+
+// --- The overcharge (magic.md "The overcharge", the owner's request of 2026-12-09) ------------------------------------
+
+namespace {
+    /// The spells that overcharge: the bar spells that fire at the press, but the Dash.
+    constexpr sim::SpellId kOvercharging[] = {sim::kPitchfall, sim::kMeteorLeap, sim::kRuneTrap, sim::kRebarLance,
+                                              sim::kFireball,  sim::kShatterSpike, sim::kPunch};
+    bool OverchargingSpell(sim::SpellId s) { return std::find(std::begin(kOvercharging), std::end(kOvercharging), s) != std::end(kOvercharging); }
+
+    uint32_t DamageOf(const sim::SpellTable& t, const sim::SpellDef& d) {
+        return uint32_t{d.directDamage} + d.zoneDamage + d.splashDamage + d.scorchDamage + uint32_t{d.burnTicks} * t.burnHpPerSecond / 60u;
+    }
+
+    uint32_t HitOf(const sim::SpellDef& d) { return uint32_t{d.directDamage} + d.zoneDamage + d.splashDamage + d.scorchDamage; }
+}
+
+// The table names every spell that overcharges at 1500; the drawn spells (Molten Pour, Rising Spire, Wildfire, Updraft,
+// Permafrost Climb, Barricade Wave, Firestorm Sweep, Flash Freeze), the Dash and the spells not built do not; it is in
+// buildHash.
+TEST(Overcharge, TheTableNamesTheSpellsThatOvercharge) {
+    const sim::SpellTable t = sim::BuildSpellTable(kVs);
+    for (sim::SpellId s = 0; s < sim::kSpellCount; ++s) {
+        EXPECT_EQ(t.overchargePermille[s], OverchargingSpell(s) ? 1500 : 0) << int(s);
+        EXPECT_EQ(sim::Overcharges(t, s), OverchargingSpell(s)) << int(s);
+    }
+    EXPECT_FALSE(sim::Overcharges(t, sim::kSpellCount)) << "an id out of the table";
+    sim::SpellTable other = t;
+    other.overchargePermille[sim::kFireball] = 1400;
+    EXPECT_NE(sim::SpellTableHash(t), sim::SpellTableHash(other)) << "the overcharge is in buildHash";
+}
+
+// The overcharge comes at exactly 120 ticks held (2 s at 60 Hz), not at 119: 119 is the charge's 1297, 120 is 1500.
+TEST(Overcharge, ComesAtExactly120TicksAndNotAt119) {
+    const sim::SpellTable t = sim::BuildSpellTable(kVs);
+    ASSERT_EQ(t.chargeFullTicks, 120);
+    for (const sim::SpellId s : kOvercharging) {
+        EXPECT_FALSE(sim::Overcharged(t, s, 119)) << int(s);
+        EXPECT_TRUE(sim::Overcharged(t, s, 120)) << int(s);
+        EXPECT_TRUE(sim::Overcharged(t, s, 255)) << int(s);
+        EXPECT_EQ(sim::CastPermille(t, s, 0), 1000) << int(s);
+        EXPECT_EQ(sim::CastPermille(t, s, 11), 1000) << "a tap: " << int(s);
+        EXPECT_EQ(sim::CastPermille(t, s, 66), 1150) << int(s);
+        EXPECT_EQ(sim::CastPermille(t, s, 119), 1297) << int(s);
+        EXPECT_EQ(sim::CastPermille(t, s, 120), 1500) << int(s);
+        EXPECT_EQ(sim::CastPermille(t, s, 255), 1500) << "the cap: " << int(s);
+    }
+}
+
+// The drawn spells and the Dash are unchanged: a hold of any length casts them as the charge did before (1300 at most),
+// and their definition held 255 ticks equals the fully charged one.
+TEST(Overcharge, DrawnSpellsAreUnchanged) {
+    const sim::SpellTable t = sim::BuildSpellTable(kVs);
+    for (sim::SpellId s = 0; s < 16; ++s) {
+        if (OverchargingSpell(s)) continue;
+        for (const uint32_t ticks : {0u, 11u, 66u, 119u, 120u, 200u, 255u}) {
+            EXPECT_EQ(sim::CastPermille(t, s, ticks), sim::ChargePermille(t, ticks)) << int(s) << " " << ticks;
+            EXPECT_FALSE(sim::Overcharged(t, s, ticks)) << int(s) << " " << ticks;
+        }
+        const sim::SpellDef held = sim::ChargedSpell(t.spells[s], sim::CastPermille(t, s, 255));
+        const sim::SpellDef full = sim::ChargedSpell(t.spells[s], t.chargeMaxPermille);
+        EXPECT_EQ(DamageOf(t, held), DamageOf(t, full)) << int(s);
+        EXPECT_EQ(held.zone.radiusQ, full.zone.radiusQ) << int(s);
+        EXPECT_EQ(held.pierceBudget, full.pierceBudget) << int(s);
+        EXPECT_EQ(held.fillCap, full.fillCap) << int(s);
+        EXPECT_EQ(held.burstDiscRadius, full.burstDiscRadius) << int(s);
+    }
+}
+
+// The same mana: an overcharged definition costs what a tap costs, SpellManaCost has no charge, and a cast's charged
+// mana is the tap's.
+TEST(Overcharge, CostsTheSameMana) {
+    const sim::SpellTable t = sim::BuildSpellTable(kVs);
+    for (const sim::SpellId s : kOvercharging) {
+        EXPECT_EQ(sim::ChargedSpell(t.spells[s], 1500).manaCost, t.spells[s].manaCost) << int(s);
+        EXPECT_EQ(sim::SpellManaCost(t, s, {}), t.spells[s].manaCost) << int(s);
+    }
+    for (const sim::SpellId s : {sim::kRebarLance, sim::kFireball, sim::kShatterSpike}) {
+        sim::CastSpellResult tap, over;
+        {
+            WallYard yard(32, false);
+            ASSERT_TRUE(yard.initialized);
+            yard.CastAndCount(s, 1000, &tap);
+        }
+        {
+            WallYard yard(32, false);
+            ASSERT_TRUE(yard.initialized);
+            yard.CastAndCount(s, sim::CastPermille(yard.table, s, 120), &over);
+        }
+        EXPECT_EQ(over.manaCost, tap.manaCost) << int(s);
+        EXPECT_EQ(over.manaCost, t.spells[s].manaCost) << int(s);
+    }
+}
+
+// Each overcharging spell is about 1.5 times as great: its hit at least 1.45 times the tap's and at most 1.5 times
+// (Burning, a duration, stays); every area 1.5 times (rounded down); the bores and the blasts remove at least 1.5 times
+// the tap's stone (a wider and longer bore, a larger sphere: more than 1.5 times the volume).
+TEST(Overcharge, EachSpellIsAboutHalfAgainAsGreat) {
+    const sim::SpellTable t = sim::BuildSpellTable(kVs);
+    for (const sim::SpellId s : kOvercharging) {
+        const sim::SpellDef& tap = t.spells[s];
+        const sim::SpellDef over = sim::ChargedSpell(tap, sim::CastPermille(t, s, 120));
+        std::printf("overcharge: spell %u hit %u -> %u (with Burning %u -> %u)\n", s, HitOf(tap), HitOf(over), DamageOf(t, tap), DamageOf(t, over));
+        EXPECT_GE(HitOf(over) * 100u, HitOf(tap) * 145u) << int(s);
+        EXPECT_LE(HitOf(over) * 2u, HitOf(tap) * 3u) << int(s);
+        const std::pair<uint16_t, uint16_t> areas[] = {{tap.zone.radiusQ, over.zone.radiusQ},         {tap.splashRadiusQ, over.splashRadiusQ},
+                                                       {tap.blowRadiusQ, over.blowRadiusQ},           {tap.heatRadiusQ, over.heatRadiusQ},
+                                                       {tap.burstRadiusQ, over.burstRadiusQ},         {tap.pierceRadiusQ, over.pierceRadiusQ},
+                                                       {tap.shatterRadiusQ, over.shatterRadiusQ},     {tap.rimeRadiusQ, over.rimeRadiusQ}};
+        for (const auto& [a, b] : areas) EXPECT_EQ(b, static_cast<uint16_t>(uint32_t{a} * 1500u / 1000u)) << int(s);
+        EXPECT_EQ(over.zone.durationTicks, tap.zone.durationTicks) << "durations stay: " << int(s);
+        EXPECT_EQ(over.burnTicks, tap.burnTicks) << int(s);
+    }
+    struct Case {
+        sim::SpellId spell;
+        const char* name;
+        int wallX;
+        bool planks;
+    };
+    const Case cases[] = {{sim::kRebarLance, "rebar lance", 32, false},
+                          {sim::kFireball, "fireball", 32, false},
+                          {sim::kShatterSpike, "shatter spike", 32, false},
+                          {sim::kPunch, "punch (planks)", 12, true}};
+    for (const Case& c : cases) {
+        uint32_t tap = 0, over = 0;
+        {
+            WallYard yard(c.wallX, c.planks);
+            ASSERT_TRUE(yard.initialized);
+            tap = yard.CastAndCount(c.spell, 1000);
+        }
+        {
+            WallYard yard(c.wallX, c.planks);
+            ASSERT_TRUE(yard.initialized);
+            over = yard.CastAndCount(c.spell, sim::CastPermille(yard.table, c.spell, 120));
+        }
+        std::printf("overcharge: %s removed %u voxels on a tap, %u overcharged (x %.2f)\n", c.name, tap, over,
+                    tap > 0 ? static_cast<double>(over) / tap : 0.0);
+        EXPECT_GT(tap, 0u) << c.name;
+        EXPECT_GE(over * 2u, tap * 3u) << c.name;
+    }
+}
+
+// The overcharged Fireball carves oak (6.5) where a tap does not: the Meltdown Beam's role at a full charge.
+TEST(Overcharge, TheOverchargedFireballCarvesOak) {
+    for (const bool overcharged : {false, true}) {
+        WallYard yard(32, false);
+        ASSERT_TRUE(yard.initialized);
+        const uint8_t oakId = yard.simulation.WorldMaterialIds().oakIron;
+        yard.simulation.World().FillBox(yard.lo, yard.hi, oakId);
+        const uint16_t permille = overcharged ? sim::CastPermille(yard.table, sim::kFireball, 120) : 1000;
+        yard.CastAndCount(sim::kFireball, permille);
+        uint32_t carved = 0;
+        for (int z = yard.lo.z; z < yard.hi.z; ++z)
+            for (int y = yard.lo.y; y < yard.hi.y; ++y)
+                for (int x = yard.lo.x; x < yard.hi.x; ++x) carved += yard.simulation.World().GetVoxel({x, y, z}) == 0 ? 1u : 0u;
+        std::printf("overcharge: the fireball at %u carved %u oak voxels\n", permille, carved);
+        if (overcharged) EXPECT_GT(carved, 100u);
+        else EXPECT_EQ(carved, 0u);
+    }
+}
+
+// Two simulations fed the same overcharged casts end with equal hashes (the ops stay integer-exact).
+TEST(Overcharge, TwoSimulationsGiveEqualHashes) {
+    uint64_t hashes[2] = {0, 0};
+    for (uint64_t& h : hashes) {
+        WallYard yard(32, false);
+        ASSERT_TRUE(yard.initialized);
+        for (const sim::SpellId s : {sim::kRebarLance, sim::kFireball, sim::kShatterSpike, sim::kPunch})
+            yard.CastAndCount(s, sim::CastPermille(yard.table, s, 120));
+        h = yard.Hash();
+    }
+    EXPECT_EQ(hashes[0], hashes[1]);
+    std::printf("overcharge: hash %016llx\n", static_cast<unsigned long long>(hashes[0]));
+}
+
+// An overcharged cast fits the cast work budget (sim::kCastWorkPerTick, shred.md R5): the work charged at T_run (search,
+// visits and every op now or scheduled) and the largest follow-up group's work, tap and overcharged, into a stone wall
+// (planks for Punch). The bores grow most (budget x 1.5 cubed): the Rebar Lance is the largest.
+TEST(CastBudget, AnOverchargedCastFitsTheBudget) {
+    struct Case {
+        sim::SpellId spell;
+        const char* name;
+        int wallX;
+        bool planks;
+    };
+    const Case cases[] = {{sim::kRebarLance, "rebar lance", 32, false}, {sim::kFireball, "fireball", 32, false},
+                          {sim::kShatterSpike, "shatter spike", 32, false}, {sim::kPunch, "punch (planks)", 12, true},
+                          {sim::kPitchfall, "pitchfall", 32, false},      {sim::kRuneTrap, "rune trap", 32, false},
+                          {sim::kMeteorLeap, "meteor leap", 32, false}};
+    for (const Case& c : cases) {
+        uint64_t work[2] = {0, 0}, followUp[2] = {0, 0};
+        for (int k = 0; k < 2; ++k) {
+            WallYard yard(c.wallX, c.planks);
+            ASSERT_TRUE(yard.initialized);
+            sim::CastSpellResult r;
+            yard.CastAndCount(c.spell, k == 0 ? 1000 : sim::CastPermille(yard.table, c.spell, 120), &r, &followUp[k]);
+            work[k] = sim::CastWorkOf(r).Total();
+        }
+        std::printf("overcharge: %s cast work %llu tap, %llu overcharged (x %.2f); largest follow-up %llu, %llu\n", c.name,
+                    static_cast<unsigned long long>(work[0]), static_cast<unsigned long long>(work[1]),
+                    work[0] > 0 ? static_cast<double>(work[1]) / static_cast<double>(work[0]) : 0.0, static_cast<unsigned long long>(followUp[0]),
+                    static_cast<unsigned long long>(followUp[1]));
+        EXPECT_GT(work[1], 0u) << c.name;
+        EXPECT_LE(work[1], sim::kCastWorkPerTick) << c.name;
+        EXPECT_LE(followUp[1], sim::kCastWorkPerTick) << c.name;
+    }
 }
