@@ -591,6 +591,7 @@ TEST(Hollowkeep, BasicBlastsOpenTheOldGate) {
     }
     EXPECT_GT(opened, 0) << "the slot opened";
     EXPECT_LE(opened, 16) << "blasts to open the old gate";
+}
 
 // Building doors (mechanisms.md "Building doors") on a baked map: the land structures' doorways give doors, and two
 // plans of the same map give the same doors (what a server and every client build without a message).

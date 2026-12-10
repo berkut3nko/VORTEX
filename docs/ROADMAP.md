@@ -181,7 +181,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   every part keeps its design height over its ward, and the joints (walks, the walled ramp, the rock stair, a spiral
   above 8 m) are sized from the real levels; routes round the terraces (the north path, the berms, the neck ditch).
   The structure bench's `face banked` check holds the walls free of the hill; the fort bench is clean on the world
-  map. Open: the owner's windowed look (owner check 64) and more paths between the south terraces.
+  map. Open: the owner's windowed look (owner check 65) and more paths between the south terraces.
   [design/castle-siege.md](design/castle-siege.md) "The castle on its hill".
 
   First siege matrix (2026-12-09, `--siege-sim att:RN`, one attacker, unopposed, no loss, 18 000 ticks; every run
