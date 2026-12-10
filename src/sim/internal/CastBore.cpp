@@ -149,7 +149,7 @@ namespace vortex::sim::castplan {
         blow = true;
         blowOnArrival = true;
         blowOp = WorldOp::Carve(voxel::SphereQ{out.hitQ, def.blowRadiusQ}, def.blowPower);
-        // Goblins round the point take every spell's goblin damage from the caller (GoblinSpell / OfflineSpell).
+        // The splash reaches goblins too ([foe-1]: RunScheduled's goblin targets, by their capsules).
         splash = def.splashDamage > 0;
         return SpellRefusal::None;
     }

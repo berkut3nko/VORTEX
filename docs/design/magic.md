@@ -169,7 +169,7 @@ player sees what the spell does. This section replaces the form cooldowns, the "
 | Value | Number | Why |
 |---|---|---|
 | Pool | 100 mana, full at spawn and at respawn; integers in 1/60 mana (6 000) | One meter, one number per spell |
-| Regeneration | 10 mana/s (10 units per tick), always, also while casting | A full pool refills in 10 s |
+| Regeneration | 15 mana/s (15 units per tick) since the LMB tuning; [foe-1] (enemies.md "The mana regeneration delay", 2026-12-10): none for 1 s after each cast (`SpellTable::manaRegenDelayTicks` 60), then a rate that rises in a straight line to 15 mana/s over 1 s (`manaRampTicks` 60), a closed form in `sim::ManaAt`; holding a charge is not casting | An empty pool refills in 8.2 s; spam is wasteful |
 | Anti-spam gap | 12 ticks (0.2 s) after any spell before the next spell; the blast keeps its own 15-tick limit | The owner's 0.2 s |
 | Spell cost | Pierce 20; Flow 30; Updraft and Punch 20; Dash 20; Meteor Leap 45; a drawn shape 10 + 5 per metre of path (a 4.5 m wall 32.5, an 8 m bridge 50) | A big spell is most of a pool; two big spells in a row leave the caster empty |
 | Blast | Unchanged: the M2a charges (3 pips), no mana | The blast is the weapon; mana is the craft |
@@ -421,9 +421,10 @@ the other spells; spell 9 stays Meltdown Beam at a full charge (until 2026-12-09
   check (`ScheduledKind::Blow` at the arrival, `blowOnArrival`, not at `T_z`): power 4.375 cuts stone, brick and hot metal,
   fresh knit iron (7.0) and cold iron (8.0) only after its own Heat; a splash of 20 to each enemy within 1 m (the
   capsule distance) with Burning 1 s (`burnTicks` 60, about 8; `ScheduledAction::burnTicks`, Molten Pour's and
-  Pitchfall's splashes have none). Goblins round the point take the generic spell damage (`GoblinSpell`, 25 within
-  2.5 m). Mana 5: the 0.2 s gap between spells is the rate cap (5 a second), the pool covers 20 balls. A charge
-  scales its sphere, blow and splash up to x 1.3, the overcharge x 1.5. Bytes: Heat 29 + carve results (about
+  Pitchfall's splashes have none). Goblins take the same splash and Burning by their own capsules ([foe-1]: each
+  spell's own damage; the flat 25 within 2.5 m of `GoblinSpell` went). Mana and size follow its charge curve ([foe-1],
+  "The Fireball's charge curve"): a tap 4 mana with a splash of 8 and 0.6x the areas, a 2 s hold 12 mana with 60 and the
+  overcharge's x 1.5 (5 mana before [foe-1], flat). Bytes: Heat 29 + carve results (about
   0.3-0.8 KB) + Cool 29 + `CastFx` 32; work about 0.1-1 ms at a neck (est.).
 - **Presentation** (client only): a bright ball with a flickering tail of flame that drifts up; the landing bursts in
   Thermal's style with the fire flash (`SpellFlight::spell` is 9; `SpellFlight::overcharged` scales the ball and the
@@ -459,7 +460,8 @@ day: the drawn spells do not overcharge (they have their own drawing), and the M
   still the charge (1297). The mana cost does not change: `sim::SpellManaCost` has no charge, and `ChargedSpell` keeps
   `manaCost`.
 - **One table.** `SpellTable::overchargePermille`, one value per spell id. 1500 for the bar spells that fire at the
-  press: Pitchfall, Meteor Leap, Rune Trap, Rebar Lance, the Fireball, Shatter Spike, Punch. 0 (no overcharge) for the
+  press: Pitchfall, Meteor Leap, Rune Trap, Rebar Lance, the Fireball (since [foe-1] by its charge curve), Shatter
+  Spike, Punch. 0 (no overcharge) for the
   drawn spells (Molten Pour, Rising Spire, Wildfire, Updraft, Permafrost Climb, Barricade Wave, Firestorm Sweep, Flash
   Freeze), the Dash (it does not charge) and the ids not built (16, 17). A drawn spell held still keeps its charged tap
   (at most 1300), as before. `SpellTableHash` (in `buildHash`) covers the table.
@@ -488,11 +490,52 @@ Tests: `Overcharge.TheTableNamesTheSpellsThatOvercharge`, `Overcharge.ComesAtExa
 `Overcharge.DrawnSpellsAreUnchanged`, `Overcharge.CostsTheSameMana`, `Overcharge.EachSpellIsAboutHalfAgainAsGreat`,
 `Overcharge.TheOverchargedFireballCarvesOak`, `Overcharge.TwoSimulationsGiveEqualHashes`,
 `CastBudget.AnOverchargedCastFitsTheBudget`, `Magic.AnOverchargedCastRunsOnTheServerAsTheCasterHeldIt` (a session:
-119 and 120 ticks over the wire), G23's `fireball` row (`Fireball: overcharged at 1500 permille, crater X m ...`).
+119 and 120 ticks over the wire; since [foe-1] the Fireball at 60 and 120), G23's `fireball` row (`Fireball: overcharged at 3000 permille, crater X m ...`).
 
 Older sections that name the Meltdown Beam (the regulation tables of 2026-12-01 and 2026-12-04, the counters, the
 combos and the roles) describe it as it was. Its role as a breacher is now the overcharged Fireball's (oak, hot iron)
 and Shatter Spike's (small holes).
+
+
+### The Fireball's charge curve (decided 2026-12-10, [foe-1])
+
+The owner's playtest of 2026-12-10: "fireball spam still best strategy 5 mana so 20 spell in sinle tick kills
+everything, fix it some how, make fireball scaling with hold, exponential". Our decisions:
+
+- **A curve in place of the charge and the overcharge.** `SpellTable::fireballCurve` gives the Fireball's damage
+  permille, area permille and mana cost at holds of 0, 12, ... 120 ticks, exponential in the hold, linear between the
+  points; a tap (under `chargeMinTicks`) takes the first point, 120 ticks or more the last. Integers in the table
+  (rounded once from the formulas below), so no libm decides a cast.
+
+| Hold (ticks) | 0 (tap) | 24 | 48 | 72 | 96 | 120 |
+|---|---|---|---|---|---|---|
+| Damage permille, 400 * 7.5^(h/120) | 400 | 599 | 896 | 1340 | 2005 | 3000 |
+| Splash damage | 8 | 11 | 17 | 26 | 40 | 60 |
+| Burning ticks (8 a second) | 24 | 35 | 53 | 80 | 120 | 180 |
+| Area permille, 600 * 2.5^(h/120) (splash, Heat, blow radius and power) | 600 | 721 | 866 | 1040 | 1249 | 1500 |
+| Mana, 4 * 3^(h/120) | 4 | 5.0 | 6.2 | 7.7 | 9.6 | 12 |
+| Damage a mana, with Burning | 2.75 | 3.0 | 3.9 | 4.7 | 5.8 | 7.0 |
+
+- **One carrier.** The cast's `chargePermille` is the damage permille (`sim::CastPermille`); `sim::ChargedDef` finds the
+  same place on the curve and scales the damage and Burning by it, every area, power and footprint by the area
+  permille (both may be under 1000: a tap is smaller than the table's `SpellDef`, which is the 1000 point), and takes
+  the curve's mana. `sim::SpellManaCostAt` is what the run charges; `sim::SpellManaCost` without a charge is a tap's
+  (4). The other spells keep "Charged casts" and "The overcharge".
+- **Why it wins.** A held Fireball deals 2.5x the damage a mana of a tap, and a hold lets the mana come back while a tap
+  spray restarts the regeneration delay with every cast ([foe-1], enemies.md). The full hold is the overcharge's
+  size on terrain (x 1.5) and 60 + 24 to a player: under 100, so no Fireball kills from full health.
+- **Server-owned.** The hold comes only from the input levels (`PlayerStepResult::charge`), as every charge.
+  `SpellTableHash` (in `buildHash`) covers the curve. No wire change.
+
+### The cast rate (decided 2026-12-10, [foe-1])
+
+- The gap (`spellGapTicks`, 12) is judged at each input's own tick. A burst of late inputs (a stalled client's, or a
+  forged one) carried Spell edges 12 input-ticks apart that all reached the server in one tick, and all were captured:
+  the owner's "20 spell in single tick" (20 taps of 5 mana from a pool of 100).
+- The server also judges a cell rate in its own ticks: at most `SpellTable::castBurst` (2) captures at once, then one
+  per `spellGapTicks` server ticks (`CasterState::rateTick`; `sim::CheckCapture` and `sim::TakeCapture` with the server
+  tick). A steady 5 casts a second never meets it; offline, with one clock, the gap alone decides as before.
+  `CastRate.ALateBurstIsCapturedAtTheServerRate`, `Magic.ABurstOfLateSpellEdgesIsCapturedAtTheServerRate`.
 
 ### Punch and Permafrost Climb, reworked (decided 2026-12-08)
 
@@ -711,7 +754,7 @@ mana drains while it runs. A tapped or drawn Molten Pour (the advanced mode, scr
 - **The pulse rule** (`sim::StreamPulseDue`, server and offline, integers only, state in the caster's `CasterState`):
   at each tick whose stepped input holds Charge with Molten Pour selected and no Spell edge, the stream starts (first
   pulse at once) and pulses every `streamPeriodTicks` (12, the spell gap: 5 a second). A pulse is due only when the
-  caster has `streamMana` (6.5 mana); when it has not, the stream is dry and stays off until the hold ends. A release, a
+  caster has `streamMana` (3.75 mana since [foe-1]); when it has not, the stream is dry and stays off until the hold ends. A release, a
   death or another selection ends it. The server reads the Charge level and the flag of the player's last real input,
   for at most `repeatInputTicks` after it (a client that stops sending stops pouring, as it stops walking): a join's or
   a new life's levels ("every button", no edge there) never start a stream. Offline the game reads its own hand's
@@ -724,9 +767,10 @@ mana drains while it runs. A tapped or drawn Molten Pour (the advanced mode, scr
   under the eye, 0.4 m out along the aim) at `streamSpeed` (12 m/s) along the aim: a jet that lands about 6 m out aimed level.
   A later pulse plans on the world of its own tick, so it flows over the slag of the pulses before it (a stack, a
   spreading tongue). Where two pulses take the same cell, the first one's op owns it and the second one's is a no-op.
-- **Mana.** 6.5 a pulse (since the playtest of 2026-12-09, below; 8 before) is 32.5 mana a second against the
-  regeneration's 15, a net drain of 17.5 a second: a full pool of 100 runs 27 pulses (5.4 s), and half the pool
-  runs 14 pulses (2.6 s). A pulse refused for mana also makes the stream dry.
+- **Mana.** 3.75 a pulse since [foe-1] (2026-12-10: each pulse is a cast, so the regeneration delay keeps the pool
+  from refilling while it pours), 18.75 mana a second: a full pool of 100 runs 26 pulses (5.2 s), and half the pool
+  14 pulses (2.6 s), as the playtest of 2026-12-09 tuned it (6.5 a pulse against the regeneration's 15 then, a net
+  drain of 17.5 a second; 8 before the playtest). A pulse refused for mana also makes the stream dry.
 - **Bytes.** About 0.4-1.2 KB a pulse of 96 cells (`CastFx`, 2 slag masks, 2 Set masks, Heat; 0.2-0.6 KB at 48):
   2-6 KB/s for a streaming player.
 - **Presentation only.** Each pulse's flight is a Flow projectile from the hand; Metal flights draw a dense glowing

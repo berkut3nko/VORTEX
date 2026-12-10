@@ -87,20 +87,49 @@ namespace vortex::sim {
     }
 
     SpellRefusal CheckCapture(const CastContext& ctx, const SpellTable& table, const SpellCast& cast, uint32_t tick) {
+        return CheckCapture(ctx, table, cast, tick, tick);
+    }
+
+    SpellRefusal CheckCapture(const CastContext& ctx, const SpellTable& table, const SpellCast& cast, uint32_t tick, uint32_t serverTick) {
         if (cast.spell >= 16 || !table.spells[cast.spell].built) return SpellRefusal::NotBuilt;
         CasterState caster;
         if (const auto it = ctx.casters.find(cast.player); it != ctx.casters.end()) caster = it->second;
         if (tick < caster.spellReadyTick) return SpellRefusal::TooSoon;
+        // [foe-1] The rate in server time: late inputs carry their own ticks, so the gap alone let a burst of them through.
+        const uint64_t slack = uint64_t{std::max<uint8_t>(table.castBurst, 1) - 1u} * table.spellGapTicks;
+        if (uint64_t{serverTick} + slack < caster.rateTick) return SpellRefusal::TooSoon;
         return SpellRefusal::None;
     }
 
     void TakeCapture(CastContext& ctx, const SpellTable& table, const SpellCast& cast, uint32_t tick) {
-        ctx.casters[cast.player].spellReadyTick = tick + table.spellGapTicks;
+        TakeCapture(ctx, table, cast, tick, tick);
+    }
+
+    void TakeCapture(CastContext& ctx, const SpellTable& table, const SpellCast& cast, uint32_t tick, uint32_t serverTick) {
+        CasterState& caster = ctx.casters[cast.player];
+        caster.spellReadyTick = tick + table.spellGapTicks;
+        caster.rateTick = std::max(caster.rateTick, serverTick) + table.spellGapTicks;
     }
 
     uint16_t ManaAt(const SpellTable& table, const CasterState& caster, uint32_t tick) {
-        const uint64_t elapsed = tick > caster.manaTick ? tick - caster.manaTick : 0u;
-        return static_cast<uint16_t>(std::min<uint64_t>(uint64_t{caster.mana} + elapsed * table.manaPerTick, table.manaPool));
+        // [foe-1] The closed form of the delay and the ramp: k ticks since the cast, n = k - D ticks of regeneration; the
+        // ramp's gain is the sum of r * i / R over i = 1..n, taken as r * n * (n + 1) / (2 R) (one rounding); then r a tick.
+        const uint64_t k = tick > caster.manaTick ? tick - caster.manaTick : 0u;
+        const uint64_t d = table.manaRegenDelayTicks, ramp = table.manaRampTicks, r = table.manaPerTick;
+        uint64_t gain = 0;
+        if (k > d) {
+            const uint64_t n = k - d;
+            if (ramp == 0) gain = n * r;
+            else if (n <= ramp) gain = r * n * (n + 1) / (2 * ramp);
+            else gain = r * ramp * (ramp + 1) / (2 * ramp) + r * (n - ramp);
+        }
+        return static_cast<uint16_t>(std::min<uint64_t>(uint64_t{caster.mana} + gain, table.manaPool));
+    }
+
+    uint32_t ManaDelayLeft(const SpellTable& table, const CasterState& caster, uint32_t tick) {
+        if (caster.mana >= table.manaPool) return 0;
+        const uint32_t end = caster.manaTick + table.manaRegenDelayTicks;
+        return tick < end ? end - tick : 0u;
     }
 
     void RefillMana(const SpellTable& table, CasterState& caster, uint32_t tick) {
@@ -235,6 +264,11 @@ namespace vortex::sim {
         return ManaOfShape(table, spell, gesture, RiseShapeOf(table, spell, gesture));
     }
 
+    uint32_t SpellManaCostAt(const SpellTable& table, SpellId spell, const SpellGesture& gesture, uint16_t chargePermille) {
+        if (spell < kSpellCount && ChargeCurveOf(table, spell) != nullptr) return ChargedDef(table, spell, chargePermille).manaCost;
+        return SpellManaCost(table, spell, gesture);
+    }
+
     uint32_t SpellManaCostOn(const voxel::World& world, const OperatorWalls& walls, const SpellTable& table, SpellId spell,
                              const SpellGesture& gesture) {
         if (spell >= kSpellCount) return 0;
@@ -303,7 +337,7 @@ namespace vortex::sim {
         CastPlanner::CastPlanner(Simulation& simulation, const SpellTable& table, const SpellCast& request, CastContext& ctx,
                                  std::span<const SpellTarget> targets, CastSpellResult& out, uint32_t tRun)
             : simulation(simulation), table(table), ctx(ctx), targets(targets), out(out), cast(request), gesture(request.gesture),
-              world(simulation.World()), materials(simulation.Materials()), def(StreamOf(ChargedSpell(table.spells[request.spell], request.chargePermille), request.stream)),
+              world(simulation.World()), materials(simulation.Materials()), def(StreamOf(ChargedDef(table, request.spell, request.chargePermille), request.stream)),
               vs(static_cast<double>(world.VoxelSize())), q(QPerMetre(world)), range(ctx.tuning.castRange),
               eyeToFeet(0.0, static_cast<double>(ctx.tuning.eyeHeight), 0.0), tRun(tRun), tZ(ZoneStartTick(table, tRun)),
               heatMap(voxel::WorldTurningTable().maps[voxel::Map_Heat]),
@@ -682,7 +716,7 @@ namespace vortex::sim {
             const uint32_t metre = std::max<uint32_t>(table.metreQ, 1);
             const uint32_t cost = cast.stream ? uint32_t{def.manaCost}
                                 : shapeLengthQ > 0 ? table.drawBaseMana + static_cast<uint32_t>(uint64_t{table.drawManaPerMetre} * shapeLengthQ / metre)
-                                                   : SpellManaCost(table, cast.spell, drawn ? gesture : SpellGesture{});
+                                                   : SpellManaCostAt(table, cast.spell, drawn ? gesture : SpellGesture{}, cast.chargePermille);
             CasterState& caster = ctx.casters[cast.player];
             const uint16_t have = ManaAt(table, caster, tRun);
             if (have < cost) {

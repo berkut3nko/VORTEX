@@ -13,6 +13,7 @@ import :player;
 import :rules;
 import :combat;
 import :zones;
+import :cast;
 
 // The goblins of the dungeon (engine/docs/design/characters.md "Goblins"): health, a small brain and kinematic movement on
 // the voxels. A session server steps them (net::Server, damage through DealDamage); the offline game steps the same code.
@@ -46,7 +47,7 @@ export namespace vortex::sim {
         float leash = 30.0f;          ///< metres from home a goblin never passes
         int16_t hit = 9, chiefHit = 15;
         uint16_t attackTicks = 42;    ///< ticks between swings (one goblin: 12.9 health a second, a player of 100 lasts 7.8 s)
-        int16_t health = 50, chiefHealth = 120;
+        int16_t health = 50, chiefHealth = 360;   ///< [foe-1] the chief: 3x its 120 of before
         uint16_t fleeTicks = 150;     ///< a retreat's length; then the goblin comes back to its target
         uint8_t retreatPercent = 40;  ///< a goblin (never the chief) retreats once per life at this health or less
         uint16_t retreatHealTicks = 15;   ///< +1 health per this many ticks of a retreat
@@ -60,9 +61,11 @@ export namespace vortex::sim {
         float emptyRadius = 60.0f;
         float stepUp = 0.6f, dropMax = 1.0f;
         float height = 1.1f, radius = 0.35f;
-        // The chief's slam: a wind-up, then damage and a push round its feet.
-        float slamTrigger = 2.6f;     ///< metres to the target to start it
-        float slamRadius = 3.5f;      ///< metres (horizontal) round the feet, within slamHalfHeight up or down
+        /// [foe-1] The chief is 1.5x larger: its collider and hit volume (GoblinSize), and its figure's scale on the client.
+        float chiefHeight = 1.65f, chiefRadius = 0.53f, chiefScale = 1.5f;
+        // The chief's slam: a wind-up, then damage and a push round its feet ([foe-1]: larger with the body).
+        float slamTrigger = 3.0f;     ///< metres to the target to start it
+        float slamRadius = 4.0f;      ///< metres (horizontal) round the feet, within slamHalfHeight up or down
         float slamHalfHeight = 1.5f;
         uint16_t slamWindupTicks = 48, slamRecoverTicks = 24, slamCooldownTicks = 300;
         int16_t slamDamage = 24, slamRimDamage = 8;   ///< at the centre and at the rim (linear between)
@@ -104,6 +107,12 @@ export namespace vortex::sim {
         int8_t detour = 0;            ///< the side (+1 left, -1 right) it follows a wall on; 0 when the way is open
     };
 
+    /// @brief A goblin's capsule (feet up): the collider of its step, its hit volume for rays, blasts and spells.
+    struct GoblinBody {
+        float height = 1.1f, radius = 0.35f;
+    };
+    /// @brief [foe-1] The capsule of `goblin`: the chief's pair (chiefHeight, chiefRadius) for the chief, else height, radius.
+    GoblinBody GoblinSize(const GoblinRules& rules, const Goblin& goblin);
     /// @brief A living player as the goblins see it.
     struct GoblinTarget {
         uint8_t player = 0;           ///< slot + 1
@@ -135,6 +144,10 @@ export namespace vortex::sim {
         uint32_t sightChecks = 0;     ///< world rays cast for lines of sight and cover (the per-tick cost)
         uint32_t slams = 0, charges = 0, retreats = 0;
     };
+
+    /// @brief The spell stoppers of the living goblins (CastSpell's `stoppers`, RunScheduled's goblin targets), each
+    /// with its GoblinSize.
+    std::vector<SpellStopper> GoblinStoppers(const GoblinSet& set, const GoblinRules& rules = {});
 
     /// @brief One goblin per home, full health, idle (ids 1..N in the homes' order).
     GoblinSet MakeGoblins(std::span<const voxel::GoblinHome> homes, const glm::vec3& middle, const GoblinRules& rules = {});
@@ -171,8 +184,10 @@ export namespace vortex::sim {
     };
     void GoblinsInBlast(const GoblinSet& set, const BlastDamageRule& rule, const glm::ivec3& centreQ, float voxelSize,
                         std::vector<GoblinDamage>& out, const GoblinRules& rules = {});
-    /// @brief A spell's damage round a point: `centre` damage at the point, 0 at `radius` metres.
-    void GoblinsNear(const GoblinSet& set, const glm::vec3& point, float radius, int16_t centre, std::vector<GoblinDamage>& out);
+    /// @brief Damage round a point: `centre` damage at the point, 0 at `radius` metres from the goblin's middle (feet + half
+    /// its GoblinSize height).
+    void GoblinsNear(const GoblinSet& set, const glm::vec3& point, float radius, int16_t centre, std::vector<GoblinDamage>& out,
+                     const GoblinRules& rules = {});
 
     /// @brief Living goblins (not Dead).
     uint32_t LivingGoblins(const GoblinSet& set);

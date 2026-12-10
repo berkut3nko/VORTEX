@@ -20,6 +20,18 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[foe-1] the balance fix: the goblin chief and the mana delay (2026-12-10, branch `feature/foe-balance`):** built,
+  reviewed by an assistant, not by the owner; owner check 71. The chief is 1.5x larger (1.65 x 0.53 m, `sim::GoblinSize`
+  in the step, the ray, the stoppers and the blast test; the figure at scale 1.5) with 360 health and a 4 m slam;
+  goblins take each spell's own damage and Burning (the flat 25 of `GoblinSpell` went); mana comes back only 60 ticks
+  after a cast, then ramps over 60 ticks (`sim::ManaAt`, closed form); after the owner's playtest of the same day the
+  Fireball follows an exponential charge curve (a tap 4 mana and a splash of 8, a 2 s hold 12 mana and 60;
+  `SpellTable::fireballCurve`, magic.md "The Fireball's charge curve"), and the server limits Spell captures in its own
+  ticks (`castBurst` 2, then one a gap: a burst of late inputs cast 20 Fireballs in one tick; magic.md "The cast
+  rate"); Molten Pour's stream pulse 3.75 (6.5), so a full pool still pours about 5 s; the HUD dims the refill during
+  the delay. Measured with `--chief-ttk` (gate G32): Fireball taps 23.9 s (1.0 s before), held Fireballs 8.1 s,
+  Shatter Spike 5.1 s, good play 6.6 s. The goblin record's health is sent in units of `ceil(maxHealth / 255)`: no wire change, protocol
+  32. `SpellTableHash` (buildHash) and the cast golden hashes change. [design/enemies.md](design/enemies.md) "`[foe-1]`".
 - **[eye-2] eye adaptation (2026-12-10):** built, not reviewed by the owner; owner check 70. A `luma` pass measures
   the TAA output's log luminance on a 24 x 14 target; `fx::EyeAdaptation` follows it at 2.5 s into the dark and 0.4 s
   into the light (+-2 stop flash clamp, x0.5-x4.0) and replaces the ambient's night factor. Fitted so noon (x1.0) and
@@ -314,9 +326,9 @@ is routing gang of thieves/smugglers, with different attack set and most of them
 0.5 sec to kill chief, just spam fireballs, they too cheap and we need mana regen delay after use". Designed in
 [design/enemies.md](design/enemies.md). First, before the play design below:
 
-1. **[foe-1] The balance fix** (2-3 d, one slot): the chief 1.5x larger (1.65 x 0.53 m) with 360 health; goblins
+1. **[foe-1] The balance fix** (built 2026-12-10: "Now"; 2-3 d, one slot): the chief 1.5x larger (1.65 x 0.53 m) with 360 health; goblins
    take each spell's own damage (the flat 25 goes); mana comes back only 1 s after a cast, then ramps over 1 s; the
-   Fireball costs 10. No wire, protocol or player rule change; `SpellTableHash` changes. The chief's time to kill by
+   Fireball costs 10 (then its charge curve: a tap 4 mana, a 2 s hold 12; the server's cast rate). No wire, protocol or player rule change; `SpellTableHash` changes. The chief's time to kill by
    one player goes from 1.0 s (6 Fireballs; 0.2 s with 2 Shatter Spikes) to 12.6 s with Fireball spam and 6-8 s with
    good play (enemies.md "Time to kill the chief").
 2. Then, inside the play design's order: **[foe-2]** the foe framework with [pz-2]'s protocol bump; **[foe-3]** the
@@ -483,7 +495,7 @@ never been measured.
 
 ## State
 
-Tests: **1648** in ctest: 1640 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1657** in ctest: 1649 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

@@ -209,6 +209,8 @@ namespace vortex::sim::castplan {
             Schedule(ctx, std::move(a));
         }
         out.damage.insert(out.damage.end(), goblinDirect.begin(), goblinDirect.end());
+        if (def.burnTicks > 0)   // [foe-1] a bore's goblins burn as its players do
+            for (const SpellDamage& d : goblinDirect) ctx.goblinBurning[d.goblin] = Burning{arrival + def.burnTicks, cast.player, cast.team, cast.spell};
         if (arrival == tRun) {
             out.damage.insert(out.damage.end(), direct.begin(), direct.end());
             if (def.burnTicks > 0)

@@ -249,6 +249,51 @@ namespace {
     };
 }
 
+// [foe-1] The owner's playtest of 2026-12-10 ("20 spell in sinle tick"): a burst of late inputs (a stalled client's, or
+// a forged one) carries Spell edges spaced by the gap in their own ticks; the server captures them at its own cast rate
+// (SpellTable::castBurst at once, then one per gap of server ticks), never all in one tick.
+TEST(Magic, ABurstOfLateSpellEdgesIsCapturedAtTheServerRate) {
+    SpellYard y;
+    ASSERT_TRUE(y.started);
+    SpellYard::Bot& bot = y.AddBot();
+    ASSERT_TRUE(y.Join());
+    y.Passes(60);
+    const sim::PlayerInput aim = LookAt(*bot.client, bot.client->Player().position + glm::vec3(4.0f, 0.0f, 0.0f));
+    // The client stalls: the server runs on with no input from it.
+    const uint32_t stalledAt = y.server.TickNumber();
+    for (int i = 0; i < 300; ++i) {
+        y.clock += y.dt;
+        y.server.Advance(y.dt);
+    }
+    // Then its inputs of the stall arrive at once: 16 Fireball taps 12 ticks apart (64 mana of the pool's 100).
+    const sim::SpellTable table = sim::BuildSpellTable(0.125f);
+    const uint32_t first = stalledAt + 40;
+    std::vector<sim::PlayerInput> inputs(16 * table.spellGapTicks);
+    for (size_t i = 0; i < inputs.size(); ++i) {
+        inputs[i] = aim;
+        inputs[i].spell = sim::kFireball;
+        if (i % table.spellGapTicks == 0) inputs[i].buttons = sim::PlayerButton_Spell;
+    }
+    ASSERT_LT(first + inputs.size(), y.server.TickNumber()) << "every input is late";
+    constexpr net::PeerId kServerAsSeenByBot = 1;
+    for (size_t at = 0; at < inputs.size(); at += net::kMaxBatchInputs) {
+        net::InputBatch batch;
+        batch.firstTick = first + static_cast<uint32_t>(at);
+        batch.inputs.assign(inputs.begin() + static_cast<std::ptrdiff_t>(at),
+                            inputs.begin() + static_cast<std::ptrdiff_t>(std::min<size_t>(at + net::kMaxBatchInputs, inputs.size())));
+        bot.loop.Send(kServerAsSeenByBot, net::Channel::State, net::Encode(batch));
+    }
+    const uint32_t casts = y.server.Stats().spellCasts, refused = y.server.Stats().spellsRefused;
+    for (int i = 0; i < 120; ++i) {
+        y.clock += y.dt;
+        y.server.Advance(y.dt);
+    }
+    const uint32_t ran = y.server.Stats().spellCasts - casts, refusedNow = y.server.Stats().spellsRefused - refused;
+    std::printf("late burst: 16 Spell edges, %u run, %u refused\n", ran, refusedNow);
+    EXPECT_LE(ran, uint32_t{table.castBurst}) << "at most the burst in one server tick";
+    EXPECT_GE(refusedNow, 16u - table.castBurst);
+}
+
 // A Barricade Wave cast by a client: the server runs it in the cast queue and the stream carries its CastFx first, then
 // its knit bands (MapMask with the Knit map) on their ticks; every client ends with the server's voxels.
 TEST(Magic, ServerRunsASpellAndEmitsItsEvents) {
@@ -500,9 +545,11 @@ TEST(Gesture, ADrawnWallIsTheSameOfflineAndOnTheServer) {
     EXPECT_EQ(fx->hitQ, plan.gesture.pointsQ.front());
     const sim::SpellTable table = sim::BuildSpellTable(0.125f);
     const int cost = static_cast<int>(sim::SpellManaCost(table, sim::kBarricadeWave, plan.gesture));
-    const int since = static_cast<int>(caster.client->Magic().tick - fx->tick);
-    EXPECT_EQ(caster.client->Magic().mana, std::min<int>(table.manaPool, 6000 - cost + static_cast<int>(table.manaPerTick) * since))
-        << "the drawn wall costs 10 mana and 5 a metre, then 10 units a tick come back";
+    sim::CasterState paid;   // [foe-1] the regeneration after the cast: the delay, the ramp, then manaPerTick
+    paid.mana = static_cast<uint16_t>(6000 - cost);
+    paid.manaTick = fx->tick;
+    EXPECT_EQ(caster.client->Magic().mana, sim::ManaAt(table, paid, caster.client->Magic().tick))
+        << "the drawn wall costs 10 mana and 5 a metre, then the mana comes back after the delay";
 
     const uint8_t knit = DefaultIds().knitIron;
     const glm::ivec3 centre = plan.gesture.pointsQ[1] >> 4;
@@ -764,7 +811,8 @@ TEST(Magic, AnOverchargedCastRunsOnTheServerAsTheCasterHeldIt) {
     const glm::ivec3 boxMax(glm::floor((feet + glm::vec3(12.0f, 3.0f, 2.0f)) / vs));
     uint32_t casts = 0;
     uint32_t removed[2] = {0, 0};
-    for (const uint32_t hold : {uint32_t{table.chargeFullTicks} - 1u, uint32_t{table.chargeFullTicks}}) {
+    // [foe-1] The Fireball follows its charge curve: half the hold (60 ticks, area 949 permille) against the full one (1500).
+    for (const uint32_t hold : {uint32_t{table.chargeFullTicks} / 2u, uint32_t{table.chargeFullTicks}}) {
         const bool over = hold == table.chargeFullTicks;
         const uint32_t tick = a.client->PredictTick() + 5 + hold;
         plan.casts[tick] = {sim::kFireball, glm::vec3(over ? 2.0f : -2.0f, -1.6f, -4.0f)};
@@ -776,8 +824,9 @@ TEST(Magic, AnOverchargedCastRunsOnTheServerAsTheCasterHeldIt) {
         EXPECT_EQ(y.server.Stats().spellCasts, casts) << "hold " << hold << " refused: " << static_cast<int>(a.rejections[tick]);
         const sim::CasterState after = y.server.Caster(slotA);
         EXPECT_EQ(static_cast<int>(after.mana),
-                  static_cast<int>(sim::ManaAt(table, before, after.manaTick)) - static_cast<int>(table.spells[sim::kFireball].manaCost))
-            << "hold " << hold << ": the same mana at 119 and 120 ticks";
+                  static_cast<int>(sim::ManaAt(table, before, after.manaTick)) -
+                      static_cast<int>(sim::SpellManaCostAt(table, sim::kFireball, {}, sim::CastPermille(table, sim::kFireball, hold))))
+            << "hold " << hold << ": the charge curve's mana at the hold";
         const uint32_t solidAfter = sim::CountSolid(world, boxMin, boxMax);
         removed[over ? 1 : 0] = solidBefore > solidAfter ? solidBefore - solidAfter : 0;
         const std::vector<net::CastFx> fx = b.client->TakeCastFx();
@@ -785,13 +834,13 @@ TEST(Magic, AnOverchargedCastRunsOnTheServerAsTheCasterHeldIt) {
         EXPECT_EQ(fx[0].spell, sim::kFireball);
         EXPECT_EQ(fx[0].charge, hold) << "the server counted the hold from the input levels";
         EXPECT_EQ(sim::Overcharged(table, fx[0].spell, fx[0].charge), hold >= table.chargeFullTicks) << "hold " << hold;
-        EXPECT_EQ(sim::CastPermille(table, fx[0].spell, fx[0].charge), hold >= table.chargeFullTicks ? 1500 : 1297);
+        EXPECT_EQ(sim::CastPermille(table, fx[0].spell, fx[0].charge), hold >= table.chargeFullTicks ? 3000 : 1095) << "the curve";
         EXPECT_TRUE(y.HashesEqual()) << "hold " << hold;
     }
     EXPECT_EQ(y.server.Stats().spellsRefused, 0u);
-    // x 1500 / 1297 in radius: about x 1.5 in volume; a server that ran both at 1297 removes about the same.
+    // x 1500 / 949 in area: a server that ran both at one charge removes about the same.
     EXPECT_GT(removed[0], 0u);
-    EXPECT_GT(removed[1] * 10u, removed[0] * 13u) << "removed " << removed[0] << " at 119 ticks, " << removed[1] << " at 120";
+    EXPECT_GT(removed[1] * 10u, removed[0] * 13u) << "removed " << removed[0] << " at 60 ticks, " << removed[1] << " at 120";
 }
 
 // magic.md "Charged casts", "Presentation": another player's charge rune shows the element of the spell being charged

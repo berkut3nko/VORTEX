@@ -31,12 +31,16 @@ namespace vortex::sim {
 
     namespace {
         constexpr uint8_t kLavaCause = 3;   // sim::DamageCause::Lava
+        constexpr uint8_t kBlastCause = 1;  // sim::DamageCause::Blast
+        SpellDamage GoblinSpellHit(uint16_t goblin, uint16_t amount, uint8_t caster, SpellId spell, uint8_t cause = kBlastCause) {
+            return SpellDamage{0, amount, caster, spell, cause, goblin};
+        }
         void RunRunes(Simulation& simulation, const SpellTable& table, CastContext& ctx, uint32_t tick, std::span<const SpellTarget> targets,
                       ScheduledResult& out);
     }
 
     ScheduledResult RunScheduled(Simulation& simulation, const SpellTable& table, CastContext& ctx, uint32_t tick,
-                                 std::span<const SpellTarget> targets) {
+                                 std::span<const SpellTarget> targets, std::span<const SpellStopper> goblins) {
         ScheduledResult out;
         voxel::World& world = simulation.World();
         const voxel::MaterialLibrary& materials = simulation.Materials();
@@ -109,6 +113,11 @@ namespace vortex::sim {
                     out.damage.push_back(SpellDamage{t.player, action.damage, action.caster, action.spell});
                     if (def.burnTicks > 0) ctx.burning[t.player] = Burning{tick + def.burnTicks, action.caster, action.casterTeam, action.spell};
                 }
+                for (const SpellStopper& g : goblins) {   // [foe-1] goblins take the scorch as players do
+                    if (!ZoneShapeHolds(region, ToQ(glm::dvec3(g.feet), q))) continue;
+                    out.damage.push_back(GoblinSpellHit(g.goblin, action.damage, action.caster, action.spell));
+                    if (def.burnTicks > 0) ctx.goblinBurning[g.goblin] = Burning{tick + def.burnTicks, action.caster, action.casterTeam, action.spell};
+                }
                 break;
             }
             case ScheduledKind::Sweep: {
@@ -121,7 +130,18 @@ namespace vortex::sim {
                     out.damage.push_back(SpellDamage{t.player, action.damage, action.caster, action.spell});
                     if (def.burnTicks > 0) ctx.burning[t.player] = Burning{tick + def.burnTicks, action.caster, action.casterTeam, action.spell};
                 }
-                if (action.lastStep) ctx.sweepHits.erase(action.sweep);
+                std::vector<uint16_t>& goblinsHit = ctx.sweepGoblinHits[action.sweep];
+                for (const SpellStopper& g : goblins) {   // [foe-1]
+                    if (std::find(goblinsHit.begin(), goblinsHit.end(), g.goblin) != goblinsHit.end()) continue;
+                    if (!SweepHolds(action.op.shape, ToQ(glm::dvec3(g.feet), q), action.belowQ)) continue;
+                    goblinsHit.push_back(g.goblin);
+                    out.damage.push_back(GoblinSpellHit(g.goblin, action.damage, action.caster, action.spell));
+                    if (def.burnTicks > 0) ctx.goblinBurning[g.goblin] = Burning{tick + def.burnTicks, action.caster, action.casterTeam, action.spell};
+                }
+                if (action.lastStep) {
+                    ctx.sweepHits.erase(action.sweep);
+                    ctx.sweepGoblinHits.erase(action.sweep);
+                }
                 break;
             }
             case ScheduledKind::Splash: {
@@ -134,6 +154,11 @@ namespace vortex::sim {
                     out.damage.push_back(SpellDamage{t.player, action.damage, action.caster, action.spell});
                     // The Fireball's splash sets Burning (Molten Pour's and Pitchfall's have no burnTicks).
                     if (action.burnTicks > 0) ctx.burning[t.player] = Burning{tick + action.burnTicks, action.caster, action.casterTeam, action.spell};
+                }
+                for (const SpellStopper& g : goblins) {   // [foe-1] each goblin by its own capsule
+                    if (CapsuleDistance(centre, glm::dvec3(g.feet), g.radius, g.height) > radius) continue;
+                    out.damage.push_back(GoblinSpellHit(g.goblin, action.damage, action.caster, action.spell));
+                    if (action.burnTicks > 0) ctx.goblinBurning[g.goblin] = Burning{tick + action.burnTicks, action.caster, action.casterTeam, action.spell};
                 }
                 break;
             }
@@ -156,6 +181,10 @@ namespace vortex::sim {
                         if (!ZoneHoldsFeet(zone, ToQ(glm::dvec3(t.feet), q))) continue;
                         out.damage.push_back(SpellDamage{t.player, action.damage, action.caster, action.spell});
                     }
+                    // [foe-1] A zone that deals damage acts on enemies (every damaging zone of the table): goblins are
+                    // every caster's enemies.
+                    for (const SpellStopper& g : goblins)
+                        if (ZoneHoldsFeet(zone, ToQ(glm::dvec3(g.feet), q))) out.damage.push_back(GoblinSpellHit(g.goblin, action.damage, action.caster, action.spell));
                 }
                 if (def.maxBodies == 0) break;
                 physics::PhysicsWorld& physics = simulation.Physics();
@@ -206,7 +235,7 @@ namespace vortex::sim {
         // strongest hazard within two voxels of a player's capsule box burns it (pitch over a Hot id), credited to the
         // caster whose matter it is; then Burning; at most hazardCapHpPerSecond in all. Two voxels, not one: a fill leaves
         // the box grown by one voxel free, so matter poured round a player lies one voxel further out.
-        if (table.hazardTicks > 0 && tick % table.hazardTicks == 0 && (tick <= ctx.hotUntil || !ctx.burning.empty())) {
+        if (table.hazardTicks > 0 && tick % table.hazardTicks == 0 && (tick <= ctx.hotUntil || !ctx.burning.empty() || !ctx.goblinBurning.empty())) {
             const double vs = static_cast<double>(world.VoxelSize());
             const uint64_t scan = tick / table.hazardTicks;
             // hp/s spread over the scans in integers: the scans of one second add up to it exactly.
@@ -264,6 +293,17 @@ namespace vortex::sim {
                     }
                 }
             }
+            // [foe-1] Burning goblins (no pitch or hot-metal hazard: only the burn of a spell reaches them).
+            std::erase_if(ctx.goblinBurning, [&](const auto& entry) {
+                return tick >= entry.second.untilTick ||
+                       std::none_of(goblins.begin(), goblins.end(), [&](const SpellStopper& g) { return g.goblin == entry.first; });
+            });
+            const uint16_t burnNow = std::min(perScan(table.burnHpPerSecond), perScan(table.hazardCapHpPerSecond));
+            for (const auto& [goblin, burn] : ctx.goblinBurning)
+                if (burnNow > 0) {
+                    out.damage.push_back(GoblinSpellHit(goblin, burnNow, burn.source, burn.spell, kLavaCause));
+                    ++out.hazardHits;
+                }
         }
 
         // 2. Expiries of conjured matter.
