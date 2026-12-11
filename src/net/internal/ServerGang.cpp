@@ -1,0 +1,139 @@
+module;
+
+#include <glm/glm.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <format>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+module vortex.net;
+
+import vortex.core;
+import vortex.voxel;
+import vortex.sim;
+import :server_impl;
+
+// Server::Impl: the smugglers' gang (engine/docs/design/enemies.md "[foe-3] and [foe-4]: the roving gang of smugglers"). The server's, as the goblins:
+// it steps the gang in the sim zone that holds its camp, every damage goes through DealDamage (DamageCause::Gang), its
+// throws go to the clients near as FoeThrows, its Root, Chill and Shove as zones started with the zone lead.
+namespace vortex::net {
+    using namespace detail;
+
+    namespace {
+        constexpr float kThrowSendRadius = 80.0f;   // metres from the receiver's feet to the throw's landing
+        /// The gang's ids follow the goblins' (one id names one foe on the wire and in DamageEvent::goblin).
+        constexpr uint16_t kGangFirstId = 1001;
+    }
+
+    void Server::Impl::StartGang() {
+        if (!settings.session.gang) return;
+        const glm::vec2 camp = settings.session.gangCamp;
+        gang = sim::MakeGang(glm::vec3(camp.x, 0.0f, camp.y), kGangFirstId, gangState);
+        gangOn = true;
+        gangGrounded = false;
+        Log::Info("Gang: {} smugglers to camp at ({:.1f}, {:.1f}) m; PvE {}", gang.goblins.size(), camp.x, camp.y, Rules().pve ? "on" : "off");
+    }
+
+    void Server::Impl::StepGang() {
+        if (!gangOn) return;
+        Zone* gz = FoeZone(gangState.camp);
+        if (gz == nullptr) return;   // no zone holds the camp: the gang waits where it is
+        ZoneScope scope(*this, *gz);
+        const voxel::World& world = zone->simulation->World();
+        const uint32_t tick = Tick();
+        if (!gangGrounded) {
+            if (tick % 30 != 0) return;   // the column scans cost while the camp streams in: try twice a second
+            // The camp's height comes from the voxels the first time a zone holds them (the region's height range).
+            const float top = static_cast<float>(region.heightRange.y), bottom = static_cast<float>(region.heightRange.x);
+            if (!sim::GroundGang(gang, gangState, world, top, bottom)) return;
+            gangGrounded = true;
+            Log::Info("Gang: grounded at ({:.1f}, {:.1f}, {:.1f}) m at tick {}", gangState.camp.x, gangState.camp.y, gangState.camp.z, tick);
+        }
+        const auto start = std::chrono::steady_clock::now();
+        const std::vector<sim::GoblinTarget> targets = FoeTargets(*gz);
+        std::vector<sim::GoblinHit> hits;
+        sim::GangEvents events;
+        sim::StepGang(gang, gangState, world, targets, tick, zone->simulation->FixedTimeStep(), hits, events, gangRules);
+        // Root, Chill and Shove start at the landing (or the cleave's end), at least the zone lead from now: the clients'
+        // own step predicts them. Only where foes may hurt players.
+        for (const sim::Zone& z0 : events.zones) {
+            if (!Lives() || failed) break;
+            sim::Zone z = z0;
+            z.zoneId = sim::TakeFreeZoneId(zone->castContext, zone->simulation->Zones());
+            if (z.zoneId == 0 || !zone->simulation->Zones().Insert(z)) continue;
+            Emit(ZoneStartEvent{z});
+            ++stats.zonesEmitted;
+            ++gangZonesStarted;
+            if (z.kind == sim::ZoneKind::Shove) {
+                const sim::Goblin* leader = nullptr;
+                for (const sim::Goblin& g : gang.goblins)
+                    if (g.kind == sim::FoeKind::Leader) leader = &g;
+                if (leader != nullptr) pendingGangZones.push_back({leader->id, z.zoneId, z.startTick});
+            }
+        }
+        // A leader that died in its wind-up never shoves.
+        std::erase_if(pendingGangZones, [&](const PendingGangZone& p) {
+            if (tick >= p.startTick) return true;
+            const sim::Goblin* g = sim::FindFoe(gang, p.foe);
+            if (g != nullptr && g->state != sim::GoblinState::Dead && g->action == sim::GoblinAction::CleaveWindup) return false;
+            zone->simulation->Zones().Cancel(p.zoneId, tick);
+            if (!failed) Emit(ZoneCancelEvent{p.zoneId, tick});
+            ++stats.zonesCancelled;
+            ++gangZonesCancelled;
+            return true;
+        });
+        if (!events.throws.empty()) SendFoeThrows(events.throws);
+        for (const glm::vec3& at : events.blasts) Log::Info("Gang: a powder keg blows at ({:.1f}, {:.1f}, {:.1f}) m at tick {}", at.x, at.y, at.z, tick);
+        for (const sim::GoblinHit& h : hits)
+            DealDamage({h.player, 0, h.amount, static_cast<uint8_t>(sim::DamageCause::Gang)});
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        gangStepSeconds += seconds;
+        gangStepMax = std::max(gangStepMax, seconds);
+        ++gangSteps;
+    }
+
+    void Server::Impl::SendFoeThrows(std::span<const sim::FoeThrow> throws) {
+        for (auto& [id, p] : peerTable.peers) {
+            if (!p.joined || !p.player || p.closing) continue;
+            FoeThrows m;
+            for (const sim::FoeThrow& t : throws) {
+                if (glm::length(t.to - p.player->state.position) > kThrowSendRadius || m.throws.size() >= kMaxFoeThrows) continue;
+                m.throws.push_back(t);
+            }
+            if (m.throws.empty()) continue;
+            const std::vector<uint8_t> bytes = Encode(m);
+            ++stats.foeThrowMessages;
+            stats.foeThrowBytes += static_cast<uint32_t>(bytes.size());
+            Send(id, Channel::Events, bytes);
+        }
+    }
+
+    std::string Server::GangLine() const {
+        const Impl& s = *m_Impl;
+        if (!s.gangOn) return {};
+        const sim::GangState& g = s.gangState;
+        return std::format("Gang: {} members, {} living, {}; throws {}, cleaves {}, horns {}, kegs {}, hits {} on players ({} hp dealt, {} hp taken), "
+                           "killed {}, fled {}, re-formed {}, capped {}, zones {} (cancelled {}), step {:.4f} ms mean, {:.3f} ms max, "
+                           "{} throw messages ({} B)",
+                           s.gang.goblins.size(), sim::LivingGoblins(s.gang), s.gangGrounded ? "grounded" : "not grounded", g.throws, g.cleaves,
+                           g.horns, g.kegs, s.stats.gangHits, s.stats.gangDamage, s.stats.gangDamageTaken, s.stats.gangKills, g.fled, g.respawns,
+                           g.capped, s.gangZonesStarted, s.gangZonesCancelled,
+                           s.gangSteps > 0 ? s.gangStepSeconds * 1000.0 / static_cast<double>(s.gangSteps) : 0.0, s.gangStepMax * 1000.0,
+                           s.stats.foeThrowMessages, s.stats.foeThrowBytes);
+    }
+
+    const sim::GoblinSet& Server::Gang() const { return m_Impl->gang; }
+    const sim::GangState& Server::GangState() const { return m_Impl->gangState; }
+
+    void Server::PlaceGang(const glm::vec3& camp) {
+        Impl& s = *m_Impl;
+        s.gang = sim::MakeGang(camp, kGangFirstId, s.gangState);
+        s.gangOn = true;
+        s.gangGrounded = true;   // a test's camp stands on known ground
+    }
+}

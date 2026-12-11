@@ -47,6 +47,10 @@ export namespace vortex::net {
         /// world server, in an event zone round the castle's dome. Needs `zone_window` and `generator = land`. A server
         /// key: no wire byte.
         bool castleEvent = false;
+        /// `gang`: [foe-3] (enemies.md "[foe-3] and [foe-4]: the roving gang of smugglers") the camp of the smugglers' gang, world metres "x z". A server
+        /// key: no wire byte. Absent: no gang.
+        bool gang = false;
+        glm::vec2 gangCamp{0.0f};
         /// [world-5] With zone_window: a cell of 8 x 8 chunk columns with no player near for this many ticks gets its
         /// edited chunks back from the generator (open-world.md "Idle regeneration"; session key `idle_regen`, seconds;
         /// 0 off). Server-only: no wire byte.

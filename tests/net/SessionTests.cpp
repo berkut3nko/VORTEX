@@ -22,6 +22,7 @@
 #include <string>
 #include <utility>
 #include <variant>
+#include <set>
 #include <vector>
 
 import vortex.core;
@@ -2102,6 +2103,46 @@ TEST(WorldZones, EveryPlayerNearTheGoblinsSeesThemWhateverItsZone) {
     }, 3600));
     EXPECT_LT(glm::length(s.server.GetPlayer(slotA)->position - aBefore), 0.5f);
     EXPECT_LT(glm::length(glm::vec2(s.server.GetPlayer(slotB)->position.x, s.server.GetPlayer(slotB)->position.z) - glm::vec2(100.0f, 0.0f)), 15.0f);
+    EXPECT_FALSE(s.server.Failed());
+}
+
+// [foe-3] The smugglers' gang in a session (enemies.md "[foe-3] and [foe-4]: the roving gang of smugglers"): the server steps it, its hits reach the
+// player through DealDamage as DamageCause::Gang, the client sees its members with their kinds and gets every throw near
+// it before the throw lands, and the client's predicted step takes the gang's zones without a correction past 2 cm.
+TEST(GangSession, TheGangHurtsThroughDealDamageAndTheClientSeesItsThrowsBeforeTheyLand) {
+    net::ServerSettings settings = Settings(DrillRegion());
+    settings.session.fight.pve = true;   // the gang may hurt
+    Session s(settings);
+    ASSERT_TRUE(s.started);
+    Session::Bot& a = s.AddClient();
+    ASSERT_TRUE(s.Drain(1200));
+    const float ground = static_cast<float>(kGround) * 0.125f;
+    const glm::vec3 feet = s.server.GetPlayer(a.client->Slot())->position;
+    s.server.PlaceGang(glm::vec3(feet.x + 10.0f, ground, feet.z));
+    EXPECT_EQ(s.server.Gang().firstId, 1001);
+    std::vector<sim::FoeThrow> seen;
+    uint32_t earlyThrows = 0, lateThrows = 0;
+    std::set<sim::FoeKind> kinds;
+    for (int i = 0; i < 1500; ++i) {
+        s.Tick();
+        // The player stays put (a hit's push would carry it away from the camp).
+        if (i % 30 == 0) s.server.TeleportPlayer(a.client->Slot(), feet + glm::vec3(0.0f, 0.5f, 0.0f));
+        for (const sim::FoeThrow& t : a.client->TakeFoeThrows()) {
+            seen.push_back(t);
+            (s.server.TickNumber() < t.landTick ? earlyThrows : lateThrows) += 1;
+        }
+        for (const net::GoblinRecord& r : a.client->Goblins().goblins) kinds.insert(static_cast<sim::FoeKind>(r.kind));
+    }
+    Log::Info("{}", s.server.GangLine());
+    EXPECT_GT(s.server.Stats().gangHits, 0u);
+    EXPECT_GT(s.server.Stats().gangDamage, 0u);
+    EXPECT_EQ(s.server.Stats().goblinHits, 0u);   // the gang's damage is the gang's cause, not the goblins'
+    ASSERT_FALSE(seen.empty());
+    EXPECT_EQ(seen.size(), s.server.GangState().throws);
+    EXPECT_EQ(lateThrows, 0u) << "every throw reaches the client before it lands";
+    EXPECT_GT(earlyThrows, 0u);
+    EXPECT_TRUE(kinds.contains(sim::FoeKind::Leader));
+    EXPECT_TRUE(kinds.contains(sim::FoeKind::Potter));
     EXPECT_FALSE(s.server.Failed());
 }
 

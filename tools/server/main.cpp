@@ -1819,6 +1819,8 @@ int RunServer(int argc, char** argv, uint32_t run) {
             goblinsOk = false;
         }
     }
+    // [foe-3] The gang (enemies.md "[foe-3] and [foe-4]: the roving gang of smugglers"): what it did.
+    if (const std::string line = server.GangLine(); !line.empty()) Log::Info("{}", line);
     // [wp-7] The fight (fight.md "Rules"): what it did, and --until-round-end / --require-winner.
     bool fightOk = true;
     if (session.fight.Active()) {

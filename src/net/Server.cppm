@@ -336,6 +336,11 @@ export namespace vortex::net {
         uint32_t goblinHits = 0;          ///< goblin swings that took a player's health
         uint32_t goblinDamage = 0;        ///< health the players took from goblins
         uint32_t goblinDamageTaken = 0;   ///< health the goblins took from players
+        uint32_t gangHits = 0;            ///< [foe-3] the gang's hits that took a player's health
+        uint32_t gangDamage = 0;          ///< health the players took from the gang
+        uint32_t gangDamageTaken = 0;     ///< health the gang took from players
+        uint32_t gangKills = 0;           ///< gang members slain
+        uint32_t foeThrowMessages = 0, foeThrowBytes = 0;
         uint64_t goblinMessages = 0, goblinBytes = 0;   ///< GoblinStates sent
         // [world-4] parties (open-world.md "Parties").
         uint32_t partyInvites = 0;        ///< PartyInvite messages taken (sent on or refused)
@@ -534,6 +539,13 @@ export namespace vortex::net {
         const sim::GoblinSet& Goblins() const;
         /// @brief [chr-3] Tests: goblins at `homes` round `middle` in place of a land region's dungeon (any region).
         void PlaceGoblins(std::span<const voxel::GoblinHome> homes, const glm::vec3& middle);
+        /// @brief [foe-3] `Gang: N members, L living, ...` (enemies.md "[foe-3] and [foe-4]: the roving gang of smugglers"); empty without a gang.
+        std::string GangLine() const;
+        /// @brief [foe-3] The server's gang and its state (tests).
+        const sim::GoblinSet& Gang() const;
+        const sim::GangState& GangState() const;
+        /// @brief [foe-3] Tests: the gang's camp at `camp` (on known ground) in place of the session key `gang`.
+        void PlaceGang(const glm::vec3& camp);
         /// @brief Building doors (mechanisms.md "Building doors"). Tests: these doors in place of a land world's plan (any
         /// region); every sim zone builds them near its players from the next step on.
         void SetBuildingDoors(std::vector<sim::BuildingDoor> doors);

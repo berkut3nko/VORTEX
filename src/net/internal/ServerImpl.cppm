@@ -1171,6 +1171,36 @@ namespace vortex::net {
         void GoblinBlast(const sim::ActionRequest& request, const voxel::SphereQ& sphere);
         void DealGoblinDamage(const sim::DamageEvent& event);
         void StepPveLives();                                 // [pve] respawns and the slow regeneration
+        /// [world-2b2] The sim zone whose window holds `middle` with the most players (then the lower id); nullptr when
+        /// none does. The goblins' and the gang's.
+        Zone* FoeZone(const glm::vec3& middle) const;
+        /// The living players (slot + 1, feet, alive) that the foes stepped in `z` see: its own and every player whose feet
+        /// its window holds.
+        std::vector<sim::GoblinTarget> FoeTargets(const Zone& z);
+
+        // --- the gang ([foe-3], engine/docs/design/enemies.md "[foe-3] and [foe-4]: the roving gang of smugglers"; ServerGang.cpp) ----------------
+        // One gang of smugglers at the session key `gang`'s camp. It is grounded (GroundGang) when a sim zone's window first
+        // holds the camp with its voxels loaded, then stepped in that zone after the goblins. Its hits go through DealDamage
+        // (DamageCause::Gang); its throws go out as FoeThrows to the clients near; its Root, Chill and Shove as zones.
+        sim::GoblinSet gang;
+        sim::GangState gangState;
+        sim::GangRules gangRules;
+        bool gangOn = false;          ///< a camp is set
+        bool gangGrounded = false;    ///< its members stand on the voxels
+        double gangStepSeconds = 0.0, gangStepMax = 0.0;
+        uint64_t gangSteps = 0;
+        /// The cleave's Shove zone still to act: cancelled when the leader dies in its wind-up.
+        struct PendingGangZone {
+            uint16_t foe = 0, zoneId = 0;
+            uint32_t startTick = 0;
+        };
+        std::vector<PendingGangZone> pendingGangZones;
+        uint32_t gangZonesStarted = 0, gangZonesCancelled = 0;
+        void StartGang();
+        void StepGang();
+        void SendFoeThrows(std::span<const sim::FoeThrow> throws);
+        /// The foe set that holds `id`: the dungeon's or the gang's (nullptr: none).
+        sim::GoblinSet* FoeSetOf(uint16_t id);
         void PveRespawn(uint8_t slot);
 
         // --- mechanisms and holding ([mech-1], docs/design/mechanisms.md; ServerMechanisms.cpp) ---------------------

@@ -72,12 +72,14 @@ namespace vortex::net {
         }
     }
 
-    Zone* Server::Impl::GoblinZone() const {
+    Zone* Server::Impl::GoblinZone() const { return FoeZone(goblins.middle); }
+
+    Zone* Server::Impl::FoeZone(const glm::vec3& middle) const {
         if (!Zoned()) return zone;
         Zone* best = nullptr;
         uint32_t bestPlayers = 0;
         for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
-            if (!WindowHolds(*z, goblins.middle)) continue;
+            if (!WindowHolds(*z, middle)) continue;
             uint32_t players = 0;
             for (const auto& [id, p] : peerTable.peers) players += p.joined && p.player && p.zoneId == z->id ? 1u : 0u;
             if (best == nullptr || players > bestPlayers || (players == bestPlayers && z->id < best->id)) {
@@ -94,21 +96,11 @@ namespace vortex::net {
         // player whose own zone's window holds the camp too (characters.md "Goblins in sim zones"); with no such zone
         // they wait, and the players near them still get their last states.
         Zone* gz = GoblinZone();
-        if (gz == nullptr) {
-            if (Tick() % kGoblinSendTicks == 0) SendGoblins();
-            return;
-        }
+        if (gz == nullptr) return;   // the players near them still get their last states (SendGoblins)
         ZoneScope scope(*this, *gz);
         const auto start = std::chrono::steady_clock::now();
         const uint32_t tick = Tick();
-        std::vector<sim::GoblinTarget> targets;
-        // [world-2b2] Every player whose feet this zone's window holds, whatever its own zone: a party at the cave may
-        // be split over the village zone and a world zone (characters.md "Goblins in sim zones").
-        ForEachPlayerBySlot([&](const Peer& p) {
-            if (Zoned() && p.zoneId != gz->id && !WindowHolds(*gz, p.player->state.position)) return;
-            const sim::FighterState& f = fight.fighters[p.slot];
-            targets.push_back({static_cast<uint8_t>(p.slot + 1), p.player->state.position, !(Lives() && (f.dead || !f.spawned))});
-        });
+        const std::vector<sim::GoblinTarget> targets = FoeTargets(*gz);
         std::vector<sim::GoblinHit> hits;
         std::vector<sim::GoblinSlam> slams;
         sim::StepGoblins(goblins, zone->simulation->World(), targets, tick, zone->simulation->FixedTimeStep(), hits, goblinRules, &slams);
@@ -135,14 +127,25 @@ namespace vortex::net {
         goblinStepSeconds += seconds;
         goblinStepMax = std::max(goblinStepMax, seconds);
         ++goblinSteps;
-        if (tick % kGoblinSendTicks == 0) SendGoblins();
+    }
+
+    std::vector<sim::GoblinTarget> Server::Impl::FoeTargets(const Zone& z) {
+        std::vector<sim::GoblinTarget> targets;
+        // [world-2b2] Every player whose feet this zone's window holds, whatever its own zone: a party at the cave may
+        // be split over the village zone and a world zone (characters.md "Goblins in sim zones").
+        ForEachPlayerBySlot([&](const Peer& p) {
+            if (Zoned() && p.zoneId != z.id && !WindowHolds(z, p.player->state.position)) return;
+            const sim::FighterState& f = fight.fighters[p.slot];
+            targets.push_back({static_cast<uint8_t>(p.slot + 1), p.player->state.position, !(Lives() && (f.dead || !f.spawned))});
+        });
+        return targets;
     }
 
     void Server::Impl::CancelDeadSlams() {
         const uint32_t tick = Tick();
         std::erase_if(pendingSlams, [&](const PendingSlam& p) {
             if (tick >= p.landTick) return true;
-            const sim::Goblin& g = goblins.goblins[p.goblin - 1];
+            const sim::Goblin& g = *sim::FindFoe(goblins, p.goblin);
             if (g.state != sim::GoblinState::Dead && g.action == sim::GoblinAction::SlamWindup) return false;
             // The chief died in its wind-up: the push never comes (the zone acts on no tick).
             zone->simulation->Zones().Cancel(p.zoneId, tick);
@@ -154,14 +157,23 @@ namespace vortex::net {
     }
 
     void Server::Impl::SendGoblins() {
+        if (!goblinsOn && !gangOn) return;
         const uint32_t tick = Tick();
+        if (tick % kGoblinSendTicks != 0) return;
+        // [foe-3] The goblins first, then the gang (ids after the goblins'): one message for both.
+        std::vector<const sim::Goblin*> foes;
+        if (goblinsOn)
+            for (const sim::Goblin& g : goblins.goblins) foes.push_back(&g);
+        if (gangOn && gangGrounded)
+            for (const sim::Goblin& g : gang.goblins) foes.push_back(&g);
         for (auto& [id, p] : peerTable.peers) {
             if (!p.joined || !p.player || p.closing) continue;
             GoblinStates m;
             m.tick = tick;
             // [world-2b2] Every client near the goblins sees them, whatever its sim zone (characters.md "Goblins in sim
             // zones"): the goblins are one set, the same for all.
-            for (const sim::Goblin& g : goblins.goblins) {
+            for (const sim::Goblin* gp : foes) {
+                const sim::Goblin& g = *gp;
                 if (g.gone || glm::length(g.feet - p.player->state.position) > kGoblinSendRadius) continue;
                 if (m.goblins.size() >= kMaxGoblinRecords) break;
                 GoblinRecord r;
@@ -180,6 +192,7 @@ namespace vortex::net {
                 r.action = static_cast<uint8_t>(g.action);
                 r.actionTicks = static_cast<uint8_t>(std::min<uint32_t>(sim::ActionTicksLeft(g, tick), 255u));
                 r.maxHealth = static_cast<uint8_t>(std::clamp<int>((g.maxHealth + unit - 1) / unit, 0, 255));
+                r.kind = static_cast<uint8_t>(g.kind);
                 m.goblins.push_back(r);
             }
             // A client that had goblins near and has none now gets one empty message, so it removes them.
@@ -193,17 +206,21 @@ namespace vortex::net {
     }
 
     void Server::Impl::GoblinBlast(const sim::ActionRequest& request, const voxel::SphereQ& sphere) {
-        if (!goblinsOn || failed) return;
+        if ((!goblinsOn && !gangOn) || failed) return;
         const float vs = zone->simulation->World().VoxelSize();
         // The blast's own rule even in a sandbox: goblins are always fair game (PvE).
         const sim::BlastDamageRule rule = sim::FightRules{}.blast;
         std::vector<sim::GoblinDamage> damage;
-        sim::GoblinsInBlast(goblins, rule, sphere.center, vs, damage, goblinRules);
+        if (goblinsOn) sim::GoblinsInBlast(goblins, rule, sphere.center, vs, damage, goblinRules);
+        if (gangOn && gangGrounded) sim::GoblinsInBlast(gang, rule, sphere.center, vs, damage, goblinRules);   // [foe-3]
         // A goblin the ray met before the blast's centre takes the centre's damage (a direct hit).
         if (request.player != 0) {
             const glm::dvec3 centre = glm::dvec3(sphere.center) * (static_cast<double>(vs) / 16.0);
-            double distance = 0.0;
-            const uint16_t direct = sim::RayGoblin(goblins, request.eye, request.dir, glm::length(centre - request.eye) + 0.5, distance, goblinRules);
+            double distance = 0.0, gangDistance = 0.0;
+            const double reach = glm::length(centre - request.eye) + 0.5;
+            uint16_t direct = goblinsOn ? sim::RayGoblin(goblins, request.eye, request.dir, reach, distance, goblinRules) : uint16_t{0};
+            const uint16_t gangDirect = gangOn && gangGrounded ? sim::RayGoblin(gang, request.eye, request.dir, reach, gangDistance, goblinRules) : uint16_t{0};
+            if (gangDirect != 0 && (direct == 0 || gangDistance < distance)) direct = gangDirect;
             if (direct != 0) {
                 auto it = std::find_if(damage.begin(), damage.end(), [&](const sim::GoblinDamage& d) { return d.goblin == direct; });
                 if (it == damage.end()) damage.push_back({direct, rule.centre});
@@ -214,19 +231,31 @@ namespace vortex::net {
             DealDamage({0, request.player, d.amount, static_cast<uint8_t>(sim::DamageCause::Blast), d.goblin});
     }
 
+    sim::GoblinSet* Server::Impl::FoeSetOf(uint16_t id) {
+        if (goblinsOn && sim::FindFoe(goblins, id) != nullptr) return &goblins;
+        if (gangOn && gangGrounded && sim::FindFoe(gang, id) != nullptr) return &gang;
+        return nullptr;
+    }
+
     void Server::Impl::DealGoblinDamage(const sim::DamageEvent& event) {
-        if (!goblinsOn || event.goblin == 0 || event.goblin > goblins.goblins.size()) return;
-        const sim::Goblin& g = goblins.goblins[event.goblin - 1];
+        sim::GoblinSet* set = FoeSetOf(event.goblin);
+        if (set == nullptr) return;
+        const sim::Goblin& g = *sim::FindFoe(*set, event.goblin);
         if (g.state == sim::GoblinState::Dead) return;
+        const bool gangMember = set == &gang;
         const int16_t before = g.health;
-        const bool killed = sim::DamageGoblin(goblins, event.goblin, event.amount, event.source, Tick(), goblinRules);
-        stats.goblinDamageTaken += static_cast<uint32_t>(before - goblins.goblins[event.goblin - 1].health);
+        const bool killed = sim::DamageGoblin(*set, event.goblin, event.amount, event.source, Tick(), goblinRules);
+        (gangMember ? stats.gangDamageTaken : stats.goblinDamageTaken) += static_cast<uint32_t>(before - g.health);
         if (event.source != 0 && PeerOfSlot(event.source) != nullptr) {
             sim::FighterState& f = fight.fighters[event.source - 1];
             f.hits = static_cast<uint8_t>(f.hits + 1);   // the hit marker
             if (killed) f.killSeq = static_cast<uint8_t>(f.killSeq + 1);   // the kill marker
         }
-        if (killed) {
+        if (killed && gangMember) {
+            ++stats.gangKills;
+            Log::Info("Gang: the {} ({}) slain at tick {} by {}", sim::ToString(g.kind), event.goblin, Tick(),
+                      event.source != 0 ? std::format("slot {}", event.source - 1) : std::string("nobody"));
+        } else if (killed) {
             ++stats.goblinKills;
             Log::Info("Goblins: goblin {}{} slain at tick {} by {}", event.goblin, g.chief ? " (the chief)" : "", Tick(),
                       event.source != 0 ? std::format("slot {}", event.source - 1) : std::string("nobody"));
