@@ -499,8 +499,8 @@ TEST(SummitTower, FallsHurtButNeverKill) {
     EXPECT_GT(worst, 0) << "a fall from the second turn hurts";
 }
 
-// The knobs of puzzles.md "How the parkour gets harder", measured on the second turn: a Dash or Meteor Leap section still
-// passes from a start moved back, in steps of 0.125 m, and its reach (the gap, the start's 0.35 m, the farthest move back)
+// The knobs of puzzles.md "The Ascent: the summit tower as a quest of the right spells" (how the parkour gets harder),
+// measured on the second turn: a Dash or Meteor Leap section still passes from a start moved back, in steps of 0.125 m, and its reach (the gap, the start's 0.35 m, the farthest move back)
 // is 1.05-1.2 x the gap; the Updraft's hover under the walkway leaves at least 0.5 s to step off; the sliding stair's
 // window (the cycle ticks a walk can start at) is at least 0.5 s.
 TEST(SummitTower, TrialMarginsHold) {

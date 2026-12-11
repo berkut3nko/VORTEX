@@ -139,7 +139,8 @@ namespace vortex::voxel {
                 Box({kIn + kWall, 8.0f, kIn + kWall + 2.5f, 12.0f}, footing, F, granite);
                 Box({kIn + kWall, 8.0f, kIn + kWall + 3.0f, 12.0f}, F, F + 3.5f, 0);
                 // String courses a voxel proud: the turns read from outside.
-                for (const float h : {kSW1, kNE1, kNW2}) Course(F + h - 0.375f, F + h - 0.125f, trim);
+                // Over 7 m: on a slope of 30 degrees the ground rises that far beside the walls.
+                for (const float h : {kLedge, kSW2, kLedge9}) Course(F + h - 0.375f, F + h - 0.125f, trim);
 
                 // Turn 1. 1: steps up the south wall, three sliding slabs (mechanisms: their place is air), steps on.
                 Flight(17.0f, kSlabsA - 7.0f * kRise, 7, true, -1.0f, 0.0f, kStair);
@@ -166,9 +167,10 @@ namespace vortex::voxel {
                 // 8: the two pits along the north side, the slab between them, the landing in the north-east corner.
                 Deck(kNW2, {{kPitA1, 17.0f, kPitB0, kIn}});
                 Deck(kNE2, {{kPitB1, 17.0f, kIn, kIn}});
-                // 9: the landing down the east side to the pad's edge; the ledge (0.5 m thick) 1.5 m past it.
+                // 9: the landing down the east side to the pad's edge; the ledge 1.5 m past it, 0.75 m thick (a
+                // stone ledge that carries itself off the wall, not a thin slab).
                 Deck(kNE2, {{17.0f, kPad9.v0, kIn, 17.0f}});
-                Slab(kLedge9R, kLedge9 - 0.5f, kLedge9);
+                Slab(kLedge9R, kLedge9 - 0.75f, kLedge9);
                 // The walkway on the walls' top: the stair's width round the shaft, over the last pad (its ceiling), open
                 // over the ledge.
                 Deck(kR, {{0.0f, 0.0f, kStair, kIn}, {kStair, 17.0f, 17.0f, kIn}, {kStair, 0.0f, kIn, kStair}, {17.0f, kStair, kIn, kLedge9R.v0},
