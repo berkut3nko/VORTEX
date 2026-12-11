@@ -240,3 +240,54 @@ TEST(Stream, TheJetThrowsFarAndPoursFast) {
     EXPECT_GE(after, 1.6 * before);
     EXPECT_GE(p.streamVolume * perSecond, 480.0);
 }
+
+// The playtest of 2026-12-10 ("molten pour locked to one direction (like west) ... should pour stream along players
+// crosshair"): a pulse follows the player's aim. Yaws of 0, 90, 180 and 270 degrees and a pitch down and up (the
+// PlayerInput integers, as a server reads them): the landing and the set metal lie along the aim, and the four yaws
+// give the same reach.
+TEST(Stream, APulseFollowsTheAim) {
+    struct Aim {
+        uint16_t yaw;
+        int16_t pitch;
+    };
+    const int16_t down = sim::QuantizePitch(-0.45f), up = sim::QuantizePitch(0.2f);
+    const Aim aims[] = {{0, down}, {16384, down}, {32768, down}, {49152, down}, {0, up}, {16384, up}, {32768, up}, {49152, up}};
+    double reach[2][4] = {};
+    for (size_t a = 0; a < std::size(aims); ++a) {
+        StreamYard yard;
+        ASSERT_TRUE(yard.initialized);
+        const glm::vec3 dir = sim::LookDirection(aims[a].yaw, aims[a].pitch);
+        const glm::dvec2 flat = glm::normalize(glm::dvec2(dir.x, dir.z));
+        const sim::CastSpellResult r = yard.Pulse(dir);
+        ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << "yaw " << aims[a].yaw << ": " << sim::ToString(r.refusal);
+        // The landing, from the eye (0.0625 m = 8 q on x and z).
+        const glm::dvec2 hit((r.hitQ.x - 8) / 128.0, (r.hitQ.z - 8) / 128.0);
+        const double along = glm::dot(hit, flat), across = std::abs(hit.x * flat.y - hit.y * flat.x);
+        const uint32_t end = yard.simulation.Tick() + r.flightTicks + sim::PourSettleTicks(sim::StreamedSpell(yard.table.spells[sim::kMoltenPour])) + 2;
+        while (yard.simulation.Tick() <= end) yard.Step();
+        // The set metal's middle.
+        const uint8_t knitId = yard.simulation.WorldMaterialIds().knitIron;
+        glm::dvec2 sum(0.0);
+        uint32_t knit = 0;
+        for (int z = -96; z < 96; ++z)
+            for (int x = -96; x < 96; ++x)
+                for (int y = G - 2; y < G + 16; ++y)
+                    if (yard.simulation.World().GetVoxel({x, y, z}) == knitId) {
+                        sum += glm::dvec2((x + 0.5) * kVs - 0.0625, (z + 0.5) * kVs - 0.0625);
+                        ++knit;
+                    }
+        ASSERT_GT(knit, 0u) << "yaw " << aims[a].yaw;
+        const glm::dvec2 mid = sum / static_cast<double>(knit);
+        const double midAlong = glm::dot(mid, flat), midAcross = std::abs(mid.x * flat.y - mid.y * flat.x);
+        std::printf("stream: yaw %5u pitch %6d: lands %.2f m along, %.2f across; %u knit, middle %.2f along, %.2f across\n",
+                    unsigned{aims[a].yaw}, int{aims[a].pitch}, along, across, knit, midAlong, midAcross);
+        EXPECT_GT(along, 1.0) << "yaw " << aims[a].yaw << " pitch " << aims[a].pitch << ": the pulse lands ahead of the eye";
+        EXPECT_LT(across, 0.25) << "yaw " << aims[a].yaw << " pitch " << aims[a].pitch << ": on the aim's line";
+        EXPECT_GT(midAlong, 0.8 * along) << "yaw " << aims[a].yaw << " pitch " << aims[a].pitch << ": the metal lies where it landed";
+        EXPECT_LT(midAcross, 0.5) << "yaw " << aims[a].yaw << " pitch " << aims[a].pitch << ": the metal stays on the aim's line";
+        reach[a / 4][a % 4] = along;
+    }
+    for (int p = 0; p < 2; ++p)
+        for (int k = 1; k < 4; ++k) EXPECT_NEAR(reach[p][k], reach[p][0], 0.2) << "every yaw reaches as far";
+    EXPECT_GT(reach[1][0], reach[0][0]) << "aimed up, the jet lands further out";
+}

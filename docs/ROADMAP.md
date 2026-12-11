@@ -94,6 +94,11 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   map the ruined hall was dug in 1.40 m, the tower stump 0.81 m, houses and the burned row up to 0.70 m; after, at most
   0.68 m (hall), 0.40 m (stump), 0.33 m (houses), no air under any floor (the bench's new `footings` check: 857 defects
   before, 0 after on the 2072 runs of `--bench all`; the fort's preset defects are as before). Golden hashes and buildHash change (old clients cannot join). land.md "Foundations".
+- **Molten Pour's aim (the playtest of 2026-12-10, "molten pour locked to one direction"):** fixed offline. A stream
+  pulse in the offline game aimed at the last gesture's release point (the world origin before any cast), so every pulse
+  went one way; it now aims along the stepped input's look, as the server does. The server and the sim were right:
+  `Stream.APulseFollowsTheAim` and `Magic.AStreamPoursAlongTheClientsYaw` pin it (four yaws, aimed down and up). No
+  wire, rule or table change. magic.md "The stream". The owner's windowed look: check 53.
 - **Spell tuning after the 4-player playtest (2026-12-09):** built, reviewed by an assistant, not by the owner; owner
   checks 48 and 53. Molten Pour's stream is a jet: 96 voxels a pulse at 12 m/s for 6.5 mana (48 at 7 m/s
   for 8 before): 480 voxels and 32.5 mana a second (240 and 40), a reach of 6.2 m aimed level (3.75 m); half the pool
@@ -495,7 +500,7 @@ never been measured.
 
 ## State
 
-Tests: **1657** in ctest: 1649 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1658** in ctest: 1650 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
