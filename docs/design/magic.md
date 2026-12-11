@@ -716,6 +716,9 @@ mana drains while it runs. A tapped or drawn Molten Pour (the advanced mode, scr
   for at most `repeatInputTicks` after it (a client that stops sending stops pouring, as it stops walking): a join's or
   a new life's levels ("every button", no edge there) never start a stream. Offline the game reads its own hand's
   stream state, with the same flag.
+- **The aim.** A pulse goes along the look of the input it was due at (`sim::LookDirection` of its yaw and pitch, from
+  the eye), on the server and offline alike. The playtest of 2026-12-10 ("molten pour locked to one direction"): offline
+  the pulses aimed at the last gesture's release point (the world origin before any cast), so every pulse went one way.
 - **A pulse** is an ordinary cast (`SpellCast::stream`) with no spell gap (it neither waits for the gap nor starts
   one): the cast queue and the work budget, its own `CastFx` and self-contained ops. A pulse of a spell with no stream
   is refused `NotBuilt`. It is `sim::StreamedSpell` of Molten Pour: `streamVolume` (96 voxels at 0.125 m) on the pour
@@ -738,7 +741,9 @@ ends; one pulse's mana, landing and puddle; a held stream from a full pool, swep
 with no refusal; half the pool pours a pile that blocks a path; the jet lands 5 m or more out aimed level), and
 `Magic.AHeldStreamPoursPulsesOnTheServerAndReplicates` (a plain charge of Molten Pour pours nothing; a client's flagged
 hold makes the server pour a pulse every 12 ticks
-until the release; another client sees them all and the hashes agree).
+until the release; another client sees them all and the hashes agree). The aim: `Stream.APulseFollowsTheAim` (yaws of 0,
+90, 180 and 270 degrees, aimed down and up: the landing and the set metal lie along the aim, every yaw reaches as far)
+and `Magic.AStreamPoursAlongTheClientsYaw` (the server's pulses follow a client's yaw).
 
 #### The stream's mana and force (decided 2026-12-09)
 
