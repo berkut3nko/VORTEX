@@ -103,6 +103,9 @@ namespace vortex::sim {
         /// A kind that drives one linked target when used (a lever toggles it, a button sends it to maxPos).
         bool DrivesItsLink(MechanismKind kind) { return kind == MechanismKind::Lever || kind == MechanismKind::Button; }
 
+        /// [pz-1] A puzzle device: driven by sim::StepPuzzles, never by a use.
+        bool IsPuzzleDevice(MechanismKind kind) { return kind == MechanismKind::Rune || kind == MechanismKind::Seal; }
+
         /// Every mechanism in the visit order of every loop over them: ascending NetId value when
         /// the entity has one, else the entity id. Jolt and the registry order must never decide.
         std::vector<scene::Entity> MechanismsInOrder(const scene::Scene& scene) {
@@ -185,7 +188,8 @@ namespace vortex::sim {
     }
 
     const std::array<uint32_t, 65>& EaseTableFor(const MechanismDesc& desc, const MechanismSegment& segment) {
-        if (desc.kind == MechanismKind::Portcullis && segment.targetPos > segment.startPos) return kEaseSmooth;
+        if ((desc.kind == MechanismKind::Portcullis || desc.kind == MechanismKind::Seal) && segment.targetPos > segment.startPos)
+            return kEaseSmooth;
         return kEaseOut;
     }
 
@@ -264,8 +268,9 @@ namespace vortex::sim {
 
     bool ValidateMechanismDesc(const MechanismDesc& desc, const glm::ivec3& /*modelSize*/, std::string* why) {
         const uint8_t kind = static_cast<uint8_t>(desc.kind);
-        if (kind < static_cast<uint8_t>(MechanismKind::Door) || kind > static_cast<uint8_t>(MechanismKind::Winch))
-            return Refuse(why, "unknown kind");
+        const bool known = (kind >= static_cast<uint8_t>(MechanismKind::Door) && kind <= static_cast<uint8_t>(MechanismKind::Winch)) ||
+                           IsPuzzleDevice(desc.kind);
+        if (!known) return Refuse(why, "unknown kind");
         if (desc.minPos >= desc.maxPos) return Refuse(why, "minPos is not below maxPos");
         if (desc.axis > 5) return Refuse(why, "axis is not 0-5");
         if (desc.pushAxis > 5) return Refuse(why, "pushAxis is not 0-5");
@@ -277,8 +282,8 @@ namespace vortex::sim {
         if (!BoxIsValid(desc.blockBox)) return Refuse(why, "block box is empty or out of 0-255");
         if (!BoxIsValid(desc.hingeBox)) return Refuse(why, "hinge box is empty or out of 0-255");
         const bool usable = (desc.flags & scene::MechanismDesc_Usable) != 0;
-        const bool driven = desc.kind == MechanismKind::Portcullis || desc.kind == MechanismKind::Drawbridge;
-        if (driven && usable) return Refuse(why, "a portcullis or a drawbridge is not usable");
+        const bool driven = desc.kind == MechanismKind::Portcullis || desc.kind == MechanismKind::Drawbridge || IsPuzzleDevice(desc.kind);
+        if (driven && usable) return Refuse(why, "a portcullis, a drawbridge, a rune or a seal is not usable");
         if (!driven && !usable) return Refuse(why, "a door, a lever, a button or a winch must be usable");
         if (desc.anchorCount != 0 && desc.anchorCount != 2) return Refuse(why, "anchorCount is not 0 or 2");
         return true;
@@ -295,6 +300,9 @@ namespace vortex::sim {
             const glm::quat rp = glm::angleAxis(static_cast<float>(p * (2.0 * kPi / 4096.0)), AxisVec(m.desc.axis));
             k = pivot + rp * (o - pivot);
             pose.rotation = r0 * rp;
+        } else if (m.desc.kind == MechanismKind::Rune) {
+            k = o;   // [pz-1] a rune never moves: its p is the glyph's glow
+            pose.rotation = r0;
         } else {
             k = o + AxisVec(m.desc.axis) * (static_cast<float>(p) / 16.0f);
             pose.rotation = r0;
@@ -305,9 +313,12 @@ namespace vortex::sim {
 
     physics::Layer MechanismLayer(const Mechanism& m, uint32_t tick) {
         if (!IsMoving(m, tick)) return physics::Layer::Dynamic;
+        if (m.desc.kind == MechanismKind::Rune) return physics::Layer::Dynamic;   // [pz-1] its p is a glow, not a motion
         // A rising portcullis leaves the passage: it stays solid so nothing walks into its foot.
         MechanismSegment s;
-        if (m.desc.kind == MechanismKind::Portcullis && EffectiveSegment(m, tick, s) && s.targetPos > s.startPos)
+        // [pz-1] A seal that sinks leaves its doorway the same way: solid while it goes down.
+        if ((m.desc.kind == MechanismKind::Portcullis || m.desc.kind == MechanismKind::Seal) && EffectiveSegment(m, tick, s) &&
+            s.targetPos > s.startPos)
             return physics::Layer::Dynamic;
         return physics::Layer::Rubble;
     }
@@ -497,7 +508,7 @@ namespace vortex::sim {
             EffectiveSegment(*m, tick + 1, newest);
             const uint32_t arrival = newest.startTick + newest.durationTicks;
             if (authority && m->desc.kind != MechanismKind::Lever && m->desc.kind != MechanismKind::Button &&
-                m->desc.kind != MechanismKind::Winch && newest.durationTicks > 0 &&
+                m->desc.kind != MechanismKind::Winch && m->desc.kind != MechanismKind::Rune && newest.durationTicks > 0 &&
                 !IsOpening(m->desc, newest.startPos, newest.targetPos) && tick + 1 + kMechanismCrushTicks >= arrival &&
                 tick + 1 <= arrival) {
                 const glm::vec3 blockMin(m->desc.blockBox.min - m->modelOffset);
@@ -917,6 +928,9 @@ namespace vortex::sim {
         if (!m || m->track.count == 0) return {};
         if (target.info || !IsUsable(*m)) {
             greyed = true;
+            // [pz-1] Puzzle devices answer a spell, not a hand.
+            if (m->desc.kind == MechanismKind::Rune) return "Rune - lit by a spell";
+            if (m->desc.kind == MechanismKind::Seal) return TargetAt(*m, tick) != m->desc.minPos ? "Seal - open" : "Seal - light its runes";
             return IsLockedOrJammed(*m) ? "Locked" : "Gate - opened by a lever";
         }
         if (IsLockedOrJammed(*m)) {

@@ -250,7 +250,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
 - **Mechanisms and holding** [mech-1] (mechanisms.md "Replication", "One use key: E"), protocol 12: `EntityKind` 3
   `Mechanism` (the object's bytes, then a 63 B desc (64 B since [mech-5]), a 24 B state and 11 B per segment, 1-8 segments);
   `PlayerButton` 16 `Use`; `sim::UseResult` 0 `None`, 1 `Stale`, 2 `NoTarget`, 3 `Locked`, 4 `Busy`, 5 `Broken`, 6
-  `NotUsable`; `MechanismKind` 1 `Door`, 2 `Portcullis`, 3 `Lever` (4-6 reserved for [mech-3]); `MechanismFlag` 1
+  `NotUsable`; `MechanismKind` 1 `Door`, 2 `Portcullis`, 3 `Lever` (4-6 reserved for [mech-3]; 7 `Rune` and 10 `Seal` are offline only since [pz-1]: `ReadMechanism` refuses a kind above 6); `MechanismFlag` 1
   `Locked`, 2 `Jammed`, 4 `Freed`, 8 `Broken`; desc flags 1 `OneWay`, 2 `Usable`, 4 `Locked`, 8 `Warded`;
   `ObjectSpawn` flag 2 `kObjectHeld` (+7 B); `sim::HoldEnd` 1 `Drop`, 2 `Throw`, 3 `HolderDead`, 4 `HolderGone`, 5
   `Damaged`, 6 `Pinned`. The owner block gains `lastUseTick` and `useResult` (`kSnapshotOwnerBytes` 44), the remote

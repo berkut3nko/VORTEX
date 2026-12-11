@@ -2,6 +2,7 @@ module;
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -169,10 +170,16 @@ export namespace vortex::voxel {
         /// [spread-S2] The thatch fire class (spread.md "Materials of S2"): kindle stages thatch_k1..k2 and burn stages
         /// thatch_b1..b3, appended after the cloth ids.
         uint8_t thatchK1 = 0, thatchB1 = 0;
+        /// [pz-1] Puzzle glyphs (puzzles.md "Readability"): per element (Metal, Thermal, Pressure, Frost: sim::Element's
+        /// order) a dark id (waiting) and a lit id (emissive). Only puzzle devices' models hold them. Set at ids
+        /// kGlyphFirstId.. (dark 0-3, then lit 0-3), so an id appended before them on another branch keeps its value.
+        std::array<uint8_t, 4> glyphDark{}, glyphLit{};
     };
 
     /// @brief The world palette id of the first cloth material (crimson, then ochre and indigo).
     inline constexpr uint8_t kClothFirstId = 99;
+    /// @brief [pz-1] The world palette id of the first glyph material (the four dark glyphs, then the four lit ones).
+    inline constexpr uint8_t kGlyphFirstId = 120;
 
     /// @brief Fills the world palette with a starter set of natural and building materials.
     WorldMaterials RegisterDefaultWorldMaterials(MaterialLibrary& library);

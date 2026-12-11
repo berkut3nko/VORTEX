@@ -25,3 +25,4 @@ export import :chiefttk;
 export import :walkpath;
 export import :castle;
 export import :doors;
+export import :puzzle;

@@ -16,6 +16,7 @@ import vortex.voxel;
 import vortex.scene;
 import :simulation;
 import :region;
+import :blast;
 
 // The open world's building doors (engine/docs/design/mechanisms.md "Building doors"): a hinged Door in every doorway a
 // land structure cuts, planned from the structure plan (the same on a server and on every machine), and the set of them
@@ -33,6 +34,10 @@ export namespace vortex::sim {
         /// kDoorKeepClearMargin, at least kDoorKeepClearMin), so a closed leaf is never built into a player.
         double keepClear = 1.5;
         TemplateMechanism leaf;          ///< one Door, usable with E, hinged on one jamb (DoorSet builds it from a copy of the model)
+        /// [tower-2d] A summit tower's sliding slab (voxel::SummitTowerSlab) when periodTicks > 0: `leaf` is a Portcullis-kind
+        /// slab, in the wall at minPos, out at maxPos. DoorSet::Step drives it: out from `phaseTicks + n * periodTicks`,
+        /// back in `outTicks` later. A door has periodTicks 0.
+        uint16_t periodTicks = 0, phaseTicks = 0, outTicks = 0;
     };
 
     /**
@@ -42,7 +47,7 @@ export namespace vortex::sim {
      * middle of the wall, one voxel thick; it swings both ways about the hinge jamb (away from the user). The hinge side
      * comes from an integer hash of the doorway's voxels; a ruin (a burned farmstead or row, a tower stump, a ruined hall)
      * keeps a door in 3 of 4 doorways, by the same hash. Integers and the plan's floats only: every machine makes the
-     * same doors.
+     * same doors. A summit tower adds its sliding slabs (voxel::SummitTowerCourse::slabs), keys site index * 8 + slab.
      */
     std::vector<BuildingDoor> PlanBuildingDoors(const voxel::LandStructures& structures, float voxelSize, const voxel::WorldMaterials& m);
 
@@ -65,7 +70,13 @@ export namespace vortex::sim {
         std::vector<std::pair<uint32_t, scene::Entity>> built;   ///< key and entity of every door made, in build order
         uint32_t dropped = 0;                                     ///< doors taken away (far, or over the budget)
         std::vector<uint32_t> lost;                               ///< keys of doors destroyed or freed by damage
+        /// [tower-2d] the segments the step gave the live sliding slabs (not those built in this step: their spawn carries
+        /// them); a server sends each as a MechanismMove
+        std::vector<MechanismChange> moves;
     };
+    /// @brief [tower-2d] Ticks ahead of its start a sliding slab's segment is given (DoorSet::Step runs every
+    /// kDoorStepTicks): at least kMechanismLeadMax, so every client has it before it starts.
+    inline constexpr uint32_t kSlabLeadTicks = 30;
 
     /**
      * @brief The building doors one simulation holds now: built near its players once their chunks are loaded, taken
