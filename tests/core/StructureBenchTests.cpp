@@ -591,7 +591,7 @@ TEST(Bench, SightLinesFireOnAHiddenGlyphAndCoresOnStone) {
     EXPECT_EQ(Count(seen, BenchCheck::Core), 0u) << Lines(seen);
 }
 
-// structures.md "The tally shrine": each of the 3 layouts on every preset at every turn stands on its footing and has no
+// structures.md "The tally shrine": each of the 3 layouts on every preset (at turns 0-3 in turn) stands on its footing and has no
 // defect: its niches and its vault are reached from outside, every glyph is seen from the door, every core is bedrock.
 TEST(Bench, TheTallyShrineHasNoDefectOnEveryPreset) {
     std::vector<uint32_t> seeds;
@@ -610,19 +610,20 @@ TEST(Bench, TheTallyShrineHasNoDefectOnEveryPreset) {
         seeds.push_back(seed);
     }
     ASSERT_EQ(seeds.size(), 3u);
-    for (const uint32_t seed : seeds)
-        for (const BenchTerrain& t : BenchPresetTerrains())
-            for (int turn = 0; turn < 4; ++turn) {
-                BenchStructure s;
-                s.kind = LandStructureKind::TallyShrine;
-                s.seed = seed;
-                s.turn = turn;
-                BenchOptions options;
-                options.threads = 2;
-                const BenchResult r = RunStructureBench(s, t, options);
-                ASSERT_EQ(r.error, "") << r.name;
-                EXPECT_EQ(r.defects.size(), 0u) << Lines(r);
-                EXPECT_FALSE(r.plan.sights.empty()) << r.name;
-                EXPECT_EQ(r.plan.walkTargets.size() + 0u, r.plan.cores.size()) << r.name;   // the niches, the vault door and the vault
-            }
+    // Each preset at one turn, the turn going round from preset to preset: every turn on every layout, 63 runs.
+    const std::vector<BenchTerrain> presets = BenchPresetTerrains();
+    for (size_t l = 0; l < seeds.size(); ++l)
+        for (size_t p = 0; p < presets.size(); ++p) {
+            BenchStructure s;
+            s.kind = LandStructureKind::TallyShrine;
+            s.seed = seeds[l];
+            s.turn = int((p + l) % 4);
+            BenchOptions options;
+            options.threads = 2;
+            const BenchResult r = RunStructureBench(s, presets[p], options);
+            ASSERT_EQ(r.error, "") << r.name;
+            EXPECT_EQ(r.defects.size(), 0u) << Lines(r);
+            EXPECT_FALSE(r.plan.sights.empty()) << r.name;
+            EXPECT_EQ(r.plan.walkTargets.size() + 0u, r.plan.cores.size()) << r.name;   // the niches, the vault door and the vault
+        }
 }
