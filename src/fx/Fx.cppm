@@ -12,3 +12,4 @@ export import :cast;
 export import :ambient;
 export import :wildlife;
 export import :dragon;
+export import :eye;

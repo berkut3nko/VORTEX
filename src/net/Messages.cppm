@@ -496,12 +496,12 @@ export namespace vortex::net {
         uint16_t id = 0;
         glm::vec3 feet{0.0f};             ///< quantised to 1/256 m by the encoding
         uint8_t yaw = 0;                  ///< 1/256 turn, as sim::YawRadians' turn
-        uint8_t health = 0;
+        uint8_t health = 0;               ///< [foe-1] in units of ceil(maxHealth / 255) health (2 for the chief's 360)
         uint8_t flags = 0;
         uint8_t attackSeq = 0, hitSeq = 0;
         uint8_t action = 0;               ///< sim::GoblinAction
         uint8_t actionTicks = 0;
-        uint8_t maxHealth = 0;
+        uint8_t maxHealth = 0;            ///< in the same units as `health`
         static constexpr uint8_t kStateMask = 0x07, kChief = 0x08, kMoving = 0x10, kGone = 0x20;
         friend bool operator==(const GoblinRecord&, const GoblinRecord&) = default;
     };

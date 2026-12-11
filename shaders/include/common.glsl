@@ -72,6 +72,7 @@ layout(set = 0, binding = 0, std140) uniform FrameUniforms {
     vec4 lodParams;              // distance budgets (lighting.frag): x far period distance (m; 0 off), y D for AO / emissive / light shadows (m; 0 off), z fade start (fraction of D), w 0
     vec4 skyLayer;               // ambient.md: x stars 0..1, y star turn (rad), z cloud cover 0..1 (0 = no clouds), w cloud darkness 0..1
     vec4 skyClouds;              // xy the cloud layer's offset under the camera (m, wrapped to the noise period), zw cos and sin of the star turn
+    vec4 lightFloor;             // exposure.md: rgb the light floor (linear irradiance every lit surface gets, under cover too), w its scale (1; dark chambers [eye-3])
 } u_Frame;
 
 const int VX_MOTION_SPHERES = 16;

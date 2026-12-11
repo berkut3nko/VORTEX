@@ -351,6 +351,10 @@ namespace vortex::sim {
         const Walkable walkable = WalkableIds(world);
         std::vector<float> flank;
         FlankAngles(set, players, flank);
+        // [foe-1] The chief's step reads its larger capsule (GoblinSize): head room, walls and cover.
+        GoblinRules chiefRules = r;
+        chiefRules.height = r.chiefHeight;
+        chiefRules.radius = r.chiefRadius;
         for (size_t index = 0; index < set.goblins.size(); ++index) {
             Goblin& g = set.goblins[index];
             g.moving = false;
@@ -358,6 +362,7 @@ namespace vortex::sim {
                 if (!g.gone && tick - g.stateTick >= r.corpseTicks) g.gone = true;
                 continue;
             }
+            const GoblinRules& body = g.chief ? chiefRules : r;
             // Nothing happens over a chunk that is not loaded yet (it reads as air).
             const glm::ivec3 under = world.WorldToVoxel(glm::dvec3(g.feet) - glm::dvec3(0.0, 0.1, 0.0));
             if (!Loaded(world, under) || !Loaded(world, under - glm::ivec3(0, 16, 0))) continue;
@@ -369,7 +374,7 @@ namespace vortex::sim {
                     else g.feet.y -= 0.5f;
                 }
             }
-            const glm::vec3 eye = g.feet + glm::vec3(0.0f, r.height * 0.85f, 0.0f);
+            const glm::vec3 eye = g.feet + glm::vec3(0.0f, body.height * 0.85f, 0.0f);
             // Sight, every sightEveryTicks, staggered by id: the nearest living player in sight.
             if ((tick + g.id) % r.sightEveryTicks == 0 && g.state != GoblinState::Flee) {
                 const GoblinTarget* best = nullptr;
@@ -394,7 +399,7 @@ namespace vortex::sim {
             }
             const GoblinTarget* target = g.target != 0 ? Find(players, g.target) : nullptr;
             // An action runs to its end whatever the target does.
-            if (StepAction(g, set, world, walkable, players, target, tick, dt, hits, r)) continue;
+            if (StepAction(g, set, world, walkable, players, target, tick, dt, hits, body)) continue;
             const float fromHome = glm::length(glm::vec2(g.feet.x - g.home.x, g.feet.z - g.home.z));
             if (Chasing(g) && (target == nullptr || fromHome > r.leash || glm::length(target->feet - g.feet) > r.lose || tick - g.seenTick > r.lostTicks)) {
                 g.target = 0;
@@ -448,10 +453,10 @@ namespace vortex::sim {
                 if (distance > r.reach * 0.8f || goalDistance > 0.3f) {
                     if (distance > r.reach) SetState(g, GoblinState::Chase, tick);
                     const float step = std::min(r.chaseSpeed * dt, goalDistance - stopAt);
-                    if (step > 0.0f && goalDistance > 1.0e-3f) g.moving = Move(g, world, walkable, toGoal / goalDistance * step, r);
+                    if (step > 0.0f && goalDistance > 1.0e-3f) g.moving = Move(g, world, walkable, toGoal / goalDistance * step, body);
                     // A blocked flank goes straight at the target.
                     if (!g.moving && distance > r.reach * 0.8f && !std::isnan(flank[index]))
-                        g.moving = Move(g, world, walkable, d / distance * std::min(r.chaseSpeed * dt, distance - r.reach * 0.7f), r);
+                        g.moving = Move(g, world, walkable, d / distance * std::min(r.chaseSpeed * dt, distance - r.reach * 0.7f), body);
                 }
                 const glm::vec2 now(target->feet.x - g.feet.x, target->feet.z - g.feet.z);
                 if (glm::length(now) <= r.reach && level) {
@@ -467,7 +472,7 @@ namespace vortex::sim {
             case GoblinState::Flee: {
                 // A retreat to cover (found once), then back to the fight with health it got back on the way.
                 if (!g.coverFound) {
-                    g.cover = FindCover(g, world, walkable, target, r, set.sightChecks);
+                    g.cover = FindCover(g, world, walkable, target, body, set.sightChecks);
                     g.coverFound = true;
                 }
                 glm::vec2 to(g.cover.x - g.feet.x, g.cover.z - g.feet.z);
@@ -475,7 +480,7 @@ namespace vortex::sim {
                 const float l = glm::length(to);
                 if (l > 0.2f) {
                     g.yaw = YawToward(to);
-                    g.moving = Move(g, world, walkable, to / l * std::min(r.fleeSpeed * dt, l), r);
+                    g.moving = Move(g, world, walkable, to / l * std::min(r.fleeSpeed * dt, l), body);
                 } else if (target != nullptr) {
                     g.yaw = YawToward(glm::vec2(target->feet.x - g.feet.x, target->feet.z - g.feet.z));   // it watches from cover
                 }
@@ -499,7 +504,7 @@ namespace vortex::sim {
                     break;
                 }
                 g.yaw = YawToward(d);
-                g.moving = Move(g, world, walkable, d / distance * std::min(r.walkSpeed * dt, distance), r);
+                g.moving = Move(g, world, walkable, d / distance * std::min(r.walkSpeed * dt, distance), body);
                 // Stuck on the way home for 10 s: put back home (out of the players' sight in the dungeon).
                 if (!g.moving && tick - g.stateTick > 600u) g.feet = g.home;
                 break;
@@ -576,12 +581,13 @@ namespace vortex::sim {
         const glm::dvec3 d = glm::normalize(glm::dvec3(dir));
         for (const Goblin& g : set.goblins) {
             if (g.state == GoblinState::Dead) continue;
-            // The goblin as a vertical capsule: the ray's closest approach to its axis, tested at a few heights.
-            for (double h = r.radius; h <= r.height - r.radius + 1.0e-6; h += 0.2) {
+            // The goblin as a vertical capsule (GoblinSize): the ray's closest approach to its axis, tested at a few heights.
+            const GoblinBody body = GoblinSize(r, g);
+            for (double h = body.radius; h <= body.height - body.radius + 1.0e-6; h += 0.2) {
                 const glm::dvec3 c = glm::dvec3(g.feet) + glm::dvec3(0.0, h, 0.0);
                 const double t = glm::dot(c - eye, d);
                 if (t <= 0.0 || t >= distance) continue;
-                if (glm::length(eye + d * t - c) <= static_cast<double>(r.radius) + 0.05) {
+                if (glm::length(eye + d * t - c) <= static_cast<double>(body.radius) + 0.05) {
                     distance = t;
                     best = g.id;
                 }
@@ -592,24 +598,40 @@ namespace vortex::sim {
 
     void GoblinsInBlast(const GoblinSet& set, const BlastDamageRule& rule, const glm::ivec3& centreQ, float voxelSize, std::vector<GoblinDamage>& out,
                         const GoblinRules& r) {
-        PlayerTuning size;
-        size.height = r.height;
-        size.radius = r.radius;
         for (const Goblin& g : set.goblins) {
             if (g.state == GoblinState::Dead) continue;
+            const GoblinBody body = GoblinSize(r, g);
+            PlayerTuning size;
+            size.height = body.height;
+            size.radius = body.radius;
             const int16_t amount = BlastDamageAt(rule, centreQ, voxelSize, g.feet, size);
             if (amount > 0) out.push_back({g.id, amount});
         }
     }
 
-    void GoblinsNear(const GoblinSet& set, const glm::vec3& point, float radius, int16_t centre, std::vector<GoblinDamage>& out) {
+    void GoblinsNear(const GoblinSet& set, const glm::vec3& point, float radius, int16_t centre, std::vector<GoblinDamage>& out,
+                     const GoblinRules& r) {
         for (const Goblin& g : set.goblins) {
             if (g.state == GoblinState::Dead) continue;
-            const float d = glm::length(g.feet + glm::vec3(0.0f, 0.55f, 0.0f) - point);
+            const float d = glm::length(g.feet + glm::vec3(0.0f, GoblinSize(r, g).height * 0.5f, 0.0f) - point);   // its middle
             if (d >= radius) continue;
             const int16_t amount = static_cast<int16_t>(std::lround(static_cast<float>(centre) * (1.0f - d / radius)));
             if (amount > 0) out.push_back({g.id, amount});
         }
+    }
+
+    GoblinBody GoblinSize(const GoblinRules& r, const Goblin& g) {
+        return g.chief ? GoblinBody{r.chiefHeight, r.chiefRadius} : GoblinBody{r.height, r.radius};
+    }
+
+    std::vector<SpellStopper> GoblinStoppers(const GoblinSet& set, const GoblinRules& r) {
+        std::vector<SpellStopper> out;
+        for (const Goblin& g : set.goblins) {
+            if (g.state == GoblinState::Dead) continue;
+            const GoblinBody body = GoblinSize(r, g);
+            out.push_back({g.id, g.feet, body.radius, body.height});
+        }
+        return out;
     }
 
     uint32_t LivingGoblins(const GoblinSet& set) {

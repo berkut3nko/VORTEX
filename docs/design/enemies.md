@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | Designed 2026-12-10. Nothing built. |
+| Status | Designed 2026-12-10. `[foe-1]` built 2026-12-10 (branch `feature/foe-balance`), reviewed by an assistant, not by the owner (owner check 71). `[foe-2]` and later: designed, not built. |
 | Decided | - The owner, 2026-12-10, verbatim: "plan increase size of goblin chief and x3 healts amout, and add new kind of enemies is routing gang of thieves/smugglers, with different attack set and most of them is AOE like at goblin chief. BTW now 0.5 sec to kill chief, just spam fireballs, they too cheap and we need mana regen delay after use".<br>- Us (this design): the first stage is a balance fix of one slot (`[foe-1]`): the chief 1.5x larger with 3x health, goblins take each spell's own damage, a mana regeneration delay with a ramp, the Fireball at 10 mana. The gang reuses the goblins' brain, budgets and wire, and hurts only through `DealDamage`. |
-| Next | `[foe-1]`, first in ROADMAP "Next" (a balance fix). |
+| Next | The owner's check 71 of `[foe-1]`; then `[foe-2]` inside the play design's order. |
 | Open | "Open questions" 1-11, each with the recommended answer. |
 | History | - |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate. Code read at engine `81b2fb1` (`sim::GoblinRules`, `sim::SpellTable`, `Server::Impl::GoblinSpell`); the overcharge from `feature/overcharge` (slot3, magic.md "The overcharge (decided 2026-12-09)"). |
@@ -37,7 +37,7 @@ A Fireball that an enemy stops lands on the chief's capsule, about 0.4 m from th
 
 One player, standing in reach, no misses, from a full pool, the gap of 12 ticks, flight time left out. "After" is
 `[foe-1]`'s rules below: 360 health, each spell's own damage, a regeneration delay of 60 ticks and a ramp of 60
-ticks, the Fireball at 10 mana. All values (c) from the table values; the `--chief-ttk` script measures them.
+ticks, the Fireball at 10 mana (since replaced by its charge curve: "Measured" below). All values (c) from the table values; the `--chief-ttk` script measures them.
 
 | Spell (tap) | Now: damage per cast, casts, time | After: damage per cast | After: time, one spell spammed |
 |---|---|---|---|
@@ -60,6 +60,31 @@ Fireball, 5 s or more for any 15-mana spell; good play by one player **6-8 s** w
 (`[foe-2]`, open question 3) **4-6 s**. A goblin of 50 health still dies to 3 Fireballs (0.4 s) or one Shatter Spike
 and a Fireball: the small goblins stay fodder.
 
+**Measured (m, `--chief-ttk`, gate G32, 2026-12-10, with the Fireball's charge curve):** one player, no misses, from a
+full pool, the server's gap, mana delay and zone cap; the pilot's aim walks over 8 points of the chief's capsule.
+
+| Row | Time | Casts | The design's (c) | Note |
+|---|---|---|---|---|
+| Fireball spam (taps: 4 mana, splash 8) | **23.87 s** | 36 | 12.6 s (the flat 10-mana ball) | 74 of the 360 from Burning; 13.30 s at the flat 10 mana |
+| Shatter Spike spam | 5.05 s | 8 | 5.3 s | |
+| Rebar Lance spam | 5.73 s | 8 | 5.3 s | target 5.9 s: casts lost to the zone cap |
+| Punch spam (3 m) | 6.12 s | 8 | 5.3 s | target 6.1 s: casts lost to the zone cap |
+| Pitchfall spam | 13.52 s | 8 | 13.3 s | |
+| Charged Fireball (each held 2 s: 12 mana, splash 60) | **8.12 s** | 5 | - | 64 from Burning, 70 mana left; 18.12 s when the overcharge was a flat x 1.5 |
+| Good play | **6.55 s** | 8 | 5.3 s | target 6.5 s; 7.5-8.5 s with the dodges |
+
+The (c) times left out the caster's zone cap (`CastContext::maxZonesPerPlayer`, 4 live or pending a player, as on the
+server): Shatter Spike, Rebar Lance and the Punch leave zones, and a cast over the cap is refused with its 12-tick gap
+spent. So the Lance, the Punch and good play take 0.4-1.2 s more than the table above; their targets in
+`sim::ChiefTtkRows` count it, and G32 accepts good play up to 7.5 s (its target plus 15 %). Fireball spam takes 3x the
+held Fireballs' time and over 3x the good play's; G32 requires the held Fireballs in 60 % of the taps' time or less.
+
+**The owner's playtest of 2026-12-10** ("fireball spam still best strategy 5 mana so 20 spell in sinle tick kills
+everything"): two causes. (1) The server judged the cast gap at each input's own tick, so a burst of late inputs was
+captured whole in one server tick; the server now also limits captures in its own ticks (magic.md "The cast rate").
+(2) A tap was as strong as a held ball for less time; the Fireball now follows an exponential charge curve (magic.md
+"The Fireball's charge curve"): a tap 4 mana and a splash of 8, the full hold 12 mana and 60, 2.5x the damage a mana.
+
 ## `[foe-1]`: the chief, the damage rule, the mana delay
 
 **The chief, 1.5x larger with 3x health.**
@@ -68,7 +93,9 @@ and a Fireball: the small goblins stay fodder.
   reads the chief's pair for the chief: the kinematic step (head room, walls), `RayGoblin`, `GoblinsInBlast`, the
   spell stoppers (`GoblinCrowd::Stoppers`, the server's), `GoblinsNear`'s centre (feet + half the height). A helper
   `sim::GoblinSize(rules, goblin)` keeps it in one place.
-- `chiefHealth` 120 -> 360. The blood stages read `maxHealth`, so they follow.
+- `chiefHealth` 120 -> 360. The blood stages read `maxHealth`, so they follow. `GoblinRecord`'s health and maxHealth
+  stay one byte each: the server sends them in units of `ceil(maxHealth / 255)` (2 for the chief, 1 for a goblin of
+  50), rounded up, so the bytes and the blood stages' fractions hold with no wire change.
 - The slam grows with the body: `slamTrigger` 2.6 -> 3.0 m, `slamRadius` 3.5 -> 4.0 m (damage unchanged: 24 to 8).
   Its push zone follows (`GoblinSlamZone`).
 - The dungeon: the boss hall is 5 m high and the tunnels 2.75 m; the bench's reach check walks the chief's capsule
@@ -92,12 +119,16 @@ and a Fireball: the small goblins stay fodder.
   `D` the delay, `R` the ramp and `r` the rate, the gain is 0 for `k <= D`; `r * n * (n + 1) / (2 * R)` (integer
   division of the sum) for `n = k - D` up to `R`; then that plus `r * (k - D - R)`. Capped at the pool. No float, no
   per-tick state.
-- **The Fireball costs 10 mana** (was 5): 10 from a full pool, then one every 2.17 s.
-- **Charged casts and the overcharge stay as they are:** the charge comes only from input levels and never changes the
-  cost; holding is not casting, so the regeneration runs during a hold. That is what makes the overcharge the efficient
+- **The Fireball's charge curve** (replaces "the Fireball costs 10 mana", the owner's playtest of 2026-12-10): a tap
+  costs 4 mana and deals a splash of 8 with 3 of Burning; a 2 s hold costs 12 and deals 60 with 24 of Burning, at the
+  overcharge's size. Exponential between them (magic.md "The Fireball's charge curve"). A tap from an empty pool comes
+  back in 1.73 s, a full hold in 2.3 s.
+- **Charged casts and the overcharge stay as they are for the other spells:** the charge comes only from input levels
+  and never changes their cost; holding is not casting, so the regeneration runs during a hold. That is what makes the overcharge the efficient
   way to fight (1.5x for the same mana while the pool refills), and spam the wasteful way.
-- **The stream** (Molten Pour on RMB): each pulse is a cast, so the pool does not refill while it pours (5.4 s from a
-  full pool, as now).
+- **The stream** (Molten Pour on RMB): each pulse is a cast, so the pool does not refill while it pours. At the old
+  6.5 mana a pulse a full pool ran dry in about 3 s once the refill stopped (the 5.4 s of the plan counted the refill
+  that the delay takes away); `[foe-1]` sets `streamMana` to 3.75, so a full pool pours about 5.2 s again (26 pulses).
 - **What a player sees:** the HUD's mana bar dims its refill part during the delay and fills from the ramp
   (`DrawVitals`, presentation from the owner block's mana, which the server already sends).
 - **Against players (PvP, fight.md):** a player of 100 still falls to 4 Fireballs and their burn (0.6-0.8 s from a
@@ -201,7 +232,7 @@ names are the owner's to change). A gang is 4-6 members of these roles:
 
 | ID | Stage | State | Commits (engine / game) | History |
 |---|---|---|---|---|
-| `[foe-1]` | **Balance fix (one slot).** The chief's size (`chiefHeight`, `chiefRadius`, `chiefScale`, `sim::GoblinSize`) and 360 health, the larger slam; goblins take each spell's own damage (splash, zone, scorch, direct, charge, Burning) through `SpellDamage`; the mana delay and ramp in `sim::ManaAt`; the Fireball at 10; the HUD's dimmed refill; `--chief-ttk`. No wire, no protocol, no player rule change; `SpellTableHash` changes. Est. 2-3 d | Designed | - | - |
+| `[foe-1]` | **Balance fix (one slot).** The chief's size (`chiefHeight`, `chiefRadius`, `chiefScale`, `sim::GoblinSize`) and 360 health, the larger slam; goblins take each spell's own damage (splash, zone, scorch, direct, charge, Burning) through `SpellDamage`; the mana delay and ramp in `sim::ManaAt`; the Fireball's exponential charge curve (a tap 4 mana, a 2 s hold 12) and the server's cast rate in its own ticks (the owner's playtest of 2026-12-10); the HUD's dimmed refill; `--chief-ttk` (gate G32). No wire, no protocol, no player rule change; `SpellTableHash` changes. Est. 2-3 d | Built 2026-12-10, not reviewed by the owner (owner check 71) | branch `feature/foe-balance` | - |
 | `[foe-2]` | **The foe framework.** `sim::FoeSet`, `FoeKind`, `FoeDef`, attacks as data (the chief's two rows), `FoeThrow`, the record's kind byte, `DamageCause::Gang`, party scaling; protocol bump. Est. 3-4 d | Designed | - | - |
 | `[foe-3]` | **The gang, offline and in a session at a fixed place.** The 5 roles, their attacks, telegraphs and counters, the gang caps, fleeing, the camp; `--gang`; `--bot-gang`. Est. 4-5 d | Designed | - | - |
 | `[foe-4]` | **Roving in the eastern forest.** The band, the camps and lookouts, the route set of forest trails, the route clock, materialise and park by zone, re-forming, the `gangs` key; G26 / G27 with a gang. Est. 4-5 d | Designed | - | - |
@@ -213,8 +244,9 @@ names are the owner's to change). A gang is 4-6 members of these roles:
 | Contract | Change | Stage |
 |---|---|---|
 | Fight | goblins take each spell's own damage (the flat 25 goes); the chief's size and health; `DamageCause::Gang` | `[foe-1]`, `[foe-2]` |
-| `SpellTable` / `SpellTableHash` (in `buildHash`) | `manaRegenDelayTicks`, `manaRampTicks`, the Fireball's cost | `[foe-1]` |
-| Charged casts and the overcharge | unchanged: the charge comes from input levels, the cost does not change with it; holding is not casting | - |
+| `SpellTable` / `SpellTableHash` (in `buildHash`) | `manaRegenDelayTicks`, `manaRampTicks`, `castBurst`, `fireballCurve` | `[foe-1]` |
+| Charged casts and the overcharge | the charge comes from input levels; the Fireball's damage, area and mana follow its charge curve, the other spells' cost does not change with the charge; holding is not casting | `[foe-1]` |
+| Cast capture | the server also limits captures in its own ticks (`castBurst` 2, then one a gap; `CasterState::rateTick`) | `[foe-1]` |
 | Wire format (`kProtocolVersion`) | `GoblinRecord::kind`, `FoeThrow`, `DamageCause::Gang` | `[foe-2]` |
 | Movement (`kPlayerRuleRevision`) | none: Root, Chill and Shove reach players as zones, which the rule already reads | - |
 | Integer ops | the fire pot's pitch and ignition, the keg's carve: server ops through the stream, as spells' | `[foe-3]` |
@@ -237,12 +269,14 @@ names are the owner's to change). A gang is 4-6 members of these roles:
 | Test | Proves |
 |---|---|
 | `Mana.DelayThenRamp` | no gain for 60 ticks after a cast, the ramp's closed form equals a tick-by-tick sum, then 15 a second; cap at the pool |
-| `Mana.HoldingIsNotCasting` | a 2 s hold after a cast refills as an idle caster does |
-| `Mana.StreamPulsesStopTheRegeneration` | Molten Pour's stream runs 5.4 s from a full pool |
-| `GoblinSize.ChiefIsLarger` | the chief's capsule in the step, the ray, the stoppers and the blast test |
+| `Mana.AFullFireballFromAnEmptyPoolEvery138Ticks` | from an empty pool a fully held Fireball (12 mana) is affordable 138 ticks (2.3 s) after the last cast, a tap (4) after 104; a hold changes no caster state, so it refills as an idle caster does |
+| `FireballCurve.GrowsExponentiallyWithTheHold` | the curve's tap and top (splash 8 and 4 mana, 60 and 12, x 1.5 area), a constant ratio a 12-tick step, damage a mana growing with the hold, more than 2x at the top, never 100 to a player |
+| `CastRate.ALateBurstIsCapturedAtTheServerRate`, `Magic.ABurstOfLateSpellEdgesIsCapturedAtTheServerRate` (net) | 16 late Spell edges spaced by the gap in their own ticks, arriving in one server tick: at most `castBurst` (2) captured; a steady one a gap always passes; offline unchanged |
+| `Stream.AHeldStreamDrainsAFullPoolInAFewSeconds` | Molten Pour's stream runs about 5.2 s from a full pool with no refill between its pulses |
+| `GoblinSize.ChiefIsLarger`, `GoblinSize.TheChiefNeedsItsHeadRoom` | the chief's capsule in the step, the ray, the stoppers and the blast test; a 1.4 m gap stops it |
 | `GoblinDamage.SpellsDealTheirOwnDamage` | each spell's damage to a goblin equals its damage to a player in the same place, charged and overcharged |
 | `GoblinDamage.BurningReachesGoblins` | 8 a second for the spell's burn, one at a time |
-| `ChiefTtk.WithinTargets` (VortexSimTests) | a pilot fights the chief with each spell spammed and with the good-play script: the times of the table within 15 %, Fireball spam >= 10 s |
+| `ChiefTtk.WithinTargets` (VortexSimTests) | a pilot fights the chief with each spell spammed and with the good-play script: the times of the table within 15 %, Fireball spam >= 10 s, held Fireballs in 60 % of the taps' time |
 | `--chief-ttk` (game, offline) | logs `Chief: <spell> killed in T s with C casts, mana M` for each row; `Expectations: N met, 0 failed` |
 | `G --frames 1600 --goblins --land assets/world --screenshot g28.png` (G28) | still passes: villagers N >= 5, goblins kill K >= 1 (a goblin of 50, not the chief), hits H >= 1; the chief looks larger |
 | `Foes.*` (`[foe-2]`) | attacks as data reproduce the chief's slam and charge tick for tick |
@@ -272,8 +306,9 @@ names are the owner's to change). A gang is 4-6 members of these roles:
    x 3.25, set once when it first sees a player.
 4. **A boss health bar?** Recommended: yes, a HUD bar when within 20 m of the chief or the gang's leader, from the
    blood stage today and from a health byte in the record with `[foe-2]`.
-5. **Fireball at 10 mana: too dear for the basic spell?** Recommended: 10; the overcharged Fireball (x 1.5) is the way
-   to fight, and a goblin of 50 still dies to 3.
+5. **Fireball at 10 mana: too dear for the basic spell?** Decided by the owner's playtest of 2026-12-10: a charge curve
+   instead, a tap at 4 mana and a full hold at 12 (magic.md "The Fireball's charge curve"); a goblin of 50 dies to one
+   held ball or about 5 taps.
 6. **Do smugglers fight goblins?** Recommended: only by accident (areas hurt whoever stands there); no brain targets
    the other kind.
 7. **How many gangs?** Recommended: one in the world, more when the map grows (`gangs` key).

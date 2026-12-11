@@ -72,7 +72,9 @@ export namespace vortex::sim {
         /// must be the spell's (BadGesture).
         SpellGesture gesture;
         /// The charge (CastPermille of the spell and the ticks the Charge button was held before the Spell edge: the
-        /// overcharge at 2 s for a spell that overcharges): the spell is cast as ChargedSpell(def, chargePermille). 1000: a tap.
+        /// overcharge at 2 s for a spell that overcharges): the spell is cast as ChargedDef(table, spell, chargePermille).
+        /// 1000: a tap, except on a charge curve (the Fireball, [foe-1]), where a tap is CastPermille(table, spell, 0) (400)
+        /// and 1000 lies between the points of 48 and 60 ticks held.
         uint16_t chargePermille = 1000;
         /// A pulse of a stream (magic.md "The stream"): cast as StreamedSpell(def) from the hands along the aim, with no gap.
         bool stream = false;
@@ -103,19 +105,22 @@ export namespace vortex::sim {
         uint8_t source = 0;                   ///< the caster (slot + 1; 0 a script)
         SpellId spell = 0;
         uint8_t cause = 1;                    ///< a sim::DamageCause: Blast (1), or Lava (3) for the hazard scan's slag
-        uint16_t goblin = 0;                  ///< a goblin's id (then `player` is 0): a Pierce bore passed through it
+        uint16_t goblin = 0;                  ///< a goblin's id (then `player` is 0): [foe-1] any spell's damage to a goblin
     };
     /// @brief A team's spawn area: the voxel box [min, max) (magic.md "Readability rules" 10).
     struct SpawnArea {
         TeamId team = kNoTeam;
         glm::ivec3 min{0}, max{0};
     };
-    /// @brief A caster's mana and its gap. The mana is `mana` at `manaTick`, plus SpellTable::manaPerTick each tick since, up
-    /// to the pool (ManaAt): a new caster is full.
+    /// @brief A caster's mana and its gap. The mana is `mana` at `manaTick` (the last cast's tick), plus the regeneration
+    /// since (ManaAt: a delay, a ramp, then SpellTable::manaPerTick a tick), up to the pool: a new caster is full.
     struct CasterState {
         uint16_t mana = 0xFFFF;
         uint32_t manaTick = 0;
         uint32_t spellReadyTick = 0;          ///< no Spell edge is captured before this tick (the gap)
+        /// [foe-1] The cast rate in server time (SpellTable::castBurst): the theoretical arrival tick of the next capture
+        /// (a cell rate rule). A capture at server tick T needs T + (castBurst - 1) * spellGapTicks >= rateTick.
+        uint32_t rateTick = 0;
         /// The stream (StreamPulseDue): it runs from `streamStart` while the hold lasts; `dry` once a pulse found too little
         /// mana, until the hold ends.
         uint32_t streamStart = 0;
@@ -197,8 +202,12 @@ export namespace vortex::sim {
         uint32_t maxZonesPerPlayer = 4;                 ///< live or pending per player (not for scripts)
         uint32_t hotUntil = 0;                          ///< the hazard scan runs up to this tick (slag, pitch or hot metal may lie until then)
         std::map<uint8_t, Burning> burning;             ///< by player (slot + 1); ends at its tick or when the player is not a target
+        /// [foe-1] Goblins on fire, by goblin id: Burning reaches goblins as players (one at a time, the latest wins); ends at
+        /// its tick or when the goblin is not a target (dead).
+        std::map<uint16_t, Burning> goblinBurning;
         /// Firestorm Sweep: the players (slot + 1) each moving front has hit, by its id, until its last step.
         std::map<uint32_t, std::vector<uint8_t>> sweepHits;
+        std::map<uint32_t, std::vector<uint16_t>> sweepGoblinHits;   ///< [foe-1] the same for goblins, by goblin id
         uint32_t nextSweepId = 1;
     };
 
@@ -295,13 +304,22 @@ export namespace vortex::sim {
      * TakeCapture (the gap is never given back).
      */
     SpellRefusal CheckCapture(const CastContext& ctx, const SpellTable& table, const SpellCast& cast, uint32_t tick);
+    /// @brief CheckCapture, and TooSoon when the cast rate in server time (SpellTable::castBurst) is spent at `serverTick`.
+    SpellRefusal CheckCapture(const CastContext& ctx, const SpellTable& table, const SpellCast& cast, uint32_t tick, uint32_t serverTick);
     /// @brief Starts the gap of a capture at `tick`: no Spell edge is captured before tick + spellGapTicks.
     void TakeCapture(CastContext& ctx, const SpellTable& table, const SpellCast& cast, uint32_t tick);
+    /// @brief TakeCapture, and spends one cast of the rate at `serverTick` (the server: its own tick; offline the same tick).
+    void TakeCapture(CastContext& ctx, const SpellTable& table, const SpellCast& cast, uint32_t tick, uint32_t serverTick);
 
     // --- mana (magic.md "Casting: mana, gestures and projectiles"): server only, offline the same code ---
 
-    /// @brief The caster's mana at `tick` (tick >= its manaTick): its mana plus manaPerTick per tick, at most the pool.
+    /// @brief The caster's mana at `tick` (tick >= its manaTick): its mana, nothing more for manaRegenDelayTicks after
+    /// manaTick, then a rate that rises in a straight line to manaPerTick over manaRampTicks, then manaPerTick; at most
+    /// the pool ([foe-1], enemies.md "[foe-1]: the chief, the damage rule, the mana delay"). A closed form in integers: no per-tick state.
     uint16_t ManaAt(const SpellTable& table, const CasterState& caster, uint32_t tick);
+    /// @brief The ticks of the regeneration delay left at `tick` (0 once it ended or with a full pool): the HUD dims the
+    /// refill part of the mana bar while it lasts.
+    uint32_t ManaDelayLeft(const SpellTable& table, const CasterState& caster, uint32_t tick);
     /**
      * @brief The stream rule (magic.md "The stream"), called once a tick for each living caster after its step: true when
      * a pulse of `spell` is due at `tick`. The stream runs while `held` (the Charge level) names a spell with a stream
@@ -317,6 +335,9 @@ export namespace vortex::sim {
     /// @brief The mana a cast costs (1/60 mana): a drawn shape drawBaseMana + drawManaPerMetre per metre of
     /// DrawnLengthQ (rounded down), or of a Rise's stairs or bridge (RiseShapeOf: points only; SpellManaCostOn decides as the server), else the spell's tap cost. The charge and the overcharge do not change it.
     uint32_t SpellManaCost(const SpellTable& table, SpellId spell, const SpellGesture& gesture);
+    /// @brief SpellManaCost of a cast at `chargePermille` (CastPermille): on a charge curve (the Fireball) the curve's cost
+    /// at that charge; else SpellManaCost (the charge does not change it). The server charges this.
+    uint32_t SpellManaCostAt(const SpellTable& table, SpellId spell, const SpellGesture& gesture, uint16_t chargePermille);
     /// @brief SpellManaCost with a Rise's shape from RiseShapeOn (what the server charges; the HUD's price).
     uint32_t SpellManaCostOn(const voxel::World& world, const OperatorWalls& walls, const SpellTable& table, SpellId spell,
                              const SpellGesture& gesture);
@@ -420,9 +441,12 @@ export namespace vortex::sim {
      * players' step of that tick) and the pruning of ended zones. A blow's island search is not
      * known at T_run: its work is paid from the structure credit.
      * @param targets The living players at `tick`.
+     * @param goblins [foe-1] The living goblins at `tick` (GoblinStoppers): they are enemies of every caster and take each
+     * spell's own damage as a player in the same place does (a splash, a scorch, a sweep, a damaging zone) and its
+     * Burning, as SpellDamage with `goblin` set (enemies.md "[foe-1]: the chief, the damage rule, the mana delay").
      */
     ScheduledResult RunScheduled(Simulation& simulation, const SpellTable& table, CastContext& ctx, uint32_t tick,
-                                 std::span<const SpellTarget> targets);
+                                 std::span<const SpellTarget> targets, std::span<const SpellStopper> goblins = {});
 
     /// @brief The work of a cast as CastSpell charged it.
     CastWork CastWorkOf(const CastSpellResult& spell);

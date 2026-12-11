@@ -46,8 +46,6 @@ namespace vortex::net {
     namespace {
         constexpr uint32_t kGoblinSendTicks = 6;      // 10 messages a second
         constexpr float kGoblinSendRadius = 64.0f;    // metres from the receiver's feet
-        constexpr int16_t kSpellGoblinDamage = 25;    // a spell's damage at its hit point, 0 at 2.5 m
-        constexpr float kSpellGoblinRadius = 2.5f;
     }
 
     void Server::Impl::StartGoblins() {
@@ -171,14 +169,17 @@ namespace vortex::net {
                 r.feet = g.feet;
                 const float turn = g.yaw / 6.2831853f;
                 r.yaw = static_cast<uint8_t>(static_cast<int>(std::lround((turn - std::floor(turn)) * 256.0f)) & 0xFF);
-                r.health = static_cast<uint8_t>(std::clamp<int>(g.health, 0, 255));
+                // [foe-1] Health over 255 (the chief's 360) goes in units of ceil(maxHealth / 255) health: the same bytes, the
+                // blood stages keep their fraction, and a living goblin never reads 0.
+                const int unit = std::max(1, (static_cast<int>(g.maxHealth) + 254) / 255);
+                r.health = static_cast<uint8_t>(std::clamp<int>((g.health + unit - 1) / unit, 0, 255));
                 r.flags = static_cast<uint8_t>(static_cast<uint8_t>(g.state) | (g.chief ? GoblinRecord::kChief : 0) |
                                                (g.moving ? GoblinRecord::kMoving : 0) | (g.gone ? GoblinRecord::kGone : 0));
                 r.attackSeq = g.attackSeq;
                 r.hitSeq = g.hitSeq;
                 r.action = static_cast<uint8_t>(g.action);
                 r.actionTicks = static_cast<uint8_t>(std::min<uint32_t>(sim::ActionTicksLeft(g, tick), 255u));
-                r.maxHealth = static_cast<uint8_t>(std::clamp<int>(g.maxHealth, 0, 255));
+                r.maxHealth = static_cast<uint8_t>(std::clamp<int>((g.maxHealth + unit - 1) / unit, 0, 255));
                 m.goblins.push_back(r);
             }
             // A client that had goblins near and has none now gets one empty message, so it removes them.
@@ -211,16 +212,6 @@ namespace vortex::net {
         }
         for (const sim::GoblinDamage& d : damage)
             DealDamage({0, request.player, d.amount, static_cast<uint8_t>(sim::DamageCause::Blast), d.goblin});
-    }
-
-    void Server::Impl::GoblinSpell(const glm::ivec3& hitQ, uint8_t player) {
-        if (!goblinsOn || failed || hitQ == glm::ivec3(0)) return;
-        const double vs = static_cast<double>(zone->simulation->World().VoxelSize());
-        const glm::vec3 point = glm::vec3(glm::dvec3(hitQ) * (vs / 16.0));
-        std::vector<sim::GoblinDamage> damage;
-        sim::GoblinsNear(goblins, point, kSpellGoblinRadius, kSpellGoblinDamage, damage);
-        for (const sim::GoblinDamage& d : damage)
-            DealDamage({0, player, d.amount, static_cast<uint8_t>(sim::DamageCause::Blast), d.goblin});
     }
 
     void Server::Impl::DealGoblinDamage(const sim::DamageEvent& event) {

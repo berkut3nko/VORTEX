@@ -111,7 +111,10 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   cast's charge comes only from the input levels (`sim::CastPermille` of the spell and `PlayerStepResult::charge`; a late
   input reads `StateAt(tick - 1)`), scales the `SpellDef` by `sim::ChargedSpell` (integers, rounded down; mana
   unchanged); at 120 ticks a spell whose `SpellTable::overchargePermille` is not 0 runs at it (1500), at 119 at the
-  charge (1297); the drawn spells and the Dash never overcharge; and no spell kills from full health at its largest
+  charge (1297); the drawn spells and the Dash never overcharge; the Fireball instead follows its charge curve
+  (`SpellTable::fireballCurve`, magic.md "The Fireball's charge curve": damage, area and mana from a tap's 400 permille
+  and 4 mana to 3000 and 12 at 120 ticks, `sim::ChargedDef`, `sim::SpellManaCostAt`); the server captures Spell edges
+  at most `castBurst` at once and one per gap of its own ticks ("The cast rate"); and no spell kills from full health at its largest
   scale. Flow, Plume and Burst projectiles stop at the first enemy capsule (a player or a `sim::SpellStopper` goblin);
   Pierce hits every enemy on its line once; the caster, its team, its party and players of no team (`kNoTeam`) never stop a spell,
   except that under `pvp` (`SpellCast::pvp`, fight.md "Open-world PvP") players of no team outside the party are enemies. The server tests the
