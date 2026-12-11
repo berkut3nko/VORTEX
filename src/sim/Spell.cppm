@@ -289,11 +289,11 @@ export namespace vortex::sim {
         uint8_t pitchHpPerSecond = 15;
         uint8_t burnHpPerSecond = 8;
         uint8_t hazardCapHpPerSecond = 15;
-        // The server's gesture checks (q).
-        uint32_t gestureReachQ = 0;        ///< each point within this of the eye
-        uint32_t gestureStepQ = 0;         ///< each point at most this from the last
-        uint32_t gesturePathQ = 0;         ///< the path at most this long
-        uint16_t gestureSupportQ = 0;      ///< a Line point and a Rise's start this close to a solid voxel
+        // The server's gesture limits (q; FitGesture fits a gesture to them, refusing none).
+        uint32_t gestureReachQ = 0;        ///< each point pulled in to this from the eye
+        uint32_t gestureStepQ = 0;         ///< no longer checked (gesture-free); kept in the table hash
+        uint32_t gesturePathQ = 0;         ///< the path cut at this length
+        uint16_t gestureSupportQ = 0;      ///< no longer checked (gesture-free); kept in the table hash
         /// What a bore pays per voxel of each world id: `round(hardness * 16)`, authored in code; 0 for air
         /// and liquids, kBoreStop for the indestructible ids that are not liquids (bedrock, floe).
         std::array<uint16_t, 256> boreCost{};

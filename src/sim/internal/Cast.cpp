@@ -241,27 +241,29 @@ namespace vortex::sim {
         return ManaOfShape(table, spell, gesture, RiseShapeOn(world, walls, table, spell, gesture));
     }
 
-    SpellRefusal CheckGesture(const voxel::World& world, const OperatorWalls& walls, const SpellTable& table, const glm::ivec3& eyeQ,
-                              const SpellGesture& gesture, uint32_t* chunksRead) {
-        const std::vector<glm::ivec3>& p = gesture.pointsQ;
-        if (p.size() > kMaxGesturePoints || gesture.form > kAutoForm || static_cast<uint8_t>(gesture.kind) > kMaxGestureKind)
-            return SpellRefusal::BadGesture;
-        const int64_t reach = table.gestureReachQ, step = table.gestureStepQ;
-        for (size_t i = 0; i < p.size(); ++i) {
-            const glm::i64vec3 fromEye = glm::i64vec3(p[i]) - glm::i64vec3(eyeQ);
-            if (Dot(fromEye, fromEye) > reach * reach) return SpellRefusal::BadGesture;
-            if (i == 0) continue;
-            const glm::i64vec3 d = glm::i64vec3(p[i]) - glm::i64vec3(p[i - 1]);
-            if (Dot(d, d) > step * step) return SpellRefusal::BadGesture;
+    void FitGesture(const SpellTable& table, SpellId spell, const glm::ivec3& eyeQ, SpellGesture& gesture) {
+        std::vector<glm::ivec3>& p = gesture.pointsQ;
+        if (gesture.form > kAutoForm || static_cast<uint8_t>(gesture.kind) > kMaxGestureKind) {
+            gesture = SpellGesture{};
+            return;
         }
-        if (GesturePathQ(p) > table.gesturePathQ) return SpellRefusal::BadGesture;
-        const size_t supported = gesture.kind == GestureKind::Line ? p.size() : gesture.kind == GestureKind::Rise ? std::min<size_t>(p.size(), 1) : 0;
-        if (supported == 0) return SpellRefusal::None;
-        VoxelCache cache(world, walls);
-        bool ok = true;
-        for (size_t i = 0; i < supported && ok; ++i) ok = NearSupport(cache, p[i], table.gestureSupportQ);
-        if (chunksRead != nullptr) *chunksRead += cache.ChunksRead();
-        return ok ? SpellRefusal::None : SpellRefusal::BadGesture;
+        if (p.empty()) return;
+        if (spell < kSpellCount && FormOfGesture(gesture) != FormOf(spell)) gesture.form = static_cast<uint8_t>(FormOf(spell));
+        if (p.size() > kMaxGesturePoints) p.resize(kMaxGesturePoints);
+        const int64_t reach = table.gestureReachQ;
+        for (glm::ivec3& point : p) {
+            // Each axis clamped to 2^28 q first (2 million m: far out of reach), so a hand-made point cannot overflow.
+            constexpr int64_t kFar = int64_t{1} << 28;
+            const glm::i64vec3 fromEye = glm::clamp(glm::i64vec3(point) - glm::i64vec3(eyeQ), glm::i64vec3(-kFar), glm::i64vec3(kFar));
+            const int64_t d2 = Dot(fromEye, fromEye);
+            if (d2 <= reach * reach) continue;
+            const int64_t d = static_cast<int64_t>(math::ISqrt64(static_cast<uint64_t>(d2)));   // >= reach
+            point = glm::ivec3(glm::i64vec3(eyeQ) + fromEye * reach / std::max<int64_t>(d + 1, 1));
+        }
+        if (GesturePathQ(p) > table.gesturePathQ) {
+            uint32_t lengthQ = 0;
+            p = ClampPolyline(p, 0, table.gesturePathQ, lengthQ);
+        }
     }
 
     uint8_t FlightTicks(const SpellTable& table, const glm::ivec3& fromQ, const glm::ivec3& toQ, uint32_t speedMs, bool horizontal) {
@@ -287,7 +289,10 @@ namespace vortex::sim {
         if (request.spell >= 16 || !table.spells[request.spell].built) return finish(SpellRefusal::NotBuilt);
         if (request.stream && table.spells[request.spell].pour.streamPeriodTicks == 0) return finish(SpellRefusal::NotBuilt);
 
-        CastPlanner planner(simulation, table, request, ctx, targets, out, tRun);
+        // No gesture is refused: its points are fitted to the limits (magic.md "Casting: mana, gestures and projectiles").
+        SpellCast fitted = request;
+        FitGesture(table, request.spell, ToQ(request.eye, QPerMetre(simulation.World())), fitted.gesture);
+        CastPlanner planner(simulation, table, fitted, ctx, targets, out, tRun);
         if (const SpellRefusal refusal = planner.Prepare(); refusal != SpellRefusal::None) return finish(refusal);
         if (const SpellRefusal refusal = planner.Plan(); refusal != SpellRefusal::None) return finish(refusal);
         planner.Flight();
@@ -311,14 +316,10 @@ namespace vortex::sim {
               pitchLife(pitchBurnsOut ? kPitchBurnoutTicks : def.lifetimeTicks) {}
 
         SpellRefusal CastPlanner::Prepare() {
-            // The gesture: its form is the spell's, its points pass the checks. A drawn shape follows its line; any other
-            // spell with points casts at the release point, as a tap (a Dash keeps the look its own move took).
+            // The gesture, fitted by CastSpell (FitGesture): its form is the spell's. A drawn shape follows its line; any
+            // other spell with points casts at the release point, as a tap (a Dash keeps the look its own move took).
             eyeQ = ToQ(cast.eye, q);
             hasPoints = !gesture.pointsQ.empty();
-            if (hasPoints && FormOfGesture(gesture) != FormOf(cast.spell)) return SpellRefusal::BadGesture;
-            uint32_t gestureChunks = 0;
-            if (CheckGesture(world, ctx.walls, table, eyeQ, gesture, &gestureChunks) != SpellRefusal::None) return SpellRefusal::BadGesture;
-            out.stats.chunksRead += gestureChunks;
             line = gesture.kind == GestureKind::Line && gesture.pointsQ.size() >= 2;
             drawn = line && def.drawsLine;
             // A Flow spell is lobbed at the release point; Rising Spire's Rise makes stairs or a bridge from S to E, else

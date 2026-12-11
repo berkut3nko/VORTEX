@@ -1,5 +1,5 @@
 // Casting by mana, gestures and projectiles (docs/design/magic.md "Casting: mana, gestures and projectiles"): the mana
-// pool and its costs, the gap, the gesture classification and the server's gesture checks, the shapes drawn along a
+// pool and its costs, the gap, the gesture classification and the server's gesture fit, the shapes drawn along a
 // Line, and the effects that land when the projectile arrives.
 
 #include <gtest/gtest.h>
@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <set>
 #include <span>
@@ -237,53 +238,120 @@ TEST(Gesture, ClassifiesTapRiseFallAndLine) {
     EXPECT_EQ(sim::FormOfGesture(forced), sim::Form::Plume);
 }
 
-TEST(Gesture, ServerChecksThePoints) {
-    CastYard yard;
-    ASSERT_TRUE(yard.initialized);
-    const sim::SpellTable& t = yard.table;
+// The server fits a gesture's points instead of refusing them (gesture-free, magic.md "Casting: mana, gestures and
+// projectiles"): the first kMaxGesturePoints, each pulled in to gestureReachQ of the eye, the path cut at gesturePathQ,
+// a form that is not the spell's made the spell's; steps and points in the air are kept. All in integers.
+TEST(Gesture, ServerFitsThePoints) {
+    const sim::SpellTable t = sim::BuildSpellTable(kVoxel);
     const glm::ivec3 eye = GroundQ(0, 0) + glm::ivec3(0, 207, 0);
-    const auto check = [&](const sim::SpellGesture& g) { return sim::CheckGesture(yard.World(), yard.ctx.walls, t, eye, g); };
-    EXPECT_EQ(check(LineOf({GroundQ(1, 0), GroundQ(3, 0), GroundQ(5, 0)})), sim::SpellRefusal::None);
-    EXPECT_EQ(check(sim::SpellGesture{}), sim::SpellRefusal::None) << "no points: a plain tap";
-    EXPECT_EQ(check(LineOf({GroundQ(1, 0), GroundQ(3.1, 0)})), sim::SpellRefusal::BadGesture) << "2.1 m between two points";
-    EXPECT_EQ(check(LineOf({GroundQ(31.5, 0)})), sim::SpellRefusal::BadGesture) << "beyond 31 m of the eye";
-    std::vector<glm::ivec3> long24;
-    for (int i = 0; i <= 13; ++i) long24.push_back(GroundQ(-12.0 + 1.9 * i, 1.0));
-    EXPECT_EQ(check(LineOf(long24)), sim::SpellRefusal::BadGesture) << "a path over 24 m (12 m before the 16 m wall)";
-    long24.pop_back();
-    EXPECT_EQ(check(LineOf(long24)), sim::SpellRefusal::None) << "22.8 m";
+    const auto fit = [&](sim::SpellGesture g, sim::SpellId spell = sim::kBarricadeWave) {
+        sim::FitGesture(t, spell, eye, g);
+        return g;
+    };
+    const sim::SpellGesture plain = LineOf({GroundQ(1, 0), GroundQ(3, 0), GroundQ(5, 0)});
+    EXPECT_EQ(fit(plain).pointsQ, plain.pointsQ) << "a gesture inside every limit is kept as it is";
+    EXPECT_TRUE(fit(sim::SpellGesture{}).pointsQ.empty()) << "no points: a plain tap";
+    const sim::SpellGesture wide = LineOf({GroundQ(1, 0), GroundQ(4, 0)});
+    EXPECT_EQ(fit(wide).pointsQ, wide.pointsQ) << "a 3 m step is kept";
+    const glm::ivec3 up(0, 16 * 9, 0);
+    const sim::SpellGesture air = LineOf({GroundQ(1, 0), GroundQ(2, 0) + up + up});
+    EXPECT_EQ(fit(air).pointsQ, air.pointsQ) << "a point in the air is kept";
+    // Beyond reach: pulled in along its line from the eye, to 31 m at most.
+    const sim::SpellGesture far = fit(LineOf({GroundQ(40, 0)}));
+    ASSERT_EQ(far.pointsQ.size(), 1u);
+    const glm::i64vec3 d = glm::i64vec3(far.pointsQ[0]) - glm::i64vec3(eye);
+    EXPECT_LE(d.x * d.x + d.y * d.y + d.z * d.z, int64_t{t.gestureReachQ} * t.gestureReachQ);
+    EXPECT_GT(d.x, int64_t{t.gestureReachQ} - 64) << "on the line from the eye, at the reach";
+    // 17 points: the first 16.
     std::vector<glm::ivec3> seventeen;
     for (int i = 0; i < 17; ++i) seventeen.push_back(GroundQ(0.5 * i, 0));
-    EXPECT_EQ(check(LineOf(seventeen)), sim::SpellRefusal::BadGesture) << "17 points";
-    // A Line's points and a Rise's first point must be within 1 m of a solid voxel.
-    const glm::ivec3 up(0, 16 * 9, 0);   // 1.125 m above the ground
-    EXPECT_EQ(check(LineOf({GroundQ(1, 0), GroundQ(2, 0) + up})), sim::SpellRefusal::BadGesture) << "a Line point in the air";
-    EXPECT_EQ(check(LineOf({GroundQ(1, 0), GroundQ(2, 0) + glm::ivec3(0, 120, 0)})), sim::SpellRefusal::None) << "0.94 m up";
-    sim::SpellGesture rise = LineOf({GroundQ(1, 0), GroundQ(1, 0) + up});
-    rise.kind = sim::GestureKind::Rise;
-    EXPECT_EQ(check(rise), sim::SpellRefusal::None) << "a Rise's end may be in the air";
-    rise.pointsQ = {GroundQ(1, 0) + up, GroundQ(1, 0) + up + up};
-    EXPECT_EQ(check(rise), sim::SpellRefusal::BadGesture) << "a Rise's start in the air";
-    sim::SpellGesture fall = rise;
-    fall.kind = sim::GestureKind::Fall;
-    EXPECT_EQ(check(fall), sim::SpellRefusal::None) << "a Fall's points need no support";
+    const sim::SpellGesture sixteen = fit(LineOf(seventeen));
+    ASSERT_EQ(sixteen.pointsQ.size(), sim::kMaxGesturePoints);
+    EXPECT_EQ(sixteen.pointsQ.back(), seventeen[15]);
+    // A path over 24 m: cut at 24 m.
+    std::vector<glm::ivec3> zig;
+    for (int i = 0; i <= 10; ++i) zig.push_back(GroundQ(-10.0 + 2.0 * i, (i % 2) != 0 ? 3.0 : -3.0));
+    const sim::SpellGesture cut = fit(LineOf(zig));
+    EXPECT_LE(sim::GesturePathQ(cut.pointsQ), t.gesturePathQ);
+    EXPECT_GT(sim::GesturePathQ(cut.pointsQ), t.gesturePathQ - 8);
+    EXPECT_EQ(cut.pointsQ.front(), zig.front());
+    // A Line is Burst in AUTO: for Updraft (Plume) it is made the spell's form.
+    EXPECT_EQ(sim::FormOfGesture(fit(plain, sim::kUpdraft)), sim::Form::Plume);
+    EXPECT_EQ(sim::FormOfGesture(fit(plain)), sim::FormOf(sim::kBarricadeWave));
+    // Bytes out of range (a hand-made packet): a plain tap.
+    sim::SpellGesture bad = plain;
+    bad.kind = static_cast<sim::GestureKind>(200);
+    EXPECT_TRUE(fit(bad).pointsQ.empty());
+    EXPECT_EQ(fit(bad).kind, sim::GestureKind::Tap);
 }
 
-// A gesture whose form is not the spell's is refused, and so is one that fails the checks; neither costs mana.
-TEST(Gesture, ItsFormMustBeTheSpells) {
+// A gesture whose form is not the spell's casts the spell at the release point; no gesture is refused, and a refused
+// cast still costs nothing.
+TEST(Gesture, AnyFormCastsTheSpell) {
     CastYard yard;
     ASSERT_TRUE(yard.initialized);
     const glm::dvec3 eye(-3.0, kGround + 1.6, 0.0625);
     const sim::SpellGesture line = LineOf({GroundQ(0, -1), GroundQ(0, 1)});
-    EXPECT_EQ(yard.Cast(sim::kUpdraft, 1, eye, glm::dvec3(0.0, kGround, 0.0), line).refusal, sim::SpellRefusal::BadGesture)
-        << "a Line is Burst in AUTO";
-    sim::SpellGesture forced = line;
-    forced.form = static_cast<uint8_t>(sim::Form::Plume);
-    EXPECT_EQ(yard.Cast(sim::kUpdraft, 1, eye, glm::dvec3(0.0, kGround, 0.0), forced).refusal, sim::SpellRefusal::None)
-        << "a forced Plume with a Line casts Updraft at the release point";
-    sim::SpellGesture far = LineOf({GroundQ(0, -1), GroundQ(0, 2)});
-    EXPECT_EQ(yard.Cast(sim::kBarricadeWave, 1, eye, glm::dvec3(0.0, kGround, 0.0), far).refusal, sim::SpellRefusal::BadGesture);
-    EXPECT_EQ(sim::ManaAt(yard.table, yard.ctx.casters[1], yard.simulation.Tick()), 6000 - 1200);
+    EXPECT_EQ(yard.Cast(sim::kUpdraft, 1, eye, glm::dvec3(0.0, kGround, 0.0), line).refusal, sim::SpellRefusal::None)
+        << "a Line (Burst in AUTO) casts Updraft at the release point";
+    sim::SpellGesture far = LineOf({GroundQ(4, -1), GroundQ(4, 2)});
+    EXPECT_EQ(yard.Cast(sim::kBarricadeWave, 1, eye, glm::dvec3(4.0, kGround, 0.0), far).refusal, sim::SpellRefusal::None)
+        << "3 m between two points";
+    yard.ctx.casters[2].mana = 100;
+    yard.ctx.casters[2].manaTick = yard.simulation.Tick();
+    EXPECT_EQ(yard.Cast(sim::kBarricadeWave, 2, eye, glm::dvec3(8.0, kGround, 0.0), LineOf({GroundQ(8, -1), GroundQ(8, 2)})).refusal,
+              sim::SpellRefusal::NoMana) << "no mana still refuses";
+    EXPECT_EQ(yard.ctx.casters[2].mana, 100);
+}
+
+// Strokes the old checks refused (the playtest of 2026-12-10: "bad gesture" 90 % of the time on stairs up a house) make
+// a wall that follows the stroke: on the ground where there is ground under it, else hanging under the stroke (its
+// top on the stroke). The 16 m length and the 1.5 m height still cap it.
+TEST(Gesture, AnyStrokeMakesAWall) {
+    struct Case {
+        const char* name;
+        std::vector<glm::ivec3> points;
+        bool house;
+    };
+    const glm::ivec3 up(0, 128, 0);
+    const auto wallQ = [](double x, double h) { return glm::ivec3(static_cast<int32_t>(x * 128.0), kTopQ + static_cast<int32_t>(h * 128.0), 0); };
+    std::vector<Case> cases;
+    // Stairs drawn along the ground to a house 5 m tall, then up its face and onto its roof.
+    cases.push_back({"stairs up a house wall",
+                     {GroundQ(0, 0), GroundQ(1.5, 0), wallQ(2.5, 0.8), wallQ(3.3, 1.8), wallQ(3.9, 3.0), wallQ(3.9, 4.2), wallQ(4.5, 5.1)},
+                     true});
+    std::vector<glm::ivec3> zigzag;
+    for (int i = 0; i <= 8; ++i) zigzag.push_back(GroundQ(-2.0 + 0.75 * i, (i % 2) != 0 ? 1.5 : -1.5));
+    cases.push_back({"a zigzag", zigzag, false});
+    cases.push_back({"a short scribble", {GroundQ(1, 0), GroundQ(1.2, 0.1), GroundQ(1.1, 0.25), GroundQ(1.3, 0.2)}, false});
+    cases.push_back({"a stroke in the air", {GroundQ(0, 0) + up * 3, GroundQ(2, 0) + up * 3, GroundQ(4, 0) + up * 3}, false});
+    for (const Case& c : cases) {
+        CastYard yard;
+        ASSERT_TRUE(yard.initialized);
+        if (c.house) yard.World().FillBox({32, kG, -16}, {64, kG + 40, 16}, yard.Ids().stone);   // x 4 to 8 m, 5 m tall
+        const glm::dvec3 eye(-4.0, kGround + 1.6, 0.0625);
+        const uint32_t t0 = yard.simulation.Tick();
+        const sim::CastSpellResult r = yard.Cast(sim::kBarricadeWave, 1, eye, glm::dvec3(glm::dvec3(c.points.back()) / 128.0), LineOf(c.points));
+        ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << c.name << ": " << sim::ToString(r.refusal);
+        EXPECT_GT(r.stats.planned, 0u) << c.name;
+        EXPECT_LE(r.stats.drawnLengthQ, yard.table.spells[sim::kBarricadeWave].drawMaxQ) << c.name;
+        yard.RunTo(t0 + 120);
+        const uint8_t knit = yard.Ids().knitIron;
+        const std::set<VoxelKey> wall = yard.VoxelsOf(knit, {-48, kG - 8, -40}, {80, kG + 64, 40});
+        EXPECT_EQ(wall.size(), r.stats.planned) << c.name;
+        // Every knit voxel is within the 1.5 m height and the half width of the stroke's line.
+        int top = 0;
+        for (const auto& [x, y, z] : wall) top = std::max(top, y);
+        if (c.house) {
+            EXPECT_GE(top, kG + 32) << c.name << ": the wall climbs the face with the stroke";
+            EXPECT_TRUE(wall.contains({16, kG + 6, 0}) || wall.contains({16, kG + 7, 0})) << c.name << ": on the ground before the house";
+        }
+        if (c.points.front().y > kTopQ + 256) {
+            EXPECT_GE(top, kG + 22) << c.name << ": its top on the stroke";
+            EXPECT_LE(top, kG + 24) << c.name;
+        }
+        std::printf("%s: %u knit voxels, top %d voxels over the ground\n", c.name, r.stats.planned, top - kG + 1);
+    }
 }
 
 // A Line draws Barricade Wave as a knit wall 1.5 m high and 0.5 m thick on the ground under the polyline; each segment
@@ -639,4 +707,40 @@ TEST(EnemyStop, APierceHitsEveryEnemyOnItsLineOnce) {
     EXPECT_EQ(p4, 0) << "a team mate is never hit";
     EXPECT_EQ(g5, 1);
     EXPECT_GT(HitX(r), 11.5) << "the bore reaches the wall";
+}
+
+// A Rise whose start is in the air (the old checks refused it) makes Rising Spire's stairs from the start's own height.
+TEST(Gesture, ARiseInTheAirStillMakesStairs) {
+    CastYard yard;
+    ASSERT_TRUE(yard.initialized);
+    const glm::dvec3 eye(-3.0, kGround + 1.6, 0.0625);
+    const glm::ivec3 up(0, 128, 0);
+    sim::SpellGesture rise = LineOf({GroundQ(1, 0) + up * 2, GroundQ(2, 0) + up * 3, GroundQ(3, 0) + up * 4});
+    rise.kind = sim::GestureKind::Rise;
+    rise.form = static_cast<uint8_t>(sim::Form::Plume);
+    const uint32_t t0 = yard.simulation.Tick();
+    const sim::CastSpellResult r = yard.Cast(sim::kRisingSpire, 1, eye, glm::dvec3(1.0, kGround + 2.0, 0.0), rise);
+    ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+    EXPECT_EQ(r.stats.riseShape, static_cast<uint8_t>(sim::RiseKind::Stairs));
+    EXPECT_GT(r.stats.planned, 0u);
+    yard.RunTo(t0 + 120);
+    const std::set<VoxelKey> stairs = yard.VoxelsOf(yard.Ids().knitIron, {-16, kG, -16}, {64, kG + 64, 16});
+    EXPECT_EQ(stairs.size(), r.stats.planned);
+    int low = kG + 64;
+    for (const auto& [x, y, z] : stairs) low = std::min(low, y);
+    EXPECT_GE(low, kG + 12) << "the first step hangs near the start's height (2 m up), not on the ground";
+}
+
+// A hand-made point far outside the world (int32 extremes) cannot overflow the fit: it is pulled in to the reach.
+TEST(Gesture, AFarPointIsPulledInWithoutOverflow) {
+    const sim::SpellTable t = sim::BuildSpellTable(kVoxel);
+    const glm::ivec3 eye = GroundQ(0, 0) + glm::ivec3(0, 207, 0);
+    constexpr int32_t kMax = std::numeric_limits<int32_t>::max(), kMin = std::numeric_limits<int32_t>::min();
+    sim::SpellGesture g = LineOf({GroundQ(1, 0), glm::ivec3(kMax, kMax, kMax), glm::ivec3(kMin, kMax, kMin)});
+    sim::FitGesture(t, sim::kBarricadeWave, eye, g);
+    for (const glm::ivec3& p : g.pointsQ) {
+        const glm::i64vec3 d = glm::i64vec3(p) - glm::i64vec3(eye);
+        EXPECT_LE(d.x * d.x + d.y * d.y + d.z * d.z, int64_t{t.gestureReachQ} * t.gestureReachQ);
+    }
+    EXPECT_LE(sim::GesturePathQ(g.pointsQ), t.gesturePathQ);
 }

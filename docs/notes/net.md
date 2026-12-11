@@ -320,7 +320,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   refuses `TooSoon`), then `sim::TakeCapture` starts the gap and the one cast queue takes it (`QueuedCast::spell`) with
   the `SpellGesture` of its input tick (`Player::gestures`: kept 64 ticks, 8 at most; one that comes after the capture
   is taken when the cast runs). Spells cost no charge; a spell ends the spawn protection where a charge would. The run
-  (`sim::CastSpell` with no caster state: the dash is never started twice) checks the gesture (`BadGesture`), plans,
+  (`sim::CastSpell` with no caster state: the dash is never started twice) fits the gesture (`sim::FitGesture`; no refusal), plans,
   checks the spawn guard and the caps, then charges the mana (`NoMana`; `sim::ManaAt`: the pool, 10 units a tick back,
   refilled at each respawn by `sim::RefillMana`), and emits `CastFx` (with its flight and drawn points), the operations
   that land now (a spell with no flight: Punch, Dash) through `EmitOp` (`EmitGroup`, as a blast's), every `ZoneStart`

@@ -65,6 +65,13 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   map the ruined hall was dug in 1.40 m, the tower stump 0.81 m, houses and the burned row up to 0.70 m; after, at most
   0.68 m (hall), 0.40 m (stump), 0.33 m (houses), no air under any floor (the bench's new `footings` check: 857 defects
   before, 0 after on the 2072 runs of `--bench all`; the fort's preset defects are as before). Golden hashes and buildHash change (old clients cannot join). land.md "Foundations".
+- **Gesture-free (the playtest of 2026-12-10, "barricade wave 90% of time shows bad gesture" on stairs up a house):**
+  the server refuses no gesture. `sim::FitGesture` fits the points (the first 16, pulled in to 31 m of the eye, the
+  path cut at 24 m, the form made the spell's); a drawn wall with no ground under its line hangs from the line, and a
+  Rise in the air starts at S's height; the bar's Barricade Wave keeps its samples on the line where there is no
+  ground close under them. The caps stay: 16 m, the height, mana, the cast work budget, the conjured cap, the build
+  ceiling, the spawn guard. No wire, rule or table change (`BadGesture` keeps its value, no longer sent). magic.md
+  "Casting: mana, gestures and projectiles" ("Gesture-free"); owner check 76.
 - **Molten Pour's aim (the playtest of 2026-12-10, "molten pour locked to one direction"):** fixed offline. A stream
   pulse in the offline game aimed at the last gesture's release point (the world origin before any cast), so every pulse
   went one way; it now aims along the stepped input's look, as the server does. The server and the sim were right:
@@ -470,7 +477,7 @@ never been measured.
 
 ## State
 
-Tests: **1644** in ctest: 1637 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1647** in ctest: 1640 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
