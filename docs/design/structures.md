@@ -55,8 +55,8 @@ their tallies, the Unmaking's ruins).
 - **Doors.** A shrine's front doorway is open (no door: the puzzle must be seen from outside). Since `[site-1]`
   `sim::PlanBuildingDoors` hangs no leaf in a puzzle site's openings (the vault door is the Seal's place). A mine's
   entrance gets a building door (`sim::PlanBuildingDoors`; a mine is not a puzzle site).
-- **Light.** Each type adds lanterns to `FortPlan::lights`. Since `[site-1]` the session client makes them too (the game's
-  `BuildStructureLights`, client presentation, no wire; "Lights online" below).
+- **Light.** Each type adds lanterns to `FortPlan::lights`. The session client makes them too (the game's
+  `LandStructureLights`, client presentation, no wire; "Lights online" below).
 
 ## The tally shrine (`[site-1]`, as built)
 
@@ -132,9 +132,9 @@ The spacing of 150-300 m ("Spacing" below) is a target for a larger region.
 one name for the type; names per site wait for the owner). `SHRINE`, not `TALLY SHRINE`: the two shrines of the first
 map stand about 190 m apart, and at the map's first zoom the longer labels overlapped.
 
-**Lights online** (open question 6). `BuildStructureLights` (`src/WorldSetup.cpp`) makes the scene lights of every site
-within 160 m of the plaza and of the dungeon, the summit tower and the shrines wherever they are; the offline game and,
-since `[site-1]`, the session client (`SessionGame::BuildCharacters`) call it with the same plan. Client presentation,
+**Lights online** (open question 6). `LandStructureLights` (`src/LandLights.h`) gives the scene lights of every site
+within 160 m of the plaza and of the dungeon, the summit tower and the shrines wherever they are; the offline game and
+the session client (`SessionGame::BuildCharacters`) call it with the same plan. Client presentation,
 nothing on the wire. Log: `Settlements: N lights in the rooms within 160 m of the village plaza, D in the goblin
 dungeon, T in the summit tower, S in the tally shrines`.
 
