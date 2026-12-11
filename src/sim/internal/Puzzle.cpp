@@ -273,11 +273,33 @@ namespace vortex::sim {
     uint32_t CountSensorVoxels(const voxel::World& world, const SensorIds& ids, SensorKind kind, const glm::ivec3& min, const glm::ivec3& max) {
         const uint8_t bit = BitOf(kind);
         if (bit == 0) return 0;
+        // Chunk by chunk: World::GetVoxel walks a Packed chunk's runs from the start for each voxel, which made a
+        // scan of 2304 voxels take up to 20 ms; a Packed chunk is decoded once here instead.
+        static thread_local voxel::Chunk scratch;
         uint32_t count = 0;
-        for (int z = min.z; z < max.z; ++z)
-            for (int y = min.y; y < max.y; ++y)
-                for (int x = min.x; x < max.x; ++x)
-                    if ((ids.bits[world.GetVoxel({x, y, z})] & bit) != 0) ++count;
+        const glm::ivec3 c0 = voxel::VoxelToChunk(min), c1 = voxel::VoxelToChunk(max - 1);
+        for (int cz = c0.z; cz <= c1.z; ++cz)
+            for (int cy = c0.y; cy <= c1.y; ++cy)
+                for (int cx = c0.x; cx <= c1.x; ++cx) {
+                    const glm::ivec3 chunk{cx, cy, cz};
+                    const glm::ivec3 base = chunk * voxel::kChunkSize;
+                    const glm::ivec3 lo = glm::max(min, base) - base, hi = glm::min(max, base + voxel::kChunkSize) - base;
+                    const int volume = (hi.x - lo.x) * (hi.y - lo.y) * (hi.z - lo.z);
+                    uint8_t uniformId = 0;
+                    const voxel::Chunk* data = world.GetChunk(chunk, &uniformId);
+                    if (data == nullptr) {
+                        if (uniformId != 0) {
+                            if ((ids.bits[uniformId] & bit) != 0) count += static_cast<uint32_t>(volume);
+                            continue;
+                        }
+                        if (world.StateOf(chunk) != voxel::CellState::Packed || !world.ReadChunk(chunk, scratch)) continue;
+                        data = &scratch;
+                    }
+                    for (int z = lo.z; z < hi.z; ++z)
+                        for (int y = lo.y; y < hi.y; ++y)
+                            for (int x = lo.x; x < hi.x; ++x)
+                                if ((ids.bits[data->Get(x, y, z)] & bit) != 0) ++count;
+                }
         return count;
     }
 

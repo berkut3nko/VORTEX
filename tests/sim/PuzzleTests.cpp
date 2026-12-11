@@ -223,6 +223,46 @@ TEST(Sensors, VoxelKindsMatchABruteForceCount) {
     EXPECT_EQ(sim::CountSensorVoxels(world, ids, sim::SensorKind::Metal, lo, hi), 4u);   // knit, rimed knit, slag, hot knit
 }
 
+// The count reads a chunk at a time; over Packed, Dense and Uniform chunks it equals a count voxel by voxel.
+TEST(Sensors, TheCountOverPackedChunksEqualsTheVoxelCount) {
+    voxel::ChunkStore store(4096);
+    JobSystem jobs(3);
+    voxel::MaterialLibrary materials;
+    voxel::WorldConfig config;
+    config.voxelSize = 0.5f;
+    config.windowSize = {8, 8, 8};
+    config.fullHeight = true;
+    config.heightRange = {-64.0f, 64.0f};
+    config.packHidden = true;
+    config.nearRadius = 4.0f;
+    voxel::TerrainSettings terrain;
+    terrain.seed = 1337;
+    terrain.voxelSize = 0.5f;
+    terrain.materials = voxel::RegisterDefaultWorldMaterials(materials);
+    voxel::World world(config, store, jobs, voxel::CreateTerrainGenerator(terrain), &materials);
+    world.LoadBlocking(glm::dvec3(0.0, 30.0, 0.0));
+    const glm::ivec3 lo = world.WindowMinChunk() * voxel::kChunkSize + glm::ivec3(5, 7, 3);
+    const glm::ivec3 hi = (world.WindowMinChunk() + world.WindowSize()) * voxel::kChunkSize - glm::ivec3(6, 4, 9);
+    uint32_t packed = 0;
+    for (int cz = lo.z >> voxel::kChunkShift; cz <= (hi.z - 1) >> voxel::kChunkShift; ++cz)
+        for (int cy = lo.y >> voxel::kChunkShift; cy <= (hi.y - 1) >> voxel::kChunkShift; ++cy)
+            for (int cx = lo.x >> voxel::kChunkShift; cx <= (hi.x - 1) >> voxel::kChunkShift; ++cx)
+                packed += world.StateOf({cx, cy, cz}) == voxel::CellState::Packed ? 1u : 0u;
+    ASSERT_GT(packed, 0u) << "the box crosses no Packed chunk";
+    const sim::SensorIds ids = sim::MakeSensorIds(materials, terrain.materials);
+    uint32_t brute = 0;
+    for (int z = lo.z; z < hi.z; ++z)
+        for (int y = lo.y; y < hi.y; ++y)
+            for (int x = lo.x; x < hi.x; ++x) {
+                const uint8_t id = world.GetVoxel({x, y, z});
+                const uint32_t f = id == 0 ? 0u : materials.Get(voxel::kWorldPalette, id).flags;
+                brute += id != 0 && (f & (voxel::MaterialFlag_Liquid | voxel::MaterialFlag_Film | voxel::MaterialFlag_Foliage)) == 0 ? 1u : 0u;
+            }
+    EXPECT_GT(brute, 0u);
+    EXPECT_EQ(sim::CountSensorVoxels(world, ids, sim::SensorKind::Clear, lo, hi), brute);
+    jobs.WaitIdle();
+}
+
 TEST(Sensors, ClearHoldsOnlyWithNoCollidableVoxel) {
     Shrine s("rune-pair", false);
     ASSERT_TRUE(s.initialized);
