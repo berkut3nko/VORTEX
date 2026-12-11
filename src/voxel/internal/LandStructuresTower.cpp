@@ -16,84 +16,65 @@ import vortex.math;
 import :fortrecords;
 import :landbuilder;
 
-// The summit tower (engine/docs/design/summit-tower.md): a square keep of 24 x 24 m on the landmark with the movement
-// course of the starter guide inside. Its frame: (u, v) in [0, 20] over the hall inside the walls, u to the front (the
-// door), turned in quarter turns like every structure; heights over the ground floor. The records and the course come
-// from the same constants, so the guide's boxes always match the stone.
+// The summit tower (engine/docs/design/summit-tower.md): a square keep of 24 x 24 m on the landmark, hollow inside: one
+// open shaft from its floor to the sky, and a spiral stair along its inner walls, two turns to the walkway on the walls'
+// top. Each break in the stair is a section of the course: one movement spell (or the sliding slabs' timing) crosses it.
+// Its frame: (u, v) in [0, 20] over the shaft inside the walls, u to the front (the door), turned in quarter turns like
+// every structure; heights over the shaft's floor. The records and the course come from the same constants, so the
+// guide's boxes always match the stone.
 
 namespace vortex::voxel {
 
     namespace {
 
-        // The decks' tops over the ground floor (summit-tower.md "The course"): each stage is one spell's reach.
-        constexpr float kF0 = 0.0f;
-        // Every deck is at most 6.875 m over the deck under its openings: a fall, a jump's 1.08 m in, stays under the 8 m
-        // of fall damage (fight.md).
-        constexpr float kF1 = 6.875f;               // stage 1: Updraft through a hole
-        constexpr float kB = kF1 - 0.375f;          // stage 2: the dash's landing, 3 voxels under deck 1
-        constexpr float kClimb = 2.0f;              // one Permafrost wall: 2 ledges, none over the head
-        constexpr float kF2 = kB + 2.0f * kClimb;   // stage 3: Permafrost Climb up a shelf and a wall of 2 m each
-        constexpr float kF3 = kF2 + 3.375f;         // stage 4: Rising Spire stairs up a 3.375 m wall (at most 6 m)
-        constexpr float kF4 = kF3 + 3.5f;           // stage 5: Meteor Leap 3.5 m up over a pit
-        constexpr float kF5 = kF4 + 6.875f;         // stage 7: Updraft through a hole
-        constexpr float kR = kF5 + 2.0f * kClimb;   // stage 8: Permafrost Climb up a shelf and a wall to the top
-        constexpr float kDeck = 1.0f;               // a deck's thickness
-        constexpr float kIn = 20.0f, kWall = 2.0f;  // the hall and the walls
+        constexpr float kIn = 20.0f, kWall = 2.0f;  // the shaft and the walls
+        constexpr float kStair = 3.0f;              // the stair's width from the wall
+        constexpr float kDeck = 1.0f;               // a landing's thickness
+        constexpr float kRun = 0.5f, kRise = 0.25f; // a step: 0.5 m deep, 0.25 m high (under the 0.35 m step height)
         constexpr float kParapet = 1.5f, kMerlon = 0.75f, kTurret = 4.0f;
+        constexpr float kSlabDepth = 1.75f;         // a sliding slab, from the wall into the shaft (its travel)
+        constexpr float kSlabThick = 0.5f;
 
         struct Rect {
             float u0, v0, u1, v1;
         };
 
-        // The openings and the course's boxes in the hall's frame.
-        constexpr Rect kHole1{0.0f, 0.0f, 3.5f, 3.5f};        // deck 1 over the stage 1 pad
-        constexpr Rect kPit2{6.5f, 0.0f, 13.5f, 3.0f};        // the dash's pit in deck 1
-        constexpr Rect kCorridorCeiling{6.5f, 0.0f, 13.5f, 3.0f};
-        constexpr Rect kLanding2{13.5f, 0.0f, kIn, 3.0f};     // the dash's landing (3 voxels lower)
-        constexpr Rect kWall2{6.5f, 3.0f, kIn, 4.0f};         // the corridor's inner wall, deck 1 to deck 2
-        constexpr Rect kShelf3{16.0f, 0.0f, kIn, 3.0f};       // stage 3's shelf (its face the first wall at u 16)
-        constexpr Rect kWall3{18.0f, 0.0f, kIn, 3.0f};        // stage 3's second wall (face at u 18) under deck 2
-        constexpr Rect kNotch3{13.5f, 0.0f, 18.0f, 3.0f};     // deck 2 open over the landing and the shelf
-        constexpr Rect kWall4{12.0f, 16.0f, 18.0f, 17.0f};    // the stairs' wall, deck 2 to deck 3
-        constexpr Rect kSlot4{13.0f, 8.0f, 17.0f, 16.0f};     // deck 3 over the stairs
-        constexpr Rect kPit5{3.0f, 13.0f, 9.5f, kIn};         // the leap's pit in deck 3
-        constexpr Rect kLanding5{0.0f, 13.0f, 3.0f, kIn};     // deck 4: the leap's landing
-        constexpr Rect kFarSide6{0.0f, 0.0f, 3.0f, 3.0f};     // deck 4: the bridge's far side, the stage 7 pad
-        constexpr Rect kHole7{0.0f, 0.0f, 3.0f, 3.0f};        // deck 5 over the stage 7 pad (the far side exactly)
-        constexpr Rect kShelf8{16.0f, 8.0f, kIn, 12.0f};      // stage 8's shelf (its face the first wall at u 16)
-        constexpr Rect kWall8{18.0f, 8.0f, kIn, 12.0f};       // stage 8's second wall (face at u 18) under the top
-        constexpr Rect kNotch8{15.0f, 8.0f, 18.0f, 12.0f};    // the top open over the first wall's ledges and the shelf
+        // Heights of the landings over the shaft's floor (summit-tower.md "The course").
+        // Turn 1, the moves learnt with room to spare; a fall from its first two sections stays under the 8 m of fall
+        // damage (fight.md).
+        constexpr float kSlabsA = 1.75f;            // 1: the sliding stair, over a jump and a step from the floor
+        constexpr float kSW1 = 4.0f;
+        constexpr float kDashA = 4.5f;              // 2: Dash over 7.5 m (a running jump covers 6.9), landing 3 voxels lower
+        constexpr float kNW1 = kDashA - 0.375f;     // 3: Updraft beside a ledge 6.875 m up (over Rising Spire's 6 m)
+        constexpr float kLedge = kNW1 + 6.875f;
+        constexpr float kNE1 = kLedge + 3.375f;     // 4: Rising Spire stairs up a sheer wall of 3.375 m (stairs reach 6 m)
+                                                    // 5: a Rising Spire bridge over 8 m, level
+        // Turn 2, the Ascent's trial line: the same moves at the edge of their reach.
+        constexpr float kSlabsB = kNE1 + 1.0f;      // 6: the sliding stair as a wave
+        constexpr float kSW2 = kSlabsB + 3.0f;      // 7: Meteor Leap over 9.75 m and 3.5 m up
+        constexpr float kNW2 = kSW2 + 3.5f;
+        constexpr float kStepUp = 0.5f;             // 8: Dash twice over pits of 8 m and 7 m, a chain: each leg lands lower
+                                                    //    than a dash drops (0.44 m), so the second goes over the slab
+        constexpr float kNE2 = kNW2 - 0.625f;       //    ... the landing
+        constexpr float kLedge9 = kNE2 + 3.375f;    // 9: Updraft twice: the pad's Lift stops under the walkway, the feet
+        constexpr float kR = kNE2 + 6.875f;         //    hover over a ledge beside it; the ledge's Lift rises to the top
+
+        // The boxes in the shaft's frame.
         constexpr Rect kAll{0.0f, 0.0f, kIn, kIn};
+        constexpr Rect kSlotA{7.5f, -kSlabDepth, 13.5f, 0.0f};     // the wall's slot the first slabs slide into
+        constexpr Rect kSlotB{9.0f, -kSlabDepth, 15.0f, 0.0f};
+        constexpr float kGapA0 = 4.0f, kGapA1 = 11.5f;             // the first Dash's gap along v
+        constexpr Rect kPad{0.75f, 17.75f, 2.25f, 19.25f};         // the Updraft's gold pad, the north-west corner
+        constexpr Rect kLedgeR{3.25f, 17.0f, 10.0f, kIn};          // the ledge over it, the stairs' run
+        constexpr Rect kWallS{10.0f, 17.0f, 11.0f, kIn};           // the stairs' sheer wall (face at u 10)
+        constexpr float kBridge0 = 9.0f, kBridge1 = 17.0f;         // the bridge's gap along v on the east side
+        constexpr float kLip = 3.0f, kLeapLand = 12.75f;           // the leap: from v 3 to v 12.75
+        constexpr float kLeg = 8.0f, kLegB = 7.0f;                // the double dash: two pits, a 0.875 m slab between
+        constexpr float kPitA0 = 2.5f,  kPitA1 = kPitA0 + kLeg, kPitB0 = kPitA1 + 0.875f, kPitB1 = kPitB0 + kLegB;
+        constexpr Rect kPad9{17.0f, 12.5f, kIn, 15.5f};            // the last Updraft's pad, the walkway over it
+        constexpr Rect kLedge9R{17.0f, 8.0f, kIn, 11.0f};          // the ledge beside it, 1.5 m off; open to the sky
 
-        // The trial lines (summit-tower.md "Trial lines", puzzles.md "The Ascent"): each beside its floor's learn line.
-        // Floor 1, Updraft twice under a ceiling: the pad's Lift stops under deck 1, the feet hover 0.7 m over the ledge
-        // beside it; the ledge's Lift rises through a hole in deck 1.
-        constexpr float kLedgeT1 = 3.375f;                     // the ledge's top: over a jump's reach, under the hover
-        constexpr Rect kPadT1{0.0f, 7.5f, 3.0f, 10.5f};        // ground floor, deck 1 over it; 1.5 m short of the ledge
-        constexpr Rect kLedgeRectT1{0.0f, 12.0f, 3.0f, 15.0f}; // the ledge, and the hole in deck 1 over it
-        // Floor 2, Dash twice: a corridor along -v from the lobby to the dash's landing, two pits of 7.125 m in deck 1 with a
-        // 0.875 m slab between them; its walls go from deck 1 to deck 2. A dash drops 0.44 m: each leg lands 3 voxels lower
-        // than it starts (a step 3 voxels high at the start, the slab at deck 1, the landing at the learn line's).
-        constexpr float kLegT2 = 7.125f;                       // each pit: a dash and its carry reach about 1.14 x
-        constexpr Rect kWestT2{12.5f, 3.0f, 13.5f, 18.5f};     // between it and the learn line; the lobby comes in north of it
-        constexpr Rect kEastT2{16.0f, 3.0f, 17.0f, kIn};
-        constexpr Rect kPitAT2{13.5f, 11.75f, 16.0f, 11.75f + kLegT2};
-        constexpr Rect kPitBT2{13.5f, 3.75f, 16.0f, 3.75f + kLegT2};
-        constexpr Rect kDoorT2{13.5f, 3.0f, 16.0f, 4.0f};      // the learn line's inner wall open onto the dash's landing
-        constexpr Rect kStepT2{13.5f, 11.75f + kLegT2, 16.0f, kIn};
-        constexpr float kStepUpT2 = 0.375f;
-        // Floor 3, Permafrost Climb up three walls of 2 m (the climb's ledges stand on walls up to 2.25 m: 1.125 x) from
-        // deck 1 to 1 m under deck 3, beside the leap's pit; a hole in deck 2 over the first wall's ledges and its top.
-        // Deck 3 closes the leap's pit over that hole (a fall from deck 4 there stays under 8 m).
-        constexpr std::array<float, 3> kWallT3 = {3.5f, 5.5f, 7.5f};   // the faces (the walls run to u 9.5)
-        constexpr float kVT3 = 17.0f;                          // the walls from v 17 to the north wall
-        constexpr Rect kHoleT3{1.5f, kVT3, 5.5f, kIn};
-        constexpr Rect kCoverT3{kPit5.u0, kVT3, 5.5f, kIn};
-        // Floor 5, Meteor Leap from deck 3 over a pit to the far side of the bridge (deck 4): 9.75 m and 3.5 m up.
-        constexpr float kLipT5 = 12.75f;
-        constexpr Rect kPitT5{0.0f, 0.0f, kLipT5, kLipT5};
-
-        /// The hall's frame turned into the world: (u, v) in metres, heights over the floor.
+        /// The shaft's frame turned into the world: (u, v) in metres, heights over the floor.
         struct Frame {
             glm::vec2 at{0.0f};
             int turn = 0;
@@ -109,6 +90,28 @@ namespace vortex::voxel {
             }
         };
 
+        /// A light on the wall: where it hangs (u, v on the wall's inner face, h) and the face's normal into the shaft.
+        struct Sconce {
+            float u, v, h;
+            float nu, nv;
+        };
+        /// One on the wall beside each section's start, and one high in the middle of each wall.
+        constexpr std::array<Sconce, 13> kSconces = {{
+            {15.0f, 0.0f, 3.5f, 0.0f, 1.0f},          // 1, the south wall
+            {0.0f, 2.0f, 6.75f, 1.0f, 0.0f},          // 2, the west wall
+            {0.0f, 15.5f, 6.5f, 1.0f, 0.0f},          // 3
+            {4.5f, kIn, 13.25f, 0.0f, -1.0f},         // 4, the north wall
+            {kIn, 18.0f, 17.25f, -1.0f, 0.0f},        // 5, the east wall
+            {16.0f, 0.0f, 18.25f, 0.0f, 1.0f},        // 6
+            {0.0f, 1.5f, 21.25f, 1.0f, 0.0f},         // 7
+            {1.5f, kIn, 25.25f, 0.0f, -1.0f},         // 8
+            {kIn, 18.5f, 24.5f, -1.0f, 0.0f},         // 9
+            {5.0f, 0.0f, 9.0f, 0.0f, 1.0f},           // the shaft
+            {0.0f, 7.0f, 12.0f, 1.0f, 0.0f},
+            {14.0f, kIn, 20.0f, 0.0f, -1.0f},
+            {kIn, 14.0f, 9.0f, -1.0f, 0.0f},
+        }};
+
         class TowerRecords {
         public:
             TowerRecords(LandStructureSite& site, const WorldMaterials& m, float vs) : m_Site(site), m(m), vs(vs) {
@@ -122,86 +125,70 @@ namespace vortex::voxel {
                 const uint8_t granite = landbuild::Or(m.granite, m.stone), core = landbuild::Or(m.bedrock, granite);
                 const uint8_t marker = landbuild::Or(m.graniteDamp, granite), pad = landbuild::Or(m.gold, marker);
                 const uint8_t trim = landbuild::Or(m.graniteQuoin, granite);
-                const float top = kR;   // the walls' top: the platform's floor
-                // The plinth under the ground floor, a bedrock core in it.
+                const uint8_t iron = landbuild::Or(m.iron, granite), flame = landbuild::Or(m.torch, iron);
+                const float top = kR;   // the walls' top: the walkway's floor
+                // The plinth under the shaft's floor, a bedrock core in it.
                 Box({0.0f, 0.0f, kIn, kIn}, footing, F, granite);
                 Box({0.5f, 0.5f, kIn - 0.5f, kIn - 0.5f}, footing, F - 0.5f, core);
                 // The walls: 0.5 m of granite on each face round 1 m of bedrock, from the footing to the top.
                 for (const Rect& r : WallRing(0.0f)) Box(r, footing, F + top, granite);
                 for (const Rect& r : WallRing(0.5f)) Box(r, footing, F + top - 0.5f, core);
-                // The hall's air: the summit's ground inside is cut down to the floor.
-                Box(kAll, F + kF0, F + top - kDeck, 0);
+                // The shaft's air: the summit's ground inside is cut down to the floor, open to the sky.
+                Box(kAll, F, F + top + kParapet + kMerlon + 1.0f, 0);
                 // The step out of the door onto the trail, the ground over it cut away.
                 Box({kIn + kWall, 8.0f, kIn + kWall + 2.5f, 12.0f}, footing, F, granite);
                 Box({kIn + kWall, 8.0f, kIn + kWall + 3.0f, 12.0f}, F, F + 3.5f, 0);
-                // String courses a voxel proud at each deck's level: the storeys read from outside.
-                for (const float h : {kF1, kF3, kF5}) Course(F + h - 0.375f, F + h - 0.125f, trim);
+                // String courses a voxel proud: the turns read from outside.
+                for (const float h : {kSW1, kNE1, kNW2}) Course(F + h - 0.375f, F + h - 0.125f, trim);
 
-                // The decks.
-                Deck(kF1, {kAll});
-                Box(kHole1, F + kF1 - kDeck, F + kF1, 0);
-                Box(kPit2, F + kF1 - kDeck, F + kF1, 0);
-                Box(kLanding2, F + kB, F + kF1, 0);
-                Box(kLanding2, F + kB - 0.25f, F + kB, granite);
-                Slab(kCorridorCeiling, kF1 + 2.25f, kF1 + 3.0f);
-                Slab(kWall2, kF1, kF2 - kDeck, 0.25f);
-                Deck(kF2, {kAll});
-                Box(kNotch3, F + kF2 - kDeck, F + kF2, 0);
-                Slab(kShelf3, kB, kB + kClimb);
-                Slab(kWall3, kB + kClimb, kF2 - kDeck, 0.25f);
-                Slab(kWall4, kF2, kF3 - kDeck, 0.25f);
-                Deck(kF3, {kAll});
-                Box(kSlot4, F + kF3 - kDeck, F + kF3, 0);
-                Box(kPit5, F + kF3 - kDeck, F + kF3, 0);
-                Deck(kF4, {kLanding5, kFarSide6});
-                Deck(kF5, {kAll});
-                Box(kHole7, F + kF5 - kDeck, F + kF5, 0);
-                Deck(kR, {kAll});
-                Box(kNotch8, F + kR - kDeck, F + kR, 0);
-                Slab(kShelf8, kF5, kF5 + kClimb);
-                Slab(kWall8, kF5 + kClimb, kR - kDeck, 0.25f);
+                // Turn 1. 1: steps up the south wall, three sliding slabs (mechanisms: their place is air), steps on.
+                Flight(17.0f, kSlabsA - 7.0f * kRise, 7, true, -1.0f, 0.0f, kStair);
+                Box(kSlotA, F + kSlabsA - kSlabThick, F + kSlabsA, 0);
+                Flight(7.5f, kSlabsA, 9, true, -1.0f, 0.0f, kStair);
+                Deck(kSW1, {{0.0f, 0.0f, kStair, kStair}});
+                // 2: two steps up the west wall to the Dash's edge; the gap; the landing 3 voxels lower.
+                Flight(kStair, kSW1, 2, false, 1.0f, 0.0f, kStair);
+                Deck(kNW1, {{0.0f, kGapA1, kStair, kIn}});
+                // 3 and 4: the ledge over the Updraft's corner and the stairs' run; the sheer wall; the north side on.
+                Deck(kLedge, {kLedgeR});
+                Slab(kWallS, kLedge - kDeck, kNE1);
+                Deck(kNE1, {{kWallS.u1, 17.0f, kIn, kIn}});
+                // 5: the bridge's gap down the east side; its far side and the south-east corner.
+                Deck(kNE1, {{17.0f, 0.0f, kIn, kBridge0}});
+                // Turn 2. 6: steps, the second slabs, steps up the south wall.
+                Flight(17.0f, kNE1, 4, true, -1.0f, 0.0f, kStair);
+                Box(kSlotB, F + kSlabsB - kSlabThick, F + kSlabsB, 0);
+                Flight(kSlotB.u0, kSlabsB, 12, true, -1.0f, 0.0f, kStair);
+                Deck(kSW2, {{0.0f, 0.0f, kStair, kStair}});
+                // 7: the leap's gap up the west side; the landing and the north-west corner, a step at the dash's edge.
+                Deck(kNW2, {{0.0f, kLeapLand, kStair, 17.0f}, {0.0f, 17.0f, kPitA0, kIn}});
+                Box({0.0f, 17.0f, kPitA0, kIn}, F + kNW2, F + kNW2 + kStepUp, granite);
+                // 8: the two pits along the north side, the slab between them, the landing in the north-east corner.
+                Deck(kNW2, {{kPitA1, 17.0f, kPitB0, kIn}});
+                Deck(kNE2, {{kPitB1, 17.0f, kIn, kIn}});
+                // 9: the landing down the east side to the pad's edge; the ledge (0.5 m thick) 1.5 m past it.
+                Deck(kNE2, {{17.0f, kPad9.v0, kIn, 17.0f}});
+                Slab(kLedge9R, kLedge9 - 0.5f, kLedge9);
+                // The walkway on the walls' top: the stair's width round the shaft, over the last pad (its ceiling), open
+                // over the ledge.
+                Deck(kR, {{0.0f, 0.0f, kStair, kIn}, {kStair, 17.0f, 17.0f, kIn}, {kStair, 0.0f, kIn, kStair}, {17.0f, kStair, kIn, kLedge9R.v0},
+                          {17.0f, kLedge9R.v1, kIn, kIn}});
 
-                // The trial lines.
-                Slab(kLedgeRectT1, kLedgeT1 - 0.5f, kLedgeT1);
-                Box(kLedgeRectT1, F + kF1 - kDeck, F + kF1, 0);
-                Slab(kWestT2, kF1, kF2 - kDeck, 0.25f);
-                Slab(kEastT2, kF1, kF2 - kDeck, 0.25f);
-                Box(kDoorT2, F + kF1, F + kF2 - kDeck, 0);
-                Box(kPitAT2, F + kF1 - kDeck, F + kF1, 0);
-                Box(kPitBT2, F + kF1 - kDeck, F + kF1, 0);
-                Box(kStepT2, F + kF1, F + kF1 + kStepUpT2, granite);
-                for (size_t k = 0; k < kWallT3.size(); ++k)
-                    Slab({kWallT3[k], kVT3, k + 1 < kWallT3.size() ? kWallT3[k + 1] : 9.5f, kIn}, kF1, kF1 + float(k + 1) * kClimb, 0.25f);
-                Box(kHoleT3, F + kF2 - kDeck, F + kF2, 0);
-                Deck(kF3, {kCoverT3});
-                Box(kPitT5, F + kF3 - kDeck, F + kF3, 0);
-
-                // The marks: gold pads under the Updraft holes, damp granite on the faces to climb or to stair.
-                Box({0.75f, 0.75f, 2.75f, 2.75f}, F + kF0 - vs, F + kF0, pad);
-                Box({0.5f, 0.5f, 2.5f, 2.5f}, F + kF4 - vs, F + kF4, pad);
-                Box({kShelf3.u0, 0.5f, kShelf3.u0 + vs, 2.5f}, F + kB, F + kB + kClimb, marker);
-                Box({kWall3.u0, 0.5f, kWall3.u0 + vs, 2.5f}, F + kB + kClimb, F + kF2, marker);
-                Box({kShelf8.u0, 9.0f, kShelf8.u0 + vs, 11.0f}, F + kF5, F + kF5 + kClimb, marker);
-                Box({kWall8.u0, 9.0f, kWall8.u0 + vs, 11.0f}, F + kF5 + kClimb, F + kR, marker);
-                Box({13.0f, 16.0f, 17.0f, 16.0f + vs}, F + kF2, F + kF3 - kDeck, marker);
-                // The edges to jump from: a trim line at the dash's pit and the leap's pit.
-                Box({kPit2.u0 - 0.25f, 0.0f, kPit2.u0, 3.0f}, F + kF1 - vs, F + kF1, trim);
-                Box({kPit5.u1, kPit5.v0, kPit5.u1 + 0.25f, kIn}, F + kF3 - vs, F + kF3, trim);
-                // The trials' marks: a pad, damp faces, and trim at the edges to dash and leap from.
-                Box({0.75f, kPadT1.v0 + 0.75f, 2.25f, kPadT1.v1 - 0.75f}, F + kF0 - vs, F + kF0, pad);
-                for (size_t k = 0; k < kWallT3.size(); ++k)
-                    Box({kWallT3[k], kVT3 + 0.5f, kWallT3[k] + vs, kIn - 0.5f}, F + kF1 + float(k) * kClimb, F + kF1 + float(k + 1) * kClimb, marker);
-                Box({kPitAT2.u0, kPitAT2.v1, kPitAT2.u1, kPitAT2.v1 + 0.25f}, F + kF1 - vs, F + kF1, trim);
-                Box({kLipT5, 0.0f, kLipT5 + 0.25f, kLipT5}, F + kF3 - vs, F + kF3, trim);
+                // The marks: the gold pads, damp granite on the stairs' wall, trim at the edges to dash or leap from.
+                Box(kPad, F + kNW1 - vs, F + kNW1, pad);
+                Box({kPad9.u0 + 0.75f, kPad9.v0 + 0.75f, kPad9.u1 - 0.75f, kPad9.v1 - 0.75f}, F + kNE2 - vs, F + kNE2, pad);
+                Box({kWallS.u0, 17.5f, kWallS.u0 + vs, 19.5f}, F + kLedge, F + kNE1, marker);
+                Box({0.0f, kGapA0 - 0.25f, kStair, kGapA0}, F + kDashA - vs, F + kDashA, trim);
+                Box({17.0f, kBridge1, kIn, kBridge1 + 0.25f}, F + kNE1 - vs, F + kNE1, trim);
+                Box({0.0f, kLip - 0.25f, kStair, kLip}, F + kSW2 - vs, F + kSW2, trim);
+                Box({kPitA0 - 0.25f, 17.0f, kPitA0, kIn}, F + kNW2 + kStepUp - vs, F + kNW2 + kStepUp, trim);
 
                 // The door to the trail and the arrow slits (0.375 m: no one fits through).
-                Box({kIn - 0.25f, 8.5f, kIn + kWall + 0.25f, 11.5f}, F + kF0, F + kF0 + 3.5f, 0);
-                Box({kIn, 8.25f, kIn + kWall, 8.5f}, F + kF0, F + kF0 + 3.75f, trim);
-                Box({kIn, 11.5f, kIn + kWall, 11.75f}, F + kF0, F + kF0 + 3.75f, trim);
-                Box({kIn, 8.25f, kIn + kWall, 11.75f}, F + kF0 + 3.5f, F + kF0 + 3.75f, trim);
-                const std::array<std::array<float, 2>, 6> slits = {{{kF0 + 2.5f, kF0 + 4.5f}, {kF1 + 0.75f, kF1 + 2.25f},
-                                                                     {kF2 + 1.5f, kF2 + 3.5f}, {kF3 + 1.0f, kF3 + 2.5f},
-                                                                     {kF4 + 2.0f, kF4 + 4.0f}, {kF5 + 0.75f, kF5 + 2.25f}}};
+                Box({kIn - 0.25f, 8.5f, kIn + kWall + 0.25f, 11.5f}, F, F + 3.5f, 0);
+                Box({kIn, 8.25f, kIn + kWall, 8.5f}, F, F + 3.75f, trim);
+                Box({kIn, 11.5f, kIn + kWall, 11.75f}, F, F + 3.75f, trim);
+                Box({kIn, 8.25f, kIn + kWall, 11.75f}, F + 3.5f, F + 3.75f, trim);
+                const std::array<std::array<float, 2>, 5> slits = {{{5.0f, 7.0f}, {10.0f, 12.0f}, {15.5f, 17.5f}, {20.5f, 22.5f}, {24.5f, 26.5f}}};
                 for (const auto& s : slits)
                     for (const float a : {6.0f, 14.0f}) {
                         const float a0 = a - 0.1875f, a1 = a + 0.1875f;
@@ -229,18 +216,20 @@ namespace vortex::voxel {
                         Box({cu - vs, cv - vs, cu + 3.0f + vs, cv + 3.0f + vs}, F + top + kTurret, F + top + kTurret + 0.25f, trim);
                     }
 
-                // A light at each stage's and each trial's start (FortPlan::lights; the game makes a scene light of it).
+                // The sconces: an iron bracket a voxel proud of the wall with a burning torch on it, and its light half a metre
+                // out (FortPlan::lights; the game makes a scene light of each, offline and in a session).
                 const glm::vec3 warm(1.0f, 0.72f, 0.42f);
-                const SummitTowerCourse course = SummitTowerCourseOf(m_Site);
-                std::vector<glm::vec3> starts;
-                for (const SummitTowerStage& s : course.stages) starts.push_back(s.start);
-                for (const SummitTowerTrial& t : course.trials) starts.push_back(t.steps.front().from);
-                for (const glm::vec3& start : starts) {
+                for (const Sconce& s : kSconces) {
+                    const float cu = s.u + s.nu * 0.5f * vs, cv = s.v + s.nv * 0.5f * vs;
+                    const float h = 0.5f * vs;
+                    Box({cu - h - std::abs(s.nv) * vs, cv - h - std::abs(s.nu) * vs, cu + h + std::abs(s.nv) * vs, cv + h + std::abs(s.nu) * vs},
+                        F + s.h - vs, F + s.h, iron);
+                    Box({cu - h, cv - h, cu + h, cv + h}, F + s.h, F + s.h + vs, flame);
                     FortLight l;
-                    l.at = start + glm::vec3(0.0f, 2.75f, 0.0f);
+                    l.at = f.P(s.u + s.nu * 0.5f, s.v + s.nv * 0.5f, s.h + 0.35f);
                     l.color = warm;
                     l.intensity = 5.0f;
-                    l.radius = 11.0f;
+                    l.radius = 12.0f;
                     m_Site.plan.lights.push_back(l);
                 }
             }
@@ -263,7 +252,7 @@ namespace vortex::voxel {
                     m_Site.max = glm::max(m_Site.max, rec.max);
                 }
             }
-            /// A deck: 1 m of granite with a bedrock core 0.5 m thick, inset 0.25 m from its edges, top at `h`.
+            /// A landing: 1 m of granite with a bedrock core 0.5 m thick, inset 0.25 m from its edges, top at `h`.
             void Deck(float h, std::initializer_list<Rect> rects) {
                 for (const Rect& r : rects) Slab(r, h - kDeck, h);
             }
@@ -272,8 +261,19 @@ namespace vortex::voxel {
                 const uint8_t granite = landbuild::Or(m.granite, m.stone), core = landbuild::Or(m.bedrock, granite);
                 const float F = f.floor;
                 Box(r, F + h0, F + h1, granite);
-                const bool tall = h1 - h0 > 2.0f;   // a wall: its core to the deck over and under it
+                const bool tall = h1 - h0 > 2.0f;   // a wall: its core to the landing under it
                 Box({r.u0 + in, r.v0 + in, r.u1 - in, r.v1 - in}, F + h0 + (tall ? 0.0f : in), F + h1 - (tall ? 0.0f : in), core);
+            }
+            /// `n` steps of kRun x kRise from `a` along u (`alongU`) or v in the direction `dir`, across from c0 to c1; the
+            /// first step's top is `h + kRise`. Each step is a granite block 1 m deep under its top.
+            void Flight(float a, float h, int n, bool alongU, float dir, float c0, float c1) {
+                const uint8_t granite = landbuild::Or(m.granite, m.stone);
+                for (int k = 0; k < n; ++k) {
+                    const float s0 = a + dir * kRun * float(k), s1 = s0 + dir * kRun;
+                    const float lo = std::min(s0, s1), hi = std::max(s0, s1);
+                    const float y = h + kRise * float(k + 1);
+                    Box(alongU ? Rect{lo, c0, hi, c1} : Rect{c0, lo, c1, hi}, f.floor + y - kDeck, f.floor + y, granite);
+                }
             }
             /// A course a voxel proud round the outer faces from y0 to y1.
             void Course(float y0, float y1, uint8_t id) {
@@ -302,10 +302,10 @@ namespace vortex::voxel {
         switch (move) {
         case TowerMove::Updraft: return "Updraft";
         case TowerMove::Dash: return "Dash";
-        case TowerMove::PermafrostClimb: return "Permafrost Climb";
         case TowerMove::SpireStairs: return "Rising Spire";
         case TowerMove::MeteorLeap: return "Meteor Leap";
         case TowerMove::SpireBridge: return "Rising Spire";
+        case TowerMove::SlidingSlabs: return "Sliding Stair";
         }
         return "?";
     }
@@ -318,13 +318,6 @@ namespace vortex::voxel {
         return -1;
     }
 
-    int SummitTowerCourse::TrialAt(const glm::vec3& feet) const {
-        if (!placed) return -1;
-        for (size_t k = 0; k < trials.size(); ++k)
-            if (trials[k].zone.Contains(feet)) return int(k);
-        return -1;
-    }
-
     SummitTowerCourse SummitTowerCourseOf(const LandStructureSite& site) {
         SummitTowerCourse c;
         if (site.kind != LandStructureKind::SummitTower) return c;
@@ -333,92 +326,94 @@ namespace vortex::voxel {
         f.turn = site.turn;
         f.floor = site.ground;
         c.placed = true;
-        const auto stage = [&](TowerMove move, const Rect& zone, float z0, float z1, glm::vec3 start, glm::vec3 aim, glm::vec3 exit, float floor,
-                               float goalFloor) {
+        // A section: its zone (the hint shows), its goal on `goalFloor`, the widest gap or face it crosses.
+        const auto section = [&](TowerMove move, bool trial, const Rect& zone, float z0, float z1, const Rect& goal, float floor, float goalFloor,
+                                 float gap) {
             SummitTowerStage s;
             s.move = move;
+            s.trial = trial;
             s.zone = f.Box(zone, z0, z1);
-            s.start = f.P(start.x, start.y, start.z);
-            s.aim = f.P(aim.x, aim.y, aim.z);
-            s.from = s.aim;
-            s.exit = f.P(exit.x, exit.y, exit.z);
-            s.shelf = s.aim2 = s.exit;
+            s.goal = f.Box(goal, goalFloor - 0.3f, goalFloor + 2.0f);
             s.floor = f.floor + floor;
             s.goalFloor = f.floor + goalFloor;
+            s.gap = gap;
             c.stages.push_back(s);
             return c.stages.size() - 1;
         };
+        // A step's points: the feet where it starts, the cast's aim, the feet once it is done.
+        const auto step = [&](size_t s, TowerMove move, glm::vec3 from, glm::vec3 aim, glm::vec3 onto) {
+            c.stages[s].steps.push_back({move, f.P(from.x, from.y, from.z), f.P(aim.x, aim.y, aim.z), f.P(onto.x, onto.y, onto.z)});
+        };
         const float eye = 1.62f;
-        // 1: Updraft on the pad under the hole in deck 1; step off over the deck.
-        stage(TowerMove::Updraft, kAll, kF0 - 0.5f, kF0 + 6.0f, {1.75f, 1.75f, kF0}, {1.75f, 2.5f, kF0}, {1.75f, 5.5f, kF1}, kF0, kF1);
-        // 2: Dash from the pit's edge along the corridor to the landing.
-        stage(TowerMove::Dash, kAll, kF1 - 0.3f, kF1 + 2.5f, {kPit2.u0 - 0.35f, 1.5f, kF1}, {kPit2.u1 + 1.0f, 1.5f, kF1 + 1.0f}, {16.5f, 1.5f, kB}, kF1, kB);
-        // 3: Permafrost Climb up the shelf's damp face, then up the wall's to deck 2.
-        const size_t climb3 = stage(TowerMove::PermafrostClimb, kLanding2, kB - 0.5f, kF2 - 0.3f, {kShelf3.u0 - 1.4f, 1.5f, kB},
-                                    {kShelf3.u0, 1.5f, kB + eye}, {kIn - 1.0f, 1.5f, kF2}, kB, kF2);
-        c.stages[climb3].shelf = f.P(kShelf3.u0 + 1.0f, 1.5f, kB + kClimb);
-        c.stages[climb3].aim2 = f.P(kWall3.u0, 1.5f, kB + kClimb + eye);
-        // 4: Rising Spire at the stairs' wall: stairs from deck 2 to its top, deck 3.
-        stage(TowerMove::SpireStairs, kAll, kF2 - 0.3f, kF3 - 0.4f, {15.0f, 6.5f, kF2}, {15.0f, kWall4.v0, kF2 + eye}, {15.0f, 18.25f, kF3}, kF2, kF3);
-        // 5: Meteor Leap from the pit's edge to deck 4.
-        stage(TowerMove::MeteorLeap, kAll, kF3 - 0.3f, kF3 + 3.0f, {kPit5.u1 + 0.35f, 16.5f, kF3}, {1.75f, 16.5f, kF4}, {1.75f, 16.5f, kF4}, kF3, kF4);
-        // 6: Rising Spire drawn from the landing's edge across the chasm to the far side.
-        const size_t bridge =
-            stage(TowerMove::SpireBridge, {0.0f, kFarSide6.v1, 3.0f, kIn}, kF4 - 0.3f, kF4 + 3.0f, {1.5f, kLanding5.v0 + 0.4f, kF4},
-                  {1.5f, kFarSide6.v1 - 0.25f, kF4}, {1.5f, 1.5f, kF4}, kF4, kF4);
-        c.stages[bridge].from = f.P(1.5f, kLanding5.v0 + 0.2f, kF4);
-        // 7: Updraft on the far side's pad through the hole in deck 5.
-        stage(TowerMove::Updraft, {0.0f, 0.0f, 3.5f, kFarSide6.v1}, kF4 - 0.3f, kF4 + 3.0f, {1.5f, 1.5f, kF4}, {1.5f, 2.25f, kF4}, {1.75f, 5.5f, kF5},
-              kF4, kF5);
-        // 8: Permafrost Climb up the shelf's damp face, then up the wall's through the notch to the top.
-        const size_t climb8 = stage(TowerMove::PermafrostClimb, kAll, kF5 - 0.3f, kF5 + 3.0f, {kShelf8.u0 - 1.4f, 10.0f, kF5},
-                                    {kShelf8.u0, 10.0f, kF5 + eye}, {kIn - 1.0f, 10.0f, kR}, kF5, kR);
-        c.stages[climb8].shelf = f.P(kShelf8.u0 + 1.0f, 10.0f, kF5 + kClimb);
-        c.stages[climb8].aim2 = f.P(kWall8.u0, 10.0f, kF5 + kClimb + eye);
+        const float slabs = 6.0f;   // three slabs of 2 m
 
-        // The trial lines, in the Ascent's floor order. A step's points: the feet where it starts, the cast's aim, the
-        // feet once it is done.
-        const auto trial = [&](int floor, TowerMove move, const Rect& zone, float z0, float z1, const Rect& goal, float goalFloor, float gap) {
-            SummitTowerTrial t;
-            t.floor = floor;
-            t.move = move;
-            t.zone = f.Box(zone, z0, z1);
-            t.goal = f.Box(goal, goalFloor - 0.3f, goalFloor + 2.0f);
-            t.gap = gap;
-            c.trials.push_back(t);
-            return c.trials.size() - 1;
+        // Turn 1.
+        // 1: the sliding stair up the south wall: wait for the slabs to come out, walk over them.
+        const size_t s1 = section(TowerMove::SlidingSlabs, false, {kSlotA.u0, 0.0f, 17.0f, kStair}, 0.2f, kSW1, {5.5f, 0.0f, kSlotA.u0, kStair}, kSlabsA,
+                                  kSlabsA + kRise, slabs);
+        step(s1, TowerMove::SlidingSlabs, {kSlotA.u1 + 0.5f, 0.9f, kSlabsA}, {kSlotA.u0 - 0.25f, 0.9f, kSlabsA + kRise},
+             {kSlotA.u0 - 0.25f, 0.9f, kSlabsA + kRise});
+        // 2: Dash from the west side's edge over its gap.
+        const size_t s2 = section(TowerMove::Dash, false, {0.0f, 0.0f, kStair, kGapA1}, kSW1 - 0.3f, kDashA + 2.0f, {0.0f, kGapA1, kStair, 15.0f}, kDashA,
+                                  kNW1, kGapA1 - kGapA0);
+        step(s2, TowerMove::Dash, {1.5f, kGapA0 - 0.35f, kDashA}, {1.5f, kGapA1 + 1.5f, kDashA + 1.0f}, {1.5f, kGapA1 + 1.5f, kNW1});
+        // 3: Updraft on the gold pad; step off onto the ledge.
+        const size_t s3 = section(TowerMove::Updraft, false, {0.0f, kGapA1, kStair, kIn}, kNW1 - 0.3f, kNW1 + 10.0f, kLedgeR, kNW1, kLedge, kLedge - kNW1);
+        step(s3, TowerMove::Updraft, {1.5f, 18.5f, kNW1}, {1.5f, 18.0f, kNW1}, {4.75f, 18.5f, kLedge});
+        // 4: Rising Spire at the stairs' damp wall from the ledge: stairs to its top.
+        const size_t s4 = section(TowerMove::SpireStairs, false, {kLedgeR.u0, 17.0f, kWallS.u1, kIn}, kLedge - 0.3f, kNE1 - 0.4f,
+                                  {kWallS.u1, 17.0f, 14.0f, kIn}, kLedge, kNE1, kNE1 - kLedge);
+        step(s4, TowerMove::SpireStairs, {4.0f, 18.5f, kLedge}, {kWallS.u0, 18.5f, kLedge + eye}, {12.0f, 18.5f, kNE1});
+        // 5: a Rising Spire bridge drawn from the north-east corner's edge down the east side to the far side.
+        const size_t s5 = section(TowerMove::SpireBridge, false, {14.0f, kBridge0, kIn, kIn}, kNE1 - 0.3f, kNE1 + 2.5f, {17.0f, kStair, kIn, kBridge0}, kNE1,
+                                  kNE1, kBridge1 - kBridge0);
+        step(s5, TowerMove::SpireBridge, {18.5f, kBridge1 + 0.2f, kNE1}, {18.5f, kBridge0 - 0.25f, kNE1}, {18.5f, kBridge0 - 2.0f, kNE1});
+
+        // Turn 2: the trial line.
+        // 6: the sliding stair as a wave: each slab comes out half a second after the one before it.
+        const size_t s6 = section(TowerMove::SlidingSlabs, true, {kSlotB.u0, 0.0f, kIn, kStair}, kNE1 - 0.3f, kSW2, {6.5f, 0.0f, kSlotB.u0, kStair}, kSlabsB,
+                                  kSlabsB + kRise, slabs);
+        step(s6, TowerMove::SlidingSlabs, {kSlotB.u1 + 0.5f, 0.9f, kSlabsB}, {kSlotB.u0 - 0.25f, 0.9f, kSlabsB + kRise},
+             {kSlotB.u0 - 0.25f, 0.9f, kSlabsB + kRise});
+        // 7: Meteor Leap from the south-west corner's lip up the west side.
+        const size_t s7 = section(TowerMove::MeteorLeap, true, {0.0f, 0.0f, kStair, kLeapLand}, kSW2 - 0.3f, kSW2 + 4.0f, {0.0f, kLeapLand, kStair, 17.0f},
+                                  kSW2, kNW2, kLeapLand - kLip);
+        step(s7, TowerMove::MeteorLeap, {1.5f, kLip - 0.35f, kSW2}, {1.5f, kLeapLand + 0.75f, kNW2}, {1.5f, kLeapLand + 1.5f, kNW2});
+        // 8: Dash from the step over the first pit, and at once over the second to the north-east corner.
+        const size_t s8 = section(TowerMove::Dash, true, {0.0f, 17.0f, kPitB1, kIn}, kNW2 - 0.3f, kNW2 + 2.5f, {kPitB1, 17.0f, kIn, kIn}, kNW2 + kStepUp,
+                                  kNE2, kLeg);
+        const float slabMid = 0.5f * (kPitA1 + kPitB0);
+        step(s8, TowerMove::Dash, {kPitA0 - 0.35f, 18.5f, kNW2 + kStepUp}, {slabMid, 18.5f, kNW2 + 1.0f}, {slabMid, 18.5f, kNW2});
+        step(s8, TowerMove::Dash, {slabMid, 18.5f, kNW2}, {19.0f, 18.5f, kNE2 + 1.0f}, {19.0f, 18.5f, kNE2});
+        // 9: Updraft on the pad, hover under the walkway, step onto the ledge; Updraft on the ledge up past the walkway.
+        const size_t s9 = section(TowerMove::Updraft, true, {17.0f, kLedge9R.v0, kIn, kIn}, kNE2 - 0.3f, kR - 1.0f,
+                                  {17.0f, 5.5f, kIn, kLedge9R.v0}, kNE2, kR, kLedge9 - kNE2);
+        const float v9 = 0.5f * (kPad9.v0 + kPad9.v1);
+        step(s9, TowerMove::Updraft, {18.5f, v9, kNE2}, {18.5f, v9 - 0.5f, kNE2}, {18.5f, 9.5f, kLedge9});
+        step(s9, TowerMove::Updraft, {18.5f, 9.5f, kLedge9}, {18.5f, 9.0f, kLedge9}, {18.5f, 7.0f, kR});
+
+        // The sliding slabs, in the order they are walked over (each set along -u, the first nearest the start).
+        const auto slabSet = [&](const Rect& slot, float h, std::array<uint16_t, 3> phases, uint16_t out) {
+            for (int k = 0; k < 3; ++k) {
+                const float u1 = slot.u1 - 2.0f * float(k), u0 = u1 - 2.0f;
+                SummitTowerSlab s;
+                s.box = f.Box({u0, 0.0f, u1, kSlabDepth}, h - kSlabThick, h);
+                const glm::vec2 in = landbuild::Turned(f.turn, {0.0f, -1.0f});
+                s.inward = glm::ivec3(int(std::lround(in.x)), 0, int(std::lround(in.y)));
+                s.travel = kSlabDepth;
+                s.phaseTicks = phases[size_t(k)];
+                s.outTicks = out;
+                c.slabs.push_back(s);
+            }
         };
-        const auto step = [&](size_t t, TowerMove move, glm::vec3 from, glm::vec3 aim, glm::vec3 onto) {
-            c.trials[t].steps.push_back({move, f.P(from.x, from.y, from.z), f.P(aim.x, aim.y, aim.z), f.P(onto.x, onto.y, onto.z)});
-        };
-        // Floor 1: Updraft on the pad, hover under deck 1, step onto the ledge; Updraft on the ledge through the hole.
-        const size_t t1 = trial(1, TowerMove::Updraft, {0.0f, kPadT1.v0, 3.0f, kLedgeRectT1.v1}, kF0 - 0.5f, kF1 - kDeck, {0.0f, 15.0f, 3.5f, 17.0f},
-                                kF1, kLedgeT1);
-        const float v1 = 0.5f * (kPadT1.v0 + kPadT1.v1);
-        step(t1, TowerMove::Updraft, {1.5f, v1, kF0}, {1.5f, v1 + 0.5f, kF0}, {1.5f, 13.5f, kLedgeT1});
-        step(t1, TowerMove::Updraft, {1.5f, 13.5f, kLedgeT1}, {1.5f, 14.0f, kLedgeT1}, {1.5f, 16.0f, kF1});
-        // Floor 2: Dash from the corridor's edge over the first pit, and at once over the second to the dash's landing.
-        const size_t t2 = trial(2, TowerMove::Dash, {kPitBT2.u0, kPitBT2.v0, kPitBT2.u1, kIn}, kF1 - 0.3f, kF1 + 2.5f,
-                                {kPitBT2.u0, 0.0f, kPitBT2.u1, kPitBT2.v0}, kB, kLegT2);
-        const float u2 = 0.5f * (kPitAT2.u0 + kPitAT2.u1);
-        step(t2, TowerMove::Dash, {u2, kPitAT2.v1 + 0.35f, kF1 + kStepUpT2}, {u2, kPitAT2.v0 - 0.5f, kF1 + 1.0f}, {u2, kPitAT2.v0 - 0.5f, kF1});
-        step(t2, TowerMove::Dash, {u2, kPitAT2.v0 - 0.5f, kF1}, {u2, 1.5f, kB + 1.0f}, {u2, 1.5f, kB});
-        // Floor 3: Permafrost Climb up each wall's damp face onto its top; from the last, a jump onto deck 3.
-        const size_t t3 = trial(3, TowerMove::PermafrostClimb, {0.0f, kVT3, 9.5f, kIn}, kF1 - 0.3f, kF3 - 0.3f, {9.5f, kVT3, 12.5f, kIn}, kF3, kClimb);
-        const float v3 = 18.5f;
-        for (size_t k = 0; k < kWallT3.size(); ++k) {
-            const float floor = kF1 + float(k) * kClimb;
-            step(t3, TowerMove::PermafrostClimb, {kWallT3[k] - 1.4f, v3, floor}, {kWallT3[k], v3, floor + eye}, {kWallT3[k] + 1.0f, v3, floor + kClimb});
-        }
-        // Floor 5: Meteor Leap from the pit's lip to the far side of the bridge, 3.5 m up.
-        const size_t t5 = trial(5, TowerMove::MeteorLeap, {kLipT5, 0.0f, 17.0f, 8.0f}, kF3 - 0.3f, kF3 + 3.0f, kFarSide6, kF4, kLipT5 - kFarSide6.u1);
-        step(t5, TowerMove::MeteorLeap, {kLipT5 + 0.35f, 1.5f, kF3}, {2.25f, 1.5f, kF4}, {1.5f, 1.5f, kF4});
+        slabSet(kSlotA, kSlabsA, {0, 0, 0}, 180);      // together, out 3 s of each 5
+        slabSet(kSlotB, kSlabsB, {0, 30, 60}, 80);     // a wave: out 1.3 s each, half a second apart
 
         const float p = 0.75f;
         c.top = f.Box({-kWall + p, -kWall + p, kIn + kWall - p, kIn + kWall - p}, kR - 0.3f, kR + 6.0f);
         c.topFloor = f.floor + kR;
-        c.door = f.P(kIn + kWall + 1.5f, 10.0f, kF0);
-        c.centre = f.P(0.5f * kIn, 0.5f * kIn, kF0);
+        c.door = f.P(kIn + kWall + 1.5f, 10.0f, 0.0f);
+        c.centre = f.P(0.5f * kIn, 0.5f * kIn, 0.0f);
         return c;
     }
 
@@ -436,7 +431,7 @@ namespace vortex::voxel {
 
     namespace landbuild {
 
-        /// The summit tower on the map: its ground floor at the highest ground of the step out of its door (the summit's
+        /// The summit tower on the map: its shaft's floor at the highest ground of the step out of its door (the summit's
         /// dome inside is cut down to it), its foundation 1.5 m under the lowest ground of its footprint.
         void Builder::SummitTower() {
             float lo = 0.0f, hi = 0.0f;

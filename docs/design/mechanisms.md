@@ -1085,6 +1085,11 @@ world: a doorway that a land structure cuts gets a door. Settled at the start, e
 - **Offline.** `ShredborneGame::StepBuildingDoors` steps one `sim::DoorSet` with the player's feet (the camera while
   flying), with the same plan and budget; the set keeps its own record of lost doors. The exit line is
   `Doors: offline: P planned, built B, taken away D, broken L, live N, at most M live, step at most S us`.
+- **The summit tower's sliding slabs** (`[tower-2d]`, summit-tower.md "The sliding stairs"). The same plan holds the
+  tower's six slabs: `Portcullis`-kind mechanisms (not usable) with `BuildingDoor::periodTicks` > 0. `DoorSet::Step`
+  drives them on a cycle of the tick: each live slab gets its next segment `kSlabLeadTicks` (30) ticks before it
+  starts, which a server sends as a `MechanismMove` (`DoorStepResult::moves`); a slab built in the step carries it in
+  its spawn. No wire change.
 - **Tests.** `BuildingDoors.ThePlanFillsEachDoorwayAndIsTheSameEveryTime`,
   `BuildingDoors.TwoSimulationsBuildTheSameDoorsAndEOpensOne`, `BuildingDoors.TheBudgetBuildsTheNearestFirstAndTakesTheFarAway`
   (VortexSimTests), `BuildingDoors.TheLandPlanGivesTheSameDoorsEveryTime` (VortexSimTests, a baked map),

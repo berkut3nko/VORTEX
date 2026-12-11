@@ -56,13 +56,22 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   (buildHash). Found: a tap of Permafrost Climb on a wall over 2.25 m lays ledges no player can stand on (the ledge
   two steps up is 1.25 m over it); the tower uses walls of 2 m (summit-tower.md "The course"). Planned: the dragon
   (`[tower-3]`, `[tower-4]`).
-- **[tower-2b] the summit tower's trial lines (2026-12-10, branch `feature/tower-harder`):** built, reviewed by an
-  assistant, not by the owner; owner check 66. The owner asked for a harder parkour; it is the hard path of puzzles.md
-  "The Ascent" beside each floor's learn line, with what moves now: floor 1 two Updrafts (a Lift capped under deck 1,
-  a step onto a ledge in the hover), floor 2 two Dashes over pits of 7.125 m, floor 3 three Permafrost walls of 2 m,
-  floor 5 a Meteor Leap over 9.75 m and 3.5 m up. `SummitTower.TrialMarginsHold` measures puzzles.md's knobs (Dash 1.15 x and
-  Meteor Leap 1.14 x the gap, 0.7 s of Updraft hover to step off). The HUD shows only `TRIAL, FLOOR N: SPELL`; the log `Tower: trial N passed`; `--camera tower-trial`.
-  Not built: floor 4's trial and the timed elements (`[ascent-2]`, `[ascent-3]`). The land golden hash moves (buildHash).
+- **[tower-2d] the floorless summit tower (2026-12-10, branch `feature/tower-harder`):** built, reviewed by an
+  assistant, not by the owner; owner check 66. The owner played the decks on the live build: "Summit tower is bad, make
+  it floorless, maybe like big spiral stairs with broken segments, moveable elements as traps", and "everything stays
+  black" inside. Now one open shaft of 20 x 20 m with a spiral stair of two turns to the walkway (28.125 m), nine
+  sections: the first turn teaches (a sliding stair, Dash over 7.5 m, Updraft beside a 6.875 m ledge, Rising Spire stairs
+  up a 3.375 m wall, a Rising Spire bridge over 8 m), the second is puzzles.md's trial line (the sliding stair as a
+  wave, Meteor Leap over 9.75 m and 3.5 m up, Dash x 2 over pits of 8 m and 7 m, Updraft x 2 under the walkway). No section
+  uses Permafrost Climb (the owner remakes it into Ice Peaks). The sliding stairs are the first moving
+  trap: six `Portcullis`-kind granite slabs that slide into the wall on a 5 s cycle (a slab sliding in is a ghost: who
+  stands on it falls), planned with the building doors and driven by `sim::DoorSet` from the tick, each segment sent
+  30 ticks ahead; no wire change. A fall hurts (at most 25), never kills; none from the first two sections.
+  `SummitTower.TrialMarginsHold`: the wave's window 1.0 s, Meteor Leap 1.14 x its gap, Dash 1.17 x, the last Updraft's hover 0.8 s. Light: the open top, 13 sconces with torches, and the
+  session client now makes the land structures' lights (it made none: the cause of the black tower on the live server).
+  The HUD: `TOWER N/9: SPELL [key]` and a how-to line, `TRIAL N/9: SPELL` on the second turn. The old decks and trial
+  lines: history/summit-tower/floors-2026-12-10.md. Not built: swinging blades, falling blocks, gusts (`[trap-1]`,
+  `[trap-2]`), riding (`[phys-6]`). The land golden hash moves (buildHash).
 - **[land-8] foundations (2026-12-09):** built, reviewed by an assistant, not by the owner; owner check 64. The
   owner: "make general rule structures follows terrain, or build realistic support platform". Every land structure
   with a floor (11 kinds) takes its floor from `landbuild::Builder::Foundation`: the middle of its footprint's ground,
@@ -332,8 +341,8 @@ stage 5 of [design/fog.md](design/fog.md). Nothing built. The recommended order 
 5. **[trap-1] Cycles, `Drop`, `Jet`, `DamageCause::Trap`** (4-5 d). Protocol bump; fold it into [pz-2]'s if they
    land in one week.
 6. **[pz-3] Quests and progress** (3-4 d). Protocol bump (`QuestState`).
-7. **[ascent-1] and [ascent-2] The summit tower as a quest, trial lines on floors 1-3 and 5** (5-6 d), after
-   `feature/summit-tower` merges.
+7. **[ascent-1] and [ascent-2] The summit tower as a quest: seals and timed elements on the spiral's trial turn**
+   (5-6 d), after `feature/tower-harder` merges.
 8. **[fog-5] Puzzle fog** and **[eye-3] dark chambers** (3-4 d), after the review of [fog-1] and its UHD 620 numbers (owner check 42).
 9. **[pz-4], [trap-2], [phys-1], [site-2] with [pz-5]**: more puzzle kinds, spikes, slits and blades, the scale, the
    shrines' content on the map (about 12 d).
@@ -472,7 +481,7 @@ never been measured.
 
 ## State
 
-Tests: **1646** in ctest: 1638 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1647** in ctest: 1639 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
