@@ -339,7 +339,7 @@ export namespace vortex::voxel {
         /// Sight lines the structure bench checks (puzzles.md "Readability" 5): at most kFortSightSolid metres of solid
         /// from `from` to `to` (a shrine's door to each device's glyph). Not in FortPlanHash.
         std::vector<FortSight> sights;
-        /// Boxes that must hold only bedrock (structures.md "Bedrock core": behind each device niche, the vault's walls and
+        /// Boxes that must hold only bedrock (structures.md "The tally shrine": behind each device niche, the vault's walls and
         /// the roof). Not in FortPlanHash.
         std::vector<FortBox> cores;
         /// The texts of the Carve records, in capitals (in FortPlanHash: a changed word changes the hash).

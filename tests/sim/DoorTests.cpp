@@ -321,7 +321,7 @@ TEST(BuildingDoors, ADoorWhoseJambBurnsAwayIsFreedAndLost) {
     EXPECT_FALSE(set.Doors().contains(0)) << "a lost door is not built again";
 }
 
-// structures.md "Doors": a puzzle site's doorways stay open (the tally shrine's front shows the puzzle, its vault door is
+// structures.md "The types": a puzzle site's doorways stay open (the tally shrine's front shows the puzzle, its vault door is
 // the Seal's place); a house beside it keeps its leaf.
 TEST(BuildingDoors, APuzzleSiteGetsNoLeaf) {
     voxel::LandStructures p;

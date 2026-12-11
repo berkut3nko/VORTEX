@@ -51,7 +51,7 @@ namespace vortex::sim {
         const float vs = voxelSize;
         for (size_t si = 0; si < structures.sites.size(); ++si) {
             const voxel::LandStructureSite& site = structures.sites[si];
-            // A puzzle site's doorways stay open (structures.md "Doors": the front shows the puzzle, the vault door is the
+            // A puzzle site's doorways stay open (structures.md "The types": the front shows the puzzle, the vault door is the
             // Seal's place).
             if (site.group == voxel::LandStructureGroup::Dungeon || site.group == voxel::LandStructureGroup::Puzzle ||
                 site.kind == voxel::LandStructureKind::VillageWall)

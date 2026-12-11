@@ -1838,7 +1838,7 @@ namespace vortex::voxel {
                 if (solid(glm::ivec3(glm::floor((sight.from + d * (t / len)) * inv)))) solidMetres += step;
             if (solidMetres > kFortSightSolid) add(BenchCheck::Sight, sight.name, sight.to, uint32_t(std::ceil(solidMetres * inv)), solidMetres, -1, -1);
         }
-        // 10. Cores (structures.md "Bedrock core"): every voxel whose centre lies in a core box is bedrock.
+        // 10. Cores (structures.md "The tally shrine"): every voxel whose centre lies in a core box is bedrock.
         for (const FortBox& c : plan.cores) {
             const glm::ivec3 a(rowOf(c.min.x), rowOf(c.min.y), rowOf(c.min.z)), b(rowOf(c.max.x), rowOf(c.max.y), rowOf(c.max.z));
             uint32_t other = 0;

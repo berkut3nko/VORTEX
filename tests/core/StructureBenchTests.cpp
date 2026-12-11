@@ -564,7 +564,7 @@ TEST(Bench, EveryFlooredKindStandsOnItsFootingOnEveryPreset) {
     EXPECT_GT(highest, 0.75f);
 }
 
-// structures.md "The structure bench": a sight line fires when more than 2 m of solid stand between the door and a glyph,
+// structures.md "The tally shrine": a sight line fires when more than 2 m of solid stand between the door and a glyph,
 // and not through a thin screen; a core fires on a voxel that is not bedrock.
 TEST(Bench, SightLinesFireOnAHiddenGlyphAndCoresOnStone) {
     const uint8_t stone = Ids().stone, bedrock = Ids().bedrock;

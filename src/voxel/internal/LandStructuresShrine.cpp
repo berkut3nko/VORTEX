@@ -209,7 +209,7 @@ namespace vortex::voxel {
             // bench's roof centring reads what lies under the pyramid's eaves).
             Gable(-H - 0.5f * kAnnex - 0.25f, 0.0f, 0.5f * kAnnex - 0.25f, kAnnexHalf + 0.375f, F + kVaultHigh + 1.0f, 0.5f, slate);
 
-            // The open door (structures.md "Doors": the puzzle must be seen from outside), lined with granite.
+            // The open door (structures.md "The types": the puzzle must be seen from outside), lined with granite.
             Box(H - kWall, -kDoorHalf - 0.25f, H, kDoorHalf + 0.25f, F, F + kDoorHigh + 0.25f, 0);
             Box(H - kWall, -kDoorHalf - 0.25f, H, -kDoorHalf, F, F + kDoorHigh, granite);
             Box(H - kWall, kDoorHalf, H, kDoorHalf + 0.25f, F, F + kDoorHigh, granite);
@@ -235,7 +235,7 @@ namespace vortex::voxel {
                 Box(n.u - kNicheHalf - 0.25f, std::min(face, lining), n.u + kNicheHalf + 0.25f, std::max(face, lining), F + kNicheHi, F + kNicheHi + 0.25f,
                     granite);
             }
-            // The Screen layout's timber screen (structures.md "Bedrock core": an inner wall a puzzle may burn) with its arch.
+            // The Screen layout's timber screen (structures.md "The tally shrine": an inner wall a puzzle may burn) with its arch.
             if (s.layout == ShrineLayout::Screen) {
                 const uint8_t timber = Or(m.planks, m.wood);
                 Box(kScreenU0, -I, kScreenU1, -kDoorHalf, F, E, timber);

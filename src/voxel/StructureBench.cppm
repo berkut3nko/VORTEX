@@ -97,7 +97,7 @@ export namespace vortex::voxel {
         Interior = 9,   ///< a defence point out of its time's reach from walkFrom
         Footing = 10,   ///< a building's floor over air, or dug into the ground deeper than the foundation rule allows (land.md "Foundations")
         Sight = 11,     ///< a glyph hidden from the door by more than kFortSightSolid of solid (puzzles.md "Readability" 5)
-        Core = 12,      ///< a voxel in a plan's core box that is not bedrock (structures.md "Bedrock core")
+        Core = 12,      ///< a voxel in a plan's core box that is not bedrock (structures.md "The tally shrine")
     };
     inline constexpr int kBenchChecks = 13;
 
