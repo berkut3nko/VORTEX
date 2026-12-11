@@ -170,6 +170,11 @@ export namespace vortex::scene {
         Button = 4,       ///< [mech-3] slide in, springs back (autoReturnTicks), sends its linked target to maxPos
         Drawbridge = 5,   ///< [mech-3] hinge about a horizontal axis, 0 down .. 1024 up; an Info target driven by a lever or a winch
         Winch = 6,        ///< [mech-3] a hold device: E held by a crew moves its linked target (sim::StepWinches)
+        /// [pz-1] a still stone whose glyph lights while its sensor holds (puzzles.md "Devices"): p 0 dark .. 1024 lit.
+        /// Offline only until [pz-2]: the wire refuses kinds 7-11.
+        Rune = 7,
+        /// [pz-1] a slab that sinks into the floor when every device of its `requires` list is at its end (a vault).
+        Seal = 10,
     };
     /// @brief State flags carried in every segment. Locked, Jammed, Freed and Broken stay set once set. Wire format.
     enum MechanismFlag : uint8_t {
