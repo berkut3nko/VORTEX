@@ -3,6 +3,7 @@ module;
 #include <glm/glm.hpp>
 
 #include <cmath>
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -258,6 +259,28 @@ namespace vortex::voxel {
         ids.clothIndigo  = at(static_cast<uint8_t>(kClothFirstId + 2), "cloth_indigo", Srgb(52, 56, 120));
         // [spread-S2] Thatch burns fast and sideways (spread.md "Materials of S2"); appended after the cloth ids.
         fireStages(ids.thatch, "thatch", 2, 3, ids.thatchK1, ids.thatchB1);
+        // [pz-1] Puzzle glyphs at fixed ids: the element's colour, dull while the device waits, emissive once lit. As hard
+        // as granite (a device is Warded: no blast reaches it; the value only matters if one is freed one day).
+        const std::array<glm::vec3, 4> glyphColour = {Srgb(150, 132, 196), Srgb(255, 138, 40), Srgb(236, 240, 250), Srgb(96, 214, 236)};
+        const std::array<const char*, 4> glyphName = {"metal", "thermal", "pressure", "frost"};
+        for (size_t e = 0; e < 4; ++e) {
+            Material dark;
+            dark.color = glyphColour[e] * 0.38f + glm::vec3(0.06f);
+            dark.roughness = 0.8f;
+            dark.density = 2700.0f;
+            dark.hardness = 7.5f;
+            dark.variation = 0.06f;
+            const uint8_t darkId = static_cast<uint8_t>(kGlyphFirstId + e);
+            lib.Set(kWorldPalette, darkId, dark, std::string("glyph_") + glyphName[e] + "_dark");
+            ids.glyphDark[e] = darkId;
+            Material lit = dark;
+            lit.color = glyphColour[e];
+            lit.roughness = 0.4f;
+            lit.emissive = 4.0f;
+            const uint8_t litId = static_cast<uint8_t>(kGlyphFirstId + 4 + e);
+            lib.Set(kWorldPalette, litId, lit, std::string("glyph_") + glyphName[e] + "_lit");
+            ids.glyphLit[e] = litId;
+        }
 
         // Bond strengths, kg/m^2: compression / shear / tension (docs/design/shred.md Part 4b,
         // "Material strengths"). A free column of height h holds while density x h <= C, a

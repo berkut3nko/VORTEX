@@ -383,6 +383,10 @@ namespace vortex {
                             Play(opening ? m_PortRaise : m_PortDrop, at);
                             break;
                         case scene::MechanismKind::Winch: break;   // its drum does not move; the drawbridge it drives sounds
+                        case scene::MechanismKind::Seal:            // [pz-1] a slab sinking into its slot: a gate's grind
+                            Play(opening ? m_PortRaise : m_PortDrop, at);
+                            break;
+                        case scene::MechanismKind::Rune: break;     // [pz-1] a glyph that lights: no motion, no sound yet
                     }
                     ++m_Stats.mechanisms;
                 }
