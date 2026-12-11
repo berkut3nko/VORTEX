@@ -69,7 +69,7 @@ export namespace vortex::voxel {
      * @brief The world map's points of interest inside `extent` as landmarks (docs/design/map.md "Landmarks"): the
      * castle site (HOLLOWKEEP), villages (VILLAGE), the cave of the goblin dungeon (GOBLIN CAVE), the landing
      * (LANDING) and the summit (SUMMIT TOWER); crossings are left out. In the order of LandMap::points; then, with
-     * `structures` (the same map's PlanLandStructures), each tally shrine (TALLY SHRINE, structures.md "Placement") in
+     * `structures` (the same map's PlanLandStructures), each tally shrine (SHRINE, structures.md "Placement") in
      * plan order.
      */
     std::vector<MapLandmark> LandLandmarks(const LandMap& map, const LandGeneratorSettings& settings, const MapExtent& extent,

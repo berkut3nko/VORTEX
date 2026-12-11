@@ -26,7 +26,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   pair. Bedrock cores behind every niche, in the walls, the vault's back wall and the roof slab: no shortcut through
   stone. 2 on the first land map, both on lake shores (role `shrine`, at most 8 on a region, 150 m apart, 40-150 m from
   a road, 150 m from the village, 48 m from a spawn; Hollowkeep and the farms take the rest of the starter region), each
-  with a gravel footpath to the road; the map marks `TALLY SHRINE`. Lights in the session client for
+  with a gravel footpath to the road; the map marks `SHRINE`. Lights in the session client for
   every land structure (`BuildStructureLights`, presentation). The bench checks the walk to each niche and the vault,
   the sight lines from the door to each glyph (`hidden glyphs`) and the cores (`cores`). The niches, glyphs, stands
   and the vault are `voxel::TallyShrineOf`'s places for `[pz-5]`; nothing is placed in them yet. No wire, protocol or

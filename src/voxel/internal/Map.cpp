@@ -147,7 +147,7 @@ namespace vortex::voxel {
             for (const LandStructureSite& site : structures->sites) {
                 if (site.kind != LandStructureKind::TallyShrine) continue;
                 MapLandmark mark{MapLandmarkKind::Shrine, glm::ivec2(static_cast<int>(std::floor(site.at.x)), static_cast<int>(std::floor(site.at.y))),
-                                 "TALLY SHRINE"};
+                                 "SHRINE"};
                 const glm::ivec2 rel = mark.metres - extent.originMetres;
                 if (rel.x < 0 || rel.y < 0 || rel.x >= extent.sizeMetres.x || rel.y >= extent.sizeMetres.y) continue;
                 out.push_back(std::move(mark));

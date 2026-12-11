@@ -310,7 +310,7 @@ Where the build differs from the sections above (2026-12-03):
    feet at join, explored by walking. There is no `--region village` extent.
 2. **Landmarks** come from the world map's points (`voxel::LandLandmarks`): `HOLLOWKEEP` (at the fort plan's site, not
    the map's hint for the site), `VILLAGE`, `GOBLIN CAVE`, `SUMMIT TOWER` (summit-tower.md), `LANDING`, and
-   `TALLY SHRINE` at each tally shrine (structures.md, `[site-1]`; the land plan is passed in). There is no `worldgen::PlanLandmarks`.
+   `SHRINE` at each tally shrine (structures.md, `[site-1]`; the land plan is passed in). There is no `worldgen::PlanLandmarks`.
    The built-in terrain without the world map (as under `tools/verify.sh`, whose working folder has no
    `assets/world`) has one mark, `PLAZA`. Fight sessions add `BASE`; practice adds both bases and, in felling, both
    towers.

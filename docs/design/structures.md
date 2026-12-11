@@ -128,8 +128,9 @@ shrine, 41 footpaths found no way.
 The spacing of 150-300 m ("Spacing" below) is a target for a larger region.
 
 **Map label.** `voxel::LandLandmarks(map, settings, extent, &structures)` adds a `MapLandmarkKind::Shrine` mark named
-`TALLY SHRINE` (its own icon) for each shrine; the offline game and the session client pass their plan (open question 7:
-one name for the type; names per site wait for the owner).
+`SHRINE` (its own icon) for each shrine; the offline game and the session client pass their plan (open question 7:
+one name for the type; names per site wait for the owner). `SHRINE`, not `TALLY SHRINE`: the two shrines of the first
+map stand about 190 m apart, and at the map's first zoom the longer labels overlapped.
 
 **Lights online** (open question 6). `BuildStructureLights` (`src/WorldSetup.cpp`) makes the scene lights of every site
 within 160 m of the plaza and of the dungeon, the summit tower and the shrines wherever they are; the offline game and,
@@ -151,7 +152,7 @@ from `door` to every niche's stand, the vault door's stand and the vault. "No de
 - **Spacing.** A tally shrine every 150-300 m along the footpaths of the starter region (8 on it); no two puzzle sites
   within 80 m; none within 48 m of a spawn or 36 m of the summit tower's landmark (its keep-out).
 - **Paths.** Each site gets a footpath from the nearest road (land.md "Points of interest and roads": the trail tool),
-  so a walk finds it. Shrines and beacons are map landmarks with a label from a small name table (`TALLY SHRINE`,
+  so a walk finds it. Shrines and beacons are map landmarks with a label from a small name table (`SHRINE`,
   `BEACON`; map.md "Landmarks").
 - **Foundations.** Every new type passes the bench's footing check on every preset and at the real sites
   (`vortex_land --bench all --map assets/world --footings`: 0 defects).
