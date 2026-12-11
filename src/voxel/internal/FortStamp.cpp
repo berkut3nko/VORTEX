@@ -82,6 +82,7 @@ namespace vortex::voxel::fortplan {
                     const float depth = S - ym;
                     uint8_t id = r.fill;
                     if (d <= 0.0f && depth < 0.25f && r.cover != 0) id = r.cover;
+                    else if (d > 0.0f && (r.trim & FortTrim_EarthBank) != 0) id = depth < 0.25f ? m.grass : m.dirt;   // an earth bank
                     else if (!road && d > -1.0f) id = r.id;   // the faces and the rim
                     set(x, y, z, id);
                 }

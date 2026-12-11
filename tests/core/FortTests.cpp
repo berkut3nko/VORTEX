@@ -236,6 +236,169 @@ TEST(Fort, CragAndScarpFacesAreBasaltTooSteepToWalkUp) {
     EXPECT_EQ(voxels.Plan(65.0f, -0.5f, -2.25f), w.land.materials.granite) << "the terrace's retaining wall";
 }
 
+namespace {
+    /// The signed distance from p to a terrain record's level part: a Crag's outline, a Road's bed (negative or 0 on it).
+    float LevelDistance(const FortRecord& r, glm::vec2 p) {
+        float best = 1.0e30f;
+        bool inside = false;
+        const int n = int(r.corners);
+        for (int i = 0; i < n; ++i) {
+            if (r.shape == FortShape::Road && i + 1 >= n) break;
+            const glm::vec3 a3 = r.points[size_t(i)], b3 = r.points[size_t((i + 1) % n)];
+            const glm::vec2 a(a3.x, a3.y), b(b3.x, b3.y), d = b - a;
+            if (r.shape == FortShape::Crag && (a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y)) inside = !inside;
+            const float t = std::clamp(glm::dot(p - a, d) / std::max(glm::dot(d, d), 1.0e-6f), 0.0f, 1.0f);
+            best = std::min(best, glm::length(p - (a + d * t)));
+        }
+        if (r.shape == FortShape::Road) return best - r.half;
+        return inside ? -best : best;
+    }
+
+    /// Where the castle's terrain meets the natural hill (castle-siege.md "The castle on its hill" 8): a sample off every
+    /// level part of the plan whose neighbour 0.5 m away lies on the plan's ground (shaped by it) more than a bank of 2 in
+    /// 1 (and a voxel) lower. That is a sheer cut into the hill: the "box of chunks" of the owner's report.
+    struct SheerCuts {
+        int count = 0;
+        float worst = 0.0f;
+        glm::vec2 at{0.0f};
+    };
+    SheerCuts FindSheerCuts(const FortWorld& w) {
+        std::vector<const FortRecord*> terrain;
+        glm::vec2 lo(1.0e30f), hi(-1.0e30f);
+        const float vs = w.land.voxelSize;
+        for (const FortRecord& r : w.plan.records) {
+            if (r.shape != FortShape::Crag && r.shape != FortShape::Road) continue;
+            terrain.push_back(&r);
+            lo = glm::min(lo, glm::vec2(float(r.min.x), float(r.min.z)) * vs);
+            hi = glm::max(hi, glm::vec2(float(r.max.x), float(r.max.z)) * vs);
+        }
+        const float step = 0.5f;
+        const int nx = int((hi.x - lo.x) / step) + 1, nz = int((hi.y - lo.y) / step) + 1;
+        std::vector<float> designed(size_t(nx) * size_t(nz)), natural(designed.size());
+        std::vector<uint8_t> level(designed.size()), ward(designed.size());
+        for (int z = 0; z < nz; ++z)
+            for (int x = 0; x < nx; ++x) {
+                const glm::vec2 p = lo + glm::vec2(float(x), float(z)) * step;
+                const size_t i = size_t(z) * size_t(nx) + size_t(x);
+                natural[i] = LandHeight(*w.map, w.land, p.x, p.y);
+                designed[i] = FortGroundAt(w.plan, p.x, p.y, natural[i]);
+                // On a level part, or on its sheer face's rim; the last such record (the one whose level stands) says
+                // whether it is a ward's terrace, whose sheer face is a retaining wall.
+                for (const FortRecord* r : terrain)
+                    if (LevelDistance(*r, p) <= 0.5f * vs) {
+                        level[i] = 1;
+                        ward[i] = r->shape == FortShape::Crag && (r->trim & FortTrim_Ward) != 0 ? 1 : 0;
+                    }
+            }
+        SheerCuts out;
+        const auto pair = [&](size_t a, size_t b, glm::vec2 p) {
+            if (designed[a] < designed[b]) std::swap(a, b);   // a the higher
+            const bool shaped = level[b] || std::abs(designed[b] - natural[b]) > 0.25f;
+            const float drop = designed[a] - designed[b];
+            if (ward[a] || !shaped || drop <= 2.0f * step + vs) return;
+            ++out.count;
+            if (drop > out.worst) {
+                out.worst = drop;
+                out.at = p;
+            }
+        };
+        for (int z = 0; z < nz; ++z)
+            for (int x = 0; x < nx; ++x) {
+                const size_t i = size_t(z) * size_t(nx) + size_t(x);
+                const glm::vec2 p = lo + glm::vec2(float(x), float(z)) * step;
+                if (x + 1 < nx) pair(i, i + 1, p);
+                if (z + 1 < nz) pair(i, i + size_t(nx), p);
+            }
+        return out;
+    }
+}
+
+TEST(Fort, TheHillMeetsTheTerracesInBanksNotSheerCuts) {
+    // castle-siege.md "The castle on its hill" 8 (the owner's playtest of 2026-12-10: the castle does not adapt to its
+    // hill): where a terrace, a berm, a ditch, the camp or a road cuts into the natural hill, the hill falls to it in a
+    // bank (1 in 1 in earth, 2 in 1 in rock), never in a sheer cut. A terrace's face over a lower ward or over the land
+    // (its retaining wall) is the plan's own level part and stays sheer.
+    const FortWorld& w = FortSetup();
+    const SheerCuts cuts = FindSheerCuts(w);
+    EXPECT_EQ(cuts.count, 0) << "worst drop " << cuts.worst << " m at (" << cuts.at.x << ", " << cuts.at.y << ")";
+}
+
+TEST(Fort, TheTerracesCutIntoTheKnollAndTheirBanksReachTheHill) {
+    // The knoll is a real hill for the castle: some terrace stands under its land (a cut), so the bank test above has
+    // something to judge; and each banked terrace's record reaches as far as its bank climbs to the hill, or the bank would
+    // end in a sheer step at the record's bounds.
+    const FortWorld& w = FortSetup();
+    const float vs = w.land.voxelSize;
+    int banked = 0;
+    float deepest = 0.0f;
+    for (const FortRecord& r : w.plan.records) {
+        if (r.shape != FortShape::Crag || (r.trim & FortTrim_Ward) == 0) continue;
+        for (int i = 0; i < int(r.corners); ++i) {
+            const glm::vec3 a = r.points[size_t(i)], b = r.points[size_t((i + 1) % int(r.corners))];
+            if (a.z <= 0.0f) continue;   // a sheer edge: another ward's face
+            ++banked;
+            // Out from the edge's middle: the land over the terrace there, and the bank's top at the record's bounds.
+            const glm::vec2 mid = 0.5f * (glm::vec2(a.x, a.y) + glm::vec2(b.x, b.y)), along = glm::normalize(glm::vec2(b.x - a.x, b.y - a.y));
+            for (const glm::vec2 out : {glm::vec2(along.y, -along.x), glm::vec2(-along.y, along.x)}) {
+                if (LevelDistance(r, mid + out * 1.0f) <= 0.0f) continue;   // the inward normal
+                deepest = std::max(deepest, LandHeight(*w.map, w.land, mid.x + out.x, mid.y + out.y) - r.hi);
+                for (float s = 1.0f; s < 80.0f; s += 1.0f) {
+                    const glm::vec2 p = mid + out * s;
+                    const bool inBounds = p.x >= float(r.min.x) * vs && p.x < float(r.max.x) * vs && p.y >= float(r.min.z) * vs && p.y < float(r.max.z) * vs;
+                    if (inBounds) continue;
+                    // Past the bounds the record writes nothing: the land there must stand under the bank's top.
+                    EXPECT_LE(LandHeight(*w.map, w.land, p.x, p.y), r.hi + a.z * s + vs) << "a bank ends at the bounds of the terrace at (" << mid.x << ", " << mid.y << ")";
+                    break;
+                }
+            }
+        }
+    }
+    EXPECT_GE(banked, 8) << "the edges of the terraces that meet the land bank";
+    EXPECT_GT(deepest, 2.0f) << "some terrace is cut into the knoll";
+}
+
+TEST(Fort, WallsAndTowersStandOnTheirGround) {
+    // No gap under a wall or a tower (land.md "Foundations" 5, for the castle): along each wall run's middle and in each
+    // block's shell the voxel a quarter metre under the designed ground is solid, so the part stands on its footing where a
+    // bank or a terrace meets it. A passage, a trench or a stair cut under the ground is the plan's own way and is left
+    // out; doors through a wall's foot are the bench's (its floating check follows what holds a part up).
+    const FortWorld& w = FortSetup();
+    const float vs = w.land.voxelSize;
+    CachedVoxels voxels{w, {}};
+    const auto carved = [&](glm::vec3 q) {
+        const glm::ivec3 v(int(std::floor(q.x / vs)), int(std::floor(q.y / vs)), int(std::floor(q.z / vs)));
+        for (const FortRecord& c : w.plan.records) {
+            const bool cut = c.shape == FortShape::Trench || c.shape == FortShape::Tunnel || c.shape == FortShape::Vault || c.shape == FortShape::Spiral ||
+                             ((c.shape == FortShape::Box || c.shape == FortShape::Beam) && c.id == 0);
+            if (cut && v.x >= c.min.x && v.x < c.max.x && v.y >= c.min.y && v.y < c.max.y && v.z >= c.min.z && v.z < c.max.z) return true;
+        }
+        return false;
+    };
+    int probes = 0, gaps = 0;
+    for (const FortRecord& r : w.plan.records) {
+        std::vector<glm::vec2> at;
+        if (r.shape == FortShape::Wall && (r.part == FortPart::Curtain || r.part == FortPart::Barbican || r.part == FortPart::InnerWall)) {
+            const float len = glm::length(r.b - r.a);
+            for (float t = 1.0f; t < len - 1.0f; t += 2.0f)
+                if (t < r.gapLo - 1.0f || t > r.gapHi + 1.0f) at.push_back(r.a + (r.b - r.a) * (t / len));
+        } else if (r.shape == FortShape::Block && r.block != FortBlock::MageTower) {
+            at.push_back(r.a + r.b * (r.half - 0.5f));   // in the shell, half a metre in from its front
+        }
+        for (const glm::vec2 p : at) {
+            const float g = Designed(w, p);
+            const glm::vec3 q(p.x, g - 0.25f, p.y);
+            if (carved(q)) continue;
+            ++probes;
+            if (voxels.At(q) == 0) {
+                ++gaps;
+                ADD_FAILURE() << "a gap at (" << p.x << ", " << g << ", " << p.y << ") under record part " << FortPartName(r.part);
+                if (gaps > 5) return;
+            }
+        }
+    }
+    EXPECT_GT(probes, 60);
+}
+
 TEST(Fort, TheRingRoadClimbsAtMostOneInNineToTheDrawbridge) {
     // The first road record is the ring road; the second the north path (castle-siege.md "The castle on its hill" 7).
     const FortWorld& w = FortSetup();
@@ -838,13 +1001,24 @@ TEST(Fort, NoPlantRockOrLogOfTheLandLiesInTheCastle) {
                 *b = Chunk{};
                 const ChunkContent ca = w.generator->Generate(c, *a), cb = without->Generate(c, *b);
                 ++compared;
-                // A uniform chunk leaves its ids unset.
-                for (int i = 0; i < kChunkSize * kChunkSize * kChunkSize; ++i) {
-                    const uint8_t with = ca.kind == ChunkKind::Dense ? a->ids[size_t(i)] : ca.uniformId;
-                    const uint8_t plain = cb.kind == ChunkKind::Dense ? b->ids[size_t(i)] : cb.uniformId;
-                    ASSERT_EQ(with, plain) << "chunk (" << cx << ", " << cy << ", " << cz << "), voxel index " << i << ": id " << int(with)
-                                           << " with the land's nature, " << int(plain) << " without";
-                }
+                // A uniform chunk leaves its ids unset. Only the ground the castle shaped (castle-siege.md "The castle on
+                // its hill" 8: its banks reach far past its walls), from 2 m under it to 1 m over it: a crown from a tree on
+                // the natural ground beside a bank may lean over the bank.
+                for (int z = 0; z < kChunkSize; ++z)
+                    for (int x = 0; x < kChunkSize; ++x) {
+                        const float px = (float(cx * kChunkSize + x) + 0.5f) * vs, pz = (float(cz * kChunkSize + z) + 0.5f) * vs;
+                        const float nat = LandHeight(*w.map, w.land, px, pz), des = Designed(w, glm::vec2(px, pz));
+                        if (std::abs(des - nat) < vs) continue;
+                        for (int y = 0; y < kChunkSize; ++y) {
+                            const float py = (float(cy * kChunkSize + y) + 0.5f) * vs;
+                            if (py < std::min(des, nat) - 2.0f || py > std::max(des, nat) + 1.0f) continue;
+                            const uint32_t i = Chunk::VoxelIndex(x, y, z);
+                            const uint8_t with = ca.kind == ChunkKind::Dense ? a->ids[i] : ca.uniformId;
+                            const uint8_t plain = cb.kind == ChunkKind::Dense ? b->ids[i] : cb.uniformId;
+                            ASSERT_EQ(with, plain) << "chunk (" << cx << ", " << cy << ", " << cz << "), voxel (" << x << ", " << y << ", " << z << "): id "
+                                                   << int(with) << " with the land's nature, " << int(plain) << " without";
+                        }
+                    }
             }
         }
     EXPECT_GT(compared, 300);

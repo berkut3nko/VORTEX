@@ -37,10 +37,13 @@ export namespace vortex::voxel {
         /// level top `hi`, its faces sheer (kFortRockFace) out to where they meet the ground; `id` the faces and
         /// the rim, `fill` the inside, `cover` the top's 0.25 m (0: `id`). A crag, a scarp, a ward's floor, the ditch; a
         /// land structure's pad (land.md "Foundations"), whose banks slope `height` (the cut) and `length` (the fill)
-        /// metres up per metre out (0: sheer).
+        /// metres up per metre out (0: sheer). A castle terrace's corners carry the cut bank's slope of the edge from each
+        /// to the next in their third value (castle-siege.md "The castle on its hill" 8; 0: sheer, that edge meets
+        /// another ward), in place of `height`.
         Crag = 11,
-        /// Terrain: a bed `half` either side of the line `points` (x, z, height), cut or filled to the line's height with
-        /// sheer faces; `cover` its top, `fill` the rest, `id` a kerb 0.5 m high on its edge where it stands on fill.
+        /// Terrain: a bed `half` either side of the line `points` (x, z, height), cut or filled to the line's height, its
+        /// banks sloping `height` (the cut) and `length` (the fill) metres up per metre out (0: sheer); `cover` its top,
+        /// `fill` the rest, `id` a kerb 0.5 m high on its edge where it stands on fill.
         Road = 12,
         /// Letters cut into a face (castle-interiors.md "Data"): the voxels of one layer that the glyphs of
         /// `FortPlan::texts[text]` cover become `id`. The text starts at `a` (world x, z of its first column's near edge)
@@ -85,6 +88,7 @@ export namespace vortex::voxel {
         FortTrim_Free = 16,            ///< Beam: meant to hang free of what lies under its ends (a collapse set piece)
         FortTrim_Ivy = 32,             ///< Wall: ivy in strands on its outer face (an old face)
         FortTrim_Ward = 64,            ///< Crag: a ward's terrace (castle-siege.md "The castle on its hill"; no hill to bank a wall)
+        FortTrim_EarthBank = 128,      ///< Crag, Road: its banks past its level part are earth (grass over dirt), not `id`
     };
 
     /// @brief The kinds of Block records.

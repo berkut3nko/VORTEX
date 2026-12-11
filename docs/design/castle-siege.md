@@ -211,6 +211,25 @@ The rules:
    the sally points. They are attacker routes as well as walks: each is a siege route the bench walks
    (`FortPlan::routes`), and none bypasses a shut gate (the sealed check).
 
+8. **The hill falls to the castle in banks** (`[castle-12]`; the owner's playtest of 2026-12-10, main `fe7820a`: "the
+   castle does not adapt to the terrain", after land-8 gave every other land structure footings, plinths and banks).
+   Where a terrace, a berm, a ditch, the bridge's apron, the camp or a road cuts into the hill, the hill does not stand
+   in a sheer face round a box dug into it: it falls to the cut in a bank, 1 in 1 in earth (grass over dirt) and 2 in 1
+   in rock (the Anvil, the ditch before the barbican, the neck ditch). A terrace's corners carry the bank of each edge
+   (`FortRecord::points`' third value; `fortplan::TerrainSurface` cuts to the lowest bank of the banked edges whose
+   outer side the point is on, so the bank turns round a corner between 2 banked edges with no step; past the end of a
+   banked edge whose neighbour is sheer it does not reach, round the corner or on along a straight run). An edge that meets another ward (the Anvil and its foot on the outer ward's east
+   and south, the barbican's inner sides, every edge of the core and the Horn, the berms' and the ditches' sides under a
+   terrace) is that ward's face and stays sheer: a retaining wall over a lower ward or over the land is masonry or rock,
+   as land.md's platforms. The records that lie lower come first (the berms, the camp and the roads, then the ditch
+   before the barbican, so the ring road's fill bank does not fill its edge, then the terraces from the outer ward up;
+   the neck ditch after the outer ward and before the Anvil), so no bank cuts a
+   higher ward: each terrace sets its own level inside its outline. A record reaches as far as its gentlest bank climbs
+   to the land round it (at most 48 m). The structure bench's `hill cut sheer` (under buried, castles only) fails a point
+   off every ward's terrace (whose face is a retaining wall) whose neighbour 0.5 m away lies on ground the plan shaped more than 2 in 1 (and a voxel) lower;
+   `face banked` counts a terrace's bank past its outline as hill. Walls and towers keep their footings 1.5 m under
+   their own column's ground (`kFoundation`), so none floats where a bank meets it.
+
    As built (2026-12-10, on the world map's site, terraces -6.25 / 0 / 4 / 10 / 24 m):
    - **The north path**: a gravel path 3 m wide from the bridge's apron north past the ditch's end, then east 5.5 m out
      from the outer ward's north retaining wall (2-7 m high there; the plain lies at -7 to -2 m) to the north berm.
@@ -983,6 +1002,7 @@ sanctum`; the two logs go into one `g30.log`. About 9 min.
 | `[castle-8]` | The event in the open world: the event zone on the world server (a fixed 72-chunk window round the dome, loaded within 300 m, the Hollowkeep template), the hand-over at the band by a zone transfer, the loose leash (`ChunkData` from the edit store past the zone's window), rules by zone, the dome guard, the dome shell and the banner poles, the offline HUD line, the reset in place | `[castle-7]`, `[world-2b2]` and `[world-3]` merged | `kFortGoldenHash` (the poles; `buildHash`); no protocol change (e) | 6-8 days | `EventZone.*` net tests (a walk-in transfers at the band with no correction, a cast from outside is refused, the reset brings the pristine castle back to a client in view); a `vortex_server --session=world.session` drill: 2 bots walk from the village to the castle, claim, fight and walk out, with `hashes equal`, `Entities: ... agree` and the store use logged; the reset's time and bytes measured | Built in part (2026-12-04, not reviewed): "The event in the open world as built"; the event zone, the hand-over, rules by zone, the dome guard, the loose leash, the reset in place, the drill; no protocol change; the dome shell, the poles and the HUD line are open | - | [as built](../history/castle-siege/as-built-2026-12-07.md) |
 | `[castle-9]` | Siege kit and ropes: G1's and the keep's drawbridges, the Great Winch, the postern, the crane, the keep hoist, the chains, rope ladders and grapples | `[mech-2]` session part, `[mech-3]`, `[mech-5]` climb volumes | `[mech-2]`, `[mech-3]` protocols; `kPlayerRuleRevision` 7 with `[mech-5]` | 5-7 days after its dependencies | rope and winch drills with bots; G29 with chains cut; `Movement.NoCorrectionAbove2cmOnFlatGround` stays at 0 | Designed | - | - |
 | `[castle-11]` | The castle on its hill: a terrace per ward with retaining walls, heights over each terrace, joints from the real levels, the frame from the hill, walls free of the hill, routes round the terraces | `[castle-8]` | `kFortGoldenHash`, `kLandStructuresGoldenHash` (`buildHash`); no protocol change | 3-4 days | the fort bench clean on the world map (`face banked` under buried); `Fort.*` with the terraces; `Bench.BuriedFiresOnACurtainBankedByTheLand` | Built (2026-12-10, not reviewed): "The castle on its hill" | - | - |
+| `[castle-12]` | The hill falls to the castle in banks: each terrace edge that meets the land banks the hill (1 in 1 in earth, 2 in 1 in rock), edges between wards stay sheer, lower records first, the bench's `hill cut sheer` | `[castle-11]` | `kFortGoldenHash`, `kLandStructuresGoldenHash` (`buildHash`); no protocol change | 1-2 days | `Fort.TheHillMeetsTheTerracesInBanksNotSheerCuts`, `Fort.WallsAndTowersStandOnTheirGround`, `Bench.BuriedFiresOnATerraceCutSheerIntoTheHill`; the fort bench clean on the world map; G30 both runs | Built (2026-12-11, not reviewed): "The castle on its hill" 8 | - | - |
 | `[castle-10]` | Tuning and polish: the full matrix, the uneven-fight targets, the spawn points' places, the compass's lifetimes | `[castle-8]` | none | 3-4 days | the targets of "The tuning loop" met or the owner accepts the gap | Designed | - | - |
 
 Order: `[castle-1]` to `[castle-4]` first, so the simulation tunes the layout before the interactions and rules land.

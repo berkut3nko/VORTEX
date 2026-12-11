@@ -261,6 +261,13 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   | R4 | the mouth stairs, breaches 1 and 3, stairs, the ward, G3 | 41.9-61.1 s | 89-96 | 2-5 | 1-2 |
   | R5 | breach 1, the tunnel, the undercroft | 15.9 s | 7 | 0 | 0 |
   [design/castle-siege.md](design/castle-siege.md#stages).
+- **[castle-12] the hill falls to the castle in banks (2026-12-11):** built, not reviewed. After the owner's playtest of
+  main `fe7820a` ("the castle does not adapt to the terrain"): where a terrace, a berm, a ditch, the apron, the camp or
+  a road cuts into the hill, the hill falls to it in a bank (1 in 1 in earth, grass over dirt; 2 in 1 in rock) instead
+  of a sheer face round a box dug into the slope. Each terrace edge carries its own bank; an edge that meets another
+  ward stays sheer, and no bank reaches round its corner into that ward. The structure bench's new `hill cut sheer`
+  check (under buried) holds it; the fort bench is clean on the world map. Open: the owner's windowed look (owner
+  check 69). [design/castle-siege.md](design/castle-siege.md) "The castle on its hill" 8.
 - **[castle-8] the castle event on the world server:** built in part, not reviewed. Open: the dome shell, the banner
   poles, the HUD line at the crossing, charges for members. [design/castle-siege.md](design/castle-siege.md#stages).
 - **Magic rules of 2026-12-04 (charged casts, enemies stop spells, larger areas):** built, not reviewed. Open: a

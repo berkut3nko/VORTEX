@@ -293,6 +293,32 @@ TEST(Bench, BuriedFiresOnACurtainBankedByTheLand) {
     EXPECT_FALSE(Has(level, BenchCheck::Buried, "face banked")) << Lines(level);
 }
 
+TEST(Bench, BuriedFiresOnATerraceCutSheerIntoTheHill) {
+    // castle-siege.md "The castle on its hill" 8: a castle terrace 3 m under the land, cut with sheer faces, is a box cut
+    // into the hill ("hill cut sheer"); with banks of 1 in 1 on its edges the hill falls to it and nothing fires. Its
+    // record reaches past its outline as far as the banks climb.
+    const uint8_t stone = Ids().stone;
+    const auto run = [&](float bank) {
+        FortRecord crag;
+        crag.shape = FortShape::Crag;
+        crag.part = FortPart::Site;
+        crag.trim = FortTrim_Ward;
+        crag.id = stone;
+        crag.fill = stone;
+        crag.hi = G - 3.0f;
+        for (const glm::vec2 c : {glm::vec2(M - 4, M - 4), glm::vec2(M + 4, M - 4), glm::vec2(M + 4, M + 4), glm::vec2(M - 4, M + 4)})
+            crag.points.push_back(glm::vec3(c.x, c.y, bank));
+        crag.corners = 4;
+        crag.min = glm::ivec3(V(M - 9), V(G - 5), V(M - 9));
+        crag.max = glm::ivec3(V(M + 9), V(G + 1), V(M + 9));
+        return RunBench({crag});
+    };
+    const BenchResult sheer = run(0.0f);
+    EXPECT_TRUE(Has(sheer, BenchCheck::Buried, "hill cut sheer")) << Lines(sheer);
+    const BenchResult banked = run(1.0f);
+    EXPECT_FALSE(Has(banked, BenchCheck::Buried, "hill cut sheer")) << Lines(banked);
+}
+
 TEST(Bench, UnsupportedFiresOnABeamEndInTheAir) {
     const uint8_t stone = Ids().stone, planks = Ids().planks;
     const FortRecord post = Box({M - 1, G - 0.5f, M - 0.25f}, {M - 0.5f, G + 2, M + 0.25f}, stone);

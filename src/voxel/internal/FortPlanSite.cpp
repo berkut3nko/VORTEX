@@ -132,19 +132,30 @@ namespace vortex::voxel::fortplan {
     void FortPlanner::Terrain() {
         // 2. The terrain (castle-siege.md "What the stamper must learn", "The castle on its hill"): the wards' terraces,
         // the bridge's apron and the ditch, the berms and the neck ditch, the camp and the ring road. A crag's faces drop
-        // sheer to the ground the records before it left (masonry retaining walls on a ward's terrace).
+        // sheer to the ground the records before it left (masonry retaining walls on a ward's terrace); where a terrace, a
+        // ditch, a berm, the camp or a road cuts into the hill, the hill falls to it in a bank (castle-siege.md "The castle
+        // on its hill" 8): 1 in 1 in earth, 2 in 1 in rock. A record that lies lower than one beside it comes first, so its
+        // banks never cut the higher one: the records after it set their own level inside their outlines.
+        // The record's bounds: its outline or bed, out as far as its gentlest bank climbs over the land round it (at most
+        // kReach), and from under the lowest ground to over the highest.
+        constexpr float kReach = 48.0f;
         const auto terrainBounds = [&](FortRecord& r, glm::vec2 lo, glm::vec2 hi, float yLo, float yHi) {
+            const float slope = GentlestBank(r);
+            const float look = slope < kFortRockFace ? kReach : 24.0f;
             float gLo = yLo, gHi = yHi;
-            for (float z = lo.y - 24.0f; z <= hi.y + 24.0f; z += 2.0f)
-                for (float x = lo.x - 24.0f; x <= hi.x + 24.0f; x += 2.0f) {
+            for (float z = lo.y - look; z <= hi.y + look; z += 2.0f)
+                for (float x = lo.x - look; x <= hi.x + look; x += 2.0f) {
                     const float g = ground(glm::vec2(x, z));
                     gLo = std::min(gLo, g);
                     gHi = std::max(gHi, g);
                 }
-            const float reach = std::min(24.0f, std::max(yHi - gLo, gHi - yLo) / kFortRockFace + 1.0f);
+            const float reach = std::min(look, std::max(yHi - gLo, gHi - yLo) / slope + 1.0f);
             SetFortBounds(r, vs, lo - reach, hi + reach, std::min(gLo, yLo) - 1.5f, std::max(gHi, yHi) + 1.0f);
         };
-        const auto crag = [&](const std::vector<glm::vec2>& outline, float top, uint8_t face, uint8_t fill, uint8_t cover, uint8_t trim = 0) {
+        // A crag at `top` round `outline`; `banks` the cut bank's slope of the edge from each corner to the next (none: all
+        // sheer), `trim` its FortTrim bits.
+        const auto crag = [&](const std::vector<glm::vec2>& outline, float top, uint8_t face, uint8_t fill, uint8_t cover, uint8_t trim = 0,
+                              const std::vector<float>& banks = {}) {
             FortRecord r;
             r.shape = FortShape::Crag;
             r.trim = trim;
@@ -153,9 +164,9 @@ namespace vortex::voxel::fortplan {
             r.cover = cover;
             r.hi = Y(top);
             glm::vec2 lo(1.0e30f), hi(-1.0e30f);
-            for (const glm::vec2 q : outline) {
-                const glm::vec2 w = P(q.x, q.y);
-                r.points.push_back(glm::vec3(w.x, w.y, 0.0f));
+            for (size_t k = 0; k < outline.size(); ++k) {
+                const glm::vec2 w = P(outline[k].x, outline[k].y);
+                r.points.push_back(glm::vec3(w.x, w.y, k < banks.size() ? banks[k] : 0.0f));
                 ++r.corners;
                 lo = glm::min(lo, w);
                 hi = glm::max(hi, w);
@@ -175,40 +186,15 @@ namespace vortex::voxel::fortplan {
             }
             return out;
         };
-        // The terraces (castle-siege.md "The castle on its hill"): the outer ward's (its edges masonry retaining walls),
-        // the barbican's, the core's, the Horn's rock and the keep's rock (the Anvil), each at its ward's level.
         const auto& t = plan.terraces;
-        crag({{-2.5f, -2.5f}, {117.5f, -2.5f}, {117.5f, 27.0f}, {117.5f, 53.0f}, {29.0f, 53.0f}, {10.0f, 51.0f}, {9.0f, 23.0f}, {-2.5f, 23.0f}},
-             t[kFortWardOuter], m.granite, m.stone, m.dirt, FortTrim_Ward);
-        // The barbican's terrace under its court, its walls, its gate towers' fronts and the outer ward's west lobe outside
-        // its south wall (no ledge of the outer ward stands against its faces).
-        // Where the land round it stands over its court (the south and the west), a berm 3 m wide at its level keeps its
-        // faces free.
-        crag({{-3.0f, -2.5f}, {14.0f, -2.5f}, {14.0f, 9.0f}, {16.5f, 9.0f}, {16.5f, 21.0f}, {9.0f, 21.0f}, {9.0f, 26.0f}, {-3.0f, 26.0f}}, t[kFortWardBarbican],
-             m.granite, m.stone, m.gravel, FortTrim_Ward);
-        // The bridge's apron: a paved landing at the barbican's level before the drawbridge, where the road ends.
-        crag({{-15.0f, 7.0f}, {-8.0f, 7.0f}, {-8.0f, 17.0f}, {-15.0f, 17.0f}}, t[kFortWardBarbican], m.stone, m.stone, m.gravel);
-        crag({{29.0f, 28.5f}, {90.0f, 28.5f}, {90.0f, 49.0f}, {70.0f, 50.0f + jitter(1)}, {50.0f, 49.5f + jitter(2)}, {29.0f, 49.0f}}, t[kFortWardCore],
-             m.granite, m.stone, m.dirt, FortTrim_Ward);
-        crag(rough(21.0f, 39.5f, 8.0f, 8.5f, 12, 1.5f, 10), t[kFortWardHorn], m.basalt, m.basalt, m.basalt, FortTrim_Ward);
-        {
-            // The Anvil: a rectangle of 10 corners round the keep, each corner pushed out by up to 1.5 m.
-            std::vector<glm::vec2> o = {{89.0f, 27.5f}, {102.0f, 27.0f}, {117.5f, 27.0f}, {117.5f, 40.0f}, {117.5f, 53.0f},
-                                        {108.0f, 53.0f}, {96.0f, 53.0f}, {89.0f, 52.5f}, {88.5f, 46.0f}, {89.0f, 34.0f}};
-            for (size_t k = 0; k < o.size(); ++k) {
-                if (k >= 2 && k <= 4) continue;   // the east side meets the neck ditch straight
-                const glm::vec2 d = glm::vec2(o[k].x - kKeepX, o[k].y - kKeepZ);
-                o[k] += d / Length(d) * (1.5f * jitter(20 + int(k)));
-            }
-            o[8].x = 88.5f;   // the timber stair's landing stays where it is
-            o[9].x = 89.0f;
-            crag(o, t[kFortWardKeep], m.basalt, m.basalt, m.basalt, FortTrim_Ward);
-        }
+        constexpr float kEarth = 1.0f, kRock = 2.0f, kSheer = 0.0f;   // the banks' slopes (metres up per metre out)
+        const uint8_t earth = FortTrim_EarthBank;
         bool berm = false, eastBerm = false;
         // Routes round the terraces (castle-siege.md "The castle on its hill" 6, 7). Where the hill outside the north and
         // east curtain stands over the outer ward, a berm 7 m wide is cut at the ward's level along the walls' foot (a
         // walk round the curtain, open to the land where the hill falls to it); where it stands over the keep's rock, a
-        // neck ditch 8 m wide and 8 m under the rock parts it from the hill.
+        // neck ditch 8 m wide and 8 m under the rock parts it from the hill (planned after the terraces below it).
+        bool neckDitch = false;
         {
             float north = -1.0e30f, east = -1.0e30f, neck = -1.0e30f;
             for (float x = 84.0f; x <= 118.0f; x += 2.0f) north = std::max(north, ground(P(x, -6.0f)) - H0);
@@ -218,24 +204,29 @@ namespace vortex::voxel::fortplan {
             const float bermLevel = t[kFortWardOuter] - 1.25f;
             berm = north > t[kFortWardOuter] + 2.0f;
             eastBerm = east > t[kFortWardOuter] + 2.0f;
-            if (berm) crag({{84.0f, -9.5f}, {124.0f, -9.5f}, {124.0f, -2.5f}, {84.0f, -2.5f}}, bermLevel, m.stone, m.stone, m.gravel);
-            if (eastBerm) crag({{117.5f, -9.5f}, {124.0f, -9.5f}, {124.0f, 27.0f}, {117.5f, 27.0f}}, bermLevel, m.stone, m.stone, m.gravel);
+            if (berm)
+                crag({{84.0f, -9.5f}, {124.0f, -9.5f}, {124.0f, -2.5f}, {84.0f, -2.5f}}, bermLevel, m.stone, m.stone, m.gravel, earth,
+                     {kEarth, kEarth, kSheer, kEarth});
+            if (eastBerm)
+                crag({{117.5f, -9.5f}, {124.0f, -9.5f}, {124.0f, 27.0f}, {117.5f, 27.0f}}, bermLevel, m.stone, m.stone, m.gravel, earth,
+                     {kEarth, kEarth, kEarth, kSheer});
             // The neck ditch runs round the rock's east side and on along its south side where the hill stands near the
             // keep's terrace (an L, 8 m under it).
             for (float x = 100.0f; x <= 117.5f; x += 2.0f) neck = std::max(neck, ground(P(x, 56.0f)) - H0 + 2.0f);
-            if (neck > t[kFortWardKeep] - 4.0f)
-                crag({{117.5f, 27.0f}, {125.5f, 27.0f}, {125.5f, 59.0f}, {104.0f, 59.0f}, {104.0f, 53.0f}, {117.5f, 53.0f}}, t[kFortWardKeep] - 8.0f, m.basalt,
-                     m.basalt, m.gravel);
+            neckDitch = neck > t[kFortWardKeep] - 4.0f;
         }
-        crag({{-8.0f, -4.0f}, {-3.0f, -4.0f}, {-3.0f, 24.0f}, {-8.0f, 24.0f}}, t[kFortWardBarbican] - 5.0f, m.basalt, m.basalt, m.gravel);
-        // A road (or a path) along `line` (plan x, z) with its bed `h` (over the base) at each point, `half` wide each side.
+        // A road (or a path) along `line` (plan x, z) with its bed `h` (over the base) at each point, `half` wide each side;
+        // its banks earth, 1 in 1.
         const auto road = [&](const std::vector<glm::vec2>& line, const std::vector<float>& h, float half) {
             FortRecord r;
             r.shape = FortShape::Road;
+            r.trim = earth;
             r.id = m.basalt;
             r.fill = m.stone;
             r.cover = m.gravel;
             r.half = half;
+            r.height = kEarth;
+            r.length = kEarth;
             glm::vec2 lo(1.0e30f), hi(-1.0e30f);
             float yLo = 1.0e30f, yHi = -1.0e30f;
             for (size_t i = 0; i < line.size(); ++i) {
@@ -281,7 +272,8 @@ namespace vortex::voxel::fortplan {
             h.erase(h.begin(), h.begin() + std::ptrdiff_t(first));
             campLevel = h[0];
             campX = line[0].x;
-            crag({{campX - 7.0f, 67.0f}, {campX + 7.0f, 67.0f}, {campX + 7.0f, 81.0f}, {campX - 7.0f, 81.0f}}, campLevel, m.stone, m.stone, m.gravel);
+            crag({{campX - 7.0f, 67.0f}, {campX + 7.0f, 67.0f}, {campX + 7.0f, 81.0f}, {campX - 7.0f, 81.0f}}, campLevel, m.stone, m.stone, m.gravel, earth,
+                 {kEarth, kEarth, kEarth, kEarth});
             road(line, h, 2.0f);
         }
         // The north path (castle-siege.md "The castle on its hill" 7): from the bridge's apron north past the ditch's end,
@@ -306,6 +298,49 @@ namespace vortex::voxel::fortplan {
                 plan.walkTargets.push_back(P3(100.0f, t[kFortWardOuter] - 1.25f, -6.0f));   // on the north berm
                 if (eastBerm) plan.walkTargets.push_back(P3(121.0f, t[kFortWardOuter] - 1.25f, 24.0f));   // at the east berm's end
             }
+        }
+        // The ditch before the barbican, after the roads (the ring road's fill bank beside it would fill its edge): banked in
+        // rock on every side; the barbican, the outer ward and the apron, planned after it, set their own level over its
+        // banks, so it stands sheer under them and banked where it meets the land.
+        crag({{-8.0f, -4.0f}, {-3.0f, -4.0f}, {-3.0f, 24.0f}, {-8.0f, 24.0f}}, t[kFortWardBarbican] - 5.0f, m.basalt, m.basalt, m.gravel, 0,
+             {kRock, kRock, kRock, kRock});
+        // The terraces (castle-siege.md "The castle on its hill"): the outer ward's (its edges masonry retaining walls),
+        // the barbican's, the core's, the Horn's rock and the keep's rock (the Anvil), each at its ward's level. An edge that
+        // faces the land banks the hill; an edge that meets another ward (the Anvil's and its foot on the outer ward's east
+        // and south, the barbican's inner sides) is that ward's face and stays sheer. The core and the Horn stand inside the
+        // outer ward's outline: all their edges meet a ward.
+        crag({{-2.5f, -2.5f}, {117.5f, -2.5f}, {117.5f, 27.0f}, {117.5f, 53.0f}, {88.5f, 53.0f}, {29.0f, 53.0f}, {10.0f, 51.0f}, {9.0f, 23.0f}, {-2.5f, 23.0f}},
+             t[kFortWardOuter], m.granite, m.stone, m.dirt, FortTrim_Ward | earth, {kEarth, kEarth, kSheer, kSheer, kEarth, kEarth, kEarth, kEarth, kEarth});
+        // The barbican's terrace under its court, its walls, its gate towers' fronts and the outer ward's west lobe outside
+        // its south wall (no ledge of the outer ward stands against its faces).
+        // Where the land round it stands over its court (the south and the west), a berm 3 m wide at its level keeps its
+        // faces free.
+        crag({{-3.0f, -2.5f}, {14.0f, -2.5f}, {14.0f, 9.0f}, {16.5f, 9.0f}, {16.5f, 21.0f}, {9.0f, 21.0f}, {9.0f, 26.0f}, {-3.0f, 26.0f}}, t[kFortWardBarbican],
+             m.granite, m.stone, m.gravel, FortTrim_Ward | earth, {kEarth, kSheer, kSheer, kSheer, kSheer, kSheer, kEarth, kEarth});
+        // The bridge's apron: a paved landing at the barbican's level before the drawbridge, where the road ends.
+        crag({{-15.0f, 7.0f}, {-8.0f, 7.0f}, {-8.0f, 17.0f}, {-15.0f, 17.0f}}, t[kFortWardBarbican], m.stone, m.stone, m.gravel, earth,
+             {kEarth, kEarth, kEarth, kEarth});
+        crag({{29.0f, 28.5f}, {90.0f, 28.5f}, {90.0f, 49.0f}, {70.0f, 50.0f + jitter(1)}, {50.0f, 49.5f + jitter(2)}, {29.0f, 49.0f}}, t[kFortWardCore],
+             m.granite, m.stone, m.dirt, FortTrim_Ward);
+        crag(rough(21.0f, 39.5f, 8.0f, 8.5f, 12, 1.5f, 10), t[kFortWardHorn], m.basalt, m.basalt, m.basalt, FortTrim_Ward);
+        // The neck ditch, after the outer ward (whose banks would cut its floor) and before the Anvil over it: sheer where
+        // the Anvil stands over it, banked in rock where it meets the hill.
+        if (neckDitch)
+            crag({{117.5f, 27.0f}, {125.5f, 27.0f}, {125.5f, 59.0f}, {104.0f, 59.0f}, {104.0f, 53.0f}, {117.5f, 53.0f}}, t[kFortWardKeep] - 8.0f, m.basalt,
+                 m.basalt, m.gravel, 0, {kRock, kRock, kRock, kRock, kSheer, kSheer});
+        {
+            // The Anvil: a rectangle of 10 corners round the keep, each corner pushed out by up to 1.5 m; its rock banked
+            // where the hill stands over it.
+            std::vector<glm::vec2> o = {{89.0f, 27.5f}, {102.0f, 27.0f}, {117.5f, 27.0f}, {117.5f, 40.0f}, {117.5f, 53.0f},
+                                        {108.0f, 53.0f}, {96.0f, 53.0f}, {89.0f, 52.5f}, {88.5f, 46.0f}, {89.0f, 34.0f}};
+            for (size_t k = 0; k < o.size(); ++k) {
+                if (k >= 2 && k <= 4) continue;   // the east side meets the neck ditch straight
+                const glm::vec2 d = glm::vec2(o[k].x - kKeepX, o[k].y - kKeepZ);
+                o[k] += d / Length(d) * (1.5f * jitter(20 + int(k)));
+            }
+            o[8].x = 88.5f;   // the timber stair's landing stays where it is
+            o[9].x = 89.0f;
+            crag(o, t[kFortWardKeep], m.basalt, m.basalt, m.basalt, FortTrim_Ward, std::vector<float>(o.size(), kRock));
         }
         mark(FortPart::Site);
     }

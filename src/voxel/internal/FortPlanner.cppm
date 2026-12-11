@@ -118,9 +118,38 @@ namespace vortex::voxel::fortplan {
 
     /// A terrain record's surface at p (metres) over the ground g; `d` gets the distance out of its outline or bed
     /// (negative or 0 on it) and `top` its own level there.
+    ///
+    /// Past its outline a terrain record cuts the ground down to a bank and fills it up to one. A Crag whose corners carry
+    /// a slope in their third value (castle-siege.md "The castle on its hill" 8; the edge from corner k to corner k + 1
+    /// takes corner k's) cuts to the lowest of `top` + slope x the distance to each such edge whose outer side p is on and
+    /// not past an end whose neighbour has slope 0: a bank that follows the banked edges and turns round the corners
+    /// between them, and no cut at all off an edge of slope 0 (another ward's face) or past the corner where a banked edge
+    /// meets one. Any
+    /// other Crag cuts to a bank of `height` (land.md "Foundations"), a Road to one of `height`; both fill to one of
+    /// `length`. A slope of 0 is a sheer face (kFortRockFace).
     inline float TerrainSurface(const FortRecord& r, glm::vec2 p, float g, float& d, float& top) {
+        float edgeRise = 1.0e30f;   // the lowest rise of the banked edges' banks at p
         if (r.shape == FortShape::Crag) {
-            d = OutlineDistance(r, p);
+            float best = 1.0e30f, area = 0.0f;
+            bool inside = false;
+            for (int i = 0, j = int(r.corners) - 1; i < int(r.corners); j = i++)
+                area += r.points[size_t(j)].x * r.points[size_t(i)].y - r.points[size_t(i)].x * r.points[size_t(j)].y;
+            for (int i = 0, j = int(r.corners) - 1; i < int(r.corners); j = i++) {
+                const glm::vec2 a(r.points[size_t(j)].x, r.points[size_t(j)].y), b(r.points[size_t(i)].x, r.points[size_t(i)].y);
+                if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y)) inside = !inside;
+                const glm::vec2 e = b - a;
+                const float u = Dot(p - a, e) / std::max(Dot(e, e), 1.0e-6f);
+                const float t = std::clamp(u, 0.0f, 1.0f);
+                const float dist = Length(p - (a + e * t));
+                best = std::min(best, dist);
+                // Only on its outer side, and not past an end whose neighbour is sheer: the bank does not reach round a
+                // corner (or on along a straight run) into the ward past a sheer edge.
+                const int prev = (j + int(r.corners) - 1) % int(r.corners);
+                const float side = e.x * (p.y - a.y) - e.y * (p.x - a.x);
+                const bool past = (u < 0.0f && r.points[size_t(prev)].z <= 0.0f) || (u > 1.0f && r.points[size_t(i)].z <= 0.0f);
+                if (r.points[size_t(j)].z > 0.0f && side * area < 0.0f && !past) edgeRise = std::min(edgeRise, r.points[size_t(j)].z * dist);
+            }
+            d = inside ? -best : best;
             top = r.hi;
         } else {
             float best = 1.0e30f;
@@ -142,10 +171,21 @@ namespace vortex::voxel::fortplan {
             d = best - r.half;
         }
         if (d <= 0.0f) return top;
-        // A crag's banks: `height` the cut's slope, `length` the fill's (land.md "Foundations"); 0 is a sheer rock face.
-        const float cut = r.shape == FortShape::Crag && r.height > 0.0f ? r.height : kFortRockFace;
-        const float fill = r.shape == FortShape::Crag && r.length > 0.0f ? r.length : kFortRockFace;
-        return std::clamp(g, top - fill * d, top + cut * d);
+        const float fill = r.length > 0.0f ? r.length : kFortRockFace;
+        const float cutTop = edgeRise < 1.0e29f ? top + edgeRise : top + (r.height > 0.0f ? r.height : kFortRockFace) * d;
+        return std::clamp(g, top - fill * d, std::max(cutTop, top - fill * d));
+    }
+
+    /// The steepest bank a terrain record cuts or fills past its level part (metres up per metre out; kFortRockFace when
+    /// it has none): its records' bounds reach as far as the gentlest bank climbs (FortPlanner::Terrain).
+    inline float GentlestBank(const FortRecord& r) {
+        float s = kFortRockFace;
+        if (r.shape == FortShape::Crag)
+            for (int k = 0; k < int(r.corners); ++k)
+                if (r.points[size_t(k)].z > 0.0f) s = std::min(s, r.points[size_t(k)].z);
+        if (r.height > 0.0f) s = std::min(s, r.height);
+        if (r.length > 0.0f) s = std::min(s, r.length);
+        return s;
     }
 
     /// The plan's levels (castle-siege.md "Heights and sections") at plan point (x, z), for the frame's choice: the
