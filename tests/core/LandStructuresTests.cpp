@@ -446,7 +446,7 @@ TEST(LandStructures, SummitTowerIsTheSameOnTwoBakes) {
     EXPECT_EQ(flat, FortPlanHash(PlanSummitTower(m, 0.125f, {10.0f, -4.0f}, 1, 12.0f, 10.5f).plan));
     const uint64_t pinned = hash * 0x100000001b3ull ^ flat;
     std::printf("Summit tower golden hash: 0x%016llxull\n", static_cast<unsigned long long>(pinned));
-    EXPECT_EQ(pinned, 0xb5e3c8d8ba704507ull);
+    EXPECT_EQ(pinned, 0xe4c570f4cb13beb5ull);
 }
 
 // summit-tower.md "The site": one tower on the map's landmark, a Landmark of the summit's role, no other site within the
@@ -469,9 +469,11 @@ TEST(LandStructures, TheSummitTowerStandsOnTheLandmark) {
         if (&s != tower) EXPECT_GE(glm::length(s.at - tower->at), 36.0f) << LandStructureName(s.kind);
     const SummitTowerCourse course = SummitTowerCourseOf(*tower);
     ASSERT_TRUE(course.placed);
-    ASSERT_EQ(course.stages.size(), 8u);
+    ASSERT_EQ(course.stages.size(), 9u);
+    EXPECT_EQ(course.slabs.size(), 6u);
     for (size_t k = 0; k < course.stages.size(); ++k) {
-        EXPECT_EQ(course.StageAt(course.stages[k].start), static_cast<int>(k));
+        ASSERT_FALSE(course.stages[k].steps.empty());
+        EXPECT_EQ(course.StageAt(course.stages[k].steps.front().from), static_cast<int>(k));
         EXPECT_GT(course.topFloor, course.stages[k].goalFloor - 0.01f);
     }
     EXPECT_EQ(course.StageAt(glm::vec3(tower->at.x, course.topFloor + 0.05f, tower->at.y)), SummitTowerCourse::kTop);

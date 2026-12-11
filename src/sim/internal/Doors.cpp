@@ -44,6 +44,16 @@ namespace vortex::sim {
             const double dx = a.x - b.x, dz = a.z - b.z;
             return std::sqrt(dx * dx + dz * dz);
         }
+        /// [tower-2d] A sliding slab's segments: j even slides it out at `phase + (j / 2) * period`, j odd back in `out` later.
+        uint32_t SlabStart(const BuildingDoor& d, int64_t j) {
+            return static_cast<uint32_t>(d.phaseTicks + (j / 2) * d.periodTicks + ((j & 1) != 0 ? d.outTicks : 0));
+        }
+        /// The newest segment that starts at or before `tick`, -1 before the first.
+        int64_t SlabSegmentAt(const BuildingDoor& d, int64_t tick) {
+            if (d.periodTicks == 0 || tick < d.phaseTicks) return -1;
+            const int64_t t = tick - d.phaseTicks, n = t / d.periodTicks;
+            return 2 * n + (t - n * d.periodTicks >= d.outTicks ? 1 : 0);
+        }
     }
 
     std::vector<BuildingDoor> PlanBuildingDoors(const voxel::LandStructures& structures, float voxelSize, const voxel::WorldMaterials& m) {
@@ -104,6 +114,47 @@ namespace vortex::sim {
                 const auto jambVoxel = [&](int y) { return alongX ? glm::ivec3(jamb, y, through) : glm::ivec3(through, y, jamb); };
                 t.desc.anchorCount = 2;
                 t.desc.anchors = {jambVoxel(y0 + 1), jambVoxel(y0 + height - 2)};
+                out.push_back(std::move(door));
+            }
+            if (site.kind != voxel::LandStructureKind::SummitTower) continue;
+            // [tower-2d] The summit tower's sliding slabs: granite slabs that slide out of the wall into the stair and back.
+            const voxel::SummitTowerCourse course = voxel::SummitTowerCourseOf(site);
+            for (size_t k = 0; k < course.slabs.size() && k < 8; ++k) {
+                const voxel::SummitTowerSlab& slab = course.slabs[k];
+                const glm::ivec3 lo(EdgeOf(slab.box.min.x, vs), EdgeOf(slab.box.min.y, vs), EdgeOf(slab.box.min.z, vs));
+                const glm::ivec3 hi(EdgeOf(slab.box.max.x, vs), EdgeOf(slab.box.max.y, vs), EdgeOf(slab.box.max.z, vs));
+                const glm::ivec3 size = hi - lo;
+                const int travel = static_cast<int>(std::lround(slab.travel / vs));
+                if (glm::any(glm::lessThan(size, glm::ivec3(1))) || glm::any(glm::greaterThan(size, glm::ivec3(255))) || travel < 1 || travel > 255)
+                    continue;
+                voxel::VoxelVolume volume(size);
+                const uint8_t granite = m.granite != 0 ? m.granite : m.stone;
+                for (int z = 0; z < size.z; ++z)
+                    for (int y = 0; y < size.y; ++y)
+                        for (int x = 0; x < size.x; ++x) volume.Set(x, y, z, granite);
+                BuildingDoor door;
+                door.key = static_cast<uint32_t>(si) * 8U + static_cast<uint32_t>(k);
+                door.kind = site.kind;
+                door.middle = glm::dvec3(0.5f * (slab.box.min + slab.box.max));
+                door.middle.y = slab.box.max.y;
+                door.keepClear = kDoorKeepClearMin;
+                door.periodTicks = voxel::kTowerSlabPeriod;
+                door.phaseTicks = slab.phaseTicks;
+                door.outTicks = slab.outTicks;
+                TemplateMechanism& t = door.leaf;
+                t.model = std::make_shared<voxel::VoxelModel>(std::move(volume), voxel::kWorldPalette, "tower slab");
+                t.spawnVoxel = lo + slab.inward * travel;   // p = 0: in the wall's slot
+                t.desc.kind = scene::MechanismKind::Portcullis;
+                t.desc.flags = 0;
+                const glm::ivec3 outward = -slab.inward;
+                t.desc.axis = static_cast<uint8_t>(outward.x > 0 ? 0 : outward.x < 0 ? 1 : outward.z > 0 ? 4 : 5);
+                t.desc.minPos = 0;
+                t.desc.maxPos = static_cast<int16_t>(travel * 16);
+                t.desc.openTicks = voxel::kTowerSlabSlideOut;
+                t.desc.closeTicks = voxel::kTowerSlabSlideIn;
+                t.desc.useBox = t.desc.blockBox = t.desc.hingeBox = {glm::ivec3(0), size};
+                t.desc.pushAxis = 2;   // a player caught as it comes out goes up or down, never into the wall
+                t.desc.anchorCount = 0;
                 out.push_back(std::move(door));
             }
         }
@@ -175,6 +226,26 @@ namespace vortex::sim {
             ++it;
         }
 
+        // [tower-2d] The live sliding slabs' next segment, kSlabLeadTicks ahead of its start (a server sends it).
+        const auto drive = [&](scene::Entity e, const BuildingDoor& door, bool emit) {
+            scene::Mechanism* mech = scene.TryGet<scene::Mechanism>(e);
+            if (door.periodTicks == 0 || !mech || mech->track.count == 0) return;
+            const int64_t j = SlabSegmentAt(door, static_cast<int64_t>(tick) + kSlabLeadTicks);
+            if (j < 0) return;
+            const uint32_t start = SlabStart(door, j);
+            if (mech->track.Newest().startTick >= start) return;
+            MechanismSegment seg;
+            seg.startTick = start;
+            seg.startPos = PositionAt(*mech, start);
+            seg.targetPos = (j & 1) == 0 ? mech->desc.maxPos : mech->desc.minPos;
+            seg.durationTicks = SegmentDuration(seg.startPos, seg.targetPos, mech->desc);
+            seg.flags = 0;
+            PushSegment(mech->track, seg);
+            if (emit) result.moves.push_back({e, seg});
+        };
+        for (const auto& [key, e] : m_Live)
+            if (const BuildingDoor* door = Find(key)) drive(e, *door, true);
+
         // 3. The candidates, nearest first.
         if (players.empty()) return result;
         std::vector<std::pair<double, uint32_t>> wanted;
@@ -213,11 +284,17 @@ namespace vortex::sim {
             // A doorway with no solid jamb (a ruin's gap, a test field) gives the hinge nothing to rest in: no anchors, or
             // the door would be freed at once.
             scene::MechanismDesc& desc = one.mechanisms.back().desc;
+            // A sliding slab starts where its cycle has it now (its segment under way at the build: its end).
+            if (door.periodTicks > 0) {
+                const int64_t j = SlabSegmentAt(door, static_cast<int64_t>(tick));
+                one.mechanisms.back().initialPos = j >= 0 && (j & 1) == 0 ? desc.maxPos : desc.minPos;
+            }
             if (desc.anchorCount == 2 && world.GetVoxel(desc.anchors[0]) == 0 && world.GetVoxel(desc.anchors[1]) == 0) desc.anchorCount = 0;
             const std::vector<scene::Entity> e = CreateTemplateMechanisms(simulation, one);
             if (e.empty() || e.front() == scene::kNoEntity) continue;
             m_Live[key] = e.front();
             result.built.emplace_back(key, e.front());
+            drive(e.front(), door, false);   // its spawn carries the segment
             ++made;
         }
         return result;
