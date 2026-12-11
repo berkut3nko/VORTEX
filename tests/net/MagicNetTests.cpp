@@ -983,6 +983,57 @@ TEST(Magic, AHeldStreamPoursPulsesOnTheServerAndReplicates) {
     EXPECT_TRUE(y.HashesEqual());
 }
 
+// The playtest of 2026-12-10 ("molten pour locked to one direction (like west)"): a client streams Molten Pour at
+// yaws of 0, 90, 180 and 270 degrees, one short hold each; the server pours every pulse along the yaw the input
+// carries (the CastFx's landing lies along the look from its origin), and the terrain agrees.
+TEST(Magic, AStreamPoursAlongTheClientsYaw) {
+    SpellYard y;
+    ASSERT_TRUE(y.started);
+    constexpr uint16_t kYaws[] = {0, 16384, 32768, 49152};
+    constexpr uint32_t kHold = 12, kGap = 30;
+    uint32_t start = 0;
+    const int16_t down = sim::QuantizePitch(-0.45f);
+    const auto controls = [&](SpellYard::Bot& bot) {
+        const uint32_t tick = bot.client->PredictTick();
+        sim::PlayerInput in;
+        if (start == 0 || tick < start) return in;
+        const uint32_t k = (tick - start) / (kHold + kGap);
+        if (k >= std::size(kYaws)) return in;
+        in.yaw = kYaws[k];
+        in.pitch = down;
+        if ((tick - start) % (kHold + kGap) < kHold) {
+            in.buttons = sim::PlayerButton_Charge;
+            in.spell = static_cast<uint8_t>(sim::kMoltenPour | sim::kStreamSpellFlag);
+        }
+        return in;
+    };
+    SpellYard::Bot& caster = y.AddBot(controls);
+    y.AddBot();
+    StreamWatcher watcher;
+    y.Watch(watcher);
+    ASSERT_TRUE(y.Join());
+    y.Passes(30);
+    const uint8_t slot = caster.client->Slot();
+    start = caster.client->PredictTick() + 5;
+    y.Passes(static_cast<int>(std::size(kYaws) * (kHold + kGap)) + 180);
+    EXPECT_EQ(y.server.Stats().spellsRefused, 0u);
+    std::vector<net::CastFx> pulses;
+    for (const auto& [seq, event] : watcher.Events())
+        if (const net::CastFx* fx = std::get_if<net::CastFx>(&event); fx != nullptr && fx->slot == slot + 1 && fx->spell == sim::kMoltenPour)
+            pulses.push_back(*fx);
+    ASSERT_EQ(pulses.size(), std::size(kYaws) * ((kHold + 11) / 12)) << "one pulse a hold";
+    for (size_t i = 0; i < pulses.size(); ++i) {
+        const glm::vec3 look = sim::LookDirection(kYaws[i], down);
+        const glm::dvec2 flat = glm::normalize(glm::dvec2(look.x, look.z));
+        const glm::dvec2 way(pulses[i].hitQ.x - pulses[i].originQ.x, pulses[i].hitQ.z - pulses[i].originQ.z);
+        const double along = glm::dot(way, flat), across = std::abs(way.x * flat.y - way.y * flat.x);
+        std::printf("stream: yaw %5u: the pulse lands %.0f q along the look, %.0f q across\n", unsigned{kYaws[i]}, along, across);
+        EXPECT_GT(along, 128.0) << "yaw " << kYaws[i] << ": more than a metre ahead";
+        EXPECT_LT(across, 0.15 * along) << "yaw " << kYaws[i] << ": on the look's line";
+    }
+    EXPECT_TRUE(y.HashesEqual());
+}
+
 // [spread-S2]: fire in a session. The server places a planks slab and a pitch puddle on it; its fire runs as masked
 // map ops, every client burns the same voxels (equal hashes while it burns), the pitch is gone within the fire rule's
 // bound, and the whole fire burns out.
