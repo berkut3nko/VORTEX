@@ -557,6 +557,8 @@ namespace vortex::voxel::landbuild {
         case LandStructureKind::GoblinDungeon: GoblinDungeon(); break;
         case LandStructureKind::VillageWall: VillageWall(); break;
         case LandStructureKind::SummitTower: SummitTower(); break;
+        case LandStructureKind::TallyShrine: TallyShrine(); break;
+        case LandStructureKind::Footpath: Footpath(); break;
         }
         const glm::vec2 lo = glm::vec2(float(m_Site.min.x), float(m_Site.min.z)) * vs - m_Site.at;
         const glm::vec2 hi = glm::vec2(float(m_Site.max.x), float(m_Site.max.z)) * vs - m_Site.at;

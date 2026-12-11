@@ -264,6 +264,7 @@ namespace vortex {
         constexpr uint64_t kCastle = Art({"#.#.#", "#####", "#####", "##.##", "#...#", "#...#", "#####", ".....", "....."});
         constexpr uint64_t kDungeon = Art({".....", ".###.", "#...#", "#...#", "#.#.#", "#.#.#", "#####", ".....", "....."});
         constexpr uint64_t kSite = Art({".....", "..#..", ".#.#.", "#...#", ".#.#.", "..#..", ".....", ".....", "....."});
+        constexpr uint64_t kShrine = Art({".###.", "#####", ".#.#.", ".#.#.", ".#.#.", ".#.#.", "#####", "#####", "....."});
         constexpr uint64_t kSpawn = Art({"##...", "####.", "#####", "##...", "#....", "#....", "#....", "#....", "....."});
         constexpr uint64_t kDot = Art({".....", ".....", ".....", ".###.", ".###.", ".###.", ".....", ".....", "....."});
         constexpr uint64_t kCross = Art({".....", ".....", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", ".....", "....."});
@@ -284,6 +285,7 @@ namespace vortex {
             case 3: return kDungeon;
             case 4: return kTower;
             case 6: return kSpawn;
+            case 7: return kShrine;
             default: return kSite;
         }
     }
