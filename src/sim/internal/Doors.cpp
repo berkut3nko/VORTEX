@@ -51,7 +51,11 @@ namespace vortex::sim {
         const float vs = voxelSize;
         for (size_t si = 0; si < structures.sites.size(); ++si) {
             const voxel::LandStructureSite& site = structures.sites[si];
-            if (site.group == voxel::LandStructureGroup::Dungeon || site.kind == voxel::LandStructureKind::VillageWall) continue;
+            // A puzzle site's doorways stay open (structures.md "Doors": the front shows the puzzle, the vault door is the
+            // Seal's place).
+            if (site.group == voxel::LandStructureGroup::Dungeon || site.group == voxel::LandStructureGroup::Puzzle ||
+                site.kind == voxel::LandStructureKind::VillageWall)
+                continue;
             for (size_t oi = 0; oi < site.plan.openings.size() && oi < 8; ++oi) {
                 const voxel::FortOpening& o = site.plan.openings[oi];
                 // The land structures' walls run along x or z (quarter turns): the leaf runs along the larger component.

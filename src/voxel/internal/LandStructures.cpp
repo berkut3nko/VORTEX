@@ -822,9 +822,9 @@ namespace vortex::voxel {
         // The tally shrines (structures.md "Placement", [site-1]): on high ground (2 m over its ring) or a lake shore
         // 40-150 m from a road, at most kShrines on a region, kShrineApart from each other shrine, 48 m and their reach
         // from the village and the landing (the spawns), facing the nearest road. Each gets a footpath from its steps
-        // straight to a road point (the nearest whose line is clear, of those within 30 m of the nearest): pieces of 8 m
-        // (Footpath sites of its cluster), clear of water, routes, Hollowkeep and every other lot, no steeper than
-        // kPathSlope. A shrine whose path finds no way is tried at the next place.
+        // straight to a road point (the nearest whose line is clear, of those within 30 m of the nearest and 60 degrees of
+        // the front): pieces of 8 m (Footpath sites of its cluster), clear of water, routes, Hollowkeep and every other
+        // lot, no steeper than kPathSlope. A shrine whose path finds no way is tried at the next place.
         {
             std::vector<glm::vec2> spawns;
             for (const LandPoint& p : map.points)
@@ -890,8 +890,11 @@ namespace vortex::voxel {
                         std::sort(ends.begin(), ends.end(), [](const auto& a, const auto& b) {
                             return a.first != b.first ? a.first < b.first : (a.second.x != b.second.x ? a.second.x < b.second.x : a.second.y < b.second.y);
                         });
-                        for (size_t e = 0; e < ends.size() && e < 16 && ends[e].first <= ends[0].first + 30.0f && line.empty(); ++e)
-                            line = pathLine(from, ends[e].second, lots.size() - 1);
+                        // Only ends ahead of the steps (within 60 degrees of the front): a line back would cross the shrine.
+                        for (size_t e = 0; e < ends.size() && e < 16 && ends[e].first <= ends[0].first + 30.0f && line.empty(); ++e) {
+                            const glm::vec2 d = ends[e].second - from;
+                            if (d.x * front.x + d.y * front.y >= 0.5f * ends[e].first) line = pathLine(from, ends[e].second, lots.size() - 1);
+                        }
                     }
                     if (line.empty()) {
                         out.sites.pop_back();

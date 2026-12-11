@@ -52,8 +52,9 @@ their tallies, the Unmaking's ruins).
 - **Look.** Shrines use granite and ashlar with slate roofs, as the chapel does; their glyphs are emissive ids
   ([puzzles.md](puzzles.md) "Readability"). Mines use the woodcutter camp's timber and the dungeon's torches. Every type
   keeps the setting's rule: no real sacred forms (setting.md 4.2).
-- **Doors.** A shrine's front doorway is open (no door: the puzzle must be seen from outside). A mine's entrance gets a
-  building door (`sim::PlanBuildingDoors`).
+- **Doors.** A shrine's front doorway is open (no door: the puzzle must be seen from outside). Since `[site-1]`
+  `sim::PlanBuildingDoors` hangs no leaf in a puzzle site's openings (the vault door is the Seal's place). A mine's
+  entrance gets a building door (`sim::PlanBuildingDoors`; a mine is not a puzzle site).
 - **Light.** Each type adds lanterns to `FortPlan::lights`. Since `[site-1]` the session client makes them too (the game's
   `BuildStructureLights`, client presentation, no wire; "Lights online" below).
 
@@ -104,8 +105,9 @@ screen is meant to break.
 **The footpath.** `LandStructureKind::Footpath`, sites of the shrine's cluster after it: a `Road` record each (a bed
 1.5 m wide of gravel over dirt, cut or filled to its line, a stone kerb where it stands more than 0.25 m on fill),
 pieces of 8 m (5 points 2 m apart on the natural ground), from 0.75 m past the walk's start (the steps' foot) straight to
-2 m short of a route point (the nearest whose line is clear, of those within 30 m of the nearest). Pieces rather than one site: a site's voxel bounds keep trees and plants away
-(`NearLandStructure`), and a diagonal path's bounds would clear a square of forest.
+2 m short of a route point (the nearest whose line is clear, of those within 30 m of the nearest and within 60 degrees
+of the front, so no line crosses back over the shrine). Pieces rather than one site: a site's voxel bounds keep trees
+and plants away (`NearLandStructure`), and a diagonal path's bounds would clear a square of forest.
 
 **Placement as built** (`voxel::PlanLandStructures`, after the summit tower, so no earlier site moves): candidate spots
 40-150 m from a route, 150 m from the village point, relief at most 4 m, and a rise of 2 m over the ring 40 m round or
