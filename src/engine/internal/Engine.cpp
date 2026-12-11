@@ -29,7 +29,11 @@ module vortex.engine;
 namespace vortex {
 
     void EngineConfig::ApplyCommandLine(const CommandLine& args) {
-        if (args.Has("--headless")) headless = true;
+        if (args.Has("--headless")) {
+            headless = true;
+            render.eyeAdaptation = false;   // exposure.md [eye-2]: stable pictures in every gate; --eye-adaptation turns it on
+        }
+        if (args.Has("--eye-adaptation")) render.eyeAdaptation = true;
         if (args.Has("--validation")) validation = true;
         if (args.Has("--no-audio")) audioOutput = audio::AudioOutput::Off;
         exitAfterFrames = static_cast<uint32_t>(args.GetInt("--frames", static_cast<int>(exitAfterFrames)));
@@ -44,6 +48,12 @@ namespace vortex {
         if (args.Has("--no-taa")) render.taa = false;
         if (args.Has("--no-checkerboard")) render.checkerboardLighting = false;
         if (args.Has("--no-light-shadows")) render.lightShadows = false;
+        // exposure.md "The light floor": the floor's luminance (linear, before exposure); 0 = none, the baseline of its checks.
+        if (args.Has("--light-floor")) {
+            const float floor = args.GetFloat("--light-floor", -1.0f);
+            if (!std::isfinite(floor) || floor < 0.0f || floor > 1.0f) Log::Warn("--light-floor expects 0..1: {} ignored", floor);
+            else render.lightFloor = floor;
+        }
         // perf.md "Point lights": the cap of shadowed lights in the lighting pass, for measuring.
         if (args.Has("--max-lights")) {
             const int n = args.GetInt("--max-lights", -1);
@@ -194,6 +204,14 @@ namespace vortex {
         std::shared_ptr<voxel::VoxelModel> ropeLink, chainLink;
         bool blastLog = false;   // Engine::SetBlastLog
         Engine::FrameTimes lastFrameTimes;   // Engine::LastFrameTimes
+        // exposure.md [eye-2]: the followed exposure, fed by the renderer's luma readback.
+        fx::EyeAdaptation eye;
+        uint64_t lumaSerial = 0;           // the renderer's serial of the last measure stepped
+        float eyeDt = 0.0f;                // seconds since that step
+        float eyeMin = 0.0f, eyeMax = 0.0f;   // the exposure's range over the run (the Exposure: line)
+        double eyeStepUs = 0.0;            // the follow's cost, summed and at most (the Exposure: line)
+        double eyeStepMaxUs = 0.0;
+        uint32_t eyeSteps = 0;
         // Fog of fog.md stage 1: the style, the blast-dust puffs on the engine's own clock (frame dt: headless runs are
         // reproducible) and their GPU records of this frame.
         fx::FogStyleId fogStyle = fx::FogStyleId::Default;
@@ -597,6 +615,30 @@ namespace vortex {
             }
             in.time = now;
             in.deltaTime = dt;
+            // exposure.md [eye-2]: with adaptation on the followed exposure replaces the ambient's night factor (it would
+            // count twice); off, the eye forgets and the next start takes its first measure at once.
+            if (s.renderer.Settings().eyeAdaptation) {
+                s.eyeDt += dt;
+                uint64_t serial = 0;
+                const std::span<const float> luma = s.renderer.LumaReadback(serial);
+                if (serial != s.lumaSerial && !luma.empty()) {
+                    const auto start = std::chrono::steady_clock::now();
+                    const bool first = !s.eye.HasMeasure();
+                    s.lumaSerial = serial;
+                    const float e = s.eye.Step(fx::LumaLogMean(luma, fx::kLumaWidth, fx::kLumaHeight), s.eyeDt);
+                    s.eyeDt = 0.0f;
+                    s.eyeMin = first ? e : std::min(s.eyeMin, e);
+                    s.eyeMax = first ? e : std::max(s.eyeMax, e);
+                    const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
+                    s.eyeStepUs += us;
+                    s.eyeStepMaxUs = std::max(s.eyeStepMaxUs, us);
+                    ++s.eyeSteps;
+                }
+                if (s.eye.HasMeasure()) in.sky.exposureScale = s.eye.Exposure();
+            } else if (s.eye.HasMeasure()) {
+                s.eye.Reset();
+                s.eyeDt = 0.0f;
+            }
 
             ++frame;
             const bool lastFrame = s.config.exitAfterFrames != 0 && frame >= s.config.exitAfterFrames;
@@ -829,6 +871,31 @@ namespace vortex {
 
     void Engine::SetBlastLog(bool on) { m_Impl->blastLog = on; }
     Engine::FrameTimes Engine::LastFrameTimes() const { return m_Impl->lastFrameTimes; }
+
+    std::string Engine::ExposureLine() {
+        const graphics::RenderStats& stats = m_Impl->renderer.Stats();
+        const graphics::RenderSettings& rs = m_Impl->renderer.Settings();
+        const std::string mean = stats.screenshotMean >= 0.0f ? std::format("{:.3f}", stats.screenshotMean) : std::string("-");
+        const Impl& s = *m_Impl;
+        std::string adaptation = "adaptation off";
+        if (rs.eyeAdaptation && s.eye.HasMeasure())
+            adaptation = std::format("adaptation on (target x{:.2f}, log2 luminance {:.2f}, x{:.2f}..x{:.2f} over the run, {} steps, "
+                                     "{:.1f} us mean, {:.1f} us max)",
+                                     s.eye.Target(), s.eye.Measured(), s.eyeMin, s.eyeMax, s.eyeSteps,
+                                     s.eyeStepUs / std::max<uint32_t>(s.eyeSteps, 1u), s.eyeStepMaxUs);
+        else if (rs.eyeAdaptation)
+            adaptation = "adaptation on (no measure yet)";
+        return std::format("Exposure: x{:.2f} (setting x{:.2f}, {} x{:.2f}), {}, light floor {:.4f} (dark brightness {} %), screen mean {}",
+                           stats.exposure, rs.exposure, rs.eyeAdaptation && s.eye.HasMeasure() ? "eye" : "ambient",
+                           stats.exposure / std::max(rs.exposure, 1.0e-6f), adaptation, stats.lightFloor,
+                           static_cast<int>(std::lround(rs.darkBrightness * 100.0f)), mean);
+    }
+
+    void Engine::SetEyeAdaptation(bool on) { m_Impl->renderer.Settings().eyeAdaptation = on; }
+    bool Engine::EyeAdaptationOn() const { return m_Impl->renderer.Settings().eyeAdaptation; }
+    float Engine::EyeExposure() const { return m_Impl->eye.HasMeasure() ? m_Impl->eye.Exposure() : 0.0f; }
+    float Engine::EyeTarget() const { return m_Impl->eye.HasMeasure() ? m_Impl->eye.Target() : 0.0f; }
+
     const FxSummary& Engine::Fx() const { return m_Impl->fx; }
     void Engine::AddSkippedBlast() { ++m_Impl->fx.skipped; }
 
@@ -841,6 +908,9 @@ namespace vortex {
         // [ui-1] The fog preset and the sky detail change at once (both are per-frame uniforms and a pipeline pick).
         if (settings.fog != previous.fog) rs.fogPreset = static_cast<graphics::FogPreset>(std::clamp(static_cast<int>(settings.fog), 1, 3));
         if (settings.skyDetail != previous.skyDetail) rs.skyDetail = settings.skyDetail;
+        if (settings.darkBrightness != previous.darkBrightness)   // exposure.md "The light floor"
+            rs.darkBrightness = static_cast<float>(std::clamp(settings.darkBrightness, 50, 200)) / 100.0f;
+        if (settings.eyeAdaptation != previous.eyeAdaptation) rs.eyeAdaptation = settings.eyeAdaptation;   // exposure.md [eye-2]
         if (settings.fovDegrees != previous.fovDegrees)
             camera.fovY = glm::radians(static_cast<float>(std::clamp(settings.fovDegrees, 50, 110)));
         const std::pair<int, int> volumes[] = {{settings.masterVolume, previous.masterVolume}, {settings.sfxVolume, previous.sfxVolume},

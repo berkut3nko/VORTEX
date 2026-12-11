@@ -25,6 +25,35 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   and `Seal`, `sim::StepPuzzles` and `sim::PuzzleStore`, the template `rune-pair` (Pitchfall in a basin, Flash Freeze on
   a dais, a sinking seal), glyph materials at the fixed ids 120-127, the HUD's hint line, `--puzzle` and
   `--puzzle-run`. No wire change. Missing: puzzles in a session ([pz-2] onwards); design/puzzles.md "[pz-1] as built".
+- **[foe-1] the balance fix: the goblin chief and the mana delay (2026-12-10, branch `feature/foe-balance`):** built,
+  reviewed by an assistant, not by the owner; owner check 71. The chief is 1.5x larger (1.65 x 0.53 m, `sim::GoblinSize`
+  in the step, the ray, the stoppers and the blast test; the figure at scale 1.5) with 360 health and a 4 m slam;
+  goblins take each spell's own damage and Burning (the flat 25 of `GoblinSpell` went); mana comes back only 60 ticks
+  after a cast, then ramps over 60 ticks (`sim::ManaAt`, closed form); after the owner's playtest of the same day the
+  Fireball follows an exponential charge curve (a tap 4 mana and a splash of 8, a 2 s hold 12 mana and 60;
+  `SpellTable::fireballCurve`, magic.md "The Fireball's charge curve"), and the server limits Spell captures in its own
+  ticks (`castBurst` 2, then one a gap: a burst of late inputs cast 20 Fireballs in one tick; magic.md "The cast
+  rate"); Molten Pour's stream pulse 3.75 (6.5), so a full pool still pours about 5 s; the HUD dims the refill during
+  the delay. Measured with `--chief-ttk` (gate G32): Fireball taps 23.9 s (1.0 s before), held Fireballs 8.1 s,
+  Shatter Spike 5.1 s, good play 6.6 s. The goblin record's health is sent in units of `ceil(maxHealth / 255)`: no wire change, protocol
+  32. `SpellTableHash` (buildHash) and the cast golden hashes change. [design/enemies.md](design/enemies.md) "`[foe-1]`".
+- **[eye-2] eye adaptation (2026-12-10):** built, not reviewed by the owner; owner check 70. A `luma` pass measures
+  the TAA output's log luminance on a 24 x 14 target; `fx::EyeAdaptation` follows it at 2.5 s into the dark and 0.4 s
+  into the light (+-2 stop flash clamp, x0.5-x4.0) and replaces the ambient's night factor. Fitted so noon (x1.0) and
+  the night valley (x2.4) keep their look; the unlit night cave gets x3.6. Setting `Eye adaptation` (default on);
+  headless runs keep it off, so no gate picture changes; `--eye-adaptation`, `--exposure-step`. Cost (m, the Windows
+  PC): GPU 0.02-0.03 ms, CPU 3.2 us mean a step. Open: the UHD 620 numbers; the windowed feel.
+  [design/exposure.md](design/exposure.md).
+- **[eye-1] the light floor (2026-12-10):** built, not reviewed by the owner; owner check 70 (the look, Dark
+  brightness, the SIMD16 check on the laptop). Every surface gets a low, cool, constant light in composite and in
+  particles (`FrameUniforms.lightFloor`, 0.05 linear times the Dark brightness setting, 50-200 %; doubled from 0.025
+  after the owner's playtest found the summit tower inside black), so dark rooms show their shapes at night: the
+  tower inside 0.139 in place of 0.089 (screen mean), the goblin dungeon 0.191 in place of 0.117, the guard room with
+  no light 0.092 in place of 0.007.
+  `Exposure:` exit line, `--camera cave`, `--camera night-valley`, `--no-lights`, `--light-floor`, gate G33 (quick; four night views: the valley, the unlit cave, the tower inside, the dungeon).
+  Cost on the Windows PC inside the noise of a shared GPU; the UHD 620 is not measured. Found: a cave by day is not
+  dark (ambient rays that travel 6 m count as sky).
+  [design/exposure.md](design/exposure.md).
 - **[amb-6] the dragon round Hollowkeep (2026-12-10):** built, not reviewed by the owner; owner check 67. A dragon of
   about 31 m span (ten voxel parts, no body, no collider, no damage) flies a figure eight round
   Hollowkeep's keep and the summit landmark (1235 m, a lap of 51.4 s, 92-157 m high, at least 39 m over the land
@@ -70,6 +99,11 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   map the ruined hall was dug in 1.40 m, the tower stump 0.81 m, houses and the burned row up to 0.70 m; after, at most
   0.68 m (hall), 0.40 m (stump), 0.33 m (houses), no air under any floor (the bench's new `footings` check: 857 defects
   before, 0 after on the 2072 runs of `--bench all`; the fort's preset defects are as before). Golden hashes and buildHash change (old clients cannot join). land.md "Foundations".
+- **Molten Pour's aim (the playtest of 2026-12-10, "molten pour locked to one direction"):** fixed offline. A stream
+  pulse in the offline game aimed at the last gesture's release point (the world origin before any cast), so every pulse
+  went one way; it now aims along the stepped input's look, as the server does. The server and the sim were right:
+  `Stream.APulseFollowsTheAim` and `Magic.AStreamPoursAlongTheClientsYaw` pin it (four yaws, aimed down and up). No
+  wire, rule or table change. magic.md "The stream". The owner's windowed look: check 53.
 - **Spell tuning after the 4-player playtest (2026-12-09):** built, reviewed by an assistant, not by the owner; owner
   checks 48 and 53. Molten Pour's stream is a jet: 96 voxels a pulse at 12 m/s for 6.5 mana (48 at 7 m/s
   for 8 before): 480 voxels and 32.5 mana a second (240 and 40), a reach of 6.2 m aimed level (3.75 m); half the pool
@@ -302,9 +336,9 @@ is routing gang of thieves/smugglers, with different attack set and most of them
 0.5 sec to kill chief, just spam fireballs, they too cheap and we need mana regen delay after use". Designed in
 [design/enemies.md](design/enemies.md). First, before the play design below:
 
-1. **[foe-1] The balance fix** (2-3 d, one slot): the chief 1.5x larger (1.65 x 0.53 m) with 360 health; goblins
+1. **[foe-1] The balance fix** (built 2026-12-10: "Now"; 2-3 d, one slot): the chief 1.5x larger (1.65 x 0.53 m) with 360 health; goblins
    take each spell's own damage (the flat 25 goes); mana comes back only 1 s after a cast, then ramps over 1 s; the
-   Fireball costs 10. No wire, protocol or player rule change; `SpellTableHash` changes. The chief's time to kill by
+   Fireball costs 10 (then its charge curve: a tap 4 mana, a 2 s hold 12; the server's cast rate). No wire, protocol or player rule change; `SpellTableHash` changes. The chief's time to kill by
    one player goes from 1.0 s (6 Fireballs; 0.2 s with 2 Shatter Spikes) to 12.6 s with Fireball spam and 6-8 s with
    good play (enemies.md "Time to kill the chief").
 2. Then, inside the play design's order: **[foe-2]** the foe framework with [pz-2]'s protocol bump; **[foe-3]** the
@@ -325,7 +359,8 @@ stage 5 of [design/fog.md](design/fog.md). [pz-1] built; the rest not built. The
    plans only, no shared files with [pz-1].
 3. **[eye-1] The light floor** (1-2 d; the owner's second request of 2026-12-10: "design higher minimal light for
    night and dark location as caves, maybe as eye light adoptation delay in shader", [design/exposure.md](design/exposure.md)):
-   composite and settings only, no shared files with [pz-1]; then **[eye-2] eye adaptation** (2-3 d).
+   composite and settings only, no shared files with [pz-1]; built 2026-12-10 ("Now"); then **[eye-2] eye
+   adaptation**, built 2026-12-10 ("Now").
 4. **[pz-2] Devices in a session and the first set** (4-5 d). Protocol bump (mechanism kinds 7-11).
 5. **[trap-1] Cycles, `Drop`, `Jet`, `DamageCause::Trap`** (4-5 d). Protocol bump; fold it into [pz-2]'s if they
    land in one week.
@@ -503,6 +538,8 @@ before `[wp-4]` (2026-11-23: G1 + G2 took 2.6 ms off the far view, 0.4 ms off th
 
 | Date          | Measure                                                                                                                                                                                                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Source                                                                                                   |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| 2026-12-10 | [eye-2] eye adaptation (the Windows PC, not the UHD 620; headless 768x432, `--land assets/world`, `--eye-adaptation`, one run each) | `GPU luma` 0.02 ms at noon, 0.03 ms in the exposure step, 0.00 ms off; CPU step 3.2 us mean; exposure noon x1.0, night valley x2.4, unlit night cave x3.6 (screen mean 0.079), guard room by day x2.2 (m) | [design/exposure.md](design/exposure.md) "Cost on the UHD 620" |
+| 2026-12-10 | [eye-1] the light floor (the Windows PC, not the UHD 620; headless 768x432, `--land assets/world`, 400 frames, against `--light-floor 0`, 3 runs) | screen mean: night valley 0.215 (0.195 without), unlit night cave 0.048 (0.007 without); `GPU composite` at `--camera cave` 0.25-0.34 ms with the floor, 0.24-0.33 ms without: inside the noise of a GPU shared with other worktrees (m); under 0.01 ms (e) | [design/exposure.md](design/exposure.md) "Cost on the UHD 620" |
 | 2026-12-09 | [spread-S2] fire in a session as masked ops (the Windows PC, not the UHD 620; `VortexSimTests` / `VortexNetTests` `Spread:` lines, one run each) | S1 test house: 160 steps, 328 ops, 34 193 B, at most 755 B a step; session planks slab (12 x 2 x 12): 304 ops, 8 913 B, at most 140 B a step, server step 0.46 ms avg, 0.97 ms max (m) | [design/spread.md](design/spread.md) "[spread-S2]: fire in a session" item 9 |
 | 2026-12-08 | [amb-2] / [amb-3] / [amb-4] the sky layers, rain and wildlife (the Windows PC's "Intel(R) Graphics", not the UHD 620; headless 768x432, `--camera=-1,61,65,-0.241,0.35` about 60 % sky, after the window filled, 120-frame medians, 3 runs) | composite 0.06 ms before; cheap sky (`--sky low`, default) noon clear 0.06, rain 0.08, night cloudy with stars 0.09 ms; detailed sky (`--sky high`) 0.09, 0.09-0.10, 0.10 ms; rain spawn 0.001 ms a frame, pool peak 1634 of 8192, particles pass 0.00 ms; wildlife update 0.012-0.014 ms a frame (max 1.1 ms on the first frames) (m). UHD 620 cheap sky 0-0.15 ms, detailed 0.15-0.20 ms (e) | [design/ambient.md](design/ambient.md) "Measured" |
 | 2026-12-10 | [amb-6] the dragon (the Windows PC; headless 768x432, `--camera dragon` against `--dragon-unseen`, 120-frame medians, 3 runs) | lighting +0.05-0.08 ms, gbuffer within noise, composite and taa 0, in the chase view (15 % of the picture); CPU update 0.003-0.005 ms a frame, route built in 1.7 ms (m); from the ground about a tenth (e) | [design/ambient.md](design/ambient.md) "Measured" |

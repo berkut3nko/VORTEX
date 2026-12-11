@@ -32,6 +32,8 @@ TEST(GameSettings, RoundTripsAndRefusesBadValues) {
     custom.classicKeys = true;
     custom.wheelSteps = false;
     custom.hotbar = {1, kHotbarEmpty, 15, 0, 7};
+    custom.darkBrightness = 175;
+    custom.eyeAdaptation = false;
     GameSettings parsed;
     std::string error;
     ASSERT_TRUE(ParseGameSettings(FormatGameSettings(custom), parsed, &error)) << error;
@@ -39,13 +41,16 @@ TEST(GameSettings, RoundTripsAndRefusesBadValues) {
     EXPECT_EQ(FormatGameSettings(GameSettings{}),
               "# Shredborne settings (key = value)\nrender_scale = 0.60\nvsync = on\nsensitivity = 1.00\nfov = 60\nplay_bounds = on\nminimap = on\n"
               "master_volume = 100\nsfx_volume = 100\nambience_volume = 80\nui_volume = 80\nmusic_volume = 70\n"
-              "view_distance = 48\nfog = low\nsky = low\nshow_fps = off\nnumber_keys = hotbar\nmouse_wheel = hotbar\nhotbar = 9,8,12,4,10\n");
+              "view_distance = 48\nfog = low\nsky = low\nshow_fps = off\nnumber_keys = hotbar\nmouse_wheel = hotbar\nhotbar = 9,8,12,4,10\n"
+              "dark_brightness = 100\neye_adaptation = on\n");
 
     for (const char* bad : {"render_scale = 2.5", "render_scale = 0.2", "render_scale = abc", "vsync = yes", "sensitivity = 0.1", "fov = 49",
                             "fov = 70.5", "fov 70", "play_bounds = 1", "minimap = maybe", "master_volume = 101", "sfx_volume = -1",
                             "music_volume = 50.5", "view_distance = 38", "view_distance = 49", "view_distance = 66", "fog = off", "sky = medium",
                             "show_fps = on", "number_keys = 1-8", "mouse_wheel = all", "hotbar = 1,2,3,4", "hotbar = 1,2,3,4,5,6",
-                            "hotbar = 1,2,3,4,255", "hotbar = 1,2,3,4,16", "hotbar = 1,2,x,4,5", "hotbar = 1,,3,4,5"}) {
+                            "hotbar = 1,2,3,4,255", "hotbar = 1,2,3,4,16", "hotbar = 1,2,x,4,5", "hotbar = 1,,3,4,5",
+                            "dark_brightness = 0", "dark_brightness = 49", "dark_brightness = 201", "dark_brightness = 1.5",
+                            "eye_adaptation = yes"}) {
         GameSettings s = custom;
         error.clear();
         EXPECT_FALSE(ParseGameSettings(bad, s, &error)) << bad;
@@ -111,7 +116,8 @@ TEST(SettingsPage, ActivatingCyclesThePresets) {
     ASSERT_TRUE(page.IsOpen());
     ASSERT_EQ(page.Tab(), SettingsTab::Graphics);
     ASSERT_EQ(page.ItemIds(), (std::vector<int>{SettingsPage::kPreset, SettingsPage::kRenderScale, SettingsPage::kViewDistance, SettingsPage::kFog,
-                                                SettingsPage::kSky, SettingsPage::kVsync, SettingsPage::kBack}));
+                                                SettingsPage::kSky, SettingsPage::kDarkBrightness, SettingsPage::kEyeAdaptation,
+                                                SettingsPage::kVsync, SettingsPage::kBack}));
     // The preset walks Low -> Medium -> High -> Ultra -> Low; Left goes back.
     for (GraphicsPreset want : {GraphicsPreset::Medium, GraphicsPreset::High, GraphicsPreset::Ultra, GraphicsPreset::Low}) {
         const SettingsPage::Result r = Press(page, MenuInput{.activate = true});
@@ -154,6 +160,20 @@ TEST(SettingsPage, ActivatingCyclesThePresets) {
     Press(page, MenuInput{.down = true});
     EXPECT_TRUE(Press(page, MenuInput{.activate = true}).changed);
     EXPECT_TRUE(page.Settings().skyDetail);
+    Press(page, MenuInput{.activate = true});
+    // Dark brightness (exposure.md): 100 -> 125 ... 200 -> 50 -> 75 -> 100 %; Left from 100 is 75.
+    Press(page, MenuInput{.down = true});
+    for (int want : {125, 150, 175, 200, 50, 75, 100}) {
+        EXPECT_TRUE(Press(page, MenuInput{.activate = true}).changed);
+        EXPECT_EQ(page.Settings().darkBrightness, want);
+    }
+    Press(page, MenuInput{.left = true});
+    EXPECT_EQ(page.Settings().darkBrightness, 75);
+    Press(page, MenuInput{.right = true});
+    // Eye adaptation (exposure.md [eye-2]) toggles.
+    Press(page, MenuInput{.down = true});
+    EXPECT_TRUE(Press(page, MenuInput{.activate = true}).changed);
+    EXPECT_FALSE(page.Settings().eyeAdaptation);
     Press(page, MenuInput{.activate = true});
     Press(page, MenuInput{.down = true});
     EXPECT_TRUE(Press(page, MenuInput{.activate = true}).changed);
@@ -274,7 +294,7 @@ TEST(SettingsPage, BackClosesThePage) {
     EXPECT_EQ(page.Settings(), start);
 
     page.Open(start);
-    for (int i = 0; i < 6; ++i) Press(page, MenuInput{.down = true});
+    for (int i = 0; i < 8; ++i) Press(page, MenuInput{.down = true});
     r = Press(page, MenuInput{.activate = true});
     EXPECT_TRUE(r.closed);
     EXPECT_FALSE(r.changed);
@@ -282,7 +302,7 @@ TEST(SettingsPage, BackClosesThePage) {
     EXPECT_EQ(page.Settings(), start);
     // Left / Right on Back change nothing.
     page.Open(start);
-    for (int i = 0; i < 6; ++i) Press(page, MenuInput{.down = true});
+    for (int i = 0; i < 8; ++i) Press(page, MenuInput{.down = true});
     EXPECT_FALSE(Press(page, MenuInput{.right = true}).changed);
     EXPECT_TRUE(page.IsOpen());
     // A closed page takes no input.
