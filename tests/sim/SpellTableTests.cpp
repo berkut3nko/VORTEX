@@ -100,6 +100,9 @@ TEST(SpellTable, SizesHoldWithinOneVoxelAcrossVoxelSizes) {
     EXPECT_EQ(t.metreQ, 128);
     EXPECT_EQ(t.manaPool, 6000);
     EXPECT_EQ(t.manaPerTick, 15);
+    EXPECT_EQ(t.manaRegenDelayTicks, 60);
+    EXPECT_EQ(t.manaRampTicks, 60);
+    EXPECT_EQ(t.spells[sim::kFireball].manaCost, 240);
     EXPECT_EQ(t.spellGapTicks, 12);
     EXPECT_EQ(t.spells[sim::kDash].manaCost, 1200);
     EXPECT_EQ(t.spells[sim::kBarricadeWave].manaCost, 1950);
@@ -195,6 +198,8 @@ TEST(SpellTable, HashCoversEveryField) {
         {"metreQ", [](sim::SpellTable& t) { ++t.metreQ; }},
         {"manaPool", [](sim::SpellTable& t) { ++t.manaPool; }},
         {"manaPerTick", [](sim::SpellTable& t) { ++t.manaPerTick; }},
+        {"manaRegenDelayTicks", [](sim::SpellTable& t) { ++t.manaRegenDelayTicks; }},
+        {"manaRampTicks", [](sim::SpellTable& t) { ++t.manaRampTicks; }},
         {"spellGapTicks", [](sim::SpellTable& t) { ++t.spellGapTicks; }},
         {"drawBaseMana", [](sim::SpellTable& t) { ++t.drawBaseMana; }},
         {"drawManaPerMetre", [](sim::SpellTable& t) { ++t.drawManaPerMetre; }},

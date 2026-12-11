@@ -41,7 +41,8 @@ void main() {
     if (params.z < 0.5) {
         vec3 sky = (u_Frame.skyZenith.rgb + 2.0 * u_Frame.skyHorizon.rgb + u_Frame.skyGround.rgb) * 0.25;
         float sunUp = clamp(u_Frame.sunDirection.y * 4.0 + 0.5, 0.0, 1.0);
-        lit = base * (u_Frame.sunRadiance.rgb * (VX_PARTICLE_SUN_WRAP * sunUp) + sky * u_Frame.ambientParams.x);
+        lit = base * (u_Frame.sunRadiance.rgb * (VX_PARTICLE_SUN_WRAP * sunUp) + sky * u_Frame.ambientParams.x +
+                      u_Frame.lightFloor.rgb * u_Frame.lightFloor.w);   // the light floor, as composite gives it (exposure.md)
     }
 
     // Premultiplied: the lit part is covered by the opacity, the emitted part is pure light

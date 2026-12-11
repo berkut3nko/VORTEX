@@ -161,8 +161,8 @@ resolution (1/8 m voxels, the world's).
 
 - **Places** (`voxel::PlanGoblins`): 2 goblins per room of the dungeon's `walkTargets` (1 in the guard room near the
   entrance, 3 in the boss hall, the last one the chief). At most 12.
-- **State** (`sim::Goblin`): id, feet, yaw, health (50; the chief 120: 2 and 3 direct blasts of 42 since the regulation
-  of 2026-12-01), brain state, target slot, counters of attacks and hits (for the animation on the clients), the retreat
+- **State** (`sim::Goblin`): id, feet, yaw, health (50; the chief 360 since [foe-1], 120 before: enemies.md), the capsule (1.1 x 0.35 m; the chief
+  1.65 x 0.53 m and drawn at 1.5x since [foe-1]: `sim::GoblinSize`), brain state, target slot, counters of attacks and hits (for the animation on the clients), the retreat
   (once per life, its cover point) and the chief's action (`sim::GoblinAction`, the tick its phase ends, cooldowns, the
   charge's direction and length). [chr-4]
 - **The brain** (`sim::StepGoblins`, once per tick): `Idle` (stand, turn now and then); `Chase` when a living player
@@ -180,9 +180,9 @@ resolution (1/8 m voxels, the world's).
   `GoblinBrain.AHurtGoblinRetreatsToCoverHealsAndComesBack`, `GoblinBrain.TheChiefNeverRetreats`.
 - **The chief's specials** ([chr-4]); an action runs to its end whatever the target does, and nothing breaks it off but
   death:
-  - **Slam**: with the target within 2.6 m, at most every 6 s. A wind-up of 48 ticks (0.8 s) standing with the club
-    raised, then damage round its feet: 24 at the centre to 8 at 3.5 m (horizontal, within 1.5 m up or down), 0
-    outside; then 24 ticks of recovery. The push is an Impulse zone (`sim::GoblinSlamZone`: a y-cylinder of 3.5 m, 1100
+  - **Slam**: with the target within 3.0 m ([foe-1]; 2.6 before), at most every 6 s. A wind-up of 48 ticks (0.8 s) standing with the club
+    raised, then damage round its feet: 24 at the centre to 8 at 4.0 m ([foe-1]; 3.5 before) (horizontal, within 1.5 m up or down), 0
+    outside; then 24 ticks of recovery. The push is an Impulse zone (`sim::GoblinSlamZone`: a y-cylinder of 4.0 m, 1100
     cm/s away and 450 cm/s up at the centre, on the landing tick alone) that the server starts with a `ZoneStart` when
     the wind-up starts: the wind-up is the clients' lead, so prediction takes the push without a correction. A chief
     killed in its wind-up cancels the zone (`ZoneCancel` at the tick of its death). Only where goblins may hurt players

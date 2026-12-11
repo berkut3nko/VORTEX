@@ -84,7 +84,7 @@ namespace vortex::net {
         sim::SpellCast cast;
         cast.player = static_cast<uint8_t>(p.slot + 1);
         cast.spell = input.spell;
-        if (sim::CheckCapture(zone->castContext, spellTable, cast, tick) != sim::SpellRefusal::None) return false;
+        if (sim::CheckCapture(zone->castContext, spellTable, cast, tick, Tick()) != sim::SpellRefusal::None) return false;
         // The mana for the tap's cost (a Dash is a tap): the run charges it, and a moved caster must be able to pay.
         sim::CasterState c;
         if (const auto it = zone->castContext.casters.find(cast.player); it != zone->castContext.casters.end()) c = it->second;
@@ -109,9 +109,10 @@ namespace vortex::net {
         cast.team = fight.fighters[p.slot].team;
         cast.spell = input.spell;
         cast.inputTick = input.tick;
-        if (const sim::SpellRefusal why = sim::CheckCapture(zone->castContext, spellTable, cast, input.tick); why != sim::SpellRefusal::None)
+        // [foe-1] The gap at the input's tick, the cast rate at the server's (a burst of late inputs is captured at that rate).
+        if (const sim::SpellRefusal why = sim::CheckCapture(zone->castContext, spellTable, cast, input.tick, Tick()); why != sim::SpellRefusal::None)
             return reject(RejectionOf(why));
-        sim::TakeCapture(zone->castContext, spellTable, cast, input.tick);
+        sim::TakeCapture(zone->castContext, spellTable, cast, input.tick, Tick());
         // A spell ends the spawn protection where a charge would have (sim::SpendCharge).
         if (CastEndsProtection()) fight.fighters[p.slot].protectedUntil = 0;
         QueuedCast q;
@@ -189,9 +190,7 @@ namespace vortex::net {
     std::vector<sim::SpellStopper> Server::Impl::SpellStoppers() const {
         std::vector<sim::SpellStopper> out;
         if (!goblinsOn) return out;
-        for (const sim::Goblin& g : goblins.goblins)
-            if (g.state != sim::GoblinState::Dead) out.push_back({g.id, g.feet, goblinRules.radius, goblinRules.height});
-        return out;
+        return sim::GoblinStoppers(goblins, goblinRules);   // [foe-1] the chief's larger capsule
     }
 
     uint8_t Server::Impl::RemoteChargeOf(const Player& pl) {
@@ -341,8 +340,7 @@ namespace vortex::net {
         }
         if (!failed)
             for (const sim::SpellDamage& d : r.damage)
-                DealDamage({d.player, d.source, static_cast<int16_t>(d.amount), d.cause, d.goblin});   // a bore's goblins carry `goblin`
-        if (!failed) GoblinSpell(r.hitQ, q.request.player);   // [chr-3] the goblins round its hit point
+                DealDamage({d.player, d.source, static_cast<int16_t>(d.amount), d.cause, d.goblin});   // [foe-1] a goblin's carry `goblin`
         stats.spellBytes += stats.eventBytes - bytesBefore;
         const uint32_t delay = Tick() - q.queuedTick;
         ++stats.castDelay[std::min<uint32_t>(delay, 7)];
@@ -353,7 +351,7 @@ namespace vortex::net {
         if (failed) return;
         const uint64_t bytesBefore = stats.eventBytes;
         zone->simulation->Replication().refuseNewPieces = entityCredit <= 0;
-        const sim::ScheduledResult r = sim::RunScheduled(*zone->simulation, spellTable, zone->castContext, Tick(), SpellTargets());
+        const sim::ScheduledResult r = sim::RunScheduled(*zone->simulation, spellTable, zone->castContext, Tick(), SpellTargets(), SpellStoppers());
         zone->simulation->Replication().refuseNewPieces = false;
         for (const sim::BlastResult& group : r.groups) {
             stats.spellOps += EmitGroup(group);
@@ -374,7 +372,7 @@ namespace vortex::net {
         stats.runeBursts += static_cast<uint32_t>(r.runeBursts.size());
         for (const auto& [zoneId, player] : r.runeBursts) Log::Info("Rune: burst under bot {} (zone {})", static_cast<int>(player) - 1, zoneId);
         if (!failed)
-            for (const sim::SpellDamage& d : r.damage) DealDamage({d.player, d.source, static_cast<int16_t>(d.amount), d.cause});
+            for (const sim::SpellDamage& d : r.damage) DealDamage({d.player, d.source, static_cast<int16_t>(d.amount), d.cause, d.goblin});
         stats.spellBytes += stats.eventBytes - bytesBefore;
     }
 

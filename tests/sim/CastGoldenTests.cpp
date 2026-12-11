@@ -394,11 +394,15 @@ namespace {
     // offline run without fire keeps the spell's lifetime. This script runs no fire driver, so the two runs differ. And
     // again when the Meltdown Beam went and the overcharge came (magic.md "The overcharge": the script's full-charge beam
     // became an overcharged Fireball, the Fireball's power 4.375; 0xebf1ae5189d25da3 and 0x32f3e0e7587bb286 before). And
-    // again for gesture-free (magic.md "Gesture-free"; 0xfda1ee7e612c18b1 and 0x19c514dd49f291f0 before): the drawn Punch
-    // 1.2 m up was refused BadGesture and now casts, and no cast reads chunks for a support check (fewer `chunks`); every
-    // other cast's ops are the same.
-    constexpr uint64_t kOfflineGolden = 0xeaaacedb6a0c7f4a;
-    constexpr uint64_t kServerGolden = 0x28579db426b97d7f;
+    // again for [foe-1] (enemies.md): the hash holds each cast's manaCost, and the Fireball costs 10 mana (5) and a stream
+    // pulse of Molten Pour 3.75 (6.5); 0xfda1ee7e612c18b1 and 0x19c514dd49f291f0 before. And again when the Fireball took
+    // its charge curve (magic.md "The Fireball's charge curve": the script's Fireballs at 1000 permille and at the full hold
+    // now scale by the curve's area and pay its mana); 0x5bd801dd7eecda89 and 0x3d0e0d93ada33f68 before.
+    // And again for gesture-free (magic.md "Gesture-free"; 0xf2320ad6a6e7d203 and 0xe04aa9b2bf9ecf52 before): the drawn
+    // Punch 1.2 m up was refused BadGesture and now casts, and no cast reads chunks for a support check (fewer `chunks`);
+    // every other cast's ops are the same.
+    constexpr uint64_t kOfflineGolden = 0x5ae3d1dc14a4c118;
+    constexpr uint64_t kServerGolden = 0x3da0c83d350d242d;
 }
 
 TEST(CastGolden, EveryOpOfEverySpellIsAsBefore) {

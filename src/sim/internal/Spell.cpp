@@ -223,12 +223,14 @@ namespace vortex::sim {
             s.pour.hollowRows = 2;
             s.pour.waves = 4;
             s.pour.setGroups = 4;
-            // The stream (magic.md "The stream"): a jet of 96 voxels from the hands 5 times a second at 12 m/s, 6.5 mana a
+            // The stream (magic.md "The stream"): a jet of 96 voxels from the hands 5 times a second at 12 m/s, 3.75 mana a
             // pulse. The playtest of 2026-12-09: "metal pour consume to much mana" (8 mana a pulse before) and "increase
-            // molten pour force of pouring stream" (48 voxels at 7 m/s before).
+            // molten pour force of pouring stream" (48 voxels at 7 m/s before). [foe-1]: each pulse is a cast, so the pool
+            // does not refill while it pours; 3.75 (6.5 before, with the regeneration running) keeps a full pool pouring
+            // about 5.3 s and half the pool 13 pulses, as the playtest tuned it.
             s.pour.streamPeriodTicks = 12;
             s.pour.streamVolume = U16(static_cast<int32_t>(std::max<long>(1, std::min<long>(60000, std::lround(96.0 * cube)))));
-            s.pour.streamMana = Mana(6.5);
+            s.pour.streamMana = Mana(3.75);
             s.pour.streamSpeedFine = static_cast<uint32_t>(std::lround(12.0 / vs / 60.0 * 4096.0));
             s.pour.streamDropQ = Q(0.45);
             s.pour.streamOutQ = Q(0.4);
@@ -390,7 +392,8 @@ namespace vortex::sim {
         {   // The Fireball (the owner's LMB rework of 2026-12-08; spell 9 alone since 2026-12-09, the Meltdown Beam went):
             // the basic spell as a fast, cheap ball of fire. On arrival Heat in a 1 m sphere (hot metal softens, timber
             // catches offline), then a small blast that carves the softened matter; 20 to the enemies within 1 m and
-            // Burning 1 s. Enemies stop it.
+            // Burning 1 s. Enemies stop it. These are the values at 1000 permille of its charge curve (fireballCurve below:
+            // [foe-1], the owner's playtest of 2026-12-10); the mana here is a tap's, the curve's first point.
             SpellDef& s = t.spells[kFireball];
             s.built = true;
             s.speedMs = 50;
@@ -403,7 +406,7 @@ namespace vortex::sim {
             s.splashRadiusQ = Q(1.0);
             s.splashDamage = 20;
             s.burnTicks = 60;
-            s.manaCost = Mana(5.0);
+            s.manaCost = Mana(4.0);
         }
         {   // Firestorm Sweep (the owner's rework request of 2026-11-27): a front 4 m wide and 1.5 m high travels 8 m at 8 m/s from
             // 1.5 m in front of the caster, laying a burning band of pitch per 0.5 m step (Unknit 1 s after it lands) and Heat on
@@ -653,6 +656,14 @@ namespace vortex::sim {
         // at the press overcharge; the drawn spells (they have their own drawing) and the Dash (it does not charge) do not.
         for (const SpellId s : {kPitchfall, kMeteorLeap, kRuneTrap, kRebarLance, kFireball, kShatterSpike, kPunch})
             t.overchargePermille[s] = 1500;
+        // [foe-1] The Fireball's charge curve (magic.md "The Fireball's charge curve"): exponential in the hold, 12 ticks a
+        // point. Damage 400 * 7.5^(h/120) permille (a tap's splash 8, the full hold's 60, Burning in proportion), area
+        // 600 * 2.5^(h/120) (0.6 m to the overcharge's 1.5 m), mana 4 * 3^(h/120) (4 to 12): damage a mana 2.75 at a tap,
+        // 7.0 at the full hold. Rounded to integers here once, so no libm decides them.
+        t.fireballCurve.on = true;
+        t.fireballCurve.damagePermille = {400, 489, 599, 732, 896, 1095, 1340, 1639, 2005, 2453, 3000};
+        t.fireballCurve.areaPermille = {600, 658, 721, 790, 866, 949, 1040, 1139, 1249, 1369, 1500};
+        t.fireballCurve.manaCost = {240, 268, 299, 334, 372, 416, 464, 518, 578, 645, 720};
         return t;
     }
 
@@ -679,27 +690,78 @@ namespace vortex::sim {
     }
 
     uint16_t CastPermille(const SpellTable& table, SpellId spell, uint32_t ticks) {
+        if (const SpellTable::ChargeCurve* c = ChargeCurveOf(table, spell)) {
+            // [foe-1] On the curve: a tap takes its first point; then linear between the points chargeFullTicks / 10 apart.
+            const uint32_t step = std::max<uint32_t>(table.chargeFullTicks / 10u, 1u);
+            if (ticks < table.chargeMinTicks) return c->damagePermille.front();
+            if (ticks >= step * 10u) return c->damagePermille.back();
+            const uint32_t i = ticks / step, f = ticks % step;
+            const int64_t a = c->damagePermille[i], b = c->damagePermille[i + 1];
+            return static_cast<uint16_t>(a + (b - a) * int64_t{f} / int64_t{step});
+        }
         if (Overcharged(table, spell, ticks)) return std::max<uint16_t>(table.overchargePermille[spell], 1000);
         return ChargePermille(table, ticks);
     }
 
+    namespace {
+        /// `spell` with its damage scaled by `damage` and its areas, powers, footprints and budgets by `area` (permille;
+        /// both may be under 1000; integer, rounded down; ChargedSpell's fields).
+        SpellDef ScaleSpell(const SpellDef& spell, uint16_t damage, uint16_t area) {
+            SpellDef s = spell;
+            const auto by16 = [](uint16_t& v, uint32_t permille) { v = static_cast<uint16_t>(std::min<uint32_t>(uint32_t{v} * permille / 1000u, 0xFFFFu)); };
+            const auto up16 = [&](uint16_t& v) { by16(v, area); };
+            const auto up8 = [area](uint8_t& v) { v = static_cast<uint8_t>(std::min<uint32_t>(uint32_t{v} * area / 1000u, 0xFFu)); };
+            for (uint16_t* v : {&s.directDamage, &s.zoneDamage, &s.splashDamage, &s.scorchDamage}) by16(*v, damage);
+            for (ZoneDef* z : {&s.zone, &s.zone2, &s.zone3, &s.release}) up16(z->radiusQ);
+            for (uint16_t* v : {&s.splashRadiusQ, &s.burstRadiusQ, &s.floeRadiusQ, &s.rimeRadiusQ, &s.heatRadiusQ, &s.shatterRadiusQ, &s.blowRadiusQ,
+                                &s.drawZoneRadiusQ, &s.burstDiscRadius, &s.burstHalfWidth, &s.burstPlane, &s.fillCap, &s.burstPops, &s.burstVisitCap,
+                                &s.plumeRunPops, &s.plumeLateral, &s.plumeVisitCap, &s.flowRunPops, &s.flowLateral, &s.frontCount, &s.flowVisitCap,
+                                &s.shatterVisitCap, &s.riseMax, &s.pierceMaxSlices, &s.pierceRadiusQ, &s.piercePower, &s.blowPower,
+                                &s.burstHalfThickness, &s.fallMax, &s.pour.volume})
+                up16(*v);
+            for (uint8_t* v : {&s.plumeSeedRadius, &s.flowSeedRadius}) up8(*v);
+            // A bore grows wider and longer: its budget pays the cross-section (permille squared) times the length.
+            const uint64_t budget = uint64_t{s.pierceBudget} * area / 1000u * area / 1000u * area / 1000u;
+            s.pierceBudget = static_cast<uint32_t>(std::min<uint64_t>(budget, 0xFFFFFFFFu));
+            return s;
+        }
+
+        /// Where `permille` lies on a curve's damage points: the segment and the fraction num / den along it.
+        struct CurvePoint {
+            size_t i = 0;
+            uint32_t num = 0, den = 1;
+        };
+        CurvePoint OnCurve(const SpellTable::ChargeCurve& c, uint16_t permille) {
+            const auto& d = c.damagePermille;
+            if (permille <= d.front()) return {0, 0, 1};
+            for (size_t i = 0; i + 1 < d.size(); ++i)
+                if (permille <= d[i + 1]) return {i, uint32_t{permille} - d[i], std::max<uint32_t>(uint32_t{d[i + 1]} - d[i], 1u)};
+            return {d.size() - 2, 1, 1};
+        }
+        uint16_t Along(const std::array<uint16_t, 11>& v, const CurvePoint& at) {
+            const int64_t a = v[at.i], b = v[at.i + 1];
+            return static_cast<uint16_t>(a + (b - a) * int64_t{at.num} / int64_t{at.den});
+        }
+    }
+
     SpellDef ChargedSpell(const SpellDef& spell, uint16_t permille) {
         if (permille <= 1000) return spell;
-        SpellDef s = spell;
-        const auto up16 = [permille](uint16_t& v) { v = static_cast<uint16_t>(std::min<uint32_t>(uint32_t{v} * permille / 1000u, 0xFFFFu)); };
-        const auto up8 = [permille](uint8_t& v) { v = static_cast<uint8_t>(std::min<uint32_t>(uint32_t{v} * permille / 1000u, 0xFFu)); };
-        for (uint16_t* v : {&s.directDamage, &s.zoneDamage, &s.splashDamage, &s.scorchDamage}) up16(*v);
-        for (ZoneDef* z : {&s.zone, &s.zone2, &s.zone3, &s.release}) up16(z->radiusQ);
-        for (uint16_t* v : {&s.splashRadiusQ, &s.burstRadiusQ, &s.floeRadiusQ, &s.rimeRadiusQ, &s.heatRadiusQ, &s.shatterRadiusQ, &s.blowRadiusQ,
-                            &s.drawZoneRadiusQ, &s.burstDiscRadius, &s.burstHalfWidth, &s.burstPlane, &s.fillCap, &s.burstPops, &s.burstVisitCap,
-                            &s.plumeRunPops, &s.plumeLateral, &s.plumeVisitCap, &s.flowRunPops, &s.flowLateral, &s.frontCount, &s.flowVisitCap,
-                            &s.shatterVisitCap, &s.riseMax, &s.pierceMaxSlices, &s.pierceRadiusQ, &s.piercePower, &s.blowPower,
-                            &s.burstHalfThickness, &s.fallMax, &s.pour.volume})
-            up16(*v);
-        for (uint8_t* v : {&s.plumeSeedRadius, &s.flowSeedRadius}) up8(*v);
-        // A bore grows wider and longer: its budget pays the cross-section (permille squared) times the length.
-        const uint64_t budget = uint64_t{s.pierceBudget} * permille / 1000u * permille / 1000u * permille / 1000u;
-        s.pierceBudget = static_cast<uint32_t>(std::min<uint64_t>(budget, 0xFFFFFFFFu));
+        return ScaleSpell(spell, permille, permille);
+    }
+
+    const SpellTable::ChargeCurve* ChargeCurveOf(const SpellTable& table, SpellId spell) {
+        return spell == kFireball && table.fireballCurve.on ? &table.fireballCurve : nullptr;
+    }
+
+    SpellDef ChargedDef(const SpellTable& table, SpellId spell, uint16_t permille) {
+        if (spell >= kSpellCount) return SpellDef{};
+        const SpellTable::ChargeCurve* curve = ChargeCurveOf(table, spell);
+        if (curve == nullptr) return ChargedSpell(table.spells[spell], permille);
+        const CurvePoint at = OnCurve(*curve, permille);
+        const uint16_t damage = Along(curve->damagePermille, at);
+        SpellDef s = ScaleSpell(table.spells[spell], damage, Along(curve->areaPermille, at));
+        s.burnTicks = static_cast<uint16_t>(std::min<uint32_t>(uint32_t{s.burnTicks} * damage / 1000u, 0xFFFFu));
+        s.manaCost = Along(curve->manaCost, at);
         return s;
     }
 
@@ -709,7 +771,8 @@ namespace vortex::sim {
         h = voxel::HashMix64(h, table.zoneLeadTicks);
         h = voxel::HashMix64(h, table.ablateRadiusQ);
         for (const FormDef& form : table.forms) h = voxel::HashMix64(h, form.speedMs);
-        for (const uint32_t v : {uint32_t{table.metreQ}, uint32_t{table.manaPool}, uint32_t{table.manaPerTick}, uint32_t{table.spellGapTicks},
+        for (const uint32_t v : {uint32_t{table.metreQ}, uint32_t{table.manaPool}, uint32_t{table.manaPerTick}, uint32_t{table.manaRegenDelayTicks},
+                                 uint32_t{table.manaRampTicks}, uint32_t{table.spellGapTicks},
                                  uint32_t{table.chargeMinTicks}, uint32_t{table.chargeFullTicks}, uint32_t{table.chargeMaxPermille},
                                  uint32_t{table.drawBaseMana}, uint32_t{table.drawManaPerMetre}, uint32_t{table.maxFlightTicks},
                                  uint32_t{table.lineSpeedMs}, table.gestureReachQ, table.gestureStepQ, table.gesturePathQ,
@@ -719,6 +782,10 @@ namespace vortex::sim {
             h = voxel::HashMix64(h, v);
         for (const SpellDef& spell : table.spells) h = MixSpell(h, spell);
         for (const uint16_t permille : table.overchargePermille) h = voxel::HashMix64(h, permille);
+        h = voxel::HashMix64(h, table.castBurst);
+        h = voxel::HashMix64(h, table.fireballCurve.on ? 1u : 0u);
+        for (const auto* points : {&table.fireballCurve.damagePermille, &table.fireballCurve.areaPermille, &table.fireballCurve.manaCost})
+            for (const uint16_t v : *points) h = voxel::HashMix64(h, v);
         for (const uint16_t cost : table.boreCost) h = voxel::HashMix64(h, cost);
         return h;
     }

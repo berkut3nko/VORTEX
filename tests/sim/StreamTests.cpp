@@ -148,7 +148,7 @@ TEST(Stream, APulseCostsItsManaAndPoursASmallPuddle) {
 }
 
 // A held stream from a full pool: pulses every streamPeriodTicks until the pool runs dry after several seconds (about
-// 5.7 s at 6.5 mana a pulse against the regeneration's 15 a second). The aim sweeps to and fro across about 2 m, as a player's
+// 5.2 s at 3.75 mana a pulse; [foe-1]: no regeneration while it pours, each pulse is a cast; 5.7 s at 6.5 mana with it). The aim sweeps to and fro across about 2 m, as a player's
 // does: about 35 pulses at one spot pile the metal up to the hands, and the next pulses are refused Missed (no mana).
 TEST(Stream, AHeldStreamDrainsAFullPoolInAFewSeconds) {
     StreamYard yard;
@@ -176,8 +176,8 @@ TEST(Stream, AHeldStreamDrainsAFullPoolInAFewSeconds) {
     EXPECT_EQ(refused, 0u);
 }
 
-// The playtest of 2026-12-09 ("metal pour consume to much mana"): a useful pour costs about half the pool (the
-// regeneration counted). Pulses aimed at one spot pile up into a pile about 2 m across that blocks a path (at 8 mana
+// The playtest of 2026-12-09 ("metal pour consume to much mana"): a useful pour costs about half the pool (since
+// [foe-1] no regeneration runs while it pours). Pulses aimed at one spot pile up into a pile about 2 m across that blocks a path (at 8 mana
 // and 48 voxels a pulse half the pool bought 10 pulses: 219 knit voxels, 1.6 m).
 TEST(Stream, AUsefulPuddleTakesAboutHalfThePool) {
     StreamYard yard;

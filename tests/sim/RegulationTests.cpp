@@ -190,7 +190,7 @@ TEST(Regulation, BarSpellsHitHarderThanTheBlast) {
                 (f.manaCost + 59u) / 60u);
     EXPECT_LT(fireball, static_cast<uint32_t>(rules.blast.centre));
     EXPECT_GE(fireball, 20u);
-    EXPECT_LE(f.manaCost, 5u * 60u);
+    EXPECT_LE(f.manaCost, 10u * 60u);   // [foe-1]: 10 with the regeneration delay (5 before)
     std::printf("regulation: pitch %u/s, burning %u/s, hazard cap %u/s, mana %u back per second\n", t.pitchHpPerSecond, t.burnHpPerSecond,
                 t.hazardCapHpPerSecond, t.manaPerTick);
     EXPECT_GE(t.hazardCapHpPerSecond, 15u);
@@ -256,7 +256,7 @@ TEST(Regulation, NoSingleSpellKillsFromFullHealthAtFullCharge) {
     EXPECT_EQ(sim::ChargePermille(t, t.chargeFullTicks), 1300);
     for (sim::SpellId s = 0; s < 16; ++s) {
         const uint16_t largest = sim::CastPermille(t, s, 255);
-        const sim::SpellDef d = sim::ChargedSpell(t.spells[s], largest);
+        const sim::SpellDef d = sim::ChargedDef(t, s, largest);   // the Fireball by its charge curve ([foe-1])
         const uint32_t total = uint32_t{d.directDamage} + d.zoneDamage + d.splashDamage + d.scorchDamage + uint32_t{d.burnTicks} * t.burnHpPerSecond / 60u;
         std::printf("regulation: spell %u at %u permille: %u\n", s, largest, total);
         EXPECT_LT(total, static_cast<uint32_t>(rules.maxHealth)) << int(s);
@@ -321,6 +321,7 @@ TEST(Overcharge, ComesAtExactly120TicksAndNotAt119) {
         EXPECT_FALSE(sim::Overcharged(t, s, 119)) << int(s);
         EXPECT_TRUE(sim::Overcharged(t, s, 120)) << int(s);
         EXPECT_TRUE(sim::Overcharged(t, s, 255)) << int(s);
+        if (sim::ChargeCurveOf(t, s) != nullptr) continue;   // the Fireball: its curve (FireballCurve.*)
         EXPECT_EQ(sim::CastPermille(t, s, 0), 1000) << int(s);
         EXPECT_EQ(sim::CastPermille(t, s, 11), 1000) << "a tap: " << int(s);
         EXPECT_EQ(sim::CastPermille(t, s, 66), 1150) << int(s);
@@ -355,10 +356,11 @@ TEST(Overcharge, DrawnSpellsAreUnchanged) {
 TEST(Overcharge, CostsTheSameMana) {
     const sim::SpellTable t = sim::BuildSpellTable(kVs);
     for (const sim::SpellId s : kOvercharging) {
+        if (sim::ChargeCurveOf(t, s) != nullptr) continue;   // the Fireball pays its curve's mana (FireballCurve.*)
         EXPECT_EQ(sim::ChargedSpell(t.spells[s], 1500).manaCost, t.spells[s].manaCost) << int(s);
         EXPECT_EQ(sim::SpellManaCost(t, s, {}), t.spells[s].manaCost) << int(s);
     }
-    for (const sim::SpellId s : {sim::kRebarLance, sim::kFireball, sim::kShatterSpike}) {
+    for (const sim::SpellId s : {sim::kRebarLance, sim::kShatterSpike}) {
         sim::CastSpellResult tap, over;
         {
             WallYard yard(32, false);
@@ -381,6 +383,7 @@ TEST(Overcharge, CostsTheSameMana) {
 TEST(Overcharge, EachSpellIsAboutHalfAgainAsGreat) {
     const sim::SpellTable t = sim::BuildSpellTable(kVs);
     for (const sim::SpellId s : kOvercharging) {
+        if (sim::ChargeCurveOf(t, s) != nullptr) continue;   // the Fireball grows by its curve (FireballCurve.*)
         const sim::SpellDef& tap = t.spells[s];
         const sim::SpellDef over = sim::ChargedSpell(tap, sim::CastPermille(t, s, 120));
         std::printf("overcharge: spell %u hit %u -> %u (with Burning %u -> %u)\n", s, HitOf(tap), HitOf(over), DamageOf(t, tap), DamageOf(t, over));
