@@ -6,7 +6,7 @@
 |---|---|
 | Status | Built. Sections marked **Deviation** say where the build differs from the first version of this design and why. Windowed behaviour (pointer lock on Wayland / X11, focus, menu clicks, the ImGui overlay with Alt) is confirmed only by the owner: headless runs cannot exercise it. The checks and their results are in the game's [docs/owner-checks.md](../../../docs/owner-checks.md). |
 | Decided | - Owner's request: "rework interface, make lock mouse at center on play mode (at least at wayland). Leave ImGui for debugging and map editor."<br>- Us (this design, built with networking stage 1, 2026-11-11): the game interface is a HUD drawn by the engine without ImGui; ImGui only for the F3 debug overlay and the editor ("Goals").<br>- Owner's request ([ui-1], 2026-12-09): "make it looks finished, no extra useless info for player, think how rework spell casting make easier, usually misses with that 16 spell routing with mouse wheel ... maybe like in GTA wheel of selection guns. Also graphical settings to increase render scale and distance on high end pcs, make setting with tabs for future improvements".<br>- Us: a hotbar of 5 slots and a hold-C wheel of 8 sectors, the clean HUD, tabs and graphics presets ("Spell selection, the hotbar and the clean HUD"). |
-| Next | [ui-1]: the session's view distance (a wider client window, after its store and sync cost is measured), items on the hotbar (the inventory). M2a's HUD: [fight.md](fight.md) "HUD" (built in [wp-7]). `[wp-5]` (built 2026-11-23) added the Play bounds row to the settings page (id 6, before Back) and the session's edge hint ("Settings"). |
+| Next | [ui-1]: items on the hotbar (the inventory). The session's view distance is built (2026-12-11, "Settings": the client window follows the setting, at most the server's limit). M2a's HUD: [fight.md](fight.md) "HUD" (built in [wp-7]). `[wp-5]` (built 2026-11-23) added the Play bounds row to the settings page (id 6, before Back) and the session's edge hint ("Settings"). |
 | Open | none |
 | History | [before-rewrite-2026-11-18.md](../history/game-ui/before-rewrite-2026-11-18.md): the original header and the owner checks as they stood here (now in the game's `docs/owner-checks.md`) |
 | Marks | Measured = a headless run on the UHD 620 (1280x720 output, median of 120 frames), stated where it appears; the CPU cost of building the HUD is an estimate. |
@@ -279,7 +279,7 @@ Built in `[wp-4]` (2026-11-23); tabs and the graphics preset in [ui-1]. `vortex:
   also an input of the page (its input starts the next frame). It draws as the pause menu does (one panel, the
   backdrop dim in present).
   - Graphics: Preset (Low, Medium, High, Ultra; Custom when a value below differs from every preset), Render scale
-    (0.5, 0.6, 0.75, 1.0, 1.25, 1.5, 2.0), View distance (92, 108, 124 m; offline, at the next start; a session keeps the server's 48-chunk window), Fog (low, medium,
+    (0.5, 0.6, 0.75, 1.0, 1.25, 1.5, 2.0), View distance (92, 108, 124 m; offline at the next start, in a session at the next join and at most the server's limit: the row reads `(next start)`, `(next join)` or `(server limit N m)`), Fog (low, medium,
     high), Sky detail (low, high), VSync (on, off).
   - Controls: Mouse speed, Number keys (hotbar, classic), Mouse wheel (hotbar, off), then the key list (read only).
   - Audio: the five volumes.
@@ -290,8 +290,12 @@ Built in `[wp-4]` (2026-11-23); tabs and the graphics preset in [ui-1]. `vortex:
 - **Applied at once** (`Engine::ApplySettings`, only the fields that changed): render scale (`RenderSettings::renderScale`, the targets are
   recreated), vsync (`RenderSettings::present`: on = `FifoRelaxed`, off = `Immediate`; the swapchain is recreated and
   its `Swapchain:` line logged), fog and sky detail (`RenderSettings::fogPreset`, `skyDetail`: read every frame), field of view (`Camera::fovY`), play bounds (`RenderSettings::playBounds`: a
-  session's curtain at its play bounds, [wp-5]). Mouse speed multiplies the game's own look
-  sensitivity (0.0025 rad per unit of motion), offline and in a session.
+  session's curtain at its play bounds, [wp-5]), dark brightness and eye adaptation (exposure.md), the volumes. The
+  same function runs offline and in a session, and the start applies the file's values before the command line
+  (checked 2026-12-11: no setting saves without effect). Only the view distance waits: the world window is built once
+  (the store, the grid and the renderer's chunk pool), so it applies at the next start offline and at the next join in a
+  session. Mouse speed multiplies the game's own look sensitivity (0.0025 rad per unit of motion), offline and in a
+  session.
 - **The file**, saved on every change: `$XDG_CONFIG_HOME/shredborne/settings.txt`, else
   `$HOME/.config/shredborne/settings.txt`; on Windows `%APPDATA%/Shredborne/settings.txt`; `--settings FILE`
   replaces the path. `key = value` lines: `render_scale` (0.25..2.0), `vsync` (`on` / `off`), `sensitivity`
@@ -340,8 +344,16 @@ gave 1.71 to 4.47 ms, so only the lowest run of each case counts, and the ratios
   Low preset is the build before [ui-1] (same values, same cost); High and Ultra are for a GTX 1650 or better.
 - The view distance stops at 64 chunks: 80 chunks filled the chunk store (10 454 of 12 288 slots, 2012 loads refused),
   and the game stays under 7000 (contract "A chunk is 32^3 voxels"). 64 chunks takes 6295 slots, with room for edits
-  and rubble. A session keeps the server's 48-chunk window: a wider client window needs its sync and store cost
-  measured with the bots first ("Next" in the header).
+  and rubble.
+- **In a session** the client's window is the setting, at most the server's limit: the Welcome names the widest client
+  window the server's sim zones hold (`Welcome::maxWindowChunks`, protocol 33; `net::MaxClientWindowChunks`: the zone
+  window less 24 chunks, so a lone zone keeps its 12 chunks of room). `zone_window` 72 (the world session) holds 48,
+  80 holds 56, 88 holds 64; a server with a fixed window names no limit. The window is built at the join, so a change
+  applies at the next join. The world session stays at 72: wider zones are 1.5x the server's zone memory and change
+  the split and merge distances G26 and G27 judge. Measured on the world map at the plaza (this PC's Intel Graphics,
+  headless, 1500 frames): 48 chunks 3126 store slots, GPU sum 2.54 ms; 64 chunks (zone_window 88) 6423 slots, 2.67 ms;
+  both with 0 corrections, 0 hash mismatches. Offline on this PC the same camera swung 2.2-6.9 ms between identical
+  runs (the shared GPU's clock), so the table above (+0.9 ms at 64 chunks, measured with a quiet GPU) stays the figure.
 - The HUD: the play HUD 245 quads, 0.01 ms; the spell wheel open 617 quads, 0.01 ms (`hud` pass; the dim is in present,
   L6); the settings page 183-523 quads, 0.02-0.04 ms.
 

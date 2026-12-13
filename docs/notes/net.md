@@ -302,7 +302,8 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
     with protocol 17: 6 B per player.
   - `Attune` 24 (protocols 14-16 only; retired by 17: an `Attune` now fails the events stream as an unknown message).
     `Welcome` +1 B after the fight fields: the zone lead u8
-    (at most 60; 24 by default); `PlayerTuning` on the wire +4 B: `pushDecayGround`, `pushDecayAir` u16 (49 B). `BaselineEnd`
+    (at most 60; 24 by default), and since protocol 33 +1 B after it: `maxWindowChunks` u8 (the widest client window the
+    server's zones hold, `net::MaxClientWindowChunks`; 0 no limit; over `kMaxClientWindowChunks` refused); `PlayerTuning` on the wire +4 B: `pushDecayGround`, `pushDecayAir` u16 (49 B). `BaselineEnd`
     +1 B count (at most 32) and that many zones as `ZoneStart` writes them after its kind byte: 10 B with none.
   - `buildHash` mixes `sim::SpellTableHash(BuildSpellTable(voxel::kDefaultVoxelSize))` and
     `voxel::TurningTableHash(WorldTurningTable())` after the land golden hash.

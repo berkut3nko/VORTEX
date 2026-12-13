@@ -524,7 +524,7 @@ TEST(Wire, WelcomeCarriesTheZoneLeadAndThePushDecays) {
     ASSERT_TRUE(net::Decode(bytes, back));
     EXPECT_EQ(back.player, w.player);
     EXPECT_EQ(back.zoneLeadTicks, 30u);
-    bytes.back() = net::Welcome::kMaxZoneLeadTicks + 1;
+    bytes[bytes.size() - 2] = net::Welcome::kMaxZoneLeadTicks + 1;   // the lead, before the window limit (protocol 33)
     EXPECT_FALSE(net::Decode(bytes, back)) << "a lead over 60 ticks";
     sim::PlayerTuning t;
     t.pushDecayGround = sim::kPushLimitCmS + 1;

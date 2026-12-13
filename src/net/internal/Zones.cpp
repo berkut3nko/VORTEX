@@ -24,6 +24,18 @@ namespace vortex::net {
 
     }
 
+    int32_t MaxClientWindowChunks(uint32_t serverWindowChunks, uint32_t zoneWindowChunks) {
+        const int64_t window = zoneWindowChunks > 0 ? zoneWindowChunks : serverWindowChunks;
+        if (window == 0) return 0;
+        // window - 2 x (n / 2 + 1 + margin + 1) - 2 x slack >= room, so n <= window - 2 x (2 + margin) - 2 x slack - room.
+        const ZoneRules rules;
+        int64_t n = window - 2 * (2 + int64_t{sim::kServerWindowMarginChunks}) - 2 * int64_t{rules.followSlack} - kLoneZoneRoomChunks;
+        // A moving server window without zones has no lone zone to keep room in: it holds the 48-chunk clients it always
+        // held (the leash's own room may be small then).
+        if (zoneWindowChunks == 0) n = std::max<int64_t>(n, 48);
+        return static_cast<int32_t>(std::clamp<int64_t>(n - (n & 1), 2, 128));
+    }
+
     std::vector<ZoneGroup> PlanZones(std::span<const ZoneMember> input, std::span<const ZoneInfo> zones, const ZoneRules& rules) {
         std::vector<ZoneMember> members(input.begin(), input.end());
         std::sort(members.begin(), members.end(), [](const ZoneMember& a, const ZoneMember& b) { return a.key < b.key; });

@@ -67,7 +67,7 @@ export namespace vortex::net {
     /// 31: fight.md "Open-world PvP": a zone's spared players (4 x u8 after teamMask; ZoneStart 34 / 46 / 44 / 36 B).
     /// 32: spread.md [spread-S2]: the server's fire goes out as MapMask ops with the new map voxel::Map_Burn 16, and the
     ///     Turning table maps more materials (Ignite, Heat, Douse); no byte added.
-    inline constexpr uint16_t kProtocolVersion = 32;
+    inline constexpr uint16_t kProtocolVersion = 33;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
@@ -166,6 +166,10 @@ export namespace vortex::net {
         /// T_run + zoneLeadTicks (magic.md "Why zones, and why the lead").
         uint8_t zoneLeadTicks = 24;
         static constexpr uint8_t kMaxZoneLeadTicks = 60;
+        /// The widest client window (chunks) the server's zones hold (net::MaxClientWindowChunks; u8 after the zone lead,
+        /// protocol 33): a client takes min(its own, this). 0: no limit (a fixed server window). Even, at most
+        /// kMaxClientWindowChunks.
+        uint8_t maxWindowChunks = 0;
         /// [wp-7] The fight fields (7 B after the probes; fight.md "Wire"): mode, maxHealth, maxCharges,
         /// chargeTicks, respawnTicks. A sandbox session sends mode 0, max charges 0.
         struct Fight {

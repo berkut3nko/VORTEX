@@ -404,6 +404,7 @@ namespace vortex::net {
         }
         welcome.player = settings.player;
         welcome.zoneLeadTicks = static_cast<uint8_t>(std::min<uint32_t>(spellTable.zoneLeadTicks, Welcome::kMaxZoneLeadTicks));
+        welcome.maxWindowChunks = static_cast<uint8_t>(ClientWindowCap());
         welcome.tickSeconds = zone->simulation->FixedTimeStep();
         welcome.gravity = zone->simulation->Config().physics.gravity;
         welcome.joinOpSeq = LastOpSeq();

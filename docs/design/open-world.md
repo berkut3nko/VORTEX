@@ -137,6 +137,10 @@ Shredborne.exe (no flags)
 Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they replace the first draft of this section).
 
 - A **zone box** is a player's client window (its `WindowUpdate`, else 48 x 48 chunks) around the feet, full height.
+  The server names the widest client window its zones hold in the Welcome (`maxWindowChunks`, protocol 33;
+  `net::MaxClientWindowChunks`: `zone_window` less 24, so a lone zone keeps 12 chunks of room; 48 with `zone_window`
+  72). A client takes min(its view distance, that limit); the server counts a wider `WindowUpdate` as the limit in the
+  leash and the zones (game-ui.md "Settings").
 - A **sim zone** is one `sim::Simulation` (its own `voxel::World` window, physics, scene, `sim::CastContext` and cast
   queue) in `Server::Impl::zoneSet.zones`. Its window follows the middle of its members (the leash keeps every member's zone box
   plus the 3-chunk flood margin inside it). A sim zone has one of two sizes: **lone** (`zone_window`, 72 chunks on the world

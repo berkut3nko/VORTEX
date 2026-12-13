@@ -163,6 +163,7 @@ namespace vortex::net {
             w.U16(m.fight.chargeTicks);
             w.U16(m.fight.respawnTicks);
             w.U8(m.zoneLeadTicks);
+            w.U8(m.maxWindowChunks);
         });
     }
 
@@ -324,7 +325,10 @@ namespace vortex::net {
             out.fight.chargeTicks = in.U16();
             out.fight.respawnTicks = in.U16();
             out.zoneLeadTicks = in.U8();
-            if (in.Failed() || mode > sim::kMaxGameMode || out.fight.maxHealth == 0 || out.zoneLeadTicks > Welcome::kMaxZoneLeadTicks) return false;
+            out.maxWindowChunks = in.U8();
+            if (in.Failed() || mode > sim::kMaxGameMode || out.fight.maxHealth == 0 || out.zoneLeadTicks > Welcome::kMaxZoneLeadTicks ||
+                out.maxWindowChunks > kMaxClientWindowChunks || (out.maxWindowChunks & 1) != 0)
+                return false;
             out.fight.mode = static_cast<sim::GameMode>(mode);
             return true;
         });
