@@ -563,3 +563,67 @@ TEST(Bench, EveryFlooredKindStandsOnItsFootingOnEveryPreset) {
         }
     EXPECT_GT(highest, 0.75f);
 }
+
+// structures.md "The tally shrine": a sight line fires when more than 2 m of solid stand between the door and a glyph,
+// and not through a thin screen; a core fires on a voxel that is not bedrock.
+TEST(Bench, SightLinesFireOnAHiddenGlyphAndCoresOnStone) {
+    const uint8_t stone = Ids().stone, bedrock = Ids().bedrock;
+    const auto run = [&](float thick, uint8_t coreId) {
+        auto plan = std::make_shared<FortPlan>();
+        plan->records.push_back(Box({M - 0.5f * thick, G, M - 2}, {M + 0.5f * thick, G + 3, M + 2}, stone));
+        plan->records.push_back(Box({M + 4, G, M - 1}, {M + 5, G + 2, M + 1}, coreId));
+        plan->keep = {M, M};
+        plan->sights.push_back({{M - 4, G + 1.6f, M}, {M + 4, G + 1.5f, M}, "niche"});
+        plan->cores.push_back({{M + 4, G, M - 1}, {M + 5, G + 2, M + 1}});
+        BenchStructure s;
+        s.custom = plan;
+        BenchOptions options;
+        options.threads = 2;
+        BenchResult r = RunStructureBench(s, BenchTerrain{}, options);
+        EXPECT_EQ(r.error, "");
+        return r;
+    };
+    const BenchResult hidden = run(2.5f, stone);
+    EXPECT_TRUE(Has(hidden, BenchCheck::Sight, "niche")) << Lines(hidden);
+    EXPECT_TRUE(Has(hidden, BenchCheck::Core, "not bedrock")) << Lines(hidden);
+    const BenchResult seen = run(0.25f, bedrock);
+    EXPECT_EQ(Count(seen, BenchCheck::Sight), 0u) << Lines(seen);
+    EXPECT_EQ(Count(seen, BenchCheck::Core), 0u) << Lines(seen);
+}
+
+// structures.md "The tally shrine": each of the 3 layouts on every preset (at turns 0-3 in turn) stands on its footing and has no
+// defect: its niches and its vault are reached from outside, every glyph is seen from the door, every core is bedrock.
+TEST(Bench, TheTallyShrineHasNoDefectOnEveryPreset) {
+    std::vector<uint32_t> seeds;
+    std::vector<size_t> layouts;   // told apart by their core count: the niches and 2
+    for (uint32_t seed = 1; seed < 64 && seeds.size() < 3; ++seed) {
+        BenchStructure s;
+        s.kind = LandStructureKind::TallyShrine;
+        s.seed = seed;
+        BenchOptions options;
+        options.threads = 2;
+        options.checks = false;
+        const BenchResult r = RunStructureBench(s, BenchTerrain{}, options);
+        ASSERT_EQ(r.error, "");
+        if (std::find(layouts.begin(), layouts.end(), r.plan.cores.size()) != layouts.end()) continue;
+        layouts.push_back(r.plan.cores.size());
+        seeds.push_back(seed);
+    }
+    ASSERT_EQ(seeds.size(), 3u);
+    // Each preset at one turn, the turn going round from preset to preset: every turn on every layout, 63 runs.
+    const std::vector<BenchTerrain> presets = BenchPresetTerrains();
+    for (size_t l = 0; l < seeds.size(); ++l)
+        for (size_t p = 0; p < presets.size(); ++p) {
+            BenchStructure s;
+            s.kind = LandStructureKind::TallyShrine;
+            s.seed = seeds[l];
+            s.turn = int((p + l) % 4);
+            BenchOptions options;
+            options.threads = 2;
+            const BenchResult r = RunStructureBench(s, presets[p], options);
+            ASSERT_EQ(r.error, "") << r.name;
+            EXPECT_EQ(r.defects.size(), 0u) << Lines(r);
+            EXPECT_FALSE(r.plan.sights.empty()) << r.name;
+            EXPECT_EQ(r.plan.walkTargets.size() + 0u, r.plan.cores.size()) << r.name;   // the niches, the vault door and the vault
+        }
+}
