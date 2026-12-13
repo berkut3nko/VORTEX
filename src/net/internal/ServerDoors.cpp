@@ -96,6 +96,7 @@ namespace vortex::net {
             std::vector<uint32_t> ids;
             for (const auto& [key, e] : r.built) ids.push_back(sim::Replicate(sim, e, false));
             for (size_t i = 0; i < r.built.size(); ++i) EmitMechanismSpawn(ids[i], r.built[i].second);
+            EmitMechanismChanges(r.moves);   // [tower-2d] the summit tower's sliding slabs, ahead of their start
             DrainDespawns();   // the doors taken away
             doorStats.built += r.built.size();
             doorStats.dropped += r.dropped;

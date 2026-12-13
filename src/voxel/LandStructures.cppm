@@ -49,15 +49,17 @@ export namespace vortex::voxel {
         GoblinDungeon = 22,   ///< the goblins' rooms in the starter cave (or dug under the ground off the map): 6 rooms and their tunnels
         VillageWall = 23, ///< an arc of the village ring: a dry-stone wall with gates, breaches and a shallow ditch outside
         SummitTower = 24, ///< the summit's tower with the movement course inside (summit-tower.md), planned at the landmark only
+        TallyShrine = 25, ///< a Ledgerwards chapter shrine (structures.md): a stone hall with a bedrock core, device niches and a vault
+        Footpath = 26,    ///< a piece of a footpath from a road to a puzzle site: a bed of gravel along a line on the ground
     };
-    inline constexpr int kLandStructureKinds = 25;
+    inline constexpr int kLandStructureKinds = 27;
 
     /// @brief The name of a kind in logs ("farmstead", "burned row", ...).
     const char* LandStructureName(LandStructureKind kind);
 
-    /// @brief What a kind belongs to: the wayside fill of the starter region, the village, the cave's dungeon, or a
-    /// landmark's own structure (the summit tower).
-    enum class LandStructureGroup : uint8_t { Wayside = 0, Village = 1, Dungeon = 2, Landmark = 3 };
+    /// @brief What a kind belongs to: the wayside fill of the starter region, the village, the cave's dungeon, a
+    /// landmark's own structure (the summit tower), or a puzzle site and its footpath (structures.md).
+    enum class LandStructureGroup : uint8_t { Wayside = 0, Village = 1, Dungeon = 2, Landmark = 3, Puzzle = 4 };
     LandStructureGroup LandStructureGroupOf(LandStructureKind kind);
 
     /// @brief Why a site stands where it stands (engine/docs/design/settlements.md "Roles"). Logs and tests only.
@@ -74,8 +76,9 @@ export namespace vortex::voxel {
         Village = 9,      ///< the town round the village point
         Dungeon = 10,     ///< the goblins in the starter cave
         Summit = 11,      ///< the summit's tower at the landmark
+        Shrine = 12,      ///< a tally shrine on high ground or a lake shore, away from the roads (structures.md "Placement")
     };
-    inline constexpr int kLandRoles = 12;
+    inline constexpr int kLandRoles = 13;
     const char* LandRoleName(LandRole role);
 
     /// @brief One placed structure: what it is, where, and its records (Box, Beam and Roof only).
@@ -90,6 +93,7 @@ export namespace vortex::voxel {
         float radius = 0.0f;      ///< metres from `at` that hold every record's footprint
         FortPlan plan;            ///< `records` in stamp order; the other fields stay unset
         glm::ivec3 min{0}, max{0};   ///< voxel bounds of every record, [min, max)
+        uint32_t hash = 0;        ///< the hash its choices came from (a shrine's layout and elements; not in LandStructuresHash)
         std::vector<glm::vec3> gates;   ///< a village ring arc's gates: the middle of each on its ground (not in LandStructuresHash)
         /// A village ring arc's gate openings, one per `gates` entry: the inner faces of its two posts (world metres, x and z),
         /// the lowest ground in it (the floor) and whether a road goes through (not in LandStructuresHash). The village's
@@ -158,17 +162,19 @@ export namespace vortex::voxel {
 
     // --- The summit tower's course (engine/docs/design/summit-tower.md) -------------------------------------------
 
-    /// @brief The movement spell a stage of the course teaches. The values name them in logs and the HUD only.
+    /// @brief What a section of the course asks for. The values name them in logs and the HUD only.
     enum class TowerMove : uint8_t {
-        Updraft = 0,          ///< a tap on the floor under the feet: the Lift carries the caster up through a hole
-        Dash = 1,             ///< a tap along the aim: 8 m across a pit under a low ceiling
-        PermafrostClimb = 2,  ///< a tap on a wall: ice ledges up its face, then jumps from ledge to ledge
-        SpireStairs = 3,      ///< Rising Spire, a tap on a wall: knit stairs from the floor up to its top
-        MeteorLeap = 4,       ///< a tap at the landing: the caster's own arc over a pit to a higher deck
-        SpireBridge = 5,      ///< Rising Spire drawn across a chasm (a Rise from `from` to `aim`): a knit deck
+        Updraft = 0,          ///< a tap on the floor under the feet: the Lift carries the caster up beside a ledge
+        Dash = 1,             ///< a tap along the aim: 8 m across a gap in the stair
+        // 2 was Permafrost Climb (its ledges): the spell no longer climbs (2026-12-10), so no section uses it.
+        SpireStairs = 3,      ///< Rising Spire, a tap on a wall: knit stairs up to its top
+        MeteorLeap = 4,       ///< a tap at the landing: the caster's own arc over a gap to a higher landing
+        SpireBridge = 5,      ///< Rising Spire drawn across a gap (a Rise from `from` to `aim`): a knit deck
+        SlidingSlabs = 6,     ///< no spell: stair slabs that slide into the wall and out again; cross while they are out
     };
-    inline constexpr int kTowerMoves = 6;
-    /// @brief The spell's name on the HUD ("Updraft", "Dash", "Permafrost Climb", "Rising Spire", "Meteor Leap", ...).
+    inline constexpr int kTowerMoves = 7;
+    /// @brief The spell's name on the HUD ("Updraft", "Dash", "Rising Spire", "Meteor Leap"), or
+    /// "Sliding Stair" for the slabs.
     const char* TowerMoveSpell(TowerMove move);
 
     /// @brief An axis-aligned box in world metres; `Contains` tests feet.
@@ -179,32 +185,55 @@ export namespace vortex::voxel {
         }
     };
 
-    /// @brief One stage of the course (world metres). Its goal is the next stage's zone (the top's for the last).
+    /// @brief One cast of a section and where the feet go after it (world metres).
+    struct TowerStep {
+        TowerMove move = TowerMove::Updraft;
+        glm::vec3 from{0.0f};   ///< the feet where the cast starts (a pad, an edge, the floor in front of a wall)
+        /// the point to cast at; SpireBridge: the stroke's end (its start is `from`); SlidingSlabs: where to walk
+        glm::vec3 aim{0.0f};
+        glm::vec3 onto{0.0f};   ///< where the feet stand once the move is done; its height is that floor's
+    };
+    inline constexpr size_t kTowerStepsMax = 4;
+
+    /// @brief One section of the spiral stair: a break in it that one spell (or the slabs' timing) crosses. The first
+    /// turn teaches each move with room to spare; the second turn is the Ascent's trial line (puzzles.md "The Ascent"):
+    /// the same moves at the edge of their reach, and no how-to line.
     struct SummitTowerStage {
         TowerMove move = TowerMove::Updraft;
-        TowerBox zone;          ///< the feet in it: the stage's hint shows
-        glm::vec3 start{0.0f};  ///< the feet where the guide's cast starts
-        glm::vec3 aim{0.0f};    ///< the point to cast at: the pad, along the dash, the wall, the landing, the bridge's far end
-        glm::vec3 from{0.0f};   ///< SpireBridge: the stroke's start S on the near deck's edge (else the same as `aim`)
-        glm::vec3 exit{0.0f};   ///< where to walk once the move is done: on the goal's floor
-        /// PermafrostClimb: the climb is two walls of 2 m (a tap's ledges stand 1.5 m over each other on one side; a
-        /// wall of 2 m has 2 ledges and no third over the head): the feet on the shelf between them, and the second
-        /// wall's aim. Else both equal `exit`.
-        glm::vec3 shelf{0.0f};
-        glm::vec3 aim2{0.0f};
-        float floor = 0.0f;     ///< the floor the stage starts on
+        bool trial = false;     ///< the second turn
+        TowerBox zone;          ///< the feet in it: the section's hint shows
+        std::vector<TowerStep> steps;   ///< at most kTowerStepsMax, in order; the guide's cast starts at `steps[0].from`
+        TowerBox goal;          ///< the feet on its floor in it: the section is passed
+        float floor = 0.0f;     ///< the floor the section starts on
         float goalFloor = 0.0f; ///< the floor of its goal
+        float gap = 0.0f;       ///< the widest gap (Dash, Meteor Leap, Rising Spire) or rise (Updraft, Rising Spire stairs), metres
     };
+
+    /// @brief A slab of a sliding stair: out of the wall it is the stair, in the wall it leaves a gap over the shaft.
+    /// sim::PlanBuildingDoors makes each a Portcullis-kind mechanism that slides along `in` (out at maxPos), and
+    /// sim::DoorSet drives it on a cycle of kTowerSlabPeriod ticks: it starts to slide out at `phaseTicks + n *
+    /// kTowerSlabPeriod` and starts to slide back in `outTicks` later.
+    struct SummitTowerSlab {
+        TowerBox box;            ///< the slab out (its top the stair's floor), world metres
+        glm::ivec3 inward{0};    ///< the unit step (world voxels) toward the wall it slides into
+        float travel = 0.0f;     ///< metres it slides in (its depth across the stair)
+        uint16_t phaseTicks = 0; ///< its cycle's offset from tick 0
+        uint16_t outTicks = 0;   ///< from the start of its slide out to the start of its slide in
+    };
+    inline constexpr uint16_t kTowerSlabPeriod = 300;   ///< ticks of one cycle (5 s)
+    inline constexpr uint16_t kTowerSlabSlideOut = 45;  ///< ticks to slide out (0.75 s)
+    inline constexpr uint16_t kTowerSlabSlideIn = 20;   ///< ticks to slide in (a third of a second)
 
     /// @brief The course of a summit tower site (SummitTowerCourseOf).
     struct SummitTowerCourse {
         bool placed = false;
-        std::vector<SummitTowerStage> stages;
-        TowerBox top;               ///< the air over the top platform, inside the parapet
+        std::vector<SummitTowerStage> stages;   ///< the spiral's sections, bottom to top
+        std::vector<SummitTowerSlab> slabs;     ///< the sliding stairs' slabs, bottom to top
+        TowerBox top;               ///< the air over the top's walkway, inside the parapet
         float topFloor = 0.0f;
         glm::vec3 door{0.0f};       ///< outside the door, on the step
-        glm::vec3 centre{0.0f};     ///< the tower's middle on its ground floor
-        /// @brief The stage whose zone holds `feet` (the later stage where two meet), kTop on the top, -1 outside.
+        glm::vec3 centre{0.0f};     ///< the shaft's middle on its floor
+        /// @brief The section whose zone holds `feet` (the later one where two meet), kTop on the top, -1 outside.
         int StageAt(const glm::vec3& feet) const;
         static constexpr int kTop = 1000;
     };
@@ -215,4 +244,47 @@ export namespace vortex::voxel {
     /// @brief The summit tower on any ground: `floor` is its ground floor's level and `footing` the bottom of its
     /// foundation (metres). PlanLandStructures takes both from the map's ground; tests build one on flat ground.
     LandStructureSite PlanSummitTower(const WorldMaterials& materials, float voxelSize, glm::vec2 at, int turn, float floor, float footing);
+    // --- The tally shrine (engine/docs/design/structures.md "The tally shrine") ----------------------------------------
+
+    /// @brief A shrine's layout, from its hash: the hall's size, its niches and the timber screen.
+    enum class ShrineLayout : uint8_t {
+        Pair = 0,     ///< a hall of 12 m, one niche in the middle of each side wall
+        Cross = 1,    ///< a hall of 14 m, two niches in each side wall
+        Screen = 2,   ///< a hall of 14 m, a niche in each side wall at the front, a timber screen with an arch across the back half and a third niche behind it
+    };
+    inline constexpr int kShrineLayouts = 3;
+    const char* ShrineLayoutName(ShrineLayout layout);
+
+    /// @brief The element of a device place (magic.md's elements; [pz-5] puts a device of it there). Logs and tests only.
+    enum class ShrineElement : uint8_t { Metal = 0, Thermal = 1, Pressure = 2, Frost = 3 };
+    const char* ShrineElementName(ShrineElement element);
+
+    /// @brief One device niche: a recess in a side wall with the bedrock core behind it (world metres).
+    struct ShrineNiche {
+        TowerBox box;            ///< the niche's air: a device stands in it
+        glm::vec3 glyph{0.0f};   ///< the middle of its back face, 1.5 m over the floor: where a glyph shows
+        glm::vec3 stand{0.0f};   ///< the floor in front of it where a player works it
+        TowerBox core;           ///< the bedrock behind its back face (the structure bench's core check)
+        ShrineElement element = ShrineElement::Metal;
+    };
+
+    /// @brief The places of a tally shrine (TallyShrineOf): what [pz-5] fills with devices, and what the bench checks.
+    struct TallyShrine {
+        bool placed = false;
+        ShrineLayout layout = ShrineLayout::Pair;
+        std::array<ShrineElement, 2> elements{};   ///< the element pair; the niches take them in turn
+        float floor = 0.0f;           ///< the hall's floor (the plinth's top)
+        glm::vec3 door{0.0f};         ///< outside the door on the pad, in front of the plinth's steps
+        glm::vec3 eye{0.0f};          ///< the doorway's inner end, 1.6 m over the sill: the sight lines' start
+        TowerBox hall;                ///< the hall's air
+        TowerBox vaultDoor;           ///< the opening in the back wall: [pz-5]'s Seal stands in it
+        glm::vec3 vaultGlyph{0.0f};   ///< the middle of the vault door's hall side, 1.25 m over the floor
+        TowerBox vault;               ///< the vault's air behind it
+        glm::vec3 tally{0.0f};        ///< the top of the tally slab at the vault's back
+        TowerBox screen;              ///< Screen: the timber screen's arch (its opening); else empty
+        std::vector<ShrineNiche> niches;
+    };
+
+    /// @brief The places of `site` (a TallyShrine; not placed for any other kind), from its place, turn, floor and hash.
+    TallyShrine TallyShrineOf(const LandStructureSite& site);
 }

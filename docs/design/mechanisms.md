@@ -1041,7 +1041,7 @@ world: a doorway that a land structure cuts gets a door. Settled at the start, e
 - **Where.** Every doorway that a land structure cuts with `Builder::Door` (land.md "Wayside structures"; it records the
   doorway as a `voxel::FortOpening` in `LandStructureSite::plan.openings`): houses, the longhouse (2), barns, the chapel,
   farmsteads, burned rows (one per plot), tower stumps, ruined halls and shepherd huts. Not the village ring's gate gaps
-  (they keep the gate leaves) and not the goblin dungeon. `sim::PlanBuildingDoors` (src/sim/Doors.cppm) makes them from
+  (they keep the gate leaves), not the goblin dungeon and not the puzzle sites (structures.md "Doors"). `sim::PlanBuildingDoors` (src/sim/Doors.cppm) makes them from
   the structure plan, so a server and every machine plan the same doors without a message.
 - **The leaf.** One `Door` mechanism, usable with E, that fills the doorway's air: its width and its height are the
   voxels of the plan's own edge rule (`FortEdgeOf`), one voxel thick in the middle of the wall. Wood stiles and three
@@ -1085,6 +1085,11 @@ world: a doorway that a land structure cuts gets a door. Settled at the start, e
 - **Offline.** `ShredborneGame::StepBuildingDoors` steps one `sim::DoorSet` with the player's feet (the camera while
   flying), with the same plan and budget; the set keeps its own record of lost doors. The exit line is
   `Doors: offline: P planned, built B, taken away D, broken L, live N, at most M live, step at most S us`.
+- **The summit tower's sliding slabs** (`[tower-2d]`, summit-tower.md "The sliding stairs"). The same plan holds the
+  tower's six slabs: `Portcullis`-kind mechanisms (not usable) with `BuildingDoor::periodTicks` > 0. `DoorSet::Step`
+  drives them on a cycle of the tick: each live slab gets its next segment `kSlabLeadTicks` (30) ticks before it
+  starts, which a server sends as a `MechanismMove` (`DoorStepResult::moves`); a slab built in the step carries it in
+  its spawn. No wire change.
 - **Tests.** `BuildingDoors.ThePlanFillsEachDoorwayAndIsTheSameEveryTime`,
   `BuildingDoors.TwoSimulationsBuildTheSameDoorsAndEOpensOne`, `BuildingDoors.TheBudgetBuildsTheNearestFirstAndTakesTheFarAway`
   (VortexSimTests), `BuildingDoors.TheLandPlanGivesTheSameDoorsEveryTime` (VortexSimTests, a baked map),

@@ -263,20 +263,29 @@ The device core, offline only (`vortex.sim:puzzle`, `src/sim/Puzzle.cppm`; the g
 
 ## The Ascent: the summit tower as a quest of the right spells
 
-The summit tower (`summit-tower.md` on `feature/summit-tower`, stages tower-1 and tower-2 built) is today a
-course of 8 stages on 5 decks with a HUD guide. It stays the starter guide. The Ascent makes it a quest with a hard path
-beside the easy one. These stages change that design when it merges; until then they are planned here.
+The summit tower (`summit-tower.md`) is a hollow shaft with a spiral stair of two turns and a HUD guide (`[tower-2d]`,
+2026-12-10: the owner asked for no floors, a spiral stair with broken segments and moving traps). It stays the starter
+guide. The Ascent makes it a quest with a hard path after the easy one. The spiral's first turn is the learn line (one
+section per move: Sliding Stair, Dash, Updraft, Rising Spire stairs, Rising Spire bridge) and its second turn the trial
+line (Sliding Stair as a wave, Meteor Leap, Dash x 2, Updraft x 2 under a ceiling), at the knobs below. The floors of the
+table below are now the spiral's sections: each floor seal stands at the end of its spell's trial section. Floor 3 has
+no section: Permafrost Climb becomes Ice Peaks (the owner, 2026-12-10), which lays no ledges, so its row waits for a
+new climb. A Rising Spire trial is not built yet (its place in a third turn, with floor 6's combined trial, is
+`[ascent-3]`'s). Where the shaft forced other numbers than the table (Meteor Leap: a gap of 9.75 m at 3.5 m up, its
+reach there being about 11.1 m; Dash: pits of 8 m and 7 m), summit-tower.md "The course" has the built ones. The sliding
+stairs are the first moving trap, built on today's mechanisms (summit-tower.md "The sliding stairs"); `[ascent-2]` adds
+gusts, the fire jet and the swinging log on traps.md's devices.
 
 **Floors** (a floor is the part of the course between two decks):
 
-| Floor | Spell | Learn line (today's stages) | Trial line (new, beside it) | Floor seal |
+| Floor | Spell | Learn line (the spiral's sections) | Trial line (new, beside it) | Floor seal |
 |---|---|---|---|---|
-| 1 | Updraft | stage 1: one Updraft through the hole in deck 1 | a shaft 14 m tall in a corner: three Updrafts from three ledges, each ledge reached in the 1.5 s hover of the one below; a gust (Shove zone, 4 m/s sideways, 1.5 s on and 2.5 s off, dust streaks 0.5 s before) crosses the shaft at 9 m | a Pressure `Rune` (chimney) at the top of the shaft: Wind sensor |
-| 2 | Dash | stage 2: the 7 m pit under a low ceiling | a 15 m pit with two **crumbling slabs** (each drops 0.8 s after a foot touches it, back after 6 s; [traps.md](traps.md) `Drop`): dash, land, dash again; a swinging log crosses the second leg every 3 s | a `Plate` at the far end (Presence) |
-| 3 | Permafrost Climb | stage 3 (and 8): two walls of 2 m | a 6 m face in three steps of 2 m, beside a **fire jet** that sweeps the face for 1 s every 4 s and melts the ledges it hits ([traps.md](traps.md) `Jet`): climb in the off window | a Frost `Rune` (eye) at the top: Cold sensor |
-| 4 | Rising Spire | stages 4 and 6: stairs and the 10 m bridge | a 14 m chasm with a gust along it, and the far landing a **moving platform** that shuttles 4 m in a 6 s cycle: draw the bridge to it when it stops near ([interactions.md](interactions.md) "Riding moving mechanisms") | a Metal `Rune` (broad face) on the landing: Metal sensor (the bridge's end touches it) |
-| 5 | Meteor Leap | stage 5: the 6.5 m pit, 3.5 m up | a 2 x 2 m pillar top 11 m away and 4 m up, its top a crumbling slab (0.6 s) | a `Plate` on the next pillar |
-| 6 (new storey, about 7 m) | combined | none: the learn lines end at deck 5 | Updraft, then a Dash out of the hover, Permafrost Climb on a wet face, a Rising Spire bridge over a gusty gap, a Meteor Leap to the notch, all inside one **timed seal** of 45 s started by a plate; falls land on deck 5 | the trial's goal plate (a `Trial` quest step) |
+| 1 | Updraft | section 3: one Updraft beside a 6.875 m ledge (section 9 is its first trial) | a shaft 14 m tall in a corner: three Updrafts from three ledges, each ledge reached in the 1.5 s hover of the one below; a gust (Shove zone, 4 m/s sideways, 1.5 s on and 2.5 s off, dust streaks 0.5 s before) crosses the shaft at 9 m | a Pressure `Rune` (chimney) at the top of the shaft: Wind sensor |
+| 2 | Dash | section 2: a 7.5 m gap (section 8 is its first trial) | a 15 m pit with two **crumbling slabs** (each drops 0.8 s after a foot touches it, back after 6 s; [traps.md](traps.md) `Drop`): dash, land, dash again; a swinging log crosses the second leg every 3 s | a `Plate` at the far end (Presence) |
+| 3 | (waits for a new climb: Permafrost Climb becomes Ice Peaks) | none | was a 6 m face in three steps of 2 m, beside a **fire jet** that sweeps the face for 1 s every 4 s and melts the ledges it hits ([traps.md](traps.md) `Jet`): climb in the off window | a Frost `Rune` (eye) at the top: Cold sensor |
+| 4 | Rising Spire | sections 4 and 5: stairs up a 3.375 m wall and the 8 m bridge | a 14 m chasm with a gust along it, and the far landing a **moving platform** that shuttles 4 m in a 6 s cycle: draw the bridge to it when it stops near ([interactions.md](interactions.md) "Riding moving mechanisms") | a Metal `Rune` (broad face) on the landing: Metal sensor (the bridge's end touches it) |
+| 5 | Meteor Leap | none on the first turn (section 7 is its trial: 9.75 m, 3.5 m up) | a 2 x 2 m pillar top 11 m away and 4 m up, its top a crumbling slab (0.6 s) | a `Plate` on the next pillar |
+| 6 (new storey, about 7 m) | combined | none: the learn line ends with the first turn | Updraft, then a Dash out of the hover, a climb on a wet face (when floor 3 has one), a Rising Spire bridge over a gusty gap, a Meteor Leap to the notch, all inside one **timed seal** of 45 s started by a plate; falls land on deck 5 | the trial's goal plate (a `Trial` quest step) |
 | Roof | the dragon | - | - | the **roof seal**: `requires` the five floor seals' keys for the user (below); then the arena of tower-4 |
 
 - **How the roof seal works per player.** Each floor seal is a shared device, but the quest step it gives
@@ -284,7 +293,7 @@ beside the easy one. These stages change that design when it merges; until then 
   player whose `QuestState` holds the six keys presses E on it, the server opens it for 10 s (`autoReturnTicks`), and
   anyone may follow in that window (a party goes up together). Recommended over a per-player wall (that needs a
   player-rule change and quest state in prediction).
-- **Height.** The new storey makes the roof about 35 m over the ground floor (was 28.25 m); the top stands near 149 m on
+- **Height.** The new storey makes the walkway about 35 m over the shaft's floor (28.125 m now); the top stands near 149 m on
   the summit's 110 m, 43 m under the 192 m ceiling, which leaves room for the dragon (tower-3). Est. +60-90 stored
   chunks (one storey of 7 x 7 chunk columns, two chunk rows).
 - **Learn lines stay hint-led and never time out.** Trial lines have no hints beyond the floor's name.
@@ -298,7 +307,7 @@ beside the easy one. These stages change that design when it merges; until then 
 | Crumbling floors | none | drop 0.6-0.8 s after first contact, back after 6 s | the drop's `MechanismMove` goes out at contact with the lead (4-20 ticks) inside the 36-48 tick delay: every client sees it before it falls |
 | Moving platforms | none | at most 2 m/s, cycles of 4-8 s | needs the riding rule (`[phys-6]`, player rule 11); without it a moving mechanism is a ghost |
 | Wind | none | Shove zones of 3-6 m/s, 1.5 s on, a 0.5 s tell of dust streaks | zones go out with the zone lead (24 ticks), so they are predicted, never corrected |
-| Fall | lands on the deck below, under 8 m | the same: no trial kills | the tower teaches; damage is for traps elsewhere |
+| Fall | the first sections under 8 m | into the shaft: it hurts, at most 25 (`FightRules::fallMaxDamage`), never a kill from full health | the owner, 2026-12-10: a fall must hurt but not kill |
 
 ## Stages
 
@@ -310,9 +319,9 @@ beside the easy one. These stages change that design when it merges; until then 
 | `[pz-4]` | **More kinds of puzzle.** Templates `timed-run`, `mould`, `shatter-seal`, `burn-way`, `old-ice-key` (the `ice_old` id: `MaterialTableHash`), the crate hatch, the fizzle cue, gate G34. Est. 3-4 d | Designed | - | - |
 | `[pz-5]` | **Placement in the world.** The shrines of [structures.md](structures.md) `[site-2]` get their templates; 8 shrines on the starter region; `--bot-puzzle all` in a world session. Est. 2-3 d after `[site-2]` | Designed | - | - |
 | `[pz-6]` | **Tuning after the owner plays.** Thresholds, hold times, hint delays. Small | Designed | - | - |
-| `[ascent-1]` | **The Ascent's seals and learn lines.** Floor seals on today's 8 stages, the roof seal with keys, `Ascent:` log lines; no new storey yet. Needs `[pz-3]` and tower-2 merged. Est. 2 d | Designed | - | - |
-| `[ascent-2]` | **Trial lines on floors 1-3 and 5.** Gusts (server zones on a timetable), crumbling slabs and the fire jet ([traps.md](traps.md) `[trap-1]`, `[trap-2]`), the swinging log; `Ascent.TrialMarginsHold`, `Ascent.EveryTrialIsPassedWithItsSpell`. Est. 3-4 d | Designed | - | - |
-| `[ascent-3]` | **Floor 4's moving platform and floor 6, the combined storey.** Needs `[phys-6]` (riding). The new storey, the 45 s trial, the tower's plan constants and golden hash. Est. 3-4 d | Designed | - | - |
+| `[ascent-1]` | **The Ascent's seals and learn lines.** Floor seals at the ends of the spiral's 9 sections, the roof seal with keys, `Ascent:` log lines; no new storey yet. Needs `[pz-3]` and tower-2 merged. Est. 2 d | Designed | - | - |
+| `[ascent-2]` | **Timed elements on the trial turn** (its geometry, the sliding stairs and `SummitTower.TrialMarginsHold` built as `[tower-2d]`). Gusts (server zones on a timetable), crumbling slabs and the fire jet ([traps.md](traps.md) `[trap-1]`, `[trap-2]`), the swinging log; `Ascent.TrialMarginsHold`, `Ascent.EveryTrialIsPassedWithItsSpell`. Est. 3-4 d | Designed | - | - |
+| `[ascent-3]` | **Floor 4's moving platform and floor 6, the combined storey.** Needs `[phys-6]` (riding). A third turn of the stair (the Rising Spire trial, the combined trial), the 45 s trial, the tower's plan constants and golden hash. Est. 3-4 d | Designed | - | - |
 
 ## Contracts touched
 
