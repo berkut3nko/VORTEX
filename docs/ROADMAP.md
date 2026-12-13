@@ -103,7 +103,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   two steps up is 1.25 m over it); the tower uses walls of 2 m (summit-tower.md "The course"). Planned: the dragon
   (`[tower-3]`, `[tower-4]`).
 - **The view distance in a session (2026-12-11):** built, reviewed by an assistant,
-  not by the owner; owner check 73. The owner: "graphical changes such as render distance doesn`t work it saves param
+  not by the owner; owner check 74. The owner: "graphical changes such as render distance doesn`t work it saves param
   but fog on same distance". A session client kept a 48-chunk window whatever the setting. Now it takes the setting,
   at most the server's limit: `Welcome::maxWindowChunks` (protocol 33), the widest window the server's sim zones hold
   with a lone zone's 12 chunks of room (`net::MaxClientWindowChunks`: the zone window less 24). The world session
