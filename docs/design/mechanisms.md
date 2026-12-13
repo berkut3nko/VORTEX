@@ -1041,7 +1041,7 @@ world: a doorway that a land structure cuts gets a door. Settled at the start, e
 - **Where.** Every doorway that a land structure cuts with `Builder::Door` (land.md "Wayside structures"; it records the
   doorway as a `voxel::FortOpening` in `LandStructureSite::plan.openings`): houses, the longhouse (2), barns, the chapel,
   farmsteads, burned rows (one per plot), tower stumps, ruined halls and shepherd huts. Not the village ring's gate gaps
-  (they keep the gate leaves) and not the goblin dungeon. `sim::PlanBuildingDoors` (src/sim/Doors.cppm) makes them from
+  (they keep the gate leaves), not the goblin dungeon and not the puzzle sites (structures.md "Doors"). `sim::PlanBuildingDoors` (src/sim/Doors.cppm) makes them from
   the structure plan, so a server and every machine plan the same doors without a message.
 - **The leaf.** One `Door` mechanism, usable with E, that fills the doorway's air: its width and its height are the
   voxels of the plan's own edge rule (`FortEdgeOf`), one voxel thick in the middle of the wall. Wood stiles and three

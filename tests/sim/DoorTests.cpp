@@ -320,3 +320,13 @@ TEST(BuildingDoors, ADoorWhoseJambBurnsAwayIsFreedAndLost) {
     StepDoorsFor(f, set, feet, 2);
     EXPECT_FALSE(set.Doors().contains(0)) << "a lost door is not built again";
 }
+
+// structures.md "The types": a puzzle site's doorways stay open (the tally shrine's front shows the puzzle, its vault door is
+// the Seal's place); a house beside it keeps its leaf.
+TEST(BuildingDoors, APuzzleSiteGetsNoLeaf) {
+    voxel::LandStructures p;
+    p.sites.push_back(Site(voxel::LandStructureKind::TallyShrine, {{{3.0f, 0.0f}, {0.0f, 1.0f}}, {{-3.0f, 0.0f}, {0.0f, 1.0f}}}));
+    p.sites.push_back(Site(voxel::LandStructureKind::House, {{{0.0f, -4.0f}, {1.0f, 0.0f}}}));
+    ASSERT_EQ(p.sites[0].group, voxel::LandStructureGroup::Puzzle);
+    EXPECT_EQ(sim::PlanBuildingDoors(p, kDoorVoxel, DoorIds()).size(), 1u);
+}
