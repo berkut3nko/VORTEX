@@ -122,7 +122,8 @@ namespace vortex::voxel {
 
     // --- landmarks ---------------------------------------------------------------------------------------------------
 
-    std::vector<MapLandmark> LandLandmarks(const LandMap& map, const LandGeneratorSettings& settings, const MapExtent& extent) {
+    std::vector<MapLandmark> LandLandmarks(const LandMap& map, const LandGeneratorSettings& settings, const MapExtent& extent,
+                                           const LandStructures* structures) {
         std::vector<MapLandmark> out;
         for (const LandPoint& p : map.points) {
             MapLandmark mark;
@@ -142,6 +143,15 @@ namespace vortex::voxel {
             if (rel.x < 0 || rel.y < 0 || rel.x >= extent.sizeMetres.x || rel.y >= extent.sizeMetres.y) continue;
             out.push_back(std::move(mark));
         }
+        if (structures != nullptr)
+            for (const LandStructureSite& site : structures->sites) {
+                if (site.kind != LandStructureKind::TallyShrine) continue;
+                MapLandmark mark{MapLandmarkKind::Shrine, glm::ivec2(static_cast<int>(std::floor(site.at.x)), static_cast<int>(std::floor(site.at.y))),
+                                 "SHRINE"};
+                const glm::ivec2 rel = mark.metres - extent.originMetres;
+                if (rel.x < 0 || rel.y < 0 || rel.x >= extent.sizeMetres.x || rel.y >= extent.sizeMetres.y) continue;
+                out.push_back(std::move(mark));
+            }
         return out;
     }
 
