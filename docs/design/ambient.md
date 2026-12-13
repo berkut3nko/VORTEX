@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | [amb-1]..[amb-4] built (2026-12-08), [amb-5] the same wildlife for every player built (2026-12-09), [amb-6] the dragon round Hollowkeep built (2026-12-10), headless checks only; the owner's windowed look is owner checks 55-58 and 67. See "Stages" and "Measured". |
+| Status | [amb-1]..[amb-4] built (2026-12-08), [amb-5] the same wildlife for every player built (2026-12-09), [amb-6] the dragon round Hollowkeep built (2026-12-10), its flight animation (2026-12-11), headless checks only; the owner's windowed look is owner checks 55-58 and 67. See "Stages" and "Measured". |
 | Decided | - Owner (2026-12-08): rabbits, deer and butterflies in forests; a weather system; a day and night light cycle; stars in the night sky; clouds.<br>- Owner (2026-12-09, summit-tower.md): a dragon that flies round Hollowkeep in the sky as ambient life; later a dragon fight on top of the summit tower.<br>- Us (this design, 2026-12-08; the owner may veto): all of it is client presentation. Time and weather come from the session's tick and the region's seed on each side, so nothing travels and nothing changes gameplay ("Decision" 1-9). |
 | Next | The owner's windowed look (owner checks 55-58). Then the open questions. |
 | Open | Questions 1-4 in "Open questions" (each with the recommended answer). |
@@ -190,8 +190,30 @@ builds the route once from a `fx::DragonRouteDesc` and a ground query; `fx::Drag
   time.
 - **The pose.** Yaw and pitch from the route 0.75 s ahead and behind; the bank of a coordinated turn
   (`tan(bank) = v * turn rate / g`, at most 40 degrees), so it banks one way round the keep and the other way round the
-  summit. The wings beat (1.4 s a beat) for 5 s of each 14 s and glide the rest; a climb of more than 1-2.5 m/s always
-  beats. `DragonPose` holds the position, yaw, pitch, bank, the wing beat (-1..1), the glide (0..1) and the speed.
+  summit. The turn rate of each route point (from the headings 4 points behind and ahead) gives `turnAhead` (the turn
+  1.2 s ahead, `kDragonLeadSeconds`) and `turnBehind` (the turn 0.6 s ago, `kDragonTrailSeconds`). The glide: a point is
+  straight under 0.06 rad/s of turn (none from 0.12) and not climbing more than 2.5 m/s in the direction of flight (none
+  from 4); it glides only where that holds 2 s of flight before and after it, eased in and out over about a second (two
+  box filters of 0.3 s). On the first map that is where the loops cross; on a circle it never glides. The wing beat
+  (`stroke`, 0..1) runs on the session's time, 1.8 s a beat: a slow down stroke (58 % of the beat) and a quicker up
+  stroke (`fx::DragonStrokeHeight`). `DragonPose` holds the position, yaw, pitch, bank, the wing's height (-1..1, times
+  1 - glide), the stroke, the glide (0..1), the two turns and the speed.
+- **The rig.** `fx::DragonRigAt(pose, time)` (a pure function, `Dragon.*` tests) gives the angle of each joint and the
+  body's lift:
+  - the arm (the inner wing part) beats about 40 degrees up and 30 down about a little dihedral, reaches forward as it
+    pushes and sweeps back as it rises; its leading edge turns down in the push and up as it rises;
+  - the hand (the outer part: the finger bones and the membrane between them) follows the arm 0.07 of a beat late, and
+    on the up stroke folds down and back at the wrist (up to 54 degrees back) and spreads again at the top;
+  - the body rises about 0.9 m through the push and sinks as the wings come up (its height peaks just after the bottom
+    of the stroke, the mean over a beat is 0); the chest lifts a little with the push;
+  - in a glide the wings are held out with a little dihedral and no stroke;
+  - the neck and the head turn into the turn ahead (the head further), and sway less in a turn; the neck dips as the
+    body lifts, so the head holds steady;
+  - the tail's root bends to the inside of the turn behind, its end further, and both swing slowly, the end 1.2 s later
+    and wider (a wave down it); both rise and fall a little after each beat;
+  - the jaw opens wide once every 17 s of the session's time for about a second (2.4 s with the opening and closing), the
+    head lifting with it.
+
 - **The game** (`src/Dragon.*`): ten visual voxel objects, no body (`withBody = false`), 19 200 voxels in all
   (2026-12-10, the owner: "why it so thin, and looks as flying lizard"; rebuilt with about three times the body's
   mass):
@@ -202,9 +224,8 @@ builds the route once from a `fx::DragonRouteDesc` and a ground query; `fx::Drag
   - the head and the lower jaw at 0.1875 m voxels (6.4 m from the snout to the back of the skull, 2.8 m wide, the
     horns 1.7 m beyond): a long, strong snout,
     brow ridges over glowing eyes, heavy cheeks, teeth, a nose horn, two pairs of horns swept back and a crest. The jaw
-    is its own part: it hangs a little open and opens wide once every 17 s of the session's time (2.4 s), with the head
-    lifting;
-  - the tail in two parts (5.5 m, and 9 m with a pale bone blade at its end: 14.5 m), with spines; the second part swings later and wider;
+    is its own part (the rig's jaw);
+  - the tail in two parts (5.5 m, and 9 m with a pale bone blade at its end: 14.5 m), with spines;
   - each wing as an inner part (the upper arm and the forearm along the leading edge, the thumb's claw, the last finger
     running back from the wrist, the membrane from them to the flank) and an outer part (the hand: three long fingers
     with knuckles and pale tips past the membrane). The membrane sags in arcs between the bones, with a torn rim, dark
@@ -270,7 +291,11 @@ and 0.1 ms GPU from the ground (ten instances; summit-tower.md `[tower-3]`). Mea
    parts since the rebuilt model of 2026-12-10, no body), `--camera dragon`, `dragon-side`, `dragon-ground`, gate G31,
    owner check 67. No wire change. Tests: `Dragon.*` (the same pose on
    every client and each lap, the loops inside their bounds and round both points, the height over the ground and its
-   climb, the bank and the wing beat). The fight on the tower (`[tower-4]`) is not built.
+   climb, the bank and the wing beat). The fight on the tower (`[tower-4]`) is not built. The flight's animation
+   (2026-12-11, the owner: "saw dragon its good but need better animation"): `fx::DragonRigAt` and the pose's stroke,
+   turns and glides on the straight parts ("The dragon", "The rig"); tests `Dragon.TheStrokeIs*`, `Dragon.TheRig*`,
+   `Dragon.TheWings*`, `Dragon.TheBodyLifts*`, `Dragon.AGlide*`, `Dragon.ItGlides*`, `Dragon.TheNeckLeads*`,
+   `Dragon.TheJaw*`.
 
 ## Measured
 
@@ -298,6 +323,9 @@ last 120 frames' medians, 3 runs each (m):
 | lighting | 0.21 / 0.25 / 0.23 ms | 0.16 / 0.17 / 0.18 ms | +0.05..+0.08 ms |
 | composite, taa | 0.09-0.12 ms | 0.09-0.11 ms | 0 |
 | CPU update | 0.003-0.005 ms a frame (max 0.013-1.2 ms, one spike) | 0.002 ms | the route is closed-form; one ray down twice a second |
+
+The flight's animation (2026-12-11, G31 on the same PC under other slots' load): the update with `fx::DragonRigAt` is
+0.007 ms a frame (max 0.047 ms) (m); the parts and their voxels did not change, so the GPU cost is as above.
 
 The route builds in 1.7 ms at the start (8704 land samples). The GPU cost follows the dragon's pixels: from the
 ground it is 100-400 m away and covers 1-2 % of the picture, so about a tenth of the chase view's (e).
