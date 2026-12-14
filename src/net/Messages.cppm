@@ -263,7 +263,7 @@ export namespace vortex::net {
         // [mag-8] casting (magic.md "Casting: mana, gestures and projectiles").
         NoMana = 12,          ///< the spell cost more than the caster's mana at T_run
         TooSoon = 13,         ///< inside the gap after the caster's last spell
-        BadGesture = 14,      ///< the gesture failed the server's checks, or its form is not the spell's
+        BadGesture = 14,      ///< no longer sent: the server fits every gesture (sim::FitGesture)
         // [castle-6] Hollowkeep's event (castle-siege.md "Phases").
         Held = 15,            ///< the point is inside the held castle box (Open: everyone; Muster: the attackers)
     };

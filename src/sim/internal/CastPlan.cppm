@@ -287,8 +287,9 @@ namespace vortex::sim::castplan {
 
     /// One column of a drawn shape: its ground voxel and how far along the line it lies (q).
     struct DrawnColumn {
-        glm::ivec3 ground{0};
+        glm::ivec3 ground{0};   ///< the ground voxel; for a hung column, the line's own voxel
         size_t segment = 0;
+        bool hung = false;      ///< no ground in reach under the line: the shape hangs from the line
     };
     /// The columns of a shape drawn along `line` (q): see CastHelpers.cpp.
     std::vector<DrawnColumn> DrawnColumns(VoxelCache& cache, std::span<const glm::ivec3> line, uint32_t halfWidthQ, int32_t upVoxels,
