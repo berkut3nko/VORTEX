@@ -67,7 +67,9 @@ export namespace vortex::net {
     /// 31: fight.md "Open-world PvP": a zone's spared players (4 x u8 after teamMask; ZoneStart 34 / 46 / 44 / 36 B).
     /// 32: spread.md [spread-S2]: the server's fire goes out as MapMask ops with the new map voxel::Map_Burn 16, and the
     ///     Turning table maps more materials (Ignite, Heat, Douse); no byte added.
-    inline constexpr uint16_t kProtocolVersion = 32;
+    /// 33: enemies.md [foe-2] / [foe-3]: GoblinRecord::kind (+1 B, 23 B: sim::FoeKind), sim::GoblinAction 5-11 (the gang's
+    ///     wind-ups), FoeThrows 32 (the gang's throws), DamageCause::Gang 9.
+    inline constexpr uint16_t kProtocolVersion = 33;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
@@ -107,6 +109,7 @@ export namespace vortex::net {
         GoblinStates = 29,  ///< server -> client, events channel: the goblins near the receiver
         SpawnChoice = 30,   ///< [castle-6] client -> server, events channel: the spawn point a dead player picked
         SiegeMark = 31,     ///< [castle-7] server -> defender, events channel: one mark of the siege compass (30 is kept for SpawnChoice)
+        FoeThrows = 32,     ///< [foe-3] server -> client, events channel: the gang's throws near the receiver (taken on receipt)
     };
 
     /// @brief The rendezvous room code (rendezvous.md): 16 bytes that find the server's room and key the punch
@@ -483,15 +486,16 @@ export namespace vortex::net {
     /// @brief Refuses a mode over 3, a phase over 4, a winner not 0, 1, 2 or 255, an end over 6, overtime over 1, unknown castle
     /// flags, more than sim::kMaxCastleSides sides.
     bool Decode(std::span<const uint8_t> bytes, RoundUpdate& out);
-    /// @brief Refuses a cause of 0 or over 7, flags over 1, a killer that is the victim.
+    /// @brief Refuses a cause of 0 or over sim::kMaxDamageCause (9), flags over 1, a killer that is the victim.
     bool Decode(std::span<const uint8_t> bytes, KillNotice& out);
     bool Decode(std::span<const uint8_t> bytes, SiegeMark& out);
 
     // --- goblins ([chr-3], docs/design/characters.md "Goblins") ---------------------------------
 
-    /// @brief One goblin as the server stepped it (22 B): id u16, feet as 3 x i32 in 1/256 m, yaw u8 (1/256 turn),
+    /// @brief One goblin as the server stepped it (23 B): id u16, feet as 3 x i32 in 1/256 m, yaw u8 (1/256 turn),
     /// health u8, flags u8 (bits 0-2 sim::GoblinState, bit 3 chief, bit 4 moving, bit 5 gone), attackSeq u8, hitSeq u8,
-    /// action u8 (sim::GoblinAction), actionTicks u8 (ticks left in the action's phase, at most 255), maxHealth u8.
+    /// action u8 (sim::GoblinAction), actionTicks u8 (ticks left in the action's phase, at most 255), maxHealth u8,
+    /// kind u8 ([foe-2] sim::FoeKind: a goblin, the chief or a gang member).
     struct GoblinRecord {
         uint16_t id = 0;
         glm::vec3 feet{0.0f};             ///< quantised to 1/256 m by the encoding
@@ -502,12 +506,13 @@ export namespace vortex::net {
         uint8_t action = 0;               ///< sim::GoblinAction
         uint8_t actionTicks = 0;
         uint8_t maxHealth = 0;            ///< in the same units as `health`
+        uint8_t kind = 0;                 ///< [foe-2] sim::FoeKind
         static constexpr uint8_t kStateMask = 0x07, kChief = 0x08, kMoving = 0x10, kGone = 0x20;
         friend bool operator==(const GoblinRecord&, const GoblinRecord&) = default;
     };
-    inline constexpr size_t kGoblinRecordBytes = 22;
+    inline constexpr size_t kGoblinRecordBytes = 23;
     inline constexpr size_t kMaxGoblinRecords = 32;
-    /// @brief The goblins near the receiver at `tick` (6 B + 22 B per goblin with the type byte): tick u32, count u8.
+    /// @brief The goblins near the receiver at `tick` (6 B with the type byte + 23 B per goblin): tick u32, count u8.
     struct GoblinStates {
         uint32_t tick = 0;
         std::vector<GoblinRecord> goblins;
@@ -516,8 +521,22 @@ export namespace vortex::net {
     inline constexpr size_t kGoblinStatesHeaderBytes = 6;
     std::vector<uint8_t> Encode(const GoblinStates& m);
     /// @brief Refuses more than kMaxGoblinRecords, an id of 0, a state over sim::kMaxGoblinState, flag bits over 5, an
-    /// action over sim::kMaxGoblinAction.
+    /// action over sim::kMaxGoblinAction, a kind over sim::kMaxFoeKind.
     bool Decode(std::span<const uint8_t> bytes, GoblinStates& out);
+
+    /// @brief [foe-3] The gang's throws of one server tick near the receiver (enemies.md "[foe-2]: the foe framework and party scaling"): 2 B header with
+    /// the type byte, then 34 B a throw: foe u16, item u8 (sim::GangItem), from and to as 3 x i32 in 1/256 m, launchTick
+    /// u32, flight u8 (landTick - launchTick), lifeTicks u16. The client draws the arc for the flight and the ring until
+    /// the area's end.
+    struct FoeThrows {
+        std::vector<sim::FoeThrow> throws;
+        friend bool operator==(const FoeThrows&, const FoeThrows&) = default;
+    };
+    inline constexpr size_t kFoeThrowBytes = 34;
+    inline constexpr size_t kMaxFoeThrows = 16;
+    std::vector<uint8_t> Encode(const FoeThrows& m);
+    /// @brief Refuses more than kMaxFoeThrows, a foe of 0, an item of 0 or over sim::kMaxGangItem, a flight of 0.
+    bool Decode(std::span<const uint8_t> bytes, FoeThrows& out);
 
     // --- chunk sync (stage 7a) -------------------------------------------------------------------
 

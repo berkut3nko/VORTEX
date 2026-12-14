@@ -384,6 +384,10 @@ export namespace vortex::net {
         const PartyUpdate& Party() const;
         /// @brief [chr-3] The goblins of the last GoblinStates (the server's, near this client) and how many came.
         const GoblinStates& Goblins() const;
+        /// @brief [foe-3] The gang's throws received since the last call (the game draws their arcs and rings).
+        std::vector<sim::FoeThrow> TakeFoeThrows();
+        /// @brief [foe-3] Throws received in all.
+        uint32_t FoeThrowsReceived() const;
         uint32_t GoblinMessages() const;
         /// @brief [mag-2] The owner block's magic state of the newest snapshot (the HUD's spell bar, mana bar and element
         /// panel and status row): [mag-8]'s mana (1/60 mana), the spell gap (ticks) and the ticks of Burning left

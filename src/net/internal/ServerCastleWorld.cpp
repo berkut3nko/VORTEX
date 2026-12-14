@@ -292,7 +292,7 @@ namespace vortex::net {
 
     int Server::Impl::CastleDamageOf(const sim::DamageEvent& event) const {
         if (!castleEvent.world || castleEvent.world->zoneId == 0 || event.target == 0) return 0;
-        if (event.cause == static_cast<uint8_t>(sim::DamageCause::Goblin)) return 0;
+        if (sim::IsFoeCause(event.cause)) return 0;
         const Peer* victim = PeerOfSlot(event.target);
         if (victim == nullptr || !InEventZone(*victim)) return 0;
         // A member in the band takes none, and a player outside the dome deals none (castle-siege.md "The event in the open world as built").

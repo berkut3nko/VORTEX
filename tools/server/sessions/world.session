@@ -29,3 +29,6 @@ castle_event = 1
 # [world-5] Idle regeneration (open-world.md "Idle regeneration"): a cell of 32 x 32 m where no player was near for 120 s gets
 # its edited chunks back from the generator (the castle's dome excepted: the event resets it).
 idle_regen = 120
+# [foe-3] The smugglers' gang (enemies.md "[foe-3] and [foe-4]: the roving gang of smugglers"): six of them camp in the forest east of the village and the
+# castle (the band x 180..450, z -160..120), here at its middle; they hurt players under `pve`.
+gang = 300 -20
