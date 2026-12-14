@@ -155,6 +155,11 @@ namespace {
             return r;
         }
 
+        /// Ticks until the door set built every mechanism in reach (it builds `DoorBudget::buildsPerStep` a step).
+        void BuildAll() {
+            for (int i = 0; i < 8 * static_cast<int>(sim::kDoorStepTicks); ++i) Tick(sim::PlayerInput{});
+        }
+
         /// The player stands at `feet` with nothing on it, mana full, and settles there.
         void Place(const glm::vec3& feet) {
             state = sim::PlayerState{};
@@ -649,6 +654,7 @@ namespace {
 TEST(Traps, TheTowerBladesSwingOnTheirCycle) {
     TowerYard yard;
     ASSERT_TRUE(yard.initialized);
+    yard.BuildAll();
     ASSERT_EQ(yard.course.traps.blades.size(), 3u);
     ASSERT_EQ(yard.course.traps.crumbles.size(), 8u);
     const std::vector<const sim::BuildingDoor*> blades = TrapsOf(yard, sim::TrapKind::Blade);
@@ -690,6 +696,7 @@ TEST(Traps, TheTowerBladesSwingOnTheirCycle) {
 TEST(Traps, ABladeStrikePushesAndNeverKills) {
     TowerYard yard;
     ASSERT_TRUE(yard.initialized);
+    yard.BuildAll();
     const sim::FighterState fresh;
     const sim::FightRules rules;
     EXPECT_LT(sim::kBladeDamage + rules.fallMaxDamage, fresh.health);
@@ -715,12 +722,14 @@ TEST(Traps, ABladeStrikePushesAndNeverKills) {
     }
 }
 
-// The trial margins of the blades (puzzles.md "How the parkour gets harder": a timing window of 0.5 s or more, and a
-// trap): a walk up the flight from 2 m before the first blade to past the last, started on every 6th cycle tick. The
-// longest run of starts that pass untouched is at least 30 ticks, and some starts are struck.
+// The trial margins of the blades (puzzles.md "The Ascent: the summit tower as a quest of the right spells", the
+// parkour's knobs: a timing window of 0.5 s or more, and a trap): a walk up the flight from 2 m before the first
+// blade to past the last, started on every 6th cycle tick. The longest run of starts that pass untouched is at least
+// 30 ticks, and some starts are struck.
 TEST(Traps, TheBladesLeaveATimingWindow) {
     TowerYard yard;
     ASSERT_TRUE(yard.initialized);
+    yard.BuildAll();
     const std::vector<const sim::BuildingDoor*> blades = TrapsOf(yard, sim::TrapKind::Blade);
     ASSERT_EQ(blades.size(), 3u);
     const glm::vec3 axis = glm::normalize(glm::vec3(yard.course.traps.blades[0].axis));   // +u: the walk goes -u, up
@@ -753,12 +762,12 @@ TEST(Traps, TheBladesLeaveATimingWindow) {
 TEST(Traps, ACrumblingBlockDropsAStandingPlayerAndComesBack) {
     TowerYard yard;
     ASSERT_TRUE(yard.initialized);
+    yard.BuildAll();
     yard.feetToDoors = true;
     const std::vector<const sim::BuildingDoor*> crumbles = TrapsOf(yard, sim::TrapKind::Crumble);
     ASSERT_EQ(crumbles.size(), 8u);
     const sim::BuildingDoor& c = *crumbles[0];
     const glm::vec3 top(0.5f * (c.topMin.x + c.topMax.x), c.topMax.y, 0.5f * (c.topMin.z + c.topMax.z));
-    for (int i = 0; i < 20; ++i) yard.Tick(sim::PlayerInput{});   // the door set builds the blocks
     ASSERT_NE(MechanismOf(yard, c.key), nullptr);
     yard.Place(top);
     int fellAt = -1;
@@ -788,10 +797,10 @@ TEST(Traps, ACrumblingBlockDropsAStandingPlayerAndComesBack) {
 TEST(Traps, CrumblingBlocksCarryAWalker) {
     TowerYard yard;
     ASSERT_TRUE(yard.initialized);
+    yard.BuildAll();
     yard.feetToDoors = true;
     const std::vector<const sim::BuildingDoor*> crumbles = TrapsOf(yard, sim::TrapKind::Crumble);
     ASSERT_EQ(crumbles.size(), 8u);
-    for (int i = 0; i < 20; ++i) yard.Tick(sim::PlayerInput{});
     // The first corner: from the flight's last step (past block 2, the u side) to the first step up the west wall (past
     // block 1, the v side).
     const sim::BuildingDoor& from = *crumbles[2];

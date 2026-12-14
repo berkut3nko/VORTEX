@@ -61,13 +61,13 @@ namespace vortex::sim {
         TrapStepResult result;
         if (!m_Plan) return result;
         // The strikes of this tick: the feet in each zone that starts now.
-        for (const Pending& p : m_Pending) {
+        for (const Strike& p : m_Pending) {
             if (p.zone.startTick != tick) continue;
             ++result.strikes;
             for (const TrapTarget& t : players)
                 if (ZoneShapeHolds(p.zone, FeetQ(t.feet, voxelSize))) result.hits.push_back({t.player, p.key, kBladeDamage, p.zone.shape.b - p.zone.shape.a});
         }
-        std::erase_if(m_Pending, [tick](const Pending& p) { return p.zone.startTick <= tick; });
+        std::erase_if(m_Pending, [tick](const Strike& p) { return p.zone.startTick <= tick; });
         // The zones of the swings kTrapZoneLeadTicks ahead, near a player only.
         if (players.empty()) return result;
         const uint32_t ahead = tick + kTrapZoneLeadTicks;

@@ -200,8 +200,10 @@ namespace vortex::voxel {
                           {17.0f, kLedge9R.v1, kIn, kIn}});
 
                 // [trap-1] The blades' beams: an iron bar out of the south wall over the stair, the pivot under its end.
-                for (const BladeAt& b : kBlades)
+                for (const BladeAt& b : kBlades) {
                     Box({b.u - 0.125f, 0.0f, b.u + 0.125f, kBladeV + 0.125f}, F + BladePivot(b), F + BladePivot(b) + 0.25f, iron);
+                    m_Site.plan.records.back().trim |= FortTrim_Free;   // held by the wall at one end only
+                }
 
                 // The marks: the gold pads, damp granite on the stairs' wall, trim at the edges to dash or leap from.
                 Box(kPad, F + kNW1 - vs, F + kNW1, pad);

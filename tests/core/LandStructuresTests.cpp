@@ -405,7 +405,7 @@ TEST(LandStructures, EveryLivedInRoomIsFurnishedAndLit) {
 TEST(LandStructures, GoblinDungeonGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::GoblinDungeon});
     std::printf("Goblin dungeon golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0xc08f03ccb9ae46c4ull);
+    EXPECT_EQ(hash, 0x0795ee1ce8838b4cull);
 }
 
 // In a cave the dungeon stands in the chamber, its guard room's floor on the tunnel's floor, and names the 7 room floors the
@@ -450,7 +450,7 @@ TEST(LandStructures, TheTrapsHangWhereTheirPlansSay) {
         EXPECT_TRUE(log.log);
         const glm::vec2 d = glm::vec2(log.pivot.x, log.pivot.z) - s.at;
         EXPECT_NEAR(glm::length(d), 18.5f, 0.01f) << "turn " << turn;
-        EXPECT_NEAR(log.pivot.y, s.ground + 2.5f, 0.01f);
+        EXPECT_NEAR(log.pivot.y, s.ground + 2.375f, 0.01f);
         EXPECT_NEAR(d.x * float(log.axis.x) + d.y * float(log.axis.z), 0.0f, 0.01f) << "the axis runs across the tunnel";
         EXPECT_EQ(log.periodTicks % 4, 0);
     }
@@ -486,7 +486,7 @@ TEST(LandStructures, SummitTowerIsTheSameOnTwoBakes) {
     EXPECT_EQ(flat, FortPlanHash(PlanSummitTower(m, 0.125f, {10.0f, -4.0f}, 1, 12.0f, 10.5f).plan));
     const uint64_t pinned = hash * 0x100000001b3ull ^ flat;
     std::printf("Summit tower golden hash: 0x%016llxull\n", static_cast<unsigned long long>(pinned));
-    EXPECT_EQ(pinned, 0xe4c570f4cb13beb5ull);
+    EXPECT_EQ(pinned, 0xf9461d79dc08ac32ull);
 }
 
 // summit-tower.md "The site": one tower on the map's landmark, a Landmark of the summit's role, no other site within the

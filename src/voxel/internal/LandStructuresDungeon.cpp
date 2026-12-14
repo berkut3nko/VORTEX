@@ -24,7 +24,7 @@ namespace vortex::voxel::landbuild {
 
     // [trap-1] The swinging log of the tunnel from the pit room to the boss hall (traps.md): its pivot across the tunnel
     // under a beam, the log swinging along it.
-    constexpr float kLogU = 18.5f, kLogPivot = 2.5f;
+    constexpr float kLogU = 18.5f, kLogPivot = 2.375f;   // the beam 0.125 m under the tunnel roof (no top under the ground)
 
     /// The goblins' dungeon (land.md "The goblin dungeon ([land-7c])"). The frame's middle is the guard room's (the cave's
     /// chamber on the map), +u into the hill. On the map the cave's own tunnel is the way in, with a palisade and 2 totems

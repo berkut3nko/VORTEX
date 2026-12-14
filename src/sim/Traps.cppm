@@ -74,12 +74,12 @@ export namespace vortex::sim {
         void Forget() { m_Pending.clear(); }
 
     private:
-        struct Pending {
+        struct Strike {
             uint32_t key = 0;
             Zone zone;
         };
         std::shared_ptr<const std::vector<BuildingDoor>> m_Plan;
         std::vector<size_t> m_Blades;   ///< plan indices of the blades
-        std::vector<Pending> m_Pending;
+        std::vector<Strike> m_Pending;
     };
 }

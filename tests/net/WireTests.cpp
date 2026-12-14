@@ -731,7 +731,7 @@ TEST(Wire, CheckAndTerrainMessagesRoundTripAtTheirSizes) {
         longer.push_back(0);
         return !net::Decode(shorter, decoded) && !net::Decode(longer, decoded);
     };
-    EXPECT_EQ(net::kProtocolVersion, 32u);   // 32: [spread-S2] Map_Burn 16; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2] ropes in sessions, [mech-5] holder, ownerTeam, rope button (27: [castle-6])
+    EXPECT_EQ(net::kProtocolVersion, 34u);   // 34: [trap-1] the mechanism kinds Drop 12 and Blade 16, DamageCause::Trap 8 (33: the gang branch); 32: [spread-S2] Map_Burn 16; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2] ropes in sessions, [mech-5] holder, ownerTeam, rope button (27: [castle-6])
 
     // [wp-7] The fight's messages round-trip and refuse a byte too few or too many (FightWire.* for the values).
     {
