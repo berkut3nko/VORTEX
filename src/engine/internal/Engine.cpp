@@ -48,6 +48,7 @@ namespace vortex {
         if (args.Has("--no-taa")) render.taa = false;
         if (args.Has("--no-checkerboard")) render.checkerboardLighting = false;
         if (args.Has("--no-light-shadows")) render.lightShadows = false;
+        if (args.Has("--no-water-depth")) render.waterDepth = false;
         // exposure.md "The light floor": the floor's luminance (linear, before exposure); 0 = none, the baseline of its checks.
         if (args.Has("--light-floor")) {
             const float floor = args.GetFloat("--light-floor", -1.0f);

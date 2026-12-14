@@ -73,6 +73,17 @@ export namespace vortex::voxel {
     /// (shaders/shared/trace.glsl VxEdgeFogTMax compiled as C++).
     float EdgeFogTMax(const glm::vec3& direction, float radiusMetres, float voxelSize);
 
+    /// @brief The water column under a liquid surface (water.md): its length in voxels, the surface voxel included
+    /// (1..kWaterMaxDepth), and the id under it (0: air, a chunk not loaded yet, the window's floor or no bed within
+    /// kWaterMaxDepth). `surface` is a world voxel of id `liquid`; shaders/shared/trace.glsl VxWaterColumn compiled
+    /// as C++, the G-buffer pass's probe.
+    struct WaterColumn {
+        int depth = 1;
+        uint8_t bed = 0;
+    };
+    inline constexpr int kWaterMaxDepth = 15;
+    WaterColumn ProbeWaterColumn(const TraceScene& scene, const glm::ivec3& surface, uint8_t liquid);
+
     /// @brief Ray against a single chunk, in chunk-local voxel units, restricted to [boundsMin, boundsMax).
     RayHit TraceChunk(const ChunkStore& store, uint32_t slot, const glm::vec3& origin, const glm::vec3& direction,
                       float tMin, float tMax, const glm::ivec3& boundsMin = glm::ivec3(0),
