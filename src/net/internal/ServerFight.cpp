@@ -258,7 +258,7 @@ namespace vortex::net {
         }
         // [chr-3] A sandbox with `pve` takes the goblins' damage; with `pvp` a player's damage to another player too
         // (fight.md "Open-world PvP"). Falls, lava and the void stay harmless there.
-        const bool goblinCause = sim::IsFoeCause(event.cause);   // [trap-1] a trap's strike as a goblin's
+        const bool goblinCause = sim::IsFoeCause(event.cause);   // [foe-2] a goblin's or the gang's; [trap-1] a trap's
         const bool open = !Fighting() && ((Rules().pve && goblinCause) ||
                                           (Rules().pvp && !goblinCause && event.source != 0 && event.source != event.target));
         if ((!open && (!Fighting() || fight.round.phase != sim::RoundPhase::Live)) || event.target == 0) return;
@@ -287,6 +287,10 @@ namespace vortex::net {
         if (event.cause == static_cast<uint8_t>(sim::DamageCause::Trap)) {
             ++stats.trapHits;
             stats.trapDamage += static_cast<uint32_t>(r.dealt);
+        }
+        if (event.cause == static_cast<uint8_t>(sim::DamageCause::Gang)) {   // [foe-3]
+            ++stats.gangHits;
+            stats.gangDamage += static_cast<uint32_t>(r.dealt);
         }
         if (!r.killed) return;
         ++stats.deaths;

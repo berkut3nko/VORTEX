@@ -678,6 +678,7 @@ namespace vortex::net {
         s.started = true;
         s.StartMagic();
         s.StartGoblins();   // [chr-3] a land region's dungeon
+        s.StartGang();      // [foe-3] the session key `gang`'s camp
         if (s.Zoned()) s.StartCastleWorld();   // [castle-8] castle_event: Hollowkeep's event on this world server
 
         // The template: operations 1..k, lights as EntitySpawn, objects as server bodies.
@@ -809,6 +810,8 @@ namespace vortex::net {
             s.StepFight();
         }
         s.StepGoblins();   // [chr-3] after the fight: they see this tick's players (in the sim zone that holds the dungeon)
+        s.StepGang();      // [foe-3] the gang, in the sim zone that holds its camp
+        s.SendGoblins();   // every 6th tick, the goblins and the gang near each client
         lap(5);
         const uint32_t tick = s.Tick();
         s.steppedTick = tick;

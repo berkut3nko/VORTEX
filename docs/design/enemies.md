@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | Designed 2026-12-10. `[foe-1]` built 2026-12-10 (branch `feature/foe-balance`), reviewed by an assistant, not by the owner (owner check 71). `[foe-2]` and later: designed, not built. |
+| Status | Designed 2026-12-10. `[foe-1]` built 2026-12-10 (branch `feature/foe-balance`), reviewed by an assistant, not by the owner (owner check 71). `[foe-2]` and `[foe-3]` built 2026-12-11 (branch `feature/foe-gang`), not reviewed by the owner (owner check 74); "`[foe-2]` and `[foe-3]` as built" says what of them is left for later. `[foe-4]` and later: designed, not built. |
 | Decided | - The owner, 2026-12-10, verbatim: "plan increase size of goblin chief and x3 healts amout, and add new kind of enemies is routing gang of thieves/smugglers, with different attack set and most of them is AOE like at goblin chief. BTW now 0.5 sec to kill chief, just spam fireballs, they too cheap and we need mana regen delay after use".<br>- Us (this design): the first stage is a balance fix of one slot (`[foe-1]`): the chief 1.5x larger with 3x health, goblins take each spell's own damage, a mana regeneration delay with a ramp, the Fireball at 10 mana. The gang reuses the goblins' brain, budgets and wire, and hurts only through `DealDamage`. |
-| Next | The owner's check 71 of `[foe-1]`; then `[foe-2]` inside the play design's order. |
+| Next | The owner's checks 71 and 74; then `[foe-4]` (roving in the eastern forest) inside the play design's order. |
 | Open | "Open questions" 1-11, each with the recommended answer. |
 | History | - |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate. Code read at engine `81b2fb1` (`sim::GoblinRules`, `sim::SpellTable`, `Server::Impl::GoblinSpell`); the overcharge from `feature/overcharge` (slot3, magic.md "The overcharge (decided 2026-12-09)"). |
@@ -220,6 +220,53 @@ names are the owner's to change). A gang is 4-6 members of these roles:
   `Reach` step with the crate in hand): fun, and no power. Crates take piece slots as any body (L9: a lifetime of
   300 s once dropped).
 
+## `[foe-2]` and `[foe-3]` as built (2026-12-11)
+
+Built in one slot, because the owner asked for the gang. What differs from the plan above, and what is left:
+
+- **Kinds, one id space, two sets.** `sim::FoeKind` (Goblin 0, Chief 1, Potter 2, Lookout 3, Trapper 4, Powderman 5,
+  Leader 6) is on every `sim::Goblin` and in `GoblinRecord::kind` (23 B). `sim::GoblinSet` was not renamed to `FoeSet`:
+  the dungeon's goblins and the gang are two `GoblinSet`s, and `GoblinSet::firstId` keeps their ids apart (the dungeon
+  from 1, the gang from 1001), so `DamageEvent::goblin`, the spell stoppers, Burning and the wire name one foe by one
+  id (`sim::FindFoe`). `sim::FoeGround` is the goblins' footing, shared with the gang.
+- **Attacks as data for the gang only.** `sim::FoeDef` and `sim::FoeAttack` (`sim::GangDef`) hold the five roles; the
+  chief's slam and charge stay in `GoblinRules` and the goblins' brain (moving them to rows is left: no gain until a
+  second kind needs them).
+- **Party scaling** (`sim::PartyScaledHealth`, `sim::ScaleForParty`): the chief's and the leader's health grow once per
+  life, at the first sight, by the living players within 30 m: x (4 + 3 (n - 1)) / 4, at most x 3.25. A lone player
+  meets the chief of `[foe-1]`.
+- **Thrown attacks**: `sim::FoeThrow` (foe, item, from, to, launch tick, land tick, life) goes to the clients within
+  80 m of the landing as `FoeThrows` (32; 34 B a throw, not the planned 24: from and to as 1/256 m). The flight is
+  0.6-1.2 s (36 + 2.5 ticks a metre, at most 72). The aim locks at the launch, so the ring the client draws for the
+  whole flight is where it lands.
+- **The roles as built** (`sim::GangDef`; health, range kept, the attack):
+
+  | Role | Health | Keeps | Attack (wind-up, cooldown) |
+  |---|---|---|---|
+  | Leader | 180 (party scaling) | closes in | cleave: a 120-degree cone of 3 m, 20, and a Shove zone (800 cm/s, lift 300) issued at the wind-up's start (36 ticks, every 2 s); the rally horn (1 s, every 20 s, first 5 s into a fight): cooldowns 2/3 as long for 6 s |
+  | Potter (x2) | 60 | 8-14 m | fire pot (30 ticks, 3.5 s): a ring of 2.5 m, 25 to 8 at the landing, then 4 every 0.5 s inside for 3 s |
+  | Lookout | 50 | 4-7 m | smoke bomb (30 ticks, 7 s): a cloud of 4 m for 4 s, no damage |
+  | Trapper | 60 | 5-9 m | net (36 ticks, 6 s; outside the area cap): a Root zone of 1.5 m for 1 s at the landing; caltrops (30 ticks, 8 s): a disc of 3 m for 6 s, 5 every 0.5 s and a Chill zone (8/16, tail 30 ticks) |
+  | Powderman | 70 | 9-15 m | powder keg (36 ticks, 10 s) at the densest 4 m circle of players: a 3 s fuse, then 45 to 10 within 4 m |
+
+- **The brain** (`sim::StepGang`): sight every 10 ticks (24 m); what one member sees the gang knows (`alertTarget`);
+  each member keeps its role's range from its target and steps sideways while in it; one wind-up at a time; at most 3
+  areas in flight or on the ground per gang (a wind-up reserves its area); a leash of 45 m round the camp. A member
+  killed in its wind-up never throws; a leader killed in its wind-up never shoves (the zone is cancelled). When the
+  leader falls the others flee for 5 s, then go back to camp. The gang re-forms at camp after 600 s with no player
+  within 80 m.
+- **Sessions**: the session key `gang = X Z` (world metres) sets the camp; `world.session` has `gang = 300 -20`, in the
+  eastern forest band. The gang is grounded (`sim::GroundGang`: the lowest of 25 columns round the camp, so a tree's
+  crown is not the floor) when a sim zone's window first holds the camp with its voxels, then stepped in that zone after
+  the goblins. Its hits go through `DealDamage` as `DamageCause::Gang` (9; 8 is `Trap`) under `pve`, as the
+  goblins'. `vortex_server` logs a `Gang:` line at exit.
+- **Offline**: `--gang` camps the gang 16 m ahead of the player (gate G35).
+- **Not built yet** (each a later stage's): the fire pot's pitch and ignition and the keg's terrain carve (no terrain
+  op; the keg is damage and a picture); the smoke's Blind on the HUD (the cloud is particles only); the counters that
+  need a hit on a thrown item (Frost on a keg's fuse, Fireball setting it off, Punch shoving it, Thermal on a net in
+  flight; Barricade Wave stopping a lob); the lookout's flank run and smoking the player who targets the leader; goods
+  dropped by fleeing members; the `--bot-gang` server run; the chief's attacks as rows; roving (`[foe-4]`).
+
 ## Fairness and sessions
 
 - Server-owned: health, brain, throws, damage. Clients draw `GoblinStates` (with kinds) and `FoeThrow`. A foe's Shove,
@@ -233,8 +280,8 @@ names are the owner's to change). A gang is 4-6 members of these roles:
 | ID | Stage | State | Commits (engine / game) | History |
 |---|---|---|---|---|
 | `[foe-1]` | **Balance fix (one slot).** The chief's size (`chiefHeight`, `chiefRadius`, `chiefScale`, `sim::GoblinSize`) and 360 health, the larger slam; goblins take each spell's own damage (splash, zone, scorch, direct, charge, Burning) through `SpellDamage`; the mana delay and ramp in `sim::ManaAt`; the Fireball's exponential charge curve (a tap 4 mana, a 2 s hold 12) and the server's cast rate in its own ticks (the owner's playtest of 2026-12-10); the HUD's dimmed refill; `--chief-ttk` (gate G32). No wire, no protocol, no player rule change; `SpellTableHash` changes. Est. 2-3 d | Built 2026-12-10, not reviewed by the owner (owner check 71) | branch `feature/foe-balance` | - |
-| `[foe-2]` | **The foe framework.** `sim::FoeSet`, `FoeKind`, `FoeDef`, attacks as data (the chief's two rows), `FoeThrow`, the record's kind byte, `DamageCause::Gang`, party scaling; protocol bump. Est. 3-4 d | Designed | - | - |
-| `[foe-3]` | **The gang, offline and in a session at a fixed place.** The 5 roles, their attacks, telegraphs and counters, the gang caps, fleeing, the camp; `--gang`; `--bot-gang`. Est. 4-5 d | Designed | - | - |
+| `[foe-2]` | **The foe framework.** `FoeKind`, `FoeDef`, attacks as data (the gang's rows), `FoeThrow`, the record's kind byte, `DamageCause::Gang`, party scaling; protocol 33. Est. 3-4 d | Built 2026-12-11 with `[foe-3]`, not reviewed by the owner (owner check 74); the chief's rows and the `FoeSet` rename left ("as built") | branch `feature/foe-gang` | - |
+| `[foe-3]` | **The gang, offline and in a session at a fixed place.** The 5 roles, their attacks and telegraphs, the gang cap, fleeing, the camp (session key `gang`); `--gang` (gate G35). Est. 4-5 d | Built 2026-12-11, not reviewed by the owner (owner check 74); the terrain ops, the Blind, the item counters and `--bot-gang` left ("as built") | branch `feature/foe-gang` | - |
 | `[foe-4]` | **Roving in the eastern forest.** The band, the camps and lookouts, the route set of forest trails, the route clock, materialise and park by zone, re-forming, the `gangs` key; G26 / G27 with a gang. Est. 4-5 d | Designed | - | - |
 | `[foe-5]` | **Loot.** Bounty tallies, the key and the cache, carried goods (after `[pz-3]`). Est. 1-2 d | Designed | - | - |
 | `[foe-6]` | **Tuning after the owner plays.** Health, damage, cooldowns, the mana delay. Small | Designed | - | - |
@@ -247,7 +294,7 @@ names are the owner's to change). A gang is 4-6 members of these roles:
 | `SpellTable` / `SpellTableHash` (in `buildHash`) | `manaRegenDelayTicks`, `manaRampTicks`, `castBurst`, `fireballCurve` | `[foe-1]` |
 | Charged casts and the overcharge | the charge comes from input levels; the Fireball's damage, area and mana follow its charge curve, the other spells' cost does not change with the charge; holding is not casting | `[foe-1]` |
 | Cast capture | the server also limits captures in its own ticks (`castBurst` 2, then one a gap; `CasterState::rateTick`) | `[foe-1]` |
-| Wire format (`kProtocolVersion`) | `GoblinRecord::kind`, `FoeThrow`, `DamageCause::Gang` | `[foe-2]` |
+| Wire format (`kProtocolVersion`) | 33: `GoblinRecord::kind` (23 B), `FoeThrows` 32, `GoblinAction` 5-11, `DamageCause::Gang` 9 | `[foe-2]` |
 | Movement (`kPlayerRuleRevision`) | none: Root, Chill and Shove reach players as zones, which the rule already reads | - |
 | Integer ops | the fire pot's pitch and ignition, the keg's carve: server ops through the stream, as spells' | `[foe-3]` |
 | Land golden hashes | the smugglers' camps (a land structure type) and the route set are planned from the bake (`kLandStructuresGoldenHash` moves; a route hash joins the land hashes) | `[foe-4]` |
@@ -279,9 +326,11 @@ names are the owner's to change). A gang is 4-6 members of these roles:
 | `ChiefTtk.WithinTargets` (VortexSimTests) | a pilot fights the chief with each spell spammed and with the good-play script: the times of the table within 15 %, Fireball spam >= 10 s, held Fireballs in 60 % of the taps' time |
 | `--chief-ttk` (game, offline) | logs `Chief: <spell> killed in T s with C casts, mana M` for each row; `Expectations: N met, 0 failed` |
 | `G --frames 1600 --goblins --land assets/world --screenshot g28.png` (G28) | still passes: villagers N >= 5, goblins kill K >= 1 (a goblin of 50, not the chief), hits H >= 1; the chief looks larger |
-| `Foes.*` (`[foe-2]`) | attacks as data reproduce the chief's slam and charge tick for tick |
-| `Gang.*` (`[foe-3]`) | each role's telegraph >= 0.4 s before damage; no attack over 45; each counter in the table stops its attack; the gang's areas spare its members |
-| `G --frames 2400 --gang --land assets/world --screenshot gang.png` | `Gang: N members, throws T, hits H, killed K, fled F`; `Expectations: N met, 0 failed`; look at `gang.png` |
+| `Foes.*` (`[foe-2]`, built) | the kinds and ids of a set (`FindFoe`), the gang's capsules; party scaling once at first sight, x 3.25 at most, a lone player meets the chief of `[foe-1]` |
+| `Gang.*` (`[foe-3]`, built) | each hit comes after a wind-up of 0.4 s or more (a throw's after its landing); no hit over 45; fire, keg, cleave, smoke and net all used; at most 3 areas; Root, Chill and Shove issued at least the zone lead ahead; a thrower killed in its wind-up never throws; the leader's fall makes the others flee and the gang re-forms after 600 s; a keg blows at its fuse's end only; two runs are the same |
+| `GoblinWire.TheKindByteClosesTheRecord...`, `GoblinWire.FoeThrowsRoundTrip...` (net) | the 23 B record, the 34 B throw, the refusals, `DamageCause::Gang` in a kill notice |
+| `GangSession.TheGangHurtsThroughDealDamage...` (net) | the server's gang hurts a client's player as `Gang` (not `Goblin`), the client sees the members' kinds and every throw before it lands |
+| `G --frames 2400 --gang --land assets/world --screenshot gang.png` (gate G35) | `Gang: offline script: 6 members, throws T, hits H, killed K, fled F, ...` with T >= 3, H >= 1, K >= 1; `Expectations: N met, 0 failed`; look at `gang.png` |
 | `vortex_server --session=world.session --land assets/world --clients 2 --bot-gang --loss 0.05 --delay-ms 40 --jitter-ms 30` | `hashes equal`; entities agree; `Fight:` damage by cause `gang`; 0 snaps |
 | `GangRoutes.StayInTheEasternBand` (`[foe-4]`) | on the real map: every camp, lookout and route point inside the band, 180 m or more from the village middle, outside the castle event zone; camps keep their spacing |
 | `RouteClock.ParkAndMaterialiseAgree` (`[foe-4]`) | a gang parked and materialised by two zones at the same tick stands at the same place |

@@ -202,6 +202,13 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   `GoblinStates` (tick u32, count u8 at most 32, then per goblin 19 B (22 B since protocol 25): id u16, feet i32 x 3 in 1/256 m, yaw u8, health u8,
   flags u8 = state bits 0-2 (`sim::GoblinState` 0 `Idle`, 1 `Chase`, 2 `Attack`, 3 `Flee`, 4 `Return`, 5 `Dead`), 8 chief,
   16 moving, 32 gone, attackSeq u8, hitSeq u8; server -> client, every 6th tick to each client within 64 m of a goblin).
+  Protocol 33: [foe-2] / [foe-3] (enemies.md): the goblin record gains kind u8 (`sim::FoeKind`: 0 goblin, 1 chief, 2-6 the
+  gang's potter, lookout, trapper, powderman, leader; 23 B), `sim::GoblinAction` 5-11 (the gang's wind-ups and
+  recoveries), 32 `FoeThrows` (count u8 at most 16, then per throw 34 B: foe u16, item u8 (`sim::GangItem` 1-7), from
+  i32 x 3 and to i32 x 3 in 1/256 m, launchTick u32, flight u8, lifeTicks u16; server -> client, events channel, taken on
+  receipt, to each client within 80 m of the landing), `sim::DamageCause` 9 `Gang` (8 is traps.md's `Trap`, protocol 34).
+  Protocol 34: [trap-1] (traps.md): `sim::DamageCause` 8 `Trap`, `scene::MechanismKind` 12 `Drop` and 16 `Blade` in the
+  mechanism spawn; no byte added.
   Protocol 22: [world-2b2] `scene::DespawnReason` 4 `Left` (open-world.md "Zones", bodies: the body is alive in a sim
   zone the client's player left; the client removes its copy without a tombstone and takes a later spawn of the NetId).
   Protocols 23 and 24 are retired: separate builds of the changes below used them before they were merged (never reuse

@@ -972,6 +972,7 @@ namespace vortex::net {
                     o.U8(g.action);
                     o.U8(g.actionTicks);
                     o.U8(g.maxHealth);
+                    o.U8(g.kind);
                 },
                 kMaxGoblinRecords);
         });
@@ -991,8 +992,43 @@ namespace vortex::net {
                 g.action = r.U8();
                 g.actionTicks = r.U8();
                 g.maxHealth = r.U8();
+                g.kind = r.U8();
                 return !r.Failed() && g.id != 0 && (g.flags & GoblinRecord::kStateMask) <= sim::kMaxGoblinState && g.flags <= 0x3F &&
-                       g.action <= sim::kMaxGoblinAction;
+                       g.action <= sim::kMaxGoblinAction && g.kind <= sim::kMaxFoeKind;
+            });
+        });
+    }
+
+    std::vector<uint8_t> Encode(const FoeThrows& m) {
+        return Write(MessageType::FoeThrows, [&](ByteWriter& w) {
+            WriteList<uint8_t>(
+                w, m.throws,
+                [](ByteWriter& o, const sim::FoeThrow& t) {
+                    o.U16(t.foe);
+                    o.U8(static_cast<uint8_t>(t.item));
+                    for (int k = 0; k < 3; ++k) o.U32(static_cast<uint32_t>(static_cast<int32_t>(std::lround(static_cast<double>(t.from[k]) * 256.0))));
+                    for (int k = 0; k < 3; ++k) o.U32(static_cast<uint32_t>(static_cast<int32_t>(std::lround(static_cast<double>(t.to[k]) * 256.0))));
+                    o.U32(t.launchTick);
+                    o.U8(static_cast<uint8_t>(std::min<uint32_t>(t.landTick - t.launchTick, 255u)));
+                    o.U16(t.lifeTicks);
+                },
+                kMaxFoeThrows);
+        });
+    }
+
+    bool Decode(std::span<const uint8_t> bytes, FoeThrows& out) {
+        return Read(bytes, MessageType::FoeThrows, [&](ByteReader& in) {
+            return ReadList<uint8_t>(in, out.throws, {0, kMaxFoeThrows}, [](ByteReader& r, sim::FoeThrow& t) {
+                t.foe = r.U16();
+                const uint8_t item = r.U8();
+                for (int k = 0; k < 3; ++k) t.from[k] = static_cast<float>(static_cast<double>(static_cast<int32_t>(r.U32())) / 256.0);
+                for (int k = 0; k < 3; ++k) t.to[k] = static_cast<float>(static_cast<double>(static_cast<int32_t>(r.U32())) / 256.0);
+                t.launchTick = r.U32();
+                const uint8_t flight = r.U8();
+                t.landTick = t.launchTick + flight;
+                t.lifeTicks = r.U16();
+                t.item = static_cast<sim::GangItem>(item);
+                return !r.Failed() && t.foe != 0 && item != 0 && item <= sim::kMaxGangItem && flight != 0;
             });
         });
     }

@@ -121,7 +121,8 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
         EXPECT_TRUE(DecodesWith<net::KillNotice>(bytes, 7, 6));     // Goblin ([chr-3])
         EXPECT_TRUE(DecodesWith<net::KillNotice>(bytes, 7, 7));     // [castle-6] Leave
         EXPECT_TRUE(DecodesWith<net::KillNotice>(bytes, 7, 8));     // [trap-1] Trap
-        EXPECT_FALSE(DecodesWith<net::KillNotice>(bytes, 7, 9));    // cause 9
+        EXPECT_TRUE(DecodesWith<net::KillNotice>(bytes, 7, 9));     // [foe-2] Gang
+        EXPECT_FALSE(DecodesWith<net::KillNotice>(bytes, 7, 10));   // cause 10
         EXPECT_TRUE(DecodesWith<net::KillNotice>(bytes, 7, 5));     // Crush (reserved for [si-2]) decodes
         EXPECT_FALSE(DecodesWith<net::KillNotice>(bytes, 8, 2));    // flags 2
         EXPECT_FALSE(DecodesWith<net::KillNotice>(bytes, 6, 4));    // killer slot 3 + 1 = the victim
@@ -152,7 +153,7 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
     }
     EXPECT_STREQ(net::ToString(net::CastRejection::NoCharge), "no charge");
     EXPECT_STREQ(net::ToString(net::CastRejection::Dead), "dead");
-    EXPECT_EQ(net::kProtocolVersion, 34);   // 34: [trap-1] Trap 8; 32: [spread-S2] Map_Burn; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2]; 27: [castle-6]'s event on the wire (26: charged casts; 25: the kill marker, [chr-4], Muster, SiegeMark)
+    EXPECT_EQ(net::kProtocolVersion, 34);   // 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2] Map_Burn; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2]; 27: [castle-6]'s event on the wire (26: charged casts; 25: the kill marker, [chr-4], Muster, SiegeMark)
 }
 
 TEST(FightWire, SizesAreAsDesigned) {

@@ -22,10 +22,14 @@ export namespace vortex::sim {
     /// Leave (7, protocol 27): a member left Hollowkeep's dome within 5 s of damage from another side (castle-siege.md
     /// "Leaving").
     /// [trap-1] Trap = 8 (protocol 34): a trap's strike (traps.md); no attacker, no kill credit.
-    enum class DamageCause : uint8_t { None = 0, Blast = 1, Fall = 2, Lava = 3, Void = 4, Crush = 5, Goblin = 6, Leave = 7, Trap = 8 };
-    inline constexpr uint8_t kMaxDamageCause = 8;
-    /// @brief A foe's damage (a goblin's or a trap's): `pve` lets it hurt in a sandbox (traps.md open question 1).
-    constexpr bool IsFoeCause(uint8_t cause) { return cause == static_cast<uint8_t>(DamageCause::Goblin) || cause == static_cast<uint8_t>(DamageCause::Trap); }
+    /// [foe-2] Gang = 9: the smugglers' gang (enemies.md).
+    enum class DamageCause : uint8_t { None = 0, Blast = 1, Fall = 2, Lava = 3, Void = 4, Crush = 5, Goblin = 6, Leave = 7, Trap = 8, Gang = 9 };
+    inline constexpr uint8_t kMaxDamageCause = 9;
+    /// @brief A foe's damage (a goblin's, the gang's or a trap's): `pve` lets it hurt in a sandbox (traps.md open question 1).
+    constexpr bool IsFoeCause(uint8_t cause) {
+        return cause == static_cast<uint8_t>(DamageCause::Goblin) || cause == static_cast<uint8_t>(DamageCause::Gang) ||
+               cause == static_cast<uint8_t>(DamageCause::Trap);
+    }
     /// @brief A session's game (session key `mode`). Wire format (Welcome, RoundUpdate).
     /// Siege (fight.md "Siege"): team 1 defends Hollowkeep's sanctum, team 2 attacks it.
     enum class GameMode : uint8_t { Sandbox = 0, Deathmatch = 1, Felling = 2, Siege = 3 };
