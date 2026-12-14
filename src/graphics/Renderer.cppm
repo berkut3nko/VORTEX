@@ -49,6 +49,9 @@ export namespace vortex::graphics {
         /// ambient.md "Rendering": the detailed sky (two cloud octaves). Off is the cheap path (one octave), for the
         /// UHD 620; the game turns it on with the fog presets medium and high or `--sky high`.
         bool skyDetail = false;
+        /// water.md: shallow water shows its bed, tinted by the depth of water over it (the G-buffer pass probes the
+        /// column under each water pixel). Off is the cheap path (`--no-water-depth`): opaque water, the look before it.
+        bool waterDepth = true;
         bool playBounds = true;              ///< Draw the session's play bounds (the curtain, composite pass; [wp-5]).
         bool spatialFilter = true;
         bool checkerboardLighting = true;    ///< Trace lighting rays for half of the pixels each frame.

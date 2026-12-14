@@ -8,6 +8,7 @@ module;
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <cstdint>
 #include <limits>
 #include <span>
@@ -97,7 +98,7 @@ namespace vortex::sim {
 
         bool IsHinged(MechanismKind kind) {
             return kind == MechanismKind::Door || kind == MechanismKind::Lever || kind == MechanismKind::Drawbridge ||
-                   kind == MechanismKind::Winch;
+                   kind == MechanismKind::Winch || kind == MechanismKind::Blade;
         }
 
         /// A kind that drives one linked target when used (a lever toggles it, a button sends it to maxPos).
@@ -105,6 +106,9 @@ namespace vortex::sim {
 
         /// [pz-1] A puzzle device: driven by sim::StepPuzzles, never by a use.
         bool IsPuzzleDevice(MechanismKind kind) { return kind == MechanismKind::Rune || kind == MechanismKind::Seal; }
+
+        /// [trap-1] A trap device: driven by the door set's timetable, never by a use, never a crusher.
+        bool IsTrapDevice(MechanismKind kind) { return kind == MechanismKind::Drop || kind == MechanismKind::Blade; }
 
         /// Every mechanism in the visit order of every loop over them: ascending NetId value when
         /// the entity has one, else the entity id. Jolt and the registry order must never decide.
@@ -190,6 +194,8 @@ namespace vortex::sim {
     const std::array<uint32_t, 65>& EaseTableFor(const MechanismDesc& desc, const MechanismSegment& segment) {
         if ((desc.kind == MechanismKind::Portcullis || desc.kind == MechanismKind::Seal) && segment.targetPos > segment.startPos)
             return kEaseSmooth;
+        // [trap-1] A pendulum is fastest at the bottom and slowest at its ends; a falling block starts slowly.
+        if (IsTrapDevice(desc.kind)) return kEaseSmooth;
         return kEaseOut;
     }
 
@@ -269,21 +275,22 @@ namespace vortex::sim {
     bool ValidateMechanismDesc(const MechanismDesc& desc, const glm::ivec3& /*modelSize*/, std::string* why) {
         const uint8_t kind = static_cast<uint8_t>(desc.kind);
         const bool known = (kind >= static_cast<uint8_t>(MechanismKind::Door) && kind <= static_cast<uint8_t>(MechanismKind::Winch)) ||
-                           IsPuzzleDevice(desc.kind);
+                           IsPuzzleDevice(desc.kind) || IsTrapDevice(desc.kind);
         if (!known) return Refuse(why, "unknown kind");
         if (desc.minPos >= desc.maxPos) return Refuse(why, "minPos is not below maxPos");
         if (desc.axis > 5) return Refuse(why, "axis is not 0-5");
         if (desc.pushAxis > 5) return Refuse(why, "pushAxis is not 0-5");
-        const bool returns = desc.kind == MechanismKind::Door || desc.kind == MechanismKind::Button;
-        if (desc.autoReturnTicks != 0 && !returns) return Refuse(why, "only a door or a button returns on its own");
+        const bool returns = desc.kind == MechanismKind::Door || desc.kind == MechanismKind::Button || desc.kind == MechanismKind::Drop;
+        if (desc.autoReturnTicks != 0 && !returns) return Refuse(why, "only a door, a button or a falling block returns on its own");
         if (desc.kind == MechanismKind::Button && desc.autoReturnTicks == 0) return Refuse(why, "a button needs autoReturnTicks");
         if (desc.openTicks == 0 || desc.closeTicks == 0) return Refuse(why, "a full-travel time is 0");
         if (!BoxIsValid(desc.useBox)) return Refuse(why, "use box is empty or out of 0-255");
         if (!BoxIsValid(desc.blockBox)) return Refuse(why, "block box is empty or out of 0-255");
         if (!BoxIsValid(desc.hingeBox)) return Refuse(why, "hinge box is empty or out of 0-255");
         const bool usable = (desc.flags & scene::MechanismDesc_Usable) != 0;
-        const bool driven = desc.kind == MechanismKind::Portcullis || desc.kind == MechanismKind::Drawbridge || IsPuzzleDevice(desc.kind);
-        if (driven && usable) return Refuse(why, "a portcullis, a drawbridge, a rune or a seal is not usable");
+        const bool driven = desc.kind == MechanismKind::Portcullis || desc.kind == MechanismKind::Drawbridge || IsPuzzleDevice(desc.kind) ||
+                            IsTrapDevice(desc.kind);
+        if (driven && usable) return Refuse(why, "a portcullis, a drawbridge, a rune, a seal or a trap is not usable");
         if (!driven && !usable) return Refuse(why, "a door, a lever, a button or a winch must be usable");
         if (desc.anchorCount != 0 && desc.anchorCount != 2) return Refuse(why, "anchorCount is not 0 or 2");
         return true;
@@ -314,6 +321,12 @@ namespace vortex::sim {
     physics::Layer MechanismLayer(const Mechanism& m, uint32_t tick) {
         if (!IsMoving(m, tick)) return physics::Layer::Dynamic;
         if (m.desc.kind == MechanismKind::Rune) return physics::Layer::Dynamic;   // [pz-1] its p is a glow, not a motion
+        // [trap-1] A falling block's sag (its tell) carries the feet on it: solid; its fall and its rise are a ghost.
+        if (m.desc.kind == MechanismKind::Drop) {
+            MechanismSegment d;
+            if (EffectiveSegment(m, tick, d) && std::abs(static_cast<int32_t>(d.targetPos) - d.startPos) <= kDropSagQ) return physics::Layer::Dynamic;
+            return physics::Layer::Rubble;
+        }
         // A rising portcullis leaves the passage: it stays solid so nothing walks into its foot.
         MechanismSegment s;
         // [pz-1] A seal that sinks leaves its doorway the same way: solid while it goes down.
@@ -508,7 +521,8 @@ namespace vortex::sim {
             EffectiveSegment(*m, tick + 1, newest);
             const uint32_t arrival = newest.startTick + newest.durationTicks;
             if (authority && m->desc.kind != MechanismKind::Lever && m->desc.kind != MechanismKind::Button &&
-                m->desc.kind != MechanismKind::Winch && m->desc.kind != MechanismKind::Rune && newest.durationTicks > 0 &&
+                m->desc.kind != MechanismKind::Winch && m->desc.kind != MechanismKind::Rune && !IsTrapDevice(m->desc.kind) &&
+                newest.durationTicks > 0 &&
                 !IsOpening(m->desc, newest.startPos, newest.targetPos) && tick + 1 + kMechanismCrushTicks >= arrival &&
                 tick + 1 <= arrival) {
                 const glm::vec3 blockMin(m->desc.blockBox.min - m->modelOffset);
@@ -931,6 +945,8 @@ namespace vortex::sim {
             // [pz-1] Puzzle devices answer a spell, not a hand.
             if (m->desc.kind == MechanismKind::Rune) return "Rune - lit by a spell";
             if (m->desc.kind == MechanismKind::Seal) return TargetAt(*m, tick) != m->desc.minPos ? "Seal - open" : "Seal - light its runes";
+            if (m->desc.kind == MechanismKind::Blade) return "Blade - time your pass";
+            if (m->desc.kind == MechanismKind::Drop) return "Crumbling stone - keep moving";
             return IsLockedOrJammed(*m) ? "Locked" : "Gate - opened by a lever";
         }
         if (IsLockedOrJammed(*m)) {

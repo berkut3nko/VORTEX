@@ -22,6 +22,10 @@ import :landbuilder;
 
 namespace vortex::voxel::landbuild {
 
+    // [trap-1] The swinging log of the tunnel from the pit room to the boss hall (traps.md): its pivot across the tunnel
+    // under a beam, the log swinging along it.
+    constexpr float kLogU = 18.5f, kLogPivot = 2.375f;   // the beam 0.125 m under the tunnel roof (no top under the ground)
+
     /// The goblins' dungeon (land.md "The goblin dungeon ([land-7c])"). The frame's middle is the guard room's (the cave's
     /// chamber on the map), +u into the hill. On the map the cave's own tunnel is the way in, with a palisade and 2 totems
     /// at its mouth, and a stone fill raises the guard room's floor to the tunnel's floor at the chamber. Off the map (a
@@ -134,6 +138,9 @@ namespace vortex::voxel::landbuild {
         for (const float u : {21.5f, 27.0f})
             for (const float v : {-4.25f, 4.25f}) StandingTorch(u, v, F);
 
+        // [trap-1] The log in the tunnel to the boss hall: a beam across its roof, the log's pivot under it (LandTrapsOf).
+        Box(kLogU - 0.125f, -1.25f, kLogU + 0.125f, 1.25f, F + kLogPivot, F + kLogPivot + 0.25f, m.wood);
+
         // The reach check: from outside the palisade to the floor of every room and the pit room's far side.
         const glm::vec2 a = W(start.x, start.y);
         m_Site.plan.walkFrom = glm::vec3(a.x, G(start.x, start.y), a.y);
@@ -142,5 +149,31 @@ namespace vortex::voxel::landbuild {
             const glm::vec2 b = W(t.x, t.y);
             m_Site.plan.walkTargets.emplace_back(b.x, F, b.y);
         }
+    }
+}
+
+namespace vortex::voxel {
+
+    LandTraps LandTrapsOf(const LandStructureSite& site) {
+        if (site.kind == LandStructureKind::SummitTower) return SummitTowerCourseOf(site).traps;
+        LandTraps traps;
+        if (site.kind != LandStructureKind::GoblinDungeon) return traps;
+        // The builder's frame: (u, v) about the site's place in quarter turns, the floor its ground.
+        const glm::vec2 at = site.at + landbuild::Turned(site.turn, {landbuild::kLogU, 0.0f});
+        const glm::vec2 across = landbuild::Turned(site.turn, {0.0f, 1.0f});
+        LandTrapBlade log;
+        log.pivot = {at.x, site.ground + landbuild::kLogPivot, at.y};
+        log.axis = glm::ivec3(int(std::lround(across.x)), 0, int(std::lround(across.y)));
+        log.arm = 1.5f;                      // the log's top 1 m over the floor, its bottom 0.5 m
+        log.head = {2.0f, 0.5f, 0.5f};
+        log.swing = 512;                     // 45 degrees each way along the tunnel
+        log.periodTicks = 168;               // a swing of 1.4 s
+        log.phaseTicks = 0;
+        log.floor = site.ground;
+        log.spanHalf = 0.25f;
+        log.radius = 1.125f;                 // the tunnel's width less a capsule's radius each side
+        log.log = true;
+        traps.blades.push_back(log);
+        return traps;
     }
 }

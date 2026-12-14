@@ -601,15 +601,20 @@ TEST(BuildingDoors, TheLandPlanGivesTheSameDoorsEveryTime) {
     const voxel::LandStructures s2 = voxel::PlanLandStructures(b.map, b.land);
     const std::vector<sim::BuildingDoor> d1 = sim::PlanBuildingDoors(s1, b.land.voxelSize, b.land.materials);
     const std::vector<sim::BuildingDoor> d2 = sim::PlanBuildingDoors(s2, b.land.voxelSize, b.land.materials);
-    size_t doorways = 0, slabs = 0;
+    size_t doorways = 0, slabs = 0, traps = 0;
     for (const voxel::LandStructureSite& site : s1.sites) {
         if (site.group != voxel::LandStructureGroup::Dungeon && site.kind != voxel::LandStructureKind::VillageWall) doorways += site.plan.openings.size();
         if (site.kind == voxel::LandStructureKind::SummitTower) slabs += voxel::SummitTowerCourseOf(site).slabs.size();   // [tower-2d]
+        const voxel::LandTraps t = voxel::LandTrapsOf(site);   // [trap-1]
+        traps += t.blades.size() + t.crumbles.size();
     }
     ASSERT_GT(doorways, 0u) << "the map's structures cut doorways";
-    size_t doors = 0, sliding = 0;
-    for (const sim::BuildingDoor& d : d1) (d.periodTicks > 0 ? sliding : doors) += 1;
+    size_t doors = 0, sliding = 0, trapDevices = 0;
+    for (const sim::BuildingDoor& d : d1)
+        (d.trap == sim::TrapKind::Slab ? sliding : d.trap == sim::TrapKind::None ? doors : trapDevices) += 1;
     EXPECT_EQ(sliding, slabs) << "the summit tower's sliding slabs";
+    EXPECT_EQ(trapDevices, traps) << "the blades and crumbling blocks";
+    EXPECT_GT(traps, 0u) << "the map's tower and dungeons hang traps";
     EXPECT_GT(doors, doorways / 2);
     EXPECT_LE(doors, doorways);
     ASSERT_EQ(d1.size(), d2.size());
@@ -618,7 +623,7 @@ TEST(BuildingDoors, TheLandPlanGivesTheSameDoorsEveryTime) {
         EXPECT_EQ(d1[i].leaf.spawnVoxel, d2[i].leaf.spawnVoxel);
         EXPECT_EQ(d1[i].leaf.model->Size(), d2[i].leaf.model->Size());
         EXPECT_EQ(d1[i].leaf.desc.pivotQ, d2[i].leaf.desc.pivotQ);
-        if (d1[i].periodTicks > 0) continue;   // a slab: its middle is its top, its spawn in the wall
+        if (d1[i].trap != sim::TrapKind::None) continue;   // a slab or a trap: its middle is no doorway's
         // Every door stands where its doorway is: within a metre of its middle, on its sill.
         const glm::dvec3 spawn = glm::dvec3(d1[i].leaf.spawnVoxel) * static_cast<double>(b.land.voxelSize);
         EXPECT_LT(std::abs(spawn.y - d1[i].middle.y), static_cast<double>(b.land.voxelSize)) << i;

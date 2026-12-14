@@ -913,7 +913,7 @@ namespace vortex::net {
             out.killer = in.U8();
             const uint8_t cause = in.U8();
             out.flags = in.U8();
-            if (in.Failed() || cause == 0 || cause > sim::kMaxDamageCause || cause == 8 || out.flags > 1) return false;   // 8 is kept for the Trap
+            if (in.Failed() || cause == 0 || cause > sim::kMaxDamageCause || out.flags > 1) return false;
             if (out.killer != 0 && out.killer == out.victim + 1u) return false;
             out.cause = static_cast<sim::DamageCause>(cause);
             return true;

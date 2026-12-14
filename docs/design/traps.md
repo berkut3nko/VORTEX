@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| Status | Designed 2026-12-10. Nothing built. The playground castle's log trap frame (`sim::Region`) and the load ropes of [mech-2] exist; a trap that fires does not. |
+| Status | `[trap-1]` built 2026-12-13, headless only (owner check 78 not run): `DamageCause::Trap`, the kinds `Drop` and `Blade` (the blade came forward from `[trap-2]`; `Jet` went to it), `sim::TrapSet`, and the first traps in the summit tower and the goblin dungeon ("`[trap-1]` as built"). Designed 2026-12-10. |
 | Decided | - The owner, 2026-12-10 ("traps", in the request quoted in [puzzles.md](puzzles.md)).<br>- Us (this design): a trap is a device (a mechanism) driven by a sensor; it hurts only through `Server::Impl::DealDamage` with a new cause `Trap`; disarming a trap is a puzzle that a spell solves; traps re-arm on a timetable and make no new bodies, except a rope load that already exists. |
-| Next | `[trap-1]` after `[pz-1]` (it reuses sensors and the device step). |
+| Next | `[trap-2]`; the owner's check 78. |
 | Open | "Open questions" 1-8, each with the recommended answer. |
-| History | - |
+| History | [trap-1.md](../history/traps/trap-1.md) (the stage as built, its measurements) |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate. Code read at engine `81b2fb1` (protocol 32, `DamageCause` 0-7, `kPlayerRuleRevision` 10). |
 
 Related: [puzzles.md](puzzles.md) ("Devices", sensors, the hint ladder), [mechanisms.md](mechanisms.md) (the timetable,
@@ -120,12 +120,49 @@ A disarm's sensor box is visible (the rope, the vent, the wooden box), and its g
 - **Players use traps on each other.** Anyone can step on a plate while an enemy stands in the pit. Damage then has no
   attacker and gives no kill credit (as friendly fire's rule).
 
+## `[trap-1]` as built
+
+The owner asked for "moveable elements as traps" in the summit tower (2026-12-10). The first traps use the door set of
+the building doors (mechanisms.md "Building doors") as the sliding stairs do: planned from the land structures, built
+within 48 m of a player, driven from the tick, each segment sent `kSlabLeadTicks` (30) ahead. No sensor of `[pz-1]` was
+needed: a blade is a cycle, and a crumbling block reads the feet the door set already has.
+
+- **The plan:** `voxel::LandTrapsOf(site)`: a summit tower's `SummitTowerCourse::traps` and a goblin dungeon's log.
+  `sim::PlanBuildingDoors` makes each a template mechanism with `sim::TrapKind` `Blade` or `Crumble`, keys
+  `sim::kTrapKeyBase + site index * 256 + k`.
+- **`Blade` = 16:** a hinge about a horizontal pivot (the head on an iron arm, or a timber log on two rods), from
+  -swing to +swing in `periodTicks / 2` and back, `kEaseSmooth` both ways (fastest at the bottom). A ghost while it
+  swings (it is always swinging). It passes the bottom (p 0, exact) at `sim::BladeBottomTick`: phaseTicks +
+  periodTicks / 4 + j x periodTicks / 2.
+- **The strike** (`sim::TrapSet`, server per sim zone and offline, every tick before the players step): for a blade
+  with a player within 40 m, `kTrapZoneLeadTicks` (30) before a bottom tick, a Shove zone goes out: a capsule on the
+  hazard line under the swing's bottom (across the stair, or along the dungeon's tunnel), pushing the way the blade
+  moves, 9 m/s along and 3 m/s up at its line, falling to 0 at its rim. On the bottom tick the feet in the zone's
+  shape take `kBladeDamage` 20 (`DealDamage`, cause `Trap`; offline the player's own health). The push is the zone's,
+  so a client predicts it; the damage is the server's. A player in the arc but off the line at the bottom tick is
+  not struck (one tick of hazard per swing: readable, and the swing itself is the tell).
+- **`Drop` = 12:** a slide along -y, p 0 in place .. maxPos fallen. The door set's step (every 10 ticks) sees feet on
+  a block at rest (its top, grown by 0.2 m) and gives it two segments `kCrumbleLeadTicks` (24) ahead: a sag of one
+  voxel in `kCrumbleSagTicks` (30; solid: a move of at most `kDropSagQ` keeps the layer, the tell) and the fall in
+  `kCrumbleFallTicks` (30; a ghost: the feet fall through). Its `autoReturnTicks` (240) bring it back in 90 ticks (a
+  ghost while it rises; `PushOutOfMechanisms` on arrival). It hurts no one; the fall does (at most 25, and none in a
+  sandbox world).
+- **The jam rule, tells by sound and dust, `--trap-run`, plates:** not built (`[trap-2]`, `[trap-3]`).
+
+| Place | Traps | Timing |
+|---|---|---|
+| Summit tower, turn 1, the flight after the first sliding stair | one iron blade across the stair (pivot on an iron beam out of the south wall) | period 180 (a swing of 1.5 s) |
+| Summit tower, turn 2, the flight after the wave | two blades, 1.75 m apart | period 144, phases 0 and 36 (a quarter apart) |
+| Summit tower, the corner after the first flight (4 m up) | 4 crumbling blocks of 1.5 x 1.5 x 0.75 m | a fall of 3 m; the player lands on the floor unhurt |
+| Summit tower, the corner after the bridge (14.375 m up) | 4 crumbling blocks | the player falls into the shaft |
+| Goblin dungeon, the tunnel from the pit room to the boss hall | a timber log 2 m long, swinging along the tunnel | period 168, 45 degrees each way |
+
 ## Stages
 
 | ID | Stage | State | Commits (engine / game) | History |
 |---|---|---|---|---|
-| `[trap-1]` | **Cycles and the first traps.** `periodTicks` and keyframes on mechanisms (cyclic `PositionAt`), `DamageCause::Trap`, kinds `Drop` and `Jet`, `sim::StepTraps` with hazard shapes, the jam rule, tells (sound and dust), `--trap-run <room>` offline, protocol bump. Est. 4-5 d | Designed | - | - |
-| `[trap-2]` | **Spikes, slits and blades.** Kinds `Spikes`, `Slit`, `Blade`; `Blade`'s Shove zone; the tripwire (`rope` ids, the walk test); counters by spell in tests. Est. 3-4 d | Designed | - | - |
+| `[trap-1]` | **The first traps.** `DamageCause::Trap` (protocol 34), kinds `Drop` and `Blade` on the door set's cycles, `sim::TrapSet` (a Shove zone ahead, the strike on its start tick), the summit tower's 3 blades and 2 crumbling corners, the dungeon's log. Built 2026-12-13 | Built (headless; owner check 78) | see the history | [trap-1.md](../history/traps/trap-1.md) |
+| `[trap-2]` | **Jets, spikes and slits.** Kinds `Jet` (from `[trap-1]`), `Spikes`, `Slit`; the jam rule; tells by sound and dust; plates (a `Weight` sensor of `[pz-2]`) that fire a trap; the tripwire (`rope` ids, the walk test); counters by spell in tests; goblins take trap damage. Est. 4-5 d | Designed | - | - |
 | `[trap-3]` | **Disarms and trap rooms.** Disarm sensors, `Broken` by disarm, the rope log in a room, 3 room templates (`pit-hall`, `jet-stair`, `slit-corridor`), `--bot-trap` in a session. Est. 3 d | Designed | - | - |
 | `[trap-4]` | **Tuning after the owner plays.** Damage, tells, periods. Small | Designed | - | - |
 

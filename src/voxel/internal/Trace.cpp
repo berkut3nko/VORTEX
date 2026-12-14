@@ -97,6 +97,16 @@ namespace vortex::voxel {
         return kernel::TraceKernel{kNoScene}.VxEdgeFogTMax(direction, radiusMetres, voxelSize);
     }
 
+    WaterColumn ProbeWaterColumn(const TraceScene& scene, const glm::ivec3& surface, uint8_t liquid) {
+        static_assert(kWaterMaxDepth == kernel::TraceKernel::VX_WATER_MAX_DEPTH);
+        WaterColumn out;
+        if (!scene.grid || !scene.store) return out;
+        const uint32_t packed = kernel::TraceKernel{scene}.VxWaterColumn(surface - scene.gridMinChunk * kChunkSize, liquid);
+        out.depth = static_cast<int>(packed & 0xFFu);
+        out.bed = static_cast<uint8_t>(packed >> 8u);
+        return out;
+    }
+
     RayHit TraceChunk(const ChunkStore& store, uint32_t slot, const glm::vec3& origin, const glm::vec3& direction,
                       float tMin, float tMax, const glm::ivec3& boundsMin, const glm::ivec3& boundsMax) {
         RayHit out;

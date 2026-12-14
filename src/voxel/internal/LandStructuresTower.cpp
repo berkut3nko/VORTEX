@@ -74,6 +74,29 @@ namespace vortex::voxel {
         constexpr Rect kPad9{17.0f, 12.5f, kIn, 15.5f};            // the last Updraft's pad, the walkway over it
         constexpr Rect kLedge9R{17.0f, 8.0f, kIn, 11.0f};          // the ledge beside it, 1.5 m off; open to the sky
 
+        // [trap-1] The traps (traps.md): swinging blades over the plain flights after the sliding stairs, crumbling blocks in
+        // the corner after the first flight (a fall of 4 m to the floor) and in the corner after the bridge.
+        /// A blade over a flight down -u (its first step from `a`, its first top `h` + kRise): where it hangs, its cycle.
+        struct BladeAt {
+            float u, a, h;
+            uint16_t period, phase;
+        };
+        constexpr std::array<BladeAt, 3> kBlades = {{
+            {4.75f, 7.5f, kSlabsA, 180, 0},    // turn 1, after the first slabs: one blade, a swing of 1.5 s
+            {5.5f, kSlotB.u0, kSlabsB, 144, 0},   // turn 2, after the wave: two blades, swings of 1.2 s, a quarter apart
+            {3.75f, kSlotB.u0, kSlabsB, 144, 36},
+        }};
+        constexpr float kBladeV = 1.75f;       // the pivot over the stair, from the wall
+        constexpr float kBladeArm = 2.5f, kBladeHead = 0.75f, kBladeLen = 1.25f, kBladeThick = 0.25f;
+        constexpr float kBladeClear = 0.375f;  // the head's bottom over the highest step under it
+        constexpr uint16_t kBladeSwing = 364;  // 32 degrees each way: the head stays a voxel off the wall
+        constexpr float kCrumble = 0.75f, kCrumbleSide = 1.5f, kCrumbleDrop = 3.0f;
+
+        /// The top of the step of a flight down -u (from `a`, first top `h` + kRise) under `u`.
+        float FlightTop(float a, float h, float u) { return h + kRise * (std::floor((a - u) / kRun) + 1.0f); }
+        /// The blade's pivot over the shaft's floor: its head's bottom kBladeClear over the highest step under it.
+        float BladePivot(const BladeAt& b) { return FlightTop(b.a, b.h, b.u - 0.5f * kBladeLen) + kBladeClear + kBladeHead + kBladeArm; }
+
         /// The shaft's frame turned into the world: (u, v) in metres, heights over the floor.
         struct Frame {
             glm::vec2 at{0.0f};
@@ -146,7 +169,7 @@ namespace vortex::voxel {
                 Flight(17.0f, kSlabsA - 7.0f * kRise, 7, true, -1.0f, 0.0f, kStair);
                 Box(kSlotA, F + kSlabsA - kSlabThick, F + kSlabsA, 0);
                 Flight(7.5f, kSlabsA, 9, true, -1.0f, 0.0f, kStair);
-                Deck(kSW1, {{0.0f, 0.0f, kStair, kStair}});
+                // The corner is the crumbling blocks (mechanisms: their place is air).
                 // 2: two steps up the west wall to the Dash's edge; the gap; the landing 3 voxels lower.
                 Flight(kStair, kSW1, 2, false, 1.0f, 0.0f, kStair);
                 Deck(kNW1, {{0.0f, kGapA1, kStair, kIn}});
@@ -155,7 +178,7 @@ namespace vortex::voxel {
                 Slab(kWallS, kLedge - kDeck, kNE1);
                 Deck(kNE1, {{kWallS.u1, 17.0f, kIn, kIn}});
                 // 5: the bridge's gap down the east side; its far side and the south-east corner.
-                Deck(kNE1, {{17.0f, 0.0f, kIn, kBridge0}});
+                Deck(kNE1, {{17.0f, kStair, kIn, kBridge0}});   // the south-east corner: crumbling blocks
                 // Turn 2. 6: steps, the second slabs, steps up the south wall.
                 Flight(17.0f, kNE1, 4, true, -1.0f, 0.0f, kStair);
                 Box(kSlotB, F + kSlabsB - kSlabThick, F + kSlabsB, 0);
@@ -175,6 +198,12 @@ namespace vortex::voxel {
                 // over the ledge.
                 Deck(kR, {{0.0f, 0.0f, kStair, kIn}, {kStair, 17.0f, 17.0f, kIn}, {kStair, 0.0f, kIn, kStair}, {17.0f, kStair, kIn, kLedge9R.v0},
                           {17.0f, kLedge9R.v1, kIn, kIn}});
+
+                // [trap-1] The blades' beams: an iron bar out of the south wall over the stair, the pivot under its end.
+                for (const BladeAt& b : kBlades) {
+                    Box({b.u - 0.125f, 0.0f, b.u + 0.125f, kBladeV + 0.125f}, F + BladePivot(b), F + BladePivot(b) + 0.25f, iron);
+                    m_Site.plan.records.back().trim |= FortTrim_Free;   // held by the wall at one end only
+                }
 
                 // The marks: the gold pads, damp granite on the stairs' wall, trim at the edges to dash or leap from.
                 Box(kPad, F + kNW1 - vs, F + kNW1, pad);
@@ -410,6 +439,32 @@ namespace vortex::voxel {
         };
         slabSet(kSlotA, kSlabsA, {0, 0, 0}, 180);      // together, out 3 s of each 5
         slabSet(kSlotB, kSlabsB, {0, 30, 60}, 80);     // a wave: out 1.3 s each, half a second apart
+
+        // [trap-1] The blades, the swing across the stair; the crumbling corners, four blocks each.
+        const glm::vec2 along = landbuild::Turned(f.turn, {1.0f, 0.0f});
+        for (const BladeAt& b : kBlades) {
+            LandTrapBlade t;
+            t.pivot = f.P(b.u, kBladeV, BladePivot(b));
+            t.axis = glm::ivec3(int(std::lround(along.x)), 0, int(std::lround(along.y)));
+            t.arm = kBladeArm;
+            t.head = {kBladeLen, kBladeHead, kBladeThick};
+            t.swing = kBladeSwing;
+            t.periodTicks = b.period;
+            t.phaseTicks = b.phase;
+            t.floor = f.floor + FlightTop(b.a, b.h, b.u);
+            t.spanHalf = 1.25f;   // from v 0.5 to v 3: the stair's width
+            t.radius = 0.75f;
+            c.traps.blades.push_back(t);
+        }
+        for (const glm::vec3 corner : {glm::vec3(0.0f, 0.0f, kSW1), glm::vec3(17.0f, 0.0f, kNE1)})
+            for (int i = 0; i < 2; ++i)
+                for (int j = 0; j < 2; ++j) {
+                    LandTrapCrumble t;
+                    const float u0 = corner.x + kCrumbleSide * float(i), v0 = corner.y + kCrumbleSide * float(j);
+                    t.box = f.Box({u0, v0, u0 + kCrumbleSide, v0 + kCrumbleSide}, corner.z - kCrumble, corner.z);
+                    t.drop = kCrumbleDrop;
+                    c.traps.crumbles.push_back(t);
+                }
 
         const float p = 0.75f;
         c.top = f.Box({-kWall + p, -kWall + p, kIn + kWall - p, kIn + kWall - p}, kR - 0.3f, kR + 6.0f);

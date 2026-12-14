@@ -69,8 +69,10 @@ export namespace vortex::net {
     ///     Turning table maps more materials (Ignite, Heat, Douse); no byte added.
     /// 33: enemies.md [foe-2] / [foe-3]: GoblinRecord::kind (+1 B, 23 B: sim::FoeKind), sim::GoblinAction 5-11 (the gang's
     ///     wind-ups), FoeThrows 32 (the gang's throws), DamageCause::Gang 9.
-    /// 34: Welcome::maxWindowChunks (+1 B, the last byte): the widest client window the server's zones hold.
-    inline constexpr uint16_t kProtocolVersion = 34;
+    /// 34: traps.md [trap-1]: DamageCause::Trap 8 (KillNotice), MechanismKind Drop 12 and Blade 16 in the mechanism
+    ///     spawn (no byte added).
+    /// 35: Welcome::maxWindowChunks (+1 B, the last byte): the widest client window the server's zones hold.
+    inline constexpr uint16_t kProtocolVersion = 35;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
@@ -171,7 +173,7 @@ export namespace vortex::net {
         uint8_t zoneLeadTicks = 24;
         static constexpr uint8_t kMaxZoneLeadTicks = 60;
         /// The widest client window (chunks) the server's zones hold (net::MaxClientWindowChunks; u8 after the zone lead,
-        /// protocol 34): a client takes min(its own, this). 0: no limit (a fixed server window). Even, at most
+        /// protocol 35): a client takes min(its own, this). 0: no limit (a fixed server window). Even, at most
         /// kMaxClientWindowChunks.
         uint8_t maxWindowChunks = 0;
         /// [wp-7] The fight fields (7 B after the probes; fight.md "Wire"): mode, maxHealth, maxCharges,
@@ -268,7 +270,7 @@ export namespace vortex::net {
         // [mag-8] casting (magic.md "Casting: mana, gestures and projectiles").
         NoMana = 12,          ///< the spell cost more than the caster's mana at T_run
         TooSoon = 13,         ///< inside the gap after the caster's last spell
-        BadGesture = 14,      ///< the gesture failed the server's checks, or its form is not the spell's
+        BadGesture = 14,      ///< no longer sent: the server fits every gesture (sim::FitGesture)
         // [castle-6] Hollowkeep's event (castle-siege.md "Phases").
         Held = 15,            ///< the point is inside the held castle box (Open: everyone; Muster: the attackers)
     };
