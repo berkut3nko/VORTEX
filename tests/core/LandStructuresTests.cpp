@@ -405,7 +405,7 @@ TEST(LandStructures, EveryLivedInRoomIsFurnishedAndLit) {
 TEST(LandStructures, GoblinDungeonGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::GoblinDungeon});
     std::printf("Goblin dungeon golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x0795ee1ce8838b4cull);
+    EXPECT_EQ(hash, 0xc6657612a0306fa4ull);
 }
 
 // In a cave the dungeon stands in the chamber, its guard room's floor on the tunnel's floor, and names the 7 room floors the
@@ -486,7 +486,7 @@ TEST(LandStructures, SummitTowerIsTheSameOnTwoBakes) {
     EXPECT_EQ(flat, FortPlanHash(PlanSummitTower(m, 0.125f, {10.0f, -4.0f}, 1, 12.0f, 10.5f).plan));
     const uint64_t pinned = hash * 0x100000001b3ull ^ flat;
     std::printf("Summit tower golden hash: 0x%016llxull\n", static_cast<unsigned long long>(pinned));
-    EXPECT_EQ(pinned, 0xf9461d79dc08ac32ull);
+    EXPECT_EQ(pinned, 0x5f195b9d4945a4baull);
 }
 
 // summit-tower.md "The site": one tower on the map's landmark, a Landmark of the summit's role, no other site within the

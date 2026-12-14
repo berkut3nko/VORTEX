@@ -42,8 +42,10 @@ blades and crumbling blocks, in the tower's spiral and in one other place (the g
 
 ## Measurements (dev build, 2026-12-14)
 
-- **The trap step** (`sim::TrapSet::Step`, the tower's 3 blades, one player): 0.24 us a tick on average, at most 30 us
-  (`Traps.TheTowerBladesSwingOnTheirCycle`).
+- **The trap step** (`sim::TrapSet::Step`, the tower's 3 blades, one player): 0.11-0.24 us a tick on average, at most
+  10-30 us over two runs (`Traps.TheTowerBladesSwingOnTheirCycle`).
+- **The server** (`Server::Impl::StepTraps`, the dungeon's log, one player, `TrapLine`): 0.0002 ms a tick on average,
+  at most 0.0134 ms (`Traps.TheServerSwingsALogAndItsDamageGoesThroughDealDamage`).
 - **The push:** a strike carries the feet 1.45-2.21 m (`Traps.ABladeStrikePushesAndNeverKills`).
 - **The client:** a blade or a block is one more mechanism that `sim::PoseMechanisms` poses, as a sliding slab is
   (estimate: no measurable change).

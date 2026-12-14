@@ -124,11 +124,11 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   through `Server::Impl::DealDamage` on that tick; offline the same set hurts `m_OfflineHealth`. The summit tower has
   three iron blades on its stairs (one on the first turn, two a quarter swing apart on the second) and two landings of
   crumbling blocks; the goblin dungeon's tunnel to the boss hall has a timber log. Protocol 34 (the mechanism kinds
-  and the cause; 33 is the gang branch's). Measured (dev build, `Traps.*`): the trap step 0.24 us a tick on average
-  for the tower's 3 blades (at most 30 us); the blades leave a window of 66 ticks (turn 1) and 42 ticks (turn 2); a
-  strike pushes the feet 1.45-2.21 m; a crumbling block drops a standing player 83 ticks after it stood on it. Not
-  built: pressure plates, goblins hurt by traps, tells by sound and dust (`[trap-2]`). The land golden hash moves
-  (buildHash).
+  and the cause; 33 is the gang branch's). Measured (dev build, `Traps.*`): the trap step 0.11-0.24 us a tick on
+  average for the tower's 3 blades (at most 30 us), the server's 0.0002 ms (at most 0.0134 ms); the blades leave a
+  window of 66 ticks (turn 1) and 42 ticks (turn 2); a strike pushes the feet 1.45-2.21 m; a crumbling block drops a
+  standing player 83 ticks after it stood on it. Not built: pressure plates, goblins hurt by traps, tells by sound and
+  dust (`[trap-2]`). The land golden hash moves (buildHash).
 - **[tower-2d] the floorless summit tower (2026-12-10, branch `feature/tower-harder`):** built, reviewed by an
   assistant, not by the owner; owner check 66. The owner played the decks on the live build: "Summit tower is bad, make
   it floorless, maybe like big spiral stairs with broken segments, moveable elements as traps", and "everything stays
@@ -561,7 +561,7 @@ never been measured.
 
 ## State
 
-Tests: **1698** in ctest: 1690 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1706** in ctest: 1698 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
