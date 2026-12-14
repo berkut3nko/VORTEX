@@ -336,6 +336,8 @@ export namespace vortex::net {
         uint32_t goblinHits = 0;          ///< goblin swings that took a player's health
         uint32_t goblinDamage = 0;        ///< health the players took from goblins
         uint32_t goblinDamageTaken = 0;   ///< health the goblins took from players
+        uint32_t trapHits = 0;            ///< [trap-1] trap strikes that took a player's health
+        uint32_t trapDamage = 0;          ///< health the players took from traps
         uint64_t goblinMessages = 0, goblinBytes = 0;   ///< GoblinStates sent
         // [world-4] parties (open-world.md "Parties").
         uint32_t partyInvites = 0;        ///< PartyInvite messages taken (sent on or refused)
@@ -539,6 +541,8 @@ export namespace vortex::net {
         void SetBuildingDoors(std::vector<sim::BuildingDoor> doors);
         /// @brief `Doors: P planned, built B, taken away D, broken L (R restored), live N in Z zones, ...`; empty without a plan.
         std::string DoorLine() const;
+        /// @brief [trap-1] "Trap: ..." (traps.md "Cost on the UHD 620"), empty without a door plan.
+        std::string TrapLine() const;
         /// @brief The building doors the sim zone of the player in `slot` holds now (0 without such a player).
         size_t BuildingDoorsLive(uint8_t slot) const;
         /// @brief [mag-2] The `Magic: server: casts N, refused R, ops O, bytes B, scheduled S, sites C` and the `Zones:

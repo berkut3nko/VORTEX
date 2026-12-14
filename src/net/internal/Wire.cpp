@@ -561,7 +561,10 @@ namespace vortex::net {
             m.linkedNetId = in.U32();
             for (int a = 0; a < 3; ++a) m.spawnVoxel[a] = in.I32();
             m.quarterTurns = in.U8();
-            if (in.Failed() || kind < 1 || kind > 6 || count == 0 || count > scene::kMechanismSegments || m.quarterTurns > 3 ||
+            // [trap-1] Drop 12 and Blade 16; the puzzle devices 7-11 stay offline until [pz-2].
+            const bool knownKind = (kind >= 1 && kind <= 6) || kind == static_cast<uint8_t>(scene::MechanismKind::Drop) ||
+                                   kind == static_cast<uint8_t>(scene::MechanismKind::Blade);
+            if (in.Failed() || !knownKind || count == 0 || count > scene::kMechanismSegments || m.quarterTurns > 3 ||
                 d.ownerTeam > sim::kTeamCount)   // [mech-5] 0 (anyone) or a team
                 return false;
             d.kind = static_cast<scene::MechanismKind>(kind);

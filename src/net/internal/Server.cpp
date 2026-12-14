@@ -777,11 +777,13 @@ namespace vortex::net {
         lap(0);
         if (s.Zoned() && !s.failed) s.StepZones();   // [world-2b] the grouping, the moves, the ends
         if (!s.failed) s.StepDoors();                 // the building doors near each zone's players
+        if (!s.failed) s.StepTraps();                 // [trap-1] the blades' zones ahead and this tick's strikes
         // [world-2b] Every sim zone in turn, on one clock (a session without zone_window has one).
         std::vector<Zone*> order;
         for (const std::unique_ptr<Zone>& z : s.zoneSet.zones) order.push_back(z.get());
         if (s.MovingWindow() && s.Tick() % 600 == 0) Log::Info("{}", s.WorldLine());
         if (s.buildingDoors && s.Tick() > 0 && s.Tick() % 600 == 0) Log::Info("{}", s.DoorLine());
+        if (s.buildingDoors && s.Tick() > 0 && s.Tick() % 600 == 0) Log::Info("{}", s.TrapLine());
         lap(1);
         for (Zone* z : order) {
             Impl::ZoneScope scope(s, *z);

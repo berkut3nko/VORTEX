@@ -67,7 +67,9 @@ export namespace vortex::net {
     /// 31: fight.md "Open-world PvP": a zone's spared players (4 x u8 after teamMask; ZoneStart 34 / 46 / 44 / 36 B).
     /// 32: spread.md [spread-S2]: the server's fire goes out as MapMask ops with the new map voxel::Map_Burn 16, and the
     ///     Turning table maps more materials (Ignite, Heat, Douse); no byte added.
-    inline constexpr uint16_t kProtocolVersion = 32;
+    /// 34: traps.md [trap-1]: DamageCause::Trap 8 (KillNotice), MechanismKind Drop 12 and Blade 16 in the mechanism
+    ///     spawn (no byte added). 33 is the smugglers' gang's (enemies.md [foe-2]).
+    inline constexpr uint16_t kProtocolVersion = 34;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {

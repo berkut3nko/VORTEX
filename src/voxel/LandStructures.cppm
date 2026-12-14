@@ -224,11 +224,42 @@ export namespace vortex::voxel {
     inline constexpr uint16_t kTowerSlabSlideOut = 45;  ///< ticks to slide out (0.75 s)
     inline constexpr uint16_t kTowerSlabSlideIn = 20;   ///< ticks to slide in (a third of a second)
 
+    /// @brief A swinging trap (traps.md "Trap devices", kind Blade): a head on an arm that swings about a horizontal pivot
+    /// on a cycle. sim::PlanBuildingDoors makes it a Blade-kind mechanism, and sim::DoorSet swings it from -swing to
+    /// +swing in periodTicks / 2 ticks and back; the first swing starts at phaseTicks. It passes the bottom at
+    /// phaseTicks + periodTicks / 4 + n * periodTicks / 2 (sim::BladeBottomTick): a Shove zone and the blade's damage
+    /// strike there (sim::TrapSet).
+    struct LandTrapBlade {
+        glm::vec3 pivot{0.0f};       ///< world metres, on voxel edges across the axis
+        glm::ivec3 axis{1, 0, 0};    ///< the pivot's world axis: a unit step along x or z
+        float arm = 2.5f;            ///< metres from the pivot down to the head's top
+        glm::vec3 head{1.25f, 0.75f, 0.25f};   ///< metres: along the axis, its height, across (along the swing)
+        uint16_t swing = 364;        ///< the half swing in hinge units (4096 a turn)
+        uint16_t periodTicks = 180;  ///< a whole cycle: two swings (a multiple of 4)
+        uint16_t phaseTicks = 0;
+        float floor = 0.0f;          ///< world metres: the floor under the bottom of the swing (the hazard's line)
+        float spanHalf = 1.25f;      ///< metres: the hazard's line along the swing, each way from under the head
+        float radius = 0.75f;        ///< metres: the hazard's reach round its line
+        bool log = false;            ///< a timber log (else an iron blade)
+    };
+    /// @brief A crumbling block (traps.md "Trap devices", kind Drop): feet on it make it sag (the tell), then it falls
+    /// `drop` metres and rises back into its place (sim::DoorSet).
+    struct LandTrapCrumble {
+        TowerBox box;                ///< the block in its place, world metres
+        float drop = 3.0f;           ///< metres it falls
+    };
+    /// @brief The traps of one site.
+    struct LandTraps {
+        std::vector<LandTrapBlade> blades;
+        std::vector<LandTrapCrumble> crumbles;
+    };
+
     /// @brief The course of a summit tower site (SummitTowerCourseOf).
     struct SummitTowerCourse {
         bool placed = false;
         std::vector<SummitTowerStage> stages;   ///< the spiral's sections, bottom to top
         std::vector<SummitTowerSlab> slabs;     ///< the sliding stairs' slabs, bottom to top
+        LandTraps traps;            ///< [trap-1] the swinging blades over the plain flights, the crumbling corners
         TowerBox top;               ///< the air over the top's walkway, inside the parapet
         float topFloor = 0.0f;
         glm::vec3 door{0.0f};       ///< outside the door, on the step
@@ -240,6 +271,10 @@ export namespace vortex::voxel {
 
     /// @brief The course of `site` (a SummitTower; not placed for any other kind), from its place, turn and floor.
     SummitTowerCourse SummitTowerCourseOf(const LandStructureSite& site);
+
+    /// @brief [trap-1] The traps of `site`: a summit tower's (SummitTowerCourse::traps) and a goblin dungeon's (the log in
+    /// the tunnel to the boss hall); none for any other kind.
+    LandTraps LandTrapsOf(const LandStructureSite& site);
 
     /// @brief The summit tower on any ground: `floor` is its ground floor's level and `footing` the bottom of its
     /// foundation (metres). PlanLandStructures takes both from the map's ground; tests build one on flat ground.

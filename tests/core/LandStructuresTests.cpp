@@ -433,6 +433,39 @@ TEST(LandStructures, TheGoblinDungeonStandsInTheCave) {
     EXPECT_LE(dungeons, 1);
 }
 
+// [trap-1] traps.md "Trap rooms and placement": the dungeon's log hangs in the tunnel from the pit room to the boss hall at
+// every turn (18.5 m along the frame's u, 2.5 m over the floor, its axis across the tunnel); the summit tower has 3
+// blades and 8 crumbling blocks; no other kind has traps.
+TEST(LandStructures, TheTrapsHangWhereTheirPlansSay) {
+    const StructureWorld& w = StructureSetup();
+    const LandCave& cave = w.map->cave;
+    ASSERT_TRUE(cave.placed);
+    const glm::vec2 chamber = w.land.origin + glm::vec2(cave.x[1], cave.z[1]);
+    for (int turn = 0; turn < 4; ++turn) {
+        const LandStructureSite s = PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, chamber, turn, 9u);
+        const LandTraps traps = LandTrapsOf(s);
+        ASSERT_EQ(traps.blades.size(), 1u) << "turn " << turn;
+        EXPECT_TRUE(traps.crumbles.empty());
+        const LandTrapBlade& log = traps.blades[0];
+        EXPECT_TRUE(log.log);
+        const glm::vec2 d = glm::vec2(log.pivot.x, log.pivot.z) - s.at;
+        EXPECT_NEAR(glm::length(d), 18.5f, 0.01f) << "turn " << turn;
+        EXPECT_NEAR(log.pivot.y, s.ground + 2.5f, 0.01f);
+        EXPECT_NEAR(d.x * float(log.axis.x) + d.y * float(log.axis.z), 0.0f, 0.01f) << "the axis runs across the tunnel";
+        EXPECT_EQ(log.periodTicks % 4, 0);
+    }
+    const LandStructureSite* tower = FindLandStructure(w.plan, LandStructureKind::SummitTower);
+    ASSERT_NE(tower, nullptr);
+    const LandTraps traps = LandTrapsOf(*tower);
+    EXPECT_EQ(traps.blades.size(), 3u);
+    EXPECT_EQ(traps.crumbles.size(), 8u);
+    for (const LandStructureSite& site : w.plan.sites) {
+        if (site.kind == LandStructureKind::SummitTower || site.kind == LandStructureKind::GoblinDungeon) continue;
+        const LandTraps none = LandTrapsOf(site);
+        EXPECT_TRUE(none.blades.empty() && none.crumbles.empty()) << LandStructureName(site.kind);
+    }
+}
+
 // summit-tower.md "Tests": the tower planned on two bakes of the map is the same; its plan at every turn and on flat
 // ground is pinned.
 TEST(LandStructures, SummitTowerIsTheSameOnTwoBakes) {

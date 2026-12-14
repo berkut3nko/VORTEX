@@ -175,6 +175,12 @@ export namespace vortex::scene {
         Rune = 7,
         /// [pz-1] a slab that sinks into the floor when every device of its `requires` list is at its end (a vault).
         Seal = 10,
+        /// [trap-1] a block that falls (traps.md "Trap devices"): slide along `axis` (down), p 0 in place .. maxPos fallen;
+        /// solid at rest and while it sags (a move of at most kDropSagQ), a ghost while it falls or rises; autoReturnTicks.
+        Drop = 12,
+        /// [trap-1] a swinging blade or log: hinge about a horizontal axis on a cycle, minPos .. maxPos either side of
+        /// hanging (p 0); a ghost while it swings (its hits are the server's: sim::TrapSet).
+        Blade = 16,
     };
     /// @brief State flags carried in every segment. Locked, Jammed, Freed and Broken stay set once set. Wire format.
     enum MechanismFlag : uint8_t {

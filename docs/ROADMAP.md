@@ -102,6 +102,17 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   (buildHash). Found: a tap of Permafrost Climb on a wall over 2.25 m lays ledges no player can stand on (the ledge
   two steps up is 1.25 m over it); the tower uses walls of 2 m (summit-tower.md "The course"). Planned: the dragon
   (`[tower-3]`, `[tower-4]`).
+- **[trap-1] blades and crumbling blocks (2026-12-13, branch `feature/traps`):** built, reviewed by an assistant, not
+  by the owner; owner check 76. The owner: "moveable elements as traps". Two new mechanism kinds driven by
+  `sim::DoorSet` from the tick, so server, clients and the offline game agree with no new event: `Blade` (16, a
+  hinged pendulum on a periodic timetable) and `Drop` (12, a block that sags and falls 24 ticks after feet touch it,
+  then rises back after 4 s; a fallen block is a ghost). A blade's strike is predicted: `sim::TrapSet` sends a `Shove`
+  zone 30 ticks before the bottom of a swing and deals `DamageCause::Trap` (8, 20 damage, never a kill from full
+  health) through `Server::Impl::DealDamage` on that tick; offline the same set hurts `m_OfflineHealth`. The summit
+  tower has three iron blades on its stairs (one on the first turn, two a quarter swing apart on the second) and two
+  landings of crumbling blocks; the goblin dungeon's tunnel to the boss hall has a timber log. Protocol 34 (the
+  mechanism kinds and the cause; 33 is the gang branch's). Measured: TODO. Not built: pressure plates, goblins hurt by
+  traps, tells by sound and dust (`[trap-2]`). The land golden hash moves (buildHash).
 - **[tower-2d] the floorless summit tower (2026-12-10, branch `feature/tower-harder`):** built, reviewed by an
   assistant, not by the owner; owner check 66. The owner played the decks on the live build: "Summit tower is bad, make
   it floorless, maybe like big spiral stairs with broken segments, moveable elements as traps", and "everything stays
@@ -116,8 +127,8 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   `SummitTower.TrialMarginsHold`: the wave's window 1.0 s, Meteor Leap 1.14 x its gap, Dash 1.17 x, the last Updraft's hover 0.8 s. Light: the open top, 13 sconces with torches, and the
   session client now makes the land structures' lights (it made none: the cause of the black tower on the live server).
   The HUD: `TOWER N/9: SPELL [key]` and a how-to line, `TRIAL N/9: SPELL` on the second turn. The old decks and trial
-  lines: history/summit-tower/floors-2026-12-10.md. Not built: swinging blades, falling blocks, gusts (`[trap-1]`,
-  `[trap-2]`), riding (`[phys-6]`). The land golden hash moves (buildHash).
+  lines: history/summit-tower/floors-2026-12-10.md. Blades and crumbling blocks: `[trap-1]` above. Not built: gusts
+  (`[trap-2]`), riding (`[phys-6]`). The land golden hash moves (buildHash).
 - **[land-8] foundations (2026-12-09):** built, reviewed by an assistant, not by the owner; owner check 64. The
   owner: "make general rule structures follows terrain, or build realistic support platform". Every land structure
   with a floor (11 kinds) takes its floor from `landbuild::Builder::Foundation`: the middle of its footprint's ground,
@@ -391,8 +402,7 @@ stage 5 of [design/fog.md](design/fog.md). [pz-1] built; the rest not built. The
    composite and settings only, no shared files with [pz-1]; built 2026-12-10 ("Now"); then **[eye-2] eye
    adaptation**, built 2026-12-10 ("Now").
 4. **[pz-2] Devices in a session and the first set** (4-5 d). Protocol bump (mechanism kinds 7-11).
-5. **[trap-1] Cycles, `Drop`, `Jet`, `DamageCause::Trap`** (4-5 d). Protocol bump; fold it into [pz-2]'s if they
-   land in one week.
+5. **[trap-1] Cycles, `Drop`, `DamageCause::Trap`**: built 2026-12-13 ("Now"); `Jet` moved to [trap-2].
 6. **[pz-3] Quests and progress** (3-4 d). Protocol bump (`QuestState`).
 7. **[ascent-1] and [ascent-2] The summit tower as a quest: seals and timed elements on the spiral's trial turn**
    (5-6 d), after `feature/tower-harder` merges.

@@ -24,6 +24,17 @@ import :blast;
 
 export namespace vortex::sim {
 
+    /// @brief What a planned mechanism of the door set is (not wire format).
+    enum class TrapKind : uint8_t {
+        None = 0,      ///< a building door
+        Slab = 1,      ///< [tower-2d] a sliding slab of the summit tower
+        Blade = 2,     ///< [trap-1] a swinging blade or log (voxel::LandTrapBlade)
+        Crumble = 3,   ///< [trap-1] a crumbling block (voxel::LandTrapCrumble)
+    };
+    /// [trap-1] Keys of the traps' mechanisms: kTrapKeyBase + site index * 256 + trap index (the doors' keys are site
+    /// index * 8 + doorway).
+    inline constexpr uint32_t kTrapKeyBase = 1u << 30;
+
     /// @brief One building door of a plan: its name, where its doorway is, and its leaf as a template mechanism.
     struct BuildingDoor {
         /// The door's name in its plan: site index * 8 + doorway index (a site has at most 8 doorways).
@@ -38,6 +49,14 @@ export namespace vortex::sim {
         /// slab, in the wall at minPos, out at maxPos. DoorSet::Step drives it: out from `phaseTicks + n * periodTicks`,
         /// back in `outTicks` later. A door has periodTicks 0.
         uint16_t periodTicks = 0, phaseTicks = 0, outTicks = 0;
+        TrapKind trap = TrapKind::None;
+        /// [trap-1] A Blade (periodTicks > 0, outTicks = periodTicks / 2: a swing each way): the hazard line under the
+        /// bottom of its swing, from `hazardA` to `hazardB` in q (1/16 voxel), the way it swings toward maxPos; a swing
+        /// toward minPos runs it the other way. Its reach round the line in q.
+        glm::ivec3 hazardA{0}, hazardB{0};
+        uint16_t hazardRadiusQ = 0;
+        /// [trap-1] A Crumble: the top of the block in its place (world metres); feet on it make it sag and fall.
+        glm::vec3 topMin{0.0f}, topMax{0.0f};
     };
 
     /**
@@ -73,10 +92,16 @@ export namespace vortex::sim {
         /// [tower-2d] the segments the step gave the live sliding slabs (not those built in this step: their spawn carries
         /// them); a server sends each as a MechanismMove
         std::vector<MechanismChange> moves;
+        uint32_t crumbled = 0;   ///< [trap-1] crumbling blocks set off in this step
     };
     /// @brief [tower-2d] Ticks ahead of its start a sliding slab's segment is given (DoorSet::Step runs every
     /// kDoorStepTicks): at least kMechanismLeadMax, so every client has it before it starts.
     inline constexpr uint32_t kSlabLeadTicks = 30;
+    /// [trap-1] A crumbling block: feet on it give it a sag of kDropSagQ / 2 (the tell, solid) from kCrumbleLeadTicks
+    /// after the step that saw them, for kCrumbleSagTicks, then a fall of its drop in kCrumbleFallTicks (a ghost); it
+    /// rises back kCrumbleDownTicks after it landed, in kCrumbleRiseTicks.
+    inline constexpr uint32_t kCrumbleLeadTicks = 24;
+    inline constexpr uint16_t kCrumbleSagTicks = 30, kCrumbleFallTicks = 30, kCrumbleDownTicks = 240, kCrumbleRiseTicks = 90;
 
     /**
      * @brief The building doors one simulation holds now: built near its players once their chunks are loaded, taken
