@@ -92,6 +92,12 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   Seam: `Dragon::Show` draws any `fx::DragonPose`, so [tower-4]'s server-owned boss replaces the ambient pose. Open:
   it ignores structures in its height (the loops keep 50 m from the keep and the tower); no sound and no shadow check
   on the UHD 620. [design/ambient.md](design/ambient.md) "The dragon".
+  The flight's animation (2026-12-11, after the owner: "saw dragon its good but need better animation"): built, not
+  reviewed by the owner (owner check 67). `fx::DragonRigAt` gives every joint from the pose and the session's time: a
+  slow down stroke and a quicker up stroke (1.8 s a beat) in which the hand folds and sweeps back; the body rises about
+  0.9 m on each down beat and sinks between; glides on the long straight parts that do not climb (9 % of a lap on the
+  first map, where the loops cross); the neck and the head turn into the turn 1.2 s ahead, the tail bends after the
+  turn behind, its end further and its sway later; the jaw still opens every 17 s. Nine `Dragon.*` tests. CPU update 0.007 ms a frame (m).
 - **The overcharge (2026-12-09):** built, reviewed by an assistant, not by the owner; owner check 65. A cast held
   120 ticks (2 s) or longer of the spells in `SpellTable::overchargePermille` (Pitchfall, Meteor Leap, Rune Trap,
   Rebar Lance, the Fireball, Shatter Spike, the Punch) casts at x 1.5 in place of x 1.3, for the same mana
@@ -548,7 +554,7 @@ never been measured.
 
 ## State
 
-Tests: **1698** in ctest: 1690 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1707** in ctest: 1699 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
@@ -587,6 +593,7 @@ before `[wp-4]` (2026-11-23: G1 + G2 took 2.6 ms off the far view, 0.4 ms off th
 | 2026-12-08 | [amb-2] / [amb-3] / [amb-4] the sky layers, rain and wildlife (the Windows PC's "Intel(R) Graphics", not the UHD 620; headless 768x432, `--camera=-1,61,65,-0.241,0.35` about 60 % sky, after the window filled, 120-frame medians, 3 runs) | composite 0.06 ms before; cheap sky (`--sky low`, default) noon clear 0.06, rain 0.08, night cloudy with stars 0.09 ms; detailed sky (`--sky high`) 0.09, 0.09-0.10, 0.10 ms; rain spawn 0.001 ms a frame, pool peak 1634 of 8192, particles pass 0.00 ms; wildlife update 0.012-0.014 ms a frame (max 1.1 ms on the first frames) (m). UHD 620 cheap sky 0-0.15 ms, detailed 0.15-0.20 ms (e) | [design/ambient.md](design/ambient.md) "Measured" |
 | 2026-12-10 | [amb-6] the dragon (the Windows PC; headless 768x432, `--camera dragon` against `--dragon-unseen`, 120-frame medians, 3 runs) | lighting +0.05-0.08 ms, gbuffer within noise, composite and taa 0, in the chase view (15 % of the picture); CPU update 0.003-0.005 ms a frame, route built in 1.7 ms (m); from the ground about a tenth (e) | [design/ambient.md](design/ambient.md) "Measured" |
 | 2026-12-10 | [amb-6] the rebuilt dragon, ten parts (the Windows PC under five other slots' load, passes 2-3x slower; the same A / B) | chase view lighting +0.30-0.32 ms, gbuffer +0.05-0.09 ms (the old model +0.13 ms and 0 in the same session); from the ground (`--camera dragon-ground`) none to see; CPU update 0.003-0.005 ms a frame (m) | [design/ambient.md](design/ambient.md) "Measured" |
+| 2026-12-11 | [amb-6] the dragon's flight animation (`fx::DragonRigAt`; G31, the Windows PC under other slots' load) | CPU update 0.007 ms a frame, max 0.047 ms (0.003-0.005 before: the rig adds a few sines and two table reads); no GPU change (the same ten parts) (m) | [design/ambient.md](design/ambient.md) "Measured" |
 | 2026-12-07 | Distance budgets of the lighting pass and the instance lists ([design/cleanup.md](design/cleanup.md) P4 = perf.md L1 = lod.md stage 1; the Windows test PC's GPU "Intel(R) Graphics", not the UHD 620; headless, 1280x720, G21's cameras, median of 3 runs each, `--no-distance-budgets` against the defaults) | far lighting 1.14 -> 0.55 ms (D = 50 m alone is worth 0.43, the far period 0.07, the caster prefix 0.01; no instance under half a pixel), near (`--camera probe`) 1.77 -> 1.71 ms; gbuffer, composite and TAA unchanged; the look: no AO and no point-light shadows beyond 50 m (m). UHD 620: lighting -2 to -3.5 ms far (e) | [design/lod.md](design/lod.md) "Distance budgets (lighting and instances)" |
 | 2026-12-07 | The castle reset in place spread over ticks ([design/cleanup.md](design/cleanup.md) P1; the Windows PC, `world.session --land assets/world --clients 2 --client-window 48 --castle-drill --castle-reset-seconds 10`, in-process bots), before / after | one tick of 22.1 ms (the compass's fort plan 8.9, 29 chunks generated 7.8, the bodies 4.3 ms; P3: 16-21 ms) -> 30-31 chunks over 9 ticks, at most 4 a tick, 3.2-5.1 ms in the worst reset tick, 13.5-24.4 ms in all; the reset is no longer among the ticks over 16.7 ms; the run's worst tick 59.5 -> 42.8 / 71.5 ms (streaming both, P0.2) (m, one run before, two after) | [design/castle-siege.md](design/castle-siege.md) "Time limits and the reset" |
 | 2026-12-07 | Spell cast cost before / after the box bitsets ([design/cleanup.md](design/cleanup.md) P2; the Windows PC, not the UHD 620; G23's command, `Magic:` lines, median of 3 runs each) | Barricade Wave 0.942 -> 0.337 ms, Firestorm Sweep 0.682 -> 0.428, Rising Spire 0.299 -> 0.213, Rise stairs 0.180 -> 0.108, Rise bridge 0.136 -> 0.080; the 16 casts 4.16 -> 3.27 ms in all; the rest within the runs' spread (about 20 %). A last-chunk memo in `VoxelCache::Get` measured no gain and was left out (m) | [design/cleanup.md](design/cleanup.md) P2 |
