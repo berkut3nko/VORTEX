@@ -44,7 +44,7 @@ TEST(GoblinWire, StatesRoundTripAtTheirSizes) {
     bad = m;
     bad.goblins[0].flags = 0x40;
     EXPECT_FALSE(net::Decode(net::Encode(bad), back));
-    EXPECT_EQ(net::kProtocolVersion, 32);   // 32: [spread-S2] Map_Burn; 31: a zone's spared players; 30: kLeashed; 29: the stream flag
+    EXPECT_EQ(net::kProtocolVersion, 34);   // 34: Welcome::maxWindowChunks; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2] Map_Burn; 31: a zone's spared players; 30: kLeashed; 29: the stream flag
 }
 
 TEST(GoblinWire, TheActionBytesRoundTripAndAnUnknownActionIsRefused) {
@@ -61,8 +61,8 @@ TEST(GoblinWire, TheActionBytesRoundTripAndAnUnknownActionIsRefused) {
     r.maxHealth = 50;
     m.goblins.push_back(r);
     const std::vector<uint8_t> bytes = net::Encode(m);
-    ASSERT_EQ(bytes.size(), net::kGoblinStatesHeaderBytes + 2 * 22u);
-    EXPECT_EQ(net::kGoblinRecordBytes, 22u);
+    ASSERT_EQ(bytes.size(), net::kGoblinStatesHeaderBytes + 2 * 23u);
+    EXPECT_EQ(net::kGoblinRecordBytes, 23u);
     // The three new bytes close each record: action, actionTicks, maxHealth.
     EXPECT_EQ(bytes[net::kGoblinStatesHeaderBytes + 19], static_cast<uint8_t>(sim::GoblinAction::SlamWindup));
     EXPECT_EQ(bytes[net::kGoblinStatesHeaderBytes + 20], 31);
@@ -95,4 +95,79 @@ TEST(GoblinWire, ThePveKeyReadsAndWritesInASandboxOnly) {
     net::SessionConfig again;
     ASSERT_TRUE(net::ParseSession(net::FormatSession(config), again, error)) << error;
     EXPECT_TRUE(again.fight.pve);
+}
+
+// [foe-2] / [foe-3] (enemies.md): the record's kind byte closes it, and the gang's throws travel whole.
+TEST(GoblinWire, TheKindByteClosesTheRecordAndAnUnknownKindIsRefused) {
+    net::GoblinStates m;
+    m.tick = 5;
+    net::GoblinRecord r{1001, glm::vec3(300.0f, 40.0f, -20.0f), 10, 60, static_cast<uint8_t>(sim::GoblinState::Chase), 1, 0};
+    r.kind = static_cast<uint8_t>(sim::FoeKind::Powderman);
+    r.action = static_cast<uint8_t>(sim::GoblinAction::ThrowWindup);
+    r.maxHealth = 70;
+    m.goblins.push_back(r);
+    const std::vector<uint8_t> bytes = net::Encode(m);
+    ASSERT_EQ(bytes.size(), net::kGoblinStatesHeaderBytes + net::kGoblinRecordBytes);
+    EXPECT_EQ(bytes.back(), static_cast<uint8_t>(sim::FoeKind::Powderman));
+    net::GoblinStates back;
+    ASSERT_TRUE(net::Decode(bytes, back));
+    EXPECT_EQ(back, m);
+    net::GoblinStates bad = m;
+    bad.goblins[0].kind = sim::kMaxFoeKind + 1;
+    EXPECT_FALSE(net::Decode(net::Encode(bad), back));
+    bad = m;
+    bad.goblins[0].action = static_cast<uint8_t>(sim::GoblinAction::Horn);
+    EXPECT_TRUE(net::Decode(net::Encode(bad), back));
+}
+
+TEST(GoblinWire, FoeThrowsRoundTripAndRefuseNonsense) {
+    net::FoeThrows m;
+    sim::FoeThrow t;
+    t.foe = 1003;
+    t.item = sim::GangItem::FirePot;
+    t.from = {1.5f, 41.5f, -2.25f};
+    t.to = {10.0f, 40.0f, 3.5f};
+    t.launchTick = 123456;
+    t.landTick = 123456 + 52;
+    t.lifeTicks = 180;
+    m.throws.push_back(t);
+    t.item = sim::GangItem::Keg;
+    t.landTick = t.launchTick + 72;
+    m.throws.push_back(t);
+    const std::vector<uint8_t> bytes = net::Encode(m);
+    EXPECT_EQ(bytes.size(), 2u + 2u * net::kFoeThrowBytes);
+    net::FoeThrows back;
+    ASSERT_TRUE(net::Decode(bytes, back));
+    EXPECT_EQ(back, m);
+    for (const auto mutate : {+[](sim::FoeThrow& x) { x.foe = 0; }, +[](sim::FoeThrow& x) { x.item = sim::GangItem::None; },
+                              +[](sim::FoeThrow& x) { x.item = static_cast<sim::GangItem>(sim::kMaxGangItem + 1); },
+                              +[](sim::FoeThrow& x) { x.landTick = x.launchTick; }}) {
+        net::FoeThrows bad = m;
+        mutate(bad.throws[1]);
+        EXPECT_FALSE(net::Decode(net::Encode(bad), back));
+    }
+    EXPECT_EQ(static_cast<uint8_t>(sim::DamageCause::Gang), 9);
+    net::KillNotice k;
+    k.tick = 9;
+    k.victim = 2;
+    k.cause = sim::DamageCause::Gang;
+    net::KillNotice kback;
+    ASSERT_TRUE(net::Decode(net::Encode(k), kback));
+    EXPECT_EQ(kback.cause, sim::DamageCause::Gang);
+}
+
+TEST(GoblinWire, TheGangKeyReadsAndWritesTheCamp) {
+    net::SessionConfig config;
+    std::string error;
+    ASSERT_TRUE(net::ParseSession("template = playground\nplay_min = -12 -12\nplay_max = 12 12\npve = 1\ngang = 300 -20\n", config, error)) << error;
+    EXPECT_TRUE(config.gang);
+    EXPECT_EQ(config.gangCamp, glm::vec2(300.0f, -20.0f));
+    net::SessionConfig again;
+    ASSERT_TRUE(net::ParseSession(net::FormatSession(config), again, error)) << error;
+    EXPECT_TRUE(again.gang);
+    EXPECT_EQ(again.gangCamp, config.gangCamp);
+    net::SessionConfig none;
+    ASSERT_TRUE(net::ParseSession("template = playground\nplay_min = -12 -12\nplay_max = 12 12\n", none, error)) << error;
+    EXPECT_FALSE(none.gang);
+    EXPECT_FALSE(net::ParseSession("template = playground\nplay_min = -12 -12\nplay_max = 12 12\ngang = 300\n", none, error));
 }

@@ -346,7 +346,7 @@ gave 1.71 to 4.47 ms, so only the lowest run of each case counts, and the ratios
   and the game stays under 7000 (contract "A chunk is 32^3 voxels"). 64 chunks takes 6295 slots, with room for edits
   and rubble.
 - **In a session** the client's window is the setting, at most the server's limit: the Welcome names the widest client
-  window the server's sim zones hold (`Welcome::maxWindowChunks`, protocol 33; `net::MaxClientWindowChunks`: the zone
+  window the server's sim zones hold (`Welcome::maxWindowChunks`, protocol 34; `net::MaxClientWindowChunks`: the zone
   window less 24 chunks, so a lone zone keeps its 12 chunks of room). `zone_window` 72 (the world session) holds 48,
   80 holds 56, 88 holds 64; a server with a fixed window names no limit. The window is built at the join, so a change
   applies at the next join. The world session stays at 72: wider zones are 1.5x the server's zone memory and change

@@ -305,6 +305,13 @@ namespace vortex::net {
                         if (!Decode(e.data, states)) return Fail("malformed GoblinStates");
                         goblins = std::move(states);
                         ++goblinMessages;
+                    } else if (*type == MessageType::FoeThrows) {
+                        // [foe-3] Taken on receipt: the game draws each throw's arc and ring (TakeFoeThrows).
+                        FoeThrows thrown;
+                        if (!Decode(e.data, thrown)) return Fail("malformed FoeThrows");
+                        for (const sim::FoeThrow& t : thrown.throws)
+                            if (foeThrows.size() < 64) foeThrows.push_back(t);
+                        foeThrowsTotal += static_cast<uint32_t>(thrown.throws.size());
                     } else if (*type == MessageType::PartyUpdate) {
                         if (!Decode(e.data, party)) return Fail("malformed PartyUpdate");
                     } else if (*type == MessageType::RoundUpdate) {
@@ -510,6 +517,8 @@ namespace vortex::net {
     uint32_t Client::PartyInviteArrivals() const { return m_Impl->partyInvites; }
     const PartyUpdate& Client::Party() const { return m_Impl->party; }
     const GoblinStates& Client::Goblins() const { return m_Impl->goblins; }
+    std::vector<sim::FoeThrow> Client::TakeFoeThrows() { return std::exchange(m_Impl->foeThrows, {}); }
+    uint32_t Client::FoeThrowsReceived() const { return m_Impl->foeThrowsTotal; }
     uint32_t Client::GoblinMessages() const { return m_Impl->goblinMessages; }
 
     void Client::SetSpellGesture(const sim::SpellGesture& gesture) { m_Impl->pendingGesture = gesture; }

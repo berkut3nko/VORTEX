@@ -2,6 +2,7 @@ module;
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -33,9 +34,30 @@ export namespace vortex::sim {
         Slam = 2,          ///< the slam landed; it stands and recovers
         ChargeWindup = 3,  ///< it crouches and turns to its target; the charge starts at the phase's end
         Charge = 4,        ///< it runs straight along the locked direction until it hits, is blocked or has run its length
+        // [foe-3] The gang's attacks (enemies.md "[foe-3] and [foe-4]: the roving gang of smugglers"): a wind-up (the telegraph), then a recovery.
+        ThrowWindup = 5,   ///< it raises its pot, bomb, sack or keg (the foe's kind says which)
+        Throw = 6,         ///< it threw: the item flies (a FoeThrow); it recovers
+        NetWindup = 7,     ///< the trapper spins its net overhead
+        CleaveWindup = 8,  ///< the leader draws its blade back
+        Cleave = 9,        ///< the cleave landed; it recovers
+        HornWindup = 10,   ///< the leader blows its rally horn
+        Horn = 11,         ///< the horn sounded: the gang's cooldowns run faster
     };
-    inline constexpr uint8_t kMaxGoblinAction = 4;
+    inline constexpr uint8_t kMaxGoblinAction = 11;
     const char* ToString(GoblinAction action);
+
+    /// @brief [foe-2] The kind of a foe. Wire values (net::GoblinRecord::kind). The goblins of the dungeon are Goblin and
+    /// Chief; the roving gang's roles follow (enemies.md "[foe-3] and [foe-4]: the roving gang of smugglers").
+    enum class FoeKind : uint8_t { Goblin = 0, Chief = 1, Potter = 2, Lookout = 3, Trapper = 4, Powderman = 5, Leader = 6 };
+    inline constexpr uint8_t kMaxFoeKind = 6;
+    const char* ToString(FoeKind kind);
+    /// @brief A member of the smugglers' gang (Potter to Leader).
+    constexpr bool IsGangKind(FoeKind kind) { return static_cast<uint8_t>(kind) >= static_cast<uint8_t>(FoeKind::Potter); }
+
+    /// @brief [foe-3] What a gang member's attack is. Wire values (net::FoeThrow::item, sim::GoblinHit::item).
+    enum class GangItem : uint8_t { None = 0, FirePot = 1, Smoke = 2, Caltrops = 3, Net = 4, Keg = 5, Cleave = 6, Horn = 7 };
+    inline constexpr uint8_t kMaxGangItem = 7;
+    const char* ToString(GangItem item);
 
     struct GoblinRules {
         float chaseSpeed = 3.8f;      ///< m/s (a player walks at 3.8, runs at 7)
@@ -86,7 +108,11 @@ export namespace vortex::sim {
         glm::vec3 feet{0.0f};
         float yaw = 0.0f;             ///< radians, as sim::YawRadians
         int16_t health = 0, maxHealth = 0;
-        bool chief = false;
+        bool chief = false;           ///< kind == FoeKind::Chief
+        FoeKind kind = FoeKind::Goblin;   ///< [foe-2]
+        /// [foe-2] Party scaling done in this life: the chief's and the leader's health grew with the players near at the
+        /// first sight (PartyScaledHealth).
+        bool scaled = false;
         GoblinState state = GoblinState::Idle;
         uint8_t target = 0;           ///< slot + 1 of the chased player; 0 = none
         uint32_t stateTick = 0;       ///< the tick the state began
@@ -105,13 +131,22 @@ export namespace vortex::sim {
         glm::vec2 chargeDir{0.0f, -1.0f};
         float chargeLeft = 0.0f;      ///< metres the charge may still run
         int8_t detour = 0;            ///< the side (+1 left, -1 right) it follows a wall on; 0 when the way is open
+        // [foe-3] A gang member's attacks: the tick each of its two attack rows is ready again, the row it winds up and
+        // the point it aims at (a thrower's target's feet at the wind-up's start, the keg's cluster middle).
+        std::array<uint32_t, 2> nextUse{};
+        uint8_t attackRow = 0;
+        glm::vec3 aim{0.0f};
     };
 
     /// @brief A goblin's capsule (feet up): the collider of its step, its hit volume for rays, blasts and spells.
     struct GoblinBody {
         float height = 1.1f, radius = 0.35f;
     };
-    /// @brief [foe-1] The capsule of `goblin`: the chief's pair (chiefHeight, chiefRadius) for the chief, else height, radius.
+    /// @brief [foe-3] A gang member's capsule: people, not goblins (the leader a little larger).
+    inline constexpr GoblinBody kGangBody{1.75f, 0.35f};
+    inline constexpr GoblinBody kLeaderBody{1.85f, 0.4f};
+    /// @brief [foe-1] The capsule of `goblin`: the chief's pair (chiefHeight, chiefRadius) for the chief, kGangBody or
+    /// kLeaderBody for a gang member, else height, radius.
     GoblinBody GoblinSize(const GoblinRules& rules, const Goblin& goblin);
     /// @brief A living player as the goblins see it.
     struct GoblinTarget {
@@ -126,6 +161,7 @@ export namespace vortex::sim {
         uint8_t player = 0;           ///< slot + 1
         int16_t amount = 0;
         GoblinAction kind = GoblinAction::None;   ///< None for a swing, Slam or Charge
+        GangItem item = GangItem::None;           ///< [foe-3] a gang member's attack (kind None then)
     };
 
     /// @brief A slam's wind-up started: it lands at `landTick` round `centre` (the chief's feet, which do not move).
@@ -137,6 +173,9 @@ export namespace vortex::sim {
 
     struct GoblinSet {
         std::vector<Goblin> goblins;
+        /// [foe-3] The id of goblins[0]: ids are firstId.. in order. The dungeon's set starts at 1, a gang's after it, so
+        /// one id names one foe in DamageEvent::goblin, the stoppers and the wire.
+        uint16_t firstId = 1;
         glm::vec3 middle{0.0f};
         uint32_t emptySince = 0;      ///< the tick no player was near the middle any more; 0 = a player is near
         uint32_t respawns = 0;
@@ -157,6 +196,38 @@ export namespace vortex::sim {
     /// starts in this tick is added to `slams` (when not null): the caller starts its GoblinSlamZone.
     void StepGoblins(GoblinSet& set, const voxel::World& world, std::span<const GoblinTarget> players, uint32_t tick, float dt,
                      std::vector<GoblinHit>& hits, const GoblinRules& rules = {}, std::vector<GoblinSlam>* slams = nullptr);
+
+    /// @brief [foe-3] The foe of id `id` in `set` (nullptr when the set holds none).
+    Goblin* FindFoe(GoblinSet& set, uint16_t id);
+    const Goblin* FindFoe(const GoblinSet& set, uint16_t id);
+
+    /// @brief [foe-2] Party scaling (enemies.md open question 3): `base` x (1 + 0.75 x (players - 1)), players counted up to
+    /// 4 (x 3.25 at most). Integers: base x (4 + 3 (n - 1)) / 4.
+    int16_t PartyScaledHealth(int16_t base, uint32_t players);
+    /// @brief [foe-2] Scales a chief's or a leader's health once per life by the living players within `radius` of it
+    /// (health keeps its fraction). True if it changed.
+    bool ScaleForParty(Goblin& goblin, std::span<const GoblinTarget> players, float radius = 30.0f);
+
+    /// @brief [foe-3] Kinematic footing on the voxels for any foe (the goblins' own movement, shared with the gang): the
+    /// walkable ids are read once.
+    class FoeGround {
+    public:
+        explicit FoeGround(const voxel::World& world);
+        /// The chunk under the feet and 2 chunks below are loaded (an unloaded chunk reads as air).
+        bool Loaded(const glm::vec3& feet) const;
+        /// Falls when the floor went (a blast under it): 0.5 m a tick at most.
+        void Settle(Goblin& goblin) const;
+        /// Moves by `delta` (x, z metres) on the floor with `body`'s capsule, sliding and following walls. True if it moved.
+        bool Move(Goblin& goblin, glm::vec2 delta, const GoblinBody& body, bool slide = true) const;
+        /// A clear line from `a` to `b` (0.3 m of slack at the end).
+        bool Sight(const glm::vec3& a, const glm::vec3& b) const;
+        /// The floor in the column at `xz` from `top` down to `bottom` metres.
+        bool Floor(glm::vec2 xz, float top, float bottom, float& floor) const;
+    private:
+        const voxel::World& m_World;
+        std::array<bool, 256> m_Walkable{};
+        GoblinRules m_Rules;
+    };
 
     /// @brief Takes `amount` from goblin `id` (a living one); `source` (slot + 1) becomes its target. True if it died now.
     bool DamageGoblin(GoblinSet& set, uint16_t id, int16_t amount, uint8_t source, uint32_t tick, const GoblinRules& rules = {});

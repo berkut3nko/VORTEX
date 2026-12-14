@@ -202,6 +202,11 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   `GoblinStates` (tick u32, count u8 at most 32, then per goblin 19 B (22 B since protocol 25): id u16, feet i32 x 3 in 1/256 m, yaw u8, health u8,
   flags u8 = state bits 0-2 (`sim::GoblinState` 0 `Idle`, 1 `Chase`, 2 `Attack`, 3 `Flee`, 4 `Return`, 5 `Dead`), 8 chief,
   16 moving, 32 gone, attackSeq u8, hitSeq u8; server -> client, every 6th tick to each client within 64 m of a goblin).
+  Protocol 33: [foe-2] / [foe-3] (enemies.md): the goblin record gains kind u8 (`sim::FoeKind`: 0 goblin, 1 chief, 2-6 the
+  gang's potter, lookout, trapper, powderman, leader; 23 B), `sim::GoblinAction` 5-11 (the gang's wind-ups and
+  recoveries), 32 `FoeThrows` (count u8 at most 16, then per throw 34 B: foe u16, item u8 (`sim::GangItem` 1-7), from
+  i32 x 3 and to i32 x 3 in 1/256 m, launchTick u32, flight u8, lifeTicks u16; server -> client, events channel, taken on
+  receipt, to each client within 80 m of the landing), `sim::DamageCause` 9 `Gang` (8 is kept for traps.md's `Trap`).
   Protocol 22: [world-2b2] `scene::DespawnReason` 4 `Left` (open-world.md "Zones", bodies: the body is alive in a sim
   zone the client's player left; the client removes its copy without a tombstone and takes a later spawn of the NetId).
   Protocols 23 and 24 are retired: separate builds of the changes below used them before they were merged (never reuse
@@ -302,7 +307,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
     with protocol 17: 6 B per player.
   - `Attune` 24 (protocols 14-16 only; retired by 17: an `Attune` now fails the events stream as an unknown message).
     `Welcome` +1 B after the fight fields: the zone lead u8
-    (at most 60; 24 by default), and since protocol 33 +1 B after it: `maxWindowChunks` u8 (the widest client window the
+    (at most 60; 24 by default), and since protocol 34 +1 B after it: `maxWindowChunks` u8 (the widest client window the
     server's zones hold, `net::MaxClientWindowChunks`; 0 no limit; over `kMaxClientWindowChunks` refused); `PlayerTuning` on the wire +4 B: `pushDecayGround`, `pushDecayAir` u16 (49 B). `BaselineEnd`
     +1 B count (at most 32) and that many zones as `ZoneStart` writes them after its kind byte: 10 B with none.
   - `buildHash` mixes `sim::SpellTableHash(BuildSpellTable(voxel::kDefaultVoxelSize))` and

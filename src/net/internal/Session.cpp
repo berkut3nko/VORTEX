@@ -161,6 +161,13 @@ namespace vortex::net {
                 config.idleRegenTicks = seconds * 60;
             } else if (key == "castle_event") {
                 ok = Bool(value, config.castleEvent);
+            } else if (key == "gang") {   // [foe-3] the smugglers' camp, world metres "x z"
+                float v[2];
+                ok = Numbers(value, v, 2) && std::isfinite(v[0]) && std::isfinite(v[1]);
+                if (ok) {
+                    config.gang = true;
+                    config.gangCamp = glm::vec2(v[0], v[1]);
+                }
             } else if (key == "pack_hidden") {
                 ok = Bool(value, config.packHidden);
             } else if (key == "mechanisms") {
@@ -414,6 +421,7 @@ namespace vortex::net {
         if (c.zoneWindowChunks != 0) s += std::format("zone_window = {}\n", c.zoneWindowChunks);
         if (c.idleRegenTicks != 0) s += std::format("idle_regen = {}\n", c.idleRegenTicks / 60);
         if (c.castleEvent) s += "castle_event = 1\n";
+        if (c.gang) s += std::format("gang = {} {}\n", c.gangCamp.x, c.gangCamp.y);
         s += std::format("pack_hidden = {}\n", c.packHidden ? 1 : 0);
         if (c.mechanisms) s += "mechanisms = 1\n";
         if (c.gatehouse) s += "gatehouse = 1\n";
