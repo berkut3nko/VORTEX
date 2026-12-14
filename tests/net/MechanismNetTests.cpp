@@ -175,7 +175,7 @@ TEST(Mechanisms, WireSizes) {
 TEST(Mechanisms, SnapshotCarriesTheUseResultAndTheHoldPitch) {
     EXPECT_EQ(net::kSnapshotOwnerBytes, 65u) << "[wp-7]'s 39 + lastUseTick 4 + useResult 1 + [mag-8]'s magic state 19 + killSeq 1 + spellCharge 1";
     EXPECT_EQ(net::kSnapshotPlayerBytes, 20u) << "[wp-7]'s 17 + holdPitch 1 + [mag-2]'s statusBits 1 + charge 1";
-    EXPECT_EQ(net::kProtocolVersion, 33u);   // 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2]; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2] ropes in sessions and [mech-5] (27: [castle-6])
+    EXPECT_EQ(net::kProtocolVersion, 34u);   // 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2]; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2] ropes in sessions and [mech-5] (27: [castle-6])
 
     net::Snapshot s;
     s.tick = 10;
@@ -2033,4 +2033,66 @@ TEST(BuildingDoors, TheServerBuildsTheDoorsNearItsPlayerAndEOpensOne) {
     EXPECT_EQ(std::abs(sim::PositionAt(*m, y.Sim().Tick())), 1024);
     EXPECT_EQ(y.server.BuildingDoorsLive(p.Slot()), 1u) << "the door 40 m east lies outside the loaded window";
     EXPECT_FALSE(y.server.Failed());
+}
+
+// [trap-1] Traps (traps.md "Fairness in a session"): a swinging log of the door plan over a standing player. The server
+// builds it and replicates it as a Blade-kind mechanism, sends each strike's Shove zone ahead of its start, and every
+// strike's damage goes through DealDamage with the cause Trap (a sandbox with pve); the push carries the player off the
+// log's line, and no strike kills from full health.
+TEST(Traps, TheServerSwingsALogAndItsDamageGoesThroughDealDamage) {
+    net::ServerSettings settings = YardSettings(false);
+    settings.session.fight.pve = true;
+    YardServer y(std::move(settings));
+    ASSERT_TRUE(y.started);
+    YardPeer& p = y.Join();
+    y.controls[0] = [] { return std::optional<sim::PlayerInput>(sim::PlayerInput{}); };
+    y.Step(30);
+    const glm::vec3 feet = y.Feet(p);
+    voxel::LandStructures plan;
+    voxel::LandStructureSite site;
+    site.kind = voxel::LandStructureKind::GoblinDungeon;
+    site.group = voxel::LandStructureGroup::Dungeon;
+    // The dungeon's log hangs 18.5 m along +u from the site's place: over the feet, on voxel edges.
+    const glm::vec2 over = glm::floor(glm::vec2(feet.x, feet.z) / kYardVoxel + 0.5f) * kYardVoxel;
+    site.at = over - glm::vec2(18.5f, 0.0f);
+    site.ground = static_cast<float>(kYardGround) * kYardVoxel;
+    plan.sites.push_back(site);
+    std::vector<sim::BuildingDoor> doors = sim::PlanBuildingDoors(plan, kYardVoxel, YardIds());
+    ASSERT_EQ(doors.size(), 1u);
+    ASSERT_EQ(doors[0].trap, sim::TrapKind::Blade);
+    y.server.SetBuildingDoors(std::move(doors));
+    y.Step(400);
+
+    bool spawned = false;
+    for (const net::EntitySpawn& s : p.Events<net::EntitySpawn>())
+        spawned = spawned || (s.kind == net::EntityKind::Mechanism && s.mechanism.desc.kind == scene::MechanismKind::Blade);
+    EXPECT_TRUE(spawned) << "the log's spawn reached the peer";
+    int shoves = 0;
+    for (const net::ZoneStartEvent& z : p.Events<net::ZoneStartEvent>()) shoves += z.zone.kind == sim::ZoneKind::Shove ? 1 : 0;
+    EXPECT_GE(shoves, 1) << "the strike's Shove zone reached the peer";
+    const net::ServerStats& stats = y.server.Stats();
+    EXPECT_GE(stats.trapHits, 1u) << y.server.TrapLine();
+    EXPECT_EQ(stats.trapDamage, stats.trapHits * static_cast<uint32_t>(sim::kBladeDamage)) << "every strike through DealDamage";
+    EXPECT_GT(y.server.Fighter(p.Slot()).health, 0);
+    EXPECT_EQ(stats.deaths, 0u);
+    const glm::vec3 after = y.Feet(p);
+    EXPECT_GT(std::abs(after.x - feet.x), 0.75f) << "the log's push carried the feet along the tunnel";
+    EXPECT_NE(y.server.TrapLine().find("1 blades"), std::string::npos) << y.server.TrapLine();
+    std::printf("%s\n", y.server.TrapLine().c_str());
+    EXPECT_FALSE(y.server.Failed());
+}
+
+// [trap-1] The wire carries the trap kinds and the cause (protocol 34).
+TEST(Traps, TheWireCarriesTheTrapKindsAndTheCause) {
+    net::KillNotice k;
+    k.tick = 77;
+    k.victim = 1;
+    k.cause = sim::DamageCause::Trap;
+    net::KillNotice back;
+    ASSERT_TRUE(net::Decode(net::Encode(k), back));
+    EXPECT_EQ(back.cause, sim::DamageCause::Trap);
+    EXPECT_EQ(static_cast<uint8_t>(sim::DamageCause::Trap), 8);
+    EXPECT_EQ(net::kProtocolVersion, 34);
+    EXPECT_EQ(static_cast<uint8_t>(scene::MechanismKind::Drop), 12);
+    EXPECT_EQ(static_cast<uint8_t>(scene::MechanismKind::Blade), 16);
 }

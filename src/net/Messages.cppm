@@ -69,7 +69,9 @@ export namespace vortex::net {
     ///     Turning table maps more materials (Ignite, Heat, Douse); no byte added.
     /// 33: enemies.md [foe-2] / [foe-3]: GoblinRecord::kind (+1 B, 23 B: sim::FoeKind), sim::GoblinAction 5-11 (the gang's
     ///     wind-ups), FoeThrows 32 (the gang's throws), DamageCause::Gang 9.
-    inline constexpr uint16_t kProtocolVersion = 33;
+    /// 34: traps.md [trap-1]: DamageCause::Trap 8 (KillNotice), MechanismKind Drop 12 and Blade 16 in the mechanism
+    ///     spawn (no byte added).
+    inline constexpr uint16_t kProtocolVersion = 34;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {

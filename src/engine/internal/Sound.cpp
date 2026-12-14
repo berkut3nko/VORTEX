@@ -387,6 +387,8 @@ namespace vortex {
                             Play(opening ? m_PortRaise : m_PortDrop, at);
                             break;
                         case scene::MechanismKind::Rune: break;     // [pz-1] a glyph that lights: no motion, no sound yet
+                        case scene::MechanismKind::Drop:            // [trap-1] traps have no tells by sound yet
+                        case scene::MechanismKind::Blade: break;
                     }
                     ++m_Stats.mechanisms;
                 }

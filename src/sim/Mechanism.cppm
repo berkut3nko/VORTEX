@@ -47,6 +47,8 @@ export namespace vortex::sim {
     inline constexpr uint32_t kMechanismLeadMin = 4, kMechanismLeadMax = 20, kOfflineMechanismLead = 2;
     inline constexpr uint32_t kMechanismCrushTicks = 6;       ///< the last ticks of a close that crush bodies
     inline constexpr float kUseBoxInflate = 0.1f, kPromptHysteresis = 0.2f;   ///< metres
+    /// [trap-1] A Drop's move of at most this many sixteenths of a voxel (its sag, the tell) keeps it solid.
+    inline constexpr int32_t kDropSagQ = 32;
     static_assert(kMechanismSegments >= (kMechanismLeadMax + kMechanismBusyTicks - 1) / kMechanismBusyTicks +
                                             (kUseStaleTicks + kMechanismBusyTicks - 1) / kMechanismBusyTicks + 1,
                   "the ring must hold every segment that may still start and every one a stale use may meet");

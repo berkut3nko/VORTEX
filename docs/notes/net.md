@@ -206,7 +206,9 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   gang's potter, lookout, trapper, powderman, leader; 23 B), `sim::GoblinAction` 5-11 (the gang's wind-ups and
   recoveries), 32 `FoeThrows` (count u8 at most 16, then per throw 34 B: foe u16, item u8 (`sim::GangItem` 1-7), from
   i32 x 3 and to i32 x 3 in 1/256 m, launchTick u32, flight u8, lifeTicks u16; server -> client, events channel, taken on
-  receipt, to each client within 80 m of the landing), `sim::DamageCause` 9 `Gang` (8 is kept for traps.md's `Trap`).
+  receipt, to each client within 80 m of the landing), `sim::DamageCause` 9 `Gang` (8 is traps.md's `Trap`, protocol 34).
+  Protocol 34: [trap-1] (traps.md): `sim::DamageCause` 8 `Trap`, `scene::MechanismKind` 12 `Drop` and 16 `Blade` in the
+  mechanism spawn; no byte added.
   Protocol 22: [world-2b2] `scene::DespawnReason` 4 `Left` (open-world.md "Zones", bodies: the body is alive in a sim
   zone the client's player left; the client removes its copy without a tombstone and takes a later spawn of the NetId).
   Protocols 23 and 24 are retired: separate builds of the changes below used them before they were merged (never reuse
@@ -235,7 +237,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   `sim::DamageCause` 7 `Leave`. A siege mark goes to the defenders and, for a breach, to the side whose operation
   opened it.
 - **The fight** [wp-7] (fight.md "Wire"): `CastRejection` 4 `NoCharge`, 5 `Dead`; `sim::DamageCause` 1 `Blast`, 2
-  `Fall`, 3 `Lava`, 4 `Void`, 5 `Crush` (reserved for [si-2]), 6 `Goblin` ([chr-3], protocol 21), 7 `Leave` ([castle-6], protocol 27); `sim::GameMode` 0 `Sandbox`, 1 `Deathmatch`, 2
+  `Fall`, 3 `Lava`, 4 `Void`, 5 `Crush` (reserved for [si-2]), 6 `Goblin` ([chr-3], protocol 21), 7 `Leave` ([castle-6], protocol 27), 8 `Trap` ([trap-1], protocol 34; 9 `Gang` is [foe-2]'s, protocol 33); `sim::GameMode` 0 `Sandbox`, 1 `Deathmatch`, 2
   `Felling`, 3 `Siege` (protocol 16); `sim::RoundPhase` 0 `Warmup`, 1 `Countdown`, 2 `Live`, 3 `Ended`, 4 `Muster` ([castle-6],
   protocol 25); `sim::RoundEnd` 0 `None`, 1 `Score`, 2 `Time`, 3 `Felled`, 4 `Forfeit`, 5 `Held` (protocol 16), 6 `Broken`
   ([castle-6], protocol 25); `RoundUpdate::winner` 0 none, 1, 2, 255 draw; `RoundUpdate` 22 B
@@ -255,7 +257,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
 - **Mechanisms and holding** [mech-1] (mechanisms.md "Replication", "One use key: E"), protocol 12: `EntityKind` 3
   `Mechanism` (the object's bytes, then a 63 B desc (64 B since [mech-5]), a 24 B state and 11 B per segment, 1-8 segments);
   `PlayerButton` 16 `Use`; `sim::UseResult` 0 `None`, 1 `Stale`, 2 `NoTarget`, 3 `Locked`, 4 `Busy`, 5 `Broken`, 6
-  `NotUsable`; `MechanismKind` 1 `Door`, 2 `Portcullis`, 3 `Lever` (4-6 reserved for [mech-3]; 7 `Rune` and 10 `Seal` are offline only since [pz-1]: `ReadMechanism` refuses a kind above 6); `MechanismFlag` 1
+  `NotUsable`; `MechanismKind` 1 `Door`, 2 `Portcullis`, 3 `Lever` (4-6 reserved for [mech-3]; 7 `Rune` and 10 `Seal` are offline only since [pz-1]: `ReadMechanism` refuses 7-11), 12 `Drop` and 16 `Blade` ([trap-1], protocol 34; 13-15 reserved for traps.md's `Jet`, `Spikes`, `Slit`); `MechanismFlag` 1
   `Locked`, 2 `Jammed`, 4 `Freed`, 8 `Broken`; desc flags 1 `OneWay`, 2 `Usable`, 4 `Locked`, 8 `Warded`;
   `ObjectSpawn` flag 2 `kObjectHeld` (+7 B); `sim::HoldEnd` 1 `Drop`, 2 `Throw`, 3 `HolderDead`, 4 `HolderGone`, 5
   `Damaged`, 6 `Pinned`. The owner block gains `lastUseTick` and `useResult` (`kSnapshotOwnerBytes` 44), the remote
