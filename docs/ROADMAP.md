@@ -20,6 +20,19 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[foe-2] / [foe-3] the smugglers' gang (2026-12-11, branch `feature/foe-gang`):** built, reviewed by an assistant,
+  not by the owner; owner check 74. The owner's "routing gang of thieves/smugglers ... most of them is AOE": a gang of
+  six (a leader, two potters, a lookout, a trapper, a powderman) with their own brain (`sim::StepGang`): each keeps its
+  role's range, winds up one attack at a time (0.5-0.6 s), and throws areas that fly 0.6-1.2 s to a ring the clients
+  draw for the whole flight (`FoeThrows` 32): fire pots, a smoke bomb, a net (Root), caltrops (Chill), a powder keg
+  (3 s fuse, 45 to 10); the leader cleaves (a Shove zone) and blows a rally horn; at most 3 areas a gang; the others
+  flee when the leader falls; the gang re-forms at camp after 600 s. Foe kinds on every goblin and in the record (23 B),
+  party scaling of the chief and the leader (x 3.25 at most), `DamageCause::Gang` 9; protocol 33. Sessions: the key
+  `gang = X Z`; `world.session` camps it in the eastern forest at (300, -20). Offline `--gang` (gate G35, tier quick).
+  Measured (dev build, this laptop): the server's gang step 0.0034 ms mean, 0.061 ms max a tick; 15 `FoeThrows`
+  messages, 608 B in 1500 ticks. A player who stands still in the gang's range dies in about 7 s (G35's log): the
+  owner check judges the damage. Left for later: the pitch, ignition and carve ops, the Blind on the HUD, the counters
+  on thrown items, `--bot-gang`, the chief's attacks as rows, roving ([foe-4]). [design/enemies.md](design/enemies.md) "`[foe-2]` and `[foe-3]` as built".
 - **[site-1] the tally shrine (2026-12-10, branch `feature/site-shrine`):** built, reviewed by an assistant, not by
   the owner; owner check 73. A square granite hall of 12 or 14 m on a stepped plinth, on the foundation rule's pad, with
   a vault annex at the back and 2-4 device niches; 3 layouts from the site hash (Pair, Cross, Screen) and an element
@@ -376,8 +389,9 @@ is routing gang of thieves/smugglers, with different attack set and most of them
    Fireball costs 10 (then its charge curve: a tap 4 mana, a 2 s hold 12; the server's cast rate). No wire, protocol or player rule change; `SpellTableHash` changes. The chief's time to kill by
    one player goes from 1.0 s (6 Fireballs; 0.2 s with 2 Shatter Spikes) to 12.6 s with Fireball spam and 6-8 s with
    good play (enemies.md "Time to kill the chief").
-2. Then, inside the play design's order: **[foe-2]** the foe framework with [pz-2]'s protocol bump; **[foe-3]** the
-   gang after [trap-1]; **[foe-4]** roving and **[foe-5]** loot after [pz-3]; **[foe-6]** tuning with [pz-6].
+2. **[foe-2]** the foe framework and **[foe-3]** the gang at a fixed camp: built 2026-12-11 ("Now"; protocol 33). Then,
+   inside the play design's order: the rest of [foe-3] (terrain ops, Blind, item counters, `--bot-gang`) after
+   [trap-1]; **[foe-4]** roving and **[foe-5]** loot after [pz-3]; **[foe-6]** tuning with [pz-6].
 
 ### Play design: puzzles, traps, interactions, structures, fog (planned 2026-12-10)
 
@@ -541,7 +555,7 @@ never been measured.
 
 ## State
 
-Tests: **1686** in ctest: 1678 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1698** in ctest: 1690 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

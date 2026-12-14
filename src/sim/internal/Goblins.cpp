@@ -263,6 +263,14 @@ namespace vortex::sim {
                 g.nextAttack = std::max(g.nextAttack, tick + 20u);
                 return true;
             }
+            case GoblinAction::ThrowWindup:
+            case GoblinAction::Throw:
+            case GoblinAction::NetWindup:
+            case GoblinAction::CleaveWindup:
+            case GoblinAction::Cleave:
+            case GoblinAction::HornWindup:
+            case GoblinAction::Horn:
+                return false;   // the gang's actions; sim::StepGang steps them
             }
             return false;
         }
@@ -287,9 +295,95 @@ namespace vortex::sim {
         case GoblinAction::Slam: return "slam";
         case GoblinAction::ChargeWindup: return "charge wind-up";
         case GoblinAction::Charge: return "charge";
+        case GoblinAction::ThrowWindup: return "throw wind-up";
+        case GoblinAction::Throw: return "throw";
+        case GoblinAction::NetWindup: return "net wind-up";
+        case GoblinAction::CleaveWindup: return "cleave wind-up";
+        case GoblinAction::Cleave: return "cleave";
+        case GoblinAction::HornWindup: return "horn wind-up";
+        case GoblinAction::Horn: return "horn";
         }
         return "?";
     }
+
+    const char* ToString(FoeKind kind) {
+        switch (kind) {
+        case FoeKind::Goblin: return "goblin";
+        case FoeKind::Chief: return "chief";
+        case FoeKind::Potter: return "potter";
+        case FoeKind::Lookout: return "lookout";
+        case FoeKind::Trapper: return "trapper";
+        case FoeKind::Powderman: return "powderman";
+        case FoeKind::Leader: return "leader";
+        }
+        return "?";
+    }
+
+    const char* ToString(GangItem item) {
+        switch (item) {
+        case GangItem::None: return "none";
+        case GangItem::FirePot: return "fire pot";
+        case GangItem::Smoke: return "smoke bomb";
+        case GangItem::Caltrops: return "caltrops";
+        case GangItem::Net: return "net";
+        case GangItem::Keg: return "powder keg";
+        case GangItem::Cleave: return "cleave";
+        case GangItem::Horn: return "rally horn";
+        }
+        return "?";
+    }
+
+    Goblin* FindFoe(GoblinSet& set, uint16_t id) {
+        if (id < set.firstId || static_cast<size_t>(id - set.firstId) >= set.goblins.size()) return nullptr;
+        return &set.goblins[id - set.firstId];
+    }
+
+    const Goblin* FindFoe(const GoblinSet& set, uint16_t id) {
+        if (id < set.firstId || static_cast<size_t>(id - set.firstId) >= set.goblins.size()) return nullptr;
+        return &set.goblins[id - set.firstId];
+    }
+
+    int16_t PartyScaledHealth(int16_t base, uint32_t players) {
+        const int n = static_cast<int>(std::clamp<uint32_t>(players, 1u, 4u));
+        return static_cast<int16_t>(static_cast<int>(base) * (4 + 3 * (n - 1)) / 4);
+    }
+
+    bool ScaleForParty(Goblin& g, std::span<const GoblinTarget> players, float radius) {
+        if (g.scaled || (g.kind != FoeKind::Chief && g.kind != FoeKind::Leader)) return false;
+        g.scaled = true;
+        uint32_t near = 0;
+        for (const GoblinTarget& p : players) near += p.alive && glm::length(p.feet - g.feet) < radius ? 1u : 0u;
+        const int16_t to = PartyScaledHealth(g.maxHealth, near);
+        if (to == g.maxHealth) return false;
+        g.health = static_cast<int16_t>(static_cast<int>(g.health) * to / std::max<int>(1, g.maxHealth));
+        g.maxHealth = to;
+        return true;
+    }
+
+    FoeGround::FoeGround(const voxel::World& world) : m_World(world), m_Walkable(WalkableIds(world)) {}
+
+    bool FoeGround::Loaded(const glm::vec3& feet) const {
+        const glm::ivec3 under = m_World.WorldToVoxel(glm::dvec3(feet) - glm::dvec3(0.0, 0.1, 0.0));
+        return sim::Loaded(m_World, under) && sim::Loaded(m_World, under - glm::ivec3(0, 16, 0));
+    }
+
+    void FoeGround::Settle(Goblin& g) const {
+        float floor = 0.0f;
+        if (FloorAt(m_World, m_Walkable, {g.feet.x, g.feet.z}, g.feet.y + 0.05f, g.feet.y - 0.2f, floor)) return;
+        if (FloorAt(m_World, m_Walkable, {g.feet.x, g.feet.z}, g.feet.y, g.feet.y - 12.0f, floor)) g.feet.y = std::max(floor, g.feet.y - 0.5f);
+        else g.feet.y -= 0.5f;
+    }
+
+    bool FoeGround::Move(Goblin& g, glm::vec2 delta, const GoblinBody& body, bool slide) const {
+        GoblinRules r = m_Rules;
+        r.height = body.height;
+        r.radius = body.radius;
+        return sim::Move(g, m_World, m_Walkable, delta, r, slide);
+    }
+
+    bool FoeGround::Sight(const glm::vec3& a, const glm::vec3& b) const { return LineOfSight(m_World, a, b); }
+
+    bool FoeGround::Floor(glm::vec2 xz, float top, float bottom, float& floor) const { return FloorAt(m_World, m_Walkable, xz, top, bottom, floor); }
 
     GoblinSet MakeGoblins(std::span<const voxel::GoblinHome> homes, const glm::vec3& middle, const GoblinRules& rules) {
         GoblinSet set;
@@ -299,6 +393,7 @@ namespace vortex::sim {
             g.id = static_cast<uint16_t>(i + 1);
             g.home = g.feet = homes[i].feet;
             g.chief = homes[i].chief;
+            g.kind = g.chief ? FoeKind::Chief : FoeKind::Goblin;
             g.maxHealth = g.health = g.chief ? rules.chiefHealth : rules.health;
             g.yaw = static_cast<float>(i) * 1.7f;
             set.goblins.push_back(g);
@@ -330,6 +425,7 @@ namespace vortex::sim {
                 g.id = id;
                 g.home = g.feet = home;
                 g.chief = chief;
+                g.kind = chief ? FoeKind::Chief : FoeKind::Goblin;
                 g.maxHealth = g.health = chief ? r.chiefHealth : r.health;
                 g.attackSeq = attacks;
                 g.hitSeq = taken;
@@ -394,9 +490,12 @@ namespace vortex::sim {
                 if (best != nullptr && (g.state == GoblinState::Idle || g.state == GoblinState::Return)) {
                     g.target = best->player;
                     g.seenTick = tick;
+                    ScaleForParty(g, players);   // [foe-2] the chief grows with the party it first sees
                     SetState(g, GoblinState::Chase, tick);
                 }
             }
+            // [foe-2] A chief that a hit (not its sight) woke grows with the party once it fights.
+            if (g.state == GoblinState::Chase || g.state == GoblinState::Attack) ScaleForParty(g, players);
             const GoblinTarget* target = g.target != 0 ? Find(players, g.target) : nullptr;
             // An action runs to its end whatever the target does.
             if (StepAction(g, set, world, walkable, players, target, tick, dt, hits, body)) continue;
@@ -515,8 +614,9 @@ namespace vortex::sim {
     }
 
     bool DamageGoblin(GoblinSet& set, uint16_t id, int16_t amount, uint8_t source, uint32_t tick, const GoblinRules& r) {
-        if (id == 0 || id > set.goblins.size() || amount <= 0) return false;
-        Goblin& g = set.goblins[id - 1];
+        Goblin* found = FindFoe(set, id);
+        if (found == nullptr || amount <= 0) return false;
+        Goblin& g = *found;
         if (g.state == GoblinState::Dead) return false;
         g.health = static_cast<int16_t>(std::max(0, g.health - amount));
         ++g.hitSeq;
@@ -532,8 +632,9 @@ namespace vortex::sim {
             g.target = source;
             g.seenTick = tick;
         }
-        // A goblin (never the chief) retreats once per life when its health is low; an action is never broken off.
-        if (!g.chief && !g.retreated && g.action == GoblinAction::None && g.health * 100 <= g.maxHealth * r.retreatPercent) {
+        // A goblin (never the chief, never a gang member: the gang flees when its leader falls) retreats once per life when
+        // its health is low; an action is never broken off.
+        if (g.kind == FoeKind::Goblin && !g.retreated && g.action == GoblinAction::None && g.health * 100 <= g.maxHealth * r.retreatPercent) {
             g.retreated = true;
             g.coverFound = false;
             ++set.retreats;
@@ -621,6 +722,8 @@ namespace vortex::sim {
     }
 
     GoblinBody GoblinSize(const GoblinRules& r, const Goblin& g) {
+        if (g.kind == FoeKind::Leader) return kLeaderBody;
+        if (IsGangKind(g.kind)) return kGangBody;
         return g.chief ? GoblinBody{r.chiefHeight, r.chiefRadius} : GoblinBody{r.height, r.radius};
     }
 

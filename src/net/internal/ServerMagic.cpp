@@ -189,8 +189,12 @@ namespace vortex::net {
 
     std::vector<sim::SpellStopper> Server::Impl::SpellStoppers() const {
         std::vector<sim::SpellStopper> out;
-        if (!goblinsOn) return out;
-        return sim::GoblinStoppers(goblins, goblinRules);   // [foe-1] the chief's larger capsule
+        if (goblinsOn) out = sim::GoblinStoppers(goblins, goblinRules);   // [foe-1] the chief's larger capsule
+        if (gangOn && gangGrounded) {   // [foe-3] the gang stops spells as the goblins do
+            const std::vector<sim::SpellStopper> more = sim::GoblinStoppers(gang, goblinRules);
+            out.insert(out.end(), more.begin(), more.end());
+        }
+        return out;
     }
 
     uint8_t Server::Impl::RemoteChargeOf(const Player& pl) {
