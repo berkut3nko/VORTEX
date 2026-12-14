@@ -83,7 +83,9 @@ vec4 FilteredLighting(ivec2 px, float depth, vec3 n) {
 // Water is an ordinary opaque voxel material: the G-buffer holds a flat, static surface, so the
 // lighting history, the checkerboard and the spatial filter treat it like stone. Only its
 // shading differs: the normal is replaced by an animated procedural one and the colour is a
-// Fresnel blend of the water body and the reflected sky.
+// Fresnel blend of the water body and the reflected sky. Where the G-buffer pass found the water
+// column under the surface (water.md), the bed shows through the shallows, dimmed by the water on
+// the refracted path; deep water and lava keep the opaque body.
 
 const float VX_WATER_F0            = 0.02;    // reflectance of water at normal incidence
 const float VX_WATER_DEEP          = 0.16;    // body brightness at grazing view angles (looks deep)
@@ -93,6 +95,10 @@ const float VX_WATER_SHADOW_MIRROR = 0.25;    // part of the sky reflection a ca
 const float VX_WATER_GLINT_ROUGH   = 0.16;    // lobe of the sun glint: wide enough not to alias
 const int   VX_WATER_ORIGIN_MASK   = 1023;    // chunks: the noise domain repeats every 1024 chunks
 const float VX_WATER_CHUNK_VOXELS  = 32.0;    // VX_CHUNK_SIZE of shared/trace.glsl (not included here; a contract test compares them)
+const vec3  VX_WATER_ABSORB        = vec3(2.4, 1.2, 0.9);   // 1/m along the path to the bed: red goes first
+const float VX_WATER_PROBE_VOXELS  = 15.0;    // VX_WATER_MAX_DEPTH of shared/trace.glsl: the bed fades out before it
+const float VX_WATER_IOR_INV2      = 0.5653;  // 1 / 1.33^2: Snell's law for the refracted path
+const float VX_WATER_WET           = 0.55;    // a wet bed reflects about half of what it does dry
 
 // Hash without sine (Hoskins): stable across GPUs, input may be a few thousand units large.
 float WaterHash(vec2 p) {
@@ -153,7 +159,8 @@ vec2 WaterSlope(vec2 worldXZ, float footprint) {
 // Written so that few values are alive at once (inputs are reduced to what the end needs before
 // the waves are evaluated): the Intel compiler's 16-wide variant of this pass has no registers
 // to spare, and losing it costs every pixel of the screen, not just the liquid ones.
-vec3 ShadeLiquid(vec3 albedo, vec4 lighting, float roughness, vec3 n, vec3 rd, float t) {
+//   packed        G-buffer material word: the water column, when VX_GBUFFER_WATER is set
+vec3 ShadeLiquid(vec3 albedo, vec4 lighting, float roughness, vec3 n, vec3 rd, float t, uint packed) {
     vec3 sunDir = u_Frame.sunDirection.xyz;
     vec3 irradiance = lighting.rgb;
 
@@ -172,6 +179,22 @@ vec3 ShadeLiquid(vec3 albedo, vec4 lighting, float roughness, vec3 n, vec3 rd, f
     // stands in for it - dark looking along the surface, lighter looking down into it.
     float down = clamp(dot(n, -rd), 0.0, 1.0);
     vec3 body = albedo * irradiance * mix(VX_WATER_DEEP, VX_WATER_SHALLOW, down * down);
+
+    // The bed through the shallows (water.md): lit like the surface, darker for being wet, dimmed
+    // along the light's path down to it and the refracted view path back up. It fades out towards
+    // the probe's depth, so no line shows where the probe stops.
+    uint bed = VxWaterBed(packed);
+    if (VxIsWaterColumn(packed) && bed != 0u) {
+        float columnVoxels = float(VxWaterDepthVoxels(packed));
+        float cosRefracted = sqrt(1.0 - (1.0 - down * down) * VX_WATER_IOR_INV2);
+        // Down to the bed (light from above, taken as straight down) and back up along the view.
+        float path = columnVoxels * u_Frame.cameraPosVoxel.w * (1.0 + 1.0 / cosRefracted);
+        float reach = columnVoxels * (1.0 / VX_WATER_PROBE_VOXELS);
+        vec3 through = exp(-VX_WATER_ABSORB * path) * (1.0 - reach * reach);
+        vec4 bedColor = u_Materials.materials[bed].colorEmissive;
+        vec3 bedAlbedo = VxAlbedo(bedColor.rgb, u_Materials.materials[bed].params.z, VxMaterialVariation(packed));
+        body = mix(body, bedAlbedo * (VX_WATER_WET * irradiance), through);
+    }
 
     // Animated normal on faces that look up. Render space jumps by whole chunks when the
     // streaming window moves; adding the window's chunk coordinate (wrapped, to keep float
@@ -430,7 +453,7 @@ void main() {
     }
     vec3 color;
     if (VxMaterialIsLiquid(params)) {
-        color = ShadeLiquid(albedo, lighting, params.x, n, rd, t) + albedo * emissive;
+        color = ShadeLiquid(albedo, lighting, params.x, n, rd, t, packed) + albedo * emissive;
     } else {
         float metallic = clamp(params.y, 0.0, 1.0);
         // There are no reflections yet, so a physically correct metal (no diffuse at all) would

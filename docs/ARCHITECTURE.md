@@ -403,7 +403,7 @@ always-bound buffer is never zero-sized: empty arrays still bind a small valid b
 
 | target | format | size | content |
 |---|---|---|---|
-| gMaterial | `R32_UINT` | R | bits 0..23 global material index, 24..31 per-voxel variation; 0 = sky |
+| gMaterial | `R32_UINT` | R | bits 0..23 global material index, 24..31 per-voxel variation; 0 = sky. A world water pixel with its column (bit 23 set, design/water.md): bits 0..7 voxel id, 8..15 bed id, 16..19 depth in voxels |
 | gNormal[2] | `A2B10G10R10_UNORM_PACK32` | R | world normal * 0.5 + 0.5 (ping-pong: current / previous frame) |
 | gVelocity | `R16G16_SFLOAT` | R | uv(current) - uv(previous) |
 | depth[2] | `D32_SFLOAT` | R | reverse-Z, 0 = sky (ping-pong) |
@@ -537,7 +537,7 @@ Resources per shader (set 0):
 
 | shader | buffers | textures (binding: name, type, sampler) |
 |---|---|---|
-| `gbuffer_world.frag` | `u_Frame`, `u_Grid`, `u_Occ`, `u_Ids`, `u_Instances`, `u_Bvh` (via `VX_NEED_TRACE`) | - |
+| `gbuffer_world.frag` | `u_Frame`, `u_Grid`, `u_Occ`, `u_Ids`, `u_Instances`, `u_Bvh` (via `VX_NEED_TRACE`), `u_Materials` (the water column probe, design/water.md) | - |
 | `gbuffer_object.vert` | `u_Frame`, `u_Instances`, `u_DrawList` | - |
 | `gbuffer_object_*.frag` | `u_Frame`, `u_Grid`, `u_Occ`, `u_Ids`, `u_Instances`, `u_Bvh` | - |
 | `lighting.frag` | `u_Frame`, trace buffers, `u_Materials`, `u_Lights` | 16 `u_GMaterial` usampler2D nearest; 17 `u_GNormal` sampler2D nearest; 18 `u_GDepth` sampler2D nearest; 19 `u_GVelocity` sampler2D nearest; 20 `u_PrevLighting` sampler2D linear; 21 `u_PrevLightCount` sampler2D linear; 22 `u_PrevDepth` sampler2D nearest; 23 `u_PrevNormal` sampler2D nearest |

@@ -87,6 +87,7 @@ const int VX_FEATURE_FOG              = 32;
 const int VX_FEATURE_SPATIAL_FILTER   = 64;   // edge-aware blur of the lighting buffer
 const int VX_FEATURE_CHECKERBOARD     = 128;  // lighting traces half of the pixels per frame
 const int VX_FEATURE_SKY_DETAIL      = 256;  // ambient.md: the second cloud octave (off: one octave, the cheap sky)
+const int VX_FEATURE_WATER_DEPTH     = 512;  // water.md: the G-buffer pass probes the water column (off: opaque water)
 
 const int VX_DEBUG_NONE       = 0;
 const int VX_DEBUG_ALBEDO     = 1;
@@ -237,16 +238,27 @@ layout(set = 0, binding = 12, std430) readonly buffer MapBuffer      { uint word
 #endif
 
 // ---- G-buffer ---------------------------------------------------------------------------------
-//   attachment 0  R32_UINT             bits 0..23 global material index (palette * 256 + voxel id),
-//                                      bits 24..31 per-voxel variation byte
+//   attachment 0  R32_UINT             bits 0..23 global material index (palette * 256 + voxel id; palettes
+//                                      below 32768), bits 24..31 per-voxel variation byte; a world water
+//                                      pixel with its column (water.md, VX_GBUFFER_WATER set): bits 0..7
+//                                      voxel id, 8..15 bed id, 16..19 depth in voxels, 23 the flag
 //   attachment 1  A2B10G10R10_UNORM    rgb = world normal * 0.5 + 0.5
 //   attachment 2  R16G16_SFLOAT        screen-space motion: uv(current) - uv(previous)
 //   depth         D32_SFLOAT           reverse-Z: near / viewDistance, 0 = sky
 const uint VX_GBUFFER_SKY   = 0u;            // material word of a pixel nothing was drawn to
 const uint VX_GBUFFER_DEBUG = 0x00FFFFFFu;   // "unlit debug colour stored in the normal target"
 
+const uint VX_GBUFFER_WATER = 0x00800000u;   // water.md: the word carries a water column (never with VX_GBUFFER_DEBUG's callers)
+
 uint VxPackMaterial(uint globalMaterial, uint variation) { return (globalMaterial & 0x00FFFFFFu) | (variation << 24u); }
-uint VxMaterialIndex(uint packed) { return packed & 0x00FFFFFFu; }
+// `column` is VxWaterColumn's depth | bed << 8 (shared/trace.glsl).
+uint VxPackWater(uint voxelId, uint column, uint variation) {
+    return (voxelId & 0xFFu) | ((column & 0xFF00u)) | ((column & 0xFu) << 16u) | VX_GBUFFER_WATER | (variation << 24u);
+}
+uint VxMaterialIndex(uint packed) { return (packed & VX_GBUFFER_WATER) != 0u ? (packed & 0xFFu) : (packed & 0x00FFFFFFu); }
+bool VxIsWaterColumn(uint packed) { return (packed & VX_GBUFFER_WATER) != 0u; }
+uint VxWaterDepthVoxels(uint packed) { return (packed >> 16u) & 0xFu; }
+uint VxWaterBed(uint packed) { return (packed >> 8u) & 0xFFu; }
 float VxMaterialVariation(uint packed) { return float(packed >> 24u) * (1.0 / 255.0); }
 vec4 VxEncodeNormal(vec3 n) { return vec4(n * 0.5 + 0.5, 0.0); }
 // Alpha of the normal target (2 bits; every surface writes 0): 1 marks a pixel with a depth but

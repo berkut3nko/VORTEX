@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | Stages 1-3 built in `[wp-4]` (2026-11-23; M0, P1, G1, G2, measured below; the windowed P1 result is the owner's check 18); stage 5 (L1) built 2026-12-07 (cleanup.md P4), measured on the Windows test PC only; stages 4, 6, 7 designed. |
+| Status | Stages 1-3 built in `[wp-4]` (2026-11-23; M0, P1, G1, G2, measured below; the windowed P1 result is the owner's check 18); stage 5 (L1) built 2026-12-07 (cleanup.md P4), measured on the Windows test PC only; stages 4, 6, 7 designed; shader review of 2026-12-14: no code change (measured below). |
 | Decided | - Us, in the project review of 2026-11-17 (section 6.2; the owner may veto), questions 1 and 3-5: `FIFO_RELAXED` preferred with a FIFO fallback; G3 only after a fight measurement; H1 after L1; target a stable 16.7 ms on the near view and under 20 ms far.<br>- Us, same review (section 4, WP4): block A = stages 1-3 here (M0, P1, G1 + G2) plus a HUD settings page (render scale preset 0.5 / 0.6 / 0.75, vsync, sensitivity, FOV); block B (L1, H1) later.<br>- Owner, 2026-11-12, at a windowed 0.125 m peak view (27 fps windowed): the 92 m view radius is "the sweet spot" on the UHD 620; frame rate comes before more distance there. |
 | Next | [perf-B]: the owner reviews [perf-L1]'s look and measures it on the UHD 620; then [perf-H1] (needs its design note), in ROADMAP "Later". [perf-A] ([perf-M0], [perf-P1], [perf-G1], [perf-G2]: stages 1-3) was ROADMAP's [wp-4] "frame-rate block A + settings": built. |
 | Open | Question 2 (render scale 0.5 as the integrated-GPU default): the owner's look call from a 0.5 / 0.6 screenshot pair; 0.6 stays the default until then. |
@@ -346,6 +346,31 @@ against 3): G21's far camera 1.05 -> 1.13 ms, `--camera probe` (a walking figure
 and sun tests), not the light pairs: grouping a figure's bones into one sphere took the probe view from +0.10 to
 +0.05 ms. The UHD 620 cost is not measured yet (estimate: about twice these deltas).
 
+## Shader review of 2026-12-14
+
+Every shader in `engine/shaders/` was read for its cost on the UHD 620 and the GTX 1650. G1, G2, L1, the light
+selection ("Point lights") and the motion spheres already removed the large costs. Three code candidates were left. Each
+was built as a separate `.spv` and measured against the unchanged shaders, in the same run, with G21's far camera and
+`--camera probe` (1200 frames, median of the last 120). Machine: the Windows test PC's GPU ("Intel(R) Graphics"), not
+the UHD 620.
+
+| Candidate | Far gbuffer / lighting (ms) | Near gbuffer / lighting (ms) | Result |
+|---|---|---|---|
+| Unchanged shaders | 0.89 / 0.65 | 1.11 / 2.05 | the reference |
+| B1: one trace call site in `lighting.frag` for the sun, light and ambient rays (`[[dont_unroll]]` loop, less code) | 0.89 / 0.93 | 1.11 / 2.86 | +43 % / +40 % lighting: rejected (the compiler lost the per-ray constants) |
+| B2: `textureGather` for the history depth and count in `lighting.frag` | 0.89 / 0.66 | 1.11 / 2.07 | no change: rejected |
+| No step counter in `VxTraceWorld` (first step without the counter test) | 0.96 / - | 1.20 / - | +0.07 / +0.09 ms gbuffer: rejected |
+| The water column probe of `[water-1]` ([water.md](water.md)), on these views with no water | 0.89 / - | 1.12 / - | +0.00-0.01 ms |
+
+Where the near lighting pass goes (one run per flag, noise about +-0.15 ms; estimates from differences): sun shadows
+about 0.43 ms (`--no-shadows` 1.62 ms); the ambient ray about 0.6 ms (`--no-ao --no-emissive` together 1.13 ms against
+1.77 ms; each alone saves nothing, because the ray is traced while either is on); light shadows about 0.13 ms (6 lights
+in the pass); motion history about 0.10 ms; `--no-checkerboard` costs +1.09 ms (the 8x8 tile pattern stays).
+
+Result: no shader code change lands from this review. What is left is design work, in this order: H1 (half-resolution
+lighting; the ambient and sun rays are 1 ms of the near 2 ms), S1 (render scale), then G3 (an any-hit ambient ray) after
+the fight measurement.
+
 ## Rejected or low value now
 
 | Item | Why |
@@ -357,6 +382,9 @@ and sun tests), not the light pairs: grouping a figure's bones into one sphere t
 | HUD work | 0.01 ms ([game-ui.md](game-ui.md) "Rendering and cost"). |
 | More sky-pixel work | Sky pixels already return early in lighting (`lighting.frag:61-62`) and in the trace; G1 is the only sky-related win. |
 | A tile or cluster light list | After the frustum selection ("Point lights") the loop costs about 0.6 ms in the dungeon; the shadow ray, not the loop, is the cost. |
+| One trace call site for all lighting rays (B1, shader review of 2026-12-14) | Measured +40 % lighting: the compiler loses the per-ray constants. |
+| `textureGather` for the lighting history (B2, same review) | Measured no change. |
+| No step counter on the first trace step (same review) | Measured +0.07 to +0.09 ms gbuffer. |
 | ImGui `NewFrame` / `Render` when hidden, `World::Stats` scans, `SubmitJobs` column scans, per-frame vector reallocations | Each under 0.1 ms (e); fold into whatever touches the code next. |
 
 ## Open questions (each with a recommendation)
