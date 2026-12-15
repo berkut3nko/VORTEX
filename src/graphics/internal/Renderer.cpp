@@ -74,7 +74,8 @@ namespace vortex::graphics {
 
         constexpr VkDeviceSize kOccBytes = sizeof(voxel::ChunkOccupancy);                       // 1042 words per slot
         constexpr VkDeviceSize kIdBytes = static_cast<VkDeviceSize>(voxel::kChunkVolume);       // 8192 words per slot
-        constexpr VkDeviceSize kChunkBytes = kOccBytes + kIdBytes;
+        constexpr VkDeviceSize kLiquidBytes = sizeof(voxel::LiquidMasks);                       // 36 words per slot
+        constexpr VkDeviceSize kChunkBytes = kOccBytes + kIdBytes + kLiquidBytes;
         constexpr VkDeviceSize kStagingBytes = 8u * 1024u * 1024u;
         constexpr VkDeviceSize kMinGridBytes = 64;                                              // never bind a zero-sized buffer
         constexpr size_t kMinMapWords = voxel::kMapTexelWord + 1;                                // no map: width 0
@@ -378,6 +379,8 @@ namespace vortex::graphics {
             uint32_t capacity = 0;             // chunk slots mirrored
             Buffer occ;
             Buffer ids;
+            Buffer liquid;                     // voxel::LiquidMasks per slot, for maskLiquid
+            uint8_t maskLiquid = 0;
             Buffer grid;
             Buffer materials;
 
@@ -400,6 +403,7 @@ namespace vortex::graphics {
 
             std::vector<VkBufferCopy> occCopies;
             std::vector<VkBufferCopy> idCopies;
+            std::vector<VkBufferCopy> liquidCopies;
         };
 
         /// GPU copy of the map image (u_Map, docs/design/map.md "Upload"): device-local, written by 4 KiB page.
@@ -913,9 +917,11 @@ namespace vortex::graphics {
             const VkBufferUsageFlags storage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
             v.occ = CreateBuffer(*device, occBytes, storage, BufferKind::GpuOnly, "u_Occ");
             v.ids = CreateBuffer(*device, idBytes, storage, BufferKind::GpuOnly, "u_Ids");
+            v.liquid = CreateBuffer(*device, slots * kLiquidBytes, storage, BufferKind::GpuOnly, "u_Liquid");
+            v.maskLiquid = 0;
             v.grid = CreateBuffer(*device, kMinGridBytes, storage, BufferKind::GpuOnly, "u_Grid");
             v.materials = CreateBuffer(*device, voxel::kPaletteSize * sizeof(voxel::GpuMaterial), storage, BufferKind::GpuOnly, "u_Materials");
-            if (!v.occ || !v.ids || !v.grid || !v.materials) return false;
+            if (!v.occ || !v.ids || !v.liquid || !v.grid || !v.materials) return false;
             v.uploaded.assign(chunkCapacity, 0);
             v.queued.assign(chunkCapacity, 0);
             v.hiddenAt.assign(chunkCapacity, ~0u);
@@ -936,6 +942,7 @@ namespace vortex::graphics {
             DestroyBuffer(*device, voxels.materials);
             DestroyBuffer(*device, voxels.grid);
             DestroyBuffer(*device, voxels.ids);
+            DestroyBuffer(*device, voxels.liquid);
             DestroyBuffer(*device, voxels.occ);
             voxels.uploaded.clear();
             voxels.queued.clear();
@@ -1064,6 +1071,21 @@ namespace vortex::graphics {
             // --- chunks (budgeted) ---------------------------------------------------------------
             v.occCopies.clear();
             v.idCopies.clear();
+            v.liquidCopies.clear();
+            // The masks hold one liquid: the one the camera is in, before that the first it could be in.
+            if (const uint8_t liquid = input.water.liquid != 0 ? input.water.liquid
+                                       : v.maskLiquid != 0     ? v.maskLiquid
+                                                               : voxel::FirstViewLiquid(*input.materials);
+                liquid != v.maskLiquid) {
+                v.maskLiquid = liquid;
+                for (uint32_t slot = 0; slot < v.capacity; ++slot)
+                    if (v.uploaded[slot]) EnqueueSlot(slot);
+            }
+            const auto stageMasks = [&](uint32_t slot, const voxel::Chunk& chunk, VkDeviceSize at) {
+                const voxel::LiquidMasks masks = voxel::BuildLiquidMasks(chunk, v.maskLiquid);
+                std::memcpy(staging + at, &masks, kLiquidBytes);
+                v.liquidCopies.push_back(VkBufferCopy{at, static_cast<VkDeviceSize>(slot) * kLiquidBytes, kLiquidBytes});
+            };
             VkDeviceSize cursor = reserved;
             const uint32_t budget = std::max<uint32_t>(settings.maxChunkUploadsPerFrame, 1u);
             uint32_t uploads = 0;
@@ -1085,6 +1107,8 @@ namespace vortex::graphics {
                 std::memcpy(staging + cursor, chunk->ids, kIdBytes);
                 v.idCopies.push_back(VkBufferCopy{cursor, static_cast<VkDeviceSize>(slot) * kIdBytes, kIdBytes});
                 cursor += kIdBytes;
+                stageMasks(slot, *chunk, cursor);
+                cursor += kLiquidBytes;
                 if (!v.uploaded[slot]) {
                     v.uploaded[slot] = 1;
                     // The grid word that was hidden while the slot was missing can show it now:
@@ -1110,6 +1134,12 @@ namespace vortex::graphics {
                     EnqueueSlot(slot);
                     continue;
                 }
+                if (cursor + kLiquidBytes > frame.staging.size) {
+                    EnqueueSlot(slot);
+                    continue;
+                }
+                stageMasks(slot, *chunk, cursor);
+                cursor += kLiquidBytes;
                 for (uint32_t block = 0; block < static_cast<uint32_t>(voxel::kBlocksPerChunk);) {
                     if (((entry.blocks[block >> 6] >> (block & 63u)) & 1u) == 0) {
                         ++block;
@@ -1245,6 +1275,8 @@ namespace vortex::graphics {
                     vkCmdCopyBuffer(cmd, frame.staging.handle, v.occ.handle, static_cast<uint32_t>(v.occCopies.size()), v.occCopies.data());
                 if (!v.idCopies.empty())
                     vkCmdCopyBuffer(cmd, frame.staging.handle, v.ids.handle, static_cast<uint32_t>(v.idCopies.size()), v.idCopies.data());
+                if (!v.liquidCopies.empty())
+                    vkCmdCopyBuffer(cmd, frame.staging.handle, v.liquid.handle, static_cast<uint32_t>(v.liquidCopies.size()), v.liquidCopies.data());
                 if (gridCopyBytes != 0) {
                     vkCmdCopyBuffer(cmd, frame.staging.handle, v.grid.handle, static_cast<uint32_t>(v.gridCopies.size()), v.gridCopies.data());
                 }
@@ -1492,7 +1524,11 @@ namespace vortex::graphics {
             }
             fx::MergeEffectLights(effectLightsIn, camera.position, effectLightsOut);
 
-            SelectShadowedLights(input.lights, origin, camera.position, frustum, std::min(settings.maxLights, kMaxLights), lightOrder,
+            // Under water the surface shows what is outside the frustum (refracted and mirrored): every light counts.
+            math::Frustum lit = frustum;
+            if (input.water.liquid != 0)
+                for (math::Plane& plane : lit.planes) plane = {glm::vec3(0.0f), 0.0f};
+            SelectShadowedLights(input.lights, origin, camera.position, lit, std::min(settings.maxLights, kMaxLights), lightOrder,
                                  lightDistance);
             gpuLights.clear();
             for (uint32_t index : lightOrder) {
@@ -1526,7 +1562,7 @@ namespace vortex::graphics {
                     gpuLights.push_back(g);
                 }
                 u.underwater = glm::vec4(static_cast<float>(input.water.liquid), std::max(input.water.depth, 0.0f),
-                                         std::clamp(input.water.skyShare, 0.0f, 1.0f), 0.0f);
+                                         std::clamp(input.water.skyShare, 0.0f, 1.0f), std::max(input.water.bed, 0.0f));
             }
             const uint32_t uploaded = Upload<GpuLight>(frame, frame.lights, gpuLights, "lights");
             const uint32_t lightCount = std::min(uploaded, shadowedCount);
@@ -1619,6 +1655,7 @@ namespace vortex::graphics {
             if (name == "u_Grid") return &voxels.grid;
             if (name == "u_Occ") return &voxels.occ;
             if (name == "u_Ids") return &voxels.ids;
+            if (name == "u_Liquid") return &voxels.liquid;
             if (name == "u_Materials") return &voxels.materials;
             if (name == "u_Instances") return &frame.instances;
             if (name == "u_Bvh") return &frame.bvh;
@@ -1934,7 +1971,7 @@ namespace vortex::graphics {
         //  Frame
         // -----------------------------------------------------------------------------------------
         void UpdateMemoryStats() {
-            uint64_t bytes = voxels.occ.size + voxels.ids.size + voxels.grid.size + voxels.materials.size + mapGpu.buffer.size;
+            uint64_t bytes = voxels.occ.size + voxels.ids.size + voxels.liquid.size + voxels.grid.size + voxels.materials.size + mapGpu.buffer.size;
             for (const FrameContext& frame : frames) {
                 bytes += frame.uniforms.size + frame.instances.size + frame.bvh.size + frame.drawList.size + frame.lights.size +
                          frame.particles.size + frame.hud.size + frame.fogPuffs.size + frame.staging.size + frame.lumaReadback.size;

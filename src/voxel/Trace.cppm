@@ -52,6 +52,9 @@ export namespace vortex::voxel {
         const uint32_t* regionTops = nullptr;
         /// World voxels of this id do not stop a ray (the water a camera is in, water.md); 0 = none. Objects never skip.
         uint8_t skipId = 0;
+        /// Optional: BuildLiquidMasks of every slot for the liquid that TraceLiquid or skipId names. nullptr: the same hits,
+        /// one step per voxel of the liquid.
+        const LiquidMasks* liquidMasks = nullptr;
 
         // Dynamic objects (may be empty).
         std::span<const GpuInstance> instances;

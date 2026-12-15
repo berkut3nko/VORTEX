@@ -21,6 +21,17 @@ namespace vortex::voxel {
             const TraceScene& scene;
 
             uint OccWord(uint slot, uint word) const { return scene.store->Get(slot).OccupancyWord(word); }
+            uint LiquidWord(uint slot, uint word) const {
+                if (scene.liquidMasks != nullptr) {
+                    const LiquidMasks& m = scene.liquidMasks[slot];
+                    const uint half = word % 18u;
+                    const uint64_t cells = word < 18u ? m.otherCells : m.fullCells;
+                    const uint64_t* blocks = word < 18u ? m.otherBlocks : m.fullBlocks;
+                    const uint64_t both = half < 2u ? cells : blocks[(half - 2u) >> 1u];
+                    return static_cast<uint>(both >> ((half & 1u) * 32u));
+                }
+                return word < 18u ? OccWord(slot, word) : 0u;
+            }
             uint VoxelId(uint slot, uint index) const { return scene.store->Get(slot).ids[index]; }
 
 #define VX_GRID_ENTRY(i) (scene.grid[(i)])
@@ -34,6 +45,7 @@ namespace vortex::voxel {
 #define VX_VOXEL_SIZE (scene.voxelSize)
 #define VX_INV_VOXEL_SIZE (1.0f / scene.voxelSize)
 #define VX_OCC_WORD(slot, w) OccWord((slot), (w))
+#define VX_LIQUID_WORD(slot, w) LiquidWord((slot), (w))
 #define VX_VOXEL_ID(slot, k) VoxelId((slot), (k))
 #define VX_BVH_NODE_COUNT (static_cast<uint>(scene.bvh.size()))
 #define VX_BVH_MIN(n) (scene.bvh[(n)].min)

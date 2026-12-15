@@ -125,6 +125,12 @@ void main() {
     float voxelSize = u_Frame.cameraPosVoxel.w;
     vec3 origin = pos + n * (voxelSize * 0.02 + t * 2.0e-4);
 
+#ifdef VX_UNDERWATER
+    bool surface = VxMaterialIndex(packed) == VX_SKIP_ID;
+#else
+    const bool surface = false;
+#endif
+
     uint rng = VxRandomSeed(uint(px.x), uint(px.y), uint(u_Frame.counts.w));
 
     // ---- Temporal accumulation -----------------------------------------------------------------
@@ -156,6 +162,8 @@ void main() {
                 // A chunk that was not loaded yet has a depth but no lighting to reuse.
                 bool sameDepth = prevDepth > 0.0 && !VxNormalUnlit(prevEncoded) &&
                                  abs(prevDepth - expectedDepth) <= VX_HISTORY_DEPTH_TOL * max(prevDepth, expectedDepth);
+                // The history of the water's surface follows the picture in it, so its depth there is another one.
+                if (surface && prevDepth > 0.0) sameDepth = true;
                 bool sameNormal = dot(prevNormal, n) >= VX_HISTORY_NORMAL;
                 float w = ((offset.x == 1) ? f.x : 1.0 - f.x) * ((offset.y == 1) ? f.y : 1.0 - f.y);
                 w = (sameDepth && sameNormal) ? w : 0.0;
@@ -223,7 +231,6 @@ void main() {
     // The pixel takes the light of what is seen there: through the surface inside the Snell window, mirrored in it
     // outside. One more ray finds that point; the code below then lights it in place of the pixel's own. Output: rgb =
     // the light that comes from it, a = 1 where the ray met only sky (composite draws the sky).
-    bool surface = VxMaterialIndex(packed) == VX_SKIP_ID;
     vec3 surfaceAlbedo = vec3(1.0);
     vec3 surfaceAdd = vec3(0.0);
     if (surface) {
@@ -238,7 +245,7 @@ void main() {
         if (!found) {
             if (!through) surfaceAdd = VxWaterInscatter(from, beyond, reach, liquid);
             float keep = 1.0 / min(count + 1.0, VX_SURFACE_HISTORY);
-            o_Lighting = mix(history, vec4(surfaceAdd, through ? 1.0 : 0.0), keep);
+            o_Lighting = mix(history, vec4(surfaceAdd, through && VxFeature(VX_FEATURE_WATER_DEPTH) ? 1.0 : 0.0), keep);
             o_Count = min(count + 1.0, VX_SURFACE_HISTORY) * (1.0 / 255.0);
             return;
         }

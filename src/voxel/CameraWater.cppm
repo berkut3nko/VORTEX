@@ -19,10 +19,14 @@ export namespace vortex::voxel {
     struct CameraWater {
         uint8_t liquid = 0;        ///< the id of the liquid the camera is in; 0 = not in one
         float depth = 0.0f;        ///< metres from `eye` up to the liquid's level
+        float bed = 0.0f;          ///< metres from `eye` down to where the liquid ends (at most kMaxDepthVoxels)
         float skyShare = 0.0f;     ///< 0..1: how much of the sky over the camera the daylight reaches it from (0 in a flooded cave)
         glm::dvec3 eye{0.0};       ///< where to draw from: the given eye, kept clear of a surface so the near plane never cuts it
         bool crossed = false;      ///< this update went into or out of the liquid
     };
+
+    /// @brief The first world material that a camera can be under: a liquid that does not glow. 0: there is none.
+    uint8_t FirstViewLiquid(const MaterialLibrary& materials);
 
     /**
      * @brief Follows one camera through liquids that do not glow (water, not lava).

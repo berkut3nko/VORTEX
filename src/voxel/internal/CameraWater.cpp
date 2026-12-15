@@ -30,7 +30,7 @@ namespace vortex::voxel {
         struct Column {
             uint8_t liquid = 0;
             double top = 0.0;      // world y of the column's top face
-            bool open = false;     // air over it (a surface), not rock
+            bool open = false;     // air over it (a surface), not rock and not a chunk still to come
         };
 
         Column FindColumn(const World& world, const MaterialLibrary& materials, const glm::dvec3& eye, int voxelsBelow) {
@@ -49,9 +49,15 @@ namespace vortex::voxel {
                 over = world.GetVoxel(v);
             }
             c.top = world.VoxelToWorld(v).y;
-            c.open = over == 0;
+            c.open = over == 0 && world.IsChunkLoaded(VoxelToChunk(v));   // a chunk still to come reads as air
             return c;
         }
+    }
+
+    uint8_t FirstViewLiquid(const MaterialLibrary& materials) {
+        for (int id = 1; id < 256; ++id)
+            if (IsViewLiquid(materials, static_cast<uint8_t>(id))) return static_cast<uint8_t>(id);
+        return 0;
     }
 
     bool CameraWaterTracker::TraceSky(const World& world, int ray) const {
@@ -105,6 +111,9 @@ namespace vortex::voxel {
         m_Level = column.open || !was ? column.top : std::max(m_Level, column.top);
         next.liquid = column.liquid;
         next.depth = static_cast<float>(m_Level - next.eye.y);
+        glm::ivec3 under = world.WorldToVoxel(next.eye);
+        for (int i = 0; i < kMaxDepthVoxels && world.GetVoxel(under) == next.liquid; ++i) --under.y;
+        next.bed = static_cast<float>(next.eye.y - world.VoxelToWorld(under + glm::ivec3(0, 1, 0)).y);
         next.skyShare = m_State.skyShare;
         m_State = next;
 

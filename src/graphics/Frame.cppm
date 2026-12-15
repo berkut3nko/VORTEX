@@ -67,7 +67,7 @@ export namespace vortex::graphics {
         glm::vec4 skyLayer{0.0f};        ///< ambient.md: x stars 0..1, y star turn (rad), z cloud cover 0..1, w cloud darkness
         glm::vec4 skyClouds{0.0f};       ///< xy the cloud layer's offset (m, wrapped to the noise period), zw cos and sin of the star turn
         glm::vec4 lightFloor{0.0f};      ///< exposure.md: rgb the light floor (linear irradiance), w its scale (1; [eye-3] dark chambers)
-        glm::vec4 underwater{0.0f};      ///< water.md: x id of the liquid the camera is in (0 none), y metres up to its level, z daylight share, w 0
+        glm::vec4 underwater{0.0f};      ///< water.md: x id of the liquid the camera is in (0 none), y metres up to its level, z daylight share, w metres down to its bed
     };
     static_assert(sizeof(FrameUniforms) == 3 * 64 + 30 * 16 + 16 * 16 + 8 * 16 + 16 + 16 + 5 * 16);
 

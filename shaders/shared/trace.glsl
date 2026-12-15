@@ -27,6 +27,9 @@
 //    VX_VOXEL_ID(slot, k)             uint   material id of voxel `k` (block-ordered index)
 //    VX_SKIP_ID                       uint   world voxels of this id do not stop a ray (the water the
 //                                            camera is in, water.md); 0 = none. Objects never skip.
+//    VX_LIQUID_WORD(slot, w)          uint   word `w` of the liquid masks of a chunk (voxel::LiquidMasks; read only with a
+//                                            VX_SKIP_ID): the cell and block masks of what is not that liquid, then
+//                                            those of the cells and blocks full of it
 //    VX_BVH_NODE_COUNT                uint
 //    VX_BVH_MIN(n) / VX_BVH_MAX(n)    vec3   node bounds
 //    VX_BVH_A(n) / VX_BVH_B(n)        uint   leaf: A = instance, B != 0; inner: children A, A+1
@@ -40,6 +43,7 @@
 VX_CONST_INT(VX_CHUNK_SIZE, 32)
 VX_CONST_UINT(VX_OCC_BLOCK_OFFSET, 2u)       // word offset of the 4^3 block mask
 VX_CONST_UINT(VX_OCC_VOXEL_OFFSET, 18u)      // word offset of the per-voxel masks
+VX_CONST_UINT(VX_LIQUID_FULL_OFFSET, 18u)    // word offset of the masks of full cells and blocks in VX_LIQUID_WORD
 VX_CONST_UINT(VX_GRID_UNIFORM_FLAG, 0x80000000u)
 VX_CONST_UINT(VX_GRID_PENDING, 0x80000000u)    // uniform flag, material 0
 VX_CONST_UINT(VX_INVALID, 0xFFFFFFFFu)
@@ -143,7 +147,8 @@ vec3 VxTransformVector(mat4 m, vec3 v) { return vec3(m * vec4(v, 0.0f)); }
 //  crosses (never accumulated), and the next cell is derived from it with the crossed axis
 //  set exactly, so there is no drift and no epsilon tuning.
 //
-//  `skip` is an id the ray passes through (0 = none): such a voxel costs one step.
+//  `skip` is an id the ray passes through (0 = none). Its cells and blocks are empty in the liquid masks, so only a
+//  voxel of it beside another material costs a step of its own.
 // -----------------------------------------------------------------------------
 bool VxTraceChunk(uint slot, vec3 ro, vec3 rd, vec3 invRd, float tStart, float tEnd,
                   int entryAxis, ivec3 bmin, ivec3 bmax, uint skip, VX_INOUT(VxHit) hit) {
@@ -162,12 +167,14 @@ bool VxTraceChunk(uint slot, vec3 ro, vec3 rd, vec3 invRd, float tStart, float t
         int size = 1;
         ivec3 c8 = cell >> 3;
         uint ci = uint(c8.x + c8.y * 4 + c8.z * 16);
-        if (((VX_OCC_WORD(slot, ci >> 5u) >> (ci & 31u)) & 1u) == 0u) {
+        uint cells = (skip == 0u) ? VX_OCC_WORD(slot, ci >> 5u) : VX_LIQUID_WORD(slot, ci >> 5u);
+        if (((cells >> (ci & 31u)) & 1u) == 0u) {
             size = 8;
         } else {
             ivec3 b4 = cell >> 2;
             uint bi = uint(b4.x + b4.y * 8 + b4.z * 64);
-            if (((VX_OCC_WORD(slot, VX_OCC_BLOCK_OFFSET + (bi >> 5u)) >> (bi & 31u)) & 1u) == 0u) {
+            uint blocks = (skip == 0u) ? VX_OCC_WORD(slot, VX_OCC_BLOCK_OFFSET + (bi >> 5u)) : VX_LIQUID_WORD(slot, VX_OCC_BLOCK_OFFSET + (bi >> 5u));
+            if (((blocks >> (bi & 31u)) & 1u) == 0u) {
                 size = 4;
             } else {
                 ivec3 l = cell & 3;
@@ -455,8 +462,8 @@ uint VxWaterColumn(ivec3 surface, uint liquid) {
 //  `liquid`, voxel = the last liquid voxel, the normal against the ray. On any other voxel it reports that voxel.
 //  A chunk that is not loaded ends it with material 0. False: still in the liquid at tMax, or out of the window.
 //
-//  `ro` is in window-local voxel units, inside a voxel of the liquid. Inside a liquid no voxel is empty, so the
-//  occupancy pyramid cannot help: one id read per voxel, one step per chunk full of the liquid. tMax bounds it.
+//  `ro` is in window-local voxel units, inside a voxel of the liquid. One step per chunk, 8^3 cell or 4^3 block full of
+//  the liquid, one id read per voxel elsewhere. tMax bounds it.
 // -----------------------------------------------------------------------------
 bool VxTraceLiquid(vec3 ro, vec3 rdIn, float tMax, uint liquid, VX_INOUT(VxHit) hit) {
     vec3 rd = VxSafeDirection(rdIn);
@@ -494,7 +501,17 @@ bool VxTraceLiquid(vec3 ro, vec3 rdIn, float tMax, uint liquid, VX_INOUT(VxHit) 
             ivec3 v = cell & 31;
             ivec3 b4 = v >> 2;
             ivec3 l = v & 3;
-            id = VX_VOXEL_ID(entry - 1u, uint(b4.x + b4.y * 8 + b4.z * 64) * 64u + uint(l.x + l.y * 4 + l.z * 16));
+            uint bi = uint(b4.x + b4.y * 8 + b4.z * 64);
+            uint ci = uint((v.x >> 3) + (v.y >> 3) * 4 + (v.z >> 3) * 16);
+            if (((VX_LIQUID_WORD(entry - 1u, VX_LIQUID_FULL_OFFSET + (ci >> 5u)) >> (ci & 31u)) & 1u) != 0u) {
+                id = liquid;
+                size = 8;
+            } else if (((VX_LIQUID_WORD(entry - 1u, VX_LIQUID_FULL_OFFSET + VX_OCC_BLOCK_OFFSET + (bi >> 5u)) >> (bi & 31u)) & 1u) != 0u) {
+                id = liquid;
+                size = 4;
+            } else {
+                id = VX_VOXEL_ID(entry - 1u, bi * 64u + uint(l.x + l.y * 4 + l.z * 16));
+            }
         }
         if (id != liquid) {
             bool air = id == 0u && entry != VX_GRID_PENDING;

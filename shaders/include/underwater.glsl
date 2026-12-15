@@ -14,6 +14,7 @@ const vec3  VX_UNDERWATER_EXTINCTION = vec3(0.34, 0.135, 0.115);  // 1/m
 const vec3  VX_UNDERWATER_DAYLIGHT   = vec3(0.20, 0.060, 0.045);  // 1/m of depth
 const float VX_UNDERWATER_FAR        = 36.0;    // m: blue-green keeps under 2 % of its light over it
 const float VX_UNDERWATER_SCATTER    = 0.45;    // the share of the light in the water that it sends to the eye
+const float VX_UNDERWATER_FLOOR      = 2.5;     // the light floor counts so much more in the water between: far walls stand out
 const float VX_UNDERWATER_IOR        = 1.33;
 
 // Metres of water over a point (render space), 0 above the level.
@@ -40,7 +41,7 @@ vec3 VxWaterInscatter(vec3 from, vec3 rd, float dist, vec3 liquid) {
     vec3 s = VX_UNDERWATER_EXTINCTION;
     vec3 a = s - VX_UNDERWATER_DAYLIGHT * rd.y;       // above 0: the daylight constant is the smaller one
     vec3 fromDay = day * VxWaterDaylight(from) * (vec3(1.0) - exp(-a * dist)) * s / a;
-    vec3 fromFloor = u_Frame.lightFloor.rgb * u_Frame.lightFloor.w * (vec3(1.0) - exp(-s * dist));
+    vec3 fromFloor = u_Frame.lightFloor.rgb * (u_Frame.lightFloor.w * VX_UNDERWATER_FLOOR) * (vec3(1.0) - exp(-s * dist));
     return liquid * VX_UNDERWATER_SCATTER * (fromDay + fromFloor);
 }
 

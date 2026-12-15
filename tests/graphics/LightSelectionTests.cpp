@@ -14,6 +14,8 @@ import vortex.math;
 import vortex.graphics;
 
 using namespace vortex;
+using vortex::graphics::Camera;
+using vortex::graphics::kMaxWaterGlows;
 using vortex::graphics::PointLight;
 using vortex::graphics::SelectShadowedLights;
 

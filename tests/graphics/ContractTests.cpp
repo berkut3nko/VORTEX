@@ -85,6 +85,7 @@ namespace {
         {"u_Hud", 10, BindingType::StorageBuffer, "HudBuffer"},
         {"u_FogPuffs", 11, BindingType::StorageBuffer, "FogPuffBuffer"},
         {"u_Map", 12, BindingType::StorageBuffer, "MapBuffer"},
+        {"u_Liquid", 13, BindingType::StorageBuffer, "LiquidMaskBuffer"},
     };
     constexpr uint32_t kFirstTextureBinding = 16;
 
@@ -127,8 +128,8 @@ namespace {
              {{16, "u_GMaterial"}, {17, "u_GNormal"}, {18, "u_GDepth"}, {19, "u_Lighting"}, {20, "u_LightCount"}}},
             {"composite_fog", "fullscreen.vert", "composite_fog.frag", {"u_Frame", "u_Materials", "u_Lights", "u_FogPuffs"},
              {{16, "u_GMaterial"}, {17, "u_GNormal"}, {18, "u_GDepth"}, {19, "u_Lighting"}, {20, "u_LightCount"}}},
-            {"gbuffer_world_water", "fullscreen.vert", "gbuffer_world_water.frag", {"u_Frame", "u_Grid", "u_Ids"}, {}},
-            {"lighting_water", "fullscreen.vert", "lighting_water.frag", With(kTraceBuffers, {"u_Materials", "u_Lights"}),
+            {"gbuffer_world_water", "fullscreen.vert", "gbuffer_world_water.frag", With(kTraceBuffers, {"u_Liquid"}), {}},
+            {"lighting_water", "fullscreen.vert", "lighting_water.frag", With(kTraceBuffers, {"u_Materials", "u_Lights", "u_Liquid"}),
              {{16, "u_GMaterial"}, {17, "u_GNormal"}, {18, "u_GDepth"}, {19, "u_GVelocity"},
               {20, "u_PrevLighting"}, {21, "u_PrevLightCount"}, {22, "u_PrevDepth"}, {23, "u_PrevNormal"}}},
             {"composite_water", "fullscreen.vert", "composite_water.frag", {"u_Frame", "u_Materials", "u_Lights"},
@@ -813,8 +814,8 @@ TEST(LayoutContract, StructLayoutsAgreeAcrossShaders) {
 }
 
 TEST(LayoutContract, WordBuffersAreTightlyPacked) {
-    // u_Grid / u_Occ / u_Ids / u_DrawList are `uint data[]`: the array starts at offset 0.
-    for (const std::string_view blockName : {"WorldGridBuffer", "ChunkOccBuffer", "ChunkIdBuffer", "DrawListBuffer"}) {
+    // u_Grid / u_Occ / u_Ids / u_Liquid / u_DrawList are `uint data[]`: the array starts at offset 0.
+    for (const std::string_view blockName : {"WorldGridBuffer", "ChunkOccBuffer", "ChunkIdBuffer", "LiquidMaskBuffer", "DrawListBuffer"}) {
         const BlockLayout* layout = FindBlockInAnyShader(blockName, false);
         ASSERT_NE(layout, nullptr) << blockName;
         ASSERT_EQ(layout->members.size(), 1u) << blockName;

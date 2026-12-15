@@ -119,6 +119,82 @@ TEST(Trace, LiquidRayEndsAtTheBedOrAtTheSurface) {
     EXPECT_FALSE(TraceLiquid(wet.world->MakeTraceScene(), wet.Local(wet.At(0.0, 20.0, 0.0)), glm::vec3(1.0f, 0.0f, 0.0f), 2.0f, kWater).hit);
 }
 
+TEST(Trace, LiquidMasksAgreeWithTheVoxels) {
+    auto chunk = std::make_unique<Chunk>();
+    Rng rng(13);
+    for (int z = 0; z < kChunkSize; ++z)
+        for (int y = 0; y < kChunkSize; ++y)
+            for (int x = 0; x < kChunkSize; ++x) chunk->Set(x, y, z, y < 10 ? kRock : y < 26 ? kWater : uint8_t{0});
+    for (int i = 0; i < 40; ++i) {
+        const auto at = [&] { return static_cast<int>(rng.Range(0.0f, 31.99f)); };
+        const int x = at(), y = at(), z = at();
+        chunk->Set(x, y, z, i % 4 == 0 ? uint8_t{0} : i % 4 == 1 ? kLava : i % 4 == 2 ? kWater : uint8_t{137});
+    }
+    const LiquidMasks got = BuildLiquidMasks(*chunk, kWater);
+    LiquidMasks want;
+    const auto scan = [&](int x0, int y0, int z0, int size, bool& other, bool& full) {
+        other = false, full = true;
+        for (int z = z0; z < z0 + size; ++z)
+            for (int y = y0; y < y0 + size; ++y)
+                for (int x = x0; x < x0 + size; ++x) {
+                    const uint8_t id = chunk->Get(x, y, z);
+                    other |= id != 0 && id != kWater;
+                    full &= id == kWater;
+                }
+    };
+    for (int i = 0; i < 512; ++i) {
+        bool other, full;
+        scan((i & 7) * 4, ((i >> 3) & 7) * 4, (i >> 6) * 4, 4, other, full);
+        want.otherBlocks[i >> 6] |= static_cast<uint64_t>(other) << (i & 63);
+        want.fullBlocks[i >> 6] |= static_cast<uint64_t>(full) << (i & 63);
+    }
+    for (int i = 0; i < 64; ++i) {
+        bool other, full;
+        scan((i & 3) * 8, ((i >> 2) & 3) * 8, (i >> 4) * 8, 8, other, full);
+        want.otherCells |= static_cast<uint64_t>(other) << i;
+        want.fullCells |= static_cast<uint64_t>(full) << i;
+    }
+    EXPECT_TRUE(got == want);
+    EXPECT_NE(got.fullCells, 0u);
+    const LiquidMasks none = BuildLiquidMasks(*chunk, 0);
+    EXPECT_EQ(none.otherCells, chunk->occ.cellMask);
+    EXPECT_EQ(none.fullCells, 0u);
+}
+
+TEST(Trace, LiquidMasksChangeNoHitAndSaveMostSteps) {
+    Basin b;
+    b.world->FillBox(glm::ivec3(10, kGround - 30, 3), glm::ivec3(11, kGround - 29, 20), kRock);   // a thin rod in the water
+    const TraceScene plain = b.world->MakeTraceScene();
+    std::vector<LiquidMasks> masks(b.store.Capacity());
+    for (uint32_t slot = 0; slot < b.store.Capacity(); ++slot)
+        if (const Chunk* chunk = b.store.TryGet(slot)) masks[slot] = BuildLiquidMasks(*chunk, kWater);
+    TraceScene fast = plain;
+    fast.liquidMasks = masks.data();
+    const auto same = [](const RayHit& a, const RayHit& c, int i) {
+        ASSERT_EQ(a.hit, c.hit) << i;
+        if (!a.hit) return;
+        EXPECT_EQ(a.voxel, c.voxel) << i;
+        EXPECT_EQ(a.material, c.material) << i;
+        EXPECT_EQ(a.normal, c.normal) << i;
+        EXPECT_NEAR(a.t, c.t, 1.0e-3f) << i;
+    };
+    Rng rng(14);
+    int64_t slow = 0, quick = 0;
+    for (int i = 0; i < 6000; ++i) {
+        const glm::vec3 from = b.Local(b.At(rng.Range(-3.5f, 3.5f), rng.Range(0.5f, 35.5f), rng.Range(-3.5f, 3.5f)));
+        const glm::vec3 dir = Direction(rng);
+        TraceScene seen = plain, seenFast = fast;
+        seen.skipId = seenFast.skipId = kWater;
+        const RayHit a = TraceWorld(seen, from, dir, 0.0f, 60.0f), c = TraceWorld(seenFast, from, dir, 0.0f, 60.0f);
+        same(a, c, i);
+        const RayHit d = TraceLiquid(plain, from, dir, 60.0f, kWater), e = TraceLiquid(fast, from, dir, 60.0f, kWater);
+        same(d, e, i);
+        slow += a.steps + d.steps;
+        quick += c.steps + e.steps;
+    }
+    EXPECT_LT(quick * 2, slow) << quick << " steps with the masks, " << slow << " without";
+}
+
 TEST(CameraWater, KnowsTheWaterAndItsDepth) {
     Basin b;
     CameraWaterTracker tracker;
@@ -128,6 +204,7 @@ TEST(CameraWater, KnowsTheWaterAndItsDepth) {
     EXPECT_EQ(in.liquid, kWater);
     EXPECT_TRUE(in.crossed);
     EXPECT_NEAR(in.depth, 1.5f, 1.0e-4f);
+    EXPECT_NEAR(in.bed, 3.5f, 1.0e-4f);
     EXPECT_EQ(in.eye, b.At(0.0, 12.0, 0.0));
     EXPECT_FLOAT_EQ(in.skyShare, 1.0f);
     EXPECT_FALSE(tracker.Update(*b.world, b.materials, b.At(0.0, 12.0, 0.0), 0.08f, 0.016f).crossed);
