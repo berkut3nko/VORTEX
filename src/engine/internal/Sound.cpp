@@ -386,7 +386,10 @@ namespace vortex {
                         case scene::MechanismKind::Seal:            // [pz-1] a slab sinking into its slot: a gate's grind
                             Play(opening ? m_PortRaise : m_PortDrop, at);
                             break;
-                        case scene::MechanismKind::Rune: break;     // [pz-1] a glyph that lights: no motion, no sound yet
+                        case scene::MechanismKind::Plate:           // [pz-2] stone and wood taking a load or a push
+                        case scene::MechanismKind::Vane: Play(opening ? m_LeverThrow : m_LeverReturn, at); break;
+                        case scene::MechanismKind::Rune:            // [pz-1] a glyph that lights: no motion, no sound yet
+                        case scene::MechanismKind::Brazier: break;
                         case scene::MechanismKind::Drop:            // [trap-1] traps have no tells by sound yet
                         case scene::MechanismKind::Blade: break;
                     }

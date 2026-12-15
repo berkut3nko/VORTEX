@@ -471,7 +471,7 @@ TEST(LayoutContract, FrameUniformsMatchTheGlslBlock) {
         const BlockLayout& block = *blockPtr;
         SCOPED_TRACE(file);
 
-        EXPECT_EQ(block.members.size(), 42u);
+        EXPECT_EQ(block.members.size(), 43u);
         EXPECT_EQ(block.arrayStride, 0u);
 #define VX_EXPECT_FRAME_MEMBER(member) ExpectMember(block, #member, offsetof(FrameUniforms, member))
         VX_EXPECT_FRAME_MEMBER(viewProj);
@@ -501,6 +501,7 @@ TEST(LayoutContract, FrameUniformsMatchTheGlslBlock) {
         VX_EXPECT_FRAME_MEMBER(playBounds);
         VX_EXPECT_FRAME_MEMBER(effectLights);
         VX_EXPECT_FRAME_MEMBER(edgeVignette);
+        VX_EXPECT_FRAME_MEMBER(edgeColour);
         VX_EXPECT_FRAME_MEMBER(fogSun);
         VX_EXPECT_FRAME_MEMBER(fogMist);
         VX_EXPECT_FRAME_MEMBER(fogLocal);

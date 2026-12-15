@@ -282,6 +282,7 @@ namespace vortex::voxel {
             lib.Set(kWorldPalette, litId, lit, std::string("glyph_") + glyphName[e] + "_lit");
             ids.glyphLit[e] = litId;
         }
+        ids.frostSpike   = add("frost_spike",  Srgb(206, 238, 250),   0.15f,  900.0f,  1.0f, 0.06f, MaterialFlag_Conjured | MaterialFlag_Foliage);
 
         // Bond strengths, kg/m^2: compression / shear / tension (docs/design/shred.md Part 4b,
         // "Material strengths"). A free column of height h holds while density x h <= C, a
@@ -315,6 +316,7 @@ namespace vortex::voxel {
         strength(ids.torch, 20000, 8000, 8000);
         strength(ids.leaves, 10000, 5000, 5000);
         strength(ids.leavesAutumn, 10000, 5000, 5000);
+        strength(ids.frostSpike, 10000, 5000, 5000);
         strength(ids.moss, 50000, 8000, 2000);
         strength(ids.litter, 50000, 8000, 2000);
         strength(ids.mud, 40000, 4000, 800);

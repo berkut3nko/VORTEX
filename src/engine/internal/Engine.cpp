@@ -612,6 +612,7 @@ namespace vortex {
             in.landTint = s.landTint.get();
             in.hudDim = s.hud.BackgroundDim();
             in.hudVignette = s.hud.Vignette();
+            in.hudVignetteColour = s.hud.VignetteColour();
             in.playBounds = s.playBounds;
             if (s.hud.Overflowed() && !s.hudOverflowReported) {
                 s.hudOverflowReported = true;

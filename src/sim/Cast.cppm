@@ -134,6 +134,9 @@ export namespace vortex::sim {
         bool rune = false;                    ///< a Rune Trap's rune: the trigger test in RunScheduled reads it
         glm::ivec3 runeFloor{0};              ///< the voxel the rune lies on: when it turns to air, the rune breaks
         uint16_t chargePermille = 1000;       ///< the cast's charge: a rune's burst is as strong as its cast
+        /// Ice Peaks: the spikes' middle columns. A live zone with peaks frosts the players and goblins in it (RunScheduled);
+        /// once no cell of them holds frost ice, the zone ends.
+        std::vector<glm::ivec3> peaks;
     };
 
     enum class ScheduledKind : uint8_t {
@@ -182,6 +185,17 @@ export namespace vortex::sim {
         SpellId spell = 0;
     };
 
+    /// @brief A frosted player or goblin (server only; magic.md "Frost"): it stays frosted until `untilTick` (refreshed while it
+    /// stands in a live Ice Peaks zone), takes SpellTable::frostHpPerSecond from `firstTick` + frostDelayTicks, and thaws at
+    /// once when it burns.
+    struct Frost {
+        uint32_t firstTick = 0;
+        uint32_t untilTick = 0;
+        uint8_t source = 0;                   ///< the caster (slot + 1; 0 a script)
+        TeamId sourceTeam = kNoTeam;
+        SpellId spell = 0;
+    };
+
     /// @brief The server-only state of spells, owned by whoever casts (the offline game, a server).
     struct CastContext {
         KnitRegistry registry;
@@ -204,6 +218,8 @@ export namespace vortex::sim {
         /// [foe-1] Goblins on fire, by goblin id: Burning reaches goblins as players (one at a time, the latest wins); ends at
         /// its tick or when the goblin is not a target (dead).
         std::map<uint16_t, Burning> goblinBurning;
+        std::map<uint8_t, Frost> frost;                 ///< by player (slot + 1); ends at its tick, when it burns or is not a target
+        std::map<uint16_t, Frost> goblinFrost;          ///< by goblin id, as `frost`
         /// Firestorm Sweep: the players (slot + 1) each moving front has hit, by its id, until its last step.
         std::map<uint32_t, std::vector<uint8_t>> sweepHits;
         std::map<uint32_t, std::vector<uint16_t>> sweepGoblinHits;   ///< [foe-1] the same for goblins, by goblin id
@@ -383,9 +399,8 @@ export namespace vortex::sim {
      * now on the cast's work when it has no flight), a Rime capsule from the hit to the bore's end (Thaw at its lifetime), a Chill round the hit; a
      * direct hit on an enemy in front of the terrain bores nothing. Flash Freeze: a Burst disc; water under the hit
      * becomes a floe slab (FreezeWater over a y-cylinder, two voxels deep), the disc's Path cells over dry ground an
-     * ice film (Freeze); Root, then Chill over the disc. Permafrost Climb: the full Plume; ice on its Rise cells
-     * near support and its Front cells that are skin or join the ice, a Rime box over the face; Root, then Chill
-     * over the plume's box. Molten Pour and Rune Trap: the integer arc (TraceArc; a lob to a gesture's release
+     * ice film (Freeze); Root, then Chill over the disc. Ice Peaks: frost spikes round the aim's floor (Map_Spike; no
+     * collider), and a Chill zone over them that the server's Frost reads (RunScheduled) until the spikes are gone. Molten Pour and Rune Trap: the integer arc (TraceArc; a lob to a gesture's release
      * point, else launched along the aim) gives the hit and the flight. Molten Pour: the Flow operator; slag over its
      * Fall skin cells and its pool, lowest key first (fillCap), Set into knit setDelayTicks after the landing, a splash
      * round the landing; the hazard scan burns while slag lies. Rune Trap: the single seed's fall gives the landing; a

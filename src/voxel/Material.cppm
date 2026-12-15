@@ -178,6 +178,9 @@ export namespace vortex::voxel {
         /// order) a dark id (waiting) and a lit id (emissive). Only puzzle devices' models hold them. Set at ids
         /// kGlyphFirstId.. (dark 0-3, then lit 0-3), so an id appended before them on another branch keeps its value.
         std::array<uint8_t, 4> glyphDark{}, glyphLit{};
+        /// Ice Peaks' spikes (magic.md spell 14): conjured ice with foliage flags (no collider, weightless), so players and
+        /// foes walk through them as through leaves. Appended after the glyphs; no land map holds it.
+        uint8_t frostSpike = 0;
     };
 
     /// @brief The world palette id of the first cloth material (crimson, then ochre and indigo).

@@ -245,7 +245,7 @@ namespace vortex::net {
         const uint32_t due = c.TicksDue(seconds);
         for (uint32_t k = 0; k < due; ++k) {
             // --stand with --bot-through: only the door errands move it.
-            const bool wanted = acting && (!m_Settings.stand || m_Settings.pilot.throughDoors) && !WaitingForRepair() && m_Pilot;
+            const bool wanted = acting && (!m_Settings.stand || m_Settings.pilot.throughDoors || m_Puzzle) && !WaitingForRepair() && m_Pilot;
             const bool act = wanted && c.Predicting();
             m_Predicted = m_Predicted || c.Predicting();
             m_WantedTicks += wanted && m_Predicted ? 1u : 0u;
@@ -305,6 +305,7 @@ namespace vortex::net {
                 controls = m_Siege->Next(c, *m_Simulation, gesture);
                 if (gesture) c.SetSpellGesture(*gesture);
             }
+            if (m_Puzzle && act && m_Simulation && !dead) controls = m_Puzzle->Next(c, *m_Simulation);
             if (const Client::UseStatus u = c.LastUse(); u.tick != m_SeenUse.tick || u.result != m_SeenUse.result) {
                 if (u.result != sim::UseResult::None && u.tick != m_SeenUse.tick) {
                     ++m_UsesRefused;

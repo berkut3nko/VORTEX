@@ -44,7 +44,7 @@ TEST(GoblinWire, StatesRoundTripAtTheirSizes) {
     bad = m;
     bad.goblins[0].flags = 0x40;
     EXPECT_FALSE(net::Decode(net::Encode(bad), back));
-    EXPECT_EQ(net::kProtocolVersion, 35);   // 35: Welcome::maxWindowChunks; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2] Map_Burn; 31: a zone's spared players; 30: kLeashed; 29: the stream flag
+    EXPECT_EQ(net::kProtocolVersion, 37);   // 37: [pz-2] the puzzle devices; 36: Ice Peaks, Frost 10, Map_Spike; 35: Welcome::maxWindowChunks; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2] Map_Burn; 31: a zone's spared players; 30: kLeashed; 29: the stream flag
 }
 
 TEST(GoblinWire, TheActionBytesRoundTripAndAnUnknownActionIsRefused) {
@@ -154,6 +154,13 @@ TEST(GoblinWire, FoeThrowsRoundTripAndRefuseNonsense) {
     net::KillNotice kback;
     ASSERT_TRUE(net::Decode(net::Encode(k), kback));
     EXPECT_EQ(kback.cause, sim::DamageCause::Gang);
+    // magic.md spell 14: Frost is cause 10, the last one.
+    EXPECT_EQ(static_cast<uint8_t>(sim::DamageCause::Frost), sim::kMaxDamageCause);
+    k.cause = sim::DamageCause::Frost;
+    ASSERT_TRUE(net::Decode(net::Encode(k), kback));
+    EXPECT_EQ(kback.cause, sim::DamageCause::Frost);
+    k.cause = static_cast<sim::DamageCause>(sim::kMaxDamageCause + 1);
+    EXPECT_FALSE(net::Decode(net::Encode(k), kback));
 }
 
 TEST(GoblinWire, TheGangKeyReadsAndWritesTheCamp) {

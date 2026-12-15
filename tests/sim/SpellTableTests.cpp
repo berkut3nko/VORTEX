@@ -59,13 +59,13 @@ TEST(SpellTable, SizesHoldWithinOneVoxelAcrossVoxelSizes) {
         ExpectWithinAVoxel(Metres(t.ablateRadiusQ, vs), 0.25, vs, "the ablated patch");
         const sim::SpellDef& spike = t.spells[sim::kShatterSpike];
         const sim::SpellDef& freeze = t.spells[sim::kFlashFreeze];
-        const sim::SpellDef& climb = t.spells[sim::kPermafrostClimb];
+        const sim::SpellDef& peaks = t.spells[sim::kIcePeaks];
         ExpectWithinAVoxel(spike.pierceMaxSlices * static_cast<double>(vs), 3.0, vs, "the spike's slices");
         ExpectWithinAVoxel(Metres(spike.rimeRadiusQ, vs), 0.75, vs, "the spike's Rime capsule");
         ExpectWithinAVoxel(freeze.burstDiscRadius * static_cast<double>(vs), 3.75, vs, "Flash Freeze's disc");
         ExpectWithinAVoxel(Metres(freeze.floeRadiusQ, vs), 3.75, vs, "the floe slab");
-        ExpectWithinAVoxel(climb.riseMax * static_cast<double>(vs), 4.0, vs, "Permafrost Climb's ledges");
-        ExpectWithinAVoxel(climb.ledgeSpacing * static_cast<double>(vs), 0.75, vs, "Permafrost Climb's ledge spacing");
+        ExpectWithinAVoxel(peaks.riseMax * static_cast<double>(vs), 1.5, vs, "Ice Peaks' height");
+        ExpectWithinAVoxel(peaks.peakSpread * static_cast<double>(vs), 0.75, vs, "Ice Peaks' spread");
         ExpectWithinAVoxel(Metres(punch.shatterRadiusQ, vs), 1.25, vs, "Punch's Shatter flood");
         EXPECT_EQ(spike.pierceRadiusQ, 24) << "a bore's radius is counted in voxels";
         const sim::SpellDef& pour = t.spells[sim::kMoltenPour];
@@ -86,7 +86,7 @@ TEST(SpellTable, SizesHoldWithinOneVoxelAcrossVoxelSizes) {
         EXPECT_EQ(t.arcGravity, vs == 0.125f ? 89u : vs == 0.1f ? 112u : 74u);
         for (sim::SpellId id = 0; id < sim::kSpellCount; ++id) {
             const bool built = id == sim::kUpdraft || id == sim::kDash || id == sim::kBarricadeWave || id == sim::kPunch ||
-                               id == sim::kShatterSpike || id == sim::kFlashFreeze || id == sim::kPermafrostClimb || id == sim::kMoltenPour ||
+                               id == sim::kShatterSpike || id == sim::kFlashFreeze || id == sim::kIcePeaks || id == sim::kMoltenPour ||
                                id == sim::kRisingSpire || id == sim::kRebarLance || id == sim::kRuneTrap || id == sim::kMeteorLeap || (id < 16 && sim::ElementOf(id) == sim::Element::Thermal);
             EXPECT_EQ(t.spells[id].built, built) << "spell " << int(id);
         }
@@ -227,6 +227,10 @@ TEST(SpellTable, HashCoversEveryField) {
         {"pitchHpPerSecond", [](sim::SpellTable& t) { ++t.pitchHpPerSecond; }},
         {"burnHpPerSecond", [](sim::SpellTable& t) { ++t.burnHpPerSecond; }},
         {"hazardCapHpPerSecond", [](sim::SpellTable& t) { ++t.hazardCapHpPerSecond; }},
+        {"frostDelayTicks", [](sim::SpellTable& t) { ++t.frostDelayTicks; }},
+        {"frostLingerTicks", [](sim::SpellTable& t) { ++t.frostLingerTicks; }},
+        {"frostHpPerSecond", [](sim::SpellTable& t) { ++t.frostHpPerSecond; }},
+        {"frostSlowQ", [](sim::SpellTable& t) { ++t.frostSlowQ; }},
         {"leapMaxTicks", [&S](sim::SpellTable& t) { ++S(t).leapMaxTicks; }},
         {"heatLifetimeTicks", [&S](sim::SpellTable& t) { ++S(t).heatLifetimeTicks; }},
         {"heatRadiusQ", [&S](sim::SpellTable& t) { ++S(t).heatRadiusQ; }},
@@ -246,7 +250,7 @@ TEST(SpellTable, HashCoversEveryField) {
         {"ledgeWidth", [&S](sim::SpellTable& t) { ++S(t).ledgeWidth; }},
         {"ledgeOut", [&S](sim::SpellTable& t) { ++S(t).ledgeOut; }},
         {"ledgeThick", [&S](sim::SpellTable& t) { ++S(t).ledgeThick; }},
-        {"wallProbe", [&S](sim::SpellTable& t) { ++S(t).wallProbe; }},
+        {"peakCount", [&S](sim::SpellTable& t) { ++S(t).peakCount; }},
         {"bandVoxels", [&S](sim::SpellTable& t) { ++S(t).bandVoxels; }},
         {"drawsRise", [&S](sim::SpellTable& t) { S(t).drawsRise = !S(t).drawsRise; }},
         {"stepRise", [&S](sim::SpellTable& t) { ++S(t).stepRise; }},
@@ -320,7 +324,7 @@ TEST(SpellTable, HashCoversEveryField) {
         {"floeLifetimeTicks", [&S](sim::SpellTable& t) { ++S(t).floeLifetimeTicks; }},
         {"floeRadiusQ", [&S](sim::SpellTable& t) { ++S(t).floeRadiusQ; }},
         {"rimeRadiusQ", [&S](sim::SpellTable& t) { ++S(t).rimeRadiusQ; }},
-        {"rimeDepth", [&S](sim::SpellTable& t) { ++S(t).rimeDepth; }},
+        {"peakSpread", [&S](sim::SpellTable& t) { ++S(t).peakSpread; }},
         {"rimeLifetimeTicks", [&S](sim::SpellTable& t) { ++S(t).rimeLifetimeTicks; }},
         {"shatterRadiusQ", [&S](sim::SpellTable& t) { ++S(t).shatterRadiusQ; }},
         {"shatterDepth", [&S](sim::SpellTable& t) { ++S(t).shatterDepth; }},

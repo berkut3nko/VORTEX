@@ -103,6 +103,7 @@ namespace vortex::net {
         const std::vector<sim::GoblinTarget> targets = FoeTargets(*gz);
         std::vector<sim::GoblinHit> hits;
         std::vector<sim::GoblinSlam> slams;
+        sim::SlowFrostedFoes(goblins, zone->castContext, spellTable);
         sim::StepGoblins(goblins, zone->simulation->World(), targets, tick, zone->simulation->FixedTimeStep(), hits, goblinRules, &slams);
         // [chr-4] A slam's push is an Impulse zone on its landing tick, sent now: the wind-up is the clients' lead, so
         // their prediction takes the push without a correction. Only where goblins may hurt players.
