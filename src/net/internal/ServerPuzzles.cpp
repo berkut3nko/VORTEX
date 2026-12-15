@@ -252,6 +252,11 @@ namespace vortex::net {
 
     void Server::SetPuzzles(std::span<const PuzzleSiteDesc> sites) { m_Impl->SetPuzzles(sites); }
 
+    bool Server::PuzzleBuilt(uint32_t key) const {
+        const auto& zones = m_Impl->zoneSet.zones;
+        return std::any_of(zones.begin(), zones.end(), [&](const auto& z) { return z->devices.Holds(key); });
+    }
+
     bool Server::PuzzleSolved(uint32_t key) const { return m_Impl->PuzzleSolved(key); }
 
     std::string Server::PuzzleLine() const { return m_Impl->PuzzleLine(); }

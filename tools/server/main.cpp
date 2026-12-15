@@ -4,7 +4,7 @@
 //                 [--seconds S] [--exit-when-empty] [--parent-pid PID] [--version]
 //                 [--ticks N] [--drill N] [--clients N] [--enet] [--join-step K]
 //                 [--loss P] [--delay-ms D] [--jitter-ms J] [--outage-ms A,B] [--threads T]
-//                 [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-through] [--bot-hold P] [--realtime] [--hash-out <file>]
+//                 [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-through] [--bot-hold P] [--bot-puzzle NAME|all] [--realtime] [--hash-out <file>]
 //                 [--drill-after N] [--drill-delay S] [--drill-sites K] [--drill-every T]
 //                 [--client-window N] [--walk-across] [--precasts N] [--memory] [--max-join-p99-ticks N]
 //                 [--bot-broken-chunk N[:X,Y,Z]] [--bot-broken-generator N] [--timeline FILE] [--broken-chunk-candidate]
@@ -70,6 +70,10 @@
 // Parties ([world-4], engine/docs/design/open-world.md "Parties"): --bot-party makes every in-process bot accept
 // every invite and invite the nearest player while it has no party; the run fails (exit 1) unless an invite was
 // accepted and every bot ends in a party. Logs Party: lines.
+//
+// Puzzles ([pz-2], engine/docs/design/puzzles.md): --bot-puzzle NAME|all lays the named puzzle templates on level ground 50 to
+// 110 m from the spawn; every bot is put at each in turn, bot 0 plays its solution with player inputs, the others watch.
+// The run fails unless every puzzle is solved within a minute and every bot then holds every device as the server does.
 //
 // In-process bots: N clients (--clients N; the first joins at once, the others after step K of the
 // drill) each with its own sim::Simulation built from the server's Welcome. By default they talk to
@@ -294,7 +298,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
         std::fprintf(stderr, "usage: vortex_server --session <file> [--listen [PORT]] [--bind ADDR] [--seconds S] [--exit-when-empty] "
                              "[--room HEX | --new-room] [--ticks N] [--drill N] [--clients N] [--enet] [--join-step K] [--loss P] "
                              "[--delay-ms D] [--jitter-ms J] "
-                             "[--outage-ms A,B] [--threads T] [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-through] [--bot-hold P] [--realtime] "
+                             "[--outage-ms A,B] [--threads T] [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-through] [--bot-hold P] [--bot-puzzle NAME|all] [--realtime] "
                              "[--hash-out <file>] [--drill-after N] [--drill-delay S] [--drill-sites K] [--drill-every T] "
                              "[--client-window N] [--walk-across] [--precasts N] [--memory] [--max-join-p99-ticks N] "
                              "[--bot-broken-chunk N[:X,Y,Z]] [--bot-broken-generator N] [--timeline FILE] [--broken-chunk-candidate] [--terrain-bulk-ceiling KIB] [--bulk-window-floor KIB] [--pacer-delivery-interval S] "
@@ -484,7 +488,17 @@ int RunServer(int argc, char** argv, uint32_t run) {
     const uint32_t ticks = static_cast<uint32_t>(Number(args, "--ticks", drillSteps > 0 ? drillSteps * stepTicks : !siegeBots.empty() ? siegeTicks : 120));
     const unsigned threads = static_cast<unsigned>(Number(args, "--threads", 0));
     const bool realtime = enet || args.Has("--realtime");
-    const bool stand = args.Has("--stand");
+    // [pz-2] --bot-puzzle: the puzzles in turn; only bot 0 plays.
+    std::vector<std::string> puzzleNames;
+    if (const std::string name = args.GetString("--bot-puzzle", ""); !name.empty()) {
+        for (const std::string_view n : sim::PuzzleTemplateNames())
+            if (name == "all" || name == n) puzzleNames.emplace_back(n);
+        if (puzzleNames.empty() || clientCount == 0) {
+            Log::Error("--bot-puzzle expects a puzzle template or all, and --clients 1 or more");
+            return 2;
+        }
+    }
+    const bool stand = args.Has("--stand") || !puzzleNames.empty();
     net::PilotSettings pilotSettings;
     pilotSettings.jumps = !args.Has("--no-jumps");
     pilotSettings.castEveryTicks = static_cast<uint32_t>(Number(args, "--bot-casts", 0));
@@ -1169,6 +1183,117 @@ int RunServer(int argc, char** argv, uint32_t run) {
             }
         }
     };
+    // [pz-2] --bot-puzzle's steps: per puzzle, every bot beside the pad until a zone laid and built it, then on it; bot 0
+    // plays; then every bot must hold the devices as the server does.
+    std::vector<net::PuzzleSiteDesc> puzzleSites;
+    size_t puzzleAt = 0, puzzlesSolved = 0;
+    uint32_t puzzleStage = 0, puzzleSince = 0, puzzleSolvedTick = 0;
+    bool puzzlesOk = true;
+    auto groundAt = [&](double x, double z) -> std::optional<glm::dvec3> {
+        const voxel::WorldRayHit hit = server.Simulation().World().Raycast(glm::dvec3(x, 150.0, z), glm::vec3(0.0f, -1.0f, 0.0f), 220.0f);
+        return hit.hit ? std::optional<glm::dvec3>(hit.position) : std::nullopt;
+    };
+    if (!puzzleNames.empty()) {
+        // The most level places: pads are up to 18 x 20 m, so a 26 m grid, and the ground 14 m south of each is measured too.
+        std::vector<std::pair<double, glm::dvec3>> places;
+        const sim::RegionDesc& r = server.Region();
+        const double chunk = static_cast<double>(voxel::kChunkSize) * static_cast<double>(r.terrain.voxelSize);
+        const glm::dvec2 mid = 0.5 * glm::dvec2(r.playMinChunk + r.playMaxChunk) * chunk;
+        for (int ix = -4; ix <= 4; ++ix)
+            for (int iz = -4; iz <= 4; ++iz) {
+                const glm::dvec2 c = mid + 26.0 * glm::dvec2(ix, iz);
+                const double away = glm::length(c - mid);
+                if (away < 50.0 || away > 110.0) continue;
+                double lo = 1.0e9, hi = -1.0e9, middle = 0.0;
+                for (const double dx : {-8.0, -4.0, 0.0, 4.0, 8.0})
+                    for (const double dz : {-9.0, -4.0, 0.0, 5.0, 10.0, 14.0})
+                        if (const std::optional<glm::dvec3> g = groundAt(c.x + dx, c.y + dz)) {
+                            lo = std::min(lo, g->y);
+                            hi = std::max(hi, g->y);
+                            if (dx == 0.0 && dz == 0.0) middle = g->y;
+                        } else {
+                            hi = 1.0e9;
+                        }
+                places.emplace_back(hi - lo, glm::dvec3(c.x, middle, c.y));
+            }
+        std::stable_sort(places.begin(), places.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        if (places.size() < puzzleNames.size() || places[puzzleNames.size() - 1].first > 6.0) {
+            Log::Error("--bot-puzzle: no level ground for {} puzzle(s) near the spawn", puzzleNames.size());
+            return 2;
+        }
+        for (size_t i = 0; i < puzzleNames.size(); ++i)
+            puzzleSites.push_back({puzzleNames[i], static_cast<uint32_t>(i + 1), server.Simulation().World().WorldToVoxel(places[i].second + glm::dvec3(0.0, 0.01, 0.0))});
+        server.SetPuzzles(puzzleSites);
+    }
+    auto puzzleBusy = [&] { return puzzleAt < puzzleSites.size(); };
+    auto puzzleStep = [&] {
+        if (!puzzleBusy()) return;
+        for (const BotClient& b : bots)
+            if (!b.bot || !b.bot->GetSimulation() || b.bot->GetClient().State() != net::ClientState::Playing || !b.bot->GetClient().Predicting()) return;
+        const uint32_t tick = server.TickNumber();
+        const net::PuzzleSiteDesc& site = puzzleSites[puzzleAt];
+        const double vs = static_cast<double>(server.Simulation().World().VoxelSize());
+        const glm::dvec3 origin = glm::dvec3(site.origin) * vs;
+        const auto slotOf = [&](size_t i) { return bots[i].bot->GetClient().Slot(); };
+        const auto next = [&](uint32_t stage) {
+            puzzleStage = stage;
+            puzzleSince = tick;
+        };
+        const auto end = [&](bool ok) {
+            puzzlesSolved += ok ? 1u : 0u;
+            puzzlesOk = puzzlesOk && ok;
+            ++puzzleAt;
+            next(0);
+        };
+        if (puzzleStage == 0) {
+            const std::optional<glm::dvec3> g = groundAt(origin.x, origin.z + 14.0);
+            for (size_t i = 0; i < bots.size(); ++i)
+                server.TeleportPlayer(slotOf(i), glm::vec3(origin.x + 1.5 * static_cast<double>(i), (g ? g->y : origin.y) + 0.3, origin.z + 14.0));
+            next(1);
+        } else if (puzzleStage == 1) {
+            if (server.PuzzleBuilt(site.key)) {
+                sim::PuzzleTemplate t;
+                sim::BuildPuzzleTemplate(site.name, server.Simulation().WorldMaterialIds(), server.Simulation().World().VoxelSize(), site.origin, t);
+                for (size_t i = 0; i < bots.size(); ++i)
+                    server.TeleportPlayer(slotOf(i), glm::vec3(t.region.spawn) + glm::vec3(static_cast<float>(i) * 1.0f, 0.05f, 0.0f));
+                next(2);
+            } else if (tick - puzzleSince > 1800) {
+                Log::Error("Puzzle: bot 0: {} was not built within 30 s", site.name);
+                end(false);
+            }
+        } else if (puzzleStage == 2) {
+            // Once every bot's world round it is current.
+            bool ready = tick - puzzleSince > 120;
+            for (const BotClient& b : bots) ready = ready && b.bot->GetClient().Synced();
+            if (ready || tick - puzzleSince > 1800) {
+                sim::PuzzleTemplate t;
+                sim::BuildPuzzleTemplate(site.name, server.Simulation().WorldMaterialIds(), server.Simulation().World().VoxelSize(), site.origin, t);
+                bots[0].bot->SetPuzzle(std::move(t));
+                next(3);
+            }
+        } else if (puzzleStage == 3) {
+            if (server.PuzzleSolved(site.key)) {
+                Log::Info("Puzzle: bot 0: {} solved in {:.1f} s with {} casts", site.name, static_cast<double>(tick - puzzleSince) / 60.0,
+                          bots[0].bot->Puzzle()->Casts());
+                puzzleSolvedTick = tick;
+                next(4);
+            } else if (tick - puzzleSince > 3600) {
+                Log::Error("Puzzle: bot 0: {} NOT solved after 60 s (step {}, {} casts)", site.name, bots[0].bot->Puzzle()->Step() + 1,
+                           bots[0].bot->Puzzle()->Casts());
+                end(false);
+            }
+        } else {
+            size_t agree = 0;
+            for (const BotClient& b : bots) agree += MechanismsAgree(server, *b.bot) ? 1u : 0u;
+            if (agree == bots.size()) {
+                Log::Info("Puzzle: {}: every device agrees on {} client(s), {} ticks after it was solved", site.name, agree, tick - puzzleSolvedTick);
+                end(true);
+            } else if (tick - puzzleSince > 600) {
+                Log::Error("Puzzle: {}: the devices DIFFER on {} of {} client(s)", site.name, bots.size() - agree, bots.size());
+                end(false);
+            }
+        }
+    };
     // One pass: the server's due ticks (one simulated tick, or what the wall clock gives), then the bots.
     auto pass = [&] {
         const auto passStart = std::chrono::steady_clock::now();
@@ -1429,11 +1554,12 @@ int RunServer(int argc, char** argv, uint32_t run) {
                 if (!b.bot || !b.bot->Siege() || (!b.bot->Siege()->Defender() && b.bot->Siege()->ReachedTick() == 0)) return false;
             return true;
         };
-        while ((untilRoundEnd ? !roundOver() : (server.TickNumber() < ticks || walking() || castleBusy())) && !g_Stop) {
+        while ((untilRoundEnd ? !roundOver() : (server.TickNumber() < ticks || walking() || castleBusy() || (puzzleBusy() && server.TickNumber() < 72000))) && !g_Stop) {
             if (untilRoundEnd && server.TickNumber() >= ticks) break;
             if (siegeDone()) break;
             pass();
             castleDrillStep();
+            puzzleStep();
             if (server.Failed()) break;          // the session has ended (logged); report and exit 1
             // [wp-7] With end_session the round's end ends the session: Tick does nothing more, so the tick
             // count never reaches --ticks (a run of --fight without --until-round-end waited for ever).
@@ -1656,7 +1782,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
         Log::Info("Entities: client {}: {} - {}", i, c.Describe(), agree ? "agree" : "DIFFERENT");
     }
     // [mech-1] The mechanisms' positions and the holds, the same on every bot.
-    if (server.Stats().mechanisms > 0 || pilotSettings.useEveryTicks > 0 || pilotSettings.holdEveryTicks > 0)
+    if (server.Stats().mechanisms > 0 || !puzzleSites.empty() || pilotSettings.useEveryTicks > 0 || pilotSettings.holdEveryTicks > 0)
         for (size_t i = 0; i < bots.size(); ++i) {
             if (!bots[i].bot || !bots[i].bot->GetSimulation()) continue;
             const net::Bot& bot = *bots[i].bot;
@@ -1844,6 +1970,12 @@ int RunServer(int argc, char** argv, uint32_t run) {
     if (!server.WorldLine().empty()) Log::Info("{}", server.WorldLine());
     if (const std::string doors = server.DoorLine(); !doors.empty()) Log::Info("{}", doors);
     if (const std::string traps = server.TrapLine(); !traps.empty()) Log::Info("{}", traps);
+    if (!puzzleSites.empty()) {
+        Log::Info("{}", server.PuzzleLine());
+        puzzlesOk = puzzlesOk && !puzzleBusy();
+        Log::Info("Puzzle: bots: {} of {} solved{}", puzzlesSolved, puzzleSites.size(), puzzlesOk ? "" : ", the run fails");
+        worldOk = worldOk && puzzlesOk;
+    }
     // [castle-8] The event's line, and --castle-drill went through every step.
     if (!server.CastleWorldLine().empty()) Log::Info("{}", server.CastleWorldLine());
     if (castlePlan && castleStep < 4) {
