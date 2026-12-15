@@ -1071,12 +1071,24 @@ namespace vortex::net {
 
         // [pz-2] Puzzle sites (puzzles.md "Where state lives"; ServerPuzzles.cpp).
         std::vector<sim::PuzzlePlacement> puzzlePlan;
+        /// A site whose matter goes down now, some operations a tick; the edits are the world's, so another zone can go on.
+        struct PuzzleLay {
+            std::vector<sim::WorldOp> ops;
+            size_t next = 0;
+            uint32_t startTick = 0;
+            double maxMs = 0.0;
+        };
+        std::map<uint32_t, PuzzleLay> puzzleLays;            ///< by site key
+        bool puzzleLaying = false;                           ///< one goes on at the next tick
+        int64_t puzzleLayVoxels = 0;                         ///< what this tick may still write
         sim::PuzzleStore puzzleStore;                        ///< the state of every device, of every zone
         std::map<uint32_t, std::vector<uint32_t>> puzzleLights;   ///< site key -> the NetIds of its lights
         struct PuzzleServerStats {
             uint64_t laid = 0, refused = 0, built = 0, removed = 0, forgotten = 0, solved = 0, lit = 0, dark = 0, wrongOrders = 0, moves = 0, ops = 0;
             uint32_t maxLive = 0;                            ///< the most devices one zone held
-            double maxLayMs = 0.0;                           ///< the longest lay of one site's matter
+            double maxLayMs = 0.0;                           ///< the longest a tick's lay of matter took
+            double layMs = 0.0, stepMs = 0.0;                ///< all lays, all steps
+            uint64_t layTicks = 0, steps = 0;                ///< how many ticks laid, how many zone steps
             double maxStepMs = 0.0;                          ///< the longest StepPuzzles of one zone
         } puzzleStats;
         void SetPuzzles(std::span<const PuzzleSiteDesc> sites);
@@ -1084,7 +1096,7 @@ namespace vortex::net {
         void StepPuzzles();                                  // per zone, after the spells and the fire, before the mechanisms' step
         /// Why a site cannot stand there (docs/design/puzzles.md "Where state lives"), or null.
         const char* BadPuzzlePlace(const sim::PuzzleTemplate& t) const;
-        bool LayPuzzle(const sim::PuzzlePlacement& p);       // the current zone lays a site's matter and its lights
+        bool LayPuzzle(const sim::PuzzlePlacement& p);       // the current zone goes on laying a site's matter; true once it and its lights are there
         void ReplicateSite(const sim::PuzzleSite& site);
         void DespawnLights(std::span<const uint32_t> ids);
         void ForgetPuzzles(const glm::ivec2& lo, const glm::ivec2& hi);   // chunk columns [lo, hi) lost edits: their sites start again

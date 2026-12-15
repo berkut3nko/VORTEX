@@ -148,10 +148,13 @@ than 194 m from the village's middle or well inside it, and outside the dome. Th
 
 **The matter of a site (`[pz-2]`).** Until `[pz-5]` places shrines in the land plan, a server gets its sites as a list
 (`net::Server::SetPuzzles`: template, key, origin). The first zone that builds a site lays its matter as ordinary
-operations, mirrored and kept in the edit store. Idle regeneration of any cell that the site meets makes the server forget
+operations, cut at the chunk borders and at most 98 304 voxels a tick (a site has up to 2 million), mirrored and kept in the edit store. Idle regeneration of any cell that the site meets makes the server forget
 the site: its store entries, its lights and that its matter lies. The next visit lays it again, unsolved.
-`SetPuzzles` refuses a site that leaves the play area, meets a spawn area (its spells are refused there), the castle's dome
-(the castle's reset makes those chunks again) or another site.
+`SetPuzzles` refuses a site that leaves the play area, meets a spawn area (its spells are refused there), another site, or
+lies where a border of a fixed sim zone passes (its box grown by 4 m, where its players stand): within 124 m of the middle of
+the castle's dome (the event takes the players there into its own zone, which builds no site, and its reset makes the dome's
+chunks again), or across the band of 120 to 130 m round the village ring's middle (two players side by side can be in two
+zones there, and only one zone holds the devices).
 
 ## Quests and progress
 
@@ -303,7 +306,7 @@ The device core, offline only (`vortex.sim:puzzle`, `src/sim/Puzzle.cppm`; the g
 |---|---|---|
 | `rune-pair` | 2 runes | Pitchfall into the basin, Flash Freeze on the face |
 | `brazier-ring` | 4 braziers, all lit at once | 4 Fireballs |
-| `frozen-channel` | a plate across 8.5 m of water (60 kg) | 2 Flash Freezes (the far one first leaves no step), then a walk over the ice |
+| `frozen-channel` | a plate across 8.5 m of water (60 kg) | 2 Flash Freezes, each aimed at open water, then a walk over the ice |
 | `weight-plate` | a plate (120 kg) | Barricade Wave from the floor beside it; 2 players or a heavy crate also do |
 | `vane-shaft` | a vane 5.5 m up a chimney, wanted half a turn on | 2 Updrafts (a Rising Spire's launch also turns it) |
 | `vault-of-three` | 3 runes in the order of their gold pips | Barricade Wave, Pitchfall, Flash Freeze |

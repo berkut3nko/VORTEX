@@ -442,10 +442,10 @@ namespace vortex::sim {
             }
             const auto plate = static_cast<uint8_t>(b.Plate(Element::Frost, 0.0, -3.625, 1.5, 60));
             b.Seal({plate});
-            // Two floes from the near bank, the far one first (the film of the second ends in a step down on the way
-            // across). The second is aimed at open water: a Flash Freeze on a floe makes no new one.
-            b.Cast(b.Metres(0.0, 0.0, 7.5), kFlashFreeze, b.Metres(0.0, -0.125, -1.0), 45);
-            b.Cast(b.Metres(0.0, 0.0, 7.5), kFlashFreeze, b.Metres(0.0, -0.125, 4.0), 60);
+            // Two floes from the near bank, far enough apart that the second is aimed at open water (a Flash Freeze on a
+            // floe makes no new one) and its film hardly covers the first: a film's edge is a step on slick ice.
+            b.Cast(b.Metres(0.0, 0.0, 7.5), kFlashFreeze, b.Metres(0.0, -0.125, -1.75), 45);
+            b.Cast(b.Metres(0.0, 0.0, 7.5), kFlashFreeze, b.Metres(0.0, -0.125, 5.5), 60);
             b.Walk(b.Metres(0.0, 0.0, -3.5), 60, plate);
             b.Views(b.Metres(0.0, 0.0, 9.5), b.Metres(0.0, 4.5, 10.5), b.Metres(0.0, 0.0, -2.0));
         }
@@ -893,6 +893,11 @@ namespace vortex::sim {
             const voxel::World& world = simulation.World();
             if (CountFeet(feet, world.VoxelSize(), d.spec.fuelMin, d.spec.fuelMax) != 0) return;
             const glm::ivec3 extent = d.spec.fuelMax - d.spec.fuelMin;
+            const glm::ivec3 first = voxel::VoxelToChunk(d.spec.fuelMin), last = voxel::VoxelToChunk(d.spec.fuelMax - 1);
+            for (int z = first.z; z <= last.z; ++z)
+                for (int y = first.y; y <= last.y; ++y)
+                    for (int x = first.x; x <= last.x; ++x)
+                        if (!world.IsChunkLoaded({x, y, z})) return;
             uint32_t full = 0;
             ForEachId(world, d.spec.fuelMin, d.spec.fuelMax, [&](uint8_t id, uint32_t n) { full += id == d.spec.fuel ? n : 0u; });
             if (full == static_cast<uint32_t>(extent.x * extent.y * extent.z)) {

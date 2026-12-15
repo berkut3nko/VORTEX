@@ -32,6 +32,33 @@ import :server_impl;
 namespace vortex::net {
     using namespace detail;
 
+    namespace {
+        /// The voxels of a site's matter one tick may write (about 4 ms): a whole site is up to 2 million.
+        constexpr int64_t kLayVoxelsPerTick = 3 * int64_t{voxel::kChunkSize} * voxel::kChunkSize * voxel::kChunkSize;
+
+        constexpr double kPuzzleStandMetres = 4.0;   ///< how far from a site's matter its players stand
+
+        int64_t BoxVoxels(const sim::WorldOp& op) {
+            const glm::i64vec3 size(op.max - op.min);
+            return size.x * size.y * size.z;
+        }
+
+        /// The boxes of `ops` in their order, each cut at the chunk borders.
+        std::vector<sim::WorldOp> ByChunks(std::span<const sim::WorldOp> ops) {
+            std::vector<sim::WorldOp> out;
+            for (const sim::WorldOp& op : ops) {
+                const glm::ivec3 lo = voxel::VoxelToChunk(op.min), hi = voxel::VoxelToChunk(op.max - 1);
+                for (int z = lo.z; z <= hi.z; ++z)
+                    for (int y = lo.y; y <= hi.y; ++y)
+                        for (int x = lo.x; x <= hi.x; ++x) {
+                            const glm::ivec3 at = glm::ivec3(x, y, z) * voxel::kChunkSize;
+                            out.push_back(sim::WorldOp::Box(glm::max(op.min, at), glm::min(op.max, at + voxel::kChunkSize), op.id));
+                        }
+            }
+            return out;
+        }
+    }
+
     void Server::Impl::SetPuzzles(std::span<const PuzzleSiteDesc> sites) {
         for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
             if (z->devices.Live() == 0) continue;
@@ -41,6 +68,7 @@ namespace vortex::net {
         }
         for (const auto& [key, ids] : puzzleLights) DespawnLights(ids);
         puzzleLights.clear();
+        puzzleLays.clear();
         puzzleStore = sim::PuzzleStore{};
         puzzlePlan.clear();
         const sim::Simulation& sim = *SpawnZone().simulation;
@@ -69,10 +97,15 @@ namespace vortex::net {
         if (t.min.x < playMin.x || t.min.z < playMin.y || t.max.x > playMax.x || t.max.z > playMax.y) return "it leaves the play area";
         for (const sim::SpawnArea& a : SpawnZone().castContext.spawns)
             if (meets(a.min, a.max)) return "a spawn area refuses its spells";
-        const glm::ivec3 lo = voxel::VoxelToChunk(t.min), hi = voxel::VoxelToChunk(t.max - 1);
-        for (int z = lo.z; z <= hi.z; ++z)
-            for (int x = lo.x; x <= hi.x; ++x)
-                if (ChunkInDome({x, lo.y, z})) return "the castle's reset would take its matter";
+        // The places where a player stands at the site: a zone border among them would put two players at one puzzle into two
+        // sim zones, and only one zone holds its devices.
+        const double vs = static_cast<double>(SpawnZone().simulation->World().VoxelSize());
+        const glm::dvec2 lo = glm::dvec2(t.min.x, t.min.z) * vs - kPuzzleStandMetres, hi = glm::dvec2(t.max.x, t.max.z) * vs + kPuzzleStandMetres;
+        const auto nearest = [&](const glm::dvec2& c) { return glm::length(glm::clamp(c, lo, hi) - c); };
+        const auto farthest = [&](const glm::dvec2& c) { return glm::length(glm::max(glm::abs(lo - c), glm::abs(hi - c))); };
+        // The castle's event zone builds no site, and its reset takes every edit in the dome.
+        if (castleEvent.world && nearest(glm::dvec2(castleEvent.plan->domeCentre)) <= kEventOutMetres) return "the castle's event takes its players";
+        if (village && nearest(village->centre) <= kVillageOutMetres && farthest(village->centre) > kVillageInMetres) return "the village's border would part its players";
         for (const sim::PuzzlePlacement& q : puzzlePlan)
             if (meets(q.t.min, q.t.max)) return "it meets another site";
         return nullptr;
@@ -88,23 +121,39 @@ namespace vortex::net {
             const glm::dvec3 f(peer.player->state.position);
             if (glm::all(glm::greaterThan(f, lo)) && glm::all(glm::lessThan(f, hi))) return false;
         }
-        for (const sim::WorldOp& op : p.t.region.ops) {
+        PuzzleLay& work = puzzleLays[p.key];
+        if (work.ops.empty()) {
+            work.ops = ByChunks(p.t.region.ops);
+            work.startTick = Tick();
+        }
+        while (work.next < work.ops.size() && puzzleLayVoxels > 0) {
+            const sim::WorldOp& op = work.ops[work.next];
             const sim::OpResult r = sim::ApplyOp(zone->simulation->World(), op);
-            if (!CheckOp(r)) {   // refused whole in a sim zone: nothing of it changed; the site is tried again
+            if (!CheckOp(r)) {   // refused whole in a sim zone: nothing of it changed; it is tried again
                 if (!failed) ++puzzleStats.refused;
                 return false;
             }
-            EmitOp(op, r);
+            if (r.changed != 0) EmitOp(op, r);
+            puzzleLayVoxels -= BoxVoxels(op);
+            ++work.next;
+        }
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        work.maxMs = std::max(work.maxMs, ms);
+        puzzleStats.maxLayMs = std::max(puzzleStats.maxLayMs, ms);
+        puzzleStats.layMs += ms;
+        ++puzzleStats.layTicks;
+        if (work.next < work.ops.size()) {
+            puzzleLaying = true;
+            return false;
         }
         const Audience all;   // to every client, as the template's lights (Start)
         puzzleLights[p.key] = SpawnLights(*zone->simulation, p.t.region.lights, {}, &all);
         for (sim::PuzzlePlacement& q : puzzlePlan)
             if (q.key == p.key) q.matter = true;
         ++puzzleStats.laid;
-        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-        puzzleStats.maxLayMs = std::max(puzzleStats.maxLayMs, ms);
-        Log::Info("Puzzle: server: {} (site {}) laid at ({:.1f}, {:.1f}, {:.1f}) in zone {} at tick {}: {} operations in {:.1f} ms", p.t.name, p.key, p.t.origin.x * vs,
-                  p.t.origin.y * vs, p.t.origin.z * vs, zone->id, Tick(), p.t.region.ops.size(), ms);
+        Log::Info("Puzzle: server: {} (site {}) laid at ({:.1f}, {:.1f}, {:.1f}) in zone {} at tick {}: {} operations in {} ticks, at most {:.1f} ms a tick", p.t.name,
+                  p.key, p.t.origin.x * vs, p.t.origin.y * vs, p.t.origin.z * vs, zone->id, Tick(), work.ops.size(), Tick() - work.startTick + 1, work.maxMs);
+        puzzleLays.erase(p.key);
         return true;
     }
 
@@ -118,7 +167,10 @@ namespace vortex::net {
     }
 
     void Server::Impl::StepPuzzleSites() {
-        if (puzzlePlan.empty() || Tick() % sim::kDoorStepTicks != 3) return;
+        // While a site's matter goes down, every tick.
+        if (puzzlePlan.empty() || (Tick() % sim::kDoorStepTicks != 3 && !puzzleLaying)) return;
+        puzzleLaying = false;
+        puzzleLayVoxels = kLayVoxelsPerTick;
         const Zone* event = EventZone();
         const auto feetOf = [&](const Zone& z) {
             std::vector<glm::dvec3> feet;
@@ -215,14 +267,18 @@ namespace vortex::net {
                     break;
             }
         }
-        puzzleStats.maxStepMs = std::max(puzzleStats.maxStepMs, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        puzzleStats.maxStepMs = std::max(puzzleStats.maxStepMs, ms);
+        puzzleStats.stepMs += ms;
+        ++puzzleStats.steps;
     }
 
     void Server::Impl::ForgetPuzzles(const glm::ivec2& lo, const glm::ivec2& hi) {
         for (sim::PuzzlePlacement& p : puzzlePlan) {
-            if (!p.matter) continue;
+            if (!p.matter && !puzzleLays.contains(p.key)) continue;
             const glm::ivec3 a = voxel::VoxelToChunk(p.t.min), b = voxel::VoxelToChunk(p.t.max - 1);
             if (b.x < lo.x || a.x >= hi.x || b.z < lo.y || a.z >= hi.y) continue;
+            puzzleLays.erase(p.key);
             p.matter = false;
             for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
                 if (!z->devices.Holds(p.key)) continue;
@@ -267,12 +323,21 @@ namespace vortex::net {
         for (const sim::PuzzlePlacement& p : puzzlePlan) solved += PuzzleSolved(p.key) ? 1u : 0u;
         const PuzzleServerStats& s = puzzleStats;
         return std::format("Puzzle: server: {} sites planned, laid {} (refused {}), built {}, taken away {}, forgotten {}, {} solved now ({} times), lit {}, dark {}, "
-                           "wrong orders {}, moves {}, ops {}, live {} devices of {} sites in {} zones, at most {} in one zone, {} voxel scans, lay at most {:.1f} ms, step at most {:.3f} ms",
+                           "wrong orders {}, moves {}, ops {}, live {} devices of {} sites in {} zones, at most {} in one zone, {} voxel scans, lay mean {:.2f} ms a tick, at most {:.1f} ms, step mean {:.4f} ms, at most {:.3f} ms",
                            puzzlePlan.size(), s.laid, s.refused, s.built, s.removed, s.forgotten, solved, s.solved, s.lit, s.dark, s.wrongOrders, s.moves, s.ops, live,
-                           sites, zoneSet.zones.size(), s.maxLive, scans, s.maxLayMs, s.maxStepMs);
+                           sites, zoneSet.zones.size(), s.maxLive, scans, s.layTicks > 0 ? s.layMs / static_cast<double>(s.layTicks) : 0.0, s.maxLayMs,
+                           s.steps > 0 ? s.stepMs / static_cast<double>(s.steps) : 0.0, s.maxStepMs);
     }
 
     void Server::SetPuzzles(std::span<const PuzzleSiteDesc> sites) { m_Impl->SetPuzzles(sites); }
+
+    std::string Server::PuzzlePlaceProblem(const PuzzleSiteDesc& site) const {
+        const sim::Simulation& sim = *m_Impl->SpawnZone().simulation;
+        sim::PuzzleTemplate t;
+        if (!sim::BuildPuzzleTemplate(site.name, sim.WorldMaterialIds(), sim.World().VoxelSize(), site.origin, t)) return "no such template";
+        const char* why = m_Impl->BadPuzzlePlace(t);
+        return why ? why : "";
+    }
 
     bool Server::PuzzleBuilt(uint32_t key) const {
         const auto& zones = m_Impl->zoneSet.zones;

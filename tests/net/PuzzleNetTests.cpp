@@ -136,7 +136,7 @@ TEST(PuzzleSession, AHalfSolvedSiteKeepsItsStateWhenItsZoneEnds) {
     ASSERT_TRUE(f.Join());
     const uint8_t sa = a.client->Slot(), sb = b.client->Slot();
     ASSERT_TRUE(f.server.TeleportPlayer(sa, Beside(site, 44.0f)));
-    ASSERT_TRUE(Until(f, [&] { return f.server.ZoneCount() == 2 && f.server.PuzzleBuilt(site.key); })) << f.server.PuzzleLine();
+    ASSERT_TRUE(Until(f, [&] { return f.server.ZoneOfSlot(sa) != f.server.ZoneOfSlot(sb) && f.server.PuzzleDevicesLive(sa) == 3; })) << f.server.PuzzleLine();
     const uint32_t first = f.server.ZoneOfSlot(sa);
     ASSERT_EQ(f.server.PuzzleDevicesLive(sa), 3u);
     EXPECT_EQ(f.server.PuzzleDevicesLive(sb), 0u);
@@ -163,7 +163,7 @@ TEST(PuzzleSession, AHalfSolvedSiteKeepsItsStateWhenItsZoneEnds) {
     // Both leave and a comes back alone: whatever zone holds the site, its state is the same.
     ASSERT_TRUE(f.server.TeleportPlayer(sa, glm::vec3(-400.0f, kGroundMetres + 0.1f, 0.0f)));
     ASSERT_TRUE(f.server.TeleportPlayer(sb, glm::vec3(4.0f, kGroundMetres + 0.1f, 0.0f)));
-    ASSERT_TRUE(Until(f, [&] { return !f.server.PuzzleBuilt(site.key); })) << f.server.PuzzleLine();
+    ASSERT_TRUE(Until(f, [&] { return !f.server.PuzzleBuilt(site.key) && f.server.ZoneOfSlot(sa) != f.server.ZoneOfSlot(sb); })) << f.server.PuzzleLine();
     ASSERT_TRUE(f.server.TeleportPlayer(sa, Beside(site)));
     ASSERT_TRUE(Until(f, [&] { return f.server.PuzzleDevicesLive(sa) == 3; })) << f.server.PuzzleLine();
     EXPECT_NE(f.server.ZoneOfSlot(sa), first);
@@ -202,7 +202,8 @@ TEST(PuzzleSession, AnIdleCellTakesThePuzzleBackToItsStart) {
     ASSERT_TRUE(f.server.TeleportPlayer(sa, Beside(site)));
     ASSERT_TRUE(f.server.TeleportPlayer(sb, Beside(site, 2.0f)));
     ASSERT_TRUE(Until(f, [&] { return f.server.PuzzleBuilt(site.key); })) << f.server.PuzzleLine();
-    const glm::vec3 plate = Spot(t.solution.front().aim);
+    const sim::Sensor& weight = t.devices.front().sensor;
+    const glm::vec3 plate = Spot(glm::dvec3(weight.min.x + weight.max.x, 2 * weight.min.y, weight.min.z + weight.max.z) * 0.5 * static_cast<double>(kVoxel));
     ASSERT_TRUE(f.server.TeleportPlayer(sa, plate + glm::vec3(-0.4f, 0.2f, 0.0f)));
     f.Passes(120);
     EXPECT_FALSE(f.server.PuzzleSolved(site.key)) << "one player is too light";

@@ -1248,20 +1248,42 @@ int RunServer(int argc, char** argv, uint32_t run) {
                 places.emplace_back(hi - lo, glm::dvec3(c.x, middle, c.y));
             }
         std::stable_sort(places.begin(), places.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-        if (places.size() < puzzleNames.size() || places[puzzleNames.size() - 1].first > 6.0) {
-            Log::Error("--bot-puzzle: no level ground for {} puzzle(s) near the spawn", puzzleNames.size());
+        for (const auto& [rough, at] : places) {
+            if (puzzleSites.size() == puzzleNames.size() || rough > 6.0) break;
+            const size_t i = puzzleSites.size();
+            net::PuzzleSiteDesc site{puzzleNames[i], static_cast<uint32_t>(i + 1), server.Simulation().World().WorldToVoxel(at + glm::dvec3(0.0, 0.01, 0.0))};
+            if (server.PuzzlePlaceProblem(site).empty()) puzzleSites.push_back(std::move(site));
+        }
+        if (puzzleSites.size() < puzzleNames.size()) {
+            Log::Error("--bot-puzzle: level ground for {} of {} puzzle(s) near the spawn", puzzleSites.size(), puzzleNames.size());
             return 2;
         }
-        for (size_t i = 0; i < puzzleNames.size(); ++i)
-            puzzleSites.push_back({puzzleNames[i], static_cast<uint32_t>(i + 1), server.Simulation().World().WorldToVoxel(places[i].second + glm::dvec3(0.0, 0.01, 0.0))});
         server.SetPuzzles(puzzleSites);
     }
-    auto puzzleBusy = [&] { return puzzleAt < puzzleSites.size(); };
+    // After the last puzzle the bots go to the middle of the sites and rest there: the seals stand still, and every window is settled.
+    bool puzzlesRested = puzzleSites.empty();
+    auto puzzleBusy = [&] { return !puzzlesRested; };
     auto puzzleStep = [&] {
         if (!puzzleBusy()) return;
         for (const BotClient& b : bots)
             if (!b.bot || !b.bot->GetSimulation() || b.bot->GetClient().State() != net::ClientState::Playing || !b.bot->GetClient().Predicting()) return;
         const uint32_t tick = server.TickNumber();
+        if (puzzleAt == puzzleSites.size()) {
+            if (puzzleStage == 0) {
+                const sim::RegionDesc& r = server.Region();
+                const glm::dvec2 mid = 0.5 * glm::dvec2(r.playMinChunk + r.playMaxChunk) * static_cast<double>(voxel::kChunkSize) * static_cast<double>(r.terrain.voxelSize);
+                for (size_t i = 0; i < bots.size(); ++i) {
+                    const double x = mid.x + 1.5 * static_cast<double>(i);
+                    if (const std::optional<glm::dvec3> g = groundAt(x, mid.y)) server.TeleportPlayer(bots[i].bot->GetClient().Slot(), glm::vec3(*g) + glm::vec3(0.0f, 0.3f, 0.0f));
+                }
+                puzzleStage = 1;
+                puzzleSince = tick;
+            }
+            bool synced = true;
+            for (const BotClient& b : bots) synced = synced && b.bot->GetClient().Synced();
+            puzzlesRested = tick - puzzleSince > 1800 || (synced && tick - puzzleSince > 600);
+            return;
+        }
         const net::PuzzleSiteDesc& site = puzzleSites[puzzleAt];
         const double vs = static_cast<double>(server.Simulation().World().VoxelSize());
         const glm::dvec3 origin = glm::dvec3(site.origin) * vs;
@@ -1310,8 +1332,9 @@ int RunServer(int argc, char** argv, uint32_t run) {
                 puzzleSolvedTick = tick;
                 next(4);
             } else if (tick - puzzleSince > 3600) {
-                Log::Error("Puzzle: bot 0: {} NOT solved after 60 s (step {}, {} casts)", site.name, bots[0].bot->Puzzle()->Step() + 1,
-                           bots[0].bot->Puzzle()->Casts());
+                const glm::vec3 at = bots[0].bot->GetClient().Player().position;
+                Log::Error("Puzzle: bot 0: {} NOT solved after 60 s (step {}, {} casts, at ({:.2f}, {:.2f}, {:.2f}))", site.name, bots[0].bot->Puzzle()->Step() + 1,
+                           bots[0].bot->Puzzle()->Casts(), at.x, at.y, at.z);
                 end(false);
             }
         } else {

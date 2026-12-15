@@ -565,6 +565,8 @@ export namespace vortex::net {
         /// @brief [pz-2] The puzzle sites of this server (puzzles.md "Where state lives"), in place of those it had: each sim
         /// zone builds the ones near its players. Tests and `vortex_server --bot-puzzle`.
         void SetPuzzles(std::span<const PuzzleSiteDesc> sites);
+        /// @brief Why SetPuzzles would refuse `site` beside the sites it has now; empty: it takes it.
+        std::string PuzzlePlaceProblem(const PuzzleSiteDesc& site) const;
         /// @brief A sim zone holds the devices of site `key` now.
         bool PuzzleBuilt(uint32_t key) const;
         /// @brief Every seal of site `key` is open.
