@@ -219,7 +219,8 @@ namespace vortex::sim {
         // The doors (castle-siege.md "Gates and doors"): G1's and G2's double leaves and the postern, oak bound with iron on a
         // wooden hinge column, standing open inward as the castle stands open; each has a bar on its inner side
         // (sim::DoorBar: thrown, the door is Locked to the outer side). Plan points (x east, height, z south).
-        {
+        // They hang in the rooms' frame: a shell without rooms has none.
+        if (!plan.rooms.empty()) {
             const auto addDoor = [&](glm::vec3 hinge, glm::vec3 end, float height, glm::vec3 inside) {
                 const glm::vec3 a = voxel::FortFramePoint(plan, hinge), b = voxel::FortFramePoint(plan, end);
                 const glm::vec3 in = voxel::FortFramePoint(plan, inside);

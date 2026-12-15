@@ -59,7 +59,7 @@ export namespace vortex::voxel {
 
     /// @brief Bumped whenever a table of the stamper changes (the lean-to kits, the glyph font): FortPlanHash mixes it in,
     /// because it hashes the records and not the tables.
-    inline constexpr uint32_t kFortStampRevision = 4;
+    inline constexpr uint32_t kFortStampRevision = 5;
 
     /// @brief Whether the glyph of `c` (A-Z, 0-9, the space, and the tally marks '|' (2 marks) and '!' (1 mark); any other
     /// is blank) covers its voxel (column, row), row 0 at the top.
@@ -116,9 +116,10 @@ export namespace vortex::voxel {
         WeakSpots,   ///< the filled-in gate, the shored bay, the drain, the chute, the well
         Tunnel,      ///< the secret stair tunnel, its plug and the cistern
         Interiors,   ///< the rooms' fit-out (castle-interiors.md): furniture, hangings, carved letters
-        KeepWall,    ///< the wall round the keep on the edge of its rock
+        KeepWall,    ///< the shield wall: the curtain's high run on the uphill side
+        Terraces,    ///< the terraces' retaining walls and streets
     };
-    inline constexpr int kFortParts = 22;
+    inline constexpr int kFortParts = 23;
 
     /// @brief The name of a part in logs and on the bench's command line ("curtain", "gate-towers", ...; "none").
     const char* FortPartName(FortPart part);
@@ -147,7 +148,8 @@ export namespace vortex::voxel {
         float clearAt = -1.0e30f;    ///< Wall: no buttress within 3 m of this distance along the run (the culvert)
         float flatA = 0.0f;          ///< Wall: the walk stays level this far from a and from b (beside a tower), ramping
         float flatB = 0.0f;          ///<       between
-        uint8_t caps = 0;            ///< Tunnel: 1 a wall at a with a crawl-sized doorway, 2 a wall at b
+        uint8_t caps = 0;            ///< Tunnel: 1 a wall at a with a crawl-sized doorway, 2 a wall at b. Wall: 1 a plain
+                                     ///<       face whose merlons step with the walk, 2 a plain parapet (a retaining wall)
         uint8_t trim = 0;            ///< FortTrim bits
         FortBuilding building = FortBuilding::Stables;   ///< LeanTo: its kind
         glm::vec2 out{0.0f};         ///< LeanTo: into the bailey (away from the wall). Scaffold: away from the face
@@ -309,6 +311,8 @@ export namespace vortex::voxel {
         /// Each ward's terrace over `base` (the barbican, the outer ward (0), the core, the Horn, the keep's rock): the
         /// design's levels -1, 0, 4, 10, 12 on a flat site.
         std::array<float, 5> terraces{};
+        /// The terraces' floors over `base`, downhill to uphill (castle-siege.md "The castle on its hill").
+        std::vector<float> levels;
         /// The wards' terraces as pads (FortLift; the last that holds a point wins). Outside them the lift is 0: a height
         /// there is over the outer ward's terrace.
         std::vector<FortPad> pads;

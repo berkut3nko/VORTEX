@@ -111,6 +111,7 @@ namespace vortex::voxel {
         case FortPart::Tunnel: return "tunnel";
         case FortPart::Interiors: return "interiors";
         case FortPart::KeepWall: return "keep-wall";
+        case FortPart::Terraces: return "terraces";
         }
         return "?";
     }
@@ -240,26 +241,9 @@ namespace vortex::voxel::fortplan {
         Frame();
         Terrain();
         Walls();
-        KeepWall();
-        Blocks();
-        Gatehouse();
-        Gates();
-        Keep();
         Stairs();
-        Walkway();
-        Hall();
-        LeanTos();
-        Market();
-        WeakSpots();
-        Kitchen();
-        Jail();
-        Armory();
-        LivingRooms();
-        MageTower();
-        LightsAndProps();
-        Spawns();
-        SiegeChecks();
-        Rooms();
+        Blocks();
+        KeepTower();
         return std::move(plan);
     }
 

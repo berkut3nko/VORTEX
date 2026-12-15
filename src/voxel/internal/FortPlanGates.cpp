@@ -194,7 +194,7 @@ namespace vortex::voxel::fortplan {
         mark(FortPart::Keep);
     }
 
-    void FortPlanner::Stairs() {
+    void FortPlanner::KeepStairs() {
         // 9. The keep's timber stair (castle-siege.md "Room list", fortress.md N5): 1.5 m wide from the core's floor up the
         // Anvil's face to a landing at the keep's door; posts under each 2 m. It is a joint (castle-siege.md "The castle on
         // its hill" 4): its rise is the keep's terrace over the core's, a step of 0.25 m a 0.25 m. Up to 8 m it is one

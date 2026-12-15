@@ -158,7 +158,8 @@ namespace vortex::voxel::fortplan {
         } else if (Dot(n, (r.a + r.b) * 0.5f - plan.keep) < 0.0f) {
             n = -n;   // outward, away from the keep
         }
-        const int buttresses = len > 10.0f ? int(std::floor(len / 7.0f)) : 0;
+        const bool plainFace = (r.caps & 1) != 0, plainParapet = (r.caps & 2) != 0;
+        const int buttresses = len > 10.0f && !plainFace ? int(std::floor(len / 7.0f)) : 0;
         const float spacing = len / float(buttresses + 1);
         for (int z = lo.z; z < hi.z; ++z)
             for (int x = lo.x; x < hi.x; ++x) {
@@ -173,6 +174,9 @@ namespace vortex::voxel::fortplan {
                 const bool buttress = k >= 1 && k <= buttresses && std::abs(t - tb) <= 0.75f &&
                                        !(r.gapHi >= r.gapLo && tb > r.gapLo - 3.0f && tb < r.gapHi + 3.0f) && std::abs(tb - r.clearAt) > 3.0f;
                 const float walk = FortWalk(r, t);
+                // On a plain face each merlon and its embrasure stand level, over the higher end of their stretch of walk.
+                const float stretch = 2.75f * std::floor((t + 50.0f) / 2.75f) - 50.0f;
+                const float rest = plainFace ? std::max(FortWalk(r, stretch), FortWalk(r, stretch + 2.75f)) : walk;
                 const int y0 = std::max(lo.y, int(std::floor((g - kFoundation) / vs)));
                 const bool hoard = (r.trim & FortTrim_Hoarding) != 0;
                 const float beat = t + 50.0f - 2.0f * std::floor((t + 50.0f) / 2.0f);
@@ -251,11 +255,11 @@ namespace vortex::voxel::fortplan {
                         else if (s > r.half - 0.75f || s < -r.half + 0.75f || ym >= walk - 0.5f)
                             id = m.ashlar;
                         set(x, y, z, id);
-                    } else if (s >= r.half - 0.5f && s <= r.half && (ym < walk + kParapet || (ym < walk + kParapet + kMerlon && Merlon(t + 50.0f)))) {
+                    } else if (s >= r.half - 0.5f && s <= r.half && (ym < rest + kParapet || (!plainParapet && ym < rest + kParapet + kMerlon && Merlon(t + 50.0f)))) {
                         // An arrow slit (one voxel wide) through every second merlon.
                         const float along = t + 50.0f, merlon = std::floor(along / 2.75f);
-                        const bool slit = int(merlon) % 2 == 0 && std::abs(along - (merlon * 2.75f + 1.0f)) < 0.07f && ym >= walk + 0.5f &&
-                                          ym < walk + kParapet + kMerlon - 0.25f;
+                        const bool slit = !plainParapet && int(merlon) % 2 == 0 && std::abs(along - (merlon * 2.75f + 1.0f)) < 0.07f && ym >= rest + 0.5f &&
+                                          ym < rest + kParapet + kMerlon - 0.25f;
                         // A doorway through the parapet onto the hoarding every 4 m.
                         const float door = t + 50.0f - 4.0f * std::floor((t + 50.0f) / 4.0f);
                         const bool doorway = (hoard && door >= 1.75f && door < 2.5f && ym < walk + 2.0f) || (t >= r.patchLo + 0.5f && t <= r.patchHi - 0.5f);
