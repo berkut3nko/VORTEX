@@ -288,6 +288,20 @@ The bake takes 0.28 s on the client when a map loads (m), and the texture takes 
 | Round the castle | 269-372 us | 251-407 us | 9759 to 9990 (+2.4 %) |
 | Round 7 sites | 100-146 us | 107-194 us | 7707 to 7780 (+0.9 %) |
 
+The whole frame on the GPU, Intel Graphics (Core Ultra), sum of the passes, the fastest of 3 rounds on 2026-12-16 with
+other builds on the PC. "Before" is the build without the colour map and the relief.
+
+| View | Before (m) | With both (m) | Chunk slots |
+|---|---|---|---|
+| `far` (G21's camera) | 6.55 ms | 6.76 ms | 3557 -> 3569 |
+| `probe` | 12.45 ms | 12.43 ms | 4532 -> 4553 |
+| `lake` | 9.84 ms | 9.88 ms | 3356 -> 3357 |
+| `foot` | 12.90 ms | 12.87 ms | 4606 -> 4705 |
+
+The difference is at most 0.21 ms, and one build varies more than that from round to round. The map does not flicker: 2
+frames in a row differ by the same amount with it and with `--no-land-tint` (0.09 % and 0.08 % of the pixels change by
+more than 8 of 255).
+
 ## Rules for every stage
 
 - **Presentation** (`[ground-1]`, `[ground-2]`, `[ground-3]`, `[ground-8]`): the client only. It may use floats and libm.
