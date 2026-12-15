@@ -482,6 +482,10 @@ export namespace vortex::net {
         SyncBox Window() const;
         /// @brief The window follows the player (sim::ClientWindowMoves with ClientSettings::windowChunks).
         bool WindowMoves() const;
+        /// @brief ClientSettings::windowChunks after the Welcome: at most the server's limit (ServerWindowLimit).
+        int32_t WindowChunks() const;
+        /// @brief The Welcome's maxWindowChunks: the widest client window the server's zones hold (0: no limit).
+        uint8_t ServerWindowLimit() const;
         /// @brief Chunks within ClientSettings::startRadius of the player (the spawn before the
         /// prediction starts) that are not current yet: what the start gate waits for (the game's
         /// JOINING line). 0 once predicting.

@@ -153,6 +153,18 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   window of 66 ticks (turn 1) and 42 ticks (turn 2); a strike pushes the feet 1.45-2.21 m; a crumbling block drops a
   standing player 83 ticks after it stood on it. Not built: pressure plates, goblins hurt by traps, tells by sound and
   dust (`[trap-2]`). The land golden hash moves (buildHash).
+- **The view distance in a session (2026-12-11):** built, reviewed by an assistant,
+  not by the owner; owner check 75. The owner: "graphical changes such as render distance doesn`t work it saves param
+  but fog on same distance". A session client kept a 48-chunk window whatever the setting. Now it takes the setting,
+  at most the server's limit: `Welcome::maxWindowChunks` (protocol 35), the widest window the server's sim zones hold
+  with a lone zone's 12 chunks of room (`net::MaxClientWindowChunks`: the zone window less 24). The world session
+  (`zone_window` 72) holds 48, so the live server keeps 92 m and the settings row says `(server limit 92 m)`; a session
+  file with `zone_window` 88 holds 64 (124 m). A server clamps a peer's window to its limit in the leash and the zones.
+  The window is built once, so the change applies at the next join (offline at the next start, as before). The other
+  Graphics settings were checked: each applies at once, offline and in a session. Measured on the world map at the
+  plaza (this PC, headless): 48 chunks 3126 store slots, GPU sum 2.54 ms; 64 chunks 6423 slots, 2.67 ms; the
+  structure lights the session client makes since [tower-2d] cost nothing measurable (GPU sum 2.51 ms with them,
+  2.57-2.59 ms with `--no-land-lights`). [design/game-ui.md](design/game-ui.md) "Settings".
 - **[tower-2d] the floorless summit tower (2026-12-10, branch `feature/tower-harder`):** built, reviewed by an
   assistant, not by the owner; owner check 66. The owner played the decks on the live build: "Summit tower is bad, make
   it floorless, maybe like big spiral stairs with broken segments, moveable elements as traps", and "everything stays
@@ -241,8 +253,8 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   one context prompt; the key hints and the mode panel move to the settings page's Controls tab. The settings page
   has four tabs (Graphics, Controls, Audio, Gameplay) and graphics presets Low (the default, the old values) /
   Medium / High / Ultra: render scale up to 200 %, fog and sky detail, the offline view distance 92-124 m. Client
-  only: no wire, protocol or player rule change. Costs: game-ui.md "Graphics presets and their cost". Not done: a
-  session's view distance (its window stays 48 chunks), items on the hotbar.
+  only: no wire, protocol or player rule change. Costs: game-ui.md "Graphics presets and their cost". Not done: items
+  on the hotbar (the session's view distance came on 2026-12-11, the entry above).
 - **The live world server's end and three border bugs (2026-12-09, branch `feature/server-crash`):** built, not
   reviewed by the owner. (1) The server ended its session when a spell's op met a chunk its sim zone had not loaded
   (a carve under the floor or over the top of the full-height window, or into a moving zone's loading strip). A
@@ -603,7 +615,7 @@ never been measured.
 
 ## State
 
-Tests: **1720** in ctest: 1712 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1723** in ctest: 1715 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

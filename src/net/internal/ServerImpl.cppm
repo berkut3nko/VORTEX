@@ -532,6 +532,9 @@ namespace vortex::net {
         SyncBox ZoneBox(const Zone& z) const;            // its window as a sync box (the region's for a fixed window)
         Zone& ZoneHolding(const SyncBox& box) const;     // the first zone whose window holds `box`, else the spawn's
         int32_t ClientHalf(const Peer& p) const;         // half its client window
+        int32_t ClientWindowCap() const;                 // net::MaxClientWindowChunks of the session (0: none)
+        int32_t ClientWindowOf(const Peer& p) const;     // its client window, at most the cap (the default before one)
+        int32_t JoinerHalf() const;                      // half the widest window a joiner may take (the cap, else the default)
         Audience ZoneAudience() const;                   // the current zone's players
         glm::dvec3 ZoneFocus(Zone& z) const;
         std::vector<glm::dvec3> ZoneColliderFocus(const Zone& z) const;

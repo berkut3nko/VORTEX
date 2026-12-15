@@ -71,6 +71,7 @@ export namespace vortex::net {
     ///     wind-ups), FoeThrows 32 (the gang's throws), DamageCause::Gang 9.
     /// 34: traps.md [trap-1]: DamageCause::Trap 8 (KillNotice), MechanismKind Drop 12 and Blade 16 in the mechanism
     ///     spawn (no byte added).
+    /// 35: Welcome::maxWindowChunks (+1 B, the last byte): the widest client window the server's zones hold.
     /// 37: puzzles.md [pz-2]: MechanismKind 7-11 in the mechanism spawn, with the puzzle block after its segments (look u8,
     ///     input count u8, 4 B per input of a seal).
     inline constexpr uint16_t kProtocolVersion = 37;
@@ -173,6 +174,10 @@ export namespace vortex::net {
         /// T_run + zoneLeadTicks (magic.md "Why zones, and why the lead").
         uint8_t zoneLeadTicks = 24;
         static constexpr uint8_t kMaxZoneLeadTicks = 60;
+        /// The widest client window (chunks) the server's zones hold (net::MaxClientWindowChunks; u8 after the zone lead,
+        /// protocol 35): a client takes min(its own, this). 0: no limit (a fixed server window). Even, at most
+        /// kMaxClientWindowChunks.
+        uint8_t maxWindowChunks = 0;
         /// [wp-7] The fight fields (7 B after the probes; fight.md "Wire"): mode, maxHealth, maxCharges,
         /// chargeTicks, respawnTicks. A sandbox session sends mode 0, max charges 0.
         struct Fight {
