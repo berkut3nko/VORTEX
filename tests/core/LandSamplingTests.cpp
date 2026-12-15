@@ -132,7 +132,7 @@ TEST(LandSampling, GoldenHash) {
     const LandGeneratorSettings meadowSettings = SampleSettings(*meadow);
     const LandRelief meadowRelief = PlanLandRelief(*meadow, meadowSettings, {}, {});
     const auto meadowGenerator = CreateLandGenerator(meadow, meadowSettings);
-    int rock = 0;   // columns with stone on the ground, at its own height: an outcrop, not a boulder
+    int rock = 0;   // columns with stone on the ground: nearly all of them are outcrops, boulders cover a few hundred
     for (int cz = -16; cz < 16; ++cz)
         for (int cx = -16; cx < 16; ++cx)
             for (int row = 1; row <= 3; ++row) {
@@ -148,7 +148,7 @@ TEST(LandSampling, GoldenHash) {
                         if (y >= 0 && y < kChunkSize) rock += chunk->ids[Chunk::VoxelIndex(x, y, z)] == s.materials.stone;
                     }
             }
-    EXPECT_GT(rock, 500);
+    EXPECT_GT(rock, 10000);
     std::printf("LandSampling golden hash: 0x%016llxull\n", static_cast<unsigned long long>(h));
     EXPECT_EQ(h, kLandSamplingGoldenHash);
 }

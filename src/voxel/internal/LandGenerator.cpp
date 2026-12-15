@@ -74,10 +74,12 @@ namespace vortex::voxel {
             return (height + (Noise(seed + 30u, x / 90.0f, z / 90.0f) - 0.5f) * 14.0f + (Noise(seed + 31u, x / 22.0f, z / 22.0f) - 0.5f) * 1.8f) / kLedge;
         }
 
-        /// 0..1: how far a layer stands out as a ledge at a point. Each layer runs out in its own places: one spacing over
-        /// a whole mountain reads as terraced fields.
-        float LedgeShare(uint32_t seed, int layer, float x, float z) {
-            const float group = Smooth(0.28f, 0.46f, Noise(seed + 38u, x / 36.0f, z / 36.0f));
+        /// 0..1: where a rock has ledges at all.
+        float LedgeGroup(uint32_t seed, float x, float z) { return Smooth(0.28f, 0.46f, Noise(seed + 38u, x / 36.0f, z / 36.0f)); }
+
+        /// 0..1: how far a layer stands out as a ledge at a point of a group. Each layer runs out in its own places: one
+        /// spacing over a whole mountain reads as terraced fields.
+        float LedgeShare(float group, uint32_t seed, int layer, float x, float z) {
             return group <= 0.0f ? 0.0f : group * Smooth(0.42f, 0.6f, Noise(seed + 44u + uint32_t(layer) * 1013u, x / 24.0f, z / 24.0f));
         }
 
@@ -238,13 +240,12 @@ namespace vortex::voxel {
                     const float gully = Crease(Noise(s.seed + 34u, wx / 46.0f, wz / 46.0f), 0.3f);
                     h += r.rock * ((Noise(s.seed + 35u, x / 38.0f, z / 38.0f) - 0.5f) * 3.0f - 2.4f * gully * gully);
                     // Ledges: a tread that climbs little, then a face. Where a layer runs out, the slope goes through.
-                    const float q = Layer(s.seed, x, z, h), layer = std::floor(q), f = q - layer;
-                    const int n = int(layer);
-                    const float ledge = r.rock * LedgeShare(s.seed, n, x, z);
-                    if (ledge > 0.0f) {
+                    if (const float group = LedgeGroup(s.seed, x, z); group > 0.0f) {
+                        const float q = Layer(s.seed, x, z, h), layer = std::floor(q), f = q - layer;
+                        const int n = int(layer);
                         const float tread = 0.55f + 0.27f * HashToFloat(Hash3(n, 0, 0, s.seed + 45u));
                         const float step = f < tread ? f / tread * kTreadRise : kTreadRise + (1.0f - kTreadRise) * (f - tread) / (1.0f - tread);
-                        h += ledge * (step - f) * kLedge;
+                        h += r.rock * LedgeShare(group, s.seed, n, x, z) * (step - f) * kLedge;
                     }
                 }
                 if (r.soil > 0.0f) {
@@ -586,7 +587,7 @@ namespace vortex::voxel {
                                         if (f > 0.86f - seam && f < 0.86f) {
                                             if (const int n = int(std::floor(q)); n != shareOf) {
                                                 shareOf = n;
-                                                share = LedgeShare(m_S.seed, n, wx, wz);
+                                                share = LedgeShare(LedgeGroup(m_S.seed, wx, wz), m_S.seed, n, wx, wz);
                                             }
                                             if (f > 0.86f - seam * share) id = mat.stoneDark;
                                         }

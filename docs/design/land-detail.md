@@ -124,7 +124,7 @@ plan keep the ground without it (`LandHeight`). So no site, road or castle moves
 | Gullies | mountain, rocky isle | creases of warped 46 m noise cut 0-2.4 m |
 | Buttresses | the same | 38 m noise moves the ground by 1.5 m up or down |
 | Ledges | the same | layers of 4.4 m that tilt slowly (90 m noise): 55 to 82 % of a layer is a tread that climbs 0.7 m, the rest is a face that climbs 3.7 m. Each layer has its own face and runs out in its own places (24 m noise), so the spacing is uneven and the slope goes through between them |
-| Dark seams | in rock, at the top of some faces; a seam ends with its ledge | `stoneDark`, up to 0.6 m thick. A crater shows them too |
+| Dark seams | in all steep rock, a sea cliff and a road cut too, at the top of some layers; a seam ends where its layer runs out | `stoneDark`, up to 0.6 m thick. A crater shows them too |
 | Hummocks, swales | meadow, forest | 15 m noise of 0.45 m up or down; soft channels 0.8 m deep |
 | Outcrops | meadow, forest, in groups | up to 5 slabs of rock, 0.25 m each, so a player steps up nearly everywhere. No tree and no flower stands on them |
 | Dunes | desert | crests 2 m high and about 50 m long, across one wind |
