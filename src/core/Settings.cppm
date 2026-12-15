@@ -43,7 +43,7 @@ export namespace vortex {
         int uiVolume = 80;
         int musicVolume = 70;
         // [ui-1] (game-ui.md "Settings"):
-        int viewChunks = 48;                         ///< The offline world window across in chunks; 48, 56 or 64 (64 keeps the store under 7000); at the next start
+        int viewChunks = 48;                         ///< The world window across in chunks; 48, 56 or 64 (64 keeps the store under 7000); at the next start offline, at the next join in a session (at most the server's limit)
         FogSetting fog = FogSetting::Low;            ///< RenderSettings::fogPreset
         bool skyDetail = false;                      ///< RenderSettings::skyDetail
         FrameRateCorner frameRate = FrameRateCorner::Off;
@@ -118,6 +118,15 @@ export namespace vortex {
         SettingsTab Tab() const { return m_Tab; }
         /// @brief Shows `tab` with the focus on its first item.
         void SetTab(SettingsTab tab);
+        /// @brief The view distance's note: "next start" offline; in a session "server limit N m" past the limit, else
+        /// "next join".
+        std::string ViewDistanceNote(int viewChunks) const;
+        /// @brief In a session: the server's window limit (chunks; 0 none). The view distance then reads "(server limit N m)"
+        /// while the setting is past it, else "(next join)"; offline (the default) "(next start)".
+        void SetSessionView(int limitChunks) {
+            m_Session = true;
+            m_ViewLimit = limitChunks;
+        }
         /// @brief The read-only text under the Controls tab's items: lines of `key|what it does` (the game's keys).
         void SetControlsText(std::string text) { m_Controls = std::move(text); }
         /// @brief The focused item's index (a change is a move: the game's menu sound).
@@ -138,6 +147,8 @@ export namespace vortex {
         GameSettings m_Settings;
         SettingsTab m_Tab = SettingsTab::Graphics;
         std::string m_Controls;
+        bool m_Session = false;
+        int m_ViewLimit = 0;
         std::vector<int> m_Ids;
         std::array<HudRect, kSettingsTabs> m_Tabs{};
         int m_Scale = 1;

@@ -175,7 +175,7 @@ TEST(Mechanisms, WireSizes) {
 TEST(Mechanisms, SnapshotCarriesTheUseResultAndTheHoldPitch) {
     EXPECT_EQ(net::kSnapshotOwnerBytes, 65u) << "[wp-7]'s 39 + lastUseTick 4 + useResult 1 + [mag-8]'s magic state 19 + killSeq 1 + spellCharge 1";
     EXPECT_EQ(net::kSnapshotPlayerBytes, 20u) << "[wp-7]'s 17 + holdPitch 1 + [mag-2]'s statusBits 1 + charge 1";
-    EXPECT_EQ(net::kProtocolVersion, 34u);   // 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2]; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2] ropes in sessions and [mech-5] (27: [castle-6])
+    EXPECT_EQ(net::kProtocolVersion, 35u);   // 35: Welcome::maxWindowChunks; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2]; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2] ropes in sessions and [mech-5] (27: [castle-6])
 
     net::Snapshot s;
     s.tick = 10;
@@ -2092,7 +2092,7 @@ TEST(Traps, TheWireCarriesTheTrapKindsAndTheCause) {
     ASSERT_TRUE(net::Decode(net::Encode(k), back));
     EXPECT_EQ(back.cause, sim::DamageCause::Trap);
     EXPECT_EQ(static_cast<uint8_t>(sim::DamageCause::Trap), 8);
-    EXPECT_EQ(net::kProtocolVersion, 34);
+    EXPECT_GE(net::kProtocolVersion, 34);   // the trap kinds and the cause came with 34
     EXPECT_EQ(static_cast<uint8_t>(scene::MechanismKind::Drop), 12);
     EXPECT_EQ(static_cast<uint8_t>(scene::MechanismKind::Blade), 16);
 }

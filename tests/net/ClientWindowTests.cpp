@@ -567,3 +567,35 @@ TEST(ClientWindow, AJoinerStartsBeforeAFarBaselineEnds) {
     EXPECT_LT(cs.joinStartTicks, cs.baselineEndTicks) << "the player waited for the far baseline";
     f.ExpectSameWorld(bot);
 }
+
+// The view distance online: a server with sim zones names the widest client window they hold in its Welcome
+// (net::MaxClientWindowChunks); a client that asks for more takes that limit, one that asks for less keeps its own. A
+// server with a fixed window names no limit.
+TEST(ClientWindow, TheServersZonesLimitTheClientWindow) {
+    net::ServerSettings s = Settings();
+    s.session.region.playMinChunk = {-150, -150};
+    s.session.region.playMaxChunk = {150, 150};
+    s.session.serverWindowChunks = 64;
+    s.session.zoneWindowChunks = 56;   // holds client windows of 32 chunks
+    Field f(s);
+    ASSERT_TRUE(f.started);
+    net::ClientSettings wide, narrow;
+    wide.windowChunks = 40;
+    narrow.windowChunks = 16;
+    Field::Bot& a = f.AddBot(Stand, wide);
+    Field::Bot& b = f.AddBot(Stand, narrow);
+    ASSERT_TRUE(f.Join());
+    EXPECT_EQ(a.client->ServerWindowLimit(), 32);
+    EXPECT_EQ(a.client->WindowChunks(), 32);
+    EXPECT_EQ(a.simulation->World().WindowSize().x, 32);
+    EXPECT_EQ(a.client->Window().size.x, 32);
+    EXPECT_EQ(b.client->WindowChunks(), 16);
+    EXPECT_EQ(b.simulation->World().WindowSize().x, 16);
+
+    Field fixed(Settings());
+    ASSERT_TRUE(fixed.started);
+    Field::Bot& c = fixed.AddBot(Stand, wide);
+    ASSERT_TRUE(fixed.Join());
+    EXPECT_EQ(c.client->ServerWindowLimit(), 0);
+    EXPECT_EQ(c.client->WindowChunks(), 40);
+}

@@ -159,7 +159,7 @@ namespace vortex::net {
         Player& pl = *peer.player;
         if (LeashSpares(peer)) return;
         const SyncBox box = ServerBox();
-        const int32_t clientWindow = peer.hasWindow ? std::max(peer.window.size.x, peer.window.size.z) : 48;
+        const int32_t clientWindow = ClientWindowOf(peer);
         // [castle-8] The loose leash: a member's client window may stand past the event zone's fixed window (its chunks
         // there come from the edit store, or the client makes them); only the move box and one chunk stay inside.
         const int32_t inset = LooseLeash(peer) ? sim::kServerWindowMarginChunks + 3 : clientWindow / 2 + 1 + sim::kServerWindowMarginChunks + 1;
