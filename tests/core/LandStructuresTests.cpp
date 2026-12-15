@@ -438,6 +438,27 @@ TEST(LandStructures, TheGoblinDungeonStandsInTheCave) {
     EXPECT_LE(dungeons, 1);
 }
 
+// goblin-mines.md "What stands today, and the space there is": the rock over each hall, from its roof with the rough
+// steps of 1 m to the ground. `vortex_land --bench` holds the mine on the world map to kMineRockCover; here each hall of a
+// mine planned in the test map's cave is measured against the ground column by column.
+TEST(LandStructures, TheMineKeepsItsRockCover) {
+    const StructureWorld& w = StructureSetup();
+    const LandCave& cave = w.map->cave;
+    ASSERT_TRUE(cave.placed);
+    const LandStructureSite s =
+        PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, w.land.origin + glm::vec2(cave.x[1], cave.z[1]), 0, 9u);
+    const std::vector<MineCover> covers = MineRockCoverOf(*w.map, w.land, s);
+    EXPECT_EQ(covers.size(), 9u) << "every place but the yard, the adit and the scaffold";
+    for (const MineCover& c : covers) {
+        const auto room = std::find_if(s.plan.rooms.begin(), s.plan.rooms.end(), [&](const FortRoom& r) { return std::string_view(r.name) == c.hall; });
+        ASSERT_NE(room, s.plan.rooms.end());
+        EXPECT_NEAR(LandHeight(*w.map, w.land, c.at.x, c.at.y), room->box.max.y + 1.0f + c.cover, 1.0e-3f) << c.hall;
+        const glm::vec3 middle = 0.5f * (room->box.min + room->box.max);
+        EXPECT_LE(c.cover, LandHeight(*w.map, w.land, middle.x, middle.z) - room->box.max.y - 1.0f + 0.5f) << c.hall;
+    }
+    EXPECT_TRUE(MineRockCoverOf(*w.map, w.land, w.plan.sites[0]).empty());
+}
+
 // goblin-mines.md "Lights": the plan has at most 30 lights, and from every walk target at most 12 of those the game draws
 // there (voxel::kMineLightReach) can meet a view of 90 x 60 degrees, in any of 16 directions.
 TEST(LandStructures, TheMineKeepsItsLightBudget) {

@@ -282,7 +282,7 @@ export namespace vortex::voxel {
 
     /// @brief The farthest a mine's light is drawn from the camera (goblin-mines.md "Lights"), metres: the halls behind the
     /// rock cost nothing.
-    inline constexpr float kMineLightReach = 45.0f;
+    inline constexpr float kMineLightReach = 35.0f;
     /// @brief The least rock over the halls of a goblin mine (goblin-mines.md "What stands today, and the space there is").
     inline constexpr float kMineRockCover = 8.0f;
 

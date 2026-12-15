@@ -159,8 +159,10 @@ resolution (1/8 m voxels, the world's).
 
 ## Goblins (`[chr-3]`)
 
-- **Places** (`voxel::PlanGoblins`): 2 goblins per room of the dungeon's `walkTargets` (1 in the guard room near the
-  entrance, 3 in the boss hall, the last one the chief). At most 12.
+- **Places** (`voxel::PlanGoblins`): the homes that the mine's plan names (`LandStructureSite::homes`, goblin-mines.md):
+  2 in the shift hall, 1 in the bunks, 3 in the Great Dig, 1 in the pillar gallery, 2 in the smelter, 3 in the Mother
+  Lode, the last one the chief. At most 12. The set's middle is that of the box round the homes and the way in, so a
+  player in any hall is within `GoblinRules::emptyRadius` (60 m) of it.
 - **State** (`sim::Goblin`): id, feet, yaw, health (50; the chief 360 since [foe-1], 120 before: enemies.md), the capsule (1.1 x 0.35 m; the chief
   1.65 x 0.53 m and drawn at 1.5x since [foe-1]: `sim::GoblinSize`), brain state, target slot, counters of attacks and hits (for the animation on the clients), the retreat
   (once per life, its cover point) and the chief's action (`sim::GoblinAction`, the tick its phase ends, cooldowns, the
