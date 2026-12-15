@@ -71,6 +71,18 @@ namespace vortex::voxel::fortplan {
                 };
                 const bool kerb = road && d > -0.5f && d <= 0.0f && S > g + 0.25f && !nearEnd(r.points[0]) &&
                                   !nearEnd(r.points[size_t(r.corners) - 1]);
+                // A rock's flank: its own stone as a skin, grass on the treads of its ledges.
+                const bool rock = !r.runs.empty();
+                bool tread = false;
+                if (rock && d > 0.0f) {
+                    const glm::vec2 p((float(x) + 0.5f) * vs, (float(z) + 0.5f) * vs);
+                    float steepest = 0.0f;
+                    for (const glm::vec2 e : {glm::vec2(0.25f, 0.0f), glm::vec2(0.0f, 0.25f)}) {
+                        float dn = 0.0f, tn = 0.0f;
+                        steepest = std::max(steepest, std::abs(TerrainSurface(r, p + e, g, dn, tn) - S));
+                    }
+                    tread = steepest < 0.3f;
+                }
                 const float bottom = std::min(g, S) - (d <= 0.0f || S < g ? 1.0f : 0.0f);
                 const int y0 = std::max(lo.y, int(std::floor(bottom / vs))), y1 = std::min(hi.y, int(std::ceil((std::max(g, S) + (kerb ? 0.5f : 0.25f)) / vs)));
                 for (int y = y0; y < y1; ++y) {
@@ -82,7 +94,9 @@ namespace vortex::voxel::fortplan {
                     const float depth = S - ym;
                     uint8_t id = r.fill;
                     if (d <= 0.0f && depth < 0.25f && r.cover != 0) id = r.cover;
-                    else if (d > 0.0f && (r.trim & FortTrim_EarthBank) != 0) id = depth < 0.25f ? m.grass : m.dirt;   // an earth bank
+                    else if (rock) id = d <= 0.0f ? r.fill : depth < 0.25f && tread ? m.grass : depth < 1.0f ? r.id : r.fill;
+                    else if (d > 0.0f && (r.trim & FortTrim_EarthBank) != 0)
+                        id = S < g && S - top > 1.3f * d + 1.5f ? m.stone : depth < 0.25f ? m.grass : m.dirt;   // an earth bank; steeper, the hill's own rock
                     else if (!road && d > -1.0f) id = r.id;   // the faces and the rim
                     set(x, y, z, id);
                 }
@@ -192,7 +206,8 @@ namespace vortex::voxel::fortplan {
                         // Courses a voxel proud: the plinth over the batter, a string course every 3 m, the walk's.
                         const float overBatter = ym - batterTop;
                         const bool band = ym >= walk - 0.25f || (overBatter >= 0.0f && overBatter - 3.0f * std::floor(overBatter / 3.0f) < 0.25f);
-                        float outer = r.half + std::max(flare, band ? 0.125f : 0.0f);
+                        // One column on a wall at any angle: a second one would hang beside a band at another height.
+                        float outer = r.half + std::max(flare, band ? 0.125f * std::max(std::abs(n.x), std::abs(n.y)) : 0.0f);
                         if (buttress && ym < walk - 2.0f) {
                             const float depth = ym < batterTop ? 1.0f + flare : std::max(0.25f, 1.0f - 0.25f * std::floor((ym - batterTop) / 2.0f));
                             outer = std::max(outer, r.half + depth);

@@ -333,7 +333,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 - **[castle-11] the castle on its hill (2026-12-10):** built, not reviewed. After the owner's "structures should
   adapt to terrain": each ward stands on its own terrace on the hill's flank (masonry retaining walls, no platform),
   every part keeps its design height over its ward, and the joints (walks, the walled ramp, the rock stair, a spiral
-  above 8 m) are sized from the real levels; routes round the terraces (the north path, the berms, the neck ditch).
+  above 8 m) are sized from the real levels; routes round the terraces (the north path, the berms).
   The structure bench's `face banked` check holds the walls free of the hill; the fort bench is clean on the world
   map. Open: the owner's windowed look (owner check 69) and more paths between the south terraces.
   [design/castle-siege.md](design/castle-siege.md) "The castle on its hill".
@@ -356,6 +356,10 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   ward stays sheer, and no bank reaches round its corner into that ward. The structure bench's new `hill cut sheer`
   check (under buried) holds it; the fort bench is clean on the world map. Open: the owner's windowed look (owner
   check 69). [design/castle-siege.md](design/castle-siege.md) "The castle on its hill" 8.
+- **The keep's rock as a hill (2026-12-15):** built in part, not reviewed. The owner refused the keep's rock with sheer
+  sides. The rock now falls to the land in ledges, a low wall follows its edge and closes the castle, and the neck ditch
+  is gone. Open: the rock's west face over the core, slopes and steps between the wards, the keep's stepped base, a way
+  for defenders onto the keep's wall. [design/castle-siege.md](design/castle-siege.md) "The castle on its hill" 9.
 - **[castle-8] the castle event on the world server:** built in part, not reviewed. Open: the dome shell, the banner
   poles, the HUD line at the crossing, charges for members. [design/castle-siege.md](design/castle-siege.md#stages).
 - **Magic rules of 2026-12-04 (charged casts, enemies stop spells, larger areas):** built, not reviewed. Open: a
@@ -591,7 +595,7 @@ never been measured.
 
 ## State
 
-Tests: **1724** in ctest: 1716 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1726** in ctest: 1718 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

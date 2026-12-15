@@ -16,6 +16,7 @@ import :fort;
 import :land;
 import :material;
 import :fortrecords;
+import vortex.math;
 
 // Hollowkeep's planner and stamper (engine/docs/design/fortress.md, [fort-1]; cleanup.md R7). An internal partition:
 // nothing outside vortex.voxel sees it. PlanFort and StampFort (Fort.cpp) each make one object and run its steps.
@@ -116,6 +117,26 @@ namespace vortex::voxel::fortplan {
         return inside ? -best : best;
     }
 
+    /// How far a rock's flank has fallen under its top at p, `d` out of its outline where the flank runs `run` metres out
+    /// per metre down: ledges of kRockLedge metres (a gentle tread, then a steep riser) on lines the noise moves in and out
+    /// by up to `relief`, so no 2 stretches of the edge look alike. 0 at the outline.
+    inline constexpr float kRockLedge = 2.5f;
+    inline float RockFall(glm::vec2 p, float d, float run, float relief) {
+        const float n = 1.3f * math::ValueNoise2(0x726f636bu, 11, p.x / 6.0f, p.y / 6.0f) + 0.7f * math::ValueNoise2(0x726f636bu, 12, p.x / 2.25f, p.y / 2.25f) - 1.0f;
+        const float out = d + n * relief * std::min(1.0f, d / (2.0f * relief + 0.01f));
+        const float ledge = out / std::max(run, 1.0f / kFortRockFace) / kRockLedge, k = std::floor(ledge), u = ledge - k;
+        return kRockLedge * (k + (u < 0.5f ? 0.4f * u : 0.2f + 1.6f * (u - 0.5f)));
+    }
+
+    /// How high a cut bank of `slope` stands at p, `dist` out of its edge: never under the even bank, and up to
+    /// 2 - slope m over it where the noise lets more of the hill stand: no bank under 2 in 1 is one flat plane, and the
+    /// noise makes none steeper than 2 in 1.
+    inline float BankRise(glm::vec2 p, float dist, float slope) {
+        const float rise = slope * dist;
+        if (slope >= 2.0f) return rise;
+        return rise + (2.0f - slope) * std::min(1.0f, rise / 4.0f) * math::ValueNoise2(0x62616e6bu, 13, p.x / 6.0f, p.y / 6.0f);
+    }
+
     /// A terrain record's surface at p (metres) over the ground g; `d` gets the distance out of its outline or bed
     /// (negative or 0 on it) and `top` its own level there.
     ///
@@ -125,11 +146,12 @@ namespace vortex::voxel::fortplan {
     /// bank that follows the banked edges and turns round their corners with no step, and no cut off an edge of slope 0
     /// (another ward's face) but where a banked neighbour's bank turns round. Any
     /// other Crag cuts to a bank of `height` (land.md "Foundations"), a Road to one of `height`; both fill to one of
-    /// `length`. A slope of 0 is a sheer face (kFortRockFace).
+    /// `length`. A slope of 0 is a sheer face (kFortRockFace). A Crag with `runs` fills to its flank instead (RockFall).
     inline float TerrainSurface(const FortRecord& r, glm::vec2 p, float g, float& d, float& top) {
         float edgeRise = 1.0e30f;   // the lowest rise of the banked edges' banks at p
+        float fillTop = 1.0e30f;    // a flank's height at p
         if (r.shape == FortShape::Crag) {
-            float best = 1.0e30f, area = 0.0f;
+            float best = 1.0e30f, area = 0.0f, run = 0.0f;
             bool inside = false;
             for (int i = 0, j = int(r.corners) - 1; i < int(r.corners); j = i++)
                 area += r.points[size_t(j)].x * r.points[size_t(i)].y - r.points[size_t(i)].x * r.points[size_t(j)].y;
@@ -139,13 +161,15 @@ namespace vortex::voxel::fortplan {
                 const glm::vec2 e = b - a;
                 const float t = std::clamp(Dot(p - a, e) / std::max(Dot(e, e), 1.0e-6f), 0.0f, 1.0f);
                 const float dist = Length(p - (a + e * t));
+                if (dist < best && !r.runs.empty()) run = r.runs[size_t(j)] + (r.runs[size_t(i)] - r.runs[size_t(j)]) * t;
                 best = std::min(best, dist);
                 // Only on its outer side: no bank cuts back into the outline past a concave corner.
                 const float side = e.x * (p.y - a.y) - e.y * (p.x - a.x);
-                if (r.points[size_t(j)].z > 0.0f && side * area < 0.0f) edgeRise = std::min(edgeRise, r.points[size_t(j)].z * dist);
+                if (r.points[size_t(j)].z > 0.0f && side * area < 0.0f) edgeRise = std::min(edgeRise, BankRise(p, dist, r.points[size_t(j)].z));
             }
             d = inside ? -best : best;
             top = r.hi;
+            if (d > 0.0f && !r.runs.empty()) fillTop = top - RockFall(p, d, run, r.half);
         } else {
             float best = 1.0e30f;
             top = r.points[0].z;
@@ -166,9 +190,9 @@ namespace vortex::voxel::fortplan {
             d = best - r.half;
         }
         if (d <= 0.0f) return top;
-        const float fill = r.length > 0.0f ? r.length : kFortRockFace;
+        if (fillTop > 1.0e29f) fillTop = top - (r.length > 0.0f ? r.length : kFortRockFace) * d;
         const float cutTop = edgeRise < 1.0e29f ? top + edgeRise : top + (r.height > 0.0f ? r.height : kFortRockFace) * d;
-        return std::clamp(g, top - fill * d, std::max(cutTop, top - fill * d));
+        return std::clamp(g, fillTop, std::max(cutTop, fillTop));
     }
 
     /// The plan's levels (castle-siege.md "Heights and sections") at plan point (x, z), for the frame's choice: the
@@ -251,6 +275,7 @@ namespace vortex::voxel::fortplan {
         void Frame();
         void Terrain();
         void Walls();
+        void KeepWall();
         void Blocks();
         void Gatehouse();
         void Gates();

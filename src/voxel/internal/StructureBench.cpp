@@ -1333,7 +1333,7 @@ namespace vortex::voxel {
                 const float step = float(stride) * vs;
                 const int nx = (hi.x - lo.x) / stride, nz = (hi.y - lo.y) / stride;
                 std::vector<float> designed(size_t(std::max(nx, 0)) * size_t(std::max(nz, 0))), natural(designed.size());
-                std::vector<uint8_t> level(designed.size()), ward(designed.size());
+                std::vector<uint8_t> level(designed.size()), ward(designed.size()), flank(designed.size());   // flank: a rock built up there (its ledges)
                 std::vector<int> rec(designed.size(), -1), by(designed.size(), -1);   // whose level part; who shaped it last
                 for (int z = 0; z < nz; ++z)
                     for (int x = 0; x < nx; ++x) {
@@ -1348,7 +1348,10 @@ namespace vortex::voxel {
                             float d = 0.0f, top = 0.0f;
                             const float before = g;
                             g = fortplan::TerrainSurface(*r, p, g, d, top);
-                            if (std::abs(g - before) > 1.0e-4f) by[i] = int(r - plan.records.data());
+                            if (std::abs(g - before) > 1.0e-4f) {
+                                by[i] = int(r - plan.records.data());
+                                flank[i] = !r->runs.empty() && d > 0.0f && g > before ? 1 : 0;
+                            }
                             if (d <= 0.5f * vs) {
                                 level[i] = 1;
                                 ward[i] |= r->shape == FortShape::Crag && (r->trim & FortTrim_Ward) != 0 ? 1 : 0;
@@ -1368,7 +1371,7 @@ namespace vortex::voxel {
                     // A step from one record's level part down to ground another record shaped is a face the plan lays
                     // out (the ditch's counterscarp under the bridge's apron), as a ward's retaining wall.
                     const bool faces = level[a] && by[b] >= 0 && by[b] != rec[a];
-                    if (ward[a] || faces || !shaped || drop <= 2.0f * step + vs) return;
+                    if (ward[a] || flank[a] || faces || !shaped || drop <= 2.0f * step + vs) return;
                     ++columns;
                     if (drop > worst) worstRecord = rec[b] >= 0 ? rec[b] : rec[a];
                     worst = std::max(worst, drop);

@@ -143,7 +143,15 @@ namespace vortex::voxel::fortplan {
             // m: the shored bay (x 39-41): a straight joint either side through the whole wall and its hoarding,
             // a cellar under it in the tuff band (y -7 to -2) that reaches out to the scarp's face, the bay standing on 2
             // wood props. Cutting both lets it fall (castle-siege.md R4).
-            fbox(36.0f, -8.0f, 46.0f, 1.5f, -7.0f, -2.0f, m.tuff);
+            fbox(36.0f, -2.5f, 46.0f, 1.5f, -7.0f, -2.0f, m.tuff);
+            // Outside the terrace's wall only as high as the land: no block of it stands out of the hill.
+            {
+                float land = -2.0f;
+                for (float z = -8.0f; z <= -2.5f; z += 0.5f)
+                    for (float x = 36.0f; x <= 46.0f; x += 0.5f) land = std::min(land, ground(P(x, z)) - H0 - liftAt(41.0f, -5.25f) - 0.5f);
+                land = std::floor(land * 4.0f) * 0.25f;
+                if (land > -6.5f) fbox(36.0f, -8.0f, 46.0f, -2.5f, -7.0f, land, m.tuff);
+            }
             fbox(39.0f, -2.5f, 41.0f, 1.5f, -4.0f, -0.5f, 0);
             for (const float x : {38.875f, 41.0f}) fbox(x, -3.25f, x + 0.125f, 1.5f, -0.5f, 12.0f, 0);
             fbox(39.0f, -2.5f, 41.0f, -2.25f, -0.5f, 0.0f, 0);
@@ -176,7 +184,14 @@ namespace vortex::voxel::fortplan {
             // The secret stair tunnel: 1 m wide and 2.25 m high, south out of the keep, west under the Anvil's south rim,
             // south through the mound to the foot of its face, where a tuff plug closes it.
             const float foot = std::clamp(natural(P(92.0f, 60.0f)) - H0 - pinLift, -16.0f, -2.0f);
-            const float mouthZ = 53.0f + (0.0f - foot) / kFortRockFace + 0.5f;
+            // The mouth: the last place down the rock's flank where the rock still covers the tunnel's lining from side to side.
+            const auto cover = [&](float z) {
+                float low = 1.0e30f;
+                for (float x = 90.75f; x <= 93.25f; x += 0.5f) low = std::min(low, ground(P(x, z)) - H0 - pinLift);
+                return low - foot;
+            };
+            float mouthZ = 53.5f;
+            while (mouthZ < 60.0f && cover(mouthZ + 0.25f) > 3.0f) mouthZ += 0.25f;
             // 3 sloping legs, then 1.75 m level to the mouth (the plug stands on a level floor).
             const std::array<glm::vec2, 4> legs = {glm::vec2(105.0f, 46.5f), glm::vec2(105.0f, 50.5f), glm::vec2(92.0f, 50.5f), glm::vec2(92.0f, mouthZ - 1.75f)};
             float total = 0.0f;

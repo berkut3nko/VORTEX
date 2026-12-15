@@ -59,7 +59,7 @@ export namespace vortex::voxel {
 
     /// @brief Bumped whenever a table of the stamper changes (the lean-to kits, the glyph font): FortPlanHash mixes it in,
     /// because it hashes the records and not the tables.
-    inline constexpr uint32_t kFortStampRevision = 3;
+    inline constexpr uint32_t kFortStampRevision = 4;
 
     /// @brief Whether the glyph of `c` (A-Z, 0-9, the space, and the tally marks '|' (2 marks) and '!' (1 mark); any other
     /// is blank) covers its voxel (column, row), row 0 at the top.
@@ -116,8 +116,9 @@ export namespace vortex::voxel {
         WeakSpots,   ///< the filled-in gate, the shored bay, the drain, the chute, the well
         Tunnel,      ///< the secret stair tunnel, its plug and the cistern
         Interiors,   ///< the rooms' fit-out (castle-interiors.md): furniture, hangings, carved letters
+        KeepWall,    ///< the wall round the keep on the edge of its rock
     };
-    inline constexpr int kFortParts = 21;
+    inline constexpr int kFortParts = 22;
 
     /// @brief The name of a part in logs and on the bench's command line ("curtain", "gate-towers", ...; "none").
     const char* FortPartName(FortPart part);
@@ -160,6 +161,9 @@ export namespace vortex::voxel {
         /// Crag: the outline's corners (x, z; the third value unused). Road: the line's points (x, z, the bed's height).
         /// Wall: `out` (when not zero) is the outward side instead of away from the keep.
         std::vector<glm::vec3> points;
+        /// Crag: per corner, how far out its flank runs for each metre it falls (0: sheer), blended along the edges; `half`
+        /// is then the flank's relief. Empty: one fill bank of `length`.
+        std::vector<float> runs;
         uint8_t corners = 0;         ///< Crag, Road: the size of `points`
         uint8_t fill = 0, cover = 0; ///< Crag, Road: the inside's material and the top's (0: `id`)
         uint8_t text = 0;            ///< Carve: the index of its text in FortPlan::texts

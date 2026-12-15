@@ -110,6 +110,7 @@ namespace vortex::voxel {
         case FortPart::WeakSpots: return "weak-spots";
         case FortPart::Tunnel: return "tunnel";
         case FortPart::Interiors: return "interiors";
+        case FortPart::KeepWall: return "keep-wall";
         }
         return "?";
     }
@@ -131,6 +132,7 @@ namespace vortex::voxel {
                 hs.Put(uint64_t(r.corners) | uint64_t(r.fill) << 8 | uint64_t(r.cover) << 16);
                 for (int i = 0; i < int(r.corners); ++i)
                     for (const float f : {r.points[size_t(i)].x, r.points[size_t(i)].y, r.points[size_t(i)].z}) hs.PutFloat(f);
+                for (const float run : r.runs) hs.PutFloat(run);
             }
             hs.Put(uint64_t(uint32_t(r.min.x)) | uint64_t(uint32_t(r.min.y)) << 32);
             hs.Put(uint64_t(uint32_t(r.min.z)) | uint64_t(uint32_t(r.max.x)) << 32);
@@ -238,6 +240,7 @@ namespace vortex::voxel::fortplan {
         Frame();
         Terrain();
         Walls();
+        KeepWall();
         Blocks();
         Gatehouse();
         Gates();

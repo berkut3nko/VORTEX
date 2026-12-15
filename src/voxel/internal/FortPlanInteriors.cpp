@@ -469,7 +469,7 @@ namespace vortex::voxel::fortplan {
             // The land on every side: the north slope, past the road's west leg, under the Horn, the summit south and east of
             // the Anvil, the east hill.
             for (const glm::vec2 o : {glm::vec2(56.0f, -14.0f), glm::vec2(-18.0f, 36.0f), glm::vec2(20.0f, 62.0f), glm::vec2(92.0f, 56.0f), glm::vec2(92.0f, 66.0f), glm::vec2(100.0f, 60.0f),
-                                      glm::vec2(122.0f, 34.0f), glm::vec2(126.0f, 8.0f)})
+                                      glm::vec2(128.0f, 40.0f), glm::vec2(126.0f, 8.0f)})
                 plan.outside.push_back(P3(o.x, 0.0f, o.y));
             plan.routes.push_back({"R1 gates", {}, {}, plan.camp, sanctum});
             plan.routes.push_back({"R2 old gate", {wbox(66.75f, -2.25f, 69.25f, 0.5f, 0.0f, 3.5f)}, stair(68.0f, -2.25f, 0.0f, 0.0f, -1.0f, 1.25f),
