@@ -569,6 +569,8 @@ export namespace vortex::net {
         std::string PuzzlePlaceProblem(const PuzzleSiteDesc& site) const;
         /// @brief A sim zone holds the devices of site `key` now.
         bool PuzzleBuilt(uint32_t key) const;
+        /// @brief The sim zone of the player in `slot` holds the devices of site `key` now.
+        bool PuzzleHeldFor(uint8_t slot, uint32_t key) const;
         /// @brief Every seal of site `key` is open.
         bool PuzzleSolved(uint32_t key) const;
         /// @brief "Puzzle: server: ..." (docs/verify.md), empty without sites.

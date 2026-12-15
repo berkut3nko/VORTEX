@@ -615,7 +615,7 @@ never been measured.
 
 ## State
 
-Tests: **1723** in ctest: 1715 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1739** in ctest: 1731 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

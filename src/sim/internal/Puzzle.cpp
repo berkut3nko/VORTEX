@@ -1077,11 +1077,11 @@ namespace vortex::sim {
     }
 
     DeviceStepResult DeviceSet::Remove(Simulation& simulation, std::span<const PuzzlePlacement> plan, std::span<const glm::dvec3> players,
-                                       const DeviceBudget& budget) {
+                                       const std::function<bool(uint32_t)>& claimed, const DeviceBudget& budget) {
         DeviceStepResult out;
         for (const PuzzleSite& s : puzzles.sites) {
             const auto p = std::find_if(plan.begin(), plan.end(), [&](const PuzzlePlacement& q) { return q.key == s.key; });
-            if (p == plan.end() || !p->matter || NearestPlayer(*p, players, simulation.World().VoxelSize()) > budget.dropMetres)
+            if (p == plan.end() || !p->matter || (claimed && claimed(s.key)) || NearestPlayer(*p, players, simulation.World().VoxelSize()) > budget.dropMetres)
                 out.removed.push_back(s.key);
         }
         for (const uint32_t key : out.removed) RemovePuzzle(simulation, puzzles, key);

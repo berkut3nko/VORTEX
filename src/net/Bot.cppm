@@ -117,6 +117,7 @@ export namespace vortex::net {
         /// Welcome they wait in its settings (`vortex_server --castle-drill`).
         void SetWaypoints(std::vector<glm::vec2> waypoints, bool fight);
         /// @brief [pz-2] Plays `puzzle`'s solution from now on, in place of its pilot (`vortex_server --bot-puzzle`).
+        void ClearPuzzle() { m_Puzzle.reset(); }
         void SetPuzzle(sim::PuzzleTemplate puzzle) { m_Puzzle = std::make_unique<PuzzlePilot>(m_Settings.id, std::move(puzzle)); }
         /// @brief Its puzzle pilot: nullptr without one.
         const PuzzlePilot* Puzzle() const { return m_Puzzle.get(); }

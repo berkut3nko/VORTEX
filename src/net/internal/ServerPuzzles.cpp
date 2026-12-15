@@ -36,7 +36,8 @@ namespace vortex::net {
         /// The voxels of a site's matter one tick may write (about 4 ms): a whole site is up to 2 million.
         constexpr int64_t kLayVoxelsPerTick = 3 * int64_t{voxel::kChunkSize} * voxel::kChunkSize * voxel::kChunkSize;
 
-        constexpr double kPuzzleStandMetres = 4.0;   ///< how far from a site's matter its players stand
+        constexpr double kPuzzleStandMetres = 4.0;    ///< how far from a site's matter its players stand
+        constexpr double kPuzzleClaimMetres = 16.0;   ///< a player so much nearer to a site takes it into their zone
 
         int64_t BoxVoxels(const sim::WorldOp& op) {
             const glm::i64vec3 size(op.max - op.min);
@@ -178,12 +179,34 @@ namespace vortex::net {
                 if (const Peer& p = *peerTable.slotPeer[s]; p.player && &ZoneOf(p) == &z) feet.emplace_back(p.player->state.position);
             return feet;
         };
+        // Where a zone border passes near a site, its players can be in two zones: the site goes to the zone of a player who is
+        // nearer to it by kPuzzleClaimMetres (so two zones never take it from each other in turn).
+        struct Nearest {
+            const Zone* zone;
+            std::vector<glm::dvec3> feet;
+        };
+        std::vector<Nearest> players;
+        for (const std::unique_ptr<Zone>& z : zoneSet.zones)
+            if (z.get() != event) players.push_back({z.get(), feetOf(*z)});
+        const double vs = static_cast<double>(SpawnZone().simulation->World().VoxelSize());
+        const auto claimed = [&](const Zone& z, uint32_t key) {
+            const auto p = std::find_if(puzzlePlan.begin(), puzzlePlan.end(), [&](const sim::PuzzlePlacement& q) { return q.key == key; });
+            if (p == puzzlePlan.end()) return false;
+            const glm::dvec2 at = glm::dvec2(p->t.origin.x, p->t.origin.z) * vs;
+            double own = 1.0e9, other = 1.0e9;
+            for (const Nearest& n : players)
+                for (const glm::dvec3& f : n.feet) {
+                    double& d = n.zone == &z ? own : other;
+                    d = std::min(d, glm::length(glm::dvec2(f.x, f.z) - at));
+                }
+            return other <= sim::DeviceBudget{}.buildMetres && other + kPuzzleClaimMetres < own;
+        };
         // First every zone gives up the sites its players left, then the zones build: a site that changes its zone does both
         // in one step.
         for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
             if (z->devices.Live() == 0) continue;
             ZoneScope scope(*this, *z);
-            puzzleStats.removed += z->devices.Remove(*zone->simulation, puzzlePlan, feetOf(*z)).removed.size();
+            puzzleStats.removed += z->devices.Remove(*zone->simulation, puzzlePlan, feetOf(*z), [&](uint32_t key) { return claimed(*z, key); }).removed.size();
             DrainDespawns();
         }
         for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
@@ -197,7 +220,7 @@ namespace vortex::net {
             const sim::DeviceStepResult r = z->devices.Build(
                 sim, puzzlePlan, feet,
                 [&](uint32_t key) {
-                    return std::any_of(zoneSet.zones.begin(), zoneSet.zones.end(), [&](const std::unique_ptr<Zone>& q) { return q->devices.Holds(key); });
+                    return claimed(*z, key) || std::any_of(zoneSet.zones.begin(), zoneSet.zones.end(), [&](const std::unique_ptr<Zone>& q) { return q->devices.Holds(key); });
                 },
                 [&](const sim::PuzzlePlacement& p) { return LayPuzzle(p); });
             for (const uint32_t key : r.built)
@@ -342,6 +365,13 @@ namespace vortex::net {
     bool Server::PuzzleBuilt(uint32_t key) const {
         const auto& zones = m_Impl->zoneSet.zones;
         return std::any_of(zones.begin(), zones.end(), [&](const auto& z) { return z->devices.Holds(key); });
+    }
+
+    bool Server::PuzzleHeldFor(uint8_t slot, uint32_t key) const {
+        const Impl& s = *m_Impl;
+        for (const uint8_t sl : s.peerTable.joinedSlots)
+            if (const Peer& p = *s.peerTable.slotPeer[sl]; p.slot == slot && p.player) return s.ZoneOf(p).devices.Holds(key);
+        return false;
     }
 
     bool Server::PuzzleSolved(uint32_t key) const { return m_Impl->PuzzleSolved(key); }

@@ -184,6 +184,29 @@ TEST(PuzzleSession, AHalfSolvedSiteKeepsItsStateWhenItsZoneEnds) {
     EXPECT_FALSE(f.server.Failed());
 }
 
+// A zone holds a site for a player 46 m away; a player of another zone who stands at the site takes it over.
+TEST(PuzzleSession, TheZoneOfTheNearerPlayerTakesTheSite) {
+    Field f(ZonedField());
+    ASSERT_TRUE(f.started);
+    const net::PuzzleSiteDesc site{"rune-pair", 3, glm::ivec3(800, kGround, 0)};
+    f.server.SetPuzzles(std::array{site});
+    Field::Bot& a = f.AddBot(Stand);
+    Field::Bot& b = f.AddBot(Stand);
+    ASSERT_TRUE(f.Join());
+    const uint8_t sa = a.client->Slot(), sb = b.client->Slot();
+    ASSERT_TRUE(f.server.TeleportPlayer(sa, Beside(site, 44.0f)));
+    ASSERT_TRUE(Until(f, [&] { return f.server.ZoneOfSlot(sa) != f.server.ZoneOfSlot(sb) && f.server.PuzzleHeldFor(sa, site.key); })) << f.server.PuzzleLine();
+    ASSERT_TRUE(f.server.TeleportPlayer(sb, Beside(site)));
+    ASSERT_TRUE(Until(f, [&] { return f.server.PuzzleHeldFor(sb, site.key); })) << f.server.PuzzleLine();
+    ASSERT_NE(f.server.ZoneOfSlot(sa), f.server.ZoneOfSlot(sb)) << "the case needs two zones";
+    EXPECT_FALSE(f.server.PuzzleHeldFor(sa, site.key));
+    f.Passes(240);
+    EXPECT_TRUE(f.server.PuzzleHeldFor(sb, site.key)) << "it stays there";
+    ASSERT_TRUE(f.Settle());
+    EXPECT_EQ(DevicesAgree(f.server, b), 3u);
+    EXPECT_FALSE(f.server.Failed());
+}
+
 // Two players on the weight plate open its seal; when both are away for the idle time, the regeneration takes the matter
 // and the state, and the next visitor finds the puzzle at its start.
 TEST(PuzzleSession, AnIdleCellTakesThePuzzleBackToItsStart) {

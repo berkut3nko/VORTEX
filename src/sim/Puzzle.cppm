@@ -291,7 +291,8 @@ export namespace vortex::sim {
     };
     /**
      * @brief The puzzle sites one simulation holds now: built near its players once their chunks are loaded, taken away
-     * when every player is far or the plan no longer holds them, never more than the budget.
+     * when every player is far, another simulation claims them (`claimed(key)`) or the plan no longer holds them, never more
+     * than the budget.
      * @details A whole site at a time (a seal needs its inputs). The distance is from the feet to the site's origin on x
      * and z. `taken(key)`: another simulation holds the site (it is not built here). `lay(placement)` is called once for a
      * site whose matter is not laid; false: not built in this step.
@@ -299,7 +300,7 @@ export namespace vortex::sim {
     class DeviceSet {
     public:
         DeviceStepResult Remove(Simulation& simulation, std::span<const PuzzlePlacement> plan, std::span<const glm::dvec3> players,
-                                const DeviceBudget& budget = {});
+                                const std::function<bool(uint32_t)>& claimed = {}, const DeviceBudget& budget = {});
         DeviceStepResult Build(Simulation& simulation, std::span<const PuzzlePlacement> plan, std::span<const glm::dvec3> players,
                                const std::function<bool(uint32_t)>& taken, const std::function<bool(const PuzzlePlacement&)>& lay,
                                const DeviceBudget& budget = {});

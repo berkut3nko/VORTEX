@@ -140,11 +140,11 @@ device; a seal reads its `requires`. A seal never drives another seal's input.
 Devices are built near players as building doors are (mechanisms.md "Building doors"). A `sim::DeviceSet` per sim zone
 builds a site within 48 m of a player from the site's plan plus its store entries: one whole site a step (a seal needs its
 inputs), at most 48 live devices. It takes the site away past 64 m. **One zone holds a site.** The zone that built it
-keeps it while one of its players is within 64 m; only then may another zone build it. The store keeps the full state of
+keeps it while one of its players is within 64 m, until a player of another zone is nearer to it by 16 m; then the other zone builds it. The store keeps the full state of
 every device (position, lit, spent, the last tick its condition held), so a split or a merge moves a half-solved puzzle
 and loses nothing. A player of another zone sees no devices at a held site. Ordinary zones merge at about 80 m, so this
-happens only at the edge of the village zone (a member leaves it at 130 m) and of the castle event zone: a site stands more
-than 194 m from the village's middle or well inside it, and outside the dome. This also keeps the double-door case out (ROADMAP "Now").
+happens only at the edge of the village zone (a member leaves it at 130 m) and of the castle event zone: a site stands
+outside the dome and off the village's band (below), and goes to the zone of the player who is nearer by 16 m. This also keeps the double-door case out (ROADMAP "Now").
 
 **The matter of a site (`[pz-2]`).** Until `[pz-5]` places shrines in the land plan, a server gets its sites as a list
 (`net::Server::SetPuzzles`: template, key, origin). The first zone that builds a site lays its matter as ordinary
@@ -294,13 +294,14 @@ The device core, offline only (`vortex.sim:puzzle`, `src/sim/Puzzle.cppm`; the g
   `sim::ConjuredWeight` and 80 kg per player (`sim::kPlayerWeight`). A vane turns a quarter for each Pressure zone that
   starts in its box while the wheel stands.
 - **The server.** `net::Server::SetPuzzles` takes the sites; `Server::Impl` (`ServerPuzzles.cpp`) steps them: every
-  `kDoorStepTicks` each zone gives up the sites its players left, then builds at most one site; every tick it steps the
+  `kDoorStepTicks` each zone gives up the sites its players left or a nearer player of another zone takes, then builds at most one site; every tick it steps the
   devices. The `Puzzle: server:` lines are in docs/verify.md.
 - **The client.** It installs the devices as any mechanism, links a seal's inputs by NetId, and shows glyphs
   (`sim::ShowPuzzleGlyphs`) and the hint (`sim::PuzzleHintLine`) with the code of the offline game.
 - **The bot.** `net::PuzzlePilot` plays a template's solution with player inputs: it walks to the stand, aims, waits for its
   mana and casts. `vortex_server --bot-puzzle NAME|all` runs it (gate G37). The offline `--puzzle-run` casts the same steps.
-- **Templates.**
+
+### The templates
 
 | Template | Devices | Solution |
 |---|---|---|
