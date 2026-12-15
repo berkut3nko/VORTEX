@@ -177,7 +177,7 @@ from `door` to every niche's stand, the vault door's stand and the vault. "No de
 | `[site-1]` | **The tally shrine.** Its plan (3 layouts), the bedrock core, the planner role, footpaths, the map label, lights in the session client, bench checks (reach, sight lines, cores). | Built 2026-12-10 ("The tally shrine (`[site-1]`, as built)") | `feature/site-shrine` | - |
 | `[site-2]` | **Shrine content and the ruins' vaults.** Each shrine's template from [puzzles.md](puzzles.md) (with `[pz-5]`), cellars under 1 in 3 ruins, the `vault-of-three` placement. Est. 2-3 d | Designed | - | - |
 | `[site-3]` | **Beacon watchtowers and bridges.** The beacon (brazier on top, the map reveal as a quest step), rope bridges, broken stone bridges with the pulley drawbridge (after `[phys-1]`). Est. 3-4 d | Designed | - | - |
-| `[site-4]` | **Mines.** Adit, timber sets, winch shaft, galleries, ore veins, crumbling floors and the lava vent (after `[trap-1]` and `[phys-5]`'s lava part). Est. 4-5 d | Designed | - | - |
+| `[site-4]` | **Mines.** Adit, timber sets, winch shaft, galleries, ore veins, crumbling floors and the lava vent (after `[trap-1]`, `[phys-5]`'s lava part and `[mine-2]`, whose timber and gear helpers it uses: [goblin-mines.md](goblin-mines.md)). Est. 4-5 d | Designed | - | - |
 | `[site-5]` | **Cave chambers and the wind ruin.** Chambers off the land's caves, the mist variant (after `[fog-5]`), the wind ruin's shaft. Est. 3 d | Designed | - | - |
 
 ## Tests and headless checks
