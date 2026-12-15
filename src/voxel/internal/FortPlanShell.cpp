@@ -19,7 +19,9 @@ import :fortplanner;
 namespace vortex::voxel::fortplan {
 
     namespace {
-        constexpr int kShieldA = 5, kShieldB = 7;   // the shield wall runs from corner 5 over 6 to 7
+        constexpr int kShieldA = 5, kShieldB = 7;   // the shield wall's 2 large towers; it runs on to the corner after the second
+        /// The corners that carry a tower: 2 on the shield wall's ends, 2 on each flank; the gate towers hold the front.
+        constexpr bool HasTower(int i) { return i == 1 || i == 3 || i == 5 || i == 7 || i == 9 || i == 11; }
     }
 
     size_t FortPlanner::wall(glm::vec2 a, glm::vec2 b, float half, float walkA, float walkB, glm::vec2 out, float flat, uint8_t caps) {
@@ -64,8 +66,9 @@ namespace vortex::voxel::fortplan {
         }
         // The curtain: straight walks from corner to corner that rise with the hill, each high enough over the ground on
         // both its sides; the shield wall uphill is thicker and higher.
-        std::vector<float>& walk = nodeWalk;
-        const auto over = [](int i) { return i >= kShieldA && i < kShieldB ? 11.0f : 7.0f; };
+        // A tower joins 2 walks at their own heights, so the curtain steps down the hill at its towers; at a corner with no
+        // tower the walk runs on.
+        const auto over = [](int i) { return i < kShieldA || i > kShieldB ? 7.0f : (i < kShieldB ? 11.0f : 9.0f); };
         const auto need = [&](int i, float t) {
             const glm::vec2 a = Node(i), e = Node(i + 1) - a, d = e / Length(e), n(d.y, -d.x);
             float g = -1.0e30f;
@@ -75,34 +78,43 @@ namespace vortex::voxel::fortplan {
             }
             return g + over(i);
         };
-        for (int i = 0; i < kNodes; ++i) {
-            const int before = (i + kNodes - 1) % kNodes;
-            walk.push_back(std::max(need(i, 0.0f), need(before, Length(Node(i) - Node(before)))));
-        }
-        for (int pass = 0; pass < 8; ++pass)
+        walkFrom.fill(-1.0e30f);
+        walkTo.fill(-1.0e30f);
+        for (int pass = 0; pass < 12; ++pass)
             for (int i = 0; i < kNodes; ++i) {
-                const size_t a = size_t(i), b = size_t((i + 1) % kNodes);
-                const float len = Length(Node(i + 1) - Node(i));
-                for (float t = 2.0f; t < len; t += 2.0f) {
-                    const float u = t / len, miss = need(i, t) - (walk[a] * (1.0f - u) + walk[b] * u);
-                    if (miss <= 0.0f) continue;
+                const float len = Length(Node(i + 1) - Node(i)), flat0 = FlatAt(i), flat1 = FlatAt(i + 1), sloped = len - flat0 - flat1;
+                float &w0 = walkFrom[size_t(i)], &w1 = walkTo[size_t(i)];
+                for (float t = 0.0f; t <= len; t += 1.0f) {
+                    const float u = std::clamp((t - flat0) / sloped, 0.0f, 1.0f), want = need(i, std::min(t, len));
+                    if (pass == 0 && u == 0.0f) w0 = std::max(w0, want);
+                    if (pass == 0 && u == 1.0f) w1 = std::max(w1, want);
+                    const float miss = want - (w0 * (1.0f - u) + w1 * u);
+                    if (miss <= 0.0f || w1 < -1.0e29f) continue;
                     const float share = miss / (u * u + (1.0f - u) * (1.0f - u));
-                    walk[a] += share * (1.0f - u);
-                    walk[b] += share * u;
+                    w0 += share * (1.0f - u);
+                    w1 += share * u;
                 }
-                // A walk a player can climb: at most 1 in 2 between the towers.
-                const float most = 0.5f * (len - 2.0f * kTowerFlat);
-                walk[a] = std::max(walk[a], walk[b] - most);
-                walk[b] = std::max(walk[b], walk[a] - most);
+                // A walk a player can climb: at most 1 in 2.
+                w0 = std::max(w0, w1 - 0.5f * sloped);
+                w1 = std::max(w1, w0 - 0.5f * sloped);
+                if (!HasTower((i + 1) % kNodes)) w1 = walkFrom[size_t((i + 1) % kNodes)] = std::max(w1, walkFrom[size_t((i + 1) % kNodes)]);
+                if (!HasTower(i)) w0 = walkTo[size_t((i + kNodes - 1) % kNodes)] = std::max(w0, walkTo[size_t((i + kNodes - 1) % kNodes)]);
             }
-        for (float& w : walk) w = std::ceil(w * 4.0f) * 0.25f;
+        for (float& w : walkFrom) w = std::ceil(w * 4.0f) * 0.25f;
+        for (float& w : walkTo) w = std::ceil(w * 4.0f) * 0.25f;
         for (int i = 0; i < kNodes; ++i) {
             const glm::vec2 a = Node(i), b = Node(i + 1);
-            const bool shield = i >= kShieldA && i < kShieldB;
-            const size_t w = wall(a, b, shield ? 2.0f : 1.25f, walk[size_t(i)], walk[size_t((i + 1) % kNodes)], OutOf(a, b), kTowerFlat, kWallPlainFace);
+            const bool shield = i >= kShieldA && i <= kShieldB;
+            const size_t w = wall(a, b, shield ? 2.0f : 1.25f, walkFrom[size_t(i)], walkTo[size_t(i)], OutOf(a, b), FlatAt(i), kWallPlainFace);
+            plan.records[w].flatB = FlatAt(i + 1);
             if (i == kNodes - 1) gateWall = w;
             mark(shield ? FortPart::KeepWall : FortPart::Curtain);
         }
+    }
+
+    float FortPlanner::FlatAt(int i) {
+        const int k = (i % kNodes + kNodes) % kNodes;
+        return !HasTower(k) ? 1.5f : (k == kShieldA || k == kShieldB ? kTowerFlat + 0.75f : kTowerFlat);
     }
 
     void FortPlanner::stair(int k, size_t j, float at, float climb, float off, float half, float landing) {
@@ -114,7 +126,7 @@ namespace vortex::voxel::fortplan {
         constexpr float kGoing = 0.375f;
         for (int i = 0; i < steps; ++i) {
             const float t1 = at - climb * (landing + kGoing * float(steps - i)), t2 = t1 + climb * kGoing;
-            beam(on(t1, off), on(t2, off), half, lower - 0.75f, lower + 0.25f * float(i + 1), m.ashlar, 0.0f);
+            beam(on(t1, off), on(t2 + climb * 0.25f * float(i + 1 < steps), off), half, lower - 0.75f, lower + 0.25f * float(i + 1), m.ashlar, 0.0f);
         }
         const float t0 = at - climb * (landing + kGoing * float(steps)), side = off + half - 0.15f;
         beam(on(t0, side), on(at - climb * landing, side), 0.15f, lower, lower + 1.0f, m.ashlar, rise);
@@ -172,8 +184,11 @@ namespace vortex::voxel::fortplan {
             const float top = plan.levels[size_t(k)];
             for (const float s : {-4.25f, 4.25f}) {
                 const size_t t = block(FortBlock::GateTower, c + d * s, n, 2.5f, top, top + kWardWalk + 5.0f);
-                walkDoor(t, c + d * s, d, top + kWardWalk);
-                walkDoor(t, c + d * s, -d, top + kWardWalk);
+                plan.records[t].caps = kWallPlainFace;
+                // Each door on the line of the wall it opens on: past the edge's corner that is the next run's.
+                walkDoor(t, c + d * s, s < 0.0f ? d : -d, top + kWardWalk);
+                if (s < 0.0f && j > 0) walkDoor(t, e[j], (e[j - 1] - e[j]) / Length(e[j - 1] - e[j]), top + kWardWalk);
+                else walkDoor(t, c + d * s, d, top + kWardWalk);
                 towerRoof(t, FortBlock::GateTower, 3.0f);
             }
             arch(c, n, -1.5f, 2.5f, 1.5f, top);
@@ -191,18 +206,29 @@ namespace vortex::voxel::fortplan {
     }
 
     void FortPlanner::Blocks() {
-        // A tower on every corner of the curtain, its back to the castle; the 2 at the shield wall's ends are larger.
+        // The flank towers, their backs to the castle; the 2 at the shield wall's ends are larger.
         for (int i = 0; i < kNodes; ++i) {
+            if (!HasTower(i)) continue;
             const glm::vec2 c = Node(i), before = Node(i - 1), after = Node(i + 1);
             glm::vec2 out = OutOf(before, c) + OutOf(c, after);
             out = out / Length(out);
             const bool large = i == kShieldA || i == kShieldB;
-            const float half = large ? 4.5f : 3.5f, walk = nodeWalk[size_t(i)];
+            const float half = large ? 4.5f : 3.75f, from = walkTo[size_t((i + kNodes - 1) % kNodes)], to = walkFrom[size_t(i)];
             const glm::vec2 back = c - out * (half + 1.5f);
-            const float floor = std::min(ground(P(back.x, back.y)) - H0, walk - 3.25f);
-            const size_t t = block(FortBlock::Tower, c, out, half, std::round(floor * 4.0f) * 0.25f, walk + (large ? 10.0f : 6.0f));
-            walkDoor(t, c, (after - c) / Length(after - c), walk);
-            walkDoor(t, c, (before - c) / Length(before - c), walk);
+            // Where the hill outside stands over the ward's floor, the tower is solid up to it and is entered from the walks.
+            float hill = -1.0e30f;
+            for (int k = 0; k < kSiteDirections; ++k) {
+                const glm::vec2 p = c + LandSiteDirection(k) * (half + 2.5f);
+                if (Dot(p - c, out) >= 0.0f) hill = std::max(hill, ground(P(p.x, p.y)) - H0);
+            }
+            const float most = std::min(from, to) - 3.25f, inner = ground(P(back.x, back.y)) - H0;
+            const bool buried = hill > inner + 2.0f;
+            const float floor = std::min(buried ? std::ceil(hill) : inner, most);
+            const size_t t = block(FortBlock::Tower, c, out, half, std::round(floor * 4.0f) * 0.25f, std::max(from, to) + (large ? 8.0f : 5.0f));
+            plan.records[t].caps = kWallPlainFace;
+            if (buried) plan.records[t].trim |= FortTrim_NoBackDoor;
+            walkDoor(t, c, (after - c) / Length(after - c), to);
+            walkDoor(t, c, (before - c) / Length(before - c), from);
             towerRoof(t, FortBlock::Tower, half + 0.25f);
         }
         mark(FortPart::Towers);
@@ -210,8 +236,9 @@ namespace vortex::voxel::fortplan {
         const glm::vec2 a = Node(kNodes - 1), b = Node(0), d = (b - a) / Length(b - a), n = OutOf(a, b);
         const float walk = FortWalk(plan.records[gateWall], Length(gateAt - a)) - H0;
         for (const float s : {-4.5f, 4.5f}) {
-            const size_t t = block(FortBlock::GateTower, gateAt + d * s, n, 2.5f, 0.0f, walk + 6.0f);
+            const size_t t = block(FortBlock::GateTower, gateAt + d * s, n, 2.5f, 0.0f, walk + 4.5f);
             plan.records[t].trim = FortTrim_Machicolations;
+            plan.records[t].caps = kWallPlainFace;
             towerRoof(t, FortBlock::GateTower, 3.25f);
         }
         beam(gateAt - n * 7.5f, gateAt - n * 1.25f, 1.75f, gateLevel, 2.5f, 0, 0.0f);
@@ -227,6 +254,7 @@ namespace vortex::voxel::fortplan {
         const float top = plan.levels.back();
         const size_t k = block(FortBlock::Keep, {kKeepX, kKeepZ}, southOut, 8.0f, top, top + 22.0f);
         plan.records[k].trim = FortTrim_Machicolations;
+        plan.records[k].caps = kWallPlainFace;
         const glm::vec2 axis = plan.records[k].b, side(-axis.y, axis.x);
         const auto roof = [&](glm::vec2 c, float half, float eave, float pitch) {
             const float reach = half * (std::abs(axis.x) + std::abs(axis.y)) + 0.5f + vs;

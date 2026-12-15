@@ -264,6 +264,7 @@ namespace vortex::voxel::fortplan {
                     for (const glm::vec2 dir : {glm::vec2(1, 0), glm::vec2(0.70710678f, 0.70710678f), glm::vec2(0.70710678f, -0.70710678f)}) addSlit(dir);
                 }
                 const int y0 = std::max(lo.y, int(std::floor((std::min(g, r.lo - 0.5f) - kFoundation) / vs)));
+                const bool plainFace = (r.caps & 1) != 0;
                 // An unfinished tower: its shell stops raggedly in its top 2 m; no roof slab, no crown.
                 const bool unfinished = (r.trim & FortTrim_Unfinished) != 0;
                 const float builtTo = unfinished ? r.hi - 2.0f + 1.75f * Ragged(x >> 2, z >> 2) : r.hi;
@@ -293,7 +294,7 @@ namespace vortex::voxel::fortplan {
                     const bool floorRow = !overWalk && rel >= 0.0f && rel - step * std::floor(rel / step) < 0.25f;
                     const bool joistRow = !overWalk && joistColumn && rel + 0.25f >= 0.0f &&
                                           (rel + 0.25f) - step * std::floor((rel + 0.25f) / step) < 0.25f;
-                    const bool band = (rel >= 0.0f && rel - step * std::floor(rel / step) < 0.25f) || (isKeep && ym >= r.lo + 8.0f && ym < r.lo + 8.25f);
+                    const bool band = !plainFace && ((rel >= 0.0f && rel - step * std::floor(rel / step) < 0.25f) || (isKeep && ym >= r.lo + 8.0f && ym < r.lo + 8.25f));
                     // The door: at the back of a tower (to the bailey), at the front of the keep (to the gate),
                     // through the shell and the batter in front of it.
                     if (frontDoor && ym >= r.lo && ym < r.lo + (isKeep ? 2.4f : 2.25f) && dist >= R - (isKeep ? 3.0f : towerShell)) {
@@ -322,7 +323,7 @@ namespace vortex::voxel::fortplan {
                     // A voxel proud of the shell over the batter: quoins at the square corners, dressed surrounds round
                     // the slits and the keep's windows.
                     if (dist > R && dist <= R + vs && ym >= batterTop && ym < r.hi - 1.25f) {
-                        bool proud = squareCorner && au > R - 0.75f && av > R - 0.75f && Quoin(R + vs - au, R + vs - av, ym - r.lo);
+                        bool proud = squareCorner && !(plainFace && r.block == FortBlock::GateTower) && au > R - 0.75f && av > R - 0.75f && Quoin(R + vs - au, R + vs - av, ym - r.lo);
                         const float floorAt = ym < r.lo + first ? r.lo : r.lo + first + step * std::floor((ym - r.lo - first) / step) + 0.25f;
                         const float inStorey = ym - floorAt;
                         if (isKeep && floorAt >= r.lo + 8.0f) {
@@ -372,7 +373,7 @@ namespace vortex::voxel::fortplan {
                         continue;
                     }
                     uint8_t id = dist > R - 0.25f ? Tone(m, along, ym) : m.ashlar;   // the faces: coursed blocks of 3 tones
-                    if (ym < batterTop || dist > R || (isKeep && ym < r.lo + 8.0f)) {
+                    if (ym < batterTop || dist > R || (isKeep && !plainFace && ym < r.lo + 8.0f)) {
                         id = Damp(shadeFacing, outer - dist, ym - g, dampAlong) ? m.graniteDamp : m.granite;
                     }
                     else if (squareCorner && Quoin(R - au, R - av, ym - r.lo)) id = m.graniteQuoin;

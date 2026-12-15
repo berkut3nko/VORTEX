@@ -149,7 +149,8 @@ export namespace vortex::voxel {
         float flatA = 0.0f;          ///< Wall: the walk stays level this far from a and from b (beside a tower), ramping
         float flatB = 0.0f;          ///<       between
         uint8_t caps = 0;            ///< Tunnel: 1 a wall at a with a crawl-sized doorway, 2 a wall at b. Wall: 1 a plain
-                                     ///<       face whose merlons step with the walk, 2 a plain parapet (a retaining wall)
+                                     ///<       face whose merlons step with the walk, 2 a plain parapet (a retaining wall).
+                                     ///<       Block: 1 a plain face (no string courses)
         uint8_t trim = 0;            ///< FortTrim bits
         FortBuilding building = FortBuilding::Stables;   ///< LeanTo: its kind
         glm::vec2 out{0.0f};         ///< LeanTo: into the bailey (away from the wall). Scaffold: away from the face

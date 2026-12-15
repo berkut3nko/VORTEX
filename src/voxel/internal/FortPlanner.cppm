@@ -214,10 +214,8 @@ namespace vortex::voxel::fortplan {
     /// has a plain parapet besides.
     inline constexpr uint8_t kWallPlainFace = 1, kWallTerrace = 3;
 
-    /// The curtain's corners (plan metres) from the front's north end round the north flank, the shield wall uphill and the
-    /// south flank to the front's south end: the walls bend with the spur.
-    inline constexpr float kOutline[][2] = {{46.0f, -29.0f}, {30.0f, -35.0f}, {12.0f, -37.0f}, {-8.0f, -40.0f}, {-28.0f, -41.0f}, {-44.0f, -38.0f}, {-48.0f, -10.0f},
-                                            {-44.0f, 18.0f},  {-30.0f, 34.0f}, {-12.0f, 38.0f}, {6.0f, 33.0f},   {20.0f, 24.0f},   {34.0f, 11.0f},   {47.0f, -4.0f}};
+    /// The curtain's corners in plan metres: the site's outline (Land.cppm).
+    inline constexpr const auto& kOutline = kLandCastleOutline;
     inline constexpr int kNodes = int(std::size(kOutline));
     inline glm::vec2 Node(int i) {
         const int k = (i % kNodes + kNodes) % kNodes;
@@ -278,12 +276,12 @@ namespace vortex::voxel::fortplan {
         FortPlan Plan();
 
     private:
-        static constexpr float kKeepX = -33.0f, kKeepZ = -2.0f;   // the keep's middle in plan metres
+        static constexpr float kKeepX = -30.0f, kKeepZ = -2.0f;   // the keep's middle in plan metres
         static constexpr float kWalk = 8.8f, kCoreWalk = 12.8f;   // the curtain's walk and the core's walk
         static constexpr int kWardEdgeA = 2, kWardEdgeB = 4;      // the terrace edges that carry a ward wall
         static constexpr float kWardWalk = 5.5f;                  // a ward wall's walk over the terrace behind it
-        static constexpr float kTowerFlat = 3.5f;                 // the curtain's walk is level this far from a corner
-        static constexpr float kGateShare = 0.5f;                 // where the outer gate stands on the curtain's front run
+        static constexpr float kTowerFlat = 4.75f;                // the curtain's walk is level this far from a tower's middle
+        static constexpr float kGateShare = 0.45f;                // where the outer gate stands on the curtain's front run
         static constexpr float curtainX[] = {23.5f, 32.0f, 54.0f, 78.0f, 100.0f, 112.0f};   // the north curtain's towers
 
         /// The tunnel's turns, for its torches (section 12's lights): plan x, z, the floor there, and the face's normal.
@@ -364,6 +362,8 @@ namespace vortex::voxel::fortplan {
         size_t wall(glm::vec2 a, glm::vec2 b, float half, float walkA, float walkB, glm::vec2 out, float flat, uint8_t caps);
         /// The side of the curtain's run from a to b that faces away from the castle (plan metres).
         static glm::vec2 OutOf(glm::vec2 a, glm::vec2 b);
+        /// How far the curtain's walk is level from corner `i`.
+        static float FlatAt(int i);
         /// A stair up the terrace edge `k` at its run `j`: its landing `at` metres along the run, climbing along it
         /// (`climb` 1) or against it (-1), its middle `off` metres out of the edge.
         void stair(int k, size_t j, float at, float climb, float off, float half, float landing);
@@ -388,7 +388,7 @@ namespace vortex::voxel::fortplan {
         float campLevel = 0.0f, campX = 124.0f;    // Terrain: the camp's pad
         std::array<std::vector<glm::vec2>, kTerraces - 1> edges;    // Frame: the terraces' edges, north to south (plan metres)
         std::array<std::vector<size_t>, kTerraces - 1> edgeWalls;   // Walls: each edge's wall records, one a run
-        std::vector<float> nodeWalk;               // Walls: the curtain's walk at each corner, over the base
+        std::array<float, size_t(kNodes)> walkFrom{}, walkTo{};    // Walls: each run's walk at its first and last corner, over the base
         glm::vec2 gateAt{0.0f};                    // Terrain: the outer gate's middle (plan metres)
         float gateLevel = 0.0f;                    // Terrain: its floor, over the base
         size_t gateWall = 0;                       // Walls: the curtain's front run

@@ -207,9 +207,10 @@ namespace vortex::voxel::fortplan {
                     }
                     if (ym < walk) {
                         const float flare = Batter(ym, batterTop);
-                        // Courses a voxel proud: the plinth over the batter, a string course every 3 m, the walk's.
+                        // Courses a voxel proud: the plinth over the batter, a string course every 3 m, the walk's (a plain face: the
+                        // walk's only).
                         const float overBatter = ym - batterTop;
-                        const bool band = ym >= walk - 0.25f || (overBatter >= 0.0f && overBatter - 3.0f * std::floor(overBatter / 3.0f) < 0.25f);
+                        const bool band = ym >= walk - 0.25f || (!plainFace && overBatter >= 0.0f && overBatter - 3.0f * std::floor(overBatter / 3.0f) < 0.25f);
                         // One column on a wall at any angle: a second one would hang beside a band at another height.
                         float outer = r.half + std::max(flare, band ? 0.125f * std::max(std::abs(n.x), std::abs(n.y)) : 0.0f);
                         if (buttress && ym < walk - 2.0f) {

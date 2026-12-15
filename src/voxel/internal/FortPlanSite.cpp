@@ -21,11 +21,11 @@ namespace vortex::voxel::fortplan {
 
     namespace {
         /// The middles of the terraces on the spur's crest, downhill to uphill, and the crest's line.
-        constexpr float kMiddle[kTerraces] = {41.0f, 29.0f, 19.0f, 6.0f, -9.0f, -23.0f, -38.0f};
+        constexpr float kMiddle[kTerraces] = {41.0f, 29.0f, 19.0f, 6.0f, -9.0f, -23.0f, -39.0f};
         constexpr float Crest(float x) { return -20.0f + (40.0f - x) * 0.17f; }
         /// The rows (plan z) where a terrace's edge has a corner: between them it is a straight wall.
         constexpr float kRows[] = {-66.0f, -54.0f, -42.0f, -30.0f, -18.0f, -6.0f, 6.0f, 18.0f, 30.0f, 42.0f, 54.0f, 66.0f};
-        constexpr float kLeastStep = 3.0f, kLeastDepth = 7.0f;
+        constexpr float kLeastStep = 3.0f, kLeastDepth = 5.0f;
 
         /// Where an edge meets the curtain's line: the corner before it plus the share of the run to the next corner.
         struct Cut {
@@ -80,9 +80,10 @@ namespace vortex::voxel::fortplan {
         }
         H0 = plan.base = level[0];
         for (const float l : level) plan.levels.push_back(l - H0);
-        // The edge between 2 terraces follows the contour halfway between their levels.
+        // The edge between 2 terraces follows a contour between their levels, nearer the lower
+        // one: the upper terrace is filled out a little more than it is dug in.
         for (int k = 1; k < kTerraces; ++k) {
-            const float want = 0.5f * (level[size_t(k - 1)] + level[size_t(k)]), middle = 0.5f * (kMiddle[k - 1] + kMiddle[k]);
+            const float want = 0.6f * level[size_t(k - 1)] + 0.4f * level[size_t(k)], middle = 0.5f * (kMiddle[k - 1] + kMiddle[k]);
             for (size_t j = 0; j < std::size(kRows); ++j) {
                 const float z = kRows[j], lo = middle - 8.0f - 0.9f * std::abs(z - Crest(middle));
                 float x = middle + 6.0f;
@@ -128,7 +129,7 @@ namespace vortex::voxel::fortplan {
             r.trim = FortTrim_Ward;
             r.id = m.granite;
             r.fill = m.stone;
-            r.cover = k < 2 ? m.dirt : m.grass;
+            r.cover = k < 4 ? m.dirt : m.grass;
             r.hi = Y(plan.levels[size_t(k)]);
             glm::vec2 lo(1.0e30f), hi(-1.0e30f);
             for (const glm::vec2& q : o) {
@@ -160,13 +161,24 @@ namespace vortex::voxel::fortplan {
         r.trim = FortTrim_EarthBank;
         r.id = m.granite;
         r.fill = m.stone;
-        r.cover = m.gravel;
+        r.cover = m.dirt;
         r.half = 2.25f;
         r.height = 1.0f;
         r.length = 1.0f;
-        const std::array<glm::vec2, 5> line = {{{g.x + 1.0f, g.y}, {g.x + 5.0f, g.y}, {0.5f * (g.x + a.x) + 2.5f, 0.35f * a.y + 0.65f * g.y}, a, {a.x + 4.0f, a.y + 1.0f}}};
-        const float foot = natural(P(a.x, a.y)) - H0, share = Length(line[2] - line[1]) / (Length(line[2] - line[1]) + Length(line[3] - line[2]));
-        const std::array<float, 5> h = {gateLevel, gateLevel, gateLevel + (foot - gateLevel) * share, foot, natural(P(line[4].x, line[4].y)) - H0};
+        // Outside, it runs on along the last 10 m of the land's road, so its banks never cover that road's end.
+        std::vector<glm::vec2> line = {{g.x + 1.0f, g.y}, {g.x + 6.0f, g.y}};
+        std::vector<float> h = {gateLevel, gateLevel};
+        const auto level = [&](glm::vec2 p) { return natural(P(p.x, p.y)) - H0; };
+        line.push_back(a);
+        h.push_back(std::max(level(a), gateLevel - 0.125f * Length(a - line[1])));
+        for (const LandRoad& road : map.roads)
+            if (map.points[road.to].kind == LandPointKind::Castle && road.x.size() > 16)
+                for (const size_t back : {size_t(5), size_t(10)}) {
+                    const size_t i = road.x.size() - 1 - back;
+                    const glm::vec2 q = land.origin + glm::vec2(road.x[i], road.z[i]) - summit;
+                    line.push_back(glm::vec2(Dot(q, E), Dot(q, S)));
+                    h.push_back(road.bed[i] - H0);
+                }
         glm::vec2 lo(1.0e30f), hi(-1.0e30f);
         float yLo = 1.0e30f, yHi = -1.0e30f, gLo = 0.0f, gHi = 0.0f;
         for (size_t i = 0; i < line.size(); ++i) {
@@ -182,7 +194,7 @@ namespace vortex::voxel::fortplan {
         SetFortBounds(r, vs, lo - 10.0f, hi + 10.0f, std::min(gLo, yLo) - 2.0f, std::max(gHi, yHi) + 2.0f);
         // The road comes first: a terrace beside it keeps its own level.
         plan.records.insert(plan.records.begin(), r);
-        plan.arrive = P3(a.x, foot, a.y);
+        plan.arrive = P3(a.x, h[2], a.y);
         plan.camp = plan.arrive;
         plan.walkFrom = plan.arrive;
         plan.gatePoint = P(g.x, g.y);

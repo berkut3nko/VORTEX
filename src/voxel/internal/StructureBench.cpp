@@ -1360,6 +1360,16 @@ namespace vortex::voxel {
                         }
                         designed[i] = g;
                     }
+                constexpr float kHeldCut = 6.5f;   // the most a wall holds: the hill outside stays under half of its height
+                const auto underWall = [&](glm::vec2 p) {
+                    for (const FortRecord& r : plan.records) {
+                        if (r.shape != FortShape::Wall || (r.part != FortPart::Curtain && r.part != FortPart::KeepWall)) continue;
+                        const glm::vec2 e = r.b - r.a;
+                        const float t = std::clamp(glm::dot(p - r.a, e) / std::max(glm::dot(e, e), 1.0e-6f), 0.0f, 1.0f);
+                        if (glm::length(p - r.a - e * t) <= r.half) return true;
+                    }
+                    return false;
+                };
                 uint32_t columns = 0;
                 float worst = 0.0f;
                 int worstRecord = -1;   // the record whose level part the worst cut drops to (or stands on)
@@ -1372,6 +1382,8 @@ namespace vortex::voxel {
                     // out (the ditch's counterscarp under the bridge's apron), as a ward's retaining wall.
                     const bool faces = level[a] && by[b] >= 0 && by[b] != rec[a];
                     if (ward[a] || flank[a] || faces || !shaped || drop <= 2.0f * step + vs) return;
+                    // A castle's outer wall on the step holds the hill: the wall is the retaining wall.
+                    if (drop <= kHeldCut && underWall(glm::vec2(float(lo.x + x * stride), float(lo.y + z * stride)) * vs)) return;
                     ++columns;
                     if (drop > worst) worstRecord = rec[b] >= 0 ? rec[b] : rec[a];
                     worst = std::max(worst, drop);

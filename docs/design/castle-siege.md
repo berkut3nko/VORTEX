@@ -183,24 +183,28 @@ guide](https://www.snohomishcountywa.gov/6968/116721/Retaining-Walls-Terracing))
 The rules:
 
 1. **The site is a spur, and the gate faces down it.** The bake picks the spur as before. The gate looks away from the
-   neck (`LandSite::gate`), so the land's road comes up from the village to the lowest terrace. The bake levels no pad.
+   neck (`LandSite::gate`), so the land's road comes up from the village to the lowest terrace. The bake levels no pad. The map's `points.json`
+   holds the castle, the village and the cave in their places.
 2. **7 terraces at the hill's own heights.** Each level is the mean of the land round the terrace's middle on the crest,
    at least 3 m over the one below (`FortPlan::levels`). No terrace stands on the plain, and none is a platform for the
    whole castle.
-3. **The edges follow the contours.** The edge between 2 terraces runs where the land is halfway between their levels.
-   It is straight between rows 12 m apart, so it is masonry with corners and not a curve of ribs. A terrace is 7 m deep or
-   more.
+3. **The edges follow the contours.** The edge between 2 terraces runs on a contour between their levels, nearer the lower
+   one. It is straight between rows 12 m apart, so it is masonry with corners and not a curve of ribs. A terrace is 5 m
+   deep or more.
 4. **Retaining walls.** Each edge is a battered wall with a smooth face and a plain parapet. The second and the fourth
    edge are ward walls: they stand 5.5 m over the terrace behind them.
 5. **3 wards, 3 gates, one way.** The lower ward has terraces 1 and 2, the middle ward 3 and 4, the upper ward 5 to 7.
    The outer gate stands at the spur's foot. Each ward gate is an arch between 2 gate towers at the upper terrace's level,
    and a stair along the wall's foot leads to it. The stairs change ends, so the way up crosses every terrace.
-6. **The curtain bends with the spur.** It has 14 corners with a tower on each. The walks are straight from tower to tower and
-   rise at most 1 in 2, 7 m or more over the ground on both sides. The merlons step.
-7. **The uphill side is the strong side.** The shield wall is 4 m thick, and its walk is 11 m or more over the ground. The keep
-   stands behind it at the edge of the top terrace, and its front foot goes down to the terrace below.
+6. **The curtain bends with the spur** (`kLandCastleOutline`). It has 14 corners and 6 flank towers about 35 m apart, and the
+   gate towers hold the front. Each walk lies 7 m or more over the ground on both its sides and rises at most 1 in 2. A
+   tower joins 2 walks at 2 heights, so the curtain steps down the hill at its towers. The merlons step.
+7. **The uphill side is the strong side.** The shield wall is 4 m thick, and its walk is 9 m or more over the ground, 11 m
+   behind the keep. The keep stands behind it at the edge of the top terrace, and its front foot goes down to the terrace
+   below.
 8. **The ground outside stays the hill.** The walls stand on their own column's ground. Only the road's last bend cuts or
-   fills land outside the curtain.
+   fills land outside the curtain. Where the hill outside is higher than the terrace, the outer wall holds it, at most
+   6.5 m (the bench's `hill cut sheer`). A tower there is solid up to the hill and is entered from the walks.
 9. **Room for life.** The streets run along the parapets. The ground between a street and the next retaining wall is kept
    for houses, the hall and the chapel.
 
@@ -213,14 +217,27 @@ and no siege routes, and the sections below that name plan coordinates ("Plan (t
 castle"). A natural cave leads from the castle to the goblin mines, about 230 m to the south
 ([goblin-mines.md](goblin-mines.md)). It takes the place of the secret tunnel (R5).
 
-- **The upper end** is a cistern in the rock under the upper ward. A stair leads down to it. The shell keeps the rock free
-  under terraces 5 to 7.
-- **The middle** has 3 or 4 wet halls with an underground lake, joined by low passages. The water stands at one level.
-  Dry ledges lead round the deep water, and 1 short passage is full to the roof.
-- **The lower end** opens into the mine near its deepest halls. Both plans agree on the place and the floor's height
-  before either side is built.
-- **Why a player goes there:** it is the defenders' way out, the attackers' long way in and a short way for explorers.
-- **To decide at its stage:** how a player moves in deep water, the light in the halls, and how the siege's sealed check treats the mine's end.
+- **The upper end** is a cistern in the rock under the upper ward, at about world (-190, -130). A stair leads down to it.
+  The shell keeps the rock free under terraces 5 to 7. Its place is fixed after a check of the rock over it.
+- **The path** stays at world x = -190 or farther west, because the ground falls to 15.5 m on the straight line
+  (x = -170, z = -90). It turns east at about z = 38. It keeps away from the Mother Lode (x -220 to -194, z 66 to 88).
+- **The middle** has 3 or 4 wet halls with an underground lake, joined by low passages.
+- **The lower end** is the mouth that the mine keeps free in the far wall of its pillar gallery: 4 x 4 m, its floor's middle
+  at world (-170, 22.75, 47), outward direction -z. The mine keeps the rock at x -174 to -166, y 20.75 to 28.75, z 38 to
+  47 free. The clean opening starts at z = 47 and cuts north past z = 46.
+- **The water** stands at y = 22.25 or lower, 0.5 m under the mouth's floor. The path climbs to dry rock before the mouth.
+- **Water and the player.** A player cannot swim today: the player sinks, walks on the bed and has no breath. The owner
+  decides between 2 ways:
+  1. *Wade:* the path uses ramps and steps in and out of the water, and a player walks on the bed through the deep parts.
+     This needs no new player rule.
+  2. *Swim first:* a stage of its own adds swimming and breath. It changes `sim::StepPlayer`, so it bumps
+     `sim::kPlayerRuleRevision`. The cave can then have a passage that is full to the roof.
+- **Who uses it.** Defenders use it as a way out, explorers as a short way, attackers as a long way in. Goblins of the mine
+  stay out: the mouth is outside their patrols. The castle closes it with a barred iron grate at the cistern, which opens
+  from the inside. The siege's sealed check counts the mine's mouth as an outside point.
+- **Cost (estimates, to measure).** About 230 m of cave, 6 to 10 m wide, cuts about 60 to 100 chunks that are solid rock
+  today, so they become stored chunks. Bends every 20 to 30 m keep the view short.
+- **Records.** The path, its halls and both mouths have records of their own, so the land's small relief stays off them.
 
 ### Heights and sections
 

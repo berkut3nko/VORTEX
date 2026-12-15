@@ -6,6 +6,7 @@ module;
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <functional>
 #include <queue>
 #include <utility>
@@ -208,33 +209,29 @@ namespace vortex::voxel {
                 m.site = best;
                 return;
             }
-            // The walls trace contours: march out from the keep until the ground lies 24 m (curtain) or 3 m (inner wall)
-            // below it; smooth the radii round the circle twice.
+            // The curtain is the castle's own outline, turned to the gate's axis; the inner radius is where the ground lies 3 m
+            // below the keep's. The gate stands 1 direction (15 degrees) to the north of the axis, on the front run.
             const float g0 = g.At(best.x, best.z);
             best.keepGround = g0;
+            const glm::vec2 axis = LandSiteGateAxis(best), across(-axis.y, axis.x);
+            best.gate = LandSiteNearestDirection(axis.x - across.x * 0.25f, axis.y - across.y * 0.25f);
             for (int k = 0; k < kSiteDirections; ++k) {
-                const glm::vec2 d = LandSiteDirection(k);
-                float curtain = 48.0f, inner = 0.0f;
-                for (float r = 10.0f; r <= 46.0f; r += 1.0f) {
-                    const float h = g.At(best.x + d.x * r, best.z + d.y * r);
-                    if (inner == 0.0f && h < g0 - 3.0f) inner = r - 1.0f;
-                    if (h < g0 - 24.0f) {
-                        curtain = r - 2.0f;
-                        break;
-                    }
+                const glm::vec2 d = LandSiteDirection(k), q(d.x * axis.x + d.y * axis.y, d.x * across.x + d.y * across.y);
+                float curtain = 16.0f, inner = 0.0f;
+                constexpr int kCorners = int(std::size(kLandCastleOutline));
+                for (int i = 0; i < kCorners; ++i) {
+                    const float* c = kLandCastleOutline[i];
+                    const float* n = kLandCastleOutline[(i + 1) % kCorners];
+                    const glm::vec2 a(c[0], c[1]), e(n[0] - c[0], n[1] - c[1]);
+                    const float den = q.x * e.y - q.y * e.x;
+                    if (den == 0.0f) continue;
+                    const float r = (a.x * e.y - a.y * e.x) / den, u = (a.x * q.y - a.y * q.x) / den;
+                    if (r > 0.0f && u >= 0.0f && u <= 1.0f) curtain = std::max(curtain, r);
                 }
-                best.curtain[size_t(k)] = std::clamp(curtain, 16.0f, 48.0f);
-                best.inner[size_t(k)] = inner == 0.0f ? 0.6f * best.curtain[size_t(k)] : inner;
-            }
-            for (int pass = 0; pass < 2; ++pass) {
-                std::array<float, kSiteDirections> c = best.curtain, n = best.inner;
-                for (int k = 0; k < kSiteDirections; ++k) {
-                    const size_t a = size_t((k + kSiteDirections - 1) % kSiteDirections), b = size_t((k + 1) % kSiteDirections);
-                    c[size_t(k)] = 0.25f * best.curtain[a] + 0.5f * best.curtain[size_t(k)] + 0.25f * best.curtain[b];
-                    n[size_t(k)] = 0.25f * best.inner[a] + 0.5f * best.inner[size_t(k)] + 0.25f * best.inner[b];
-                }
-                best.curtain = c;
-                best.inner = n;
+                for (float r = 10.0f; r <= 46.0f && inner == 0.0f; r += 1.0f)
+                    if (g.At(best.x + d.x * r, best.z + d.y * r) < g0 - 3.0f) inner = r - 1.0f;
+                best.curtain[size_t(k)] = curtain;
+                best.inner[size_t(k)] = inner == 0.0f ? 0.6f * curtain : inner;
             }
             // Near a 16 m curtain the upper bound (curtain - 7) falls below 11. std::clamp is undefined then, and
             // libc++ and libstdc++ answer differently, which baked another map on Linux; the lower bound wins.

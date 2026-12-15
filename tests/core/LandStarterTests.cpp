@@ -88,21 +88,21 @@ TEST(LandStarter, GoldenHash) {
     EXPECT_EQ(hash, kLandStarterGoldenHash);
 }
 
-// The owner's rules (2026-11-25): no macro flattening; walls along the contours; only the keep's and the gatehouse's
-// pads graded.
+// The owner's rules (2026-11-25 and 2026-12-15): the bake flattens nothing for the castle; its terraces follow the hill.
 TEST(LandStarter, TheSiteKeepsTheNaturalSlope) {
     const LandMap& m = Baked();
     ASSERT_FALSE(m.fine.Empty());
     ASSERT_TRUE(m.site.placed);
     const LandSite& site = m.site;
-    // The keep's pad is level, 18 x 18 m.
-    for (const glm::vec2 o : {glm::vec2(0.0f), glm::vec2(8.0f, 8.0f), glm::vec2(-8.0f, 8.0f), glm::vec2(8.0f, -8.0f), glm::vec2(-8.0f, -8.0f)})
-        EXPECT_NEAR(Ground(m, site.x + o.x, site.z + o.y), site.keepGround, 0.02f);
-    // The walls stay in their bands; the inner wall at least 7 m inside the curtain.
+    EXPECT_NEAR(Ground(m, site.x, site.z), site.keepGround, 0.02f);
+    // The gate faces down the spur: the ground falls from the keep's point to it.
+    const glm::vec2 gate = glm::vec2(site.x, site.z) + LandSiteDirection(site.gate) * site.curtain[size_t(site.gate)];
+    EXPECT_LT(Ground(m, gate.x, gate.y), site.keepGround - 8.0f);
+    // The curtain is the castle's outline; the inner radius lies at least 7 m inside it.
     float lo = 1.0e9f, hi = -1.0e9f;
     for (int k = 0; k < kSiteDirections; ++k) {
-        EXPECT_GE(site.curtain[size_t(k)], 16.0f);
-        EXPECT_LE(site.curtain[size_t(k)], 42.0f);
+        EXPECT_GE(site.curtain[size_t(k)], 30.0f);
+        EXPECT_LE(site.curtain[size_t(k)], 60.0f);
         EXPECT_GE(site.inner[size_t(k)], 11.0f);
         EXPECT_LE(site.inner[size_t(k)], site.curtain[size_t(k)] - 7.0f + 1.0e-3f);
         // The relief inside the curtain is the land's own: it falls from the keep's pad towards the walls.

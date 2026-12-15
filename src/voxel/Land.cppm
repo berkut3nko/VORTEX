@@ -179,13 +179,20 @@ export namespace vortex::voxel {
         float keepGround = 0.0f;            ///< the keep pad's level
         float gateGround = 0.0f;            ///< the gatehouse pad's level (the bridge's deck, the castle road's end)
         int gate = 0;                       ///< the direction (0..23) of the gate, the neck and the approach
-        std::array<float, kSiteDirections> curtain{};   ///< the curtain wall's radius (metres) per direction
+        std::array<float, kSiteDirections> curtain{};   ///< the curtain's distance from the keep's point (metres) per direction
         std::array<float, kSiteDirections> inner{};     ///< the inner wall's radius (metres) per direction
         float searchCost = 0.0f;            ///< the search's score (lower is better)
     };
 
     /// @brief The unit vector (x, z) of site direction k (0..23), from a fixed table: no libm function.
     glm::vec2 LandSiteDirection(int k);
+
+    /// @brief Hollowkeep's curtain (castle-siege.md "The castle on its hill"): its corners in the site's frame (metres from
+    /// the keep's point, x along the gate's axis, z a quarter turn from it), from the front's north end round the north
+    /// flank, the shield wall uphill and the south flank to the front's south end. The walls bend with the spur.
+    inline constexpr float kLandCastleOutline[14][2] = {{46.0f, -29.0f},  {30.0f, -35.0f},  {12.0f, -37.0f}, {-8.0f, -40.0f}, {-28.0f, -41.0f},
+                                                        {-38.0f, -37.0f}, {-42.5f, -9.0f}, {-37.0f, 15.0f}, {-27.0f, 32.0f}, {-12.0f, 38.0f},
+                                                        {6.0f, 33.0f},    {20.0f, 24.0f},   {34.0f, 11.0f},  {47.0f, -4.0f}};
 
     /// @brief The site direction (0..23) nearest to (dx, dz).
     int LandSiteNearestDirection(float dx, float dz);
