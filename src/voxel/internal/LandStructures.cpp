@@ -610,6 +610,7 @@ namespace vortex::voxel {
                 site.group = LandStructureGroup::Dungeon;
                 const glm::vec2 lo = glm::vec2(float(site.min.x), float(site.min.z)) * vs, hi = glm::vec2(float(site.max.x), float(site.max.z)) * vs;
                 lots.push_back({lo, hi, site.at, cluster, LandStructureKind::GoblinDungeon});
+                // The wayside sites keep clear of its yard and of the halls near the surface.
                 points.push_back({site.at + Turned(turn, {13.5f, 0.0f}), 24.0f});
             }
         }

@@ -22,6 +22,7 @@ namespace vortex::graphics {
             const PointLight& light = lights[i];
             if (light.effect || !(light.radius > 0.0f)) continue;
             const double distance = glm::length(light.position - camera);
+            if (light.reach > 0.0f && distance >= static_cast<double>(light.reach)) continue;
             const glm::vec3 centre(light.position - origin);
             const float reach = light.radius + 0.5f + 0.01f * static_cast<float>(distance);
             bool visible = true;

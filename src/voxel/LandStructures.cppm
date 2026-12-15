@@ -104,6 +104,10 @@ export namespace vortex::voxel {
             bool road = false;
         };
         std::vector<GateSpan> gateSpans;
+        /// A goblin mine's places (goblin-mines.md "The plan"; not in LandStructuresHash): where its goblins stand, the
+        /// chief last, and a chain of points that a straight walk joins, from the yard to the last hall.
+        std::vector<glm::vec3> homes;
+        std::vector<glm::vec3> way;
     };
 
     /// @brief Every structure of a map and a spatial index of their voxel bounds.
@@ -275,6 +279,23 @@ export namespace vortex::voxel {
     /// @brief [trap-1] The traps of `site`: a summit tower's (SummitTowerCourse::traps) and a goblin dungeon's (the log in
     /// the tunnel to the boss hall); none for any other kind.
     LandTraps LandTrapsOf(const LandStructureSite& site);
+
+    /// @brief The farthest a mine's light is drawn from the camera (goblin-mines.md "Lights"), metres: the halls behind the
+    /// rock cost nothing.
+    inline constexpr float kMineLightReach = 45.0f;
+    /// @brief The least rock over the halls of a goblin mine (goblin-mines.md "What stands today, and the space there is").
+    inline constexpr float kMineRockCover = 8.0f;
+
+    /// @brief The rock over one hall of a goblin mine: the least vertical distance from its roof, the rough steps of 1 m
+    /// included, to the ground over it, and where.
+    struct MineCover {
+        const char* hall = "";
+        float cover = 0.0f;
+        glm::vec2 at{0.0f};
+    };
+    /// @brief The cover of each hall of `site` (FortPlan::rooms but the yard, the adit and the scaffold), every metre; empty
+    /// for any other kind.
+    std::vector<MineCover> MineRockCoverOf(const LandMap& map, const LandGeneratorSettings& land, const LandStructureSite& site);
 
     /// @brief The summit tower on any ground: `floor` is its ground floor's level and `footing` the bottom of its
     /// foundation (metres). PlanLandStructures takes both from the map's ground; tests build one on flat ground.

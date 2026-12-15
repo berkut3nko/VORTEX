@@ -56,6 +56,14 @@ TEST(LightSelection, LightsBehindTheCameraAreLeftOutUnlessTheyReachTheView) {
     EXPECT_EQ(Select(lights, 32), (std::vector<uint32_t>{0, 2}));
 }
 
+// goblin-mines.md "Lights": a light with a reach is left out once the camera is that far from it.
+TEST(LightSelection, ALightPastItsReachIsLeftOut) {
+    std::vector<PointLight> lights = {Light({0.0, 0.0, -44.0}, 8.0f), Light({0.0, 0.0, -46.0}, 8.0f), Light({0.0, 0.0, -46.0}, 8.0f)};
+    lights[0].reach = 45.0f;
+    lights[1].reach = 45.0f;
+    EXPECT_EQ(Select(lights, 32), (std::vector<uint32_t>{0, 2}));
+}
+
 TEST(LightSelection, ASphereThatTouchesTheFrustumFromOutsideStays) {
     // 10 m to the right of the right plane's line at 20 m ahead (half width 20 * tan(35 deg) * 16/9 = 24.9 m), radius 12.
     const std::vector<PointLight> lights = {Light({35.0, 0.0, -20.0}, 12.0f), Light({35.0, 0.0, -20.0}, 2.0f)};

@@ -161,7 +161,7 @@ namespace vortex::net {
             for (const voxel::LandStructureSite& site : structures.sites) {
                 if (site.kind != voxel::LandStructureKind::GoblinDungeon) continue;
                 ps.waypoints.push_back({site.plan.walkFrom.x, site.plan.walkFrom.z});
-                for (const glm::vec3& t : site.plan.walkTargets) ps.waypoints.push_back({t.x, t.z});
+                for (const glm::vec3& t : site.way.empty() ? site.plan.walkTargets : site.way) ps.waypoints.push_back({t.x, t.z});
             }
             if (m_Settings.dungeonBack && !ps.waypoints.empty()) {
                 // [world-2b2] Back out the way in, then to the middle of the play bounds (the village).

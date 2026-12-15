@@ -34,6 +34,7 @@ namespace vortex::voxel::landbuild {
     inline constexpr float kPathSlope = 1.0f;      // a footpath's steepest rise per metre (45 degrees; the character walks 50)
     inline constexpr int kShrines = 8;             // the most tally shrines on one region
     inline constexpr float kFoundation = 1.5f;
+    inline constexpr float kLampRadius = 7.0f, kLampPower = 4.0f;   // a mine's lamp (goblin-mines.md "The visual style")
     // The foundation rule (land.md "Foundations"): the deepest cut under a footprint's highest ground, the highest fill
     // that stays an earth bank, the banks' slope (metres up per metre out: 45 degrees, a voxel column 0.125 m over the
     // next) and the farthest a bank reaches out of its pad.
@@ -93,7 +94,7 @@ namespace vortex::voxel::landbuild {
         {0.5f, 9.5f, 0.25f, 9.0f, 0.0f, 3.0f, 0.0f, 1.0e9f, Facing::Road},      // VillageGate (u along the road)
         {5.0f, 6.0f, 3.5f, 5.0f, 0.0f, 1.2f, 0.0f, 1.0e9f, Facing::Road},       // Barn
         {4.5f, 7.0f, 3.0f, 6.0f, 0.0f, 1.2f, 0.0f, 1.0e9f, Facing::Road},       // Chapel (its tower at one front corner)
-        {32.0f, 16.0f, 4.5f, 4.5f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // GoblinDungeon (planned in the cave only)
+        {82.0f, 33.0f, 4.5f, 4.5f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // GoblinDungeon (planned in the cave only)
         {24.0f, 24.0f, 1.0f, 1.0f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // VillageWall (an arc of the ring, planned with the village)
         {14.0f, 12.0f, 12.0f, 12.0f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // SummitTower (planned at the landmark only; its step out front)
         // TallyShrine (structures.md "The tally shrine"): the largest layout, the vault behind it and the pad's front; the
@@ -624,6 +625,17 @@ namespace vortex::voxel::landbuild {
         void Barn();
         void Chapel();
         void GoblinDungeon();
+        void MineYardAndAdit(float F, bool inCave);
+        void MineTimber(float F);
+        void MineGear(float F);
+        // The mines' kit (LandStructuresTimber.cpp).
+        void Hall(float u0, float v0, float u1, float v1, float floor, float height, float rough, float vault);
+        void TimberSet(glm::vec2 at, glm::vec2 dir, float half, float floor, float height);
+        void TrackRun(glm::vec2 a, glm::vec2 b, float ya, float yb);
+        void TrackBuffer(float u, float v, bool alongU, float floor);
+        void Scaffold(float u0, float wall, float side, int bays, float floor, const std::vector<float>& decks);
+        void Headframe(float u, float v, float half);
+        void LampPost(float u, float v, float floor);
         void VillageWall();
         void SummitTower();
         void TallyShrine();

@@ -126,6 +126,7 @@ namespace vortex::voxel {
             case FortShape::Box:
             case FortShape::Beam: return r.id != 0;
             case FortShape::Trench:
+            case FortShape::Cavern:
             case FortShape::Vault: return false;
             default: return true;
             }

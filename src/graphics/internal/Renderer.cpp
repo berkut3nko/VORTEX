@@ -1490,7 +1490,8 @@ namespace vortex::graphics {
                 const PointLight& light = input.lights[index];
                 GpuLight gpu;
                 gpu.positionRadius = glm::vec4(glm::vec3(light.position - origin), light.radius);
-                gpu.colorSize = glm::vec4(light.color * light.intensity, light.sourceRadius);
+                const float near = light.reach > 0.0f ? light.reach - static_cast<float>(glm::length(light.position - camera.position)) : kLightReachFade;
+                gpu.colorSize = glm::vec4(light.color * light.intensity * std::clamp(near / kLightReachFade, 0.0f, 1.0f), light.sourceRadius);
                 gpuLights.push_back(gpu);
             }
             // Two records per effect light after the shadowed ones (lighting.frag reads only

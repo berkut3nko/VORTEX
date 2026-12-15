@@ -49,6 +49,10 @@ export namespace vortex::voxel {
         /// rows run along `out` from `a`. `min`..`max` only bound the layer. Each glyph is 3 x 5 voxels with 1 voxel
         /// between glyphs (FortGlyph).
         Carve = 13,
+        /// A cavern's air: the box [a, b] from `lo` to `hi` with rough rock round it. Its walls and its roof step out by 0 to
+        /// `half` metres and its upper edges are cut back by about `height` (a rough vault), the steps from an integer hash
+        /// on 2 m and 0.5 m lattices of the world. The floor at `lo` is flat. Rock it leaves is never cut free.
+        Cavern = 14,
     };
 
     /// @brief The width and the height of a carved glyph, and the voxels from one glyph's start to the next.

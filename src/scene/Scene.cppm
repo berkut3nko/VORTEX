@@ -183,6 +183,7 @@ export namespace vortex::scene {
         float intensity = 5.0f;
         float radius = 8.0f;
         float sourceRadius = 0.1f;
+        float reach = 0.0f;                   ///< Drawn only while the camera is this near, metres (0: at any distance).
         float lifetime = 0.0f;                ///< Seconds; 0 = persistent (no Lifetime component).
         float decay = 0.0f;                   ///< Lifetime::lightDecay; only used when lifetime > 0.
         bool effect = false;                  ///< Unshadowed effect light, drawn in the composite pass ([wp-8]).

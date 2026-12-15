@@ -15,6 +15,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -408,9 +409,9 @@ TEST(LandStructures, GoblinDungeonGoldenHash) {
     EXPECT_EQ(hash, 0xc6657612a0306fa4ull);
 }
 
-// In a cave the dungeon stands in the chamber, its guard room's floor on the tunnel's floor, and names the 7 room floors the
-// reach check walks to; its torches and fires light it. The planner puts it there unless its rooms would reach
-// Hollowkeep's 30 m (the test map's cave lies beside the castle).
+// In a cave the goblin mine stands in the chamber, its shift hall's floor on the tunnel's floor, and names the floors the
+// reach check walks to, its goblins' homes (the chief's last, in the Mother Lode) and its places; its lamps light it. The
+// planner puts it there unless its halls would reach Hollowkeep's 30 m (the test map's cave lies beside the castle).
 TEST(LandStructures, TheGoblinDungeonStandsInTheCave) {
     const StructureWorld& w = StructureSetup();
     const LandCave& cave = w.map->cave;
@@ -419,8 +420,12 @@ TEST(LandStructures, TheGoblinDungeonStandsInTheCave) {
     for (int turn = 0; turn < 4; ++turn) {
         const LandStructureSite s = PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, chamber, turn, 9u);
         EXPECT_NEAR(s.ground, cave.y[1] - 0.55f * cave.radius, w.land.voxelSize);
-        EXPECT_EQ(s.plan.walkTargets.size(), 7u);
-        EXPECT_EQ(s.plan.lights.size(), 14u);
+        EXPECT_EQ(s.plan.walkTargets.size(), 22u);
+        EXPECT_LT(s.plan.records.size(), 900u);
+        ASSERT_EQ(s.homes.size(), kMaxGoblins);
+        EXPECT_FLOAT_EQ(s.homes.back().y, s.ground - 12.0f) << "the chief on the Mother Lode's floor";
+        for (const char* name : {"yard", "adit", "shift", "bunks", "store", "dig", "scaffold", "gallery", "smelter", "drift", "lode", "gallery-walk"})
+            EXPECT_TRUE(std::any_of(s.plan.rooms.begin(), s.plan.rooms.end(), [&](const FortRoom& r) { return std::string_view(r.name) == name; })) << name;
     }
     int dungeons = 0;
     for (const LandStructureSite& s : w.plan.sites) {
@@ -433,8 +438,39 @@ TEST(LandStructures, TheGoblinDungeonStandsInTheCave) {
     EXPECT_LE(dungeons, 1);
 }
 
-// [trap-1] traps.md "Trap rooms and placement": the dungeon's log hangs in the tunnel from the pit room to the boss hall at
-// every turn (18.5 m along the frame's u, 2.5 m over the floor, its axis across the tunnel); the summit tower has 3
+// goblin-mines.md "Lights": the plan has at most 30 lights, and from every walk target at most 12 of those the game draws
+// there (voxel::kMineLightReach) can meet a view of 90 x 60 degrees, in any of 16 directions.
+TEST(LandStructures, TheMineKeepsItsLightBudget) {
+    const StructureWorld& w = StructureSetup();
+    const LandCave& cave = w.map->cave;
+    ASSERT_TRUE(cave.placed);
+    const LandStructureSite s =
+        PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, w.land.origin + glm::vec2(cave.x[1], cave.z[1]), 0, 9u);
+    EXPECT_LE(s.plan.lights.size(), 30u);
+    int worst = 0;
+    for (const glm::vec3& t : s.plan.walkTargets) {
+        const glm::vec3 eye = t + glm::vec3(0.0f, 1.6f, 0.0f);
+        for (int k = 0; k < 16; ++k) {
+            const float a = float(k) * 0.39269908f;
+            const glm::vec3 f(std::cos(a), 0.0f, std::sin(a)), r(-f.z, 0.0f, f.x);
+            int lit = 0;
+            for (const FortLight& l : s.plan.lights) {
+                const glm::vec3 d = l.at - eye;
+                if (glm::length(d) > kMineLightReach) continue;
+                // The side planes at 45 degrees and the top and bottom ones at 30.
+                const float along = glm::dot(d, f), side = std::abs(glm::dot(d, r)), up = std::abs(d.y);
+                if ((side - along) * 0.70710678f > l.radius || up * 0.8660254f - along * 0.5f > l.radius || along < -l.radius) continue;
+                ++lit;
+            }
+            worst = std::max(worst, lit);
+            EXPECT_LE(lit, 12) << "from (" << t.x - s.at.x << ", " << t.y - s.ground << ", " << t.z - s.at.y << "), direction " << k;
+        }
+    }
+    std::printf("The mine: %zu records, %zu lights, at most %d of them in one view\n", s.plan.records.size(), s.plan.lights.size(), worst);
+}
+
+// [trap-1] traps.md "Trap rooms and placement": the mine's log hangs where the low drift starts at every
+// turn (44 m along the frame's u, 2.375 m over the Great Dig's floor, 8 m under F, its axis across the passage); the summit tower has 3
 // blades and 8 crumbling blocks; no other kind has traps.
 TEST(LandStructures, TheTrapsHangWhereTheirPlansSay) {
     const StructureWorld& w = StructureSetup();
@@ -449,8 +485,9 @@ TEST(LandStructures, TheTrapsHangWhereTheirPlansSay) {
         const LandTrapBlade& log = traps.blades[0];
         EXPECT_TRUE(log.log);
         const glm::vec2 d = glm::vec2(log.pivot.x, log.pivot.z) - s.at;
-        EXPECT_NEAR(glm::length(d), 18.5f, 0.01f) << "turn " << turn;
-        EXPECT_NEAR(log.pivot.y, s.ground + 2.375f, 0.01f);
+        EXPECT_NEAR(glm::length(d), 44.0f, 0.01f) << "turn " << turn;
+        EXPECT_NEAR(log.pivot.y, s.ground - 8.0f + 2.375f, 0.01f);
+        EXPECT_NEAR(log.floor, s.ground - 8.0f, 0.01f);
         EXPECT_NEAR(d.x * float(log.axis.x) + d.y * float(log.axis.z), 0.0f, 0.01f) << "the axis runs across the tunnel";
         EXPECT_EQ(log.periodTicks % 4, 0);
     }
