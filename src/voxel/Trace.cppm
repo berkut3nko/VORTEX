@@ -50,6 +50,8 @@ export namespace vortex::voxel {
         /// Optional (with columnTops): per 4 x 4 columns of the window, window-relative
         /// (rx + rz * ceil(gridSize.x / 4)), the largest column top. nullptr = no region skipping.
         const uint32_t* regionTops = nullptr;
+        /// World voxels of this id do not stop a ray (the water a camera is in, water.md); 0 = none. Objects never skip.
+        uint8_t skipId = 0;
 
         // Dynamic objects (may be empty).
         std::span<const GpuInstance> instances;
@@ -67,6 +69,12 @@ export namespace vortex::voxel {
     /// @brief Ray against the world only.
     RayHit TraceWorld(const TraceScene& scene, const glm::vec3& origin, const glm::vec3& direction,
                       float tMin, float tMax);
+
+    /// @brief The primary ray of a camera inside a liquid (water.md): runs through the voxels of id `liquid` from
+    /// `origin` (inside one) and ends at the first other voxel. On air the hit is the liquid's surface seen from inside:
+    /// material == liquid, voxel the last liquid one. No hit: still in the liquid at tMax (shaders/shared/trace.glsl
+    /// VxTraceLiquid compiled as C++).
+    RayHit TraceLiquid(const TraceScene& scene, const glm::vec3& origin, const glm::vec3& direction, float tMax, uint8_t liquid);
 
     /// @brief The primary-ray end of perf.md G1, in voxel units: the ray parameter at which a ray of unit
     /// `direction` reaches the horizontal distance `radiusMetres`; 1.0e9 when radiusMetres <= 0

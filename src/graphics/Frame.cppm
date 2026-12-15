@@ -48,7 +48,7 @@ export namespace vortex::graphics {
         glm::ivec4 counts{0};
         glm::ivec4 settings{0};          ///< x features, y debug view, z front-face draw count, w HUD backdrop dim 0..255
         glm::vec4 playBounds{0.0f};      ///< min x, min z, max x, max z of the session's play bounds (render space, m); max <= min: none
-        glm::ivec4 effectLights{0};      ///< x effect light count (<= 8), y first record in u_Lights (= counts.z), zw 0
+        glm::ivec4 effectLights{0};      ///< x effect light count (<= 8), y first record in u_Lights (= counts.z), z water glow count (<= 8), w its first record
         glm::vec4 edgeVignette{0.0f};    ///< x damage edge strength 0..1, yz its direction (screen, y down), w direction share
         glm::vec4 edgeColour{0.0f};      ///< rgb the edge's colour, w 0
         glm::vec4 fogSun{0.0f};          ///< x phase g, y sun in-scatter scale, z ambient scale, w fog top (zw: stage 2)
@@ -67,8 +67,9 @@ export namespace vortex::graphics {
         glm::vec4 skyLayer{0.0f};        ///< ambient.md: x stars 0..1, y star turn (rad), z cloud cover 0..1, w cloud darkness
         glm::vec4 skyClouds{0.0f};       ///< xy the cloud layer's offset (m, wrapped to the noise period), zw cos and sin of the star turn
         glm::vec4 lightFloor{0.0f};      ///< exposure.md: rgb the light floor (linear irradiance), w its scale (1; [eye-3] dark chambers)
+        glm::vec4 underwater{0.0f};      ///< water.md: x id of the liquid the camera is in (0 none), y metres up to its level, z daylight share, w 0
     };
-    static_assert(sizeof(FrameUniforms) == 3 * 64 + 30 * 16 + 16 * 16 + 8 * 16 + 16 + 16 + 4 * 16);
+    static_assert(sizeof(FrameUniforms) == 3 * 64 + 30 * 16 + 16 * 16 + 8 * 16 + 16 + 16 + 5 * 16);
 
     /// @brief Feature bits of FrameUniforms::settings.x (VX_FEATURE_* in common.glsl).
     enum FeatureFlags : int {
@@ -264,9 +265,25 @@ export namespace vortex::graphics {
         voxel::PaletteId palette = 0;
     };
 
+    /// @brief A lamp that glows through the water around the camera (water.md): composite's closed-form glow.
+    struct WaterGlow {
+        glm::dvec3 position{0.0};
+        glm::vec3 radiance{0.0f};                ///< colour x intensity x the share of it the camera sees
+        float radius = 8.0f;
+    };
+    inline constexpr uint32_t kMaxWaterGlows = 8;
+    /// @brief The lamps (no effect lights) nearest to `camera` of those whose sphere comes within `reach` metres of it:
+    /// at most kMaxWaterGlows indices into `lights`, nearest first (ties by index). Deterministic.
+    void SelectWaterGlows(std::span<const PointLight> lights, const glm::dvec3& camera, float reach, std::vector<uint32_t>& out);
+
+    /// @brief The near plane's corners reach this far from the eye (metres): a surface farther away is never cut by it.
+    float NearPlaneReach(const Camera& camera, float aspect);
+
     /// @brief Everything the renderer needs to draw one frame. All pointers must stay valid during RenderFrame().
     struct FrameInput {
         Camera camera;
+        voxel::CameraWater water;                ///< voxel::CameraWaterTracker's answer for `camera` (liquid 0: in air)
+        std::span<const WaterGlow> waterGlows;   ///< at most kMaxWaterGlows are drawn, and only in a liquid
         SunLight sun;
         SkySettings sky;
         FogSettings fog;

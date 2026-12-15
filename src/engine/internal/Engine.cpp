@@ -125,6 +125,10 @@ namespace vortex {
             return {};
         }
 
+        /// water.md: lamps whose light comes this near to a camera under water glow there (metres; past it the water has
+        /// taken their light).
+        constexpr float kWaterGlowReach = 16.0f;
+
         /// One integer from a sysfs file; nullopt if it cannot be read.
         std::optional<long> ReadInteger(const std::filesystem::path& file) {
             std::ifstream in(file);
@@ -207,6 +211,13 @@ namespace vortex {
         Engine::FrameTimes lastFrameTimes;   // Engine::LastFrameTimes
         // exposure.md [eye-2]: the followed exposure, fed by the renderer's luma readback.
         fx::EyeAdaptation eye;
+        // water.md "The view under water"
+        voxel::CameraWaterTracker cameraWater;
+        std::vector<graphics::WaterGlow> waterGlows;
+        std::vector<uint32_t> glowLights;
+        std::vector<glm::dvec3> glowPositions;
+        std::vector<float> glowShares;
+        RunStats cameraWaterMs;                // per frame under water: the tracker and the lamps
         uint64_t lumaSerial = 0;           // the renderer's serial of the last measure stepped
         float eyeDt = 0.0f;                // seconds since that step
         float eyeMin = 0.0f, eyeMax = 0.0f;   // the exposure's range over the run (the Exposure: line)
@@ -605,6 +616,28 @@ namespace vortex {
                 s.fogPuffs.Build(origin, viewProj, eye, renderSize, s.fogTime, s.gpuFogPuffs);
             }
             in.fogPuffs = s.gpuFogPuffs;
+            // water.md: the side of a water surface the camera is on, the eye kept clear of it, and the lamps that glow there.
+            {
+                const glm::uvec2 render = s.renderer.Stats().renderSize;
+                const glm::vec2 extent = render.x > 0 && render.y > 0 ? glm::vec2(render) : glm::max(glm::vec2(size), glm::vec2(1.0f));
+                const float clearance = graphics::NearPlaneReach(camera, extent.x / extent.y) + 0.005f;
+                const auto waterStart = std::chrono::steady_clock::now();
+                in.water = s.cameraWater.Update(sim.World(), sim.Materials(), camera.position, clearance, dt);
+                in.camera.position = in.water.eye;
+                s.waterGlows.clear();
+                if (in.water.liquid != 0) {
+                    graphics::SelectWaterGlows(s.lights, in.water.eye, kWaterGlowReach, s.glowLights);
+                    s.glowPositions.clear();
+                    for (const uint32_t index : s.glowLights) s.glowPositions.push_back(s.lights[index].position);
+                    s.cameraWater.LightShares(sim.World(), s.glowPositions, dt, s.glowShares);
+                    for (size_t i = 0; i < s.glowLights.size(); ++i) {
+                        const graphics::PointLight& light = s.lights[s.glowLights[i]];
+                        s.waterGlows.push_back({light.position, light.color * (light.intensity * s.glowShares[i]), light.radius});
+                    }
+                    s.cameraWaterMs.Add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - waterStart).count());
+                }
+                in.waterGlows = s.waterGlows;
+            }
             in.hud = s.hud.Quads();
             in.map = s.map ? &s.map->Image() : nullptr;
             in.hudDim = s.hud.BackgroundDim();
@@ -755,6 +788,9 @@ namespace vortex {
         // Every run, windowed included, leaves its numbers (docs/verify.md "Game (offline, headless)", the `Perf:` line).
         Log::Info("{}", FormatPerfLine(s.perf, s.renderer.PresentModeLabel()));
         if (s.fx.blasts > 0) Log::Info("{}", FormatFxLine(s.fx));
+        if (s.cameraWaterMs.Count() > 0)
+            Log::Info("Water view: {} frames under water, its camera step p50 {:.1f} p99 {:.1f} us", s.cameraWaterMs.Count(),
+                      s.cameraWaterMs.Percentile(50) * 1000.0, s.cameraWaterMs.Percentile(99) * 1000.0);
         Log::Info("Fog: preset {} style {}, puffs at most {} (added {}, replaced {})", graphics::FogPresetName(s.renderer.Settings().fogPreset),
                   fx::FogStyleName(s.fogStyle), s.fogPuffs.MaxAlive(), s.fogPuffs.Added(), s.fogPuffs.Replaced());
         Log::Info("Lights: scene at most {} shadowed, lighting pass p50 {:.0f} max {} (cap {})", s.sceneLightsMax, s.lightsDrawn.Percentile(50),
@@ -895,6 +931,8 @@ namespace vortex {
 
     void Engine::SetEyeAdaptation(bool on) { m_Impl->renderer.Settings().eyeAdaptation = on; }
     bool Engine::EyeAdaptationOn() const { return m_Impl->renderer.Settings().eyeAdaptation; }
+    const voxel::CameraWater& Engine::ViewWater() const { return m_Impl->cameraWater.State(); }
+    uint32_t Engine::ViewWaterGlows() const { return static_cast<uint32_t>(m_Impl->waterGlows.size()); }
     float Engine::EyeExposure() const { return m_Impl->eye.HasMeasure() ? m_Impl->eye.Exposure() : 0.0f; }
     float Engine::EyeTarget() const { return m_Impl->eye.HasMeasure() ? m_Impl->eye.Target() : 0.0f; }
 

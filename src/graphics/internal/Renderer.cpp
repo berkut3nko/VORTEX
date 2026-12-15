@@ -26,6 +26,7 @@ module;
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -90,7 +91,9 @@ namespace vortex::graphics {
                                                                     "upload",  "luma"};
 
         enum class PipelineId : size_t {
-            GBufferWorld, GBufferObjectFront, GBufferObjectInside, Lighting, Composite, CompositeFog, Particles, Taa, Present, Hud, Luma, Count
+            GBufferWorld, GBufferObjectFront, GBufferObjectInside, Lighting, Composite, CompositeFog,
+            GBufferWorldWater, LightingWater, CompositeWater,   // water.md: a camera under water
+            Particles, Taa, Present, Hud, Luma, Count
         };
         constexpr size_t kPipelineCount = static_cast<size_t>(PipelineId::Count);
 
@@ -252,11 +255,14 @@ namespace vortex::graphics {
                 desc.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
             };
 
-            PipelineDesc& world = fullscreen(PipelineId::GBufferWorld, "gbuffer_world", "gbuffer_world.frag.spv", gbufferFormats);
-            world.depthFormat = kDepthFormat;
-            world.depthTest = true;
-            world.depthWrite = true;
-            world.depthCompare = VK_COMPARE_OP_GREATER;
+            for (const auto& [id, name, fragment] : {std::tuple{PipelineId::GBufferWorld, "gbuffer_world", "gbuffer_world.frag.spv"},
+                                                     std::tuple{PipelineId::GBufferWorldWater, "gbuffer_world_water", "gbuffer_world_water.frag.spv"}}) {
+                PipelineDesc& world = fullscreen(id, name, fragment, gbufferFormats);
+                world.depthFormat = kDepthFormat;
+                world.depthTest = true;
+                world.depthWrite = true;
+                world.depthCompare = VK_COMPARE_OP_GREATER;
+            }
 
             object(PipelineId::GBufferObjectFront, "gbuffer_object_front", "gbuffer_object_front.frag.spv", VK_CULL_MODE_BACK_BIT);
             object(PipelineId::GBufferObjectInside, "gbuffer_object_inside", "gbuffer_object_inside.frag.spv", VK_CULL_MODE_FRONT_BIT);
@@ -265,6 +271,8 @@ namespace vortex::graphics {
             fullscreen(PipelineId::Composite, "composite", "composite.frag.spv", {kHdrFormat});
             // fog.md stage 1: the same body with the fog terms; every fog preset but `off` draws with it.
             fullscreen(PipelineId::CompositeFog, "composite_fog", "composite_fog.frag.spv", {kHdrFormat});
+            fullscreen(PipelineId::LightingWater, "lighting_water", "lighting_water.frag.spv", {kHdrFormat, kCountFormat});
+            fullscreen(PipelineId::CompositeWater, "composite_water", "composite_water.frag.spv", {kHdrFormat});
 
             PipelineDesc& particles = descs[static_cast<size_t>(PipelineId::Particles)];
             particles.name = "particles";
@@ -411,6 +419,7 @@ namespace vortex::graphics {
             uint32_t particleCount = 0;
             uint32_t hudCount = 0;
             bool drawWorld = false;
+            bool underwater = false;           // water.md: the *_water pipelines draw this frame
         };
     }
 
@@ -1506,10 +1515,24 @@ namespace vortex::graphics {
                 gpuLights.push_back(a);
                 gpuLights.push_back(b);
             }
+            // water.md: the lamps that glow through the camera's water, one record each after the effect lights.
+            data.underwater = input.water.liquid != 0 && world != nullptr;
+            const uint32_t glowFirst = static_cast<uint32_t>(gpuLights.size());
+            if (data.underwater) {
+                for (const WaterGlow& glow : input.waterGlows.first(std::min<size_t>(input.waterGlows.size(), kMaxWaterGlows))) {
+                    GpuLight g;
+                    g.positionRadius = glm::vec4(glm::vec3(glow.position - origin), glow.radius);
+                    g.colorSize = glm::vec4(glow.radiance, 0.0f);
+                    gpuLights.push_back(g);
+                }
+                u.underwater = glm::vec4(static_cast<float>(input.water.liquid), std::max(input.water.depth, 0.0f),
+                                         std::clamp(input.water.skyShare, 0.0f, 1.0f), 0.0f);
+            }
             const uint32_t uploaded = Upload<GpuLight>(frame, frame.lights, gpuLights, "lights");
             const uint32_t lightCount = std::min(uploaded, shadowedCount);
-            const uint32_t effectCount = uploaded > shadowedCount ? (uploaded - shadowedCount) / 2 : 0u;
-            u.effectLights = glm::ivec4(static_cast<int>(effectCount), static_cast<int>(lightCount), 0, 0);
+            const uint32_t effectCount = std::min(uploaded, glowFirst) > shadowedCount ? (std::min(uploaded, glowFirst) - shadowedCount) / 2 : 0u;
+            const uint32_t glowCount = uploaded > glowFirst ? uploaded - glowFirst : 0u;
+            u.effectLights = glm::ivec4(static_cast<int>(effectCount), static_cast<int>(lightCount), static_cast<int>(glowCount), static_cast<int>(glowFirst));
 
             // --- motion: the spheres where objects moved lately, and the lights whose shadows they can change -------
             motionSpheres.clear();
@@ -1667,7 +1690,7 @@ namespace vortex::graphics {
             const VkRenderingAttachmentInfo depth = Attachment(targets.depth[cur].view, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
                                                                VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_STORE, ClearDepth(0.0f));
             BeginRendering(cmd, targets.render, colors, &depth);
-            if (data.drawWorld && BindPipeline(frame, PipelineId::GBufferWorld, targets.render, {})) {
+            if (data.drawWorld && BindPipeline(frame, data.underwater ? PipelineId::GBufferWorldWater : PipelineId::GBufferWorld, targets.render, {})) {
                 vkCmdDraw(cmd, 3, 1, 0, 0);
             }
             if (data.frontCount != 0 && BindPipeline(frame, PipelineId::GBufferObjectFront, targets.render, {})) {
@@ -1680,7 +1703,7 @@ namespace vortex::graphics {
             EndPass(frame, Pass::GBuffer);
         }
 
-        void PassLighting(FrameContext& frame) {
+        void PassLighting(FrameContext& frame, const FrameData& data) {
             const VkCommandBuffer cmd = frame.cmd;
             const uint32_t cur = parity;
             const uint32_t prev = 1 - parity;
@@ -1711,12 +1734,12 @@ namespace vortex::graphics {
                 TextureBinding{"u_PrevNormal", targets.gNormal[prev].view, nearestSampler},
             };
             BeginRendering(cmd, targets.render, colors, nullptr);
-            if (BindPipeline(frame, PipelineId::Lighting, targets.render, textures)) vkCmdDraw(cmd, 3, 1, 0, 0);
+            if (BindPipeline(frame, data.underwater ? PipelineId::LightingWater : PipelineId::Lighting, targets.render, textures)) vkCmdDraw(cmd, 3, 1, 0, 0);
             vkCmdEndRendering(cmd);
             EndPass(frame, Pass::Lighting);
         }
 
-        void PassComposite(FrameContext& frame) {
+        void PassComposite(FrameContext& frame, const FrameData& data) {
             const VkCommandBuffer cmd = frame.cmd;
             const uint32_t cur = parity;
             BeginPass(frame, Pass::Composite);
@@ -1733,7 +1756,9 @@ namespace vortex::graphics {
                 TextureBinding{"u_LightCount", targets.lightCount[cur].view, nearestSampler},
             };
             BeginRendering(cmd, targets.render, colors, nullptr);
-            const PipelineId composite = settings.fogPreset == FogPreset::Off ? PipelineId::Composite : PipelineId::CompositeFog;
+            const PipelineId composite = data.underwater                          ? PipelineId::CompositeWater
+                                         : settings.fogPreset == FogPreset::Off ? PipelineId::Composite
+                                                                                : PipelineId::CompositeFog;
             if (BindPipeline(frame, composite, targets.render, textures)) vkCmdDraw(cmd, 3, 1, 0, 0);
             vkCmdEndRendering(cmd);
             EndPass(frame, Pass::Composite);
@@ -2000,8 +2025,8 @@ namespace vortex::graphics {
             const FrameData data = BuildFrameData(frame, input, camera);
 
             PassGBuffer(frame, data);
-            PassLighting(frame);
-            PassComposite(frame);
+            PassLighting(frame, data);
+            PassComposite(frame, data);
             PassParticles(frame, data);
             PassTaa(frame);
             PassLuma(frame);
