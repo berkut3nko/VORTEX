@@ -311,3 +311,16 @@ TEST(SettingsPage, BackClosesThePage) {
     EXPECT_FALSE(r.closed);
     EXPECT_FALSE(r.changed);
 }
+
+// The view distance applies at the next start offline and at the next join in a session, where the server's zones may
+// hold less: the page says which.
+TEST(SettingsPage, TheViewDistanceSaysWhenAndHowFarItApplies) {
+    SettingsPage page;
+    EXPECT_EQ(page.ViewDistanceNote(64), "next start");
+    page.SetSessionView(48);
+    EXPECT_EQ(page.ViewDistanceNote(48), "next join");
+    EXPECT_EQ(page.ViewDistanceNote(56), "server limit 92 m");
+    EXPECT_EQ(page.ViewDistanceNote(64), "server limit 92 m");
+    page.SetSessionView(0);
+    EXPECT_EQ(page.ViewDistanceNote(64), "next join");
+}

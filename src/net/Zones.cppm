@@ -61,4 +61,15 @@ export namespace vortex::net {
     /// further apart than a lone window holds need a wide zone, any other a lone one. One result per group, in the order
     /// of the groups' first keys.
     std::vector<ZoneGroup> PlanZones(std::span<const ZoneMember> members, std::span<const ZoneInfo> zones, const ZoneRules& rules);
+
+    /// The room (chunks) a lone zone keeps between its members' feet: `zone_window` 72 with 48-chunk clients, the world
+    /// session's, gives 72 - 2 x 29 - 2 x 1 = 12. A wider client window takes room from the zone, so it is capped.
+    inline constexpr int32_t kLoneZoneRoomChunks = 12;
+
+    /// @brief The widest client window (chunks, even) a session server's zones hold with kLoneZoneRoomChunks of room:
+    /// the zone window (else the moving server window) less the leash inset on both sides, the follow slack and the
+    /// room (without zones at least 48, the window such a server always held). 0 when the server's window is fixed (no
+    /// limit: the client's window is the region's or its own). The server
+    /// sends it in `Welcome::maxWindowChunks`; at least 2, at most 128.
+    int32_t MaxClientWindowChunks(uint32_t serverWindowChunks, uint32_t zoneWindowChunks);
 }

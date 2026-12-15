@@ -154,7 +154,7 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
     }
     EXPECT_STREQ(net::ToString(net::CastRejection::NoCharge), "no charge");
     EXPECT_STREQ(net::ToString(net::CastRejection::Dead), "dead");
-    EXPECT_EQ(net::kProtocolVersion, 36);   // 36: Ice Peaks, Frost 10, Map_Spike; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2] Map_Burn; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2]; 27: [castle-6]'s event on the wire (26: charged casts; 25: the kill marker, [chr-4], Muster, SiegeMark)
+    EXPECT_EQ(net::kProtocolVersion, 36);   // 36: Ice Peaks, Frost 10, Map_Spike; 35: Welcome::maxWindowChunks; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2] Map_Burn; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2]; 27: [castle-6]'s event on the wire (26: charged casts; 25: the kill marker, [chr-4], Muster, SiegeMark)
 }
 
 TEST(FightWire, SizesAreAsDesigned) {
@@ -169,8 +169,8 @@ TEST(FightWire, SizesAreAsDesigned) {
     roster.players.push_back({});
     EXPECT_EQ(net::Encode(roster).size(), 2u + 8u) << "8 B per player: the shared area tag since protocol 30 (the side tag since 27)";
     EXPECT_EQ(net::kSnapshotPlayerBytes, 20u);
-    // The Welcome's fight fields are its 7 bytes before the zone lead ([mag-2]'s last byte): without them it does not
-    // decode.
+    // The Welcome's fight fields are its 7 bytes before the zone lead ([mag-2]) and the window limit (the last byte):
+    // without them it does not decode.
     net::Welcome w;
     w.region.terrain.voxelSize = 0.125f;
     w.fight = {sim::GameMode::Deathmatch, 100, 3, 72, 180};
@@ -178,10 +178,11 @@ TEST(FightWire, SizesAreAsDesigned) {
     net::Welcome back;
     ASSERT_TRUE(net::Decode(bytes, back));
     EXPECT_EQ(back.fight, w.fight);
-    EXPECT_FALSE(net::Decode(std::span(bytes).first(bytes.size() - 8), back));
-    EXPECT_EQ(bytes[bytes.size() - 8], 1);   // mode
-    EXPECT_EQ(bytes[bytes.size() - 6], 3);   // max charges
-    EXPECT_EQ(bytes[bytes.size() - 1], 24);  // [mag-2] the zone lead
+    EXPECT_FALSE(net::Decode(std::span(bytes).first(bytes.size() - 9), back));
+    EXPECT_EQ(bytes[bytes.size() - 9], 1);   // mode
+    EXPECT_EQ(bytes[bytes.size() - 7], 3);   // max charges
+    EXPECT_EQ(bytes[bytes.size() - 2], 24);  // [mag-2] the zone lead
+    EXPECT_EQ(bytes[bytes.size() - 1], 0);   // the window limit: none
     net::Roster four;
     for (uint8_t i = 0; i < 4; ++i) four.players.push_back({i, static_cast<sim::TeamId>(1 + i % 2), 0, 0});
     EXPECT_EQ(net::Encode(four).size(), 34u);   // 8 B per player since protocol 30
