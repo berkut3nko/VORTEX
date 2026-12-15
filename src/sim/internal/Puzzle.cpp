@@ -1,5 +1,6 @@
 module;
 
+#include <entt/entt.hpp>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
@@ -7,6 +8,7 @@ module;
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <span>
@@ -18,11 +20,12 @@ module;
 module vortex.sim;
 
 import vortex.core;
+import vortex.math;
 import vortex.voxel;
 import vortex.scene;
 import vortex.physics;
 
-// Puzzles ([pz-1], engine/docs/design/puzzles.md).
+// Puzzles ([pz-1], [pz-2], engine/docs/design/puzzles.md).
 namespace vortex::sim {
 
     namespace {
@@ -35,12 +38,14 @@ namespace vortex::sim {
                 case SensorKind::Metal: return kBitMetal;
                 case SensorKind::Clear: return kBitSolid;
                 case SensorKind::Wind:
+                case SensorKind::Weight:
                 case SensorKind::Presence: return 0;
             }
             return 0;
         }
 
-        bool IsVoxelSensor(SensorKind kind) { return BitOf(kind) != 0; }
+        /// Tested when a chunk under the box changes (a Weight sensor: its conjured matter).
+        bool IsVoxelSensor(SensorKind kind) { return BitOf(kind) != 0 || kind == SensorKind::Weight; }
 
         int FloorDiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 
@@ -58,15 +63,48 @@ namespace vortex::sim {
             return key;
         }
 
-        int16_t ShownTarget(const scene::Mechanism& m, uint32_t tick) { return TargetAt(m, tick); }
+        bool IsWind(ZoneKind kind) { return kind == ZoneKind::Impulse || kind == ZoneKind::Lift || kind == ZoneKind::Shove; }
 
-        /// Gives `entity` a segment from its position at `start` to `target` (nothing when it already goes there).
+        /// Calls `fn(id, n)` for the voxels of [min, max) that are no air, chunk by chunk: World::GetVoxel walks a Packed
+        /// chunk's runs from the start for each voxel, which made a scan of 2304 voxels take up to 20 ms; a Packed chunk is
+        /// decoded once here instead.
+        template <class F>
+        void ForEachId(const voxel::World& world, const glm::ivec3& min, const glm::ivec3& max, F&& fn) {
+            if (glm::any(glm::greaterThanEqual(min, max))) return;
+            static thread_local voxel::Chunk scratch;
+            const glm::ivec3 c0 = voxel::VoxelToChunk(min), c1 = voxel::VoxelToChunk(max - 1);
+            for (int cz = c0.z; cz <= c1.z; ++cz)
+                for (int cy = c0.y; cy <= c1.y; ++cy)
+                    for (int cx = c0.x; cx <= c1.x; ++cx) {
+                        const glm::ivec3 chunk{cx, cy, cz};
+                        const glm::ivec3 base = chunk * voxel::kChunkSize;
+                        const glm::ivec3 lo = glm::max(min, base) - base, hi = glm::min(max, base + voxel::kChunkSize) - base;
+                        uint8_t uniformId = 0;
+                        const voxel::Chunk* data = world.GetChunk(chunk, &uniformId);
+                        if (data == nullptr) {
+                            if (uniformId != 0) {
+                                fn(uniformId, static_cast<uint32_t>((hi.x - lo.x) * (hi.y - lo.y) * (hi.z - lo.z)));
+                                continue;
+                            }
+                            if (world.StateOf(chunk) != voxel::CellState::Packed || !world.ReadChunk(chunk, scratch)) continue;
+                            data = &scratch;
+                        }
+                        for (int z = lo.z; z < hi.z; ++z)
+                            for (int y = lo.y; y < hi.y; ++y)
+                                for (int x = lo.x; x < hi.x; ++x)
+                                    if (const uint8_t id = data->Get(x, y, z); id != 0) fn(id, 1u);
+                    }
+        }
+
+        /// Gives `entity` a segment from its position at `start` (a vane at the end of its turn goes on from 0) to `target`
+        /// (nothing when it already goes there).
         bool Drive(Simulation& simulation, scene::Entity entity, int16_t target, uint32_t start, std::vector<MechanismChange>* changes) {
             scene::Mechanism* m = simulation.Scene().TryGet<scene::Mechanism>(entity);
             if (!m || m->track.count == 0) return false;
-            if (ShownTarget(*m, start) == target && m->track.Newest().targetPos == target) return false;
+            if (TargetAt(*m, start) == target && m->track.Newest().targetPos == target) return false;
             const uint32_t begin = std::max(start, m->track.Newest().startTick + 1);
-            const int16_t from = PositionAt(*m, begin);
+            int16_t from = PositionAt(*m, begin);
+            if (m->desc.kind == scene::MechanismKind::Vane && from == m->desc.maxPos) from = 0;
             PushSegment(m->track, {begin, from, target, SegmentDuration(from, target, m->desc), 0});
             m->lastDecisionTick = start;
             m->anyDecision = true;
@@ -74,7 +112,15 @@ namespace vortex::sim {
             return true;
         }
 
-        // ---- The rune-pair template ------------------------------------------------------------------------------
+        /// At rest at `tick`, with nothing given for later.
+        bool AtRest(const scene::Mechanism& m, uint32_t tick) {
+            return m.track.count != 0 && m.track.Newest().startTick <= tick && !IsMoving(m, tick);
+        }
+
+        /// A vane at `p` stands at its wanted quarter (4 and 0 are the same).
+        bool AtWanted(const scene::Mechanism& m, int16_t p) { return p % 4096 == (m.desc.want * 1024) % 4096; }
+
+        // ---- The templates ----------------------------------------------------------------------------------------
 
         std::shared_ptr<voxel::VoxelModel> MakeModel(const glm::ivec3& size, const char* name, auto solid) {
             voxel::VoxelVolume volume(size);
@@ -104,6 +150,22 @@ namespace vortex::sim {
             return false;
         }
 
+        /// The glyph voxels of a device's model of `size` voxels: the form's shape on a rune's +z face, a band round a
+        /// brazier's bowl, a ring on a plate's top, the arm of a vane that points up at p = 0. None on a seal.
+        bool IsGlyph(scene::MechanismKind kind, Form form, const glm::ivec3& size, int x, int y, int z) {
+            switch (kind) {
+                case scene::MechanismKind::Rune:
+                    return z == size.z - 1 && GlyphCell(form, std::clamp((2 * x + 1) * 8 / (2 * size.x), 0, 7),
+                                                        std::clamp((2 * y + 1) * 12 / (2 * size.y), 0, 11));
+                case scene::MechanismKind::Brazier:
+                    return (x == 0 || z == 0 || x == size.x - 1 || z == size.z - 1) && (y == size.y / 2 || y == size.y / 2 + 1);
+                case scene::MechanismKind::Plate:
+                    return y == size.y - 1 && std::min({x, z, size.x - 1 - x, size.z - 1 - z}) == 2;
+                case scene::MechanismKind::Vane: return std::abs(2 * x + 1 - size.x) <= 2 && y >= size.y / 2 + 2;
+                default: return false;
+            }
+        }
+
         struct Builder {
             PuzzleTemplate& t;
             const voxel::WorldMaterials& m;
@@ -121,125 +183,326 @@ namespace vortex::sim {
                 t.region.ops.push_back(WorldOp::Box(a, b, id));
             }
 
-            /// A rune: a still stone slab 1 m wide, 1.5 m tall, 0.25 m thick, its glyph on its +z face; the sensor box in
-            /// world voxels. Returns the device index.
-            uint32_t Rune(Element element, Form form, double x, double z, const Sensor& sensor) {
-                const glm::ivec3 size(std::max(4, V(1.0)), std::max(6, V(1.5)), std::max(2, V(0.25)));
-                const size_t e = static_cast<size_t>(element);
-                const auto glyph = [&](int x, int y, int zz) {
-                    if (zz != size.z - 1) return false;
-                    const int gx = std::clamp((2 * x + 1) * 8 / (2 * size.x), 0, 7);
-                    const int gy = std::clamp((2 * y + 1) * 12 / (2 * size.y), 0, 11);
-                    return GlyphCell(form, gx, gy);
-                };
-                TemplateMechanism tm;
-                tm.model = MakeModel(size, "rune", [&](int x, int y, int zz) { return glyph(x, y, zz) ? uint8_t{0} : m.stoneDark; });
-                tm.spawnVoxel = At(x - 0.5, 0.0, z);
-                tm.desc.kind = scene::MechanismKind::Rune;
+            /// The level pad in metres: founded 4 m down, cleared 7 m up, an ashlar floor.
+            void Pad(double x0, double z0, double x1, double z1) {
+                Box(x0, -4.0, z0, x1, 0.0, z1, m.stone);
+                Box(x0, 0.0, z0, x1, 7.0, z1, 0);
+                Box(x0, -0.25, z0, x1, 0.0, z1, m.ashlar);
+            }
+
+            /// The north wall, `half` metres either side (granite over a bedrock core: puzzles.md "Rules every puzzle keeps"),
+            /// its doorway and the seal's slot in the floor under it, and the vault behind it with a gold block as the reward.
+            void GateWall(double half) {
+                Box(-half, 0.0, -5.5, half, 4.0, -4.75, m.granite);
+                Box(-half + 0.5, 0.0, -5.375, half - 0.5, 3.75, -4.875, m.bedrock);
+                Box(-1.0, 0.0, -5.5, 1.0, 2.5, -4.75, 0);
+                Box(-2.75, 0.0, -9.0, 2.75, 3.75, -5.5, m.granite);
+                Box(-2.0, 0.0, -8.25, 2.0, 3.0, -5.5, 0);
+                Box(-0.25, 0.0, -7.5, 0.25, 0.5, -7.0, m.gold);
+                Box(-1.0, -2.75, -5.375, 1.0, 0.0, -4.875, 0);
+                // Two torches by the doorway, so the glyphs read against the wall.
+                t.region.lights.push_back({Metres(-1.75, 2.5, -4.5), glm::vec3(1.0f, 0.75f, 0.5f), 4.0f, 9.0f});
+                t.region.lights.push_back({Metres(1.75, 2.5, -4.5), glm::vec3(1.0f, 0.75f, 0.5f), 4.0f, 9.0f});
+            }
+
+            /// A device with its mechanism: `tm` has its model, its place and its travel; the common fields are set here.
+            uint32_t Device(TemplateMechanism tm, scene::MechanismKind kind, Element element, Form form, const Sensor& sensor, const glm::dvec3& middle) {
+                const glm::ivec3 size = tm.model->Volume().Size();
+                tm.desc.kind = kind;
                 tm.desc.flags = scene::MechanismDesc_Warded;
-                tm.desc.axis = 2;
-                tm.desc.minPos = 0;
-                tm.desc.maxPos = kRuneLit;
-                tm.desc.openTicks = 24;
-                tm.desc.closeTicks = 60;
                 tm.desc.useBox = tm.desc.blockBox = tm.desc.hingeBox = {glm::ivec3(0), size};
                 tm.desc.pushAxis = 4;
+                tm.desc.element = static_cast<uint8_t>(element);
+                tm.desc.form = static_cast<uint8_t>(form);
                 PuzzleDeviceSpec d;
-                d.kind = scene::MechanismKind::Rune;
+                d.kind = kind;
                 d.element = element;
                 d.form = form;
                 d.mechanism = static_cast<uint32_t>(t.region.mechanisms.size());
                 d.sensor = sensor;
-                d.glyphDark = MakeModel(size, "glyph", [&](int x, int y, int zz) { return glyph(x, y, zz) ? m.glyphDark[e] : uint8_t{0}; });
-                d.glyphLit = MakeModel(size, "glyph lit", [&](int x, int y, int zz) { return glyph(x, y, zz) ? m.glyphLit[e] : uint8_t{0}; });
-                d.middle = Metres(x, 0.75, z);
+                d.middle = middle;
                 t.region.mechanisms.push_back(std::move(tm));
                 t.devices.push_back(std::move(d));
                 return static_cast<uint32_t>(t.devices.size() - 1);
             }
+
+            /// The travel of a device whose p is a glow.
+            static void Glow(scene::MechanismDesc& desc) {
+                desc.axis = 2;
+                desc.maxPos = kRuneLit;
+                desc.openTicks = 24;
+                desc.closeTicks = 60;
+            }
+
+            /// A rune: a still stone slab 1 m wide, 1.5 m tall, 0.25 m thick, its glyph on its +z face; `pips`: its place in
+            /// an order, as gold blocks along its top.
+            uint32_t Rune(Element element, Form form, double x, double z, const Sensor& sensor, int pips = 0) {
+                const glm::ivec3 size(std::max(4, V(1.0)), std::max(6, V(1.5)), std::max(2, V(0.25)));
+                TemplateMechanism tm;
+                tm.model = MakeModel(size, "rune", [&](int xx, int y, int zz) {
+                    if (IsGlyph(scene::MechanismKind::Rune, form, size, xx, y, zz)) return uint8_t{0};
+                    if (y == size.y - 1 && zz == size.z - 1 && xx % 2 == 1 && xx / 2 < pips) return m.gold;
+                    return m.stoneDark;
+                });
+                tm.spawnVoxel = At(x - 0.5, 0.0, z);
+                Glow(tm.desc);
+                return Device(std::move(tm), scene::MechanismKind::Rune, element, form, sensor, Metres(x, 0.75, z));
+            }
+
+            /// A Thermal basin: a pit 1 m square and 0.5 m deep in a border 1.5 m square, flush with the floor (a raised rim
+            /// stopped the aim ray and the pitch's flow outside it); its rune stands north of it. Bedrock: a pit that blasts
+            /// had deepened would hold the pitch under its sensor's box.
+            uint32_t Basin(double x, double z, uint16_t holdTicks, int pips = 0) {
+                Box(x - 0.75, -0.75, z - 0.75, x + 0.75, 0.0, z + 0.75, m.bedrock);
+                Box(x - 0.5, -0.5, z - 0.5, x + 0.5, 0.0, z + 0.5, 0);
+                Sensor heat;
+                heat.kind = SensorKind::Heat;
+                heat.min = At(x - 0.5, -0.5, z - 0.5);
+                heat.max = At(x + 0.5, 0.75, z + 0.5);
+                heat.threshold = 6;
+                heat.holdTicks = holdTicks;
+                return Rune(Element::Thermal, Form::Flow, x, z - 1.0, heat, pips);
+            }
+
+            /// A broad face: a dais of dark stone 2 m square (rime takes on it) over bedrock, its rune north of it. Blasts
+            /// carve the dais (rime does not take on bedrock): it comes back as a brazier's fuel does.
+            uint32_t Face(SensorKind kind, Element element, double x, double z, uint16_t threshold, uint16_t holdTicks, int pips = 0) {
+                Box(x - 1.0, -0.75, z - 1.0, x + 1.0, 0.0, z + 1.0, m.bedrock);
+                Box(x - 1.0, 0.0, z - 1.0, x + 1.0, 0.125, z + 1.0, m.stoneDark);
+                Sensor s;
+                s.kind = kind;
+                s.min = At(x - 1.0, -0.125, z - 1.0);
+                s.max = At(x + 1.0, 1.0, z + 1.0);
+                s.threshold = threshold;
+                s.holdTicks = holdTicks;
+                const uint32_t i = Rune(element, Form::Burst, x, z - 1.25, s, pips);
+                t.devices[i].fuelMin = At(x - 1.0, 0.0, z - 1.0);
+                t.devices[i].fuelMax = At(x + 1.0, 0.125, z + 1.0);
+                t.devices[i].fuel = m.stoneDark;
+                return i;
+            }
+
+            /// A brazier: an iron bowl 1.25 m square and 0.875 m high round 0.5 m of timber on a bedrock foot (a Fireball
+            /// carves the timber it lights: the foot stays, the fuel comes back).
+            uint32_t Brazier(double x, double z) {
+                Box(x - 0.5, 0.0, z - 0.5, x + 0.5, 0.375, z + 0.5, m.bedrock);
+                Box(x - 0.5, 0.375, z - 0.5, x + 0.5, 0.875, z + 0.5, m.planks);
+                const glm::ivec3 size(V(1.25), V(0.875), V(1.25));
+                TemplateMechanism tm;
+                tm.model = MakeModel(size, "brazier", [&](int xx, int y, int zz) {
+                    const bool shell = xx == 0 || zz == 0 || xx == size.x - 1 || zz == size.z - 1;
+                    return !shell || IsGlyph(scene::MechanismKind::Brazier, Form::Flow, size, xx, y, zz) ? uint8_t{0} : m.iron;
+                });
+                tm.spawnVoxel = At(x - 0.625, 0.0, z - 0.625);
+                Glow(tm.desc);
+                Sensor heat;
+                heat.kind = SensorKind::Heat;
+                heat.min = At(x - 0.5, 0.375, z - 0.5);
+                heat.max = At(x + 0.5, 1.375, z + 0.5);
+                heat.threshold = 6;
+                const uint32_t i = Device(std::move(tm), scene::MechanismKind::Brazier, Element::Thermal, Form::Flow, heat, Metres(x, 0.5, z));
+                t.devices[i].fuelMin = heat.min;
+                t.devices[i].fuelMax = At(x + 0.5, 0.875, z + 0.5);
+                t.devices[i].fuel = m.planks;
+                return i;
+            }
+
+            /// A plate: a slab `side` metres square and 0.25 m thick on the floor; it sinks by half its thickness.
+            uint32_t Plate(Element element, double x, double z, double side, uint16_t kilograms) {
+                const glm::ivec3 size(V(side), std::max(2, V(0.25)), V(side));
+                // It sinks into the floor itself: a recess under it would turn a spell aimed at the plate onto its edge.
+                Box(x - side / 2.0, -0.75, z - side / 2.0, x + side / 2.0, 0.0, z + side / 2.0, m.bedrock);
+                TemplateMechanism tm;
+                tm.model = MakeModel(size, "plate", [&](int xx, int y, int zz) {
+                    return IsGlyph(scene::MechanismKind::Plate, Form::Burst, size, xx, y, zz) ? uint8_t{0} : m.stoneDark;
+                });
+                tm.spawnVoxel = At(x - side / 2.0, 0.0, z - side / 2.0);
+                tm.desc.axis = 3;
+                tm.desc.maxPos = static_cast<int16_t>(size.y * 8);
+                tm.desc.openTicks = 15;
+                tm.desc.closeTicks = 30;
+                Sensor w;
+                w.kind = SensorKind::Weight;
+                w.min = At(x - side / 2.0, 0.0, z - side / 2.0);
+                w.max = At(x + side / 2.0, 1.5, z + side / 2.0);
+                w.threshold = kilograms;
+                w.holdTicks = 0;
+                return Device(std::move(tm), scene::MechanismKind::Plate, element, Form::Burst, w, Metres(x, 0.125, z));
+            }
+
+            /// A vane: a wheel of four arms 1.5 m across facing +z, its middle `y` metres up, lit while its glyph arm (up at
+            /// p = 0) stands `want` quarters on (counter-clockwise for a viewer south of it).
+            uint32_t Vane(double x, double y, double z, uint8_t want) {
+                const glm::ivec3 size(V(1.5), V(1.5), std::max(2, V(0.25)));
+                TemplateMechanism tm;
+                tm.model = MakeModel(size, "vane", [&](int xx, int yy, int zz) {
+                    if (IsGlyph(scene::MechanismKind::Vane, Form::Plume, size, xx, yy, zz)) return uint8_t{0};
+                    const int dx = std::abs(2 * xx + 1 - size.x), dy = std::abs(2 * yy + 1 - size.y);
+                    return dx <= 2 || dy <= 2 || dx * dx + dy * dy <= 30 ? m.planks : uint8_t{0};
+                });
+                tm.spawnVoxel = At(x - 0.75, y - 0.75, z);
+                tm.desc.axis = 4;
+                tm.desc.pivotQ = size * 8;
+                tm.desc.maxPos = 4096;
+                tm.desc.openTicks = tm.desc.closeTicks = 120;
+                tm.desc.want = want;
+                Sensor wind;
+                wind.kind = SensorKind::Wind;
+                wind.min = At(x - 0.75, y - 0.75, z);
+                wind.max = At(x + 0.75, y + 0.75, z + 1.0);
+                wind.holdTicks = 0;
+                return Device(std::move(tm), scene::MechanismKind::Vane, Element::Pressure, Form::Plume, wind, Metres(x, y, z));
+            }
+
+            /// The seal: a granite slab filling the doorway of GateWall, 0.5 m thick; it sinks 2.5 m into its slot in 1.5 s.
+            void Seal(std::vector<uint8_t> inputs, bool inOrder = false) {
+                const glm::ivec3 size(std::max(4, V(2.0)), std::max(4, V(2.5)), std::max(2, V(0.5)));
+                TemplateMechanism tm;
+                tm.model = MakeModel(size, "seal", [&](int x, int y, int) {
+                    const bool band = y == size.y / 2 || x == 0 || x == size.x - 1 || y == size.y - 1;
+                    return band ? m.graniteQuoin : m.granite;
+                });
+                tm.spawnVoxel = At(-1.0, 0.0, -5.375);
+                tm.desc.axis = 3;   // -y: into the floor
+                tm.desc.maxPos = static_cast<int16_t>(size.y * 16);
+                tm.desc.openTicks = 90;
+                tm.desc.closeTicks = 90;
+                tm.desc.inOrder = inOrder;
+                const uint32_t i = Device(std::move(tm), scene::MechanismKind::Seal, Element::Metal, Form::Burst, Sensor{}, Metres(0.0, 1.25, -5.0));
+                t.devices[i].inputs = std::move(inputs);
+            }
+
+            void Cast(const glm::dvec3& stand, SpellId spell, const glm::dvec3& aim, uint32_t waitTicks, int32_t device = -1) {
+                PuzzleStep step;
+                step.stand = stand;
+                step.spell = spell;
+                step.aim = aim;
+                step.waitTicks = waitTicks;
+                step.device = device;
+                t.solution.push_back(step);
+            }
+            void Walk(const glm::dvec3& to, uint32_t waitTicks, int32_t device = -1) {
+                PuzzleStep step;
+                step.stand = step.aim = to;
+                step.walk = true;
+                step.cast = false;
+                step.waitTicks = waitTicks;
+                step.device = device;
+                t.solution.push_back(step);
+            }
+            void Views(const glm::dvec3& spawn, const glm::dvec3& view, const glm::dvec3& at) {
+                t.region.spawn = spawn;
+                t.view = view;   // inside the cleared pad: outside it a hillside may stand
+                t.viewAt = at;
+            }
         };
 
-        /// rune-pair (puzzles.md "[pz-1] as built"): two runes of two elements open a seal.
+        /// rune-pair: two runes of two elements open a seal.
         void RunePair(Builder& b) {
-            PuzzleTemplate& t = b.t;
-            const voxel::WorldMaterials& m = b.m;
-            // The pad: founded 4 m down, cleared 7 m up, an ashlar floor.
-            b.Box(-7.0, -4.0, -9.0, 7.0, 0.0, 7.0, m.stone);
-            b.Box(-7.0, 0.0, -9.0, 7.0, 7.0, 7.0, 0);
-            b.Box(-7.0, -0.25, -9.0, 7.0, 0.0, 7.0, m.ashlar);
-            // The north wall (granite over a bedrock core: puzzles.md "Rules every puzzle keeps") and its doorway.
-            b.Box(-6.0, 0.0, -5.5, 6.0, 4.0, -4.75, m.granite);
-            b.Box(-5.5, 0.0, -5.375, 5.5, 3.75, -4.875, m.bedrock);
-            b.Box(-1.0, 0.0, -5.5, 1.0, 2.5, -4.75, 0);
-            // The vault behind it: granite walls, a roof, a gold block as the reward.
-            b.Box(-2.75, 0.0, -9.0, 2.75, 3.75, -5.5, m.granite);
-            b.Box(-2.0, 0.0, -8.25, 2.0, 3.0, -5.5, 0);
-            b.Box(-0.25, 0.0, -7.5, 0.25, 0.5, -7.0, m.gold);
-            // The seal's slot in the floor under the doorway: the seal sinks into it.
-            b.Box(-1.0, -2.75, -5.375, 1.0, 0.0, -4.875, 0);
-
-            // The Thermal basin in the west: a pit 1 m square and 0.5 m deep in a border of dark stone 1.5 m square,
-            // flush with the floor (a raised rim stopped the aim ray and the pitch's flow outside it); the rune behind it.
-            b.Box(-4.25, -0.75, -2.25, -2.75, 0.0, -0.75, m.stoneDark);
-            b.Box(-4.0, -0.5, -2.0, -3.0, 0.0, -1.0, 0);
-            Sensor heat;
-            heat.kind = SensorKind::Heat;
-            heat.min = b.At(-4.0, -0.5, -2.0);
-            heat.max = b.At(-3.0, 0.75, -1.0);
-            heat.threshold = 6;
-            const uint32_t basin = b.Rune(Element::Thermal, Form::Flow, -3.5, -2.5, heat);
-
-            // The Frost face in the east: a dais of dark stone 2 m square (rime takes on it); the rune behind it.
-            b.Box(2.5, 0.0, -2.5, 4.5, 0.125, -0.5, m.stoneDark);
-            Sensor cold;
-            cold.kind = SensorKind::Cold;
-            cold.min = b.At(2.5, -0.125, -2.5);
-            cold.max = b.At(4.5, 1.0, -0.5);
-            cold.threshold = 12;
-            const uint32_t face = b.Rune(Element::Frost, Form::Burst, 3.5, -2.75, cold);
-
-            // The seal: a granite slab filling the doorway, 0.5 m thick; it sinks 2.5 m into its slot in 1.5 s.
-            const glm::ivec3 size(std::max(4, b.V(2.0)), std::max(4, b.V(2.5)), std::max(2, b.V(0.5)));
-            TemplateMechanism seal;
-            seal.model = MakeModel(size, "seal", [&](int x, int y, int) {
-                const bool band = y == size.y / 2 || x == 0 || x == size.x - 1 || y == size.y - 1;
-                return band ? m.graniteQuoin : m.granite;
-            });
-            seal.spawnVoxel = b.At(-1.0, 0.0, -5.375);
-            seal.desc.kind = scene::MechanismKind::Seal;
-            seal.desc.flags = scene::MechanismDesc_Warded;
-            seal.desc.axis = 3;   // -y: into the floor
-            seal.desc.minPos = 0;
-            seal.desc.maxPos = static_cast<int16_t>(size.y * 16);
-            seal.desc.openTicks = 90;
-            seal.desc.closeTicks = 90;
-            seal.desc.useBox = seal.desc.blockBox = seal.desc.hingeBox = {glm::ivec3(0), size};
-            seal.desc.pushAxis = 4;
-            PuzzleDeviceSpec s;
-            s.kind = scene::MechanismKind::Seal;
-            s.element = Element::Metal;
-            s.form = Form::Burst;
-            s.mechanism = static_cast<uint32_t>(t.region.mechanisms.size());
-            s.inputs = {static_cast<uint8_t>(basin), static_cast<uint8_t>(face)};
-            s.middle = b.Metres(0.0, 1.25, -5.0);
-            t.region.mechanisms.push_back(std::move(seal));
-            t.devices.push_back(std::move(s));
-
-            // Light: two torches by the doorway so the glyphs read against the wall.
-            t.region.lights.push_back({b.Metres(-1.75, 2.5, -4.5), glm::vec3(1.0f, 0.75f, 0.5f), 4.0f, 9.0f});
-            t.region.lights.push_back({b.Metres(1.75, 2.5, -4.5), glm::vec3(1.0f, 0.75f, 0.5f), 4.0f, 9.0f});
-
-            // The solution: Pitchfall into the basin, then Flash Freeze on the face (each from 4.5 m south of it).
-            t.solution.push_back({b.Metres(-3.5, 0.0, 3.0), kPitchfall, b.Metres(-3.5, -0.5, -1.5), 90});
-            t.solution.push_back({b.Metres(3.5, 0.0, 3.0), kFlashFreeze, b.Metres(3.5, 0.125, -1.5), 180});
-            t.solveTicks = 0;
-            for (const PuzzleStep& step : t.solution) t.solveTicks += step.waitTicks;
-            t.region.spawn = b.Metres(0.0, 0.0, 5.0);
-            t.view = b.Metres(0.0, 4.0, 6.5);   // inside the cleared pad: outside it a hillside may stand
-            t.viewAt = b.Metres(0.0, 1.0, -4.0);
+            b.Pad(-7.0, -9.0, 7.0, 7.0);
+            b.GateWall(6.0);
+            const auto basin = static_cast<uint8_t>(b.Basin(-3.5, -1.5, 1200));
+            const auto face = static_cast<uint8_t>(b.Face(SensorKind::Cold, Element::Frost, 3.5, -1.5, 12, 1200));
+            b.Seal({basin, face});
+            b.Cast(b.Metres(-3.5, 0.0, 3.0), kPitchfall, b.Metres(-3.5, -0.5, -1.5), 90, basin);
+            b.Cast(b.Metres(3.5, 0.0, 3.0), kFlashFreeze, b.Metres(3.5, 0.125, -1.5), 180, face);
+            b.Views(b.Metres(0.0, 0.0, 5.0), b.Metres(0.0, 4.0, 6.5), b.Metres(0.0, 1.0, -4.0));
         }
 
-        constexpr std::array<std::string_view, 1> kTemplateNames = {"rune-pair"};
+        /// brazier-ring: four braziers round the middle, all burning at once.
+        void BrazierRing(Builder& b) {
+            b.Pad(-7.0, -9.0, 7.0, 7.0);
+            b.GateWall(6.0);
+            std::vector<uint8_t> ring;
+            const std::array<glm::dvec2, 4> at = {glm::dvec2(-4.5, -2.5), glm::dvec2(4.5, -2.5), glm::dvec2(4.5, 4.0), glm::dvec2(-4.5, 4.0)};
+            for (const glm::dvec2& p : at) ring.push_back(static_cast<uint8_t>(b.Brazier(p.x, p.y)));
+            b.Seal(ring);
+            for (size_t i = 0; i < at.size(); ++i)
+                b.Cast(b.Metres(0.0, 0.0, 0.75), kFireball, b.Metres(at[i].x, 0.875, at[i].y), 60, ring[i]);
+            b.Views(b.Metres(0.0, 0.0, 5.5), b.Metres(0.0, 5.0, 6.5), b.Metres(0.0, 0.5, -3.0));
+        }
+
+        /// frozen-channel: 8.5 m of water between two walls, too wide to jump; a plate on the far bank wants feet on it.
+        void FrozenChannel(Builder& b) {
+            const voxel::WorldMaterials& m = b.m;
+            b.Pad(-7.0, -9.0, 7.0, 11.0);
+            b.GateWall(7.0);
+            // Side walls from the gate's wall past the channel's near edge.
+            for (const double x : {-7.0, 6.25}) {
+                b.Box(x, -3.0, -5.5, x + 0.75, 4.0, 6.75, m.granite);
+                b.Box(x + 0.25, -3.0, -5.25, x + 0.5, 3.75, 6.5, m.bedrock);
+            }
+            b.Box(-6.25, -2.25, -2.5, 6.25, 0.0, 6.0, m.stoneDark);
+            b.Box(-6.25, -2.0, -2.5, 6.25, 0.0, 6.0, 0);
+            b.Box(-6.25, -2.0, -2.5, 6.25, -0.125, 6.0, m.water);
+            // Steps out of the water, cut into the near bank.
+            for (int k = 0; k < 8; ++k) {
+                const double x = -6.25 + 0.5 * k;
+                b.Box(x, -2.0 + 0.25 * k, 6.0, x + 0.5, 0.0, 7.0, 0);
+            }
+            const auto plate = static_cast<uint8_t>(b.Plate(Element::Frost, 0.0, -3.625, 1.5, 60));
+            b.Seal({plate});
+            // Two floes from the near bank, far enough apart that the second is aimed at open water (a Flash Freeze on a
+            // floe makes no new one) and its film hardly covers the first: a film's edge is a step on slick ice.
+            b.Cast(b.Metres(0.0, 0.0, 7.5), kFlashFreeze, b.Metres(0.0, -0.125, -1.75), 45);
+            b.Cast(b.Metres(0.0, 0.0, 7.5), kFlashFreeze, b.Metres(0.0, -0.125, 5.5), 60);
+            b.Walk(b.Metres(0.0, 0.0, -3.5), 60, plate);
+            b.Views(b.Metres(0.0, 0.0, 9.5), b.Metres(0.0, 4.5, 10.5), b.Metres(0.0, 0.0, -2.0));
+        }
+
+        /// weight-plate: a plate that wants more than one player's weight.
+        void WeightPlate(Builder& b) {
+            b.Pad(-7.0, -9.0, 7.0, 7.0);
+            b.GateWall(6.0);
+            const auto plate = static_cast<uint8_t>(b.Plate(Element::Metal, 0.0, -1.0, 3.0, 120));
+            b.Seal({plate});
+            // The wall rises from the floor beside the plate (a ray that meets the plate itself finds no ground to rise
+            // from) and runs sideways over it.
+            b.Cast(b.Metres(2.0, 0.0, 4.0), kBarricadeWave, b.Metres(2.0, 0.0, -1.0), 240, plate);
+            b.Views(b.Metres(0.0, 0.0, 5.0), b.Metres(0.0, 4.0, 6.5), b.Metres(0.0, 0.5, -3.0));
+        }
+
+        /// vane-shaft: a wheel 5.5 m up a chimney, out of reach of every push but one that rises.
+        void VaneShaft(Builder& b) {
+            const voxel::WorldMaterials& m = b.m;
+            b.Pad(-7.0, -9.0, 7.0, 7.0);
+            b.GateWall(6.0);
+            // A chimney 2 m square inside, open to the south and at the top.
+            b.Box(-5.25, 0.0, -3.5, -2.25, 6.75, -0.5, m.granite);
+            b.Box(-5.0, 0.0, -3.25, -2.5, 6.5, -0.5, m.bedrock);
+            b.Box(-4.75, 0.0, -3.0, -2.75, 6.75, -0.5, 0);
+            b.Box(-4.75, -0.75, -3.0, -2.75, 0.0, -0.5, m.bedrock);   // the foot the gust rises from
+            // The mark the glyph arm must point at: half a turn, under the wheel.
+            b.Box(-3.875, 4.375, -3.0, -3.625, 4.625, -2.875, m.gold);
+            const auto vane = static_cast<uint8_t>(b.Vane(-3.75, 5.5, -3.0, 2));
+            b.Seal({vane});
+            b.Cast(b.Metres(-3.75, 0.0, 2.5), kUpdraft, b.Metres(-3.75, 0.0, -1.75), 120);
+            b.Cast(b.Metres(-3.75, 0.0, 2.5), kUpdraft, b.Metres(-3.75, 0.0, -1.75), 180, vane);
+            b.Views(b.Metres(0.0, 0.0, 5.0), b.Metres(0.5, 3.5, 6.5), b.Metres(-2.0, 2.5, -4.0));
+        }
+
+        /// vault-of-three: three runes of three elements, lit in the order of their gold pips.
+        void VaultOfThree(Builder& b) {
+            constexpr uint16_t kHold = 2700;
+            b.Pad(-9.0, -9.0, 9.0, 11.0);
+            b.GateWall(8.0);
+            const auto metal = static_cast<uint8_t>(b.Face(SensorKind::Metal, Element::Metal, -6.0, -1.5, 40, kHold, 1));
+            const auto basin = static_cast<uint8_t>(b.Basin(0.0, 3.5, kHold, 2));
+            const auto frost = static_cast<uint8_t>(b.Face(SensorKind::Cold, Element::Frost, 6.0, -1.5, 12, kHold, 3));
+            b.Seal({metal, basin, frost}, true);
+            b.Cast(b.Metres(-6.0, 0.0, 3.0), kBarricadeWave, b.Metres(-6.0, 0.125, -1.5), 90, metal);
+            b.Cast(b.Metres(0.0, 0.0, 8.0), kPitchfall, b.Metres(0.0, -0.5, 3.5), 90, basin);
+            b.Cast(b.Metres(6.0, 0.0, 3.0), kFlashFreeze, b.Metres(6.0, 0.125, -1.5), 180, frost);
+            b.Views(b.Metres(0.0, 0.0, 9.5), b.Metres(0.0, 5.0, 10.5), b.Metres(0.0, 0.5, -3.0));
+        }
+
+        using BuildFn = void (*)(Builder&);
+        constexpr std::array<std::pair<std::string_view, BuildFn>, 6> kTemplates = {{{"rune-pair", RunePair},
+                                                                                    {"brazier-ring", BrazierRing},
+                                                                                    {"frozen-channel", FrozenChannel},
+                                                                                    {"weight-plate", WeightPlate},
+                                                                                    {"vane-shaft", VaneShaft},
+                                                                                    {"vault-of-three", VaultOfThree}}};
     }
 
     const char* ToString(SensorKind kind) {
@@ -250,6 +513,7 @@ namespace vortex::sim {
             case SensorKind::Wind: return "wind";
             case SensorKind::Presence: return "presence";
             case SensorKind::Clear: return "clear";
+            case SensorKind::Weight: return "weight";
         }
         return "?";
     }
@@ -266,6 +530,11 @@ namespace vortex::sim {
             if (id != 0) ids.bits[id] |= kBitCold;
         for (const uint8_t id : {m.knitIron, m.knitIronHot, m.knitIronRimed, m.slag})
             if (id != 0) ids.bits[id] |= kBitMetal;
+        for (int id = 1; id < 256; ++id) {
+            const voxel::Material& mat = materials.Get(voxel::kWorldPalette, static_cast<uint8_t>(id));
+            if ((mat.flags & voxel::MaterialFlag_Conjured) != 0 && (mat.flags & voxel::MaterialFlag_Film) == 0)
+                ids.conjured[static_cast<size_t>(id)] = static_cast<uint16_t>(std::clamp<long>(std::lround(mat.density), 0, 65535));
+        }
         ids.bits[0] = 0;
         return ids;
     }
@@ -273,40 +542,59 @@ namespace vortex::sim {
     uint32_t CountSensorVoxels(const voxel::World& world, const SensorIds& ids, SensorKind kind, const glm::ivec3& min, const glm::ivec3& max) {
         const uint8_t bit = BitOf(kind);
         if (bit == 0) return 0;
-        // Chunk by chunk: World::GetVoxel walks a Packed chunk's runs from the start for each voxel, which made a
-        // scan of 2304 voxels take up to 20 ms; a Packed chunk is decoded once here instead.
-        static thread_local voxel::Chunk scratch;
         uint32_t count = 0;
-        const glm::ivec3 c0 = voxel::VoxelToChunk(min), c1 = voxel::VoxelToChunk(max - 1);
-        for (int cz = c0.z; cz <= c1.z; ++cz)
-            for (int cy = c0.y; cy <= c1.y; ++cy)
-                for (int cx = c0.x; cx <= c1.x; ++cx) {
-                    const glm::ivec3 chunk{cx, cy, cz};
-                    const glm::ivec3 base = chunk * voxel::kChunkSize;
-                    const glm::ivec3 lo = glm::max(min, base) - base, hi = glm::min(max, base + voxel::kChunkSize) - base;
-                    const int volume = (hi.x - lo.x) * (hi.y - lo.y) * (hi.z - lo.z);
-                    uint8_t uniformId = 0;
-                    const voxel::Chunk* data = world.GetChunk(chunk, &uniformId);
-                    if (data == nullptr) {
-                        if (uniformId != 0) {
-                            if ((ids.bits[uniformId] & bit) != 0) count += static_cast<uint32_t>(volume);
-                            continue;
-                        }
-                        if (world.StateOf(chunk) != voxel::CellState::Packed || !world.ReadChunk(chunk, scratch)) continue;
-                        data = &scratch;
-                    }
-                    for (int z = lo.z; z < hi.z; ++z)
-                        for (int y = lo.y; y < hi.y; ++y)
-                            for (int x = lo.x; x < hi.x; ++x)
-                                if ((ids.bits[data->Get(x, y, z)] & bit) != 0) ++count;
-                }
+        ForEachId(world, min, max, [&](uint8_t id, uint32_t n) { count += (ids.bits[id] & bit) != 0 ? n : 0u; });
         return count;
+    }
+
+    uint32_t VoxelsPerCubicMetre(float voxelSize) {
+        const double n = 1.0 / static_cast<double>(voxelSize);
+        return std::max<uint32_t>(1, static_cast<uint32_t>(std::lround(n * n * n)));
+    }
+
+    uint32_t BodyWeight(const voxel::MaterialLibrary& materials, const voxel::VoxelModel& model, float voxelSize) {
+        std::array<uint32_t, 256> counts{};
+        for (const uint8_t id : model.Volume().Data()) ++counts[id];
+        uint64_t sum = 0;
+        for (uint32_t id = 1; id < 256; ++id)
+            if (counts[id] != 0)
+                sum += uint64_t{counts[id]} * static_cast<uint32_t>(std::lround(materials.Get(model.Palette(), static_cast<uint8_t>(id)).density));
+        return static_cast<uint32_t>(std::min<uint64_t>(sum / VoxelsPerCubicMetre(voxelSize), 0xFFFFFFu));
+    }
+
+    uint32_t ConjuredWeight(const voxel::World& world, const SensorIds& ids, const glm::ivec3& min, const glm::ivec3& max) {
+        uint64_t sum = 0;
+        ForEachId(world, min, max, [&](uint8_t id, uint32_t n) { sum += uint64_t{ids.conjured[id]} * n; });
+        return static_cast<uint32_t>(sum / (8u * uint64_t{VoxelsPerCubicMetre(world.VoxelSize())}));
+    }
+
+    uint32_t BodiesWeight(const Simulation& simulation, const glm::ivec3& min, const glm::ivec3& max) {
+        const scene::Scene& scene = simulation.Scene();
+        const voxel::World& world = simulation.World();
+        uint32_t sum = 0;
+        for (const auto [entity, rigid, body] : scene.Registry().view<const scene::RigidBody, const scene::VoxelBody>().each()) {
+            if (rigid.motion != physics::MotionType::Dynamic || !body.model || scene.TryGet<scene::Mechanism>(entity) || scene.TryGet<scene::Held>(entity))
+                continue;
+            const math::AABB bounds = simulation.Physics().GetBounds(rigid.body);
+            if (bounds.IsEmpty()) continue;
+            // The voxel of its middle: quantised before any compare.
+            const glm::ivec3 v(glm::floor(bounds.Center() / world.VoxelSize()));
+            if (glm::any(glm::lessThan(v, min)) || glm::any(glm::greaterThanEqual(v, max))) continue;
+            sum += BodyWeight(*world.Materials(), *body.model, world.VoxelSize());
+        }
+        return sum;
+    }
+
+    uint32_t WindStarts(const ZoneSet& zones, uint32_t tick, const glm::ivec3& min, const glm::ivec3& max) {
+        uint32_t n = 0;
+        zones.ForEachLive(tick, min * 16, max * 16 - 1, [&](const Zone& z) { n += IsWind(z.kind) && z.startTick == tick ? 1u : 0u; });
+        return n;
     }
 
     bool WindMeets(const ZoneSet& zones, uint32_t tick, const glm::ivec3& min, const glm::ivec3& max) {
         bool met = false;
         zones.ForEachLive(tick, min * 16, max * 16 - 1, [&met](const Zone& z) {
-            if (z.kind == ZoneKind::Impulse || z.kind == ZoneKind::Lift || z.kind == ZoneKind::Shove) met = true;
+            met = met || IsWind(z.kind);
         });
         return met;
     }
@@ -328,7 +616,14 @@ namespace vortex::sim {
         return count >= std::max<uint32_t>(sensor.threshold, 1);
     }
 
-    std::span<const std::string_view> PuzzleTemplateNames() { return kTemplateNames; }
+    std::span<const std::string_view> PuzzleTemplateNames() {
+        static const std::array<std::string_view, kTemplates.size()> names = [] {
+            std::array<std::string_view, kTemplates.size()> out;
+            for (size_t i = 0; i < out.size(); ++i) out[i] = kTemplates[i].first;
+            return out;
+        }();
+        return names;
+    }
 
     bool BuildPuzzleTemplate(std::string_view name, const voxel::WorldMaterials& m, float voxelSize, const glm::ivec3& origin,
                              PuzzleTemplate& out) {
@@ -336,19 +631,102 @@ namespace vortex::sim {
         out.name = std::string(name);
         out.origin = origin;
         Builder b{out, m, voxelSize, origin};
-        if (name == "rune-pair") {
-            RunePair(b);
-        } else {
-            return false;
-        }
+        bool known = false;
+        for (const auto& [n, build] : kTemplates)
+            if (n == name) {
+                build(b);
+                known = true;
+            }
+        if (!known) return false;
         out.region.anchor = origin;
+        out.min = out.max = origin;
+        for (const WorldOp& op : out.region.ops) {
+            out.min = glm::min(out.min, op.min);
+            out.max = glm::max(out.max, op.max);
+        }
+        for (const PuzzleStep& step : out.solution) out.solveTicks += step.waitTicks;
         return true;
     }
 
-    std::string DeviceName(Element element, Form form) {
+    uint64_t PuzzleTableHash() {
+        static const uint64_t hash = [] {
+            voxel::MaterialLibrary scratch;
+            const voxel::WorldMaterials m = voxel::RegisterDefaultWorldMaterials(scratch);
+            uint64_t h = 0x50555a5aull;   // "PUZZ"
+            const auto mix = [&h](int64_t v) { h = voxel::HashMix64(h, static_cast<uint64_t>(v)); };
+            const auto mixV = [&mix](const glm::ivec3& v) {
+                for (int a = 0; a < 3; ++a) mix(v[a]);
+            };
+            const auto mixM = [&mix](const glm::dvec3& v) {   // metres, to 1/1024
+                for (int a = 0; a < 3; ++a) mix(std::llround(v[a] * 1024.0));
+            };
+            for (const auto& [name, build] : kTemplates) {
+                PuzzleTemplate t;
+                if (!BuildPuzzleTemplate(name, m, voxel::kDefaultVoxelSize, glm::ivec3(0), t)) continue;
+                for (const char c : name) mix(c);
+                for (const WorldOp& op : t.region.ops) {
+                    mixV(op.min);
+                    mixV(op.max);
+                    mix(op.id);
+                }
+                for (const TemplateMechanism& tm : t.region.mechanisms) {
+                    const scene::MechanismDesc& d = tm.desc;
+                    mixV(tm.spawnVoxel);
+                    mixV(d.pivotQ);
+                    mixV(tm.model->Volume().Size());
+                    for (const int v : {int{static_cast<uint8_t>(d.kind)}, int{d.flags}, int{d.axis}, int{d.minPos}, int{d.maxPos}, int{d.openTicks},
+                                        int{d.closeTicks}, int{d.element}, int{d.form}, int{d.inOrder}, int{d.want}, int{tm.quarterTurns}})
+                        mix(v);
+                    for (const uint8_t id : tm.model->Volume().Data()) mix(id);
+                }
+                for (const PuzzleDeviceSpec& d : t.devices) {
+                    mix(d.mechanism);
+                    mix(static_cast<int64_t>(d.sensor.kind));
+                    mixV(d.sensor.min);
+                    mixV(d.sensor.max);
+                    for (const int v : {int{d.sensor.threshold}, int{d.sensor.holdTicks}, int{d.sensor.armTicks}, int{d.fuel}}) mix(v);
+                    mixV(d.fuelMin);
+                    mixV(d.fuelMax);
+                    for (const uint8_t input : d.inputs) mix(input);
+                    mix(-1);
+                }
+                for (const PuzzleStep& s : t.solution) {
+                    mixM(s.stand);
+                    mixM(s.aim);
+                    for (const int v : {int{s.walk}, int{s.cast}, int{s.spell}, int{s.device}}) mix(v);
+                    mix(s.waitTicks);
+                }
+            }
+            return h;
+        }();
+        return hash;
+    }
+
+    std::string DeviceName(Element element, Form form, scene::MechanismKind kind) {
         static constexpr std::array<const char*, 4> kElement = {"METAL", "THERMAL", "PRESSURE", "FROST"};
         static constexpr std::array<const char*, 4> kForm = {"BASIN", "CHIMNEY", "EYE", "FACE"};
-        return std::string(kElement[static_cast<size_t>(element) & 3]) + " " + kForm[static_cast<size_t>(form) & 3];
+        const char* shape = kForm[static_cast<size_t>(form) & 3];
+        switch (kind) {
+            case scene::MechanismKind::Seal: return "SEAL";
+            case scene::MechanismKind::Brazier: shape = "BRAZIER"; break;
+            case scene::MechanismKind::Plate: shape = "PLATE"; break;
+            case scene::MechanismKind::Vane: shape = "VANE"; break;
+            default: break;
+        }
+        return std::string(kElement[static_cast<size_t>(element) & 3]) + " " + shape;
+    }
+
+    std::shared_ptr<voxel::VoxelModel> MakeDeviceGlyph(const scene::MechanismDesc& desc, const glm::ivec3& size, bool lit,
+                                                       const voxel::WorldMaterials& m) {
+        const size_t e = static_cast<size_t>(desc.element) & 3;
+        const uint8_t id = lit ? m.glyphLit[e] : m.glyphDark[e];
+        bool any = false;
+        auto model = MakeModel(size, lit ? "glyph lit" : "glyph", [&](int x, int y, int z) {
+            const bool in = IsGlyph(desc.kind, static_cast<Form>(desc.form & 3), size, x, y, z);
+            any = any || in;
+            return in ? id : uint8_t{0};
+        });
+        return any ? model : nullptr;
     }
 
     void PuzzleStore::Put(uint32_t site, uint32_t device, const Entry& entry) {
@@ -365,7 +743,7 @@ namespace vortex::sim {
         m_Entries.erase(m_Entries.lower_bound(lo), m_Entries.lower_bound(lo + (uint64_t{1} << 32)));
     }
 
-    bool StampPuzzle(Simulation& simulation, Puzzles& puzzles, const PuzzleTemplate& t, uint32_t key, bool applyOps, bool glyphs) {
+    bool StampPuzzle(Simulation& simulation, Puzzles& puzzles, const PuzzleTemplate& t, uint32_t key, bool applyOps) {
         for (const PuzzleSite& s : puzzles.sites)
             if (s.key == key) {
                 Log::Warn("Puzzle: site {} is taken ({})", key, s.name);
@@ -377,26 +755,26 @@ namespace vortex::sim {
         }
         for (const PuzzleDeviceSpec& d : t.devices) {
             const glm::ivec3 extent = d.sensor.max - d.sensor.min;
-            if (d.kind == scene::MechanismKind::Rune &&
+            if (d.kind != scene::MechanismKind::Seal &&
                 (glm::any(glm::lessThanEqual(extent, glm::ivec3(0))) || glm::any(glm::greaterThan(extent, glm::ivec3(kSensorMaxExtent))))) {
                 Log::Error("Puzzle: {}: a sensor box of {} x {} x {} voxels (1..{} per axis)", t.name, extent.x, extent.y, extent.z, kSensorMaxExtent);
                 return false;
             }
-            if (d.mechanism >= t.region.mechanisms.size()) return false;
+            if (d.mechanism >= t.region.mechanisms.size() || d.inputs.size() > scene::kMaxSealInputs) return false;
             for (const uint8_t input : d.inputs)
-                if (input >= t.devices.size() || t.devices[input].kind != scene::MechanismKind::Rune) return false;
+                if (input >= t.devices.size() || t.devices[input].kind == scene::MechanismKind::Seal) return false;
         }
         if (applyOps) ApplyTemplateOps(simulation, t.region);
 
-        // The mechanisms start at the store's state: a solved site's seal open, its runes lit.
+        // The mechanisms start at the store's state. A model is baked into one simulation's chunk store: each stamp makes
+        // its own.
+        const PuzzleStore& store = puzzles.Store();
         RegionTemplate region = t.region;
         region.ops.clear();
-        const PuzzleStore::Entry* any = nullptr;
+        for (TemplateMechanism& tm : region.mechanisms)
+            tm.model = std::make_shared<voxel::VoxelModel>(tm.model->Volume(), tm.model->Palette(), tm.model->Name());
         for (uint32_t i = 0; i < t.devices.size(); ++i)
-            if (const PuzzleStore::Entry* e = puzzles.store.Find(key, i)) {
-                region.mechanisms[t.devices[i].mechanism].initialPos = e->pos;
-                any = e;
-            }
+            if (const PuzzleStore::Entry* e = store.Find(key, i)) region.mechanisms[t.devices[i].mechanism].initialPos = e->pos;
         const std::vector<scene::Entity> made = CreateTemplateMechanisms(simulation, region);
         bool ok = made.size() == region.mechanisms.size();
         for (const scene::Entity e : made) ok = ok && e != scene::kNoEntity;
@@ -408,146 +786,255 @@ namespace vortex::sim {
         }
 
         PuzzleSite site;
-        if (!t.region.lights.empty()) site.lights = CreateTemplateLights(simulation, t.region);
+        if (applyOps && !t.region.lights.empty()) site.lights = CreateTemplateLights(simulation, t.region);
         site.key = key;
         site.name = t.name;
         site.stampedTick = simulation.Tick();
-        const float vs = simulation.World().VoxelSize();
         bool allOpen = true, anySeal = false;
         for (uint32_t i = 0; i < t.devices.size(); ++i) {
             PuzzleDevice d;
             d.spec = t.devices[i];
             d.entity = made[d.spec.mechanism];
-            const PuzzleStore::Entry* e = puzzles.store.Find(key, i);
-            d.lit = e && (e->flags & (PuzzleEntry_Lit | PuzzleEntry_Open)) != 0;
+            d.changed = simulation.Tick();
+            d.shown = 0;
+            if (const PuzzleStore::Entry* e = store.Find(key, i)) {
+                d.lit = (e->flags & (PuzzleEntry_Lit | PuzzleEntry_Open)) != 0;
+                d.spent = (e->flags & PuzzleEntry_Spent) != 0;
+                d.lastHeld = e->lastHeld;
+                d.shown = e->pos;
+            }
             if (d.spec.kind == scene::MechanismKind::Seal) {
                 anySeal = true;
                 allOpen = allOpen && d.lit;
-            }
-            const scene::Mechanism* mech = simulation.Scene().TryGet<scene::Mechanism>(d.entity);
-            d.shown = mech ? TargetAt(*mech, simulation.Tick()) : int16_t{0};
-            if (glyphs && d.spec.glyphDark && d.spec.glyphLit && mech) {
-                const MechanismPose pose = PoseAt(*mech, 0, vs);
-                for (int lit = 0; lit < 2; ++lit) {
-                    scene::VoxelObjectDesc desc;
-                    desc.model = lit ? d.spec.glyphLit : d.spec.glyphDark;
-                    desc.position = glm::vec3(pose.position);
-                    desc.rotation = pose.rotation;
-                    desc.motion = physics::MotionType::Static;
-                    desc.withBody = false;
-                    desc.visible = (lit != 0) == d.lit;
-                    (lit ? d.glyphLit : d.glyphDark) = simulation.Scene().CreateVoxelObject(desc);
-                }
+                if (scene::Mechanism* m = simulation.Scene().TryGet<scene::Mechanism>(d.entity))
+                    for (const uint8_t input : d.spec.inputs) m->inputs[m->inputCount++] = made[t.devices[input].mechanism];
             }
             site.devices.push_back(std::move(d));
         }
-        site.solved = any != nullptr && anySeal && allOpen;
+        site.solved = anySeal && allOpen;
         puzzles.sites.push_back(std::move(site));
         return true;
+    }
+
+    namespace {
+        PuzzleStore::Entry EntryOf(const PuzzleDevice& d) {
+            PuzzleStore::Entry e;
+            e.pos = std::max<int16_t>(d.shown, 0);
+            if (d.lit) e.flags = d.spec.kind == scene::MechanismKind::Seal ? PuzzleEntry_Open : PuzzleEntry_Lit;
+            if (d.spent) e.flags |= PuzzleEntry_Spent;
+            e.lastHeld = d.lastHeld;
+            return e;
+        }
+
+        void SaveSite(PuzzleStore& store, const PuzzleSite& site) {
+            for (uint32_t i = 0; i < site.devices.size(); ++i) {
+                const PuzzleStore::Entry e = EntryOf(site.devices[i]);
+                if (e.flags != 0 || e.pos != 0 || store.Find(site.key, i)) store.Put(site.key, i, e);
+            }
+        }
+
+        /// Tests the sensor of `d` when it is due and keeps its condition (holds, holdSince, lastHeld, count).
+        void TestDevice(const Simulation& simulation, Puzzles& puzzles, PuzzleDevice& d, uint32_t tick, std::span<const glm::vec3> feet) {
+            const voxel::World& world = simulation.World();
+            const Sensor& s = d.spec.sensor;
+            bool test = false;
+            uint32_t count = d.count;
+            if (IsVoxelSensor(s.kind)) {
+                const uint64_t key = RevisionKey(world, s.min, s.max);
+                if (!d.tested || key != d.revisionKey) {
+                    d.revisionKey = key;
+                    d.changed = tick;
+                    d.fuelDue = true;
+                    const glm::ivec3 extent = s.max - s.min;
+                    puzzles.stats.maxScanVoxels = std::max(puzzles.stats.maxScanVoxels, static_cast<uint32_t>(extent.x * extent.y * extent.z));
+                    ++puzzles.stats.voxelTests;
+                    if (s.kind == SensorKind::Weight) {
+                        d.conjured = ConjuredWeight(world, puzzles.ids, s.min, s.max);
+                    } else {
+                        count = CountSensorVoxels(world, puzzles.ids, s.kind, s.min, s.max);
+                        // The douse: cold in the bowl puts a brazier out at once and keeps it out.
+                        if (d.spec.kind == scene::MechanismKind::Brazier &&
+                            CountSensorVoxels(world, puzzles.ids, SensorKind::Cold, s.min, s.max) >= kDouseVoxels) {
+                            count = 0;
+                            d.lit = false;
+                        }
+                        test = true;
+                    }
+                } else {
+                    ++puzzles.stats.skipped;
+                }
+            } else if (s.kind == SensorKind::Wind) {
+                count = WindMeets(simulation.Zones(), tick, s.min, s.max) ? 1u : 0u;
+                test = true;
+            }
+            if ((s.kind == SensorKind::Presence || s.kind == SensorKind::Weight) && (!d.tested || tick >= d.lastPresence + kPresenceTestTicks)) {
+                d.lastPresence = tick;
+                count = CountFeet(feet, world.VoxelSize(), s.min, s.max);
+                if (s.kind == SensorKind::Weight) count = count * kPlayerWeight + d.conjured + BodiesWeight(simulation, s.min, s.max);
+                test = true;
+            }
+            if (test) {
+                ++puzzles.stats.tests;
+                const bool holds = SensorHolds(s, count);
+                if (holds && (!d.holds || !d.tested)) d.holdSince = tick;
+                d.holds = holds;
+                d.count = count;
+                d.tested = true;
+            }
+            if (d.holds) d.lastHeld = tick;
+            else d.spent = false;
+        }
+
+        /// A dark device whose condition does not hold gets its worn matter back (a brazier its timber, a face its dais),
+        /// once its chunks rested for kRefuelTicks and nobody stands in it.
+        void Refuel(Simulation& simulation, const PuzzleSite& site, PuzzleDevice& d, uint32_t tick, std::span<const glm::vec3> feet,
+                    std::vector<WorldOp>* ops) {
+            if (d.spec.fuel == 0 || !d.fuelDue || d.lit || d.holds || tick < d.changed + kRefuelTicks) return;
+            const voxel::World& world = simulation.World();
+            if (CountFeet(feet, world.VoxelSize(), d.spec.fuelMin, d.spec.fuelMax) != 0) return;
+            const glm::ivec3 extent = d.spec.fuelMax - d.spec.fuelMin;
+            const glm::ivec3 first = voxel::VoxelToChunk(d.spec.fuelMin), last = voxel::VoxelToChunk(d.spec.fuelMax - 1);
+            for (int z = first.z; z <= last.z; ++z)
+                for (int y = first.y; y <= last.y; ++y)
+                    for (int x = first.x; x <= last.x; ++x)
+                        if (!world.IsChunkLoaded({x, y, z})) return;
+            uint32_t full = 0;
+            ForEachId(world, d.spec.fuelMin, d.spec.fuelMax, [&](uint8_t id, uint32_t n) { full += id == d.spec.fuel ? n : 0u; });
+            if (full == static_cast<uint32_t>(extent.x * extent.y * extent.z)) {
+                d.fuelDue = false;
+                return;
+            }
+            d.changed = tick;   // an operation the server refuses is tried again after the same rest
+            const WorldOp op = WorldOp::Box(d.spec.fuelMin, d.spec.fuelMax, d.spec.fuel);
+            Log::Info("Puzzle: {} (site {}): device {} has its matter back at tick {}", site.name, site.key, &d - site.devices.data(), tick);
+            if (ops) ops->push_back(op);
+            else ApplyOp(simulation.World(), op);
+        }
+    }
+
+    void SavePuzzles(Puzzles& puzzles) {
+        for (const PuzzleSite& site : puzzles.sites) SaveSite(puzzles.Store(), site);
     }
 
     void RemovePuzzle(Simulation& simulation, Puzzles& puzzles, uint32_t key) {
         scene::Scene& scene = simulation.Scene();
         for (auto it = puzzles.sites.begin(); it != puzzles.sites.end(); ++it) {
             if (it->key != key) continue;
-            for (PuzzleDevice& d : it->devices)
-                for (const scene::Entity e : {d.entity, d.glyphDark, d.glyphLit})
-                    if (e != scene::kNoEntity && scene.IsValid(e)) scene.Destroy(e);
-            for (const scene::Entity e : it->lights)
-                if (e != scene::kNoEntity && scene.IsValid(e)) scene.Destroy(e);
+            SaveSite(puzzles.Store(), *it);
+            const auto destroy = [&](scene::Entity e) {
+                if (e == scene::kNoEntity || !scene.IsValid(e)) return;
+                if (scene.TryGet<scene::NetId>(e)) Despawn(simulation, e, scene::DespawnReason::Destroyed);
+                else scene.Destroy(e);
+            };
+            for (const PuzzleDevice& d : it->devices) {
+                if (d.entity != scene::kNoEntity && scene.IsValid(d.entity))
+                    if (const PuzzleGlyphs* g = scene.TryGet<PuzzleGlyphs>(d.entity)) {
+                        const PuzzleGlyphs glyphs = *g;
+                        destroy(glyphs.dark);
+                        destroy(glyphs.lit);
+                    }
+                destroy(d.entity);
+            }
+            for (const scene::Entity e : it->lights) destroy(e);
             puzzles.sites.erase(it);
             return;
         }
     }
 
     std::vector<PuzzleEvent> StepPuzzles(Simulation& simulation, Puzzles& puzzles, uint32_t tick, std::span<const glm::vec3> feet,
-                                         uint32_t leadTicks, std::vector<MechanismChange>* changes) {
+                                         uint32_t leadTicks, std::vector<MechanismChange>* changes, std::vector<WorldOp>* ops) {
         std::vector<PuzzleEvent> events;
-        const voxel::World& world = simulation.World();
-        const float vs = world.VoxelSize();
         const uint32_t start = tick + leadTicks;
         for (PuzzleSite& site : puzzles.sites) {
-            // 1. Runes: test the sensors that are due, then drive each toward its glow.
+            std::vector<uint8_t> was(site.devices.size());
+            for (size_t i = 0; i < site.devices.size(); ++i) was[i] = site.devices[i].lit ? 1 : 0;
+
+            // 1. The sensors that are due, and what each device wants: lit after armTicks of its condition, dark holdTicks
+            //    after it stops. A solved site keeps its devices lit.
+            for (PuzzleDevice& d : site.devices) {
+                if (d.spec.kind == scene::MechanismKind::Seal) continue;
+                const Sensor& s = d.spec.sensor;
+                if (d.spec.kind == scene::MechanismKind::Vane) {
+                    // A wind that starts while the wheel stands turns it by a quarter; a solved site's stays.
+                    const scene::Mechanism* m = simulation.Scene().TryGet<scene::Mechanism>(d.entity);
+                    if (!m || m->track.count == 0) continue;
+                    ++puzzles.stats.tests;
+                    const bool rest = AtRest(*m, tick);
+                    d.lit = site.solved || (rest && AtWanted(*m, d.shown));
+                    if (!site.solved && rest && WindStarts(simulation.Zones(), tick, s.min, s.max) != 0) {
+                        d.shown = static_cast<int16_t>(d.shown % 4096 + 1024);
+                        ++d.count;
+                        d.lit = false;
+                        Drive(simulation, d.entity, d.shown, start, changes);
+                    }
+                    continue;
+                }
+                TestDevice(simulation, puzzles, d, tick, feet);
+                if (site.solved) d.lit = true;
+                else if (d.holds && !d.spent && tick >= d.holdSince + s.armTicks) d.lit = true;
+                else if (!d.holds && d.lit && tick >= d.lastHeld + s.holdTicks) d.lit = false;
+                Refuel(simulation, site, d, tick, feet, ops);
+            }
+
+            // 2. Seals: a wrong order puts every input of an ordered one out; every input lit opens it, for good (until its
+            //    cell resets).
+            bool allOpen = true, anySeal = false;
+            for (uint32_t i = 0; i < site.devices.size(); ++i) {
+                PuzzleDevice& seal = site.devices[i];
+                if (seal.spec.kind != scene::MechanismKind::Seal) continue;
+                anySeal = true;
+                const scene::Mechanism* m = simulation.Scene().TryGet<scene::Mechanism>(seal.entity);
+                if (!seal.lit && m && m->desc.inOrder) {
+                    bool before = true, wrong = false;
+                    for (const uint8_t input : seal.spec.inputs) {
+                        const PuzzleDevice& d = site.devices[input];
+                        wrong = wrong || (d.lit && was[input] == 0 && !before);
+                        before = before && d.lit;
+                    }
+                    if (wrong) {
+                        for (const uint8_t input : seal.spec.inputs) {
+                            PuzzleDevice& d = site.devices[input];
+                            d.lit = false;
+                            d.spent = d.holds;
+                        }
+                        events.push_back({PuzzleEvent::Kind::Reset, site.key, i, tick});
+                    }
+                }
+                if (!seal.lit) {
+                    bool all = !seal.spec.inputs.empty();
+                    for (const uint8_t input : seal.spec.inputs) all = all && site.devices[input].lit;
+                    if (all) {
+                        seal.shown = m ? m->desc.maxPos : int16_t{0};
+                        Drive(simulation, seal.entity, seal.shown, start, changes);
+                        seal.lit = true;
+                        events.push_back({PuzzleEvent::Kind::Opened, site.key, i, tick});
+                    }
+                }
+                allOpen = allOpen && seal.lit;
+            }
+
+            // 3. The devices go to their ends: lit at maxPos (a little under it in the last seconds of a hold), dark at 0 or,
+            //    while a count grows, part of the way to the half.
             for (uint32_t i = 0; i < site.devices.size(); ++i) {
                 PuzzleDevice& d = site.devices[i];
-                if (d.spec.kind != scene::MechanismKind::Rune) continue;
+                if (d.spec.kind == scene::MechanismKind::Seal) continue;
+                if (d.lit != (was[i] != 0)) events.push_back({d.lit ? PuzzleEvent::Kind::Lit : PuzzleEvent::Kind::Dark, site.key, i, tick});
+                if (d.spec.kind == scene::MechanismKind::Vane) continue;
+                const scene::Mechanism* m = simulation.Scene().TryGet<scene::Mechanism>(d.entity);
+                if (!m) continue;
                 const Sensor& s = d.spec.sensor;
-                bool test = false;
-                uint32_t count = d.count;
-                if (IsVoxelSensor(s.kind)) {
-                    const uint64_t key = RevisionKey(world, s.min, s.max);
-                    if (!d.tested || key != d.revisionKey) {
-                        d.revisionKey = key;
-                        const glm::ivec3 extent = s.max - s.min;
-                        puzzles.stats.maxScanVoxels =
-                            std::max(puzzles.stats.maxScanVoxels, static_cast<uint32_t>(extent.x * extent.y * extent.z));
-                        count = CountSensorVoxels(world, puzzles.ids, s.kind, s.min, s.max);
-                        ++puzzles.stats.voxelTests;
-                        test = true;
-                    } else {
-                        ++puzzles.stats.skipped;
-                    }
-                } else if (s.kind == SensorKind::Wind) {
-                    count = WindMeets(simulation.Zones(), tick, s.min, s.max) ? 1u : 0u;
-                    test = true;
-                } else if (s.kind == SensorKind::Presence && (!d.tested || tick >= d.lastPresence + kPresenceTestTicks)) {
-                    d.lastPresence = tick;
-                    count = CountFeet(feet, vs, s.min, s.max);
-                    test = true;
-                }
-                if (test) {
-                    ++puzzles.stats.tests;
-                    const bool holds = SensorHolds(s, count);
-                    if (holds && (!d.holds || !d.tested)) d.holdSince = tick;
-                    d.holds = holds;
-                    d.count = count;
-                    d.tested = true;
-                }
-                if (d.holds) d.lastHeld = tick;
-
-                // A solved site keeps its runes lit; otherwise lit after armTicks, dark holdTicks after the condition stopped.
-                bool lit = d.lit;
-                if (site.solved) {
-                    lit = true;
-                } else if (d.holds && tick >= d.holdSince + s.armTicks) {
-                    lit = true;
-                } else if (!d.holds && d.lit && tick >= d.lastHeld + s.holdTicks) {
-                    lit = false;
-                }
                 int16_t target = 0;
-                if (lit) {
-                    target = kRuneLit;
-                } else if (s.kind != SensorKind::Clear && s.kind != SensorKind::Wind) {
+                if (d.lit) {
+                    const bool ending = !site.solved && !d.holds && s.holdTicks > kRunePulseTicks && tick >= d.lastHeld + s.holdTicks - kRunePulseTicks;
+                    target = ending ? ShownLitFrom(m->desc.maxPos) : m->desc.maxPos;
+                } else if (!d.spent && s.kind != SensorKind::Clear && s.kind != SensorKind::Wind) {
                     const uint32_t threshold = std::max<uint32_t>(s.threshold, 1);
-                    target = static_cast<int16_t>(512u * std::min(d.count, threshold) / threshold);
+                    target = static_cast<int16_t>(static_cast<uint32_t>(m->desc.maxPos / 2) * std::min(d.count, threshold) / threshold);
                 }
-                if (lit != d.lit) events.push_back({lit ? PuzzleEvent::Kind::Lit : PuzzleEvent::Kind::Dark, site.key, i, tick});
-                d.lit = lit;
                 if (target != d.shown) {
                     Drive(simulation, d.entity, target, start, changes);
                     d.shown = target;
                 }
-            }
-
-            // 2. Seals: every input lit opens it, for good (until its cell resets).
-            bool allOpen = true, anySeal = false;
-            for (uint32_t i = 0; i < site.devices.size(); ++i) {
-                PuzzleDevice& d = site.devices[i];
-                if (d.spec.kind != scene::MechanismKind::Seal) continue;
-                anySeal = true;
-                if (!d.lit) {
-                    bool all = !d.spec.inputs.empty();
-                    for (const uint8_t input : d.spec.inputs) all = all && site.devices[input].lit;
-                    if (all) {
-                        const scene::Mechanism* m = simulation.Scene().TryGet<scene::Mechanism>(d.entity);
-                        const int16_t open = m ? m->desc.maxPos : int16_t{0};
-                        Drive(simulation, d.entity, open, start, changes);
-                        d.shown = open;
-                        d.lit = true;
-                        events.push_back({PuzzleEvent::Kind::Opened, site.key, i, tick});
-                    }
-                }
-                allOpen = allOpen && d.lit;
             }
             if (anySeal && allOpen && !site.solved) {
                 site.solved = true;
@@ -555,61 +1042,169 @@ namespace vortex::sim {
                 events.push_back({PuzzleEvent::Kind::Solved, site.key, 0, tick});
             }
 
-            // 3. The store: what a re-built device starts with.
+            // 4. The store: what a re-built device starts with. (The last tick a condition held goes in with each change and
+            //    when the site is taken away.)
             for (uint32_t i = 0; i < site.devices.size(); ++i) {
-                const PuzzleDevice& d = site.devices[i];
-                PuzzleStore::Entry e;
-                e.pos = d.shown < 0 ? int16_t{0} : d.shown;
-                if (d.spec.kind == scene::MechanismKind::Seal && d.lit) e.flags = PuzzleEntry_Open;
-                if (d.spec.kind == scene::MechanismKind::Rune && site.solved) e.flags = PuzzleEntry_Lit;
-                if (e.flags == 0) e.pos = 0;   // only a solved state outlives the devices
-                const PuzzleStore::Entry* old = puzzles.store.Find(site.key, i);
-                if (e.flags != 0 && (!old || !(*old == e))) puzzles.store.Put(site.key, i, e);
+                const PuzzleStore::Entry e = EntryOf(site.devices[i]);
+                const PuzzleStore::Entry* old = puzzles.Store().Find(site.key, i);
+                if (old ? e.pos != old->pos || e.flags != old->flags : e.flags != 0 || e.pos != 0) puzzles.Store().Put(site.key, i, e);
             }
         }
         return events;
     }
 
-    void ShowPuzzleGlyphs(Simulation& simulation, const Puzzles& puzzles, uint32_t tick) {
-        scene::Scene& scene = simulation.Scene();
-        for (const PuzzleSite& site : puzzles.sites)
-            for (const PuzzleDevice& d : site.devices) {
-                if (d.glyphDark == scene::kNoEntity || d.glyphLit == scene::kNoEntity) continue;
-                const scene::Mechanism* m = scene.TryGet<scene::Mechanism>(d.entity);
-                bool lit = m && m->track.count != 0 && PositionAt(*m, tick) >= kRuneLit;
-                // The last seconds of a hold: the glyph pulses (half a second lit, a quarter dark).
-                if (lit && !site.solved && !d.holds) {
-                    const uint32_t end = d.lastHeld + d.spec.sensor.holdTicks;
-                    if (tick + kRunePulseTicks >= end && (tick % 45) >= 30) lit = false;
-                }
-                if (scene::VoxelBody* v = scene.TryGet<scene::VoxelBody>(d.glyphLit)) v->visible = lit;
-                if (scene::VoxelBody* v = scene.TryGet<scene::VoxelBody>(d.glyphDark)) v->visible = !lit;
-            }
+    // ---- A server's sites near its players --------------------------------------------------------------------------
+
+    namespace {
+        double NearestPlayer(const PuzzlePlacement& p, std::span<const glm::dvec3> players, float voxelSize) {
+            const glm::dvec3 at = glm::dvec3(p.t.origin) * static_cast<double>(voxelSize);
+            double best = 1.0e30;
+            for (const glm::dvec3& f : players) best = std::min(best, std::hypot(f.x - at.x, f.z - at.z));
+            return best;
+        }
     }
 
-    std::string PuzzleHintLine(const Puzzles& puzzles, const glm::vec3& feet, double radius) {
-        const PuzzleDevice* best = nullptr;
-        const PuzzleSite* bestSite = nullptr;
-        double bestD2 = radius * radius;
-        for (const PuzzleSite& site : puzzles.sites) {
-            if (site.solved) continue;
-            for (const PuzzleDevice& d : site.devices) {
-                if (d.lit) continue;
-                const glm::dvec3 delta = d.spec.middle - glm::dvec3(feet);
-                const double d2 = delta.x * delta.x + delta.z * delta.z + 0.25 * delta.y * delta.y;
-                if (d2 <= bestD2) {
-                    bestD2 = d2;
-                    best = &d;
-                    bestSite = &site;
-                }
+    bool DeviceSet::Holds(uint32_t key) const {
+        for (const PuzzleSite& s : puzzles.sites)
+            if (s.key == key) return true;
+        return false;
+    }
+
+    size_t DeviceSet::Live() const {
+        size_t n = 0;
+        for (const PuzzleSite& s : puzzles.sites) n += s.devices.size();
+        return n;
+    }
+
+    DeviceStepResult DeviceSet::Remove(Simulation& simulation, std::span<const PuzzlePlacement> plan, std::span<const glm::dvec3> players,
+                                       const std::function<bool(uint32_t)>& claimed, const DeviceBudget& budget) {
+        DeviceStepResult out;
+        for (const PuzzleSite& s : puzzles.sites) {
+            const auto p = std::find_if(plan.begin(), plan.end(), [&](const PuzzlePlacement& q) { return q.key == s.key; });
+            if (p == plan.end() || !p->matter || (claimed && claimed(s.key)) || NearestPlayer(*p, players, simulation.World().VoxelSize()) > budget.dropMetres)
+                out.removed.push_back(s.key);
+        }
+        for (const uint32_t key : out.removed) RemovePuzzle(simulation, puzzles, key);
+        return out;
+    }
+
+    DeviceStepResult DeviceSet::Build(Simulation& simulation, std::span<const PuzzlePlacement> plan, std::span<const glm::dvec3> players,
+                                      const std::function<bool(uint32_t)>& taken, const std::function<bool(const PuzzlePlacement&)>& lay,
+                                      const DeviceBudget& budget) {
+        DeviceStepResult out;
+        if (players.empty()) return out;
+        std::vector<std::pair<double, const PuzzlePlacement*>> near;
+        for (const PuzzlePlacement& p : plan) {
+            const double d = NearestPlayer(p, players, simulation.World().VoxelSize());
+            if (d > budget.buildMetres || Holds(p.key) || (taken && taken(p.key)) || Live() + p.t.devices.size() > budget.maxLive) continue;
+            bool loaded = true;
+            const glm::ivec3 lo = voxel::VoxelToChunk(p.t.min), hi = voxel::VoxelToChunk(p.t.max - 1);
+            for (int z = lo.z; z <= hi.z && loaded; ++z)
+                for (int y = lo.y; y <= hi.y && loaded; ++y)
+                    for (int x = lo.x; x <= hi.x && loaded; ++x) loaded = simulation.World().IsChunkLoaded({x, y, z});
+            if (loaded) near.emplace_back(d, &p);
+        }
+        std::stable_sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        // The nearest one that can be built: a site whose matter must wait does not hold up the others.
+        for (const auto& [d, p] : near) {
+            if (!p->matter && !(lay && lay(*p))) continue;
+            if (StampPuzzle(simulation, puzzles, p->t, p->key, false)) out.built.push_back(p->key);
+            break;
+        }
+        return out;
+    }
+
+    // ---- Presentation -----------------------------------------------------------------------------------------------
+
+    bool DeviceShownLit(const scene::Mechanism& m, uint32_t tick) {
+        if (m.track.count == 0) return false;
+        if (m.desc.kind == scene::MechanismKind::Vane) return AtRest(m, tick) && AtWanted(m, PositionAt(m, tick));
+        return PositionAt(m, tick) >= ShownLitFrom(m.desc.maxPos);
+    }
+
+    namespace {
+        bool HasGlyph(scene::MechanismKind kind) {
+            return kind >= scene::MechanismKind::Rune && kind <= scene::MechanismKind::Vane && kind != scene::MechanismKind::Seal;
+        }
+    }
+
+    void ShowPuzzleGlyphs(Simulation& simulation, uint32_t tick) {
+        scene::Scene& scene = simulation.Scene();
+        entt::registry& registry = scene.Registry();
+        // Glyphs whose device is gone, and devices without glyphs: collected first, the registry changes below.
+        std::vector<scene::Entity> orphans, bare;
+        for (const auto [entity, g] : registry.view<const GlyphOf>().each())
+            if (!scene.IsValid(g.device) || !scene.TryGet<PuzzleGlyphs>(g.device)) orphans.push_back(entity);
+        for (const auto [entity, m] : registry.view<const scene::Mechanism>().each())
+            if (HasGlyph(m.desc.kind) && m.track.count != 0 && !registry.all_of<PuzzleGlyphs>(entity)) bare.push_back(entity);
+        for (const scene::Entity e : orphans) scene.Destroy(e);
+        for (const scene::Entity e : bare) {
+            const scene::VoxelBody* body = scene.TryGet<scene::VoxelBody>(e);
+            if (!body || !body->model) continue;
+            const glm::ivec3 size = body->model->Volume().Size();
+            const scene::MechanismDesc desc = scene.TryGet<scene::Mechanism>(e)->desc;
+            PuzzleGlyphs glyphs;
+            for (int lit = 0; lit < 2; ++lit) {
+                scene::VoxelObjectDesc o;
+                o.model = MakeDeviceGlyph(desc, size, lit != 0, simulation.WorldMaterialIds());
+                if (!o.model) continue;
+                o.motion = physics::MotionType::Static;
+                o.withBody = false;
+                o.visible = false;
+                const scene::Entity glyph = scene.CreateVoxelObject(o);
+                if (glyph == scene::kNoEntity) continue;
+                registry.emplace<GlyphOf>(glyph, GlyphOf{e});
+                (lit ? glyphs.lit : glyphs.dark) = glyph;
+            }
+            registry.emplace<PuzzleGlyphs>(e, glyphs);   // also when one could not be made: it is not tried every tick
+        }
+        const float vs = simulation.World().VoxelSize();
+        for (const auto [entity, m, glyphs] : registry.view<const scene::Mechanism, const PuzzleGlyphs>().each()) {
+            if (m.track.count == 0) continue;
+            bool lit = DeviceShownLit(m, tick);
+            // A device that runs out: its glyph pulses (half a second lit, a quarter dark).
+            if (lit && m.desc.kind != scene::MechanismKind::Vane && m.track.Newest().targetPos < m.desc.maxPos && tick % 45 >= 30) lit = false;
+            // The picture of a tick goes from its pose to the next one's, as the mechanism's body does.
+            const MechanismPose a = PoseAt(m, PositionAt(m, tick), vs), b = PoseAt(m, PositionAt(m, tick + 1), vs);
+            for (const scene::Entity g : {glyphs.dark, glyphs.lit}) {
+                if (g == scene::kNoEntity || !scene.IsValid(g)) continue;
+                scene.SetTransform(g, glm::vec3(a.position), a.rotation, true);
+                scene.SetTransform(g, glm::vec3(b.position), b.rotation, false);
+                if (scene::VoxelBody* v = scene.TryGet<scene::VoxelBody>(g)) v->visible = (g == glyphs.lit) == lit;
             }
         }
-        if (!best) return {};
-        if (best->spec.kind == scene::MechanismKind::Seal) {
-            uint32_t lit = 0;
-            for (const uint8_t input : best->spec.inputs) lit += bestSite->devices[input].lit ? 1u : 0u;
-            return "SEAL: " + std::to_string(lit) + " OF " + std::to_string(best->spec.inputs.size()) + " RUNES LIT";
+    }
+
+    std::string PuzzleHintLine(const Simulation& simulation, const glm::vec3& feet, uint32_t tick, double radius) {
+        const scene::Scene& scene = simulation.Scene();
+        const float vs = simulation.World().VoxelSize();
+        const scene::Mechanism* best = nullptr;
+        double bestD2 = radius * radius;
+        for (const auto [entity, m] : scene.Registry().view<const scene::Mechanism>().each()) {
+            const bool seal = m.desc.kind == scene::MechanismKind::Seal;
+            if ((!seal && !HasGlyph(m.desc.kind)) || m.track.count == 0) continue;
+            if (seal ? m.track.Newest().targetPos == m.desc.maxPos : DeviceShownLit(m, tick)) continue;
+            const MechanismPose pose = PoseAt(m, 0, vs);
+            const glm::dvec3 middle = pose.position + glm::dvec3(pose.rotation * (glm::vec3(m.desc.blockBox.min + m.desc.blockBox.max) * 0.5f * vs));
+            const glm::dvec3 delta = middle - glm::dvec3(feet);
+            const double d2 = delta.x * delta.x + delta.z * delta.z + 0.25 * delta.y * delta.y;
+            if (d2 > bestD2) continue;
+            if (best && d2 == bestD2) {   // a tie goes by place, never by the registry's order
+                const glm::ivec3 p = m.spawnVoxel, q = best->spawnVoxel;
+                if (p.x != q.x ? p.x > q.x : p.y != q.y ? p.y > q.y : p.z >= q.z) continue;
+            }
+            bestD2 = d2;
+            best = &m;
         }
-        return DeviceName(best->spec.element, best->spec.form);
+        if (!best) return {};
+        const scene::MechanismDesc& d = best->desc;
+        if (d.kind != scene::MechanismKind::Seal) return DeviceName(static_cast<Element>(d.element & 3), static_cast<Form>(d.form & 3), d.kind);
+        uint32_t lit = 0;
+        for (uint8_t i = 0; i < best->inputCount; ++i) {
+            const scene::Entity input = best->inputs[i];
+            const scene::Mechanism* m = input != scene::kNoEntity && scene.IsValid(input) ? scene.TryGet<scene::Mechanism>(input) : nullptr;
+            lit += m && DeviceShownLit(*m, tick) ? 1u : 0u;
+        }
+        return "SEAL: " + std::to_string(lit) + " OF " + std::to_string(best->inputCount) + " LIT" + (d.inOrder ? ", IN ORDER" : "");
     }
 }

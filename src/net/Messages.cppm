@@ -74,7 +74,9 @@ export namespace vortex::net {
     /// 35: Welcome::maxWindowChunks (+1 B, the last byte): the widest client window the server's zones hold.
     /// 36: magic.md spell 14 (Ice Peaks): DamageCause::Frost 10, the Turning map voxel::Map_Spike 17 (MapCells and MapMask
     ///     ops); no byte added.
-    inline constexpr uint16_t kProtocolVersion = 36;
+    /// 37: puzzles.md [pz-2]: MechanismKind 7-11 in the mechanism spawn, with the puzzle block after its segments (look u8,
+    ///     input count u8, 4 B per input of a seal).
+    inline constexpr uint16_t kProtocolVersion = 37;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {

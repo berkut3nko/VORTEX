@@ -63,6 +63,8 @@ namespace vortex::net {
         m.quarterTurns = state.quarterTurns;
         m.modelOffset = state.modelOffset;
         m.linkedNetId = state.linkedNetId;
+        for (const uint32_t id : state.inputNetIds)
+            if (m.inputCount < scene::kMaxSealInputs) m.inputNetIds[m.inputCount++] = id;
         for (const scene::MechanismSegment& s : state.segments) sim::PushSegment(m.track, s);
         m.swept = sim::SweptBounds(m, voxels->model->Volume().Size(), simulation->World().VoxelSize());
         rigid->motion = physics::MotionType::Kinematic;
@@ -80,8 +82,12 @@ namespace vortex::net {
             if (!c.mechanism) continue;
             scene::Mechanism* m = scene.TryGet<scene::Mechanism>(c.entity);
             if (!m) continue;
-            m->linked = scene::kNoEntity;
-            if (const auto t = copies.find(m->linkedNetId); m->linkedNetId != 0 && t != copies.end() && t->second.mechanism) m->linked = t->second.entity;
+            const auto entityOf = [&](uint32_t id) {
+                const auto t = id != 0 ? copies.find(id) : copies.end();
+                return t != copies.end() && t->second.mechanism ? t->second.entity : scene::kNoEntity;
+            };
+            m->linked = entityOf(m->linkedNetId);
+            for (uint8_t i = 0; i < m->inputCount; ++i) m->inputs[i] = entityOf(m->inputNetIds[i]);   // [pz-2]
         }
     }
 

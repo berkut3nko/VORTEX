@@ -98,14 +98,16 @@ namespace vortex::sim {
 
         bool IsHinged(MechanismKind kind) {
             return kind == MechanismKind::Door || kind == MechanismKind::Lever || kind == MechanismKind::Drawbridge ||
-                   kind == MechanismKind::Winch || kind == MechanismKind::Blade;
+                   kind == MechanismKind::Winch || kind == MechanismKind::Blade || kind == MechanismKind::Vane;
         }
 
         /// A kind that drives one linked target when used (a lever toggles it, a button sends it to maxPos).
         bool DrivesItsLink(MechanismKind kind) { return kind == MechanismKind::Lever || kind == MechanismKind::Button; }
 
         /// [pz-1] A puzzle device: driven by sim::StepPuzzles, never by a use.
-        bool IsPuzzleDevice(MechanismKind kind) { return kind == MechanismKind::Rune || kind == MechanismKind::Seal; }
+        bool IsPuzzleDevice(MechanismKind kind) { return kind >= MechanismKind::Rune && kind <= MechanismKind::Vane; }
+        /// Its p is a glow, not a motion.
+        bool IsStill(MechanismKind kind) { return kind == MechanismKind::Rune || kind == MechanismKind::Brazier; }
 
         /// [trap-1] A trap device: driven by the door set's timetable, never by a use, never a crusher.
         bool IsTrapDevice(MechanismKind kind) { return kind == MechanismKind::Drop || kind == MechanismKind::Blade; }
@@ -290,9 +292,13 @@ namespace vortex::sim {
         const bool usable = (desc.flags & scene::MechanismDesc_Usable) != 0;
         const bool driven = desc.kind == MechanismKind::Portcullis || desc.kind == MechanismKind::Drawbridge || IsPuzzleDevice(desc.kind) ||
                             IsTrapDevice(desc.kind);
-        if (driven && usable) return Refuse(why, "a portcullis, a drawbridge, a rune, a seal or a trap is not usable");
+        if (driven && usable) return Refuse(why, "a portcullis, a drawbridge, a puzzle device or a trap is not usable");
         if (!driven && !usable) return Refuse(why, "a door, a lever, a button or a winch must be usable");
         if (desc.anchorCount != 0 && desc.anchorCount != 2) return Refuse(why, "anchorCount is not 0 or 2");
+        if (desc.element > 3 || desc.form > 3) return Refuse(why, "element or form is not 0-3");
+        if (desc.inOrder && desc.kind != MechanismKind::Seal) return Refuse(why, "only a seal reads inputs in order");
+        if (desc.kind == MechanismKind::Vane ? (desc.want < 1 || desc.want > 4 || desc.minPos != 0 || desc.maxPos != 4096) : desc.want != 0)
+            return Refuse(why, "a vane turns 0-4096 and wants a quarter 1-4; nothing else wants one");
         return true;
     }
 
@@ -307,7 +313,7 @@ namespace vortex::sim {
             const glm::quat rp = glm::angleAxis(static_cast<float>(p * (2.0 * kPi / 4096.0)), AxisVec(m.desc.axis));
             k = pivot + rp * (o - pivot);
             pose.rotation = r0 * rp;
-        } else if (m.desc.kind == MechanismKind::Rune) {
+        } else if (IsStill(m.desc.kind)) {
             k = o;   // [pz-1] a rune never moves: its p is the glyph's glow
             pose.rotation = r0;
         } else {
@@ -320,7 +326,8 @@ namespace vortex::sim {
 
     physics::Layer MechanismLayer(const Mechanism& m, uint32_t tick) {
         if (!IsMoving(m, tick)) return physics::Layer::Dynamic;
-        if (m.desc.kind == MechanismKind::Rune) return physics::Layer::Dynamic;   // [pz-1] its p is a glow, not a motion
+        if (IsStill(m.desc.kind)) return physics::Layer::Dynamic;
+        if (m.desc.kind == MechanismKind::Plate) return physics::Layer::Dynamic;   // [pz-2] it carries what stands on it
         // [trap-1] A falling block's sag (its tell) carries the feet on it: solid; its fall and its rise are a ghost.
         if (m.desc.kind == MechanismKind::Drop) {
             MechanismSegment d;
@@ -521,7 +528,8 @@ namespace vortex::sim {
             EffectiveSegment(*m, tick + 1, newest);
             const uint32_t arrival = newest.startTick + newest.durationTicks;
             if (authority && m->desc.kind != MechanismKind::Lever && m->desc.kind != MechanismKind::Button &&
-                m->desc.kind != MechanismKind::Winch && m->desc.kind != MechanismKind::Rune && !IsTrapDevice(m->desc.kind) &&
+                m->desc.kind != MechanismKind::Winch && (!IsPuzzleDevice(m->desc.kind) || m->desc.kind == MechanismKind::Seal) &&
+                !IsTrapDevice(m->desc.kind) &&
                 newest.durationTicks > 0 &&
                 !IsOpening(m->desc, newest.startPos, newest.targetPos) && tick + 1 + kMechanismCrushTicks >= arrival &&
                 tick + 1 <= arrival) {
@@ -944,7 +952,10 @@ namespace vortex::sim {
             greyed = true;
             // [pz-1] Puzzle devices answer a spell, not a hand.
             if (m->desc.kind == MechanismKind::Rune) return "Rune - lit by a spell";
-            if (m->desc.kind == MechanismKind::Seal) return TargetAt(*m, tick) != m->desc.minPos ? "Seal - open" : "Seal - light its runes";
+            if (m->desc.kind == MechanismKind::Seal) return TargetAt(*m, tick) != m->desc.minPos ? "Seal - open" : "Seal - light its devices";
+            if (m->desc.kind == MechanismKind::Brazier) return "Brazier - lit by fire";
+            if (m->desc.kind == MechanismKind::Plate) return "Plate - sinks under a weight";
+            if (m->desc.kind == MechanismKind::Vane) return "Vane - turned by a gust";
             if (m->desc.kind == MechanismKind::Blade) return "Blade - time your pass";
             if (m->desc.kind == MechanismKind::Drop) return "Crumbling stone - keep moving";
             return IsLockedOrJammed(*m) ? "Locked" : "Gate - opened by a lever";

@@ -91,6 +91,7 @@ namespace vortex::net {
         out.quarterTurns = m->quarterTurns;
         out.modelOffset = m->modelOffset;
         out.linkedNetId = NetIdOf(m->linked);
+        out.inputNetIds.assign(m->inputNetIds.begin(), m->inputNetIds.begin() + m->inputCount);   // [pz-2]
         for (uint8_t i = 0; i < m->track.count; ++i) {
             const scene::MechanismSegment& s = m->track.ring[i];
             if (i + 1 == m->track.count || s.startTick + s.durationTicks >= tick) out.segments.push_back(s);

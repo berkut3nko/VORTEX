@@ -212,6 +212,9 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   Protocol 36: magic.md spell 14 (Ice Peaks, "Ice Peaks replace Permafrost Climb"): `sim::DamageCause` 10 `Frost`, the
   Turning map `voxel::Map_Spike` 17 (`kTurningMapCount` 18; a `MapCells` / `MapMask` map byte) and the world id
   `frost_spike` (in `buildHash` through the materials); no byte added.
+  Protocol 37: [pz-2] (puzzles.md "Devices"): `scene::MechanismKind` 7 `Rune`, 8 `Brazier`, 9 `Plate`, 10 `Seal` and 11
+  `Vane` in the mechanism spawn. After its segments such a spawn has `look` u8 (element bits 0-1, form 2-3, in order 4,
+  wanted step 5-7), `count` u8 (at most 8; 0 except for a seal) and one NetId u32 per input of the seal.
   Protocol 22: [world-2b2] `scene::DespawnReason` 4 `Left` (open-world.md "Zones", bodies: the body is alive in a sim
   zone the client's player left; the client removes its copy without a tombstone and takes a later spawn of the NetId).
   Protocols 23 and 24 are retired: separate builds of the changes below used them before they were merged (never reuse
@@ -260,7 +263,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
 - **Mechanisms and holding** [mech-1] (mechanisms.md "Replication", "One use key: E"), protocol 12: `EntityKind` 3
   `Mechanism` (the object's bytes, then a 63 B desc (64 B since [mech-5]), a 24 B state and 11 B per segment, 1-8 segments);
   `PlayerButton` 16 `Use`; `sim::UseResult` 0 `None`, 1 `Stale`, 2 `NoTarget`, 3 `Locked`, 4 `Busy`, 5 `Broken`, 6
-  `NotUsable`; `MechanismKind` 1 `Door`, 2 `Portcullis`, 3 `Lever` (4-6 reserved for [mech-3]; 7 `Rune` and 10 `Seal` are offline only since [pz-1]: `ReadMechanism` refuses 7-11), 12 `Drop` and 16 `Blade` ([trap-1], protocol 34; 13-15 reserved for traps.md's `Jet`, `Spikes`, `Slit`); `MechanismFlag` 1
+  `NotUsable`; `MechanismKind` 1 `Door`, 2 `Portcullis`, 3 `Lever` (4-6 reserved for [mech-3]; 7-11 [pz-2]'s `Rune`, `Brazier`, `Plate`, `Seal`, `Vane`, protocol 37), 12 `Drop` and 16 `Blade` ([trap-1], protocol 34; 13-15 reserved for traps.md's `Jet`, `Spikes`, `Slit`); `MechanismFlag` 1
   `Locked`, 2 `Jammed`, 4 `Freed`, 8 `Broken`; desc flags 1 `OneWay`, 2 `Usable`, 4 `Locked`, 8 `Warded`;
   `ObjectSpawn` flag 2 `kObjectHeld` (+7 B); `sim::HoldEnd` 1 `Drop`, 2 `Throw`, 3 `HolderDead`, 4 `HolderGone`, 5
   `Damaged`, 6 `Pinned`. The owner block gains `lastUseTick` and `useResult` (`kSnapshotOwnerBytes` 44), the remote

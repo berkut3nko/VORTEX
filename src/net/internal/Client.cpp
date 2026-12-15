@@ -482,6 +482,7 @@ namespace vortex::net {
     const sim::PlayerState& Client::Player() const { return m_Impl->player; }
     glm::vec3 Client::PlayerViewPosition() const { return m_Impl->player.position + m_Impl->offset; }
     uint32_t Client::PredictTick() const { return m_Impl->nextTick; }
+    uint32_t Client::MechanismTick() const { return m_Impl->predicting ? m_Impl->nextTick - 1 : m_Impl->PoseTick(); }
     std::vector<RemotePlayerView> Client::RemotePlayers() const {
         const Impl& s = *m_Impl;
         return s.remotes.Sample(s.serverTime.Now());

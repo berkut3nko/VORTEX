@@ -296,16 +296,20 @@ namespace vortex::net {
         return seq;
     }
 
-    void Server::Impl::SpawnLights(sim::Simulation& sim, const std::vector<sim::TemplateLight>& all, std::span<const uint32_t> fragile, const Audience* to) {
+    std::vector<uint32_t> Server::Impl::SpawnLights(sim::Simulation& sim, const std::vector<sim::TemplateLight>& all, std::span<const uint32_t> fragile,
+                                                    const Audience* to) {
+        std::vector<uint32_t> ids;
         for (size_t i = 0; i < all.size(); ++i) {
             EntitySpawn spawn;
             spawn.netId = sim::AllocateNetId(sim);
             spawn.light = all[i];
             lights[spawn.netId] = all[i];
+            ids.push_back(spawn.netId);
             if (std::find(fragile.begin(), fragile.end(), uint32_t(i)) != fragile.end()) fragileLights.insert(spawn.netId);
             if (to != nullptr) Emit(spawn, to);
             else Emit(spawn);
         }
+        return ids;
     }
 
     void Server::Impl::PutOutLights(const glm::ivec3& lo, const glm::ivec3& hi) {
@@ -778,6 +782,7 @@ namespace vortex::net {
         lap(0);
         if (s.Zoned() && !s.failed) s.StepZones();   // [world-2b] the grouping, the moves, the ends
         if (!s.failed) s.StepDoors();                 // the building doors near each zone's players
+        if (!s.failed) s.StepPuzzleSites();           // [pz-2] the puzzle sites near each zone's players
         if (!s.failed) s.StepTraps();                 // [trap-1] the blades' zones ahead and this tick's strikes
         // [world-2b] Every sim zone in turn, on one clock (a session without zone_window has one).
         std::vector<Zone*> order;
@@ -803,6 +808,7 @@ namespace vortex::net {
             s.RunCasts();
             s.RunScheduledSpells();
             s.RunSpread();
+            s.StepPuzzles();   // [pz-2] after the spells and the fire of this tick
             lap(4);
         }
         {

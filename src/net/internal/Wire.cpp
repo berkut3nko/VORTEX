@@ -509,6 +509,9 @@ namespace vortex::net {
             return s;
         }
 
+        /// The kinds whose spawn ends with a puzzle block ([pz-2]).
+        bool IsPuzzleKind(scene::MechanismKind kind) { return kind >= scene::MechanismKind::Rune && kind <= scene::MechanismKind::Vane; }
+
         /// The 64 B desc ([mech-5]: with ownerTeam) and the 24 B state of a mechanism spawn, then its segments ([mech-1] card 8).
         void WriteMechanism(ByteWriter& out, const MechanismState& m) {
             const scene::MechanismDesc& d = m.desc;
@@ -535,6 +538,10 @@ namespace vortex::net {
             for (int a = 0; a < 3; ++a) out.I32(m.spawnVoxel[a]);
             out.U8(m.quarterTurns);
             for (const scene::MechanismSegment& s : m.segments) WriteSegment(out, s);
+            if (!IsPuzzleKind(d.kind)) return;
+            out.U8(static_cast<uint8_t>((d.element & 3) | ((d.form & 3) << 2) | (d.inOrder ? 16 : 0) | (d.want << 5)));
+            out.U8(static_cast<uint8_t>(m.inputNetIds.size()));
+            for (const uint32_t id : m.inputNetIds) out.U32(id);
         }
 
         bool ReadMechanism(ByteReader& in, const glm::ivec3& modelSize, MechanismState& m) {
@@ -561,19 +568,29 @@ namespace vortex::net {
             m.linkedNetId = in.U32();
             for (int a = 0; a < 3; ++a) m.spawnVoxel[a] = in.I32();
             m.quarterTurns = in.U8();
-            // [trap-1] Drop 12 and Blade 16; the puzzle devices 7-11 stay offline until [pz-2].
-            const bool knownKind = (kind >= 1 && kind <= 6) || kind == static_cast<uint8_t>(scene::MechanismKind::Drop) ||
+            // [pz-2] The puzzle devices 7-11, [trap-1] Drop 12 and Blade 16.
+            const bool knownKind = (kind >= 1 && kind <= 6) || IsPuzzleKind(static_cast<scene::MechanismKind>(kind)) ||
+                                   kind == static_cast<uint8_t>(scene::MechanismKind::Drop) ||
                                    kind == static_cast<uint8_t>(scene::MechanismKind::Blade);
             if (in.Failed() || !knownKind || count == 0 || count > scene::kMechanismSegments || m.quarterTurns > 3 ||
                 d.ownerTeam > sim::kTeamCount)   // [mech-5] 0 (anyone) or a team
                 return false;
             d.kind = static_cast<scene::MechanismKind>(kind);
-            if (!sim::ValidateMechanismDesc(d, modelSize)) return false;
             const bool segments = ReadItems(in, count, m.segments, [](ByteReader& r, scene::MechanismSegment& s) {
                 s = ReadSegment(r);
                 return true;
             });
-            return segments && !in.Failed();
+            if (!segments || in.Failed()) return false;
+            if (IsPuzzleKind(d.kind)) {
+                const uint8_t look = in.U8(), inputs = in.U8();
+                d.element = look & 3;
+                d.form = (look >> 2) & 3;
+                d.inOrder = (look & 16) != 0;
+                d.want = look >> 5;
+                if (in.Failed() || inputs > (d.kind == scene::MechanismKind::Seal ? scene::kMaxSealInputs : 0u)) return false;
+                for (uint8_t i = 0; i < inputs; ++i) m.inputNetIds.push_back(in.U32());
+            }
+            return !in.Failed() && sim::ValidateMechanismDesc(d, modelSize);
         }
 
         struct EventWriter {

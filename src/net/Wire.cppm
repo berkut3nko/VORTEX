@@ -130,7 +130,9 @@ export namespace vortex::net {
     inline constexpr uint8_t kObjectHeld = 2;
 
     /// @brief [mech-1] What a client needs to pose a mechanism itself: its desc, spawn and segment ring (oldest first,
-    /// 1..8). Desc 64 B ([mech-5]: ownerTeam), state 24 B, then 11 B per segment, after the object's bytes.
+    /// 1..8). Desc 64 B ([mech-5]: ownerTeam), state 24 B, then 11 B per segment, after the object's bytes. [pz-2] A puzzle
+    /// device (kinds 7-11) ends with 2 B (look: element bits 0-1, form 2-3, in order 4, want 5-7; input count) and 4 B per
+    /// input of a seal.
     struct MechanismState {
         scene::MechanismDesc desc;
         glm::ivec3 spawnVoxel{0};
@@ -138,6 +140,7 @@ export namespace vortex::net {
         glm::ivec3 modelOffset{0};
         uint32_t linkedNetId = 0;
         std::vector<scene::MechanismSegment> segments;
+        std::vector<uint32_t> inputNetIds;   ///< a seal's inputs, at most scene::kMaxSealInputs
         friend bool operator==(const MechanismState&, const MechanismState&) = default;
     };
 
