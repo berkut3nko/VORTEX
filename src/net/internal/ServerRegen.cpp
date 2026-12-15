@@ -72,7 +72,7 @@ namespace vortex::net {
             if (p.hasWindow)
                 boxes.emplace_back(glm::ivec2(p.window.min.x, p.window.min.z) - margin, glm::ivec2(p.window.Max().x, p.window.Max().z) + margin);
             const glm::ivec2 feet = ColumnOf(p.player->state.position, chunkMetres);
-            const int32_t half = kDefaultClientWindowChunks / 2 + 1 + margin;
+            const int32_t half = (p.hasWindow ? ClientHalf(p) : JoinerHalf()) + 1 + margin;
             boxes.emplace_back(feet - half, feet + half + 1);
         }
         return boxes;

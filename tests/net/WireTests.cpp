@@ -337,6 +337,7 @@ TEST(Wire, MessagesRoundTripAndRefuseTrailingOrMissingBytes) {
     welcome.tickSeconds = std::nextafter(1.0f / 30.0f, 1.0f);   // bit for bit
     welcome.gravity = glm::vec3(0.5f, -12.25f, -0.0f);
     welcome.probes = {{glm::ivec3(1, -2, 3), 0xfeedull}, {glm::ivec3(-9, 8, 7), 0xbeefull}};
+    welcome.maxWindowChunks = 48;
     net::EventBatch batch;
     batch.firstOpSeq = 5;
     batch.tick = 60;
@@ -369,7 +370,14 @@ TEST(Wire, MessagesRoundTripAndRefuseTrailingOrMissingBytes) {
         EXPECT_EQ(w.gravity, welcome.gravity);
         EXPECT_EQ(w.joinOpSeq, 77u);
         EXPECT_EQ(w.probes, welcome.probes);
+        EXPECT_EQ(w.maxWindowChunks, 48);
         EXPECT_FALSE(net::Decode(std::span(bytes).first(bytes.size() - 1), w));
+        // A limit past the widest window a WindowUpdate may name is refused.
+        net::Welcome tooWide = welcome;
+        tooWide.maxWindowChunks = static_cast<uint8_t>(net::kMaxClientWindowChunks + 1);
+        EXPECT_FALSE(net::Decode(net::Encode(tooWide), w));
+        tooWide.maxWindowChunks = 47;   // a window is even
+        EXPECT_FALSE(net::Decode(net::Encode(tooWide), w));
     }
     {
         net::EventBatch b;
@@ -731,7 +739,7 @@ TEST(Wire, CheckAndTerrainMessagesRoundTripAtTheirSizes) {
         longer.push_back(0);
         return !net::Decode(shorter, decoded) && !net::Decode(longer, decoded);
     };
-    EXPECT_EQ(net::kProtocolVersion, 34u);   // 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2] Map_Burn 16; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2] ropes in sessions, [mech-5] holder, ownerTeam, rope button (27: [castle-6])
+    EXPECT_EQ(net::kProtocolVersion, 35u);   // 35: Welcome::maxWindowChunks; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2] Map_Burn 16; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2] ropes in sessions, [mech-5] holder, ownerTeam, rope button (27: [castle-6])
 
     // [wp-7] The fight's messages round-trip and refuse a byte too few or too many (FightWire.* for the values).
     {

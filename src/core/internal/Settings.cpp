@@ -352,6 +352,12 @@ namespace vortex {
 
     std::vector<int> SettingsPage::ItemIds() const { return m_Ids; }
 
+    std::string SettingsPage::ViewDistanceNote(int viewChunks) const {
+        if (!m_Session) return "next start";
+        if (m_ViewLimit > 0 && viewChunks > m_ViewLimit) return std::format("server limit {} m", ViewDistanceMetres(m_ViewLimit));
+        return "next join";
+    }
+
     void SettingsPage::Rebuild() {
         const int focus = m_Menu.Focus();   // ClearItems resets it
         m_Menu.ClearItems();
@@ -365,7 +371,7 @@ namespace vortex {
             case SettingsTab::Graphics:
                 add(std::format("Preset          {}", GraphicsPresetName(GraphicsPresetOf(s))), kPreset);
                 add(std::format("Render scale    {}%", static_cast<int>(std::lround(s.renderScale * 100.0f))), kRenderScale);
-                add(std::format("View distance   {} m (next start)", ViewDistanceMetres(s.viewChunks)), kViewDistance);
+                add(std::format("View distance   {} m ({})", ViewDistanceMetres(s.viewChunks), ViewDistanceNote(s.viewChunks)), kViewDistance);
                 add(std::format("Fog             {}", FogName(s.fog)), kFog);
                 add(std::format("Sky detail      {}", s.skyDetail ? "high" : "low"), kSky);
                 add(std::format("Dark brightness {}%", s.darkBrightness), kDarkBrightness);

@@ -90,8 +90,25 @@ namespace vortex::net {
         return SpawnZone();
     }
 
+    int32_t Server::Impl::ClientWindowCap() const {
+        return MaxClientWindowChunks(settings.session.serverWindowChunks, settings.session.zoneWindowChunks);
+    }
+
+    int32_t Server::Impl::ClientWindowOf(const Peer& p) const {
+        // A client takes min(its own, the cap) from its Welcome; one that names a wider window gets the leash and the
+        // zones of the cap, so it cannot narrow the room of everyone else's zone.
+        const int32_t own = p.hasWindow ? std::max(p.window.size.x, p.window.size.z) : static_cast<int32_t>(kDefaultClientWindowChunks);
+        const int32_t cap = ClientWindowCap();
+        return cap > 0 ? std::min(own, cap) : own;
+    }
+
+    int32_t Server::Impl::JoinerHalf() const {
+        const int32_t cap = ClientWindowCap();
+        return (cap > 0 ? cap : static_cast<int32_t>(kDefaultClientWindowChunks)) / 2;
+    }
+
     int32_t Server::Impl::ClientHalf(const Peer& p) const {
-        return (p.hasWindow ? std::max(p.window.size.x, p.window.size.z) : static_cast<int32_t>(kDefaultClientWindowChunks)) / 2;
+        return ClientWindowOf(p) / 2;
     }
 
     Audience Server::Impl::ZoneAudience() const {
@@ -461,7 +478,7 @@ namespace vortex::net {
             Zone* to = ZoneById(zoneSet.spawnTarget);
             if (to == nullptr) {
                 zoneSet.spawnTarget = 0;
-            } else if (ZoneHolds(*to, glm::dvec3(tmpl.spawn), static_cast<int32_t>(kDefaultClientWindowChunks) / 2)) {
+            } else if (ZoneHolds(*to, glm::dvec3(tmpl.spawn), JoinerHalf())) {   // a joiner's window: at most the limit
                 Log::Info("World: the spawn moved from zone {} to zone {} at tick {}", zoneSet.spawnZoneId, zoneSet.spawnTarget, Tick());
                 zoneSet.spawnZoneId = zoneSet.spawnTarget;
                 zoneSet.spawnTarget = 0;
