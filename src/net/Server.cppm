@@ -461,6 +461,13 @@ export namespace vortex::net {
         uint32_t chunks = 0, copies = 0, differ = 0;
     };
 
+    /// @brief [pz-2] One puzzle site of a server: a template's name, the site's key and the world voxel of its floor's middle.
+    struct PuzzleSiteDesc {
+        std::string name;
+        uint32_t key = 0;
+        glm::ivec3 origin{0};
+    };
+
     class Server {
     public:
         Server(ServerSettings settings, ITransport& transport);
@@ -555,6 +562,21 @@ export namespace vortex::net {
         std::string DoorLine() const;
         /// @brief [trap-1] "Trap: ..." (traps.md "Cost on the UHD 620"), empty without a door plan.
         std::string TrapLine() const;
+        /// @brief [pz-2] The puzzle sites of this server (puzzles.md "Where state lives"), in place of those it had: each sim
+        /// zone builds the ones near its players. Tests and `vortex_server --bot-puzzle`.
+        void SetPuzzles(std::span<const PuzzleSiteDesc> sites);
+        /// @brief Why SetPuzzles would refuse `site` beside the sites it has now; empty: it takes it.
+        std::string PuzzlePlaceProblem(const PuzzleSiteDesc& site) const;
+        /// @brief A sim zone holds the devices of site `key` now.
+        bool PuzzleBuilt(uint32_t key) const;
+        /// @brief The sim zone of the player in `slot` holds the devices of site `key` now.
+        bool PuzzleHeldFor(uint8_t slot, uint32_t key) const;
+        /// @brief Every seal of site `key` is open.
+        bool PuzzleSolved(uint32_t key) const;
+        /// @brief "Puzzle: server: ..." (docs/verify.md), empty without sites.
+        std::string PuzzleLine() const;
+        /// @brief The puzzle devices the sim zone of the player in `slot` holds now (0 without such a player).
+        size_t PuzzleDevicesLive(uint8_t slot) const;
         /// @brief The building doors the sim zone of the player in `slot` holds now (0 without such a player).
         size_t BuildingDoorsLive(uint8_t slot) const;
         /// @brief [mag-2] The `Magic: server: casts N, refused R, ops O, bytes B, scheduled S, sites C` and the `Zones:

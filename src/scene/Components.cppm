@@ -172,10 +172,12 @@ export namespace vortex::scene {
         Drawbridge = 5,   ///< [mech-3] hinge about a horizontal axis, 0 down .. 1024 up; an Info target driven by a lever or a winch
         Winch = 6,        ///< [mech-3] a hold device: E held by a crew moves its linked target (sim::StepWinches)
         /// [pz-1] a still stone whose glyph lights while its sensor holds (puzzles.md "Devices"): p 0 dark .. 1024 lit.
-        /// Offline only until [pz-2]: the wire refuses kinds 7-11.
         Rune = 7,
+        Brazier = 8,      ///< [pz-2] a still iron bowl, lit by fire in it: p as a rune's
+        Plate = 9,        ///< [pz-2] a slab that sinks under a weight (slide down), solid on its whole way
         /// [pz-1] a slab that sinks into the floor when every device of its `requires` list is at its end (a vault).
         Seal = 10,
+        Vane = 11,        ///< [pz-2] a wheel (hinge) each wind turns by a quarter: p 0 .. 4096, then on from 0
         /// [trap-1] a block that falls (traps.md "Trap devices"): slide along `axis` (down), p 0 in place .. maxPos fallen;
         /// solid at rest and while it sags (a move of at most kDropSagQ), a ghost while it falls or rises; autoReturnTicks.
         Drop = 12,
@@ -240,8 +242,15 @@ export namespace vortex::scene {
         /// [mech-5] team lock: only players of this team may use it (0 = no lock, anyone may). A player on no team is
         /// refused by a lock too. Team locks come from the session file only; offline nothing is locked.
         uint8_t ownerTeam = 0;
+        /// [pz-2] A puzzle device's look and rule, as a client shows them (wire: the puzzle block of kinds 7-11).
+        uint8_t element = 0, form = 0;         ///< sim::Element, sim::Form (0-3): the glyph and the hint
+        bool inOrder = false;                  ///< Seal: its inputs light in list order
+        uint8_t want = 0;                      ///< Vane: the quarter turns (1-4) at which it is lit; else 0
         friend bool operator==(const MechanismDesc&, const MechanismDesc&) = default;
     };
+
+    /// @brief [pz-2] The most inputs a seal's `requires` list holds.
+    inline constexpr uint32_t kMaxSealInputs = 8;
 
     /// @brief A mechanism: a kinematic voxel object on a timetable (docs/design/mechanisms.md "The model").
     struct Mechanism {
@@ -252,6 +261,10 @@ export namespace vortex::scene {
         MechanismTrack track;
         Entity linked = kNoEntity;             ///< a lever's target ([mech-1]: at most one)
         uint32_t linkedNetId = 0;              ///< the same in a session (0 offline)
+        /// [pz-2] A seal's `requires` list: the first `inputCount` entries (kNoEntity: a copy a client does not hold yet).
+        std::array<Entity, kMaxSealInputs> inputs{};
+        std::array<uint32_t, kMaxSealInputs> inputNetIds{};   ///< the same in a session (0 offline)
+        uint8_t inputCount = 0;
         uint32_t lastDecisionTick = 0;         ///< server and offline: the busy rule
         bool anyDecision = false;
         math::AABB swept;                      ///< world bounds over the whole travel

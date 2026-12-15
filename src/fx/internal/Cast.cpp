@@ -78,6 +78,8 @@ namespace vortex::fx {
 
     float ChargeLookScale(bool charging) { return charging ? kChargeLookScale : 1.0f; }
 
+    float ChillLookScale(uint8_t slowQ) { return static_cast<float>(16 - std::min<int>(slowQ, 16)) / 16.0f; }
+
     float RuneStrokeProgress(float charge, uint32_t stroke) {
         if (stroke >= kRuneStrokes || !(charge > 0.0f)) return 0.0f;
         if (stroke == 0) return std::min(1.0f, charge / kRingStart);

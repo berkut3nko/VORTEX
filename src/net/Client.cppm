@@ -355,6 +355,8 @@ export namespace vortex::net {
         glm::vec3 PlayerViewPosition() const;
         /// @brief The server tick the next StepPlayer predicts.
         uint32_t PredictTick() const;
+        /// @brief The tick StepPlayer posed the mechanisms at: what is drawn with them reads it.
+        uint32_t MechanismTick() const;
         /// @brief The other players at the server time this client draws them (in the past):
         /// net::ServerTime, advanced by TicksDue, so it only moves forward.
         std::vector<RemotePlayerView> RemotePlayers() const;

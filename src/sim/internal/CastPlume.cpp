@@ -22,7 +22,7 @@ import vortex.voxel;
 import :cellset;
 import :castplan;
 
-// The Plume family (magic.md "Plume (Flame): up, then highest-first under ceilings"): Rising Spire, Updraft, Wildfire and Permafrost Climb (cleanup.md R5).
+// The Plume family (magic.md "Plume (Flame): up, then highest-first under ceilings"): Rising Spire, Updraft, Wildfire and Ice Peaks (cleanup.md R5).
 
 namespace vortex::sim::castplan {
 
@@ -184,185 +184,70 @@ namespace vortex::sim::castplan {
         return SpellRefusal::None;
     }
 
-    SpellRefusal CastPlanner::PlanPermafrostClimb() {
-        // A climb of ice ledges up the faced wall (the owner's rework of 2026-12-08: the sheet of ice gave nothing to stand
-        // on). A tap: from the floor at the wall's foot under the aim up to riseMax (the charge scales it). A Rise stroke
-        // up the face (the precise form): from its start to its end's height, the ledges following it sideways. The
-        // ledges are ledgeWidth wide, stand ledgeOut out from the face, ledgeThick thick, one every ledgeSpacing of height,
-        // and alternate left and right of the line so the one above never hangs over the head. A floor hit at a wall's foot
-        // climbs that wall; any other floor or ceiling hit keeps the sheet of ice.
+    SpellRefusal CastPlanner::PlanIcePeaks() {
+        // Ice Peaks (magic.md spell 14): spikes of frost ice round the aim's floor, in a row across the aim (3 on a tap), the
+        // charge adding two more staggered behind it. A spike stands on the floor nearest its column (2 voxels up to 3 down
+        // from the aim's floor; with none, where the aim's floor is: it hangs, as any gesture is taken). A third of its height
+        // is 3 x 3 voxels, a third a plus, the top one voxel; only air cells take it. No collider: the zone over the cluster
+        // slows enemies, the server frosts them (CastContext::frost) while the zone lasts, and the zone ends when every
+        // spike's middle column is gone (melted, broken, unknit).
         FaceHit hit;
         if (const SpellRefusal r = AimFace(hit, true); r != SpellRefusal::None) return r;
-        if (def.ledgeSpacing == 0) return PlanPermafrostSheet(hit);
         VoxelCache cache(world, ctx.walls);
-        const bool stroke = gesture.kind == GestureKind::Rise && gesture.pointsQ.size() >= 2;
-        glm::ivec3 n = hit.normal;
-        glm::ivec3 seed = hit.seed;                     // the air cell in front of the face
-        // A floor hit at a wall's foot (the playtest of 2026-12-09: players aim at the ground in front of the wall, or draw
-        // up from the floor): walk the floor's air row along the main horizontal axis of the stroke (S to E) or of the aim
-        // (the eye to the hit, in q) for at most wallProbe voxels, then along the other axis when it is not zero (an
-        // oblique aim at a wall); a wall two voxels high there is the face to climb. The operator's walls are no wall
-        // here: a probe that meets the edge of the play area stops.
-        if (n.y > 0 && def.wallProbe > 0) {
-            const glm::ivec3 way = stroke ? gesture.pointsQ.back() - gesture.pointsQ.front() : out.hitQ - eyeQ;
-            const bool xFirst = std::abs(way.x) >= std::abs(way.z);
-            const std::array<glm::ivec3, 2> axes = {xFirst ? glm::ivec3(way.x > 0 ? 1 : way.x < 0 ? -1 : 0, 0, 0) : glm::ivec3(0, 0, way.z > 0 ? 1 : -1),
-                                                    xFirst ? glm::ivec3(0, 0, way.z > 0 ? 1 : way.z < 0 ? -1 : 0) : glm::ivec3(way.x > 0 ? 1 : way.x < 0 ? -1 : 0, 0, 0)};
-            for (const glm::ivec3& step : axes) {
-                if (step == glm::ivec3(0) || n.y == 0) continue;
-                for (int32_t k = 1; k <= def.wallProbe; ++k) {
-                    const glm::ivec3 c = hit.seed + step * k;
-                    if (cache.IsWall(c)) break;         // the edge of the play area
-                    if (!IsSupportId(cache.Get(c))) {
-                        if (cache.Get(c) != 0) break;   // a film or water in the way: no wall reached
-                        continue;
-                    }
-                    if (IsSupportId(cache.Get(c + glm::ivec3(0, 1, 0))) && !cache.IsWall(c + glm::ivec3(0, 1, 0))) {
-                        n = -step;
-                        seed = c - step;
-                    }
-                    break;                              // a step one voxel high is a kerb, not a wall
+        glm::ivec3 base = hit.seed;
+        for (int32_t drop = 0; drop < def.riseMax && IsOpenId(cache.Get(base - glm::ivec3(0, 1, 0))); ++drop) --base.y;
+        const glm::ivec3 way = out.hitQ - eyeQ;
+        const bool xFirst = std::abs(way.x) >= std::abs(way.z);
+        const glm::ivec3 along = xFirst ? glm::ivec3(way.x >= 0 ? 1 : -1, 0, 0) : glm::ivec3(0, 0, way.z >= 0 ? 1 : -1);
+        const glm::ivec3 across(along.z, 0, along.x);
+        const int32_t sp = std::max<int32_t>(def.peakSpread, 2);
+        const uint16_t charge = std::clamp<uint16_t>(cast.chargePermille, 1000, table.chargeMaxPermille);
+        const int32_t extra = table.chargeMaxPermille > 1000 ? 2 * (charge - 1000) / (table.chargeMaxPermille - 1000) : 0;
+        const int32_t count = std::min<int32_t>(def.peakCount + extra, 5);
+        // (across, along) in halves of the spread: the row, then the two behind it.
+        static constexpr std::array<glm::ivec2, 5> kAt = {glm::ivec2(0, 0), glm::ivec2(2, 0), glm::ivec2(-2, 0), glm::ivec2(1, 2), glm::ivec2(-1, 2)};
+        const int32_t h = std::max<int32_t>(def.riseMax, 3);
+        std::vector<glm::ivec3> spikes, middles;
+        CellSet taken(glm::ivec3(0), glm::ivec3(0));
+        for (int32_t i = 0; i < count; ++i) {
+            glm::ivec3 foot = base + across * (kAt[size_t(i)].x * sp / 2) + along * (kAt[size_t(i)].y * sp / 2);
+            for (const int32_t dy : {0, 1, -1, 2, -2, -3}) {
+                const glm::ivec3 c = foot + glm::ivec3(0, dy, 0);
+                if (IsOpenId(cache.Get(c)) && !IsOpenId(cache.Get(c - glm::ivec3(0, 1, 0)))) {
+                    foot = c;
+                    break;
                 }
             }
-        }
-        if (n.y != 0) return PlanPermafrostSheet(hit);
-        const int along = n.x != 0 ? 2 : 0;             // the face's horizontal axis
-        glm::ivec3 base = seed;
-        int32_t height = def.riseMax;
-        int32_t endAlong = base[along];
-        bool fromStroke = false;
-        if (stroke) {
-            const glm::ivec3 sq = gesture.pointsQ.front(), eq = gesture.pointsQ.back();
-            const glm::ivec3 s(sq.x >> 4, sq.y >> 4, sq.z >> 4), e(eq.x >> 4, eq.y >> 4, eq.z >> 4);
-            if (e.y - s.y >= def.ledgeSpacing) {
-                base.y = s.y;
-                base[along] = s[along];
-                height = std::min<int32_t>(e.y - s.y, def.riseMax);
-                endAlong = e[along];
-                fromStroke = true;
-            }
-        }
-        if (!fromStroke)   // down to the floor at the wall's foot (at most riseMax)
-            for (int32_t drop = 0; drop < def.riseMax && !IsSupportId(cache.Get(base - glm::ivec3(0, 1, 0))); ++drop) --base.y;
-        const int32_t width = std::max<int32_t>(def.ledgeWidth, 1);
-        const int32_t shift = width / 2 + 1;           // each ledge's middle this far left or right of the line
-        std::vector<glm::ivec3> ice;
-        uint32_t ledges = 0;
-        for (int32_t m = 1; m * def.ledgeSpacing <= height; ++m) {
-            const int32_t top = base.y + m * def.ledgeSpacing;
-            const int32_t side = (m % 2 == 1) ? -1 : 1;
-            const int32_t line = base[along] + (endAlong - base[along]) * m * def.ledgeSpacing / std::max<int32_t>(height, 1);
-            const int32_t lo = line + side * shift - width / 2;
-            bool any = false;
-            for (int32_t a = lo; a < lo + width; ++a) {
-                // A column of the ledge stands only where the wall is behind it.
-                bool backed = false;
-                for (int32_t y = top - def.ledgeThick; y < top && !backed; ++y) {
-                    glm::ivec3 c = base;
-                    c.y = y;
-                    c[along] = a;
-                    backed = IsSupportId(cache.Get(c - n));
-                }
-                if (!backed) continue;
-                for (int32_t y = top - def.ledgeThick; y < top; ++y)
-                    for (int32_t o = 0; o < def.ledgeOut; ++o) {
-                        glm::ivec3 c = base + n * o;
-                        c.y = y;
-                        c[along] = a;
-                        if (cache.Get(c) != 0) break;   // the ledge stops at the first solid cell: no ice past a bump
-                        ice.push_back(c);
-                        any = true;
+            for (int32_t y = 0; y < h; ++y) {
+                const int32_t r = y < h / 3 ? 2 : y < 2 * h / 3 ? 1 : 0;   // 2: the square, 1: the plus, 0: the tip
+                for (int32_t dz = -1; dz <= 1; ++dz)
+                    for (int32_t dx = -1; dx <= 1; ++dx) {
+                        if ((r == 1 && std::abs(dx) + std::abs(dz) > 1) || (r == 0 && (dx != 0 || dz != 0))) continue;
+                        const glm::ivec3 c = foot + glm::ivec3(dx, y, dz);
+                        if (cache.Get(c) != 0 || !taken.Insert(c)) continue;
+                        spikes.push_back(c);
+                        if (dx == 0 && dz == 0) middles.push_back(c);
                     }
             }
-            ledges += any ? 1u : 0u;
         }
         out.stats.chunksRead += cache.ChunksRead();
-        out.stats.steps = ledges;
-        if (ice.empty()) return PlanPermafrostSheet(hit);    // no wall behind the column: the sheet
+        out.stats.steps = static_cast<uint32_t>(count);
+        if (spikes.size() > def.fillCap) spikes.resize(def.fillCap);
         std::vector<glm::ivec3> kept;
-        if (!GuardCells(ice, kept)) return SpellRefusal::NearSpawn;
-        if (kept.empty()) return SpellRefusal::Missed;       // bodies stand in every ledge cell
+        if (!GuardCells(spikes, kept)) return SpellRefusal::NearSpawn;
+        if (kept.empty()) return SpellRefusal::Missed;   // bodies stand in every cell
         out.stats.planned += static_cast<uint32_t>(kept.size());
-        glm::ivec3 lo, hi;
-        CellBox(kept, lo, hi);
         nowOps.push_back({MapCellsOp(def.fillMap, kept), NewOwner(0, def.expiryMap, def.lifetimeTicks, nullptr)});
-        // The Rime box behind the ledges, into the face by rimeDepth; Root and Chill over the box as the sheet's.
-        voxel::ShapeQ rime;
-        rime.kind = voxel::kShapeBox;
-        rime.a = lo;
-        rime.b = hi;
-        for (int a = 0; a < 3; ++a) {
-            if (n[a] > 0) rime.a[a] -= def.rimeDepth;
-            if (n[a] < 0) rime.b[a] += def.rimeDepth;
-        }
-        nowOps.push_back({WorldOp::Map(voxel::Map_Rime, rime), NewOwner(1, voxel::Map_Thaw, def.rimeLifetimeTicks, &rime)});
-        turns = true;
-        voxel::ShapeQ box;
-        box.kind = voxel::kShapeBox;
-        box.a = lo - glm::ivec3(def.zone.radiusQ, def.zone.halfHeightQ, def.zone.radiusQ);
-        box.b = hi + glm::ivec3(def.zone.radiusQ, 0, def.zone.radiusQ);
-        zones.push_back({ZoneFrom(def.zone, box), DispelKinds(def.zone.kind) != 0, def.zoneDamage});
-        if (def.zone2.kind != ZoneKind::None) zones.push_back({ZoneFrom(def.zone2, box), DispelKinds(def.zone2.kind) != 0, 0});
-        return SpellRefusal::None;
-    }
-
-    SpellRefusal CastPlanner::PlanPermafrostSheet(const FaceHit& hit) {
-        // A sheet of ice up a face from a floor or ceiling hit (Permafrost Climb before 2026-12-08).
-        PlumeResult plume;
-        if (const SpellRefusal r = RunPlume(hit.seed, hit.normal, def.riseMax, plume); r != SpellRefusal::None) return r;
-        // The ice: Rise cells near support, then Front cells that are skin or join the ice, in order.
-        static constexpr std::array<glm::ivec3, 6> kFaces = {glm::ivec3(1, 0, 0), glm::ivec3(-1, 0, 0), glm::ivec3(0, 1, 0),
-                                                             glm::ivec3(0, -1, 0), glm::ivec3(0, 0, 1), glm::ivec3(0, 0, -1)};
-        VoxelCache cache(world, ctx.walls);
-        CellSet taken = PlumeCellSet(plume, 1);
-        std::vector<glm::ivec3> ice;
-        const auto take = [&](const glm::ivec3& c) {
-            if (taken.Insert(c)) ice.push_back(c);
-        };
-        for (const glm::ivec3& c : plume.rise) {
-            bool near = false;
-            for (const glm::ivec3& f : kFaces)
-                for (int k = 1; k <= def.supportReach && !near; ++k) near = IsSupportId(cache.Get(c + f * k));
-            if (near) take(c);
-        }
-        for (const glm::ivec3& c : plume.front) {
-            bool joins = false;
-            for (const glm::ivec3& f : kFaces) {
-                const glm::ivec3 n = c + f;
-                joins = joins || IsSupportId(cache.Get(n)) || taken.Contains(n);
-            }
-            if (joins) take(c);
-        }
-        out.stats.chunksRead += cache.ChunksRead();
-        std::vector<glm::ivec3> kept;
-        if (!GuardCells(ice, kept)) return SpellRefusal::NearSpawn;
-        if (!kept.empty()) {
-            out.stats.planned += static_cast<uint32_t>(kept.size());
-            nowOps.push_back({MapCellsOp(def.fillMap, kept), NewOwner(0, def.expiryMap, def.lifetimeTicks, nullptr)});
-        }
-        // The Rime box over the face: the plume's cells' box, grown into the face by rimeDepth.
-        std::vector<glm::ivec3> all(plume.rise.begin(), plume.rise.end());
-        all.insert(all.end(), plume.run.begin(), plume.run.end());
-        all.insert(all.end(), plume.front.begin(), plume.front.end());
-        glm::ivec3 lo, hi;
-        CellBox(all, lo, hi);
-        voxel::ShapeQ rime;
-        rime.kind = voxel::kShapeBox;
-        rime.a = lo;
-        rime.b = hi;
-        for (int a = 0; a < 3; ++a) {
-            if (hit.normal[a] > 0) rime.a[a] -= def.rimeDepth;
-            if (hit.normal[a] < 0) rime.b[a] += def.rimeDepth;
-        }
-        nowOps.push_back({WorldOp::Map(voxel::Map_Rime, rime), NewOwner(1, voxel::Map_Thaw, def.rimeLifetimeTicks, &rime)});
-        turns = true;
-        // Root, then Chill, over the plume's box grown sideways and down to the feet of those near it.
-        voxel::ShapeQ box;
-        box.kind = voxel::kShapeBox;
-        box.a = lo - glm::ivec3(def.zone.radiusQ, def.zone.halfHeightQ, def.zone.radiusQ);
-        box.b = hi + glm::ivec3(def.zone.radiusQ, 0, def.zone.radiusQ);
-        zones.push_back({ZoneFrom(def.zone, box), DispelKinds(def.zone.kind) != 0, def.zoneDamage});
-        if (def.zone2.kind != ZoneKind::None) zones.push_back({ZoneFrom(def.zone2, box), DispelKinds(def.zone2.kind) != 0, 0});
+        // The zone: a y-cylinder over the cluster's middle, out to the far spikes and zone.radiusQ past them.
+        voxel::ShapeQ cyl;
+        cyl.kind = voxel::kShapeCylinder;
+        const glm::ivec3 mid = base + along * (count > 3 ? sp / 2 : 0);
+        cyl.a = mid * 16 + glm::ivec3(8, 0, 8);
+        cyl.radiusQ = static_cast<uint16_t>(std::min<int32_t>(sp * 16 * 5 / 4 + def.zone.radiusQ, 0xFFFF));
+        cyl.halfHeightQ = def.zone.halfHeightQ;
+        zones.push_back({ZoneFrom(def.zone, cyl), DispelKinds(def.zone.kind) != 0, def.zoneDamage});
+        zoneExtras.resize(zones.size());
+        zoneExtras.back().peaks = std::move(middles);
         return SpellRefusal::None;
     }
 }

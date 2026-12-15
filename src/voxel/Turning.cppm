@@ -33,9 +33,11 @@ export namespace vortex::voxel {
         /// [spread-S2] One fire step where the rule changes a voxel: a member of a fire class lights, a burning stage
         /// advances, the last stage leaves its residue (spread.md "[spread-S2]: fire in a session").
         Map_Burn = 16,
+        /// Ice Peaks: air to frost spike (magic.md spell 14).
+        Map_Spike = 17,
     };
     /// Maps in a table; map 0 is the identity and is never sent.
-    inline constexpr uint8_t kTurningMapCount = 17;
+    inline constexpr uint8_t kTurningMapCount = 18;
 
     struct TurningTable {
         std::array<TurningMap, kTurningMapCount> maps{};

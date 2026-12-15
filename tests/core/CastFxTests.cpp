@@ -15,6 +15,7 @@ using vortex::fx::BodyFlames;
 using vortex::fx::BurningBodyDesc;
 using vortex::fx::ChargeLevel;
 using vortex::fx::ChargeLookScale;
+using vortex::fx::ChillLookScale;
 using vortex::fx::ChargeRuneDesc;
 using vortex::fx::kMaxRuneBurstParticles;
 using vortex::fx::kMaxRuneParticles;
@@ -34,6 +35,14 @@ TEST(ChargeLook, LevelIsFullAfterTwoSecondsAndTheLookIsHalvedWhileCharging) {
     EXPECT_EQ(ChargeLevel(9.0f), 1.0f);
     EXPECT_FLOAT_EQ(ChargeLookScale(true), 0.5f);
     EXPECT_EQ(ChargeLookScale(false), 1.0f);
+}
+
+// magic.md "Frost": the turn slows by the Chill's own cut, in sixteenths.
+TEST(ChargeLook, AChillSlowsTheTurnByItsCut) {
+    EXPECT_EQ(ChillLookScale(0), 1.0f);
+    EXPECT_FLOAT_EQ(ChillLookScale(6), 10.0f / 16.0f);
+    EXPECT_EQ(ChillLookScale(16), 0.0f);
+    EXPECT_EQ(ChillLookScale(200), 0.0f);
 }
 
 TEST(ChargeRune, StrokesDrawInTurnAndTheWholeRuneStandsBeforeFullCharge) {

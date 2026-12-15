@@ -81,6 +81,24 @@ TEST(GoblinBrain, ItSeesAPlayerChasesItOnTheFloorAndSwingsOncePerAttackTime) {
     EXPECT_LE(set.sightChecks, 40u);   // one ray every 10 ticks
 }
 
+// magic.md "Frost": a frosted goblin's every step is slowQ sixteenths shorter.
+TEST(GoblinBrain, AFrostedGoblinStepsSlower) {
+    Cave cave;
+    ASSERT_TRUE(cave.initialized);
+    const voxel::World& world = cave.simulation.World();
+    sim::GoblinSet free = OneGoblin({0.0f, kGround, 0.0f}), frosted = OneGoblin({0.0f, kGround, 0.0f});
+    frosted.goblins[0].slowQ = 8;
+    const sim::GoblinTarget player{1, {12.0f, kGround, 0.0f}, true};
+    std::vector<sim::GoblinHit> hits;
+    for (uint32_t tick = 1; tick < 90; ++tick) {
+        sim::StepGoblins(free, world, std::span(&player, 1), tick, 1.0f / 60.0f, hits);
+        sim::StepGoblins(frosted, world, std::span(&player, 1), tick, 1.0f / 60.0f, hits);
+    }
+    const float a = free.goblins[0].feet.x, b = frosted.goblins[0].feet.x;
+    ASSERT_GT(a, 1.0f) << "the free goblin chases";
+    EXPECT_NEAR(b / a, 0.5f, 0.08f) << "half a step while slowQ is 8";
+}
+
 TEST(GoblinBrain, AWallHidesThePlayer) {
     Cave cave;
     ASSERT_TRUE(cave.initialized);

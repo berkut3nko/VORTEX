@@ -31,6 +31,8 @@ export namespace vortex::fx {
     float ChargeLevel(float heldSeconds);
     /// @brief The mouse sensitivity factor: kChargeLookScale while `charging`, else 1.
     float ChargeLookScale(bool charging);
+    /// @brief The mouse sensitivity factor while chilled (magic.md "Frost"): (16 - slowQ) / 16, the walk's own cut; 1 at 0.
+    float ChillLookScale(uint8_t slowQ);
     /// @brief How much of `stroke` is drawn at `charge`, 0..1. The ring draws over charge 0..0.35, then each glyph
     /// stroke over the next 0.15 in turn: the whole rune stands at 0.95.
     float RuneStrokeProgress(float charge, uint32_t stroke);

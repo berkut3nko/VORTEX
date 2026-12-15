@@ -4,6 +4,7 @@ module;
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <span>
@@ -20,15 +21,17 @@ import :zones;
 import :blast;
 import :region;
 import :spell;
+import :worldop;
+import :mechanism;
 
-// Puzzles ([pz-1], engine/docs/design/puzzles.md): devices are mechanisms (MechanismKind Rune and Seal) that sensors drive.
-// A sensor is a test of a box of the world: voxel ids, zones or players' feet. The server (offline: the game) decides;
-// nothing here reads a float that could differ between machines, and nothing draws (the glyphs are visibility flags of
-// two visual-only voxel objects per rune). GPU-free.
+// Puzzles ([pz-1], [pz-2], engine/docs/design/puzzles.md): devices are mechanisms (MechanismKind Rune to Vane) that sensors
+// drive. A sensor is a test of a box of the world: voxel ids, zones, weights or players' feet. The server (offline: the
+// game) decides; a client only shows its mechanism copies (ShowPuzzleGlyphs, PuzzleHintLine). Nothing here decides by a
+// float that could differ between machines. GPU-free.
 
 export namespace vortex::sim {
 
-    /// @brief What a sensor tests (puzzles.md "Devices", "Sensors"). [pz-1] builds these six; Wet, Weight and Solid come later.
+    /// @brief What a sensor tests (puzzles.md "Devices", "Sensors"). Wet and Solid come later.
     enum class SensorKind : uint8_t {
         Heat = 1,       ///< burning ids (fire stages, pitch) and hot ids (slag, hot metal): count >= threshold
         Cold = 2,       ///< ice, floe and every rimed id: count >= threshold
@@ -36,26 +39,35 @@ export namespace vortex::sim {
         Wind = 4,       ///< a zone of kind Impulse, Lift or Shove live at the tick meets the box
         Presence = 5,   ///< players' feet in the box: count >= threshold
         Clear = 6,      ///< no collidable voxel in the box
+        Weight = 7,     ///< kg in the box (players, bodies, conjured voxels): sum >= threshold
     };
-    /// @brief "heat", "cold", "metal", "wind", "presence", "clear".
+    /// @brief "heat", "cold", "metal", "wind", "presence", "clear", "weight".
     const char* ToString(SensorKind kind);
 
     /// @brief The largest box a sensor may test, voxels per axis (32: one chunk, at most 2 x 2 x 2 chunks touched).
     inline constexpr int kSensorMaxExtent = 32;
-    /// @brief Ticks between two tests of a Presence sensor.
+    /// @brief Ticks between two tests of a Presence or a Weight sensor.
     inline constexpr uint32_t kPresenceTestTicks = 6;
     /// @brief The default ticks a condition must hold before its device acts (a debounce).
     inline constexpr uint8_t kSensorArmTicks = 6;
+    /// @brief A player's weight on a Weight sensor, kg.
+    inline constexpr uint32_t kPlayerWeight = 80;
+    /// @brief Cold voxels in a brazier's bowl that put it out at once.
+    inline constexpr uint32_t kDouseVoxels = 6;
+    /// @brief Ticks without a change and without fire before a dark device gets its fuel box back.
+    inline constexpr uint32_t kRefuelTicks = 120;
     /// @brief A rune's travel: 0 dark .. kRuneLit lit (the glow; a partial count shows as p = 512 x count / threshold).
     inline constexpr int16_t kRuneLit = 1024;
-    /// @brief The last ticks of a rune's hold, in which its glyph pulses (presentation).
+    /// @brief The last ticks of a device's hold: p goes down to ShownLitFrom, and a client lets its glyph pulse.
     inline constexpr uint32_t kRunePulseTicks = 180;
+    /// @brief A device's glyph shows lit from this p on (7/8 of its travel).
+    constexpr int16_t ShownLitFrom(int16_t maxPos) { return static_cast<int16_t>(maxPos - maxPos / 8); }
 
     /// @brief A sensor: its kind and its box, world voxels [min, max).
     struct Sensor {
         SensorKind kind = SensorKind::Heat;
         glm::ivec3 min{0}, max{0};
-        uint16_t threshold = 1;          ///< voxels or feet (Clear ignores it)
+        uint16_t threshold = 1;          ///< voxels, feet or kg (Clear and Wind ignore it)
         uint16_t holdTicks = 1200;       ///< ticks the device stays lit after the condition stops (default 20 s)
         uint8_t armTicks = kSensorArmTicks;
     };
@@ -63,12 +75,23 @@ export namespace vortex::sim {
     /// @brief Per world id: which voxel sensors count it (bit 0 Heat, 1 Cold, 2 Metal, 3 collidable for Clear).
     struct SensorIds {
         std::array<uint8_t, 256> bits{};
+        std::array<uint16_t, 256> conjured{};   ///< density (kg/m^3) of a conjured id that is no film, else 0 (Weight)
     };
     /// @brief The ids of the palette: Heat = Burning or Hot flag; Cold = ice, floe, the rimed ids; Metal = the knit ids and
     /// slag; collidable = not air, not Liquid, Film or Foliage.
     SensorIds MakeSensorIds(const voxel::MaterialLibrary& materials, const voxel::WorldMaterials& m);
     /// @brief The voxels of `kind` (Heat, Cold, Metal; Clear counts collidable voxels) in [min, max) (unloaded voxels are air).
     uint32_t CountSensorVoxels(const voxel::World& world, const SensorIds& ids, SensorKind kind, const glm::ivec3& min, const glm::ivec3& max);
+    /// @brief The voxels of 1 m^3 (512 at 0.125 m): the divisor of the integer weights.
+    uint32_t VoxelsPerCubicMetre(float voxelSize);
+    /// @brief A voxel model's weight, kg: the sum of its voxels' densities over VoxelsPerCubicMetre (integers).
+    uint32_t BodyWeight(const voxel::MaterialLibrary& materials, const voxel::VoxelModel& model, float voxelSize);
+    /// @brief The weight of the conjured voxels (no film) in [min, max), kg: 1/8 of their density.
+    uint32_t ConjuredWeight(const voxel::World& world, const SensorIds& ids, const glm::ivec3& min, const glm::ivec3& max);
+    /// @brief The weight of the free bodies whose middle lies in [min, max), kg (no mechanism, no held body).
+    uint32_t BodiesWeight(const Simulation& simulation, const glm::ivec3& min, const glm::ivec3& max);
+    /// @brief The Wind zones that start at `tick` and whose bounds meet the box: each is one push of a vane.
+    uint32_t WindStarts(const ZoneSet& zones, uint32_t tick, const glm::ivec3& min, const glm::ivec3& max);
     /// @brief A Wind zone (Impulse, Lift, Shove) live at `tick` whose bounds meet the box.
     bool WindMeets(const ZoneSet& zones, uint32_t tick, const glm::ivec3& min, const glm::ivec3& max);
     /// @brief The feet inside the box (each foot quantised to its voxel first, so every side agrees).
@@ -77,25 +100,28 @@ export namespace vortex::sim {
     bool SensorHolds(const Sensor& sensor, uint32_t count);
 
     /// @brief One device of a template, placed: its mechanism (an index into the template's region.mechanisms), its look
-    /// and hint (element and form: read only by presentation), and its rule (Rune: the sensor; Seal: `requires`).
+    /// and hint (element and form: read only by presentation), and its rule (a seal: `inputs`; every other kind: the sensor).
     struct PuzzleDeviceSpec {
         scene::MechanismKind kind = scene::MechanismKind::Rune;
         Element element = Element::Thermal;
         Form form = Form::Flow;
         uint32_t mechanism = 0;
-        Sensor sensor;                                  ///< Rune only
-        std::vector<uint8_t> inputs;                    ///< Seal only: its `requires` list, device indices that must be lit (mode All)
-        std::shared_ptr<voxel::VoxelModel> glyphDark;   ///< Rune: the glyph voxels only, in the mechanism model's frame
-        std::shared_ptr<voxel::VoxelModel> glyphLit;
+        Sensor sensor;                                  ///< every kind but a seal
+        std::vector<uint8_t> inputs;                    ///< Seal only: its `requires` list, indices of devices that are no seal
+        glm::ivec3 fuelMin{0}, fuelMax{0};              ///< matter that wears and comes back (a brazier's timber, a face's dais), world voxels [min, max)
+        uint8_t fuel = 0;                               ///< its id; 0: none
         glm::dvec3 middle{0.0};                         ///< world metres: where the hint measures from
     };
 
-    /// @brief One step of a template's solution: stand there, cast `spell` at `aim`, wait.
+    /// @brief One step of a template's solution: go to `stand`, cast `spell` at `aim` (with `cast`), wait.
     struct PuzzleStep {
         glm::dvec3 stand{0.0};      ///< world metres: the feet
+        bool walk = false;          ///< the way there is part of the puzzle: walked in a straight line, never placed
+        bool cast = true;
+        int32_t device = -1;        ///< the device this step lights (-1: none alone)
         SpellId spell = 0;
         glm::dvec3 aim{0.0};        ///< world metres: the point the cast aims at
-        uint32_t waitTicks = 60;    ///< ticks after the cast before the next step
+        uint32_t waitTicks = 60;    ///< ticks after the cast (or the arrival) before the next step
     };
 
     /// @brief A puzzle template placed in the world (puzzles.md "Authoring: templates as data").
@@ -105,45 +131,57 @@ export namespace vortex::sim {
         std::vector<PuzzleDeviceSpec> devices;
         std::vector<PuzzleStep> solution;
         uint32_t solveTicks = 0;                ///< the solution's ticks: the seal must be open within these + 10 %
+        glm::ivec3 min{0}, max{0};              ///< world voxels: the box of its matter [min, max)
         glm::ivec3 origin{0};                   ///< world voxel: the floor's middle (the first air voxel above it)
         glm::dvec3 view{0.0};                   ///< world metres: a camera spot that sees every device
         glm::dvec3 viewAt{0.0};                 ///< world metres: where that camera looks
     };
 
-    /// @brief The template names, in order ("rune-pair").
+    /// @brief The template names, in order ("rune-pair", "brazier-ring", "frozen-channel", "weight-plate", "vane-shaft",
+    /// "vault-of-three").
     std::span<const std::string_view> PuzzleTemplateNames();
     /**
-     * @brief Builds template `name` with its floor's middle at voxel `origin` (a level pad 14 x 15 m, cleared 7 m up and
-     * founded 4 m down, so it stands anywhere). False for an unknown name.
-     * @details `rune-pair`: a Thermal basin (Flow) with its rune in the west, a Frost face (Burst) with its rune in the
-     * east, and a seal in the north wall in front of a vault; both runes lit at once open it. Solution: Pitchfall into
-     * the basin, then Flash Freeze on the face.
+     * @brief Builds template `name` with its floor's middle at voxel `origin` (a level pad, cleared 7 m up and founded
+     * 4 m down, so it stands anywhere; a seal in its north wall in front of a vault). False for an unknown name.
+     * @details What each asks for, and its solution: puzzles.md "The templates".
      */
     bool BuildPuzzleTemplate(std::string_view name, const voxel::WorldMaterials& m, float voxelSize, const glm::ivec3& origin,
                              PuzzleTemplate& out);
-    /// @brief "THERMAL BASIN", "FROST FACE", "METAL EYE", "PRESSURE CHIMNEY" (the element's word and the form's shape).
-    std::string DeviceName(Element element, Form form);
+    /// @brief A hash of every template (operations, devices, sensors, models, solutions) built at a fixed place: part of
+    /// net::BuildHash, so a client with other puzzles cannot join. Computed once.
+    uint64_t PuzzleTableHash();
+    /// @brief "THERMAL BASIN", "FROST FACE", "METAL EYE", "PRESSURE CHIMNEY" (the element's word and the form's shape); a
+    /// device that is no rune is named by its kind: "THERMAL BRAZIER", "METAL PLATE", "PRESSURE VANE", "SEAL".
+    std::string DeviceName(Element element, Form form, scene::MechanismKind kind = scene::MechanismKind::Rune);
+    /// @brief The glyph of a device alone, in its mechanism model's frame (`size` voxels): the form's shape on a rune's
+    /// face, a band round a brazier, a ring on a plate, the pointing arm of a vane; in the element's dark or lit id. Null
+    /// for a kind without one (a seal).
+    std::shared_ptr<voxel::VoxelModel> MakeDeviceGlyph(const scene::MechanismDesc& desc, const glm::ivec3& size, bool lit,
+                                                       const voxel::WorldMaterials& m);
 
     /// @brief Store flags of a device.
     enum PuzzleEntryFlag : uint8_t {
-        PuzzleEntry_Lit = 1,    ///< a rune of a solved site: lit for good
-        PuzzleEntry_Open = 2,   ///< a seal opened: open for good (until its cell resets)
+        PuzzleEntry_Lit = 1,     ///< lit
+        PuzzleEntry_Open = 2,    ///< a seal opened: open for good (until its cell resets)
+        PuzzleEntry_Spent = 4,   ///< put out by a wrong order: lights again only after its condition stopped once
     };
 
     /**
      * @brief Device state kept away from the devices' entities (puzzles.md "Where state lives"), by site key and device
-     * index: what a re-built device starts with. A few bytes per device. Offline nothing resets it.
+     * index: what a re-built device starts with, so a half-solved puzzle moves between a server's zones. A server shares one between
+     * its zones; a cell's reset forgets its sites. Offline nothing resets it.
      */
     class PuzzleStore {
     public:
         struct Entry {
             int16_t pos = 0;
             uint8_t flags = 0;
+            uint32_t lastHeld = 0;   ///< the last tick its condition held: its hold runs on while nobody is near
             friend bool operator==(const Entry&, const Entry&) = default;
         };
         void Put(uint32_t site, uint32_t device, const Entry& entry);
         const Entry* Find(uint32_t site, uint32_t device) const;
-        /// @brief Forgets every entry of `site` (its cell reset: [pz-2]).
+        /// @brief Forgets every entry of `site` (its cell reset).
         void ForgetSite(uint32_t site);
         size_t Size() const { return m_Entries.size(); }
 
@@ -155,15 +193,18 @@ export namespace vortex::sim {
     struct PuzzleDevice {
         PuzzleDeviceSpec spec;
         scene::Entity entity = scene::kNoEntity;
-        scene::Entity glyphDark = scene::kNoEntity, glyphLit = scene::kNoEntity;
         uint64_t revisionKey = 0;   ///< the box's chunks' revisions at the last voxel test
         bool tested = false;        ///< tested at least once
         bool holds = false;         ///< the condition at the last test
         uint32_t count = 0;         ///< the count at the last test
         uint32_t holdSince = 0;     ///< tick the condition started to hold
         uint32_t lastHeld = 0;      ///< last tick the condition held
-        uint32_t lastPresence = 0;  ///< last tick a Presence sensor was tested
-        bool lit = false;           ///< a rune at kRuneLit (or going there); a seal open
+        uint32_t lastPresence = 0;  ///< last tick a Presence or Weight sensor was tested
+        uint32_t conjured = 0;      ///< Weight: the conjured matter's kg at the last voxel test
+        uint32_t changed = 0;       ///< last tick a chunk under the box changed
+        bool fuelDue = false;       ///< the fuel box may have lost matter since `changed`
+        bool lit = false;           ///< at its end (or going there); a vane at its wanted quarter; a seal open
+        bool spent = false;         ///< PuzzleEntry_Spent
         int16_t shown = -1;         ///< the target of the device's newest segment
     };
 
@@ -186,18 +227,20 @@ export namespace vortex::sim {
         uint32_t maxScanVoxels = 0;  ///< the largest box scanned
     };
 
-    /// @brief The puzzles one simulation holds (offline: the game's; [pz-2]: the world server's).
+    /// @brief The puzzles one simulation holds (offline: the game's; a server: one per sim zone, over one shared store).
     struct Puzzles {
         std::vector<PuzzleSite> sites;
-        PuzzleStore store;
+        PuzzleStore store;                 ///< used while `shared` is null
+        PuzzleStore* shared = nullptr;
+        PuzzleStore& Store() { return shared ? *shared : store; }
         SensorIds ids;
         bool idsReady = false;
         PuzzleStats stats;
     };
 
-    /// @brief What a step changed: a rune lit or went dark, a seal opened.
+    /// @brief What a step changed: a device lit or went dark, a seal opened, a wrong order put a seal's inputs out.
     struct PuzzleEvent {
-        enum class Kind : uint8_t { Lit = 1, Dark = 2, Opened = 3, Solved = 4 };
+        enum class Kind : uint8_t { Lit = 1, Dark = 2, Opened = 3, Solved = 4, Reset = 5 };
         Kind kind = Kind::Lit;
         uint32_t site = 0;
         uint32_t device = 0;
@@ -205,26 +248,83 @@ export namespace vortex::sim {
     };
 
     /**
-     * @brief Places template `t` as site `key`: with `applyOps` its matter (ApplyTemplateOps), then its mechanisms
-     * (CreateTemplateMechanisms) at the state the store keeps for the site, and with `glyphs` each rune's two glyph
-     * objects (visual only). False when the key is taken or a mechanism could not be made (no device kept; the voxels stay when applied).
+     * @brief Places template `t` as site `key`: with `applyOps` its matter (ApplyTemplateOps) and its lights, then its
+     * mechanisms (CreateTemplateMechanisms) at the state the store keeps for the site, each seal with its inputs' entities.
+     * False when the key is taken or a mechanism could not be made (no device kept; the voxels stay when applied).
      */
-    bool StampPuzzle(Simulation& simulation, Puzzles& puzzles, const PuzzleTemplate& t, uint32_t key, bool applyOps, bool glyphs = true);
-    /// @brief Destroys the entities of site `key`; the store keeps its state (a device re-built later starts there).
+    bool StampPuzzle(Simulation& simulation, Puzzles& puzzles, const PuzzleTemplate& t, uint32_t key, bool applyOps);
+    /// @brief Destroys the entities of site `key` (a replicated one with its despawn); the store keeps its state (a device
+    /// re-built later starts there).
     void RemovePuzzle(Simulation& simulation, Puzzles& puzzles, uint32_t key);
+    /// @brief Writes the state of every site to the store (before a simulation that holds them ends).
+    void SavePuzzles(Puzzles& puzzles);
     /**
      * @brief One tick of the puzzles (after the spells and the spread step, before StepMechanisms): tests the sensors
-     * that are due (a voxel sensor when a chunk under its box changed, Wind every tick, Presence every
-     * kPresenceTestTicks), drives each rune toward its glow (lit after `armTicks` of the condition, dark `holdTicks`
-     * after it stops), opens each seal whose `requires` are all lit, and keeps the store. Segments start at
-     * `tick + leadTicks` and go to `changes` when given. `feet`: every player's feet.
+     * that are due (a voxel sensor when a chunk under its box changed, Wind every tick, Presence and Weight every
+     * kPresenceTestTicks), drives each device toward its end (lit after `armTicks` of the condition, dark `holdTicks`
+     * after it stops; a vane by a quarter for a wind that starts while it stands), puts out the inputs of an ordered seal
+     * lit in a wrong order, opens each seal whose inputs are all lit, lays the worn matter of a dark device again, and keeps the
+     * store. Segments start at `tick + leadTicks` and go to `changes` when given. Operations go to `ops` when given (a
+     * server applies and emits them), else they are applied here. `feet`: every player's feet.
      */
     std::vector<PuzzleEvent> StepPuzzles(Simulation& simulation, Puzzles& puzzles, uint32_t tick, std::span<const glm::vec3> feet,
-                                         uint32_t leadTicks, std::vector<MechanismChange>* changes = nullptr);
-    /// @brief Presentation: each rune's lit glyph shows while its p is at kRuneLit (pulsing in the last kRunePulseTicks of
-    /// its hold), its dark glyph otherwise.
-    void ShowPuzzleGlyphs(Simulation& simulation, const Puzzles& puzzles, uint32_t tick);
-    /// @brief The HUD's top hint line (puzzles.md "Readability" 4): the nearest unsolved device within `radius` metres of
-    /// `feet` ("THERMAL BASIN", "SEAL: 1 OF 2 RUNES LIT"); empty when there is none.
-    std::string PuzzleHintLine(const Puzzles& puzzles, const glm::vec3& feet, double radius = 4.0);
+                                         uint32_t leadTicks, std::vector<MechanismChange>* changes = nullptr,
+                                         std::vector<WorldOp>* ops = nullptr);
+
+    // ---- A server's sites near its players (puzzles.md "Where state lives") ----------------------------------------
+
+    /// @brief A site of a server's plan. `matter`: its template's operations lie in the world (the owner of the plan sets it
+    /// when it laid them, and clears it when a reset took them away).
+    struct PuzzlePlacement {
+        uint32_t key = 0;
+        PuzzleTemplate t;
+        bool matter = false;
+    };
+    struct DeviceBudget {
+        double buildMetres = 48.0, dropMetres = 64.0;
+        uint32_t maxLive = 48;   ///< devices
+    };
+    /// @brief What DeviceSet::Step did.
+    struct DeviceStepResult {
+        std::vector<uint32_t> built;    ///< keys of the sites built (at most one a step)
+        std::vector<uint32_t> removed;  ///< keys of the sites taken away
+    };
+    /**
+     * @brief The puzzle sites one simulation holds now: built near its players once their chunks are loaded, taken away
+     * when every player is far, another simulation claims them (`claimed(key)`) or the plan no longer holds them, never more
+     * than the budget.
+     * @details A whole site at a time (a seal needs its inputs). The distance is from the feet to the site's origin on x
+     * and z. `taken(key)`: another simulation holds the site (it is not built here). `lay(placement)` is called once for a
+     * site whose matter is not laid; false: not built in this step.
+     */
+    class DeviceSet {
+    public:
+        DeviceStepResult Remove(Simulation& simulation, std::span<const PuzzlePlacement> plan, std::span<const glm::dvec3> players,
+                                const std::function<bool(uint32_t)>& claimed = {}, const DeviceBudget& budget = {});
+        DeviceStepResult Build(Simulation& simulation, std::span<const PuzzlePlacement> plan, std::span<const glm::dvec3> players,
+                               const std::function<bool(uint32_t)>& taken, const std::function<bool(const PuzzlePlacement&)>& lay,
+                               const DeviceBudget& budget = {});
+        bool Holds(uint32_t key) const;
+        size_t Live() const;   ///< devices
+        Puzzles puzzles;
+    };
+
+    // ---- Presentation, from the mechanisms alone (offline and a session client alike) ------------------------------
+
+    /// @brief The two visual-only glyph objects of a device (on the mechanism's entity; made by ShowPuzzleGlyphs).
+    struct PuzzleGlyphs {
+        scene::Entity dark = scene::kNoEntity, lit = scene::kNoEntity;
+    };
+    /// @brief On a glyph object: the device it belongs to.
+    struct GlyphOf {
+        scene::Entity device = scene::kNoEntity;
+    };
+    /// @brief The device at `tick` shows lit: p at ShownLitFrom or more (a vane: at rest at its wanted quarter).
+    bool DeviceShownLit(const scene::Mechanism& m, uint32_t tick);
+    /// @brief Makes the glyph objects of every puzzle device that has none, destroys those whose device is gone, puts each
+    /// at its device's pose and shows the lit one while DeviceShownLit (pulsing while the device runs out), else the dark.
+    void ShowPuzzleGlyphs(Simulation& simulation, uint32_t tick);
+    /// @brief The HUD's top hint line (puzzles.md "Readability" 4): the nearest device that is not lit within `radius`
+    /// metres of `feet` ("THERMAL BASIN", "SEAL: 1 OF 2 LIT", "SEAL: 1 OF 3 LIT, IN ORDER"); empty when there is none.
+    std::string PuzzleHintLine(const Simulation& simulation, const glm::vec3& feet, uint32_t tick, double radius = 4.0);
 }

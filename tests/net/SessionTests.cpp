@@ -362,9 +362,13 @@ TEST(SessionFile, BuildHashSeesThePlayerRuleRevision) {
     const uint64_t turning = voxel::TurningTableHash(voxel::WorldTurningTable());
     const uint64_t spread = voxel::SpreadTableHash(voxel::WorldSpreadTable());
     EXPECT_EQ(net::BuildHash(materials), net::BuildHashOf(net::kProtocolVersion, voxel::kGeneratorGoldenHash, table, sim::kPlayerRuleRevision,
-                                                          voxel::kLandGoldenHash, spells, turning, spread));
+                                                          voxel::kLandGoldenHash, spells, turning, spread, sim::PuzzleTableHash()));
+    EXPECT_NE(net::BuildHash(materials), net::BuildHashOf(net::kProtocolVersion, voxel::kGeneratorGoldenHash, table, sim::kPlayerRuleRevision,
+                                                          voxel::kLandGoldenHash, spells, turning, spread))
+        << "the puzzle templates are part of it";
     EXPECT_GE(sim::kPlayerRuleRevision, 1u);
-    const uint64_t before = net::BuildHashOf(net::kProtocolVersion, voxel::kGeneratorGoldenHash, table, 0, voxel::kLandGoldenHash, spells, turning, spread);
+    const uint64_t before = net::BuildHashOf(net::kProtocolVersion, voxel::kGeneratorGoldenHash, table, 0, voxel::kLandGoldenHash, spells, turning, spread,
+                                                sim::PuzzleTableHash());
     EXPECT_NE(net::BuildHash(materials), before);
     EXPECT_NE(net::BuildHashOf(net::kProtocolVersion, voxel::kGeneratorGoldenHash, table, 2),
               net::BuildHashOf(net::kProtocolVersion, voxel::kGeneratorGoldenHash, table, 1));
