@@ -364,7 +364,7 @@ namespace vortex::sim {
             sweepLine = line && cast.spell == kFirestormSweep;
             if (hasPoints && !drawn && !lob && !riseDrawn && !sweepLine && cast.spell != kDash) {
                 const bool atStart = riseShape.kind == RiseKind::Pillar ||
-                                     ((cast.spell == kWildfire || cast.spell == kPermafrostClimb) && gesture.kind == GestureKind::Rise);
+                                     (cast.spell == kWildfire && gesture.kind == GestureKind::Rise);
                 const glm::dvec3 release = glm::dvec3(atStart ? gesture.pointsQ.front() : gesture.pointsQ.back()) / q;
                 if (glm::length(release - cast.eye) > 1.0e-6) cast.dir = glm::vec3(glm::normalize(release - cast.eye));
             }
@@ -436,7 +436,7 @@ namespace vortex::sim {
             case kWildfire: return PlanWildfire();
             case kFireball: return PlanFireball();
             case kFirestormSweep: return PlanFirestormSweep();
-            case kPermafrostClimb: return PlanPermafrostClimb();
+            case kIcePeaks: return PlanIcePeaks();
             default: return SpellRefusal::NotBuilt;
             }
         }

@@ -31,12 +31,15 @@ namespace vortex::sim {
 
     namespace {
         constexpr uint8_t kLavaCause = 3;   // sim::DamageCause::Lava
+        constexpr uint8_t kFrostCause = 10;  // sim::DamageCause::Frost
         constexpr uint8_t kBlastCause = 1;  // sim::DamageCause::Blast
         SpellDamage GoblinSpellHit(uint16_t goblin, uint16_t amount, uint8_t caster, SpellId spell, uint8_t cause = kBlastCause) {
             return SpellDamage{0, amount, caster, spell, cause, goblin};
         }
         void RunRunes(Simulation& simulation, const SpellTable& table, CastContext& ctx, uint32_t tick, std::span<const SpellTarget> targets,
                       ScheduledResult& out);
+        void RunFrost(Simulation& simulation, const SpellTable& table, CastContext& ctx, uint32_t tick, std::span<const SpellTarget> targets,
+                      std::span<const SpellStopper> goblins, ScheduledResult& out);
     }
 
     ScheduledResult RunScheduled(Simulation& simulation, const SpellTable& table, CastContext& ctx, uint32_t tick,
@@ -306,6 +309,14 @@ namespace vortex::sim {
                 }
         }
 
+        // Frost (magic.md "Frost"): every hazardTicks, an Ice Peaks zone whose spikes are all gone ends; a player or goblin in a
+        // live one is frosted until frostLingerTicks later; Burning thaws it; from frostDelayTicks after it was first frosted it
+        // takes frostHpPerSecond, credited to the caster (the server's damage path applies party and friendly fire).
+        if (table.hazardTicks > 0 && tick % table.hazardTicks == 0) {
+            const bool anyPeaks = std::any_of(ctx.zoneOwners.begin(), ctx.zoneOwners.end(), [](const auto& e) { return !e.second.peaks.empty(); });
+            if (anyPeaks || !ctx.frost.empty() || !ctx.goblinFrost.empty()) RunFrost(simulation, table, ctx, tick, targets, goblins, out);
+        }
+
         // 2. Expiries of conjured matter.
         for (AppliedOp& applied : ctx.registry.RunExpiries(simulation, tick)) {
             ctx.structure.QueueFromEdits(applied.edits, materials);
@@ -324,6 +335,58 @@ namespace vortex::sim {
     CastWork CastWorkOf(const CastSpellResult& spell) { return spell.work; }
 
     namespace {
+    void RunFrost(Simulation& simulation, const SpellTable& table, CastContext& ctx, uint32_t tick, std::span<const SpellTarget> targets,
+                  std::span<const SpellStopper> goblins, ScheduledResult& out) {
+        const voxel::World& world = simulation.World();
+        const double q = QPerMetre(world);
+        const uint8_t spike = simulation.WorldMaterialIds().frostSpike;
+        const auto refresh = [&](Frost& f, const ZoneOwner& owner) {
+            if (f.untilTick <= tick) f.firstTick = tick;   // new, or thawed since
+            f.untilTick = tick + table.frostLingerTicks;
+            f.source = owner.caster;
+            f.sourceTeam = owner.casterTeam;
+            f.spell = kIcePeaks;
+        };
+        for (auto& [zoneId, owner] : ctx.zoneOwners) {
+            if (owner.peaks.empty()) continue;
+            const Zone* zone = simulation.Zones().Find(zoneId);
+            if (zone == nullptr || zone->startTick > tick || tick >= zone->EndTick()) continue;
+            if (std::none_of(owner.peaks.begin(), owner.peaks.end(), [&](const glm::ivec3& c) { return world.GetVoxel(c) == spike; })) {
+                simulation.Zones().Cancel(zoneId, tick);
+                out.zonesCancelled.emplace_back(zoneId, tick);
+                owner.peaks.clear();
+                continue;
+            }
+            for (const SpellTarget& t : targets)
+                if ((zone->teamMask & TeamBit(t.team)) != 0 && !ZoneSpares(*zone, t.player) && ZoneShapeHolds(*zone, ToQ(glm::dvec3(t.feet), q)))
+                    refresh(ctx.frost[t.player], owner);
+            for (const SpellStopper& g : goblins)
+                if (ZoneShapeHolds(*zone, ToQ(glm::dvec3(g.feet), q))) refresh(ctx.goblinFrost[g.goblin], owner);
+        }
+        std::erase_if(ctx.frost, [&](const auto& e) {
+            return tick >= e.second.untilTick || ctx.burning.contains(e.first) ||
+                   std::none_of(targets.begin(), targets.end(), [&](const SpellTarget& t) { return t.player == e.first; });
+        });
+        std::erase_if(ctx.goblinFrost, [&](const auto& e) {
+            return tick >= e.second.untilTick || ctx.goblinBurning.contains(e.first) ||
+                   std::none_of(goblins.begin(), goblins.end(), [&](const SpellStopper& g) { return g.goblin == e.first; });
+        });
+        const uint64_t scan = tick / table.hazardTicks;
+        const uint64_t a = uint64_t{table.frostHpPerSecond} * (scan + 1) * table.hazardTicks / 60, b = uint64_t{table.frostHpPerSecond} * scan * table.hazardTicks / 60;
+        const uint16_t amount = static_cast<uint16_t>(std::min<uint64_t>(a - b, table.hazardCapHpPerSecond));
+        if (amount == 0) return;
+        for (const auto& [player, f] : ctx.frost)
+            if (tick >= f.firstTick + table.frostDelayTicks) {
+                out.damage.push_back(SpellDamage{player, amount, f.source, f.spell, kFrostCause});
+                ++out.hazardHits;
+            }
+        for (const auto& [goblin, f] : ctx.goblinFrost)
+            if (tick >= f.firstTick + table.frostDelayTicks) {
+                out.damage.push_back(GoblinSpellHit(goblin, amount, f.source, f.spell, kFrostCause));
+                ++out.hazardHits;
+            }
+    }
+
     void RunRunes(Simulation& simulation, const SpellTable& table, CastContext& ctx, uint32_t tick, std::span<const SpellTarget> targets,
                   ScheduledResult& out) {
         const voxel::World& world = simulation.World();

@@ -270,8 +270,8 @@ namespace {
         s.push_back({sim::kWildfire, At(-12.0, 1.62, -4.0), At(-9.0, 0.0, -4.0), GestureKind::Rise,
                      Polyline({At(-9.0, 0.05, -4.0), At(-9.0, 1.0, -4.0), At(-9.0, 2.5, -4.0)})});
         tap(sim::kUpdraft, At(4.0, 2.0, 4.0), At(6.0, 0.0, 4.0));
-        tap(sim::kPermafrostClimb, At(3.0, 1.62, 1.5), At(5.0, 0.8, 1.5));
-        tap(sim::kPermafrostClimb, At(-4.0, 1.62, 3.5), At(-4.0, 0.0, 4.5));
+        tap(sim::kIcePeaks, At(3.0, 1.62, 1.5), At(5.0, 0.8, 1.5));
+        tap(sim::kIcePeaks, At(-4.0, 1.62, 3.5), At(-4.0, 0.0, 4.5));
         // Pierce: bores into stone, planks and iron; the Fireball (spell 9; a tap and an overcharge); a dash; a bore through the enemy.
         tap(sim::kRebarLance, At(2.5, 1.62, 0.5), At(5.0, 1.2, 0.5));
         tap(sim::kRebarLance, At(1.0, 1.62, -4.0), At(2.0, 1.4, -4.0));

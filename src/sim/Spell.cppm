@@ -33,7 +33,7 @@ export namespace vortex::sim {
     inline constexpr SpellId kRisingSpire = MakeSpell(Form::Plume, Element::Metal);       // 4
     inline constexpr SpellId kWildfire = MakeSpell(Form::Plume, Element::Thermal);       // 5
     inline constexpr SpellId kUpdraft = MakeSpell(Form::Plume, Element::Pressure);       // 6
-    inline constexpr SpellId kPermafrostClimb = MakeSpell(Form::Plume, Element::Frost);  // 7
+    inline constexpr SpellId kIcePeaks = MakeSpell(Form::Plume, Element::Frost);         // 7 (Permafrost Climb until 2026-12-14)
     inline constexpr SpellId kRebarLance = MakeSpell(Form::Pierce, Element::Metal);      // 8
     inline constexpr SpellId kFireball = MakeSpell(Form::Pierce, Element::Thermal);      // 9 (the Meltdown Beam until 2026-12-09)
     inline constexpr SpellId kDash = MakeSpell(Form::Pierce, Element::Pressure);         // 10
@@ -148,13 +148,13 @@ export namespace vortex::sim {
         PourDef pour;                      ///< Molten Pour: the pour grid and its timing
         uint16_t splashRadiusQ = 0;        ///< Molten Pour: enemies within this of the landing take splashDamage
         uint16_t splashDamage = 0;
-        // Rising Spire (magic.md spell 2; ledgeSpacing 0 now) and Permafrost Climb (spell 7, ledges up a faced wall): ledges
-        // every `ledgeSpacing` voxels of height on the side facing the caster
+        // Rising Spire (magic.md spell 2; ledgeSpacing 0 now): ledges every `ledgeSpacing` voxels of height on the side
+        // facing the caster
         uint8_t ledgeSpacing = 0;
         uint8_t ledgeWidth = 0;            ///< voxels across
         uint8_t ledgeOut = 0;              ///< voxels out of the column
         uint8_t ledgeThick = 0;            ///< voxels
-        uint8_t wallProbe = 0;             ///< Permafrost Climb: a floor hit this many voxels or less from a wall's foot, along the aim, climbs it
+        uint8_t peakCount = 0;             ///< Ice Peaks: spikes on a tap; a full charge adds 2 (riseMax is their height)
         uint8_t bandVoxels = 0;            ///< voxels of height per band (band k: [k, k + 1) of them over the seed)
         // Rising Spire's firing post (magic.md "Rising Spire, revised"): a platform of postRadius voxels round the top and a
         // parapet postWall voxels high on its rim, open toward the caster; wallStairs: a tap at a wall raises stairs to its top.
@@ -215,7 +215,7 @@ export namespace vortex::sim {
         uint16_t floeLifetimeTicks = 0;    ///< Flash Freeze's floe slab on water
         uint16_t floeRadiusQ = 0;
         uint16_t rimeRadiusQ = 0;          ///< Shatter Spike's Rime capsule around the bore
-        uint8_t rimeDepth = 0;             ///< Permafrost Climb's Rime box: voxels into the face
+        uint8_t peakSpread = 0;            ///< Ice Peaks: voxels from the middle spike to an outer one
         uint16_t rimeLifetimeTicks = 0;    ///< until the Thaw
         // the Shatter flood (Punch's, at the zone tick)
         uint16_t shatterRadiusQ = 0;
@@ -307,6 +307,13 @@ export namespace vortex::sim {
         uint8_t pitchHpPerSecond = 15;
         uint8_t burnHpPerSecond = 8;
         uint8_t hazardCapHpPerSecond = 15;
+        // Frost (server only; magic.md "Frost"): a player or foe inside a live Ice Peaks zone is frosted until frostLingerTicks
+        // after it left; from frostDelayTicks after it was first frosted it takes frostHpPerSecond (within the hazard cap). A
+        // frosted foe steps frostSlowQ sixteenths slower. Burning ends it.
+        uint8_t frostDelayTicks = 60;
+        uint8_t frostLingerTicks = 60;
+        uint8_t frostHpPerSecond = 6;
+        uint8_t frostSlowQ = 6;
         // The server's gesture checks (q).
         uint32_t gestureReachQ = 0;        ///< each point within this of the eye
         uint32_t gestureStepQ = 0;         ///< each point at most this from the last

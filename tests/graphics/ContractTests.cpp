@@ -501,6 +501,7 @@ TEST(LayoutContract, FrameUniformsMatchTheGlslBlock) {
         VX_EXPECT_FRAME_MEMBER(playBounds);
         VX_EXPECT_FRAME_MEMBER(effectLights);
         VX_EXPECT_FRAME_MEMBER(edgeVignette);
+        VX_EXPECT_FRAME_MEMBER(edgeColour);
         VX_EXPECT_FRAME_MEMBER(fogSun);
         VX_EXPECT_FRAME_MEMBER(fogMist);
         VX_EXPECT_FRAME_MEMBER(fogLocal);

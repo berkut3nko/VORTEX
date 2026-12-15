@@ -89,6 +89,7 @@ namespace vortex::sim {
         /// alone. When those are blocked or make less than a third of the step (the goal is straight through a wall),
         /// it follows the wall sideways and keeps that side until the whole move is open again. True if it moved.
         bool Move(Goblin& g, const voxel::World& world, const Walkable& walkable, glm::vec2 delta, const GoblinRules& r, bool slide = true) {
+            if (g.slowQ > 0) delta *= static_cast<float>(16 - std::min<int>(g.slowQ, 16)) / 16.0f;
             if (TryStep(g, world, walkable, delta, r)) {
                 g.detour = 0;
                 return true;
@@ -379,6 +380,13 @@ namespace vortex::sim {
         r.height = body.height;
         r.radius = body.radius;
         return sim::Move(g, m_World, m_Walkable, delta, r, slide);
+    }
+
+    void SlowFrostedFoes(GoblinSet& set, const CastContext& ctx, const SpellTable& table) {
+        for (size_t i = 0; i < set.goblins.size(); ++i) {
+            Goblin& g = set.goblins[i];
+            g.slowQ = ctx.goblinFrost.contains(g.id) ? table.frostSlowQ : uint8_t{0};
+        }
     }
 
     bool FoeGround::Sight(const glm::vec3& a, const glm::vec3& b) const { return LineOfSight(m_World, a, b); }

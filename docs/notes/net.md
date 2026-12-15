@@ -207,6 +207,9 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   recoveries), 32 `FoeThrows` (count u8 at most 16, then per throw 34 B: foe u16, item u8 (`sim::GangItem` 1-7), from
   i32 x 3 and to i32 x 3 in 1/256 m, launchTick u32, flight u8, lifeTicks u16; server -> client, events channel, taken on
   receipt, to each client within 80 m of the landing), `sim::DamageCause` 9 `Gang` (8 is kept for traps.md's `Trap`).
+  Protocol 36: magic.md spell 14 (Ice Peaks, "Ice Peaks replace Permafrost Climb"): `sim::DamageCause` 10 `Frost`, the
+  Turning map `voxel::Map_Spike` 17 (`kTurningMapCount` 18; a `MapCells` / `MapMask` map byte) and the world id
+  `frost_spike` (in `buildHash` through the materials); no byte added.
   Protocol 22: [world-2b2] `scene::DespawnReason` 4 `Left` (open-world.md "Zones", bodies: the body is alive in a sim
   zone the client's player left; the client removes its copy without a tombstone and takes a later spawn of the NetId).
   Protocols 23 and 24 are retired: separate builds of the changes below used them before they were merged (never reuse

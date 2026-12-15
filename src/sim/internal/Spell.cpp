@@ -73,7 +73,7 @@ namespace vortex::sim {
             h = voxel::HashMix64(h, s.floeLifetimeTicks);
             h = voxel::HashMix64(h, s.floeRadiusQ);
             h = voxel::HashMix64(h, s.rimeRadiusQ);
-            h = voxel::HashMix64(h, s.rimeDepth);
+            h = voxel::HashMix64(h, s.peakSpread);
             h = voxel::HashMix64(h, s.rimeLifetimeTicks);
             h = voxel::HashMix64(h, s.shatterRadiusQ);
             h = voxel::HashMix64(h, s.shatterDepth);
@@ -107,7 +107,7 @@ namespace vortex::sim {
                                      uint32_t{s.socketSpacing}, uint32_t{s.pegLengthQ}, uint32_t{s.aimLevel ? 1u : 0u}, uint32_t{s.armTicks},
                                      uint32_t{s.burstRadiusQ}, uint32_t{s.leapMaxTicks}, uint32_t{s.heatLifetimeTicks},
                                      uint32_t{s.heatRadiusQ}, uint32_t{s.scorchDamage}, uint32_t{s.burnTicks}, uint32_t{s.levelFill ? 1u : 0u},
-                                     uint32_t{s.postRadius}, uint32_t{s.postWall}, uint32_t{s.wallStairs ? 1u : 0u}, uint32_t{s.wallProbe}})
+                                     uint32_t{s.postRadius}, uint32_t{s.postWall}, uint32_t{s.wallStairs ? 1u : 0u}, uint32_t{s.peakCount}})
                 h = voxel::HashMix64(h, v);
             const PourDef& p = s.pour;
             for (const uint32_t v : {uint32_t{p.reach}, uint32_t{p.climb}, uint32_t{p.volume}, uint32_t{p.steps}, uint32_t{p.emitSteps}, uint32_t{p.substeps},
@@ -620,41 +620,26 @@ namespace vortex::sim {
             s.drawMaxQ = Q(12.0);
             s.drawZoneRadiusQ = Q(1.5);
         }
-        {   // Permafrost Climb: ice ledges up a faced wall or from a floor hit at its foot; else the full Plume (ice near support).
-            SpellDef& s = t.spells[kPermafrostClimb];
+        {   // Ice Peaks: frost spikes round the aim's floor and a Chill zone over them.
+            SpellDef& s = t.spells[kIcePeaks];
             s.built = true;
-            s.plumeSeedRadius = U8(V(0.375));
-            // The climb (the owner's rework of 2026-12-08): ice ledges every 0.75 m up the faced wall, 4 m high on a tap
-            // (5.2 m at a full charge: 6 ledges), 0.75 m wide, 0.625 m out (ice is slick: room to land), 0.25 m thick.
-            s.riseMax = U16(V(4.0));
-            s.ledgeSpacing = U8(V(0.75));
-            s.ledgeWidth = U8(V(0.75));
-            s.ledgeOut = U8(V(0.625));
-            s.ledgeThick = U8(std::max(1, V(0.25)));
-            // The playtest of 2026-12-09: a floor hit 1.5 m or less from a wall's foot, along the aim or the stroke, climbs
-            // the wall (players aim at the ground in front of it, or draw up from the floor).
-            s.wallProbe = U8(V(1.5));
-            s.plumeRunPops = 400;
-            s.plumeLateral = U16(V(2.0));
-            s.plumeVisitCap = 4000;
-            s.supportReach = U8(std::max(1, V(0.25)));
-            s.fillMap = voxel::Map_Freeze;
+            // Ice Peaks (the owner's remake of 2026-12-14): spikes 1.5 m high round the aim's floor, 0.75 m apart, 3 on a tap
+            // and 5 at a full charge. They have no collider (foliage flags): players and foes walk through them and are
+            // frosted (the Chill zone over them slows; the server's Frost burns after a delay). 10 s, then they unknit.
+            s.riseMax = U16(V(1.5));
+            s.peakCount = 3;
+            s.peakSpread = U8(V(0.75));
+            s.fillMap = voxel::Map_Spike;
+            s.fillCap = 400;
             s.lifetimeTicks = 600;
             s.expiryMap = voxel::Map_Unknit;
-            s.rimeDepth = U8(std::max(1, V(0.25)));
-            s.rimeLifetimeTicks = 480;
-            s.zone.kind = ZoneKind::Root;
-            s.zone.place = ZonePlace::PlumeBox;
+            s.zone.kind = ZoneKind::Chill;
             s.zone.target = ZoneTarget::Enemies;
-            s.zone.durationTicks = 72;
-            s.zone.radiusQ = U16(V(0.5));
-            s.zone.halfHeightQ = U16(V(2.0));
-            s.zone2 = s.zone;
-            s.zone2.kind = ZoneKind::Chill;
-            s.zone2.durationTicks = 180;
-            s.zone2.strength[0] = 6;
-            s.zone2.strength[1] = 60;
-            s.zoneDamage = 15;
+            s.zone.durationTicks = 600;
+            s.zone.radiusQ = Q(0.5);            // past the outer spikes
+            s.zone.halfHeightQ = Q(2.0);
+            s.zone.strength[0] = t.frostSlowQ;
+            s.zone.strength[1] = t.frostLingerTicks;
             s.manaCost = Mana(30.0);
         }
         // The overcharge (magic.md "The overcharge"): 50 % greater at 2 s held, for the same mana. The bar spells that fire
@@ -783,7 +768,8 @@ namespace vortex::sim {
                                  uint32_t{table.lineSpeedMs}, table.gestureReachQ, table.gestureStepQ, table.gesturePathQ,
                                  uint32_t{table.gestureSupportQ}, table.arcSpeedFine, table.arcGravity, uint32_t{table.arcMaxTicks},
                                  uint32_t{table.lobMinTicks}, uint32_t{table.hazardTicks}, uint32_t{table.hazardDamage}, uint32_t{table.pitchHpPerSecond},
-                                 uint32_t{table.burnHpPerSecond}, uint32_t{table.hazardCapHpPerSecond}})
+                                 uint32_t{table.burnHpPerSecond}, uint32_t{table.hazardCapHpPerSecond}, uint32_t{table.frostDelayTicks},
+                                 uint32_t{table.frostLingerTicks}, uint32_t{table.frostHpPerSecond}, uint32_t{table.frostSlowQ}})
             h = voxel::HashMix64(h, v);
         for (const SpellDef& spell : table.spells) h = MixSpell(h, spell);
         for (const uint16_t permille : table.overchargePermille) h = voxel::HashMix64(h, permille);

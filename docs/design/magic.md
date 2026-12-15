@@ -210,7 +210,7 @@ is 0.4 spells/s per player; with the blast's 0.83/s, 10 players make about 12 ca
 | Flash Freeze (Burst x Frost)             | Line    | The ice strip along the polyline (floe on water): a drawn ice bridge                                                                                                                                                                                                                                                                                                                                                    |
 | Punch (Burst x Pressure)                 | Line    | As a tap; the shove points along the stroke's last segment                                                                                                                                                                                                                                                                                                                                                              |
 | Rising Spire (Plume x Metal)             | Rise    | From the start point S to the end point E: a **bridge** when E is 3 m or more away horizontally, each end on the ground or on a wall within 0.5 m, and either E is within 1 m of S's height or the ground under the straight S-E line has a gap (a sample every metre with no solid voxel from 1.5 m over the line down to 1.5 m under the lower end) and the slope is 0.75 or flatter: a knit deck 1.5 m wide and 0.25 m thick (0.375 m when sloped), flush with each end's ground up to its edge and ramping between the edges (from the air row over S's ground to the one over E's), at most as steep as the stairs (a short gap's ramp starts earlier over the lower ground); **stairs** when E is 1 m or more above S and it is no bridge (knit steps 1 m wide, 0.375 m rise, 0.5 m run, along the horizontal S-E line); else the pillar at S. At most 16 m along the slope (10 m before "Longer walls and sloped bridges") |
-| Permafrost Climb (Plume x Frost)         | Rise    | Ice ledges from 0.75 m over S up to E's height on the face, every 0.75 m, alternating sides (a tap: from the wall's foot up 4 m)                                                                                                                                                                                                                                                                                       |
+| Ice Peaks (Plume x Frost)                | Tap     | Hold: more spikes (3 on a tap, 5 at a full charge); no drawing                                                                                                                                                                                                                                                                                                                                                         |
 | Wildfire (Plume x Thermal)               | Rise    | Pitch up the face from S to E                                                                                                                                                                                                                                                                                                                                                                                           |
 | Updraft (Plume x Pressure)               | Rise    | The Lift column at S; its height reaches E's height (3-8 m)                                                                                                                                                                                                                                                                                                                                                             |
 | Molten Pour, Pitchfall, Rune Trap (Flow) | Fall    | Lobbed at E, the release point                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -320,7 +320,7 @@ zone lead (24 ticks: a Dash's shove must wait for the dash, and the readability 
 | Firestorm Sweep | burn a lane | 11 + Burning 18 | 30 + Burning 24 | lead + front | 35 / 30 |
 | Pitchfall | burn an area | splash 14, pitch 11/s | splash 45, pitch 15/s | arc (about 45) | 30 / 25 |
 | Wildfire | burn a face | scorch 14 | scorch 45 | 30 / 30 | 30 / 30 |
-| Rune Trap, Flash Freeze, Permafrost Climb | control | 11, 7, 11 | 30, 20, 15 | | 30 |
+| Rune Trap, Flash Freeze, Ice Peaks | control | 11, 7, Frost 6 HP/s after 1 s | 30, 20, 15 | | 30 |
 | Molten Pour (build) | fill | splash 14 | splash 20 | | 30 |
 
 Pitch, Burning and the hazard cap are 15, 8 and 15 HP/s again, the hot-contact scan every 6 ticks. `Regulation.*`
@@ -462,7 +462,7 @@ day: the drawn spells do not overcharge (they have their own drawing), and the M
 - **One table.** `SpellTable::overchargePermille`, one value per spell id. 1500 for the bar spells that fire at the
   press: Pitchfall, Meteor Leap, Rune Trap, Rebar Lance, the Fireball (since [foe-1] by its charge curve), Shatter
   Spike, Punch. 0 (no overcharge) for the
-  drawn spells (Molten Pour, Rising Spire, Wildfire, Updraft, Permafrost Climb, Barricade Wave, Firestorm Sweep, Flash
+  drawn spells (Molten Pour, Rising Spire, Wildfire, Updraft, Ice Peaks, Barricade Wave, Firestorm Sweep, Flash
   Freeze), the Dash (it does not charge) and the ids not built (16, 17). A drawn spell held still keeps its charged tap
   (at most 1300), as before. `SpellTableHash` (in `buildHash`) covers the table.
 - **What grows.** The overcharge runs through `sim::ChargedSpell` at 1500, the same scale as the charge: the damage
@@ -539,11 +539,10 @@ everything, fix it some how, make fireball scaling with hold, exponential". Our 
 
 ### Punch and Permafrost Climb, reworked (decided 2026-12-08)
 
-The owner: "also rework Punch and Permafrost Climb they dont work". Causes found (headless):
+The owner: "also rework Punch and Permafrost Climb they dont work". Causes found (headless). Permafrost Climb's part
+went with the spell on 2026-12-14 ("Ice Peaks replace Permafrost Climb"; the text is in
+[history](../history/magic/permafrost-climb-2026-12-14.md)):
 
-- **Permafrost Climb** laid the Plume's ice skin, one voxel flat on the face, in every form: a tap and the Rise stroke
-  ran the same plume, so no form made ledges (the bar's "draw up a face: ledges" was false), and a skin of slick ice is
-  nothing to stand on.
 - **Punch** worked in the scripts (G23 "planks broken, shoved 1") but its fist reached only 2.5 m from the eye: at a
   wall farther off it carved air, and its shove capsule ended at 3 m. Offline the shove meets only loose bodies
   (goblins are no spell targets; they take the generic 25 within 2.5 m). The 0.4 s wind-up (`T_z`) stays: the zone lead
@@ -551,47 +550,36 @@ The owner: "also rework Punch and Permafrost Climb they dont work". Causes found
 
 Decided (our recommended answers; same ops, contracts, mana and registry):
 
-- **Permafrost Climb: ledges up the faced wall.** A hit face with a horizontal normal: a column of ice ledges from the
-  floor at the wall's foot under the aim (at most `riseMax` down) up to `riseMax` = 4 m (a tap: 5 ledges; a full charge
-  x 1.3: 5.2 m, 6 ledges), one every 0.75 m (`ledgeSpacing`), 0.75 m wide, 0.625 m out of the face (ice is slick: room
-  to land), 0.25 m thick, alternating left and right of the line so the one above never hangs over the head. A ledge
-  column stands only where the wall is behind it. The Rise stroke is the precise form: the ledges start 0.75 m above
-  its start S (the aim moves to S, as Wildfire's) and climb to its end E's height (at most `riseMax`), following the
-  stroke sideways. A ledge stops at the first solid cell out of the face. A floor or ceiling hit, or a face with no wall
-  behind any ledge, keeps the old sheet (`CastPlanner::PlanPermafrostSheet`); bodies in every ledge cell refuse it
-  (`Missed`). Open: the edge of the loaded world counts as a wall behind a ledge (`VoxelCache` reads it as `kWallId`). Ops as before: one `MapCells(Freeze)` with its Unknit expiry, the Rime box 2
-  voxels into the face behind the ledges, Root and Chill over the box. `stats.steps` counts the ledges.
 - **Punch: reach.** The fist reaches 4 m (`fistRangeQ`, was 2.5), the Shove capsule runs to 4 m (`zone.farQ`, was 3),
   the shove is 16 m/s along the aim (`zone.strength[0]`, was 12) and bodies take up to 16 m/s (`maxBodyKickCmS`). A
   fist in the air still lands 2.5 m out (`dispelRadiusQ`), so the dispel keeps covering the zones at the caster's feet.
 - No wire, protocol or player-rule change; `SpellTableHash` and the cast golden hash change.
 
-Tests: `Magic.PermafrostClimbLaysLedgesUpTheFacedWall`, `Magic.PermafrostClimbIcesAWallFaceAndRimesIt`,
-`Propagate.PlumeLeavesNoFrontCellHanging` (the floor's sheet), `Magic.PunchReachesAPlankWallFourMetresOut`,
-`Magic.PunchTruncatesLiveEnemyZones`.
+Tests: `Magic.PunchReachesAPlankWallFourMetresOut`, `Magic.PunchTruncatesLiveEnemyZones`.
 
-### Permafrost Climb at a wall's foot (decided 2026-12-09)
+### Ice Peaks replace Permafrost Climb (decided 2026-12-14)
 
-The owner's 4-player playtest (live game a1638d1): "permafrost seems un updated". The rework above is in that build
-(engine ce786bd is an ancestor of 13750bc and of the live engine), and the server plans it: the server path and the
-offline path are the same `PlanPermafrostClimb`. The HUD's name, hint and icon were the reworked ones. The cause: only
-a hit on a face with a horizontal normal made ledges. Players aim at the ground in front of a wall, or draw the stroke
-up from the floor at its foot (the Rise aims at its start S), and a floor hit laid the old flat sheet. Owner check 48
-even listed "click at the floor: the old ring of ice at the base".
+The owner: "Permafrost climb ... seems useless cause player cant use it to climb short height between platform to stand,
+lets remake spell to make few Ice Peaks which will be passthough as leaves but apply frost effect on players/enemies
+vignette (also implement for in fire status) it slows movement and camera rotation, periodical damage after delay".
+Spell 7 (Plume x Frost) is now **Ice Peaks** (spell 14 in "The sixteen spells"); the ledges, the sheet and their tests
+went (the text is in [history](../history/magic/permafrost-climb-2026-12-14.md)). Decided (our recommended answers):
 
-Decided (our recommended answer): **a floor hit at a wall's foot climbs the wall.** On a floor hit, the planner walks
-the floor's air row from the hit's seed along the main horizontal axis of the stroke (S to E, in q) or, for a tap, of
-the aim (the eye to the hit, in q), for at most `wallProbe` voxels (1.5 m), then along the other axis when it is not
-zero (an oblique aim at a wall). The first solid cell with a second solid cell over it is the wall: its face (the
-normal against the walk) is the face the ledges climb, from that floor. A one-voxel step (a kerb), a film or water in
-the way, or the edge of the play area (the operator's walls) ends the walk; with no wall in reach the sheet stays, as
-before. Integers only (the axes come from integer q vectors). No op, wire, protocol or player-rule change;
-`SpellTableHash` changes (`wallProbe` is hashed); the cast golden hash does not (its Permafrost casts hit a face, or a
-floor with no wall near). The bar's hint is now `wall or its foot: ledges, draw up: height`.
+- **Spikes, no collider.** A new world id `frost_spike` (conjured, foliage flags: no collider, weightless) and the map
+  `Map_Spike` 17 (air to `frost_spike`; Heat and Shatter turn it to air, Unknit at its lifetime). Players, goblins and
+  bodies pass through, as through leaves. It does not burn (no fire class): Heat melts it.
+- **Frost.** One Chill zone over the spikes slows the enemies in it (the movement rule's Chill: predicted, no correction)
+  and the server frosts them ("Frost" under "Damage and hazards"): damage over time after a delay, a short linger,
+  thawed by Burning. The turn slows by the same cut on the client (the input carries the absolute yaw and pitch, so
+  the server needs nothing). Goblins and the gang step slower while frosted.
+- **Vignette.** The own player's edge: cold blue while chilled, a flickering orange while burning, through the present
+  pass's edge (the damage edge now has a colour; no full-screen quad, L6).
+- `DamageCause::Frost` 10, `Map_Spike` 17: protocol 36 (34 and 35 are the traps and the view distance). No player-rule change (`kPlayerRuleRevision` stays).
 
-Test: `Magic.PermafrostClimbAtAWallsFootClimbsTheWall` (a tap at the floor 0.75 m out lays the same 5 ledges and no
-sheet; a stroke from the floor up the face climbs it; an oblique aim climbs it; a kerb and open ground keep the sheet;
-with `wallProbe` 0, the live build's rule, the same floor tap lays the sheet).
+Tests: `Magic.IcePeaksRaiseSpikesRoundTheAimsFloor`, `Magic.IcePeaksLetEnemiesThroughAndFrostThem`,
+`Magic.FireThawsFrostAndMeltsIcePeaks`, `Magic.IcePeaksFrostAGoblin`, `GoblinBrain.AFrostedGoblinStepsSlower`,
+`ChargeLook.AChillSlowsTheTurnByItsCut`, `HudCanvas.EdgeVignetteKeepsTheStrongestRequestsColour`,
+`GoblinWire.TheGangsThrowsAndKindsRoundTrip` (cause 10).
 
 ### Longer walls and sloped bridges (decided 2026-12-08)
 
@@ -829,7 +817,7 @@ metal up to the hands; the next pulses are refused `Missed` and cost nothing.
    ghost of the zone. Only direct damage acts at once, and the streak or arc was the warning. The caster's own Meteor
    Leap and Dash move it at once: they are its own input, as a jump is.
 3. **Matter that rises out of the ground in front of players shows a 0.3 s ghost first** (Barricade Wave, Rising
-   Spire, Permafrost Climb's ledges). Matter that follows a visible projectile (a Flow's arc, a Pierce's streak)
+   Spire, Ice Peaks). Matter that follows a visible projectile (a Flow's arc, a Pierce's streak)
    appears where it lands.
 4. **Each world state has one look**: knit iron violet-grey with seams (cracking in its last 2 s); slag bright
    orange; hot metal orange glow; rimed a pale, frost-veined base colour; ice pale glassy cyan; floe a shade bluer;
@@ -873,8 +861,8 @@ Ranked by how much fun they are:
    after a Thermal hit. That is the counter-build loop.
 4. **Quench.** Frost on hot metal makes it plain again; Frost on pitch makes walkable ice; Frost on fire puts it out.
 5. **Vertical play and movement.** Updraft onto a Rising Spire's top; a Rebar peg ladder up to a ledge (three lances,
-   six pegs: about 6.4 m in 10 s); Meteor Leap over the ditch onto the wall walk, then a Dash along it; Permafrost
-   Climb against Wildfire on the same wall face.
+   six pegs: about 6.4 m in 10 s); Meteor Leap over the ditch onto the wall walk, then a Dash along it; Ice
+   Peaks at a stair's foot against the climbers.
 6. **Displacement and traps.** A Punch into your own Barricade (the enemy stops against it and eats a blast); Meteor
    Leap's slam on a plank bridge drops it; a Rune Trap at a stair's head, then a Punch off the battlement while the
    target is rooted (a fall of 4 m or more hurts, M2a).
@@ -938,7 +926,7 @@ plating's 25 s life and its 2 s crack set the rhythm: a breach window opens ever
   before. E use and Q crate (mechanisms.md); V view. The editor keeps its keys while F1 is open.
 - **Spell bar** (bottom centre, `DrawSpellBar`): two pages of 8 slots (FIGHT: Fireball (spell 9, slot 1,
   the default selection), Rebar Lance, Shatter Spike, Firestorm Sweep, Pitchfall, Flash Freeze, Punch, Dash; BUILD: Barricade Wave, Rising Spire, Molten Pour,
-  Updraft, Meteor Leap, Permafrost Climb, Wildfire, Rune Trap). Each slot is 22 x 22 px at text scale 1 with a 9 x 9
+  Updraft, Meteor Leap, Ice Peaks, Wildfire, Rune Trap). Each slot is 22 x 22 px at text scale 1 with a 9 x 9
   pixel icon in its element's colour (a light tint for highlights; one quad per run of a row, about 20 quads an icon)
   and its key digit. The selected slot is raised 3 px with a 2 px frame in its element's colour; a dark fill shrinks
   from the top while the gap between spells runs; a dimmed icon with a red line under it when the mana does not cover
@@ -1379,7 +1367,7 @@ which op to emit, so no op rule changes.
 | Rising Spire | 15 s | Long enough to climb off onto a wall |
 | Molten Pour shell | 25 s | Repair is the defenders' slow tool |
 | Rebar pegs | 20 s | A climbing route, briefly: three lances (six pegs) live at once |
-| Ice (Rune Trap's patch, Permafrost Climb, Flash Freeze film) | 12 s / 10 s / 12 s | Control, not terrain |
+| Ice (Rune Trap's patch, Ice Peaks' spikes, Flash Freeze film) | 12 s / 10 s / 12 s | Control, not terrain |
 | Floe (Flash Freeze bridge) | 15 s | Crossing a moat under fire |
 | Rime | 8 s | A combo window for a teammate |
 | Hot metal | 4 s, then Cool | A short punish |
@@ -1535,7 +1523,7 @@ and timber never catches. Heat has no Ignite rows yet in either (they would leav
   under a ceiling); `MapMask(Heat)` over `Contact` (beams and the floor above catch, ice melts).
 - Players: 20 to enemies in the plume's cells; pitch 15 HP/s.
 - Bytes **0.25-0.75 KB**, plus spread; work about **0.2 ms**, plus spread.
-- Counter: Permafrost Climb freezes the face back; Frost quenches.
+- Counter: Frost quenches; Ice Peaks at the face's foot frost who comes through the fire.
 
 **7. (removed 2026-12-09) Meltdown Beam.** Spell 9 (Pierce x Thermal) is the Fireball ("The Fireball and LMB, the
 hands", "The overcharge"). The beam's text is in
@@ -1666,20 +1654,20 @@ other effect on a player does ("Why zones, and why the lead").
   **0.15-0.35 KB**; work: the trigger test about 0.001 ms per rune per tick, the burst about 0.1 ms.
 - Counter: look for the mark; Punch it; blast it or burn it; walk round it; wait 60 s.
 
-**14. Permafrost Climb (Plume x Frost): encases ladders, archers and murder holes.**
-- At a wall (a horizontal face), or on the floor 1.5 m or less from its foot: a column of ice ledges, "Punch and
-  Permafrost Climb, reworked" and "Permafrost Climb at a wall's foot"; the Plume below is the floor or ceiling form.
-- Plume `rf` 3, `riseMax` 48. Ice over the `Rise` cells within 2 voxels of support and the `Front` cells that are
-  skin or join the ice (a floor hit in the open makes a ring of ice at the base, never voxels hanging 6 m up), so
-  openings up to 0.25 m deep (slits, murder holes) are plugged; ice ledges every metre (as Rising Spire's) with a
-  0.3 s ghost.
-- Ops: `MapMask(Freeze)`; `MapShape(Rime, box over the face, 2 voxels deep)` (primes it brittle). Registry: Unknit
-  (ice) at 10 s, Thaw (rime) at 8 s, both usually the cheap form.
-- Zones: **Root** 1.2 s, then **Chill** 3 s, over the plume's box, `T_z`, enemies; 15 damage. Their capsules are
-  excluded from the ice, and presentation draws an encasing shell for the root.
-- Bytes: ice 0.25-0.6 KB (a face sheet runs along its plane), Rime 27, Thaw 27, Unknit 27 B to 0.6 KB, 2 zones 80,
-  `CastFx` 32: **0.45-1.4 KB**; work about **0.3 ms**.
-- Counter: Wildfire melts it (and whoever stands on it); blasts; a Punch shatters the ledges.
+
+
+**14. Ice Peaks (Plume x Frost): a row of frost spikes that slow and freeze who walks through.**
+- At the aim's floor (a wall or ceiling hit: the floor under it, at most `riseMax` down; none: where the aim is, hanging):
+  `peakCount` 3 spikes in a row across the aim, `peakSpread` 0.75 m apart; a charge adds up to 2 behind the row (5 at
+  a full charge). Each stands on the floor nearest its column (2 voxels up to 3 down), `riseMax` 1.5 m high (x 1.3 at
+  a full charge): a third 3 x 3 voxels, a third a plus, the top a single voxel; only air cells take it (`fillCap` 400).
+- Ops: one `MapCells(Spike)` (`frost_spike`: no collider). Registry: Unknit at 10 s.
+- Zone: **Chill** (6/16 slower, a 1 s tail) over a y-cylinder round the spikes, out 0.5 m past the far ones, 2 m up and
+  down, for 10 s, enemies. The server frosts whoever stands in it ("Frost"); the zone ends when no spike's middle column
+  is left. No direct damage.
+- Bytes: spikes 0.2-0.5 KB, Unknit 27 B to 0.4 KB, 1 zone 40, `CastFx` 32; work about **0.1 ms**.
+- Counter: a Fireball or any Heat melts them; a Punch's Shatter breaks them; walk round the cluster; Burning thaws
+  Frost.
 
 **15. Shatter Spike (Pierce x Frost): pierces and primes a wall for a teammate.**
 - Pierce `r` 1.5, `power` 64, budget 2 688 (c: 1 m of stone), at most 3 m.
@@ -1709,7 +1697,7 @@ other effect on a player does ("Why zones, and why the lead").
 | | Metal | Thermal | Pressure | Frost |
 |---|---|---|---|---|
 | **Flow** | Molten Pour: slag shell and pool, sets in 1 s, 25 s | Pitchfall: burning carpet, fire climbs | Meteor Leap: the caster's long jump on the lob's arc, a slam: Pin, Shatter, load check with `extraLoad` | Rune Trap: a static rune, 60 s; Root, Chill and an ice patch when an enemy steps on it |
-| **Plume** | Rising Spire: pillar, ledges, ride-up Lift, 15 s | Wildfire: pitch up the face, Heat on contact | Updraft: Lift zone 1.5 s | Permafrost Climb: ice plugs and ledges, rime, Root |
+| **Plume** | Rising Spire: pillar, ledges, ride-up Lift, 15 s | Wildfire: pitch up the face, Heat on contact | Updraft: Lift zone 1.5 s | Ice Peaks: spikes with no collider, Chill and Frost |
 | **Pierce** | Rebar Lance: two sockets + horizontal pegs, Root | Fireball (the basic spell: a fast ball, Heat, a small blast, Burning); held 2 s it overcharges (x 1.5) and carves oak | Dash: the caster 8 m along the aim in 0.3 s, an Impulse along the path | Shatter Spike: bore, Rime capsule, Chill |
 | **Burst** | Barricade Wave: 4.5 x 1.5 m wall, 20 s | Firestorm Sweep: a fire front 4 m wide travels 8 m, Heat, 15 and a shove | Punch: a 2.5 m blow, Shove, a light carve, dispel and release | Flash Freeze: floe bridge, ice, Root + Chill |
 
@@ -1872,6 +1860,13 @@ zones of every kind across two clients, a truncation among them) gives **0 corre
 - **Hazard scan**, every 6 ticks: the voxel ids within one voxel of each player's capsule. Pitch: 15 HP/s; a `Hot` id
   (slag, hot metal) face-touching the capsule: 10 HP/s. At most one Thermal hazard per tick, the highest; Burning
   (8 HP/s) does not stack with it above 15 HP/s.
+- **Frost** (Ice Peaks; `sim::Frost` in `CastContext::frost` and `goblinFrost`), on the hazard scan's ticks: a player in
+  a live Ice Peaks zone (its team mask and spared players apply) or a goblin in it is frosted until `frostLingerTicks`
+  (1 s) after the last scan that found it there. From `frostDelayTicks` (1 s) after it was first frosted it takes
+  `frostHpPerSecond` (6 HP/s, within the hazard cap) as `DamageCause::Frost`, credited to the caster: the server's
+  damage path applies the party and `friendly_fire` rules. Burning ends it at once. A frosted goblin or gang member steps
+  `frostSlowQ` (6/16) slower (`sim::SlowFrostedFoes`); a player is slowed by the zone's Chill, as by any Chill. An
+  Ice Peaks zone ends on the first scan with no `frost_spike` left in its spikes' middle columns.
 - **Fall damage** after a Lift waits until landing: a launched player who lands takes none for that fall (`Lifted`), so
   a juggle sets up shots and never kills by itself.
 - None of it is predicted: health is server state in the snapshot (M2a).
@@ -1991,7 +1986,7 @@ its own byte. `MessageType` 30 stays kept for `SpawnChoice`.
 |---|---|---|
 | Cast streak, arc or wisp (`CastFx`) | 32 particles | every spell |
 | Impact burst, one shape per element | 120 (angular sparks, embers, rings, hexagonal shards) | every spell |
-| Ghost of rising matter | a translucent box from the spell table at the hit, 0.3 s | Barricade, Spire, Permafrost ledges |
+| Ghost of rising matter | a translucent box from the spell table at the hit, 0.3 s | Barricade, Spire, Ice Peaks |
 | Band dust (knit or ice rising) | 40 per band | Metal, ice spells |
 | Zone ring (contracting) | 48 particles or a ground ring | zones |
 | Lift streaks | 20 per second per zone | Updraft, Rising Spire |
@@ -2088,7 +2083,7 @@ Bytes are (c) from "How the bytes are counted" (aligned / worst aim with an over
 | Dash | 0, 1 zone | 75 | 0.2 k (the path trace) | 0.02 |
 | Punch | 1 carve + island ops, 0-3 cancels (+ Shatter), 2 zones | 200-800 | 1-9 k (+ site check on the structure credit) | 0.1-1 |
 | Rune Trap | 0, 1 zone (+ at the burst: 1 cancel, 2 zones, 1 mask, Unknit) | 150-350 | 0.3 k (+ 1 k at the burst; the trigger test about 10 units per rune per tick) | 0.03 (+ 0.1) |
-| Permafrost Climb | 2 (+ Thaw, Unknit), 2 zones | 450-1 400 | 3 k | 0.3 |
+| Ice Peaks | 1 (+ Unknit), 1 zone | 300-900 | 1 k | 0.1 |
 | Shatter Spike | 2 + island ops (+ Thaw), 1 zone | 150-1 300 | 3-20 k | 0.3-2 |
 | Flash Freeze | 2 (+ Unknit), 2 zones | 250-750 | 1.5 k | 0.15 |
 
