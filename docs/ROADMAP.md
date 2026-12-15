@@ -456,6 +456,17 @@ stage 5 of [design/fog.md](design/fog.md). [pz-1] built; the rest not built. The
 12. **[fog-2], [fog-3]** with the re-check's changes (the moving sun, weather fog, the skip rule); **[phys-5]**'s water
     after [spread-S4]; **[pz-6], [trap-4]** tuning after the owner plays.
 
+### The goblin mines (planned 2026-12-15)
+
+The owner's request: "reworking goblins cave to mines with huge rooms, scaffolding, miners staff, good visual style of
+location"; then "weak gamedesign of location, corridor small rooms, no note that this was mines, no story of location".
+Designed in [design/goblin-mines.md](design/goblin-mines.md); not built. Efforts (e):
+
+1. **[mine-1] The halls and the timber** (5-6 d), after the castle terrain branch is in main.
+2. **[mine-2] The look and the story** (3-4 d); the owner looks at 6 pictures and reads the notes.
+3. **[mine-3] The miners** (3-4 d), after [pz-2].
+4. **[mine-4] Dangers and sound** (2 d). Then [site-4] uses the same parts.
+
 ### Cleanup and optimization tour (planned 2026-12-07)
 
 Approved by the owner on 2026-12-07, started with P0 and D1: [design/cleanup.md](design/cleanup.md) "Plan" (documents D1-D3, refactors R1-R8, measured
