@@ -490,7 +490,7 @@ TEST(LandStructures, TheMineHasTwoWaysToEveryFight) {
     EXPECT_TRUE(Has(r, BenchCheck::Route, "planted: both ways shut")) << Lines(r);
 }
 
-// goblin-mines.md "Reach": the chief's capsule (1.65 x 0.53 m, sim::GoblinRules' step of 0.6 m) walks from its home to the
+// goblin-mines.md "The plan": the chief's capsule (1.65 x 0.53 m, sim::GoblinRules' step of 0.6 m) walks from its home to the
 // corners of the Mother Lode and up the low drift to the Great Dig.
 TEST(Bench, TheChiefWalksTheWholeMotherLodeAndTheLowDrift) {
     const BenchResult mine = MineOn("flat");

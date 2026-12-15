@@ -438,7 +438,7 @@ TEST(LandStructures, EveryLivedInRoomIsFurnishedAndLit) {
 TEST(LandStructures, GoblinDungeonGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::GoblinDungeon});
     std::printf("Goblin dungeon golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x28065bb6c1e288e1ull);
+    EXPECT_EQ(hash, 0x4728105417128bf5ull);
 }
 
 // In a cave the goblin mine stands in the chamber, its shift hall's floor on the tunnel's floor, and names the floors the
@@ -491,7 +491,7 @@ TEST(LandStructures, TheMineKeepsItsRockCover) {
     EXPECT_TRUE(MineRockCoverOf(*w.map, w.land, w.plan.sites[0]).empty());
 }
 
-// goblin-mines.md "Lights": the plan has at most 30 lights, and from every walk target at most 12 of those the game draws
+// goblin-mines.md "The visual style": the plan has at most 30 lights, and from every walk target at most 12 of those the game draws
 // there (voxel::kMineLightReach) can meet a view of 90 x 60 degrees, in any of 16 directions.
 TEST(LandStructures, TheMineKeepsItsLightBudget) {
     const StructureWorld& w = StructureSetup();

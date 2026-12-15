@@ -280,7 +280,7 @@ export namespace vortex::voxel {
     /// the low drift); none for any other kind.
     LandTraps LandTrapsOf(const LandStructureSite& site);
 
-    /// @brief The farthest a mine's light is drawn from the camera (goblin-mines.md "Lights"), metres: the halls behind the
+    /// @brief The farthest a mine's light is drawn from the camera (goblin-mines.md "The visual style"), metres: the halls behind the
     /// rock cost nothing.
     inline constexpr float kMineLightReach = 35.0f;
     /// @brief The least rock over the halls of a goblin mine (goblin-mines.md "What stands today, and the space there is").

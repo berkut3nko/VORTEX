@@ -279,7 +279,8 @@ the machine, so the GPU figures are noisy).
   (48 goblins in 4 packs, 4 players, 1200 ticks): the step costs 0.0075 ms mean, 0.048 ms max per tick (11 353 sight
   rays, 16 slams, 4 charges, 10 retreats). `--goblins` (G28): 6 kills, 2 hits on the player; the script now blasts from
   frame 60, as the faster goblins killed a player who waited until frame 240 (12 hits in 4 s, the player slain at
-  tick 232). `vortex_server ... --dungeon --min-goblin-kills 1 --ticks 12000` (the [chr-3] command): 12 kills,
+  tick 232; from frame 90 in the goblin mine, whose first goblin swings by frame 75).
+  `vortex_server ... --dungeon --min-goblin-kills 1 --ticks 12000` (the [chr-3] command): 12 kills,
   hashes equal, both `Entities: ... agree`, no check mismatch, the step 0.0047 ms mean, 0.91 ms max, 10 retreats; the
   bots kill from range, so no goblin hit them. With `--dungeon-passive` (the bots walk on and never fight, 30 000
   ticks): 24 hits, 200 hp, both bots slain once in the first rooms, hashes equal, entities agree, no check mismatch,

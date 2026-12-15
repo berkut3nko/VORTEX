@@ -137,7 +137,7 @@ namespace vortex::voxel::landbuild {
         MineTimber(F);
         MineGear(F);
 
-        // The places, for the cameras (goblin-mines.md "Pictures that decide") and the tests: (u, v, height).
+        // The places, for the cameras (goblin-mines.md "The visual style") and the tests: (u, v, height).
         room("shift", {-5, -6, F}, {9, 6, F + 6}, {-3.5f, 0, F + 1.6f}, {9, 0, F + 1.2f});
         room("bunks", {-4, 8, F}, {5, 16, F + 4}, {0, 8.5f, F + 1.6f}, {1, 15, F + 1});
         room("store", {-4, -16, F}, {5, -8, F + 4}, {0, -8.5f, F + 1.6f}, {1, -15, F + 1});
@@ -290,7 +290,7 @@ namespace vortex::voxel::landbuild {
         Table(-2.5f, -3.75f, 1.0f, 0.5f, F, F + 0.875f);
         Box(2.0f, -6.0f, 7.0f, -5.75f, F, F + 2.0f, m.planks);
         LampPost(-3.5f, -2.5f, F);
-        LampPost(7.0f, 4.5f, F);
+        for (const float v : {-4.5f, 4.5f}) LampPost(7.0f, v, F);
         // The bunks: 4 beds of 2 levels along the back wall, the set table.
         for (const float u : {-3.75f, 1.25f}) {
             Bed(u, 16.0f, 1.0f, F);
