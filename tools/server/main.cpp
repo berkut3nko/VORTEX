@@ -224,6 +224,25 @@ namespace {
         return v ? std::atof(v->c_str()) : fallback;
     }
 
+    /// After a hash difference: the chunks of `box` that differ between the server and the bot's world (the first 8).
+    void LogDifferingChunks(const net::Server& server, const net::SyncBox& box, const voxel::World& world, size_t bot) {
+        uint32_t differ = 0;
+        std::string list;
+        for (int z = box.min.z; z < box.Max().z; ++z)
+            for (int y = box.min.y; y < box.Max().y; ++y)
+                for (int x = box.min.x; x < box.Max().x; ++x) {
+                    const glm::ivec3 c(x, y, z);
+                    uint64_t mine = voxel::kAirChunkHash;
+                    const bool loaded = voxel::ChunkHashAt(world, c, mine);
+                    const voxel::WorldHashResult of = server.Hash(net::SyncBox{c, glm::ivec3(1)});
+                    voxel::WorldHashResult own;
+                    if (mine != voxel::kAirChunkHash) own.hash += voxel::WorldHashTerm(c, mine);
+                    if (loaded && of.Complete() && own.hash == of.hash) continue;
+                    if (++differ <= 8) list += std::format(" ({}, {}, {}){}", x, y, z, loaded ? "" : " not loaded");
+                }
+        Log::Info("Client {}: {} chunk(s) differ from the server's:{}", bot, differ, list);
+    }
+
     /// [mech-1] Every server mechanism has a copy on the bot with the same newest segment and position now.
     bool MechanismsAgree(net::Server& server, const net::Bot& bot) {
         const sim::Simulation* b = bot.GetSimulation();
@@ -1837,6 +1856,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
                   i, simulation ? "attached" : "not attached", client.AppliedOpSeq(), server.LastOpSeq(), client.JoinOpSeq(), cs.eventsApplied,
                   static_cast<double>(cs.eventBytes) / 1024.0, cs.duplicateEvents, cs.probeMismatches, cs.skippedChunks, cs.unsyncedChunks, ch.hash,
                   equal ? "equal" : "DIFFERENT");
+        if (simulation && ch.hash != sb.hash) LogDifferingChunks(server, client.SyncWindow(), simulation->World(), i);
         Log::Info("{}", net::DescribeBotJoin(*bot.bot, tickSeconds));
         {
             // Event latency (server ticks from an event being made to this bot applying it), for the

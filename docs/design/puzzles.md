@@ -304,7 +304,7 @@ The device core, offline only (`vortex.sim:puzzle`, `src/sim/Puzzle.cppm`; the g
 | `rune-pair` | 2 runes | Pitchfall into the basin, Flash Freeze on the face |
 | `brazier-ring` | 4 braziers, all lit at once | 4 Fireballs |
 | `frozen-channel` | a plate across 8.5 m of water (60 kg) | 2 Flash Freezes (the far one first leaves no step), then a walk over the ice |
-| `weight-plate` | a plate (120 kg) | Barricade Wave on it; 2 players or a heavy crate also do |
+| `weight-plate` | a plate (120 kg) | Barricade Wave from the floor beside it; 2 players or a heavy crate also do |
 | `vane-shaft` | a vane 5.5 m up a chimney, wanted half a turn on | 2 Updrafts (a Rising Spire's launch also turns it) |
 | `vault-of-three` | 3 runes in the order of their gold pips | Barricade Wave, Pitchfall, Flash Freeze |
 

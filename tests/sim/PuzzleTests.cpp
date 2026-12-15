@@ -175,6 +175,7 @@ namespace {
                     const sim::CastSpellResult r = Cast(spells[k], step.aim);
                     if (r.refusal != sim::SpellRefusal::None && why)
                         *why += std::string("step ") + std::to_string(k) + " refused: " + sim::ToString(r.refusal) + "; ";
+                    if (why && r.refusal == sim::SpellRefusal::None) *why += "step " + std::to_string(k) + " hit y " + std::to_string(r.hitQ.y) + " z " + std::to_string(r.hitQ.z) + "; ";
                 }
                 for (uint32_t i = 0; i < step.waitTicks; ++i, ++t) {
                     Tick();

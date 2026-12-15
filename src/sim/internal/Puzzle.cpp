@@ -442,9 +442,10 @@ namespace vortex::sim {
             }
             const auto plate = static_cast<uint8_t>(b.Plate(Element::Frost, 0.0, -3.625, 1.5, 60));
             b.Seal({plate});
-            // Two floes from the near bank, the far one first: the film of the second ends in a step down on the way across.
-            b.Cast(b.Metres(0.0, 0.0, 7.5), kFlashFreeze, b.Metres(0.0, -0.125, -0.5), 45);
-            b.Cast(b.Metres(0.0, 0.0, 7.5), kFlashFreeze, b.Metres(0.0, -0.125, 3.0), 60);
+            // Two floes from the near bank, the far one first (the film of the second ends in a step down on the way
+            // across). The second is aimed at open water: a Flash Freeze on a floe makes no new one.
+            b.Cast(b.Metres(0.0, 0.0, 7.5), kFlashFreeze, b.Metres(0.0, -0.125, -1.0), 45);
+            b.Cast(b.Metres(0.0, 0.0, 7.5), kFlashFreeze, b.Metres(0.0, -0.125, 4.0), 60);
             b.Walk(b.Metres(0.0, 0.0, -3.5), 60, plate);
             b.Views(b.Metres(0.0, 0.0, 9.5), b.Metres(0.0, 4.5, 10.5), b.Metres(0.0, 0.0, -2.0));
         }
@@ -455,7 +456,9 @@ namespace vortex::sim {
             b.GateWall(6.0);
             const auto plate = static_cast<uint8_t>(b.Plate(Element::Metal, 0.0, -1.0, 3.0, 120));
             b.Seal({plate});
-            b.Cast(b.Metres(0.0, 0.0, 4.0), kBarricadeWave, b.Metres(0.0, 0.0, -1.0), 240, plate);
+            // The wall rises from the floor beside the plate (a ray that meets the plate itself finds no ground to rise
+            // from) and runs sideways over it.
+            b.Cast(b.Metres(2.0, 0.0, 4.0), kBarricadeWave, b.Metres(2.0, 0.0, -1.0), 240, plate);
             b.Views(b.Metres(0.0, 0.0, 5.0), b.Metres(0.0, 4.0, 6.5), b.Metres(0.0, 0.5, -3.0));
         }
 

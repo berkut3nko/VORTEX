@@ -127,7 +127,7 @@ TEST(PuzzleSession, ABotSolvesAPuzzleUnderLossAndEveryClientAgrees) {
 TEST(PuzzleSession, AHalfSolvedSiteKeepsItsStateWhenItsZoneEnds) {
     Field f(ZonedField());
     ASSERT_TRUE(f.started);
-    // Built by the player 100 m out in a zone of its own, inside the spawn zone's reach as well.
+    // In the spawn zone's reach, but built by a player who stands past it, in a zone of its own.
     const net::PuzzleSiteDesc site{"rune-pair", 3, glm::ivec3(800, kGround, 0)};
     const sim::PuzzleTemplate t = Template(site);
     f.server.SetPuzzles(std::array{site});
@@ -135,7 +135,7 @@ TEST(PuzzleSession, AHalfSolvedSiteKeepsItsStateWhenItsZoneEnds) {
     Field::Bot& b = f.AddBot(Stand);
     ASSERT_TRUE(f.Join());
     const uint8_t sa = a.client->Slot(), sb = b.client->Slot();
-    ASSERT_TRUE(f.server.TeleportPlayer(sa, Beside(site)));
+    ASSERT_TRUE(f.server.TeleportPlayer(sa, Beside(site, 44.0f)));
     ASSERT_TRUE(Until(f, [&] { return f.server.ZoneCount() == 2 && f.server.PuzzleBuilt(site.key); })) << f.server.PuzzleLine();
     const uint32_t first = f.server.ZoneOfSlot(sa);
     ASSERT_EQ(f.server.PuzzleDevicesLive(sa), 3u);
@@ -155,10 +155,10 @@ TEST(PuzzleSession, AHalfSolvedSiteKeepsItsStateWhenItsZoneEnds) {
     // The ice goes: the rune's hold runs.
     ASSERT_NE(laid(*cold, 0), 0u);
     const uint32_t stopped = f.server.TickNumber();
-    // b comes: the two zones become one, and the site is built there.
-    ASSERT_TRUE(f.server.TeleportPlayer(sb, Beside(site, 3.0f)));
-    ASSERT_TRUE(Until(f, [&] { return f.server.ZoneOfSlot(sa) == f.server.ZoneOfSlot(sb) && f.server.PuzzleDevicesLive(sb) == 3; })) << f.server.PuzzleLine();
-    EXPECT_EQ(f.server.ZoneCount(), 1u) << "a zone ended";
+    // It comes nearer, into the spawn zone, where b is: its own zone ends, and the site is built in the other one.
+    ASSERT_TRUE(f.server.TeleportPlayer(sa, Beside(site, -40.0f)));
+    ASSERT_TRUE(Until(f, [&] { return f.server.ZoneCount() == 1 && f.server.PuzzleDevicesLive(sb) == 3; })) << f.server.PuzzleLine();
+    EXPECT_EQ(f.server.ZoneOfSlot(sa), f.server.ZoneOfSlot(sb));
     EXPECT_EQ(lit(sb), 1u);
     // Both leave and a comes back alone: whatever zone holds the site, its state is the same.
     ASSERT_TRUE(f.server.TeleportPlayer(sa, glm::vec3(-400.0f, kGroundMetres + 0.1f, 0.0f)));
@@ -198,7 +198,7 @@ TEST(PuzzleSession, AnIdleCellTakesThePuzzleBackToItsStart) {
     Field::Bot& b = f.AddBot(Stand);
     ASSERT_TRUE(f.Join());
     const uint8_t sa = a.client->Slot(), sb = b.client->Slot();
-    const glm::ivec3 chunk = voxel::VoxelToChunk(site.origin);
+    const glm::ivec3 chunk = voxel::VoxelToChunk(site.origin - glm::ivec3(0, 1, 0));   // its floor
     ASSERT_TRUE(f.server.TeleportPlayer(sa, Beside(site)));
     ASSERT_TRUE(f.server.TeleportPlayer(sb, Beside(site, 2.0f)));
     ASSERT_TRUE(Until(f, [&] { return f.server.PuzzleBuilt(site.key); })) << f.server.PuzzleLine();
