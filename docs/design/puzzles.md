@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| Status | Designed 2026-12-10. `[pz-1]` built 2026-12-10 (offline: the device core and the `rune-pair` shrine; "[pz-1] as built" below). |
+| Status | Designed 2026-12-10. `[pz-1]` built 2026-12-10 (offline: the device core and the `rune-pair` shrine; "[pz-1] as built" below). `[pz-2]` built 2026-12-15 (devices in a session, five more templates; "[pz-2] as built" below). |
 | Decided | - The owner, 2026-12-10, verbatim: "design volumetric fog, more structures, more physical simulations/interactions, traps, harder Summit parkour, make it as quest game of applying right spells, deesign puzzles as in Genshin Impact".<br>- Us (this design, 2026-12-10): puzzles use the genre's well-known ideas (element switches, braziers, frozen crossings, wind, plates and weights, timed trials, a chain of seals that opens a reward). Every puzzle is ours: made of Shredborne's 16 spells, its voxel ids, its mechanisms and its land. We copy no other game's puzzles, names or look.<br>- Us: open questions 1-10 below are settled with the recommended answer when their stage starts, unless the owner objects. |
-| Next | `[pz-2]`: devices in a session and the first set (ROADMAP "Next", "Play design"). |
+| Next | `[pz-3]`: quests and progress (ROADMAP "Next", "Play design"). |
 | Open | "Open questions" 1-10, each with the recommended answer (settled for `[pz-1]`: [history/puzzles/pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md)). |
-| History | - [history/puzzles/pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md): `[pz-1]` as built, the open questions settled, the decisions taken while building |
+| History | - [history/puzzles/pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md): `[pz-1]` as built, the open questions settled, the decisions taken while building<br>- [history/puzzles/pz-2-2026-12-15.md](../history/puzzles/pz-2-2026-12-15.md): `[pz-2]`, the decisions and the review |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate; every (e) names the measurement that replaces it. Code read at engine `81b2fb1` (protocol 32, `sim::kPlayerRuleRevision` 10); the summit tower at slot1 engine `1f4487e`. |
 
 Related: [magic.md](magic.md) (the 16 spells, "Readability rules", "Combos and counters": the states puzzles read),
@@ -285,6 +285,29 @@ The device core, offline only (`vortex.sim:puzzle`, `src/sim/Puzzle.cppm`; the g
   template solved by its solution within its ticks + 10 %, not without spells, not with the wrong element, not by 40
   blasts and 10 Fireballs, a lone rune going dark, the store across a rebuild and a reset, the hint).
 
+## [pz-2] as built
+
+- **Devices.** `sim::StepPuzzles` drives the five kinds (table "Devices"). A plate weighs with `sim::BodyWeight`,
+  `sim::ConjuredWeight` and 80 kg per player (`sim::kPlayerWeight`). A vane turns a quarter for each Pressure zone that
+  starts in its box while the wheel stands.
+- **The server.** `net::Server::SetPuzzles` takes the sites; `Server::Impl` (`ServerPuzzles.cpp`) steps them: every
+  `kDoorStepTicks` each zone gives up the sites its players left, then builds at most one site; every tick it steps the
+  devices. The `Puzzle: server:` lines are in docs/verify.md.
+- **The client.** It installs the devices as any mechanism, links a seal's inputs by NetId, and shows glyphs
+  (`sim::ShowPuzzleGlyphs`) and the hint (`sim::PuzzleHintLine`) with the code of the offline game.
+- **The bot.** `net::PuzzlePilot` plays a template's solution with player inputs: it walks to the stand, aims, waits for its
+  mana and casts. `vortex_server --bot-puzzle NAME|all` runs it (gate G37). The offline `--puzzle-run` casts the same steps.
+- **Templates.**
+
+| Template | Devices | Solution |
+|---|---|---|
+| `rune-pair` | 2 runes | Pitchfall into the basin, Flash Freeze on the face |
+| `brazier-ring` | 4 braziers, all lit at once | 4 Fireballs |
+| `frozen-channel` | a plate across 8.5 m of water (60 kg) | 2 Flash Freezes, then a walk over the ice |
+| `weight-plate` | a plate (120 kg) | Barricade Wave on it; 2 players or a heavy crate also do |
+| `vane-shaft` | a vane 5.5 m up a chimney, wanted half a turn on | 2 Updrafts |
+| `vault-of-three` | 3 runes in the order of their gold pips | Barricade Wave, Pitchfall, Flash Freeze |
+
 ## The Ascent: the summit tower as a quest of the right spells
 
 The summit tower (`summit-tower.md`) is a hollow shaft with a spiral stair of two turns and a HUD guide (`[tower-2d]`,
@@ -338,7 +361,7 @@ gusts, the fire jet and the swinging log on traps.md's devices.
 | ID | Stage | State | Commits (engine / game) | History |
 |---|---|---|---|---|
 | `[pz-1]` | **The device core and one shrine, offline.** `sim::Sensor` (Heat, Cold, Metal, Wind, Presence, Clear), kinds `Rune` and `Seal` (the `requires` fan-in, `All` only), `sim::StepPuzzles`, `sim::PuzzleStore`, one template (`rune-pair`) stamped by `--puzzle-run rune-pair`, the glyph looks (4 lit and 4 dark material ids), the HUD's top hint line, `Puzzle:` lines. No wire (offline never encodes a mechanism). Est. 3-4 d | Built 2026-12-10 (offline; gate G34, owner check 72) | branch `feature/puzzle-core` | [pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md) |
-| `[pz-2]` | **Devices in a session and the first set.** The wire: kinds 7-11, the desc's puzzle block, protocol bump; `Brazier`, `Plate` (Weight, `sim::BodyWeight`), `Vane`, `InOrder` seals; `sim::DeviceSet` per zone; the server's `PuzzleStore`; reset by idle regeneration; `--bot-puzzle`; templates `brazier-ring`, `frozen-channel`, `weight-plate`, `vane-shaft`, `vault-of-three`. Est. 4-5 d | Designed | - | - |
+| `[pz-2]` | **Devices in a session and the first set.** The wire: kinds 7-11, the desc's puzzle block, protocol bump; `Brazier`, `Plate` (Weight, `sim::BodyWeight`), `Vane`, `InOrder` seals; `sim::DeviceSet` per zone; the server's `PuzzleStore`; reset by idle regeneration; `--bot-puzzle`; templates `brazier-ring`, `frozen-channel`, `weight-plate`, `vane-shaft`, `vault-of-three`. Est. 4-5 d | Built 2026-12-15 (protocol 37; gates G34 and G37, owner check 80) | branch `feature/pz-2` | [pz-2-2026-12-15.md](../history/puzzles/pz-2-2026-12-15.md) |
 | `[pz-3]` | **Quests and progress.** `sim::QuestBook`, step kinds, the tally board in the village chapel, `QuestState` (protocol bump), `quests.tsv` / `quests.cfg`, tallies on the HUD and the map, the second hint line and its setting. Est. 3-4 d | Designed | - | - |
 | `[pz-4]` | **More kinds of puzzle.** Templates `timed-run`, `mould`, `shatter-seal`, `burn-way`, `old-ice-key` (the `ice_old` id: `MaterialTableHash`), the crate hatch, the fizzle cue, gate G34. Est. 3-4 d | Designed | - | - |
 | `[pz-5]` | **Placement in the world.** The shrines of [structures.md](structures.md) `[site-2]` get their templates; 8 shrines on the starter region; `--bot-puzzle all` in a world session. Est. 2-3 d after `[site-2]` | Designed | - | - |
