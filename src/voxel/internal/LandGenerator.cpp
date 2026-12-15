@@ -67,11 +67,18 @@ namespace vortex::voxel {
         float Crease(float noise, float width) { return std::max(0.0f, 1.0f - std::abs(2.0f * noise - 1.0f) / width); }
 
         constexpr float kLedge = 4.4f;                     // metres from one ledge to the next
-        constexpr float kTread = 0.7f, kTreadRise = 0.16f; // a ledge's share of that rise, and what the ground climbs on it
+        constexpr float kTreadRise = 0.16f;                // the share of that rise which the ground climbs on a ledge
 
         /// The rock's layer at a height: whole numbers are the ledges' inner edges. The layers tilt and wave slowly.
         float Layer(uint32_t seed, float x, float z, float height) {
             return (height + (Noise(seed + 30u, x / 90.0f, z / 90.0f) - 0.5f) * 14.0f + (Noise(seed + 31u, x / 22.0f, z / 22.0f) - 0.5f) * 1.8f) / kLedge;
+        }
+
+        /// 0..1: how far a layer stands out as a ledge at a point. Each layer runs out in its own places: one spacing over
+        /// a whole mountain reads as terraced fields.
+        float LedgeShare(uint32_t seed, int layer, float x, float z) {
+            const float group = Smooth(0.28f, 0.46f, Noise(seed + 38u, x / 36.0f, z / 36.0f));
+            return group <= 0.0f ? 0.0f : group * Smooth(0.42f, 0.6f, Noise(seed + 44u + uint32_t(layer) * 1013u, x / 24.0f, z / 24.0f));
         }
 
         /// 0..1: where rock breaks through the soil of a meadow or a forest, in groups.
@@ -230,12 +237,14 @@ namespace vortex::voxel {
                     const float wz = z + (Noise(s.seed + 33u, x / 31.0f, z / 31.0f) - 0.5f) * 16.0f;
                     const float gully = Crease(Noise(s.seed + 34u, wx / 46.0f, wz / 46.0f), 0.3f);
                     h += r.rock * ((Noise(s.seed + 35u, x / 38.0f, z / 38.0f) - 0.5f) * 3.0f - 2.4f * gully * gully);
-                    // Ledges: a tread that climbs little, then a face. They run out in places, and there the slope goes through.
-                    const float ledges = r.rock * Smooth(0.34f, 0.52f, Noise(s.seed + 38u, x / 36.0f, z / 36.0f));
-                    if (ledges > 0.0f) {
-                        const float q = Layer(s.seed, x, z, h), f = q - std::floor(q);
-                        const float step = f < kTread ? f / kTread * kTreadRise : kTreadRise + (1.0f - kTreadRise) * (f - kTread) / (1.0f - kTread);
-                        h += ledges * (step - f) * kLedge;
+                    // Ledges: a tread that climbs little, then a face. Where a layer runs out, the slope goes through.
+                    const float q = Layer(s.seed, x, z, h), layer = std::floor(q), f = q - layer;
+                    const int n = int(layer);
+                    const float ledge = r.rock * LedgeShare(s.seed, n, x, z);
+                    if (ledge > 0.0f) {
+                        const float tread = 0.55f + 0.27f * HashToFloat(Hash3(n, 0, 0, s.seed + 45u));
+                        const float step = f < tread ? f / tread * kTreadRise : kTreadRise + (1.0f - kTreadRise) * (f - tread) / (1.0f - tread);
+                        h += ledge * (step - f) * kLedge;
                     }
                 }
                 if (r.soil > 0.0f) {
@@ -260,7 +269,7 @@ namespace vortex::voxel {
 
             /// True on an outcrop's slabs: no soil, so no tree and no flower.
             bool OnOutcrop(float x, float z, float height) const {
-                const LandBiome b = LandBiome(m.biomes[NearestCell(x, z)]);
+                const LandBiome b = LandBiome(m.biomes[BiomeCell(x, z)]);
                 return (b == LandBiome::Grassland || b == LandBiome::Forest || b == LandBiome::DarkForest) && height > kOutcropFrom && HasRelief(x, z) &&
                        Outcrop(s.seed, x, z) >= 0.2f;
             }
@@ -554,7 +563,8 @@ namespace vortex::voxel {
                             const Cover cover = tile->cover[x + z * kChunkSize];
                             const uint8_t top = CoverTop(cover, mat);
                             const float wx = (float(coord.x * kChunkSize + x) + 0.5f) * vs, wz = (float(coord.z * kChunkSize + z) + 0.5f) * vs;
-                            float layer = 0.0f, seam = 0.0f;
+                            float layer = 0.0f, seam = 0.0f, share = 0.0f;
+                            int shareOf = INT32_MIN;
                             if (cover == Cover::Rock && float(surface - yEnd) < darkV) {
                                 layer = Layer(m_S.seed, wx, wz, 0.0f);
                                 seam = 0.15f * Smooth(0.54f, 0.8f, Noise(m_S.seed + 50u, wx / 30.0f, wz / 30.0f) + 0.2f * (Noise(m_S.seed + 52u, wx / 5.0f, wz / 5.0f) - 0.5f));
@@ -571,9 +581,15 @@ namespace vortex::voxel {
                                     case Cover::Dune: id = depth <= duneV ? mat.sand : mat.stone; break;
                                     case Cover::Snow: id = depth <= snowV ? mat.snow : mat.stone; break;
                                     case Cover::Rock: {
-                                        // A dark seam part way up a ledge's face, thin or thick, and gone in places.
+                                        // A dark seam part way up a ledge's face, thin or thick. It ends where the ledge runs out.
                                         const float q = layer + (float(y) + 0.5f) * vs / kLedge, f = q - std::floor(q);
-                                        id = f > 0.86f - seam && f < 0.86f ? mat.stoneDark : mat.stone;
+                                        if (f > 0.86f - seam && f < 0.86f) {
+                                            if (const int n = int(std::floor(q)); n != shareOf) {
+                                                shareOf = n;
+                                                share = LedgeShare(m_S.seed, n, wx, wz);
+                                            }
+                                            if (f > 0.86f - seam * share) id = mat.stoneDark;
+                                        }
                                         break;
                                     }
                                     case Cover::Road: id = depth <= dirtV ? mat.dirt : mat.stone; break;
@@ -911,7 +927,7 @@ namespace vortex::voxel {
                             if (dx * dx + dz * dz > r * r) continue;
                             const int wx = vx + dx, wz = vz + dz;
                             const int g = groundRow(wx, wz);
-                            if (g == INT32_MIN / 2) continue;
+                            if (g == INT32_MIN / 2 || tile.cover[(wx - origin.x) + (wz - origin.z) * kChunkSize] == Cover::Rock) continue;   // no soil
                             grow(wx, wz, g, HashToFloat(Hash3(wx, wz, int(salt), m_S.seed)));
                         }
                 };
