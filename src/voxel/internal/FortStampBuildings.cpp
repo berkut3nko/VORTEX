@@ -329,7 +329,7 @@ namespace vortex::voxel::fortplan {
                         if (isKeep && floorAt >= r.lo + 8.0f) {
                             proud = proud || (windowOff < 0.625f && inStorey >= 0.75f && inStorey < 2.5f && windowOff >= 0.375f) ||
                                     (windowOff < 0.625f && inStorey >= 0.75f && inStorey < 0.9f);
-                        } else if (dist <= R + 0.7f * vs) {   // further out on the round side no shell voxel shares a face with it
+                        } else {
                             for (int i = 0; i < slits && !proud; ++i)
                                 proud = slitLateral[i] < 0.375f && slitLateral[i] >= 0.07f && inStorey >= 0.5f && inStorey < 2.5f;
                         }
@@ -339,6 +339,8 @@ namespace vortex::voxel::fortplan {
                         }
                     }
                     if (dist > outer) continue;
+                    // No batter over a tower's door: where the ground steps there, its tip would hang free.
+                    if (frontDoor && !isKeep && dist > R && ym >= r.lo) continue;
                     const float shell = isKeep ? (ym < r.lo + 8.0f ? 3.0f : 2.0f) : towerShell;
                     if (dist < R - shell) {
                         uint8_t id = 0;

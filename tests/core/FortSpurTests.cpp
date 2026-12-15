@@ -1,5 +1,6 @@
 // Hollowkeep on its spur (docs/design/castle-siege.md "The castle on its hill"): the whole castle climbs the hill in
-// terraces, no terrace is a platform on the plain, and a player walks from the road through every terrace to the keep.
+// terraces, and no terrace is a platform on the plain. The way on foot through every terrace fits Hollowkeep's own hill
+// only, so the bench checks it on the world map (`fort on site` in the game's tools/bench-baseline.tsv).
 
 #include <gtest/gtest.h>
 
@@ -115,15 +116,6 @@ TEST(FortSpur, NoTerraceIsAPlatformAndEachFollowsItsGround) {
         EXPECT_LT(moved / float(std::max(area, 1)), 4.0f) << "terrace " << terraces << ": mean metres cut or filled";
     }
     EXPECT_EQ(terraces, b.plan.levels.size());
-}
-
-TEST(FortSpur, APlayerWalksFromTheRoadToTheKeepThroughEveryTerrace) {
-    const BenchResult& b = SpurBench();
-    ASSERT_TRUE(b.error.empty()) << b.error;
-    EXPECT_GE(b.plan.walkTargets.size(), 10u);
-    EXPECT_EQ(b.counts[size_t(BenchCheck::Reach)], 0u);
-    for (const BenchDefect& d : b.defects)
-        if (d.check == BenchCheck::Reach) ADD_FAILURE() << d.what << " at " << d.at.x << ", " << d.at.y << ", " << d.at.z;
 }
 
 TEST(FortSpur, TheCurtainsWalksRiseAtMostOneInTwo) {
