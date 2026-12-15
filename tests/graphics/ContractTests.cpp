@@ -117,7 +117,7 @@ namespace {
 
     const std::vector<PipelineSpec>& Pipelines() {
         static const std::vector<PipelineSpec> pipelines = {
-            {"gbuffer_world", "fullscreen.vert", "gbuffer_world.frag", kTraceBuffers, {}},
+            {"gbuffer_world", "fullscreen.vert", "gbuffer_world.frag", With(kTraceBuffers, {"u_Materials"}), {}},
             {"gbuffer_object_front", "gbuffer_object.vert", "gbuffer_object_front.frag", With(kTraceBuffers, {"u_DrawList"}), {}},
             {"gbuffer_object_inside", "gbuffer_object.vert", "gbuffer_object_inside.frag", With(kTraceBuffers, {"u_DrawList"}), {}},
             {"lighting", "fullscreen.vert", "lighting.frag", With(kTraceBuffers, {"u_Materials", "u_Lights"}),
@@ -582,6 +582,33 @@ TEST(LayoutContract, WaterChunkSizeMatchesTheChunkSize) {
     ASSERT_TRUE(trace.has_value());
     EXPECT_FLOAT_EQ(*water, static_cast<float>(voxel::kChunkSize));
     EXPECT_FLOAT_EQ(*trace, static_cast<float>(voxel::kChunkSize));
+}
+
+// water.md: composite fades the bed out by its own copy of the probe's depth, and the G-buffer pass reads the feature
+// bit by its own copy of Feature_WaterDepth. Copies that disagree show a line where the probe stops, or no bed at all.
+TEST(LayoutContract, WaterProbeConstantsMatchTheTraversal) {
+    auto read = [](const char* file) {
+        std::ifstream stream(std::filesystem::path(VORTEX_TEST_SOURCE_DIR) / "shaders" / file);
+        return std::string((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+    };
+    auto after = [](const std::string& text, const std::string& declaration) -> std::optional<float> {
+        const size_t at = text.find(declaration);
+        if (at == std::string::npos) return std::nullopt;
+        const size_t value = text.find_first_of("=,", at + declaration.size());
+        if (value == std::string::npos) return std::nullopt;
+        return std::strtof(text.c_str() + value + 1, nullptr);
+    };
+    const std::optional<float> composite = after(read("include/composite.glsl"), "const float VX_WATER_PROBE_VOXELS");
+    const std::optional<float> trace = after(read("shared/trace.glsl"), "VX_CONST_INT(VX_WATER_MAX_DEPTH");
+    const std::optional<float> feature = after(read("include/common.glsl"), "const int VX_FEATURE_WATER_DEPTH");
+    ASSERT_TRUE(composite.has_value());
+    ASSERT_TRUE(trace.has_value());
+    ASSERT_TRUE(feature.has_value());
+    EXPECT_FLOAT_EQ(*composite, static_cast<float>(voxel::kWaterMaxDepth));
+    EXPECT_FLOAT_EQ(*trace, static_cast<float>(voxel::kWaterMaxDepth));
+    EXPECT_FLOAT_EQ(*feature, static_cast<float>(graphics::Feature_WaterDepth));
+    // The depth goes into four bits of the G-buffer's material word (common.glsl VxPackWater).
+    EXPECT_LE(voxel::kWaterMaxDepth, 15);
 }
 
 // The surface kind in VxMaterial.params.w is a plain number on both sides: the GLSL constants

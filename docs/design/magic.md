@@ -205,7 +205,7 @@ is 0.4 spells/s per player; with the blast's 0.83/s, 10 players make about 12 ca
 
 | Spell                                    | Gesture | Shape                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ---------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Barricade Wave (Burst x Metal)           | Line    | A knit wall 1.5 m high and 0.5 m thick along the drawn polyline, on the ground under each point; 1.5-16 m (10 m before "Longer walls and sloped bridges") |
+| Barricade Wave (Burst x Metal)           | Line    | A knit wall 1.5 m high and 0.5 m thick along the drawn polyline, on the ground under each point (hanging from the line where it has no ground in reach: gesture-free); 1.5-16 m (10 m before "Longer walls and sloped bridges") |
 | Firestorm Sweep (Burst x Thermal)        | Line    | The fire front travels along the polyline (spell 8)                                                                                                                                                                                                                                                                                                                                                                     |
 | Flash Freeze (Burst x Frost)             | Line    | The ice strip along the polyline (floe on water): a drawn ice bridge                                                                                                                                                                                                                                                                                                                                                    |
 | Punch (Burst x Pressure)                 | Line    | As a tap; the shove points along the stroke's last segment                                                                                                                                                                                                                                                                                                                                                              |
@@ -219,9 +219,20 @@ is 0.4 spells/s per player; with the blast's 0.83/s, 10 players make about 12 ca
 
 - **On the wire** (`SpellGesture`, [mag-8]'s protocol bump): the client sends the kind, the forced form (or AUTO) and
   the points (int32 x 3 each, in q; the pitches are not sent) reliably, in the same tick as the Spell edge it belongs
-  to; the server pairs them by the input tick. The server checks each point: within 31 m of the eye at the input's
-  tick, at most 2 m from the last, the path at most 24 m (12 m before "Longer walls and sloped bridges"); a Line point and a Rise's S must lie within 1 m of a solid
-  voxel. A failed check refuses `BadGesture`. The spawn guard applies to every voxel of the shape.
+  to; the server pairs them by the input tick.
+- **Gesture-free** (the playtest of 2026-12-10: "bad gesture" 90 % of the time on stairs drawn up a house wall): the
+  server refuses no gesture. `sim::FitGesture` fits it to the limits, in integers: a kind or form byte out of range
+  makes a plain tap; a form that is not the spell's is made the spell's (the spell casts at the release point); the
+  first 16 points are kept, each pulled in along its line from the eye to 31 m at most; the path is cut at 24 m (12 m
+  before "Longer walls and sloped bridges"). Steps and points in the air are kept. What still caps a shape: its length
+  (16 m), its height and width, the mana, the cast work budget, the conjured cap, the build ceiling and the spawn
+  guard (which applies to every voxel of the shape). Where a drawn line has no ground in reach under it (up 1 m, down
+  2 m), Barricade Wave's wall hangs from the line (its top on the line's voxel, 1.5 m down at most, through air only)
+  and Flash Freeze's strip lies on the line's voxel; a Rise with no ground under S starts at S's own height. The bar's
+  Barricade Wave keeps a sample on the straight line where it has no ground within 3 m under it, so a stroke up a
+  house wall makes a wall that climbs with it. `CastRejection::BadGesture` (14) keeps its value and is no longer sent.
+  Tests: `Gesture.ServerFitsThePoints`, `Gesture.AnyFormCastsTheSpell`, `Gesture.AnyStrokeMakesAWall`,
+  `Gesture.ARiseInTheAirStillMakesStairs`, `Gesture.AFarPointIsPulledInWithoutOverflow`.
 
 **Projectiles** (presentation; the timing is the server's):
 

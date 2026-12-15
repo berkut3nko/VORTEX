@@ -69,8 +69,10 @@ export namespace vortex::net {
     ///     Turning table maps more materials (Ignite, Heat, Douse); no byte added.
     /// 33: enemies.md [foe-2] / [foe-3]: GoblinRecord::kind (+1 B, 23 B: sim::FoeKind), sim::GoblinAction 5-11 (the gang's
     ///     wind-ups), FoeThrows 32 (the gang's throws), DamageCause::Gang 9.
-    /// 36 (34 and 35: the traps and the view distance): magic.md spell 14 (Ice Peaks): DamageCause::Frost 10, the Turning map voxel::Map_Spike 17 (MapCells and MapMask
-    ///     ops); no byte added.
+    /// 34: traps.md [trap-1]: DamageCause::Trap 8 (KillNotice), MechanismKind Drop 12 and Blade 16 in the mechanism
+    ///     spawn (no byte added).
+    /// 36: magic.md spell 14 (Ice Peaks): DamageCause::Frost 10, the Turning map voxel::Map_Spike 17 (MapCells and MapMask
+    ///     ops); no byte added. 35 is the view distance's.
     inline constexpr uint16_t kProtocolVersion = 36;
 
     /// @brief First byte of every message. Wire format.
@@ -265,7 +267,7 @@ export namespace vortex::net {
         // [mag-8] casting (magic.md "Casting: mana, gestures and projectiles").
         NoMana = 12,          ///< the spell cost more than the caster's mana at T_run
         TooSoon = 13,         ///< inside the gap after the caster's last spell
-        BadGesture = 14,      ///< the gesture failed the server's checks, or its form is not the spell's
+        BadGesture = 14,      ///< no longer sent: the server fits every gesture (sim::FitGesture)
         // [castle-6] Hollowkeep's event (castle-siege.md "Phases").
         Held = 15,            ///< the point is inside the held castle box (Open: everyone; Muster: the attackers)
     };

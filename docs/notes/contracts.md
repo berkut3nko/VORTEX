@@ -219,6 +219,14 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   are issued (a cleave's Shove is cancelled when the leader dies in its wind-up). `Gang.*`, `Foes.*`, `GangSession.*`,
   `GoblinBrain.*`, `GoblinWire.*`,
   `Villagers.*`.
+- Traps ([trap-1], `engine/docs/design/traps.md`): a trap's strike is `DamageCause::Trap` (8) through `DealDamage`, with
+  no attacker and no credit; it counts where a goblin's does (`sim::IsFoeCause`: a `Live` round, or a sandbox with
+  `pve`). A swinging blade (`MechanismKind::Blade`, a door-set mechanism on a cycle) strikes on its bottom ticks
+  (`sim::BladeBottomTick`): `sim::TrapSet` sends a Shove zone along the swing `kTrapZoneLeadTicks` (30) ahead, and on
+  its start tick the feet in the zone's shape take `kBladeDamage` (20, never a kill from full health, nor with the
+  worst fall after it); the push is the zone's, so every peer's `StepPlayer` takes it with no correction. A crumbling
+  block (`MechanismKind::Drop`) hurts no one: its fall is a ghost. The offline game steps the same `sim::TrapSet` on its
+  own health. `Traps.*`.
 - Siege (fight.md "Siege"): the sanctum is the hollowkeep template's (`RegionTemplate::sanctumMin` / `sanctumMax`,
   `sim::InSanctum` of the feet's voxel); the hold is the server's only (`sim::StepRound`'s `inSanctum`, `Round::holdSince`;
   continuous: a defender inside or no attacker breaks it); kills never end a siege, the time wins for team 1. A siege
@@ -242,7 +250,7 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   `KillNotice`, [chr-3]'s `GoblinStates`, [castle-7]'s `SiegeMark`), `sim::DamageCause`, `sim::GameMode`, `sim::RoundPhase`, `sim::RoundEnd`, [mech-1]'s `sim::UseResult` and `sim::HoldEnd`, the refusal, template
   (`sim::RegionTemplateId`) and generator values, `EntityKind` (with [mech-1]'s `Mechanism`), `scene::DespawnReason`, `PlayerButton`,
   `ChunkRequestReason`, `TerrainCode`, and the order of `net::ForEachEnteringChunk` (a `TerrainAck` codes the
-  entering cells in it). Any byte change bumps `net::kProtocolVersion` (33: [foe-2] / [foe-3] the record's kind byte, `FoeThrows` 32, the gang's actions, `DamageCause::Gang` 9; 32: [spread-S2] `Map_Burn` 16 and more Turning maps; 31: a zone's spared players, `Zone::spared`; 30: the owner block's fight flag `kLeashed` 8; 27: [castle-6]'s castle tail, side tag, `SpawnChoice` 30,
+  entering cells in it). Any byte change bumps `net::kProtocolVersion` (34: [trap-1] `DamageCause::Trap` 8, `MechanismKind` 12 `Drop` and 16 `Blade`; 33: [foe-2] / [foe-3] the record's kind byte, `FoeThrows` 32, the gang's actions, `DamageCause::Gang` 9; 32: [spread-S2] `Map_Burn` 16 and more Turning maps; 31: a zone's spared players, `Zone::spared`; 30: the owner block's fight flag `kLeashed` 8; 27: [castle-6]'s castle tail, side tag, `SpawnChoice` 30,
   `Held` 15 and `Leave` 7; 26: the charged casts' `PlayerButton_Charge` 64,
   the owner block's `spellCharge`, the remote record's `charge`, `CastFx::charge`; 25: the kill marker's `killSeq`, [chr-4]'s 22 B
   goblin record, [castle-6]'s Muster and Broken, [castle-7]'s `SiegeMark` 31; 23 and 24 are retired). The values: `net/Wire.cppm`

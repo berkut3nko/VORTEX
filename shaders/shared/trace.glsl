@@ -396,6 +396,55 @@ bool VxTraceInstances(vec3 ro, vec3 rdIn, float tMin, float tMax, bool anyHit, V
 }
 
 // -----------------------------------------------------------------------------
+//  The water column under a liquid surface (water.md, presentation only).
+//
+//  `surface` is a window-local voxel of id `liquid`. The column is that voxel and the voxels of
+//  the same id straight below it, at most VX_WATER_MAX_DEPTH. Returns depth | bed << 8: depth is
+//  the column's length in voxels (1..VX_WATER_MAX_DEPTH), bed the id of the voxel under it, 0 for
+//  air, a chunk not loaded yet, the window's floor, or a column of the full depth (no bed seen).
+//  One grid read per chunk crossed, one id read per voxel.
+// -----------------------------------------------------------------------------
+VX_CONST_INT(VX_WATER_MAX_DEPTH, 15)
+
+uint VxWaterColumn(ivec3 surface, uint liquid) {
+    ivec3 gridSize = VX_GRID_SIZE;
+    ivec3 gridMin = VX_GRID_MIN_CHUNK;
+    int cx = surface.x >> 5;
+    int cz = surface.z >> 5;
+    if (cx < 0 || cz < 0 || cx >= gridSize.x || cz >= gridSize.z || surface.y < 0 || surface.y >= gridSize.y * VX_CHUNK_SIZE) return 1u;
+    int column = (VxPosMod(gridMin.x + cx, gridSize.x) + VxPosMod(gridMin.z + cz, gridSize.z) * gridSize.x) * gridSize.y;
+    int lx = surface.x & 31;
+    int lz = surface.z & 31;
+    uint blockXZ = uint((lx >> 2) + (lz >> 2) * 64);
+    uint voxelXZ = uint((lx & 3) + (lz & 3) * 16);
+
+    uint depth = 1u;
+    int chunkY = -1;
+    uint entry = 0u;
+    for (int i = 1; i < VX_WATER_MAX_DEPTH; ++i) {
+        int y = surface.y - i;
+        if (y < 0) return depth;
+        int cy = y >> 5;
+        if (cy != chunkY) {
+            chunkY = cy;
+            entry = VX_GRID_ENTRY(uint(column + VxPosMod(gridMin.y + cy, gridSize.y)));
+        }
+        uint id = entry;
+        if (entry != 0u) {
+            if ((entry & VX_GRID_UNIFORM_FLAG) != 0u) {
+                id = entry & 0xFFu;
+            } else {
+                int ly = y & 31;
+                id = VX_VOXEL_ID(entry - 1u, (blockXZ + uint(ly >> 2) * 8u) * 64u + voxelXZ + uint(ly & 3) * 4u);
+            }
+        }
+        if (id != liquid) return depth | (id << 8u);
+        depth += 1u;
+    }
+    return depth;
+}
+
+// -----------------------------------------------------------------------------
 //  World + objects. `ro` / `rd` are in ray space (render space on the GPU), distances in
 //  the same units; rd must be normalised.
 // -----------------------------------------------------------------------------

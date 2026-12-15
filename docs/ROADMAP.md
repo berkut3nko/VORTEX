@@ -30,6 +30,16 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   pass's edge, now coloured: no quad). Heat, the Fireball and Shatter melt the spikes; the zone ends with them. Protocol
   36 (`Map_Spike` 17, cause 10). Left for later: a voice line ("Frost climb!" still plays), the spikes' own sound.
   [design/magic.md](design/magic.md) "Ice Peaks replace Permafrost Climb" and "Frost".
+- **[water-1] the bed through the shallows, and the shader review (2026-12-14, branch `feature/shader-review`):** built,
+  reviewed by an assistant, not by the owner; owner check 77, gate G36 (tier quick). The G-buffer pass probes the water
+  column under each up-facing water top (`VxWaterColumn` in `shared/trace.glsl`, at most 15 voxels; the C++ twin
+  `voxel::ProbeWaterColumn`) and packs its depth and bed into the material word (bit 23); the composite pass mixes the
+  bed's colour in through a depth tint (refracted path, absorption) that fades at the shore. `--no-water-depth` is the
+  cheap path (the opaque water of before). Presentation only: no wire, voxel id or simulation change.
+  `--camera lake` finds a shallow shore near the spawn. The view under water (`[water-2]`) is planned.
+  [design/water.md](design/water.md). The shader review measured three more code candidates (one trace call site in
+  the lighting pass, `textureGather` for history, no step counter): each a loss or no change, so none landed;
+  [design/perf.md](design/perf.md) "Shader review of 2026-12-14".
 - **[foe-2] / [foe-3] the smugglers' gang (2026-12-11, branch `feature/foe-gang`):** built, reviewed by an assistant,
   not by the owner; owner check 74. The owner's "routing gang of thieves/smugglers ... most of them is AOE": a gang of
   six (a leader, two potters, a lookout, a trapper, a powderman) with their own brain (`sim::StepGang`): each keeps its
@@ -131,6 +141,20 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   (buildHash). Found: a tap of Permafrost Climb on a wall over 2.25 m lays ledges no player can stand on (the ledge
   two steps up is 1.25 m over it); the tower uses walls of 2 m (summit-tower.md "The course"). Planned: the dragon
   (`[tower-3]`, `[tower-4]`).
+- **[trap-1] blades and crumbling blocks (2026-12-13, branch `feature/traps`):** built, reviewed by an assistant, not
+  by the owner; owner check 78. The owner: "moveable elements as traps". Two new mechanism kinds driven by
+  `sim::DoorSet` from the tick, so server, clients and the offline game agree with no new event: `Blade` (16, a hinged
+  pendulum on a periodic timetable) and `Drop` (12, a block that sags and falls 24 ticks after feet touch it, then
+  rises back after 4 s; a fallen block is a ghost). A blade's strike is predicted: `sim::TrapSet` sends a `Shove` zone
+  30 ticks before the bottom of a swing and deals `DamageCause::Trap` (8, 20 damage, never a kill from full health)
+  through `Server::Impl::DealDamage` on that tick; offline the same set hurts `m_OfflineHealth`. The summit tower has
+  three iron blades on its stairs (one on the first turn, two a quarter swing apart on the second) and two landings of
+  crumbling blocks; the goblin dungeon's tunnel to the boss hall has a timber log. Protocol 34 (the mechanism kinds
+  and the cause; 33 is the gang branch's). Measured (dev build, `Traps.*`): the trap step 0.11-0.24 us a tick on
+  average for the tower's 3 blades (at most 30 us), the server's 0.0002 ms (at most 0.0134 ms); the blades leave a
+  window of 66 ticks (turn 1) and 42 ticks (turn 2); a strike pushes the feet 1.45-2.21 m; a crumbling block drops a
+  standing player 83 ticks after it stood on it. Not built: pressure plates, goblins hurt by traps, tells by sound and
+  dust (`[trap-2]`). The land golden hash moves (buildHash).
 - **[tower-2d] the floorless summit tower (2026-12-10, branch `feature/tower-harder`):** built, reviewed by an
   assistant, not by the owner; owner check 66. The owner played the decks on the live build: "Summit tower is bad, make
   it floorless, maybe like big spiral stairs with broken segments, moveable elements as traps", and "everything stays
@@ -145,8 +169,8 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   `SummitTower.TrialMarginsHold`: the wave's window 1.0 s, Meteor Leap 1.14 x its gap, Dash 1.17 x, the last Updraft's hover 0.8 s. Light: the open top, 13 sconces with torches, and the
   session client now makes the land structures' lights (it made none: the cause of the black tower on the live server).
   The HUD: `TOWER N/9: SPELL [key]` and a how-to line, `TRIAL N/9: SPELL` on the second turn. The old decks and trial
-  lines: history/summit-tower/floors-2026-12-10.md. Not built: swinging blades, falling blocks, gusts (`[trap-1]`,
-  `[trap-2]`), riding (`[phys-6]`). The land golden hash moves (buildHash).
+  lines: history/summit-tower/floors-2026-12-10.md. Blades and crumbling blocks: `[trap-1]` above. Not built: gusts
+  (`[trap-2]`), riding (`[phys-6]`). The land golden hash moves (buildHash).
 - **[land-8] foundations (2026-12-09):** built, reviewed by an assistant, not by the owner; owner check 64. The
   owner: "make general rule structures follows terrain, or build realistic support platform". Every land structure
   with a floor (11 kinds) takes its floor from `landbuild::Builder::Foundation`: the middle of its footprint's ground,
@@ -156,6 +180,13 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   map the ruined hall was dug in 1.40 m, the tower stump 0.81 m, houses and the burned row up to 0.70 m; after, at most
   0.68 m (hall), 0.40 m (stump), 0.33 m (houses), no air under any floor (the bench's new `footings` check: 857 defects
   before, 0 after on the 2072 runs of `--bench all`; the fort's preset defects are as before). Golden hashes and buildHash change (old clients cannot join). land.md "Foundations".
+- **Gesture-free (the playtest of 2026-12-10, "barricade wave 90% of time shows bad gesture" on stairs up a house):**
+  the server refuses no gesture. `sim::FitGesture` fits the points (the first 16, pulled in to 31 m of the eye, the
+  path cut at 24 m, the form made the spell's); a drawn wall with no ground under its line hangs from the line, and a
+  Rise in the air starts at S's height; the bar's Barricade Wave keeps its samples on the line where there is no
+  ground close under them. The caps stay: 16 m, the height, mana, the cast work budget, the conjured cap, the build
+  ceiling, the spawn guard. No wire, rule or table change (`BadGesture` keeps its value, no longer sent). magic.md
+  "Casting: mana, gestures and projectiles" ("Gesture-free"); owner check 76.
 - **Molten Pour's aim (the playtest of 2026-12-10, "molten pour locked to one direction"):** fixed offline. A stream
   pulse in the offline game aimed at the last gesture's release point (the world origin before any cast), so every pulse
   went one way; it now aims along the stepped input's look, as the server does. The server and the sim were right:
@@ -422,8 +453,7 @@ stage 5 of [design/fog.md](design/fog.md). [pz-1] built; the rest not built. The
    composite and settings only, no shared files with [pz-1]; built 2026-12-10 ("Now"); then **[eye-2] eye
    adaptation**, built 2026-12-10 ("Now").
 4. **[pz-2] Devices in a session and the first set** (4-5 d). Protocol bump (mechanism kinds 7-11).
-5. **[trap-1] Cycles, `Drop`, `Jet`, `DamageCause::Trap`** (4-5 d). Protocol bump; fold it into [pz-2]'s if they
-   land in one week.
+5. **[trap-1] Cycles, `Drop`, `DamageCause::Trap`**: built 2026-12-13 ("Now"); `Jet` moved to [trap-2].
 6. **[pz-3] Quests and progress** (3-4 d). Protocol bump (`QuestState`).
 7. **[ascent-1] and [ascent-2] The summit tower as a quest: seals and timed elements on the spiral's trial turn**
    (5-6 d), after `feature/tower-harder` merges.
@@ -565,7 +595,7 @@ never been measured.
 
 ## State
 
-Tests: **1707** in ctest: 1699 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1720** in ctest: 1712 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
@@ -598,6 +628,7 @@ before `[wp-4]` (2026-11-23: G1 + G2 took 2.6 ms off the far view, 0.4 ms off th
 
 | Date          | Measure                                                                                                                                                                                                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Source                                                                                                   |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| 2026-12-14 | [water-1] the bed through the shallows, and the shader review (the Windows PC's "Intel(R) Graphics", not the UHD 620; headless 768x432, 1200 frames, 120-frame medians, 2 clean runs each) | `--camera lake` (60 % water) against `--no-water-depth`: gbuffer +0.02-0.05 ms, composite +0.00-0.01 ms, lighting 0; G21 views with no water: gbuffer +0.00-0.01 ms. Review candidates against the unchanged shaders (far / near lighting 0.65 / 2.05 ms): one trace call site 0.93 / 2.86 ms, `textureGather` history 0.66 / 2.07 ms, no step counter gbuffer +0.07 / +0.09 ms: none landed. Near lighting split (estimates): sun shadows 0.43 ms, ambient ray 0.6 ms, light shadows 0.13 ms. [design/water.md](design/water.md) "Cost", [design/perf.md](design/perf.md) "Shader review of 2026-12-14" |
 | 2026-12-10 | [eye-2] eye adaptation (the Windows PC, not the UHD 620; headless 768x432, `--land assets/world`, `--eye-adaptation`, one run each) | `GPU luma` 0.02 ms at noon, 0.03 ms in the exposure step, 0.00 ms off; CPU step 3.2 us mean; exposure noon x1.0, night valley x2.4, unlit night cave x3.6 (screen mean 0.079), guard room by day x2.2 (m) | [design/exposure.md](design/exposure.md) "Cost on the UHD 620" |
 | 2026-12-10 | [eye-1] the light floor (the Windows PC, not the UHD 620; headless 768x432, `--land assets/world`, 400 frames, against `--light-floor 0`, 3 runs) | screen mean: night valley 0.215 (0.195 without), unlit night cave 0.048 (0.007 without); `GPU composite` at `--camera cave` 0.25-0.34 ms with the floor, 0.24-0.33 ms without: inside the noise of a GPU shared with other worktrees (m); under 0.01 ms (e) | [design/exposure.md](design/exposure.md) "Cost on the UHD 620" |
 | 2026-12-09 | [spread-S2] fire in a session as masked ops (the Windows PC, not the UHD 620; `VortexSimTests` / `VortexNetTests` `Spread:` lines, one run each) | S1 test house: 160 steps, 328 ops, 34 193 B, at most 755 B a step; session planks slab (12 x 2 x 12): 304 ops, 8 913 B, at most 140 B a step, server step 0.46 ms avg, 0.97 ms max (m) | [design/spread.md](design/spread.md) "[spread-S2]: fire in a session" item 9 |

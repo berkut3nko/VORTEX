@@ -342,6 +342,7 @@ namespace vortex::net {
             /// [spread-S2] The zone's fire: its index of burning chunks, its step clock and credits (RunSpread).
             sim::SpreadDriver spread;
             sim::DoorSet doors;                                  ///< the building doors it holds near its players (ServerDoors.cpp)
+            sim::TrapSet traps;                                  ///< [trap-1] the blades' strikes on the way near its players
 
             void OnNetIdDestroyed(entt::registry& registry, entt::entity entity) {
                 const scene::NetId& netId = registry.get<scene::NetId>(entity);
@@ -1048,7 +1049,17 @@ namespace vortex::net {
             uint64_t built = 0, dropped = 0, lost = 0, restored = 0, steps = 0;
             uint32_t maxLive = 0;                            ///< the most doors one zone held
             double maxStepMs = 0.0;                          ///< the longest step of every zone's set in one tick
+            uint64_t crumbled = 0;                           ///< [trap-1] crumbling blocks set off
         } doorStats;
+        // [trap-1] The traps' strikes (ServerDoors.cpp): the blades of the door plan, each zone's set.
+        struct TrapStats {
+            uint64_t issued = 0, strikes = 0, hits = 0;
+            double maxStepMs = 0.0;                          ///< the longest trap step of every zone in one tick
+            double totalMs = 0.0;
+            uint64_t steps = 0;
+        } trapStats;
+        void StepTraps();                                    // every tick after StepDoors, before the players: zones ahead, strikes now
+        std::string TrapLine() const;
         bool HasMechanisms(const Zone& z) const { return !z.mechanisms.empty() || z.doors.Live() > 0; }
         void SetBuildingDoors(std::vector<sim::BuildingDoor> doors);
         void StartDoors();                                   // at Start, after StartVillage: the plan's doors

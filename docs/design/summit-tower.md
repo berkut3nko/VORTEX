@@ -55,7 +55,7 @@ island.
 All records are the wayside structures' `Box` records (land.md "Wayside structures": a plan of the fort's records in
 the site's frame, turned in quarter turns, stamped per chunk by the land generator after the plants). A session's server
 and clients plan the same tower from the same bake, as every other structure. Its six sliding slabs are mechanisms
-("The sliding stairs").
+("The sliding stairs"), and so are its three blades and eight crumbling blocks ("The blades and the crumbling corners").
 
 - **Walls:** 2 m thick from 1.5 m under the footprint's lowest ground up to the parapet: 0.5 m of granite on each
   face round a 1 m core of bedrock (indestructible). Granite resists the basic blast (hardness 7.5 against power 6), and
@@ -155,9 +155,27 @@ that slides out of a slot in the wall into the stair and back.
   becomes the stair; a slab sliding in is a ghost at once, and whoever stands on it falls into the shaft.
 - **Cost:** 6 kinematic bodies near the tower (in the door budget), one segment of 16 B per slab every 2.5 s to each
   client of the zone (about 40 B/s), a step of a few microseconds every 10 ticks (e).
-- **Not built:** swinging blades, falling blocks and fire jets need traps.md's `[trap-1]`, `[trap-2]` (hazard damage,
-  cyclic keyframes); a platform that carries the player sideways needs `[phys-6]`'s riding. puzzles.md's
-  `[ascent-2]`, `[ascent-3]` add them to these sections.
+- **Not built:** fire jets (traps.md `[trap-2]`); a platform that carries the player sideways needs `[phys-6]`'s riding.
+  puzzles.md's `[ascent-2]`, `[ascent-3]` add more traps to these sections.
+
+### The blades and the crumbling corners
+
+The owner's "moveable elements as traps" (2026-12-10), built with traps.md's `[trap-1]` (its "`[trap-1]` as built" has
+the mechanics). They stand between the sections, so every section is still passed with its move and its own tests
+are unchanged; the traps add their own timing.
+
+- **Blades** (`SummitTowerCourse::traps.blades`): an iron head of 1.25 x 0.75 x 0.25 m on an arm of 2.5 m, hung from an
+  iron beam out of the south wall over the stair's middle, swinging 32 degrees each way across the stair (the head
+  stays a voxel off the wall and reaches 0.4 m over the shaft). Turn 1: one over the flight after the first sliding
+  stair (u 4.75, a swing of 1.5 s). Turn 2: two over the flight after the wave (u 5.5 and 3.75, swings of 1.2 s a
+  quarter of a cycle apart). A strike takes 20 and pushes 9 m/s the way the blade swings: every second swing pushes
+  toward the shaft, so a struck player may fall (at most 25 more, never a kill from full health).
+- **Crumbling corners** (`SummitTowerCourse::traps.crumbles`): the landing after the first flight (4 m up: a fall to
+  the floor that does not hurt) and the corner after the bridge (14.375 m up) are four crumbling blocks each. A walk
+  across never falls; a player who stops on a block for about a second does. The blocks come back after 4 s.
+- **Margins** (`Traps.TheBladesLeaveATimingWindow`, puzzles.md's 0.5 s rule): a walk up the flight started on every
+  6th tick of the first blade's cycle; the longest run of starts that pass untouched (the history file has the
+  measured windows).
 
 ## The guide
 
@@ -203,6 +221,9 @@ conjured steps, ledges and bridges expire on their own.
 - `SummitTower.FallsHurtButNeverKill`: a fall over each step's gap, with a jump's height in, lands inside the tower and
   takes at most 25; none from sections 1 and 2.
 - `SummitTower.TrialMarginsHold`: puzzles.md's knobs, measured on the second turn (the table above).
+- `Traps.TheTowerBladesSwingOnTheirCycle`, `Traps.ABladeStrikePushesAndNeverKills`, `Traps.TheBladesLeaveATimingWindow`,
+  `Traps.ACrumblingBlockDropsAStandingPlayerAndComesBack`, `Traps.CrumblingBlocksCarryAWalker` (the same yard, with the
+  traps' step of the server).
 - Screenshots: `--camera tower` (the tower from the trail), `--camera tower-inside` (the shaft from section 2's edge:
   the stair, the sconces and the open top) and `--camera tower-trial` (section 7 from the leap's lip).
 

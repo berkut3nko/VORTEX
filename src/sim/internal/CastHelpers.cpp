@@ -570,12 +570,16 @@ namespace vortex::sim::castplan {
      * The columns of a shape drawn along `line` (q): samples every half voxel along each segment, and across it
      * (horizontally) every voxel within `halfWidthQ`; each column once, for the first segment that reaches it.
      * Its ground: the topmost solid voxel under the sample point, searched up `upVoxels` from the point's voxel
-     * when that is solid, else down at most `downVoxels`. A column with no ground in reach is left out.
+     * when that is solid, else down at most `downVoxels`. A column with no ground in reach hangs from the line: its
+     * `ground` is the sample's own voxel, `hung` is set, and it is tried again where the line passes it at another height.
      */
     std::vector<DrawnColumn> DrawnColumns(VoxelCache& cache, std::span<const glm::ivec3> line, uint32_t halfWidthQ, int32_t upVoxels,
                                           int32_t downVoxels, uint32_t& visits) {
+        // Gesture-free: a stroke up a wall or through the air still makes its shape.
         std::vector<DrawnColumn> out;
         CellSet taken = ColumnSet(line, static_cast<int32_t>(halfWidthQ / 16) + 2);
+        // Few columns hang (none on a ground stroke): an ordered set, no bit box for every cast.
+        CellSet hung(glm::ivec3(0), glm::ivec3(0));
         glm::i64vec3 lastPerp(1, 0, 0);
         int64_t lastPerpLen = 1;
         for (size_t s = 0; s + 1 < line.size(); ++s) {
@@ -596,10 +600,16 @@ namespace vortex::sim::castplan {
                 for (int64_t o = hw >= 8 ? -hw + 8 : 0; o <= std::max<int64_t>(hw - 8, 0); o += 16) {
                     const glm::ivec3 q = p + glm::ivec3(perp * o / perpLen);
                     const glm::ivec3 v = q >> 4;
-                    if (!taken.Insert(glm::ivec3(v.x, 0, v.z))) continue;
+                    if (taken.Contains(glm::ivec3(v.x, 0, v.z)) || hung.Contains(v)) continue;
                     ++visits;
                     glm::ivec3 g;
-                    if (GroundUnder(cache, v, upVoxels, downVoxels, g)) out.push_back({g, s});
+                    if (GroundUnder(cache, v, upVoxels, downVoxels, g)) {
+                        taken.Insert(glm::ivec3(v.x, 0, v.z));
+                        out.push_back({g, s});
+                    } else {
+                        hung.Insert(v);
+                        out.push_back({v, s, true});
+                    }
                 }
             }
         }

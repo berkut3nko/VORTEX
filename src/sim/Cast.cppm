@@ -45,7 +45,7 @@ export namespace vortex::sim {
         NearSpawn,         ///< an op box or a zone box meets an enemy spawn area
         Rooted,            ///< a Dash while the caster is rooted or pinned
         NoMana,            ///< the cost is over the caster's mana at T_run
-        BadGesture,        ///< the gesture failed the server's checks, or its form is not the spell's
+        BadGesture,        ///< no longer given (FitGesture fits every gesture); kept for its wire value
         Held,              ///< an op box or a zone box meets a held box (CastContext::held: the castle event's held box)
     };
     const char* ToString(SpellRefusal refusal);
@@ -68,8 +68,7 @@ export namespace vortex::sim {
         /// The caster's state: a Dash starts its move in it (StartDash). Null where the caster's own
         /// step starts the dash at the cast edge, or for a script with no player.
         PlayerState* casterState = nullptr;
-        /// The gesture of the cast (no points: a tap along `dir`). The server checks it (CheckGesture) and its form
-        /// must be the spell's (BadGesture).
+        /// The gesture of the cast (no points: a tap along `dir`). The server fits it to its limits (FitGesture).
         SpellGesture gesture;
         /// The charge (CastPermille of the spell and the ticks the Charge button was held before the Spell edge: the
         /// overcharge at 2 s for a spell that overcharges): the spell is cast as ChargedDef(table, spell, chargePermille).
@@ -359,14 +358,12 @@ export namespace vortex::sim {
                              const SpellGesture& gesture);
 
     /**
-     * @brief The server's checks of a gesture's points (BadGesture when one fails): at most kMaxGesturePoints,
-     * each within gestureReachQ of `eyeQ`, at most gestureStepQ from the last, the path at most
-     * gesturePathQ; every point of a Line and the first point of a Rise within gestureSupportQ of a voxel
-     * that is not air (the operator's walls count). A gesture with no points passes.
-     * @param chunksRead Chunks the support test read (charged as the cast's work).
+     * @brief Fits a gesture's points to the server's limits instead of refusing them (gesture-free): a kind or form
+     * byte out of range makes a plain tap (no points); a form that is not `spell`'s is made the spell's (the spell
+     * casts at the release point); the first kMaxGesturePoints are kept, each pulled in along its line from `eyeQ` to
+     * gestureReachQ at most, and the path is cut at gesturePathQ. Steps and points in the air are kept. Integers only.
      */
-    SpellRefusal CheckGesture(const voxel::World& world, const OperatorWalls& walls, const SpellTable& table, const glm::ivec3& eyeQ,
-                              const SpellGesture& gesture, uint32_t* chunksRead = nullptr);
+    void FitGesture(const SpellTable& table, SpellId spell, const glm::ivec3& eyeQ, SpellGesture& gesture);
 
     /**
      * @brief The projectile's flight in ticks from `fromQ` to `toQ` (q) at `speedMs`:
@@ -380,13 +377,13 @@ export namespace vortex::sim {
     uint16_t TakeFreeZoneId(CastContext& ctx, const ZoneSet& zones);
 
     /**
-     * @brief Casts a spell at T_run = `simulation.Tick()`: checks its gesture, plans it, checks the spawn guard,
+     * @brief Casts a spell at T_run = `simulation.Tick()`: fits its gesture, plans it, checks the spawn guard,
      * the caps and the caster's mana (charged then; a script pays none), then applies what lands now and schedules
      * what lands later (docs/design/magic.md "The cast pipeline", "Casting: mana, gestures and projectiles").
      * @details The projectile: every effect lands at T_run + flightTicks (FlightTicks from the eye to the hit at the
-     * form's speed; none for Punch and Dash) and every zone starts at max(that, T_run + the lead). A gesture with
-     * points: its form must be the spell's and it must pass CheckGesture (BadGesture). A Line draws Barricade Wave
-     * (a knit wall drawHeight high and 2 x drawHalfWidthQ thick on the ground under the line) and Flash Freeze (an
+     * form's speed; none for Punch and Dash) and every zone starts at max(that, T_run + the lead). A gesture is
+     * first fitted (FitGesture; no gesture is refused). A Line draws Barricade Wave (a knit wall drawHeight high and
+     * 2 x drawHalfWidthQ thick on the ground under the line, or hanging under the line where it has no ground) and Flash Freeze (an
      * ice strip, floe over water, Root and Chill in a capsule from its first to its last point) along the polyline
      * cut to [drawMinQ, drawMaxQ]; segment s lands at its distance along the line at lineSpeedMs after the flight to
      * the first point. A Line points Punch's shove along its last segment. Any other spell with points casts at

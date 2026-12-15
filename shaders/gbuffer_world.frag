@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 // G-buffer, streaming world: one primary ray per pixel through the chunk grid.
 #define VX_NEED_TRACE
+#define VX_NEED_MATERIALS
 #include "include/common.glsl"
 #include "shared/shading.glsl"
 
@@ -37,7 +38,16 @@ void main() {
     } else {
         // Variation is keyed on the absolute voxel so it does not change when the window moves.
         ivec3 absVoxel = hit.voxel + u_Frame.gridMinChunk.xyz * VX_CHUNK_SIZE;
-        o_Material = VxPackMaterial(hit.material, VxVoxelHash(absVoxel));
+        uint variation = VxVoxelHash(absVoxel);
+        o_Material = VxPackMaterial(hit.material, variation);
+        // water.md: the top of non-glowing liquid (water, not lava) carries the column under it, for composite's
+        // depth tint and the bed in the shallows: a short walk down the ids. Other faces that look up pay one material read.
+        if (VxFeature(VX_FEATURE_WATER_DEPTH) && hit.normal.y > 0.5) {
+            VxMaterial m = u_Materials.materials[hit.material];
+            if (VxMaterialIsLiquid(m.params) && m.colorEmissive.a <= 0.0) {
+                o_Material = VxPackWater(hit.material, VxWaterColumn(hit.voxel, hit.material), variation);
+            }
+        }
         o_Normal = VxEncodeNormal(hit.normal);
     }
 

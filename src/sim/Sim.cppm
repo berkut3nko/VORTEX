@@ -27,3 +27,4 @@ export import :walkpath;
 export import :castle;
 export import :doors;
 export import :puzzle;
+export import :traps;

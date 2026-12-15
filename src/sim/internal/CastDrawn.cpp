@@ -36,19 +36,36 @@ namespace vortex::sim::castplan {
         const size_t segments = drawnLine.size() - 1;
         std::vector<std::vector<glm::ivec3>> fill(segments), floe(segments);
         const uint8_t water = simulation.WorldMaterialIds().water;
+        // A cell once: hung columns at nearby heights overlap. A ground column's cells never repeat, so a stroke with no
+        // hung column keeps no set; one with them keeps an ordered set (no bit box for every cast).
+        const bool anyHung = std::any_of(columns.begin(), columns.end(), [](const DrawnColumn& c) { return c.hung; });
+        CellSet once(glm::ivec3(0), glm::ivec3(0));
+        const auto add = [&once, anyHung](std::vector<glm::ivec3>& cells, const glm::ivec3& cell) {
+            if (!anyHung || once.Insert(cell)) cells.push_back(cell);
+        };
         for (const DrawnColumn& c : columns) {
-            if (cast.spell == kBarricadeWave) {
+            if (cast.spell == kBarricadeWave && c.hung) {
+                // No ground under the line: the wall hangs from it, its top on the line's voxel.
+                for (int32_t j = 0; j < def.drawHeight; ++j) {
+                    const glm::ivec3 cell = c.ground - glm::ivec3(0, j, 0);
+                    if (!IsOpenId(cache.Get(cell))) break;
+                    add(fill[c.segment], cell);
+                }
+            } else if (cast.spell == kBarricadeWave) {
                 for (int32_t j = 1; j <= def.drawHeight; ++j) {
                     const glm::ivec3 cell = c.ground + glm::ivec3(0, j, 0);
                     if (!IsOpenId(cache.Get(cell))) break;
-                    fill[c.segment].push_back(cell);
+                    add(fill[c.segment], cell);
                 }
+            } else if (c.hung) {
+                // An ice strip with no ground under it lies on the line's voxel.
+                if (IsOpenId(cache.Get(c.ground))) add(fill[c.segment], c.ground);
             } else if (cache.Get(c.ground) == water) {
                 // Over water the floe is the bridge: the surface voxel and the one under it.
                 floe[c.segment].push_back(c.ground);
                 if (cache.Get(c.ground - glm::ivec3(0, 1, 0)) == water) floe[c.segment].push_back(c.ground - glm::ivec3(0, 1, 0));
             } else if (IsOpenId(cache.Get(c.ground + glm::ivec3(0, 1, 0)))) {
-                fill[c.segment].push_back(c.ground + glm::ivec3(0, 1, 0));
+                add(fill[c.segment], c.ground + glm::ivec3(0, 1, 0));
             }
         }
         out.stats.chunksRead += cache.ChunksRead();
@@ -93,7 +110,8 @@ namespace vortex::sim::castplan {
         VoxelCache cache(world, ctx.walls);
         const int32_t metreVoxels = std::max<int32_t>(1, table.metreQ / 16);
         glm::ivec3 groundS;
-        if (!GroundUnder(cache, S >> 4, metreVoxels, 2 * metreVoxels, groundS)) return SpellRefusal::Missed;
+        // No ground under S (a Rise drawn in the air): the shape starts at S's own height.
+        if (!GroundUnder(cache, S >> 4, metreVoxels, 2 * metreVoxels, groundS)) groundS = (S >> 4) - glm::ivec3(0, 1, 0);
         int32_t floorY = groundS.y + 1;   // the air row over S's ground
         glm::i64vec3 dir(int64_t{E.x} - S.x, 0, int64_t{E.z} - S.z);
         if (dir.x == 0 && dir.z == 0) dir = glm::i64vec3(int64_t{S.x} - eyeQ.x, 0, int64_t{S.z} - eyeQ.z);

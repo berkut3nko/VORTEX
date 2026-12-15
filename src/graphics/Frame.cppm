@@ -81,6 +81,7 @@ export namespace vortex::graphics {
         Feature_SpatialFilter    = 64,
         Feature_Checkerboard     = 128,
         Feature_SkyDetail        = 256,   ///< ambient.md "Rendering": the second cloud octave (off: the cheap sky)
+        Feature_WaterDepth       = 512,   ///< water.md: the G-buffer's water column probe (off: opaque water, the cheap path)
     };
 
     /// @brief FrameUniforms::settings.y (VX_DEBUG_* in common.glsl).
