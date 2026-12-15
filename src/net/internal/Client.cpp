@@ -384,7 +384,7 @@ namespace vortex::net {
         const auto stepMechanisms = [&s](const sim::PlayerInput& input) {
             if (s.state != ClientState::Playing || !s.simulation) return;
             s.PoseHeld(input);
-            sim::StepMechanisms(*s.simulation, MechanismTick(), false);
+            sim::StepMechanisms(*s.simulation, s.predicting ? s.nextTick - 1 : s.PoseTick(), false);
         };
         if (!s.predicting || s.state != ClientState::Playing || !s.simulation) {
             stepMechanisms(controls);
