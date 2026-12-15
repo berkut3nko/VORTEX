@@ -490,6 +490,7 @@ namespace vortex::net {
         // Nobody is in it: its bodies go without events (every client that knew them was sent their despawns when it left).
         z.simulation->Scene().Registry().on_destroy<scene::NetId>().disconnect<&Zone::OnNetIdDestroyed>(z);
         ++zoneSet.zoneStats.ended;
+        sim::SavePuzzles(z.devices.puzzles);   // [pz-2] the zone that builds its sites next goes on from here
         // [spread-S2] Its burning chunks go to a zone that holds them; a chunk no zone holds keeps its ids in the store
         // and waits on the orphan list for the first zone that loads it.
         const std::vector<glm::ivec3> burning = z.spread.IndexedChunks();

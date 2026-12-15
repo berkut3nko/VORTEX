@@ -77,6 +77,56 @@ namespace {
     }
 }
 
+// [pz-2] puzzles.md "Devices": a puzzle device ends with its look and a seal's inputs; no other kind has the block.
+TEST(Mechanisms, ThePuzzleBlockTravelsWithKindsSevenToEleven) {
+    const size_t object = Bytes(MakeObjectSpawn(net::EntityKind::Object)).size();
+    net::EntitySpawn spawn = MakeObjectSpawn(net::EntityKind::Mechanism);
+    spawn.mechanism = MakeDoorState(1);
+    scene::MechanismDesc& d = spawn.mechanism.desc;
+    d.flags = scene::MechanismDesc_Warded;
+    d.anchorCount = 0;
+    d.minPos = 0;
+    d.maxPos = 1024;
+    net::Event back;
+    for (const scene::MechanismKind kind : {scene::MechanismKind::Rune, scene::MechanismKind::Brazier, scene::MechanismKind::Plate}) {
+        d.kind = kind;
+        d.element = 3;
+        d.form = 2;
+        const std::vector<uint8_t> bytes = Bytes(spawn);
+        EXPECT_EQ(bytes.size(), object + 64 + 24 + 11 + 2);
+        ASSERT_TRUE(Decodes(bytes, back));
+        EXPECT_TRUE(std::get<net::EntitySpawn>(back) == spawn);
+        std::vector<uint8_t> bad = bytes;
+        bad.back() = 1;
+        bad.insert(bad.end(), {1, 0, 0, 0});
+        EXPECT_FALSE(Decodes(bad, back)) << "only a seal has inputs";
+        bad = bytes;
+        bad[bad.size() - 2] |= 16;
+        EXPECT_FALSE(Decodes(bad, back)) << "only a seal has an order";
+        bad = bytes;
+        bad[bad.size() - 2] |= 2 << 5;
+        EXPECT_FALSE(Decodes(bad, back)) << "only a vane wants a quarter";
+    }
+    d.kind = scene::MechanismKind::Seal;
+    d.inOrder = true;
+    spawn.mechanism.inputNetIds = {11, 12, 13};
+    std::vector<uint8_t> bytes = Bytes(spawn);
+    EXPECT_EQ(bytes.size(), object + 64 + 24 + 11 + 2 + 12);
+    ASSERT_TRUE(Decodes(bytes, back));
+    EXPECT_TRUE(std::get<net::EntitySpawn>(back) == spawn);
+    spawn.mechanism.inputNetIds.assign(scene::kMaxSealInputs + 1, 5);
+    EXPECT_FALSE(Decodes(Bytes(spawn), back)) << "too many inputs";
+    spawn.mechanism.inputNetIds.clear();
+    d.inOrder = false;
+    d.kind = scene::MechanismKind::Vane;
+    d.maxPos = 4096;
+    d.want = 4;
+    ASSERT_TRUE(Decodes(Bytes(spawn), back));
+    EXPECT_TRUE(std::get<net::EntitySpawn>(back) == spawn);
+    d.want = 5;
+    EXPECT_FALSE(Decodes(Bytes(spawn), back));
+}
+
 TEST(Mechanisms, WireSizes) {
     // MechanismMove: 16 B, round trip.
     const net::MechanismMove move{42, {300, 0, 1024, 36, scene::MechanismFlag_Locked}};
@@ -112,11 +162,9 @@ TEST(Mechanisms, WireSizes) {
         bad = good;
         bad[descAt] = 4;
         EXPECT_FALSE(Decodes(bad, back)) << "kind 4";
-        for (const scene::MechanismKind offline : {scene::MechanismKind::Rune, scene::MechanismKind::Seal}) {
-            bad = good;
-            bad[descAt] = static_cast<uint8_t>(offline);   // [pz-1] puzzle devices never travel
-            EXPECT_FALSE(Decodes(bad, back)) << "kind " << int(offline);
-        }
+        bad = good;
+        bad[descAt] = static_cast<uint8_t>(scene::MechanismKind::Rune);
+        EXPECT_FALSE(Decodes(bad, back)) << "a puzzle device without its block";
         bad.assign(good.begin(), good.end() - 1);
         EXPECT_FALSE(Decodes(bad, back)) << "one byte missing";
         bad = good;
@@ -175,7 +223,7 @@ TEST(Mechanisms, WireSizes) {
 TEST(Mechanisms, SnapshotCarriesTheUseResultAndTheHoldPitch) {
     EXPECT_EQ(net::kSnapshotOwnerBytes, 65u) << "[wp-7]'s 39 + lastUseTick 4 + useResult 1 + [mag-8]'s magic state 19 + killSeq 1 + spellCharge 1";
     EXPECT_EQ(net::kSnapshotPlayerBytes, 20u) << "[wp-7]'s 17 + holdPitch 1 + [mag-2]'s statusBits 1 + charge 1";
-    EXPECT_EQ(net::kProtocolVersion, 34u);   // 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2]; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2] ropes in sessions and [mech-5] (27: [castle-6])
+    EXPECT_EQ(net::kProtocolVersion, 37u);   // 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2]; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2] ropes in sessions and [mech-5] (27: [castle-6])
 
     net::Snapshot s;
     s.tick = 10;

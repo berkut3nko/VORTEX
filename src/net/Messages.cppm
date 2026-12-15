@@ -71,7 +71,9 @@ export namespace vortex::net {
     ///     wind-ups), FoeThrows 32 (the gang's throws), DamageCause::Gang 9.
     /// 34: traps.md [trap-1]: DamageCause::Trap 8 (KillNotice), MechanismKind Drop 12 and Blade 16 in the mechanism
     ///     spawn (no byte added).
-    inline constexpr uint16_t kProtocolVersion = 34;
+    /// 37: puzzles.md [pz-2]: MechanismKind 7-11 in the mechanism spawn, with the puzzle block after its segments (look u8,
+    ///     input count u8, 4 B per input of a seal).
+    inline constexpr uint16_t kProtocolVersion = 37;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
