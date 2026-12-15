@@ -25,7 +25,8 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   hall, the Great Dig (30 x 24 x 17 m) with a ledge, a rock ramp and a scaffold of 4 decks, a pillar gallery, a smelter,
   a low drift with the swinging log, the Mother Lode with the chief, and a back stair. New: the record `Cavern` (rough
   walls from an integer hash), the helpers `TimberSet`, `Scaffold`, `TrackRun`, `Headframe`, `FireBasket`, a light's
-  reach, `--camera mine-PLACE`. No protocol or player rule change; the land golden hashes moved. @ROADCOST@
+  reach, `--camera mine-PLACE`. No protocol or player rule change; the land golden hashes moved. The Great Dig's
+  lighting is about 29 % over the old dungeon's on the development PC (target 5 %, missed).
   The UHD 620 is not measured. [design/goblin-mines.md](design/goblin-mines.md) "`[mine-1]` as built".
 - **[water-1] the bed through the shallows, and the shader review (2026-12-14, branch `feature/shader-review`):** built,
   reviewed by an assistant, not by the owner; owner check 77, gate G36 (tier quick). The G-buffer pass probes the water
@@ -92,7 +93,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   after the owner's playtest found the summit tower inside black), so dark rooms show their shapes at night: the
   tower inside 0.139 in place of 0.089 (screen mean), the goblin dungeon 0.191 in place of 0.117, the guard room with
   no light 0.092 in place of 0.007.
-  `Exposure:` exit line, `--camera cave`, `--camera night-valley`, `--no-lights`, `--light-floor`, gate G33 (quick; four night views: the valley, the unlit cave, the tower inside, the dungeon).
+  `Exposure:` exit line, `--camera cave`, `--camera night-valley`, `--no-lights`, `--light-floor`, gate G33 (quick; five night views: the valley, the unlit cave, the tower inside, the dungeon, the Great Dig).
   Cost on the Windows PC inside the noise of a shared GPU; the UHD 620 is not measured. Found: a cave by day is not
   dark (ambient rays that travel 6 m count as sky).
   [design/exposure.md](design/exposure.md).

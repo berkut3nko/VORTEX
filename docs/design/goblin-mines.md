@@ -280,7 +280,27 @@ the world map the hill covers every hall, so it adds nothing.
 **The checks.** `vortex_land --bench` with a map prints the rock cover of each hall and exits 3 under 8 m. The core
 tests have no world map; `LandStructures.TheMineKeepsItsRockCover` proves the measure itself.
 
-**Costs.** @COSTS@
+**Costs** (m: the development PC, not the UHD 620; 1280 x 720, 3 rounds that alternate the old dungeon and the mine, other
+work on the machine, medians):
+
+| View | GPU sum | Lighting | Lights in the pass |
+|---|---|---|---|
+| The old dungeon, `--camera cave` | 4.01 ms | 2.78 ms | 11 |
+| `mine-dig` | 5.24 ms | 3.59 ms | 11 |
+| `mine-scaffold` | 4.57 ms | 3.05 ms | 26 |
+| `mine-smelter` | 3.79 ms | 2.42 ms | 7 |
+| `mine-lode` | 4.04 ms | 2.63 ms | 5 |
+| `mine-adit` | 4.08 ms | 2.74 ms | 11 |
+
+- **The Great Dig misses the target.** Its lighting is about 29 % over the old dungeon's, and the target is 5 %. With
+  `--no-lights` it is still about 2.7 ms against about 2.1 ms: the long view and its ambient rays cost this, not the
+  lights. The UHD 620 is not measured. The same ratio there gives about 17 ms of lighting (e). The measurement on that
+  machine (owner check 81) decides about one more rock pillar.
+- **Chunks.** 6443 stored chunks in `mine-dig` and at most 6593 in `mine-smelter`, against 5187 at the old dungeon's camera.
+  The target of 500 for the site is missed; the game's limit of 7000 holds.
+- **Records.** 819 on the real site, under the target of 900.
+- **The bench.** One mine run takes 0.9 to 1.4 s, and up to 2.2 s under load. Its limit in
+  `Bench.EveryStructureTypeRunsOnEveryPresetUnderASecond` is 3 s; every other type keeps 1 s.
 
 **Left for `[mine-2]`:** the name board, carts, crane, bell, notes, the ore faces and the furnaces' detail.
 
@@ -307,7 +327,7 @@ tests have no world map; `LandStructures.TheMineKeepsItsRockCover` proves the me
 | `Dialogue.EveryMineNoteParses` | the 6 notes: no error, at most 3 lines |
 | `GoblinBrain.AMinerTakesTheRampToATargetOnAnotherLevel` | the way points |
 | G28 (`--goblins`) | a fight in the shift hall in place of the guard room |
-| G33 (`--camera cave`) | the brightness bands at the shift hall; a new band for `mine-dig` |
+| G33 (`--camera cave`) | the brightness bands at the shift hall; the band 0.16 to 0.30 for `mine-dig` at night (m: 0.235) |
 | G24 | the bench's baseline and its 10 s |
 
 ## Rejected alternatives
