@@ -20,6 +20,14 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[castle-13] Hollowkeep on its spur (2026-12-15, branch `feature/castle-terrain`):** the shell is built, not reviewed;
+  it waits for the owner's yes. The owner: "place whole castle on slope". 7 terraces climb the spur behind retaining
+  walls, in 3 wards with 2 ward gates; the curtain steps down the hill at its 6 flank towers; the shield wall and the
+  keep stand uphill; the gate faces down the spur, and the road's last bend meets it. The bake levels nothing for the
+  castle, and `assets/world/points.json` (game) keeps the village and the cave in their places. Missing: the rooms, the
+  jail, the tunnel, the siege routes and the flooded cave way. Until then the castle's room and route tests and G30 fail,
+  and the land golden hashes are not pinned again. [design/castle-siege.md](design/castle-siege.md) "The castle on its
+  hill".
 - **Ice Peaks replace Permafrost Climb (2026-12-14, branch `feature/ice-peaks`):** built, reviewed by an assistant,
   not by the owner; owner check 79. The owner: Permafrost Climb's ledges were useless for short climbs; "make few Ice
   Peaks which will be passthough as leaves but apply frost effect". Spell 7 lays 3 spikes of `frost_spike` (5 at a full

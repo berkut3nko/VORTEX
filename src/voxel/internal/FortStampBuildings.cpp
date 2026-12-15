@@ -323,13 +323,13 @@ namespace vortex::voxel::fortplan {
                     // A voxel proud of the shell over the batter: quoins at the square corners, dressed surrounds round
                     // the slits and the keep's windows.
                     if (dist > R && dist <= R + vs && ym >= batterTop && ym < r.hi - 1.25f) {
-                        bool proud = squareCorner && !(plainFace && r.block == FortBlock::GateTower) && au > R - 0.75f && av > R - 0.75f && Quoin(R + vs - au, R + vs - av, ym - r.lo);
+                        bool proud = squareCorner && (isKeep || !plainFace) && au > R - 0.75f && av > R - 0.75f && Quoin(R + vs - au, R + vs - av, ym - r.lo);
                         const float floorAt = ym < r.lo + first ? r.lo : r.lo + first + step * std::floor((ym - r.lo - first) / step) + 0.25f;
                         const float inStorey = ym - floorAt;
                         if (isKeep && floorAt >= r.lo + 8.0f) {
                             proud = proud || (windowOff < 0.625f && inStorey >= 0.75f && inStorey < 2.5f && windowOff >= 0.375f) ||
                                     (windowOff < 0.625f && inStorey >= 0.75f && inStorey < 0.9f);
-                        } else {
+                        } else if (dist <= R + 0.7f * vs) {   // further out on the round side no shell voxel shares a face with it
                             for (int i = 0; i < slits && !proud; ++i)
                                 proud = slitLateral[i] < 0.375f && slitLateral[i] >= 0.07f && inStorey >= 0.5f && inStorey < 2.5f;
                         }

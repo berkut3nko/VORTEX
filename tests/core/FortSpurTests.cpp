@@ -37,13 +37,14 @@ namespace {
                 }
                 const float mx = 5.0f * float(x), across = std::abs(5.0f * float(z) - 300.0f);
                 const float plain = 5.0f + float(140 - z) * 0.03f;
-                const float crest = std::min(kFoot - mx, kFoot - kHead) * 0.45f - across * 0.55f;
+                const float crest = std::min(kFoot - mx, kFoot - kHead) * 0.45f - across * 0.25f;
                 const float hill = std::max(crest, mx < 330.0f ? std::min(330.0f - mx, 150.0f) * 0.6f : 0.0f);
                 s.heights[i] = plain + std::max(hill, 0.0f);
                 s.biomes[i] = uint8_t(hill > 0.0f ? LandBiome::Mountain : LandBiome::Grassland);
                 s.regions[i] = hill > 0.0f ? 6 : 2;
             }
         s.starterRegion = 2;
+        s.points.push_back({LandPointKind::Castle, kFoot - 50.0f, 300.0f, true});
         return s;
     }
 

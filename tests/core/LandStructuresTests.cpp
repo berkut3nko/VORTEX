@@ -289,8 +289,14 @@ TEST(LandStructures, KindsAndRolesKeep300mOutsideTheirCluster) {
                 EXPECT_EQ(a.role, b.role);
                 // The village ring's arcs stand round the whole village: 2 of them may lie across it from each other.
                 const bool ring = a.kind == LandStructureKind::VillageWall || b.kind == LandStructureKind::VillageWall;
-                EXPECT_LT(d, a.role == LandRole::Village ? (ring ? 400.0f : 240.0f) : 80.0f)
+                // A shrine's footpath runs to a road up to 150 m away.
+                EXPECT_LT(d, a.role == LandRole::Village ? (ring ? 400.0f : 240.0f) : (a.role == LandRole::Shrine ? 160.0f : 80.0f))
                     << LandStructureName(a.kind) << " and " << LandStructureName(b.kind) << " of one cluster";
+                continue;
+            }
+            // Tally shrines stand closer together; their footpaths keep no distance (structures.md "Placement").
+            if (a.role == LandRole::Shrine && b.role == LandRole::Shrine) {
+                if (a.kind == LandStructureKind::TallyShrine && b.kind == a.kind) EXPECT_GE(d, 150.0f) << LandStructureName(a.kind);
                 continue;
             }
             if (a.kind == b.kind && !lived(a.kind)) EXPECT_GE(d, 300.0f) << LandStructureName(a.kind);

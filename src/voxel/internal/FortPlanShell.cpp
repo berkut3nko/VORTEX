@@ -246,7 +246,7 @@ namespace vortex::voxel::fortplan {
         arch(gateAt, n, -1.5f, 3.0f, 1.75f, gateLevel);
         beam(gateAt - n * 1.25f, gateAt + n * 3.0f, 1.75f, gateLevel - 0.5f, gateLevel, m.stone, 0.0f);
         mark(FortPart::GateTowers);
-        plan.walkTargets.push_back(P3(gateAt.x - 10.0f, 0.0f, gateAt.y));
+        plan.walkTargets.push_back(P3(gateAt.x - 9.5f, 0.0f, gateAt.y));
     }
 
     void FortPlanner::KeepTower() {

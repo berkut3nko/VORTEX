@@ -26,6 +26,7 @@ namespace vortex::voxel::fortplan {
         /// The rows (plan z) where a terrace's edge has a corner: between them it is a straight wall.
         constexpr float kRows[] = {-66.0f, -54.0f, -42.0f, -30.0f, -18.0f, -6.0f, 6.0f, 18.0f, 30.0f, 42.0f, 54.0f, 66.0f};
         constexpr float kLeastStep = 3.0f, kLeastDepth = 5.0f;
+        constexpr float kGateYard = 33.0f;   // the second terrace starts here at most: 13 m of yard behind the outer gate
 
         /// Where an edge meets the curtain's line: the corner before it plus the share of the run to the next corner.
         struct Cut {
@@ -86,7 +87,7 @@ namespace vortex::voxel::fortplan {
             const float want = 0.6f * level[size_t(k - 1)] + 0.4f * level[size_t(k)], middle = 0.5f * (kMiddle[k - 1] + kMiddle[k]);
             for (size_t j = 0; j < std::size(kRows); ++j) {
                 const float z = kRows[j], lo = middle - 8.0f - 0.9f * std::abs(z - Crest(middle));
-                float x = middle + 6.0f;
+                float x = k == 1 ? kGateYard : middle + 6.0f;
                 while (x > lo && smooth(x, z) < want) x -= 0.5f;
                 if (k > 1) x = std::min(x, edges[size_t(k - 2)][j].x - kLeastDepth);
                 edges[size_t(k - 1)].push_back(glm::vec2(x, z));
