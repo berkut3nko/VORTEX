@@ -401,8 +401,10 @@ namespace {
     // And again for gesture-free (magic.md "Casting: mana, gestures and projectiles"; 0xf2320ad6a6e7d203 and
     // 0xe04aa9b2bf9ecf52 before): the drawn Punch 1.2 m up was refused BadGesture and now casts, and no cast reads chunks
     // for a support check (fewer `chunks`); every other cast's ops are the same.
-    constexpr uint64_t kOfflineGolden = 0x5ae3d1dc14a4c118;
-    constexpr uint64_t kServerGolden = 0x3da0c83d350d242d;
+    // And again when Ice Peaks took spell 7 from Permafrost Climb (0x5ae3d1dc14a4c118 and 0x3da0c83d350d242d before; only
+    // its two casts print other lines).
+    constexpr uint64_t kOfflineGolden = 0x052306097afc3673;
+    constexpr uint64_t kServerGolden = 0x9ae0c36983aaad6f;
 }
 
 TEST(CastGolden, EveryOpOfEverySpellIsAsBefore) {

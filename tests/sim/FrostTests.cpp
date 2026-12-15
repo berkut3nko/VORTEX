@@ -647,7 +647,7 @@ TEST(Magic, FireThawsFrostAndMeltsIcePeaks) {
     const sim::CastSpellResult r = yard.Cast(sim::kIcePeaks, 1, 1, glm::dvec3(0.0, kGround + kEye, 0.0625), glm::dvec3(3.0625, kGround, 0.0625));
     ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
     yard.Land(r);
-    for (int i = 0; i < yard.table.zoneLeadTicks + yard.table.hazardTicks + 1; ++i) yard.Tick();
+    for (uint32_t i = 0; i < yard.table.zoneLeadTicks + yard.table.hazardTicks + 1; ++i) yard.Tick();
     ASSERT_TRUE(yard.ctx.frost.contains(2));
     yard.ctx.burning[2] = sim::Burning{yard.simulation.Tick() + 120, 1, 1, sim::kFireball};
     for (int i = 0; i < yard.table.hazardTicks; ++i) yard.Tick();
@@ -685,7 +685,7 @@ TEST(Magic, FrostAndPitchShareTheHazardCap) {
     yard.Land(r);
     yard.World().FillBox({22, kG, 4}, {27, kG + 1, 5}, yard.Ids().pitch);
     yard.ctx.hotUntil = yard.simulation.Tick() + 600;
-    for (int i = 0; i < yard.table.zoneLeadTicks + yard.table.frostDelayTicks + 12; ++i) yard.Tick();
+    for (uint32_t i = 0; i < yard.table.zoneLeadTicks + yard.table.frostDelayTicks + 12; ++i) yard.Tick();
     ASSERT_TRUE(yard.ctx.frost.contains(2));
     while (yard.simulation.Tick() % 60 != 0) yard.Tick();
     uint32_t taken = 0;
