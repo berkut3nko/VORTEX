@@ -69,24 +69,34 @@ Every device is a mechanism. New `MechanismKind` values (wire format, protocol b
 
 | Kind | Motion and look | Range of `p` | Sensor | Output |
 |---|---|---|---|---|
-| `Rune` = 7 | no motion; the glyph's glow follows `p` (client: emissive scale p / 1024, presentation only) | 0 dark .. 1024 lit | one sensor | `targets` (one hop, as a lever) |
-| `Brazier` = 8 | no motion; flame and glow from `p` | 0 .. 1024 | Heat in its bowl | `targets` |
-| `Plate` = 9 | slide down 1 voxel (0.125 m) | 0 .. 2 voxels | Weight on its top | `targets` |
-| `Seal` = 10 | slide down into the floor (2.5 m in 1.5 s) or aside | 0 shut .. max open | its `requires` list (fan-in) or one link | `targets`; a vault is a seal |
-| `Vane` = 11 | hinge, turns 90 degrees per step | 0 .. 4096 (four steps, wraps to 0) | Pressure zones that meet it | `targets` at the step named by `wantPos` |
+| `Rune` = 7 | no motion; the glyph's glow follows `p` | 0 dark .. 1024 lit | one sensor | a seal's `requires` |
+| `Brazier` = 8 | no motion; the glow follows `p` | 0 .. 1024 | Heat in its bowl; Cold in its bowl puts it out at once (the douse) | a seal's `requires` |
+| `Plate` = 9 | slide down 1 voxel (0.125 m), solid on its whole way | 0 .. 1 voxel | Weight on its top | a seal's `requires` |
+| `Seal` = 10 | slide down into the floor (2.5 m in 1.5 s) | 0 shut .. max open | its `requires` list (fan-in) | none; a vault is a seal |
+| `Vane` = 11 | hinge, turns 90 degrees per step | 0 .. 4096 (four steps, then on from 0) | each Pressure zone whose start tick is now and that meets its box turns it one step | a seal's `requires`, while it stands at its wanted step (`want`, 1-4) |
 
 Other parts of a puzzle are existing kinds: `Door`, `Lever`, `Button`, `Portcullis`, `Drawbridge`, `Winch`. Traps add
 their own kinds ([traps.md](traps.md) "Trap devices"); interactions add `Scale` ([interactions.md](interactions.md)).
 
-**`MechanismDesc` grows by a puzzle block** (only for the new kinds; est. +12-28 B per spawn):
-- `sensor`: kind (u8), box (6 x u8 voxels in model space, as the use box), threshold (u16), `holdTicks` (u16: how long
-  the device stays at `maxPos` after the condition stops; 0 = momentary), `armTicks` (u8: how long the condition must
-  hold first, a debounce; default 6).
-- `requires` (Seal only): count (u8, at most 8) + NetIds + the end each must be at (u8 bit per input: min or max), and
-  a mode byte: `All` (default) or `InOrder` (the inputs must reach their ends in list order; a wrong order drives
-  every input back to its other end, as a visible reset, and costs no damage).
-- `element` and `form` (u8 each): read only by the client for the glyph's look and the HUD hint. The server reads the
-  sensor kind, never these two.
+**The wire carries what a client shows, never the sensor** (`[pz-2]`; the sensor stays on the server, so a client cannot
+test one). A mechanism spawn of kind 7-11 ends with a puzzle block of 2 bytes, plus 4 bytes per input of a seal:
+- `look` (u8): `element` (bits 0-1), `form` (bits 2-3), `InOrder` (bit 4), `want` (bits 5-7: a vane's wanted step 1-4, else
+  0). The client draws the glyph and the hint from it.
+- `count` (u8, at most 8; 0 except for a seal) and one NetId (u32) per input of the seal's `requires`. The client
+  counts the lit ones for the hint line.
+
+**A seal's mode** is `All` (default) or `InOrder`. `InOrder`: an input may light only when every input before it in the
+list is lit. A wrong order puts every input out (a visible reset, no damage). An input that was put out this way is
+**spent**: it lights again only after its own condition stopped once, so matter that still lies in its box cannot relight
+it at once. An input is always a sensor's device, never a seal.
+
+**A timed device shows its end on the timetable.** In the last 3 s of its hold the server drives `p` from `maxPos` to 7/8
+of it. A client (and the offline game) shows the lit glyph while `p` is at 7/8 of `maxPos` or more, and lets it pulse
+while the newest target is below `maxPos`. So both show the same picture from the mechanism alone.
+
+**A brazier keeps its fuel.** Its bowl holds timber in the world (`fuel`, a box of `planks`). Fire burns it out and a blast
+carves it. When the brazier is dark and its box held no fire for 2 s, the puzzle step lays the box full again as one
+`FillBox` operation, which a server emits like any other. So a Fireball lights a brazier as often as the player wants.
 
 **Sensors** (`sim::Sensor`, in `vortex.sim`, GPU-free; server and offline only, never on a client):
 
@@ -97,24 +107,24 @@ their own kinds ([traps.md](traps.md) "Trap devices"); interactions add `Scale` 
 | `Metal` | knit, knit_hot, knit_rimed, slag ids: count >= threshold | voxel ids |
 | `Wet` | water or `knitwater_L` (after [spread-S4]): count of levels >= threshold | voxel ids |
 | `Wind` | a zone of kind Impulse, Lift or Shove meets the box on this tick | `sim::ZoneSet` |
-| `Weight` | sum >= threshold: a player's feet in the box = 80; a body = its voxel count x density / 64 (`sim::BodyWeight`, integer); conjured voxels (knit, slag, ice) standing on the plate's top = 1 per 8 voxels | players, bodies, voxel ids |
+| `Weight` | sum in kg >= threshold: a player's feet in the box = 80; a body whose middle is in the box = the sum of its voxels' densities / the voxels of 1 m^3 (`sim::BodyWeight`, integer); conjured voxels (knit, slag, ice; no film) in the box weigh 1/8 of their density | players, bodies, voxel ids |
 | `Presence` | a player's feet in the box (count >= threshold, default 1) | players |
 | `Solid` | any solid voxel id in the box >= threshold (a plugged vent or a filled gap) | voxel ids |
 | `Clear` | no solid voxel in the box (a cut, a burned barricade, a melted block) | voxel ids |
 
 - **When a sensor is tested.** Not every tick. A voxel sensor tests when a chunk under its box changes
   (`World::ChunkRevision`, the island search's own trigger; the sensor keeps the last revision it saw). A `Wind` sensor
-  tests when a `ZoneStart` is made whose box meets it (one box test per zone). `Weight` and `Presence` test every 6
-  ticks while a player or an awake body is within 8 m. So an idle shrine costs nothing.
+  tests every tick against the live zones (a few box tests; none without a zone). `Weight` and `Presence` test every 6
+  ticks while the devices exist. Devices exist only near players, so an idle shrine costs nothing.
 - **Box scans are small.** A box is at most 32 x 32 x 32 voxels (4 m); a scan reads the chunk's dense ids or its
   occupancy masks (Uniform and Empty chunks answer at once). At most 4096 voxels typical (a 2 m box), est. 4-10 us.
 - **Integer and server-side only.** The result is a decision; it travels as `MechanismMove`. A sensor that reads a
   float (a body's position) quantises it first (`sim::Quantise`, as casts do), so offline and the server agree.
 
 **The step.** `sim::StepPuzzles(simulation, tick)` runs after the spells and the spread step and before
-`StepMechanisms`: tests the dirty sensors, drives the devices (`ApplyLinked`, the same function a lever uses), and
+`StepMechanisms`: tests the dirty sensors, drives the devices (one segment each), and
 evaluates seals whose inputs moved. One hop stays the rule (mechanisms.md "Linked mechanisms"): a sensor drives its
-device; the device drives its `targets`; a seal reads its `requires`. A seal never drives another seal's input.
+device; a seal reads its `requires`. A seal never drives another seal's input.
 
 ## Where state lives
 
@@ -125,10 +135,17 @@ device; the device drives its `targets`; a seal reads its `requires`. A seal nev
 | Reset | never in one run (offline has no idle regeneration) | when idle regeneration resets the shrine's cell, its store entries go too: the shrine is unsolved again |
 | Quest progress, tallies, keys | `quests.cfg` in the game's settings folder | per player name on that server, in `<server data>/quests.tsv`; the owner block's `QuestState` (below) |
 
-Devices are built near players as building doors are (mechanisms.md "Building doors"): a `sim::DeviceSet` per sim zone
-builds a site's devices within 48 m of a player, at most 4 a step and 48 live, from the site's plan plus its store
-entry, and takes them away past 64 m (the store keeps their state). Overlapping zones: only the zone that owns the site's
-middle chunk builds its devices (fixes the double-door case open in ROADMAP "Now" for devices from the start).
+Devices are built near players as building doors are (mechanisms.md "Building doors"). A `sim::DeviceSet` per sim zone
+builds a site within 48 m of a player from the site's plan plus its store entries: one whole site a step (a seal needs its
+inputs), at most 48 live devices. It takes the site away past 64 m. **One zone holds a site.** The zone that built it
+keeps it while one of its players is within 64 m; only then may another zone build it. The store keeps the full state of
+every device (position, lit, spent, the last tick its condition held), so a split or a merge moves a half-solved puzzle
+and loses nothing. This also keeps the double-door case out (ROADMAP "Now").
+
+**The matter of a site (`[pz-2]`).** Until `[pz-5]` places shrines in the land plan, a server gets its sites as a list
+(`net::Server::SetPuzzles`: template, key, origin). The first zone that builds a site lays its matter as ordinary
+operations, mirrored and kept in the edit store. Idle regeneration of any cell that the site meets makes the server forget
+the site: its store entries, its lights and that its matter lies. The next visit lays it again, unsolved.
 
 ## Quests and progress
 
@@ -183,7 +200,8 @@ A **quest** is a chain of steps. Each step has one condition, tested on the serv
   solves it (the summit tower's rule: the guide teaches, it does not forbid).
 - **No soft lock.** Every device returns to a state from which the puzzle can be solved: fire burns out, conjured
   matter expires, timed seals close, `InOrder` resets. A puzzle whose solution consumes something (a crate) has a
-  crate spawner (a hatch that drops a new crate when the old one is gone, at most one live).
+  crate spawner (a hatch that drops a new crate when the old one is gone, at most one live: `[pz-4]`). No template of
+  `[pz-2]` consumes anything.
 - **Cheap to stand next to.** At most 12 devices per site, at most 2 awake bodies per site.
 - **Fair in a session.** Anyone near can help or hinder. A player may relight a brazier another player doused: the
   open world's way. A party solves together; the tally goes to every member within 16 m.
@@ -201,8 +219,8 @@ A **quest** is a chain of steps. Each step has one condition, tested on the serv
   puzzles cannot join).
 - **Variation** comes from the site's integer hash (which of 3 layouts, which element pair), never from randomness.
 - **Templates of the first set** (`[pz-1]`, `[pz-4]`): `rune-pair` (two runes of two elements open a seal),
-  `brazier-ring` (4 braziers lit within 20 s), `frozen-channel`, `vane-shaft`, `weight-plate` (a plate and a crate
-  hatch), `timed-run`, `mould`, `shatter-seal`, `burn-way` (brush in front of a rope bridge), `old-ice-key`,
+  `brazier-ring` (4 braziers lit within 20 s), `frozen-channel`, `vane-shaft`, `weight-plate` (a plate that wants more than
+  one player's weight), `timed-run`, `mould`, `shatter-seal`, `burn-way` (brush in front of a rope bridge), `old-ice-key`,
   `mist-lanterns` (after `[fog-5]`), `vault-of-three` (the chain).
 
 ## Proof of solvability
@@ -327,11 +345,11 @@ gusts, the fire jet and the swinging log on traps.md's devices.
 
 | Contract | Change | Stage |
 |---|---|---|
-| Wire format (`kProtocolVersion`) | `MechanismKind` 7-11, the desc's puzzle block | `[pz-2]` |
+| Wire format (`kProtocolVersion`) | `MechanismKind` 7-11, the spawn's puzzle block (2 B, and 4 B per input of a seal) | `[pz-2]` |
 | Wire format | `QuestState` message | `[pz-3]` |
 | `buildHash` | `sim::PuzzleTableHash` (templates and solutions); the summit tower's plan (land golden hash) | `[pz-2]`, `[ascent-3]` |
 | `MaterialTableHash` | glyph ids (8), `ice_old` | `[pz-1]`, `[pz-4]` |
-| Replicated bodies | none new: crates from a hatch take `sim::TakePieceSlot` like any body; at most 1 per hatch | `[pz-2]` |
+| Replicated bodies | none new: crates from a hatch take `sim::TakePieceSlot` like any body; at most 1 per hatch | `[pz-4]` |
 | Movement | none here; riding is `[phys-6]`'s bump | - |
 | Fight | none: puzzles hurt no one | - |
 | Verification | `Puzzle:` / `Ascent:` lines, their judges and planted faults (docs/verify.md, `Tools.VerifyAssertions`); gate G34 | `[pz-1]`, `[pz-4]` |
