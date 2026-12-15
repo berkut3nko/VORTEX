@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <vector>
 
+import vortex.sim;
 import vortex.net;
 
 using namespace vortex;
@@ -134,4 +135,26 @@ TEST(ZonePlan, AChainIsNotOneGroup) {
     EXPECT_EQ(GroupOf(plan, 0)->zone, 1u);
     EXPECT_EQ(GroupOf(plan, net::kSpawnMember)->zone, 1u);
     EXPECT_EQ(GroupOf(plan, 1)->zone, 2u);
+}
+
+// The view distance online: a client window wider than the zones hold takes room from every lone zone (its leash inset is
+// half the widest window), so the server names the widest that keeps the world session's 12 chunks of room.
+TEST(ZonePlan, TheClientWindowCapKeepsALoneZonesRoom) {
+    EXPECT_EQ(net::MaxClientWindowChunks(96, 72), 48);   // the world session
+    EXPECT_EQ(net::MaxClientWindowChunks(96, 80), 56);
+    EXPECT_EQ(net::MaxClientWindowChunks(96, 88), 64);
+    EXPECT_EQ(net::MaxClientWindowChunks(64, 56), 32);
+    EXPECT_EQ(net::MaxClientWindowChunks(48, 40), 16);   // the party test's 16-chunk clients
+    EXPECT_EQ(net::MaxClientWindowChunks(96, 0), 72);    // a moving server window without zones
+    EXPECT_EQ(net::MaxClientWindowChunks(64, 0), 48);    // ... holds the 48-chunk clients it always held
+    EXPECT_EQ(net::MaxClientWindowChunks(0, 0), 0);      // a fixed server window: no limit
+    EXPECT_EQ(net::MaxClientWindowChunks(97, 73), 48);   // even
+    EXPECT_EQ(net::MaxClientWindowChunks(30, 20), 2);
+    EXPECT_EQ(net::MaxClientWindowChunks(512, 512), 128);
+    for (const uint32_t zone : {56u, 72u, 80u, 88u, 96u}) {
+        const int32_t cap = net::MaxClientWindowChunks(256, zone);
+        net::ZoneRules rules;
+        rules.inset = cap / 2 + 1 + sim::kServerWindowMarginChunks + 1;
+        EXPECT_EQ(rules.Capacity(static_cast<int32_t>(zone)) - 2 * rules.followSlack, net::kLoneZoneRoomChunks) << "zone " << zone;
+    }
 }

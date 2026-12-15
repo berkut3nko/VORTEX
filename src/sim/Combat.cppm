@@ -23,8 +23,9 @@ export namespace vortex::sim {
     /// "Leaving").
     /// [trap-1] Trap = 8 (protocol 34): a trap's strike (traps.md); no attacker, no kill credit.
     /// [foe-2] Gang = 9: the smugglers' gang (enemies.md).
-    enum class DamageCause : uint8_t { None = 0, Blast = 1, Fall = 2, Lava = 3, Void = 4, Crush = 5, Goblin = 6, Leave = 7, Trap = 8, Gang = 9 };
-    inline constexpr uint8_t kMaxDamageCause = 9;
+    /// Frost = 10: Ice Peaks' Frost (magic.md "Frost").
+    enum class DamageCause : uint8_t { None = 0, Blast = 1, Fall = 2, Lava = 3, Void = 4, Crush = 5, Goblin = 6, Leave = 7, Trap = 8, Gang = 9, Frost = 10 };
+    inline constexpr uint8_t kMaxDamageCause = 10;
     /// @brief A foe's damage (a goblin's, the gang's or a trap's): `pve` lets it hurt in a sandbox (traps.md open question 1).
     constexpr bool IsFoeCause(uint8_t cause) {
         return cause == static_cast<uint8_t>(DamageCause::Goblin) || cause == static_cast<uint8_t>(DamageCause::Gang) ||

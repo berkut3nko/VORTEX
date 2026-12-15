@@ -342,6 +342,7 @@ namespace vortex::net {
             /// [spread-S2] The zone's fire: its index of burning chunks, its step clock and credits (RunSpread).
             sim::SpreadDriver spread;
             sim::DoorSet doors;                                  ///< the building doors it holds near its players (ServerDoors.cpp)
+            sim::DeviceSet devices;                              ///< [pz-2] the puzzle sites it holds near its players (ServerPuzzles.cpp)
             sim::TrapSet traps;                                  ///< [trap-1] the blades' strikes on the way near its players
 
             void OnNetIdDestroyed(entt::registry& registry, entt::entity entity) {
@@ -531,6 +532,9 @@ namespace vortex::net {
         SyncBox ZoneBox(const Zone& z) const;            // its window as a sync box (the region's for a fixed window)
         Zone& ZoneHolding(const SyncBox& box) const;     // the first zone whose window holds `box`, else the spawn's
         int32_t ClientHalf(const Peer& p) const;         // half its client window
+        int32_t ClientWindowCap() const;                 // net::MaxClientWindowChunks of the session (0: none)
+        int32_t ClientWindowOf(const Peer& p) const;     // its client window, at most the cap (the default before one)
+        int32_t JoinerHalf() const;                      // half the widest window a joiner may take (the cap, else the default)
         Audience ZoneAudience() const;                   // the current zone's players
         glm::dvec3 ZoneFocus(Zone& z) const;
         std::vector<glm::dvec3> ZoneColliderFocus(const Zone& z) const;
@@ -577,7 +581,8 @@ namespace vortex::net {
         std::set<uint32_t> fragileLights;
         std::vector<sim::TemplateLight> outLights;
         /// Spawns the template's lights (`fragile`: RegionTemplate::fragileLights) to `to` (nullptr: the default audience).
-        void SpawnLights(sim::Simulation& sim, const std::vector<sim::TemplateLight>& all, std::span<const uint32_t> fragile, const Audience* to);
+        /// Their NetIds.
+        std::vector<uint32_t> SpawnLights(sim::Simulation& sim, const std::vector<sim::TemplateLight>& all, std::span<const uint32_t> fragile, const Audience* to);
         /// An operation over voxels [lo, hi) puts out the fragile lights within sim::kLightPutOutMetres (an EntityDespawn each).
         void PutOutLights(const glm::ivec3& lo, const glm::ivec3& hi);
         void RelightLights(sim::Simulation& sim, const Audience* to);
@@ -1060,12 +1065,46 @@ namespace vortex::net {
         } trapStats;
         void StepTraps();                                    // every tick after StepDoors, before the players: zones ahead, strikes now
         std::string TrapLine() const;
-        bool HasMechanisms(const Zone& z) const { return !z.mechanisms.empty() || z.doors.Live() > 0; }
+        bool HasMechanisms(const Zone& z) const { return !z.mechanisms.empty() || z.doors.Live() > 0 || z.devices.Live() > 0; }
         void SetBuildingDoors(std::vector<sim::BuildingDoor> doors);
         void StartDoors();                                   // at Start, after StartVillage: the plan's doors
         void StepDoors();                                    // every tick after StepZones: every kDoorStepTicks, each zone's set
         void RestoreDoors(const glm::ivec2& lo, const glm::ivec2& hi);   // a reset cell's chunk columns [lo, hi): its broken doors come back
         std::string DoorLine() const;
+
+        // [pz-2] Puzzle sites (puzzles.md "Where state lives"; ServerPuzzles.cpp).
+        std::vector<sim::PuzzlePlacement> puzzlePlan;
+        /// A site whose matter goes down now, some operations a tick; the edits are the world's, so another zone can go on.
+        struct PuzzleLay {
+            std::vector<sim::WorldOp> ops;
+            size_t next = 0;
+            uint32_t startTick = 0;
+            double maxMs = 0.0;
+        };
+        std::map<uint32_t, PuzzleLay> puzzleLays;            ///< by site key
+        bool puzzleLaying = false;                           ///< one goes on at the next tick
+        int64_t puzzleLayVoxels = 0;                         ///< what this tick may still write
+        sim::PuzzleStore puzzleStore;                        ///< the state of every device, of every zone
+        std::map<uint32_t, std::vector<uint32_t>> puzzleLights;   ///< site key -> the NetIds of its lights
+        struct PuzzleServerStats {
+            uint64_t laid = 0, refused = 0, built = 0, removed = 0, forgotten = 0, solved = 0, lit = 0, dark = 0, wrongOrders = 0, moves = 0, ops = 0;
+            uint32_t maxLive = 0;                            ///< the most devices one zone held
+            double maxLayMs = 0.0;                           ///< the longest a tick's lay of matter took
+            double layMs = 0.0, stepMs = 0.0;                ///< all lays, all steps
+            uint64_t layTicks = 0, steps = 0;                ///< how many ticks laid, how many zone steps
+            double maxStepMs = 0.0;                          ///< the longest StepPuzzles of one zone
+        } puzzleStats;
+        void SetPuzzles(std::span<const PuzzleSiteDesc> sites);
+        void StepPuzzleSites();                              // every tick after StepDoors: every kDoorStepTicks, each zone's set
+        void StepPuzzles();                                  // per zone, after the spells and the fire, before the mechanisms' step
+        /// Why a site cannot stand there (docs/design/puzzles.md "Where state lives"), or null.
+        const char* BadPuzzlePlace(const sim::PuzzleTemplate& t) const;
+        bool LayPuzzle(const sim::PuzzlePlacement& p);       // the current zone goes on laying a site's matter; true once it and its lights are there
+        void ReplicateSite(const sim::PuzzleSite& site);
+        void DespawnLights(std::span<const uint32_t> ids);
+        void ForgetPuzzles(const glm::ivec2& lo, const glm::ivec2& hi);   // chunk columns [lo, hi) lost edits: their sites start again
+        bool PuzzleSolved(uint32_t key) const;
+        std::string PuzzleLine() const;
         bool InEventZone(const Peer& p) const { return castleEvent.world && castleEvent.world->zoneId != 0 && p.zoneId == castleEvent.world->zoneId; }
         /// Metres on x and z from the dome's centre.
         double DomeDistance(const glm::vec3& feet) const;

@@ -20,6 +20,16 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **Ice Peaks replace Permafrost Climb (2026-12-14, branch `feature/ice-peaks`):** built, reviewed by an assistant,
+  not by the owner; owner check 79. The owner: Permafrost Climb's ledges were useless for short climbs; "make few Ice
+  Peaks which will be passthough as leaves but apply frost effect". Spell 7 lays 3 spikes of `frost_spike` (5 at a full
+  charge; no collider, 1.5 m, gone at 10 s) in a row across the aim, under one Chill zone: enemies in it are slowed
+  (the movement rule's Chill) and frosted by the server (`sim::Frost`: 6 HP/s after 1 s, a 1 s linger, Burning thaws
+  it; `DamageCause::Frost` 10). Goblins and the gang are frosted and step slower. The turn slows by the Chill's cut on
+  the client; the own player's edge vignette is cold blue while chilled and flickers orange while burning (the present
+  pass's edge, now coloured: no quad). Heat, the Fireball and Shatter melt the spikes; the zone ends with them. Protocol
+  36 (`Map_Spike` 17, cause 10). Left for later: a voice line ("Frost climb!" still plays), the spikes' own sound.
+  [design/magic.md](design/magic.md) "Ice Peaks replace Permafrost Climb" and "Frost".
 - **[water-1] the bed through the shallows, and the shader review (2026-12-14, branch `feature/shader-review`):** built,
   reviewed by an assistant, not by the owner; owner check 77, gate G36 (tier quick). The G-buffer pass probes the water
   column under each up-facing water top (`VxWaterColumn` in `shared/trace.glsl`, at most 15 voxels; the C++ twin
@@ -55,11 +65,19 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   and the vault are `voxel::TallyShrineOf`'s places for `[pz-5]`; nothing is placed in them yet. No wire, protocol or
   player rule change; the land golden hash moves (buildHash). [design/structures.md](design/structures.md) "The tally
   shrine (`[site-1]`, as built)".
+- **[pz-2] devices in a session and the first set (2026-12-15):** built, reviewed by an assistant, not by the owner;
+  owner check 80, gates G34 (all templates offline) and G37 (a bot solves all of them in a session with 5 % loss).
+  Mechanism kinds 7-11 on the wire (protocol 37), `Brazier`, `Plate` (the `Weight` sensor), `Vane` and seals with an
+  order; `sim::DeviceSet` per sim zone and one `sim::PuzzleStore` per server, so a site keeps its state when zones split
+  and merge; the idle regeneration takes a site back to its start. Templates `brazier-ring`, `frozen-channel`,
+  `weight-plate`, `vane-shaft` and `vault-of-three`, each with its solvability and cheese test. `vortex_server
+  --puzzles` and `--bot-puzzle`; the session client shows devices, glyphs and the hint line. Missing: places on the map
+  ([pz-5]), quests and progress ([pz-3]); design/puzzles.md "[pz-2] as built".
 - **[pz-1] the device core and the rune-pair shrine (2026-12-10):** built offline, not reviewed by the owner; owner
   check 72, gate G34 (tier full). `sim::Sensor` (Heat, Cold, Metal, Wind, Presence, Clear), the offline kinds `Rune`
   and `Seal`, `sim::StepPuzzles` and `sim::PuzzleStore`, the template `rune-pair` (Pitchfall in a basin, Flash Freeze on
   a dais, a sinking seal), glyph materials at the fixed ids 120-127, the HUD's hint line, `--puzzle` and
-  `--puzzle-run`. No wire change. Missing: puzzles in a session ([pz-2] onwards); design/puzzles.md "[pz-1] as built".
+  `--puzzle-run`. No wire change. design/puzzles.md "[pz-1] as built".
 - **[foe-1] the balance fix: the goblin chief and the mana delay (2026-12-10, branch `feature/foe-balance`):** built,
   reviewed by an assistant, not by the owner; owner check 71. The chief is 1.5x larger (1.65 x 0.53 m, `sim::GoblinSize`
   in the step, the ray, the stoppers and the blast test; the figure at scale 1.5) with 360 health and a 4 m slam;
@@ -145,6 +163,18 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   window of 66 ticks (turn 1) and 42 ticks (turn 2); a strike pushes the feet 1.45-2.21 m; a crumbling block drops a
   standing player 83 ticks after it stood on it. Not built: pressure plates, goblins hurt by traps, tells by sound and
   dust (`[trap-2]`). The land golden hash moves (buildHash).
+- **The view distance in a session (2026-12-11):** built, reviewed by an assistant,
+  not by the owner; owner check 75. The owner: "graphical changes such as render distance doesn`t work it saves param
+  but fog on same distance". A session client kept a 48-chunk window whatever the setting. Now it takes the setting,
+  at most the server's limit: `Welcome::maxWindowChunks` (protocol 35), the widest window the server's sim zones hold
+  with a lone zone's 12 chunks of room (`net::MaxClientWindowChunks`: the zone window less 24). The world session
+  (`zone_window` 72) holds 48, so the live server keeps 92 m and the settings row says `(server limit 92 m)`; a session
+  file with `zone_window` 88 holds 64 (124 m). A server clamps a peer's window to its limit in the leash and the zones.
+  The window is built once, so the change applies at the next join (offline at the next start, as before). The other
+  Graphics settings were checked: each applies at once, offline and in a session. Measured on the world map at the
+  plaza (this PC, headless): 48 chunks 3126 store slots, GPU sum 2.54 ms; 64 chunks 6423 slots, 2.67 ms; the
+  structure lights the session client makes since [tower-2d] cost nothing measurable (GPU sum 2.51 ms with them,
+  2.57-2.59 ms with `--no-land-lights`). [design/game-ui.md](design/game-ui.md) "Settings".
 - **[tower-2d] the floorless summit tower (2026-12-10, branch `feature/tower-harder`):** built, reviewed by an
   assistant, not by the owner; owner check 66. The owner played the decks on the live build: "Summit tower is bad, make
   it floorless, maybe like big spiral stairs with broken segments, moveable elements as traps", and "everything stays
@@ -191,7 +221,8 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   foot, along the aim or the stroke, now climbs the wall (`SpellDef::wallProbe`); the bar's hint says so. No wire,
   protocol or player-rule change; `SpellTableHash` changes (old clients cannot join a new server). Open: stream pulses
   aimed at one spot keep about half of their metal (each plans before the ones ahead of it land; a per-caster overlay
-  would fix it). [design/magic.md](design/magic.md) "Permafrost Climb at a wall's foot (decided 2026-12-09)" and
+  would fix it). [history/magic/permafrost-climb-2026-12-14.md](history/magic/permafrost-climb-2026-12-14.md) "Permafrost
+  Climb at a wall's foot (decided 2026-12-09)" (Ice Peaks replaced the spell) and [design/magic.md](design/magic.md)
   "The stream's mana and force (decided 2026-12-09)".
 - **Open-world PvP and friendly fire (2026-12-09):** built, reviewed by an assistant, not by the owner; owner check 61.
   The owner's report: a Punch moved its caster forward and back and did nothing to the target. Causes: the open world
@@ -233,8 +264,8 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   one context prompt; the key hints and the mode panel move to the settings page's Controls tab. The settings page
   has four tabs (Graphics, Controls, Audio, Gameplay) and graphics presets Low (the default, the old values) /
   Medium / High / Ultra: render scale up to 200 %, fog and sky detail, the offline view distance 92-124 m. Client
-  only: no wire, protocol or player rule change. Costs: game-ui.md "Graphics presets and their cost". Not done: a
-  session's view distance (its window stays 48 chunks), items on the hotbar.
+  only: no wire, protocol or player rule change. Costs: game-ui.md "Graphics presets and their cost". Not done: items
+  on the hotbar (the session's view distance came on 2026-12-11, the entry above).
 - **The live world server's end and three border bugs (2026-12-09, branch `feature/server-crash`):** built, not
   reviewed by the owner. (1) The server ended its session when a spell's op met a chunk its sim zone had not loaded
   (a carve under the floor or over the top of the full-height window, or into a moving zone's loading strip). A
@@ -440,7 +471,7 @@ The owner's request of 2026-12-10, verbatim: "design volumetric fog, more struct
 simulations/interactions, traps, harder Summit parkour, make it as quest game of applying right spells, deesign
 puzzles as in Genshin Impact". Designed in [design/puzzles.md](design/puzzles.md), [design/traps.md](design/traps.md),
 [design/interactions.md](design/interactions.md), [design/structures.md](design/structures.md) and the re-check and
-stage 5 of [design/fog.md](design/fog.md). [pz-1] built; the rest not built. The recommended order (each stage one slot; efforts (e)):
+stage 5 of [design/fog.md](design/fog.md). [pz-1] and [pz-2] built ("Now" names the rest that is). The recommended order (each stage one slot; efforts (e)):
 
 1. **[pz-1] The device core and one shrine, offline** (3-4 d; built 2026-12-10, see "Now"). Sensors, `Rune` and `Seal`, `sim::StepPuzzles`, the
    `rune-pair` template and its solvability test, `--puzzle-run`. No wire change. The first stage: small, GPU-free,
@@ -452,7 +483,7 @@ stage 5 of [design/fog.md](design/fog.md). [pz-1] built; the rest not built. The
    night and dark location as caves, maybe as eye light adoptation delay in shader", [design/exposure.md](design/exposure.md)):
    composite and settings only, no shared files with [pz-1]; built 2026-12-10 ("Now"); then **[eye-2] eye
    adaptation**, built 2026-12-10 ("Now").
-4. **[pz-2] Devices in a session and the first set** (4-5 d). Protocol bump (mechanism kinds 7-11).
+4. **[pz-2] Devices in a session and the first set**: built 2026-12-15 ("Now"; protocol 37).
 5. **[trap-1] Cycles, `Drop`, `DamageCause::Trap`**: built 2026-12-13 ("Now"); `Jet` moved to [trap-2].
 6. **[pz-3] Quests and progress** (3-4 d). Protocol bump (`QuestState`).
 7. **[ascent-1] and [ascent-2] The summit tower as a quest: seals and timed elements on the spiral's trial turn**
@@ -466,6 +497,17 @@ stage 5 of [design/fog.md](design/fog.md). [pz-1] built; the rest not built. The
     bridges, zones and buoyancy on bodies, thin ice, burning bodies, mines, cave chambers (about 22 d).
 12. **[fog-2], [fog-3]** with the re-check's changes (the moving sun, weather fog, the skip rule); **[phys-5]**'s water
     after [spread-S4]; **[pz-6], [trap-4]** tuning after the owner plays.
+
+### The goblin mines (planned 2026-12-15)
+
+The owner's request: "reworking goblins cave to mines with huge rooms, scaffolding, miners staff, good visual style of
+location"; then "weak gamedesign of location, corridor small rooms, no note that this was mines, no story of location".
+Designed in [design/goblin-mines.md](design/goblin-mines.md); not built. Efforts (e):
+
+1. **[mine-1] The halls and the timber** (5-6 d), after the castle terrain branch is in main.
+2. **[mine-2] The look and the story** (3-4 d); the owner looks at 6 pictures and reads the notes.
+3. **[mine-3] The miners** (3-4 d), after [pz-2].
+4. **[mine-4] Dangers and sound** (2 d). Then [site-4] uses the same parts.
 
 ### Cleanup and optimization tour (planned 2026-12-07)
 
@@ -595,7 +637,7 @@ never been measured.
 
 ## State
 
-Tests: **1726** in ctest: 1718 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1743** in ctest: 1735 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

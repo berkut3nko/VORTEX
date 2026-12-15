@@ -355,6 +355,8 @@ export namespace vortex::net {
         glm::vec3 PlayerViewPosition() const;
         /// @brief The server tick the next StepPlayer predicts.
         uint32_t PredictTick() const;
+        /// @brief The tick StepPlayer posed the mechanisms at: what is drawn with them reads it.
+        uint32_t MechanismTick() const;
         /// @brief The other players at the server time this client draws them (in the past):
         /// net::ServerTime, advanced by TicksDue, so it only moves forward.
         std::vector<RemotePlayerView> RemotePlayers() const;
@@ -480,6 +482,10 @@ export namespace vortex::net {
         SyncBox Window() const;
         /// @brief The window follows the player (sim::ClientWindowMoves with ClientSettings::windowChunks).
         bool WindowMoves() const;
+        /// @brief ClientSettings::windowChunks after the Welcome: at most the server's limit (ServerWindowLimit).
+        int32_t WindowChunks() const;
+        /// @brief The Welcome's maxWindowChunks: the widest client window the server's zones hold (0: no limit).
+        uint8_t ServerWindowLimit() const;
         /// @brief Chunks within ClientSettings::startRadius of the player (the spawn before the
         /// prediction starts) that are not current yet: what the start gate waits for (the game's
         /// JOINING line). 0 once predicting.

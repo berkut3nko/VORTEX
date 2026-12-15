@@ -524,7 +524,7 @@ TEST(Wire, WelcomeCarriesTheZoneLeadAndThePushDecays) {
     ASSERT_TRUE(net::Decode(bytes, back));
     EXPECT_EQ(back.player, w.player);
     EXPECT_EQ(back.zoneLeadTicks, 30u);
-    bytes.back() = net::Welcome::kMaxZoneLeadTicks + 1;
+    bytes[bytes.size() - 2] = net::Welcome::kMaxZoneLeadTicks + 1;   // the lead, before the window limit (protocol 33)
     EXPECT_FALSE(net::Decode(bytes, back)) << "a lead over 60 ticks";
     sim::PlayerTuning t;
     t.pushDecayGround = sim::kPushLimitCmS + 1;
@@ -569,7 +569,7 @@ TEST(SessionFile, BuildHashSeesTheSpellAndTurningTables) {
     const uint64_t spellHash = sim::SpellTableHash(spells), turningHash = voxel::TurningTableHash(turning);
     const auto hashOf = [&](uint64_t s, uint64_t t) {
         return net::BuildHashOf(net::kProtocolVersion, voxel::kGeneratorGoldenHash, table, sim::kPlayerRuleRevision, voxel::kLandGoldenHash, s, t,
-                                 voxel::SpreadTableHash(voxel::WorldSpreadTable()));
+                                 voxel::SpreadTableHash(voxel::WorldSpreadTable()), sim::PuzzleTableHash());
     };
     EXPECT_EQ(net::BuildHash(materials), hashOf(spellHash, turningHash));
     sim::SpellTable changed = spells;
@@ -585,6 +585,6 @@ TEST(SessionFile, BuildHashSeesTheSpellAndTurningTables) {
     ++fire.classes[voxel::Class_Pitch].pace;
     EXPECT_NE(voxel::SpreadTableHash(fire), voxel::SpreadTableHash(voxel::WorldSpreadTable()));
     EXPECT_NE(net::BuildHashOf(net::kProtocolVersion, voxel::kGeneratorGoldenHash, table, sim::kPlayerRuleRevision, voxel::kLandGoldenHash,
-                               spellHash, turningHash, voxel::SpreadTableHash(fire)),
+                               spellHash, turningHash, voxel::SpreadTableHash(fire), sim::PuzzleTableHash()),
               net::BuildHash(materials));
 }

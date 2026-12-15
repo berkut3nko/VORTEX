@@ -15,6 +15,7 @@ import :rules;
 import :combat;
 import :zones;
 import :cast;
+import :spell;
 
 // The goblins of the dungeon (engine/docs/design/characters.md "Goblins"): health, a small brain and kinematic movement on
 // the voxels. A session server steps them (net::Server, damage through DealDamage); the offline game steps the same code.
@@ -136,6 +137,8 @@ export namespace vortex::sim {
         std::array<uint32_t, 2> nextUse{};
         uint8_t attackRow = 0;
         glm::vec3 aim{0.0f};
+        /// Sixteenths taken off every step while frosted (magic.md "Frost"); its owner sets it each tick (SlowFrostedFoes).
+        uint8_t slowQ = 0;
     };
 
     /// @brief A goblin's capsule (feet up): the collider of its step, its hit volume for rays, blasts and spells.
@@ -228,6 +231,9 @@ export namespace vortex::sim {
         std::array<bool, 256> m_Walkable{};
         GoblinRules m_Rules;
     };
+
+    /// @brief Sets each foe's slowQ: SpellTable::frostSlowQ while `ctx` holds its Frost, else 0. Call it before the foes' step.
+    void SlowFrostedFoes(GoblinSet& set, const CastContext& ctx, const SpellTable& table);
 
     /// @brief Takes `amount` from goblin `id` (a living one); `source` (slot + 1) becomes its target. True if it died now.
     bool DamageGoblin(GoblinSet& set, uint16_t id, int16_t amount, uint8_t source, uint32_t tick, const GoblinRules& rules = {});

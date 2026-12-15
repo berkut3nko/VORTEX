@@ -72,7 +72,7 @@ namespace vortex::net {
             if (p.hasWindow)
                 boxes.emplace_back(glm::ivec2(p.window.min.x, p.window.min.z) - margin, glm::ivec2(p.window.Max().x, p.window.Max().z) + margin);
             const glm::ivec2 feet = ColumnOf(p.player->state.position, chunkMetres);
-            const int32_t half = kDefaultClientWindowChunks / 2 + 1 + margin;
+            const int32_t half = (p.hasWindow ? ClientHalf(p) : JoinerHalf()) + 1 + margin;
             boxes.emplace_back(feet - half, feet + half + 1);
         }
         return boxes;
@@ -192,6 +192,10 @@ namespace vortex::net {
         IdleRegen::Running& run = regen.run;
         const auto it = regen.cells.find(run.key);
         const uint32_t done = run.made + run.forgotten;
+        glm::ivec2 lo, hi;
+        CellColumns(run.key, lo, hi);
+        // [pz-2] A puzzle site that lost any of its matter starts again (also when the cell stops half-way).
+        if (!held || done > 0) ForgetPuzzles(lo, hi);
         if (held) {
             ++regen.stats.held;
             Log::Info("Regen: cell ({}, {}) waits at tick {} after {} of {} chunks (a player came near, or a zone store is full)", run.key.first, run.key.second, Tick(), done,
@@ -199,8 +203,6 @@ namespace vortex::net {
         } else {
             ++regen.stats.cellsReset;
             // Its houses are whole again: so are the doors damage destroyed in it (mechanisms.md "Building doors").
-            glm::ivec2 lo, hi;
-            CellColumns(run.key, lo, hi);
             RestoreDoors(lo, hi);
             Log::Info("Regen: cell ({}, {}) after {} s idle: {} chunks ({} made in zones, {} forgotten), {} bodies, {} ropes, {} ticks, {:.2f} ms",
                       run.key.first, run.key.second, run.idleTicks / 60, done, run.made, run.forgotten, run.bodies, run.ropes, run.ticks, run.ms);

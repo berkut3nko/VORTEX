@@ -43,6 +43,10 @@ namespace vortex::voxel {
         table.maps[Map_FreezeWater][ids.water] = ids.floe;
         table.maps[Map_Shatter][ids.ice] = 0;
         table.maps[Map_Shatter][ids.floe] = ids.water;
+        // Ice Peaks: the spikes rise in air only; Heat melts them, a Shatter breaks them, their expiry unknits them.
+        table.maps[Map_Spike][0] = ids.frostSpike;
+        table.maps[Map_Shatter][ids.frostSpike] = 0;
+        unknit[ids.frostSpike] = 0;
         // Thermal: Pitch lays a burning film on air; Heat makes metal hot (half its hardness), melts ice and floe and thaws
         // rime; Cool and Rime's quench make hot metal plain again; Freeze turns pitch into ice. A fill takes a film's cell,
         // and an expiry takes hot knit and pitch away.
@@ -54,6 +58,7 @@ namespace vortex::voxel {
         heat[ids.ironRimed] = ids.ironHot;
         heat[ids.ice] = 0;
         heat[ids.floe] = ids.water;
+        heat[ids.frostSpike] = 0;
         for (const auto& [base, frosted] : rimed)
             if (base != ids.iron && base != ids.knitIron) heat[frosted] = base;
         table.maps[Map_Cool][ids.knitIronHot] = ids.knitIron;

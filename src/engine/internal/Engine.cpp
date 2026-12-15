@@ -609,6 +609,7 @@ namespace vortex {
             in.map = s.map ? &s.map->Image() : nullptr;
             in.hudDim = s.hud.BackgroundDim();
             in.hudVignette = s.hud.Vignette();
+            in.hudVignetteColour = s.hud.VignetteColour();
             in.playBounds = s.playBounds;
             if (s.hud.Overflowed() && !s.hudOverflowReported) {
                 s.hudOverflowReported = true;

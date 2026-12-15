@@ -99,7 +99,7 @@ namespace {
                 sim::StepPlayer(simulation.Physics(), simulation.Terrain(), f.character, f.state, f.input, ctx.tuning, sim::PlayArea{}, zones,
                                 simulation.FixedTimeStep());
             }
-            sim::ScheduledResult r = sim::RunScheduled(simulation, table, ctx, simulation.Tick(), Targets());
+            sim::ScheduledResult r = sim::RunScheduled(simulation, table, ctx, simulation.Tick(), Targets(), goblins);
             simulation.StepPhysics();
             if (simulation.Terrain().Stats().pending != 0) simulation.Jobs().WaitIdle();
             return r;
@@ -177,6 +177,7 @@ namespace {
         sim::SpellTable table;
         sim::CastContext ctx;
         std::deque<Fighter> fighters;
+        std::vector<sim::SpellStopper> goblins;   ///< the goblins RunScheduled sees
         bool initialized = false;
     };
 
@@ -554,155 +555,167 @@ TEST(Magic, FlashFreezeFilmsDryGroundAndRootsThenChills) {
     EXPECT_EQ(yard.Count({-4, kG, -28}, {52, kG + 2, 28}, yard.Ids().ice), 0u) << "the ice is gone at 12 s";
 }
 
-TEST(Magic, PermafrostClimbIcesAWallFaceAndRimesIt) {
+// Ice Peaks (magic.md spell 14): spikes of frost ice round the aim's floor, 1.5 m high,
+// 3 on a tap and 5 at a full charge, one Chill zone over them; gone at their lifetime.
+TEST(Magic, IcePeaksRaiseSpikesRoundTheAimsFloor) {
     FrostYard yard;
     ASSERT_TRUE(yard.initialized);
-    const voxel::WorldMaterials& m = yard.Ids();
-    yard.World().FillBox({24, kG, -24}, {32, kG + 64, 24}, m.stone);
-    // A murder hole 2 voxels deep, 3 m up.
-    yard.World().FillBox({24, kG + 24, -1}, {26, kG + 26, 1}, 0);
-    const glm::dvec3 eye(0.0, kGround + kEye, 0.0625);
-    const sim::CastSpellResult r = yard.Cast(sim::kPermafrostClimb, 0, 1, eye, glm::dvec3(3.0, kGround + 0.5, 0.0625));
+    const uint8_t spike = yard.Ids().frostSpike;
+    ASSERT_NE(spike, 0);
+    const sim::CastSpellResult r = yard.Cast(sim::kIcePeaks, 0, 1, glm::dvec3(0.0, kGround + kEye, 0.0625), glm::dvec3(3.0625, kGround, 0.0625));
     ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+    EXPECT_EQ(r.stats.steps, 3u) << "three spikes on a tap";
+    ASSERT_EQ(r.zonesStarted.size(), 1u);
+    EXPECT_EQ(r.zonesStarted[0].kind, sim::ZoneKind::Chill);
     yard.Land(r);
-    const uint32_t ice = yard.Count({18, kG, -24}, {24, kG + 64, 24}, m.ice);
-    EXPECT_GT(ice, 100u) << "a sheet of ice up the face";
-    EXPECT_GT(yard.Count({24, kG, -24}, {27, kG + 64, 24}, m.stoneRimed), 100u);
-    std::printf("Permafrost: ice %u, path %u, front %u\n", ice, r.stats.path, r.stats.front);
-    ASSERT_EQ(r.zonesStarted.size(), 2u);
-    EXPECT_EQ(r.zonesStarted[0].kind, sim::ZoneKind::Root);
-    EXPECT_EQ(r.zonesStarted[1].kind, sim::ZoneKind::Chill);
-    while (yard.simulation.Tick() <= r.runTick + yard.table.spells[sim::kPermafrostClimb].lifetimeTicks) yard.Tick();
-    EXPECT_EQ(yard.Count({18, kG, -24}, {32, kG + 64, 24}, m.ice), 0u);
-    EXPECT_EQ(yard.Count({18, kG, -24}, {32, kG + 64, 24}, m.stoneRimed), 0u);
-}
-
-// The owner's rework of 2026-12-08: a tap at a wall lays a column of ice ledges from the wall's foot up, one every
-// 0.75 m, alternating left and right, each with air above it to stand in and the wall behind it; a full charge adds a
-// ledge; a Rise stroke up the face sets the height.
-TEST(Magic, PermafrostClimbLaysLedgesUpTheFacedWall) {
-    FrostYard yard;
-    ASSERT_TRUE(yard.initialized);
-    const voxel::WorldMaterials& m = yard.Ids();
-    yard.World().FillBox({24, kG, -72}, {32, kG + 64, 72}, m.stone);
-    const glm::dvec3 eye(0.0, kGround + kEye, 0.0625);
-    const sim::CastSpellResult r = yard.Cast(sim::kPermafrostClimb, 0, 1, eye, glm::dvec3(3.0, kGround + 0.5, 0.0625));
-    ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
-    EXPECT_EQ(r.stats.steps, 5u) << "4 m on a tap: 5 ledges 0.75 m apart";
-    yard.Land(r);
-    // The face is at x = 24; the ledges stand in x 19..23. Ledge m tops at kG + 6 m; odd ones left (z < 0), even right.
-    for (int ledge = 1; ledge <= 5; ++ledge) {
-        const int top = kG + 6 * ledge;
-        const int zIn = ledge % 2 == 1 ? -4 : 3, zOut = ledge % 2 == 1 ? 3 : -4;
-        EXPECT_EQ(yard.World().GetVoxel({21, top - 1, zIn}), m.ice) << "ledge " << ledge;
-        EXPECT_EQ(yard.World().GetVoxel({23, top - 1, zIn}), m.ice) << "ledge " << ledge << " joins the wall";
-        EXPECT_EQ(yard.World().GetVoxel({21, top - 1, zOut}), 0) << "ledge " << ledge << " alternates";
-        for (int y = top; y < top + 4; ++y) EXPECT_EQ(yard.World().GetVoxel({21, y, zIn}), 0) << "room to stand on ledge " << ledge;
+    // A row across the aim (along z) at x = 3 m: the middle spike, and one 0.75 m to each side.
+    for (const int z : {0, -6, 6}) {
+        EXPECT_EQ(yard.World().GetVoxel({24, kG, z}), spike) << "a spike's foot at z " << z;
+        EXPECT_EQ(yard.World().GetVoxel({24, kG + 11, z}), spike) << "its tip 1.5 m up at z " << z;
+        EXPECT_EQ(yard.World().GetVoxel({24, kG + 12, z}), 0) << "nothing over the tip at z " << z;
     }
-    EXPECT_EQ(yard.Count({18, kG + 31, -24}, {24, kG + 64, 24}, m.ice), 0u) << "nothing above 4 m";
+    const uint32_t cells = yard.Count({18, kG, -12}, {30, kG + 16, 12}, spike);
+    EXPECT_EQ(cells, 3u * (4u * 9u + 4u * 5u + 4u * 1u)) << "a third square, a third plus, a third tip";
+    std::printf("Peaks: %u spike voxels\n", cells);
 
-    // A full charge: 1.3 x 4 m, one more ledge.
-    const sim::CastSpellResult full = yard.CastDrawn(sim::kPermafrostClimb, glm::dvec3(0.0, kGround + kEye, -6.0), glm::dvec3(3.0, kGround + 0.5, -6.0), 1300);
+    // A full charge: five spikes, the two more behind the row.
+    const sim::CastSpellResult full = yard.CastDrawn(sim::kIcePeaks, glm::dvec3(0.0, kGround + kEye, -6.0), glm::dvec3(3.0625, kGround, -6.0), 1300);
     ASSERT_EQ(full.refusal, sim::SpellRefusal::None) << sim::ToString(full.refusal);
-    EXPECT_EQ(full.stats.steps, 6u);
+    EXPECT_EQ(full.stats.steps, 5u);
 
-    // A Rise stroke up the face from 1 m to 2.6 m: two ledges above its start.
-    const sim::CastSpellResult rise = yard.CastDrawn(sim::kPermafrostClimb, glm::dvec3(0.0, kGround + kEye, 6.0), glm::dvec3(3.0, kGround + 1.0, 6.0), 1000,
-                                                     sim::GestureKind::Rise, {glm::dvec3(2.99, kGround + 1.0, 6.0), glm::dvec3(2.99, kGround + 2.6, 6.0)});
-    ASSERT_EQ(rise.refusal, sim::SpellRefusal::None) << sim::ToString(rise.refusal);
-    EXPECT_EQ(rise.stats.steps, 2u);
-    yard.Land(rise);
-    EXPECT_EQ(yard.World().GetVoxel({21, kG + 8 + 5, 48 - 4}), m.ice) << "the first ledge 0.75 m above the stroke's start";
-    EXPECT_EQ(yard.Count({18, kG, 32}, {24, kG + 8, 64}, m.ice), 0u) << "nothing under the stroke";
+    size_t cancels = 0;
+    while (yard.simulation.Tick() <= full.runTick + yard.table.spells[sim::kIcePeaks].lifetimeTicks + 60u) cancels += yard.Tick().zonesCancelled.size();
+    EXPECT_EQ(yard.Count({18, kG, -60}, {40, kG + 16, 12}, spike), 0u) << "the spikes are gone at 10 s";
+    EXPECT_EQ(cancels, 0u) << "a zone that lives its time ends by itself";
 }
 
-// The playtest of 2026-12-09 ("permafrost seems un updated"): a player aims at the ground in front of a wall, or draws up
-// from the floor at its foot, and the floor hit laid the old flat sheet. A floor hit within wallProbe of a wall, along the
-// aim, climbs that wall; a floor hit with no wall near keeps the sheet.
-TEST(Magic, PermafrostClimbAtAWallsFootClimbsTheWall) {
+// The spikes have no collider: an enemy walks through them. Inside the zone it is chilled (slowed) and frosted; Frost
+// burns only after frostDelayTicks, credited to the caster, and ends frostLingerTicks after the enemy left.
+TEST(Magic, IcePeaksLetEnemiesThroughAndFrostThem) {
     FrostYard yard;
     ASSERT_TRUE(yard.initialized);
-    const voxel::WorldMaterials& m = yard.Ids();
-    yard.World().FillBox({24, kG, -72}, {32, kG + 64, 72}, m.stone);   // the face at x = 3 m
-
-    // A tap at the floor 0.75 m in front of the wall: the same 5 ledges as a tap at the face.
-    const sim::CastSpellResult tap = yard.Cast(sim::kPermafrostClimb, 0, 1, glm::dvec3(0.0, kGround + kEye, -6.0), glm::dvec3(2.25, kGround, -6.0));
-    ASSERT_EQ(tap.refusal, sim::SpellRefusal::None) << sim::ToString(tap.refusal);
-    EXPECT_EQ(tap.stats.steps, 5u) << "a floor hit at the wall's foot climbs the wall";
-    yard.Land(tap);
-    EXPECT_EQ(yard.World().GetVoxel({23, kG + 6 - 1, -48 - 4}), m.ice) << "the first ledge on the face";
-    EXPECT_EQ(yard.Count({8, kG, -60}, {19, kG + 2, -36}, m.ice), 0u) << "no sheet on the floor";
-
-    // A Rise stroke drawn from the floor at the wall's foot up the face to 2.6 m: two ledges, from the floor up.
-    // Sampled as the client samples: across the floor to the foot, then up the face.
-    std::vector<glm::dvec3> stroke{glm::dvec3(2.5, kGround + 0.01, 0.0), glm::dvec3(2.75, kGround + 0.01, 0.0)};
-    for (double y = 0.25; y < 2.6; y += 0.25) stroke.push_back(glm::dvec3(2.99, kGround + y, 0.0));
-    stroke.push_back(glm::dvec3(2.99, kGround + 2.6, 0.0));
-    const sim::CastSpellResult rise = yard.CastDrawn(sim::kPermafrostClimb, glm::dvec3(0.0, kGround + kEye, 0.0), glm::dvec3(2.5, kGround, 0.0), 1000,
-                                                     sim::GestureKind::Rise, stroke);
-    ASSERT_EQ(rise.refusal, sim::SpellRefusal::None) << sim::ToString(rise.refusal);
-    EXPECT_GE(rise.stats.steps, 3u) << "the stroke from the floor climbs the wall";
-    yard.Land(rise);
-    EXPECT_GT(yard.Count({18, kG + 4, -8}, {24, kG + 22, 8}, m.ice), 50u) << "ledges on the face";
-
-    // A floor hit with no wall within reach along the aim: the sheet, as before.
-    const sim::CastSpellResult open = yard.Cast(sim::kPermafrostClimb, 0, 1, glm::dvec3(0.0, kGround + kEye, 6.0), glm::dvec3(-2.25, kGround, 6.0));
-    ASSERT_EQ(open.refusal, sim::SpellRefusal::None) << sim::ToString(open.refusal);
-    EXPECT_EQ(open.stats.steps, 0u) << "open ground keeps the sheet";
-
-    // An oblique aim (mostly along the wall): the main axis finds no wall, the other axis does.
-    const sim::CastSpellResult oblique = yard.Cast(sim::kPermafrostClimb, 0, 1, glm::dvec3(2.0, kGround + kEye, 1.5), glm::dvec3(2.5, kGround, 4.0));
-    ASSERT_EQ(oblique.refusal, sim::SpellRefusal::None) << sim::ToString(oblique.refusal);
-    EXPECT_EQ(oblique.stats.steps, 5u) << "an oblique aim at the wall's foot climbs it";
-
-    // A kerb one voxel high in front of the wall stops the probe: the sheet.
-    yard.World().FillBox({20, kG, 56}, {21, kG + 1, 68}, m.stone);
-    const sim::CastSpellResult kerb = yard.Cast(sim::kPermafrostClimb, 0, 1, glm::dvec3(0.0, kGround + kEye, 7.75), glm::dvec3(2.0, kGround, 7.75));
-    ASSERT_EQ(kerb.refusal, sim::SpellRefusal::None) << sim::ToString(kerb.refusal);
-    EXPECT_EQ(kerb.stats.steps, 0u) << "a kerb is not a wall";
-
-    // Without the probe (the live build of the playtest) the same floor hit at the wall's foot laid the sheet.
-    yard.table.spells[sim::kPermafrostClimb].wallProbe = 0;
-    const sim::CastSpellResult old = yard.Cast(sim::kPermafrostClimb, 0, 1, glm::dvec3(0.0, kGround + kEye, -3.0), glm::dvec3(2.25, kGround, -3.0));
-    ASSERT_EQ(old.refusal, sim::SpellRefusal::None) << sim::ToString(old.refusal);
-    EXPECT_EQ(old.stats.steps, 0u) << "the old behaviour: a floor hit is a sheet";
-}
-
-TEST(Propagate, PlumeLeavesNoFrontCellHanging) {
-    FrostYard yard;
-    ASSERT_TRUE(yard.initialized);
-    const glm::dvec3 eye(0.0, kGround + kEye, 0.0);
-    const sim::CastSpellResult r = yard.Cast(sim::kPermafrostClimb, 0, 1, eye, glm::dvec3(3.0, kGround, 0.0));
+    Fighter& enemy = yard.Add(2, 0, {2.0f, kGround, 0.0625f});
+    yard.Settle();
+    const sim::CastSpellResult r = yard.Cast(sim::kIcePeaks, 1, 1, glm::dvec3(0.0, kGround + kEye, 0.0625), glm::dvec3(3.0625, kGround, 0.0625));
     ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
     yard.Land(r);
-    // Every ice voxel joins the ground through ice: a flood from the ground's ice reaches all of them.
-    const uint8_t ice = yard.Ids().ice;
-    std::set<VoxelKey> all, reached;
-    std::vector<glm::ivec3> todo;
-    for (int z = -16; z < 16; ++z)
-        for (int y = kG; y < kG + 60; ++y)
-            for (int x = 8; x < 40; ++x)
-                if (yard.World().GetVoxel({x, y, z}) == ice) {
-                    all.emplace(x, y, z);
-                    if (y == kG) {
-                        reached.emplace(x, y, z);
-                        todo.push_back({x, y, z});
-                    }
-                }
-    ASSERT_GT(all.size(), 0u);
-    while (!todo.empty()) {
-        const glm::ivec3 c = todo.back();
-        todo.pop_back();
-        for (const glm::ivec3& f : {glm::ivec3(1, 0, 0), glm::ivec3(-1, 0, 0), glm::ivec3(0, 1, 0), glm::ivec3(0, -1, 0), glm::ivec3(0, 0, 1),
-                                    glm::ivec3(0, 0, -1)}) {
-            const glm::ivec3 n = c + f;
-            if (all.contains({n.x, n.y, n.z}) && reached.emplace(n.x, n.y, n.z).second) todo.push_back(n);
+    const sim::SpellTable& t = yard.table;
+    uint32_t firstFrost = 0, firstHurt = 0;
+    std::vector<sim::SpellDamage> frost;
+    // Walk east through the middle spike (x 2.875 to 3.25 m), staying in the zone.
+    enemy.input = WalkX();
+    for (int i = 0; i < 200 && enemy.state.position.x < 3.6f; ++i) {
+        const sim::ScheduledResult s = yard.Tick();
+        if (firstFrost == 0 && yard.ctx.frost.contains(2)) firstFrost = yard.simulation.Tick();
+        for (const sim::SpellDamage& d : s.damage)
+            if (d.cause == static_cast<uint8_t>(sim::DamageCause::Frost)) {
+                frost.push_back(d);
+                if (firstHurt == 0) firstHurt = yard.simulation.Tick();
+            }
+    }
+    EXPECT_GE(enemy.state.position.x, 3.6f) << "no collider: the enemy walks through the spike";
+    ASSERT_NE(firstFrost, 0u) << "frosted in the zone";
+    EXPECT_GT(enemy.state.slowQ, 0) << "chilled by the zone";
+    // Stand in the zone until the Frost burns.
+    enemy.input = sim::PlayerInput{};
+    for (int i = 0; i < 120; ++i)
+        for (const sim::SpellDamage& d : yard.Tick().damage)
+            if (d.cause == static_cast<uint8_t>(sim::DamageCause::Frost)) {
+                frost.push_back(d);
+                if (firstHurt == 0) firstHurt = yard.simulation.Tick();
+            }
+    ASSERT_FALSE(frost.empty()) << "Frost burns";
+    EXPECT_GE(firstHurt, firstFrost + t.frostDelayTicks) << "not before the delay";
+    EXPECT_EQ(frost.front().player, 2);
+    EXPECT_EQ(frost.front().source, 1);
+    EXPECT_EQ(frost.front().spell, sim::kIcePeaks);
+    // Out of the zone (8 m east): the Frost ends within its linger and the next scan; the Chill's tail ends too.
+    enemy.input = WalkX();
+    for (int i = 0; i < 240 && enemy.state.position.x < 9.0f; ++i) yard.Tick();
+    enemy.input = sim::PlayerInput{};
+    for (int i = 0; i < t.frostLingerTicks + t.hazardTicks + 1; ++i) yard.Tick();
+    EXPECT_FALSE(yard.ctx.frost.contains(2)) << "the Frost lingers only briefly";
+    EXPECT_EQ(enemy.state.slowLeft, 0);
+}
+
+// Fire ends Frost (Burning thaws the player at once), and Heat melts the spikes; with every spike's middle gone the zone ends.
+TEST(Magic, FireThawsFrostAndMeltsIcePeaks) {
+    FrostYard yard;
+    ASSERT_TRUE(yard.initialized);
+    yard.Add(2, 0, {3.0f, kGround, 0.0625f});
+    yard.Settle();
+    const sim::CastSpellResult r = yard.Cast(sim::kIcePeaks, 1, 1, glm::dvec3(0.0, kGround + kEye, 0.0625), glm::dvec3(3.0625, kGround, 0.0625));
+    ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+    yard.Land(r);
+    for (uint32_t i = 0; i < yard.table.zoneLeadTicks + yard.table.hazardTicks + 1; ++i) yard.Tick();
+    ASSERT_TRUE(yard.ctx.frost.contains(2));
+    yard.ctx.burning[2] = sim::Burning{yard.simulation.Tick() + 120, 1, 1, sim::kFireball};
+    for (int i = 0; i < yard.table.hazardTicks; ++i) yard.Tick();
+    EXPECT_FALSE(yard.ctx.frost.contains(2)) << "Burning thaws Frost";
+
+    const uint8_t spike = yard.Ids().frostSpike;
+    ASSERT_GT(yard.Count({18, kG, -12}, {30, kG + 16, 12}, spike), 0u);
+    voxel::ShapeQ box;
+    box.kind = voxel::kShapeBox;
+    box.a = {18, kG, -12};
+    box.b = {30, kG + 16, 12};
+    sim::ApplyOp(yard.World(), sim::WorldOp::Map(voxel::Map_Heat, box));
+    EXPECT_EQ(yard.Count({18, kG, -12}, {30, kG + 16, 12}, spike), 0u) << "Heat melts frost spikes to air";
+    const uint16_t zoneId = r.zonesStarted[0].zoneId;
+    bool cancelled = false;
+    for (int i = 0; i < yard.table.hazardTicks; ++i) {
+        const uint32_t now = yard.simulation.Tick();
+        for (const auto& [id, end] : yard.Tick().zonesCancelled) {
+            if (id != zoneId) continue;
+            cancelled = true;
+            EXPECT_GE(end, now + yard.table.zoneLeadTicks) << "a client has predicted past the scan's tick";
         }
     }
-    EXPECT_EQ(reached.size(), all.size()) << "no ice voxel hangs in the air";
-    int top = 0;
-    for (const VoxelKey& k : all) top = std::max(top, std::get<1>(k));
-    EXPECT_LE(top, kG + 3) << "in the open the ice is a ring at the base";
+    EXPECT_TRUE(cancelled) << "the zone ends with its spikes";
+}
+
+// Frost shares the hazards' cap: pitch at the feet already takes it all, so both together take no more a second.
+TEST(Magic, FrostAndPitchShareTheHazardCap) {
+    FrostYard yard;
+    ASSERT_TRUE(yard.initialized);
+    yard.Add(2, 0, {3.0f, kGround, 0.0625f});
+    yard.Settle();
+    const sim::CastSpellResult r = yard.Cast(sim::kIcePeaks, 1, 1, glm::dvec3(0.0, kGround + kEye, 0.0625), glm::dvec3(3.0625, kGround, 0.0625));
+    ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+    yard.Land(r);
+    yard.World().FillBox({22, kG, 4}, {27, kG + 1, 5}, yard.Ids().pitch);
+    yard.ctx.hotUntil = yard.simulation.Tick() + 600;
+    for (uint32_t i = 0; i < yard.table.zoneLeadTicks + yard.table.frostDelayTicks + 12; ++i) yard.Tick();
+    ASSERT_TRUE(yard.ctx.frost.contains(2));
+    while (yard.simulation.Tick() % 60 != 0) yard.Tick();
+    uint32_t taken = 0;
+    for (int i = 0; i < 60; ++i)
+        for (const sim::SpellDamage& d : yard.Tick().damage) taken += d.player == 2 ? d.amount : 0u;
+    EXPECT_EQ(taken, yard.table.hazardCapHpPerSecond);
+}
+
+// [foe-1] Goblins are enemies of every caster: one in the zone is frosted, burns after the delay, and steps slower.
+TEST(Magic, IcePeaksFrostAGoblin) {
+    FrostYard yard;
+    ASSERT_TRUE(yard.initialized);
+    yard.goblins.push_back(sim::SpellStopper{7, {3.0f, kGround, 0.0625f}});
+    const sim::CastSpellResult r = yard.Cast(sim::kIcePeaks, 1, 1, glm::dvec3(0.0, kGround + kEye, 0.0625), glm::dvec3(3.0625, kGround, 0.0625));
+    ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+    yard.Land(r);
+    bool hurt = false;
+    for (int i = 0; i < 90; ++i)
+        for (const sim::SpellDamage& d : yard.Tick().damage)
+            hurt = hurt || (d.goblin == 7 && d.cause == static_cast<uint8_t>(sim::DamageCause::Frost) && d.source == 1);
+    ASSERT_TRUE(yard.ctx.goblinFrost.contains(7));
+    EXPECT_TRUE(hurt);
+    sim::GoblinSet set = sim::MakeGoblins(std::span<const voxel::GoblinHome>{}, glm::vec3(0.0f));
+    set.goblins.push_back(sim::Goblin{});
+    set.goblins.back().id = 7;
+    set.goblins.push_back(sim::Goblin{});
+    set.goblins.back().id = 8;
+    sim::SlowFrostedFoes(set, yard.ctx, yard.table);
+    EXPECT_EQ(set.goblins[0].slowQ, yard.table.frostSlowQ);
+    EXPECT_EQ(set.goblins[1].slowQ, 0);
 }
 
 // --- the combos ----------------------------------------------------------------------------------------------------

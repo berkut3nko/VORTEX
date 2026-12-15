@@ -464,6 +464,23 @@ TEST(HudCanvas, EdgeVignetteKeepsTheStrongestRequestAndANormalisedDirection) {
     EXPECT_EQ(canvas.Vignette(), glm::vec4(0.0f));
 }
 
+// magic.md "Frost": a status edge carries its colour; the strongest request wins with its colour, and a frame starts red.
+TEST(HudCanvas, EdgeVignetteKeepsTheStrongestRequestsColour) {
+    HudCanvas canvas;
+    canvas.Begin({10.0f, 10.0f});
+    const glm::vec3 red = canvas.VignetteColour();
+    const glm::vec3 cold(0.16f, 0.42f, 0.70f);
+    canvas.EdgeVignette(0.3f, {}, 0.0f, cold);
+    EXPECT_EQ(canvas.VignetteColour(), cold);
+    canvas.EdgeVignette(0.2f);                         // weaker damage: the cold edge stays
+    EXPECT_EQ(canvas.VignetteColour(), cold);
+    canvas.EdgeVignette(0.6f);                         // stronger damage: red
+    EXPECT_EQ(canvas.VignetteColour(), red);
+    canvas.EdgeVignette(0.9f, {}, 0.0f, cold);
+    canvas.Begin({10.0f, 10.0f});
+    EXPECT_EQ(canvas.VignetteColour(), red);
+}
+
 // -------------------------------------------------------------------------------------------------
 //  Cursor capture
 // -------------------------------------------------------------------------------------------------

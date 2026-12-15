@@ -194,7 +194,7 @@ namespace vortex::sim::castplan {
             pz.zone.zoneId = TakeZoneId(ctx, simulation.Zones());
             if (pz.zone.zoneId == 0 || !simulation.Zones().Insert(pz.zone)) continue;
             ctx.zoneOwners[pz.zone.zoneId] =
-                ZoneOwner{cast.team, cast.player, pz.dispellable, zoneExtras[i].rune, zoneExtras[i].runeFloor, cast.chargePermille};
+                ZoneOwner{cast.team, cast.player, pz.dispellable, zoneExtras[i].rune, zoneExtras[i].runeFloor, cast.chargePermille, zoneExtras[i].peaks};
             out.zonesStarted.push_back(pz.zone);
             bytes += ZoneStartBytes(pz.zone);
             ScheduledAction a = scheduled(ScheduledKind::ZoneTick, pz.zone.startTick);

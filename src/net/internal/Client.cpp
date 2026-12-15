@@ -89,6 +89,11 @@ namespace vortex::net {
                 return Fail("malformed Welcome: a probe chunk outside the region's window");
         welcome = std::move(w);
         playArea = sim::PlayAreaOf(welcome.region, welcome.player);
+        // The server's zones hold client windows up to maxWindowChunks: a wider one is narrowed for this session.
+        if (welcome.maxWindowChunks > 0 && settings.windowChunks > welcome.maxWindowChunks) {
+            Log::Info("Client: a window of {} chunks, the server's limit (asked {})", welcome.maxWindowChunks, settings.windowChunks);
+            settings.windowChunks = welcome.maxWindowChunks;
+        }
         // [wp-7] The session's fight (fight.md "Wire").
         fight.mode = welcome.fight.mode;
         fight.maxHealth = welcome.fight.maxHealth;
@@ -477,6 +482,7 @@ namespace vortex::net {
     const sim::PlayerState& Client::Player() const { return m_Impl->player; }
     glm::vec3 Client::PlayerViewPosition() const { return m_Impl->player.position + m_Impl->offset; }
     uint32_t Client::PredictTick() const { return m_Impl->nextTick; }
+    uint32_t Client::MechanismTick() const { return m_Impl->predicting ? m_Impl->nextTick - 1 : m_Impl->PoseTick(); }
     std::vector<RemotePlayerView> Client::RemotePlayers() const {
         const Impl& s = *m_Impl;
         return s.remotes.Sample(s.serverTime.Now());
@@ -738,6 +744,8 @@ namespace vortex::net {
     SyncBox Client::SyncWindow() const { return m_Impl->syncBox; }
     SyncBox Client::Window() const { return m_Impl->sync.Window(); }
     bool Client::WindowMoves() const { return m_Impl->moving; }
+    int32_t Client::WindowChunks() const { return m_Impl->settings.windowChunks; }
+    uint8_t Client::ServerWindowLimit() const { return m_Impl->welcome.maxWindowChunks; }
     uint32_t Client::ChunksToStart() const {
         const Impl& s = *m_Impl;
         if (s.predicting) return 0;

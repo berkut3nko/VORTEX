@@ -58,6 +58,7 @@ namespace vortex::net {
         const std::vector<sim::GoblinTarget> targets = FoeTargets(*gz);
         std::vector<sim::GoblinHit> hits;
         sim::GangEvents events;
+        sim::SlowFrostedFoes(gang, zone->castContext, spellTable);
         sim::StepGang(gang, gangState, world, targets, tick, zone->simulation->FixedTimeStep(), hits, events, gangRules);
         // Root, Chill and Shove start at the landing (or the cleave's end), at least the zone lead from now: the clients'
         // own step predicts them. Only where foes may hurt players.
