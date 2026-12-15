@@ -148,6 +148,8 @@ namespace vortex::voxel {
         m_MaxJobs = m_Config.maxJobsInFlight != 0 ? m_Config.maxJobsInFlight : std::max(2u, m_Jobs.ThreadCount() * 8u);
     }
 
+    const IWorldGenerator& World::Generator() const { return *m_Shared->generator; }
+
     World::~World() {
         if (!m_Config.saveDirectory.empty()) Save();
         for (Cell& cell : m_Cells) {
