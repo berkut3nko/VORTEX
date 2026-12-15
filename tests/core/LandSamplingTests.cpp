@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <utility>
 #include <vector>
 
 import vortex.voxel;
@@ -285,12 +286,13 @@ TEST(LandSampling, TreeBranchesLeaveHeadroomOverTheGround) {
     // ground there (a trunk or a root), and the lowest wood over a step above it.
     constexpr int kCx0 = -kW / 2 + 2, kCz0 = -kH / 2 + 2, kNx = kW - 4, kNz = kH - 4, kRow0 = 1, kNy = 11;
     constexpr int kX = kNx * kChunkSize, kZ = kNz * kChunkSize;
+    const LandRelief relief = PlanLandRelief(*map, s, {}, {});
     std::vector<uint8_t> trunk(size_t(kX) * kZ, 0);
     std::vector<float> ground(size_t(kX) * kZ), lowestOf(size_t(kX) * kZ, 1.0e9f);
     for (int z = 0; z < kZ; ++z)
         for (int x = 0; x < kX; ++x)
             ground[size_t(x) + size_t(kX) * size_t(z)] =
-                LandHeight(*map, s, (float(kCx0 * kChunkSize + x) + 0.5f) * s.voxelSize, (float(kCz0 * kChunkSize + z) + 0.5f) * s.voxelSize);
+                LandReliefHeight(*map, s, relief, (float(kCx0 * kChunkSize + x) + 0.5f) * s.voxelSize, (float(kCz0 * kChunkSize + z) + 0.5f) * s.voxelSize);
     auto chunk = std::make_unique<Chunk>();
     size_t woods = 0;
     for (int cz = 0; cz < kNz; ++cz)
@@ -344,7 +346,8 @@ TEST(LandTint, TheSamplesShowTheGeneratorsTopVoxels) {
     constexpr float kStep = 1.0f;
     constexpr int kSide = 72;
     const glm::vec2 first(-36.0f + 0.5f * s.voxelSize, -36.0f + 0.5f * s.voxelSize);
-    const std::vector<LandGroundSample> samples = SampleLandGround(*map, s, first, kStep, kSide, kSide);
+    const LandRelief relief = PlanLandRelief(*map, s, {}, {});
+    const std::vector<LandGroundSample> samples = SampleLandGround(*map, s, relief, first, kStep, kSide, kSide);
     ASSERT_EQ(samples.size(), size_t(kSide) * kSide);
     const auto generator = CreateLandGenerator(map, s);
     auto chunk = std::make_unique<Chunk>();
@@ -353,7 +356,7 @@ TEST(LandTint, TheSamplesShowTheGeneratorsTopVoxels) {
         for (int x = 0; x < kSide; ++x) {
             const LandGroundSample& g = samples[size_t(x) + size_t(z) * kSide];
             const float wx = first.x + float(x) * kStep, wz = first.y + float(z) * kStep;
-            EXPECT_EQ(std::bit_cast<uint32_t>(g.height), std::bit_cast<uint32_t>(LandHeight(*map, s, wx, wz)));
+            EXPECT_EQ(std::bit_cast<uint32_t>(g.height), std::bit_cast<uint32_t>(LandReliefHeight(*map, s, relief, wx, wz)));
             EXPECT_EQ(g.underwater, LandWaterLevel(*map, s, wx, wz) > g.height);
             if (g.underwater || x % 4 != 0 || z % 4 != 0) continue;
             const glm::ivec3 v(int(std::floor(wx / s.voxelSize)), int(std::floor(g.height / s.voxelSize)) - 1, int(std::floor(wz / s.voxelSize)));
@@ -373,6 +376,7 @@ TEST(LandTint, TheBakeIsRepeatableAndBounded) {
     LandGeneratorSettings s = SampleSettings(*map);
     MaterialLibrary materials;
     RegisterDefaultWorldMaterials(materials);
+    const LandRelief relief = PlanLandRelief(*map, s, {}, {});
     const LandTint a = BakeLandTint(*map, s, materials), b = BakeLandTint(*map, s, materials);
     ASSERT_EQ(a.width, kW);
     ASSERT_EQ(a.height, kH);
@@ -388,7 +392,7 @@ TEST(LandTint, TheBakeIsRepeatableAndBounded) {
             }
             // The texel's height is the ground at its middle, within what 4 m of this island can change.
             const glm::vec2 at = CellCentre(*map, s, map->Index(x, z));
-            EXPECT_NEAR(t.a, LandHeight(*map, s, at.x, at.y), 1.5f) << x << ", " << z;
+            EXPECT_NEAR(t.a, LandReliefHeight(*map, s, relief, at.x, at.y), 2.5f) << x << ", " << z;
         }
 }
 
@@ -415,7 +419,7 @@ TEST(LandTint, OnlyNaturalGroundHasAShare) {
     MaterialLibrary materials;
     const WorldMaterials m = RegisterDefaultWorldMaterials(materials);
     const auto share = [&](uint8_t id) { return materials.Get(kWorldPalette, id).landTint; };
-    for (const uint8_t id : {m.grass, m.grassDry, m.moss, m.litter, m.mud, m.sand, m.snow}) {
+    for (const uint8_t id : {m.grass, m.grassDry, m.moss, m.litter, m.mud, m.sand, m.snow, m.fern, m.reed}) {
         EXPECT_GT(share(id), 0.0f);
         EXPECT_LE(share(id), 1.0f);
         EXPECT_FALSE(materials.Name(kWorldPalette, id).empty());
@@ -426,4 +430,144 @@ TEST(LandTint, OnlyNaturalGroundHasAShare) {
     }
     for (const uint8_t id : {m.stoneDark, m.granite, m.ashlar, m.basalt, m.brick, m.planks, m.wood, m.leaves, m.water, m.scorched, m.stoneRimed, m.ice})
         EXPECT_EQ(share(id), 0.0f) << materials.Name(kWorldPalette, id);
+}
+
+namespace {
+    /// 256 x 256 m of one biome, rising towards +x at `grade`.
+    std::shared_ptr<LandMap> SlopeMap(LandBiome biome, float grade) {
+        auto m = std::make_shared<LandMap>();
+        m->width = m->height = 64;
+        m->cellSize = 4.0f;
+        const size_t n = 64 * 64;
+        m->heights.resize(n);
+        m->water.assign(n, 0.0f);
+        m->waterKind.assign(n, WaterKind::None);
+        m->biomes.assign(n, uint8_t(biome));
+        m->regions.assign(n, 0);
+        m->hardness.assign(n, 3);
+        m->lakeOf.assign(n, 0);
+        for (int z = 0; z < 64; ++z)
+            for (int x = 0; x < 64; ++x) m->heights[m->Index(x, z)] = 10.0f + float(x) * 4.0f * grade;
+        return m;
+    }
+}
+
+TEST(LandRelief, AMountainSideHasLedgesAndFaces) {
+    const auto map = SlopeMap(LandBiome::Mountain, 0.6f);
+    const LandGeneratorSettings s = SampleSettings(*map);
+    const LandRelief relief = PlanLandRelief(*map, s, {}, {});
+    int treads = 0, faces = 0, all = 0;
+    float furthest = 0.0f;
+    for (float z = -100.0f; z < 100.0f; z += 2.5f)
+        for (float x = -100.0f; x < 100.0f; x += 0.5f) {
+            const float h = LandReliefHeight(*map, s, relief, x, z), slope = (LandReliefHeight(*map, s, relief, x + 0.5f, z) - h) / 0.5f;
+            furthest = std::max(furthest, std::abs(h - LandCoarseHeight(*map, x - s.origin.x, z - s.origin.y)));
+            treads += slope < 0.3f;
+            faces += slope > 1.2f;
+            ++all;
+        }
+    EXPECT_GT(treads, all / 5);
+    EXPECT_GT(faces, all / 10);
+    EXPECT_LT(furthest, kMaxLandRelief);
+}
+
+TEST(LandRelief, APlayerFindsAWayOverTheLedges) {
+    // A flood from the foot of the slope: each step of 0.25 m climbs what a player climbs (50 degrees, or a step of 0.35 m).
+    const auto map = SlopeMap(LandBiome::Mountain, 0.6f);
+    const LandGeneratorSettings s = SampleSettings(*map);
+    const LandRelief relief = PlanLandRelief(*map, s, {}, {});
+    constexpr int n = 720;
+    std::vector<float> h(size_t(n) * n);
+    for (int z = 0; z < n; ++z)
+        for (int x = 0; x < n; ++x) h[size_t(x) + size_t(z) * n] = LandReliefHeight(*map, s, relief, (float(x) - n / 2) * 0.25f, (float(z) - n / 2) * 0.25f);
+    std::vector<uint8_t> seen(h.size(), 0);
+    std::vector<int> open;
+    for (int z = 0; z < n; ++z) {
+        open.push_back(z * n);
+        seen[size_t(z) * n] = 1;
+    }
+    size_t reached = open.size();
+    while (!open.empty()) {
+        const int at = open.back();
+        open.pop_back();
+        const int x = at % n, z = at / n;
+        for (const auto& [dx, dz] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
+            if (x + dx < 0 || x + dx >= n || z + dz < 0 || z + dz >= n) continue;
+            const int to = at + dx + dz * n;
+            if (seen[size_t(to)] || h[size_t(to)] - h[size_t(at)] > 0.29f) continue;
+            seen[size_t(to)] = 1;
+            ++reached;
+            open.push_back(to);
+        }
+    }
+    EXPECT_GT(double(reached) / double(h.size()), 0.95);
+}
+
+TEST(LandRelief, PlacesKeepTheMapsGround) {
+    const auto map = SlopeMap(LandBiome::Mountain, 0.2f);
+    map->points.push_back({LandPointKind::Village, 128.0f, 128.0f, false});
+    const LandGeneratorSettings s = SampleSettings(*map);
+    const LandRelief relief = PlanLandRelief(*map, s, {}, {});
+    float nearest = 0.0f, away = 0.0f;
+    for (float a = -120.0f; a < 120.0f; a += 0.5f) {
+        const float mx = 128.0f + a;
+        const float off = std::abs(LandReliefHeight(*map, s, relief, mx + s.origin.x, 128.0f + s.origin.y) - LandCoarseHeight(*map, mx, 128.0f));
+        (std::abs(a) < 50.0f ? nearest : away) = std::max(std::abs(a) < 50.0f ? nearest : away, off);
+    }
+    EXPECT_LE(nearest, 1.6f);   // the fine noise alone, as LandHeight has it
+    EXPECT_GT(away, 1.6f);
+}
+
+TEST(LandRelief, LowGroundStaysOverTheSeaAndBanksStayFlat) {
+    const auto map = SlopeMap(LandBiome::Mountain, 0.15f);
+    for (float& h : map->heights) h -= 8.5f;   // 1.5 m at the west side
+    for (int z = 0; z < 64; ++z) {
+        map->waterKind[map->Index(40, z)] = WaterKind::River;
+        map->water[map->Index(40, z)] = map->heights[map->Index(40, z)];
+    }
+    const LandGeneratorSettings s = SampleSettings(*map);
+    const LandRelief relief = PlanLandRelief(*map, s, {}, {});
+    float lowest = 100.0f, bank = 0.0f, away = 0.0f;
+    for (float z = 10.0f; z < 246.0f; z += 1.0f)
+        for (float x = 4.0f; x < 252.0f; x += 1.0f) {
+            const float wx = x + s.origin.x, wz = z + s.origin.y, h = LandReliefHeight(*map, s, relief, wx, wz);
+            lowest = std::min(lowest, h);
+            float& most = std::abs(x - 162.0f) < 6.0f ? bank : away;
+            most = std::max(most, std::abs(h - LandHeight(*map, s, wx, wz)));
+        }
+    EXPECT_GT(lowest, 0.0f);
+    EXPECT_LT(bank, 0.5f);
+    EXPECT_GT(away, 2.0f);
+}
+
+TEST(LandRelief, SmallThingsAreLowAndCoverAMeadow) {
+    const auto map = SlopeMap(LandBiome::Grassland, 0.0f);
+    const LandGeneratorSettings s = SampleSettings(*map);
+    const LandRelief relief = PlanLandRelief(*map, s, {}, {});
+    const auto generator = CreateLandGenerator(map, s);
+    auto chunk = std::make_unique<Chunk>();
+    int tufts = 0, pebbles = 0, high = 0;
+    for (int cz = -8; cz < 8; ++cz)
+        for (int cx = -8; cx < 8; ++cx)
+            for (int row = 1; row <= 3; ++row) {
+                *chunk = Chunk{};
+                if (generator->Generate(glm::ivec3(cx, row, cz), *chunk).kind != ChunkKind::Dense) continue;
+                for (int z = 0; z < kChunkSize; ++z)
+                    for (int x = 0; x < kChunkSize; ++x) {
+                        const float wx = (float(cx * kChunkSize + x) + 0.5f) * s.voxelSize, wz = (float(cz * kChunkSize + z) + 0.5f) * s.voxelSize;
+                        const int y = int(std::floor(LandReliefHeight(*map, s, relief, wx, wz) / s.voxelSize)) - row * kChunkSize;
+                        if (y < 0 || y >= kChunkSize) continue;
+                        const uint8_t id = chunk->ids[Chunk::VoxelIndex(x, y, z)];
+                        tufts += id == s.materials.fern;
+                        // Gravel over a meadow's ground is a pebble: nothing else puts it there.
+                        pebbles += id == s.materials.gravel;
+                        if (y + 1 < kChunkSize) high += chunk->ids[Chunk::VoxelIndex(x, y + 1, z)] == s.materials.gravel;
+                    }
+            }
+    const float area = 64.0f * 64.0f;
+    EXPECT_GT(float(tufts) / area, 0.15f);
+    EXPECT_LT(float(tufts) / area, 4.0f);
+    EXPECT_GT(float(pebbles) / area, 0.008f);
+    EXPECT_LT(float(pebbles) / area, 0.2f);
+    EXPECT_EQ(high, 0);
 }

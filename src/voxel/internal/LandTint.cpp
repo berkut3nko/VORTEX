@@ -143,7 +143,13 @@ namespace vortex::voxel {
         const int per = std::max(1, int(std::lround(map.cellSize / kSpacing)));
         const float spacing = map.cellSize / float(per);
         const int w = map.width * per, h = map.height * per;
-        const std::vector<LandGroundSample> ground = SampleLandGround(map, settings, settings.origin + glm::vec2(0.5f * spacing), spacing, w, h);
+        FortPlan fort;
+        if (settings.fort) fort = PlanFort(map, settings);
+        LandStructures own;
+        if (settings.structures && !planned) own = PlanLandStructures(map, settings);
+        const LandStructures& structures = settings.structures && planned ? *planned : own;
+        const LandRelief relief = PlanLandRelief(map, settings, fort, structures);
+        const std::vector<LandGroundSample> ground = SampleLandGround(map, settings, relief, settings.origin + glm::vec2(0.5f * spacing), spacing, w, h);
         const std::vector<float> fresh = FreshDistance(map);
 
         std::vector<glm::vec3> colour(ground.size());
@@ -183,16 +189,10 @@ namespace vortex::voxel {
             }
 
         std::vector<uint8_t> built(texels, 0);
-        if (settings.fort) {
-            for (const FortRecord& r : PlanFort(map, settings).records) MarkBuilt(built, out, heights, map.cellSize, r, settings.voxelSize);
-        }
-        if (settings.structures) {
-            LandStructures own;
-            if (!planned) own = PlanLandStructures(map, settings);
-            for (const LandStructureSite& site : (planned ? *planned : own).sites)
-                for (const FortRecord& r : site.plan.records)
-                    if (r.shape != FortShape::Crag) MarkBuilt(built, out, heights, map.cellSize, r, settings.voxelSize);   // a site's pad is ground
-        }
+        for (const FortRecord& r : fort.records) MarkBuilt(built, out, heights, map.cellSize, r, settings.voxelSize);
+        for (const LandStructureSite& site : structures.sites)
+            for (const FortRecord& r : site.plan.records)
+                if (r.shape != FortShape::Crag) MarkBuilt(built, out, heights, map.cellSize, r, settings.voxelSize);   // a site's pad is ground
 
         out.texels.resize(texels);
         const auto besideBuilt = [&](int x, int z) {

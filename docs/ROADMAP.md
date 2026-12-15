@@ -474,12 +474,14 @@ The owner's request: "every small thing road, rocks, pebble, grass, mointain rel
 embient ... pay attention to small details and cheap realistic terrain". Designed in
 [design/land-detail.md](design/land-detail.md). `[ground-1]`, the ground colour map (gradients and soft borders, colour
 only), is built: the client bakes it from the land map and the composite pass blends natural ground into it;
-`--no-land-tint` is the cheap path. Efforts (e):
+`--no-land-tint` is the cheap path. `[ground-7]`, the relief (gullies, ledges, outcrops, swales, dunes), is built in the
+generator and fades out round everything planned, so no structure moves. With it came tufts, pebbles and stones, and
+ragged road edges. Still to do, efforts (e):
 
 1. **[ground-2] The calm far slope** (2-3 d) and **[ground-3] A mood for each biome** (3-4 d): colour only.
-2. **[ground-4] Covers, [ground-5] Small things, [ground-6] Roads** (9-12 d): voxels, after the castle terrain, the
-   goblin mines and Ice Peaks are in main, and after the owner agrees.
-3. **[ground-7] Mountain relief** (5 d), then **[ground-8] The mark on the player** (2-3 d); `[ground-9]` is optional.
+2. The rest of **[ground-4] Covers, [ground-5] Small things, [ground-6] Roads** (6-8 d): the cover scores, fields of tall
+   grass, leaves and roots, ruts and drains.
+3. **[ground-8] The mark on the player** (2-3 d); `[ground-9]` is optional.
 
 ### The goblin mines (planned 2026-12-15)
 

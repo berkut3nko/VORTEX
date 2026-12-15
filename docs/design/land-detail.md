@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | Designed 2026-12-15. `[ground-1]` (the ground colour map) built 2026-12-15. |
-| Decided | - The owner, 2026-12-15: "there on screen really good to see problems with generating terrain, no gradient for textures, we hve done great work by filling world with trees, and ends same for structures, but that not all what should have bold world to be great designed, every small thing road, rocks, pebble, grass, mointain relief, ground voxel, biome specific embient affect on players mark for game, so plan slot to pay attention to small details and cheap realistic terrain".<br>- Us: colour first. A colour stage changes no voxel, no collision and no hash. The voxel stages start when the owner agrees to the list. |
-| Next | `[ground-2]`, after the owner answers "Open questions" |
+| Status | Designed 2026-12-15. Built 2026-12-15: `[ground-1]` (the ground colour map), `[ground-7]` (relief), the first part of `[ground-4]`..`[ground-6]` (covers, small things, road edges). |
+| Decided | - The owner, 2026-12-15: "there on screen really good to see problems with generating terrain, no gradient for textures, we hve done great work by filling world with trees, and ends same for structures, but that not all what should have bold world to be great designed, every small thing road, rocks, pebble, grass, mointain relief, ground voxel, biome specific embient affect on players mark for game, so plan slot to pay attention to small details and cheap realistic terrain".<br>- Us: colour first. A colour stage changes no voxel, no collision and no hash.<br>- The owner, 2026-12-15, after the colour stage: "add more details and structural deepness in terrain". So relief and the small things came next.<br>- Us: relief is added after the plans, not in the bake. A trial with relief under the plans moved the village and 16 pinned plans. |
+| Next | `[ground-2]`, after the owner looked at the relief |
 | Open | "Open questions" 1-7, each with a recommended answer. |
 | History | - |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate. Code read at engine `1753f57`. |
@@ -114,6 +114,50 @@ runs it. Nothing travels: each client has the land map already.
 - The minimap keeps its own colours.
 - A world without a land map (classic terrain, the arena, the playground) looks as before.
 
+## Relief
+
+The generator adds relief to the map's ground (`LandGenerator.cpp`, `Sampler::Shaped`). The bake, the roads and every
+plan keep the ground without it (`LandHeight`). So no site, road or castle moves, and their golden hashes stay.
+
+| Kind | Where | What it does |
+|---|---|---|
+| Gullies | mountain, rocky isle | creases of warped 46 m noise cut 0-2.4 m |
+| Buttresses | the same | 38 m noise moves the ground by 1.5 m up or down |
+| Ledges | the same | layers of 4.4 m that tilt slowly (90 m noise): 70 % is a tread that climbs 0.7 m, 30 % is a face that climbs 3.7 m. They run out in places, and there the slope goes through |
+| Dark seams | in rock, at the top of some faces | `stoneDark`, up to 0.6 m thick. A crater shows them too |
+| Hummocks, swales | meadow, forest | 15 m noise of 0.45 m up or down; soft channels 0.8 m deep |
+| Outcrops | meadow, forest, in groups | up to 5 slabs of rock, 0.25 m each, so a player steps up nearly everywhere. No tree and no flower stands on them |
+| Dunes | desert | crests 2 m high and about 50 m long, across one wind |
+
+- **The mask.** `PlanLandRelief` gives each 4 m cell a share, 0 to 255. It is 0 within 8 m of every castle record and
+  every structure's bounds and full from 28 m on. The castle keeps 100 m round its keep (full from 150 m), the village, the landing,
+  the cave and the landmark keep 50 m (full from 85 m). A road keeps 8 m on each side (full from 24 m), so no wall
+  and no drop stands at its edge. A bank or a shore keeps 4 m (full from 20 m). Rock below 11 m and soil below 4 m takes
+  less, so no dry hollow goes under the sea.
+- **The two heights.** `LandHeight` is the plans' ground. `LandReliefHeight` is the generated ground, at most
+  `kMaxLandRelief` (8.5 m) away from the baked height and equal to `LandHeight` at everything planned. The game's
+  helpers start from `LandHeight`. Animals and the dragon's ground camera then probe the voxels.
+- **The structure bench** switches the relief off (`LandGeneratorSettings::relief`), because it plans and checks on
+  `LandHeight`.
+- **Walking.** A player stands on 50 degrees and steps 0.35 m. `LandRelief.APlayerFindsAWayOverTheLedges` floods a
+  slope of 31 degrees from its foot and reaches more than 95 % of it.
+- **Covers that follow it.** Ledges hold gravel in patches. Dry grass ends between 38 and 60 m, not at one height. Snow
+  leaves the faces bare. A road's edge is ragged by 0.7 m, and 1 patch in 10 of it is gravel.
+
+### The small things that are built
+
+`PlaceSmallThings` puts at most one thing in each 0.5 m cell, inside the cell, so a chunk needs no neighbour. Tufts and
+stones gather in patches (noise of 7 and 10 m).
+
+| Thing | Voxels | Chance in a cell: meadow, dry grass, gravel, rock |
+|---|---|---|
+| Tuft (`fern`, `reed`: no collision) | 1-4, 1 high, 1 in 8 is 2 high | 11 %, 12 %, 1 %, 0.3 % |
+| Pebble | 1 | 0.6 %, 2 %, 10 %, 3.5 % |
+| Stone | 1-5, 1-2 high | 0.3 %, 1 %, 4 %, 1.5 % |
+
+The chances are multiplied by the patch noise (0-3 for tufts, 0-2 for stones). None stands on a road, a shore, a site or
+within 1.5 m of a structure (4.5 m of the castle). Tufts take the ground colour map, so they match the meadow's green.
+
 ## The next layers
 
 ### Natural borders and ground covers
@@ -171,20 +215,8 @@ pebble is 1 voxel high and a player steps over 0.35 m, so it does not stop a pla
 
 ### Mountain relief
 
-It belongs in the bake (`BakeLand`), so every reader of the height sees it: the cover, the roads, the sites, the map and
-the server.
-
-- **Ridges and gullies.** The drainage (`LandMap::flow`) exists already. Gullies cut 1-3 m where 600-6000 m2 drain, and
-  ridged noise of 40 m raises the ground between them.
-- **Ledges and cliffs.** The strata that the fine grid has (land.md L6) run over the whole mountain: hard bands make
-  cliffs of 2-6 m, soft bands make ledges of 2-5 m.
-- **Scree.** Below a cliff the ground fills to 35 degrees with gravel and stones, out to 2 times the cliff's height.
-- **The foot.** The last 30 m mix mountain and meadow height by a smooth curve. Gravel fans and boulders lie on it.
-- **Walking.** A player stands on 50 degrees and steps 0.35 m. Ledges join by ramps of scree: the check
-  `LandDetail.EveryLedgeCellHasAWayDown` walks the 1 m grid. Trails keep their grade limit of 0.35.
-- **What it moves.** Roads, sites, the cave and the village are planned after the height, so the plans change. The
-  castle's hill, the mine's mouth and the tower's summit keep their present height inside a mask of 60 m. The bake's
-  hash, the land golden hash and the bench baseline move once.
+Built as "Relief" above. Still to do: gravel fans where a gully meets flat ground, and gullies that follow the drainage
+(`LandMap::flow`) where the map is steep enough to have one.
 
 ### A mood for each biome
 
@@ -227,7 +259,7 @@ Budgets for each effect. The frame's budget and its split stay as in the roadmap
 | Far normals, foliage tint `[ground-2]` | 0.15 ms (e) | the same flag |
 | Biome mood `[ground-3]` | 0.05 ms, 0.02 ms CPU (e) | fewer particles on fog preset low |
 | Covers, small things, roads `[ground-4]`..`[ground-6]` | no shader cost; at most 10 us a chunk and 2 % more slots (e) | none: the voxels are the same for all |
-| Relief `[ground-7]` | bake at most 0.5 s longer (e) | none |
+| Relief `[ground-7]` | no shader cost; "Measured (`[ground-7]`)" | `LandGeneratorSettings::relief`, for tools and tests only: all players need the same voxels |
 | The mark on the player `[ground-8]` | 0.03 ms (e) | off with the flag |
 
 ### Measured (`[ground-1]`)
@@ -246,6 +278,16 @@ the same run, which does not follow the clock.
 The map costs 0.01-0.04 ms here. The UHD 620 has about a quarter of this GPU's speed, so expect 0.05-0.15 ms there (e).
 The bake takes 0.28 s on the client when a map loads (m), and the texture takes 3.7 MiB (c).
 
+### Measured (`[ground-7]`)
+
+`vortex_land --chunk-cost`, one thread, 3 runs each way round with other builds on the PC, so the times are rough.
+
+| Place | Without relief | With relief | Chunks |
+|---|---|---|---|
+| Round the spawn | 120-137 us a chunk | 112-158 us | 7359 to 7391 (+0.4 %) |
+| Round the castle | 269-372 us | 251-407 us | 9759 to 9990 (+2.4 %) |
+| Round 7 sites | 100-146 us | 107-194 us | 7707 to 7780 (+0.9 %) |
+
 ## Rules for every stage
 
 - **Presentation** (`[ground-1]`, `[ground-2]`, `[ground-3]`, `[ground-8]`): the client only. It may use floats and libm.
@@ -253,8 +295,8 @@ The bake takes 0.28 s on the client when a map loads (m), and the texture takes 
 - **Generation** (`[ground-4]`..`[ground-7]`): the server and every client run it. Only `+ - * /`, `sqrt` and `floor` on
   floats and integer hashes decide a voxel (land.md "From the map to voxels"). Each stage moves the land golden hash once,
   in one commit, and `buildHash` refuses an old client.
-- **The branches.** The castle terrain, the goblin mines and Ice Peaks move the same hashes now. A voxel stage starts
-  after they are in main.
+- **The branches.** The castle terrain, the goblin mines and Ice Peaks move structure hashes. Relief moves only
+  `kLandSamplingGoldenHash`, so a merge takes both sides and prints that one hash again.
 - **Fights.** Nothing of a stage gives cover in a spawn area, blocks a goblin's way point or stops a spell that passed
   before. Small things have no collision or stay under the step height.
 
@@ -265,10 +307,10 @@ The bake takes 0.28 s on the client when a map loads (m), and the texture takes 
 | `[ground-1]` | **The ground's colour.** The colour map, the share per material, the far fade, the views tool. Visible: gradients and soft borders everywhere | colour only | Built 2026-12-15 | - |
 | `[ground-2]` | **The calm far slope.** A far face turns its normal towards the smooth ground's (the map's height gives it), so the stripes of F5 go. Leaves and needles take a part of the map. Rock bands by height on steep rock, in colour. Files: `composite.glsl`, `lighting.frag`, `shading.glsl`. Tests: the normal's share, 0 near the camera. Est. 2-3 d | colour only | Designed | - |
 | `[ground-3]` | **A mood for each biome.** The biome weights at the camera, tints, particles, sound beds, 2 new animals. Files: the game's `Ambient*`, `vortex.fx`. Tests: weights sum to 1, a border takes 20 m, rain wins. Est. 3-4 d | colour only | Designed | - |
-| `[ground-4]` | **Covers that follow the land.** The scores, the ragged edges, soil under trees, the water's edge, strata. Files: `LandGenerator.cpp`, `LandTint.cpp`. Tests: golden hash, no tongue longer than 6 m at a border, chunk time. Est. 3-4 d | voxels, hash moves | Designed | - |
-| `[ground-5]` | **Small things.** Pebbles, stones, tufts, tall grass, reeds, leaves, roots. Files: `LandGenerator.cpp`. Tests: densities per biome, the masks, the slots under 7000, a goblin walks through. Est. 3-4 d | voxels, hash moves | Designed | - |
-| `[ground-6]` | **Roads.** Width, ruts, crown, ragged edges, repairs, drains. Files: `LandStarter.cpp`, `LandGenerator.cpp`. Tests: the grade stays, a player runs every road, width in its range. Est. 3-4 d | voxels, hash moves | Designed | - |
-| `[ground-7]` | **Mountain relief.** Ridges, gullies, ledges, scree, the foot. Files: `Land.cpp`, `LandStarter.cpp`. Tests: the bake's hash, sites keep their height, every ledge has a way down, G24, G26, G27. Est. 5 d | voxels, all land hashes move | Designed | - |
+| `[ground-4]` | **Covers that follow the land.** The scores, the ragged edges, soil under trees, the water's edge, strata. Files: `LandGenerator.cpp`, `LandTint.cpp`. Tests: golden hash, no tongue longer than 6 m at a border, chunk time. Est. 3-4 d | voxels, hash moves | Part built 2026-12-15 (ledge gravel, uneven grass and snow lines, ragged outcrops); the scores are open | - |
+| `[ground-5]` | **Small things.** Pebbles, stones, tufts, tall grass, reeds, leaves, roots. Files: `LandGenerator.cpp`. Tests: densities per biome, the masks, the slots under 7000, a goblin walks through. Est. 3-4 d | voxels, hash moves | Part built 2026-12-15 (tufts, pebbles, stones); fields of tall grass, leaves and roots are open | - |
+| `[ground-6]` | **Roads.** Width, ruts, crown, ragged edges, repairs, drains. Files: `LandStarter.cpp`, `LandGenerator.cpp`. Tests: the grade stays, a player runs every road, width in its range. Est. 3-4 d | voxels, hash moves | Part built 2026-12-15 (ragged edges, gravel patches); ruts, width and drains are open | - |
+| `[ground-7]` | **Mountain relief.** Ridges, gullies, ledges, scree, the foot. Files: `Land.cpp`, `LandStarter.cpp`. Tests: the bake's hash, sites keep their height, every ledge has a way down, G24, G26, G27. Est. 5 d | voxels, all land hashes move | Built 2026-12-15, in the generator and not in the bake | - |
 | `[ground-8]` | **The mark on the player.** Wet, mud, dust, snow and soot on the figure; steps by ground. Est. 2-3 d | colour only | Designed | - |
 | `[ground-9]` | **Footprints** (optional). Est. 2 d | colour only | Designed | - |
 
@@ -302,9 +344,8 @@ use its scores. `[ground-7]` is the largest risk: it comes last among the voxel 
    them stronger or weaker.
 3. **Do we want a dark forest and rocky isles on the map?** The map has none today. Recommended: yes. Paint them in the
    map picture in the stage that also moves the relief (`[ground-7]`), because both move every land hash.
-4. **May the mountain change its shape?** Trails and some sites move. Recommended: yes, once, after the castle and the
-   mines are in main; their places keep their height.
+4. **Is the relief strong enough?** Recommended: keep it for a week of play. `kLedge` and the gully's depth make it stronger.
 5. **How dense is the meadow's small stuff?** Recommended: the table's values, then one change after the owner walks there.
 6. **Does tall grass hide a player?** Recommended: no. Goblins and players see through it, so it stays presentation.
-7. **Which comes first after `[ground-1]`?** Recommended: `[ground-2]`, because the stripes are the strongest fault that
-   is left, then `[ground-4]`.
+7. **Which comes next?** Recommended: `[ground-2]`, because the stripes on far slopes are the strongest fault that is left,
+   then the rest of `[ground-6]`, the roads.

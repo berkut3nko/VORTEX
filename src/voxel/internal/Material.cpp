@@ -373,6 +373,8 @@ namespace vortex::voxel {
             lib.Set(kWorldPalette, id, m, std::string(lib.Name(kWorldPalette, id)));
         };
         tint(ids.grass, 0.70f);
+        tint(ids.fern, 0.45f);
+        tint(ids.reed, 0.40f);
         tint(ids.grassDry, 0.75f);
         tint(ids.moss, 0.60f);
         tint(ids.litter, 0.50f);

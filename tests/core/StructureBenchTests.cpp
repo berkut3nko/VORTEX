@@ -174,6 +174,7 @@ TEST(Bench, FieldEqualsTheLandGenerator) {
     land.origin = LandWorldOrigin(*map);
     land.trees = false;
     land.structures = false;
+    land.relief = false;
     const auto generator = CreateLandGenerator(map, land);
     const BenchField& f = *r.field;
     auto chunk = std::make_unique<Chunk>();

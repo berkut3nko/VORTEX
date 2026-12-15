@@ -10,6 +10,7 @@ export module vortex.voxel:landtint;
 import :material;
 import :land;
 import :landstructures;
+import :landrelief;
 
 // The ground colour map (engine/docs/design/land-detail.md "The ground colour map"): the land's surface colour at a low
 // resolution, with gradients over tens of metres, which the composite pass blends into the natural ground's voxels.
@@ -18,7 +19,7 @@ export namespace vortex::voxel {
 
     /// @brief What the generator shows on top of one column (SampleLandGround).
     struct LandGroundSample {
-        float height = 0.0f;        ///< natural ground, metres (LandHeight)
+        float height = 0.0f;        ///< natural ground, metres (LandReliefHeight)
         float slope = 0.0f;         ///< rise over run across the sample spacing
         uint8_t material = 0;       ///< the top voxel's world-palette id before plants and structures
         bool underwater = false;
@@ -26,8 +27,8 @@ export namespace vortex::voxel {
 
     /// @brief Samples the natural ground on a grid of `width` x `height` points `spacing` metres apart; the first point is
     /// at `first` (world metres). The cover comes from the generator's own rule with the slope of the grid.
-    std::vector<LandGroundSample> SampleLandGround(const LandMap& map, const LandGeneratorSettings& settings, glm::vec2 first, float spacing,
-                                                   int width, int height);
+    std::vector<LandGroundSample> SampleLandGround(const LandMap& map, const LandGeneratorSettings& settings, const LandRelief& relief, glm::vec2 first,
+                                                   float spacing, int width, int height);
 
     /// Ground heights at and below this mark a texel under a structure: only soft covers take the tint there.
     inline constexpr float kLandTintBuilt = -1000.0f;

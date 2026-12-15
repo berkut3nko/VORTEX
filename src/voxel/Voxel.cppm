@@ -17,6 +17,7 @@ export import :region;
 export import :world;
 export import :fort;
 export import :landstructures;
+export import :landrelief;
 export import :landtint;
 export import :characters;
 export import :structurebench;

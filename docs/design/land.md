@@ -715,6 +715,8 @@ the world origin; outside the map the border cells (the sea) continue.
   (no overshoot at a coast or a bank), plus detail noise (two octaves of integer-hash value noise, 9 m and 3.5 m)
   with an amplitude per biome (grassland 0.35 m, forest 0.5, desert 0.7, rocky isle 1.0, mountain 1.6), blended
   bilinearly; a cell on or next to water has none, so banks and shores keep their baked height.
+- **Relief** (`voxel::LandReliefHeight`, [land-detail.md](land-detail.md) "Relief"): the generated ground is this height plus
+  gullies, ledges, hummocks, outcrops or dunes, away from everything planned. Plans read `LandHeight`.
 - **Water** (`voxel::LandWaterLevel`): the highest level of the 4 nearest cells that hold water; water voxels fill
   from the ground up to it. Sand covers the ground under water and within 1.25 m of a column whose water stands
   above its ground.
