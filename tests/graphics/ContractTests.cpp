@@ -471,7 +471,7 @@ TEST(LayoutContract, FrameUniformsMatchTheGlslBlock) {
         const BlockLayout& block = *blockPtr;
         SCOPED_TRACE(file);
 
-        EXPECT_EQ(block.members.size(), 40u);
+        EXPECT_EQ(block.members.size(), 41u);
         EXPECT_EQ(block.arrayStride, 0u);
 #define VX_EXPECT_FRAME_MEMBER(member) ExpectMember(block, #member, offsetof(FrameUniforms, member))
         VX_EXPECT_FRAME_MEMBER(viewProj);

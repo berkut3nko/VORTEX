@@ -135,7 +135,7 @@ namespace vortex::sim {
             {m.fern, 2}, {m.flowerYellow, 2}, {m.flowerViolet, 2}, {m.mushroom, 2}, {m.barkPale, 22},
             {m.granite, 120}, {m.graniteQuoin, 120}, {m.ashlar, 48}, {m.rubbleCore, 32}, {m.oakIron, 104},
             {m.slate, 13}, {m.roofTile, 13}, {m.thatch, 5}, {m.wattleDaub, 10}, {m.soot, 48}, {m.graniteDamp, 120},
-            {m.knitIron, 112}, {m.ice, 16}, {m.floe, kBoreStop}, {m.knitIronRimed, 56}, {m.stoneRimed, 24},
+            {m.knitIron, 112}, {m.ice, 16}, {m.frostSpike, 16}, {m.floe, kBoreStop}, {m.knitIronRimed, 56}, {m.stoneRimed, 24},
             {m.stoneDarkRimed, 32}, {m.brickRimed, 20}, {m.ironRimed, 64}, {m.slag, 112},
             {m.knitIronHot, 56}, {m.ironHot, 64}, {m.pitch, 0}, {m.basalt, 120}, {m.tuff, 24}, {m.ashlarDark, 48}, {m.ashlarWarm, 48},
             {m.blood, 3},

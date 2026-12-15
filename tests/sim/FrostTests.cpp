@@ -562,7 +562,7 @@ TEST(Magic, IcePeaksRaiseSpikesRoundTheAimsFloor) {
     ASSERT_TRUE(yard.initialized);
     const uint8_t spike = yard.Ids().frostSpike;
     ASSERT_NE(spike, 0);
-    const sim::CastSpellResult r = yard.Cast(sim::kIcePeaks, 0, 1, glm::dvec3(0.0, kGround + kEye, 0.0625), glm::dvec3(3.0, kGround, 0.0625));
+    const sim::CastSpellResult r = yard.Cast(sim::kIcePeaks, 0, 1, glm::dvec3(0.0, kGround + kEye, 0.0625), glm::dvec3(3.0625, kGround, 0.0625));
     ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
     EXPECT_EQ(r.stats.steps, 3u) << "three spikes on a tap";
     ASSERT_EQ(r.zonesStarted.size(), 1u);
@@ -579,7 +579,7 @@ TEST(Magic, IcePeaksRaiseSpikesRoundTheAimsFloor) {
     std::printf("Peaks: %u spike voxels\n", cells);
 
     // A full charge: five spikes, the two more behind the row.
-    const sim::CastSpellResult full = yard.CastDrawn(sim::kIcePeaks, glm::dvec3(0.0, kGround + kEye, -6.0), glm::dvec3(3.0, kGround, -6.0), 1300);
+    const sim::CastSpellResult full = yard.CastDrawn(sim::kIcePeaks, glm::dvec3(0.0, kGround + kEye, -6.0), glm::dvec3(3.0625, kGround, -6.0), 1300);
     ASSERT_EQ(full.refusal, sim::SpellRefusal::None) << sim::ToString(full.refusal);
     EXPECT_EQ(full.stats.steps, 5u);
 
@@ -594,7 +594,7 @@ TEST(Magic, IcePeaksLetEnemiesThroughAndFrostThem) {
     ASSERT_TRUE(yard.initialized);
     Fighter& enemy = yard.Add(2, 0, {2.0f, kGround, 0.0625f});
     yard.Settle();
-    const sim::CastSpellResult r = yard.Cast(sim::kIcePeaks, 1, 1, glm::dvec3(0.0, kGround + kEye, 0.0625), glm::dvec3(3.0, kGround, 0.0625));
+    const sim::CastSpellResult r = yard.Cast(sim::kIcePeaks, 1, 1, glm::dvec3(0.0, kGround + kEye, 0.0625), glm::dvec3(3.0625, kGround, 0.0625));
     ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
     yard.Land(r);
     const sim::SpellTable& t = yard.table;
@@ -642,10 +642,10 @@ TEST(Magic, FireThawsFrostAndMeltsIcePeaks) {
     ASSERT_TRUE(yard.initialized);
     yard.Add(2, 0, {3.0f, kGround, 0.0625f});
     yard.Settle();
-    const sim::CastSpellResult r = yard.Cast(sim::kIcePeaks, 1, 1, glm::dvec3(0.0, kGround + kEye, 0.0625), glm::dvec3(3.0, kGround, 0.0625));
+    const sim::CastSpellResult r = yard.Cast(sim::kIcePeaks, 1, 1, glm::dvec3(0.0, kGround + kEye, 0.0625), glm::dvec3(3.0625, kGround, 0.0625));
     ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
     yard.Land(r);
-    for (int i = 0; i < yard.table.hazardTicks + 1; ++i) yard.Tick();
+    for (int i = 0; i < yard.table.zoneLeadTicks + yard.table.hazardTicks + 1; ++i) yard.Tick();
     ASSERT_TRUE(yard.ctx.frost.contains(2));
     yard.ctx.burning[2] = sim::Burning{yard.simulation.Tick() + 120, 1, 1, sim::kFireball};
     for (int i = 0; i < yard.table.hazardTicks; ++i) yard.Tick();
@@ -671,7 +671,7 @@ TEST(Magic, IcePeaksFrostAGoblin) {
     FrostYard yard;
     ASSERT_TRUE(yard.initialized);
     yard.goblins.push_back(sim::SpellStopper{7, {3.0f, kGround, 0.0625f}});
-    const sim::CastSpellResult r = yard.Cast(sim::kIcePeaks, 1, 1, glm::dvec3(0.0, kGround + kEye, 0.0625), glm::dvec3(3.0, kGround, 0.0625));
+    const sim::CastSpellResult r = yard.Cast(sim::kIcePeaks, 1, 1, glm::dvec3(0.0, kGround + kEye, 0.0625), glm::dvec3(3.0625, kGround, 0.0625));
     ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
     yard.Land(r);
     bool hurt = false;

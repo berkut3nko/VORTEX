@@ -122,7 +122,8 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
         EXPECT_TRUE(DecodesWith<net::KillNotice>(bytes, 7, 7));     // [castle-6] Leave
         EXPECT_FALSE(DecodesWith<net::KillNotice>(bytes, 7, 8));    // cause 8 (kept for the Trap)
         EXPECT_TRUE(DecodesWith<net::KillNotice>(bytes, 7, 9));     // [foe-2] Gang
-        EXPECT_FALSE(DecodesWith<net::KillNotice>(bytes, 7, 10));   // cause 10
+        EXPECT_TRUE(DecodesWith<net::KillNotice>(bytes, 7, 10));    // Frost (magic.md spell 14)
+        EXPECT_FALSE(DecodesWith<net::KillNotice>(bytes, 7, 11));   // cause 11
         EXPECT_TRUE(DecodesWith<net::KillNotice>(bytes, 7, 5));     // Crush (reserved for [si-2]) decodes
         EXPECT_FALSE(DecodesWith<net::KillNotice>(bytes, 8, 2));    // flags 2
         EXPECT_FALSE(DecodesWith<net::KillNotice>(bytes, 6, 4));    // killer slot 3 + 1 = the victim

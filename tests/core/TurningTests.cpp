@@ -61,7 +61,8 @@ TEST(TurningTable, NeverNameBedrockAndIdentityElsewhere) {
     std::array<std::vector<std::pair<uint8_t, uint8_t>>, kTurningMapCount> rows;
     rows[Map_Knit] = {{0, ids.knitIron}};
     rows[Map_Ablate] = {{ids.knitIron, 0}, {ids.slag, 0}};
-    rows[Map_Unknit] = {{ids.knitIron, 0}, {ids.knitIronRimed, 0}, {ids.ice, 0}, {ids.floe, ids.water}, {ids.slag, 0}, {ids.knitIronHot, 0}};
+    rows[Map_Unknit] = {{ids.knitIron, 0}, {ids.knitIronRimed, 0}, {ids.ice, 0}, {ids.floe, ids.water}, {ids.slag, 0}, {ids.knitIronHot, 0}, {ids.frostSpike, 0}};
+    rows[Map_Spike] = {{0, ids.frostSpike}};
     rows[Map_Slag] = {{0, ids.slag}};
     rows[Map_Set] = {{ids.slag, ids.knitIron}};
     for (const auto& [base, frosted] : rimed) {
@@ -70,6 +71,7 @@ TEST(TurningTable, NeverNameBedrockAndIdentityElsewhere) {
         rows[Map_Shatter].push_back({frosted, 0});
     }
     rows[Map_Shatter].push_back({ids.ice, 0});
+    rows[Map_Shatter].push_back({ids.frostSpike, 0});
     rows[Map_Shatter].push_back({ids.floe, ids.water});
     rows[Map_Freeze] = {{0, ids.ice}, {ids.water, ids.floe}};
     for (uint32_t stage = ids.pitch; stage <= ids.pitchLast; ++stage) {
@@ -127,6 +129,7 @@ TEST(TurningTable, NeverNameBedrockAndIdentityElsewhere) {
     douse(ids.foliageB1, 2, 0);
     douse(ids.thatchK1, 2, ids.thatch);
     douse(ids.thatchB1, 3, 0);
+    rows[Map_Heat].push_back({ids.frostSpike, 0});
     for (uint32_t stage = ids.pitch; stage <= ids.pitchLast; ++stage) rows[Map_Douse].push_back({static_cast<uint8_t>(stage), 0});
     for (uint32_t m = 0; m < kTurningMapCount; ++m) {
         const TurningMap& map = table.maps[m];
@@ -171,7 +174,7 @@ TEST(Materials, KnitIronIsConjuredAndStoneStrong) {
     EXPECT_EQ(m.strength[2], 15000u);
     // No other material of the palette is conjured but Frost's ice, floe and rimed knit.
     for (uint32_t id = 1; id < 256; ++id) {
-        if (id == ids.knitIron || id == ids.ice || id == ids.floe || id == ids.knitIronRimed || id == ids.slag || id == ids.knitIronHot ||
+        if (id == ids.knitIron || id == ids.ice || id == ids.floe || id == ids.knitIronRimed || id == ids.slag || id == ids.knitIronHot || id == ids.frostSpike ||
             (id >= ids.pitch && id <= ids.pitchLast))
             continue;
         EXPECT_EQ(library.Get(kWorldPalette, static_cast<uint8_t>(id)).flags & MaterialFlag_Conjured, 0u) << id;
