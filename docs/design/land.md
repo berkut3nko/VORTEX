@@ -575,6 +575,8 @@ open (the wayside door rule: air through the wall and 1.5 m out) and the interio
 
 ### The goblin dungeon (`[land-7c]`)
 
+Planned: [goblin-mines.md](goblin-mines.md) reworks it to mines with huge halls (`[mine-1]`).
+
 Goblins hold the starter cave (`goblin dungeon`, one site with all its records). Its frame: the middle of the cave's
 chamber on the chamber's floor, its front (+u) the cave's direction into the hill turned to the nearest quarter turn.
 On a bench preset (no cave) the same rooms are dug under the ground, reached by a ramp of 1 in 2.5 from the surface

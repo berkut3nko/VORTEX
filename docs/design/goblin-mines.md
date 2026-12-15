@@ -1,0 +1,297 @@
+# The goblin mines: the starter cave as a mine with huge halls
+
+[[../../../00 Docs Map|Docs map]] · [[../README|docs index]] · [[../ROADMAP|roadmap]] · [[land|land]] · [[structures|structures]] · [[characters|characters]] · [[enemies|enemies]] · [[traps|traps]] · [[exposure|exposure]] · [[perf|perf]]
+
+| | |
+|---|---|
+| Status | Designed 2026-12-15. Nothing built. |
+| Decided | - The owner, 2026-12-15: "plan step of reworking goblins cave to mines with huge rooms, scaffolding, miners staff, good visual style of location"; the same day: "goblins cave have weak gamedesign of location, corridor small rooms, no note that this was mines, no story of location".<br>- Us (this design): "miners staff" is both things: the miners' gear (picks, carts, rails, lamps) and goblins dressed as miners.<br>- Us: the mines replace the goblin dungeon at the same cave mouth. The kind `LandStructureKind::GoblinDungeon` keeps its value and its place in the planner. |
+| Next | `[mine-1]` |
+| Open | "Open questions" 1-8, each with a recommended answer. |
+| History | - |
+| Marks | **(m)** measured, **(c)** computed, **(e)** estimate. Code read at engine `024c091`. |
+
+Related: [land.md](land.md) "The goblin dungeon (`[land-7c]`)" (what stands today), [structures.md](structures.md)
+(`[site-4]`, the mines elsewhere on the island, which use this stage's parts), [characters.md](characters.md) "Goblins",
+[enemies.md](enemies.md) (the chief), [traps.md](traps.md) (`Drop`, `Blade`), [exposure.md](exposure.md) (the light
+floor, `[eye-3]`), [perf.md](perf.md) "Point lights".
+
+## Decision in brief
+
+1. **The place tells its story without a text box.** The player sees a mine from the trail, learns why it closed on
+   the way down, and meets the reason at the bottom. Short notes are there for those who want more ("The story").
+2. **A hub with loops in place of a corridor with rooms.** One huge hall is the heart. Every other place opens on it,
+   and there are 3 ways down ("The level design").
+3. **Three huge halls on three levels.** Today the largest room is 11 x 10 x 5 m. The new first hall is 30 x 24 x 18 m.
+4. **Scaffolding is the way and the toy.** The safe path down is a ramp of rock. The timber scaffold is the second
+   way: it gives height, it burns, and it falls when its posts are cut. No fight or exit needs the scaffold.
+5. **One look.** Dark rock, warm lamplight in pools, cold crystal veins in the far dark, and straight timber lines. Each
+   hall has one landmark that the player sees from its entrance.
+6. **The same machinery.** Every part is a record of the Builder, so the server and every client plan the same mine
+   and nothing travels. Only the goblins' new work needs new rules.
+7. **The light budget is fixed first.** At most 12 shadowed lights reach the screen from any place in the mine. The
+   other glow comes from emissive voxels.
+
+## The story
+
+**Lowbell Mine** (working name; open question 7). It is told in 4 layers, the oldest at the bottom. It uses what the
+villagers say today: Wick the miner sits in Hollowkeep's jail, the smith's grandmother made the castle's spears, the
+smith says that the goblins "melt nothing", and a villager hears drums under the hill at night.
+
+1. **The working mine.** The village dug iron here for Hollowkeep's gates and spears. A bell in the great hall rang the
+   shifts. The village could hear it under the hill, and the mine got its name from it.
+2. **The last shift.** The miners followed a vein of crystal down and struck **keel stone**, the stone that nothing
+   can cut (setting.md 2). The crystal began to hum. The Ledgerwards came, closed the low drift with a sealed wall,
+   and cut their tally in it. The crew left in one day: the bread is still on the bunks' table.
+3. **The goblins.** They found the tools and the helmets, and they copy what they think miners do. They dig where there
+   is no ore. They push a cart in a circle. They melt nothing, because they never learnt how. The villager's drums are
+   their picks.
+4. **The chief.** It heard the hum, broke the seal and sits in front of the crystal. Its crown is the foreman's helmet,
+   beaten flat. It thinks that the mine belongs to the one who wears it.
+
+**The question that pulls the player down:** what did the miners find, and why did they run? The answer stands in the
+last hall: a floor of keel stone with the Ledger's lines in it, under the crystal.
+
+### How the place tells it
+
+| Where | What the player sees | What it says |
+|---|---|---|
+| The trail, from 80 m | a timber headframe over the mouth, a spoil heap, a cart track that comes out of the hill | this is a mine |
+| The yard | a name board over the mouth, a tipped ore cart, a fallen tool shed, the goblins' palisade built from pit props | it was closed, and somebody else lives here now |
+| The shift hall | pegs for 20 helmets, 14 of them empty; a shift board; a toll desk with a ledger | the crew was 20; the goblins wear the helmets |
+| The bunks | a set table, boots under the beds, one bed with a goblin's nest on it | they left in one day |
+| The Great Dig | the shift bell, clean old cuts beside wild goblin holes | miners dug with skill, goblins do not |
+| The smelter | cold furnaces, a goblin cookfire in the mouth of one | they melt nothing |
+| The low drift | the broken wall with half a Ledgerwards tally, the miners' chalk arrows that point **out** | do not go in |
+| The Mother Lode | the crystal, the keel floor, the foreman's desk turned to a throne | the answer |
+
+**Notes.** 6 readable things: the name board, the shift board, the ledger on the toll desk, a letter on the bunks' table,
+the furnace chalk, the sealed wall's tally. Each has at most 3 lines. They use the dialogue box and `core::ParseDialogue`
+with files in `assets/dialogue/`, as villagers do: local on the client, nothing on the wire. A note is a place with a
+prompt and no figure.
+
+**The village points at it.** New lines for the smith (the mine that fed the forge), the innkeeper (the bell), the
+villager (the drums are picks) and Wick (his crew was the last shift, and he knows the back stair). Their old lines
+stay true.
+
+## The level design
+
+**What is weak today:** 6 boxes on one floor, joined by tunnels 2.5 m wide; one way in and the same way out; the next
+room is always visible through the last door; nothing says what the place is for.
+
+**Rules for the new plan:**
+1. **No corridor longer than 8 m** after the adit, and no room smaller than 7 x 7 m. A place opens on the hall with a
+   mouth at least 4 m wide.
+2. **See it, then reach it.** From the ledge the player sees the bell, the scaffold, the smelter's chimney and the glow
+   of the low drift. Each is a place that they can reach.
+3. **Always 2 ways.** Every fight place has 2 entrances or more, so a player is never pinned in a door and goblins can
+   come round.
+4. **Tight, wide, tight, wide.** The adit is close, the Dig opens, the drift closes, the Lode opens.
+5. **A loop home.** The last hall leads back to the first ledge in 20 s.
+6. **Each place has 1 new idea**, and the boss uses the ideas that came before.
+
+| Beat | Place | The feeling | The new idea |
+|---|---|---|---|
+| 1 | The yard | "this is a mine" | 2 lookouts on the headframe; the first fight in the open |
+| 2 | The adit and the shift hall | close, quiet, work sounds ahead | the helmets: goblins dressed as miners |
+| 3 | The ledge | the big view | choose: ramp, scaffold or the bucket's rope side |
+| 4 | The Great Dig | a fight on 3 heights | burn or cut the scaffold; ring or drop the bell |
+| 5 | The gallery and the smelter | 2 side places, any order | crumbling floors; slag and ice |
+| 6 | The low drift | the warning | the swinging log, the broken seal |
+| 7 | The Mother Lode | the answer and the chief | pillars stop the charge; the scaffold falls on the chief |
+| 8 | The back stair | relief | out on the ledge, the hall below is empty |
+
+**The bell** is the mine's own toy. Any blast or projectile that meets it rings it: every idle goblin within 40 m turns
+to the Great Dig and walks there. The player uses it to draw goblins off the smelter, or wakes the hall by accident. Cut its
+beam and it falls: a `Drop` with damage under it.
+
+**Secrets:** a crawl way behind the store's timber to the smelter's chimney; a ledge with the foreman's chest over the
+gallery, reached by a spell jump only.
+
+## What stands today, and the space there is
+
+- The dungeon has 6 rooms on one floor at 30.8 m, 3 to 5 m high, with box walls and 14 torches. The rooms lie from 4.5 m
+  before the chamber's middle to 31.5 m behind it.
+- The chamber's middle is at (-140, 77) m. The mine goes on to the west, into the mountain.
+- The ground is 52.9 m over the chamber and 56.5 m 12 m further in (m, `vortex_land --bench goblin-dungeon --column`).
+  It climbs to about 70 m at 60 m in (e, from the baked height picture). So there are 22 m of rock and air over the
+  floor at the chamber, and about 39 m at 60 m.
+- The castle's road crosses the hill over the chamber (m, the starter picture). Rule: every hall keeps 8 m of rock over
+  its roof, so a blast inside never opens the road. `[mine-1]` measures this at every column of the site.
+
+## The plan
+
+The frame is the dungeon's: `u` goes into the hill, `v` across, the middle is the cave's chamber. F is today's floor
+(30.8 m). Sizes are the targets of `[mine-1]`; the bench can move them by 1 or 2 m.
+
+| Place | u, v (m) | Size (m) | Floor | What stands there |
+|---|---|---|---|---|
+| **The yard** | outside the cave's mouth | 20 x 16 | the ground | The headframe, the spoil heap, the name board, the tipped cart, the shed, the palisade of pit props with totems. |
+| **The adit** | the cave's tunnel, 26 m | 4.4 wide | to F | Timber sets every 2.5 m, the cart track, a lamp at every third set. |
+| **The shift hall** | -5..9, -6..6 | 14 x 12 x 6 | F | The toll desk with its ledger, pegs with helmets, the shift board, the track's turntable. Its far side is open 8 m wide to the ledge. |
+| **The bunks and the store** | at both sides of the shift hall, mouths of 4 m | 9 x 8 x 4 each | F | Bunk beds of 2 levels and the set table; lamp oil, rope and timber stacks. |
+| **The Great Dig** (hall 1) | 12..42, -12..12 | 30 x 24 x 18 | F - 8, roof F + 10 | The landmark: the shift bell on a beam across the hall, over a timber crane with an ore bucket. A ledge 3 m deep at F on the entrance side, a rock ramp round the south wall, the scaffold on the north wall. |
+| **The pillar gallery** | 20..38, 12..26, 3 mouths on the Dig | 18 x 14 x 5 | F - 8 | Room and pillar: 6 pillars of left rock, ore faces, low light. It is the close-quarters fight. |
+| **The smelter** (hall 2) | 20..36, -32..-16, 2 mouths on the Dig | 16 x 16 x 9 | F - 8 | The landmark: 2 cold brick furnaces of 5 m. Moulds, a coal heap, a goblin cookfire in one mouth, and one channel where slag still glows. |
+| **The low drift** | 42..52 | 4 x 3.5, 10 long | F - 8 to F - 12 | A ramp of 1 in 2.5 to the boss, through the broken seal. Today's swinging log moves here. It is the one passage over 8 m. |
+| **The Mother Lode** (hall 3) | 52..78, -11..11 | 26 x 22 x 14 | F - 12, roof F + 2 | The landmark: one crystal vein across the back wall and the roof, over a floor of keel stone (`bedrock`) with inlaid lines. The throne is the foreman's desk on a heap of hoarded iron and gold. Open floor for the slam and the charge. |
+| **The way out** | 52..14, behind the south wall | 2 x 2.75 | F - 12 to F | A back stair from the boss to the Great Dig's ledge, shut by a plank wall that opens from the boss's side by any blast. |
+
+- **Huge rooms read as huge.** The player enters each hall above its floor or through a low tunnel, never at its middle.
+  Something of known size (a cart, a goblin, a ladder) stands at the far wall.
+- **Rough rock, straight timber.** A `Cell` today leaves flat walls. The new record rule **`Cavern`** carves a box whose
+  walls, roof and corners step in and out by 0 to 1 m. The steps come from an integer hash on a 1 m lattice: no float
+  decides a voxel. Floors stay flat where the plan needs a walk.
+- **Reach.** The plan names every hall, both ends of each ramp and the way out as `walkTargets`. The bench also walks
+  the chief's capsule (1.65 x 0.53 m) over the whole Mother Lode and down the low drift.
+
+## The kit: timber and gear
+
+Small Builder helpers, each with one test on the bench. `[site-4]` uses the same helpers for the other mines.
+
+| Helper | Shape | Where |
+|---|---|---|
+| `TimberSet` | 2 posts, a cap, 2 braces, lagging planks over the cap | adit, drifts, gallery |
+| `Scaffold` | bays of 2.5 x 2 m, levels of 2.5 m, posts of 0.25 m, plank decks of 0.125 m, rails, cross braces, ramps of 1 in 2 between levels | Great Dig (4 levels, 5 bays), Mother Lode (2 levels on one side) |
+| `TrackRun` | 2 iron rails of 0.125 m on sleepers, straight runs and quarter turns, a buffer at the end | adit to the smelter |
+| `OreCart` | a plank box with an iron rim, 1.25 x 0.875 x 1 m, empty, with ore, with gold, or on its side | on the tracks |
+| `Crane` | a mast, a jib, a winch drum, a rope, a bucket | Great Dig |
+| `OreVein` | a band along a wall from the hash: gold, iron or crystal voxels, at most 12 % of the face | every working face |
+| `Gear` | pick, shovel, sledge, helmet on a peg, lamp, coil of rope, bucket, crate | racks and work places |
+| `Headframe` | 4 raking legs, a cross beam, a wheel of planks, 8 m high | the yard |
+| `Bell` | an iron bell of 1.5 m on a beam with 2 straps | Great Dig |
+| `NoteBoard` | a plank board or a desk with a pale sheet, and the place of its prompt | 6 places |
+| `Furnace` | a brick stack of 3 x 3 x 5 m with an ember mouth and a slag channel | smelter |
+
+- **Materials.** Only ids that exist: `wood`, `planks`, `iron`, `gold`, `crystal`, `brick`, `slag`, `stone`,
+  `stoneDark`, `granite`, `tuff`, `torch`. No change of the material table.
+- **The scaffold is structure.** Its posts stand on rock, and its decks rest on the posts. The load check brings down a
+  bay whose posts are cut. Fire runs along it and burns out (`[spread-S2]`'s cap). `[mine-1]` proves with a test that a
+  fresh scaffold has no overloaded part, so a first touch does not drop it.
+- **It comes back.** Idle regeneration rebuilds the mine as it does every structure.
+
+## The visual style
+
+| Rule | Value |
+|---|---|
+| Base | `stoneDark` and `tuff` in bands of 1 to 2 m that follow the hash, so a wall shows its layers. Floors are lighter than walls, so the walk is readable. |
+| Warm | Lamps on timber: colour of today's torch, radius 7 m, 2.25 m over the floor. Pools of light with dark between them, a pool at every turn, ramp foot and door. |
+| Cold | Crystal veins, emissive only. They mark the way to the Mother Lode: one small vein at each choice of way, on the correct side. |
+| Hot | The smelter: one cookfire and the slag channel. One large light, not many. |
+| Lines | Timber is the only straight line. It points at the next room. |
+| Air | Dust and thin mist in the Great Dig with the fog that exists ([fog.md](fog.md)), presentation only, off on the cheap path. |
+| Sound | Hammer strokes, a creak of timber, a drip; they need new samples, so they are `[mine-4]`. |
+
+**Lights.** The plan has at most 30 lights (14 today). The renderer keeps the nearest 32 and drops those outside the
+view (perf.md). The rule for the plan: from every `walkTarget`, at most 12 light spheres can meet the view. A core test
+counts them over 16 directions. On the UHD 620 the dungeon's 12 lights cost about 3.5 ms (m, 2026-12-01), so the target
+is no increase over that.
+
+**Pictures that decide.** 6 fixed cameras: `mine-yard`, `mine-adit`, `mine-dig` (from the ledge), `mine-scaffold` (from the top
+deck down), `mine-smelter`, `mine-lode`. The owner looks at them before the goblins' stage starts.
+
+## The goblins as miners
+
+- **Looks.** 3 variants of the goblin figure from its parts: a digger (helmet with a lamp, pick), a hauler (a basket on
+  the back), a cook (apron, ladle). The chief's crown becomes the foreman's helmet, beaten flat. The variant comes from the id, so
+  the wire does not change. The pick takes the club's place with the same reach and damage.
+- **Work.** A goblin that is `Idle` at a work place plays a work clip (dig, push, hammer) and faces its rock. The cart goblin pushes its cart round the turntable. This is
+  presentation on the client: the plan gives each home a work kind and a direction.
+- **Places.** Homes come from the plan and not from `walkTargets`. `kMaxGoblins` goes from 12 to 18: 2 yard,
+  1 shift hall, 2 bunks, 5 Great Dig (2 on the scaffold), 2 gallery, 2 smelter, 4 Mother Lode with the chief.
+- **The route problem.** Today a goblin goes straight to its target and follows a wall when it is blocked. On 3 levels
+  with ramps that fails: a goblin under the ledge runs against the wall. The plan therefore names **way points**: about
+  24 points with their links (ramp foot, ramp head, door). A chase with no straight walk takes the shortest chain of way
+  points, found with integers on the fixed graph. The way points hold no player state and need no wire.
+- **Ranges.** The middle of the set moves about 35 m into the hill. `emptyRadius` (60 m) grows to 90 m, so the dead do not
+  come back while a player fights in the Mother Lode. The sight range (16 m) and the leash (30 m) stay.
+
+## Fights and dangers
+
+| Place | Play |
+|---|---|
+| The ledge | The player sees 5 goblins below and picks the start: a Fireball at the scaffold, the ramp, or a jump with a spell. |
+| The scaffold | Fire or a cut post drops the 2 goblins on it. A goblin that falls more than 4 m takes 20 damage from `DamageCause::Trap`. The same holds for nobody else: players keep their own fall rule. |
+| The bell | It rings at any hit and draws the idle goblins within 40 m. Its fall is a `Drop` with a spell trigger. |
+| The crane | A blast at the rope or the mast drops the ore bucket: a `Drop` of `[trap-1]` with a spell trigger. |
+| The old workings | 3 crumbling floor slabs (`Drop`) in the pillar gallery over a pit of 3 m. |
+| The low drift | The swinging log of today. |
+| The smelter | Slag burns as it does in the world. A Flash Freeze over the channel makes a short way (exists). |
+| The Mother Lode | The chief's slam and charge with room to dodge: 4 rock pillars stop a charge. |
+
+## Cost
+
+| Item | Today | Target | Mark |
+|---|---|---|---|
+| Records of the plan | 138 | under 900 | (e) |
+| Stored chunks | - | under 500 for the site, against the game's 7000 | (e) |
+| Chunk generation near the mine | 75 us a chunk | under 90 us | (m) today, (e) target |
+| Lighting in the Great Dig, UHD 620 | 13.05 ms in the dungeon | not over the dungeon's value by more than 5 % | (m) today |
+| A blast at the scaffold | - | the load check stays inside its budget of today's fort scaffolds | measure in `[mine-1]` |
+| Goblin states on the wire | 270 B a message | 402 B for 18 | (c) |
+
+A long view across a 30 m hall costs more ambient rays than a small room. This is the risk of the design. `[mine-1]`
+measures the hall empty before the gear goes in. If it passes the target, the hall gets one more rock pillar.
+
+## Stages
+
+| ID | Stage | State | Commits (engine / game) | History |
+|---|---|---|---|---|
+| `[mine-1]` | **The halls and the timber.** `Cavern`, the new rooms, ramps and the way out, `TimberSet`, `Scaffold`, `TrackRun`, the yard, the light plan, 6 cameras, bench runs on the presets and the real site, the empty-hall measurement. The present goblins and the log stand in the new rooms. The land golden hash moves; no protocol change. Est. 5-6 d | Designed | - | - |
+| `[mine-2]` | **The look and the story.** `OreCart`, `Crane`, `Bell`, `OreVein`, `Gear`, `Furnace`, `NoteBoard`, the rock bands, crystal guides, dust; the 6 notes and the villagers' and Wick's new lines. The owner looks at the 6 pictures and reads the texts. Est. 3-4 d | Designed | - | - |
+| `[mine-3]` | **The miners.** 3 looks, work clips, homes from the plan, way points, 18 goblins, the fall damage, the new ranges. G28 and the goblin net tests follow. Est. 3-4 d | Designed | - | - |
+| `[mine-4]` | **Dangers and sound.** The bell (ring and fall), the crane's bucket, the crumbling slabs, the mine's sounds. Est. 2 d | Designed | - | - |
+
+**Order.** `[mine-1]` needs nothing that is open: it can start when a slot is free. It changes
+`LandStructuresDungeon.cpp` and the planner's keep-outs, so it starts after the castle terrain branch is in main (both
+move the land golden hash). `[mine-3]` starts after `[pz-2]`, because both change the server's zones. `[site-4]` comes
+after `[mine-2]` and is then about 2 days shorter.
+
+## Contracts touched
+
+| Contract | Change | Stage |
+|---|---|---|
+| Land golden hashes, `buildHash` | the dungeon's hash and `kLandStructuresGoldenHash` move; every player needs the new build | 1, 2, 4 |
+| `LandStructureSite` extents | the half size 32 m along u grows to 80 m; the wayside keep-outs follow the new rooms | 1 |
+| `voxel::PlanGoblins`, `kMaxGoblins` | homes, work kinds and way points from the plan; 18 goblins | 3 |
+| Protocol | none planned; `GoblinStates` holds 18 records | - |
+| Player rule | none | - |
+
+## Tests and headless checks
+
+| Test | Proves |
+|---|---|
+| `LandStructures.GoblinDungeonGoldenHash` | the plan is the same on every machine (new value) |
+| `LandStructures.TheMineKeepsItsRockCover` | 8 m of rock over every hall on the real map |
+| `LandStructures.TheMineKeepsItsLightBudget` | at most 12 lights in view from every walk target |
+| `Bench.TheGoblinDungeonReachesEveryRoomUnderAPreset` | every hall, ramp and the way out, also for the chief's capsule |
+| `Structure.AFreshScaffoldCarriesItself`, `Structure.ACutPostDropsItsBayOnly` | the scaffold stands, and breaks by bay |
+| `LandStructures.TheMineHasTwoWaysToEveryFight` | every fight place is still reached when any one of its mouths is shut |
+| `Dialogue.EveryMineNoteParses` | the 6 notes: no error, at most 3 lines |
+| `GoblinBrain.AMinerTakesTheRampToATargetOnAnotherLevel` | the way points |
+| G28 (`--goblins`) | a fight in the Great Dig in place of the guard room |
+| G33 (`--camera cave`) | the brightness bands at the shift hall; a new band for `mine-dig` |
+| G24 | the bench's baseline and its 10 s |
+
+## Rejected alternatives
+
+| Rejected | Reason |
+|---|---|
+| A second site, the old dungeon stays | two goblin sites near the village divide the same 18 goblins and the same light budget; the cave is the first place that a player finds |
+| Natural cave noise for the halls | the reach check, the light plan and the goblins' way points need fixed floors; `Cavern` gives rough walls round a fixed plan |
+| A rideable lift | players cannot ride a moving mechanism before `[phys-6]`; the crane is scenery and a trap until then |
+| Scaffold as the only way down | one fire would lock the mine until idle regeneration |
+| Flow-field or grid path search for goblins | costs a search on terrain that changes; a fixed graph of 24 points answers every ramp here |
+
+## Open questions (with the answer we recommend)
+
+1. **Does the mine replace the dungeon?** Recommended: yes, at the same mouth ("Decided").
+2. **How hard is it for one player?** Recommended: 18 goblins in groups of at most 5, so a single player can clear it
+   group by group; the groups do not call each other.
+3. **Is there a reward at the Mother Lode?** Recommended: none in these stages; the gold is scenery until quests exist
+   (`[pz-3]`), then the mine becomes a quest step.
+4. **Do carts move?** Recommended: not in these stages. A cart is terrain; a moving cart waits for `[phys-6]`.
+5. **Is the mine's name on the map?** Recommended: yes, the mine's name in place of the cave's label.
+6. **Is the keel floor part of a larger plot?** Recommended: leave it as a hook. `[pz-3]`'s quest chain can start here.
+7. **Is the name "Lowbell Mine" good?** Recommended: yes, after the name check of setting.md; the owner may rename.
+8. **Do the halls get `[eye-3]`'s dark chambers?** Recommended: only the pillar gallery, when `[eye-3]` exists.
