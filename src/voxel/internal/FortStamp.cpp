@@ -267,10 +267,12 @@ namespace vortex::voxel::fortplan {
         for (int z = lo.z; z < hi.z; ++z)
             for (int x = lo.x; x < hi.x; ++x) {
                 const int ox = std::max({b0.x - x, x - b1.x + 1, 0}), oz = std::max({b0.z - z, z - b1.z + 1, 0});
-                // Metres in from the nearest wall, for the vault; its ragged edge follows the lattice along that wall.
+                // How far in from the nearest wall, for the vault. Its ragged edge is one value a column, so its rock always hangs
+                // from the roof and no crumb floats.
                 const int ix = std::min(x - b0.x, b1.x - 1 - x), iz = std::min(z - b0.z, b1.z - 1 - z);
                 const int in = std::max(0, std::min(ix, iz));
                 const int roof = out(x, z, 0);
+                const int arch = vault - (ix < iz ? out(z, in, 5) : out(x, in, 6));
                 for (int y = lo.y; y < hi.y; ++y) {
                     if (ox > 0 && ox > out(z, y, x < b0.x ? 1 : 2)) continue;
                     if (oz > 0 && oz > out(x, y, z < b0.z ? 3 : 4)) continue;
@@ -278,7 +280,7 @@ namespace vortex::voxel::fortplan {
                     if (oy > roof) continue;
                     if (ox + oz + oy > step) continue;   // the corners round off
                     const int corner = in + b1.y - 1 - y;
-                    if (corner < vault && corner < vault - (ix < iz ? out(z, y, 5) : out(x, y, 6))) continue;
+                    if (corner < arch) continue;
                     set(x, y, z, 0);
                 }
             }

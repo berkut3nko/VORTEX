@@ -90,25 +90,33 @@ TEST(Structure, AFreshScaffoldCarriesItself) {
         for (int bay = 0; bay < 4; ++bay) EXPECT_EQ(mine.DeckVoxels(bay, deck - 0.0625f), 20 * 16) << "bay " << bay << " at " << deck << " m";
 }
 
-TEST(Structure, ACutPostDropsItsBayOnly) {
+// The load check counts weight and shear, so the planks carry a bay whose posts are cut; a bay cut off at its decks falls
+// and takes no other bay with it.
+TEST(Structure, ACutBayFallsAloneAndItsDecksCarryCutPosts) {
     MineYard mine;
     ASSERT_TRUE(mine.initialized) << mine.bench->error;
-    // The last frame's 2 posts and their joist, cut under the first deck.
-    const float edge = 27.375f;
-    for (const float v : {-11.875f, -10.125f}) {
-        const sim::BlastResult blast = mine.Shoot(mine.At(edge, v, 1.25f), 0.8f);
-        ASSERT_FALSE(blast.ops.empty());
-        EXPECT_FALSE(blast.search.neckDeferred);
-    }
-    EXPECT_EQ(mine.Get(edge, -10.125f, 1.25f), 0) << "the post is cut";
-    int left = 0;
-    for (const float deck : kDecks) {
-        left += mine.DeckVoxels(4, deck - 0.0625f);
+    const auto last = [&] {
+        int left = 0;
+        for (const float deck : kDecks) left += mine.DeckVoxels(4, deck - 0.0625f);
+        return left;
+    };
+    const int whole = last();
+    ASSERT_EQ(whole, 4 * 20 * 16);
+    // The 4 posts of the last bay and the brace between them, cut under the first deck.
+    for (const float u : {27.375f, 26.25f, 25.125f})
+        for (const float v : {-11.875f, -10.125f}) EXPECT_FALSE(mine.Shoot(mine.At(u, v, 1.25f), 0.8f).search.neckDeferred);
+    for (const float u : {27.375f, 25.125f})
+        for (const float v : {-11.875f, -10.125f}) EXPECT_EQ(mine.Get(u, v, 1.25f), 0) << "the post is cut";
+    EXPECT_GE(last(), whole * 9 / 10) << "the decks carry the bay";
+    // The frame between it and the next bay, cut at every deck.
+    for (const float deck : kDecks) EXPECT_FALSE(mine.Shoot(mine.At(25.125f, -11.0f, deck), 1.5f).search.neckDeferred);
+    const int left = last();
+    std::printf("Scaffold: %d of %d plank voxels of the cut bay left, %u released by load\n", left, whole,
+                mine.simulation.IslandSearchCheck().neckReleases);
+    EXPECT_EQ(left, 0) << "the bay falls";
+    for (const float deck : kDecks)
         for (int bay = 0; bay < 3; ++bay)
             EXPECT_GE(mine.DeckVoxels(bay, deck - 0.0625f), 20 * 16 * 9 / 10) << "bay " << bay << " at " << deck << " m stands";
-    }
-    std::printf("Scaffold: %d of %d plank voxels of the last bay left, %u released by load\n", left, 4 * 20 * 16,
-                mine.simulation.IslandSearchCheck().neckReleases);
 }
 
 namespace {

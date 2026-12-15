@@ -17,6 +17,14 @@ import :landbuilder;
 
 namespace vortex::voxel::landbuild {
 
+    /// Rock over [u0, u1] x [v0, v1] from y0 to y1 where the ground over it lies lower than y1: a mine under a hill that falls
+    /// away keeps its walls and its roof. Nothing where the hill covers it. It comes before every hall.
+    void Builder::RockOver(float u0, float v0, float u1, float v1, float y0, float y1) {
+        float lo = 0.0f, hi = 0.0f;
+        Range(u0, v0, u1, v1, lo, hi);
+        if (lo < y1) Pillar(u0, v0, u1, v1, y0, y1, m.stone);
+    }
+
     /// A hall of a mine over [u0, u1] x [v0, v1]: a stone floor to `floor` (as Cell's, 1 m wider on every side: the rough
     /// walls step out over it) and a Cavern's air `height` over it, its walls and roof up to `rough` out and its upper edges
     /// cut back by about `vault`. Timber stands inside the nominal box and under the vault, so no rock buries it.
@@ -44,7 +52,7 @@ namespace vortex::voxel::landbuild {
     }
 
     /// Rails from a to b on sleepers every 0.75 m, the floor rising from `ya` to `yb`: 2 iron rails 0.125 m wide and high,
-    /// 0.75 m apart. They lie flat enough to walk over.
+    /// 0.75 m apart, let into the floor, so a rail on a slope or a bend rests on it all along. They lie flat enough to walk over.
     void Builder::TrackRun(glm::vec2 a, glm::vec2 b, float ya, float yb) {
         const float length = std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
         if (length < 0.5f) return;
@@ -56,7 +64,7 @@ namespace vortex::voxel::landbuild {
         }
         for (const float s : {-0.4375f, 0.4375f}) {
             const glm::vec2 p = a + n * s, q = b + n * s;
-            Beam(p.x, p.y, q.x, q.y, 0.0625f, ya + 0.125f, ya + 0.25f, m.iron, yb - ya);
+            Beam(p.x, p.y, q.x, q.y, 0.0625f, ya - 0.375f, ya + 0.25f, m.iron, yb - ya);
         }
     }
 
@@ -94,7 +102,12 @@ namespace vortex::voxel::landbuild {
         for (size_t l = 0; l < decks.size(); ++l) {
             const float y = floor + decks[l], rise = y - below;
             const float start = u0 + 1.25f, end = start + 2.0f * rise, strip = u0 + kBay * float(rampBays);
-            for (int k = 0; k <= bays; ++k) box(postAt(k), postAt(k) + kPost, 0.0f, kDeep + (k <= rampBays ? kStrip : 0.0f), y - kPlank - kJoist, y - kPlank, m.wood);
+            // The joists reach out over the strip only where a landing lies on them: between, the ramp needs the head room.
+            for (int k = 0; k <= bays; ++k) {
+                const float p = postAt(k);
+                const bool landing = k <= rampBays && (p + kPost <= start ? l + 1 < decks.size() : p + kPost > end);
+                box(p, p + kPost, 0.0f, kDeep + (landing ? kStrip : 0.0f), y - kPlank - kJoist, y - kPlank, m.wood);
+            }
             box(u0, u1, 0.0f, kDeep, y - kPlank, y, m.planks);
             // The strip: a landing at the ramp's foot on every deck but the last, the ramp from the level below, a landing at
             // its head.
@@ -118,7 +131,7 @@ namespace vortex::voxel::landbuild {
             for (int k = rampBays; k < bays; ++k) {
                 const float a = postAt(k) + kPost, b = postAt(k + 1), v = wall + side * (kDeep - 0.1875f);
                 const bool up = ((k + int(l)) & 1) == 0;
-                Beam(up ? a : b, v, up ? b : a, v, 0.0625f, below, below + 0.25f, m.wood, rise - kPlank - kJoist - 0.25f);
+                Beam(up ? a : b, v, up ? b : a, v, 0.0625f, below - 0.125f, below + 0.25f, m.wood, rise - kPlank - kJoist - 0.25f);
             }
             below = y;
         }
@@ -134,11 +147,14 @@ namespace vortex::voxel::landbuild {
             const float p = v + s * (half - 0.25f);
             Box(u - 0.25f, p - 0.25f, u + 0.25f, p + 0.25f, lo - kFoundation, top - 0.5f, m.wood);
             // The raking leg: steps of 1 m up and 0.5 m in, each half a metre thick, so each stands on the one below.
+            bool stands = false;
             for (int k = 0; k < 7; ++k) {
                 const float a = u + 3.5f - 0.5f * float(k);
                 float l = 0.0f, h = 0.0f;
                 Range(a - 0.375f, p - 0.25f, a + 0.375f, p + 0.25f, l, h);
-                Box(a - 0.375f, p - 0.1875f, a + 0.375f, p + 0.1875f, k == 0 ? l - kFoundation : hi + float(k) - 0.25f, hi + float(k) + 1.0f, m.wood);
+                if (!stands && h >= hi + float(k) + 1.0f) continue;   // on a steep yard the leg starts higher
+                Box(a - 0.375f, p - 0.1875f, a + 0.375f, p + 0.1875f, stands ? hi + float(k) - 0.25f : l - kFoundation, hi + float(k) + 1.0f, m.wood);
+                stands = true;
             }
             for (const float y : {hi + 3.5f, hi + 5.5f}) Box(u + 0.25f, p - 0.125f, u + 3.5f - 0.5f * (y - hi), p + 0.125f, y, y + 0.25f, m.wood);
         }
@@ -150,6 +166,15 @@ namespace vortex::voxel::landbuild {
         Box(u - 1.0f, v - 0.125f, u + 1.0f, v + 0.125f, y + 0.5f, y + 1.5f, m.planks);
         Box(u - 0.75f, v - 0.125f, u + 0.75f, v + 0.125f, y + 0.25f, y + 1.75f, m.planks);
         Box(u - 0.25f, v - 0.25f, u + 0.25f, v + 0.25f, y + 0.75f, y + 1.25f, m.iron);
+    }
+
+    /// A hall's one large light: an iron basket of burning coal at `y`, 1.25 m across, on an iron rod from the rock over
+    /// `roof`. It shows the hall's far walls and its roof, which the lamps leave dark.
+    void Builder::FireBasket(float u, float v, float y, float roof, float radius, float power) {
+        Box(u - 0.625f, v - 0.625f, u + 0.625f, v + 0.625f, y, y + 0.25f, m.iron);
+        Box(u - 0.5f, v - 0.5f, u + 0.5f, v + 0.5f, y + 0.25f, y + 0.625f, Or(m.torch, m.iron));
+        Pillar(u - 0.125f, v - 0.125f, u + 0.125f, v + 0.125f, y + 0.25f, roof + 1.25f, m.iron);
+        Light(u + 1.25f, v, y + 0.25f, glm::vec3(1.0f, 0.6f, 0.3f), power, radius);   // beside it, or the basket shades the floor
     }
 
     /// A lamp on a post: a timber of 2.125 m with a burning lamp on it. Adds its light.

@@ -297,12 +297,13 @@ quarter of their listed saving. Stage 4's scale 0.5 alone reaches about 15-16.5 
 
 ## Point lights
 
-The game adds lights at any distance: 25 room lights near the village plaza and 14 in the goblin dungeon
+The game adds lights at any distance: 25 room lights near the village plaza and 27 in the goblin mine
 (`BuildSettlementLights`), plus template and effect-site lights, 52 shadowed lights in one frame at most. Before
 2026-12-01 the lighting pass looped over all of them for every pixel. Now the renderer gives it only the lights
 that can light the screen (`graphics::SelectShadowedLights`): a light whose sphere lies outside the view frustum
 is left out, and at most `RenderSettings::maxLights` (32, `--max-lights N`) of the nearest stay. A light outside
-the frustum lights no pixel on screen, so the picture does not change. The `Lights:` exit line gives the counts.
+the frustum lights no pixel on screen, so the picture does not change. A light with a reach (`PointLight::reach`, 35 m in
+the goblin mine) is also left out past it, after a fade over the last 6 m. The `Lights:` exit line gives the counts.
 
 Measured on the UHD 620 (headless, 1280x720, one run each, 2026-12-01; the live server had 0 clients):
 

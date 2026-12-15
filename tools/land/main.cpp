@@ -241,6 +241,7 @@ namespace {
             seconds += r.seconds;
             slowest = std::max(slowest, r.seconds);
             for (int c = 0; c < kBenchChecks; ++c) totals[size_t(c)] += r.counts[size_t(c)];
+            if (verbose) Log::Info("  times: generation {:.2f} s, checks {:.2f} s; {} of {} chunks dense, {} records", r.generateSeconds, r.checkSeconds, r.denseChunks, r.chunks, r.plan.records.size());
             if (verbose)
                 for (const BenchDefect& d : r.defects) Log::Info("{}", BenchDefectLine(r, d));
             // --footings: what the footing check measured on each building's floor (land.md "Foundations").

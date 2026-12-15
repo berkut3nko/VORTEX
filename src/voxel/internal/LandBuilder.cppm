@@ -203,6 +203,11 @@ namespace vortex::voxel::landbuild {
             const glm::vec2 a = W(u0, v0), b = W(u1, v1);
             Add(FortBoxRecord(glm::min(a, b), glm::max(a, b), y0, y1, id, vs));
         }
+        /// A box of rock left standing, whose top ends in the rock over it.
+        void Pillar(float u0, float v0, float u1, float v1, float y0, float y1, uint8_t id) {
+            Box(u0, v0, u1, v1, y0, y1, id);
+            m_Site.plan.records.back().trim |= FortTrim_Rooted;
+        }
         /// An oriented beam from (u0, v0) to (u1, v1), `half` either side, from y0 to y1, rising `rise` towards the end.
         void Beam(float u0, float v0, float u1, float v1, float half, float y0, float y1, uint8_t id, float rise = 0.0f) {
             Add(FortBeamRecord(W(u0, v0), W(u1, v1), half, y0, y1, id, rise, vs));
@@ -629,6 +634,7 @@ namespace vortex::voxel::landbuild {
         void MineTimber(float F);
         void MineGear(float F);
         // The mines' kit (LandStructuresTimber.cpp).
+        void RockOver(float u0, float v0, float u1, float v1, float y0, float y1);
         void Hall(float u0, float v0, float u1, float v1, float floor, float height, float rough, float vault);
         void TimberSet(glm::vec2 at, glm::vec2 dir, float half, float floor, float height);
         void TrackRun(glm::vec2 a, glm::vec2 b, float ya, float yb);
@@ -636,6 +642,7 @@ namespace vortex::voxel::landbuild {
         void Scaffold(float u0, float wall, float side, int bays, float floor, const std::vector<float>& decks);
         void Headframe(float u, float v, float half);
         void LampPost(float u, float v, float floor);
+        void FireBasket(float u, float v, float y, float roof, float radius, float power);
         void VillageWall();
         void SummitTower();
         void TallyShrine();

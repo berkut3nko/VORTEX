@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <initializer_list>
 #include <memory>
 #include <set>
@@ -74,6 +75,12 @@ namespace {
         std::shared_ptr<IWorldGenerator> generator;
     };
 
+    /// The quarter turn PlanLandStructures gives the mine in a cave: its front from the mouth into the hill.
+    int CaveTurn(const LandCave& cave) {
+        const glm::vec2 d(cave.x[1] - cave.x[0], cave.z[1] - cave.z[0]);
+        return std::abs(d.x) >= std::abs(d.y) ? (d.x >= 0.0f ? 0 : 2) : (d.y >= 0.0f ? 1 : 3);
+    }
+
     const StructureWorld& StructureSetup() {
         static const StructureWorld w = [] {
             StructureWorld out;
@@ -107,6 +114,31 @@ namespace {
     }
 }
 
+namespace {
+    /// The mine's plan and the voxels of every 23rd chunk that it reaches: the plan's hash sees the records, not the rule that
+    /// steps a Cavern's walls.
+    uint64_t MineHash(glm::vec2 chamber) {
+        const StructureWorld& w = StructureSetup();
+        const LandStructureSite mine = PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, chamber, 0, 1u);
+        uint64_t hash = FortPlanHash(mine.plan);
+        const std::vector<glm::ivec3> chunks = ChunksOf(mine);
+        const float vs = w.land.voxelSize;
+        auto chunk = std::make_unique<Chunk>();
+        std::vector<float> ground(size_t(kChunkSize) * size_t(kChunkSize));
+        for (size_t i = 0; i < chunks.size(); i += 23) {
+            const glm::ivec3 c0 = chunks[i] * kChunkSize;
+            for (int z = 0; z < kChunkSize; ++z)
+                for (int x = 0; x < kChunkSize; ++x)
+                    ground[size_t(x + z * kChunkSize)] = LandHeight(*w.map, w.land, (float(c0.x + x) + 0.5f) * vs, (float(c0.z + z) + 0.5f) * vs) / vs;
+            std::memset(chunk->ids, w.land.materials.stone, sizeof(chunk->ids));
+            StampFort(mine.plan, w.land.materials, vs, chunks[i], ground.data(), *chunk);
+            chunk->RebuildOccupancy();
+            hash = hash * 0x100000001b3ull ^ ChunkHash(*chunk);
+        }
+        return hash;
+    }
+}
+
 TEST(LandStructures, GoldenHash) {
     const StructureWorld& w = StructureSetup();
     ASSERT_GE(w.plan.sites.size(), 4u);
@@ -123,7 +155,7 @@ TEST(LandStructures, GoldenHash) {
     const LandCave& cave = w.map->cave;
     if (cave.placed) {
         const glm::vec2 chamber = w.land.origin + glm::vec2(cave.x[1], cave.z[1]);
-        hash = hash * 0x100000001b3ull ^ FortPlanHash(PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, chamber, 0, 1u).plan);
+        hash = hash * 0x100000001b3ull ^ MineHash(chamber);
     }
     // The tally shrine ([site-1]) and a footpath piece on the plain, so the pin moves with them on any map.
     const glm::vec2 plain = w.land.origin + glm::vec2(600.0f, 400.0f);
@@ -420,7 +452,7 @@ TEST(LandStructures, TheGoblinDungeonStandsInTheCave) {
     for (int turn = 0; turn < 4; ++turn) {
         const LandStructureSite s = PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, chamber, turn, 9u);
         EXPECT_NEAR(s.ground, cave.y[1] - 0.55f * cave.radius, w.land.voxelSize);
-        EXPECT_EQ(s.plan.walkTargets.size(), 22u);
+        EXPECT_EQ(s.plan.walkTargets.size(), 21u);
         EXPECT_LT(s.plan.records.size(), 900u);
         ASSERT_EQ(s.homes.size(), kMaxGoblins);
         EXPECT_FLOAT_EQ(s.homes.back().y, s.ground - 12.0f) << "the chief on the Mother Lode's floor";
@@ -446,9 +478,9 @@ TEST(LandStructures, TheMineKeepsItsRockCover) {
     const LandCave& cave = w.map->cave;
     ASSERT_TRUE(cave.placed);
     const LandStructureSite s =
-        PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, w.land.origin + glm::vec2(cave.x[1], cave.z[1]), 0, 9u);
+        PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, w.land.origin + glm::vec2(cave.x[1], cave.z[1]), CaveTurn(cave), 9u);
     const std::vector<MineCover> covers = MineRockCoverOf(*w.map, w.land, s);
-    EXPECT_EQ(covers.size(), 9u) << "every place but the yard, the adit and the scaffold";
+    EXPECT_EQ(covers.size(), 10u) << "every place but the yard, the adit and the scaffold";
     for (const MineCover& c : covers) {
         const auto room = std::find_if(s.plan.rooms.begin(), s.plan.rooms.end(), [&](const FortRoom& r) { return std::string_view(r.name) == c.hall; });
         ASSERT_NE(room, s.plan.rooms.end());
@@ -466,7 +498,7 @@ TEST(LandStructures, TheMineKeepsItsLightBudget) {
     const LandCave& cave = w.map->cave;
     ASSERT_TRUE(cave.placed);
     const LandStructureSite s =
-        PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, w.land.origin + glm::vec2(cave.x[1], cave.z[1]), 0, 9u);
+        PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, w.land.origin + glm::vec2(cave.x[1], cave.z[1]), CaveTurn(cave), 9u);
     EXPECT_LE(s.plan.lights.size(), 30u);
     int worst = 0;
     for (const glm::vec3& t : s.plan.walkTargets) {

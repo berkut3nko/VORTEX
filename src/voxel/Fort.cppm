@@ -88,6 +88,7 @@ export namespace vortex::voxel {
         FortTrim_NoBackDoor = 8,       ///< Block (a tower): no door at its back (the keep or the inner wall stands behind it)
         FortTrim_Free = 16,            ///< Beam or thin box: meant to hang free of what lies under its ends (a collapse set piece, a bar out of a wall)
         FortTrim_Ivy = 32,             ///< Wall: ivy in strands on its outer face (an old face)
+        FortTrim_Rooted = 128,         ///< Box: rock left standing, meant to end in the rock over it (a mine's pillar)
         FortTrim_Ward = 64,            ///< Crag: a ward's terrace (castle-siege.md "The castle on its hill"; no hill to bank a wall)
     };
 

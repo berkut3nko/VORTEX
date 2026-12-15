@@ -20,6 +20,13 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[mine-1] the goblin mine's halls and timber (2026-12-15, branch `feature/goblin-mines`):** built, reviewed by an
+  assistant, not by the owner; owner check 81. The starter cave is a mine: a yard with a headframe, an adit, a shift
+  hall, the Great Dig (30 x 24 x 17 m) with a ledge, a rock ramp and a scaffold of 4 decks, a pillar gallery, a smelter,
+  a low drift with the swinging log, the Mother Lode with the chief, and a back stair. New: the record `Cavern` (rough
+  walls from an integer hash), the helpers `TimberSet`, `Scaffold`, `TrackRun`, `Headframe`, `FireBasket`, a light's
+  reach, `--camera mine-PLACE`. No protocol or player rule change; the land golden hashes moved. @ROADCOST@
+  The UHD 620 is not measured. [design/goblin-mines.md](design/goblin-mines.md) "`[mine-1]` as built".
 - **[water-1] the bed through the shallows, and the shader review (2026-12-14, branch `feature/shader-review`):** built,
   reviewed by an assistant, not by the owner; owner check 77, gate G36 (tier quick). The G-buffer pass probes the water
   column under each up-facing water top (`VxWaterColumn` in `shared/trace.glsl`, at most 15 voxels; the C++ twin
@@ -460,9 +467,9 @@ stage 5 of [design/fog.md](design/fog.md). [pz-1] built; the rest not built. The
 
 The owner's request: "reworking goblins cave to mines with huge rooms, scaffolding, miners staff, good visual style of
 location"; then "weak gamedesign of location, corridor small rooms, no note that this was mines, no story of location".
-Designed in [design/goblin-mines.md](design/goblin-mines.md); not built. Efforts (e):
+Designed in [design/goblin-mines.md](design/goblin-mines.md). Efforts (e):
 
-1. **[mine-1] The halls and the timber** (5-6 d), after the castle terrain branch is in main.
+1. **[mine-1] The halls and the timber:** built ("Now").
 2. **[mine-2] The look and the story** (3-4 d); the owner looks at 6 pictures and reads the notes.
 3. **[mine-3] The miners** (3-4 d), after [pz-2].
 4. **[mine-4] Dangers and sound** (2 d). Then [site-4] uses the same parts.

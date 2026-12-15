@@ -162,6 +162,9 @@ namespace vortex::net {
                 if (site.kind != voxel::LandStructureKind::GoblinDungeon) continue;
                 ps.waypoints.push_back({site.plan.walkFrom.x, site.plan.walkFrom.z});
                 for (const glm::vec3& t : site.way.empty() ? site.plan.walkTargets : site.way) ps.waypoints.push_back({t.x, t.z});
+                // Back by the same way: the halls lie on 3 levels.
+                if (m_Settings.dungeonBack)
+                    for (auto t = site.way.rbegin(); t != site.way.rend(); ++t) ps.waypoints.push_back({t->x, t->z});
             }
             if (m_Settings.dungeonBack && !ps.waypoints.empty()) {
                 // [world-2b2] Back out the way in, then to the middle of the play bounds (the village).

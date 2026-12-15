@@ -46,7 +46,7 @@ export namespace vortex::voxel {
         VillageGate = 19, ///< a timber gate over a road where it leaves the village, with palisades either side
         Barn = 20,        ///< a plank barn on a stone plinth with a wide door and hay at the back
         Chapel = 21,      ///< the Ledgerwards' chapter house: a stone hall with a tally block and a chime tower at its corner
-        GoblinDungeon = 22,   ///< the goblins' rooms in the starter cave (or dug under the ground off the map): 6 rooms and their tunnels
+        GoblinDungeon = 22,   ///< the goblins' mine in the starter cave (or dug under the ground off the map): goblin-mines.md
         VillageWall = 23, ///< an arc of the village ring: a dry-stone wall with gates, breaches and a shallow ditch outside
         SummitTower = 24, ///< the summit's tower with the movement course inside (summit-tower.md), planned at the landmark only
         TallyShrine = 25, ///< a Ledgerwards chapter shrine (structures.md): a stone hall with a bedrock core, device niches and a vault
@@ -276,8 +276,8 @@ export namespace vortex::voxel {
     /// @brief The course of `site` (a SummitTower; not placed for any other kind), from its place, turn and floor.
     SummitTowerCourse SummitTowerCourseOf(const LandStructureSite& site);
 
-    /// @brief [trap-1] The traps of `site`: a summit tower's (SummitTowerCourse::traps) and a goblin dungeon's (the log in
-    /// the tunnel to the boss hall); none for any other kind.
+    /// @brief [trap-1] The traps of `site`: a summit tower's (SummitTowerCourse::traps) and a goblin mine's (the log in
+    /// the low drift); none for any other kind.
     LandTraps LandTrapsOf(const LandStructureSite& site);
 
     /// @brief The farthest a mine's light is drawn from the camera (goblin-mines.md "Lights"), metres: the halls behind the
