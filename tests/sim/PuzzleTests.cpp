@@ -188,8 +188,8 @@ TEST(Sensors, VoxelKindsMatchABruteForceCount) {
     const voxel::WorldMaterials& m = s.simulation.WorldMaterialIds();
     // A 6 x 4 x 6 box with one voxel of every id the sensors read, and some they do not.
     const glm::ivec3 lo(-20, kG, -20), hi(-14, kG + 4, -14);
-    const std::array<uint8_t, 12> laid = {m.pitch, m.slag, m.ironHot, m.planksB1, m.ice, m.floe, m.stoneRimed, m.knitIron, m.knitIronRimed,
-                                          m.stone, m.water, m.knitIronHot};
+    const std::array<uint8_t, 13> laid = {m.pitch, m.slag, m.ironHot, m.planksB1, m.ice, m.floe, m.stoneRimed, m.knitIron, m.knitIronRimed,
+                                          m.stone, m.water, m.knitIronHot, m.frostSpike};
     for (size_t i = 0; i < laid.size(); ++i) {
         const glm::ivec3 v = lo + glm::ivec3(static_cast<int>(i % 6), 0, static_cast<int>(i / 6));
         sim::ApplyOp(s.simulation.World(), sim::WorldOp::Box(v, v + 1, laid[i]));
@@ -207,7 +207,7 @@ TEST(Sensors, VoxelKindsMatchABruteForceCount) {
                     bool in = false;
                     if (kind == sim::SensorKind::Heat) in = (f & (voxel::MaterialFlag_Burning | voxel::MaterialFlag_Hot)) != 0;
                     if (kind == sim::SensorKind::Cold)
-                        in = id == m.ice || id == m.floe || id == m.knitIronRimed || id == m.stoneRimed || id == m.stoneDarkRimed ||
+                        in = id == m.ice || id == m.frostSpike || id == m.floe || id == m.knitIronRimed || id == m.stoneRimed || id == m.stoneDarkRimed ||
                              id == m.brickRimed || id == m.ironRimed;
                     if (kind == sim::SensorKind::Metal) in = id == m.knitIron || id == m.knitIronHot || id == m.knitIronRimed || id == m.slag;
                     if (kind == sim::SensorKind::Clear)
@@ -219,7 +219,7 @@ TEST(Sensors, VoxelKindsMatchABruteForceCount) {
     for (const sim::SensorKind kind : {sim::SensorKind::Heat, sim::SensorKind::Cold, sim::SensorKind::Metal, sim::SensorKind::Clear})
         EXPECT_EQ(sim::CountSensorVoxels(world, ids, kind, lo, hi), brute(kind)) << sim::ToString(kind);
     EXPECT_EQ(sim::CountSensorVoxels(world, ids, sim::SensorKind::Heat, lo, hi), 5u);    // pitch, slag, hot iron, burning planks, hot knit
-    EXPECT_EQ(sim::CountSensorVoxels(world, ids, sim::SensorKind::Cold, lo, hi), 4u);    // ice, floe, rimed stone, rimed knit
+    EXPECT_EQ(sim::CountSensorVoxels(world, ids, sim::SensorKind::Cold, lo, hi), 5u);    // ice, frost spike, floe, rimed stone, rimed knit
     EXPECT_EQ(sim::CountSensorVoxels(world, ids, sim::SensorKind::Metal, lo, hi), 4u);   // knit, rimed knit, slag, hot knit
 }
 

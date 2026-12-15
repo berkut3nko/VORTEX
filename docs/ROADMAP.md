@@ -20,6 +20,16 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **Ice Peaks replace Permafrost Climb (2026-12-14, branch `feature/ice-peaks`):** built, reviewed by an assistant,
+  not by the owner; owner check 79. The owner: Permafrost Climb's ledges were useless for short climbs; "make few Ice
+  Peaks which will be passthough as leaves but apply frost effect". Spell 7 lays 3 spikes of `frost_spike` (5 at a full
+  charge; no collider, 1.5 m, gone at 10 s) in a row across the aim, under one Chill zone: enemies in it are slowed
+  (the movement rule's Chill) and frosted by the server (`sim::Frost`: 6 HP/s after 1 s, a 1 s linger, Burning thaws
+  it; `DamageCause::Frost` 10). Goblins and the gang are frosted and step slower. The turn slows by the Chill's cut on
+  the client; the own player's edge vignette is cold blue while chilled and flickers orange while burning (the present
+  pass's edge, now coloured: no quad). Heat, the Fireball and Shatter melt the spikes; the zone ends with them. Protocol
+  36 (`Map_Spike` 17, cause 10). Left for later: a voice line ("Frost climb!" still plays), the spikes' own sound.
+  [design/magic.md](design/magic.md) "Ice Peaks replace Permafrost Climb" and "Frost".
 - **[water-1] the bed through the shallows, and the shader review (2026-12-14, branch `feature/shader-review`):** built,
   reviewed by an assistant, not by the owner; owner check 77, gate G36 (tier quick). The G-buffer pass probes the water
   column under each up-facing water top (`VxWaterColumn` in `shared/trace.glsl`, at most 15 voxels; the C++ twin
@@ -203,7 +213,8 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   foot, along the aim or the stroke, now climbs the wall (`SpellDef::wallProbe`); the bar's hint says so. No wire,
   protocol or player-rule change; `SpellTableHash` changes (old clients cannot join a new server). Open: stream pulses
   aimed at one spot keep about half of their metal (each plans before the ones ahead of it land; a per-caster overlay
-  would fix it). [design/magic.md](design/magic.md) "Permafrost Climb at a wall's foot (decided 2026-12-09)" and
+  would fix it). [history/magic/permafrost-climb-2026-12-14.md](history/magic/permafrost-climb-2026-12-14.md) "Permafrost
+  Climb at a wall's foot (decided 2026-12-09)" (Ice Peaks replaced the spell) and [design/magic.md](design/magic.md)
   "The stream's mana and force (decided 2026-12-09)".
 - **Open-world PvP and friendly fire (2026-12-09):** built, reviewed by an assistant, not by the owner; owner check 61.
   The owner's report: a Punch moved its caster forward and back and did nothing to the target. Causes: the open world
@@ -607,7 +618,7 @@ never been measured.
 
 ## State
 
-Tests: **1723** in ctest: 1715 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1727** in ctest: 1719 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

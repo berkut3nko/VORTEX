@@ -331,6 +331,7 @@ namespace vortex::sim::castplan {
         uint32_t minStart = 0;
         bool rune = false;
         glm::ivec3 runeFloor{0};
+        std::vector<glm::ivec3> peaks;   ///< Ice Peaks: the spikes' middle columns (ZoneOwner::peaks)
     };
 
     /**
@@ -371,8 +372,7 @@ namespace vortex::sim::castplan {
         SpellRefusal PlanRisingSpire();      // CastPlume.cpp
         SpellRefusal PlanUpdraft();          // CastPlume.cpp
         SpellRefusal PlanWildfire();         // CastPlume.cpp
-        SpellRefusal PlanPermafrostClimb();  // CastPlume.cpp: ledges up the faced wall
-        SpellRefusal PlanPermafrostSheet(const FaceHit& hit);   // CastPlume.cpp: the sheet (a floor or ceiling hit)
+        SpellRefusal PlanIcePeaks();         // CastPlume.cpp: spikes round the aim's floor and their Chill zone
         SpellRefusal PlanRebarLance();       // CastBore.cpp
         SpellRefusal PlanShatterSpike();     // CastBore.cpp
         SpellRefusal PlanFireball();         // CastBore.cpp: spell 9

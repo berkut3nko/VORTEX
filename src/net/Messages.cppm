@@ -72,7 +72,9 @@ export namespace vortex::net {
     /// 34: traps.md [trap-1]: DamageCause::Trap 8 (KillNotice), MechanismKind Drop 12 and Blade 16 in the mechanism
     ///     spawn (no byte added).
     /// 35: Welcome::maxWindowChunks (+1 B, the last byte): the widest client window the server's zones hold.
-    inline constexpr uint16_t kProtocolVersion = 35;
+    /// 36: magic.md spell 14 (Ice Peaks): DamageCause::Frost 10, the Turning map voxel::Map_Spike 17 (MapCells and MapMask
+    ///     ops); no byte added.
+    inline constexpr uint16_t kProtocolVersion = 36;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
@@ -493,7 +495,7 @@ export namespace vortex::net {
     /// @brief Refuses a mode over 3, a phase over 4, a winner not 0, 1, 2 or 255, an end over 6, overtime over 1, unknown castle
     /// flags, more than sim::kMaxCastleSides sides.
     bool Decode(std::span<const uint8_t> bytes, RoundUpdate& out);
-    /// @brief Refuses a cause of 0 or over sim::kMaxDamageCause (9), flags over 1, a killer that is the victim.
+    /// @brief Refuses a cause of 0 or over sim::kMaxDamageCause (10), flags over 1, a killer that is the victim.
     bool Decode(std::span<const uint8_t> bytes, KillNotice& out);
     bool Decode(std::span<const uint8_t> bytes, SiegeMark& out);
 

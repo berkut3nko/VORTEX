@@ -170,10 +170,10 @@ TEST(Regulation, BarSpellsHitHarderThanTheBlast) {
         std::printf("regulation: spell %u: %u per cast (direct %u zone %u splash %u scorch %u burn %u ticks), flight %u ticks, damage at %u ticks, mana %u\n",
                     s, PerCast(s), d.directDamage, d.zoneDamage, d.splashDamage, d.scorchDamage, d.burnTicks, flight, zone, (d.manaCost + 59u) / 60u);
     }
-    // Before the regulation of 2026-12-01.
+    // Before the regulation of 2026-12-01. Ice Peaks (spell 7) hurts only by its Frost over time.
     const std::pair<sim::SpellId, uint32_t> before[] = {
         {sim::kMoltenPour, 20}, {sim::kPitchfall, 20}, {sim::kMeteorLeap, 15},  {sim::kRuneTrap, 15}, {sim::kWildfire, 20},
-        {sim::kPermafrostClimb, 15}, {sim::kRebarLance, 30}, {sim::kShatterSpike, 25},
+        {sim::kRebarLance, 30}, {sim::kShatterSpike, 25},
         {sim::kFirestormSweep, 15}, {sim::kPunch, 25}, {sim::kFlashFreeze, 10}};
     for (const auto& [s, old] : before) {
         const sim::SpellDef& d = t.spells[s];
@@ -299,7 +299,7 @@ namespace {
 }
 
 // The table names every spell that overcharges at 1500; the drawn spells (Molten Pour, Rising Spire, Wildfire, Updraft,
-// Permafrost Climb, Barricade Wave, Firestorm Sweep, Flash Freeze), the Dash and the spells not built do not; it is in
+// Ice Peaks, Barricade Wave, Firestorm Sweep, Flash Freeze), the Dash and the spells not built do not; it is in
 // buildHash.
 TEST(Overcharge, TheTableNamesTheSpellsThatOvercharge) {
     const sim::SpellTable t = sim::BuildSpellTable(kVs);

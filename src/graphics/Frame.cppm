@@ -50,6 +50,7 @@ export namespace vortex::graphics {
         glm::vec4 playBounds{0.0f};      ///< min x, min z, max x, max z of the session's play bounds (render space, m); max <= min: none
         glm::ivec4 effectLights{0};      ///< x effect light count (<= 8), y first record in u_Lights (= counts.z), zw 0
         glm::vec4 edgeVignette{0.0f};    ///< x damage edge strength 0..1, yz its direction (screen, y down), w direction share
+        glm::vec4 edgeColour{0.0f};      ///< rgb the edge's colour, w 0
         glm::vec4 fogSun{0.0f};          ///< x phase g, y sun in-scatter scale, z ambient scale, w fog top (zw: stage 2)
         glm::vec4 fogMist{0.0f};         ///< x d0 (1/m), y k (1/m), z base (render space y), w start (m)
         glm::vec4 fogLocal{0.0f};        ///< x layer, y dust, z cave (stage 2), w largest added density (1/m)
@@ -67,7 +68,7 @@ export namespace vortex::graphics {
         glm::vec4 skyClouds{0.0f};       ///< xy the cloud layer's offset (m, wrapped to the noise period), zw cos and sin of the star turn
         glm::vec4 lightFloor{0.0f};      ///< exposure.md: rgb the light floor (linear irradiance), w its scale (1; [eye-3] dark chambers)
     };
-    static_assert(sizeof(FrameUniforms) == 3 * 64 + 30 * 16 + 16 * 16 + 8 * 16 + 16 + 16 + 3 * 16);
+    static_assert(sizeof(FrameUniforms) == 3 * 64 + 30 * 16 + 16 * 16 + 8 * 16 + 16 + 16 + 4 * 16);
 
     /// @brief Feature bits of FrameUniforms::settings.x (VX_FEATURE_* in common.glsl).
     enum FeatureFlags : int {
@@ -288,8 +289,9 @@ export namespace vortex::graphics {
         /// Darkens the tone-mapped image under the HUD (0 = unchanged, 1 = black), e.g. behind a
         /// menu. Free: the present pass applies it while it writes every pixel anyway.
         float hudDim = 0.0f;
-        /// The red damage edge (HudCanvas::Vignette): x strength, yz direction, w direction share. Free, as hudDim.
+        /// The edge (HudCanvas::Vignette): x strength, yz direction, w direction share. Free, as hudDim.
         glm::vec4 hudVignette{0.0f};
+        glm::vec3 hudVignetteColour{0.5f, 0.02f, 0.01f};   ///< HudCanvas::VignetteColour
         /// The session's play bounds in world metres: (min x, min z, max x, max z). max <= min: none (offline).
         glm::dvec4 playBounds{0.0};
 

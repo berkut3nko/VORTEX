@@ -1568,6 +1568,9 @@ namespace vortex::graphics {
             u.edgeVignette = edgeFinite ? glm::vec4(std::clamp(edge.x, 0.0f, 1.0f), glm::clamp(glm::vec2(edge.y, edge.z), -1.0f, 1.0f),
                                                     std::clamp(edge.w, 0.0f, 1.0f))
                                         : glm::vec4(0.0f);
+            const glm::vec3 tint = input.hudVignetteColour;
+            u.edgeColour = std::isfinite(tint.x) && std::isfinite(tint.y) && std::isfinite(tint.z) ? glm::vec4(glm::clamp(tint, 0.0f, 1.0f), 0.0f)
+                                                                                                   : glm::vec4(0.5f, 0.02f, 0.01f, 0.0f);
             std::memcpy(frame.uniforms.mapped, &u, sizeof(u));
             Flush(frame.uniforms);
 

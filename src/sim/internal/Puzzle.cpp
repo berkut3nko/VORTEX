@@ -262,7 +262,7 @@ namespace vortex::sim {
             if ((mat.flags & (voxel::MaterialFlag_Burning | voxel::MaterialFlag_Hot)) != 0) bits |= kBitHeat;
             if ((mat.flags & (voxel::MaterialFlag_Liquid | voxel::MaterialFlag_Film | voxel::MaterialFlag_Foliage)) == 0) bits |= kBitSolid;
         }
-        for (const uint8_t id : {m.ice, m.floe, m.knitIronRimed, m.stoneRimed, m.stoneDarkRimed, m.brickRimed, m.ironRimed})
+        for (const uint8_t id : {m.ice, m.frostSpike, m.floe, m.knitIronRimed, m.stoneRimed, m.stoneDarkRimed, m.brickRimed, m.ironRimed})
             if (id != 0) ids.bits[id] |= kBitCold;
         for (const uint8_t id : {m.knitIron, m.knitIronHot, m.knitIronRimed, m.slag})
             if (id != 0) ids.bits[id] |= kBitMetal;
