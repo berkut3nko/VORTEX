@@ -164,6 +164,11 @@ namespace vortex::net {
         }
         const glm::dvec3 eye = glm::dvec3(at->position) + glm::dvec3(0.0, static_cast<double>(settings.player.eyeHeight), 0.0);
         const glm::vec3 dir = sim::LookDirection(in.yaw, in.pitch);
+        if (UseBoard(p, eye, dir)) {
+            pl.useResult = sim::UseResult::None;
+            ++stats.uses;
+            return;
+        }
         sim::UseTargetHooks hooks;
         hooks.holdable = [this](scene::Entity e) { return sim::IsHoldable(*zone->simulation, e, true); };
         hooks.key = [this](scene::Entity e) { return NetIdOf(e); };

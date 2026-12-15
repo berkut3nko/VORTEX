@@ -1,0 +1,148 @@
+// Quests in a session ([pz-3], docs/design/puzzles.md "Quests and progress"): the messages, a player who finishes a quest
+// with the tally board and gets the progress back under its name, and what a late or nameless player gets.
+
+#include <gtest/gtest.h>
+
+#include <entt/entt.hpp>
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+import vortex.core;
+import vortex.voxel;
+import vortex.physics;
+import vortex.scene;
+import vortex.sim;
+import vortex.net;
+
+using namespace vortex;
+
+#include "FieldHarness.h"
+
+namespace {
+    constexpr float kVoxel = 0.125f;
+    const glm::vec3 kBoardStand(10.0f, kGround * kVoxel + 0.05f, 10.0f);
+    const glm::vec3 kGoal(20.0f, kGround * kVoxel + 0.05f, 10.0f);
+
+    /// One quest: the board, the goal, the board; a tally.
+    sim::QuestPlan BoardPlan() {
+        sim::QuestPlan plan;
+        plan.hasBoard = true;
+        plan.boardStand = kBoardStand;
+        plan.boardAt = kBoardStand + glm::vec3(0.0f, 1.25f, -1.5f);
+        plan.board = {plan.boardAt - glm::vec3(1.0f, 1.25f, 0.5f), plan.boardAt + glm::vec3(1.0f, 1.5f, 0.5f)};
+        sim::Quest q;
+        q.id = 1;
+        q.steps.resize(3);
+        q.steps[1].kind = sim::QuestStepKind::Reach;
+        q.steps[1].goal = {kGoal - glm::vec3(1.5f), kGoal + glm::vec3(1.5f)};
+        plan.quests.push_back(q);
+        return plan;
+    }
+
+    /// Looks at the board and presses E every half second while `press` is set.
+    std::function<sim::PlayerInput(Field::Bot&)> Presser(const bool& press) {
+        return [&press, n = 0](Field::Bot& b) mutable {
+            sim::PlayerInput in;
+            const glm::vec3 eye = b.client->Player().position + glm::vec3(0.0f, 1.62f, 0.0f);
+            sim::AimAngles(glm::normalize(BoardPlan().boardAt - eye), in.yaw, in.pitch);
+            if (press && ++n % 30 == 1) in.buttons = sim::PlayerButton_Use;
+            return in;
+        };
+    }
+
+    bool Until(Field& f, const std::function<bool()>& done, int passes = 900) {
+        for (int i = 0; i < passes && !done(); ++i) f.Pass();
+        return done();
+    }
+
+    net::ClientSettings Named(const std::string& name) {
+        net::ClientSettings cs;
+        cs.playerName = name;
+        return cs;
+    }
+}
+
+TEST(QuestWire, HelloCarriesANameAndQuestStateItsQuests) {
+    net::Hello h{net::kProtocolVersion, 7, "mage-1a2b"}, back;
+    ASSERT_TRUE(net::Decode(net::Encode(h), back));
+    EXPECT_EQ(back.name, h.name);
+    EXPECT_EQ(net::Encode(h).size(), 12u + h.name.size());
+    std::vector<uint8_t> bytes = net::Encode(h);
+    bytes[11] = static_cast<uint8_t>(sim::kMaxPlayerName + 1);
+    bytes.resize(12 + sim::kMaxPlayerName + 1, 'a');
+    EXPECT_FALSE(net::Decode(bytes, back)) << "a name over the limit";
+
+    net::QuestState q, got;
+    for (uint8_t i = 1; i <= sim::kMaxQuests; ++i) q.quests.push_back({i, 3, 7});
+    ASSERT_TRUE(net::Decode(net::Encode(q), got));
+    EXPECT_EQ(got, q);
+    EXPECT_EQ(net::Encode(q).size(), 98u);
+    q.quests.push_back({200, 1, 1});
+    EXPECT_FALSE(net::Decode(net::Encode(q), got)) << "over the cap";
+    EXPECT_FALSE(net::Decode(net::Encode(net::QuestState{{{2, 0, 0}, {1, 0, 0}}}), got)) << "not by id";
+    EXPECT_FALSE(net::Decode(net::Encode(net::QuestState{{{0, 0, 0}}}), got)) << "no quest 0";
+    EXPECT_FALSE(net::Decode(net::Encode(net::QuestState{{{1, 0, 16}}}), got)) << "an unknown flag";
+}
+
+TEST(QuestSession, AQuestIsFinishedAtTheBoardAndKeptUnderThePlayersName) {
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "vortex-quest-net-test";
+    std::filesystem::remove_all(dir);
+    net::ServerSettings settings = Settings();
+    settings.questFile = (dir / "quests.tsv").string();
+    const std::vector<sim::QuestState> done = {{1, 3, sim::Quest_Taken | sim::Quest_Done | sim::Quest_Tally}};
+    {
+        Field f(settings, Lossy());
+        ASSERT_TRUE(f.started);
+        f.server.SetQuests(BoardPlan());
+        bool press = true;
+        Field::Bot& a = f.AddBot(Presser(press), Named("Runa"));
+        Field::Bot& b = f.AddBot(Stand);
+        ASSERT_TRUE(f.Join());
+        const uint8_t slot = a.client->Slot();
+        EXPECT_TRUE(a.client->Quests().empty()) << "no progress, no message";
+        // Out of reach the board takes nothing.
+        ASSERT_TRUE(f.server.TeleportPlayer(slot, kBoardStand + glm::vec3(0.0f, 0.0f, 6.0f)));
+        f.Passes(120);
+        EXPECT_TRUE(f.server.QuestsOf(slot).empty());
+        ASSERT_TRUE(f.server.TeleportPlayer(slot, kBoardStand));
+        ASSERT_TRUE(Until(f, [&] { return !a.client->Quests().empty(); }));
+        EXPECT_EQ(a.client->Quests(), (std::vector<sim::QuestState>{{1, 1, sim::Quest_Taken}}));
+        ASSERT_TRUE(f.server.TeleportPlayer(slot, kGoal));
+        ASSERT_TRUE(Until(f, [&] { return a.client->Quests()[0].step == 2; }));
+        ASSERT_TRUE(f.server.TeleportPlayer(slot, kBoardStand));
+        ASSERT_TRUE(Until(f, [&] { return a.client->Quests() == done; }));
+        EXPECT_EQ(f.server.QuestsOf(slot), done);
+        EXPECT_TRUE(b.client->Quests().empty()) << "one player's progress goes to that player only";
+        EXPECT_TRUE(f.server.QuestsOf(b.client->Slot()).empty());
+        f.Passes(10);
+        EXPECT_FALSE(f.server.Failed());
+    }
+    {
+        // Another run of the server over the same file.
+        Field f(settings);
+        ASSERT_TRUE(f.started);
+        f.server.SetQuests(BoardPlan());
+        Field::Bot& a = f.AddBot(Stand, Named("Runa"));
+        Field::Bot& other = f.AddBot(Stand, Named("Olek"));
+        Field::Bot& bad = f.AddBot(Stand, Named("no spaces"));
+        ASSERT_TRUE(f.Join());
+        f.Passes(10);
+        EXPECT_EQ(a.client->Quests(), done);
+        EXPECT_TRUE(other.client->Quests().empty());
+        EXPECT_TRUE(bad.client->Quests().empty()) << "a bad name joins as no name";
+    }
+    std::filesystem::remove_all(dir);
+}

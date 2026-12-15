@@ -8,6 +8,7 @@ module;
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 export module vortex.net:messages;
@@ -76,7 +77,8 @@ export namespace vortex::net {
     ///     ops); no byte added.
     /// 37: puzzles.md [pz-2]: MechanismKind 7-11 in the mechanism spawn, with the puzzle block after its segments (look u8,
     ///     input count u8, 4 B per input of a seal).
-    inline constexpr uint16_t kProtocolVersion = 37;
+    /// 38: puzzles.md [pz-3]: Hello::name (length u8, then its bytes), QuestState 33.
+    inline constexpr uint16_t kProtocolVersion = 38;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
@@ -117,17 +119,21 @@ export namespace vortex::net {
         SpawnChoice = 30,   ///< [castle-6] client -> server, events channel: the spawn point a dead player picked
         SiegeMark = 31,     ///< [castle-7] server -> defender, events channel: one mark of the siege compass (30 is kept for SpawnChoice)
         FoeThrows = 32,     ///< [foe-3] server -> client, events channel: the gang's throws near the receiver (taken on receipt)
+        QuestState = 33,    ///< [pz-3] server -> client, events channel: the receiver's quests (taken on receipt)
     };
 
     /// @brief The rendezvous room code (rendezvous.md): 16 bytes that find the server's room and key the punch
     /// proofs. It never travels in Hello, and the server never checks it.
     using RoomCode = std::array<uint8_t, 16>;
 
-    /// @brief Hello{protocolVersion, buildHash} (docs/design/networking.md "Transport"; no token since protocol 18).
+    /// @brief Hello{protocolVersion, buildHash, name} (docs/design/networking.md "Transport"; no token since protocol 18).
     struct Hello {
         uint16_t protocolVersion = kProtocolVersion;
         /// net::BuildHash: the generator's golden hash and the material table (shred.md R6).
         uint64_t buildHash = 0;
+        /// [pz-3] The name the server keeps the player's quests under (at most sim::kMaxPlayerName bytes). Empty, or one that
+        /// is not sim::ValidPlayerName: the progress ends with the connection.
+        std::string name;
     };
 
     enum class RefuseReason : uint8_t {
@@ -464,6 +470,15 @@ export namespace vortex::net {
         std::vector<uint8_t> members;
         friend bool operator==(const PartyUpdate&, const PartyUpdate&) = default;
     };
+
+    /// @brief [pz-3] Every quest the receiver has progress in, by id (count u8, then id u8, step u8, flags u8 each; at most
+    /// sim::kMaxQuests: 98 B).
+    struct QuestState {
+        std::vector<sim::QuestState> quests;
+        friend bool operator==(const QuestState&, const QuestState&) = default;
+    };
+    std::vector<uint8_t> Encode(const QuestState& m);
+    bool Decode(std::span<const uint8_t> bytes, QuestState& out);
 
     std::vector<uint8_t> Encode(const PartyInvite& m);
     std::vector<uint8_t> Encode(const PartyAnswer& m);

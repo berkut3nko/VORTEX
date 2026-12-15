@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -896,4 +897,48 @@ TEST(DeviceSet, BuildsNearPlayersAndTakesAwayFarOnes) {
     EXPECT_EQ(laid, 1u) << "its matter is laid once";
     plan[0].matter = false;   // a reset took it
     EXPECT_EQ(set.Remove(s.simulation, plan, near).removed.size(), 1u);
+}
+
+// [pz-3] The second hint line names a spell that the template's own solution casts at the device.
+TEST(PuzzleHelp, NamesASpellOfTheSolutionForEveryDevice) {
+    voxel::MaterialLibrary lib;
+    const voxel::WorldMaterials m = voxel::RegisterDefaultWorldMaterials(lib);
+    for (const std::string_view name : sim::PuzzleTemplateNames()) {
+        sim::PuzzleTemplate t;
+        ASSERT_TRUE(sim::BuildPuzzleTemplate(name, m, kVoxel, {0, kG, 0}, t));
+        for (const sim::PuzzleDeviceSpec& d : t.devices) {
+            if (d.kind == scene::MechanismKind::Seal) continue;
+            const sim::SpellId spell = sim::SpellForDevice(d.kind, static_cast<uint8_t>(d.element), static_cast<uint8_t>(d.form));
+            EXPECT_TRUE(std::any_of(t.solution.begin(), t.solution.end(), [&](const sim::PuzzleStep& s) { return s.cast && s.spell == spell; }))
+                << name << ": " << sim::DeviceName(d.element, d.form, d.kind);
+        }
+    }
+}
+
+TEST(PuzzleHelp, ShowsAfterAMinuteWithoutProgressNearADevice) {
+    Shrine s;
+    ASSERT_TRUE(s.initialized);
+    const glm::vec3 at(-2.0f, kG * kVoxel, 2.0f), far(0.0f, kG * kVoxel, 40.0f);
+    sim::PuzzleHelp help;
+    const uint32_t t0 = s.simulation.Tick();
+    EXPECT_FALSE(help.Update(s.simulation, at, t0));
+    EXPECT_FALSE(help.Update(s.simulation, at, t0 + sim::kPuzzleHelpTicks - 1));
+    const std::optional<sim::SpellId> spell = help.Update(s.simulation, at, t0 + sim::kPuzzleHelpTicks);
+    ASSERT_TRUE(spell.has_value());
+    EXPECT_EQ(*spell, sim::kPitchfall) << "the basin is the nearest";
+    // Away and back: the minute starts again.
+    EXPECT_FALSE(help.Update(s.simulation, far, t0 + sim::kPuzzleHelpTicks + 10));
+    EXPECT_FALSE(help.Update(s.simulation, at, t0 + sim::kPuzzleHelpTicks + 20));
+    // Progress: the basin lights, and the next hint is the face's, a minute after it.
+    s.Place(s.t.solution[0].stand);
+    sim::PuzzleHelp second;
+    const uint32_t t1 = s.simulation.Tick();
+    EXPECT_FALSE(second.Update(s.simulation, at, t1));
+    s.Cast(s.t.solution[0].spell, s.t.solution[0].aim);
+    for (int i = 0; i < 120; ++i) {
+        s.Tick();
+        EXPECT_FALSE(second.Update(s.simulation, at, s.simulation.Tick()));
+    }
+    EXPECT_FALSE(second.Update(s.simulation, at, t1 + sim::kPuzzleHelpTicks)) << "the minute runs from the progress";
+    EXPECT_EQ(second.Update(s.simulation, at, s.simulation.Tick() + sim::kPuzzleHelpTicks), std::optional<sim::SpellId>(sim::kFlashFreeze));
 }
