@@ -20,6 +20,11 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[tower-5] the arena on the summit tower's top (2026-12-15, branch `feature/summit-arena`):** designed and drafted, waits for the
+  owner's approval of the shape. The owner: "prepare top of Summit tower for boss fight location". A round floor of 44 m
+  on struts and 4 stone horns over the keep, a gallery under it where the party gathers (and the shaft's daylight comes in), a perch over the door, 8 pillars of
+  cover, one last stair with a place for [ascent-1]'s roof seal. The boss is [tower-4].
+  [design/summit-tower.md](design/summit-tower.md) "The arena on the top".
 - **Ice Peaks replace Permafrost Climb (2026-12-14, branch `feature/ice-peaks`):** built, reviewed by an assistant,
   not by the owner; owner check 79. The owner: Permafrost Climb's ledges were useless for short climbs; "make few Ice
   Peaks which will be passthough as leaves but apply frost effect". Spell 7 lays 3 spikes of `frost_spike` (5 at a full
