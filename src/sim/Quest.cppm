@@ -9,6 +9,7 @@ module;
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 export module vortex.sim:quest;
@@ -17,6 +18,7 @@ import vortex.voxel;
 import vortex.scene;
 import :simulation;
 import :spell;
+import :mechanism;
 
 // Quests and progress ([pz-3], engine/docs/design/puzzles.md "Quests and progress"): a quest is a chain of steps with one
 // condition each. The plan comes from the land plan, so a server and its clients name the same places without a byte on the
@@ -152,8 +154,12 @@ export namespace vortex::sim {
         TrialClock m_Trial;
     };
 
-    /// @brief The look from `eye` along `dir` (unit length) meets the board within kQuestBoardReach.
-    bool AimsAtBoard(const QuestPlan& plan, const glm::dvec3& eye, const glm::vec3& dir);
+    /// @brief The look from `eye` along `dir` (unit length) meets the board's front within kQuestBoardReach; `distance`: where.
+    bool AimsAtBoard(const QuestPlan& plan, const glm::dvec3& eye, const glm::vec3& dir, double* distance = nullptr);
+    /// @brief A use at `tick` reads the board: the look meets it, no wall is before it and no use target is in reach (a crate
+    /// before the board is picked up first). One rule for the server, the prompt and the offline game; `hooks` as FindUseTarget's.
+    bool ReadsBoard(const Simulation& simulation, const QuestPlan& plan, const glm::dvec3& eye, const glm::vec3& dir, uint32_t tick,
+                    const UseTargetHooks* hooks = nullptr);
 
     // ---- The save file ------------------------------------------------------------------------------------------------
     /// @brief The longest player name, bytes.
@@ -181,6 +187,7 @@ export namespace vortex::sim {
 
     private:
         std::map<std::string, std::vector<QuestState>> m_Names;
+        std::vector<std::string> m_Other;   ///< lines that were skipped (a newer build's, a typing error): written back as they were
     };
 
     // ---- The second hint line (puzzles.md "Readability" 4), from the mechanisms alone --------------------------------
@@ -199,6 +206,6 @@ export namespace vortex::sim {
     private:
         bool m_Near = false;
         uint32_t m_Since = 0;
-        int64_t m_Progress = 0;
+        std::vector<std::pair<scene::Entity, int32_t>> m_Seen;   ///< the devices near the last time, with their positions
     };
 }

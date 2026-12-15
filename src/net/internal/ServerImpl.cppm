@@ -1113,7 +1113,8 @@ namespace vortex::net {
         sim::QuestPlan questPlan;
         sim::QuestStore questStore;                          ///< progress by name, the quest file's content
         bool questsDirty = false;                            ///< the store changed since the file was written
-        bool questFileOk = true;                             ///< the file could be read and written so far
+        bool questFileOk = true;                             ///< the file could be read: it may be written
+        uint32_t questSaveWait = 0;                          ///< ticks from the last write to the next one
         uint32_t questSavedTick = 0;
         struct QuestServerStats {
             uint64_t steps = 0, boardUses = 0, done = 0, sent = 0, saves = 0;
@@ -1126,7 +1127,7 @@ namespace vortex::net {
         void SendQuests(Peer& p);
         void NoteQuests(Peer& p, std::span<const sim::QuestEvent> events);
         void StepQuests();                                   // every tick after the zones
-        bool UseBoard(Peer& p, const glm::dvec3& eye, const glm::vec3& dir);   // a Use edge at the tally board
+        void UseBoard(Peer& p);   // a Use edge at the tally board
         bool InEventZone(const Peer& p) const { return castleEvent.world && castleEvent.world->zoneId != 0 && p.zoneId == castleEvent.world->zoneId; }
         /// Metres on x and z from the dome's centre.
         double DomeDistance(const glm::vec3& feet) const;

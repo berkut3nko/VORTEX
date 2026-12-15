@@ -235,6 +235,12 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   its start. Sensor counts and weights are integers. `sim::PuzzleTableHash` is in `buildHash`: a change of a template
   refuses older builds. `Puzzles.*`, `Sensors.*`, `DeviceSet.*`, `PuzzleSession.*`,
   `Mechanisms.ThePuzzleBlockTravelsWithKindsSevenToEleven`.
+- Quests ([pz-3], `engine/docs/design/puzzles.md` "Quests and progress"): the server alone moves a player's `sim::QuestBook`,
+  from the feet, the seals and a Use edge at the tally board; a client shows the newest `QuestState` and decides nothing. Both
+  sides make the same `sim::MakeQuestPlan` from the land plan; another chain for the same map bumps `sim::kQuestPlanRevision`,
+  which is in `sim::PuzzleTableHash`. A quest id is saved and sent, so it is never reused. The quest file's line is `name <tab>
+  quest <tab> step <tab> flags`; a file that cannot be read is never written over, and a line that is not understood is written back. `Quests.*`, `QuestWire.*`, `QuestSession.*`.
+  `sim::ReadsBoard` is the one rule for a use that reads the board: `Hold.ACrateOrAWallBeforeTheTallyBoardHidesIt`.
 - Siege (fight.md "Siege"): the sanctum is the hollowkeep template's (`RegionTemplate::sanctumMin` / `sanctumMax`,
   `sim::InSanctum` of the feet's voxel); the hold is the server's only (`sim::StepRound`'s `inSanctum`, `Round::holdSince`;
   continuous: a defender inside or no attacker breaks it); kills never end a siege, the time wins for team 1. A siege
@@ -258,7 +264,7 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   `KillNotice`, [chr-3]'s `GoblinStates`, [castle-7]'s `SiegeMark`), `sim::DamageCause`, `sim::GameMode`, `sim::RoundPhase`, `sim::RoundEnd`, [mech-1]'s `sim::UseResult` and `sim::HoldEnd`, the refusal, template
   (`sim::RegionTemplateId`) and generator values, `EntityKind` (with [mech-1]'s `Mechanism`), `scene::DespawnReason`, `PlayerButton`,
   `ChunkRequestReason`, `TerrainCode`, and the order of `net::ForEachEnteringChunk` (a `TerrainAck` codes the
-  entering cells in it). Any byte change bumps `net::kProtocolVersion` (37: [pz-2] `MechanismKind` 7-11 with the puzzle block; 36: Ice Peaks' `DamageCause::Frost` 10 and `Map_Spike` 17; 35: `Welcome::maxWindowChunks`, the client window limit; 34: [trap-1] `DamageCause::Trap` 8, `MechanismKind` 12 `Drop` and 16 `Blade`; 33: [foe-2] / [foe-3] the record's kind byte, `FoeThrows` 32, the gang's actions, `DamageCause::Gang` 9; 32: [spread-S2] `Map_Burn` 16 and more Turning maps; 31: a zone's spared players, `Zone::spared`; 30: the owner block's fight flag `kLeashed` 8; 27: [castle-6]'s castle tail, side tag, `SpawnChoice` 30,
+  entering cells in it). Any byte change bumps `net::kProtocolVersion` (38: [pz-3] `Hello::name` and `QuestState` 33; 37: [pz-2] `MechanismKind` 7-11 with the puzzle block; 36: Ice Peaks' `DamageCause::Frost` 10 and `Map_Spike` 17; 35: `Welcome::maxWindowChunks`, the client window limit; 34: [trap-1] `DamageCause::Trap` 8, `MechanismKind` 12 `Drop` and 16 `Blade`; 33: [foe-2] / [foe-3] the record's kind byte, `FoeThrows` 32, the gang's actions, `DamageCause::Gang` 9; 32: [spread-S2] `Map_Burn` 16 and more Turning maps; 31: a zone's spared players, `Zone::spared`; 30: the owner block's fight flag `kLeashed` 8; 27: [castle-6]'s castle tail, side tag, `SpawnChoice` 30,
   `Held` 15 and `Leave` 7; 26: the charged casts' `PlayerButton_Charge` 64,
   the owner block's `spellCharge`, the remote record's `charge`, `CastFx::charge`; 25: the kill marker's `killSeq`, [chr-4]'s 22 B
   goblin record, [castle-6]'s Muster and Broken, [castle-7]'s `SiegeMark` 31; 23 and 24 are retired). The values: `net/Wire.cppm`

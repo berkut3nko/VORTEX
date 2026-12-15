@@ -80,6 +80,7 @@ namespace {
         s.kind = kind;
         s.at = at;
         s.ground = 12.0f;
+        s.plan.walkFrom = {at.x + 6.0f, 12.0f, at.y};
         return s;
     }
 
@@ -276,11 +277,31 @@ TEST(Quests, TheSaveFileGivesTheSameProgressBack) {
     EXPECT_EQ(back.Format(), store.Format());
 }
 
+TEST(Quests, ASavedStepPastAShorterQuestsEndIsItsLastStep) {
+    sim::QuestPlan plan;
+    plan.hasBoard = true;
+    sim::Quest q;
+    q.id = 1;
+    q.steps.resize(2);   // two Board steps
+    plan.quests.push_back(q);
+    const std::vector<sim::QuestState> longer = {{1, 3, sim::Quest_Taken}};
+    uint8_t step = 9;
+    ASSERT_NE(sim::CurrentQuest(plan, longer, &step), nullptr);
+    EXPECT_EQ(step, 1);
+    sim::QuestBook book;
+    book.Load(longer);
+    book.UseBoard(plan);
+    EXPECT_EQ(book.Tallies(), 1u);
+}
+
 TEST(Quests, MalformedLinesAreSkippedAndNamesAreChecked) {
     sim::QuestStore s;
     EXPECT_EQ(s.Parse("# head\r\nRuna\t1\t2\t1\r\n\nRuna\t2\nRuna\t1\t2\t1\t5\nRuna\t300\t1\t1\nRuna\t0\t1\t1\nbad name\t1\t1\t1\nRuna\t3\t1\t99\nRuna\t4\t-1\t1\n\t1\t1\t1\n"), 8u);
     ASSERT_NE(s.Find("Runa"), nullptr);
     EXPECT_EQ(s.Find("Runa")->size(), 1u);
+    // A newer build's lines stay in the file.
+    EXPECT_NE(s.Format().find("Runa\t3\t1\t99\n"), std::string::npos);
+    EXPECT_NE(s.Format().find("Runa\t1\t2\t1\t5\n"), std::string::npos);
     EXPECT_FALSE(sim::ValidPlayerName(""));
     EXPECT_FALSE(sim::ValidPlayerName("a\tb"));
     EXPECT_FALSE(sim::ValidPlayerName(std::string(sim::kMaxPlayerName + 1, 'a')));

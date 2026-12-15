@@ -640,6 +640,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
     net::ITransport& serverBase = enet ? static_cast<net::ITransport&>(*serverUdp) : static_cast<net::ITransport&>(serverLoop);
     net::ImpairedTransport serverLink(serverBase, impairment, 0x5e7e7u, now);
     net::ServerSettings settings;
+    settings.questFile = args.GetString("--quests", "");   // [pz-3]
     // [world-5] --idle-regen-seconds S: the idle time of the idle regeneration (open-world.md "Idle regeneration"; 0 off).
     if (args.Has("--idle-regen-seconds")) session.idleRegenTicks = static_cast<uint32_t>(Number(args, "--idle-regen-seconds", 0)) * 60;
     if (session.idleRegenTicks != 0 && session.zoneWindowChunks == 0) {
@@ -1307,18 +1308,20 @@ int RunServer(int argc, char** argv, uint32_t run) {
             questSince = tick;
             bot.ClearPress();
             Log::Info("Quest: bot 0: quest {} step {}: {} ({})", quest->id, step + 1, s.text, sim::ToString(s.kind));
-            if (s.kind == sim::QuestStepKind::Board) {
-                server.TeleportPlayer(slot, server.Quests().boardStand + glm::vec3(0.0f, 0.05f, 0.0f));
-                bot.PressUseAt(glm::dvec3(server.Quests().boardAt));
-            } else if (s.kind == sim::QuestStepKind::Trial) {
-                server.TeleportPlayer(slot, 0.5f * (s.start.min + s.start.max));
-            } else if (s.hasPlace) {
-                server.TeleportPlayer(slot, s.at);
-            }
+            if (s.kind == sim::QuestStepKind::Board) bot.PressUseAt(glm::dvec3(server.Quests().boardAt));
         }
-        if (s.kind == sim::QuestStepKind::Trial && tick - questSince == 30) server.TeleportPlayer(slot, s.at);
+        // A bot put outside its zone's window is held at the window's edge until its new zone is loaded: it is put there again.
+        if ((tick - questSince) % 60 == 0 && (s.hasPlace || s.kind == sim::QuestStepKind::Board)) {
+            const glm::vec3 place = s.kind == sim::QuestStepKind::Board ? server.Quests().boardStand + glm::vec3(0.0f, 0.05f, 0.0f)
+                                    : s.kind == sim::QuestStepKind::Trial && tick - questSince < 180 ? 0.5f * (s.start.min + s.start.max)
+                                                                                                      : s.at;
+            const glm::vec3 off = server.GetPlayer(slot).value_or(sim::PlayerState{}).position - place;
+            if (off.x * off.x + off.z * off.z > 1.0f || std::abs(off.y) > 3.0f) server.TeleportPlayer(slot, place);
+        }
         if (tick - questSince > 3600) {
-            Log::Error("Quest: bot 0: quest {} step {} is not done after 60 s", quest->id, step + 1);
+            const glm::vec3 feet = server.GetPlayer(slot).value_or(sim::PlayerState{}).position;
+            Log::Error("Quest: bot 0: quest {} step {} is not done after 60 s: the bot is at ({:.1f}, {:.1f}, {:.1f}), the place at ({:.1f}, {:.1f}, {:.1f}) m", quest->id, step + 1,
+                       feet.x, feet.y, feet.z, s.at.x, s.at.y, s.at.z);
             end(false);
         }
     };
@@ -1397,12 +1400,15 @@ int RunServer(int argc, char** argv, uint32_t run) {
                            bots[0].bot->Puzzle()->Casts(), at.x, at.y, at.z);
                 end(false);
             }
+        } else if (puzzleStage == 5) {
+            // The quests are tested every few ticks: the bots stay until each has the open seal's tally.
+            if (tick - puzzleSolvedTick >= 12) end(true);
         } else {
             size_t agree = 0;
             for (const BotClient& b : bots) agree += PuzzlesAgree(server, *b.bot, site.key) ? 1u : 0u;
             if (agree == bots.size()) {
                 Log::Info("Puzzle: {}: every device agrees on {} client(s), {} ticks after it was solved", site.name, agree, tick - puzzleSolvedTick);
-                end(true);
+                next(5);
             } else if (tick - puzzleSince > 600) {
                 Log::Error("Puzzle: {}: the devices DIFFER on {} of {} client(s)", site.name, bots.size() - agree, bots.size());
                 end(false);

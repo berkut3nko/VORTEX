@@ -100,6 +100,13 @@ namespace vortex::sim {
         return "?";
     }
 
+    namespace {
+        /// The step an open quest is at. A map with fewer places has a shorter quest of the same id: its last step then.
+        uint8_t StepOf(const Quest& q, const QuestState* s) {
+            return static_cast<uint8_t>(std::min<size_t>(s ? s->step : 0u, q.steps.size() - 1));
+        }
+    }
+
     const Quest* QuestPlan::Find(uint8_t id) const {
         for (const Quest& q : quests)
             if (q.id == id) return &q;
@@ -218,9 +225,7 @@ namespace vortex::sim {
         for (const Quest& q : plan.quests) {
             if (!IsOpen(q, states)) continue;
             const QuestState* s = StateIn(states, q.id);
-            const uint8_t at = s ? s->step : uint8_t{0};
-            if (at >= q.steps.size()) continue;
-            if (step) *step = at;
+            if (step) *step = StepOf(q, s);
             return &q;
         }
         return nullptr;
@@ -284,8 +289,7 @@ namespace vortex::sim {
         for (const Quest& q : plan.quests) {
             while (IsOpen(q, m_States)) {
                 const QuestState* now = StateIn(m_States, q.id);
-                const uint8_t at = now ? now->step : uint8_t{0};
-                if (at >= q.steps.size()) break;   // a file from a build whose quest had more steps
+                const uint8_t at = StepOf(q, now);
                 const QuestStep& step = q.steps[at];
                 bool done = false;
                 switch (step.kind) {
@@ -324,8 +328,10 @@ namespace vortex::sim {
     std::vector<QuestEvent> QuestBook::Step(const QuestPlan& plan, const QuestInput& in) { return Advance(plan, &in); }
     std::vector<QuestEvent> QuestBook::UseBoard(const QuestPlan& plan) { return Advance(plan, nullptr); }
 
-    bool AimsAtBoard(const QuestPlan& plan, const glm::dvec3& eye, const glm::vec3& dir) {
+    bool AimsAtBoard(const QuestPlan& plan, const glm::dvec3& eye, const glm::vec3& dir, double* distance) {
         if (!plan.hasBoard) return false;
+        const glm::dvec3 front = glm::dvec3(plan.boardStand - plan.boardAt), from = eye - glm::dvec3(plan.boardAt);
+        if (front.x * from.x + front.z * from.z <= 0.0) return false;   // behind it, outside the chapel's wall
         double enter = 0.0, leave = kQuestBoardReach;
         for (int a = 0; a < 3; ++a) {
             const double lo = static_cast<double>(plan.board.min[a]) - eye[a], hi = static_cast<double>(plan.board.max[a]) - eye[a];
@@ -337,7 +343,17 @@ namespace vortex::sim {
             enter = std::max(enter, std::min(lo / d, hi / d));
             leave = std::min(leave, std::max(lo / d, hi / d));
         }
+        if (distance) *distance = enter;
         return enter <= leave;
+    }
+
+    bool ReadsBoard(const Simulation& simulation, const QuestPlan& plan, const glm::dvec3& eye, const glm::vec3& dir, uint32_t tick, const UseTargetHooks* hooks) {
+        double distance = 0.0;
+        if (!AimsAtBoard(plan, eye, dir, &distance)) return false;
+        const voxel::WorldRayHit wall = simulation.World().Raycast(eye, dir, kQuestBoardReach);
+        if (wall.hit && static_cast<double>(wall.distance) < distance - 0.25) return false;
+        UseTarget target;
+        return !FindUseTarget(simulation, eye, dir, tick, target, hooks) || target.kind == UseTargetKind::None || target.kind == UseTargetKind::Info;
     }
 
     // ---- The save file ------------------------------------------------------------------------------------------------
@@ -366,6 +382,7 @@ namespace vortex::sim {
         std::string out = "# Shredborne quests: name, quest, steps done, flags (1 taken, 2 done, 4 tally, 8 key)\n";
         for (const auto& [name, states] : m_Names)
             for (const QuestState& s : states) out += std::format("{}\t{}\t{}\t{}\n", name, s.id, s.step, s.flags);
+        for (const std::string& line : m_Other) out += line + '\n';
         return out;
     }
 
@@ -394,22 +411,30 @@ namespace vortex::sim {
             }
             ok = ok && v[0] != 0 && v[2] <= (Quest_Taken | Quest_Done | Quest_Tally | Quest_Key);
             const QuestState s{v[0], v[1], v[2]};
-            if (!ok || !Put(std::string(part[0]), std::span<const QuestState>(&s, 1))) ++skipped;
+            if (!ok || !Put(std::string(part[0]), std::span<const QuestState>(&s, 1))) {
+                ++skipped;
+                m_Other.emplace_back(line);
+            }
         }
         return skipped;
     }
 
     bool QuestStore::Load(const std::string& path) {
         std::error_code ec;
-        if (!std::filesystem::exists(path, ec)) return true;
-        std::ifstream in(path, std::ios::binary);
-        std::ostringstream text;
-        if (in) text << in.rdbuf();
-        if (!in) {
-            Log::Warn("Quest: {}: cannot be read", path);
+        if (!std::filesystem::exists(path, ec) && !ec) return true;
+        const uint64_t size = ec ? 0u : std::filesystem::file_size(path, ec);
+        std::string text;
+        if (!ec) {
+            text.resize(static_cast<size_t>(size));
+            std::ifstream in(path, std::ios::binary);
+            in.read(text.data(), static_cast<std::streamsize>(text.size()));
+            if (!in || in.gcount() != static_cast<std::streamsize>(text.size())) ec = std::make_error_code(std::errc::io_error);
+        }
+        if (ec) {
+            Log::Warn("Quest: {}: cannot be read: {}", path, ec.message());
             return false;
         }
-        if (const uint32_t skipped = Parse(text.str()); skipped > 0) Log::Warn("Quest: {}: {} line(s) skipped", path, skipped);
+        if (const uint32_t skipped = Parse(text); skipped > 0) Log::Warn("Quest: {}: {} line(s) not understood, kept as they are", path, skipped);
         return true;
     }
 
@@ -442,23 +467,27 @@ namespace vortex::sim {
         const float vs = simulation.World().VoxelSize();
         const scene::Mechanism* best = nullptr;
         double bestD2 = 0.0;
-        int64_t progress = 0;
+        bool progress = false;
+        std::vector<std::pair<scene::Entity, int32_t>> seen;
         for (const auto [entity, m] : simulation.Scene().Registry().view<const scene::Mechanism>().each()) {
             if (m.desc.kind < scene::MechanismKind::Rune || m.desc.kind > scene::MechanismKind::Vane || m.track.count == 0) continue;
             const MechanismPose pose = PoseAt(m, 0, vs);
             const glm::dvec3 d = pose.position + glm::dvec3(pose.rotation * (glm::vec3(m.desc.blockBox.min + m.desc.blockBox.max) * 0.5f * vs)) - glm::dvec3(feet);
             const double d2 = glm::dot(d, d);
             if (d2 > kPuzzleHelpMetres * kPuzzleHelpMetres) continue;
-            progress += PositionAt(m, tick);
+            // A device that comes nearer to its end is progress; one that only comes into the circle is none.
+            const int32_t position = static_cast<int32_t>(PositionAt(m, tick));
+            const auto old = std::find_if(m_Seen.begin(), m_Seen.end(), [e = entity](const auto& s) { return s.first == e; });
+            progress = progress || (old != m_Seen.end() && position > old->second);
+            seen.emplace_back(entity, position);
             if (m.desc.kind == scene::MechanismKind::Seal || DeviceShownLit(m, tick)) continue;
             if (best && (d2 > bestD2 || (d2 == bestD2 && m.spawnVoxel.x >= best->spawnVoxel.x))) continue;
             best = &m;
             bestD2 = d2;
         }
-        // A device that comes nearer to its end is progress; one that falls back is none, but the next rise counts from there.
-        if (!best || !m_Near || progress > m_Progress || tick < m_Since) m_Since = tick;
+        if (!best || !m_Near || progress || tick < m_Since) m_Since = tick;
         m_Near = best != nullptr;
-        m_Progress = progress;
+        m_Seen = std::move(seen);
         if (!best || tick - m_Since < kPuzzleHelpTicks) return std::nullopt;
         return SpellForDevice(best->desc.kind, best->desc.element, best->desc.form);
     }

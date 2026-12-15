@@ -34,6 +34,7 @@ namespace vortex::net {
     namespace {
         constexpr uint32_t kQuestStepTicks = 6;
         constexpr uint32_t kQuestSaveTicks = 120;   ///< at most one write of the file in so many ticks
+        constexpr uint32_t kQuestRetryTicks = 3600;
     }
 
     void Server::Impl::StartQuests(const voxel::LandStructures& structures) {
@@ -51,10 +52,10 @@ namespace vortex::net {
 
     void Server::Impl::SaveQuests() {
         if (!questsDirty || !questFileOk) return;
-        questsDirty = false;
         questSavedTick = Tick();
-        ++questStats.saves;
-        if (!questStore.Save(settings.questFile)) questFileOk = false;   // said once; the progress lives on in memory
+        questsDirty = !questStore.Save(settings.questFile);   // a write that failed is tried again later and at the end
+        questSaveWait = questsDirty ? kQuestRetryTicks : kQuestSaveTicks;
+        questStats.saves += questsDirty ? 0u : 1u;
     }
 
     void Server::Impl::PlanSealQuests() {
@@ -133,14 +134,12 @@ namespace vortex::net {
                 NoteQuests(p, p.player->quests.Step(questPlan, in));
             }
         }
-        if (questsDirty && tick - questSavedTick >= kQuestSaveTicks) SaveQuests();
+        if (questsDirty && tick - questSavedTick >= questSaveWait) SaveQuests();
     }
 
-    bool Server::Impl::UseBoard(Peer& p, const glm::dvec3& eye, const glm::vec3& dir) {
-        if (!sim::AimsAtBoard(questPlan, eye, dir)) return false;
+    void Server::Impl::UseBoard(Peer& p) {
         ++questStats.boardUses;
         NoteQuests(p, p.player->quests.UseBoard(questPlan));
-        return true;
     }
 
     std::string Server::QuestLine() const {
