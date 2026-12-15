@@ -38,7 +38,7 @@ void main() {
     // point behind it, and what the Snell window shows is far away. The histories follow that point.
     if (hit.material == VX_SKIP_ID && hit.normal.y < -0.5) {
         bool through = rd.y * rd.y > 1.0 - 1.0 / (VX_UNDERWATER_IOR * VX_UNDERWATER_IOR);
-        float image = through ? 1.0e3 : (u_Frame.underwater.y + u_Frame.underwater.w) / max(rd.y, 1.0e-3);
+        float image = through ? 1.0e3 : 2.0 * t + u_Frame.underwater.w / max(rd.y, 1.0e-3);   // as far over the surface as the bed is under it
         pos = u_Frame.cameraPos.xyz + rd * clamp(image, t, 1.0e3);
     }
     o_Velocity = VxMotionVector(pos, pos);

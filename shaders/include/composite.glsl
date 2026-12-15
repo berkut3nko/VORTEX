@@ -439,7 +439,8 @@ vec3 SurfaceFromBelow(ivec2 px, uint word, vec3 rd, vec3 n, float t) {
         vec2 slope = WaterSlope(worldXZ, t * pixelAngle / max(rd.y, 0.03));
         ivec2 moved = px + ivec2(slope * (VX_SURFACE_BEND * u_Frame.renderSize.y));
         moved = clamp(moved, ivec2(0), ivec2(u_Frame.renderSize.xy) - ivec2(1));
-        if (VxMaterialIndex(texelFetch(u_GMaterial, moved, 0).r) == VxMaterialIndex(word)) tap = moved;
+        if (VxMaterialIndex(texelFetch(u_GMaterial, moved, 0).r) == VxMaterialIndex(word) &&
+            SafeNormal(texelFetch(u_GNormal, moved, 0)).y < -0.5) tap = moved;
     }
     vec4 beyond = max(texelFetch(u_Lighting, tap, 0), vec4(0.0));
 

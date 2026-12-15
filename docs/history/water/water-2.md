@@ -91,3 +91,11 @@ Checks when it is built:
 - `Trace.SkipIdSeesThroughTheCamerasWater` and the `FrameUniforms` layout test (G2).
 - The owner: walk into a lake windowed; the change at the water line, the look, the frame rate under water on the
   UHD 620 (a new row in docs/owner-checks.md).
+
+## Errata
+
+- 2026-12-15, after a second review. The motion of the mirrored bed used the distance from the eye to the surface once;
+  the bed stands as far over the surface as it lies under it, so it counts twice. A wave could take its picture from a
+  side face of the water. Both are fixed.
+- 2026-12-15, a known limit. Where a ceiling meets the water's surface in a flooded cave, surface pixels can take the
+  ceiling's light history for at most 8 frames while the camera moves.
