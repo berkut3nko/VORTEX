@@ -54,7 +54,7 @@ Rules every document follows:
 | [design/traps.md](design/traps.md) | decision + plan (traps: trap devices, cyclic timetables, triggers, counters by spell, disarms, `DamageCause::Trap`) | [trap-1] built | code read at `81b2fb1` | 16 |
 | [design/interactions.md](design/interactions.md) | decision + plan (scales and pulleys, zones and buoyancy on bodies, thin ice, burning bodies, sluices and lava vents, riding moving platforms) | designed | code read at `81b2fb1` | 16 |
 | [design/structures.md](design/structures.md) | decision + plan (tally shrines, ruins with vaults, beacon watchtowers, bridges, mines, cave chambers; placement and foundations) | designed | code read at `81b2fb1` | 13 |
-| [design/land-detail.md](design/land-detail.md) | decision + plan (the ground: the colour map, natural borders, small things, roads, relief, biome moods, marks on the player; the fixed views) | `[ground-1]` built | code read at `1753f57` | 26 |
+| [design/land-detail.md](design/land-detail.md) | decision + plan (the ground: the colour map, natural borders, small things, roads, relief, biome moods, marks on the player; the fixed views) | `[ground-1]` and `[ground-7]` built, `[ground-4]`..`[ground-6]` in part | code read at `1753f57` | 26 |
 | [design/goblin-mines.md](design/goblin-mines.md) | decision + plan (the goblin dungeon reworked to mines: the story, the level design, huge halls, scaffolds, mining gear, the visual style, goblins as miners) | designed | code read at `024c091` | 22 |
 | [design/rules.md](design/rules.md) | decision + current spec (the rules seam `vortex.sim:rules`, the net split) | built | `ed409ee` + [wp-6] | 12 |
 | [design/fight.md](design/fight.md) | decision + current spec (M2a: health, damage, teams, charges, rounds, Felling, fighting bots, the fight HUD, practice) | built | `85bf73b` + [wp-7] | 15 |
@@ -221,7 +221,7 @@ Also: [owner-questions-2026-11-11.md](history/view-distance/owner-questions-2026
 | `[trap-1]`..`[trap-4]` | Traps: blades, crumbling blocks and `DamageCause::Trap` (built); jets, spikes, slits and plates; disarms and trap rooms; tuning | [traps.md](design/traps.md#stages) | [trap-1](history/traps/trap-1.md) |
 | `[phys-1]`..`[phys-6]` | Interactions: the scale; zones and buoyancy on bodies; thin ice; burning bodies; sluices and lava vents; riding moving mechanisms | [interactions.md](design/interactions.md#stages) | - |
 | `[site-1]`..`[site-5]` | Structures: the tally shrine; shrine content and ruins' vaults; beacons and bridges; mines; cave chambers and the wind ruin | [structures.md](design/structures.md#stages) | - |
-| `[ground-1]`..`[ground-9]` | Land detail: the ground colour map (built); far slopes; biome moods; covers; small things; roads; relief; marks on the player; footprints | [land-detail.md](design/land-detail.md#stages) | - |
+| `[ground-1]`..`[ground-9]` | Land detail: the ground colour map (built); far slopes; biome moods; covers, small things and roads (built in part); relief (built); marks on the player; footprints | [land-detail.md](design/land-detail.md#stages) | - |
 | `[mine-1]`..`[mine-4]` | The goblin mines: the halls and the timber; the look and the story; the miners; dangers and sound | [goblin-mines.md](design/goblin-mines.md#stages) | - |
 
 ### Work packages ([ROADMAP.md](ROADMAP.md#now) "Now" / "Next")
