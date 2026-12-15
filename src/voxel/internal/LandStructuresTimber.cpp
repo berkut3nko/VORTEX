@@ -178,9 +178,9 @@ namespace vortex::voxel::landbuild {
     }
 
     /// A lamp on a post: a timber of 2.125 m with a burning lamp on it. Adds its light.
-    void Builder::LampPost(float u, float v, float floor) {
+    void Builder::LampPost(float u, float v, float floor, float radius, float power) {
         Box(u - 0.125f, v - 0.125f, u + 0.125f, v + 0.125f, floor, floor + 2.125f, m.wood);
         Box(u - 0.125f, v - 0.125f, u + 0.125f, v + 0.125f, floor + 2.125f, floor + 2.375f, Or(m.torch, m.iron));
-        Light(u, v, floor + 2.5f, glm::vec3(1.0f, 0.62f, 0.32f), kLampPower, kLampRadius);
+        Light(u, v, floor + 2.5f, glm::vec3(1.0f, 0.62f, 0.32f), power, radius);
     }
 }

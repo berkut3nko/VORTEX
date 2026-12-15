@@ -264,7 +264,7 @@ The layout is "The plan", with these changes. Each has its reason.
 | The light reach | `kMineLightReach` 35 m: the renderer draws a mine light only within it, with a fade over the last 6 m (`graphics::kLightReachFade`) | without it 23 lights met one view (c); the budget is 12 |
 | The light budget | 12 counts the mine's own lights | the village's lights have no reach, and some pass the view test through the rock (up to 32 in the pass, the renderer's cap); they light no pixel there |
 | The yard's torches | no reach | the mine shows from the trail |
-| The back stair's lamps | 3: the foot and both landings | with one lamp the stair was almost black by day |
+| The back stair's lamps | 3: one at the foot of each flight, with a reach of 10 m and a power of 9 (the other lamps: 7 m and 4); the first stands in the stair's mouth and lights the Lode's corner too | the risers face down the flight, so a lamp at its head leaves them dark; lamps of 7 m left the flights almost black by day |
 | The keel floor | inlaid granite lines | plain `bedrock` read as a hole |
 | The homes | 12 places named by the plan (`LandStructureSite::homes`), the chief last | walk targets lie on decks and stairs |
 

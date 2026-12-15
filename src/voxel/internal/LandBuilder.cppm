@@ -641,7 +641,7 @@ namespace vortex::voxel::landbuild {
         void TrackBuffer(float u, float v, bool alongU, float floor);
         void Scaffold(float u0, float wall, float side, int bays, float floor, const std::vector<float>& decks);
         void Headframe(float u, float v, float half);
-        void LampPost(float u, float v, float floor);
+        void LampPost(float u, float v, float floor, float radius = kLampRadius, float power = kLampPower);
         void FireBasket(float u, float v, float y, float roof, float radius, float power);
         void VillageWall();
         void SummitTower();

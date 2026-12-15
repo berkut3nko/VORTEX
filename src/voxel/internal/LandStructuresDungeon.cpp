@@ -309,7 +309,6 @@ namespace vortex::voxel::landbuild {
         // The ledge, the ramp, the Dig's floor and the mouths.
         LampPost(14.5f, 4.25f, F);
         LampPost(14.5f, -4.25f, F);
-        LampPost(36.0f, 8.25f, D);
         LampPost(26.5f, -10.5f, D + 10.625f);
         FireBasket(27.0f, 0.0f, D + 9.0f, D + 17.0f, 22.0f, 40.0f);
         LampPost(40.5f, 3.0f, D);
@@ -351,12 +350,13 @@ namespace vortex::voxel::landbuild {
             Pillar(79.5f, v, 81.25f, v + 1.75f, std::floor(y * 4.0f) * 0.25f, std::floor((y + thick) * 4.0f) * 0.25f, crystal);
         }
         Light(77.5f, 0.0f, L + 8.0f, glm::vec3(0.5f, 0.78f, 1.0f), 40.0f, 22.0f);   // the vein's cold light over the hall
-        for (const float v : {-5.0f, 4.5f}) LampPost(59.0f, v, L);
+        LampPost(59.0f, -5.0f, L);
         LampPost(74.0f, -4.5f, L);
         LampPost(74.0f, 4.25f, L);
-        LampPost(53.5f, 4.375f, L);   // the back stair: its foot and its 2 landings
-        LampPost(44.0f, 7.75f, D);
-        LampPost(52.25f, 9.5f, D + 4.0f);
+        // The back stair: a stronger lamp at the foot of each flight, for the risers face down the flight.
+        LampPost(53.625f, 5.625f, L, 10.0f, 9.0f);
+        LampPost(43.625f, 6.5f, D, 10.0f, 9.0f);
+        LampPost(52.375f, 9.5f, D + 4.0f, 10.0f, 9.0f);
         LampPost(41.0f, 14.0f, F);
     }
 }
