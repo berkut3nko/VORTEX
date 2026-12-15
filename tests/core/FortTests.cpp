@@ -260,6 +260,8 @@ namespace {
     struct SheerCuts {
         int count = 0;
         float worst = 0.0f;
+        int high = -1, low = -1;   // the worst step's records whose level part each side is on (-1: none)
+        float highGround = 0.0f, lowGround = 0.0f, lowNatural = 0.0f;
         glm::vec2 at{0.0f};
     };
     SheerCuts FindSheerCuts(const FortWorld& w) {
@@ -276,30 +278,60 @@ namespace {
         const int nx = int((hi.x - lo.x) / step) + 1, nz = int((hi.y - lo.y) / step) + 1;
         std::vector<float> designed(size_t(nx) * size_t(nz)), natural(designed.size());
         std::vector<uint8_t> level(designed.size()), ward(designed.size());
+        std::vector<const FortRecord*> rec(designed.size(), nullptr);
         for (int z = 0; z < nz; ++z)
             for (int x = 0; x < nx; ++x) {
                 const glm::vec2 p = lo + glm::vec2(float(x), float(z)) * step;
                 const size_t i = size_t(z) * size_t(nx) + size_t(x);
                 natural[i] = LandHeight(*w.map, w.land, p.x, p.y);
                 designed[i] = FortGroundAt(w.plan, p.x, p.y, natural[i]);
-                // On a level part, or on its sheer face's rim; the last such record (the one whose level stands) says
-                // whether it is a ward's terrace, whose sheer face is a retaining wall.
+                // On a level part, or on its sheer face's rim: the last such record owns the point; on any ward's it is
+                // that ward's face (a retaining wall).
                 for (const FortRecord* r : terrain)
                     if (LevelDistance(*r, p) <= 0.5f * vs) {
                         level[i] = 1;
-                        ward[i] = r->shape == FortShape::Crag && (r->trim & FortTrim_Ward) != 0 ? 1 : 0;
+                        ward[i] |= r->shape == FortShape::Crag && (r->trim & FortTrim_Ward) != 0 ? 1 : 0;
+                        rec[i] = r;
                     }
             }
+        // The terrain records each prefix of the plan holds: the last record that changes a point's ground shaped it.
+        std::vector<FortPlan> prefix(terrain.size());
+        for (size_t k = 0; k < terrain.size(); ++k) {
+            prefix[k] = w.plan;
+            prefix[k].records.clear();
+            for (size_t j = 0; j <= k; ++j) prefix[k].records.push_back(*terrain[j]);
+        }
+        const auto shapedBy = [&](glm::vec2 p, float natural) {
+            const FortRecord* who = nullptr;
+            float g = natural;
+            for (size_t k = 0; k < terrain.size(); ++k) {
+                const float next = FortGroundAt(prefix[k], p.x, p.y, natural);
+                if (std::abs(next - g) > 1.0e-4f) who = terrain[k];
+                g = next;
+            }
+            return who;
+        };
         SheerCuts out;
         const auto pair = [&](size_t a, size_t b, glm::vec2 p) {
             if (designed[a] < designed[b]) std::swap(a, b);   // a the higher
             const bool shaped = level[b] || std::abs(designed[b] - natural[b]) > 0.25f;
             const float drop = designed[a] - designed[b];
             if (ward[a] || !shaped || drop <= 2.0f * step + vs) return;
+            // A step from a record's level part down to ground another record shaped is a face the plan lays out.
+            if (level[a]) {
+                const glm::vec2 pb = lo + glm::vec2(float(b % size_t(nx)), float(b / size_t(nx))) * step;
+                const FortRecord* who = shapedBy(pb, natural[b]);
+                if (who && who != rec[a]) return;
+            }
             ++out.count;
             if (drop > out.worst) {
                 out.worst = drop;
                 out.at = p;
+                out.high = rec[a] ? int(rec[a] - w.plan.records.data()) : -1;
+                out.low = rec[b] ? int(rec[b] - w.plan.records.data()) : -1;
+                out.highGround = designed[a];
+                out.lowGround = designed[b];
+                out.lowNatural = natural[b];
             }
         };
         for (int z = 0; z < nz; ++z)
@@ -320,7 +352,9 @@ TEST(Fort, TheHillMeetsTheTerracesInBanksNotSheerCuts) {
     // (its retaining wall) is the plan's own level part and stays sheer.
     const FortWorld& w = FortSetup();
     const SheerCuts cuts = FindSheerCuts(w);
-    EXPECT_EQ(cuts.count, 0) << "worst drop " << cuts.worst << " m at (" << cuts.at.x << ", " << cuts.at.y << ")";
+    EXPECT_EQ(cuts.count, 0) << "worst drop " << cuts.worst << " m at (" << cuts.at.x << ", " << cuts.at.y << "): ground "
+                             << cuts.highGround << " m (on record " << cuts.high << ") over " << cuts.lowGround << " m (natural "
+                             << cuts.lowNatural << " m, on record " << cuts.low << ")";
 }
 
 TEST(Fort, TheTerracesCutIntoTheKnollAndTheirBanksReachTheHill) {

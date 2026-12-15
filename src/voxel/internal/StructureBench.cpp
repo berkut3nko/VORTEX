@@ -1311,7 +1311,8 @@ namespace vortex::voxel {
         }
 
         // Hill cut sheer (castle-siege.md "The castle on its hill" 8): in a castle (a plan with a ward's terrace), a point off
-        // every ward's terrace (within half a voxel of one is its face, a retaining wall) whose neighbour 0.5 m away lies on
+        // every ward's terrace (within half a voxel of one is its face, a retaining wall), and not on a record's level part
+        // over ground another record shaped (a face the plan lays out), whose neighbour 0.5 m away lies on
         // ground the plan shaped more than a bank of 2 in 1 (and a voxel) lower. The hill there falls in a sheer cut: a box
         // dug into the land, not a bank.
         {
@@ -1333,6 +1334,7 @@ namespace vortex::voxel {
                 const int nx = (hi.x - lo.x) / stride, nz = (hi.y - lo.y) / stride;
                 std::vector<float> designed(size_t(std::max(nx, 0)) * size_t(std::max(nz, 0))), natural(designed.size());
                 std::vector<uint8_t> level(designed.size()), ward(designed.size());
+                std::vector<int> rec(designed.size(), -1), by(designed.size(), -1);   // whose level part; who shaped it last
                 for (int z = 0; z < nz; ++z)
                     for (int x = 0; x < nx; ++x) {
                         const int vx = lo.x + x * stride, vz = lo.y + z * stride;
@@ -1340,27 +1342,35 @@ namespace vortex::voxel {
                         const size_t i = size_t(z) * size_t(nx) + size_t(x);
                         natural[i] = field.Ground(vx, vz) * vs;
                         float g = natural[i];
+                        // On a level part, or on its sheer face's rim: the last such record owns the point; on any ward's
+                        // it is that ward's face (a retaining wall).
                         for (const FortRecord* r : terrain) {
                             float d = 0.0f, top = 0.0f;
+                            const float before = g;
                             g = fortplan::TerrainSurface(*r, p, g, d, top);
-                            // On it, or on its sheer face's rim; the last such record (whose level stands) says whether it
-                            // is a ward's terrace, whose sheer face is a retaining wall.
+                            if (std::abs(g - before) > 1.0e-4f) by[i] = int(r - plan.records.data());
                             if (d <= 0.5f * vs) {
                                 level[i] = 1;
-                                ward[i] = r->shape == FortShape::Crag && (r->trim & FortTrim_Ward) != 0 ? 1 : 0;
+                                ward[i] |= r->shape == FortShape::Crag && (r->trim & FortTrim_Ward) != 0 ? 1 : 0;
+                                rec[i] = int(r - plan.records.data());
                             }
                         }
                         designed[i] = g;
                     }
                 uint32_t columns = 0;
                 float worst = 0.0f;
+                int worstRecord = -1;   // the record whose level part the worst cut drops to (or stands on)
                 Box3 at;
                 const auto pair = [&](size_t a, size_t b, int x, int z) {
                     if (designed[a] < designed[b]) std::swap(a, b);
                     const bool shaped = level[b] || std::abs(designed[b] - natural[b]) > 0.25f;
                     const float drop = designed[a] - designed[b];
-                    if (ward[a] || !shaped || drop <= 2.0f * step + vs) return;
+                    // A step from one record's level part down to ground another record shaped is a face the plan lays
+                    // out (the ditch's counterscarp under the bridge's apron), as a ward's retaining wall.
+                    const bool faces = level[a] && by[b] >= 0 && by[b] != rec[a];
+                    if (ward[a] || faces || !shaped || drop <= 2.0f * step + vs) return;
                     ++columns;
+                    if (drop > worst) worstRecord = rec[b] >= 0 ? rec[b] : rec[a];
                     worst = std::max(worst, drop);
                     at.Add({lo.x + x * stride, V(designed[a]) - 1, lo.y + z * stride});
                 };
@@ -1370,7 +1380,7 @@ namespace vortex::voxel {
                         if (x + 1 < nx) pair(i, i + 1, x, z);
                         if (z + 1 < nz) pair(i, i + size_t(nx), x, z);
                     }
-                if (columns) add(BenchCheck::Buried, "hill cut sheer", (glm::vec3(at.min + at.max) + 1.0f) * 0.5f * vs, columns, worst, -1, -1);
+                if (columns) add(BenchCheck::Buried, "hill cut sheer", (glm::vec3(at.min + at.max) + 1.0f) * 0.5f * vs, columns, worst, worstRecord, -1);
             }
         }
 

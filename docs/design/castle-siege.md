@@ -213,22 +213,26 @@ The rules:
 
 8. **The hill falls to the castle in banks** (`[castle-12]`; the owner's playtest of 2026-12-10, main `fe7820a`: "the
    castle does not adapt to the terrain", after land-8 gave every other land structure footings, plinths and banks).
-   Where a terrace, a berm, a ditch, the bridge's apron, the camp or a road cuts into the hill, the hill does not stand
-   in a sheer face round a box dug into it: it falls to the cut in a bank, 1 in 1 in earth (grass over dirt) and 2 in 1
-   in rock (the Anvil, the ditch before the barbican, the neck ditch). A terrace's corners carry the bank of each edge
-   (`FortRecord::points`' third value; `fortplan::TerrainSurface` cuts to the lowest bank of the banked edges whose
-   outer side the point is on, so the bank turns round a corner between 2 banked edges with no step; past the end of a
-   banked edge whose neighbour is sheer it does not reach, round the corner or on along a straight run). An edge that meets another ward (the Anvil and its foot on the outer ward's east
-   and south, the barbican's inner sides, every edge of the core and the Horn, the berms' and the ditches' sides under a
-   terrace) is that ward's face and stays sheer: a retaining wall over a lower ward or over the land is masonry or rock,
-   as land.md's platforms. The records that lie lower come first (the berms, the camp and the roads, then the ditch
-   before the barbican, so the ring road's fill bank does not fill its edge, then the terraces from the outer ward up;
-   the neck ditch after the outer ward and before the Anvil), so no bank cuts a
-   higher ward: each terrace sets its own level inside its outline. A record reaches as far as its gentlest bank climbs
-   to the land round it (at most 48 m). The structure bench's `hill cut sheer` (under buried, castles only) fails a point
-   off every ward's terrace (whose face is a retaining wall) whose neighbour 0.5 m away lies on ground the plan shaped more than 2 in 1 (and a voxel) lower;
-   `face banked` counts a terrace's bank past its outline as hill. Walls and towers keep their footings 1.5 m under
-   their own column's ground (`kFoundation`), so none floats where a bank meets it.
+   Where a terrace, a berm, a ditch, the bridge's apron, the camp or a road cuts into the hill, the hill does not
+   stand in a sheer face round a box dug into it: it falls to the cut in a bank, 1 in 1 in earth (grass over dirt)
+   and 2 in 1 in rock (the Anvil, the ditch before the barbican, the neck ditch). A terrace's corners carry the bank
+   of each edge (`FortRecord::points`' third value; `fortplan::TerrainSurface` cuts to the lowest bank of the banked
+   edges whose outer side the point is on, so the bank turns round a corner with no step). An edge that meets another
+   ward (the Anvil and its foot on the outer ward's east and south, the barbican's inner sides and the outer ward's
+   round them, every edge of the core and the Horn, the north berm's side under the outer ward) is that ward's face
+   and stays sheer: a retaining wall over a lower ward or over the land is masonry or rock, as land.md's platforms.
+   The records that lie lower come first (the north berm, the camp and the roads, then the ditch before the barbican,
+   so the ring road's fill bank does not fill its edge, then the barbican, the outer ward, whose outline leaves the
+   barbican out, the apron, the core and the Horn; the neck ditch, then the east berm, whose bank climbs to the
+   ditch's floor in earth, then the Anvil), so no bank cuts a higher ward: each terrace sets its own level inside its
+   outline, also where a lower terrace's bank turns round a corner. A record reaches as far as it cuts or
+   fills the ground the records before it left (at most 48 m). Where the berms and the camp stand over the land, they fill to it in
+   an earth bank of 1 in 1 too (`FortRecord::length`), as the roads do. The structure bench's `hill cut sheer` (under
+   buried, castles only) fails a point off every ward's terrace (whose face is a retaining wall), and not on a
+   record's level part over ground another record shaped (a face the plan lays out: the ditch's counterscarp under
+   the bridge's apron), whose neighbour 0.5 m away lies on ground the plan shaped more than 2 in 1 (and a voxel)
+   lower; `face banked` counts a terrace's bank past its outline as hill. Walls and towers keep their footings 1.5 m
+   under their own column's ground (`kFoundation`), so none floats where a bank meets it.
 
    As built (2026-12-10, on the world map's site, terraces -6.25 / 0 / 4 / 10 / 24 m):
    - **The north path**: a gravel path 3 m wide from the bridge's apron north past the ditch's end, then east 5.5 m out
