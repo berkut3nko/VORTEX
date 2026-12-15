@@ -39,7 +39,7 @@ namespace vortex::sim {
         void RunRunes(Simulation& simulation, const SpellTable& table, CastContext& ctx, uint32_t tick, std::span<const SpellTarget> targets,
                       ScheduledResult& out);
         void RunFrost(Simulation& simulation, const SpellTable& table, CastContext& ctx, uint32_t tick, std::span<const SpellTarget> targets,
-                      std::span<const SpellStopper> goblins, ScheduledResult& out);
+                      std::span<const SpellStopper> goblins, const std::map<uint8_t, uint16_t>& hazards, ScheduledResult& out);
     }
 
     ScheduledResult RunScheduled(Simulation& simulation, const SpellTable& table, CastContext& ctx, uint32_t tick,
@@ -238,6 +238,7 @@ namespace vortex::sim {
         // strongest hazard within two voxels of a player's capsule box burns it (pitch over a Hot id), credited to the
         // caster whose matter it is; then Burning; at most hazardCapHpPerSecond in all. Two voxels, not one: a fill leaves
         // the box grown by one voxel free, so matter poured round a player lies one voxel further out.
+        std::map<uint8_t, uint16_t> hazards;   // what this scan took from a player: Frost shares its cap
         if (table.hazardTicks > 0 && tick % table.hazardTicks == 0 && (tick <= ctx.hotUntil || !ctx.burning.empty() || !ctx.goblinBurning.empty())) {
             const double vs = static_cast<double>(world.VoxelSize());
             const uint64_t scan = tick / table.hazardTicks;
@@ -285,6 +286,7 @@ namespace vortex::sim {
                 const uint16_t cap = perScan(table.hazardCapHpPerSecond);
                 hazard = std::min(hazard, cap);
                 if (hazard > 0) {
+                    hazards[t.player] = hazard;
                     out.damage.push_back(SpellDamage{t.player, hazard, hazardCaster, hazardSpell, kLavaCause});
                     ++out.hazardHits;
                 }
@@ -314,7 +316,7 @@ namespace vortex::sim {
         // takes frostHpPerSecond, credited to the caster (the server's damage path applies party and friendly fire).
         if (table.hazardTicks > 0 && tick % table.hazardTicks == 0) {
             const bool anyPeaks = std::any_of(ctx.zoneOwners.begin(), ctx.zoneOwners.end(), [](const auto& e) { return !e.second.peaks.empty(); });
-            if (anyPeaks || !ctx.frost.empty() || !ctx.goblinFrost.empty()) RunFrost(simulation, table, ctx, tick, targets, goblins, out);
+            if (anyPeaks || !ctx.frost.empty() || !ctx.goblinFrost.empty()) RunFrost(simulation, table, ctx, tick, targets, goblins, hazards, out);
         }
 
         // 2. Expiries of conjured matter.
@@ -336,7 +338,7 @@ namespace vortex::sim {
 
     namespace {
     void RunFrost(Simulation& simulation, const SpellTable& table, CastContext& ctx, uint32_t tick, std::span<const SpellTarget> targets,
-                  std::span<const SpellStopper> goblins, ScheduledResult& out) {
+                  std::span<const SpellStopper> goblins, const std::map<uint8_t, uint16_t>& hazards, ScheduledResult& out) {
         const voxel::World& world = simulation.World();
         const double q = QPerMetre(world);
         const uint8_t spike = simulation.WorldMaterialIds().frostSpike;
@@ -352,8 +354,11 @@ namespace vortex::sim {
             const Zone* zone = simulation.Zones().Find(zoneId);
             if (zone == nullptr || zone->startTick > tick || tick >= zone->EndTick()) continue;
             if (std::none_of(owner.peaks.begin(), owner.peaks.end(), [&](const glm::ivec3& c) { return world.GetVoxel(c) == spike; })) {
-                simulation.Zones().Cancel(zoneId, tick);
-                out.zonesCancelled.emplace_back(zoneId, tick);
+                // The lead ahead, as every cancel of a zone the movement rule reads: a client has predicted past this tick.
+                if (const uint32_t end = tick + table.zoneLeadTicks; end < zone->EndTick()) {
+                    simulation.Zones().Cancel(zoneId, end);
+                    out.zonesCancelled.emplace_back(zoneId, end);
+                }
                 owner.peaks.clear();
                 continue;
             }
@@ -372,14 +377,21 @@ namespace vortex::sim {
                    std::none_of(goblins.begin(), goblins.end(), [&](const SpellStopper& g) { return g.goblin == e.first; });
         });
         const uint64_t scan = tick / table.hazardTicks;
-        const uint64_t a = uint64_t{table.frostHpPerSecond} * (scan + 1) * table.hazardTicks / 60, b = uint64_t{table.frostHpPerSecond} * scan * table.hazardTicks / 60;
-        const uint16_t amount = static_cast<uint16_t>(std::min<uint64_t>(a - b, table.hazardCapHpPerSecond));
+        const auto perScan = [&](uint32_t hpPerSecond) {
+            const uint64_t a = uint64_t{hpPerSecond} * (scan + 1) * table.hazardTicks / 60, b = uint64_t{hpPerSecond} * scan * table.hazardTicks / 60;
+            return static_cast<uint16_t>(a - b);
+        };
+        const uint16_t cap = perScan(table.hazardCapHpPerSecond);
+        const uint16_t amount = std::min(perScan(table.frostHpPerSecond), cap);
         if (amount == 0) return;
-        for (const auto& [player, f] : ctx.frost)
-            if (tick >= f.firstTick + table.frostDelayTicks) {
-                out.damage.push_back(SpellDamage{player, amount, f.source, f.spell, kFrostCause});
+        for (const auto& [player, f] : ctx.frost) {
+            const auto taken = hazards.find(player);
+            const uint16_t hurt = std::min<uint16_t>(amount, static_cast<uint16_t>(cap - (taken == hazards.end() ? 0 : taken->second)));
+            if (hurt > 0 && tick >= f.firstTick + table.frostDelayTicks) {
+                out.damage.push_back(SpellDamage{player, hurt, f.source, f.spell, kFrostCause});
                 ++out.hazardHits;
             }
+        }
         for (const auto& [goblin, f] : ctx.goblinFrost)
             if (tick >= f.firstTick + table.frostDelayTicks) {
                 out.damage.push_back(GoblinSpellHit(goblin, amount, f.source, f.spell, kFrostCause));

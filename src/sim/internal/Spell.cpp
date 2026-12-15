@@ -623,7 +623,7 @@ namespace vortex::sim {
         {   // Ice Peaks: frost spikes round the aim's floor and a Chill zone over them.
             SpellDef& s = t.spells[kIcePeaks];
             s.built = true;
-            // Ice Peaks (the owner's remake of 2026-12-14): spikes 1.5 m high round the aim's floor, 0.75 m apart, 3 on a tap
+            // Ice Peaks: spikes 1.5 m high round the aim's floor, 0.75 m apart, 3 on a tap
             // and 5 at a full charge. They have no collider (foliage flags): players and foes walk through them and are
             // frosted (the Chill zone over them slows; the server's Frost burns after a delay). 10 s, then they unknit.
             s.riseMax = U16(V(1.5));

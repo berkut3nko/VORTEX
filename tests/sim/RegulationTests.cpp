@@ -170,7 +170,7 @@ TEST(Regulation, BarSpellsHitHarderThanTheBlast) {
         std::printf("regulation: spell %u: %u per cast (direct %u zone %u splash %u scorch %u burn %u ticks), flight %u ticks, damage at %u ticks, mana %u\n",
                     s, PerCast(s), d.directDamage, d.zoneDamage, d.splashDamage, d.scorchDamage, d.burnTicks, flight, zone, (d.manaCost + 59u) / 60u);
     }
-    // Before the regulation of 2026-12-01. Ice Peaks (spell 7 since 2026-12-14) hurts only by its Frost over time.
+    // Before the regulation of 2026-12-01. Ice Peaks (spell 7) hurts only by its Frost over time.
     const std::pair<sim::SpellId, uint32_t> before[] = {
         {sim::kMoltenPour, 20}, {sim::kPitchfall, 20}, {sim::kMeteorLeap, 15},  {sim::kRuneTrap, 15}, {sim::kWildfire, 20},
         {sim::kRebarLance, 30}, {sim::kShatterSpike, 25},

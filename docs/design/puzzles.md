@@ -29,7 +29,7 @@ summit tower design on `feature/summit-tower` (`summit-tower.md`, stages tower-1
 2. **Sensors read state that already exists.** Voxel ids (burning, hot, slag, ice, rime, floe, knit, water), zones
    (`sim::ZoneSet`: Impulse, Lift, Shove), bodies (crates, rubble, loads) and players' feet. A spell solves a puzzle
    because of what it does to the world, not because a script asked for its name. So the combos of magic.md work in
-   puzzles with no extra code: a Frost rune is lit by Flash Freeze, by Permafrost Climb, or by Rune Trap's ice patch.
+   puzzles with no extra code: a Frost rune is lit by Flash Freeze, by Ice Peaks, or by Rune Trap's ice patch.
 3. **The device tells the player the spell.** The rule of magic.md "Readability rules" 1 holds for devices: **the
    element is the colour and the material; the form is the shape.** A cyan basin (Flow shape) wants Frost poured or
    frozen into it; an orange chimney (Plume shape) wants Thermal that rises. Puzzles never need a text to be solved;
@@ -52,7 +52,7 @@ summit tower design on `feature/summit-tower` (`summit-tower.md`, stages tower-1
 |---|---|---|
 | Element switch | **Rune**: a stone with a glyph in one element's colour and one form's shape; lit while its sensor holds | the element on the glyph, by any spell of that element that leaves the right ids or zone in the box |
 | Lighting braziers | **Brazier**: an iron bowl of pitch-soaked timber; lit while burning ids are in its bowl; stays lit for its `holdTicks` (default 20 s) after the fire dies | Fireball, Pitchfall, Wildfire, Firestorm Sweep, Meltdown Beam; put out by any Frost spell (douse) |
-| Freezing water to cross it | **Cistern crossing**: a channel of authored water (fixed level) too wide to jump | Flash Freeze (floe bridge, 15 s); Permafrost Climb on a pier's face; a Rising Spire bridge as the dear answer |
+| Freezing water to cross it | **Cistern crossing**: a channel of authored water (fixed level) too wide to jump | Flash Freeze (floe bridge, 15 s); a Rising Spire bridge as the dear answer |
 | Wind that carries or pushes | **Vane** (a wheel that turns one step per Pressure zone that meets it) and **shafts** (a tall shaft where only lift reaches the top) | Updraft (lift), Punch (shove), Dash (impulse along the path) |
 | Pressure plates, weights | **Plate**: a stone slab that sinks under a weight; weight from players, bodies and conjured matter | stand on it; drop a crate (Q) or carry one (LMB); lay a Barricade Wave or a Molten Pour pile on it (knit voxels weigh) |
 | Timed trials | **Trial**: a start plate opens a seal for N seconds (`autoReturnTicks`); reach the goal before it closes | the movement spells: Dash, Updraft, Meteor Leap, Rising Spire |

@@ -33,7 +33,7 @@ export namespace vortex::sim {
     inline constexpr SpellId kRisingSpire = MakeSpell(Form::Plume, Element::Metal);       // 4
     inline constexpr SpellId kWildfire = MakeSpell(Form::Plume, Element::Thermal);       // 5
     inline constexpr SpellId kUpdraft = MakeSpell(Form::Plume, Element::Pressure);       // 6
-    inline constexpr SpellId kIcePeaks = MakeSpell(Form::Plume, Element::Frost);         // 7 (Permafrost Climb until 2026-12-14)
+    inline constexpr SpellId kIcePeaks = MakeSpell(Form::Plume, Element::Frost);         // 7
     inline constexpr SpellId kRebarLance = MakeSpell(Form::Pierce, Element::Metal);      // 8
     inline constexpr SpellId kFireball = MakeSpell(Form::Pierce, Element::Thermal);      // 9 (the Meltdown Beam until 2026-12-09)
     inline constexpr SpellId kDash = MakeSpell(Form::Pierce, Element::Pressure);         // 10

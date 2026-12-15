@@ -2092,7 +2092,7 @@ TEST(Traps, TheWireCarriesTheTrapKindsAndTheCause) {
     ASSERT_TRUE(net::Decode(net::Encode(k), back));
     EXPECT_EQ(back.cause, sim::DamageCause::Trap);
     EXPECT_EQ(static_cast<uint8_t>(sim::DamageCause::Trap), 8);
-    EXPECT_EQ(net::kProtocolVersion, 34);
+    EXPECT_EQ(net::kProtocolVersion, 36);
     EXPECT_EQ(static_cast<uint8_t>(scene::MechanismKind::Drop), 12);
     EXPECT_EQ(static_cast<uint8_t>(scene::MechanismKind::Blade), 16);
 }

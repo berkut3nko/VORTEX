@@ -1877,7 +1877,8 @@ zones of every kind across two clients, a truncation among them) gives **0 corre
   `frostHpPerSecond` (6 HP/s, within the hazard cap) as `DamageCause::Frost`, credited to the caster: the server's
   damage path applies the party and `friendly_fire` rules. Burning ends it at once. A frosted goblin or gang member steps
   `frostSlowQ` (6/16) slower (`sim::SlowFrostedFoes`); a player is slowed by the zone's Chill, as by any Chill. An
-  Ice Peaks zone ends on the first scan with no `frost_spike` left in its spikes' middle columns.
+  Ice Peaks zone ends early when a scan finds no `frost_spike` in its spikes' middle columns (melted, broken): Frost stops
+  at once, the Chill one zone lead later (24 ticks, the rule of every `ZoneCancel`).
 - **Fall damage** after a Lift waits until landing: a launched player who lands takes none for that fall (`Lifted`), so
   a juggle sets up shots and never kills by itself.
 - None of it is predicted: health is server state in the snapshot (M2a).

@@ -555,7 +555,7 @@ TEST(Magic, FlashFreezeFilmsDryGroundAndRootsThenChills) {
     EXPECT_EQ(yard.Count({-4, kG, -28}, {52, kG + 2, 28}, yard.Ids().ice), 0u) << "the ice is gone at 12 s";
 }
 
-// Ice Peaks (magic.md spell 14; the owner's remake of 2026-12-14): spikes of frost ice round the aim's floor, 1.5 m high,
+// Ice Peaks (magic.md spell 14): spikes of frost ice round the aim's floor, 1.5 m high,
 // 3 on a tap and 5 at a full charge, one Chill zone over them; gone at their lifetime.
 TEST(Magic, IcePeaksRaiseSpikesRoundTheAimsFloor) {
     FrostYard yard;
@@ -583,8 +583,10 @@ TEST(Magic, IcePeaksRaiseSpikesRoundTheAimsFloor) {
     ASSERT_EQ(full.refusal, sim::SpellRefusal::None) << sim::ToString(full.refusal);
     EXPECT_EQ(full.stats.steps, 5u);
 
-    while (yard.simulation.Tick() <= r.runTick + yard.table.spells[sim::kIcePeaks].lifetimeTicks) yard.Tick();
-    EXPECT_EQ(yard.Count({18, kG, -12}, {30, kG + 16, 12}, spike), 0u) << "the spikes are gone at 10 s";
+    size_t cancels = 0;
+    while (yard.simulation.Tick() <= full.runTick + yard.table.spells[sim::kIcePeaks].lifetimeTicks + 60u) cancels += yard.Tick().zonesCancelled.size();
+    EXPECT_EQ(yard.Count({18, kG, -60}, {40, kG + 16, 12}, spike), 0u) << "the spikes are gone at 10 s";
+    EXPECT_EQ(cancels, 0u) << "a zone that lives its time ends by itself";
 }
 
 // The spikes have no collider: an enemy walks through them. Inside the zone it is chilled (slowed) and frosted; Frost
@@ -661,9 +663,35 @@ TEST(Magic, FireThawsFrostAndMeltsIcePeaks) {
     EXPECT_EQ(yard.Count({18, kG, -12}, {30, kG + 16, 12}, spike), 0u) << "Heat melts frost spikes to air";
     const uint16_t zoneId = r.zonesStarted[0].zoneId;
     bool cancelled = false;
-    for (int i = 0; i < yard.table.hazardTicks; ++i)
-        for (const auto& [id, end] : yard.Tick().zonesCancelled) cancelled = cancelled || id == zoneId;
+    for (int i = 0; i < yard.table.hazardTicks; ++i) {
+        const uint32_t now = yard.simulation.Tick();
+        for (const auto& [id, end] : yard.Tick().zonesCancelled) {
+            if (id != zoneId) continue;
+            cancelled = true;
+            EXPECT_GE(end, now + yard.table.zoneLeadTicks) << "a client has predicted past the scan's tick";
+        }
+    }
     EXPECT_TRUE(cancelled) << "the zone ends with its spikes";
+}
+
+// Frost shares the hazards' cap: pitch at the feet already takes it all, so both together take no more a second.
+TEST(Magic, FrostAndPitchShareTheHazardCap) {
+    FrostYard yard;
+    ASSERT_TRUE(yard.initialized);
+    yard.Add(2, 0, {3.0f, kGround, 0.0625f});
+    yard.Settle();
+    const sim::CastSpellResult r = yard.Cast(sim::kIcePeaks, 1, 1, glm::dvec3(0.0, kGround + kEye, 0.0625), glm::dvec3(3.0625, kGround, 0.0625));
+    ASSERT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+    yard.Land(r);
+    yard.World().FillBox({22, kG, 4}, {27, kG + 1, 5}, yard.Ids().pitch);
+    yard.ctx.hotUntil = yard.simulation.Tick() + 600;
+    for (int i = 0; i < yard.table.zoneLeadTicks + yard.table.frostDelayTicks + 12; ++i) yard.Tick();
+    ASSERT_TRUE(yard.ctx.frost.contains(2));
+    while (yard.simulation.Tick() % 60 != 0) yard.Tick();
+    uint32_t taken = 0;
+    for (int i = 0; i < 60; ++i)
+        for (const sim::SpellDamage& d : yard.Tick().damage) taken += d.player == 2 ? d.amount : 0u;
+    EXPECT_EQ(taken, yard.table.hazardCapHpPerSecond);
 }
 
 // [foe-1] Goblins are enemies of every caster: one in the zone is frosted, burns after the delay, and steps slower.

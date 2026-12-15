@@ -60,7 +60,7 @@ layout(set = 0, binding = 0, std140) uniform FrameUniforms {
     vec4 playBounds;             // xy = min x / z, zw = max x / z of the session's play bounds (render space, m); zw <= xy: none (offline)
     ivec4 effectLights;          // x effect light count, y first record (two records per light in u_Lights after the shadowed ones), zw 0
     vec4 edgeVignette;           // x damage edge strength 0..1, yz its direction (screen, x right, y down; 0 = none), w direction share (present pass)
-    vec4 edgeColour;             // rgb the edge's colour (linear, after tone mapping), w 0
+    vec4 edgeColour;             // rgb the edge's colour (display values: mixed in after the sRGB encoding), w 0
     vec4 fogSun;                 // x phase g, y sun in-scatter scale (0 = no lobe), z ambient scale, w fog top (zw: fog.md stage 2)
     vec4 fogMist;                // ground mist: x density d0 (1/m; 0 = none), y falloff k (1/m), z base (render space y), w start distance (m)
     vec4 fogLocal;               // x layer density, y dust scale, z cave density (xyz: fog.md stage 2), w largest added density (1/m)

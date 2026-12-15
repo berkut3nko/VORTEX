@@ -185,7 +185,7 @@ export namespace vortex {
         /// request wins. Done by the present pass at no cost, unlike a full-screen quad.
         void DimBackground(float amount);
         float BackgroundDim() const { return m_Dim; }
-        /// @brief An edge round the screen this frame, `strength` 0..1, in `colour` (linear; the own damage's dark red by
+        /// @brief An edge round the screen this frame, `strength` 0..1, in `colour` (display values; the own damage's dark red by
         /// default), drawn by the present pass at no cost. `direction` (screen space, x right, y down; unit or zero) makes
         /// the edge stronger on one side by `directionShare` 0..1. The strongest request wins, with its colour.
         void EdgeVignette(float strength, glm::vec2 direction = glm::vec2(0.0f), float directionShare = 0.0f,
