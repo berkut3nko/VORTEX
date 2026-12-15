@@ -31,9 +31,10 @@ voxel ids).
    the first other voxel: the bed. It reads the grid one time for each chunk the column crosses and one id word for
    each voxel. The bed is 0 for air, for a chunk that is not loaded, for the window floor and for a column of the
    full 15 voxels.
-2. **The G-buffer word.** The world uses palette 0, so bits 8-23 of the material word are free on a world pixel. A
+2. **The G-buffer word.** The world uses palette 0, so bits 8-21 and 23 of the material word are free on a world pixel. A
    water pixel with a column sets bit 23 (`VX_GBUFFER_WATER`) and carries the bed id in bits 8-15 and the depth in
-   bits 16-19. `VxMaterialIndex` returns the voxel id for such a word. Palette numbers stay below 32768.
+   bits 16-19. `VxMaterialIndex` returns the voxel id for such a word. Palette numbers stay below 16384 (bit 22 marks the world's voxels,
+   design/land-detail.md).
 3. **The shading (composite pass).** `ShadeLiquid` mixes the bed colour into the body colour:
    - The bed colour is the bed material's albedo times the surface's accumulated irradiance, times 0.55: a wet bed
      reflects about half of the light a dry one does.

@@ -468,6 +468,19 @@ stage 5 of [design/fog.md](design/fog.md). [pz-1] built; the rest not built. The
 12. **[fog-2], [fog-3]** with the re-check's changes (the moving sun, weather fog, the skip rule); **[phys-5]**'s water
     after [spread-S4]; **[pz-6], [trap-4]** tuning after the owner plays.
 
+### Land detail (planned 2026-12-15)
+
+The owner's request: "every small thing road, rocks, pebble, grass, mointain relief, ground voxel, biome specific
+embient ... pay attention to small details and cheap realistic terrain". Designed in
+[design/land-detail.md](design/land-detail.md). `[ground-1]`, the ground colour map (gradients and soft borders, colour
+only), is built: the client bakes it from the land map and the composite pass blends natural ground into it;
+`--no-land-tint` is the cheap path. Efforts (e):
+
+1. **[ground-2] The calm far slope** (2-3 d) and **[ground-3] A mood for each biome** (3-4 d): colour only.
+2. **[ground-4] Covers, [ground-5] Small things, [ground-6] Roads** (9-12 d): voxels, after the castle terrain, the
+   goblin mines and Ice Peaks are in main, and after the owner agrees.
+3. **[ground-7] Mountain relief** (5 d), then **[ground-8] The mark on the player** (2-3 d); `[ground-9]` is optional.
+
 ### The goblin mines (planned 2026-12-15)
 
 The owner's request: "reworking goblins cave to mines with huge rooms, scaffolding, miners staff, good visual style of

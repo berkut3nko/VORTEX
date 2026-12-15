@@ -124,9 +124,9 @@ namespace {
              {{16, "u_GMaterial"}, {17, "u_GNormal"}, {18, "u_GDepth"}, {19, "u_GVelocity"},
               {20, "u_PrevLighting"}, {21, "u_PrevLightCount"}, {22, "u_PrevDepth"}, {23, "u_PrevNormal"}}},
             {"composite", "fullscreen.vert", "composite.frag", {"u_Frame", "u_Materials", "u_Lights"},
-             {{16, "u_GMaterial"}, {17, "u_GNormal"}, {18, "u_GDepth"}, {19, "u_Lighting"}, {20, "u_LightCount"}}},
+             {{16, "u_GMaterial"}, {17, "u_GNormal"}, {18, "u_GDepth"}, {19, "u_Lighting"}, {20, "u_LightCount"}, {21, "u_LandTint"}}},
             {"composite_fog", "fullscreen.vert", "composite_fog.frag", {"u_Frame", "u_Materials", "u_Lights", "u_FogPuffs"},
-             {{16, "u_GMaterial"}, {17, "u_GNormal"}, {18, "u_GDepth"}, {19, "u_Lighting"}, {20, "u_LightCount"}}},
+             {{16, "u_GMaterial"}, {17, "u_GNormal"}, {18, "u_GDepth"}, {19, "u_Lighting"}, {20, "u_LightCount"}, {21, "u_LandTint"}}},
             {"particles", "particles.vert", "particles.frag", {"u_Frame", "u_Particles", "u_FogPuffs"}, {}},
             {"taa", "fullscreen.vert", "taa.frag", {"u_Frame"},
              {{16, "u_Color"}, {17, "u_History"}, {18, "u_GVelocity"}, {19, "u_GDepth"}}},
@@ -471,7 +471,7 @@ TEST(LayoutContract, FrameUniformsMatchTheGlslBlock) {
         const BlockLayout& block = *blockPtr;
         SCOPED_TRACE(file);
 
-        EXPECT_EQ(block.members.size(), 40u);
+        EXPECT_EQ(block.members.size(), 42u);
         EXPECT_EQ(block.arrayStride, 0u);
 #define VX_EXPECT_FRAME_MEMBER(member) ExpectMember(block, #member, offsetof(FrameUniforms, member))
         VX_EXPECT_FRAME_MEMBER(viewProj);
@@ -514,6 +514,8 @@ TEST(LayoutContract, FrameUniformsMatchTheGlslBlock) {
         VX_EXPECT_FRAME_MEMBER(skyLayer);
         VX_EXPECT_FRAME_MEMBER(skyClouds);
         VX_EXPECT_FRAME_MEMBER(lightFloor);
+        VX_EXPECT_FRAME_MEMBER(landTintMap);
+        VX_EXPECT_FRAME_MEMBER(landTintParams);
 #undef VX_EXPECT_FRAME_MEMBER
 
         // The members are declared in the same order as in C++ and the block is as large as the struct.
@@ -521,7 +523,7 @@ TEST(LayoutContract, FrameUniformsMatchTheGlslBlock) {
             EXPECT_LT(block.members[i - 1].offset, block.members[i].offset) << block.members[i].name;
         }
         if (!block.members.empty()) {
-            EXPECT_EQ(block.members.back().name, "lightFloor");
+            EXPECT_EQ(block.members.back().name, "landTintParams");
             EXPECT_EQ(block.members.back().offset + sizeof(glm::vec4), sizeof(FrameUniforms));
         }
     }
@@ -610,6 +612,31 @@ TEST(LayoutContract, WaterProbeConstantsMatchTheTraversal) {
     EXPECT_LE(voxel::kWaterMaxDepth, 15);
 }
 
+// land-detail.md: the composite pass reads the feature bit and the world bit of the G-buffer's material word by its own
+// copies; the world bit must lie clear of the index, of the water column's fields and of the variation byte.
+TEST(LayoutContract, LandTintConstantsMatchTheGlsl) {
+    std::ifstream stream(std::filesystem::path(VORTEX_TEST_SOURCE_DIR) / "shaders" / "include" / "common.glsl");
+    const std::string text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+    auto after = [&text](const std::string& declaration) -> std::optional<uint32_t> {
+        const size_t at = text.find(declaration);
+        if (at == std::string::npos) return std::nullopt;
+        const size_t value = text.find('=', at + declaration.size());
+        if (value == std::string::npos) return std::nullopt;
+        return static_cast<uint32_t>(std::strtoul(text.c_str() + value + 1, nullptr, 0));
+    };
+    const std::optional<uint32_t> feature = after("const int VX_FEATURE_LAND_TINT");
+    const std::optional<uint32_t> world = after("const uint VX_GBUFFER_WORLD");
+    const std::optional<uint32_t> water = after("const uint VX_GBUFFER_WATER");
+    ASSERT_TRUE(feature.has_value());
+    ASSERT_TRUE(world.has_value());
+    ASSERT_TRUE(water.has_value());
+    EXPECT_EQ(*feature, static_cast<uint32_t>(graphics::Feature_LandTint));
+    EXPECT_EQ(*world & *water, 0u);
+    EXPECT_EQ(*world & 0xFF0FFFFFu, 0u);
+    EXPECT_NE(text.find("(packed & 0x003FFFFFu)"), std::string::npos) << "VxMaterialIndex must mask the world bit out";
+    EXPECT_EQ(*world & 0x003FFFFFu, 0u);
+}
+
 // The surface kind in VxMaterial.params.w is a plain number on both sides: the GLSL constants
 // are read from the source text of common.glsl and compared with the C++ ones.
 TEST(LayoutContract, MaterialSurfaceKindsMatchTheGlslConstants) {
@@ -649,7 +676,8 @@ TEST(LayoutContract, MaterialSurfaceKindsMatchTheGlslConstants) {
     ASSERT_EQ(gpu.size(), static_cast<size_t>(voxel::kPaletteSize));
     EXPECT_FLOAT_EQ(gpu[ids.water].params.w, voxel::kGpuMaterialLiquid);
     EXPECT_FLOAT_EQ(gpu[ids.lava].params.w, voxel::kGpuMaterialLiquid);
-    EXPECT_FLOAT_EQ(gpu[ids.stone].params.w, voxel::kGpuMaterialSolid);
+    EXPECT_FLOAT_EQ(gpu[ids.planks].params.w, voxel::kGpuMaterialSolid);
+    EXPECT_LT(gpu[ids.stone].params.w, voxel::kGpuMaterialSolid);        // ground: minus its share of the ground colour map
     EXPECT_FLOAT_EQ(gpu[ids.glass].params.w, voxel::kGpuMaterialSolid);
     EXPECT_FLOAT_EQ(gpu[ids.planksB1].params.w, voxel::kGpuMaterialBurning);
     EXPECT_FLOAT_EQ(gpu[0].params.w, voxel::kGpuMaterialSolid);          // air
@@ -658,7 +686,8 @@ TEST(LayoutContract, MaterialSurfaceKindsMatchTheGlslConstants) {
         const uint32_t flags = library.Get(voxel::kWorldPalette, static_cast<uint8_t>(i)).flags;
         const float kind = (flags & voxel::MaterialFlag_Liquid) != 0    ? voxel::kGpuMaterialLiquid
                            : (flags & voxel::MaterialFlag_Burning) != 0 ? voxel::kGpuMaterialBurning
-                                                                        : voxel::kGpuMaterialSolid;
+                                                                        : voxel::kGpuMaterialSolid -
+                                                                              library.Get(voxel::kWorldPalette, static_cast<uint8_t>(i)).landTint;
         EXPECT_FLOAT_EQ(gpu[i].params.w, kind) << "material " << i;
     }
 

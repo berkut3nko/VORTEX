@@ -27,6 +27,8 @@
 //
 //  Surfaces and lights
 //    vec3  VxAlbedo(color, variationAmount, variation)   material colour with per-voxel jitter
+//    float VxLandTintShare(tint, above)         share of the ground colour map (land-detail.md)
+//    vec3  VxLandTint(color, map, share, grain, patchNoise)   material colour blended into it
 //    float VxSpecular(n, v, l, roughness)       normalised Blinn-Phong lobe times N.L
 //    float VxLightFalloff(dist, radius)         inverse-square falloff windowed to reach
 //                                               exactly zero at `radius`
@@ -173,6 +175,25 @@ float VxFogAmount(vec3 ro, vec3 rd, float dist, float density, float heightFallo
 vec3 VxAlbedo(vec3 color, float variationAmount, float variation) {
     float scale = 1.0f + variationAmount * (variation * 2.0f - 1.0f);
     return max(color * max(scale, 0.0f), vec3(0.0f));
+}
+
+// Ground colour map (docs/design/land-detail.md). `tint` is Material::landTint: (0, 1] the share itself (grass, sand),
+// (1, 2] the share above 1 for stone and dirt, which take it only near the natural surface.
+//   above   metres of the voxel over the natural ground (below 0: under it)
+float VxLandTintShare(float tint, float above) {
+    float surface = clamp((2.0f - abs(above)) * 0.8f, 0.0f, 1.0f);    // whole within 0.75 m, none beyond 2 m
+    return (tint > 1.0f) ? (tint - 1.0f) * surface : tint;
+}
+
+//   map         the map's colour here
+//   grain       per-voxel value in [-0.5, 0.5], faded to 0 where voxels are near a pixel: it breaks a border's edge up
+//               and gives a field a light grain
+//   patchNoise  smooth noise in [0, 1] over a few metres
+vec3 VxLandTint(vec3 color, vec3 map, float share, float grain, float patchNoise) {
+    float s = clamp(share + share * grain * 0.6f, 0.0f, 1.0f);
+    vec3 toned = mix(color, map, s);
+    float p = (patchNoise - 0.5f) * min(share * 1.5f, 1.0f);
+    return toned * vec3(1.0f + 0.34f * p, 1.0f + 0.22f * p, 1.0f + 0.10f * p);
 }
 
 // Specular highlight of a light in direction `l` seen from direction `v` (both pointing away

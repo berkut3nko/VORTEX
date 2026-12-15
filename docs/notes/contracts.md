@@ -31,6 +31,12 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
 - Above the build ceiling (top of the range) nothing is built: edits are refused whole (`EditReport::outOfBounds`),
   models refused, bodies removed (`Scene::DestroyAbove`). `ViewDistance.EditsAboveTheBuildCeilingAreRefusedWhole`,
   `Simulation.ModelsAboveTheBuildCeilingAreRefusedAndTheSkyAboveItIsAKillPlane`.
+- The ground colour map ([ground-1], `design/land-detail.md`) is presentation only: the client bakes `voxel::LandTint`
+  from the land map, and no voxel, hit or byte reads it. `Material::landTint` is packed as a negative
+  `GpuMaterial::params.w` and is not in `MaterialTableHash`. The G-buffer's material word holds the index in bits 0..21
+  and `VX_GBUFFER_WORLD` in bit 22: only the streaming world's voxels carry it. The generator and the map share one
+  cover rule (`CoverOf`). `LayoutContract.LandTintConstantsMatchTheGlsl`,
+  `LayoutContract.MaterialSurfaceKindsMatchTheGlslConstants`, `LandTint.*`, `LandTintShading.*`.
 - Reverse-Z infinite projection: depth 0 is far, compare with GREATER.
   `ReverseZ.NearPlaneIsOneAndFarPointsApproachZero`.
 - HUD: `vortex::HudQuad` == `VxHudQuad` (binding 10 `u_Hud`), `BitmapFont` 5 x 9 grid == `VX_HUD_CELLS_X/Y`,

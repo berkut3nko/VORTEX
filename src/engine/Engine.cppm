@@ -191,6 +191,9 @@ export namespace vortex {
         /// every frame, and the renderer mirrors it into u_Map. False (and `Map: extent too large ...` logged) for an
         /// extent over the cap: the map stays off. Logs `Map: extent ...`.
         bool SetMapExtent(const voxel::MapExtent& extent);
+        /// @brief The ground colour map of the session's land (docs/design/land-detail.md), drawn from the next frame;
+        /// null: every ground voxel shows its material's colour. Logs `Land tint: ...`.
+        void SetLandTint(std::shared_ptr<const voxel::LandTint> tint);
         /// @brief The map's baker (its image, explored mask, landmarks); null until SetMapExtent started it.
         voxel::MapBaker* Map();
         /// @brief The entities of the game: voxel objects, lights, lifetimes (see scene::Scene).

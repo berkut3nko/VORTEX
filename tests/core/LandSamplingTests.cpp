@@ -5,6 +5,7 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -329,4 +330,100 @@ TEST(LandSampling, TreeBranchesLeaveHeadroomOverTheGround) {
         }
     EXPECT_EQ(low, 0u) << "columns with living wood " << kStep << ".." << kHeadroom << " m over the ground away from a trunk (the lowest "
                        << lowest << " m), the first at voxel x " << first.x << ", z " << first.y;
+}
+
+// The ground colour map (docs/design/land-detail.md "The ground colour map").
+
+TEST(LandTint, TheSamplesShowTheGeneratorsTopVoxels) {
+    const auto map = SampleMap();
+    LandGeneratorSettings s = SampleSettings(*map);
+    s.trees = false;
+    s.structures = false;
+    s.fort = false;
+    // Voxel columns' middles, 8 voxels apart, over the whole island.
+    constexpr float kStep = 1.0f;
+    constexpr int kSide = 72;
+    const glm::vec2 first(-36.0f + 0.5f * s.voxelSize, -36.0f + 0.5f * s.voxelSize);
+    const std::vector<LandGroundSample> samples = SampleLandGround(*map, s, first, kStep, kSide, kSide);
+    ASSERT_EQ(samples.size(), size_t(kSide) * kSide);
+    const auto generator = CreateLandGenerator(map, s);
+    auto chunk = std::make_unique<Chunk>();
+    int dry = 0, same = 0;
+    for (int z = 0; z < kSide; ++z)
+        for (int x = 0; x < kSide; ++x) {
+            const LandGroundSample& g = samples[size_t(x) + size_t(z) * kSide];
+            const float wx = first.x + float(x) * kStep, wz = first.y + float(z) * kStep;
+            EXPECT_EQ(std::bit_cast<uint32_t>(g.height), std::bit_cast<uint32_t>(LandHeight(*map, s, wx, wz)));
+            EXPECT_EQ(g.underwater, LandWaterLevel(*map, s, wx, wz) > g.height);
+            if (g.underwater || x % 4 != 0 || z % 4 != 0) continue;
+            const glm::ivec3 v(int(std::floor(wx / s.voxelSize)), int(std::floor(g.height / s.voxelSize)) - 1, int(std::floor(wz / s.voxelSize)));
+            const glm::ivec3 c(v.x >> 5, v.y >> 5, v.z >> 5);
+            *chunk = Chunk{};
+            if (generator->Generate(c, *chunk).kind != ChunkKind::Dense) continue;
+            ++dry;
+            same += chunk->ids[Chunk::VoxelIndex(v.x & 31, v.y & 31, v.z & 31)] == g.material;
+        }
+    ASSERT_GT(dry, 100);
+    // The samples take the slope over 2 m and the generator over 2 voxels, so single columns at a threshold may differ.
+    EXPECT_GE(same, dry * 8 / 10) << same << " of " << dry;
+}
+
+TEST(LandTint, TheBakeIsRepeatableAndBounded) {
+    const auto map = SampleMap();
+    LandGeneratorSettings s = SampleSettings(*map);
+    MaterialLibrary materials;
+    RegisterDefaultWorldMaterials(materials);
+    const LandTint a = BakeLandTint(*map, s, materials), b = BakeLandTint(*map, s, materials);
+    ASSERT_EQ(a.width, kW);
+    ASSERT_EQ(a.height, kH);
+    EXPECT_EQ(a.texels, b.texels);
+    EXPECT_EQ(a.corner, s.origin);
+    EXPECT_EQ(a.size, glm::vec2(float(kW), float(kH)) * map->cellSize);
+    for (int z = 0; z < kH; ++z)
+        for (int x = 0; x < kW; ++x) {
+            const glm::vec4 t = LandTintTexel(a, x, z);
+            for (int k = 0; k < 3; ++k) {
+                EXPECT_GT(t[k], 0.0f);
+                EXPECT_LT(t[k], 1.0f);
+            }
+            // The texel's height is the ground at its middle, within what 4 m of this island can change.
+            const glm::vec2 at = CellCentre(*map, s, map->Index(x, z));
+            EXPECT_NEAR(t.a, LandHeight(*map, s, at.x, at.y), 1.5f) << x << ", " << z;
+        }
+}
+
+TEST(LandTint, NeighbourTexelsBlendAcrossABiomeBorder) {
+    // Forest meets desert at x = 12 in the island's south: the colour walks from one to the other over several texels.
+    const auto map = SampleMap();
+    const LandGeneratorSettings s = SampleSettings(*map);
+    MaterialLibrary materials;
+    RegisterDefaultWorldMaterials(materials);
+    const LandTint tint = BakeLandTint(*map, s, materials);
+    const int z = 13;
+    const auto redness = [&](int x) {
+        const glm::vec4 t = LandTintTexel(tint, x, z);
+        return t.r / t.g;
+    };
+    const float forest = redness(8), desert = redness(16);
+    ASSERT_GT(desert, forest + 0.3f);
+    float largest = 0.0f;
+    for (int x = 8; x < 16; ++x) largest = std::max(largest, std::abs(redness(x + 1) - redness(x)));
+    EXPECT_LT(largest, 0.75f * (desert - forest));   // without the blur one step holds all of it
+}
+
+TEST(LandTint, OnlyNaturalGroundHasAShare) {
+    MaterialLibrary materials;
+    const WorldMaterials m = RegisterDefaultWorldMaterials(materials);
+    const auto share = [&](uint8_t id) { return materials.Get(kWorldPalette, id).landTint; };
+    for (const uint8_t id : {m.grass, m.grassDry, m.moss, m.litter, m.mud, m.sand, m.snow}) {
+        EXPECT_GT(share(id), 0.0f);
+        EXPECT_LE(share(id), 1.0f);
+        EXPECT_FALSE(materials.Name(kWorldPalette, id).empty());
+    }
+    for (const uint8_t id : {m.dirt, m.gravel, m.stone}) {
+        EXPECT_GT(share(id), 1.0f);   // near the natural surface only
+        EXPECT_LE(share(id), 2.0f);
+    }
+    for (const uint8_t id : {m.stoneDark, m.granite, m.ashlar, m.basalt, m.brick, m.planks, m.wood, m.leaves, m.water, m.scorched, m.stoneRimed, m.ice})
+        EXPECT_EQ(share(id), 0.0f) << materials.Name(kWorldPalette, id);
 }

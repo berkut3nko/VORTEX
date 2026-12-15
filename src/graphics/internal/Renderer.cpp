@@ -404,6 +404,14 @@ namespace vortex::graphics {
             std::vector<VkBufferCopy> copies;
         };
 
+        /// GPU copy of the ground colour map (u_LandTint, docs/design/land-detail.md): 1 x 1 and empty without a land.
+        struct LandTintGpu {
+            Image image;
+            const voxel::LandTint* source = nullptr;   ///< only compared: the caller may have freed it
+            glm::vec2 corner{0.0f}, size{0.0f};
+            bool current = false;
+        };
+
         /// Result of building the per-frame buffers.
         struct FrameData {
             uint32_t frontCount = 0;
@@ -449,6 +457,7 @@ namespace vortex::graphics {
         std::unique_ptr<PipelineSet> pipelines;
         VoxelGpu voxels;
         MapGpu mapGpu;
+        LandTintGpu landTintGpu;
 
         // --- temporal state ---
         bool historyValid = false;
@@ -922,6 +931,8 @@ namespace vortex::graphics {
         }
 
         void DestroyVoxelStore() {
+            DestroyImage(*device, landTintGpu.image);
+            landTintGpu = LandTintGpu{};
             DestroyBuffer(*device, mapGpu.buffer);
             mapGpu = MapGpu{};
             DestroyBuffer(*device, voxels.materials);
@@ -965,6 +976,7 @@ namespace vortex::graphics {
             v.gridWorld = 0;
             v.materialSource = nullptr;
             std::fill(mapGpu.pages.begin(), mapGpu.pages.end(), uint64_t{0});
+            landTintGpu.current = false;
             const uint32_t end = std::min(v.capacity, store.HighWaterMark());
             for (uint32_t slot = 0; slot < end; ++slot) {
                 if (store.IsAllocated(slot)) EnqueueSlot(slot);
@@ -980,6 +992,39 @@ namespace vortex::graphics {
                                world->VoxelSize() > 0.0f;
             if (!valid && ReportOnce("world-grid")) Log::Error("Renderer: the world grid does not match its window size; the world is not drawn");
             return valid ? world : nullptr;
+        }
+
+        /// Uploads the ground colour map when the frame names another one (once at the start of a land). Without a map the
+        /// image is one empty texel, which the pass still binds.
+        void SyncLandTint(FrameContext& frame, const voxel::LandTint* tint) {
+            if (tint != nullptr && tint->Empty()) tint = nullptr;
+            if (landTintGpu.image && landTintGpu.current && landTintGpu.source == tint) return;
+            static constexpr uint64_t kNone = 0;
+            const VkExtent2D extent = tint != nullptr ? VkExtent2D{static_cast<uint32_t>(tint->width), static_cast<uint32_t>(tint->height)} : VkExtent2D{1, 1};
+            const VkDeviceSize bytes = VkDeviceSize{extent.width} * extent.height * sizeof(uint64_t);
+            Buffer staging = CreateBuffer(*device, bytes, 0, BufferKind::Staging, "land tint staging");
+            Image image = CreateImage2D(*device, VK_FORMAT_R16G16B16A16_SFLOAT, extent, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, "u_LandTint");
+            if (!staging || !image) {
+                DestroyBuffer(*device, staging);
+                DestroyImage(*device, image);
+                if (ReportOnce("land-tint")) Log::Error("Renderer: the ground colour map of {} x {} texels could not be made", extent.width, extent.height);
+                return;
+            }
+            std::memcpy(staging.mapped, tint != nullptr ? tint->texels.data() : &kNone, static_cast<size_t>(bytes));
+            Flush(staging);
+            TransitionImage(frame.cmd, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            VkBufferImageCopy region{};
+            region.imageSubresource = VkImageSubresourceLayers{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            region.imageExtent = VkExtent3D{extent.width, extent.height, 1};
+            vkCmdCopyBufferToImage(frame.cmd, staging.handle, image.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+            TransitionImage(frame.cmd, image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            DeferDestroy(frame, staging);
+            if (landTintGpu.image) {
+                Device* dev = device;
+                Image old = landTintGpu.image;
+                frame.deletions.Push([dev, old]() mutable { DestroyImage(*dev, old); });
+            }
+            landTintGpu = LandTintGpu{image, tint, tint != nullptr ? tint->corner : glm::vec2(0.0f), tint != nullptr ? tint->size : glm::vec2(0.0f), true};
         }
 
         /**
@@ -1350,6 +1395,14 @@ namespace vortex::graphics {
                 stats.lightFloor = std::min(floorLuminance, 1.0f);
                 stats.exposure = u.ambientParams.w;
             }
+            // land-detail.md: the map's corner in render space; the window's origin moves by whole chunks.
+            u.landTintMap = glm::vec4(0.0f);
+            u.landTintParams = glm::vec4(0.0f);
+            if (const LandTintGpu& tint = landTintGpu; tint.size.x > 0.0f && tint.size.y > 0.0f) {
+                u.landTintMap = glm::vec4(static_cast<float>(static_cast<double>(tint.corner.x) - origin.x),
+                                          static_cast<float>(static_cast<double>(tint.corner.y) - origin.z), 1.0f / tint.size.x, 1.0f / tint.size.y);
+                u.landTintParams = glm::vec4(settings.landTint ? 1.0f : 0.0f, static_cast<float>(origin.y), 0.0f, 0.0f);
+            }
             // lighting.frag "Distance budgets": 0 (or a value that is not finite) turns a budget off.
             const auto budgetDistance = [](float metres) { return std::isfinite(metres) ? std::max(metres, 0.0f) : 0.0f; };
             u.lodParams = glm::vec4(budgetDistance(settings.farPeriodDistance), budgetDistance(settings.detailDistance), kDetailFadeStart, 0.0f);
@@ -1558,6 +1611,7 @@ namespace vortex::graphics {
             if (settings.checkerboardLighting) features |= Feature_Checkerboard;
             if (settings.skyDetail) features |= Feature_SkyDetail;
             if (settings.waterDepth) features |= Feature_WaterDepth;
+            if (settings.landTint && landTintGpu.size.x > 0.0f) features |= Feature_LandTint;
             u.counts = glm::ivec4(static_cast<int>(instanceCount), static_cast<int>(bvhCount), static_cast<int>(lightCount),
                                   static_cast<int>(frameIndex & 0x7FFFFFFFu));
             const float hudDim = std::isfinite(input.hudDim) ? std::clamp(input.hudDim, 0.0f, 1.0f) : 0.0f;
@@ -1722,10 +1776,11 @@ namespace vortex::graphics {
             TransitionImage(cmd, targets.hdr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 
             const std::array<VkRenderingAttachmentInfo, 1> colors = {ColorClear(targets.hdr, kClearZero)};
-            const std::array<TextureBinding, 5> textures = {
+            const std::array<TextureBinding, 6> textures = {
                 TextureBinding{"u_GMaterial", targets.gMaterial.view, nearestSampler},
                 TextureBinding{"u_GNormal", targets.gNormal[cur].view, nearestSampler},
                 TextureBinding{"u_GDepth", targets.depth[cur].view, nearestSampler},
+                TextureBinding{"u_LandTint", landTintGpu.image.view, linearSampler},
                 TextureBinding{"u_Lighting", targets.lighting[cur].view, nearestSampler},
                 TextureBinding{"u_LightCount", targets.lightCount[cur].view, nearestSampler},
             };
@@ -1989,6 +2044,7 @@ namespace vortex::graphics {
             if (frame.queryPool != VK_NULL_HANDLE) vkCmdResetQueryPool(cmd, frame.queryPool, 0, kQueryCount);
 
             BeginPass(frame, Pass::Upload);
+            SyncLandTint(frame, input.landTint);
             SyncVoxelData(frame, input);
             EndPass(frame, Pass::Upload);
             if (targets.needsClear) ClearHistoryTargets(cmd);
