@@ -94,9 +94,11 @@ it at once. An input is always a sensor's device, never a seal.
 of it. A client (and the offline game) shows the lit glyph while `p` is at 7/8 of `maxPos` or more, and lets it pulse
 while the newest target is below `maxPos`. So both show the same picture from the mechanism alone.
 
-**A brazier keeps its fuel.** Its bowl holds timber in the world (`fuel`, a box of `planks`). Fire burns it out and a blast
+**Worn matter comes back.** Its bowl holds timber in the world (`fuel`, a box of `planks`). Fire burns it out and a blast
 carves it. When the brazier is dark and its box held no fire for 2 s, the puzzle step lays the box full again as one
 `FillBox` operation, which a server emits like any other. So a Fireball lights a brazier as often as the player wants.
+The dais of a face comes back in the same way, because rime needs its stone. The ground under every device is bedrock: no
+blast can deepen a pit or a floor past its sensor's box.
 
 **Sensors** (`sim::Sensor`, in `vortex.sim`, GPU-free; server and offline only, never on a client):
 
@@ -140,12 +142,16 @@ builds a site within 48 m of a player from the site's plan plus its store entrie
 inputs), at most 48 live devices. It takes the site away past 64 m. **One zone holds a site.** The zone that built it
 keeps it while one of its players is within 64 m; only then may another zone build it. The store keeps the full state of
 every device (position, lit, spent, the last tick its condition held), so a split or a merge moves a half-solved puzzle
-and loses nothing. This also keeps the double-door case out (ROADMAP "Now").
+and loses nothing. A player of another zone sees no devices at a held site. Ordinary zones merge at about 80 m, so this
+happens only at the edge of the village zone (a member leaves it at 130 m) and of the castle event zone: a site stands more
+than 194 m from the village's middle or well inside it, and outside the dome. This also keeps the double-door case out (ROADMAP "Now").
 
 **The matter of a site (`[pz-2]`).** Until `[pz-5]` places shrines in the land plan, a server gets its sites as a list
 (`net::Server::SetPuzzles`: template, key, origin). The first zone that builds a site lays its matter as ordinary
 operations, mirrored and kept in the edit store. Idle regeneration of any cell that the site meets makes the server forget
 the site: its store entries, its lights and that its matter lies. The next visit lays it again, unsolved.
+`SetPuzzles` refuses a site that leaves the play area, meets a spawn area (its spells are refused there), the castle's dome
+(the castle's reset makes those chunks again) or another site.
 
 ## Quests and progress
 

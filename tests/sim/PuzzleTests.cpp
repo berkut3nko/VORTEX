@@ -520,6 +520,7 @@ TEST(Puzzles, NoTemplateIsSolvedWithoutSpells) {
 TEST(Puzzles, WrongElementDoesNotSolve) {
     // Each step's spell replaced by the same form's spell of each other element. Allowed alternates (puzzles.md: the
     // sensor reads world state, not the spell): Molten Pour's slag is hot, so it lights a Heat rune as Pitchfall does.
+    std::string refused;
     for (const std::string_view name : sim::PuzzleTemplateNames()) {
         Shrine base(name, false);
         ASSERT_TRUE(base.built);
@@ -534,10 +535,34 @@ TEST(Puzzles, WrongElementDoesNotSolve) {
                 ASSERT_TRUE(s.stamped);
                 std::vector<sim::SpellId> spells = right;
                 spells[k] = wrong;
-                EXPECT_EQ(s.Solve(spells, Budget(s.t)), 0) << name << ": step " << k << " with spell " << static_cast<int>(wrong);
+                std::string why;
+                EXPECT_EQ(s.Solve(spells, Budget(s.t), &why), 0) << name << ": step " << k << " with spell " << static_cast<int>(wrong);
+                // A refused cast proves nothing: every spell that the spot refuses is named here.
+                refused += why.empty() ? std::string() : std::string(name) + " spell " + std::to_string(static_cast<int>(wrong)) + " " + why + "\n";
                 if (const int32_t d = s.t.solution[k].device; d >= 0)
                     EXPECT_FALSE(s.Device(static_cast<size_t>(d)).lit) << name << ": device " << d << " lit by spell " << static_cast<int>(wrong);
             }
+    }
+    EXPECT_EQ(refused, "");
+}
+
+// No soft lock after a fight in the shrine: blasts at every device, a rest, then the solution still opens the seal.
+TEST(Puzzles, ABlastedSiteIsStillSolvable) {
+    for (const std::string_view name : sim::PuzzleTemplateNames()) {
+        SCOPED_TRACE(name);
+        Shrine s(name);
+        ASSERT_TRUE(s.stamped);
+        for (int round = 0; round < 6; ++round)
+            for (size_t i = 0; i < s.Seal(); ++i) {
+                const sim::Sensor& sensor = s.Device(i).spec.sensor;
+                const glm::dvec3 at = 0.5 * glm::dvec3(sensor.min + sensor.max);
+                sim::Blast(s.simulation, voxel::QuantizeSphere(at, 1.0 / kVoxel), voxel::QuantizePower(6.0f));
+                s.Run(1);
+            }
+        s.Run(600);
+        EXPECT_FALSE(s.Solved());
+        std::string why;
+        EXPECT_GT(s.Solve(SolutionSpells(s.t), Budget(s.t), &why), 0) << why;
     }
 }
 

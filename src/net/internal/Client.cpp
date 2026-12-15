@@ -384,7 +384,7 @@ namespace vortex::net {
         const auto stepMechanisms = [&s](const sim::PlayerInput& input) {
             if (s.state != ClientState::Playing || !s.simulation) return;
             s.PoseHeld(input);
-            sim::StepMechanisms(*s.simulation, s.predicting ? s.nextTick - 1 : s.PoseTick(), false);
+            sim::StepMechanisms(*s.simulation, MechanismTick(), false);
         };
         if (!s.predicting || s.state != ClientState::Playing || !s.simulation) {
             stepMechanisms(controls);
@@ -477,6 +477,7 @@ namespace vortex::net {
     const sim::PlayerState& Client::Player() const { return m_Impl->player; }
     glm::vec3 Client::PlayerViewPosition() const { return m_Impl->player.position + m_Impl->offset; }
     uint32_t Client::PredictTick() const { return m_Impl->nextTick; }
+    uint32_t Client::MechanismTick() const { return m_Impl->predicting ? m_Impl->nextTick - 1 : m_Impl->PoseTick(); }
     std::vector<RemotePlayerView> Client::RemotePlayers() const {
         const Impl& s = *m_Impl;
         return s.remotes.Sample(s.serverTime.Now());

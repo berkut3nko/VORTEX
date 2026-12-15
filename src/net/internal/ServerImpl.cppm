@@ -1076,11 +1076,14 @@ namespace vortex::net {
         struct PuzzleServerStats {
             uint64_t laid = 0, refused = 0, built = 0, removed = 0, forgotten = 0, solved = 0, lit = 0, dark = 0, wrongOrders = 0, moves = 0, ops = 0;
             uint32_t maxLive = 0;                            ///< the most devices one zone held
+            double maxLayMs = 0.0;                           ///< the longest lay of one site's matter
             double maxStepMs = 0.0;                          ///< the longest StepPuzzles of one zone
         } puzzleStats;
         void SetPuzzles(std::span<const PuzzleSiteDesc> sites);
         void StepPuzzleSites();                              // every tick after StepDoors: every kDoorStepTicks, each zone's set
         void StepPuzzles();                                  // per zone, after the spells and the fire, before the mechanisms' step
+        /// Why a site cannot stand there (docs/design/puzzles.md "Where state lives"), or null.
+        const char* BadPuzzlePlace(const sim::PuzzleTemplate& t) const;
         bool LayPuzzle(const sim::PuzzlePlacement& p);       // the current zone lays a site's matter and its lights
         void ReplicateSite(const sim::PuzzleSite& site);
         void DespawnLights(std::span<const uint32_t> ids);

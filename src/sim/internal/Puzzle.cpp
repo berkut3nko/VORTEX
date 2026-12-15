@@ -249,10 +249,11 @@ namespace vortex::sim {
                 return Device(std::move(tm), scene::MechanismKind::Rune, element, form, sensor, Metres(x, 0.75, z));
             }
 
-            /// A Thermal basin: a pit 1 m square and 0.5 m deep in a border of dark stone 1.5 m square, flush with the floor
-            /// (a raised rim stopped the aim ray and the pitch's flow outside it); its rune stands north of it.
+            /// A Thermal basin: a pit 1 m square and 0.5 m deep in a border 1.5 m square, flush with the floor (a raised rim
+            /// stopped the aim ray and the pitch's flow outside it); its rune stands north of it. Bedrock: a pit that blasts
+            /// had deepened would hold the pitch under its sensor's box.
             uint32_t Basin(double x, double z, uint16_t holdTicks, int pips = 0) {
-                Box(x - 0.75, -0.75, z - 0.75, x + 0.75, 0.0, z + 0.75, m.stoneDark);
+                Box(x - 0.75, -0.75, z - 0.75, x + 0.75, 0.0, z + 0.75, m.bedrock);
                 Box(x - 0.5, -0.5, z - 0.5, x + 0.5, 0.0, z + 0.5, 0);
                 Sensor heat;
                 heat.kind = SensorKind::Heat;
@@ -263,8 +264,10 @@ namespace vortex::sim {
                 return Rune(Element::Thermal, Form::Flow, x, z - 1.0, heat, pips);
             }
 
-            /// A broad face: a dais of dark stone 2 m square (rime takes on it), its rune north of it.
+            /// A broad face: a dais of dark stone 2 m square (rime takes on it) over bedrock, its rune north of it. Blasts
+            /// carve the dais (rime does not take on bedrock): it comes back as a brazier's fuel does.
             uint32_t Face(SensorKind kind, Element element, double x, double z, uint16_t threshold, uint16_t holdTicks, int pips = 0) {
+                Box(x - 1.0, -0.75, z - 1.0, x + 1.0, 0.0, z + 1.0, m.bedrock);
                 Box(x - 1.0, 0.0, z - 1.0, x + 1.0, 0.125, z + 1.0, m.stoneDark);
                 Sensor s;
                 s.kind = kind;
@@ -272,7 +275,11 @@ namespace vortex::sim {
                 s.max = At(x + 1.0, 1.0, z + 1.0);
                 s.threshold = threshold;
                 s.holdTicks = holdTicks;
-                return Rune(element, Form::Burst, x, z - 1.25, s, pips);
+                const uint32_t i = Rune(element, Form::Burst, x, z - 1.25, s, pips);
+                t.devices[i].fuelMin = At(x - 1.0, 0.0, z - 1.0);
+                t.devices[i].fuelMax = At(x + 1.0, 0.125, z + 1.0);
+                t.devices[i].fuel = m.stoneDark;
+                return i;
             }
 
             /// A brazier: an iron bowl 1.25 m square and 0.875 m high round 0.5 m of timber on a bedrock foot (a Fireball
@@ -303,7 +310,8 @@ namespace vortex::sim {
             /// A plate: a slab `side` metres square and 0.25 m thick on the floor; it sinks by half its thickness.
             uint32_t Plate(Element element, double x, double z, double side, uint16_t kilograms) {
                 const glm::ivec3 size(V(side), std::max(2, V(0.25)), V(side));
-                // The recess it sinks into.
+                // The recess it sinks into, over bedrock.
+                Box(x - side / 2.0, -0.75, z - side / 2.0, x + side / 2.0, -0.125, z + side / 2.0, m.bedrock);
                 Box(x - side / 2.0, -0.125, z - side / 2.0, x + side / 2.0, 0.0, z + side / 2.0, 0);
                 TemplateMechanism tm;
                 tm.model = MakeModel(size, "plate", [&](int xx, int y, int zz) {
@@ -461,6 +469,7 @@ namespace vortex::sim {
             b.Box(-5.25, 0.0, -3.5, -2.25, 6.75, -0.5, m.granite);
             b.Box(-5.0, 0.0, -3.25, -2.5, 6.5, -0.5, m.bedrock);
             b.Box(-4.75, 0.0, -3.0, -2.75, 6.75, -0.5, 0);
+            b.Box(-4.75, -0.75, -3.0, -2.75, 0.0, -0.5, m.bedrock);   // the foot the gust rises from
             // The mark the glyph arm must point at: half a turn, under the wheel.
             b.Box(-3.875, 4.375, -3.0, -3.625, 4.625, -2.875, m.gold);
             const auto vane = static_cast<uint8_t>(b.Vane(-3.75, 5.5, -3.0, 2));
@@ -874,19 +883,23 @@ namespace vortex::sim {
             else d.spent = false;
         }
 
-        /// A dark brazier without fire gets its timber back, once its chunks rested for kRefuelTicks and nobody stands in it.
+        /// A dark device whose condition does not hold gets its worn matter back (a brazier its timber, a face its dais),
+        /// once its chunks rested for kRefuelTicks and nobody stands in it.
         void Refuel(Simulation& simulation, const PuzzleSite& site, PuzzleDevice& d, uint32_t tick, std::span<const glm::vec3> feet,
                     std::vector<WorldOp>* ops) {
             if (d.spec.fuel == 0 || !d.fuelDue || d.lit || d.holds || tick < d.changed + kRefuelTicks) return;
             const voxel::World& world = simulation.World();
             if (CountFeet(feet, world.VoxelSize(), d.spec.fuelMin, d.spec.fuelMax) != 0) return;
-            d.fuelDue = false;
             const glm::ivec3 extent = d.spec.fuelMax - d.spec.fuelMin;
             uint32_t full = 0;
             ForEachId(world, d.spec.fuelMin, d.spec.fuelMax, [&](uint8_t id, uint32_t n) { full += id == d.spec.fuel ? n : 0u; });
-            if (full == static_cast<uint32_t>(extent.x * extent.y * extent.z)) return;
+            if (full == static_cast<uint32_t>(extent.x * extent.y * extent.z)) {
+                d.fuelDue = false;
+                return;
+            }
+            d.changed = tick;   // an operation the server refuses is tried again after the same rest
             const WorldOp op = WorldOp::Box(d.spec.fuelMin, d.spec.fuelMax, d.spec.fuel);
-            Log::Info("Puzzle: {} (site {}): a brazier has its timber back at tick {}", site.name, site.key, tick);
+            Log::Info("Puzzle: {} (site {}): device {} has its matter back at tick {}", site.name, site.key, &d - site.devices.data(), tick);
             if (ops) ops->push_back(op);
             else ApplyOp(simulation.World(), op);
         }
@@ -1073,22 +1086,24 @@ namespace vortex::sim {
                                       const DeviceBudget& budget) {
         DeviceStepResult out;
         if (players.empty()) return out;
-        const PuzzlePlacement* best = nullptr;
-        double nearest = budget.buildMetres;
+        std::vector<std::pair<double, const PuzzlePlacement*>> near;
         for (const PuzzlePlacement& p : plan) {
             const double d = NearestPlayer(p, players, simulation.World().VoxelSize());
-            if (d > nearest || Holds(p.key) || (taken && taken(p.key)) || Live() + p.t.devices.size() > budget.maxLive) continue;
+            if (d > budget.buildMetres || Holds(p.key) || (taken && taken(p.key)) || Live() + p.t.devices.size() > budget.maxLive) continue;
             bool loaded = true;
             const glm::ivec3 lo = voxel::VoxelToChunk(p.t.min), hi = voxel::VoxelToChunk(p.t.max - 1);
             for (int z = lo.z; z <= hi.z && loaded; ++z)
                 for (int y = lo.y; y <= hi.y && loaded; ++y)
                     for (int x = lo.x; x <= hi.x && loaded; ++x) loaded = simulation.World().IsChunkLoaded({x, y, z});
-            if (!loaded) continue;
-            nearest = d;
-            best = &p;
+            if (loaded) near.emplace_back(d, &p);
         }
-        if (!best || (!best->matter && !(lay && lay(*best)))) return out;
-        if (StampPuzzle(simulation, puzzles, best->t, best->key, false)) out.built.push_back(best->key);
+        std::stable_sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        // The nearest one that can be built: a site whose matter must wait does not hold up the others.
+        for (const auto& [d, p] : near) {
+            if (!p->matter && !(lay && lay(*p))) continue;
+            if (StampPuzzle(simulation, puzzles, p->t, p->key, false)) out.built.push_back(p->key);
+            break;
+        }
         return out;
     }
 

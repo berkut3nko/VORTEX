@@ -54,7 +54,7 @@ export namespace vortex::sim {
     inline constexpr uint32_t kPlayerWeight = 80;
     /// @brief Cold voxels in a brazier's bowl that put it out at once.
     inline constexpr uint32_t kDouseVoxels = 6;
-    /// @brief Ticks without a change and without fire before a dark brazier gets its fuel back.
+    /// @brief Ticks without a change and without fire before a dark device gets its fuel box back.
     inline constexpr uint32_t kRefuelTicks = 120;
     /// @brief A rune's travel: 0 dark .. kRuneLit lit (the glow; a partial count shows as p = 512 x count / threshold).
     inline constexpr int16_t kRuneLit = 1024;
@@ -108,8 +108,8 @@ export namespace vortex::sim {
         uint32_t mechanism = 0;
         Sensor sensor;                                  ///< every kind but a seal
         std::vector<uint8_t> inputs;                    ///< Seal only: its `requires` list, indices of devices that are no seal
-        glm::ivec3 fuelMin{0}, fuelMax{0};              ///< Brazier: the bowl's timber, world voxels [min, max); empty: none
-        uint8_t fuel = 0;                               ///< its id
+        glm::ivec3 fuelMin{0}, fuelMax{0};              ///< matter that wears and comes back (a brazier's timber, a face's dais), world voxels [min, max)
+        uint8_t fuel = 0;                               ///< its id; 0: none
         glm::dvec3 middle{0.0};                         ///< world metres: where the hint measures from
     };
 
@@ -202,7 +202,7 @@ export namespace vortex::sim {
         uint32_t lastPresence = 0;  ///< last tick a Presence or Weight sensor was tested
         uint32_t conjured = 0;      ///< Weight: the conjured matter's kg at the last voxel test
         uint32_t changed = 0;       ///< last tick a chunk under the box changed
-        bool fuelDue = false;       ///< a brazier's fuel may be gone since `changed`
+        bool fuelDue = false;       ///< the fuel box may have lost matter since `changed`
         bool lit = false;           ///< at its end (or going there); a vane at its wanted quarter; a seal open
         bool spent = false;         ///< PuzzleEntry_Spent
         int16_t shown = -1;         ///< the target of the device's newest segment
@@ -263,7 +263,7 @@ export namespace vortex::sim {
      * that are due (a voxel sensor when a chunk under its box changed, Wind every tick, Presence and Weight every
      * kPresenceTestTicks), drives each device toward its end (lit after `armTicks` of the condition, dark `holdTicks`
      * after it stops; a vane by a quarter for a wind that starts while it stands), puts out the inputs of an ordered seal
-     * lit in a wrong order, opens each seal whose inputs are all lit, lays a dark brazier's fuel again, and keeps the
+     * lit in a wrong order, opens each seal whose inputs are all lit, lays the worn matter of a dark device again, and keeps the
      * store. Segments start at `tick + leadTicks` and go to `changes` when given. Operations go to `ops` when given (a
      * server applies and emits them), else they are applied here. `feet`: every player's feet.
      */

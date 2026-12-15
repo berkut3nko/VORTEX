@@ -122,12 +122,12 @@ TEST(PuzzleSession, ABotSolvesAPuzzleUnderLossAndEveryClientAgrees) {
     EXPECT_FALSE(f.server.Failed());
 }
 
-// A site whose one rune is lit changes its sim zone: the rune is lit there too, the other one dark, and the seal opens
-// when the second lights.
+// A site whose one rune is lit changes its sim zone: the rune is lit there too and keeps the rest of its hold, the other
+// one is dark, and the seal opens when both are lit.
 TEST(PuzzleSession, AHalfSolvedSiteKeepsItsStateWhenItsZoneEnds) {
     Field f(ZonedField());
     ASSERT_TRUE(f.started);
-    // Built by the player 160 m out in a zone of its own, inside the spawn zone's reach as well.
+    // Built by the player 100 m out in a zone of its own, inside the spawn zone's reach as well.
     const net::PuzzleSiteDesc site{"rune-pair", 3, glm::ivec3(800, kGround, 0)};
     const sim::PuzzleTemplate t = Template(site);
     f.server.SetPuzzles(std::array{site});
@@ -152,9 +152,14 @@ TEST(PuzzleSession, AHalfSolvedSiteKeepsItsStateWhenItsZoneEnds) {
         return n;
     };
     ASSERT_TRUE(Until(f, [&] { return lit(sa) == 1; }, 300)) << f.server.PuzzleLine();
+    // The ice goes: the rune's hold runs.
+    ASSERT_NE(laid(*cold, 0), 0u);
+    const uint32_t stopped = f.server.TickNumber();
     // b comes: the two zones become one, and the site is built there.
     ASSERT_TRUE(f.server.TeleportPlayer(sb, Beside(site, 3.0f)));
     ASSERT_TRUE(Until(f, [&] { return f.server.ZoneOfSlot(sa) == f.server.ZoneOfSlot(sb) && f.server.PuzzleDevicesLive(sb) == 3; })) << f.server.PuzzleLine();
+    EXPECT_EQ(f.server.ZoneCount(), 1u) << "a zone ended";
+    EXPECT_EQ(lit(sb), 1u);
     // Both leave and a comes back alone: whatever zone holds the site, its state is the same.
     ASSERT_TRUE(f.server.TeleportPlayer(sa, glm::vec3(-400.0f, kGroundMetres + 0.1f, 0.0f)));
     ASSERT_TRUE(f.server.TeleportPlayer(sb, glm::vec3(4.0f, kGroundMetres + 0.1f, 0.0f)));
@@ -163,6 +168,10 @@ TEST(PuzzleSession, AHalfSolvedSiteKeepsItsStateWhenItsZoneEnds) {
     ASSERT_TRUE(Until(f, [&] { return f.server.PuzzleDevicesLive(sa) == 3; })) << f.server.PuzzleLine();
     EXPECT_NE(f.server.ZoneOfSlot(sa), first);
     EXPECT_EQ(lit(sa), 1u) << "lit from its first tick: the store kept it";
+    ASSERT_TRUE(Until(f, [&] { return lit(sa) == 0; }));
+    EXPECT_NEAR(static_cast<double>(f.server.TickNumber() - stopped), cold->sensor.holdTicks - sim::kRunePulseTicks, 60.0)
+        << "its last seconds start by the tick its ice went, in whatever zone";
+    ASSERT_NE(laid(*cold, DefaultIds().ice), 0u);
     EXPECT_FALSE(f.server.PuzzleSolved(site.key));
     const auto heat = std::find_if(t.devices.begin(), t.devices.end(), [](const sim::PuzzleDeviceSpec& d) { return d.sensor.kind == sim::SensorKind::Heat; });
     ASSERT_NE(heat, t.devices.end());
@@ -221,13 +230,14 @@ TEST(PuzzleSession, AnIdleCellTakesThePuzzleBackToItsStart) {
     EXPECT_FALSE(f.server.Failed());
 }
 
-// Nobody is buried: a site waits while a player stands where its matter goes. An unknown template and a key used twice are
-// left out.
+// Nobody is buried: a site waits while a player stands where its matter goes. An unknown template, a key used twice, a place
+// on another site and one outside the play area are left out.
 TEST(PuzzleSession, ASiteWaitsForAPlayerOnItsPadAndRefusesABadPlan) {
     Field f;
     ASSERT_TRUE(f.started);
     const net::PuzzleSiteDesc site{"rune-pair", 1, glm::ivec3(80, kGround, -80)};
-    f.server.SetPuzzles(std::array{site, net::PuzzleSiteDesc{"no-such", 2, glm::ivec3(0, kGround, 240)}, net::PuzzleSiteDesc{"rune-pair", 1, glm::ivec3(0, kGround, 240)}});
+    f.server.SetPuzzles(std::array{site, net::PuzzleSiteDesc{"no-such", 2, glm::ivec3(0, kGround, 240)}, net::PuzzleSiteDesc{"rune-pair", 1, glm::ivec3(0, kGround, 240)},
+                                    net::PuzzleSiteDesc{"rune-pair", 3, site.origin + glm::ivec3(40, 0, 0)}, net::PuzzleSiteDesc{"rune-pair", 4, glm::ivec3(90000, kGround, 0)}});
     EXPECT_NE(f.server.PuzzleLine().find("1 sites planned"), std::string::npos) << f.server.PuzzleLine();
     Field::Bot& a = f.AddBot(Stand);
     ASSERT_TRUE(f.Join());

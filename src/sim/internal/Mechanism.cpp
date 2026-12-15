@@ -952,7 +952,10 @@ namespace vortex::sim {
             greyed = true;
             // [pz-1] Puzzle devices answer a spell, not a hand.
             if (m->desc.kind == MechanismKind::Rune) return "Rune - lit by a spell";
-            if (m->desc.kind == MechanismKind::Seal) return TargetAt(*m, tick) != m->desc.minPos ? "Seal - open" : "Seal - light its runes";
+            if (m->desc.kind == MechanismKind::Seal) return TargetAt(*m, tick) != m->desc.minPos ? "Seal - open" : "Seal - light its devices";
+            if (m->desc.kind == MechanismKind::Brazier) return "Brazier - lit by fire";
+            if (m->desc.kind == MechanismKind::Plate) return "Plate - sinks under a weight";
+            if (m->desc.kind == MechanismKind::Vane) return "Vane - turned by a gust";
             if (m->desc.kind == MechanismKind::Blade) return "Blade - time your pass";
             if (m->desc.kind == MechanismKind::Drop) return "Crumbling stone - keep moving";
             return IsLockedOrJammed(*m) ? "Locked" : "Gate - opened by a lever";

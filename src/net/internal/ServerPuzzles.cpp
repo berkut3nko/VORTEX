@@ -52,6 +52,10 @@ namespace vortex::net {
                 Log::Warn("Puzzle: server: site {} ({}) is refused: {}", d.key, d.name, taken ? "its key is taken" : "no such template");
                 continue;
             }
+            if (const char* why = BadPuzzlePlace(p.t)) {
+                Log::Warn("Puzzle: server: site {} ({}) is refused: {}", d.key, d.name, why);
+                continue;
+            }
             puzzlePlan.push_back(std::move(p));
         }
         const sim::DeviceBudget budget;
@@ -59,7 +63,23 @@ namespace vortex::net {
                   puzzlePlan.size(), budget.buildMetres, budget.maxLive, budget.dropMetres);
     }
 
+    const char* Server::Impl::BadPuzzlePlace(const sim::PuzzleTemplate& t) const {
+        const auto meets = [&](const glm::ivec3& lo, const glm::ivec3& hi) { return t.min.x < hi.x && t.max.x > lo.x && t.min.z < hi.z && t.max.z > lo.z; };
+        const glm::ivec2 playMin = region.playMinChunk * voxel::kChunkSize, playMax = region.playMaxChunk * voxel::kChunkSize;
+        if (t.min.x < playMin.x || t.min.z < playMin.y || t.max.x > playMax.x || t.max.z > playMax.y) return "it leaves the play area";
+        for (const sim::SpawnArea& a : SpawnZone().castContext.spawns)
+            if (meets(a.min, a.max)) return "a spawn area refuses its spells";
+        const glm::ivec3 lo = voxel::VoxelToChunk(t.min), hi = voxel::VoxelToChunk(t.max - 1);
+        for (int z = lo.z; z <= hi.z; ++z)
+            for (int x = lo.x; x <= hi.x; ++x)
+                if (ChunkInDome({x, lo.y, z})) return "the castle's reset would take its matter";
+        for (const sim::PuzzlePlacement& q : puzzlePlan)
+            if (meets(q.t.min, q.t.max)) return "it meets another site";
+        return nullptr;
+    }
+
     bool Server::Impl::LayPuzzle(const sim::PuzzlePlacement& p) {
+        const auto start = std::chrono::steady_clock::now();
         const double vs = static_cast<double>(zone->simulation->World().VoxelSize());
         // Nobody is buried: a player on the pad keeps it waiting.
         const glm::dvec3 lo = glm::dvec3(p.t.min) * vs - 1.0, hi = glm::dvec3(p.t.max) * vs + 1.0;
@@ -81,8 +101,10 @@ namespace vortex::net {
         for (sim::PuzzlePlacement& q : puzzlePlan)
             if (q.key == p.key) q.matter = true;
         ++puzzleStats.laid;
-        Log::Info("Puzzle: server: {} (site {}) laid at ({:.1f}, {:.1f}, {:.1f}) in zone {} at tick {}: {} operations", p.t.name, p.key, p.t.origin.x * vs,
-                  p.t.origin.y * vs, p.t.origin.z * vs, zone->id, Tick(), p.t.region.ops.size());
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        puzzleStats.maxLayMs = std::max(puzzleStats.maxLayMs, ms);
+        Log::Info("Puzzle: server: {} (site {}) laid at ({:.1f}, {:.1f}, {:.1f}) in zone {} at tick {}: {} operations in {:.1f} ms", p.t.name, p.key, p.t.origin.x * vs,
+                  p.t.origin.y * vs, p.t.origin.z * vs, zone->id, Tick(), p.t.region.ops.size(), ms);
         return true;
     }
 
@@ -159,7 +181,7 @@ namespace vortex::net {
         std::vector<sim::MechanismChange> changes;
         std::vector<sim::WorldOp> ops;
         const std::vector<sim::PuzzleEvent> events =
-            sim::StepPuzzles(*zone->simulation, zone->devices.puzzles, Tick(), feet, UseLead(), &changes, &ops);
+            sim::StepPuzzles(*zone->simulation, zone->devices.puzzles, Tick(), feet, RopeLead(), &changes, &ops);
         for (const sim::WorldOp& op : ops) {
             const sim::OpResult r = sim::ApplyOp(zone->simulation->World(), op);
             if (!CheckOp(r)) break;
@@ -245,9 +267,9 @@ namespace vortex::net {
         for (const sim::PuzzlePlacement& p : puzzlePlan) solved += PuzzleSolved(p.key) ? 1u : 0u;
         const PuzzleServerStats& s = puzzleStats;
         return std::format("Puzzle: server: {} sites planned, laid {} (refused {}), built {}, taken away {}, forgotten {}, {} solved now ({} times), lit {}, dark {}, "
-                           "wrong orders {}, moves {}, ops {}, live {} devices of {} sites in {} zones, at most {} in one zone, {} voxel scans, step at most {:.3f} ms",
+                           "wrong orders {}, moves {}, ops {}, live {} devices of {} sites in {} zones, at most {} in one zone, {} voxel scans, lay at most {:.1f} ms, step at most {:.3f} ms",
                            puzzlePlan.size(), s.laid, s.refused, s.built, s.removed, s.forgotten, solved, s.solved, s.lit, s.dark, s.wrongOrders, s.moves, s.ops, live,
-                           sites, zoneSet.zones.size(), s.maxLive, scans, s.maxStepMs);
+                           sites, zoneSet.zones.size(), s.maxLive, scans, s.maxLayMs, s.maxStepMs);
     }
 
     void Server::SetPuzzles(std::span<const PuzzleSiteDesc> sites) { m_Impl->SetPuzzles(sites); }

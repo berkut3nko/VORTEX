@@ -239,6 +239,18 @@ namespace {
         return true;
     }
 
+    /// [pz-2] The bot's sim zone holds the `devices` of a site, and each has a copy with the same look, inputs and motion.
+    bool PuzzlesAgree(net::Server& server, const net::Bot& bot, size_t devices) {
+        if (!bot.GetSimulation() || server.PuzzleDevicesLive(bot.GetClient().Slot()) < devices || !MechanismsAgree(server, bot)) return false;
+        for (const auto [e, m, id] : server.SimulationOf(bot.GetClient().Slot()).Scene().Registry().view<const scene::Mechanism, const scene::NetId>().each()) {
+            const scene::Mechanism* c = bot.GetSimulation()->Scene().TryGet<scene::Mechanism>(bot.GetClient().CopyOf(id.value));
+            if (!c || !(c->desc == m.desc) || c->inputCount != m.inputCount) return false;
+            for (uint8_t i = 0; i < m.inputCount; ++i)
+                if (m.inputNetIds[i] == 0 || c->inputs[i] != bot.GetClient().CopyOf(m.inputNetIds[i])) return false;
+        }
+        return true;
+    }
+
     /// [mech-1] Every held server body is held on the bot by the same holder with the same relYaw, and nothing else is.
     bool HoldsAgree(net::Server& server, const net::Bot& bot) {
         const sim::Simulation* b = bot.GetSimulation();
@@ -1186,7 +1198,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
     // [pz-2] --bot-puzzle's steps: per puzzle, every bot beside the pad until a zone laid and built it, then on it; bot 0
     // plays; then every bot must hold the devices as the server does.
     std::vector<net::PuzzleSiteDesc> puzzleSites;
-    size_t puzzleAt = 0, puzzlesSolved = 0;
+    size_t puzzleAt = 0, puzzlesSolved = 0, puzzleDevices = 0;
     uint32_t puzzleStage = 0, puzzleSince = 0, puzzleSolvedTick = 0;
     bool puzzlesOk = true;
     auto groundAt = [&](double x, double z) -> std::optional<glm::dvec3> {
@@ -1268,6 +1280,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
             if (ready || tick - puzzleSince > 1800) {
                 sim::PuzzleTemplate t;
                 sim::BuildPuzzleTemplate(site.name, server.Simulation().WorldMaterialIds(), server.Simulation().World().VoxelSize(), site.origin, t);
+                puzzleDevices = t.devices.size();
                 bots[0].bot->SetPuzzle(std::move(t));
                 next(3);
             }
@@ -1284,7 +1297,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
             }
         } else {
             size_t agree = 0;
-            for (const BotClient& b : bots) agree += MechanismsAgree(server, *b.bot) ? 1u : 0u;
+            for (const BotClient& b : bots) agree += PuzzlesAgree(server, *b.bot, puzzleDevices) ? 1u : 0u;
             if (agree == bots.size()) {
                 Log::Info("Puzzle: {}: every device agrees on {} client(s), {} ticks after it was solved", site.name, agree, tick - puzzleSolvedTick);
                 end(true);

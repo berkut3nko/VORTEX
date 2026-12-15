@@ -509,9 +509,10 @@ namespace vortex::net {
             return s;
         }
 
-        /// The 64 B desc ([mech-5]: with ownerTeam) and the 24 B state of a mechanism spawn, then its segments ([mech-1] card 8).
+        /// The kinds whose spawn ends with a puzzle block ([pz-2]).
         bool IsPuzzleKind(scene::MechanismKind kind) { return kind >= scene::MechanismKind::Rune && kind <= scene::MechanismKind::Vane; }
 
+        /// The 64 B desc ([mech-5]: with ownerTeam) and the 24 B state of a mechanism spawn, then its segments ([mech-1] card 8).
         void WriteMechanism(ByteWriter& out, const MechanismState& m) {
             const scene::MechanismDesc& d = m.desc;
             out.U8(static_cast<uint8_t>(d.kind));
