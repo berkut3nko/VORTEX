@@ -218,12 +218,9 @@ namespace vortex::sim {
 
         // The doors (castle-siege.md "Gates and doors"): G1's and G2's double leaves and the postern, oak bound with iron on a
         // wooden hinge column, standing open inward as the castle stands open; each has a bar on its inner side
-        // (sim::DoorBar: thrown, the door is Locked to the outer side). Plan points (x east, height, z south).
-        // They hang in the rooms' frame: a shell without rooms has none.
-        if (!plan.rooms.empty()) {
-            const auto addDoor = [&](glm::vec3 hinge, glm::vec3 end, float height, glm::vec3 inside) {
-                const glm::vec3 a = voxel::FortFramePoint(plan, hinge), b = voxel::FortFramePoint(plan, end);
-                const glm::vec3 in = voxel::FortFramePoint(plan, inside);
+        // (sim::DoorBar: thrown, the door is Locked to the outer side).
+        {
+            const auto addDoor = [&](glm::vec3 a, glm::vec3 b, float height, glm::vec3 in) {
                 const bool alongX = std::abs(b.x - a.x) > std::abs(b.z - a.z);
                 const int w = std::max(1, int(std::lround(glm::length(b - a) / vs))), h = std::max(1, int(std::lround(height / vs))), th = 3;
                 const glm::ivec3 size = alongX ? glm::ivec3(w, h, th) : glm::ivec3(th, h, w);
@@ -256,13 +253,12 @@ namespace vortex::sim {
                 t.mechanisms.push_back(std::move(door));
                 return index;
             };
-            const auto addBar = [&](glm::vec3 at, int32_t door) {
+            const auto addBar = [&](glm::vec3 w, int32_t door) {
                 const glm::ivec3 barSize(2, 6, 2);
                 voxel::VoxelVolume beam(barSize);
                 for (int z = 0; z < 2; ++z)
                     for (int y = 0; y < 6; ++y)
                         for (int x = 0; x < 2; ++x) beam.Set(x, y, z, m.wood);
-                const glm::vec3 w = voxel::FortFramePoint(plan, at);
                 TemplateMechanism bar;
                 bar.model = std::make_shared<voxel::VoxelModel>(std::move(beam), voxel::kWorldPalette, "hollowkeep bar");
                 bar.spawnVoxel = glm::ivec3(V(w.x) - 1, V(w.y), V(w.z) - 1);
@@ -279,26 +275,10 @@ namespace vortex::sim {
                 bar.barFor = door;
                 t.mechanisms.push_back(std::move(bar));
             };
-            // G1: the passage through the barbican's west wall, 4 m wide (z 10-14) and 4 m high from the court's -1 m.
-            const int32_t g1a = addDoor({0.0f, -1.0f, 10.0f}, {0.0f, -1.0f, 12.0f}, 4.0f, {2.0f, -1.0f, 12.0f});
-            addDoor({0.0f, -1.0f, 14.0f}, {0.0f, -1.0f, 12.0f}, 4.0f, {2.0f, -1.0f, 12.0f});
-            addBar({1.5f, -1.0f, 10.75f}, g1a);
-            // G2: past its inner portcullis, z 3-7, 2.5 m under the vault's spring.
-            const int32_t g2a = addDoor({22.0f, 0.0f, 3.0f}, {22.0f, 0.0f, 5.0f}, 2.5f, {24.0f, 0.0f, 5.0f});
-            addDoor({22.0f, 0.0f, 7.0f}, {22.0f, 0.0f, 5.0f}, 2.5f, {24.0f, 0.0f, 5.0f});
-            addBar({23.5f, 0.0f, 3.75f}, g2a);
-            // The postern under T6, 1 x 2.25 m, barred from the outer ward.
-            const int32_t postern = addDoor({111.0f, 0.0f, 23.5f}, {111.0f, 0.0f, 24.5f}, 2.25f, {109.0f, 0.0f, 24.0f});
-            addBar({109.75f, 0.0f, 23.25f}, postern);
-            // The kitchen's door at the service spiral's foot (castle-interiors.md "The kitchen"), 1 x 2 m, barred from the
-            // spiral's side, so the hall can bar the kitchen.
-            const int32_t kitchen = addDoor({61.875f, 0.5f, 41.25f}, {61.875f, 0.5f, 42.25f}, 2.0f, {61.0f, 0.5f, 41.75f});
-            addBar({61.5f, 0.5f, 42.625f}, kitchen);
-            // The mage tower's doors (castle-interiors.md "The mage tower"), 1 x 2.25 m, each leaf 0.25 m into its passage from
-            // the shell's inner face: the ground door to the core, barred from inside, and the north door to the bridge at the walks' level.
-            const int32_t tower = addDoor({41.5f, 4.0f, 40.5f}, {40.5f, 4.0f, 40.5f}, 2.25f, {41.0f, 4.0f, 39.5f});
-            addBar({40.125f, 4.0f, 39.875f}, tower);
-            addDoor({41.5f, 12.8f, 33.5f}, {40.5f, 12.8f, 33.5f}, 2.25f, {41.0f, 12.8f, 34.5f});
+            for (const voxel::FortLeaf& l : plan.leaves) {
+                const int32_t door = addDoor(l.hinge, l.end, l.height, l.inside);
+                if (l.barred) addBar(l.bar, door);
+            }
         }
 
         // The cauldrons (castle-siege.md "Other interactions"): an iron pot of 0.75 m on a wooden stand that tips over its

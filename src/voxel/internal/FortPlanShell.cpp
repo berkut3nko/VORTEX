@@ -107,7 +107,7 @@ namespace vortex::voxel::fortplan {
             const bool shield = i >= kShieldA && i <= kShieldB;
             const size_t w = wall(a, b, shield ? 2.0f : 1.25f, walkFrom[size_t(i)], walkTo[size_t(i)], OutOf(a, b), FlatAt(i), kWallPlainFace);
             plan.records[w].flatB = FlatAt(i + 1);
-            if (i == kNodes - 1) gateWall = w;
+            runs[size_t(i)] = w;
             mark(shield ? FortPart::KeepWall : FortPart::Curtain);
         }
     }
@@ -173,27 +173,16 @@ namespace vortex::voxel::fortplan {
             plan.walkTargets.push_back(P3(mid.x - 2.5f, top, mid.y));
         }
         mark(FortPart::Terraces);
-        // The ward gates: a stair to a landing between 2 gate towers, an arch through the wall at the upper terrace's level.
+        // The ward gates: a stair to a landing before the gate (Gatehouses).
         for (const int k : {kWardEdgeA, kWardEdgeB}) {
             const size_t j = segmentAt(k, -12.0f);
             const std::vector<glm::vec2>& e = edges[size_t(k - 1)];
-            const glm::vec2 d = (e[j + 1] - e[j]) / Length(e[j + 1] - e[j]), n(d.y, -d.x);
+            const glm::vec2 d = (e[j + 1] - e[j]) / Length(e[j + 1] - e[j]);
             constexpr float kAt = 2.0f;
             stair(k, j, kAt, -1.0f, 5.0f, 1.25f, 1.75f);
             const glm::vec2 c = e[j] + d * kAt;
-            const float top = plan.levels[size_t(k)];
-            for (const float s : {-4.25f, 4.25f}) {
-                const size_t t = block(FortBlock::GateTower, c + d * s, n, 2.5f, top, top + kWardWalk + 5.0f);
-                plan.records[t].caps = kWallPlainFace;
-                // Each door on the line of the wall it opens on: past the edge's corner that is the next run's.
-                walkDoor(t, c + d * s, s < 0.0f ? d : -d, top + kWardWalk);
-                if (s < 0.0f && j > 0) walkDoor(t, e[j], (e[j - 1] - e[j]) / Length(e[j - 1] - e[j]), top + kWardWalk);
-                else walkDoor(t, c + d * s, d, top + kWardWalk);
-                towerRoof(t, FortBlock::GateTower, 3.0f);
-            }
-            arch(c, n, -1.5f, 2.5f, 1.5f, top);
-            const glm::vec2 in = c - n * 3.0f;
-            plan.walkTargets.push_back(P3(in.x, top, in.y));
+            wardGate[k == kWardEdgeA ? 0 : 1] = c;
+            plan.walkTargets.push_back(P3(c.x - 8.5f, plan.levels[size_t(k)], c.y));
             if (k == kWardEdgeB) plan.innerGate = P(c.x, c.y);
         }
         mark(FortPart::Gatehouse);
@@ -225,6 +214,7 @@ namespace vortex::voxel::fortplan {
             const bool buried = hill > inner + 2.0f;
             const float floor = std::min(buried ? std::ceil(hill) : inner, most);
             const size_t t = block(FortBlock::Tower, c, out, half, std::round(floor * 4.0f) * 0.25f, std::max(from, to) + (large ? 8.0f : 5.0f));
+            towers[size_t(i)] = t;
             plan.records[t].caps = kWallPlainFace;
             if (buried) plan.records[t].trim |= FortTrim_NoBackDoor;
             walkDoor(t, c, (after - c) / Length(after - c), to);
@@ -234,7 +224,7 @@ namespace vortex::voxel::fortplan {
         mark(FortPart::Towers);
         // The outer gate: 2 gate towers at the road's end, the arch between them and a ramp up to the lowest terrace.
         const glm::vec2 a = Node(kNodes - 1), b = Node(0), d = (b - a) / Length(b - a), n = OutOf(a, b);
-        const float walk = FortWalk(plan.records[gateWall], Length(gateAt - a)) - H0;
+        const float walk = FortWalk(plan.records[runs[size_t(kNodes - 1)]], Length(gateAt - a)) - H0;
         for (const float s : {-4.5f, 4.5f}) {
             const size_t t = block(FortBlock::GateTower, gateAt + d * s, n, 2.5f, 0.0f, walk + 4.5f);
             plan.records[t].trim = FortTrim_Machicolations;
@@ -266,6 +256,5 @@ namespace vortex::voxel::fortplan {
         mark(FortPart::Keep);
         plan.walkTargets.push_back(P3(kKeepX, top, kKeepZ + 2.0f));
         plan.fallbackSpawn = P3(kKeepX, top, kKeepZ + 2.0f);
-        unpin();
     }
 }

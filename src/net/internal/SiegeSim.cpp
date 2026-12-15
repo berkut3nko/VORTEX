@@ -46,10 +46,6 @@ namespace vortex::net {
             if (glm::length(d) > 1.0e-4f) in.yaw = sim::QuantizeYaw(std::atan2(-d.x, -d.y));
         }
 
-        voxel::FortBox FrameBox(const voxel::FortPlan& plan, glm::vec3 a, glm::vec3 b) {
-            const glm::vec3 p = voxel::FortFramePoint(plan, a), q = voxel::FortFramePoint(plan, b);
-            return {glm::min(p, q), glm::max(p, q)};
-        }
 
         glm::vec3 Centre(const voxel::FortBox& b) { return 0.5f * (b.min + b.max); }
 
@@ -122,25 +118,24 @@ namespace vortex::net {
         const voxel::FortBox sanctumBox{sanctum - glm::vec3(4.5f, 0.25f, 4.5f), sanctum + glm::vec3(4.5f, 4.0f, 4.5f)};
         // The notches beside the portcullises (castle-siege.md R1: "bore G2's jamb beside each portcullis"): the ashlar
         // jambs, 1.25 m into the passage's north wall at each groove and 2.5 m along it, 2.25 m high.
-        const voxel::FortBox g2Outer = FrameBox(plan, {14.0f, 0.0f, 1.75f}, {16.5f, 2.25f, 3.0f});
-        const voxel::FortBox g2Inner = FrameBox(plan, {20.0f, 0.0f, 1.75f}, {22.5f, 2.25f, 3.0f});
-        voxel::FortBox g3 = FrameBox(plan, {84.0f, 4.0f, 22.25f}, {86.0f, 6.25f, 23.5f});
-        // G3 stands north of the core's terrace but is built in the core's lift (castle-siege.md "The castle on its hill").
-        const float g3Lift = plan.terraces[2] - 4.0f;   // the core's terrace over its design level
-        g3.min.y += g3Lift;
-        g3.max.y += g3Lift;
+        if (plan.jambs.size() < 3 || plan.wards.size() < 5) return out;
         std::vector<voxel::FortBox> doors;
         for (size_t k = 0; k < plan.closed.size(); ++k)
-            if (k >= 4) doors.push_back(plan.closed[k]);   // G1 has no leaves yet ([castle-5]); the portcullises stand
+            if (k >= 4) doors.push_back(plan.closed[k]);   // the outer gate stands open; the portcullises are mechanisms
         const SiegeStep toSanctum{SiegeStep::Kind::Walk, "sanctum", sanctum, {}, {}};
-        const SiegeStep g3Breach{SiegeStep::Kind::Breach, "G3", core, g3, {}};
+        const SiegeStep g3Breach{SiegeStep::Kind::Breach, "G3", plan.jambs[2].behind, plan.jambs[2].box, {}};
+        // The ways up from the lower ward: round G2's 2 portcullises, then round G3's.
+        const auto throughG2 = [&](SiegeRoute& r) {
+            r.steps.push_back({SiegeStep::Kind::Breach, "G2 outer", plan.jambs[0].behind, plan.jambs[0].box, {}});
+            r.steps.push_back({SiegeStep::Kind::Breach, "G2 inner", plan.jambs[1].behind, plan.jambs[1].box, {}});
+            // Out of the inner notch between the bars and the open door's leaf: a short walk, on the fine grid.
+            r.steps.push_back({SiegeStep::Kind::Walk, "G2 doors", plan.jambs[1].behind, {}, {}});
+            r.steps.push_back({SiegeStep::Kind::Walk, "middle ward", plan.wards[4], {}, {}});
+        };
         {
-            SiegeRoute r{"R1", {}, sanctumBox, voxel::FortFramePoint(plan, {-12.0f, 0.0f, 36.0f})};
-            r.steps.push_back({SiegeStep::Kind::Breach, "G2 outer", voxel::FortFramePoint(plan, {18.0f, 0.0f, 5.0f}), g2Outer, {}});
-            r.steps.push_back({SiegeStep::Kind::Breach, "G2 inner", voxel::FortFramePoint(plan, {24.0f, 0.0f, 5.0f}), g2Inner, {}});
-            // Out of the inner notch between the bars and the open door's leaf (0.875 m): a short walk, on the fine grid.
-            r.steps.push_back({SiegeStep::Kind::Walk, "G2 doors", voxel::FortFramePoint(plan, {23.0f, 0.0f, 5.0f}), {}, {}});
-            r.steps.push_back({SiegeStep::Kind::Walk, "outer ward", ward, {}, {}});
+            SiegeRoute r{"R1", {}, sanctumBox, plan.routes.front().start};
+            r.steps.push_back({SiegeStep::Kind::Walk, "lower ward", ward, {}, {}});
+            throughG2(r);
             r.steps.push_back(g3Breach);
             r.steps.push_back(toSanctum);
             r.closed = doors;
@@ -150,12 +145,7 @@ namespace vortex::net {
             const std::string full = route.name;
             const std::string name = full.substr(0, full.find(' '));
             if (name == "R1") continue;
-            // Each route starts at its side's attacker point (castle-siege.md "Spawn points"): the north slope (R2, R4), the
-            // east strip under the repair patch (R3), the camp at the road's foot (R5).
-            const glm::vec2 start = name == "R2" ? glm::vec2(62.0f, -12.0f) : name == "R3" ? glm::vec2(116.0f, 8.0f) : name == "R4" ? glm::vec2(40.0f, -12.0f)
-                                                                                                                         : glm::vec2(-1.0e9f);
-            const glm::vec3 camp = plan.camp;
-            SiegeRoute r{name, {}, sanctumBox, start.x > -1.0e8f ? voxel::FortFramePoint(plan, {start.x, 0.0f, start.y}) : camp};
+            SiegeRoute r{name, {}, sanctumBox, route.start};
             std::optional<SiegeStep> stairs;
             if (!route.build.empty()) {
                 const auto top = std::max_element(route.build.begin(), route.build.end(), [](const voxel::FortBox& a, const voxel::FortBox& b) { return a.max.y < b.max.y; });
@@ -170,7 +160,7 @@ namespace vortex::net {
             // R4's bore starts in the outcrop's face over the north slope (the bench walks it from inside the bore): one
             // flight of Rising Spire stairs up to its floor, out north from the face.
             if (name == "R4" && !route.open.empty()) {
-                const glm::vec3 top = voxel::FortFramePoint(plan, {40.0f, -4.0f, -9.25f}), out = voxel::FortFramePoint(plan, {40.0f, -4.0f, -20.0f});
+                const glm::vec3 top = route.via.front(), out = route.via.back();
                 r.steps.push_back({SiegeStep::Kind::Stairs, "mouth stairs", {top.x, route.open.front().min.y, top.z}, route.open.front(), out});
             }
             for (size_t i = 0; i < route.open.size(); ++i) {
@@ -185,19 +175,14 @@ namespace vortex::net {
                 r.steps.push_back({SiegeStep::Kind::Breach, what, behind, box, {}});
             }
             if (stairs && !stairsFirst) r.steps.push_back(*stairs);
-            // R5's tunnel and the spiral are 1 m wide: walks under 30 m take the fine grid, so the way to the sanctum goes by
-            // the plan's points in the tunnel's long leg and the undercroft (FortPlan::walkTargets).
+            // R5's tunnel and the spirals are 1 m wide: walks under 30 m take the fine grid, so the way to the sanctum goes by
+            // the plan's points in them.
             if (name == "R5")
-                for (const auto& [what, at] : {std::pair<const char*, glm::vec2>{"tunnel", {98.5f, 50.5f}}, {"undercroft", {99.0f, 44.0f}}}) {
-                    const glm::vec3 want = voxel::FortFramePoint(plan, {at.x, 0.0f, at.y});
-                    const glm::vec3* best = nullptr;
-                    for (const glm::vec3& t : plan.walkTargets)
-                        if (best == nullptr || glm::length(glm::vec2(t.x - want.x, t.z - want.z)) < glm::length(glm::vec2(best->x - want.x, best->z - want.z))) best = &t;
-                    if (best != nullptr && glm::length(glm::vec2(best->x - want.x, best->z - want.z)) < 0.5f) r.steps.push_back({SiegeStep::Kind::Walk, what, *best, {}, {}});
-                }
+                for (const glm::vec3& at : route.via) r.steps.push_back({SiegeStep::Kind::Walk, "tunnel", at, {}, {}});
             if (glm::length(route.to - sanctum) > 1.0f) {
                 r.steps.push_back({SiegeStep::Kind::Walk, "ward", route.to, {}, {}});
-                // A ward under the core (the outer ward) leads on through G3; the core's own floor walks on.
+                // A ward under the middle one leads on through G2, one under the upper ward through G3.
+                if (route.to.y < plan.wards[4].y - 1.0f) throughG2(r);
                 if (route.to.y < core.y - 1.0f) r.steps.push_back(g3Breach);
             }
             r.steps.push_back(toSanctum);

@@ -26,6 +26,7 @@ namespace vortex::voxel::fortplan {
         /// The rows (plan z) where a terrace's edge has a corner: between them it is a straight wall.
         constexpr float kRows[] = {-66.0f, -54.0f, -42.0f, -30.0f, -18.0f, -6.0f, 6.0f, 18.0f, 30.0f, 42.0f, 54.0f, 66.0f};
         constexpr float kLeastStep = 3.0f, kLeastDepth = 5.0f;
+        constexpr int kHallEdge = 5;         // the edge over the terrace with the hall
         constexpr float kGateYard = 33.0f;   // the second terrace starts here at most: 13 m of yard behind the outer gate
 
         /// Where an edge meets the curtain's line: the corner before it plus the share of the run to the next corner.
@@ -92,13 +93,23 @@ namespace vortex::voxel::fortplan {
                 if (k > 1) x = std::min(x, edges[size_t(k - 2)][j].x - kLeastDepth);
                 edges[size_t(k - 1)].push_back(glm::vec2(x, z));
             }
+            // Where a building stands on the edge it runs straight across the hill: the ward walls at their gates, the wall
+            // over the upper ward behind the hall and the armory.
+            std::vector<glm::vec2>& e = edges[size_t(k - 1)];
+            const size_t last = k == kWardEdgeA || k == kWardEdgeB ? 5 : k == kHallEdge ? 6 : 0;
+            if (last > 0) {
+                float x = 0.0f;
+                for (size_t j = 4; j <= last; ++j) x += e[j].x / float(last - 3);
+                for (size_t j = 4; j <= last; ++j) x = std::min(x, edges[size_t(k - 2)][j].x - kLeastDepth);
+                for (size_t j = 4; j <= last; ++j) e[j].x = std::round(x * 2.0f) * 0.5f;
+                if (k == kHallEdge) e[3].x = std::max(e[3].x, e[4].x - 12.0f);
+            }
         }
         plan.keep = P(kKeepX, kKeepZ);
         plan.keepGround = H0 + plan.levels.back();
         plan.axis = E;
         plan.across = S;
         plan.defenderSpawn = glm::vec3(P(kMiddle[4], 0.0f).x, level[4], P(kMiddle[4], 0.0f).y);
-        pinLiftOf(0.0f);
     }
 
     void FortPlanner::Terrain() {

@@ -15,305 +15,134 @@ module vortex.voxel;
 
 import :fortplanner;
 
-// Hollowkeep's plan, sections 5-11: the gates, the keep, its stairs, the Horn walkway, the hall and the chapel, the
-// lean-tos. FortPlanner::Plan (Fort.cpp) runs the steps in order.
+// Hollowkeep's rooms on its terraces (engine/docs/design/castle-siege.md "The castle on its hill"): the rooms' places,
+// the 2 ward gates, the timber walkway, the hall and the chapel, the lean-tos. FortPlanner::Plan (Fort.cpp) runs the steps in order.
 
 namespace vortex::voxel::fortplan {
 
-    void FortPlanner::Gatehouse() {
-        // 5. G2, the gatehouse (castle-siege.md "Room list"): 10 x 10 m on the curtain's line, its passage 4 m wide along x
-        // from the barbican's court into the outer ward; the murder room over the vault (floor 5 m) and the winch room at
-        // the walks' level (8.8 m) with doors onto the barbican's north and east walks and the curtain.
-        pinLiftOf(plan.terraces[kFortWardOuter]);
-        // The barbican's court lies `drop` under the outer ward (castle-siege.md "The castle on its hill" 4).
-        const float drop = plan.terraces[kFortWardOuter] - plan.terraces[kFortWardBarbican];
-        {
-            fbox(14.0f, -1.25f, 24.0f, 9.0f, -1.5f, 4.0f, m.granite);
-            fbox(14.0f, -1.25f, 24.0f, 9.0f, 4.0f, 14.0f, m.ashlar);
-            // The crown: a parapet 0.5 m thick with merlons round the flat top.
-            for (int side = 0; side < 4; ++side) {
-                const float x0 = side == 1 ? 23.5f : 14.0f, x1 = side == 0 ? 14.5f : 24.0f;
-                const float z0 = side == 3 ? 8.5f : -1.25f, z1 = side == 2 ? -0.75f : 9.0f;
-                fbox(x0, z0, x1, z1, 14.0f, 14.0f + kParapet, m.ashlar);
-                const bool alongX = side >= 2;
-                const float from = alongX ? 14.0f : -1.25f, to = alongX ? 24.0f : 9.0f;
-                for (float a = from; a < to; a += 2.75f) {
-                    const float b = std::min(to, a + 2.0f);
-                    if (alongX) fbox(a, z0, b, z1, 14.0f + kParapet, 14.0f + kParapet + kMerlon, m.ashlar);
-                    else fbox(x0, a, x1, b, 14.0f + kParapet, 14.0f + kParapet + kMerlon, m.ashlar);
+    void FortPlanner::Pads() {
+        // Each room stands as one rigid piece on one terrace, its long side along the hill (castle-siege.md "The castle on
+        // its hill" 10). Turned 3 quarters, a room's west side faces south, its north side faces up the hill.
+        const auto& l = plan.levels;
+        keepPad = place({89.0f, 27.0f}, {112.0f, 53.0f}, {kKeepDesignX, kKeepDesignZ}, {kKeepX, kKeepZ}, 3, l[6] - kKeepDesignFloor);
+        hallPad = place({47.0f, 29.5f}, {73.4f, 51.0f}, {64.0f, 40.0f}, {-7.0f, -2.5f}, 3, l[4] - 4.0f);
+        chapelPad = place({73.5f, 37.0f}, {81.0f, 44.0f}, {77.0f, 40.5f}, {8.5f, 1.0f}, 3, l[3] - 4.0f);
+        magePad = place({36.0f, 29.0f}, {46.0f, 42.0f}, {41.0f, 37.0f}, {-25.5f, -16.5f}, 3, l[5] - 4.0f);
+        armoryPad = place({82.0f, 0.0f}, {96.0f, 7.0f}, {89.0f, 1.25f}, {-34.5f, -23.75f}, 3, l[5]);
+        marketPad = place({63.5f, 15.75f}, {69.5f, 20.5f}, {65.25f, 18.75f}, {39.0f, -9.5f}, 3, 0.0f);
+        plain();
+    }
+
+    void FortPlanner::Gatehouses() {
+        // G2 and G3 (castle-siege.md "Gates and doors"), the gates of the 2 ward walls: 2 gate towers and between them a
+        // gatehouse over an arched passage 3 m wide. Its chamber lies at the wall walk's level, between the towers' walk
+        // doors: from there the levers run the portcullises and the murder holes open. G2 has 2 portcullises with the holes
+        // between them and double leaves behind; G3 has 1 portcullis.
+        // G1, the outer gate in the curtain's front run, has double leaves and no portcullis.
+        plan.closed.push_back(box3({gateAt.x - 1.5f, gateLevel, gateAt.y - 2.0f}, {gateAt.x + 1.25f, gateLevel + 3.5f, gateAt.y + 2.0f}));
+        for (const float s : {-1.75f, 1.75f}) {
+            leaf({gateAt.x + 0.75f, gateLevel, gateAt.y + s}, {gateAt.x + 0.75f, gateLevel, gateAt.y}, 2.5f, {gateAt.x - 1.25f, gateLevel, gateAt.y});
+            if (s < 0.0f) bar({gateAt.x - 0.5f, gateLevel, gateAt.y - 1.0f});
+        }
+        constexpr float kHalf = 1.5f, kSide = 2.75f, kChamber = 1.75f, kRoof = 8.5f;
+        for (int w = 0; w < 2; ++w) {
+            const glm::vec2 c = wardGate[size_t(w)], n(1.0f, 0.0f);
+            const float top = plan.levels[size_t(w == 0 ? kWardEdgeA : kWardEdgeB)], back = w == 0 ? 7.75f : 5.0f, roof = top + kRoof;
+            const size_t k = size_t(w == 0 ? kWardEdgeA : kWardEdgeB) - 1;
+            fbox(c.x - back, c.y - kSide, c.x - 1.0f, c.y + kSide, top - 0.75f, roof, m.ashlar);
+            fbox(c.x - 1.0f, c.y - kChamber, c.x + 1.5f, c.y + kChamber, top - 0.75f, roof, m.ashlar);
+            // The crown: a parapet with merlons, where no tower stands beside it.
+            fbox(c.x + 1.0f, c.y - kChamber, c.x + 1.5f, c.y + kChamber, roof, roof + kParapet, m.ashlar);
+            fbox(c.x - back, c.y - kSide, c.x - back + 0.5f, c.y + kSide, roof, roof + kParapet, m.ashlar);
+            for (const float s : {-kSide, kSide - 0.5f}) {
+                fbox(c.x - back, c.y + s, c.x - 2.5f, c.y + s + 0.5f, roof, roof + kParapet, m.ashlar);
+                for (float x = c.x - back; x < c.x - 3.0f; x += 1.5f) fbox(x, c.y + s, x + 0.75f, c.y + s + 0.5f, roof + kParapet, roof + kParapet + kMerlon, m.ashlar);
+            }
+            for (const float s : {-1.5f, 0.75f}) fbox(c.x + 1.0f, c.y + s, c.x + 1.5f, c.y + s + 0.75f, roof + kParapet, roof + kParapet + kMerlon, m.ashlar);
+            const std::vector<glm::vec2>& e = edges[k];
+            for (const float s : {-4.25f, 4.25f}) {
+                const glm::vec2 at = c + glm::vec2(0.0f, s);
+                const size_t t = block(FortBlock::GateTower, at, n, 2.5f, top, top + kWardWalk + 5.0f);
+                plan.records[t].caps = kWallPlainFace;
+                // One door into the chamber, one onto the ward wall: past the edge's corner on the line of the next run.
+                walkDoor(t, at, {0.0f, s < 0.0f ? 1.0f : -1.0f}, top + kWardWalk);
+                size_t j = 0;
+                while (j + 2 < e.size() && e[j + 1].y <= c.y) ++j;
+                if (s < 0.0f && j > 0) walkDoor(t, e[j], (e[j - 1] - e[j]) / Length(e[j - 1] - e[j]), top + kWardWalk);
+                else walkDoor(t, at, {0.0f, s < 0.0f ? -1.0f : 1.0f}, top + kWardWalk);
+                towerRoof(t, FortBlock::GateTower, 3.0f);
+            }
+            // The jambs beside the grooves are ashlar, not the towers' granite foot: the gate by force breaks a way round a
+            // dropped portcullis there (castle-siege.md R1).
+            const float outer = c.x + 1.0f, inner = c.x - 4.5f;
+            const auto jamb = [&](float x0, float x1, glm::vec3 behind) {
+                fbox(x0, c.y - kSide, x1, c.y - kHalf, top, top + 2.25f, m.ashlar);
+                plan.jambs.push_back({box3({x0, top, c.y - kSide}, {x1, top + 2.25f, c.y - kHalf}), behind});
+            };
+            jamb(outer - 1.25f, outer + 1.0f, P3(c.x - 2.0f, top, c.y));
+            if (w == 0) jamb(inner - 1.25f, inner + 1.25f, P3(c.x - 7.0f, top, c.y));
+            arch(c, n, -back - 0.25f, 2.5f, kHalf, top);
+            fbox(c.x - 4.0f, c.y - kChamber, c.x + 0.5f, c.y + kChamber, top + kWardWalk, top + 8.0f, 0);
+            // A portcullis: its groove through the passage and up beside the chamber; its lever stands 3 m and more behind it.
+            const auto portcullis = [&](float x, glm::vec2 lever) {
+                fbox(x - 0.25f, c.y - kChamber, x + 0.25f, c.y + kChamber, top, top + 7.25f, 0);
+                plan.gates.push_back({P3(x, top, c.y - kHalf), P3(x, top, c.y + kHalf), 3.5f, P3(lever.x, top + kWardWalk, lever.y)});
+                plan.closed.push_back(box3({x - 0.25f, top, c.y - kChamber}, {x + 0.25f, top + 3.75f, c.y + kChamber}));
+            };
+            portcullis(outer, {c.x - 2.5f, c.y - 1.25f});
+            if (w == 0) portcullis(inner, {c.x - 0.875f, c.y + 1.25f});
+            for (const float x : {c.x - 3.25f, c.x - 2.5f, c.x - 1.75f}) {
+                if (w == 1 && x != c.x - 2.5f) continue;
+                fbox(x - 0.25f, c.y - 0.25f, x + 0.25f, c.y + 0.25f, top + 3.0f, top + kWardWalk, 0);
+                if (w == 0 && x == c.x - 2.5f) continue;
+                plan.cauldrons.push_back({P3(x, top + kWardWalk, c.y + 1.0f), P3(x, top + kWardWalk, c.y), P3(x, top, c.y)});
+            }
+            plan.walkTargets.push_back(P3(c.x - 0.375f, top + kWardWalk, c.y - 0.875f));
+            if (w == 0) {
+                plan.guardLever = plan.gates.front().lever;
+                for (const float s : {-kHalf, kHalf}) {
+                    leaf({c.x - 6.0f, top, c.y + s}, {c.x - 6.0f, top, c.y}, 2.5f, {c.x - 7.5f, top, c.y});
+                    if (s < 0.0f) bar({c.x - 7.25f, top, c.y - 0.875f});
                 }
             }
-            // The passage: walls to 2.5 m and a barrel vault to 4.5 m.
-            fbox(14.0f, 3.0f, 24.0f, 7.0f, 0.0f, 2.5f, 0);
-            {
-                FortRecord v;
-                v.shape = FortShape::Vault;
-                const glm::vec2 a = P(14.0f, 3.0f), b = P(24.0f, 7.0f);
-                v.a = glm::min(a, b);
-                v.b = glm::max(a, b);
-                v.id = std::abs(E.x) > 0.5f ? 0 : 1;   // along the passage (plan x)
-                v.lo = Yat(2.5f, 19.0f, 5.0f);
-                v.half = 2.0f;
-                SetFortBounds(v, vs, v.a, v.b, v.lo, v.lo + v.half);
-                plan.records.push_back(v);
-            }
-            // The outer portcullis' groove across the passage at x = 15, and its slot up into the murder room.
-            fbox(14.75f, 2.75f, 15.25f, 7.25f, 0.0f, 8.55f, 0);
-            // Steps from the barbican's court up to the passage, 0.25 m each, as long as the court leaves room (x 8.5-14).
-            {
-                const int steps = std::max(1, int(std::lround(drop / 0.25f)) - 1);
-                const float run = std::min(0.75f, 5.5f / float(steps));
-                for (int k = 0; k < steps; ++k)
-                    fbox(14.0f - run * float(steps - k), 3.0f, 14.0f, 7.0f, -drop - 0.5f, -drop + 0.25f * float(k + 1), m.ashlar);
-            }
-            // The rooms: the murder room (5-8.55 m) and the winch room (8.8-13 m) over it.
-            fbox(15.0f, 0.0f, 23.0f, 8.0f, 4.5f, 5.0f, m.planks);
-            fbox(15.0f, 0.0f, 23.0f, 8.0f, 5.0f, 8.55f, 0);
-            fbox(15.0f, 0.0f, 23.0f, 8.0f, 8.55f, 8.8f, m.planks);
-            fbox(15.0f, 0.0f, 23.0f, 8.0f, 8.8f, 13.0f, 0);
-            // A stone stair along the east wall from the murder room up to the winch room (16 steps), its well open.
-            fbox(21.5f, 4.0f, 23.0f, 8.0f, 8.55f, 8.8f, 0);
-            for (int k = 0; k < 16; ++k) {
-                const float z1 = 8.0f - 0.25f * float(k), top = 5.0f + 3.8f * float(k + 1) / 16.0f;
-                fbox(21.5f, z1 - 0.25f, 23.0f, z1, 5.0f, top, m.ashlar);
-            }
-            fbox(14.75f, 2.75f, 15.25f, 7.25f, 4.5f, 5.0f, 0);   // the slot through the murder room's floor
-            // The inner portcullis' groove 6 m further in (x = 21) and its slot; 5 murder holes between the grooves through
-            // the vault's crown into the murder room (castle-siege.md "Gates and doors").
-            fbox(20.75f, 2.75f, 21.25f, 7.25f, 0.0f, 8.55f, 0);
-            for (const float x : {16.0f, 17.0f, 18.0f, 19.0f, 20.0f}) fbox(x - 0.25f, 4.75f, x + 0.25f, 5.25f, 4.0f, 5.0f, 0);
-            plan.gates.push_back({P3(15.0f, 0.0f, 3.0f), P3(15.0f, 0.0f, 7.0f), 4.0f, P3(19.25f, 5.0f, 1.0f)});
-            plan.gates.push_back({P3(21.0f, 0.0f, 3.0f), P3(21.0f, 0.0f, 7.0f), 4.0f, P3(17.5f, kWalk, 1.0f)});
-            // The doors onto the walks: the barbican's north walk (west), the curtain's (east), the barbican's east walk
-            // (south).
-            fbox(14.0f, -0.25f, 15.0f, 0.75f, kWalk, kWalk + 2.25f, 0);
-            fbox(23.0f, -0.25f, 24.25f, 0.75f, kWalk, kWalk + 2.25f, 0);
-            fbox(15.25f, 8.0f, 16.25f, 9.25f, kWalk, kWalk + 2.25f, 0);
-            // The lever stands by the north wall, 4 m from the outer portcullis (fortress.md: 3 m and more).
-            plan.guardLever = P3(19.25f, 5.0f, 1.0f);
         }
         mark(FortPart::Gatehouse);
-        unpin();
-    }
-
-    void FortPlanner::Gates() {
-        const auto lift = [&](int w) { return plan.terraces[size_t(w)] - kFortWardDesign[w]; };
-        pinLiftOf(lift(kFortWardOuter));
-        // The jambs beside G2's grooves are ashlar, not the batter's granite: the gate by force bores or blasts a way round
-        // a dropped portcullis there (castle-siege.md R1). They reach the passage's face (z 3): a jamb that stopped 0.25 m
-        // short left granite between the notch and the passage, open only in the groove. The groove (cut before) stays open.
-        // Past the groove they reach 1.5 m in: a body (0.6 m) that came round the bars turns back into the passage there,
-        // clear of the bars and of the granite beyond the notch.
-        for (const float x : {15.0f, 21.0f}) {
-            fbox(x - 1.0f, 1.75f, x + 1.5f, 2.75f, 0.0f, 2.25f, m.ashlar);
-            fbox(x - 1.0f, 2.75f, x - 0.25f, 3.0f, 0.0f, 2.25f, m.ashlar);
-            fbox(x + 0.25f, 2.75f, x + 1.5f, 3.0f, 0.0f, 2.25f, m.ashlar);
-        }
-        // 6. G1: the passage through the barbican's west wall between its gate towers, 4 m wide and 4 m high, a lintel and
-        // the parapet over it; the drawbridge's deck over the ditch on 2 trestles (a fixed bridge until [mech-3]).
-        pinLiftOf(lift(kFortWardBarbican));
-        {
-            fbox(-1.25f, 10.0f, 1.25f, 14.0f, 3.0f, kWalk, m.ashlar);
-            fbox(-1.25f, 10.0f, -0.75f, 14.0f, kWalk, kWalk + kParapet, m.ashlar);
-            fbox(-1.25f, 10.0f, 1.25f, 14.0f, -1.5f, -1.0f, m.granite);
-            fbox(-3.0f, 10.0f, 1.25f, 14.0f, -1.0f, 3.0f, 0);   // the passage cut down to the barbican's floor
-            fbox(-10.0f, 10.0f, -1.25f, 14.0f, -1.25f, -1.0f, m.planks);
-            for (const float x : {-7.0f, -4.0f})
-                for (const float z : {10.25f, 13.75f}) fbox(x - 0.25f, z - 0.25f, x + 0.25f, z + 0.25f, -6.5f, -1.25f, m.wood);
-            for (const float x : {-7.0f, -4.0f}) fbox(x - 0.25f, 10.0f, x + 0.25f, 14.0f, -1.5f, -1.25f, m.wood);
-        }
-        // 7. G3, the inner gate (castle-siege.md "Room list"): a square gate tower 8 x 10 m at the core's corner; its passage
-        // 3 m wide enters from the ramp going east and turns south into the core (the dog-leg). It is the core's: its
-        // heights are over the core's terrace, its foot down on the outer ward's.
-        pinLiftOf(lift(kFortWardCore));
-        {
-            fbox(84.0f, 21.0f, 92.0f, 31.0f, -1.5f - (lift(kFortWardCore) - lift(kFortWardOuter)), 6.0f, m.granite);
-            fbox(84.0f, 21.0f, 92.0f, 31.0f, 6.0f, 18.0f, m.ashlar);
-            for (int side = 0; side < 4; ++side) {
-                const float x0 = side == 1 ? 91.5f : 84.0f, x1 = side == 0 ? 84.5f : 92.0f;
-                const float z0 = side == 3 ? 30.5f : 21.0f, z1 = side == 2 ? 21.5f : 31.0f;
-                fbox(x0, z0, x1, z1, 18.0f, 18.0f + kParapet, m.ashlar);
-                const bool alongX = side >= 2;
-                const float from = alongX ? 84.0f : 21.0f, to = alongX ? 92.0f : 31.0f;
-                for (float a = from; a < to; a += 2.75f) {
-                    const float b = std::min(to, a + 2.0f);
-                    if (alongX) fbox(a, z0, b, z1, 18.0f + kParapet, 18.0f + kParapet + kMerlon, m.ashlar);
-                    else fbox(x0, a, x1, b, 18.0f + kParapet, 18.0f + kParapet + kMerlon, m.ashlar);
-                }
-            }
-            fbox(84.0f, 23.5f, 88.5f, 26.5f, 4.0f, 7.5f, 0);
-            fbox(85.5f, 23.5f, 88.5f, 31.0f, 4.0f, 7.5f, 0);
-            // The upper room at the core's walk (12.8 m), its door onto the core's north walk.
-            fbox(85.0f, 22.0f, 91.0f, 30.0f, 12.8f, 17.0f, 0);
-            // The portcullis' groove before the turn (x = 85) and its slot; the murder room over the passage (8 m) with 2 holes
-            // over the turn and a stair up to the upper room; its lever 3.5 m from the portcullis.
-            fbox(85.0f, 22.0f, 91.0f, 30.0f, 8.0f, 12.3f, 0);
-            fbox(84.75f, 23.25f, 85.25f, 26.75f, 4.0f, 11.5f, 0);
-            for (const float z : {25.0f, 28.5f}) fbox(86.75f, z - 0.25f, 87.25f, z + 0.25f, 7.5f, 8.0f, 0);
-            fbox(89.75f, 24.75f, 91.0f, 29.75f, 12.3f, 12.8f, 0);
-            for (int k = 0; k < 19; ++k) {
-                const float z1 = 29.75f - 0.25f * float(k), top = 8.0f + 4.8f * float(k + 1) / 19.0f;
-                fbox(89.75f, z1 - 0.25f, 91.0f, z1, 8.0f, top, m.ashlar);
-            }
-            plan.gates.push_back({P3(85.0f, 4.0f, 23.5f), P3(85.0f, 4.0f, 26.5f), 3.5f, P3(88.5f, 8.0f, 23.5f)});
-            // The defenders' way in from the core: a stair up the passage's east side to the murder room.
-            fbox(88.5f, 26.5f, 89.5f, 30.5f, 4.0f, 10.5f, 0);
-            for (int k = 0; k < 16; ++k) {
-                const float z1 = 30.5f - 0.25f * float(k), top = 4.0f + 0.25f * float(k + 1);
-                fbox(88.5f, z1 - 0.25f, 89.5f, z1, 3.5f, top, m.ashlar);
-            }
-            fbox(84.0f, 28.75f, 85.0f, 29.75f, kCoreWalk, kCoreWalk + 2.25f, 0);
-        }
-        mark(FortPart::Gatehouse);
-
-        // G3's jamb beside its groove, ashlar as G2's, to the passage's face (z 23.5) on both sides of the groove (stamped
-        // after it).
-        fbox(84.0f, 22.25f, 86.0f, 23.25f, 4.0f, 6.25f, m.ashlar);
-        fbox(84.0f, 23.25f, 84.75f, 23.5f, 4.0f, 6.25f, m.ashlar);
-        fbox(85.25f, 23.25f, 86.0f, 23.5f, 4.0f, 6.25f, m.ashlar);
-        unpin();
-    }
-
-    void FortPlanner::Keep() {
-        // 8. The keep (fortress.md "Towers") on the Anvil, 16 x 16 m and 22 m high, its door west towards the core; the
-        // sanctum is its ground floor (fight.md "Siege").
-        const size_t keepBlock = block(FortBlock::Keep, {kKeepX, kKeepZ}, west, 8.0f, 12.0f, 34.0f);
-        plan.records[keepBlock].trim = FortTrim_Machicolations;
-        {
-            const glm::vec2 axis = plan.records[keepBlock].b, side(-axis.y, axis.x);
-            const float top = Yat(34.0f, kKeepX, kKeepZ);
-            const auto roof = [&](glm::vec2 c, float half, float eave, float pitch) {
-                const float reach = half * (std::abs(axis.x) + std::abs(axis.y)) + 0.5f + vs;
-                plan.records.push_back(FortConeRecord(c, axis, FortBlock::Keep, half, eave, pitch, m.slate, reach, vs));
-            };
-            // The middle spire stays clear of the stair's shaft, so the stair comes out onto the roof walk.
-            roof(plan.keep, 2.25f, top, 2.75f);
-            for (const float du : {-6.75f, 6.75f})
-                for (const float dv : {-6.75f, 6.75f}) roof(plan.keep + axis * du + side * dv, 1.5f, top + 2.5f + kMerlon, 2.0f);
-        }
-        mark(FortPart::Keep);
-    }
-
-    void FortPlanner::KeepStairs() {
-        // 9. The keep's timber stair (castle-siege.md "Room list", fortress.md N5): 1.5 m wide from the core's floor up the
-        // Anvil's face to a landing at the keep's door; posts under each 2 m. It is a joint (castle-siege.md "The castle on
-        // its hill" 4): its rise is the keep's terrace over the core's, a step of 0.25 m a 0.25 m. Up to 8 m it is one
-        // flight north from z 46; higher it turns west of the landing's crib (x 86.25-89, which a flight under it would
-        // run into): a flight north on x 84.5-86 to a landing at zTurn, a flight back south on x 82.75-84.25 to the
-        // keep's landing at z 40. The heights below are the frame's (no lift).
-        const float core = plan.terraces[kFortWardCore], keep = plan.terraces[kFortWardKeep], rise = keep - core;
-        pinLiftOf(0.0f);
-        {
-            // A step: a timber crib from the core's floor, planks on top.
-            const auto step = [&](float x0, float x1, float z0, float z1, float top) {
-                fbox(x0, z0, x1, z1, core - 0.5f, top - 0.25f, m.wood);
-                fbox(x0, z0, x1, z1, top - 0.25f, top, m.planks);
-            };
-            const int count = int(std::lround(rise / 0.25f));
-            if (rise <= 8.0f + 1.0e-3f) {
-                for (int k = 0; k < count; ++k) {
-                    const float z1 = 46.0f - 0.25f * float(k);
-                    step(86.25f, 87.75f, z1 - 0.25f, z1, core + 0.25f * float(k + 1));
-                }
-                fbox(86.25f, 37.0f, 89.0f, 41.0f, core - 0.5f, keep - 0.25f, m.wood);
-                fbox(86.25f, 37.0f, 93.0f, 41.0f, keep - 0.25f, keep, m.planks);
-            } else {
-                const float zTurn = std::floor((86.0f - rise) * 2.0f) * 0.25f;   // runs 46 - zTurn and 40 - zTurn
-                const int north = int(std::lround((46.0f - zTurn) / 0.25f));
-                for (int k = 0; k < north; ++k) {
-                    const float z1 = 46.0f - 0.25f * float(k);
-                    step(84.5f, 86.0f, z1 - 0.25f, z1, core + 0.25f * float(k + 1));
-                }
-                const float turn = core + 0.25f * float(north);
-                fbox(82.75f, zTurn - 1.5f, 86.0f, zTurn, core - 0.5f, turn - 0.25f, m.wood);
-                fbox(82.75f, zTurn - 1.5f, 86.0f, zTurn, turn - 0.25f, turn, m.planks);
-                const int south = count - north;
-                for (int k = 0; k < south; ++k) {
-                    const float z0 = zTurn + 0.25f * float(k);
-                    step(82.75f, 84.25f, z0, z0 + 0.25f, turn + 0.25f * float(k + 1));
-                }
-                // The landing: from the south flight's top east over the north flight (2.25 m or more over its steps
-                // there) to the keep's door; it starts where the south flight ends (z 40, or 0.25 m short of it when the
-                // rise is no whole half metre).
-                const float zEnd = zTurn + 0.25f * float(south);
-                fbox(82.75f, zEnd, 86.25f, 41.0f, keep - 0.5f, keep, m.planks);
-                fbox(86.25f, 37.0f, 89.0f, 41.0f, keep - 2.5f, keep - 0.25f, m.wood);
-                fbox(86.25f, 37.0f, 93.0f, 41.0f, keep - 0.25f, keep, m.planks);
-            }
-        }
-        // A stone stair against the core's west wall from its floor north up to the wall walk (8.8 m in 35 steps); from
-        // the walk a plank deck crosses the Horn crag to the Horn tower's door at its first floor (13 m).
-        pinLiftOf(plan.terraces[kFortWardCore] - 4.0f);
-        {
-            for (int k = 0; k < 35; ++k) {
-                const float z1 = 45.75f - 0.25f * float(k), top = 4.0f + kWalk * float(k + 1) / 35.0f;
-                fbox(32.0f, z1 - 0.25f, 33.5f, z1, 3.5f, top, m.ashlar);
-            }
-            fbox(30.0f, 38.75f, 30.75f, 40.25f, kCoreWalk, kCoreWalk + 2.25f, 0);
-            // The deck to the Horn's door (13 m over the Horn's terrace) from the core's walk: level when they meet,
-            // else sloping (a joint).
-            const float door = 13.0f + (plan.terraces[kFortWardHorn] - 10.0f) - (plan.terraces[kFortWardCore] - 4.0f);
-            beam({24.5f, 39.5f}, {30.75f, 39.5f}, 0.75f, door - 0.25f, door, m.planks, kCoreWalk - door);
-        }
-        // The rock stair (castle-siege.md "Room list"): cut into the Anvil's west face from the core's floor by G3 up to
-        // the crag's top. Up to 8 m it is a straight cut, 1 m wide, south; higher a spiral cut in the rock, its door west
-        // to the core at its foot, its top out onto the Anvil.
-        pinLiftOf(0.0f);
-        if (rise <= 8.0f + 1.0e-3f) {
-            fbox(87.5f, 31.25f, 90.5f, 32.75f, core, core + 2.25f, 0);
-            const int count = int(std::lround(rise / 0.25f));
-            for (int k = 0; k < count; ++k) {
-                const float z0 = 32.75f + 12.25f * float(k) / float(count), z1 = 32.75f + 12.25f * float(k + 1) / float(count);
-                fbox(89.5f, z0, 90.5f, z1, core + 0.25f * float(k + 1), keep + 3.0f, 0);
-            }
-        } else {
-            fbox(87.5f, 32.5f, 90.0f, 34.0f, core, core + 2.25f, 0);
-            spiral({90.75f, 33.25f}, core, keep, 2.25f, {0.0f, 1.0f});
-        }
-        fbox(86.25f, 37.0f, 93.0f, 41.0f, keep - 0.25f, keep, m.planks);
-        unpin();
-        mark(FortPart::Stairs);
     }
 
     void FortPlanner::Walkway() {
-        // The Horn walkway (castle-siege.md "Weak spots on walls", fortress.md "Collapse-to-ramp set pieces"): a timber deck
-        // 1.5 m wide from the Horn tower's north door (13 m) down to the barbican's walk at its south-east corner. It touches
-        // nothing but its 2 struts: 0.375 m clear of the tower, a voxel over the walk with a plank step beyond its end.
-        {
-            walkDoor(horn, {21.0f, 39.5f}, {0.0f, -1.0f}, 13.0f);
-            // A joint (castle-siege.md "The castle on its hill" 4): from the Horn's lift to the wall's, in frame heights.
-            const float landing = 13.0f + liftAt(21.0f, 39.5f),
-                        walk = kWalk + plan.terraces[kFortWardBarbican] - kFortWardDesign[kFortWardBarbican], deckTop = walk + 0.25f + vs;
-            pinLiftOf(0.0f);
-            // A level piece straight out of the door (its end parallel to the tower's face), then the slope to the walk.
-            const glm::vec2 door(21.0f, 36.0f - 0.375f), from(21.0f, 34.0f), edge(16.0f, 21.75f), to(16.0f, 19.5f);
-            const float span = Length(edge - from), slope = (deckTop - landing) / span;
-            const glm::vec2 dir = (edge - from) / span, side(-dir.y, dir.x);
-            fbox(14.875f, 20.0f, 17.125f, 21.5f, walk, walk + 2.25f, 0);   // the doorway through the south wall's parapet, clear of the deck
-            beam({16.0f, 19.25f}, {16.0f, 18.75f}, 0.75f, walk, walk + vs, m.planks, 0.0f);
-            beam(door, from - glm::vec2(0.0f, 0.375f), 0.75f, landing - 0.25f, landing, m.planks, 0.0f);
-            plan.records.back().trim |= FortTrim_Free;
-            beam(from, edge, 0.75f, landing - 0.25f, landing, m.planks, deckTop - landing);
-            plan.records.back().trim |= FortTrim_Free;
-            beam(edge, to, 0.75f, deckTop - 0.25f, deckTop, m.planks, 0.0f);
-            plan.records.back().trim |= FortTrim_Free;
-            const glm::vec2 beamEnd = edge - dir * 0.5f;
-            const float beamRise = slope * Length(beamEnd - from);
-            for (const float s : {-0.625f, 0.625f}) beam(from + side * s, beamEnd + side * s, 0.125f, landing - 0.5f, landing - 0.25f, m.wood, beamRise);
-            // The struts at the span's middle: the island search floods 12 m round a cut, so the whole deck lies in reach.
-            const float along = span * 0.5f;
-            const glm::vec2 strut = from + dir * along;
-            const float foot = std::min(ground(P(strut.x + side.x * 0.625f, strut.y + side.y * 0.625f)), ground(P(strut.x - side.x * 0.625f, strut.y - side.y * 0.625f))) - H0;
-            const float under = landing + slope * along - 0.25f;
-            for (const float s : {-0.625f, 0.625f})
-                beam(strut + side * s - dir * 0.1875f, strut + side * s + dir * 0.1875f, 0.1875f, foot - 0.5f, under, m.wood, 0.0f);
-            plan.walkway = true;
-            plan.walkwayStrut = P(strut.x, strut.y);
-            plan.walkwayGround = Y(foot);
-            plan.walkwayDeck = Y(under + 0.25f);
-            plan.walkTargets.push_back(P3((from.x + edge.x) * 0.5f, (landing + deckTop) * 0.5f, (from.y + edge.y) * 0.5f));
-            unpin();
-        }
+        // The timber walkway (castle-siege.md "Weak spots on walls", fortress.md "Collapse-to-ramp set pieces"): a deck 1.5 m
+        // wide from the middle ward's upper terrace over the street below it to the walk of the lower ward wall. It touches
+        // nothing but its 2 struts: clear of the terrace's wall, a voxel over the walk with a plank step beyond its end.
+        constexpr float kZ = -3.0f;
+        const auto edgeAt = [&](int k) {
+            const std::vector<glm::vec2>& e = edges[size_t(k - 1)];
+            size_t j = 0;
+            while (j + 2 < e.size() && e[j + 1].y <= kZ) ++j;
+            return e[j].x + (e[j + 1].x - e[j].x) * (kZ - e[j].y) / (e[j + 1].y - e[j].y);
+        };
+        const float terrace = std::round(edgeAt(3) * 8.0f) * 0.125f, wallAt = std::round(edgeAt(kWardEdgeA) * 8.0f) * 0.125f;
+        const float landing = plan.levels[3], walk = plan.levels[2] + kWardWalk, deckTop = walk + 0.25f + vs;
+        const glm::vec2 start(terrace + 1.0f, kZ), from(terrace + 2.0f, kZ), edge(wallAt - 1.5f, kZ), to(wallAt - 0.5f, kZ);
+        const float span = Length(edge - from), slope = (deckTop - landing) / span;
+        const glm::vec2 dir = (edge - from) / span, side(-dir.y, dir.x);
+        fbox(terrace - 0.625f, kZ - 1.0f, terrace + 1.25f, kZ + 1.0f, landing, landing + 2.25f, 0);   // the way through the terrace's parapet
+        beam({to.x + 0.125f, kZ}, {to.x + 0.5f, kZ}, 0.75f, walk, walk + vs, m.planks, 0.0f);
+        beam(start, from, 0.75f, landing - 0.25f, landing, m.planks, 0.0f);
+        plan.records.back().trim |= FortTrim_Free;
+        beam(from, edge, 0.75f, landing - 0.25f, landing, m.planks, deckTop - landing);
+        plan.records.back().trim |= FortTrim_Free;
+        beam(edge, to, 0.75f, deckTop - 0.25f, deckTop, m.planks, 0.0f);
+        plan.records.back().trim |= FortTrim_Free;
+        for (const float s : {-0.625f, 0.625f}) beam(from + side * s, edge + side * s, 0.125f, landing - 0.5f, landing - 0.25f, m.wood, deckTop - landing);
+        // The struts at the span's middle: the island search floods 12 m round a cut, so the whole deck lies in reach.
+        const glm::vec2 strut = from + dir * (span * 0.5f);
+        const float foot = plan.levels[2], under = landing + slope * span * 0.5f - 0.25f;
+        for (const float s : {-0.625f, 0.625f}) beam(strut + side * s - dir * 0.1875f, strut + side * s + dir * 0.1875f, 0.1875f, foot - 0.5f, under, m.wood, 0.0f);
+        plan.walkway = true;
+        plan.walkwayStrut = P(strut.x, strut.y);
+        plan.walkwayGround = Y(foot);
+        plan.walkwayDeck = Y(under + 0.25f);
+        plan.walkTargets.push_back(P3(strut.x, under + 0.25f, kZ));
         mark(FortPart::Walkway);
     }
 
@@ -328,7 +157,7 @@ namespace vortex::voxel::fortplan {
             r.id = id;
             r.a = glm::round(P(face, z0) / vs) * vs;
             r.b = Dir(0.0f, 1.0f);
-            r.hi = std::round(Yat(top, face, cz) / vs) * vs;
+            r.hi = std::round(Y(top) / vs) * vs;
             r.text = uint8_t(plan.texts.size());
             plan.texts.emplace_back(text);
             const glm::vec2 lo = glm::min(P(face, z0 - vs), P(face + vs, z0 + float(columns + 1) * vs));
@@ -337,18 +166,19 @@ namespace vortex::voxel::fortplan {
             r.max = glm::ivec3(C(hi.x), C(r.hi) + 1, C(hi.y));
             plan.records.push_back(r);
         };
-        // 10. The core's buildings: the hall (D1, 12 x 8 m, 2 storeys) and the chapel, ashlar shells under slate gables.
+        // The hall (D1, 12 x 8 m, 2 storeys) on the upper ward and the chapel on the middle ward, ashlar shells under slate gables.
         const auto gable = [&](float cx, float cz, bool alongX, float half, float length, float eave) {
             // The slopes fall 1 m per metre, so the ridge stands `half` over the eaves.
             const float reach = std::max(half, length + 0.25f) * 2.0f + 0.5f + vs;
             const glm::vec2 ridge = glm::abs(alongX ? Dir(1.0f, 0.0f) : Dir(0.0f, 1.0f));
-            plan.records.push_back(FortGableRecord(P(cx, cz), ridge, half, length, Yat(eave, cx, cz), 1.0f, m.slate, reach, vs));
+            plan.records.push_back(FortGableRecord(P(cx, cz), ridge, half, length, Y(eave), 1.0f, m.slate, reach, vs));
         };
         const auto hallShell = [&](float x0, float z0, float x1, float z1, float floor, float wallTop) {
             fbox(x0, z0, x1, z1, floor - 1.0f, wallTop, m.ashlar);
             fbox(x0 + 0.75f, z0 + 0.75f, x1 - 0.75f, z1 - 0.75f, floor - 0.25f, floor, m.planks);
             fbox(x0 + 0.75f, z0 + 0.75f, x1 - 0.75f, z1 - 0.75f, floor, wallTop, 0);
         };
+        use(hallPad);
         hallShell(58.0f, 36.0f, 70.0f, 44.0f, 4.0f, 12.0f);
         // The upper floor (castle-interiors.md "The king's hall"): the servants' loft over the west end and the north
         // gallery; the rest of the hall is open to the roof.
@@ -418,43 +248,57 @@ namespace vortex::voxel::fortplan {
             plan.walkTargets.push_back(P3(60.5f, 8.0f, 39.0f));    // the loft
         }
         mark(FortPart::Interiors);
+        use(chapelPad);
         hallShell(74.0f, 38.0f, 80.0f, 43.0f, 4.0f, 9.0f);
         fbox(73.5f, 39.75f, 75.0f, 41.25f, 4.0f, 6.5f, 0);   // the chapel's door, west
         fbox(79.0f, 40.125f, 80.5f, 40.875f, 5.5f, 7.75f, 0);   // its east window
         gable(77.0f, 40.5f, true, 3.25f, 3.25f, 8.25f);
-        // The bell (castle-siege.md "Other interactions") on a frame of 2 posts between the hall and the chapel.
+        // The bell (castle-siege.md "Other interactions") on a frame of 2 posts by the hall, inside G3.
+        use(hallPad);
         for (const float z : {33.0f, 35.0f}) fbox(71.75f, z - 0.125f, 72.25f, z + 0.125f, 4.0f, 7.5f, m.wood);
         fbox(71.75f, 32.875f, 72.25f, 35.125f, 7.5f, 7.75f, m.wood);
         fbox(71.625f, 33.625f, 72.375f, 34.375f, 6.5f, 7.5f, m.iron);
         plan.bellRope = P3(72.0f, 4.0f, 34.0f);   // its rope (a mechanism of the template) hangs under it
+        plain();
         mark(FortPart::Rooms);
     }
 
     void FortPlanner::LeanTos() {
-        // 11. The outer ward's lean-tos against the curtain's inner face, between the towers' skirts.
-        {
-            struct Span {
-                float x0, x1;
-                FortBuilding kind;
-            };
-            for (const Span s : {Span{43.0f, 49.25f, FortBuilding::Forge}, Span{58.75f, 64.75f, FortBuilding::Stables},
-                                 Span{82.75f, 95.25f, FortBuilding::Armory}}) {
-                FortRecord r;
-                r.shape = FortShape::LeanTo;
-                r.building = s.kind;
-                r.a = P(s.x0, 1.25f);
-                r.b = P(s.x1, 1.25f);
-                r.out = Dir(0.0f, 1.0f);
-                r.half = 4.5f;
-                r.lo = Yat(0.0f, 0.5f * (s.x0 + s.x1), 3.5f);
-                r.hi = Yat(kWalk - 1.75f, 0.5f * (s.x0 + s.x1), 3.5f);
-                r.height = s.kind == FortBuilding::Barracks ? 2.0f : 1.0f;
-                r.id = s.kind == FortBuilding::Stables ? m.thatch : s.kind == FortBuilding::Forge ? m.roofTile : m.planks;
-                const glm::vec2 lo = glm::min(P(s.x0, 0.75f), P(s.x1, 6.25f)), hi = glm::max(P(s.x0, 0.75f), P(s.x1, 6.25f));
-                SetFortBounds(r, vs, lo - 0.5f, hi + 0.5f, r.lo - 1.5f, r.hi + 2.0f);
-                plan.records.push_back(r);
+        // The lean-tos: the stables in the gate yard and the forge on the upper ward against the curtain's inner face, the
+        // armory under the shield wall against a wall of its own.
+        const auto lean = [&](glm::vec2 a, glm::vec2 b, glm::vec2 out, float floor, FortBuilding kind, uint8_t roof) {
+            constexpr float kDepth = 4.5f, kRoof = 7.05f;
+            FortRecord r;
+            r.shape = FortShape::LeanTo;
+            r.building = kind;
+            r.a = P(a.x, a.y);
+            r.b = P(b.x, b.y);
+            r.out = Dir(out.x, out.y);
+            r.half = kDepth;
+            r.lo = Y(floor);
+            r.hi = Y(floor + kRoof);
+            r.height = 1.0f;
+            r.id = roof;
+            glm::vec2 lo(1.0e30f), hi(-1.0e30f);
+            for (const glm::vec2 q : {a, b, a + out * (kDepth + 0.5f), b + out * (kDepth + 0.5f)}) {
+                lo = glm::min(lo, P(q.x, q.y));
+                hi = glm::max(hi, P(q.x, q.y));
             }
-        }
+            SetFortBounds(r, vs, lo - 0.75f, hi + 0.75f, r.lo - 1.5f, r.hi + 2.0f);
+            plan.records.push_back(r);
+        };
+        const auto along = [&](int run, float t0, float t1, float floor, FortBuilding kind, uint8_t roof) {
+            const glm::vec2 d = (Node(run + 1) - Node(run)) / Length(Node(run + 1) - Node(run)), in = -OutOf(Node(run), Node(run + 1));
+            const glm::vec2 from = Node(run) + in * 1.25f;
+            // The building's front lies on the right of its line or on its left: the kit mirrors, so either will do.
+            lean(from + d * t0, from + d * t1, in, floor, kind, roof);
+        };
+        along(0, 3.0f, 9.0f, plan.levels[0], FortBuilding::Stables, m.thatch);
+        along(8, 3.25f, 8.75f, plan.levels[4], FortBuilding::Forge, m.roofTile);
+        use(armoryPad);
+        fbox(82.75f, 0.75f, 95.25f, 1.25f, -1.5f, 7.25f, m.ashlar);
+        lean({82.75f, 1.25f}, {95.25f, 1.25f}, {0.0f, 1.0f}, 0.0f, FortBuilding::Armory, m.planks);
+        plain();
         mark(FortPart::LeanTos);
     }
 }

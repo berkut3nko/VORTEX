@@ -248,6 +248,30 @@ export namespace vortex::voxel {
         const char* name = "";
         std::vector<FortBox> open, build;
         glm::vec3 from{0.0f}, to{0.0f};
+        glm::vec3 start{0.0f};             ///< where its attackers stand up (the height is the ground's there)
+        std::vector<glm::vec3> via;        ///< points of a narrow way (1 m wide) to walk by
+    };
+
+    /// @brief A jamb beside a portcullis that the gate by force breaks: the attackers' way round the bars, and a point behind it.
+    struct FortJamb {
+        FortBox box;
+        glm::vec3 behind{0.0f};
+    };
+
+    /// @brief A door leaf the template makes: hinged at `hinge`, its free end at `end` (world metres, both on the floor),
+    /// standing open towards `inside`. A leaf with `barred` has its bar's lever on the floor at `bar`.
+    struct FortLeaf {
+        glm::vec3 hinge{0.0f}, end{0.0f};
+        float height = 2.25f;
+        glm::vec3 inside{0.0f};
+        bool barred = false;
+        glm::vec3 bar{0.0f};
+    };
+
+    /// @brief A spawn point of the castle event's defenders and the room that is lost with it.
+    struct FortPost {
+        glm::vec3 at{0.0f};
+        FortBox room;
     };
 
     /// @brief A defence point a defender must reach from D1 within `seconds` (castle-siege.md "Defender routes").
@@ -273,12 +297,13 @@ export namespace vortex::voxel {
         glm::vec3 at{0.0f};          ///< world metres
     };
 
-    /// @brief A ward's terrace as a pad (castle-siege.md "The castle on its hill"): the plan rectangle [lo, hi] (plan
-    /// metres) of the ward whose design level is `design`; its parts stand `lift` metres over their design heights (the
-    /// terrace's level is base + design + lift).
+    /// @brief A room's place on the hill (castle-siege.md "The castle on its hill" 10). Each room is drawn in its own design
+    /// metres (castle-interiors.md); the pad sets the rectangle [lo, hi] of the design down as one rigid piece: the design
+    /// point `from` stands at the plan point `to`, turned by `turn` quarters (x towards z), `lift` metres higher.
     struct FortPad {
         glm::vec2 lo{0.0f}, hi{0.0f};
-        float design = 0.0f;
+        glm::vec2 from{0.0f}, to{0.0f};
+        int turn = 0;
         float lift = 0.0f;
     };
 
@@ -302,27 +327,27 @@ export namespace vortex::voxel {
         glm::vec2 walkwayStrut{0.0f};        ///< the middle between its 2 struts (world metres)
         float walkwayGround = 0.0f;          ///< the struts' foot
         float walkwayDeck = 0.0f;            ///< the deck's top over the struts
-        /// The layout's frame (castle-siege.md "Plan (top view)"): plan metres (x east, z south, heights over the outer
-        /// ward's floor) to world metres. `east` and `south` are world unit vectors along the 4 axes; the planner picks the
-        /// turn and the floor's height that move the least ground.
+        /// The layout's frame (castle-siege.md "Plan (top view)"): plan metres (x down the hill, z along it, heights over
+        /// the lowest terrace) to world metres. `east` and `south` are world unit vectors along the 4 axes.
         glm::vec2 east{1.0f, 0.0f}, south{0.0f, 1.0f};
         glm::vec2 frameOrigin{0.0f};         ///< world metres of the frame's (0, 0)
-        float base = 0.0f;                   ///< world height of the frame's 0 (the outer ward's floor)
-        int turn = 0;                        ///< quarter turns from the gate axis to `east`
-        /// Each ward's terrace over `base` (the barbican, the outer ward (0), the core, the Horn, the keep's rock): the
-        /// design's levels -1, 0, 4, 10, 12 on a flat site.
-        std::array<float, 5> terraces{};
+        float base = 0.0f;                   ///< world height of the frame's 0 (the lowest terrace)
         /// The terraces' floors over `base`, downhill to uphill (castle-siege.md "The castle on its hill").
         std::vector<float> levels;
-        /// The wards' terraces as pads (FortLift; the last that holds a point wins). Outside them the lift is 0: a height
-        /// there is over the outer ward's terrace.
-        std::vector<FortPad> pads;
+        std::vector<FortPad> pads;           ///< the rooms' places (the last that holds a design point wins)
         glm::vec3 defenderSpawn{0.0f};       ///< D1, the hall's floor (world metres)
         glm::vec3 fallbackSpawn{0.0f};       ///< D2, the keep's upper hall
         glm::vec3 camp{0.0f};                ///< the attackers' camp at the road's foot
         glm::vec3 arrive{0.0f};              ///< the road's end before the drawbridge
-        glm::vec3 guardLever{0.0f};          ///< the guardroom's floor where the portcullis lever stands (its middle)
+        glm::vec3 guardLever{0.0f};          ///< the floor where the lever of G2's outer portcullis stands (its middle)
         std::vector<FortGate> gates;         ///< G2's outer and inner portcullis, G3's (castle-siege.md "Gates and doors")
+        std::vector<FortJamb> jambs;         ///< one per gate. Not in FortPlanHash, as the leaves and the posts
+        std::vector<FortLeaf> leaves;        ///< the doors: G1's and G2's double leaves, the postern, the kitchen's, the mage tower's
+        /// The compass's wards: the gate yard, the second terrace and the middle ward, the upper ward, the keep, the tunnel.
+        std::vector<FortBox> wardBoxes;
+        std::vector<FortPost> defenders;     ///< D1-D4 of the castle event
+        std::vector<glm::vec3> attackers;    ///< A1-A5, on the land round the castle
+        FortBox hall, bailey;                ///< the hall's ground floor (the claim's room) and everything inside the curtain
         glm::vec3 shoredBay{0.0f};           ///< the shored bay's cellar between its 2 props (castle-siege.md "Weak spots on walls" m)
         glm::vec3 chuteSeat{0.0f};           ///< the latrine chute's seat
         glm::vec3 tunnelMouth{0.0f};         ///< the secret tunnel's floor at its tuff plug
@@ -331,6 +356,7 @@ export namespace vortex::voxel {
         /// grates shut) no walk from the camp or from a point of `outside` reaches a point of `wards`; each route opens; each
         /// defence point is near.
         std::vector<FortBox> closed;
+        /// The lower ward (the second terrace), the gate yard, the upper ward, the sanctum, the middle ward.
         std::vector<glm::vec3> wards;
         /// Points on the land round the castle on every side (x, z; the walk starts on the highest standing place of the
         /// column): the sealed check walks from each, so the land on any side, not only the road, is checked.
@@ -383,13 +409,15 @@ export namespace vortex::voxel {
     /// @brief The stair of a Spiral record or a Block's shaft; radius 0 for any other record.
     FortStair FortStairOf(const FortRecord& record);
 
-    /// @brief How far a point of the plan (x east, z south, plan metres) stands over its design height: the lift of the last
-    /// pad that holds it, else 0 (castle-siege.md "The castle on its hill" 3).
-    float FortLift(const FortPlan& plan, float x, float z);
+    /// @brief The plan point of a design point on `pad` (x and z; the height takes the pad's lift).
+    glm::vec2 FortPadPoint(const FortPad& pad, glm::vec2 design);
 
-    /// @brief World metres of a point of the plan's frame (x east, a design height, z south), lifted onto the hill
-    /// (FortLift).
-    glm::vec3 FortFramePoint(const FortPlan& plan, glm::vec3 frame);
+    /// @brief World metres of a point of the plan (x down the hill, the height over the lowest terrace, z along the hill).
+    glm::vec3 FortPlanPoint(const FortPlan& plan, glm::vec3 point);
+
+    /// @brief World metres of a room's design point (castle-interiors.md), by the last pad that holds it; a point that no
+    /// pad holds is a plan point.
+    glm::vec3 FortFramePoint(const FortPlan& plan, glm::vec3 design);
 
     /// @brief The ground after the plan's terrain records (Crag, Road) at world (x, z), over the land's `natural` ground there.
     float FortGroundAt(const FortPlan& plan, float x, float z, float natural);

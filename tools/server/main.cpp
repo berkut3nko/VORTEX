@@ -1163,7 +1163,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
             eventDrillAt = tick + 600;
         } else if (eventDrillStage == 3 && tick >= eventDrillAt) {
             eventDrillStage = 4;
-            const glm::vec3 out = voxel::FortFramePoint(*drillFort, {126.0f, 0.0f, 12.0f});
+            const glm::vec3 out = voxel::FortPlanPoint(*drillFort, {66.0f, 0.0f, -2.0f});
             const voxel::WorldRayHit hit = server.Simulation().World().Raycast(glm::dvec3(out.x, 120.0, out.z), glm::vec3(0.0f, -1.0f, 0.0f), 200.0f);
             const bool left = hit.hit && server.TeleportPlayer(0, glm::vec3(out.x, float(hit.position.y) + 0.1f, out.z));
             const bool in = server.TeleportPlayer(1, glm::vec3(drillFort->keep.x, drillFort->keepGround + 0.05f, drillFort->keep.y));
@@ -1206,8 +1206,8 @@ int RunServer(int argc, char** argv, uint32_t run) {
             for (size_t i = 0; i < siegeBots.size(); ++i) {
                 if (!siegeBots[i].leave) continue;
                 const std::optional<uint8_t> slot = slotOf(i);
-                // 106 m from the dome's middle (the dome is 96 m round plan (59, 32)), on the ground.
-                const glm::vec3 out = voxel::FortFramePoint(*drillFort, {165.0f, 0.0f, 40.0f});
+                // 106 m from the dome's middle (the dome is 96 m round the curtain's middle), on the ground.
+                const glm::vec3 out = voxel::FortPlanPoint(*drillFort, {108.0f, 0.0f, -2.0f});
                 const voxel::WorldRayHit hit = server.Simulation().World().Raycast(glm::dvec3(out.x, 120.0, out.z), glm::vec3(0.0f, -1.0f, 0.0f), 200.0f);
                 const bool ok = slot && hit.hit && server.TeleportPlayer(*slot, glm::vec3(out.x, float(hit.position.y) + 0.1f, out.z));
                 Log::Info("SiegeSim: defender {} leaves the dome at tick {} ({})", i, tick, ok ? "ok" : "failed");
