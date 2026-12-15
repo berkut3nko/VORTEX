@@ -569,7 +569,7 @@ namespace vortex::sim {
             // The voxel of its middle: quantised before any compare.
             const glm::ivec3 v(glm::floor(bounds.Center() / world.VoxelSize()));
             if (glm::any(glm::lessThan(v, min)) || glm::any(glm::greaterThanEqual(v, max))) continue;
-            sum += BodyWeight(simulation.Materials(), *body.model, world.VoxelSize());
+            sum += BodyWeight(*world.Materials(), *body.model, world.VoxelSize());
         }
         return sum;
     }
