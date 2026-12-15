@@ -310,9 +310,8 @@ namespace vortex::sim {
             /// A plate: a slab `side` metres square and 0.25 m thick on the floor; it sinks by half its thickness.
             uint32_t Plate(Element element, double x, double z, double side, uint16_t kilograms) {
                 const glm::ivec3 size(V(side), std::max(2, V(0.25)), V(side));
-                // The recess it sinks into, over bedrock.
-                Box(x - side / 2.0, -0.75, z - side / 2.0, x + side / 2.0, -0.125, z + side / 2.0, m.bedrock);
-                Box(x - side / 2.0, -0.125, z - side / 2.0, x + side / 2.0, 0.0, z + side / 2.0, 0);
+                // It sinks into the floor itself: a recess under it would turn a spell aimed at the plate onto its edge.
+                Box(x - side / 2.0, -0.75, z - side / 2.0, x + side / 2.0, 0.0, z + side / 2.0, m.bedrock);
                 TemplateMechanism tm;
                 tm.model = MakeModel(size, "plate", [&](int xx, int y, int zz) {
                     return IsGlyph(scene::MechanismKind::Plate, Form::Burst, size, xx, y, zz) ? uint8_t{0} : m.stoneDark;
@@ -435,7 +434,7 @@ namespace vortex::sim {
             }
             b.Box(-6.25, -2.25, -2.5, 6.25, 0.0, 6.0, m.stoneDark);
             b.Box(-6.25, -2.0, -2.5, 6.25, 0.0, 6.0, 0);
-            b.Box(-6.25, -2.0, -2.5, 6.25, -0.25, 6.0, m.water);
+            b.Box(-6.25, -2.0, -2.5, 6.25, -0.125, 6.0, m.water);
             // Steps out of the water, cut into the near bank.
             for (int k = 0; k < 8; ++k) {
                 const double x = -6.25 + 0.5 * k;
@@ -443,9 +442,9 @@ namespace vortex::sim {
             }
             const auto plate = static_cast<uint8_t>(b.Plate(Element::Frost, 0.0, -3.625, 1.5, 60));
             b.Seal({plate});
-            // Two floes from the near bank, the second where the first ends, then across.
-            b.Cast(b.Metres(0.0, 0.0, 7.5), kFlashFreeze, b.Metres(0.0, -0.25, 3.0), 45);
-            b.Cast(b.Metres(0.0, 0.0, 7.5), kFlashFreeze, b.Metres(0.0, -0.25, -0.5), 60);
+            // Two floes from the near bank, the far one first: the film of the second ends in a step down on the way across.
+            b.Cast(b.Metres(0.0, 0.0, 7.5), kFlashFreeze, b.Metres(0.0, -0.125, -0.5), 45);
+            b.Cast(b.Metres(0.0, 0.0, 7.5), kFlashFreeze, b.Metres(0.0, -0.125, 3.0), 60);
             b.Walk(b.Metres(0.0, 0.0, -3.5), 60, plate);
             b.Views(b.Metres(0.0, 0.0, 9.5), b.Metres(0.0, 4.5, 10.5), b.Metres(0.0, 0.0, -2.0));
         }
@@ -454,9 +453,9 @@ namespace vortex::sim {
         void WeightPlate(Builder& b) {
             b.Pad(-7.0, -9.0, 7.0, 7.0);
             b.GateWall(6.0);
-            const auto plate = static_cast<uint8_t>(b.Plate(Element::Metal, 0.0, -1.0, 2.0, 120));
+            const auto plate = static_cast<uint8_t>(b.Plate(Element::Metal, 0.0, -1.0, 3.0, 120));
             b.Seal({plate});
-            b.Cast(b.Metres(0.0, 0.0, 4.0), kBarricadeWave, b.Metres(0.0, 0.25, -1.0), 240, plate);
+            b.Cast(b.Metres(0.0, 0.0, 4.0), kBarricadeWave, b.Metres(0.0, 0.0, -1.0), 240, plate);
             b.Views(b.Metres(0.0, 0.0, 5.0), b.Metres(0.0, 4.0, 6.5), b.Metres(0.0, 0.5, -3.0));
         }
 

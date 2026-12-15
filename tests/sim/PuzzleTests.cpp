@@ -118,11 +118,16 @@ namespace {
             Run(20);
         }
 
-        /// Walks in a straight line to `goal` (with `jump`, a jump every 20 ticks); the ticks it took, at most `limit`.
+        /// Walks in a straight line to `goal` (with `jump`, a jump every 20 ticks; else one when a step stops it, as a
+        /// player does); the ticks it took, at most `limit`.
         int WalkTo(const glm::dvec3& goal, int limit, bool jump = false) {
             uint8_t last = 0;
+            int stuck = 0;
+            glm::vec3 before = state.position;
             for (int i = 0; i < limit; ++i) {
                 sim::PlayerInput in;
+                stuck = i > 10 && glm::length(state.position - before) < 0.005f ? stuck + 1 : 0;
+                before = state.position;
                 const glm::vec3 d(static_cast<float>(goal.x) - state.position.x, 0.0f, static_cast<float>(goal.z) - state.position.z);
                 const float len = std::sqrt(d.x * d.x + d.z * d.z);
                 if (len < 0.2f) return i;
@@ -130,6 +135,10 @@ namespace {
                 sim::AimAngles(d / len, in.yaw, pitch);
                 in.moveZ = 127;
                 if (jump && state.OnGround() && (last & sim::PlayerButton_Jump) == 0 && i % 20 == 0) in.buttons = sim::PlayerButton_Jump;
+                if (stuck > 15 && state.OnGround()) {
+                    in.buttons = sim::PlayerButton_Jump;
+                    stuck = 0;
+                }
                 last = in.buttons;
                 Tick(in);
             }
@@ -157,6 +166,7 @@ namespace {
                 const sim::PuzzleStep& step = this->t.solution[k];
                 if (step.walk) {
                     t += WalkTo(step.stand, 400);
+                    if (why) *why += "walked to z " + std::to_string(state.position.z) + " y " + std::to_string(state.position.y) + "; ";
                 } else {
                     Place(step.stand);
                     t += 20;
@@ -519,7 +529,8 @@ TEST(Puzzles, NoTemplateIsSolvedWithoutSpells) {
 
 TEST(Puzzles, WrongElementDoesNotSolve) {
     // Each step's spell replaced by the same form's spell of each other element. Allowed alternates (puzzles.md: the
-    // sensor reads world state, not the spell): Molten Pour's slag is hot, so it lights a Heat rune as Pitchfall does.
+    // sensor reads world state, not the spell): Molten Pour's slag is hot, so it lights a Heat rune as Pitchfall does; a
+    // Rising Spire launches what stands over it, so it turns a vane as an Updraft does.
     std::string refused;
     for (const std::string_view name : sim::PuzzleTemplateNames()) {
         Shrine base(name, false);
@@ -530,6 +541,7 @@ TEST(Puzzles, WrongElementDoesNotSolve) {
                 const sim::SpellId wrong = sim::MakeSpell(sim::FormOf(right[k]), static_cast<sim::Element>(e));
                 if (wrong == right[k] || !base.t.solution[k].cast) continue;
                 if (right[k] == sim::kPitchfall && wrong == sim::kMoltenPour) continue;   // the allowed alternate
+                if (right[k] == sim::kUpdraft && wrong == sim::kRisingSpire) continue;   // allowed: the spire's launch is a push too
                 if (wrong == sim::kMeteorLeap) continue;   // moves its caster away and leaves no matter: tested by walking
                 Shrine s(name);
                 ASSERT_TRUE(s.stamped);
@@ -538,7 +550,7 @@ TEST(Puzzles, WrongElementDoesNotSolve) {
                 std::string why;
                 EXPECT_EQ(s.Solve(spells, Budget(s.t), &why), 0) << name << ": step " << k << " with spell " << static_cast<int>(wrong);
                 // A refused cast proves nothing: every spell that the spot refuses is named here.
-                refused += why.empty() ? std::string() : std::string(name) + " spell " + std::to_string(static_cast<int>(wrong)) + " " + why + "\n";
+                refused += why.find("refused") == std::string::npos ? std::string() : std::string(name) + " spell " + std::to_string(static_cast<int>(wrong)) + " " + why + "\n";
                 if (const int32_t d = s.t.solution[k].device; d >= 0)
                     EXPECT_FALSE(s.Device(static_cast<size_t>(d)).lit) << name << ": device " << d << " lit by spell " << static_cast<int>(wrong);
             }
