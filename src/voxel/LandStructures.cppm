@@ -254,14 +254,28 @@ export namespace vortex::voxel {
         std::vector<LandTrapCrumble> crumbles;
     };
 
+    /// @brief [tower-5] The arena on the tower's top: a round floor over the gallery (summit-tower.md "The arena"). World
+    /// metres.
+    struct TowerArena {
+        float floor = 0.0f;         ///< the fighting floor
+        glm::vec3 centre{0.0f};     ///< its middle
+        float radius = 0.0f;        ///< its rim
+        float clear = 0.0f;         ///< the landing floor's radius: nothing on it stands over the floor
+        glm::vec3 perch{0.0f};      ///< the middle of the perch's top, over the tower's door
+        glm::vec3 entrance{0.0f};   ///< where the last stair comes out
+        TowerBox portal;            ///< the stair's doorway in the gallery: a seal's place
+        glm::vec3 gather{0.0f};     ///< the gallery's floor beside the portal: the party gathers, the dead come back
+    };
+
     /// @brief The course of a summit tower site (SummitTowerCourseOf).
     struct SummitTowerCourse {
         bool placed = false;
         std::vector<SummitTowerStage> stages;   ///< the spiral's sections, bottom to top
         std::vector<SummitTowerSlab> slabs;     ///< the sliding stairs' slabs, bottom to top
         LandTraps traps;            ///< [trap-1] the swinging blades over the plain flights, the crumbling corners
-        TowerBox top;               ///< the air over the top's walkway, inside the parapet
+        TowerBox top;               ///< the gallery's air over the walkway
         float topFloor = 0.0f;
+        TowerArena arena;
         glm::vec3 door{0.0f};       ///< outside the door, on the step
         glm::vec3 centre{0.0f};     ///< the shaft's middle on its floor
         /// @brief The section whose zone holds `feet` (the later one where two meet), kTop on the top, -1 outside.
