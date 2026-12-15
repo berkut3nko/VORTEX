@@ -354,7 +354,9 @@ namespace vortex::voxel::landbuild {
         for (const float v : {-5.0f, 4.5f}) LampPost(59.0f, v, L);
         LampPost(74.0f, -4.5f, L);
         LampPost(74.0f, 4.25f, L);
+        LampPost(53.5f, 4.375f, L);   // the back stair: its foot and its 2 landings
         LampPost(44.0f, 7.75f, D);
+        LampPost(52.25f, 9.5f, D + 4.0f);
         LampPost(41.0f, 14.0f, F);
     }
 }

@@ -297,7 +297,7 @@ quarter of their listed saving. Stage 4's scale 0.5 alone reaches about 15-16.5 
 
 ## Point lights
 
-The game adds lights at any distance: 25 room lights near the village plaza and 27 in the goblin mine
+The game adds lights at any distance: 25 room lights near the village plaza and 29 in the goblin mine
 (`BuildSettlementLights`), plus template and effect-site lights, 52 shadowed lights in one frame at most. Before
 2026-12-01 the lighting pass looped over all of them for every pixel. Now the renderer gives it only the lights
 that can light the screen (`graphics::SelectShadowedLights`): a light whose sphere lies outside the view frustum

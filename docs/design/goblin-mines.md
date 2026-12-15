@@ -264,8 +264,28 @@ The layout is "The plan", with these changes. Each has its reason.
 | The light reach | `kMineLightReach` 35 m: the renderer draws a mine light only within it, with a fade over the last 6 m (`graphics::kLightReachFade`) | without it 23 lights met one view (c); the budget is 12 |
 | The light budget | 12 counts the mine's own lights | the village's lights have no reach, and some pass the view test through the rock (up to 32 in the pass, the renderer's cap); they light no pixel there |
 | The yard's torches | no reach | the mine shows from the trail |
+| The back stair's lamps | 3: the foot and both landings | with one lamp the stair was almost black by day |
 | The keel floor | inlaid granite lines | plain `bedrock` read as a hole |
 | The homes | 12 places named by the plan (`LandStructureSite::homes`), the chief last | walk targets lie on decks and stairs |
+
+**Reserved mouth for the flooded caves.** A later stage brings a flooded cave route from the castle into the mine.
+Nothing is built for it. `[mine-2]`, `[mine-3]` and `[mine-4]` put no ore face, work place, lamp, slab or pit here.
+
+| Item | Value (world metres) |
+|---|---|
+| Wall | the pillar gallery's far wall (`+v`, north, the castle's side), u 28..32 at v 30 |
+| Opening | x -172..-168, y 22.75..26.75, at z 47; the rough rock can be cut up to 1 m deeper |
+| Direction out of the mine | -z |
+| Floor | y 22.75, the Great Dig's |
+| Highest water level | y 22.25: the route climbs out of its pool onto dry rock before the mouth |
+| Reserved rock | x -174..-166, y 20.75..28.75, z 38..47 |
+| Rock over the opening | about 14 m (c, from the baked 4 m grid) |
+
+- The Mother Lode's floor (y 18.75) is under that water level, so the route keeps away from it. A mouth there would also
+  lead straight to the chief.
+- The pit under the old workings (`[mine-4]`) stays at least 6 m from the opening.
+- The straight line to the castle has no rock over it: on x = -170 the ground is under the mouth's floor from about
+  z = -50. At x = -190 and further west it is never under y 32 (c). The route turns west soon after the mouth.
 
 **The scaffold and the load check.** The load check (shred.md Part 4b) counts weight and shear. A bay of planks weighs
 about 1 t and the planks between 2 bays carry several times that (c), so the decks carry a bay whose 4 posts are cut. A
