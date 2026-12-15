@@ -44,6 +44,7 @@ namespace vortex::net {
             for (const auto& [key, entity] : z->doors.Doors())
                 if (zone->simulation->Scene().IsValid(entity)) sim::Despawn(*zone->simulation, entity, scene::DespawnReason::Destroyed);
             z->doors = sim::DoorSet(buildingDoors);
+            z->traps = sim::TrapSet(buildingDoors);
             DrainDespawns();
         }
     }
@@ -84,7 +85,10 @@ namespace vortex::net {
         Zone* event = EventZone();
         for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
             if (z.get() == event) continue;   // the castle event zone keeps its own bodies (its reset clears them)
-            if (!z->doors.Planned()) z->doors = sim::DoorSet(buildingDoors);
+            if (!z->doors.Planned()) {
+                z->doors = sim::DoorSet(buildingDoors);
+                z->traps = sim::TrapSet(buildingDoors);
+            }
             std::vector<glm::dvec3> feet;
             for (const uint8_t s : peerTable.joinedSlots)
                 if (const Peer& p = *peerTable.slotPeer[s]; p.player && &ZoneOf(p) == z.get()) feet.emplace_back(p.player->state.position);
@@ -101,10 +105,69 @@ namespace vortex::net {
             doorStats.built += r.built.size();
             doorStats.dropped += r.dropped;
             doorStats.lost += r.lost.size();
+            doorStats.crumbled += r.crumbled;
             doorStats.maxLive = std::max(doorStats.maxLive, static_cast<uint32_t>(z->doors.Live()));
         }
         ++doorStats.steps;
         doorStats.maxStepMs = std::max(doorStats.maxStepMs, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    }
+
+    void Server::Impl::StepTraps() {
+        if (!buildingDoors) return;
+        const auto start = std::chrono::steady_clock::now();
+        const uint32_t tick = Tick();
+        Zone* event = EventZone();
+        for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
+            if (z.get() == event) continue;
+            if (z->traps.Blades() == 0) {
+                if (!z->doors.Planned()) continue;   // StepDoors gives a zone its plan
+                z->traps = sim::TrapSet(buildingDoors);
+                if (z->traps.Blades() == 0) continue;
+            }
+            // The zone's players with a body (the dead and the unspawned are not struck), feet as this tick's step starts.
+            std::vector<sim::TrapTarget> targets;
+            for (const uint8_t s : peerTable.joinedSlots) {
+                const Peer& p = *peerTable.slotPeer[s];
+                if (!p.player || &ZoneOf(p) != z.get()) continue;
+                const sim::FighterState& f = fight.fighters[p.slot];
+                if (Lives() && (f.dead || !f.spawned)) continue;
+                targets.push_back({static_cast<uint8_t>(p.slot + 1), p.player->state.position});
+            }
+            if (targets.empty() && z->traps.Pending() == 0) continue;
+            ZoneScope scope(*this, *z);
+            sim::Simulation& sim = *zone->simulation;
+            const sim::TrapStepResult r = z->traps.Step(tick, targets, sim.World().VoxelSize(), [&](sim::Zone& zz) {
+                zz.zoneId = sim::TakeFreeZoneId(zone->castContext, sim.Zones());
+                if (zz.zoneId == 0 || !sim.Zones().Insert(zz)) return false;
+                Emit(ZoneStartEvent{zz});
+                ++stats.zonesEmitted;
+                return true;
+            });
+            trapStats.issued += r.issued;
+            trapStats.strikes += r.strikes;
+            for (const sim::TrapHit& h : r.hits) {
+                ++trapStats.hits;
+                Log::Info("Trap: blade {} strikes slot {} for {} at tick {}", h.key - sim::kTrapKeyBase, h.player - 1, h.amount, tick);
+                DealDamage({h.player, 0, h.amount, static_cast<uint8_t>(sim::DamageCause::Trap)});
+            }
+        }
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        trapStats.maxStepMs = std::max(trapStats.maxStepMs, ms);
+        trapStats.totalMs += ms;
+        ++trapStats.steps;
+    }
+
+    std::string Server::Impl::TrapLine() const {
+        if (!buildingDoors) return {};
+        size_t blades = 0, crumbles = 0;
+        for (const sim::BuildingDoor& d : *buildingDoors) {
+            blades += d.trap == sim::TrapKind::Blade ? 1u : 0u;
+            crumbles += d.trap == sim::TrapKind::Crumble ? 1u : 0u;
+        }
+        return std::format("Trap: {} blades and {} crumbling blocks planned, zones {}, strikes {}, hits {} (damage dealt {}), crumbled {}, step mean {:.4f} ms, "
+                           "at most {:.4f} ms",
+                           blades, crumbles, trapStats.issued, trapStats.strikes, trapStats.hits, stats.trapDamage, doorStats.crumbled,
+                           trapStats.steps > 0 ? trapStats.totalMs / static_cast<double>(trapStats.steps) : 0.0, trapStats.maxStepMs);
     }
 
     void Server::Impl::RestoreDoors(const glm::ivec2& lo, const glm::ivec2& hi) {
@@ -133,6 +196,8 @@ namespace vortex::net {
     void Server::SetBuildingDoors(std::vector<sim::BuildingDoor> doors) { m_Impl->SetBuildingDoors(std::move(doors)); }
 
     std::string Server::DoorLine() const { return m_Impl->DoorLine(); }
+
+    std::string Server::TrapLine() const { return m_Impl->TrapLine(); }
 
     size_t Server::BuildingDoorsLive(uint8_t slot) const {
         const Impl& s = *m_Impl;

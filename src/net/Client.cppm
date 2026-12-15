@@ -402,7 +402,8 @@ export namespace vortex::net {
 
         /// @brief [mag-8] The gesture of the next Spell edge: it is sent (SpellGesture, reliable) with the first predicted
         /// input that holds a Spell edge, paired by that input's tick, then cleared. The input's spell must be the one
-        /// the gesture's form gives (the server refuses it BadGesture). A new call replaces a gesture not sent yet.
+        /// the gesture's form gives (else the server makes the gesture's form the spell's: sim::FitGesture). A new call
+        /// replaces a gesture not sent yet.
         void SetSpellGesture(const sim::SpellGesture& gesture);
         /// @brief [mag-2] The CastFx events applied since the last call (stream order; ClientSettings::presentation
         /// only, at most 64 kept).

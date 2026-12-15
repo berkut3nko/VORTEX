@@ -40,19 +40,52 @@ export namespace vortex::fx {
         float yaw = 0.0f;           ///< as sim::YawRadians: 0 faces -z
         float pitch = 0.0f;         ///< radians, positive: the nose up
         float bank = 0.0f;          ///< radians about the forward axis, positive: the right wing up (a left turn)
-        float wing = 0.0f;          ///< the wing beat, -1 (down) .. 1 (up); 0 while it glides
+        float wing = 0.0f;          ///< the wing's height in the stroke, -1 (the bottom) .. 1 (the top), times 1 - glide
+        float stroke = 0.0f;        ///< 0..1: the phase of the wing beat, 0 the top; the down stroke ends at kDragonDownstroke
         float glide = 0.0f;         ///< 0 beating .. 1 gliding with the wings held out
+        float turnAhead = 0.0f;     ///< rad/s, positive a left turn: the turn kDragonLeadSeconds ahead (the neck leads into it)
+        float turnBehind = 0.0f;    ///< rad/s, positive a left turn: the turn kDragonTrailSeconds ago (the tail follows it)
         float speed = 0.0f;         ///< m/s
     };
 
+    /// @brief The joints of the drawn dragon in one pose: the angles each part turns in its parent's axes (radians) and the
+    /// body's lift. The right wing's angles; the left wing mirrors them. Signs: a flap about the forward axis, positive the
+    /// tip up; a sweep about the up axis, positive the tip back; a twist about the span, positive the leading edge up; a
+    /// yaw about the up axis, positive a turn to the left (the neck's and the head's end to the left, the tail's end to the
+    /// right); a pitch about the right axis, positive the front of the part up (the tail's: its end down).
+    struct DragonRig {
+        float lift = 0.0f;          ///< m up: the body rises in each down stroke and sinks between
+        float bodyPitch = 0.0f;     ///< added to the pose's pitch: the chest highest in the middle of the push
+        float armFlap = 0.0f, armSweep = 0.0f, armTwist = 0.0f;      ///< the inner wing part (the arm) at the shoulder
+        float handFlap = 0.0f, handSweep = 0.0f, handTwist = 0.0f;   ///< the outer part (the hand) at the wrist
+        float fold = 0.0f;          ///< 0 spread .. 1 folded: how far the hand is folded back (the up stroke)
+        float neckYaw = 0.0f, neckPitch = 0.0f;
+        float headYaw = 0.0f, headPitch = 0.0f;
+        float jaw = 0.0f;           ///< 0 hanging a little open .. 1 open wide (the roar)
+        float tailYaw[2] = {0.0f, 0.0f};     ///< the tail's root and its end
+        float tailPitch[2] = {0.0f, 0.0f};
+    };
+
     inline constexpr int kDragonSamples = 512;          ///< points of the route, equally spaced along it
-    inline constexpr float kDragonBeatSeconds = 1.4f;   ///< one wing beat
-    inline constexpr float kDragonGlideCycle = 14.0f;   ///< s: 5 s of beats, then a glide, unless it climbs
+    inline constexpr float kDragonBeatSeconds = 1.8f;   ///< one wing beat: slow and heavy
+    inline constexpr float kDragonDownstroke = 0.58f;   ///< the part of a beat that is the down stroke (the power stroke)
+    inline constexpr float kDragonLeadSeconds = 1.2f;   ///< s: how far ahead the neck and the head look into a turn
+    inline constexpr float kDragonTrailSeconds = 0.6f;  ///< s: how late the tail follows a turn (its end bends further)
+    inline constexpr float kDragonRoarSeconds = 17.0f;  ///< s: the jaw opens wide once in each such period
+    inline constexpr float kDragonRoarOpen = 2.4f;      ///< s: how long it stays open
+
+    /// @brief The wing's height in a stroke at `stroke` (0..1): 1 at the top (0), -1 at the bottom (kDragonDownstroke),
+    /// a slow down stroke and a quicker up stroke, smooth at both turns.
+    float DragonStrokeHeight(float stroke);
+    /// @brief The joints of the drawn dragon in `pose` at `time` (s: the session's time; the sway and the roar). A pure
+    /// function: the same pose and time give the same rig on every client.
+    DragonRig DragonRigAt(const DragonPose& pose, double time);
 
     /**
      * @brief The ambient route: a figure eight whose two loops go round the keep and the summit (one circle when they are
      * the same point), at a height that keeps `clearance` less `bob` over the ground within `look` m and climbs and descends
      * at most `climb` plus the swells. Built once from the desc and the ground; At is a pure function of the time, the same on every client.
+     * It glides on the long straight parts that do not climb (where the loops cross) and beats its wings everywhere else.
      */
     class DragonRoute {
     public:
@@ -71,13 +104,19 @@ export namespace vortex::fx {
         float MinClearance() const { return m_MinClearance; }
         glm::vec2 BoundsMin() const { return m_BoundsMin; }       ///< x, z of the route's box
         glm::vec2 BoundsMax() const { return m_BoundsMax; }
+        /// @brief The part of a lap it glides (glide over 0.5): the long straight parts that do not climb.
+        float GlideFraction() const;
         /// @brief The route's points (x, y, z), equally spaced: kDragonSamples of them.
         const std::vector<glm::vec3>& Points() const { return m_Points; }
 
     private:
         glm::vec3 PointAt(double metres) const;
+        float SampleAt(const std::vector<float>& values, double metres) const;
+        void BuildGlide(float ds);
         DragonRouteDesc m_Desc;
         std::vector<glm::vec3> m_Points;
+        std::vector<float> m_Turn;    ///< rad/m at each point, positive to the left in the points' order
+        std::vector<float> m_Glide;   ///< 0..1 at each point: 1 on a long straight part that does not climb
         float m_Length = 0.0f;
         float m_MinY = 0.0f, m_MaxY = 0.0f, m_MinClearance = 0.0f;
         glm::vec2 m_BoundsMin{0.0f}, m_BoundsMax{0.0f};

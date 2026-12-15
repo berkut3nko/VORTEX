@@ -1843,6 +1843,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
     bool worldOk = true;
     if (!server.WorldLine().empty()) Log::Info("{}", server.WorldLine());
     if (const std::string doors = server.DoorLine(); !doors.empty()) Log::Info("{}", doors);
+    if (const std::string traps = server.TrapLine(); !traps.empty()) Log::Info("{}", traps);
     // [castle-8] The event's line, and --castle-drill went through every step.
     if (!server.CastleWorldLine().empty()) Log::Info("{}", server.CastleWorldLine());
     if (castlePlan && castleStep < 4) {

@@ -258,7 +258,7 @@ Built in one slot, because the owner asked for the gang. What differs from the p
 - **Sessions**: the session key `gang = X Z` (world metres) sets the camp; `world.session` has `gang = 300 -20`, in the
   eastern forest band. The gang is grounded (`sim::GroundGang`: the lowest of 25 columns round the camp, so a tree's
   crown is not the floor) when a sim zone's window first holds the camp with its voxels, then stepped in that zone after
-  the goblins. Its hits go through `DealDamage` as `DamageCause::Gang` (9; 8 is kept for `Trap`) under `pve`, as the
+  the goblins. Its hits go through `DealDamage` as `DamageCause::Gang` (9; 8 is `Trap`) under `pve`, as the
   goblins'. `vortex_server` logs a `Gang:` line at exit.
 - **Offline**: `--gang` camps the gang 16 m ahead of the player (gate G35).
 - **Not built yet** (each a later stage's): the fire pot's pitch and ignition and the keg's terrain carve (no terrain

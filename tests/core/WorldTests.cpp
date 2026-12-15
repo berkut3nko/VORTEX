@@ -747,3 +747,61 @@ TEST(World, ReportsEditedChunksWhenAsked) {
     EXPECT_EQ(world.TakeEditedChunks(), std::vector<glm::ivec3>{VoxelToChunk(glm::ivec3(1, kGround, 1))});
     EXPECT_TRUE(world.TakeEditedChunks().empty());
 }
+
+// water.md: the G-buffer pass's water probe (trace.glsl VxWaterColumn as C++) against GetVoxel, voxel by voxel: shallow
+// pools, a column across a chunk boundary onto a uniform chunk, a column deeper than the probe, after a window move.
+TEST(World, WaterColumnMatchesGetVoxel) {
+    constexpr uint8_t kWater = 9;
+    Fixture f;
+    const auto reference = [&f](const glm::ivec3& surface) {
+        WaterColumn c;
+        for (int i = 1; i < kWaterMaxDepth; ++i) {
+            const uint8_t id = f.world->GetVoxel(surface - glm::ivec3(0, i, 0));
+            if (id != kWater) {
+                c.bed = id;
+                return c;
+            }
+            ++c.depth;
+        }
+        return c;
+    };
+    const auto check = [&](const glm::ivec3& base, int span) {
+        int checked = 0;
+        for (int z = base.z; z < base.z + span; ++z)
+            for (int x = base.x; x < base.x + span; ++x) {
+                const glm::ivec3 surface(x, kGround - 1, z);
+                const WaterColumn got = ProbeWaterColumn(f.world->MakeTraceScene(), surface, kWater);
+                const WaterColumn want = reference(surface);
+                EXPECT_EQ(got.depth, want.depth) << x << "," << z;
+                EXPECT_EQ(got.bed, want.bed) << x << "," << z;
+                if (f.world->GetVoxel(surface) == kWater && got.depth == want.depth && got.bed == want.bed) ++checked;
+            }
+        return checked;
+    };
+    f.world->LoadBlocking(glm::dvec3(-37.0, 20.0, 41.0));
+    ASSERT_EQ(f.world->Stats().pendingChunks, 0u);
+    // A stepped pool (depth 1..4 by x), a basin across the chunk boundary at y = 32 down onto the uniform rock below, a
+    // shaft deeper than the probe reaches.
+    const glm::ivec3 pool = f.world->WorldToVoxel(glm::dvec3(-40.0, 0.0, 38.0));
+    for (int d = 1; d <= 4; ++d) f.world->FillBox(glm::ivec3(pool.x + 2 * (d - 1), kGround - d, pool.z), glm::ivec3(pool.x + 2 * d, kGround, pool.z + 6), kWater);
+    const glm::ivec3 basin = pool + glm::ivec3(12, 0, 0);
+    f.world->FillBox(glm::ivec3(basin.x, kGround - 12, basin.z), glm::ivec3(basin.x + 6, kGround, basin.z + 6), kWater);
+    const glm::ivec3 shaft = pool + glm::ivec3(20, 0, 0);
+    f.world->FillBox(glm::ivec3(shaft.x, kGround - 30, shaft.z), glm::ivec3(shaft.x + 4, kGround, shaft.z + 4), kWater);
+
+    EXPECT_EQ(check(glm::ivec3(pool.x, 0, pool.z), 6), 36);
+    EXPECT_EQ(ProbeWaterColumn(f.world->MakeTraceScene(), glm::ivec3(pool.x + 7, kGround - 1, pool.z), kWater).depth, 4);
+    EXPECT_EQ(check(glm::ivec3(basin.x, 0, basin.z), 6), 36);
+    const WaterColumn deep = ProbeWaterColumn(f.world->MakeTraceScene(), glm::ivec3(basin.x, kGround - 1, basin.z), kWater);
+    EXPECT_EQ(deep.depth, 12);
+    EXPECT_EQ(deep.bed, kRock);
+    const WaterColumn shaftColumn = ProbeWaterColumn(f.world->MakeTraceScene(), glm::ivec3(shaft.x + 1, kGround - 1, shaft.z + 1), kWater);
+    EXPECT_EQ(shaftColumn.depth, kWaterMaxDepth);
+    EXPECT_EQ(shaftColumn.bed, 0);
+
+    // Move the window by a few chunks: the toroidal phase changes, the answers do not.
+    f.world->LoadBlocking(glm::dvec3(-37.0 + 16.0 * 3, 20.0, 41.0 - 16.0 * 2));
+    ASSERT_EQ(f.world->Stats().pendingChunks, 0u);
+    EXPECT_EQ(check(glm::ivec3(pool.x, 0, pool.z), 6), 36);
+    EXPECT_EQ(check(glm::ivec3(basin.x, 0, basin.z), 6), 36);
+}

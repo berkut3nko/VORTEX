@@ -48,6 +48,118 @@ namespace vortex::sim {
         uint32_t SlabStart(const BuildingDoor& d, int64_t j) {
             return static_cast<uint32_t>(d.phaseTicks + (j / 2) * d.periodTicks + ((j & 1) != 0 ? d.outTicks : 0));
         }
+        /// [trap-1] The pivot's axis index (MechanismDesc::axis) of a unit step along x or z.
+        uint8_t AxisIndex(const glm::ivec3& a) { return static_cast<uint8_t>(a.x > 0 ? 0 : a.x < 0 ? 1 : a.z > 0 ? 4 : 5); }
+
+        /// [trap-1] The traps of one site (voxel::LandTrapsOf) as mechanisms of the door set, keys kTrapKeyBase + si * 256 + k.
+        void PlanTraps(std::vector<BuildingDoor>& out, const voxel::LandStructureSite& site, size_t si, float vs, const voxel::WorldMaterials& m) {
+            const voxel::LandTraps traps = voxel::LandTrapsOf(site);
+            uint32_t k = 0;
+            const auto key = [&] { return kTrapKeyBase + static_cast<uint32_t>(si) * 256U + k++; };
+            const uint8_t iron = m.iron != 0 ? m.iron : m.stone;
+            const uint8_t wood = m.wood != 0 ? m.wood : m.planks;
+            for (const voxel::LandTrapBlade& b : traps.blades) {
+                const bool alongX = b.axis.x != 0;
+                const int L = static_cast<int>(std::lround(b.head.x / vs)), T = static_cast<int>(std::lround(b.head.z / vs));
+                const int headH = static_cast<int>(std::lround(b.head.y / vs)), H = static_cast<int>(std::lround((b.arm + b.head.y) / vs));
+                if (L < 2 || T < 2 || headH < 1 || H <= headH || L > 254 || T > 254 || H > 255 || (L & 1) != 0 || (T & 1) != 0 || b.periodTicks < 8 ||
+                    b.periodTicks % 4 != 0 || b.swing == 0 || b.swing >= 1024)
+                    continue;
+                const glm::ivec3 size = alongX ? glm::ivec3(L, H, T) : glm::ivec3(T, H, L);
+                voxel::VoxelVolume volume(size);
+                for (int a = 0; a < L; ++a)
+                    for (int c = 0; c < T; ++c)
+                        for (int y = 0; y < H; ++y) {
+                            uint8_t id = 0;
+                            if (y < headH) {
+                                id = b.log ? wood : iron;
+                            } else if (b.log) {
+                                // A log hangs on two iron rods at its ends.
+                                if ((a == 1 || a == L - 2) && (c == T / 2 - 1 || c == T / 2)) id = iron;
+                            } else if ((a == L / 2 - 1 || a == L / 2) && (c == T / 2 - 1 || c == T / 2)) {
+                                id = iron;   // the blade's arm
+                            }
+                            if (id == 0) continue;
+                            if (alongX) volume.Set(a, y, c, id);
+                            else volume.Set(c, y, a, id);
+                        }
+                const glm::ivec3 pivotVoxel(static_cast<int>(std::lround(b.pivot.x / vs)), static_cast<int>(std::lround(b.pivot.y / vs)),
+                                            static_cast<int>(std::lround(b.pivot.z / vs)));
+                const glm::ivec3 pivotInModel = alongX ? glm::ivec3(L / 2, H, T / 2) : glm::ivec3(T / 2, H, L / 2);
+                BuildingDoor door;
+                door.key = key();
+                door.kind = site.kind;
+                door.trap = TrapKind::Blade;
+                door.middle = glm::dvec3(b.pivot);
+                door.keepClear = 0.0;   // a ghost while it swings: never built into anyone
+                door.periodTicks = b.periodTicks;
+                door.phaseTicks = b.phaseTicks;
+                door.outTicks = static_cast<uint16_t>(b.periodTicks / 2);
+                // The hazard line under the bottom of the swing, along the way +p swings: the pivot's axis turned a quarter
+                // about the down vector (axis x down: n x (0, -1, 0) = (n.z, 0, -n.x)).
+                const glm::dvec3 toward(static_cast<double>(b.axis.z), 0.0, -static_cast<double>(b.axis.x));
+                const glm::dvec3 under(b.pivot.x, b.floor, b.pivot.z);
+                door.hazardA = voxel::MetresToQ(under - toward * static_cast<double>(b.spanHalf), vs);
+                door.hazardB = voxel::MetresToQ(under + toward * static_cast<double>(b.spanHalf), vs);
+                door.hazardRadiusQ = static_cast<uint16_t>(std::lround(b.radius * 16.0f / vs));
+                TemplateMechanism& t = door.leaf;
+                t.model = std::make_shared<voxel::VoxelModel>(std::move(volume), voxel::kWorldPalette, b.log ? "swinging log" : "swinging blade");
+                t.spawnVoxel = pivotVoxel - pivotInModel;
+                t.desc.kind = scene::MechanismKind::Blade;
+                t.desc.flags = 0;
+                t.desc.pivotQ = pivotInModel * 16;
+                t.desc.axis = AxisIndex(b.axis);
+                t.desc.minPos = static_cast<int16_t>(-static_cast<int>(b.swing));
+                t.desc.maxPos = static_cast<int16_t>(b.swing);
+                t.desc.openTicks = t.desc.closeTicks = door.outTicks;
+                t.desc.useBox = t.desc.blockBox = t.desc.hingeBox = {glm::ivec3(0), size};
+                t.desc.pushAxis = 2;
+                t.desc.anchorCount = 0;
+                out.push_back(std::move(door));
+            }
+            for (const voxel::LandTrapCrumble& c : traps.crumbles) {
+                const glm::ivec3 lo(EdgeOf(c.box.min.x, vs), EdgeOf(c.box.min.y, vs), EdgeOf(c.box.min.z, vs));
+                const glm::ivec3 hi(EdgeOf(c.box.max.x, vs), EdgeOf(c.box.max.y, vs), EdgeOf(c.box.max.z, vs));
+                const glm::ivec3 size = hi - lo;
+                const int drop = static_cast<int>(std::lround(c.drop / vs));
+                if (glm::any(glm::lessThan(size, glm::ivec3(1))) || glm::any(glm::greaterThan(size, glm::ivec3(255))) || drop < 2 || drop > 255) continue;
+                voxel::VoxelVolume volume(size);
+                const uint8_t stone = m.tuff != 0 ? m.tuff : m.stoneDark != 0 ? m.stoneDark : m.stone;
+                const uint8_t crack = m.stoneDark != 0 ? m.stoneDark : stone;
+                for (int z = 0; z < size.z; ++z)
+                    for (int y = 0; y < size.y; ++y)
+                        for (int x = 0; x < size.x; ++x) {
+                            // Dark seams on the top every 4 voxels: the block reads as cracked stone.
+                            const bool seam = y == size.y - 1 && ((x + z) % 4 == 0 || (x - z + 64) % 5 == 0);
+                            volume.Set(x, y, z, seam ? crack : stone);
+                        }
+                BuildingDoor door;
+                door.key = key();
+                door.kind = site.kind;
+                door.trap = TrapKind::Crumble;
+                door.middle = glm::dvec3(0.5f * (c.box.min + c.box.max));
+                door.middle.y = c.box.max.y;
+                door.keepClear = kDoorKeepClearMin;
+                door.topMin = c.box.min;
+                door.topMax = c.box.max;
+                TemplateMechanism& t = door.leaf;
+                t.model = std::make_shared<voxel::VoxelModel>(std::move(volume), voxel::kWorldPalette, "crumbling block");
+                t.spawnVoxel = lo;
+                t.desc.kind = scene::MechanismKind::Drop;
+                t.desc.flags = 0;
+                t.desc.axis = 3;   // p grows down
+                t.desc.minPos = 0;
+                t.desc.maxPos = static_cast<int16_t>(drop * 16);
+                t.desc.openTicks = kCrumbleFallTicks;
+                t.desc.closeTicks = kCrumbleRiseTicks;
+                t.desc.autoReturnTicks = kCrumbleDownTicks;
+                t.desc.useBox = t.desc.blockBox = t.desc.hingeBox = {glm::ivec3(0), size};
+                t.desc.pushAxis = 2;
+                t.desc.anchorCount = 0;
+                out.push_back(std::move(door));
+            }
+        }
+
         /// The newest segment that starts at or before `tick`, -1 before the first.
         int64_t SlabSegmentAt(const BuildingDoor& d, int64_t tick) {
             if (d.periodTicks == 0 || tick < d.phaseTicks) return -1;
@@ -61,6 +173,7 @@ namespace vortex::sim {
         const float vs = voxelSize;
         for (size_t si = 0; si < structures.sites.size(); ++si) {
             const voxel::LandStructureSite& site = structures.sites[si];
+            PlanTraps(out, site, si, vs, m);
             // A puzzle site's doorways stay open (structures.md "The types": the front shows the puzzle, the vault door is the
             // Seal's place).
             if (site.group == voxel::LandStructureGroup::Dungeon || site.group == voxel::LandStructureGroup::Puzzle ||
@@ -142,6 +255,7 @@ namespace vortex::sim {
                 door.middle = glm::dvec3(0.5f * (slab.box.min + slab.box.max));
                 door.middle.y = slab.box.max.y;
                 door.keepClear = kDoorKeepClearMin;
+                door.trap = TrapKind::Slab;
                 door.periodTicks = voxel::kTowerSlabPeriod;
                 door.phaseTicks = slab.phaseTicks;
                 door.outTicks = slab.outTicks;
@@ -249,6 +363,39 @@ namespace vortex::sim {
         };
         for (const auto& [key, e] : m_Live)
             if (const BuildingDoor* door = Find(key)) drive(e, *door, true);
+
+        // [trap-1] A crumbling block at rest in its place with feet on its top sags (the tell), then falls; its
+        // auto-return brings it back. The segments go kCrumbleLeadTicks ahead (a server sends them).
+        for (const auto& [key, e] : m_Live) {
+            const BuildingDoor* door = Find(key);
+            scene::Mechanism* mech = door && door->trap == TrapKind::Crumble ? scene.TryGet<scene::Mechanism>(e) : nullptr;
+            if (!mech || mech->track.count == 0 || mech->track.Newest().startTick > tick || IsMoving(*mech, tick) ||
+                PositionAt(*mech, tick) != mech->desc.minPos)
+                continue;
+            bool stood = false;
+            constexpr float kEdge = 0.2f;   // a capsule standing on the block's edge
+            for (const glm::dvec3& f : players) {
+                const glm::vec3 p(f);
+                stood = stood || (p.x >= door->topMin.x - kEdge && p.x <= door->topMax.x + kEdge && p.z >= door->topMin.z - kEdge &&
+                                  p.z <= door->topMax.z + kEdge && p.y >= door->topMax.y - 0.1f && p.y <= door->topMax.y + 0.35f);
+            }
+            if (!stood) continue;
+            MechanismSegment sag;
+            sag.startTick = tick + kCrumbleLeadTicks;
+            sag.startPos = mech->desc.minPos;
+            sag.targetPos = static_cast<int16_t>(mech->desc.minPos + kDropSagQ / 2);
+            sag.durationTicks = kCrumbleSagTicks;
+            MechanismSegment fall;
+            fall.startTick = sag.startTick + sag.durationTicks;
+            fall.startPos = sag.targetPos;
+            fall.targetPos = mech->desc.maxPos;
+            fall.durationTicks = kCrumbleFallTicks;
+            PushSegment(mech->track, sag);
+            PushSegment(mech->track, fall);
+            result.moves.push_back({e, sag});
+            result.moves.push_back({e, fall});
+            ++result.crumbled;
+        }
 
         // 3. The candidates, nearest first.
         if (players.empty()) return result;

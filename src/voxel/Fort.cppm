@@ -85,7 +85,7 @@ export namespace vortex::voxel {
         FortTrim_Hoarding = 2,         ///< Wall: a timber gallery outside the parapet at the walk's level
         FortTrim_Unfinished = 4,       ///< Block: the top 2 m of the shell ragged, no crown and no roof (under construction)
         FortTrim_NoBackDoor = 8,       ///< Block (a tower): no door at its back (the keep or the inner wall stands behind it)
-        FortTrim_Free = 16,            ///< Beam: meant to hang free of what lies under its ends (a collapse set piece)
+        FortTrim_Free = 16,            ///< Beam or thin box: meant to hang free of what lies under its ends (a collapse set piece, a bar out of a wall)
         FortTrim_Ivy = 32,             ///< Wall: ivy in strands on its outer face (an old face)
         FortTrim_Ward = 64,            ///< Crag: a ward's terrace (castle-siege.md "The castle on its hill"; no hill to bank a wall)
         FortTrim_EarthBank = 128,      ///< Crag, Road: its banks past its level part are earth (grass over dirt), not `id`

@@ -31,6 +31,7 @@ namespace vortex::sim {
             case DamageCause::Crush: return "Crush";
             case DamageCause::Goblin: return "Goblin";
             case DamageCause::Leave: return "Leave";
+            case DamageCause::Trap: return "Trap";
             case DamageCause::Gang: return "Gang";
         }
         return "?";

@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -95,8 +96,9 @@ namespace {
             initialized = simulation.Initialize(std::make_shared<TowerGround>(structures, ids));
             if (!initialized) return;
             simulation.World().LoadBlocking(glm::dvec3(course.centre) + glm::dvec3(0.0, 16.0, 0.0));
-            doors = sim::DoorSet(std::make_shared<const std::vector<sim::BuildingDoor>>(
-                sim::PlanBuildingDoors(structures, kVoxel, simulation.WorldMaterialIds())));
+            plan = std::make_shared<const std::vector<sim::BuildingDoor>>(sim::PlanBuildingDoors(structures, kVoxel, simulation.WorldMaterialIds()));
+            doors = sim::DoorSet(plan);
+            traps = sim::TrapSet(plan);
             table = sim::BuildSpellTable(kVoxel);
             ctx.walls = sim::WindowWalls(simulation.World());
             state.position = course.stages[0].steps.front().from;
@@ -111,11 +113,32 @@ namespace {
             simulation.UpdateStreaming(focus);
             const uint32_t tick = simulation.Tick();
             if (tick % sim::kDoorStepTicks == 7) {
-                const sim::DoorStepResult r = doors.Step(simulation, focus);
+                // The crumbling blocks see the feet only when a test asks (the slabs' builds never wait for them).
+                const std::array<glm::dvec3, 2> both = {glm::dvec3(course.centre), glm::dvec3(state.position)};
+                const sim::DoorStepResult r = doors.Step(simulation, feetToDoors ? std::span<const glm::dvec3>(both) : std::span<const glm::dvec3>(focus));
+                crumbled += r.crumbled;
                 for (const sim::MechanismChange& c : r.moves) {
                     leadMin = std::min(leadMin, static_cast<int64_t>(c.segment.startTick) - static_cast<int64_t>(tick));
                     ++moves;
                 }
+            }
+            // [trap-1] The blades' zones ahead and this tick's strikes, as the server's StepTraps (before the step).
+            const std::array<sim::TrapTarget, 1> target = {sim::TrapTarget{1, state.position}};
+            const auto trapStart = std::chrono::steady_clock::now();
+            const sim::TrapStepResult strikes = traps.Step(tick, target, kVoxel, [&](sim::Zone& z) {
+                z.zoneId = sim::TakeFreeZoneId(ctx, simulation.Zones());
+                if (z.zoneId == 0 || !simulation.Zones().Insert(z)) return false;
+                zoneLeadMin = std::min(zoneLeadMin, static_cast<int64_t>(z.startTick) - static_cast<int64_t>(tick));
+                return true;
+            });
+            const double trapSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - trapStart).count();
+            trapStepSeconds += trapSeconds;
+            trapStepMax = std::max(trapStepMax, trapSeconds);
+            ++trapSteps;
+            for (const sim::TrapHit& h : strikes.hits) {
+                ++trapHits;
+                trapDamage += h.amount;
+                lastHitTick = tick;
             }
             simulation.Terrain().FlushBox(sim::PlayerReach(state.position, ctx.tuning));
             sim::PoseMechanisms(simulation, tick, sim::PlayerReach(state.position, ctx.tuning));
@@ -130,6 +153,11 @@ namespace {
             if (simulation.Terrain().Stats().pending != 0) simulation.Jobs().WaitIdle();
             lastButtons = input.buttons;
             return r;
+        }
+
+        /// Ticks until the door set built every mechanism in reach (it builds `DoorBudget::buildsPerStep` a step).
+        void BuildAll() {
+            for (int i = 0; i < 8 * static_cast<int>(sim::kDoorStepTicks); ++i) Tick(sim::PlayerInput{});
         }
 
         /// The player stands at `feet` with nothing on it, mana full, and settles there.
@@ -196,7 +224,16 @@ namespace {
         sim::PlayerState state;
         physics::CharacterId character;
         voxel::SummitTowerCourse course;
+        std::shared_ptr<const std::vector<sim::BuildingDoor>> plan;
         sim::DoorSet doors;
+        sim::TrapSet traps;
+        bool feetToDoors = false;
+        uint32_t crumbled = 0;
+        int trapHits = 0, trapDamage = 0;
+        uint32_t lastHitTick = 0;
+        double trapStepSeconds = 0.0, trapStepMax = 0.0;
+        int trapSteps = 0;
+        int64_t zoneLeadMin = 1 << 30;   ///< the fewest ticks a blade's zone went out ahead of its start
         int64_t leadMin = 1 << 30;   ///< the fewest ticks a slab's segment was given ahead of its start
         int moves = 0;
         uint8_t lastButtons = 0;
@@ -560,4 +597,230 @@ TEST(SummitTower, TrialMarginsHold) {
         default: break;
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// [trap-1] The tower's traps (traps.md): three swinging blades over the plain flights after the sliding stairs, and two
+// corners of crumbling blocks (after the first flight, after the bridge).
+// ---------------------------------------------------------------------------------------------------------------------
+
+namespace {
+    std::vector<const sim::BuildingDoor*> TrapsOf(const TowerYard& yard, sim::TrapKind kind) {
+        std::vector<const sim::BuildingDoor*> out;
+        for (const sim::BuildingDoor& d : *yard.plan)
+            if (d.trap == kind) out.push_back(&d);
+        return out;
+    }
+
+    const scene::Mechanism* MechanismOf(TowerYard& yard, uint32_t key) {
+        const auto it = yard.doors.Doors().find(key);
+        return it == yard.doors.Doors().end() ? nullptr : yard.simulation.Scene().TryGet<scene::Mechanism>(it->second);
+    }
+
+    /// The hazard line's middle in metres (its height the floor under the swing's bottom).
+    glm::vec3 HazardMiddle(const sim::BuildingDoor& blade) {
+        return glm::vec3(blade.hazardA + blade.hazardB) * (0.5f * kVoxel / 16.0f);
+    }
+
+    /// The top of the solid voxels under (x, z), scanning down from `from` metres.
+    float GroundAt(const TowerYard& yard, float x, float z, float from) {
+        const voxel::World& w = yard.simulation.World();
+        const int vx = static_cast<int>(std::floor(x / kVoxel)), vz = static_cast<int>(std::floor(z / kVoxel));
+        int y = static_cast<int>(std::floor(from / kVoxel));
+        while (y > 0 && w.GetVoxel({vx, y, vz}) == 0) --y;
+        return static_cast<float>(y + 1) * kVoxel;
+    }
+
+    /// A walk up a blade's flight from `start` to `end` that starts on the cycle tick `c` of the first blade: true when
+    /// it reaches `end` on the stair and no blade struck it.
+    bool CrossBlades(TowerYard& yard, const sim::BuildingDoor& first, const glm::vec3& start, const glm::vec3& end, int c) {
+        yard.Place(start);
+        const int period = first.periodTicks;
+        for (int i = 0; i < 2 * period && static_cast<int>((yard.simulation.Tick() + period - first.phaseTicks) % period) != c; ++i)
+            yard.Tick(sim::PlayerInput{});
+        const int hits = yard.trapHits;
+        for (int t = 0; t < 400; ++t) {
+            const glm::vec3 d = end - yard.state.position;
+            if (d.x * d.x + d.z * d.z < 0.3f * 0.3f && std::abs(d.y) < 0.4f) return yard.trapHits == hits;
+            yard.Tick(yard.WalkTo(end, false));
+            if (yard.state.position.y < start.y - 2.0f) return false;   // off the stair
+        }
+        return false;
+    }
+}
+
+// The blades: three, built by the door set, each at the bottom of its swing (p 0) exactly on its BladeBottomTick and at
+// an end (+-swing) where a swing starts; every segment given at least kMechanismLeadMax ahead, every zone kTrapZoneLeadTicks.
+TEST(Traps, TheTowerBladesSwingOnTheirCycle) {
+    TowerYard yard;
+    ASSERT_TRUE(yard.initialized);
+    yard.BuildAll();
+    ASSERT_EQ(yard.course.traps.blades.size(), 3u);
+    ASSERT_EQ(yard.course.traps.crumbles.size(), 8u);
+    const std::vector<const sim::BuildingDoor*> blades = TrapsOf(yard, sim::TrapKind::Blade);
+    ASSERT_EQ(blades.size(), 3u);
+    EXPECT_EQ(TrapsOf(yard, sim::TrapKind::Crumble).size(), 8u);
+    for (const sim::BuildingDoor* b : blades) {
+        EXPECT_GE(b->outTicks, sim::kSlabLeadTicks + sim::kDoorStepTicks) << "the door set pushes one segment a step";
+        EXPECT_EQ(b->periodTicks % 4, 0);
+    }
+    yard.Place(yard.course.stages[0].steps.front().from);
+    int bottoms = 0, ends = 0;
+    for (int i = 0; i < 600; ++i) {
+        yard.Tick(sim::PlayerInput{});
+        const uint32_t tick = yard.simulation.Tick();
+        for (const sim::BuildingDoor* b : blades) {
+            const scene::Mechanism* m = MechanismOf(yard, b->key);
+            ASSERT_NE(m, nullptr) << "blade " << b->key - sim::kTrapKeyBase;
+            if (tick < 240) continue;   // a blade built mid-swing waits at the swing's end for the next one
+            if (sim::BladeSwingAt(*b, tick) >= 0) {
+                EXPECT_EQ(sim::PositionAt(*m, tick), 0) << "blade " << b->key - sim::kTrapKeyBase << " at tick " << tick;
+                ++bottoms;
+            }
+            if (tick >= b->phaseTicks && (tick - b->phaseTicks) % b->outTicks == 0) {
+                EXPECT_EQ(std::abs(sim::PositionAt(*m, tick)), m->desc.maxPos) << "blade " << b->key - sim::kTrapKeyBase;
+                ++ends;
+            }
+        }
+    }
+    std::printf("Trap: the tower's trap step (3 blades) took %.2f us a tick on average, at most %.2f us\n",
+                yard.trapStepSeconds * 1.0e6 / std::max(yard.trapSteps, 1), yard.trapStepMax * 1.0e6);
+    EXPECT_GE(bottoms, 10);
+    EXPECT_GE(ends, 10);
+    EXPECT_GE(yard.leadMin, static_cast<int64_t>(sim::kMechanismLeadMax));
+    EXPECT_EQ(yard.zoneLeadMin, static_cast<int64_t>(sim::kTrapZoneLeadTicks));
+}
+
+// A player standing under a blade is struck once a swing: the Shove carries the feet off its line (the predicted push),
+// the strike takes kBladeDamage; one strike, and a strike with the worst fall after it, never kills from full health.
+TEST(Traps, ABladeStrikePushesAndNeverKills) {
+    TowerYard yard;
+    ASSERT_TRUE(yard.initialized);
+    yard.BuildAll();
+    const sim::FighterState fresh;
+    const sim::FightRules rules;
+    EXPECT_LT(sim::kBladeDamage + rules.fallMaxDamage, fresh.health);
+    for (const sim::BuildingDoor* b : TrapsOf(yard, sim::TrapKind::Blade)) {
+        // On the step under the line's middle (the higher one where the line lies on a step's edge).
+        const glm::vec3 axis = glm::normalize(glm::vec3(yard.course.traps.blades[0].axis));
+        const glm::vec3 at = HazardMiddle(*b) - axis * 0.1f;
+        yard.Place(at);
+        const int hits = yard.trapHits;
+        glm::vec3 before = yard.state.position;
+        int t = 0;
+        for (; t < b->periodTicks && yard.trapHits == hits; ++t) {
+            before = yard.state.position;
+            yard.Tick(sim::PlayerInput{});
+        }
+        ASSERT_EQ(yard.trapHits, hits + 1) << "blade " << b->key - sim::kTrapKeyBase << " never struck the feet under it";
+        for (int i = 0; i < 15; ++i) yard.Tick(sim::PlayerInput{});
+        const glm::vec3 d = yard.state.position - before;
+        const float moved = std::sqrt(d.x * d.x + d.z * d.z);
+        std::printf("Trap: blade %u struck after %d ticks, the push carried the feet %.2f m\n", b->key - sim::kTrapKeyBase, t, moved);
+        EXPECT_GT(moved, 0.75f) << "blade " << b->key - sim::kTrapKeyBase;
+        EXPECT_EQ(yard.trapDamage % sim::kBladeDamage, 0);
+    }
+}
+
+// The trial margins of the blades (puzzles.md "The Ascent: the summit tower as a quest of the right spells", the
+// parkour's knobs: a timing window of 0.5 s or more, and a trap): a walk up the flight from 2 m before the first
+// blade to past the last, started on every 6th cycle tick. The longest run of starts that pass untouched is at least
+// 30 ticks, and some starts are struck.
+TEST(Traps, TheBladesLeaveATimingWindow) {
+    TowerYard yard;
+    ASSERT_TRUE(yard.initialized);
+    yard.BuildAll();
+    const std::vector<const sim::BuildingDoor*> blades = TrapsOf(yard, sim::TrapKind::Blade);
+    ASSERT_EQ(blades.size(), 3u);
+    const glm::vec3 axis = glm::normalize(glm::vec3(yard.course.traps.blades[0].axis));   // +u: the walk goes -u, up
+    // Turn 1: blade 0. Turn 2: blades 1 and 2 (the walk passes 1 first).
+    const std::array<std::pair<size_t, size_t>, 2> groups = {{{0, 0}, {1, 2}}};
+    for (const auto& [first, last] : groups) {
+        const glm::vec3 a = HazardMiddle(*blades[first]) + axis * 2.1f;
+        const glm::vec3 b = HazardMiddle(*blades[last]) - axis * 0.6f;
+        const glm::vec3 start(a.x, GroundAt(yard, a.x, a.z, a.y + 1.0f), a.z);
+        const glm::vec3 end(b.x, GroundAt(yard, b.x, b.z, b.y + 1.5f), b.z);
+        const int period = blades[first]->periodTicks;
+        int run = 0, best = 0, struck = 0;
+        for (int c = 0; c < period; c += 6) {
+            if (CrossBlades(yard, *blades[first], start, end, c)) {
+                run += 6;
+                best = std::max(best, run);
+            } else {
+                run = 0;
+                ++struck;
+            }
+        }
+        std::printf("Trap: blades %zu-%zu (period %d) leave a window of %d ticks; %d of %d starts fail\n", first, last, period, best, struck, period / 6);
+        EXPECT_GE(best, 30) << "blades " << first << "-" << last;
+        EXPECT_GT(struck, 0) << "blades " << first << "-" << last << ": no start was struck, they are no trap";
+    }
+}
+
+// A player who stands on a crumbling block falls: it sags (the tell), then falls kCrumbleFallTicks later, and comes back
+// to its place kCrumbleDownTicks after it landed; then it can fall again.
+TEST(Traps, ACrumblingBlockDropsAStandingPlayerAndComesBack) {
+    TowerYard yard;
+    ASSERT_TRUE(yard.initialized);
+    yard.BuildAll();
+    yard.feetToDoors = true;
+    const std::vector<const sim::BuildingDoor*> crumbles = TrapsOf(yard, sim::TrapKind::Crumble);
+    ASSERT_EQ(crumbles.size(), 8u);
+    const sim::BuildingDoor& c = *crumbles[0];
+    const glm::vec3 top(0.5f * (c.topMin.x + c.topMax.x), c.topMax.y, 0.5f * (c.topMin.z + c.topMax.z));
+    ASSERT_NE(MechanismOf(yard, c.key), nullptr);
+    yard.Place(top);
+    int fellAt = -1;
+    for (int t = 0; t < 200 && fellAt < 0; ++t) {
+        yard.Tick(sim::PlayerInput{});
+        if (yard.state.position.y < top.y - 1.0f) fellAt = t + 20;
+    }
+    ASSERT_GE(fellAt, 0) << "the feet stayed on the block";
+    std::printf("Trap: a crumbling block dropped the player %d ticks after it stood on it\n", fellAt);
+    EXPECT_GE(fellAt, static_cast<int>(sim::kCrumbleLeadTicks + sim::kCrumbleSagTicks)) << "the tell comes first";
+    EXPECT_GE(yard.crumbled, 1u);
+    const scene::Mechanism* m = MechanismOf(yard, c.key);
+    ASSERT_NE(m, nullptr);
+    bool down = false, back = false;
+    for (int t = 0; t < 500 && !back; ++t) {
+        yard.Tick(sim::PlayerInput{});
+        const int16_t p = sim::PositionAt(*m, yard.simulation.Tick());
+        down = down || p == m->desc.maxPos;
+        back = down && p == m->desc.minPos;
+    }
+    EXPECT_TRUE(down);
+    EXPECT_TRUE(back) << "the block rose back into its place";
+}
+
+// A walk across a corner of crumbling blocks at walking speed never falls: each block it steps on falls only after the
+// feet are on the next one.
+TEST(Traps, CrumblingBlocksCarryAWalker) {
+    TowerYard yard;
+    ASSERT_TRUE(yard.initialized);
+    yard.BuildAll();
+    yard.feetToDoors = true;
+    const std::vector<const sim::BuildingDoor*> crumbles = TrapsOf(yard, sim::TrapKind::Crumble);
+    ASSERT_EQ(crumbles.size(), 8u);
+    // The first corner: from the flight's last step (past block 2, the u side) to the first step up the west wall (past
+    // block 1, the v side).
+    const sim::BuildingDoor& from = *crumbles[2];
+    const sim::BuildingDoor& to = *crumbles[1];
+    const float top = from.topMax.y;
+    const glm::vec3 start(from.topMax.x + 0.3f, top, 0.5f * (from.topMin.z + from.topMax.z));
+    const glm::vec3 a(0.5f * (to.topMin.x + to.topMax.x), 0.0f, to.topMax.z + 0.4f);
+    const glm::vec3 end(a.x, GroundAt(yard, a.x, a.z, top + 1.0f), a.z);
+    ASSERT_NEAR(end.y, top + 0.25f, 0.01f) << "the west wall's first step";
+    yard.Place(start);
+    float lowest = yard.state.position.y;
+    bool reached = false;
+    const uint32_t before = yard.crumbled;
+    for (int t = 0; t < 300 && !reached; ++t) {
+        yard.Tick(yard.WalkTo(end, false));
+        lowest = std::min(lowest, yard.state.position.y);
+        const glm::vec3 d = end - yard.state.position;
+        reached = d.x * d.x + d.z * d.z < 0.3f * 0.3f && std::abs(d.y) < 0.2f;
+    }
+    EXPECT_TRUE(reached);
+    EXPECT_GT(lowest, top - 0.3f) << "the walker fell through the corner";
+    EXPECT_GE(yard.crumbled, before + 1) << "the blocks under the walk crumbled behind it";
 }
