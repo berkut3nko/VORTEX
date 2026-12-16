@@ -67,9 +67,11 @@ export namespace vortex::graphics {
         glm::vec4 skyLayer{0.0f};        ///< ambient.md: x stars 0..1, y star turn (rad), z cloud cover 0..1, w cloud darkness
         glm::vec4 skyClouds{0.0f};       ///< xy the cloud layer's offset (m, wrapped to the noise period), zw cos and sin of the star turn
         glm::vec4 lightFloor{0.0f};      ///< exposure.md: rgb the light floor (linear irradiance), w its scale (1; [eye-3] dark chambers)
+        glm::vec4 landTintMap{0.0f};     ///< land-detail.md: xy the map's corner in x / z (render space, m), zw 1 / its size (1/m)
+        glm::vec4 landTintParams{0.0f};  ///< x strength 0..1 (0 = no map), y the render origin's world height (m), zw 0
         glm::vec4 underwater{0.0f};      ///< water.md: x id of the liquid the camera is in (0 none), y metres up to its level, z daylight share, w metres down to its bed
     };
-    static_assert(sizeof(FrameUniforms) == 3 * 64 + 30 * 16 + 16 * 16 + 8 * 16 + 16 + 16 + 5 * 16);
+    static_assert(sizeof(FrameUniforms) == 3 * 64 + 30 * 16 + 16 * 16 + 8 * 16 + 16 + 16 + 7 * 16);
 
     /// @brief Feature bits of FrameUniforms::settings.x (VX_FEATURE_* in common.glsl).
     enum FeatureFlags : int {
@@ -83,6 +85,7 @@ export namespace vortex::graphics {
         Feature_Checkerboard     = 128,
         Feature_SkyDetail        = 256,   ///< ambient.md "Rendering": the second cloud octave (off: the cheap sky)
         Feature_WaterDepth       = 512,   ///< water.md: the G-buffer's water column probe (off: opaque water, the cheap path)
+        Feature_LandTint         = 1024,  ///< land-detail.md: natural ground takes the ground colour map (off: one colour a material)
     };
 
     /// @brief FrameUniforms::settings.y (VX_DEBUG_* in common.glsl).
@@ -308,6 +311,8 @@ export namespace vortex::graphics {
         std::span<const HudQuad> hud;
         /// The map image the HUD's map quads read (u_Map, docs/design/map.md); null: an empty map (width 0).
         const voxel::MapImage* map = nullptr;
+        /// The land's ground colour map (u_LandTint, docs/design/land-detail.md), uploaded once per pointer; null: none.
+        const voxel::LandTint* landTint = nullptr;
         /// Darkens the tone-mapped image under the HUD (0 = unchanged, 1 = black), e.g. behind a
         /// menu. Free: the present pass applies it while it writes every pixel anyway.
         float hudDim = 0.0f;

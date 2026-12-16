@@ -430,6 +430,7 @@ namespace vortex::voxel {
         land.trees = false;
         land.fort = false;
         land.structures = false;
+        land.relief = false;
         const bool worldTerrain = terrain.ground == BenchGround::World || terrain.ground == BenchGround::Site;
         if (worldTerrain) {
             if (!options.world) {

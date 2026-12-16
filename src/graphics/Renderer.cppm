@@ -52,6 +52,9 @@ export namespace vortex::graphics {
         /// water.md: shallow water shows its bed, tinted by the depth of water over it (the G-buffer pass probes the
         /// column under each water pixel). Off is the cheap path (`--no-water-depth`): opaque water, the look before it.
         bool waterDepth = true;
+        /// land-detail.md: the world's natural ground takes the ground colour map's gradients. Off is the cheap path
+        /// (`--no-land-tint`): every ground voxel shows its material's one colour.
+        bool landTint = true;
         bool playBounds = true;              ///< Draw the session's play bounds (the curtain, composite pass; [wp-5]).
         bool spatialFilter = true;
         bool checkerboardLighting = true;    ///< Trace lighting rays for half of the pixels each frame.

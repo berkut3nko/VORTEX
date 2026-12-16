@@ -679,12 +679,14 @@ namespace vortex::voxel {
                               math::FloorDiv(SampleVoxel(origin, size - 1, voxelSize), kChunkSize) + 1);
         };
 
-        // The open ground: the same generator with large voxels.
+        // The open ground: the same generator with large voxels, on the world's relief.
+        const FortPlan fort = land.fort ? PlanFort(*map, land) : FortPlan{};
+        const LandRelief relief = PlanLandRelief(*map, land, fort, structures);
         LandGeneratorSettings coarse = land;
         coarse.voxelSize = kSurveyVoxel;
         coarse.fort = false;
         coarse.structures = false;
-        const std::shared_ptr<IWorldGenerator> ground = CreateLandGenerator(map, coarse);
+        const std::shared_ptr<IWorldGenerator> ground = CreateLandGenerator(map, coarse, relief);
         const double cs = static_cast<double>(kSurveyVoxel);
         std::vector<uint8_t> raised(words.size(), 0);   // the top stands more than 1 m over the ground: a tree or a rock
         constexpr int side = static_cast<int>(kChunkSize * kSurveyVoxel);   // metres
@@ -713,7 +715,7 @@ namespace vortex::voxel {
                     // The ground and water rows of the world's own voxel column, so heights and contours join the bake's.
                     const float x = (static_cast<float>(SampleVoxel(e.originMetres.x, texels[i].x, vs)) + 0.5f) * land.voxelSize;
                     const float z = (static_cast<float>(SampleVoxel(e.originMetres.y, texels[i].y, vs)) + 0.5f) * land.voxelSize;
-                    const float level = LandWaterLevel(*map, land, x, z), surface = LandHeight(*map, land, x, z);
+                    const float level = LandWaterLevel(*map, land, x, z), surface = LandReliefHeight(*map, land, relief, x, z);
                     const double dry = std::floor(surface * inv) * vs;
                     const double wet = level > kNoLandWater ? std::floor(level * inv) * vs : dry;
                     const double top = std::max(dry, wet), voxelTop = (tops[i].y + 1) * cs;
@@ -732,7 +734,6 @@ namespace vortex::voxel {
 
         // Hollowkeep and the structures, as the world makes them. The large voxels know nothing of them, and the world grows
         // no tree within a few metres of them: so are the columns near them where the large voxels put a tree.
-        const FortPlan fort = land.fort ? PlanFort(*map, land) : FortPlan{};
         const glm::ivec2 builtX = chunksOf(e.originMetres.x, width, vs), builtZ = chunksOf(e.originMetres.y, height, vs);
         const glm::ivec2 columns(builtX.y - builtX.x, builtZ.y - builtZ.x);
         std::vector<uint8_t> touched(static_cast<size_t>(columns.x) * static_cast<size_t>(columns.y), 0), near = touched;
