@@ -34,6 +34,7 @@ namespace vortex::sim {
             case DamageCause::Trap: return "Trap";
             case DamageCause::Gang: return "Gang";
             case DamageCause::Frost: return "Frost";
+            case DamageCause::Drown: return "Drown";
         }
         return "?";
     }
@@ -189,6 +190,23 @@ namespace vortex::sim {
         fighter.lastAttacker = 0;
         fighter.lastAttackTick = 0;
         fighter.nextLavaTick = 0;
+        fighter.breath = {};
+    }
+
+    int16_t StepBreath(Breath& breath, bool headUnderWater) {
+        constexpr const BreathRules& r = kBreathRules;
+        if (!headUnderWater) {
+            breath.left = static_cast<uint16_t>(std::min<uint32_t>(uint32_t{breath.left} + r.refillPerTick, r.full));
+            breath.hurtTicks = 0;
+            return 0;
+        }
+        if (breath.left > 0) {
+            breath.left = static_cast<uint16_t>(breath.left > r.drainPerTick ? breath.left - r.drainPerTick : 0);
+            return 0;
+        }
+        if (++breath.hurtTicks < r.hurtEveryTicks) return 0;
+        breath.hurtTicks = 0;
+        return r.hurtDamage;
     }
 
     glm::dvec3 TeamSpawnFeet(Simulation& simulation, const FightRules& rules, const RegionDesc& region, TeamId team, uint32_t k,

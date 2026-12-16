@@ -557,6 +557,10 @@ export namespace vortex::net {
         const sim::GangState& GangState() const;
         /// @brief [foe-3] Tests: the gang's camp at `camp` (on known ground) in place of the session key `gang`.
         void PlaceGang(const glm::vec3& camp);
+        /// @brief [foe-4] The gang's way round its trail (`gangs = 1`).
+        const sim::GangRover& GangRover() const;
+        /// @brief [foe-4] Tests: the gang roves `route` from the first stop's rest at tick 0, in place of the land map's trail.
+        void PlaceGangRoute(const voxel::SmugglerRoute& route, const sim::GangRouteRules& rules = {});
         /// @brief Building doors (mechanisms.md "Building doors"). Tests: these doors in place of a land world's plan (any
         /// region); every sim zone builds them near its players from the next step on.
         void SetBuildingDoors(std::vector<sim::BuildingDoor> doors);

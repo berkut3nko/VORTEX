@@ -2,6 +2,7 @@ module;
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <array>
 #include <cstdint>
@@ -21,7 +22,7 @@ namespace vortex::voxel {
             g.colorEmissive = glm::vec4(m.color, m.emissive);
             const float kind = (m.flags & MaterialFlag_Liquid) != 0    ? kGpuMaterialLiquid
                                : (m.flags & MaterialFlag_Burning) != 0 ? kGpuMaterialBurning
-                                                                       : kGpuMaterialSolid;
+                                                                       : kGpuMaterialSolid - std::clamp(m.landTint, 0.0f, 2.0f);
             g.params = glm::vec4(m.roughness, m.metallic, m.variation, kind);
             return g;
         }
@@ -366,6 +367,26 @@ namespace vortex::voxel {
         strength(ids.ashlarWarm, 100000, 40000, 15000);
         for (const uint8_t cloth : {ids.clothCrimson, ids.clothOchre, ids.clothIndigo}) strength(cloth, 10000, 5000, 5000);
         for (const uint8_t soft : {ids.needles, ids.reed, ids.fern, ids.flowerYellow, ids.flowerViolet, ids.mushroom}) strength(soft, 10000, 5000, 5000);
+        // The land's ground covers take the ground colour map (land-detail.md); stone and dirt only near the natural
+        // surface, so a cellar, a cave or a crater's wall keeps its own colour.
+        const auto tint = [&lib](uint8_t id, float amount) {
+            Material m = lib.Get(kWorldPalette, id);
+            m.landTint = amount;
+            lib.Set(kWorldPalette, id, m, std::string(lib.Name(kWorldPalette, id)));
+        };
+        tint(ids.grass, 0.70f);
+        tint(ids.fern, 0.45f);
+        tint(ids.reed, 0.40f);
+        tint(ids.grassDry, 0.75f);
+        tint(ids.moss, 0.60f);
+        tint(ids.litter, 0.50f);
+        tint(ids.mud, 0.50f);
+        tint(ids.gravel, 1.60f);
+        tint(ids.sand, 0.65f);
+        tint(ids.snow, 0.40f);
+        tint(ids.dirt, 1.0f + 0.35f);
+        tint(ids.stone, 1.0f + 0.65f);
+
         return ids;
     }
 }

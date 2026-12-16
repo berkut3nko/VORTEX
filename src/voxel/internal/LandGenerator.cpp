@@ -3,11 +3,15 @@ module;
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 module vortex.voxel;
@@ -32,16 +36,58 @@ namespace vortex::voxel {
         /// Smooth value noise in [0, 1); x and z in lattice steps.
         float Noise(uint32_t seed, float x, float z) { return math::ValueNoise2(seed, 0x1a7d, x, z); }
 
-        float BiomeDetail(uint8_t biome) {
+        /// How much of each kind of relief a cell's ground takes (land-detail.md "Relief"): `detail` metres of fine noise, and
+        /// the shares of rock (gullies, buttresses, ledges), of soil (hummocks, swales, outcrops) and of dunes.
+        struct ReliefShares {
+            float detail = 0.0f, rock = 0.0f, soil = 0.0f, dune = 0.0f;
+        };
+
+        ReliefShares BiomeRelief(uint8_t biome) {
             switch (LandBiome(biome)) {
-            case LandBiome::Grassland: return 0.35f;
+            case LandBiome::Grassland: return {0.35f, 0.0f, 0.7f, 0.0f};
             case LandBiome::Forest:
-            case LandBiome::DarkForest: return 0.5f;
-            case LandBiome::Desert: return 0.7f;
-            case LandBiome::Mountain: return kMaxDetail;
-            case LandBiome::RockIsle: return 1.0f;
-            default: return 0.0f;
+            case LandBiome::DarkForest: return {0.5f, 0.0f, 1.0f, 0.0f};
+            case LandBiome::Desert: return {0.7f, 0.0f, 0.0f, 1.0f};
+            case LandBiome::Mountain: return {kMaxDetail, 1.0f, 0.0f, 0.0f};
+            case LandBiome::RockIsle: return {1.0f, 0.5f, 0.0f, 0.0f};
+            default: return {};
             }
+        }
+
+        ReliefShares Mix(const ReliefShares& a, const ReliefShares& b, float t) {
+            return {a.detail + (b.detail - a.detail) * t, a.rock + (b.rock - a.rock) * t, a.soil + (b.soil - a.soil) * t, a.dune + (b.dune - a.dune) * t};
+        }
+
+        /// 0 at and below `a`, 1 at and above `b`, smooth between.
+        float Smooth(float a, float b, float v) {
+            const float t = std::clamp((v - a) / (b - a), 0.0f, 1.0f);
+            return t * t * (3.0f - 2.0f * t);
+        }
+
+        /// 1 along the creases where the noise crosses its middle, falling to 0 at `width` of the noise to each side.
+        float Crease(float noise, float width) { return std::max(0.0f, 1.0f - std::abs(2.0f * noise - 1.0f) / width); }
+
+        constexpr float kLedge = 4.4f;                     // metres from one ledge to the next
+        constexpr float kTreadRise = 0.16f;                // the share of that rise which the ground climbs on a ledge
+
+        /// The rock's layer at a height: whole numbers are the ledges' inner edges. The layers tilt and wave slowly.
+        float Layer(uint32_t seed, float x, float z, float height) {
+            return (height + (Noise(seed + 30u, x / 90.0f, z / 90.0f) - 0.5f) * 14.0f + (Noise(seed + 31u, x / 22.0f, z / 22.0f) - 0.5f) * 1.8f) / kLedge;
+        }
+
+        /// 0..1: where a rock has ledges at all.
+        float LedgeGroup(uint32_t seed, float x, float z) { return Smooth(0.28f, 0.46f, Noise(seed + 38u, x / 36.0f, z / 36.0f)); }
+
+        /// 0..1: how far a layer stands out as a ledge at a point of a group. Each layer runs out in its own places: one
+        /// spacing over a whole mountain reads as terraced fields.
+        float LedgeShare(float group, uint32_t seed, int layer, float x, float z) {
+            return group <= 0.0f ? 0.0f : group * Smooth(0.42f, 0.6f, Noise(seed + 44u + uint32_t(layer) * 1013u, x / 24.0f, z / 24.0f));
+        }
+
+        /// 0..1: where rock breaks through the soil of a meadow or a forest, in groups.
+        float Outcrop(uint32_t seed, float x, float z) {
+            const float group = Smooth(0.5f, 0.6f, Noise(seed + 36u, x / 64.0f, z / 64.0f));
+            return group <= 0.0f ? 0.0f : group * Smooth(0.7f, 0.84f, Noise(seed + 37u, x / 9.0f, z / 9.0f) + 0.08f * (Noise(seed + 29u, x / 1.5f, z / 1.5f) - 0.5f));
         }
 
         enum class Feature : uint8_t { None, Broadleaf, Conifer, Shrub, Fern, Flowers, Mushrooms, Boulder, Log, DeadTree, DuneGrass };
@@ -87,6 +133,20 @@ namespace vortex::voxel {
             w[3] = 0.5f * (t3 - t2);
         }
 
+        /// Runs fn(row) for every row on up to 8 threads; the rows are independent.
+        template <class Fn>
+        void ParallelRows(int rows, const Fn& fn) {
+            const int threads = std::clamp(int(std::thread::hardware_concurrency()), 1, 8);
+            std::atomic<int> next{0};
+            const auto work = [&] {
+                for (int z = next.fetch_add(16); z < rows; z = next.fetch_add(16))
+                    for (int k = z; k < std::min(z + 16, rows); ++k) fn(k);
+            };
+            std::vector<std::jthread> pool;
+            for (int t = 1; t < threads; ++t) pool.emplace_back(work);
+            work();
+        }
+
         /// Catmull-Rom over the 4 x 4 nearest cells, clamped to the 4 nearest (no overshoot at a coast or a bank).
         float CoarseHeight(const LandMap& m, float mx, float mz) {
             const float inv = 1.0f / m.cellSize;
@@ -122,22 +182,28 @@ namespace vortex::voxel {
             return top + (bottom - top) * tv;
         }
 
+        /// Outcrops stand on ground higher than this (metres): lower, their slabs are too thin to see.
+        constexpr float kOutcropFrom = 2.5f;
+
         /// Reads the baked map at world positions (metres).
         class Sampler {
         public:
-            Sampler(const LandMap& map, const LandGeneratorSettings& settings)
-                : m(map), s(settings), m_Inv(1.0f / map.cellSize) {}
+            /// Without `relief` the heights are LandHeight's.
+            Sampler(const LandMap& map, const LandGeneratorSettings& settings, const LandRelief* relief = nullptr)
+                : m(map), s(settings), m_Relief(relief), m_Inv(1.0f / map.cellSize) {}
+
+            void SetRelief(const LandRelief* relief) { m_Relief = relief; }
 
             uint32_t Cell(int i, int j) const {
                 return m.Index(std::clamp(i, 0, m.width - 1), std::clamp(j, 0, m.height - 1));
             }
 
-            /// Detail amplitude of a cell: none on water and next to it, so banks and shores keep their baked height.
-            float Amplitude(int i, int j) const {
+            /// The relief of a cell: none on water and next to it, so banks and shores keep their baked height.
+            ReliefShares ReliefOf(int i, int j) const {
                 for (int dj = -1; dj <= 1; ++dj)
                     for (int di = -1; di <= 1; ++di)
-                        if (m.waterKind[Cell(i + di, j + dj)] != WaterKind::None) return 0.0f;
-                return BiomeDetail(m.biomes[Cell(i, j)]);
+                        if (m.waterKind[Cell(i + di, j + dj)] != WaterKind::None) return {};
+                return BiomeRelief(m.biomes[Cell(i, j)]);
             }
 
             float Height(float x, float z) const {
@@ -152,14 +218,62 @@ namespace vortex::voxel {
                     h += FineBilinear(m.fine, m.fine.delta, mx, mz, 0.0f);
                     detail = FineBilinear(m.fine, m.fine.detail, mx, mz, 255.0f) * (1.0f / 255.0f);
                 }
-                const float a00 = Amplitude(i, j), a10 = Amplitude(i + 1, j), a01 = Amplitude(i, j + 1), a11 = Amplitude(i + 1, j + 1);
-                const float atop = a00 + (a10 - a00) * tu, abottom = a01 + (a11 - a01) * tu;
-                const float amp = (atop + (abottom - atop) * tv) * detail;
+                const ReliefShares relief = Mix(Mix(ReliefOf(i, j), ReliefOf(i + 1, j), tu), Mix(ReliefOf(i, j + 1), ReliefOf(i + 1, j + 1), tu), tv);
+                const float amp = relief.detail * detail;
                 if (amp > 0.0f) {
                     const float n = (Noise(s.seed, x / 9.0f, z / 9.0f) - 0.5f) * 2.0f + (Noise(s.seed + 1u, x / 3.5f, z / 3.5f) - 0.5f);
                     h += n * amp * (2.0f / 3.0f);
+                    if (!m_Relief || m_Relief->share.empty()) return h;
+                    const float s0 = Share(i, j) + (Share(i + 1, j) - Share(i, j)) * tu, s1 = Share(i, j + 1) + (Share(i + 1, j + 1) - Share(i, j + 1)) * tu;
+                    const float open = (s0 + (s1 - s0) * tv) * detail;
+                    // Low ground takes less of it, so no dry hollow goes under the sea.
+                    const float rock = open * Smooth(1.0f, 11.0f, h), soil = open * Smooth(1.0f, 4.0f, h);
+                    if (open > 0.0f) h = Shaped(h, x, z, {0.0f, relief.rock * rock, relief.soil * soil, relief.dune * soil});
                 }
                 return h;
+            }
+
+            /// The ground with its relief: water's work first (gullies, swales), then the rock's layers as ledges.
+            float Shaped(float h, float x, float z, const ReliefShares& r) const {
+                if (r.rock > 0.0f) {
+                    const float wx = x + (Noise(s.seed + 32u, x / 31.0f, z / 31.0f) - 0.5f) * 16.0f;
+                    const float wz = z + (Noise(s.seed + 33u, x / 31.0f, z / 31.0f) - 0.5f) * 16.0f;
+                    const float gully = Crease(Noise(s.seed + 34u, wx / 46.0f, wz / 46.0f), 0.3f);
+                    h += r.rock * ((Noise(s.seed + 35u, x / 38.0f, z / 38.0f) - 0.5f) * 3.0f - 2.4f * gully * gully);
+                    // Ledges: a tread that climbs little, then a face. Where a layer runs out, the slope goes through.
+                    if (const float group = LedgeGroup(s.seed, x, z); group > 0.0f) {
+                        const float q = Layer(s.seed, x, z, h), layer = std::floor(q), f = q - layer;
+                        const int n = int(layer);
+                        const float tread = 0.55f + 0.27f * HashToFloat(Hash3(n, 0, 0, s.seed + 45u));
+                        const float step = f < tread ? f / tread * kTreadRise : kTreadRise + (1.0f - kTreadRise) * (f - tread) / (1.0f - tread);
+                        h += r.rock * LedgeShare(group, s.seed, n, x, z) * (step - f) * kLedge;
+                    }
+                }
+                if (r.soil > 0.0f) {
+                    const float swale = Crease(Noise(s.seed + 39u, x / 44.0f, z / 44.0f), 0.16f);
+                    h += r.soil * ((Noise(s.seed + 42u, x / 15.0f, z / 15.0f) - 0.5f) * 0.9f - 0.8f * swale * swale);
+                    // Slabs of 0.25 m, which a player steps over.
+                    h += r.soil * 0.25f * std::floor(5.0f * Outcrop(s.seed, x, z));
+                }
+                if (r.dune > 0.0f) {
+                    // Dunes across the wind: long crests, 2 m high.
+                    const float along = 0.8f * x + 0.6f * z, across = 0.8f * z - 0.6f * x;
+                    const float crest = Crease(Noise(s.seed + 43u, along / 52.0f, across / 19.0f), 0.8f);
+                    h += r.dune * (2.0f * crest * crest - 0.5f);
+                }
+                return h;
+            }
+
+            /// True where more than half of the relief stands: its outcrops show rock only there.
+            bool HasRelief(float x, float z) const {
+                return m_Relief && !m_Relief->share.empty() && m_Relief->share[NearestCell(x, z)] > 127;
+            }
+
+            /// True on an outcrop's slabs: no soil, so no tree and no flower.
+            bool OnOutcrop(float x, float z, float height) const {
+                const LandBiome b = LandBiome(m.biomes[BiomeCell(x, z)]);
+                return (b == LandBiome::Grassland || b == LandBiome::Forest || b == LandBiome::DarkForest) && height > kOutcropFrom && HasRelief(x, z) &&
+                       Outcrop(s.seed, x, z) >= 0.2f;
             }
 
             float Water(float x, float z) const {
@@ -201,6 +315,16 @@ namespace vortex::voxel {
                 return false;
             }
 
+            /// True when the 4 nearest cells are all sea.
+            bool OpenSea(float x, float z) const {
+                const float u = (x - s.origin.x) * m_Inv - 0.5f, v = (z - s.origin.y) * m_Inv - 0.5f;
+                const int i = int(std::floor(u)), j = int(std::floor(v));
+                for (int b = 0; b < 2; ++b)
+                    for (int a = 0; a < 2; ++a)
+                        if (m.waterKind[Cell(i + a, j + b)] != WaterKind::Sea) return false;
+                return true;
+            }
+
             uint32_t NearestCell(float x, float z) const {
                 return Cell(int(std::floor((x - s.origin.x) * m_Inv)), int(std::floor((z - s.origin.y) * m_Inv)));
             }
@@ -212,21 +336,34 @@ namespace vortex::voxel {
                 return NearestCell(x + jx, z + jz);
             }
 
-            /// The fine grid's surface at world metres (nearest fine cell); Natural outside it.
+            /// The surface of the fine cell at world metres; Natural outside the fine grid. What must keep off a road asks this.
+            LandSurface SurfaceAt(float x, float z) const {
+                const LandFine& f = m.fine;
+                const int i = int(std::floor(x - s.origin.x)) - f.x0, j = int(std::floor(z - s.origin.y)) - f.z0;
+                return f.Empty() || i < 0 || j < 0 || i >= f.width || j >= f.height ? LandSurface::Natural : f.surface[f.Index(i, j)];
+            }
+
+            /// The surface a column shows: the fine cell within 0.7 m, so an edge is ragged and not a stair of metres.
             LandSurface Surface(float x, float z) const {
                 const LandFine& f = m.fine;
                 if (f.Empty()) return LandSurface::Natural;
-                const int i = int(std::floor(x - s.origin.x)) - f.x0, j = int(std::floor(z - s.origin.y)) - f.z0;
-                if (i < 0 || j < 0 || i >= f.width || j >= f.height) return LandSurface::Natural;
-                return f.surface[f.Index(i, j)];
+                const auto inside = [&](int i, int j) { return i >= 0 && j >= 0 && i < f.width && j < f.height; };
+                if (!inside(int(std::floor(x - s.origin.x)) - f.x0, int(std::floor(z - s.origin.y)) - f.z0)) return LandSurface::Natural;
+                const float wx = x + (Noise(s.seed + 48u, x / 1.3f, z / 1.3f) - 0.5f) * 1.4f, wz = z + (Noise(s.seed + 49u, x / 1.3f, z / 1.3f) - 0.5f) * 1.4f;
+                return SurfaceAt(wx, wz);
             }
 
             const LandMap& m;
             const LandGeneratorSettings& s;
 
         private:
+            float Share(int i, int j) const { return float(m_Relief->share[Cell(i, j)]) * (1.0f / 255.0f); }
+
+            const LandRelief* m_Relief;
             float m_Inv;
         };
+
+        enum class Cover { Grass, DryGrass, Beach, Dune, Snow, Rock, Road, Moss, Litter, Mud, Gravel };
 
         struct LandTile {
             float height[kTileSize * kTileSize];   // ground in voxels
@@ -234,6 +371,7 @@ namespace vortex::voxel {
             uint32_t biomeCell[kChunkSize * kChunkSize];
             uint8_t shore[kChunkSize * kChunkSize] = {};   // within kShoreMetres of a wet column: sand
             LandSurface surface[kChunkSize * kChunkSize];   // the fine grid's surface kind
+            Cover cover[kChunkSize * kChunkSize];
             bool cave = false;                              // the cave's box crosses this column
             bool fort = false;                              // a fort record crosses this column
             bool structures = false;                        // a wayside structure's record crosses this column
@@ -241,12 +379,79 @@ namespace vortex::voxel {
             uint8_t fresh[kChunkSize * kChunkSize] = {};    // water near this column is a river's or a lake's
             uint8_t sea[kChunkSize * kChunkSize] = {};      // SeaDistance in quarter metres (48: 12 m or more)
             float minHeight = 0.0f, maxHeight = 0.0f, maxWater = -1.0e30f;
+            float treeGround = 0.0f;                        // the highest ground a tree that reaches this column stands on
             float At(int x, int z) const { return height[(x + 1) + (z + 1) * kTileSize]; }
         };
 
+        /// What decides a column's cover: the generator fills it per voxel column, SampleLandGround per sample.
+        struct CoverInput {
+            float x, z;           // world metres of the column's middle
+            float height;         // metres
+            float slope;          // rise over run
+            float seaDistance;    // Sampler::SeaDistance
+            LandBiome biome;
+            uint8_t hardness;
+            LandSurface surface;
+            bool underwater, shore, fresh;
+            bool relief;          // Sampler::HasRelief
+        };
+
+        Cover CoverOf(uint32_t seed, const CoverInput& c) {
+            if (c.surface == LandSurface::Road) return Noise(seed + 47u, c.x / 2.2f, c.z / 2.2f) > 0.72f ? Cover::Gravel : Cover::Road;   // filled holes
+            if (c.surface == LandSurface::Site) return c.slope > 1.15f ? Cover::Rock : Cover::Grass;
+            if (c.surface == LandSurface::StreamBed) return c.slope > 1.15f ? Cover::Rock : Cover::Beach;
+            if (c.underwater) return c.fresh ? Cover::Gravel : Cover::Beach;   // river and lake beds: cobbles
+            if (c.seaDistance < 10.0f && c.slope > 0.7f) return Cover::Rock;   // sea cliffs
+            if (c.height < (0.8f + 1.6f * Noise(seed + 40u, c.x / 18.0f, c.z / 18.0f)) * (1.0f - c.seaDistance / 12.0f)) {
+                // The beach: its width wanders along the coast, with shingle in patches.
+                return Noise(seed + 41u, c.x / 9.0f, c.z / 9.0f) > 0.68f ? Cover::Gravel : Cover::Beach;
+            }
+            if (c.shore) return c.fresh ? Cover::Mud : Cover::Beach;           // mud flats at fresh water
+            if (c.slope > 1.15f || (c.hardness >= 9 && c.slope > 0.6f)) return Cover::Rock;
+            if (c.hardness >= 9 && c.slope > 0.35f) return Cover::Gravel;      // scree below hard rock
+            if (c.relief && c.height > kOutcropFrom && (c.biome == LandBiome::Grassland || c.biome == LandBiome::Forest || c.biome == LandBiome::DarkForest) && Outcrop(seed, c.x, c.z) >= 0.2f)
+                return Cover::Rock;
+            switch (c.biome) {
+            case LandBiome::Desert: return c.slope > 0.8f ? Cover::Rock : Cover::Dune;
+            case LandBiome::Mountain:
+                if (c.height > 92.0f) return c.slope > 0.95f ? Cover::Rock : Cover::Snow;   // the faces stay bare
+                // Ledges hold what falls from the faces: gravel in patches.
+                if (c.slope < 0.6f && Noise(seed + 44u, c.x / 6.0f, c.z / 6.0f) > 0.64f) return Cover::Gravel;
+                return c.slope > 0.6f || c.height > 38.0f + 22.0f * Noise(seed + 51u, c.x / 24.0f, c.z / 24.0f) ? Cover::Rock : Cover::DryGrass;
+            case LandBiome::RockIsle: return Cover::Rock;
+            case LandBiome::Sea:
+            case LandBiome::Lake: return Cover::Beach;
+            case LandBiome::Forest:
+            case LandBiome::DarkForest: {
+                // The forest floor: leaf litter, moss and grass in patches of a few metres.
+                const float n = Noise(seed + 10u, c.x / 7.0f, c.z / 7.0f);
+                return n < 0.24f ? Cover::Litter : (n > 0.7f ? Cover::Moss : Cover::Grass);
+            }
+            default: return Cover::Grass;
+            }
+        }
+
+        /// The material on top of a cover, with the fallback of a palette without the nature ids.
+        uint8_t CoverTop(Cover cover, const WorldMaterials& mat) {
+            switch (cover) {
+            case Cover::Grass: return mat.grass;
+            case Cover::DryGrass: return mat.grassDry;
+            case Cover::Beach:
+            case Cover::Dune: return mat.sand;
+            case Cover::Snow: return mat.snow;
+            case Cover::Rock: return mat.stone;
+            case Cover::Road: return mat.dirt;
+            case Cover::Moss: return mat.moss ? mat.moss : mat.grass;
+            case Cover::Litter: return mat.litter ? mat.litter : mat.dirt;
+            case Cover::Mud: return mat.mud ? mat.mud : mat.dirt;
+            case Cover::Gravel: return mat.gravel ? mat.gravel : mat.stone;
+            }
+            return mat.stone;
+        }
+
         class LandGenerator final : public IWorldGenerator {
         public:
-            LandGenerator(std::shared_ptr<const LandMap> map, const LandGeneratorSettings& settings)
+            LandGenerator(std::shared_ptr<const LandMap> map, const LandGeneratorSettings& settings, std::optional<LandRelief> relief = std::nullopt)
                 : m_Map(std::move(map)), m_S(settings), m_Sampler(*m_Map, m_S), m_Inv(1.0f / settings.voxelSize) {
                 float lo = 0.0f, hi = 0.0f;
                 for (size_t i = 0; i < m_Map->heights.size(); ++i) {
@@ -254,8 +459,8 @@ namespace vortex::voxel {
                     hi = std::max(hi, m_Map->heights[i]);
                     if (m_Map->waterKind[i] != WaterKind::None) hi = std::max(hi, m_Map->water[i]);
                 }
-                m_Bounds.min = lo - kMaxDetail - kDarkStoneDepth - 2.0f * settings.voxelSize;
-                m_Bounds.max = hi + kMaxDetail + (settings.trees ? kMaxTreeHeight : 0.0f) + 2.0f * settings.voxelSize;
+                m_Bounds.min = lo - kMaxLandRelief - kDarkStoneDepth - 2.0f * settings.voxelSize;
+                m_Bounds.max = hi + kMaxLandRelief + (settings.trees ? kMaxTreeHeight : 0.0f) + 2.0f * settings.voxelSize;
                 float dlo = 0.0f, dhi = 0.0f;
                 for (float d : m_Map->fine.delta) {
                     dlo = std::min(dlo, d);
@@ -273,6 +478,8 @@ namespace vortex::voxel {
                     }
                 }
                 if (settings.structures) m_Structures = PlanLandStructures(*m_Map, settings);
+                m_Relief = relief ? std::move(*relief) : PlanLandRelief(*m_Map, settings, m_Fort, m_Structures);
+                m_Sampler.SetRelief(&m_Relief);
                 for (const LandStructureSite& site : m_Structures.sites) {
                     m_Bounds.min = std::min(m_Bounds.min, float(site.min.y) * settings.voxelSize);
                     m_Bounds.max = std::max(m_Bounds.max, float(site.max.y) * settings.voxelSize);
@@ -334,7 +541,6 @@ namespace vortex::voxel {
             ChunkContent Generate(const glm::ivec3& coord, Chunk& chunk) const override {
                 const std::shared_ptr<const LandTile> tile = Tile(coord.x, coord.z);
                 const WorldMaterials& mat = m_S.materials;
-                const LandMap& map = *m_Map;
                 const float vs = m_S.voxelSize;
                 const int y0 = coord.y * kChunkSize, y1 = y0 + kChunkSize;
                 if (m_S.skipClassifiedRows) {
@@ -356,54 +562,14 @@ namespace vortex::voxel {
 
                         const int yEnd = std::min(surface, y1);
                         if (yEnd > y0) {
-                            const float slope = 0.5f * std::max(std::abs(tile->At(x + 1, z) - tile->At(x - 1, z)),
-                                                                std::abs(tile->At(x, z + 1) - tile->At(x, z - 1)));
-                            const float hm = h * vs;
-                            const uint32_t cell = tile->biomeCell[x + z * kChunkSize];
-                            const uint8_t biome = map.biomes[cell];
-                            const bool underwater = waterTop > surface;
-                            const bool shore = tile->shore[x + z * kChunkSize] != 0;
-
-                            enum class Cover { Grass, DryGrass, Beach, Dune, Snow, Rock, Road, Moss, Litter, Mud, Gravel };
-                            Cover cover = Cover::Grass;
-                            const LandSurface fine = tile->surface[x + z * kChunkSize];
-                            const bool fresh = tile->fresh[x + z * kChunkSize] != 0;
-                            const float seaDistance = float(tile->sea[x + z * kChunkSize]) * 0.25f;
-                            if (fine == LandSurface::Road) cover = Cover::Road;
-                            else if (fine == LandSurface::Site) cover = slope > 1.15f ? Cover::Rock : Cover::Grass;
-                            else if (fine == LandSurface::StreamBed) cover = slope > 1.15f ? Cover::Rock : Cover::Beach;
-                            else if (underwater) cover = fresh ? Cover::Gravel : Cover::Beach;   // river and lake beds: cobbles
-                            else if (seaDistance < 10.0f && slope > 0.7f) cover = Cover::Rock;   // sea cliffs
-                            else if (hm < (0.8f + 1.6f * Noise(m_S.seed + 40u, (float(coord.x * kChunkSize + x) + 0.5f) * vs / 18.0f,
-                                                              (float(coord.z * kChunkSize + z) + 0.5f) * vs / 18.0f)) *
-                                              (1.0f - seaDistance / 12.0f)) {
-                                // The beach: its width wanders along the coast, with shingle in patches.
-                                const float n = Noise(m_S.seed + 41u, (float(coord.x * kChunkSize + x) + 0.5f) * vs / 9.0f,
-                                                      (float(coord.z * kChunkSize + z) + 0.5f) * vs / 9.0f);
-                                cover = n > 0.68f ? Cover::Gravel : Cover::Beach;
-                            }
-                            else if (shore) cover = fresh ? Cover::Mud : Cover::Beach;           // mud flats at fresh water
-                            else if (slope > 1.15f || (map.hardness[cell] >= 9 && slope > 0.6f)) cover = Cover::Rock;
-                            else if (map.hardness[cell] >= 9 && slope > 0.35f) cover = Cover::Gravel;   // scree below hard rock
-                            else {
-                                const float wx = (float(coord.x * kChunkSize + x) + 0.5f) * vs, wz = (float(coord.z * kChunkSize + z) + 0.5f) * vs;
-                                switch (LandBiome(biome)) {
-                                case LandBiome::Desert: cover = slope > 0.8f ? Cover::Rock : Cover::Dune; break;
-                                case LandBiome::Mountain:
-                                    cover = hm > 92.0f ? Cover::Snow : (slope > 0.55f || hm > 45.0f ? Cover::Rock : Cover::DryGrass);
-                                    break;
-                                case LandBiome::RockIsle: cover = Cover::Rock; break;
-                                case LandBiome::Sea:
-                                case LandBiome::Lake: cover = Cover::Beach; break;
-                                case LandBiome::Forest:
-                                case LandBiome::DarkForest: {
-                                    // The forest floor: leaf litter, moss and grass in patches of a few metres.
-                                    const float n = Noise(m_S.seed + 10u, wx / 7.0f, wz / 7.0f);
-                                    cover = n < 0.24f ? Cover::Litter : (n > 0.7f ? Cover::Moss : Cover::Grass);
-                                    break;
-                                }
-                                default: break;
-                                }
+                            const Cover cover = tile->cover[x + z * kChunkSize];
+                            const uint8_t top = CoverTop(cover, mat);
+                            const float wx = (float(coord.x * kChunkSize + x) + 0.5f) * vs, wz = (float(coord.z * kChunkSize + z) + 0.5f) * vs;
+                            float layer = 0.0f, seam = 0.0f, share = 0.0f;
+                            int shareOf = INT32_MIN;
+                            if (cover == Cover::Rock && float(surface - yEnd) < darkV) {
+                                layer = Layer(m_S.seed, wx, wz, 0.0f);
+                                seam = 0.15f * Smooth(0.54f, 0.8f, Noise(m_S.seed + 50u, wx / 30.0f, wz / 30.0f) + 0.2f * (Noise(m_S.seed + 52u, wx / 5.0f, wz / 5.0f) - 0.5f));
                             }
                             for (int y = y0; y < yEnd; ++y) {
                                 const float depth = float(surface - y);
@@ -416,12 +582,23 @@ namespace vortex::voxel {
                                     case Cover::Beach: id = depth <= beachV ? mat.sand : mat.stone; break;
                                     case Cover::Dune: id = depth <= duneV ? mat.sand : mat.stone; break;
                                     case Cover::Snow: id = depth <= snowV ? mat.snow : mat.stone; break;
-                                    case Cover::Rock: id = mat.stone; break;
+                                    case Cover::Rock: {
+                                        // A dark seam part way up a ledge's face, thin or thick. It ends where the ledge runs out.
+                                        const float q = layer + (float(y) + 0.5f) * vs / kLedge, f = q - std::floor(q);
+                                        if (f > 0.86f - seam && f < 0.86f) {
+                                            if (const int n = int(std::floor(q)); n != shareOf) {
+                                                shareOf = n;
+                                                share = LedgeShare(LedgeGroup(m_S.seed, wx, wz), m_S.seed, n, wx, wz);
+                                            }
+                                            if (f > 0.86f - seam * share) id = mat.stoneDark;
+                                        }
+                                        break;
+                                    }
                                     case Cover::Road: id = depth <= dirtV ? mat.dirt : mat.stone; break;
-                                    case Cover::Moss: id = depth <= grassV ? (mat.moss ? mat.moss : mat.grass) : (depth <= dirtV ? mat.dirt : mat.stone); break;
-                                    case Cover::Litter: id = depth <= grassV ? (mat.litter ? mat.litter : mat.dirt) : (depth <= dirtV ? mat.dirt : mat.stone); break;
-                                    case Cover::Mud: id = depth <= mudV ? (mat.mud ? mat.mud : mat.dirt) : (depth <= dirtV ? mat.dirt : mat.stone); break;
-                                    case Cover::Gravel: id = depth <= gravelV ? (mat.gravel ? mat.gravel : mat.stone) : mat.stone; break;
+                                    case Cover::Moss: id = depth <= grassV ? top : (depth <= dirtV ? mat.dirt : mat.stone); break;
+                                    case Cover::Litter: id = depth <= grassV ? top : (depth <= dirtV ? mat.dirt : mat.stone); break;
+                                    case Cover::Mud: id = depth <= mudV ? top : (depth <= dirtV ? mat.dirt : mat.stone); break;
+                                    case Cover::Gravel: id = depth <= gravelV ? top : mat.stone; break;
                                     }
                                 }
                                 chunk.ids[Chunk::VoxelIndex(x, y - y0, z)] = id;
@@ -434,7 +611,7 @@ namespace vortex::voxel {
                     }
                 }
                 if (tile->cave) CarveCave(coord, chunk);
-                if (m_S.trees && float(y1) > tile->minHeight - 4.0f * m_Inv && float(y0) < tile->maxHeight + kMaxTreeHeight * m_Inv) {
+                if (m_S.trees && float(y1) > tile->minHeight - 4.0f * m_Inv && float(y0) < tile->treeGround + kMaxTreeHeight * m_Inv) {
                     PlaceNature(coord, *tile, chunk);
                 }
                 // Hollowkeep last, so its ditch and walls replace the plants and rocks they cross.
@@ -467,7 +644,7 @@ namespace vortex::voxel {
             ColumnClass Classify(const LandTile& tile) const {
                 ColumnClass c;
                 c.known = true;
-                float top = std::max(tile.maxHeight, tile.maxWater) + (m_S.trees ? kMaxTreeHeight * m_Inv : 0.0f) + 1.0f;
+                float top = std::max(std::max(tile.maxHeight, tile.maxWater), m_S.trees ? tile.treeGround + kMaxTreeHeight * m_Inv : tile.maxHeight) + 1.0f;
                 const bool built = tile.fort || tile.structures;
                 if (built) top = std::max(top, tile.fortHi + 1.0f);
                 const auto isEmpty = [top](int row) { return float(row * kChunkSize) > top; };
@@ -491,6 +668,13 @@ namespace vortex::voxel {
                 }
                 return c;
             }
+
+            /// `fine`, the fine grid's surface at world metres, with the smugglers' worn trail as a footpath.
+            LandSurface WithTrail(LandSurface fine, float x, float z) const {
+                return fine == LandSurface::Natural && m_Structures.smugglers.OnTrail(x, z) ? LandSurface::Road : fine;
+            }
+            /// What must keep off a road or the trail asks this.
+            LandSurface SurfaceAt(float x, float z) const { return WithTrail(m_Sampler.SurfaceAt(x, z), x, z); }
 
             std::shared_ptr<const LandTile> Tile(int cx, int cz) const {
                 const uint64_t key = uint64_t(uint32_t(cx)) | (uint64_t(uint32_t(cz)) << 32);
@@ -516,18 +700,44 @@ namespace vortex::voxel {
                         tile->water[x + z * kChunkSize] = wvox;
                         mw = std::max(mw, wvox);
                         tile->biomeCell[x + z * kChunkSize] = m_Sampler.BiomeCell(wx, wz);
-                        tile->surface[x + z * kChunkSize] = m_Sampler.Surface(wx, wz);
+                        tile->surface[x + z * kChunkSize] = WithTrail(m_Sampler.Surface(wx, wz), wx, wz);
                         if (w > kNoLandWater) tile->fresh[x + z * kChunkSize] = m_Sampler.FreshWater(wx, wz) ? 1 : 0;
                         tile->sea[x + z * kChunkSize] = uint8_t(std::floor(m_Sampler.SeaDistance(wx, wz) * 4.0f));
                     }
                 }
                 MarkShore(cx, cz, *tile);
+                for (int z = 0; z < kChunkSize; ++z)
+                    for (int x = 0; x < kChunkSize; ++x) {
+                        const size_t i = size_t(x + z * kChunkSize);
+                        const float h = tile->At(x, z), wv = tile->water[i];
+                        const uint32_t cell = tile->biomeCell[i];
+                        tile->cover[i] = CoverOf(m_S.seed, {.x = (float(cx * kChunkSize + x) + 0.5f) * vs,
+                                                            .z = (float(cz * kChunkSize + z) + 0.5f) * vs,
+                                                            .height = h * vs,
+                                                            .slope = 0.5f * std::max(std::abs(tile->At(x + 1, z) - tile->At(x - 1, z)),
+                                                                                     std::abs(tile->At(x, z + 1) - tile->At(x, z - 1))),
+                                                            .seaDistance = float(tile->sea[i]) * 0.25f,
+                                                            .biome = LandBiome(m_Map->biomes[cell]),
+                                                            .hardness = m_Map->hardness[cell],
+                                                            .surface = tile->surface[i],
+                                                            .underwater = wv > -1.0e29f && std::floor(wv) > std::floor(h),
+                                                            .shore = tile->shore[i] != 0,
+                                                            .fresh = tile->fresh[i] != 0,
+                                                            .relief = m_Sampler.HasRelief((float(cx * kChunkSize + x) + 0.5f) * vs, (float(cz * kChunkSize + z) + 0.5f) * vs)});
+                    }
                 if (m_Map->cave.placed) {
                     const float x0 = float(cx * kChunkSize) * vs, z0 = float(cz * kChunkSize) * vs, size = float(kChunkSize) * vs;
                     tile->cave = x0 < m_CaveMax.x && x0 + size > m_CaveMin.x && z0 < m_CaveMax.z && z0 + size > m_CaveMin.z;
                 }
                 tile->minHeight = mn;
                 tile->maxHeight = mx;
+                tile->treeGround = mx;
+                if (m_S.trees)
+                    for (int b = -1; b <= 3; ++b)
+                        for (int a = -1; a <= 3; ++a) {
+                            if (a >= 0 && a <= 2 && b >= 0 && b <= 2) continue;   // a ring of points 2 m outside
+                            tile->treeGround = std::max(tile->treeGround, m_Sampler.Height((float(cx) + 0.5f * float(a)) * kChunkSize * vs, (float(cz) + 0.5f * float(b)) * kChunkSize * vs) * m_Inv);
+                        }
                 tile->maxWater = mw;
                 int fortLo = 0, fortHi = 0;
                 float natural[kChunkSize * kChunkSize];
@@ -726,7 +936,7 @@ namespace vortex::voxel {
                             if (dx * dx + dz * dz > r * r) continue;
                             const int wx = vx + dx, wz = vz + dz;
                             const int g = groundRow(wx, wz);
-                            if (g == INT32_MIN / 2) continue;
+                            if (g == INT32_MIN / 2 || tile.cover[(wx - origin.x) + (wz - origin.z) * kChunkSize] == Cover::Rock) continue;   // no soil
                             grow(wx, wz, g, HashToFloat(Hash3(wx, wz, int(salt), m_S.seed)));
                         }
                 };
@@ -798,14 +1008,14 @@ namespace vortex::voxel {
                             if (HashToFloat(h) >= chance * density) continue;
                             // The trunk, its roots and its canopy keep clear of roads, trails, the castle site and water:
                             // 8 directions at 1.5, 3 and 4.5 m.
-                            bool clear = m_Sampler.Surface(tx, tz) == LandSurface::Natural;
+                            bool clear = SurfaceAt(tx, tz) == LandSurface::Natural;
                             for (int k = 0; k < 24 && clear; ++k) {
                                 static constexpr float kAround[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.70710678f, 0.70710678f},
                                                                        {-0.70710678f, 0.70710678f}, {0.70710678f, -0.70710678f},
                                                                        {-0.70710678f, -0.70710678f}};
                                 const float r = 1.5f * float(1 + k / 8);
                                 const float ax = tx + kAround[k % 8][0] * r, az = tz + kAround[k % 8][1] * r;
-                                clear = m_Sampler.Surface(ax, az) == LandSurface::Natural && m_Sampler.Water(ax, az) <= kNoLandWater;
+                                clear = SurfaceAt(ax, az) == LandSurface::Natural && m_Sampler.Water(ax, az) <= kNoLandWater;
                             }
                             // Nor inside or within 4 m of what Hollowkeep stamps (its canopy would hang over the cut), nor
                             // within 6 m of a wayside structure (a canopy would hide it).
@@ -814,7 +1024,7 @@ namespace vortex::voxel {
                             const float gc = m_Sampler.Height(tx, tz);
                             const float ge = m_Sampler.Height(tx + 0.5f, tz), gw = m_Sampler.Height(tx - 0.5f, tz);
                             const float gs = m_Sampler.Height(tx, tz + 0.5f), gn = m_Sampler.Height(tx, tz - 0.5f);
-                            if (gc < 1.2f) continue;
+                            if (gc < 1.2f || m_Sampler.OnOutcrop(tx, tz, gc)) continue;
                             const glm::vec2 grad((ge - gw), (gs - gn));
                             const float slope = std::sqrt(grad.x * grad.x + grad.y * grad.y);
                             if (slope > 0.9f) continue;
@@ -944,7 +1154,11 @@ namespace vortex::voxel {
                                         az = turn(az, kGoldenCos, kGoldenSin);
                                         glm::vec2 u = az;
                                         const glm::vec3 from = knee + (tip - knee) * ((y - 1.2f) / std::max(0.1f, H - 1.2f));
-                                        for (int b = 0; b < n; ++b) {
+                                        // A whorl whose branches end beside this chunk needs no headroom.
+                                        const float reach = 1.1f * L + scale * m_Inv + 3.0f;
+                                        const bool beside = from.x + reach < float(origin.x) || from.x - reach > float(origin.x + kChunkSize) ||
+                                                            from.z + reach < float(origin.z) || from.z - reach > float(origin.z + kChunkSize);
+                                        for (int b = 0; b < n && !beside; ++b) {
                                             glm::vec3 end = from + glm::vec3(u.x, -0.3f, u.y) * L + jitter(hw + 10u + uint32_t(b), 0.1f * L);
                                             // Headroom: the branch stays kBranchHeadroom over the ground at a quarter, half,
                                             // three quarters and its tip (lifting the tip), so the low whorls of a stand are
@@ -1017,7 +1231,7 @@ namespace vortex::voxel {
                         const float fx = (float(i) + 0.15f + 0.7f * r1) * kCell, fz = (float(j) + 0.15f + 0.7f * r2) * kCell;
                         // Hollowkeep's terrain records cut and fill the ground these stand on: none within 4 m of what it
                         // stamps, or a rock floats over a cut ward and a log lies across its road.
-                        if (m_Sampler.Surface(fx, fz) != LandSurface::Natural || NearLandStructure(m_Structures, vs, fx, fz, 1.5f) ||
+                        if (SurfaceAt(fx, fz) != LandSurface::Natural || NearLandStructure(m_Structures, vs, fx, fz, 1.5f) ||
                             NearFort(fx, fz, 4.0f))
                             continue;
                         const uint32_t cell = m_Sampler.NearestCell(fx, fz);
@@ -1050,7 +1264,8 @@ namespace vortex::voxel {
                         // No soft plants on bare ground (the cover's rule: cliffs, scree below hard rock, mountain rock
                         // above 45 m or steeper than 0.55, snow): rocks only.
                         const bool bare = slope > 1.1f || (map.hardness[cell] >= 9 && slope > 0.3f) ||
-                                          (biome == uint8_t(LandBiome::Mountain) && (ground > 43.0f || slope > 0.5f));
+                                          (biome == uint8_t(LandBiome::Mountain) && (ground > 43.0f || slope > 0.5f)) ||
+                                          m_Sampler.OnOutcrop(fx, fz, ground);
                         if (bare) odds = Odds{0, 0, 0, 0, 0, 0, odds.boulder, 0, 0};
                         // The coast: dune grass behind the beach, rocks and driftwood on it.
                         const bool coast = ground < 3.5f && m_Sampler.SeaDistance(fx, fz) < 8.0f;
@@ -1170,6 +1385,8 @@ namespace vortex::voxel {
                         }
                     }
 
+                PlaceSmallThings(coord, tile, chunk);
+
                 // Cairns beside the roads: stacked stones, the widest at the foot.
                 for (const glm::vec3& c : m_Cairns) {
                     if (c.x < x0 - 1.5f || c.x > x1 + 1.5f || c.z < z0 - 1.5f || c.z > z1 + 1.5f || c.y - 1.0f > y1 || c.y + 2.0f < y0) continue;
@@ -1220,6 +1437,72 @@ namespace vortex::voxel {
                 }
             }
 
+            /// Small things (land-detail.md "Small things"): at most one in each 0.5 m cell, inside the cell, so a chunk needs
+            /// none of its neighbours. Tufts are foliage; pebbles are one voxel and stones two, both low enough to step over.
+            void PlaceSmallThings(const glm::ivec3& coord, const LandTile& tile, Chunk& chunk) const {
+                constexpr int kSide = 4;
+                const WorldMaterials& mat = m_S.materials;
+                const float vs = m_S.voxelSize;
+                const glm::ivec3 origin = coord * kChunkSize;
+                const auto put = [&](int x, int y, int z, uint8_t v) {
+                    if (y < origin.y || y >= origin.y + kChunkSize || v == 0) return;
+                    uint8_t& at = chunk.ids[Chunk::VoxelIndex(x, y - origin.y, z)];
+                    // On something: the cave's mouth cut some ground away.
+                    if (at == 0 && (y > origin.y ? chunk.ids[Chunk::VoxelIndex(x, y - origin.y - 1, z)] != 0 : !tile.cave)) at = v;
+                };
+                for (int cz = 0; cz < kChunkSize; cz += kSide)
+                    for (int cx = 0; cx < kChunkSize; cx += kSide) {
+                        const uint32_t h = Hash3(origin.x + cx, origin.z + cz, 0x736d, m_S.seed);
+                        const int x = cx + int(h & 1u) + 1, z = cz + int((h >> 1) & 1u) + 1;   // one column of room on every side
+                        const size_t i = size_t(x + z * kChunkSize);
+                        const int ground = int(std::floor(tile.At(x, z)));
+                        if (ground + 3 < origin.y || ground > origin.y + kChunkSize || float(ground) * vs < 0.6f) continue;
+                        if (tile.surface[i] != LandSurface::Natural || tile.shore[i] || tile.water[i] > float(ground)) continue;
+                        const float wx = (float(origin.x + x) + 0.5f) * vs, wz = (float(origin.z + z) + 0.5f) * vs;
+                        // The chances of a tuft, a pebble and a stone in a cell of 0.25 m2.
+                        float tuft = 0.0f, pebble = 0.0f, stone = 0.0f;
+                        uint8_t blade = mat.fern;
+                        switch (tile.cover[i]) {
+                        case Cover::Grass: tuft = 0.11f, pebble = 0.006f, stone = 0.003f; break;
+                        case Cover::Moss: tuft = 0.07f, pebble = 0.004f, stone = 0.004f; break;
+                        case Cover::Litter: tuft = 0.03f, pebble = 0.01f, stone = 0.004f; break;
+                        case Cover::DryGrass: tuft = 0.12f, pebble = 0.02f, stone = 0.01f, blade = mat.reed; break;
+                        case Cover::Gravel: tuft = 0.01f, pebble = 0.10f, stone = 0.04f, blade = mat.reed; break;
+                        case Cover::Rock: tuft = 0.003f, pebble = 0.035f, stone = 0.015f, blade = mat.reed; break;
+                        case Cover::Dune: tuft = 0.002f, pebble = 0.006f, stone = 0.002f, blade = mat.reed; break;
+                        default: continue;
+                        }
+                        // Tufts and stones gather in patches of a few metres.
+                        const float patch = Noise(m_S.seed + 45u, wx / 7.0f, wz / 7.0f);
+                        tuft *= 3.0f * Smooth(0.45f, 0.8f, patch);
+                        const float stones = 2.0f * Smooth(0.35f, 0.75f, Noise(m_S.seed + 46u, wx / 10.0f, wz / 10.0f));
+                        const float roll = HashToFloat(Hash32(h + 1u));
+                        if (roll >= tuft + (pebble + stone) * stones) continue;
+                        if (NearFort(wx, wz, 4.5f) || NearLandStructure(m_Structures, vs, wx, wz, 1.5f)) continue;
+                        const auto row = [&](int dx, int dz) { return int(std::floor(tile.At(x + dx, z + dz))); };
+                        const uint32_t shape = Hash32(h + 2u);
+                        if (roll < tuft) {
+                            // 1-4 blades, most of them one voxel high.
+                            put(x, ground, z, blade);
+                            if ((shape >> 8 & 7u) == 0u) put(x, ground + 1, z, blade);
+                            if (shape & 2u) put(x + 1, row(1, 0), z, blade);
+                            if (shape & 4u) put(x, row(0, 1), z + 1, blade);
+                            if (shape & 8u) put(x - 1, row(-1, 0), z, blade);
+                        } else if (roll < tuft + pebble * stones) {
+                            put(x, ground, z, tile.cover[i] == Cover::Rock || tile.cover[i] == Cover::Gravel ? (shape & 1u ? mat.stone : mat.stoneDark) : mat.gravel);
+                        } else {
+                            // A flat stone of 1-5 voxels, some with a second layer.
+                            const uint8_t rock = shape & 1u ? mat.stone : mat.stoneDark;
+                            const int dx = shape & 2u ? 1 : -1, dz = shape & 4u ? 1 : -1;
+                            put(x, ground, z, rock);
+                            if (row(dx, 0) == ground) put(x + dx, ground, z, rock);
+                            if (row(0, dz) == ground) put(x, ground, z + dz, rock);
+                            if (row(dx, 0) == ground && row(0, dz) == ground && row(dx, dz) == ground && shape & 8u) put(x + dx, ground, z + dz, rock);
+                            if (shape & 16u) put(x, ground + 1, z, rock);
+                        }
+                    }
+            }
+
             std::shared_ptr<const LandMap> m_Map;
             LandGeneratorSettings m_S;
             Sampler m_Sampler;
@@ -1228,6 +1511,7 @@ namespace vortex::voxel {
             FortPlan m_Fort;
             glm::ivec2 m_FortMin{INT32_MAX}, m_FortMax{INT32_MIN};   // the records' bounds in x and z (voxels)
             LandStructures m_Structures;
+            LandRelief m_Relief;                          // m_Sampler reads it
             glm::vec3 m_CaveA[2]{}, m_CaveMin{0.0f}, m_CaveMax{0.0f};
             std::vector<glm::vec3> m_Cairns;              // world metres, the ground under each
             struct BridgeDeck {
@@ -1255,6 +1539,10 @@ namespace vortex::voxel {
         return std::make_shared<LandGenerator>(std::move(map), settings);
     }
 
+    std::shared_ptr<IWorldGenerator> CreateLandGenerator(std::shared_ptr<const LandMap> map, const LandGeneratorSettings& settings, LandRelief relief) {
+        return std::make_shared<LandGenerator>(std::move(map), settings, std::move(relief));
+    }
+
     float LandCoarseHeight(const LandMap& map, float mx, float mz) { return CoarseHeight(map, mx, mz); }
 
     float LandFineDelta(const LandMap& map, float mx, float mz) {
@@ -1267,6 +1555,119 @@ namespace vortex::voxel {
 
     float LandWaterLevel(const LandMap& map, const LandGeneratorSettings& settings, float x, float z) {
         return Sampler(map, settings).Water(x, z);
+    }
+
+    float LandReliefHeight(const LandMap& map, const LandGeneratorSettings& settings, const LandRelief& relief, float x, float z) {
+        return Sampler(map, settings, &relief).Height(x, z);
+    }
+
+    LandRelief PlanLandRelief(const LandMap& map, const LandGeneratorSettings& settings, const FortPlan& fort, const LandStructures& structures) {
+        LandRelief out;
+        if (!settings.relief || map.width <= 0 || map.height <= 0) return out;
+        out.share.assign(size_t(map.width) * size_t(map.height), 255);
+        // Lowers the shares round a segment or a box (map metres): none up to `none` metres from it, all from `all` on.
+        const auto keep = [&](glm::vec2 lo, glm::vec2 hi, float none, float all, auto&& distanceSquared) {
+            const auto cell = [&](float v, int n) { return std::clamp(int(std::floor(v / map.cellSize)), 0, n - 1); };
+            const int x0 = cell(lo.x - all, map.width), x1 = cell(hi.x + all, map.width), z0 = cell(lo.y - all, map.height), z1 = cell(hi.y + all, map.height);
+            for (int z = z0; z <= z1; ++z)
+                for (int x = x0; x <= x1; ++x) {
+                    const float d2 = distanceSquared((float(x) + 0.5f) * map.cellSize, (float(z) + 0.5f) * map.cellSize);
+                    uint8_t& share = out.share[map.Index(x, z)];
+                    share = std::min(share, uint8_t(255.0f * Smooth(none, all, std::sqrt(d2))));
+                }
+        };
+        const auto box = [&](glm::vec2 lo, glm::vec2 hi, float none, float all) {
+            keep(lo, hi, none, all, [&](float x, float z) {
+                const float dx = std::max(std::max(lo.x - x, x - hi.x), 0.0f), dz = std::max(std::max(lo.y - z, z - hi.y), 0.0f);
+                return dx * dx + dz * dz;
+            });
+        };
+        const auto voxelBox = [&](const glm::ivec3& lo, const glm::ivec3& hi) {
+            // 8 m: a point in the box then has its 4 nearest cells at share 0.
+            box(glm::vec2(float(lo.x), float(lo.z)) * settings.voxelSize - settings.origin, glm::vec2(float(hi.x), float(hi.z)) * settings.voxelSize - settings.origin,
+                8.0f, 28.0f);
+        };
+        for (const FortRecord& r : fort.records) voxelBox(r.min, r.max);
+        for (const LandStructureSite& site : structures.sites) voxelBox(site.min, site.max);
+        // A road lies level across its slope: the ground beside it keeps the slope that the road was cut for.
+        for (const LandRoad& road : map.roads)
+            for (size_t k = 0; k < road.x.size(); k += 2) box({road.x[k], road.z[k]}, {road.x[k], road.z[k]}, 8.0f, 24.0f);
+        // The smugglers' trail and its stops are planned on the map's ground, and the gang stands on them.
+        for (size_t k = 0; k < structures.smugglers.points.size(); k += 2) {
+            const glm::vec2 at = glm::vec2(structures.smugglers.points[k].x, structures.smugglers.points[k].z) - settings.origin;
+            box(at, at, 8.0f, 24.0f);
+        }
+        // Banks and shores: from the cells of the water's edge.
+        for (int z = 0; z < map.height; ++z)
+            for (int x = 0; x < map.width; ++x) {
+                if (map.waterKind[map.Index(x, z)] == WaterKind::None) continue;
+                bool edge = false;
+                for (const auto& [dx, dz] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}})
+                    edge = edge || map.waterKind[map.Index(std::clamp(x + dx, 0, map.width - 1), std::clamp(z + dz, 0, map.height - 1))] == WaterKind::None;
+                const glm::vec2 at = (glm::vec2(float(x), float(z)) + 0.5f) * map.cellSize;
+                if (edge) box(at, at, 4.0f, 20.0f);
+            }
+        // The map's places and the ground in front of them: the castle's approach, the village's fields.
+        if (map.site.placed) box({map.site.x, map.site.z}, {map.site.x, map.site.z}, 100.0f, 150.0f);
+        for (const LandPoint& p : map.points)
+            if (p.kind != LandPointKind::Castle && p.kind != LandPointKind::Crossing) box({p.x, p.z}, {p.x, p.z}, 50.0f, 85.0f);
+        if (map.cave.placed) {
+            const glm::vec2 a(map.cave.x[0], map.cave.z[0]), b(map.cave.x[1], map.cave.z[1]);
+            box(glm::min(a, b), glm::max(a, b), 16.0f, 45.0f);
+        }
+        return out;
+    }
+
+    std::vector<LandGroundSample> SampleLandGround(const LandMap& map, const LandGeneratorSettings& settings, const LandRelief& relief, glm::vec2 first,
+                                                   float spacing, int width, int height) {
+        std::vector<LandGroundSample> out(size_t(std::max(width, 0)) * size_t(std::max(height, 0)));
+        if (out.empty() || spacing <= 0.0f) return out;
+        const Sampler sampler(map, settings, &relief);
+        const auto at = [&](int x, int z) -> LandGroundSample& { return out[size_t(x) + size_t(z) * size_t(width)]; };
+        ParallelRows(height, [&](int z) {
+            for (int x = 0; x < width; ++x) {
+                const float wx = first.x + float(x) * spacing, wz = first.y + float(z) * spacing;
+                LandGroundSample& g = at(x, z);
+                // Open sea needs no detail: most of the map is it.
+                if (sampler.OpenSea(wx, wz)) {
+                    g.height = CoarseHeight(map, wx - settings.origin.x, wz - settings.origin.y);
+                    g.underwater = true;
+                    continue;
+                }
+                g.height = sampler.Height(wx, wz);
+                g.underwater = sampler.Water(wx, wz) > g.height;
+            }
+        });
+        ParallelRows(height, [&](int z) {
+            const int z0 = std::max(z - 1, 0), z1 = std::min(z + 1, height - 1);
+            for (int x = 0; x < width; ++x) {
+                const int x0 = std::max(x - 1, 0), x1 = std::min(x + 1, width - 1);
+                const float wx = first.x + float(x) * spacing, wz = first.y + float(z) * spacing;
+                LandGroundSample& g = at(x, z);
+                const float dx = std::abs(at(x1, z).height - at(x0, z).height) / (spacing * float(std::max(x1 - x0, 1)));
+                const float dz = std::abs(at(x, z1).height - at(x, z0).height) / (spacing * float(std::max(z1 - z0, 1)));
+                g.slope = std::max(dx, dz);
+                if (g.underwater && sampler.OpenSea(wx, wz)) {
+                    g.material = settings.materials.sand;
+                    continue;
+                }
+                const uint32_t cell = sampler.BiomeCell(wx, wz);
+                const CoverInput in{.x = wx,
+                                    .z = wz,
+                                    .height = g.height,
+                                    .slope = g.slope,
+                                    .seaDistance = sampler.SeaDistance(wx, wz),
+                                    .biome = LandBiome(map.biomes[cell]),
+                                    .hardness = map.hardness[cell],
+                                    .surface = sampler.Surface(wx, wz),
+                                    .underwater = g.underwater,
+                                    .shore = at(x0, z).underwater || at(x1, z).underwater || at(x, z0).underwater || at(x, z1).underwater,
+                                    .fresh = sampler.FreshWater(wx, wz),
+                                    .relief = sampler.HasRelief(wx, wz)};
+                g.material = CoverTop(CoverOf(settings.seed, in), settings.materials);
+            }
+        });
+        return out;
     }
 
     glm::vec2 LandSpawn(const LandMap& m, const LandGeneratorSettings& settings, int region) {

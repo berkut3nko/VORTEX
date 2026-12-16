@@ -468,6 +468,8 @@ export namespace vortex::voxel {
         /// At most 16 boxes are kept (the oldest goes); a box already kept is not added again; a
         /// box is dropped once every chunk of it inside the window is loaded.
         void RequestLoad(const glm::ivec3& minChunk, const glm::ivec3& maxChunk);
+        /// @brief The first voxel along the ray. A ray that starts in water goes through that water (swimming.md
+        /// "Spells"); one from air ends at a water surface.
         WorldRayHit Raycast(const glm::dvec3& origin, const glm::vec3& direction, float maxDistance) const;
 
         // --- editing ---------------------------------------------------------------------

@@ -49,6 +49,9 @@ export namespace vortex::voxel {
         float roughness = 0.9f;
         float metallic = 0.0f;
         float variation = 0.08f;      ///< Per-voxel brightness jitter (0 = flat colour).
+        /// Share of the ground colour map the world's voxels of this material take (docs/design/land-detail.md): 0 none,
+        /// (0, 1] anywhere, (1, 2] the share above 1 and only near the natural surface. Presentation: not in MaterialTableHash.
+        float landTint = 0.0f;
 
         // --- physics / gameplay ---
         float density = 1000.0f;      ///< kg / m^3.
@@ -64,6 +67,7 @@ export namespace vortex::voxel {
 
     /// @brief Values of `GpuMaterial::params.w`: how the composite pass shades the surface.
     /// Mirrored by `VX_MATERIAL_SOLID` / `VX_MATERIAL_LIQUID` / `VX_MATERIAL_BURNING` in shaders/include/common.glsl.
+    /// A negative kind is solid ground that takes the ground colour map: -Material::landTint.
     constexpr float kGpuMaterialSolid = 0.0f;
     constexpr float kGpuMaterialLiquid = 1.0f;    ///< Set for materials with MaterialFlag_Liquid.
     constexpr float kGpuMaterialBurning = 2.0f;   ///< Set for solid materials with MaterialFlag_Burning: the emissive flickers.

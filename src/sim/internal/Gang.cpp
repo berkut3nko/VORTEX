@@ -373,7 +373,7 @@ namespace vortex::sim {
         StepAreas(state, players, tick, hits, events);
 
         // Re-forming: someone dead and no player near the camp for respawnTicks.
-        bool someoneNear = false;
+        bool someoneNear = state.roving;   // [foe-4] on a trail the rover decides: it parks the gang nobody is near
         for (const GoblinTarget& p : players)
             if (p.alive && glm::length(p.feet - state.camp) < r.emptyRadius) someoneNear = true;
         if (someoneNear) {
@@ -507,6 +507,18 @@ namespace vortex::sim {
             }
             switch (g.state) {
             case GoblinState::Idle: {
+                if (state.roving) {
+                    const glm::vec2 d(g.home.x - g.feet.x, g.home.z - g.feet.z);
+                    const float distance = glm::length(d);
+                    if (distance > (state.resting ? 0.4f : 0.2f)) {
+                        g.yaw = YawToward(d);
+                        g.moving = ground.Move(g, d / distance * std::min((distance > 1.5f ? r.catchUpSpeed : r.walkSpeed) * dt, distance), body);
+                    } else if (state.resting && index < state.look.size()) {
+                        const float turn = state.look[index] - g.yaw;
+                        g.yaw += std::clamp(std::atan2(std::sin(turn), std::cos(turn)), -0.05f, 0.05f);
+                    }
+                    break;
+                }
                 if ((tick + g.id * 37u) % 240u < 30u) g.yaw += 0.02f;
                 break;
             }
@@ -594,7 +606,11 @@ namespace vortex::sim {
                 }
                 g.yaw = YawToward(d);
                 g.moving = ground.Move(g, d / distance * std::min(r.walkSpeed * dt, distance), body);
-                if (!g.moving && tick - g.stateTick > 600u) g.feet = g.home;
+                if (!g.moving && tick - g.stateTick > 600u) {
+                    // A trail's homes are on the map's ground: the voxels' floor may lie over or under it.
+                    float floor = g.home.y;
+                    if (!state.roving || ground.Floor({g.home.x, g.home.z}, g.home.y + 3.0f, g.home.y - 6.0f, floor)) g.feet = {g.home.x, floor, g.home.z};
+                }
                 break;
             }
             case GoblinState::Dead: break;

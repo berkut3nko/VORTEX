@@ -468,6 +468,19 @@ int main(int argc, char** argv) {
                           members);
                 n = m;
             }
+            {
+                // The smugglers' trail (enemies.md "[foe-4] as built"): its stops, and its rules.
+                const SmugglerRoute& trail = structures.smugglers;
+                size_t camps = 0;
+                for (const SmugglerStop& stop : trail.stops) camps += stop.camp ? 1u : 0u;
+                const std::string broken = CheckSmugglerRoute(map, plan, structures);
+                Log::Info("Smugglers: {} camps and {} lookouts on a trail of {:.0f} m, band ({:.0f}, {:.0f}) to ({:.0f}, {:.0f}) m; rules {}", camps,
+                          trail.stops.size() - camps, trail.Length(), trail.min.x, trail.min.y, trail.max.x, trail.max.y, broken.empty() ? "hold" : broken);
+                for (const SmugglerStop& stop : trail.stops)
+                    Log::Info("Smugglers: {} at ({:.1f}, {:.1f}, {:.1f}) m, {:.0f} m along", stop.camp ? "camp" : "lookout", stop.middle.x, stop.middle.y,
+                              stop.middle.z, trail.step * float(stop.point));
+                if (!broken.empty()) return 1;
+            }
             // The village ring's walk targets (its gates, breaches and the ground outside the first), for a look at them.
             for (size_t n = 0; n < structures.sites.size(); ++n) {
                 const LandStructureSite& s = structures.sites[n];

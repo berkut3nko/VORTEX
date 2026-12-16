@@ -39,7 +39,7 @@ void main() {
         // Variation is keyed on the absolute voxel so it does not change when the window moves.
         ivec3 absVoxel = hit.voxel + u_Frame.gridMinChunk.xyz * VX_CHUNK_SIZE;
         uint variation = VxVoxelHash(absVoxel);
-        o_Material = VxPackMaterial(hit.material, variation);
+        o_Material = VxPackMaterial(hit.material, variation) | VX_GBUFFER_WORLD;
         // water.md: the top of non-glowing liquid (water, not lava) carries the column under it, for composite's
         // depth tint and the bed in the shallows: a short walk down the ids. Other faces that look up pay one material read.
         if (VxFeature(VX_FEATURE_WATER_DEPTH) && hit.normal.y > 0.5) {

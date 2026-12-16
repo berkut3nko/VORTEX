@@ -573,6 +573,12 @@ Every building faces its road and stands on a level pad: the floor is the lowest
 and the room are cut down to it (a cut bank on the uphill side), and the walls reach 1.5 m under that floor. Doors are
 open (the wayside door rule: air through the wall and 1.5 m out) and the interiors walkable.
 
+### The smugglers' camps (`[foe-4]`)
+
+`LandStructureKind::SmugglersCamp` (27; the wayside group, role `Smuggler`) stands only on the smugglers' trail in the
+eastern forest, 3 or 4 on a map. `PlanSmugglers` places them after every other site, so they move none. The trail itself
+is no structure: `LandGenerator` draws it as a road's surface. [enemies.md](enemies.md) "`[foe-4]` as built".
+
 ### The goblin dungeon (`[land-7c]`)
 
 Goblins hold the starter cave, an abandoned mine: [goblin-mines.md](goblin-mines.md) has its halls, its timber, its
@@ -673,6 +679,8 @@ the world origin; outside the map the border cells (the sea) continue.
   (no overshoot at a coast or a bank), plus detail noise (two octaves of integer-hash value noise, 9 m and 3.5 m)
   with an amplitude per biome (grassland 0.35 m, forest 0.5, desert 0.7, rocky isle 1.0, mountain 1.6), blended
   bilinearly; a cell on or next to water has none, so banks and shores keep their baked height.
+- **Relief** (`voxel::LandReliefHeight`, [land-detail.md](land-detail.md) "Relief"): the generated ground is this height plus
+  gullies, ledges, hummocks, outcrops or dunes, away from everything planned. Plans read `LandHeight`.
 - **Water** (`voxel::LandWaterLevel`): the highest level of the 4 nearest cells that hold water; water voxels fill
   from the ground up to it. Sand covers the ground under water and within 1.25 m of a column whose water stands
   above its ground.
@@ -718,7 +726,10 @@ today's generator".
   compares (`sim::CheckRegionLand`): equal baked hashes attach its map and it plays on; otherwise it fails with the
   reason - its map files differ (the source hashes differ), the same files bake to another map (another build of the
   bake), or it has no map. The game bakes `--land DIR` (default `assets/world`) in the background from the start of
-  a `--connect` / `--join` run, so the Welcome waits only for what is left of it; it then exits 1 with `Session:
+  a `--connect` / `--join` run, so the Welcome waits only for what is left of it. During that wait
+  (`ClientSettings::landMapReady`, `Client::AwaitsLandMap`) the client keeps the Welcome and the event messages after
+  it in order and polls its connection, so a bake longer than ENet's 10 s peer timeout does not lose the session, and
+  the game's 15 s answer limit does not count it. A map that differs makes the game exit 1 with `Session:
   HOST answered, and this client could not take its session`. `vortex_bot --land DIR` bakes before it connects;
   vortex_server's own bots share the server's map.
 - **Builds:** `voxel::kLandGoldenHash` (the three golden hashes) is part of `buildHash`: builds that bake or sample

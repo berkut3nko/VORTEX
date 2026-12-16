@@ -192,11 +192,11 @@ nothing: a texel needs `Known`, a height and a material, and the world has not s
 every texel that is explored and not `Known`:
 
 - **Open ground:** a second land generator of the same map with 0.5 m voxels (`kSurveyVoxel`), without Hollowkeep and the
-  structures. Its top voxel at the texel's middle gives the material by the generator's own rules
-  (cover, shore, roads, water, trees), and a change to those rules changes the map with them. The height comes from
-  `LandHeight` and `LandWaterLevel`, rounded as the world's voxels are, so contour lines go on over the border between
-  surveyed and baked texels. Where the top voxel stands more than 1 m away from that ground (a tree, a bridge, a
-  relief that `LandHeight` does not hold), the voxel's own height counts.
+  structures, but on the relief that the world has round them (`PlanLandRelief`). Its top voxel at the texel's middle
+  gives the material by the generator's own rules (cover, shore, roads, water, trees), and a change to those rules
+  changes the map with them. The height comes from `LandReliefHeight` and `LandWaterLevel`, rounded as the world's
+  voxels are, so contour lines go on over the border between surveyed and baked texels. Where the top voxel stands more
+  than 1 m away from that ground (a tree, a bridge, a rock), the voxel's own height counts.
 - **Hollowkeep and the structures:** the chunk columns that they touch (`FortRows`, `LandStructureRows`) are made by the
   world's own generator at the world's voxel size, from the top row down to the first full hit, and sampled as the bake
   samples them. Roofs, walls and paths are exact. So are the columns within 14 m of them (`kSurveyTreeReach`) where

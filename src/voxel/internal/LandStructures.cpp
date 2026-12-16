@@ -928,6 +928,7 @@ namespace vortex::voxel {
             groundCap = 80.0f;
         }
 
+        PlanSmugglers(map, land, out);
         IndexLandStructures(out, vs);
         return out;
     }

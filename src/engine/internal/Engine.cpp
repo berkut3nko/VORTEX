@@ -49,6 +49,7 @@ namespace vortex {
         if (args.Has("--no-checkerboard")) render.checkerboardLighting = false;
         if (args.Has("--no-light-shadows")) render.lightShadows = false;
         if (args.Has("--no-water-depth")) render.waterDepth = false;
+        if (args.Has("--no-land-tint")) render.landTint = false;
         // exposure.md "The light floor": the floor's luminance (linear, before exposure); 0 = none, the baseline of its checks.
         if (args.Has("--light-floor")) {
             const float floor = args.GetFloat("--light-floor", -1.0f);
@@ -185,6 +186,7 @@ namespace vortex {
         bool hudOverflowReported = false;
         glm::dvec4 playBounds{0.0};   // [wp-5]: (min x, min z, max x, max z) in world metres; zero = none
         std::unique_ptr<voxel::MapBaker> map;   // docs/design/map.md: null until Engine::SetMapExtent
+        std::shared_ptr<const voxel::LandTint> landTint;   // docs/design/land-detail.md: null until Engine::SetLandTint
 
         std::vector<graphics::InstanceDesc> instances;
         std::vector<graphics::PointLight> lights;
@@ -640,6 +642,7 @@ namespace vortex {
             }
             in.hud = s.hud.Quads();
             in.map = s.map ? &s.map->Image() : nullptr;
+            in.landTint = s.landTint.get();
             in.hudDim = s.hud.BackgroundDim();
             in.hudVignette = s.hud.Vignette();
             in.hudVignetteColour = s.hud.VignetteColour();
@@ -850,6 +853,12 @@ namespace vortex {
     graphics::Window* Engine::Window() { return m_Impl->config.headless ? nullptr : &m_Impl->window; }
     HudCanvas& Engine::Hud() { return m_Impl->hud; }
     std::vector<graphics::PointLight>& Engine::EffectLights() { return m_Impl->gameEffectLights; }
+
+    void Engine::SetLandTint(std::shared_ptr<const voxel::LandTint> tint) {
+        if (tint && !tint->Empty())
+            Log::Info("Land tint: {} x {} texels, {} KiB, baked in {:.2f} s", tint->width, tint->height, tint->texels.size() * 8 / 1024, tint->seconds);
+        m_Impl->landTint = std::move(tint);
+    }
 
     bool Engine::SetMapExtent(const voxel::MapExtent& extent) {
         Impl& s = *m_Impl;

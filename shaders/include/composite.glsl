@@ -25,6 +25,8 @@ layout(set = 0, binding = 18) uniform sampler2D  u_GDepth;      // nearest
 layout(set = 0, binding = 19) uniform sampler2D  u_Lighting;    // nearest
 layout(set = 0, binding = 20) uniform sampler2D  u_LightCount;  // nearest
 
+layout(set = 0, binding = 21) uniform sampler2D  u_LandTint;    // linear, clamped
+
 layout(location = 0) in vec2 v_Uv;
 
 layout(location = 0) out vec4 o_Color;
@@ -381,6 +383,25 @@ vec3 ApplyPlayBounds(vec3 color, vec3 rd, float t) {
     return mix(color, VX_CURTAIN_COLOR, a);
 }
 
+// The colour of a natural ground voxel (land-detail.md): its material's, blended into the ground colour map, with patches
+// of a few metres. One value per voxel, so the ground keeps its blocks; the voxels' own contrast fades where they get
+// near a pixel, so nothing shimmers far away.
+//   toVoxel      from the camera to a point inside the voxel
+//   facing       the cosine between the view and the face: a top seen flat is less than a pixel high long before it is far
+//   variationAmount   in and out: the material's brightness jitter
+vec3 GroundColor(vec3 color, float tint, float variation, vec3 toVoxel, float t, float facing, inout float variationAmount) {
+    float vs = u_Frame.cameraPosVoxel.w;
+    vec3 p = (floor((u_Frame.cameraPos.xyz + toVoxel) / vs) + 0.5) * vs;
+    vec2 q = p.xz - u_Frame.landTintMap.xy;
+    vec4 map = textureLod(u_LandTint, q * u_Frame.landTintMap.zw, 0.0);
+    float share = VxLandTintShare(tint, p.y + u_Frame.landTintParams.y - map.a) * u_Frame.landTintParams.x;
+    float pixels = vs * facing * u_Frame.renderSize.y / (2.0 * length(u_Frame.cameraUp.xyz) * t);    // the face's short side on the screen
+    float crisp = clamp((pixels - 1.0) * 0.5, 0.0, 1.0);
+    float grain = (fract(variation * 157.0) - 0.5) * crisp;
+    variationAmount *= mix(1.0, 0.3 + 0.7 * crisp, share);
+    return VxLandTint(color, map.rgb, share, grain, CloudNoise(q * 0.4, 4095, 71u));
+}
+
 #ifdef VX_UNDERWATER
 // ---- Under water (water.md) --------------------------------------------------------------------
 const float VX_GLOW_STRENGTH = 0.035;   // 1/m: the share of a lamp's light a metre of water sends to the eye
@@ -495,7 +516,12 @@ void main() {
     vec3 n = SafeNormal(texelFetch(u_GNormal, px, 0));
     float t = VxRayDistanceFromDepth(rd, depth);
 
-    vec3 albedo = VxAlbedo(colorEmissive.rgb, params.z, VxMaterialVariation(packed));
+    float variation = VxMaterialVariation(packed);
+    if (VxMaterialIsGround(params) && (packed & VX_GBUFFER_WORLD) != 0u && VxFeature(VX_FEATURE_LAND_TINT)) {
+        colorEmissive.rgb = GroundColor(colorEmissive.rgb, -params.w, variation, rd * t - n * (0.5 * u_Frame.cameraPosVoxel.w), t, abs(dot(rd, n)),
+                                        params.z);
+    }
+    vec3 albedo = VxAlbedo(colorEmissive.rgb, params.z, variation);
 #ifdef VX_UNDERWATER
     if (debugView == VX_DEBUG_NONE && materialIndex == uint(u_Frame.underwater.x)) {
         o_Color = vec4(ThroughWater(SurfaceFromBelow(px, packed, rd, n, t), rd, t), 1.0);

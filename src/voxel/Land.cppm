@@ -66,14 +66,16 @@ export namespace vortex::voxel {
      */
     inline constexpr uint64_t kLandBakeGoldenHash = 0x90a1458c7d9c497eull;
     inline constexpr uint64_t kLandStarterGoldenHash = 0x674b032231265106ull;
-    inline constexpr uint64_t kLandSamplingGoldenHash = 0x792a2fe4b68b3218ull;
+    inline constexpr uint64_t kLandSamplingGoldenHash = 0xe944c2b4823f66dcull;
     /// @brief Pins Hollowkeep's plan and its stamped voxels on `Fort.GoldenHash`'s test map (vortex.voxel:fort, fortress.md).
-    inline constexpr uint64_t kFortGoldenHash = 0x14753e70ddeb7cc4ull;
+    inline constexpr uint64_t kFortGoldenHash = 0x767720d42b201bc3ull;
     /// @brief Pins the wayside structures' plan and their stamped voxels on `LandStructures.GoldenHash`'s test map, and the
     /// goblin dungeon's plan in its cave (vortex.voxel:landstructures, land.md "Wayside structures", "The goblin dungeon").
-    inline constexpr uint64_t kLandStructuresGoldenHash = 0x7697f96b1a2a0ee7ull;
+    inline constexpr uint64_t kLandStructuresGoldenHash = 0x0612f68b653979caull;
+    /// @brief Pins the smugglers' trail and their camp on `GangRoutes.GoldenHash`'s test map (enemies.md "[foe-4] as built").
+    inline constexpr uint64_t kLandSmugglersGoldenHash = 0x10ea05c8fd1e957aull;
     inline constexpr uint64_t kLandGoldenHash = kLandBakeGoldenHash ^ (kLandStarterGoldenHash * 3) ^ (kLandSamplingGoldenHash * 5) ^
-                                                (kFortGoldenHash * 7) ^ (kLandStructuresGoldenHash * 11);
+                                                (kFortGoldenHash * 7) ^ (kLandStructuresGoldenHash * 11) ^ (kLandSmugglersGoldenHash * 13);
 
     /// @brief A 64-bit hash of the map's inputs: the sizes, the scale, every pixel of the height, biome and region
     /// fields, the starter region and the owner's points. Two sides with the same files have the same value.
@@ -324,6 +326,8 @@ export namespace vortex::voxel {
         bool fort = true;
         /// Stamp the wayside structures (land.md "Wayside structures"); vortex_land --chunk-cost clears it to measure them.
         bool structures = true;
+        /// Add the relief (land-detail.md "Relief"). The structure bench clears it: it plans and checks on LandHeight's ground.
+        bool relief = true;
         /// As TerrainSettings::skipClassifiedRows: false (tests only) runs the voxel loop for every row.
         bool skipClassifiedRows = true;
     };
@@ -343,7 +347,8 @@ export namespace vortex::voxel {
     std::shared_ptr<IWorldGenerator> CreateLandGenerator(std::shared_ptr<const LandMap> map,
                                                          const LandGeneratorSettings& settings);
 
-    /// @brief Ground height in metres at a world position (no trees): the float the generator turns into voxels.
+    /// @brief Ground height in metres at a world position (no trees), without the relief: what every plan stands on. The
+    /// generated ground is LandReliefHeight, at most kMaxLandRelief away and equal near everything planned.
     float LandHeight(const LandMap& map, const LandGeneratorSettings& settings, float x, float z);
 
     /// @brief Water level in metres at a world position, or kNoLandWater where the ground is dry.

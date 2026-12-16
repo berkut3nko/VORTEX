@@ -51,8 +51,9 @@ export namespace vortex::voxel {
         SummitTower = 24, ///< the summit's tower with the movement course inside (summit-tower.md), planned at the landmark only
         TallyShrine = 25, ///< a Ledgerwards chapter shrine (structures.md): a stone hall with a bedrock core, device niches and a vault
         Footpath = 26,    ///< a piece of a footpath from a road to a puzzle site: a bed of gravel along a line on the ground
+        SmugglersCamp = 27,   ///< a smugglers' camp in the eastern forest (enemies.md): a fire ring, a lean-to, a hand cart, crates
     };
-    inline constexpr int kLandStructureKinds = 27;
+    inline constexpr int kLandStructureKinds = 28;
 
     /// @brief The name of a kind in logs ("farmstead", "burned row", ...).
     const char* LandStructureName(LandStructureKind kind);
@@ -77,8 +78,9 @@ export namespace vortex::voxel {
         Dungeon = 10,     ///< the goblins in the starter cave
         Summit = 11,      ///< the summit's tower at the landmark
         Shrine = 12,      ///< a tally shrine on high ground or a lake shore, away from the roads (structures.md "Placement")
+        Smuggler = 13,    ///< a camp on the smugglers' trail (enemies.md "[foe-4] as built")
     };
-    inline constexpr int kLandRoles = 13;
+    inline constexpr int kLandRoles = 14;
     const char* LandRoleName(LandRole role);
 
     /// @brief One placed structure: what it is, where, and its records (Box, Beam and Roof only).
@@ -110,8 +112,33 @@ export namespace vortex::voxel {
         std::vector<glm::vec3> way;
     };
 
+    /// @brief A place where the smugglers' gang rests (engine/docs/design/enemies.md "[foe-4] as built").
+    struct SmugglerStop {
+        bool camp = true;         ///< a camp with its fire; false: a lookout at the forest's edge
+        glm::vec3 at{0.0f};       ///< the trail's point where the gang's file halts, on the map's ground
+        glm::vec3 middle{0.0f};   ///< a camp's fire on its ground; a lookout: `at`
+        glm::vec2 facing{1.0f, 0.0f};   ///< x z, unit: a camp's from `at` to the fire, a lookout's out over the grassland
+        uint32_t point = 0;       ///< `at`'s index in SmugglerRoute::points
+        int site = -1;            ///< the camp's index in LandStructures::sites
+    };
+
+    /// @brief The smugglers' loop of forest trail and its stops (PlanSmugglers); empty on a map with no such forest.
+    struct SmugglerRoute {
+        glm::vec2 min{0.0f}, max{0.0f};   ///< the band it never leaves, world metres x z
+        float step = 1.0f;                ///< metres between two points (about 1)
+        std::vector<glm::vec3> points;    ///< a closed line on the map's ground: the last point joins the first
+        std::vector<SmugglerStop> stops;  ///< in the trail's order; the first is a camp
+        glm::ivec2 maskMin{0}, maskSize{0};   ///< the worn ground's bits, half metres
+        std::vector<uint8_t> mask;
+        bool Empty() const { return stops.empty(); }
+        float Length() const { return step * static_cast<float>(points.size()); }
+        /// The worn ground of the trail: the generator makes it as a footpath and keeps the trees and plants off it.
+        bool OnTrail(float x, float z) const;
+    };
+
     /// @brief Every structure of a map and a spatial index of their voxel bounds.
     struct LandStructures {
+        SmugglerRoute smugglers;              ///< the gang's trail through the eastern forest
         std::vector<LandStructureSite> sites;
         int bucket = 256;                     ///< voxels per index cell along x and z
         glm::ivec2 cellMin{0}, cells{0};      ///< the index's first cell and size
@@ -132,6 +159,19 @@ export namespace vortex::voxel {
     /// directly).
     LandStructureSite PlanLandStructureAt(const LandMap& map, const LandGeneratorSettings& land, LandStructureKind kind, glm::vec2 at, int turn,
                                           uint32_t hash);
+
+    /// @brief Adds the smugglers' camps to `structures` and plans their trail: 3 or 4 camps and up to 2 lookouts in the
+    /// forest band east of the village, joined in one loop. Nothing changes on a map whose band has no room for 3 camps.
+    /// PlanLandStructures calls it last, so no other site moves for it.
+    void PlanSmugglers(const LandMap& map, const LandGeneratorSettings& land, LandStructures& structures);
+
+    /// @brief The rules of the smugglers' trail: inside the band and the forest, dry, 180 m or more from the village,
+    /// outside the castle's event zone, through no structure, the camps 60 m or more apart. "" when they hold (or there
+    /// is no trail), else the first broken rule.
+    std::string CheckSmugglerRoute(const LandMap& map, const LandGeneratorSettings& land, const LandStructures& structures);
+
+    /// @brief A hash of the trail's points and stops (part of LandStructuresHash).
+    uint64_t SmugglerRouteHash(const SmugglerRoute& route);
 
     /// @brief A hash of every site and record (the kinds, the places, every record field's bits).
     uint64_t LandStructuresHash(const LandStructures& structures);
@@ -258,14 +298,32 @@ export namespace vortex::voxel {
         std::vector<LandTrapCrumble> crumbles;
     };
 
+    /// @brief [tower-5] The arena on the tower's top: a round floor over the gallery (summit-tower.md "The arena"). World
+    /// metres.
+    struct TowerArena {
+        float floor = 0.0f;         ///< the fighting floor
+        glm::vec3 centre{0.0f};     ///< its middle
+        float radius = 0.0f;        ///< its rim
+        float clear = 0.0f;         ///< the landing floor's radius: nothing on it stands over the floor
+        glm::vec3 perch{0.0f};      ///< the middle of the perch's top, over the tower's door
+        std::vector<glm::vec3> clings;   ///< the sills the dragon clings to, on the rim; k and k ^ 1 face each other
+        std::vector<TowerBox> islands;   ///< the blocks out of a fire over the floor (the last: the gatehouse's roof)
+        float ledgeFloor = 0.0f;    ///< the catch ledges' floor under the rim
+        glm::vec3 entrance{0.0f};   ///< where the last stair comes out
+        TowerBox portal;            ///< the stair's doorway in the gallery: a seal's place
+        TowerBox pocket;            ///< the stone under the portal that a seal slides down into
+        glm::vec3 gather{0.0f};     ///< the gallery's floor beside the portal: the party gathers, the dead come back
+    };
+
     /// @brief The course of a summit tower site (SummitTowerCourseOf).
     struct SummitTowerCourse {
         bool placed = false;
         std::vector<SummitTowerStage> stages;   ///< the spiral's sections, bottom to top
         std::vector<SummitTowerSlab> slabs;     ///< the sliding stairs' slabs, bottom to top
         LandTraps traps;            ///< [trap-1] the swinging blades over the plain flights, the crumbling corners
-        TowerBox top;               ///< the air over the top's walkway, inside the parapet
+        TowerBox top;               ///< the gallery's air over the walkway
         float topFloor = 0.0f;
+        TowerArena arena;
         glm::vec3 door{0.0f};       ///< outside the door, on the step
         glm::vec3 centre{0.0f};     ///< the shaft's middle on its floor
         /// @brief The section whose zone holds `feet` (the later one where two meet), kTop on the top, -1 outside.

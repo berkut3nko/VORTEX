@@ -44,7 +44,7 @@ TEST(GoblinWire, StatesRoundTripAtTheirSizes) {
     bad = m;
     bad.goblins[0].flags = 0x40;
     EXPECT_FALSE(net::Decode(net::Encode(bad), back));
-    EXPECT_EQ(net::kProtocolVersion, 38);   // 38: [pz-3] Hello::name, QuestState; 37: [pz-2] the puzzle devices; 36: Ice Peaks, Frost 10, Map_Spike; 35: Welcome::maxWindowChunks; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2] Map_Burn; 31: a zone's spared players; 30: kLeashed; 29: the stream flag
+    EXPECT_EQ(net::kProtocolVersion, 41);   // 41: [swim-1] Drown 11, the breath; 38: [pz-3] Hello::name, QuestState; 37: [pz-2] the puzzle devices; 36: Ice Peaks, Frost 10, Map_Spike; 35: Welcome::maxWindowChunks; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2] Map_Burn; 31: a zone's spared players; 30: kLeashed; 29: the stream flag
 }
 
 TEST(GoblinWire, TheActionBytesRoundTripAndAnUnknownActionIsRefused) {
@@ -154,8 +154,9 @@ TEST(GoblinWire, FoeThrowsRoundTripAndRefuseNonsense) {
     net::KillNotice kback;
     ASSERT_TRUE(net::Decode(net::Encode(k), kback));
     EXPECT_EQ(kback.cause, sim::DamageCause::Gang);
-    // magic.md spell 14: Frost is cause 10, the last one.
-    EXPECT_EQ(static_cast<uint8_t>(sim::DamageCause::Frost), sim::kMaxDamageCause);
+    // magic.md spell 14: Frost is cause 10. swimming.md "Breath": Drown is cause 11, the last one.
+    EXPECT_EQ(static_cast<uint8_t>(sim::DamageCause::Frost), 10);
+    EXPECT_EQ(static_cast<uint8_t>(sim::DamageCause::Drown), sim::kMaxDamageCause);
     k.cause = sim::DamageCause::Frost;
     ASSERT_TRUE(net::Decode(net::Encode(k), kback));
     EXPECT_EQ(kback.cause, sim::DamageCause::Frost);
@@ -177,4 +178,22 @@ TEST(GoblinWire, TheGangKeyReadsAndWritesTheCamp) {
     ASSERT_TRUE(net::ParseSession("template = playground\nplay_min = -12 -12\nplay_max = 12 12\n", none, error)) << error;
     EXPECT_FALSE(none.gang);
     EXPECT_FALSE(net::ParseSession("template = playground\nplay_min = -12 -12\nplay_max = 12 12\ngang = 300\n", none, error));
+}
+
+// [foe-4] The session key `gangs`: one gang on the land map's trail, never beside a fixed camp or on another generator.
+TEST(GoblinWire, TheGangsKeyNeedsALandMapAndNoFixedCamp) {
+    const std::string land = "template = empty\ngenerator = land\nland_map = assets/world\nplay_min = -12 -12\nplay_max = 12 12\npve = 1\n";
+    net::SessionConfig config;
+    std::string error;
+    ASSERT_TRUE(net::ParseSession(land + "gangs = 1\n", config, error)) << error;
+    EXPECT_EQ(config.gangs, 1u);
+    net::SessionConfig again;
+    ASSERT_TRUE(net::ParseSession(net::FormatSession(config), again, error)) << error;
+    EXPECT_EQ(again.gangs, 1u);
+    net::SessionConfig none;
+    ASSERT_TRUE(net::ParseSession(land + "gangs = 0\n", none, error)) << error;
+    EXPECT_EQ(none.gangs, 0u);
+    EXPECT_FALSE(net::ParseSession(land + "gangs = 2\n", none, error));
+    EXPECT_FALSE(net::ParseSession(land + "gangs = 1\ngang = 300 -20\n", none, error));
+    EXPECT_FALSE(net::ParseSession("template = playground\nplay_min = -12 -12\nplay_max = 12 12\ngangs = 1\n", none, error));
 }

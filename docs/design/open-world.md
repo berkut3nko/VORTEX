@@ -81,6 +81,7 @@ Shredborne.exe (no flags)
 | the address is not `HOST[:PORT]` | `Server address is not valid - playing offline` |
 | the name does not resolve | `Server not found - playing offline` |
 | no answer within 3 s | `Server not reachable - playing offline` |
+| it answered, and the connection ended during this game's bake | `Server connection lost - playing offline` |
 | `Protocol`, `Build` or `Malformed` refusal (an old server cannot decode the new `Hello`) | `Server runs another build - playing offline` |
 | `Full` | `Server is full - playing offline` |
 | the client cannot take the session (another world map, a bad Welcome) | `Server's world differs - playing offline` |

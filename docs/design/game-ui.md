@@ -239,7 +239,7 @@ hands and will use the item in hand.
 | bottom left | the vitals: a health bar and a mana bar with their numbers, one panel | the mode panel (WALK / AIR, 1st / 3rd person, `Hands [LMB]`..., `ONLINE host slot N`, ping, player count, `TERRAIN FROM SERVER`) and the page panel (`[R] FIGHT [X] gestures`) |
 | bottom centre | the hotbar (the hand slot and 5 slots with the keys 1-5), the selected spell's name and cost over it, its draw hint when it takes a drawn shape, `[C] spells` left of it | the 16-slot double bar |
 | middle | the crosshair, one context prompt under it (use E, a held body, castle hints), the gesture preview while RMB is held | |
-| over the bar | the status row (ROOTED, BURNING ...) | |
+| over the bar | the status row (ROOTED, BURNING ...); over it the breath bar while the breath is not full ([swimming.md](swimming.md) "The breath bar") | |
 
 A session that waits to join shows `JOINING` and the chunks still to come in the middle. A lost connection, the round
 banner and the scoreboard stay as they are ([fight.md](fight.md) "HUD"). A ping of 150 ms or more shows as `PING N MS`

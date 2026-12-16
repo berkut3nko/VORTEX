@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -18,8 +19,10 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <set>
@@ -1830,6 +1833,100 @@ TEST(LandSession, AClientWithTheSameMapJoinsAndBuildsTheServersWorld) {
     EXPECT_EQ(bot.client->Hash().hash, s.server.Hash().hash);
 }
 
+TEST(LandSession, TheWelcomeWaitsForTheClientsBakeAndLosesNothing) {
+    const auto map = Bake(SmallIsland());
+    Session s(Settings(LandRegion(map)));
+    ASSERT_TRUE(s.started);
+    bool ready = false;
+    uint32_t calls = 0;
+    net::ClientSettings cs;
+    cs.landMapReady = [&ready] { return ready; };
+    cs.landMap = [&] {
+        EXPECT_TRUE(ready) << "landMap was called while it would wait";
+        ++calls;
+        return map;
+    };
+    Session::Bot& bot = s.AddClient(cs);
+    net::BlastDrill drill(s.server.Region(), s.server.Simulation().WorldMaterialIds(), s.server.Simulation().World());
+    uint32_t before = 0;
+    for (uint32_t i = 0; i < 240; ++i) {
+        if (i == 29) {
+            ASSERT_TRUE(bot.client->AwaitsLandMap());
+            before = s.server.LastOpSeq();
+        }
+        if (i >= 30 && i % 60 == 30) net::RunDrillStep(s.server, drill.Step(i / 60));   // events after the Welcome
+        s.Tick();
+    }
+    EXPECT_EQ(bot.client->State(), net::ClientState::Joining);
+    EXPECT_TRUE(bot.client->AwaitsLandMap());
+    EXPECT_EQ(calls, 0u);
+    const uint32_t during = s.server.LastOpSeq();
+    EXPECT_GT(during, before);
+    ready = true;
+    s.Tick();
+    EXPECT_FALSE(bot.client->AwaitsLandMap());
+    ASSERT_NE(bot.client->State(), net::ClientState::Joining);
+    ASSERT_NE(bot.client->State(), net::ClientState::Failed);
+    EXPECT_EQ(calls, 1u);
+    ASSERT_TRUE(s.Drain());
+    EXPECT_GE(bot.client->AppliedOpSeq(), during);
+    EXPECT_EQ(bot.client->Hash().hash, s.server.Hash().hash);
+}
+
+// Over real UDP, a bake longer than the server's peer timeout. The control client waits inside landMap, so nothing
+// answers the server until it drops the client; the client that says when its map is ready stays and joins.
+TEST(EnetSession, ALandBakeLongerThanThePeerTimeoutKeepsItsConnection) {
+    using Clock = std::chrono::steady_clock;
+    const auto since = [](Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); };
+    // ENet drops a silent peer only at a resend: up to about twice the maximum after the first message without an answer.
+    constexpr double kBakeSeconds = 9.0;
+    const auto map = Bake(SmallIsland());
+    for (const bool blocks : {true, false}) {
+        SCOPED_TRACE(blocks ? "waits in landMap" : "says when it is ready");
+        net::EnetSettings ns;
+        ns.timeoutMinimumMs = 2000;
+        ns.timeoutMaximumMs = 3000;
+        std::string error;
+        const std::unique_ptr<net::EnetTransport> listen = net::EnetTransport::Listen("127.0.0.1", 0, ns, &error);
+        ASSERT_TRUE(listen) << error;
+        net::Server server(Settings(LandRegion(map)), *listen);
+        ASSERT_TRUE(server.Start());
+        const std::unique_ptr<net::EnetTransport> link = net::EnetTransport::Connect("127.0.0.1", listen->Port(), ns, &error);
+        ASSERT_TRUE(link) << error;
+        Clock::time_point last = Clock::now();
+        const auto runServer = [&] {
+            server.Advance(since(last));
+            last = Clock::now();
+            listen->Flush();
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        };
+        std::optional<Clock::time_point> bake;
+        net::ClientSettings cs;
+        if (!blocks)
+            cs.landMapReady = [&] {
+                if (!bake) bake = Clock::now();
+                return since(*bake) >= kBakeSeconds;
+            };
+        cs.landMap = [&] {
+            if (!bake) bake = Clock::now();
+            // The server is another machine: it runs on.
+            while (blocks && listen->PeerCount() > 0 && since(*bake) < 30.0) runServer();
+            return map;
+        };
+        net::Client client(cs, *link);
+        const Clock::time_point start = Clock::now();
+        while ((client.State() == net::ClientState::Connecting || client.State() == net::ClientState::Joining) && since(start) < 60.0) {
+            runServer();
+            client.Poll();
+            link->Flush();
+        }
+        ASSERT_TRUE(bake);
+        EXPECT_EQ(client.State(), net::ClientState::Welcomed);
+        EXPECT_EQ(server.ClientCount(), blocks ? 0u : 1u);
+        EXPECT_EQ(listen->PeerCount(), blocks ? 0u : 1u);
+    }
+}
+
 TEST(LandSession, AClientWithOtherMapFilesOrNoneFails) {
     Session s(Settings(LandRegion(Bake(SmallIsland()))));
     ASSERT_TRUE(s.started);
@@ -2147,6 +2244,63 @@ TEST(GangSession, TheGangHurtsThroughDealDamageAndTheClientSeesItsThrowsBeforeTh
     EXPECT_GT(earlyThrows, 0u);
     EXPECT_TRUE(kinds.contains(sim::FoeKind::Leader));
     EXPECT_TRUE(kinds.contains(sim::FoeKind::Potter));
+    EXPECT_FALSE(s.server.Failed());
+}
+
+// [foe-4] (enemies.md "[foe-4] as built") The gang on its trail is no part of any zone while nobody is near: it materialises in
+// the far player's own sim zone, its client sees the six, and it parks when the player goes home, also out of a fight.
+TEST(GangSession, TheRovingGangMaterialisesInTheZoneOfAPlayerNearAndParksAfter) {
+    sim::RegionDesc region = DrillRegion();
+    region.playMinChunk = {-150, -150};
+    region.playMaxChunk = {150, 150};
+    net::ServerSettings settings = Settings(region);
+    settings.session.serverWindowChunks = 64;
+    settings.session.zoneWindowChunks = 56;
+    Session s(settings);
+    ASSERT_TRUE(s.started);
+    const float ground = static_cast<float>(kGround) * 0.125f;
+    voxel::SmugglerRoute route;
+    for (int k = 0; k < 40; ++k) route.points.emplace_back(400.0f + static_cast<float>(k < 20 ? k : 40 - k), ground, 0.0f);
+    voxel::SmugglerStop camp;
+    camp.at = route.points[0];
+    camp.middle = camp.at - glm::vec3(7.0f, 0.0f, 0.0f);
+    camp.facing = {-1.0f, 0.0f};
+    route.stops.push_back(camp);
+    s.server.PlaceGangRoute(route);
+    net::ClientSettings cs;
+    cs.windowChunks = 16;
+    Session::Bot& a = s.AddClient(cs);
+    Session::Bot& b = s.AddClient(cs);
+    ASSERT_TRUE(s.Drain(1200));
+    EXPECT_FALSE(s.server.GangRover().present);
+    const uint8_t slotB = b.client->Slot();
+    const auto waitFor = [&](const std::function<bool()>& done, int limit) {
+        for (int i = 0; i < limit && !done(); ++i) s.Tick();
+        return done();
+    };
+    s.server.TeleportPlayer(slotB, glm::vec3(440.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return s.server.GangRover().present; }, 2400));
+    EXPECT_NE(s.server.ZoneOfSlot(slotB), s.server.ZoneOfSlot(a.client->Slot()));
+    ASSERT_TRUE(waitFor([&] { return b.client->Goblins().goblins.size() == 6; }, 120));
+    EXPECT_TRUE(a.client->Goblins().goblins.empty());
+    for (const sim::Goblin& g : s.server.Gang().goblins) EXPECT_NEAR(g.feet.y, ground, 0.05f);
+    s.server.TeleportPlayer(slotB, glm::vec3(0.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return !s.server.GangRover().present; }, 600));
+    ASSERT_TRUE(waitFor([&] { return b.client->Goblins().goblins.empty(); }, 600));
+    EXPECT_EQ(s.server.GangRover().materialised, 1u);
+    EXPECT_EQ(s.server.GangRover().parked, 1u);
+    // Into the middle of them: the player leaves while a throw is in the air.
+    s.server.TeleportPlayer(slotB, glm::vec3(412.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return s.server.GangRover().present && !s.server.GangState().areas.empty(); }, 2400));
+    s.server.TeleportPlayer(slotB, glm::vec3(0.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return !s.server.GangRover().present; }, 600));
+    EXPECT_TRUE(s.server.GangState().areas.empty());
+    ASSERT_TRUE(waitFor([&] { return b.client->Goblins().goblins.empty(); }, 600));
+    for (const sim::Goblin& g : s.server.Gang().goblins) EXPECT_EQ(g.state, sim::GoblinState::Idle);
+    s.server.TeleportPlayer(slotB, glm::vec3(440.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return b.client->Goblins().goblins.size() == 6; }, 2400));
+    EXPECT_EQ(s.server.GangRover().materialised, 3u);
+    EXPECT_NE(s.server.GangLine().find("roving at camp 1 of 1"), std::string::npos) << s.server.GangLine();
     EXPECT_FALSE(s.server.Failed());
 }
 
