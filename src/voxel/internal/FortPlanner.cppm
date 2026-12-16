@@ -228,7 +228,7 @@ namespace vortex::voxel::fortplan {
         FortPlan Plan();
 
     private:
-        static constexpr float kKeepX = -30.0f, kKeepZ = -2.0f;   // the keep's middle in plan metres
+        static constexpr float kKeepX = -30.0f, kKeepZ = -4.0f;   // the keep's middle in plan metres
         static constexpr float kKeepDesignX = 102.0f, kKeepDesignZ = 40.0f, kKeepDesignFloor = 12.0f;   // and in its rooms' design
         static constexpr float kTowerBridge = 12.8f;              // the mage tower's upper door in its design
         static constexpr int kWardEdgeA = 2, kWardEdgeB = 4;      // the terrace edges that carry a ward wall
@@ -345,7 +345,7 @@ namespace vortex::voxel::fortplan {
         static float FlatAt(int i);
         /// A stair up the terrace edge `k` at its run `j`: its landing `at` metres along the run, climbing along it
         /// (`climb` 1) or against it (-1), its middle `off` metres out of the edge.
-        void stair(int k, size_t j, float at, float climb, float off, float half, float landing);
+        void stair(int k, size_t j, float at, float climb, float off, float half, float landing, float going);
         /// An arched way through a wall at `at` along `n`.
         void arch(glm::vec2 at, glm::vec2 n, float from, float to, float half, float floor);
         void towerRoof(size_t bi, FortBlock footprint, float half);

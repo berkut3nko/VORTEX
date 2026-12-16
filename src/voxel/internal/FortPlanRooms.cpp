@@ -156,6 +156,7 @@ namespace vortex::voxel::fortplan {
         use(minePad);
         fbox(36.0f, -1.75f, 44.0f, 1.5f, -7.0f, -2.0f, m.tuff);
         fbox(38.0f, -2.25f, 42.0f, -1.0f, -7.0f, -0.625f, m.granite);   // the skin, where the batter ends above the land
+        fbox(39.0f, -2.25f, 41.0f, -1.0f, -4.0f, -1.75f, m.ashlar);     // mended with softer stone: the mine goes in here
         fbox(39.0f, -1.0f, 41.0f, 1.5f, -4.0f, -0.5f, 0);
         fbox(39.0f, -3.25f, 41.0f, -1.0f, -0.625f, -0.5f, 0);
         // The joints step 1 voxel outward and back each metre, as courses do: a straight one is a slot through the curtain

@@ -77,6 +77,8 @@ namespace vortex::voxel::fortplan {
             const float outer = c.x + 1.0f, inner = c.x - 4.5f;
             const auto jamb = [&](float x0, float x1, glm::vec3 behind) {
                 fbox(x0, c.y - kSide, x1, c.y - kHalf, top, top + 2.25f, m.ashlar);
+                // A granite bed under it: the blasts that clear the jamb's foot would else dig through the floor of the way round.
+                fbox(x0, c.y - kSide, x1, c.y - kHalf, top - 0.75f, top, m.granite);
                 plan.jambs.push_back({box3({x0, top, c.y - kSide}, {x1, top + 2.25f, c.y - kHalf}), behind});
             };
             jamb(outer - 1.25f, outer + 1.0f, P3(c.x - 2.0f, top, c.y));

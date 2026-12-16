@@ -117,18 +117,17 @@ namespace vortex::voxel::fortplan {
         return !HasTower(k) ? 1.5f : (k == kShieldA || k == kShieldB ? kTowerFlat + 0.75f : kTowerFlat);
     }
 
-    void FortPlanner::stair(int k, size_t j, float at, float climb, float off, float half, float landing) {
+    void FortPlanner::stair(int k, size_t j, float at, float climb, float off, float half, float landing, float going) {
         const std::vector<glm::vec2>& e = edges[size_t(k - 1)];
         const glm::vec2 a = e[j], d = (e[j + 1] - a) / Length(e[j + 1] - a), n(d.y, -d.x);
         const float lower = plan.levels[size_t(k - 1)], rise = plan.levels[size_t(k)] - lower;
         const auto on = [&](float t, float s) { return a + d * t + n * s; };
         const int steps = std::max(1, int(std::lround(rise / 0.25f)) - 1);
-        constexpr float kGoing = 0.375f;
         for (int i = 0; i < steps; ++i) {
-            const float t1 = at - climb * (landing + kGoing * float(steps - i)), t2 = t1 + climb * kGoing;
+            const float t1 = at - climb * (landing + going * float(steps - i)), t2 = t1 + climb * going;
             beam(on(t1, off), on(t2 + climb * 0.125f * float(i + 1 < steps), off), half, lower - 0.75f, lower + 0.25f * float(i + 1), m.ashlar, 0.0f);
         }
-        const float t0 = at - climb * (landing + kGoing * float(steps)), side = off + half - 0.15f;
+        const float t0 = at - climb * (landing + going * float(steps)), side = off + half - 0.15f;
         beam(on(t0, side), on(at - climb * landing, side), 0.15f, lower - 0.25f, lower + 1.0f, m.ashlar, rise);
         // The landing, its parapet on the open sides, and the way over the wall's edge.
         beam(on(at, -1.0f), on(at, off + half), landing, lower - 0.75f, lower + rise, m.ashlar, 0.0f);
@@ -166,7 +165,8 @@ namespace vortex::voxel::fortplan {
             FortRecord& w = plan.records[edgeWalls[size_t(k - 1)][j]];
             w.gapLo = at - 1.25f;
             w.gapHi = at + 1.25f;
-            stair(k, j, at, 1.0f, 2.6f, 1.0f, 1.25f);
+            // The highest one is steep: the keep's foot stands a short run from its landing.
+            stair(k, j, at, 1.0f, 2.6f, 1.0f, 1.25f, k == 6 ? 0.25f : 0.375f);
         }
         mark(FortPart::Stairs);
         // The streets: a paved way along each terrace's parapet.
@@ -187,7 +187,7 @@ namespace vortex::voxel::fortplan {
             const std::vector<glm::vec2>& e = edges[size_t(k - 1)];
             const glm::vec2 d = (e[j + 1] - e[j]) / Length(e[j + 1] - e[j]);
             constexpr float kAt = 2.0f;
-            stair(k, j, kAt, -1.0f, 5.0f, 1.25f, 1.75f);
+            stair(k, j, kAt, -1.0f, 5.0f, 1.25f, 1.75f, 0.375f);
             const glm::vec2 c = e[j] + d * kAt;
             // The stair and the gate's tower fill the terrace below: a vault under the landing and the high steps takes the
             // terrace's way past them.

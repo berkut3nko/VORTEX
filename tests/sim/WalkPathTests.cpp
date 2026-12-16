@@ -109,3 +109,21 @@ TEST(WalkPath, AStepWithinTheClimbIsTakenWithAJumpAndAHigherOneIsNot) {
     // Down from the high one is a drop: allowed.
     EXPECT_TRUE(sim::FindWalkPath(w, f.simulation.Materials(), {-4.0f, kGround + 1.0f, 0.0f}, {0.0f, kGround, 0.0f}, s).found);
 }
+
+TEST(WalkPath, ADropNeverPassesThroughTheGroundIntoATunnel) {
+    Field f;
+    ASSERT_TRUE(f.initialized);
+    voxel::World& w = f.simulation.World();
+    // A tunnel 3 m under the ground, and posts 0.25 m apart over it: no place stands between them.
+    w.FillBox({16, kGroundVoxels - 40, -8}, {64, kGroundVoxels - 22, 8}, 0);
+    for (int x = 24; x < 64; x += 2)
+        for (int z = -16; z < 16; z += 2) w.FillBox({x, kGroundVoxels, z}, {x + 1, kGroundVoxels + 8, z + 1}, f.Stone());
+    const glm::vec3 from(0.0f, kGround, 0.0f), to(6.0f, kGround - 5.0f, 0.0f);
+    sim::WalkPathSettings s;
+    s.boxMin = glm::ivec3(-40, 0, -40);
+    s.boxMax = glm::ivec3(80, 200, 40);
+    EXPECT_FALSE(sim::FindWalkPath(w, f.simulation.Materials(), from, to, s).found);
+    // Its own shaft leads down: 2 drops of at most 5 m.
+    w.FillBox({16, kGroundVoxels - 40, -8}, {24, kGroundVoxels, 8}, 0);
+    EXPECT_TRUE(sim::FindWalkPath(w, f.simulation.Materials(), from, to, s).found);
+}
