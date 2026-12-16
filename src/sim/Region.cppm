@@ -198,6 +198,7 @@ export namespace vortex::sim {
         glm::vec3 color{1.0f};
         float intensity = 5.0f;
         float radius = 8.0f;
+        float reach = 0.0f;   ///< scene::PointLight::reach; presentation only, not in an EntitySpawn
         friend bool operator==(const TemplateLight&, const TemplateLight&) = default;
     };
 

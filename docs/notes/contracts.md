@@ -308,7 +308,9 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   regenerated; its test prints the value), `voxel::MaterialTableHash`, `sim::kPlayerRuleRevision` and
   `voxel::kLandGoldenHash` (the world map's bake, starter region and sampling: `kLandBakeGoldenHash`,
   `kLandStarterGoldenHash`, `kLandSamplingGoldenHash`, and Hollowkeep's plan: `kFortGoldenHash`, `Fort.GoldenHash`; the wayside structures: `kLandStructuresGoldenHash`, `LandStructures.GoldenHash`;
-  a change to the land or fort code updates the one its test prints).
+  a change to the land or fort code updates the one its test prints). A `Cavern` record's rough walls come from an
+  integer hash of its cells, so every machine stamps the same mine: `LandStructures.GoblinDungeonGoldenHash` hashes its
+  stamped chunks too, not its records alone.
   `Terrain.GeneratorGoldenHashNamesTheGoldenTables`, `SessionFile.BuildHashSeesTheMaterialTable`,
   `SessionFile.BuildHashSeesTheLandGoldenHash`, `Land.BakeGoldenHash`, `LandStarter.GoldenHash`, `LandSampling.GoldenHash`.
 - A land region's map never travels (land.md "Decision" 3): the server bakes it from its session file's `land_map`,

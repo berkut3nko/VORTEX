@@ -20,6 +20,14 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[mine-1] the goblin mine's halls and timber (2026-12-15, branch `feature/goblin-mines`):** built, reviewed by an
+  assistant, not by the owner; owner check 81. The starter cave is a mine: a yard with a headframe, an adit, a shift
+  hall, the Great Dig (30 x 24 x 17 m) with a ledge, a rock ramp and a scaffold of 4 decks, a pillar gallery, a smelter,
+  a low drift with the swinging log, the Mother Lode with the chief, and a back stair. New: the record `Cavern` (rough
+  walls from an integer hash), the helpers `TimberSet`, `Scaffold`, `TrackRun`, `Headframe`, `FireBasket`, a light's
+  reach, `--camera mine-PLACE`. No protocol or player rule change; the land golden hashes moved. The Great Dig's
+  lighting is about 29 % over the old dungeon's on the development PC (target 5 %, missed).
+  The UHD 620 is not measured. [design/goblin-mines.md](design/goblin-mines.md) "`[mine-1]` as built".
 - **Ice Peaks replace Permafrost Climb (2026-12-14, branch `feature/ice-peaks`):** built, reviewed by an assistant,
   not by the owner; owner check 79. The owner: Permafrost Climb's ledges were useless for short climbs; "make few Ice
   Peaks which will be passthough as leaves but apply frost effect". Spell 7 lays 3 spikes of `frost_spike` (5 at a full
@@ -103,7 +111,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   after the owner's playtest found the summit tower inside black), so dark rooms show their shapes at night: the
   tower inside 0.139 in place of 0.089 (screen mean), the goblin dungeon 0.191 in place of 0.117, the guard room with
   no light 0.092 in place of 0.007.
-  `Exposure:` exit line, `--camera cave`, `--camera night-valley`, `--no-lights`, `--light-floor`, gate G33 (quick; four night views: the valley, the unlit cave, the tower inside, the dungeon).
+  `Exposure:` exit line, `--camera cave`, `--camera night-valley`, `--no-lights`, `--light-floor`, gate G33 (quick; five night views: the valley, the unlit cave, the tower inside, the dungeon, the Great Dig).
   Cost on the Windows PC inside the noise of a shared GPU; the UHD 620 is not measured. Found: a cave by day is not
   dark (ambient rays that travel 6 m count as sky).
   [design/exposure.md](design/exposure.md).
@@ -491,9 +499,9 @@ stage 5 of [design/fog.md](design/fog.md). [pz-1] and [pz-2] built ("Now" names 
 
 The owner's request: "reworking goblins cave to mines with huge rooms, scaffolding, miners staff, good visual style of
 location"; then "weak gamedesign of location, corridor small rooms, no note that this was mines, no story of location".
-Designed in [design/goblin-mines.md](design/goblin-mines.md); not built. Efforts (e):
+Designed in [design/goblin-mines.md](design/goblin-mines.md). Efforts (e):
 
-1. **[mine-1] The halls and the timber** (5-6 d), after the castle terrain branch is in main.
+1. **[mine-1] The halls and the timber:** built ("Now").
 2. **[mine-2] The look and the story** (3-4 d); the owner looks at 6 pictures and reads the notes.
 3. **[mine-3] The miners** (3-4 d), after [pz-2].
 4. **[mine-4] Dangers and sound** (2 d). Then [site-4] uses the same parts.
@@ -626,7 +634,7 @@ never been measured.
 
 ## State
 
-Tests: **1743** in ctest: 1735 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1752** in ctest: 1744 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

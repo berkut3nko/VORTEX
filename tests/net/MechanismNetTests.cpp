@@ -2100,10 +2100,11 @@ TEST(Traps, TheServerSwingsALogAndItsDamageGoesThroughDealDamage) {
     voxel::LandStructureSite site;
     site.kind = voxel::LandStructureKind::GoblinDungeon;
     site.group = voxel::LandStructureGroup::Dungeon;
-    // The dungeon's log hangs 18.5 m along +u from the site's place: over the feet, on voxel edges.
+    // The mine's log hangs 44 m along +u from the site's place and its floor 8 m under the site's: over the feet, on voxel
+    // edges.
     const glm::vec2 over = glm::floor(glm::vec2(feet.x, feet.z) / kYardVoxel + 0.5f) * kYardVoxel;
-    site.at = over - glm::vec2(18.5f, 0.0f);
-    site.ground = static_cast<float>(kYardGround) * kYardVoxel;
+    site.at = over - glm::vec2(44.0f, 0.0f);
+    site.ground = static_cast<float>(kYardGround) * kYardVoxel + 8.0f;
     plan.sites.push_back(site);
     std::vector<sim::BuildingDoor> doors = sim::PlanBuildingDoors(plan, kYardVoxel, YardIds());
     ASSERT_EQ(doors.size(), 1u);

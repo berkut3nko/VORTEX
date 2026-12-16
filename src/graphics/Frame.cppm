@@ -155,9 +155,14 @@ export namespace vortex::graphics {
         float intensity = 5.0f;
         float radius = 8.0f;                     ///< Range of influence in metres.
         float sourceRadius = 0.1f;               ///< Size of the emitter (soft shadows).
+        /// Drawn only while the camera is this near, metres (0: at any distance): a light behind rock costs nothing. It fades
+        /// in over the last kLightReachFade metres.
+        float reach = 0.0f;
         bool effect = false;                     ///< Unshadowed effect light: composite pass only ([wp-8]).
         glm::dvec3 clipMin{0.0}, clipMax{0.0};   ///< effect only: world box the light reaches
     };
+
+    inline constexpr float kLightReachFade = 6.0f;
 
     /// @brief At most this many shadowed point lights reach the lighting pass in one frame (RenderSettings::maxLights).
     inline constexpr uint32_t kMaxShadowedLights = 32;

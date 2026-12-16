@@ -6,11 +6,14 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 import vortex.voxel;
@@ -353,7 +356,8 @@ TEST(Bench, EveryStructureTypeRunsOnEveryPresetUnderASecond) {
             options.threads = 2;
             const BenchResult r = RunStructureBench(s, t, options);
             ASSERT_EQ(r.error, "") << r.name;
-            EXPECT_LT(r.seconds, 1.0) << r.name;
+            // The mine reaches over 120 m and 3 levels: it stamps and walks the most chunks of all.
+            EXPECT_LT(r.seconds, s.kind == LandStructureKind::GoblinDungeon ? 3.0 : 1.0) << r.name;
             EXPECT_GT(r.denseChunks, 0u) << r.name;
         }
 }
@@ -391,8 +395,30 @@ TEST(Bench, ReachFiresOnARoomBehindAWallAndPassesThroughADoor) {
     EXPECT_EQ(Count(open, BenchCheck::Reach), 0u) << Lines(open);
 }
 
-// land.md "The goblin dungeon ([land-7c])": dug under a preset, its ramp reaches the surface and the reach check walks from
-// outside the palisade to every room, with no defect.
+namespace {
+    BenchResult MineOn(const char* terrain) {
+        BenchTerrain t;
+        std::string error;
+        EXPECT_TRUE(ParseBenchTerrain(terrain, t, error)) << error;
+        BenchStructure s;
+        s.kind = LandStructureKind::GoblinDungeon;
+        BenchOptions options;
+        options.threads = 2;
+        return RunStructureBench(s, t, options);
+    }
+
+    const FortRoom& Place(const FortPlan& plan, std::string_view name) {
+        for (const FortRoom& r : plan.rooms)
+            if (name == r.name) return r;
+        ADD_FAILURE() << "no place " << name;
+        return plan.rooms.front();
+    }
+
+    glm::vec3 FloorMiddle(const FortRoom& r) { return {0.5f * (r.box.min.x + r.box.max.x), r.floor, 0.5f * (r.box.min.z + r.box.max.z)}; }
+}
+
+// goblin-mines.md "The plan": dug under a preset, the mine's ramp reaches the yard and the reach check walks from it to every
+// hall, both ends of each ramp, every deck and the back stair, with no defect.
 TEST(Bench, TheGoblinDungeonReachesEveryRoomUnderAPreset) {
     for (const char* name : {"flat", "slope:30:north"}) {
         BenchTerrain t;
@@ -406,6 +432,118 @@ TEST(Bench, TheGoblinDungeonReachesEveryRoomUnderAPreset) {
         ASSERT_EQ(r.error, "") << name;
         EXPECT_EQ(r.defects.size(), 0u) << Lines(r);
     }
+}
+
+// goblin-mines.md "The level design" 3: each fight place is still reached with any one of its mouths shut (the box solid),
+// the back stair's planks broken as a blast breaks them. The stair is a way out: its gallery ends in a drop onto the rock
+// ramp, so the check stacks steps there.
+TEST(LandStructures, TheMineHasTwoWaysToEveryFight) {
+    const BenchResult mine = MineOn("flat");
+    ASSERT_EQ(mine.error, "");
+    const FortPlan& plan = mine.plan;
+    const glm::vec2 c = mine.middle;   // turn 0: u is x, v is z
+    const float F = Place(plan, "shift").floor;
+    const auto box = [&](float u0, float v0, float u1, float v1, float y0, float y1) {
+        return FortBox{{c.x + u0, F + y0, c.y + v0}, {c.x + u1, F + y1, c.y + v1}};
+    };
+    const FortBox planks = box(42.75f, 12.0f, 43.5f, 14.5f, 0.0f, 2.75f);
+    const std::vector<FortBox> steps = {box(20, 11, 21, 12, -3, -0.5f), box(20, 10, 21, 11, -3, -1), box(20, 9, 21, 10, -3, -1.5f)};
+    struct Mouth {
+        const char* place;
+        const char* name;
+        FortBox box;
+    };
+    const std::vector<Mouth> mouths = {
+        {"bunks", "from the shift hall", box(-2, 6.5f, 2, 7.5f, 0, 3.25f)},     {"bunks", "from the ledge", box(7, 9, 8, 12, 0, 3)},
+        {"store", "from the shift hall", box(-2, -7.5f, 2, -6.5f, 0, 3.25f)},   {"store", "from the ledge", box(7, -12, 8, -9, 0, 3)},
+        {"dig", "the shift hall's far side", box(10, -4, 11, 4, 0, 5)},         {"dig", "the rock ramp", box(24, 9, 25, 13, -8.5f, 4)},
+        {"dig", "the scaffold", box(15, -12, 28, -8.5f, -8, 1)},                {"gallery", "under the ramp", box(20, 13, 24, 14, -8, -5)},
+        {"gallery", "past the ramp's foot", box(36, 13, 40, 14, -8, -4.5f)},    {"smelter", "the first mouth", box(28.5f, -15, 32.5f, -14, -8, -4)},
+        {"smelter", "the second mouth", box(36.5f, -15, 40.5f, -14, -8, -4)},   {"lode", "the low drift", box(43, -1.25f, 44, 1.25f, -8, -5)},
+        {"lode", "the back stair", box(51, 4, 52, 6, -12, -9)},
+    };
+    auto custom = std::make_shared<FortPlan>(plan);
+    custom->walkTargets.clear();
+    for (const Mouth& m : mouths) {
+        FortRoute r;
+        r.name = m.name;
+        r.open = {planks};
+        r.build = {m.box};
+        if (std::string_view(m.place) == "lode") r.build.insert(r.build.end(), steps.begin(), steps.end());
+        r.from = plan.walkFrom;
+        r.to = FloorMiddle(Place(plan, m.place));
+        if (std::string_view(m.place) == "gallery") r.to = {c.x + 28, F - 8, c.y + 23};
+        custom->routes.push_back(r);
+    }
+    // Both ways to the Lode shut: the check itself must fail then.
+    FortRoute shut = custom->routes.back();
+    shut.name = "planted: both ways shut";
+    shut.build.push_back(mouths[mouths.size() - 2].box);
+    custom->routes.push_back(shut);
+    BenchStructure s;
+    s.custom = custom;
+    BenchOptions options;
+    options.threads = 2;
+    const BenchResult r = RunStructureBench(s, BenchTerrain{}, options);
+    ASSERT_EQ(r.error, "");
+    EXPECT_EQ(Count(r, BenchCheck::Route), 1u) << Lines(r);
+    EXPECT_TRUE(Has(r, BenchCheck::Route, "planted: both ways shut")) << Lines(r);
+}
+
+// goblin-mines.md "The plan": the chief's capsule (1.65 x 0.53 m, sim::GoblinRules' step of 0.6 m) walks from its home to the
+// corners of the Mother Lode and up the low drift to the Great Dig.
+TEST(Bench, TheChiefWalksTheWholeMotherLodeAndTheLowDrift) {
+    const BenchResult mine = MineOn("flat");
+    ASSERT_EQ(mine.error, "");
+    const BenchField& field = *mine.field;
+    const float L = Place(mine.plan, "lode").floor;
+    const glm::ivec3 origin(V(mine.middle.x), V(L), V(mine.middle.y));
+    const auto solid = [&](int x, int y, int z) { return field.Get(origin + glm::ivec3(x, y, z)) != 0; };
+    constexpr int kRadius = 4, kTall = 14, kClimb = 4, kStride = 2;   // voxels: 0.53 m, 1.65 m, 0.6 m less a part
+    constexpr int kU0 = 38 * 8, kU1 = 80 * 8, kV = 11 * 8, kYs = 60;
+    // The height the capsule stands at over column (x, z) near `y`: the highest top under its disc, with air over it.
+    const auto stand = [&](int x, int z, int y) {
+        int top = INT32_MIN;
+        for (int dz = -kRadius; dz <= kRadius; ++dz)
+            for (int dx = -kRadius; dx <= kRadius; ++dx) {
+                if (dx * dx + dz * dz > kRadius * kRadius + 2) continue;
+                int t = y + kClimb;
+                if (solid(x + dx, t, z + dz)) return INT32_MIN;
+                while (t > y - 9 && !solid(x + dx, t - 1, z + dz)) --t;
+                top = std::max(top, t);
+            }
+        for (int dz = -kRadius; dz <= kRadius; ++dz)
+            for (int dx = -kRadius; dx <= kRadius; ++dx) {
+                if (dx * dx + dz * dz > kRadius * kRadius + 2) continue;
+                for (int t = top; t < top + kTall; ++t)
+                    if (solid(x + dx, t, z + dz)) return INT32_MIN;
+            }
+        return top;
+    };
+    std::set<std::array<int, 3>> seen;
+    std::vector<glm::ivec3> queue = {{71 * 8, 0, 0}};
+    seen.insert({71 * 8, 0, 0});
+    for (size_t q = 0; q < queue.size(); ++q) {
+        const glm::ivec3 p = queue[q];
+        for (const glm::ivec2 d : {glm::ivec2(kStride, 0), glm::ivec2(-kStride, 0), glm::ivec2(0, kStride), glm::ivec2(0, -kStride)}) {
+            const int x = p.x + d.x, z = p.z + d.y;
+            if (x < kU0 || x > kU1 || z < -kV || z > kV) continue;
+            const int y = stand(x, z, p.y);
+            if (y == INT32_MIN || std::abs(y) > kYs || !seen.insert({x, y, z}).second) continue;
+            queue.push_back({x, y, z});
+        }
+    }
+    const auto reached = [&](float u, float v, float h) {
+        for (const glm::ivec3& p : queue)
+            if (std::abs(p.x - int(u * 8)) <= 8 && std::abs(p.z - int(v * 8)) <= 8 && std::abs(p.y - int(h * 8)) <= 4) return true;
+        return false;
+    };
+    EXPECT_TRUE(reached(55.5f, -9.0f, 0.0f)) << "the near corner";
+    EXPECT_TRUE(reached(55.5f, 9.0f, 0.0f));
+    EXPECT_TRUE(reached(78.0f, 9.5f, 0.0f)) << "the far corner";
+    EXPECT_TRUE(reached(72.0f, -9.5f, 0.0f)) << "past the scaffold";
+    EXPECT_TRUE(reached(50.0f, 0.0f, 2.0f)) << "in the low drift";
+    EXPECT_TRUE(reached(40.0f, 0.0f, 4.0f)) << "on the Great Dig's floor";
 }
 
 // The siege checks (castle-siege.md "Static checks first (the structure bench)"), each with a planted fault: a pen whose

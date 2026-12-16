@@ -100,6 +100,7 @@ namespace vortex {
             gathered.intensity = light.intensity;
             gathered.radius = light.radius;
             gathered.sourceRadius = light.sourceRadius;
+            gathered.reach = light.reach;
             gathered.effect = light.effect;
             if (light.effect) {
                 gathered.clipMin = gathered.position + glm::dvec3(light.clipMin);

@@ -155,7 +155,7 @@ needed: a blade is a cycle, and a crumbling block reads the feet the door set al
 | Summit tower, turn 2, the flight after the wave | two blades, 1.75 m apart | period 144, phases 0 and 36 (a quarter apart) |
 | Summit tower, the corner after the first flight (4 m up) | 4 crumbling blocks of 1.5 x 1.5 x 0.75 m | a fall of 3 m; the player lands on the floor unhurt |
 | Summit tower, the corner after the bridge (14.375 m up) | 4 crumbling blocks | the player falls into the shaft |
-| Goblin dungeon, the tunnel from the pit room to the boss hall | a timber log 2 m long, swinging along the tunnel | period 168, 45 degrees each way |
+| Goblin mine, where the low drift to the Mother Lode starts | a timber log 2 m long, swinging along the tunnel | period 168, 45 degrees each way |
 
 ## Stages
 

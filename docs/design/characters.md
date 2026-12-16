@@ -159,8 +159,10 @@ resolution (1/8 m voxels, the world's).
 
 ## Goblins (`[chr-3]`)
 
-- **Places** (`voxel::PlanGoblins`): 2 goblins per room of the dungeon's `walkTargets` (1 in the guard room near the
-  entrance, 3 in the boss hall, the last one the chief). At most 12.
+- **Places** (`voxel::PlanGoblins`): the homes that the mine's plan names (`LandStructureSite::homes`, goblin-mines.md):
+  2 in the shift hall, 1 in the bunks, 3 in the Great Dig, 1 in the pillar gallery, 2 in the smelter, 3 in the Mother
+  Lode, the last one the chief. At most 12. The set's middle is that of the box round the homes and the way in, so a
+  player in any hall is within `GoblinRules::emptyRadius` (60 m) of it.
 - **State** (`sim::Goblin`): id, feet, yaw, health (50; the chief 360 since [foe-1], 120 before: enemies.md), the capsule (1.1 x 0.35 m; the chief
   1.65 x 0.53 m and drawn at 1.5x since [foe-1]: `sim::GoblinSize`), brain state, target slot, counters of attacks and hits (for the animation on the clients), the retreat
   (once per life, its cover point) and the chief's action (`sim::GoblinAction`, the tick its phase ends, cooldowns, the
@@ -277,7 +279,8 @@ the machine, so the GPU figures are noisy).
   (48 goblins in 4 packs, 4 players, 1200 ticks): the step costs 0.0075 ms mean, 0.048 ms max per tick (11 353 sight
   rays, 16 slams, 4 charges, 10 retreats). `--goblins` (G28): 6 kills, 2 hits on the player; the script now blasts from
   frame 60, as the faster goblins killed a player who waited until frame 240 (12 hits in 4 s, the player slain at
-  tick 232). `vortex_server ... --dungeon --min-goblin-kills 1 --ticks 12000` (the [chr-3] command): 12 kills,
+  tick 232; from frame 90 in the goblin mine, whose first goblin swings by frame 75).
+  `vortex_server ... --dungeon --min-goblin-kills 1 --ticks 12000` (the [chr-3] command): 12 kills,
   hashes equal, both `Entities: ... agree`, no check mismatch, the step 0.0047 ms mean, 0.91 ms max, 10 retreats; the
   bots kill from range, so no goblin hit them. With `--dungeon-passive` (the bots walk on and never fight, 30 000
   ticks): 24 hits, 200 hp, both bots slain once in the first rooms, hashes equal, entities agree, no check mismatch,
