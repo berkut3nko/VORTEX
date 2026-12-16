@@ -1,5 +1,6 @@
 // Body of the composite pass, shared by composite.frag (fog preset off: no fog code) and composite_fog.frag
-// (#define VX_LOCAL_FOG: the sun lobe, the ground mist and the blast-dust puffs of fog.md stage 1).
+// (#define VX_LOCAL_FOG: the sun lobe, the ground mist and the blast-dust puffs of fog.md stage 1) and
+// composite_water.frag (#define VX_UNDERWATER: a camera under water, water.md).
 #ifndef VX_COMPOSITE_GLSL
 #define VX_COMPOSITE_GLSL
 
@@ -13,6 +14,9 @@
 #include "shared/bounds.glsl"
 #ifdef VX_LOCAL_FOG
 #include "shared/fog.glsl"
+#endif
+#ifdef VX_UNDERWATER
+#include "include/underwater.glsl"
 #endif
 
 layout(set = 0, binding = 16) uniform usampler2D u_GMaterial;   // nearest
@@ -398,6 +402,82 @@ vec3 GroundColor(vec3 color, float tint, float variation, vec3 toVoxel, float t,
     return VxLandTint(color, map.rgb, share, grain, CloudNoise(q * 0.4, 4095, 71u));
 }
 
+#ifdef VX_UNDERWATER
+// ---- Under water (water.md) --------------------------------------------------------------------
+const float VX_GLOW_STRENGTH = 0.035;   // 1/m: the share of a lamp's light a metre of water sends to the eye
+const float VX_SURFACE_BEND  = 0.3;     // how far a wave moves the picture in the surface (screen heights per unit of slope)
+
+// The light of the lamps that the water between the camera and `dist` scatters to the eye: the inverse square along the
+// ray has a closed form. A lamp counts inside its radius; behind rock the CPU has dimmed it (CameraWaterTracker).
+vec3 WaterGlow(vec3 rd, float dist) {
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < u_Frame.effectLights.z; ++i) {
+        vec4 pr = u_Lights.lights[u_Frame.effectLights.w + i].positionRadius;
+        vec3 to = pr.xyz - u_Frame.cameraPos.xyz;
+        float along = dot(to, rd);
+        float off2 = max(dot(to, to) - along * along, 0.0);
+        float radius2 = pr.w * pr.w;
+        if (off2 >= radius2) continue;
+        float half_ = sqrt(radius2 - off2);
+        float t0 = max(along - half_, 0.0);
+        float t1 = min(along + half_, dist);
+        if (t1 <= t0) continue;
+        float h = sqrt(off2 + 0.04);            // a lamp is 0.2 m wide here: no spike on its centre
+        float window = 1.0 - off2 / radius2;
+        float lit = (atan((t1 - along) / h) - atan((t0 - along) / h)) / h * window * window;
+        float path = clamp(along, t0, t1) + h;  // to the nearest lit water and on to the lamp
+        sum += u_Lights.lights[u_Frame.effectLights.w + i].colorSize.rgb * VxWaterThrough(path) * lit;
+    }
+    return sum * VX_GLOW_STRENGTH;
+}
+
+// A colour at distance `dist` seen through the camera's water.
+vec3 ThroughWater(vec3 color, vec3 rd, float dist) {
+    vec3 liquid = u_Materials.materials[uint(u_Frame.underwater.x)].colorEmissive.rgb;
+    return color * VxWaterThrough(dist) + VxWaterInscatter(u_Frame.cameraPos.xyz, rd, dist, liquid) + WaterGlow(rd, dist);
+}
+
+// The water's surface from below. The lighting pass found what the pixel shows (the land over the water inside the Snell
+// window, the bed mirrored outside, a = 1 for open sky); the waves bend that picture and the Fresnel term closes the
+// window at its edge. The cheap path (no water depth): the plain sky in the window, the lit water outside.
+vec3 SurfaceFromBelow(ivec2 px, uint word, vec3 rd, vec3 n, float t) {
+    vec3 at = u_Frame.cameraPos.xyz + rd * t;
+    vec3 liquid = u_Materials.materials[uint(u_Frame.underwater.x)].colorEmissive.rgb;
+    // What the surface mirrors where it is also seen through: the lit water under it.
+    vec3 under = VxWaterInscatter(at, reflect(rd, n), VX_UNDERWATER_FAR, liquid);
+    if (!VxFeature(VX_FEATURE_WATER_DEPTH)) {
+        // No ray knows what is over the water: the share of the sky that the camera sees stands in for it.
+        vec3 up = refract(rd, n, VX_UNDERWATER_IOR);
+        float c = 1.0 - clamp(-dot(up, n), 0.0, 1.0);
+        float open = dot(up, up) > 0.0 ? (1.0 - c * c * c * c * c) * u_Frame.underwater.z : 0.0;
+        return open > 0.0 ? mix(under, SkyColor(up, false), open) : under;
+    }
+    ivec2 tap = px;
+    if (n.y < -0.5) {
+        float chunkMetres = VX_WATER_CHUNK_VOXELS * u_Frame.cameraPosVoxel.w;
+        vec2 worldXZ = at.xz + vec2(u_Frame.gridMinChunk.xz & ivec2(VX_WATER_ORIGIN_MASK)) * chunkMetres;
+        float pixelAngle = 2.0 * length(u_Frame.cameraUp.xyz) * u_Frame.renderSize.w;
+        vec2 slope = WaterSlope(worldXZ, t * pixelAngle / max(rd.y, 0.03));
+        ivec2 moved = px + ivec2(slope * (VX_SURFACE_BEND * u_Frame.renderSize.y));
+        moved = clamp(moved, ivec2(0), ivec2(u_Frame.renderSize.xy) - ivec2(1));
+        if (VxMaterialIndex(texelFetch(u_GMaterial, moved, 0).r) == VxMaterialIndex(word) &&
+            SafeNormal(texelFetch(u_GNormal, moved, 0)).y < -0.5) tap = moved;
+    }
+    vec4 beyond = max(texelFetch(u_Lighting, tap, 0), vec4(0.0));
+
+    // Seen through or mirrored, and Schlick's term over the angle in the air: by the flat surface and the ray of the pixel
+    // whose picture this is. With the wave's own normal, waves near the critical angle would show neither land nor bed.
+    vec3 air = refract(VxCameraRay((vec2(tap) + 0.5) * u_Frame.renderSize.zw), n, VX_UNDERWATER_IOR);
+    float within = dot(air, air) > 0.0 ? 1.0 : 0.0;
+    float f = 1.0 - clamp(-dot(air, n), 0.0, 1.0);
+    float f2 = f * f;
+    float mirror = (VX_WATER_F0 + (1.0 - VX_WATER_F0) * f2 * f2 * f) * within;
+    vec3 color = beyond.rgb * (1.0 - mirror);
+    if (beyond.a > 0.0 && within > 0.0) color += SkyColor(air, true) * (beyond.a * (1.0 - mirror));
+    return color + under * mirror;
+}
+#endif
+
 void main() {
     ivec2 px = ivec2(gl_FragCoord.xy);
     uint packed = texelFetch(u_GMaterial, px, 0).r;
@@ -416,7 +496,11 @@ void main() {
     // shows the sky / fog colour and hides whatever is behind it.)
     if (packed == VX_GBUFFER_SKY || depth <= 0.0) {
         vec3 sky = vec3(0.0);
+#ifdef VX_UNDERWATER
+        if (debugView == VX_DEBUG_NONE) sky = ThroughWater(vec3(0.0), rd, VX_UNDERWATER_FAR);   // only water to see
+#else
         if (debugView == VX_DEBUG_NONE) sky = SkyColor(rd, true);
+#endif
 #ifdef VX_LOCAL_FOG
         if (debugView == VX_DEBUG_NONE) sky = ApplyPuffs(sky, rd, VX_SKY_DISTANCE, gl_FragCoord.xy);
 #endif
@@ -438,6 +522,12 @@ void main() {
                                         params.z);
     }
     vec3 albedo = VxAlbedo(colorEmissive.rgb, params.z, variation);
+#ifdef VX_UNDERWATER
+    if (debugView == VX_DEBUG_NONE && materialIndex == uint(u_Frame.underwater.x)) {
+        o_Color = vec4(ThroughWater(SurfaceFromBelow(px, packed, rd, n, t), rd, t), 1.0);
+        return;
+    }
+#endif
     vec4 lighting = max(FilteredLighting(px, depth, n), vec4(0.0));
 
     // ---- Debug views -----------------------------------------------------------------------
@@ -488,7 +578,11 @@ void main() {
         vec3 specularColor = mix(vec3(0.04), albedo, metallic);
         color = diffuseColor * lighting.rgb
               + albedo * emissive
+#ifdef VX_UNDERWATER
+              + specularColor * u_Frame.sunRadiance.rgb * VxWaterDaylight(u_Frame.cameraPos.xyz + rd * t) * lighting.a;
+#else
               + specularColor * u_Frame.sunRadiance.rgb * lighting.a;
+#endif
     }
 
     // Effect lights ([wp-8]): unshadowed, no history, each inside its axis clip box. The renderer
@@ -506,6 +600,10 @@ void main() {
     // The light floor (exposure.md): a low, cool irradiance every surface gets, under cover too, so the shapes of a cave
     // or of the land at night stay readable. No direction, no shadow, no specular: one MAD.
     color += albedo * (u_Frame.lightFloor.rgb * u_Frame.lightFloor.w);
+#ifdef VX_UNDERWATER
+    o_Color = vec4(ThroughWater(ApplyPlayBounds(color, rd, t), rd, t), 1.0);
+    return;
+#endif
     color = ApplyFog(color, rd, t);
 #ifdef VX_LOCAL_FOG
     color = ApplyPuffs(color, rd, t, gl_FragCoord.xy);

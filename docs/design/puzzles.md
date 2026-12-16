@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| Status | Designed 2026-12-10. `[pz-1]` built 2026-12-10 (offline: the device core and the `rune-pair` shrine; "[pz-1] as built" below). `[pz-2]` built 2026-12-15 (devices in a session, five more templates; "[pz-2] as built" below). |
+| Status | Designed 2026-12-10. `[pz-1]` built 2026-12-10 (offline: the device core and the `rune-pair` shrine; "[pz-1] as built" below). `[pz-2]` built 2026-12-15 (devices in a session, five more templates; "[pz-2] as built" below). `[pz-3]` built 2026-12-15 (quests, the tally board, the save file, the second hint line; "[pz-3] as built" below). |
 | Decided | - The owner, 2026-12-10, verbatim: "design volumetric fog, more structures, more physical simulations/interactions, traps, harder Summit parkour, make it as quest game of applying right spells, deesign puzzles as in Genshin Impact".<br>- Us (this design, 2026-12-10): puzzles use the genre's well-known ideas (element switches, braziers, frozen crossings, wind, plates and weights, timed trials, a chain of seals that opens a reward). Every puzzle is ours: made of Shredborne's 16 spells, its voxel ids, its mechanisms and its land. We copy no other game's puzzles, names or look.<br>- Us: open questions 1-10 below are settled with the recommended answer when their stage starts, unless the owner objects. |
-| Next | `[pz-3]`: quests and progress (ROADMAP "Next", "Play design"). |
+| Next | `[ascent-1]` (seals and keys at the summit tower) or `[pz-4]` (more kinds of puzzle): ROADMAP "Next", "Play design". |
 | Open | "Open questions" 1-10, each with the recommended answer (settled for `[pz-1]`: [history/puzzles/pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md)). |
-| History | - [history/puzzles/pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md): `[pz-1]` as built, the open questions settled, the decisions taken while building<br>- [history/puzzles/pz-2-2026-12-15.md](../history/puzzles/pz-2-2026-12-15.md): `[pz-2]`, the decisions and the review |
+| History | - [history/puzzles/pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md): `[pz-1]` as built, the open questions settled, the decisions taken while building<br>- [history/puzzles/pz-2-2026-12-15.md](../history/puzzles/pz-2-2026-12-15.md): `[pz-2]`, the decisions and the review<br>- [history/puzzles/pz-3-2026-12-15.md](../history/puzzles/pz-3-2026-12-15.md): `[pz-3]`, the decisions and the review |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate; every (e) names the measurement that replaces it. Code read at engine `81b2fb1` (protocol 32, `sim::kPlayerRuleRevision` 10); the summit tower at slot1 engine `1f4487e`. |
 
 Related: [magic.md](magic.md) (the 16 spells, "Readability rules", "Combos and counters": the states puzzles read),
@@ -135,7 +135,7 @@ device; a seal reads its `requires`. A seal never drives another seal's input.
 | Device positions (lit, sunk, open) | the offline game's `Simulation` | the server's sim zone that holds the shrine; `MechanismMove` to clients; baselines for joiners |
 | Device state away from players | kept in `sim::PuzzleStore` by site and device index (a few bytes each) | the server's `PuzzleStore`, one for the world (not per zone), so two zones never hold two states of one shrine |
 | Reset | never in one run (offline has no idle regeneration) | when idle regeneration resets the shrine's cell, its store entries go too: the shrine is unsolved again |
-| Quest progress, tallies, keys | `quests.cfg` in the game's settings folder | per player name on that server, in `<server data>/quests.tsv`; the owner block's `QuestState` (below) |
+| Quest progress, tallies, keys | `quests.cfg` in the game's settings folder | per player name on that server, in the file of `vortex_server --quests`; the message `QuestState` (below) |
 
 Devices are built near players as building doors are (mechanisms.md "Building doors"). A `sim::DeviceSet` per sim zone
 builds a site within 48 m of a player from the site's plan plus its store entries: one whole site a step (a seal needs its
@@ -158,29 +158,45 @@ zones there, and only one zone holds the devices).
 
 ## Quests and progress
 
-A **quest** is a chain of steps. Each step has one condition, tested on the server when its inputs change:
+A **quest** is a chain of steps. Each step has one condition. The server tests the open step of every player 10 times a
+second, and a use of the board at once:
 
 | Step kind | Done when |
 |---|---|
-| `Seal(site, device)` | the seal is open while the player is within 16 m of it (the party members within 16 m count too) |
+| `Seal(site)` | the seal is open while the player is within 16 m of it, or within 16 m of a party member who is within 16 m of it |
 | `Reach(site, box)` | the player's feet enter the box |
-| `Trial(site, start, goal, ticks)` | the player leaves the start box and reaches the goal box within `ticks` |
+| `Trial(site, start, goal, ticks)` | the player leaves the start box and reaches the goal box within `ticks`; a return into the start box sets the clock back |
 | `Tally(n)` | the player holds n tallies |
-| `Board(questId)` | the player uses the tally board (a `Rune`-like Info device in the village chapel) |
+| `Board` | the player uses the tally board: E at the tally block in the village chapel, from at most 3 m, with no wall and no crate before it |
 
 - **Rewards** are **tallies** (one per shrine, counted on the HUD's vitals panel and shown on the map as filled
   marks: the Ledgerwards' tallies of the setting), **keys** (a quest flag that a seal's `requires` can name: the roof
   of the Ascent, the vault under the ruined hall) and **looks** (a staff rune glyph per tally tier, presentation only,
   sent in the roster in a later stage). **No reward changes combat power** (open question 3).
-- **Quests given:** the tally board in the chapel lists the quests open to the player (presentation from
-  `QuestState`). Villagers are presentation only (the Fight contract), so their dialogue files may hint at a shrine but
+- **Quests given:** the tally board in the chapel tells the quest open to the player (presentation from
+  `QuestState`). One press does every open `Board` step, so the press that ends a quest takes the next one. Villagers are presentation only (the Fight contract), so their dialogue files may hint at a shrine but
   never advance a quest.
-- **Wire (`[pz-3]`, protocol bump):** `QuestState` (server to one client, on change): count (u8) + per quest {id u8,
-  step u8, flags u8}, at most 32 quests (97 B worst case). Tallies and keys are flags. The server keeps a player's
-  progress under its name for the server's lifetime and writes `quests.tsv` on change (no account system: the world
-  has no token, open-world.md "No token"). A name taken by another person takes that progress: accepted for the demo
-  (open question 4).
-- **Offline** the same `sim::QuestBook` runs in the offline game and saves `quests.cfg` on change.
+- **The quests of the world map** (`sim::MakeQuestPlan`, from the land plan on both sides; a quest whose place is missing is
+  left out):
+
+  | Id | Quest | Steps |
+  |---|---|---|
+  | 1 | THE LEDGER'S SHRINES | the board; stand in the near shrine's hall; stand in the far shrine's hall; the board |
+  | 2 | THE COURIER'S RUN (after 1) | the board; run from the near hall to the far one (the way at 7 m/s x 2 + 10 s, rounded up to 5 s); the board |
+  | 3 | THE HIGH STAIR (after 2) | hold 2 tallies; the summit tower's door; its top; the board |
+  | 64 + K | one per puzzle site K | open the seal |
+
+  Each gives 1 tally.
+- **Wire (`[pz-3]`, protocol 38):** `QuestState` (server to one client, on change): count (u8) + per quest {id u8,
+  step u8, flags u8}, at most 32 quests (98 B worst case). Flags: 1 taken, 2 done, 4 tally, 8 key. `Hello` carries the
+  player's name (length u8, at most 24 letters, digits, `-` or `_`).
+- **The save file.** The server keeps a player's progress under its name and writes the quest file (`vortex_server --quests
+  FILE`; the live copy uses `quests-PORT.tsv` beside the installed copies) at most every 2 s and at its end. One line per
+  quest: `name <tab> quest <tab> step <tab> flags`. It goes through a file beside it and a rename. There is no account
+  system (the world has no token, open-world.md "No token"). A name taken by another person takes that progress: accepted
+  for the demo (open question 4). Two connections with one name keep the further progress of both.
+- **The name.** The game makes `mage-xxxxxxxx` once and saves it as `player_name` in the settings; `--name NAME` sets another.
+- **Offline** the same `sim::QuestBook` runs in the offline game and saves `quests.cfg` beside the settings on change.
 
 ## Readability: how a player sees what a puzzle wants
 
@@ -312,6 +328,24 @@ The device core, offline only (`vortex.sim:puzzle`, `src/sim/Puzzle.cppm`; the g
 | `vane-shaft` | a vane 5.5 m up a chimney, wanted half a turn on | 2 Updrafts (a Rising Spire's launch also turns it) |
 | `vault-of-three` | 3 runes in the order of their gold pips | Barricade Wave, Pitchfall, Flash Freeze |
 
+## [pz-3] as built
+
+- **Code.** `vortex.sim:quest` (`engine/src/sim/Quest.cppm`): `QuestPlan`, `QuestBook` (one player's progress and the trial's
+  clock), `QuestStore` (the file), `PuzzleHelp` (the second hint line). `net::Server` has the plan, the store and a book per
+  player (`ServerQuests.cpp`); a dead player makes no progress. Quests exist on a land world with sim zones and a chapel
+  (`world.session`), and offline with `--land`.
+- **The game** (`src/QuestHud.h`, shared by the offline game and the session client). A panel under the minimap shows the quest, its
+  step, the distance and the trial's seconds. A quest that is not taken shows only within 120 m of the board. The vitals panel
+  gets a row `TALLIES N` from the first tally on. The map marks the step's place with a gold ring, at the minimap's rim when
+  it is farther away, and a place that gave its tally with a gold dot. E at the board opens its page in the dialogue box.
+- **The second hint line.** After 60 s within 12 m of an unlit device with no progress: `TRY FLASH FREEZE [3]`. Gameplay tab
+  `Puzzle hints`, `puzzle_hints = on|off`, default on.
+- **Not yet.** A client has no text for the seal quests (it counts their tallies) until `[pz-5]` puts the sites into the land
+  plan. No quest gives a key yet. The looks per tally tier are not built.
+- **Checks.** `Quests.*`, `PuzzleHelp.*` (sim), `QuestWire.*`, `QuestSession.*`, `PuzzleSession.*` (net), `GameSettings.*`,
+  `SettingsPage.*` (core). Gate G37 plays the chain with a bot under 5 % loss (`vortex_server --bot-quests`). Pictures:
+  `--camera tally-board`, `--quests-done N` (docs/verify.md). Owner check 83.
+
 ## The Ascent: the summit tower as a quest of the right spells
 
 The summit tower (`summit-tower.md`) is a hollow shaft with a spiral stair of two turns and a HUD guide (`[tower-2d]`,
@@ -366,7 +400,7 @@ gusts, the fire jet and the swinging log on traps.md's devices.
 |---|---|---|---|---|
 | `[pz-1]` | **The device core and one shrine, offline.** `sim::Sensor` (Heat, Cold, Metal, Wind, Presence, Clear), kinds `Rune` and `Seal` (the `requires` fan-in, `All` only), `sim::StepPuzzles`, `sim::PuzzleStore`, one template (`rune-pair`) stamped by `--puzzle-run rune-pair`, the glyph looks (4 lit and 4 dark material ids), the HUD's top hint line, `Puzzle:` lines. No wire (offline never encodes a mechanism). Est. 3-4 d | Built 2026-12-10 (offline; gate G34, owner check 72) | branch `feature/puzzle-core` | [pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md) |
 | `[pz-2]` | **Devices in a session and the first set.** The wire: kinds 7-11, the desc's puzzle block, protocol bump; `Brazier`, `Plate` (Weight, `sim::BodyWeight`), `Vane`, `InOrder` seals; `sim::DeviceSet` per zone; the server's `PuzzleStore`; reset by idle regeneration; `--bot-puzzle`; templates `brazier-ring`, `frozen-channel`, `weight-plate`, `vane-shaft`, `vault-of-three`. Est. 4-5 d | Built 2026-12-15 (protocol 37; gates G34 and G37, owner check 80) | branch `feature/pz-2` | [pz-2-2026-12-15.md](../history/puzzles/pz-2-2026-12-15.md) |
-| `[pz-3]` | **Quests and progress.** `sim::QuestBook`, step kinds, the tally board in the village chapel, `QuestState` (protocol bump), `quests.tsv` / `quests.cfg`, tallies on the HUD and the map, the second hint line and its setting. Est. 3-4 d | Designed | - | - |
+| `[pz-3]` | **Quests and progress.** `sim::QuestBook`, step kinds, the tally board in the village chapel, `QuestState` (protocol bump), `quests.tsv` / `quests.cfg`, tallies on the HUD and the map, the second hint line and its setting | Built 2026-12-15 ("[pz-3] as built") | protocol 38 | [history/puzzles/pz-3-2026-12-15.md](../history/puzzles/pz-3-2026-12-15.md) |
 | `[pz-4]` | **More kinds of puzzle.** Templates `timed-run`, `mould`, `shatter-seal`, `burn-way`, `old-ice-key` (the `ice_old` id: `MaterialTableHash`), the crate hatch, the fizzle cue, gate G34. Est. 3-4 d | Designed | - | - |
 | `[pz-5]` | **Placement in the world.** The shrines of [structures.md](structures.md) `[site-2]` get their templates; 8 shrines on the starter region; `--bot-puzzle all` in a world session. Est. 2-3 d after `[site-2]` | Designed | - | - |
 | `[pz-6]` | **Tuning after the owner plays.** Thresholds, hold times, hint delays. Small | Designed | - | - |
@@ -379,8 +413,8 @@ gusts, the fire jet and the swinging log on traps.md's devices.
 | Contract | Change | Stage |
 |---|---|---|
 | Wire format (`kProtocolVersion`) | `MechanismKind` 7-11, the spawn's puzzle block (2 B, and 4 B per input of a seal) | `[pz-2]` |
-| Wire format | `QuestState` message | `[pz-3]` |
-| `buildHash` | `sim::PuzzleTableHash` (templates and solutions); the summit tower's plan (land golden hash) | `[pz-2]`, `[ascent-3]` |
+| Wire format | `QuestState` message (33), the name in `Hello`: protocol 38 | `[pz-3]` |
+| `buildHash` | `sim::PuzzleTableHash` (templates, solutions and `sim::kQuestPlanRevision`); the summit tower's plan (land golden hash) | `[pz-2]`, `[ascent-3]` |
 | `MaterialTableHash` | glyph ids (8), `ice_old` | `[pz-1]`, `[pz-4]` |
 | Replicated bodies | none new: crates from a hatch take `sim::TakePieceSlot` like any body; at most 1 per hatch | `[pz-4]` |
 | Movement | none here; riding is `[phys-6]`'s bump | - |
@@ -415,11 +449,11 @@ gusts, the fire jet and the swinging log on traps.md's devices.
    cell resets, and a quest step counts when it was done, so undoing a brazier later takes nothing from you.
 2. **How long does a solved shrine stay solved?** Recommended: until idle regeneration resets its cell (120 s with no
    player near on `world.session`); offline for the whole run.
-3. **Rewards with power?** Recommended: no. Tallies, keys and looks only, in the PvP world.
-4. **Progress without accounts?** Recommended: by player name on that server, kept in `quests.tsv`; an account system
+3. **Rewards with power?** Settled with `[pz-3]`: no. Tallies, keys and looks only, in the PvP world.
+4. **Progress without accounts?** Settled with `[pz-3]`: by player name on that server, kept in its quest file; an account system
    is M7's.
-5. **Hints on by default?** Recommended: on, with the spell line after 60 s; off in the Gameplay tab.
-6. **Do puzzles exist in `land.session` and the arenas?** Recommended: only on the world map (`world.session`) and
+5. **Hints on by default?** Settled with `[pz-3]`: on, with the spell line after 60 s; off in the Gameplay tab.
+6. **Do puzzles and quests exist in `land.session` and the arenas?** Settled with `[pz-3]`: only on the world map (`world.session`) and
    offline; the arenas stay fight maps.
 7. **The Ascent's height?** Recommended: one more storey (about 7 m) for the combined floor; a taller tower is a later
    change of the plan's constants.

@@ -652,7 +652,7 @@ namespace vortex::sim {
         static const uint64_t hash = [] {
             voxel::MaterialLibrary scratch;
             const voxel::WorldMaterials m = voxel::RegisterDefaultWorldMaterials(scratch);
-            uint64_t h = 0x50555a5aull;   // "PUZZ"
+            uint64_t h = voxel::HashMix64(0x50555a5aull, kQuestPlanRevision);   // "PUZZ"; the quests lead to the same sites
             const auto mix = [&h](int64_t v) { h = voxel::HashMix64(h, static_cast<uint64_t>(v)); };
             const auto mixV = [&mix](const glm::ivec3& v) {
                 for (int a = 0; a < 3; ++a) mix(v[a]);

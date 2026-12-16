@@ -13,6 +13,8 @@ module;
 
 module vortex.voxel;
 
+import vortex.core;
+import vortex.math;
 import :fortplanner;
 
 // Hollowkeep's stamper (engine/docs/design/fortress.md, [fort-1]): FortStamper writes one chunk's voxels record by
@@ -43,6 +45,7 @@ namespace vortex::voxel::fortplan {
             case FortShape::Trench: Trench(r, lo, hi); break;
             case FortShape::Wall: Wall(r, lo, hi); break;
             case FortShape::Vault: Vault(r, lo, hi); break;
+            case FortShape::Cavern: Cavern(r, lo, hi); break;
             case FortShape::Tunnel: Tunnel(r, lo, hi); break;
             case FortShape::Spiral: Spiral(r, lo, hi); break;
             case FortShape::Roof: Roof(r, lo, hi); break;
@@ -245,6 +248,40 @@ namespace vortex::voxel::fortplan {
                         const bool doorway = (hoard && door >= 1.75f && door < 2.5f && ym < walk + 2.0f) || (t >= r.patchLo + 0.5f && t <= r.patchHi - 0.5f);
                         set(x, y, z, slit || doorway ? 0 : m.ashlar);
                     }
+                }
+            }
+    }
+
+    void FortStamper::Cavern(const FortRecord& r, const glm::ivec3& lo, const glm::ivec3& hi) {
+        // Integers only: the record's bounds hold the steps, so the nominal box is the bounds less them.
+        const int step = int(std::lround(r.half / vs)), vault = int(std::lround(r.height / vs));
+        const int metre = std::max(1, int(std::lround(1.0f / vs)));
+        const int coarse = 2 * metre, fine = std::max(1, metre / 2), big = step * 5 / 8;
+        const glm::ivec3 b0(r.min.x + step, r.min.y, r.min.z + step), b1 = r.max - step;
+        // How far the face `salt` steps out where (p, q) are the two coordinates along it.
+        const auto out = [&](int p, int q, int salt) {
+            const uint32_t h = Hash3(math::FloorDiv(p, coarse), math::FloorDiv(q, coarse), salt, 0x63617665u);
+            const uint32_t k = Hash3(math::FloorDiv(p, fine), math::FloorDiv(q, fine), salt, 0x726f636bu);
+            return int(h % uint32_t(big + 1)) + int(k % uint32_t(step - big + 1));
+        };
+        for (int z = lo.z; z < hi.z; ++z)
+            for (int x = lo.x; x < hi.x; ++x) {
+                const int ox = std::max({b0.x - x, x - b1.x + 1, 0}), oz = std::max({b0.z - z, z - b1.z + 1, 0});
+                // How far in from the nearest wall, for the vault. Its ragged edge is one value a column, so its rock always hangs
+                // from the roof and no crumb floats.
+                const int ix = std::min(x - b0.x, b1.x - 1 - x), iz = std::min(z - b0.z, b1.z - 1 - z);
+                const int in = std::max(0, std::min(ix, iz));
+                const int roof = out(x, z, 0);
+                const int arch = vault - (ix < iz ? out(z, in, 5) : out(x, in, 6));
+                for (int y = lo.y; y < hi.y; ++y) {
+                    if (ox > 0 && ox > out(z, y, x < b0.x ? 1 : 2)) continue;
+                    if (oz > 0 && oz > out(x, y, z < b0.z ? 3 : 4)) continue;
+                    const int oy = std::max(y - b1.y + 1, 0);
+                    if (oy > roof) continue;
+                    if (ox + oz + oy > step) continue;   // the corners round off
+                    const int corner = in + b1.y - 1 - y;
+                    if (corner < arch) continue;
+                    set(x, y, z, 0);
                 }
             }
     }

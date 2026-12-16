@@ -167,6 +167,12 @@ namespace vortex::net {
         sim::UseTargetHooks hooks;
         hooks.holdable = [this](scene::Entity e) { return sim::IsHoldable(*zone->simulation, e, true); };
         hooks.key = [this](scene::Entity e) { return NetIdOf(e); };
+        if (sim::ReadsBoard(*zone->simulation, questPlan, eye, dir, in.tick, &hooks)) {
+            UseBoard(p);
+            pl.useResult = sim::UseResult::None;
+            ++stats.uses;
+            return;
+        }
         sim::UseTarget t;
         const bool found = sim::FindUseTarget(*zone->simulation, eye, dir, in.tick, t, &hooks);
         const sim::UseTargetKind kind = found ? t.kind : sim::UseTargetKind::None;

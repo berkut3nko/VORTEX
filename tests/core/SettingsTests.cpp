@@ -34,6 +34,8 @@ TEST(GameSettings, RoundTripsAndRefusesBadValues) {
     custom.hotbar = {1, kHotbarEmpty, 15, 0, 7};
     custom.darkBrightness = 175;
     custom.eyeAdaptation = false;
+    custom.puzzleHints = false;
+    custom.playerName = "mage-00a1_B";
     GameSettings parsed;
     std::string error;
     ASSERT_TRUE(ParseGameSettings(FormatGameSettings(custom), parsed, &error)) << error;
@@ -42,7 +44,7 @@ TEST(GameSettings, RoundTripsAndRefusesBadValues) {
               "# Shredborne settings (key = value)\nrender_scale = 0.60\nvsync = on\nsensitivity = 1.00\nfov = 60\nplay_bounds = on\nminimap = on\n"
               "master_volume = 100\nsfx_volume = 100\nambience_volume = 80\nui_volume = 80\nmusic_volume = 70\n"
               "view_distance = 48\nfog = low\nsky = low\nshow_fps = off\nnumber_keys = hotbar\nmouse_wheel = hotbar\nhotbar = 9,8,12,4,10\n"
-              "dark_brightness = 100\neye_adaptation = on\n");
+              "dark_brightness = 100\neye_adaptation = on\npuzzle_hints = on\n");
 
     for (const char* bad : {"render_scale = 2.5", "render_scale = 0.2", "render_scale = abc", "vsync = yes", "sensitivity = 0.1", "fov = 49",
                             "fov = 70.5", "fov 70", "play_bounds = 1", "minimap = maybe", "master_volume = 101", "sfx_volume = -1",
@@ -50,7 +52,7 @@ TEST(GameSettings, RoundTripsAndRefusesBadValues) {
                             "show_fps = on", "number_keys = 1-8", "mouse_wheel = all", "hotbar = 1,2,3,4", "hotbar = 1,2,3,4,5,6",
                             "hotbar = 1,2,3,4,255", "hotbar = 1,2,3,4,16", "hotbar = 1,2,x,4,5", "hotbar = 1,,3,4,5",
                             "dark_brightness = 0", "dark_brightness = 49", "dark_brightness = 201", "dark_brightness = 1.5",
-                            "eye_adaptation = yes"}) {
+                            "eye_adaptation = yes", "puzzle_hints = 1", "player_name = two words", "player_name = abcdefghijklmnopqrstuvwxy"}) {
         GameSettings s = custom;
         error.clear();
         EXPECT_FALSE(ParseGameSettings(bad, s, &error)) << bad;
@@ -226,6 +228,9 @@ TEST(SettingsPage, ActivatingCyclesThePresets) {
         EXPECT_TRUE(Press(page, MenuInput{.activate = true}).changed);
         EXPECT_EQ(page.Settings().frameRate, want);
     }
+    Press(page, MenuInput{.down = true});
+    EXPECT_TRUE(Press(page, MenuInput{.activate = true}).changed);
+    EXPECT_FALSE(page.Settings().puzzleHints);
     // E wraps to Graphics, Q back to Gameplay.
     Press(page, MenuInput{.nextTab = true});
     EXPECT_EQ(page.Tab(), SettingsTab::Graphics);

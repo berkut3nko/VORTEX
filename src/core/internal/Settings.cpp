@@ -223,6 +223,14 @@ namespace vortex {
             } else if (key == "eye_adaptation") {
                 ok = value == "on" || value == "off";
                 if (ok) s.eyeAdaptation = value == "on";
+            } else if (key == "puzzle_hints") {
+                ok = value == "on" || value == "off";
+                if (ok) s.puzzleHints = value == "on";
+            } else if (key == "player_name") {
+                ok = value.size() <= 24 && std::all_of(value.begin(), value.end(), [](char c) {
+                         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+                     });
+                if (ok) s.playerName = value;
             }
             // Any other key is skipped: a newer game's file stays readable.
             if (!ok) {
@@ -238,12 +246,13 @@ namespace vortex {
         return std::format("# Shredborne settings (key = value)\nrender_scale = {:.2f}\nvsync = {}\nsensitivity = {:.2f}\nfov = {}\nplay_bounds = {}\nminimap = {}\n"
                            "master_volume = {}\nsfx_volume = {}\nambience_volume = {}\nui_volume = {}\nmusic_volume = {}\n"
                            "view_distance = {}\nfog = {}\nsky = {}\nshow_fps = {}\nnumber_keys = {}\nmouse_wheel = {}\nhotbar = {}\n"
-                           "dark_brightness = {}\neye_adaptation = {}\n",
+                           "dark_brightness = {}\neye_adaptation = {}\npuzzle_hints = {}\n{}",
                            settings.renderScale, OnOff(settings.vsync), settings.sensitivity, settings.fovDegrees, OnOff(settings.playBounds),
                            OnOff(settings.minimap), settings.masterVolume, settings.sfxVolume, settings.ambienceVolume, settings.uiVolume,
                            settings.musicVolume, settings.viewChunks, FogName(settings.fog), settings.skyDetail ? "high" : "low",
                            FrameRateName(settings.frameRate), settings.classicKeys ? "classic" : "hotbar", settings.wheelSteps ? "hotbar" : "off",
-                           HotbarText(settings.hotbar), settings.darkBrightness, OnOff(settings.eyeAdaptation));
+                           HotbarText(settings.hotbar), settings.darkBrightness, OnOff(settings.eyeAdaptation), OnOff(settings.puzzleHints),
+                           settings.playerName.empty() ? std::string() : std::format("player_name = {}\n", settings.playerName));
     }
 
     std::filesystem::path DefaultSettingsPath() {
@@ -395,6 +404,7 @@ namespace vortex {
                 add(std::format("Minimap         {}", OnOff(s.minimap)), kMinimap);
                 add(std::format("Play bounds     {}", OnOff(s.playBounds)), kPlayBounds);
                 add(std::format("Frame rate      {}", FrameRateName(s.frameRate)), kFrameRate);
+                add(std::format("Puzzle hints    {}", OnOff(s.puzzleHints)), kPuzzleHints);
                 break;
         }
         add("Back", kBack);
@@ -444,6 +454,7 @@ namespace vortex {
             case kNumberKeys: s.classicKeys = !s.classicKeys; return true;
             case kMouseWheel: s.wheelSteps = !s.wheelSteps; return true;
             case kPlayBounds: s.playBounds = !s.playBounds; return true;
+            case kPuzzleHints: s.puzzleHints = !s.puzzleHints; return true;
             case kMinimap: s.minimap = !s.minimap; return true;
             case kFrameRate: {
                 constexpr std::array<int, 3> corners{0, 1, 2};

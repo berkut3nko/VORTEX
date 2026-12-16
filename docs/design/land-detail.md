@@ -112,6 +112,8 @@ runs it. Nothing travels: each client has the land map already.
 - A piece of turf that breaks off is an object, not the world: it shows the material's plain colour.
 - Flowers, leaves and trunks keep their colours (`[ground-2]` can tint them).
 - The minimap keeps its own colours.
+- Ground that water shows keeps its plain colour: the bed seen through the shallows, and what a camera under water sees in
+  the surface over it (the bank, the mirrored bed). The bed and the banks in front of that camera take the map.
 - A world without a land map (classic terrain, the arena, the playground) looks as before.
 
 ## Relief

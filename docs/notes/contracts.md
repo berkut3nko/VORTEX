@@ -51,6 +51,13 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   differs from the previous commit only in the `FrameUniforms` type. `shared/fog.glsl` is GLSL and C++ (as
   `trace.glsl`). `fx::GpuFogPuff` == `VxFogPuff` (binding 11 `u_FogPuffs`, at most 8, composite_fog and particles).
   `LayoutContract.FogPuffMatchesVxFogPuff`, `FogShading.PuffMatchesNumericIntegral`, `FogShading.OverlappingPuffsKeepTheCap`.
+- Under water ([water-2], `engine/docs/design/water.md`): `FrameUniforms::underwater` (x the liquid's id, 0 in air) and
+  `voxel::CameraWaterTracker` pick `gbuffer_world_water.frag`, `lighting_water.frag` and `composite_water.frag` on the CPU;
+  the last two share `include/lighting.glsl` and `include/composite.glsl` with the shaders for air under `VX_UNDERWATER`. A
+  change to the G-buffer word or to a pass's bindings goes into both variants. `VX_SKIP_ID` is the constant 0 outside
+  them; a world voxel of that id does not stop a ray, an object's voxel does. `VxTraceLiquid` == `voxel::TraceLiquid`.
+  `voxel::LiquidMasks` (144 bytes for each slot, binding 13 `u_Liquid`) only saves steps: every id change of a chunk uploads
+  its masks again. `Trace.LiquidMasks*`, `Trace.SkipIdSeesThroughTheCamerasWater`, `Trace.LiquidRayEndsAtTheBedOrAtTheSurface`, `CameraWater.*`, `WaterGlows.*`.
 - Map quads (map.md "The HUD contract change"): `HudQuad::kind` (0 cells, 1 minimap look, 2 parchment look, bit 8 the
   circle mask; `VX_HUD_KIND_*`, `VX_HUD_FLAG_CIRCLE`); `u_Map` is binding 12 (`MapBuffer`: a 64-word header, two
   256-word colour tables, texels from word 576: bits 0-15 height dm, 16-23 id, 24 Known, 25 Explored). The map is local
@@ -244,6 +251,12 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   its start. Sensor counts and weights are integers. `sim::PuzzleTableHash` is in `buildHash`: a change of a template
   refuses older builds. `Puzzles.*`, `Sensors.*`, `DeviceSet.*`, `PuzzleSession.*`,
   `Mechanisms.ThePuzzleBlockTravelsWithKindsSevenToEleven`.
+- Quests ([pz-3], `engine/docs/design/puzzles.md` "Quests and progress"): the server alone moves a player's `sim::QuestBook`,
+  from the feet, the seals and a Use edge at the tally board; a client shows the newest `QuestState` and decides nothing. Both
+  sides make the same `sim::MakeQuestPlan` from the land plan; another chain for the same map bumps `sim::kQuestPlanRevision`,
+  which is in `sim::PuzzleTableHash`. A quest id is saved and sent, so it is never reused. The quest file's line is `name <tab>
+  quest <tab> step <tab> flags`; a file that cannot be read is never written over, and a line that is not understood is written back. `Quests.*`, `QuestWire.*`, `QuestSession.*`.
+  `sim::ReadsBoard` is the one rule for a use that reads the board: `Hold.ACrateOrAWallBeforeTheTallyBoardHidesIt`.
 - Siege (fight.md "Siege"): the sanctum is the hollowkeep template's (`RegionTemplate::sanctumMin` / `sanctumMax`,
   `sim::InSanctum` of the feet's voxel); the hold is the server's only (`sim::StepRound`'s `inSanctum`, `Round::holdSince`;
   continuous: a defender inside or no attacker breaks it); kills never end a siege, the time wins for team 1. A siege
@@ -267,7 +280,7 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   `KillNotice`, [chr-3]'s `GoblinStates`, [castle-7]'s `SiegeMark`), `sim::DamageCause`, `sim::GameMode`, `sim::RoundPhase`, `sim::RoundEnd`, [mech-1]'s `sim::UseResult` and `sim::HoldEnd`, the refusal, template
   (`sim::RegionTemplateId`) and generator values, `EntityKind` (with [mech-1]'s `Mechanism`), `scene::DespawnReason`, `PlayerButton`,
   `ChunkRequestReason`, `TerrainCode`, and the order of `net::ForEachEnteringChunk` (a `TerrainAck` codes the
-  entering cells in it). Any byte change bumps `net::kProtocolVersion` (37: [pz-2] `MechanismKind` 7-11 with the puzzle block; 36: Ice Peaks' `DamageCause::Frost` 10 and `Map_Spike` 17; 35: `Welcome::maxWindowChunks`, the client window limit; 34: [trap-1] `DamageCause::Trap` 8, `MechanismKind` 12 `Drop` and 16 `Blade`; 33: [foe-2] / [foe-3] the record's kind byte, `FoeThrows` 32, the gang's actions, `DamageCause::Gang` 9; 32: [spread-S2] `Map_Burn` 16 and more Turning maps; 31: a zone's spared players, `Zone::spared`; 30: the owner block's fight flag `kLeashed` 8; 27: [castle-6]'s castle tail, side tag, `SpawnChoice` 30,
+  entering cells in it). Any byte change bumps `net::kProtocolVersion` (38: [pz-3] `Hello::name` and `QuestState` 33; 37: [pz-2] `MechanismKind` 7-11 with the puzzle block; 36: Ice Peaks' `DamageCause::Frost` 10 and `Map_Spike` 17; 35: `Welcome::maxWindowChunks`, the client window limit; 34: [trap-1] `DamageCause::Trap` 8, `MechanismKind` 12 `Drop` and 16 `Blade`; 33: [foe-2] / [foe-3] the record's kind byte, `FoeThrows` 32, the gang's actions, `DamageCause::Gang` 9; 32: [spread-S2] `Map_Burn` 16 and more Turning maps; 31: a zone's spared players, `Zone::spared`; 30: the owner block's fight flag `kLeashed` 8; 27: [castle-6]'s castle tail, side tag, `SpawnChoice` 30,
   `Held` 15 and `Leave` 7; 26: the charged casts' `PlayerButton_Charge` 64,
   the owner block's `spellCharge`, the remote record's `charge`, `CastFx::charge`; 25: the kill marker's `killSeq`, [chr-4]'s 22 B
   goblin record, [castle-6]'s Muster and Broken, [castle-7]'s `SiegeMark` 31; 23 and 24 are retired). The values: `net/Wire.cppm`
@@ -317,7 +330,9 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   regenerated; its test prints the value), `voxel::MaterialTableHash`, `sim::kPlayerRuleRevision` and
   `voxel::kLandGoldenHash` (the world map's bake, starter region and sampling: `kLandBakeGoldenHash`,
   `kLandStarterGoldenHash`, `kLandSamplingGoldenHash`, and Hollowkeep's plan: `kFortGoldenHash`, `Fort.GoldenHash`; the wayside structures: `kLandStructuresGoldenHash`, `LandStructures.GoldenHash`;
-  a change to the land or fort code updates the one its test prints).
+  a change to the land or fort code updates the one its test prints). A `Cavern` record's rough walls come from an
+  integer hash of its cells, so every machine stamps the same mine: `LandStructures.GoblinDungeonGoldenHash` hashes its
+  stamped chunks too, not its records alone.
   `Terrain.GeneratorGoldenHashNamesTheGoldenTables`, `SessionFile.BuildHashSeesTheMaterialTable`,
   `SessionFile.BuildHashSeesTheLandGoldenHash`, `Land.BakeGoldenHash`, `LandStarter.GoldenHash`, `LandSampling.GoldenHash`.
 - A land region's map never travels (land.md "Decision" 3): the server bakes it from its session file's `land_map`,

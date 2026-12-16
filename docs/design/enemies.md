@@ -98,8 +98,9 @@ captured whole in one server tick; the server now also limits captures in its ow
   50), rounded up, so the bytes and the blood stages' fractions hold with no wire change.
 - The slam grows with the body: `slamTrigger` 2.6 -> 3.0 m, `slamRadius` 3.5 -> 4.0 m (damage unchanged: 24 to 8).
   Its push zone follows (`GoblinSlamZone`).
-- The dungeon: the boss hall is 5 m high and the tunnels 2.75 m; the bench's reach check walks the chief's capsule
-  (1.65 x 0.53 m) from the boss hall to the guard room, so a chief that chases can follow (land.md "The goblin dungeon").
+- The mine: the Mother Lode (the chief's hall) is 14 m high and the low drift 3.5 m; a test walks the chief's capsule
+  (1.65 x 0.53 m) over the whole hall and up the low drift to the Great Dig, so a chief that chases can follow
+  (goblin-mines.md).
 
 **Goblins take each spell's own damage** (the Fight contract: goblins are the server's, damage through `DealDamage`).
 - `GoblinSpell` / `OfflineSpell`'s flat 25 goes. Each spell's damage to a goblin is what it deals to a player:

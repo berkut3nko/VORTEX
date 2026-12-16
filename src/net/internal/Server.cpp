@@ -42,6 +42,7 @@ namespace vortex::net {
     Server::Impl::Impl(ServerSettings s, ITransport& t) : settings(std::move(s)), transport(t), region(settings.session.region) {}
 
     Server::Impl::~Impl() {
+        SaveQuests();
         // The scene is cleared when the simulation goes: no despawn may reach a zone already gone.
         for (const std::unique_ptr<Zone>& z : zoneSet.zones)
             if (z->simulation) z->simulation->Scene().Registry().on_destroy<scene::NetId>().disconnect<&Zone::OnNetIdDestroyed>(*z);
@@ -740,7 +741,8 @@ namespace vortex::net {
         s.BuildYard();
         if (s.failed) return false;
         s.StartVillage();   // the village zone and its gate doors (a land world server with sim zones)
-        s.StartDoors();     // the building doors of the land structures (a land world server with sim zones)
+        s.StartDoors();     // the building doors of the land structures (a land world server with sim zones), and its quests
+        s.LoadQuests();
         s.probes = ProbeChunks(s.region, *generator);
         // Stage 8: the spawn's colliders, built once now and kept (ColliderFocus): a join never cooks them.
         {
@@ -817,6 +819,7 @@ namespace vortex::net {
         }
         s.StepGoblins();   // [chr-3] after the fight: they see this tick's players (in the sim zone that holds the dungeon)
         s.StepGang();      // [foe-3] the gang, in the sim zone that holds its camp
+        s.StepQuests();    // [pz-3] after the fight: the dead make no progress
         s.SendGoblins();   // every 6th tick, the goblins and the gang near each client
         lap(5);
         const uint32_t tick = s.Tick();

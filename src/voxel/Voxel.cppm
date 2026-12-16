@@ -15,6 +15,7 @@ export import :trace;
 export import :generator;
 export import :region;
 export import :world;
+export import :camerawater;
 export import :fort;
 export import :landstructures;
 export import :landrelief;

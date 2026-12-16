@@ -85,6 +85,7 @@ namespace {
         {"u_Hud", 10, BindingType::StorageBuffer, "HudBuffer"},
         {"u_FogPuffs", 11, BindingType::StorageBuffer, "FogPuffBuffer"},
         {"u_Map", 12, BindingType::StorageBuffer, "MapBuffer"},
+        {"u_Liquid", 13, BindingType::StorageBuffer, "LiquidMaskBuffer"},
     };
     constexpr uint32_t kFirstTextureBinding = 16;
 
@@ -127,6 +128,12 @@ namespace {
              {{16, "u_GMaterial"}, {17, "u_GNormal"}, {18, "u_GDepth"}, {19, "u_Lighting"}, {20, "u_LightCount"}, {21, "u_LandTint"}}},
             {"composite_fog", "fullscreen.vert", "composite_fog.frag", {"u_Frame", "u_Materials", "u_Lights", "u_FogPuffs"},
              {{16, "u_GMaterial"}, {17, "u_GNormal"}, {18, "u_GDepth"}, {19, "u_Lighting"}, {20, "u_LightCount"}, {21, "u_LandTint"}}},
+            {"gbuffer_world_water", "fullscreen.vert", "gbuffer_world_water.frag", With(kTraceBuffers, {"u_Liquid"}), {}},
+            {"lighting_water", "fullscreen.vert", "lighting_water.frag", With(kTraceBuffers, {"u_Materials", "u_Lights", "u_Liquid"}),
+             {{16, "u_GMaterial"}, {17, "u_GNormal"}, {18, "u_GDepth"}, {19, "u_GVelocity"},
+              {20, "u_PrevLighting"}, {21, "u_PrevLightCount"}, {22, "u_PrevDepth"}, {23, "u_PrevNormal"}}},
+            {"composite_water", "fullscreen.vert", "composite_water.frag", {"u_Frame", "u_Materials", "u_Lights"},
+             {{16, "u_GMaterial"}, {17, "u_GNormal"}, {18, "u_GDepth"}, {19, "u_Lighting"}, {20, "u_LightCount"}, {21, "u_LandTint"}}},
             {"particles", "particles.vert", "particles.frag", {"u_Frame", "u_Particles", "u_FogPuffs"}, {}},
             {"taa", "fullscreen.vert", "taa.frag", {"u_Frame"},
              {{16, "u_Color"}, {17, "u_History"}, {18, "u_GVelocity"}, {19, "u_GDepth"}}},
@@ -139,7 +146,8 @@ namespace {
 
     const char* const kShaderFiles[] = {
         "fullscreen.vert", "gbuffer_world.frag", "gbuffer_object.vert", "gbuffer_object_front.frag",
-        "gbuffer_object_inside.frag", "lighting.frag", "composite.frag", "composite_fog.frag", "particles.vert",
+        "gbuffer_object_inside.frag", "lighting.frag", "composite.frag", "composite_fog.frag",
+        "gbuffer_world_water.frag", "lighting_water.frag", "composite_water.frag", "particles.vert",
         "particles.frag", "taa.frag", "present.frag", "luma.frag", "hud.vert", "hud.frag",
     };
 
@@ -413,7 +421,7 @@ TEST(ShaderContract, StagesOfAPipelineAgreeOnSharedBindings) {
 }
 
 TEST(ShaderContract, GBufferShadersWriteTheGBuffer) {
-    for (const char* file : {"gbuffer_world.frag", "gbuffer_object_front.frag", "gbuffer_object_inside.frag"}) {
+    for (const char* file : {"gbuffer_world.frag", "gbuffer_world_water.frag", "gbuffer_object_front.frag", "gbuffer_object_inside.frag"}) {
         LOAD_SHADER(r, file);
         EXPECT_EQ(r.outputs.size(), 3u) << file;
         ExpectOutput(r, 0, OutputBaseType::UInt, 1, file);     // R32_UINT material
@@ -424,15 +432,17 @@ TEST(ShaderContract, GBufferShadersWriteTheGBuffer) {
 }
 
 TEST(ShaderContract, LightingWritesIrradianceAndCount) {
-    LOAD_SHADER(r, "lighting.frag");
-    EXPECT_EQ(r.outputs.size(), 2u);
-    ExpectOutput(r, 0, OutputBaseType::Float, 4, "lighting.frag");   // RGBA16F
-    ExpectOutput(r, 1, OutputBaseType::Float, 1, "lighting.frag");   // R8_UNORM
-    EXPECT_FALSE(r.writesDepth) << "the lighting pass has no depth attachment";
+    for (const char* file : {"lighting.frag", "lighting_water.frag"}) {
+        LOAD_SHADER(r, file);
+        EXPECT_EQ(r.outputs.size(), 2u);
+        ExpectOutput(r, 0, OutputBaseType::Float, 4, file);   // RGBA16F
+        ExpectOutput(r, 1, OutputBaseType::Float, 1, file);   // R8_UNORM
+        EXPECT_FALSE(r.writesDepth) << "the lighting pass has no depth attachment";
+    }
 }
 
 TEST(ShaderContract, SingleTargetPassesWriteOneFloatColour) {
-    for (const char* file : {"composite.frag", "composite_fog.frag", "particles.frag", "taa.frag", "present.frag", "hud.frag"}) {
+    for (const char* file : {"composite.frag", "composite_fog.frag", "composite_water.frag", "particles.frag", "taa.frag", "present.frag", "hud.frag"}) {
         LOAD_SHADER(r, file);
         ASSERT_EQ(r.outputs.size(), 1u) << file;
         EXPECT_EQ(r.outputs[0].location, 0u) << file;
@@ -440,7 +450,7 @@ TEST(ShaderContract, SingleTargetPassesWriteOneFloatColour) {
         EXPECT_EQ(r.outputs[0].components, 4u) << file;
     }
     // These passes render without a depth attachment, so they cannot write depth.
-    for (const char* file : {"composite.frag", "composite_fog.frag", "taa.frag", "present.frag", "hud.frag"}) {
+    for (const char* file : {"composite.frag", "composite_fog.frag", "composite_water.frag", "taa.frag", "present.frag", "hud.frag"}) {
         LOAD_SHADER(r, file);
         EXPECT_FALSE(r.writesDepth) << file;
     }
@@ -471,7 +481,7 @@ TEST(LayoutContract, FrameUniformsMatchTheGlslBlock) {
         const BlockLayout& block = *blockPtr;
         SCOPED_TRACE(file);
 
-        EXPECT_EQ(block.members.size(), 43u);
+        EXPECT_EQ(block.members.size(), 44u);
         EXPECT_EQ(block.arrayStride, 0u);
 #define VX_EXPECT_FRAME_MEMBER(member) ExpectMember(block, #member, offsetof(FrameUniforms, member))
         VX_EXPECT_FRAME_MEMBER(viewProj);
@@ -517,6 +527,7 @@ TEST(LayoutContract, FrameUniformsMatchTheGlslBlock) {
         VX_EXPECT_FRAME_MEMBER(lightFloor);
         VX_EXPECT_FRAME_MEMBER(landTintMap);
         VX_EXPECT_FRAME_MEMBER(landTintParams);
+        VX_EXPECT_FRAME_MEMBER(underwater);
 #undef VX_EXPECT_FRAME_MEMBER
 
         // The members are declared in the same order as in C++ and the block is as large as the struct.
@@ -524,7 +535,7 @@ TEST(LayoutContract, FrameUniformsMatchTheGlslBlock) {
             EXPECT_LT(block.members[i - 1].offset, block.members[i].offset) << block.members[i].name;
         }
         if (!block.members.empty()) {
-            EXPECT_EQ(block.members.back().name, "landTintParams");
+            EXPECT_EQ(block.members.back().name, "underwater");
             EXPECT_EQ(block.members.back().offset + sizeof(glm::vec4), sizeof(FrameUniforms));
         }
     }
@@ -832,8 +843,8 @@ TEST(LayoutContract, StructLayoutsAgreeAcrossShaders) {
 }
 
 TEST(LayoutContract, WordBuffersAreTightlyPacked) {
-    // u_Grid / u_Occ / u_Ids / u_DrawList are `uint data[]`: the array starts at offset 0.
-    for (const std::string_view blockName : {"WorldGridBuffer", "ChunkOccBuffer", "ChunkIdBuffer", "DrawListBuffer"}) {
+    // u_Grid / u_Occ / u_Ids / u_Liquid / u_DrawList are `uint data[]`: the array starts at offset 0.
+    for (const std::string_view blockName : {"WorldGridBuffer", "ChunkOccBuffer", "ChunkIdBuffer", "LiquidMaskBuffer", "DrawListBuffer"}) {
         const BlockLayout* layout = FindBlockInAnyShader(blockName, false);
         ASSERT_NE(layout, nullptr) << blockName;
         ASSERT_EQ(layout->members.size(), 1u) << blockName;

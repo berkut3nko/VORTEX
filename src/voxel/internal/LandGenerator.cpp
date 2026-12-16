@@ -8,6 +8,7 @@ module;
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <unordered_map>
 #include <utility>
@@ -450,7 +451,7 @@ namespace vortex::voxel {
 
         class LandGenerator final : public IWorldGenerator {
         public:
-            LandGenerator(std::shared_ptr<const LandMap> map, const LandGeneratorSettings& settings)
+            LandGenerator(std::shared_ptr<const LandMap> map, const LandGeneratorSettings& settings, std::optional<LandRelief> relief = std::nullopt)
                 : m_Map(std::move(map)), m_S(settings), m_Sampler(*m_Map, m_S), m_Inv(1.0f / settings.voxelSize) {
                 float lo = 0.0f, hi = 0.0f;
                 for (size_t i = 0; i < m_Map->heights.size(); ++i) {
@@ -477,7 +478,7 @@ namespace vortex::voxel {
                     }
                 }
                 if (settings.structures) m_Structures = PlanLandStructures(*m_Map, settings);
-                m_Relief = PlanLandRelief(*m_Map, settings, m_Fort, m_Structures);
+                m_Relief = relief ? std::move(*relief) : PlanLandRelief(*m_Map, settings, m_Fort, m_Structures);
                 m_Sampler.SetRelief(&m_Relief);
                 for (const LandStructureSite& site : m_Structures.sites) {
                     m_Bounds.min = std::min(m_Bounds.min, float(site.min.y) * settings.voxelSize);
@@ -1529,6 +1530,10 @@ namespace vortex::voxel {
 
     std::shared_ptr<IWorldGenerator> CreateLandGenerator(std::shared_ptr<const LandMap> map, const LandGeneratorSettings& settings) {
         return std::make_shared<LandGenerator>(std::move(map), settings);
+    }
+
+    std::shared_ptr<IWorldGenerator> CreateLandGenerator(std::shared_ptr<const LandMap> map, const LandGeneratorSettings& settings, LandRelief relief) {
+        return std::make_shared<LandGenerator>(std::move(map), settings, std::move(relief));
     }
 
     float LandCoarseHeight(const LandMap& map, float mx, float mz) { return CoarseHeight(map, mx, mz); }

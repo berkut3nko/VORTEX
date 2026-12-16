@@ -4,6 +4,7 @@ module;
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <climits>
@@ -11,11 +12,15 @@ module;
 #include <cstdint>
 #include <format>
 #include <initializer_list>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
 
 module vortex.voxel;
+
+import vortex.core;
+import vortex.math;
 
 namespace vortex::voxel {
 
@@ -48,6 +53,59 @@ namespace vortex::voxel {
             return std::bit_cast<int32_t>(v);
         }
         constexpr size_t kExploredHeaderBytes = 4 + 2 + 2 + 2 + 4 + 4;
+
+        /// The voxel that texel `t` of an axis samples (docs/design/map.md "Texel").
+        int SampleVoxel(int origin, int t, double voxelSize) { return static_cast<int>(std::floor((origin + t + 0.5) / voxelSize)); }
+
+        /// The texels of one axis whose sample voxel lies in chunk `chunk`, and those voxels inside the chunk. Returns how many.
+        int TexelsOfChunk(double voxelSize, int chunk, int origin, int size, std::array<int, 8>& tex, std::array<int, 8>& local) {
+            int n = 0;
+            const int lo = chunk * kChunkSize;
+            int t = std::max(0, static_cast<int>(std::ceil(lo * voxelSize - origin - 0.5)) - 1);
+            for (; t < size && n < 8; ++t) {
+                const int v = SampleVoxel(origin, t, voxelSize);
+                if (v < lo) continue;
+                if (v >= lo + kChunkSize) break;
+                tex[static_cast<size_t>(n)] = t;
+                local[static_cast<size_t>(n)] = v - lo;
+                ++n;
+            }
+            return n;
+        }
+
+        uint16_t HeightDm(double topMetres, float baseMetres) {
+            return static_cast<uint16_t>(std::clamp(std::round((topMetres - static_cast<double>(baseMetres)) * 10.0), 0.0, 65535.0));
+        }
+
+        struct TopVoxel {
+            int y = INT_MIN;   ///< world voxel row; INT_MIN: nothing solid
+            uint8_t id = 0;
+        };
+
+        /// The top solid voxel of each local column `at` (x, z) of chunk column (cx, cz), straight from the generator.
+        void GeneratedTops(const IWorldGenerator& generator, int cx, int cz, std::span<const glm::ivec2> at, std::span<TopVoxel> out, Chunk& scratch) {
+            std::fill(out.begin(), out.end(), TopVoxel{});
+            const ColumnClass column = generator.ClassifyColumn(cx, cz);
+            if (!column.known) return;
+            size_t open = at.size();
+            for (int row = column.emptyFrom - 1; row >= column.solidBelow && open > 0; --row) {
+                scratch.Clear();
+                const ChunkContent content = generator.Generate(glm::ivec3(cx, row, cz), scratch);
+                if (content.kind == ChunkKind::Empty) continue;
+                for (size_t i = 0; i < at.size(); ++i) {
+                    if (out[i].id != 0) continue;
+                    for (int y = kChunkSize - 1; y >= 0; --y) {
+                        const uint8_t id = content.kind == ChunkKind::Uniform ? content.uniformId : scratch.Get(at[i].x, y, at[i].y);
+                        if (id == 0) continue;
+                        out[i] = {row * kChunkSize + y, id};
+                        --open;
+                        break;
+                    }
+                }
+            }
+            for (TopVoxel& top : out)
+                if (top.id == 0) top = {column.solidBelow * kChunkSize - 1, column.solidId};
+        }
     }
 
     // --- extent ------------------------------------------------------------------------------------------------------
@@ -152,6 +210,47 @@ namespace vortex::voxel {
                 if (rel.x < 0 || rel.y < 0 || rel.x >= extent.sizeMetres.x || rel.y >= extent.sizeMetres.y) continue;
                 out.push_back(std::move(mark));
             }
+        return out;
+    }
+
+    // --- the starter location ----------------------------------------------------------------------------------------
+
+    std::vector<glm::ivec2> StarterCells(const LandMap& map, const LandGeneratorSettings& settings, const MapExtent& extent,
+                                         const LandStructures* structures) {
+        std::vector<glm::ivec2> out;
+        if (map.starterRegion == 0 || map.regions.empty()) return out;
+        const glm::ivec2 cells = extent.sizeMetres / kMapCellMetres;
+        std::vector<uint8_t> open(static_cast<size_t>(cells.x) * static_cast<size_t>(cells.y), 0);
+        const auto disc = [&](glm::vec2 metres) {
+            const glm::ivec2 c(static_cast<int>(std::floor((metres.x - static_cast<float>(extent.originMetres.x)) / kMapCellMetres)),
+                               static_cast<int>(std::floor((metres.y - static_cast<float>(extent.originMetres.y)) / kMapCellMetres)));
+            const int r = kMapRevealCells;
+            for (int z = std::max(0, c.y - r); z <= std::min(cells.y - 1, c.y + r); ++z)
+                for (int x = std::max(0, c.x - r); x <= std::min(cells.x - 1, c.x + r); ++x)
+                    if ((x - c.x) * (x - c.x) + (z - c.y) * (z - c.y) <= r * r)
+                        open[static_cast<size_t>(x) + static_cast<size_t>(z) * static_cast<size_t>(cells.x)] = 1;
+        };
+        const auto inRegion = [&](int x, int z) {
+            return x >= 0 && z >= 0 && x < map.width && z < map.height && map.regions[map.Index(x, z)] == map.starterRegion;
+        };
+        for (int z = 0; z < cells.y; ++z)
+            for (int x = 0; x < cells.x; ++x) {
+                const glm::vec2 at = (glm::vec2(extent.originMetres + glm::ivec2(x, z) * kMapCellMetres) + 0.5f * static_cast<float>(kMapCellMetres) - settings.origin) / map.cellSize;
+                if (inRegion(static_cast<int>(std::floor(at.x)), static_cast<int>(std::floor(at.y))))
+                    open[static_cast<size_t>(x) + static_cast<size_t>(z) * static_cast<size_t>(cells.x)] = 1;
+            }
+        // The disc round a cell inside the region adds nothing to the discs round the region's edge.
+        for (int z = 0; z < map.height; ++z)
+            for (int x = 0; x < map.width; ++x)
+                if (inRegion(x, z) && !(inRegion(x - 1, z) && inRegion(x + 1, z) && inRegion(x, z - 1) && inRegion(x, z + 1)))
+                    disc(settings.origin + (glm::vec2(static_cast<float>(x), static_cast<float>(z)) + 0.5f) * map.cellSize);
+        for (const LandRoad& road : map.roads)
+            for (size_t k = 0; k < road.x.size(); ++k)
+                if (k % kMapCellMetres == 0 || k + 1 == road.x.size()) disc(settings.origin + glm::vec2(road.x[k], road.z[k]));
+        for (const MapLandmark& mark : LandLandmarks(map, settings, extent, structures)) disc(glm::vec2(mark.metres) + 0.5f);
+        for (int z = 0; z < cells.y; ++z)
+            for (int x = 0; x < cells.x; ++x)
+                if (open[static_cast<size_t>(x) + static_cast<size_t>(z) * static_cast<size_t>(cells.x)] != 0) out.push_back({x, z});
         return out;
     }
 
@@ -390,24 +489,9 @@ namespace vortex::voxel {
     bool MapBaker::BakeColumn(const World& world, int cx, int cz) {
         const MapExtent& e = m_Image.Extent();
         const double vs = static_cast<double>(world.VoxelSize());
-        // The texels whose sample voxel column lies in this chunk column, per axis.
-        const auto range = [vs](int chunk, int origin, int size, std::array<int, 8>& tex, std::array<int, 8>& local) {
-            int n = 0;
-            const int lo = chunk * kChunkSize;
-            int t = std::max(0, static_cast<int>(std::ceil(lo * vs - origin - 0.5)) - 1);
-            for (; t < size && n < 8; ++t) {
-                const int v = static_cast<int>(std::floor((origin + t + 0.5) / vs));
-                if (v < lo) continue;
-                if (v >= lo + kChunkSize) break;
-                tex[static_cast<size_t>(n)] = t;
-                local[static_cast<size_t>(n)] = v - lo;
-                ++n;
-            }
-            return n;
-        };
         std::array<int, 8> tx{}, lx{}, tz{}, lz{};
-        const int nx = range(cx, e.originMetres.x, e.sizeMetres.x, tx, lx);
-        const int nz = range(cz, e.originMetres.y, e.sizeMetres.y, tz, lz);
+        const int nx = TexelsOfChunk(vs, cx, e.originMetres.x, e.sizeMetres.x, tx, lx);
+        const int nz = TexelsOfChunk(vs, cz, e.originMetres.y, e.sizeMetres.y, tz, lz);
         if (nx == 0 || nz == 0) return false;
         const int top = world.ColumnTopRow(cx, cz);
         if (top < 0) return false;
@@ -467,8 +551,7 @@ namespace vortex::voxel {
                 const Sample& s = samples[static_cast<size_t>(i + j * nx)];
                 MapTexel t;
                 if (!s.open) {
-                    const double dm = std::round(((s.y + 1) * vs - static_cast<double>(e.heightBaseMetres)) * 10.0);
-                    t.heightDm = static_cast<uint16_t>(std::clamp(dm, 0.0, 65535.0));
+                    t.heightDm = HeightDm((s.y + 1) * vs, e.heightBaseMetres);
                     t.id = s.id;
                 }
                 t.known = true;
@@ -557,6 +640,162 @@ namespace vortex::voxel {
         const uint32_t n = m_Explored.RevealAll(&m_NewCells);
         MarkExplored(m_NewCells);
         return n;
+    }
+
+    MapSurveyStats MapBaker::OpenStarterArea(const std::shared_ptr<const LandMap>& map, const LandGeneratorSettings& land,
+                                             const LandStructures& structures, const IWorldGenerator& generator, JobSystem& jobs) {
+        MapSurveyStats stats;
+        if (!m_Running || map == nullptr) return stats;
+        const auto start = std::chrono::steady_clock::now();
+        const std::vector<glm::ivec2> cells = StarterCells(*map, land, m_Image.Extent(), &structures);
+        stats.starterCells = static_cast<uint32_t>(cells.size());
+        for (const glm::ivec2 c : cells) m_Explored.Set(c.x, c.y);
+        MarkExplored(cells);
+        Survey(map, land, structures, generator, jobs, stats);
+        for (const glm::ivec2 c : cells)
+            for (int z = c.y * kMapCellMetres; z < (c.y + 1) * kMapCellMetres; ++z)
+                for (int x = c.x * kMapCellMetres; x < (c.x + 1) * kMapCellMetres; ++x)
+                    stats.unknown += (m_Image.Texel(x, z) & (kMapKnown | kMapExplored)) != (kMapKnown | kMapExplored) ? 1u : 0u;
+        stats.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        return stats;
+    }
+
+    void MapBaker::Survey(const std::shared_ptr<const LandMap>& map, const LandGeneratorSettings& land, const LandStructures& structures,
+                          const IWorldGenerator& generator, JobSystem& jobs, MapSurveyStats& stats) {
+        const MapExtent& e = m_Image.Extent();
+        const int width = m_Image.Width(), height = m_Image.Height();
+        const double vs = static_cast<double>(land.voxelSize);
+        const float inv = 1.0f / land.voxelSize;
+        std::vector<uint32_t> words(static_cast<size_t>(width) * static_cast<size_t>(height), 0);   // 0: not surveyed
+        const auto wanted = [&](int tx, int tz) {
+            return m_Explored.Test(tx / kMapCellMetres, tz / kMapCellMetres) && (m_Image.Texel(tx, tz) & kMapKnown) == 0;
+        };
+        const auto write = [&](int tx, int tz, double topMetres, uint8_t id) {
+            words[static_cast<size_t>(tx) + static_cast<size_t>(tz) * static_cast<size_t>(width)] =
+                PackMapTexel({HeightDm(topMetres, e.heightBaseMetres), id, true, true});
+        };
+        const auto chunksOf = [](int origin, int size, double voxelSize) {
+            return glm::ivec2(math::FloorDiv(SampleVoxel(origin, 0, voxelSize), kChunkSize),
+                              math::FloorDiv(SampleVoxel(origin, size - 1, voxelSize), kChunkSize) + 1);
+        };
+
+        // The open ground: the same generator with large voxels, on the world's relief.
+        const FortPlan fort = land.fort ? PlanFort(*map, land) : FortPlan{};
+        const LandRelief relief = PlanLandRelief(*map, land, fort, structures);
+        LandGeneratorSettings coarse = land;
+        coarse.voxelSize = kSurveyVoxel;
+        coarse.fort = false;
+        coarse.structures = false;
+        const std::shared_ptr<IWorldGenerator> ground = CreateLandGenerator(map, coarse, relief);
+        const double cs = static_cast<double>(kSurveyVoxel);
+        std::vector<uint8_t> raised(words.size(), 0);   // the top stands more than 1 m over the ground: a tree or a rock
+        constexpr int side = static_cast<int>(kChunkSize * kSurveyVoxel);   // metres
+        const glm::ivec2 rangeX = chunksOf(e.originMetres.x, width, cs), rangeZ = chunksOf(e.originMetres.y, height, cs);
+        const size_t across = static_cast<size_t>(rangeX.y - rangeX.x);
+        jobs.ParallelFor(across * static_cast<size_t>(rangeZ.y - rangeZ.x), 1, [&](size_t begin, size_t end) {
+            const auto scratch = std::make_unique<Chunk>();
+            std::vector<glm::ivec2> texels, at;
+            std::vector<TopVoxel> tops;
+            for (size_t k = begin; k < end; ++k) {
+                const glm::ivec2 c(rangeX.x + static_cast<int>(k % across), rangeZ.x + static_cast<int>(k / across));
+                texels.clear();
+                at.clear();
+                for (int z = 0; z < side; ++z)
+                    for (int x = 0; x < side; ++x) {
+                        const glm::ivec2 t = c * side + glm::ivec2(x, z) - e.originMetres;
+                        if (t.x < 0 || t.y < 0 || t.x >= width || t.y >= height || !wanted(t.x, t.y)) continue;
+                        texels.push_back(t);
+                        at.push_back({SampleVoxel(0, x, cs), SampleVoxel(0, z, cs)});
+                    }
+                if (texels.empty()) continue;
+                tops.resize(at.size());
+                GeneratedTops(*ground, c.x, c.y, at, tops, *scratch);
+                for (size_t i = 0; i < texels.size(); ++i) {
+                    if (tops[i].id == 0) continue;
+                    // The ground and water rows of the world's own voxel column, so heights and contours join the bake's.
+                    const float x = (static_cast<float>(SampleVoxel(e.originMetres.x, texels[i].x, vs)) + 0.5f) * land.voxelSize;
+                    const float z = (static_cast<float>(SampleVoxel(e.originMetres.y, texels[i].y, vs)) + 0.5f) * land.voxelSize;
+                    const float level = LandWaterLevel(*map, land, x, z), surface = LandReliefHeight(*map, land, relief, x, z);
+                    const double dry = std::floor(surface * inv) * vs;
+                    const double wet = level > kNoLandWater ? std::floor(level * inv) * vs : dry;
+                    const double top = std::max(dry, wet), voxelTop = (tops[i].y + 1) * cs;
+                    if (std::abs(voxelTop - top) > 1.0) {
+                        write(texels[i].x, texels[i].y, voxelTop, tops[i].id);
+                        if (voxelTop > top) raised[static_cast<size_t>(texels[i].x) + static_cast<size_t>(texels[i].y) * static_cast<size_t>(width)] = 1;
+                    } else if (wet > dry && std::floor(level / kSurveyVoxel) <= std::floor(surface / kSurveyVoxel)) {
+                        write(texels[i].x, texels[i].y, top, land.materials.water);   // too shallow for a large water voxel
+                    } else {
+                        // A deck, a reed or a rock in the water keeps its own material.
+                        write(texels[i].x, texels[i].y, top, tops[i].id);
+                    }
+                }
+            }
+        });
+
+        // Hollowkeep and the structures, as the world makes them. The large voxels know nothing of them, and the world grows
+        // no tree within a few metres of them: so are the columns near them where the large voxels put a tree.
+        const glm::ivec2 builtX = chunksOf(e.originMetres.x, width, vs), builtZ = chunksOf(e.originMetres.y, height, vs);
+        const glm::ivec2 columns(builtX.y - builtX.x, builtZ.y - builtZ.x);
+        std::vector<uint8_t> touched(static_cast<size_t>(columns.x) * static_cast<size_t>(columns.y), 0), near = touched;
+        const int reach = static_cast<int>(std::ceil(kSurveyTreeReach / (static_cast<double>(kChunkSize) * vs)));
+        for (int z = 0; z < columns.y; ++z)
+            for (int x = 0; x < columns.x; ++x) {
+                const int x0 = (builtX.x + x) * kChunkSize, z0 = (builtZ.x + z) * kChunkSize;
+                int lo = 0, hi = 0;
+                if (!(fort.placed && FortRows(fort, x0, z0, x0 + kChunkSize, z0 + kChunkSize, lo, hi)) &&
+                    !(land.structures && LandStructureRows(structures, x0, z0, x0 + kChunkSize, z0 + kChunkSize, lo, hi)))
+                    continue;
+                touched[static_cast<size_t>(x) + static_cast<size_t>(z) * static_cast<size_t>(columns.x)] = 1;
+                for (int nz = std::max(0, z - reach); nz <= std::min(columns.y - 1, z + reach); ++nz)
+                    for (int nx = std::max(0, x - reach); nx <= std::min(columns.x - 1, x + reach); ++nx)
+                        near[static_cast<size_t>(nx) + static_cast<size_t>(nz) * static_cast<size_t>(columns.x)] = 1;
+            }
+        std::vector<glm::ivec2> built;
+        for (int z = 0; z < columns.y; ++z)
+            for (int x = 0; x < columns.x; ++x) {
+                const size_t i = static_cast<size_t>(x) + static_cast<size_t>(z) * static_cast<size_t>(columns.x);
+                bool exact = touched[i] != 0;
+                if (!exact && near[i] != 0) {
+                    std::array<int, 8> tx{}, tz{}, local{};
+                    const int nx = TexelsOfChunk(vs, builtX.x + x, e.originMetres.x, width, tx, local);
+                    const int nz = TexelsOfChunk(vs, builtZ.x + z, e.originMetres.y, height, tz, local);
+                    for (size_t b = 0; b < static_cast<size_t>(nz) && !exact; ++b)
+                        for (size_t a = 0; a < static_cast<size_t>(nx) && !exact; ++a)
+                            exact = raised[static_cast<size_t>(tx[a]) + static_cast<size_t>(tz[b]) * static_cast<size_t>(width)] != 0;
+                }
+                if (exact) built.push_back({builtX.x + x, builtZ.x + z});
+            }
+        std::atomic<uint32_t> builtColumns{0};
+        jobs.ParallelFor(built.size(), 4, [&](size_t begin, size_t end) {
+            const auto scratch = std::make_unique<Chunk>();
+            for (size_t k = begin; k < end; ++k) {
+                std::array<int, 8> tx{}, lx{}, tz{}, lz{};
+                const int nx = TexelsOfChunk(vs, built[k].x, e.originMetres.x, width, tx, lx);
+                const int nz = TexelsOfChunk(vs, built[k].y, e.originMetres.y, height, tz, lz);
+                std::array<glm::ivec2, 64> texels, at;
+                std::array<TopVoxel, 64> tops;
+                size_t n = 0;
+                for (size_t j = 0; j < static_cast<size_t>(nz); ++j)
+                    for (size_t i = 0; i < static_cast<size_t>(nx); ++i) {
+                        if (!wanted(tx[i], tz[j])) continue;
+                        texels[n] = {tx[i], tz[j]};
+                        at[n++] = {lx[i], lz[j]};
+                    }
+                if (n == 0) continue;
+                GeneratedTops(generator, built[k].x, built[k].y, std::span(at).first(n), std::span(tops).first(n), *scratch);
+                for (size_t i = 0; i < n; ++i)
+                    if (tops[i].id != 0) write(texels[i].x, texels[i].y, (tops[i].y + 1) * vs, tops[i].id);
+                builtColumns.fetch_add(1, std::memory_order_relaxed);
+            }
+        });
+        stats.builtColumns = builtColumns.load();
+
+        for (int z = 0; z < height; ++z)
+            for (int x = 0; x < width; ++x)
+                if (const uint32_t w = words[static_cast<size_t>(x) + static_cast<size_t>(z) * static_cast<size_t>(width)]; w != 0) {
+                    m_Image.SetTexel(x, z, w);
+                    ++stats.texels;
+                }
     }
 
     void MapBaker::ApplyExplored() {

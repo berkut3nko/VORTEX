@@ -4,8 +4,8 @@
 
 | | |
 |---|---|
-| Status | [map-1] built and measured, not reviewed (2026-12-03): "As built ([map-1])" lists where the build differs from this design. [map-2] not started. |
-| Decided | - Owner (2026-11-23), the map quiz: landmarks (castles, villages, dungeons) always marked; terrain detail only where the player has been (an explored mask, later kept in the server-held profile); "hot zones" = areas where an event will start soon; inside a fight area the minimap shows only the player and the party (finding enemies is part of the fight); minimap = a live top-down picture, full map (M) = parchment style, "but choose more optimized".<br>- Us (this design, 2026-11-24; the owner may veto): no second ray-traced view. One CPU-baked map image (per metre column: top height and top material), patched only where a chunk column changed, drawn by the HUD pipeline in two looks ("Decision" 1-7; the task pack settles the rest). |
+| Status | [map-1] built and measured, not reviewed (2026-12-03): "As built ([map-1])" lists where the build differs from this design. [map-1b] (the starter location open from the start) built and reviewed by an assistant (2026-12-15), not by the owner; owner check 85. [map-2] not started. |
+| Decided | - Owner (2026-11-23), the map quiz: landmarks (castles, villages, dungeons) always marked; terrain detail only where the player has been (an explored mask, later kept in the server-held profile); "hot zones" = areas where an event will start soon; inside a fight area the minimap shows only the player and the party (finding enemies is part of the fight); minimap = a live top-down picture, full map (M) = parchment style, "but choose more optimized".<br>- Owner (2026-12-15): "open on map whole starter locataion from start". The terrain of the starter location is on the map from the first frame, with no walk; the land outside it still opens only where the player walks ("The starter location is open"). This replaces the first decision for the starter location only.<br>- Us (this design, 2026-11-24; the owner may veto): no second ray-traced view. One CPU-baked map image (per metre column: top height and top material), patched only where a chunk column changed, drawn by the HUD pipeline in two looks ("Decision" 1-7; the task pack settles the rest). |
 | Next | The review of [map-1]; then [map-2] and [map-3] in "Stages". |
 | Open | Questions 1-5 in "Open questions" (each with the recommended answer). |
 | History | - |
@@ -167,6 +167,53 @@ so `hud.frag` always has `u_Map`.
   version, size or trailing bytes (and keeps the mask empty).
 - **Later** ([map-2]): the server-held profile stores the same bytes per region; the local file goes.
 
+## The starter location is open
+
+[map-1b]. On the world map the starter location is known and explored before the first frame, offline and in a session
+(`MapBaker::OpenStarterArea`, called once by `OpenStarterMap` in the game's `src/MapHud.cpp`). It is presentation only:
+no wire, protocol, `buildHash` or player rule change.
+
+**What it holds** (`voxel::StarterCells`). One rule, read from the land map, with no coordinates written by hand: the
+cells that a player would open who walks the whole starter region, every road and trail of the starter bake, and to
+every landmark of the map. Each step opens the normal 64 m disc (`kMapRevealCells`). So the area is the union of:
+
+1. the starter region (`LandMap::starterRegion`) and 64 m round it;
+2. 64 m round each point of `LandMap::roads` (the roads to Hollowkeep and the landing, the trails to the cave and the
+   summit);
+3. 64 m round each landmark (`LandLandmarks`: Hollowkeep's keep, the village, the goblin cave, the landing, the summit
+   tower, the shrines).
+
+On the first map the region alone does not hold the starter landmarks: it spans x -178 to 172 m and z -155 to 425 m from
+the village, Hollowkeep stands at (-188, -156), the summit tower at (-238, 156), and both are in the mountains
+region. Cells outside the map's extent are left out.
+
+**How an unvisited texel gets its height and material** (the survey, `MapBaker::Survey`). `Explored` alone shows
+nothing: a texel needs `Known`, a height and a material, and the world has not streamed the column. The survey fills
+every texel that is explored and not `Known`:
+
+- **Open ground:** a second land generator of the same map with 0.5 m voxels (`kSurveyVoxel`), without Hollowkeep and the
+  structures, but on the relief that the world has round them (`PlanLandRelief`). Its top voxel at the texel's middle
+  gives the material by the generator's own rules (cover, shore, roads, water, trees), and a change to those rules
+  changes the map with them. The height comes from `LandReliefHeight` and `LandWaterLevel`, rounded as the world's
+  voxels are, so contour lines go on over the border between surveyed and baked texels. Where the top voxel stands more
+  than 1 m away from that ground (a tree, a bridge, a rock), the voxel's own height counts.
+- **Hollowkeep and the structures:** the chunk columns that they touch (`FortRows`, `LandStructureRows`) are made by the
+  world's own generator at the world's voxel size, from the top row down to the first full hit, and sampled as the bake
+  samples them. Roofs, walls and paths are exact. So are the columns within 14 m of them (`kSurveyTreeReach`) where
+  the large voxels put a tree: the world keeps its trees a few metres away from buildings, the large voxels do not.
+
+**Later changes.** The survey marks no column as baked. When a column streams in, the normal bake replaces its texels,
+with every edit, as before. An edit in a column that the player has not been near is not on the map until then. So a
+texel stays a pure function of its column: of the generator before the visit, of the world after it.
+
+**Old `explored/` files** load as before; the starter cells are added to them, and the file saves the union. The survey
+runs after the load, so the cells of a loaded file are drawn at the start too (before, they stayed blank until the
+world streamed them again). The file's format does not change.
+
+**Cost.** Once, at the start, on the job system's threads (`JobSystem::ParallelFor`), before the first frame; nothing
+per frame. The measured time is in "Costs and their measurement". The upload keeps its budget of 64 pages a frame, so a
+1024 m map reaches the GPU in the first 17 frames.
+
 ## Landmarks
 
 `voxel::MapLandmark {MapLandmarkKind kind; glm::ivec2 metres; std::string name;}`, kinds `Castle 1`, `Village 2`,
@@ -291,6 +338,8 @@ Measured ([map-1], 2026-12-04, this PC's Intel(R) Graphics, not the UHD 620; 128
 | CPU bake, `--neck-blast --after-fill --frames 600` | 0.055-0.061 ms a frame on average; max 0.80-2.62 ms in one frame, of which the scan 0.78-2.61 ms |
 | CPU bake before the 1.0 ms cap (`--map`, 400 frames) | max 0.53-9.05 ms in one frame |
 | Memory | 4098 KiB at 1024 m (`Map: extent` line) |
+| The survey of the starter location, once at the start ([map-1b], 2026-12-15) | 635-1133 ms (5 runs) for 18 377 cells (294 032 texels, 2137 exact chunk columns) on a 16-thread laptop that other builds kept fully loaded; 274-305 ms on the same laptop with less load, before 306 of the exact columns were added. A fully explored 1024 m file: at most 4 times the open-ground part (e) |
+| The survey against the bake (`MapStarter.TheSurveyAgreesWithTheBakeThatReplacesIt`) | height within 0.3 m: 99.9 % (village), 99.3 % (castle), 93.9 % (forest edge); the same ink class: 99.6 %, 95.5 %, 97.2 % |
 
 The scan's outliers are far above the estimate (a few microseconds for the window's columns) and appear in single
 frames only: we think they are scheduler hitches on this loaded PC, but that is not proven. The UHD 620 numbers are
@@ -307,7 +356,7 @@ Where the build differs from the sections above (2026-12-03):
 1. **Extent.** Offline: 1024 m round `voxel::LandSpawn` (the village) when the game runs on the world map, else round
    the start camera. The village, Hollowkeep and the sandbox fit in it. A session takes `MapExtentOfBounds` (the play
    bounds plus 16 m, `RevealAll` at join) when the play bounds plus 32 m fit in 1024 m; otherwise 1024 m round the
-   feet at join, explored by walking. There is no `--region village` extent.
+   feet at join, explored by walking outside the starter location ([map-1b]). There is no `--region village` extent.
 2. **Landmarks** come from the world map's points (`voxel::LandLandmarks`): `HOLLOWKEEP` (at the fort plan's site, not
    the map's hint for the site), `VILLAGE`, `GOBLIN CAVE`, `SUMMIT TOWER` (summit-tower.md), `LANDING`, and
    `SHRINE` at each tally shrine (structures.md, `[site-1]`; the land plan is passed in). There is no `worldgen::PlanLandmarks`.
@@ -330,13 +379,14 @@ Where the build differs from the sections above (2026-12-03):
 | Stage | What | Wire | Gate |
 |---|---|---|---|
 | [map-1] | Built (2026-12-03). The map image, bake, explored mask (offline file), `u_Map` and the two looks, minimap, M full map, landmarks (world map points, fight sessions), party dots, hot zones from `--hot-zone`, measured costs | no | G29 |
+| [map-1b] | Built (2026-12-15), not reviewed by the owner. The starter location is known and explored from the first frame, offline and in a session ("The starter location is open") | no | G29 |
 | [map-2] | Hot zones and an area's landmarks from the event-area server state; explored cells in the server-held profile; parties replace teams in `ShowsOnMap`. After the event-area stages | one message (protocol bump at that stage) | - |
 | [map-3] | Map tiles for 1 km zones ([net-9], [wg-W5]): the image becomes a toroidal window of 256 m tiles; region names; player pins | no | - |
 
 ## Tests
 
 As built ([map-1]): `MapImage.*`, `MapBake.*`, `ExploredMask.*`, `MapPalette.*` and
-`World.ColumnRevisionFollowsEveryCellRevision` (`tests/core/MapTests.cpp`); `MapProjection.*`,
+`World.ColumnRevisionFollowsEveryCellRevision` (`tests/core/MapTests.cpp`); `MapStarter.*` (`tests/core/MapStarterTests.cpp`, [map-1b]); `MapProjection.*`,
 `HudCanvas.MapQuadPacksItsView` and `HudCanvas.CellsQuadKeepsItsBits` (`tests/core/HudTests.cpp`); the minimap row in
 `SettingsPage.*` (core); `Combat.MapShowsTeammatesOnly` (sim); `LayoutContract.HudQuadKindsMatchTheGlslConstants`,
 `LayoutContract.MapHeaderMatchesTheGlslConstants` and the updated `ShaderContract` table (graphics). Gate G29 (the
@@ -352,9 +402,16 @@ game's `--map --hot-zone` run). The worldgen test of the pack was not written: t
   and a second descriptor kind in the HUD pipeline; the HUD was built without any texture on purpose
   ([game-ui.md](game-ui.md) "Rendering and cost"). A storage buffer read with integer texel addresses does the same
   with the grid's upload code. Rejected.
-- **Baking from the generator** (`TerrainHeight`, `ClassifyColumn`) for columns never loaded: what is never loaded
-  is never explored, so it is never shown in detail; and the generator does not know edits or stamped buildings.
-  The world is the only source.
+- **Baking from the generator** for columns outside the starter location that were never loaded: what is never loaded
+  is never explored there, so it is never shown in detail. The starter location is the exception ("The starter
+  location is open").
+- **The exact bake of the whole starter location at the start**: about 35 000 chunk columns at 0.125 m, 92 us a chunk
+  and several chunks a column (e: 20 s of one thread). The survey at 0.5 m voxels gives the same picture for a small part
+  of it.
+- **A surface rule of the map's own** (biome to colour): a second copy of the generator's cover rules that goes out of
+  step with each terrain change.
+- **The whole 1024 m square open from the start**: the rule covers 28 % of it on the first map; the rest is not the starter
+  location, and the owner asked for that only.
 - **Reading `World::TakeChunkChanges`**: it has one consumer (physics); a second would starve it. The column
   revision is a read-only poll.
 - **A rotating minimap**: needs rotated icons and labels and makes landmarks at the rim move with every turn. North

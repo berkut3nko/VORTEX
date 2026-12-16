@@ -29,6 +29,8 @@ export namespace vortex::net {
     /// @brief How a Server is built: the session, the simulation sizes, and the per-tick budgets.
     struct ServerSettings {
         SessionConfig session;
+        /// [pz-3] The quest file: progress by player name (puzzles.md "Quests and progress"); empty: in memory only.
+        std::string questFile;
         /// Job threads and physics sizes; the world (voxel size, window, height range, memory
         /// only) comes from the session and sim::ServerConfig is applied on top.
         sim::SimulationConfig simulation;
@@ -577,6 +579,14 @@ export namespace vortex::net {
         std::string PuzzleLine() const;
         /// @brief The puzzle devices the sim zone of the player in `slot` holds now (0 without such a player).
         size_t PuzzleDevicesLive(uint8_t slot) const;
+        /// @brief [pz-3] The quests this server gives (a land world with sim zones: sim::MakeQuestPlan, then one per puzzle site).
+        const sim::QuestPlan& Quests() const;
+        /// @brief [pz-3] Tests: this chain in place of the map's.
+        void SetQuests(sim::QuestPlan plan);
+        /// @brief [pz-3] The progress of the player in `slot`.
+        std::vector<sim::QuestState> QuestsOf(uint8_t slot) const;
+        /// @brief [pz-3] "Quest: server: ..." (docs/verify.md), empty without quests.
+        std::string QuestLine() const;
         /// @brief The building doors the sim zone of the player in `slot` holds now (0 without such a player).
         size_t BuildingDoorsLive(uint8_t slot) const;
         /// @brief [mag-2] The `Magic: server: casts N, refused R, ops O, bytes B, scheduled S, sites C` and the `Zones:

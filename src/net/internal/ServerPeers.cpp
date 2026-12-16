@@ -437,6 +437,7 @@ namespace vortex::net {
         tickEvents |= kTickHello;
         MagicJoin(slot);
         FightJoin(p);
+        QuestJoin(p, hello.name);
         ++stats.clientsJoined;
         Log::Info("Server: client {} joined at tick {} (slot {}, join point opSeq {}, {} entities in its baseline, {} modified chunks)",
                   peer, Tick(), slot, LastOpSeq(), p.baseline.size(), eventLog.modified.size());

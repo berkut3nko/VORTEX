@@ -3,10 +3,12 @@ module;
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 export module vortex.voxel:landrelief;
 
+import :generator;
 import :land;
 import :landstructures;
 
@@ -25,6 +27,10 @@ export namespace vortex::voxel {
 
     /// @brief The shares for a map and what is planned on it. Deterministic: the server and every client build it.
     LandRelief PlanLandRelief(const LandMap& map, const LandGeneratorSettings& settings, const FortPlan& fort, const LandStructures& structures);
+
+    /// @brief A generator that stands on `relief`, not on one of its own plan: without the castle and the structures it
+    /// still makes the ground that the world has round them (the map's survey).
+    std::shared_ptr<IWorldGenerator> CreateLandGenerator(std::shared_ptr<const LandMap> map, const LandGeneratorSettings& settings, LandRelief relief);
 
     /// @brief The generated ground's height in metres: LandHeight with the relief.
     float LandReliefHeight(const LandMap& map, const LandGeneratorSettings& settings, const LandRelief& relief, float x, float z);
