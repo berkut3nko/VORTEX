@@ -364,6 +364,9 @@ export namespace vortex::voxel {
         /// @brief The library whose world palette the edits read (hardness, flags); may be null.
         const MaterialLibrary* Materials() const { return m_Materials; }
 
+        /// @brief What makes this world's untouched chunks.
+        const IWorldGenerator& Generator() const;
+
         // --- streaming -------------------------------------------------------------------
         /// @brief Recentres the window on `focus` (world metres) and advances loading. Call every frame.
         void Update(const glm::dvec3& focus);

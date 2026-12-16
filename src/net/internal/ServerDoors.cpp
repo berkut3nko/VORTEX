@@ -77,6 +77,7 @@ namespace vortex::net {
             Log::Info("Doors: the nearest to the spawn: {} {} at ({:.1f}, {:.1f}, {:.1f}) m, {:.0f} m away", voxel::LandStructureName(nearest->kind), nearest->key,
                       nearest->middle.x, nearest->middle.y, nearest->middle.z, std::sqrt(best));
         SetBuildingDoors(std::move(doors));
+        StartQuests(structures);
     }
 
     void Server::Impl::StepDoors() {

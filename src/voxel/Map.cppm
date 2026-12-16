@@ -4,14 +4,17 @@ module;
 
 #include <climits>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
 
 export module vortex.voxel:map;
 
+import vortex.core;
 import :material;
 import :chunk;
+import :generator;
 import :world;
 import :land;
 import :landstructures;
@@ -32,6 +35,8 @@ export namespace vortex::voxel {
     inline constexpr double kBakeFrameMs = 1.0;                                        ///< no new column after this much bake time in a frame
     inline constexpr uint32_t kMapKnown = 1u << 24;
     inline constexpr uint32_t kMapExplored = 1u << 25;
+    inline constexpr float kSurveyVoxel = 0.5f;                                        ///< the survey's voxels (metres; 1 / a whole number)
+    inline constexpr double kSurveyTreeReach = 14.0;                                   ///< metres from a structure that a misplaced tree can cover
     inline constexpr int kMapContourDm = 40;                                           ///< a contour line every 4 m
 
     /// @brief The map covers world x in [origin.x, origin.x + size.x) metres and z likewise, one texel per metre.
@@ -74,6 +79,14 @@ export namespace vortex::voxel {
      */
     std::vector<MapLandmark> LandLandmarks(const LandMap& map, const LandGeneratorSettings& settings, const MapExtent& extent,
                                            const LandStructures* structures = nullptr);
+
+    /**
+     * @brief The explored cells of the starter location (docs/design/map.md "The starter location is open"): the starter
+     * region, every road and trail of the starter bake and every landmark (LandLandmarks), each with the reveal disc
+     * (kMapRevealCells) round it. Only cells of `extent`, in z, then x order. Empty without a starter region.
+     */
+    std::vector<glm::ivec2> StarterCells(const LandMap& map, const LandGeneratorSettings& settings, const MapExtent& extent,
+                                         const LandStructures* structures = nullptr);
 
     /// @brief An area where an event starts soon: drawn as a pulsing ring by the map shader.
     struct MapHotZone {
@@ -160,6 +173,15 @@ export namespace vortex::voxel {
         uint32_t KnownTexels(const MapImage& image) const;
     };
 
+    /// @brief What one MapBaker::OpenStarterArea did.
+    struct MapSurveyStats {
+        uint32_t starterCells = 0;        ///< StarterCells inside the extent
+        uint32_t texels = 0;              ///< explored texels that the survey filled
+        uint32_t builtColumns = 0;        ///< chunk columns made at the world's voxel size: Hollowkeep, the structures and trees near them
+        uint32_t unknown = 0;             ///< texels of the starter cells that are still not known or not explored
+        double ms = 0.0;
+    };
+
     /// @brief Keeps a MapImage current from a World: a chunk column is baked again when its ColumnRevision changed.
     class MapBaker {
     public:
@@ -172,6 +194,14 @@ export namespace vortex::voxel {
         bool BakeColumn(const World& world, int cx, int cz);
         uint32_t Reveal(glm::dvec2 feetMetres);   ///< ExploredMask::Reveal and the texels' Explored bits
         uint32_t RevealAll();
+        /**
+         * @brief Opens the starter location: marks StarterCells explored, then surveys every explored texel the bake does
+         * not know yet from the land generator. Call it once, after ExploredMask::Decode and before the first frame.
+         * @param generator the world's own generator of `map` (with `land` its settings).
+         * @param jobs runs the survey; the call returns when it is done.
+         */
+        MapSurveyStats OpenStarterArea(const std::shared_ptr<const LandMap>& map, const LandGeneratorSettings& land,
+                                       const LandStructures& structures, const IWorldGenerator& generator, JobSystem& jobs);
         /// @brief Copies the mask's bits into the texels (after ExploredMask::Decode).
         void ApplyExplored();
         void SetLandmarks(std::vector<MapLandmark> landmarks) { m_Landmarks = std::move(landmarks); }
@@ -185,6 +215,8 @@ export namespace vortex::voxel {
     private:
         void BuildPalettes();
         void MarkExplored(std::span<const glm::ivec2> cells);
+        void Survey(const std::shared_ptr<const LandMap>& map, const LandGeneratorSettings& land, const LandStructures& structures,
+                    const IWorldGenerator& generator, JobSystem& jobs, MapSurveyStats& stats);
         bool m_Running = false;
         MapImage m_Image;
         ExploredMask m_Explored;

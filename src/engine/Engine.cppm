@@ -316,6 +316,10 @@ export namespace vortex {
         /// @brief exposure.md [eye-2]: eye adaptation on or off (the luma pass and the follow; off forgets the measure).
         void SetEyeAdaptation(bool on);
         bool EyeAdaptationOn() const;
+        /// @brief water.md: the liquid the camera was in on the last frame, its depth under the level and its daylight share.
+        const voxel::CameraWater& ViewWater() const;
+        /// @brief The lamps that glowed through it on the last frame.
+        uint32_t ViewWaterGlows() const;
         /// @brief The followed exposure and its target; 0 before the first measure or with adaptation off.
         float EyeExposure() const;
         float EyeTarget() const;

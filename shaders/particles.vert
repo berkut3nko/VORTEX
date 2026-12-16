@@ -7,6 +7,7 @@
 #include "include/common.glsl"
 #include "shared/shading.glsl"
 #include "shared/fog.glsl"
+#include "include/underwater.glsl"
 
 layout(location = 0) out vec2 v_Local;              // quad coordinate, [-1, 1]^2
 layout(location = 1) flat out vec4 v_Color;         // rgb = premultiplied radiance at full coverage, a = opacity
@@ -57,6 +58,15 @@ void main() {
     vec3 toParticle = center - u_Frame.cameraPos.xyz;
     float dist = length(toParticle);
     vec3 dir = toParticle / max(dist, 1.0e-4);
+    if (u_Frame.underwater.x > 0.0) {
+        // A camera under water (water.md): the water between it and the particle in place of every fog. What the water
+        // sends to the eye is in the picture behind already; the particle hides its own share of it.
+        v_Local = corner;
+        v_Color = vec4(premultiplied.rgb * VxWaterThrough(dist), premultiplied.a * VxLuminance(VxWaterThrough(dist)));
+        v_Shape = params.y;
+        gl_Position = u_Frame.viewProj * vec4(pos, 1.0);
+        return;
+    }
     if (VxFeature(VX_FEATURE_FOG)) {
         float fog = VxFogAmount(u_Frame.cameraPos.xyz, dir, dist, u_Frame.fogColor.w, u_Frame.fogParams.x,
                                 u_Frame.fogParams.y, u_Frame.fogParams.z, u_Frame.fogParams.w);

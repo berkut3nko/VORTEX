@@ -542,6 +542,8 @@ Resources per shader (set 0):
 | `gbuffer_object_*.frag` | `u_Frame`, `u_Grid`, `u_Occ`, `u_Ids`, `u_Instances`, `u_Bvh` | - |
 | `lighting.frag` | `u_Frame`, trace buffers, `u_Materials`, `u_Lights` | 16 `u_GMaterial` usampler2D nearest; 17 `u_GNormal` sampler2D nearest; 18 `u_GDepth` sampler2D nearest; 19 `u_GVelocity` sampler2D nearest; 20 `u_PrevLighting` sampler2D linear; 21 `u_PrevLightCount` sampler2D linear; 22 `u_PrevDepth` sampler2D nearest; 23 `u_PrevNormal` sampler2D nearest |
 | `composite.frag` | `u_Frame`, `u_Materials`, `u_Lights` (effect lights only); `composite_fog.frag` also 11 `u_FogPuffs` | 16 `u_GMaterial` usampler2D nearest; 17 `u_GNormal` sampler2D nearest; 18 `u_GDepth` sampler2D nearest; 19 `u_Lighting` sampler2D nearest; 20 `u_LightCount` sampler2D nearest |
+| `gbuffer_world_water.frag` (a camera under water, design/water.md) | `u_Frame`, `u_Grid`, `u_Occ`, `u_Ids`, `u_Liquid` | - |
+| `lighting_water.frag`, `composite_water.frag` (the same) | as `lighting.frag`, `composite.frag` (`u_Lights` also holds the lamp glows; lighting also `u_Liquid`) | as `lighting.frag`, `composite.frag` |
 | `particles.vert` / `.frag` | `u_Frame`, `u_Particles`, `u_FogPuffs` | - |
 | `taa.frag` | `u_Frame` | 16 `u_Color` sampler2D nearest; 17 `u_History` sampler2D linear; 18 `u_GVelocity` sampler2D nearest; 19 `u_GDepth` sampler2D nearest |
 | `present.frag` | `u_Frame` | 16 `u_Color` sampler2D linear |
@@ -563,7 +565,8 @@ There is no water simulation and no transparency: water and lava are ordinary op
 (`MaterialFlag_Liquid`), traced, lit and accumulated exactly like stone. `MaterialLibrary` packs
 the flag into `GpuMaterial::params.w` (`kGpuMaterialLiquid` = `VX_MATERIAL_LIQUID`), and the
 composite pass - which reads the material anyway - shades such pixels with `ShadeLiquid` instead
-of the diffuse + specular sum. No extra pass, target, texture or uniform.
+of the diffuse + specular sum. No extra pass, target, texture or uniform. A camera under water
+has its own three shaders, chosen by the CPU: design/water.md "The view under water".
 
 * **Animated normal.** On faces that look up, the flat G-buffer normal is replaced by the normal
   of a procedural height field (`WaterSlope`): one octave of value noise with an analytic gradient

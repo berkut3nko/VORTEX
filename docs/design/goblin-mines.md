@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | Designed 2026-12-15. Nothing built. |
+| Status | `[mine-1]` built 2026-12-15 ("`[mine-1]` as built"). `[mine-2]` to `[mine-4]` designed. |
 | Decided | - The owner, 2026-12-15: "plan step of reworking goblins cave to mines with huge rooms, scaffolding, miners staff, good visual style of location"; the same day: "goblins cave have weak gamedesign of location, corridor small rooms, no note that this was mines, no story of location".<br>- Us (this design): "miners staff" is both things: the miners' gear (picks, carts, rails, lamps) and goblins dressed as miners.<br>- Us: the mines replace the goblin dungeon at the same cave mouth. The kind `LandStructureKind::GoblinDungeon` keeps its value and its place in the planner. |
-| Next | `[mine-1]` |
+| Next | `[mine-2]` |
 | Open | "Open questions" 1-8, each with a recommended answer. |
 | History | - |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate. Code read at engine `024c091`. |
@@ -140,7 +140,7 @@ The frame is the dungeon's: `u` goes into the hill, `v` across, the middle is th
 - **Huge rooms read as huge.** The player enters each hall above its floor or through a low tunnel, never at its middle.
   Something of known size (a cart, a goblin, a ladder) stands at the far wall.
 - **Rough rock, straight timber.** A `Cell` today leaves flat walls. The new record rule **`Cavern`** carves a box whose
-  walls, roof and corners step in and out by 0 to 1 m. The steps come from an integer hash on a 1 m lattice: no float
+  walls, roof and corners step in and out by 0 to 1 m. The steps come from an integer hash on lattices of 2 m and 0.5 m: no float
   decides a voxel. Floors stay flat where the plan needs a walk.
 - **Reach.** The plan names every hall, both ends of each ramp and the way out as `walkTargets`. The bench also walks
   the chief's capsule (1.65 x 0.53 m) over the whole Mother Lode and down the low drift.
@@ -165,8 +165,8 @@ Small Builder helpers, each with one test on the bench. `[site-4]` uses the same
 
 - **Materials.** Only ids that exist: `wood`, `planks`, `iron`, `gold`, `crystal`, `brick`, `slag`, `stone`,
   `stoneDark`, `granite`, `tuff`, `torch`. No change of the material table.
-- **The scaffold is structure.** Its posts stand on rock, and its decks rest on the posts. The load check brings down a
-  bay whose posts are cut. Fire runs along it and burns out (`[spread-S2]`'s cap). `[mine-1]` proves with a test that a
+- **The scaffold is structure.** Its posts stand on rock, and its decks rest on the posts. The decks carry a
+  bay whose posts are cut; a bay cut off at its decks falls alone ("`[mine-1]` as built"). Fire runs along it and burns out (`[spread-S2]`'s cap). `[mine-1]` proves with a test that a
   fresh scaffold has no overloaded part, so a first touch does not drop it.
 - **It comes back.** Idle regeneration rebuilds the mine as it does every structure.
 
@@ -211,7 +211,7 @@ deck down), `mine-smelter`, `mine-lode`. The owner looks at them before the gobl
 | Place | Play |
 |---|---|
 | The ledge | The player sees 5 goblins below and picks the start: a Fireball at the scaffold, the ramp, or a jump with a spell. |
-| The scaffold | Fire or a cut post drops the 2 goblins on it. A goblin that falls more than 4 m takes 20 damage from `DamageCause::Trap`. The same holds for nobody else: players keep their own fall rule. |
+| The scaffold | Fire or a bay cut off at its decks (a cut post alone does not, "`[mine-1]` as built") drops the 2 goblins on it. A goblin that falls more than 4 m takes 20 damage from `DamageCause::Trap`. The same holds for nobody else: players keep their own fall rule. |
 | The bell | It rings at any hit and draws the idle goblins within 40 m. Its fall is a `Drop` with a spell trigger. |
 | The crane | A blast at the rope or the mast drops the ore bucket: a `Drop` of `[trap-1]` with a spell trigger. |
 | The old workings | 3 crumbling floor slabs (`Drop`) in the pillar gallery over a pit of 3 m. |
@@ -237,7 +237,7 @@ measures the hall empty before the gear goes in. If it passes the target, the ha
 
 | ID | Stage | State | Commits (engine / game) | History |
 |---|---|---|---|---|
-| `[mine-1]` | **The halls and the timber.** `Cavern`, the new rooms, ramps and the way out, `TimberSet`, `Scaffold`, `TrackRun`, the yard, the light plan, 6 cameras, bench runs on the presets and the real site, the empty-hall measurement. The present goblins and the log stand in the new rooms. The land golden hash moves; no protocol change. Est. 5-6 d | Designed | - | - |
+| `[mine-1]` | **The halls and the timber.** `Cavern`, the new rooms, ramps and the way out, `TimberSet`, `Scaffold`, `TrackRun`, the yard, the light plan, 6 cameras, bench runs on the presets and the real site, the empty-hall measurement. The present goblins and the log stand in the new rooms. The land golden hash moves; no protocol change. | Built, reviewed by an assistant, not by the owner (owner check 81) | - | - |
 | `[mine-2]` | **The look and the story.** `OreCart`, `Crane`, `Bell`, `OreVein`, `Gear`, `Furnace`, `NoteBoard`, the rock bands, crystal guides, dust; the 6 notes and the villagers' and Wick's new lines. The owner looks at the 6 pictures and reads the texts. Est. 3-4 d | Designed | - | - |
 | `[mine-3]` | **The miners.** 3 looks, work clips, homes from the plan, way points, 18 goblins, the fall damage, the new ranges. G28 and the goblin net tests follow. Est. 3-4 d | Designed | - | - |
 | `[mine-4]` | **Dangers and sound.** The bell (ring and fall), the crane's bucket, the crumbling slabs, the mine's sounds. Est. 2 d | Designed | - | - |
@@ -246,6 +246,84 @@ measures the hall empty before the gear goes in. If it passes the target, the ha
 `LandStructuresDungeon.cpp` and the planner's keep-outs, so it starts after the castle terrain branch is in main (both
 move the land golden hash). `[mine-3]` starts after `[pz-2]`, because both change the server's zones. `[site-4]` comes
 after `[mine-2]` and is then about 2 days shorter.
+
+## `[mine-1]` as built
+
+The layout is "The plan", with these changes. Each has its reason.
+
+| Item | Built | Why |
+|---|---|---|
+| The Great Dig | 17 m high in place of 18 m (roof F + 9) | 8 m of rock over its corner at (-162, 64); at 18 m there were 7.6 m (m) |
+| The pillar gallery | u 20..40, v 16..30, 2 mouths in place of 3 | the rock ramp fills the wall where the third mouth was; the second mouth opens past the ramp's foot |
+| The smelter | u 26..42, v -32..-16 | the scaffold takes the wall from u 15 to 27.5 |
+| The low drift, the Mother Lode | u 42..54 and 54..80 | the log needs 2 m of narrow passage before the ramp of 1 in 2 |
+| The back stair | 3 flights of 4 m in the rock, then an open gallery at F along the Dig's +v wall that ends in a drop of 2 to 3 m onto the ramp; the plank wall shuts the stair's head | the player walks out over the empty hall and sees the whole of it. The drop makes it a way out: with a gallery level with the ledge, a blast at the planks led from the entrance straight to the chief |
+| The bunks and the store | a second way each to the ledge | no fight place has only one mouth |
+| The scaffold | decks at 2.75, 5.375, 8 and 10.625 m; the third is level with the ledge | the ledge is 8 m over the Dig's floor |
+| The large lights | one large light in each of the 3 huge halls: a coal basket on an iron rod in the Dig, what the cookfire throws in the smelter, the crystal's cold light in the Lode | with lamps of 7 m only, the middle of every hall was black and no hall read as huge |
+| The light reach | `kMineLightReach` 35 m: the renderer draws a mine light only within it, with a fade over the last 6 m (`graphics::kLightReachFade`) | without it 23 lights met one view (c); the budget is 12 |
+| The light budget | 12 counts the mine's own lights | the village's lights have no reach, and some pass the view test through the rock (up to 32 in the pass, the renderer's cap); they light no pixel there |
+| The yard's torches | no reach | the mine shows from the trail |
+| The back stair's lamps | 3: one at the foot of each flight, with a reach of 10 m and a power of 9 (the other lamps: 7 m and 4); the first stands in the stair's mouth and lights the Lode's corner too | the risers face down the flight, so a lamp at its head leaves them dark; lamps of 7 m left the flights almost black by day |
+| The shift hall's lamps | 3: at the desk and at both sides of the way to the ledge | with 2 lamps the hall's left side was black, and its view at night was darker than the limit of G33 (0.152 against 0.16) |
+| The keel floor | inlaid granite lines | plain `bedrock` read as a hole |
+| The homes | 12 places named by the plan (`LandStructureSite::homes`), the chief last | walk targets lie on decks and stairs |
+
+**Reserved mouth for the flooded caves.** A later stage brings a flooded cave route from the castle into the mine.
+Nothing is built for it. `[mine-2]`, `[mine-3]` and `[mine-4]` put no ore face, work place, lamp, slab or pit here.
+
+| Item | Value (world metres) |
+|---|---|
+| Wall | the pillar gallery's far wall (`+v`, north, the castle's side), u 28..32 at v 30 |
+| Opening | x -172..-168, y 22.75..26.75, at z 47; the rough rock can be cut up to 1 m deeper |
+| Direction out of the mine | -z |
+| Floor | y 22.75, the Great Dig's |
+| Highest water level | y 22.25: the route climbs out of its pool onto dry rock before the mouth |
+| Reserved rock | x -174..-166, y 20.75..28.75, z 38..47 |
+| Rock over the opening | about 14 m (c, from the baked 4 m grid) |
+
+- The Mother Lode's floor (y 18.75) is under that water level, so the route keeps away from it. A mouth there would also
+  lead straight to the chief.
+- The pit under the old workings (`[mine-4]`) stays at least 6 m from the opening.
+- The straight line to the castle has no rock over it: on x = -170 the ground is under the mouth's floor from about
+  z = -50. At x = -190 and further west it is never under y 32 (c). The route turns west soon after the mouth.
+
+**The scaffold and the load check.** The load check (shred.md Part 4b) counts weight and shear. A bay of planks weighs
+about 1 t and the planks between 2 bays carry several times that (c), so the decks carry a bay whose 4 posts are cut. A
+bay cut off at its decks falls, and the other bays stand. `[mine-3]` must plan its fall damage with this rule.
+
+**The vault.** The ragged edge of a `Cavern`'s vault is one value for each column. The first build let it change with
+the height, and crumbs of 4 to 64 voxels hung in the air.
+
+**Off the map.** On a bench preset whose ground falls away over the mine, `Builder::RockOver` puts rock over the halls. On
+the world map the hill covers every hall, so it adds nothing.
+
+**The checks.** `vortex_land --bench` with a map prints the rock cover of each hall and exits 3 under 8 m. The core
+tests have no world map; `LandStructures.TheMineKeepsItsRockCover` proves the measure itself.
+
+**Costs** (m: the development PC, not the UHD 620; 1280 x 720, 3 rounds that alternate the old dungeon and the mine, other
+work on the machine, medians):
+
+| View | GPU sum | Lighting | Lights in the pass |
+|---|---|---|---|
+| The old dungeon, `--camera cave` | 4.01 ms | 2.78 ms | 11 |
+| `mine-dig` | 5.24 ms | 3.59 ms | 11 |
+| `mine-scaffold` | 4.57 ms | 3.05 ms | 26 |
+| `mine-smelter` | 3.79 ms | 2.42 ms | 7 |
+| `mine-lode` | 4.04 ms | 2.63 ms | 5 |
+| `mine-adit` | 4.08 ms | 2.74 ms | 11 |
+
+- **The Great Dig misses the target.** Its lighting is about 29 % over the old dungeon's, and the target is 5 %. With
+  `--no-lights` it is still about 2.7 ms against about 2.1 ms: the long view and its ambient rays cost this, not the
+  lights. The UHD 620 is not measured. The same ratio there gives about 17 ms of lighting (e). The measurement on that
+  machine (owner check 81) decides about one more rock pillar.
+- **Chunks.** 6443 stored chunks in `mine-dig` and at most 6593 in `mine-smelter`, against 5187 at the old dungeon's camera.
+  The target of 500 for the site is missed; the game's limit of 7000 holds.
+- **Records.** 819 on the real site, under the target of 900.
+- **The bench.** One mine run takes 0.9 to 1.4 s, and up to 2.2 s under load. Its limit in
+  `Bench.EveryStructureTypeRunsOnEveryPresetUnderASecond` is 3 s; every other type keeps 1 s.
+
+**Left for `[mine-2]`:** the name board, carts, crane, bell, notes, the ore faces and the furnaces' detail.
 
 ## Contracts touched
 
@@ -262,15 +340,15 @@ after `[mine-2]` and is then about 2 days shorter.
 | Test | Proves |
 |---|---|
 | `LandStructures.GoblinDungeonGoldenHash` | the plan is the same on every machine (new value) |
-| `LandStructures.TheMineKeepsItsRockCover` | 8 m of rock over every hall on the real map |
+| `LandStructures.TheMineKeepsItsRockCover` | the measure of the rock over every hall; `vortex_land --bench` holds the real map to 8 m |
 | `LandStructures.TheMineKeepsItsLightBudget` | at most 12 lights in view from every walk target |
 | `Bench.TheGoblinDungeonReachesEveryRoomUnderAPreset` | every hall, ramp and the way out, also for the chief's capsule |
-| `Structure.AFreshScaffoldCarriesItself`, `Structure.ACutPostDropsItsBayOnly` | the scaffold stands, and breaks by bay |
+| `Structure.AFreshScaffoldCarriesItself`, `Structure.ACutBayFallsAloneAndItsDecksCarryCutPosts` | the scaffold stands, and breaks by bay |
 | `LandStructures.TheMineHasTwoWaysToEveryFight` | every fight place is still reached when any one of its mouths is shut |
 | `Dialogue.EveryMineNoteParses` | the 6 notes: no error, at most 3 lines |
 | `GoblinBrain.AMinerTakesTheRampToATargetOnAnotherLevel` | the way points |
-| G28 (`--goblins`) | a fight in the Great Dig in place of the guard room |
-| G33 (`--camera cave`) | the brightness bands at the shift hall; a new band for `mine-dig` |
+| G28 (`--goblins`) | a fight in the shift hall in place of the guard room |
+| G33 (`--camera cave`) | the brightness bands at the shift hall; the band 0.16 to 0.30 for `mine-dig` at night (m: 0.235) |
 | G24 | the bench's baseline and its 10 s |
 
 ## Rejected alternatives

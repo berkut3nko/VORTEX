@@ -120,6 +120,9 @@ namespace vortex::net {
             sim::UseResult useResult = sim::UseResult::None;
             /// [mag-2] The element of its last Spell edge (the remote record's colour of the hands).
             uint8_t spellElement = static_cast<uint8_t>(sim::Element::Metal);
+            /// [pz-3] Its name (empty: its progress ends with the connection) and its quests.
+            std::string name;
+            sim::QuestBook quests;
             /// [mag-8] SpellGesture messages by their input tick, until their Spell edge is captured (old ones are dropped).
             std::map<uint32_t, sim::SpellGesture> gestures;
             /// [mech-1] Holding (mechanisms.md "One use key: E"): the held body (its scene::Held component is the
@@ -1105,6 +1108,26 @@ namespace vortex::net {
         void ForgetPuzzles(const glm::ivec2& lo, const glm::ivec2& hi);   // chunk columns [lo, hi) lost edits: their sites start again
         bool PuzzleSolved(uint32_t key) const;
         std::string PuzzleLine() const;
+
+        // [pz-3] Quests (puzzles.md "Quests and progress"; ServerQuests.cpp).
+        sim::QuestPlan questPlan;
+        sim::QuestStore questStore;                          ///< progress by name, the quest file's content
+        bool questsDirty = false;                            ///< the store changed since the file was written
+        bool questFileOk = true;                             ///< the file could be read: it may be written
+        uint32_t questSaveWait = 0;                          ///< ticks from the last write to the next one
+        uint32_t questSavedTick = 0;
+        struct QuestServerStats {
+            uint64_t steps = 0, boardUses = 0, done = 0, sent = 0, saves = 0;
+        } questStats;
+        void StartQuests(const voxel::LandStructures& structures);   // at Start: the map's chain
+        void LoadQuests();
+        void SaveQuests();
+        void PlanSealQuests();                               // after SetPuzzles: one quest per site
+        void QuestJoin(Peer& p, const std::string& name);
+        void SendQuests(Peer& p);
+        void NoteQuests(Peer& p, std::span<const sim::QuestEvent> events);
+        void StepQuests();                                   // every tick after the zones
+        void UseBoard(Peer& p);   // a Use edge at the tally board
         bool InEventZone(const Peer& p) const { return castleEvent.world && castleEvent.world->zoneId != 0 && p.zoneId == castleEvent.world->zoneId; }
         /// Metres on x and z from the dome's centre.
         double DomeDistance(const glm::vec3& feet) const;

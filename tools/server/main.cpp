@@ -4,7 +4,7 @@
 //                 [--seconds S] [--exit-when-empty] [--parent-pid PID] [--version]
 //                 [--ticks N] [--drill N] [--clients N] [--enet] [--join-step K]
 //                 [--loss P] [--delay-ms D] [--jitter-ms J] [--outage-ms A,B] [--threads T]
-//                 [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-through] [--bot-hold P] [--bot-puzzle NAME|all] [--realtime] [--hash-out <file>]
+//                 [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-through] [--bot-hold P] [--bot-puzzle NAME|all] [--bot-quests] [--quests FILE] [--realtime] [--hash-out <file>]
 //                 [--drill-after N] [--drill-delay S] [--drill-sites K] [--drill-every T]
 //                 [--client-window N] [--walk-across] [--precasts N] [--memory] [--max-join-p99-ticks N]
 //                 [--bot-broken-chunk N[:X,Y,Z]] [--bot-broken-generator N] [--timeline FILE] [--broken-chunk-candidate]
@@ -71,6 +71,8 @@
 // every invite and invite the nearest player while it has no party; the run fails (exit 1) unless an invite was
 // accepted and every bot ends in a party. Logs Party: lines.
 //
+// Quests ([pz-3], engine/docs/design/puzzles.md "Quests and progress"): --quests FILE keeps the players' progress by name in
+// FILE (read at the start, written on a change); --bot-quests lets bot 0 finish the map's chain (after --bot-puzzle).
 // Puzzles ([pz-2], engine/docs/design/puzzles.md): --bot-puzzle NAME|all lays the named puzzle templates on level ground 50 to
 // 110 m from the spawn; every bot is put at each in turn, bot 0 plays its solution with player inputs, the others watch.
 // The run fails unless every puzzle is solved within a minute and every bot then holds every device as the server does.
@@ -329,7 +331,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
         std::fprintf(stderr, "usage: vortex_server --session <file> [--listen [PORT]] [--bind ADDR] [--seconds S] [--exit-when-empty] "
                              "[--room HEX | --new-room] [--ticks N] [--drill N] [--clients N] [--enet] [--join-step K] [--loss P] "
                              "[--delay-ms D] [--jitter-ms J] "
-                             "[--outage-ms A,B] [--threads T] [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-through] [--bot-hold P] [--bot-puzzle NAME|all] [--realtime] "
+                             "[--outage-ms A,B] [--threads T] [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-through] [--bot-hold P] [--bot-puzzle NAME|all] [--bot-quests] [--quests FILE] [--realtime] "
                              "[--hash-out <file>] [--drill-after N] [--drill-delay S] [--drill-sites K] [--drill-every T] "
                              "[--client-window N] [--walk-across] [--precasts N] [--memory] [--max-join-p99-ticks N] "
                              "[--bot-broken-chunk N[:X,Y,Z]] [--bot-broken-generator N] [--timeline FILE] [--broken-chunk-candidate] [--terrain-bulk-ceiling KIB] [--bulk-window-floor KIB] [--pacer-delivery-interval S] "
@@ -529,7 +531,12 @@ int RunServer(int argc, char** argv, uint32_t run) {
             return 2;
         }
     }
-    const bool stand = args.Has("--stand") || !puzzleNames.empty();
+    const bool botQuests = args.Has("--bot-quests");   // [pz-3]
+    if (botQuests && clientCount == 0) {
+        Log::Error("--bot-quests needs --clients 1 or more");
+        return 2;
+    }
+    const bool stand = args.Has("--stand") || !puzzleNames.empty() || botQuests;
     net::PilotSettings pilotSettings;
     pilotSettings.jumps = !args.Has("--no-jumps");
     pilotSettings.castEveryTicks = static_cast<uint32_t>(Number(args, "--bot-casts", 0));
@@ -633,6 +640,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
     net::ITransport& serverBase = enet ? static_cast<net::ITransport&>(*serverUdp) : static_cast<net::ITransport&>(serverLoop);
     net::ImpairedTransport serverLink(serverBase, impairment, 0x5e7e7u, now);
     net::ServerSettings settings;
+    settings.questFile = args.GetString("--quests", "");   // [pz-3]
     // [world-5] --idle-regen-seconds S: the idle time of the idle regeneration (open-world.md "Idle regeneration"; 0 off).
     if (args.Has("--idle-regen-seconds")) session.idleRegenTicks = static_cast<uint32_t>(Number(args, "--idle-regen-seconds", 0)) * 60;
     if (session.idleRegenTicks != 0 && session.zoneWindowChunks == 0) {
@@ -1261,14 +1269,69 @@ int RunServer(int argc, char** argv, uint32_t run) {
         server.SetPuzzles(puzzleSites);
     }
     // After the last puzzle the bots go to the middle of the sites and rest there: the seals stand still, and every window is settled.
-    bool puzzlesRested = puzzleSites.empty();
+    bool puzzlesRested = puzzleSites.empty() && !botQuests;
     auto puzzleBusy = [&] { return !puzzlesRested; };
+    // [pz-3] --bot-quests: bot 0 is put at each step's place and presses E at the board.
+    bool questsDone = !botQuests, questsOk = true;
+    uint32_t questStepSeen = 0xFFFFFFFFu, questSince = 0;
+    auto questStep = [&] {
+        net::Bot& bot = *bots[0].bot;
+        const uint8_t slot = bot.GetClient().Slot();
+        const uint32_t tick = server.TickNumber();
+        const std::vector<sim::QuestState> states = server.QuestsOf(slot);
+        uint8_t step = 0;
+        const sim::Quest* quest = sim::CurrentQuest(server.Quests(), states, &step);
+        const auto end = [&](bool ok) {
+            bot.ClearPress();
+            questsDone = true;
+            questsOk = ok;
+            const auto chain = static_cast<size_t>(std::count_if(server.Quests().quests.begin(), server.Quests().quests.end(), [](const sim::Quest& q) { return q.id < sim::kSealQuestBase; }));
+            const std::string line = std::format("Quest: bot 0: chain of {} {}, {} tallies, {} on its client", chain, ok ? "finished" : "NOT finished",
+                                                 sim::CountQuestFlag(states, sim::Quest_Tally), sim::CountQuestFlag(bot.GetClient().Quests(), sim::Quest_Tally));
+            if (ok) Log::Info("{}", line);
+            else Log::Error("{}", line);
+        };
+        if (!quest || quest->id >= sim::kSealQuestBase) {
+            // The client must hold the same progress (the last message is on its way for some ticks).
+            if (questStepSeen != 0xFFFFFFFEu) {
+                questStepSeen = 0xFFFFFFFEu;
+                questSince = tick;
+            }
+            const bool same = bot.GetClient().Quests() == states;
+            if (same || tick - questSince > 600) end(same && !states.empty() && !server.Quests().Empty());
+            return;
+        }
+        const sim::QuestStep& s = quest->steps[step];
+        const uint32_t id = uint32_t{quest->id} * 256u + step;
+        if (id != questStepSeen) {
+            questStepSeen = id;
+            questSince = tick;
+            bot.ClearPress();
+            Log::Info("Quest: bot 0: quest {} step {}: {} ({})", quest->id, step + 1, s.text, sim::ToString(s.kind));
+            if (s.kind == sim::QuestStepKind::Board) bot.PressUseAt(glm::dvec3(server.Quests().boardAt));
+        }
+        // A bot put outside its zone's window is held at the window's edge until its new zone is loaded: it is put there again.
+        if ((tick - questSince) % 60 == 0 && (s.hasPlace || s.kind == sim::QuestStepKind::Board)) {
+            const glm::vec3 place = s.kind == sim::QuestStepKind::Board ? server.Quests().boardStand + glm::vec3(0.0f, 0.05f, 0.0f)
+                                    : s.kind == sim::QuestStepKind::Trial && tick - questSince < 180 ? 0.5f * (s.start.min + s.start.max)
+                                                                                                      : s.at;
+            const glm::vec3 off = server.GetPlayer(slot).value_or(sim::PlayerState{}).position - place;
+            if (off.x * off.x + off.z * off.z > 1.0f || std::abs(off.y) > 3.0f) server.TeleportPlayer(slot, place);
+        }
+        if (tick - questSince > 3600) {
+            const glm::vec3 feet = server.GetPlayer(slot).value_or(sim::PlayerState{}).position;
+            Log::Error("Quest: bot 0: quest {} step {} is not done after 60 s: the bot is at ({:.1f}, {:.1f}, {:.1f}), the place at ({:.1f}, {:.1f}, {:.1f}) m", quest->id, step + 1,
+                       feet.x, feet.y, feet.z, s.at.x, s.at.y, s.at.z);
+            end(false);
+        }
+    };
     auto puzzleStep = [&] {
         if (!puzzleBusy()) return;
         for (const BotClient& b : bots)
             if (!b.bot || !b.bot->GetSimulation() || b.bot->GetClient().State() != net::ClientState::Playing || !b.bot->GetClient().Predicting()) return;
         const uint32_t tick = server.TickNumber();
         if (puzzleAt == puzzleSites.size()) {
+            if (!questsDone) return questStep();
             if (puzzleStage == 0) {
                 const sim::RegionDesc& r = server.Region();
                 const glm::dvec2 mid = 0.5 * glm::dvec2(r.playMinChunk + r.playMaxChunk) * static_cast<double>(voxel::kChunkSize) * static_cast<double>(r.terrain.voxelSize);
@@ -1337,12 +1400,15 @@ int RunServer(int argc, char** argv, uint32_t run) {
                            bots[0].bot->Puzzle()->Casts(), at.x, at.y, at.z);
                 end(false);
             }
+        } else if (puzzleStage == 5) {
+            // The quests are tested every few ticks: the bots stay until each has the open seal's tally.
+            if (tick - puzzleSolvedTick >= 12) end(true);
         } else {
             size_t agree = 0;
             for (const BotClient& b : bots) agree += PuzzlesAgree(server, *b.bot, site.key) ? 1u : 0u;
             if (agree == bots.size()) {
                 Log::Info("Puzzle: {}: every device agrees on {} client(s), {} ticks after it was solved", site.name, agree, tick - puzzleSolvedTick);
-                end(true);
+                next(5);
             } else if (tick - puzzleSince > 600) {
                 Log::Error("Puzzle: {}: the devices DIFFER on {} of {} client(s)", site.name, bots.size() - agree, bots.size());
                 end(false);
@@ -2032,6 +2098,8 @@ int RunServer(int argc, char** argv, uint32_t run) {
         Log::Info("Puzzle: bots: {} of {} solved{}", puzzlesSolved, puzzleSites.size(), puzzlesOk ? "" : ", the run fails");
         worldOk = worldOk && puzzlesOk;
     }
+    if (const std::string quests = server.QuestLine(); !quests.empty()) Log::Info("{}", quests);
+    if (botQuests) worldOk = worldOk && questsDone && questsOk && !puzzleBusy();
     // [castle-8] The event's line, and --castle-drill went through every step.
     if (!server.CastleWorldLine().empty()) Log::Info("{}", server.CastleWorldLine());
     if (castlePlan && castleStep < 4) {

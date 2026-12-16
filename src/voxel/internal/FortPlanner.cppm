@@ -394,6 +394,7 @@ namespace vortex::voxel::fortplan {
         void Carve(const FortRecord& r, const glm::ivec3& lo, const glm::ivec3& hi);
         void Trench(const FortRecord& r, const glm::ivec3& lo, const glm::ivec3& hi);
         void Wall(const FortRecord& r, const glm::ivec3& lo, const glm::ivec3& hi);
+        void Cavern(const FortRecord& r, const glm::ivec3& lo, const glm::ivec3& hi);
         void Vault(const FortRecord& r, const glm::ivec3& lo, const glm::ivec3& hi);
         void Tunnel(const FortRecord& r, const glm::ivec3& lo, const glm::ivec3& hi);
         void Spiral(const FortRecord& r, const glm::ivec3& lo, const glm::ivec3& hi);

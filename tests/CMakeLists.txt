@@ -49,6 +49,8 @@ function(vortex_add_tests name dir)
     endif()
 endfunction()
 
+# The structure bench holds each run to a time limit on the wall clock (land.md "Structure bench").
+set(VORTEX_SERIAL_TESTS_VortexCoreTests "Bench.EveryStructureTypeRunsOnEveryPresetUnderASecond")
 vortex_add_tests(VortexCoreTests core VortexCore)
 vortex_add_tests(VortexPhysicsTests physics VortexPhysics)
 vortex_add_tests(VortexSimTests sim VortexSim)

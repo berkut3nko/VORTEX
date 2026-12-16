@@ -223,7 +223,7 @@ TEST(Mechanisms, WireSizes) {
 TEST(Mechanisms, SnapshotCarriesTheUseResultAndTheHoldPitch) {
     EXPECT_EQ(net::kSnapshotOwnerBytes, 65u) << "[wp-7]'s 39 + lastUseTick 4 + useResult 1 + [mag-8]'s magic state 19 + killSeq 1 + spellCharge 1";
     EXPECT_EQ(net::kSnapshotPlayerBytes, 20u) << "[wp-7]'s 17 + holdPitch 1 + [mag-2]'s statusBits 1 + charge 1";
-    EXPECT_EQ(net::kProtocolVersion, 37u);   // 37: [pz-2] the puzzle devices; 36: Ice Peaks, Frost 10, Map_Spike; 35: Welcome::maxWindowChunks; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2]; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2] ropes in sessions and [mech-5] (27: [castle-6])
+    EXPECT_EQ(net::kProtocolVersion, 38u);   // 38: [pz-3] Hello::name, QuestState; 37: [pz-2] the puzzle devices; 36: Ice Peaks, Frost 10, Map_Spike; 35: Welcome::maxWindowChunks; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2]; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2] ropes in sessions and [mech-5] (27: [castle-6])
 
     net::Snapshot s;
     s.tick = 10;
@@ -2100,10 +2100,11 @@ TEST(Traps, TheServerSwingsALogAndItsDamageGoesThroughDealDamage) {
     voxel::LandStructureSite site;
     site.kind = voxel::LandStructureKind::GoblinDungeon;
     site.group = voxel::LandStructureGroup::Dungeon;
-    // The dungeon's log hangs 18.5 m along +u from the site's place: over the feet, on voxel edges.
+    // The mine's log hangs 44 m along +u from the site's place and its floor 8 m under the site's: over the feet, on voxel
+    // edges.
     const glm::vec2 over = glm::floor(glm::vec2(feet.x, feet.z) / kYardVoxel + 0.5f) * kYardVoxel;
-    site.at = over - glm::vec2(18.5f, 0.0f);
-    site.ground = static_cast<float>(kYardGround) * kYardVoxel;
+    site.at = over - glm::vec2(44.0f, 0.0f);
+    site.ground = static_cast<float>(kYardGround) * kYardVoxel + 8.0f;
     plan.sites.push_back(site);
     std::vector<sim::BuildingDoor> doors = sim::PlanBuildingDoors(plan, kYardVoxel, YardIds());
     ASSERT_EQ(doors.size(), 1u);

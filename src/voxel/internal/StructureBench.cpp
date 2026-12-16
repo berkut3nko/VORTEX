@@ -127,6 +127,7 @@ namespace vortex::voxel {
             case FortShape::Box:
             case FortShape::Beam: return r.id != 0;
             case FortShape::Trench:
+            case FortShape::Cavern:
             case FortShape::Vault: return false;
             default: return true;
             }
@@ -1188,6 +1189,7 @@ namespace vortex::voxel {
         // Floors under the ground and tops cut by it: a record's top voxel in a column with ground on it.
         for (size_t i = 0; i < n; ++i) {
             const FortRecord& r = plan.records[i];
+            if ((r.trim & FortTrim_Rooted) != 0 && r.shape == FortShape::Box) continue;
             if (!solidRecord(i) || r.shape == FortShape::Tunnel || r.shape == FortShape::Spiral || owned[i].Empty()) continue;
             const bool floor = r.shape == FortShape::Box && r.hi - r.lo <= 0.5f + kEps && r.b.x - r.a.x >= 1.0f && r.b.y - r.a.y >= 1.0f;
             const Box3& b = owned[i];
@@ -1723,10 +1725,13 @@ namespace vortex::voxel {
             int climb = int(std::floor(options.walkStep * inv + kEps));
             const glm::ivec3 lo(field.chunkMin.x * kChunkSize, field.chunkMin.y * kChunkSize + 1, field.chunkMin.z * kChunkSize);
             const glm::ivec3 hi(field.chunkMax.x * kChunkSize, field.chunkMax.y * kChunkSize - head, field.chunkMax.z * kChunkSize);
-            const glm::ivec3 dim = hi - lo;
-            std::vector<uint8_t> seen(size_t(std::max(dim.x, 0)) * size_t(std::max(dim.y, 0)) * size_t(std::max(dim.z, 0)), 0);
-            const auto index = [&](const glm::ivec3& v) {
-                return (size_t(v.y - lo.y) * size_t(dim.z) + size_t(v.z - lo.z)) * size_t(dim.x) + size_t(v.x - lo.x);
+            // One byte a voxel, a chunk's page made when a walk first asks for it: a walk sees the surfaces, a few percent of
+            // the field.
+            std::vector<std::unique_ptr<uint8_t[]>> pages(total);
+            const auto seen = [&](const glm::ivec3& v) -> uint8_t& {
+                std::unique_ptr<uint8_t[]>& page = pages[size_t(field.ChunkIndex(v >> 5))];
+                if (!page) page = std::make_unique<uint8_t[]>(size_t(kChunkVolume));
+                return page[Chunk::VoxelIndex(v.x & 31, v.y & 31, v.z & 31)];
             };
             const auto inside = [&](const glm::ivec3& v) {
                 return v.x >= lo.x && v.y >= lo.y && v.z >= lo.z && v.x < hi.x && v.y < hi.y && v.z < hi.z;
@@ -1753,18 +1758,17 @@ namespace vortex::voxel {
             };
             const auto rawStand = [&](const glm::ivec3& v) { return blocked({v.x, v.y - 1, v.z}) && clear(v.x, v.y, v.y + head - 1, v.z); };
             // A column next to an override box is judged afresh; every other place's answer is kept in the top 2 bits of `seen`
-            // (1 stands, 2 does not) for every walk after the first.
+            // (1 stands, 2 does not): a walk asks for each one from 4 sides and at every step height.
             const auto affected = [&](const glm::ivec3& v) {
                 for (const std::vector<VoxelBox>* boxes : {&air, &fill})
                     for (const VoxelBox& b : *boxes)
                         if (v.x >= b.min.x - 1 && v.x <= b.max.x && v.z >= b.min.z - 1 && v.z <= b.max.z) return true;
                 return false;
             };
-            const bool cache = !plan.wards.empty() || !plan.routes.empty();   // only worth it with more than one walk
             const auto stand = [&](const glm::ivec3& v) {
                 if (!inside(v)) return false;
-                if (!cache || affected(v)) return rawStand(v);
-                uint8_t& c = seen[index(v)];
+                if ((!air.empty() || !fill.empty()) && affected(v)) return rawStand(v);
+                uint8_t& c = seen(v);
                 if ((c >> 6) != 0) return (c >> 6) == 1;
                 const bool s = rawStand(v);
                 c = uint8_t((c & 63) | (s ? 0x40 : 0x80));
@@ -1772,7 +1776,7 @@ namespace vortex::voxel {
             };
             // The walk: every standing place it reaches with its steps from the start (empty when no start stands).
             std::vector<std::pair<glm::ivec3, int32_t>> queue;
-            uint8_t generation = 0;   // (seen[i] & 63) == generation: reached by this walk (no clearing between walks)
+            uint8_t generation = 0;   // (seen(v) & 63) == generation: reached by this walk (no clearing between walks)
             const int near = int(std::ceil(0.75f * inv));
             const auto nearTo = [&](const glm::ivec3& v, glm::vec3 t) {
                 return std::abs(v.x - V(t.x)) <= near && std::abs(v.z - V(t.z)) <= near && std::abs(v.y - V(t.y + 0.5f * vs)) <= climb;
@@ -1782,7 +1786,9 @@ namespace vortex::voxel {
             const auto walk = [&](glm::vec3 from, const glm::vec3* goal, bool more = false) {
                 if (!more || generation == 0) {
                     if (++generation == 64) {
-                        for (uint8_t& c : seen) c = uint8_t(c & 0xC0);
+                        for (const std::unique_ptr<uint8_t[]>& page : pages)
+                            if (page)
+                                for (int i = 0; i < kChunkVolume; ++i) page[size_t(i)] = uint8_t(page[size_t(i)] & 0xC0);
                         generation = 1;
                     }
                     queue.clear();
@@ -1793,21 +1799,29 @@ namespace vortex::voxel {
                     for (const int y : {y0 - d, y0 + d}) {
                         if (queue.size() != first || !stand({x, y, z})) continue;
                         // A start the last walks reached already adds nothing.
-                        if ((seen[index({x, y, z})] & 63) == generation) return;
+                        if ((seen({x, y, z}) & 63) == generation) return;
                         queue.push_back({{x, y, z}, 0});
                     }
-                for (size_t q = first; q < queue.size(); ++q) seen[index(queue[q].first)] = uint8_t((seen[index(queue[q].first)] & 0xC0) | generation);
+                for (size_t q = first; q < queue.size(); ++q) seen(queue[q].first) = uint8_t((seen(queue[q].first) & 0xC0) | generation);
+                // Within the head room over one standing place there is no other: then a column has one place at most in
+                // reach, and the search starts at the same height.
+                const bool single = 2 * climb <= head;
                 static constexpr int kDx[4] = {1, -1, 0, 0}, kDz[4] = {0, 0, 1, -1};
                 for (size_t q = first; q < queue.size(); ++q) {
                     const glm::ivec3 v = queue[q].first;
                     const int32_t steps = queue[q].second;
                     for (int k = 0; k < 4; ++k)
-                        for (int dy = -climb; dy <= climb; ++dy) {
+                        for (int i = 0; i <= 2 * climb; ++i) {
+                            const int dy = !single ? i - climb : (i & 1) != 0 ? (i + 1) / 2 : -i / 2;
                             const glm::ivec3 w(v.x + kDx[k], v.y + dy, v.z + kDz[k]);
-                            if (!inside(w) || (seen[index(w)] & 63) == generation || !stand(w)) continue;
+                            if (!inside(w)) continue;
+                            uint8_t& at = seen(w);
+                            if ((at & 63) != generation && !stand(w)) continue;
+                            if (single) i = 2 * climb;   // the column's one place: nothing left to look for
+                            if ((at & 63) == generation) continue;
                             const int top = std::max(v.y, w.y) + head - 1;
-                            if (!clear(v.x, v.y, top, v.z) || !clear(w.x, w.y, top, w.z)) continue;
-                            seen[index(w)] = uint8_t((seen[index(w)] & 0xC0) | generation);
+                            if (!clear(v.x, v.y + head, top, v.z) || !clear(w.x, w.y + head, top, w.z)) continue;   // both stand
+                            at = uint8_t((at & 0xC0) | generation);
                             queue.push_back({w, steps + 1});
                             if (goal && nearTo(w, *goal)) return;
                         }
@@ -1964,7 +1978,7 @@ namespace vortex::voxel {
         const auto name = [&](int i) {
             if (i < 0 || size_t(i) >= r.plan.records.size()) return std::string("-");
             const FortRecord& rec = r.plan.records[size_t(i)];
-            static constexpr const char* kShapes[] = {"box", "wall", "block", "trench", "vault", "tunnel", "spiral", "roof", "lean-to", "scaffold", "beam", "crag", "road", "carve"};
+            static constexpr const char* kShapes[] = {"box", "wall", "block", "trench", "vault", "tunnel", "spiral", "roof", "lean-to", "scaffold", "beam", "crag", "road", "carve", "cavern"};
             const char* shape = size_t(rec.shape) < std::size(kShapes) ? kShapes[size_t(rec.shape)] : "?";
             return r.structure.fort ? std::format("#{} {} ({})", i, shape, FortPartName(rec.part)) : std::format("#{} {}", i, shape);
         };
