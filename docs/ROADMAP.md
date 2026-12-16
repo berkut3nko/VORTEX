@@ -28,6 +28,13 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   reach, `--camera mine-PLACE`. No protocol or player rule change; the land golden hashes moved. The Great Dig's
   lighting is about 29 % over the old dungeon's on the development PC (target 5 %, missed).
   The UHD 620 is not measured. [design/goblin-mines.md](design/goblin-mines.md) "`[mine-1]` as built".
+- **[map-1b] the starter location open on the map (2026-12-15, branch `feature/map-open-start`):** built, reviewed by
+  an assistant, not by the owner; owner check 85, gate G29. The owner: "open on map whole starter locataion from start".
+  The map and the minimap show the starter region, its roads and every starter landmark with 64 m round each before the
+  first frame, offline and in a session; the land outside still opens by walking. The unvisited ground comes from the
+  land generator at 0.5 m voxels, Hollowkeep and the structures from the world's own generator; the normal bake replaces
+  it. Each name on the full map has a pale plate. Once at the start: 635-1133 ms on a 16-thread laptop under full load; not measured on
+  the UHD 620. Presentation only. [design/map.md](design/map.md) "The starter location is open".
 - **Ice Peaks replace Permafrost Climb (2026-12-14, branch `feature/ice-peaks`):** built, reviewed by an assistant,
   not by the owner; owner check 79. The owner: Permafrost Climb's ledges were useless for short climbs; "make few Ice
   Peaks which will be passthough as leaves but apply frost effect". Spell 7 lays 3 spikes of `frost_spike` (5 at a full
@@ -634,7 +641,7 @@ never been measured.
 
 ## State
 
-Tests: **1752** in ctest: 1744 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1756** in ctest: 1748 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
