@@ -890,8 +890,9 @@ Since 2026-12-16, for the castle on its spur:
 - A stair of more than 9 m straight out becomes one slanted flight when the hill gives it a foot. A foot that no walk
   reaches is replaced by one on the bot's own floor.
 
-The siege matrix on the spur (2026-12-16, one attacker, unopposed, 5 % loss; every run `hashes equal`): R1 47 s,
-R2 121 s, R3 57 s, R4 126 s, R5 19 s to the sanctum.
+The siege matrix on the spur (2026-12-16, one attacker, unopposed, 5 % loss; every run `hashes equal`): R1 49 s,
+R2 about 122 s (4 of 6 runs) or 285 s (2 of 6), R3 57 s, R4 126 s, R5 20 s to the sanctum. In a slow R2 run, pieces of
+the outer portcullis stay in the passage of G2 and the bot goes back to its stairs twice.
 The old castle's matrix is in ROADMAP "Now" of 2026-12-09.
 
 ### The tool
