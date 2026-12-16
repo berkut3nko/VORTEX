@@ -22,6 +22,12 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 
 - **A slow land bake keeps its session (2026-12-16, branch `feature/map-open-start`):** a client polls its connection
   while it bakes the world map ([land.md](design/land.md), "A client"). Before, a bake longer than 10 s lost the session.
+- **[tower-5] the arena on the summit tower's top (2026-12-15, branch `feature/summit-arena`):** built, the owner approved the shape on
+  2026-12-16, reviewed by an assistant; owner check 86. The owner: "prepare top of Summit tower for boss fight location", and for the fight: the dragon flies
+  round the tower, clings to its edges, and stands on the top for a charged attack that the players avoid with jumps, spells and dashes. A round floor
+  of 44 m on struts and 4 stone horns over the keep, a gallery under it where the party gathers, 4 cling places on the rim, 8 islands over
+  the fire, 2 ledges that catch a fall, a perch over the door, one last stair with a place for [ascent-1]'s roof seal. The boss is [tower-4].
+  [design/summit-tower.md](design/summit-tower.md) "The arena on the top".
 - **[mine-1] the goblin mine's halls and timber (2026-12-15, branch `feature/goblin-mines`):** built, reviewed by an
   assistant, not by the owner; owner check 81. The starter cave is a mine: a yard with a headframe, an adit, a shift
   hall, the Great Dig (30 x 24 x 17 m) with a ledge, a rock ramp and a scaffold of 4 decks, a pillar gallery, a smelter,
@@ -672,7 +678,7 @@ never been measured.
 
 ## State
 
-Tests: **1800** in ctest: 1792 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1805** in ctest: 1797 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

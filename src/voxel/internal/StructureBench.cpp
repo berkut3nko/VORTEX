@@ -671,6 +671,7 @@ namespace vortex::voxel {
                     auto scratch = std::make_unique<Chunk>();
                     auto chunk = std::make_unique<Chunk>();
                     float ground[kChunkSize * kChunkSize];
+                    std::vector<size_t> over;   // the records over the column, in plan order: the others change nothing in it
                     for (int col = w; col < columns; col += threads) {
                         const int cx = field.chunkMin.x + col % size.x, cz = field.chunkMin.z + col / size.x;
                         for (int z = 0; z < kChunkSize; ++z)
@@ -683,7 +684,12 @@ namespace vortex::voxel {
                         // The field's ground is the ground after the terrain records (a crag, a ward's floor, the road).
                         float shaped[kChunkSize * kChunkSize];
                         std::copy(ground, ground + kChunkSize * kChunkSize, shaped);
-                        for (const FortRecord& r : plan.records) ShapeFortGround(r, vs, c0.x, c0.z, shaped);
+                        over.clear();
+                        for (size_t ri = 0; ri < plan.records.size(); ++ri) {
+                            const FortRecord& r = plan.records[ri];
+                            if (r.max.x > c0.x && r.min.x < c0.x + kChunkSize && r.max.z > c0.z && r.min.z < c0.z + kChunkSize) over.push_back(ri);
+                        }
+                        for (const size_t ri : over) ShapeFortGround(plan.records[ri], vs, c0.x, c0.z, shaped);
                         for (int z = 0; z < kChunkSize; ++z)
                             for (int x = 0; x < kChunkSize; ++x) {
                                 const int gi = cx * kChunkSize + x - field.columnMin.x, gj = cz * kChunkSize + z - field.columnMin.y;
@@ -699,7 +705,7 @@ namespace vortex::voxel {
                             std::unique_ptr<uint16_t[]> owner;
                             float before[kChunkSize * kChunkSize];
                             std::copy(ground, ground + kChunkSize * kChunkSize, before);
-                            for (size_t ri = 0; ri < plan.records.size(); ++ri) {
+                            for (const size_t ri : over) {
                                 const FortRecord& r = plan.records[ri];
                                 const glm::ivec3 lo = glm::max(r.min, glm::ivec3(c0.x, y0, c0.z));
                                 const glm::ivec3 hi = glm::min(r.max, glm::ivec3(c0.x, y0, c0.z) + kChunkSize);
@@ -716,6 +722,9 @@ namespace vortex::voxel {
                                     owner = std::make_unique<uint16_t[]>(size_t(kChunkVolume));
                                     std::memset(owner.get(), 0, sizeof(uint16_t) * size_t(kChunkVolume));
                                 }
+                                // Neighbouring voxels mostly overwrite the same record: the maps are asked when it changes.
+                                uint16_t lastWas = 0;
+                                uint32_t* wrote = nullptr;
                                 for (int z = lo.z; z < hi.z; ++z)
                                     for (int y = lo.y; y < hi.y; ++y)
                                         for (int x = lo.x; x < hi.x; ++x) {
@@ -724,7 +733,11 @@ namespace vortex::voxel {
                                             if (id == kUnwritten) continue;
                                             const uint16_t was = owner[vi];
                                             if (was != 0 && int(was) - 1 != int(ri)) {
-                                                ++overwrites[size_t(w)][0][{int(was) - 1, int(ri)}];
+                                                if (was != lastWas) {
+                                                    lastWas = was;
+                                                    wrote = &overwrites[size_t(w)][0][{int(was) - 1, int(ri)}];
+                                                }
+                                                ++*wrote;
                                                 if (chunk->ids[vi] != id) ++overwrites[size_t(w)][1][{int(was) - 1, int(ri)}];
                                             }
                                             chunk->ids[vi] = id;
@@ -1544,7 +1557,14 @@ namespace vortex::voxel {
                 add(BenchCheck::Misaligned, "twins differ", (glm::vec3(s.min + s.max)) * 0.5f * vs, uint32_t(diff), float(diff) * vs, int(i), int(j));
             }
         }
-        // Flush faces: records meant to meet whose nominal faces lie in one plane must end on one voxel plane.
+        // Flush faces: records meant to meet whose nominal faces lie in one plane must end on one voxel plane. A record has
+        // many neighbours over few row ranges, and a stamp costs far more than a look-up.
+        std::map<std::array<int, 3>, Box3> stamped;
+        const auto writtenOnce = [&](int i, int y0, int y1) {
+            const auto [it, fresh] = stamped.try_emplace({i, y0, y1});
+            if (fresh) it->second = writtenIn(i, y0, y1);
+            return it->second;
+        };
         for (size_t i = 0; i < n; ++i) {
             if (!hasNominal[i] || !solidRecord(i)) continue;
             for (size_t j = i + 1; j < n; ++j) {
@@ -1560,8 +1580,8 @@ namespace vortex::voxel {
                     for (int side = 0; side < 2; ++side) {
                         const float fi = side == 0 ? nlo[i][k] : nhi[i][k], fj = side == 0 ? nlo[j][k] : nhi[j][k];
                         if (std::abs(fi - fj) > kEps) continue;
-                        const Box3 bi = writtenIn(int(i), y0, y1);
-                        const Box3 bj = writtenIn(int(j), y0, y1);
+                        const Box3 bi = writtenOnce(int(i), y0, y1);
+                        const Box3 bj = writtenOnce(int(j), y0, y1);
                         if (bi.Empty() || bj.Empty()) continue;
                         const int vi = side == 0 ? bi.min[k] : bi.max[k], vj = side == 0 ? bj.min[k] : bj.max[k];
                         if (vi == vj) continue;
