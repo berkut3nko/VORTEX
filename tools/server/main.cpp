@@ -1714,6 +1714,9 @@ int RunServer(int argc, char** argv, uint32_t run) {
         for (const BotClient& bot : bots)
             if (!bot.bot || !bot.bot->GetSimulation() || bot.bot->GetClient().AppliedOpSeq() != server.LastOpSeq() || !bot.bot->GetClient().Synced())
                 return false;
+        // A correction in the last ticks needs one more snapshot: the final error is judged after it.
+        for (const BotClient& bot : bots)
+            if (const net::PredictionStats& p = bot.bot->GetClient().Prediction(); p.compared > 0 && p.lastError > net::BotGates{}.maxFinalError) return false;
         return true;
     };
     const uint32_t drainStart = server.TickNumber();
