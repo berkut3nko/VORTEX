@@ -198,7 +198,8 @@ namespace vortex::voxel::landbuild {
         for (float s = 0.75f; s < length - 0.5f; s += 2.5f, ++k) {
             const glm::vec2 c = mouth + d * s;
             TimberSet(c, d, half, floorAt(s), 2.625f);
-            if (k % 3 != 1) continue;
+            // None at the hall's mouth: the hall's own lamp stands there, and a long adit's 4th made 13 lights in one view.
+            if (k % 3 != 1 || s > length - 2.5f) continue;
             // The lamp hangs from the cap beside a post.
             const glm::vec2 l = c + n * (half - 0.4375f);
             const float y = floorAt(s) + 2.125f;

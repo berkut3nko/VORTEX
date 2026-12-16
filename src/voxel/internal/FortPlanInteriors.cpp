@@ -404,10 +404,11 @@ namespace vortex::voxel::fortplan {
             prop(FortProp::HayWagon, 34.5f, -29.0f, level[0], true);
             // The second terrace: barrels at the foot of the ward wall.
             for (int k = 0; k < 3; ++k) prop(FortProp::Barrel, 26.75f, 1.0f + 0.875f * float(k), level[1], true);
-            // The middle ward: crates behind G2 and by the postern, barrels by the chapel.
+            // The middle ward: crates behind G2 and by the postern, barrels and a cart by the chapel.
             for (int k = 0; k < 2; ++k) prop(FortProp::Crate, wardGate[0].x - 9.5f, wardGate[0].y - 3.5f - 1.0f * float(k), level[2], true);
             for (int k = 0; k < 2; ++k) prop(FortProp::Crate, 1.5f + 1.0f * float(k), 31.25f, level[2], true);
             for (int k = 0; k < 3; ++k) prop(FortProp::Barrel, 7.25f + 0.875f * float(k), 6.0f, level[3], true);
+            prop(FortProp::Cart, 8.5f, 9.0f, level[3], false);
             // The upper ward: crates by the hall and 2 tables in it, ladders on the terrace under the keep.
             for (int k = 0; k < 4; ++k) prop(FortProp::Crate, -9.5f + 1.0f * float(k), 6.0f, level[4], true);
             for (int k = 0; k < 3; ++k) prop(FortProp::Ladder, -28.0f + 0.75f * float(k), 22.0f, level[5], false);

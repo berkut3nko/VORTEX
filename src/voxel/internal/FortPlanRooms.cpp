@@ -110,6 +110,45 @@ namespace vortex::voxel::fortplan {
             fbox(65.4375f, 18.5f, 65.5625f, 19.0f, 1.125f, 1.625f, m.wood);
             plain();
         }
+        // The middle ward's stores at the foot of the ward walls (castle-siege.md "The castle on its hill"): firewood under a
+        // roof, a hay rick and a trough on the fourth terrace, a wood pile on the third.
+        {
+            // 0.5 m past the batter of the wall over terrace k, for a thing that stands from z0 to z1.
+            const auto foot = [&](int k, float z0, float z1) {
+                const std::vector<glm::vec2>& e = edges[size_t(k)];
+                float x = -1.0e30f;
+                for (float z = z0; z <= z1; z += 0.25f)
+                    for (size_t j = 0; j + 1 < e.size(); ++j)
+                        if (z >= e[j].y && z <= e[j + 1].y) x = std::max(x, e[j].x + (e[j + 1].x - e[j].x) * (z - e[j].y) / (e[j + 1].y - e[j].y));
+                return std::ceil(x * 8.0f) * 0.125f + 3.0f;
+            };
+            const auto logs = [&](float x, float z0, float z1, float floor, int rows) {
+                for (int r = 0; r < rows; ++r)
+                    for (int k = 0; k < 4; ++k) {
+                        const float y = floor + 0.25f * float(r), lx = x + 0.25f * float(k);
+                        fbox(lx, z0 + 0.125f * float(k % 2), lx + 0.25f, z1 - 0.125f * float((2 * k) % 3), y, y + 0.25f, (r + k) % 2 == 0 ? m.wood : m.planks);
+                    }
+            };
+            const float y = plan.levels[3];
+            const float shed = foot(3, 10.5f, 14.0f);
+            for (const float z : {10.5f, 13.875f}) {
+                fbox(shed, z, shed + 0.125f, z + 0.125f, y, y + 2.5f, m.wood);
+                fbox(shed + 1.875f, z, shed + 2.0f, z + 0.125f, y, y + 2.25f, m.wood);
+            }
+            fbox(shed - 0.25f, 10.25f, shed + 1.0f, 14.25f, y + 2.5f, y + 2.625f, m.planks);
+            fbox(shed + 0.875f, 10.25f, shed + 2.25f, 14.25f, y + 2.25f, y + 2.5f, m.planks);
+            logs(shed + 0.125f, 10.75f, 13.75f, y, 5);
+            plan.walkTargets.push_back(P3(shed + 3.0f, y, 12.25f));
+            const float rick = foot(3, 15.5f, 18.0f);
+            fbox(rick, 15.5f, rick + 2.0f, 18.0f, y, y + 1.0f, m.thatch);
+            fbox(rick + 0.25f, 15.75f, rick + 1.75f, 17.75f, y + 1.0f, y + 1.5f, m.thatch);
+            fbox(rick + 0.625f, 16.125f, rick + 1.375f, 17.375f, y + 1.5f, y + 1.875f, m.thatch);
+            const float trough = foot(3, 19.5f, 21.5f);
+            fbox(trough, 19.5f, trough + 0.875f, 21.5f, y, y + 0.625f, m.granite);
+            fbox(trough + 0.125f, 19.625f, trough + 0.75f, 21.375f, y + 0.25f, y + 0.625f, 0);
+            fbox(trough + 0.125f, 19.625f, trough + 0.75f, 21.375f, y + 0.25f, y + 0.5f, m.water);
+            logs(foot(2, 8.0f, 11.0f), 8.0f, 11.0f, plan.levels[2], 4);
+        }
         mark(FortPart::Interiors);
     }
 

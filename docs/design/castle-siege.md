@@ -109,8 +109,8 @@ Plan metres: x down the hill, z along it (looking down the hill, z runs to the r
 |---|---|---|---|
 | 1 the gate yard | 0 | lower | the outer gate G1 with its ramp, the market, the stables, the supplies |
 | 2 | 6.25 | lower | the old gate (R2), the drain's room under it |
-| 3 | 12.75 | middle | G2 in the ward wall, the postern |
-| 4 | 18 | middle | the chapel, the start of the timber walkway, the shored bay (R4) in its curtain |
+| 3 | 12.75 | middle | G2 in the ward wall, the postern, a wood pile |
+| 4 | 18 | middle | the chapel, a wood shed, a hay rick and a trough at the foot of the ward wall, the start of the timber walkway, the shored bay (R4) in its curtain |
 | 5 | 24 | upper | G3 in the ward wall, the hall over its kitchen, the well, the bell, the forge |
 | 6 | 30.25 | upper | the armory under the shield wall, the mage tower |
 | 7 | 38 | upper | the keep |
@@ -125,7 +125,7 @@ The levels are the world map's; another map gives its own ("The castle on its hi
 | The hall | (-7, -2.5) | the claim's room |
 | The chapel | (8.5, 1) | - |
 | The mage tower | (-25.5, -16.5) | a bridge leads from its upper door to the keep's terrace |
-| The keep | (-30, -2) | 16 x 16 m, behind the shield wall |
+| The keep | (-30, -4) | 16 x 16 m, behind the shield wall |
 | The armory | (-34.5, -23.75) | - |
 | The old gate (R2) | (7.5, -37) | north curtain |
 | The drain | (11.5, -37) | north curtain |
@@ -194,6 +194,9 @@ The rules:
 **The flooded cave way** (the owner, 2026-12-15: "add flooded caves route to goblins cave though mountains under
 castle"). A natural cave leads from the castle to the goblin mines, about 230 m to the south
 ([goblin-mines.md](goblin-mines.md)). It comes beside the secret tunnel (R5).
+The owner, 2026-12-16: "tunnel without enemies only problem of this route is breathing under water".
+
+- **No enemy and no trap** stands in the way. Breath is its only difficulty.
 
 - **The upper end** is a cistern in the rock under the upper ward, at about world (-190, -130). A stair leads down to it.
   The shell keeps the rock free under terraces 5 to 7. Its place is fixed after a check of the rock over it.
@@ -205,19 +208,20 @@ castle"). A natural cave leads from the castle to the goblin mines, about 230 m 
   47 free. The clean opening starts at z = 47 and cuts north past z = 46.
 - **The water** stands at y = 22.25 or lower, 0.5 m under the mouth's floor. The path climbs to dry rock before the mouth.
 - **Water and the player.** The owner chose swimming (2026-12-16). The way can therefore have deep water and passages that
-  are full to the roof, with no ramps. Swimming is a stage of its own. Its limits (the height of a passage, the height of a
-  ledge, the speed) set the sizes here, and the way is built after it.
+  are full to the roof, with no ramps. Swimming is a stage of its own, and the way is built after it. Its limits can still
+  change. A passage is 2.25 m high or more and 1.5 m wide or more. Air over a swimmer at the surface is 0.5 m or more. A ledge
+  stands at most 1.125 m over the water, is 0.75 m wide or more and has 1.8 m free over it. A swimmer moves at 2.47 m/s, and
+  at 3.5 m/s with Run.
 - **Air.** A swimmer's breath has a limit, and after it the swimmer takes damage. So no dive between 2 air places is long:
   each wet hall keeps air under its roof, and each full passage between 2 halls has an air pocket (a dome in the roof) where
-  its length needs one. The longest dive stays well under the breath limit at swimming speed, so that a wrong turn and the
-  way back do not kill. A lamp or glowing moss marks each air place, seen from the water before it. The swimming stage gives
-  the number.
+  its length needs one. A dive of about 50 m is the longest without damage, so 2 air places are at most 35 m apart along the
+  water. A lamp or glowing moss marks each air place, seen from the water before it.
 - **What the water must not reach.** It stands at y = 22.25 or lower. The undercroft, the cistern of the keep and the jail
   (floor y 55.5), the hall's kitchen (43), the secret tunnel (40) and the mine under the shored bay all lie higher, so they
   stay dry. 2 places lie lower: G1's floor (21.25) and the well's bottom (18.5). The way keeps 4 m or more of rock to both.
   In the mine, every hall with a floor under 22.25 lies behind the dry mouth.
-- **Who uses it.** Defenders use it as a way out, explorers as a short way, attackers as a long way in. Goblins of the mine
-  stay out: the mouth is outside their patrols. The castle closes it with a barred iron grate at the cistern, which opens
+- **Who uses it.** Defenders use it as a way out, explorers as a short way, attackers as a long way in. No home, way
+  point or trap of the mine lies in it. The castle closes it with a barred iron grate at the cistern, which opens
   from the inside. The siege's sealed check counts the mine's mouth as an outside point.
 - **Cost (estimates, to measure).** About 230 m of cave, 6 to 10 m wide, cuts about 60 to 100 chunks that are solid rock
   today, so they become stored chunks. Bends every 20 to 30 m keep the view short.
@@ -886,7 +890,8 @@ Since 2026-12-16, for the castle on its spur:
 - A stair of more than 9 m straight out becomes one slanted flight when the hill gives it a foot. A foot that no walk
   reaches is replaced by one on the bot's own floor.
 
-The siege matrix on the spur (2026-12-16, one attacker, unopposed, 5 % loss; every run `hashes equal`): @MATRIX@
+The siege matrix on the spur (2026-12-16, one attacker, unopposed, 5 % loss; every run `hashes equal`): R1 47 s,
+R2 121 s, R3 57 s, R4 126 s, R5 19 s to the sanctum.
 The old castle's matrix is in ROADMAP "Now" of 2026-12-09.
 
 ### The tool
