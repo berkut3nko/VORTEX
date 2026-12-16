@@ -46,7 +46,6 @@ namespace vortex::net {
             if (glm::length(d) > 1.0e-4f) in.yaw = sim::QuantizeYaw(std::atan2(-d.x, -d.y));
         }
 
-
         glm::vec3 Centre(const voxel::FortBox& b) { return 0.5f * (b.min + b.max); }
 
         bool Inside(const voxel::FortBox& b, const glm::vec3& p, float grow = 0.0f) {
@@ -178,7 +177,7 @@ namespace vortex::net {
             // R5's tunnel and the spirals are 1 m wide: walks under 30 m take the fine grid, so the way to the sanctum goes by
             // the plan's points in them.
             if (name == "R5")
-                for (const glm::vec3& at : route.via) r.steps.push_back({SiegeStep::Kind::Walk, "tunnel", at, {}, {}});
+                for (const glm::vec3& at : route.via) r.steps.push_back({SiegeStep::Kind::Walk, &at == &route.via.back() ? "undercroft" : "tunnel", at, {}, {}});
             if (glm::length(route.to - sanctum) > 1.0f) {
                 r.steps.push_back({SiegeStep::Kind::Walk, "ward", route.to, {}, {}});
                 // A ward under the middle one leads on through G2, one under the upper ward through G3.

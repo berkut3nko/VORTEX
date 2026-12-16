@@ -304,6 +304,7 @@ namespace {
             const bool shaped = level[b] || std::abs(designed[b] - natural[b]) > 0.25f;
             const float drop = designed[a] - designed[b];
             if (ward[a] || flank[a] || !shaped || drop <= 2.0f * step + vs) return;
+            if (designed[a] > natural[a] + 0.25f) return;   // the edge of a fill (the road's last bend), no cut in the hill
             if (natural[a] - natural[b] >= drop) return;   // the land's own cliff, no steeper than it was
             // A step from a record's level part down to ground another record shaped is a face the plan lays out.
             if (level[a]) {
