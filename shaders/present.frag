@@ -17,7 +17,15 @@ float Dither(vec2 pixel) {
 }
 
 void main() {
-    vec3 color = max(texture(u_Color, v_Uv).rgb, vec3(0.0));
+    vec2 uv = v_Uv;
+    if (u_Frame.underwater.x > 0.0 && VxFeature(VX_FEATURE_WATER_DEPTH)) {
+        // Under water the picture sways (water.md): two slow waves, under 2 output pixels at 720 lines. It is pulled in
+        // by as much, so no edge pixel repeats. The HUD is drawn after this pass and stays still.
+        const float sway = 0.0024;
+        float time = u_Frame.temporalParams.w;
+        uv = mix(vec2(sway), vec2(1.0 - sway), uv) + sway * vec2(sin(uv.y * 9.0 + time * 1.3), 0.6 * sin(uv.x * 7.0 - time * 1.1));
+    }
+    vec3 color = max(texture(u_Color, uv).rgb, vec3(0.0));
 
     // Normals, depth, traversal cost, motion and material ids are data, not light: they are
     // shown as stored. Everything else goes through the display transform.

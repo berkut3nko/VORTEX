@@ -46,6 +46,19 @@ export namespace vortex::voxel {
     constexpr uint32_t kOccupancyWords = sizeof(ChunkOccupancy) / 4;
 
     /**
+     * @brief What a ray that passes through one liquid needs of a chunk (water.md "Rays through the water").
+     * @details Cells are 8^3 and blocks 4^3 voxels, indexed as in ChunkOccupancy. Uploaded verbatim as 36 uint32.
+     */
+    struct LiquidMasks {
+        uint64_t otherCells = 0;          ///< cells that hold a voxel of another material
+        uint64_t otherBlocks[8] = {};
+        uint64_t fullCells = 0;           ///< cells that hold the liquid alone
+        uint64_t fullBlocks[8] = {};
+        bool operator==(const LiquidMasks&) const = default;
+    };
+    static_assert(sizeof(LiquidMasks) == 144, "GPU layout: 36 uint32 per chunk");
+
+    /**
      * @brief A 32^3 block of voxels: occupancy pyramid + one material id per voxel.
      * @details Ids are stored block-ordered (all 64 voxels of a 4^3 block are contiguous), which
      * keeps the id fetched after a hit in the same cache line as its neighbours and makes the
@@ -173,6 +186,9 @@ export namespace vortex::voxel {
             return false;
         }
     };
+
+    /// @brief The masks of a chunk for one liquid id. 0: no liquid (every voxel is another material).
+    LiquidMasks BuildLiquidMasks(const Chunk& chunk, uint8_t liquid);
     static_assert(sizeof(Chunk) == 4168 + 32768);
 
     /// @brief Chunk containing a world voxel (floor division; correct for negative coordinates).

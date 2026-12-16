@@ -485,7 +485,7 @@ namespace vortex::sim {
     std::vector<scene::Entity> CreateTemplateLights(Simulation& simulation, const RegionTemplate& t) {
         std::vector<scene::Entity> out;
         for (const TemplateLight& l : t.lights)
-            out.push_back(simulation.Scene().CreateLight({.position = l.position, .color = l.color, .intensity = l.intensity, .radius = l.radius}));
+            out.push_back(simulation.Scene().CreateLight({.position = l.position, .color = l.color, .intensity = l.intensity, .radius = l.radius, .reach = l.reach}));
         return out;
     }
 

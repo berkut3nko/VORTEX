@@ -31,6 +31,8 @@ export namespace vortex::net {
         /// Hello::buildHash to send; 0 = BuildHash of the default world materials (what
         /// sim::Simulation::Initialize registers). Attach checks the simulation against it.
         uint64_t buildHash = 0;
+        /// [pz-3] Hello::name: the server keeps the player's quests under it (empty: for the connection only).
+        std::string playerName;
         /// Keep the applied operations for the owner to show (TakePresentations -> sim::PresentBlast).
         bool presentation = false;
         /// Inputs per packet at most (the newest unacknowledged ones) and one packet every this many
@@ -388,6 +390,8 @@ export namespace vortex::net {
         std::optional<uint8_t> PartyInviteFrom() const;
         uint32_t PartyInviteArrivals() const;
         const PartyUpdate& Party() const;
+        /// @brief [pz-3] The own quests (the newest QuestState), by id; empty before any progress.
+        const std::vector<sim::QuestState>& Quests() const;
         /// @brief [chr-3] The goblins of the last GoblinStates (the server's, near this client) and how many came.
         const GoblinStates& Goblins() const;
         /// @brief [foe-3] The gang's throws received since the last call (the game draws their arcs and rings).

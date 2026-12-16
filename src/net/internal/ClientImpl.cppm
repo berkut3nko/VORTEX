@@ -239,6 +239,7 @@ namespace vortex::net {
         std::optional<uint8_t> partyInvite;
         uint32_t partyInvites = 0;
         PartyUpdate party;
+        QuestState quests;            // [pz-3] the own progress, as the server last sent it
         GoblinStates goblins;         // [chr-3] the last GoblinStates (taken on receipt)
         std::vector<sim::FoeThrow> foeThrows;   // [foe-3] the gang's throws not yet taken by the game
         uint32_t foeThrowsTotal = 0;

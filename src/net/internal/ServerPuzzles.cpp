@@ -87,6 +87,7 @@ namespace vortex::net {
             }
             puzzlePlan.push_back(std::move(p));
         }
+        PlanSealQuests();
         const sim::DeviceBudget budget;
         Log::Info("Puzzle: server: {} sites planned; a zone builds them within {:.0f} m of its players, at most {} devices, and takes them away past {:.0f} m",
                   puzzlePlan.size(), budget.buildMetres, budget.maxLive, budget.dropMetres);

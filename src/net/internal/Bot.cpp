@@ -161,7 +161,10 @@ namespace vortex::net {
             for (const voxel::LandStructureSite& site : structures.sites) {
                 if (site.kind != voxel::LandStructureKind::GoblinDungeon) continue;
                 ps.waypoints.push_back({site.plan.walkFrom.x, site.plan.walkFrom.z});
-                for (const glm::vec3& t : site.plan.walkTargets) ps.waypoints.push_back({t.x, t.z});
+                for (const glm::vec3& t : site.way.empty() ? site.plan.walkTargets : site.way) ps.waypoints.push_back({t.x, t.z});
+                // Back by the same way: the halls lie on 3 levels.
+                if (m_Settings.dungeonBack)
+                    for (auto t = site.way.rbegin(); t != site.way.rend(); ++t) ps.waypoints.push_back({t->x, t->z});
             }
             if (m_Settings.dungeonBack && !ps.waypoints.empty()) {
                 // [world-2b2] Back out the way in, then to the middle of the play bounds (the village).
@@ -245,7 +248,7 @@ namespace vortex::net {
         const uint32_t due = c.TicksDue(seconds);
         for (uint32_t k = 0; k < due; ++k) {
             // --stand with --bot-through: only the door errands move it.
-            const bool wanted = acting && (!m_Settings.stand || m_Settings.pilot.throughDoors || m_Puzzle) && !WaitingForRepair() && m_Pilot;
+            const bool wanted = acting && (!m_Settings.stand || m_Settings.pilot.throughDoors || m_Puzzle || m_PressAt) && !WaitingForRepair() && m_Pilot;
             const bool act = wanted && c.Predicting();
             m_Predicted = m_Predicted || c.Predicting();
             m_WantedTicks += wanted && m_Predicted ? 1u : 0u;
@@ -306,6 +309,12 @@ namespace vortex::net {
                 if (gesture) c.SetSpellGesture(*gesture);
             }
             if (m_Puzzle && act && m_Simulation && !dead) controls = m_Puzzle->Next(c, *m_Simulation);
+            if (m_PressAt && act && !dead) {
+                controls = {};
+                const glm::vec3 eye = c.Player().position + glm::vec3(0.0f, c.Tuning().eyeHeight, 0.0f);
+                sim::AimAngles(glm::vec3(glm::normalize(*m_PressAt - glm::dvec3(eye))), controls.yaw, controls.pitch);
+                if (c.PredictTick() % 30 == 0) controls.buttons = sim::PlayerButton_Use;
+            }
             if (const Client::UseStatus u = c.LastUse(); u.tick != m_SeenUse.tick || u.result != m_SeenUse.result) {
                 if (u.result != sim::UseResult::None && u.tick != m_SeenUse.tick) {
                     ++m_UsesRefused;

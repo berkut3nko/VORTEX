@@ -1396,6 +1396,29 @@ TEST(Hold, NearestTargetWins) {
     }
 }
 
+TEST(Hold, ACrateOrAWallBeforeTheTallyBoardHidesIt) {
+    sim::QuestPlan plan;
+    plan.hasBoard = true;
+    plan.board = {{-0.5f, 11.0f, -2.6f}, {0.5f, 12.5f, -2.1f}};
+    plan.boardAt = {0.0f, 11.6f, -2.35f};
+    plan.boardStand = {0.0f, 10.0f, -0.9f};
+    const auto reads = [&](HoldYard& y, const glm::dvec3& eye, const glm::vec3& dir) {
+        return sim::ReadsBoard(y.simulation, plan, eye, dir, y.simulation.Tick());
+    };
+    HoldYard y;
+    ASSERT_TRUE(y.initialized);
+    y.Stone({-0.5, 10.0, -2.6}, {0.5, 12.5, -2.1});
+    EXPECT_TRUE(reads(y, kHoldEye, kHoldLook));
+    EXPECT_FALSE(reads(y, kHoldEye, -kHoldLook));
+    EXPECT_FALSE(reads(y, {0.0, 11.62, -4.5}, -kHoldLook)) << "from behind it";
+    y.Stone({-0.5, 10.0, -1.5}, {0.5, 12.5, -1.3});
+    EXPECT_FALSE(reads(y, kHoldEye, kHoldLook)) << "a wall before it";
+    y.Air({-0.5, 10.0, -1.5}, {0.5, 12.5, -1.3});
+    EXPECT_TRUE(reads(y, kHoldEye, kHoldLook));
+    ASSERT_NE(y.Crate({0.0, 11.62, -1.5}), kNoEntity);
+    EXPECT_FALSE(reads(y, kHoldEye, kHoldLook)) << "the crate is picked up first";
+}
+
 TEST(Hold, ClosedDoorHidesACrateBehindIt) {
     for (const int16_t p : {int16_t{0}, int16_t{1024}}) {
         HoldYard y;

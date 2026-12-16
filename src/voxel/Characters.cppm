@@ -58,8 +58,8 @@ export namespace vortex::voxel {
     };
     inline constexpr size_t kMaxGoblins = 12;
 
-    /// @brief The goblins of the dungeon site (`LandStructureKind::GoblinDungeon`): around each room's walk target, 1 in
-    /// the first room, 2 in the middle rooms, 3 in the last (the boss hall: the chief first). At most kMaxGoblins; none
-    /// without a dungeon. `middle` is the dungeon's middle (world metres, the floor).
+    /// @brief The goblins of the dungeon site (`LandStructureKind::GoblinDungeon`): the places its plan names
+    /// (LandStructureSite::homes, the chief's last), or around each walk target where it names none. At most kMaxGoblins;
+    /// none without a dungeon. `middle` is the dungeon's middle (world metres, the floor).
     std::vector<GoblinHome> PlanGoblins(const LandStructures& structures, glm::vec3* middle = nullptr);
 }

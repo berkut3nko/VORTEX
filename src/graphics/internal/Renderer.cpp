@@ -26,6 +26,7 @@ module;
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -73,7 +74,8 @@ namespace vortex::graphics {
 
         constexpr VkDeviceSize kOccBytes = sizeof(voxel::ChunkOccupancy);                       // 1042 words per slot
         constexpr VkDeviceSize kIdBytes = static_cast<VkDeviceSize>(voxel::kChunkVolume);       // 8192 words per slot
-        constexpr VkDeviceSize kChunkBytes = kOccBytes + kIdBytes;
+        constexpr VkDeviceSize kLiquidBytes = sizeof(voxel::LiquidMasks);                       // 36 words per slot
+        constexpr VkDeviceSize kChunkBytes = kOccBytes + kIdBytes + kLiquidBytes;
         constexpr VkDeviceSize kStagingBytes = 8u * 1024u * 1024u;
         constexpr VkDeviceSize kMinGridBytes = 64;                                              // never bind a zero-sized buffer
         constexpr size_t kMinMapWords = voxel::kMapTexelWord + 1;                                // no map: width 0
@@ -90,7 +92,9 @@ namespace vortex::graphics {
                                                                     "upload",  "luma"};
 
         enum class PipelineId : size_t {
-            GBufferWorld, GBufferObjectFront, GBufferObjectInside, Lighting, Composite, CompositeFog, Particles, Taa, Present, Hud, Luma, Count
+            GBufferWorld, GBufferObjectFront, GBufferObjectInside, Lighting, Composite, CompositeFog,
+            GBufferWorldWater, LightingWater, CompositeWater,   // water.md: a camera under water
+            Particles, Taa, Present, Hud, Luma, Count
         };
         constexpr size_t kPipelineCount = static_cast<size_t>(PipelineId::Count);
 
@@ -252,11 +256,14 @@ namespace vortex::graphics {
                 desc.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
             };
 
-            PipelineDesc& world = fullscreen(PipelineId::GBufferWorld, "gbuffer_world", "gbuffer_world.frag.spv", gbufferFormats);
-            world.depthFormat = kDepthFormat;
-            world.depthTest = true;
-            world.depthWrite = true;
-            world.depthCompare = VK_COMPARE_OP_GREATER;
+            for (const auto& [id, name, fragment] : {std::tuple{PipelineId::GBufferWorld, "gbuffer_world", "gbuffer_world.frag.spv"},
+                                                     std::tuple{PipelineId::GBufferWorldWater, "gbuffer_world_water", "gbuffer_world_water.frag.spv"}}) {
+                PipelineDesc& world = fullscreen(id, name, fragment, gbufferFormats);
+                world.depthFormat = kDepthFormat;
+                world.depthTest = true;
+                world.depthWrite = true;
+                world.depthCompare = VK_COMPARE_OP_GREATER;
+            }
 
             object(PipelineId::GBufferObjectFront, "gbuffer_object_front", "gbuffer_object_front.frag.spv", VK_CULL_MODE_BACK_BIT);
             object(PipelineId::GBufferObjectInside, "gbuffer_object_inside", "gbuffer_object_inside.frag.spv", VK_CULL_MODE_FRONT_BIT);
@@ -265,6 +272,8 @@ namespace vortex::graphics {
             fullscreen(PipelineId::Composite, "composite", "composite.frag.spv", {kHdrFormat});
             // fog.md stage 1: the same body with the fog terms; every fog preset but `off` draws with it.
             fullscreen(PipelineId::CompositeFog, "composite_fog", "composite_fog.frag.spv", {kHdrFormat});
+            fullscreen(PipelineId::LightingWater, "lighting_water", "lighting_water.frag.spv", {kHdrFormat, kCountFormat});
+            fullscreen(PipelineId::CompositeWater, "composite_water", "composite_water.frag.spv", {kHdrFormat});
 
             PipelineDesc& particles = descs[static_cast<size_t>(PipelineId::Particles)];
             particles.name = "particles";
@@ -370,6 +379,8 @@ namespace vortex::graphics {
             uint32_t capacity = 0;             // chunk slots mirrored
             Buffer occ;
             Buffer ids;
+            Buffer liquid;                     // voxel::LiquidMasks per slot, for maskLiquid
+            uint8_t maskLiquid = 0;
             Buffer grid;
             Buffer materials;
 
@@ -392,6 +403,7 @@ namespace vortex::graphics {
 
             std::vector<VkBufferCopy> occCopies;
             std::vector<VkBufferCopy> idCopies;
+            std::vector<VkBufferCopy> liquidCopies;
         };
 
         /// GPU copy of the map image (u_Map, docs/design/map.md "Upload"): device-local, written by 4 KiB page.
@@ -411,6 +423,7 @@ namespace vortex::graphics {
             uint32_t particleCount = 0;
             uint32_t hudCount = 0;
             bool drawWorld = false;
+            bool underwater = false;           // water.md: the *_water pipelines draw this frame
         };
     }
 
@@ -904,9 +917,11 @@ namespace vortex::graphics {
             const VkBufferUsageFlags storage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
             v.occ = CreateBuffer(*device, occBytes, storage, BufferKind::GpuOnly, "u_Occ");
             v.ids = CreateBuffer(*device, idBytes, storage, BufferKind::GpuOnly, "u_Ids");
+            v.liquid = CreateBuffer(*device, slots * kLiquidBytes, storage, BufferKind::GpuOnly, "u_Liquid");
+            v.maskLiquid = 0;
             v.grid = CreateBuffer(*device, kMinGridBytes, storage, BufferKind::GpuOnly, "u_Grid");
             v.materials = CreateBuffer(*device, voxel::kPaletteSize * sizeof(voxel::GpuMaterial), storage, BufferKind::GpuOnly, "u_Materials");
-            if (!v.occ || !v.ids || !v.grid || !v.materials) return false;
+            if (!v.occ || !v.ids || !v.liquid || !v.grid || !v.materials) return false;
             v.uploaded.assign(chunkCapacity, 0);
             v.queued.assign(chunkCapacity, 0);
             v.hiddenAt.assign(chunkCapacity, ~0u);
@@ -927,6 +942,7 @@ namespace vortex::graphics {
             DestroyBuffer(*device, voxels.materials);
             DestroyBuffer(*device, voxels.grid);
             DestroyBuffer(*device, voxels.ids);
+            DestroyBuffer(*device, voxels.liquid);
             DestroyBuffer(*device, voxels.occ);
             voxels.uploaded.clear();
             voxels.queued.clear();
@@ -1055,6 +1071,21 @@ namespace vortex::graphics {
             // --- chunks (budgeted) ---------------------------------------------------------------
             v.occCopies.clear();
             v.idCopies.clear();
+            v.liquidCopies.clear();
+            // The masks hold one liquid: the one the camera is in, before that the first it could be in.
+            if (const uint8_t liquid = input.water.liquid != 0 ? input.water.liquid
+                                       : v.maskLiquid != 0     ? v.maskLiquid
+                                                               : voxel::FirstViewLiquid(*input.materials);
+                liquid != v.maskLiquid) {
+                v.maskLiquid = liquid;
+                for (uint32_t slot = 0; slot < v.capacity; ++slot)
+                    if (v.uploaded[slot]) EnqueueSlot(slot);
+            }
+            const auto stageMasks = [&](uint32_t slot, const voxel::Chunk& chunk, VkDeviceSize at) {
+                const voxel::LiquidMasks masks = voxel::BuildLiquidMasks(chunk, v.maskLiquid);
+                std::memcpy(staging + at, &masks, kLiquidBytes);
+                v.liquidCopies.push_back(VkBufferCopy{at, static_cast<VkDeviceSize>(slot) * kLiquidBytes, kLiquidBytes});
+            };
             VkDeviceSize cursor = reserved;
             const uint32_t budget = std::max<uint32_t>(settings.maxChunkUploadsPerFrame, 1u);
             uint32_t uploads = 0;
@@ -1076,6 +1107,8 @@ namespace vortex::graphics {
                 std::memcpy(staging + cursor, chunk->ids, kIdBytes);
                 v.idCopies.push_back(VkBufferCopy{cursor, static_cast<VkDeviceSize>(slot) * kIdBytes, kIdBytes});
                 cursor += kIdBytes;
+                stageMasks(slot, *chunk, cursor);
+                cursor += kLiquidBytes;
                 if (!v.uploaded[slot]) {
                     v.uploaded[slot] = 1;
                     // The grid word that was hidden while the slot was missing can show it now:
@@ -1101,6 +1134,12 @@ namespace vortex::graphics {
                     EnqueueSlot(slot);
                     continue;
                 }
+                if (cursor + kLiquidBytes > frame.staging.size) {
+                    EnqueueSlot(slot);
+                    continue;
+                }
+                stageMasks(slot, *chunk, cursor);
+                cursor += kLiquidBytes;
                 for (uint32_t block = 0; block < static_cast<uint32_t>(voxel::kBlocksPerChunk);) {
                     if (((entry.blocks[block >> 6] >> (block & 63u)) & 1u) == 0) {
                         ++block;
@@ -1236,6 +1275,8 @@ namespace vortex::graphics {
                     vkCmdCopyBuffer(cmd, frame.staging.handle, v.occ.handle, static_cast<uint32_t>(v.occCopies.size()), v.occCopies.data());
                 if (!v.idCopies.empty())
                     vkCmdCopyBuffer(cmd, frame.staging.handle, v.ids.handle, static_cast<uint32_t>(v.idCopies.size()), v.idCopies.data());
+                if (!v.liquidCopies.empty())
+                    vkCmdCopyBuffer(cmd, frame.staging.handle, v.liquid.handle, static_cast<uint32_t>(v.liquidCopies.size()), v.liquidCopies.data());
                 if (gridCopyBytes != 0) {
                     vkCmdCopyBuffer(cmd, frame.staging.handle, v.grid.handle, static_cast<uint32_t>(v.gridCopies.size()), v.gridCopies.data());
                 }
@@ -1483,14 +1524,19 @@ namespace vortex::graphics {
             }
             fx::MergeEffectLights(effectLightsIn, camera.position, effectLightsOut);
 
-            SelectShadowedLights(input.lights, origin, camera.position, frustum, std::min(settings.maxLights, kMaxLights), lightOrder,
+            // Under water the surface shows what is outside the frustum (refracted and mirrored): every light counts.
+            math::Frustum lit = frustum;
+            if (input.water.liquid != 0)
+                for (math::Plane& plane : lit.planes) plane = {glm::vec3(0.0f), 0.0f};
+            SelectShadowedLights(input.lights, origin, camera.position, lit, std::min(settings.maxLights, kMaxLights), lightOrder,
                                  lightDistance);
             gpuLights.clear();
             for (uint32_t index : lightOrder) {
                 const PointLight& light = input.lights[index];
                 GpuLight gpu;
                 gpu.positionRadius = glm::vec4(glm::vec3(light.position - origin), light.radius);
-                gpu.colorSize = glm::vec4(light.color * light.intensity, light.sourceRadius);
+                const float near = light.reach > 0.0f ? light.reach - static_cast<float>(glm::length(light.position - camera.position)) : kLightReachFade;
+                gpu.colorSize = glm::vec4(light.color * light.intensity * std::clamp(near / kLightReachFade, 0.0f, 1.0f), light.sourceRadius);
                 gpuLights.push_back(gpu);
             }
             // Two records per effect light after the shadowed ones (lighting.frag reads only
@@ -1506,10 +1552,24 @@ namespace vortex::graphics {
                 gpuLights.push_back(a);
                 gpuLights.push_back(b);
             }
+            // water.md: the lamps that glow through the camera's water, one record each after the effect lights.
+            data.underwater = input.water.liquid != 0 && world != nullptr;
+            const uint32_t glowFirst = static_cast<uint32_t>(gpuLights.size());
+            if (data.underwater) {
+                for (const WaterGlow& glow : input.waterGlows.first(std::min<size_t>(input.waterGlows.size(), kMaxWaterGlows))) {
+                    GpuLight g;
+                    g.positionRadius = glm::vec4(glm::vec3(glow.position - origin), glow.radius);
+                    g.colorSize = glm::vec4(glow.radiance, 0.0f);
+                    gpuLights.push_back(g);
+                }
+                u.underwater = glm::vec4(static_cast<float>(input.water.liquid), std::max(input.water.depth, 0.0f),
+                                         std::clamp(input.water.skyShare, 0.0f, 1.0f), std::max(input.water.bed, 0.0f));
+            }
             const uint32_t uploaded = Upload<GpuLight>(frame, frame.lights, gpuLights, "lights");
             const uint32_t lightCount = std::min(uploaded, shadowedCount);
-            const uint32_t effectCount = uploaded > shadowedCount ? (uploaded - shadowedCount) / 2 : 0u;
-            u.effectLights = glm::ivec4(static_cast<int>(effectCount), static_cast<int>(lightCount), 0, 0);
+            const uint32_t effectCount = std::min(uploaded, glowFirst) > shadowedCount ? (std::min(uploaded, glowFirst) - shadowedCount) / 2 : 0u;
+            const uint32_t glowCount = uploaded > glowFirst ? uploaded - glowFirst : 0u;
+            u.effectLights = glm::ivec4(static_cast<int>(effectCount), static_cast<int>(lightCount), static_cast<int>(glowCount), static_cast<int>(glowFirst));
 
             // --- motion: the spheres where objects moved lately, and the lights whose shadows they can change -------
             motionSpheres.clear();
@@ -1596,6 +1656,7 @@ namespace vortex::graphics {
             if (name == "u_Grid") return &voxels.grid;
             if (name == "u_Occ") return &voxels.occ;
             if (name == "u_Ids") return &voxels.ids;
+            if (name == "u_Liquid") return &voxels.liquid;
             if (name == "u_Materials") return &voxels.materials;
             if (name == "u_Instances") return &frame.instances;
             if (name == "u_Bvh") return &frame.bvh;
@@ -1667,7 +1728,7 @@ namespace vortex::graphics {
             const VkRenderingAttachmentInfo depth = Attachment(targets.depth[cur].view, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
                                                                VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_STORE, ClearDepth(0.0f));
             BeginRendering(cmd, targets.render, colors, &depth);
-            if (data.drawWorld && BindPipeline(frame, PipelineId::GBufferWorld, targets.render, {})) {
+            if (data.drawWorld && BindPipeline(frame, data.underwater ? PipelineId::GBufferWorldWater : PipelineId::GBufferWorld, targets.render, {})) {
                 vkCmdDraw(cmd, 3, 1, 0, 0);
             }
             if (data.frontCount != 0 && BindPipeline(frame, PipelineId::GBufferObjectFront, targets.render, {})) {
@@ -1680,7 +1741,7 @@ namespace vortex::graphics {
             EndPass(frame, Pass::GBuffer);
         }
 
-        void PassLighting(FrameContext& frame) {
+        void PassLighting(FrameContext& frame, const FrameData& data) {
             const VkCommandBuffer cmd = frame.cmd;
             const uint32_t cur = parity;
             const uint32_t prev = 1 - parity;
@@ -1711,12 +1772,12 @@ namespace vortex::graphics {
                 TextureBinding{"u_PrevNormal", targets.gNormal[prev].view, nearestSampler},
             };
             BeginRendering(cmd, targets.render, colors, nullptr);
-            if (BindPipeline(frame, PipelineId::Lighting, targets.render, textures)) vkCmdDraw(cmd, 3, 1, 0, 0);
+            if (BindPipeline(frame, data.underwater ? PipelineId::LightingWater : PipelineId::Lighting, targets.render, textures)) vkCmdDraw(cmd, 3, 1, 0, 0);
             vkCmdEndRendering(cmd);
             EndPass(frame, Pass::Lighting);
         }
 
-        void PassComposite(FrameContext& frame) {
+        void PassComposite(FrameContext& frame, const FrameData& data) {
             const VkCommandBuffer cmd = frame.cmd;
             const uint32_t cur = parity;
             BeginPass(frame, Pass::Composite);
@@ -1733,7 +1794,9 @@ namespace vortex::graphics {
                 TextureBinding{"u_LightCount", targets.lightCount[cur].view, nearestSampler},
             };
             BeginRendering(cmd, targets.render, colors, nullptr);
-            const PipelineId composite = settings.fogPreset == FogPreset::Off ? PipelineId::Composite : PipelineId::CompositeFog;
+            const PipelineId composite = data.underwater                          ? PipelineId::CompositeWater
+                                         : settings.fogPreset == FogPreset::Off ? PipelineId::Composite
+                                                                                : PipelineId::CompositeFog;
             if (BindPipeline(frame, composite, targets.render, textures)) vkCmdDraw(cmd, 3, 1, 0, 0);
             vkCmdEndRendering(cmd);
             EndPass(frame, Pass::Composite);
@@ -1909,7 +1972,7 @@ namespace vortex::graphics {
         //  Frame
         // -----------------------------------------------------------------------------------------
         void UpdateMemoryStats() {
-            uint64_t bytes = voxels.occ.size + voxels.ids.size + voxels.grid.size + voxels.materials.size + mapGpu.buffer.size;
+            uint64_t bytes = voxels.occ.size + voxels.ids.size + voxels.liquid.size + voxels.grid.size + voxels.materials.size + mapGpu.buffer.size;
             for (const FrameContext& frame : frames) {
                 bytes += frame.uniforms.size + frame.instances.size + frame.bvh.size + frame.drawList.size + frame.lights.size +
                          frame.particles.size + frame.hud.size + frame.fogPuffs.size + frame.staging.size + frame.lumaReadback.size;
@@ -2000,8 +2063,8 @@ namespace vortex::graphics {
             const FrameData data = BuildFrameData(frame, input, camera);
 
             PassGBuffer(frame, data);
-            PassLighting(frame);
-            PassComposite(frame);
+            PassLighting(frame, data);
+            PassComposite(frame, data);
             PassParticles(frame, data);
             PassTaa(frame);
             PassLuma(frame);

@@ -34,6 +34,7 @@ namespace vortex::voxel::landbuild {
     inline constexpr float kPathSlope = 1.0f;      // a footpath's steepest rise per metre (45 degrees; the character walks 50)
     inline constexpr int kShrines = 8;             // the most tally shrines on one region
     inline constexpr float kFoundation = 1.5f;
+    inline constexpr float kLampRadius = 7.0f, kLampPower = 4.0f;   // a mine's lamp (goblin-mines.md "The visual style")
     // The foundation rule (land.md "Foundations"): the deepest cut under a footprint's highest ground, the highest fill
     // that stays an earth bank, the banks' slope (metres up per metre out: 45 degrees, a voxel column 0.125 m over the
     // next) and the farthest a bank reaches out of its pad.
@@ -93,7 +94,7 @@ namespace vortex::voxel::landbuild {
         {0.5f, 9.5f, 0.25f, 9.0f, 0.0f, 3.0f, 0.0f, 1.0e9f, Facing::Road},      // VillageGate (u along the road)
         {5.0f, 6.0f, 3.5f, 5.0f, 0.0f, 1.2f, 0.0f, 1.0e9f, Facing::Road},       // Barn
         {4.5f, 7.0f, 3.0f, 6.0f, 0.0f, 1.2f, 0.0f, 1.0e9f, Facing::Road},       // Chapel (its tower at one front corner)
-        {32.0f, 16.0f, 4.5f, 4.5f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // GoblinDungeon (planned in the cave only)
+        {82.0f, 33.0f, 4.5f, 4.5f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // GoblinDungeon (planned in the cave only)
         {24.0f, 24.0f, 1.0f, 1.0f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // VillageWall (an arc of the ring, planned with the village)
         {14.0f, 12.0f, 12.0f, 12.0f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // SummitTower (planned at the landmark only; its step out front)
         // TallyShrine (structures.md "The tally shrine"): the largest layout, the vault behind it and the pad's front; the
@@ -201,6 +202,11 @@ namespace vortex::voxel::landbuild {
             if (y1 <= y0) return;
             const glm::vec2 a = W(u0, v0), b = W(u1, v1);
             Add(FortBoxRecord(glm::min(a, b), glm::max(a, b), y0, y1, id, vs));
+        }
+        /// A box of rock left standing, whose top ends in the rock over it.
+        void Pillar(float u0, float v0, float u1, float v1, float y0, float y1, uint8_t id) {
+            Box(u0, v0, u1, v1, y0, y1, id);
+            m_Site.plan.records.back().trim |= FortTrim_Rooted;
         }
         /// An oriented beam from (u0, v0) to (u1, v1), `half` either side, from y0 to y1, rising `rise` towards the end.
         void Beam(float u0, float v0, float u1, float v1, float half, float y0, float y1, uint8_t id, float rise = 0.0f) {
@@ -624,6 +630,19 @@ namespace vortex::voxel::landbuild {
         void Barn();
         void Chapel();
         void GoblinDungeon();
+        void MineYardAndAdit(float F, bool inCave);
+        void MineTimber(float F);
+        void MineGear(float F);
+        // The mines' kit (LandStructuresTimber.cpp).
+        void RockOver(float u0, float v0, float u1, float v1, float y0, float y1);
+        void Hall(float u0, float v0, float u1, float v1, float floor, float height, float rough, float vault);
+        void TimberSet(glm::vec2 at, glm::vec2 dir, float half, float floor, float height);
+        void TrackRun(glm::vec2 a, glm::vec2 b, float ya, float yb);
+        void TrackBuffer(float u, float v, bool alongU, float floor);
+        void Scaffold(float u0, float wall, float side, int bays, float floor, const std::vector<float>& decks);
+        void Headframe(float u, float v, float half);
+        void LampPost(float u, float v, float floor, float radius = kLampRadius, float power = kLampPower);
+        void FireBasket(float u, float v, float y, float roof, float radius, float power);
         void VillageWall();
         void SummitTower();
         void TallyShrine();
