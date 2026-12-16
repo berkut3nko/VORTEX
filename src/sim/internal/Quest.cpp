@@ -253,7 +253,7 @@ namespace vortex::sim {
             goods.story = "The smugglers' crates belong to the village. When their leader falls the crates lie round him. Carry one to this board.";
             QuestStep carry;
             carry.kind = QuestStepKind::Deliver;
-            carry.text = "CARRY A CRATE OF THEIR GOODS TO THE TALLY BOARD";
+            carry.text = "CARRY A CRATE TO THE TALLY BOARD";
             carry.at = plan.boardAt;
             carry.hasPlace = true;
             goods.steps.push_back(std::move(carry));
