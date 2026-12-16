@@ -25,6 +25,11 @@
 //    VX_VOXEL_SIZE / VX_INV_VOXEL_SIZE float edge length of a world voxel in ray space units
 //    VX_OCC_WORD(slot, w)             uint   word `w` of the occupancy pyramid of a chunk
 //    VX_VOXEL_ID(slot, k)             uint   material id of voxel `k` (block-ordered index)
+//    VX_SKIP_ID                       uint   world voxels of this id do not stop a ray (the water the
+//                                            camera is in, water.md); 0 = none. Objects never skip.
+//    VX_LIQUID_WORD(slot, w)          uint   word `w` of the liquid masks of a chunk (voxel::LiquidMasks; read only with a
+//                                            VX_SKIP_ID): the cell and block masks of what is not that liquid, then
+//                                            those of the cells and blocks full of it
 //    VX_BVH_NODE_COUNT                uint
 //    VX_BVH_MIN(n) / VX_BVH_MAX(n)    vec3   node bounds
 //    VX_BVH_A(n) / VX_BVH_B(n)        uint   leaf: A = instance, B != 0; inner: children A, A+1
@@ -38,6 +43,7 @@
 VX_CONST_INT(VX_CHUNK_SIZE, 32)
 VX_CONST_UINT(VX_OCC_BLOCK_OFFSET, 2u)       // word offset of the 4^3 block mask
 VX_CONST_UINT(VX_OCC_VOXEL_OFFSET, 18u)      // word offset of the per-voxel masks
+VX_CONST_UINT(VX_LIQUID_FULL_OFFSET, 18u)    // word offset of the masks of full cells and blocks in VX_LIQUID_WORD
 VX_CONST_UINT(VX_GRID_UNIFORM_FLAG, 0x80000000u)
 VX_CONST_UINT(VX_GRID_PENDING, 0x80000000u)    // uniform flag, material 0
 VX_CONST_UINT(VX_INVALID, 0xFFFFFFFFu)
@@ -140,9 +146,12 @@ vec3 VxTransformVector(mat4 m, vec3 v) { return vec3(m * vec4(v, 0.0f)); }
 //  step per cube, not one per voxel. The exit position is recomputed from the plane it
 //  crosses (never accumulated), and the next cell is derived from it with the crossed axis
 //  set exactly, so there is no drift and no epsilon tuning.
+//
+//  `skip` is an id the ray passes through (0 = none). Its cells and blocks are empty in the liquid masks, so only a
+//  voxel of it beside another material costs a step of its own.
 // -----------------------------------------------------------------------------
 bool VxTraceChunk(uint slot, vec3 ro, vec3 rd, vec3 invRd, float tStart, float tEnd,
-                  int entryAxis, ivec3 bmin, ivec3 bmax, VX_INOUT(VxHit) hit) {
+                  int entryAxis, ivec3 bmin, ivec3 bmax, uint skip, VX_INOUT(VxHit) hit) {
     ivec3 cell = clamp(ivec3(floor(ro + rd * tStart)), bmin, bmax - ivec3(1));
     if (entryAxis >= 0) {
         cell[entryAxis] = (rd[entryAxis] > 0.0f) ? bmin[entryAxis] : bmax[entryAxis] - 1;
@@ -158,19 +167,21 @@ bool VxTraceChunk(uint slot, vec3 ro, vec3 rd, vec3 invRd, float tStart, float t
         int size = 1;
         ivec3 c8 = cell >> 3;
         uint ci = uint(c8.x + c8.y * 4 + c8.z * 16);
-        if (((VX_OCC_WORD(slot, ci >> 5u) >> (ci & 31u)) & 1u) == 0u) {
+        uint cells = (skip == 0u) ? VX_OCC_WORD(slot, ci >> 5u) : VX_LIQUID_WORD(slot, ci >> 5u);
+        if (((cells >> (ci & 31u)) & 1u) == 0u) {
             size = 8;
         } else {
             ivec3 b4 = cell >> 2;
             uint bi = uint(b4.x + b4.y * 8 + b4.z * 64);
-            if (((VX_OCC_WORD(slot, VX_OCC_BLOCK_OFFSET + (bi >> 5u)) >> (bi & 31u)) & 1u) == 0u) {
+            uint blocks = (skip == 0u) ? VX_OCC_WORD(slot, VX_OCC_BLOCK_OFFSET + (bi >> 5u)) : VX_LIQUID_WORD(slot, VX_OCC_BLOCK_OFFSET + (bi >> 5u));
+            if (((blocks >> (bi & 31u)) & 1u) == 0u) {
                 size = 4;
             } else {
                 ivec3 l = cell & 3;
                 uint li = uint(l.x + l.y * 4 + l.z * 16);
                 // One word holds the 32 voxels of the block's lower or upper half (z < 2 / z >= 2).
                 uint word = VX_OCC_WORD(slot, VX_OCC_VOXEL_OFFSET + bi * 2u + (li >> 5u));
-                if (((word >> (li & 31u)) & 1u) != 0u) {
+                if (((word >> (li & 31u)) & 1u) != 0u && (skip == 0u || VX_VOXEL_ID(slot, bi * 64u + li) != skip)) {
                     hit.t = t;
                     hit.normal = VxFaceNormal(axis, rd);
                     hit.voxel = cell;
@@ -290,7 +301,9 @@ bool VxTraceWorld(vec3 ro, vec3 rdIn, float tMin, float tMax, VX_INOUT(VxHit) hi
         uint entry = VX_GRID_ENTRY(uint((w.x + w.z * gridSize.x) * gridSize.y + w.y));   // column-major
         if (entry != 0u) {
             ivec3 chunkMin = cc * VX_CHUNK_SIZE;
-            if ((entry & VX_GRID_UNIFORM_FLAG) != 0u) {
+            if (VX_SKIP_ID != 0u && entry == (VX_GRID_UNIFORM_FLAG | VX_SKIP_ID)) {
+                // A chunk full of the skipped id: crossed in one step, like air.
+            } else if ((entry & VX_GRID_UNIFORM_FLAG) != 0u) {
                 // A chunk made of a single material has no storage: its surface is its box.
                 // (VX_GRID_PENDING lands here too, with material 0.)
                 ivec3 v = clamp(ivec3(floor(ro + rd * t)), chunkMin, chunkMin + ivec3(VX_CHUNK_SIZE - 1));
@@ -302,9 +315,8 @@ bool VxTraceWorld(vec3 ro, vec3 rdIn, float tMin, float tMax, VX_INOUT(VxHit) hi
                 hit.material = entry & 0xFFu;
                 hit.instance = VX_INVALID;
                 return true;
-            }
-            if (VxTraceChunk(entry - 1u, ro - vec3(chunkMin), rd, invRd, t, min(tCellExit, tEnd), axis,
-                             ivec3(0), ivec3(VX_CHUNK_SIZE), hit)) {
+            } else if (VxTraceChunk(entry - 1u, ro - vec3(chunkMin), rd, invRd, t, min(tCellExit, tEnd), axis,
+                                    ivec3(0), ivec3(VX_CHUNK_SIZE), VX_SKIP_ID, hit)) {
                 hit.voxel += chunkMin;
                 hit.instance = VX_INVALID;
                 return true;
@@ -378,7 +390,7 @@ bool VxTraceInstances(vec3 ro, vec3 rdIn, float tMin, float tMax, bool anyHit, V
         if (te <= tMin) entryAxis = -1;
 
         VxHit h = hit;
-        if (VxTraceChunk(VX_INSTANCE_SLOT(a), lro, lrd, linv, ts, tEnd, entryAxis, bmin, bmax, h)) {
+        if (VxTraceChunk(VX_INSTANCE_SLOT(a), lro, lrd, linv, ts, tEnd, entryAxis, bmin, bmax, 0u, h)) {
             // Normals transform with the inverse transpose of local->world, i.e. the
             // transpose of the 3x3 part of world->local.
             vec3 n = vec3(dot(vec3(toLocal[0]), h.normal), dot(vec3(toLocal[1]), h.normal), dot(vec3(toLocal[2]), h.normal));
@@ -442,6 +454,88 @@ uint VxWaterColumn(ivec3 surface, uint liquid) {
         depth += 1u;
     }
     return depth;
+}
+
+// -----------------------------------------------------------------------------
+//  The primary ray of a camera inside a liquid (water.md "The view under water"): it runs through the voxels of
+//  id `liquid` and ends where they end. On air it reports the liquid's own surface seen from inside: material =
+//  `liquid`, voxel = the last liquid voxel, the normal against the ray. On any other voxel it reports that voxel.
+//  A chunk that is not loaded ends it with material 0. False: still in the liquid at tMax, or out of the window.
+//
+//  `ro` is in window-local voxel units, inside a voxel of the liquid. One step per chunk, 8^3 cell or 4^3 block full of
+//  the liquid, one id read per voxel elsewhere. tMax bounds it.
+// -----------------------------------------------------------------------------
+bool VxTraceLiquid(vec3 ro, vec3 rdIn, float tMax, uint liquid, VX_INOUT(VxHit) hit) {
+    vec3 rd = VxSafeDirection(rdIn);
+    vec3 invRd = vec3(1.0f) / rd;
+    ivec3 gridSize = VX_GRID_SIZE;
+    ivec3 gridMin = VX_GRID_MIN_CHUNK;
+    ivec3 phase = ivec3(VxPosMod(gridMin.x, gridSize.x), VxPosMod(gridMin.y, gridSize.y), VxPosMod(gridMin.z, gridSize.z));
+    vec3 stepPos = vec3(rd.x >= 0.0f ? 1.0f : 0.0f, rd.y >= 0.0f ? 1.0f : 0.0f, rd.z >= 0.0f ? 1.0f : 0.0f);
+
+    ivec3 cell = ivec3(floor(ro));
+    ivec3 from = cell;
+    ivec3 chunk = ivec3(-1);
+    uint entry = 0u;
+    float t = 0.0f;
+    int axis = -1;
+    for (int i = 0; i < VX_MAX_GRID_STEPS; ++i) {
+        hit.steps += 1;
+        ivec3 cc = cell >> 5;
+        if (cc.x < 0 || cc.y < 0 || cc.z < 0 || cc.x >= gridSize.x || cc.y >= gridSize.y || cc.z >= gridSize.z) return false;
+        if (cc.x != chunk.x || cc.y != chunk.y || cc.z != chunk.z) {
+            chunk = cc;
+            ivec3 w = phase + cc;
+            w.x -= (w.x >= gridSize.x) ? gridSize.x : 0;
+            w.y -= (w.y >= gridSize.y) ? gridSize.y : 0;
+            w.z -= (w.z >= gridSize.z) ? gridSize.z : 0;
+            entry = VX_GRID_ENTRY(uint((w.x + w.z * gridSize.x) * gridSize.y + w.y));
+        }
+
+        int size = 1;
+        uint id = 0u;
+        if ((entry & VX_GRID_UNIFORM_FLAG) != 0u) {
+            id = entry & 0xFFu;
+            size = VX_CHUNK_SIZE;
+        } else if (entry != 0u) {
+            ivec3 v = cell & 31;
+            ivec3 b4 = v >> 2;
+            ivec3 l = v & 3;
+            uint bi = uint(b4.x + b4.y * 8 + b4.z * 64);
+            uint ci = uint((v.x >> 3) + (v.y >> 3) * 4 + (v.z >> 3) * 16);
+            if (((VX_LIQUID_WORD(entry - 1u, VX_LIQUID_FULL_OFFSET + (ci >> 5u)) >> (ci & 31u)) & 1u) != 0u) {
+                id = liquid;
+                size = 8;
+            } else if (((VX_LIQUID_WORD(entry - 1u, VX_LIQUID_FULL_OFFSET + VX_OCC_BLOCK_OFFSET + (bi >> 5u)) >> (bi & 31u)) & 1u) != 0u) {
+                id = liquid;
+                size = 4;
+            } else {
+                id = VX_VOXEL_ID(entry - 1u, bi * 64u + uint(l.x + l.y * 4 + l.z * 16));
+            }
+        }
+        if (id != liquid) {
+            bool air = id == 0u && entry != VX_GRID_PENDING;
+            hit.t = t;
+            hit.normal = VxFaceNormal(axis, rd);
+            hit.voxel = air ? from : cell;
+            hit.slot = (entry == 0u || size > 1) ? VX_INVALID : entry - 1u;
+            hit.material = air ? liquid : id;
+            hit.instance = VX_INVALID;
+            return true;
+        }
+
+        ivec3 cubeMin = cell & ivec3(~(size - 1));
+        vec3 tAxis = (vec3(cubeMin) + stepPos * float(size) - ro) * invRd;
+        axis = VxMinAxis(tAxis);
+        t = max(t, tAxis[axis]);
+        if (t >= tMax) return false;
+        ivec3 next = clamp(ivec3(floor(ro + rd * t)), cubeMin, cubeMin + ivec3(size - 1));
+        next[axis] = (rd[axis] >= 0.0f) ? cubeMin[axis] + size - 1 : cubeMin[axis];
+        from = next;
+        next[axis] += (rd[axis] >= 0.0f) ? 1 : -1;
+        cell = next;
+    }
+    return false;
 }
 
 // -----------------------------------------------------------------------------

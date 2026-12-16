@@ -42,6 +42,13 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   differs from the previous commit only in the `FrameUniforms` type. `shared/fog.glsl` is GLSL and C++ (as
   `trace.glsl`). `fx::GpuFogPuff` == `VxFogPuff` (binding 11 `u_FogPuffs`, at most 8, composite_fog and particles).
   `LayoutContract.FogPuffMatchesVxFogPuff`, `FogShading.PuffMatchesNumericIntegral`, `FogShading.OverlappingPuffsKeepTheCap`.
+- Under water ([water-2], `engine/docs/design/water.md`): `FrameUniforms::underwater` (x the liquid's id, 0 in air) and
+  `voxel::CameraWaterTracker` pick `gbuffer_world_water.frag`, `lighting_water.frag` and `composite_water.frag` on the CPU;
+  the last two share `include/lighting.glsl` and `include/composite.glsl` with the shaders for air under `VX_UNDERWATER`. A
+  change to the G-buffer word or to a pass's bindings goes into both variants. `VX_SKIP_ID` is the constant 0 outside
+  them; a world voxel of that id does not stop a ray, an object's voxel does. `VxTraceLiquid` == `voxel::TraceLiquid`.
+  `voxel::LiquidMasks` (144 bytes for each slot, binding 13 `u_Liquid`) only saves steps: every id change of a chunk uploads
+  its masks again. `Trace.LiquidMasks*`, `Trace.SkipIdSeesThroughTheCamerasWater`, `Trace.LiquidRayEndsAtTheBedOrAtTheSurface`, `CameraWater.*`, `WaterGlows.*`.
 - Map quads (map.md "The HUD contract change"): `HudQuad::kind` (0 cells, 1 minimap look, 2 parchment look, bit 8 the
   circle mask; `VX_HUD_KIND_*`, `VX_HUD_FLAG_CIRCLE`); `u_Map` is binding 12 (`MapBuffer`: a 64-word header, two
   256-word colour tables, texels from word 576: bits 0-15 height dm, 16-23 id, 24 Known, 25 Explored). The map is local

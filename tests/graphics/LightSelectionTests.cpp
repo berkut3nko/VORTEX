@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -13,6 +14,8 @@ import vortex.math;
 import vortex.graphics;
 
 using namespace vortex;
+using vortex::graphics::Camera;
+using vortex::graphics::kMaxWaterGlows;
 using vortex::graphics::PointLight;
 using vortex::graphics::SelectShadowedLights;
 
@@ -87,4 +90,35 @@ TEST(LightSelection, NearestIsMeasuredToTheSphereAndTiesGoByIndex) {
     };
     EXPECT_EQ(Select(lights, 2), (std::vector<uint32_t>{0, 1}));
     EXPECT_EQ(Select(lights, 0), (std::vector<uint32_t>{}));
+}
+
+TEST(WaterGlows, TheNearestLampsInReachAndNoEffectLight) {
+    std::vector<uint32_t> out;
+    SelectWaterGlows(std::vector<PointLight>{
+                         Light({0.0, 0.0, 12.0}, 8.0f),         // behind the camera: its glow still lights the water
+                         Light({0.0, 0.0, -30.0}, 8.0f),        // its sphere ends 22 m away
+                         Light({3.0, 0.0, 0.0}, 8.0f),
+                         Light({1.0, 0.0, 0.0}, 8.0f, true),    // an effect light
+                         Light({2.0, 0.0, 0.0}, 0.0f),          // no light
+                     },
+                     kCamera, 16.0f, out);
+    EXPECT_EQ(out, (std::vector<uint32_t>{2, 0}));
+}
+
+TEST(WaterGlows, AtMostTheRecordsOfAFrame) {
+    std::vector<PointLight> lights;
+    for (int i = 0; i < 20; ++i) lights.push_back(Light({20.0 - i, 0.0, 0.0}, 8.0f));   // index 19 is the nearest
+    std::vector<uint32_t> out;
+    SelectWaterGlows(lights, kCamera, 16.0f, out);
+    ASSERT_EQ(out.size(), static_cast<size_t>(kMaxWaterGlows));
+    EXPECT_EQ(out.front(), 19u);
+    EXPECT_EQ(out.back(), 12u);
+}
+
+TEST(WaterGlows, TheNearPlaneReachIsItsCornerDistance) {
+    Camera camera;
+    camera.fovY = glm::radians(90.0f);
+    camera.nearPlane = 0.1f;
+    EXPECT_NEAR(NearPlaneReach(camera, 1.0f), 0.1f * std::sqrt(3.0f), 1e-6f);
+    EXPECT_GT(NearPlaneReach(camera, 16.0f / 9.0f), NearPlaneReach(camera, 1.0f));
 }

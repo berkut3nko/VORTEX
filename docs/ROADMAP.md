@@ -35,6 +35,13 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   land generator at 0.5 m voxels, Hollowkeep and the structures from the world's own generator; the normal bake replaces
   it. Each name on the full map has a pale plate. Once at the start: 635-1133 ms on a 16-thread laptop under full load; not measured on
   the UHD 620. Presentation only. [design/map.md](design/map.md) "The starter location is open".
+- **[water-2] the view under water (2026-12-15, branch `feature/water-2`):** built, reviewed by an assistant, not by the
+  owner; owner check 84, gate G39 (tier quick). With the camera in water, rays see through it to the bed, the walls and
+  the surface. Distance and depth take the light away, red first. The surface from below shows the land inside the Snell
+  window and mirrors the bed outside it; lamps glow in the water; the picture wobbles. A flooded cave keeps its light
+  floor. `voxel::CameraWaterTracker` decides the state; the camera crosses the surface in one frame. Own shader variants,
+  so the view from air keeps its cost; `--no-water-depth` is the cheap path. Presentation only: no wire byte, player rule
+  or voxel changes. The player still cannot swim: the facts are in [design/water.md](design/water.md).
 - **Ice Peaks replace Permafrost Climb (2026-12-14, branch `feature/ice-peaks`):** built, reviewed by an assistant,
   not by the owner; owner check 79. The owner: Permafrost Climb's ledges were useless for short climbs; "make few Ice
   Peaks which will be passthough as leaves but apply frost effect". Spell 7 lays 3 spikes of `frost_spike` (5 at a full
@@ -51,7 +58,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   `voxel::ProbeWaterColumn`) and packs its depth and bed into the material word (bit 23); the composite pass mixes the
   bed's colour in through a depth tint (refracted path, absorption) that fades at the shore. `--no-water-depth` is the
   cheap path (the opaque water of before). Presentation only: no wire, voxel id or simulation change.
-  `--camera lake` finds a shallow shore near the spawn. The view under water (`[water-2]`) is planned.
+  `--camera lake` finds a shallow shore near the spawn.
   [design/water.md](design/water.md). The shader review measured three more code candidates (one trace call site in
   the lighting pass, `textureGather` for history, no step counter): each a loss or no change, so none landed;
   [design/perf.md](design/perf.md) "Shader review of 2026-12-14".
@@ -610,7 +617,7 @@ Engine backlog (no order):
   a body, inspector edits of motion type, name and material, a material editor.
 - **World:** clip-map LOD cascades ([design/lod.md](design/lod.md)); palette-compressed or brick-sparse chunk payloads
   (chunks are dense, 37 KiB); water beyond the animated sky-reflecting surface (ARCHITECTURE.md 5.7: no refraction,
-  flow, terrain reflections, foam or underwater look; water next to a crater stands as a wall; an enclosed water
+  flow, terrain reflections, foam; water next to a crater stands as a wall; an enclosed water
   surface lit only by local lights still reflects sky colour); transparency; biomes, structures and ore veins, a
   data-driven material and generator description (worldgen.md); background saving and save-format versioning.
 - **Rendering:** reflections (metals keep 65 % diffuse instead), volumetric light shafts, bloom, depth of field;
@@ -648,7 +655,7 @@ never been measured.
 
 ## State
 
-Tests: **1771** in ctest: 1763 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1782** in ctest: 1774 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
@@ -681,6 +688,7 @@ before `[wp-4]` (2026-11-23: G1 + G2 took 2.6 ms off the far view, 0.4 ms off th
 
 | Date          | Measure                                                                                                                                                                                                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Source                                                                                                   |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| 2026-12-15 | [water-2] the view under water (the same Windows PC, not the UHD 620; headless 768x432, 1200 frames, 120-frame medians, the better of 2-3 runs) | From air: no change (lake gbuffer 0.77 before, 0.74 ms after; lighting 1.37, 1.32 ms). Under water gbuffer + lighting: shallow lake 4.1 ms (`--no-water-depth` 2.2), up at the surface 1.9, deep 2.3, flooded cave 4.9 (the same cave dry 3.3). CPU 8-12 us a frame in a lake, 41-65 us in a cave with 8 lamps; 1.7 MB of GPU memory. [design/water.md](design/water.md) "Cost" |
 | 2026-12-14 | [water-1] the bed through the shallows, and the shader review (the Windows PC's "Intel(R) Graphics", not the UHD 620; headless 768x432, 1200 frames, 120-frame medians, 2 clean runs each) | `--camera lake` (60 % water) against `--no-water-depth`: gbuffer +0.02-0.05 ms, composite +0.00-0.01 ms, lighting 0; G21 views with no water: gbuffer +0.00-0.01 ms. Review candidates against the unchanged shaders (far / near lighting 0.65 / 2.05 ms): one trace call site 0.93 / 2.86 ms, `textureGather` history 0.66 / 2.07 ms, no step counter gbuffer +0.07 / +0.09 ms: none landed. Near lighting split (estimates): sun shadows 0.43 ms, ambient ray 0.6 ms, light shadows 0.13 ms. [design/water.md](design/water.md) "Cost", [design/perf.md](design/perf.md) "Shader review of 2026-12-14" |
 | 2026-12-10 | [eye-2] eye adaptation (the Windows PC, not the UHD 620; headless 768x432, `--land assets/world`, `--eye-adaptation`, one run each) | `GPU luma` 0.02 ms at noon, 0.03 ms in the exposure step, 0.00 ms off; CPU step 3.2 us mean; exposure noon x1.0, night valley x2.4, unlit night cave x3.6 (screen mean 0.079), guard room by day x2.2 (m) | [design/exposure.md](design/exposure.md) "Cost on the UHD 620" |
 | 2026-12-10 | [eye-1] the light floor (the Windows PC, not the UHD 620; headless 768x432, `--land assets/world`, 400 frames, against `--light-floor 0`, 3 runs) | screen mean: night valley 0.215 (0.195 without), unlit night cave 0.048 (0.007 without); `GPU composite` at `--camera cave` 0.25-0.34 ms with the floor, 0.24-0.33 ms without: inside the noise of a GPU shared with other worktrees (m); under 0.01 ms (e) | [design/exposure.md](design/exposure.md) "Cost on the UHD 620" |
