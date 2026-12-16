@@ -178,3 +178,21 @@ TEST(GoblinWire, TheGangKeyReadsAndWritesTheCamp) {
     EXPECT_FALSE(none.gang);
     EXPECT_FALSE(net::ParseSession("template = playground\nplay_min = -12 -12\nplay_max = 12 12\ngang = 300\n", none, error));
 }
+
+// [foe-4] The session key `gangs`: one gang on the land map's trail, never beside a fixed camp or on another generator.
+TEST(GoblinWire, TheGangsKeyNeedsALandMapAndNoFixedCamp) {
+    const std::string land = "template = empty\ngenerator = land\nland_map = assets/world\nplay_min = -12 -12\nplay_max = 12 12\npve = 1\n";
+    net::SessionConfig config;
+    std::string error;
+    ASSERT_TRUE(net::ParseSession(land + "gangs = 1\n", config, error)) << error;
+    EXPECT_EQ(config.gangs, 1u);
+    net::SessionConfig again;
+    ASSERT_TRUE(net::ParseSession(net::FormatSession(config), again, error)) << error;
+    EXPECT_EQ(again.gangs, 1u);
+    net::SessionConfig none;
+    ASSERT_TRUE(net::ParseSession(land + "gangs = 0\n", none, error)) << error;
+    EXPECT_EQ(none.gangs, 0u);
+    EXPECT_FALSE(net::ParseSession(land + "gangs = 2\n", none, error));
+    EXPECT_FALSE(net::ParseSession(land + "gangs = 1\ngang = 300 -20\n", none, error));
+    EXPECT_FALSE(net::ParseSession("template = playground\nplay_min = -12 -12\nplay_max = 12 12\ngangs = 1\n", none, error));
+}

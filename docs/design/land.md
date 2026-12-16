@@ -573,6 +573,12 @@ Every building faces its road and stands on a level pad: the floor is the lowest
 and the room are cut down to it (a cut bank on the uphill side), and the walls reach 1.5 m under that floor. Doors are
 open (the wayside door rule: air through the wall and 1.5 m out) and the interiors walkable.
 
+### The smugglers' camps (`[foe-4]`)
+
+`LandStructureKind::SmugglersCamp` (27; the wayside group, role `Smuggler`) stands only on the smugglers' trail in the
+eastern forest, 3 or 4 on a map. `PlanSmugglers` places them after every other site, so they move none. The trail itself
+is no structure: `LandGenerator` draws it as a road's surface. [enemies.md](enemies.md) "`[foe-4]` as built".
+
 ### The goblin dungeon (`[land-7c]`)
 
 Goblins hold the starter cave, an abandoned mine: [goblin-mines.md](goblin-mines.md) has its halls, its timber, its

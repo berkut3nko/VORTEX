@@ -54,6 +54,7 @@ namespace vortex::voxel {
         case LandStructureKind::SummitTower: return "summit tower";
         case LandStructureKind::TallyShrine: return "tally shrine";
         case LandStructureKind::Footpath: return "footpath";
+        case LandStructureKind::SmugglersCamp: return "smugglers' camp";
         }
         return "?";
     }
@@ -73,6 +74,7 @@ namespace vortex::voxel {
         case LandRole::Dungeon: return "dungeon";
         case LandRole::Summit: return "summit";
         case LandRole::Shrine: return "shrine";
+        case LandRole::Smuggler: return "smuggler";
         }
         return "?";
     }
@@ -106,6 +108,7 @@ namespace vortex::voxel {
         case LandStructureKind::SummitTower: return {255, 40, 255};
         case LandStructureKind::TallyShrine: return {0, 230, 230};
         case LandStructureKind::Footpath: return {200, 180, 150};
+        case LandStructureKind::SmugglersCamp: return {190, 20, 60};
         }
         return {255, 0, 255};
     }
@@ -125,6 +128,7 @@ namespace vortex::voxel {
             for (const float f : {s.at.x, s.at.y, s.ground, s.radius}) hs.PutFloat(f);
             hs.Put(FortPlanHash(s.plan));
         }
+        if (!structures.smugglers.Empty()) hs.Put(SmugglerRouteHash(structures.smugglers));
         return hs.Value();
     }
 

@@ -20,6 +20,14 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[foe-4] the smugglers' gang roves the eastern forest (2026-12-16, branch `feature/foe-roving`):** built, reviewed by
+  an assistant, not by the owner; owner check 88, gate G35 (two more views) and G26. The owner: "routing gang will route
+  on right side from castle and village in forest". The land planner makes one loop of trail (707 m on the first map) with
+  4 camps and 2 lookouts; server and clients plan the same loop, nothing is sent. The gang's place is a function of
+  the tick: no zone steps it while no player is within 96 m, then it stands in the player's sim zone and parks again at
+  120 m. A fight holds its clock; a defeated gang re-forms after 600 s at the camp farthest from every player. Session
+  key `gangs` (`world.session` has `gangs = 1`); the offline world has the same gang. Protocol 38 and the player rule did
+  not change; `kLandGoldenHash` did. [design/enemies.md](design/enemies.md) "`[foe-4]` as built".
 - **[mine-1] the goblin mine's halls and timber (2026-12-15, branch `feature/goblin-mines`):** built, reviewed by an
   assistant, not by the owner; owner check 81. The starter cave is a mine: a yard with a headframe, an adit, a shift
   hall, the Great Dig (30 x 24 x 17 m) with a ledge, a rock ramp and a scaffold of 4 decks, a pillar gallery, a smelter,
@@ -70,11 +78,11 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   (3 s fuse, 45 to 10); the leader cleaves (a Shove zone) and blows a rally horn; at most 3 areas a gang; the others
   flee when the leader falls; the gang re-forms at camp after 600 s. Foe kinds on every goblin and in the record (23 B),
   party scaling of the chief and the leader (x 3.25 at most), `DamageCause::Gang` 9; protocol 33. Sessions: the key
-  `gang = X Z`; `world.session` camps it in the eastern forest at (300, -20). Offline `--gang` (gate G35, tier quick).
+  `gang = X Z` (a fixed camp; `world.session` uses `gangs` since [foe-4]). Offline `--gang` (gate G35, tier quick).
   Measured (dev build, this laptop): the server's gang step 0.0034 ms mean, 0.061 ms max a tick; 15 `FoeThrows`
   messages, 608 B in 1500 ticks. A player who stands still in the gang's range dies in about 7 s (G35's log): the
   owner check judges the damage. Left for later: the pitch, ignition and carve ops, the Blind on the HUD, the counters
-  on thrown items, `--bot-gang`, the chief's attacks as rows, roving ([foe-4]). [design/enemies.md](design/enemies.md) "`[foe-2]` and `[foe-3]` as built".
+  on thrown items, `--bot-gang`, the chief's attacks as rows. [design/enemies.md](design/enemies.md) "`[foe-2]` and `[foe-3]` as built".
 - **[site-1] the tally shrine (2026-12-10, branch `feature/site-shrine`):** built, reviewed by an assistant, not by
   the owner; owner check 73. A square granite hall of 12 or 14 m on a stepped plinth, on the foundation rule's pad, with
   a vault annex at the back and 2-4 device niches; 3 layouts from the site hash (Pair, Cross, Screen) and an element
@@ -481,7 +489,7 @@ is routing gang of thieves/smugglers, with different attack set and most of them
    good play (enemies.md "Time to kill the chief").
 2. **[foe-2]** the foe framework and **[foe-3]** the gang at a fixed camp: built 2026-12-11 ("Now"; protocol 33). Then,
    inside the play design's order: the rest of [foe-3] (terrain ops, Blind, item counters, `--bot-gang`) after
-   [trap-1]; **[foe-4]** roving and **[foe-5]** loot after [pz-3]; **[foe-6]** tuning with [pz-6].
+   [trap-1]; **[foe-4]** roving: built 2026-12-16; **[foe-5]** loot; **[foe-6]** tuning with [pz-6].
 
 ### Play design: puzzles, traps, interactions, structures, fog (planned 2026-12-10)
 
@@ -655,7 +663,7 @@ never been measured.
 
 ## State
 
-Tests: **1782** in ctest: 1774 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1797** in ctest: 1789 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
