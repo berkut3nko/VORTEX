@@ -575,6 +575,11 @@ namespace vortex::net {
             if (e.slot == slot) return e.team;
         return sim::kNoTeam;
     }
+    sim::PlayerLook Client::LookOf(uint8_t slot) const {
+        for (const RosterEntry& e : m_Impl->roster.players)
+            if (e.slot == slot) return e.look;
+        return sim::Look_Mage;
+    }
     const PredictionStats& Client::Prediction() const { return m_Impl->prediction; }
     const TickClock& Client::Clock() const { return m_Impl->clock; }
 

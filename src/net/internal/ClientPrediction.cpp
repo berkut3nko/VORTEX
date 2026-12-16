@@ -130,6 +130,10 @@ namespace vortex::net {
         sim::PlayerInput stand;
         stand.buttons = player.lastButtons;
         for (uint32_t i = 0; i < lead; ++i) PredictTick(stand);
+        // The clock went from the snapshots' tick to the predicted one: StepMechanisms poses what moves now, so a motion that
+        // ended between the two has its arrival pose from here.
+        for (const auto& [netId, c] : copies)
+            if (c.mechanism) PoseMechanismCopy(c, PoseTick());
         ackTick = std::max(ackTick, nextTick - 1);
         Log::Info("Client: predicting from server tick {} ({} ticks ahead)", snap.tick, nextTick - 1 - snap.tick);
     }

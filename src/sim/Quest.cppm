@@ -31,6 +31,8 @@ export namespace vortex::sim {
         Trial = 3,   ///< the feet leave the start box and reach the goal box within `ticks`
         Tally = 4,   ///< the player holds `count` tallies
         Board = 5,   ///< the player uses the tally board
+        Bounty = 6,  ///< the smugglers' leader falls near the player, who hurt a member of the gang ([foe-5])
+        Deliver = 7, ///< the player carries a crate of the smugglers' goods to within kQuestDeliverMetres of the board
     };
     const char* ToString(QuestStepKind kind);
 
@@ -43,6 +45,10 @@ export namespace vortex::sim {
 
     /// @brief How far a player may be from a seal (and from a party member at it) to count, metres.
     inline constexpr float kQuestPartyMetres = 16.0f;
+    /// @brief [foe-5] How far from the fallen leader a player may stand for the bounty, metres.
+    inline constexpr float kBountyMetres = 30.0f;
+    /// @brief [foe-5] How near the tally board a carried crate counts: the chapel's hall and its door, metres.
+    inline constexpr float kQuestDeliverMetres = 8.0f;
     /// @brief How far the eye reaches the tally board, metres.
     inline constexpr float kQuestBoardReach = 3.0f;
     /// @brief The most quests of a plan and of a QuestState message.
@@ -67,7 +73,8 @@ export namespace vortex::sim {
         uint8_t after = 0;                    ///< opens once this quest is done (0: at once)
         std::string name;
         std::string story;                    ///< what the board says while it runs
-        uint8_t reward = Quest_Tally;         ///< Quest_Tally, Quest_Key or both
+        uint8_t reward = Quest_Tally;         ///< Quest_Tally, Quest_Key, both or 0
+        bool first = false;                   ///< shown before the other open quests: what a fight just gave
         std::vector<QuestStep> steps;
     };
 
@@ -89,7 +96,7 @@ export namespace vortex::sim {
     bool AddSealQuest(QuestPlan& plan, uint32_t key, std::string name, const glm::vec3& middle);
     /// @brief Bumped when MakeQuestPlan gives another chain for the same map: part of net::BuildHash, so both sides of a
     /// session name the same steps.
-    inline constexpr uint32_t kQuestPlanRevision = 1;
+    inline constexpr uint32_t kQuestPlanRevision = 2;
 
     /// @brief One quest of one player, as it is sent and saved.
     struct QuestState {
@@ -101,8 +108,15 @@ export namespace vortex::sim {
 
     /// @brief The tallies (Quest_Tally) or keys (Quest_Key) among `states`.
     uint32_t CountQuestFlag(std::span<const QuestState> states, QuestFlag flag);
-    /// @brief The quest shown now: the first of the plan, seal quests last, that is open and not done; null when there is none.
-    const Quest* CurrentQuest(const QuestPlan& plan, std::span<const QuestState> states, uint8_t* step = nullptr);
+    /// @brief [foe-5] What finished quests changed on a player's figure, as the Roster carries it.
+    enum PlayerLook : uint8_t { Look_Mage = 0, Look_Smuggler = 1 };
+    /// @brief Look_Smuggler once the smugglers' cache was found.
+    PlayerLook LookOf(std::span<const QuestState> states);
+    /// @brief The quest shown now: the first of the plan that is open and not done, a quest with `first` before the others,
+    /// seal quests last; null when there is none. `goods`: crates of goods lie ready, so a quest to deliver one comes before all.
+    const Quest* CurrentQuest(const QuestPlan& plan, std::span<const QuestState> states, uint8_t* step = nullptr, bool goods = false);
+    /// @brief The open quest whose step is a timed run, shown or not; null when there is none.
+    const Quest* CurrentTrial(const QuestPlan& plan, std::span<const QuestState> states, uint8_t* step = nullptr);
     /// @brief The further progress of both per quest (the most steps, every flag), by id.
     std::vector<QuestState> MergeQuests(std::span<const QuestState> a, std::span<const QuestState> b);
 
@@ -132,7 +146,15 @@ export namespace vortex::sim {
         glm::vec3 feet{0.0f};
         std::span<const glm::vec3> mates;                    ///< the feet of the other party members
         std::function<bool(uint32_t site)> sealOpen;         ///< empty: no seal is open
+        bool bounty = false;                                 ///< [foe-5] the leader's bounty is this player's
+        bool goods = false;                                  ///< [foe-5] the player holds a crate of the smugglers' goods
     };
+
+    // ---- The smugglers' goods ([foe-5], engine/docs/design/enemies.md "`[foe-5]` as built") ---------------------------
+    inline constexpr size_t kGoodsCrates = 3;         ///< crates the leader drops
+    inline constexpr uint32_t kGoodsTicks = 18000;    ///< a crate that nobody holds goes after 300 s
+    /// @brief Up to kGoodsCrates corners (metres) for crates of `size` voxels round `at`: on the ground, in free air, apart.
+    std::vector<glm::dvec3> GoodsSpots(const voxel::World& world, const glm::vec3& at, const glm::ivec3& size);
 
     /// @brief One player's progress.
     class QuestBook {

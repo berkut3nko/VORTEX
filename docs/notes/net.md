@@ -212,6 +212,8 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   Protocol 36: magic.md spell 14 (Ice Peaks, "Ice Peaks replace Permafrost Climb"): `sim::DamageCause` 10 `Frost`, the
   Turning map `voxel::Map_Spike` 17 (`kTurningMapCount` 18; a `MapCells` / `MapMask` map byte) and the world id
   `frost_spike` (in `buildHash` through the materials); no byte added.
+  Protocol 42: [foe-5] (enemies.md "`[foe-5]` as built"): `RosterEntry` ends with `look` u8 (0 the mage's, 1 the smugglers'
+  hood; a larger value is refused): 9 B a player.
   Protocol 41: [swim-1] (swimming.md "Breath"): `sim::DamageCause` 11 `Drown`; the owner block's `breath u8` after `killSeq`
   (255 full, 0 none left; `kSnapshotOwnerBytes` 66); `PlayerFlag_Swimming` 8 (below).
   Protocol 38: [pz-3] (puzzles.md "Quests and progress"): `Hello` ends with the player's name (length u8 at most 24, then its
@@ -243,7 +245,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   event: 23 B), then with `kEvent` defenders u8, claimSide u8 (side tags), claimTicks u16, claimNeed u16, contest u8,
   pointsLost u8 (bit k = point k), escaped u8, winnerSide u8, resetTick u32, domeX i16, domeZ i16 (whole metres),
   domeRadius u8, count u8 (at most 16), then per attacker side tag u8 and tickets u16: 43 B + 3 B per side. A
-  `RosterEntry` ends with the side tag u8 (0 = not in the event) and the shared area tag u8 (protocol 30; 0 = no sim zones; open-world.md "Shared areas"): 8 B. 30 `SpawnChoice` (client -> server, events
+  `RosterEntry` ends with the side tag u8 (0 = not in the event) and the shared area tag u8 (protocol 30; 0 = no sim zones; open-world.md "Shared areas"), and since protocol 42 the look u8: 9 B. 30 `SpawnChoice` (client -> server, events
   channel): point u8 (0 the default, 1-9 the side's point k - 1; over 9 refused), 2 B. `CastRejection` 15 `Held`;
   `sim::DamageCause` 7 `Leave`. A siege mark goes to the defenders and, for a breach, to the side whose operation
   opened it.

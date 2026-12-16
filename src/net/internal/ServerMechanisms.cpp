@@ -357,6 +357,16 @@ namespace vortex::net {
         EmitHold(c);
     }
 
+    void Server::Impl::LetGo(Peer& p) {
+        Player& pl = *p.player;
+        ReleaseGone(p);
+        // The echo of an auto-drop: a Use edge its client made before it saw the release is consumed, never a new grab.
+        pl.holdChangeTick = Tick();
+        pl.anyHoldChange = true;
+        pl.autoReleaseTick = Tick();
+        pl.autoReleaseEcho = LeadOf(p.id, pl);
+    }
+
     void Server::Impl::AutoReleased(uint8_t slot) {
         Peer* p = PlayerPeer(slot);
         if (p == nullptr) return;

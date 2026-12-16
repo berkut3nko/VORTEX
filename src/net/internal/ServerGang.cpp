@@ -63,6 +63,10 @@ namespace vortex::net {
 
     void Server::Impl::StepGang() {
         if (!gangOn) return;
+        if (const uint32_t formed = gangState.respawns + gangRover.reformed; formed != gangFormed) {
+            gangFormed = formed;
+            for (const uint8_t slot : peerTable.joinedSlots) peerTable.slotPeer[slot]->player->struckGang = false;   // another gang
+        }
         const auto start = std::chrono::steady_clock::now();
         const auto measured = [&] {
             const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
@@ -187,6 +191,10 @@ namespace vortex::net {
     const sim::GangState& Server::GangState() const { return m_Impl->gangState; }
 
     const sim::GangRover& Server::GangRover() const { return m_Impl->gangRover; }
+
+    void Server::StrikeFoe(uint8_t slot, uint16_t foe, int16_t amount) {
+        m_Impl->DealDamage({0, static_cast<uint8_t>(slot + 1), amount, static_cast<uint8_t>(sim::DamageCause::Blast), foe});
+    }
 
     void Server::PlaceGangRoute(const voxel::SmugglerRoute& route, const sim::GangRouteRules& rules) {
         m_Impl->gangRouteRules = rules;

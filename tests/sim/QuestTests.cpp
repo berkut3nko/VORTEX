@@ -252,6 +252,60 @@ TEST(Quests, AMapWithoutItsPlacesHasFewerQuestsOrNone) {
     EXPECT_TRUE(sim::MakeQuestPlan(map).Empty()) << "a chapel alone";
 }
 
+// [foe-5] (enemies.md "`[foe-5]` as built") The smugglers' quests of a map with their trail.
+TEST(Quests, TheSmugglersBountyOpensTheCacheAndTheGoods) {
+    voxel::LandStructures map = SmallMap();
+    const size_t chain = sim::MakeQuestPlan(map).quests.size();
+    map.sites.push_back(SiteOf(voxel::LandStructureKind::RuinedHall, {-300.0f, 0.0f}));
+    map.sites.push_back(SiteOf(voxel::LandStructureKind::RuinedHall, {250.0f, 60.0f}));
+    for (int k = 0; k < 40; ++k) map.smugglers.points.emplace_back(240.0f + static_cast<float>(k), 12.0f, 0.0f);
+    for (const float x : {279.0f, 240.0f}) {
+        voxel::SmugglerStop camp;
+        camp.at = camp.middle = {x, 12.0f, 0.0f};
+        camp.camp = true;
+        map.smugglers.stops.push_back(camp);
+    }
+    const sim::QuestPlan plan = sim::MakeQuestPlan(map);
+    ASSERT_EQ(plan.quests.size(), chain + 3);
+    const sim::Quest& bounty = plan.quests[chain];
+    const sim::Quest& cache = plan.quests[chain + 1];
+    const sim::Quest& goods = plan.quests[chain + 2];
+    EXPECT_NEAR(bounty.steps[0].at.x, 240.0f, 0.01f) << "the camp nearest the board";
+    EXPECT_NEAR(cache.steps[0].at.x, 250.0f, 0.01f) << "the ruined hall nearest the trail";
+
+    // The gang before the board: the bounty needs no other quest.
+    sim::QuestBook book;
+    sim::QuestInput in = At(250.0f, 60.0f);
+    in.feet.y = 12.0f;
+    in.goods = true;
+    EXPECT_TRUE(book.Step(plan, in).empty()) << "neither the cache nor the goods count before the bounty";
+    EXPECT_EQ(sim::CurrentQuest(plan, book.States()), &plan.quests[0]);
+    sim::QuestInput fell = At(260.0f, 0.0f);
+    fell.bounty = true;
+    ASSERT_EQ(book.Step(plan, fell).size(), 1u);
+    EXPECT_EQ(StateOf(book, bounty.id).flags, sim::Quest_Taken | sim::Quest_Done | sim::Quest_Tally | sim::Quest_Key);
+    EXPECT_EQ(sim::CurrentQuest(plan, book.States()), &cache) << "what the fight gave comes before the chain";
+    EXPECT_EQ(sim::CurrentQuest(plan, book.States(), nullptr, true), &goods) << "the crates do not wait";
+    EXPECT_EQ(sim::LookOf(book.States()), sim::Look_Mage);
+    in.goods = false;
+    ASSERT_EQ(book.Step(plan, in).size(), 1u);
+    EXPECT_EQ(sim::LookOf(book.States()), sim::Look_Smuggler);
+    EXPECT_EQ(book.Tallies(), 1u) << "the cache gives a look, no tally";
+    EXPECT_EQ(sim::CurrentQuest(plan, book.States()), &plan.quests[0]) << "crates that are gone do not hide the chain";
+    EXPECT_EQ(sim::CurrentQuest(plan, book.States(), nullptr, true), &goods);
+    // The crate at the board, not the player alone and not the crate elsewhere.
+    in.feet = plan.boardStand;
+    EXPECT_TRUE(book.Step(plan, in).empty());
+    in.goods = true;
+    in.feet.x += 20.0f;
+    EXPECT_TRUE(book.Step(plan, in).empty());
+    in.feet = plan.boardStand;
+    ASSERT_EQ(book.Step(plan, in).size(), 1u);
+    EXPECT_EQ(book.Tallies(), 2u);
+    fell.bounty = true;
+    EXPECT_TRUE(book.Step(plan, fell).empty()) << "a second gang gives no second bounty";
+}
+
 TEST(Quests, TheSaveFileGivesTheSameProgressBack) {
     sim::QuestStore store;
     const std::array<sim::QuestState, 2> a = {{{1, 4, sim::Quest_Taken | sim::Quest_Done | sim::Quest_Tally}, {2, 1, sim::Quest_Taken}}};

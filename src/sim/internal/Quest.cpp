@@ -35,7 +35,7 @@ import vortex.scene;
 namespace vortex::sim {
 
     namespace {
-        constexpr uint8_t kQuestShrines = 1, kQuestRace = 2, kQuestStair = 3;
+        constexpr uint8_t kQuestShrines = 1, kQuestRace = 2, kQuestStair = 3, kQuestBounty = 4, kQuestCache = 5, kQuestGoods = 6;
         constexpr float kRunSpeed = 7.0f;       ///< m/s: the player's run on open ground
         constexpr float kRaceSlack = 2.0f;      ///< the race's time over the straight line at a run: water, slopes, the doors
         constexpr float kRaceSpare = 10.0f;     ///< seconds more
@@ -96,6 +96,8 @@ namespace vortex::sim {
             case QuestStepKind::Trial: return "trial";
             case QuestStepKind::Tally: return "tally";
             case QuestStepKind::Board: return "board";
+            case QuestStepKind::Bounty: return "bounty";
+            case QuestStepKind::Deliver: return "deliver";
         }
         return "?";
     }
@@ -198,6 +200,65 @@ namespace vortex::sim {
             q.steps.push_back(BoardStep(plan, "RETURN TO THE TALLY BOARD"));
             add(std::move(q));
         }
+        if (!structures.smugglers.Empty()) {
+            // [foe-5] The bounty is open from the start (a player may meet the gang first); the cache and the goods follow it.
+            const voxel::SmugglerStop* camp = nullptr;   // the one nearest the board: where the search starts
+            const auto d2 = [&](const glm::vec3& p) { return (p.x - foot.x) * (p.x - foot.x) + (p.z - foot.z) * (p.z - foot.z); };
+            for (const voxel::SmugglerStop& s : structures.smugglers.stops)
+                if (s.camp && (camp == nullptr || d2(s.middle) < d2(camp->middle))) camp = &s;
+            Quest q;
+            q.id = kQuestBounty;
+            q.name = "THE SMUGGLERS' BOUNTY";
+            q.story = "Six smugglers walk the forest east of the village, from camp to camp. A count stands on their leader's head for everyone who fights them.";
+            q.reward = Quest_Tally | Quest_Key;
+            QuestStep fight;
+            fight.kind = QuestStepKind::Bounty;
+            fight.text = "DEFEAT THE SMUGGLERS' LEADER IN THE EASTERN FOREST";
+            if (camp != nullptr) {
+                fight.at = camp->middle;
+                fight.hasPlace = true;
+            }
+            q.steps.push_back(std::move(fight));
+            plan.quests.push_back(std::move(q));
+
+            // The cache: the ruined hall nearest the trail.
+            const voxel::LandStructureSite* ruin = nullptr;
+            float best = 0.0f;
+            for (const voxel::LandStructureSite& site : structures.sites) {
+                if (site.kind != voxel::LandStructureKind::RuinedHall) continue;
+                for (const glm::vec3& p : structures.smugglers.points) {
+                    const glm::vec2 d = glm::vec2(p.x, p.z) - site.at;
+                    const float away2 = glm::dot(d, d);
+                    if (ruin != nullptr && away2 >= best) continue;
+                    ruin = &site;
+                    best = away2;
+                }
+            }
+            if (ruin != nullptr) {
+                Quest cache;
+                cache.id = kQuestCache;
+                cache.after = kQuestBounty;
+                cache.name = "THE SMUGGLERS' CACHE";
+                cache.story = "The leader's key has a mark on it: a gable without a roof. The smugglers keep their own clothes and their count book in the old hall in the forest.";
+                cache.reward = 0;
+                cache.first = true;
+                const glm::vec3 at(ruin->at.x, ruin->ground, ruin->at.y);
+                cache.steps.push_back(ReachStep({at - glm::vec3(3.0f, 1.5f, 3.0f), at + glm::vec3(3.0f, 3.5f, 3.0f)}, "TAKE THE KEY TO THE RUINED HALL"));
+                plan.quests.push_back(std::move(cache));
+            }
+            Quest goods;
+            goods.id = kQuestGoods;
+            goods.after = kQuestBounty;
+            goods.name = "STOLEN GOODS";
+            goods.story = "The smugglers' crates belong to the village. When their leader falls the crates lie round him. Carry one to this board.";
+            QuestStep carry;
+            carry.kind = QuestStepKind::Deliver;
+            carry.text = "CARRY A CRATE TO THE TALLY BOARD";
+            carry.at = plan.boardAt;
+            carry.hasPlace = true;
+            goods.steps.push_back(std::move(carry));
+            plan.quests.push_back(std::move(goods));
+        }
         return plan;
     }
 
@@ -221,11 +282,50 @@ namespace vortex::sim {
         return static_cast<uint32_t>(std::count_if(states.begin(), states.end(), [&](const QuestState& s) { return (s.flags & flag) != 0; }));
     }
 
-    const Quest* CurrentQuest(const QuestPlan& plan, std::span<const QuestState> states, uint8_t* step) {
+    PlayerLook LookOf(std::span<const QuestState> states) { return IsDone(states, kQuestCache) ? Look_Smuggler : Look_Mage; }
+
+    std::vector<glm::dvec3> GoodsSpots(const voxel::World& world, const glm::vec3& at, const glm::ivec3& size) {
+        const double vs = static_cast<double>(world.VoxelSize());
+        std::vector<glm::dvec3> spots;
+        // Two rings of eight columns round the place: the crates lie round the leader, never on him.
+        constexpr std::array<glm::ivec2, 8> kRound = {{{2, 0}, {-2, 0}, {0, 2}, {0, -2}, {2, 2}, {-2, -2}, {2, -2}, {-2, 2}}};
+        for (int ring = 1; ring <= 2 && spots.size() < kGoodsCrates; ++ring) {
+            for (const glm::ivec2& r : kRound) {
+                if (spots.size() >= kGoodsCrates) break;
+                const glm::dvec3 from(static_cast<double>(at.x) + r.x * ring * 0.8, static_cast<double>(at.y) + 2.0, static_cast<double>(at.z) + r.y * ring * 0.8);
+                const voxel::WorldRayHit hit = world.Raycast(from, {0.0f, -1.0f, 0.0f}, 5.0f);
+                if (!hit.hit || hit.distance <= 0.0f) continue;   // no ground there, or the column starts inside a tree
+                glm::ivec3 lo = hit.voxel + glm::ivec3(-size.x / 2, 1, -size.z / 2);
+                // Over a slope's high side: at most four voxels up until the box is free.
+                for (int up = 0; up <= 4; ++up, ++lo.y) {
+                    bool free = true;
+                    for (int y = 0; y < size.y && free; ++y)
+                        for (int z = 0; z < size.z && free; ++z)
+                            for (int x = 0; x < size.x && free; ++x) free = world.GetVoxel(lo + glm::ivec3(x, y, z)) == 0;
+                    if (!free) continue;
+                    spots.push_back(glm::dvec3(lo) * vs);
+                    break;
+                }
+            }
+        }
+        return spots;
+    }
+
+    const Quest* CurrentQuest(const QuestPlan& plan, std::span<const QuestState> states, uint8_t* step, bool goods) {
+        const auto rank = [goods](const Quest& q) { return goods && q.steps.front().kind == QuestStepKind::Deliver ? 2 : q.first ? 1 : 0; };
+        const Quest* shown = nullptr;
+        for (const Quest& q : plan.quests)
+            if (IsOpen(q, states) && (shown == nullptr || rank(q) > rank(*shown))) shown = &q;
+        if (shown != nullptr && step) *step = StepOf(*shown, StateIn(states, shown->id));
+        return shown;
+    }
+
+    const Quest* CurrentTrial(const QuestPlan& plan, std::span<const QuestState> states, uint8_t* step) {
         for (const Quest& q : plan.quests) {
             if (!IsOpen(q, states)) continue;
-            const QuestState* s = StateIn(states, q.id);
-            if (step) *step = StepOf(q, s);
+            const uint8_t at = StepOf(q, StateIn(states, q.id));
+            if (q.steps[at].kind != QuestStepKind::Trial) continue;
+            if (step) *step = at;
             return &q;
         }
         return nullptr;
@@ -295,6 +395,8 @@ namespace vortex::sim {
                 switch (step.kind) {
                     case QuestStepKind::Board: done = in == nullptr; break;
                     case QuestStepKind::Tally: done = Tallies() >= step.count; break;
+                    case QuestStepKind::Bounty: done = in != nullptr && in->bounty; break;
+                    case QuestStepKind::Deliver: done = in != nullptr && in->goods && Near(in->feet, step.at, kQuestDeliverMetres); break;
                     case QuestStepKind::Reach: done = in != nullptr && step.goal.Contains(in->feet); break;
                     case QuestStepKind::Trial: {
                         if (in == nullptr || timed) break;

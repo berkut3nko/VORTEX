@@ -168,12 +168,14 @@ second, and a use of the board at once:
 | `Reach(site, box)` | the player's feet enter the box |
 | `Trial(site, start, goal, ticks)` | the player leaves the start box and reaches the goal box within `ticks`; a return into the start box sets the clock back |
 | `Tally(n)` | the player holds n tallies |
+| `Bounty` | the smugglers' leader falls within 30 m of the player, who hurt a member of the gang ([enemies.md](enemies.md) "`[foe-5]` as built") |
+| `Deliver` | the player holds a crate of the smugglers' goods within 8 m of the tally board |
 | `Board` | the player uses the tally board: E at the tally block in the village chapel, from at most 3 m, with no wall and no crate before it |
 
 - **Rewards** are **tallies** (one per shrine, counted on the HUD's vitals panel and shown on the map as filled
   marks: the Ledgerwards' tallies of the setting), **keys** (a quest flag that a seal's `requires` can name: the roof
   of the Ascent, the vault under the ruined hall) and **looks** (a staff rune glyph per tally tier, presentation only,
-  sent in the roster in a later stage). **No reward changes combat power** (open question 3).
+  not built; `[foe-5]` has one look, the smugglers' hood, in `RosterEntry::look`). **No reward changes combat power** (open question 3).
 - **Quests given:** the tally board in the chapel tells the quest open to the player (presentation from
   `QuestState`). One press does every open `Board` step, so the press that ends a quest takes the next one. Villagers are presentation only (the Fight contract), so their dialogue files may hint at a shrine but
   never advance a quest.
@@ -185,9 +187,12 @@ second, and a use of the board at once:
   | 1 | THE LEDGER'S SHRINES | the board; stand in the near shrine's hall; stand in the far shrine's hall; the board |
   | 2 | THE COURIER'S RUN (after 1) | the board; run from the near hall to the far one (the way at 7 m/s x 2 + 10 s, rounded up to 5 s); the board |
   | 3 | THE HIGH STAIR (after 2) | hold 2 tallies; the summit tower's door; its top; the board |
+  | 4 | THE SMUGGLERS' BOUNTY | the gang's leader falls; gives a key too |
+  | 5 | THE SMUGGLERS' CACHE (after 4) | stand in the ruined hall nearest the trail; gives a look, no tally |
+  | 6 | STOLEN GOODS (after 4) | carry a crate of their goods to the board |
   | 64 + K | one per puzzle site K | open the seal |
 
-  Each gives 1 tally.
+  Each gives 1 tally, quest 5 none. Quests 4-6 need a map with the smugglers' trail.
 - **Wire (`[pz-3]`, protocol 38):** `QuestState` (server to one client, on change): count (u8) + per quest {id u8,
   step u8, flags u8}, at most 32 quests (98 B worst case). Flags: 1 taken, 2 done, 4 tally, 8 key. `Hello` carries the
   player's name (length u8, at most 24 letters, digits, `-` or `_`).

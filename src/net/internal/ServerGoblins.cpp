@@ -74,12 +74,12 @@ namespace vortex::net {
 
     Zone* Server::Impl::GoblinZone() const { return FoeZone(goblins.middle); }
 
-    Zone* Server::Impl::FoeZone(const glm::vec3& middle) const {
+    Zone* Server::Impl::FoeZone(const glm::vec3& middle, const Zone* except) const {
         if (!Zoned()) return zone;
         Zone* best = nullptr;
         uint32_t bestPlayers = 0;
         for (const std::unique_ptr<Zone>& z : zoneSet.zones) {
-            if (!WindowHolds(*z, middle)) continue;
+            if (z.get() == except || !WindowHolds(*z, middle)) continue;
             uint32_t players = 0;
             for (const auto& [id, p] : peerTable.peers) players += p.joined && p.player && p.zoneId == z->id ? 1u : 0u;
             if (best == nullptr || players > bestPlayers || (players == bestPlayers && z->id < best->id)) {
@@ -251,11 +251,13 @@ namespace vortex::net {
             sim::FighterState& f = fight.fighters[event.source - 1];
             f.hits = static_cast<uint8_t>(f.hits + 1);   // the hit marker
             if (killed) f.killSeq = static_cast<uint8_t>(f.killSeq + 1);   // the kill marker
+            if (gangMember && g.health < before) PeerOfSlot(event.source)->player->struckGang = true;   // [foe-5]
         }
         if (killed && gangMember) {
             ++stats.gangKills;
             Log::Info("Gang: the {} ({}) slain at tick {} by {}", sim::ToString(g.kind), event.goblin, Tick(),
                       event.source != 0 ? std::format("slot {}", event.source - 1) : std::string("nobody"));
+            if (g.kind == sim::FoeKind::Leader) LeaderFell(g.feet);
         } else if (killed) {
             ++stats.goblinKills;
             Log::Info("Goblins: goblin {}{} slain at tick {} by {}", event.goblin, g.chief ? " (the chief)" : "", Tick(),

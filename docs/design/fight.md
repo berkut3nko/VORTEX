@@ -273,7 +273,7 @@ Protocol 11, the only bump in WP4-WP8 (`net::kProtocolVersion`; the values in no
 | Owner block after `hits` (protocol 25) | `killSeq u8`: +1 per kill the owner's damage made (a credited player kill in `StepFight`, a goblin kill in `DealGoblinDamage`), wrapping; the client shows the kill marker when it changes (`kSnapshotOwnerBytes` 64) |
 | Owner block after `killSeq` (protocol 41) | `breath u8`: 255 full, 0 none left ([swimming.md](swimming.md) "Breath"; `kSnapshotOwnerBytes` 66) |
 | Remote record after `flags` | `fight u8`: bits 0-6 health (at most 127), bit 7 dead (`kSnapshotPlayerBytes` 17) |
-| `Roster` (21) | `type, count u8` (<= 64), per player `slot u8, team u8` (<= 2), `kills u16, deaths u16`: 2 + 6 B each; duplicate slots refused; at most one per tick (sent at the end of `StepFight` when a kill, join, leave or the round start changed it) |
+| `Roster` (21) | `type, count u8` (<= 64), per player `slot u8, team u8` (<= 2), `kills u16, deaths u16`: 2 + 6 B each (the side, area and look tags of later protocols: notes/net.md); duplicate slots refused; at most one per tick (sent at the end of `StepFight` when a kill, join, leave or the round start changed it) |
 | `RoundUpdate` (22) | `type, mode, phase, phaseEndTick u32, score1 u16, score2 u16, scoreLimit u16, winner u8` (0, 1, 2, 255), `end u8` (<= 4), `overtime u8` (<= 1): 16 B; protocol 16 (siege) adds `holdSince u32, holdTicks u16` (22 B), mode <= 3, end <= 5 |
 | `KillNotice` (23) | `type, tick u32, victim u8` (a slot), `killer u8` (slot + 1, 0 none; never the victim), `cause u8` (1..5), `flags u8` (`kCredited` 1): 9 B |
 
