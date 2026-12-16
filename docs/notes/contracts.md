@@ -343,7 +343,9 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   `voxel::kLandGoldenHash` (the world map's bake, starter region and sampling: `kLandBakeGoldenHash`,
   `kLandStarterGoldenHash`, `kLandSamplingGoldenHash`, and Hollowkeep's plan: `kFortGoldenHash`, `Fort.GoldenHash`; the wayside structures: `kLandStructuresGoldenHash`, `LandStructures.GoldenHash`, and the smugglers' trail: `kLandSmugglersGoldenHash`, `GangRoutes.GoldenHash`;
   a change to the land or fort code updates the one its test prints). A `Cavern` record's rough walls come from an
-  integer hash of its cells, so every machine stamps the same mine: `LandStructures.GoblinDungeonGoldenHash` hashes its
+  integer hash of its cells, and so do the dark and pale bands that it paints in the rock round it (its `fill` and `cover`)
+  and the lumps of a `Vein`, so every machine stamps the same mine. A `Vein` and the bands replace plain rock only
+  (`Fort.VeinReplacesRockOnly`, `Fort.CavernPaintsTheRockRoundItInBands`). `LandStructures.GoblinDungeonGoldenHash` hashes its
   stamped chunks too, not its records alone.
   `Terrain.GeneratorGoldenHashNamesTheGoldenTables`, `SessionFile.BuildHashSeesTheMaterialTable`,
   `SessionFile.BuildHashSeesTheLandGoldenHash`, `Land.BakeGoldenHash`, `LandStarter.GoldenHash`, `LandSampling.GoldenHash`.

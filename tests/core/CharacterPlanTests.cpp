@@ -5,6 +5,9 @@
 
 #include <glm/glm.hpp>
 
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -121,6 +124,27 @@ TEST(Dialogue, ParsesNodesLinesAndAnswers) {
     EXPECT_EQ(d.nodes[0].answers[0].text, "Where is the cave?");
     EXPECT_EQ(d.nodes[0].answers[0].target, 1);
     EXPECT_EQ(d.nodes[0].answers[1].target, -1);
+}
+
+// goblin-mines.md "The story": the 6 notes of the mine are 1 page of at most 3 lines. They belong to the game, so an
+// engine alone has none.
+TEST(Dialogue, EveryMineNoteParses) {
+    const std::filesystem::path lore = std::filesystem::path(VORTEX_TEST_SOURCE_DIR) / ".." / "assets" / "lore";
+    if (!std::filesystem::exists(lore)) GTEST_SKIP() << "no game round this engine";
+    for (const char* id : {"mine_board", "mine_shifts", "mine_ledger", "mine_letter", "mine_furnace", "mine_seal"}) {
+        std::ifstream file(lore / (std::string(id) + ".txt"));
+        ASSERT_TRUE(file.good()) << id;
+        std::stringstream text;
+        text << file.rdbuf();
+        Dialogue d;
+        std::string error;
+        ASSERT_TRUE(ParseDialogue(text.str(), d, error)) << id << ": " << error;
+        ASSERT_EQ(d.nodes.size(), 1u) << id;
+        EXPECT_GE(d.nodes[0].lines.size(), 1u) << id;
+        EXPECT_LE(d.nodes[0].lines.size(), 3u) << id;
+        EXPECT_TRUE(d.nodes[0].answers.empty()) << id;
+        for (const std::string& line : d.nodes[0].lines) EXPECT_LE(line.size(), 90u) << id << ": " << line;
+    }
 }
 
 TEST(Dialogue, RefusesBadFiles) {

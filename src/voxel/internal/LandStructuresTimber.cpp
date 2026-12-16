@@ -27,13 +27,13 @@ namespace vortex::voxel::landbuild {
 
     /// A hall of a mine over [u0, u1] x [v0, v1]: a stone floor to `floor` (as Cell's, 1 m wider on every side: the rough
     /// walls step out over it) and a Cavern's air `height` over it, its walls and roof up to `rough` out and its upper edges
-    /// cut back by about `vault`. Timber stands inside the nominal box and under the vault, so no rock buries it.
+    /// cut back by about `vault`, its rock in dark and pale bands. Timber stands inside the nominal box and under the vault, so no rock buries it.
     void Builder::Hall(float u0, float v0, float u1, float v1, float floor, float height, float rough, float vault) {
         float lo = 0.0f, hi = 0.0f;
         Range(u0 - rough, v0 - rough, u1 + rough, v1 + rough, lo, hi);
         Box(u0 - rough, v0 - rough, u1 + rough, v1 + rough, std::min(floor, lo) - kFoundation, floor, m.stone);
         const glm::vec2 a = W(u0, v0), b = W(u1, v1);
-        Add(FortCavernRecord(glm::min(a, b), glm::max(a, b), floor, floor + height, rough, vault, vs));
+        Add(FortCavernRecord(glm::min(a, b), glm::max(a, b), floor, floor + height, rough, vault, Or(m.stoneDark, m.stone), Or(m.tuff, m.stone), vs));
     }
 
     /// A timber set across a passage at `at` that runs along the unit vector `dir`: 2 posts whose outer faces lie `half`

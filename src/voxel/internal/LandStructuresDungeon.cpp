@@ -136,6 +136,7 @@ namespace vortex::voxel::landbuild {
         MineYardAndAdit(F, inCave);
         MineTimber(F);
         MineGear(F);
+        MineStory(F);
 
         // The places, for the cameras (goblin-mines.md "The visual style") and the tests: (u, v, height).
         room("shift", {-5, -6, F}, {9, 6, F + 6}, {-3.5f, 0, F + 1.6f}, {9, 0, F + 1.2f});
@@ -143,7 +144,7 @@ namespace vortex::voxel::landbuild {
         room("store", {-4, -16, F}, {5, -8, F + 4}, {0, -8.5f, F + 1.6f}, {1, -15, F + 1});
         room("dig", {12, -12, D}, {42, 12, F + 9}, {14.5f, 1.75f, F + 1.6f}, {36, -2, D + 3.5f});
         room("scaffold", {15, -12, D}, {27.5f, -8.75f, F + 5}, {34, 4, D + 1.6f}, {21, -11, D + 5.5f});
-        room("gallery", {20, 16, D}, {40, 30, D + 5}, {38.5f, 28.75f, D + 1.6f}, {22, 18, D + 1.5f});
+        room("gallery", {20, 16, D}, {40, 30, D + 5}, {37.75f, 23.5f, D + 1.6f}, {22, 22.5f, D + 1.5f});
         room("smelter", {26, -32, D}, {42, -16, D + 9}, {31, -16.25f, D + 1.6f}, {34.5f, -30, D + 2.5f});
         room("drift", {42, -2, D}, {46, 2, D + 3.5f}, {40.5f, 0.5f, D + 1.6f}, {54, 0, L + 1});
         room("lode", {54, -11, L}, {80, 11, F + 2}, {54.5f, -1.5f, L + 1.7f}, {79, 1, L + 4.5f});
@@ -194,6 +195,7 @@ namespace vortex::voxel::landbuild {
         const glm::vec2 d = (end - mouth) / length, n(-d.y, d.x);
         const auto floorAt = [&](float s) { return sill + (foot - sill) * s / length; };
         TrackRun(mouth + d * 0.5f, end, floorAt(0.5f), foot);
+        TrackRun(mouth + d * 0.5f, {mouth.x - 1.0f, mouth.y}, floorAt(0.5f), G(mouth.x - 1.0f, mouth.y));   // ... and out to the yard's track
         int k = 0;
         for (float s = 0.75f; s < length - 0.5f; s += 2.5f, ++k) {
             const glm::vec2 c = mouth + d * s;
@@ -210,6 +212,7 @@ namespace vortex::voxel::landbuild {
         const float u = mouth.x, v = mouth.y;
         Entrance(u - 2.375f, v);
         Headframe(u - 6.0f, v, 4.5f);
+        MineYardGear(u, v);
         Mound(u - 3.5f, v + 9.0f, 2.0f, 2.5f, 1.75f, Or(m.tuff, m.stone), Or(m.stoneDark, m.stone));
         // The shed: 2 posts that still stand, its roof fallen against them.
         float lo = 0.0f, hi = 0.0f;
@@ -285,7 +288,7 @@ namespace vortex::voxel::landbuild {
     /// at most 30 lights).
     void Builder::MineGear(float F) {
         const float D = F + kDig, L = F + kLode;
-        const uint8_t dark = Or(m.stoneDark, m.stone), bone = Or(m.barkPale, m.stone), brick = Or(m.brick, m.stone), soot = Or(m.stoneDark, m.stone);
+        const uint8_t dark = Or(m.stoneDark, m.stone), bone = Or(m.barkPale, m.stone);
         // The shift hall: the toll desk, the rack of pegs.
         Table(-2.5f, -3.75f, 1.0f, 0.5f, F, F + 0.875f);
         Box(2.0f, -6.0f, 7.0f, -5.75f, F, F + 2.0f, m.planks);
@@ -310,22 +313,17 @@ namespace vortex::voxel::landbuild {
         LampPost(14.5f, 4.25f, F);
         LampPost(14.5f, -4.25f, F);
         LampPost(26.5f, -10.5f, D + 10.625f);
-        FireBasket(27.0f, 0.0f, D + 9.0f, D + 17.0f, 22.0f, 40.0f);
+        // Low and of a small reach: every pixel that a lamp reaches costs a shadow ray, and a basket that fills the hall costs
+        // a quarter more lighting. Beside the line from the ledge to the broken seal.
+        FireBasket(27.0f, -3.5f, D + 6.0f, D + 17.0f, 11.0f, 26.0f);
         LampPost(40.5f, 3.0f, D);
         LampPost(34.5f, -11.25f, D);
 
         // The gallery, the smelter.
         LampPost(22.0f, 23.25f, D);
         LampPost(37.0f, 26.5f, D);
-        for (const float u : {27.0f, 38.0f}) {
-            Box(u, -31.75f, u + 3.0f, -28.75f, D, D + 5.0f, Or(m.tuff, m.stone));
-            Box(u + 0.5f, -29.25f, u + 2.5f, -28.75f, D, D + 2.0f, brick);   // the mouth's arch
-            Box(u + 1.0f, -29.75f, u + 2.0f, -28.75f, D, D + 1.5f, 0);
-            Box(u - 0.125f, -31.875f, u + 3.125f, -28.625f, D + 2.0f, D + 2.375f, soot);   // iron-dark bands and a sooty stack
-            Box(u - 0.125f, -31.875f, u + 3.125f, -28.625f, D + 4.5f, D + 5.0f, soot);
-            Box(u + 0.5f, -31.5f, u + 2.5f, -29.5f, D + 5.0f, D + 5.75f, soot);
-            Box(u + 0.75f, -31.25f, u + 2.25f, -29.75f, D + 5.75f, D + 8.0f, soot);
-        }
+        Furnace(27.0f, -31.75f, D, false);
+        Furnace(38.0f, -31.75f, D, true);
         Cookfire(33.5f, -27.0f, D);
         Light(34.0f, -24.5f, D + 4.0f, glm::vec3(1.0f, 0.42f, 0.16f), 20.0f, 16.0f);   // what the fire throws at the furnaces
 
@@ -335,11 +333,13 @@ namespace vortex::voxel::landbuild {
         for (int k = 0; k < 7; ++k) Box(63.5f + 1.75f * float(k) - (k == 6 ? 0.25f : 0.0f), -4.5f, 63.75f + 1.75f * float(k) - (k == 6 ? 0.25f : 0.0f), 4.5f, L - 0.25f, L, Or(m.granite, m.stone));
         for (const float v : {-4.5f, -1.625f, 1.375f, 4.25f}) Box(63.5f, v, 74.0f, v + 0.25f, L - 0.25f, L, Or(m.granite, m.stone));
         Box(74.0f, -3.0f, 78.0f, 3.0f, L, L + 0.5f, dark);
-        const uint8_t granite = Or(m.granite, dark);
-        Box(76.75f, -0.75f, 77.5f, 0.75f, L + 0.5f, L + 2.75f, granite);
-        Box(76.0f, -0.75f, 76.75f, 0.75f, L + 0.5f, L + 1.0f, granite);
-        for (const float v : {-0.75f, 0.5f}) Box(76.0f, v, 76.75f, v + 0.25f, L + 1.0f, L + 1.5f, granite);
-        Box(76.75f, -0.5f, 77.25f, 0.5f, L + 2.75f, L + 3.0f, bone);
+        // The foreman's desk turned to a throne: one half on its end as the back, the other the seat, its drawers to the hall.
+        Box(77.0f, -1.0f, 77.25f, 1.0f, L + 0.5f, L + 2.875f, m.planks);
+        for (const float v : {-1.0f, 0.75f}) Box(77.25f, v, 77.5f, v + 0.25f, L + 0.5f, L + 2.875f, m.wood);
+        Box(76.0f, -0.875f, 77.0f, 0.875f, L + 0.5f, L + 1.0f, m.wood);
+        Box(75.875f, -1.0f, 77.0f, 1.0f, L + 1.0f, L + 1.125f, m.planks);
+        for (const float v : {-0.75f, 0.125f}) Box(75.875f, v, 76.0f, v + 0.625f, L + 0.625f, L + 0.875f, Or(m.oakIron, m.wood));
+        Box(77.0f, -0.25f, 77.375f, 0.25f, L + 2.875f, L + 3.25f, bone);
         Box(74.5f, 1.5f, 76.25f, 2.75f, L + 0.5f, L + 0.875f, m.gold);
         Box(74.875f, 1.75f, 75.875f, 2.5f, L + 0.875f, L + 1.25f, m.gold);
         Box(74.75f, -2.5f, 76.0f, -1.5f, L + 0.5f, L + 1.0f, m.iron);
@@ -358,6 +358,142 @@ namespace vortex::voxel::landbuild {
         LampPost(43.625f, 6.5f, D, 10.0f, 9.0f);
         LampPost(52.375f, 9.5f, D + 4.0f, 10.0f, 9.0f);
         LampPost(41.0f, 14.0f, F);
+    }
+
+    /// The yard's gear: the name board on the headframe's front, a cart on its side with its ore spilt, and the cart track
+    /// that comes out of the hill, each piece on its own ground.
+    void Builder::MineYardGear(float u, float v) {
+        float lo = 0.0f, hi = 0.0f;
+        Range(u - 6.25f, v - 4.5f, u - 5.75f, v + 4.5f, lo, hi);   // the headframe's own ground (Headframe)
+        const float foot = hi + 4.5f;
+        Box(u - 6.5f, v - 3.75f, u - 6.25f, v + 3.75f, foot, foot + 3.5f, m.planks);
+        for (const float y : {foot - 0.125f, foot + 3.375f}) Box(u - 6.625f, v - 3.875f, u - 6.25f, v + 3.875f, y, y + 0.25f, m.wood);
+        // 2 voxels for each voxel of the font, so the name is read from the trail.
+        Letters("LOWBELL", u - 6.5f, v - 3.375f, {0.0f, 1.0f}, foot + 3.125f, Or(m.charredWood, m.soot), 0.25f);
+        Letters("MINE", u - 6.5f, v - 1.875f, {0.0f, 1.0f}, foot + 1.625f, Or(m.charredWood, m.soot), 0.25f);
+        const glm::vec2 g = W(u - 7.5f, v);
+        Note("mine_board", u - 7.5f, v, LandHeight(m_Map, m_Land, g.x, g.y) + 1.5f);
+        TippedCart(u - 9.0f, v + 3.0f, -1.0f, Or(m.stoneDark, m.stone));
+        for (float a = u - 1.0f; a > u - 9.0f; a -= 2.0f) TrackRun({a, v}, {a - 2.0f, v}, G(a, v), G(a - 2.0f, v));
+    }
+
+    /// What tells the story (goblin-mines.md "How the place tells it"), from the shift hall down to the Mother Lode: the
+    /// helmets, the notes, the carts, the crane and the bell, the old cuts and the goblins' holes, the broken seal, the ore
+    /// and the crystal that leads to the Lode.
+    void Builder::MineStory(float F) {
+        const float D = F + kDig, L = F + kLode;
+        const uint8_t dark = Or(m.stoneDark, m.stone), bone = Or(m.barkPale, m.stone), granite = Or(m.granite, m.stone);
+        const uint8_t crystal = Or(m.crystal, m.torch), boots = Or(m.soot, m.stoneDark), straw = Or(m.thatch, m.planks);
+        const glm::vec2 alongU(1.0f, 0.0f), alongV(0.0f, 1.0f);
+
+        // The shift hall: 20 pegs in 2 rows, 6 helmets left; the shift board with the crew's 20 marks; the ledger.
+        for (int k = 0; k < 20; ++k) {
+            const float u = 2.25f + 0.5f * float(k % 10), y = F + (k < 10 ? 1.75f : 1.125f);
+            Box(u, -5.75f, u + 0.125f, -5.625f, y, y + 0.125f, m.wood);
+            if (k != 1 && k != 4 && k != 7 && k != 12 && k != 16 && k != 19) continue;
+            Box(u - 0.125f, -5.75f, u + 0.25f, -5.375f, y - 0.125f, y + 0.125f, m.iron);
+            Box(u, -5.75f, u + 0.125f, -5.5f, y + 0.125f, y + 0.25f, m.iron);   // its crest
+        }
+        NoteBoard("mine_shifts", 5.0f, 5.5f, true, -1.0f, 2.0f, F);
+        for (const float y : {1.875f, 1.375f}) Letters("||!||!", 6.375f, 5.125f, -alongU, F + y, Or(m.charredWood, m.soot), vs);
+        Box(-2.75f, -4.0f, -2.125f, -3.5f, F + 0.875f, F + 1.0f, Or(m.oakIron, m.wood));
+        Box(-2.625f, -3.875f, -2.25f, -3.625f, F + 1.0f, F + 1.125f, bone);
+        Note("mine_ledger", -2.5f, -3.75f, F + 1.25f);
+        Gear(MineTool::Pick, 7.375f, -5.5f, F, false);
+        Gear(MineTool::Shovel, 7.875f, -5.5f, F, true);
+        Gear(MineTool::Rope, 2.625f, -5.5f, F, true);
+
+        // The bunks: the table still set, the letter, boots under the beds, a goblin's nest in one of them.
+        for (const float u : {1.75f, 2.375f, 3.0f}) {
+            Box(u, 11.625f, u + 0.25f, 11.875f, F + 0.875f, F + 1.0f, m.iron);
+            Box(u, 12.125f, u + 0.25f, 12.375f, F + 0.875f, F + 1.0f, straw);   // the bread
+        }
+        Box(3.0f, 11.875f, 3.375f, 12.125f, F + 0.875f, F + 1.0f, bone);
+        Note("mine_letter", 2.75f, 12.0f, F + 1.25f);
+        for (const float u : {-3.25f, -2.5f, 2.5f}) {
+            for (const float a : {0.0f, 0.375f}) Box(u + a, 14.875f, u + a + 0.125f, 15.125f, F, F + 0.25f, boots);
+        }
+        Box(1.5f, 15.125f, 2.75f, 15.875f, F + 0.5f, F + 0.75f, straw);
+        Box(1.75f, 15.25f, 2.0f, 15.5f, F + 0.75f, F + 0.875f, bone);
+        // The store's tools.
+        Gear(MineTool::Pick, -3.5f, -9.5f, F, false);
+        Gear(MineTool::Sledge, -3.5f, -10.25f, F, false);
+        Gear(MineTool::Bucket, 4.5f, -12.75f, F, true);
+        Gear(MineTool::Rope, 3.25f, -15.5f, F, true);
+
+        // The Great Dig: the shift bell on its beam from wall to wall, the crane over a full cart, more carts and tools.
+        Box(32.75f, -13.5f, 33.25f, 13.5f, F + 3.25f, F + 3.75f, m.wood);
+        Bell(33.0f, -3.0f, F + 3.25f);
+        Crane(22.0f, 5.0f, -1.0f, D, 7.0f, 3.0f, 2.25f, dark);
+        OreCart(22.0f, 2.0f, D, true, Or(m.iron, dark));
+        OreCart(18.5f, 2.0f, D, true, 0);
+        Gear(MineTool::Shovel, 24.5f, 4.5f, D, true);
+        Gear(MineTool::Bucket, 20.5f, 5.5f, D, true);
+        // The far wall: 2 old faces cut square beside the goblins' holes, which follow no ore.
+        for (const float v : {-11.0f, -8.75f}) Box(41.5f, v, 43.25f, v + 1.75f, D, D + 2.5f, 0);
+        Box(41.0f, -6.25f, 43.0f, -5.375f, D + 0.5f, D + 1.375f, 0);
+        Box(41.0f, -5.0f, 42.875f, -4.375f, D + 1.75f, D + 2.5f, 0);
+        Box(41.0f, -4.125f, 43.125f, -3.5f, D, D + 0.75f, 0);
+        Box(41.0f, -5.875f, 41.75f, -5.25f, D, D + 0.375f, dark);
+        Box(40.75f, -4.75f, 41.375f, -4.25f, D, D + 0.25f, Or(m.tuff, m.stone));
+        Gear(MineTool::Pick, 41.25f, -9.125f, D, false);
+        OreVein(42.75f, -12.0f, 42.75f, -6.5f, 1.25f, D + 0.75f, 1.0f, 0.75f, m.iron);
+        OreVein(14.0f, -12.75f, 28.0f, -12.75f, 1.0f, D + 3.0f, 3.5f, 0.75f, m.iron);
+
+        // The pillar gallery: gold through the pillars, iron in both end walls. The far wall stays plain.
+        OreVein(24.0f, 20.75f, 36.5f, 20.75f, 1.5f, D + 1.25f, 1.0f, 0.5f, m.gold);
+        OreVein(40.5f, 18.5f, 40.5f, 28.0f, 1.0f, D + 0.75f, 1.5f, 0.75f, m.iron);
+        OreVein(19.5f, 18.0f, 19.5f, 28.0f, 1.0f, D + 2.25f, -1.0f, 0.5f, m.gold);
+        OreCart(38.5f, 22.5f, D - 0.125f, false, Or(m.gold, m.stone));
+        Gear(MineTool::Pick, 24.125f, 22.375f, D, true);
+        Gear(MineTool::Sledge, 33.0f, 23.75f, D, false);
+        Gear(MineTool::Bucket, 20.75f, 25.0f, D, true);
+
+        // The smelter: chalk on the cold furnace, moulds with their last pigs, a coal heap, the empty cart at the track's end.
+        Letters("||!", 27.75f, -28.75f, alongU, D + 2.875f, bone, vs);
+        Note("mine_furnace", 28.5f, -27.5f, D + 1.5f);
+        Box(31.0f, -31.5f, 37.0f, -30.0f, D, D + 0.25f, Or(m.sand, m.stone));
+        for (float u = 31.375f; u < 36.5f; u += 0.75f) Box(u, -31.25f, u + 0.375f, -30.25f, D + 0.125f, D + 0.25f, u < 33.5f ? m.iron : uint8_t(0));
+        Box(26.25f, -20.5f, 28.25f, -17.5f, D, D + 0.5f, Or(m.charredWood, boots));
+        Box(26.25f, -20.0f, 27.625f, -18.0f, D + 0.5f, D + 1.0f, Or(m.charredWood, boots));
+        Gear(MineTool::Shovel, 28.75f, -19.0f, D, false);
+        OreCart(30.5f, -22.125f, D, false, 0);
+
+        // The seal of the low drift: a granite wall across its mouth, broken through; its left half still holds the tally.
+        Box(41.375f, -3.5f, 42.0f, -1.625f, D, D + 3.25f, granite);
+        Box(41.375f, -1.625f, 42.0f, -1.375f, D + 0.75f, D + 2.5f, granite);
+        Box(41.375f, 1.75f, 42.0f, 3.5f, D, D + 1.25f, granite);
+        Box(41.375f, 2.5f, 42.0f, 3.5f, D + 1.25f, D + 2.25f, granite);
+        for (const float y : {3.0f, 2.125f, 1.25f}) Letters(y > 1.5f ? "|||" : "||", 41.375f, -3.25f, alongV, D + y, bone, vs);
+        Note("mine_seal", 40.75f, -2.5f, D + 1.5f);
+        Box(40.5f, 1.75f, 41.125f, 2.25f, D, D + 0.5f, granite);
+        Box(40.625f, -2.0f, 41.0f, -1.625f, D, D + 0.25f, granite);
+
+        // The miners' chalk arrows on the drift's walls: they point out, up to the Dig.
+        const auto arrow = [&](float u, float v) {
+            const float y = std::floor((D - 0.5f * (u - 46.0f) + 1.5f) * 8.0f) * 0.125f;
+            Box(u, v, u + 1.25f, v + 0.125f, y, y + 0.125f, bone);
+            for (const float s : {1.0f, 2.0f})
+                for (const float a : {-s, s}) Box(u + 0.125f * s, v, u + 0.125f * s + 0.25f, v + 0.125f, y + 0.125f * a, y + 0.125f * a + 0.125f, bone);
+        };
+        arrow(47.5f, 1.875f);
+        arrow(50.0f, -2.0f);
+
+        // The crystal that the last shift followed: a small vein at each choice of way, on the side that leads to the Lode,
+        // and one up every flight of the back stair.
+        OreVein(9.5f, 4.0f, 9.5f, 5.75f, 0.75f, F + 1.0f, 0.75f, 0.5f, crystal);
+        OreVein(15.5f, 12.75f, 19.0f, 12.75f, 1.0f, F + 1.0f, -0.75f, 0.5f, crystal);
+        OreVein(42.5f, 2.0f, 42.5f, 4.0f, 0.75f, D + 2.5f, 0.75f, 0.5f, crystal);
+        OreVein(50.5f, 2.25f, 53.5f, 2.25f, 0.25f, D - 1.25f, -1.5f, 0.5f, crystal);
+        OreVein(58.0f, 11.75f, 79.0f, 11.75f, 1.0f, L + 2.0f, 5.0f, 0.5f, crystal);
+        OreVein(51.0f, 3.875f, 45.0f, 3.875f, 0.125f, L + 1.25f, 4.0f, 0.375f, crystal);
+        OreVein(45.0f, 9.125f, 51.0f, 9.125f, 0.125f, D + 1.25f, 4.0f, 0.375f, crystal);
+        OreVein(51.0f, 12.125f, 45.0f, 12.125f, 0.125f, D + 5.25f, 4.0f, 0.375f, crystal);
+
+        // The Mother Lode: a cart of gold beside the throne, helmets of the crew before it.
+        OreCart(76.25f, 5.5f, L - 0.125f, true, m.gold);
+        for (const float v : {-2.75f, 2.5f}) Box(74.125f, v, 74.5f, v + 0.375f, L + 0.5f, L + 0.75f, m.iron);
+        Gear(MineTool::Pick, 75.5f, -2.875f, L + 0.5f, false);
     }
 }
 

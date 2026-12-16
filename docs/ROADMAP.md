@@ -42,6 +42,15 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   breath lasts 20 s, then the player drowns at 10 health a second; a HUD bar shows it. Water slows falls, puts out
   Burning and halves the Dash; casts work from under water. Goblins and the gang stop at deep water. Figures crawl or tread water, with a splash. Player rule 11, protocol 41.
   [design/swimming.md](design/swimming.md) "Limits for level design" has the numbers for flooded routes.
+- **[mine-2] the goblin mine's look and story (2026-12-16, branch `feature/mine-look`):** built, reviewed by an assistant,
+  not by the owner; owner check 87. The mine has a name, Lowbell: letters of 1.25 m on the headframe. Carts, a crane, the
+  shift bell, 2 brick furnaces, tools, 20 pegs with 6 helmets, a broken seal and the foreman's desk as a throne tell what
+  happened. 6 notes are read with E, and the smith, the innkeeper, Pell and Wick have new lines. The rock shows dark and
+  pale layers with iron, gold and crystal; the crystal leads to the Mother Lode and up the back stair. New: the record
+  `Vein`, the bands of `Cavern`, the dot size of `Carve`, the helpers in `LandStructuresMineKit.cpp`, dust in the lamplight. The
+  Great Dig's lighting is -3 % against the old dungeon's (it was +26 %): its coal basket hangs lower and reaches 11 m.
+  `--camera flooded-cave` floods the Mother Lode. No protocol or player rule change; the land golden hashes moved. The UHD
+  620 is not measured. [design/goblin-mines.md](design/goblin-mines.md) "`[mine-2]` as built".
 - **[mine-1] the goblin mine's halls and timber (2026-12-15, branch `feature/goblin-mines`):** built, reviewed by an
   assistant, not by the owner; owner check 81. The starter cave is a mine: a yard with a headframe, an adit, a shift
   hall, the Great Dig (30 x 24 x 17 m) with a ledge, a rock ramp and a scaffold of 4 decks, a pillar gallery, a smelter,
@@ -566,7 +575,7 @@ location"; then "weak gamedesign of location, corridor small rooms, no note that
 Designed in [design/goblin-mines.md](design/goblin-mines.md). Efforts (e):
 
 1. **[mine-1] The halls and the timber:** built ("Now").
-2. **[mine-2] The look and the story** (3-4 d); the owner looks at 6 pictures and reads the notes.
+2. **[mine-2] The look and the story:** built ("Now").
 3. **[mine-3] The miners** (3-4 d), after [pz-2].
 4. **[mine-4] Dangers and sound** (2 d). Then [site-4] uses the same parts.
 
@@ -698,7 +707,7 @@ never been measured.
 
 ## State
 
-Tests: **1865** in ctest: 1857 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1873** in ctest: 1865 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

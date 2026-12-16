@@ -119,6 +119,32 @@ TEST(Structure, ACutBayFallsAloneAndItsDecksCarryCutPosts) {
             EXPECT_GE(mine.DeckVoxels(bay, deck - 0.0625f), 20 * 16 * 9 / 10) << "bay " << bay << " at " << deck << " m stands";
 }
 
+// The Great Dig's gear hangs: the bell on its beam from wall to wall, the bucket on the crane's rope. A small blast in the
+// timber makes the load check look at all of it, and it releases nothing.
+TEST(Structure, TheFreshBellAndCraneCarryThemselves) {
+    struct Case { glm::vec3 focus, shot, lo, hi; };
+    const Case cases[] = {{{33.0f, 0.0f, 9.0f}, {33.0f, 6.0f, 11.75f}, {32.25f, -3.75f, 9.4f}, {33.75f, -2.25f, 11.8f}},     // the bell
+                          {{22.0f, 4.0f, 4.0f}, {22.0f, 5.0f, 4.0f}, {21.5f, 1.5f, 2.25f}, {22.5f, 2.5f, 6.5f}}};            // the bucket and its rope
+    for (const Case& c : cases) {
+        MineYard mine(c.focus);
+        ASSERT_TRUE(mine.initialized) << mine.bench->error;
+        const auto count = [&] {
+            int n = 0;
+            for (float u = c.lo.x + 0.0625f; u < c.hi.x; u += kVs)
+                for (float v = c.lo.y + 0.0625f; v < c.hi.y; v += kVs)
+                    for (float h = c.lo.z + 0.0625f; h < c.hi.z; h += kVs) n += mine.Get(u, v, h) != 0 ? 1 : 0;
+            return n;
+        };
+        const int whole = count();
+        ASSERT_GT(whole, 60);
+        const sim::BlastResult blast = mine.Shoot(mine.At(c.shot.x, c.shot.y, c.shot.z), 0.15f);
+        ASSERT_FALSE(blast.ops.empty());
+        EXPECT_TRUE(blast.islandsSearched);
+        EXPECT_EQ(mine.simulation.IslandSearchCheck().neckReleases, 0u);
+        EXPECT_EQ(count(), whole);
+    }
+}
+
 namespace {
     /// The mine's site as the bench planned it (its homes are no part of a BenchResult).
     voxel::LandStructures MineSite(const voxel::BenchResult& bench) {

@@ -201,6 +201,51 @@ TEST(Bench, FieldEqualsTheLandGenerator) {
     EXPECT_EQ(differ, 0u) << "of " << compared << " voxels";
 }
 
+// A Vein and the bands of a Cavern read the rock they replace: the bench, which stamps each record alone, must still have
+// the voxels that the whole plan stamps at once.
+TEST(Bench, TheMinesFieldEqualsItsStampedPlan) {
+    BenchTerrain flat;
+    std::string error;
+    ASSERT_TRUE(ParseBenchTerrain("flat", flat, error)) << error;
+    BenchStructure s;
+    s.kind = LandStructureKind::GoblinDungeon;
+    BenchOptions options;
+    options.threads = 2;
+    options.checks = false;
+    const BenchResult r = RunStructureBench(s, flat, options);
+    ASSERT_EQ(r.error, "");
+    const auto generator = CreateLandGenerator(r.map, r.land);
+    const BenchField& f = *r.field;
+    auto chunk = std::make_unique<Chunk>();
+    std::vector<float> ground(size_t(kChunkSize) * kChunkSize);
+    uint64_t differ = 0, pale = 0, ore = 0;
+    for (int cz = f.chunkMin.z; cz < f.chunkMax.z; ++cz)
+        for (int cx = f.chunkMin.x; cx < f.chunkMax.x; ++cx) {
+            for (int z = 0; z < kChunkSize; ++z)
+                for (int x = 0; x < kChunkSize; ++x)
+                    ground[size_t(x + z * kChunkSize)] =
+                        LandHeight(*r.map, r.land, (float(cx * kChunkSize + x) + 0.5f) * kVs, (float(cz * kChunkSize + z) + 0.5f) * kVs) / kVs;
+            for (int cy = f.chunkMin.y; cy < f.chunkMax.y; ++cy) {
+                if (!f.owner[size_t(f.ChunkIndex({cx, cy, cz}))]) continue;
+                *chunk = Chunk{};
+                const ChunkContent c = generator->Generate({cx, cy, cz}, *chunk);
+                if (c.kind == ChunkKind::Uniform) std::memset(chunk->ids, c.uniformId, sizeof(chunk->ids));
+                StampFort(r.plan, r.land.materials, kVs, {cx, cy, cz}, ground.data(), *chunk);
+                for (int z = 0; z < kChunkSize; ++z)
+                    for (int y = 0; y < kChunkSize; ++y)
+                        for (int x = 0; x < kChunkSize; ++x) {
+                            const uint8_t id = chunk->Get(x, y, z);
+                            differ += id != f.Get(glm::ivec3(cx, cy, cz) * kChunkSize + glm::ivec3(x, y, z)) ? 1 : 0;
+                            pale += id == Ids().tuff ? 1 : 0;
+                            ore += id == Ids().crystal ? 1 : 0;
+                        }
+            }
+        }
+    EXPECT_EQ(differ, 0u);
+    EXPECT_GT(pale, 10000u);
+    EXPECT_GT(ore, 500u);
+}
+
 TEST(Bench, TheGeneratorServesTheField) {
     const BenchResult r = RunBench({Box({M - 1, G - 0.5f, M - 1}, {M + 1, G + 2, M + 1}, Ids().stone)});
     auto shared = std::make_shared<const BenchResult>(r);

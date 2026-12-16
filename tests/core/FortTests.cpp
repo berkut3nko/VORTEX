@@ -918,6 +918,176 @@ TEST(Fort, CarveWritesTheGlyphsOfItsText) {
     EXPECT_FALSE(FortGlyph('H', 3, 2)) << "the gap between glyphs";
 }
 
+namespace {
+    /// The chunk at the origin (4 m a side) that `records` stamp into air far over the ground.
+    std::unique_ptr<Chunk> StampRecords(const std::vector<FortRecord>& records, std::vector<std::string> texts, const WorldMaterials& m) {
+        FortPlan plan;
+        plan.placed = true;
+        plan.records = records;
+        plan.texts = std::move(texts);
+        std::vector<float> ground(size_t(kChunkSize) * kChunkSize, -1000.0f);
+        auto chunk = std::make_unique<Chunk>();
+        StampFort(plan, m, 0.125f, glm::ivec3(0), ground.data(), *chunk);
+        return chunk;
+    }
+    FortRecord Block(FortShape shape, glm::ivec3 min, glm::ivec3 max, uint8_t id) {
+        FortRecord r;
+        r.part = FortPart::Interiors;
+        r.shape = shape;
+        r.id = id;
+        r.min = min;
+        r.max = max;
+        r.a = glm::vec2(float(min.x), float(min.z)) * 0.125f;
+        r.b = glm::vec2(float(max.x), float(max.z)) * 0.125f;
+        r.lo = float(min.y) * 0.125f;
+        r.hi = float(max.y) * 0.125f;
+        return r;
+    }
+}
+
+// A Carve with a `half` writes each voxel of its font as a square of that size.
+TEST(Fort, CarveScalesItsGlyphs) {
+    MaterialLibrary library;
+    const WorldMaterials m = RegisterDefaultWorldMaterials(library);
+    FortRecord r = Block(FortShape::Carve, {0, 0, 0}, {32, 16, 3}, m.gold);
+    r.a = {0.0f, 0.125f};
+    r.b = {1.0f, 0.0f};
+    r.hi = 2.0f;
+    r.half = 0.25f;
+    const auto chunk = StampRecords({r}, {"HI"}, m);
+    int written = 0;
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 16; ++x) {
+            const bool glyph = FortGlyph("HI"[(x / 2) / kFortGlyphAdvance], (x / 2) % kFortGlyphAdvance, (15 - y) / 2);
+            EXPECT_EQ(chunk->Get(x, y, 0), glyph ? m.gold : 0) << x << " " << y;
+            written += glyph ? 1 : 0;
+        }
+    EXPECT_EQ(written, 4 * (11 + 9));
+}
+
+// goblin-mines.md "The visual style": the rock round a Cavern shows dark and pale layers, its roof stays dark, and nothing
+// but plain rock is painted. Without the 2 ids the rock stays as it was.
+TEST(Fort, CavernPaintsTheRockRoundItInBands) {
+    MaterialLibrary library;
+    const WorldMaterials m = RegisterDefaultWorldMaterials(library);
+    const FortRecord rock = Block(FortShape::Box, {0, 0, 0}, {32, 32, 32}, m.stone), post = Block(FortShape::Box, {5, 0, 15}, {7, 20, 17}, m.wood);
+    FortRecord hall = Block(FortShape::Cavern, {3, 0, 3}, {29, 26, 29}, 0);
+    hall.a = glm::vec2(1.0f);
+    hall.b = glm::vec2(3.0f);
+    hall.hi = 2.75f;
+    hall.half = 0.375f;
+    hall.height = 0.25f;
+    for (const bool bands : {false, true}) {
+        hall.fill = bands ? m.stoneDark : uint8_t(0);
+        hall.cover = bands ? m.tuff : uint8_t(0);
+        const auto chunk = StampRecords({rock, post, hall}, {}, m);
+        int dark = 0, pale = 0, plain = 0;
+        for (int z = 0; z < 32; ++z)
+            for (int y = 0; y < 32; ++y)
+                for (int x = 0; x < 32; ++x) {
+                    const uint8_t id = chunk->Get(x, y, z);
+                    dark += id == m.stoneDark ? 1 : 0;
+                    pale += id == m.tuff ? 1 : 0;
+                    plain += id == m.stone ? 1 : 0;
+                    if (y >= 20) { EXPECT_NE(id, m.tuff) << "the vault and the roof hold no weak rock"; }
+                    EXPECT_TRUE(id == 0 || id == m.stone || id == m.stoneDark || id == m.tuff || id == m.wood);
+                }
+        EXPECT_GT(plain, 0);
+        if (!bands) { EXPECT_EQ(dark + pale, 0); continue; }
+        EXPECT_GT(dark, pale);
+        EXPECT_GT(pale, 0);
+        EXPECT_EQ(chunk->Get(5, 4, 15), m.wood) << "timber in the wall stays timber";
+    }
+}
+
+// A Vein turns plain rock to ore in lumps and touches nothing else: no air, no timber, and not every voxel of its band.
+TEST(Fort, VeinReplacesRockOnly) {
+    MaterialLibrary library;
+    const WorldMaterials m = RegisterDefaultWorldMaterials(library);
+    FortRecord vein = Block(FortShape::Vein, {0, 4, 4}, {32, 28, 12}, m.gold);
+    vein.a = {0.0f, 1.0f};
+    vein.b = {4.0f, 1.0f};
+    vein.half = 0.5f;
+    vein.lo = 1.0f;
+    vein.hi = 1.5f;
+    vein.height = 1.0f;
+    const auto chunk = StampRecords({Block(FortShape::Box, {0, 0, 0}, {24, 32, 8}, m.stone), Block(FortShape::Box, {24, 0, 0}, {28, 32, 8}, m.planks), vein}, {}, m);
+    int ore = 0;
+    for (int z = 0; z < 32; ++z)
+        for (int y = 0; y < 32; ++y)
+            for (int x = 0; x < 32; ++x) {
+                const uint8_t id = chunk->Get(x, y, z);
+                if (id == m.gold) {
+                    ++ore;
+                    EXPECT_TRUE(x < 24 && z >= 4 && z < 8) << x << " " << y << " " << z;
+                } else {
+                    EXPECT_EQ(id, z < 8 && x < 28 ? (x < 24 ? m.stone : m.planks) : 0);
+                }
+            }
+    const int band = 24 * 4 * 4;
+    EXPECT_GT(ore, band * 2 / 5);
+    EXPECT_LT(ore, band * 4 / 5);
+}
+
+// Over the chunks round the world's origin, in the 4 directions: a Carve's letters go on across a border, and a Vein is whole
+// inside its own bounds (the same record with wider bounds stamps the same voxels).
+TEST(Fort, LettersAndVeinsCrossChunkBorders) {
+    MaterialLibrary library;
+    const WorldMaterials m = RegisterDefaultWorldMaterials(library);
+    const float vs = 0.125f;
+    const std::vector<float> ground(size_t(kChunkSize) * kChunkSize, -1000.0f);
+    const auto stamp = [&](const std::vector<FortRecord>& records, const glm::ivec3& coord) {
+        FortPlan plan;
+        plan.placed = true;
+        plan.records = records;
+        plan.texts = {"LOWBELL"};
+        auto chunk = std::make_unique<Chunk>();
+        StampFort(plan, m, vs, coord, ground.data(), *chunk);
+        return chunk;
+    };
+    const FortRecord rock = Block(FortShape::Box, glm::ivec3(-32), glm::ivec3(32), m.stone);
+    for (const glm::vec2 dir : {glm::vec2(1, 0), glm::vec2(0, 1), glm::vec2(-1, 0), glm::vec2(0, -1)}) {
+        FortRecord text = Block(FortShape::Carve, glm::ivec3(-32), glm::ivec3(32), m.soot);
+        text.a = -3.5f * dir;
+        text.b = dir;
+        text.hi = 0.75f;
+        text.half = 0.25f;
+        FortRecord vein = Block(FortShape::Vein, {0, 0, 0}, {0, 0, 0}, m.gold);
+        vein.a = -3.5f * dir;
+        vein.b = 3.5f * dir;
+        vein.half = 0.5f;
+        vein.lo = -1.0f;
+        vein.hi = -0.5f;
+        vein.height = 1.5f;
+        // The bounds of FortVeinRecord: the band with a voxel round it, and a lump of 0.25 m up and down.
+        const glm::ivec3 reach(dir.x != 0.0f ? 29 : 5, 0, dir.y != 0.0f ? 29 : 5);
+        vein.min = -reach + glm::ivec3(0, -8 - 2, 0);
+        vein.max = reach + glm::ivec3(0, 8 + 2 + 1, 0);
+        FortRecord wide = vein;
+        wide.min = glm::ivec3(-32);
+        wide.max = glm::ivec3(32);
+        int ore = 0, differ = 0, wrong = 0;
+        for (int k = 0; k < 8; ++k) {
+            const glm::ivec3 coord((k & 1) - 1, ((k >> 1) & 1) - 1, (k >> 2) - 1);
+            const auto own = stamp({rock, vein}, coord), all = stamp({rock, wide}, coord), letters = stamp({text}, coord);
+            for (int z = 0; z < kChunkSize; ++z)
+                for (int y = 0; y < kChunkSize; ++y)
+                    for (int x = 0; x < kChunkSize; ++x) {
+                        ore += own->Get(x, y, z) == m.gold ? 1 : 0;
+                        differ += own->Get(x, y, z) != all->Get(x, y, z) ? 1 : 0;
+                        const glm::vec3 p = (glm::vec3(coord * kChunkSize + glm::ivec3(x, y, z)) + 0.5f) * vs;
+                        const float along = (p.x - text.a.x) * dir.x + (p.z - text.a.y) * dir.y, depth = (p.x - text.a.x) * dir.y - (p.z - text.a.y) * dir.x;
+                        const int column = int(std::floor(along / 0.25f)), row = int(std::floor((text.hi - p.y) / 0.25f)), letter = column / kFortGlyphAdvance;
+                        const bool ink = depth >= 0.0f && depth < vs && column >= 0 && letter < 7 && FortGlyph("LOWBELL"[letter], column % kFortGlyphAdvance, row);
+                        wrong += (letters->Get(x, y, z) == m.soot) != ink ? 1 : 0;
+                    }
+        }
+        EXPECT_GT(ore, 56 * 8 * 4 * 2 / 5);
+        EXPECT_EQ(differ, 0) << "the vein's bounds cut it";
+        EXPECT_EQ(wrong, 0);
+    }
+}
+
 TEST(Fort, StampRevisionChangesThePlanHash) {
     // The hash sees the records, the carve texts and the stamper's tables through kFortStampRevision.
     const FortWorld& w = FortSetup();

@@ -47,16 +47,25 @@ export namespace vortex::voxel {
         /// and reads along `b`. On a wall (`out` zero) the layer is the voxels whose centres lie within 1 voxel on the
         /// right of `b`, (b.y, -b.x), and the rows fall from `hi` down; on a floor the layer is the row under `hi` and the
         /// rows run along `out` from `a`. `min`..`max` only bound the layer. Each glyph is 3 x 5 voxels with 1 voxel
-        /// between glyphs (FortGlyph).
+        /// between glyphs (FortGlyph), or `half` metres for each voxel of the font (0: 1 voxel), for a sign read from afar.
         Carve = 13,
         /// A cavern's air: the box [a, b] from `lo` to `hi` with rough rock round it. Its walls and its roof step out by 0 to
         /// `half` metres and its upper edges are cut back by about `height` (a rough vault), the steps from an integer hash
-        /// on 2 m and 0.5 m lattices of the world. The floor at `lo` is flat. Rock it leaves is never cut free.
+        /// on 2 m and 0.5 m lattices of the world. The floor at `lo` is flat. Rock it leaves is never cut free. With `fill` set,
+        /// the stone round the air (kCavernSkin voxels behind the deepest step) shows its layers: bands of `fill` and, under
+        /// the vault, of `cover`, 1 to 2 m thick, that dip and step along the wall.
         Cavern = 14,
+        /// A vein in a rock face: stone within `half` of the line a to b and between `lo` and `hi`, rising `height` from a to
+        /// b, becomes `id`, in lumps of 0.25 m from an integer hash. It changes stone only: no air, no timber, no floor
+        /// laid in another material.
+        Vein = 15,
     };
 
     /// @brief The width and the height of a carved glyph, and the voxels from one glyph's start to the next.
     inline constexpr int kFortGlyphWidth = 3, kFortGlyphHeight = 5, kFortGlyphAdvance = 4;
+
+    /// @brief How far behind a Cavern's deepest step its bands reach, voxels.
+    inline constexpr int kCavernSkin = 2;
 
     /// @brief Bumped whenever a table of the stamper changes (the lean-to kits, the glyph font): FortPlanHash mixes it in,
     /// because it hashes the records and not the tables.
@@ -162,7 +171,7 @@ export namespace vortex::voxel {
         /// Wall: `out` (when not zero) is the outward side instead of away from the keep.
         std::vector<glm::vec3> points;
         uint8_t corners = 0;         ///< Crag, Road: the size of `points`
-        uint8_t fill = 0, cover = 0; ///< Crag, Road: the inside's material and the top's (0: `id`)
+        uint8_t fill = 0, cover = 0; ///< Crag, Road: the inside's material and the top's (0: `id`). Cavern: its bands (0: none)
         uint8_t text = 0;            ///< Carve: the index of its text in FortPlan::texts
         glm::ivec3 min{0};           ///< voxel bounds of what the record writes, [min, max)
         glm::ivec3 max{0};
