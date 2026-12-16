@@ -213,20 +213,19 @@ and TAA clamps the old colour to the new neighbourhood. A reset would give one n
 
 ## The player in water (the facts today)
 
-Read in `sim::StepPlayer` (`src/sim/internal/Player.cpp`) at engine `050b35b`. This stage changes nothing here.
+The rule is [swimming.md](swimming.md) (`[swim-1]`, `sim::StepPlayer`, player rule 11).
 
 | Question | Fact |
 |---|---|
-| Does the player step know water? | No. Liquid has no collider (`voxel::kNonColliderFlags`). |
-| Does a player float? | No. The player falls through water at full gravity, with no drag, down to the bed. |
-| Can a player swim or dive? | No. There is no input to go up or down. |
-| How fast is the player on the bed? | As on land: 3.8 m/s at a walk, 7.0 m/s at a run. |
-| Can a player get out? | Only by a slope, by steps, or by a jump from the bed (4.6 m/s, about 1.08 m high). A Lift zone, a rope, the Dash and the Meteor Leap also work. |
-| Is there breath or drowning? | No. |
-| Does water break a fall? | No. `sim::FallDamage` uses the landing speed on the bed. |
+| Does the player step know water? | Yes: `sim::PlayerWaterAt` reads the feet's column. Liquid still has no collider (`voxel::kNonColliderFlags`). |
+| Does a player float? | Yes, from 1.25 m of water on. The eye is then 0.32 m over the surface. |
+| Can a player swim or dive? | Yes. Forward follows the look under water, Jump goes up. |
+| How fast is a swimmer? | 2.47 m/s, 3.5 m/s with Run. A wader is between that and the land speed. |
+| Can a player get out? | By a slope, or with Jump held toward a bank at most 1.125 m over the water. A Lift zone, a rope and the Meteor Leap also work. |
+| Is there breath or drowning? | Yes: 20 s of breath, then 10 health a second ([swimming.md](swimming.md) "Breath"). |
+| Does water break a fall? | Yes. It slows the player; `sim::FallDamage` uses the landing speed on the bed. |
 
-The eye is 1.62 m over the feet, so the view goes under in water deeper than that. A flooded route needs a way out on
-foot at each end.
+The limits for level design are in [swimming.md](swimming.md) "Limits for level design".
 
 ## Stages
 

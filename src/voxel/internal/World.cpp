@@ -1455,7 +1455,14 @@ namespace vortex::voxel {
         // the world origin the player has travelled.
         const TraceScene scene = MakeTraceScene();
         const glm::vec3 local = glm::vec3(origin - WindowOrigin());
-        const RayHit hit = TraceWorld(scene, local, dir, 0.0f, maxDistance);
+        RayHit hit;
+        if (const uint8_t inside = m_Materials ? GetVoxel(WorldToVoxel(origin)) : uint8_t{0}; m_Materials && IsViewLiquid(*m_Materials, inside)) {
+            // From under water: through it to what ends it, or out of its surface and on through the air.
+            hit = TraceLiquid(scene, local, dir, maxDistance, inside);
+            if (hit.hit && hit.material == inside) hit = TraceWorld(scene, local, dir, hit.t + 0.01f * VoxelSize(), maxDistance);
+        } else {
+            hit = TraceWorld(scene, local, dir, 0.0f, maxDistance);
+        }
         // Material 0: the ray stopped at a chunk that is not loaded yet (pending); nothing was hit.
         if (!hit.hit || hit.material == 0) return out;
 

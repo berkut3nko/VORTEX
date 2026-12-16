@@ -1183,6 +1183,8 @@ namespace vortex::net {
         void FightLeave(uint8_t slot);
         void DealDamage(const sim::DamageEvent& event);      // decision 16: the one damage entry
         void EnvironmentDamage(uint8_t slot, const sim::PlayerState& before, const sim::PlayerState& after);
+        /// [swim-1] The player's breath after its step, in every session where players have lives, in every round phase.
+        void StepPlayerBreath(uint8_t slot, const sim::PlayerState& after);
         void Respawn(uint8_t slot);
         void StepFight();                                    // charges, respawns, round; after RunCasts; then the roster
         void StepRoundAndLives();

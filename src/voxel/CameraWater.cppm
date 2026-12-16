@@ -25,6 +25,8 @@ export namespace vortex::voxel {
         bool crossed = false;      ///< this update went into or out of the liquid
     };
 
+    /// @brief The world material is a liquid that does not glow: water, not lava.
+    bool IsViewLiquid(const MaterialLibrary& materials, uint8_t id);
     /// @brief The first world material that a camera can be under: a liquid that does not glow. 0: there is none.
     uint8_t FirstViewLiquid(const MaterialLibrary& materials);
 

@@ -1297,3 +1297,93 @@ TEST(PartyNet, PartyMembersWhoWalkApartFeelNoPull) {
     EXPECT_LT(pulledA, 0.05f) << "the member who stood still was never moved";
     EXPECT_EQ(a.client->Prediction().snaps + b.client->Prediction().snaps, snapsBefore);
 }
+
+// swimming.md: a lake 8 m wide and 3 m deep, its water 0.5 m under both banks. The bot runs in, swims across at the surface,
+// climbs the far bank with Jump held, comes back with a dive to the bed, climbs out again, and so on for 30 s.
+namespace {
+    /// What one swim needed: its corrections, and the server's late inputs (a changed key that came after its tick).
+    struct LakeSwim {
+        uint64_t corrections = 0, late = 0;
+    };
+
+    void SwimTheLake(const net::Impairment& link, uint64_t seed, LakeSwim& out) {
+        Match m(Settings(), link, 7 + seed);
+        ASSERT_TRUE(m.started);
+        m.server.ApplyOp(sim::WorldOp::Box({8, kGround - 24, -96}, {72, kGround, 64}, 0));
+        m.server.ApplyOp(sim::WorldOp::Box({8, kGround - 24, -96}, {72, kGround - 4, 64}, DefaultIds().water));
+        uint32_t start = 0xFFFFFFFFu;
+        const auto script = [&start](uint32_t tick) {
+            sim::PlayerInput in;
+            if (tick < start) return in;
+            const uint32_t t = (tick - start) % 900;
+            const bool east = t < 450;
+            const uint32_t leg = t % 450;
+            in.moveZ = 127;
+            in.yaw = sim::QuantizeYaw(east ? -kHalfPi : kHalfPi);
+            if (!east && leg > 60 && leg < 180) in.pitch = sim::QuantizePitch(-1.1f);
+            if (leg % 200 < 120) in.buttons |= sim::PlayerButton_Run;
+            if (leg > 200) in.buttons |= sim::PlayerButton_Jump;
+            return in;
+        };
+        Match::Bot& swimmer = m.AddBot(Scripted(script), seed);
+        Match::Bot& watcher = m.AddBot([](Match::Bot&) { return sim::PlayerInput{}; }, seed);
+        ASSERT_TRUE(m.Join());
+        start = swimmer.client->PredictTick();
+        int swum = 0, crossings = 0, seenSwimming = 0;
+        float deepest = 0.0f;
+        bool wasEast = false;
+        const float level = static_cast<float>(kGround - 4) * 0.125f;
+        for (int i = 0; i < 1800; ++i) {
+            m.Pass();
+            const std::optional<sim::PlayerState> s = m.server.GetPlayer(swimmer.client->Slot());
+            ASSERT_TRUE(s.has_value());
+            if ((s->flags & sim::PlayerFlag_Swimming) != 0) {
+                ++swum;
+                deepest = std::max(deepest, level - s->position.y);
+            }
+            const bool ashore = s->OnGround() && s->position.y > level + 0.4f;
+            if (ashore && s->position.x > 9.2f && !wasEast) {
+                wasEast = true;
+                ++crossings;
+            } else if (ashore && s->position.x < 0.8f && wasEast) {
+                wasEast = false;
+                ++crossings;
+            }
+            for (const net::RemotePlayerView& o : watcher.client->RemotePlayers()) seenSwimming += (o.flags & sim::PlayerFlag_Swimming) != 0 ? 1 : 0;
+        }
+        Match::Print("Swim", *swimmer.client);
+        m.PrintServer();
+        const net::PredictionStats& p = swimmer.client->Prediction();
+        out = {p.corrections, m.server.Stats().inputsLate};
+        std::printf("Swim: seed %llu: %d server ticks in the water, %d crossings, %.2f m deep at most, seen swimming %d times by the other client; %llu "
+                    "corrections, %llu late inputs, %llu snaps, worst %.4f m\n",
+                    static_cast<unsigned long long>(seed), swum, crossings, static_cast<double>(deepest), seenSwimming, static_cast<unsigned long long>(p.corrections),
+                    static_cast<unsigned long long>(out.late), static_cast<unsigned long long>(p.snaps), static_cast<double>(p.maxError));
+        EXPECT_GE(crossings, 3);
+        EXPECT_GT(swum, 450);
+        EXPECT_GT(seenSwimming, 400);
+        EXPECT_GT(deepest, 2.2f);
+        EXPECT_EQ(p.snaps, 0u);
+        if (p.corrections == 0) EXPECT_LT(p.maxError, 0.02f);
+        Settle(m);
+        EXPECT_LT(Disagreement(m, swimmer), 0.02f);
+    }
+}
+
+TEST(Movement, ASwimAcrossALakeNeedsNoCorrection) {
+    net::Impairment link = Lossy();
+    link.loss = 0.0;
+    LakeSwim swim;
+    SwimTheLake(link, 0, swim);
+    EXPECT_EQ(swim.late, 0u);
+    EXPECT_EQ(swim.corrections, 0u);
+}
+
+// With loss, a key that changes in an input the server gets after its tick costs one correction, as on land; the swim adds none.
+TEST(Movement, ASwimWithLossIsCorrectedOnlyForLateInputs) {
+    for (const uint64_t seed : {0, 100, 200}) {
+        LakeSwim swim;
+        SwimTheLake(Lossy(), seed, swim);
+        EXPECT_LE(swim.corrections, swim.late) << "seed " << seed;
+    }
+}

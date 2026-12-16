@@ -140,6 +140,8 @@ export namespace vortex::net {
         /// stage 8, so a bot that silently stops predicting fails its verdict (BotGates::minActedShare).
         uint64_t WantedTicks() const { return m_WantedTicks; }
         uint64_t ActedTicks() const { return m_ActedTicks; }
+        uint64_t SwimTicks() const { return m_SwimTicks; }       ///< predicted ticks as a swimmer
+        double SwimMetres() const { return m_SwimMetres; }       ///< the level way of those ticks
         /// @brief A walker: what was near its feet 1 s into its longest still stretch (held by the
         /// collider gate or not and its held ticks so far, the nearest replicated object, the ground and
         /// head-height materials, on the ground or not); empty when no stretch lasted 1 s. The walk line
@@ -190,6 +192,8 @@ export namespace vortex::net {
         double m_LastPassAt = -1.0;
         bool m_Predicted = false;
         uint64_t m_WantedTicks = 0, m_ActedTicks = 0;
+        uint64_t m_SwimTicks = 0;
+        double m_SwimMetres = 0.0;
         uint64_t m_PartyTicks = 0;        // [world-4] ticks since the last invite
         StretchNote m_Still, m_Confined;   ///< BotPilot::Still / Confined
         uint32_t m_Seen = 0;

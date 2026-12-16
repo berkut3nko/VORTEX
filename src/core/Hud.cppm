@@ -209,6 +209,38 @@ export namespace vortex {
         bool m_Overflowed = false;
     };
 
+    /**
+     * @brief The breath bar (docs/design/swimming.md "The breath bar"): at the bottom centre, over the status row. It
+     * slides in when the breath is not full and out when it is full again.
+     * @details Plain state: Update once a frame with the breath's share, then Draw. The shown share follows the given one
+     * smoothly. The panel's place is Rest() at every text scale, in text-scale pixels from the bottom centre.
+     */
+    class BreathBar {
+    public:
+        enum class State : uint8_t { Calm, Low, Critical, Empty };   ///< Empty: no breath, the player takes damage
+        static constexpr float kLowShare = 0.4f, kCriticalShare = 0.2f;
+        static constexpr float kSlideSeconds = 0.25f;
+
+        /// @brief `share` 0 (empty) .. 1 (full); `dt` the frame's seconds.
+        void Update(float share, float dt);
+        /// @brief Nothing while it is away. `seconds` is the length of a full breath, for the number.
+        void Draw(HudCanvas& hud, float seconds) const;
+        bool Visible() const { return m_Slide > 0.0f; }
+        float Slide() const { return m_Slide; }       ///< 0 away, 1 in place
+        float Shown() const { return m_Shown; }       ///< the smoothed share
+        State Current() const;
+
+        /// @brief The panel in place on an output of `size` pixels at `scale`.
+        static HudRect Rest(glm::vec2 size, int scale);
+        /// @brief The warning line over the panel, in place.
+        static HudRect WarningRest(glm::vec2 size, int scale);
+
+    private:
+        float m_Target = 1.0f, m_Shown = 1.0f, m_Slide = 0.0f;
+        float m_Time = 0.0f;                          ///< s since it came in: the pulse and the bubbles
+        bool m_Draining = false;
+    };
+
     // ---------------------------------------------------------------------------------------------
     //  Menu
     // ---------------------------------------------------------------------------------------------

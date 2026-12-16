@@ -249,6 +249,34 @@ namespace vortex::fx {
         }
     }
 
+    void SpawnSplash(ParticleSystem& particles, const glm::dvec3& surface, float strength) {
+        strength = std::isfinite(strength) ? std::clamp(strength, 0.0f, 1.0f) : 0.0f;
+        EmitterDesc drops;
+        drops.particle.colorStart = glm::vec4(0.62f, 0.76f, 0.84f, 0.9f);
+        drops.particle.colorEnd = glm::vec4(0.55f, 0.70f, 0.80f, 0.2f);
+        drops.particle.sizeStart = 0.035f + 0.03f * strength;
+        drops.particle.sizeEnd = 0.015f;
+        drops.particle.lifetime = 0.45f + 0.5f * strength;
+        drops.particle.gravity = 1.0f;
+        drops.particle.drag = 0.3f;
+        drops.particle.emissive = 0.0f;
+        drops.positionJitter = glm::vec3(0.15f + 0.2f * strength, 0.02f, 0.15f + 0.2f * strength);
+        drops.direction = glm::vec3(0.0f, 1.0f, 0.0f);
+        drops.spread = 0.7f;
+        drops.speedMin = 0.8f + 1.2f * strength;
+        drops.speedMax = 1.6f + 3.4f * strength;
+        drops.lifetimeJitter = 0.3f;
+        drops.sizeJitter = 0.4f;
+        drops.rate = 0.0f;
+        particles.Burst(drops, surface, ScaledCount(5.0f, 55.0f, strength, 60));
+        if (strength < 0.2f) return;
+        EmitterDesc spray = effects::Dust(glm::vec3(0.75f, 0.85f, 0.9f));
+        spray.particle.lifetime = 0.7f;
+        spray.particle.gravity = 0.3f;
+        spray.positionJitter = glm::vec3(0.35f, 0.02f, 0.35f);
+        particles.Burst(spray, surface, ScaledCount(2.0f, 10.0f, strength, 12));
+    }
+
     void SpawnExplosion(ParticleSystem& particles, const glm::dvec3& position, float radius) {
         if (!std::isfinite(radius) || !(radius > 0.0f)) return;
         // The visual scale saturates: a huge blast gets more of the screen, not bigger sprites

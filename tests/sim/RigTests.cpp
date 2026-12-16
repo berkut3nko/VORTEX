@@ -153,6 +153,24 @@ TEST(Rig, ASpecialPoseBlendsInIsHeldAndBlendsOut) {
     EXPECT_GT(AngleBetween(flinch.local[kHead], glm::quat(1, 0, 0, 0)), AngleBetween(hit.local[kHead], glm::quat(1, 0, 0, 0)));
 }
 
+TEST(Rig, ASwimmerLiesLevelWithItsSpeedAndTreadsUprightAtRest) {
+    const scene::RigDesc rig = scene::HumanRig();
+    scene::Animator fast, still;
+    scene::Pose swims, treads;
+    for (int i = 0; i < 60; ++i) {
+        swims = scene::Animate(fast, {.speed = 2.5f, .onGround = false, .swimming = true}, 1.0f / 60.0f, rig);
+        treads = scene::Animate(still, {.onGround = false, .swimming = true}, 1.0f / 60.0f, rig);
+    }
+    EXPECT_GT(AngleBetween(swims.local[kPelvis], kIdentity), glm::radians(65.0f));
+    EXPECT_LT(AngleBetween(treads.local[kPelvis], kIdentity), glm::radians(15.0f));
+    // Face down: the head lies ahead of the hips (-z), near their height.
+    const auto t = scene::BoneTransforms(rig, swims, glm::vec3(0.0f), 0.0f, 1.0f / 16.0f);
+    EXPECT_LT(t[kHead].position.z, -0.4f);
+    EXPECT_LT(t[kHead].position.y, 1.75f);
+    for (int i = 0; i < 60; ++i) swims = scene::Animate(fast, {}, 1.0f / 60.0f, rig);
+    EXPECT_LT(AngleBetween(swims.local[kPelvis], kIdentity), glm::radians(5.0f)) << "out of the water it stands";
+}
+
 // [chr-5] The 12 bones: forearms, shins and the cape after the first 7, every parent before its children.
 TEST(Rig, EveryParentComesBeforeItsChildAndEveryBoxHasVoxels) {
     for (const scene::RigDesc& rig : {scene::HumanRig(), scene::GoblinRig()}) {

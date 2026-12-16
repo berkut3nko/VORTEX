@@ -249,7 +249,9 @@ namespace vortex::sim {
             };
             std::erase_if(ctx.burning, [&](const auto& entry) {
                 return tick >= entry.second.untilTick ||
-                       std::none_of(targets.begin(), targets.end(), [&](const SpellTarget& t) { return t.player == entry.first; });
+                       std::none_of(targets.begin(), targets.end(), [&](const SpellTarget& t) {
+                           return t.player == entry.first && PlayerWaterAt(&world, t.feet).Depth() < kDouseDepth;
+                       });
             });
             for (const SpellTarget& t : targets) {
                 uint16_t hazard = 0;
@@ -301,7 +303,9 @@ namespace vortex::sim {
             // [foe-1] Burning goblins (no pitch or hot-metal hazard: only the burn of a spell reaches them).
             std::erase_if(ctx.goblinBurning, [&](const auto& entry) {
                 return tick >= entry.second.untilTick ||
-                       std::none_of(goblins.begin(), goblins.end(), [&](const SpellStopper& g) { return g.goblin == entry.first; });
+                       std::none_of(goblins.begin(), goblins.end(), [&](const SpellStopper& g) {
+                           return g.goblin == entry.first && PlayerWaterAt(&world, g.feet).Depth() < kDouseDepth;
+                       });
             });
             const uint16_t burnNow = std::min(perScan(table.burnHpPerSecond), perScan(table.hazardCapHpPerSecond));
             for (const auto& [goblin, burn] : ctx.goblinBurning)

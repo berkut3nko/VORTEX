@@ -78,7 +78,9 @@ export namespace vortex::net {
     /// 37: puzzles.md [pz-2]: MechanismKind 7-11 in the mechanism spawn, with the puzzle block after its segments (look u8,
     ///     input count u8, 4 B per input of a seal).
     /// 38: puzzles.md [pz-3]: Hello::name (length u8, then its bytes), QuestState 33.
-    inline constexpr uint16_t kProtocolVersion = 38;
+    /// 41: swimming.md [swim-1]: DamageCause::Drown 11 (KillNotice), the owner block's breath after killSeq (+1 B:
+    ///     kSnapshotOwnerBytes 66), sim::PlayerFlag_Swimming 8 in a player's flags.
+    inline constexpr uint16_t kProtocolVersion = 41;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
@@ -299,7 +301,7 @@ export namespace vortex::net {
     /// Header (type, tick, lastOpSeq, ackInputTick, marginTick, inputMargin, owner flag, player
     /// count, body count), owner state, one other player and one body, in bytes.
     inline constexpr size_t kSnapshotHeaderBytes = 22;
-    inline constexpr size_t kSnapshotOwnerBytes = 65;
+    inline constexpr size_t kSnapshotOwnerBytes = 66;
     inline constexpr size_t kSnapshotPlayerBytes = 20;
     inline constexpr size_t kSnapshotBodyBytes = 31;
     /// A snapshot is at most this large (networking.md "Entity replication": 1200 B hold about 36
@@ -341,6 +343,7 @@ export namespace vortex::net {
             uint8_t lifeSeq = 0;          ///< +1 per spawn: a new value is a respawn (never a correction)
             uint8_t hits = 0;             ///< damage events this player dealt to enemies, wrapping (hit marker)
             uint8_t killSeq = 0;          ///< kills this player made (a credited enemy player or a goblin), wrapping (kill marker)
+            uint8_t breath = 255;         ///< sim::Breath::Share: 255 full, 0 none left (swimming.md "Breath")
             /// kLeashed (protocol 30): the zone leash held this player at its zone's edge within the last second (no new zone
             /// fitted the store budget): the HUD says why the player stops there.
             static constexpr uint8_t kDead = 1, kProtected = 2, kSpectator = 4, kLeashed = 8;

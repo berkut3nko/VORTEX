@@ -225,6 +225,78 @@ TEST(HudCanvas, OverflowDropsAndReports) {
 }
 
 // -------------------------------------------------------------------------------------------------
+//  The breath bar
+// -------------------------------------------------------------------------------------------------
+
+namespace {
+    bool Overlap(const HudRect& a, const HudRect& b) { return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h; }
+}
+
+TEST(BreathBar, ItsPlaceCoversNoOtherPartOfTheHudAtAnyTextScale) {
+    for (const glm::vec2 size : {glm::vec2(640, 360), glm::vec2(1280, 720), glm::vec2(1366, 768), glm::vec2(1920, 1080), glm::vec2(2560, 1440), glm::vec2(1280, 1024)}) {
+        HudCanvas canvas;
+        canvas.Begin(size);
+        const int scale = canvas.TextScale();
+        const float s = static_cast<float>(scale);
+        const HudRect bar = BreathBar::Rest(size, scale), warning = BreathBar::WarningRest(size, scale);
+        const HudRect screen{0, 0, size.x, size.y};
+        // The game's parts in text-scale pixels: the vitals (bottom left), the hotbar with its meter (bottom centre), the
+        // status row over it, the minimap (top left), the prompts under the crosshair.
+        const HudRect vitals{8 * s, size.y - 46 * s, 124 * s, 40 * s};
+        const HudRect hotbar{size.x * 0.5f - 90 * s, size.y - 40 * s, 180 * s, 40 * s};
+        const HudRect status{0, size.y - 75 * s, size.x, 15 * s};
+        const HudRect minimap{8 * s, 8 * s, 72 * s, 72 * s};
+        const HudRect prompts{size.x * 0.5f - 160 * s, size.y * 0.5f - 10 * s, 320 * s, 74 * s};
+        for (const HudRect& part : {vitals, hotbar, status, minimap, prompts}) {
+            EXPECT_FALSE(Overlap(bar, part)) << size.x << " x " << size.y << ": part at " << part.x << ", " << part.y;
+            EXPECT_FALSE(Overlap(warning, part)) << size.x << " x " << size.y << ": part at " << part.x << ", " << part.y;
+        }
+        EXPECT_FALSE(Overlap(bar, warning));
+        EXPECT_NEAR(bar.x + bar.w * 0.5f, size.x * 0.5f, 1.0f);
+        // In place and out of breath, every quad stays on the screen and over the status row.
+        BreathBar breath;
+        for (int i = 0; i < 60; ++i) breath.Update(0.0f, 1.0f / 60.0f);
+        breath.Draw(canvas, 20.0f);
+        ASSERT_FALSE(canvas.Quads().empty());
+        for (const HudQuad& q : canvas.Quads()) {
+            EXPECT_TRUE(screen.Contains({q.x, q.y}));
+            EXPECT_LE(q.y + q.h, status.y);
+        }
+    }
+}
+
+TEST(BreathBar, ItSlidesInWhenTheBreathFallsAndOutWhenItIsFull) {
+    constexpr float kFrame = 1.0f / 60.0f;
+    BreathBar bar;
+    HudCanvas canvas;
+    canvas.Begin({1280.0f, 720.0f});
+    bar.Update(1.0f, kFrame);
+    EXPECT_FALSE(bar.Visible());
+    bar.Draw(canvas, 20.0f);
+    EXPECT_TRUE(canvas.Quads().empty()) << "full: nothing is drawn";
+    float last = 0.0f;
+    for (int i = 0; i < 15; ++i) {
+        bar.Update(0.95f, kFrame);
+        EXPECT_GT(bar.Slide(), last);
+        last = bar.Slide();
+    }
+    EXPECT_NEAR(bar.Slide(), 1.0f, 1e-3f);
+    EXPECT_EQ(bar.Current(), BreathBar::State::Calm);
+    // A step of the share is followed smoothly.
+    bar.Update(0.35f, kFrame);
+    EXPECT_GT(bar.Shown(), 0.8f);
+    for (int i = 0; i < 60; ++i) bar.Update(0.35f, kFrame);
+    EXPECT_NEAR(bar.Shown(), 0.35f, 0.01f);
+    EXPECT_EQ(bar.Current(), BreathBar::State::Low);
+    bar.Update(0.1f, kFrame);
+    EXPECT_EQ(bar.Current(), BreathBar::State::Critical);
+    bar.Update(0.0f, kFrame);
+    EXPECT_EQ(bar.Current(), BreathBar::State::Empty);
+    for (int i = 0; i < 16; ++i) bar.Update(1.0f, kFrame);
+    EXPECT_FALSE(bar.Visible());
+}
+
+// -------------------------------------------------------------------------------------------------
 //  Menu
 // -------------------------------------------------------------------------------------------------
 
