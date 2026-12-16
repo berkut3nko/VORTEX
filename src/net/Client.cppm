@@ -94,6 +94,10 @@ export namespace vortex::net {
         /// names a land region; it may wait for a bake started earlier. The client compares its baked map hash with
         /// the server's (sim::CheckRegionLand) and fails with the reason when they differ. Unset: a land region fails.
         std::function<std::shared_ptr<const voxel::LandMap>()> landMap;
+        /// False while `landMap` would wait. Asked at a land region's Welcome and then once a Poll: until it is true the
+        /// client stays Joining (Client::AwaitsLandMap) and keeps its connection, however long the bake takes.
+        /// Unset: `landMap` is called at once, and a wait in it stops the connection's service.
+        std::function<bool()> landMapReady;
         /// Tests: a live entity event (EntitySpawn of a NetId, EntityDespawn, EntityRest, ObjectModel,
         /// EntityWake) for which this returns true is dropped as if it never came (an EntityCheck
         /// mismatch to repair). Empty = none.
@@ -426,6 +430,8 @@ export namespace vortex::net {
         const TickClock& Clock() const;
 
         ClientState State() const;
+        /// @brief Joining, and the server's Welcome waits for ClientSettings::landMapReady.
+        bool AwaitsLandMap() const;
         RefuseReason RefusalReason() const;
         const sim::RegionDesc& Region() const;            ///< From Welcomed on.
         glm::dvec3 Spawn() const;

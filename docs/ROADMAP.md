@@ -20,6 +20,8 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **A slow land bake keeps its session (2026-12-16, branch `feature/map-open-start`):** a client polls its connection
+  while it bakes the world map ([land.md](design/land.md), "A client"). Before, a bake longer than 10 s lost the session.
 - **[map-1b] the starter location open on the map (2026-12-15, branch `feature/map-open-start`):** built, reviewed by
   an assistant, not by the owner; owner check 85, gate G29. The owner: "open on map whole starter locataion from start".
   The map and the minimap show the starter region, its roads and every starter landmark with 64 m round each before the
@@ -633,7 +635,7 @@ never been measured.
 
 ## State
 
-Tests: **1747** in ctest: 1739 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1749** in ctest: 1741 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

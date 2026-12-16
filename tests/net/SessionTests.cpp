@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -18,8 +19,10 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <set>
@@ -1828,6 +1831,100 @@ TEST(LandSession, AClientWithTheSameMapJoinsAndBuildsTheServersWorld) {
     ASSERT_TRUE(world.Initialize(bot.client->MakeGenerator()));
     ASSERT_TRUE(bot.client->Attach(world));
     EXPECT_EQ(bot.client->Hash().hash, s.server.Hash().hash);
+}
+
+TEST(LandSession, TheWelcomeWaitsForTheClientsBakeAndLosesNothing) {
+    const auto map = Bake(SmallIsland());
+    Session s(Settings(LandRegion(map)));
+    ASSERT_TRUE(s.started);
+    bool ready = false;
+    uint32_t calls = 0;
+    net::ClientSettings cs;
+    cs.landMapReady = [&ready] { return ready; };
+    cs.landMap = [&] {
+        EXPECT_TRUE(ready) << "landMap was called while it would wait";
+        ++calls;
+        return map;
+    };
+    Session::Bot& bot = s.AddClient(cs);
+    net::BlastDrill drill(s.server.Region(), s.server.Simulation().WorldMaterialIds(), s.server.Simulation().World());
+    uint32_t before = 0;
+    for (uint32_t i = 0; i < 240; ++i) {
+        if (i == 29) {
+            ASSERT_TRUE(bot.client->AwaitsLandMap());
+            before = s.server.LastOpSeq();
+        }
+        if (i >= 30 && i % 60 == 30) net::RunDrillStep(s.server, drill.Step(i / 60));   // events after the Welcome
+        s.Tick();
+    }
+    EXPECT_EQ(bot.client->State(), net::ClientState::Joining);
+    EXPECT_TRUE(bot.client->AwaitsLandMap());
+    EXPECT_EQ(calls, 0u);
+    const uint32_t during = s.server.LastOpSeq();
+    EXPECT_GT(during, before);
+    ready = true;
+    s.Tick();
+    EXPECT_FALSE(bot.client->AwaitsLandMap());
+    ASSERT_NE(bot.client->State(), net::ClientState::Joining);
+    ASSERT_NE(bot.client->State(), net::ClientState::Failed);
+    EXPECT_EQ(calls, 1u);
+    ASSERT_TRUE(s.Drain());
+    EXPECT_GE(bot.client->AppliedOpSeq(), during);
+    EXPECT_EQ(bot.client->Hash().hash, s.server.Hash().hash);
+}
+
+// Over real UDP, a bake longer than the server's peer timeout. The control client waits inside landMap, so nothing
+// answers the server until it drops the client; the client that says when its map is ready stays and joins.
+TEST(EnetSession, ALandBakeLongerThanThePeerTimeoutKeepsItsConnection) {
+    using Clock = std::chrono::steady_clock;
+    const auto since = [](Clock::time_point t) { return std::chrono::duration<double>(Clock::now() - t).count(); };
+    // ENet drops a silent peer only at a resend: up to about twice the maximum after the first message without an answer.
+    constexpr double kBakeSeconds = 9.0;
+    const auto map = Bake(SmallIsland());
+    for (const bool blocks : {true, false}) {
+        SCOPED_TRACE(blocks ? "waits in landMap" : "says when it is ready");
+        net::EnetSettings ns;
+        ns.timeoutMinimumMs = 2000;
+        ns.timeoutMaximumMs = 3000;
+        std::string error;
+        const std::unique_ptr<net::EnetTransport> listen = net::EnetTransport::Listen("127.0.0.1", 0, ns, &error);
+        ASSERT_TRUE(listen) << error;
+        net::Server server(Settings(LandRegion(map)), *listen);
+        ASSERT_TRUE(server.Start());
+        const std::unique_ptr<net::EnetTransport> link = net::EnetTransport::Connect("127.0.0.1", listen->Port(), ns, &error);
+        ASSERT_TRUE(link) << error;
+        Clock::time_point last = Clock::now();
+        const auto runServer = [&] {
+            server.Advance(since(last));
+            last = Clock::now();
+            listen->Flush();
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        };
+        std::optional<Clock::time_point> bake;
+        net::ClientSettings cs;
+        if (!blocks)
+            cs.landMapReady = [&] {
+                if (!bake) bake = Clock::now();
+                return since(*bake) >= kBakeSeconds;
+            };
+        cs.landMap = [&] {
+            if (!bake) bake = Clock::now();
+            // The server is another machine: it runs on.
+            while (blocks && listen->PeerCount() > 0 && since(*bake) < 30.0) runServer();
+            return map;
+        };
+        net::Client client(cs, *link);
+        const Clock::time_point start = Clock::now();
+        while ((client.State() == net::ClientState::Connecting || client.State() == net::ClientState::Joining) && since(start) < 60.0) {
+            runServer();
+            client.Poll();
+            link->Flush();
+        }
+        ASSERT_TRUE(bake);
+        EXPECT_EQ(client.State(), net::ClientState::Welcomed);
+        EXPECT_EQ(server.ClientCount(), blocks ? 0u : 1u);
+        EXPECT_EQ(listen->PeerCount(), blocks ? 0u : 1u);
+    }
 }
 
 TEST(LandSession, AClientWithOtherMapFilesOrNoneFails) {
