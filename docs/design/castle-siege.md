@@ -207,6 +207,11 @@ castle"). A natural cave leads from the castle to the goblin mines, about 230 m 
 - **Water and the player.** The owner chose swimming (2026-12-16). The way can therefore have deep water and passages that
   are full to the roof, with no ramps. Swimming is a stage of its own. Its limits (the height of a passage, the height of a
   ledge, the speed) set the sizes here, and the way is built after it.
+- **Air.** A swimmer's breath has a limit, and after it the swimmer takes damage. So no dive between 2 air places is long:
+  each wet hall keeps air under its roof, and each full passage between 2 halls has an air pocket (a dome in the roof) where
+  its length needs one. The longest dive stays well under the breath limit at swimming speed, so that a wrong turn and the
+  way back do not kill. A lamp or glowing moss marks each air place, seen from the water before it. The swimming stage gives
+  the number.
 - **What the water must not reach.** It stands at y = 22.25 or lower. The undercroft, the cistern of the keep and the jail
   (floor y 55.5), the hall's kitchen (43), the secret tunnel (40) and the mine under the shored bay all lie higher, so they
   stay dry. 2 places lie lower: G1's floor (21.25) and the well's bottom (18.5). The way keeps 4 m or more of rock to both.
