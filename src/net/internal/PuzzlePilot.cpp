@@ -53,6 +53,7 @@ namespace vortex::net {
             in.yaw = sim::QuantizeYaw(std::atan2(-off.x, -off.y));
             // Slower near the spot, or a step past it starts a circle round it.
             in.moveZ = static_cast<int8_t>(left > 1.0f ? 127 : 64);
+            if (step.run) in.buttons |= sim::PlayerButton_Run;
             if (m_Tick - m_BestTick > 60 && m_Tick % 40 == 0 && client.Player().OnGround()) in.buttons |= sim::PlayerButton_Jump;
             m_CastTick = std::max(m_CastTick, m_Tick + kSettle > kPilotSpellWait ? m_Tick + kSettle - kPilotSpellWait : 0u);
             m_LastButtons = in.buttons;

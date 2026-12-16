@@ -87,6 +87,12 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   and the vault are `voxel::TallyShrineOf`'s places for `[pz-5]`; nothing is placed in them yet. No wire, protocol or
   player rule change; the land golden hash moves (buildHash). [design/structures.md](design/structures.md) "The tally
   shrine (`[site-1]`, as built)".
+- **[pz-4] more kinds of puzzle (2026-12-16):** built, reviewed by an assistant, not by the owner; owner check 89, gates G34 and
+  G37 (11 templates each). Templates `timed-run` (a Dash between two plates), `mould` (Molten Pour into a pit and a high vat),
+  `shatter-seal` (freeze, then break), `burn-way` (a thicket that must burn) and `old-ice-key` (a crate on old ice over its
+  plate). The material `ice_old`, the `Shatter` sensor, the crate hatch (at most 1 live crate for each), and the fizzle: a grey
+  puff and a dull click when a spell of the wrong element lands at a dark device. No wire change. Missing: places on the map
+  ([pz-5]); design/puzzles.md "[pz-4] as built".
 - **[pz-3] quests and progress (2026-12-15):** built, reviewed by an assistant, not by the owner; owner check 83, gate G37 (a
   bot finishes the chain in a session with 5 % loss). `sim::QuestBook` with the steps `Seal`, `Reach`, `Trial`, `Tally` and
   `Board`, moved by the server only; 3 quests on the world map (the two tally shrines, the race between them, the summit
@@ -489,7 +495,7 @@ The owner's request of 2026-12-10, verbatim: "design volumetric fog, more struct
 simulations/interactions, traps, harder Summit parkour, make it as quest game of applying right spells, deesign
 puzzles as in Genshin Impact". Designed in [design/puzzles.md](design/puzzles.md), [design/traps.md](design/traps.md),
 [design/interactions.md](design/interactions.md), [design/structures.md](design/structures.md) and the re-check and
-stage 5 of [design/fog.md](design/fog.md). [pz-1], [pz-2] and [pz-3] built ("Now" names the rest that is). The recommended order (each stage one slot; efforts (e)):
+stage 5 of [design/fog.md](design/fog.md). [pz-1] to [pz-4] built ("Now" names the rest that is). The recommended order (each stage one slot; efforts (e)):
 
 1. **[pz-1] The device core and one shrine, offline** (3-4 d; built 2026-12-10, see "Now"). Sensors, `Rune` and `Seal`, `sim::StepPuzzles`, the
    `rune-pair` template and its solvability test, `--puzzle-run`. No wire change. The first stage: small, GPU-free,
@@ -507,8 +513,8 @@ stage 5 of [design/fog.md](design/fog.md). [pz-1], [pz-2] and [pz-3] built ("Now
 7. **[ascent-1] and [ascent-2] The summit tower as a quest: seals and timed elements on the spiral's trial turn**
    (5-6 d), after `feature/tower-harder` merges.
 8. **[fog-5] Puzzle fog** and **[eye-3] dark chambers** (3-4 d), after the review of [fog-1] and its UHD 620 numbers (owner check 42).
-9. **[pz-4], [trap-2], [phys-1], [site-2] with [pz-5]**: more puzzle kinds, spikes, slits and blades, the scale, the
-   shrines' content on the map (about 12 d).
+9. **[pz-4] More kinds of puzzle**: built 2026-12-16 ("Now"). Then **[trap-2], [phys-1], [site-2] with [pz-5]**: spikes, slits and blades, the scale, the
+   shrines' content on the map (about 9 d).
 10. **[phys-6] Riding moving mechanisms** (3-4 d; player rule 11), then **[ascent-3]** the moving platform and the
    combined storey (3-4 d).
 11. **[trap-3], [site-3], [phys-2], [phys-3], [phys-4], [site-4], [site-5]**: disarms and trap rooms, beacons and
@@ -655,7 +661,7 @@ never been measured.
 
 ## State
 
-Tests: **1782** in ctest: 1774 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1794** in ctest: 1786 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

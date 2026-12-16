@@ -130,6 +130,7 @@ TEST(TurningTable, NeverNameBedrockAndIdentityElsewhere) {
     douse(ids.thatchK1, 2, ids.thatch);
     douse(ids.thatchB1, 3, 0);
     rows[Map_Heat].push_back({ids.frostSpike, 0});
+    rows[Map_Heat].push_back({ids.iceOld, 0});
     for (uint32_t stage = ids.pitch; stage <= ids.pitchLast; ++stage) rows[Map_Douse].push_back({static_cast<uint8_t>(stage), 0});
     for (uint32_t m = 0; m < kTurningMapCount; ++m) {
         const TurningMap& map = table.maps[m];
@@ -258,9 +259,9 @@ TEST(Materials, FrostIdsAreAppendedWithHalfTheirBasesHardness) {
         EXPECT_EQ(M(frosted).hardness * 16.0f, std::floor(M(frosted).hardness * 16.0f)) << "a multiple of 1/16";
         for (int i = 0; i < 3; ++i) EXPECT_EQ(M(frosted).strength[i], M(base).strength[i]) << "rime is hardness only";
     }
-    // Only ice and floe are slick.
+    // Only ice, floe and old ice are slick.
     for (uint32_t id = 1; id < 256; ++id) {
-        if (id == ids.ice || id == ids.floe) continue;
+        if (id == ids.ice || id == ids.floe || id == ids.iceOld) continue;
         EXPECT_EQ(M(static_cast<uint8_t>(id)).flags & MaterialFlag_Slick, 0u) << id;
     }
 }

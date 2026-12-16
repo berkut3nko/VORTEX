@@ -159,6 +159,7 @@ namespace vortex::sim {
             c[m.glyphDark[static_cast<size_t>(e)]] = 120;
             c[m.glyphLit[static_cast<size_t>(e)]] = 120;
         }
+        c[m.iceOld] = 120;   // as granite
         return c;
     }
 

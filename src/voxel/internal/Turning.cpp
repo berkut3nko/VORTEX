@@ -59,6 +59,7 @@ namespace vortex::voxel {
         heat[ids.ice] = 0;
         heat[ids.floe] = ids.water;
         heat[ids.frostSpike] = 0;
+        heat[ids.iceOld] = 0;
         for (const auto& [base, frosted] : rimed)
             if (base != ids.iron && base != ids.knitIron) heat[frosted] = base;
         table.maps[Map_Cool][ids.knitIronHot] = ids.knitIron;

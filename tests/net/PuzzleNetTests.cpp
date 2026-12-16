@@ -276,3 +276,74 @@ TEST(PuzzleSession, ASiteWaitsForAPlayerOnItsPadAndRefusesABadPlan) {
     ASSERT_TRUE(f.server.TeleportPlayer(a.client->Slot(), Beside(site)));
     EXPECT_TRUE(Until(f, [&] { return f.server.PuzzleBuilt(site.key); }, 300)) << f.server.PuzzleLine();
 }
+
+// Old ice, its crate and the plate under it in a session: the hatch's one crate is a replicated body, a bot's Fireball
+// drops it on the plate, and a site that its players leave takes its crate away.
+TEST(PuzzleSession, TheHatchsCrateIsReplicatedAndGoesWithItsSite) {
+    Field f(Settings(), Lossy());
+    ASSERT_TRUE(f.started);
+    const net::PuzzleSiteDesc site{"old-ice-key", 9, glm::ivec3(80, kGround, -80)};
+    const sim::PuzzleTemplate t = Template(site);
+    ASSERT_EQ(t.hatches.size(), 1u);
+    f.server.SetPuzzles(std::array{site});
+    std::shared_ptr<net::PuzzlePilot> pilot;
+    Field::Bot& a = f.AddBot([&](Field::Bot& b) { return pilot ? pilot->Next(*b.client, *b.simulation) : sim::PlayerInput{}; });
+    Field::Bot& b = f.AddBot(Stand);
+    ASSERT_TRUE(f.Join());
+    const auto crates = [&](const Field::Bot* copies) {
+        size_t n = 0;
+        for (const auto [e, body, id] : f.server.SimulationOf(a.client->Slot()).Scene().Registry().view<const scene::RigidBody, const scene::NetId>().each()) {
+            if (f.server.SimulationOf(a.client->Slot()).Scene().TryGet<scene::Mechanism>(e)) continue;
+            if (!copies || copies->client->CopyOf(id.value) != scene::kNoEntity) ++n;
+        }
+        return n;
+    };
+    ASSERT_TRUE(f.server.TeleportPlayer(a.client->Slot(), Beside(site)));
+    ASSERT_TRUE(f.server.TeleportPlayer(b.client->Slot(), Beside(site, 2.0f)));
+    ASSERT_TRUE(Until(f, [&] { return f.server.PuzzleBuilt(site.key); })) << f.server.PuzzleLine();
+    ASSERT_TRUE(f.server.TeleportPlayer(a.client->Slot(), Spot(t.region.spawn)));
+    f.Passes(240);
+    ASSERT_TRUE(f.Drain());
+    EXPECT_EQ(crates(nullptr), 1u);
+    EXPECT_EQ(crates(&a), 1u);
+    EXPECT_EQ(crates(&b), 1u);
+    EXPECT_FALSE(f.server.PuzzleSolved(site.key));
+    pilot = std::make_shared<net::PuzzlePilot>(0, t);
+    ASSERT_TRUE(Until(f, [&] { return f.server.PuzzleSolved(site.key); }, 3600)) << f.server.PuzzleLine();
+    f.Passes(240);
+    // A crate on a plate (a kinematic body) never sleeps, so the field does not settle before the site is gone.
+    ASSERT_TRUE(f.Drain());
+    for (const Field::Bot* bot : {&a, &b}) {
+        EXPECT_EQ(DevicesAgree(f.server, *bot), t.devices.size());
+        EXPECT_EQ(crates(bot), 1u);
+    }
+    pilot.reset();
+    ASSERT_TRUE(f.server.TeleportPlayer(a.client->Slot(), Beside(site, 90.0f)));
+    ASSERT_TRUE(f.server.TeleportPlayer(b.client->Slot(), Beside(site, 92.0f)));
+    ASSERT_TRUE(Until(f, [&] { return !f.server.PuzzleBuilt(site.key); })) << f.server.PuzzleLine();
+    f.Passes(60);
+    EXPECT_EQ(crates(nullptr), 0u);
+    ASSERT_TRUE(f.Settle());
+    f.ExpectSameWorld(a);
+    f.ExpectSameWorld(b);
+    EXPECT_FALSE(f.server.Failed());
+}
+
+// The gates of a timed run: the bot's own Dash, over a link that loses 5 %.
+TEST(PuzzleSession, ABotRunsTheTimedGateWithItsDash) {
+    Field f(Settings(), Lossy());
+    ASSERT_TRUE(f.started);
+    const net::PuzzleSiteDesc site{"timed-run", 5, glm::ivec3(80, kGround, -80)};
+    const sim::PuzzleTemplate t = Template(site);
+    f.server.SetPuzzles(std::array{site});
+    std::shared_ptr<net::PuzzlePilot> pilot;
+    Field::Bot& a = f.AddBot([&](Field::Bot& b) { return pilot ? pilot->Next(*b.client, *b.simulation) : sim::PlayerInput{}; });
+    ASSERT_TRUE(f.Join());
+    ASSERT_TRUE(f.server.TeleportPlayer(a.client->Slot(), Beside(site)));
+    ASSERT_TRUE(Until(f, [&] { return f.server.PuzzleBuilt(site.key); })) << f.server.PuzzleLine();
+    ASSERT_TRUE(f.server.TeleportPlayer(a.client->Slot(), Spot(t.region.spawn)));
+    f.Passes(120);
+    pilot = std::make_shared<net::PuzzlePilot>(0, t);
+    EXPECT_TRUE(Until(f, [&] { return f.server.PuzzleSolved(site.key); }, 3600)) << f.server.PuzzleLine();
+    EXPECT_FALSE(f.server.Failed());
+}

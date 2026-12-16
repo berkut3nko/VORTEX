@@ -264,6 +264,15 @@ namespace vortex::net {
             EmitOp(op, r);
             ++puzzleStats.ops;
         }
+        // The crates of the hatches, as any new body: no player collides with one until it rests.
+        for (const scene::Entity crate : zone->devices.puzzles.crates) {
+            if (failed) break;
+            if (const scene::RigidBody* body = zone->simulation->Scene().TryGet<scene::RigidBody>(crate))
+                zone->simulation->Physics().SetLayer(body->body, physics::Layer::Rubble);
+            EmitObjectSpawn(NetIdOf(crate), crate);
+            ++puzzleStats.crates;
+        }
+        DrainDespawns();
         EmitMechanismChanges(changes);
         puzzleStats.moves += changes.size();
         for (const sim::PuzzleEvent& e : events) {
@@ -347,8 +356,8 @@ namespace vortex::net {
         for (const sim::PuzzlePlacement& p : puzzlePlan) solved += PuzzleSolved(p.key) ? 1u : 0u;
         const PuzzleServerStats& s = puzzleStats;
         return std::format("Puzzle: server: {} sites planned, laid {} (refused {}), built {}, taken away {}, forgotten {}, {} solved now ({} times), lit {}, dark {}, "
-                           "wrong orders {}, moves {}, ops {}, live {} devices of {} sites in {} zones, at most {} in one zone, {} voxel scans, lay mean {:.2f} ms a tick, at most {:.1f} ms, step mean {:.4f} ms, at most {:.3f} ms",
-                           puzzlePlan.size(), s.laid, s.refused, s.built, s.removed, s.forgotten, solved, s.solved, s.lit, s.dark, s.wrongOrders, s.moves, s.ops, live,
+                           "wrong orders {}, moves {}, ops {}, crates {}, live {} devices of {} sites in {} zones, at most {} in one zone, {} voxel scans, lay mean {:.2f} ms a tick, at most {:.1f} ms, step mean {:.4f} ms, at most {:.3f} ms",
+                           puzzlePlan.size(), s.laid, s.refused, s.built, s.removed, s.forgotten, solved, s.solved, s.lit, s.dark, s.wrongOrders, s.moves, s.ops, s.crates, live,
                            sites, zoneSet.zones.size(), s.maxLive, scans, s.layTicks > 0 ? s.layMs / static_cast<double>(s.layTicks) : 0.0, s.maxLayMs,
                            s.steps > 0 ? s.stepMs / static_cast<double>(s.steps) : 0.0, s.maxStepMs);
     }

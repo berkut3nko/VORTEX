@@ -281,6 +281,17 @@ namespace vortex::voxel {
             lib.Set(kWorldPalette, litId, lit, std::string("glyph_") + glyphName[e] + "_lit");
             ids.glyphLit[e] = litId;
         }
+        {
+            Material ice;
+            ice.color = Srgb(116, 178, 222);
+            ice.roughness = 0.08f;
+            ice.density = 900.0f;
+            ice.hardness = 7.5f;
+            ice.variation = 0.10f;
+            ice.flags = MaterialFlag_Slick;
+            lib.Set(kWorldPalette, kIceOldId, ice, "ice_old");
+            ids.iceOld = kIceOldId;
+        }
         ids.frostSpike   = add("frost_spike",  Srgb(206, 238, 250),   0.15f,  900.0f,  1.0f, 0.06f, MaterialFlag_Conjured | MaterialFlag_Foliage);
 
         // Bond strengths, kg/m^2: compression / shear / tension (docs/design/shred.md Part 4b,
@@ -316,6 +327,7 @@ namespace vortex::voxel {
         strength(ids.leaves, 10000, 5000, 5000);
         strength(ids.leavesAutumn, 10000, 5000, 5000);
         strength(ids.frostSpike, 10000, 5000, 5000);
+        strength(ids.iceOld, 100000, 40000, 15000);
         strength(ids.moss, 50000, 8000, 2000);
         strength(ids.litter, 50000, 8000, 2000);
         strength(ids.mud, 40000, 4000, 800);

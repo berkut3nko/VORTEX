@@ -148,7 +148,7 @@ namespace vortex::voxel {
         if (is({ids.water, ids.floe}) || (m.flags & MaterialFlag_Liquid) != 0) return MapClass::Water;
         if (is({ids.stone, ids.stoneDark, ids.bedrock, ids.crystal, ids.basalt, ids.tuff, ids.stoneRimed, ids.stoneDarkRimed})) return MapClass::Rock;
         if (is({ids.dirt, ids.sand, ids.mud, ids.gravel, ids.scorched})) return MapClass::Soil;
-        if (is({ids.snow, ids.ice})) return MapClass::Snow;
+        if (is({ids.snow, ids.ice, ids.iceOld})) return MapClass::Snow;
         if (is({ids.grass, ids.grassDry, ids.leaves, ids.leavesAutumn, ids.moss, ids.litter, ids.needles})) return MapClass::Green;
         if ((m.flags & MaterialFlag_Foliage) != 0) return MapClass::Green;
         return MapClass::Built;
