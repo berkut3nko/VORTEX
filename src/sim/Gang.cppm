@@ -53,6 +53,7 @@ export namespace vortex::sim {
         float lose = 34.0f;                       ///< metres at which the gang gives up a target
         float leash = 45.0f;                      ///< metres from the camp a member never passes
         float walkSpeed = 1.4f, fleeSpeed = 4.4f;
+        float catchUpSpeed = 2.4f;                ///< a member 1.5 m or more behind its moving home
         uint16_t sightEveryTicks = 10;
         uint16_t lostTicks = 240;
         uint16_t fleeTicks = 300;                 ///< the leader fell: the others run this long, then go back to camp
@@ -105,6 +106,10 @@ export namespace vortex::sim {
         uint32_t nextHorn = 0;
         bool leaderDown = false;          ///< the leader fell in this life of the gang: the others fled
         uint32_t emptySince = 0;
+        // [foe-4] On a trail (GangRoute): the members' homes move, and an idle member walks to its home and looks this way.
+        bool roving = false;
+        bool resting = false;             ///< at a camp or a lookout
+        std::array<float, 6> look{};      ///< yaw, by member
         // Counters (the `Gang:` lines).
         uint32_t throws = 0, cleaves = 0, horns = 0, hits = 0, damage = 0, fled = 0, respawns = 0, capped = 0, kegs = 0;
     };

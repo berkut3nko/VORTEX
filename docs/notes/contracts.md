@@ -232,7 +232,10 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   start at 1001 (`GoblinSet::firstId`; one id names one foe), stepped after the goblins in the zone that holds its camp
   (session key `gang`); its hits are `DamageCause::Gang` (9) and count as the goblins' under `pve`; its throws go out as
   `FoeThrows` (32) before they land; its Root, Chill and Shove are zones that start at least the zone lead after they
-  are issued (a cleave's Shove is cancelled when the leader dies in its wind-up). `Gang.*`, `Foes.*`, `GangSession.*`,
+  are issued (a cleave's Shove is cancelled when the leader dies in its wind-up). [foe-4] With the session key `gangs` it
+  roves `LandStructures::smugglers`, which both sides plan from the map (nothing is sent): its place is a closed function
+  of the tick and the rover's `delay`, it stands in the world only while a player is near and a zone holds its
+  place, and a fight holds the clock. `GangRoutes.*`, `RouteClock.*`, `Gang.*`, `Foes.*`, `GangSession.*`,
   `GoblinBrain.*`, `GoblinWire.*`,
   `Villagers.*`.
 - Traps ([trap-1], `engine/docs/design/traps.md`): a trap's strike is `DamageCause::Trap` (8) through `DealDamage`, with
@@ -329,7 +332,7 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
 - `buildHash` covers `kProtocolVersion`, `voxel::kGeneratorGoldenHash` (update it when the terrain goldens are
   regenerated; its test prints the value), `voxel::MaterialTableHash`, `sim::kPlayerRuleRevision` and
   `voxel::kLandGoldenHash` (the world map's bake, starter region and sampling: `kLandBakeGoldenHash`,
-  `kLandStarterGoldenHash`, `kLandSamplingGoldenHash`, and Hollowkeep's plan: `kFortGoldenHash`, `Fort.GoldenHash`; the wayside structures: `kLandStructuresGoldenHash`, `LandStructures.GoldenHash`;
+  `kLandStarterGoldenHash`, `kLandSamplingGoldenHash`, and Hollowkeep's plan: `kFortGoldenHash`, `Fort.GoldenHash`; the wayside structures: `kLandStructuresGoldenHash`, `LandStructures.GoldenHash`, and the smugglers' trail: `kLandSmugglersGoldenHash`, `GangRoutes.GoldenHash`;
   a change to the land or fort code updates the one its test prints). A `Cavern` record's rough walls come from an
   integer hash of its cells, so every machine stamps the same mine: `LandStructures.GoblinDungeonGoldenHash` hashes its
   stamped chunks too, not its records alone.

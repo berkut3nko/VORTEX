@@ -2247,6 +2247,63 @@ TEST(GangSession, TheGangHurtsThroughDealDamageAndTheClientSeesItsThrowsBeforeTh
     EXPECT_FALSE(s.server.Failed());
 }
 
+// [foe-4] (enemies.md "[foe-4] as built") The gang on its trail is no part of any zone while nobody is near: it materialises in
+// the far player's own sim zone, its client sees the six, and it parks when the player goes home, also out of a fight.
+TEST(GangSession, TheRovingGangMaterialisesInTheZoneOfAPlayerNearAndParksAfter) {
+    sim::RegionDesc region = DrillRegion();
+    region.playMinChunk = {-150, -150};
+    region.playMaxChunk = {150, 150};
+    net::ServerSettings settings = Settings(region);
+    settings.session.serverWindowChunks = 64;
+    settings.session.zoneWindowChunks = 56;
+    Session s(settings);
+    ASSERT_TRUE(s.started);
+    const float ground = static_cast<float>(kGround) * 0.125f;
+    voxel::SmugglerRoute route;
+    for (int k = 0; k < 40; ++k) route.points.emplace_back(400.0f + static_cast<float>(k < 20 ? k : 40 - k), ground, 0.0f);
+    voxel::SmugglerStop camp;
+    camp.at = route.points[0];
+    camp.middle = camp.at - glm::vec3(7.0f, 0.0f, 0.0f);
+    camp.facing = {-1.0f, 0.0f};
+    route.stops.push_back(camp);
+    s.server.PlaceGangRoute(route);
+    net::ClientSettings cs;
+    cs.windowChunks = 16;
+    Session::Bot& a = s.AddClient(cs);
+    Session::Bot& b = s.AddClient(cs);
+    ASSERT_TRUE(s.Drain(1200));
+    EXPECT_FALSE(s.server.GangRover().present);
+    const uint8_t slotB = b.client->Slot();
+    const auto waitFor = [&](const std::function<bool()>& done, int limit) {
+        for (int i = 0; i < limit && !done(); ++i) s.Tick();
+        return done();
+    };
+    s.server.TeleportPlayer(slotB, glm::vec3(440.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return s.server.GangRover().present; }, 2400));
+    EXPECT_NE(s.server.ZoneOfSlot(slotB), s.server.ZoneOfSlot(a.client->Slot()));
+    ASSERT_TRUE(waitFor([&] { return b.client->Goblins().goblins.size() == 6; }, 120));
+    EXPECT_TRUE(a.client->Goblins().goblins.empty());
+    for (const sim::Goblin& g : s.server.Gang().goblins) EXPECT_NEAR(g.feet.y, ground, 0.05f);
+    s.server.TeleportPlayer(slotB, glm::vec3(0.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return !s.server.GangRover().present; }, 600));
+    ASSERT_TRUE(waitFor([&] { return b.client->Goblins().goblins.empty(); }, 600));
+    EXPECT_EQ(s.server.GangRover().materialised, 1u);
+    EXPECT_EQ(s.server.GangRover().parked, 1u);
+    // Into the middle of them: the player leaves while a throw is in the air.
+    s.server.TeleportPlayer(slotB, glm::vec3(412.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return s.server.GangRover().present && !s.server.GangState().areas.empty(); }, 2400));
+    s.server.TeleportPlayer(slotB, glm::vec3(0.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return !s.server.GangRover().present; }, 600));
+    EXPECT_TRUE(s.server.GangState().areas.empty());
+    ASSERT_TRUE(waitFor([&] { return b.client->Goblins().goblins.empty(); }, 600));
+    for (const sim::Goblin& g : s.server.Gang().goblins) EXPECT_EQ(g.state, sim::GoblinState::Idle);
+    s.server.TeleportPlayer(slotB, glm::vec3(440.0f, 13.0f, 0.0f));
+    ASSERT_TRUE(waitFor([&] { return b.client->Goblins().goblins.size() == 6; }, 2400));
+    EXPECT_EQ(s.server.GangRover().materialised, 3u);
+    EXPECT_NE(s.server.GangLine().find("roving at camp 1 of 1"), std::string::npos) << s.server.GangLine();
+    EXPECT_FALSE(s.server.Failed());
+}
+
 // [world-5] Idle regeneration (open-world.md "Idle regeneration"): an edit far from every player gets its chunk back
 // from the generator after the idle time. Its zone ended, so the chunk is only forgotten: out of the modified map and the
 // edit store. When a player goes back, the zone that loads it generates it, the client generates it too (no message),

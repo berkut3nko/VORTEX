@@ -1258,8 +1258,13 @@ namespace vortex::net {
         sim::GoblinSet gang;
         sim::GangState gangState;
         sim::GangRules gangRules;
-        bool gangOn = false;          ///< a camp is set
+        bool gangOn = false;          ///< a camp or a trail is set
         bool gangGrounded = false;    ///< its members stand on the voxels
+        // [foe-4] The session key `gangs = 1`: the gang walks the land map's trail (sim::StepGangRover). Grounded means
+        // materialised then: in the sim zone that holds its place, while a player is near.
+        voxel::SmugglerRoute gangRoute;
+        sim::GangRover gangRover;
+        sim::GangRouteRules gangRouteRules;
         double gangStepSeconds = 0.0, gangStepMax = 0.0;
         uint64_t gangSteps = 0;
         /// The cleave's Shove zone still to act: cancelled when the leader dies in its wind-up.
@@ -1270,6 +1275,7 @@ namespace vortex::net {
         std::vector<PendingGangZone> pendingGangZones;
         uint32_t gangZonesStarted = 0, gangZonesCancelled = 0;
         void StartGang();
+        void RoveGang(const voxel::SmugglerRoute& route);
         void StepGang();
         void SendFoeThrows(std::span<const sim::FoeThrow> throws);
         /// The foe set that holds `id`: the dungeon's or the gang's (nullptr: none).

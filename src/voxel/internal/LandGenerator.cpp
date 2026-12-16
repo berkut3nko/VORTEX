@@ -669,6 +669,13 @@ namespace vortex::voxel {
                 return c;
             }
 
+            /// `fine`, the fine grid's surface at world metres, with the smugglers' worn trail as a footpath.
+            LandSurface WithTrail(LandSurface fine, float x, float z) const {
+                return fine == LandSurface::Natural && m_Structures.smugglers.OnTrail(x, z) ? LandSurface::Road : fine;
+            }
+            /// What must keep off a road or the trail asks this.
+            LandSurface SurfaceAt(float x, float z) const { return WithTrail(m_Sampler.SurfaceAt(x, z), x, z); }
+
             std::shared_ptr<const LandTile> Tile(int cx, int cz) const {
                 const uint64_t key = uint64_t(uint32_t(cx)) | (uint64_t(uint32_t(cz)) << 32);
                 {
@@ -693,7 +700,7 @@ namespace vortex::voxel {
                         tile->water[x + z * kChunkSize] = wvox;
                         mw = std::max(mw, wvox);
                         tile->biomeCell[x + z * kChunkSize] = m_Sampler.BiomeCell(wx, wz);
-                        tile->surface[x + z * kChunkSize] = m_Sampler.Surface(wx, wz);
+                        tile->surface[x + z * kChunkSize] = WithTrail(m_Sampler.Surface(wx, wz), wx, wz);
                         if (w > kNoLandWater) tile->fresh[x + z * kChunkSize] = m_Sampler.FreshWater(wx, wz) ? 1 : 0;
                         tile->sea[x + z * kChunkSize] = uint8_t(std::floor(m_Sampler.SeaDistance(wx, wz) * 4.0f));
                     }
@@ -1001,14 +1008,14 @@ namespace vortex::voxel {
                             if (HashToFloat(h) >= chance * density) continue;
                             // The trunk, its roots and its canopy keep clear of roads, trails, the castle site and water:
                             // 8 directions at 1.5, 3 and 4.5 m.
-                            bool clear = m_Sampler.SurfaceAt(tx, tz) == LandSurface::Natural;
+                            bool clear = SurfaceAt(tx, tz) == LandSurface::Natural;
                             for (int k = 0; k < 24 && clear; ++k) {
                                 static constexpr float kAround[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.70710678f, 0.70710678f},
                                                                        {-0.70710678f, 0.70710678f}, {0.70710678f, -0.70710678f},
                                                                        {-0.70710678f, -0.70710678f}};
                                 const float r = 1.5f * float(1 + k / 8);
                                 const float ax = tx + kAround[k % 8][0] * r, az = tz + kAround[k % 8][1] * r;
-                                clear = m_Sampler.SurfaceAt(ax, az) == LandSurface::Natural && m_Sampler.Water(ax, az) <= kNoLandWater;
+                                clear = SurfaceAt(ax, az) == LandSurface::Natural && m_Sampler.Water(ax, az) <= kNoLandWater;
                             }
                             // Nor inside or within 4 m of what Hollowkeep stamps (its canopy would hang over the cut), nor
                             // within 6 m of a wayside structure (a canopy would hide it).
@@ -1224,7 +1231,7 @@ namespace vortex::voxel {
                         const float fx = (float(i) + 0.15f + 0.7f * r1) * kCell, fz = (float(j) + 0.15f + 0.7f * r2) * kCell;
                         // Hollowkeep's terrain records cut and fill the ground these stand on: none within 4 m of what it
                         // stamps, or a rock floats over a cut ward and a log lies across its road.
-                        if (m_Sampler.SurfaceAt(fx, fz) != LandSurface::Natural || NearLandStructure(m_Structures, vs, fx, fz, 1.5f) ||
+                        if (SurfaceAt(fx, fz) != LandSurface::Natural || NearLandStructure(m_Structures, vs, fx, fz, 1.5f) ||
                             NearFort(fx, fz, 4.0f))
                             continue;
                         const uint32_t cell = m_Sampler.NearestCell(fx, fz);
@@ -1585,6 +1592,11 @@ namespace vortex::voxel {
         // A road lies level across its slope: the ground beside it keeps the slope that the road was cut for.
         for (const LandRoad& road : map.roads)
             for (size_t k = 0; k < road.x.size(); k += 2) box({road.x[k], road.z[k]}, {road.x[k], road.z[k]}, 8.0f, 24.0f);
+        // The smugglers' trail and its stops are planned on the map's ground, and the gang stands on them.
+        for (size_t k = 0; k < structures.smugglers.points.size(); k += 2) {
+            const glm::vec2 at = glm::vec2(structures.smugglers.points[k].x, structures.smugglers.points[k].z) - settings.origin;
+            box(at, at, 8.0f, 24.0f);
+        }
         // Banks and shores: from the cells of the water's edge.
         for (int z = 0; z < map.height; ++z)
             for (int x = 0; x < map.width; ++x) {

@@ -30,7 +30,29 @@ namespace vortex::net {
         constexpr uint16_t kGangFirstId = 1001;
     }
 
+    void Server::Impl::RoveGang(const voxel::SmugglerRoute& route) {
+        gangRoute = route;
+        gangRover = sim::GangRover{};
+        gangRules = sim::RovingGangRules();
+        gang = sim::MakeGang(gangRoute.stops.front().at, kGangFirstId, gangState);
+        gangOn = true;
+        gangGrounded = false;
+    }
+
     void Server::Impl::StartGang() {
+        if (settings.session.gangs > 0 && region.land) {
+            const voxel::LandStructures structures =
+                voxel::PlanLandStructures(*region.land, sim::RegionLandSettings(region, *region.land, zone->simulation->WorldMaterialIds()));
+            if (structures.smugglers.Empty()) {
+                Log::Warn("Gang: the land map has no smugglers' trail: no gang");
+                return;
+            }
+            RoveGang(structures.smugglers);
+            const size_t camps = static_cast<size_t>(std::count_if(gangRoute.stops.begin(), gangRoute.stops.end(), [](const voxel::SmugglerStop& s) { return s.camp; }));
+            Log::Info("Gang: {} smugglers rove a trail of {:.0f} m with {} camps and {} lookouts, a round in {} s; PvE {}", gang.goblins.size(),
+                      gangRoute.Length(), camps, gangRoute.stops.size() - camps, sim::GangRoundTicks(gangRoute, gangRouteRules) / 60u, Rules().pve ? "on" : "off");
+            return;
+        }
         if (!settings.session.gang) return;
         const glm::vec2 camp = settings.session.gangCamp;
         gang = sim::MakeGang(glm::vec3(camp.x, 0.0f, camp.y), kGangFirstId, gangState);
@@ -41,6 +63,36 @@ namespace vortex::net {
 
     void Server::Impl::StepGang() {
         if (!gangOn) return;
+        const auto start = std::chrono::steady_clock::now();
+        const auto measured = [&] {
+            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            gangStepSeconds += seconds;
+            gangStepMax = std::max(gangStepMax, seconds);
+            ++gangSteps;
+        };
+        const bool roves = !gangRoute.Empty();
+        if (roves) {
+            const uint32_t now = Tick();
+            const sim::GangPlace place = sim::GangPlaceAt(gangRoute, gangRover.Clock(now, sim::GangRoundTicks(gangRoute, gangRouteRules)), gangRouteRules);
+            Zone* holder = FoeZone(place.at);
+            std::vector<sim::GoblinTarget> everyone;
+            ForEachPlayerBySlot([&](const Peer& p) { everyone.push_back({static_cast<uint8_t>(p.slot + 1), p.player->state.position, true}); });
+            const sim::GangRoverEvent event = sim::StepGangRover(gangRover, gang, gangState, gangRoute, holder != nullptr ? &holder->simulation->World() : nullptr,
+                                                                 everyone, now, gangRouteRules);
+            gangGrounded = gangRover.present;
+            if (event != sim::GangRoverEvent::None) {
+                const char* what = event == sim::GangRoverEvent::Materialised ? "materialises" : event == sim::GangRoverEvent::Parked ? "parks"
+                                   : event == sim::GangRoverEvent::Defeated   ? "is defeated" : "re-forms";
+                Log::Info("Gang: {} at ({:.1f}, {:.1f}, {:.1f}) m at tick {}, {}, {} living", what, gangState.camp.x, gangState.camp.y, gangState.camp.z, now,
+                          sim::DescribeGangPlace(gangRoute, sim::GangPlaceAt(gangRoute, gangRover.Clock(now, sim::GangRoundTicks(gangRoute, gangRouteRules)), gangRouteRules)),
+                          sim::LivingGoblins(gang));
+            }
+            if (!gangGrounded) {
+                pendingGangZones.clear();
+                measured();
+                return;
+            }
+        }
         Zone* gz = FoeZone(gangState.camp);
         if (gz == nullptr) return;   // no zone holds the camp: the gang waits where it is
         ZoneScope scope(*this, *gz);
@@ -54,7 +106,6 @@ namespace vortex::net {
             gangGrounded = true;
             Log::Info("Gang: grounded at ({:.1f}, {:.1f}, {:.1f}) m at tick {}", gangState.camp.x, gangState.camp.y, gangState.camp.z, tick);
         }
-        const auto start = std::chrono::steady_clock::now();
         const std::vector<sim::GoblinTarget> targets = FoeTargets(*gz);
         std::vector<sim::GoblinHit> hits;
         sim::GangEvents events;
@@ -92,10 +143,7 @@ namespace vortex::net {
         for (const glm::vec3& at : events.blasts) Log::Info("Gang: a powder keg blows at ({:.1f}, {:.1f}, {:.1f}) m at tick {}", at.x, at.y, at.z, tick);
         for (const sim::GoblinHit& h : hits)
             DealDamage({h.player, 0, h.amount, static_cast<uint8_t>(sim::DamageCause::Gang)});
-        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-        gangStepSeconds += seconds;
-        gangStepMax = std::max(gangStepMax, seconds);
-        ++gangSteps;
+        measured();
     }
 
     void Server::Impl::SendFoeThrows(std::span<const sim::FoeThrow> throws) {
@@ -118,18 +166,32 @@ namespace vortex::net {
         const Impl& s = *m_Impl;
         if (!s.gangOn) return {};
         const sim::GangState& g = s.gangState;
+        std::string roving;
+        if (!s.gangRoute.Empty()) {
+            const sim::GangRover& r = s.gangRover;
+            roving = std::format("; roving {}: materialised {}, parked {}, re-formed {}, healed {}, clock held {} ticks",
+                                 sim::DescribeGangPlace(s.gangRoute, sim::GangPlaceAt(s.gangRoute, r.Clock(s.Tick(), sim::GangRoundTicks(s.gangRoute, s.gangRouteRules)), s.gangRouteRules)),
+                                 r.materialised, r.parked, r.reformed, r.healed, r.held);
+        }
         return std::format("Gang: {} members, {} living, {}; throws {}, cleaves {}, horns {}, kegs {}, hits {} on players ({} hp dealt, {} hp taken), "
                            "killed {}, fled {}, re-formed {}, capped {}, zones {} (cancelled {}), step {:.4f} ms mean, {:.3f} ms max, "
-                           "{} throw messages ({} B)",
+                           "{} throw messages ({} B){}",
                            s.gang.goblins.size(), sim::LivingGoblins(s.gang), s.gangGrounded ? "grounded" : "not grounded", g.throws, g.cleaves,
                            g.horns, g.kegs, s.stats.gangHits, s.stats.gangDamage, s.stats.gangDamageTaken, s.stats.gangKills, g.fled, g.respawns,
                            g.capped, s.gangZonesStarted, s.gangZonesCancelled,
                            s.gangSteps > 0 ? s.gangStepSeconds * 1000.0 / static_cast<double>(s.gangSteps) : 0.0, s.gangStepMax * 1000.0,
-                           s.stats.foeThrowMessages, s.stats.foeThrowBytes);
+                           s.stats.foeThrowMessages, s.stats.foeThrowBytes, roving);
     }
 
     const sim::GoblinSet& Server::Gang() const { return m_Impl->gang; }
     const sim::GangState& Server::GangState() const { return m_Impl->gangState; }
+
+    const sim::GangRover& Server::GangRover() const { return m_Impl->gangRover; }
+
+    void Server::PlaceGangRoute(const voxel::SmugglerRoute& route, const sim::GangRouteRules& rules) {
+        m_Impl->gangRouteRules = rules;
+        m_Impl->RoveGang(route);
+    }
 
     void Server::PlaceGang(const glm::vec3& camp) {
         Impl& s = *m_Impl;
