@@ -310,8 +310,9 @@ namespace vortex::net {
             while (m_PathIndex + 1 < m_Path.points.size()) {
                 const glm::vec3 p = m_Path.points[m_PathIndex];
                 // Reached: under 0.45 m away in plan, or the edge of a drop it fell down (1.5 m or more above, within 1.5 m in
-                // plan; a landing still under it is not: over R5's cleft that skipped the way down into the tunnel). A far point on another level stays the next one: skipping those sent R3's bot from the wall walk
-                // straight at the ward's floor 9 m below, into the parapet.
+                // plan). A landing still under it is not: over R5's cleft that skipped the way down into the tunnel. A far
+                // point on another level stays the next one: skipping those sent R3's bot from the wall walk straight at the
+                // ward's floor 9 m below, into the parapet.
                 const float plan = glm::length(glm::vec2(p.x - feet.x, p.z - feet.z));
                 if (plan > 0.45f && (p.y - feet.y < 1.5f || plan > 1.5f)) break;
                 ++m_PathIndex;

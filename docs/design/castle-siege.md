@@ -6,7 +6,7 @@
 |---|---|
 | Status | `[castle-1]`-`[castle-3]` built (2026-12-01 and -02, not reviewed). `[castle-4]`-`[castle-8]` built in part (2026-12-02 to -08, not reviewed). Each section says "As built" where the code differs from the design; what is open is in the stage rows. The stage reports ("The site as built" to "The event in the open world as built") are in [history/castle-siege/as-built-2026-12-07.md](../history/castle-siege/as-built-2026-12-07.md); the castle-finish work (2026-12-08) is in [history/castle-siege/as-built-2026-12-08.md](../history/castle-siege/as-built-2026-12-08.md); the routes work (2026-12-08) is in [history/castle-siege/as-built-2026-12-08b.md](../history/castle-siege/as-built-2026-12-08b.md); R1-R5 and the castle guide (2026-12-09) are in [history/castle-siege/as-built-2026-12-09.md](../history/castle-siege/as-built-2026-12-09.md). `[castle-11]` (the castle on its hill) built 2026-12-10, not reviewed. `[castle-9]`, `[castle-10]` designed; "The event" rewritten 2026-12-02 for the walk-in entry, the hall claim, the spawn points and the siege compass. |
 | Decided | The owner, 2026-12-01: "castle redesign required cause medival castles always designed to tighten siedge process and infastructure looks almost as maze, with tunnel or secret route for escape, research Trosky castle as example, simultaneously plan event in this castle, first player group go inside, closes gates and start defending, design siedge simulation, routes for attakers and defenders"; and the same day: "fill castle with a lot of interactions, gates, doors, crates, ropes, weak spots on walls". The owner, 2026-12-02: "defenders spawn in the hall, they shouldn't spawn(only if they die, few spawn points in castle) some where when event starts, who came first to event area, or in hall gets role of defender, so player from open map seamless comes to area, can draw some spheric zone get sync and connected to session, server start sends them updates. Make some events triggers to show defenter from which side siedge happend(compass that show where players breach walls, spawn siedge players, from different castle side behind castle walls)". Us, 2026-12-01 and -02 (the owner may veto): "Decision" items 1-18 and the answers in "Open questions". |
-| Next | `[castle-4]` (R1, R3, R4 and R5 to the sanctum unopposed; R2 does, and the siege gate is G30) and `[castle-5]` (the well, the other doors, the defend bots' use of bars, cauldrons and the bell); the order is in "Stages". |
+| Next | `[castle-4]` (the opposed siege matrix on the spur; R1 to R5 reach the sanctum unopposed, and the siege gate is G30) and `[castle-5]` (the well, the other doors, the defend bots' use of bars, cauldrons and the bell); the order is in "Stages". |
 | Open | "Open questions" 1-16, each with the answer we took. |
 | History | [history/castle-siege/as-built-2026-12-07.md](../history/castle-siege/as-built-2026-12-07.md): the stage reports of `[castle-1]`-`[castle-8]` (moved 2026-12-07); [history/castle-siege/as-built-2026-12-08.md](../history/castle-siege/as-built-2026-12-08.md): the castle-finish work on `[castle-4]`-`[castle-7]` and the text it replaced; [history/castle-siege/as-built-2026-12-08b.md](../history/castle-siege/as-built-2026-12-08b.md): the routes work on `[castle-4]` (R2 to the sanctum, G30) and the text it replaced; [history/castle-siege/as-built-2026-12-09.md](../history/castle-siege/as-built-2026-12-09.md): R1, R2, R4 and R5 to the sanctum, the first siege matrix, the castle guide and its review |
 | Marks | (e) is an estimate; a stage replaces it with a measurement. 1 voxel = 0.125 m. Heights are metres over the outer ward's floor. Code read at engine `bc40b94` (protocol 20, `sim::kPlayerRuleRevision` 6). |
@@ -171,7 +171,9 @@ The rules:
    edge are ward walls: they stand 5.5 m over the terrace behind them.
 5. **3 wards, 3 gates, one way.** The lower ward has terraces 1 and 2, the middle ward 3 and 4, the upper ward 5 to 7.
    The outer gate stands at the spur's foot. Each ward gate is an arch between 2 gate towers at the upper terrace's level,
-   and a stair along the wall's foot leads to it. The stairs change ends, so the way up crosses every terrace.
+   and a stair along the wall's foot leads to it. The stairs change ends, so the way up crosses every terrace. The last
+   stair, to the keep's court, is steeper (1 in 1), so that its foot stands clear of the keep.
+   The jambs that R1 breaks round a portcullis stand on a granite bed: the blasts do not open the floor.
 6. **The curtain bends with the spur** (`kLandCastleOutline`). It has 14 corners and 6 flank towers about 35 m apart, and the
    gate towers hold the front. Each walk lies 7 m or more over the ground on both its sides and rises at most 1 in 2. A
    tower joins 2 walks at 2 heights, so the curtain steps down the hill at its towers. The merlons step.
@@ -304,8 +306,8 @@ weak spots.
 - Measured before the rooms (world map, dev build, with the relief): 317 records planned in 51 ms. A chunk round the castle's middle
   costs 158 us against 89 us without the castle (1.8 times a land chunk). The offline game's store holds 5 912-6 744
   of 12 288 slots in the castle's views, over the 6 500 aimed at; the castle adds about 1 550 slots in every view. The
-  bench's fort run: 0 defects in every check, 4.0 s. `hollowkeep.session` and `-dm` cover 176 x 120 m (smaller bounds
-  cut the road's west leg).
+  bench's fort run: 0 defects in every check, 4.0 s. `hollowkeep.session` covers 200 x 152 m, so that the ground
+  before the old gate's stair lies in it; `-dm` covers 176 x 120 m (smaller bounds cut the road's west leg).
 
 ## The event
 
@@ -868,12 +870,18 @@ reached). A stairs step with no room straight out searches one flight of up to 9
 the top shifted up to 1 m along the wall, the run and the body's way onto it clear, the foot reachable on foot) and
 climbs it in a straight line.
 
-The first siege matrix (2026-12-09, one attacker, unopposed, no loss; every run `hashes equal`): R1 43.6 s (31
-blasts), R2 29.2 s (38 blasts, 2 stairs), R4 42-61 s between runs (89-96 blasts, 2-5 stairs), R5 15.9 s (7 blasts);
-ROADMAP "Now" holds the table. R3 does not reach the sanctum: its flight up the east wall stands, the bot climbs it to
-the top's landing (y 28.6 of 29.5) and then stays beside a wooden structure (wood, at least 3 m high and 1.5 m thick)
-that its walk's path to the ward goes through. Open: why the walk sees a way there (a door the walk takes as open, or
-a gap at another z), and R3 to the sanctum.
+Since 2026-12-16, for the castle on its spur:
+
+- A walk never drops through ground: a slope over a tunnel is no way into it (`sim::FindWalkPath`).
+- A walk under 40 m that fails, or that goes a long way round, is tried on the 0.25 m grid. The shorter walk wins.
+- A breach is open when a short walk leads through it. A walk round the castle by another gate does not count.
+- With no shot that carves for 3 s, the bot takes any voxel of the breach that it sees, and last the stub on the floor.
+  With none in reach for 10 s, the step is done.
+- A stair of more than 9 m straight out becomes one slanted flight when the hill gives it a foot. A foot that no walk
+  reaches is replaced by one on the bot's own floor.
+
+The siege matrix on the spur (2026-12-16, one attacker, unopposed, 5 % loss; every run `hashes equal`): @MATRIX@
+The old castle's matrix is in ROADMAP "Now" of 2026-12-09.
 
 ### The tool
 
