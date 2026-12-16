@@ -202,8 +202,11 @@ namespace vortex::voxel::fortplan {
             yLo = std::min(yLo, Y(h[i]));
             yHi = std::max(yHi, Y(h[i]));
         }
+        // Its banks run 1 m out for each metre the hill stands over the bed or under it.
         groundRange(lo - 10.0f, hi + 10.0f, gLo, gHi);
-        SetFortBounds(r, vs, lo - 10.0f, hi + 10.0f, std::min(gLo, yLo) - 2.0f, std::max(gHi, yHi) + 2.0f);
+        const float reach = std::clamp(std::max(gHi - yLo, yHi - gLo) + r.half + 2.0f, 10.0f, 24.0f);
+        groundRange(lo - reach, hi + reach, gLo, gHi);
+        SetFortBounds(r, vs, lo - reach, hi + reach, std::min(gLo, yLo) - 2.0f, std::max(gHi, yHi) + 2.0f);
         // The road comes first: a terrace beside it keeps its own level.
         plan.records.insert(plan.records.begin(), r);
         plan.arrive = P3(a.x, h[2], a.y);

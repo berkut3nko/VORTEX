@@ -147,17 +147,24 @@ namespace vortex::voxel::fortplan {
             plan.culvertFloor = Y(mouth);
             plan.culvertExit = P(104.0f, 4.25f);
             plan.culvertExitHeight = Y(0.0f);
-            plan.walkTargets.push_back(P3(104.0f, floor, 5.25f));
+            plan.walkTargets.push_back(P3(105.5f, floor, 3.25f));   // beside the spiral
         }
-        // m: the shored bay (x 39-41) under the middle ward: a straight joint either side through the whole wall, a cellar
+        // m: the shored bay (x 39-41) under the middle ward: a joint either side through the whole wall, a cellar
         // under it in a band of tuff behind the wall's outer skin, the bay standing on 2 wood props. Cutting both lets it
         // fall (castle-siege.md R4).
         minePad = {{30.0f, -24.0f}, {50.0f, 12.0f}, {40.0f, 0.0f}, {-20.0f, runZ(3, -20.0f)}, 0, level[3]};
         use(minePad);
         fbox(36.0f, -1.75f, 44.0f, 1.5f, -7.0f, -2.0f, m.tuff);
-        fbox(39.0f, -1.75f, 41.0f, 1.5f, -4.0f, -0.5f, 0);
-        fbox(39.0f, -3.25f, 41.0f, -1.75f, -0.625f, -0.5f, 0);
-        for (const float x : {38.875f, 41.0f}) fbox(x, -3.25f, x + 0.125f, 1.5f, -0.625f, 12.0f, 0);
+        fbox(38.0f, -2.25f, 42.0f, -1.0f, -7.0f, -0.625f, m.granite);   // the skin, where the batter ends above the land
+        fbox(39.0f, -1.0f, 41.0f, 1.5f, -4.0f, -0.5f, 0);
+        fbox(39.0f, -3.25f, 41.0f, -1.0f, -0.625f, -0.5f, 0);
+        // The joints step 1 voxel outward and back each metre, as courses do: a straight one is a slot through the curtain
+        // with a man's height of air. The bay still slides down past the wall.
+        for (int k = 0; k < 13; ++k) {
+            const float y0 = -0.625f + float(k), y1 = std::min(y0 + 1.0f, 12.0f), out = (k & 1) != 0 ? 0.125f : 0.0f;
+            fbox(38.875f - out, -3.25f, 39.0f - out, 1.5f, y0, y1, 0);
+            fbox(41.0f + out, -3.25f, 41.125f + out, 1.5f, y0, y1, 0);
+        }
         fbox(39.0f, 1.25f, 41.0f, 1.5f, -0.5f, 0.0f, 0);
         for (const float x : {39.5f, 40.5f}) fbox(x - 0.1875f, -0.1875f, x + 0.1875f, 0.1875f, -4.0f, -0.5f, m.wood);
         plan.shoredBay = P3(40.0f, -1.0f, 0.0f);   // the props' tops: a blast there floods the whole bay (12 m up)

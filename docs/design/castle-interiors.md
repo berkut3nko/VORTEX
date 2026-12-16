@@ -244,7 +244,8 @@ script also presses E 1 m from the first note.
 
 ## 2. Rooms
 
-Coordinates are plan metres. "Floor" is the walking height. A record named here is a `FortRecord` of today's shapes
+Coordinates are each room's design metres; its pad sets it on its terrace ([castle-siege.md](castle-siege.md) "The castle
+on its hill" 10, `voxel::FortFramePoint`). The market's stalls are in plan metres. "Floor" is the walking height. A record named here is a `FortRecord` of today's shapes
 (Box, Beam and so on) unless the text names a new shape. Furniture is a kit of boxes (section 4, "Plan").
 
 ### 2.1 The king's hall (the existing hall, refitted)
@@ -358,28 +359,26 @@ brazier is at (98.25, 41), the corridor's torch at (106.5, 40.25). The key board
 `Fort.TheJailStaysInsideTheBasalt` checks a solid shell from 1 voxel to 1 m round the jail's box. Reach targets: the
 guard room, the corridor's end, cell 2.
 
-### 2.4 The market (outer ward)
+### 2.4 The market (the gate yard)
 
-Stalls along the outer ward street, x 56-80, z 8-21.
+4 stalls under the gate yard's back wall and 3 across the street from them.
 
-- **Kept clear**: the street z 11-17.5 (route R1's lane); the old gate's lane x 65.5-70.5, z 0-11; the ramp stair's
-  foot x 77-80.5, z 17.5-22.5.
+- **Kept clear**: the ramp up from the outer gate and the foot of the stair to the second terrace.
 - **Stalls**: each 2.5 x 1.5 m: an oak counter 1.0 m high and 0.5 m deep on the street side, 4 oak posts, an awning
   of cloth stripes at 2.5, sloping to 2.25 at the back. Goods on the counter as voxels.
 
-| Stall | x | z | Goods | Awning |
+| Stall | Plan (x, z) of its counter's middle | Faces | Goods | Awning |
 |---|---|---|---|---|
-| N1 baker | 56.5-59 | 8.5-10 | loaves (`wood` voxels), a flour sack | `cloth_ochre` |
-| N2 fish | 60-62.5 | 8.5-10 | a tub of `water`, fish (`stone` voxels) | `cloth_indigo` |
-| N3 cooper | 72.5-75 | 8.5-10 | small casks | `cloth_crimson` |
-| S1 potter | 58-60.5 | 18.5-20 | pots (`brick`) | `cloth_ochre` |
-| S2 weaver | 62-64.5 | 18.5-20 | bolts of cloth | `cloth_indigo` |
-| S3 fruit | 66-68.5 | 18.5-20 | baskets of `leavesAutumn` voxels | `cloth_crimson` |
-| S4 ironmonger | 70-72.5 | 18.5-20 | nothing: empty hooks | none (torn: 2 posts only) |
+| Baker | (36.25, -16.25) | down the hill | loaves (`wood` voxels), a flour sack | `cloth_ochre` |
+| Fish | (36.25, -12.75) | down the hill | a tub of `water`, fish (`stone` voxels) | `cloth_indigo` |
+| Cooper | (36.25, -9.25) | down the hill | small casks | `cloth_crimson` |
+| Potter | (36.25, -5.75) | down the hill | pots (`brick`) | `cloth_ochre` |
+| Weaver | (39.5, -6.25) | up the hill | bolts of cloth | `cloth_indigo` |
+| Fruit | (39.5, -2.75) | up the hill | baskets of `leavesAutumn` voxels | `cloth_crimson` |
+| Ironmonger | (40.5, -23.25) | up the hill | nothing: empty hooks | none (torn: 2 posts only) |
 
-- **The market cross**: at (65.25, 18.75), between S2 and S3. A round step 1 m across, a granite shaft 0.375 m
-  square to 2.5 m, a cross arm. The `market_board` readable is on its east side.
-- **Props**: the 5 barrels at x 70-73.5, z 8 move to x 73-76.5, z 7 (behind N3). The prop count stays 48.
+- **The market cross**: at plan (39, -9.5). A round step 1 m across, a granite shaft 0.375 m square to 2.5 m, a cross
+  arm. The `market_board` readable is on its board.
 
 Lights: none. The ward's gate lights reach it.
 
@@ -392,7 +391,7 @@ Records it replaces: none. The barrels' props move.
 As built (`[room-3]`): each stall has an oak counter 1 m high with a plank front, 4 posts (2.5 m at the front, 2.25 m
 at the back) and an awning in 2 steps of cloth stripes 0.5 m wide. The ironmonger's stall has no awning: 2 front posts,
 a bar and 5 empty hooks. The cross is a granite step 1 m across, a shaft to 2.5 m, an arm and an oak board on its east
-side. The 5 barrels stand at x 73-76.5, z 7. Reach targets: the 7 stall fronts.
+side. Reach targets: the 7 stall fronts.
 
 ### 2.5 The armory (replaces the barracks lean-to)
 
@@ -424,14 +423,12 @@ brick hearth with a hood and a flue, and a plank floor. The anvil stands at (85.
 
 - **Block**: a new `FortBlock::MageTower` (value 3). An octagon, half 4.5 (x 36.5-45.5, z 32.5-41.5), centre
   (41, 37). Shell 1.25 m: `ashlar` with `graniteQuoin` corners, so inner half 3.25.
-- **Kept clear**: the shored bay's lane x 38-42 from the north wall's inner face to z 32.5; the lane between the
-  stone stair and the tower, x 33.5-36.5; 3.75 m round the well.
+- **Kept clear**: 2.5 m round the well.
 - **Storeys**: floors at 4.0 (core ground), 8.4, 12.8 and the roof deck at 17.2. An open cupola (8 oak posts, a slate
   cone) over the deck to about 21.75.
 - **Stair**: a spiral at (39.25, 37), radius 1.25, from 4.0 to 17.2 (`FortStairOf`).
 - **Doors**: the ground door on the south face, x 40.5-41.5, a `Door` with a bar inside. The north door at 12.8,
-  x 40.5-41.5, a `Door` without a bar, and a plank bridge 1.5 m wide from it to the core's north walk (12.8). The
-  bridge spans from z 32.5 to the walk's inner edge (about 2 m; the stage reads it from the wall record).
+  x 40.5-41.5, a `Door` without a bar, and a plank bridge 1.5 m wide from it up to the edge of the keep's terrace.
 - **Alchemy (4.0)**: an athanor (a brick cone 1.5 m at (43.5, 35)) with a flue up the shell to the deck, a stone
   bench along the east wall with alembics (`glass` voxels) and jars, a brick scar on the floor.
 - **Library (8.4)**: shelves on 5 of the 8 walls, book spines as single voxels of `cloth_crimson`, `cloth_ochre`,
@@ -455,8 +452,8 @@ Records it replaces: none. The core's ground in its footprint is open yard today
 As built (`[room-8]`): `FortBlock::MageTower` (3) is an octagon with a 1.25 m shell (`kMageTowerShell`), no batter,
 `graniteQuoin` corners and a 1 m parapet round the deck. Its floors are planks at 8.4 and 12.8 and an ashlar slab at
 17.2. The spiral stands 1.75 m west of the middle (`kMageTowerStairOffset`), at (39.25, 37). The ground door has its
-bar at (40.125, 39.875); the north door has none. The bridge runs at x 40.25-41.75 from the north wall's inner face (z
-30), on 2 stringers with a rail each side. The ring is 2 voxels thick at z 35.625 (1 voxel touched itself only at its
+bar at (40.125, 39.875); the north door has none. The bridge runs at x 40.25-41.75 to the parapet of the
+keep's terrace, on 2 stringers with a rail each side. The ring is 2 voxels thick at z 35.625 (1 voxel touched itself only at its
 corners). The telescope is 2 gold tubes under 1 m; the armillary stands at (42.3125, 38.8125). The cone is a cupola on
 8 posts. A torch voxel on the west focus stone lights the study. The core's ward point and its reach target moved from
 (45, 4, 36) to (47, 4, 36). The bench's route walks are the same with and without the tower.
@@ -508,14 +505,13 @@ The loft has 4 pallets, 2 chests and a peg rail. `FortPlan::rooms` adds `guard-h
 
 These are checks, not wishes. The tests in "Stages" make each one fire.
 
-1. **Spawn points**: D1 (64, 4, 40), D2 (100, 17.25, 42), D3 (21, 13, 38), D4 (18, 8.8, 4) and A1-A5 do not move.
-   No record above the floor within 1.5 m of a D point.
+1. **Spawn points**: D1 (64, 4, 40) in the hall and D2 (100, 17.25, 42) in the keep do not move in their rooms; D3, D4 and
+   A1-A5 are in castle-siege.md "Spawn points". No record above the floor within 1.5 m of a D point.
 2. **The hall claim**: D1 and the aisle z 39.5-40.75 from the north door to the dais stay clear. The claim rule does
    not change.
 3. **The sanctum**: no record inside the sanctum box above its floor except the strip z 35-36.25 along the north
    wall. The hold reads the feet's voxel; a player on a strongbox is inside the box.
-4. **Routes**: no record in a route lane (castle-siege.md "Routes"; the street, the gate lanes, the ward and core
-   walk lanes, the shored bay lane, the stone stair's lane). The bench's `route` check measures every route before
+4. **Routes**: no record in a route lane (castle-siege.md "Routes"; the gate lanes, the terraces' streets). The bench's `route` check measures every route before
    and after a stage: a route may not become more than 5 % longer.
 5. **Doors**: every room door is at least 1 m wide and 2 m high. Every new door is a plan opening (`FortOpening`),
    so the bench's `interior` and `sealed` checks see it.
@@ -535,11 +531,11 @@ room stage adds its targets to `FortPlan::walkTargets`, in plan metres (the plan
 | Stage | Targets (x, y, z) |
 |---|---|
 | `[room-2]` | the dais (68, 4.5, 40); the gallery (65.5, 7.75, 37.5); the loft (60.5, 7.75, 39) |
-| `[room-3]` | the front of each stall: (57.75, 0, 10.75), (61.25, 0, 10.75), (73.75, 0, 10.75), (59.25, 0, 17.75), (63.25, 0, 17.75), (67.25, 0, 17.75), (71.25, 0, 17.75) |
+| `[room-3]` | the front of each stall: 0.75 m before its counter |
 | `[room-5]` | the kitchen (63, 0.5, 40.5); the larder (68, 0.5, 38); the window in the well passage (51.5, 0.5, 40) |
 | `[room-6]` | the guard room (99, 7, 40.5); the corridor's end (106, 7, 40) |
 | `[room-7]` | the armory (89, 0, 4) |
-| `[room-8]` | alchemy (43.5, 4, 37); library (43.5, 8.4, 37); study (43.5, 12.8, 37); deck (43.5, 17.2, 37); the bridge (41, 12.8, 31.5) |
+| `[room-8]` | alchemy (43.5, 4, 37); library (43.5, 8.4, 37); study (43.5, 12.8, 37); deck (43.5, 17.2, 37); the bridge's middle |
 | `[room-9]` | the bedchamber (99, 23, 40); the queen's chamber (104, 23, 38); the solar (101, 29, 40); the chapel (77, 4, 40.5) |
 
 The cells behind the bars are not targets: they are not reachable, on purpose. Cell 2 (open gate) is a target (open
@@ -702,7 +698,7 @@ block, no new mechanism, no light count change):
 | `[room-5]` (built 2026-12-03, not reviewed) | The kitchen: the cut, the spiral, the door and bar, the hearth under the fireplace, the oven, the larder, the well passage and grate, the slop drain (weak spot R6b); the caps test to 28 lights | `Fort.TheKitchenMeetsTheHallOnlyAtItsDoor`, `Fort.TheWellGrateIsNoWay`; the weak spot test of castle-siege.md "Weak spots" for R6b (its part releases within limits); the caps test at 19 mechanisms when `[room-8]` lands, 16 now | kitchen, larder, well window; route R6b added to the bench routes | `room:kitchen` | 1.5 days |
 | `[room-6]` (built 2026-12-03, not reviewed) | The jail: the cut, the guard room, the corridor, the bars, the 4 cells, Wick's marks and niche; Wick placed | `Fort.TheJailStaysInsideTheBasalt` (no jail record within 1 m of the crag's face; the bench's `sealed` check too) | guard room, corridor end | `room:jail` | 1 day |
 | `[room-7]` (built 2026-12-03, not reviewed) | The armory: `FortBuilding::Armory`, the forge corner, racks, stands, shields | `Fort.TheArmoryKeepsTheLeanTosShell` | armory | `room:armory` | 0.5 day |
-| `[room-8]` (built 2026-12-03, not reviewed) | The mage tower: `FortBlock::MageTower`, the octagon, the spiral, 3 doors, the bridge, the 4 storeys, the cupola, the ring; Lessa placed | `Fort.TheMageTowerKeepsTheShoredBayLaneClear`; the bench's `steps` check on its spiral; a G29 run: the D1-to-D3 defender route and every attacker route within 5 % of the times before | 5 targets | `room:tower-study`, `room:tower-deck` | 2-3 days |
+| `[room-8]` (built 2026-12-03, not reviewed) | The mage tower: `FortBlock::MageTower`, the octagon, the spiral, 3 doors, the bridge, the 4 storeys, the cupola, the ring; Lessa placed | `Fort.TheMageTowerOpensToItsTerraceAndTheBridge`; the bench's `steps` check on its spiral; a G29 run: the D1-to-D3 defender route and every attacker route within 5 % of the times before | 5 targets | `room:tower-study`, `room:tower-deck` | 2-3 days |
 | `[room-9]` (built 2026-12-03, not reviewed) | The living rooms: the sanctum's boxes, the guard hall, floor 23, the solar, the chapel, the servants' loft | `Hollowkeep.TheSanctumFloorStaysClear`, `Fort.D2KeepsItsClearCircle` | 4 targets | `room:bedchamber`, `room:solar`, `room:chapel`, `room:sanctum` | 1.5 days |
 | `[room-10]` | Measure and tune: the `store a/b` peak, the light pass, the plan time, the chunk cost, the G29 matrix before and after; the owner walks every room (docs/owner-checks.md, a new item) | none new | the Hollowkeep row at 0 | every `room:` camera | 1 day |
 

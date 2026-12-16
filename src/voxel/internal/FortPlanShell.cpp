@@ -126,10 +126,10 @@ namespace vortex::voxel::fortplan {
         constexpr float kGoing = 0.375f;
         for (int i = 0; i < steps; ++i) {
             const float t1 = at - climb * (landing + kGoing * float(steps - i)), t2 = t1 + climb * kGoing;
-            beam(on(t1, off), on(t2 + climb * 0.25f * float(i + 1 < steps), off), half, lower - 0.75f, lower + 0.25f * float(i + 1), m.ashlar, 0.0f);
+            beam(on(t1, off), on(t2 + climb * 0.125f * float(i + 1 < steps), off), half, lower - 0.75f, lower + 0.25f * float(i + 1), m.ashlar, 0.0f);
         }
         const float t0 = at - climb * (landing + kGoing * float(steps)), side = off + half - 0.15f;
-        beam(on(t0, side), on(at - climb * landing, side), 0.15f, lower, lower + 1.0f, m.ashlar, rise);
+        beam(on(t0, side), on(at - climb * landing, side), 0.15f, lower - 0.25f, lower + 1.0f, m.ashlar, rise);
         // The landing, its parapet on the open sides, and the way over the wall's edge.
         beam(on(at, -1.0f), on(at, off + half), landing, lower - 0.75f, lower + rise, m.ashlar, 0.0f);
         beam(on(at - landing, side), on(at + landing, side), 0.15f, lower + rise, lower + rise + 1.0f, m.ashlar, 0.0f);
@@ -154,7 +154,15 @@ namespace vortex::voxel::fortplan {
         for (const int k : {1, 3, 5, 6}) {
             const size_t j = segmentAt(k, 10.0f);
             const std::vector<glm::vec2>& e = edges[size_t(k - 1)];
-            const float at = Length(e[j + 1] - e[j]) - 2.0f;
+            // Near the edge's end, and clear of a flank tower that stands there.
+            const glm::vec2 d = (e[j + 1] - e[j]) / Length(e[j + 1] - e[j]);
+            float at = Length(e[j + 1] - e[j]) - 2.0f;
+            const auto nearTower = [&](glm::vec2 p) {
+                for (int i = 0; i < kNodes; ++i)
+                    if (HasTower(i) && Length(Node(i) - p) < 6.0f) return true;
+                return false;
+            };
+            while (at > 3.0f && nearTower(e[j] + d * at)) at -= 0.5f;
             FortRecord& w = plan.records[edgeWalls[size_t(k - 1)][j]];
             w.gapLo = at - 1.25f;
             w.gapHi = at + 1.25f;
@@ -181,6 +189,12 @@ namespace vortex::voxel::fortplan {
             constexpr float kAt = 2.0f;
             stair(k, j, kAt, -1.0f, 5.0f, 1.25f, 1.75f);
             const glm::vec2 c = e[j] + d * kAt;
+            // The stair and the gate's tower fill the terrace below: a vault under the landing and the high steps takes the
+            // terrace's way past them.
+            const glm::vec2 vault = c + glm::vec2(d.y, -d.x) * 4.25f;
+            const float foot = plan.levels[size_t(k - 1)];
+            beam(vault - d * 2.0f, vault + d * 6.25f, 0.75f, foot, foot + 2.125f, 0, 0.0f);
+            beam(vault - d * 2.0f, vault + d * 6.25f, 0.5f, foot + 2.125f, foot + 2.5f, 0, 0.0f);
             wardGate[k == kWardEdgeA ? 0 : 1] = c;
             plan.walkTargets.push_back(P3(c.x - 8.5f, plan.levels[size_t(k)], c.y));
             if (k == kWardEdgeB) plan.innerGate = P(c.x, c.y);
@@ -229,6 +243,8 @@ namespace vortex::voxel::fortplan {
             const size_t t = block(FortBlock::GateTower, gateAt + d * s, n, 2.5f, 0.0f, walk + 4.5f);
             plan.records[t].trim = FortTrim_Machicolations;
             plan.records[t].caps = kWallPlainFace;
+            for (const float side : {-1.0f, 1.0f})   // the curtain's walk goes through both towers, over the arch
+                walkDoor(t, gateAt + d * s, d * side, std::round((FortWalk(plan.records[runs[size_t(kNodes - 1)]], Length(gateAt - a) + s + side * 2.5f) - H0) * 8.0f) * 0.125f);
             towerRoof(t, FortBlock::GateTower, 3.25f);
         }
         beam(gateAt - n * 7.5f, gateAt - n * 1.25f, 1.75f, gateLevel, 2.5f, 0, 0.0f);

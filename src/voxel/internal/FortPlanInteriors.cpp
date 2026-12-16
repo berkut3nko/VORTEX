@@ -353,7 +353,7 @@ namespace vortex::voxel::fortplan {
                 fbox(x - 0.125f, z - 0.125f, x + 0.125f, z + 0.125f, floor + 0.75f, floor + 0.875f, m.torch);
                 plan.lights.push_back({P3(x, floor + 1.4f, z), kEmbers, 3.5f, radius});
             };
-            for (const float s : {-1.0f, 1.0f}) torch(gateAt.x + 1.75f, gateAt.y + s * 1.75f, {0.0f, -s}, gateLevel + 2.0f);   // G1, outside its leaves
+            for (const float s : {-1.0f, 1.0f}) torch(gateAt.x + 1.0f, gateAt.y + s * 1.75f, {0.0f, -s}, gateLevel + 2.0f);   // G1, outside its leaves
             for (int w = 0; w < 2; ++w) {
                 // G2 and G3: a torch each side of the passage's inner end, one in the chamber.
                 const glm::vec2 c = wardGate[size_t(w)];
@@ -557,7 +557,7 @@ namespace vortex::voxel::fortplan {
             const glm::vec2 p = r.a + (r.b - r.a) * share - r.out * 0.25f;
             return glm::vec3(p.x, FortWalk(r, Length(r.b - r.a) * share), p.y);
         };
-        plan.defences = {{"G2's chamber", chamber(0), 16.0f}, {"the outer gate's walk", onWalk(kNodes - 1, 0.7f), 24.0f},
+        plan.defences = {{"G2's chamber", chamber(0), 16.0f}, {"the outer gate's walk", onWalk(kNodes - 1, 0.7f), 26.0f},
                          {"G3's chamber", chamber(1), 8.0f},  {"the north walk over the old gate", onWalk(2, 0.35f), 20.0f},
                          {"the postern", postern, 16.0f},     {"the sanctum", sanctum, 14.0f}};
     }

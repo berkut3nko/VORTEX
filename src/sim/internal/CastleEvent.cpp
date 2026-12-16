@@ -34,6 +34,9 @@ namespace vortex::sim {
     namespace {
         CastleRoom RoomOf(const voxel::FortBox& b) { return {b.min, b.max}; }
         glm::vec2 Mid(const CastleRoom& r) { return {0.5f * (r.min.x + r.max.x), 0.5f * (r.min.z + r.max.z)}; }
+        bool Meets(const CastleRoom& r, const glm::vec3& lo, const glm::vec3& hi) {
+            return glm::all(glm::lessThanEqual(r.min, hi)) && glm::all(glm::greaterThanEqual(r.max, lo));
+        }
         float Flat(const glm::vec3& a, const glm::vec3& b) { return glm::length(glm::vec2(a.x - b.x, a.z - b.z)); }
     }
 

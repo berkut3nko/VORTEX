@@ -370,6 +370,7 @@ header and the original of every section that was kept but changed in the WP3 re
 | [castle-siege/as-built-2026-12-08.md](history/castle-siege/as-built-2026-12-08.md) | written with the castle-finish work on [castle-4]..[castle-7] (2026-12-08): its report, and under "Text replaced" the design text it changed | - |
 | [castle-siege/as-built-2026-12-08b.md](history/castle-siege/as-built-2026-12-08b.md) | written with the routes work on [castle-4] (2026-12-08): R2 to the sanctum, the jambs, G30; under "Text replaced" the design text it changed | - |
 | [castle-siege/terraced-wards-2026-12-15.md](history/castle-siege/terraced-wards-2026-12-15.md) | design/castle-siege.md "The castle on its hill" before the castle moved onto the spur | - |
+| [castle-siege/layout-v2-2026-12-16.md](history/castle-siege/layout-v2-2026-12-16.md) | design/castle-siege.md: the twin-crag layout's plan, rooms, routes, gates and counts before the rooms moved onto the terraces | - |
 | [castle-interiors/as-built-2026-12-07.md](history/castle-interiors/as-built-2026-12-07.md) | design/castle-interiors.md "Stages" "As built" (engine `1824d31`, cleanup D3) | 640-764 |
 | [land/greybox-and-findings-2026-12-07.md](history/land/greybox-and-findings-2026-12-07.md) | design/land.md "Hollowkeep's greybox" (body), "The village" placement, "Structure bench" first findings (engine `1824d31`, cleanup D3) | 305-335, 547-553, 661-675 |
 | [fog/fog-1-as-built.md](history/fog/fog-1-as-built.md) | design/fog.md "Stages" 1, its "As built" and "Measured" text (engine `1824d31`, cleanup D3) | 391-444 |

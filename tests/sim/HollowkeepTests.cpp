@@ -86,11 +86,11 @@ TEST(Hollowkeep, TheTemplateAddsOnlyWhatIsNotVoxels) {
     ASSERT_TRUE(b.map.site.placed);
     ASSERT_TRUE(b.castle.sited);
     EXPECT_TRUE(b.castle.ops.empty()) << "the land generator stamps the castle";
-    // The player arrives at the ring road's end before the drawbridge, on the road's bed.
+    // The player arrives at the end of the land's road, on the bed of its last bend up to the outer gate.
     const voxel::FortPlan plan = voxel::PlanFort(b.map, b.land);
     const glm::vec2 spawn(float(b.castle.spawn.x), float(b.castle.spawn.z));
     EXPECT_NEAR(float(b.castle.spawn.y), voxel::FortGroundAt(plan, spawn.x, spawn.y, voxel::LandHeight(b.map, b.land, spawn.x, spawn.y)) + 0.1f, 1.0e-3f);
-    EXPECT_NEAR(float(b.castle.spawn.y), plan.gateGround + 0.1f, 1.0e-3f);
+    EXPECT_NEAR(float(b.castle.spawn.y), plan.arrive.y + 0.1f, 1.0e-3f);
 }
 
 TEST(Hollowkeep, ThePortcullisesAndTheirLeversPassTheAuthoringRule) {
@@ -173,8 +173,8 @@ TEST(Hollowkeep, TheBasicBlastBreachesTheCastleWithoutReleasingIt) {
 }
 
 TEST(Hollowkeep, TheGuardroomsLeverLightsAndPropsStayUnderTheCaps) {
-    // castle-siege.md "Crates, barrels and movable objects": at most 48 props, the plan's lights, the lever on the murder
-    // room's floor over G2's passage.
+    // castle-siege.md "Crates, barrels and movable objects": at most 48 props, the plan's lights, the lever on the floor
+    // of the chamber over G2's passage.
     const Baked& b = Castle();
     const voxel::FortPlan plan = voxel::PlanFort(b.map, b.land);
     const float vs = b.land.voxelSize;
@@ -196,12 +196,12 @@ TEST(Hollowkeep, TheGuardroomsLeverLightsAndPropsStayUnderTheCaps) {
     EXPECT_EQ(bars, 5u);
     EXPECT_EQ(cauldrons, 3u);
     EXPECT_EQ(std::count_if(b.castle.mechanisms.begin(), b.castle.mechanisms.end(), [](const sim::TemplateMechanism& tm) { return tm.bell; }), 1);
-    EXPECT_EQ(b.castle.mechanisms[1].spawnVoxel.y, int(std::floor((plan.base + 5.0f) / vs))) << "the lever stands on the murder room's floor";
+    EXPECT_EQ(b.castle.mechanisms[1].spawnVoxel.y, int(std::floor(plan.guardLever.y / vs))) << "the lever stands on the chamber's floor";
 }
 
-TEST(Hollowkeep, ThePropsOfTheOuterWardRestWhereTheyAreDropped) {
-    // A prop dropped onto the generated voxels neither sinks into them nor is thrown out: after 2 s each one of the outer
-    // ward's supply stacks is within 0.3 m of where it was made.
+TEST(Hollowkeep, ThePropsOfTheGateYardRestWhereTheyAreDropped) {
+    // A prop dropped onto the generated voxels neither sinks into them nor is thrown out: after 2 s each one of the gate
+    // yard's supply stacks is within 0.3 m of where it was made.
     const Baked& b = Castle();
     const auto map = std::make_shared<const voxel::LandMap>(b.map);
     const voxel::FortPlan plan = voxel::PlanFort(b.map, b.land);
@@ -217,7 +217,7 @@ TEST(Hollowkeep, ThePropsOfTheOuterWardRestWhereTheyAreDropped) {
     config.physics.threads = 1;
     sim::Simulation simulation(config);
     ASSERT_TRUE(simulation.Initialize(voxel::CreateLandGenerator(map, b.land)));
-    const glm::vec3 yard3 = voxel::FortFramePoint(plan, glm::vec3(53.0f, 2.0f, 9.5f));
+    const glm::vec3 yard3 = voxel::FortPlanPoint(plan, glm::vec3(37.5f, 2.0f, 1.25f));
     const glm::vec2 yard(yard3.x, yard3.z);
     const glm::dvec3 focus(yard3);
     simulation.World().LoadBlocking(focus);
@@ -226,7 +226,7 @@ TEST(Hollowkeep, ThePropsOfTheOuterWardRestWhereTheyAreDropped) {
         if (glm::length(glm::vec2(float(o.position.x), float(o.position.z)) - yard) < 4.0f)
             // A model of its own: the static template's models outlive this simulation.
             near.objects.push_back({std::make_shared<voxel::VoxelModel>(o.model->Volume(), voxel::kWorldPalette, "prop"), o.position});
-    ASSERT_GE(near.objects.size(), 6u) << "the crates of the supply stacks";
+    ASSERT_GE(near.objects.size(), 6u) << "the timber and the cart of the supply stacks";
     const std::vector<scene::Entity> props = sim::CreateTemplateObjects(simulation, near);
     ASSERT_EQ(props.size(), near.objects.size());
     std::vector<glm::vec3> start;
@@ -244,8 +244,8 @@ TEST(Hollowkeep, ThePropsOfTheOuterWardRestWhereTheyAreDropped) {
     }
 }
 
-TEST(Hollowkeep, CuttingTheHornWalkwaysStrutsDropsItsDeck) {
-    // The Horn walkway (castle-siege.md "Weak spots on walls"): the deck touches nothing but its 2 struts, so a blast that
+TEST(Hollowkeep, CuttingTheWalkwaysStrutsDropsItsDeck) {
+    // The timber walkway (castle-siege.md "Weak spots on walls"): the deck touches nothing but its 2 struts, so a blast that
     // cuts both under the deck frees it as one piece, within the designed-neck limit.
     const Baked& b = Castle();
     const auto map = std::make_shared<const voxel::LandMap>(b.map);
@@ -334,7 +334,7 @@ TEST(Hollowkeep, CuttingTheShoredBaysPropsDropsTheBay) {
     ASSERT_TRUE(simulation.Initialize(voxel::CreateLandGenerator(map, b.land)));
     const glm::vec3 shot = plan.shoredBay;
     simulation.World().LoadBlocking(glm::dvec3(shot));
-    EXPECT_EQ(simulation.World().GetVoxel(glm::ivec3(glm::floor(voxel::FortFramePoint(plan, glm::vec3(40.0f, -4.5f, 0.0f)) / vs))), b.land.materials.tuff)
+    EXPECT_EQ(simulation.World().GetVoxel(glm::ivec3(glm::floor((shot - glm::vec3(0.0f, 3.5f, 0.0f)) / vs))), b.land.materials.tuff)
         << "the cellar's floor is tuff";
     const voxel::SphereQ sphere{glm::ivec3(glm::floor(shot / vs * 16.0f)), uint16_t(std::lround(1.2f / vs * 16.0f))};
     const sim::BlastResult blast = sim::Blast(simulation, sphere, voxel::QuantizePower(6.0f));
@@ -358,8 +358,8 @@ TEST(Hollowkeep, TheSlopDrainIsAWeakSpot) {
     for (int k = 0; k < 2; ++k) {
         sim::Simulation simulation(CastleConfig(vs));
         ASSERT_TRUE(simulation.Initialize(voxel::CreateLandGenerator(map, b.land)));
-        // The duct's middle on its west leg, and the same height 1 m south of it in the rock.
-        const glm::vec3 shot = voxel::FortFramePoint(plan, glm::vec3(62.0f, 0.625f, k == 0 ? 45.625f : 46.75f));
+        // The duct's middle on its west leg, and the same height 1 m north of it in the rock.
+        const glm::vec3 shot = voxel::FortFramePoint(plan, glm::vec3(62.0f, 0.625f, k == 0 ? 47.375f : 46.125f));
         simulation.World().LoadBlocking(glm::dvec3(shot));
         if (k == 0) EXPECT_EQ(simulation.World().GetVoxel(glm::ivec3(glm::floor(shot / vs))), 0) << "the duct is open";
         const voxel::SphereQ sphere{glm::ivec3(glm::floor(shot / vs * 16.0f)), uint16_t(std::lround(0.75f / vs * 16.0f))};

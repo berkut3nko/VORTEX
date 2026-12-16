@@ -84,7 +84,7 @@ namespace {
             sim::RegionDesc& r = out.region;
             r.templateId = sim::RegionTemplateId::Hollowkeep;
             r.seed = 7;
-            const glm::vec3 a = voxel::FortFramePoint(out.plan, glm::vec3(-14.0f, 0.0f, -10.0f)), b = voxel::FortFramePoint(out.plan, glm::vec3(132.0f, 0.0f, 78.0f));
+            const glm::vec3 a = voxel::FortPlanPoint(out.plan, glm::vec3(-72.0f, 0.0f, -66.0f)), b = voxel::FortPlanPoint(out.plan, glm::vec3(76.0f, 0.0f, 70.0f));
             r.playMinChunk = glm::ivec2(int(std::floor(std::min(a.x, b.x) / 4.0f)), int(std::floor(std::min(a.z, b.z) / 4.0f)));
             r.playMaxChunk = glm::ivec2(int(std::ceil(std::max(a.x, b.x) / 4.0f)), int(std::ceil(std::max(a.z, b.z) / 4.0f)));
             r.heightRange = {-16.0f, 96.0f};
@@ -288,8 +288,8 @@ TEST(CastleEventNet, AHallClaimMakesTheDefendersAndMusterTurnsLive) {
 // [castle-7] The compass's message: 10 B, round-trips, refuses a slot past 31, a kind past 7, unknown flags and a byte
 // too few or too many.
 TEST(CastleEvent, TheCurtainBoxHoldsTheTerracedWards) {
-    // castle-siege.md "The castle on its hill": on terraces the keep's rooms stand over the box's old 40 m top and the
-    // barbican's court under its old floor; the event's box follows the lifts.
+    // castle-siege.md "The castle on its hill": the terraces climb about 40 m, so the event's box reaches from the gate
+    // yard's floor to the keep's highest room.
     const Castle& c = KnollCastle();
     const sim::CastleEventPlan plan = sim::MakeCastleEventPlan(c.plan);
     for (const char* name : {"sanctum", "guard-hall", "bedchamber", "solar"}) {
@@ -299,7 +299,7 @@ TEST(CastleEvent, TheCurtainBoxHoldsTheTerracedWards) {
         EXPECT_TRUE(plan.curtain.Holds(glm::vec3(feet.x, room->floor + 0.05f, feet.z))) << "a defender in the " << name;
         EXPECT_TRUE(plan.curtain.Holds(glm::vec3(feet.x, room->box.max.y, feet.z))) << "the " << name << "'s ceiling";
     }
-    EXPECT_TRUE(plan.curtain.Holds(voxel::FortFramePoint(c.plan, glm::vec3(6.0f, -0.95f, 10.0f)))) << "a defender in the barbican's court";
+    EXPECT_TRUE(plan.curtain.Holds(c.plan.wards.at(1) + glm::vec3(0.0f, 0.05f, 0.0f))) << "a defender in the gate yard";
 }
 
 TEST(SiegeWire, ASiegeMarkRoundTripsAndRefusesBadValues) {
@@ -477,7 +477,7 @@ namespace {
     }
 }
 
-// [castle-5] A defender tips a cauldron in G2's murder room (castle-siege.md "Other interactions"): the server pours a
+// [castle-5] A defender tips a cauldron in G2's chamber (castle-siege.md "Other interactions"): the server pours a
 // Pitchfall of no player through its hole; the cauldron is empty for 20 s, so a second tip pours nothing.
 TEST(CastleEventNet, ACauldronPoursOnceAndRefillsLater) {
     const Castle& c = KnollCastle();
@@ -491,7 +491,9 @@ TEST(CastleEventNet, ACauldronPoursOnceAndRefillsLater) {
     ASSERT_TRUE(StartLiveEvent(f, c, defender, attacker));
     ASSERT_EQ(c.plan.cauldrons.size(), 3u);
     const voxel::FortCauldron& pot = c.plan.cauldrons[0];
-    ASSERT_TRUE(f.server.TeleportPlayer(defender.client->Slot(), voxel::FortFramePoint(c.plan, {17.0f, 5.05f, 7.5f})));
+    // Across the murder hole from the cauldron.
+    const glm::vec3 across(c.plan.south.x, 0.0f, c.plan.south.y);
+    ASSERT_TRUE(f.server.TeleportPlayer(defender.client->Slot(), pot.at - across * 1.9f + glm::vec3(0.0f, 0.05f, 0.0f)));
     f.Until([] { return false; }, 30);
     const uint32_t spells = f.server.Stats().spellCasts;
     UseAt(f, defender, pot.at + glm::vec3(0.0f, 0.4f, 0.0f), 30);
@@ -518,13 +520,13 @@ TEST(CastleEventNet, TheBellMarksTheAttackersInsideForTheDefenders) {
     ASSERT_TRUE(StartLiveEvent(f, c, defender, attacker));
     ASSERT_NE(c.plan.bellRope, glm::vec3(0.0f));
     const glm::vec3 rope = c.plan.bellRope + glm::vec3(0.0f, 0.9f, 0.0f);
-    ASSERT_TRUE(f.server.TeleportPlayer(attacker.client->Slot(), voxel::FortFramePoint(c.plan, {74.0f, 4.05f, 34.0f})));
+    ASSERT_TRUE(f.server.TeleportPlayer(attacker.client->Slot(), voxel::FortFramePoint(c.plan, {72.0f, 4.05f, 36.0f})));
     f.Until([] { return false; }, 30);
     UseAt(f, attacker, rope, 30);
     EXPECT_EQ(f.server.Stats().bellRings, 0u) << "only a defender rings the bell";
 
     ASSERT_TRUE(f.server.TeleportPlayer(defender.client->Slot(), voxel::FortFramePoint(c.plan, {70.5f, 4.05f, 34.0f})));
-    ASSERT_TRUE(f.server.TeleportPlayer(attacker.client->Slot(), voxel::FortFramePoint(c.plan, {47.0f, 4.05f, 36.0f})));
+    ASSERT_TRUE(f.server.TeleportPlayer(attacker.client->Slot(), c.plan.wards.at(2) + glm::vec3(0.0f, 0.05f, 0.0f)));
     f.Until([] { return false; }, 30);
     UseAt(f, defender, rope, 10);
     EXPECT_EQ(f.server.Stats().bellRings, 1u) << "uses " << f.server.Stats().uses << ", refused " << f.server.Stats().usesRefused;
@@ -533,7 +535,7 @@ TEST(CastleEventNet, TheBellMarksTheAttackersInsideForTheDefenders) {
             if (m.kind == sim::SiegeMarkKind::Ward && m.place >= sim::kBellPlace && m.place < sim::kBellPlace + sim::kBellMarks) return true;
         return false;
     };
-    ASSERT_TRUE(f.Until(bellMark, 90)) << "the attacker in the core on the defender's ring";
+    ASSERT_TRUE(f.Until(bellMark, 90)) << "the attacker in the upper ward on the defender's ring";
     ASSERT_TRUE(f.Until([&] { return !bellMark(); }, int(sim::kBellTicks) + 120)) << "the bell's marks go when it stops";
 }
 
@@ -595,9 +597,10 @@ TEST(SiegeRoutes, EachRouteHasTheStepsItsBotNeeds) {
     EXPECT_NEAR(r4.steps.front().at.y, r4.steps[1].box.min.y, 1.0e-4f) << "the stairs end on the bore's floor";
     const std::vector<std::string> r5 = names(*route("R5"));
     const auto tunnel = std::find(r5.begin(), r5.end(), "tunnel");
-    ASSERT_NE(tunnel, r5.end()) << "the walk targets in the tunnel's long leg";
-    ASSERT_NE(tunnel + 1, r5.end());
-    EXPECT_EQ(*(tunnel + 1), "undercroft");
+    ASSERT_NE(tunnel, r5.end()) << "the walk targets in the tunnel's 2 legs";
+    const auto after = std::find_if(tunnel, r5.end(), [](const std::string& name) { return name != "tunnel"; });
+    ASSERT_NE(after, r5.end());
+    EXPECT_EQ(*after, "undercroft");
 }
 
 // [castle-6] The castle stands open in Open (castle-siege.md "Phases"): every portcullis rises, G3's too. With G3 down

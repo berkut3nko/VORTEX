@@ -194,6 +194,22 @@ namespace vortex::voxel {
             s.foot = r.lo;
             s.top = r.hi;
             s.phase = isKeep ? 7 : 0;
+            if (!isKeep && r.walkLeft > -1.0e29f && r.walkRight > -1.0e29f && r.walkLeft != r.walkRight) {
+                // 2 wall walks at 2 heights: each one's landing is the half of the tower on its side, so the stair turns
+                // until the step at each landing's height lies on that landing's half.
+                const auto middle = [&](float level, int phase) {   // the sine of the step's middle from the block's axis
+                    const int k = ((int(std::floor((level - r.lo) / 0.25f + 0.5f)) - 1 - phase) % 12 + 12) % 12;
+                    return kTurn[k][1] + kTurn[(k + 1) % 12][1];
+                };
+                float best = -1.0e30f;
+                for (int phase = 0; phase < 12; ++phase) {
+                    const float share = std::min(middle(r.walkLeft, phase), -middle(r.walkRight, phase));
+                    if (share > best + 1.0e-3f) {
+                        best = share;
+                        s.phase = phase;
+                    }
+                }
+            }
         }
         return s;
     }
@@ -317,7 +333,8 @@ namespace vortex::voxel::fortplan {
             (dist(p0 + d * tm) < t.half ? t0 : t1) = tm;
         }
         const glm::vec2 at = p0 + d * t1;
-        if (at.y > 0.0f) {
+        // A block holds 2 walk doors: a second one on the first one's side takes the other place.
+        if (at.y > 0.0f ? t.walkLeft < -1.0e29f : t.walkRight > -1.0e29f) {
             t.walkLeft = Y(walk);
             t.walkLeftU = at.x;
             t.walkLeftV = at.y;

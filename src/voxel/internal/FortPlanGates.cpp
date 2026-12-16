@@ -284,7 +284,10 @@ namespace vortex::voxel::fortplan {
                 lo = glm::min(lo, P(q.x, q.y));
                 hi = glm::max(hi, P(q.x, q.y));
             }
-            SetFortBounds(r, vs, lo - 0.75f, hi + 0.75f, r.lo - 1.5f, r.hi + 2.0f);
+            float low = r.lo;   // its foundation goes down to the ground under it
+            for (float t = 0.0f; t <= 1.0f; t += 0.125f)
+                for (float w = 0.0f; w <= kDepth + 0.5f; w += 1.0f) low = std::min(low, ground(r.a + (r.b - r.a) * t + r.out * w));
+            SetFortBounds(r, vs, lo - 0.75f, hi + 0.75f, low - 1.5f, r.hi + 2.0f);
             plan.records.push_back(r);
         };
         const auto along = [&](int run, float t0, float t1, float floor, FortBuilding kind, uint8_t roof) {
