@@ -65,13 +65,13 @@ export namespace vortex::voxel {
      * that bake or sample differently refuse each other.
      */
     inline constexpr uint64_t kLandBakeGoldenHash = 0x90a1458c7d9c497eull;
-    inline constexpr uint64_t kLandStarterGoldenHash = 0x3518dcab484973e2ull;
+    inline constexpr uint64_t kLandStarterGoldenHash = 0x674b032231265106ull;
     inline constexpr uint64_t kLandSamplingGoldenHash = 0x792a2fe4b68b3218ull;
     /// @brief Pins Hollowkeep's plan and its stamped voxels on `Fort.GoldenHash`'s test map (vortex.voxel:fort, fortress.md).
-    inline constexpr uint64_t kFortGoldenHash = 0xb7f23ae9392afb6aull;
+    inline constexpr uint64_t kFortGoldenHash = 0x69d90e605fd12623ull;
     /// @brief Pins the wayside structures' plan and their stamped voxels on `LandStructures.GoldenHash`'s test map, and the
     /// goblin dungeon's plan in its cave (vortex.voxel:landstructures, land.md "Wayside structures", "The goblin dungeon").
-    inline constexpr uint64_t kLandStructuresGoldenHash = 0xcd2962fa1823dc53ull;
+    inline constexpr uint64_t kLandStructuresGoldenHash = 0x2075dd5b8b760ef7ull;
     inline constexpr uint64_t kLandGoldenHash = kLandBakeGoldenHash ^ (kLandStarterGoldenHash * 3) ^ (kLandSamplingGoldenHash * 5) ^
                                                 (kFortGoldenHash * 7) ^ (kLandStructuresGoldenHash * 11);
 
