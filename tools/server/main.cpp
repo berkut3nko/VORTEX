@@ -1287,7 +1287,11 @@ int RunServer(int argc, char** argv, uint32_t run) {
             bot.ClearPress();
             questsDone = true;
             questsOk = ok;
-            const auto chain = static_cast<size_t>(std::count_if(server.Quests().quests.begin(), server.Quests().quests.end(), [](const sim::Quest& q) { return q.id < sim::kSealQuestBase && !q.first && q.steps.front().kind != sim::QuestStepKind::Bounty; }));
+            const sim::QuestPlan& plan = server.Quests();
+            const auto isBounty = [](const sim::Quest* q) { return q != nullptr && q->steps.front().kind == sim::QuestStepKind::Bounty; };
+            const auto chain = static_cast<size_t>(std::count_if(plan.quests.begin(), plan.quests.end(), [&](const sim::Quest& q) {
+                return q.id < sim::kSealQuestBase && !isBounty(&q) && !isBounty(plan.Find(q.after));
+            }));
             const std::string line = std::format("Quest: bot 0: chain of {} {}, {} tallies, {} on its client", chain, ok ? "finished" : "NOT finished",
                                                  sim::CountQuestFlag(states, sim::Quest_Tally), sim::CountQuestFlag(bot.GetClient().Quests(), sim::Quest_Tally));
             if (ok) Log::Info("{}", line);
