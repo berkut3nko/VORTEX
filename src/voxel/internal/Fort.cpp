@@ -132,6 +132,7 @@ namespace vortex::voxel {
                 for (int i = 0; i < int(r.corners); ++i)
                     for (const float f : {r.points[size_t(i)].x, r.points[size_t(i)].y, r.points[size_t(i)].z}) hs.PutFloat(f);
             }
+            if (r.shape == FortShape::Cavern) hs.Put(uint64_t(r.fill) | uint64_t(r.cover) << 8);
             hs.Put(uint64_t(uint32_t(r.min.x)) | uint64_t(uint32_t(r.min.y)) << 32);
             hs.Put(uint64_t(uint32_t(r.min.z)) | uint64_t(uint32_t(r.max.x)) << 32);
             hs.Put(uint64_t(uint32_t(r.max.y)) | uint64_t(uint32_t(r.max.z)) << 32);

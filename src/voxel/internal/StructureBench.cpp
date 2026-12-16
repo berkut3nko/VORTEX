@@ -127,6 +127,7 @@ namespace vortex::voxel {
             case FortShape::Beam: return r.id != 0;
             case FortShape::Trench:
             case FortShape::Cavern:
+            case FortShape::Vein:
             case FortShape::Vault: return false;
             default: return true;
             }
@@ -649,8 +650,9 @@ namespace vortex::voxel {
         field.ground.assign(size_t(field.columnSize.x) * size_t(field.columnSize.y), 0.0f);
 
         // Generation, column by column on the workers: the ground, then each record alone into a chunk of unwritten
-        // voxels, copied over the ground with its owner (StampFort writes and never reads: stamping the records one by one
-        // in plan order gives its voxels).
+        // voxels, copied over the ground with its owner (stamping the records one by one in plan order gives StampFort's
+        // voxels). A Vein and the bands of a Cavern read the rock they replace: those are stamped once more over the chunk
+        // as it is, and what changes there is theirs too.
         const int threads = options.threads > 0 ? options.threads : std::max(1, int(std::thread::hardware_concurrency()));
         // Per worker: (earlier record, later record) -> voxels the later one wrote over the earlier one's; [1] only where
         // the id changed.
@@ -667,7 +669,7 @@ namespace vortex::voxel {
                     one.keep = plan.keep;
                     one.texts = plan.texts;   // a Carve record names its text by index
                     one.records.resize(1);
-                    auto scratch = std::make_unique<Chunk>();
+                    auto scratch = std::make_unique<Chunk>(), painted = std::make_unique<Chunk>();
                     auto chunk = std::make_unique<Chunk>();
                     float ground[kChunkSize * kChunkSize];
                     for (int col = w; col < columns; col += threads) {
@@ -710,6 +712,11 @@ namespace vortex::voxel {
                                 std::memset(scratch->ids, kUnwritten, sizeof(scratch->ids));
                                 one.records[0] = r;
                                 StampFort(one, land.materials, vs, coord, before, *scratch);
+                                const bool reads = r.shape == FortShape::Vein || (r.shape == FortShape::Cavern && r.fill != 0);
+                                if (reads) {
+                                    std::memcpy(painted->ids, chunk->ids, sizeof(painted->ids));
+                                    StampFort(one, land.materials, vs, coord, before, *painted);
+                                }
                                 ShapeFortGround(r, vs, c0.x, c0.z, before);
                                 if (!owner) {
                                     owner = std::make_unique<uint16_t[]>(size_t(kChunkVolume));
@@ -719,7 +726,8 @@ namespace vortex::voxel {
                                     for (int y = lo.y; y < hi.y; ++y)
                                         for (int x = lo.x; x < hi.x; ++x) {
                                             const uint32_t vi = Chunk::VoxelIndex(x - c0.x, y - y0, z - c0.z);
-                                            const uint8_t id = scratch->ids[vi];
+                                            uint8_t id = scratch->ids[vi];
+                                            if (id == kUnwritten && reads && painted->ids[vi] != chunk->ids[vi]) id = painted->ids[vi];
                                             if (id == kUnwritten) continue;
                                             const uint16_t was = owner[vi];
                                             if (was != 0 && int(was) - 1 != int(ri)) {
@@ -1886,7 +1894,7 @@ namespace vortex::voxel {
         const auto name = [&](int i) {
             if (i < 0 || size_t(i) >= r.plan.records.size()) return std::string("-");
             const FortRecord& rec = r.plan.records[size_t(i)];
-            static constexpr const char* kShapes[] = {"box", "wall", "block", "trench", "vault", "tunnel", "spiral", "roof", "lean-to", "scaffold", "beam", "crag", "road", "carve", "cavern"};
+            static constexpr const char* kShapes[] = {"box", "wall", "block", "trench", "vault", "tunnel", "spiral", "roof", "lean-to", "scaffold", "beam", "crag", "road", "carve", "cavern", "vein"};
             const char* shape = size_t(rec.shape) < std::size(kShapes) ? kShapes[size_t(rec.shape)] : "?";
             return r.structure.fort ? std::format("#{} {} ({})", i, shape, FortPartName(rec.part)) : std::format("#{} {}", i, shape);
         };

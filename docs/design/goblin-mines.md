@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | `[mine-1]` built 2026-12-15 ("`[mine-1]` as built"). `[mine-2]` to `[mine-4]` designed. |
+| Status | `[mine-1]` built 2026-12-15, `[mine-2]` built 2026-12-16 ("`[mine-1]` as built", "`[mine-2]` as built"). `[mine-3]` and `[mine-4]` designed. |
 | Decided | - The owner, 2026-12-15: "plan step of reworking goblins cave to mines with huge rooms, scaffolding, miners staff, good visual style of location"; the same day: "goblins cave have weak gamedesign of location, corridor small rooms, no note that this was mines, no story of location".<br>- Us (this design): "miners staff" is both things: the miners' gear (picks, carts, rails, lamps) and goblins dressed as miners.<br>- Us: the mines replace the goblin dungeon at the same cave mouth. The kind `LandStructureKind::GoblinDungeon` keeps its value and its place in the planner. |
-| Next | `[mine-2]` |
+| Next | `[mine-3]` |
 | Open | "Open questions" 1-8, each with a recommended answer. |
 | History | - |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate. Code read at engine `024c091`. |
@@ -238,7 +238,7 @@ measures the hall empty before the gear goes in. If it passes the target, the ha
 | ID | Stage | State | Commits (engine / game) | History |
 |---|---|---|---|---|
 | `[mine-1]` | **The halls and the timber.** `Cavern`, the new rooms, ramps and the way out, `TimberSet`, `Scaffold`, `TrackRun`, the yard, the light plan, 6 cameras, bench runs on the presets and the real site, the empty-hall measurement. The present goblins and the log stand in the new rooms. The land golden hash moves; no protocol change. | Built, reviewed by an assistant, not by the owner (owner check 81) | - | - |
-| `[mine-2]` | **The look and the story.** `OreCart`, `Crane`, `Bell`, `OreVein`, `Gear`, `Furnace`, `NoteBoard`, the rock bands, crystal guides, dust; the 6 notes and the villagers' and Wick's new lines. The owner looks at the 6 pictures and reads the texts. Est. 3-4 d | Designed | - | - |
+| `[mine-2]` | **The look and the story.** `OreCart`, `Crane`, `Bell`, `OreVein`, `Gear`, `Furnace`, `NoteBoard`, the rock bands, crystal guides, dust; the 6 notes and the villagers' and Wick's new lines. The owner looks at the 6 pictures and reads the texts. | Built, reviewed by an assistant, not by the owner (owner check 87) | - | - |
 | `[mine-3]` | **The miners.** 3 looks, work clips, homes from the plan, way points, 18 goblins, the fall damage, the new ranges. G28 and the goblin net tests follow. Est. 3-4 d | Designed | - | - |
 | `[mine-4]` | **Dangers and sound.** The bell (ring and fall), the crane's bucket, the crumbling slabs, the mine's sounds. Est. 2 d | Designed | - | - |
 
@@ -271,6 +271,8 @@ The layout is "The plan", with these changes. Each has its reason.
 
 **Reserved mouth for the flooded caves.** A later stage brings a flooded cave route from the castle into the mine.
 Nothing is built for it. `[mine-2]`, `[mine-3]` and `[mine-4]` put no ore face, work place, lamp, slab or pit here.
+The owner, 2026-12-16: the flooded tunnel has no enemies. Its one problem for the player is to breathe under water, which a
+near stage brings. So no goblin home, way point or trap of the mine goes into the tunnel.
 
 | Item | Value (world metres) |
 |---|---|
@@ -323,7 +325,49 @@ work on the machine, medians):
 - **The bench.** One mine run takes 0.9 to 1.4 s, and up to 2.2 s under load. Its limit in
   `Bench.EveryStructureTypeRunsOnEveryPresetUnderASecond` is 3 s; every other type keeps 1 s.
 
-**Left for `[mine-2]`:** the name board, carts, crane, bell, notes, the ore faces and the furnaces' detail.
+## `[mine-2]` as built
+
+The gear is one file of helpers, `LandStructuresMineKit.cpp`; `Builder::MineStory` and `Builder::MineYardGear` place it.
+
+| Item | Built | Why |
+|---|---|---|
+| The name | LOWBELL MINE in letters of 1.25 m on the headframe's front. `FortShape::Carve` takes a dot size (`half`) | the player reads it from the trail |
+| The rock bands | `FortShape::Cavern` paints the rock round its air: dark stone, and in every 3 m one band of 0.75 to 1.25 m of pale tuff, with a small dip | the layers show the height of a hall. The roof stays dark: tuff is weak under its own weight |
+| The ore | `FortShape::Vein`: a band of lumps that replaces plain rock and nothing else. Iron in the Great Dig, gold and iron in the gallery | no ore can hang in the air or cut timber |
+| The crystal guides | a small vein at each choice of way, on the side that leads to the Mother Lode, and one up each flight of the back stair | it is the way of the last shift; it also lights the stair by day |
+| The helmets | 20 pegs, 6 helmets | 14 goblins wear the others |
+| The notes | `FortPlan::readables` of the mine's plan, texts in `assets/lore/mine_*.txt`, read with E as the castle's notes are | the castle's notes have the same machinery; the design had named `assets/dialogue/` |
+| The last day | the bell rang at noon; Wick's crew was the day shift | all texts agree on it |
+| The second furnace | a thin line of slag still glows in its channel | the smith tells of it; nobody knows who lit it |
+| The dust | 90 motes at most round the camera, only in the 4 large halls. A mote is pure light: it shines by the lamps near it. Off with the fog preset `off` | the sun and the sky do not reach a hall |
+| `--camera flooded-cave` | floods the Mother Lode to 3.5 m | the old guard room is a hall open to the Great Dig now, so its water had no wall on that side |
+
+**The Great Dig's lighting.** The coal basket was the cost. Every pixel that a lamp reaches traces one shadow ray, and the
+basket reached the whole hall. The basket hangs 3 m lower now, with a reach of 11 m in place of 22 m: a warm pool on the
+floor, and dark rock round it. Measured on the development PC, not the UHD 620 (1280 x 720, 3 rounds that alternate, other
+work on the machine, medians):
+
+| `--camera mine-dig` | Lighting | Against the old dungeon |
+|---|---|---|
+| The old dungeon, `--camera cave` | 3.71 ms | - |
+| The basket of `[mine-1]` | 4.66 ms | +26 % |
+| The same with 1 or 2 rock pillars of 3 m, up to the roof | 4.62 and 4.42 ms | +25 % and +19 % |
+| The same with a roof 4 m lower | 5.06 ms | +36 % |
+| No basket | 3.94 ms | +6 % |
+| A basket 7 m over the floor, reach 13 m | 4.06 ms | +9 % |
+| **Built: 6 m over the floor, reach 11 m** | 3.66 ms; with the final build 6.09 ms against 6.29 ms, the machine busier | -1 % and -3 % |
+
+- A rock pillar does not help: the rays that it stops are as long as the rays that its own faces need.
+- At most 12 of the mine's own lights are in one view (the test). 6 to 14 lights are in the pass from most mine cameras, and
+  27 to 32 from the scaffold, the gallery and the back stair: the rest are the village's, behind the rock.
+- The G-buffer pass costs more than in the old dungeon: 2.23 ms against 1.63 ms. So the whole frame is about 3 % slower.
+- Night, `mine-dig`: screen mean 0.187, inside the band 0.16 to 0.30 of G33.
+- Records: 1080 (the core test holds them to 1300; the target of 900 is missed by the gear). Stored chunks: 6640 at most,
+  under the limit of 7000.
+- The bench: 0 defects on the presets, but on `step` (rotations 1 and 3) the terrace covers 4 sleepers of the yard's track. It stamps each record alone, so it stamps a `Vein` and a banded `Cavern` a second
+  time over the chunk as it is (`Bench.TheMinesFieldEqualsItsStampedPlan`).
+
+**Left for `[mine-4]`:** the bell does not ring and the crane's bucket is no trap. Each falls only when a blast cuts what holds it.
 
 ## Contracts touched
 
@@ -344,6 +388,10 @@ work on the machine, medians):
 | `LandStructures.TheMineKeepsItsLightBudget` | at most 12 lights in view from every walk target |
 | `Bench.TheGoblinDungeonReachesEveryRoomUnderAPreset` | every hall, ramp and the way out, also for the chief's capsule |
 | `Structure.AFreshScaffoldCarriesItself`, `Structure.ACutBayFallsAloneAndItsDecksCarryCutPosts` | the scaffold stands, and breaks by bay |
+| `LandStructures.TheMineTellsItsStory` | the notes, the name and the gear stand where a player can reach them |
+| `Structure.TheFreshBellAndCraneCarryThemselves` | the load check releases neither the bell nor the bucket |
+| `Fort.CavernPaintsTheRockRoundItInBands`, `Fort.VeinReplacesRockOnly`, `Fort.CarveScalesItsGlyphs`, `Fort.LettersAndVeinsCrossChunkBorders` | the new stamps, at chunk borders and in 4 directions |
+| `Bench.TheMinesFieldEqualsItsStampedPlan` | the bench checks the voxels that the game has |
 | `LandStructures.TheMineHasTwoWaysToEveryFight` | every fight place is still reached when any one of its mouths is shut |
 | `Dialogue.EveryMineNoteParses` | the 6 notes: no error, at most 3 lines |
 | `GoblinBrain.AMinerTakesTheRampToATargetOnAnotherLevel` | the way points |

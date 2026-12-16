@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 import vortex.voxel;
@@ -438,7 +439,7 @@ TEST(LandStructures, EveryLivedInRoomIsFurnishedAndLit) {
 TEST(LandStructures, GoblinDungeonGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::GoblinDungeon});
     std::printf("Goblin dungeon golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x4728105417128bf5ull);
+    EXPECT_EQ(hash, 0x18189f0daed0e390ull);
 }
 
 // In a cave the goblin mine stands in the chamber, its shift hall's floor on the tunnel's floor, and names the floors the
@@ -453,7 +454,7 @@ TEST(LandStructures, TheGoblinDungeonStandsInTheCave) {
         const LandStructureSite s = PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, chamber, turn, 9u);
         EXPECT_NEAR(s.ground, cave.y[1] - 0.55f * cave.radius, w.land.voxelSize);
         EXPECT_EQ(s.plan.walkTargets.size(), 21u);
-        EXPECT_LT(s.plan.records.size(), 900u);
+        EXPECT_LT(s.plan.records.size(), 1300u);
         ASSERT_EQ(s.homes.size(), kMaxGoblins);
         EXPECT_FLOAT_EQ(s.homes.back().y, s.ground - 12.0f) << "the chief on the Mother Lode's floor";
         for (const char* name : {"yard", "adit", "shift", "bunks", "store", "dig", "scaffold", "gallery", "smelter", "drift", "lode", "gallery-walk"})
@@ -520,6 +521,35 @@ TEST(LandStructures, TheMineKeepsItsLightBudget) {
         }
     }
     std::printf("The mine: %zu records, %zu lights, at most %d of them in one view\n", s.plan.records.size(), s.plan.lights.size(), worst);
+}
+
+// goblin-mines.md "How the place tells it": the 6 notes lie where the story puts them, from the yard down to the low drift,
+// each at a height that the prompt reaches from the floor; the name board's text is cut twice as large as a note's.
+TEST(LandStructures, TheMineTellsItsStory) {
+    const StructureWorld& w = StructureSetup();
+    const LandCave& cave = w.map->cave;
+    ASSERT_TRUE(cave.placed);
+    const glm::vec2 chamber = w.land.origin + glm::vec2(cave.x[1], cave.z[1]);
+    for (int turn = 0; turn < 4; ++turn) {
+        const LandStructureSite s = PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, chamber, turn, 9u);
+        const std::pair<const char*, const char*> places[] = {{"mine_board", "yard"},   {"mine_shifts", "shift"},    {"mine_ledger", "shift"},
+                                                              {"mine_letter", "bunks"}, {"mine_furnace", "smelter"}, {"mine_seal", "dig"}};
+        ASSERT_EQ(s.plan.readables.size(), std::size(places));
+        for (size_t n = 0; n < std::size(places); ++n) {
+            const FortReadable& note = s.plan.readables[n];
+            EXPECT_STREQ(note.id, places[n].first);
+            const FortRoom* room = FindFortRoom(s.plan, places[n].second);
+            ASSERT_NE(room, nullptr) << places[n].second;
+            if (n == 0) continue;   // the yard's ground is the hill's
+            EXPECT_TRUE(note.at.x > room->box.min.x && note.at.x < room->box.max.x && note.at.z > room->box.min.z && note.at.z < room->box.max.z) << note.id;
+            EXPECT_GE(note.at.y, room->floor + 1.0f) << note.id;
+            EXPECT_LE(note.at.y, room->floor + 1.75f) << note.id;
+        }
+        int large = 0;
+        for (const FortRecord& r : s.plan.records)
+            if (r.shape == FortShape::Carve && r.half > 0.0f) large += s.plan.texts[r.text] == "LOWBELL" || s.plan.texts[r.text] == "MINE" ? 1 : 0;
+        EXPECT_EQ(large, 2);
+    }
 }
 
 // [trap-1] traps.md "Trap rooms and placement": the mine's log hangs where the low drift starts at every

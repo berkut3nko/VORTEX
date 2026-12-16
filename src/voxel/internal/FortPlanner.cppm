@@ -322,6 +322,7 @@ namespace vortex::voxel::fortplan {
 
     private:
         inline void set(int x, int y, int z, uint8_t id) { chunk.ids[Chunk::VoxelIndex(x - c0.x, y - c0.y, z - c0.z)] = id; }
+        inline uint8_t get(int x, int y, int z) const { return chunk.ids[Chunk::VoxelIndex(x - c0.x, y - c0.y, z - c0.z)]; }
 
         void Terrain(const FortRecord& r, const glm::ivec3& lo, const glm::ivec3& hi);
         void Box(const FortRecord& r, const glm::ivec3& lo, const glm::ivec3& hi);
@@ -329,6 +330,7 @@ namespace vortex::voxel::fortplan {
         void Trench(const FortRecord& r, const glm::ivec3& lo, const glm::ivec3& hi);
         void Wall(const FortRecord& r, const glm::ivec3& lo, const glm::ivec3& hi);
         void Cavern(const FortRecord& r, const glm::ivec3& lo, const glm::ivec3& hi);
+        void Vein(const FortRecord& r, const glm::ivec3& lo, const glm::ivec3& hi);
         void Vault(const FortRecord& r, const glm::ivec3& lo, const glm::ivec3& hi);
         void Tunnel(const FortRecord& r, const glm::ivec3& lo, const glm::ivec3& hi);
         void Spiral(const FortRecord& r, const glm::ivec3& lo, const glm::ivec3& hi);

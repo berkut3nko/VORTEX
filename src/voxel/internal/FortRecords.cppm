@@ -44,13 +44,16 @@ namespace vortex::voxel {
         return r;
     }
 
-    /// A Cavern over [lo, hi] (x, z) from y0 to y1, its walls and roof up to `rough` out, its upper edges cut by `vault`.
-    inline FortRecord FortCavernRecord(glm::vec2 lo, glm::vec2 hi, float y0, float y1, float rough, float vault, float vs) {
+    /// A Cavern over [lo, hi] (x, z) from y0 to y1, its walls and roof up to `rough` out, its upper edges cut by `vault`, the
+    /// rock round it in bands of `dark` and `pale` (0: as it was).
+    inline FortRecord FortCavernRecord(glm::vec2 lo, glm::vec2 hi, float y0, float y1, float rough, float vault, uint8_t dark, uint8_t pale, float vs) {
         FortRecord r = FortBoxRecord(lo, hi, y0, y1, 0, vs);
         r.shape = FortShape::Cavern;
         r.half = rough;
         r.height = vault;
-        const int step = int(std::lround(rough / vs));
+        r.fill = dark;
+        r.cover = pale;
+        const int step = int(std::lround(rough / vs)) + (dark != 0 ? kCavernSkin : 0);
         r.min -= glm::ivec3(step, 0, step);
         r.max += glm::ivec3(step);
         return r;
@@ -68,6 +71,16 @@ namespace vortex::voxel {
         r.id = id;
         r.height = rise;
         SetFortBounds(r, vs, glm::min(a, b) - half - vs, glm::max(a, b) + half + vs, y0 + std::min(0.0f, rise), y1 + std::max(0.0f, rise));
+        return r;
+    }
+
+    /// A Vein of `id` from a to b, `half` either side, from y0 to y1, rising `rise` from a to b.
+    inline FortRecord FortVeinRecord(glm::vec2 a, glm::vec2 b, float half, float y0, float y1, uint8_t id, float rise, float vs) {
+        FortRecord r = FortBeamRecord(a, b, half, y0, y1, id, rise, vs);
+        r.shape = FortShape::Vein;
+        const int lump = std::max(1, int(std::lround(1.0f / vs)) / 4);   // the band wanders by a lump (FortStamper::Vein)
+        r.min.y -= lump;
+        r.max.y += lump;
         return r;
     }
 

@@ -46,6 +46,7 @@ namespace vortex::voxel::fortplan {
             case FortShape::Wall: Wall(r, lo, hi); break;
             case FortShape::Vault: Vault(r, lo, hi); break;
             case FortShape::Cavern: Cavern(r, lo, hi); break;
+            case FortShape::Vein: Vein(r, lo, hi); break;
             case FortShape::Tunnel: Tunnel(r, lo, hi); break;
             case FortShape::Spiral: Spiral(r, lo, hi); break;
             case FortShape::Roof: Roof(r, lo, hi); break;
@@ -104,6 +105,7 @@ namespace vortex::voxel::fortplan {
         // The record decides its own 1-voxel layer; its bounds only limit the loop. A floor's layer is the row
         // under `hi`, a wall's the voxels whose centres lie within 1 voxel on the right of `b`, (b.y, -b.x).
         const bool floor = r.out.x != 0.0f || r.out.y != 0.0f;
+        const float dot = r.half > 0.0f ? r.half : vs;   // the size of one voxel of the font
         const int floorRow = int(std::round(r.hi / vs)) - 1;
         const glm::vec2 depth(r.b.y, -r.b.x);
         for (int z = lo.z; z < hi.z; ++z)
@@ -115,8 +117,8 @@ namespace vortex::voxel::fortplan {
                         const float d = Dot(q, depth);
                         if (d < 0.0f || d >= vs) continue;
                     }
-                    const int column = int(std::floor(Dot(q, r.b) / vs));
-                    const int row = int(std::floor(floor ? Dot(q, r.out) / vs : (r.hi - (float(y) + 0.5f) * vs) / vs));
+                    const int column = int(std::floor(Dot(q, r.b) / dot));
+                    const int row = int(std::floor(floor ? Dot(q, r.out) / dot : (r.hi - (float(y) + 0.5f) * vs) / dot));
                     if (column < 0 || size_t(column / kFortGlyphAdvance) >= text.size()) continue;
                     if (FortGlyph(text[size_t(column / kFortGlyphAdvance)], column % kFortGlyphAdvance, row)) set(x, y, z, r.id);
                 }
@@ -257,15 +259,28 @@ namespace vortex::voxel::fortplan {
         const int step = int(std::lround(r.half / vs)), vault = int(std::lround(r.height / vs));
         const int metre = std::max(1, int(std::lround(1.0f / vs)));
         const int coarse = 2 * metre, fine = std::max(1, metre / 2), big = step * 5 / 8;
-        const glm::ivec3 b0(r.min.x + step, r.min.y, r.min.z + step), b1 = r.max - step;
+        const int edge = step + (r.fill != 0 ? kCavernSkin : 0);
+        const glm::ivec3 b0(r.min.x + edge, r.min.y, r.min.z + edge), b1 = r.max - edge;
         // How far the face `salt` steps out where (p, q) are the two coordinates along it.
         const auto out = [&](int p, int q, int salt) {
             const uint32_t h = Hash3(math::FloorDiv(p, coarse), math::FloorDiv(q, coarse), salt, 0x63617665u);
             const uint32_t k = Hash3(math::FloorDiv(p, fine), math::FloorDiv(q, fine), salt, 0x726f636bu);
             return int(h % uint32_t(big + 1)) + int(k % uint32_t(step - big + 1));
         };
+        // The rock's layers: in every 3 m one pale band of 0.75 to 1.25 m. They dip 1 in 16 along x and 1 in 32 along z, and
+        // shift by a voxel or two from metre to metre. The roof stays dark: pale rock is weak under its own weight.
+        const int layer = 3 * metre, vaultFoot = b1.y - vault;
+        const auto rock = [&](int x, int y, int z, int shift) {
+            if (r.fill == 0) return;
+            const uint8_t was = get(x, y, z);
+            if (was != m.stone && was != m.stoneDark) return;
+            const int row = y + shift, k = math::FloorDiv(row, layer);
+            const int cut = layer - metre * 3 / 4 - int(Hash3(k, 0, 0, 0x62616e64u) % uint32_t(metre / 2 + 1));
+            set(x, y, z, r.cover != 0 && y < vaultFoot && row - k * layer >= cut ? r.cover : r.fill);
+        };
         for (int z = lo.z; z < hi.z; ++z)
             for (int x = lo.x; x < hi.x; ++x) {
+                const int shift = math::FloorDiv(x, 16) + math::FloorDiv(z, 32) + int(Hash3(math::FloorDiv(x, metre), math::FloorDiv(z, metre), 7, 0x62616e64u) % 3u);
                 const int ox = std::max({b0.x - x, x - b1.x + 1, 0}), oz = std::max({b0.z - z, z - b1.z + 1, 0});
                 // How far in from the nearest wall, for the vault. Its ragged edge is one value a column, so its rock always hangs
                 // from the roof and no crumb floats.
@@ -274,14 +289,35 @@ namespace vortex::voxel::fortplan {
                 const int roof = out(x, z, 0);
                 const int arch = vault - (ix < iz ? out(z, in, 5) : out(x, in, 6));
                 for (int y = lo.y; y < hi.y; ++y) {
-                    if (ox > 0 && ox > out(z, y, x < b0.x ? 1 : 2)) continue;
-                    if (oz > 0 && oz > out(x, y, z < b0.z ? 3 : 4)) continue;
-                    const int oy = std::max(y - b1.y + 1, 0);
-                    if (oy > roof) continue;
-                    if (ox + oz + oy > step) continue;   // the corners round off
-                    const int corner = in + b1.y - 1 - y;
-                    if (corner < arch) continue;
-                    set(x, y, z, 0);
+                    const int oy = std::max(y - b1.y + 1, 0), corner = in + b1.y - 1 - y;
+                    const bool stands = (ox > 0 && ox > out(z, y, x < b0.x ? 1 : 2)) || (oz > 0 && oz > out(x, y, z < b0.z ? 3 : 4)) || oy > roof ||
+                                        ox + oz + oy > step ||   // the corners round off
+                                        corner < arch;
+                    if (stands) rock(x, y, z, shift);
+                    else set(x, y, z, 0);
+                }
+            }
+    }
+
+    void FortStamper::Vein(const FortRecord& r, const glm::ivec3& lo, const glm::ivec3& hi) {
+        const float len = Length(r.b - r.a);
+        if (len <= 0.0f) return;
+        const glm::vec2 d = (r.b - r.a) / len, n(-d.y, d.x);
+        const int metre = std::max(1, int(std::lround(1.0f / vs))), lump = std::max(1, metre / 4);
+        for (int z = lo.z; z < hi.z; ++z)
+            for (int x = lo.x; x < hi.x; ++x) {
+                const glm::vec2 q = glm::vec2((float(x) + 0.5f) * vs, (float(z) + 0.5f) * vs) - r.a;
+                const float t = Dot(q, d), s = Dot(q, n);
+                if (t < 0.0f || t > len || std::abs(s) > r.half) continue;
+                // The band wanders by a lump up or down from metre to metre.
+                const int wander = int(Hash3(int(std::floor(t)), int(r.id), 0, 0x7665696eu) % 3u) - 1;
+                const float bottom = r.lo + r.height * t / len + float(wander * lump) * vs, top = bottom + (r.hi - r.lo);
+                for (int y = lo.y; y < hi.y; ++y) {
+                    const float ym = (float(y) + 0.5f) * vs;
+                    if (ym < bottom || ym >= top) continue;
+                    if (Hash3(math::FloorDiv(x, lump), math::FloorDiv(y, lump), math::FloorDiv(z, lump), 0x6c756d70u) % 8u >= 5u) continue;
+                    const uint8_t was = get(x, y, z);
+                    if (was == m.stone || was == m.stoneDark || (was != 0 && was == m.tuff)) set(x, y, z, r.id);
                 }
             }
     }

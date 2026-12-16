@@ -9,6 +9,7 @@ module;
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 module vortex.voxel:landbuilder;
@@ -133,6 +134,9 @@ namespace vortex::voxel::landbuild {
         }();
         return dirs;
     }
+
+    /// The crew's tools (Builder::Gear).
+    enum class MineTool : uint8_t { Pick, Shovel, Sledge, Rope, Bucket };
 
     /// Builds one structure's records in its own frame.
     class Builder {
@@ -633,6 +637,8 @@ namespace vortex::voxel::landbuild {
         void MineYardAndAdit(float F, bool inCave);
         void MineTimber(float F);
         void MineGear(float F);
+        void MineStory(float F);
+        void MineYardGear(float u, float v);
         // The mines' kit (LandStructuresTimber.cpp).
         void RockOver(float u0, float v0, float u1, float v1, float y0, float y1);
         void Hall(float u0, float v0, float u1, float v1, float floor, float height, float rough, float vault);
@@ -643,6 +649,17 @@ namespace vortex::voxel::landbuild {
         void Headframe(float u, float v, float half);
         void LampPost(float u, float v, float floor, float radius = kLampRadius, float power = kLampPower);
         void FireBasket(float u, float v, float y, float roof, float radius, float power);
+        // Their gear (LandStructuresMineKit.cpp).
+        void Letters(std::string_view text, float u, float v, glm::vec2 dir, float y, uint8_t id, float dot);
+        void OreVein(float u0, float v0, float u1, float v1, float half, float y0, float rise, float thick, uint8_t id);
+        void Note(const char* id, float u, float v, float y);
+        void NoteBoard(const char* id, float u, float v, bool alongU, float side, float half, float floor);
+        void OreCart(float u, float v, float floor, bool alongU, uint8_t load);
+        void TippedCart(float u, float v, float side, uint8_t load);
+        void Crane(float u, float v, float side, float floor, float height, float reach, float bucket, uint8_t load);
+        void Bell(float u, float v, float beam);
+        void Gear(MineTool tool, float u, float v, float floor, bool alongU);
+        void Furnace(float u0, float v0, float floor, bool glows);
         void VillageWall();
         void SummitTower();
         void TallyShrine();
