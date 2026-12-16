@@ -204,12 +204,13 @@ castle"). A natural cave leads from the castle to the goblin mines, about 230 m 
   at world (-170, 22.75, 47), outward direction -z. The mine keeps the rock at x -174 to -166, y 20.75 to 28.75, z 38 to
   47 free. The clean opening starts at z = 47 and cuts north past z = 46.
 - **The water** stands at y = 22.25 or lower, 0.5 m under the mouth's floor. The path climbs to dry rock before the mouth.
-- **Water and the player.** A player cannot swim today: the player sinks, walks on the bed and has no breath. The owner
-  decides between 2 ways:
-  1. *Wade:* the path uses ramps and steps in and out of the water, and a player walks on the bed through the deep parts.
-     This needs no new player rule.
-  2. *Swim first:* a stage of its own adds swimming and breath. It changes `sim::StepPlayer`, so it bumps
-     `sim::kPlayerRuleRevision`. The cave can then have a passage that is full to the roof.
+- **Water and the player.** The owner chose swimming (2026-12-16). The way can therefore have deep water and passages that
+  are full to the roof, with no ramps. Swimming is a stage of its own. Its limits (the height of a passage, the height of a
+  ledge, the speed) set the sizes here, and the way is built after it.
+- **What the water must not reach.** It stands at y = 22.25 or lower. The undercroft, the cistern of the keep and the jail
+  (floor y 55.5), the hall's kitchen (43), the secret tunnel (40) and the mine under the shored bay all lie higher, so they
+  stay dry. 2 places lie lower: G1's floor (21.25) and the well's bottom (18.5). The way keeps 4 m or more of rock to both.
+  In the mine, every hall with a floor under 22.25 lies behind the dry mouth.
 - **Who uses it.** Defenders use it as a way out, explorers as a short way, attackers as a long way in. Goblins of the mine
   stay out: the mouth is outside their patrols. The castle closes it with a barred iron grate at the cistern, which opens
   from the inside. The siege's sealed check counts the mine's mouth as an outside point.
