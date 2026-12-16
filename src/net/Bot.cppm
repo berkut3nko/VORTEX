@@ -119,6 +119,9 @@ export namespace vortex::net {
         /// @brief [pz-2] Plays `puzzle`'s solution from now on, in place of its pilot (`vortex_server --bot-puzzle`).
         void ClearPuzzle() { m_Puzzle.reset(); }
         void SetPuzzle(sim::PuzzleTemplate puzzle) { m_Puzzle = std::make_unique<PuzzlePilot>(m_Settings.id, std::move(puzzle)); }
+        /// @brief [pz-3] Stands, looks at `at` and presses E every half second, until ClearPress (`vortex_server --bot-quests`).
+        void PressUseAt(const glm::dvec3& at) { m_PressAt = at; }
+        void ClearPress() { m_PressAt.reset(); }
         /// @brief Its puzzle pilot: nullptr without one.
         const PuzzlePilot* Puzzle() const { return m_Puzzle.get(); }
         const BotSettings& Settings() const { return m_Settings; }
@@ -177,6 +180,7 @@ export namespace vortex::net {
         std::unique_ptr<BotPilot> m_Pilot;
         std::unique_ptr<SiegePilot> m_Siege;
         std::unique_ptr<PuzzlePilot> m_Puzzle;
+        std::optional<glm::dvec3> m_PressAt;
         bool m_AttachFailed = false;
         bool m_Loading = false;
         bool m_Repaired = false;

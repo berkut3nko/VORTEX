@@ -1325,11 +1325,11 @@ namespace {
 }
 
 // [world-1] open-world.md "No token": the Hello of an older client (protocol 17, with its 16 token bytes) is refused
-// Protocol, not Malformed, so its player reads "another protocol version"; the new Hello is 11 bytes.
+// Protocol, not Malformed, so its player reads "another protocol version"; a Hello without a name is 12 bytes.
 TEST(Session, AnOlderHelloWithATokenIsRefusedProtocol) {
     Session s(Settings(DrillRegion()));
     ASSERT_TRUE(s.started);
-    EXPECT_EQ(net::Encode(net::Hello{net::kProtocolVersion, s.server.BuildHashValue()}).size(), 11u);
+    EXPECT_EQ(net::Encode(net::Hello{net::kProtocolVersion, s.server.BuildHashValue(), {}}).size(), 12u);
     RawPeer old;
     net::LoopbackTransport::Connect(s.serverLoop, old.loop);
     old.Poll();

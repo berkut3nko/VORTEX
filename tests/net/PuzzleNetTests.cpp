@@ -111,6 +111,11 @@ TEST(PuzzleSession, ABotSolvesAPuzzleUnderLossAndEveryClientAgrees) {
     EXPECT_FALSE(f.server.PuzzleSolved(site.key));
     pilot = std::make_shared<net::PuzzlePilot>(0, t);
     ASSERT_TRUE(Until(f, [&] { return f.server.PuzzleSolved(site.key); }, 3600)) << f.server.PuzzleLine();
+    // [pz-3] The seal's tally goes to the player at it, not to the one 19 m away.
+    f.Passes(60);
+    const std::vector<sim::QuestState> tally = {{sim::kSealQuestBase + 7, 1, sim::Quest_Taken | sim::Quest_Done | sim::Quest_Tally}};
+    EXPECT_EQ(a.client->Quests(), tally);
+    EXPECT_TRUE(b.client->Quests().empty());
     Field::Bot& late = f.AddBot(Stand);
     ASSERT_TRUE(f.Join());
     f.Passes(240);

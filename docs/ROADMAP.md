@@ -80,6 +80,13 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   and the vault are `voxel::TallyShrineOf`'s places for `[pz-5]`; nothing is placed in them yet. No wire, protocol or
   player rule change; the land golden hash moves (buildHash). [design/structures.md](design/structures.md) "The tally
   shrine (`[site-1]`, as built)".
+- **[pz-3] quests and progress (2026-12-15):** built, reviewed by an assistant, not by the owner; owner check 83, gate G37 (a
+  bot finishes the chain in a session with 5 % loss). `sim::QuestBook` with the steps `Seal`, `Reach`, `Trial`, `Tally` and
+  `Board`, moved by the server only; 3 quests on the world map (the two tally shrines, the race between them, the summit
+  tower), given and ended at the tally board in the village chapel; one tally per quest and per puzzle seal. Protocol 38:
+  `QuestState` and the player's name in `Hello`. Progress is kept by name in the file of `vortex_server --quests`, offline
+  in `quests.cfg`. A quest panel, map marks, the tally row and the second hint line (`Puzzle hints`). Missing: puzzles on the
+  map ([pz-5]), a quest that gives a key ([ascent-1]); design/puzzles.md "[pz-3] as built".
 - **[pz-2] devices in a session and the first set (2026-12-15):** built, reviewed by an assistant, not by the owner;
   owner check 80, gates G34 (all templates offline) and G37 (a bot solves all of them in a session with 5 % loss).
   Mechanism kinds 7-11 on the wire (protocol 37), `Brazier`, `Plate` (the `Weight` sensor), `Vane` and seals with an
@@ -87,7 +94,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   and merge; the idle regeneration takes a site back to its start. Templates `brazier-ring`, `frozen-channel`,
   `weight-plate`, `vane-shaft` and `vault-of-three`, each with its solvability and cheese test. `vortex_server
   --puzzles` and `--bot-puzzle`; the session client shows devices, glyphs and the hint line. Missing: places on the map
-  ([pz-5]), quests and progress ([pz-3]); design/puzzles.md "[pz-2] as built".
+  ([pz-5]); design/puzzles.md "[pz-2] as built".
 - **[pz-1] the device core and the rune-pair shrine (2026-12-10):** built offline, not reviewed by the owner; owner
   check 72, gate G34 (tier full). `sim::Sensor` (Heat, Cold, Metal, Wind, Presence, Clear), the offline kinds `Rune`
   and `Seal`, `sim::StepPuzzles` and `sim::PuzzleStore`, the template `rune-pair` (Pitchfall in a basin, Flash Freeze on
@@ -475,7 +482,7 @@ The owner's request of 2026-12-10, verbatim: "design volumetric fog, more struct
 simulations/interactions, traps, harder Summit parkour, make it as quest game of applying right spells, deesign
 puzzles as in Genshin Impact". Designed in [design/puzzles.md](design/puzzles.md), [design/traps.md](design/traps.md),
 [design/interactions.md](design/interactions.md), [design/structures.md](design/structures.md) and the re-check and
-stage 5 of [design/fog.md](design/fog.md). [pz-1] and [pz-2] built ("Now" names the rest that is). The recommended order (each stage one slot; efforts (e)):
+stage 5 of [design/fog.md](design/fog.md). [pz-1], [pz-2] and [pz-3] built ("Now" names the rest that is). The recommended order (each stage one slot; efforts (e)):
 
 1. **[pz-1] The device core and one shrine, offline** (3-4 d; built 2026-12-10, see "Now"). Sensors, `Rune` and `Seal`, `sim::StepPuzzles`, the
    `rune-pair` template and its solvability test, `--puzzle-run`. No wire change. The first stage: small, GPU-free,
@@ -489,7 +496,7 @@ stage 5 of [design/fog.md](design/fog.md). [pz-1] and [pz-2] built ("Now" names 
    adaptation**, built 2026-12-10 ("Now").
 4. **[pz-2] Devices in a session and the first set**: built 2026-12-15 ("Now"; protocol 37).
 5. **[trap-1] Cycles, `Drop`, `DamageCause::Trap`**: built 2026-12-13 ("Now"); `Jet` moved to [trap-2].
-6. **[pz-3] Quests and progress** (3-4 d). Protocol bump (`QuestState`).
+6. **[pz-3] Quests and progress**: built 2026-12-15 ("Now"; protocol 38).
 7. **[ascent-1] and [ascent-2] The summit tower as a quest: seals and timed elements on the spiral's trial turn**
    (5-6 d), after `feature/tower-harder` merges.
 8. **[fog-5] Puzzle fog** and **[eye-3] dark chambers** (3-4 d), after the review of [fog-1] and its UHD 620 numbers (owner check 42).
@@ -641,7 +648,7 @@ never been measured.
 
 ## State
 
-Tests: **1756** in ctest: 1748 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1771** in ctest: 1763 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
