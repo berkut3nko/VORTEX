@@ -380,6 +380,7 @@ namespace vortex::scene {
         light.intensity = desc.intensity;
         light.radius = desc.radius;
         light.sourceRadius = desc.sourceRadius;
+        light.reach = desc.reach;
         light.effect = desc.effect;
         light.clipMin = desc.clipMin;
         light.clipMax = desc.clipMax;

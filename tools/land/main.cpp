@@ -129,6 +129,7 @@ namespace {
         }
         // The game's voxel size only (0.125 m, BenchOptions::voxelSize's default).
         BenchOptions options;
+        bool coverOk = true;
         // The baked map: for the fort (its site's radii) and the world terrains.
         bool needMap = false;
         for (const BenchRun& r : runs)
@@ -158,6 +159,23 @@ namespace {
                     ParseBenchTerrain("site", run.terrain, error);
                     runs.push_back(run);
                 }
+            }
+            // goblin-mines.md: the rock over each hall of the goblin mine, over the real ground.
+            {
+                MaterialLibrary library;
+                LandGeneratorSettings land;
+                land.voxelSize = options.voxelSize;
+                land.materials = RegisterDefaultWorldMaterials(library);
+                land.origin = LandWorldOrigin(*options.world);
+                const LandStructures planned = PlanLandStructures(*options.world, land);
+                if (const LandStructureSite* mine = FindLandStructure(planned, LandStructureKind::GoblinDungeon))
+                    for (const MineCover& c : MineRockCoverOf(*options.world, land, *mine)) {
+                        Log::Info("Bench: mine rock cover: {} {:.1f} m at ({:.0f}, {:.0f})", c.hall, c.cover, c.at.x, c.at.y);
+                        if (c.cover < kMineRockCover) {
+                            Log::Error("Bench: the mine's {} has {:.1f} m of rock over it (want {:.0f})", c.hall, c.cover, kMineRockCover);
+                            coverOk = false;
+                        }
+                    }
             }
             // The village as a whole on its place (settlements.md "The town planner"), in `all` and `quick`.
             const std::string what = args.GetString("--bench", "");
@@ -223,6 +241,7 @@ namespace {
             seconds += r.seconds;
             slowest = std::max(slowest, r.seconds);
             for (int c = 0; c < kBenchChecks; ++c) totals[size_t(c)] += r.counts[size_t(c)];
+            if (verbose) Log::Info("  times: generation {:.2f} s, checks {:.2f} s; {} of {} chunks dense, {} records", r.generateSeconds, r.checkSeconds, r.denseChunks, r.chunks, r.plan.records.size());
             if (verbose)
                 for (const BenchDefect& d : r.defects) Log::Info("{}", BenchDefectLine(r, d));
             // --footings: what the footing check measured on each building's floor (land.md "Foundations").
@@ -304,7 +323,7 @@ namespace {
             if (regressions == 0 && failed == 0) Log::Info("Bench: baseline held: {} run(s), 0 regressions", runs.size());
             else Log::Error("Bench: baseline broken: {} regression(s), {} failed run(s)", regressions, failed);
         }
-        return failed > 0 || regressions > 0 ? 3 : 0;
+        return failed > 0 || regressions > 0 || !coverOk ? 3 : 0;
     }
 }
 

@@ -21,6 +21,17 @@ namespace vortex::voxel {
             const TraceScene& scene;
 
             uint OccWord(uint slot, uint word) const { return scene.store->Get(slot).OccupancyWord(word); }
+            uint LiquidWord(uint slot, uint word) const {
+                if (scene.liquidMasks != nullptr) {
+                    const LiquidMasks& m = scene.liquidMasks[slot];
+                    const uint half = word % 18u;
+                    const uint64_t cells = word < 18u ? m.otherCells : m.fullCells;
+                    const uint64_t* blocks = word < 18u ? m.otherBlocks : m.fullBlocks;
+                    const uint64_t both = half < 2u ? cells : blocks[(half - 2u) >> 1u];
+                    return static_cast<uint>(both >> ((half & 1u) * 32u));
+                }
+                return word < 18u ? OccWord(slot, word) : 0u;
+            }
             uint VoxelId(uint slot, uint index) const { return scene.store->Get(slot).ids[index]; }
 
 #define VX_GRID_ENTRY(i) (scene.grid[(i)])
@@ -30,9 +41,11 @@ namespace vortex::voxel {
 #define VX_GRID_COLUMN_TOP(c) (scene.columnTops ? scene.columnTops[(c)] : static_cast<uint>(scene.gridSize.y))
 #define VX_GRID_CONTENT_TOP (scene.columnTops ? scene.contentTop : static_cast<uint>(scene.gridSize.y))
 #define VX_GRID_REGION_TOP(r) (scene.regionTops && scene.columnTops ? scene.regionTops[(r)] : static_cast<uint>(scene.gridSize.y))
+#define VX_SKIP_ID (static_cast<uint>(scene.skipId))
 #define VX_VOXEL_SIZE (scene.voxelSize)
 #define VX_INV_VOXEL_SIZE (1.0f / scene.voxelSize)
 #define VX_OCC_WORD(slot, w) OccWord((slot), (w))
+#define VX_LIQUID_WORD(slot, w) LiquidWord((slot), (w))
 #define VX_VOXEL_ID(slot, k) VoxelId((slot), (k))
 #define VX_BVH_NODE_COUNT (static_cast<uint>(scene.bvh.size()))
 #define VX_BVH_MIN(n) (scene.bvh[(n)].min)
@@ -92,6 +105,19 @@ namespace vortex::voxel {
         return out;
     }
 
+    RayHit TraceLiquid(const TraceScene& scene, const glm::vec3& origin, const glm::vec3& direction, float tMax, uint8_t liquid) {
+        RayHit out;
+        if (!scene.grid || !scene.store) return out;
+        kernel::TraceKernel k{scene};
+        auto h = k.VxMiss();
+        const float inv = 1.0f / scene.voxelSize;
+        const bool found = k.VxTraceLiquid((origin - scene.gridOrigin) * inv, direction, tMax * inv, liquid, h);
+        h.t *= scene.voxelSize;
+        out = kernel::ToRayHit(h, found, origin, direction);
+        if (out.hit) out.voxel += scene.gridMinChunk * kChunkSize;
+        return out;
+    }
+
     float EdgeFogTMax(const glm::vec3& direction, float radiusMetres, float voxelSize) {
         static const TraceScene kNoScene{};
         return kernel::TraceKernel{kNoScene}.VxEdgeFogTMax(direction, radiusMetres, voxelSize);
@@ -126,7 +152,7 @@ namespace vortex::voxel {
         if (tEnter <= tMin) axis = -1;
 
         auto h = k.VxMiss();
-        const bool found = k.VxTraceChunk(slot, origin, rd, inv, tStart, tEnd, axis, boundsMin, boundsMax, h);
+        const bool found = k.VxTraceChunk(slot, origin, rd, inv, tStart, tEnd, axis, boundsMin, boundsMax, 0u, h);
         return kernel::ToRayHit(h, found, origin, direction);
     }
 }

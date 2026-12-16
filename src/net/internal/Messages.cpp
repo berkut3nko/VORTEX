@@ -131,6 +131,9 @@ namespace vortex::net {
         return Write(MessageType::Hello, [&](ByteWriter& w) {
             w.U16(m.protocolVersion);
             w.U64(m.buildHash);
+            const size_t length = std::min(m.name.size(), sim::kMaxPlayerName);
+            w.U8(static_cast<uint8_t>(length));
+            for (size_t i = 0; i < length; ++i) w.U8(static_cast<uint8_t>(m.name[i]));
         });
     }
 
@@ -288,6 +291,10 @@ namespace vortex::net {
         return Read(bytes, MessageType::Hello, [&](ByteReader& in) {
             out.protocolVersion = in.U16();
             out.buildHash = in.U64();
+            const uint8_t length = in.U8();
+            if (in.Failed() || length > sim::kMaxPlayerName) return false;
+            out.name.clear();
+            for (uint8_t i = 0; i < length; ++i) out.name.push_back(static_cast<char>(in.U8()));
             return true;
         });
     }
@@ -891,6 +898,32 @@ namespace vortex::net {
             if (in.Failed() || count == 1 || count > sim::kMaxPartySize) return false;   // a party of one is no party
             return ReadItems(in, count, out.members, [](ByteReader& r, uint8_t& s) {
                 s = r.U8();
+                return true;
+            });
+        });
+    }
+
+    std::vector<uint8_t> Encode(const QuestState& m) {
+        return Write(MessageType::QuestState, [&](ByteWriter& w) {
+            WriteList<uint8_t>(w, m.quests, [](ByteWriter& o, const sim::QuestState& q) {
+                o.U8(q.id);
+                o.U8(q.step);
+                o.U8(q.flags);
+            });
+        });
+    }
+
+    bool Decode(std::span<const uint8_t> bytes, QuestState& out) {
+        return Read(bytes, MessageType::QuestState, [&](ByteReader& in) {
+            const uint8_t count = in.U8();
+            if (in.Failed() || count > sim::kMaxQuests) return false;
+            uint8_t last = 0;
+            return ReadItems(in, count, out.quests, [&](ByteReader& r, sim::QuestState& q) {
+                q.id = r.U8();
+                q.step = r.U8();
+                q.flags = r.U8();
+                if (q.id <= last || q.flags > (sim::Quest_Taken | sim::Quest_Done | sim::Quest_Tally | sim::Quest_Key)) return false;
+                last = q.id;
                 return true;
             });
         });

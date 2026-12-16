@@ -191,7 +191,20 @@ namespace vortex::voxel {
         const LandStructureSite* dungeon = nullptr;
         for (const LandStructureSite& s : structures.sites)
             if (s.kind == LandStructureKind::GoblinDungeon) dungeon = &s;
-        if (dungeon == nullptr || dungeon->plan.walkTargets.empty()) return out;
+        if (dungeon == nullptr) return out;
+        if (!dungeon->homes.empty()) {
+            // A mine names its homes, the chief's last. The middle is that of the box round them and the way in: the set's
+            // interest and its empty radius (sim::GoblinRules) are measured from it.
+            glm::vec3 lo = dungeon->plan.walkFrom, hi = lo;
+            for (const glm::vec3& h : dungeon->homes) {
+                lo = glm::min(lo, h);
+                hi = glm::max(hi, h);
+                if (out.size() < kMaxGoblins) out.push_back({h, &h == &dungeon->homes.back()});
+            }
+            if (middle != nullptr) *middle = 0.5f * (lo + hi);
+            return out;
+        }
+        if (dungeon->plan.walkTargets.empty()) return out;
         const std::vector<glm::vec3>& rooms = dungeon->plan.walkTargets;
         glm::vec3 sum(0.0f);
         for (const glm::vec3& r : rooms) sum += r;

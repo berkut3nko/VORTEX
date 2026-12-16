@@ -54,7 +54,7 @@ void main() {
 
     VxHit hit = VxMiss();
     uint slot = uint(u_Instances.instances[instance].boundsMinSlot.w);
-    if (!VxTraceChunk(slot, lro, lrd, linv, tStart, tExit, entryAxis, bmin, bmax, hit)) {
+    if (!VxTraceChunk(slot, lro, lrd, linv, tStart, tExit, entryAxis, bmin, bmax, 0u, hit)) {
         discard;
     }
 

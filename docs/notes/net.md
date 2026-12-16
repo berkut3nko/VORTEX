@@ -212,6 +212,9 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   Protocol 36: magic.md spell 14 (Ice Peaks, "Ice Peaks replace Permafrost Climb"): `sim::DamageCause` 10 `Frost`, the
   Turning map `voxel::Map_Spike` 17 (`kTurningMapCount` 18; a `MapCells` / `MapMask` map byte) and the world id
   `frost_spike` (in `buildHash` through the materials); no byte added.
+  Protocol 38: [pz-3] (puzzles.md "Quests and progress"): `Hello` ends with the player's name (length u8 at most 24, then its
+  bytes; 12 B without a name), 33 `QuestState` (count u8 at most 32, then per quest 3 B: id u8 rising from 1, step u8, flags u8:
+  1 taken, 2 done, 4 tally, 8 key; server -> client, events channel, taken on receipt).
   Protocol 37: [pz-2] (puzzles.md "Devices"): `scene::MechanismKind` 7 `Rune`, 8 `Brazier`, 9 `Plate`, 10 `Seal` and 11
   `Vane` in the mechanism spawn. After its segments such a spawn has `look` u8 (element bits 0-1, form 2-3, in order 4,
   wanted step 5-7), `count` u8 (at most 8; 0 except for a seal) and one NetId u32 per input of the seal.

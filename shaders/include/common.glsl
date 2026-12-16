@@ -58,7 +58,7 @@ layout(set = 0, binding = 0, std140) uniform FrameUniforms {
     ivec4 counts;                // x = instance count, y = BVH node count, z = light count, w = frame index
     ivec4 settings;              // x = feature flags (VX_FEATURE_*), y = debug view (VX_DEBUG_*), z = front-face draw count, w = HUD backdrop dim (0..255, present pass)
     vec4 playBounds;             // xy = min x / z, zw = max x / z of the session's play bounds (render space, m); zw <= xy: none (offline)
-    ivec4 effectLights;          // x effect light count, y first record (two records per light in u_Lights after the shadowed ones), zw 0
+    ivec4 effectLights;          // x effect light count, y first record (two records per light in u_Lights after the shadowed ones), z water glow count, w first record (one per glow, after the effect lights; water.md)
     vec4 edgeVignette;           // x damage edge strength 0..1, yz its direction (screen, x right, y down; 0 = none), w direction share (present pass)
     vec4 edgeColour;             // rgb the edge's colour (display values: mixed in after the sRGB encoding), w 0
     vec4 fogSun;                 // x phase g, y sun in-scatter scale (0 = no lobe), z ambient scale, w fog top (zw: fog.md stage 2)
@@ -74,6 +74,7 @@ layout(set = 0, binding = 0, std140) uniform FrameUniforms {
     vec4 skyLayer;               // ambient.md: x stars 0..1, y star turn (rad), z cloud cover 0..1 (0 = no clouds), w cloud darkness 0..1
     vec4 skyClouds;              // xy the cloud layer's offset under the camera (m, wrapped to the noise period), zw cos and sin of the star turn
     vec4 lightFloor;             // exposure.md: rgb the light floor (linear irradiance every lit surface gets, under cover too), w its scale (1; dark chambers [eye-3])
+    vec4 underwater;             // water.md: x id of the liquid the camera is in (0 = none), y metres from the camera up to its level, z share of the daylight that reaches the camera 0..1, w metres from the camera down to its bed
 } u_Frame;
 
 const int VX_MOTION_SPHERES = 16;
@@ -169,6 +170,7 @@ const uint VX_MAP_KNOWN = 0x01000000u;
 const uint VX_MAP_EXPLORED = 0x02000000u;
 
 const uint VX_OCC_STRIDE = 1042u;    // uint32 words per chunk in u_Occ (voxel::kOccupancyWords)
+const uint VX_LIQUID_STRIDE = 36u;   // uint32 words per chunk in u_Liquid (voxel::LiquidMasks)
 const uint VX_ID_STRIDE  = 8192u;    // uint32 words per chunk in u_Ids (32768 ids, 4 per word)
 
 #ifdef VX_NEED_TRACE
@@ -177,6 +179,9 @@ layout(set = 0, binding = 1, std430) readonly buffer WorldGridBuffer { uint data
 layout(set = 0, binding = 2, std430) readonly buffer ChunkOccBuffer  { uint data[]; } u_Occ;
 layout(set = 0, binding = 3, std430) readonly buffer ChunkIdBuffer   { uint data[]; } u_Ids;
 layout(set = 0, binding = 6, std430) readonly buffer BvhBuffer       { VxBvhNode nodes[]; } u_Bvh;
+#ifdef VX_UNDERWATER
+layout(set = 0, binding = 13, std430) readonly buffer LiquidMaskBuffer { uint data[]; } u_Liquid;
+#endif
 #endif
 
 #ifdef VX_NEED_MATERIALS
@@ -225,6 +230,15 @@ layout(set = 0, binding = 12, std430) readonly buffer MapBuffer      { uint word
 #define VX_VOXEL_SIZE                    u_Frame.cameraPosVoxel.w
 #define VX_INV_VOXEL_SIZE                (1.0 / u_Frame.cameraPosVoxel.w)
 #define VX_OCC_WORD(slot, w)             u_Occ.data[(slot) * VX_OCC_STRIDE + (w)]
+// water.md: the *_water.frag passes (#define VX_UNDERWATER) see through the camera's water. A constant 0 elsewhere: the
+// test folds away and a camera in air pays nothing.
+#ifdef VX_UNDERWATER
+#define VX_SKIP_ID                       uint(u_Frame.underwater.x)
+#define VX_LIQUID_WORD(slot, w)          u_Liquid.data[(slot) * VX_LIQUID_STRIDE + (w)]
+#else
+#define VX_SKIP_ID                       0u
+#define VX_LIQUID_WORD(slot, w)          0u
+#endif
 #define VX_VOXEL_ID(slot, k)             ((u_Ids.data[(slot) * VX_ID_STRIDE + ((k) >> 2u)] >> (((k) & 3u) * 8u)) & 0xFFu)
 #define VX_BVH_NODE_COUNT                uint(u_Frame.counts.y)
 #define VX_BVH_MIN(n)                    u_Bvh.nodes[(n)].bmin
