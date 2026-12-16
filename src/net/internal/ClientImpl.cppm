@@ -529,5 +529,11 @@ namespace vortex::net {
         void ApplyPending();
 
         void Receive();
+        void Take(TransportEvent& e);
+        /// The Welcome of a land region and the event messages after it, in order, until ClientSettings::landMapReady:
+        /// nothing after a Welcome is read before it. The transport is polled meanwhile, so the server keeps this client.
+        std::deque<TransportEvent> heldForLand;
+        bool HoldForLandMap(TransportEvent& e);
+        bool AwaitsLandMap() const { return state == ClientState::Joining && !heldForLand.empty(); }
     };
 }

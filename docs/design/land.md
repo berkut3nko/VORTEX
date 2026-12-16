@@ -718,7 +718,10 @@ today's generator".
   compares (`sim::CheckRegionLand`): equal baked hashes attach its map and it plays on; otherwise it fails with the
   reason - its map files differ (the source hashes differ), the same files bake to another map (another build of the
   bake), or it has no map. The game bakes `--land DIR` (default `assets/world`) in the background from the start of
-  a `--connect` / `--join` run, so the Welcome waits only for what is left of it; it then exits 1 with `Session:
+  a `--connect` / `--join` run, so the Welcome waits only for what is left of it. During that wait
+  (`ClientSettings::landMapReady`, `Client::AwaitsLandMap`) the client keeps the Welcome and the event messages after
+  it in order and polls its connection, so a bake longer than ENet's 10 s peer timeout does not lose the session, and
+  the game's 15 s answer limit does not count it. A map that differs makes the game exit 1 with `Session:
   HOST answered, and this client could not take its session`. `vortex_bot --land DIR` bakes before it connects;
   vortex_server's own bots share the server's map.
 - **Builds:** `voxel::kLandGoldenHash` (the three golden hashes) is part of `buildHash`: builds that bake or sample

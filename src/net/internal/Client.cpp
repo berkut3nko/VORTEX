@@ -212,133 +212,159 @@ namespace vortex::net {
         }
     }
 
+    bool Client::Impl::HoldForLandMap(TransportEvent& e) {
+        if (e.type != TransportEvent::Type::Received || e.peer != server) return false;
+        const std::optional<MessageType> type = PeekType(e.data);
+        if (heldForLand.empty()) {
+            if (!settings.landMapReady || state != ClientState::Joining || e.channel != Channel::Events || type != MessageType::Welcome)
+                return false;
+            Welcome w;
+            if (!Decode(e.data, w) || w.region.generator != sim::RegionGenerator::Land || settings.landMapReady()) return false;
+            Log::Info("Client: the server answered; the join waits for this client's own world map");
+        } else {
+            // Bulk may come before the Welcome in any join; a refusal ends the wait.
+            if (e.channel == Channel::Bulk || type == MessageType::Refuse) return false;
+            if (e.channel == Channel::State) return true;   // a lossy channel: the next snapshot replaces it
+        }
+        heldForLand.push_back(std::move(e));
+        return true;
+    }
+
     void Client::Impl::Receive() {
+        if (AwaitsLandMap() && settings.landMapReady()) {
+            std::deque<TransportEvent> held = std::move(heldForLand);
+            heldForLand.clear();
+            for (TransportEvent& e : held) Take(e);
+        }
         TransportEvent e;
-        while (transport.Poll(e)) {
-            if (state == ClientState::Failed || state == ClientState::Refused) continue;
-            switch (e.type) {
-                case TransportEvent::Type::Connected:
-                    if (state == ClientState::Connecting) {
-                        server = e.peer;
-                        Hello hello;
-                        hello.buildHash = buildHash;
-                        hello.name = settings.playerName;
-                        transport.Send(server, Channel::Events, Encode(hello));
-                        state = ClientState::Joining;
-                    }
-                    break;
-                case TransportEvent::Type::Disconnected:
-                    // While connecting there is no server peer yet: the connection failed.
-                    if (state == ClientState::Connecting) {
-                        state = ClientState::Closed;
-                    } else if (e.peer == server && state != ClientState::Refused) {
-                        state = ClientState::Closed;
-                        server = 0;
-                    }
-                    break;
-                case TransportEvent::Type::Received: {
-                    if (e.peer != server) break;
-                    const std::optional<MessageType> type = PeekType(e.data);
-                    if (!type) break;
-                    if (e.channel == Channel::State) {
-                        // Unreliable: only snapshots come this way (lost, duplicated, reordered; a
-                        // stale one updates nothing). Anything else here is counted and ignored:
-                        // the stream that must not be corrupted is the events channel.
-                        if (*type == MessageType::Snapshot &&
-                            (state == ClientState::Joining || state == ClientState::Welcomed || state == ClientState::Playing))
-                            OnSnapshot(e.data);
-                        else
-                            ++stats.malformedSnapshots;
-                        break;
-                    }
-                    if (*type == MessageType::Refuse) {
-                        Refuse r;
-                        refusal = Decode(e.data, r) ? r.reason : RefuseReason::Malformed;
-                        state = ClientState::Refused;
-                        Log::Warn("Client: the server refused the session: {}", ToString(refusal));
-                        Leave();
-                        return;
-                    } else if (*type == MessageType::Welcome && state == ClientState::Joining) {
-                        OnWelcome(e.data);
-                    } else if (e.channel == Channel::Bulk) {
-                        // ChunkData, BaselineEntity, BaselineEnd: decoded when processed (attached). The
-                        // bulk channel is not ordered against the events channel: its first message
-                        // may arrive before the Welcome.
-                        if (state != ClientState::Joining && state != ClientState::Welcomed && state != ClientState::Playing) break;
-                        stats.bulkBytes += e.data.size();
-                        pendingBulk.push_back(std::move(e.data));
-                    } else if (*type == MessageType::EventBatch) {
-                        EventBatch batch;
-                        if (!Decode(e.data, batch)) return Fail("malformed event batch");
-                        stats.eventBytes += e.data.size();
-                        uint32_t opSeqs = 0;
-                        for (const Event& event : batch.events) opSeqs += OpSeqsOf(event);
-                        if (opSeqs > 0) serverLast = std::max(serverLast, batch.firstOpSeq + opSeqs - 1);
-                        pending.push_back(std::move(batch));
-                    } else if (*type == MessageType::WindowAck) {
-                        WindowAck ack;
-                        if (!Decode(e.data, ack)) return Fail("malformed WindowAck");
-                        pending.push_back(std::move(ack));
-                    } else if (*type == MessageType::HashCheck) {
-                        HashCheck check;
-                        if (!Decode(e.data, check)) return Fail("malformed HashCheck");
-                        pending.push_back(std::move(check));
-                    } else if (*type == MessageType::EntityCheck) {
-                        EntityCheck check;
-                        if (!Decode(e.data, check)) return Fail("malformed EntityCheck");
-                        pending.push_back(check);
-                    } else if (*type == MessageType::EntityList) {
-                        EntityList list;
-                        if (!Decode(e.data, list)) return Fail("malformed EntityList");
-                        pending.push_back(std::move(list));
-                    } else if (*type == MessageType::Roster) {
-                        // [wp-7] The fight's messages are taken on receipt (fight.md "Wire"), not by opSeq.
-                        if (!Decode(e.data, roster)) return Fail("malformed Roster");
-                    } else if (*type == MessageType::PartyInvite) {
-                        // [world-4] taken on receipt (open-world.md "Parties").
-                        PartyInvite invite;
-                        if (!Decode(e.data, invite)) return Fail("malformed PartyInvite");
-                        partyInvite = invite.slot;
-                        ++partyInvites;
-                    } else if (*type == MessageType::GoblinStates) {
-                        // [chr-3] Taken on receipt (the events channel keeps the order).
-                        GoblinStates states;
-                        if (!Decode(e.data, states)) return Fail("malformed GoblinStates");
-                        goblins = std::move(states);
-                        ++goblinMessages;
-                    } else if (*type == MessageType::FoeThrows) {
-                        // [foe-3] Taken on receipt: the game draws each throw's arc and ring (TakeFoeThrows).
-                        FoeThrows thrown;
-                        if (!Decode(e.data, thrown)) return Fail("malformed FoeThrows");
-                        for (const sim::FoeThrow& t : thrown.throws)
-                            if (foeThrows.size() < 64) foeThrows.push_back(t);
-                        foeThrowsTotal += static_cast<uint32_t>(thrown.throws.size());
-                    } else if (*type == MessageType::PartyUpdate) {
-                        if (!Decode(e.data, party)) return Fail("malformed PartyUpdate");
-                    } else if (*type == MessageType::QuestState) {
-                        if (!Decode(e.data, quests)) return Fail("malformed QuestState");
-                    } else if (*type == MessageType::RoundUpdate) {
-                        if (!Decode(e.data, roundState)) return Fail("malformed RoundUpdate");
-                    } else if (*type == MessageType::SiegeMark) {
-                        SiegeMark mark;
-                        if (!Decode(e.data, mark)) return Fail("malformed SiegeMark");
-                        siegeMarks[mark.mark] = mark;
-                    } else if (*type == MessageType::KillNotice) {
-                        KillNotice kill;
-                        if (!Decode(e.data, kill)) return Fail("malformed KillNotice");
-                        kills.push_back(kill);
-                        while (kills.size() > 32) kills.pop_front();
-                    } else if (*type == MessageType::TerrainAck) {
-                        // Only for a terrain-mode WindowUpdate (stage 7b M-b).
-                        if (!terrainMode) return Fail("a TerrainAck for a window this client did not send in terrain mode");
-                        TerrainAck ack;
-                        if (!Decode(e.data, ack)) return Fail("malformed TerrainAck");
-                        ++stats.terrainAcks;
-                        stats.terrainAckBytes += e.data.size();
-                        pending.push_back(std::move(ack));
-                    }
+        while (transport.Poll(e))
+            if (!HoldForLandMap(e)) Take(e);
+    }
+
+    void Client::Impl::Take(TransportEvent& e) {
+        if (state == ClientState::Failed || state == ClientState::Refused) return;
+        switch (e.type) {
+            case TransportEvent::Type::Connected:
+                if (state == ClientState::Connecting) {
+                    server = e.peer;
+                    Hello hello;
+                    hello.buildHash = buildHash;
+                    hello.name = settings.playerName;
+                    transport.Send(server, Channel::Events, Encode(hello));
+                    state = ClientState::Joining;
+                }
+                break;
+            case TransportEvent::Type::Disconnected:
+                // While connecting there is no server peer yet: the connection failed.
+                if (state == ClientState::Connecting) {
+                    state = ClientState::Closed;
+                } else if (e.peer == server && state != ClientState::Refused) {
+                    state = ClientState::Closed;
+                    server = 0;
+                }
+                break;
+            case TransportEvent::Type::Received: {
+                if (e.peer != server) break;
+                const std::optional<MessageType> type = PeekType(e.data);
+                if (!type) break;
+                if (e.channel == Channel::State) {
+                    // Unreliable: only snapshots come this way (lost, duplicated, reordered; a
+                    // stale one updates nothing). Anything else here is counted and ignored:
+                    // the stream that must not be corrupted is the events channel.
+                    if (*type == MessageType::Snapshot &&
+                        (state == ClientState::Joining || state == ClientState::Welcomed || state == ClientState::Playing))
+                        OnSnapshot(e.data);
+                    else
+                        ++stats.malformedSnapshots;
                     break;
                 }
+                if (*type == MessageType::Refuse) {
+                    Refuse r;
+                    refusal = Decode(e.data, r) ? r.reason : RefuseReason::Malformed;
+                    state = ClientState::Refused;
+                    Log::Warn("Client: the server refused the session: {}", ToString(refusal));
+                    Leave();
+                    return;
+                } else if (*type == MessageType::Welcome && state == ClientState::Joining) {
+                    OnWelcome(e.data);
+                } else if (e.channel == Channel::Bulk) {
+                    // ChunkData, BaselineEntity, BaselineEnd: decoded when processed (attached). The
+                    // bulk channel is not ordered against the events channel: its first message
+                    // may arrive before the Welcome.
+                    if (state != ClientState::Joining && state != ClientState::Welcomed && state != ClientState::Playing) break;
+                    stats.bulkBytes += e.data.size();
+                    pendingBulk.push_back(std::move(e.data));
+                } else if (*type == MessageType::EventBatch) {
+                    EventBatch batch;
+                    if (!Decode(e.data, batch)) return Fail("malformed event batch");
+                    stats.eventBytes += e.data.size();
+                    uint32_t opSeqs = 0;
+                    for (const Event& event : batch.events) opSeqs += OpSeqsOf(event);
+                    if (opSeqs > 0) serverLast = std::max(serverLast, batch.firstOpSeq + opSeqs - 1);
+                    pending.push_back(std::move(batch));
+                } else if (*type == MessageType::WindowAck) {
+                    WindowAck ack;
+                    if (!Decode(e.data, ack)) return Fail("malformed WindowAck");
+                    pending.push_back(std::move(ack));
+                } else if (*type == MessageType::HashCheck) {
+                    HashCheck check;
+                    if (!Decode(e.data, check)) return Fail("malformed HashCheck");
+                    pending.push_back(std::move(check));
+                } else if (*type == MessageType::EntityCheck) {
+                    EntityCheck check;
+                    if (!Decode(e.data, check)) return Fail("malformed EntityCheck");
+                    pending.push_back(check);
+                } else if (*type == MessageType::EntityList) {
+                    EntityList list;
+                    if (!Decode(e.data, list)) return Fail("malformed EntityList");
+                    pending.push_back(std::move(list));
+                } else if (*type == MessageType::Roster) {
+                    // [wp-7] The fight's messages are taken on receipt (fight.md "Wire"), not by opSeq.
+                    if (!Decode(e.data, roster)) return Fail("malformed Roster");
+                } else if (*type == MessageType::PartyInvite) {
+                    // [world-4] taken on receipt (open-world.md "Parties").
+                    PartyInvite invite;
+                    if (!Decode(e.data, invite)) return Fail("malformed PartyInvite");
+                    partyInvite = invite.slot;
+                    ++partyInvites;
+                } else if (*type == MessageType::GoblinStates) {
+                    // [chr-3] Taken on receipt (the events channel keeps the order).
+                    GoblinStates states;
+                    if (!Decode(e.data, states)) return Fail("malformed GoblinStates");
+                    goblins = std::move(states);
+                    ++goblinMessages;
+                } else if (*type == MessageType::FoeThrows) {
+                    // [foe-3] Taken on receipt: the game draws each throw's arc and ring (TakeFoeThrows).
+                    FoeThrows thrown;
+                    if (!Decode(e.data, thrown)) return Fail("malformed FoeThrows");
+                    for (const sim::FoeThrow& t : thrown.throws)
+                        if (foeThrows.size() < 64) foeThrows.push_back(t);
+                    foeThrowsTotal += static_cast<uint32_t>(thrown.throws.size());
+                } else if (*type == MessageType::PartyUpdate) {
+                    if (!Decode(e.data, party)) return Fail("malformed PartyUpdate");
+                } else if (*type == MessageType::QuestState) {
+                    if (!Decode(e.data, quests)) return Fail("malformed QuestState");
+                } else if (*type == MessageType::RoundUpdate) {
+                    if (!Decode(e.data, roundState)) return Fail("malformed RoundUpdate");
+                } else if (*type == MessageType::SiegeMark) {
+                    SiegeMark mark;
+                    if (!Decode(e.data, mark)) return Fail("malformed SiegeMark");
+                    siegeMarks[mark.mark] = mark;
+                } else if (*type == MessageType::KillNotice) {
+                    KillNotice kill;
+                    if (!Decode(e.data, kill)) return Fail("malformed KillNotice");
+                    kills.push_back(kill);
+                    while (kills.size() > 32) kills.pop_front();
+                } else if (*type == MessageType::TerrainAck) {
+                    // Only for a terrain-mode WindowUpdate (stage 7b M-b).
+                    if (!terrainMode) return Fail("a TerrainAck for a window this client did not send in terrain mode");
+                    TerrainAck ack;
+                    if (!Decode(e.data, ack)) return Fail("malformed TerrainAck");
+                    ++stats.terrainAcks;
+                    stats.terrainAckBytes += e.data.size();
+                    pending.push_back(std::move(ack));
+                }
+                break;
             }
         }
     }
@@ -553,6 +579,7 @@ namespace vortex::net {
     const TickClock& Client::Clock() const { return m_Impl->clock; }
 
     ClientState Client::State() const { return m_Impl->state; }
+    bool Client::AwaitsLandMap() const { return m_Impl->AwaitsLandMap(); }
     RefuseReason Client::RefusalReason() const { return m_Impl->refusal; }
     const sim::RegionDesc& Client::Region() const { return m_Impl->welcome.region; }
     glm::dvec3 Client::Spawn() const { return m_Impl->welcome.spawn; }
