@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| Status | Designed 2026-12-10. `[pz-1]` built 2026-12-10 (offline: the device core and the `rune-pair` shrine; "[pz-1] as built" below). `[pz-2]` built 2026-12-15 (devices in a session, five more templates; "[pz-2] as built" below). `[pz-3]` built 2026-12-15 (quests, the tally board, the save file, the second hint line; "[pz-3] as built" below). |
+| Status | Designed 2026-12-10. `[pz-1]` built 2026-12-10 (offline: the device core and the `rune-pair` shrine; "[pz-1] as built" below). `[pz-2]` built 2026-12-15 (devices in a session, five more templates; "[pz-2] as built" below). `[pz-3]` built 2026-12-15 (quests, the tally board, the save file, the second hint line; "[pz-3] as built" below). `[pz-4]` built 2026-12-16 (five more templates, the crate hatch, the fizzle; "[pz-4] as built" below). |
 | Decided | - The owner, 2026-12-10, verbatim: "design volumetric fog, more structures, more physical simulations/interactions, traps, harder Summit parkour, make it as quest game of applying right spells, deesign puzzles as in Genshin Impact".<br>- Us (this design, 2026-12-10): puzzles use the genre's well-known ideas (element switches, braziers, frozen crossings, wind, plates and weights, timed trials, a chain of seals that opens a reward). Every puzzle is ours: made of Shredborne's 16 spells, its voxel ids, its mechanisms and its land. We copy no other game's puzzles, names or look.<br>- Us: open questions 1-10 below are settled with the recommended answer when their stage starts, unless the owner objects. |
-| Next | `[ascent-1]` (seals and keys at the summit tower) or `[pz-4]` (more kinds of puzzle): ROADMAP "Next", "Play design". |
+| Next | `[ascent-1]` (seals and keys at the summit tower) or `[pz-5]` (places in the world): ROADMAP "Next", "Play design". |
 | Open | "Open questions" 1-10, each with the recommended answer (settled for `[pz-1]`: [history/puzzles/pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md)). |
-| History | - [history/puzzles/pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md): `[pz-1]` as built, the open questions settled, the decisions taken while building<br>- [history/puzzles/pz-2-2026-12-15.md](../history/puzzles/pz-2-2026-12-15.md): `[pz-2]`, the decisions and the review<br>- [history/puzzles/pz-3-2026-12-15.md](../history/puzzles/pz-3-2026-12-15.md): `[pz-3]`, the decisions and the review |
+| History | - [history/puzzles/pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md): `[pz-1]` as built, the open questions settled, the decisions taken while building<br>- [history/puzzles/pz-2-2026-12-15.md](../history/puzzles/pz-2-2026-12-15.md): `[pz-2]`, the decisions and the review<br>- [history/puzzles/pz-3-2026-12-15.md](../history/puzzles/pz-3-2026-12-15.md): `[pz-3]`, the decisions and the review<br>- [history/puzzles/pz-4-2026-12-16.md](../history/puzzles/pz-4-2026-12-16.md): `[pz-4]`, the decisions and the review |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate; every (e) names the measurement that replaces it. Code read at engine `81b2fb1` (protocol 32, `sim::kPlayerRuleRevision` 10); the summit tower at slot1 engine `1f4487e`. |
 
 Related: [magic.md](magic.md) (the 16 spells, "Readability rules", "Combos and counters": the states puzzles read),
@@ -58,9 +58,9 @@ summit tower design on `feature/summit-tower` (`summit-tower.md`, stages tower-1
 | Timed trials | **Trial**: a start plate opens a seal for N seconds (`autoReturnTicks`); reach the goal before it closes | the movement spells: Dash, Updraft, Meteor Leap, Rising Spire |
 | A chain of seals | **Vault**: a door with up to 8 required seals; it opens when every required seal is open | each seal's own puzzle |
 | Restoring a mechanism | **Mould**: a socket that wants metal; fills as knit or slag voxels land in it | Molten Pour (a Flow fills a basin), Rebar Lance (pegs into an eye socket), Barricade Wave |
-| Breaking a seal | **Shatter seal**: warded stone that only rimed stone in front of it lets break | Frost first (Shatter Spike, Flash Freeze), then Punch or Meteor Leap's slam, or a blast |
+| Breaking a seal | **Shatter seal**: warded stone that breaks for good only while it is frozen | Frost first (Shatter Spike), then Punch or another blow |
 | Burning a way | **Brush, web, plank barricade**: flammable ids that block a passage | Thermal; careful: fire spreads to the rope bridge you also need |
-| Melting | **Old ice**: authored, permanent ice (`ice_old`) that holds a key or blocks a door | Thermal (Heat melts it); Pierce bores through but leaves the key in it |
+| Melting | **Old ice**: authored, permanent ice (`ice_old`) that holds a key or blocks a door | Thermal (Heat melts it); no blast and no Pierce goes through it |
 | Light and dark | **Warden lantern**: a lantern that clears the mist chamber round it while lit ([fog.md](fog.md) "Puzzle fog") | Thermal lights it; Punch blows a gap in the mist for a few seconds |
 
 ## Devices
@@ -112,7 +112,8 @@ blast can deepen a pit or a floor past its sensor's box.
 | `Weight` | sum in kg >= threshold: a player's feet in the box = 80; a body whose middle is in the box = the sum of its voxels' densities / the voxels of 1 m^3 (`sim::BodyWeight`, integer); conjured voxels (knit, slag, ice; no film) in the box weigh 1/8 of their density | players, bodies, voxel ids |
 | `Presence` | a player's feet in the box (count >= threshold, default 1) | players |
 | `Solid` | any solid voxel id in the box >= threshold (a plugged vent or a filled gap) | voxel ids |
-| `Clear` | no solid voxel in the box (a cut, a burned barricade, a melted block) | voxel ids |
+| `Clear` | fewer solid voxels than the threshold in the box, by default none (a cut, a burned barricade, a melted block) | voxel ids |
+| `Shatter` | threshold or more voxels that were frozen at the last test are gone now: matter that broke while it was frozen | the smaller of the lost frozen ids and the lost solid ids |
 
 - **When a sensor is tested.** Not every tick. A voxel sensor tests when a chunk under its box changes
   (`World::ChunkRevision`, the island search's own trigger; the sensor keeps the last revision it saw). A `Wind` sensor
@@ -208,8 +209,9 @@ second, and a use of the board at once:
    before the threshold is met: `p = 512 * count / threshold`, lit = 1024); full glow = done; a slow pulse = timed and
    running out (the last 3 s of `holdTicks`). Material ids, no new pass.
 3. **Feedback for a wrong try.** A spell of the wrong element on a rune gives a short "fizzle" (a grey puff and a
-   dull click; audio.md event `PuzzleFizzle`) and no progress. The server sends nothing new: the client shows it when
-   it presents a cast whose box meets a device of another element.
+   dull click) and no progress. The server sends nothing new: the client shows it when it presents the landing of a cast
+   at most 3.5 m from a dark device of another element, with no device there, dark or lit, that the spell's element lights, and at most once a second
+   (`sim::SpellFizzles`). A Dash and a Meteor Leap never fizzle.
 4. **The hint ladder on the HUD** (`DrawContextPrompt`, the summit tower guide's line, client only): within 4 m of an
    unsolved device the top line names it (`FROST BASIN`); after 60 s within 12 m of it with no progress a second line
    names a spell that solves it (`TRY FLASH FREEZE [3]`, the hotbar slot or `[C]`); settings can turn the second line
@@ -225,8 +227,7 @@ second, and a use of the board at once:
   solves it (the summit tower's rule: the guide teaches, it does not forbid).
 - **No soft lock.** Every device returns to a state from which the puzzle can be solved: fire burns out, conjured
   matter expires, timed seals close, `InOrder` resets. A puzzle whose solution consumes something (a crate) has a
-  crate spawner (a hatch that drops a new crate when the old one is gone, at most one live: `[pz-4]`). No template of
-  `[pz-2]` consumes anything.
+  hatch ("The crate hatch" below).
 - **Cheap to stand next to.** At most 12 devices per site, at most 2 awake bodies per site.
 - **Fair in a session.** Anyone near can help or hinder. A player may relight a brazier another player doused: the
   open world's way. A party solves together; the tally goes to every member within 16 m.
@@ -245,7 +246,7 @@ second, and a use of the board at once:
 - **Variation** comes from the site's integer hash (which of 3 layouts, which element pair), never from randomness.
 - **Templates of the first set** (`[pz-1]`, `[pz-4]`): `rune-pair` (two runes of two elements open a seal),
   `brazier-ring` (4 braziers lit within 20 s), `frozen-channel`, `vane-shaft`, `weight-plate` (a plate that wants more than
-  one player's weight), `timed-run`, `mould`, `shatter-seal`, `burn-way` (brush in front of a rope bridge), `old-ice-key`,
+  one player's weight), `timed-run`, `mould`, `shatter-seal`, `burn-way` (a thicket in a tunnel), `old-ice-key`,
   `mist-lanterns` (after `[fog-5]`), `vault-of-three` (the chain).
 
 ## Proof of solvability
@@ -327,6 +328,11 @@ The device core, offline only (`vortex.sim:puzzle`, `src/sim/Puzzle.cppm`; the g
 | `weight-plate` | a plate (120 kg) | Barricade Wave from the floor beside it; 2 players or a heavy crate also do |
 | `vane-shaft` | a vane 5.5 m up a chimney, wanted half a turn on | 2 Updrafts (a Rising Spire's launch also turns it) |
 | `vault-of-three` | 3 runes in the order of their gold pips | Barricade Wave, Pitchfall, Flash Freeze |
+| `timed-run` | 2 plates for feet, 18 m apart; the first stays down for 2.1 s | a Dash from the first, then a run |
+| `mould` | 2 moulds that want metal: a pit, and a vat 1 m deep with its mouth 2.5 m up | 2 Molten Pours, the second lobbed against the wall behind the vat |
+| `shatter-seal` | a brick panel and 2 runes, in order: frozen, then broken | Shatter Spike, Punch |
+| `burn-way` | a thicket in a tunnel (it must burn), a plate for feet behind it | Fireball, then a walk through the burned tunnel |
+| `old-ice-key` | a crate of 371 kg on a shelf of old ice, over a plate (250 kg) | a Fireball at the shelf from below |
 
 ## [pz-3] as built
 
@@ -345,6 +351,39 @@ The device core, offline only (`vortex.sim:puzzle`, `src/sim/Puzzle.cppm`; the g
 - **Checks.** `Quests.*`, `PuzzleHelp.*` (sim), `QuestWire.*`, `QuestSession.*`, `PuzzleSession.*` (net), `GameSettings.*`,
   `SettingsPage.*` (core). Gate G37 plays the chain with a bot under 5 % loss (`vortex_server --bot-quests`). Pictures:
   `--camera tally-board`, `--quests-done N` (docs/verify.md). Owner check 83.
+
+## [pz-4] as built
+
+- **The templates** are in the table above. The bodies and the wire are unchanged (protocol 38). `MaterialTableHash` moves with
+  `ice_old` (fixed id 128), and `sim::PuzzleTableHash` with the templates.
+- **`ice_old`** is authored ice: it never melts with time, Frost does not change it, no blast breaks it (hardness 7.5). Heat
+  turns it to air. Nothing in the generated land uses it.
+- **`Shatter`.** The sensor compares two tests of its box. It counts matter that was frozen and is gone, so ice that melts or
+  stone that thaws does not count. Any blow that breaks the frozen panel does.
+- **A plate for feet only** (`timed-run`, `burn-way`) has a `Presence` sensor: a wall or a crate on it does nothing.
+- **`PuzzleStep::run`** makes a solution's walk a run.
+- **Fuel.** `burn-way` gets its thatch back and `shatter-seal` its brick, as a brazier gets its timber, while the puzzle is not
+  solved and no player stands in the way.
+
+### The crate hatch
+
+`PuzzleHatchSpec` gives a template a crate on its perch. `StepPuzzles` makes it, at most 1 live crate for each hatch. A new one
+comes only after the old one is destroyed: when a blow takes a quarter of its weight, when it lies more than 8 m from its perch, 2 s
+after it left the perch while its ice is whole, or 10 s after it left the perch when the ice is gone. A crate that a player
+holds is never replaced, and none is made while matter fills its perch. A server asks `sim::TakePieceSlot` first and sends
+the crate as any other body; a full budget makes the hatch try again after 1 s. A site that is taken away takes its crate with
+it. A solved site makes no crate. A crate that stands on a plate does not go to rest, because Jolt keeps a body awake that
+touches a kinematic body: it costs 1 awake body until the site is taken away.
+
+### Other ways to solve them
+
+| Template | Also solves it | Does not |
+|---|---|---|
+| `timed-run` | 2 players; a Meteor Leap from the first plate | a run, a conjured wall on a plate |
+| `mould` | - | a Barricade Wave or a Rebar Lance: too little metal in the box |
+| `shatter-seal` | any blow that breaks 100 frozen voxels, also a charged Fireball | a blow on the dry panel; the blow first |
+| `burn-way` | any spell that lights the thatch | a cut through the thicket; a wall on the plate |
+| `old-ice-key` | any heat that leaves fewer than 48 of the shelf's 128 voxels | a blast, a Pierce, a Frost spell |
 
 ## The Ascent: the summit tower as a quest of the right spells
 
@@ -401,7 +440,7 @@ gusts, the fire jet and the swinging log on traps.md's devices.
 | `[pz-1]` | **The device core and one shrine, offline.** `sim::Sensor` (Heat, Cold, Metal, Wind, Presence, Clear), kinds `Rune` and `Seal` (the `requires` fan-in, `All` only), `sim::StepPuzzles`, `sim::PuzzleStore`, one template (`rune-pair`) stamped by `--puzzle-run rune-pair`, the glyph looks (4 lit and 4 dark material ids), the HUD's top hint line, `Puzzle:` lines. No wire (offline never encodes a mechanism). Est. 3-4 d | Built 2026-12-10 (offline; gate G34, owner check 72) | branch `feature/puzzle-core` | [pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md) |
 | `[pz-2]` | **Devices in a session and the first set.** The wire: kinds 7-11, the desc's puzzle block, protocol bump; `Brazier`, `Plate` (Weight, `sim::BodyWeight`), `Vane`, `InOrder` seals; `sim::DeviceSet` per zone; the server's `PuzzleStore`; reset by idle regeneration; `--bot-puzzle`; templates `brazier-ring`, `frozen-channel`, `weight-plate`, `vane-shaft`, `vault-of-three`. Est. 4-5 d | Built 2026-12-15 (protocol 37; gates G34 and G37, owner check 80) | branch `feature/pz-2` | [pz-2-2026-12-15.md](../history/puzzles/pz-2-2026-12-15.md) |
 | `[pz-3]` | **Quests and progress.** `sim::QuestBook`, step kinds, the tally board in the village chapel, `QuestState` (protocol bump), `quests.tsv` / `quests.cfg`, tallies on the HUD and the map, the second hint line and its setting | Built 2026-12-15 ("[pz-3] as built") | protocol 38 | [history/puzzles/pz-3-2026-12-15.md](../history/puzzles/pz-3-2026-12-15.md) |
-| `[pz-4]` | **More kinds of puzzle.** Templates `timed-run`, `mould`, `shatter-seal`, `burn-way`, `old-ice-key` (the `ice_old` id: `MaterialTableHash`), the crate hatch, the fizzle cue, gate G34. Est. 3-4 d | Designed | - | - |
+| `[pz-4]` | **More kinds of puzzle.** Templates `timed-run`, `mould`, `shatter-seal`, `burn-way`, `old-ice-key` (the `ice_old` id: `MaterialTableHash`), the crate hatch, the fizzle cue, gates G34 and G37 | Built 2026-12-16 ("[pz-4] as built"; owner check 89) | protocol 38 | [history/puzzles/pz-4-2026-12-16.md](../history/puzzles/pz-4-2026-12-16.md) |
 | `[pz-5]` | **Placement in the world.** The shrines of [structures.md](structures.md) `[site-2]` get their templates; 8 shrines on the starter region; `--bot-puzzle all` in a world session. Est. 2-3 d after `[site-2]` | Designed | - | - |
 | `[pz-6]` | **Tuning after the owner plays.** Thresholds, hold times, hint delays. Small | Designed | - | - |
 | `[ascent-1]` | **The Ascent's seals and learn lines.** Floor seals at the ends of the spiral's 9 sections, the roof seal with keys, `Ascent:` log lines; no new storey yet. Needs `[pz-3]` and tower-2 merged. Est. 2 d | Designed | - | - |

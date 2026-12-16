@@ -24,7 +24,7 @@ import :spell;
 import :worldop;
 import :mechanism;
 
-// Puzzles ([pz-1], [pz-2], engine/docs/design/puzzles.md): devices are mechanisms (MechanismKind Rune to Vane) that sensors
+// Puzzles ([pz-1], [pz-2], [pz-4], engine/docs/design/puzzles.md): devices are mechanisms (MechanismKind Rune to Vane) that sensors
 // drive. A sensor is a test of a box of the world: voxel ids, zones, weights or players' feet. The server (offline: the
 // game) decides; a client only shows its mechanism copies (ShowPuzzleGlyphs, PuzzleHintLine). Nothing here decides by a
 // float that could differ between machines. GPU-free.
@@ -40,8 +40,9 @@ export namespace vortex::sim {
         Presence = 5,   ///< players' feet in the box: count >= threshold
         Clear = 6,      ///< no collidable voxel in the box
         Weight = 7,     ///< kg in the box (players, bodies, conjured voxels): sum >= threshold
+        Shatter = 8,    ///< frozen matter broken: rimed voxels that became air since the last test, count >= threshold
     };
-    /// @brief "heat", "cold", "metal", "wind", "presence", "clear", "weight".
+    /// @brief "heat", "cold", "metal", "wind", "presence", "clear", "weight", "shatter".
     const char* ToString(SensorKind kind);
 
     /// @brief The largest box a sensor may test, voxels per axis (32: one chunk, at most 2 x 2 x 2 chunks touched).
@@ -67,12 +68,13 @@ export namespace vortex::sim {
     struct Sensor {
         SensorKind kind = SensorKind::Heat;
         glm::ivec3 min{0}, max{0};
-        uint16_t threshold = 1;          ///< voxels, feet or kg (Clear and Wind ignore it)
+        uint16_t threshold = 1;          ///< voxels, feet or kg; Clear holds with fewer solid voxels than this (Wind ignores it)
         uint16_t holdTicks = 1200;       ///< ticks the device stays lit after the condition stops (default 20 s)
         uint8_t armTicks = kSensorArmTicks;
     };
 
-    /// @brief Per world id: which voxel sensors count it (bit 0 Heat, 1 Cold, 2 Metal, 3 collidable for Clear).
+    /// @brief Per world id: which voxel sensors count it (bit 0 Heat, 1 Cold, 2 Metal, 3 collidable for Clear,
+    /// 4 authored matter with rime on it, 5 authored matter that takes rime: Shatter).
     struct SensorIds {
         std::array<uint8_t, 256> bits{};
         std::array<uint16_t, 256> conjured{};   ///< density (kg/m^3) of a conjured id that is no film, else 0 (Weight)
@@ -80,6 +82,9 @@ export namespace vortex::sim {
     /// @brief The ids of the palette: Heat = Burning or Hot flag; Cold = ice, floe, the rimed ids; Metal = the knit ids and
     /// slag; collidable = not air, not Liquid, Film or Foliage.
     SensorIds MakeSensorIds(const voxel::MaterialLibrary& materials, const voxel::WorldMaterials& m);
+    /// @brief Every chunk under [min, max) is loaded. A Clear and a Shatter sensor wait for it: a chunk that is not there
+    /// reads as air.
+    bool VoxelBoxLoaded(const voxel::World& world, const glm::ivec3& min, const glm::ivec3& max);
     /// @brief The voxels of `kind` (Heat, Cold, Metal; Clear counts collidable voxels) in [min, max) (unloaded voxels are air).
     uint32_t CountSensorVoxels(const voxel::World& world, const SensorIds& ids, SensorKind kind, const glm::ivec3& min, const glm::ivec3& max);
     /// @brief The voxels of 1 m^3 (512 at 0.125 m): the divisor of the integer weights.
@@ -117,6 +122,7 @@ export namespace vortex::sim {
     struct PuzzleStep {
         glm::dvec3 stand{0.0};      ///< world metres: the feet
         bool walk = false;          ///< the way there is part of the puzzle: walked in a straight line, never placed
+        bool run = false;           ///< a walk at run speed
         bool cast = true;
         int32_t device = -1;        ///< the device this step lights (-1: none alone)
         SpellId spell = 0;
@@ -124,11 +130,28 @@ export namespace vortex::sim {
         uint32_t waitTicks = 60;    ///< ticks after the cast (or the arrival) before the next step
     };
 
+    /// @brief A crate hatch ([pz-4], puzzles.md "The crate hatch"): the place where a crate stands at the start and where a
+    /// new one appears when the old one is gone. At most one live crate for each hatch.
+    struct PuzzleHatchSpec {
+        std::shared_ptr<voxel::VoxelModel> model;
+        glm::ivec3 perch{0};          ///< world voxel of the crate's minimum corner
+        uint32_t device = 0;          ///< the Clear device whose matter carries the crate
+    };
+    /// @brief A crate farther from its perch than this is replaced, metres.
+    inline constexpr double kHatchLeashMetres = 8.0;
+    /// @brief Ticks a crate lies off its perch, its carrier still whole, before it is replaced.
+    inline constexpr uint32_t kHatchReturnTicks = 120;
+    /// @brief The same once its carrier is gone and the crate lies somewhere near: time to lift it onto its plate.
+    inline constexpr uint32_t kHatchIdleTicks = 600;
+    /// @brief Ticks between two tries to make a crate.
+    inline constexpr uint32_t kHatchRetryTicks = 60;
+
     /// @brief A puzzle template placed in the world (puzzles.md "Authoring: templates as data").
     struct PuzzleTemplate {
         std::string name;
         RegionTemplate region;                  ///< the shrine's matter (ops) and its devices' mechanisms
         std::vector<PuzzleDeviceSpec> devices;
+        std::vector<PuzzleHatchSpec> hatches;
         std::vector<PuzzleStep> solution;
         uint32_t solveTicks = 0;                ///< the solution's ticks: the seal must be open within these + 10 %
         glm::ivec3 min{0}, max{0};              ///< world voxels: the box of its matter [min, max)
@@ -138,7 +161,7 @@ export namespace vortex::sim {
     };
 
     /// @brief The template names, in order ("rune-pair", "brazier-ring", "frozen-channel", "weight-plate", "vane-shaft",
-    /// "vault-of-three").
+    /// "vault-of-three", "timed-run", "mould", "shatter-seal", "burn-way", "old-ice-key").
     std::span<const std::string_view> PuzzleTemplateNames();
     /**
      * @brief Builds template `name` with its floor's middle at voxel `origin` (a level pad, cleared 7 m up and founded
@@ -201,6 +224,8 @@ export namespace vortex::sim {
         uint32_t lastHeld = 0;      ///< last tick the condition held
         uint32_t lastPresence = 0;  ///< last tick a Presence or Weight sensor was tested
         uint32_t conjured = 0;      ///< Weight: the conjured matter's kg at the last voxel test
+        uint32_t rimed = 0;         ///< Shatter: authored voxels with rime at the last test
+        uint32_t matter = 0;        ///< Shatter: authored voxels that take rime, with and without it, at the last test
         uint32_t changed = 0;       ///< last tick a chunk under the box changed
         bool fuelDue = false;       ///< the fuel box may have lost matter since `changed`
         bool lit = false;           ///< at its end (or going there); a vane at its wanted quarter; a seal open
@@ -208,11 +233,23 @@ export namespace vortex::sim {
         int16_t shown = -1;         ///< the target of the device's newest segment
     };
 
+    /// @brief A crate hatch as one simulation holds it.
+    struct PuzzleHatch {
+        PuzzleHatchSpec spec;
+        scene::Entity crate = scene::kNoEntity;
+        uint32_t nextTry = 0;      ///< no crate is made before this tick
+        uint32_t onPerch = 0;      ///< the last tick the crate stood on its perch or was in a hand
+        uint32_t made = 0;         ///< crates made
+        std::shared_ptr<const voxel::VoxelModel> weighed;   ///< the crate's model that `whole` was decided for
+        bool whole = false;        ///< it has three quarters of its weight or more
+    };
+
     /// @brief A placed template: its key (the store's) and its devices.
     struct PuzzleSite {
         uint32_t key = 0;
         std::string name;
         std::vector<PuzzleDevice> devices;
+        std::vector<PuzzleHatch> hatches;
         std::vector<scene::Entity> lights;   ///< the template's lights (destroyed with the site)
         uint32_t stampedTick = 0;
         bool solved = false;        ///< every seal open
@@ -236,6 +273,7 @@ export namespace vortex::sim {
         SensorIds ids;
         bool idsReady = false;
         PuzzleStats stats;
+        std::vector<scene::Entity> crates;   ///< the crates the last StepPuzzles made: a server sends their spawns
     };
 
     /// @brief What a step changed: a device lit or went dark, a seal opened, a wrong order put a seal's inputs out.
@@ -263,7 +301,8 @@ export namespace vortex::sim {
      * that are due (a voxel sensor when a chunk under its box changed, Wind every tick, Presence and Weight every
      * kPresenceTestTicks), drives each device toward its end (lit after `armTicks` of the condition, dark `holdTicks`
      * after it stops; a vane by a quarter for a wind that starts while it stands), puts out the inputs of an ordered seal
-     * lit in a wrong order, opens each seal whose inputs are all lit, lays the worn matter of a dark device again, and keeps the
+     * lit in a wrong order, opens each seal whose inputs are all lit, lays the worn matter of a dark device again, makes the
+     * crate of each hatch that has none (`Puzzles::crates`; with replication only when TakePieceSlot gives a slot), and keeps the
      * store. Segments start at `tick + leadTicks` and go to `changes` when given. Operations go to `ops` when given (a
      * server applies and emits them), else they are applied here. `feet`: every player's feet.
      */
@@ -327,4 +366,13 @@ export namespace vortex::sim {
     /// @brief The HUD's top hint line (puzzles.md "Readability" 4): the nearest device that is not lit within `radius`
     /// metres of `feet` ("THERMAL BASIN", "SEAL: 1 OF 2 LIT", "SEAL: 1 OF 3 LIT, IN ORDER"); empty when there is none.
     std::string PuzzleHintLine(const Simulation& simulation, const glm::vec3& feet, uint32_t tick, double radius = 4.0);
+    /// @brief How near to a device's middle a spell must land to count as a try at it, metres.
+    inline constexpr double kFizzleMetres = 3.5;
+    /**
+     * @brief The cue for a try that does nothing (puzzles.md "Readability" 3): `spell` landed at `hit` (world metres) within
+     * kFizzleMetres of an unlit device, and no device that near answers its element.
+     * @details Slag is hot, so Molten Pour answers a Thermal device too. Read from the mechanisms alone, so it is the same
+     * offline and on a session client. A seal and a lit device are no targets.
+     */
+    bool SpellFizzles(const Simulation& simulation, SpellId spell, const glm::dvec3& hit, uint32_t tick);
 }

@@ -179,7 +179,7 @@ namespace vortex {
             } else if ((m.flags & voxel::MaterialFlag_Hot) != 0) {
                 look.kind = SiteKind::Hot;
                 look.heat = static_cast<uint8_t>(std::clamp(m.emissive / 5.0f, 0.1f, 1.0f) * 255.0f);
-            } else if (id == ids.ice || id == ids.floe || name.ends_with("_rimed")) {
+            } else if (id == ids.ice || id == ids.iceOld || id == ids.floe || name.ends_with("_rimed")) {
                 look.kind = SiteKind::Frost;
                 look.heat = 255;
             }

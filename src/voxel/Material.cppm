@@ -181,12 +181,17 @@ export namespace vortex::voxel {
         /// Ice Peaks' spikes (magic.md spell 14): conjured ice with foliage flags (no collider, weightless), so players and
         /// foes walk through them as through leaves. Appended after the glyphs; no land map holds it.
         uint8_t frostSpike = 0;
+        /// Old ice ([pz-4]): authored ice that never melts by itself. As hard as granite, so no blast and no bore takes it;
+        /// only Heat does. Not conjured, and no cold for a sensor. At the fixed id kIceOldId.
+        uint8_t iceOld = 0;
     };
 
     /// @brief The world palette id of the first cloth material (crimson, then ochre and indigo).
     inline constexpr uint8_t kClothFirstId = 99;
     /// @brief [pz-1] The world palette id of the first glyph material (the four dark glyphs, then the four lit ones).
     inline constexpr uint8_t kGlyphFirstId = 120;
+    /// @brief Old ice's id, after the glyphs'.
+    inline constexpr uint8_t kIceOldId = 128;
 
     /// @brief Fills the world palette with a starter set of natural and building materials.
     WorldMaterials RegisterDefaultWorldMaterials(MaterialLibrary& library);

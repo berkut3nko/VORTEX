@@ -1090,7 +1090,7 @@ namespace vortex::net {
         sim::PuzzleStore puzzleStore;                        ///< the state of every device, of every zone
         std::map<uint32_t, std::vector<uint32_t>> puzzleLights;   ///< site key -> the NetIds of its lights
         struct PuzzleServerStats {
-            uint64_t laid = 0, refused = 0, built = 0, removed = 0, forgotten = 0, solved = 0, lit = 0, dark = 0, wrongOrders = 0, moves = 0, ops = 0;
+            uint64_t laid = 0, refused = 0, built = 0, removed = 0, forgotten = 0, solved = 0, lit = 0, dark = 0, wrongOrders = 0, moves = 0, ops = 0, crates = 0;
             uint32_t maxLive = 0;                            ///< the most devices one zone held
             double maxLayMs = 0.0;                           ///< the longest a tick's lay of matter took
             double layMs = 0.0, stepMs = 0.0;                ///< all lays, all steps

@@ -260,7 +260,8 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   `sim::PuzzleStore` holds the state of every device, so a split, a merge or a zone's end loses nothing. A site's matter and
   a brazier's new fuel are ordinary terrain operations. The idle regeneration of a cell that a site meets takes it back to
   its start. Sensor counts and weights are integers. `sim::PuzzleTableHash` is in `buildHash`: a change of a template
-  refuses older builds. `Puzzles.*`, `Sensors.*`, `DeviceSet.*`, `PuzzleSession.*`,
+  refuses older builds. A hatch's crate ([pz-4]) is a replicated body that asks `sim::TakePieceSlot`; a hatch has at most 1 live
+  crate, and a site that is taken away destroys it. `Puzzles.*`, `Sensors.*`, `DeviceSet.*`, `PuzzleSession.*`,
   `Mechanisms.ThePuzzleBlockTravelsWithKindsSevenToEleven`.
 - Quests ([pz-3], `engine/docs/design/puzzles.md` "Quests and progress"): the server alone moves a player's `sim::QuestBook`,
   from the feet, the seals and a Use edge at the tally board; a client shows the newest `QuestState` and decides nothing. Both

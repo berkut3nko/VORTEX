@@ -1,4 +1,4 @@
-// Puzzles ([pz-1], [pz-2], engine/docs/design/puzzles.md "Proof of solvability"): the sensors against brute-force counts,
+// Puzzles ([pz-1], [pz-2], [pz-4], engine/docs/design/puzzles.md "Proof of solvability"): the sensors against brute-force counts,
 // the devices, and every template stamped on flat ground and solved by a player stepped by the movement
 // rule through the server's cast pipeline (sim::CastSpell, sim::RunScheduled), as the summit tower's pilot does. The
 // template opens with its stored solution, not without spells, not with the wrong element, and not with blasts, and it can
@@ -121,7 +121,7 @@ namespace {
 
         /// Walks in a straight line to `goal` (with `jump`, a jump every 20 ticks; else one when a step stops it, as a
         /// player does); the ticks it took, at most `limit`.
-        int WalkTo(const glm::dvec3& goal, int limit, bool jump = false) {
+        int WalkTo(const glm::dvec3& goal, int limit, bool jump = false, bool run = false) {
             uint8_t last = 0;
             int stuck = 0;
             glm::vec3 before = state.position;
@@ -141,6 +141,7 @@ namespace {
                     stuck = 0;
                 }
                 last = in.buttons;
+                if (run) in.buttons |= sim::PlayerButton_Run;
                 Tick(in);
             }
             return limit;
@@ -155,8 +156,20 @@ namespace {
             c.eye = glm::dvec3(state.position) + glm::dvec3(0.0, kEye, 0.0);
             c.dir = glm::vec3(glm::normalize(target - c.eye));
             c.casterState = &state;
+            c.chargePermille = sim::CastPermille(table, spell, 0);   // a tap, the weakest cast
             const std::vector<sim::SpellTarget> targets = {{1, 1, state.position}};
             return sim::CastSpell(simulation, table, c, ctx, targets);
+        }
+
+        /// The Spell button down for one tick, as a player presses it: the step starts the caster's own move (a Dash).
+        void PressSpell(sim::SpellId spell, const glm::dvec3& target) {
+            Tick();
+            sim::PlayerInput in;
+            in.buttons = sim::PlayerButton_Spell;
+            in.spell = spell;
+            const glm::dvec3 eye = glm::dvec3(state.position) + glm::dvec3(0.0, kEye, 0.0);
+            sim::AimAngles(glm::vec3(glm::normalize(target - eye)), in.yaw, in.pitch);
+            Tick(in);
         }
 
         /// Runs the template's solution with `spells` in place of its own (same length); the ticks to the seal's opening
@@ -166,7 +179,7 @@ namespace {
             for (size_t k = 0; k < this->t.solution.size(); ++k) {
                 const sim::PuzzleStep& step = this->t.solution[k];
                 if (step.walk) {
-                    t += WalkTo(step.stand, 400);
+                    t += WalkTo(step.stand, 400, false, step.run);
                     if (why) *why += "walked to z " + std::to_string(state.position.z) + " y " + std::to_string(state.position.y) + "; ";
                 } else {
                     Place(step.stand);
@@ -174,6 +187,7 @@ namespace {
                 }
                 if (step.cast) {
                     const sim::CastSpellResult r = Cast(spells[k], step.aim);
+                    if (spells[k] == sim::kDash) PressSpell(spells[k], step.aim);
                     if (r.refusal != sim::SpellRefusal::None && why)
                         *why += std::string("step ") + std::to_string(k) + " refused: " + sim::ToString(r.refusal) + "; ";
                     if (why && r.refusal == sim::SpellRefusal::None) *why += "step " + std::to_string(k) + " hit y " + std::to_string(r.hitQ.y) + " z " + std::to_string(r.hitQ.z) + "; ";
@@ -466,7 +480,7 @@ TEST(Puzzles, TheTemplateStampsTwoRunesAndASeal) {
     EXPECT_TRUE(sim::BuildPuzzleTemplate("rune-pair", s.ids, kVoxel, glm::ivec3(0), s.t));
     sim::PuzzleTemplate none;
     EXPECT_FALSE(sim::BuildPuzzleTemplate("no-such", s.ids, kVoxel, glm::ivec3(0), none));
-    EXPECT_EQ(sim::PuzzleTemplateNames().size(), 6u);
+    EXPECT_EQ(sim::PuzzleTemplateNames().size(), 11u);
     EXPECT_NE(sim::PuzzleTableHash(), 0u);
     EXPECT_EQ(sim::PuzzleTableHash(), sim::PuzzleTableHash());
 }
@@ -529,12 +543,15 @@ TEST(Puzzles, NoTemplateIsSolvedWithoutSpells) {
     }
 }
 
-TEST(Puzzles, WrongElementDoesNotSolve) {
+// The templates [from, to) of the list; in parts, for one part's time.
+static void ExpectWrongElementsFail(size_t from, size_t to) {
     // Each step's spell replaced by the same form's spell of each other element. Allowed alternates (puzzles.md: the
     // sensor reads world state, not the spell): Molten Pour's slag is hot, so it lights a Heat rune as Pitchfall does; a
     // Rising Spire launches what stands over it, so it turns a vane as an Updraft does.
     std::string refused;
-    for (const std::string_view name : sim::PuzzleTemplateNames()) {
+    const std::span<const std::string_view> names = sim::PuzzleTemplateNames();
+    for (size_t i = from; i < std::min(to, names.size()); ++i) {
+        const std::string_view name = names[i];
         Shrine base(name, false);
         ASSERT_TRUE(base.built);
         const std::vector<sim::SpellId> right = SolutionSpells(base.t);
@@ -552,13 +569,19 @@ TEST(Puzzles, WrongElementDoesNotSolve) {
                 std::string why;
                 EXPECT_EQ(s.Solve(spells, Budget(s.t), &why), 0) << name << ": step " << k << " with spell " << static_cast<int>(wrong);
                 // A refused cast proves nothing: every spell that the spot refuses is named here.
-                refused += why.find("refused") == std::string::npos ? std::string() : std::string(name) + " spell " + std::to_string(static_cast<int>(wrong)) + " " + why + "\n";
+                // A Rebar Lance does not reach the far plate of timed-run and does not go into old ice.
+                const bool lance = wrong == sim::kRebarLance && (name == "timed-run" || name == "old-ice-key");
+                refused += lance || why.find("refused") == std::string::npos ? std::string() : std::string(name) + " spell " + std::to_string(static_cast<int>(wrong)) + " " + why + "\n";
                 if (const int32_t d = s.t.solution[k].device; d >= 0)
                     EXPECT_FALSE(s.Device(static_cast<size_t>(d)).lit) << name << ": device " << d << " lit by spell " << static_cast<int>(wrong);
             }
     }
     EXPECT_EQ(refused, "");
 }
+
+TEST(Puzzles, WrongElementDoesNotSolve) { ExpectWrongElementsFail(0, 4); }
+TEST(Puzzles, WrongElementDoesNotSolveTheVanesTheVaultAndTheRun) { ExpectWrongElementsFail(4, 7); }
+TEST(Puzzles, WrongElementDoesNotSolveTheMouldThePanelTheThicketAndTheIce) { ExpectWrongElementsFail(7, 99); }
 
 // No soft lock after a fight in the shrine: blasts at every device, a rest, then the solution still opens the seal.
 TEST(Puzzles, ABlastedSiteIsStillSolvable) {
@@ -704,6 +727,266 @@ TEST(Puzzles, TheHintNamesTheNearestUnsolvedDevice) {
     EXPECT_EQ(sim::PuzzleHintLine(s.simulation, glm::vec3(s.Device(1).spec.middle) + glm::vec3(0.0f, -0.75f, 2.0f), 1), "FROST FACE");
     EXPECT_EQ(sim::PuzzleHintLine(s.simulation, glm::vec3(s.Device(2).spec.middle) + glm::vec3(0.0f, -1.25f, 1.5f), 1), "SEAL: 0 OF 2 LIT");
     EXPECT_EQ(sim::PuzzleHintLine(s.simulation, glm::vec3(s.t.region.spawn) + glm::vec3(0.0f, 0.0f, 20.0f), 1), "") << "far from every device";
+}
+
+// ---- More kinds of puzzle ------------------------------------------------------------------------------------------
+
+// timed-run: no run is fast enough, in either direction, with or without jumps; a run with one Dash is.
+TEST(Puzzles, ATimedRunNeedsTheDash) {
+    for (const bool back : {false, true})
+        for (const bool jump : {false, true}) {
+            Shrine s("timed-run");
+            ASSERT_TRUE(s.stamped);
+            const glm::dvec3 from = s.Device(back ? 1 : 0).spec.middle, to = s.Device(back ? 0 : 1).spec.middle;
+            // Along the runway at full speed, over the first plate.
+            s.Place(from + glm::dvec3(back ? 1.2 : -1.2, 0.0, 0.0));
+            EXPECT_LT(s.WalkTo(to, 400, jump, true), 400);
+            s.Run(60);
+            EXPECT_FALSE(s.Solved()) << (back ? "back" : "there") << (jump ? ", with jumps" : "");
+            EXPECT_GE(s.Events(sim::PuzzleEvent::Kind::Lit), 2u) << "both plates went down, one after the other";
+        }
+    Shrine s("timed-run");
+    ASSERT_TRUE(s.stamped);
+    EXPECT_GT(s.Solve(SolutionSpells(s.t), Budget(s.t)), 0);
+    EXPECT_LE(s.Device(1).holdSince + 12, s.Device(0).lastHeld + s.Device(0).spec.sensor.holdTicks) << "with 0.2 s to spare";
+}
+
+// mould: conjured metal that only stands in a mould does not fill it.
+TEST(Puzzles, AKnitWallDoesNotFillAMould) {
+    for (const sim::SpellId spell : {sim::kBarricadeWave, sim::kRebarLance, sim::kRisingSpire})
+        for (size_t k = 0; k < 2; ++k) {
+            Shrine s("mould");
+            ASSERT_TRUE(s.stamped);
+            s.Place(s.t.solution[k].stand);
+            s.Cast(spell, s.t.solution[k].aim);
+            s.Run(240);
+            EXPECT_FALSE(s.Device(k).lit) << "mould " << k << " spell " << static_cast<int>(spell) << ": " << s.Device(k).count;
+        }
+}
+
+// shatter-seal: the panel must break while it is frozen. Force alone, or heat and force, clears it and lights nothing.
+TEST(Puzzles, OnlyAFrozenPanelShatters) {
+    const auto panel = [](const Shrine& s) { return s.Device(1).spec.sensor; };
+    {
+        Shrine s("shatter-seal");
+        ASSERT_TRUE(s.stamped);
+        s.Place(s.t.solution[1].stand);
+        for (int i = 0; i < 4; ++i) {
+            s.ctx.casters.erase(1);
+            s.Cast(sim::kPunch, s.t.solution[1].aim);
+            s.Run(40);
+            s.ctx.casters.erase(1);
+            s.Cast(sim::kFireball, s.t.solution[1].aim);
+            s.Run(40);
+        }
+        EXPECT_EQ(s.Events(sim::PuzzleEvent::Kind::Lit), 0u);
+        EXPECT_EQ(s.Events(sim::PuzzleEvent::Kind::Reset), 0u);
+        // The panel comes back, and the solution works.
+        s.Run(300);
+        const sim::SensorIds ids = sim::MakeSensorIds(s.simulation.Materials(), s.ids);
+        EXPECT_EQ(sim::CountSensorVoxels(s.simulation.World(), ids, sim::SensorKind::Clear, panel(s).min, panel(s).max), 288u);
+        EXPECT_GT(s.Solve(SolutionSpells(s.t), Budget(s.t)), 0);
+    }
+    {   // Frozen, then left to thaw: rime that goes by itself is no break.
+        Shrine s("shatter-seal");
+        ASSERT_TRUE(s.stamped);
+        s.Place(s.t.solution[0].stand);
+        ASSERT_EQ(s.Cast(s.t.solution[0].spell, s.t.solution[0].aim).refusal, sim::SpellRefusal::None);
+        s.Run(1500);
+        EXPECT_EQ(s.Events(sim::PuzzleEvent::Kind::Lit), 1u) << "the frost eye alone";
+        EXPECT_FALSE(s.Device(1).lit);
+        EXPECT_FALSE(s.Solved());
+    }
+}
+
+// burn-way: a way dug or leapt to the plate is not enough, and the fire is not enough: both.
+TEST(Puzzles, TheThicketMustBurnAndThePlateMustBeStoodOn) {
+    Shrine s("burn-way");
+    ASSERT_TRUE(s.stamped);
+    s.Place(s.Device(1).spec.middle + glm::dvec3(0.0, 0.25, 0.0));
+    s.Run(60);
+    EXPECT_TRUE(s.Device(1).lit);
+    EXPECT_FALSE(s.Solved());
+    // Dug out from the front with blasts: the way is open and nothing burned.
+    const sim::PuzzleDeviceSpec& fire = s.Device(0).spec;
+    for (int i = 0; i < 8; ++i) {
+        const glm::dvec3 at = glm::dvec3(0.5 * (fire.fuelMin.x + fire.fuelMax.x), fire.fuelMin.y + 8.0, fire.fuelMax.z - 1.5 * i);
+        sim::Blast(s.simulation, voxel::QuantizeSphere(at, 1.0 / kVoxel), voxel::QuantizePower(6.0f));
+    }
+    s.Run(60);
+    EXPECT_FALSE(s.Device(0).lit);
+    EXPECT_FALSE(s.Solved());
+    // The player away, the thatch grows back.
+    s.Place(s.t.region.spawn);
+    s.Run(300);
+    EXPECT_EQ(s.simulation.World().GetVoxel(fire.fuelMin), s.ids.thatch);
+    EXPECT_GT(s.Solve(SolutionSpells(s.t), Budget(s.t)), 0);
+}
+
+TEST(Puzzles, OldIceAnswersOnlyHeat) {
+    const voxel::TurningTable& maps = voxel::WorldTurningTable();
+    voxel::MaterialLibrary lib;
+    const voxel::WorldMaterials m = voxel::RegisterDefaultWorldMaterials(lib);
+    EXPECT_EQ(m.iceOld, voxel::kIceOldId);
+    for (size_t map = 0; map < maps.maps.size(); ++map)
+        EXPECT_EQ(maps.maps[map][m.iceOld], map == voxel::Map_Heat ? 0 : m.iceOld) << "map " << map;
+    const sim::SensorIds ids = sim::MakeSensorIds(lib, m);
+    EXPECT_EQ(ids.bits[m.iceOld], 8) << "a collider, and no cold: a frost rune beside it stays dark";
+    Shrine s("old-ice-key");
+    ASSERT_TRUE(s.stamped);
+    const sim::Sensor& ice = s.Device(1).spec.sensor;
+    const auto left = [&] { return sim::CountSensorVoxels(s.simulation.World(), ids, sim::SensorKind::Clear, ice.min, ice.max); };
+    ASSERT_EQ(left(), 128u);
+    s.Place(s.t.solution[0].stand);
+    for (const sim::SpellId spell : {sim::kPunch, sim::kRebarLance, sim::kShatterSpike, sim::kFlashFreeze, sim::kBarricadeWave}) {
+        s.ctx.casters.erase(1);
+        s.Cast(spell, s.t.solution[0].aim);
+        s.Run(60);
+        EXPECT_EQ(left(), 128u) << "spell " << static_cast<int>(spell);
+    }
+    s.ctx.casters.erase(1);
+    s.Cast(sim::kFireball, s.t.solution[0].aim);
+    s.Run(60);
+    EXPECT_LT(left(), ice.threshold);
+}
+
+TEST(Puzzles, AHatchKeepsOneCrate) {
+    Shrine s("old-ice-key");
+    ASSERT_TRUE(s.stamped);
+    const auto crates = [&] {
+        uint32_t n = 0;
+        for (const auto [entity, body] : s.simulation.Scene().Registry().view<const scene::VoxelBody>().each())
+            n += body.model && body.model->Name() == "key crate" ? 1u : 0u;
+        return n;
+    };
+    const auto& hatch = [&]() -> const sim::PuzzleHatch& { return s.puzzles.sites[0].hatches[0]; };
+    s.Run(120);
+    ASSERT_EQ(crates(), 1u);
+    EXPECT_EQ(hatch().made, 1u);
+    EXPECT_EQ(s.Device(0).count, 0u) << "on the shelf, not on the plate";
+    // Broken (here: gone), it comes back.
+    s.simulation.Scene().Destroy(hatch().crate);
+    s.Run(120);
+    EXPECT_EQ(crates(), 1u);
+    EXPECT_EQ(hatch().made, 2u);
+    // Off its whole shelf, it goes back there after a moment, also from the plate itself.
+    const auto move = [&](const glm::dvec3& to) {
+        s.simulation.Scene().SetTransform(hatch().crate, glm::vec3(to), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true);
+    };
+    move(s.Device(0).spec.middle + glm::dvec3(-0.375, 0.2, -0.3));
+    s.Run(30);
+    EXPECT_GE(s.Device(0).count, s.Device(0).spec.sensor.threshold);
+    EXPECT_FALSE(s.Solved()) << "the ice is whole";
+    s.Run(300);
+    EXPECT_EQ(crates(), 1u);
+    EXPECT_EQ(hatch().made, 3u);
+    EXPECT_EQ(s.Device(0).count, 0u);
+    // Carried off: replaced. After the ice is gone the new one falls onto the plate.
+    s.Place(s.t.solution[0].stand);
+    s.simulation.Scene().Destroy(hatch().crate);
+    s.Cast(sim::kFireball, s.t.solution[0].aim);
+    s.Run(300);
+    EXPECT_EQ(crates(), 1u);
+    EXPECT_TRUE(s.Solved());
+    EXPECT_GE(s.Device(0).count, s.Device(0).spec.sensor.threshold);
+    // The site takes its crate with it, and a solved site makes none.
+    sim::RemovePuzzle(s.simulation, s.puzzles, 1);
+    EXPECT_EQ(crates(), 0u);
+    ASSERT_TRUE(sim::StampPuzzle(s.simulation, s.puzzles, s.t, 1, false));
+    s.Run(120);
+    EXPECT_EQ(crates(), 0u);
+}
+
+TEST(Puzzles, ASpellOfAnotherElementAtADarkDeviceFizzles) {
+    Shrine s;
+    ASSERT_TRUE(s.stamped);
+    s.Run(2);
+    const glm::dvec3 basin = s.t.solution[0].aim, face = s.t.solution[1].aim;
+    const uint32_t tick = s.simulation.Tick();
+    EXPECT_TRUE(sim::SpellFizzles(s.simulation, sim::kFlashFreeze, basin, tick));
+    EXPECT_TRUE(sim::SpellFizzles(s.simulation, sim::kPunch, face, tick));
+    EXPECT_FALSE(sim::SpellFizzles(s.simulation, sim::kPitchfall, basin, tick));
+    EXPECT_FALSE(sim::SpellFizzles(s.simulation, sim::kMoltenPour, basin, tick)) << "slag is hot";
+    EXPECT_FALSE(sim::SpellFizzles(s.simulation, sim::kFlashFreeze, face, tick));
+    EXPECT_FALSE(sim::SpellFizzles(s.simulation, sim::kFlashFreeze, s.t.region.spawn, tick)) << "far from every device";
+    EXPECT_FALSE(sim::SpellFizzles(s.simulation, sim::kPunch, s.Device(2).spec.middle, tick)) << "a seal is no target";
+    s.Place(s.t.solution[0].stand);
+    s.Cast(sim::kPitchfall, basin);
+    s.Run(90);
+    ASSERT_TRUE(s.Device(0).lit);
+    EXPECT_FALSE(sim::SpellFizzles(s.simulation, sim::kFlashFreeze, basin, s.simulation.Tick())) << "a lit device asks for nothing";
+    // A second freeze while the first one holds is no mistake, and the mould's rune is farther from its mouth than most.
+    Shrine panel("shatter-seal");
+    ASSERT_TRUE(panel.stamped);
+    panel.Place(panel.t.solution[0].stand);
+    panel.Cast(sim::kShatterSpike, panel.t.solution[0].aim);
+    panel.Run(60);
+    ASSERT_TRUE(panel.Device(0).lit);
+    EXPECT_FALSE(sim::SpellFizzles(panel.simulation, sim::kShatterSpike, panel.t.solution[0].aim, panel.simulation.Tick()));
+    Shrine mould("mould");
+    ASSERT_TRUE(mould.stamped);
+    mould.Run(2);
+    for (const sim::PuzzleStep& step : mould.t.solution) {
+        EXPECT_TRUE(sim::SpellFizzles(mould.simulation, sim::kFlashFreeze, step.aim, mould.simulation.Tick()));
+        EXPECT_FALSE(sim::SpellFizzles(mould.simulation, sim::kMoltenPour, step.aim, mould.simulation.Tick()));
+    }
+}
+
+// The hatch and physics alone: what replaces a crate and what does not.
+TEST(Puzzles, AHatchReplacesALightAFarAndAForgottenCrateButNeverAHeldOne) {
+    Shrine s("old-ice-key");
+    ASSERT_TRUE(s.stamped);
+    s.Run(60);
+    const auto hatch = [&]() -> const sim::PuzzleHatch& { return s.puzzles.sites[0].hatches[0]; };
+    const auto step = [&](uint32_t ticks) {
+        for (uint32_t i = 0; i < ticks; ++i) {
+            sim::StepPuzzles(s.simulation, s.puzzles, s.simulation.Tick(), {}, sim::kOfflineMechanismLead);
+            s.simulation.StepPhysics();
+        }
+    };
+    const auto move = [&](const glm::dvec3& to) {
+        s.simulation.Scene().SetTransform(hatch().crate, glm::vec3(to), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), true);
+    };
+    ASSERT_EQ(hatch().made, 1u);
+    const glm::dvec3 near = glm::dvec3(hatch().spec.perch) * static_cast<double>(kVoxel) + glm::dvec3(3.0, 0.0, 0.0);
+    // Held: any time, any distance.
+    s.simulation.Scene().Registry().emplace_or_replace<scene::Held>(hatch().crate);
+    move(near + glm::dvec3(9.0, 0.0, 0.0));
+    step(900);
+    EXPECT_EQ(hatch().made, 1u);
+    s.simulation.Scene().Registry().remove<scene::Held>(hatch().crate);
+    step(12);
+    EXPECT_EQ(hatch().made, 2u) << "let go past the leash";
+    // Near, its ice whole: 2 s.
+    move(near);
+    step(sim::kHatchReturnTicks - 12);
+    EXPECT_EQ(hatch().made, 2u);
+    step(24);
+    EXPECT_EQ(hatch().made, 3u);
+    // Matter in the cage: none until it is gone.
+    const glm::ivec3 perch = hatch().spec.perch;
+    s.simulation.World().FillBox(perch, perch + 2, s.ids.knitIron);
+    move(near);
+    step(sim::kHatchReturnTicks + 2 * sim::kHatchRetryTicks);
+    EXPECT_EQ(hatch().made, 3u);
+    EXPECT_EQ(hatch().crate, scene::kNoEntity);
+    s.simulation.World().FillBox(perch, perch + 2, 0);
+    step(sim::kHatchRetryTicks + 6);
+    EXPECT_EQ(hatch().made, 4u);
+    // The ice gone: time to lift it onto the plate, then a new one.
+    const sim::Sensor& ice = s.Device(1).spec.sensor;
+    s.simulation.World().FillBox(ice.min, ice.max, 0);
+    step(12);
+    move(near);
+    step(sim::kHatchIdleTicks - 30);
+    EXPECT_EQ(hatch().made, 4u);
+    step(60);
+    EXPECT_EQ(hatch().made, 5u);
+    // Too light for its plate.
+    const glm::dvec3 middle = (glm::dvec3(perch) + 0.5 * glm::dvec3(hatch().spec.model->Volume().Size())) * static_cast<double>(kVoxel);
+    s.simulation.Scene().Damage(hatch().crate, glm::vec3(middle), 0.3f);
+    step(12);
+    EXPECT_EQ(hatch().made, 6u);
 }
 
 // ---- The devices of a session -------------------------------------------------------------------------------------

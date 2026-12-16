@@ -25,11 +25,11 @@ import vortex.voxel;
 import vortex.scene;
 import vortex.physics;
 
-// Puzzles ([pz-1], [pz-2], engine/docs/design/puzzles.md).
+// Puzzles ([pz-1], [pz-2], [pz-4], engine/docs/design/puzzles.md).
 namespace vortex::sim {
 
     namespace {
-        constexpr uint8_t kBitHeat = 1, kBitCold = 2, kBitMetal = 4, kBitSolid = 8;
+        constexpr uint8_t kBitHeat = 1, kBitCold = 2, kBitMetal = 4, kBitSolid = 8, kBitRimed = 16, kBitRimeable = 32;
 
         uint8_t BitOf(SensorKind kind) {
             switch (kind) {
@@ -37,6 +37,7 @@ namespace vortex::sim {
                 case SensorKind::Cold: return kBitCold;
                 case SensorKind::Metal: return kBitMetal;
                 case SensorKind::Clear: return kBitSolid;
+                case SensorKind::Shatter: return kBitRimed;
                 case SensorKind::Wind:
                 case SensorKind::Weight:
                 case SensorKind::Presence: return 0;
@@ -308,7 +309,7 @@ namespace vortex::sim {
             }
 
             /// A plate: a slab `side` metres square and 0.25 m thick on the floor; it sinks by half its thickness.
-            uint32_t Plate(Element element, double x, double z, double side, uint16_t kilograms) {
+            uint32_t Plate(Element element, double x, double z, double side, uint16_t kilograms, Form form = Form::Burst) {
                 const glm::ivec3 size(V(side), std::max(2, V(0.25)), V(side));
                 // It sinks into the floor itself: a recess under it would turn a spell aimed at the plate onto its edge.
                 Box(x - side / 2.0, -0.75, z - side / 2.0, x + side / 2.0, 0.0, z + side / 2.0, m.bedrock);
@@ -327,7 +328,22 @@ namespace vortex::sim {
                 w.max = At(x + side / 2.0, 1.5, z + side / 2.0);
                 w.threshold = kilograms;
                 w.holdTicks = 0;
-                return Device(std::move(tm), scene::MechanismKind::Plate, element, Form::Burst, w, Metres(x, 0.125, z));
+                return Device(std::move(tm), scene::MechanismKind::Plate, element, form, w, Metres(x, 0.125, z));
+            }
+
+            /// A plate that feels feet, not weight: lit while somebody stands on it and `holdTicks` after.
+            uint32_t StepPlate(Element element, Form form, double x, double z, uint16_t holdTicks) {
+                const uint32_t i = Plate(element, x, z, 1.5, 1, form);
+                t.devices[i].sensor.kind = SensorKind::Presence;
+                t.devices[i].sensor.holdTicks = holdTicks;
+                return i;
+            }
+
+            /// The box of a device's matter that wears and comes back.
+            void Fuel(uint32_t device, const glm::ivec3& min, const glm::ivec3& max, uint8_t id) {
+                t.devices[device].fuelMin = min;
+                t.devices[device].fuelMax = max;
+                t.devices[device].fuel = id;
             }
 
             /// A vane: a wheel of four arms 1.5 m across facing +z, its middle `y` metres up, lit while its glyph arm (up at
@@ -381,8 +397,9 @@ namespace vortex::sim {
                 step.device = device;
                 t.solution.push_back(step);
             }
-            void Walk(const glm::dvec3& to, uint32_t waitTicks, int32_t device = -1) {
+            void Walk(const glm::dvec3& to, uint32_t waitTicks, int32_t device = -1, bool run = false) {
                 PuzzleStep step;
+                step.run = run;
                 step.stand = step.aim = to;
                 step.walk = true;
                 step.cast = false;
@@ -496,13 +513,173 @@ namespace vortex::sim {
             b.Views(b.Metres(0.0, 0.0, 9.5), b.Metres(0.0, 5.0, 10.5), b.Metres(0.0, 0.5, -3.0));
         }
 
+        /// timed-run: two plates 16.5 m apart that must be down at once. The first one stays down for 2.1 s: a run takes 2.4 s,
+        /// a run with one Dash 1.6 s.
+        void TimedRun(Builder& b) {
+            constexpr double kEnd = 9.0, kZ = 1.0;
+            b.Pad(-10.5, -9.0, 10.5, 7.0);
+            b.GateWall(6.0);
+            // Gold arrows in the floor, from the first plate to the second.
+            for (int k = 0; k < 7; ++k)
+                for (int i = 0; i < 4; ++i) {
+                    const double x = -6.5 + 2.0 * k - 0.125 * i;
+                    b.Box(x, -0.125, kZ + 0.125 * i, x + 0.25, 0.0, kZ + 0.125 * (i + 1), b.m.gold);
+                    b.Box(x, -0.125, kZ - 0.125 * (i + 1), x + 0.25, 0.0, kZ - 0.125 * i, b.m.gold);
+                }
+            const auto start = static_cast<uint8_t>(b.StepPlate(Element::Pressure, Form::Pierce, -kEnd, kZ, 126));
+            const auto goal = static_cast<uint8_t>(b.StepPlate(Element::Pressure, Form::Pierce, kEnd, kZ, 30));
+            b.t.region.lights.push_back({b.Metres(-kEnd, 2.5, kZ - 1.0), glm::vec3(0.8f, 0.9f, 1.0f), 3.0f, 8.0f});
+            b.t.region.lights.push_back({b.Metres(kEnd, 2.5, kZ - 1.0), glm::vec3(0.8f, 0.9f, 1.0f), 3.0f, 8.0f});
+            b.Seal({start, goal});
+            b.Cast(b.Metres(-kEnd, 0.0, kZ), kDash, b.Metres(kEnd, 0.0, kZ), 20, start);
+            b.Walk(b.Metres(kEnd, 0.0, kZ), 60, goal, true);
+            b.Views(b.Metres(-7.0, 0.0, 4.0), b.Metres(-10.0, 4.5, 6.75), b.Metres(-1.0, 0.0, -3.0));
+        }
+
+        /// mould: two empty moulds that want metal, one in the floor and one over the head: the second is filled by a lob over
+        /// its rim.
+        void Mould(Builder& b) {
+            const voxel::WorldMaterials& m = b.m;
+            b.Pad(-7.0, -9.0, 7.0, 7.0);
+            b.GateWall(6.0);
+            const auto metal = [](const glm::ivec3& min, const glm::ivec3& max, uint16_t threshold) {
+                Sensor s;
+                s.kind = SensorKind::Metal;
+                s.min = min;
+                s.max = max;
+                s.threshold = threshold;
+                return s;
+            };
+            // The pit: 1.5 m square and 0.5 m deep, 576 voxels.
+            b.Box(-4.5, -0.75, -2.5, -2.5, 0.0, -0.5, m.bedrock);
+            b.Box(-4.25, -0.5, -2.25, -2.75, 0.0, -0.75, 0);
+            const auto pit = static_cast<uint8_t>(
+                b.Rune(Element::Metal, Form::Flow, -3.5, -2.75, metal(b.At(-4.25, -0.5, -2.25), b.At(-2.75, 0.0, -0.75), 450)));
+            // The vat: the same mouth 2.5 m up, and 1 m deep: a pour over a rim gives about 600 voxels, and a shallow vat
+            // spills a part of them. Its back wall stands over the rim and stops a lob.
+            b.Box(2.5, 0.0, -3.0, 4.5, 2.5, -1.0, m.granite);
+            b.Box(2.5, 2.5, -3.25, 4.5, 4.0, -2.75, m.granite);
+            b.Box(2.625, 0.0, -2.875, 4.375, 2.375, -1.125, m.bedrock);
+            b.Box(2.625, 2.375, -3.125, 4.375, 3.875, -2.75, m.bedrock);
+            b.Box(2.75, 1.5, -2.75, 4.25, 2.5, -1.25, 0);
+            const auto vat = static_cast<uint8_t>(
+                b.Rune(Element::Metal, Form::Flow, 3.5, -1.0, metal(b.At(2.75, 1.5, -2.75), b.At(4.25, 2.5, -1.25), 450)));
+            b.Seal({pit, vat});
+            b.Cast(b.Metres(-3.5, 0.0, 3.0), kMoltenPour, b.Metres(-3.5, -0.5, -1.5), 120, pit);
+            b.Cast(b.Metres(3.5, 0.0, 3.25), kMoltenPour, b.Metres(3.5, 3.5, -2.75), 180, vat);
+            b.Views(b.Metres(0.0, 0.0, 5.0), b.Metres(0.0, 4.5, 6.5), b.Metres(0.0, 1.0, -3.5));
+        }
+
+        /// shatter-seal: a brick panel in a frame: freeze it, then break it while it is frozen.
+        void ShatterSeal(Builder& b) {
+            const voxel::WorldMaterials& m = b.m;
+            b.Pad(-7.0, -9.0, 7.0, 7.0);
+            b.GateWall(6.0);
+            const glm::ivec3 min = b.At(-4.75, 0.5, -2.25), max = b.At(-3.25, 2.0, -2.0);
+            b.Box(-5.0, 0.0, -3.0, -3.0, 2.5, -2.0, m.granite);
+            b.Box(-4.875, 0.0, -2.875, -3.125, 2.375, -2.125, m.bedrock);
+            b.t.region.ops.push_back(WorldOp::Box(min, max, m.brick));
+            Sensor cold;
+            cold.kind = SensorKind::Cold;
+            cold.min = min;
+            cold.max = max;
+            cold.threshold = 100;
+            cold.holdTicks = 600;
+            const auto frost = static_cast<uint8_t>(b.Rune(Element::Frost, Form::Pierce, -5.625, -2.25, cold, 1));
+            b.Fuel(frost, min, max, m.brick);
+            Sensor broken = cold;
+            broken.kind = SensorKind::Shatter;
+            broken.armTicks = 0;
+            const auto fist = static_cast<uint8_t>(b.Rune(Element::Pressure, Form::Burst, -2.375, -2.25, broken, 2));
+            b.Seal({frost, fist}, true);
+            b.Cast(b.Metres(-4.0, 0.0, 1.0), kShatterSpike, b.Metres(-4.0, 1.25, -2.0), 60, frost);
+            b.Cast(b.Metres(-4.0, 0.0, 1.0), kPunch, b.Metres(-4.0, 1.25, -2.0), 120, fist);
+            b.Views(b.Metres(0.0, 0.0, 5.0), b.Metres(-0.5, 3.25, 6.0), b.Metres(-2.0, 1.0, -3.0));
+        }
+
+        /// burn-way: a tunnel stuffed with dry thatch is the way to a plate in front of the seal; the whole thicket must burn.
+        void BurnWay(Builder& b) {
+            const voxel::WorldMaterials& m = b.m;
+            b.Pad(-7.0, -9.0, 7.0, 7.0);
+            b.GateWall(6.0);
+            // A court in front of the seal, 5 m wide, its south wall 1.75 m thick with the tunnel through it.
+            for (const double x : {-3.25, 2.5}) {
+                b.Box(x, 0.0, -4.75, x + 0.75, 4.0, 0.5, m.granite);
+                b.Box(x + 0.25, 0.0, -4.75, x + 0.5, 3.75, 0.25, m.bedrock);
+            }
+            b.Box(-2.5, 0.0, -1.25, 2.5, 4.0, 0.5, m.granite);
+            b.Box(-2.5, 0.0, -1.0, 2.5, 3.75, 0.25, m.bedrock);
+            b.Box(-1.0, 0.0, -1.25, 1.0, 2.25, 0.5, 0);
+            const glm::ivec3 min = b.At(-1.0, 0.0, -1.0), max = b.At(1.0, 2.25, 0.25);
+            b.t.region.ops.push_back(WorldOp::Box(min, max, m.thatch));
+            Sensor heat;
+            heat.kind = SensorKind::Heat;
+            heat.min = min;
+            heat.max = max;
+            heat.threshold = 100;
+            const auto fire = static_cast<uint8_t>(b.Rune(Element::Thermal, Form::Pierce, 1.875, 0.5, heat));
+            b.Fuel(fire, min, max, m.thatch);
+            const auto plate = static_cast<uint8_t>(b.StepPlate(Element::Thermal, Form::Pierce, 0.0, -3.0, 0));
+            b.Seal({fire, plate});
+            b.Cast(b.Metres(0.0, 0.0, 3.5), kFireball, b.Metres(0.0, 1.0, 0.25), 300, fire);
+            b.Walk(b.Metres(0.0, 0.0, -3.0), 60, plate);
+            b.Views(b.Metres(0.0, 0.0, 5.0), b.Metres(2.5, 4.0, 6.5), b.Metres(0.0, 1.0, -0.5));
+        }
+
+        /// The key of old-ice-key: an iron-cornered oak crate of 371 kg, small enough to carry.
+        std::shared_ptr<voxel::VoxelModel> KeyCrate(const voxel::WorldMaterials& m, float voxelSize) {
+            const auto V = [voxelSize](double metres) { return std::max(2, static_cast<int>(std::lround(metres / static_cast<double>(voxelSize)))); };
+            const glm::ivec3 size(V(0.75), V(0.625), V(0.625));
+            return MakeModel(size, "key crate", [&](int x, int y, int z) {
+                const bool corner = (x == 0 || x == size.x - 1) && (y == 0 || y == size.y - 1) && (z == 0 || z == size.z - 1);
+                return corner ? m.iron : m.oakIron;
+            });
+        }
+
+        /// old-ice-key: a heavy crate on a shelf of old ice over the plate it belongs on.
+        void OldIceKey(Builder& b) {
+            const voxel::WorldMaterials& m = b.m;
+            constexpr double kX = -3.5, kZ = -2.5;   // the cage's south-west-east middle: its shelf runs from kZ to kZ + 1
+            b.Pad(-7.0, -9.0, 7.0, 7.0);
+            b.GateWall(6.0);
+            const auto plate = static_cast<uint8_t>(b.Plate(Element::Thermal, kX, kZ + 0.625, 1.25, 250, Form::Pierce));
+            // Four legs, the shelf's frame, and a cage round the crate, open to the south over a lip.
+            for (const double x : {-1.0, 0.75})
+                for (const double z : {-1.0, 0.75}) b.Box(kX + x, 0.0, kZ + z, kX + x + 0.25, 2.0, kZ + z + 0.25, m.granite);
+            b.Box(kX - 1.0, 2.0, kZ - 1.0, kX + 1.0, 3.5, kZ + 1.0, m.granite);
+            b.Box(kX - 0.5, 2.0, kZ, kX + 0.5, 3.25, kZ + 0.875, 0);
+            b.Box(kX - 0.5, 2.5, kZ + 0.875, kX + 0.5, 3.25, kZ + 1.0, 0);
+            const glm::ivec3 min = b.At(kX - 0.5, 2.0, kZ), max = b.At(kX + 0.5, 2.25, kZ + 1.0);
+            b.t.region.ops.push_back(WorldOp::Box(min, max, m.iceOld));
+            Sensor clear;
+            clear.kind = SensorKind::Clear;
+            clear.min = min;
+            clear.max = max;
+            clear.threshold = 48;   // a tapped Fireball leaves the corners: the crate falls between them
+            const auto ice = static_cast<uint8_t>(b.Rune(Element::Thermal, Form::Pierce, kX + 2.0, kZ + 0.5, clear));
+            PuzzleHatchSpec hatch;
+            hatch.model = KeyCrate(m, b.vs);
+            hatch.perch = b.At(kX - 0.375, 2.25, kZ + 0.125);
+            hatch.device = ice;
+            b.t.hatches.push_back(std::move(hatch));
+            b.t.region.lights.push_back({b.Metres(kX, 1.5, kZ + 1.75), glm::vec3(0.7f, 0.85f, 1.0f), 3.0f, 6.0f});
+            b.Seal({ice, plate});
+            b.Cast(b.Metres(kX, 0.0, kZ + 2.25), kFireball, b.Metres(kX, 2.0, kZ + 0.5), 180, ice);
+            b.Views(b.Metres(0.0, 0.0, 5.0), b.Metres(-0.5, 3.0, 5.0), b.Metres(-2.0, 1.5, -3.0));
+        }
+
         using BuildFn = void (*)(Builder&);
-        constexpr std::array<std::pair<std::string_view, BuildFn>, 6> kTemplates = {{{"rune-pair", RunePair},
+        constexpr std::array<std::pair<std::string_view, BuildFn>, 11> kTemplates = {{{"rune-pair", RunePair},
                                                                                     {"brazier-ring", BrazierRing},
                                                                                     {"frozen-channel", FrozenChannel},
                                                                                     {"weight-plate", WeightPlate},
                                                                                     {"vane-shaft", VaneShaft},
-                                                                                    {"vault-of-three", VaultOfThree}}};
+                                                                                    {"vault-of-three", VaultOfThree},
+                                                                                     {"timed-run", TimedRun},
+                                                                                     {"mould", Mould},
+                                                                                     {"shatter-seal", ShatterSeal},
+                                                                                     {"burn-way", BurnWay},
+                                                                                     {"old-ice-key", OldIceKey}}};
     }
 
     const char* ToString(SensorKind kind) {
@@ -514,6 +691,7 @@ namespace vortex::sim {
             case SensorKind::Presence: return "presence";
             case SensorKind::Clear: return "clear";
             case SensorKind::Weight: return "weight";
+            case SensorKind::Shatter: return "shatter";
         }
         return "?";
     }
@@ -530,6 +708,10 @@ namespace vortex::sim {
             if (id != 0) ids.bits[id] |= kBitCold;
         for (const uint8_t id : {m.knitIron, m.knitIronHot, m.knitIronRimed, m.slag})
             if (id != 0) ids.bits[id] |= kBitMetal;
+        for (const uint8_t id : {m.stoneRimed, m.stoneDarkRimed, m.brickRimed, m.ironRimed})
+            if (id != 0) ids.bits[id] |= kBitRimed;
+        for (const uint8_t id : {m.stone, m.stoneDark, m.brick, m.iron, m.ironHot})
+            if (id != 0) ids.bits[id] |= kBitRimeable;
         for (int id = 1; id < 256; ++id) {
             const voxel::Material& mat = materials.Get(voxel::kWorldPalette, static_cast<uint8_t>(id));
             if ((mat.flags & voxel::MaterialFlag_Conjured) != 0 && (mat.flags & voxel::MaterialFlag_Film) == 0)
@@ -537,6 +719,15 @@ namespace vortex::sim {
         }
         ids.bits[0] = 0;
         return ids;
+    }
+
+    bool VoxelBoxLoaded(const voxel::World& world, const glm::ivec3& min, const glm::ivec3& max) {
+        const glm::ivec3 first = voxel::VoxelToChunk(min), last = voxel::VoxelToChunk(max - 1);
+        for (int z = first.z; z <= last.z; ++z)
+            for (int y = first.y; y <= last.y; ++y)
+                for (int x = first.x; x <= last.x; ++x)
+                    if (!world.IsChunkLoaded({x, y, z})) return false;
+        return true;
     }
 
     uint32_t CountSensorVoxels(const voxel::World& world, const SensorIds& ids, SensorKind kind, const glm::ivec3& min, const glm::ivec3& max) {
@@ -611,7 +802,7 @@ namespace vortex::sim {
     }
 
     bool SensorHolds(const Sensor& sensor, uint32_t count) {
-        if (sensor.kind == SensorKind::Clear) return count == 0;
+        if (sensor.kind == SensorKind::Clear) return count < std::max<uint32_t>(sensor.threshold, 1);
         if (sensor.kind == SensorKind::Wind) return count != 0;
         return count >= std::max<uint32_t>(sensor.threshold, 1);
     }
@@ -690,10 +881,16 @@ namespace vortex::sim {
                     for (const uint8_t input : d.inputs) mix(input);
                     mix(-1);
                 }
+                for (const PuzzleHatchSpec& hatch : t.hatches) {
+                    mixV(hatch.perch);
+                    mix(hatch.device);
+                    mixV(hatch.model->Volume().Size());
+                    for (const uint8_t id : hatch.model->Volume().Data()) mix(id);
+                }
                 for (const PuzzleStep& s : t.solution) {
                     mixM(s.stand);
                     mixM(s.aim);
-                    for (const int v : {int{s.walk}, int{s.cast}, int{s.spell}, int{s.device}}) mix(v);
+                    for (const int v : {int{s.walk}, int{s.run}, int{s.cast}, int{s.spell}, int{s.device}}) mix(v);
                     mix(s.waitTicks);
                 }
             }
@@ -766,6 +963,9 @@ namespace vortex::sim {
         }
         if (applyOps) ApplyTemplateOps(simulation, t.region);
 
+        for (const PuzzleHatchSpec& h : t.hatches)
+            if (!h.model || h.device >= t.devices.size() || t.devices[h.device].sensor.kind != SensorKind::Clear) return false;
+
         // The mechanisms start at the store's state. A model is baked into one simulation's chunk store: each stamp makes
         // its own.
         const PuzzleStore& store = puzzles.Store();
@@ -812,6 +1012,7 @@ namespace vortex::sim {
             site.devices.push_back(std::move(d));
         }
         site.solved = anySeal && allOpen;
+        for (const PuzzleHatchSpec& h : t.hatches) site.hatches.push_back({h, scene::kNoEntity, simulation.Tick(), 0, 0});
         puzzles.sites.push_back(std::move(site));
         return true;
     }
@@ -840,15 +1041,30 @@ namespace vortex::sim {
             bool test = false;
             uint32_t count = d.count;
             if (IsVoxelSensor(s.kind)) {
+                // A chunk that is not loaded reads as air: no matter there is no proof that it is gone.
+                if ((s.kind == SensorKind::Clear || s.kind == SensorKind::Shatter) && !VoxelBoxLoaded(world, s.min, s.max)) return;
                 const uint64_t key = RevisionKey(world, s.min, s.max);
-                if (!d.tested || key != d.revisionKey) {
+                // What broke is seen by one test only: the next one counts again.
+                if (!d.tested || key != d.revisionKey || (s.kind == SensorKind::Shatter && d.count != 0)) {
                     d.revisionKey = key;
                     d.changed = tick;
                     d.fuelDue = true;
                     const glm::ivec3 extent = s.max - s.min;
                     puzzles.stats.maxScanVoxels = std::max(puzzles.stats.maxScanVoxels, static_cast<uint32_t>(extent.x * extent.y * extent.z));
                     ++puzzles.stats.voxelTests;
-                    if (s.kind == SensorKind::Weight) {
+                    if (s.kind == SensorKind::Shatter) {
+                        uint32_t rimed = 0, matter = 0;
+                        ForEachId(world, s.min, s.max, [&](uint8_t id, uint32_t n) {
+                            const uint8_t bits = puzzles.ids.bits[id];
+                            rimed += (bits & kBitRimed) != 0 ? n : 0u;
+                            matter += (bits & (kBitRimed | kBitRimeable)) != 0 ? n : 0u;
+                        });
+                        // Rime that thaws leaves its matter, and matter that breaks without rime leaves no rime behind.
+                        count = d.tested ? std::min(d.rimed - std::min(d.rimed, rimed), d.matter - std::min(d.matter, matter)) : 0u;
+                        d.rimed = rimed;
+                        d.matter = matter;
+                        test = true;
+                    } else if (s.kind == SensorKind::Weight) {
                         d.conjured = ConjuredWeight(world, puzzles.ids, s.min, s.max);
                     } else {
                         count = CountSensorVoxels(world, puzzles.ids, s.kind, s.min, s.max);
@@ -891,13 +1107,11 @@ namespace vortex::sim {
                     std::vector<WorldOp>* ops) {
             if (d.spec.fuel == 0 || !d.fuelDue || d.lit || d.holds || tick < d.changed + kRefuelTicks) return;
             const voxel::World& world = simulation.World();
-            if (CountFeet(feet, world.VoxelSize(), d.spec.fuelMin, d.spec.fuelMax) != 0) return;
+            // Nor beside it: a player's capsule reaches 0.3 m past the voxel of its feet.
+            const glm::ivec3 beside(static_cast<int>(std::ceil(0.3f / world.VoxelSize())), 0, static_cast<int>(std::ceil(0.3f / world.VoxelSize())));
+            if (CountFeet(feet, world.VoxelSize(), d.spec.fuelMin - beside, d.spec.fuelMax + beside) != 0) return;
             const glm::ivec3 extent = d.spec.fuelMax - d.spec.fuelMin;
-            const glm::ivec3 first = voxel::VoxelToChunk(d.spec.fuelMin), last = voxel::VoxelToChunk(d.spec.fuelMax - 1);
-            for (int z = first.z; z <= last.z; ++z)
-                for (int y = first.y; y <= last.y; ++y)
-                    for (int x = first.x; x <= last.x; ++x)
-                        if (!world.IsChunkLoaded({x, y, z})) return;
+            if (!VoxelBoxLoaded(world, d.spec.fuelMin, d.spec.fuelMax)) return;
             uint32_t full = 0;
             ForEachId(world, d.spec.fuelMin, d.spec.fuelMax, [&](uint8_t id, uint32_t n) { full += id == d.spec.fuel ? n : 0u; });
             if (full == static_cast<uint32_t>(extent.x * extent.y * extent.z)) {
@@ -910,6 +1124,66 @@ namespace vortex::sim {
             if (ops) ops->push_back(op);
             else ApplyOp(simulation.World(), op);
         }
+
+        void DestroyEntity(Simulation& simulation, scene::Entity e) {
+            scene::Scene& scene = simulation.Scene();
+            if (e == scene::kNoEntity || !scene.IsValid(e)) return;
+            if (scene.TryGet<scene::NetId>(e)) Despawn(simulation, e, scene::DespawnReason::Destroyed);
+            else scene.Destroy(e);
+        }
+
+        /// One crate for each hatch of an unsolved site: made when there is none, and again when the old one broke, lies too
+        /// far away, or fell off a carrier that is still whole.
+        void StepHatch(Simulation& simulation, Puzzles& puzzles, const PuzzleSite& site, PuzzleHatch& h, uint32_t tick) {
+            if (tick < h.nextTry) return;
+            h.nextTry = tick + kPresenceTestTicks;
+            scene::Scene& scene = simulation.Scene();
+            const double vs = static_cast<double>(simulation.World().VoxelSize());
+            const glm::ivec3 size = h.spec.model->Volume().Size();
+            if (h.crate != scene::kNoEntity && scene.IsValid(h.crate)) {
+                const scene::RigidBody* rigid = scene.TryGet<scene::RigidBody>(h.crate);
+                const scene::VoxelBody* body = scene.TryGet<scene::VoxelBody>(h.crate);
+                // By weight: a crate that lost its iron may be too light for its plate with most of its voxels left.
+                const voxel::MaterialLibrary& materials = simulation.Materials();
+                // A blow gives the body a new model: an unchanged one is not weighed again.
+                if (body && body->model && body->model != h.weighed) {
+                    h.weighed = body->model;
+                    h.whole = BodyWeight(materials, *body->model, simulation.World().VoxelSize()) * 4 >=
+                              BodyWeight(materials, *h.spec.model, simulation.World().VoxelSize()) * 3;
+                }
+                if (rigid && body && body->model && h.whole) {
+                    const glm::dvec3 off = glm::dvec3(simulation.Physics().GetBounds(rigid->body).Center()) -
+                                           (glm::dvec3(h.spec.perch) + 0.5 * glm::dvec3(size)) * vs;
+                    const double metres = glm::length(off);
+                    const bool held = scene.TryGet<scene::Held>(h.crate) != nullptr;
+                    if (held || metres < 0.5) h.onPerch = tick;
+                    const uint32_t wait = site.devices[h.spec.device].holds ? kHatchIdleTicks : kHatchReturnTicks;
+                    if (held || (metres <= kHatchLeashMetres && tick < h.onPerch + wait)) return;
+                }
+                DestroyEntity(simulation, h.crate);
+            }
+            h.crate = scene::kNoEntity;
+            h.weighed.reset();
+            h.nextTry = tick + kHatchRetryTicks;
+            if (!VoxelBoxLoaded(simulation.World(), h.spec.perch - 1, h.spec.perch + size + 1)) return;
+            // Conjured matter in the cage would throw the crate out.
+            uint32_t filled = 0;
+            ForEachId(simulation.World(), h.spec.perch, h.spec.perch + size, [&](uint8_t id, uint32_t n) { filled += (puzzles.ids.bits[id] & 8) != 0 ? n : 0u; });
+            if (filled != 0) return;
+            if (simulation.Config().replication.enabled && TakePieceSlot(simulation) != PieceSlot::Replicate) return;
+            scene::VoxelObjectDesc desc;
+            // A model is baked into one simulation's chunk store: each crate has its own.
+            desc.model = std::make_shared<voxel::VoxelModel>(h.spec.model->Volume(), h.spec.model->Palette(), h.spec.model->Name());
+            desc.position = glm::vec3(glm::dvec3(h.spec.perch) * vs);
+            h.crate = scene.CreateVoxelObject(desc);
+            if (h.crate == scene::kNoEntity) return;
+            if (simulation.Config().replication.enabled) Replicate(simulation, h.crate, true);
+            h.onPerch = tick;
+            h.nextTry = tick + kPresenceTestTicks;
+            ++h.made;
+            puzzles.crates.push_back(h.crate);
+            Log::Info("Puzzle: {} (site {}): crate {} on its perch at tick {}", site.name, site.key, h.made, tick);
+        }
     }
 
     void SavePuzzles(Puzzles& puzzles) {
@@ -921,11 +1195,7 @@ namespace vortex::sim {
         for (auto it = puzzles.sites.begin(); it != puzzles.sites.end(); ++it) {
             if (it->key != key) continue;
             SaveSite(puzzles.Store(), *it);
-            const auto destroy = [&](scene::Entity e) {
-                if (e == scene::kNoEntity || !scene.IsValid(e)) return;
-                if (scene.TryGet<scene::NetId>(e)) Despawn(simulation, e, scene::DespawnReason::Destroyed);
-                else scene.Destroy(e);
-            };
+            const auto destroy = [&simulation](scene::Entity e) { DestroyEntity(simulation, e); };
             for (const PuzzleDevice& d : it->devices) {
                 if (d.entity != scene::kNoEntity && scene.IsValid(d.entity))
                     if (const PuzzleGlyphs* g = scene.TryGet<PuzzleGlyphs>(d.entity)) {
@@ -935,6 +1205,7 @@ namespace vortex::sim {
                     }
                 destroy(d.entity);
             }
+            for (const PuzzleHatch& h : it->hatches) destroy(h.crate);
             for (const scene::Entity e : it->lights) destroy(e);
             puzzles.sites.erase(it);
             return;
@@ -944,6 +1215,7 @@ namespace vortex::sim {
     std::vector<PuzzleEvent> StepPuzzles(Simulation& simulation, Puzzles& puzzles, uint32_t tick, std::span<const glm::vec3> feet,
                                          uint32_t leadTicks, std::vector<MechanismChange>* changes, std::vector<WorldOp>* ops) {
         std::vector<PuzzleEvent> events;
+        puzzles.crates.clear();
         const uint32_t start = tick + leadTicks;
         for (PuzzleSite& site : puzzles.sites) {
             std::vector<uint8_t> was(site.devices.size());
@@ -1025,7 +1297,7 @@ namespace vortex::sim {
                 const Sensor& s = d.spec.sensor;
                 int16_t target = 0;
                 if (d.lit) {
-                    const bool ending = !site.solved && !d.holds && s.holdTicks > kRunePulseTicks && tick >= d.lastHeld + s.holdTicks - kRunePulseTicks;
+                    const bool ending = !site.solved && !d.holds && s.holdTicks != 0 && tick + kRunePulseTicks >= d.lastHeld + s.holdTicks;
                     target = ending ? ShownLitFrom(m->desc.maxPos) : m->desc.maxPos;
                 } else if (!d.spent && s.kind != SensorKind::Clear && s.kind != SensorKind::Wind) {
                     const uint32_t threshold = std::max<uint32_t>(s.threshold, 1);
@@ -1041,6 +1313,9 @@ namespace vortex::sim {
                 site.solvedTick = tick;
                 events.push_back({PuzzleEvent::Kind::Solved, site.key, 0, tick});
             }
+
+            if (!site.solved)
+                for (PuzzleHatch& h : site.hatches) StepHatch(simulation, puzzles, site, h, tick);
 
             // 4. The store: what a re-built device starts with. (The last tick a condition held goes in with each change and
             //    when the site is taken away.)
@@ -1126,6 +1401,12 @@ namespace vortex::sim {
         bool HasGlyph(scene::MechanismKind kind) {
             return kind >= scene::MechanismKind::Rune && kind <= scene::MechanismKind::Vane && kind != scene::MechanismKind::Seal;
         }
+
+        /// The middle of a device at rest, world metres.
+        glm::dvec3 DeviceMiddle(const scene::Mechanism& m, float voxelSize) {
+            const MechanismPose pose = PoseAt(m, 0, voxelSize);
+            return pose.position + glm::dvec3(pose.rotation * (glm::vec3(m.desc.blockBox.min + m.desc.blockBox.max) * 0.5f * voxelSize));
+        }
     }
 
     void ShowPuzzleGlyphs(Simulation& simulation, uint32_t tick) {
@@ -1184,9 +1465,7 @@ namespace vortex::sim {
             const bool seal = m.desc.kind == scene::MechanismKind::Seal;
             if ((!seal && !HasGlyph(m.desc.kind)) || m.track.count == 0) continue;
             if (seal ? m.track.Newest().targetPos == m.desc.maxPos : DeviceShownLit(m, tick)) continue;
-            const MechanismPose pose = PoseAt(m, 0, vs);
-            const glm::dvec3 middle = pose.position + glm::dvec3(pose.rotation * (glm::vec3(m.desc.blockBox.min + m.desc.blockBox.max) * 0.5f * vs));
-            const glm::dvec3 delta = middle - glm::dvec3(feet);
+            const glm::dvec3 delta = DeviceMiddle(m, vs) - glm::dvec3(feet);
             const double d2 = delta.x * delta.x + delta.z * delta.z + 0.25 * delta.y * delta.y;
             if (d2 > bestD2) continue;
             if (best && d2 == bestD2) {   // a tie goes by place, never by the registry's order
@@ -1206,5 +1485,22 @@ namespace vortex::sim {
             lit += m && DeviceShownLit(*m, tick) ? 1u : 0u;
         }
         return "SEAL: " + std::to_string(lit) + " OF " + std::to_string(best->inputCount) + " LIT" + (d.inOrder ? ", IN ORDER" : "");
+    }
+
+    bool SpellFizzles(const Simulation& simulation, SpellId spell, const glm::dvec3& hit, uint32_t tick) {
+        const float vs = simulation.World().VoxelSize();
+        const Element element = ElementOf(spell);
+        bool near = false;
+        for (const auto [entity, m] : simulation.Scene().Registry().view<const scene::Mechanism>().each()) {
+            if (!HasGlyph(m.desc.kind) || m.track.count == 0) continue;
+            const glm::dvec3 d = DeviceMiddle(m, vs) - hit;
+            if (glm::dot(d, d) > kFizzleMetres * kFizzleMetres) continue;
+            const auto wants = static_cast<Element>(m.desc.element & 3);
+            const bool answers = wants == element || (wants == Element::Thermal && spell == kMoltenPour) ||
+                                 (m.desc.kind == scene::MechanismKind::Vane && spell == kRisingSpire);
+            if (answers) return false;
+            near = near || !DeviceShownLit(m, tick);
+        }
+        return near;
     }
 }
