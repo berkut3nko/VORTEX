@@ -262,6 +262,9 @@ export namespace vortex::voxel {
         float radius = 0.0f;        ///< its rim
         float clear = 0.0f;         ///< the landing floor's radius: nothing on it stands over the floor
         glm::vec3 perch{0.0f};      ///< the middle of the perch's top, over the tower's door
+        std::vector<glm::vec3> clings;   ///< the sills the dragon clings to, on the rim; k and k ^ 1 face each other
+        std::vector<TowerBox> islands;   ///< the blocks out of a fire over the floor (the last: the gatehouse's roof)
+        float ledgeFloor = 0.0f;    ///< the catch ledges' floor under the rim
         glm::vec3 entrance{0.0f};   ///< where the last stair comes out
         TowerBox portal;            ///< the stair's doorway in the gallery: a seal's place
         glm::vec3 gather{0.0f};     ///< the gallery's floor beside the portal: the party gathers, the dead come back

@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <iostream>
 #include <memory>
 #include <span>
 #include <string>
@@ -69,13 +70,13 @@ namespace {
         voxel::WorldMaterials m_M;
     };
 
-    sim::SimulationConfig TowerConfig() {
+    sim::SimulationConfig TowerConfig(int across = 10) {
         sim::SimulationConfig config;
         config.chunkCapacity = 6144;
         config.maxParticles = 0;
         config.jobThreads = 2;
         config.world.voxelSize = kVoxel;
-        config.world.windowSize = {10, 6, 10};
+        config.world.windowSize = {across, 6, across};
         config.world.fullHeight = true;   // the whole tower, ground to top, stays loaded
         config.physics.maxBodies = 1024;
         config.physics.maxBodyPairs = 2048;
@@ -86,7 +87,7 @@ namespace {
 
     /// The tower on flat ground at the origin (its front to +x), its sliding slabs, one player, the cast pipeline.
     struct TowerYard {
-        TowerYard() : simulation(sim::ServerConfig(TowerConfig())) {
+        explicit TowerYard(int across = 10) : simulation(sim::ServerConfig(TowerConfig(across))) {
             voxel::MaterialLibrary scratch;
             const voxel::WorldMaterials ids = voxel::RegisterDefaultWorldMaterials(scratch);
             voxel::LandStructures structures;
@@ -151,6 +152,7 @@ namespace {
             sim::StepMechanisms(simulation, tick, true);
             simulation.StepPhysics();
             if (simulation.Terrain().Stats().pending != 0) simulation.Jobs().WaitIdle();
+            if (overTicks < 0 && state.position.y > overHeight) overTicks = static_cast<int>(tick - overFrom);
             lastButtons = input.buttons;
             return r;
         }
@@ -236,6 +238,9 @@ namespace {
         int64_t zoneLeadMin = 1 << 30;   ///< the fewest ticks a blade's zone went out ahead of its start
         int64_t leadMin = 1 << 30;   ///< the fewest ticks a slab's segment was given ahead of its start
         int moves = 0;
+        float overHeight = 1.0e9f;   ///< a height to pass, and the ticks from `overFrom` until the feet are over it (-1: not yet)
+        uint32_t overFrom = 0;
+        int overTicks = -1;
         uint8_t lastButtons = 0;
         bool initialized = false;
     };
@@ -823,4 +828,80 @@ TEST(Traps, CrumblingBlocksCarryAWalker) {
     EXPECT_TRUE(reached);
     EXPECT_GT(lowest, top - 0.3f) << "the walker fell through the corner";
     EXPECT_GE(yard.crumbled, before + 1) << "the blocks under the walk crumbled behind it";
+}
+
+// [tower-5] The arena's answers to a fire over the whole floor (summit-tower.md "The charged attack"): every island is
+// reached from the floor by 3 spells, the next one by a jump or a Dash, and the mana of a whole answer fits in the pool.
+TEST(SummitTower, TheArenasIslandsAreReachedByMoves) {
+    TowerYard yard(16);
+    ASSERT_TRUE(yard.initialized);
+    const voxel::TowerArena& arena = yard.course.arena;
+    ASSERT_EQ(arena.islands.size(), 7u);
+    const float F = arena.floor, I = arena.islands[0].max.y;
+    const auto at = [&](float x, float y, float h) { return glm::vec3(arena.centre.x + x, h, arena.centre.z + y); };
+    const auto run = [&](const char* name, const voxel::TowerStep& step) {
+        std::string why;
+        int t = 0;
+        yard.Place(step.from);
+        yard.overHeight = F + 2.0f;
+        yard.overFrom = yard.simulation.Tick();
+        yard.overTicks = -1;
+        const bool ok = std::abs(yard.state.position.y - step.from.y) < 0.15f && RunStep(yard, step, nullptr, t, 600, why, 0);
+        std::cout << "Arena: " << name << (ok ? " lands in " : " FAILS after ") << static_cast<float>(t) / 60.0f << " s, 2 m up after " << static_cast<float>(yard.overTicks) / 60.0f << " s " << why << "\n";
+        EXPECT_TRUE(ok) << name << ": " << why;
+        return ok;
+    };
+    // From the floor onto an island.
+    run("Updraft, corner", {voxel::TowerMove::Updraft, at(8.75f, 10.5f, F), at(8.75f, 10.5f, F), at(11.0f, 10.5f, I)});
+    run("Updraft, side", {voxel::TowerMove::Updraft, at(0.0f, 12.25f, F), at(0.0f, 12.25f, F), at(0.0f, 14.5f, I)});
+    run("Updraft, gatehouse", {voxel::TowerMove::Updraft, at(-10.75f, 0.0f, F), at(-10.75f, 0.0f, F), at(-13.0f, 0.0f, I)});
+    run("Meteor Leap, corner", {voxel::TowerMove::MeteorLeap, at(2.5f, 10.5f, F), at(11.25f, 10.5f, I), at(11.5f, 10.5f, I)});
+    run("Meteor Leap, side", {voxel::TowerMove::MeteorLeap, at(0.0f, 5.5f, F), at(0.0f, 14.75f, I), at(0.0f, 15.0f, I)});
+    run("Rising Spire stairs, corner", {voxel::TowerMove::SpireStairs, at(5.0f, 10.5f, F), at(10.0f, 10.5f, F + 1.62f), at(11.25f, 10.5f, I)});
+    run("Rising Spire stairs, side", {voxel::TowerMove::SpireStairs, at(0.0f, 8.5f, F), at(0.0f, 13.5f, F + 1.62f), at(0.0f, 14.75f, I)});
+    // From one island to the next.
+    run("Dash, side to corner", {voxel::TowerMove::Dash, at(2.6f, 14.25f, I), at(11.0f, 12.0f, I + 3.5f), at(11.0f, 11.75f, I)});
+    run("Dash, corner to side", {voxel::TowerMove::Dash, at(10.4f, 12.0f, I), at(2.0f, 14.25f, I + 3.5f), at(2.0f, 14.25f, I)});
+    run("Rising Spire bridge, side to corner", {voxel::TowerMove::SpireBridge, at(2.6f, 14.0f, I), at(10.25f, 12.0f, I), at(11.25f, 11.5f, I)});
+    // A running jump over the edge at `edge` metres along the way.
+    const auto jump = [&](const char* name, const glm::vec3& from, const glm::vec3& to, float edge) {
+        yard.Place(from);
+        const glm::vec3 d = to - from;
+        bool jumped = false;
+        int t = 0;
+        for (; t < 240; ++t) {
+            const glm::vec3 p = yard.state.position - from;
+            const bool press = !jumped && std::sqrt(p.x * p.x + p.z * p.z) >= edge;
+            jumped = jumped || press;
+            yard.Tick(yard.WalkTo(to + 2.0f * glm::normalize(glm::vec3(d.x, 0.0f, d.z)), press, true));
+            if (jumped && yard.state.OnGround() && !press) break;
+        }
+        const bool ok = std::abs(yard.state.position.y - to.y) < 0.15f;
+        std::cout << "Arena: " << name << (ok ? " lands" : " FAILS") << " at (" << yard.state.position.x - arena.centre.x << ", " << yard.state.position.z - arena.centre.z
+                  << ", " << yard.state.position.y - F << ")\n";
+        EXPECT_TRUE(ok) << name;
+    };
+    jump("running jump, corner to perch", at(14.0f - 1.9f, -11.0f, I), at(15.25f, -3.0f, arena.perch.y), 2.15f);
+    jump("running jump, corner to gatehouse", at(-12.75f, -12.0f, I), at(-12.75f, -1.5f, arena.islands[6].max.y), 3.25f);
+
+    // A step over a cling place's sill is caught 4.25 m lower, walking and running; the ledge's stair leads back up.
+    const float L = arena.ledgeFloor;
+    for (const bool fast : {false, true}) {
+        yard.Place(at(7.5f, 18.5f, F));
+        for (int t = 0; t < 180; ++t) yard.Tick(yard.WalkTo(at(7.5f, 40.0f, F), false, fast));
+        std::cout << "Arena: off the sill " << (fast ? "running" : "walking") << ": " << F - yard.state.position.y << " m lower\n";
+        EXPECT_NEAR(yard.state.position.y, L, 0.15f);
+    }
+    for (const float s : {1.0f, -1.0f}) {
+        yard.Place(at(s * 5.25f, s * 22.5f, L));
+        for (int t = 0; t < 400 && yard.state.position.y < F - 0.1f; ++t) yard.Tick(yard.WalkTo(at(s * -5.0f, s * 22.5f, F), false));
+        for (int t = 0; t < 200; ++t) yard.Tick(yard.WalkTo(at(s * -5.0f, s * 18.5f, F), false));
+        EXPECT_NEAR(yard.state.position.y, F, 0.15f);
+        EXPECT_LT(std::abs(yard.state.position.z - arena.centre.z), 19.5f);
+    }
+
+    // The mana of an answer: onto an island and on to the next one.
+    const auto mana = [&](sim::SpellId s) { return static_cast<double>(yard.table.spells[s].manaCost) / 60.0; };
+    std::cout << "Arena: mana: Updraft " << mana(sim::kUpdraft) << ", Dash " << mana(sim::kDash) << ", Meteor Leap " << mana(sim::kMeteorLeap) << "\n";
+    EXPECT_LE(mana(sim::kMeteorLeap) + 2.0 * mana(sim::kDash), static_cast<double>(yard.table.manaPool) / 60.0);
 }

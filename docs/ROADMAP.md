@@ -21,9 +21,10 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
 - **[tower-5] the arena on the summit tower's top (2026-12-15, branch `feature/summit-arena`):** designed and drafted, waits for the
-  owner's approval of the shape. The owner: "prepare top of Summit tower for boss fight location". A round floor of 44 m
-  on struts and 4 stone horns over the keep, a gallery under it where the party gathers (and the shaft's daylight comes in), a perch over the door, 8 pillars of
-  cover, one last stair with a place for [ascent-1]'s roof seal. The boss is [tower-4].
+  owner's approval of the shape. The owner: "prepare top of Summit tower for boss fight location", and for the fight: the dragon flies
+  round the tower, clings to its edges, and stands on the top for a charged attack that the players avoid with jumps, spells and dashes. A round floor
+  of 44 m on struts and 4 stone horns over the keep, a gallery under it where the party gathers, 4 cling places on the rim, 8 islands over
+  the fire, 2 ledges that catch a fall, a perch over the door, one last stair with a place for [ascent-1]'s roof seal. The boss is [tower-4].
   [design/summit-tower.md](design/summit-tower.md) "The arena on the top".
 - **Ice Peaks replace Permafrost Climb (2026-12-14, branch `feature/ice-peaks`):** built, reviewed by an assistant,
   not by the owner; owner check 79. The owner: Permafrost Climb's ledges were useless for short climbs; "make few Ice
@@ -631,7 +632,7 @@ never been measured.
 
 ## State
 
-Tests: **1743** in ctest: 1735 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1744** in ctest: 1736 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

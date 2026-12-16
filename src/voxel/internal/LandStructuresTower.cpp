@@ -70,10 +70,26 @@ namespace vortex::voxel {
         constexpr float kStepsV0 = 8.75f, kStepsV1 = 11.25f;   // the last stair, out through the back wall's middle
         constexpr float kStepsU0 = 2.5f;            //    ... its first step's edge
         constexpr int kStepsN = 24;
-        constexpr float kWell0 = -kWall;            // the stair's well in the arena's floor begins here (headroom 2.25 m)
+        constexpr float kWell0 = -kWall - 0.5f;     // the stair's well in the arena's floor begins here (headroom 2 m)
         constexpr float kThrone0 = 14.5f, kThrone1 = 23.5f, kThroneHalf = 4.0f, kThroneUp = 4.0f;   // the perch over the door
         constexpr float kHorn = 15.0f, kHornUp = 11.0f, kHornDown = 9.0f;
-        constexpr float kBreach = 2.2f;
+        constexpr float kMerlonUp = 1.625f, kGapUp = 1.125f;   // the parapet: over a jump, under a player's eye (1.62 m)
+        // The dragon's 4 cling places at (+-kClingX, +-kClingY): a bedrock sill in a breach of the parapet.
+        constexpr float kClingX = 7.5f, kClingHalf = 3.0f, kClingY = 20.75f;
+        // The catch ledges under the two sides with breaches, and a stair from each back up along the rim.
+        constexpr float kLedgeDown = 4.25f, kLedgeR = 29.0f, kLedgeY = 17.5f, kLedgeX = 12.5f;
+        constexpr float kBackY = 22.5f, kBackX = 4.25f;
+
+        /// An island: a block that stands out of a fire over the floor, (x, y) its middle.
+        struct Island {
+            float x, y, hx, hy;
+        };
+        constexpr float kIslandUp = 3.5f;           // its top: no jump reaches it (1.08 m), a Lift, a leap or stairs do
+        constexpr std::array<Island, 7> kIslands = {{
+            {12.0f, 10.5f, 2.0f, 2.0f}, {-12.0f, 10.5f, 2.0f, 2.0f}, {-12.0f, -10.5f, 2.0f, 2.0f}, {12.0f, -10.5f, 2.0f, 2.0f},
+            {0.0f, 15.5f, 3.0f, 2.0f}, {0.0f, -15.5f, 3.0f, 2.0f},
+            {-15.75f, 0.0f, 3.75f, 2.75f},          // the gatehouse over the last stair's well
+        }};
 
         // The boxes in the shaft's frame.
         constexpr Rect kAll{0.0f, 0.0f, kIn, kIn};
@@ -81,7 +97,7 @@ namespace vortex::voxel {
         constexpr Rect kSlotB{9.0f, -kSlabDepth, 15.0f, 0.0f};
         constexpr float kGapA0 = 4.0f, kGapA1 = 11.5f;             // the first Dash's gap along v
         constexpr Rect kPad{0.75f, 17.75f, 2.25f, 19.25f};         // the Updraft's gold pad, the north-west corner
-        constexpr Rect kLedgeR{3.25f, 17.0f, 10.0f, kIn};          // the ledge over it, the stairs' run
+        constexpr Rect kLedge3R{3.25f, 17.0f, 10.0f, kIn};          // the ledge over it, the stairs' run
         constexpr Rect kWallS{10.0f, 17.0f, 11.0f, kIn};           // the stairs' sheer wall (face at u 10)
         constexpr float kBridge0 = 9.0f, kBridge1 = 17.0f;         // the bridge's gap along v on the east side
         constexpr float kLip = 3.0f, kLeapLand = 12.75f;           // the leap: from v 3 to v 12.75
@@ -194,7 +210,7 @@ namespace vortex::voxel {
                 Flight(kStair, kSW1, 2, false, 1.0f, 0.0f, kStair);
                 Deck(kNW1, {{0.0f, kGapA1, kStair, kIn}});
                 // 3 and 4: the ledge over the Updraft's corner and the stairs' run; the sheer wall; the north side on.
-                Deck(kLedge, {kLedgeR});
+                Deck(kLedge, {kLedge3R});
                 Slab(kWallS, kLedge - kDeck, kNE1);
                 Deck(kNE1, {{kWallS.u1, 17.0f, kIn, kIn}});
                 // 5: the bridge's gap down the east side; its far side and the south-east corner.
@@ -254,7 +270,8 @@ namespace vortex::voxel {
                 LastStair(granite, core, trim);
                 Throne(granite, core, trim);
                 Horns(granite, core, trim);
-                Cover(granite, core);
+                Islands(granite, core, trim);
+                for (const float side : {1.0f, -1.0f}) CatchLedge(side, granite, core, trim);
                 for (const glm::vec2 at : {glm::vec2(17.5f, 6.5f), glm::vec2(17.5f, -6.5f), glm::vec2(-17.5f, 4.5f), glm::vec2(-17.5f, -4.5f),
                                            glm::vec2(0.0f, 18.5f), glm::vec2(0.0f, -18.5f)})
                     FireBowl(at, granite, iron, flame);
@@ -320,13 +337,24 @@ namespace vortex::voxel {
                     pier({o, a, 0.0f, a + 1.5f});
                     pier({kIn, a, e, a + 1.5f});
                 }
+                // Bars of bedrock in the openings, 0.5 m apart (a player is 0.6 m wide): no way out to the catch ledges.
+                for (const float a0 : {1.0f, 7.5f, 14.0f})
+                    for (float a = a0 + 0.5f; a < a0 + 4.75f; a += 0.75f) {
+                        if (a + 0.25f > a0 + 5.0f) break;
+                        for (const float b : {-0.75f, kIn + 0.5f}) {
+                            Box({a, b, a + 0.25f, b + 0.25f}, F + kR + 1.0f, F + under + 0.25f, core);
+                            Box({b, a, b + 0.25f, a + 0.25f}, F + kR + 1.0f, F + under + 0.25f, core);
+                        }
+                    }
             }
             /// The round floor over the gallery: granite skins round a bedrock plate, the barred eye over the shaft, the
             /// landing circle's ring, a broken parapet, and the struts that carry its edge from the walls.
             void Crown(uint8_t granite, uint8_t core, uint8_t trim) {
                 const float edge = kArena - 1.0f;   // the plate's underside past its thicker middle
                 for (int side = 0; side < 4; ++side)
-                    for (const float y : {-3.25f, 3.25f}) {
+                    for (const float s : {-1.0f, 1.0f}) {
+                        // On the sides with the cling places each strut stands under one.
+                        const float y = s * (side < 2 ? 3.25f : kClingX + 0.75f);
                         const bool along = side < 2;
                         const float sign = (side & 1) ? -1.0f : 1.0f;
                         const auto p = [&](float x) { return along ? f.W(10.0f + sign * x, 10.0f + y) : f.W(10.0f + y, 10.0f + sign * x); };
@@ -363,17 +391,23 @@ namespace vortex::voxel {
                 Disc(kEyeR, kArena - 1.5f, kArena, 0);
                 for (int i = -2; i <= 2; ++i) At(1.25f * float(i), 0.0f, 0.125f, kEyeR, kArena - 0.75f, kArena - 0.25f, core);
                 for (int i = -6; i < 6; ++i) At(0.0f, 0.5f * float(i) + 0.25f, kEyeR, 0.125f, kArena - 0.25f, kArena, core);
-                // The parapet on the rim: merlons by steps along the nearer axis, four breaches, none at the perch.
+                // The sills the dragon's claws hold: bare bedrock, a step high, so no blast takes the edge away.
+                for (const float sx : {-1.0f, 1.0f})
+                    for (const float sy : {-1.0f, 1.0f})
+                        for (float x = kClingX - kClingHalf + 0.25f; x < kClingX + kClingHalf; x += 0.5f) {
+                            const float rim = std::floor(std::sqrt(kCrown * kCrown - x * x) * 4.0f) / 4.0f;
+                            At(sx * x, sy * (rim - 0.75f), 0.25f, 0.75f, kArena - 0.5f, kArena + 0.25f, core);
+                        }
+                // The parapet on the rim: merlons by steps along the nearer axis, none at the cling places and the perch.
                 constexpr float kCell = 0.25f;
                 const int n = int(kCrown / kCell);
                 const auto high = [](float x, float y) {
                     const float r2 = x * x + y * y;
                     if (r2 > kCrown * kCrown || r2 < 21.25f * 21.25f) return 0.0f;
                     if (x > 0.0f && std::abs(y) < kThroneHalf + 1.5f) return 0.0f;
-                    const glm::vec2 d(std::abs(x) - 8.3f, std::abs(y) - 19.95f);
-                    if (d.x * d.x + d.y * d.y < kBreach * kBreach) return 0.375f;
+                    if (std::abs(y) > 15.0f && std::abs(std::abs(x) - kClingX) < kClingHalf) return 0.0f;
                     const float t = std::abs(x) < std::abs(y) ? x : y;
-                    return (int(std::floor(t / 1.25f)) & 1) ? 1.25f : 2.0f;
+                    return (int(std::floor(t / 1.25f)) & 1) ? kGapUp : kMerlonUp;
                 };
                 for (int j = -n; j < n; ++j) {
                     const float y = (float(j) + 0.5f) * kCell;
@@ -403,16 +437,17 @@ namespace vortex::voxel {
                 // The portal: a frame round an opening of 2.5 x 2.5 m.
                 Box({kStepsU0, v0 - 0.25f, kStepsU0 + 0.5f, v1 + 0.25f}, F + kR, F + kR + kGallery, trim);
                 Box({kStepsU0, kStepsV0, kStepsU0 + 0.5f, kStepsV1}, F + kR, F + kR + 2.5f, 0);
-                // The well: kerbs on three sides, and an arch at the open end.
-                const float end = kStepsU0 - kRun * float(kStepsN);
-                Box({end + 1.0f, v0, kWell0 + 0.5f, kStepsV0}, F + kArena, F + kArena + 1.0f, granite);
-                Box({end + 1.0f, kStepsV1, kWell0 + 0.5f, v1}, F + kArena, F + kArena + 1.0f, granite);
-                Box({kWell0, v0, kWell0 + 0.5f, v1}, F + kArena, F + kArena + 1.0f, granite);
-                for (const float v : {v0 - 0.5f, kStepsV1}) {
-                    Box({end, v, end + 1.0f, v + 1.0f}, F + kArena, F + kArena + 3.5f, granite);
-                    Box({end + 0.25f, v + 0.25f, end + 0.75f, v + 0.75f}, F + kArena - 0.5f, F + kArena + 3.5f, core);
-                }
-                Box({end - 0.25f, v0 - 0.75f, end + 1.25f, v1 + 0.75f}, F + kArena + 3.5f, F + kArena + 4.25f, trim);
+                // The gatehouse over the well: an island whose roof the stair comes out under, at its open end.
+                const float end = kStepsU0 - kRun * float(kStepsN), out = kIslands[6].hy;
+                const auto wall = [&](const Rect& r, float h0, float h1) {
+                    Box(r, F + kArena + h0, F + kArena + h1, granite);
+                    Box({r.u0 + 0.125f, r.v0 + 0.25f, r.u1 - 0.125f, r.v1 - 0.25f}, F + kArena + (h0 > 0.0f ? h0 + 0.25f : -0.5f), F + kArena + h1 - 0.25f, core);
+                };
+                wall({end, 10.0f - out, kWell0 + 0.5f, kStepsV0}, 0.0f, kIslandUp);
+                wall({end, kStepsV1, kWell0 + 0.5f, 10.0f + out}, 0.0f, kIslandUp);
+                wall({kWell0, 10.0f - out, kWell0 + 0.5f, 10.0f + out}, 0.0f, kIslandUp);
+                wall({end, 10.0f - out, kWell0 + 0.5f, 10.0f + out}, 2.5f, kIslandUp);
+                Box({end - 0.25f, 10.0f - out - 0.25f, kWell0 + 0.5f, 10.0f + out + 0.25f}, F + kArena + 2.5f, F + kArena + 2.75f, trim);
             }
             /// The perch over the tower's door: a block on the rim, its top flat, broken steps at its sides.
             void Throne(uint8_t granite, uint8_t core, uint8_t trim) {
@@ -423,8 +458,8 @@ namespace vortex::voxel {
                 At(mid, 0.0f, half - 0.25f, kThroneHalf - 0.25f, kArena - 0.75f, kArena + kThroneUp - 0.25f, core);
                 At(mid, 0.0f, half + 0.25f, kThroneHalf + 0.25f, kArena + kThroneUp - 0.75f, kArena + kThroneUp - 0.5f, trim);
                 for (const float s : {-1.0f, 1.0f}) {
-                    At(18.5f, s * (kThroneHalf + 0.75f), 2.5f, 0.75f, kArena, kArena + 2.5f, granite);
-                    At(16.0f, s * (kThroneHalf + 0.5f), 1.25f, 0.5f, kArena, kArena + 1.25f, granite);
+                    At(18.5f, s * (kThroneHalf + 0.75f), 2.5f, 0.75f, kArena, kArena + 1.875f, granite);
+                    At(16.0f, s * (kThroneHalf + 0.5f), 1.25f, 0.5f, kArena, kArena + 1.0f, granite);
                 }
             }
             /// Four stone horns that grow from the keep's corners, hold the crown and lean in over its rim; one is broken.
@@ -450,22 +485,60 @@ namespace vortex::voxel {
                         }
                     }
             }
-            /// The cover from fire: eight broken pillars; a stump of 2.25 m stays whatever hits it, the ashlar over it breaks.
-            void Cover(uint8_t granite, uint8_t core) {
+            /// The islands in the fire: blocks round bedrock; on each a broken wall of ashlar (cover from a breath, it breaks),
+            /// and beside each corner island three fallen drums, a way up by jumps until a blast takes them.
+            void Islands(uint8_t granite, uint8_t core, uint8_t trim) {
                 const uint8_t ashlar = landbuild::Or(m.ashlarDark, granite);
-                struct Pillar {
-                    float x, y, up;
-                };
-                constexpr std::array<Pillar, 8> kPillars = {{{14.0f, 8.0f, 5.0f}, {4.5f, 15.5f, 3.5f}, {-4.5f, 15.5f, 5.5f}, {-14.0f, 8.0f, 3.25f},
-                                                             {-14.0f, -8.0f, 4.5f}, {-4.5f, -15.5f, 3.25f}, {4.5f, -15.5f, 5.25f}, {14.0f, -8.0f, 3.75f}}};
-                for (const Pillar& p : kPillars) {
-                    At(p.x, p.y, 1.0f, 1.0f, kArena, kArena + 2.25f, granite);
-                    At(p.x, p.y, 0.75f, 0.75f, kArena - 0.5f, kArena + 2.0f, core);
-                    At(p.x, p.y, 0.75f, 0.75f, kArena + 2.25f, kArena + p.up, ashlar);
-                    At(p.x + 0.25f, p.y - 0.25f, 0.5f, 0.5f, kArena + p.up, kArena + p.up + 0.5f, ashlar);   // the broken top
-                    const float side = p.x > 0.0f ? 1.0f : -1.0f;
-                    At(p.x + side * 0.5f, p.y + (p.y > 0.0f ? 1.75f : -1.75f), 0.75f, 0.5f, kArena, kArena + 0.625f, ashlar);   // its fallen drum
+                for (size_t k = 0; k < 6; ++k) {
+                    const Island& i = kIslands[k];
+                    At(i.x, i.y, i.hx, i.hy, kArena, kArena + kIslandUp, granite);
+                    At(i.x, i.y, i.hx - 0.25f, i.hy - 0.25f, kArena - 0.5f, kArena + kIslandUp - 0.25f, core);
+                    At(i.x, i.y, i.hx + 0.125f, i.hy + 0.125f, kArena + kIslandUp - 0.5f, kArena + kIslandUp - 0.25f, trim);
+                    At(i.x, i.y, i.hx + 0.125f, i.hy + 0.125f, kArena, kArena + 0.25f, trim);
+                    const float sx = i.x > 0.0f ? 1.0f : -1.0f, sy = i.y > 0.0f ? 1.0f : -1.0f, top = kArena + kIslandUp;
+                    if (k < 4) {
+                        At(i.x + sx * 1.5f, i.y + sy * 0.75f, 0.5f, 1.25f, top, top + 1.75f, ashlar);
+                        At(i.x + sx * 1.5f, i.y + sy * 1.25f, 0.5f, 0.5f, top + 1.75f, top + 2.5f, ashlar);
+                        for (int d = 0; d < 3; ++d)
+                            At(i.x + sx * 2.75f, i.y + sy * (float(d) - 1.0f), 0.75f, 0.5f, kArena, kArena + 0.875f * float(d + 1), ashlar);
+                    } else {
+                        for (const float x : {-2.0f, 2.0f}) At(x, i.y + sy * 1.5f, 0.75f, 0.5f, top, top + (x > 0.0f ? 1.75f : 2.25f), ashlar);
+                    }
                 }
+            }
+            /// The ledge under the rim at the side `side` of y: it catches a fall of 4.25 m (no damage), a rail round it, a
+            /// stair along the rim back up to the arena, and struts from the keep's wall.
+            void CatchLedge(float side, uint8_t granite, uint8_t core, uint8_t trim) {
+                constexpr float kTop = kArena - kLedgeDown, kCell = 0.5f;
+                for (const float s : {-1.0f, 1.0f}) {
+                    const float x = s * (kClingX + 0.75f), low = f.floor + kTop - 10.5f;
+                    const glm::vec2 a = f.W(10.0f + x, 10.0f + side * 11.5f), b = f.W(10.0f + x, 10.0f + side * 25.0f);
+                    m_Site.plan.records.push_back(FortBeamRecord(a, b, 0.75f, low - 1.5f, low, granite, 10.0f, vs));
+                    m_Site.plan.records.push_back(FortBeamRecord(a, b, 0.375f, low - 1.0f, low - 0.5f, core, 10.0f, vs));
+                    Grow();
+                }
+                for (float y = kLedgeY + 0.5f * kCell; y < kLedgeR; y += kCell) {
+                    const auto half = [&](float r) { return y < r ? std::min(kLedgeX, std::floor(std::sqrt(r * r - y * y) * 4.0f) / 4.0f) : 0.0f; };
+                    const float out = half(kLedgeR), in = half(kLedgeR - 0.75f);
+                    if (out <= 0.0f) continue;
+                    At(0.0f, side * y, out, 0.5f * kCell, kTop - 1.0f, kTop, granite);
+                    if (out > 0.5f) At(0.0f, side * y, out - 0.25f, 0.5f * kCell, kTop - 0.75f, kTop - 0.25f, core);
+                    // The rail: the ring's cells, and both ends past the crown's edge.
+                    const float from = out >= kLedgeX ? kLedgeX - 0.5f : in;
+                    for (const float s : {-1.0f, 1.0f})
+                        if (out > from && (y > 18.0f || out < kLedgeX)) At(s * 0.5f * (from + out), side * y, 0.5f * (out - from), 0.5f * kCell, kTop, kTop + 1.125f, granite);
+                }
+                // The stair: from (side * kBackX) down -x * side, a solid block under each step; its landing beside the sill.
+                const int n = int(kLedgeDown / kRise);
+                for (int k = 0; k < n; ++k) {
+                    const float x = side * (kBackX - kRun * (float(k) + 0.5f)), h = kTop + kRise * float(k + 1);
+                    At(x, side * kBackY, 0.5f * kRun, 0.75f, kTop - 0.25f, h, granite);
+                    if (h - kTop > 0.75f) At(x, side * kBackY, 0.5f * kRun, 0.5f, kTop - 0.5f, h - 0.25f, core);
+                }
+                const float x = side * (kBackX - kRun * float(n) - 0.75f);
+                At(x, side * (kBackY - 0.5f), 0.75f, 1.25f, kTop - 0.25f, kArena, granite);
+                At(x, side * (kBackY - 0.5f), 0.5f, 1.0f, kTop - 0.5f, kArena - 0.25f, core);
+                At(side * (kBackX + 0.125f), side * kBackY, 0.125f, 0.75f, kTop - vs, kTop, trim);
             }
             /// A fire bowl on a post at arena place `at`, and its light.
             void FireBowl(glm::vec2 at, uint8_t granite, uint8_t iron, uint8_t flame) {
@@ -610,10 +683,10 @@ namespace vortex::voxel {
                                   kNW1, kGapA1 - kGapA0);
         step(s2, TowerMove::Dash, {1.5f, kGapA0 - 0.35f, kDashA}, {1.5f, kGapA1 + 1.5f, kDashA + 1.0f}, {1.5f, kGapA1 + 1.5f, kNW1});
         // 3: Updraft on the gold pad; step off onto the ledge.
-        const size_t s3 = section(TowerMove::Updraft, false, {0.0f, kGapA1, kStair, kIn}, kNW1 - 0.3f, kNW1 + 10.0f, kLedgeR, kNW1, kLedge, kLedge - kNW1);
+        const size_t s3 = section(TowerMove::Updraft, false, {0.0f, kGapA1, kStair, kIn}, kNW1 - 0.3f, kNW1 + 10.0f, kLedge3R, kNW1, kLedge, kLedge - kNW1);
         step(s3, TowerMove::Updraft, {1.5f, 18.5f, kNW1}, {1.5f, 18.0f, kNW1}, {4.75f, 18.5f, kLedge});
         // 4: Rising Spire at the stairs' damp wall from the ledge: stairs to its top.
-        const size_t s4 = section(TowerMove::SpireStairs, false, {kLedgeR.u0, 17.0f, kWallS.u1, kIn}, kLedge - 0.3f, kNE1 - 0.4f,
+        const size_t s4 = section(TowerMove::SpireStairs, false, {kLedge3R.u0, 17.0f, kWallS.u1, kIn}, kLedge - 0.3f, kNE1 - 0.4f,
                                   {kWallS.u1, 17.0f, 14.0f, kIn}, kLedge, kNE1, kNE1 - kLedge);
         step(s4, TowerMove::SpireStairs, {4.0f, 18.5f, kLedge}, {kWallS.u0, 18.5f, kLedge + eye}, {12.0f, 18.5f, kNE1});
         // 5: a Rising Spire bridge drawn from the north-east corner's edge down the east side to the far side.
@@ -696,6 +769,11 @@ namespace vortex::voxel {
         c.arena.clear = kClear;
         c.arena.perch = f.P(10.0f + 0.5f * (kThrone0 + kThrone1), 10.0f, kArena + kThroneUp);
         c.arena.entrance = f.P(kStepsU0 - kRun * float(kStepsN) - 0.75f, 10.0f, kArena);
+        for (const glm::vec2 at : {glm::vec2(kClingX, kClingY), glm::vec2(kClingX, -kClingY), glm::vec2(-kClingX, kClingY), glm::vec2(-kClingX, -kClingY)})
+            c.arena.clings.push_back(f.P(10.0f + at.x, 10.0f + at.y, kArena + 0.25f));
+        for (const Island& i : kIslands)
+            c.arena.islands.push_back(f.Box({10.0f + i.x - i.hx, 10.0f + i.y - i.hy, 10.0f + i.x + i.hx, 10.0f + i.y + i.hy}, kArena, kArena + kIslandUp));
+        c.arena.ledgeFloor = f.floor + kArena - kLedgeDown;
         c.arena.portal = f.Box({kStepsU0, kStepsV0, kStepsU0 + 0.5f, kStepsV1}, kR, kR + 2.5f);
         c.arena.gather = f.P(1.5f, 2.5f, kR);
         c.door = f.P(kIn + kWall + 1.5f, 10.0f, 0.0f);
