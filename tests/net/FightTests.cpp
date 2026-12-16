@@ -123,7 +123,8 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
         EXPECT_TRUE(DecodesWith<net::KillNotice>(bytes, 7, 8));     // [trap-1] Trap
         EXPECT_TRUE(DecodesWith<net::KillNotice>(bytes, 7, 9));     // [foe-2] Gang
         EXPECT_TRUE(DecodesWith<net::KillNotice>(bytes, 7, 10));    // Frost (magic.md spell 14)
-        EXPECT_FALSE(DecodesWith<net::KillNotice>(bytes, 7, 11));   // cause 11
+        EXPECT_TRUE(DecodesWith<net::KillNotice>(bytes, 7, 11));    // Drown (swimming.md "Breath")
+        EXPECT_FALSE(DecodesWith<net::KillNotice>(bytes, 7, 12));   // cause 12
         EXPECT_TRUE(DecodesWith<net::KillNotice>(bytes, 7, 5));     // Crush (reserved for [si-2]) decodes
         EXPECT_FALSE(DecodesWith<net::KillNotice>(bytes, 8, 2));    // flags 2
         EXPECT_FALSE(DecodesWith<net::KillNotice>(bytes, 6, 4));    // killer slot 3 + 1 = the victim
@@ -134,7 +135,7 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
     snap.tick = 10;
     snap.hasOwner = true;
     snap.castRejected = net::CastRejection::Dead;
-    snap.fight = {37, 2, 41, net::Snapshot::Fight::kDead | net::Snapshot::Fight::kProtected, 150, 4, 250};
+    snap.fight = {37, 2, 41, net::Snapshot::Fight::kDead | net::Snapshot::Fight::kProtected, 150, 4, 250, 3, 91};
     snap.others.push_back({3, glm::vec3(1.0f, 2.0f, 3.0f), 77, 1, static_cast<uint8_t>(55 | net::RemotePlayer::kDeadBit)});
     {
         const std::vector<uint8_t> bytes = net::Encode(snap);
@@ -154,14 +155,14 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
     }
     EXPECT_STREQ(net::ToString(net::CastRejection::NoCharge), "no charge");
     EXPECT_STREQ(net::ToString(net::CastRejection::Dead), "dead");
-    EXPECT_EQ(net::kProtocolVersion, 38);   // 38: [pz-3] Hello::name, QuestState; 37: [pz-2] the puzzle devices; 36: Ice Peaks, Frost 10, Map_Spike; 35: Welcome::maxWindowChunks; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2] Map_Burn; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2]; 27: [castle-6]'s event on the wire (26: charged casts; 25: the kill marker, [chr-4], Muster, SiegeMark)
+    EXPECT_EQ(net::kProtocolVersion, 41);   // 41: [swim-1] Drown 11, the breath; 38: [pz-3] Hello::name, QuestState; 37: [pz-2] the puzzle devices; 36: Ice Peaks, Frost 10, Map_Spike; 35: Welcome::maxWindowChunks; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2] Map_Burn; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2]; 27: [castle-6]'s event on the wire (26: charged casts; 25: the kill marker, [chr-4], Muster, SiegeMark)
 }
 
 TEST(FightWire, SizesAreAsDesigned) {
     net::Snapshot none, owner;
     owner.hasOwner = true;
-    EXPECT_EQ(net::Encode(owner).size() - net::Encode(none).size(), 65u);   // the magic state is 19 B (mana, gap, burnTicks), killSeq 1 B, spellCharge 1 B
-    EXPECT_EQ(net::kSnapshotOwnerBytes, 65u);
+    EXPECT_EQ(net::Encode(owner).size() - net::Encode(none).size(), 66u);   // the magic state is 19 B (mana, gap, burnTicks), killSeq 1 B, breath 1 B, spellCharge 1 B
+    EXPECT_EQ(net::kSnapshotOwnerBytes, 66u);
     net::Snapshot one = owner;
     one.others.push_back({});
     EXPECT_EQ(net::Encode(one).size() - net::Encode(owner).size(), 20u);    // + statusBits (Leaping and Burning in bits 6-7), + charge
@@ -712,6 +713,104 @@ TEST(Fight, FallsAndLavaHurtOnlyInALiveRound) {
     EXPECT_EQ(f.server.Fighter(1).health, 80);
     f.Passes(15);
     EXPECT_EQ(f.server.Fighter(1).health, 60);
+}
+
+// --- Breath (swimming.md "Breath") --------------------------------------------------------------------------------
+
+namespace {
+    /// A closed tank of water in the ground under x, z 0..4 m: from 4 m to 0.5 m under the surface.
+    bool FillTank(FightField& f) {
+        return f.server.ApplyOp(sim::WorldOp::Box({0, kGround - 32, 0}, {32, kGround - 4, 32}, f.server.Simulation().WorldMaterialIds().water)) != 0;
+    }
+    constexpr glm::vec3 kInTank(2.0f, 9.0f, 2.0f);
+
+    sim::FightRules OpenWorldRules() {
+        sim::FightRules rules = sim::SandboxRules();
+        rules.pve = true;
+        return rules;
+    }
+}
+
+// The server's breath, tick by tick, is what the offline game's own sim::StepBreath gives for the same positions.
+TEST(Breath, TheServerDrownsAPlayerOfTheOpenWorldAtTheExactTick) {
+    FightField f(Settings(OpenWorldRules()));
+    ASSERT_TRUE(f.started);
+    FightField::Bot& bot = f.AddBot();
+    ASSERT_TRUE(f.Join());
+    ASSERT_TRUE(FillTank(f));
+    f.Passes(20);
+    ASSERT_TRUE(f.server.TeleportPlayer(0, kInTank));
+    sim::Breath offline = f.server.Fighter(0).breath;
+    ASSERT_EQ(offline, sim::Breath{});
+    uint64_t teleport = 0;   // the snaps of this test's own teleport
+    int health = 100, under = 0, emptyAt = 0, hurtAt = 0;
+    const float eye = sim::PlayerTuning{}.eyeHeight;
+    while (!f.server.Fighter(0).dead && under < 2400) {
+        const uint32_t before = f.server.TickNumber();
+        f.Pass();
+        ASSERT_EQ(f.server.TickNumber(), before + 1);
+        const bool head = sim::HeadUnderWater(f.server.Simulation().World(), f.Feet(0), eye);
+        under += head ? 1 : 0;
+        health -= sim::StepBreath(offline, head);
+        ASSERT_EQ(f.server.Fighter(0).breath, offline) << under;
+        ASSERT_EQ(f.server.Fighter(0).health, health) << under;
+        if (offline.left == 0 && emptyAt == 0) emptyAt = under;
+        if (health < 100 && hurtAt == 0) hurtAt = under;
+        if (under == 60) teleport = bot.client->Prediction().snaps;
+        if (under == 600) EXPECT_NEAR(bot.client->Fight().breath, 128, 4) << "half the breath on the client";
+        if (under == 1300) EXPECT_EQ(bot.client->Fight().breath, 0);
+    }
+    EXPECT_EQ(emptyAt, 1200);
+    EXPECT_EQ(hurtAt, 1230);
+    EXPECT_EQ(under, 1800);
+    f.Passes(10);
+    const std::vector<net::KillNotice> kills = bot.client->TakeKillNotices();
+    ASSERT_EQ(kills.size(), 1u);
+    EXPECT_EQ(kills[0].cause, sim::DamageCause::Drown);
+    EXPECT_EQ(kills[0].killer, 0);
+    // The new life starts with a full breath.
+    ASSERT_TRUE(f.Until([&] { return !f.server.Fighter(0).dead; }, 300));
+    EXPECT_EQ(f.server.Fighter(0).breath, sim::Breath{});
+    EXPECT_EQ(f.server.Fighter(0).health, 100);
+    f.Passes(10);
+    EXPECT_EQ(bot.client->Fight().breath, 255);
+    EXPECT_EQ(bot.client->Prediction().snaps, teleport);
+}
+
+TEST(Breath, ItHurtsInAFightAndGoesWithThePlayerWhoLeaves) {
+    FightField f;
+    ASSERT_TRUE(f.started);
+    f.AddBot();
+    f.AddBot();
+    ASSERT_TRUE(f.Join());
+    ASSERT_TRUE(f.Until([&] { return f.server.RoundState().phase == sim::RoundPhase::Live; }, 600));
+    f.Passes(130);
+    ASSERT_TRUE(FillTank(f));
+    ASSERT_TRUE(f.server.TeleportPlayer(1, kInTank));
+    ASSERT_TRUE(f.Until([&] { return f.server.Fighter(1).health < 100; }, 1300));
+    EXPECT_EQ(f.server.Fighter(1).health, 95);
+    EXPECT_EQ(f.server.Fighter(1).breath.left, 0);
+    EXPECT_EQ(f.server.Fighter(0).breath, sim::Breath{});
+    // It leaves under water; the next player of the slot has all its breath.
+    f.RemoveBot(1);
+    ASSERT_TRUE(f.Until([&] { return !f.server.GetPlayer(1).has_value(); }, 60));
+    f.AddBot();
+    ASSERT_TRUE(f.Join());
+    ASSERT_TRUE(f.server.GetPlayer(1).has_value());
+    EXPECT_EQ(f.server.Fighter(1).breath, sim::Breath{});
+}
+
+TEST(Breath, ItStaysFullWhereNobodyIsHurt) {
+    FightField f(Settings(sim::SandboxRules()));
+    ASSERT_TRUE(f.started);
+    FightField::Bot& bot = f.AddBot();
+    ASSERT_TRUE(f.Join());
+    ASSERT_TRUE(FillTank(f));
+    ASSERT_TRUE(f.server.TeleportPlayer(0, kInTank));
+    f.Passes(120);
+    EXPECT_TRUE(sim::HeadUnderWater(f.server.Simulation().World(), f.Feet(0), sim::PlayerTuning{}.eyeHeight));
+    EXPECT_EQ(f.server.Fighter(0).breath, sim::Breath{});
+    EXPECT_EQ(bot.client->Fight().breath, 255);
 }
 
 // --- Review of [wp-7]: death, respawn and late inputs; kill credit; the roster; felling --------------------------

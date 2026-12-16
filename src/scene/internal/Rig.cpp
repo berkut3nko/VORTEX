@@ -160,6 +160,29 @@ namespace vortex::scene {
                     .fr = V(30, 0, 0)}, -0.5f},
         };
 
+        // The crawl: one arm reaches ahead while the other pulls back under the body, the legs kick twice a cycle. The
+        // pelvis turns the body face down; the lift brings it up to the surface that the feet hang 1.3 m under.
+        constexpr Key kSwim[] = {
+            {0.0f, {.p = V(-74, 8, 0), .t = V(-4, 0, 8), .h = V(48, 0, 0), .al = V(172, 0, -8), .ar = V(20, 0, 10), .ll = V(14, 0, 0), .lr = V(-12, 0, 0),
+                    .fl = V(6, 0, 0), .fr = V(40, 0, 0), .sl = V(-8, 0, 0), .sr = V(-20, 0, 0)}, 5.0f},
+            {0.25f, {.p = V(-74, 0, 0), .t = V(-4, 0, 0), .h = V(48, 0, 0), .al = V(95, 0, -10), .ar = V(75, 0, 38), .ll = V(-12, 0, 0), .lr = V(14, 0, 0),
+                     .fl = V(30, 0, 0), .fr = V(60, 0, 0), .sl = V(-20, 0, 0), .sr = V(-8, 0, 0)}, 5.4f},
+            {0.5f, {.p = V(-74, -8, 0), .t = V(-4, 0, -8), .h = V(48, 0, 0), .al = V(20, 0, -10), .ar = V(172, 0, 8), .ll = V(14, 0, 0), .lr = V(-12, 0, 0),
+                    .fl = V(40, 0, 0), .fr = V(6, 0, 0), .sl = V(-8, 0, 0), .sr = V(-20, 0, 0)}, 5.0f},
+            {0.75f, {.p = V(-74, 0, 0), .t = V(-4, 0, 0), .h = V(48, 0, 0), .al = V(75, 0, -38), .ar = V(95, 0, 10), .ll = V(-12, 0, 0), .lr = V(14, 0, 0),
+                     .fl = V(60, 0, 0), .fr = V(30, 0, 0), .sl = V(-20, 0, 0), .sr = V(-8, 0, 0)}, 5.4f},
+            {1.0f, {.p = V(-74, 8, 0), .t = V(-4, 0, 8), .h = V(48, 0, 0), .al = V(172, 0, -8), .ar = V(20, 0, 10), .ll = V(14, 0, 0), .lr = V(-12, 0, 0),
+                    .fl = V(6, 0, 0), .fr = V(40, 0, 0), .sl = V(-8, 0, 0), .sr = V(-20, 0, 0)}, 5.0f},
+        };
+        constexpr Key kTread[] = {
+            {0.0f, {.p = V(-8, 0, 0), .al = V(35, 0, -60), .ar = V(35, 0, 60), .ll = V(30, 0, -6), .lr = V(-6, 0, 6), .fl = V(25, 0, 0), .fr = V(25, 0, 0),
+                    .sl = V(-40, 0, 0), .sr = V(-20, 0, 0)}, 0.0f},
+            {0.8f, {.p = V(-8, 0, 0), .al = V(50, 0, -25), .ar = V(50, 0, 25), .ll = V(-6, 0, -6), .lr = V(30, 0, 6), .fl = V(45, 0, 0), .fr = V(45, 0, 0),
+                    .sl = V(-20, 0, 0), .sr = V(-40, 0, 0)}, 0.6f},
+            {1.6f, {.p = V(-8, 0, 0), .al = V(35, 0, -60), .ar = V(35, 0, 60), .ll = V(30, 0, -6), .lr = V(-6, 0, 6), .fl = V(25, 0, 0), .fr = V(25, 0, 0),
+                    .sl = V(-40, 0, 0), .sr = V(-20, 0, 0)}, 0.0f},
+        };
+
         constexpr std::array<ClipTable, kClipCount> kClips = {{
             {3.0f, true, kIdle},
             {1.0f, true, kWalk},
@@ -174,6 +197,8 @@ namespace vortex::scene {
             {0.4f, false, kSlamStrike},
             {0.25f, false, kChargeCrouch},
             {0.3f, false, kChargeRun},
+            {1.0f, true, kSwim},
+            {1.6f, true, kTread},
         }};
 
         Clip ClipOf(Special s) {
@@ -349,6 +374,13 @@ namespace vortex::scene {
         // The lean: into a start, back against a stop (at most 10 degrees), on the ground only.
         const float lean = std::clamp(-a.accel * 1.6f, -10.0f, 10.0f) * (1.0f - a.air);
         pose.local[T] = FromEuler(glm::vec3(lean, 0.0f, 0.0f)) * pose.local[T];
+        // The swim: upright at rest, level with the speed.
+        a.swim = std::clamp(a.swim + (in.swimming ? dt : -dt) / 0.25f, 0.0f, 1.0f);
+        a.stroke = std::fmod(a.stroke + (0.3f + 0.25f * a.speed) * dt, 1.0f);
+        if (a.swim > 0.0f) {
+            const float level = std::clamp((a.speed - 0.3f) / 1.4f, 0.0f, 1.0f);
+            pose = Blend(pose, Blend(EvaluateClip(Clip::Tread, a.time), EvaluateClip(Clip::Swim, a.stroke), level), a.swim);
+        }
 
         // A layer at weight 0 is not evaluated (most frames).
         if (const float w = LayerWeight(a.castAge, ClipLength(Clip::Cast)); w > 0.0f) Overlay(pose, EvaluateClip(Clip::Cast, a.castAge), w, kUpper);

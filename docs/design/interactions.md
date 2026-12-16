@@ -74,7 +74,7 @@ counterweight basket). Its `p` is pan A's position; pan B is drawn at `maxPos - 
 - **Budget:** only awake bodies are tested (64 at most); one column lookup per body per tick, about 1-2 us each: under
   0.15 ms per tick at the cap (e). A floating body at rest on the water sleeps as any body (Jolt's sleep), so a calm
   pond costs nothing.
-- **Players do not float** (no swimming rule); a player in deep water today walks on the bottom. Out of scope.
+- **Players swim** by their own rule ([swimming.md](swimming.md)), not by this buoyancy.
 
 ## Ice that breaks (`[phys-3]`)
 
@@ -131,7 +131,7 @@ moving platform. Moving platforms, scales with players and the Ascent's floor 4 
 - **Why it predicts.** The timetable (cyclic, or with its segment known before it starts thanks to the lead) is known
   to the client at the ticks it predicts. So a rider gets no correction, as on flat ground.
 - **Limits:** slides only (no hinge riding: a drawbridge as it rises tips riders off, as designed); speed at most 2 m/s;
-  a rideable mechanism's top is flat. `kPlayerRuleRevision` 10 -> 11 (the Movement contract). Physics: the rideable
+  a rideable mechanism's top is flat. `kPlayerRuleRevision` 11 -> 12 (the Movement contract). Physics: the rideable
   mechanism moves as a kinematic body in Jolt (`MoveKinematic`), so bodies ride it too.
 - **Tests:** `Movement.RiderOnAMovingPlatformHasNoCorrection` (a client with 80 ms ping rides a 2 m/s shuttle for 20 s:
   0 corrections over 2 cm), `Movement.RiderLeavesWithThePlatformsVelocity` (a jump off keeps the platform's speed),
@@ -146,14 +146,14 @@ moving platform. Moving platforms, scales with players and the Ascent's floor 4 
 | `[phys-3]` | `ice_thin`, `ice_cracked`, the crack rule, re-forming patches; template `thin-lake`. Est. 2 d | Designed | - | - |
 | `[phys-4]` | Burning bodies: `EntityBurn` (protocol bump), ignition under them, burned away, the hold rule, Frost ends it. Est. 2-3 d | Designed | - | - |
 | `[phys-5]` | Reservoirs and sluices on [spread-S4]; lava vents on the pour grid; templates `sluice-room`, `lava-stair`. Needs [spread-S4] for water. Est. 2 d (lava) + 2 d (water) | Designed | - | - |
-| `[phys-6]` | Riding moving mechanisms: `Rideable`, the carry step, kinematic bodies, player rule 11, the tests above. Est. 3-4 d | Designed | - | - |
+| `[phys-6]` | Riding moving mechanisms: `Rideable`, the carry step, kinematic bodies, player rule 12, the tests above. Est. 3-4 d | Designed | - | - |
 
 ## Contracts touched
 
 | Contract | Change | Stage |
 |---|---|---|
 | Wire format | `MechanismKind::Scale` 17; `EntityBurn`; the `Rideable` flag | `[phys-1]`, `[phys-4]`, `[phys-6]` |
-| Movement | the carry step: `kPlayerRuleRevision` 11 | `[phys-6]` |
+| Movement | the carry step: `kPlayerRuleRevision` 12 | `[phys-6]` |
 | Integer ops | thin ice and re-forming as `MapMask`; reservoirs reset by `MapMask`; vents through the pour grid's ops | `[phys-3]`, `[phys-5]` |
 | `MaterialTableHash` | `ice_thin`, `ice_cracked` | `[phys-3]` |
 | Replicated bodies | burned away is an `EntityDespawn`; zones wake bodies (a wake event, as today) | `[phys-2]`, `[phys-4]` |
@@ -189,13 +189,13 @@ pulley-gate` with `hashes equal`.
 | A new flowing-water simulation for puzzles | S4 is designed, lockstep and integer; a second rule would be a second contract |
 | Lava as a new liquid in S4 | the pour grid already runs hot metal downhill in integers; a vent reuses it |
 | Fire spread inside object models | object models are not in the spread index; a body-level Burning flag gives the look and the effects for a fraction of the cost |
-| Swimming | a player rule of its own; out of scope for puzzles |
+| Swimming | a player rule of its own: [swimming.md](swimming.md) |
 | Players riding without a rule change (server-only carry) | the client would predict a fall and correct every tick |
 
 ## Open questions (each with the recommended answer)
 
 1. **Do conjured voxels weigh?** Recommended: yes, 1 per 8 voxels standing on the pan: timed weights are good puzzles.
-2. **Do players float?** Recommended: no; out of scope.
+2. **Do players float?** Settled: they swim ([swimming.md](swimming.md), `[swim-1]`).
 3. **Riding hinges?** Recommended: no; slides only.
 4. **Lava vents in the open world outside puzzles?** Recommended: only in authored places (a mine's deep chamber),
    never on roads.

@@ -297,6 +297,7 @@ export namespace vortex::net {
         bool dead = false, protectedNow = false, spectator = false;
         bool leashed = false;                   ///< the leash held the player at its zone's edge within the last second (protocol 30; also in a sandbox)
         uint8_t respawnTicks = 0, lifeSeq = 0, hits = 0, killSeq = 0;
+        uint8_t breath = 255;                   ///< sim::Breath::Share of the own player: the server's value (swimming.md "Breath")
         uint32_t tick = 0;                      ///< the snapshot it is from
         bool Active() const { return mode != sim::GameMode::Sandbox; }
     };

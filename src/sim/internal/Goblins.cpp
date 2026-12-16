@@ -62,6 +62,11 @@ namespace vortex::sim {
             return false;
         }
 
+        /// Water stands more than `depth` metres over `floor` at `xz`.
+        bool DeepWater(const voxel::World& world, glm::vec2 xz, float floor, float depth) {
+            return IsWater(world, world.GetVoxel(world.WorldToVoxel(glm::dvec3(xz.x, floor + depth, xz.y))));
+        }
+
         /// The body from 0.45 m over `floor` to its height is free of solid voxels at `xz`.
         bool Clear(const voxel::World& world, const Walkable& walkable, glm::vec2 xz, float floor, const GoblinRules& r) {
             const float vs = world.VoxelSize();
@@ -81,6 +86,8 @@ namespace vortex::sim {
             float probeFloor = 0.0f;
             if (!FloorAt(world, walkable, probe, g.feet.y + r.stepUp, g.feet.y - r.dropMax, probeFloor)) return false;   // no ledge walks
             if (!Clear(world, walkable, to, floor, r) || !Clear(world, walkable, probe, std::max(floor, probeFloor), r)) return false;
+            // Foes do not swim: none walks into deep water. One that stands in it (a shove) may walk out.
+            if (DeepWater(world, probe, probeFloor, r.wadeDepth) && !DeepWater(world, from, g.feet.y, r.wadeDepth)) return false;
             g.feet = glm::vec3(to.x, floor, to.y);
             return true;
         }

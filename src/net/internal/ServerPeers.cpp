@@ -262,6 +262,7 @@ namespace vortex::net {
                 pl.spellElement = static_cast<uint8_t>(sim::ElementOf(charged));
             stats.heldTicks += r.held ? 1u : 0u;
             EnvironmentDamage(peer->slot, before, pl.state);   // [wp-7] falls, lava, the void (Live only)
+            StepPlayerBreath(peer->slot, pl.state);            // [swim-1]
             if (MovingWindow()) LeashPlayer(*peer);            // [world-2a]
             pl.Store(now);
             // [mech-1] The replicated body it stands on (a body stood on recently is not a pick-up).

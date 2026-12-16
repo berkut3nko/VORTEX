@@ -394,7 +394,7 @@ TEST(Wire, SnapshotOwnerBlockCarriesMagicState) {
 
     // The magic block is the owner block's last 19 bytes: push at +0, the counters at +6, mana at +15, the gap at +17,
     // burnTicks at +18.
-    const size_t magicAt = net::kSnapshotHeaderBytes - 2 + 45;
+    const size_t magicAt = net::kSnapshotHeaderBytes - 2 + 46;
     const auto refused = [&](size_t at, uint8_t value) {
         std::vector<uint8_t> bad = bytes;
         bad[at] = value;

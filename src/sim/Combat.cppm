@@ -24,8 +24,9 @@ export namespace vortex::sim {
     /// [trap-1] Trap = 8 (protocol 34): a trap's strike (traps.md); no attacker, no kill credit.
     /// [foe-2] Gang = 9: the smugglers' gang (enemies.md).
     /// Frost = 10: Ice Peaks' Frost (magic.md "Frost").
-    enum class DamageCause : uint8_t { None = 0, Blast = 1, Fall = 2, Lava = 3, Void = 4, Crush = 5, Goblin = 6, Leave = 7, Trap = 8, Gang = 9, Frost = 10 };
-    inline constexpr uint8_t kMaxDamageCause = 10;
+    /// Drown = 11 (protocol 41): no breath left under water (swimming.md "Breath"); no attacker.
+    enum class DamageCause : uint8_t { None = 0, Blast = 1, Fall = 2, Lava = 3, Void = 4, Crush = 5, Goblin = 6, Leave = 7, Trap = 8, Gang = 9, Frost = 10, Drown = 11 };
+    inline constexpr uint8_t kMaxDamageCause = 11;
     /// @brief A foe's damage (a goblin's, the gang's or a trap's): `pve` lets it hurt in a sandbox (traps.md open question 1).
     constexpr bool IsFoeCause(uint8_t cause) {
         return cause == static_cast<uint8_t>(DamageCause::Goblin) || cause == static_cast<uint8_t>(DamageCause::Gang) ||
@@ -88,6 +89,33 @@ export namespace vortex::sim {
     /// for `mode = sandbox` whatever the other keys say).
     FightRules SandboxRules();
 
+    /**
+     * @brief The breath limit (swimming.md "Breath"): the one table of its numbers.
+     * @details Breath counts in units of 1/180 s of air: 3 a tick drain 20 s, 20 a tick fill them in 3 s.
+     */
+    struct BreathRules {
+        uint16_t full = 3600;
+        uint16_t drainPerTick = 3;                     ///< the head under water: 1200 ticks, 20 s
+        uint16_t refillPerTick = 20;                   ///< the head in air: 180 ticks, 3 s from empty
+        uint16_t hurtEveryTicks = 30;                  ///< out of breath: the time between two hits, and before the first
+        int16_t hurtDamage = 5;                        ///< 10 health a second
+        constexpr uint32_t DrainTicks() const { return full / drainPerTick; }
+        constexpr uint32_t RefillTicks() const { return full / refillPerTick; }
+    };
+    inline constexpr BreathRules kBreathRules{};
+    static_assert(kBreathRules.full % kBreathRules.drainPerTick == 0 && kBreathRules.full % kBreathRules.refillPerTick == 0);
+
+    /// @brief One player's breath: the server's, or the offline game's. A new life starts with a full one.
+    struct Breath {
+        uint16_t left = kBreathRules.full;
+        uint16_t hurtTicks = 0;                        ///< ticks under water with no breath since the last hit
+        /// @brief The wire's and the HUD's share: 255 full, 0 only when none is left.
+        uint8_t Share() const { return static_cast<uint8_t>((uint32_t{left} * 255u + kBreathRules.full - 1u) / kBreathRules.full); }
+        friend bool operator==(const Breath&, const Breath&) = default;
+    };
+    /// @brief One tick of breath with the head under water or not. Returns the drowning damage of this tick (0: none).
+    int16_t StepBreath(Breath& breath, bool headUnderWater);
+
     /// @brief One player's fight state on the server (slot-indexed).
     struct FighterState {
         TeamId team = kNoTeam;
@@ -105,6 +133,7 @@ export namespace vortex::sim {
         uint8_t lastAttacker = 0;                      ///< slot + 1 of the last enemy that damaged it
         uint32_t lastAttackTick = 0;
         uint32_t nextLavaTick = 0;
+        Breath breath;                                 ///< swimming.md "Breath"
         uint16_t kills = 0, deaths = 0;
         /// [castle-6] The castle event's side (0 = none): when both have one, the sides decide friendly fire, not the
         /// teams (every attacker side is team 2, and attacker sides hurt each other).
