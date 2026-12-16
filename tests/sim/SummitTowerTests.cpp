@@ -905,3 +905,233 @@ TEST(SummitTower, TheArenasIslandsAreReachedByMoves) {
     std::cout << "Arena: mana: Updraft " << mana(sim::kUpdraft) << ", Dash " << mana(sim::kDash) << ", Meteor Leap " << mana(sim::kMeteorLeap) << "\n";
     EXPECT_LE(mana(sim::kMeteorLeap) + 2.0 * mana(sim::kDash), static_cast<double>(yard.table.manaPool) / 60.0);
 }
+
+// [tower-5] The way onto the arena: from where the party gathers, by walking alone, through the portal, up the last stair
+// and out of the gatehouse onto the floor; the drums beside a corner island are a way up by jumps.
+TEST(SummitTower, TheLastStairLeadsToTheArena) {
+    TowerYard yard(16);
+    ASSERT_TRUE(yard.initialized);
+    const voxel::TowerArena& arena = yard.course.arena;
+    const float F = arena.floor, G = yard.course.topFloor;
+    const auto at = [&](float x, float y, float h) { return glm::vec3(arena.centre.x + x, h, arena.centre.z + y); };
+    const auto walk = [&](const glm::vec3& to, bool jump) {
+        for (int t = 0; t < 900; ++t) {
+            const glm::vec3 d = to - yard.state.position;
+            if (d.x * d.x + d.z * d.z < 0.25f * 0.25f && std::abs(d.y) < 0.3f) return true;
+            yard.Tick(yard.WalkTo(to, jump && yard.state.position.y < to.y - 0.15f));
+        }
+        return false;
+    };
+    yard.Place(arena.gather);
+    ASSERT_NEAR(yard.state.position.y, G, 0.1f);
+    const glm::vec3 portal = 0.5f * (arena.portal.min + arena.portal.max);
+    EXPECT_TRUE(walk(at(-8.5f, -3.2f, G), false)) << "along the gallery";
+    EXPECT_TRUE(walk(at(-5.75f, -2.6f, G), false)) << "onto the landing";
+    EXPECT_TRUE(walk(glm::vec3(portal.x + 1.0f, G, portal.z), false)) << "before the portal, at (" << yard.state.position.x << ", " << yard.state.position.y << ", " << yard.state.position.z << ")";
+    EXPECT_TRUE(walk(arena.entrance, false)) << "up the last stair, at (" << yard.state.position.x << ", " << yard.state.position.y << ", " << yard.state.position.z << ")";
+    EXPECT_TRUE(walk(at(-20.0f, 4.5f, F), false)) << "out of the gatehouse";
+    EXPECT_TRUE(walk(at(-12.0f, 4.75f, F), false));
+    EXPECT_TRUE(walk(at(-8.0f, 3.0f, F), false)) << "onto the landing floor";
+    for (const glm::vec2 s : {glm::vec2(1.0f, 1.0f), glm::vec2(-1.0f, 1.0f), glm::vec2(1.0f, -1.0f), glm::vec2(-1.0f, -1.0f)}) {
+        const auto drum = [&](float k, float h) { return at(s.x * 14.75f, s.y * (11.5f - k), h); };
+        yard.Place(at(s.x * 16.5f, s.y * 11.5f, F));
+        EXPECT_TRUE(walk(drum(0.0f, F + 0.875f), true) && walk(drum(1.0f, F + 1.75f), true) && walk(drum(2.0f, F + 2.625f), true) &&
+                    walk(at(s.x * 12.0f, s.y * 9.1f, F + 3.5f), true))
+            << "the drums at (" << s.x << ", " << s.y << "), stopped at (" << yard.state.position.x << ", " << yard.state.position.y - F << ", " << yard.state.position.z << ")";
+    }
+}
+
+// [tower-5] With a seal in the portal nothing leads from the shaft or the gallery to the arena or the ledges, and no
+// spell opens a way: a box smaller than a player (0.5 x 0.5 x 1.5 m) that may fly anywhere stays inside, with only the
+// bedrock left standing. Without the seal the same box gets out.
+TEST(SummitTower, TheSealIsTheOnlyWayUpFromInside) {
+    TowerYard yard(16);
+    ASSERT_TRUE(yard.initialized);
+    const voxel::TowerArena& arena = yard.course.arena;
+    const voxel::World& world = yard.simulation.World();
+    const uint8_t bedrock = yard.simulation.WorldMaterialIds().bedrock;
+    const auto V = [](float m) { return static_cast<int>(std::floor(m / kVoxel + 0.5f)); };
+    // The keep and a rim of 2 m round it, from over the tower's door to 1 m over the arena's floor.
+    const glm::ivec3 lo(V(arena.centre.x - 24.0f), V(kGround + 4.0f), V(arena.centre.z - 24.0f));
+    const glm::ivec3 size(48 * 8, V(arena.floor + 3.0f) - lo.y, 48 * 8);
+    const auto index = [&](int x, int y, int z) { return (static_cast<size_t>(y) * static_cast<size_t>(size.z) + static_cast<size_t>(z)) * static_cast<size_t>(size.x) + static_cast<size_t>(x); };
+    const size_t total = static_cast<size_t>(size.x) * static_cast<size_t>(size.y) * static_cast<size_t>(size.z);
+    constexpr int kWide = 4, kTall = 12;
+    for (const bool sealed : {true, false}) {
+        std::vector<uint8_t> blocked(total, 0);
+        for (int y = 0; y < size.y; ++y)
+            for (int z = 0; z < size.z; ++z)
+                for (int x = 0; x < size.x; ++x) blocked[index(x, y, z)] = world.GetVoxel(lo + glm::ivec3(x, y, z)) == bedrock ? 1 : 0;
+        if (sealed) {
+            const voxel::TowerBox& p = arena.portal;
+            for (int y = V(p.min.y); y < V(p.max.y); ++y)
+                for (int z = V(p.min.z); z < V(p.max.z); ++z)
+                    for (int x = V(p.min.x); x < V(p.max.x); ++x) blocked[index(x - lo.x, y - lo.y, z - lo.z)] = 1;
+        }
+        // Where the box's lowest corner may be: no blocked voxel in kWide x kTall x kWide from it.
+        const auto grow = [&](int axis, int n) {
+            const size_t step = axis == 0 ? 1 : axis == 1 ? static_cast<size_t>(size.x) * static_cast<size_t>(size.z) : static_cast<size_t>(size.x);
+            for (int y = 0; y < size.y; ++y)
+                for (int z = 0; z < size.z; ++z)
+                    for (int x = 0; x < size.x; ++x) {
+                        const int c = axis == 0 ? x : axis == 1 ? y : z;
+                        if (c + n > size[axis]) {
+                            blocked[index(x, y, z)] = 1;
+                            continue;
+                        }
+                        for (int k = 1; k < n && !blocked[index(x, y, z)]; ++k) blocked[index(x, y, z)] = blocked[index(x, y, z) + static_cast<size_t>(k) * step];
+                    }
+        };
+        grow(0, kWide);
+        grow(1, kTall);
+        grow(2, kWide);
+        const glm::ivec3 from = glm::ivec3(V(arena.gather.x), V(arena.gather.y) + 1, V(arena.gather.z)) - lo;
+        ASSERT_EQ(blocked[index(from.x, from.y, from.z)], 0);
+        std::vector<glm::ivec3> open{from};
+        blocked[index(from.x, from.y, from.z)] = 1;
+        const int floorRow = V(arena.floor) - lo.y, keep = 12 * 8, middle = 24 * 8;
+        glm::ivec3 out(-1);
+        bool shaft = false;
+        size_t seen = 0;
+        while (!open.empty() && out.x < 0) {
+            const glm::ivec3 p = open.back();
+            open.pop_back();
+            ++seen;
+            shaft = shaft || p.y < V(yard.course.topFloor) - lo.y - 80;
+            const int cx = p.x + kWide / 2 - middle, cz = p.z + kWide / 2 - middle;
+            if (p.y >= floorRow || (sealed && (std::abs(cx) > keep + 8 || std::abs(cz) > keep + 8))) {
+                out = p;
+                break;
+            }
+            for (const glm::ivec3 d : {glm::ivec3(1, 0, 0), glm::ivec3(-1, 0, 0), glm::ivec3(0, 1, 0), glm::ivec3(0, -1, 0), glm::ivec3(0, 0, 1), glm::ivec3(0, 0, -1)}) {
+                const glm::ivec3 q = p + d;
+                if (q.x < 0 || q.y < 0 || q.z < 0 || q.x >= size.x || q.y >= size.y || q.z >= size.z || blocked[index(q.x, q.y, q.z)]) continue;
+                blocked[index(q.x, q.y, q.z)] = 1;
+                open.push_back(q);
+            }
+        }
+        std::cout << "Arena: " << (sealed ? "sealed" : "open") << ": " << seen << " places, shaft " << shaft << "\n";
+        if (sealed) {
+            EXPECT_TRUE(shaft) << "the box reaches the shaft under the gallery";
+            EXPECT_LT(out.x, 0) << "a way out at (" << (static_cast<float>(out.x - middle) * kVoxel) << ", " << (static_cast<float>(out.z - middle) * kVoxel) << "), "
+                                << static_cast<float>(out.y - floorRow) * kVoxel << " m over the arena's floor";
+        } else {
+            EXPECT_GE(out.x, 0) << "the open portal is a way";
+        }
+    }
+    // The seal's pocket is solid, stone that a seal's slot can be cut from, in a shell of bedrock on its sides and bottom.
+    const voxel::TowerBox& k = arena.pocket;
+    for (int y = V(k.min.y) - 1; y < V(k.max.y) - 4; ++y)
+        for (int z = V(k.min.z) - 1; z <= V(k.max.z); ++z)
+            for (int x = V(k.min.x) - 1; x <= V(k.max.x); ++x) {
+                const bool inside = y >= V(k.min.y) && z >= V(k.min.z) && z < V(k.max.z) && x >= V(k.min.x) && x < V(k.max.x);
+                const uint8_t id = world.GetVoxel({x, y, z});
+                ASSERT_TRUE(inside ? id != 0 && id != bedrock : id == bedrock) << "pocket voxel " << x << " " << y << " " << z;
+            }
+}
+
+// [tower-5] The dragon's landing box is empty, and what its claws hold is bedrock.
+TEST(SummitTower, TheDragonsPlacesAreClear) {
+    TowerYard yard(16);
+    ASSERT_TRUE(yard.initialized);
+    const voxel::TowerArena& arena = yard.course.arena;
+    const voxel::World& world = yard.simulation.World();
+    const uint8_t bedrock = yard.simulation.WorldMaterialIds().bedrock;
+    const auto voxel = [&](float x, float h, float z) {
+        return glm::ivec3(static_cast<int>(std::floor(x / kVoxel)), static_cast<int>(std::floor(h / kVoxel)), static_cast<int>(std::floor(z / kVoxel)));
+    };
+    int standing = 0, floorHoles = 0;
+    const float e = 0.5f * kVoxel;
+    for (float x = -arena.clear + e; x < arena.clear; x += kVoxel)
+        for (float z = -arena.clear + e; z < arena.clear; z += kVoxel) {
+            const float r2 = x * x + z * z;
+            if (r2 > arena.clear * arena.clear) continue;
+            for (float h = e; h < 12.0f; h += kVoxel) standing += world.GetVoxel(voxel(arena.centre.x + x, arena.floor + h, arena.centre.z + z)) != 0 ? 1 : 0;
+            if (r2 < 3.5f * 3.5f) continue;   // the barred eye
+            floorHoles += world.GetVoxel(voxel(arena.centre.x + x, arena.floor - 0.25f - e, arena.centre.z + z)) == 0 ? 1 : 0;
+        }
+    EXPECT_EQ(standing, 0) << "voxels in the landing box";
+    EXPECT_EQ(floorHoles, 0);
+    ASSERT_EQ(arena.clings.size(), 4u);
+    for (const glm::vec3& c : arena.clings)
+        for (float x = -2.9f; x < 3.0f; x += kVoxel) {
+            // The sill follows the rim: bedrock somewhere in the 3 m inside the claws' line.
+            const float in = c.z > arena.centre.z ? -1.0f : 1.0f;
+            bool held = false;
+            for (float d = e; d < 3.0f && !held; d += kVoxel) held = world.GetVoxel(voxel(c.x + x, c.y - e, c.z + in * d)) == bedrock;
+            EXPECT_TRUE(held) << "the sill at " << x;
+            for (float h = e; h < 8.0f; h += kVoxel) EXPECT_EQ(world.GetVoxel(voxel(c.x + x, c.y + h, c.z)), 0) << "over the sill at " << x;
+        }
+}
+
+// [tower-5] The arena holds its load after blasts: a storm of the strongest blasts on the floor, its underside, the
+// struts, the sills and the horns takes the granite skins and the walls on the islands, and the plate stays whole. No
+// piece larger than a skin comes loose.
+TEST(SummitTower, TheArenaHoldsAfterBlasts) {
+    TowerYard yard(16);
+    ASSERT_TRUE(yard.initialized);
+    const voxel::TowerArena& arena = yard.course.arena;
+    voxel::World& world = yard.simulation.World();
+    const uint8_t bedrock = yard.simulation.WorldMaterialIds().bedrock;
+    const auto at = [&](float x, float y, float h) { return glm::dvec3(arena.centre.x + x, arena.floor + h, arena.centre.z + y); };
+    std::vector<glm::dvec3> hits;
+    for (int k = 0; k < 24; ++k) {
+        const float a = 0.2618f * static_cast<float>(k), r = 5.0f + 5.0f * static_cast<float>(k % 4);
+        hits.push_back(at(r * std::cos(a), r * std::sin(a), 0.0f));
+        hits.push_back(at(r * std::cos(a), r * std::sin(a), -1.5f));
+    }
+    for (const glm::vec3& c : arena.clings) {
+        hits.push_back(glm::dvec3(c));
+        hits.push_back(glm::dvec3(c) + glm::dvec3(0.0, -1.5, 0.0));
+    }
+    for (const float sx : {-1.0f, 1.0f})
+        for (const float sy : {-1.0f, 1.0f}) {
+            hits.push_back(at(sx * 15.0f, sy * 13.5f, 1.0f));
+            hits.push_back(at(sx * 12.0f, sy * 12.0f, -6.0f));
+            hits.push_back(at(sx * 8.25f, sy * 16.0f, -5.0f));
+        }
+    for (const voxel::TowerBox& i : arena.islands) hits.push_back(0.5 * glm::dvec3(i.min + i.max) + glm::dvec3(0.0, 1.75, 0.0));
+    uint64_t carved = 0, loose = 0;
+    size_t largest = 0, parts = 0;
+    double slowest = 0.0;
+    for (const glm::dvec3& h : hits) {
+        const auto start = std::chrono::steady_clock::now();
+        const sim::BlastResult r = sim::Blast(yard.simulation, sim::BlastDesc{.center = h, .radius = 3.0f, .power = 10.0f});
+        slowest = std::max(slowest, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+        EXPECT_TRUE(r.islandsSearched);
+        for (size_t k = 0; k < r.ops.size(); ++k) {
+            if (k == 0) {
+                carved += r.ops[k].edits.size();
+                continue;
+            }
+            loose += r.ops[k].edits.size();
+            largest = std::max(largest, r.ops[k].edits.size());
+            ++parts;
+        }
+    }
+    std::cout << "Arena: " << hits.size() << " blasts of 3 m: " << carved << " voxels carved, " << loose << " came loose in " << parts << " parts, the largest "
+              << largest << " (" << static_cast<double>(largest) * kVoxel * kVoxel * kVoxel << " m3); the slowest " << 1000.0 * slowest << " ms\n";
+    EXPECT_GT(carved, 10000u);
+    EXPECT_LT(static_cast<double>(largest) * kVoxel * kVoxel * kVoxel, 4.0);
+    // The plate and the islands' cores are whole.
+    int holes = 0;
+    for (float x = -21.0f; x <= 21.0f; x += 0.25f)
+        for (float y = -21.0f; y <= 21.0f; y += 0.25f) {
+            const float r2 = x * x + y * y;
+            if (r2 > 21.0f * 21.0f || r2 < 4.0f * 4.0f || (x < -12.0f && std::abs(y) < 2.0f)) continue;   // the eye, the stair's well
+            const glm::dvec3 p = at(x, y, -0.5f);
+            holes += world.GetVoxel(glm::ivec3(glm::floor(p / static_cast<double>(kVoxel)))) == bedrock ? 0 : 1;
+        }
+    EXPECT_EQ(holes, 0) << "places of the floor without its bedrock plate";
+    for (size_t k = 0; k < arena.islands.size(); ++k) {
+        const voxel::TowerBox& i = arena.islands[k];
+        EXPECT_EQ(world.GetVoxel(glm::ivec3(glm::floor(glm::dvec3(0.5f * (i.min.x + i.max.x), i.max.y - 0.5f, 0.5f * (i.min.z + i.max.z)) / static_cast<double>(kVoxel)))), bedrock)
+            << "island " << k;
+    }
+    // A player still stands on the floor and on an island.
+    for (const glm::dvec3& p : {at(8.0f, 2.0f, 0.0f), at(0.0f, 15.0f, 3.5f)}) {
+        yard.Place(glm::vec3(p));
+        for (int t = 0; t < 60; ++t) yard.Tick(sim::PlayerInput{});
+        EXPECT_NEAR(yard.state.position.y, p.y, 0.35f);
+    }
+}

@@ -224,8 +224,8 @@ gallery, and C's gaps as the gaps between its islands. It costs the most chunks,
 
 - **The gallery** (28.125 to 32.625 m, 4.5 m clear): today's walkway stays the end of section 9, and the sections do not
   change. The parapet and the turrets over it become piers with bedrock cores: 3 x 3 m at the corners, 2 of 1.5 x 2 m on
-  each side. A sill of 1.25 m (a jump is 1.08 m) runs between them. Bars of bedrock stand in the 12 openings, 0.5 m apart: a player is
-  0.6 m wide, so nobody gets out to the ledges and past the seal.
+  each side. A sill of 1.25 m (a jump is 1.08 m) runs between them. Bars of bedrock stand in the 12 openings, 0.5 m apart, from the walls' core up: a player is
+  0.6 m wide, so nobody gets out to the ledges and past the seal, with the sill broken too.
 - **The crown** (the floor at 34.125 m): a disc of radius 22 m. Its edge is 1 m thick and its middle (radius 18 m)
   1.5 m: 0.25 m of granite on each face round a plate of bedrock. 8 sloped struts (1.5 m wide) carry the edge from the walls.
 - **The horns:** 4 horns of granite round bedrock grow from the keep's corners at 25 m, hold the crown at radius 21 m
@@ -276,7 +276,7 @@ How a player gets onto an island from the floor, and from one island to the next
 | the floor | any island | Updraft beside it | 0.6 s | 3.2 s (the Lift holds the player up until then) | 20 |
 | the floor | any island | Meteor Leap from about 9 m away | 0.3 s | 1.2 s | 45 |
 | the floor | any island | Rising Spire stairs at its wall | 2.2 s | 3.2 s | about 41 (from the price rule) |
-| the floor | a corner island | 3 fallen drums, by jumps. A blast breaks them: for the first attack only | not measured | not measured | 0 |
+| the floor | a corner island | 3 fallen drums, by jumps. A blast breaks them: for the first attack only | not measured | not measured (the test walks it) | 0 |
 | a side island | a corner island, 7.1 m away, and back | a Dash aimed up (a jump is too short: 6.5 m) | always | 0.4 s | 20 |
 | a side island | a corner island | a Rising Spire bridge | always | 3.7 s: too slow alone, for a party mate | about 50 (from the price rule) |
 | a corner island | the perch, 4.5 m away; the gatehouse, 5.75 m away | a running jump | always | one jump | 0 |
@@ -313,9 +313,11 @@ How a player gets onto an island from the floor, and from one island to the next
 
 1. Section 9 ends on the gallery's east side, as today (`Tower: top reached`).
 2. The party **gathers in the gallery**: about 280 m2 of floor, 4 torches, a view over the valley on all sides.
-3. **The last stair** starts in the middle of the back wall, opposite the door. Its portal (an opening of 2.5 x 2.5 m) is the place
-   of `[ascent-1]`'s roof seal: a `Seal` slides 2.5 m down, into a stone pocket under the walkway. The stair is closed in
-   stone with a bedrock core, so no spell opens a way round the seal. Until `[ascent-1]` it is open.
+3. **The last stair** starts in the middle of the back wall, opposite the door, from a landing of 2.5 x 8 m over the shaft. Its portal (an
+   opening of 2.5 x 2.5 m) is the place of `[ascent-1]`'s roof seal: a `Seal` slides 2.5 m down, into its pocket under the portal
+   (`TowerArena::pocket`: a hanging block with a bedrock shell). The pocket is full of granite until `[ascent-1]` cuts the slot for its seal: an
+   empty one would be a hole in the floor. The stair is closed in stone with a bedrock core, so no spell opens a way round the seal. Until
+   `[ascent-1]` it is open.
 4. 24 steps of 0.25 m go out under the crown and come up through a well at the back rim (19.5 m from the middle),
    out of the gatehouse. Its roof is an island. The perch is opposite, 39 m away: a player sees the dragon first.
 5. **The dead come back in the gallery** beside the portal (`TowerArena::gather`), 4 m from the stair. Our answer for
@@ -323,7 +325,7 @@ How a player gets onto an island from the floor, and from one island to the next
    is under bedrock, so the dragon does not reach it.
 
 From inside no other way leads up: a Lift ends under the crown, and the bars of the eye and of the gallery's openings are too narrow.
-`SummitTower.*` tests that in part 2. **From outside** a player can climb any wall with Rising Spire stairs one over the other (6 m each, about 60 mana), as
+`SummitTower.TheSealIsTheOnlyWayUpFromInside` floods the air of the shaft and the gallery with a box smaller than a player, with only the bedrock left standing. **From outside** a player can climb any wall with Rising Spire stairs one over the other (6 m each, about 60 mana), as
 today: "Open questions" 12.
 
 ### Light

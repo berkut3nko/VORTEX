@@ -267,6 +267,7 @@ export namespace vortex::voxel {
         float ledgeFloor = 0.0f;    ///< the catch ledges' floor under the rim
         glm::vec3 entrance{0.0f};   ///< where the last stair comes out
         TowerBox portal;            ///< the stair's doorway in the gallery: a seal's place
+        TowerBox pocket;            ///< the stone under the portal that a seal slides down into
         glm::vec3 gather{0.0f};     ///< the gallery's floor beside the portal: the party gathers, the dead come back
     };
 

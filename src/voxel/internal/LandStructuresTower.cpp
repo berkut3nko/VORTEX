@@ -70,6 +70,8 @@ namespace vortex::voxel {
         constexpr float kStepsV0 = 8.75f, kStepsV1 = 11.25f;   // the last stair, out through the back wall's middle
         constexpr float kStepsU0 = 2.5f;            //    ... its first step's edge
         constexpr int kStepsN = 24;
+        constexpr Rect kFore{3.0f, 6.0f, 5.5f, 14.0f};         // the landing before its portal, out over the shaft
+        constexpr float kSealDown = 2.5f;           // a seal in the portal slides this far down into its pocket
         constexpr float kWell0 = -kWall - 0.5f;     // the stair's well in the arena's floor begins here (headroom 2 m)
         constexpr float kThrone0 = 14.5f, kThrone1 = 23.5f, kThroneHalf = 4.0f, kThroneUp = 4.0f;   // the perch over the door
         constexpr float kHorn = 15.0f, kHornUp = 11.0f, kHornDown = 9.0f;
@@ -271,6 +273,8 @@ namespace vortex::voxel {
                 Throne(granite, core, trim);
                 Horns(granite, core, trim);
                 Islands(granite, core, trim);
+                // The floor's plate, through the skins of all that stands on it: one piece of bedrock with their cores.
+                Disc(kCrown - 0.5f, kArena - 0.75f, kArena - 0.25f, core, 0.0f, true);
                 for (const float side : {1.0f, -1.0f}) CatchLedge(side, granite, core, trim);
                 for (const glm::vec2 at : {glm::vec2(17.5f, 6.5f), glm::vec2(17.5f, -6.5f), glm::vec2(-17.5f, 4.5f), glm::vec2(-17.5f, -4.5f),
                                            glm::vec2(0.0f, 18.5f), glm::vec2(0.0f, -18.5f)})
@@ -301,20 +305,29 @@ namespace vortex::voxel {
             void At(float x, float y, float hx, float hy, float h0, float h1, uint8_t id) {
                 Box({10.0f + x - hx, 10.0f + y - hy, 10.0f + x + hx, 10.0f + y + hy}, f.floor + h0, f.floor + h1, id);
             }
-            /// A disc (or a ring from `inner`) round the shaft's axis in strips of 0.5 m.
-            void Disc(float radius, float h0, float h1, uint8_t id, float inner = 0.0f) {
+            /// Half the width at `y` of a circle of radius r, on the voxel grid; 0 outside it.
+            static float Reach(float r, float y) { return r > y ? std::floor(std::sqrt(r * r - y * y) * 8.0f + 0.5f) / 8.0f : 0.0f; }
+            /// A disc (or a ring from `inner`) round the shaft's axis in strips of 0.5 m. `open`: cut at the eye and at the
+            /// last stair's well.
+            void Disc(float radius, float h0, float h1, uint8_t id, float inner = 0.0f, bool open = false) {
                 constexpr float kStrip = 0.5f;
-                const auto reach = [](float r, float y) { return r > y ? std::floor(std::sqrt(r * r - y * y) * 8.0f + 0.5f) / 8.0f : 0.0f; };
                 const int n = int(std::ceil(radius / kStrip));
                 for (int i = -n; i < n; ++i) {
                     const float y = (float(i) + 0.5f) * kStrip;
-                    const float out = reach(radius, std::abs(y)), in = reach(inner, std::abs(y));
+                    const float out = Reach(radius, std::abs(y)), in = std::max(Reach(inner, std::abs(y)), open ? Reach(kEyeR, std::abs(y)) : 0.0f);
                     if (out <= in) continue;
+                    const auto strip = [&](float x0, float x1) {
+                        if (x1 > x0) At(0.5f * (x0 + x1), y, 0.5f * (x1 - x0), 0.5f * kStrip, h0, h1, id);
+                    };
                     if (in <= 0.0f) {
-                        At(0.0f, y, out, 0.5f * kStrip, h0, h1, id);
+                        strip(-out, out);
+                    } else if (open && std::abs(y) < 1.5f) {   // the stair's own walls close the well's sides
+                        strip(in, out);
+                        strip(std::max(kWell0 - 10.0f, -out), -in);
+                        strip(-out, kStepsU0 - kRun * float(kStepsN) - 10.0f);
                     } else {
-                        At(0.5f * (in + out), y, 0.5f * (out - in), 0.5f * kStrip, h0, h1, id);
-                        At(-0.5f * (in + out), y, 0.5f * (out - in), 0.5f * kStrip, h0, h1, id);
+                        strip(in, out);
+                        strip(-out, -in);
                     }
                 }
             }
@@ -326,8 +339,8 @@ namespace vortex::voxel {
                     Box(r, F + kR, F + kR + 1.25f, granite);
                 const auto pier = [&](const Rect& r) {
                     Box(r, F + kR, F + under + 0.5f, granite);
-                    Box({r.u0 + 0.25f, r.v0 + 0.25f, r.u1 - 0.25f, r.v1 - 0.25f}, F + kR - 0.5f, F + under + 0.5f, core);
                     Box({r.u0 - 0.25f, r.v0 - 0.25f, r.u1 + 0.25f, r.v1 + 0.25f}, F + under - 0.5f, F + under, trim);
+                    Box({r.u0 + 0.25f, r.v0 + 0.25f, r.u1 - 0.25f, r.v1 - 0.25f}, F + kR - 0.5f, F + under + 0.5f, core);
                 };
                 for (const float a : {o, e - 3.0f})
                     for (const float b : {o, e - 3.0f}) pier({a, b, a + 3.0f, b + 3.0f});
@@ -337,13 +350,14 @@ namespace vortex::voxel {
                     pier({o, a, 0.0f, a + 1.5f});
                     pier({kIn, a, e, a + 1.5f});
                 }
-                // Bars of bedrock in the openings, 0.5 m apart (a player is 0.6 m wide): no way out to the catch ledges.
+                // Bars of bedrock in the openings, 0.5 m apart (a player is 0.6 m wide), from the walls' core to the crown: no
+                // way out to the catch ledges, with the sill broken too.
                 for (const float a0 : {1.0f, 7.5f, 14.0f})
                     for (float a = a0 + 0.5f; a < a0 + 4.75f; a += 0.75f) {
                         if (a + 0.25f > a0 + 5.0f) break;
                         for (const float b : {-0.75f, kIn + 0.5f}) {
-                            Box({a, b, a + 0.25f, b + 0.25f}, F + kR + 1.0f, F + under + 0.25f, core);
-                            Box({b, a, b + 0.25f, a + 0.25f}, F + kR + 1.0f, F + under + 0.25f, core);
+                            Box({a, b, a + 0.25f, b + 0.25f}, F + kR - 0.5f, F + under + 0.25f, core);
+                            Box({b, a, b + 0.25f, a + 0.25f}, F + kR - 0.5f, F + under + 0.25f, core);
                         }
                     }
             }
@@ -360,14 +374,13 @@ namespace vortex::voxel {
                         const auto p = [&](float x) { return along ? f.W(10.0f + sign * x, 10.0f + y) : f.W(10.0f + y, 10.0f + sign * x); };
                         const float y1 = f.floor + kR - 4.0f;
                         m_Site.plan.records.push_back(FortBeamRecord(p(11.5f), p(20.75f), 0.75f, y1 - 1.75f, y1, granite, 9.25f, vs));
-                        m_Site.plan.records.push_back(FortBeamRecord(p(11.5f), p(20.5f), 0.375f, y1 - 1.25f, y1 - 0.5f, core, 9.0f, vs));
+                        m_Site.plan.records.push_back(FortBeamRecord(p(11.5f), p(20.5f), 0.375f, y1 - 1.25f, y1 - 0.5f, core, 9.25f, vs));
                         Grow();
                     }
-                Disc(kCrownIn, kArena - 1.5f, edge, granite);
-                Disc(kCrown, edge, kArena, granite);
+                Disc(kCrownIn, kArena - 1.5f, edge, granite, 0.0f, true);
+                Disc(kCrown, edge, kArena, granite, 0.0f, true);
                 Disc(kCrown + 0.25f, kArena - 0.5f, kArena - 0.25f, trim, kCrown - 0.25f);
-                Disc(kCrownIn - 0.25f, kArena - 1.25f, kArena - 0.75f, core);
-                Disc(kCrown - 0.5f, kArena - 0.75f, kArena - 0.25f, core);
+                Disc(kCrownIn - 0.25f, kArena - 1.25f, kArena - 0.75f, core, 0.0f, true);
                 Disc(kClear + 0.25f, kArena - vs, kArena, trim, kClear - 0.25f);
                 // Burnt stone where it landed and breathed before, a voxel deep.
                 const uint8_t burnt = landbuild::Or(m.basalt, trim);
@@ -388,9 +401,11 @@ namespace vortex::voxel {
                 }
                 // The eye: bars of bedrock, 0.25 m wide and 0.25 m apart (no one fits through), on cross bars.
                 Disc(kEyeR + 0.75f, kArena - 0.25f, kArena, trim, kEyeR);
-                Disc(kEyeR, kArena - 1.5f, kArena, 0);
                 for (int i = -2; i <= 2; ++i) At(1.25f * float(i), 0.0f, 0.125f, kEyeR, kArena - 0.75f, kArena - 0.25f, core);
-                for (int i = -6; i < 6; ++i) At(0.0f, 0.5f * float(i) + 0.25f, kEyeR, 0.125f, kArena - 0.25f, kArena, core);
+                for (int i = -6; i < 6; ++i) {
+                    const float edge0 = i == -6 ? 0.125f : 0.0f, edge1 = i == 5 ? 0.125f : 0.0f;   // the outer bars meet the rim
+                    At(0.0f, 0.5f * float(i) + 0.25f + 0.5f * (edge1 - edge0), kEyeR, 0.125f + 0.5f * (edge0 + edge1), kArena - 0.25f, kArena, core);
+                }
                 // The sills the dragon's claws hold: bare bedrock, a step high, so no blast takes the edge away.
                 for (const float sx : {-1.0f, 1.0f})
                     for (const float sy : {-1.0f, 1.0f})
@@ -405,6 +420,7 @@ namespace vortex::voxel {
                     const float r2 = x * x + y * y;
                     if (r2 > kCrown * kCrown || r2 < 21.25f * 21.25f) return 0.0f;
                     if (x > 0.0f && std::abs(y) < kThroneHalf + 1.5f) return 0.0f;
+                    if (std::min(std::abs(x), std::abs(y)) > kHorn - 1.75f) return 0.0f;   // a horn stands there
                     if (std::abs(y) > 15.0f && std::abs(std::abs(x) - kClingX) < kClingHalf) return 0.0f;
                     const float t = std::abs(x) < std::abs(y) ? x : y;
                     return (int(std::floor(t / 1.25f)) & 1) ? kGapUp : kMerlonUp;
@@ -425,9 +441,17 @@ namespace vortex::voxel {
             /// The stair from the gallery to the arena: closed in stone from its portal (a seal's place) to its well in the floor.
             void LastStair(uint8_t granite, uint8_t core, uint8_t trim) {
                 const float F = f.floor, v0 = kStepsV0 - 0.5f, v1 = kStepsV1 + 0.5f;
+                // The landing before the portal, its core carried on into the wall's.
+                Box(kFore, F + kR - kDeck, F + kR, granite);
+                Box({-0.5f, kFore.v0 + 0.25f, kFore.u1 - 0.25f, kFore.v1 - 0.25f}, F + kR - 0.75f, F + kR - 0.25f, core);
+                // The seal's pocket under the portal: a hanging block with a bedrock shell, filled until a seal is in it.
+                Box({kStepsU0 - 0.5f, v0 - 0.25f, kStepsU0 + 1.0f, v1 + 0.25f}, F + kR - kSealDown - 0.5f, F + kR - 0.25f, granite);
+                Box({kStepsU0 - 0.25f, v0, kStepsU0 + 0.75f, v1}, F + kR - kSealDown - 0.25f, F + kR - 0.25f, core);
+                Box({kStepsU0, kStepsV0, kStepsU0 + 0.5f, kStepsV1}, F + kR - kSealDown, F + kR, granite);
                 for (int k = 0; k < kStepsN; ++k) {
                     const float u1 = kStepsU0 - kRun * float(k), u0 = u1 - kRun, y = kR + kRise * float(k + 1);
-                    const float roof = u1 > kWell0 ? kR + kGallery : kArena;
+                    // Under the crown's edge the stair cuts into it up to the plate: a step up needs 0.35 m over the head.
+                    const float roof = u1 <= kWell0 ? kArena : k >= 6 ? kArena - 0.75f : kR + kGallery;
                     const float under = u1 > kWell0 ? kR : std::max(y - 1.5f, kR - 1.0f);
                     Box({u0, v0, u1, v1}, F + under, F + roof, granite);
                     Box({u0, v0 + 0.25f, u1, v1 - 0.25f}, F + std::min(under + 0.25f, y - 0.5f), F + roof - 0.25f, core);
@@ -436,9 +460,11 @@ namespace vortex::voxel {
                 }
                 // The portal: a frame round an opening of 2.5 x 2.5 m.
                 Box({kStepsU0, v0 - 0.25f, kStepsU0 + 0.5f, v1 + 0.25f}, F + kR, F + kR + kGallery, trim);
+                Box({kStepsU0, v0, kStepsU0 + 0.375f, v1}, F + kR, F + kR + kGallery + 0.25f, core);
                 Box({kStepsU0, kStepsV0, kStepsU0 + 0.5f, kStepsV1}, F + kR, F + kR + 2.5f, 0);
                 // The gatehouse over the well: an island whose roof the stair comes out under, at its open end.
                 const float end = kStepsU0 - kRun * float(kStepsN), out = kIslands[6].hy;
+                Box({end - vs, 10.0f - out - vs, kWell0 + 0.5f, 10.0f + out + vs}, F + kArena + 2.5f, F + kArena + 2.75f, trim);
                 const auto wall = [&](const Rect& r, float h0, float h1) {
                     Box(r, F + kArena + h0, F + kArena + h1, granite);
                     Box({r.u0 + 0.125f, r.v0 + 0.25f, r.u1 - 0.125f, r.v1 - 0.25f}, F + kArena + (h0 > 0.0f ? h0 + 0.25f : -0.5f), F + kArena + h1 - 0.25f, core);
@@ -447,7 +473,6 @@ namespace vortex::voxel {
                 wall({end, kStepsV1, kWell0 + 0.5f, 10.0f + out}, 0.0f, kIslandUp);
                 wall({kWell0, 10.0f - out, kWell0 + 0.5f, 10.0f + out}, 0.0f, kIslandUp);
                 wall({end, 10.0f - out, kWell0 + 0.5f, 10.0f + out}, 2.5f, kIslandUp);
-                Box({end - 0.25f, 10.0f - out - 0.25f, kWell0 + 0.5f, 10.0f + out + 0.25f}, F + kArena + 2.5f, F + kArena + 2.75f, trim);
             }
             /// The perch over the tower's door: a block on the rim, its top flat, broken steps at its sides.
             void Throne(uint8_t granite, uint8_t core, uint8_t trim) {
@@ -455,8 +480,8 @@ namespace vortex::voxel {
                 for (int k = 0; k < 4; ++k)   // the corbel under its end past the rim
                     At(mid - 0.5f * float(k + 1), 0.0f, half - 0.5f * float(k + 1), kThroneHalf - 0.5f * float(k), kArena - 1.0f - 0.5f * float(k + 1), kArena - 1.0f - 0.5f * float(k), granite);
                 At(mid, 0.0f, half, kThroneHalf, kArena - 1.0f, kArena + kThroneUp, granite);
+                At(mid, 0.0f, half + vs, kThroneHalf + vs, kArena + kThroneUp - 0.75f, kArena + kThroneUp - 0.5f, trim);
                 At(mid, 0.0f, half - 0.25f, kThroneHalf - 0.25f, kArena - 0.75f, kArena + kThroneUp - 0.25f, core);
-                At(mid, 0.0f, half + 0.25f, kThroneHalf + 0.25f, kArena + kThroneUp - 0.75f, kArena + kThroneUp - 0.5f, trim);
                 for (const float s : {-1.0f, 1.0f}) {
                     At(18.5f, s * (kThroneHalf + 0.75f), 2.5f, 0.75f, kArena, kArena + 1.875f, granite);
                     At(16.0f, s * (kThroneHalf + 0.5f), 1.25f, 0.5f, kArena, kArena + 1.0f, granite);
@@ -486,21 +511,22 @@ namespace vortex::voxel {
                     }
             }
             /// The islands in the fire: blocks round bedrock; on each a broken wall of ashlar (cover from a breath, it breaks),
-            /// and beside each corner island three fallen drums, a way up by jumps until a blast takes them.
+            /// and beside each corner island three fallen drums, a way up by jumps until a blast takes them (the highest at the
+            /// wall's free end).
             void Islands(uint8_t granite, uint8_t core, uint8_t trim) {
                 const uint8_t ashlar = landbuild::Or(m.ashlarDark, granite);
                 for (size_t k = 0; k < 6; ++k) {
                     const Island& i = kIslands[k];
                     At(i.x, i.y, i.hx, i.hy, kArena, kArena + kIslandUp, granite);
-                    At(i.x, i.y, i.hx - 0.25f, i.hy - 0.25f, kArena - 0.5f, kArena + kIslandUp - 0.25f, core);
                     At(i.x, i.y, i.hx + 0.125f, i.hy + 0.125f, kArena + kIslandUp - 0.5f, kArena + kIslandUp - 0.25f, trim);
                     At(i.x, i.y, i.hx + 0.125f, i.hy + 0.125f, kArena, kArena + 0.25f, trim);
+                    At(i.x, i.y, i.hx - 0.25f, i.hy - 0.25f, kArena - 0.5f, kArena + kIslandUp - 0.25f, core);
                     const float sx = i.x > 0.0f ? 1.0f : -1.0f, sy = i.y > 0.0f ? 1.0f : -1.0f, top = kArena + kIslandUp;
                     if (k < 4) {
                         At(i.x + sx * 1.5f, i.y + sy * 0.75f, 0.5f, 1.25f, top, top + 1.75f, ashlar);
                         At(i.x + sx * 1.5f, i.y + sy * 1.25f, 0.5f, 0.5f, top + 1.75f, top + 2.5f, ashlar);
                         for (int d = 0; d < 3; ++d)
-                            At(i.x + sx * 2.75f, i.y + sy * (float(d) - 1.0f), 0.75f, 0.5f, kArena, kArena + 0.875f * float(d + 1), ashlar);
+                            At(i.x + sx * 2.75f, i.y + sy * (1.0f - float(d)), 0.75f, 0.5f, kArena, kArena + 0.875f * float(d + 1), ashlar);
                     } else {
                         for (const float x : {-2.0f, 2.0f}) At(x, i.y + sy * 1.5f, 0.75f, 0.5f, top, top + (x > 0.0f ? 1.75f : 2.25f), ashlar);
                     }
@@ -775,6 +801,7 @@ namespace vortex::voxel {
             c.arena.islands.push_back(f.Box({10.0f + i.x - i.hx, 10.0f + i.y - i.hy, 10.0f + i.x + i.hx, 10.0f + i.y + i.hy}, kArena, kArena + kIslandUp));
         c.arena.ledgeFloor = f.floor + kArena - kLedgeDown;
         c.arena.portal = f.Box({kStepsU0, kStepsV0, kStepsU0 + 0.5f, kStepsV1}, kR, kR + 2.5f);
+        c.arena.pocket = f.Box({kStepsU0, kStepsV0, kStepsU0 + 0.5f, kStepsV1}, kR - kSealDown, kR);
         c.arena.gather = f.P(1.5f, 2.5f, kR);
         c.door = f.P(kIn + kWall + 1.5f, 10.0f, 0.0f);
         c.centre = f.P(0.5f * kIn, 0.5f * kIn, 0.0f);
