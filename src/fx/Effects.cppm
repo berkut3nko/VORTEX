@@ -44,6 +44,10 @@ export namespace vortex::fx {
     void SpawnVoxelBreak(ParticleSystem& particles, const glm::dvec3& voxelCenter, const glm::vec3& color,
                          float voxelSize, const glm::vec3& impulse = glm::vec3(0.0f), bool dust = true);
 
+    /// @brief Water thrown up at a surface point: drops that fall back and a low ring of spray. `strength` 0..1: 0 a
+    /// swimmer's stroke, 1 a body that falls in fast.
+    void SpawnSplash(ParticleSystem& particles, const glm::dvec3& surface, float strength);
+
     /// @brief An unshadowed effect light (blast flash) as the merge sees it. World metres.
     struct EffectLightIn {
         glm::dvec3 position{0.0};

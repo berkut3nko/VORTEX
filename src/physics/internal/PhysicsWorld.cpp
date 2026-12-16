@@ -1302,6 +1302,19 @@ namespace vortex::physics {
         velocity += JPH::Vec3(wanted.x, 0.0f, wanted.z);
         ch.SetLinearVelocity(velocity);
 
+        // Jolt counts a ceiling over a character with no ground as a steep slope and takes the horizontal speed away: a
+        // swimmer would stick to a roof. Such a move is the plain one, which slides along the roof.
+        if (exactVertical && hasVertical && ch.GetGroundState() != JPH::CharacterBase::EGroundState::OnGround) {
+            constexpr float kCeilingNormal = -0.1f;
+            bool roof = false;
+            for (const JPH::CharacterContact& c : ch.GetActiveContacts()) roof = roof || c.mContactNormal.GetY() < kCeilingNormal;
+            if (roof) {
+                ch.Update(dt, gravity, sim.system.GetDefaultBroadPhaseLayerFilter(kLayerCharacter), sim.characterFilter, JPH::BodyFilter(),
+                          JPH::ShapeFilter(), sim.tempAllocator);
+                return;
+            }
+        }
+
         JPH::CharacterVirtual::ExtendedUpdateSettings update;
         update.mWalkStairsStepUp = JPH::Vec3(0.0f, slot->stepHeight, 0.0f);
         // Follow the ground down ledges the character could also climb, instead of hopping off them. Not while

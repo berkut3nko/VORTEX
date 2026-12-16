@@ -85,6 +85,65 @@ namespace vortex::sim {
             state.status = s;
         }
 
+        int32_t FloorDiv16(int64_t q) { return static_cast<int32_t>(q >= 0 ? q / 16 : -((-q + 15) / 16)); }
+
+        glm::i64vec3 ToQ(const glm::vec3& p, double q) {
+            const auto one = [q](float v) { return static_cast<int64_t>(std::llround(std::clamp(static_cast<double>(v) * q, -1.0e15, 1.0e15))); };
+            return {one(p.x), one(p.y), one(p.z)};
+        }
+
+        /// The wish's permille for a wader or a swimmer, the same at both when the swim starts.
+        float WaterSpeed(const PlayerWater& water, bool swimming, bool run) {
+            const double full = static_cast<double>(run ? kSwimRunPermille : kSwimWalkPermille) / 1000.0;
+            if (swimming) return static_cast<float>(full);
+            const double w = std::clamp((water.Depth() - kWadeDepth) / (kSwimStartDepth - kWadeDepth), 0.0, 1.0);
+            return static_cast<float>(1.0 - w * (1.0 - full));
+        }
+
+        /// `v` moved toward `target` by the water: at least `accel` * dt, more when the difference is large.
+        float WaterDrag(float v, float target, float accel, float dt) {
+            const float change = target - v, most = std::max(accel * dt, std::abs(change) * std::min(1.0f, kWaterDragPerSecond * dt));
+            return v + std::clamp(change, -most, most);
+        }
+
+        /// What steers a swimmer this tick.
+        struct SwimWish {
+            glm::vec3 wish{0.0f};   ///< m/s; y is the look's part
+            bool surface = false;   ///< it floats at an open surface
+        };
+
+        /// The swimmer's direction: level at an open surface, along the look elsewhere and in a dive.
+        SwimWish SwimDirection(const PlayerInput& input, const PlayerWater& water) {
+            SwimWish out;
+            const float mz = static_cast<float>(std::max<int8_t>(input.moveZ, -127)) / 127.0f;
+            const float mx = static_cast<float>(std::max<int8_t>(input.moveX, -127)) / 127.0f;
+            const bool dive = mz > 0.0f && input.pitch < QuantizePitch(kSwimDivePitchDegrees * std::numbers::pi_v<float> / 180.0f);
+            const bool near = water.open && water.Depth() < kSwimSurfaceDepth;
+            out.surface = near && !dive;
+            if (out.surface) {
+                out.wish = MoveDirection(input);
+                return out;
+            }
+            if (mx == 0.0f && mz == 0.0f) return out;
+            const float yaw = YawRadians(input.yaw);
+            out.wish = LookDirection(input.yaw, input.pitch) * mz + glm::vec3(std::cos(yaw), 0.0f, -std::sin(yaw)) * mx;
+            const float len2 = glm::dot(out.wish, out.wish);
+            if (len2 > 1.0f) out.wish /= std::sqrt(len2);
+            return out;
+        }
+
+        /// The vertical speed (m/s) a swimmer moves toward.
+        float SwimVertical(const SwimWish& swim, const PlayerWater& water, bool up) {
+            constexpr float kFloat = static_cast<float>(kSwimFloatCmS) / 100.0f, kUp = static_cast<float>(kSwimUpCmS) / 100.0f;
+            if (swim.surface) {
+                const float under = static_cast<float>(water.Depth() - kSwimFloatDepth);   // metres under the float line
+                return up ? std::clamp(under * 6.0f, -kFloat, kUp) : std::clamp(under * 3.0f, -kFloat, kFloat);
+            }
+            if (up) return std::min(swim.wish.y + kUp, 1.5f * kUp);
+            if (swim.wish == glm::vec3(0.0f)) return static_cast<float>(kSwimIdleRiseCmS) / 100.0f;
+            return swim.wish.y;
+        }
+
         /// Where a move from `from` to `to` along one axis may end: `to`, or the bound it passed
         /// (from inside the area), or `from` (a move that started outside and went further out).
         float AreaBound(float from, float to, float lo, float hi) {
@@ -284,6 +343,80 @@ namespace vortex::sim {
         return id != 0 && (world->Materials()->Get(voxel::kWorldPalette, id).flags & voxel::MaterialFlag_Slick) != 0;
     }
 
+    bool IsWater(const voxel::World& world, uint8_t id) {
+        return world.Materials() != nullptr && voxel::IsViewLiquid(*world.Materials(), id);
+    }
+
+    bool HeadUnderWater(const voxel::World& world, const glm::vec3& feet, float eyeHeight) {
+        const double q = 16.0 / static_cast<double>(world.VoxelSize());
+        const glm::i64vec3 at = ToQ(feet, q);
+        return IsWater(world, world.GetVoxel({FloorDiv16(at.x), FloorDiv16(at.y + std::llround(static_cast<double>(eyeHeight) * q)), FloorDiv16(at.z)}));
+    }
+
+    PlayerWater PlayerWaterAt(const voxel::World* world, const glm::vec3& feet, float eyeHeight) {
+        PlayerWater out;
+        if (world == nullptr || world->Materials() == nullptr) return out;
+        const double q = out.qPerMetre = 16.0 / static_cast<double>(world->VoxelSize());
+        const glm::i64vec3 at = ToQ(feet, q);
+        const int64_t reach = std::llround(kSwimReadDepth * q);
+        const int32_t x = FloorDiv16(at.x), z = FloorDiv16(at.z);
+        // Half a voxel up: feet that stand on a voxel's top never read that voxel.
+        int32_t y = FloorDiv16(at.y + 8);
+        const int32_t end = FloorDiv16(at.y + reach);
+        int64_t top = at.y;
+        for (; y <= end; ++y) {
+            const uint8_t id = world->GetVoxel({x, y, z});
+            if (IsWater(*world, id)) {
+                top = (int64_t{y} + 1) * 16;
+                continue;
+            }
+            if (id == 0) {
+                out.open = top > at.y;
+                break;
+            }
+            // Plants and films in the column do not end it; a solid voxel does.
+            if ((world->Materials()->Get(voxel::kWorldPalette, id).flags & (voxel::MaterialFlag_Foliage | voxel::MaterialFlag_Film)) == 0) break;
+        }
+        out.depthQ = static_cast<int32_t>(std::clamp<int64_t>(top - at.y, 0, reach));
+        if (out.depthQ == 0) {
+            out.open = false;
+            out.eye = IsWater(*world, world->GetVoxel({x, FloorDiv16(at.y + std::llround(static_cast<double>(eyeHeight) * q)), z}));
+        }
+        return out;
+    }
+
+    std::optional<float> BankAhead(const voxel::World& world, const glm::vec3& feet, const PlayerWater& water, const glm::vec3& direction,
+                                   float bodyHeight) {
+        const float length = std::sqrt(direction.x * direction.x + direction.z * direction.z);
+        if (!(length > 0.0f) || world.Materials() == nullptr || !water.open) return std::nullopt;
+        const double q = water.qPerMetre;
+        const glm::i64vec3 at = ToQ(feet, q);
+        const glm::i64vec3 ahead = at + glm::i64vec3(std::llround(static_cast<double>(direction.x / length) * kBankAhead * q), 0,
+                                                     std::llround(static_cast<double>(direction.z / length) * kBankAhead * q));
+        const int32_t x = FloorDiv16(ahead.x), z = FloorDiv16(ahead.z);
+        const auto solid = [&](int32_t y) {
+            const uint8_t id = world.GetVoxel({x, y, z});
+            return id != 0 && (world.Materials()->Get(voxel::kWorldPalette, id).flags & voxel::kNonColliderFlags) == 0;
+        };
+        const int32_t first = FloorDiv16(at.y + std::llround(kBankMinRise * q) + 15);   // the lowest top that needs a climb
+        const int32_t last = FloorDiv16(at.y + water.depthQ + std::llround(kBankOverWater * q));
+        const int32_t body = static_cast<int32_t>(std::ceil(static_cast<double>(bodyHeight) * q / 16.0 - 1.0e-6));
+        int32_t ground = first - 1;
+        bool standing = solid(ground);
+        for (int32_t y = first; y < last + body; ++y) {
+            if (solid(y)) {
+                ground = y;
+                standing = true;
+                if (ground + 1 > last) return std::nullopt;
+            } else if (standing && y - ground >= body) {
+                return static_cast<float>(static_cast<double>(int64_t{ground} + 1) * 16.0 / q);
+            } else if (!standing && y >= last) {
+                return std::nullopt;
+            }
+        }
+        return std::nullopt;
+    }
+
     std::optional<float> ApplyZones(PlayerState& state, const PlayerZones& zones, const PlayerTuning& tuning, float gravity) {
         std::optional<float> vertical;
         if (zones.zones == nullptr || zones.zones->Size() == 0) return vertical;
@@ -415,6 +548,7 @@ namespace vortex::sim {
                                 PlayerState& state, const PlayerInput& input, const PlayerTuning& tuning, const PlayArea& area,
                                 const PlayerZones& zones, float dt) {
         PlayerStepResult r;
+        const int16_t pushBefore[2] = {state.push[0], state.push[2]};
         r.pressed = PressButtons(state, input.buttons);
         if (state.cooldownTicks > 0) --state.cooldownTicks;
         r.cast = TakeCast(state, r.pressed, tuning);
@@ -454,26 +588,65 @@ namespace vortex::sim {
             r.held = true;
             return r;
         }
+        // [swim-1] What the player's own velocity was before this tick's pushes: a swimmer glides on that part only.
+        glm::vec2 own(state.velocity.x - static_cast<float>(pushBefore[0]) / 100.0f, state.velocity.z - static_cast<float>(pushBefore[1]) / 100.0f);
         std::optional<float> vertical = ApplyZones(state, zones, tuning, -physics.Gravity().y);
+        const bool lifted = vertical.has_value();
         const bool rooted = state.rootLeft > 0, pinned = state.pinLeft > 0;
-        // A root ends a dash where it stands.
-        if (rooted) state.dashLeft = 0;
+        // A root ends a dash where it stands, and a swimmer's glide.
+        if (rooted) {
+            state.dashLeft = 0;
+            own = glm::vec2(0.0f);
+        }
+        // [swim-1] The water at the feet (swimming.md "The rule"): the start and the end of a swim lie 0.25 m apart.
+        const PlayerWater water = PlayerWaterAt(zones.world, state.position, tuning.eyeHeight);
+        bool swimming = false;
+        if (water.Any() && !launched) {
+            const bool was = (state.flags & PlayerFlag_Swimming) != 0;
+            swimming = was ? water.eye || water.Depth() >= kSwimStopDepth
+                           : (water.eye || water.Depth() >= kSwimStartDepth) && state.velocity.y <= static_cast<float>(kSwimCatchCmS) / 100.0f;
+        }
+        if (swimming) {
+            // Water ends a leap, and the lift that a fall would be forgiven for.
+            if ((state.status & PlayerStatus_Leaping) != 0) state.push[0] = state.push[2] = 0;
+            state.status = static_cast<uint8_t>(state.status & ~(PlayerStatus_Leaping | (lifted ? 0 : PlayerStatus_Lifted)));
+        }
         // The leap's caster is its projectile: no wish and no slick rule until it lands.
         const bool leaping = (state.status & PlayerStatus_Leaping) != 0;
-        const bool slick = !rooted && !leaping && state.OnGround() && OnSlickGround(zones.world, state.position);
+        const bool slick = !swimming && !rooted && !leaping && state.OnGround() && OnSlickGround(zones.world, state.position);
 
         const bool run = (input.buttons & PlayerButton_Run) != 0 && !charging;
         const float speed = charging ? tuning.walkSpeed * static_cast<float>(kChargeWalkPermille) / 1000.0f : run ? tuning.runSpeed : tuning.walkSpeed;
-        glm::vec3 wish = MoveDirection(input) * speed;
+        glm::vec3 wish = MoveDirection(input);
+        const bool bankward = wish != glm::vec3(0.0f);
+        SwimWish swim;
+        if (swimming) {
+            swim = SwimDirection(input, water);
+            wish = swim.wish;
+        }
+        wish *= speed;
+        if (water.Any()) wish *= WaterSpeed(water, swimming, run);
         if (rooted) wish = glm::vec3(0.0f);
         else if (pinned) wish *= 6.0f / 16.0f;
         if (state.slowLeft > 0 && state.slowQ > 0) wish *= static_cast<float>(16 - std::min<int>(state.slowQ, 16)) / 16.0f;
         const bool dashing = state.dashLeft > 0;
         const glm::vec2 dashDir = DashDirection(state);
-        const float dashSpeed = static_cast<float>(kDashSpeedCmS) / 100.0f * static_cast<float>(16 - std::min<int>(state.slowQ, 16)) / 16.0f;
+        const float dashSpeed = static_cast<float>(kDashSpeedCmS) / 100.0f * static_cast<float>(16 - std::min<int>(state.slowQ, 16)) / 16.0f *
+                                (swimming ? 0.5f : 1.0f);
         if (dashing) wish = glm::vec3(dashDir.x, 0.0f, dashDir.y) * dashSpeed;
         if (leaping) wish = glm::vec3(0.0f);
         if (slick) wish *= static_cast<float>(kSlickWishNum) / 16.0f;
+        if (swimming) {
+            swim.wish = wish;
+            if (!dashing && dt > 0.0f) {
+                glm::vec2 change = glm::vec2(wish.x, wish.z) - own;
+                const float most = static_cast<float>(kSwimAccelCmS2) / 100.0f * dt, length = std::sqrt(change.x * change.x + change.y * change.y);
+                if (length > most) change *= most / length;
+                wish.x = own.x + change.x;
+                wish.z = own.y + change.y;
+            }
+            wish.y = 0.0f;
+        }
         // Only a push that is there changes the wish: a step without one stays bit for bit as before.
         if (state.push[0] != 0) wish.x += static_cast<float>(state.push[0]) / 100.0f;
         if (state.push[2] != 0) wish.z += static_cast<float>(state.push[2]) / 100.0f;
@@ -545,6 +718,29 @@ namespace vortex::sim {
                 vertical = static_cast<float>(cms) / 100.0f;
                 exact = true;
             }
+            if (climbing) swimming = false;
+        }
+        // [swim-1] Water: out at a bank ahead, else the swimmer's own vertical speed, else (a wader) a slowed fall.
+        if (water.Any() && !climbing && !leaping && dt > 0.0f) {
+            const bool up = (input.buttons & PlayerButton_Jump) != 0 && !rooted && !pinned;
+            std::optional<float> bank;
+            if (up && bankward && !dashing && water.open && water.Depth() >= kBankDepth && water.Depth() < kSwimSurfaceDepth)
+                bank = BankAhead(*zones.world, state.position, water, MoveDirection(input), tuning.height);
+            if (bank) {
+                const float rise = *bank - state.position.y + static_cast<float>(kBankClear);
+                const float leave = std::sqrt(std::max(0.0f, -2.0f * physics.Gravity().y * rise));
+                vertical = vertical ? std::max(*vertical, leave) : leave;
+                exact = true;
+                swimming = jump = false;
+            } else if (swimming) {
+                const float v = WaterDrag(state.velocity.y, SwimVertical(swim, water, up), static_cast<float>(kSwimLiftAccelCmS2) / 100.0f, dt);
+                vertical = vertical ? std::max(*vertical, v) : v;
+                exact = true;
+                jump = false;
+            } else if (const float fall = static_cast<float>(-kWaterFallCmS) / 100.0f; state.velocity.y < fall) {
+                const float v = WaterDrag(state.velocity.y, fall, 0.0f, dt);
+                vertical = vertical ? std::max(*vertical, v) : v;
+            }
         }
         r.jumped = jump && state.OnGround();
         const glm::vec3 before = state.position;
@@ -585,7 +781,8 @@ namespace vortex::sim {
         }
         state.position = cs.position;
         state.velocity = cs.velocity;
-        state.flags = static_cast<uint8_t>((cs.onGround ? PlayerFlag_OnGround : 0) | (climbing ? PlayerFlag_Climbing : 0));
+        state.flags = static_cast<uint8_t>((cs.onGround ? PlayerFlag_OnGround : 0) | (climbing ? PlayerFlag_Climbing : 0) |
+                                           (swimming ? PlayerFlag_Swimming : 0));
 
         const bool landed = cs.onGround && !launched;
         if (landed) state.status = static_cast<uint8_t>(state.status & ~PlayerStatus_Lifted);
@@ -596,6 +793,7 @@ namespace vortex::sim {
         }
         const bool flying = leaping && !landed;
         const uint16_t decay = flying ? uint16_t{0}
+                               : swimming ? kPushDecayWater
                                : cs.onGround ? (OnSlickGround(zones.world, state.position) ? kPushDecaySlick : tuning.pushDecayGround)
                                              : tuning.pushDecayAir;
         state.push[0] = Decay(state.push[0], decay);
@@ -611,6 +809,12 @@ namespace vortex::sim {
             if (state.dashLeft == 0) {
                 AddPush(state, 0, std::lround(dashDir.x * static_cast<float>(kDashEndPushCmS)));
                 AddPush(state, 2, std::lround(dashDir.y * static_cast<float>(kDashEndPushCmS)));
+                if (swimming) {
+                    // The dash's speed is no glide: only its carry is left, as on land.
+                    state.velocity.x = dashDir.x * static_cast<float>(kDashEndPushCmS) / 100.0f;
+                    state.velocity.z = dashDir.y * static_cast<float>(kDashEndPushCmS) / 100.0f;
+                    physics.SetCharacterState(character, state.position, state.velocity);
+                }
             }
         }
         CountDownStatuses(state);

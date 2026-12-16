@@ -316,7 +316,7 @@ The loot is 3 quests of the map (`sim::MakeQuestPlan`, ids 4-6) and 3 crates. No
 - **The cache** (quest 5, after 4): the ruined hall nearest the trail. A player with the key who stands in it finds the
   count book (a page with lore) and the smugglers' **look**: their hood and a dun robe in place of the mage's hat and
   charcoal robe; the team's colours stay. `sim::LookOf` derives the look from the quests; `RosterEntry::look` (protocol
-  39) shows it to every client.
+  42) shows it to every client.
 - **The goods** (quest 6, after 4; step kind `Deliver`): 3 crates fall round the leader (`sim::GoodsSpots`: on the ground, in
   free air, apart). They are ordinary bodies: any player can carry one. A crate in the hands within 8 m of the tally
   board is taken and gives a tally. A crate that nobody holds for 300 s goes. A player who walks into another sim
@@ -361,7 +361,7 @@ Tests: `Quests.TheSmugglersBountyOpensTheCacheAndTheGoods`, `RouteClock.TheGoods
 | Charged casts and the overcharge | the charge comes from input levels; the Fireball's damage, area and mana follow its charge curve, the other spells' cost does not change with the charge; holding is not casting | `[foe-1]` |
 | Cast capture | the server also limits captures in its own ticks (`castBurst` 2, then one a gap; `CasterState::rateTick`) | `[foe-1]` |
 | Wire format (`kProtocolVersion`) | 33: `GoblinRecord::kind` (23 B), `FoeThrows` 32, `GoblinAction` 5-11, `DamageCause::Gang` 9 | `[foe-2]` |
-| Wire format | 39: `RosterEntry::look` u8 (9 B a player) | `[foe-5]` |
+| Wire format | 42: `RosterEntry::look` u8 (9 B a player) | `[foe-5]` |
 | Quests (`kQuestPlanRevision`) | 2: quests 4-6, the step kinds `Bounty` and `Deliver` | `[foe-5]` |
 | Movement (`kPlayerRuleRevision`) | none: Root, Chill and Shove reach players as zones, which the rule already reads | - |
 | Integer ops | the fire pot's pitch and ignition, the keg's carve: server ops through the stream, as spells' | `[foe-3]` |

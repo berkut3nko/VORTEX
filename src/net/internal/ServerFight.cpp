@@ -257,11 +257,13 @@ namespace vortex::net {
             }
         }
         // [chr-3] A sandbox with `pve` takes the goblins' damage; with `pvp` a player's damage to another player too
-        // (fight.md "Open-world PvP"). Falls, lava and the void stay harmless there.
+        // (fight.md "Open-world PvP"). Falls, lava and the void stay harmless there. Drowning hurts wherever players have
+        // lives, in every phase (swimming.md "Breath").
         const bool goblinCause = sim::IsFoeCause(event.cause);   // [foe-2] a goblin's or the gang's; [trap-1] a trap's
-        const bool open = !Fighting() && ((Rules().pve && goblinCause) ||
+        const bool drown = event.cause == static_cast<uint8_t>(sim::DamageCause::Drown);
+        const bool open = !Fighting() && ((Rules().pve && goblinCause) || (drown && Lives()) ||
                                           (Rules().pvp && !goblinCause && event.source != 0 && event.source != event.target));
-        if ((!open && (!Fighting() || fight.round.phase != sim::RoundPhase::Live)) || event.target == 0) return;
+        if ((!open && (!Fighting() || (fight.round.phase != sim::RoundPhase::Live && !drown))) || event.target == 0) return;
         const uint32_t tick = Tick();
         const uint8_t slot = static_cast<uint8_t>(event.target - 1);
         Peer* victim = PeerOfSlot(event.target);
@@ -271,6 +273,7 @@ namespace vortex::net {
         // [world-4] A member of one party hurts another only by friendly fire (fight.md "Friendly fire"): a quarter by default.
         const bool sameParty = event.source != 0 && event.source != event.target && parties.SameParty(static_cast<uint8_t>(event.source - 1), slot);
         if (!CastleDamageCounts(event)) return;   // [castle-6] players in the approach band take no part
+        if (drown && Fighting() && fight.round.phase != sim::RoundPhase::Live) target.lastAttacker = 0;   // no kill counts now
         const sim::DamageResult r = sim::ApplyDamage(target, event.target, source, event, Rules(), tick, sameParty);
         if (r.dealt <= 0) {
             if (sameParty) ++stats.partyDamageBlocked;
@@ -367,6 +370,15 @@ namespace vortex::net {
                 DealDamage({target, 0, Rules().lavaDamage, static_cast<uint8_t>(sim::DamageCause::Lava)});
             }
         }
+    }
+
+    void Server::Impl::StepPlayerBreath(uint8_t slot, const sim::PlayerState& after) {
+        if (!Lives()) return;   // nobody is hurt here: the breath stays full
+        sim::FighterState& f = fight.fighters[slot];
+        if (!f.spawned || f.dead) return;
+        const bool under = sim::HeadUnderWater(zone->simulation->World(), after.position, settings.player.eyeHeight);
+        const int16_t damage = sim::StepBreath(f.breath, under);
+        if (damage > 0) DealDamage({static_cast<uint8_t>(slot + 1), 0, damage, static_cast<uint8_t>(sim::DamageCause::Drown)});
     }
 
     void Server::Impl::Respawn(uint8_t slot) {
@@ -879,6 +891,7 @@ namespace vortex::net {
         o.lifeSeq = f.lifeSeq;
         o.hits = f.hits;
         o.killSeq = f.killSeq;
+        o.breath = f.breath.Share();
         return o;
     }
 

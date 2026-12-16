@@ -20,12 +20,6 @@ namespace vortex::voxel {
         constexpr double kSameLight = 0.5;         // metres a light may move in a frame and stay the same one
         constexpr float kLampBody = 0.4f;          // metres before a light at which its own lamp may stand
 
-        bool IsViewLiquid(const MaterialLibrary& materials, uint8_t id) {
-            if (id == 0) return false;
-            const Material& m = materials.Get(kWorldPalette, id);
-            return (m.flags & MaterialFlag_Liquid) != 0 && m.emissive <= 0.0f;
-        }
-
         /// The top of the liquid column at or just under a point.
         struct Column {
             uint8_t liquid = 0;
@@ -52,6 +46,12 @@ namespace vortex::voxel {
             c.open = over == 0 && world.IsChunkLoaded(VoxelToChunk(v));   // a chunk still to come reads as air
             return c;
         }
+    }
+
+    bool IsViewLiquid(const MaterialLibrary& materials, uint8_t id) {
+        if (id == 0) return false;
+        const Material& m = materials.Get(kWorldPalette, id);
+        return (m.flags & MaterialFlag_Liquid) != 0 && m.emissive <= 0.0f;
     }
 
     uint8_t FirstViewLiquid(const MaterialLibrary& materials) {

@@ -74,6 +74,8 @@ layout(set = 0, binding = 0, std140) uniform FrameUniforms {
     vec4 skyLayer;               // ambient.md: x stars 0..1, y star turn (rad), z cloud cover 0..1 (0 = no clouds), w cloud darkness 0..1
     vec4 skyClouds;              // xy the cloud layer's offset under the camera (m, wrapped to the noise period), zw cos and sin of the star turn
     vec4 lightFloor;             // exposure.md: rgb the light floor (linear irradiance every lit surface gets, under cover too), w its scale (1; dark chambers [eye-3])
+    vec4 landTintMap;            // land-detail.md: xy the ground colour map's corner in x / z (render space, m), zw 1 / its size (1/m)
+    vec4 landTintParams;         // x strength 0..1 (0 = no map), y the render origin's world height (m), zw 0
     vec4 underwater;             // water.md: x id of the liquid the camera is in (0 = none), y metres from the camera up to its level, z share of the daylight that reaches the camera 0..1, w metres from the camera down to its bed
 } u_Frame;
 
@@ -90,6 +92,7 @@ const int VX_FEATURE_SPATIAL_FILTER   = 64;   // edge-aware blur of the lighting
 const int VX_FEATURE_CHECKERBOARD     = 128;  // lighting traces half of the pixels per frame
 const int VX_FEATURE_SKY_DETAIL      = 256;  // ambient.md: the second cloud octave (off: one octave, the cheap sky)
 const int VX_FEATURE_WATER_DEPTH     = 512;  // water.md: the G-buffer pass probes the water column (off: opaque water)
+const int VX_FEATURE_LAND_TINT       = 1024; // land-detail.md: natural ground takes the ground colour map
 
 const int VX_DEBUG_NONE       = 0;
 const int VX_DEBUG_ALBEDO     = 1;
@@ -108,12 +111,14 @@ struct VxMaterial {          // mirrors voxel::GpuMaterial (32 bytes)
     vec4 params;             // x = roughness, y = metallic, z = per-voxel variation, w = surface kind (VX_MATERIAL_*)
 };
 
-// VxMaterial.params.w (voxel::kGpuMaterialSolid / kGpuMaterialLiquid / kGpuMaterialBurning).
+// VxMaterial.params.w (voxel::kGpuMaterialSolid / kGpuMaterialLiquid / kGpuMaterialBurning); below 0: solid ground,
+// minus its share of the ground colour map (Material::landTint, VxLandTintShare).
 const float VX_MATERIAL_SOLID  = 0.0;
 const float VX_MATERIAL_LIQUID = 1.0;    // water, lava: animated reflecting surface in the composite pass
 const float VX_MATERIAL_BURNING = 2.0;   // fire stages: the emissive flickers in the composite pass
 bool VxMaterialIsLiquid(vec4 params) { return abs(params.w - VX_MATERIAL_LIQUID) < 0.5; }
 bool VxMaterialIsBurning(vec4 params) { return params.w > 1.5; }
+bool VxMaterialIsGround(vec4 params) { return params.w < 0.0; }
 
 struct VxInstance {          // mirrors voxel::GpuInstance (224 bytes)
     mat4 localToWorld;       // chunk-local voxel units -> render space
@@ -253,8 +258,9 @@ layout(set = 0, binding = 12, std430) readonly buffer MapBuffer      { uint word
 #endif
 
 // ---- G-buffer ---------------------------------------------------------------------------------
-//   attachment 0  R32_UINT             bits 0..23 global material index (palette * 256 + voxel id; palettes
-//                                      below 32768), bits 24..31 per-voxel variation byte; a world water
+//   attachment 0  R32_UINT             bits 0..21 global material index (palette * 256 + voxel id; palettes
+//                                      below 16384), bit 22 a voxel of the streaming world (not of an
+//                                      object), bits 24..31 per-voxel variation byte; a world water
 //                                      pixel with its column (water.md, VX_GBUFFER_WATER set): bits 0..7
 //                                      voxel id, 8..15 bed id, 16..19 depth in voxels, 23 the flag
 //   attachment 1  A2B10G10R10_UNORM    rgb = world normal * 0.5 + 0.5
@@ -265,12 +271,14 @@ const uint VX_GBUFFER_DEBUG = 0x00FFFFFFu;   // "unlit debug colour stored in th
 
 const uint VX_GBUFFER_WATER = 0x00800000u;   // water.md: the word carries a water column (never with VX_GBUFFER_DEBUG's callers)
 
-uint VxPackMaterial(uint globalMaterial, uint variation) { return (globalMaterial & 0x00FFFFFFu) | (variation << 24u); }
+const uint VX_GBUFFER_WORLD = 0x00400000u;   // land-detail.md: the streaming world's voxel (objects share its palette, not its ground)
+
+uint VxPackMaterial(uint globalMaterial, uint variation) { return (globalMaterial & 0x003FFFFFu) | (variation << 24u); }
 // `column` is VxWaterColumn's depth | bed << 8 (shared/trace.glsl).
 uint VxPackWater(uint voxelId, uint column, uint variation) {
     return (voxelId & 0xFFu) | ((column & 0xFF00u)) | ((column & 0xFu) << 16u) | VX_GBUFFER_WATER | (variation << 24u);
 }
-uint VxMaterialIndex(uint packed) { return (packed & VX_GBUFFER_WATER) != 0u ? (packed & 0xFFu) : (packed & 0x00FFFFFFu); }
+uint VxMaterialIndex(uint packed) { return (packed & VX_GBUFFER_WATER) != 0u ? (packed & 0xFFu) : (packed & 0x003FFFFFu); }
 bool VxIsWaterColumn(uint packed) { return (packed & VX_GBUFFER_WATER) != 0u; }
 uint VxWaterDepthVoxels(uint packed) { return (packed >> 16u) & 0xFu; }
 uint VxWaterBed(uint packed) { return (packed >> 8u) & 0xFFu; }

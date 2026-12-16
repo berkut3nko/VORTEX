@@ -72,6 +72,19 @@ namespace {
     }
 }
 
+TEST(GangRoutes, TheGroundUnderTheTrailIsThePlansGround) {
+    const WoodsWorld& w = TheWoods();
+    ASSERT_FALSE(w.plan.smugglers.Empty());
+    const LandRelief relief = PlanLandRelief(*w.map, w.land, PlanFort(*w.map, w.land), w.plan);
+    const auto off = [&](float x, float z) { return std::abs(LandReliefHeight(*w.map, w.land, relief, x, z) - LandHeight(*w.map, w.land, x, z)); };
+    for (const glm::vec3& p : w.plan.smugglers.points) EXPECT_EQ(off(p.x, p.z), 0.0f) << p.x << ", " << p.z;
+    for (const SmugglerStop& s : w.plan.smugglers.stops) EXPECT_EQ(off(s.middle.x, s.middle.z), 0.0f) << s.middle.x << ", " << s.middle.z;
+    float most = 0.0f;
+    for (float z = w.plan.smugglers.min.y; z < w.plan.smugglers.max.y; z += 5.0f)
+        for (float x = w.plan.smugglers.min.x; x < w.plan.smugglers.max.x; x += 5.0f) most = std::max(most, off(x, z));
+    EXPECT_GT(most, 0.5f);   // the forest round it has relief
+}
+
 TEST(GangRoutes, StayInTheEasternBand) {
     const WoodsWorld& w = TheWoods();
     const SmugglerRoute& route = w.plan.smugglers;

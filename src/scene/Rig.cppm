@@ -56,8 +56,10 @@ export namespace vortex::scene {
         SlamStrike = 10,     ///< the arms down, the body bent into the ground (the slam lands)
         ChargeCrouch = 11,   ///< a low crouch, the head up, the arms back, held (a charge's wind-up)
         ChargeRun = 12,      ///< the body leant far forward, the arms back (the charge)
+        Swim = 13,           ///< the body level in the water, a crawl stroke
+        Tread = 14,          ///< upright in the water, arms and legs scull
     };
-    inline constexpr int kClipCount = 13;
+    inline constexpr int kClipCount = 15;
 
     /// @brief A held full-body pose that an action asks for (AnimInput::special).
     enum class Special : uint8_t { None = 0, SlamRaise = 1, SlamStrike = 2, ChargeCrouch = 3, ChargeRun = 4 };
@@ -82,6 +84,7 @@ export namespace vortex::scene {
     struct AnimInput {
         float speed = 0.0f;           ///< horizontal metres per second
         bool onGround = true;
+        bool swimming = false;        ///< Tread, and Swim with the speed, over the other poses (blended in over 0.25 s)
         bool dead = false;
         uint8_t castSeq = 0;          ///< +1 per cast seen (wrapping); a change plays Cast
         uint8_t hitSeq = 0;           ///< +1 per hit taken; a change plays Hit
@@ -95,6 +98,8 @@ export namespace vortex::scene {
         float walkPhase = 0.0f;       ///< 0..1 of the walk cycle, advanced by distance
         float time = 0.0f;            ///< seconds, for the idle clip
         float air = 0.0f;             ///< 0 on the ground .. 1 in the air
+        float swim = 0.0f;            ///< 0 out of the water .. 1 swimming
+        float stroke = 0.0f;          ///< 0..1 of the swim cycle, faster with the speed
         float castAge = 1.0e9f, hitAge = 1.0e9f, attackAge = 1.0e9f, deadAge = 0.0f;
         float speed = 0.0f;           ///< smoothed speed
         float accel = 0.0f;           ///< smoothed change of the smoothed speed (m/s^2); the body leans into it [chr-5]

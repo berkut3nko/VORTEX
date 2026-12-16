@@ -155,6 +155,93 @@ namespace vortex {
         m_Dim = std::max(m_Dim, std::min(amount, 1.0f));
     }
 
+    namespace {
+        // The breath bar in text-scale pixels: the panel's size, its distance from the bottom (the status row ends 75 over
+        // it) and the track inside the panel.
+        constexpr float kBreathWidth = 156.0f, kBreathHeight = 17.0f, kBreathBottom = 80.0f, kBreathSlide = 12.0f;
+        constexpr float kBreathTrackX = 16.0f, kBreathTrackWidth = 120.0f, kBreathTrackHeight = 7.0f;
+        constexpr std::string_view kBreathWarning = "OUT OF BREATH";
+
+        Rgba Faded(Rgba c, float share) { return c.WithAlpha(static_cast<uint8_t>(std::lround(static_cast<float>(c.A()) * std::clamp(share, 0.0f, 1.0f)))); }
+    }
+
+    HudRect BreathBar::Rest(glm::vec2 size, int scale) {
+        const float s = static_cast<float>(scale);
+        return {std::floor((size.x - kBreathWidth * s) * 0.5f), std::floor(size.y - (kBreathBottom + kBreathHeight) * s), kBreathWidth * s, kBreathHeight * s};
+    }
+
+    HudRect BreathBar::WarningRest(glm::vec2 size, int scale) {
+        const float s = static_cast<float>(scale);
+        const glm::vec2 text = BitmapFont::Measure(kBreathWarning, scale);
+        return {std::floor((size.x - text.x) * 0.5f), Rest(size, scale).y - 13.0f * s, text.x, text.y};
+    }
+
+    void BreathBar::Update(float share, float dt) {
+        share = std::clamp(share, 0.0f, 1.0f);
+        if (share != m_Target) m_Draining = share < m_Target;
+        m_Target = share;
+        const bool wanted = share < 1.0f;
+        if (wanted && m_Slide <= 0.0f) {
+            m_Shown = share;
+            m_Time = 0.0f;
+        }
+        m_Shown += (m_Target - m_Shown) * (1.0f - std::exp(-12.0f * dt));
+        m_Slide = std::clamp(m_Slide + (wanted ? dt : -dt) / kSlideSeconds, 0.0f, 1.0f);
+        m_Time += dt;
+    }
+
+    BreathBar::State BreathBar::Current() const {
+        if (m_Target <= 0.0f) return State::Empty;
+        return m_Target <= kCriticalShare ? State::Critical : m_Target <= kLowShare ? State::Low : State::Calm;
+    }
+
+    void BreathBar::Draw(HudCanvas& hud, float seconds) const {
+        if (!Visible()) return;
+        const int scale = hud.TextScale();
+        const float s = static_cast<float>(scale);
+        const float in = m_Slide * m_Slide * (3.0f - 2.0f * m_Slide);
+        const State state = Current();
+        const bool empty = state == State::Empty;
+        const float rate = empty ? 3.0f : state == State::Critical ? 2.0f : 1.0f;   // pulses a second
+        const float pulse = state == State::Calm ? 0.0f : 0.5f + 0.5f * std::sin(m_Time * rate * 6.2831853f);
+        const Rgba colour = state == State::Calm ? Rgba(110, 222, 240) : state == State::Low ? Rgba(255, 196, 80) : Rgba(255, 84, 66);
+
+        HudRect panel = Rest(hud.Size(), scale);
+        panel.y += std::floor((1.0f - in) * kBreathSlide * s);
+        hud.Rect(panel, Faded(empty ? Rgba(static_cast<uint8_t>(60.0f + 80.0f * pulse), 12, 14, 200) : Rgba(10, 12, 16, 170), in));
+        hud.Frame(panel, Faded(state == State::Calm ? Rgba(255, 255, 255, 40) : colour.WithAlpha(static_cast<uint8_t>(90.0f + 165.0f * pulse)), in),
+                  std::max(1.0f, (state == State::Calm ? 0.5f : 1.0f) * s));
+        // The sign at the left: a bubble.
+        hud.Cells({panel.x + 5.0f * s, panel.y + 4.0f * s, 5.0f * s, 9.0f * s}, MapIcons::Ring(), Faded(colour, in));
+
+        const HudRect track{panel.x + kBreathTrackX * s, panel.y + (kBreathHeight - kBreathTrackHeight) * 0.5f * s, kBreathTrackWidth * s, kBreathTrackHeight * s};
+        hud.Rect(track, Faded(Rgba(0, 0, 0, 170), in));
+        const float fill = std::floor(track.w * std::clamp(empty ? 0.0f : m_Shown, 0.0f, 1.0f));
+        if (fill > 0.0f) {
+            hud.Rect({track.x, track.y, fill, track.h}, Faded(colour, in * (state == State::Calm ? 1.0f : 0.7f + 0.3f * pulse)));
+            hud.Rect({track.x, track.y, fill, 2.0f * s}, Faded(Rgba(255, 255, 255, 70), in));
+        }
+        for (int quarter = 1; quarter < 4; ++quarter)
+            hud.Rect({track.x + std::floor(track.w * 0.25f * static_cast<float>(quarter)), track.y, std::max(1.0f, 0.5f * s), track.h}, Faded(Rgba(0, 0, 0, 140), in));
+        hud.Frame(track, Faded(Rgba(255, 255, 255, 70), in), std::max(1.0f, 0.5f * s));
+        // Bubbles rise from the fill's end while the breath runs down.
+        if (m_Draining && !empty)
+            for (int i = 0; i < 3; ++i) {
+                const float phase = m_Time * 0.8f + static_cast<float>(i) / 3.0f;
+                const float up = phase - std::floor(phase);
+                const float w = (i == 1 ? 3.0f : 2.0f) * s;
+                const float sway = std::sin(phase * 6.0f + static_cast<float>(i) * 2.0f) * 2.0f * s;
+                hud.Rect({std::floor(track.x + fill + sway), std::floor(track.y - up * 12.0f * s), w, w}, Faded(Rgba(190, 240, 250, 200), in * (1.0f - up)));
+            }
+        hud.Text({track.x + track.w + 5.0f * s, panel.y + 5.0f * s}, std::to_string(static_cast<int>(std::ceil(m_Target * seconds - 0.05f))), Faded(Rgba(235, 235, 240), in),
+                 scale, Align::Left, Faded(Rgba(0, 0, 0, 170), in));
+        if (empty) {
+            const HudRect warning = WarningRest(hud.Size(), scale);
+            hud.Text({warning.x, warning.y}, kBreathWarning, Faded(Rgba(255, 110, 90, static_cast<uint8_t>(150.0f + 105.0f * pulse)), in), scale, Align::Left,
+                     Faded(Rgba(0, 0, 0, 200), in));
+        }
+    }
+
     int HudCanvas::TextScale() const { return std::max(1, static_cast<int>(m_Size.y) / 360); }
 
     int HudCanvas::ResolveScale(int scale) const { return scale > 0 ? scale : TextScale(); }

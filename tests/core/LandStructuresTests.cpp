@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 import vortex.voxel;
@@ -576,7 +577,7 @@ TEST(LandStructures, SummitTowerIsTheSameOnTwoBakes) {
     EXPECT_EQ(flat, FortPlanHash(PlanSummitTower(m, 0.125f, {10.0f, -4.0f}, 1, 12.0f, 10.5f).plan));
     const uint64_t pinned = hash * 0x100000001b3ull ^ flat;
     std::printf("Summit tower golden hash: 0x%016llxull\n", static_cast<unsigned long long>(pinned));
-    EXPECT_EQ(pinned, 0x5f195b9d4945a4baull);
+    EXPECT_EQ(pinned, 0xef43a4eb24b4dbb0ull);
 }
 
 // summit-tower.md "The site": one tower on the map's landmark, a Landmark of the summit's role, no other site within the
@@ -835,4 +836,80 @@ TEST(LandStructures, PuzzleSitesKeepTheirSpacing) {
     }
     std::printf("Tally shrines on the test map: %d\n", shrines);
     EXPECT_GE(shrines, 1);
+}
+
+// The ground colour map (docs/design/land-detail.md) leaves built stone alone: a texel where a box of Hollowkeep
+// or of a wayside structure meets the ground carries the mark, and open land carries the ground's height.
+TEST(LandTint, TexelsWhereStructuresMeetTheGroundCarryTheMark) {
+    const StructureWorld& w = StructureSetup();
+    MaterialLibrary materials;
+    RegisterDefaultWorldMaterials(materials);
+    const LandTint tint = BakeLandTint(*w.map, w.land, materials);
+    ASSERT_FALSE(tint.Empty());
+    EXPECT_EQ(tint.texels, BakeLandTint(*w.map, w.land, materials, &w.plan).texels);   // the caller's plan is the same plan
+    const float texel = w.map->cellSize;
+    const auto at = [&](float x, float z) {
+        return LandTintTexel(tint, std::clamp(int(std::floor((x - tint.corner.x) / texel)), 0, tint.width - 1),
+                             std::clamp(int(std::floor((z - tint.corner.y) / texel)), 0, tint.height - 1));
+    };
+    int records = 0;
+    const auto check = [&](const std::vector<FortRecord>& list) {
+        for (const FortRecord& r : list) {
+            const glm::vec3 lo = glm::vec3(r.min) * w.land.voxelSize, hi = glm::vec3(r.max) * w.land.voxelSize, mid = (lo + hi) * 0.5f;
+            const float ground = LandHeight(*w.map, w.land, mid.x, mid.z);
+            if (r.shape != FortShape::Box || r.id == 0 || lo.y > ground || hi.y < ground) continue;
+            EXPECT_FLOAT_EQ(at(mid.x, mid.z).a, kLandTintBuilt)
+                << "shape " << int(r.shape) << ", " << r.min.x << ".." << r.max.x << ", " << r.min.z << ".." << r.max.z;
+            ++records;
+        }
+    };
+    check(w.fort.records);
+    for (const LandStructureSite& site : w.plan.sites) check(site.plan.records);
+    EXPECT_GT(records, 100);
+    // Beside a mark the height is kLandTintFade lower: open ground never meets the mark without that step.
+    for (int z = 1; z + 1 < tint.height; ++z)
+        for (int x = 1; x + 1 < tint.width; ++x) {
+            if (LandTintTexel(tint, x, z).a != kLandTintBuilt) continue;
+            for (int k = -1; k <= 1; k += 2) {
+                const float beside = LandTintTexel(tint, x + k, z).a;
+                if (beside == kLandTintBuilt) continue;
+                const float wx = tint.corner.x + (float(x + k) + 0.5f) * texel, wz = tint.corner.y + (float(z) + 0.5f) * texel;
+                EXPECT_NEAR(beside, LandHeight(*w.map, w.land, wx, wz) + kLandTintFade, 1.5f);
+            }
+        }
+    int open = 0;
+    for (int z = 0; z < tint.height; ++z)
+        for (int x = 0; x < tint.width; ++x) open += LandTintTexel(tint, x, z).a > kLandTintBuilt;
+    EXPECT_GT(open, tint.width * tint.height * 8 / 10);
+}
+
+TEST(LandRelief, WhatIsPlannedStandsOnThePlansGround) {
+    const StructureWorld& w = StructureSetup();
+    const LandRelief relief = PlanLandRelief(*w.map, w.land, w.fort, w.plan);
+    const auto off = [&](float x, float z) { return std::abs(LandReliefHeight(*w.map, w.land, relief, x, z) - LandHeight(*w.map, w.land, x, z)); };
+    const auto boxOff = [&](const glm::ivec3& lo, const glm::ivec3& hi) {
+        float most = 0.0f;
+        for (int z = lo.z; z <= hi.z; z += 4)
+            for (int x = lo.x; x <= hi.x; x += 4) most = std::max(most, off(float(x) * w.land.voxelSize, float(z) * w.land.voxelSize));
+        return most;
+    };
+    ASSERT_FALSE(w.plan.sites.empty());
+    for (const LandStructureSite& site : w.plan.sites) EXPECT_EQ(boxOff(site.min, site.max), 0.0f) << LandStructureName(site.kind);
+    // A mine's yard and its way in lie in the open, its halls under the ground.
+    for (const LandStructureSite& site : w.plan.sites)
+        for (const std::vector<glm::vec3>* places : {&site.way, &site.homes})
+            for (const glm::vec3& p : *places) EXPECT_EQ(off(p.x, p.z), 0.0f) << LandStructureName(site.kind) << " " << p.x << ", " << p.z;
+    for (const FortRecord& r : w.fort.records) EXPECT_EQ(boxOff(r.min, r.max), 0.0f);
+    ASSERT_FALSE(w.map->roads.empty());
+    for (const LandRoad& road : w.map->roads)
+        for (size_t k = 0; k < road.x.size(); k += 3) {
+            const float x = road.x[k] + w.land.origin.x, z = road.z[k] + w.land.origin.y;
+            EXPECT_EQ(off(x, z), 0.0f);
+            // Beside it the relief grows slowly: no wall and no drop at the road's edge.
+            for (const auto& [dx, dz] : {std::pair{4.0f, 0.0f}, std::pair{-4.0f, 0.0f}, std::pair{0.0f, 4.0f}, std::pair{0.0f, -4.0f}}) EXPECT_LT(off(x + dx, z + dz), 1.0f);
+        }
+    float most = 0.0f;
+    for (float z = -300.0f; z < 300.0f; z += 5.0f)
+        for (float x = -300.0f; x < 300.0f; x += 5.0f) most = std::max(most, off(x, z));
+    EXPECT_GT(most, 1.0f);   // and somewhere there is relief
 }

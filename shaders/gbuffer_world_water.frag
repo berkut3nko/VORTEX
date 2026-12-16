@@ -31,7 +31,7 @@ void main() {
         o_Material = VX_GBUFFER_DEBUG;
         o_Normal = vec4(VxHeatColor(float(hit.steps) * (1.0 / 96.0)), 0.0);
     } else {
-        o_Material = VxPackMaterial(hit.material, VxVoxelHash(hit.voxel + u_Frame.gridMinChunk.xyz * VX_CHUNK_SIZE));
+        o_Material = VxPackMaterial(hit.material, VxVoxelHash(hit.voxel + u_Frame.gridMinChunk.xyz * VX_CHUNK_SIZE)) | VX_GBUFFER_WORLD;
         o_Normal = VxEncodeNormal(hit.normal);
     }
     // The surface shows a picture that does not lie on it: the bed mirrored in it stands, for a level bed, at one fixed

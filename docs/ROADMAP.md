@@ -23,9 +23,17 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 - **[foe-5] the smugglers' loot (2026-12-16, branch `feature/foe-roving`):** built, reviewed by an assistant, not by the
   owner; owner check 88. The leader's fall gives a tally and a key to every player near who hurt the gang. The key opens
   the cache in the ruined hall: a page of lore and the smugglers' hood, which every player sees. 3 crates of goods fall
-  round the leader; one carried to the tally board gives a second tally. No combat power. Protocol 39
+  round the leader; one carried to the tally board gives a second tally. No combat power. Protocol 42
   (`RosterEntry::look`), `kQuestPlanRevision` 2. A mechanism whose motion ends while a client starts to predict no longer stays
   half way on that client. [design/enemies.md](design/enemies.md) "`[foe-5]` as built".
+- **A slow land bake keeps its session (2026-12-16, branch `feature/map-open-start`):** a client polls its connection
+  while it bakes the world map ([land.md](design/land.md), "A client"). Before, a bake longer than 10 s lost the session.
+- **[tower-5] the arena on the summit tower's top (2026-12-15, branch `feature/summit-arena`):** built, the owner approved the shape on
+  2026-12-16, reviewed by an assistant; owner check 86. The owner: "prepare top of Summit tower for boss fight location", and for the fight: the dragon flies
+  round the tower, clings to its edges, and stands on the top for a charged attack that the players avoid with jumps, spells and dashes. A round floor
+  of 44 m on struts and 4 stone horns over the keep, a gallery under it where the party gathers, 4 cling places on the rim, 8 islands over
+  the fire, 2 ledges that catch a fall, a perch over the door, one last stair with a place for [ascent-1]'s roof seal. The boss is [tower-4].
+  [design/summit-tower.md](design/summit-tower.md) "The arena on the top".
 - **[foe-4] the smugglers' gang roves the eastern forest (2026-12-16, branch `feature/foe-roving`):** built, reviewed by
   an assistant, not by the owner; owner check 88, gate G35 (two more views) and G26. The owner: "routing gang will route
   on right side from castle and village in forest". The land planner makes one loop of trail (707 m on the first map) with
@@ -34,6 +42,12 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   120 m. A fight holds its clock; a defeated gang re-forms after 600 s at the camp farthest from every player. Session
   key `gangs` (`world.session` has `gangs = 1`); the offline world has the same gang. Protocol 38 and the player rule did
   not change; `kLandGoldenHash` did. [design/enemies.md](design/enemies.md) "`[foe-4]` as built".
+- **[swim-1] swimming (2026-12-16, branch `feature/swimming`):** built, reviewed by an assistant, not by the owner;
+  owner check 90. The owner: "Add swimming". A player wades from 0.4 m of water, swims from 1.25 m, floats with the eye
+  over the surface, dives along the look, rises with Jump and climbs onto a bank up to 1.125 m over the water. A
+  breath lasts 20 s, then the player drowns at 10 health a second; a HUD bar shows it. Water slows falls, puts out
+  Burning and halves the Dash; casts work from under water. Goblins and the gang stop at deep water. Figures crawl or tread water, with a splash. Player rule 11, protocol 41.
+  [design/swimming.md](design/swimming.md) "Limits for level design" has the numbers for flooded routes.
 - **[mine-1] the goblin mine's halls and timber (2026-12-15, branch `feature/goblin-mines`):** built, reviewed by an
   assistant, not by the owner; owner check 81. The starter cave is a mine: a yard with a headframe, an adit, a shift
   hall, the Great Dig (30 x 24 x 17 m) with a ledge, a rock ramp and a scaffold of 4 decks, a pillar gallery, a smelter,
@@ -55,7 +69,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   window and mirrors the bed outside it; lamps glow in the water; the picture wobbles. A flooded cave keeps its light
   floor. `voxel::CameraWaterTracker` decides the state; the camera crosses the surface in one frame. Own shader variants,
   so the view from air keeps its cost; `--no-water-depth` is the cheap path. Presentation only: no wire byte, player rule
-  or voxel changes. The player still cannot swim: the facts are in [design/water.md](design/water.md).
+  or voxel changes. The player swims since `[swim-1]`. [design/water.md](design/water.md).
 - **Ice Peaks replace Permafrost Climb (2026-12-14, branch `feature/ice-peaks`):** built, reviewed by an assistant,
   not by the owner; owner check 79. The owner: Permafrost Climb's ledges were useless for short climbs; "make few Ice
   Peaks which will be passthough as leaves but apply frost effect". Spell 7 lays 3 spikes of `frost_spike` (5 at a full
@@ -523,12 +537,27 @@ stage 5 of [design/fog.md](design/fog.md). [pz-1], [pz-2] and [pz-3] built ("Now
 8. **[fog-5] Puzzle fog** and **[eye-3] dark chambers** (3-4 d), after the review of [fog-1] and its UHD 620 numbers (owner check 42).
 9. **[pz-4], [trap-2], [phys-1], [site-2] with [pz-5]**: more puzzle kinds, spikes, slits and blades, the scale, the
    shrines' content on the map (about 12 d).
-10. **[phys-6] Riding moving mechanisms** (3-4 d; player rule 11), then **[ascent-3]** the moving platform and the
+10. **[phys-6] Riding moving mechanisms** (3-4 d; player rule 12), then **[ascent-3]** the moving platform and the
    combined storey (3-4 d).
 11. **[trap-3], [site-3], [phys-2], [phys-3], [phys-4], [site-4], [site-5]**: disarms and trap rooms, beacons and
     bridges, zones and buoyancy on bodies, thin ice, burning bodies, mines, cave chambers (about 22 d).
 12. **[fog-2], [fog-3]** with the re-check's changes (the moving sun, weather fog, the skip rule); **[phys-5]**'s water
     after [spread-S4]; **[pz-6], [trap-4]** tuning after the owner plays.
+
+### Land detail (planned 2026-12-15)
+
+The owner's request: "every small thing road, rocks, pebble, grass, mointain relief, ground voxel, biome specific
+embient ... pay attention to small details and cheap realistic terrain". Designed in
+[design/land-detail.md](design/land-detail.md). `[ground-1]`, the ground colour map (gradients and soft borders, colour
+only), is built: the client bakes it from the land map and the composite pass blends natural ground into it;
+`--no-land-tint` is the cheap path. `[ground-7]`, the relief (gullies, ledges, outcrops, swales, dunes), is built in the
+generator and fades out round everything planned, so no structure moves. With it came tufts, pebbles and stones, and
+ragged road edges. Still to do, efforts (e):
+
+1. **[ground-2] The calm far slope** (2-3 d) and **[ground-3] A mood for each biome** (3-4 d): colour only.
+2. The rest of **[ground-4] Covers, [ground-5] Small things, [ground-6] Roads** (6-8 d): the cover scores, fields of tall
+   grass, leaves and roots, ruts and drains.
+3. **[ground-8] The mark on the player** (2-3 d); `[ground-9]` is optional.
 
 ### The goblin mines (planned 2026-12-15)
 
@@ -669,7 +698,7 @@ never been measured.
 
 ## State
 
-Tests: **1802** in ctest: 1794 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1858** in ctest: 1850 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
@@ -702,6 +731,7 @@ before `[wp-4]` (2026-11-23: G1 + G2 took 2.6 ms off the far view, 0.4 ms off th
 
 | Date          | Measure                                                                                                                                                                                                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Source                                                                                                   |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| 2026-12-16 | [swim-1] a player's step in water (a shared Windows PC, not the UHD 620; `Swim.CostOfTheStep`, dev build) | On land 3.4 us without and 3.5 us with the water read; at the surface 2.4 us, under water 2.6 us. 2 bots swam 300 m each across the lake with 5 % loss and 40 ms delay: 0 corrections (m) |
 | 2026-12-15 | [water-2] the view under water (the same Windows PC, not the UHD 620; headless 768x432, 1200 frames, 120-frame medians, the better of 2-3 runs) | From air: no change (lake gbuffer 0.77 before, 0.74 ms after; lighting 1.37, 1.32 ms). Under water gbuffer + lighting: shallow lake 4.1 ms (`--no-water-depth` 2.2), up at the surface 1.9, deep 2.3, flooded cave 4.9 (the same cave dry 3.3). CPU 8-12 us a frame in a lake, 41-65 us in a cave with 8 lamps; 1.7 MB of GPU memory. [design/water.md](design/water.md) "Cost" |
 | 2026-12-14 | [water-1] the bed through the shallows, and the shader review (the Windows PC's "Intel(R) Graphics", not the UHD 620; headless 768x432, 1200 frames, 120-frame medians, 2 clean runs each) | `--camera lake` (60 % water) against `--no-water-depth`: gbuffer +0.02-0.05 ms, composite +0.00-0.01 ms, lighting 0; G21 views with no water: gbuffer +0.00-0.01 ms. Review candidates against the unchanged shaders (far / near lighting 0.65 / 2.05 ms): one trace call site 0.93 / 2.86 ms, `textureGather` history 0.66 / 2.07 ms, no step counter gbuffer +0.07 / +0.09 ms: none landed. Near lighting split (estimates): sun shadows 0.43 ms, ambient ray 0.6 ms, light shadows 0.13 ms. [design/water.md](design/water.md) "Cost", [design/perf.md](design/perf.md) "Shader review of 2026-12-14" |
 | 2026-12-10 | [eye-2] eye adaptation (the Windows PC, not the UHD 620; headless 768x432, `--land assets/world`, `--eye-adaptation`, one run each) | `GPU luma` 0.02 ms at noon, 0.03 ms in the exposure step, 0.00 ms off; CPU step 3.2 us mean; exposure noon x1.0, night valley x2.4, unlit night cave x3.6 (screen mean 0.079), guard room by day x2.2 (m) | [design/exposure.md](design/exposure.md) "Cost on the UHD 620" |

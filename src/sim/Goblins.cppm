@@ -84,6 +84,7 @@ export namespace vortex::sim {
         float emptyRadius = 60.0f;
         float stepUp = 0.6f, dropMax = 1.0f;
         float height = 1.1f, radius = 0.35f;
+        float wadeDepth = 0.9f;       ///< metres: no step to a floor with water over it at this height (swimming.md "Foes")
         /// [foe-1] The chief is 1.5x larger: its collider and hit volume (GoblinSize), and its figure's scale on the client.
         float chiefHeight = 1.65f, chiefRadius = 0.53f, chiefScale = 1.5f;
         // The chief's slam: a wind-up, then damage and a push round its feet ([foe-1]: larger with the body).

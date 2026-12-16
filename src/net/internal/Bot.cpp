@@ -328,6 +328,11 @@ namespace vortex::net {
             if (c.Predicting()) {
                 m_MinX = std::min(m_MinX, c.Player().position.x);
                 m_MaxX = std::max(m_MaxX, c.Player().position.x);
+                if ((c.Player().flags & sim::PlayerFlag_Swimming) != 0) {
+                    const glm::vec3& v = c.Player().velocity;
+                    ++m_SwimTicks;
+                    m_SwimMetres += static_cast<double>(std::sqrt(v.x * v.x + v.z * v.z) * m_Simulation->FixedTimeStep());
+                }
             }
             if (m_Simulation)
                 for (const sim::BlastResult& blast : c.TakePresentations()) sim::PresentBlast(*m_Simulation, blast);
@@ -951,6 +956,9 @@ namespace vortex::net {
                                         bot.MaxX(), c.Player().position.x, c.Player().position.y, c.Player().position.z,
                                         c.Prediction().syncHeldTicks, c.Prediction().syncTaken, c.Prediction().syncResumes));
         }
+        if (bot.SwimTicks() > 0)
+            lines.push_back(std::format("Client {} swim: {} ticks in the water, {:.0f} m swum, {} corrections and {} snaps in the whole run", id,
+                                        bot.SwimTicks(), bot.SwimMetres(), c.Prediction().corrections, c.Prediction().snaps));
         return lines;
     }
 

@@ -819,4 +819,5 @@ TEST(Materials, TableHashSeesWhatDecisionsRead) {
     EXPECT_TRUE(changed([](Material& m) { m.strength[2] += 1; }));
     EXPECT_FALSE(changed([](Material& m) { m.color = glm::vec3(1.0f, 0.0f, 1.0f); }));   // presentation only
     EXPECT_FALSE(changed([](Material& m) { m.roughness = 0.1f; }));
+    EXPECT_FALSE(changed([](Material& m) { m.landTint = 0.0f; }));
 }

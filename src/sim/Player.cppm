@@ -23,7 +23,7 @@ export namespace vortex::sim {
     /// @brief Buttons of a PlayerInput. They are **levels** (held or not); edges are derived from
     /// the levels of the input before (PressButtons), so a repeated input never makes one. Wire format.
     enum PlayerButton : uint8_t {
-        PlayerButton_Jump = 1,   ///< edge: jump if on the ground
+        PlayerButton_Jump = 1,   ///< edge: jump if on the ground; level: up in water, and out of it at a bank (swimming.md)
         PlayerButton_Run = 2,    ///< level: run speed
         PlayerButton_Cast = 4,   ///< edge: a cast, if the cooldown allows (the server captures it)
         /// edge: a crate (the game's Q key) dropped in front of the eye; a session server makes it
@@ -85,6 +85,8 @@ export namespace vortex::sim {
         PlayerFlag_Held = 2,     ///< The last step was held: its terrain had no collider (StepPlayer's gate).
         /// [mech-5] On a rope (a climb volume): no gravity; forward climbs, back climbs down, jump lets go (StepPlayer).
         PlayerFlag_Climbing = 4,
+        /// [swim-1] In water deep enough to swim (swimming.md "The rule"): no gravity, the look steers, Jump goes up.
+        PlayerFlag_Swimming = 8,
     };
 
     /**
@@ -190,8 +192,9 @@ export namespace vortex::sim {
      * 9: the fall speed cap, the gate over the step's sweep and the sky limit over a full-height window
      *    (the live server's falls through the terrain and 5000 m leaps, 2026-12-09).
      * 10: a zone does not act on a player it spares (Zone::spared, PlayerZones::player; fight.md "Open-world PvP", 2026-12-09).
+     * 11: swimming, wading and the climb out of water (swimming.md, 2026-12-16).
      */
-    inline constexpr uint32_t kPlayerRuleRevision = 10;
+    inline constexpr uint32_t kPlayerRuleRevision = 11;
     /// @brief The fastest fall (cm/s): one tick at 60 Hz moves at most 0.92 m, under a quarter of a 4 m chunk.
     inline constexpr int32_t kMaxFallCmS = 5500;
     /// @brief Over a full-height window (voxel::World::FullHeight) a player's feet stay at most this far (m) over the build
@@ -230,6 +233,49 @@ export namespace vortex::sim {
     inline constexpr int32_t kSlickAccelCmS2 = 300;     // 3 m/s^2
     inline constexpr int32_t kSlickTopSpeedNum = 22;    // 1.4
     inline constexpr uint16_t kPushDecaySlick = 6;
+
+    // --- [swim-1] Water (docs/design/swimming.md) ----------------------------------------------------
+    /// @brief Depths of the feet under the water's level (metres): a step wades from the first, starts to swim at the
+    /// second, stops at the third; a swimmer floats at the fourth; the read stops at the fifth.
+    inline constexpr double kWadeDepth = 0.4, kSwimStartDepth = 1.25, kSwimStopDepth = 1.0, kSwimFloatDepth = 1.3, kSwimReadDepth = 2.0;
+    /// @brief At an open surface up to this depth a swimmer floats; deeper (or under a ceiling) the look steers in 3 dimensions.
+    inline constexpr double kSwimSurfaceDepth = 1.9;
+    /// @brief A player that rises faster than this (cm/s) does not start to swim: it jumps or climbs out.
+    inline constexpr int32_t kSwimCatchCmS = 250;
+    inline constexpr uint32_t kSwimWalkPermille = 650, kSwimRunPermille = 500;   ///< of the walk and the run speed
+    inline constexpr int32_t kSwimUpCmS = 180, kSwimIdleRiseCmS = 30, kSwimFloatCmS = 60;
+    inline constexpr int32_t kSwimAccelCmS2 = 1000, kSwimLiftAccelCmS2 = 1200;   ///< horizontal and vertical
+    inline constexpr int32_t kWaterFallCmS = 300;        ///< a fall faster than this is slowed by the water
+    inline constexpr float kWaterDragPerSecond = 7.5f;   ///< the share of a vertical speed difference lost in a second
+    inline constexpr float kSwimDivePitchDegrees = -30.0f;   ///< at the surface, forward with a lower look dives
+    inline constexpr uint16_t kPushDecayWater = 20;      ///< cm/s per tick
+    /// @brief The climb out: the bank's top is at most this far over the water and at least kBankMinRise over the feet, the
+    /// column read is this far ahead of the feet, the feet pass the top by kBankClear, from at least kBankDepth of water.
+    inline constexpr double kBankOverWater = 1.125, kBankMinRise = 0.35, kBankAhead = 0.5, kBankClear = 0.12, kBankDepth = 0.5;
+    /// @brief Burning ends in water this deep (metres over the feet).
+    inline constexpr double kDouseDepth = 0.6;
+
+    /// @brief The water at a player's feet, from the voxels of the column that holds the quantised feet.
+    struct PlayerWater {
+        int32_t depthQ = 0;    ///< q from the feet up to the water's top, at most the read depth; 0: dry feet
+        bool open = false;     ///< air over that top (not a ceiling, not the end of the read)
+        bool eye = false;      ///< dry feet, but the eye's voxel is water (a dry crater under a lake)
+        double qPerMetre = 128.0;
+        double Depth() const { return static_cast<double>(depthQ) / qPerMetre; }
+        bool Any() const { return depthQ > 0 || eye; }
+    };
+    /// @brief The voxel id is a liquid that does not glow (water, not lava).
+    bool IsWater(const voxel::World& world, uint8_t id);
+    /// @brief Dry without a world or materials. Two voxel reads on dry land.
+    PlayerWater PlayerWaterAt(const voxel::World* world, const glm::vec3& feet, float eyeHeight = 1.62f);
+    /// @brief The voxel of the player's eye is water (swimming.md "Breath"). One voxel read, quantised as PlayerWaterAt's.
+    bool HeadUnderWater(const voxel::World& world, const glm::vec3& feet, float eyeHeight);
+    /**
+     * @brief The climb out (swimming.md "The climb out"): the top (world metres) of the lowest place to stand in the column
+     * kBankAhead from `feet` along the horizontal `direction`, or nothing.
+     */
+    std::optional<float> BankAhead(const voxel::World& world, const glm::vec3& feet, const PlayerWater& water, const glm::vec3& direction,
+                                   float bodyHeight);
 
     /// @brief What a step reads besides the player: the zones live at the stepped tick.
     struct PlayerZones {
@@ -396,6 +442,8 @@ export namespace vortex::sim {
      * The Charge button: a Spell edge takes
      * `spellCharge` as `charge` and clears it; else a held Charge counts it up and sets PlayerStatus_Charging, and the
      * wish is kChargeWalkPermille of the walk speed (never the run speed).
+     * Water ([swim-1], swimming.md): the feet's column of `zones.world` decides between dry, wading (a slower wish, a slowed
+     * fall) and swimming (PlayerFlag_Swimming: no gravity, the look steers, Jump goes up and climbs a bank ahead).
      * Then the counters count down: a chill ends with slowQ 0; when the last of root and pin ends, the
      * control guard starts (kControlGuardTicks); Fresh ends with the guard or a cast.
      */

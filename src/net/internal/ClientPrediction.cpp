@@ -151,6 +151,7 @@ namespace vortex::net {
         fight.respawnTicks = f.respawnTicks;
         fight.hits = f.hits;
         fight.killSeq = f.killSeq;
+        fight.breath = f.breath;
         fight.tick = snap.tick;
         const bool newLife = lifeKnown && f.lifeSeq != fight.lifeSeq;
         fight.lifeSeq = f.lifeSeq;

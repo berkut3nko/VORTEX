@@ -394,7 +394,7 @@ TEST(Wire, SnapshotOwnerBlockCarriesMagicState) {
 
     // The magic block is the owner block's last 19 bytes: push at +0, the counters at +6, mana at +15, the gap at +17,
     // burnTicks at +18.
-    const size_t magicAt = net::kSnapshotHeaderBytes - 2 + 45;
+    const size_t magicAt = net::kSnapshotHeaderBytes - 2 + 46;
     const auto refused = [&](size_t at, uint8_t value) {
         std::vector<uint8_t> bad = bytes;
         bad[at] = value;
@@ -480,7 +480,7 @@ TEST(Wire, RosterCarriesNoElements) {
     net::Roster r;
     r.players = {{1, 2, 3, 4}, {3, 1, 0, 0}};
     const std::vector<uint8_t> bytes = net::Encode(r);
-    EXPECT_EQ(bytes.size(), 2u + 2u * 9u);   // 9 B a member since protocol 39 (the look; the shared area tag since 30, the side tag since 27)
+    EXPECT_EQ(bytes.size(), 2u + 2u * 9u);   // 9 B a member since protocol 42 (the look; the shared area tag since 30, the side tag since 27)
     net::Roster back;
     ASSERT_TRUE(net::Decode(bytes, back));
     EXPECT_EQ(back, r);
