@@ -576,7 +576,7 @@ TEST(LandStructures, SummitTowerIsTheSameOnTwoBakes) {
     EXPECT_EQ(flat, FortPlanHash(PlanSummitTower(m, 0.125f, {10.0f, -4.0f}, 1, 12.0f, 10.5f).plan));
     const uint64_t pinned = hash * 0x100000001b3ull ^ flat;
     std::printf("Summit tower golden hash: 0x%016llxull\n", static_cast<unsigned long long>(pinned));
-    EXPECT_EQ(pinned, 0x5f195b9d4945a4baull);
+    EXPECT_EQ(pinned, 0xef43a4eb24b4dbb0ull);
 }
 
 // summit-tower.md "The site": one tower on the map's landmark, a Landmark of the summit's role, no other site within the

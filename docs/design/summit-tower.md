@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | `[tower-1]` and `[tower-2]` built (2026-12-09), `[tower-2b]` (the trial lines) built (2026-12-10) and replaced the same day by `[tower-2d]`: the floorless shaft with a spiral stair, nine sections and two sliding stairs; headless only, the owner's windowed check 66 not run yet. `[tower-3]` (the dragon in the sky) is built as ambient.md's `[amb-6]`. `[tower-5]` (the arena on the top) is designed and drafted (2026-12-15) and waits for the owner's approval; `[tower-4]` (the dragon fight) is planned on it. |
+| Status | `[tower-1]` and `[tower-2]` built (2026-12-09), `[tower-2b]` (the trial lines) built (2026-12-10) and replaced the same day by `[tower-2d]`: the floorless shaft with a spiral stair, nine sections and two sliding stairs; headless only, the owner's windowed check 66 not run yet. `[tower-3]` (the dragon in the sky) is built as ambient.md's `[amb-6]`. `[tower-5]` (the arena on the top) is built (2026-12-16; the owner approved the shape that day), headless only: the owner's windowed check 86 is not run yet; `[tower-4]` (the dragon fight) is planned on it. |
 | Decided | The owner, 2026-12-15, on the fight the arena must serve: "in boss fight plan that dragon will flight around tower and attach to edges of tower, some times stand on on top to charge powerfull attack compelling player to active jump with spells and dash to avoid damage, notes for summit tower fight arena desing" (`[tower-4]`, `[tower-5]`). The owner, 2026-12-15: "prepare top of Summit tower for boss fight location" (`[tower-5]`). The owner, 2026-12-10, after a play on the live build: "Summit tower is bad, make it floorless, maybe like big spiral stairs with broken segments, moveable elements as traps" (`[tower-2d]`). The owner, 2026-12-09: "Plan in summit make big tower with parkur platform inside, it will be as part of starter guide to study how use magic for moving around, later to finish demo we implement dragon fight on top of tower, dragon will as part of embient which flight around hollow keep in sky". Our answers to the open questions (below) were taken with the stage. |
-| Next | The owner's approval of `[tower-5]`'s shape, then its part 2; the owner's check 66. |
+| Next | `[tower-4]`, the fight; `[ascent-1]`'s seal in the arena's portal; the owner's checks 66 and 86. |
 | History | [floors-2026-12-10.md](../history/summit-tower/floors-2026-12-10.md) (the five decks and the trial lines) |
 | Open | "Open questions" 1-12, each with the answer we took. |
 | Marks | (e) is an estimate; (m) is measured. 1 voxel = 0.125 m. "Up" heights are metres over the tower's ground floor. Code read at engine `543e8ad` (protocol 32, `sim::kPlayerRuleRevision` 10). |
@@ -46,9 +46,8 @@ The owner's estimate was 60-100 m. Three limits set the height:
    with the game under 7000 slots. 100 m would be 2.5 times that, in one view.
 
 So: a square keep of 24 x 24 m outside (walls 2 m thick, a shaft of 20 x 20 m inside), its walkway 28.125 m over the
-shaft's floor, a crenellated parapet 1.5 m over it and 4 corner turrets 4 m over it (about 32 m over the floor, about
-39 m over the foundation's lowest point). From the summit at 110 m its top stands near 142 m, the highest thing on the
-island.
+shaft's floor. Over it stand the gallery and the arena ("The arena on the top"), its floor 34.125 m over the shaft's. From the summit at 110 m
+the arena stands near 144 m and its horns near 155 m, the highest thing on the island.
 
 ## The tower
 
@@ -61,21 +60,21 @@ and clients plan the same tower from the same bake, as every other structure. It
   face round a 1 m core of bedrock (indestructible). Granite resists the basic blast (hardness 7.5 against power 6), and
   a spell that bores the face stops at the bedrock. So no one carves a shortcut through a wall.
 - **No floors** (the owner, 2026-12-10: "make it floorless, maybe like big spiral stairs with broken segments"): one
-  shaft of 20 x 20 m from the floor to the sky. The floor is a granite slab on a bedrock plinth down to the foundation.
+  shaft of 20 x 20 m from the floor to the gallery. The floor is a granite slab on a bedrock plinth down to the foundation.
 - **The spiral stair:** 3 m wide along the inner walls, two turns from the floor to the walkway, the door's wall last in
   each turn. Its flights are steps of 0.5 m by 0.25 m (under the 0.35 m step height), each a granite block 1 m deep
   under its top; its landings are 1 m thick (0.25 m of granite on top and under, 0.5 m of bedrock between). Each break
   in it is a section of the course.
-- **Air:** the shaft's air box clears the ground inside the walls from the floor to the sky (the summit's dome is 1-3 m
+- **Air:** the shaft's air box clears the ground inside the walls from the floor to the gallery (the summit's dome is 1-3 m
   higher than the door's ground in the middle; the rule "terrain never comes up" holds).
 - **Door:** 3 m wide and 3.5 m high in the front wall, with granite quoins, and a granite step down to the trail.
-- **Light:** the open top (14 x 14 m of sky over the shaft), arrow slits 0.375 m wide and 2 m high at five heights in
+- **Light:** the gallery's openings and the arena's barred eye over the shaft, arrow slits 0.375 m wide and 2 m high at five heights in
   each wall (too narrow for a player), and 13 sconces: an iron bracket with a burning torch (the `torch` material, which
   glows) on the wall beside each section's start and one high on each wall, each with a light of radius 12 m
   (`FortPlan::lights`). The offline game and the session client both make the lights (game `src/LandLights.h`); before
   2026-12-10 a session client made no structure lights, and the tower was black inside.
-- **Top:** the walkway on the walls' top: the stair's width round the shaft (open over the last climb), the walls' 2 m
-  and a parapet 1.5 m high and 0.75 m thick with 4 corner turrets of 3 x 3 m.
+- **Top:** the walkway on the walls' top: the stair's width round the shaft (open over the last climb) and the walls' 2 m, the gallery's floor
+  ("The parts").
 
 ## The course
 
@@ -223,7 +222,7 @@ gallery, and C's gaps as the gaps between its islands. It costs the most chunks,
 ### The parts
 
 - **The gallery** (28.125 to 32.625 m, 4.5 m clear): today's walkway stays the end of section 9, and the sections do not
-  change. The parapet and the turrets over it become piers with bedrock cores: 3 x 3 m at the corners, 2 of 1.5 x 2 m on
+  change. Over it stand piers with bedrock cores: 3 x 3 m at the corners, 2 of 1.5 x 2 m on
   each side. A sill of 1.25 m (a jump is 1.08 m) runs between them. Bars of bedrock stand in the 12 openings, 0.5 m apart, from the walls' core up: a player is
   0.6 m wide, so nobody gets out to the ledges and past the seal, with the sill broken too.
 - **The crown** (the floor at 34.125 m): a disc of radius 22 m. Its edge is 1 m thick and its middle (radius 18 m)
@@ -237,7 +236,7 @@ gallery, and C's gaps as the gaps between its islands. It costs the most chunks,
 - **The parapet:** 1.125 m (over a jump) with merlons of 1.625 m (a player's eye is at 1.62 m). It has 4 gaps of 6 m, the cling places.
 - **The islands:** 8 blocks round bedrock. 4 corner islands of 4 x 4 m at (+-12, +-10.5). 2 side islands of 6 x 4 m at (0, +-15.5). The
   **gatehouse** of 7.5 x 5.5 m over the last stair. All of them are 3.5 m high. The 8th is the perch, 4 m high.
-- **The catch ledges:** 2 platforms under the sides +-y, 4.25 m under the floor, out to radius 29 m and 25 m wide, with a rail of 1.125 m. Each has a stair of 17 steps
+- **The catch ledges:** 2 platforms under the sides +-y, 4.25 m under the floor, out to radius 29 m and 25 m wide, with a rail of 1.125 m on the outer side and the ends. Each has a stair of 17 steps
   back up along the rim.
 
 ### The dragon's places
@@ -303,9 +302,10 @@ How a player gets onto an island from the floor, and from one island to the next
 - **Cover from a breath of the lap or the cling:** the islands' sides. A block of 3.5 m gives a shadow of 5 m or more against a mouth 10 m up at 46 m. On an island the
   broken wall gives cover until it breaks.
 - **A missed jump inside** lands on the floor: in the fire it costs the fire's damage, and a spell brings the player up again.
-- **A step over the rim** is possible at the 4 cling places only. The catch ledge takes the fall 4.25 m lower, walking or running: no damage (it starts at 8 m),
+- **A step over the rim** is possible at the 4 cling places only. A jump goes over the parapet from what stands on the floor: an island, the perch and
+  the blocks beside it, a horn's foot. That fall goes down the side, as a push does (below). The catch ledge takes the fall 4.25 m lower, walking or running: no damage (it starts at 8 m),
   about 6 s for the way back by the stair, or 1 s with an Updraft (20 mana). The fire reaches the ledge, so it is no place to hide.
-- **A push can throw a player past the ledge.** That fall goes 34 m to the summit's ground. It costs at most 25 (`FightRules::fallMaxDamage`) and
+- **A push, a Dash or a running jump over a sill goes past the ledge** (a running jump lands about 31 m from the middle, the ledge ends at 29 m). That fall goes 34 m to the summit's ground. It costs at most 25 (`FightRules::fallMaxDamage`) and
   never kills from full health. `[tower-4]` brings a player of the fight whose feet pass under the gallery's floor back to the gallery, as it
   does with the dead. Without a fight the rule of today stays.
 
@@ -333,6 +333,9 @@ today: "Open questions" 12.
 - **By day** the shaft gets light through the gallery's 12 openings (about 185 m2 past the stair, against the 196 m2 of the open top) and
   through the eye (28 m2, half of it bars). It comes from the side, so the lower turn gets less of it than today.
 - **By night** nothing changes for the shaft's 13 sconces. The gallery gets 4 more.
+- **What burns for the camera** (game `src/TowerLights.h`, presentation only): within 30 m of the middle the 6 fire bowls over the arena's floor and the
+  sconces under it; from farther off all of them. Of these the 12 nearest burn; a change fades over 0.5 s. The stone hides the
+  others, and a hidden light would still cost its shadow rays.
 - **The arena** has 6 fire bowls (radius 14 m): 2 at the perch, 2 at the arch, 2 at the sides.
 - **Measured on the draft** (`--camera tower-inside`, the screen mean of the `Exposure:` line): at night 0.127, the same as before the
   arena and inside gate G33's range of 0.11-0.25; at noon 0.170 against 0.219 before. The sun still draws a patch on
@@ -359,19 +362,14 @@ Measured on the draft (2026-12-15, the owner's Windows PC with other builds runn
 | GPU sum, from over the top | 1.53 ms | 3.30 ms (the first draft, no dragon) |
 | GPU sum, from the floor | 1.65 ms (an open view: no floor is there) | 3.96 ms (the first draft, no dragon) |
 
-- **The lights are over the limit of 12.** The old top was over it too: the shaft's 13 sconces count through the stone. Part 2 makes the game
-  show the arena's 6 bowls only to a camera over the crown and the shaft's and the gallery's lights only to one under
-  it (game `src/LandLights.h`, presentation only). From the floor that leaves about 8 (e).
+- **The lights** of the draft were over the limit of 12, as the old top was: the shaft's 13 sconces count through the stone. Now at most 12 of the tower's
+  lights burn for a camera ("Light"). The lighting pass counts 12 from inside, 13 from the gallery and 15 from the trail. From the arena it counts 31, of which at most 6
+  are the tower's: the view over the land takes in the lights of the village and Hollowkeep.
 - **With the dragon near** the same PC took 7.1 ms from over the top and 11.5 ms beside it, with other work on the GPU. `[tower-4]` must measure the dragon at this distance: today it is
   never closer than about 50 m.
-- **The GPU times are not a verdict:** the PC was busy, and the two views do not show the same things. Part 2 measures again on a quiet PC
-  after the lights' change. The UHD 620 is owner check 86.
-- **The plan** has about 1600 records (the discs and the parapet are strips). The stamp of the chunks costs nothing that the window's fill shows.
-
-### What part 2 adds
-
-The seal's pocket, the lights' change, the tests, the final golden hashes, the bench's seams (173 reports on the draft: strips of discs whose cores
-touch, and the well's air), the bench's time of the tower (1.6-2.2 s on the busy PC; a structure must stay under 1 s), the bench's baseline, gate G33's arena picture if its range needs it, and owner check 86.
+- **The GPU times are not a verdict:** the PC was busy, and the two views do not show the same things. The UHD 620 is owner check 86.
+- **The plan** has about 2100 records (the discs, the horns and the parapet are strips and layers). One run of the structure bench takes 0.4 s on the owner's Windows PC, under
+  its limit of 1 s; with all cores busy it can pass the limit.
 
 ## The guide
 
@@ -416,12 +414,20 @@ conjured steps, ledges and bridges expire on their own.
   segment was given at least `kMechanismLeadMax` ticks ahead.
 - `SummitTower.FallsHurtButNeverKill`: a fall over each step's gap, with a jump's height in, lands inside the tower and
   takes at most 25; none from sections 1 and 2.
+- `SummitTower.TheArenasIslandsAreReachedByMoves`: each island from the floor with 3 spells, the next one by a jump or a Dash, the catch ledges
+  and their stairs, the mana of an answer.
+- `SummitTower.TheLastStairLeadsToTheArena`: from the gallery by walking alone up the last stair onto the floor; the drums by jumps.
+- `SummitTower.TheSealIsTheOnlyWayUpFromInside`: with the portal closed and only the bedrock standing, a box of 0.625 x 1.75 x 0.625 m that flies finds no way
+  from the gallery to the arena or the ledges; with it open it does.
+- `SummitTower.TheDragonsPlacesAreClear`: no voxel in the landing box, the sills of the cling places are bedrock and the air over them is free.
+- `SummitTower.TheArenaHoldsAfterBlasts`: 75 blasts of 3 m radius on the floor, its underside, the sills, the struts, the horns and the islands: the plate and
+  the islands' cores stay whole and no loose part is over 4 m3.
 - `SummitTower.TrialMarginsHold`: puzzles.md's knobs, measured on the second turn (the table above).
 - `Traps.TheTowerBladesSwingOnTheirCycle`, `Traps.ABladeStrikePushesAndNeverKills`, `Traps.TheBladesLeaveATimingWindow`,
   `Traps.ACrumblingBlockDropsAStandingPlayerAndComesBack`, `Traps.CrumblingBlocksCarryAWalker` (the same yard, with the
   traps' step of the server).
-- Screenshots: `--camera tower` (the tower from the trail), `--camera tower-inside` (the shaft from section 2's edge:
-  the stair, the sconces and the open top) and `--camera tower-trial` (section 7 from the leap's lip).
+- Screenshots: `--camera tower-arena` (the arena from its stair), `--camera tower-gallery` (the gallery and the portal), `--camera tower` (the tower from the trail), `--camera tower-inside` (the shaft from section 2's edge:
+  the stair, the sconces and the gallery) and `--camera tower-trial` (section 7 from the leap's lip).
 
 ## Stages
 
@@ -434,7 +440,7 @@ conjured steps, ledges and bridges expire on their own.
 | `[tower-2d]` | Built 2026-12-10. The floorless shaft: the spiral stair, nine sections in two turns (the second the trial line), the sliding stairs on the door set, the sconces, the structure lights in a session, the tests, `--camera tower-inside` from the stair. | Every section passed with its move and none of the spells' without; the margins in puzzles.md's knobs; falls hurt, never kill (`SummitTower.*`); G26 and G27 pass; the owner's check 66. |
 | `[tower-3]` | Built 2026-12-10 as `[amb-6]` (ambient.md "The dragon"). The dragon in the sky: an ambient flyer (presentation, no collider) that circles over Hollowkeep and the summit on a fixed path from the server's tick, so every client sees it in the same place. | Every client draws it at the same place (from the tick only); its cost under 0.1 ms on the UHD 620; the owner's check 67. |
 | `[tower-4]` | Planned ("The fight it serves", "The charged attack"). The dragon fight on the top: the server's boss (health, attacks, phases) that flies its lap, clings to the 4 places of the rim and lands in the middle for the charged attack; the tower's top as an event area (event-areas.md) with its own rules and a reset. Needs `[tower-5]`. | A bot party of 4 kills it in a scripted run with hashes equal; it never leaves the top's air box; the owner's check. |
-| `[tower-5]` | Designed and drafted 2026-12-15 ("The arena on the top"): the round crown, the gallery, the perch, the 4 cling places, the 8 islands, the 2 catch ledges, the last stair. Part 2 (after the owner approves the shape): the tests, the seal's pocket, the golden hashes, `--camera tower-arena`. No boss, no zone, no wire change. | `SummitTower.*`: the 9 sections still pass with their moves and none of the spells' without; the floor is reached by the last stair only; it holds its load after blasts; the landing box is clear; G26 and G33 pass; the owner's check 86. |
+| `[tower-5]` | Designed 2026-12-15, built 2026-12-16 ("The arena on the top"): the round crown, the gallery, the perch, the 4 cling places, the 8 islands, the 2 catch ledges, the last stair. The seal's pocket, `--camera tower-arena`. No boss, no zone, no wire change. | `SummitTower.*`: the 9 sections still pass with their moves and none of the spells' without; the floor is reached by the last stair only; it holds its load after blasts; the landing box is clear; G26 and G33 pass; the owner's check 86. |
 
 ## Open questions (with the answer we took)
 
@@ -448,7 +454,7 @@ conjured steps, ledges and bridges expire on their own.
 5. **Who may use the tower in a fight?** Anyone: the tower has no rules of its own until `[tower-4]` makes its top an
    event area.
 6. **The dragon's path:** `[tower-3]` decides it; a fixed loop from the tick keeps it out of the replicated state.
-7. **The arena's shape** (`[tower-5]`): B, the round crown of 44 m. The owner decides on the pictures.
+7. **The arena's shape** (`[tower-5]`): B, the round crown of 44 m. The owner chose it on the pictures (2026-12-16).
 8. **A fall in the fight:** the catch ledge takes most falls. A fall past it brings the player back to the gallery: not a death and not a climb of the whole course.
    `[tower-4]` builds it.
 9. **`[ascent-3]`'s third turn** lifts the walkway by about 7 m. The gallery and the arena follow it (their heights count from the walkway): the

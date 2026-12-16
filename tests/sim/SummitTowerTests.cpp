@@ -930,7 +930,7 @@ TEST(SummitTower, TheLastStairLeadsToTheArena) {
     EXPECT_TRUE(walk(glm::vec3(portal.x + 1.0f, G, portal.z), false)) << "before the portal, at (" << yard.state.position.x << ", " << yard.state.position.y << ", " << yard.state.position.z << ")";
     EXPECT_TRUE(walk(arena.entrance, false)) << "up the last stair, at (" << yard.state.position.x << ", " << yard.state.position.y << ", " << yard.state.position.z << ")";
     EXPECT_TRUE(walk(at(-20.0f, 4.5f, F), false)) << "out of the gatehouse";
-    EXPECT_TRUE(walk(at(-12.0f, 4.75f, F), false));
+    EXPECT_TRUE(walk(at(-19.5f, 6.5f, F), false) && walk(at(-12.0f, 6.5f, F), false)) << "round the fire bowl";
     EXPECT_TRUE(walk(at(-8.0f, 3.0f, F), false)) << "onto the landing floor";
     for (const glm::vec2 s : {glm::vec2(1.0f, 1.0f), glm::vec2(-1.0f, 1.0f), glm::vec2(1.0f, -1.0f), glm::vec2(-1.0f, -1.0f)}) {
         const auto drum = [&](float k, float h) { return at(s.x * 14.75f, s.y * (11.5f - k), h); };
@@ -942,8 +942,8 @@ TEST(SummitTower, TheLastStairLeadsToTheArena) {
 }
 
 // [tower-5] With a seal in the portal nothing leads from the shaft or the gallery to the arena or the ledges, and no
-// spell opens a way: a box smaller than a player (0.5 x 0.5 x 1.5 m) that may fly anywhere stays inside, with only the
-// bedrock left standing. Without the seal the same box gets out.
+// spell opens a way: a box of a player's width on the voxel grid (5 voxels for 0.6 m) and 1.75 m high (a player is 1.8 m)
+// that may fly anywhere stays inside, with only the bedrock left standing. Without the seal the same box gets out.
 TEST(SummitTower, TheSealIsTheOnlyWayUpFromInside) {
     TowerYard yard(16);
     ASSERT_TRUE(yard.initialized);
@@ -956,7 +956,7 @@ TEST(SummitTower, TheSealIsTheOnlyWayUpFromInside) {
     const glm::ivec3 size(48 * 8, V(arena.floor + 3.0f) - lo.y, 48 * 8);
     const auto index = [&](int x, int y, int z) { return (static_cast<size_t>(y) * static_cast<size_t>(size.z) + static_cast<size_t>(z)) * static_cast<size_t>(size.x) + static_cast<size_t>(x); };
     const size_t total = static_cast<size_t>(size.x) * static_cast<size_t>(size.y) * static_cast<size_t>(size.z);
-    constexpr int kWide = 4, kTall = 12;
+    constexpr int kWide = 5, kTall = 14;
     for (const bool sealed : {true, false}) {
         std::vector<uint8_t> blocked(total, 0);
         for (int y = 0; y < size.y; ++y)
