@@ -305,3 +305,36 @@ TEST(RouteClock, AMemberThatCannotComeBackIsPutAtItsPlace) {
     EXPECT_LT(Flat(g.Leader().feet, g.Leader().home), 0.1f);
     EXPECT_NEAR(g.Leader().feet.y, kGround, 0.01f);
 }
+
+// [foe-5] The crates the fallen leader drops.
+TEST(RouteClock, TheGoodsLieOnFreeGroundAndNeverInAWall) {
+    Field f;
+    ASSERT_TRUE(f.initialized);
+    voxel::World& world = f.simulation.World();
+    const glm::vec3 at(4.0f, kGround, 4.0f);
+    const glm::ivec3 size(6);
+    const auto free = [&](const glm::dvec3& corner) {
+        const glm::ivec3 lo = glm::ivec3(glm::round(corner / static_cast<double>(kVoxel)));
+        bool ground = false;
+        for (int z = 0; z < size.z; ++z)
+            for (int x = 0; x < size.x; ++x) {
+                ground = ground || world.IsSolid(lo + glm::ivec3(x, -1, z));
+                for (int y = 0; y < size.y; ++y)
+                    if (world.IsSolid(lo + glm::ivec3(x, y, z))) return false;
+            }
+        return ground;
+    };
+    std::vector<glm::dvec3> spots = sim::GoodsSpots(world, at, size);
+    ASSERT_EQ(spots.size(), sim::kGoodsCrates);
+    for (const glm::dvec3& s : spots) EXPECT_TRUE(free(s));
+    // A wall through the first ring on one side: the crates lie elsewhere, still three and still free.
+    world.FillBox({36, kGroundVoxels, 0}, {60, kGroundVoxels + 40, 64}, 1);
+    spots = sim::GoodsSpots(world, at, size);
+    ASSERT_EQ(spots.size(), sim::kGoodsCrates);
+    for (const glm::dvec3& s : spots) EXPECT_TRUE(free(s));
+    for (size_t i = 0; i < spots.size(); ++i)
+        for (size_t k = i + 1; k < spots.size(); ++k) {
+            const glm::dvec3 d = glm::abs(spots[i] - spots[k]);
+            EXPECT_GE(std::max(d.x, d.z), 6.0 * 0.125 - 1.0e-6) << "two crates in one another";
+        }
+}

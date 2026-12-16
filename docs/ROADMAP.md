@@ -20,6 +20,12 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[foe-5] the smugglers' loot (2026-12-16, branch `feature/foe-roving`):** built, reviewed by an assistant, not by the
+  owner; owner check 88. The leader's fall gives a tally and a key to every player near who hurt the gang. The key opens
+  the cache in the ruined hall: a page of lore and the smugglers' hood, which every player sees. 3 crates of goods fall
+  round the leader; one carried to the tally board gives a second tally. No combat power. Protocol 39
+  (`RosterEntry::look`), `kQuestPlanRevision` 2. A mechanism whose motion ends while a client starts to predict no longer stays
+  half way on that client. [design/enemies.md](design/enemies.md) "`[foe-5]` as built".
 - **[foe-4] the smugglers' gang roves the eastern forest (2026-12-16, branch `feature/foe-roving`):** built, reviewed by
   an assistant, not by the owner; owner check 88, gate G35 (two more views) and G26. The owner: "routing gang will route
   on right side from castle and village in forest". The land planner makes one loop of trail (707 m on the first map) with
@@ -489,7 +495,7 @@ is routing gang of thieves/smugglers, with different attack set and most of them
    good play (enemies.md "Time to kill the chief").
 2. **[foe-2]** the foe framework and **[foe-3]** the gang at a fixed camp: built 2026-12-11 ("Now"; protocol 33). Then,
    inside the play design's order: the rest of [foe-3] (terrain ops, Blind, item counters, `--bot-gang`) after
-   [trap-1]; **[foe-4]** roving: built 2026-12-16; **[foe-5]** loot; **[foe-6]** tuning with [pz-6].
+   [trap-1]; **[foe-4]** roving: built 2026-12-16; **[foe-5]** loot: built 2026-12-16; **[foe-6]** tuning with [pz-6].
 
 ### Play design: puzzles, traps, interactions, structures, fog (planned 2026-12-10)
 
@@ -663,7 +669,7 @@ never been measured.
 
 ## State
 
-Tests: **1797** in ctest: 1789 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1802** in ctest: 1794 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

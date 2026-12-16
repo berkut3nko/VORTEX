@@ -1281,11 +1281,13 @@ int RunServer(int argc, char** argv, uint32_t run) {
         const std::vector<sim::QuestState> states = server.QuestsOf(slot);
         uint8_t step = 0;
         const sim::Quest* quest = sim::CurrentQuest(server.Quests(), states, &step);
+        // The chain ends before the smugglers' quests: they need a fight.
+        if (quest && quest->steps[step].kind == sim::QuestStepKind::Bounty) quest = nullptr;
         const auto end = [&](bool ok) {
             bot.ClearPress();
             questsDone = true;
             questsOk = ok;
-            const auto chain = static_cast<size_t>(std::count_if(server.Quests().quests.begin(), server.Quests().quests.end(), [](const sim::Quest& q) { return q.id < sim::kSealQuestBase; }));
+            const auto chain = static_cast<size_t>(std::count_if(server.Quests().quests.begin(), server.Quests().quests.end(), [](const sim::Quest& q) { return q.id < sim::kSealQuestBase && !q.first && q.steps.front().kind != sim::QuestStepKind::Bounty; }));
             const std::string line = std::format("Quest: bot 0: chain of {} {}, {} tallies, {} on its client", chain, ok ? "finished" : "NOT finished",
                                                  sim::CountQuestFlag(states, sim::Quest_Tally), sim::CountQuestFlag(bot.GetClient().Quests(), sim::Quest_Tally));
             if (ok) Log::Info("{}", line);

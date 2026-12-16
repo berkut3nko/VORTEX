@@ -504,6 +504,19 @@ namespace vortex::net {
         if (it == zoneSet.zones.end()) return;
         Zone& z = **it;
         if (zone == &z) SwitchZone(&SpawnZone());
+        // [foe-5] The smugglers' goods outlive it where another zone holds their place.
+        std::vector<uint32_t> crates;
+        for (const auto& [netId, end] : goods) crates.push_back(netId);
+        for (const uint32_t netId : crates) {
+            glm::vec3 at(0.0f);
+            {
+                ZoneScope scope(*this, z);
+                const scene::Entity crate = EntityOf(netId);
+                if (crate == scene::kNoEntity) continue;
+                at = zone->simulation->Scene().TryGet<scene::Transform>(crate)->current.position;
+            }
+            if (Zone* other = FoeZone(at, &z)) MoveGoods(netId, z, *other, nullptr);
+        }
         // Nobody is in it: its bodies go without events (every client that knew them was sent their despawns when it left).
         z.simulation->Scene().Registry().on_destroy<scene::NetId>().disconnect<&Zone::OnNetIdDestroyed>(z);
         ++zoneSet.zoneStats.ended;
@@ -561,15 +574,12 @@ namespace vortex::net {
         Zone& from = ZoneOf(p);
         Player& pl = *p.player;
         const uint8_t key = static_cast<uint8_t>(p.slot + 1);
-        // What it holds stays in the zone it leaves and falls there (HolderGone), with the echo of an auto-drop: a Use
-        // edge its client made before it saw the release is consumed, never a grab in the new zone.
+        // What it holds stays in the zone it leaves and falls there (HolderGone); a crate of goods goes with it.
+        uint32_t carried = 0;
         if (pl.held != scene::kNoEntity) {
             ZoneScope scope(*this, from);
-            ReleaseGone(p);
-            pl.holdChangeTick = Tick();
-            pl.anyHoldChange = true;
-            pl.autoReleaseTick = Tick();
-            pl.autoReleaseEcho = LeadOf(p.id, pl);
+            carried = GoodsHeldBy(p);
+            LetGo(p);
         }
         HandOverBodies(p, from, to);
         std::optional<sim::CasterState> caster;
@@ -606,6 +616,7 @@ namespace vortex::net {
             if (frost) zone->castContext.frost[key] = *frost;
             tickFlushCooks += zone->simulation->Terrain().FlushBox(sim::PlayerReach(pl.state.position, settings.player));
         }
+        if (carried != 0) MoveGoods(carried, from, to, &pl.state.position);
         const double ms = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() * 1000.0;
         ++zoneSet.zoneStats.moves;
         zoneSet.zoneStats.maxMoveMs = std::max(zoneSet.zoneStats.maxMoveMs, ms);

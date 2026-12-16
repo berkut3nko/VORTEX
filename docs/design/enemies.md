@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | Designed 2026-12-10. `[foe-1]` built 2026-12-10 (branch `feature/foe-balance`), reviewed by an assistant, not by the owner (owner check 71). `[foe-2]` and `[foe-3]` built 2026-12-11 (branch `feature/foe-gang`), not reviewed by the owner (owner check 74); "`[foe-2]` and `[foe-3]` as built" says what of them is left for later. `[foe-4]` built 2026-12-16 (branch `feature/foe-roving`), not reviewed by the owner (owner check 88). `[foe-5]` and later: designed, not built. |
+| Status | Designed 2026-12-10. `[foe-1]` built 2026-12-10 (branch `feature/foe-balance`), reviewed by an assistant, not by the owner (owner check 71). `[foe-2]` and `[foe-3]` built 2026-12-11 (branch `feature/foe-gang`), not reviewed by the owner (owner check 74); "`[foe-2]` and `[foe-3]` as built" says what of them is left for later. `[foe-4]` built 2026-12-16 (branch `feature/foe-roving`), not reviewed by the owner (owner check 88). `[foe-5]` built 2026-12-16 on the same branch, not reviewed by the owner (owner check 88). `[foe-6]`: designed, not built. |
 | Decided | - The owner, 2026-12-10, verbatim: "plan increase size of goblin chief and x3 healts amout, and add new kind of enemies is routing gang of thieves/smugglers, with different attack set and most of them is AOE like at goblin chief. BTW now 0.5 sec to kill chief, just spam fireballs, they too cheap and we need mana regen delay after use".<br>- Us (this design): the first stage is a balance fix of one slot (`[foe-1]`): the chief 1.5x larger with 3x health, goblins take each spell's own damage, a mana regeneration delay with a ramp, the Fireball at 10 mana. The gang reuses the goblins' brain, budgets and wire, and hurts only through `DealDamage`. |
-| Next | The owner's checks 71, 74 and 88; then `[foe-5]` (loot). |
+| Next | The owner's checks 71, 74 and 88; then `[foe-6]` (tuning). |
 | Open | "Open questions" 1-11, each with the recommended answer. |
 | History | - |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate. Code read at engine `81b2fb1` (`sim::GoblinRules`, `sim::SpellTable`, `Server::Impl::GoblinSpell`); the overcharge from `feature/overcharge` (slot3, magic.md "The overcharge (decided 2026-12-09)"). |
@@ -303,7 +303,35 @@ the same trail and the same camps from the map.
   player there (gate G35).
 
 Deviations from the plan above: one loop, not a set of routes; 3 or 4 camps, not 3-5; no cart moves with the gang (a
-cart stands at each camp; the members carry packs); the goods are part of the camp until `[foe-5]`.
+cart stands at each camp; the members carry packs); the goods at a camp are part of it, the loot falls with the leader
+(`[foe-5]`).
+
+## `[foe-5]` as built (2026-12-16)
+
+The loot is 3 quests of the map (`sim::MakeQuestPlan`, ids 4-6) and 3 crates. None of it changes combat power.
+
+- **The bounty** (quest 4, step kind `Bounty`; open from the start, no board first): when the leader falls, every living
+  player within 30 m (`sim::kBountyMetres`) who hurt a member since the gang formed gets a tally and the smugglers' key.
+  A player gets it once. `Server::Impl::LeaderFell` decides it in the tick of the kill.
+- **The cache** (quest 5, after 4): the ruined hall nearest the trail. A player with the key who stands in it finds the
+  count book (a page with lore) and the smugglers' **look**: their hood and a dun robe in place of the mage's hat and
+  charcoal robe; the team's colours stay. `sim::LookOf` derives the look from the quests; `RosterEntry::look` (protocol
+  39) shows it to every client.
+- **The goods** (quest 6, after 4; step kind `Deliver`): 3 crates fall round the leader (`sim::GoodsSpots`: on the ground, in
+  free air, apart). They are ordinary bodies: any player can carry one. A crate in the hands within 8 m of the tally
+  board is taken and gives a tally. A crate that nobody holds for 300 s goes. A player who walks into another sim
+  zone lets the crate go and it lies at the same place in the new zone (near the feet after a teleport); the crates on the
+  ground go to the zone that holds their place when their own zone ends. Both are new bodies (`Server::Impl::MoveGoods`).
+- **Order on the HUD**: a timed run while its clock runs; the goods for 300 s after the bounty; the cache; the chain; the bounty
+  and the goods last. The bounty and the goods show everywhere, not only near the board.
+- **Offline** the same rules run in `ShredborneGame::StepGoods` and `OfflineQuests`.
+
+Deviations from the plan above: the cache is no cellar with a seal; the key is the quest's flag and the hall is open
+ground. There is one look, not a cape trim and a staff glyph.
+
+Tests: `Quests.TheSmugglersBountyOpensTheCacheAndTheGoods`, `RouteClock.TheGoodsLieOnFreeGroundAndNeverInAWall` (sim),
+`QuestSession.TheSmugglersLeaderGivesABountyGoodsAndTheWayToTheCache`, `QuestSession.ACrateOfGoodsComesAlongIntoAnotherZone`,
+`QuestSession.GoodsOnTheGroundOutliveTheirZone` (net).
 
 ## Fairness and sessions
 
@@ -321,7 +349,7 @@ cart stands at each camp; the members carry packs); the goods are part of the ca
 | `[foe-2]` | **The foe framework.** `FoeKind`, `FoeDef`, attacks as data (the gang's rows), `FoeThrow`, the record's kind byte, `DamageCause::Gang`, party scaling; protocol 33. Est. 3-4 d | Built 2026-12-11 with `[foe-3]`, not reviewed by the owner (owner check 74); the chief's rows and the `FoeSet` rename left ("as built") | branch `feature/foe-gang` | - |
 | `[foe-3]` | **The gang, offline and in a session at a fixed place.** The 5 roles, their attacks and telegraphs, the gang cap, fleeing, the camp (session key `gang`); `--gang` (gate G35). Est. 4-5 d | Built 2026-12-11, not reviewed by the owner (owner check 74); the terrain ops, the Blind, the item counters and `--bot-gang` left ("as built") | branch `feature/foe-gang` | - |
 | `[foe-4]` | **Roving in the eastern forest.** The band, the camps and lookouts, the route set of forest trails, the route clock, materialise and park by zone, re-forming, the `gangs` key; G26 / G27 with a gang. Est. 4-5 d | Built 2026-12-16, not reviewed by the owner (owner check 88): "`[foe-4]` as built" | branch `feature/foe-roving` | - |
-| `[foe-5]` | **Loot.** Bounty tallies, the key and the cache, carried goods (after `[pz-3]`). Est. 1-2 d | Designed | - | - |
+| `[foe-5]` | **Loot.** Bounty tallies, the key and the cache, carried goods (after `[pz-3]`). Est. 1-2 d | Built 2026-12-16, not reviewed by the owner (owner check 88): "`[foe-5]` as built" | branch `feature/foe-roving` | - |
 | `[foe-6]` | **Tuning after the owner plays.** Health, damage, cooldowns, the mana delay. Small | Designed | - | - |
 
 ## Contracts touched
@@ -333,6 +361,8 @@ cart stands at each camp; the members carry packs); the goods are part of the ca
 | Charged casts and the overcharge | the charge comes from input levels; the Fireball's damage, area and mana follow its charge curve, the other spells' cost does not change with the charge; holding is not casting | `[foe-1]` |
 | Cast capture | the server also limits captures in its own ticks (`castBurst` 2, then one a gap; `CasterState::rateTick`) | `[foe-1]` |
 | Wire format (`kProtocolVersion`) | 33: `GoblinRecord::kind` (23 B), `FoeThrows` 32, `GoblinAction` 5-11, `DamageCause::Gang` 9 | `[foe-2]` |
+| Wire format | 39: `RosterEntry::look` u8 (9 B a player) | `[foe-5]` |
+| Quests (`kQuestPlanRevision`) | 2: quests 4-6, the step kinds `Bounty` and `Deliver` | `[foe-5]` |
 | Movement (`kPlayerRuleRevision`) | none: Root, Chill and Shove reach players as zones, which the rule already reads | - |
 | Integer ops | the fire pot's pitch and ignition, the keg's carve: server ops through the stream, as spells' | `[foe-3]` |
 | Land golden hashes | the smugglers' camps (a land structure type) and the route set are planned from the bake (`kLandStructuresGoldenHash` moves; a route hash joins the land hashes) | `[foe-4]` |

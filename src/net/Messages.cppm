@@ -78,7 +78,8 @@ export namespace vortex::net {
     /// 37: puzzles.md [pz-2]: MechanismKind 7-11 in the mechanism spawn, with the puzzle block after its segments (look u8,
     ///     input count u8, 4 B per input of a seal).
     /// 38: puzzles.md [pz-3]: Hello::name (length u8, then its bytes), QuestState 33.
-    inline constexpr uint16_t kProtocolVersion = 38;
+    /// 39: enemies.md [foe-5]: RosterEntry::look u8 after the area tag (9 B a player).
+    inline constexpr uint16_t kProtocolVersion = 39;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
@@ -386,9 +387,10 @@ export namespace vortex::net {
         /// The player's shared area (protocol 30; open-world.md "Shared areas"): equal tags share a sim zone and see each other's
         /// changes; 0 on a server without sim zones (everybody shares one). Tags are numbered afresh in each Roster.
         uint8_t area = 0;
+        sim::PlayerLook look = sim::Look_Mage;   ///< [foe-5] what its finished quests changed on its figure (protocol 39)
         friend bool operator==(const RosterEntry&, const RosterEntry&) = default;
     };
-    /// @brief Every joined player's team, kills, deaths and event side and shared area (slot ascending; count u8, 8 B each since protocol 30).
+    /// @brief Every joined player's team, kills, deaths and event side and shared area and look (slot ascending; count u8, 9 B each since protocol 39).
     struct Roster {
         std::vector<RosterEntry> players;
         friend bool operator==(const Roster&, const Roster&) = default;

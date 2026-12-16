@@ -222,7 +222,8 @@ Settled 2026-11-30 at the start of [world-2b] (the recommended answers; they rep
   pose of a resting body, the holder of a held one): `Server::Impl::HandOverBodies`. No body is destroyed and the other
   clients see nothing. A `Left` despawn leaves no tombstone, so a client takes a later spawn of the NetId (it met the
   body again); every other despawn still tombstones. What the mover holds is released in the zone it leaves. A sim zone ends only with nobody in it, so its
-  bodies go with no event. A copy a zone could not install (no store slot) is not saved over the newer edit store
+  bodies go with no event. The smugglers' crates of goods are the exception: `Server::Impl::MoveGoods` makes them again in the
+  other zone ([enemies.md](enemies.md) "`[foe-5]` as built"). A copy a zone could not install (no store slot) is not saved over the newer edit store
   entry (`World::ForgetEdits`, `World.ForgottenEditsAreNotSavedOverTheSharedStore`). A Detach with a NetId reaches the clients of other zones as a Detach without it (client
   rubble). `WorldZones.BodiesSurviveAMoveAndComeBackToTheMover`.
 - **Goblins** ([chr-3]). The server has one goblin set. The sim zone that steps it is the one whose window holds the

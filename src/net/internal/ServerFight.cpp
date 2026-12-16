@@ -156,7 +156,7 @@ namespace vortex::net {
             const uint8_t side = Rules().castleEvent && kept != castleEvent.run.state.slotSide.end() ? sim::CastleSideTag(castleEvent.run.state, kept->second) : 0;
             uint8_t area = 0;
             if (Zoned()) area = areas.try_emplace(p.zoneId, static_cast<uint8_t>(std::min<size_t>(areas.size() + 1, 255))).first->second;
-            if (r.players.size() < kMaxRosterPlayers) r.players.push_back({p.slot, f.team, f.kills, f.deaths, side, area});
+            if (r.players.size() < kMaxRosterPlayers) r.players.push_back({p.slot, f.team, f.kills, f.deaths, side, area, sim::LookOf(p.player->quests.States())});
         });
         return r;
     }
@@ -200,7 +200,7 @@ namespace vortex::net {
         if (!fight.areasChanged) return;
         fight.areasChanged = false;
         fight.rosterChanged = false;
-        if (failed || !Zoned()) return;
+        if (failed) return;
         ++stats.rostersSent;
         const std::vector<uint8_t> bytes = Encode(MakeRoster());
         for (const auto& [id, p] : peerTable.peers)

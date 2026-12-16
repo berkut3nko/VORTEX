@@ -123,6 +123,9 @@ namespace vortex::net {
             /// [pz-3] Its name (empty: its progress ends with the connection) and its quests.
             std::string name;
             sim::QuestBook quests;
+            /// [foe-5] It hurt a member of the gang since the gang formed; the leader's bounty waits for its next quest step.
+            bool struckGang = false;
+            bool bounty = false;
             /// [mag-8] SpellGesture messages by their input tick, until their Spell edge is captured (old ones are dropped).
             std::map<uint32_t, sim::SpellGesture> gestures;
             /// [mech-1] Holding (mechanisms.md "One use key: E"): the held body (its scene::Held component is the
@@ -1128,6 +1131,19 @@ namespace vortex::net {
         void NoteQuests(Peer& p, std::span<const sim::QuestEvent> events);
         void StepQuests();                                   // every tick after the zones
         void UseBoard(Peer& p);   // a Use edge at the tally board
+        // [foe-5] The smugglers' goods (enemies.md "`[foe-5]` as built"; ServerQuests.cpp).
+        std::map<uint32_t, uint32_t> goods;                  ///< each crate's NetId and the tick it goes, later while it is held
+        std::optional<glm::vec3> goodsFall;                  ///< where the leader fell: the crates come with the next quest step
+        uint32_t goodsZone = 0;                              ///< the sim zone of the player nearest to him then, 0: nobody near
+        uint32_t goodsDropped = 0, goodsDelivered = 0;
+        void LeaderFell(const glm::vec3& at);                // the bounty of every player who earned it
+        void StepGoods();
+        uint32_t GoodsHeldBy(Peer& p);                       // the NetId of the crate of goods in its hands, 0: none
+        /// What `p` holds falls in the current zone, which is its own; the echo of an auto-drop starts.
+        void LetGo(Peer& p);
+        /// A crate of goods leaves `from` and lies at the same place in `to`, with a new NetId; near `carrier` (its feet)
+        /// when that place is far from it.
+        void MoveGoods(uint32_t netId, Zone& from, Zone& to, const glm::vec3* carrier);
         bool InEventZone(const Peer& p) const { return castleEvent.world && castleEvent.world->zoneId != 0 && p.zoneId == castleEvent.world->zoneId; }
         /// Metres on x and z from the dome's centre.
         double DomeDistance(const glm::vec3& feet) const;
@@ -1246,7 +1262,7 @@ namespace vortex::net {
         void StepPveLives();                                 // [pve] respawns and the slow regeneration
         /// [world-2b2] The sim zone whose window holds `middle` with the most players (then the lower id); nullptr when
         /// none does. The goblins' and the gang's.
-        Zone* FoeZone(const glm::vec3& middle) const;
+        Zone* FoeZone(const glm::vec3& middle, const Zone* except = nullptr) const;
         /// The living players (slot + 1, feet, alive) that the foes stepped in `z` see: its own and every player whose feet
         /// its window holds.
         std::vector<sim::GoblinTarget> FoeTargets(const Zone& z);
@@ -1267,6 +1283,7 @@ namespace vortex::net {
         sim::GangRouteRules gangRouteRules;
         double gangStepSeconds = 0.0, gangStepMax = 0.0;
         uint64_t gangSteps = 0;
+        uint32_t gangFormed = 0;                             ///< the gang's re-forms when Player::struckGang was last cleared
         /// The cleave's Shove zone still to act: cancelled when the leader dies in its wind-up.
         struct PendingGangZone {
             uint16_t foe = 0, zoneId = 0;

@@ -416,6 +416,8 @@ export namespace vortex::net {
         std::vector<CastFx> TakeCastFx();
         /// @brief The roster's team of `slot` (0 when it is not listed).
         sim::TeamId TeamOf(uint8_t slot) const;
+        /// @brief [foe-5] What finished quests changed on a slot's figure (Look_Mage when the roster has no such slot).
+        sim::PlayerLook LookOf(uint8_t slot) const;
         /// @brief [castle-6] The roster's castle event side tag of `slot` (0: not in the event, or not listed).
         uint8_t SideOf(uint8_t slot) const;
         /// @brief The roster's shared area tag of `slot` (open-world.md "Shared areas"; 0: no sim zones, or not listed). Two

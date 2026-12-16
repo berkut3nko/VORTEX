@@ -557,6 +557,8 @@ export namespace vortex::net {
         const sim::GangState& GangState() const;
         /// @brief [foe-3] Tests: the gang's camp at `camp` (on known ground) in place of the session key `gang`.
         void PlaceGang(const glm::vec3& camp);
+        /// @brief [foe-5] Tests: `slot` deals `amount` to the goblin or smuggler with the id `foe`.
+        void StrikeFoe(uint8_t slot, uint16_t foe, int16_t amount);
         /// @brief [foe-4] The gang's way round its trail (`gangs = 1`).
         const sim::GangRover& GangRover() const;
         /// @brief [foe-4] Tests: the gang roves `route` from the first stop's rest at tick 0, in place of the land map's trail.

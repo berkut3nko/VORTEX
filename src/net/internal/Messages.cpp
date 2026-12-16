@@ -753,6 +753,7 @@ namespace vortex::net {
                     o.U16(e.deaths);
                     o.U8(e.side);
                     o.U8(e.area);
+                    o.U8(e.look);
                 },
                 kMaxRosterPlayers);
         });
@@ -761,13 +762,16 @@ namespace vortex::net {
     bool Decode(std::span<const uint8_t> bytes, Roster& out) {
         return Read(bytes, MessageType::Roster, [&](ByteReader& in) {
             std::array<bool, 256> seen{};   // a slot at most once
-            return ReadList<uint8_t>(in, out.players, {0, kMaxRosterPlayers, 8}, [&](ByteReader& r, RosterEntry& e) {
+            return ReadList<uint8_t>(in, out.players, {0, kMaxRosterPlayers, 9}, [&](ByteReader& r, RosterEntry& e) {
                 e.slot = r.U8();
                 e.team = r.U8();
                 e.kills = r.U16();
                 e.deaths = r.U16();
                 e.side = r.U8();
                 e.area = r.U8();
+                const uint8_t look = r.U8();
+                if (look > sim::Look_Smuggler) return false;
+                e.look = static_cast<sim::PlayerLook>(look);
                 if (r.Failed() || e.team > sim::kTeamCount || seen[e.slot]) return false;
                 seen[e.slot] = true;
                 return true;
