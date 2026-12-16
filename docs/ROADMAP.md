@@ -25,7 +25,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   walls, in 3 wards; the curtain steps down the hill at its 6 flank towers; the shield wall and the keep stand uphill.
   Each room stands on its terrace by a pad; G2 and G3 are gatehouses in the ward walls; the old gate, the drain, the shored
   bay, the latrine chute, the postern and the secret tunnel are ways in or out; routes R1 to R5 and R6b open in the bench.
-  Missing: the flooded cave way to the goblin mines (the owner decides: wade, or swimming first).
+  Missing: the flooded cave way to the goblin mines (the owner chose swimming; the way waits for that stage).
   [design/castle-siege.md](design/castle-siege.md) "The castle on its hill".
 - **[mine-1] the goblin mine's halls and timber (2026-12-15, branch `feature/goblin-mines`):** built, reviewed by an
   assistant, not by the owner; owner check 81. The starter cave is a mine: a yard with a headframe, an adit, a shift
