@@ -96,7 +96,7 @@ TEST(Hollowkeep, TheTemplateAddsOnlyWhatIsNotVoxels) {
 TEST(Hollowkeep, ThePortcullisesAndTheirLeversPassTheAuthoringRule) {
     // G2's outer and inner portcullis and G3's, each with its own lever 3 m and more from it (castle-siege.md "Gates and doors").
     const Baked& b = Castle();
-    ASSERT_EQ(b.castle.mechanisms.size(), 23u);
+    ASSERT_EQ(b.castle.mechanisms.size(), 25u);
     for (size_t i = 0; i < 6; i += 2) {
         EXPECT_EQ(b.castle.mechanisms[i].desc.kind, sim::MechanismKind::Portcullis);
         EXPECT_EQ(b.castle.mechanisms[i + 1].desc.kind, sim::MechanismKind::Lever);
@@ -183,7 +183,7 @@ TEST(Hollowkeep, TheGuardroomsLeverLightsAndPropsStayUnderTheCaps) {
     EXPECT_LE(plan.props.size(), 48u) << "the props' cap (castle-siege.md 'Interactions')";
     EXPECT_GE(b.castle.lights.size(), 7u);
     EXPECT_LE(b.castle.lights.size(), 28u) << "a light budget for the UHD 620 (castle-interiors.md \"Lights\")";
-    ASSERT_EQ(b.castle.mechanisms.size(), 23u) << "3 portcullises and levers, 8 door leaves, 5 bars, 3 cauldrons, the bell's rope";
+    ASSERT_EQ(b.castle.mechanisms.size(), 25u) << "3 portcullises and levers, 9 door leaves, 6 bars, 3 cauldrons, the bell's rope";
     size_t doors = 0, bars = 0, cauldrons = 0;
     for (const sim::TemplateMechanism& tm : b.castle.mechanisms) {
         doors += tm.desc.kind == sim::MechanismKind::Door ? 1u : 0u;
@@ -192,8 +192,8 @@ TEST(Hollowkeep, TheGuardroomsLeverLightsAndPropsStayUnderTheCaps) {
         if (tm.cauldron) EXPECT_TRUE(tm.link < 0 && tm.barFor < 0 && tm.desc.kind == sim::MechanismKind::Lever);
         if (tm.barFor >= 0) EXPECT_EQ(b.castle.mechanisms[size_t(tm.barFor)].desc.kind, sim::MechanismKind::Door);
     }
-    EXPECT_EQ(doors, 8u);
-    EXPECT_EQ(bars, 5u);
+    EXPECT_EQ(doors, 9u);
+    EXPECT_EQ(bars, 6u);
     EXPECT_EQ(cauldrons, 3u);
     EXPECT_EQ(std::count_if(b.castle.mechanisms.begin(), b.castle.mechanisms.end(), [](const sim::TemplateMechanism& tm) { return tm.bell; }), 1);
     EXPECT_EQ(b.castle.mechanisms[1].spawnVoxel.y, int(std::floor(plan.guardLever.y / vs))) << "the lever stands on the chamber's floor";
@@ -466,13 +466,13 @@ TEST(Fort, TheCompassCutsTheWallsIntoBays) {
 
 // [castle-5] A cauldron's pour (castle-siege.md "Other interactions"): sim::CauldronCast, a Pitchfall of no player tapped
 // straight down through its murder hole, lands pitch on the passage's floor under the hole and costs no mana; the
-// fragile lights are the tunnel's 2 torches.
+// fragile lights are the tunnel's 2 torches and the cistern's torch.
 TEST(Hollowkeep, ACauldronPoursPitchThroughItsMurderHole) {
     const Baked& b = Castle();
     const auto map = std::make_shared<const voxel::LandMap>(b.map);
     const voxel::FortPlan plan = voxel::PlanFort(b.map, b.land);
     ASSERT_EQ(plan.cauldrons.size(), 3u);
-    ASSERT_EQ(plan.fragileLights.size(), 2u);
+    ASSERT_EQ(plan.fragileLights.size(), 3u);
     for (const uint32_t k : plan.fragileLights) EXPECT_LT(k, plan.lights.size());
     const float vs = b.land.voxelSize;
     const sim::TemplateMechanism* first = nullptr;

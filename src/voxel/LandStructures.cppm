@@ -5,6 +5,7 @@ module;
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -52,8 +53,9 @@ export namespace vortex::voxel {
         TallyShrine = 25, ///< a Ledgerwards chapter shrine (structures.md): a stone hall with a bedrock core, device niches and a vault
         Footpath = 26,    ///< a piece of a footpath from a road to a puzzle site: a bed of gravel along a line on the ground
         SmugglersCamp = 27,   ///< a smugglers' camp in the eastern forest (enemies.md): a fire ring, a lean-to, a hand cart, crates
+        FloodedCave = 28,     ///< the cave under water from Hollowkeep's cistern to the goblins' mine (castle-siege.md "The flooded cave way")
     };
-    inline constexpr int kLandStructureKinds = 28;
+    inline constexpr int kLandStructureKinds = 29;
 
     /// @brief The name of a kind in logs ("farmstead", "burned row", ...).
     const char* LandStructureName(LandStructureKind kind);
@@ -165,6 +167,23 @@ export namespace vortex::voxel {
     /// PlanLandStructures calls it last, so no other site moves for it.
     void PlanSmugglers(const LandMap& map, const LandGeneratorSettings& land, LandStructures& structures);
 
+    /// @brief Adds the flooded cave between Hollowkeep's cistern and the mine's pillar gallery. It is drawn for the hill of
+    /// the world map: nothing changes on a map whose castle and mine stand otherwise. PlanLandStructures calls it last.
+    void PlanFloodedCave(const LandMap& map, const LandGeneratorSettings& land, LandStructures& structures);
+
+    /// @brief What a swimmer meets on the way between 2 places (FindSwimWay).
+    struct SwimWay {
+        bool reached = false;
+        float longestDive = 0.0f;   ///< metres without air, the least that a way to the goal can have
+        int dives = 0;              ///< the stretches of more than 2 m without air
+    };
+
+    /// @brief Looks for a way from `from` to `to` (feet, world metres, both with air) inside [lo, hi] for a body that stands,
+    /// climbs 1.125 m and swims; `voxel` gives the material of a voxel. Steps of 0.25 m along the axes, so a slanting
+    /// dive counts longer than it is.
+    SwimWay FindSwimWay(const std::function<uint8_t(const glm::ivec3&)>& voxel, uint8_t water, float voxelSize, glm::vec3 lo, glm::vec3 hi, glm::vec3 from,
+                        glm::vec3 to);
+
     /// @brief The rules of the smugglers' trail: inside the band and the forest, dry, 180 m or more from the village,
     /// outside the castle's event zone, through no structure, the camps 60 m or more apart. "" when they hold (or there
     /// is no trail), else the first broken rule.
@@ -182,7 +201,8 @@ export namespace vortex::voxel {
     /// @brief The lowest and highest voxel rows the structures write in columns [x0, x1) x [z0, z1); false if none.
     bool LandStructureRows(const LandStructures& structures, int x0, int z0, int x1, int z1, int& lo, int& hi);
 
-    /// @brief True when world metres (x, z) lie within `margin` of a structure's voxel bounds.
+    /// @brief True when world metres (x, z) lie within `margin` of a structure's voxel bounds. The flooded cave does not count:
+    /// the land over it stays as it is.
     bool NearLandStructure(const LandStructures& structures, float voxelSize, float x, float z, float margin);
 
     /// @brief The colour of a kind on the structures' review picture (RGB).
@@ -343,8 +363,10 @@ export namespace vortex::voxel {
     inline constexpr float kMineLightReach = 35.0f;
     /// @brief The least rock over the halls of a goblin mine (goblin-mines.md "What stands today, and the space there is").
     inline constexpr float kMineRockCover = 8.0f;
+    /// @brief The longest way without air in the flooded cave, metres (swimming.md "Limits for level design").
+    inline constexpr float kCaveLongestDive = 35.0f;
 
-    /// @brief The rock over one hall of a goblin mine: the least vertical distance from its roof, the rough steps of 1 m
+    /// @brief The rock over one hall of a goblin mine or of the flooded cave: the least vertical distance from its roof, the rough steps of 1 m
     /// included, to the ground over it, and where.
     struct MineCover {
         const char* hall = "";

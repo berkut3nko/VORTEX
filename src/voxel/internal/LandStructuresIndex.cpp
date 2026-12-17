@@ -55,6 +55,7 @@ namespace vortex::voxel {
         case LandStructureKind::TallyShrine: return "tally shrine";
         case LandStructureKind::Footpath: return "footpath";
         case LandStructureKind::SmugglersCamp: return "smugglers' camp";
+        case LandStructureKind::FloodedCave: return "flooded cave";
         }
         return "?";
     }
@@ -109,12 +110,13 @@ namespace vortex::voxel {
         case LandStructureKind::TallyShrine: return {0, 230, 230};
         case LandStructureKind::Footpath: return {200, 180, 150};
         case LandStructureKind::SmugglersCamp: return {190, 20, 60};
+        case LandStructureKind::FloodedCave: return {30, 110, 190};
         }
         return {255, 0, 255};
     }
 
     LandStructureGroup LandStructureGroupOf(LandStructureKind kind) {
-        if (kind == LandStructureKind::GoblinDungeon) return LandStructureGroup::Dungeon;
+        if (kind == LandStructureKind::GoblinDungeon || kind == LandStructureKind::FloodedCave) return LandStructureGroup::Dungeon;
         if (kind == LandStructureKind::SummitTower) return LandStructureGroup::Landmark;
         if (kind == LandStructureKind::TallyShrine || kind == LandStructureKind::Footpath) return LandStructureGroup::Puzzle;
         if (kind == LandStructureKind::VillageWall) return LandStructureGroup::Village;
@@ -170,7 +172,7 @@ namespace vortex::voxel {
         const int vz0 = int(std::floor((z - margin) / voxelSize)), vz1 = int(std::floor((z + margin) / voxelSize)) + 1;
         std::vector<uint32_t> near;
         LandStructuresIn(structures, vx0, vz0, vx1, vz1, near);
-        return !near.empty();
+        return std::any_of(near.begin(), near.end(), [&](uint32_t n) { return structures.sites[n].kind != LandStructureKind::FloodedCave; });
     }
 
     void IndexLandStructures(LandStructures& out, float vs) {
