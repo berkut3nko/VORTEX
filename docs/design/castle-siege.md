@@ -757,7 +757,9 @@ prompts are `[E] Bar the door` and `[E] Draw the bar`. The jamb beside each groo
 leaves a way round the bars (R1). Not built: G3's door, the keep's, the sanctum's and the towers' doors, a drawbridge and
 the winches (`[mech-3]`).
 
-**The open castle.** Outside its event Hollowkeep is a place to explore, so nobody stays shut out or shut in:
+### The open castle
+
+Outside its event Hollowkeep is a place to explore, so nobody stays shut out or shut in:
 - `sim::OpenCastle` raises every portcullis and draws every bar when the castle is made: offline, in `Open`, after each
   reset and when nobody came to attack.
 - `sim::StepCastleKeeper` opens again what a player shut: a gate that is down, or a thrown bar, for 30 s
