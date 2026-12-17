@@ -592,6 +592,13 @@ ragged road edges. Still to do, efforts (e):
    grass, leaves and roots, ruts and drains.
 3. **[ground-8] The mark on the player** (2-3 d); `[ground-9]` is optional.
 
+### The look (review of 2026-12-17)
+
+The brief: one clear look of our own, in the world and in the UI. [design/render-style.md](design/render-style.md) holds
+the review (daylight sits on the tone curve's shoulder, lights lose their colour, the far edge is blank, the UI has 3
+looks) and 3 directions built as prototypes behind `--style 1|2|3`: Ledger, Chisel, Slack. Recommended: Ledger. The
+owner chooses (owner check 96). Then 4 parts that merge alone: colour and light, the UI, materials and edges, effects.
+
 ### The goblin mines (planned 2026-12-15)
 
 The owner's request: "reworking goblins cave to mines with huge rooms, scaffolding, miners staff, good visual style of

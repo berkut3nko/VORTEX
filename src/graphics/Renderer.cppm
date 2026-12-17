@@ -76,6 +76,8 @@ export namespace vortex::graphics {
         /// surface; MotionVolumes, perf.md "Lighting history"); 0 = off, every pixel keeps lightingHistory.
         float motionHistory = 3.0f;
         DebugView debugView = DebugView::None;
+        /// render-style.md: a look prototype (`--style N`; 0 = the look as it is, 1 Ledger, 2 Chisel, 3 Slack).
+        int stylePrototype = 0;
         uint32_t maxChunkUploadsPerFrame = 128;
         /// Shadowed point lights the lighting pass loops over at most (SelectShadowedLights; `--max-lights N`, perf.md).
         uint32_t maxLights = kMaxShadowedLights;

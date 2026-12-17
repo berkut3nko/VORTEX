@@ -55,6 +55,43 @@ namespace vortex::graphics {
         // lod.md "Distance budgets": AO, emissive light and point-light shadows fade out from this fraction of
         // RenderSettings::detailDistance on.
         constexpr float kDetailFadeStart = 0.6f;
+        /// render-style.md: the look prototypes' sun, sky, fog and exposure (temporary; `--style`). By day only where the
+        /// value is an exposure: the night keeps its measured brightness.
+        void ApplyStylePrototype(int style, FrameUniforms& u) {
+            const auto luminance = [](const glm::vec4& c) { return 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z; };
+            const auto tint = [&](glm::vec4& c, glm::vec3 toward, float share) {
+                const float l = luminance(c);
+                const float tl = 0.2126f * toward.x + 0.7152f * toward.y + 0.0722f * toward.z;
+                const glm::vec3 mixed = glm::mix(glm::vec3(c), toward * (l / tl), share);
+                c = glm::vec4(mixed, c.w);
+            };
+            const float day = glm::smoothstep(0.2f, 2.0f, luminance(u.sunRadiance));
+            float exposure = 1.0f;
+            if (style == 1) {          // Ledger: a paper-warm distance under a pale sky; the night stays blue
+                const float w = 0.15f + 0.85f * day;
+                tint(u.fogColor, glm::vec3(0.95f, 0.90f, 0.78f), 0.5f * w);
+                tint(u.skyHorizon, glm::vec3(0.95f, 0.90f, 0.78f), 0.4f * w);
+                tint(u.skyZenith, glm::vec3(0.50f, 0.62f, 0.74f), 0.3f * w);
+                const float lift = 1.0f + 0.12f * day;
+                u.fogColor = glm::vec4(glm::vec3(u.fogColor) * lift, u.fogColor.w);
+                u.skyHorizon *= lift;
+                u.sunRadiance *= glm::vec4(1.0f, 0.97f, 0.90f, 1.0f);
+                exposure = 0.72f;
+            } else if (style == 2) {   // Chisel: a warm sun against a deep, cool sky
+                u.sunRadiance *= glm::vec4(1.12f, 1.02f, 0.86f, 1.0f);
+                tint(u.skyZenith, glm::vec3(0.10f, 0.26f, 0.72f), 0.5f);
+                tint(u.skyHorizon, glm::vec3(0.45f, 0.62f, 0.90f), 0.35f);
+                tint(u.fogColor, glm::vec3(0.45f, 0.62f, 0.90f), 0.35f);
+                exposure = 0.60f;
+            } else if (style == 3) {   // Slack: a pale steel sky; colour belongs to what is loose
+                const float w = 0.4f + 0.6f * day;
+                tint(u.skyZenith, glm::vec3(0.50f, 0.56f, 0.66f), 0.6f * w);
+                tint(u.skyHorizon, glm::vec3(0.78f, 0.80f, 0.82f), 0.6f * w);
+                tint(u.fogColor, glm::vec3(0.78f, 0.80f, 0.82f), 0.6f * w);
+                exposure = 0.72f;
+            }
+            u.ambientParams.w *= glm::mix(1.0f, exposure, day);
+        }
         constexpr double kCloudPeriod = 716800.0;   // m: 1024 cells of 700 m, composite.glsl VX_CLOUD_PERIOD
         /// exposure.md "The light floor": a desaturated blue-grey, scaled to luminance 1 so RenderSettings::lightFloor is
         /// the floor's luminance (0.55, 0.62, 0.80 / 0.6177).
@@ -1447,6 +1484,11 @@ namespace vortex::graphics {
             // lighting.frag "Distance budgets": 0 (or a value that is not finite) turns a budget off.
             const auto budgetDistance = [](float metres) { return std::isfinite(metres) ? std::max(metres, 0.0f) : 0.0f; };
             u.lodParams = glm::vec4(budgetDistance(settings.farPeriodDistance), budgetDistance(settings.detailDistance), kDetailFadeStart, 0.0f);
+            if (settings.stylePrototype != 0) {
+                u.lodParams.w = static_cast<float>(settings.stylePrototype);
+                ApplyStylePrototype(settings.stylePrototype, u);
+                stats.exposure = u.ambientParams.w;
+            }
             u.temporalParams = glm::vec4(std::clamp(settings.lightingHistory, 1.0f, 255.0f), kTaaHistoryWeight,
                                          historyValid ? 1.0f : 0.0f, static_cast<float>(std::fmod(input.time, 3600.0)));
             u.gridSize = world != nullptr ? glm::ivec4(world->WindowSize(), 0) : glm::ivec4(0);

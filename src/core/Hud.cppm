@@ -185,6 +185,9 @@ export namespace vortex {
         /// request wins. Done by the present pass at no cost, unlike a full-screen quad.
         void DimBackground(float amount);
         float BackgroundDim() const { return m_Dim; }
+        /// @brief render-style.md: the look prototype the panels draw in (0 = the look as it is). Kept across Begin.
+        void SetTheme(int theme) { m_Theme = theme; }
+        int Theme() const { return m_Theme; }
         /// @brief An edge round the screen this frame, `strength` 0..1, in `colour` (display values; the own damage's dark red by
         /// default), drawn by the present pass at no cost. `direction` (screen space, x right, y down; unit or zero) makes
         /// the edge stronger on one side by `directionShare` 0..1. The strongest request wins, with its colour.
@@ -203,6 +206,7 @@ export namespace vortex {
 
         glm::vec2 m_Size{0.0f};
         float m_Dim = 0.0f;
+        int m_Theme = 0;
         glm::vec4 m_Vignette{0.0f};
         glm::vec3 m_VignetteColour{0.5f, 0.02f, 0.01f};
         std::vector<HudQuad> m_Quads;

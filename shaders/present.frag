@@ -16,6 +16,30 @@ float Dither(vec2 pixel) {
     return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
 }
 
+// render-style.md prototypes (temporary). The curve on the brightest channel keeps a colour's hue; a share of the
+// per-channel curve lets a strong light still go pale.
+vec3 TonemapHue(vec3 c, float keep) {
+    float peak = max(max(c.r, c.g), max(c.b, 1.0e-5));
+    vec3 hue = c * (VxTonemapAces(vec3(peak)).r / peak);
+    return mix(VxTonemapAces(c), hue, keep);
+}
+
+// Display values in, display values out.
+vec3 StyleGrade(vec3 c, int style) {
+    float l = VxLuminance(c);
+    if (style == 1) {
+        // By day sepia ink to paper white; by night blue-black ink.
+        float day = smoothstep(0.2, 2.0, VxLuminance(u_Frame.sunRadiance.rgb));
+        c = mix(vec3(l), c, 0.86);
+        return c * mix(vec3(0.94, 0.95, 0.97), vec3(0.945, 0.915, 0.855), day) + mix(vec3(0.016, 0.020, 0.034), vec3(0.050, 0.041, 0.030), day);
+    }
+    if (style == 2) {
+        vec3 s = c * c * (3.0 - 2.0 * c);
+        return mix(vec3(l), mix(c, s, 0.30), 0.90);
+    }
+    return c + vec3(-0.012, 0.0, 0.020) * (1.0 - l);
+}
+
 void main() {
     vec2 uv = v_Uv;
     if (u_Frame.underwater.x > 0.0 && VxFeature(VX_FEATURE_WATER_DEPTH)) {
@@ -35,8 +59,11 @@ void main() {
     if (data) {
         color = clamp(color, vec3(0.0), vec3(1.0));
     } else {
-        color = VxTonemapAces(color * max(u_Frame.ambientParams.w, 0.0));
+        int style = int(u_Frame.lodParams.w);
+        color *= max(u_Frame.ambientParams.w, 0.0);
+        color = style != 0 ? TonemapHue(color, 0.65) : VxTonemapAces(color);
         color = VxLinearToSrgb(color);
+        if (style != 0) color = StyleGrade(color, style);
     }
 
     // The edge: the own damage (dark red, stronger on the side of the damage's source), Frost (cold blue) or Burning (orange). A few ALU per pixel in a pass that

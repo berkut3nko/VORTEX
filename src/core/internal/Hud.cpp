@@ -8,6 +8,7 @@ module;
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -550,19 +551,58 @@ namespace vortex {
         const float s = static_cast<float>(m_Scale);
         const float pad = 8.0f * s;
         canvas.DimBackground(0.45f);
-        canvas.Rect(m_Panel, Rgba(14, 16, 22, 225));
-        canvas.Frame(m_Panel, Rgba(255, 255, 255, 48), s);
+        // render-style.md prototypes (temporary): 1 a page of the Ledger, 2 a cut slab, 3 no panel.
+        const int theme = canvas.Theme();
+        Rgba fill(14, 16, 22, 225), frame(255, 255, 255, 48), title(255, 206, 110), titleShadow(0, 0, 0, 160);
+        Rgba item(255, 255, 255, 22), itemOn(255, 176, 64, 220), text(235, 235, 235), textOn(20, 16, 10);
+        if (theme == 1) {
+            fill = Rgba(236, 222, 186, 245), frame = Rgba(70, 52, 38), title = Rgba(150, 48, 30), titleShadow = Rgba::Transparent();
+            item = Rgba(70, 52, 38, 26), itemOn = Rgba(70, 52, 38, 240), text = Rgba(52, 38, 28), textOn = Rgba(240, 228, 196);
+        } else if (theme == 2) {
+            fill = Rgba(164, 170, 182, 245), frame = Rgba::Transparent(), title = Rgba(110, 44, 24), titleShadow = Rgba(255, 255, 255, 110);
+            item = Rgba(0, 0, 0, 26), itemOn = Rgba(58, 58, 60, 240), text = Rgba(40, 38, 36), textOn = Rgba(236, 230, 214);
+        } else if (theme == 3) {
+            fill = Rgba::Transparent(), frame = Rgba::Transparent(), title = Rgba(245, 245, 245);
+            item = Rgba::Transparent(), itemOn = Rgba(245, 245, 245, 235), text = Rgba(200, 204, 212);
+        }
+        if (fill.A() > 0) canvas.Rect(m_Panel, fill);
+        if (frame.A() > 0) canvas.Frame(m_Panel, frame, s);
+        if (theme == 1) {
+            // A second, thin line inside and the survey ticks at the corners.
+            canvas.Frame({m_Panel.x + 3.0f * s, m_Panel.y + 3.0f * s, m_Panel.w - 6.0f * s, m_Panel.h - 6.0f * s}, frame.WithAlpha(120), std::max(1.0f, 0.5f * s));
+            for (const glm::vec2 corner : {glm::vec2(0.0f, 0.0f), glm::vec2(1.0f, 0.0f), glm::vec2(0.0f, 1.0f), glm::vec2(1.0f, 1.0f)}) {
+                const glm::vec2 p(m_Panel.x + corner.x * m_Panel.w, m_Panel.y + corner.y * m_Panel.h);
+                canvas.Rect({p.x - 6.0f * s, p.y - 0.5f * s, 12.0f * s, s}, frame);
+                canvas.Rect({p.x - 0.5f * s, p.y - 6.0f * s, s, 12.0f * s}, frame);
+            }
+        } else if (theme == 2) {
+            canvas.Rect({m_Panel.x, m_Panel.y, m_Panel.w, s}, Rgba(255, 255, 255, 150));
+            canvas.Rect({m_Panel.x, m_Panel.y, s, m_Panel.h}, Rgba(255, 255, 255, 100));
+            canvas.Rect({m_Panel.x, m_Panel.y + m_Panel.h - s, m_Panel.w, s}, Rgba(0, 0, 0, 130));
+            canvas.Rect({m_Panel.x + m_Panel.w - s, m_Panel.y, s, m_Panel.h}, Rgba(0, 0, 0, 90));
+        }
         if (!m_Title.empty()) {
-            canvas.Text({m_Panel.x + m_Panel.w * 0.5f, m_Panel.y + pad}, m_Title, Rgba(255, 206, 110), m_Scale * 2, Align::Center,
-                        Rgba(0, 0, 0, 160));
+            canvas.Text({m_Panel.x + m_Panel.w * 0.5f, m_Panel.y + pad}, m_Title, title, m_Scale * 2, Align::Center, titleShadow);
         }
         const float textOffset = 3.0f * s;
         for (size_t i = 0; i < m_Items.size(); ++i) {
-            const Item& item = m_Items[i];
+            const Item& it = m_Items[i];
             const bool focused = static_cast<int>(i) == m_Focus;
-            canvas.Rect(item.rect, focused ? Rgba(255, 176, 64, 220) : Rgba(255, 255, 255, 22));
-            canvas.Text({item.rect.x + item.rect.w * 0.5f, item.rect.y + textOffset}, item.label,
-                        focused ? Rgba(20, 16, 10) : Rgba(235, 235, 235), m_Scale, Align::Center);
+            if (theme == 3) {
+                // A row of loose voxels marks the focused item.
+                if (focused)
+                    for (int k = 0; k < 3; ++k) {
+                        const float side = (3.0f - static_cast<float>(k)) * 1.5f * s, gap = static_cast<float>(k) * 7.0f * s;
+                        const float y = it.rect.y + (it.rect.h - side) * 0.5f;
+                        canvas.Rect({it.rect.x - 8.0f * s - gap - side, y, side, side}, itemOn);
+                        canvas.Rect({it.rect.x + it.rect.w + 8.0f * s + gap, y, side, side}, itemOn);
+                    }
+                canvas.Text({it.rect.x + it.rect.w * 0.5f, it.rect.y + textOffset}, it.label, focused ? itemOn : text, m_Scale, Align::Center,
+                            Rgba(0, 0, 0, 170));
+                continue;
+            }
+            canvas.Rect(it.rect, focused ? itemOn : item);
+            canvas.Text({it.rect.x + it.rect.w * 0.5f, it.rect.y + textOffset}, it.label, focused ? textOn : text, m_Scale, Align::Center);
         }
         if (!m_Footer.empty()) {
             canvas.Text({m_Panel.x + m_Panel.w * 0.5f, m_Panel.y + m_Panel.h + pad}, m_Footer, Rgba(200, 200, 200, 220), m_Scale,

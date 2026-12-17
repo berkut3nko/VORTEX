@@ -50,6 +50,7 @@ namespace vortex {
         if (args.Has("--no-light-shadows")) render.lightShadows = false;
         if (args.Has("--no-water-depth")) render.waterDepth = false;
         if (args.Has("--no-land-tint")) render.landTint = false;
+        render.stylePrototype = std::clamp(args.GetInt("--style", render.stylePrototype), 0, 3);
         // exposure.md "The light floor": the floor's luminance (linear, before exposure); 0 = none, the baseline of its checks.
         if (args.Has("--light-floor")) {
             const float floor = args.GetFloat("--light-floor", -1.0f);
@@ -478,6 +479,7 @@ namespace vortex {
 
             const glm::uvec2 size = s.renderer.OutputSize();
             s.hud.Begin(glm::vec2(size));
+            s.hud.SetTheme(s.renderer.Settings().stylePrototype);
             s.gameEffectLights.clear();
             s.ui.BeginFrame(size, dt);
             s.ui.UpdateInputCapture(s.input);
