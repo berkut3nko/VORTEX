@@ -782,7 +782,7 @@ TEST(LandStructures, TallyShrineIsTheSameOnTwoBakes) {
         EXPECT_EQ(plan.sites[n].at, w.plan.sites[n].at) << n;
     }
     std::printf("Tally shrine golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x4c807d3e42a9b114ull);
+    EXPECT_EQ(hash, 0x3d153bd01a034765ull);
 }
 
 // structures.md "The tally shrine": each layout leaves its device places (2, 4 or 3 niches of the element pair in turn,
@@ -951,4 +951,40 @@ TEST(LandRelief, WhatIsPlannedStandsOnThePlansGround) {
     for (float z = -300.0f; z < 300.0f; z += 5.0f)
         for (float x = -300.0f; x < 300.0f; x += 5.0f) most = std::max(most, off(x, z));
     EXPECT_GT(most, 1.0f);   // and somewhere there is relief
+}
+
+// structures.md "The ruin's cellar": 1 ruin in 3 has one, in the ruin's own cluster beside it, its stair towards the ruin, clear of
+// the castle event's dome and of the village's border; its room lies wholly in the ground.
+TEST(LandStructures, OneRuinInThreeHasACellar) {
+    const StructureWorld& w = StructureSetup();
+    glm::vec2 village(0.0f);
+    for (const LandPoint& p : w.map->points)
+        if (p.kind == LandPointKind::Village) village = w.land.origin + glm::vec2(p.x, p.z);
+    const auto isRuin = [](LandStructureKind k) {
+        return k == LandStructureKind::RuinedHall || k == LandStructureKind::BurnedRow || k == LandStructureKind::TowerStump || k == LandStructureKind::Farmstead ||
+               k == LandStructureKind::HillTower;
+    };
+    size_t ruins = 0, cellars = 0;
+    for (const LandStructureSite& s : w.plan.sites) {
+        ruins += isRuin(s.kind) ? 1u : 0u;
+        const RuinCellar c = RuinCellarOf(s);
+        if (!c.placed) continue;
+        ++cellars;
+        EXPECT_EQ(s.group, LandStructureGroup::Puzzle);
+        EXPECT_GE(glm::length(s.at - village), 136.0f);
+        if (w.map->site.placed) EXPECT_GE(glm::length(s.at - (w.land.origin + glm::vec2(w.map->site.x, w.map->site.z))), 132.0f);
+        const auto ruin = std::find_if(w.plan.sites.begin(), w.plan.sites.end(), [&](const LandStructureSite& o) {
+            return o.cluster == s.cluster && isRuin(o.kind) && glm::length(o.at - s.at) < 45.0f;
+        });
+        ASSERT_NE(ruin, w.plan.sites.end());
+        const glm::vec2 out = glm::vec2(c.door.x, c.door.z) - s.at;
+        EXPECT_GT(glm::dot(out, ruin->at - s.at), 0.0f) << "the stair comes up towards the ruin";
+        for (const float x : {c.room.min.x, c.room.max.x})
+            for (const float z : {c.room.min.z, c.room.max.z}) EXPECT_GT(LandHeight(*w.map, w.land, x, z), c.room.max.y);
+        EXPECT_FLOAT_EQ(c.middle.y, s.ground);
+        EXPECT_FLOAT_EQ(c.vault.min.y, c.room.min.y);
+    }
+    ASSERT_GE(cellars, 1u) << ruins << " ruins";
+    EXPECT_LE(cellars, (ruins + 1) / 3);
+    EXPECT_GE(cellars + 1, (ruins + 1) / 3) << ruins << " ruins: at most one finds no ground for its cellar";
 }

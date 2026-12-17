@@ -55,6 +55,7 @@ namespace vortex::voxel {
         case LandStructureKind::TallyShrine: return "tally shrine";
         case LandStructureKind::Footpath: return "footpath";
         case LandStructureKind::SmugglersCamp: return "smugglers' camp";
+        case LandStructureKind::RuinCellar: return "ruin cellar";
         }
         return "?";
     }
@@ -109,6 +110,7 @@ namespace vortex::voxel {
         case LandStructureKind::TallyShrine: return {0, 230, 230};
         case LandStructureKind::Footpath: return {200, 180, 150};
         case LandStructureKind::SmugglersCamp: return {190, 20, 60};
+        case LandStructureKind::RuinCellar: return {0, 140, 160};
         }
         return {255, 0, 255};
     }
@@ -116,7 +118,7 @@ namespace vortex::voxel {
     LandStructureGroup LandStructureGroupOf(LandStructureKind kind) {
         if (kind == LandStructureKind::GoblinDungeon) return LandStructureGroup::Dungeon;
         if (kind == LandStructureKind::SummitTower) return LandStructureGroup::Landmark;
-        if (kind == LandStructureKind::TallyShrine || kind == LandStructureKind::Footpath) return LandStructureGroup::Puzzle;
+        if (kind == LandStructureKind::TallyShrine || kind == LandStructureKind::Footpath || kind == LandStructureKind::RuinCellar) return LandStructureGroup::Puzzle;
         if (kind == LandStructureKind::VillageWall) return LandStructureGroup::Village;
         return kind >= LandStructureKind::Longhouse && kind <= LandStructureKind::VillageGate ? LandStructureGroup::Village : LandStructureGroup::Wayside;
     }

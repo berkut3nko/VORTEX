@@ -1079,6 +1079,7 @@ namespace vortex::net {
         std::string DoorLine() const;
 
         // [pz-2] Puzzle sites (puzzles.md "Where state lives"; ServerPuzzles.cpp).
+        std::vector<sim::PuzzlePlacement> landPuzzles;       ///< [pz-5] of the land's structures; every plan starts with them
         std::vector<sim::PuzzlePlacement> puzzlePlan;
         /// A site whose matter goes down now, some operations a tick; the edits are the world's, so another zone can go on.
         struct PuzzleLay {
@@ -1125,7 +1126,6 @@ namespace vortex::net {
         void StartQuests(const voxel::LandStructures& structures);   // at Start: the map's chain
         void LoadQuests();
         void SaveQuests();
-        void PlanSealQuests();                               // after SetPuzzles: one quest per site
         void QuestJoin(Peer& p, const std::string& name);
         void SendQuests(Peer& p);
         void NoteQuests(Peer& p, std::span<const sim::QuestEvent> events);

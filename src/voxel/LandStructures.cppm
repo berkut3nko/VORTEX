@@ -52,8 +52,9 @@ export namespace vortex::voxel {
         TallyShrine = 25, ///< a Ledgerwards chapter shrine (structures.md): a stone hall with a bedrock core, device niches and a vault
         Footpath = 26,    ///< a piece of a footpath from a road to a puzzle site: a bed of gravel along a line on the ground
         SmugglersCamp = 27,   ///< a smugglers' camp in the eastern forest (enemies.md): a fire ring, a lean-to, a hand cart, crates
+        RuinCellar = 28,  ///< a cellar beside a ruin (structures.md "The ruin's cellar"): an open stair down to a room of three runes and a vault
     };
-    inline constexpr int kLandStructureKinds = 28;
+    inline constexpr int kLandStructureKinds = 29;
 
     /// @brief The name of a kind in logs ("farmstead", "burned row", ...).
     const char* LandStructureName(LandStructureKind kind);
@@ -360,11 +361,11 @@ export namespace vortex::voxel {
     LandStructureSite PlanSummitTower(const WorldMaterials& materials, float voxelSize, glm::vec2 at, int turn, float floor, float footing);
     // --- The tally shrine (engine/docs/design/structures.md "The tally shrine") ----------------------------------------
 
-    /// @brief A shrine's layout, from its hash: the hall's size, its niches and the timber screen.
+    /// @brief A shrine's layout, from its hash: the hall's size, its niches and the stone screen.
     enum class ShrineLayout : uint8_t {
         Pair = 0,     ///< a hall of 12 m, one niche in the middle of each side wall
         Cross = 1,    ///< a hall of 14 m, two niches in each side wall
-        Screen = 2,   ///< a hall of 14 m, a niche in each side wall at the front, a timber screen with an arch across the back half and a third niche behind it
+        Screen = 2,   ///< a hall of 14 m, a niche in each side wall at the front, a stone screen with an arch across the back half and a third niche behind it
     };
     inline constexpr int kShrineLayouts = 3;
     const char* ShrineLayoutName(ShrineLayout layout);
@@ -395,10 +396,26 @@ export namespace vortex::voxel {
         glm::vec3 vaultGlyph{0.0f};   ///< the middle of the vault door's hall side, 1.25 m over the floor
         TowerBox vault;               ///< the vault's air behind it
         glm::vec3 tally{0.0f};        ///< the top of the tally slab at the vault's back
-        TowerBox screen;              ///< Screen: the timber screen's arch (its opening); else empty
+        TowerBox screen;              ///< Screen: the stone screen's arch (its opening); else empty
         std::vector<ShrineNiche> niches;
     };
 
     /// @brief The places of `site` (a TallyShrine; not placed for any other kind), from its place, turn, floor and hash.
     TallyShrine TallyShrineOf(const LandStructureSite& site);
+
+    // --- The ruin's cellar (engine/docs/design/structures.md "The ruin's cellar") --------------------------------------
+
+    /// @brief The places of a ruin's cellar (RuinCellarOf): what the `vault-of-three` devices fill (world metres).
+    struct RuinCellar {
+        bool placed = false;
+        glm::vec3 middle{0.0f};   ///< the room's reference point on its floor: the devices' origin
+        glm::vec3 door{0.0f};     ///< on the ground at the top of the stair
+        TowerBox room;            ///< the room's air
+        TowerBox vaultDoor;       ///< the opening in the back wall: the seal stands in it
+        TowerBox vault;           ///< the vault's air behind it
+    };
+    /// @brief The places of `site` (a RuinCellar; not placed for any other kind), from its place, turn and floor.
+    RuinCellar RuinCellarOf(const LandStructureSite& site);
+    /// @brief The deepest floor of a cellar under the top of its stair, metres (32 steps of 0.25 m).
+    inline constexpr float kCellarStair = 8.0f;
 }

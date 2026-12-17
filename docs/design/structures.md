@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | Designed 2026-12-10. `[site-1]` (the tally shrine) built 2026-12-10; `[site-2]` to `[site-5]` designed. |
+| Status | Designed 2026-12-10. `[site-1]` (the tally shrine) built 2026-12-10; `[site-2]` (the shrines' puzzles and the ruin's cellar) built 2026-12-17; `[site-3]` to `[site-5]` designed. |
 | Decided | - The owner, 2026-12-10 ("more structures", in the request quoted in [puzzles.md](puzzles.md)).<br>- Us (this design): the new structures are land structures (land.md "Wayside structures": a plan of `Box`, `Beam` and `Roof` records in the site's frame, stamped per chunk by the land generator), planned by `voxel::PlanLandStructures` and the settlement planner, and they follow the foundations rule of land-8 (`feature/foundations`) (branch `feature/foundations`, the week plan's item 18). Puzzle sites have a bedrock core so a puzzle cannot be blasted open. |
-| Next | `[site-2]` (shrine content with `[pz-5]`, the ruins' vaults). |
+| Next | `[site-3]` (beacon watchtowers and bridges). |
 | Open | None: open questions 1-8 were settled with the recommended answers when `[site-1]` started (2026-12-10). |
 | History | - |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate. Code read at engine `81b2fb1`; land-8 (`feature/foundations`) from its hand-over note of 2026-12-09 (engine `d9cef07`). |
@@ -70,10 +70,10 @@ records and `voxel::TallyShrineOf` come from one shape, so the places below alwa
 |---|---|---|---|
 | `pair` | 12 x 12 m (8 x 8 m inside) | 2: the middle of each side wall | - |
 | `cross` | 14 x 14 m (10 x 10 m inside) | 4: 2.25 m before and behind the middle of each side wall | - |
-| `screen` | 14 x 14 m | 3: one in each side wall 2 m before the middle, one behind the screen (3 m back, left wall) | a plank screen across the hall 1-1.25 m behind the middle, from the floor to the ceiling, with an arch 2 m wide and 3 m high on the axis |
+| `screen` | 14 x 14 m | 3: one in each side wall 2 m before the middle, one behind the screen (3 m back, left wall) | a stone screen of 0.5 m with a bedrock core across the hall 1.1 m behind the middle, from the floor to the ceiling, with an arch 2 m wide and 3 m high on the axis |
 
 The element pair (`ShrineElement`: metal, thermal, pressure, frost) comes from the hash too, one of the 6 pairs; the
-niches take the 2 elements in turn. Elements are data for `[pz-5]` only: no voxel shows them yet.
+niches take the 2 elements in turn. The glyphs of `[pz-5]`'s runes show them.
 
 **What stands.** On the foundation rule's pad (`Builder::Foundation`, a stone platform where the fill passes 0.75 m,
 steps down from its front): a plinth of 2 granite steps (0.25 m each, 1 m and 0.5 m out), whose top is the hall's floor
@@ -88,17 +88,18 @@ wall, a torch over the tally slab: 3 per shrine.
 **The bedrock core** (decision 3, open question 2): every outer wall, the roof slabs, the vault's walls and floor and
 the wall behind every niche. A niche is a recess of 1.5 x 2 m (0.5-2.5 m over the floor), 0.375 m into the inner face;
 its back is 0.125 m of damp granite, then the 1 m of bedrock. The core of each wall reaches into the roof slab's core;
-the annex's core reaches into the back wall's outer face, so no way under the vault door leads past it. Only the plank
-screen is meant to break.
+the annex's core reaches into the back wall's outer face, so no way under the vault door leads past it. The
+screen has a core too: the first one was of planks, and a blast at the thicket dropped it into the arch.
 
-**Places for `[pz-5]`** (`voxel::TallyShrine`, world metres; nothing is placed there in `[site-1]`):
+**Places for `[pz-5]`** (`voxel::TallyShrine`, world metres; what stands there: [puzzles.md](puzzles.md) "Placed in the
+world"):
 - `niches[k].box`: the niche's air, where a device (a `Rune`, a `Brazier` basin) stands; `glyph` the middle of its back
   face 1.5 m over the floor; `stand` the floor 1.25 m in front of it; `element` its element.
 - `vaultDoor`: the opening in the back wall, where the vault's `Seal` stands. Under it the back wall's core stays
   bedrock: the seal slides aside into the vault (3 m wide) or `[pz-5]` cuts its own slot.
 - `vaultGlyph`: the seal's glyph on the hall's side, 1.25 m over the floor.
 - `vault`, `tally`: the vault's air and the tally slab's top (the quest step's reward, `[pz-3]`).
-- `screen`: the `screen` layout's arch, the place of a `burn-way` or a `shatter-seal`.
+- `screen`: the `screen` layout's arch, where the thicket stands.
 - `hall`, `door`, `eye`: the hall's air, the walk's start on the ground in front of the steps, and the sight lines' start
   (the doorway's inner end, 1.6 m over the sill).
 
@@ -144,6 +145,31 @@ voxel not counted) and `BenchCheck::Core` (`cores`: a voxel in a core box that i
 from `door` to every niche's stand, the vault door's stand and the vault. "No device in a spawn area" is the planner's
 48 m (`LandStructures.PuzzleSitesKeepTheirSpacing`).
 
+## The ruin's cellar (`[site-2]`, as built)
+
+`LandStructureKind::RuinCellar`: the strong room under a fallen house. It is a lot of its own beside the ruin, in the
+ruin's cluster, so no golden part of the ruin moves. Code: `LandStructuresCellar.cpp`, `voxel::RuinCellarOf`.
+
+**What stands.** An open stair of granite (1 in 1.5, steps of 0.25 m, 2.5 m wide) goes down between 2 shaft walls. A curb
+0.5 m high stands round the shaft. At its foot a door 2 m wide leads into a room of 9 x 10 m, 4 m high, with quoined piers.
+Behind its back wall lies a vault of 3 x 3 m with the tally slab, an iron plate and a chest. At least 0.5 m of earth lies
+over the roof. 3 lanterns and a torch light it.
+
+**The core.** Walls, floor and roof are 1 m thick: 0.5 m of bedrock between 2 granite faces. The vault's core meets the
+room's round the door, so no digging leads past the seal. The stair's shaft has no core: it only leads to the room.
+
+**Placement.** `(ruins + 1) / 3` ruins get a cellar, the ruined halls first, then burned rows, tower stumps, farmsteads and
+hill towers. The planner tries 60 places beside each ruin, the stair's top towards the ruin. It keeps 132 m from the
+castle event's middle and 136 m from the village's (a server refuses a puzzle there), and the stair has at most 32 steps
+(`kCellarStair`). A cellar keeps only 2 m from other lots, because it lies under the ground: the 38 m and 80 m spacings
+do not count for it. The pass runs before the smugglers' camp. On the first map 6 ruins give **2 cellars**, both beside hill
+towers, at (188, 224) and (-112, 234). The first is about 24 m from the shrine at (164, 218).
+
+**What it holds.** The runes of `vault-of-three`, closer together: [puzzles.md](puzzles.md) "Placed in the world".
+
+**Checks.** `Bench.TheRuinCellarHasNoDefectOnEveryPreset`, `LandStructures.OneRuinInThreeHasACellar`,
+`LandPuzzles.TheCellarIsSolvedAtEveryTurn`, 2 runs in the quick bench's baseline (G24).
+
 ## Placement
 
 - **The planner.** `voxel::PlanLandStructures` gains the new types as roles. Each role scores candidate points from
@@ -175,7 +201,7 @@ from `door` to every niche's stand, the vault door's stand and the vault. "No de
 | ID | Stage | State | Commits (engine / game) | History |
 |---|---|---|---|---|
 | `[site-1]` | **The tally shrine.** Its plan (3 layouts), the bedrock core, the planner role, footpaths, the map label, lights in the session client, bench checks (reach, sight lines, cores). | Built 2026-12-10 ("The tally shrine (`[site-1]`, as built)") | `feature/site-shrine` | - |
-| `[site-2]` | **Shrine content and the ruins' vaults.** Each shrine's template from [puzzles.md](puzzles.md) (with `[pz-5]`), cellars under 1 in 3 ruins, the `vault-of-three` placement. Est. 2-3 d | Designed | - | - |
+| `[site-2]` | **Shrine content and the ruins' vaults.** Each shrine's template from [puzzles.md](puzzles.md) (with `[pz-5]`), cellars beside 1 in 3 ruins, the `vault-of-three` placement. | Built 2026-12-17 ("The ruin's cellar"; owner check 92) | `feature/shrines-world` | [history/puzzles/pz-5-2026-12-17.md](../history/puzzles/pz-5-2026-12-17.md) |
 | `[site-3]` | **Beacon watchtowers and bridges.** The beacon (brazier on top, the map reveal as a quest step), rope bridges, broken stone bridges with the pulley drawbridge (after `[phys-1]`). Est. 3-4 d | Designed | - | - |
 | `[site-4]` | **Mines.** Adit, timber sets, winch shaft, galleries, ore veins, crumbling floors and the lava vent (after `[trap-1]`, `[phys-5]`'s lava part and `[mine-2]`, whose timber and gear helpers it uses: [goblin-mines.md](goblin-mines.md)). Est. 4-5 d | Designed | - | - |
 | `[site-5]` | **Cave chambers and the wind ruin.** Chambers off the land's caves, the mist variant (after `[fog-5]`), the wind ruin's shaft. Est. 3 d | Designed | - | - |
@@ -188,7 +214,8 @@ from `door` to every niche's stand, the vault door's stand and the vault. "No de
 | `LandStructures.PuzzleSitesKeepTheirSpacing` | spacing and keep-out rules on the real map |
 | `LandStructures.EveryDeviceNicheHasABedrockCore` | a voxel scan behind each niche |
 | `Bench.*` on every preset | footings 0 defects, reach, sight lines |
-| `Puzzles.EveryPlacedShrineIsSolvable` | for each shrine on the real map, its template's solution in the stamped site (sim, real terrain) |
+| `LandPuzzles.EveryShrineIsSolvedInItsHall`, `LandPuzzles.TheCellarIsSolvedAtEveryTurn` | each layout and element pair, and the cellar at 4 turns: the template's solution in the stamped site, then the walk into the vault |
+| G37 | a bot solves every site of the real map in a world session |
 | `--camera structure:N` screenshots | each type at one real site (the owner looks; an assistant compares with the plan) |
 | G24 (`vortex_land --bench quick`) | baseline held, 0 regressions, under 10 s (the new types join the quick set) |
 | G26 / G27 | the world session with the new sites: hashes equal, zones split and merge |
