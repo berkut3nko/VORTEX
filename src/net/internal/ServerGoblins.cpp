@@ -149,12 +149,20 @@ namespace vortex::net {
             const sim::Goblin& g = *sim::FindFoe(goblins, p.goblin);
             if (g.state != sim::GoblinState::Dead && g.action == sim::GoblinAction::SlamWindup) return false;
             // The chief died in its wind-up: the push never comes (the zone acts on no tick).
-            zone->simulation->Zones().Cancel(p.zoneId, tick);
-            if (!failed) Emit(ZoneCancelEvent{p.zoneId, tick});
-            ++stats.zonesCancelled;
-            ++goblinSlamZonesCancelled;
+            goblinSlamZonesCancelled += EndZoneEarly(p.zoneId, tick) ? 1u : 0u;
             return true;
         });
+    }
+
+    bool Server::Impl::EndZoneEarly(uint16_t zoneId, uint32_t endTick) {
+        sim::ZoneSet& zones = zone->simulation->Zones();
+        const sim::Zone* z = zones.Find(zoneId);
+        if (failed || z == nullptr) return false;
+        const uint32_t end = std::max(endTick, z->startTick);
+        zones.Cancel(zoneId, end);
+        Emit(ZoneCancelEvent{zoneId, end});
+        ++stats.zonesCancelled;
+        return true;
     }
 
     void Server::Impl::SendGoblins() {

@@ -278,6 +278,7 @@ namespace vortex::sim {
                                 if (owner == nullptr) owner = ctx.registry.OwnerAt(v, 0);
                                 const uint8_t caster = owner != nullptr ? owner->caster : uint8_t{0};
                                 if (owner != nullptr && t.player == caster) continue;
+                                if (film && owner != nullptr && owner->spell >= kSpellCount) continue;   // [foe-7] a fire pot's pitch
                                 if (film) pitch = true;
                                 else hot = true;
                                 hazardCaster = caster;

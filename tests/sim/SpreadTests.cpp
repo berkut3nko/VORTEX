@@ -560,3 +560,49 @@ TEST(Spread, NoFireLightsInASpawnArea) {
     EXPECT_GT(yard.driver.Stats().guarded, 1u);
     EXPECT_EQ(yard.driver.BurningVoxels(), 0u) << "the fire outside burnt out";
 }
+
+// [foe-7] (enemies.md "[foe-7]: the counters and the ground"): a smuggler's fire pot lays pitch as one world operation and the
+// fire rule does the rest.
+TEST(GangGround, AFirePotsPitchSparesThePlayerLightsTimberAndBurnsOut) {
+    SpreadYard yard;
+    ASSERT_TRUE(yard.initialized);
+    yard.World().FillBox({10, G, -8}, {18, G + 6, 8}, yard.Ids().planks);
+    sim::CastContext ctx;
+    ctx.walls = sim::WindowWalls(yard.World());
+    const sim::SpellTarget player{1, 1, glm::vec3(0.0f, static_cast<float>(kGround), 0.0f)};
+    const std::optional<sim::AppliedOp> pitch = sim::LightGangFire(yard.simulation, ctx, std::span(&player, 1), glm::vec3(0.3f, static_cast<float>(kGround), 0.0f));
+    ASSERT_TRUE(pitch.has_value());
+    EXPECT_EQ(pitch->op.kind, sim::WorldOpKind::MapMask);
+    EXPECT_GT(pitch->edits.size(), 300u);
+    EXPECT_LT(pitch->edits.size(), 650u);
+    EXPECT_EQ(yard.World().GetVoxel({0, G, 0}), 0) << "no pitch in the player's cells";
+    yard.Steps(25);   // the planks kindle first
+    EXPECT_GT(yard.Count({10, G, -8}, {18, G + 6, 8}, [&](uint8_t id) { return yard.Burning(id); }), 0u) << "the timber beside it caught fire";
+    // The pot's own pitch is out within the bound of every pitch fill.
+    yard.Steps(sim::kPitchBurnoutTicks / sim::kSpreadSlotTicks + 1);
+    EXPECT_EQ(yard.Count({-14, G, -14}, {8, G + 1, 14}, [&](uint8_t id) { return id != 0; }), 0u);
+}
+
+TEST(GangGround, NoFireInASpawnAreaAndColdPutsItOut) {
+    SpreadYard yard;
+    ASSERT_TRUE(yard.initialized);
+    sim::CastContext ctx;
+    ctx.walls = sim::WindowWalls(yard.World());
+    sim::SpawnArea spawn;
+    spawn.min = {12, G - 8, -20};
+    spawn.max = {60, G + 40, 20};
+    spawn.team = 1;
+    ctx.spawns = {spawn};
+    const float y = static_cast<float>(kGround);
+    EXPECT_FALSE(sim::LightGangFire(yard.simulation, ctx, {}, {0.5f, y, 0.0f}).has_value()) << "its disc reaches the area";
+    const glm::vec3 at(-2.0f, y, 0.0f);
+    ASSERT_TRUE(sim::LightGangFire(yard.simulation, ctx, {}, at).has_value());
+    const std::optional<sim::AppliedOp> cold = sim::QuenchGangFire(yard.simulation, at);
+    ASSERT_TRUE(cold.has_value());
+    EXPECT_EQ(yard.Count({-40, G, -40}, {40, G + 8, 40}, [&](uint8_t id) { return yard.Burning(id); }), 0u);
+    EXPECT_FALSE(sim::QuenchGangFire(yard.simulation, at).has_value()) << "nothing burns there any more";
+    // A simulation with no fire rule gets no pitch: it would never burn out.
+    SpreadYard still(2, false);
+    ASSERT_TRUE(still.initialized);
+    EXPECT_FALSE(sim::LightGangFire(still.simulation, ctx, {}, at).has_value());
+}

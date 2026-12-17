@@ -212,6 +212,10 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   Protocol 36: magic.md spell 14 (Ice Peaks, "Ice Peaks replace Permafrost Climb"): `sim::DamageCause` 10 `Frost`, the
   Turning map `voxel::Map_Spike` 17 (`kTurningMapCount` 18; a `MapCells` / `MapMask` map byte) and the world id
   `frost_spike` (in `buildHash` through the materials); no byte added.
+  Protocol 46: [foe-7] (enemies.md "`[foe-7]`: the counters and the ground"): a `FoeThrows` throw is 37 B: after lifeTicks, id u16
+  (`FoeThrow::id`, 2001-3000; another value is refused) and fate u8 (`sim::ThrowFate` 0 none, 1 doused, 2 set off, 3 shoved,
+  4 burnt, 5 blocked, 6 cleared; a value over 6 is refused). An item whose fate changed is sent again with its id. 43 to 45 are
+  other builds' numbers.
   Protocol 42: [foe-5] (enemies.md "`[foe-5]` as built"): `RosterEntry` ends with `look` u8 (0 the mage's, 1 the smugglers'
   hood; a larger value is refused): 9 B a player.
   Protocol 41: [swim-1] (swimming.md "Breath"): `sim::DamageCause` 11 `Drown`; the owner block's `breath u8` after `killSeq`

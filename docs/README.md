@@ -197,7 +197,7 @@ Also: [owner-questions-2026-11-11.md](history/view-distance/owner-questions-2026
 | `[eye-1]`..`[eye-3]` | The light floor; eye adaptation (the luma pass, `fx::EyeAdaptation`); dark chambers | [exposure.md](design/exposure.md#stages) | [eye-1-as-built.md](history/exposure/eye-1-as-built.md), [eye-2-as-built.md](history/exposure/eye-2-as-built.md) |
 | `[swim-1]` | Swimming: the rule in `sim::StepPlayer`, the climb out, casts under water, foes at the bank, the pose and the splash | [swimming.md](design/swimming.md#stages) | - |
 | `[water-1]`..`[water-3]` | The bed through the shallows (column probe, depth tint, shore fade); the view under water (the skip id, water fog, the Snell window, lamp glow); reflection, foam and caustics, only if the owner asks | [water.md](design/water.md#stages) | [water-2.md](history/water/water-2.md) |
-| `[foe-1]`..`[foe-6]` | Enemies: the balance fix (chief size and health, spells' own damage on goblins, the mana delay); the foe framework; the gang offline and at a fixed place; roving; loot; tuning | [enemies.md](design/enemies.md#stages) | - |
+| `[foe-1]`..`[foe-7]` | Enemies: the balance fix (chief size and health, spells' own damage on goblins, the mana delay); the foe framework; the gang offline and at a fixed place; roving; loot; tuning; the counters and the ground | [enemies.md](design/enemies.md#stages) | - |
 | `[audio-1]`..`[audio-4]` | Module, mixer, assets and the offline events; the fight in a session; occlusion; spells, castle, fire, weather, music | [audio.md](design/audio.md#stages) | - |
 
 ### Gameplay and world

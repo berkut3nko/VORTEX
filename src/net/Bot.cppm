@@ -50,6 +50,7 @@ export namespace vortex::net {
         /// [chr-3] Waypoints into the goblin dungeon of a land region (its entrance, then every room) and fight mode
         /// against the goblins of the GoblinStates (`vortex_server --dungeon`).
         bool dungeon = false;
+        bool foes = false;                ///< [foe-7] fights the goblins and smugglers of the GoblinStates where it is (FightFoes)
         bool dungeonBack = false;         ///< [world-2b2] after the dungeon's rooms, back to the play bounds' middle
         bool dungeonPassive = false;      ///< [chr-4] with `dungeon`: walks the rooms and never fights (`vortex_server --dungeon-passive`)
         bool stand = false;               ///< no controls at all
@@ -116,6 +117,8 @@ export namespace vortex::net {
         /// @brief [castle-8] New waypoints for its pilot (a new BotPilot with the same seed) and fight mode on or off; before the
         /// Welcome they wait in its settings (`vortex_server --castle-drill`).
         void SetWaypoints(std::vector<glm::vec2> waypoints, bool fight);
+        /// @brief [foe-7] Fights the foes its client sees, or not (`vortex_server --bot-gang`; its pilot needs fight mode).
+        void FightFoes(bool on) { m_Settings.foes = on; }
         /// @brief [pz-2] Plays `puzzle`'s solution from now on, in place of its pilot (`vortex_server --bot-puzzle`).
         void ClearPuzzle() { m_Puzzle.reset(); }
         void SetPuzzle(sim::PuzzleTemplate puzzle) { m_Puzzle = std::make_unique<PuzzlePilot>(m_Settings.id, std::move(puzzle)); }

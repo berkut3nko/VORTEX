@@ -295,6 +295,8 @@ namespace vortex::net {
             /// A Dash or a Meteor Leap whose move started at its Spell edge (StepPlayer's spellMove, LateSpell): a later refusal
             /// still costs its mana (RunSpell).
             bool moveStarted = false;
+            /// [foe-7] A smuggler's keg: the gang dealt its damage, so it only carves.
+            bool foe = false;
         };
 
         struct HashEntry {
@@ -726,7 +728,7 @@ namespace vortex::net {
         /// so this is a misprediction or a forged input).
         void RejectCast(Peer& p, uint32_t inputTick);
 
-        bool Queue(const voxel::SphereQ& sphere, uint16_t power, uint8_t player);
+        bool Queue(const voxel::SphereQ& sphere, uint16_t power, uint8_t player, bool foe = false);
 
         /// The joined peer with a player in `slot`, else nullptr.
         Peer* PlayerPeer(uint8_t slot) const {
@@ -1259,6 +1261,9 @@ namespace vortex::net {
         void SendGoblins();
         /// [chr-4] Cancels the slam zone of a chief that died (or lost its wind-up) before the slam landed; forgets landed ones.
         void CancelDeadSlams();
+        /// Ends a zone early at `endTick`, or at its start when that is later: a client refuses an end before the start, and a
+        /// zone that ends at its start acts on no tick. False when the zone is gone.
+        bool EndZoneEarly(uint16_t zoneId, uint32_t endTick);
         void GoblinBlast(const sim::ActionRequest& request, const voxel::SphereQ& sphere);
         void DealGoblinDamage(const sim::DamageEvent& event);
         void StepPveLives();                                 // [pve] respawns and the slow regeneration
@@ -1296,6 +1301,10 @@ namespace vortex::net {
         void StartGang();
         void RoveGang(const voxel::SmugglerRoute& route);
         void StepGang();
+        /// [foe-7] A spell's damage in its order: at a thrown item it is a counter (sim::NoteGangDamage), else DealDamage.
+        void DealSpellDamage(std::span<const sim::SpellDamage> damage);
+        /// [foe-7] The gang's operations on the ground this tick: craters through the cast queue, fires, quenched fires.
+        void GangGround(const sim::GangEvents& events);
         void SendFoeThrows(std::span<const sim::FoeThrow> throws);
         /// The foe set that holds `id`: the dungeon's or the gang's (nullptr: none).
         sim::GoblinSet* FoeSetOf(uint16_t id);

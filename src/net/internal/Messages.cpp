@@ -1052,6 +1052,8 @@ namespace vortex::net {
                     o.U32(t.launchTick);
                     o.U8(static_cast<uint8_t>(std::min<uint32_t>(t.landTick - t.launchTick, 255u)));
                     o.U16(t.lifeTicks);
+                    o.U16(t.id);
+                    o.U8(static_cast<uint8_t>(t.fate));
                 },
                 kMaxFoeThrows);
         });
@@ -1069,7 +1071,10 @@ namespace vortex::net {
                 t.landTick = t.launchTick + flight;
                 t.lifeTicks = r.U16();
                 t.item = static_cast<sim::GangItem>(item);
-                return !r.Failed() && t.foe != 0 && item != 0 && item <= sim::kMaxGangItem && flight != 0;
+                t.id = r.U16();
+                const uint8_t fate = r.U8();
+                t.fate = static_cast<sim::ThrowFate>(fate);
+                return !r.Failed() && t.foe != 0 && item != 0 && item <= sim::kMaxGangItem && flight != 0 && sim::IsGangItemId(t.id) && fate <= sim::kMaxThrowFate;
             });
         });
     }
