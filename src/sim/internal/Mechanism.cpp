@@ -952,6 +952,8 @@ namespace vortex::sim {
             greyed = true;
             // [pz-1] Puzzle devices answer a spell, not a hand.
             if (m->desc.kind == MechanismKind::Rune) return "Rune - lit by a spell";
+            if (m->desc.kind == MechanismKind::Seal && m->inputCount == 0)   // the summit tower's: the fight over it moves it
+                return TargetAt(*m, tick) != m->desc.minPos ? "Roof seal - open" : "Roof seal - wait for it to open";
             if (m->desc.kind == MechanismKind::Seal) return TargetAt(*m, tick) != m->desc.minPos ? "Seal - open" : "Seal - light its devices";
             if (m->desc.kind == MechanismKind::Brazier) return "Brazier - lit by fire";
             if (m->desc.kind == MechanismKind::Plate) return "Plate - sinks under a weight";

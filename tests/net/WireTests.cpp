@@ -742,7 +742,7 @@ TEST(Wire, CheckAndTerrainMessagesRoundTripAtTheirSizes) {
         longer.push_back(0);
         return !net::Decode(shorter, decoded) && !net::Decode(longer, decoded);
     };
-    EXPECT_EQ(net::kProtocolVersion, 42u);   // 42: [foe-5] RosterEntry::look; 41: [swim-1] Drown 11, the breath; 38: [pz-3] Hello::name, QuestState; 37: [pz-2] the puzzle devices; 36: Ice Peaks, Frost 10, Map_Spike; 35: Welcome::maxWindowChunks; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2] Map_Burn 16; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2] ropes in sessions, [mech-5] holder, ownerTeam, rope button (27: [castle-6])
+    EXPECT_EQ(net::kProtocolVersion, 43u);   // 43: BossStatus, Boss 12; 42: [foe-5] RosterEntry::look; 41: [swim-1] Drown 11, the breath; 38: [pz-3] Hello::name, QuestState; 37: [pz-2] the puzzle devices; 36: Ice Peaks, Frost 10, Map_Spike; 35: Welcome::maxWindowChunks; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2] Map_Burn 16; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2] ropes in sessions, [mech-5] holder, ownerTeam, rope button (27: [castle-6])
 
     // [wp-7] The fight's messages round-trip and refuse a byte too few or too many (FightWire.* for the values).
     {

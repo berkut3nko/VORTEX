@@ -183,6 +183,7 @@ namespace vortex::net {
     }
 
     uint8_t Server::Impl::SpellParty(uint8_t slot) const {
+        if (BossAllies(slot, slot)) return 0xFF;   // the players of the dragon's fight are one party to the spells
         const sim::Party* party = parties.PartyOf(slot);
         return party != nullptr && party->Leader() != sim::kNoSlot ? static_cast<uint8_t>(party->Leader() + 1) : uint8_t{0};
     }
@@ -194,6 +195,8 @@ namespace vortex::net {
             const std::vector<sim::SpellStopper> more = sim::GoblinStoppers(gang, goblinRules);
             out.insert(out.end(), more.begin(), more.end());
         }
+        const std::vector<sim::SpellStopper> dragon = BossVolumes();
+        out.insert(out.end(), dragon.begin(), dragon.end());
         return out;
     }
 
@@ -426,7 +429,7 @@ namespace vortex::net {
         std::vector<sim::Zone> zones;
         const uint32_t tick = Tick();
         for (const sim::Zone& z : zone->simulation->Zones().All())
-            if (z.EndTick() > tick && zones.size() < kMaxBaselineZones) zones.push_back(z);
+            if (z.duration > 0 && z.EndTick() > tick && zones.size() < kMaxBaselineZones) zones.push_back(z);   // 0: cancelled before its start
         return zones;
     }
 

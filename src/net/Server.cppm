@@ -552,11 +552,19 @@ export namespace vortex::net {
         void PlaceGoblins(std::span<const voxel::GoblinHome> homes, const glm::vec3& middle);
         /// @brief [foe-3] `Gang: N members, L living, ...` (enemies.md "[foe-3] and [foe-4]: the roving gang of smugglers"); empty without a gang.
         std::string GangLine() const;
+        std::string BossLine() const;
         /// @brief [foe-3] The server's gang and its state (tests).
         const sim::GoblinSet& Gang() const;
         const sim::GangState& GangState() const;
         /// @brief [foe-3] Tests: the gang's camp at `camp` (on known ground) in place of the session key `gang`.
         void PlaceGang(const glm::vec3& camp);
+        /// @brief The dragon's fight (summit-tower.md "The fight"): its state, its arena, and for tests another arena and other
+        /// numbers in place of the session key `boss`.
+        const sim::Boss& Dragon() const;
+        /// @brief `slot` died in the dragon's fight: its next life begins in the gallery.
+        bool WakesInTheGallery(uint8_t slot) const;
+        const sim::BossArena& DragonArena() const;
+        void PlaceDragon(const sim::BossArena& arena, const sim::BossRules& rules = {});
         /// @brief [foe-5] Tests: `slot` deals `amount` to the goblin or smuggler with the id `foe`.
         void StrikeFoe(uint8_t slot, uint16_t foe, int16_t amount);
         /// @brief [foe-4] The gang's way round its trail (`gangs = 1`).

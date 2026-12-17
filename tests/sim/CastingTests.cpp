@@ -668,6 +668,20 @@ TEST(EnemyStop, TheFireballStopsAtTheFirstEnemy) {
         EXPECT_EQ(r.stats.stoppedGoblin, 5);
         EXPECT_LT(HitX(r), 6.5);
     }
+    for (const bool led : {false, true}) {   // a foe on its way across: the ball meets it only where both are at one tick
+        CastYard yard;
+        ASSERT_TRUE(yard.initialized);
+        BuildWall(yard);
+        const float flight = (6.0f - 0.35f - 0.0625f) / (50.0f / 60.0f);
+        sim::SpellStopper goblin[] = {{5, glm::vec3(6.0f, kGround, 0.0625f)}};
+        goblin[0].velocity = glm::vec3(0.0f, 0.0f, 0.3f);
+        if (led) goblin[0].feet.z -= 0.3f * flight;
+        const sim::CastSpellResult r = CastAmong(yard, sim::kFireball, eye, eye + glm::dvec3(1.0, 0.0, 0.0), {}, goblin);
+        ASSERT_EQ(r.refusal, sim::SpellRefusal::None);
+        EXPECT_EQ(r.stats.stoppedGoblin, led ? 5 : 0);
+        if (led) EXPECT_NEAR(HitX(r), 5.7, 0.3);
+        else EXPECT_GT(HitX(r), 11.5);
+    }
     {
         CastYard yard;
         ASSERT_TRUE(yard.initialized);

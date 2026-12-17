@@ -86,6 +86,26 @@ namespace vortex::sim {
         int FloorDiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
     }
 
+    std::optional<glm::vec3> LiftedOut(const voxel::World& world, glm::vec3 feet, std::span<const glm::ivec3> batch) {
+        if (batch.empty() || world.Materials() == nullptr) return std::nullopt;
+        // Only feet this batch can have buried (the body's chunks among the made-again ones).
+        bool inBatch = false;
+        for (const float h : {0.1f, 1.6f}) {
+            const glm::ivec3 c = voxel::VoxelToChunk(world.WorldToVoxel(glm::dvec3(feet.x, feet.y + h, feet.z)));
+            inBatch = inBatch || std::find(batch.begin(), batch.end(), c) != batch.end();
+        }
+        const voxel::MaterialLibrary& materials = *world.Materials();
+        const auto blocked = [&](const glm::vec3& at) {
+            for (const float h : {0.1f, 0.6f, 1.1f, 1.6f})
+                if (WalkSolid(materials, world.GetVoxel(world.WorldToVoxel(glm::dvec3(at.x, at.y + h, at.z))))) return true;
+            return false;
+        };
+        if (!inBatch || !blocked(feet)) return std::nullopt;
+        for (int k = 0; k < 400 && blocked(feet); ++k) feet.y += world.VoxelSize();
+        if (blocked(feet)) return std::nullopt;
+        return feet;
+    }
+
     bool WalkSolid(const voxel::MaterialLibrary& materials, uint8_t id) {
         return id != 0 && (materials.Get(voxel::kWorldPalette, id).flags & voxel::kNonColliderFlags) == 0;
     }

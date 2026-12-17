@@ -5,6 +5,7 @@ module;
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 #include <set>
@@ -30,10 +31,15 @@ export namespace vortex::sim {
         Slab = 1,      ///< [tower-2d] a sliding slab of the summit tower
         Blade = 2,     ///< [trap-1] a swinging blade or log (voxel::LandTrapBlade)
         Crumble = 3,   ///< [trap-1] a crumbling block (voxel::LandTrapCrumble)
+        Seal = 4,      ///< the roof seal of the summit tower (voxel::TowerArena::portal), driven by the fight over it
     };
     /// [trap-1] Keys of the traps' mechanisms: kTrapKeyBase + site index * 256 + trap index (the doors' keys are site
     /// index * 8 + doorway).
     inline constexpr uint32_t kTrapKeyBase = 1u << 30;
+    /// The trap index of a site's roof seal.
+    inline constexpr uint32_t kRoofSealTrap = 255;
+    /// Ticks the roof seal slides.
+    inline constexpr uint16_t kRoofSealTicks = 90;
 
     /// @brief One building door of a plan: its name, where its doorway is, and its leaf as a template mechanism.
     struct BuildingDoor {
@@ -125,6 +131,9 @@ export namespace vortex::sim {
 
         /// `broken`: the keys not to build (a server's, shared by its zones); none: the set's own record of its lost doors.
         DoorStepResult Step(Simulation& simulation, std::span<const glm::dvec3> players, const std::set<uint32_t>* broken = nullptr);
+        /// @brief Sends the live seal `key` up (shut) or down (open) from `start` on. The change for the owner to send, or
+        /// none when it is not built or goes there already.
+        std::optional<MechanismChange> DriveSeal(Simulation& simulation, uint32_t key, bool shut, uint32_t start);
         size_t Broken() const { return m_Broken.size(); }
         /// @brief Forgets every door without touching the scene (something else destroyed every body: a castle reset).
         void Forget() { m_Live.clear(); }

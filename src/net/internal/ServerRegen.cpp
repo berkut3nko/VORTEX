@@ -9,6 +9,7 @@ module;
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <functional>
 #include <set>
 #include <memory>
 #include <string>
@@ -155,37 +156,45 @@ namespace vortex::net {
             const SyncBox box = ZoneBox(*zp);
             if (!Meets(lo, hi, glm::ivec2(box.min.x, box.min.z), glm::ivec2(box.Max().x, box.Max().z))) continue;
             ZoneScope scope(*this, *zp);
-            scene::Scene& scene = zone->simulation->Scene();
-            std::vector<scene::Entity> bodies;
-            for (const auto [entity, id] : scene.Registry().view<const scene::NetId>().each()) {
-                if (scene.TryGet<scene::Mechanism>(entity) || scene.TryGet<scene::Held>(entity)) continue;
-                if (const scene::RigidBody* rb = scene.TryGet<scene::RigidBody>(entity); rb && sim::IsAwake(zone->simulation->Physics(), rb->body)) continue;
-                const scene::Transform* tf = scene.TryGet<scene::Transform>(entity);
-                if (!tf) continue;
-                const glm::ivec2 col = ColumnOf(tf->current.position, chunkMetres);
-                if (col.x >= lo.x && col.x < hi.x && col.y >= lo.y && col.y < hi.y) bodies.push_back(entity);
-            }
-            std::vector<scene::Entity> ropes;
-            for (const auto& [netId, rope] : zone->ropes) {
-                const scene::Rope* r = scene.TryGet<scene::Rope>(rope);
-                if (!r || (r->flags & scene::RopeFlag_Chain) != 0 || (r->load != scene::kNoEntity && scene.TryGet<scene::Mechanism>(r->load))) continue;
-                const glm::ivec3 anchor = voxel::VoxelToChunk(r->anchorVoxel);
-                const bool anchored = anchor.x >= lo.x && anchor.x < hi.x && anchor.z >= lo.y && anchor.z < hi.y;
-                if (anchored || std::find(bodies.begin(), bodies.end(), r->load) != bodies.end()) ropes.push_back(rope);
-            }
-            for (const scene::Entity rope : ropes) {
-                scene.Destroy(rope);
-                DespawnRope(rope);
-                ++run.ropes;
-            }
-            for (const scene::Entity e : bodies) {
-                if (!scene.Registry().valid(e)) continue;
-                sim::Despawn(*zone->simulation, e, scene::DespawnReason::Destroyed);
-                ++run.bodies;
-            }
-            DrainDespawns();
-            stats.ropes = static_cast<uint32_t>(zone->ropes.size());
+            const auto [bodies, ropes] = ClearBodies(
+                [&](const glm::dvec3& at) {
+                    const glm::ivec2 col = ColumnOf(at, chunkMetres);
+                    return col.x >= lo.x && col.x < hi.x && col.y >= lo.y && col.y < hi.y;
+                },
+                true);
+            run.bodies += bodies;
+            run.ropes += ropes;
         }
+    }
+
+    std::pair<uint32_t, uint32_t> Server::Impl::ClearBodies(const std::function<bool(const glm::dvec3&)>& in, bool resting) {
+        scene::Scene& scene = zone->simulation->Scene();
+        const double voxelMetres = static_cast<double>(zone->simulation->World().VoxelSize());
+        std::vector<scene::Entity> bodies;
+        for (const auto [entity, id] : scene.Registry().view<const scene::NetId>().each()) {
+            if (scene.TryGet<scene::Mechanism>(entity) || scene.TryGet<scene::Held>(entity)) continue;
+            if (const scene::RigidBody* rb = scene.TryGet<scene::RigidBody>(entity); resting && rb && sim::IsAwake(zone->simulation->Physics(), rb->body)) continue;
+            if (const scene::Transform* tf = scene.TryGet<scene::Transform>(entity); tf && in(glm::dvec3(tf->current.position))) bodies.push_back(entity);
+        }
+        std::vector<scene::Entity> ropes;
+        for (const auto& [netId, rope] : zone->ropes) {
+            const scene::Rope* r = scene.TryGet<scene::Rope>(rope);
+            if (!r || (r->flags & scene::RopeFlag_Chain) != 0 || (r->load != scene::kNoEntity && scene.TryGet<scene::Mechanism>(r->load))) continue;
+            if (in((glm::dvec3(r->anchorVoxel) + 0.5) * voxelMetres) || std::find(bodies.begin(), bodies.end(), r->load) != bodies.end()) ropes.push_back(rope);
+        }
+        for (const scene::Entity rope : ropes) {
+            scene.Destroy(rope);
+            DespawnRope(rope);
+        }
+        uint32_t gone = 0;
+        for (const scene::Entity e : bodies) {
+            if (!scene.Registry().valid(e)) continue;
+            sim::Despawn(*zone->simulation, e, scene::DespawnReason::Destroyed);
+            ++gone;
+        }
+        DrainDespawns();
+        stats.ropes = static_cast<uint32_t>(zone->ropes.size());
+        return {gone, static_cast<uint32_t>(ropes.size())};
     }
 
     void Server::Impl::FinishRegenCell(bool held) {

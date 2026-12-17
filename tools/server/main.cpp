@@ -11,7 +11,7 @@
 //                 [--terrain-bulk-ceiling KIB] [--bulk-window-floor KIB] [--pacer-delivery-interval S]
 //                 [--rendezvous [URL]] [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
 //                 [--fight] [--until-round-end] [--require-winner] [--round-seconds S] [--event-drill [WAIT]] [--bot-party] [--walk-out M | --walk-apart M] [--walk-angle DEG]
-//                 [--land DIR] [--dungeon] [--dungeon-passive] [--min-goblin-kills K] [--split-dungeon M] [--castle-drill] [--castle-reset-seconds S] [--spawn-at X,Z]
+//                 [--boss-party SECONDS] [--land DIR] [--dungeon] [--dungeon-passive] [--min-goblin-kills K] [--split-dungeon M] [--castle-drill] [--castle-reset-seconds S] [--spawn-at X,Z]
 //   vortex_server --nat-probe [--stun HOST:PORT ...] [--bind ADDR] [--listen PORT]
 //   vortex_server --punch-test --room HEX [--stun HOST:PORT ...] [--candidates KINDS] [--public A.B.C.D:PORT]
 //                 [--bind ADDR] [--listen PORT]
@@ -73,6 +73,8 @@
 //
 // Quests ([pz-3], engine/docs/design/puzzles.md "Quests and progress"): --quests FILE keeps the players' progress by name in
 // FILE (read at the start, written on a change); --bot-quests lets bot 0 finish the map's chain (after --bot-puzzle).
+// --boss-party SECONDS (engine/docs/design/summit-tower.md "The scripted party"): every bot is put into the summit tower's gallery,
+// climbs the last stair and fights the dragon until it is slain; the run fails when that takes longer.
 // Puzzles ([pz-2], engine/docs/design/puzzles.md): --bot-puzzle NAME|all lays the named puzzle templates on level ground 50 to
 // 110 m from the spawn; every bot is put at each in turn, bot 0 plays its solution with player inputs, the others watch.
 // The run fails unless every puzzle is solved within a minute and every bot then holds every device as the server does.
@@ -260,6 +262,23 @@ namespace {
         return true;
     }
 
+    /// A mechanism on its way (a swinging blade) counts as at rest, and a client draws it some ticks before the server: its
+    /// pose is no measure of the copy. MechanismsAgree compares its track at one tick; here it takes the server's pose.
+    std::vector<net::EntityInfo> PosedAtOneTick(net::Server& server, uint8_t slot, std::vector<net::EntityInfo> copies) {
+        const uint32_t t = server.TickNumber();
+        const std::vector<net::EntityInfo> entities = server.Entities(slot);
+        for (const auto [e, m, id] : server.SimulationOf(slot).Scene().Registry().view<const scene::Mechanism, const scene::NetId>().each()) {
+            const uint32_t netId = id.value;
+            const auto same = [netId](const net::EntityInfo& x) { return x.netId == netId; };
+            const auto s = std::find_if(entities.begin(), entities.end(), same);
+            const auto c = std::find_if(copies.begin(), copies.end(), same);
+            if (s == entities.end() || c == copies.end() || (sim::PositionAt(m, t) == sim::PositionAt(m, t - 30) && sim::PositionAt(m, t) == sim::PositionAt(m, t + 30))) continue;
+            c->position = s->position;
+            c->rotation = s->rotation;
+        }
+        return copies;
+    }
+
     /// [pz-2] The bot's sim zone holds the site `key`, and each device of the zone has a copy with the same look, inputs and motion.
     bool PuzzlesAgree(net::Server& server, const net::Bot& bot, uint32_t key) {
         if (!bot.GetSimulation() || !server.PuzzleHeldFor(bot.GetClient().Slot(), key) || !MechanismsAgree(server, bot)) return false;
@@ -331,7 +350,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
         std::fprintf(stderr, "usage: vortex_server --session <file> [--listen [PORT]] [--bind ADDR] [--seconds S] [--exit-when-empty] "
                              "[--room HEX | --new-room] [--ticks N] [--drill N] [--clients N] [--enet] [--join-step K] [--loss P] "
                              "[--delay-ms D] [--jitter-ms J] "
-                             "[--outage-ms A,B] [--threads T] [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-through] [--bot-hold P] [--bot-puzzle NAME|all] [--bot-quests] [--quests FILE] [--realtime] "
+                             "[--boss-party SECONDS] [--outage-ms A,B] [--threads T] [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-through] [--bot-hold P] [--bot-puzzle NAME|all] [--bot-quests] [--quests FILE] [--realtime] "
                              "[--hash-out <file>] [--drill-after N] [--drill-delay S] [--drill-sites K] [--drill-every T] "
                              "[--client-window N] [--walk-across] [--precasts N] [--memory] [--max-join-p99-ticks N] "
                              "[--bot-broken-chunk N[:X,Y,Z]] [--bot-broken-generator N] [--timeline FILE] [--broken-chunk-candidate] [--terrain-bulk-ceiling KIB] [--bulk-window-floor KIB] [--pacer-delivery-interval S] "
@@ -536,7 +555,12 @@ int RunServer(int argc, char** argv, uint32_t run) {
         Log::Error("--bot-quests needs --clients 1 or more");
         return 2;
     }
-    const bool stand = args.Has("--stand") || !puzzleNames.empty() || botQuests;
+    const uint32_t bossSeconds = static_cast<uint32_t>(Number(args, "--boss-party", 0));
+    if (bossSeconds > 0 && (clientCount == 0 || !session.boss)) {
+        Log::Error("--boss-party needs --clients 1 or more and a session with boss = 1");
+        return 2;
+    }
+    const bool stand = args.Has("--stand") || !puzzleNames.empty() || botQuests || bossSeconds > 0;
     net::PilotSettings pilotSettings;
     pilotSettings.jumps = !args.Has("--no-jumps");
     pilotSettings.castEveryTicks = static_cast<uint32_t>(Number(args, "--bot-casts", 0));
@@ -1331,6 +1355,69 @@ int RunServer(int argc, char** argv, uint32_t run) {
             end(false);
         }
     };
+    // --boss-party: into the gallery, the fight, then back to the gallery until the arena is made new and every window is settled.
+    uint32_t bossStage = bossSeconds > 0 ? 0 : 3, bossSince = 0;
+    bool bossOk = true;
+    auto bossBusy = [&] { return bossStage < 3; };
+    auto bossStep = [&] {
+        if (!bossBusy()) return;
+        for (const BotClient& b : bots)
+            if (!b.bot || !b.bot->GetSimulation() || b.bot->GetClient().State() != net::ClientState::Playing) return;
+        const uint32_t tick = server.TickNumber();
+        const sim::BossArena& arena = server.DragonArena();
+        const auto gather = [&] {   // a bot outside its zone's window waits at the edge until its new zone is loaded: it is put there again
+            size_t there = 0;
+            for (const BotClient& b : bots) {
+                const uint8_t slot = b.bot->GetClient().Slot();
+                if (glm::length(server.GetPlayer(slot).value_or(sim::PlayerState{}).position - arena.gather) < 4.0f) ++there;
+                else if ((tick - bossSince) % 60 == 0) server.TeleportPlayer(slot, arena.gather + glm::vec3(0.0f, 0.05f, 0.0f));
+            }
+            return there == bots.size();
+        };
+        if (bossStage == 0) {
+            if (bossSince == 0) bossSince = tick;
+            if (!gather() || tick - bossSince < 300) return;
+            for (const BotClient& b : bots) b.bot->SetBoss(arena);
+            bossStage = 1;
+            bossSince = tick;
+            Log::Info("Boss: party of {} in the gallery at tick {}", bots.size(), tick);
+        } else if (bossStage == 1) {
+            if (tick % 600 == 0) {
+                std::string places;
+                for (const BotClient& b : bots) {
+                    const glm::vec3 p = server.GetPlayer(b.bot->GetClient().Slot()).value_or(sim::PlayerState{}).position - arena.centre;
+                    places += std::format(" ({:.1f}, {:.1f}, {:.1f}) {} hp;", p.x, p.y, p.z, server.Fighter(b.bot->GetClient().Slot()).health);
+                }
+                Log::Info("Boss: tick {}: {} in phase {}, {} health; party{}", tick, sim::ToString(server.Dragon().view.state), server.Dragon().view.phase,
+                          server.Dragon().view.health, places);
+            }
+            const bool won = server.Dragon().wins > 0;
+            if (!won && tick - bossSince < bossSeconds * 60) return;
+            bossOk = won;
+            uint32_t shots = 0, moves = 0;
+            for (const BotClient& b : bots) {
+                shots += b.bot->Boss()->Shots();
+                moves += b.bot->Boss()->Moves();
+                b.bot->ClearBoss();
+            }
+            const std::string line = std::format("Boss: party of {}: {} after {:.1f} s, {} shots, {} moves", bots.size(), won ? "won" : "NOT won",
+                                                 static_cast<double>(tick - bossSince) / 60.0, shots, moves);
+            if (won) Log::Info("{}", line);
+            else Log::Error("{}", line);
+            bossStage = 2;
+            bossSince = tick;
+        } else {
+            const bool there = gather();
+            bool settled = there && tick - bossSince > 600;
+            for (const BotClient& b : bots) settled = settled && b.bot->GetClient().Synced();
+            if (!settled && tick - bossSince < 3600) return;
+            size_t agree = 0;
+            for (const BotClient& b : bots) agree += b.bot->GetClient().Boss() == server.Dragon().view ? 1u : 0u;
+            Log::Info("Boss: party: the dragon's view agrees on {} of {} client(s)", agree, bots.size());
+            bossOk = bossOk && agree == bots.size();
+            bossStage = 3;
+        }
+    };
     auto puzzleStep = [&] {
         if (!puzzleBusy()) return;
         for (const BotClient& b : bots)
@@ -1681,12 +1768,13 @@ int RunServer(int argc, char** argv, uint32_t run) {
                 if (!b.bot || !b.bot->Siege() || (!b.bot->Siege()->Defender() && b.bot->Siege()->ReachedTick() == 0)) return false;
             return true;
         };
-        while ((untilRoundEnd ? !roundOver() : (server.TickNumber() < ticks || walking() || castleBusy() || (puzzleBusy() && server.TickNumber() < 72000))) && !g_Stop) {
+        while ((untilRoundEnd ? !roundOver() : (server.TickNumber() < ticks || walking() || castleBusy() || bossBusy() || (puzzleBusy() && server.TickNumber() < 72000))) && !g_Stop) {
             if (untilRoundEnd && server.TickNumber() >= ticks) break;
             if (siegeDone()) break;
             pass();
             castleDrillStep();
             puzzleStep();
+            bossStep();
             if (server.Failed()) break;          // the session has ended (logged); report and exit 1
             // [wp-7] With end_session the round's end ends the session: Tick does nothing more, so the tick
             // count never reaches --ticks (a run of --fight without --until-round-end waited for ever).
@@ -1905,8 +1993,8 @@ int RunServer(int argc, char** argv, uint32_t run) {
     for (size_t i = 0; i < bots.size(); ++i) {
         if (!bots[i].bot || !bots[i].bot->GetSimulation()) continue;
         // [world-2b] The bodies of the sim zone that holds the bot's player.
-        const net::EntityComparison c =
-            net::CompareEntities(server.Entities(bots[i].bot->GetClient().Slot()), bots[i].bot->GetClient().Entities());
+        const uint8_t slot = bots[i].bot->GetClient().Slot();
+        const net::EntityComparison c = net::CompareEntities(server.Entities(slot), PosedAtOneTick(server, slot, bots[i].bot->GetClient().Entities()));
         const bool agree = c.Agree(0.05f);
         ok = ok && agree;
         Log::Info("Entities: client {}: {} - {}", i, c.Describe(), agree ? "agree" : "DIFFERENT");
@@ -1994,6 +2082,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
             gates.maxStillSeconds = net::kWalkerMaxStillSeconds;   // a --walk-across walker that snags (G13)
             gates.maxDetourShare = net::kWalkerMaxDetourShare;
             gates.maxConfinedSeconds = net::kWalkerMaxConfinedSeconds;
+            if (bossSeconds > 0) gates.maxRejectedCastShare = 0.2f;   // a party that shoots where the server refuses it
             const net::BotVerdict v = net::JudgeBot(*bot.bot, gates);
             ok = ok && v.ok;
             std::string reasons;
@@ -2078,6 +2167,8 @@ int RunServer(int argc, char** argv, uint32_t run) {
     }
     // [foe-3] The gang (enemies.md "[foe-3] and [foe-4]: the roving gang of smugglers"): what it did.
     if (const std::string line = server.GangLine(); !line.empty()) Log::Info("{}", line);
+    if (const std::string line = server.BossLine(); !line.empty()) Log::Info("{}", line);
+    if (bossBusy()) bossOk = false;
     // [wp-7] The fight (fight.md "Rules"): what it did, and --until-round-end / --require-winner.
     bool fightOk = true;
     if (session.fight.Active()) {
@@ -2108,6 +2199,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
         worldOk = worldOk && puzzlesOk;
     }
     if (const std::string quests = server.QuestLine(); !quests.empty()) Log::Info("{}", quests);
+    worldOk = worldOk && bossOk;
     if (botQuests) worldOk = worldOk && questsDone && questsOk && !puzzleBusy();
     // [castle-8] The event's line, and --castle-drill went through every step.
     if (!server.CastleWorldLine().empty()) Log::Info("{}", server.CastleWorldLine());

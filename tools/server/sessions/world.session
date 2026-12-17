@@ -32,3 +32,6 @@ idle_regen = 120
 # [foe-4] The smugglers' gang (enemies.md "[foe-4] as built"): six of them rove the trail between their camps in the
 # forest east of the village and the castle (the band x 180..450, z -160..120); they hurt players under `pve`.
 gangs = 1
+# The dragon of the summit tower (summit-tower.md "The fight"): it comes to its perch when a player is at the tower's top, and
+# fights who climbs the last stair.
+boss = 1

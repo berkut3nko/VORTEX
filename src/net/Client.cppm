@@ -393,6 +393,9 @@ export namespace vortex::net {
         const PartyUpdate& Party() const;
         /// @brief [pz-3] The own quests (the newest QuestState), by id; empty before any progress.
         const std::vector<sim::QuestState>& Quests() const;
+        /// @brief The fight with the summit tower's dragon (the newest BossStatus; Away before any), and how many came.
+        const sim::BossView& Boss() const;
+        uint32_t BossMessages() const;
         /// @brief [chr-3] The goblins of the last GoblinStates (the server's, near this client) and how many came.
         const GoblinStates& Goblins() const;
         /// @brief [foe-3] The gang's throws received since the last call (the game draws their arcs and rings).

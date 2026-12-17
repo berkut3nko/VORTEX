@@ -1,7 +1,9 @@
 module;
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -12,8 +14,9 @@ export module vortex.fx:dragon;
 // summit as ambient life. Presentation only and GPU-free: no body, no collider, no damage, nothing in the simulation
 // reads it. Its route is built from the land map (the same on every client) and its place on the route is a closed-form
 // function of the session's time, so every client shows it in the same place without a wire byte (as the herds of
-// [amb-5]). DragonPose is the seam for the later fight on the summit tower: the game draws any pose, and a server-owned boss
-// will give the poses in place of DragonRoute::At.
+// [amb-5]). DragonPose and DragonRig are the seam for the fight on the summit tower: the game draws any pose, and
+// sim::BossStanceAt gives the poses of the server's boss in place of DragonRoute::At. The parts' frames and the still
+// stances live here too, so that the boss's hit volumes follow the drawn body.
 export namespace vortex::fx {
 
     /// @brief What the route is built round (world metres, x east, z south) and how the dragon flies it.
@@ -80,6 +83,36 @@ export namespace vortex::fx {
     /// @brief The joints of the drawn dragon in `pose` at `time` (s: the session's time; the sway and the roar). A pure
     /// function: the same pose and time give the same rig on every client.
     DragonRig DragonRigAt(const DragonPose& pose, double time);
+
+    /// @brief A pose with its joints: all that is needed to draw the dragon, or to find its parts.
+    struct DragonStance {
+        DragonPose pose;
+        DragonRig rig;
+    };
+    /// @brief Between two stances: `t` 0 gives `a`, 1 gives `b`; the angles turn the short way.
+    DragonStance MixStance(const DragonStance& a, const DragonStance& b, float t);
+
+    /// @brief The parts of the drawn dragon, in the order of DragonFramesAt.
+    enum class DragonPart : int { Body = 0, Neck, Head, Jaw, TailBase, TailTip, WingInR, WingOutR, WingInL, WingOutL };
+    inline constexpr int kDragonParts = 10;
+    /// @brief A part's hinge in the world and the turn of its axes (forward -z, up y).
+    struct DragonFrame {
+        glm::vec3 position{0.0f};
+        glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+        glm::vec3 At(const glm::vec3& local) const { return position + rotation * local; }
+    };
+    using DragonFrames = std::array<DragonFrame, kDragonParts>;
+    /// @brief The hinge chain of `stance`: the body from the pose, each other part from its parent.
+    DragonFrames DragonFramesAt(const DragonPose& pose, const DragonRig& rig);
+    /// @brief The middle of the open mouth in the world: where the fire leaves it.
+    glm::vec3 DragonMouth(const DragonFrames& frames);
+
+    inline constexpr float kDragonRestHeight = 2.5f;    ///< m: from the ground to the body's middle when it stands
+    /// @brief At rest with its body's middle kDragonRestHeight over `at`: the wings folded, the tail down past an edge
+    /// (`hanging`) or along the floor.
+    DragonStance DragonResting(const glm::vec3& at, float yaw, bool hanging);
+    /// @brief On the edge `rim`, facing `yaw`: its claws on the edge, its body down the outside, its head over the edge.
+    DragonStance DragonClinging(const glm::vec3& rim, float yaw);
 
     /**
      * @brief The ambient route: a figure eight whose two loops go round the keep and the summit (one circle when they are

@@ -116,8 +116,10 @@ namespace vortex::sim {
                     out.damage.push_back(SpellDamage{t.player, action.damage, action.caster, action.spell});
                     if (def.burnTicks > 0) ctx.burning[t.player] = Burning{tick + def.burnTicks, action.caster, action.casterTeam, action.spell};
                 }
+                uint16_t struck = 0;   // a foe of several volumes is hit once
                 for (const SpellStopper& g : goblins) {   // [foe-1] goblins take the scorch as players do
-                    if (!ZoneShapeHolds(region, ToQ(glm::dvec3(g.feet), q))) continue;
+                    if (g.goblin == struck || !ZoneShapeHolds(region, ToQ(glm::dvec3(g.feet), q))) continue;
+                    struck = g.goblin;
                     out.damage.push_back(GoblinSpellHit(g.goblin, action.damage, action.caster, action.spell));
                     if (def.burnTicks > 0) ctx.goblinBurning[g.goblin] = Burning{tick + def.burnTicks, action.caster, action.casterTeam, action.spell};
                 }
@@ -158,8 +160,10 @@ namespace vortex::sim {
                     // The Fireball's splash sets Burning (Molten Pour's and Pitchfall's have no burnTicks).
                     if (action.burnTicks > 0) ctx.burning[t.player] = Burning{tick + action.burnTicks, action.caster, action.casterTeam, action.spell};
                 }
+                uint16_t struck = 0;
                 for (const SpellStopper& g : goblins) {   // [foe-1] each goblin by its own capsule
-                    if (CapsuleDistance(centre, glm::dvec3(g.feet), g.radius, g.height) > radius) continue;
+                    if (g.goblin == struck || CapsuleDistance(centre, glm::dvec3(g.feet), g.radius, g.height) > radius) continue;
+                    struck = g.goblin;
                     out.damage.push_back(GoblinSpellHit(g.goblin, action.damage, action.caster, action.spell));
                     if (action.burnTicks > 0) ctx.goblinBurning[g.goblin] = Burning{tick + action.burnTicks, action.caster, action.casterTeam, action.spell};
                 }
@@ -186,8 +190,12 @@ namespace vortex::sim {
                     }
                     // [foe-1] A zone that deals damage acts on enemies (every damaging zone of the table): goblins are
                     // every caster's enemies.
-                    for (const SpellStopper& g : goblins)
-                        if (ZoneHoldsFeet(zone, ToQ(glm::dvec3(g.feet), q))) out.damage.push_back(GoblinSpellHit(g.goblin, action.damage, action.caster, action.spell));
+                    uint16_t struck = 0;
+                    for (const SpellStopper& g : goblins) {
+                        if (g.goblin == struck || !ZoneHoldsFeet(zone, ToQ(glm::dvec3(g.feet), q))) continue;
+                        struck = g.goblin;
+                        out.damage.push_back(GoblinSpellHit(g.goblin, action.damage, action.caster, action.spell));
+                    }
                 }
                 if (def.maxBodies == 0) break;
                 physics::PhysicsWorld& physics = simulation.Physics();

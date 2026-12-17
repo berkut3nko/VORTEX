@@ -149,12 +149,20 @@ namespace vortex::net {
             const sim::Goblin& g = *sim::FindFoe(goblins, p.goblin);
             if (g.state != sim::GoblinState::Dead && g.action == sim::GoblinAction::SlamWindup) return false;
             // The chief died in its wind-up: the push never comes (the zone acts on no tick).
-            zone->simulation->Zones().Cancel(p.zoneId, tick);
-            if (!failed) Emit(ZoneCancelEvent{p.zoneId, tick});
-            ++stats.zonesCancelled;
-            ++goblinSlamZonesCancelled;
+            goblinSlamZonesCancelled += EndZoneEarly(p.zoneId, tick) ? 1u : 0u;
             return true;
         });
+    }
+
+    bool Server::Impl::EndZoneEarly(uint16_t zoneId, uint32_t endTick) {
+        sim::ZoneSet& zones = zone->simulation->Zones();
+        const sim::Zone* z = zones.Find(zoneId);
+        if (failed || z == nullptr) return false;
+        const uint32_t end = std::max(endTick, z->startTick);
+        zones.Cancel(zoneId, end);
+        Emit(ZoneCancelEvent{zoneId, end});
+        ++stats.zonesCancelled;
+        return true;
     }
 
     void Server::Impl::SendGoblins() {
@@ -207,7 +215,7 @@ namespace vortex::net {
     }
 
     void Server::Impl::GoblinBlast(const sim::ActionRequest& request, const voxel::SphereQ& sphere) {
-        if ((!goblinsOn && !gangOn) || failed) return;
+        if ((!goblinsOn && !gangOn && !bossOn) || failed) return;
         const float vs = zone->simulation->World().VoxelSize();
         // The blast's own rule even in a sandbox: goblins are always fair game (PvE).
         const sim::BlastDamageRule rule = sim::FightRules{}.blast;
@@ -228,6 +236,13 @@ namespace vortex::net {
                 else it->amount = std::max(it->amount, rule.centre);
             }
         }
+        if (const std::vector<sim::SpellStopper> dragon = BossVolumes(); !dragon.empty()) {
+            int16_t amount = sim::BossBlastDamage(dragon, rule, sphere.center, vs);
+            double distance = 0.0;
+            const double reach = glm::length(glm::dvec3(sphere.center) * (static_cast<double>(vs) / 16.0) - request.eye) + 0.5;
+            if (request.player != 0 && sim::RayBoss(dragon, request.eye, request.dir, reach, distance)) amount = std::max(amount, rule.centre);
+            if (amount > 0) damage.push_back({sim::kBossId, amount});
+        }
         for (const sim::GoblinDamage& d : damage)
             DealDamage({0, request.player, d.amount, static_cast<uint8_t>(sim::DamageCause::Blast), d.goblin});
     }
@@ -239,6 +254,7 @@ namespace vortex::net {
     }
 
     void Server::Impl::DealGoblinDamage(const sim::DamageEvent& event) {
+        if (event.goblin == sim::kBossId) return DealBossDamage(event);
         sim::GoblinSet* set = FoeSetOf(event.goblin);
         if (set == nullptr) return;
         const sim::Goblin& g = *sim::FindFoe(*set, event.goblin);
@@ -286,7 +302,8 @@ namespace vortex::net {
         sim::FighterState& f = fight.fighters[slot];
         const uint32_t tick = Tick();
         glm::dvec3 feet(tmpl.spawn);
-        if (const std::optional<glm::dvec3> beside = PartySpawn(slot)) feet = *beside;
+        if (const std::optional<glm::dvec3> gallery = BossSpawn(slot)) feet = *gallery;
+        else if (const std::optional<glm::dvec3> beside = PartySpawn(slot)) feet = *beside;
         sim::StartLife(f, Rules(), tick);
         ZoneScope scope(*this, ZoneOf(*p));   // [world-2b2] its character is in its own sim zone's physics
         StartNewLife(*p->player, feet, tick);

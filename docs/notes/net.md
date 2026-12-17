@@ -212,6 +212,11 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   Protocol 36: magic.md spell 14 (Ice Peaks, "Ice Peaks replace Permafrost Climb"): `sim::DamageCause` 10 `Frost`, the
   Turning map `voxel::Map_Spike` 17 (`kTurningMapCount` 18; a `MapCells` / `MapMask` map byte) and the world id
   `frost_spike` (in `buildHash` through the materials); no byte added.
+  Protocol 43: [tower-4] (summit-tower.md "The fight"): `sim::DamageCause` 12 `Boss`; 34 `BossStatus` (server -> client, events
+  channel, taken on receipt): the whole `sim::BossView`. state u8, flags u8 (bits 0-1
+  phase, 2 sealed, 3 direction -1), place u8, start u32, end u32, angle f32, health i16, maxHealth i16, attack u8 (21 B); with an attack
+  start u32, hit u16 and end u16 after it, from and to 3 x f32 (+32 B); in Fire 8 x u32 the islands' burn ticks (+32 B); in Fall and Return
+  `at` 3 x f32 (+12 B).
   Protocol 42: [foe-5] (enemies.md "`[foe-5]` as built"): `RosterEntry` ends with `look` u8 (0 the mage's, 1 the smugglers'
   hood; a larger value is refused): 9 B a player.
   Protocol 41: [swim-1] (swimming.md "Breath"): `sim::DamageCause` 11 `Drown`; the owner block's `breath u8` after `killSeq`
