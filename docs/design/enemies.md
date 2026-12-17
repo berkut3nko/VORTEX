@@ -6,7 +6,7 @@
 |---|---|
 | Status | Designed 2026-12-10. `[foe-1]` built 2026-12-10 (branch `feature/foe-balance`), reviewed by an assistant, not by the owner (owner check 71). `[foe-2]` and `[foe-3]` built 2026-12-11 (branch `feature/foe-gang`), not reviewed by the owner (owner check 74); "`[foe-2]` and `[foe-3]` as built" says what of them is left for later. `[foe-4]` built 2026-12-16 (branch `feature/foe-roving`), not reviewed by the owner (owner check 88). `[foe-5]` built 2026-12-16 on the same branch, not reviewed by the owner (owner check 88). `[foe-6]`: designed, not built. |
 | Decided | - The owner, 2026-12-10, verbatim: "plan increase size of goblin chief and x3 healts amout, and add new kind of enemies is routing gang of thieves/smugglers, with different attack set and most of them is AOE like at goblin chief. BTW now 0.5 sec to kill chief, just spam fireballs, they too cheap and we need mana regen delay after use".<br>- Us (this design): the first stage is a balance fix of one slot (`[foe-1]`): the chief 1.5x larger with 3x health, goblins take each spell's own damage, a mana regeneration delay with a ramp, the Fireball at 10 mana. The gang reuses the goblins' brain, budgets and wire, and hurts only through `DealDamage`. |
-| Next | The owner's checks 71, 74 and 88; then `[foe-6]` (tuning). |
+| Next | The owner's checks 71, 74, 88 and 95; then `[foe-6]` (tuning). |
 | Open | "Open questions" 1-11, each with the recommended answer. |
 | History | - |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate. Code read at engine `81b2fb1` (`sim::GoblinRules`, `sim::SpellTable`, `Server::Impl::GoblinSpell`); the overcharge from `feature/overcharge` (slot3, magic.md "The overcharge (decided 2026-12-09)"). |
@@ -262,11 +262,8 @@ Built in one slot, because the owner asked for the gang. What differs from the p
   the goblins. Its hits go through `DealDamage` as `DamageCause::Gang` (9; 8 is `Trap`) under `pve`, as the
   goblins'. `vortex_server` logs a `Gang:` line at exit.
 - **Offline**: `--gang` camps the gang 16 m ahead of the player (gate G35).
-- **Not built yet** (each a later stage's): the fire pot's pitch and ignition and the keg's terrain carve (no terrain
-  op; the keg is damage and a picture); the smoke's Blind on the HUD (the cloud is particles only); the counters that
-  need a hit on a thrown item (Frost on a keg's fuse, Fireball setting it off, Punch shoving it, Thermal on a net in
-  flight; Barricade Wave stopping a lob); the lookout's flank run and smoking the player who targets the leader; goods
-  dropped by fleeing members; the `--bot-gang` server run; the chief's attacks as rows.
+- **Not built yet** (each a later stage's): goods dropped by fleeing members; the chief's attacks as rows. The item
+  counters, the terrain operations, the Blind, the lookout's flank run and the `--bot-gang` run are `[foe-7]`'s.
 
 ## `[foe-4]` as built (2026-12-16)
 
@@ -350,7 +347,72 @@ Tests: `Quests.TheSmugglersBountyOpensTheCacheAndTheGoods`, `RouteClock.TheGoods
 | `[foe-3]` | **The gang, offline and in a session at a fixed place.** The 5 roles, their attacks and telegraphs, the gang cap, fleeing, the camp (session key `gang`); `--gang` (gate G35). Est. 4-5 d | Built 2026-12-11, not reviewed by the owner (owner check 74); the terrain ops, the Blind, the item counters and `--bot-gang` left ("as built") | branch `feature/foe-gang` | - |
 | `[foe-4]` | **Roving in the eastern forest.** The band, the camps and lookouts, the route set of forest trails, the route clock, materialise and park by zone, re-forming, the `gangs` key; G26 / G27 with a gang. Est. 4-5 d | Built 2026-12-16, not reviewed by the owner (owner check 88): "`[foe-4]` as built" | branch `feature/foe-roving` | - |
 | `[foe-5]` | **Loot.** Bounty tallies, the key and the cache, carried goods (after `[pz-3]`). Est. 1-2 d | Built 2026-12-16, not reviewed by the owner (owner check 88): "`[foe-5]` as built" | branch `feature/foe-roving` | - |
+| `[foe-7]` | **The gang's counters and the ground.** Every thrown item has an answer; the fire pot's pitch and fire and the keg's carve as integer ops; the Blind, the lookout's flank run and its aim; `--bot-gang` | Built 2026-12-17, not reviewed by the owner (owner check 95): "`[foe-7]`: the counters and the ground" | branch `feature/foe-tricks` | - |
 | `[foe-6]` | **Tuning after the owner plays.** Health, damage, cooldowns, the mana delay. Small | Designed | - | - |
+
+## `[foe-7]`: the counters and the ground (2026-12-17)
+
+`[foe-3]` left the plan's answers to the thrown items for later. This stage builds them: every item a smuggler throws
+has an answer that a player reads from the item itself. Numbers are in `sim/internal/Gang.cpp`.
+
+**`[foe-7]`: the counters.**
+
+| Item | Heat (a Thermal hit) | Cold (a Frost hit, or a Chill zone) | Force (a Pressure hit) | Lift zone (Updraft) | Shove or Impulse zone (Punch, Meteor Leap) | A new wall in the arc |
+|---|---|---|---|---|---|---|
+| Keg | goes off now, where it is; hurts the gang too | fuse out, no blast | flies 8 m straight away from the player, its fuse still burning (0.4 s at least after it lands); hurts the gang too | - | - | falls at the wall's foot |
+| Net | burns in the air: no Root | - | - | - | - | hangs on the wall: no Root |
+| Caltrops | burn in the air | - | - | blown away; the Chill ends 24 ticks later | - | fall at the wall's foot |
+| Fire pot | burns in the air | its fire is quenched | - | - | - | falls at the wall's foot and burns there |
+| Smoke | burns in the air | - | - | cleared | cleared | falls at the wall's foot |
+
+- **One path.** A thrown item has an id from 2001 (`FoeThrow::id`), in the id space of the goblins and the gang. A keg
+  is a target of `sim::RunScheduled`, and `sim::GangItemStoppers` gives the items that stop a projectile. So a spell
+  finds an item with the code that finds a goblin, and `SpellDamage::goblin` or `SpellStats::stoppedGoblin` names it.
+  The owner (the server, the offline game) notes each as a `GangCounter`; only `sim::StepGang` changes an item.
+- **The aim needs no lead.** An item in the air stops a Thermal shot that passes within 0.9 m of any place it has
+  between now and the projectile's arrival. The stopper is put on the aim.
+- **The client** gets the changed item again as a `FoeThrow` with the same id and its `ThrowFate`. It replaces the first
+  one, so the ring moves or goes. Root and Chill zones end through `ZoneCancel`.
+- **Walls are cover.** A landing, a lingering fire and a keg's blast hurt only a body with a clear line (1 m over the
+  ground) from the area's middle. A thrower with a wall in the first 80 % of its arc waits 20 ticks and looks again. A
+  throw that meets a wall later has its ring where it really falls.
+- **No new rule for a player's step**: the player rule revision stays.
+
+- **Whose keg.** A keg that a player shoved or set off is that player's to every other player: `DealDamage` gets the
+  player as its source and the cause Blast, so `pvp`, `friendly_fire` and the credit hold. The player who did it, and the
+  gang's own kegs, stay `DamageCause::Gang`.
+- **An early end** (`Server::Impl::EndZoneEarly`). A Root or Chill that has not started ends at its start tick: a client
+  refuses an earlier end. A net that burns less than a round trip before its landing can still cost that player one
+  small correction, because the client has predicted past the start. A joiner's baseline leaves such a zone out.
+
+**`[foe-7]`: the ground** (`sim/internal/GangGround.cpp`). World operations only, so every peer applies the same integers.
+
+- **The fire pot's pitch.** Where a pot breaks, one `MapMask` of `Map_Pitch` covers the open cells over the floor within
+  1.75 m, up to 1 m up or down a slope. The fire rule of spread.md burns it: it lights timber and leaves beside it (never grass), and it
+  burns out within `kPitchBurnoutTicks`. Its registry owner has a Pitchfall's backstop and no caster.
+- **What it never does.** It fills no cell of a player or a body. It makes nothing when its disc meets a spawn area, or
+  in a simulation with no fire rule. A pot's damage stays the ring's own (25 at the landing, 4 each 30 ticks): the pitch
+  adds none (its registry owner names no spell, so the hazard scan leaves it out).
+- **Cold on a pot's fire** also sends a `Map_Douse` over the ring.
+- **The keg's crater.** A keg carves a sphere of 1.25 m with power 6 (earth, grass, planks; no stone wall falls at once).
+  It goes through the server's cast queue with no caster, so the cast work budget and the byte budget hold for it.
+  `QueuedCast::foe` marks it: it deals no damage, `BlowKeg` did. A doused keg carves nothing.
+- **A full edit store** refuses both, as it refuses a player's cast.
+
+**`[foe-7]`: the Blind and the lookout.**
+
+- **The Blind** is presentation: no status bit, no wire byte. Inside a smoke's cloud the HUD dims the picture by 60 %
+  through `HudCanvas::DimBackground` (the present pass: no quad) and the status row says BLINDED. After the cloud it
+  fades in 30 ticks (`sim::SmokeBlind`). The HUD itself stays bright, so the player still reads health and tells.
+- **The flank.** After each smoke the lookout runs round its target at 4.4 m/s for 2.5 s. It changes the way round at a
+  wall and after each run.
+- **Room for every item.** The gang keeps 3 areas at once. The last free one goes to an item that is not out yet, so two
+  potters do not keep the keg and the smoke away.
+- **The guard.** For 5 s after a hit on the leader, the lookout turns to the player who dealt it. Its next smoke lands there.
+
+**`[foe-7]`: the session check.** `vortex_server --bot-gang` (gate G45): two bots are put 16 m from the roving gang. They
+take its attacks for 30 s, fight back for 30 s under loss and delay, then stand 70 m away until the fires are out. A snap that no teleport and no
+respawn made fails the run.
 
 ## Contracts touched
 
@@ -362,6 +424,7 @@ Tests: `Quests.TheSmugglersBountyOpensTheCacheAndTheGoods`, `RouteClock.TheGoods
 | Cast capture | the server also limits captures in its own ticks (`castBurst` 2, then one a gap; `CasterState::rateTick`) | `[foe-1]` |
 | Wire format (`kProtocolVersion`) | 33: `GoblinRecord::kind` (23 B), `FoeThrows` 32, `GoblinAction` 5-11, `DamageCause::Gang` 9 | `[foe-2]` |
 | Wire format | 42: `RosterEntry::look` u8 (9 B a player) | `[foe-5]` |
+| Wire format | 46: `FoeThrow::id` u16 and `fate` u8 (37 B a throw); a changed item is sent again with its id | `[foe-7]` |
 | Quests (`kQuestPlanRevision`) | 2: quests 4-6, the step kinds `Bounty` and `Deliver` | `[foe-5]` |
 | Movement (`kPlayerRuleRevision`) | none: Root, Chill and Shove reach players as zones, which the rule already reads | - |
 | Integer ops | the fire pot's pitch and ignition, the keg's carve: server ops through the stream, as spells' | `[foe-3]` |
@@ -396,7 +459,12 @@ Tests: `Quests.TheSmugglersBountyOpensTheCacheAndTheGoods`, `RouteClock.TheGoods
 | `G --frames 1600 --goblins --land assets/world --screenshot g28.png` (G28) | still passes: villagers N >= 5, goblins kill K >= 1 (a goblin of 50, not the chief), hits H >= 1; the chief looks larger |
 | `Foes.*` (`[foe-2]`, built) | the kinds and ids of a set (`FindFoe`), the gang's capsules; party scaling once at first sight, x 3.25 at most, a lone player meets the chief of `[foe-1]` |
 | `Gang.*` (`[foe-3]`, built) | each hit comes after a wind-up of 0.4 s or more (a throw's after its landing); no hit over 45; fire, keg, cleave, smoke and net all used; at most 3 areas; Root, Chill and Shove issued at least the zone lead ahead; a thrower killed in its wind-up never throws; the leader's fall makes the others flee and the gang re-forms after 600 s; a keg blows at its fuse's end only; two runs are the same |
-| `GoblinWire.TheKindByteClosesTheRecord...`, `GoblinWire.FoeThrowsRoundTrip...` (net) | the 23 B record, the 34 B throw, the refusals, `DamageCause::Gang` in a kill notice |
+| `GangCounters.*` (`[foe-7]`) | real casts at real items: Frost douses a keg, a Fireball sets it off where it is and hurts the gang, a Punch shoves it 8 m with its fuse, a Fireball burns a net in flight with no lead, a Barricade Wave stops a lob, wind clears smoke and caltrops, frost quenches fire, a wall is cover and holds the throwers |
+| `GangGround.*` (`[foe-7]`) | a pot's pitch spares the player's cells, lights timber and burns out within the bound; none near a spawn area or without the fire rule; cold puts it out |
+| `GangSession.ABurntNetEndsItsRootOnTheClientAndAJoinerGetsNoEmptyZone` (`[foe-7]`) | a Root cancelled before its start is gone on the client, and a joiner's baseline holds no empty zone |
+| `GangSession.TheGangsCratersAndFiresAreTheSameOnTheClient` (`[foe-7]`) | kegs and pots in a session: the client's world hash equals the server's, and the carve hurts no smuggler |
+| `Gang.TheLookout*`, `Gang.ASmokeBlindsInsideItAndFadesAfterIt` (`[foe-7]`) | the flank run, the smoke on the player who hit the leader, the Blind's fade |
+| `GoblinWire.TheKindByteClosesTheRecord...`, `GoblinWire.FoeThrowsRoundTrip...` (net) | the 23 B record, the 37 B throw, the refusals, `DamageCause::Gang` in a kill notice |
 | `GangSession.TheGangHurtsThroughDealDamage...` (net) | the server's gang hurts a client's player as `Gang` (not `Goblin`), the client sees the members' kinds and every throw before it lands |
 | `G --frames 2400 --gang --land assets/world --screenshot gang.png` (gate G35) | `Gang: offline script: 6 members, throws T, hits H, killed K, fled F, ...` with T >= 3, H >= 1, K >= 1; `Expectations: N met, 0 failed`; look at `gang.png` |
 | `vortex_server --session=world.session --land assets/world --clients 2 --bot-gang --loss 0.05 --delay-ms 40 --jitter-ms 30` | `hashes equal`; entities agree; `Fight:` damage by cause `gang`; 0 snaps |

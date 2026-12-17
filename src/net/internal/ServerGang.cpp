@@ -7,6 +7,7 @@ module;
 #include <cstdint>
 #include <format>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -114,10 +115,15 @@ namespace vortex::net {
         std::vector<sim::GoblinHit> hits;
         sim::GangEvents events;
         sim::SlowFrostedFoes(gang, zone->castContext, spellTable);
+        // A zone's owner stays with its caster's sim zone, the zone itself is in all of them.
+        for (const std::unique_ptr<Zone>& z : zoneSet.zones)
+            sim::NoteGangZones(gangState, z->castContext, zone->simulation->Zones(), world.VoxelSize(), tick);
         sim::StepGang(gang, gangState, world, targets, tick, zone->simulation->FixedTimeStep(), hits, events, gangRules);
         // Root, Chill and Shove start at the landing (or the cleave's end), at least the zone lead from now: the clients'
         // own step predicts them. Only where foes may hurt players.
-        for (const sim::Zone& z0 : events.zones) {
+        for (const auto& [zoneId, endTick] : events.cancels)   // [foe-7] before the starts: a fallen sack's zone moves
+            gangZonesCancelled += EndZoneEarly(zoneId, endTick) ? 1u : 0u;
+        for (const sim::GangZone& z0 : events.zones) {
             if (!Lives() || failed) break;
             sim::Zone z = z0;
             z.zoneId = sim::TakeFreeZoneId(zone->castContext, zone->simulation->Zones());
@@ -125,6 +131,7 @@ namespace vortex::net {
             Emit(ZoneStartEvent{z});
             ++stats.zonesEmitted;
             ++gangZonesStarted;
+            sim::SetGangAreaZone(gangState, z0.item, z.zoneId);
             if (z.kind == sim::ZoneKind::Shove) {
                 const sim::Goblin* leader = nullptr;
                 for (const sim::Goblin& g : gang.goblins)
@@ -137,17 +144,43 @@ namespace vortex::net {
             if (tick >= p.startTick) return true;
             const sim::Goblin* g = sim::FindFoe(gang, p.foe);
             if (g != nullptr && g->state != sim::GoblinState::Dead && g->action == sim::GoblinAction::CleaveWindup) return false;
-            zone->simulation->Zones().Cancel(p.zoneId, tick);
-            if (!failed) Emit(ZoneCancelEvent{p.zoneId, tick});
-            ++stats.zonesCancelled;
-            ++gangZonesCancelled;
+            gangZonesCancelled += EndZoneEarly(p.zoneId, tick) ? 1u : 0u;
             return true;
         });
+        GangGround(events);
         if (!events.throws.empty()) SendFoeThrows(events.throws);
         for (const glm::vec3& at : events.blasts) Log::Info("Gang: a powder keg blows at ({:.1f}, {:.1f}, {:.1f}) m at tick {}", at.x, at.y, at.z, tick);
-        for (const sim::GoblinHit& h : hits)
-            DealDamage({h.player, 0, h.amount, static_cast<uint8_t>(sim::DamageCause::Gang)});
+        for (const sim::FoeThrow& t : events.throws)
+            if (t.fate != sim::ThrowFate::None)
+                Log::Info("Gang: a {} {} at ({:.1f}, {:.1f}, {:.1f}) m at tick {}", sim::ToString(t.item), sim::ToString(t.fate), t.to.x, t.to.y, t.to.z, tick);
+        for (const sim::GangHurt& h : events.hurt) DealDamage({0, h.by, h.amount, static_cast<uint8_t>(sim::DamageCause::Blast), h.foe});
+        for (const sim::GoblinHit& h : hits) {
+            // A keg that a player shoved or set off is that player's to everybody else: `pvp`, the party and the credit hold.
+            const bool players = h.by != 0 && h.by != h.player;
+            DealDamage({h.player, players ? h.by : uint8_t{0}, h.amount, static_cast<uint8_t>(players ? sim::DamageCause::Blast : sim::DamageCause::Gang)});
+        }
         measured();
+    }
+
+    void Server::Impl::GangGround(const sim::GangEvents& events) {
+        const double vs = static_cast<double>(zone->simulation->World().VoxelSize());
+        for (const glm::vec3& at : events.blasts) {
+            const voxel::SphereQ sphere = voxel::QuantizeSphere(glm::dvec3(at) / vs, static_cast<double>(sim::kKegCarveMetres) / vs);
+            stats.gangCraters += !zoneSet.editStoreFull && Queue(sphere, static_cast<uint16_t>(sim::kKegCarvePower * 16.0f), 0, true) ? 1u : 0u;
+        }
+        const auto emit = [this](const sim::AppliedOp& applied) {
+            if (!failed && CheckOp(applied.result, &applied.op) && !applied.edits.empty()) EmitOp(applied.op, applied.result);
+        };
+        for (const glm::vec3& at : events.fires) {
+            if (zoneSet.editStoreFull) break;
+            const std::optional<sim::AppliedOp> pitch = sim::LightGangFire(*zone->simulation, zone->castContext, SpellTargets(), at);
+            if (!pitch) continue;
+            emit(*pitch);
+            stats.gangFires += pitch->edits.empty() ? 0u : 1u;
+            stats.gangPitch += static_cast<uint32_t>(pitch->edits.size());
+        }
+        for (const glm::vec3& at : events.quenched)
+            if (const std::optional<sim::AppliedOp> cold = sim::QuenchGangFire(*zone->simulation, at)) emit(*cold);
     }
 
     void Server::Impl::SendFoeThrows(std::span<const sim::FoeThrow> throws) {
@@ -177,6 +210,11 @@ namespace vortex::net {
                                  sim::DescribeGangPlace(s.gangRoute, sim::GangPlaceAt(s.gangRoute, r.Clock(s.Tick(), sim::GangRoundTicks(s.gangRoute, s.gangRouteRules)), s.gangRouteRules)),
                                  r.materialised, r.parked, r.reformed, r.healed, r.held);
         }
+        const auto fate = [&g](sim::ThrowFate f) { return g.fates[static_cast<size_t>(f)]; };
+        roving += std::format("; ground: craters {}, fires {}, pitch {} voxels", s.stats.gangCraters, s.stats.gangFires, s.stats.gangPitch);
+        roving += std::format("; counters: doused {}, set off {}, shoved {}, burnt {}, blocked {}, cleared {}, held {}", fate(sim::ThrowFate::Doused),
+                              fate(sim::ThrowFate::SetOff), fate(sim::ThrowFate::Shoved), fate(sim::ThrowFate::Burnt), fate(sim::ThrowFate::Blocked),
+                              fate(sim::ThrowFate::Cleared), g.held);
         return std::format("Gang: {} members, {} living, {}; throws {}, cleaves {}, horns {}, kegs {}, hits {} on players ({} hp dealt, {} hp taken), "
                            "killed {}, fled {}, re-formed {}, capped {}, zones {} (cancelled {}), step {:.4f} ms mean, {:.3f} ms max, "
                            "{} throw messages ({} B){}",
@@ -192,7 +230,15 @@ namespace vortex::net {
 
     const sim::GangRover& Server::GangRover() const { return m_Impl->gangRover; }
 
+    std::optional<glm::vec3> Server::GangAt() const {
+        const Impl& s = *m_Impl;
+        if (!s.gangOn) return std::nullopt;
+        if (s.gangRoute.Empty()) return s.gangState.camp;
+        return sim::GangPlaceAt(s.gangRoute, s.gangRover.Clock(s.Tick(), sim::GangRoundTicks(s.gangRoute, s.gangRouteRules)), s.gangRouteRules).at;
+    }
+
     void Server::StrikeFoe(uint8_t slot, uint16_t foe, int16_t amount) {
+        if (sim::NoteGangDamage(m_Impl->gangState, {.source = static_cast<uint8_t>(slot + 1), .spell = sim::kFireball, .goblin = foe}, m_Impl->Tick())) return;
         m_Impl->DealDamage({0, static_cast<uint8_t>(slot + 1), amount, static_cast<uint8_t>(sim::DamageCause::Blast), foe});
     }
 

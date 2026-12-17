@@ -2248,6 +2248,81 @@ TEST(GangSession, TheGangHurtsThroughDealDamageAndTheClientSeesItsThrowsBeforeTh
     EXPECT_FALSE(s.server.Failed());
 }
 
+// [foe-7] A net that burns in the air ends its Root before the start: the client drops the Root too, and a player who joins
+// before that start gets no zone of duration 0 (its decoder refuses one).
+TEST(GangSession, ABurntNetEndsItsRootOnTheClientAndAJoinerGetsNoEmptyZone) {
+    net::ServerSettings settings = Settings(DrillRegion());
+    settings.session.fight.pve = true;
+    Session s(settings);
+    ASSERT_TRUE(s.started);
+    Session::Bot& a = s.AddClient();
+    ASSERT_TRUE(s.Drain(1200));
+    const float ground = static_cast<float>(kGround) * 0.125f;
+    const glm::vec3 feet(12.0f, ground, 1.0f);
+    s.server.PlaceGang(glm::vec3(feet.x, ground, 12.0f));
+    uint16_t root = 0;
+    for (int i = 0; i < 3000 && root == 0; ++i) {
+        if (i % 30 == 0) s.server.TeleportPlayer(a.client->Slot(), feet + glm::vec3(0.0f, 0.3f, 0.0f));
+        s.Tick();
+        for (const sim::GangArea& area : s.server.GangState().areas) {
+            if (area.thrown.item != sim::GangItem::Net || area.zoneId == 0 || area.thrown.landTick < s.server.TickNumber() + 12u) continue;
+            root = area.zoneId;
+            s.server.StrikeFoe(a.client->Slot(), area.thrown.id, 1);
+            break;
+        }
+    }
+    ASSERT_NE(root, 0u) << "the trapper threw a net";
+    const uint32_t ignored = a.client->Stats().zonesIgnored;
+    for (int i = 0; i < 8; ++i) s.Tick();
+    EXPECT_EQ(s.server.GangState().fates[static_cast<size_t>(sim::ThrowFate::Burnt)], 1u);
+    EXPECT_EQ(a.client->Stats().zonesIgnored, ignored);
+    EXPECT_GE(a.client->Stats().zoneCancels, 1u);
+    const sim::Zone* z = a.simulation->Zones().Find(root);
+    EXPECT_TRUE(z == nullptr || z->duration == 0);
+
+    sim::Zone far;
+    far.kind = sim::ZoneKind::Root;
+    far.teamMask = 0xFF;
+    far.shape.kind = voxel::kShapeCylinder;
+    far.shape.radiusQ = 64;
+    far.shape.halfHeightQ = 64;
+    far.zoneId = 60000;
+    far.startTick = s.server.TickNumber() + 3000;
+    far.duration = 60;
+    ASSERT_TRUE(s.server.Simulation().Zones().Insert(far));
+    ASSERT_TRUE(s.server.Simulation().Zones().Cancel(far.zoneId, far.startTick));
+    Session::Bot& b = s.AddClient();
+    ASSERT_TRUE(s.Drain(1200));
+    EXPECT_EQ(b.client->State(), net::ClientState::Playing);
+}
+
+// [foe-7] (enemies.md "[foe-7]: the counters and the ground") What the gang does to the ground goes out as world operations: kegs
+// carve through the cast queue, fire pots lay pitch that the fire rule burns. The client ends with the server's world.
+TEST(GangSession, TheGangsCratersAndFiresAreTheSameOnTheClient) {
+    net::ServerSettings settings = Settings(DrillRegion());
+    settings.session.fight.pve = true;
+    Session s(settings);
+    ASSERT_TRUE(s.started);
+    Session::Bot& a = s.AddClient();
+    ASSERT_TRUE(s.Drain(1200));
+    const float ground = static_cast<float>(kGround) * 0.125f;
+    const glm::vec3 feet(12.0f, ground, 1.0f);   // clear of the spawn area, inside the play bounds
+    s.server.PlaceGang(glm::vec3(feet.x, ground, 12.0f));
+    for (int i = 0; i < 3000 && (s.server.Stats().gangCraters < 1 || s.server.Stats().gangFires < 2); ++i) {
+        if (i % 30 == 0) s.server.TeleportPlayer(a.client->Slot(), feet + glm::vec3(0.0f, 0.3f, 0.0f));
+        s.Tick();
+    }
+    Log::Info("{}", s.server.GangLine());
+    EXPECT_GE(s.server.Stats().gangCraters, 1u);
+    EXPECT_GE(s.server.Stats().gangFires, 2u);
+    EXPECT_GT(s.server.Stats().gangPitch, 100u);
+    // The gang's own kegs spare the gang: the carve deals no damage.
+    EXPECT_EQ(s.server.Stats().gangDamageTaken, 0u);
+    ASSERT_TRUE(s.Drain(1200));
+    EXPECT_EQ(a.client->Hash().hash, s.server.Hash().hash);
+    EXPECT_FALSE(s.server.Failed());
+}
+
 // [foe-4] (enemies.md "[foe-4] as built") The gang on its trail is no part of any zone while nobody is near: it materialises in
 // the far player's own sim zone, its client sees the six, and it parks when the player goes home, also out of a fight.
 TEST(GangSession, TheRovingGangMaterialisesInTheZoneOfAPlayerNearAndParksAfter) {

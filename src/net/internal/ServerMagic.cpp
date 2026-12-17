@@ -310,7 +310,11 @@ namespace vortex::net {
         cast.stream = q.stream;
         if (q.player != 0) cast.party = SpellParty(static_cast<uint8_t>(q.player - 1));
         cast.pvp = !Fighting() && Rules().pvp;   // fight.md "Open-world PvP" (the castle event's members fight by team)
-        const std::vector<sim::SpellStopper> stoppers = SpellStoppers();
+        std::vector<sim::SpellStopper> stoppers = SpellStoppers();
+        if (gangOn && gangGrounded) {   // [foe-7] the gang's kegs and what it has in the air
+            const std::vector<sim::SpellStopper> items = sim::GangItemStoppers(gangState, spellTable, cast, Tick());
+            stoppers.insert(stoppers.end(), items.begin(), items.end());
+        }
         cast.stoppers = stoppers;
         const sim::CastSpellResult r = sim::CastSpell(*zone->simulation, spellTable, cast, zone->castContext, targets);
         zone->castContext.held.clear();
@@ -327,6 +331,7 @@ namespace vortex::net {
             return;
         }
         ++stats.spellCasts;
+        sim::NoteGangStop(gangState, r, cast.spell, q.player);
         const uint64_t bytesBefore = stats.eventBytes;
         const double vs = static_cast<double>(zone->simulation->World().VoxelSize());
         // Decision 7: CastFx, the operations applied now, the zone starts, the cancels, then the damage.
@@ -345,9 +350,7 @@ namespace vortex::net {
             Emit(ZoneCancelEvent{zoneId, endTick});
             ++stats.zonesCancelled;
         }
-        if (!failed)
-            for (const sim::SpellDamage& d : r.damage)
-                DealDamage({d.player, d.source, static_cast<int16_t>(d.amount), d.cause, d.goblin});   // [foe-1] a goblin's carry `goblin`
+        DealSpellDamage(r.damage);
         stats.spellBytes += stats.eventBytes - bytesBefore;
         const uint32_t delay = Tick() - q.queuedTick;
         ++stats.castDelay[std::min<uint32_t>(delay, 7)];
@@ -358,7 +361,12 @@ namespace vortex::net {
         if (failed) return;
         const uint64_t bytesBefore = stats.eventBytes;
         zone->simulation->Replication().refuseNewPieces = entityCredit <= 0;
-        const sim::ScheduledResult r = sim::RunScheduled(*zone->simulation, spellTable, zone->castContext, Tick(), SpellTargets(), SpellStoppers());
+        std::vector<sim::SpellStopper> foes = SpellStoppers();
+        if (gangOn && gangGrounded) {
+            const std::vector<sim::SpellStopper> kegs = sim::GangKegTargets(gangState, Tick());
+            foes.insert(foes.end(), kegs.begin(), kegs.end());
+        }
+        const sim::ScheduledResult r = sim::RunScheduled(*zone->simulation, spellTable, zone->castContext, Tick(), SpellTargets(), foes);
         zone->simulation->Replication().refuseNewPieces = false;
         for (const sim::BlastResult& group : r.groups) {
             stats.spellOps += EmitGroup(group);
@@ -378,11 +386,17 @@ namespace vortex::net {
         }
         stats.runeBursts += static_cast<uint32_t>(r.runeBursts.size());
         for (const auto& [zoneId, player] : r.runeBursts) Log::Info("Rune: burst under bot {} (zone {})", static_cast<int>(player) - 1, zoneId);
-        if (!failed)
-            for (const sim::SpellDamage& d : r.damage) DealDamage({d.player, d.source, static_cast<int16_t>(d.amount), d.cause, d.goblin});
+        DealSpellDamage(r.damage);
         stats.spellBytes += stats.eventBytes - bytesBefore;
     }
 
+    void Server::Impl::DealSpellDamage(std::span<const sim::SpellDamage> damage) {
+        for (const sim::SpellDamage& d : damage) {
+            if (failed) return;
+            if (sim::NoteGangDamage(gangState, d, Tick())) continue;
+            DealDamage({d.player, d.source, static_cast<int16_t>(d.amount), d.cause, d.goblin});   // [foe-1] a goblin's carry `goblin`
+        }
+    }
 
     bool Server::Impl::OnSpellGesture(Peer& p, std::span<const uint8_t> bytes) {
         SpellGesture m;

@@ -398,6 +398,13 @@ namespace vortex::sim {
 
     bool FoeGround::Sight(const glm::vec3& a, const glm::vec3& b) const { return LineOfSight(m_World, a, b); }
 
+    bool FoeGround::Clear(const glm::vec3& a, const glm::vec3& b) const {
+        const int steps = std::max(1, static_cast<int>(std::ceil(glm::length(b - a) / (0.5f * m_World.VoxelSize()))));
+        for (int k = 0; k <= steps; ++k)
+            if (Solid(m_World, m_Walkable, m_World.WorldToVoxel(glm::dvec3(glm::mix(a, b, static_cast<float>(k) / static_cast<float>(steps)))))) return false;
+        return true;
+    }
+
     bool FoeGround::Floor(glm::vec2 xz, float top, float bottom, float& floor) const { return FloorAt(m_World, m_Walkable, xz, top, bottom, floor); }
 
     GoblinSet MakeGoblins(std::span<const voxel::GoblinHome> homes, const glm::vec3& middle, const GoblinRules& rules) {

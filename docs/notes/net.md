@@ -217,6 +217,10 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   phase, 2 sealed, 3 direction -1), place u8, start u32, end u32, angle f32, health i16, maxHealth i16, attack u8 (21 B); with an attack
   start u32, hit u16 and end u16 after it, from and to 3 x f32 (+32 B); in Fire 8 x u32 the islands' burn ticks (+32 B); in Fall and Return
   `at` 3 x f32 (+12 B).
+  Protocol 46: [foe-7] (enemies.md "`[foe-7]`: the counters and the ground"): a `FoeThrows` throw is 37 B: after lifeTicks, id u16
+  (`FoeThrow::id`, 2001-3000; another value is refused) and fate u8 (`sim::ThrowFate` 0 none, 1 doused, 2 set off, 3 shoved,
+  4 burnt, 5 blocked, 6 cleared; a value over 6 is refused). An item whose fate changed is sent again with its id. 43 to 45 are
+  other builds' numbers.
   Protocol 42: [foe-5] (enemies.md "`[foe-5]` as built"): `RosterEntry` ends with `look` u8 (0 the mage's, 1 the smugglers'
   hood; a larger value is refused): 9 B a player.
   Protocol 41: [swim-1] (swimming.md "Breath"): `sim::DamageCause` 11 `Drown`; the owner block's `breath u8` after `killSeq`

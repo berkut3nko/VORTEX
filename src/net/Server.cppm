@@ -344,6 +344,9 @@ export namespace vortex::net {
         uint32_t gangDamage = 0;          ///< health the players took from the gang
         uint32_t gangDamageTaken = 0;     ///< health the gang took from players
         uint32_t gangKills = 0;           ///< gang members slain
+        uint32_t gangFires = 0;           ///< [foe-7] fire pots that laid burning pitch
+        uint32_t gangPitch = 0;           ///< its voxels
+        uint32_t gangCraters = 0;         ///< kegs whose carve the cast queue took
         uint32_t foeThrowMessages = 0, foeThrowBytes = 0;
         uint64_t goblinMessages = 0, goblinBytes = 0;   ///< GoblinStates sent
         // [world-4] parties (open-world.md "Parties").
@@ -569,6 +572,8 @@ export namespace vortex::net {
         void StrikeFoe(uint8_t slot, uint16_t foe, int16_t amount);
         /// @brief [foe-4] The gang's way round its trail (`gangs = 1`).
         const sim::GangRover& GangRover() const;
+        /// @brief [foe-7] Where the gang is now: its place on the trail, or its camp. None without a gang.
+        std::optional<glm::vec3> GangAt() const;
         /// @brief [foe-4] Tests: the gang roves `route` from the first stop's rest at tick 0, in place of the land map's trail.
         void PlaceGangRoute(const voxel::SmugglerRoute& route, const sim::GangRouteRules& rules = {});
         /// @brief Building doors (mechanisms.md "Building doors"). Tests: these doors in place of a land world's plan (any

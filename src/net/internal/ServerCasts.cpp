@@ -75,7 +75,7 @@ namespace vortex::net {
         p.player->castRejected = CastRejection::Cooldown;
     }
 
-    bool Server::Impl::Queue(const voxel::SphereQ& sphere, uint16_t power, uint8_t player) {
+    bool Server::Impl::Queue(const voxel::SphereQ& sphere, uint16_t power, uint8_t player, bool foe) {
         ++stats.castsQueued;
         if (!sim::CastFitsRegion(region, zone->simulation->World(), sphere, MovingWindow())) {
             ++stats.castsRejected;
@@ -86,6 +86,7 @@ namespace vortex::net {
         q.power = power;
         q.queuedTick = Tick();
         q.player = player;
+        q.foe = foe;
         zone->queue.push_back(q);
         return true;
     }
@@ -226,7 +227,7 @@ namespace vortex::net {
         if (!failed)
             for (const sim::DamageEvent& d : outcome.damage) DealDamage(d);
         // [chr-3] Then the goblins it hurt (characters.md "Goblins"), through DealDamage too.
-        if (!failed) GoblinBlast(q.request, q.sphere);
+        if (!failed && !q.foe) GoblinBlast(q.request, q.sphere);
         CompassMechanismHits(r);   // [castle-7] a hit on a gate's mechanism marks the gate
         rec.eventBytes = static_cast<uint32_t>(creditBefore - eventCredit);
         rec.work = sim::CastWorkOf(r);

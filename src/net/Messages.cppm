@@ -82,7 +82,8 @@ export namespace vortex::net {
     ///     kSnapshotOwnerBytes 66), sim::PlayerFlag_Swimming 8 in a player's flags.
     /// 42: enemies.md [foe-5]: RosterEntry::look u8 after the area tag (9 B a player).
     /// 43: summit-tower.md "The fight": BossStatus 34, DamageCause::Boss 12 (KillNotice).
-    inline constexpr uint16_t kProtocolVersion = 43;
+    /// 46: enemies.md [foe-7]: FoeThrow::id u16 and fate u8 after its life (37 B a throw): a changed item is sent again.
+    inline constexpr uint16_t kProtocolVersion = 46;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
@@ -565,10 +566,11 @@ export namespace vortex::net {
         std::vector<sim::FoeThrow> throws;
         friend bool operator==(const FoeThrows&, const FoeThrows&) = default;
     };
-    inline constexpr size_t kFoeThrowBytes = 34;
+    inline constexpr size_t kFoeThrowBytes = 37;
     inline constexpr size_t kMaxFoeThrows = 16;
     std::vector<uint8_t> Encode(const FoeThrows& m);
-    /// @brief Refuses more than kMaxFoeThrows, a foe of 0, an item of 0 or over sim::kMaxGangItem, a flight of 0.
+    /// @brief Refuses more than kMaxFoeThrows, a foe of 0, an item of 0 or over sim::kMaxGangItem, a flight of 0,
+    /// an id that names no item, a fate over sim::kMaxThrowFate.
     bool Decode(std::span<const uint8_t> bytes, FoeThrows& out);
 
     /// @brief The fight with the summit tower's dragon (summit-tower.md "The fight"), sent when the view changes and at a join:

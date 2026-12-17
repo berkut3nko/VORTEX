@@ -28,6 +28,13 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   functions. Protocol 43 (`BossStatus`, `DamageCause::Boss`); no player rule change. A scripted party of 4 kills it in 190 s with loss and delay. A
   projectile now meets a flying foe on its way, so a shot is led ([design/magic.md](design/magic.md) "Enemies stop spells"). Missing: a recorded roar, a reward.
   [design/summit-tower.md](design/summit-tower.md) "The fight".
+- **[foe-7] the smugglers' counters and their ground (2026-12-17, branch `feature/foe-tricks`):** built, reviewed by an
+  assistant, not by the owner; owner check 95. Every item they throw has an
+  answer: Frost puts a keg's fuse out, a Fireball sets it off early, a Punch shoves it back, heat burns a net in the air, a
+  Barricade Wave stops a lob, wind clears the smoke. A wall is cover from a keg. A fire pot
+  leaves burning pitch, a keg leaves a crater, smoke blinds (the HUD dims), and the lookout runs to a flank and smokes
+  the player who hit the leader. New gate G45 (`--bot-gang`). Protocol 46 (a throw's `id` and `fate`).
+  [design/enemies.md](design/enemies.md) "`[foe-7]`: the counters and the ground".
 - **[foe-5] the smugglers' loot (2026-12-16, branch `feature/foe-roving`):** built, reviewed by an assistant, not by the
   owner; owner check 88. The leader's fall gives a tally and a key to every player near who hurt the gang. The key opens
   the cache in the ruined hall: a page of lore and the smugglers' hood, which every player sees. 3 crates of goods fall
@@ -550,8 +557,8 @@ is routing gang of thieves/smugglers, with different attack set and most of them
    one player goes from 1.0 s (6 Fireballs; 0.2 s with 2 Shatter Spikes) to 12.6 s with Fireball spam and 6-8 s with
    good play (enemies.md "Time to kill the chief").
 2. **[foe-2]** the foe framework and **[foe-3]** the gang at a fixed camp: built 2026-12-11 ("Now"; protocol 33). Then,
-   inside the play design's order: the rest of [foe-3] (terrain ops, Blind, item counters, `--bot-gang`) after
-   [trap-1]; **[foe-4]** roving: built 2026-12-16; **[foe-5]** loot: built 2026-12-16; **[foe-6]** tuning with [pz-6].
+   inside the play design's order: the rest of [foe-3] is **[foe-7]** (terrain ops, Blind, item counters, `--bot-gang`): built
+   2026-12-17; **[foe-4]** roving: built 2026-12-16; **[foe-5]** loot: built 2026-12-16; **[foe-6]** tuning with [pz-6].
 
 ### Play design: puzzles, traps, interactions, structures, fog (planned 2026-12-10)
 

@@ -239,7 +239,11 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   are issued (a cleave's Shove is cancelled when the leader dies in its wind-up). [foe-4] With the session key `gangs` it
   roves `LandStructures::smugglers`, which both sides plan from the map (nothing is sent): its place is a closed function
   of the tick and the rover's `delay`, it stands in the world only while a player is near and a zone holds its
-  place, and a fight holds the clock. `GangRoutes.*`, `RouteClock.*`, `Gang.*`, `Foes.*`, `GangSession.*`,
+  place, and a fight holds the clock. [foe-7] A thrown item has an id (2001-3000, the space of the foes' ids): a spell
+  finds and names it as it names a foe, the owner notes a `GangCounter`, and only `sim::StepGang` changes the item; the
+  changed item goes out again with its id and `ThrowFate`. Its Root or Chill zone ends through `ZoneCancel`. The gang's pitch (`MapMask` of
+  `Map_Pitch`) and craters (`CarveSphere` through the cast queue) are world operations with no caster; they deal no damage, the
+  gang's step does. The Blind is presentation. `GangCounters.*`, `GangGround.*`, `GangRoutes.*`, `RouteClock.*`, `Gang.*`, `Foes.*`, `GangSession.*`,
   `GoblinBrain.*`, `GoblinWire.*`,
   `Villagers.*`.
 - Breath ([swim-1], `engine/docs/design/swimming.md` "Breath"): `sim::StepBreath` with the table `sim::kBreathRules`, on the
@@ -299,7 +303,7 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   `KillNotice`, [chr-3]'s `GoblinStates`, [castle-7]'s `SiegeMark`), `sim::DamageCause`, `sim::GameMode`, `sim::RoundPhase`, `sim::RoundEnd`, [mech-1]'s `sim::UseResult` and `sim::HoldEnd`, the refusal, template
   (`sim::RegionTemplateId`) and generator values, `EntityKind` (with [mech-1]'s `Mechanism`), `scene::DespawnReason`, `PlayerButton`,
   `ChunkRequestReason`, `TerrainCode`, and the order of `net::ForEachEnteringChunk` (a `TerrainAck` codes the
-  entering cells in it). Any byte change bumps `net::kProtocolVersion` (43: [tower-4] `BossStatus` 34 and `DamageCause::Boss` 12; 42: [foe-5] `RosterEntry::look`; 41: [swim-1] `DamageCause::Drown` 11 and the owner block's `breath`; 38: [pz-3] `Hello::name` and `QuestState` 33; 37: [pz-2] `MechanismKind` 7-11 with the puzzle block; 36: Ice Peaks' `DamageCause::Frost` 10 and `Map_Spike` 17; 35: `Welcome::maxWindowChunks`, the client window limit; 34: [trap-1] `DamageCause::Trap` 8, `MechanismKind` 12 `Drop` and 16 `Blade`; 33: [foe-2] / [foe-3] the record's kind byte, `FoeThrows` 32, the gang's actions, `DamageCause::Gang` 9; 32: [spread-S2] `Map_Burn` 16 and more Turning maps; 31: a zone's spared players, `Zone::spared`; 30: the owner block's fight flag `kLeashed` 8; 27: [castle-6]'s castle tail, side tag, `SpawnChoice` 30,
+  entering cells in it). Any byte change bumps `net::kProtocolVersion` (43: [tower-4] `BossStatus` 34 and `DamageCause::Boss` 12; 46: [foe-7] a throw's `id` and `fate`; 42: [foe-5] `RosterEntry::look`; 41: [swim-1] `DamageCause::Drown` 11 and the owner block's `breath`; 38: [pz-3] `Hello::name` and `QuestState` 33; 37: [pz-2] `MechanismKind` 7-11 with the puzzle block; 36: Ice Peaks' `DamageCause::Frost` 10 and `Map_Spike` 17; 35: `Welcome::maxWindowChunks`, the client window limit; 34: [trap-1] `DamageCause::Trap` 8, `MechanismKind` 12 `Drop` and 16 `Blade`; 33: [foe-2] / [foe-3] the record's kind byte, `FoeThrows` 32, the gang's actions, `DamageCause::Gang` 9; 32: [spread-S2] `Map_Burn` 16 and more Turning maps; 31: a zone's spared players, `Zone::spared`; 30: the owner block's fight flag `kLeashed` 8; 27: [castle-6]'s castle tail, side tag, `SpawnChoice` 30,
   `Held` 15 and `Leave` 7; 26: the charged casts' `PlayerButton_Charge` 64,
   the owner block's `spellCharge`, the remote record's `charge`, `CastFx::charge`; 25: the kill marker's `killSeq`, [chr-4]'s 22 B
   goblin record, [castle-6]'s Muster and Broken, [castle-7]'s `SiegeMark` 31; 23 and 24 are retired). The values: `net/Wire.cppm`

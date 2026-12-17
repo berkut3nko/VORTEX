@@ -7,6 +7,7 @@ module;
 #include <cmath>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 module vortex.sim;
@@ -104,43 +105,261 @@ namespace vortex::sim {
             return middle;
         }
 
-        void Hit(GangState& state, std::vector<GoblinHit>& hits, uint16_t foe, uint8_t player, int16_t amount, GangItem item) {
+        void Hit(GangState& state, std::vector<GoblinHit>& hits, uint16_t foe, uint8_t player, int16_t amount, GangItem item, uint8_t by = 0) {
             if (amount <= 0) return;
-            hits.push_back({foe, player, amount, GoblinAction::None, item});
+            hits.push_back({foe, player, amount, GoblinAction::None, item, by});
             ++state.hits;
             state.damage += static_cast<uint32_t>(amount);
         }
 
-        void StepAreas(GangState& state, std::span<const GoblinTarget> players, uint32_t tick, std::vector<GoblinHit>& hits, GangEvents& events) {
+        constexpr float kLobRise = 1.5f, kLobRisePerMetre = 0.15f;   // the arc's top over the straight line
+        constexpr float kAimSlack = 0.9f;         // metres the aim may pass an item in the air by
+        constexpr float kKegRadius = 0.45f, kKegHeight = 0.9f;
+        constexpr float kShoveMetres = 8.0f;
+        constexpr uint16_t kShoveFlight = 30, kShovedFuse = 24, kDropFlight = 18;
+        constexpr uint32_t kZoneLead = 24;        // SpellTable::zoneLeadTicks: a zone's start, and the early end of a live one
+        constexpr uint32_t kHoldTicks = 20;       // a thrower with a wall in its arc looks again after this
+
+        bool IsFlying(const GangArea& a, uint32_t tick) { return !a.landed && tick < a.thrown.landTick; }
+
+        /// The first share of the arc in (first, last] at which a solid voxel stands in it; over 1: none. The last metre
+        /// before the landing is not tested: the ground is there.
+        float ArcBlockedAt(const FoeGround& ground, const FoeThrow& t, float first, float last) {
+            const float launch = static_cast<float>(t.launchTick), flight = static_cast<float>(t.landTick - t.launchTick);
+            const int steps = std::max(1, static_cast<int>(std::ceil((last - first) * 16.0f)));
+            glm::vec3 a = GangThrowAt(t, launch + first * flight);
+            for (int k = 1; k <= steps; ++k) {
+                const float f = first + (last - first) * static_cast<float>(k) / static_cast<float>(steps);
+                const glm::vec3 b = GangThrowAt(t, launch + f * flight);
+                if (glm::length(b - t.to) < 1.0f) break;
+                if (!ground.Clear(a, b)) return f;
+                a = b;
+            }
+            return 2.0f;
+        }
+
+        /// The floor under `at`, or `at` itself where no floor lies within 12 m.
+        glm::vec3 FootOf(const FoeGround& ground, const glm::vec3& at) {
+            float floor = at.y;
+            return ground.Floor({at.x, at.z}, at.y + 0.2f, at.y - 12.0f, floor) ? glm::vec3(at.x, floor, at.z) : at;
+        }
+
+        /// A wall between an area and a body is cover: no line from 1 m over the area's middle to 1 m over the feet.
+        bool Reaches(const FoeGround& ground, const FoeThrow& t, const glm::vec3& feet) {
+            return ground.Clear(t.to + glm::vec3(0.0f, 1.0f, 0.0f), feet + glm::vec3(0.0f, 1.0f, 0.0f));
+        }
+
+        void CancelZone(GangArea& a, uint32_t endTick, GangEvents& events) {
+            if (a.zoneId != 0) events.cancels.emplace_back(a.zoneId, endTick);
+            a.zoneId = 0;
+        }
+
+        /// Ends the item now, where it is.
+        void EndNow(GangArea& a, uint32_t tick) {
+            FoeThrow& t = a.thrown;
+            if (IsFlying(a, tick)) {
+                t.to = GangThrowAt(t, static_cast<float>(tick));
+                t.landTick = std::max(tick, t.launchTick + 1u);
+                t.lifeTicks = 0;
+            } else {
+                t.lifeTicks = static_cast<uint16_t>(tick - t.landTick);
+            }
+        }
+
+        void Changed(GangState& state, GangArea& a, ThrowFate fate, GangEvents& events) {
+            a.thrown.fate = fate;
+            ++state.fates[static_cast<size_t>(fate)];
+            events.throws.push_back(a.thrown);
+        }
+
+        void BlowKeg(GangArea& a, GangState& state, const GoblinSet& gang, const FoeGround& ground, std::span<const GoblinTarget> players,
+                     std::vector<GoblinHit>& hits, GangEvents& events) {
+            const FoeThrow& t = a.thrown;
+            a.blown = true;
+            ++state.kegs;
+            events.blasts.push_back(t.to);
+            for (const GoblinTarget& p : players)
+                if (const int16_t amount = GangLandingDamage(t, p.feet); p.alive && amount > 0 && Reaches(ground, t, p.feet))
+                    Hit(state, hits, t.foe, p.player, amount, t.item, a.by);
+            if (a.by == 0) return;   // the gang's own keg spares the gang
+            for (const Goblin& g : gang.goblins) {
+                const int16_t amount = GangLandingDamage(t, g.feet);
+                if (g.state != GoblinState::Dead && amount > 0 && Reaches(ground, t, g.feet)) events.hurt.push_back({g.id, amount, a.by});
+            }
+        }
+
+        /// The place a keg shoved from `from` along `d` reaches: up to kShoveMetres over the floor, short of a wall or a drop.
+        glm::vec3 ShovedTo(const FoeGround& ground, const glm::vec3& from, glm::vec2 d) {
+            const glm::vec3 over(0.0f, 0.7f, 0.0f);
+            glm::vec3 at = from;
+            for (float s = 0.5f; s <= kShoveMetres; s += 0.5f) {
+                const glm::vec2 xz = glm::vec2(from.x, from.z) + d * s;
+                float floor = 0.0f;
+                if (!ground.Floor(xz, at.y + 0.6f, at.y - 3.0f, floor)) break;
+                const glm::vec3 next(xz.x, floor, xz.y);
+                if (!ground.Clear(at + over, next + over)) break;
+                at = next;
+            }
+            return at;
+        }
+
+        void CounterKeg(const GangCounter& c, GangArea& a, GangState& state, const GoblinSet& gang, const FoeGround& ground,
+                        std::span<const GoblinTarget> players, uint32_t tick, std::vector<GoblinHit>& hits, GangEvents& events) {
+            FoeThrow& t = a.thrown;
+            switch (c.kind) {
+            case CounterKind::Cold:
+                EndNow(a, tick);
+                a.blown = true;
+                Changed(state, a, ThrowFate::Doused, events);
+                return;
+            case CounterKind::Heat:
+                a.by = c.by;
+                EndNow(a, tick);
+                Changed(state, a, ThrowFate::SetOff, events);
+                BlowKeg(a, state, gang, ground, players, hits, events);
+                return;
+            case CounterKind::Force: {
+                const GoblinTarget* from = Find(players, c.by);
+                if (from == nullptr) return;
+                const glm::vec3 at = GangThrowAt(t, static_cast<float>(tick));
+                const glm::vec2 d(at.x - from->feet.x, at.z - from->feet.z);
+                if (glm::length(d) < 0.05f) return;
+                const uint32_t end = t.EndTick();
+                a.by = c.by;
+                a.landed = false;
+                t.from = at;
+                t.to = ShovedTo(ground, FootOf(ground, at), glm::normalize(d));
+                t.launchTick = tick;
+                t.landTick = tick + kShoveFlight;
+                t.lifeTicks = static_cast<uint16_t>(std::max(end, t.landTick + kShovedFuse) - t.landTick);
+                Changed(state, a, ThrowFate::Shoved, events);
+                return;
+            }
+            case CounterKind::Lift:
+            case CounterKind::Gust: return;
+            }
+        }
+
+        /// One noted counter on its item (enemies.md "[foe-7]: the counters", the table).
+        void Counter(const GangCounter& c, GangState& state, const GoblinSet& gang, const FoeGround& ground, std::span<const GoblinTarget> players,
+                     uint32_t tick, std::vector<GoblinHit>& hits, GangEvents& events) {
+            const auto found = std::find_if(state.areas.begin(), state.areas.end(), [&](const GangArea& a) { return a.thrown.id == c.item; });
+            if (found == state.areas.end() || found->blown || tick >= found->thrown.EndTick()) return;
+            GangArea& a = *found;
+            const GangItem item = a.thrown.item;
+            if (item == GangItem::Keg) return CounterKeg(c, a, state, gang, ground, players, tick, hits, events);
+            if (IsFlying(a, tick)) {
+                if (c.kind != CounterKind::Heat) return;
+                CancelZone(a, tick, events);
+                EndNow(a, tick);
+                Changed(state, a, ThrowFate::Burnt, events);
+                return;
+            }
+            const bool wind = c.kind == CounterKind::Lift || c.kind == CounterKind::Gust;
+            if (item == GangItem::FirePot && c.kind == CounterKind::Cold) {
+                EndNow(a, tick);
+                events.quenched.push_back(a.thrown.to);
+                Changed(state, a, ThrowFate::Doused, events);
+            } else if (item == GangItem::Smoke && wind) {
+                EndNow(a, tick);
+                Changed(state, a, ThrowFate::Cleared, events);
+            } else if (item == GangItem::Caltrops && c.kind == CounterKind::Lift) {
+                CancelZone(a, tick + kZoneLead, events);   // a lead ahead: the clients' own step predicts the Chill's end
+                EndNow(a, tick);
+                Changed(state, a, ThrowFate::Cleared, events);
+            }
+        }
+
+        Zone CaltropsZone(const FoeThrow& t, uint32_t start, const GangRules& r, float voxelSize) {
+            const uint32_t ticks = t.EndTick() > start ? t.EndTick() - start : 1u;
+            Zone z = ZoneAround(ZoneKind::Chill, t.to, GangItemRadius(t.item), start, static_cast<uint16_t>(ticks), voxelSize);
+            z.strength[0] = r.chillSlowQ;
+            z.strength[1] = static_cast<int16_t>(r.chillTailTicks);
+            return z;
+        }
+
+        /// A wall that rose in the arc of an item in the air (Barricade Wave): the item falls at the wall's foot, on the
+        /// thrower's side. A net hangs on the wall and holds nobody.
+        void BlockInFlight(GangArea& a, GangState& state, const FoeGround& ground, uint32_t tick, GangEvents& events, const GangRules& r, float voxelSize) {
+            FoeThrow& t = a.thrown;
+            if (tick <= t.launchTick) return;
+            const float flight = static_cast<float>(t.landTick - t.launchTick);
+            const uint32_t flown = tick - t.launchTick;
+            if (ArcBlockedAt(ground, t, static_cast<float>(flown - 1) / flight, static_cast<float>(flown) / flight) > 1.0f) return;
+            const glm::vec3 at = GangThrowAt(t, static_cast<float>(tick - 1));
+            CancelZone(a, tick, events);
+            if (t.item == GangItem::Net) {
+                EndNow(a, tick);
+                Changed(state, a, ThrowFate::Blocked, events);
+                return;
+            }
+            const uint32_t end = t.EndTick();
+            t.from = at;
+            t.to = FootOf(ground, at);
+            t.launchTick = tick;
+            t.landTick = tick + kDropFlight;
+            t.lifeTicks = static_cast<uint16_t>(std::max(end, t.landTick + 1u) - t.landTick);
+            if (t.item == GangItem::Caltrops) events.zones.push_back({CaltropsZone(t, tick + kZoneLead, r, voxelSize), t.id});
+            Changed(state, a, ThrowFate::Blocked, events);
+        }
+
+        void StepAreas(GangState& state, const GoblinSet& gang, const voxel::World& world, std::span<const GoblinTarget> players, uint32_t tick,
+                       std::vector<GoblinHit>& hits, GangEvents& events, const GangRules& r) {
+            if (state.areas.empty()) {
+                state.counters.clear();
+                return;
+            }
+            const FoeGround ground(world);
+            for (const GangCounter& c : state.counters)
+                if (tick >= c.tick) Counter(c, state, gang, ground, players, tick, hits, events);
+            std::erase_if(state.counters, [&](const GangCounter& c) { return tick >= c.tick; });
             for (GangArea& a : state.areas) {
+                // A shoved or fallen item rolls: only its first flight meets walls.
+                if (IsFlying(a, tick) && a.thrown.fate == ThrowFate::None) BlockInFlight(a, state, ground, tick, events, r, world.VoxelSize());
                 const FoeThrow& t = a.thrown;
+                if (t.fate == ThrowFate::Burnt || (t.item == GangItem::Net && t.fate == ThrowFate::Blocked)) continue;   // it never lands
                 if (!a.landed && tick >= t.landTick) {
                     a.landed = true;
+                    if (t.item == GangItem::FirePot) events.fires.push_back(t.to);
                     if (t.item != GangItem::Keg)
                         for (const GoblinTarget& p : players)
-                            if (p.alive) Hit(state, hits, t.foe, p.player, GangLandingDamage(t, p.feet), t.item);
+                            if (const int16_t amount = GangLandingDamage(t, p.feet); p.alive && amount > 0 && Reaches(ground, t, p.feet))
+                                Hit(state, hits, t.foe, p.player, amount, t.item);
                 }
                 if (!a.landed) continue;
                 if (t.item == GangItem::Keg) {
-                    if (!a.blown && tick >= t.EndTick()) {
-                        a.blown = true;
-                        ++state.kegs;
-                        events.blasts.push_back(t.to);
-                        for (const GoblinTarget& p : players)
-                            if (p.alive) Hit(state, hits, t.foe, p.player, GangLandingDamage(t, p.feet), t.item);
-                    }
+                    if (!a.blown && tick >= t.EndTick()) BlowKeg(a, state, gang, ground, players, hits, events);
                     continue;
                 }
                 const FoeAttack row = GangAttackOf(t.item);
                 if (row.everyTicks == 0 || tick <= t.landTick || tick >= t.EndTick() || (tick - t.landTick) % row.everyTicks != 0) continue;
                 for (const GoblinTarget& p : players)
-                    if (p.alive && InsideGangArea(t, p.feet)) Hit(state, hits, t.foe, p.player, row.lingerDamage, t.item);
+                    if (p.alive && InsideGangArea(t, p.feet) && Reaches(ground, t, p.feet)) Hit(state, hits, t.foe, p.player, row.lingerDamage, t.item);
             }
             std::erase_if(state.areas, [&](const GangArea& a) { return tick >= a.thrown.EndTick() && (a.thrown.item != GangItem::Keg || a.blown); });
         }
 
+        /// The throw of `row` by `g` at `to`, at most a little past the row's reach; its id is not given yet.
+        FoeThrow ThrowAt(const Goblin& g, const FoeAttack& row, glm::vec3 to, uint32_t tick, const GangRules& r) {
+            glm::vec2 flat(to.x - g.feet.x, to.z - g.feet.z);
+            const float length = glm::length(flat);
+            if (length > row.maxRange + 2.0f) {
+                flat *= (row.maxRange + 2.0f) / length;
+                to = glm::vec3(g.feet.x + flat.x, to.y, g.feet.z + flat.y);
+            }
+            FoeThrow t;
+            t.foe = g.id;
+            t.item = row.item;
+            t.from = g.feet + glm::vec3(0.0f, 1.5f, 0.0f);
+            t.to = to;
+            t.launchTick = tick;
+            t.landTick = tick + GangFlightTicks(glm::length(flat), r);
+            t.lifeTicks = row.lifeTicks;
+            return t;
+        }
+
         /// The wind-up ended: the item leaves the hand (a FoeThrow), the cleave lands, the horn sounds.
-        void Launch(Goblin& g, GoblinSet& gang, GangState& state, std::span<const GoblinTarget> players, uint32_t tick,
+        void Launch(Goblin& g, const FoeGround& ground, GangState& state, std::span<const GoblinTarget> players, uint32_t tick,
                     std::vector<GoblinHit>& hits, GangEvents& events, const GangRules& r, float voxelSize) {
             const FoeAttack row = RowOf(g, r);
             ++g.attackSeq;
@@ -162,33 +381,18 @@ namespace vortex::sim {
                 return;
             }
             // A throw: at the target as it stands now (the keg: the densest group), at most a little past the row's reach.
-            glm::vec3 to = row.item == GangItem::Keg ? Cluster(players, g.feet, row.maxRange + 2.0f, g.aim) : g.aim;
-            glm::vec2 flat(to.x - g.feet.x, to.z - g.feet.z);
-            const float length = glm::length(flat);
-            if (length > row.maxRange + 2.0f) {
-                flat *= (row.maxRange + 2.0f) / length;
-                to = glm::vec3(g.feet.x + flat.x, to.y, g.feet.z + flat.y);
+            FoeThrow t = ThrowAt(g, row, row.item == GangItem::Keg ? Cluster(players, g.feet, row.maxRange + 2.0f, g.aim) : g.aim, tick, r);
+            // A wall in the arc at the launch: the ring lies where the item falls, at the wall's foot.
+            if (const float f = ArcBlockedAt(ground, t, 0.0f, 1.0f); f <= 1.0f) {
+                const float before = std::max(0.0f, f - 0.0625f) * static_cast<float>(t.landTick - t.launchTick);
+                t = ThrowAt(g, row, FootOf(ground, GangThrowAt(t, static_cast<float>(tick) + before)), tick, r);
             }
-            FoeThrow t;
-            t.foe = g.id;
-            t.item = row.item;
-            t.from = g.feet + glm::vec3(0.0f, 1.5f, 0.0f);
-            t.to = to;
-            t.launchTick = tick;
-            t.landTick = tick + GangFlightTicks(glm::length(flat), r);
-            t.lifeTicks = row.lifeTicks;
+            t.id = static_cast<uint16_t>(kGangItemFirstId + state.nextItem++ % kGangItemIds);
             state.areas.push_back({t, false, false});
             events.throws.push_back(t);
             ++state.throws;
-            if (row.item == GangItem::Caltrops) {
-                Zone z = ZoneAround(ZoneKind::Chill, to, row.radius, t.landTick, row.lifeTicks, voxelSize);
-                z.strength[0] = r.chillSlowQ;
-                z.strength[1] = static_cast<int16_t>(r.chillTailTicks);
-                events.zones.push_back(z);
-            } else if (row.item == GangItem::Net) {
-                events.zones.push_back(ZoneAround(ZoneKind::Root, to, row.radius, t.landTick, r.netRootTicks, voxelSize));
-            }
-            (void)gang;
+            if (row.item == GangItem::Caltrops) events.zones.push_back({CaltropsZone(t, t.landTick, r, voxelSize), t.id});
+            else if (row.item == GangItem::Net) events.zones.push_back({ZoneAround(ZoneKind::Root, t.to, row.radius, t.landTick, r.netRootTicks, voxelSize), t.id});
         }
 
         /// Starts row `rowIndex` of `g` (its telegraph) at `target`.
@@ -219,7 +423,7 @@ namespace vortex::sim {
                 z.duration = 1;
                 z.strength[0] = r.shovePush;
                 z.strength[1] = r.shoveLift;
-                events.zones.push_back(z);
+                events.zones.push_back({z, 0});
             }
         }
 
@@ -229,6 +433,14 @@ namespace vortex::sim {
             for (const Goblin& g : gang.goblins)
                 if (g.state != GoblinState::Dead && IsWindup(g.action) && RowOf(g, r).area) ++n;
             return n;
+        }
+
+        /// An area of `item` is wound up, in the air or on the ground.
+        bool ItemIsOut(const GoblinSet& gang, const GangState& state, GangItem item, uint32_t tick, const GangRules& r) {
+            return std::any_of(state.areas.begin(), state.areas.end(), [&](const GangArea& a) { return a.thrown.item == item && tick < a.thrown.EndTick(); }) ||
+                   std::any_of(gang.goblins.begin(), gang.goblins.end(), [&](const Goblin& g) {
+                       return g.state != GoblinState::Dead && IsWindup(g.action) && RowOf(g, r).item == item;
+                   });
         }
     }
 
@@ -319,6 +531,131 @@ namespace vortex::sim {
         return n;
     }
 
+    const char* ToString(ThrowFate fate) {
+        switch (fate) {
+        case ThrowFate::None: return "thrown";
+        case ThrowFate::Doused: return "doused";
+        case ThrowFate::SetOff: return "set off";
+        case ThrowFate::Shoved: return "shoved";
+        case ThrowFate::Burnt: return "burnt";
+        case ThrowFate::Blocked: return "blocked";
+        case ThrowFate::Cleared: return "cleared";
+        }
+        return "?";
+    }
+
+    glm::vec3 GangThrowAt(const FoeThrow& t, float tick) {
+        const float flight = static_cast<float>(std::max(1u, t.landTick - t.launchTick));
+        const float f = std::clamp((tick - static_cast<float>(t.launchTick)) / flight, 0.0f, 1.0f);
+        const float rise = kLobRise + kLobRisePerMetre * glm::length(t.to - t.from);
+        return glm::mix(t.from, t.to, f) + glm::vec3(0.0f, 4.0f * rise * f * (1.0f - f), 0.0f);
+    }
+
+    std::vector<SpellStopper> GangKegTargets(const GangState& state, uint32_t tick) {
+        std::vector<SpellStopper> out;
+        for (const GangArea& a : state.areas)
+            if (a.thrown.item == GangItem::Keg && !a.blown && a.thrown.id != 0)
+                out.push_back({a.thrown.id, GangThrowAt(a.thrown, static_cast<float>(tick)), kKegRadius, kKegHeight});
+        return out;
+    }
+
+    std::vector<SpellStopper> GangItemStoppers(const GangState& state, const SpellTable& table, const SpellCast& cast, uint32_t tick) {
+        const Element element = ElementOf(cast.spell);
+        if (cast.player == 0 || (element != Element::Thermal && element != Element::Frost)) return {};
+        std::vector<SpellStopper> out;
+        const glm::vec3 eye(cast.eye), d = glm::normalize(cast.dir);
+        const uint8_t own = table.spells[cast.spell].speedMs;
+        const float metresPerTick = std::max(1.0f, static_cast<float>(own != 0 ? own : table.forms[static_cast<size_t>(FormOf(cast.spell))].speedMs)) / 60.0f;
+        for (const GangArea& a : state.areas) {
+            const FoeThrow& t = a.thrown;
+            if (a.blown || t.id == 0 || tick >= t.EndTick()) continue;
+            if (!IsFlying(a, tick)) {
+                if (t.item == GangItem::Keg) out.push_back({t.id, t.to, kKegRadius, kKegHeight});
+                continue;
+            }
+            if (element != Element::Thermal && t.item != GangItem::Keg) continue;
+            // From where it is now to where it is when the projectile gets there: the nearest pass of the aim.
+            float best = kAimSlack, along = -1.0f;
+            const uint32_t last = std::min(t.landTick - 1u, tick + table.maxFlightTicks);
+            for (uint32_t k = tick; k <= last; ++k) {
+                const glm::vec3 p = GangThrowAt(t, static_cast<float>(k)) - eye;
+                const float s = glm::dot(p, d);
+                if (s < 0.0f || static_cast<float>(k - tick) > s / metresPerTick + 1.0f) continue;
+                // Only a keg takes a counter on the ground: what lands before the projectile arrives does not stop it.
+                if (t.item != GangItem::Keg && static_cast<float>(tick) + s / metresPerTick >= static_cast<float>(t.landTick)) continue;
+                if (const float off = glm::length(p - d * s); off < best) {
+                    best = off;
+                    along = s;
+                }
+            }
+            if (along >= 0.0f) out.push_back({t.id, eye + d * along - glm::vec3(0.0f, 0.5f, 0.0f), 0.5f, 1.0f});
+        }
+        return out;
+    }
+
+    namespace {
+        void NoteCounter(GangState& state, uint16_t item, SpellId spell, uint8_t by, uint32_t tick) {
+            CounterKind kind = CounterKind::Heat;
+            switch (ElementOf(spell)) {
+            case Element::Thermal: break;
+            case Element::Frost: kind = CounterKind::Cold; break;
+            case Element::Pressure: kind = CounterKind::Force; break;
+            case Element::Metal: return;   // iron does nothing to them
+            }
+            state.counters.push_back({item, kind, by, tick});
+        }
+    }
+
+    bool NoteGangDamage(GangState& state, const SpellDamage& damage, uint32_t tick) {
+        if (!IsGangItemId(damage.goblin)) return false;
+        NoteCounter(state, damage.goblin, damage.spell, damage.source, tick);
+        return true;
+    }
+
+    void NoteGangStop(GangState& state, const CastSpellResult& result, SpellId spell, uint8_t player) {
+        if (result.refusal == SpellRefusal::None && IsGangItemId(result.stats.stoppedGoblin))
+            NoteCounter(state, result.stats.stoppedGoblin, spell, player, result.runTick + result.flightTicks);
+    }
+
+    void NoteGangZones(GangState& state, const CastContext& ctx, const ZoneSet& zones, float voxelSize, uint32_t tick) {
+        if (state.areas.empty()) return;
+        for (const Zone& z : zones.All()) {
+            if (z.startTick > tick || tick >= z.EndTick()) continue;
+            CounterKind kind = CounterKind::Cold;
+            if (z.kind == ZoneKind::Lift) kind = CounterKind::Lift;
+            else if (z.kind == ZoneKind::Shove || z.kind == ZoneKind::Impulse) kind = CounterKind::Gust;
+            else if (z.kind != ZoneKind::Chill) continue;
+            const auto owner = ctx.zoneOwners.find(z.zoneId);
+            if (owner == ctx.zoneOwners.end() || owner->second.caster == 0) continue;
+            glm::ivec3 lo, hi;
+            ZoneBoundsQ(z, lo, hi);
+            const glm::vec3 middle = glm::vec3(lo + hi) * 0.5f * (voxelSize / 16.0f);
+            for (const GangArea& a : state.areas) {
+                const FoeThrow& t = a.thrown;
+                if (!a.landed || t.id == 0 || tick >= t.EndTick()) continue;
+                // The area's point nearest to the zone's middle (of a keg: the keg), at the zone's height where the area has it.
+                const glm::vec2 d(middle.x - t.to.x, middle.z - t.to.z);
+                const float l = glm::length(d), reach = t.item == GangItem::Keg ? kKegRadius : GangItemRadius(t.item);
+                const glm::vec2 near = l > reach ? d * (reach / l) : d;
+                const glm::vec3 at(t.to.x + near.x, std::clamp(middle.y, t.to.y, t.to.y + kHalfHeight), t.to.z + near.y);
+                if (ZoneShapeHolds(z, voxel::MetresToQ(glm::dvec3(at), voxelSize))) state.counters.push_back({t.id, kind, owner->second.caster, tick});
+            }
+        }
+    }
+
+    float SmokeBlind(const FoeThrow& thrown, const glm::vec3& feet, uint32_t tick) {
+        if (thrown.item != GangItem::Smoke || thrown.fate == ThrowFate::Burnt || tick < thrown.landTick || !InsideGangArea(thrown, feet)) return 0.0f;
+        if (tick < thrown.EndTick()) return 1.0f;
+        const uint32_t after = tick - thrown.EndTick();
+        return after >= kBlindFadeTicks ? 0.0f : 1.0f - static_cast<float>(after) / static_cast<float>(kBlindFadeTicks);
+    }
+
+    void SetGangAreaZone(GangState& state, uint16_t item, uint16_t zoneId) {
+        if (item == 0) return;
+        for (GangArea& a : state.areas)
+            if (a.thrown.id == item) a.zoneId = zoneId;
+    }
+
     GoblinSet MakeGang(const glm::vec3& camp, uint16_t firstId, GangState& state) {
         GoblinSet set;
         set.firstId = firstId;
@@ -370,7 +707,7 @@ namespace vortex::sim {
         if (gang.goblins.empty()) return;
         const float voxelSize = world.VoxelSize();
         // The areas act whatever the members do (a keg's fuse burns on when its powderman dies).
-        StepAreas(state, players, tick, hits, events);
+        StepAreas(state, gang, world, players, tick, hits, events, r);
 
         // Re-forming: someone dead and no player near the camp for respawnTicks.
         bool someoneNear = state.roving;   // [foe-4] on a trail the rover decides: it parks the gang nobody is near
@@ -475,6 +812,16 @@ namespace vortex::sim {
                 for (uint32_t& next : g.nextUse) next = std::max(next, tick + 20u * static_cast<uint32_t>(index));   // they do not all throw at once
                 SetState(g, GoblinState::Chase, tick);
             }
+            // [foe-7] The lookout covers the leader: it turns to the player who hit it.
+            if (g.kind == FoeKind::Lookout && g.action == GoblinAction::None && (g.state == GoblinState::Chase || g.state == GoblinState::Attack)) {
+                const auto leader = std::find_if(gang.goblins.begin(), gang.goblins.end(), [](const Goblin& o) { return o.kind == FoeKind::Leader; });
+                if (leader != gang.goblins.end() && leader->state != GoblinState::Dead && leader->hurtTick != 0 && tick - leader->hurtTick <= r.guardTicks &&
+                    leader->target != 0 && leader->target != g.target && Find(players, leader->target) != nullptr) {
+                    g.target = leader->target;
+                    g.seenTick = leader->hurtTick;
+                    ++state.guards;
+                }
+            }
             if (g.target != 0 && g.target == state.alertTarget) g.seenTick = std::max(g.seenTick, state.alertTick);
             const GoblinTarget* target = g.target != 0 ? Find(players, g.target) : nullptr;
             if (target != nullptr) ScaleForParty(g, players, r.partyRadius);   // [foe-2] the leader grows with the party it fights
@@ -489,9 +836,14 @@ namespace vortex::sim {
                     }
                     if (tick < g.actionEnd) continue;
                     const FoeAttack row = RowOf(g, r);
-                    Launch(g, gang, state, players, tick, hits, events, r, voxelSize);
+                    Launch(g, ground, state, players, tick, hits, events, r, voxelSize);
                     g.action = row.item == GangItem::Cleave ? GoblinAction::Cleave : row.item == GangItem::Horn ? GoblinAction::Horn : GoblinAction::Throw;
                     g.actionEnd = tick + row.recoverTicks;
+                    if (row.item == GangItem::Smoke) {   // [foe-7] behind its smoke it runs to a flank
+                        state.flankUntil = g.actionEnd + r.flankTicks;
+                        state.flankSide = static_cast<int8_t>(-state.flankSide);
+                        ++state.flanks;
+                    }
                     continue;
                 }
                 if (tick < g.actionEnd) continue;
@@ -542,8 +894,16 @@ namespace vortex::sim {
                 for (uint8_t k = 0; k < def.attackCount && !started; ++k) {
                     const FoeAttack& row = def.attacks[k];
                     if (tick < g.nextUse[k] || distance < row.minRange || distance > row.maxRange || !level) continue;
-                    if (row.area && ReservedAreas(gang, state, tick, r) >= r.areaCap) {
+                    // [foe-7] The last free area goes to an item that is not out yet: two potters never keep the keg and the smoke away.
+                    const uint32_t reserved = row.area ? ReservedAreas(gang, state, tick, r) : 0u;
+                    if (row.area && (reserved >= r.areaCap || (reserved + 1 == r.areaCap && ItemIsOut(gang, state, row.item, tick, r)))) {
                         ++state.capped;
+                        continue;
+                    }
+                    // [foe-7] A wall early in the arc: it waits for a clear throw.
+                    if (row.item != GangItem::Cleave && ArcBlockedAt(ground, ThrowAt(g, row, target->feet, tick, r), 0.0f, 1.0f) <= 0.8f) {
+                        g.nextUse[k] = tick + kHoldTicks;
+                        ++state.held;
                         continue;
                     }
                     StartRow(g, k, row, *target, tick, state, events, r, voxelSize);
@@ -553,7 +913,10 @@ namespace vortex::sim {
                 // Keep the role's range: close in, back off, or step sideways while in it.
                 glm::vec2 move(0.0f);
                 float speed = def.speed;
-                if (distance > def.keepMax) {
+                const bool flank = g.kind == FoeKind::Lookout && tick < state.flankUntil && distance > 1.0e-3f;
+                if (flank) {
+                    move = glm::vec2(-d.y, d.x) / distance * static_cast<float>(state.flankSide) * r.flankSpeed * dt;
+                } else if (distance > def.keepMax) {
                     move = d / distance * std::min(speed * dt, distance - def.keepMax + 0.2f);
                     SetState(g, GoblinState::Chase, tick);
                 } else if (distance < def.keepMin && distance > 1.0e-3f) {
@@ -565,6 +928,8 @@ namespace vortex::sim {
                 if (glm::length(move) > 1.0e-5f) {
                     const glm::vec2 next = glm::vec2(g.feet.x, g.feet.z) + move;
                     if (glm::length(next - glm::vec2(state.camp.x, state.camp.z)) <= r.leash) g.moving = ground.Move(g, move, body);
+                    if (flank && !g.moving) state.flankSide = static_cast<int8_t>(-state.flankSide);
+                    if (flank && g.moving) g.yaw = YawToward(move);
                 }
                 break;
             }

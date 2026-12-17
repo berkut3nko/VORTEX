@@ -269,7 +269,7 @@ namespace vortex::net {
                 m_Pilot->SetCanCast((f.charges > 0 || f.maxCharges == 0) && c.Player().cooldownTicks == 0);
             }
             // [chr-3] A dungeon bot's enemies are the living goblins of the last GoblinStates.
-            if (act && m_Settings.dungeon && !dead) {
+            if (act && (m_Settings.dungeon || m_Settings.foes) && !dead) {
                 std::vector<PilotTarget> enemies;
                 for (const GoblinRecord& g : c.Goblins().goblins) {
                     const auto state = static_cast<sim::GoblinState>(g.flags & GoblinRecord::kStateMask);

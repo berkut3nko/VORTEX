@@ -75,6 +75,9 @@
 // FILE (read at the start, written on a change); --bot-quests lets bot 0 finish the map's chain (after --bot-puzzle).
 // --boss-party SECONDS (engine/docs/design/summit-tower.md "The scripted party"): every bot is put into the summit tower's gallery,
 // climbs the last stair and fights the dragon until it is slain; the run fails when that takes longer.
+// The smugglers ([foe-7], engine/docs/design/enemies.md): --bot-gang puts every bot 16 m from the gang, fights it for a minute
+// (a bot that died is put back), then stands 70 m away until its fires are out. The run fails without a hit on a bot,
+// without a hit on the gang, or with a prediction snap that no teleport or respawn made.
 // Puzzles ([pz-2], engine/docs/design/puzzles.md): --bot-puzzle NAME|all lays the named puzzle templates on level ground 50 to
 // 110 m from the spawn; every bot is put at each in turn, bot 0 plays its solution with player inputs, the others watch.
 // The run fails unless every puzzle is solved within a minute and every bot then holds every device as the server does.
@@ -353,7 +356,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
         std::fprintf(stderr, "usage: vortex_server --session <file> [--listen [PORT]] [--bind ADDR] [--seconds S] [--exit-when-empty] "
                              "[--room HEX | --new-room] [--ticks N] [--drill N] [--clients N] [--enet] [--join-step K] [--loss P] "
                              "[--delay-ms D] [--jitter-ms J] "
-                             "[--boss-party SECONDS] [--outage-ms A,B] [--threads T] [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-through] [--bot-hold P] [--bot-puzzle NAME|all] [--bot-quests] [--quests FILE] [--realtime] "
+                             "[--boss-party SECONDS] [--outage-ms A,B] [--threads T] [--stand] [--no-jumps] [--bot-casts N] [--bot-crates N] [--bot-use P] [--bot-through] [--bot-hold P] [--bot-puzzle NAME|all] [--bot-quests] [--bot-gang] [--quests FILE] [--realtime] "
                              "[--hash-out <file>] [--drill-after N] [--drill-delay S] [--drill-sites K] [--drill-every T] "
                              "[--client-window N] [--walk-across] [--precasts N] [--memory] [--max-join-p99-ticks N] "
                              "[--bot-broken-chunk N[:X,Y,Z]] [--bot-broken-generator N] [--timeline FILE] [--broken-chunk-candidate] [--terrain-bulk-ceiling KIB] [--bulk-window-floor KIB] [--pacer-delivery-interval S] "
@@ -561,6 +564,11 @@ int RunServer(int argc, char** argv, uint32_t run) {
     const uint32_t bossSeconds = static_cast<uint32_t>(Number(args, "--boss-party", 0));
     if (bossSeconds > 0 && (clientCount == 0 || !session.boss)) {
         Log::Error("--boss-party needs --clients 1 or more and a session with boss = 1");
+        return 2;
+    }
+    const bool botGang = args.Has("--bot-gang");   // [foe-7]
+    if (botGang && clientCount == 0) {
+        Log::Error("--bot-gang needs --clients 1 or more");
         return 2;
     }
     const bool stand = args.Has("--stand") || !puzzleNames.empty() || botQuests || bossSeconds > 0;
@@ -1511,6 +1519,105 @@ int RunServer(int argc, char** argv, uint32_t run) {
             }
         }
     };
+    // [foe-7] --bot-gang: to the gang, a minute's fight, away from it.
+    constexpr uint32_t kGangFightTicks = 3600, kGangRestTicks = 900, kGangArriveTicks = 3600;
+    constexpr uint32_t kSnapGrace = 180;   // a teleport's and a respawn's own snap
+    struct GangBot {
+        uint32_t quietUntil = 0;
+        uint8_t life = 0;
+        uint64_t snaps = 0;
+    };
+    std::vector<GangBot> gangBots(bots.size());
+    uint32_t gangStage = 0, gangSince = 0, gangReturns = 0;
+    uint64_t gangSnaps = 0;
+    bool gangDone = !botGang, gangOk = true;
+    auto gangStep = [&] {
+        if (gangDone) return;
+        for (const BotClient& b : bots)
+            if (!b.bot || !b.bot->GetSimulation() || b.bot->GetClient().State() != net::ClientState::Playing) return;
+        const uint32_t tick = server.TickNumber();
+        const std::optional<glm::vec3> at = server.GangAt();
+        if (!at || !server.Region().land) {
+            Log::Error("Gang: bots: the session has no smugglers on a land map (gangs = 1)");
+            gangDone = true;
+            gangOk = false;
+            return;
+        }
+        const voxel::LandGeneratorSettings land = sim::RegionLandSettings(server.Region(), *server.Region().land, server.Simulation().WorldMaterialIds());
+        const auto feetOf = [&](size_t i) { return server.GetPlayer(bots[i].bot->GetClient().Slot()).value_or(sim::PlayerState{}).position; };
+        const auto away = [&](size_t i) { return glm::length(glm::vec2(feetOf(i).x - at->x, feetOf(i).z - at->z)); };
+        const auto put = [&](size_t i, float metres) {
+            const float a = 0.9f * static_cast<float>(i);
+            const glm::vec2 p = glm::vec2(at->x, at->z) + metres * glm::vec2(std::cos(a), std::sin(a));
+            server.TeleportPlayer(bots[i].bot->GetClient().Slot(), {p.x, voxel::LandHeight(*server.Region().land, land, p.x, p.y) + voxel::kMaxLandRelief + 0.5f, p.y});
+            gangBots[i].quietUntil = tick + kSnapGrace;
+        };
+        const auto next = [&](uint32_t stage) {
+            gangStage = stage;
+            gangSince = tick;
+        };
+        for (size_t i = 0; i < bots.size(); ++i) {
+            GangBot& g = gangBots[i];
+            const net::Client& c = bots[i].bot->GetClient();
+            if (c.Fight().lifeSeq != g.life) {
+                g.life = c.Fight().lifeSeq;
+                g.quietUntil = tick + kSnapGrace;
+            }
+            const uint64_t snaps = c.Prediction().snaps;
+            if (gangStage > 0 && tick >= g.quietUntil) gangSnaps += snaps - g.snaps;
+            g.snaps = snaps;
+        }
+        if (gangStage == 0) {
+            bool ready = server.GangRover().present;
+            for (size_t i = 0; i < bots.size(); ++i) {
+                if (away(i) > 30.0f) {
+                    ready = false;
+                    if (tick % 60 == 0) put(i, 16.0f);
+                }
+                ready = ready && bots[i].bot->GetClient().Predicting() && tick >= gangBots[i].quietUntil;
+            }
+            if (ready) {
+                Log::Info("Gang: bots: {} at the gang at ({:.1f}, {:.1f}, {:.1f}) m at tick {}", bots.size(), at->x, at->y, at->z, tick);
+                for (const BotClient& b : bots) {
+                    b.bot->SetWaypoints({glm::vec2(at->x, at->z)}, true);
+                }
+                next(1);
+            } else if (tick - gangSince > kGangArriveTicks) {
+                Log::Error("Gang: bots: NOT at the gang after 60 s");
+                gangDone = true;
+                gangOk = false;
+            }
+        } else if (gangStage == 1) {
+            for (size_t i = 0; i < bots.size(); ++i)
+                if (tick % 60 == 0 && !bots[i].bot->GetClient().Fight().dead && away(i) > 50.0f) {
+                    put(i, 16.0f);
+                    ++gangReturns;
+                }
+            // The gang alone attacks in the first half, so that every item gets thrown; then the bots strike back.
+            if (tick - gangSince == kGangFightTicks / 2)
+                for (const BotClient& b : bots) b.bot->FightFoes(true);
+            if (tick - gangSince < kGangFightTicks) return;
+            for (size_t i = 0; i < bots.size(); ++i) {
+                bots[i].bot->FightFoes(false);
+                put(i, 70.0f);
+                const glm::vec3 feet = feetOf(i);
+                bots[i].bot->SetWaypoints({glm::vec2(feet.x, feet.z)}, false);
+            }
+            next(2);
+        } else if (tick - gangSince >= kGangRestTicks && (tick - gangSince) % 60u == 0) {
+            // The simulated ticks run ahead of the wall clock: the run ends when a zone holds every client's whole box, or
+            // the last comparison meets chunks that still load.
+            for (const BotClient& b : bots)
+                if (const net::Client& c = b.bot->GetClient(); !c.Synced() || !server.Hash(c.SyncWindow()).Complete()) return;
+            const net::ServerStats& s = server.Stats();
+            gangOk = s.gangHits > 0 && s.gangDamageTaken > 0 && gangSnaps == 0;
+            const std::string line = std::format("Gang: bots: fought {} s: {} hits for {} hp, {} hp dealt to the gang, {} deaths, {} returns, {} craters, {} fires, {} snaps", kGangFightTicks / 60u,
+                                                 s.gangHits, s.gangDamage, s.gangDamageTaken, s.deaths, gangReturns, s.gangCraters, s.gangFires, gangSnaps);
+            if (gangOk) Log::Info("{}", line);
+            else Log::Error("{} - the run fails", line);
+            gangDone = true;
+        }
+    };
     // One pass: the server's due ticks (one simulated tick, or what the wall clock gives), then the bots.
     auto pass = [&] {
         const auto passStart = std::chrono::steady_clock::now();
@@ -1771,13 +1878,14 @@ int RunServer(int argc, char** argv, uint32_t run) {
                 if (!b.bot || !b.bot->Siege() || (!b.bot->Siege()->Defender() && b.bot->Siege()->ReachedTick() == 0)) return false;
             return true;
         };
-        while ((untilRoundEnd ? !roundOver() : (server.TickNumber() < ticks || walking() || castleBusy() || bossBusy() || (puzzleBusy() && server.TickNumber() < 72000))) && !g_Stop) {
+        while ((untilRoundEnd ? !roundOver() : (server.TickNumber() < ticks || walking() || castleBusy() || bossBusy() || (puzzleBusy() && server.TickNumber() < 72000) || (!gangDone && server.TickNumber() < 36000))) && !g_Stop) {
             if (untilRoundEnd && server.TickNumber() >= ticks) break;
             if (siegeDone()) break;
             pass();
             castleDrillStep();
             puzzleStep();
             bossStep();
+            gangStep();
             if (server.Failed()) break;          // the session has ended (logged); report and exit 1
             // [wp-7] With end_session the round's end ends the session: Tick does nothing more, so the tick
             // count never reaches --ticks (a run of --fight without --until-round-end waited for ever).
@@ -2203,6 +2311,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
     }
     if (const std::string quests = server.QuestLine(); !quests.empty()) Log::Info("{}", quests);
     worldOk = worldOk && bossOk;
+    if (botGang) worldOk = worldOk && gangDone && gangOk;
     if (botQuests) worldOk = worldOk && questsDone && questsOk && !puzzleBusy();
     // [castle-8] The event's line, and --castle-drill went through every step.
     if (!server.CastleWorldLine().empty()) Log::Info("{}", server.CastleWorldLine());
