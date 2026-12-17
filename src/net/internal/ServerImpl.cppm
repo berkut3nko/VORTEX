@@ -31,6 +31,7 @@ module;
 module vortex.net:server_impl;
 
 import vortex.core;
+import vortex.fx;
 import vortex.math;
 import vortex.voxel;
 import vortex.physics;
@@ -193,6 +194,8 @@ namespace vortex::net {
             bool joined = false;
             bool closing = false;         ///< refused: disconnect once the refusal is delivered
             bool goblinsSent = false;     ///< [chr-3] its last GoblinStates held goblins
+            bool bossSent = false;        ///< it has the boss's view (its health too, unless it was far off when that changed)
+            bool bossHeard = false;       ///< it had the view once since it joined
             uint8_t slot = 0;
             uint32_t sentUpTo = 0;        ///< last opSeq handed to the transport for it
             uint32_t connectTick = 0;     ///< Hello timeout
@@ -1176,6 +1179,9 @@ namespace vortex::net {
         /// with `install`, made by the generator and installed whole in every sim zone whose window holds it (its edits
         /// forgotten, its hash stale). Returns the encoded chunk (empty without `install`).
         std::vector<uint8_t> MakeChunkPristine(const glm::ivec3& c, bool install);
+        /// Takes the current zone's bodies at places `in` holds (mechanisms, their chains and held bodies stay) and the
+        /// ropes anchored there or holding one of them. `resting`: only bodies at rest. How many of each.
+        std::pair<uint32_t, uint32_t> ClearBodies(const std::function<bool(const glm::dvec3&)>& in, bool resting);
         /// Whether a sim zone's window holds chunk `c`.
         bool AnyZoneHolds(const glm::ivec3& c) const;
         /// [world-5] Whether every sim zone whose window holds chunk `c` has a free store slot (a made-again chunk may be dense).
@@ -1259,6 +1265,9 @@ namespace vortex::net {
         void SendGoblins();
         /// [chr-4] Cancels the slam zone of a chief that died (or lost its wind-up) before the slam landed; forgets landed ones.
         void CancelDeadSlams();
+        /// Ends a zone early at `endTick`, or at its start when that is later: a client refuses an end before the start, and a
+        /// zone that ends at its start acts on no tick. False when the zone is gone.
+        bool EndZoneEarly(uint16_t zoneId, uint32_t endTick);
         void GoblinBlast(const sim::ActionRequest& request, const voxel::SphereQ& sphere);
         void DealGoblinDamage(const sim::DamageEvent& event);
         void StepPveLives();                                 // [pve] respawns and the slow regeneration
@@ -1300,6 +1309,46 @@ namespace vortex::net {
         /// The foe set that holds `id`: the dungeon's or the gang's (nullptr: none).
         sim::GoblinSet* FoeSetOf(uint16_t id);
         void PveRespawn(uint8_t slot);
+
+        // --- the dragon of the summit tower (engine/docs/design/summit-tower.md "The fight"; ServerBoss.cpp) ---------
+        // One boss at the session key `boss`, stepped after the gang in the sim zone that holds the arena (no zone of its
+        // own: the rules of the event hold on the arena, wherever its players' zones lie).
+        sim::Boss boss;
+        sim::BossRules bossRules;
+        sim::BossArena bossArena;
+        fx::DragonRoute bossRoute;        ///< the ambient dragon's: where it comes from and goes to
+        sim::BossView bossSent;           ///< the view the clients have
+        bool bossOn = false;
+        uint32_t bossDead = 0;            ///< bit: slot of a player who died in the fight and has not come back
+        std::vector<glm::ivec3> bossReset;   ///< edited chunks of the arena still to make again
+        uint32_t bossRescans = 0, bossRescanTick = 0;   ///< looks again for what changed after the list was made
+        uint16_t bossStompZone = 0;       ///< the landing's push on its way: cancelled when the dragon dies first
+        struct BossStats {
+            uint32_t damage = 0, deaths = 0, rescues = 0, sealMoves = 0, resets = 0, resetChunks = 0, messages = 0;
+            uint64_t bytes = 0, steps = 0;
+            double stepSeconds = 0.0, stepMax = 0.0;
+        } bossStats;
+        void StartBoss();
+        void PlaceBoss(const sim::BossArena& arena);
+        void StepBoss();
+        void BossRescue(uint8_t player);
+        /// Puts a living player to `feet` as a new life's place, with the health and the protection it has.
+        void BossMove(Peer& p, const glm::dvec3& feet);
+        /// The player leaves: the next one of its slot takes no part in the fight.
+        void BossLeave(uint8_t slot);
+        /// The edited chunks of the fight's box, the highest first.
+        std::vector<glm::ivec3> BossEditedChunks() const;
+        /// Two players of the running fight: their spells spare each other as a party's do.
+        bool BossAllies(uint8_t a, uint8_t b) const;
+        void BossDeath(uint8_t slot);
+        /// Where a player who died in the fight comes back (once): the gallery.
+        std::optional<glm::dvec3> BossSpawn(uint8_t slot);
+        std::vector<sim::SpellStopper> BossVolumes() const;
+        void DealBossDamage(const sim::DamageEvent& event);
+        void DriveBossSeal();
+        void BeginBossReset();
+        void StepBossReset();
+        void SendBoss();
 
         // --- mechanisms and holding ([mech-1], docs/design/mechanisms.md; ServerMechanisms.cpp) ---------------------
         // Order per tick: StepPlayers (PoseMechanisms and PushOutOfMechanisms before each StepPlayer; after it the

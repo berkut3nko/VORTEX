@@ -131,7 +131,7 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   (`SpellTable::fireballCurve`, magic.md "The Fireball's charge curve": damage, area and mana from a tap's 400 permille
   and 4 mana to 3000 and 12 at 120 ticks, `sim::ChargedDef`, `sim::SpellManaCostAt`); the server captures Spell edges
   at most `castBurst` at once and one per gap of its own ticks ("The cast rate"); and no spell kills from full health at its largest
-  scale. Flow, Plume and Burst projectiles stop at the first enemy capsule (a player or a `sim::SpellStopper` goblin);
+  scale. Flow, Plume and Burst projectiles stop at the first enemy capsule (a player or a `sim::SpellStopper` foe; one with a `velocity` is met on its way);
   Pierce hits every enemy on its line once; the caster, its team, its party and players of no team (`kNoTeam`) never stop a spell,
   except that under `pvp` (`SpellCast::pvp`, fight.md "Open-world PvP") players of no team outside the party are enemies. The server tests the
   players where they are when the cast runs (no rewind). While the Charge button is held the input's spell byte names
@@ -246,6 +246,13 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   server after each player's step and in the offline game, from `sim::HeadUnderWater` (the voxel at the eye). Its damage is
   `DamageCause::Drown` (11) through `DealDamage`, wherever players have lives (`Server::Impl::Lives`), in every round
   phase. The client shows the owner block's `breath` and predicts nothing. `Breath.*`.
+- The dragon of the summit tower ([tower-4], `engine/docs/design/summit-tower.md` "The fight"): `sim::StepBoss` is the only
+  function that moves its state, on the server in the sim zone that holds the arena's middle, offline in the game. A client holds `sim::BossView` (`BossStatus`)
+  and takes the pose, the tells, the fire and the volumes from it and the tick (`sim::BossStanceAt`, `sim::BossStoppers`), so a new moving part is a function of the two or a
+  field of the view. Its damage is `DamageCause::Boss` (12) through `DealDamage`, with no attacker; damage to it
+  comes as `sim::kBossId` (3001) and counts from a member only. The stomp's push is an Impulse zone sent `BossRules::stompLead` (45) ticks ahead. The arena is made new in place
+  from the generator after a fight (`MakeChunkPristine`), bodies and ropes first. The roof seal is the fight's (`sim::DoorSet::DriveSeal`). `Boss.*`,
+  `BossSession.*`, `GoblinWire.*`, gate G42.
 - Traps ([trap-1], `engine/docs/design/traps.md`): a trap's strike is `DamageCause::Trap` (8) through `DealDamage`, with
   no attacker and no credit; it counts where a goblin's does (`sim::IsFoeCause`: a `Live` round, or a sandbox with
   `pve`). A swinging blade (`MechanismKind::Blade`, a door-set mechanism on a cycle) strikes on its bottom ticks
@@ -292,7 +299,7 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   `KillNotice`, [chr-3]'s `GoblinStates`, [castle-7]'s `SiegeMark`), `sim::DamageCause`, `sim::GameMode`, `sim::RoundPhase`, `sim::RoundEnd`, [mech-1]'s `sim::UseResult` and `sim::HoldEnd`, the refusal, template
   (`sim::RegionTemplateId`) and generator values, `EntityKind` (with [mech-1]'s `Mechanism`), `scene::DespawnReason`, `PlayerButton`,
   `ChunkRequestReason`, `TerrainCode`, and the order of `net::ForEachEnteringChunk` (a `TerrainAck` codes the
-  entering cells in it). Any byte change bumps `net::kProtocolVersion` (42: [foe-5] `RosterEntry::look`; 41: [swim-1] `DamageCause::Drown` 11 and the owner block's `breath`; 38: [pz-3] `Hello::name` and `QuestState` 33; 37: [pz-2] `MechanismKind` 7-11 with the puzzle block; 36: Ice Peaks' `DamageCause::Frost` 10 and `Map_Spike` 17; 35: `Welcome::maxWindowChunks`, the client window limit; 34: [trap-1] `DamageCause::Trap` 8, `MechanismKind` 12 `Drop` and 16 `Blade`; 33: [foe-2] / [foe-3] the record's kind byte, `FoeThrows` 32, the gang's actions, `DamageCause::Gang` 9; 32: [spread-S2] `Map_Burn` 16 and more Turning maps; 31: a zone's spared players, `Zone::spared`; 30: the owner block's fight flag `kLeashed` 8; 27: [castle-6]'s castle tail, side tag, `SpawnChoice` 30,
+  entering cells in it). Any byte change bumps `net::kProtocolVersion` (43: [tower-4] `BossStatus` 34 and `DamageCause::Boss` 12; 42: [foe-5] `RosterEntry::look`; 41: [swim-1] `DamageCause::Drown` 11 and the owner block's `breath`; 38: [pz-3] `Hello::name` and `QuestState` 33; 37: [pz-2] `MechanismKind` 7-11 with the puzzle block; 36: Ice Peaks' `DamageCause::Frost` 10 and `Map_Spike` 17; 35: `Welcome::maxWindowChunks`, the client window limit; 34: [trap-1] `DamageCause::Trap` 8, `MechanismKind` 12 `Drop` and 16 `Blade`; 33: [foe-2] / [foe-3] the record's kind byte, `FoeThrows` 32, the gang's actions, `DamageCause::Gang` 9; 32: [spread-S2] `Map_Burn` 16 and more Turning maps; 31: a zone's spared players, `Zone::spared`; 30: the owner block's fight flag `kLeashed` 8; 27: [castle-6]'s castle tail, side tag, `SpawnChoice` 30,
   `Held` 15 and `Leave` 7; 26: the charged casts' `PlayerButton_Charge` 64,
   the owner block's `spellCharge`, the remote record's `charge`, `CastFx::charge`; 25: the kill marker's `killSeq`, [chr-4]'s 22 B
   goblin record, [castle-6]'s Muster and Broken, [castle-7]'s `SiegeMark` 31; 23 and 24 are retired). The values: `net/Wire.cppm`

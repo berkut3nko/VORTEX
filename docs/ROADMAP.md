@@ -20,6 +20,14 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[tower-4] the dragon fight on the summit tower (2026-12-17, branch `feature/boss-fight`):** built, reviewed by an assistant, not by the
+  owner; owner check 91, gate G42. The owner: "dragon will flight around tower and attach to edges of tower, some times stand on on top to charge
+  powerfull attack compelling player to active jump with spells and dash". The server's dragon flies its lap and burns strips of the floor, clings to the rim to
+  bite and breathe, and lands in the middle: 3 s later the whole floor burns, and an island burns 2.5 s after the first foot on it. 3
+  phases, health by the party's size, the roof seal, the dead back in the gallery after 10 s, the arena made new after a loss or a win. Offline the same
+  functions. Protocol 43 (`BossStatus`, `DamageCause::Boss`); no player rule change. A scripted party of 4 kills it in 190 s with loss and delay. A
+  projectile now meets a flying foe on its way, so a shot is led ([design/magic.md](design/magic.md) "Enemies stop spells"). Missing: a recorded roar, a reward.
+  [design/summit-tower.md](design/summit-tower.md) "The fight".
 - **[foe-5] the smugglers' loot (2026-12-16, branch `feature/foe-roving`):** built, reviewed by an assistant, not by the
   owner; owner check 88. The leader's fall gives a tally and a key to every player near who hurt the gang. The key opens
   the cache in the ruined hall: a page of lore and the smugglers' hood, which every player sees. 3 crates of goods fall
@@ -40,7 +48,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   2026-12-16, reviewed by an assistant; owner check 86. The owner: "prepare top of Summit tower for boss fight location", and for the fight: the dragon flies
   round the tower, clings to its edges, and stands on the top for a charged attack that the players avoid with jumps, spells and dashes. A round floor
   of 44 m on struts and 4 stone horns over the keep, a gallery under it where the party gathers, 4 cling places on the rim, 8 islands over
-  the fire, 2 ledges that catch a fall, a perch over the door, one last stair with a place for [ascent-1]'s roof seal. The boss is [tower-4].
+  the fire, 2 ledges that catch a fall, a perch over the door, one last stair with a place for [ascent-1]'s roof seal. The boss is [tower-4] (above).
   [design/summit-tower.md](design/summit-tower.md) "The arena on the top".
 - **[foe-4] the smugglers' gang roves the eastern forest (2026-12-16, branch `feature/foe-roving`):** built, reviewed by
   an assistant, not by the owner; owner check 88, gate G35 (two more views) and G26. The owner: "routing gang will route
@@ -197,7 +205,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   with a jaw that opens every 17 s, glowing eyes and throat seams, back spines, a 14.5 m tail with a bone blade, and
   bat wings with finger bones, a torn rim and holes. Cost (m, the Windows PC under load): CPU 0.003-0.005 ms a frame;
   GPU lighting +0.30 ms in the chase view (the old model +0.13 ms in the same session), none to see from the ground.
-  Seam: `Dragon::Show` draws any `fx::DragonPose`, so [tower-4]'s server-owned boss replaces the ambient pose. Open:
+  Seam: `Dragon::Show` draws any `fx::DragonPose`, so [tower-4]'s server-owned boss replaces the ambient pose in the fight. Open:
   it ignores structures in its height (the loops keep 50 m from the keep and the tower); no sound and no shadow check
   on the UHD 620. [design/ambient.md](design/ambient.md) "The dragon".
   The flight's animation (2026-12-11, after the owner: "saw dragon its good but need better animation"): built, not
@@ -228,7 +236,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   `LandStructures.SummitTowerIsTheSameOnTwoBakes`. No wire, protocol or player rule change; the land golden hash moves
   (buildHash). Found: a tap of Permafrost Climb on a wall over 2.25 m lays ledges no player can stand on (the ledge
   two steps up is 1.25 m over it); the tower uses walls of 2 m (summit-tower.md "The course"). Planned: the dragon
-  (`[tower-3]`, `[tower-4]`).
+  (`[tower-3]`; `[tower-4]` is built, above).
 - **[trap-1] blades and crumbling blocks (2026-12-13, branch `feature/traps`):** built, reviewed by an assistant, not
   by the owner; owner check 78. The owner: "moveable elements as traps". Two new mechanism kinds driven by
   `sim::DoorSet` from the tick, so server, clients and the offline game agree with no new event: `Blade` (16, a hinged
@@ -732,7 +740,7 @@ never been measured.
 
 ## State
 
-Tests: **1889** in ctest: 1881 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1906** in ctest: 1898 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

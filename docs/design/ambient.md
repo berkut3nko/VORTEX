@@ -240,12 +240,12 @@ builds the route once from a `fx::DragonRouteDesc` and a ground query; `fx::Drag
   neck and the tail sway slowly, the head keeps nearly level and looks about. It hides past 1500 m from the camera.
   Offline and in a session it is on in a windowed run; headless only with `--camera dragon`, `dragon-side` or
   `dragon-ground`.
-- **The seam for the fight** (`[tower-4]`, summit-tower.md): `Dragon::Show(engine, pose, dt)` draws any `DragonPose`
+- **The seam for the fight** (`[tower-4]`, summit-tower.md): `Dragon::Show(engine, pose, dt)` draws any `DragonPose`, `Dragon::Hold` any `DragonStance` (the pose and the joints)
   (it shows the parts, which are made hidden); `Dragon::Update` gives it the ambient route's. Under `Show` the sway and
-  the jaw run on the frame clock (`dt`), so two clients may show them at different moments; the boss stage gives `Show`
-  the session's time if they must agree. The boss stage makes the server own the dragon (health, attacks,
-  phases, a landing on the tower's top) and replicates its pose; the client then calls `Show` with that pose instead
-  of `Update`, and the route stays the ambient flight before and after the fight. Nothing of the fight exists yet.
+  the jaw run on the frame clock (`dt`), so two clients may show them at different moments; the fight gives its frames
+  from the tick (`fx::DragonFramesAt`), so there they agree. The fight is the server's (health, attacks, phases, the landings); a client
+  takes the stance from its state and the tick (`sim::BossStanceAt`) and calls `Dragon::Hold` with it instead
+  of `Update`. The route stays the ambient flight before and after the fight.
 
 ## Headless flags (game)
 
@@ -291,7 +291,7 @@ and 0.1 ms GPU from the ground (ten instances; summit-tower.md `[tower-3]`). Mea
    parts since the rebuilt model of 2026-12-10, no body), `--camera dragon`, `dragon-side`, `dragon-ground`, gate G31,
    owner check 67. No wire change. Tests: `Dragon.*` (the same pose on
    every client and each lap, the loops inside their bounds and round both points, the height over the ground and its
-   climb, the bank and the wing beat). The fight on the tower (`[tower-4]`) is not built. The flight's animation
+   climb, the bank and the wing beat). The fight on the tower is `[tower-4]`. The flight's animation
    (2026-12-11, the owner: "saw dragon its good but need better animation"): `fx::DragonRigAt` and the pose's stroke,
    turns and glides on the straight parts ("The dragon", "The rig"); tests `Dragon.TheStrokeIs*`, `Dragon.TheRig*`,
    `Dragon.TheWings*`, `Dragon.TheBodyLifts*`, `Dragon.AGlide*`, `Dragon.ItGlides*`, `Dragon.TheNeckLeads*`,

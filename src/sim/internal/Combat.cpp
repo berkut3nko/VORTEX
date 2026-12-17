@@ -35,6 +35,7 @@ namespace vortex::sim {
             case DamageCause::Gang: return "Gang";
             case DamageCause::Frost: return "Frost";
             case DamageCause::Drown: return "Drown";
+            case DamageCause::Boss: return "Dragon";
         }
         return "?";
     }

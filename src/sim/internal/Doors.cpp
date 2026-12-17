@@ -8,6 +8,7 @@ module;
 #include <cstdlib>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <set>
 #include <utility>
@@ -275,8 +276,54 @@ namespace vortex::sim {
                 t.desc.anchorCount = 0;
                 out.push_back(std::move(door));
             }
+            // The roof seal: a slab of bedrock in the last stair's portal. Open, it lies in the stone under the portal, its top
+            // a voxel under the floor: that stone stays, so there is no hole before the slab is built.
+            const glm::vec3 a = glm::min(course.arena.portal.min, course.arena.portal.max), b = glm::max(course.arena.portal.min, course.arena.portal.max);
+            const glm::ivec3 lo(EdgeOf(a.x, vs), EdgeOf(a.y, vs), EdgeOf(a.z, vs)), hi(EdgeOf(b.x, vs), EdgeOf(b.y, vs), EdgeOf(b.z, vs));
+            const glm::ivec3 size = hi - lo;
+            if (glm::any(glm::lessThan(size, glm::ivec3(2))) || glm::any(glm::greaterThan(size, glm::ivec3(127)))) continue;
+            voxel::VoxelVolume volume(size);
+            const uint8_t stone = m.bedrock != 0 ? m.bedrock : m.stone;
+            for (int z = 0; z < size.z; ++z)
+                for (int y = 0; y < size.y; ++y)
+                    for (int x = 0; x < size.x; ++x) volume.Set(x, y, z, stone);
+            BuildingDoor seal;
+            seal.key = kTrapKeyBase + static_cast<uint32_t>(si) * 256U + kRoofSealTrap;
+            seal.kind = site.kind;
+            seal.trap = TrapKind::Seal;
+            seal.middle = glm::dvec3(0.5f * (a.x + b.x), a.y, 0.5f * (a.z + b.z));
+            seal.keepClear = 0.0;   // it is built open, under the floor
+            TemplateMechanism& t = seal.leaf;
+            t.model = std::make_shared<voxel::VoxelModel>(std::move(volume), voxel::kWorldPalette, "roof seal");
+            t.spawnVoxel = lo;
+            t.desc.kind = scene::MechanismKind::Seal;
+            t.desc.flags = 0;
+            t.desc.axis = 3;   // p grows down
+            t.desc.minPos = 0;
+            t.desc.maxPos = static_cast<int16_t>((size.y + 1) * 16);
+            t.desc.openTicks = t.desc.closeTicks = kRoofSealTicks;
+            t.desc.useBox = t.desc.blockBox = t.desc.hingeBox = {glm::ivec3(0), size};
+            t.desc.pushAxis = size.x < size.z ? 0 : 4;   // out of the doorway
+            t.desc.anchorCount = 0;
+            t.initialPos = t.desc.maxPos;
+            out.push_back(std::move(seal));
         }
         return out;
+    }
+
+    std::optional<MechanismChange> DoorSet::DriveSeal(Simulation& simulation, uint32_t key, bool shut, uint32_t start) {
+        const auto it = m_Live.find(key);
+        scene::Mechanism* m = it == m_Live.end() ? nullptr : simulation.Scene().TryGet<scene::Mechanism>(it->second);
+        if (m == nullptr || m->track.count == 0) return std::nullopt;
+        const int16_t target = shut ? m->desc.minPos : m->desc.maxPos;
+        if (m->track.Newest().targetPos == target) return std::nullopt;
+        MechanismSegment seg;
+        seg.startTick = std::max(start, m->track.Newest().startTick + 1);
+        seg.startPos = PositionAt(*m, seg.startTick);
+        seg.targetPos = target;
+        seg.durationTicks = SegmentDuration(seg.startPos, target, m->desc);
+        PushSegment(m->track, seg);
+        return MechanismChange{it->second, seg};
     }
 
     DoorSet::DoorSet(std::shared_ptr<const std::vector<BuildingDoor>> plan, DoorBudget budget) : m_Plan(std::move(plan)), m_Budget(budget) {

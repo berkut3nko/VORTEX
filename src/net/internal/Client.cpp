@@ -344,6 +344,9 @@ namespace vortex::net {
                     if (!Decode(e.data, party)) return Fail("malformed PartyUpdate");
                 } else if (*type == MessageType::QuestState) {
                     if (!Decode(e.data, quests)) return Fail("malformed QuestState");
+                } else if (*type == MessageType::BossStatus) {
+                    if (!Decode(e.data, boss)) return Fail("malformed BossStatus");
+                    ++bossMessages;
                 } else if (*type == MessageType::RoundUpdate) {
                     if (!Decode(e.data, roundState)) return Fail("malformed RoundUpdate");
                 } else if (*type == MessageType::SiegeMark) {
@@ -547,6 +550,8 @@ namespace vortex::net {
     uint32_t Client::PartyInviteArrivals() const { return m_Impl->partyInvites; }
     const PartyUpdate& Client::Party() const { return m_Impl->party; }
     const std::vector<sim::QuestState>& Client::Quests() const { return m_Impl->quests.quests; }
+    const sim::BossView& Client::Boss() const { return m_Impl->boss.view; }
+    uint32_t Client::BossMessages() const { return m_Impl->bossMessages; }
     const GoblinStates& Client::Goblins() const { return m_Impl->goblins; }
     std::vector<sim::FoeThrow> Client::TakeFoeThrows() { return std::exchange(m_Impl->foeThrows, {}); }
     uint32_t Client::FoeThrowsReceived() const { return m_Impl->foeThrowsTotal; }

@@ -22,6 +22,7 @@ export import :cast;
 export import :spread;
 export import :goblins;
 export import :gang;
+export import :boss;
 export import :gangroute;
 export import :chiefttk;
 export import :walkpath;

@@ -12,6 +12,7 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <cstdio>
@@ -2633,4 +2634,204 @@ TEST(WorldZones, ATerrainModeClientGetsEveryChunkAfterAQuickMove) {
     EXPECT_TRUE(b.client->Synced());
     EXPECT_EQ(b.client->Hash().hash, s.server.HashOver(b.client->SyncWindow()).hash);
     EXPECT_EQ(b.client->Stats().mismatchesModified + b.client->Stats().mismatchesPristine, 0u);
+}
+
+namespace {
+    /// The dragon's arena on flat ground: no tower, its floor is the ground, the gallery a place beside it.
+    sim::BossArena FlatArena() {
+        const float ground = static_cast<float>(kGround) * 0.125f;
+        sim::BossArena a;
+        a.centre = {0.0f, ground, 0.0f};
+        a.ledgeFloor = ground;
+        a.galleryFloor = ground - 4.0f;
+        a.perch = {14.0f, ground + 4.5f, 0.0f};
+        a.clings = {glm::vec3(0.0f, ground, 20.0f), glm::vec3(0.0f, ground, -20.0f), glm::vec3(-14.0f, ground, 14.0f), glm::vec3(14.0f, ground, -14.0f)};
+        a.gallery = {glm::vec3(32.5f, ground - 0.5f, -4.0f), glm::vec3(39.0f, ground + 4.0f, 4.0f)};
+        a.portal = {glm::vec3(33.0f, ground, -1.0f), glm::vec3(34.0f, ground + 3.0f, 1.0f)};
+        a.gather = {35.0f, ground, 0.0f};
+        return a;
+    }
+
+    net::ServerSettings ArenaSettings() {
+        sim::RegionDesc region = DrillRegion();
+        region.playMinChunk = {-10, -10};
+        region.playMaxChunk = {9, 9};
+        net::ServerSettings settings = Settings(region);
+        settings.session.fight.pve = true;   // the dragon may hurt
+        return settings;
+    }
+}
+
+// The dragon's fight in a session (summit-tower.md "The fight"): the server's hits reach the players through DealDamage, the
+// dead come back in the gallery, a party that is gone loses, and the arena is made new in place with equal hashes.
+TEST(BossSession, ALostFightHurtsSendsTheDeadToTheGalleryAndMakesTheArenaNew) {
+    Session s(ArenaSettings(), Lossy());
+    ASSERT_TRUE(s.started);
+    Session::Bot& a = s.AddClient();
+    Session::Bot& b = s.AddClient();
+    ASSERT_TRUE(s.Drain(2400));
+    const sim::BossArena arena = FlatArena();
+    sim::BossRules rules;
+    rules.lapTicks = {420, 420, 420};
+    rules.clingTicks = {240, 240, 240};
+    rules.respawnTicks = 120;
+    s.server.PlaceDragon(arena, rules);
+    const net::SyncBox box{glm::ivec3(-8, 2, -8), glm::ivec3(16, 4, 16)};
+    const uint64_t pristine = s.server.HashOver(box).hash;
+    const uint8_t slots[2] = {a.client->Slot(), b.client->Slot()};
+    std::set<sim::BossState> states, seen;
+    bool edited = false, inGallery[2] = {false, false};
+    uint64_t broken = pristine;
+    for (int i = 0; i < 12000 && (s.server.Dragon().losses == 0 || !inGallery[0] || !inGallery[1]); ++i) {
+        for (int k = 0; k < 2; ++k) {
+            const bool dead = s.server.Fighter(slots[k]).deaths > 0;
+            const glm::vec3 feet = s.server.GetPlayer(slots[k])->position;
+            if (dead && glm::length(feet - arena.gather) < 1.5f) inGallery[k] = true;
+            // They stand still: a push would carry them out of the arena.
+            if (!dead && i % 30 == 0) s.server.TeleportPlayer(slots[k], arena.centre + glm::vec3(5.0f, 0.1f, k == 0 ? 5.0f : -5.0f));
+        }
+        if (!edited && sim::BossFighting(s.server.Dragon().view.state)) {
+            edited = s.server.QueueCast(voxel::SphereQ{glm::ivec3(-10 * 128, kGround * 16, 0), 64}, 1600);
+            ASSERT_TRUE(edited);
+        }
+        s.Tick();
+        if (edited && broken == pristine) broken = s.server.HashOver(box).hash;
+        states.insert(s.server.Dragon().view.state);
+        seen.insert(a.client->Boss().state);
+    }
+    Log::Info("{}", s.server.BossLine());
+    EXPECT_EQ(s.server.Dragon().losses, 1u);
+    EXPECT_GT(s.server.Dragon().hits, 0u);
+    EXPECT_NE(broken, pristine) << "the cast broke the floor";
+    for (int k = 0; k < 2; ++k) {
+        EXPECT_EQ(s.server.Fighter(slots[k]).deaths, 1u);
+        EXPECT_TRUE(inGallery[k]);
+    }
+    for (int i = 0; i < 240; ++i) {
+        s.Tick();
+        seen.insert(a.client->Boss().state);
+    }
+    EXPECT_EQ(s.server.HashOver(box).hash, pristine) << "the arena is whole again";
+    // What breaks after the reset is found by one of the 2 later looks.
+    ASSERT_TRUE(s.server.QueueCast(voxel::SphereQ{glm::ivec3(-10 * 128, kGround * 16, 0), 64}, 1600));
+    for (int i = 0; i < 10; ++i) s.Tick();
+    EXPECT_NE(s.server.HashOver(box).hash, pristine);
+    for (int i = 0; i < 400; ++i) s.Tick();
+    ASSERT_TRUE(s.Drain(2400));
+    EXPECT_EQ(s.server.HashOver(box).hash, pristine) << "the late hole is gone";
+    for (const Session::Bot* bot : {&a, &b}) {
+        EXPECT_EQ(bot->client->Boss(), s.server.Dragon().view);
+        EXPECT_EQ(bot->client->Stats().mismatchesModified + bot->client->Stats().mismatchesPristine, 0u);
+    }
+    for (const sim::BossState state : states) EXPECT_TRUE(seen.contains(state)) << "the client saw " << sim::ToString(state);
+    EXPECT_FALSE(s.server.Failed());
+}
+
+// The reset fills the crater a dead player lies in: it stays dead until its respawn. And the next player of its slot takes no
+// part in the fight the slot had.
+TEST(BossSession, TheResetWakesNoDeadPlayerAndALeaverTakesItsFightAlong) {
+    Session s(ArenaSettings());
+    ASSERT_TRUE(s.started);
+    Session::Bot& a = s.AddClient();
+    ASSERT_TRUE(s.Drain(2400));
+    const sim::BossArena arena = FlatArena();
+    sim::BossRules rules;
+    rules.respawnTicks = 3000;
+    s.server.PlaceDragon(arena, rules);
+    const uint8_t slot = a.client->Slot();
+    const glm::ivec3 craterQ(5 * 128, kGround * 16, 5 * 128);
+    const glm::vec3 crater(5.0f, arena.centre.y - 1.0f, 5.0f);
+    ASSERT_TRUE(s.server.QueueCast(voxel::SphereQ{craterQ, 200}, 4000));
+    bool fallen = false;
+    for (int i = 0; i < 12000 && s.server.Dragon().losses == 0; ++i) {
+        // It stands on the floor until it dies; then its body lies in the crater.
+        if (s.server.Fighter(slot).deaths == 0 && i % 10 == 0) s.server.TeleportPlayer(slot, arena.centre + glm::vec3(-5.0f, 0.1f, 5.0f));
+        if (s.server.Fighter(slot).dead && !fallen) {
+            s.server.TeleportPlayer(slot, crater);
+            fallen = true;
+        }
+        s.Tick();
+    }
+    ASSERT_EQ(s.server.Dragon().losses, 1u);
+    ASSERT_TRUE(s.server.Fighter(slot).dead);
+    for (int i = 0; i < 400; ++i) s.Tick();
+    EXPECT_NE(s.server.BossLine().find("resets 1 ("), std::string::npos) << s.server.BossLine();
+    EXPECT_EQ(s.server.BossLine().find("resets 1 (0 chunks)"), std::string::npos) << s.server.BossLine();
+    EXPECT_TRUE(s.server.Fighter(slot).dead) << "the reset revived it";
+
+    // It leaves before its respawn: its end of the link goes. The next player of the slot wakes the dragon again and leaves
+    // in the middle of the fight.
+    const auto leave = [&s] {
+        s.bots.front()->client.reset();
+        s.bots.front()->simulation.reset();
+        s.bots.erase(s.bots.begin());
+        for (int i = 0; i < 30; ++i) s.Tick();
+    };
+    EXPECT_TRUE(s.server.WakesInTheGallery(slot));
+    leave();
+    Session::Bot& b = s.AddClient();
+    ASSERT_TRUE(s.Drain(2400));
+    ASSERT_EQ(b.client->Slot(), slot);
+    EXPECT_FALSE(s.server.WakesInTheGallery(slot)) << "the next player would wake in the gallery after any death";
+    const uint8_t player = static_cast<uint8_t>(slot + 1);
+    s.server.TeleportPlayer(slot, arena.centre + glm::vec3(-5.0f, 0.1f, 5.0f));
+    for (int i = 0; i < 4000 && !s.server.Dragon().Member(player); ++i) s.Tick();
+    ASSERT_TRUE(s.server.Dragon().Member(player));
+    leave();
+    EXPECT_TRUE(sim::BossFighting(s.server.Dragon().view.state)) << "the loss comes 3 s later";
+    EXPECT_FALSE(s.server.Dragon().Member(player));
+}
+
+// The landing's push goes out ahead of it: a fight that ends while the dragon comes down takes it back, and no client fails.
+TEST(BossSession, ALandingThatBreaksOffTakesItsPushBack) {
+    Session s(ArenaSettings(), Lossy());
+    ASSERT_TRUE(s.started);
+    Session::Bot& a = s.AddClient();
+    ASSERT_TRUE(s.Drain(2400));
+    const sim::BossArena arena = FlatArena();
+    sim::BossRules rules;
+    rules.lapTicks = rules.clingTicks = {60, 60, 60};
+    rules.lostTicks = 5;
+    rules.biteDamage = rules.breathDamage = rules.stompDamage = rules.fireDamage = 0;   // the player lives to the landing
+    s.server.PlaceDragon(arena, rules);
+    const uint8_t slot = a.client->Slot();
+    const uint64_t cancelled = s.server.Stats().zonesCancelled;
+    for (int i = 0; i < 6000; ++i) {
+        const sim::BossView& v = s.server.Dragon().view;
+        if (v.state == sim::BossState::Land && s.server.TickNumber() + 30 >= v.end) break;
+        if (i % 20 == 0) s.server.TeleportPlayer(slot, arena.centre + glm::vec3(5.0f, 0.1f, 5.0f));
+        s.Tick();
+    }
+    ASSERT_EQ(s.server.Dragon().view.state, sim::BossState::Land);
+    s.server.TeleportPlayer(slot, arena.centre + glm::vec3(50.0f, 0.1f, 50.0f));
+    for (int i = 0; i < 12; ++i) s.Tick();
+    ASSERT_EQ(s.server.Dragon().losses, 1u);
+    EXPECT_EQ(s.server.Stats().zonesCancelled, cancelled + 1);
+    for (int i = 0; i < 120; ++i) s.Tick();
+    ASSERT_TRUE(s.Drain(2400));
+    EXPECT_NE(a.client->State(), net::ClientState::Failed);
+    EXPECT_FALSE(s.server.Failed());
+}
+
+TEST(BossSession, AMemberWhoFellPastTheGalleryIsPutBackWithItsHealth) {
+    Session s(ArenaSettings());
+    ASSERT_TRUE(s.started);
+    Session::Bot& a = s.AddClient();
+    ASSERT_TRUE(s.Drain(2400));
+    sim::BossArena arena = FlatArena();
+    arena.galleryFloor = arena.centre.y + 1.5f;   // the ground counts as below the gallery
+    sim::BossRules rules;
+    rules.leash = 30.0f;                          // in the gallery it is no member any more
+    s.server.PlaceDragon(arena, rules);
+    const uint8_t slot = a.client->Slot();
+    s.server.TeleportPlayer(slot, arena.centre + glm::vec3(5.0f, 0.1f, 5.0f));
+    for (int i = 0; i < 4000 && !sim::BossFighting(s.server.Dragon().view.state); ++i) s.Tick();
+    ASSERT_TRUE(sim::BossFighting(s.server.Dragon().view.state));
+    const int16_t health = s.server.Fighter(slot).health;
+    for (int i = 0; i < 60; ++i) s.Tick();
+    EXPECT_LT(glm::length(s.server.GetPlayer(slot)->position - arena.gather), 1.5f);
+    EXPECT_LT(glm::length(a.client->Player().position - arena.gather), 1.5f);
+    EXPECT_EQ(s.server.Fighter(slot).health, health);
+    EXPECT_EQ(s.server.Fighter(slot).deaths, 0u);
+    EXPECT_NE(s.server.BossLine().find("rescues 1;"), std::string::npos) << s.server.BossLine();
 }

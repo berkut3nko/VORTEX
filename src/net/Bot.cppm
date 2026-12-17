@@ -23,6 +23,7 @@ import :entities;
 import :server;
 import :siege;
 import :puzzle_pilot;
+import :boss_pilot;
 
 export namespace vortex::net {
 
@@ -122,6 +123,15 @@ export namespace vortex::net {
         /// @brief [pz-3] Stands, looks at `at` and presses E every half second, until ClearPress (`vortex_server --bot-quests`).
         void PressUseAt(const glm::dvec3& at) { m_PressAt = at; }
         void ClearPress() { m_PressAt.reset(); }
+        /// @brief Fights the summit tower's dragon from now on, until ClearBoss (`vortex_server --boss-party`).
+        void SetBoss(const sim::BossArena& arena) { m_Boss = std::make_unique<BossPilot>(m_Settings.id, arena); }
+        void ClearBoss() {
+            m_BossCasts = BossCasts();
+            m_Boss.reset();
+        }
+        /// @brief The spells it cast at the dragon and to avoid it.
+        uint32_t BossCasts() const { return m_BossCasts + (m_Boss ? m_Boss->Shots() + m_Boss->Moves() : 0u); }
+        const BossPilot* Boss() const { return m_Boss.get(); }
         /// @brief Its puzzle pilot: nullptr without one.
         const PuzzlePilot* Puzzle() const { return m_Puzzle.get(); }
         const BotSettings& Settings() const { return m_Settings; }
@@ -182,6 +192,8 @@ export namespace vortex::net {
         std::unique_ptr<BotPilot> m_Pilot;
         std::unique_ptr<SiegePilot> m_Siege;
         std::unique_ptr<PuzzlePilot> m_Puzzle;
+        std::unique_ptr<BossPilot> m_Boss;
+        uint32_t m_BossCasts = 0;
         std::optional<glm::dvec3> m_PressAt;
         bool m_AttachFailed = false;
         bool m_Loading = false;
