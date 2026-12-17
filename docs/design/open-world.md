@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | Status | [world-1] built (no token, the start without flags, the offline fallback). [world-4] built (parties, protocol 19). [world-2a] built (one zone that follows the players). [world-2b1] built (skip events, audiences, the shared edit store, protocol 20). [world-2b2] and [world-3] built (sim zones, splits and merges, protocol 22, gate G27). [world-5] built (idle regeneration, no protocol change). |
-| Decided | - Owner's request (2026-12-07, week plan item 6): idle regeneration, "Idle regeneration" ([world-5]); us (2026-12-08): its answers. <br> - Owner's request (2026-11-30): "improve server sessions implement real open online world with sync in zones, remove token system, if server is open on stallion-macau.tun.ply.gg:16487 connect to it if not go to offline, so friends can just double click on exe without argument flags, party maker feature, in game click on player to add to party and discover world together, dynamic sync zone". <br> - Us (2026-11-30): items 1-7 of "Decision in brief", each with the recommended answer. |
+| Decided | - Owner's request (2026-12-07, week plan item 6): idle regeneration, "Idle regeneration" ([world-5]); us (2026-12-08): its answers. <br> - Owner's request (2026-11-30): "improve server sessions implement real open online world with sync in zones, remove token system, if server is open on 147.185.221.218:64585 connect to it if not go to offline, so friends can just double click on exe without argument flags, party maker feature, in game click on player to add to party and discover world together, dynamic sync zone". <br> - Us (2026-11-30): items 1-7 of "Decision in brief", each with the recommended answer. |
 | Next | A review of [world-2a] .. [world-4]. |
 | Open | "Open questions" 1-4, each with the recommended answer. |
 | History | - (nothing moved yet) |
@@ -20,7 +20,7 @@ in a session" (the land generator in a session), [view-distance.md](view-distanc
 ## Decision in brief
 
 1. **A start without flags tries the server.** A windowed start with no session flag tries one server address, from
-   `server.cfg` next to the executable, else the built-in `stallion-macau.tun.ply.gg:16487`. The try ends after 3 s
+   `server.cfg` next to the executable, else the built-in `147.185.221.218:64585`. The try ends after 3 s
    (DNS, the ENet connect and the answer to `Hello`). Any failure starts the offline game with one HUD line that
    names the reason. `--offline` skips the try; `--connect` and `--join` replace it. A headless run never tries,
    unless `--try-connect HOST[:PORT]` asks for it (the test of the fallback).
@@ -55,7 +55,7 @@ in a session" (the land generator in a session), [view-distance.md](view-distanc
 
 ```
 Shredborne.exe (no flags)
-  -> server.cfg next to the exe ("address = HOST:PORT"), else stallion-macau.tun.ply.gg:16487
+  -> server.cfg next to the exe ("address = HOST:PORT"), else 147.185.221.218:64585
   -> resolve the name (own thread)          |
   -> ENet connect, Hello                    |  3 s in all
   -> Welcome                                |
