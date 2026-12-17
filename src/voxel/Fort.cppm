@@ -73,7 +73,11 @@ export namespace vortex::voxel {
 
     /// @brief Bumped whenever a table of the stamper changes (the lean-to kits, the glyph font): FortPlanHash mixes it in,
     /// because it hashes the records and not the tables.
-    inline constexpr uint32_t kFortStampRevision = 5;
+    inline constexpr uint32_t kFortStampRevision = 6;
+
+    /// @brief A gate tower's shell (metres). Its stair's shaft fills the middle, so the ring between them is 0.75 m: a player
+    /// (0.6 m) walks from the door to the stair's foot, and past the stair from one wall walk to the next.
+    inline constexpr float kGateTowerShell = 0.75f;
 
     /// @brief Whether the glyph of `c` (A-Z, 0-9, the space, and the tally marks '|' (2 marks) and '!' (1 mark); any other
     /// is blank) covers its voxel (column, row), row 0 at the top.
@@ -242,6 +246,8 @@ export namespace vortex::voxel {
         glm::vec3 a{0.0f}, b{0.0f};
         float height = 4.0f;
         glm::vec3 lever{0.0f};
+        const char* name = "";   ///< what a prompt calls it (not in FortPlanHash)
+        const char* where = "";  ///< where its lever is, for the gate's prompt (not in FortPlanHash)
     };
 
     /// @brief An axis-aligned box of world metres that a structure bench check makes air or solid.
@@ -281,6 +287,7 @@ export namespace vortex::voxel {
         glm::vec3 inside{0.0f};
         bool barred = false;
         glm::vec3 bar{0.0f};
+        const char* name = "";   ///< what a report calls it (not in FortPlanHash)
     };
 
     /// @brief A spawn point of the castle event's defenders and the room that is lost with it.

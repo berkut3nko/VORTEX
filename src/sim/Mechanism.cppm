@@ -6,6 +6,7 @@ module;
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <span>
 #include <string>
 #include <vector>
@@ -206,8 +207,48 @@ export namespace vortex::sim {
     /// capsule's box (2 cm inside, as PushOutOfMechanisms), and the load of a rope cut within kLoadCrushTicks falling faster
     /// than kLoadCrushSpeed whose bounds meet that box. Candidates and mechanisms in a fixed order.
     std::vector<Crush> FindCrushes(Simulation& simulation, uint32_t tick, std::span<const CrushCandidate> players, const PlayerTuning& tuning);
-    /// @brief HUD text of a target: "[E] Open", "[E] Close", "[E] Raise gate", "[E] Lower gate", "Gate - opened by a lever", "Lift - step on", "Locked".
-    std::string UsePrompt(const Simulation& simulation, const UseTarget& target, uint32_t tick, bool& greyed);
+    /// @brief What a template's mechanisms are called, for the prompts (docs/design/mechanisms.md "Names"): a gate's prompt
+    /// tells where its lever is, a lever's names its gate. Found by the spawn voxel, so a client that made the same plan
+    /// needs no message. Presentation only.
+    class MechanismLabels {
+    public:
+        struct Label {
+            std::string name, where;
+            glm::ivec3 bar{0};        ///< a barred door: its bar's spawn voxel
+            bool barred = false;      ///< a door with a bar
+            bool isBar = false, cauldron = false, bell = false;
+        };
+        MechanismLabels() = default;
+        explicit MechanismLabels(std::span<const TemplateMechanism> mechanisms);
+        const Label* Find(const glm::ivec3& spawnVoxel) const;
+
+    private:
+        std::map<std::array<int, 3>, Label> m_Labels;
+    };
+    /// @brief HUD text of a target: "[E] Open", "[E] Close", "[E] Raise gate", "[E] Lower gate", "Gate - opened by a lever",
+    /// "Lift - step on", "Locked". With `labels`: "[E] Raise the outer portcullis", "Outer portcullis - lever in the room above". With `eye`: a
+    /// door whose thrown bar is on its other side answers "Barred from the other side".
+    std::string UsePrompt(const Simulation& simulation, const UseTarget& target, uint32_t tick, bool& greyed, const MechanismLabels* labels = nullptr,
+                          const glm::dvec3* eye = nullptr);
+    /// @brief The thrown `bar` of `door` refuses an eye on the door's other side.
+    bool BarredAgainst(const Simulation& simulation, scene::Entity door, scene::Entity bar, const glm::dvec3& eye, uint32_t tick);
+
+    // ---------------------------------------------------------------------------------------------
+    //  The open castle (docs/design/castle-siege.md "The open castle"): its gates stand open outside the event.
+    // ---------------------------------------------------------------------------------------------
+
+    inline constexpr uint32_t kCastleKeeperTicks = 1800;   ///< a gate lowered or a bar thrown in the open castle goes back after 30 s
+
+    /// @brief Raises every lowered portcullis, with its lever where it has one, and draws every thrown bar, of `mechanisms` (one template's
+    /// entities). A gate and its lever move together, so the lever's next use does what its prompt says. A jammed or freed
+    /// gate stays. The segments go to `changes`.
+    void OpenCastle(Simulation& simulation, std::span<const scene::Entity> mechanisms, uint32_t tick, uint32_t leadTicks, std::vector<MechanismChange>& changes);
+    /// @brief The same for those that stand shut since kCastleKeeperTicks: whoever shut a gate of the open castle shuts nobody
+    /// out or in for longer.
+    void StepCastleKeeper(Simulation& simulation, std::span<const scene::Entity> mechanisms, uint32_t tick, uint32_t leadTicks, std::vector<MechanismChange>& changes);
+    /// @brief The gates of `levers` go down with their levers, whatever moved them last: a gate that is down stays down, a
+    /// gate on its way up turns back. A jammed or locked gate stays. The segments go to `changes`.
+    void ShutCastleGates(Simulation& simulation, std::span<const scene::Entity> levers, uint32_t tick, uint32_t leadTicks, std::vector<MechanismChange>& changes);
 
     // ---------------------------------------------------------------------------------------------
     //  The winch ([mech-3], docs/design/mechanisms.md "The siege kit: [mech-3] as built").

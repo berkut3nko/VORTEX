@@ -273,8 +273,7 @@ Stage `[town-7]`.
 **Decision.** A dry-stone wall with timber posts, not a palisade: the village's houses stand on stone ground floors and
 the land round it has stone walls (the fields' since `[town-6]`), so the ring is built the same way; the timber posts
 through it and the gates' posts and lintels carry the village's timber.
-- **Where.** A circle round the middle of the village's sites (the middle of their bounds) that holds every corner of
-  every site (40 m at least), then 8 m more. A gate stays within 105 m of the middle, so the village zone gives it its
+- **Where.** The smallest circle that holds every corner of every site of the village (40 m at least), then 5 m more. A gate stays within 105 m of the middle, so the village zone gives it its
   doors. The ring is a polygon of 64 chords (`kRingChords`), its vertices turned by multiplication only (no libm). Built as 8
   arcs, each a `village wall` site (`LandStructureKind::VillageWall`); an arc boundary within 8 m of a gate moves on a
   chord, so no gate is cut. The wayside sites keep 12 m out of it and 38 m from each arc's middle.

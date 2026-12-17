@@ -491,32 +491,41 @@ namespace vortex::voxel {
                     }
                 }
             }
-            // The ring (settlements.md "The village ring"): a dry-stone wall round the middle of the village's sites, 8 m past
-            // the farthest of them (48 m round at least), a gate where each route from the village crosses it, 8 arcs of it
+            // The ring (settlements.md "The village ring"): a dry-stone wall round the middle of the village's sites, 5 m past
+            // the farthest of them (45 m round at least), a gate where each route from the village crosses it, 8 arcs of it
             // as sites; the wayside sites keep out.
             {
                 // The corners of a site's voxels from above: 0 the lowest, 3 the highest.
                 const auto corner = [vs](const LandStructureSite& s, int k) {
                     return glm::vec2(float((k & 1) != 0 ? s.max.x : s.min.x), float((k & 2) != 0 ? s.max.z : s.min.z)) * vs;
                 };
-                glm::vec2 lo(1.0e30f), hi(-1.0e30f);
-                for (const LandStructureSite& s : out.sites)
-                    if (s.cluster == cluster) {
-                        lo = glm::min(lo, corner(s, 0));
-                        hi = glm::max(hi, corner(s, 3));
-                    }
-                RingSpec ring;
-                ring.centre = glm::floor(0.5f * (lo + hi) + 0.5f);
-                // A circle (40 m at least) round every corner of the sites, then 8 m more: no other ring round a street that
-                // runs across its bounds keeps its gates this near the middle (the village zone's doors reach 105 m).
-                float reach = 40.0f;
+                std::vector<glm::vec2> corners;
                 for (const LandStructureSite& s : out.sites)
                     if (s.cluster == cluster)
-                        for (int k = 0; k < 4; ++k) {
-                            const glm::vec2 d = corner(s, k) - ring.centre;
-                            reach = std::max(reach, std::sqrt(d.x * d.x + d.y * d.y));
+                        for (int k = 0; k < 4; ++k) corners.push_back(corner(s, k));
+                const auto farthest = [&](glm::vec2 c) {
+                    glm::vec2 far = c;
+                    float best = -1.0f;
+                    for (const glm::vec2& p : corners) {
+                        const glm::vec2 d = p - c;
+                        const float d2 = d.x * d.x + d.y * d.y;
+                        if (d2 > best) {
+                            best = d2;
+                            far = p;
                         }
-                ring.radii = glm::vec2(reach + 8.0f);
+                    }
+                    return far;
+                };
+                // The smallest circle round every corner of the sites (40 m at least), then 5 m more: no other ring round a
+                // street that runs across its bounds keeps its gates this near the middle (the village zone's doors reach
+                // 105 m). Its middle is found by steps towards the farthest corner, each shorter than the last.
+                RingSpec ring;
+                glm::vec2 middle = corners.front();
+                for (int step = 1; step <= 1000; ++step) middle += (farthest(middle) - middle) / float(step + 1);
+                ring.centre = glm::floor(middle + 0.5f);
+                const glm::vec2 out0 = farthest(ring.centre) - ring.centre;
+                const float reach = std::max(40.0f, std::sqrt(out0.x * out0.x + out0.y * out0.y));
+                ring.radii = glm::vec2(reach + 5.0f);
                 // The ring's own distance: 1 on the ring.
                 const auto fromCentre = [&](glm::vec2 p) {
                     const glm::vec2 d = (p - ring.centre) / ring.radii;

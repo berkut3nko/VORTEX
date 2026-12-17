@@ -7,6 +7,7 @@ module;
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <cstdint>
@@ -975,6 +976,83 @@ namespace vortex::sim {
         return out;
     }
 
+    bool BarredAgainst(const Simulation& simulation, scene::Entity door, scene::Entity bar, const glm::dvec3& eye, uint32_t tick) {
+        const scene::Scene& scene = simulation.Scene();
+        const scene::Mechanism* m = scene.TryGet<scene::Mechanism>(door);
+        const scene::Mechanism* b = scene.TryGet<scene::Mechanism>(bar);
+        const scene::Transform* t = scene.TryGet<scene::Transform>(bar);
+        if (!m || !b || !t || b->track.count == 0 || PositionAt(*b, tick) != b->desc.maxPos) return false;
+        // The door's middle at rest (its spawn rotation turns the block box) and the bar's foot.
+        const double vs = static_cast<double>(simulation.World().VoxelSize());
+        const glm::quat r0 = glm::angleAxis(static_cast<float>(m->quarterTurns * 1.5707963267948966), glm::vec3(0.0f, 1.0f, 0.0f));
+        const glm::dvec3 centre = glm::dvec3(m->spawnVoxel) * vs + glm::dvec3(r0 * BoxCentre(m->desc.blockBox)) * vs;
+        const glm::dvec3 toBar = glm::dvec3(t->current.position) - centre, toEye = eye - centre;
+        return toBar.x * toEye.x + toBar.z * toEye.z < 0.0;
+    }
+
+    namespace {
+        /// One part of the castle goes to `to` from where it is; its flags stay.
+        void MoveTo(scene::Entity entity, scene::Mechanism& m, int16_t to, uint32_t tick, uint32_t leadTicks, std::vector<MechanismChange>& changes) {
+            if (TargetAt(m, tick) == to) return;
+            const uint32_t start = std::max(tick + leadTicks, m.track.Newest().startTick + 1);
+            const int16_t from = PositionAt(m, start);
+            PushSegment(m.track, {start, from, to, SegmentDuration(from, to, m.desc), m.track.Newest().flags});
+            m.lastDecisionTick = tick;
+            m.anyDecision = true;
+            changes.push_back({entity, m.track.Newest()});
+        }
+
+        /// `since`: only what stands shut for this many ticks.
+        void OpenCastleSince(Simulation& simulation, std::span<const scene::Entity> mechanisms, uint32_t tick, uint32_t leadTicks, uint32_t since,
+                             std::vector<MechanismChange>& changes) {
+            scene::Scene& scene = simulation.Scene();
+            for (const scene::Entity entity : mechanisms) {
+                if (entity == scene::kNoEntity || !scene.IsValid(entity)) continue;
+                scene::Mechanism* m = scene.TryGet<scene::Mechanism>(entity);
+                if (!m || m->track.count == 0 || m->desc.kind != MechanismKind::Lever) continue;
+                const auto rested = [tick, since](const scene::Mechanism& x) { return since == 0 || tick >= ArrivalTick(x.track) + since; };
+                if (scene.TryGet<BarLever>(entity)) {
+                    if (!IsLockedOrJammed(*m) && m->track.Newest().targetPos == m->desc.maxPos && rested(*m)) MoveTo(entity, *m, m->desc.minPos, tick, leadTicks, changes);
+                    continue;
+                }
+                scene::Mechanism* g = m->linked != scene::kNoEntity && scene.IsValid(m->linked) ? scene.TryGet<scene::Mechanism>(m->linked) : nullptr;
+                if (!g || g->track.count == 0 || g->desc.kind != MechanismKind::Portcullis || IsLockedOrJammed(*g) || g->track.Newest().targetPos == g->desc.maxPos ||
+                    !rested(*g))
+                    continue;
+                MoveTo(entity, *m, m->desc.maxPos, tick, leadTicks, changes);
+                MoveTo(m->linked, *g, g->desc.maxPos, tick, leadTicks, changes);
+            }
+            // A gate whose lever is gone.
+            for (const scene::Entity entity : mechanisms) {
+                if (entity == scene::kNoEntity || !scene.IsValid(entity)) continue;
+                scene::Mechanism* g = scene.TryGet<scene::Mechanism>(entity);
+                if (!g || g->track.count == 0 || g->desc.kind != MechanismKind::Portcullis || IsLockedOrJammed(*g) || g->track.Newest().targetPos == g->desc.maxPos ||
+                    (since != 0 && tick < ArrivalTick(g->track) + since))
+                    continue;
+                MoveTo(entity, *g, g->desc.maxPos, tick, leadTicks, changes);
+            }
+        }
+    }
+
+    void OpenCastle(Simulation& simulation, std::span<const scene::Entity> mechanisms, uint32_t tick, uint32_t leadTicks, std::vector<MechanismChange>& changes) {
+        OpenCastleSince(simulation, mechanisms, tick, leadTicks, 0, changes);
+    }
+    void StepCastleKeeper(Simulation& simulation, std::span<const scene::Entity> mechanisms, uint32_t tick, uint32_t leadTicks, std::vector<MechanismChange>& changes) {
+        OpenCastleSince(simulation, mechanisms, tick, leadTicks, kCastleKeeperTicks, changes);
+    }
+    void ShutCastleGates(Simulation& simulation, std::span<const scene::Entity> levers, uint32_t tick, uint32_t leadTicks, std::vector<MechanismChange>& changes) {
+        scene::Scene& scene = simulation.Scene();
+        for (const scene::Entity entity : levers) {
+            if (entity == scene::kNoEntity || !scene.IsValid(entity)) continue;
+            scene::Mechanism* m = scene.TryGet<scene::Mechanism>(entity);
+            if (!m || m->track.count == 0 || m->linked == scene::kNoEntity || !scene.IsValid(m->linked)) continue;
+            scene::Mechanism* g = scene.TryGet<scene::Mechanism>(m->linked);
+            if (!g || g->track.count == 0 || g->desc.kind != MechanismKind::Portcullis || IsLockedOrJammed(*g)) continue;
+            MoveTo(entity, *m, m->desc.minPos, tick, leadTicks, changes);
+            MoveTo(m->linked, *g, g->desc.minPos, tick, leadTicks, changes);
+        }
+    }
+
     UseResult ApplyUse(Simulation& simulation, const UseTarget& target, const glm::dvec3& eye, uint32_t tick, uint32_t leadTicks,
                        std::vector<MechanismChange>& changes, uint8_t userTeam) {
         scene::Scene& scene = simulation.Scene();
@@ -1001,17 +1079,7 @@ namespace vortex::sim {
         // A barred door: its thrown bar refuses an eye on the door's other side.
         if (m->desc.kind == MechanismKind::Door)
             if (const DoorBar* bar = scene.TryGet<DoorBar>(target.entity); bar && scene.IsValid(bar->bar))
-                if (const scene::Mechanism* b = scene.TryGet<scene::Mechanism>(bar->bar);
-                    b && b->track.count > 0 && PositionAt(*b, tick) == b->desc.maxPos) {
-                    if (const scene::Transform* t = scene.TryGet<scene::Transform>(bar->bar)) {
-                        // The door's middle at rest (its spawn rotation turns the block box) and the bar's foot.
-                        const double vs = static_cast<double>(simulation.World().VoxelSize());
-                        const glm::quat r0 = glm::angleAxis(static_cast<float>(m->quarterTurns * 1.5707963267948966), glm::vec3(0.0f, 1.0f, 0.0f));
-                        const glm::dvec3 centre = glm::dvec3(m->spawnVoxel) * vs + glm::dvec3(r0 * BoxCentre(m->desc.blockBox)) * vs;
-                        const glm::dvec3 toBar = glm::dvec3(t->current.position) - centre, toEye = eye - centre;
-                        if (toBar.x * toEye.x + toBar.z * toEye.z < 0.0) return UseResult::Locked;
-                    }
-                }
+                if (BarredAgainst(simulation, target.entity, bar->bar, eye, tick)) return UseResult::Locked;
         // [mech-3] A winch acts while E is held (StepWinches): the edge itself moves nothing.
         if (m->desc.kind == MechanismKind::Winch) return g ? UseResult::None : UseResult::Broken;
         const auto busy = [tick](const Mechanism& x) { return x.anyDecision && tick - x.lastDecisionTick < kMechanismBusyTicks; };
@@ -1082,7 +1150,30 @@ namespace vortex::sim {
         return UseResult::None;
     }
 
-    std::string UsePrompt(const Simulation& simulation, const UseTarget& target, uint32_t tick, bool& greyed) {
+    MechanismLabels::MechanismLabels(std::span<const TemplateMechanism> mechanisms) {
+        for (const TemplateMechanism& t : mechanisms) {
+            if (t.name.empty() && t.barFor < 0 && !t.cauldron && !t.bell) continue;
+            Label& l = m_Labels[{t.spawnVoxel.x, t.spawnVoxel.y, t.spawnVoxel.z}];
+            l.name = t.name;
+            l.where = t.where;
+            l.isBar = t.barFor >= 0;
+            l.cauldron = t.cauldron;
+            l.bell = t.bell;
+        }
+        for (const TemplateMechanism& t : mechanisms) {
+            if (t.barFor < 0 || static_cast<size_t>(t.barFor) >= mechanisms.size()) continue;
+            const glm::ivec3 door = mechanisms[static_cast<size_t>(t.barFor)].spawnVoxel;
+            Label& l = m_Labels[{door.x, door.y, door.z}];
+            l.barred = true;
+            l.bar = t.spawnVoxel;
+        }
+    }
+    const MechanismLabels::Label* MechanismLabels::Find(const glm::ivec3& v) const {
+        const auto it = m_Labels.find({v.x, v.y, v.z});
+        return it == m_Labels.end() ? nullptr : &it->second;
+    }
+
+    std::string UsePrompt(const Simulation& simulation, const UseTarget& target, uint32_t tick, bool& greyed, const MechanismLabels* labels, const glm::dvec3* eye) {
         greyed = false;
         if (target.kind == UseTargetKind::Holdable) return "[LMB] Pick up";   // E picks up too
         if (target.kind == UseTargetKind::Rope) return "[E] Release rope";
@@ -1092,6 +1183,7 @@ namespace vortex::sim {
         }
         const scene::Mechanism* m = simulation.Scene().TryGet<scene::Mechanism>(target.entity);
         if (!m || m->track.count == 0) return {};
+        const MechanismLabels::Label* label = labels ? labels->Find(m->spawnVoxel) : nullptr;
         if (target.info || !IsUsable(*m)) {
             greyed = true;
             // [pz-1] Puzzle devices answer a spell, not a hand.
@@ -1105,18 +1197,33 @@ namespace vortex::sim {
             if (m->desc.kind == MechanismKind::Blade) return "Blade - time your pass";
             if (m->desc.kind == MechanismKind::Drop) return "Crumbling stone - keep moving";
             if (IsRideable(m->desc)) return "Lift - step on";
-            return IsLockedOrJammed(*m) ? "Locked" : "Gate - opened by a lever";
+            if (IsLockedOrJammed(*m)) return "Locked";
+            if (!label || label->name.empty()) return "Gate - opened by a lever";
+            std::string text = label->name + " - lever " + label->where;
+            text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
+            return text;
         }
         if (IsLockedOrJammed(*m)) {
             greyed = true;
             return "Locked";
         }
-        if (m->desc.kind == MechanismKind::Door) return TargetAt(*m, tick) != 0 ? "[E] Close" : "[E] Open";
+        if (m->desc.kind == MechanismKind::Door) {
+            if (label && label->barred && eye)
+                for (const auto [e, bar] : simulation.Scene().Registry().view<const scene::Mechanism>().each())
+                    if (bar.spawnVoxel == label->bar && BarredAgainst(simulation, target.entity, e, *eye, tick)) {
+                        greyed = true;
+                        return "Barred from the other side";
+                    }
+            return TargetAt(*m, tick) != 0 ? "[E] Close" : "[E] Open";
+        }
         if (m->desc.kind == MechanismKind::Button) return "[E] Press";
         if (m->desc.kind == MechanismKind::Winch) return WinchPrompt(simulation, target.entity, tick);
-        if (simulation.Scene().TryGet<BarLever>(target.entity))
+        if (label && label->cauldron) return "[E] Tip the cauldron";
+        if (label && label->bell) return "[E] Ring the bell";
+        if (simulation.Scene().TryGet<BarLever>(target.entity) || (label && label->isBar))
             return m->track.Newest().targetPos == m->desc.maxPos ? "[E] Draw the bar" : "[E] Bar the door";
-        return m->track.Newest().targetPos == m->desc.maxPos ? "[E] Lower gate" : "[E] Raise gate";
+        const std::string what = label && !label->name.empty() ? "the " + label->name : "gate";
+        return (m->track.Newest().targetPos == m->desc.maxPos ? "[E] Lower " : "[E] Raise ") + what;
     }
 
     std::string WinchPrompt(const Simulation& simulation, scene::Entity winch, uint32_t tick) {

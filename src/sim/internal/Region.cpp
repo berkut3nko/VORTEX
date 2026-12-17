@@ -549,7 +549,7 @@ namespace vortex::sim {
                     door.desc.openTicks = door.desc.closeTicks = 72;
                     door.desc.useBox = door.desc.blockBox = {glm::ivec3(0), size};
                     door.desc.hingeBox = {hl, hl + glm::ivec3(1, size.y, 1)};
-                    door.desc.pushAxis = 4;
+                    door.desc.pushAxis = size.x >= size.z ? 4 : 0;   // the leaf's normal, or the nearer axis to it
                     t.mechanisms.push_back(std::move(door));
                 }
             }

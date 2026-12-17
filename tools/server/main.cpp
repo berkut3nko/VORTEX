@@ -361,6 +361,7 @@ int RunServer(int argc, char** argv, uint32_t run) {
                              "[--client-window N] [--walk-across] [--precasts N] [--memory] [--max-join-p99-ticks N] "
                              "[--bot-broken-chunk N[:X,Y,Z]] [--bot-broken-generator N] [--timeline FILE] [--broken-chunk-candidate] [--terrain-bulk-ceiling KIB] [--bulk-window-floor KIB] [--pacer-delivery-interval S] "
                              "[--rendezvous [URL]] [--stun HOST:PORT] [--candidates KINDS] [--public A.B.C.D:PORT]\n");
+        std::fprintf(stderr, "usage: vortex_server --session <file> [--land DIR] --access-check\n");
         return 2;
     }
     net::SessionConfig session;
@@ -369,6 +370,30 @@ int RunServer(int argc, char** argv, uint32_t run) {
     if (!net::LoadSessionFile(*sessionPath, session, error, args.GetString("--land", ""))) {
         Log::Error("{}", error);
         return 2;
+    }
+    // --access-check (mechanisms.md "The access check"): every usable mechanism on the session's map: the castle as an open
+    // place and in its event, then every building door and village gate. Exit 3 unless each is reached and used with no fault.
+    if (args.Has("--access-check")) {
+        if (!session.region.land) {
+            Log::Error("--access-check needs a session on the land (world.session)");
+            return 2;
+        }
+        voxel::MaterialLibrary scratch;
+        const voxel::LandGeneratorSettings land = sim::RegionLandSettings(session.region, *session.region.land, voxel::RegisterDefaultWorldMaterials(scratch));
+        bool proven = true;
+        for (const bool event : {false, true}) {
+            const std::optional<sim::AccessReport> report = sim::CheckCastleAccess(session.region.land, land, event);
+            if (!report) {
+                Log::Error("Access: no castle on this map");
+                return 3;
+            }
+            for (const std::string& line : sim::AccessLines(event ? "castle, event" : "castle, open", *report)) Log::Info("{}", line);
+            proven = proven && report->Proven();
+        }
+        const std::optional<sim::AccessReport> doors = sim::CheckLandDoorAccess(session.region.land, land);
+        if (!doors) return 3;
+        for (const std::string& line : sim::AccessLines("doors", *doors)) Log::Info("{}", line);
+        return proven && doors->Proven() ? 0 : 3;
     }
     // [world-1] No token: a run that still gives one is told so instead of running open by surprise.
     if (args.Has("--token") || args.Has("--new-token")) {
