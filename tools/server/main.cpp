@@ -1515,7 +1515,11 @@ int RunServer(int argc, char** argv, uint32_t run) {
                 bots[i].bot->SetWaypoints({glm::vec2(feet.x, feet.z)}, false);
             }
             next(2);
-        } else if (tick - gangSince >= kGangRestTicks) {
+        } else if (tick - gangSince >= kGangRestTicks && (tick - gangSince) % 60u == 0) {
+            // The simulated ticks run ahead of the wall clock: the run ends when a zone holds every client's whole box, or
+            // the last comparison meets chunks that still load.
+            for (const BotClient& b : bots)
+                if (const net::Client& c = b.bot->GetClient(); !c.Synced() || !server.Hash(c.SyncWindow()).Complete()) return;
             const net::ServerStats& s = server.Stats();
             gangOk = s.gangHits > 0 && s.gangDamageTaken > 0 && gangSnaps == 0;
             const std::string line = std::format("Gang: bots: fought {} s: {} hits for {} hp, {} hp dealt to the gang, {} deaths, {} returns, {} craters, {} fires, {} snaps", kGangFightTicks / 60u,
