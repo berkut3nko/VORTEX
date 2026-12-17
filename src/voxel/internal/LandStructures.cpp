@@ -455,7 +455,7 @@ namespace vortex::voxel {
                         const float sign = ((hk >> side) & 1u) != 0u ? 1.0f : -1.0f;
                         const LandStructureKind kind = kOrder[next];
                         const float depth = kRules[size_t(kind)].halfU;
-                        for (const float front : {3.0f, 4.5f, 6.0f}) {
+                        for (const float front : {3.0f, 4.5f, 6.0f, 8.0f, 10.0f}) {   // the far ones: beside a road that runs diagonally
                             const glm::vec2 c = p + normal * (sign * (front + depth));
                             if (place(kind, c, toward(c, p), Hash32(hk + uint32_t(side)), cluster)) {
                                 ++next;
@@ -492,31 +492,36 @@ namespace vortex::voxel {
                 }
             }
             // The ring (settlements.md "The village ring"): a dry-stone wall round the middle of the village's sites, 8 m past
-            // the farthest of them (62 m round at least), a gate where each route from the village crosses it, 8 arcs of it
+            // the farthest of them (48 m round at least), a gate where each route from the village crosses it, 8 arcs of it
             // as sites; the wayside sites keep out.
             {
+                // The corners of a site's voxels from above: 0 the lowest, 3 the highest.
+                const auto corner = [vs](const LandStructureSite& s, int k) {
+                    return glm::vec2(float((k & 1) != 0 ? s.max.x : s.min.x), float((k & 2) != 0 ? s.max.z : s.min.z)) * vs;
+                };
                 glm::vec2 lo(1.0e30f), hi(-1.0e30f);
                 for (const LandStructureSite& s : out.sites)
                     if (s.cluster == cluster) {
-                        lo = glm::min(lo, s.at - s.radius);
-                        hi = glm::max(hi, s.at + s.radius);
+                        lo = glm::min(lo, corner(s, 0));
+                        hi = glm::max(hi, corner(s, 3));
                     }
                 RingSpec ring;
                 ring.centre = glm::floor(0.5f * (lo + hi) + 0.5f);
-                // An ellipse of the sites' bounds' shape (40 m half axes at least), grown until every site's bounds lie
-                // inside it, then 8 m more.
-                ring.radii = glm::max(glm::vec2(40.0f), 0.5f * (hi - lo));
-                // The ring's own distance: 1 on the ellipse.
+                // A circle (40 m at least) round every corner of the sites, then 8 m more: no other ring round a street that
+                // runs across its bounds keeps its gates this near the middle (the village zone's doors reach 105 m).
+                float reach = 40.0f;
+                for (const LandStructureSite& s : out.sites)
+                    if (s.cluster == cluster)
+                        for (int k = 0; k < 4; ++k) {
+                            const glm::vec2 d = corner(s, k) - ring.centre;
+                            reach = std::max(reach, std::sqrt(d.x * d.x + d.y * d.y));
+                        }
+                ring.radii = glm::vec2(reach + 8.0f);
+                // The ring's own distance: 1 on the ring.
                 const auto fromCentre = [&](glm::vec2 p) {
                     const glm::vec2 d = (p - ring.centre) / ring.radii;
                     return std::sqrt(d.x * d.x + d.y * d.y);
                 };
-                float grow = 0.0f;
-                for (const LandStructureSite& s : out.sites)
-                    if (s.cluster == cluster)
-                        for (const glm::vec2 c : {glm::vec2(-1.0f, -1.0f), glm::vec2(1.0f, -1.0f), glm::vec2(-1.0f, 1.0f), glm::vec2(1.0f, 1.0f)})
-                            grow = std::max(grow, fromCentre(s.at + c * s.radius));
-                ring.radii = ring.radii * std::max(grow, 1.0f) + 8.0f;
                 for (const LandRoad& r : map.roads) {
                     for (size_t k = 0; k < r.x.size(); ++k) {
                         const glm::vec2 p = origin + glm::vec2(r.x[k], r.z[k]);

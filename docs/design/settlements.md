@@ -139,8 +139,8 @@ The wayside planner keeps its sites 38 m from every village lot.
 `Village`). New kinds: `market` (the plaza: 16 x 16 m paving cut level, a well at (6.5, 6.5) m from the middle, 3
 stalls with counters and gable roofs along the back at 6.5 m, crates and barrels; every record's bounds but its pad's
 (land.md "Foundations") keep 4 m from the middle), `longhouse`, `smithy` and `village gate` (the plans of `[land-7b]`). The lots: every 2 m of each route
-that starts at the village from 12 m to 110 m, both sides, the lot's front 3, 4.5 or 6 m from the route's middle, its
-front to the route; the kinds in a fixed order (longhouse, chime tower, smithy, then houses with 3 gardens, a pen and a
+that starts at the village from 12 m to 110 m, both sides, the lot's front 3 to 10 m from the route's middle (6 m or more
+beside a diagonal route), its front to the route; the kinds in a fixed order (longhouse, chime tower, smithy, then houses with 3 gardens, a pen and a
 field) until 18 lots stand, so the nearest lots are the centre's. A gate on each road (not a trail) where it lies 6 m
 past the farthest lot, within 20 degrees of an axis, its palisade clear of every route and lot, 30 m from another gate,
 and the ground along its 18 m within 3 m. Each house, the longhouse and the smithy names a walk for the bench's reach
@@ -273,9 +273,9 @@ Stage `[town-7]`.
 **Decision.** A dry-stone wall with timber posts, not a palisade: the village's houses stand on stone ground floors and
 the land round it has stone walls (the fields' since `[town-6]`), so the ring is built the same way; the timber posts
 through it and the gates' posts and lintels carry the village's timber.
-- **Where.** An ellipse round the middle of the village's sites (the middle of their bounds; the plaza lies at one end
-  of the street), of their bounds' shape (half axes 40 m at least), grown until every site's bounds lie inside it, then
-  8 m more: a polygon of 64 chords (`kRingChords`), its vertices turned by multiplication only (no libm). Built as 8
+- **Where.** A circle round the middle of the village's sites (the middle of their bounds) that holds every corner of
+  every site (40 m at least), then 8 m more. A gate stays within 105 m of the middle, so the village zone gives it its
+  doors. The ring is a polygon of 64 chords (`kRingChords`), its vertices turned by multiplication only (no libm). Built as 8
   arcs, each a `village wall` site (`LandStructureKind::VillageWall`); an arc boundary within 8 m of a gate moves on a
   chord, so no gate is cut. The wayside sites keep 12 m out of it and 38 m from each arc's middle.
 - **The wall.** Pieces of about 1 m along each chord, each on its own ground: a footing course of dark stone a voxel
@@ -284,7 +284,8 @@ through it and the gates' posts and lintels carry the village's timber.
 - **Gates.** Where a route from the village crosses the ring: a gap of the route's width plus 1 m (5 m for a road, 3 m
   for a trail), a timber post at each end, a lintel over a road 4.25 m over its highest ground. The old lone gate
   (`VillageGate`) is no longer planned for the village; the kind stays for the bench.
-- **Breaches.** About 1 chord in 6 with no gate within 6 m (a chord of 6 pieces or more): its middle 4 pieces are gone (the ground shows through), a
+- **Breaches.** Every eighth chord, and about 1 in 12 of the others, with no gate within 6 m (a chord of 6 pieces or
+  more). So a player finds a way through the wall without a long walk. The chord's middle 4 pieces are gone (the ground shows through), a
   broken stump stands either side (0.25-1 m of wall over the footing) with rubble at its foot inside and outside, and a
   fallen section 2.5 m long lies outward from the first stump.
 - **The ditch.** Outside, 3 bands carved from the ground: 0.3 m deep from 1.75 to 2.75 m out, 0.6 m deep from 2.75 to

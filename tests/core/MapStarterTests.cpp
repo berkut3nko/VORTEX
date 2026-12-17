@@ -218,6 +218,16 @@ TEST(MapStarter, TheSurveyAgreesWithTheBakeThatReplacesIt) {
             fresh.Update(world, glm::dvec2(middle));
             if (fresh.Stats().columnsBaked == baked) break;
         }
+        // The world has a crown within 3 m: its ragged edge differs at another voxel size.
+        const auto crown = [&](int x, int z) {
+            for (int dz = -3; dz <= 3; ++dz)
+                for (int dx = -3; dx <= 3; ++dx) {
+                    const int tx = std::clamp(x + dx, 0, fresh.Image().Width() - 1), tz = std::clamp(z + dz, 0, fresh.Image().Height() - 1);
+                    const MapTexel t = UnpackMapTexel(fresh.Image().Texel(tx, tz));
+                    if (t.known && t.id == w.land.materials.leaves) return true;
+                }
+            return false;
+        };
         uint32_t texels = 0, height = 0, cls = 0, built = 0, builtSame = 0, nearBuilt = 0, falseTrees = 0;
         for (int z = 0; z < survey.Image().Height(); ++z)
             for (int x = 0; x < survey.Image().Width(); ++x) {
@@ -233,7 +243,7 @@ TEST(MapStarter, TheSurveyAgreesWithTheBakeThatReplacesIt) {
                 const glm::vec2 at = glm::vec2(w.extent.originMetres) + glm::vec2(float(x), float(z)) + 0.5f;
                 if (NearLandStructure(w.structures, w.land.voxelSize, at.x, at.y, 8.0f)) {
                     ++nearBuilt;
-                    falseTrees += int(guess.heightDm) > int(baked.heightDm) + 15 ? 1u : 0u;
+                    falseTrees += int(guess.heightDm) > int(baked.heightDm) + 15 && !crown(x, z) ? 1u : 0u;
                 }
                 if (want == MapClass::Built) {
                     ++built;

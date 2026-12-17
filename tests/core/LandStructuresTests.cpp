@@ -879,8 +879,12 @@ TEST(LandTint, TexelsWhereStructuresMeetTheGroundCarryTheMark) {
             for (int k = -1; k <= 1; k += 2) {
                 const float beside = LandTintTexel(tint, x + k, z).a;
                 if (beside == kLandTintBuilt) continue;
-                const float wx = tint.corner.x + (float(x + k) + 0.5f) * texel, wz = tint.corner.y + (float(z) + 0.5f) * texel;
-                EXPECT_NEAR(beside, LandHeight(*w.map, w.land, wx, wz) + kLandTintFade, 1.5f);
+                // The texel's height is the mean of its ground: at the foot of a bank its middle lies metres off it.
+                const glm::vec2 lo = tint.corner + glm::vec2(float(x + k), float(z)) * texel;
+                float ground = 0.0f;
+                for (int n = 0; n < 16; ++n)
+                    ground += LandHeight(*w.map, w.land, lo.x + (float(n % 4) + 0.5f) * texel / 4.0f, lo.y + (float(n / 4) + 0.5f) * texel / 4.0f) / 16.0f;
+                EXPECT_NEAR(beside, ground + kLandTintFade, 1.5f) << "at " << lo.x << ", " << lo.y;
             }
         }
     int open = 0;

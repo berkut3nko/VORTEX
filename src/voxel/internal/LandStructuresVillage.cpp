@@ -574,14 +574,16 @@ namespace vortex::voxel::landbuild {
             glm::vec2 out = glm::vec2(chord.y, -chord.x) / len;
             if (out.x * (mid.x - rs.centre.x) + out.y * (mid.y - rs.centre.y) < 0.0f) out = -out;
             const int n = Pieces(len, 1.0f);
-            // A breach on about 1 chord in 6 with no opening near it: its middle 4 pieces, a stump either side.
+            // A breach on every eighth chord and about 1 in 12 of the others, with no opening near it: its middle 4 pieces,
+            // a stump either side. So no one walks far along the wall to a way through.
             bool opened = false;
             for (const RingOpening& o : rs.openings) {
                 const glm::vec2 d = o.at - mid;
                 if (d.x * d.x + d.y * d.y < (0.5f * len + 6.0f) * (0.5f * len + 6.0f)) opened = true;
             }
-            const uint32_t ck = Hash32(m_Hash + 0x7269u + uint32_t(((k % kRingChords) + kRingChords) % kRingChords) * 2654435761u);
-            const bool breached = !opened && n >= 6 && (rs.preset ? k == rs.k0 : ck % 6u == 0u);
+            const int chordIndex = ((k % kRingChords) + kRingChords) % kRingChords;
+            const uint32_t ck = Hash32(m_Hash + 0x7269u + uint32_t(chordIndex) * 2654435761u);
+            const bool breached = !opened && n >= 6 && (rs.preset ? k == rs.k0 : chordIndex % 8 == 4 || ck % 12u == 0u);
             const int b0 = n / 2 - 2;
             for (int i = 0; i < n; ++i) {
                 const glm::vec2 p0 = a + chord * (float(i) / float(n)), p1 = a + chord * (float(i + 1) / float(n));
