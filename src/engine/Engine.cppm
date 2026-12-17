@@ -242,9 +242,10 @@ export namespace vortex {
          * `maxTicks` (kMaxSourceTicksPerFrame), and returns the ticks to run, at most `maxTicks`:
          * every tick it returns is run, so the source keeps what is over for the next frames (the
          * client clock does). Without a source the engine keeps its own accumulator (at most 4 ticks
-         * per frame, the rest dropped). Set it before Run.
+         * per frame, the rest dropped). Set it before Run. `phase` (optional) gives the part of a tick since the source's
+         * last one, 0..1, for StepAlpha: a source whose clock runs a little fast or slow has to say where in the tick it is.
          */
-        void SetTickSource(std::function<uint32_t(double seconds, uint32_t maxTicks)> source);
+        void SetTickSource(std::function<uint32_t(double seconds, uint32_t maxTicks)> source, std::function<double()> phase = {});
         /// @brief The most ticks one frame runs for a tick source.
         static constexpr uint32_t kMaxSourceTicksPerFrame = 8;
 

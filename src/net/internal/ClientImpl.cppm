@@ -466,7 +466,8 @@ namespace vortex::net {
 
         /// One tick of the copies: each moving one is driven (MoveKinematic) to where its samples put
         /// it at the end of the tick, drawn in the past by the interpolation delay.
-        void MoveCopies();
+        /// `extra`: a clock jump's tick, for which no time passes: the bodies stay where they are drawn.
+        void MoveCopies(bool extra);
 
         void Apply(uint32_t seq, const Event& event);
 

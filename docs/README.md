@@ -122,6 +122,7 @@ file (nothing built or planned in detail yet).
 | `[net-7b]` | Checks and repair (M-a), server terrain mode (M-b) | [stage-7b.md](history/networking/stage-7b.md) |
 | `[net-8]` | `vortex_bot`, soak, timeline, stalls removed, measurements | [stage-8.md](history/networking/stage-8.md) |
 | `[net-9]` | On-demand server world, 1 km zones | - |
+| `[net-10]` | An even game at high ping, jitter and loss | - |
 
 ### Internet sessions ([design/rendezvous.md](design/rendezvous.md#stages))
 

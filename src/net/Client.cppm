@@ -36,8 +36,8 @@ export namespace vortex::net {
         /// Keep the applied operations for the owner to show (TakePresentations -> sim::PresentBlast).
         bool presentation = false;
         /// Inputs per packet at most (the newest unacknowledged ones) and one packet every this many
-        /// ticks (networking.md: 30 Hz packets, at most 8 inputs).
-        uint32_t maxInputsPerPacket = 8;
+        /// ticks (networking.md: 30 Hz packets, at most 16 inputs: each goes out 8 times, over 267 ms).
+        uint32_t maxInputsPerPacket = 16;
         uint32_t inputSendInterval = 2;
         ClockSettings clock;
         /// Reconciliation (networking.md "Player movement"): an error below `ignoreError` metres is
@@ -46,6 +46,9 @@ export namespace vortex::net {
         float ignoreError = 0.02f;
         float snapError = 1.5f;
         uint32_t blendTicks = 6;
+        uint32_t maxBlendTicks = 18;      ///< ... of an error near snapError
+        uint32_t jumpBlendTicks = 30;     ///< of the way a clock jump's extra ticks made
+        float maxJumpOffset = 1.0f;       ///< metres of it the view lags behind the player at most
         /// A snapshot whose events have not arrived this many ticks (250 ms) after it did is given
         /// up: counted, no replay (the newest snapshot whose events are applied is compared meanwhile).
         uint32_t eventWaitTicks = 15;
@@ -338,7 +341,7 @@ export namespace vortex::net {
         void Poll();
 
         /// @brief The clock: ticks to run now for `seconds` of the owner's time (rate 1 before the
-        /// prediction starts; then kept ahead of the server: jumps, a 2 % bleed, holds), at most
+        /// prediction starts; then kept ahead of the server: a change of speed, jumps, holds), at most
         /// `maxTicks`: what is over is kept for the next calls (TickClock), so an owner that can run
         /// only so many ticks a frame (the engine: 8) asks for that many and must run every tick it
         /// is given - a tick handed out and not run is lost to the clock (review of stage 5).
@@ -435,6 +438,11 @@ export namespace vortex::net {
         const sim::PlayerTuning& Tuning() const;
         const PredictionStats& Prediction() const;
         const TickClock& Clock() const;
+        /// @brief How far behind the server's time other players and bodies are drawn now, in ticks (ServerTime::Delay).
+        double RemoteDelayTicks() const;
+        /// @brief The next StepPlayer runs a clock jump's extra tick: no time passes for it, so a view between two ticks
+        /// keeps the tick before as its start.
+        bool NextTickIsExtra() const;
 
         ClientState State() const;
         /// @brief Joining, and the server's Welcome waits for ClientSettings::landMapReady.

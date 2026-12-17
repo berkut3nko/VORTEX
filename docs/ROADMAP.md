@@ -20,6 +20,12 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[net-10] an even game on a bad link (2026-12-17, branch `feature/smooth-net`):** built, reviewed by an assistant, not by
+  the owner; owner check 98. The owner: "make game feel fluent even on big ping and loss". A client's clock changes its
+  speed instead of a jump or a hold; its margin follows the jitter and the loss of the link. The other players and the bodies
+  are drawn at a delay that follows the gaps between snapshots, and a late sample is blended in. Each input travels in 16
+  packets. ENet no longer throws state messages away when a link gets slower. No wire change and no change of the player
+  rule. The measured table: [design/networking.md](design/networking.md) "`[net-10]` as built".
 - **[foe-5] the smugglers' loot (2026-12-16, branch `feature/foe-roving`):** built, reviewed by an assistant, not by the
   owner; owner check 88. The leader's fall gives a tally and a key to every player near who hurt the gang. The key opens
   the cache in the ruined hall: a page of lore and the smugglers' hood, which every player sees. 3 crates of goods fall
@@ -732,7 +738,7 @@ never been measured.
 
 ## State
 
-Tests: **1889** in ctest: 1881 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1899** in ctest: 1891 GoogleTest cases (8 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

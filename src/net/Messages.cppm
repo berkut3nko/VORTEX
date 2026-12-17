@@ -213,7 +213,7 @@ export namespace vortex::net {
     /// Events a decoder accepts in one batch.
     inline constexpr uint32_t kMaxBatchEvents = 65535;
 
-    /// Inputs a decoder accepts in one InputBatch (a client sends at most ClientSettings::maxInputsPerPacket, 8).
+    /// Inputs a decoder accepts in one InputBatch (a client sends at most ClientSettings::maxInputsPerPacket, 16).
     inline constexpr uint32_t kMaxBatchInputs = 32;
     /// Bytes of one input on the wire (moveX, moveZ, yaw, pitch, buttons, spell) and of the batch header (type, first
     /// tick, count).
@@ -222,7 +222,7 @@ export namespace vortex::net {
 
     /**
      * @brief The inputs of consecutive ticks `firstTick`, `firstTick + 1`, ... (docs/design/networking.md
-     * "Time and ticks": every packet carries the inputs the server has not acknowledged, at most 8).
+     * "Time and ticks": every packet carries the inputs the server has not acknowledged, at most 16).
      * Each input's `tick` is set by the decoder.
      */
     struct InputBatch {

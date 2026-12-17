@@ -5,7 +5,7 @@
 //              [--client-window N] [--threads T] [--present]
 //              [--stand] [--no-jumps] [--casts N] [--crates N] [--walk-across [--loop]] [--fight] [--party]
 //              [--broken-chunk X,Y,Z] [--broken-generator]
-//              [--loss P] [--delay-ms D] [--jitter-ms J] [--outage-ms A,B]
+//              [--loss P] [--delay-ms D] [--jitter-ms J] [--wander-ms W] [--outage-ms A,B]
 //              [--down-bytes-per-second R] [--up-bytes-per-second R] [--relay-seed S]
 //              [--timeline FILE] [--memory] [--test-undeclared-broken-chunk X,Y,Z] [--test-skip-drain] [--land DIR]
 //   vortex_bot --version       (prints the build and exits)
@@ -214,6 +214,7 @@ int main(int argc, char** argv) {
     rs.up.loss = rs.down.loss = Number(args, "--loss", 0.0);
     rs.up.delaySeconds = rs.down.delaySeconds = Number(args, "--delay-ms", 0.0) / 1000.0;
     rs.up.jitterSeconds = rs.down.jitterSeconds = Number(args, "--jitter-ms", 0.0) / 1000.0;
+    rs.up.wanderSeconds = rs.down.wanderSeconds = Number(args, "--wander-ms", 0.0) / 1000.0;
     rs.down.bytesPerSecond = Number(args, "--down-bytes-per-second", 0.0);
     rs.up.bytesPerSecond = Number(args, "--up-bytes-per-second", 0.0);
     rs.seed = static_cast<uint64_t>(Number(args, "--relay-seed", 0x5e1au + id));
@@ -225,7 +226,7 @@ int main(int argc, char** argv) {
         }
         rs.outages.emplace_back(a / 1000.0, b / 1000.0);
     }
-    const bool impaired = rs.up.loss > 0.0 || rs.up.delaySeconds > 0.0 || rs.up.jitterSeconds > 0.0 || rs.down.bytesPerSecond > 0.0 ||
+    const bool impaired = rs.up.loss > 0.0 || rs.up.delaySeconds > 0.0 || rs.up.jitterSeconds > 0.0 || rs.up.wanderSeconds > 0.0 || rs.down.bytesPerSecond > 0.0 ||
                           rs.up.bytesPerSecond > 0.0 || !rs.outages.empty();
     std::unique_ptr<net::UdpRelay> relay;
     std::string why;
