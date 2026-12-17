@@ -84,7 +84,8 @@ export namespace vortex::net {
     /// 43: summit-tower.md "The fight": BossStatus 34, DamageCause::Boss 12 (KillNotice).
     /// 46: enemies.md [foe-7]: FoeThrow::id u16 and fate u8 after its life (37 B a throw): a changed item is sent again.
     /// 45: interactions.md [phys-6]: MechanismDesc_Rideable 16 in the mechanism spawn's flags (no byte added).
-    inline constexpr uint16_t kProtocolVersion = 46;
+    /// 49: the joined formats of 43 to 48, which were separate builds.
+    inline constexpr uint16_t kProtocolVersion = 49;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
