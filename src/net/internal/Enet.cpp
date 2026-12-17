@@ -171,6 +171,10 @@ namespace vortex::net {
                     if (info == nullptr) info = &Adopt(e.peer);   // an incoming connection
                     info->connected = true;
                     if (info->outgoing) SeedRoundTrip(*e.peer, *info);
+                    // ENet's packet throttle drops unreliable packets while the round trip is above its recent
+                    // lowest. On a link with jitter that is most of the time, and inputs and snapshots have a fixed
+                    // small rate that no queue grows from: no deceleration. The command sets the other side too.
+                    enet_peer_throttle_configure(e.peer, ENET_PEER_PACKET_THROTTLE_INTERVAL, ENET_PEER_PACKET_THROTTLE_SCALE, 0);
                     if (info->live) events.push_back({TransportEvent::Type::Connected, info->id, Channel::State, {}});
                     break;
                 }
@@ -564,6 +568,7 @@ namespace vortex::net {
             RelayDirection settings;
             Rng rng{1};
             double lastDeparture = 0.0;
+            double wander = 0.0, wanderUntil = 0.0, lastDue = 0.0;
             std::priority_queue<Datagram, std::vector<Datagram>, std::greater<Datagram>> queue;
         };
         Direction dirs[2];
@@ -614,6 +619,13 @@ namespace vortex::net {
             }
             Datagram g;
             g.due = departure + d.settings.delaySeconds + (d.settings.jitterSeconds > 0.0 ? d.settings.jitterSeconds * Uniform(d) : 0.0);
+            if (d.settings.wanderSeconds > 0.0) {
+                if (now >= d.wanderUntil) {
+                    d.wanderUntil = now + 0.5 + 1.5 * Uniform(d);
+                    d.wander = d.settings.wanderSeconds * Uniform(d);
+                }
+                g.due = d.lastDue = std::max(g.due + d.wander, d.lastDue);
+            }
             g.order = order++;
             g.bytes.assign(data, data + size);
             d.queue.push(std::move(g));
@@ -763,6 +775,10 @@ namespace vortex::net {
     void UdpRelay::AddOutage(double from, double to) {
         std::lock_guard lock(m_Impl->statsMutex);   // Admit reads the outages under it
         m_Impl->settings.outages.emplace_back(from, to);
+    }
+    void UdpRelay::AddDelay(double seconds) {
+        std::lock_guard lock(m_Impl->statsMutex);   // Admit reads the delays under it
+        for (Impl::Direction& d : m_Impl->dirs) d.settings.delaySeconds += seconds;
     }
 
     bool ResolveEndpoint(const std::string& text, uint16_t defaultPort, Endpoint& out, std::string* error) {

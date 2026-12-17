@@ -47,6 +47,12 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   computes the carry from the timetable, so a rider under loss and delay gets no correction. The 4 hill towers of the world
   map have a lift from the open back up to the timber floor, which had no way up. Player rule 12, protocol 45.
   [design/interactions.md](design/interactions.md) "Riding moving mechanisms".
+- **[net-10] an even game on a bad link (2026-12-17, branch `feature/smooth-net`):** built, reviewed by an assistant, not by
+  the owner; owner check 98. The owner: "make game feel fluent even on big ping and loss". A client's clock changes its
+  speed instead of a jump or a hold; its margin follows the jitter and the loss of the link. The other players and the bodies
+  are drawn at a delay that follows the gaps between snapshots, and a late sample is blended in. Each input travels in 16
+  packets. ENet no longer throws state messages away when a link gets slower. No wire change and no change of the player
+  rule. The measured table: [design/networking.md](design/networking.md) "`[net-10]` as built".
 - **[foe-5] the smugglers' loot (2026-12-16, branch `feature/foe-roving`):** built, reviewed by an assistant, not by the
   owner; owner check 88. The leader's fall gives a tally and a key to every player near who hurt the gang. The key opens
   the cache in the ruined hall: a page of lore and the smugglers' hood, which every player sees. 3 crates of goods fall
@@ -757,7 +763,7 @@ never been measured.
 
 ## State
 
-Tests: **1906** in ctest: 1898 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1906** in ctest: 1898 GoogleTest cases (8 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

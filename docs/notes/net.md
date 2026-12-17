@@ -91,8 +91,8 @@ Paths are relative to `engine/`. Code is cited by file and symbol; search for th
   `InputBatch`, `Snapshot`, `RemotePlayer`, `Welcome::player` [net-4]; `ChunkRequestReason`, `TerrainCode`,
   `TerrainRun`, `TerrainAck` [net-7b]; `Roster`, `RoundUpdate`, `KillNotice`, `Welcome::Fight`, `Snapshot::Fight`
   [wp-7].
-- `src/net/Prediction.cppm`, `internal/Prediction.cpp` - `TickClock` (the client clock: jumps, bleed, catch-up,
-  holds), `ServerTime` (the server tick other players are drawn at; only moves forward), `RemotePlayers` (other
+- `src/net/Prediction.cppm`, `internal/Prediction.cpp` - `TickClock` (the client clock: change of speed,
+  jumps, holds, the view's phase), `ServerTime` (the server tick and the delay other players are drawn at; only moves forward), `RemotePlayers` (other
   players drawn in the past) and `RemoteBodies` [net-6] (replicated bodies drawn in the past, the rest rule).
 - `src/net/Sync.cppm`, `internal/Sync.cpp` - chunk sync [net-7a]: `SyncBox`, `RegionSyncBox` (the server window),
   `ChunkCoordHash`, `OpRing` (the client's ring of applied terrain ops as wire bytes), `ChunkSync` (the client's
@@ -628,7 +628,13 @@ Clocks and passes
   `Bot.PassOnClockCountsTheWorkInsidePasses`). Only the pass that loaded the region counts from its end.
 - A wall-clock loop may run no tick in a pass: anything scheduled "on tick T" must remember that it ran (the drill
   queued a step on every pass of the same tick once).
-- `TicksDue` may return 0 (bleed, hold) or several ticks (catch-up, jump): a harness that polls only inside client
+- A view between two ticks takes its fraction from `TickClock::Phase`, never from the frame times: with the clock at 0.96
+  to 1.04 a fraction summed from the frame times runs into its limit, and the view stops for a part of a frame.
+- ENet's packet throttle drops unreliable packets by itself. A steady link that got 80 ms slower each way lost 91 of 249
+  state messages with no loss on the network, for as long as the 5 s interval of its lowest round trip
+  (`Enet.ASlowerLinkMakesNoTransportDropStateMessages`). `EnetTransport` switches its deceleration off at the connect;
+  ENet's command for it sets the other side too.
+- `TicksDue` may return 0 (slower, hold) or several ticks (faster, jump): a harness that polls only inside client
   ticks must still be fine without a poll for a pass.
 - Other players are drawn at `ServerTime`, which advances only in `TicksDue` (real time): a harness that ticks a client
   without calling `TicksDue` sees them stand at the first snapshot's tick.

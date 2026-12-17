@@ -302,6 +302,11 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
 
 ## Sessions
 
+- The client clock (`net::TickClock`, `net::ServerTime`): the speed stays within 1 +- 0.04; only a shortage or a surplus that lasts
+  makes it skip or hold ticks. `Client::NextTickIsExtra` names a jump's tick: the view hides it in the drawn offset
+  (`maxJumpOffset`), and the copies of bodies do not move on it. The view takes its fraction from `TickClock::Phase`. The others
+  are drawn `Client::RemoteDelayTicks` behind (4 to 15 ticks). `Clock.*`, `ServerTime.*`, `RemotePlayers.*`, `RemoteBodies.*`,
+  `Fluency.ABadLinkStaysEven`, `Fluency.AGoodLinkKeepsItsShortDelay`, `Enet.ASlowerLinkMakesNoTransportDropStateMessages`.
 - Wire format (`engine/src/net`): the event kinds (`net::EventKind`: `sim::WorldOpKind` values 1-6, while 7 and 8 stay sim values until [mag-2], `EntitySpawn`,
   `EntityDespawn`, `EntityRest`, `ObjectModel`, `EntityWake`, [mech-1]'s `MechanismMove`, `EntityHold`,
   `EntityRelease`, [world-2b]'s `Skip`), `net::MessageType` (including 7a's chunk sync, 7b's

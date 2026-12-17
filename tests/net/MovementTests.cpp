@@ -10,6 +10,7 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -482,7 +483,6 @@ TEST(Movement, LostInputPacketsWithACastStillCastOnce) {
     // lost packets arrive after their tick.
     net::ClientSettings tight;
     tight.clock.baseMargin = 0;
-    tight.clock.jitterFactor = 0.0f;
     Match::Bot& bot = m.AddBot(Scripted([&pressAt](uint32_t tick) {
         sim::PlayerInput in;
         in.pitch = sim::QuantizePitch(-0.5f);          // the ground about 3 m ahead
@@ -709,7 +709,6 @@ TEST(Movement, LostInputPacketsWithAJumpStillJumpOnce) {
     uint32_t pressAt = 0xFFFFFFFFu;
     net::ClientSettings tight;
     tight.clock.baseMargin = 0;
-    tight.clock.jitterFactor = 0.0f;
     Match::Bot& bot = m.AddBot(Scripted([&pressAt](uint32_t tick) {
         sim::PlayerInput in;
         if (tick >= pressAt && tick < pressAt + 2) in.buttons = sim::PlayerButton_Jump;
@@ -813,7 +812,6 @@ TEST(Movement, ACastOneCooldownAfterALateCastStillRuns) {
     static constexpr uint32_t cooldown = sim::PlayerTuning{}.castCooldownTicks;   // the session's (Settings() keeps the default tuning)
     net::ClientSettings tight;
     tight.clock.baseMargin = 0;
-    tight.clock.jitterFactor = 0.0f;
     Match::Bot& bot = m.AddBot(Scripted([&pressAt](uint32_t tick) {
         sim::PlayerInput in;
         in.pitch = sim::QuantizePitch(-0.5f);
@@ -1387,4 +1385,202 @@ TEST(Movement, ASwimWithLossIsCorrectedOnlyForLateInputs) {
         SwimTheLake(Lossy(), seed, swim);
         EXPECT_LE(swim.corrections, swim.late) << "seed " << seed;
     }
+}
+
+// docs/design/networking.md "`[net-10]` as built": what a player sees, frame by frame, over a link with a long round trip,
+// jitter, a delay that wanders (a tunnel's queue) and lost packets, some of them in bursts.
+namespace {
+    struct LinkCase {
+        double rttMs = 0.0;        ///< the round trip without jitter
+        double jitterMs = 0.0;     ///< each way: half of it per packet
+        double wanderMs = 0.0;     ///< each way: a further delay up to it that holds for 0.5-2 s
+        double loss = 0.0;         ///< each way; above 0 also a burst of 60-120 ms about every 5 s
+    };
+
+    /// The steps of one drawn thing against the speed it has.
+    struct StepMeter {
+        uint32_t frames = 0, stalls = 0, jumps = 0;
+        double worst = 0.0;        ///< metres a frame moved it further than its speed explains
+        void Add(double moved, double expected) {
+            if (expected < 0.03) return;
+            ++frames;
+            if (moved < 0.5 * expected) ++stalls;
+            if (moved > 1.5 * expected + 0.01) ++jumps;
+            worst = std::max(worst, moved - expected);
+        }
+    };
+
+    struct Fluency {
+        StepMeter own, remote;
+        StepMeter byFrames;        ///< own, with the view's fraction summed from the frame times instead of the clock's
+        double remoteLagMs = 0.0;  ///< mean: the other player is drawn this far behind the server's present
+        uint32_t clockJumps = 0, holds = 0, snaps = 0;
+        uint64_t corrections = 0, compared = 0, starved = 0;
+        int32_t lowMargin = 0, highMargin = 0;
+        double meanMargin = 0.0;
+    };
+
+    Fluency PlayOver(const LinkCase& link, int seconds, uint64_t seed) {
+        net::Impairment im;
+        im.loss = link.loss;
+        im.delaySeconds = link.rttMs / 2000.0;
+        im.jitterSeconds = link.jitterMs / 2000.0;
+        Match m(Settings(), im, 70 + seed);
+        Fluency out;
+        EXPECT_TRUE(m.started);
+        // A runs to and fro along an arc (a fight's footwork), B round a circle at one speed.
+        const auto turn = [](uint32_t tick) { return static_cast<uint16_t>(tick * 203u); };
+        Match::Bot& a = m.AddBot(Scripted([turn](uint32_t tick) {
+            sim::PlayerInput in;
+            in.moveZ = (tick / 45) % 2 == 0 ? 127 : -127;
+            in.yaw = turn(tick);
+            in.buttons = sim::PlayerButton_Run;
+            return in;
+        }), seed);
+        Match::Bot& b = m.AddBot(Scripted([turn](uint32_t tick) {
+            sim::PlayerInput in;
+            in.moveZ = 127;
+            in.yaw = turn(tick);
+            in.buttons = sim::PlayerButton_Run;
+            return in;
+        }), seed);
+        EXPECT_TRUE(m.Join());
+        m.Passes(120);
+
+        constexpr double kStep = 1.0 / 240.0;
+        constexpr std::array<int, 5> kFrameSteps = {4, 3, 4, 5, 3};   // 48-80 frames per second
+        Rng rng(900 + seed);
+        const auto uniform = [&rng] { return static_cast<double>(rng.NextBounded(100000)) / 100000.0; };
+        struct Path {
+            net::ImpairedTransport* link;
+            double until = 0.0;
+        };
+        std::array<Path, 3> paths = {{{&m.serverLink}, {a.link.get()}, {b.link.get()}}};
+        double nextBurst = m.clock + 2.0;
+        glm::vec3 previous = a.client->PlayerViewPosition(), feet = previous, drawn = previous, other(0.0f);
+        bool anyOther = false;
+        glm::vec3 drawnByFrames = previous, velocity(0.0f);
+        double left = 0.0;
+        int turning = 0;
+        const net::PredictionStats first = a.client->Prediction();
+        const uint64_t repeatedBefore = m.server.Stats().ticksRepeated;
+        double lag = 0.0, margins = 0.0;
+        uint32_t lags = 0, frame = 0;
+        int stepsLeft = kFrameSteps[0];
+        out.lowMargin = 1000;
+        out.highMargin = -1000;
+        for (int step = 0; step < seconds * 240; ++step) {
+            m.clock += kStep;
+            for (Path& p : paths)
+                if (m.clock >= p.until) {
+                    p.until = m.clock + 0.5 + 1.5 * uniform();
+                    p.link->Settings().delaySeconds = im.delaySeconds + uniform() * link.wanderMs / 1000.0;
+                }
+            if (link.loss > 0.0 && m.clock >= nextBurst) {
+                nextBurst = m.clock + 2.5 + 5.0 * uniform();
+                paths[rng.NextBounded(3)].link->Settings().outages.push_back({m.clock, m.clock + 0.06 + 0.06 * uniform()});
+            }
+            m.server.Advance(kStep);
+            if (m.server.Simulation().Terrain().Stats().pending != 0) m.server.Simulation().Jobs().WaitIdle();
+            if (--stepsLeft > 0) continue;
+            const double seconds_ = kStep * kFrameSteps[frame % kFrameSteps.size()];
+            stepsLeft = kFrameSteps[++frame % kFrameSteps.size()];
+            for (Match::Bot* bot : {&a, &b}) {
+                const uint32_t due = bot->client->TicksDue(seconds_, 8);
+                if (bot == &a) left = std::clamp(left + seconds_ - static_cast<double>(due) * m.dt, 0.0, m.dt);
+                if (due == 0) bot->client->Poll();
+                for (uint32_t i = 0; i < due; ++i) {
+                    if (bot == &a && !bot->client->NextTickIsExtra()) previous = feet;
+                    bot->client->RunTick(bot->controls(*bot));
+                    if (bot == &a) feet = a.client->PlayerViewPosition();
+                }
+            }
+            const glm::vec3 now = glm::mix(previous, feet, static_cast<float>(a.client->Clock().Phase()));
+            const glm::vec3 v = a.client->Player().velocity;
+            const glm::vec3 frames = glm::mix(previous, feet, static_cast<float>(left / m.dt));
+            // Where A turns round the view goes to and back within a frame: not a stall.
+            const bool turned = glm::dot(v, velocity) <= 0.0f;
+            velocity = v;
+            turning = turned ? 2 : std::max(0, turning - 1);
+            if (turning == 0) {
+                const double expected = glm::length(glm::vec2(v.x, v.z)) * seconds_;
+                out.own.Add(glm::length(glm::vec2(now.x - drawn.x, now.z - drawn.z)), expected);
+                out.byFrames.Add(glm::length(glm::vec2(frames.x - drawnByFrames.x, frames.z - drawnByFrames.z)), expected);
+            }
+            drawn = now;
+            drawnByFrames = frames;
+            const std::vector<net::RemotePlayerView> others = a.client->RemotePlayers();
+            if (!others.empty()) {
+                const glm::vec3 at = others[0].position;
+                if (anyOther) out.remote.Add(glm::length(glm::vec2(at.x - other.x, at.z - other.z)), 7.0 * seconds_);
+                other = at;
+                anyOther = true;
+                lag += static_cast<double>(m.server.TickNumber()) - others[0].drawnTick;
+                ++lags;
+            }
+            const int32_t margin = a.client->Prediction().lastMargin;
+            out.lowMargin = std::min(out.lowMargin, margin);
+            out.highMargin = std::max(out.highMargin, margin);
+            margins += margin;
+        }
+        const net::PredictionStats& p = a.client->Prediction();
+        out.remoteLagMs = lag / std::max(1u, lags) * 1000.0 / 60.0;
+        out.meanMargin = margins / std::max(1u, frame);
+        out.clockJumps = p.clockJumps - first.clockJumps;
+        out.holds = p.hardResyncs - first.hardResyncs;
+        out.snaps = static_cast<uint32_t>(p.snaps - first.snaps);
+        out.corrections = p.corrections - first.corrections;
+        out.compared = p.compared - first.compared;
+        out.starved = m.server.Stats().ticksRepeated - repeatedBefore;
+        return out;
+    }
+
+    void PrintFluency(const LinkCase& link, const Fluency& f) {
+        std::printf("Fluency: %3.0f ms, jitter %2.0f ms, wander %3.0f ms, loss %1.0f %% | own: %3u stalls, %3u jumps, worst %.2f m (by frame times %u, %u) | other: %3u stalls, %3u jumps, "
+                    "worst %.2f m, drawn %.0f ms behind | clock: %u jumps, %u holds, margin %d..%d mean %.1f | %llu of %llu corrected, %u snaps, "
+                    "%llu ticks without input\n",
+                    link.rttMs, link.jitterMs, link.wanderMs, link.loss * 100.0, f.own.stalls, f.own.jumps, f.own.worst, f.byFrames.stalls, f.byFrames.jumps, f.remote.stalls, f.remote.jumps,
+                    f.remote.worst, f.remoteLagMs, f.clockJumps, f.holds, f.lowMargin, f.highMargin, f.meanMargin,
+                    static_cast<unsigned long long>(f.corrections), static_cast<unsigned long long>(f.compared), f.snaps,
+                    static_cast<unsigned long long>(f.starved));
+    }
+}
+
+// Measurement (disabled): the table of "`[net-10]` as built", 60 s a row.
+TEST(Fluency, DISABLED_Table) {
+    for (const LinkCase& base : {LinkCase{60, 5, 5}, LinkCase{180, 35, 35}, LinkCase{250, 45, 45}, LinkCase{130, 20, 100}})
+        for (const double loss : {0.0, 0.03, 0.08}) {
+            LinkCase link = base;
+            link.loss = loss;
+            PrintFluency(link, PlayOver(link, 60, 1));
+        }
+}
+
+// The owner's tunnel, measured 2026-12: 130 ms, a delay that wanders by up to 100 ms, lost packets and bursts. Nobody stops
+// or jumps on the screen, the clock never holds, and nothing snaps.
+TEST(Fluency, ABadLinkStaysEven) {
+    const LinkCase link{130, 20, 100, 0.03};
+    const Fluency f = PlayOver(link, 30, 3);
+    PrintFluency(link, f);
+    EXPECT_GT(f.own.frames, 1000u);
+    EXPECT_LE(f.own.stalls, 2u);
+    EXPECT_LE(f.own.jumps, 2u);
+    EXPECT_LT(f.own.worst, 0.2);
+    EXPECT_GT(f.remote.frames, 1500u);
+    EXPECT_LE(f.remote.stalls, 2u);
+    EXPECT_LE(f.remote.jumps, 2u);
+    EXPECT_LT(f.remoteLagMs, 280.0);
+    EXPECT_EQ(f.holds, 0u);
+    EXPECT_EQ(f.snaps, 0u);
+}
+
+// A good link pays nothing for it: the other player is drawn as close to the present as before, and the margin is small.
+TEST(Fluency, AGoodLinkKeepsItsShortDelay) {
+    const LinkCase link{60, 5, 5, 0.0};
+    const Fluency f = PlayOver(link, 30, 4);
+    PrintFluency(link, f);
+    EXPECT_EQ(f.own.stalls + f.own.jumps + f.remote.stalls + f.remote.jumps, 0u);
+    EXPECT_LT(f.remoteLagMs, 118.0);
+    EXPECT_LT(f.meanMargin, 5.0);
+    EXPECT_EQ(f.corrections, 0u);
 }
