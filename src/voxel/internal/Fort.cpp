@@ -275,6 +275,7 @@ namespace vortex::voxel::fortplan {
         WeakSpots();
         Undercroft();
         SecretStair();
+        Cistern();
         Kitchen();
         Jail();
         Armory();

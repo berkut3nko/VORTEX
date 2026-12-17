@@ -307,6 +307,43 @@ namespace vortex::voxel::fortplan {
         mark(FortPart::Tunnel);
     }
 
+    void FortPlanner::Cistern() {
+        // The cistern (castle-siege.md "The flooded cave way"): a wellhouse on the upper ward's terrace, a spiral down through
+        // the rock, and a hall with a pool whose far wall broke into a cave. Its door is barred on the stair's side.
+        constexpr float x = -15.0f, z = 20.5f, kTurns = 8.0f;
+        const float yard = plan.levels[4], floor = yard + 0.5f, foot = floor - 0.25f - 3.0f * kTurns;
+        fbox(x - 2.0f, z - 2.0f, x + 2.0f, z + 3.0f, yard - 0.5f, floor, m.granite);
+        fbox(x - 2.0f, z - 2.0f, x + 2.0f, z + 3.0f, floor, floor + 2.5f, m.ashlar);
+        fbox(x - 1.5f, z - 1.5f, x + 1.5f, z + 2.5f, floor, floor + 2.5f, 0);
+        fbox(x - 0.5f, z + 2.5f, x + 0.5f, z + 3.0f, floor, floor + 2.25f, 0);
+        fbox(x - 1.0f, z + 3.0f, x + 1.0f, z + 3.5f, yard - 0.5f, yard + 0.25f, m.granite);
+        plan.records.push_back(FortGableRecord(P(x, z + 0.5f), Dir(0.0f, 1.0f), 2.25f, 2.5f, Y(floor + 2.5f), 1.0f, m.slate, 5.0f, vs));
+
+        // The lobby at the stair's foot, the door, the hall.
+        fbox(x - 1.25f, z + 1.25f, x + 1.25f, z + 5.0f, foot - 0.5f, foot + 2.75f, m.ashlar);
+        plan.records.back().trim |= FortTrim_Rooted;
+        spiral({x, z}, foot, floor, 2.5f, {0.0f, 1.0f});
+        fbox(x - 0.5f, z + 1.0f, x + 0.5f, z + 1.75f, foot, foot + 2.25f, 0);
+        fbox(x - 1.0f, z + 1.75f, x + 1.0f, z + 4.5f, foot, foot + 2.5f, 0);
+        fbox(x - 4.25f, z + 4.75f, x + 4.25f, z + 13.25f, foot - 3.75f, foot + 4.25f, m.ashlar);
+        plan.records.back().trim |= FortTrim_Rooted;
+        fbox(x - 4.0f, z + 5.0f, x + 4.0f, z + 13.0f, foot, foot + 4.0f, 0);
+        fbox(x - 4.0f, z + 8.0f, x + 4.0f, z + 13.0f, foot - 3.5f, foot, 0);
+        fbox(x - 4.0f, z + 8.0f, x + 4.0f, z + 13.0f, foot - 3.5f, foot - 0.5f, m.water);
+        fbox(x - 1.0f, z + 8.0f, x + 1.0f, z + 8.75f, foot - 3.5f, foot - 0.75f, m.ashlar);   // the step into the pool
+        for (const float s : {-2.25f, 2.25f}) fbox(x + s - 0.375f, z + 10.125f, x + s + 0.375f, z + 10.875f, foot - 3.5f, foot + 3.5f, m.granite);
+        fbox(x - 4.0f, z + 10.125f, x + 4.0f, z + 10.875f, foot + 3.5f, foot + 4.0f, m.granite);
+        fbox(x - 0.5f, z + 4.5f, x + 0.5f, z + 5.0f, foot, foot + 2.25f, 0);
+        plan.closed.push_back(box3({x - 0.5f, foot, z + 4.5f}, {x + 0.5f, foot + 2.25f, z + 5.0f}));
+        leaf({x - 0.5f, foot, z + 4.75f}, {x + 0.5f, foot, z + 4.75f}, 2.25f, {x, foot, z + 3.0f});
+        bar({x + 0.75f, foot, z + 3.5f});
+        tunnelTorches.push_back({x - 1.0f, z + 2.5f, foot, {1.0f, 0.0f}});
+        plan.walkTargets.push_back(P3(x, foot, z + 6.5f));
+        plan.below.push_back(P3(x, foot, z + 6.5f));
+        plan.caveMouth = P3(x, foot, z + 13.0f);
+        mark(FortPart::Tunnel);
+    }
+
     void FortPlanner::Kitchen() {
         // The kitchen (castle-interiors.md "The kitchen"): a room cut into the rock under the hall, lined with warm ashlar,
         // its ceiling the hall's floor slab (3.0-4.0). The service spiral comes down from the hall in its south-west corner

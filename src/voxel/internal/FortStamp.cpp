@@ -282,6 +282,7 @@ namespace vortex::voxel::fortplan {
         const int coarse = 2 * metre, fine = std::max(1, metre / 2), big = step * 5 / 8;
         const int edge = step + (r.fill != 0 ? kCavernSkin : 0);
         const glm::ivec3 b0(r.min.x + edge, r.min.y, r.min.z + edge), b1 = r.max - edge;
+        const int surface = r.min.y + int(std::lround(r.length / vs));
         // How far the face `salt` steps out where (p, q) are the two coordinates along it.
         const auto out = [&](int p, int q, int salt) {
             const uint32_t h = Hash3(math::FloorDiv(p, coarse), math::FloorDiv(q, coarse), salt, 0x63617665u);
@@ -315,7 +316,7 @@ namespace vortex::voxel::fortplan {
                                         ox + oz + oy > step ||   // the corners round off
                                         corner < arch;
                     if (stands) rock(x, y, z, shift);
-                    else set(x, y, z, 0);
+                    else set(x, y, z, y < surface ? m.water : 0);
                 }
             }
     }
