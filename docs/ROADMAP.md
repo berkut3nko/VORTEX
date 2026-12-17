@@ -25,7 +25,8 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   walls, in 3 wards; the curtain steps down the hill at its 6 flank towers; the shield wall and the keep stand uphill.
   Each room stands on its terrace by a pad; G2 and G3 are gatehouses in the ward walls; the old gate, the drain, the shored
   bay, the latrine chute, the postern and the secret tunnel are ways in or out; routes R1 to R5 and R6b open in the bench.
-  Missing: the flooded cave way to the goblin mines (the owner chose swimming, [swim-1]).
+  The flooded cave way (2026-12-17) leads from a cistern under the upper ward to the goblin mines: 169 m, 5 halls with air and 5 dives,
+  the longest 25.5 m, no enemy and no trap. Missing: the owner's look at it and a review.
   [design/castle-siege.md](design/castle-siege.md) "The castle on its hill".
 - **A slow land bake keeps its session (2026-12-16, branch `feature/map-open-start`):** a client polls its connection
   while it bakes the world map ([land.md](design/land.md), "A client"). Before, a bake longer than 10 s lost the session.
@@ -710,7 +711,7 @@ never been measured.
 
 ## State
 
-Tests: **1862** in ctest: 1854 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1864** in ctest: 1856 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

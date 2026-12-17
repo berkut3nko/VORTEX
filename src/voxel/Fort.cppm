@@ -54,7 +54,8 @@ export namespace vortex::voxel {
         Carve = 13,
         /// A cavern's air: the box [a, b] from `lo` to `hi` with rough rock round it. Its walls and its roof step out by 0 to
         /// `half` metres and its upper edges are cut back by about `height` (a rough vault), the steps from an integer hash
-        /// on 2 m and 0.5 m lattices of the world. The floor at `lo` is flat. Rock it leaves is never cut free.
+        /// on 2 m and 0.5 m lattices of the world. The floor at `lo` is flat. Rock it leaves is never cut free. Water stands
+        /// `length` metres deep in it (0: dry).
         Cavern = 14,
     };
 
@@ -91,7 +92,7 @@ export namespace vortex::voxel {
         FortTrim_NoBackDoor = 8,       ///< Block (a tower): no door at its back (the keep or the inner wall stands behind it)
         FortTrim_Free = 16,            ///< Beam or thin box: meant to hang free of what lies under its ends (a collapse set piece, a bar out of a wall)
         FortTrim_Ivy = 32,             ///< Wall: ivy in strands on its outer face (an old face)
-        FortTrim_Rooted = 128,         ///< Box: rock left standing, meant to end in the rock over it (a mine's pillar)
+        FortTrim_Rooted = 128,         ///< Box: rock left standing, meant to end in the rock over it (a mine's pillar, the lining of a room cut into rock)
         FortTrim_Ward = 64,            ///< Crag: a ward's terrace (castle-siege.md "The castle on its hill"; no hill to bank a wall)
         FortTrim_EarthBank = 128,      ///< Crag, Road: its banks past its level part are earth (grass over dirt), not `id`
     };
@@ -162,7 +163,7 @@ export namespace vortex::voxel {
         float patchLo = 0.0f;        ///< Wall: a brick repair patch and a gap in the parapet between these distances along
         float patchHi = -1.0f;       ///<       the run
         FortRoof roof = FortRoof::Cone;
-        float length = 0.0f;         ///< Roof (Gable): half the ridge's length
+        float length = 0.0f;         ///< Roof (Gable): half the ridge's length. Cavern: the depth of its water
         float height = 0.0f;         ///< Tunnel: the clear height over its floor
         float grateTo = 0.0f;        ///< Tunnel: an iron grate in its first metres from a; a granite frame to twice that
         float bulkheadAt = -1.0f;    ///< Tunnel: an iron-bound oak bulkhead 0.25 m thick at this distance from a
@@ -324,6 +325,8 @@ export namespace vortex::voxel {
         glm::vec2 innerGate{0.0f};
         float keepGround = 0.0f, gateGround = 0.0f, bridgeSpan = 0.0f;
         bool culvert = false;                ///< the low route (fortress.md L1) found a place: its 3 Tunnel records
+        glm::vec3 caveMouth{0.0f};           ///< the middle of the cistern's broken wall, on the floor: the flooded cave starts there
+        std::vector<glm::vec3> below;        ///< places under the ground that attackers can come from (the sealed check walks from each). Not in FortPlanHash
         glm::vec2 culvertMouth{0.0f};        ///< world metres of the grate, on the curtain's outer face
         float culvertFloor = 0.0f;           ///< the crawl's floor at the grate
         glm::vec2 culvertExit{0.0f};         ///< where its way out reaches the bailey (the spiral's middle or the ramp's end)

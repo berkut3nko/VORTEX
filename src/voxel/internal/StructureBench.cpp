@@ -1880,6 +1880,7 @@ namespace vortex::voxel {
                             break;
                         }
                 }
+                for (const glm::vec3& b : plan.below) starts.push_back({b, "ward reached from below"});
                 // An attacker jumps: the sealed walks climb a jump's height between columns, not a step's.
                 const int stepClimb = climb;
                 climb = int(std::floor(options.jumpStep * inv + kEps));

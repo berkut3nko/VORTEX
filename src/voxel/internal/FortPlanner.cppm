@@ -258,6 +258,7 @@ namespace vortex::voxel::fortplan {
         void WeakSpots();
         void Undercroft();
         void SecretStair();
+        void Cistern();
         void Kitchen();
         void Jail();
         void Armory();
