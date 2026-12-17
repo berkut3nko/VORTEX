@@ -458,7 +458,12 @@ namespace vortex::net {
             if (physics.GetLayer(body) != layer) physics.SetLayer(body, layer);
             stats.heldUnderPlayer += layer == physics::Layer::Dynamic ? 1u : 0u;
             BodyPose pose;
-            if (bodies.Sample(netId, bodyTime + 1.0, static_cast<double>(dt), pose)) {
+            double drawn = 0.0;
+            if (bodies.Sample(netId, bodyTime + 1.0, static_cast<double>(dt), pose, &drawn)) {
+                // [phys-6] A crate on a lift goes with its pad: its foot at the sample, from where the body stands now.
+                const math::AABB bounds = physics.GetBounds(body);
+                const glm::vec3 foot = glm::vec3(bounds.Center().x, bounds.min.y, bounds.Center().z) - physics.GetState(body).position + pose.position;
+                pose.position += sim::RideShift(*simulation, foot, drawn + 1.0, PoseTick());
                 if (netId == dragFadeNetId) {
                     // The end of the own drag picture: from where it was drawn into the samples without a jump.
                     pose.position += dragFade;

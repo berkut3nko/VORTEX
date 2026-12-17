@@ -221,6 +221,7 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   (`FoeThrow::id`, 2001-3000; another value is refused) and fate u8 (`sim::ThrowFate` 0 none, 1 doused, 2 set off, 3 shoved,
   4 burnt, 5 blocked, 6 cleared; a value over 6 is refused). An item whose fate changed is sent again with its id. 43 to 45 are
   other builds' numbers.
+  Protocol 45: [phys-6] (interactions.md "Riding moving mechanisms"): the mechanism desc's flags take `Rideable` 16. No byte count changes.
   Protocol 42: [foe-5] (enemies.md "`[foe-5]` as built"): `RosterEntry` ends with `look` u8 (0 the mage's, 1 the smugglers'
   hood; a larger value is refused): 9 B a player.
   Protocol 41: [swim-1] (swimming.md "Breath"): `sim::DamageCause` 11 `Drown`; the owner block's `breath u8` after `killSeq`

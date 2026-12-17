@@ -1049,3 +1049,55 @@ TEST(LandStructures, OneRuinInThreeHasACellar) {
     EXPECT_LE(cellars, (ruins + 1) / 3);
     EXPECT_GE(cellars + 1, (ruins + 1) / 3) << ruins << " ruins: at most one finds no ground for its cellar";
 }
+
+TEST(LandStructures, TheHillTowersLiftReachesItsFloor) {
+    const StructureWorld& w = StructureSetup();
+    const float vs = w.land.voxelSize;
+    // The knoll's and the rough patch's slopes, in each quarter turn.
+    for (const glm::vec2 cell : {glm::vec2(152.0f, 46.0f), glm::vec2(143.0f, 40.0f), glm::vec2(150.0f, 33.0f)}) {
+        for (int turn = 0; turn < 4; ++turn) {
+            const glm::vec2 at = w.land.origin + cell * 5.0f;
+            const LandStructureSite site = PlanLandStructureAt(*w.map, w.land, LandStructureKind::HillTower, at, turn, 7u + uint32_t(turn));
+            SCOPED_TRACE(testing::Message() << "tower at " << at.x << ", " << at.y << ", turn " << turn);
+            ASSERT_EQ(site.lifts.size(), 1u);
+            const LandLift& lift = site.lifts.front();
+            EXPECT_GE(lift.travel, 1.9f);
+            EXPECT_EQ(std::abs(lift.out.x) + std::abs(lift.out.y), 1);
+            EXPECT_EQ(std::abs(lift.off.x) + std::abs(lift.off.y), 1);
+
+            const auto solid = [&](const glm::vec3& p) {
+                const glm::ivec3 v = glm::ivec3(glm::floor(p / vs)), c(v.x >> 5, v.y >> 5, v.z >> 5), c0 = c * kChunkSize, l = v - c0;
+                auto chunk = std::make_unique<Chunk>();
+                std::vector<float> ground(size_t(kChunkSize) * size_t(kChunkSize));
+                std::memset(chunk->ids, 0, sizeof(chunk->ids));
+                for (int z = 0; z < kChunkSize; ++z)
+                    for (int x = 0; x < kChunkSize; ++x) {
+                        const float h = LandHeight(*w.map, w.land, (float(c0.x + x) + 0.5f) * vs, (float(c0.z + z) + 0.5f) * vs) / vs;
+                        ground[size_t(x + z * kChunkSize)] = h;
+                        for (int y = 0; y < kChunkSize && float(c0.y + y) < h; ++y) chunk->ids[Chunk::VoxelIndex(x, y, z)] = w.land.materials.stone;
+                    }
+                StampFort(site.plan, w.land.materials, vs, c, ground.data(), *chunk);
+                return chunk->Get(l.x, l.y, l.z) != 0;
+            };
+            const glm::vec3 middle = 0.5f * (lift.min + lift.max);
+            const glm::vec3 half = 0.5f * (lift.max - lift.min);
+            const glm::vec3 out(float(lift.out.x), 0.0f, float(lift.out.y)), off(float(lift.off.x), 0.0f, float(lift.off.y));
+            const float edgeOut = std::abs(glm::dot(half, out)), edgeOff = std::abs(glm::dot(half, off));
+            // The pad's way with a rider on it is free, from the bottom of the pad to a head over the floor.
+            for (float y = lift.min.y + 0.5f * vs; y < lift.max.y + lift.travel + 1.9f; y += 0.25f)
+                for (const glm::vec2 k : {glm::vec2(0.0f), glm::vec2(-0.9f, -0.9f), glm::vec2(0.9f, -0.9f), glm::vec2(-0.9f, 0.9f), glm::vec2(0.9f)})
+                    EXPECT_FALSE(solid({middle.x + k.x * half.x, y, middle.z + k.y * half.z})) << "y " << y << " at " << k.x << ", " << k.y;
+            // The landing at the bottom and the floor at the top end level with the pad, within a step from it.
+            const glm::vec3 landing = middle + out * (edgeOut + 0.3f), floor = middle + off * (edgeOff + 0.4f);
+            EXPECT_TRUE(solid({landing.x, lift.max.y - 0.5f * vs, landing.z}));
+            for (float out1 = 0.3f; out1 < 1.5f; out1 += 0.125f)   // the way in, under the joist
+                for (float y = lift.max.y + 0.5f * vs; y < lift.max.y + 1.9f; y += vs) {
+                    const glm::vec3 p = middle + out * (edgeOut + out1);
+                    EXPECT_FALSE(solid({p.x, y, p.z})) << out1 << " m before the pad, y " << y - lift.max.y;
+                }
+            EXPECT_FALSE(solid({landing.x, lift.max.y + 0.5f * vs, landing.z}));
+            EXPECT_TRUE(solid({floor.x, lift.max.y + lift.travel - 0.5f * vs, floor.z}));
+            EXPECT_FALSE(solid({floor.x, lift.max.y + lift.travel + 0.5f * vs, floor.z}));
+        }
+    }
+}

@@ -245,8 +245,9 @@ export namespace vortex::net {
         /// @brief Re-bases every sample of a body whose model origin moved by `localOffset` metres in
         /// its own frame (an ObjectModel).
         void Shift(uint32_t netId, const glm::vec3& localOffset);
-        /// @brief The pose of `netId` at server time `serverTick` minus its delay; false without samples.
-        bool Sample(uint32_t netId, double serverTick, double tickSeconds, BodyPose& out) const;
+        /// @brief The pose of `netId` at server time `serverTick` minus its delay; false without samples. `drawnTick`: the
+        /// tick of that pose, never past the last sample and one interval.
+        bool Sample(uint32_t netId, double serverTick, double tickSeconds, BodyPose& out, double* drawnTick = nullptr) const;
         bool HasSamples(uint32_t netId) const;
         /// @brief The oldest sample kept for `netId` (tests: a baseline's first sample).
         bool Oldest(uint32_t netId, uint32_t& tick, BodyPose& pose) const;

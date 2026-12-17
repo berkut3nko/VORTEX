@@ -151,9 +151,9 @@ namespace vortex::net {
             const double at = serverTick - delay;
             RemotePlayerView v;
             v.slot = slot;
-            v.drawnTick = at;
             const RemoteSample& first = t.samples.front();
             const RemoteSample& last = t.samples.back();
+            v.drawnTick = std::clamp(at, static_cast<double>(first.tick), static_cast<double>(last.tick) + t.interval);
             if (at <= static_cast<double>(first.tick)) {
                 v.position = first.position;
                 v.yaw = first.yaw;
@@ -286,7 +286,7 @@ namespace vortex::net {
         return it != m_Tracks.end() ? it->second.maxGap : 0u;
     }
 
-    bool RemoteBodies::Sample(uint32_t netId, double serverTick, double tickSeconds, BodyPose& out) const {
+    bool RemoteBodies::Sample(uint32_t netId, double serverTick, double tickSeconds, BodyPose& out, double* drawnTick) const {
         const auto it = m_Tracks.find(netId);
         if (it == m_Tracks.end() || it->second.samples.empty()) return false;
         const Track& t = it->second;
@@ -294,6 +294,7 @@ namespace vortex::net {
         const double at = serverTick - delay;
         const Sample_& first = t.samples.front();
         const Sample_& last = t.samples.back();
+        if (drawnTick) *drawnTick = std::clamp(at, static_cast<double>(first.tick), static_cast<double>(last.tick) + t.interval);
         if (at <= static_cast<double>(first.tick)) {
             out = first.pose;
             return true;

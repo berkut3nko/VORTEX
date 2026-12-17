@@ -87,6 +87,14 @@ export namespace vortex::voxel {
     const char* LandRoleName(LandRole role);
 
     /// @brief One placed structure: what it is, where, and its records (Box, Beam and Roof only).
+    /// @brief [phys-6] A lift (interactions.md "Riding moving mechanisms"): a pad that goes up and down on a cycle and carries
+    /// who stands on it. sim::PlanBuildingDoors makes it a rideable slide, sim::DoorSet drives it.
+    struct LandLift {
+        glm::vec3 min{0.0f}, max{0.0f};   ///< world metres of the pad at the bottom of its way
+        float travel = 0.0f;              ///< metres up
+        glm::ivec2 out{1, 0};             ///< the way on and off at the bottom: a unit step along x or z
+        glm::ivec2 off{1, 0};             ///< the way to the floor at the top
+    };
     struct LandStructureSite {
         LandStructureKind kind = LandStructureKind::Farmstead;
         LandStructureGroup group = LandStructureGroup::Wayside;   ///< what planned it (not in LandStructuresHash)
@@ -113,6 +121,7 @@ export namespace vortex::voxel {
         /// chief last, and a chain of points that a straight walk joins, from the yard to the last hall.
         std::vector<glm::vec3> homes;
         std::vector<glm::vec3> way;
+        std::vector<LandLift> lifts;   ///< [phys-6] a hill tower's hoist (not in LandStructuresHash)
     };
 
     /// @brief A place where the smugglers' gang rests (engine/docs/design/enemies.md "[foe-4] as built").

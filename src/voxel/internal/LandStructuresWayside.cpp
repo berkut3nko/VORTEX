@@ -235,7 +235,8 @@ namespace vortex::voxel::landbuild {
     }
 
     /// An open-backed hill-fort tower on a slope (setting.md 5.1 "Fort"), its front downhill, with stubs of the
-    /// curtain wall on both sides and a timber floor on two joists; the tops ragged.
+    /// curtain wall on both sides and a timber floor on two joists; the tops ragged. Between the joists beside the floor a
+    /// hoist's pad goes up and down ([phys-6]): from a stone landing at the open back to the floor.
     void Builder::HillTower() {
         const float S = 2.75f + 0.5f * R(1), t = 1.25f;
         const float L = 3.0f + 2.0f * R(2);
@@ -246,7 +247,13 @@ namespace vortex::voxel::landbuild {
         const uint8_t granite = Or(m.granite, m.stoneDark), ashlar = Or(m.ashlar, m.stone);
         float tLo = 0.0f, tHi = 0.0f;
         Range(-S, -S, S, S, tLo, tHi);
-        const float joist = tHi + 2.5f;
+        // The hoist, between the joists' inner faces and from the floor's edge to the side wall. Its landing lies level with the
+        // highest ground at the open back; the joists over the way in leave 2 m.
+        const float w0 = -S + 0.9375f, w1 = 0.3125f, inner = S - t;
+        float gLo = 0.0f, gHi = 0.0f;
+        Span(-S - 0.75f, 0.0f, w1, inner, gLo, gHi);
+        const float landing = std::ceil(gHi / vs) * vs;
+        const float joist = std::max(tHi + 2.5f, landing + 2.0f);
         const auto localTop = [&](float u0, float v0, float u1, float v1) {
             float a = 0.0f, b = 0.0f;
             Range(u0, v0, u1, v1, a, b);
@@ -272,7 +279,31 @@ namespace vortex::voxel::landbuild {
             Box(S - t, v0, S, v1, bottom, tLo + base * 0.6f, granite);   // a quoin at each front corner
         }
         for (const float u : {-S + 0.75f, 0.5f}) Box(u - 0.1875f, -S + t - 0.25f, u + 0.1875f, S - t + 0.25f, joist, joist + 0.375f, m.wood);
-        Box(-S + 0.5f, -S + t, 0.75f, 0.25f, joist + 0.375f, joist + 0.5f, m.planks);
+        Box(-S + 0.5f, -S + t, 0.75f, 0.0f, joist + 0.375f, joist + 0.5f, m.planks);
+
+        // A gap round the pad: 0.25 m where a joist or the floor begins over it, or an edge would catch a rider's shoulder.
+        const float deck = joist + 0.5f, thick = 0.25f;
+        const float p0 = std::ceil((w0 + 0.25f) * 8.0f) * 0.125f, p1 = 0.0f, q0 = 0.25f, q1 = std::floor((inner - 0.125f) * 8.0f) * 0.125f;
+        Box(-S - 0.75f, 0.0f, w1, inner, landing, joist, 0);
+        Box(-S - 0.75f, 0.0f, w1, inner, bottom, landing, m.stone);
+        Box(p0, q0, p1, q1, landing - thick, landing, 0);   // the pad's pit: natural ground may reach over its bottom
+        // Its frame: two posts on the joists, a beam over the pad with the pulley under it, a lamp that shows it from afar.
+        const float mid = 0.5f * (q0 + q1), beam = deck + 2.5f;
+        for (const float u : {-S + 0.75f, 0.5f}) Box(u - 0.125f, mid - 0.125f, u + 0.125f, mid + 0.125f, joist + 0.375f, beam, m.wood);
+        Box(-S + 0.625f, mid - 0.125f, 0.625f, mid + 0.125f, beam, beam + 0.25f, m.wood);
+        const float wheel = 0.5f * (p0 + p1);
+        Box(wheel - 0.25f, mid - 0.125f, wheel + 0.25f, mid + 0.125f, beam - 0.25f, beam, m.iron);
+        Box(0.375f, mid - 0.375f, 0.625f, mid - 0.125f, beam - 0.25f, beam, Or(m.torch, m.iron));
+        Light(0.5f, mid - 0.25f, beam - 0.375f, glm::vec3(1.0f, 0.72f, 0.42f), 3.0f, 7.0f);
+
+        LandLift lift;
+        const glm::vec2 a = W(p0, q0), b = W(p1, q1), away = Turned(m_Site.turn, {-1.0f, 0.0f}), floor = Turned(m_Site.turn, {0.0f, -1.0f});
+        lift.min = {std::min(a.x, b.x), landing - thick, std::min(a.y, b.y)};
+        lift.max = {std::max(a.x, b.x), landing, std::max(a.y, b.y)};
+        lift.travel = deck - landing;
+        lift.out = glm::ivec2(int(std::lround(away.x)), int(std::lround(away.y)));
+        lift.off = glm::ivec2(int(std::lround(floor.x)), int(std::lround(floor.y)));
+        m_Site.lifts.push_back(lift);
     }
 
     /// A breached border wall (setting.md 7, the Border Centuries): faces of stone over a rubble core, stepping with

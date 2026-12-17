@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| Status | Designed 2026-12-10. Nothing built. |
+| Status | Designed 2026-12-10. `[phys-6]` (riding) built 2026-12-17. The other stages are not built. |
 | Decided | - The owner, 2026-12-10 ("more physical simulations/interactions", in the request quoted in [puzzles.md](puzzles.md)).<br>- Us (this design): each interaction is the cheapest rule that looks physical: an integer device where the outcome decides a puzzle, real Jolt physics only where it is visible and cheap, and every terrain change an integer-exact op. Water and lava flow only through rules that exist or are designed ([spread-S4], the pour grid). |
 | Next | `[phys-1]` (the scale) after `[pz-2]`. |
 | Open | "Open questions" 1-8, each with the recommended answer. |
-| History | - |
+| History | [phys-6-2026-12-17.md](../history/interactions/phys-6-2026-12-17.md): the plan of `[phys-6]` as designed |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate. Code read at engine `81b2fb1` (`kPlayerRuleRevision` 10). |
 
 Related: [mechanisms.md](mechanisms.md) (levers, winches, load ropes, "The drag", "LMB, the hands"),
@@ -121,21 +121,37 @@ counterweight basket). Its `p` is pan A's position; pan B is drawn at `maxPos - 
 
 ## Riding moving mechanisms (`[phys-6]`)
 
-Today a moving mechanism is a ghost to players (mechanisms.md "Collision with players"): a player falls through a
-moving platform. Moving platforms, scales with players and the Ascent's floor 4 need riding.
+A mechanism with the flag `MechanismDesc_Rideable` (16) carries who stands on its top. Every peer computes the carry from the
+timetable, so a rider gets no correction.
 
-- **The rule (in `sim::StepPlayer`, every peer):** a mechanism with the `Rideable` desc flag stays solid while it
-  moves. When the player's ground contact of the previous step was a rideable mechanism's top, the step first moves
-  the player by that mechanism's displacement from tick T to T + 1: `pose(PositionAt(T + 1)) - pose(PositionAt(T))`,
-  computed from the integer timetable on every peer, quantised to the player's position unit. Then the usual step runs.
-- **Why it predicts.** The timetable (cyclic, or with its segment known before it starts thanks to the lead) is known
-  to the client at the ticks it predicts. So a rider gets no correction, as on flat ground.
-- **Limits:** slides only (no hinge riding: a drawbridge as it rises tips riders off, as designed); speed at most 2 m/s;
-  a rideable mechanism's top is flat. `kPlayerRuleRevision` 11 -> 12 (the Movement contract). Physics: the rideable
-  mechanism moves as a kinematic body in Jolt (`MoveKinematic`), so bodies ride it too.
-- **Tests:** `Movement.RiderOnAMovingPlatformHasNoCorrection` (a client with 80 ms ping rides a 2 m/s shuttle for 20 s:
-  0 corrections over 2 cm), `Movement.RiderLeavesWithThePlatformsVelocity` (a jump off keeps the platform's speed),
-  `Movement.NoCorrectionAbove2cmOnFlatGround` stays at 0.
+- **The pose.** `sim::PoseMechanisms(tick)` puts a rideable body at its pose of tick + 1, at rest (velocity 0), before the
+  players step. The body stays solid (`Layer::Dynamic`) while it moves. A crate rides it as a body on a moving body.
+- **The carry.** `sim::RideAt(simulation, tick, state, tuning)` finds the pad under the player and fills `PlayerZones::ride`.
+  It reads only quantised values: the `OnGround` flag, the feet over the top's rectangle, and the feet's height within
+  `kRideUnderQ` (4) under and `kRideOverQ` (8) over the top at tick. `sim::StepPlayer` first moves the player by
+  `pose(T + 1) - pose(T)`, then takes the usual step.
+- **The way off.** A jump adds the platform's vertical speed. A step that ends in the air adds its horizontal speed to
+  `PlayerState::push`, so the player leaves with the platform's speed. The speed is the mean of the last
+  `kRideVelocityTicks` (4) ticks. A leap, a climb and a swim take nothing.
+- **A wall stops the rider, not the platform.** With terrain in the space that the player would be carried into, the
+  carry of that tick is 0. The platform goes on under the player.
+- **Limits** (`sim::` checks them when the mechanism is made): a slide of kind `Portcullis`, `Warded`, with no anchors, at most 2 m/s
+  (`kRideMaxSpeedQ`). The start and the stop are smooth. A hinge carries nobody.
+- **Nobody is crushed.** A pad that moves into a player pushes them out: to the nearest free side, up to a step higher, else onto
+  its top (`sim::PushOutOfMechanisms`, at every tick of its way). Who only touches its edge or its corner stays. A landing breaks a
+  body that lies under the pad. A crate on top is safe.
+- **Other riders on a client** are drawn in the past and the pads at the predicted tick. `sim::RideShift` moves a drawn player or
+  body along with the pad under its foot (presentation only).
+- **In the world: the hoist of the hill tower** (`LandStructureSite::lifts`, `sim::DoorSet` with `TrapKind::Lift`). The world
+  map has 4 hill towers. A plank pad goes from a stone landing at the open back up to the timber floor, through a gap
+  between the 2 joists. It waits `kLiftWaitTicks` (3 s) at each end and moves at most `kLiftSpeedQ` (1.8 m/s). A lamp hangs over it.
+  Before this stage, a player had no way up to that floor. Nobody presses a key: the prompt says `Lift - step on`.
+- **Contract.** `kPlayerRuleRevision` 12, protocol 45 (the flag in `MechanismDesc`).
+- **Tests:** `Ride.*`, `BuildingDoors.ALiftGoesUpAndDownOnItsCycle`, `LandStructures.TheHillTowersLiftReachesItsFloor`,
+  `Movement.RiderOnAMovingPlatformHasNoCorrection`, `Movement.RiderOnALiftHasNoCorrection`,
+  `Movement.WalkingOnAMovingPlatformHasNoCorrection`, `Mechanisms.TheRideableFlagTravelsAndIsChecked`. Gate G44
+  (`--camera lift`).
+- **Not built:** a scale's pan that carries a player, the moving platform of the Ascent (`[ascent-3]`).
 
 ## Stages
 
@@ -146,7 +162,7 @@ moving platform. Moving platforms, scales with players and the Ascent's floor 4 
 | `[phys-3]` | `ice_thin`, `ice_cracked`, the crack rule, re-forming patches; template `thin-lake`. Est. 2 d | Designed | - | - |
 | `[phys-4]` | Burning bodies: `EntityBurn` (protocol bump), ignition under them, burned away, the hold rule, Frost ends it. Est. 2-3 d | Designed | - | - |
 | `[phys-5]` | Reservoirs and sluices on [spread-S4]; lava vents on the pour grid; templates `sluice-room`, `lava-stair`. Needs [spread-S4] for water. Est. 2 d (lava) + 2 d (water) | Designed | - | - |
-| `[phys-6]` | Riding moving mechanisms: `Rideable`, the carry step, kinematic bodies, player rule 12, the tests above. Est. 3-4 d | Designed | - | - |
+| `[phys-6]` | Riding moving mechanisms: `Rideable`, the carry step, kinematic bodies, player rule 12, the tests above; the hill tower's lift | Built 2026-12-17 | branch `feature/mech-riding` | [phys-6](../history/interactions/phys-6-2026-12-17.md) |
 
 ## Contracts touched
 

@@ -198,6 +198,9 @@ export namespace vortex::scene {
         MechanismDesc_Usable = 2,   ///< E acts on it (doors, levers); a portcullis is an Info target
         MechanismDesc_Locked = 4,   ///< spawns with MechanismFlag_Locked
         MechanismDesc_Warded = 8,   ///< damage skips it entirely
+        /// [phys-6] a Portcullis-kind slide that carries players who stand on it (a lift, a moving platform): solid while it
+        /// moves, warded, at most sim::kRideMaxSpeedQ (interactions.md "Riding moving mechanisms").
+        MechanismDesc_Rideable = 16,
     };
 
     /// @brief One motion of a mechanism (wire: 4 + 2 + 2 + 2 + 1 = 11 bytes).
