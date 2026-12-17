@@ -4,6 +4,7 @@ module;
 #include <mutex>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 #if defined(_WIN32)
 #   define WIN32_LEAN_AND_MEAN
