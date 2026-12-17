@@ -103,6 +103,7 @@ namespace vortex::voxel::landbuild {
         {13.5f, 8.5f, 12.0f, 8.0f, 0.0f, 5.0f, 40.0f, 150.0f, Facing::Road},
         {6.0f, 1.0f, 6.0f, 1.0f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed},   // Footpath (planned with its shrine)
         {5.0f, 5.0f, 5.0f, 5.0f, 0.0f, 1.5f, 0.0f, 1.0e9f, Facing::Hashed},     // SmugglersCamp (planned with its trail)
+        {100.0f, 100.0f, 1.0f, 1.0f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // FloodedCave (planned between the castle and the mine)
     }};
 
     /// The village ring (settlements.md "The village ring"): a polygon of kRingChords chords on an ellipse round `centre`,
@@ -666,6 +667,7 @@ namespace vortex::voxel::landbuild {
         void TallyShrine();
         void Footpath();
         void SmugglersCamp();
+        void FloodedCave();
         /// A carved cell of the dungeon over [u0, u1] x [v0, v1]: a stone floor block to `floor` (1.5 m deep, or to 1.5 m
         /// under the lowest ground of its footprint where that lies lower) and air `height` over it.
         void Cell(float u0, float v0, float u1, float v1, float floor, float height) {

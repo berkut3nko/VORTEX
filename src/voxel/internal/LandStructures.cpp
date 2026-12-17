@@ -934,6 +934,7 @@ namespace vortex::voxel {
         }
 
         PlanSmugglers(map, land, out);
+        PlanFloodedCave(map, land, out);
         IndexLandStructures(out, vs);
         return out;
     }

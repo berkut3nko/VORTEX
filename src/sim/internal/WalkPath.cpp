@@ -9,6 +9,7 @@ module;
 #include <queue>
 #include <span>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 module vortex.sim;
