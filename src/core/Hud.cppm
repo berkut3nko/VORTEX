@@ -57,6 +57,10 @@ export namespace vortex {
         friend constexpr bool operator==(const HudRect&, const HudRect&) = default;
     };
 
+    /// @brief The HUD's shared colours (docs/design/render-style.md "The HUD's look"): a text's shadow, the fill of a
+    /// slot or a small backing, the selected slot's fill, and the veil behind a page of text. The HUD has no panels.
+    inline constexpr Rgba kHudShadow{0, 0, 0, 170}, kHudSlot{0, 0, 0, 70}, kHudSlotOn{0, 0, 0, 120}, kHudScrim{0, 0, 0, 96};
+
     enum class Anchor : uint8_t { TopLeft, Top, TopRight, Left, Center, Right, BottomLeft, Bottom, BottomRight };
     enum class Align : uint8_t { Left, Center, Right };
 
@@ -176,6 +180,14 @@ export namespace vortex {
         /// @brief A plus sign at the centre of the canvas: arm length and thickness in pixels
         /// (0 = from the text scale), with a one pixel dark outline for contrast.
         void Crosshair(Rgba color, float arm = 0.0f, float thickness = 0.0f);
+        /**
+         * @brief A bar of 10 voxels across `rect` (docs/design/render-style.md "The HUD's look"). A full voxel is `fill`
+         * with a lit top and a shaded side; the last one of `share` (0..1) is lower; an empty one is a frame in
+         * `outline`, over `rest` when that is not transparent. `ringAll` frames the full ones too. The fill's alpha
+         * also fades the lit top and the shaded side.
+         */
+        void VoxelBar(const HudRect& rect, float share, Rgba fill, Rgba outline = Rgba(255, 255, 255, 70), Rgba rest = Rgba::Transparent(),
+                      bool ringAll = false);
         /// @brief One map quad (kind 1 or 2) over `rect`; nothing for an empty rect.
         void Map(const HudRect& rect, const MapView& view);
         /// @brief One cell quad with these bits (a marker bitmap); nothing for no bits or a transparent colour.
@@ -185,9 +197,6 @@ export namespace vortex {
         /// request wins. Done by the present pass at no cost, unlike a full-screen quad.
         void DimBackground(float amount);
         float BackgroundDim() const { return m_Dim; }
-        /// @brief render-style.md: the look prototype the panels draw in (0 = the look as it is). Kept across Begin.
-        void SetTheme(int theme) { m_Theme = theme; }
-        int Theme() const { return m_Theme; }
         /// @brief An edge round the screen this frame, `strength` 0..1, in `colour` (display values; the own damage's dark red by
         /// default), drawn by the present pass at no cost. `direction` (screen space, x right, y down; unit or zero) makes
         /// the edge stronger on one side by `directionShare` 0..1. The strongest request wins, with its colour.
@@ -206,7 +215,6 @@ export namespace vortex {
 
         glm::vec2 m_Size{0.0f};
         float m_Dim = 0.0f;
-        int m_Theme = 0;
         glm::vec4 m_Vignette{0.0f};
         glm::vec3 m_VignetteColour{0.5f, 0.02f, 0.01f};
         std::vector<HudQuad> m_Quads;
@@ -310,7 +318,7 @@ export namespace vortex {
 
         /// @brief Applies one frame of input (call Layout first). Returns what happened.
         MenuEvent HandleInput(const MenuInput& input);
-        /// @brief Dims the screen (HudCanvas::DimBackground) and draws the panel, the title, the
+        /// @brief Dims the screen (HudCanvas::DimBackground) and draws the title, the
         /// items and the footer.
         void Draw(HudCanvas& canvas) const;
 

@@ -45,11 +45,8 @@ vec3 SafeNormal(vec4 encoded) {
 // Edge-aware 3x3 filter of the lighting buffer. Taps are weighted by how well their depth
 // and normal match the centre, and their spacing grows while the pixel has little history
 // (fresh disocclusions are the noisy ones), shrinking to a plain 3x3 once it has settled.
-// `edge` (render-style.md prototype 1): x 0..1, how far the normal of the pixel right or below turns away; y the largest
-// relative depth step to them. Both fade in as the pixel settles (fresh pixels read taps up to 3 px away).
-vec4 FilteredLighting(ivec2 px, float depth, vec3 n, out vec2 edge) {
+vec4 FilteredLighting(ivec2 px, float depth, vec3 n) {
     vec4 centre = texelFetch(u_Lighting, px, 0);
-    edge = vec2(0.0);
     if (!VxFeature(VX_FEATURE_SPATIAL_FILTER)) {
         return centre;
     }
@@ -68,11 +65,7 @@ vec4 FilteredLighting(ivec2 px, float depth, vec3 n, out vec2 edge) {
             if (tap.x < 0 || tap.y < 0 || tap.x > maxPx.x || tap.y > maxPx.y) continue;
 
             float tapDepth = texelFetch(u_GDepth, tap, 0).r;
-            bool lineTap = (x == 1 && y == 0) || (x == 0 && y == 1);
-            if (tapDepth <= 0.0) {              // sky has no lighting
-                if (lineTap) edge.x = 1.0;
-                continue;
-            }
+            if (tapDepth <= 0.0) continue;      // sky has no lighting
             vec4 tapEncoded = texelFetch(u_GNormal, tap, 0);
             if (VxNormalUnlit(tapEncoded)) continue;    // nor has a chunk that is not loaded yet (it has a depth)
             vec3 tapNormal = SafeNormal(tapEncoded);
@@ -84,13 +77,11 @@ vec4 FilteredLighting(ivec2 px, float depth, vec3 n, out vec2 edge) {
             float wNormal = c4 * c4 * c4 * c4;
             float wKernel = (x == 0 || y == 0) ? 0.5 : 0.25;
             float w = wKernel * wDepth * wNormal;
-            if (lineTap) edge = max(edge, vec2(1.0 - wNormal, depthDiff));
 
             sum += texelFetch(u_Lighting, tap, 0) * w;
             weightSum += w;
         }
     }
-    edge *= settled;
     return sum / weightSum;
 }
 
@@ -537,27 +528,7 @@ void main() {
         return;
     }
 #endif
-    vec2 lineEdge;
-    vec4 lighting = max(FilteredLighting(px, depth, n, lineEdge), vec4(0.0));
-    // A flat surface seen at a low angle has a large depth step from pixel to pixel: the view angle takes it out.
-    float inkEdge = max(lineEdge.x, clamp(lineEdge.y * abs(dot(rd, n)) * 50.0 - 1.0, 0.0, 1.0));
-    // render-style.md prototypes (temporary).
-    int style = int(u_Frame.lodParams.w);
-    bool worldVoxel = (packed & VX_GBUFFER_WORLD) != 0u;
-    if (style == 2 && worldVoxel && !VxMaterialIsLiquid(params)) {
-        // Chisel: each voxel's edges catch the light. The window's origin is a whole chunk, so render space is voxel aligned.
-        float vs = u_Frame.cameraPosVoxel.w;
-        vec3 d = (fract((u_Frame.cameraPos.xyz + rd * t) / vs) - 0.5) * 2.0 * (vec3(1.0) - abs(n));
-        vec3 a = sign(d) * smoothstep(0.62, 0.86, abs(d));
-        float pixels = vs * abs(dot(rd, n)) * u_Frame.renderSize.y / (2.0 * length(u_Frame.cameraUp.xyz) * t);
-        float crisp = clamp(pixels * 0.19 - 0.4, 0.0, 1.0);
-        vec3 key = normalize(u_Frame.sunDirection.xyz + vec3(0.0, 0.7, 0.0));
-        albedo *= max(1.0 + 0.42 * dot(a, key) * crisp, 0.0);
-    }
-    if (style == 3 && worldVoxel && colorEmissive.a <= 0.0 && !VxMaterialIsLiquid(params)) {
-        // Slack: held matter is pale; what is loose (objects) keeps its colour.
-        albedo = mix(vec3(VxLuminance(albedo)) * vec3(1.04, 1.0, 0.94), albedo, 0.42);
-    }
+    vec4 lighting = max(FilteredLighting(px, depth, n), vec4(0.0));
 
     // ---- Debug views -----------------------------------------------------------------------
     if (debugView != VX_DEBUG_NONE) {
@@ -629,8 +600,6 @@ void main() {
     // The light floor (exposure.md): a low, cool irradiance every surface gets, under cover too, so the shapes of a cave
     // or of the land at night stay readable. No direction, no shadow, no specular: one MAD.
     color += albedo * (u_Frame.lightFloor.rgb * u_Frame.lightFloor.w);
-    // Ledger: an ink line where the surface ends or turns (a terrace's step is a contour line of the survey).
-    if (style == 1) color *= mix(vec3(1.0), vec3(0.30, 0.23, 0.18), inkEdge * 0.9);
 #ifdef VX_UNDERWATER
     o_Color = vec4(ThroughWater(ApplyPlayBounds(color, rd, t), rd, t), 1.0);
     return;
@@ -645,18 +614,7 @@ void main() {
     if (u_Frame.jitter.w > 0.0) {
         float horizontal = length(rd.xz * t);
         float edge = smoothstep(u_Frame.jitter.z, u_Frame.jitter.w, horizontal);
-        if (edge > 0.0) {
-            color = mix(color, SkyColor(rd, false), edge);
-            if (style == 1) {
-                // Ledger: where the loaded land ends it goes over into its survey. The grid is one chunk wide, because the
-                // window moves by whole chunks.
-                float chunk = VX_WATER_CHUNK_VOXELS * u_Frame.cameraPosVoxel.w;
-                vec2 g = abs(fract((u_Frame.cameraPos.xz + rd.xz * t) / chunk) - 0.5);
-                float width = 0.7 * t * 2.0 * length(u_Frame.cameraUp.xyz) * u_Frame.renderSize.w / (chunk * max(abs(rd.y), 0.08));
-                float line = smoothstep(0.5 - width, 0.5 - 0.5 * width, max(g.x, g.y));
-                color *= mix(vec3(1.0), vec3(0.80, 0.74, 0.66), line * min(edge * 3.0, 1.0) * (1.0 - edge * edge));
-            }
-        }
+        if (edge > 0.0) color = mix(color, SkyColor(rd, false), edge);
     }
     color = ApplyPlayBounds(color, rd, t);
 

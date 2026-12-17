@@ -595,9 +595,10 @@ ragged road edges. Still to do, efforts (e):
 ### The look (review of 2026-12-17)
 
 The brief: one clear look of our own, in the world and in the UI. [design/render-style.md](design/render-style.md) holds
-the review (daylight sits on the tone curve's shoulder, lights lose their colour, the far edge is blank, the UI has 3
-looks) and 3 directions built as prototypes behind `--style 1|2|3`: Ledger, Chisel, Slack. Recommended: Ledger. The
-owner chooses (owner check 96). Then 4 parts that merge alone: colour and light, the UI, materials and edges, effects.
+the review and the owner's decision after 3 prototypes: the world's picture stays as it is, and the HUD takes the
+"Slack" look (no panels, bars of 10 small voxels, text with a shadow, loose voxels as markers). Part 1 is built
+(`HudCanvas::VoxelBar`, `HudStyle` owns the look; owner check 96). Still to do: every colour literal of the UI code into
+`HudStyle`, team marks beside the colour, the minimap. Open with the owner: the mine's blue light by day (a fault).
 
 ### The goblin mines (planned 2026-12-15)
 
@@ -738,7 +739,7 @@ never been measured.
 
 ## State
 
-Tests: **1887** in ctest: 1879 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1888** in ctest: 1880 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
