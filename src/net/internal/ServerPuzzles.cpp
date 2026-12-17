@@ -73,6 +73,10 @@ namespace vortex::net {
         puzzleStore = sim::PuzzleStore{};
         puzzlePlan.clear();
         const sim::Simulation& sim = *SpawnZone().simulation;
+        for (const sim::PuzzlePlacement& p : landPuzzles) {
+            if (const char* why = BadPuzzlePlace(p.t)) Log::Warn("Puzzle: server: site {} ({}) is refused: {}", p.key, p.t.name, why);
+            else puzzlePlan.push_back(p);
+        }
         for (const PuzzleSiteDesc& d : sites) {
             sim::PuzzlePlacement p;
             p.key = d.key;
@@ -87,7 +91,7 @@ namespace vortex::net {
             }
             puzzlePlan.push_back(std::move(p));
         }
-        PlanSealQuests();
+        sim::SetSealQuests(questPlan, puzzlePlan);
         const sim::DeviceBudget budget;
         Log::Info("Puzzle: server: {} sites planned; a zone builds them within {:.0f} m of its players, at most {} devices, and takes them away past {:.0f} m",
                   puzzlePlan.size(), budget.buildMetres, budget.maxLive, budget.dropMetres);
@@ -116,13 +120,9 @@ namespace vortex::net {
     bool Server::Impl::LayPuzzle(const sim::PuzzlePlacement& p) {
         const auto start = std::chrono::steady_clock::now();
         const double vs = static_cast<double>(zone->simulation->World().VoxelSize());
-        // Nobody is buried: a player on the pad keeps it waiting.
-        const glm::dvec3 lo = glm::dvec3(p.t.min) * vs - 1.0, hi = glm::dvec3(p.t.max) * vs + 1.0;
-        for (const auto& [id, peer] : peerTable.peers) {
-            if (!peer.player) continue;
-            const glm::dvec3 f(peer.player->state.position);
-            if (glm::all(glm::greaterThan(f, lo)) && glm::all(glm::lessThan(f, hi))) return false;
-        }
+        // Nobody is buried: a player at its matter keeps it waiting.
+        for (const auto& [id, peer] : peerTable.peers)
+            if (peer.player && sim::NearPuzzleMatter(p.t, glm::dvec3(peer.player->state.position), zone->simulation->World().VoxelSize())) return false;
         PuzzleLay& work = puzzleLays[p.key];
         if (work.ops.empty()) {
             work.ops = ByChunks(p.t.region.ops);
@@ -371,6 +371,8 @@ namespace vortex::net {
         const char* why = m_Impl->BadPuzzlePlace(t);
         return why ? why : "";
     }
+
+    std::span<const sim::PuzzlePlacement> Server::Puzzles() const { return m_Impl->puzzlePlan; }
 
     bool Server::PuzzleBuilt(uint32_t key) const {
         const auto& zones = m_Impl->zoneSet.zones;

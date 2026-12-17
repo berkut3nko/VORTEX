@@ -78,6 +78,9 @@ namespace vortex::net {
                       nearest->middle.x, nearest->middle.y, nearest->middle.z, std::sqrt(best));
         SetBuildingDoors(std::move(doors));
         StartQuests(structures);
+        // [pz-5] The puzzles of the tally shrines and of the ruins' cellars.
+        landPuzzles = sim::PlanLandPuzzles(structures, spawn.simulation->WorldMaterialIds(), spawn.simulation->World().VoxelSize());
+        if (!landPuzzles.empty()) SetPuzzles({});
     }
 
     void Server::Impl::StepDoors() {

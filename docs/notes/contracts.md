@@ -272,7 +272,9 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   a brazier's new fuel are ordinary terrain operations. The idle regeneration of a cell that a site meets takes it back to
   its start. Sensor counts and weights are integers. `sim::PuzzleTableHash` is in `buildHash`: a change of a template
   refuses older builds. A hatch's crate ([pz-4]) is a replicated body that asks `sim::TakePieceSlot`; a hatch has at most 1 live
-  crate, and a site that is taken away destroys it. `Puzzles.*`, `Sensors.*`, `DeviceSet.*`, `PuzzleSession.*`,
+  crate, and a site that is taken away destroys it. The sites in the land's structures ([pz-5]) are no bytes: both sides make
+  `sim::PlanLandPuzzles` from the land plan, with integer turns (`sim::TurnPuzzle`). A key names its site kind for good: 1 to 32
+  pads, 33 to 40 shrines, 41 to 48 cellars, for it is also the tally quest's number. `LandPuzzles.*`, `Puzzles.*`, `Sensors.*`, `DeviceSet.*`, `PuzzleSession.*`,
   `Mechanisms.ThePuzzleBlockTravelsWithKindsSevenToEleven`.
 - Quests ([pz-3], `engine/docs/design/puzzles.md` "Quests and progress"): the server alone moves a player's `sim::QuestBook`,
   from the feet, the seals and a Use edge at the tally board; a client shows the newest `QuestState` and decides nothing. Both

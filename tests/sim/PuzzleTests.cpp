@@ -17,6 +17,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 import vortex.core;
@@ -86,10 +87,23 @@ namespace {
             character = simulation.Physics().CreateCharacter(sim::PlayerCharacterDesc(state.position, ctx.tuning));
         }
 
+        /// The puzzle of a land structure in the structure itself, as the bench stamps it.
+        Shrine(std::shared_ptr<const voxel::BenchResult> bench, sim::PuzzleTemplate puzzle) : simulation(sim::ServerConfig(YardConfig())), t(std::move(puzzle)) {
+            initialized = bench->error.empty() && simulation.Initialize(voxel::CreateBenchGenerator(bench));
+            if (!initialized) return;
+            focus = glm::dvec3(t.origin) * double{kVoxel};
+            simulation.World().LoadBlocking(focus);
+            table = sim::BuildSpellTable(kVoxel);
+            ctx.walls = sim::WindowWalls(simulation.World());
+            built = true;
+            stamped = sim::StampPuzzle(simulation, puzzles, t, 1, true);
+            state.position = glm::vec3(t.region.spawn);
+            character = simulation.Physics().CreateCharacter(sim::PlayerCharacterDesc(state.position, ctx.tuning));
+        }
+
         /// One tick in the server's order: the player's step, the casts' follow-ups, the puzzles, the mechanisms, physics.
         void Tick(const sim::PlayerInput& input = {}) {
-            const std::array<glm::dvec3, 1> focus = {glm::dvec3(0.0, kG * kVoxel, 0.0)};
-            simulation.UpdateStreaming(focus);
+            simulation.UpdateStreaming(std::span<const glm::dvec3>(&focus, 1));
             const uint32_t tick = simulation.Tick();
             simulation.Terrain().FlushBox(sim::PlayerReach(state.position, ctx.tuning));
             sim::PoseMechanisms(simulation, tick, sim::PlayerReach(state.position, ctx.tuning));
@@ -222,6 +236,7 @@ namespace {
             return m ? sim::PositionAt(*m, simulation.Tick()) : int16_t{-1};
         }
 
+        glm::dvec3 focus{0.0, kG * kVoxel, 0.0};
         sim::Simulation simulation;
         voxel::WorldMaterials ids;
         sim::SpellTable table;
@@ -1224,4 +1239,147 @@ TEST(PuzzleHelp, ShowsAfterAMinuteWithoutProgressNearADevice) {
     }
     EXPECT_FALSE(second.Update(s.simulation, at, t1 + sim::kPuzzleHelpTicks)) << "the minute runs from the progress";
     EXPECT_EQ(second.Update(s.simulation, at, s.simulation.Tick() + sim::kPuzzleHelpTicks), std::optional<sim::SpellId>(sim::kFlashFreeze));
+}
+
+// ---- The puzzles of the land's structures ([pz-5]) --------------------------------------------------------------------
+
+namespace {
+    /// A structure on the flat bench ground and its puzzle.
+    struct PlacedSite {
+        voxel::LandStructureSite site;
+        std::shared_ptr<const voxel::BenchResult> bench;
+        std::vector<sim::PuzzlePlacement> plan;
+    };
+    PlacedSite PlaceSite(voxel::LandStructureKind kind, uint32_t seed, int turn) {
+        voxel::BenchStructure s;
+        s.kind = kind;
+        s.seed = seed;
+        s.turn = turn;
+        voxel::BenchOptions options;
+        options.threads = 2;
+        options.checks = false;
+        PlacedSite out;
+        out.bench = std::make_shared<const voxel::BenchResult>(voxel::RunStructureBench(s, voxel::BenchTerrain{}, options));
+        if (!out.bench->error.empty()) return out;
+        // The bench's own hash of a seed (RunStructureBench).
+        out.site = voxel::PlanLandStructureAt(*out.bench->map, out.bench->land, kind, out.bench->middle, turn, Hash32(seed * 0x9e3779b9u + 0x62656e63u));
+        voxel::LandStructures all;
+        all.sites.push_back(out.site);
+        voxel::MaterialLibrary scratch;
+        out.plan = sim::PlanLandPuzzles(all, voxel::RegisterDefaultWorldMaterials(scratch), kVoxel);
+        return out;
+    }
+
+    void ExpectSolvedInPlace(const PlacedSite& p) {
+        ASSERT_EQ(p.bench->error, "");
+        ASSERT_EQ(p.plan.size(), 1u);
+        const sim::PuzzleTemplate& t = p.plan[0].t;
+        SCOPED_TRACE(t.name + " turn " + std::to_string(p.site.turn));
+        Shrine s(p.bench, t);
+        ASSERT_TRUE(s.stamped);
+        // The slabs stand in free air and the seal fills the vault's door.
+        s.Place(t.region.spawn);
+        EXPECT_NEAR(s.state.position.y, t.region.spawn.y, 0.1) << "the player stands on the hall's floor";
+        std::string why;
+        int ticks = 0;
+        bool arrived = true;
+        for (size_t k = 0; k < t.solution.size() && !s.Solved(); ++k) {
+            const sim::PuzzleStep& step = t.solution[k];
+            const int walk = s.WalkTo(step.stand, 400);
+            arrived = arrived && walk < 400;
+            why += "step " + std::to_string(k) + " walked " + std::to_string(walk);
+            if (step.cast) {
+                s.Run(20);
+                s.ctx.casters.erase(1);   // the pool is the pilot's matter, not this test's
+                const sim::CastSpellResult r = s.Cast(step.spell, step.aim);
+                if (r.refusal != sim::SpellRefusal::None) why += std::string(" refused: ") + sim::ToString(r.refusal);
+            }
+            s.Run(static_cast<int>(step.waitTicks));
+            if (step.device >= 0) {
+                const sim::PuzzleDevice& d = s.Device(static_cast<size_t>(step.device));
+                why += " count " + std::to_string(d.count) + (d.lit ? " lit; " : " dark; ");
+            }
+            ticks += walk + 20 + static_cast<int>(step.waitTicks);
+        }
+        for (int i = 0; i < 180 && !s.Solved(); ++i) s.Tick();
+        EXPECT_TRUE(arrived) << why;
+        EXPECT_TRUE(s.Solved()) << why << " feet " << s.state.position.x << " " << s.state.position.y << " " << s.state.position.z;
+        EXPECT_EQ(s.Events(sim::PuzzleEvent::Kind::Reset), 0u);
+        EXPECT_LE(ticks, 60 * 45) << "a site is a short stop";
+        // The seal sinks and the vault is open: the player walks in.
+        s.Run(240);
+        EXPECT_EQ(s.Pos(s.Seal()), s.MaxPos(s.Seal()));
+        const voxel::TallyShrine shrine = voxel::TallyShrineOf(p.site);
+        const voxel::RuinCellar cellar = voxel::RuinCellarOf(p.site);
+        const voxel::TowerBox& vault = shrine.placed ? shrine.vault : cellar.vault;
+        const glm::dvec3 in = 0.5 * glm::dvec3(vault.min + vault.max);
+        const glm::dvec3 front = s.Device(s.Seal()).spec.middle + 2.0 * glm::normalize(glm::dvec3(t.region.spawn.x, 0.0, t.region.spawn.z) - glm::dvec3(in.x, 0.0, in.z));
+        if (!shrine.placed) s.WalkTo(s.t.solution.back().stand, 400);
+        s.WalkTo(front, 400);
+        EXPECT_LT(s.WalkTo(in, 400), 400) << "into the vault: feet " << s.state.position.x << " " << s.state.position.y << " " << s.state.position.z << ", middle " << in.x << " " << in.z;
+    }
+}
+
+TEST(LandPuzzles, EveryShrineIsSolvedInItsHall) {
+    // Every layout with every pair of elements, at the turns in turn.
+    std::vector<int> seen;
+    int turn = 0;
+    for (uint32_t seed = 1; seed < 400 && seen.size() < 18; ++seed) {
+        voxel::LandStructureSite probe = PlaceSite(voxel::LandStructureKind::TallyShrine, seed, 0).site;
+        const voxel::TallyShrine shrine = voxel::TallyShrineOf(probe);
+        const std::pair<int, int> pair = std::minmax(static_cast<int>(shrine.elements[0]), static_cast<int>(shrine.elements[1]));
+        const int key = static_cast<int>(shrine.layout) * 100 + pair.first * 10 + pair.second;
+        if (std::find(seen.begin(), seen.end(), key) != seen.end()) continue;
+        seen.push_back(key);
+        SCOPED_TRACE(std::string(voxel::ShrineLayoutName(shrine.layout)) + " seed " + std::to_string(seed));
+        ExpectSolvedInPlace(PlaceSite(voxel::LandStructureKind::TallyShrine, seed, turn));
+        turn = (turn + 1) % 4;
+    }
+    EXPECT_EQ(seen.size(), 18u) << "3 layouts with 6 pairs of elements";
+}
+
+TEST(LandPuzzles, TheCellarIsSolvedAtEveryTurn) {
+    for (int turn = 0; turn < 4; ++turn) ExpectSolvedInPlace(PlaceSite(voxel::LandStructureKind::RuinCellar, 1, turn));
+}
+
+TEST(LandPuzzles, FourQuarterTurnsAreNoTurn) {
+    voxel::MaterialLibrary scratch;
+    const voxel::WorldMaterials m = voxel::RegisterDefaultWorldMaterials(scratch);
+    const sim::PuzzleTemplate a = sim::BuildShrinePuzzle(voxel::ShrineLayout::Screen, {voxel::ShrineElement::Metal, voxel::ShrineElement::Pressure}, 1, m, kVoxel, {40, 96, -24});
+    sim::PuzzleTemplate b = a;
+    for (int i = 0; i < 4; ++i) {
+        ASSERT_TRUE(sim::TurnPuzzle(b, 1, kVoxel));
+        EXPECT_EQ(b.min == a.min && b.max == a.max, i == 3) << i;
+    }
+    ASSERT_EQ(a.devices.size(), b.devices.size());
+    for (size_t i = 0; i < a.devices.size(); ++i) {
+        EXPECT_EQ(a.devices[i].sensor.min, b.devices[i].sensor.min);
+        EXPECT_EQ(a.devices[i].sensor.max, b.devices[i].sensor.max);
+        EXPECT_EQ(a.devices[i].middle, b.devices[i].middle);
+        EXPECT_EQ(a.region.mechanisms[i].spawnVoxel, b.region.mechanisms[i].spawnVoxel);
+        EXPECT_EQ(a.region.mechanisms[i].quarterTurns, b.region.mechanisms[i].quarterTurns);
+    }
+    // A template with a hatch is not turned.
+    sim::PuzzleTemplate hatch;
+    ASSERT_TRUE(sim::BuildPuzzleTemplate("old-ice-key", m, kVoxel, glm::ivec3(0), hatch));
+    ASSERT_FALSE(hatch.hatches.empty());
+    EXPECT_FALSE(sim::TurnPuzzle(hatch, 1, kVoxel));
+}
+
+// A key names a site kind and its place in the plan: a pad, a shrine and a cellar never share one.
+TEST(LandPuzzles, TheKeysNameTheirKind) {
+    voxel::LandStructures all;
+    for (const voxel::LandStructureKind kind : {voxel::LandStructureKind::RuinCellar, voxel::LandStructureKind::TallyShrine, voxel::LandStructureKind::TallyShrine})
+        all.sites.push_back(PlaceSite(kind, 1, 0).site);
+    voxel::MaterialLibrary scratch;
+    const std::vector<sim::PuzzlePlacement> plan = sim::PlanLandPuzzles(all, voxel::RegisterDefaultWorldMaterials(scratch), kVoxel);
+    ASSERT_EQ(plan.size(), 3u);
+    EXPECT_EQ(plan[0].key, sim::kCellarPuzzleKey);
+    EXPECT_EQ(plan[1].key, sim::kShrinePuzzleKey);
+    EXPECT_EQ(plan[2].key, sim::kShrinePuzzleKey + 1);
+    sim::QuestPlan quests;
+    sim::SetSealQuests(quests, plan);
+    ASSERT_EQ(quests.quests.size(), 3u);
+    EXPECT_EQ(quests.quests[0].name, "RUIN CELLAR");
+    EXPECT_EQ(quests.quests[0].id, sim::kSealQuestBase + sim::kCellarPuzzleKey);
 }

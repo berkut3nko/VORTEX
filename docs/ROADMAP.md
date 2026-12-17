@@ -35,6 +35,13 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   leaves burning pitch, a keg leaves a crater, smoke blinds (the HUD dims), and the lookout runs to a flank and smokes
   the player who hit the leader. New gate G45 (`--bot-gang`). Protocol 46 (a throw's `id` and `fate`).
   [design/enemies.md](design/enemies.md) "`[foe-7]`: the counters and the ground".
+- **[site-2] with [pz-5] puzzles in the world's structures (2026-12-17, branch `feature/shrines-world`):** built, reviewed by
+  an assistant, not by the owner; owner check 92, gate G37. Each tally shrine of the land plan gets runes of its 2 elements
+  and a seal in its vault's door; 1 ruin in 3 gets a cellar (`RuinCellar`) with `vault-of-three`. 4 shrines and 2 cellars
+  on the first map. Both sides plan the sites from the map, so the protocol stays 42; `buildHash` moves. Each is a quest with
+  a text and a place on the map, offline too. The design asked for 8 shrines: the starter region has room for 4.
+  [design/puzzles.md](design/puzzles.md) "Placed in the world", [design/structures.md](design/structures.md) "The ruin's
+  cellar".
 - **[foe-5] the smugglers' loot (2026-12-16, branch `feature/foe-roving`):** built, reviewed by an assistant, not by the
   owner; owner check 88. The leader's fall gives a tally and a key to every player near who hurt the gang. The key opens
   the cache in the ruined hall: a page of lore and the smugglers' hood, which every player sees. 3 crates of goods fall
@@ -144,30 +151,28 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   with a gravel footpath to the road; the map marks `SHRINE`. The shrines' lanterns join the
   structure lights of `src/LandLights.h` (offline and in the session client, presentation). The bench checks the walk to each niche and the vault,
   the sight lines from the door to each glyph (`hidden glyphs`) and the cores (`cores`). The niches, glyphs, stands
-  and the vault are `voxel::TallyShrineOf`'s places for `[pz-5]`; nothing is placed in them yet. No wire, protocol or
+  and the vault are `voxel::TallyShrineOf`'s places for `[pz-5]`. No wire, protocol or
   player rule change; the land golden hash moves (buildHash). [design/structures.md](design/structures.md) "The tally
   shrine (`[site-1]`, as built)".
 - **[pz-4] more kinds of puzzle (2026-12-16):** built, reviewed by an assistant, not by the owner; owner check 89, gates G34 and
   G37 (11 templates each). Templates `timed-run` (a Dash between two plates), `mould` (Molten Pour into a pit and a high vat),
   `shatter-seal` (freeze, then break), `burn-way` (a thicket that must burn) and `old-ice-key` (a crate on old ice over its
   plate). The material `ice_old`, the `Shatter` sensor, the crate hatch (at most 1 live crate for each), and the fizzle: a grey
-  puff and a dull click when a spell of the wrong element lands at a dark device. No wire change. Missing: places on the map
-  ([pz-5]); design/puzzles.md "[pz-4] as built".
+  puff and a dull click when a spell of the wrong element lands at a dark device. No wire change. design/puzzles.md "[pz-4] as built".
 - **[pz-3] quests and progress (2026-12-15):** built, reviewed by an assistant, not by the owner; owner check 83, gate G37 (a
   bot finishes the chain in a session with 5 % loss). `sim::QuestBook` with the steps `Seal`, `Reach`, `Trial`, `Tally` and
   `Board`, moved by the server only; 3 quests on the world map (the two tally shrines, the race between them, the summit
   tower), given and ended at the tally board in the village chapel; one tally per quest and per puzzle seal. Protocol 38:
   `QuestState` and the player's name in `Hello`. Progress is kept by name in the file of `vortex_server --quests`, offline
-  in `quests.cfg`. A quest panel, map marks, the tally row and the second hint line (`Puzzle hints`). Missing: puzzles on the
-  map ([pz-5]), a quest that gives a key ([ascent-1]); design/puzzles.md "[pz-3] as built".
+  in `quests.cfg`. A quest panel, map marks, the tally row and the second hint line (`Puzzle hints`). Missing: a
+  quest that gives a key ([ascent-1]); design/puzzles.md "[pz-3] as built".
 - **[pz-2] devices in a session and the first set (2026-12-15):** built, reviewed by an assistant, not by the owner;
   owner check 80, gates G34 (all templates offline) and G37 (a bot solves all of them in a session with 5 % loss).
   Mechanism kinds 7-11 on the wire (protocol 37), `Brazier`, `Plate` (the `Weight` sensor), `Vane` and seals with an
   order; `sim::DeviceSet` per sim zone and one `sim::PuzzleStore` per server, so a site keeps its state when zones split
   and merge; the idle regeneration takes a site back to its start. Templates `brazier-ring`, `frozen-channel`,
   `weight-plate`, `vane-shaft` and `vault-of-three`, each with its solvability and cheese test. `vortex_server
-  --puzzles` and `--bot-puzzle`; the session client shows devices, glyphs and the hint line. Missing: places on the map
-  ([pz-5]); design/puzzles.md "[pz-2] as built".
+  --puzzles` and `--bot-puzzle`; the session client shows devices, glyphs and the hint line. design/puzzles.md "[pz-2] as built".
 - **[pz-1] the device core and the rune-pair shrine (2026-12-10):** built offline, not reviewed by the owner; owner
   check 72, gate G34 (tier full). `sim::Sensor` (Heat, Cold, Metal, Wind, Presence, Clear), the offline kinds `Rune`
   and `Seal`, `sim::StepPuzzles` and `sim::PuzzleStore`, the template `rune-pair` (Pitchfall in a basin, Flash Freeze on
@@ -584,8 +589,8 @@ stage 5 of [design/fog.md](design/fog.md). [pz-1] to [pz-4] built ("Now" names t
 7. **[ascent-1] and [ascent-2] The summit tower as a quest: seals and timed elements on the spiral's trial turn**
    (5-6 d), after `feature/tower-harder` merges.
 8. **[fog-5] Puzzle fog** and **[eye-3] dark chambers** (3-4 d), after the review of [fog-1] and its UHD 620 numbers (owner check 42).
-9. **[pz-4] More kinds of puzzle**: built 2026-12-16 ("Now"). Then **[trap-2], [phys-1], [site-2] with [pz-5]**: spikes, slits and blades, the scale, the
-   shrines' content on the map (about 9 d).
+9. **[pz-4] More kinds of puzzle**: built 2026-12-16 ("Now"). **[site-2] with [pz-5]**: built 2026-12-17 ("Now"). Then
+   **[trap-2], [phys-1]**: spikes, slits and blades, the scale (about 5 d).
 10. **[phys-6] Riding moving mechanisms** (3-4 d; player rule 12), then **[ascent-3]** the moving platform and the
    combined storey (3-4 d).
 11. **[trap-3], [site-3], [phys-2], [phys-3], [phys-4], [site-4], [site-5]**: disarms and trap rooms, beacons and

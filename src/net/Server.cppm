@@ -584,10 +584,13 @@ export namespace vortex::net {
         /// @brief [trap-1] "Trap: ..." (traps.md "Cost on the UHD 620"), empty without a door plan.
         std::string TrapLine() const;
         /// @brief [pz-2] The puzzle sites of this server (puzzles.md "Where state lives"), in place of those it had: each sim
-        /// zone builds the ones near its players. Tests and `vortex_server --bot-puzzle`.
+        /// zone builds the ones near its players. Tests and `vortex_server --bot-puzzle`. The puzzles of the land's structures
+        /// stay ([pz-5]): a key from sim::kShrinePuzzleKey on is theirs.
         void SetPuzzles(std::span<const PuzzleSiteDesc> sites);
         /// @brief Why SetPuzzles would refuse `site` beside the sites it has now; empty: it takes it.
         std::string PuzzlePlaceProblem(const PuzzleSiteDesc& site) const;
+        /// @brief The puzzle sites it has now: the land's, then SetPuzzles'.
+        std::span<const sim::PuzzlePlacement> Puzzles() const;
         /// @brief A sim zone holds the devices of site `key` now.
         bool PuzzleBuilt(uint32_t key) const;
         /// @brief The sim zone of the player in `slot` holds the devices of site `key` now.
