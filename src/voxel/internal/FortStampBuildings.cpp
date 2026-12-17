@@ -206,7 +206,7 @@ namespace vortex::voxel::fortplan {
         const FortStair stair = FortStairOf(r);
         const glm::vec2 shaft(Dot(stair.centre - r.a, o), Dot(stair.centre - r.a, side));
         const float shaftR2 = stair.radius * stair.radius;
-        const float towerShell = r.block == FortBlock::GateTower ? 1.0f : 1.5f;
+        const float towerShell = r.block == FortBlock::GateTower ? kGateTowerShell : 1.5f;
         for (int z = lo.z; z < hi.z; ++z)
             for (int x = lo.x; x < hi.x; ++x) {
                 const glm::vec2 p((float(x) + 0.5f) * vs, (float(z) + 0.5f) * vs);

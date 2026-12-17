@@ -14,6 +14,7 @@ module;
 #include <deque>
 #include <functional>
 #include <future>
+#include <initializer_list>
 #include <limits>
 #include <map>
 #include <memory>
@@ -1002,8 +1003,9 @@ namespace vortex::net {
         bool CastleDamageCounts(const sim::DamageEvent& event);
         void CastleAfterDeath(uint8_t slot);
         bool OnSpawnChoice(Peer& p, std::span<const uint8_t> bytes);
-        void CastleLever(size_t index);
-        /// Every portcullis up (castle-siege.md "Phases", Open): pulls only the levers whose gate is not on its way up.
+        /// The gates of these levers go down, from wherever they are (the Great Winch).
+        void CastleGatesDown(std::initializer_list<size_t> levers);
+        /// Every portcullis up and every bar drawn (castle-siege.md "Phases", Open).
         void CastleGatesUp();
         void StepCompass(const std::vector<sim::CastlePlayer>& players);
         /// [castle-7] A gate's mechanism touched: every hit of `r` on a mechanism, or `slot`'s use (`changes`: the lever and its

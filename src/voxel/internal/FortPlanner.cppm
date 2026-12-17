@@ -304,8 +304,8 @@ namespace vortex::voxel::fortplan {
             onPad = true;
         }
         /// A door leaf of the template (FortLeaf).
-        void leaf(glm::vec3 hinge, glm::vec3 end, float height, glm::vec3 inside) {
-            plan.leaves.push_back({P3(hinge.x, hinge.y, hinge.z), P3(end.x, end.y, end.z), height, P3(inside.x, inside.y, inside.z), false, {}});
+        void leaf(const char* name, glm::vec3 hinge, glm::vec3 end, float height, glm::vec3 inside) {
+            plan.leaves.push_back({P3(hinge.x, hinge.y, hinge.z), P3(end.x, end.y, end.z), height, P3(inside.x, inside.y, inside.z), false, {}, name});
         }
         /// The bar of the last leaf.
         void bar(glm::vec3 at) {

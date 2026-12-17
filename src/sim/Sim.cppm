@@ -25,6 +25,7 @@ export import :gang;
 export import :gangroute;
 export import :chiefttk;
 export import :walkpath;
+export import :access;
 export import :castle;
 export import :doors;
 export import :puzzle;

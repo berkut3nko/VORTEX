@@ -223,6 +223,9 @@ export namespace vortex::sim {
         glm::vec3 pourFrom{0.0f}, pourTo{0.0f};
         /// The bell's rope (a lever with no link): a defender's throw rings the bell on a server (SiegeCompass::OnBell).
         bool bell = false;
+        /// What a prompt calls it ("outer portcullis"), and for a gate where its lever is ("in the room above"). Presentation
+        /// only: a client takes them from its own plan of the same template (sim::MechanismLabels).
+        std::string name, where;
     };
 
     /// @brief A rope of a template ([mech-2]): made after the mechanisms (sim::CreateTemplateRopes). A load rope holds

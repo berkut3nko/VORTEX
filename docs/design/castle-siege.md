@@ -757,6 +757,23 @@ prompts are `[E] Bar the door` and `[E] Draw the bar`. The jamb beside each groo
 leaves a way round the bars (R1). Not built: G3's door, the keep's, the sanctum's and the towers' doors, a drawbridge and
 the winches (`[mech-3]`).
 
+**The open castle.** Outside its event Hollowkeep is a place to explore, so nobody stays shut out or shut in:
+- `sim::OpenCastle` raises every portcullis and draws every bar when the castle is made: offline, in `Open`, after each
+  reset and when nobody came to attack.
+- `sim::StepCastleKeeper` opens again what a player shut: a gate that is down, or a thrown bar, for 30 s
+  (`kCastleKeeperTicks`). It moves the lever with its gate. The server runs it in `Open` only, the offline game always.
+  In `Muster` and `Live` the gates belong to the defenders.
+- **Which lever.** G2's chamber holds 2 levers, and each stands nearer the other gate's groove. A gilt band leads from each
+  lever to its own groove, the lever has a gilt knob, and the prompts name the gate (mechanisms.md "Names: the gate and
+  its lever"). The same band stands beside each gate in the passage.
+- **The way up.** A gate tower's ground door leads to its stair, and the stair to the chamber. The shell of a gate tower is
+  0.75 m thick (`voxel::kGateTowerShell`): at 1 m the ring round the stair was 0.5 m wide, and no player got in.
+- **The drain's room.** Its stair stands 1.25 m from the wall where the drain comes in, and 0.75 m from the other walls, so
+  a player walks round it.
+- **Open fault.** The second terrace narrows to nothing at the corner of G2's north tower. Nobody walks from its south half to its
+  north half (the old gate, the drain's stair) without a jump. The access check reports it as 1 fault.
+- **The proof.** `sim::CheckCastleAccess` walks to every device and room (mechanisms.md "The access check").
+
 ### Crates, barrels and movable objects (48 props)
 
 | Place | Props | Use |

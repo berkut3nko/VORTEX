@@ -178,13 +178,14 @@ namespace vortex::voxel::fortplan {
             const size_t crawl = tunnel({104.0f, -2.75f}, {104.0f, 2.5f}, mouth, floor, 0.5f, 1.0f);
             plan.records[crawl].grateTo = 0.25f;
             plan.records[crawl].bulkheadAt = 4.75f;
-            const size_t room = tunnel({104.0f, 2.5f}, {104.0f, 6.0f}, floor, floor, 2.0f, 2.5f);
+            const size_t room = tunnel({104.0f, 2.5f}, {104.0f, 7.0f}, floor, floor, 2.0f, 2.5f);
             plan.records[room].caps = 3;
-            spiral({104.0f, 4.25f}, floor, 0.0f, 2.5f, {0.0f, 1.0f});   // out into the ward, away from the curtain
+            // Out into the ward, away from the curtain. A body (0.6 m wide) walks round the stair on every side.
+            spiral({104.0f, 5.0f}, floor, 0.0f, 2.5f, {0.0f, 1.0f});
             plan.culvert = true;
             plan.culvertMouth = P(104.0f, -2.5f);
             plan.culvertFloor = Y(mouth);
-            plan.culvertExit = P(104.0f, 4.25f);
+            plan.culvertExit = P(104.0f, 5.0f);
             plan.culvertExitHeight = Y(0.0f);
             plan.walkTargets.push_back(P3(105.5f, floor, 3.25f));   // beside the spiral
         }
@@ -235,7 +236,7 @@ namespace vortex::voxel::fortplan {
         }
         fbox(110.5f, 23.5f, 114.75f, 24.5f, 0.0f, 2.25f, 0);
         plan.closed.push_back(box3({110.5f, 0.0f, 23.5f}, {113.5f, 2.25f, 24.5f}));
-        leaf({111.0f, 0.0f, 23.5f}, {111.0f, 0.0f, 24.5f}, 2.25f, {109.0f, 0.0f, 24.0f});
+        leaf("postern", {111.0f, 0.0f, 23.5f}, {111.0f, 0.0f, 24.5f}, 2.25f, {109.0f, 0.0f, 24.0f});
         bar({109.75f, 0.0f, 23.25f});
         plain();
         mark(FortPart::WeakSpots);
@@ -335,7 +336,7 @@ namespace vortex::voxel::fortplan {
         fbox(x - 4.0f, z + 10.125f, x + 4.0f, z + 10.875f, foot + 3.5f, foot + 4.0f, m.granite);
         fbox(x - 0.5f, z + 4.5f, x + 0.5f, z + 5.0f, foot, foot + 2.25f, 0);
         plan.closed.push_back(box3({x - 0.5f, foot, z + 4.5f}, {x + 0.5f, foot + 2.25f, z + 5.0f}));
-        leaf({x - 0.5f, foot, z + 4.75f}, {x + 0.5f, foot, z + 4.75f}, 2.25f, {x, foot, z + 3.0f});
+        leaf("cistern door", {x - 0.5f, foot, z + 4.75f}, {x + 0.5f, foot, z + 4.75f}, 2.25f, {x, foot, z + 3.0f});
         bar({x + 0.75f, foot, z + 3.5f});
         tunnelTorches.push_back({x - 1.0f, z + 2.5f, foot, {1.0f, 0.0f}});
         plan.walkTargets.push_back(P3(x, foot, z + 6.5f));
@@ -423,7 +424,7 @@ namespace vortex::voxel::fortplan {
             // the latrine chute's shaft.
             fbox(63.25f, 43.25f, 63.5f, 47.5f, 0.5f, 0.75f, 0);
             fbox(60.5f, 47.25f, 63.5f, 47.5f, 0.5f, 0.75f, 0);
-            leaf({61.875f, 0.5f, 41.25f}, {61.875f, 0.5f, 42.25f}, 2.0f, {61.0f, 0.5f, 41.75f});   // barred from the spiral's side
+            leaf("kitchen door", {61.875f, 0.5f, 41.25f}, {61.875f, 0.5f, 42.25f}, 2.0f, {61.0f, 0.5f, 41.75f});   // barred from the spiral's side
             bar({61.5f, 0.5f, 42.625f});
             plan.walkTargets.push_back(P3(63.0f, 0.5f, 40.5f));   // the kitchen
             plan.walkTargets.push_back(P3(68.0f, 0.5f, 38.0f));   // the larder

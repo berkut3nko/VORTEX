@@ -191,14 +191,17 @@ namespace vortex::sim {
             gate.desc.useBox = gate.desc.blockBox = {glm::ivec3(0), size};
             gate.desc.hingeBox = {glm::ivec3(0, size.y - 1, 0), size};
             gate.desc.pushAxis = alongX ? 0 : 4;
+            gate.name = g.name;
+            gate.where = g.where;
             const int32_t gateIndex = int32_t(t.mechanisms.size());
             t.mechanisms.push_back(std::move(gate));
 
-            const glm::ivec3 leverSize(2, 6, 2);
+            // Its gilt knob is of the band that leads to its gate (FortPlanner::Gatehouses).
+            const glm::ivec3 leverSize(2, 8, 2);
             voxel::VoxelVolume stick(leverSize);
             for (int z = 0; z < 2; ++z)
-                for (int y = 0; y < 6; ++y)
-                    for (int x = 0; x < 2; ++x) stick.Set(x, y, z, m.wood);
+                for (int y = 0; y < leverSize.y; ++y)
+                    for (int x = 0; x < 2; ++x) stick.Set(x, y, z, y + 2 < leverSize.y ? m.wood : m.gold);
             TemplateMechanism lever;
             lever.model = std::make_shared<voxel::VoxelModel>(std::move(stick), voxel::kWorldPalette, "hollowkeep lever");
             lever.spawnVoxel = glm::ivec3(V(g.lever.x) - 1, V(g.lever.y), V(g.lever.z) - 1);
@@ -206,13 +209,17 @@ namespace vortex::sim {
             lever.desc.flags = scene::MechanismDesc_Usable;
             lever.desc.pivotQ = {16, 0, 16};
             lever.desc.axis = 0;
-            lever.desc.minPos = 0;
-            lever.desc.maxPos = 512;
+            // It leans along +z at 512: a lever with the wall on that side leans the other way.
+            const bool wallBehind = g.lever.z > 0.5f * (g.a.z + g.b.z);
+            lever.desc.minPos = wallBehind ? int16_t{-512} : int16_t{0};
+            lever.desc.maxPos = wallBehind ? int16_t{0} : int16_t{512};
+            lever.initialPos = lever.desc.minPos;
             lever.desc.openTicks = lever.desc.closeTicks = 12;
             lever.desc.useBox = lever.desc.blockBox = {glm::ivec3(0), leverSize};
             lever.desc.hingeBox = {glm::ivec3(0), glm::ivec3(leverSize.x, 1, leverSize.z)};
             lever.desc.pushAxis = 4;
             lever.link = gateIndex;
+            lever.name = g.name;
             t.mechanisms.push_back(std::move(lever));
         }
 
@@ -220,7 +227,7 @@ namespace vortex::sim {
         // wooden hinge column, standing open inward as the castle stands open; each has a bar on its inner side
         // (sim::DoorBar: thrown, the door is Locked to the outer side).
         {
-            const auto addDoor = [&](glm::vec3 a, glm::vec3 b, float height, glm::vec3 in) {
+            const auto addDoor = [&](glm::vec3 a, glm::vec3 b, float height, glm::vec3 in, const char* name) {
                 const bool alongX = std::abs(b.x - a.x) > std::abs(b.z - a.z);
                 const int w = std::max(1, int(std::lround(glm::length(b - a) / vs))), h = std::max(1, int(std::lround(height / vs))), th = 3;
                 const glm::ivec3 size = alongX ? glm::ivec3(w, h, th) : glm::ivec3(th, h, w);
@@ -249,6 +256,7 @@ namespace vortex::sim {
                 // Open inward: +1024 turns the leaf (hinge to free end, v) to (v.z, -v.x) about +y.
                 const glm::vec2 v(b.x - a.x, b.z - a.z), inward(in.x - 0.5f * (a.x + b.x), in.z - 0.5f * (a.z + b.z));
                 door.initialPos = glm::dot(glm::vec2(v.y, -v.x), inward) > 0.0f ? int16_t(1024) : int16_t(-1024);
+                door.name = name;
                 const int32_t index = int32_t(t.mechanisms.size());
                 t.mechanisms.push_back(std::move(door));
                 return index;
@@ -273,10 +281,11 @@ namespace vortex::sim {
                 bar.desc.hingeBox = {glm::ivec3(0), glm::ivec3(barSize.x, 1, barSize.z)};
                 bar.desc.pushAxis = 4;
                 bar.barFor = door;
+                bar.name = t.mechanisms[size_t(door)].name;
                 t.mechanisms.push_back(std::move(bar));
             };
             for (const voxel::FortLeaf& l : plan.leaves) {
-                const int32_t door = addDoor(l.hinge, l.end, l.height, l.inside);
+                const int32_t door = addDoor(l.hinge, l.end, l.height, l.inside, l.name);
                 if (l.barred) addBar(l.bar, door);
             }
         }
