@@ -193,8 +193,9 @@ export namespace vortex::sim {
      *    (the live server's falls through the terrain and 5000 m leaps, 2026-12-09).
      * 10: a zone does not act on a player it spares (Zone::spared, PlayerZones::player; fight.md "Open-world PvP", 2026-12-09).
      * 11: swimming, wading and the climb out of water (swimming.md, 2026-12-16).
+     * 12: riding: a rideable mechanism carries the player on it (PlayerZones::ride; interactions.md, 2026-12-17).
      */
-    inline constexpr uint32_t kPlayerRuleRevision = 11;
+    inline constexpr uint32_t kPlayerRuleRevision = 12;
     /// @brief The fastest fall (cm/s): one tick at 60 Hz moves at most 0.92 m, under a quarter of a 4 m chunk.
     inline constexpr int32_t kMaxFallCmS = 5500;
     /// @brief Over a full-height window (voxel::World::FullHeight) a player's feet stay at most this far (m) over the build
@@ -277,6 +278,13 @@ export namespace vortex::sim {
     std::optional<float> BankAhead(const voxel::World& world, const glm::vec3& feet, const PlayerWater& water, const glm::vec3& direction,
                                    float bodyHeight);
 
+    /// @brief [phys-6] How the mechanism under a player moves in one tick (RideAt).
+    struct PlayerRide {
+        bool on = false;              ///< the player stands on a rideable mechanism
+        glm::vec3 offset{0.0f};       ///< metres the step carries the player (0 where terrain is in the way)
+        glm::vec3 velocity{0.0f};     ///< m/s: what a player that leaves it keeps
+    };
+
     /// @brief What a step reads besides the player: the zones live at the stepped tick.
     struct PlayerZones {
         const ZoneSet* zones = nullptr;          ///< nullptr: no zones
@@ -291,6 +299,7 @@ export namespace vortex::sim {
         const std::vector<ClimbVolume>* climbs = nullptr;
         /// The stepped player's slot + 1 (0: none, offline): a zone that spares it (ZoneSpares) does not act on it.
         uint8_t player = 0;
+        PlayerRide ride;                         ///< [phys-6] RideAt of the state and the tick of this step
     };
 
     /// @brief What one StepPlayer did.
@@ -444,6 +453,9 @@ export namespace vortex::sim {
      * wish is kChargeWalkPermille of the walk speed (never the run speed).
      * Water ([swim-1], swimming.md): the feet's column of `zones.world` decides between dry, wading (a slower wish, a slowed
      * fall) and swimming (PlayerFlag_Swimming: no gravity, the look steers, Jump goes up and climbs a bank ahead).
+     * Riding ([phys-6]): after the gate, `zones.ride.offset` carries a player that stands on a rideable mechanism, inside
+     * the play area, before everything else. A jump from it adds its vertical speed; a step that ends off the ground
+     * (a jump, a walk off the edge) adds its horizontal speed to the push.
      * Then the counters count down: a chill ends with slowQ 0; when the last of root and pin ends, the
      * control guard starts (kControlGuardTicks); Fresh ends with the guard or a cast.
      */

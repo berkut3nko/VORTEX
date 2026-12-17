@@ -398,6 +398,8 @@ namespace vortex::net {
 
         /// The tick a mechanism is posed at outside a step: the predicted tick, else the newest server tick.
         uint32_t PoseTick() const { return predicting ? nextTick : std::max(newestSnapshot, welcome.tick); }
+        /// The other players as drawn: at their delayed samples, a rider moved along with its pad ([phys-6]).
+        std::vector<RemotePlayerView> SampleRemotes() const;
         /// The model term of the checks: VolumeHash, with a mechanism's MechanismTerm or a confirmed hold's HeldTerm.
         uint64_t CheckHash(const Copy& c) const;
         /// Makes the copy of `netId` (just made, kinematic) a mechanism with the server's state.

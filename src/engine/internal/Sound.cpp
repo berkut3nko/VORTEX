@@ -356,6 +356,8 @@ namespace vortex {
                 t.landed = true;
                 continue;
             }
+            // [phys-6] A lift's move is known before it starts: its catch is heard when it goes.
+            if ((m.desc.flags & scene::MechanismDesc_Rideable) != 0 && tick < segment.startTick) continue;
             if (!(segment == t.newest)) {
                 const uint8_t added = static_cast<uint8_t>(segment.flags & ~t.newest.flags);
                 if (added & scene::MechanismFlag_Broken)
@@ -373,6 +375,10 @@ namespace vortex {
                             Play(opening ? m_DoorOpen : m_DoorClose, at);
                             break;
                         case scene::MechanismKind::Portcullis:
+                            if ((m.desc.flags & scene::MechanismDesc_Rideable) != 0) {   // [phys-6] a lift: its catch, no gate's grind
+                                Play(opening ? m_LeverThrow : m_LeverReturn, at);
+                                break;
+                            }
                             if (opening) Play(m_PortTension, at);   // the chains take the weight, then the grid rises
                             Play(opening ? m_PortRaise : m_PortDrop, at);
                             break;
@@ -400,7 +406,7 @@ namespace vortex {
             }
             if (!t.landed && tick >= segment.startTick + segment.durationTicks) {
                 t.landed = true;
-                if (m.desc.kind == scene::MechanismKind::Portcullis && !sim::IsOpening(m.desc, segment.startPos, segment.targetPos))
+                if (m.desc.kind == scene::MechanismKind::Portcullis && (m.desc.flags & scene::MechanismDesc_Rideable) == 0 && !sim::IsOpening(m.desc, segment.startPos, segment.targetPos))
                     Play(m_PortLand, at);
             }
         }

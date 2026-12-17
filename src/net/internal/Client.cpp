@@ -514,7 +514,7 @@ namespace vortex::net {
     uint32_t Client::MechanismTick() const { return m_Impl->predicting ? m_Impl->nextTick - 1 : m_Impl->PoseTick(); }
     std::vector<RemotePlayerView> Client::RemotePlayers() const {
         const Impl& s = *m_Impl;
-        return s.remotes.Sample(s.serverTime.Now());
+        return s.SampleRemotes();
     }
     const sim::PlayerTuning& Client::Tuning() const { return m_Impl->welcome.player; }
     Client::CastStatus Client::LastCast() const { return m_Impl->lastCast; }

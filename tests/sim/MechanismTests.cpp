@@ -621,6 +621,346 @@ TEST(Mechanism, PlayerStepIsTheSameReplayed) {
 }
 
 // =================================================================================================
+//  Riding ([phys-6], docs/design/interactions.md "Riding moving mechanisms")
+// =================================================================================================
+
+namespace {
+    constexpr glm::ivec3 kPadSize{16, 2, 16};             // 2 x 0.25 x 2 m
+
+    /// A rideable pad that slides `rangeQ` sixteenths along `axis` in `ticks`.
+    scene::MechanismDesc MakePadDesc(uint8_t axis, int16_t rangeQ, uint16_t ticks) {
+        scene::MechanismDesc d;
+        d.kind = scene::MechanismKind::Portcullis;
+        d.flags = scene::MechanismDesc_Warded | scene::MechanismDesc_Rideable;
+        d.axis = axis;
+        d.minPos = 0;
+        d.maxPos = rangeQ;
+        d.openTicks = d.closeTicks = ticks;
+        d.useBox = d.blockBox = d.hingeBox = {glm::ivec3(0), kPadSize};
+        d.pushAxis = 4;
+        return d;
+    }
+
+    /// A player on (or near) a pad on the yard's ground, stepped as every side steps it.
+    struct RideField : YardField {
+        explicit RideField(const scene::MechanismDesc& desc, uint8_t quarterTurns = 0) {
+            if (!initialized) return;
+            pad = MakeYardMechanism(*this, MakeSolidModel(kPadSize, Ids().planks, "pad"), desc, {-8, kGroundVoxels, -8}, 0, 0, quarterTurns);
+            const std::array<glm::dvec3, 1> focus = {glm::dvec3(0.0, kGround, 0.0)};
+            simulation.UpdateStreaming(focus);
+            simulation.Terrain().Flush();
+        }
+        void Place(const glm::vec3& feet) {
+            state = {};
+            state.position = feet;
+            character = MakeCharacter(feet, tuning);
+        }
+        void Step(uint32_t tick, const sim::PlayerInput& input = {}) {
+            const math::AABB reach = sim::PlayerReach(state.position, tuning);
+            simulation.Terrain().FlushBox(reach);
+            sim::PoseMechanisms(simulation, tick, reach);
+            sim::PushOutOfMechanisms(simulation, tick, state, character, tuning);
+            sim::PlayerZones zones;
+            zones.world = &World();
+            zones.tick = tick;
+            zones.ride = sim::RideAt(simulation, tick, state, tuning);
+            sim::StepPlayer(simulation.Physics(), simulation.Terrain(), character, state, input, tuning, sim::PlayArea{}, zones, Dt());
+            crushed += sim::StepMechanisms(simulation, tick, true).crushed;
+            simulation.StepPhysics();
+        }
+        /// The travel of the pad at `tick` in metres.
+        float Travel(uint32_t tick) { return static_cast<float>(sim::PositionAt(*MechanismOf(pad), tick)) * kVoxel / 16.0f; }
+
+        Entity pad = kNoEntity;
+        sim::PlayerTuning tuning;
+        sim::PlayerState state;
+        physics::CharacterId character;
+        uint32_t crushed = 0;
+    };
+    constexpr float kPadTop = kGround + kPadSize.y * kVoxel;
+}
+
+TEST(Ride, ALiftCarriesThePlayerUpAndDown) {
+    RideField f(MakePadDesc(2, 448, 158));                // 3.5 m, 2 m/s at its fastest
+    ASSERT_TRUE(f.initialized);
+    ASSERT_NE(f.pad, kNoEntity);
+    f.Place({0.3f, kPadTop + 0.02f, -0.2f});
+    sim::PushSegment(f.MechanismOf(f.pad)->track, {30, 0, 448, 158, 0});
+    sim::PushSegment(f.MechanismOf(f.pad)->track, {220, 448, 0, 158, 0});
+    float worst = 0.0f;
+    for (uint32_t tick = 0; tick < 420; ++tick) {
+        f.Step(tick);
+        if (tick < 10) continue;
+        EXPECT_TRUE(f.state.OnGround()) << tick;
+        worst = std::max(worst, std::abs(f.state.position.y - (kPadTop + f.Travel(tick + 1))));
+        if (tick == 200) EXPECT_NEAR(f.state.position.y, kPadTop + 3.5f, 0.03f);
+    }
+    std::printf("Ride: the feet leave the lift's top by at most %.4f m\n", static_cast<double>(worst));
+    EXPECT_LT(worst, 0.03f);
+    EXPECT_NEAR(f.state.position.x, 0.3f, 1.0e-3f);
+    EXPECT_NEAR(f.state.position.z, -0.2f, 1.0e-3f);
+    EXPECT_NEAR(f.state.position.y, kPadTop, 0.03f);
+}
+
+TEST(Ride, APlatformCarriesItsRiderWhoWalksOnItAsOnTheGround) {
+    for (const uint8_t turn : {uint8_t{0}, uint8_t{1}}) {
+        RideField f(MakePadDesc(0, 640, 225), turn);      // 5 m, 2 m/s at its fastest
+        ASSERT_TRUE(f.initialized);
+        ASSERT_NE(f.pad, kNoEntity);
+        const sim::MechanismPose pose = sim::PoseAt(*f.MechanismOf(f.pad), 0, kVoxel);
+        const glm::vec3 axis = pose.rotation * glm::vec3(1.0f, 0.0f, 0.0f);
+        const glm::vec3 middle = glm::vec3(pose.position + glm::dvec3(pose.rotation * glm::vec3(1.0f, 0.0f, 1.0f)));
+        const glm::vec3 start(middle.x, kPadTop + 0.02f, middle.z);
+        f.Place(start);
+        sim::PushSegment(f.MechanismOf(f.pad)->track, {10, 0, 640, 225, 0});
+        for (uint32_t tick = 0; tick < 120; ++tick) f.Step(tick);
+        glm::vec3 want = start + axis * f.Travel(120);
+        EXPECT_NEAR(f.state.position.x, want.x, 0.005f) << "turn " << int(turn);
+        EXPECT_NEAR(f.state.position.z, want.z, 0.005f) << "turn " << int(turn);
+        sim::PlayerInput walk;
+        walk.moveZ = 127;                                 // along -z in the world
+        for (uint32_t tick = 120; tick < 130; ++tick) f.Step(tick, walk);
+        want = start + axis * f.Travel(130) - glm::vec3(0.0f, 0.0f, f.tuning.walkSpeed * 10.0f * f.Dt());
+        EXPECT_NEAR(f.state.position.x, want.x, 0.01f) << "turn " << int(turn);
+        EXPECT_NEAR(f.state.position.z, want.z, 0.01f) << "turn " << int(turn);
+    }
+}
+
+TEST(Ride, RiderLeavesWithThePlatformsVelocity) {
+    RideField f(MakePadDesc(0, 640, 225));
+    ASSERT_TRUE(f.initialized);
+    ASSERT_NE(f.pad, kNoEntity);
+    f.Place({0.0f, kPadTop + 0.02f, 0.0f});
+    sim::PushSegment(f.MechanismOf(f.pad)->track, {10, 0, 640, 225, 0});
+    for (uint32_t tick = 0; tick < 110; ++tick) f.Step(tick);
+    sim::PlayerInput jump;
+    jump.buttons = sim::PlayerButton_Jump;
+    f.Step(110, jump);
+    ASSERT_FALSE(f.state.OnGround());
+    EXPECT_NEAR(f.state.push[0], 200, 15) << "2 m/s at the middle of its way, in cm/s";
+    const float from = f.state.position.x;
+    uint32_t tick = 111;
+    for (; tick < 200 && !f.state.OnGround(); ++tick) f.Step(tick);
+    const float flight = static_cast<float>(tick - 111) * f.Dt();
+    EXPECT_GT(flight, 0.7f);
+    EXPECT_GT(f.state.position.x - from, 1.4f * flight) << "the platform's speed stays in the air";
+    EXPECT_NEAR(f.state.position.x, f.Travel(tick), 0.25f) << "a jump on the spot lands on the spot";
+
+    // A lift gives a jump its own speed.
+    const auto highest = [](bool rising) {
+        RideField g(MakePadDesc(2, 448, 158));
+        if (g.pad == kNoEntity) return 0.0f;
+        g.Place({0.0f, kPadTop + 0.02f, 0.0f});
+        if (rising) sim::PushSegment(g.MechanismOf(g.pad)->track, {10, 0, 448, 158, 0});
+        for (uint32_t t = 0; t < 89; ++t) g.Step(t);
+        sim::PlayerInput in;
+        in.buttons = sim::PlayerButton_Jump;
+        const float y0 = g.state.position.y;
+        float top = y0;
+        for (uint32_t t = 89; t < 130; ++t) {
+            g.Step(t, in);
+            top = std::max(top, g.state.position.y);
+        }
+        return top - y0;
+    };
+    const float still = highest(false), up = highest(true);
+    EXPECT_GT(still, 0.9f);
+    EXPECT_GT(up, still + 0.8f) << "(4.6 + 2)^2 / 2g against 4.6^2 / 2g";
+}
+
+TEST(Ride, OnlyWhoStandsOnTheTopRides) {
+    RideField f(MakePadDesc(2, 448, 158));
+    ASSERT_TRUE(f.initialized);
+    ASSERT_NE(f.pad, kNoEntity);
+    sim::PushSegment(f.MechanismOf(f.pad)->track, {0, 0, 448, 158, 0});
+    sim::PlayerState s;
+    s.flags = sim::PlayerFlag_OnGround;
+    const uint32_t tick = 80;
+    const float top = kPadTop + f.Travel(tick);
+    s.position = {0.0f, top, 0.0f};
+    sim::PlayerRide ride = sim::RideAt(f.simulation, tick, s, f.tuning);
+    EXPECT_TRUE(ride.on);
+    EXPECT_FLOAT_EQ(ride.offset.y, f.Travel(tick + 1) - f.Travel(tick));
+    EXPECT_NEAR(ride.velocity.y, 2.0f, 0.15f);
+    s.position = {1.1f, top, 0.0f};
+    EXPECT_FALSE(sim::RideAt(f.simulation, tick, s, f.tuning).on) << "beside it";
+    s.position = {0.0f, top + 0.2f, 0.0f};
+    EXPECT_FALSE(sim::RideAt(f.simulation, tick, s, f.tuning).on) << "over it";
+    s.position = {0.0f, kGround, 0.0f};
+    EXPECT_FALSE(sim::RideAt(f.simulation, tick, s, f.tuning).on) << "under it";
+    s.position = {0.0f, top, 0.0f};
+    s.flags = 0;
+    EXPECT_FALSE(sim::RideAt(f.simulation, tick, s, f.tuning).on) << "in the air";
+    // A roof right over the head: the rider is not carried into it.
+    s.flags = sim::PlayerFlag_OnGround;
+    const int roof = static_cast<int>(std::ceil((top + f.tuning.height) / kVoxel));
+    s.position.y = static_cast<float>(roof) * kVoxel - f.tuning.height;
+    f.Apply(sim::WorldOp::Box({-8, roof, -8}, {8, roof + 2, 8}, f.Ids().stone));
+    ride = sim::RideAt(f.simulation, tick, s, f.tuning);
+    ASSERT_TRUE(ride.on);
+    EXPECT_EQ(ride.offset, glm::vec3(0.0f));
+}
+
+TEST(Ride, AWallStopsTheRiderNotThePlatform) {
+    RideField f(MakePadDesc(0, 640, 225));
+    ASSERT_TRUE(f.initialized);
+    ASSERT_NE(f.pad, kNoEntity);
+    f.Apply(sim::WorldOp::Box({16, kGroundVoxels + 3, -16}, {20, kGroundVoxels + 24, 16}, f.Ids().stone));   // face at x = 2 m, over the pad
+    f.Place({0.0f, kPadTop + 0.02f, 0.0f});
+    sim::PushSegment(f.MechanismOf(f.pad)->track, {10, 0, 640, 225, 0});
+    float farthest = 0.0f;
+    for (uint32_t tick = 0; tick < 240; ++tick) {
+        f.Step(tick);
+        farthest = std::max(farthest, f.state.position.x);
+    }
+    EXPECT_LT(farthest, 2.0f - f.tuning.radius + 0.02f);
+    EXPECT_GT(farthest, 2.0f - f.tuning.radius - 0.1f);
+    EXPECT_GT(f.state.position.x, 1.2f) << "it slips off the pad's end, no more";
+    EXPECT_NEAR(f.state.position.y, kGround, 0.05f) << "the pad went on from under the feet";
+}
+
+TEST(Ride, AReplayedRideIsTheSame) {
+    RideField f(MakePadDesc(2, 448, 158));
+    ASSERT_TRUE(f.initialized);
+    ASSERT_NE(f.pad, kNoEntity);
+    f.Place({0.1f, kPadTop + 0.02f, 0.1f});
+    sim::PushSegment(f.MechanismOf(f.pad)->track, {10, 0, 448, 158, 0});
+    std::vector<sim::PlayerState> recorded(140);
+    const auto input = [](uint32_t tick) {
+        sim::PlayerInput in;
+        in.moveZ = tick % 40 < 10 ? 60 : tick % 40 < 20 ? -60 : 0;
+        in.buttons = tick == 100 ? sim::PlayerButton_Jump : 0;
+        return in;
+    };
+    for (uint32_t tick = 0; tick < 140; ++tick) {
+        f.Step(tick, input(tick));
+        recorded[tick] = f.state;
+    }
+    for (const uint32_t from : {40u, 90u, 101u}) {
+        f.state = recorded[from];
+        sim::RestorePlayer(f.simulation.Physics(), f.character, f.state);
+        for (uint32_t tick = from + 1; tick < 140; ++tick) {
+            f.Step(tick, input(tick));
+            EXPECT_LT(glm::length(f.state.position - recorded[tick].position), 1.0e-3f) << "from " << from << ", tick " << tick;
+        }
+    }
+}
+
+TEST(Ride, ACrateRidesAndTheLandingCrushesOnlyWhatIsUnderThePad) {
+    RideField f(MakePadDesc(2, 448, 158));
+    ASSERT_TRUE(f.initialized);
+    ASSERT_NE(f.pad, kNoEntity);
+    f.Place({10.0f, kGround + 0.02f, 10.0f});
+    const auto crateAt = [&f](float y) {
+        return f.Scene().CreateVoxelObject({.model = sim::CrateModel(f.Ids(), sim::PlaygroundScale(kVoxel)), .position = {-0.4f, y, -0.4f}});
+    };
+    const Entity rider = crateAt(kPadTop + 0.02f);
+    ASSERT_NE(rider, kNoEntity);
+    sim::PushSegment(f.MechanismOf(f.pad)->track, {60, 0, 448, 158, 0});
+    for (uint32_t tick = 0; tick < 230; ++tick) f.Step(tick);
+    ASSERT_TRUE(f.Scene().IsValid(rider));
+    const auto bottom = [&f](Entity e) { return f.simulation.Physics().GetBounds(f.Scene().TryGet<scene::RigidBody>(e)->body).min.y; };
+    EXPECT_NEAR(bottom(rider), kPadTop + 3.5f, 0.05f);
+    const Entity under = crateAt(kGround);
+    ASSERT_NE(under, kNoEntity);
+    sim::PushSegment(f.MechanismOf(f.pad)->track, {300, 448, 0, 158, 0});
+    for (uint32_t tick = 230; tick < 480; ++tick) f.Step(tick);
+    EXPECT_FALSE(f.Scene().IsValid(under));
+    EXPECT_EQ(f.crushed, 1u);
+    ASSERT_TRUE(f.Scene().IsValid(rider));
+    EXPECT_NEAR(bottom(rider), kPadTop, 0.1f);
+}
+
+TEST(Ride, WhoStandsUnderALandingPadIsPushedOutUnhurt) {
+    // The pad lands in a pit of its own thickness, as a lift's does: the way out is a step up.
+    for (const glm::vec2 at : {glm::vec2(0.0f), glm::vec2(0.6f, 0.1f), glm::vec2(-0.2f, -0.7f), glm::vec2(0.95f, 0.95f)}) {
+        RideField f(MakePadDesc(2, 448, 158));
+        ASSERT_TRUE(f.initialized);
+        ASSERT_NE(f.pad, kNoEntity);
+        f.Apply(sim::WorldOp::Box({-16, kGroundVoxels, -16}, {16, kGroundVoxels + kPadSize.y, 16}, f.Ids().stone));
+        f.Apply(sim::WorldOp::Box({-9, kGroundVoxels, -9}, {9, kGroundVoxels + kPadSize.y, 9}, 0));
+        f.MechanismOf(f.pad)->track = {};
+        sim::PushSegment(f.MechanismOf(f.pad)->track, {0, 448, 448, 0, 0});
+        sim::PushSegment(f.MechanismOf(f.pad)->track, {60, 448, 0, 158, 0});
+        f.Place({at.x, kGround + 0.02f, at.y});
+        size_t crushes = 0;
+        for (uint32_t tick = 0; tick < 260; ++tick) {
+            f.Step(tick);
+            const std::array<sim::CrushCandidate, 1> players = {sim::CrushCandidate{1, f.state.position}};
+            crushes += sim::FindCrushes(f.simulation, tick, players, f.tuning).size();
+        }
+        EXPECT_EQ(crushes, 0u) << at.x << ", " << at.y;
+        EXPECT_NEAR(f.state.position.y, kPadTop, 0.03f) << at.x << ", " << at.y << ": on the rim or on the pad";
+        EXPECT_TRUE(f.state.OnGround());
+        EXPECT_LT(glm::length(glm::vec2(f.state.position.x, f.state.position.z)), 2.0f);
+    }
+}
+
+TEST(Ride, APushOutLeavesWhoOnlyTouchesThePad) {
+    RideField f(MakePadDesc(2, 448, 158));
+    ASSERT_TRUE(f.initialized);
+    ASSERT_NE(f.pad, kNoEntity);
+    f.Place({10.0f, kGround + 0.02f, 10.0f});
+    sim::PushSegment(f.MechanismOf(f.pad)->track, {10, 0, 448, 158, 0});
+    const uint32_t tick = 12;   // it has just begun to move
+    sim::PoseMechanisms(f.simulation, tick, math::AABB{glm::vec3(-5.0f, kGround - 1.0f, -5.0f), glm::vec3(5.0f, kGround + 5.0f, 5.0f)});
+    const auto pushed = [&](const glm::vec3& feet) {
+        f.state = {};
+        f.state.position = feet;
+        return sim::PushOutOfMechanisms(f.simulation, tick, f.state, f.character, f.tuning);
+    };
+    EXPECT_FALSE(pushed({0.0f, kPadTop, 0.0f})) << "on it";
+    EXPECT_FALSE(pushed({1.2f, kPadTop - 0.06f, 0.0f})) << "the round foot over its edge";
+    EXPECT_FALSE(pushed({1.24f, kGround, 1.24f})) << "at its corner";
+    EXPECT_TRUE(pushed({1.1f, kGround, 0.0f})) << "in its side";
+    EXPECT_NEAR(f.state.position.x, 1.0f + f.tuning.radius + 0.02f, 1.0e-3f);
+    EXPECT_EQ(f.state.position.y, kGround);
+    // Walls on every side, higher than a step: the way out is its top.
+    f.Apply(sim::WorldOp::Box({-16, kGroundVoxels, -16}, {16, kGroundVoxels + 16, 16}, f.Ids().stone));
+    f.Apply(sim::WorldOp::Box({-8, kGroundVoxels, -8}, {8, kGroundVoxels + 16, 8}, 0));
+    EXPECT_TRUE(pushed({0.5f, kGround, 0.0f}));
+    EXPECT_NEAR(f.state.position.x, 0.5f, 1.0e-3f);
+    EXPECT_NEAR(f.state.position.y, kPadTop, 0.1f);
+}
+
+TEST(Ride, AFigureDrawnInThePastStaysOnItsPad) {
+    RideField f(MakePadDesc(2, 448, 158));
+    ASSERT_TRUE(f.initialized);
+    ASSERT_NE(f.pad, kNoEntity);
+    sim::PushSegment(f.MechanismOf(f.pad)->track, {10, 0, 448, 158, 0});
+    for (const double from : {20.5, 60.25, 100.0}) {
+        const auto whole = static_cast<uint32_t>(from);
+        const float then = glm::mix(f.Travel(whole), f.Travel(whole + 1), static_cast<float>(from - whole));
+        const glm::vec3 foot(0.2f, kPadTop + then, 0.1f);
+        const glm::vec3 shift = sim::RideShift(f.simulation, foot, from, whole + 12.0);
+        EXPECT_NEAR(foot.y + shift.y, kPadTop + f.Travel(whole + 12), 1.0e-3f) << from;
+        EXPECT_EQ(shift.x, 0.0f);
+        EXPECT_EQ(sim::RideShift(f.simulation, foot + glm::vec3(2.0f, 0.0f, 0.0f), from, from + 12.0), glm::vec3(0.0f)) << "beside it";
+        EXPECT_EQ(sim::RideShift(f.simulation, foot + glm::vec3(0.0f, 0.5f, 0.0f), from, from + 12.0), glm::vec3(0.0f)) << "over it";
+    }
+}
+
+TEST(Ride, ARideableSlideIsWardedSlowAndASlide) {
+    std::string why;
+    EXPECT_TRUE(sim::ValidateMechanismDesc(MakePadDesc(2, 448, 158), kPadSize, &why)) << why;
+    EXPECT_FALSE(sim::ValidateMechanismDesc(MakePadDesc(2, 448, 157), kPadSize, &why));
+    EXPECT_EQ(why, "a rideable slide is faster than 2 m/s");
+    scene::MechanismDesc d = MakePadDesc(2, 448, 158);
+    d.flags = scene::MechanismDesc_Rideable;
+    EXPECT_FALSE(sim::ValidateMechanismDesc(d, kPadSize, &why)) << "damage could dent its top";
+    d = MakePadDesc(2, 448, 158);
+    d.kind = scene::MechanismKind::Drawbridge;
+    EXPECT_FALSE(sim::ValidateMechanismDesc(d, kPadSize, &why)) << "no hinge carries";
+    // Both ways ease in and out, and it stays solid.
+    const scene::Mechanism down = MakeTimetable(MakePadDesc(2, 448, 158), {100, 448, 0, 158, 0});
+    EXPECT_EQ(sim::MechanismLayer(down, 150), physics::Layer::Dynamic);
+    int32_t fastest = 0;
+    for (uint32_t t = 99; t < 260; ++t) fastest = std::max(fastest, std::abs(sim::PositionAt(down, t + 1) - sim::PositionAt(down, t)));
+    EXPECT_LE(fastest, 5);
+    EXPECT_LE(std::abs(sim::PositionAt(down, 101) - 448), 1);
+}
+
+// =================================================================================================
 //  Use targets, ApplyUse and links
 // =================================================================================================
 

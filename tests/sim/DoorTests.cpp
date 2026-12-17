@@ -330,3 +330,53 @@ TEST(BuildingDoors, APuzzleSiteGetsNoLeaf) {
     ASSERT_EQ(p.sites[0].group, voxel::LandStructureGroup::Puzzle);
     EXPECT_EQ(sim::PlanBuildingDoors(p, kDoorVoxel, DoorIds()).size(), 1u);
 }
+
+// [phys-6] A lift of the plan (voxel::LandLift): a rideable pad that goes up, waits, comes down and waits; its segments come
+// kSlabLeadTicks ahead.
+TEST(BuildingDoors, ALiftGoesUpAndDownOnItsCycle) {
+    voxel::LandStructures p;
+    p.sites.push_back(Site(voxel::LandStructureKind::HillTower, {}));
+    voxel::LandLift lift;
+    lift.min = {2.0f, kDoorGround, -0.75f};
+    lift.max = {3.75f, kDoorGround + 0.25f, 0.75f};
+    lift.travel = 3.0f;
+    lift.out = {0, -1};
+    p.sites.back().lifts.push_back(lift);
+    const auto plan = std::make_shared<const std::vector<sim::BuildingDoor>>(sim::PlanBuildingDoors(p, kDoorVoxel, DoorIds()));
+    ASSERT_EQ(plan->size(), 1u);
+    const sim::BuildingDoor& d = plan->front();
+    EXPECT_EQ(d.trap, sim::TrapKind::Lift);
+    EXPECT_EQ(d.key, sim::kLiftKeyBase);
+    EXPECT_TRUE(sim::ValidateMechanismDesc(d.leaf.desc, d.leaf.model->Size()));
+    EXPECT_EQ(d.leaf.desc.maxPos, 24 * 16);
+    EXPECT_EQ(d.leaf.desc.pushAxis, 5);
+    EXPECT_EQ(d.periodTicks, 2 * (d.leaf.desc.openTicks + sim::kLiftWaitTicks));
+
+    DoorField f;
+    ASSERT_TRUE(f.initialized);
+    sim::DoorSet set(plan);
+    const glm::dvec3 feet[] = {{-3.0, kDoorGround, 0.0}};
+    int16_t lowest = 1000, highest = 0;
+    uint32_t atTop = 0, atBottom = 0;
+    for (const sim::DoorStepResult& r : StepDoorsFor(f, set, feet, 2 * d.periodTicks / static_cast<int>(sim::kDoorStepTicks)))
+        for (const sim::MechanismChange& c : r.moves) EXPECT_GE(c.segment.durationTicks, d.leaf.desc.openTicks);
+    const uint32_t from = f.simulation.Tick();
+    for (uint32_t i = 0; i < d.periodTicks; ++i) {
+        if (i % sim::kDoorStepTicks == 0) {
+            const sim::DoorStepResult r = set.Step(f.simulation, feet);
+            for (const sim::MechanismChange& c : r.moves) EXPECT_GE(c.segment.startTick, from + i + sim::kSlabLeadTicks - sim::kDoorStepTicks);
+        }
+        const scene::Mechanism* m = f.simulation.Scene().TryGet<scene::Mechanism>(set.Doors().at(sim::kLiftKeyBase));
+        ASSERT_NE(m, nullptr);
+        const int16_t at = sim::PositionAt(*m, f.simulation.Tick());
+        lowest = std::min(lowest, at);
+        highest = std::max(highest, at);
+        atTop += at == d.leaf.desc.maxPos ? 1u : 0u;
+        atBottom += at == 0 ? 1u : 0u;
+        f.simulation.StepPhysics();
+    }
+    EXPECT_EQ(lowest, 0);
+    EXPECT_EQ(highest, d.leaf.desc.maxPos);
+    EXPECT_GE(atTop, uint32_t{sim::kLiftWaitTicks});
+    EXPECT_GE(atBottom, uint32_t{sim::kLiftWaitTicks});
+}

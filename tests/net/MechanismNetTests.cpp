@@ -223,7 +223,7 @@ TEST(Mechanisms, WireSizes) {
 TEST(Mechanisms, SnapshotCarriesTheUseResultAndTheHoldPitch) {
     EXPECT_EQ(net::kSnapshotOwnerBytes, 66u) << "[wp-7]'s 39 + lastUseTick 4 + useResult 1 + [mag-8]'s magic state 19 + killSeq 1 + breath 1 + spellCharge 1";
     EXPECT_EQ(net::kSnapshotPlayerBytes, 20u) << "[wp-7]'s 17 + holdPitch 1 + [mag-2]'s statusBits 1 + charge 1";
-    EXPECT_EQ(net::kProtocolVersion, 42u);   // 42: [foe-5] RosterEntry::look; 41: [swim-1] Drown 11, the breath; 38: [pz-3] Hello::name, QuestState; 37: [pz-2] the puzzle devices; 36: Ice Peaks, Frost 10, Map_Spike; 35: Welcome::maxWindowChunks; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2]; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2] ropes in sessions and [mech-5] (27: [castle-6])
+    EXPECT_EQ(net::kProtocolVersion, 45u);   // 45: [phys-6] MechanismDesc_Rideable; 42: [foe-5] RosterEntry::look; 41: [swim-1] Drown 11, the breath; 38: [pz-3] Hello::name, QuestState; 37: [pz-2] the puzzle devices; 36: Ice Peaks, Frost 10, Map_Spike; 35: Welcome::maxWindowChunks; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2]; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2] ropes in sessions and [mech-5] (27: [castle-6])
 
     net::Snapshot s;
     s.tick = 10;
@@ -2144,4 +2144,119 @@ TEST(Traps, TheWireCarriesTheTrapKindsAndTheCause) {
     EXPECT_GE(net::kProtocolVersion, 34);   // the trap kinds and the cause came with 34
     EXPECT_EQ(static_cast<uint8_t>(scene::MechanismKind::Drop), 12);
     EXPECT_EQ(static_cast<uint8_t>(scene::MechanismKind::Blade), 16);
+}
+
+// --- riding ([phys-6], docs/design/interactions.md "Riding moving mechanisms") --------------------------------------
+
+namespace {
+    /// A door plan with one rideable slide on a cycle without waits: a pad of 3 x 0.25 x 3 m whose top starts 0.25 m over
+    /// the ground with its middle at (x, z), `metres` along model axis `axis` and back, 2 m/s at its fastest.
+    std::vector<sim::BuildingDoor> ShuttlePlan(float x, float z, uint8_t axis, float metres) {
+        const voxel::WorldMaterials ids = YardIds();
+        const glm::ivec3 size{24, 2, 24};
+        voxel::VoxelVolume volume(size);
+        volume.FillBox(glm::ivec3(0), size, ids.planks);
+        sim::BuildingDoor d;
+        d.key = sim::kLiftKeyBase;
+        d.trap = sim::TrapKind::Lift;
+        d.middle = glm::dvec3(x, static_cast<double>(kYardGround) * kYardVoxel, z);
+        d.leaf.model = std::make_shared<voxel::VoxelModel>(std::move(volume), voxel::kWorldPalette, "shuttle");
+        d.leaf.spawnVoxel = glm::ivec3(static_cast<int>(std::lround(x / kYardVoxel)) - 12, kYardGround, static_cast<int>(std::lround(z / kYardVoxel)) - 12);
+        scene::MechanismDesc& m = d.leaf.desc;
+        m.kind = scene::MechanismKind::Portcullis;
+        m.flags = scene::MechanismDesc_Warded | scene::MechanismDesc_Rideable;
+        m.axis = axis;
+        m.maxPos = static_cast<int16_t>(std::lround(metres / kYardVoxel * 16.0f));
+        m.openTicks = m.closeTicks = static_cast<uint16_t>((m.maxPos * 90 + sim::kRideMaxSpeedQ - 1) / sim::kRideMaxSpeedQ);
+        m.useBox = m.blockBox = m.hingeBox = {glm::ivec3(0), size};
+        m.pushAxis = 4;
+        d.outTicks = static_cast<uint16_t>(m.openTicks + 20);
+        d.periodTicks = static_cast<uint16_t>(2 * d.outTicks);
+        std::vector<sim::BuildingDoor> plan;
+        plan.push_back(std::move(d));
+        return plan;
+    }
+
+    /// A bot rides the shuttle for 20 s over `link`, then walks about on it (`walk`); its prediction keeps every tick.
+    void RideTheShuttle(const net::Impairment& link, uint8_t axis, float metres, bool walk) {
+        YardArena a(ArenaYardSettings(false), link);
+        ASSERT_TRUE(a.started);
+        YardArena::Bot& bot = a.AddBot();
+        ASSERT_TRUE(a.Join());
+        a.Place(bot, {6.0f, Ground(), 6.0f});
+        a.server.SetBuildingDoors(ShuttlePlan(0.0f, 0.0f, axis, metres));
+        a.Passes(60);
+        const scene::Entity pad = FindMechanism(a.server.Simulation(), scene::MechanismKind::Portcullis);
+        ASSERT_NE(pad, scene::kNoEntity);
+        const auto travel = [&] {
+            const scene::Mechanism* m = a.server.Simulation().Scene().TryGet<scene::Mechanism>(pad);
+            return glm::vec3(sim::PoseAt(*m, sim::PositionAt(*m, a.server.TickNumber()), kYardVoxel).position) + glm::vec3(1.5f, 0.25f, 1.5f);
+        };
+        ASSERT_TRUE(a.server.TeleportPlayer(bot.client->Slot(), travel() + glm::vec3(0.0f, 0.05f, 0.0f)));
+        a.Passes(120);
+        const net::PredictionStats before = bot.client->Prediction();
+        float low = 1.0e9f, high = -1.0e9f, off = 0.0f;
+        for (int i = 0; i < 1200; ++i) {
+            bot.look.moveX = walk ? static_cast<int8_t>(i % 80 < 20 ? 100 : i % 80 < 40 ? 0 : i % 80 < 60 ? -100 : 0) : int8_t{0};
+            a.Pass();
+            const glm::vec3 feet = a.Feet(bot), top = travel();
+            const float along = axis == 2 ? feet.y : feet.x;
+            low = std::min(low, along);
+            high = std::max(high, along);
+            off = std::max(off, std::abs(feet.y - top.y));
+            if (!walk) off = std::max(off, glm::length(glm::vec2(feet.x - top.x, feet.z - top.z)) - 0.1f);
+        }
+        const net::PredictionStats& p = bot.client->Prediction();
+        std::printf("Ride: %.1f m travelled each way, feet off the pad's top by at most %.3f m, %llu corrections, worst error %.4f m\n",
+                    static_cast<double>(high - low), static_cast<double>(off), static_cast<unsigned long long>(p.corrections - before.corrections),
+                    static_cast<double>(p.maxError));
+        EXPECT_GT(high - low, metres - 0.3f);
+        EXPECT_LT(off, 0.12f) << "the rider stays where it stands on the pad";
+        EXPECT_GT(p.compared, before.compared + 400u);
+        EXPECT_EQ(p.corrections, before.corrections);
+        EXPECT_EQ(p.snaps, before.snaps);
+        EXPECT_LT(p.lastError, 0.02f);
+        EXPECT_EQ(bot.client->Stats().mechanismLateEvents, 0u);
+        EXPECT_FALSE(a.server.Failed());
+    }
+
+    net::Impairment LossyRide() {
+        net::Impairment im = DelayEachWay(0.04);
+        im.loss = 0.05;
+        im.jitterSeconds = 0.03;
+        return im;
+    }
+}
+
+TEST(Movement, RiderOnAMovingPlatformHasNoCorrection) {
+    RideTheShuttle(DelayEachWay(0.04), 0, 6.0f, false);   // 80 ms round trip
+    RideTheShuttle(LossyRide(), 0, 6.0f, false);
+}
+
+TEST(Movement, RiderOnALiftHasNoCorrection) { RideTheShuttle(LossyRide(), 2, 4.0f, false); }
+
+TEST(Movement, WalkingOnAMovingPlatformHasNoCorrection) { RideTheShuttle(LossyRide(), 0, 6.0f, true); }
+
+// A rideable slide travels with its flag; a hinge with the flag, a fast one and one that damage can dent are refused.
+TEST(Mechanisms, TheRideableFlagTravelsAndIsChecked) {
+    net::EntitySpawn spawn = MakeObjectSpawn(net::EntityKind::Mechanism);
+    spawn.mechanism = MakeDoorState(1);
+    scene::MechanismDesc& d = spawn.mechanism.desc;
+    d.kind = scene::MechanismKind::Portcullis;
+    d.flags = scene::MechanismDesc_Warded | scene::MechanismDesc_Rideable;
+    d.anchorCount = 0;
+    d.minPos = 0;
+    d.maxPos = 448;
+    d.openTicks = d.closeTicks = 158;
+    net::Event back;
+    ASSERT_TRUE(Decodes(Bytes(spawn), back));
+    EXPECT_TRUE(std::get<net::EntitySpawn>(back) == spawn);
+    d.openTicks = 100;
+    EXPECT_FALSE(Decodes(Bytes(spawn), back)) << "too fast";
+    d.openTicks = 158;
+    d.flags = scene::MechanismDesc_Rideable;
+    EXPECT_FALSE(Decodes(Bytes(spawn), back)) << "not warded";
+    d.flags = scene::MechanismDesc_Warded | scene::MechanismDesc_Rideable;
+    d.kind = scene::MechanismKind::Drawbridge;
+    EXPECT_FALSE(Decodes(Bytes(spawn), back)) << "a hinge";
 }

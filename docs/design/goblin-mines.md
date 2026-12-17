@@ -405,7 +405,7 @@ work on the machine, medians):
 |---|---|
 | A second site, the old dungeon stays | two goblin sites near the village divide the same 18 goblins and the same light budget; the cave is the first place that a player finds |
 | Natural cave noise for the halls | the reach check, the light plan and the goblins' way points need fixed floors; `Cavern` gives rough walls round a fixed plan |
-| A rideable lift | players cannot ride a moving mechanism before `[phys-6]`; the crane is scenery and a trap until then |
+| A rideable lift | not built here; riding exists since `[phys-6]` (interactions.md), and the crane is still scenery and a trap |
 | Scaffold as the only way down | one fire would lock the mine until idle regeneration |
 | Flow-field or grid path search for goblins | costs a search on terrain that changes; a fixed graph of 24 points answers every ramp here |
 
@@ -416,7 +416,7 @@ work on the machine, medians):
    group by group; the groups do not call each other.
 3. **Is there a reward at the Mother Lode?** Recommended: none in these stages; the gold is scenery until quests exist
    (`[pz-3]`), then the mine becomes a quest step.
-4. **Do carts move?** Recommended: not in these stages. A cart is terrain; a moving cart waits for `[phys-6]`.
+4. **Do carts move?** Recommended: not in these stages. A cart is terrain; a moving cart can use `[phys-6]`'s riding later.
 5. **Is the mine's name on the map?** Recommended: yes, the mine's name in place of the cave's label.
 6. **Is the keel floor part of a larger plot?** Recommended: leave it as a hook. `[pz-3]`'s quest chain can start here.
 7. **Is the name "Lowbell Mine" good?** Recommended: yes, after the name check of setting.md; the owner may rename.

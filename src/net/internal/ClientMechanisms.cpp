@@ -102,12 +102,21 @@ namespace vortex::net {
         simulation->Physics().SetLayer(body, sim::MechanismLayer(*m, tick));
     }
 
+    std::vector<RemotePlayerView> Client::Impl::SampleRemotes() const {
+        std::vector<RemotePlayerView> out = remotes.Sample(serverTime.Now());
+        if (simulation)
+            for (RemotePlayerView& v : out)
+                // A sample of tick T is the state after that tick's step: the pads stand at T + 1.
+                if ((v.flags & sim::PlayerFlag_OnGround) != 0) v.position += sim::RideShift(*simulation, v.position, v.drawnTick + 1.0, PoseTick());
+        return out;
+    }
+
     sim::PlayerZones Client::Impl::ZonesAt(uint32_t tick, bool spellMove) const {
         sim::TeamId team = sim::kNoTeam;
         for (const RosterEntry& e : roster.players)
             if (e.slot == welcome.slot) team = e.team;
         return {&simulation->Zones(), &simulation->World(), tick, static_cast<uint8_t>(1u << team), spellMove, &simulation->Climbs(),
-                static_cast<uint8_t>(welcome.slot + 1)};
+                static_cast<uint8_t>(welcome.slot + 1), sim::RideAt(*simulation, tick, player, welcome.player)};
     }
 
     void Client::Impl::PrepareStep(uint32_t tick) {

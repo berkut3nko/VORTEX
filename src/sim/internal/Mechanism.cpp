@@ -11,6 +11,7 @@ module;
 #include <cstdlib>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string>
 #include <tuple>
@@ -112,6 +113,8 @@ namespace vortex::sim {
         /// [trap-1] A trap device: driven by the door set's timetable, never by a use, never a crusher.
         bool IsTrapDevice(MechanismKind kind) { return kind == MechanismKind::Drop || kind == MechanismKind::Blade; }
 
+        bool IsRideable(const MechanismDesc& desc) { return (desc.flags & scene::MechanismDesc_Rideable) != 0; }
+
         /// Every mechanism in the visit order of every loop over them: ascending NetId value when
         /// the entity has one, else the entity id. Jolt and the registry order must never decide.
         std::vector<scene::Entity> MechanismsInOrder(const scene::Scene& scene) {
@@ -194,6 +197,7 @@ namespace vortex::sim {
     }
 
     const std::array<uint32_t, 65>& EaseTableFor(const MechanismDesc& desc, const MechanismSegment& segment) {
+        if (IsRideable(desc)) return kEaseSmooth;
         if ((desc.kind == MechanismKind::Portcullis || desc.kind == MechanismKind::Seal) && segment.targetPos > segment.startPos)
             return kEaseSmooth;
         // [trap-1] A pendulum is fastest at the bottom and slowest at its ends; a falling block starts slowly.
@@ -294,6 +298,13 @@ namespace vortex::sim {
                             IsTrapDevice(desc.kind);
         if (driven && usable) return Refuse(why, "a portcullis, a drawbridge, a puzzle device or a trap is not usable");
         if (!driven && !usable) return Refuse(why, "a door, a lever, a button or a winch must be usable");
+        if (IsRideable(desc)) {
+            if (desc.kind != MechanismKind::Portcullis) return Refuse(why, "only a portcullis-kind slide is rideable");
+            if ((desc.flags & scene::MechanismDesc_Warded) == 0 || desc.anchorCount != 0) return Refuse(why, "a rideable slide is warded and has no anchors");
+            // kEaseSmooth is fastest in its middle: 1.5 times the mean.
+            const int64_t range = static_cast<int64_t>(desc.maxPos) - desc.minPos;
+            if (range * 90 > int64_t{kRideMaxSpeedQ} * std::min(desc.openTicks, desc.closeTicks)) return Refuse(why, "a rideable slide is faster than 2 m/s");
+        }
         if (desc.anchorCount != 0 && desc.anchorCount != 2) return Refuse(why, "anchorCount is not 0 or 2");
         if (desc.element > 3 || desc.form > 3) return Refuse(why, "element or form is not 0-3");
         if (desc.inOrder && desc.kind != MechanismKind::Seal) return Refuse(why, "only a seal reads inputs in order");
@@ -326,7 +337,7 @@ namespace vortex::sim {
 
     physics::Layer MechanismLayer(const Mechanism& m, uint32_t tick) {
         if (!IsMoving(m, tick)) return physics::Layer::Dynamic;
-        if (IsStill(m.desc.kind)) return physics::Layer::Dynamic;
+        if (IsStill(m.desc.kind) || IsRideable(m.desc)) return physics::Layer::Dynamic;
         if (m.desc.kind == MechanismKind::Plate) return physics::Layer::Dynamic;   // [pz-2] it carries what stands on it
         // [trap-1] A falling block's sag (its tell) carries the feet on it: solid; its fall and its rise are a ghost.
         if (m.desc.kind == MechanismKind::Drop) {
@@ -402,13 +413,135 @@ namespace vortex::sim {
             const scene::Mechanism* m = scene.TryGet<scene::Mechanism>(entity);
             const scene::RigidBody* rigid = scene.TryGet<scene::RigidBody>(entity);
             if (!m || !rigid || m->track.count == 0 || !m->swept.Overlaps(reach)) continue;
-            const MechanismPose a = PoseAt(*m, PositionAt(*m, tick), vs);
             const MechanismPose b = PoseAt(*m, PositionAt(*m, tick + 1), vs);
+            const MechanismPose a = IsRideable(m->desc) ? b : PoseAt(*m, PositionAt(*m, tick), vs);
             const physics::BodyId body = rigid->body;
             const physics::Layer layer = MechanismLayer(*m, tick);
             scene.SetTransform(entity, glm::vec3(a.position), a.rotation, true);
             physics.SetVelocity(body, glm::vec3(b.position - a.position) / dt, AngularVelocity(a.rotation, b.rotation, dt));
             physics.SetLayer(body, layer);
+        }
+    }
+
+    PlayerRide RideAt(const Simulation& simulation, uint32_t tick, const PlayerState& state, const PlayerTuning& tuning) {
+        PlayerRide ride;
+        if (!state.OnGround()) return ride;
+        const scene::Scene& scene = simulation.Scene();
+        const voxel::World& world = simulation.World();
+        const float vs = world.VoxelSize();
+        const math::AABB bounds = PlayerBounds(state.position, tuning);
+        const glm::ivec3 feet = QuantizeSixteenth(glm::dvec3(state.position), vs);
+        const scene::Mechanism* under = nullptr;
+        uint32_t underKey = 0;
+        for (const auto [entity, m] : scene.Registry().view<const scene::Mechanism>().each()) {
+            if (!IsRideable(m.desc) || m.track.count == 0 || !m.swept.Overlaps(bounds)) continue;
+            const math::AABB box = PosedBox(PoseAt(m, PositionAt(m, tick), vs), glm::vec3(m.desc.blockBox.min - m.modelOffset),
+                                            glm::vec3(m.desc.blockBox.max - m.modelOffset), vs);
+            const glm::ivec3 lo = QuantizeSixteenth(glm::dvec3(box.min), vs), hi = QuantizeSixteenth(glm::dvec3(box.max), vs);
+            if (feet.x < lo.x || feet.x > hi.x || feet.z < lo.z || feet.z > hi.z) continue;
+            if (feet.y < hi.y - kRideUnderQ || feet.y > hi.y + kRideOverQ) continue;
+            const scene::NetId* id = scene.TryGet<scene::NetId>(entity);
+            const uint32_t key = id ? id->value : static_cast<uint32_t>(entity);
+            if (under && key > underKey) continue;
+            under = &m;
+            underKey = key;
+        }
+        if (!under) return ride;
+        ride.on = true;
+        // A slide's axis turned by quarters stays a world axis: whole numbers.
+        const glm::vec3 axis = glm::round(PoseAt(*under, 0, vs).rotation * AxisVec(under->desc.axis));
+        const float metresPerQ = vs / 16.0f;
+        const int32_t p1 = PositionAt(*under, tick + 1);
+        const uint32_t back = std::min(tick + 1, kRideVelocityTicks);
+        ride.velocity = axis * (static_cast<float>(p1 - PositionAt(*under, tick + 1 - back)) * metresPerQ /
+                                (static_cast<float>(back) * simulation.Config().fixedTimeStep));
+        const int32_t travel = p1 - PositionAt(*under, tick);
+        if (travel == 0) return ride;
+        const glm::vec3 offset = axis * (static_cast<float>(travel) * metresPerQ);
+        // The slab the capsule newly enters. Across the travel only the capsule's core counts: a post beside a corner of its
+        // box is no obstacle, the character's own contacts slide it along. A sideways ride passes over what a step climbs.
+        math::AABB slab = bounds;
+        const float inset = tuning.radius * 0.5f;
+        for (int a = 0; a < 3; ++a) {
+            if (offset[a] > 0.0f) {
+                slab.min[a] = bounds.max[a];
+                slab.max[a] = bounds.max[a] + offset[a];
+            } else if (offset[a] < 0.0f) {
+                slab.max[a] = bounds.min[a];
+                slab.min[a] = bounds.min[a] + offset[a];
+            } else if (a == 1) {
+                slab.min.y += tuning.stepHeight;
+                slab.max.y -= inset;
+            } else {
+                slab.min[a] += inset;
+                slab.max[a] -= inset;
+            }
+        }
+        if (!TerrainInBox(world, slab)) ride.offset = offset;
+        return ride;
+    }
+
+    glm::vec3 RideShift(const Simulation& simulation, const glm::vec3& foot, double from, double to) {
+        constexpr float kNearTop = 0.15f;   // metres: samples lie between two ticks
+        const float vs = simulation.World().VoxelSize();
+        for (const auto [entity, m] : simulation.Scene().Registry().view<const scene::Mechanism>().each()) {
+            if (!IsRideable(m.desc) || m.track.count == 0 || from < 0.0 || !m.swept.Contains(foot)) continue;
+            const auto place = [&m](double t) {
+                const double whole = std::floor(std::max(t, 0.0));
+                const int32_t a = PositionAt(m, static_cast<uint32_t>(whole)), b = PositionAt(m, static_cast<uint32_t>(whole) + 1);
+                return static_cast<float>(a + (b - a) * (t - whole));
+            };
+            const MechanismPose zero = PoseAt(m, 0, vs);
+            const glm::vec3 axis = glm::round(zero.rotation * AxisVec(m.desc.axis)) * (vs / 16.0f);
+            const math::AABB box = PosedBox(zero, glm::vec3(m.desc.blockBox.min - m.modelOffset), glm::vec3(m.desc.blockBox.max - m.modelOffset), vs);
+            const float then = place(from);
+            const glm::vec3 lo = box.min + axis * then, hi = box.max + axis * then;
+            if (foot.x < lo.x || foot.x > hi.x || foot.z < lo.z || foot.z > hi.z || std::abs(foot.y - hi.y) > kNearTop) continue;
+            return axis * (place(to) - then);
+        }
+        return glm::vec3(0.0f);
+    }
+
+    namespace {
+        /// [phys-6] A capsule that a rideable mechanism moves into (not one that stands on it): where it goes, if anywhere is free.
+        std::optional<glm::vec3> OutOfRideable(const Mechanism& m, const voxel::World& world, uint32_t tick, const glm::vec3& feet,
+                                               const PlayerTuning& tuning) {
+            const float vs = world.VoxelSize();
+            const glm::vec3 blockMin(m.desc.blockBox.min - m.modelOffset), blockMax(m.desc.blockBox.max - m.modelOffset);
+            const glm::ivec3 q = QuantizeSixteenth(glm::dvec3(feet), vs);
+            const int32_t topNow = QuantizeSixteenth(glm::dvec3(PosedBox(PoseAt(m, PositionAt(m, tick), vs), blockMin, blockMax, vs).max), vs).y;
+            if (q.y >= topNow - kRideUnderQ) return std::nullopt;
+            // Its body stands at the end of this tick already.
+            const math::AABB pad = PosedBox(PoseAt(m, PositionAt(m, tick + 1), vs), blockMin, blockMax, vs);
+            math::AABB bounds = PlayerBounds(feet, tuning);
+            bounds.min += glm::vec3(0.02f);
+            bounds.max -= glm::vec3(0.02f);
+            if (!pad.Overlaps(bounds)) return std::nullopt;
+            // The capsule is round: one whose foot rests over the edge, or that stands at a corner, only touches the pad.
+            const float under = std::clamp(static_cast<float>(topNow - q.y) * vs / 16.0f, 0.0f, tuning.radius);
+            const float reach = std::sqrt(tuning.radius * tuning.radius - (tuning.radius - under) * (tuning.radius - under)) - 0.02f;
+            const glm::vec2 beside(std::max({pad.min.x - feet.x, feet.x - pad.max.x, 0.0f}), std::max({pad.min.z - feet.z, feet.z - pad.max.z, 0.0f}));
+            if (glm::length(beside) >= reach) return std::nullopt;
+            struct Side {
+                int32_t depthQ;
+                int axis;
+                float at;
+            };
+            const glm::ivec3 lo = QuantizeSixteenth(glm::dvec3(pad.min), vs), hi = QuantizeSixteenth(glm::dvec3(pad.max), vs);
+            const float clear = tuning.radius + 0.02f;
+            std::array<Side, 4> sides = {Side{q.x - lo.x, 0, pad.min.x - clear}, Side{hi.x - q.x, 0, pad.max.x + clear},
+                                         Side{q.z - lo.z, 2, pad.min.z - clear}, Side{hi.z - q.z, 2, pad.max.z + clear}};
+            std::stable_sort(sides.begin(), sides.end(), [](const Side& a, const Side& b) { return a.depthQ < b.depthQ; });
+            const int steps = std::max(0, static_cast<int>(std::floor(tuning.stepHeight / vs)));
+            for (const Side& side : sides)
+                for (int up = 0; up <= steps; ++up) {
+                    glm::vec3 target = feet + glm::vec3(0.0f, static_cast<float>(up) * vs, 0.0f);
+                    target[side.axis] = side.at;
+                    if (!TerrainInBox(world, PlayerBounds(target, tuning))) return target;
+                }
+            const glm::vec3 top(feet.x, pad.max.y, feet.z);
+            if (!TerrainInBox(world, PlayerBounds(top, tuning))) return top;
+            return std::nullopt;
         }
     }
 
@@ -422,6 +555,14 @@ namespace vortex::sim {
             const scene::Mechanism* m = scene.TryGet<scene::Mechanism>(entity);
             const scene::VoxelBody* voxels = scene.TryGet<scene::VoxelBody>(entity);
             if (!m || !voxels || !voxels->model || m->track.count == 0) continue;
+            if (IsRideable(m->desc)) {
+                if (!IsMoving(*m, tick) || !m->swept.Overlaps(PlayerBounds(state.position, tuning))) continue;
+                const std::optional<glm::vec3> out = OutOfRideable(*m, world, tick, state.position, tuning);
+                if (!out) continue;
+                state.position = *out;
+                simulation.Physics().SetCharacterState(character, state.position, state.velocity);
+                return true;
+            }
             // The segment in force a tick ago (an auto-return included) decides the arrival.
             MechanismSegment last;
             if (!EffectiveSegment(*m, tick > 0 ? tick - 1 : 0, last)) continue;
@@ -546,6 +687,8 @@ namespace vortex::sim {
                     const math::AABB bounds = physics.GetBounds(otherBody->body);
                     if (bounds.IsEmpty()) continue;
                     const math::AABB local = WorldBoxInModel(b, bounds, vs);
+                    // [phys-6] What rides on top is no victim of a lift that lands.
+                    if (IsRideable(m->desc) && bounds.min.y > PosedBox(b, blockMin, blockMax, vs).max.y - vs) continue;
                     if (local.min.x < blockMax.x && local.max.x > blockMin.x && local.min.y < blockMax.y && local.max.y > blockMin.y &&
                         local.min.z < blockMax.z && local.max.z > blockMin.z) {
                         const scene::NetId* id = scene.TryGet<scene::NetId>(other);
@@ -779,6 +922,7 @@ namespace vortex::sim {
             const scene::VoxelBody* voxels = scene.TryGet<scene::VoxelBody>(entity);
             if (!m || !voxels || !voxels->model || m->track.count == 0) continue;
             if (m->desc.kind != MechanismKind::Portcullis && m->desc.kind != MechanismKind::Drawbridge) continue;
+            if (IsRideable(m->desc)) continue;   // [phys-6] it pushes out who is under it (PushOutOfMechanisms)
             MechanismSegment s;
             if (!EffectiveSegment(*m, tick, s) || s.durationTicks == 0 || s.targetPos != m->desc.minPos || s.startPos == s.targetPos) continue;
             const uint32_t arrival = s.startTick + s.durationTicks;
@@ -958,6 +1102,7 @@ namespace vortex::sim {
             if (m->desc.kind == MechanismKind::Vane) return "Vane - turned by a gust";
             if (m->desc.kind == MechanismKind::Blade) return "Blade - time your pass";
             if (m->desc.kind == MechanismKind::Drop) return "Crumbling stone - keep moving";
+            if (IsRideable(m->desc)) return "Lift - step on";
             return IsLockedOrJammed(*m) ? "Locked" : "Gate - opened by a lever";
         }
         if (IsLockedOrJammed(*m)) {

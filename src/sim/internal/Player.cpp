@@ -583,10 +583,22 @@ namespace vortex::sim {
             const int dashCmS = state.dashLeft > 0 ? static_cast<int>(kDashSpeedCmS) : 0;
             if (pushMost + dashCmS > 0) gate.Expand(static_cast<float>(pushMost + dashCmS) / 100.0f * dt);
         }
+        if (zones.ride.on) gate = math::AABB(glm::min(gate.min, gate.min + zones.ride.offset), glm::max(gate.max, gate.max + zones.ride.offset));
         if (!terrain.HasCollider(gate)) {
             state.flags = static_cast<uint8_t>(state.flags | PlayerFlag_Held);
             r.held = true;
             return r;
+        }
+        if (zones.ride.on) {
+            // [phys-6] The carry, in play bounds. The mechanism's body already has its pose at the end of this tick, so the
+            // contacts are read again even when the carry is 0.
+            glm::vec3 carry = zones.ride.offset;
+            if (area.Bounded()) {
+                carry.x = LimitToArea(state.position.x, carry.x, area.min.x, area.max.x, 1.0f);
+                carry.z = LimitToArea(state.position.z, carry.z, area.min.y, area.max.y, 1.0f);
+            }
+            state.position += carry;
+            physics.SetCharacterState(character, state.position, state.velocity);
         }
         // [swim-1] What the player's own velocity was before this tick's pushes: a swimmer glides on that part only.
         glm::vec2 own(state.velocity.x - static_cast<float>(pushBefore[0]) / 100.0f, state.velocity.z - static_cast<float>(pushBefore[1]) / 100.0f);
@@ -744,7 +756,7 @@ namespace vortex::sim {
         }
         r.jumped = jump && state.OnGround();
         const glm::vec3 before = state.position;
-        physics.UpdateCharacter(character, dt, wish, jump ? tuning.jumpSpeed : 0.0f, vertical, exact);
+        physics.UpdateCharacter(character, dt, wish, jump ? tuning.jumpSpeed + zones.ride.velocity.y : 0.0f, vertical, exact);
         physics::CharacterState cs = physics.GetCharacterState(character);
         if (bounded) {
             // The walls (SetPlayAreaWalls) stop the capsule at the edge; what float rounding leaves
@@ -798,6 +810,10 @@ namespace vortex::sim {
                                              : tuning.pushDecayAir;
         state.push[0] = Decay(state.push[0], decay);
         state.push[2] = Decay(state.push[2], decay);
+        if (zones.ride.on && !cs.onGround && !climbing && !swimming && !leaping) {
+            AddPush(state, 0, std::lround(zones.ride.velocity.x * 100.0f));
+            AddPush(state, 2, std::lround(zones.ride.velocity.z * 100.0f));
+        }
         if (dashing) {
             // A wall (or a Barricade) that cuts the move to under half its length ends the dash.
             const float dx = state.position.x - before.x, dz = state.position.z - before.z;

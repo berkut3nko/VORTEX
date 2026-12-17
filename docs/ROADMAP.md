@@ -20,6 +20,11 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[phys-6] riding moving mechanisms (2026-12-17, branch `feature/mech-riding`):** built, reviewed by an assistant, not by
+  the owner; owner check 94, gate G44 (tier quick). A slide with the `Rideable` flag carries who stands on it. Every peer
+  computes the carry from the timetable, so a rider under loss and delay gets no correction. The 4 hill towers of the world
+  map have a lift from the open back up to the timber floor, which had no way up. Player rule 12, protocol 45.
+  [design/interactions.md](design/interactions.md) "Riding moving mechanisms".
 - **[foe-5] the smugglers' loot (2026-12-16, branch `feature/foe-roving`):** built, reviewed by an assistant, not by the
   owner; owner check 88. The leader's fall gives a tally and a key to every player near who hurt the gang. The key opens
   the cache in the ruined hall: a page of lore and the smugglers' hood, which every player sees. 3 crates of goods fall
@@ -570,7 +575,7 @@ stage 5 of [design/fog.md](design/fog.md). [pz-1] to [pz-4] built ("Now" names t
 8. **[fog-5] Puzzle fog** and **[eye-3] dark chambers** (3-4 d), after the review of [fog-1] and its UHD 620 numbers (owner check 42).
 9. **[pz-4] More kinds of puzzle**: built 2026-12-16 ("Now"). Then **[trap-2], [phys-1], [site-2] with [pz-5]**: spikes, slits and blades, the scale, the
    shrines' content on the map (about 9 d).
-10. **[phys-6] Riding moving mechanisms** (3-4 d; player rule 12), then **[ascent-3]** the moving platform and the
+10. **[phys-6] Riding moving mechanisms**: built 2026-12-17 ("Now"). Then **[ascent-3]** the moving platform and the
    combined storey (3-4 d).
 11. **[trap-3], [site-3], [phys-2], [phys-3], [phys-4], [site-4], [site-5]**: disarms and trap rooms, beacons and
     bridges, zones and buoyancy on bodies, thin ice, burning bodies, mines, cave chambers (about 22 d).
@@ -731,7 +736,7 @@ never been measured.
 
 ## State
 
-Tests: **1887** in ctest: 1879 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1904** in ctest: 1896 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
