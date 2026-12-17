@@ -631,6 +631,14 @@ ragged road edges. Still to do, efforts (e):
    grass, leaves and roots, ruts and drains.
 3. **[ground-8] The mark on the player** (2-3 d); `[ground-9]` is optional.
 
+### The look (review of 2026-12-17)
+
+The brief: one clear look of our own, in the world and in the UI. [design/render-style.md](design/render-style.md) holds
+the review and the owner's decision after 3 prototypes: the world's picture stays as it is, and the HUD takes the
+"Slack" look (no panels, bars of 10 small voxels, text with a shadow, loose voxels as markers). Part 1 is built
+(`HudCanvas::VoxelBar`, `HudStyle` owns the look; owner check 96). Still to do: every colour literal of the UI code into
+`HudStyle`, team marks beside the colour, the minimap. Open with the owner: the mine's blue light by day (a fault).
+
 ### The goblin mines (planned 2026-12-15)
 
 The owner's request: "reworking goblins cave to mines with huge rooms, scaffolding, miners staff, good visual style of
