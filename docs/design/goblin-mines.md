@@ -127,7 +127,7 @@ The frame is the dungeon's: `u` goes into the hill, `v` across, the middle is th
 | Place | u, v (m) | Size (m) | Floor | What stands there |
 |---|---|---|---|---|
 | **The yard** | outside the cave's mouth | 20 x 16 | the ground | The headframe, the spoil heap, the name board, the tipped cart, the shed, the palisade of pit props with totems. |
-| **The adit** | the cave's tunnel, 26 m | 4.4 wide | to F | Timber sets every 2.5 m, the cart track, a lamp at every third set. |
+| **The adit** | the cave's tunnel, 26 m | 4.4 wide | to F | Timber sets every 2.5 m, the cart track, a lamp at every third set (none in the last 2.5 m). |
 | **The shift hall** | -5..9, -6..6 | 14 x 12 x 6 | F | The toll desk with its ledger, pegs with helmets, the shift board, the track's turntable. Its far side is open 8 m wide to the ledge. |
 | **The bunks and the store** | at both sides of the shift hall, mouths of 4 m | 9 x 8 x 4 each | F | Bunk beds of 2 levels and the set table; lamp oil, rope and timber stacks. |
 | **The Great Dig** (hall 1) | 12..42, -12..12 | 30 x 24 x 18 | F - 8, roof F + 10 | The landmark: the shift bell on a beam across the hall, over a timber crane with an ore bucket. A ledge 3 m deep at F on the entrance side, a rock ramp round the south wall, the scaffold on the north wall. |

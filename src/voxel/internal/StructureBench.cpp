@@ -24,6 +24,7 @@ module vortex.voxel;
 
 import vortex.core;
 import vortex.math;
+import :fortplanner;
 
 // The structure bench (engine/docs/design/land.md "Structure bench"). The field is made the way the land generator
 // makes it: the generator's ground and cover with no plants, then StampFort for each record in plan order, on the same
@@ -1271,7 +1272,9 @@ namespace vortex::voxel {
                     if (solid({x, y, z})) {
                         if (!land({x, y, z})) return -1.0e30f;
                         const int o = own({x, y, z});
-                        if (hill && o >= 0 && (plan.records[size_t(o)].trim & FortTrim_Ward) != 0 && plan.records[size_t(o)].shape == FortShape::Crag)
+                        // Its bank past its outline is the hill's (castle-siege.md "The castle on its hill" 8).
+                        if (hill && o >= 0 && (plan.records[size_t(o)].trim & FortTrim_Ward) != 0 && plan.records[size_t(o)].shape == FortShape::Crag &&
+                            fortplan::OutlineDistance(plan.records[size_t(o)], p) <= 0.0f)
                             return -1.0e30f;
                         return (float(y) + 1.0f) * vs;
                     }
@@ -1328,6 +1331,95 @@ namespace vortex::voxel {
                 }
                 if (columns)
                     add(BenchCheck::Buried, "face banked", (glm::vec3(at.min + at.max) + 1.0f) * 0.5f * vs, columns, worst, int(i), -1);
+            }
+        }
+
+        // Hill cut sheer (castle-siege.md "The castle on its hill" 8): in a castle (a plan with a ward's terrace), a point off
+        // every ward's terrace (within half a voxel of one is its face, a retaining wall), and not on a record's level part
+        // over ground another record shaped (a face the plan lays out), whose neighbour 0.5 m away lies on
+        // ground the plan shaped more than a bank of 2 in 1 (and a voxel) lower. The hill there falls in a sheer cut: a box
+        // dug into the land, not a bank.
+        {
+            std::vector<const FortRecord*> terrain;
+            bool castle = false;
+            glm::ivec2 lo(INT32_MAX), hi(INT32_MIN);
+            for (const FortRecord& r : plan.records) {
+                if (r.shape != FortShape::Crag && r.shape != FortShape::Road) continue;
+                terrain.push_back(&r);
+                castle = castle || (r.shape == FortShape::Crag && (r.trim & FortTrim_Ward) != 0);
+                lo = glm::min(lo, glm::ivec2(r.min.x, r.min.z));
+                hi = glm::max(hi, glm::ivec2(r.max.x, r.max.z));
+            }
+            lo = glm::max(lo, field.columnMin);
+            hi = glm::min(hi, field.columnMin + field.columnSize);
+            if (castle && lo.x < hi.x && lo.y < hi.y) {
+                const int stride = std::max(1, int(std::lround(0.5f * inv)));
+                const float step = float(stride) * vs;
+                const int nx = (hi.x - lo.x) / stride, nz = (hi.y - lo.y) / stride;
+                std::vector<float> designed(size_t(std::max(nx, 0)) * size_t(std::max(nz, 0))), natural(designed.size());
+                std::vector<uint8_t> level(designed.size()), ward(designed.size()), flank(designed.size());   // flank: a rock built up there (its ledges)
+                std::vector<int> rec(designed.size(), -1), by(designed.size(), -1);   // whose level part; who shaped it last
+                for (int z = 0; z < nz; ++z)
+                    for (int x = 0; x < nx; ++x) {
+                        const int vx = lo.x + x * stride, vz = lo.y + z * stride;
+                        const glm::vec2 p((float(vx) + 0.5f) * vs, (float(vz) + 0.5f) * vs);
+                        const size_t i = size_t(z) * size_t(nx) + size_t(x);
+                        natural[i] = field.Ground(vx, vz) * vs;
+                        float g = natural[i];
+                        // On a level part, or on its sheer face's rim: the last such record owns the point; on any ward's
+                        // it is that ward's face (a retaining wall).
+                        for (const FortRecord* r : terrain) {
+                            float d = 0.0f, top = 0.0f;
+                            const float before = g;
+                            g = fortplan::TerrainSurface(*r, p, g, d, top);
+                            if (std::abs(g - before) > 1.0e-4f) {
+                                by[i] = int(r - plan.records.data());
+                                flank[i] = !r->runs.empty() && d > 0.0f && g > before ? 1 : 0;
+                            }
+                            if (d <= 0.5f * vs) {
+                                level[i] = 1;
+                                ward[i] |= r->shape == FortShape::Crag && (r->trim & FortTrim_Ward) != 0 ? 1 : 0;
+                                rec[i] = int(r - plan.records.data());
+                            }
+                        }
+                        designed[i] = g;
+                    }
+                constexpr float kHeldCut = 6.5f;   // the most a wall holds: the hill outside stays under half of its height
+                const auto underWall = [&](glm::vec2 p) {
+                    for (const FortRecord& r : plan.records) {
+                        if (r.shape != FortShape::Wall || (r.part != FortPart::Curtain && r.part != FortPart::KeepWall)) continue;
+                        const glm::vec2 e = r.b - r.a;
+                        const float t = std::clamp(glm::dot(p - r.a, e) / std::max(glm::dot(e, e), 1.0e-6f), 0.0f, 1.0f);
+                        if (glm::length(p - r.a - e * t) <= r.half) return true;
+                    }
+                    return false;
+                };
+                uint32_t columns = 0;
+                float worst = 0.0f;
+                int worstRecord = -1;   // the record whose level part the worst cut drops to (or stands on)
+                Box3 at;
+                const auto pair = [&](size_t a, size_t b, int x, int z) {
+                    if (designed[a] < designed[b]) std::swap(a, b);
+                    const bool shaped = level[b] || std::abs(designed[b] - natural[b]) > 0.25f;
+                    const float drop = designed[a] - designed[b];
+                    // A step from one record's level part down to ground another record shaped is a face the plan lays
+                    // out (the ditch's counterscarp under the bridge's apron), as a ward's retaining wall.
+                    const bool faces = level[a] && by[b] >= 0 && by[b] != rec[a];
+                    if (ward[a] || flank[a] || faces || !shaped || drop <= 2.0f * step + vs) return;
+                    // A castle's outer wall on the step holds the hill: the wall is the retaining wall.
+                    if (drop <= kHeldCut && underWall(glm::vec2(float(lo.x + x * stride), float(lo.y + z * stride)) * vs)) return;
+                    ++columns;
+                    if (drop > worst) worstRecord = rec[b] >= 0 ? rec[b] : rec[a];
+                    worst = std::max(worst, drop);
+                    at.Add({lo.x + x * stride, V(designed[a]) - 1, lo.y + z * stride});
+                };
+                for (int z = 0; z < nz; ++z)
+                    for (int x = 0; x < nx; ++x) {
+                        const size_t i = size_t(z) * size_t(nx) + size_t(x);
+                        if (x + 1 < nx) pair(i, i + 1, x, z);
+                        if (z + 1 < nz) pair(i, i + size_t(nx), x, z);
+                    }
+                if (columns) add(BenchCheck::Buried, "hill cut sheer", (glm::vec3(at.min + at.max) + 1.0f) * 0.5f * vs, columns, worst, worstRecord, -1);
             }
         }
 

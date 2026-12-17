@@ -6,7 +6,7 @@
 |---|---|
 | Status | `[castle-1]`-`[castle-3]` built (2026-12-01 and -02, not reviewed). `[castle-4]`-`[castle-8]` built in part (2026-12-02 to -08, not reviewed). Each section says "As built" where the code differs from the design; what is open is in the stage rows. The stage reports ("The site as built" to "The event in the open world as built") are in [history/castle-siege/as-built-2026-12-07.md](../history/castle-siege/as-built-2026-12-07.md); the castle-finish work (2026-12-08) is in [history/castle-siege/as-built-2026-12-08.md](../history/castle-siege/as-built-2026-12-08.md); the routes work (2026-12-08) is in [history/castle-siege/as-built-2026-12-08b.md](../history/castle-siege/as-built-2026-12-08b.md); R1-R5 and the castle guide (2026-12-09) are in [history/castle-siege/as-built-2026-12-09.md](../history/castle-siege/as-built-2026-12-09.md). `[castle-11]` (the castle on its hill) built 2026-12-10, not reviewed. `[castle-9]`, `[castle-10]` designed; "The event" rewritten 2026-12-02 for the walk-in entry, the hall claim, the spawn points and the siege compass. |
 | Decided | The owner, 2026-12-01: "castle redesign required cause medival castles always designed to tighten siedge process and infastructure looks almost as maze, with tunnel or secret route for escape, research Trosky castle as example, simultaneously plan event in this castle, first player group go inside, closes gates and start defending, design siedge simulation, routes for attakers and defenders"; and the same day: "fill castle with a lot of interactions, gates, doors, crates, ropes, weak spots on walls". The owner, 2026-12-02: "defenders spawn in the hall, they shouldn't spawn(only if they die, few spawn points in castle) some where when event starts, who came first to event area, or in hall gets role of defender, so player from open map seamless comes to area, can draw some spheric zone get sync and connected to session, server start sends them updates. Make some events triggers to show defenter from which side siedge happend(compass that show where players breach walls, spawn siedge players, from different castle side behind castle walls)". Us, 2026-12-01 and -02 (the owner may veto): "Decision" items 1-18 and the answers in "Open questions". |
-| Next | `[castle-4]` (R1, R3, R4 and R5 to the sanctum unopposed; R2 does, and the siege gate is G30) and `[castle-5]` (the well, the other doors, the defend bots' use of bars, cauldrons and the bell); the order is in "Stages". |
+| Next | `[castle-4]` (the opposed siege matrix on the spur; R1 to R5 reach the sanctum unopposed, and the siege gate is G30) and `[castle-5]` (the well, the other doors, the defend bots' use of bars, cauldrons and the bell); the order is in "Stages". |
 | Open | "Open questions" 1-16, each with the answer we took. |
 | History | [history/castle-siege/as-built-2026-12-07.md](../history/castle-siege/as-built-2026-12-07.md): the stage reports of `[castle-1]`-`[castle-8]` (moved 2026-12-07); [history/castle-siege/as-built-2026-12-08.md](../history/castle-siege/as-built-2026-12-08.md): the castle-finish work on `[castle-4]`-`[castle-7]` and the text it replaced; [history/castle-siege/as-built-2026-12-08b.md](../history/castle-siege/as-built-2026-12-08b.md): the routes work on `[castle-4]` (R2 to the sanctum, G30) and the text it replaced; [history/castle-siege/as-built-2026-12-09.md](../history/castle-siege/as-built-2026-12-09.md): R1, R2, R4 and R5 to the sanctum, the first siege matrix, the castle guide and its review |
 | Marks | (e) is an estimate; a stage replaces it with a measurement. 1 voxel = 0.125 m. Heights are metres over the outer ward's floor. Code read at engine `bc40b94` (protocol 20, `sim::kPlayerRuleRevision` 6). |
@@ -18,7 +18,7 @@ bench", [open-world.md](open-world.md) (parties), the game's
 [roadmap-and-launch.md](../../../docs/product/roadmap-and-launch.md) section 3 (the castle event's loop).
 
 This design replaces the layout of fortress.md "Siege and route-building blueprint" (one bailey, a straight gate) with
-a maze of wards on two rock crags. Fortress.md stays the reference for the wall anatomy, the towers, the roofs, the
+wards on terraces up a spur. Fortress.md stays the reference for the wall anatomy, the towers, the roofs, the
 material matrix and the stamper. Fight.md "Siege" stays the base of the event rules; this design adds the walk-in
 entry on the world server, the hall claim, the muster, sides from parties, the spawn points and the siege compass.
 
@@ -62,19 +62,18 @@ Hollowkeep v2 is our own fictional castle. Its crags are the Anvil (high, the ke
 1. **A new layout on the same machinery.** Hollowkeep v2 stays stamped generator output (fortress.md Decision 1):
    `voxel::PlanFort` makes integer records, `voxel::StampFort` writes them per chunk, and `sim::HollowkeepTemplate`
    keeps mechanisms, props and lights. The plan's golden hash (`kFortGoldenHash`) changes; the wire does not.
-2. **A twin-crag site.** The planner stamps 2 basalt crags and rock-cut scarps on the site the bake chose. The bake
-   does not need to find twin plugs, so every map keeps a castle.
-3. **A ring road with the wall on the right.** The only foot path to the gate runs about 200 m round the hill under
-   the walls, with the castle on the attackers' right on its 2 long legs. Every other way in costs mana or blasts.
-4. **4 wards, each holdable alone:** the barbican, the outer ward, the core (the Saddle) and the keep. Each has its
-   own gate and walls, and each falls only by its own route.
-5. **The sanctum stays the keep's ground-floor room** (fight.md "Siege"), now on the Anvil crag, 12 m over the outer
-   ward. 2 ways reach it on foot (the timber stair, the rock stair), and 1 secret way from below (the tunnel).
+2. **A site on a spur.** 7 terraces climb the spur the bake chose ("The castle on its hill"). Until 2026-12-15 the planner
+   stamped 2 basalt crags on the site.
+3. **One road to one outer gate.** The land's road climbs the spur to G1. Every other way in costs mana or blasts.
+4. **3 wards and the keep, each holdable alone:** the lower, the middle and the upper ward. Each has its own gate and
+   walls.
+5. **The sanctum stays the keep's ground-floor room** (fight.md "Siege"), now on
+   the highest terrace. The terraces' stairs reach it on foot, and 1 secret way from below (the tunnel).
 6. **The first side to hold the hall for 5 s claims the castle** and defends it; every later side attacks. Ties go
    to the side that crossed the event dome first. The claim throws the Great Winch, which shuts G2 ("The event").
 7. **6 attacker routes** with designed costs and counters; no route is free ("Routes").
-8. **Interior lines for defenders:** wall walks, a timber walkway from the Horn tower and a fall-back path give
-   defenders 5-12 s to every defence point ("Defender routes").
+8. **Interior lines for defenders:** wall walks, a timber walkway and a fall-back path give defenders
+   8-26 s to every defence point ("Defender routes").
 9. **Interactions are placed by the plan**, counted per ward and kept under the caps of CLAUDE.md "Replicated
    bodies": at most 48 mechanisms, 48 props, 24 ropes ("Interactions").
 10. **Clients know the plan.** Each side makes the plan from its own bake, so a client knows where the bell, the
@@ -102,177 +101,173 @@ Hollowkeep v2 is our own fictional castle. Its crags are the Anvil (high, the ke
 
 ### Plan (top view)
 
-1 column = 2 m along x (east), 1 row = 4 m along z (south). The left edge is x = -12 m. The planner turns this
-frame so that the road's last leg comes from the site's gate direction, as fortress.md's sectors do today.
+Plan metres: x down the hill, z along it (looking down the hill, z runs to the right), heights over the lowest terrace.
+`voxel::FortPlanPoint` gives world metres. On the world map x is east and z is south, the plan's (0, 0) is at world
+(-187.5, -155.5) and its height 0 is 22.5 m.
 
-```
-           x = -12 m                                                            x = 130 m
-  -8 m |,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,|
-  -4 m |////////////////////////////////////////////////////////////////////,,,|
-   0 m |,,~~~~###h####O#######O###m######O######f####O##########O#g###O,,,,,,,,|
-   4 m |,,~~~~#......2................................................#,,,,,,,,|
-   8 m |,,~~~~#...#..2O...............................................#,,,,,,,,|
-  12 m |,==---1...#..#................................................r,,,,,,,,|
-  16 m |,=~~~~#...#..#................................................#,,,,,,A,|
-  20 m |,=~~~~########................................................O,,,,,,,,|
-  24 m |,=,,,,,,,,,,,#.......>>>>>>>>>>>>>>>>>>>>>>>>>>>>>3...........P,,,,,,,,|
-  28 m |,=,,,,,,,,,,^^^^^^^^^#############################^^^^^^^^^^^^#,,,,,/,,|
-  32 m |,=,,,,,,,,,,^^^^^^^^^#............................^^KKKKKKKK^^#,,,,,/,,|
-  36 m |A=,,,,,,,,,,^^^HHHH^^#.............LLLLLL.b.......^^KKKKKKKK^^#,,,,,/,,|
-  40 m |,=,,,,,,,,,,^^^HHHH^^#.........w...LLLLLL.........^^KKKsKKKK^^,,,,,,/,,|
-  44 m |,=,,,,,,,,,,^^^^^^^^^#............................^^KKKKKKKK^^,,,,,,/,,|
-  48 m |,=,,,,,,,,,,^^^^^^^^^###############l#############^^^^^^^^:^^^,,,,,,/,,|
-  52 m |,=,,,,,,,,,,,,,,,,,,,^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^:^,,,,,,/,,|
-  56 m |,=,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,:,,,,,/,,|
-  60 m |,=,,,,,,,,,,,,,,A,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,:,,,/,,|
-  64 m |,======================================================================|
-  68 m |,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,X,,,,,|
-  72 m |,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A,,|
-```
+| Terrace | Floor (m) | Ward | What stands on it |
+|---|---|---|---|
+| 1 the gate yard | 0 | lower | the outer gate G1 with its ramp, the market, the stables, the supplies |
+| 2 | 6.25 | lower | the old gate (R2), the drain's room under it |
+| 3 | 12.75 | middle | G2 in the ward wall, the postern, a wood pile |
+| 4 | 18 | middle | the chapel, a wood shed, a hay rick and a trough at the foot of the ward wall, the start of the timber walkway, the shored bay (R4) in its curtain |
+| 5 | 24 | upper | G3 in the ward wall, the hall over its kitchen, the well, the bell, the forge |
+| 6 | 30.25 | upper | the armory under the shield wall, the mage tower |
+| 7 | 38 | upper | the keep |
 
-| Mark | Meaning |
-|---|---|
-| `,` | ground outside the walls (the hill's slopes) |
-| `/` | a rock-cut scarp, 5-6 m of basalt at 70 degrees: no foot path, a spell climbs it |
-| `~` | the rock-cut ditch, 5 m deep |
-| `=` | the ring road (4 m wide); `-` the drawbridge |
-| `#` | a wall (curtain 2.5 m, ward walls 2 m) |
-| `O` | a flank or gate tower; `H` the Horn tower; `K` the keep |
-| `^` | crag rock (basalt) and the cliffs under the core's south wall |
-| `.` | a ward's floor; `>` the walled ramp from the outer ward up to the core's gate (rising east) |
-| `1`, `2`, `3` | the outer gate (G1), the gatehouse (G2), the inner gate (G3) |
-| `P` | the postern; `X` the tunnel's outer mouth in the cleft; `:` the tunnel's line under the rock |
-| `s` | the sanctum; `L` the hall; `b` the bell; `w` the well |
-| `h`, `m`, `f`, `g`, `r`, `l` | weak spots: hoardings, the mine bay, the filled-in old gate, the drain grate, the repair patch, the latrine chute ("Weak spots") |
-| `A` | the attackers' 5 spawn points A1-A5 round the castle ("Spawn points"); A4 is the camp at the road's foot |
+The levels are the world map's; another map gives its own ("The castle on its hill" 2).
 
-The walk: from the camp (A4) the road runs west 138 m under the core's cliffs and the keep's crag (the castle on the
-right), turns north at the west end and climbs 52 m under the Horn crag and the barbican (the castle on the right
-again), then turns east over the drawbridge into G1. Inside, the way bends north round the spur wall, then east
-through G2 into the outer ward, east up the ramp along the core's wall (the wall on the right), and through the
-dog-leg G3 into the core. The keep's door is 8 m over the core's floor.
+| Place | Plan (x, z) | Note |
+|---|---|---|
+| G1 | (46.5, -15.75) | its floor 1.25 m under the yard |
+| G2 | (26, -16) | a stair along the wall's foot leads up to it |
+| G3 | (0.5, -16) | as G2 |
+| The hall | (-7, -2.5) | the claim's room |
+| The chapel | (8.5, 1) | - |
+| The mage tower | (-25.5, -16.5) | a bridge leads from its upper door to the keep's terrace |
+| The keep | (-30, -4) | 16 x 16 m, behind the shield wall |
+| The armory | (-34.5, -23.75) | - |
+| The old gate (R2) | (7.5, -37) | north curtain |
+| The drain | (11.5, -37) | north curtain |
+| The shored bay (R4) | (-20, -40) | north curtain |
+| The repair patch (R3) | on the curtain between the corners (30, -35) and (12, -37) | north curtain |
+| The postern | (-1, 36) | south curtain, middle ward |
+| The tunnel's mouth (R5) | z 42, past the south curtain | under the keep's south slope |
 
-**As built (`[castle-1]`-`[castle-3]`).** `voxel::PlanFort` makes this plan; the old radial plan is gone. The keep's
-middle stands at plan (102, 40) on the bake's summit. The planner tries the 4 quarter turns and an outer ward floor
-8-24 m under the summit. It takes the pair that moves the least ground and keeps the road and the camp in the open.
-`FortPlan::east`, `south`, `frameOrigin`, `base` and `voxel::FortFramePoint` give world metres. On the world map: turn
-2, the outer ward at 20.7 m, the keep at (-188, -156). The road follows the land at 1 in 9 at most and ends level with
-the drawbridge. On the world map it is about 118 m long, not 200 m, and the camp's pad is 0.9 m under the outer ward.
-The Horn's west wall (x 9) closes the south-west; the core's south wall starts at x 8. Every rock face is sheer
-(`voxel::kFortRockFace`), not 70 degrees: a player could walk up the first 79-degree faces along an edge askew to the
-grid. The full reports: [history/castle-siege/as-built-2026-12-07.md](../history/castle-siege/as-built-2026-12-07.md).
+The way up: the road, G1, the ramp to the gate yard, the stair at the yard's south end, the second terrace, G2, the
+third terrace, the stair at its south end, the fourth terrace, G3, the fifth terrace, 2 more stairs at the south ends, the
+keep. It crosses every terrace.
 
 ### The castle on its hill (`[castle-11]`)
 
-The owner, 2026-12-09: "issues with castle ... how castle implemented into terrain and side wall of castle have some
-chunk allocation defect such as solid stone chunk merged with castle wall, castle wall should have reachable
-vulnerabilities. So with castle placement you broke base rule that structures should adapt to terrain, remove not box
-of chunks to place structure, all changes should look human made by humans, not like remove mountains to place toilet
-on flat terrain"; then, of stepped rock edges round one platform: "it also looks terrible, why you can't make adoptable
-castle with slopes inside". The owner chose "follow the terrain" over "keep one platform".
+The owner, 2026-12-15, of a castle whose wards stood on the plain: "it looks too bad, everything is offside, main
+castle doesnt follow slop, only tower on some huge platrform, other side cutten in mointain, placew all casle on slope
+find references how castle looks on slop and how build terraces achitecture". The owner then approved a rebuild: the whole
+castle climbs the spur in terraces. The rules before it (2026-12-09 to 2026-12-15) are in
+[history/castle-siege/terraced-wards-2026-12-15.md](../history/castle-siege/terraced-wards-2026-12-15.md).
 
-Measured (world map, 2026-12-09): the site is no hilltop but a shelf on the east flank of a ridge. The land falls about
-35 m to the plain in 60 m east of it (1:2), and the ridge's crest 130 m west stands 65 m over it. The planner had cut
-one 120 x 55 m platform 24 m under the keep with sheer faces; the hill stood 10-29 m over the curtain's and the core's
-feet beside them. Asked how the castle meets the hill (keep on the crest; terraces on the flank; a smaller castle),
-the owner chose "stay on the flank, terraced", then: "we build extra routes around these terraces to make castle more
-immersive".
+**What real hill castles teach.** The uphill side is the weak side, so the keep and the highest, thickest wall (the
+shield wall) stand there ([hillside castle](https://en.wikipedia.org/wiki/Hillside_castle),
+[shield wall](https://en.wikipedia.org/wiki/Shield_wall_(castle)), [Katz](https://en.wikipedia.org/wiki/Burg_Katz)).
+The wards step down from the keep, and the walls follow the rock
+([Spiš](https://medievalheritage.eu/en/main-page/heritage/slovakia/spisske-podhradie-spis-castle/)). One way climbs from
+gate to gate ([Hochosterwitz](https://en.wikipedia.org/wiki/Hochosterwitz_Castle)). Long stairs run along battered
+terrace walls ([Potala](https://www.thehistoryofart.org/architecture/landmarks/potala-palace/)). A terrace is at least
+as deep as the wall below it is high ([terracing
+guide](https://www.snohomishcountywa.gov/6968/116721/Retaining-Walls-Terracing)).
 
 The rules:
 
-1. **A terrace per ward.** The barbican, the outer ward, the core, the Horn's rock and the keep's rock (the Anvil) are
-   each one level terrace (`FortPlan::terraces`, over `base`, the outer ward's level). A ward's level is the middle of
-   its land's lower and upper quartile (half cut, half fill), kept in order up the hill: the barbican at least 1 m under
-   the outer ward, the core at least 4 m over it, the Horn 6 m and the keep 8 m over the core (`FortTerraces`). On a
-   flat site the levels are the design's -1, 0, 4, 10, 12.
-2. **Retaining walls.** A terrace's edge is a sheer face: granite masonry round the outer ward and the core, cut basalt
-   round the Horn and the Anvil. A face may stand 6-10 m.
-3. **Heights over the terrace.** Every height of a part stays the design's height over its ward; the part is lifted by
-   its ward's lift = terrace - design level. `FortPlan::pads` holds each ward's rectangle and lift; `voxel::FortLift`
-   gives the lift of the last pad that holds a point, 0 outside every pad, and `FortFramePoint` adds it. A part that
-   stands on one ward but reaches over another (a wall, a gate) is pinned to its own ward's lift. Inside one ward
-   nothing changes; the event plan (its castle box spans the lowest to the highest lift), the template, the siege bots
-   and the tests read the lifted heights from the plan. A point read outside its ward's pad (G3 north of the core's
-   terrace) takes its builder's lift by name.
-4. **Joints from the real difference.** Where 2 wards meet, the joint is sized from their levels: the wall walks
-   (`FortWalk` ramps between the lifts at a run's ends), the walled ramp (outer ward to G3), the keep's timber stair and
-   rock stair (core to the keep's landing), the ramp's side stair to the outer ward, G3's foot (built in the core's
-   lift), the Horn walkway, the barbican's steps, the drawbridge (the ditch 5 m under the barbican).
-5. **The frame from the hill.** Of the 4 turns from the gate's axis and the keep's places up to 8 m from the site's
-   summit, the plan takes the one that moves the least ground, banks the least hill against its walls (land over a
-   ward 2-10 m out of its outline is a ditch to dig), lifts or sinks the fewest wards off their land to keep the order
-   (a heavy cost, not a rule) and keeps the ring road and the camp in the open.
-6. **Walls stand free.** No land stands more than 2 m over a curtain's, barbican's, tower's or keep's foot 1.5-3 m out
-   of its face (the structure bench's `face banked`, under "buried"). Where the hill rises outside a wall, a ditch or a
-   berm at the ward's level runs along it; the planner never banks a face. Another ward's terrace beside a wall
-   (`FortTrim_Ward`) is the plan's layout, not hill: the check skips it.
-7. **Routes round the terraces.** Paths, stairs and ledges run round and between the terraces outside the walls (the
-   owner's "extra routes"): along the foot of the retaining walls, up between levels beside them, to the postern and
-   the sally points. They are attacker routes as well as walks: each is a siege route the bench walks
-   (`FortPlan::routes`), and none bypasses a shut gate (the sealed check).
+1. **The site is a spur, and the gate faces down it.** The bake picks the spur as before. The gate looks away from the
+   neck (`LandSite::gate`), so the land's road comes up from the village to the lowest terrace. The bake levels no pad. The map's `points.json`
+   holds the castle, the village and the cave in their places.
+2. **7 terraces at the hill's own heights.** Each level is the mean of the land round the terrace's middle on the crest,
+   at least 3 m over the one below (`FortPlan::levels`). No terrace stands on the plain, and none is a platform for the
+   whole castle.
+3. **The edges follow the contours.** The edge between 2 terraces runs on a contour between their levels, nearer the lower
+   one. It is straight between rows 12 m apart, so it is masonry with corners and not a curve of ribs. A terrace is 5 m
+   deep or more.
+4. **Retaining walls.** Each edge is a battered wall with a smooth face and a plain parapet. The second and the fourth
+   edge are ward walls: they stand 5.5 m over the terrace behind them.
+5. **3 wards, 3 gates, one way.** The lower ward has terraces 1 and 2, the middle ward 3 and 4, the upper ward 5 to 7.
+   The outer gate stands at the spur's foot. Each ward gate is an arch between 2 gate towers at the upper terrace's level,
+   and a stair along the wall's foot leads to it. The stairs change ends, so the way up crosses every terrace. The last
+   stair, to the keep's court, is steeper (1 in 1), so that its foot stands clear of the keep.
+   The jambs that R1 breaks round a portcullis stand on a granite bed: the blasts do not open the floor.
+6. **The curtain bends with the spur** (`kLandCastleOutline`). It has 14 corners and 6 flank towers about 35 m apart, and the
+   gate towers hold the front. Each walk lies 7 m or more over the ground on both its sides and rises at most 1 in 2. A
+   tower joins 2 walks at 2 heights, so the curtain steps down the hill at its towers. The merlons step.
+7. **The uphill side is the strong side.** The shield wall is 4 m thick, and its walk is 9 m or more over the ground, 11 m
+   behind the keep. The keep stands behind it at the edge of the top terrace, and its front foot goes down to the terrace
+   below.
+8. **The ground outside stays the hill.** The walls stand on their own column's ground. Only the road's last bend cuts or
+   fills land outside the curtain. Where the hill outside is higher than the terrace, the outer wall holds it, at most
+   6.5 m (the bench's `hill cut sheer`). A tower there is solid up to the hill and is entered from the walks.
+9. **Room for life.** The streets run along the parapets. The ground between a street and the next retaining wall is kept
+   for houses, the hall and the chapel.
 
-   As built (2026-12-10, on the world map's site, terraces -6.25 / 0 / 4 / 10 / 24 m):
-   - **The north path**: a gravel path 3 m wide from the bridge's apron north past the ditch's end, then east 5.5 m out
-     from the outer ward's north retaining wall (2-7 m high there; the plain lies at -7 to -2 m) to the north berm.
-     Its bed follows the land at most 1 in 9 and ends level with the apron and with the berm.
-   - **The north and east berms**: 1.25 m under the outer ward, cut where the hill stands 2 m or more over it (the
-     drain's grate opens on the north berm). The bench walks from the camp to both berms (walk targets).
-   - **The neck ditch**: an L 8 m under the Anvil round its east and south sides, where the hill stands near it.
-   - **The mine (R4)**: on the terraced site the diggers' floor under the mouth and a stair down north to the land.
-   - **The tunnel's cleft (R5)**: steps of 0.25 m down from the cleft's top to the land where it falls away.
+10. **A pad for each room.** The hall, the chapel, the keep, the mage tower, the armory and the market cross are drawn in their
+    own design metres ([castle-interiors.md](castle-interiors.md)). A pad (`FortPlan::pads`) sets a room down as one rigid
+    piece: it turns by quarters and lifts, and never bends. `voxel::FortFramePoint` maps a design point by the last pad that
+    holds it. The weak spots in the curtain are drawn on a straight wall and set on their run of the curtain the same way.
+
+**The flooded cave way** (the owner, 2026-12-15: "add flooded caves route to goblins cave though mountains under
+castle"). A natural cave leads from the castle to the goblin mines, about 230 m to the south
+([goblin-mines.md](goblin-mines.md)). It comes beside the secret tunnel (R5).
+The owner, 2026-12-16: "tunnel without enemies only problem of this route is breathing under water".
+
+- **No enemy and no trap** stands in the way. Breath is its only difficulty.
+
+- **The upper end** is a cistern in the rock under the upper ward, at about world (-190, -130). A stair leads down to it.
+  The shell keeps the rock free under terraces 5 to 7. Its place is fixed after a check of the rock over it.
+- **The path** stays at world x = -190 or farther west, because the ground falls to 15.5 m on the straight line
+  (x = -170, z = -90). It turns east at about z = 38. It keeps away from the Mother Lode (x -220 to -194, z 66 to 88).
+- **The middle** has 3 or 4 wet halls with an underground lake, joined by low passages.
+- **The lower end** is the mouth that the mine keeps free in the far wall of its pillar gallery: 4 x 4 m, its floor's middle
+  at world (-170, 22.75, 47), outward direction -z. The mine keeps the rock at x -174 to -166, y 20.75 to 28.75, z 38 to
+  47 free. The clean opening starts at z = 47 and cuts north past z = 46.
+- **The water** stands at y = 22.25 or lower, 0.5 m under the mouth's floor. The path climbs to dry rock before the mouth.
+- **Water and the player.** The owner chose swimming (2026-12-16). The way can therefore have deep water and passages that
+  are full to the roof, with no ramps. Swimming is a stage of its own, and the way is built after it. Its limits can still
+  change. A passage is 2.25 m high or more and 1.5 m wide or more. Air over a swimmer at the surface is 0.5 m or more. A ledge
+  stands at most 1.125 m over the water, is 0.75 m wide or more and has 1.8 m free over it. A swimmer moves at 2.47 m/s, and
+  at 3.5 m/s with Run.
+- **Air.** A swimmer's breath has a limit, and after it the swimmer takes damage. So no dive between 2 air places is long:
+  each wet hall keeps air under its roof, and each full passage between 2 halls has an air pocket (a dome in the roof) where
+  its length needs one. A dive of about 50 m is the longest without damage, so 2 air places are at most 35 m apart along the
+  water. A lamp or glowing moss marks each air place, seen from the water before it.
+- **What the water must not reach.** It stands at y = 22.25 or lower. The undercroft, the cistern of the keep and the jail
+  (floor y 55.5), the hall's kitchen (43), the secret tunnel (40) and the mine under the shored bay all lie higher, so they
+  stay dry. 2 places lie lower: G1's floor (21.25) and the well's bottom (18.5). The way keeps 4 m or more of rock to both.
+  In the mine, every hall with a floor under 22.25 lies behind the dry mouth.
+- **Who uses it.** Defenders use it as a way out, explorers as a short way, attackers as a long way in. No home, way
+  point or trap of the mine lies in it. The castle closes it with a barred iron grate at the cistern, which opens
+  from the inside. The siege's sealed check counts the mine's mouth as an outside point.
+- **Cost (estimates, to measure).** About 230 m of cave, 6 to 10 m wide, cuts about 60 to 100 chunks that are solid rock
+  today, so they become stored chunks. Bends every 20 to 30 m keep the view short.
+- **Records.** The path, its halls and both mouths have records of their own, so the land's small relief stays off them.
 
 ### Heights and sections
 
-| Place | Floor (m) | Wall walk or top (m) | Note |
+| Place | Floor (m over the lowest terrace) | Wall walk or top (m) | Note |
 |---|---|---|---|
-| The road at the camp | -22 | - | rises 1 in 10 to the drawbridge |
-| Ditch floor / drawbridge deck | -6 / -1 | - | the ditch is cut in the hill's rock |
-| North slope at the scarp's foot | -6 | - | the mine's way in (`tuff` band from -7 to -2) |
-| Barbican court | -1 | 7.8 | its walls stand 8.8 m over its floor |
-| Outer ward | 0 | 8.8 | fortress.md's walk rule |
-| The core (Saddle) | +4 | 12.8 | 4 m over the outer ward: its wall covers the outer ward |
-| Horn crag top / Horn tower top | +10 / +24 | - | the tower is 7 m across, 14 m high |
-| Anvil crag top (sanctum floor) | +12 | - | the keep is 16 m square, 22 m high, top at +34 |
-| Keep undercroft and cistern | +6 to +11 | - | cut in the crag under the sanctum |
-| Well (in the core) | +4 | shaft to -24 | 28 m, 1.5 m across, water in its last 2 m |
-| Tunnel mouth in the cleft (`X`) | -20 | - | the tunnel climbs 26 m to the undercroft |
-
-As built: the barbican's walk is 8.8 m, not 7.8 m. The rock stair is cut into the Anvil's west face from the core's
-floor by G3, 8 m up in 32 steps; the timber stair's landing bridges it. The tunnel is 2.25 m high, not 2 m (the walk
-needs 2 m of head room on its slope). The well's ring is 0.9 m high.
+| The 7 terraces | 0, 6.25, 12.75, 18, 24, 30.25, 38 | - | the world map's levels |
+| G1 | -1.25 | - | a ramp of 6 m climbs to the gate yard |
+| The ward walls | 12.75 and 24 (the terrace behind each) | 5.5 over that terrace | level walks |
+| The curtain | the hill | 7 or more over the ground on both its sides | rises at most 1 in 2, steps at the towers |
+| The shield wall | the hill | 9 or more over the ground, 11 behind the keep | 4 m thick |
+| G2's and G3's chambers | 5.5 over the terrace | roof 8.5 over the terrace | level with the ward wall's walk |
+| The hall | 24 | gable | its kitchen lies 3.5 m under it |
+| The keep (the sanctum's floor) | 38 | 60 | 22 m high |
+| The undercroft, the cistern and the jail | 33 | - | in the rock under the sanctum, 5 m down |
+| The secret tunnel | 17.5 at its level leg | - | 2.25 m high |
+| The well | 24 | shaft 28 m down | 1.5 m across, water in its last 2 m |
 
 ### Room list
 
-| Room | Ward | Size (m) | Materials (fortress.md matrix) | Function |
-|---|---|---|---|---|
-| Ring road | outside | 4 wide, about 200 long | terrain, a gravel bed | the only foot path in |
-| Ditch and drawbridge | barbican | ditch 6 wide, 5 deep; bridge 4 x 6 | basalt cut; bridge planks on wood beams | G1's first obstacle |
-| Barbican court | barbican | 12 x 18 inside; the spur wall 2 x 10 | granite batter, ashlar faces, rubble core | the bent killing pen |
-| Outer gate G1 | barbican | passage 4 x 4, 4 high | granite piers, oak_iron leaves | a barred double door |
-| Gatehouse G2 | barbican / outer | 10 x 8, passage 4 wide, 4.5 high; guardroom 10 x 6 over it | as fortress.md "The chokepoint" | 2 portcullises, 5 murder holes, the Great Winch |
-| Outer ward | outer | 94 x 22 | lean-tos as fortress.md "The bailey as built" | supplies, the crane, the scaffold |
-| Flank towers T1-T6 | outer | D-shaped, 7 x 7, 14 high | granite batter, ashlar shell, plank floors | cover the north and east curtain; 22-26 m apart |
-| Walled ramp | outer | 3 wide, 54 long, rising 4 m | ashlar, a parapet 1.2 m on the north side | the way to G3, overlooked from the core's wall |
-| Inner gate G3 | core | a gate tower 8 x 8; dog-leg passage 3 wide | granite piers, ashlar, oak_iron door, 1 portcullis | the turn under the keep's crag |
-| The core (Saddle) | core | 56 x 16 | ashlar walls 2 m, granite batters on the cliff | the hall, the chapel, the well, the bell |
-| Hall and chapel | core | hall 12 x 8, 2 storeys; chapel 6 x 5 | ashlar, plank floors, slate roofs | the claim's room; a defenders' spawn point (D1) |
-| Horn tower | core | 7 x 7 on the Horn crag; 4 storeys | granite to +13, ashlar above | covers the road's west leg and the barbican |
-| Horn walkway | core / outer | 1.5 wide, 10 long, on 2 struts | planks on wood beams (a set piece) | the defenders' short way to the barbican's walk |
-| Keep | keep | 16 x 16, 22 high; shell 3 m low, 2 m high | granite to 8 m, ashlar above, bedrock keel | the last stand |
-| Sanctum | keep | 9.5 x 9.5, 4.5 high (fight.md "Siege") | granite shell, bedrock floor | the objective |
-| Keep upper hall | keep | 10 x 10, its floor 5 m over the sanctum | planks on joists | a defenders' spawn point (D2), the last one lost |
-| Timber keep stair | core / keep | 1.5 wide, 3 flights, 8 m up the crag | wood posts, planks | the main way up (fortress.md N5) |
-| Rock stair | core / keep | 1 wide, about 24 m along the crag's north face | basalt steps cut in the rock | the second way up; never falls |
-| Undercroft and cistern | keep | 6 x 4 and 4 x 3, cut in the crag | basalt, an ashlar vault | the tunnel's inner end |
-| Secret tunnel | outside / keep | 1 wide, 2 high, about 60 long, 2 switchbacks | basalt cut, tuff where it leaves the crag | escape, and the attackers' long shot |
-| Postern | outer | door 1 x 2 in the east curtain under T6 | oak_iron sally door | the defenders' sally |
+| Room | Ward | Size (m) | Function |
+|---|---|---|---|
+| The gate yard and the market | lower | about 15 deep | the first ground inside; 7 stalls, the stables |
+| G1 | lower | passage 3.5 wide, 3.5 high | a barred double door between 2 gate towers; the curtain's walk goes over it |
+| The second terrace | lower | - | the old gate's niche, the way to G2's stair |
+| G2 | middle | passage 3 wide, about 10 long; a chamber over it | 2 portcullises 5.5 m apart, 3 murder holes, a barred double door |
+| The middle ward | middle | terraces 3 and 4 | the chapel, the postern |
+| The timber walkway | middle | 1.5 wide, on 2 struts | from terrace 4 over the street to the walk of G2's wall |
+| G3 | upper | passage 3 wide, about 7 long; a chamber over it | 1 portcullis, 1 murder hole |
+| The hall and its kitchen | upper | 12 x 8, 2 storeys; the kitchen under it | the claim's room; D1 |
+| The mage tower | upper | an octagon 9 across | alchemy, library, study, observatory |
+| The armory | upper | 12.5 x 4.5 | a forge and the racks |
+| The keep | upper | 16 x 16, 22 high; shell 3 m low, 2 m high | the sanctum, the guard hall (D2), the bedchambers, the solar |
+| The undercroft, the cistern, the jail | upper | 6 x 4, 3.5 x 3.5, 9 x 6.25 | under the sanctum; the tunnel's inner end |
+| The secret tunnel | outside | 1 wide, 2.25 high | a spiral down from the cistern, a sloping leg, a level leg, a tuff plug, a cleft with steps |
+| The postern | middle | a door 1 x 2.25 in the south curtain | the defenders' sally |
+| 6 flank towers | all | 7.5 across, the 2 at the shield wall 9 | doors onto both walks and to the ward behind (not where the hill buries the foot) |
 
 ### Towers that cover each other
 
-Every stretch of the north and east curtain lies within 30 m of 2 towers' slits (T1-T6, the gate towers and the
-Horn tower), and every gate lies within 20 m of 2 towers. The core's south wall and both crags cover the road's south
-leg from 6-12 m above it. The keep's top covers the core, the ramp and G3. The planner checks the 30 m rule per wall
-bay (a plan check, like fortress.md's proportion checks).
+The 6 flank towers stand about 35 m apart on the curtain's corners, and G1's 2 gate towers hold the front. The 4 gate towers of
+G2 and G3 stand 7 to 10 m over the terrace below them. Each terrace's parapet covers the one under it. The keep's top covers
+all 7.
 
 ### What the stamper must learn
 
@@ -321,10 +316,12 @@ weak spots.
 - Measured before the rooms (world map, dev build, with the relief): 317 records planned in 51 ms. A chunk round the castle's middle
   costs 158 us against 89 us without the castle (1.8 times a land chunk). The offline game's store holds 5 912-6 744
   of 12 288 slots in the castle's views, over the 6 500 aimed at; the castle adds about 1 550 slots in every view. The
-  bench's fort run: 0 defects in every check, 4.0 s. `hollowkeep.session` and `-dm` cover 176 x 120 m (smaller bounds
-  cut the road's west leg).
+  bench's fort run: 0 defects in every check, 4.0 s. `hollowkeep.session` covers 200 x 152 m, so that the ground
+  before the old gate's stair lies in it; `-dm` covers 176 x 120 m (smaller bounds cut the road's west leg).
 
 ## The event
+
+The plan coordinates in this section's older paragraphs are from the layout before 2026-12-16; the rules hold.
 
 The owner, 2026-12-02: defenders do not spawn in the hall at the start; players walk in from the open map; the first
 group in the event area or in the hall defends; crossing a round zone connects the player to the event; a compass shows
@@ -532,20 +529,20 @@ Kills count in the score and give xp ([area-3]); they never end a siege.
 
 Nobody spawns at the start: each player is where the walk ended. A respawn happens only after a death in the dome.
 
-| Point | Plan (x, height, z) | Room | Lost when | Note |
+| Point | Where | Room | Lost when | Note |
 |---|---|---|---|---|
-| D1 the hall | (64, 4, 40) | the hall's ground floor | an attacker alive in the room and no living defender there for 10 s | the claim's room |
-| D2 the keep's upper hall | (100, 17.25, 42) | the upper hall, outside the sanctum box | as D1; also while an attacker side's hold runs | the last point |
-| D3 the Horn tower | (21, 13, 38) | its door floor | as D1 | covers the barbican and the road's west leg |
-| D4 G2's winch room | (18, 8.8, 4) | the winch room over G2 | as D1 | the forward point; lost first |
-| A1 north | (56, -12) | - | - | the north slope under the scarp: the old gate (R2), the mine (R4) |
-| A2 west | (-16, 36) | - | - | past the road's west leg: the gates (R1) |
-| A3 south-west | (20, 60) | - | - | under the Horn crag on the road's south leg: the chute (R6) |
-| A4 south-east | the camp (124, 74) | - | - | the road's start: the cleft and the tunnel (R5) |
-| A5 east | (126, 12) | - | - | the east slope: the repair patch and the climb (R3), the postern |
+| D1 the hall | the hall's design point (64, 4, 40) | the hall's ground floor | an attacker alive in the room and no living defender there for 10 s | the claim's room |
+| D2 the keep's guard hall | the keep's design point (100, 17.25, 42) | the guard hall, outside the sanctum box | as D1; also while an attacker side's hold runs | the last point |
+| D3 the north flank's upper tower | under its roof, at the corner (-8, -40) | the tower's top | as D1 | covers the north slope |
+| D4 G2's chamber | (25.6, 18.25, -16.9) | the chamber and its 2 gate towers | as D1 | the forward point; lost first |
+| A1 north | (0, -54) | - | - | the north slope: the old gate (R2), the mine (R4) |
+| A2 east | (58, -34) | - | - | beside the road: the gates (R1), the repair patch (R3) |
+| A3 south-east | (22, 44) | - | - | the south slope: the tunnel (R5) |
+| A4 south | (-24, 58) | - | - | the south slope under the keep |
+| A5 west | (-60, -8) | - | - | the hill behind the shield wall |
 
-- The plan stores the points (`FortPlan::defenderSpawns`, `attackerSpawns`, with D1 and D2 the plan's
-  `defenderSpawn` and `fallbackSpawn` of today) and their rooms. An attacker point stands on the land (a ray from 40 m
+- The plan stores the points (`FortPlan::defenders` with their rooms, `attackers`; D1 and D2 are also `defenderSpawn` and
+  `fallbackSpawn`). An attacker point stands on the land (a ray from 40 m
   over it), at least 8 m from every wall, scarp foot and road, outside the outer curtain and inside the dome; the
   planner moves a point that fails out along its bearing from the centre, at most 12 m, and a plan test fails if it
   still fails. Each point is a 6 m spawn area for the spawn guard (no spell of the other sides reaches it).
@@ -564,7 +561,7 @@ Nobody spawns at the start: each player is where the walk ended. A respawn happe
 ### The escape tunnel in the event
 
 - The tunnel is open to everyone who finds it. The defenders use it to sally (strike the attackers' points, cut the
-  attackers' bridges from behind) and to escape. Its mouth lies inside the dome (68 m from the centre).
+  attackers' bridges from behind) and to escape. Its mouth lies inside the dome.
 - A defender alive outside the outer curtain when the attackers win by `Held` counts as **escaped**: the result shows
   it, and it earns the survivor's xp ([area-3]), not a loss.
 - Rule 4 above stops a "run away and wait for the time" defence: an empty castle falls in 10 s of hold.
@@ -670,46 +667,39 @@ Let `D` be the defenders' count and `S` an attacker side's count, at the start o
 
 ### Attacker routes (unopposed times for 1 player, (e); the simulation measures them)
 
-Mana: 100, 10/s back (magic.md "Casting"). Blast: power 6.0, 1.0 m radius, 3 charges, 1 back per 1.2 s. Run 7 m/s.
+Mana: 100, 10/s back (magic.md "Casting"). Blast: power 6.0, 1.0 m radius, 3 charges, 1 back per 1.2 s. Run 7 m/s. "Walk"
+is the bench's walk with the breaches open, from the route's first step to its goal, on the world map (measured).
 
-| Route | Way | Opens with | Time | Mana | Blasts | Defenders' counter |
-|---|---|---|---|---|---|---|
-| R1 The gate by force | road (30 s) -> ditch -> G1 -> bent court -> G2 -> outer ward -> ramp -> G3 -> core -> keep stair | a Rising Spire bridge over the ditch (50) or cut the drawbridge's 2 chains (2 blasts); Meltdown Beam at G1's leaf hinge (2 x 20); bore G2's ashlar jamb beside each portcullis (3 x 20); G3's door (oak_iron) by Meltdown (2 x 20) | 170-230 s | 190-230 | 8-12 | murder holes and cauldrons over G2 and G3; stones from the hoardings; both portcullises dropped with attackers between; a Barricade Wave (knit 7.0) behind a broken leaf; props dragged into the passage |
-| R2 The north breach | road to the NW, then east under the scarp; stairs up the 6 m scarp; breach the filled-in old gate (`f`, brick 2.5) -> outer ward -> G3 | Rising Spire stairs (60); about 14 blasts on the brick (`Hollowkeep.BasicBlastsOpenTheOldGate`) | 110-150 s to the outer ward, then R1's last leg | 60 + R1's G3 | 14 + 3 | T2 and T3 cover the scarp; a Barricade Wave or props across the breach; Punch shoves climbers off the stairs; the stairs are knit (a blast chips them only) |
-| R3 The climb | from the NE slope: Updraft (20) to the scarp's top, then the repair patch's scaffold (`r`, fortress.md H1) or Rising Spire stairs to the east wall walk (8.8 m: 2 casts) | climbing, metal | 80-110 s to the wall walk | 20-120 | 0-2 | cut a scaffold leg (N2); shove climbers with Punch; T5 and T6 slits; a Barricade Wave on the walk |
-| R4 The mine | north slope to the `tuff` outcrop under T1 (`m`); bore 10 m of tuff to the shored cellar; cut its 2 wood props; the bay (24 576 voxels) falls into a rubble ramp | Meltdown Beam (3 x 20 in tuff, about 3.5 m each (e)), 6-8 blasts to widen to walk height, 2 blasts on the props | 120-170 s to the breach | 60-80 | 8-10 | the listening gallery: the HUD tells defenders `DIGGING UNDER THE NORTH WALL` when an op lands in the mine zone; they enter the gallery from T1's cellar and fill the bore (Molten Pour's level fill) or meet the miners |
-| R5 The secret tunnel | find the cleft's tuff plug (`X`, near the road's foot); blast it (2-3); climb 60 m of stairs (15 s); break or bore round the hidden door into the undercroft; the sanctum is 1 flight up | blasts on tuff; the hidden door (oak_iron) by Meltdown (2 x 20) or bore 1.5 m of basalt round it (4-5 x 20) | 70-110 s once found | 40-100 | 3-5 | bar the hidden door from inside; the tunnel's 2 switchbacks are 1 m wide (a single blast holds them); the cistern room above is a trap room with 2 murder holes |
-| R6 The latrine chute | from the road's south leg: Permafrost Climb ledges (50) up the 7 m basalt cliff to the chute's mouth (`l`); Updraft (20) up the 8 m chute; break the plank seat (1 blast) into the hall's garderobe | climbing, Frost, Pressure | 60-90 s | 70 | 1 | the chute is 1 m wide: one blast or a held crate drop stops a climber; a Barricade Wave plate over the seat; the hall is the defenders' spawn |
+| Route | Way | Opens with | Goal | Walk (m) | Defenders' counter |
+|---|---|---|---|---|---|
+| R1 The gates | the road, G1, the gate yard, the second terrace, G2, the middle ward, G3, the upper ward, the keep | Meltdown Beam at G1's and G2's leaves; the ashlar jamb beside each portcullis, bored or blasted | the sanctum | 242.3 | murder holes and cauldrons over G2 and G3; both portcullises of G2 dropped with attackers between; the bars |
+| R2 The old gate | from the north slope up spell stairs to the filled-in gate, into the second terrace; then R1's way from G2 | about 14 blasts on the brick (`Hollowkeep.BasicBlastsOpenTheOldGate`) | the lower ward | 167.0 | the north flank's towers; props or a Barricade Wave across the breach |
+| R3 The climb | from the north slope up spell stairs to the gap in the repair patch's parapet | climbing | the gate yard | 46.5 | shove climbers with Punch; the towers' slits |
+| R4 The mine | from the north slope into the tuff under the shored bay, cut its 2 props, over the fallen bay into terrace 4 | Meltdown Beam in tuff; 2 blasts on the props | the middle ward | 14.5 | the compass marks the digging; fill the bore |
+| R5 The secret tunnel | the cleft on the south slope, the tuff plug, the tunnel, the spiral, the cistern | 2-3 blasts on the plug | the sanctum | 91.9 | the tunnel is 1 m wide; its torches go out |
+| R6 The latrine chute | from the middle ward up the 1 m shaft in the upper ward's wall | Updraft; 1 blast on the seat | the hall | not walked | a blast or a held crate in the shaft |
+| R6b The slop drain | from a ledge in the chute along the kitchen's drain | blasts in the duct | the kitchen | 9.1 | the kitchen's barred door |
 
-How a player finds the tunnel: the cleft is a dark gap with a draught (falling dust particles, no wire) and the plug
-is tuff, a different colour in a basalt face. A defender who leaves by the tunnel opens the plug: it stays open.
-
-Every route ends at the keep. The keep's 3 ways up: the timber stair (cut a post: N5, the door is then 8 m up), the
-rock stair (1 m wide, 24 m long, in sight of the keep's slits), and the tunnel from below.
+A route that opens a lower ward leads on by the gates above it: a castle on terraces falls ward by ward. Only R5 passes
+them all. How a player finds the tunnel: the cleft is a cut with steps in the south slope and the plug is tuff, a different
+colour in the rock. The bench walks R1 to R5 and R6b ("Static checks first").
 
 ### Defender routes (from D1, the core's hall; run 7 m/s, stairs at half speed, (e))
 
-| To | Path | Length | Time |
-|---|---|---|---|
-| G2's guardroom (the winch, cauldrons) | west through the Horn tower's first floor, the Horn walkway, the barbican's east wall walk, the guardroom's door | about 70 m | 12 s |
-| Barbican wall walk (the hoardings) | as above, without the guardroom | 55 m | 10 s |
-| G3's gate tower (portcullis lever, cauldron) | east across the core, the gate tower's stair | 26 m | 5 s |
-| North curtain walk at T2 / T3 | down through G3, west on the ramp, T2's stair, the walk | 60-75 m | 11-13 s |
-| T1's listening gallery (the mine) | as T2, then T1's cellar stair | 55 m | 10 s |
-| The postern | down through G3, east across the outer ward | 50 m | 8 s |
-| The sanctum | the timber stair, the keep door, 1 flight down | 40 m + 8 m up | 9 s |
-| The sanctum by the rock stair | north from G3's court | 50 m | 10 s |
-| From D2 (keep upper hall) to the sanctum | the keep's spiral stair | 12 m | 6 s |
-| Sanctum to the tunnel's mouth | the undercroft, 60 m of stairs down | 70 m | 15 s |
+From D1, the hall. The bench measures each walk (world map) against its time at 7 m/s plus 20 %.
 
-The fall-back path is the order of the wards: barbican -> G2 -> outer ward -> G3 -> core -> keep stair -> keep ->
-sanctum, and the tunnel as the last way out. Each step back is shorter than the attackers' next breach (the
-simulation checks it). Cutting the Horn walkway (its 2 struts) breaks the defenders' short line to G2: they must go
-round by G3 (about 90 m, 16 s).
+| To | Walk (m) | Time (s) |
+|---|---|---|
+| G3's chamber | 34.5 | 8 |
+| G2's chamber (the levers, the cauldrons) | 77.9 | 16 |
+| The outer gate's walk | 211.0 | 26 |
+| The north walk over the old gate | 159.3 | 20 |
+| The postern | 108.3 | 16 |
+| The sanctum | 77.8 | 14 |
 
-As built (the bench's `slow defences` check on `[castle-3]`'s plan): G2's winch room is 16 s, not 12; the barbican's
-walk 17 s, not 10; the postern 10 s, not 8. The core reaches the barbican over the Horn walkway and the outer ward by a
-stair off the ramp by G3; a stair up G3's passage leads into G3's murder room.
+The fall-back path is the order of the wards: the gate yard, G2, the middle ward, G3, the upper ward, the keep, and the tunnel
+as the last way out. The timber walkway is the defenders' short line from terrace 4 to the walk of G2's wall: they reach G2's
+chamber without its gate. Cutting its 2 struts drops it.
 
 ## Interactions
 
@@ -735,51 +725,37 @@ and the layout above. Positions below use the plan's x, z frame.
 
 ### Gates and doors
 
-| Id | Where (x, z) | Mechanism | Barred from | Opened by |
-|---|---|---|---|---|
-| G1 drawbridge | (-4, 12) | drawbridge on 2 chains, winch in the barbican's gate passage | - | the winch; cut both chains: it drops and stays down |
-| G1 leaves | (0, 12) | double door, oak_iron | the barbican court | E; Meltdown Beam on a hinge |
-| G2 outer portcullis | (14, 4) | portcullis, iron | - | the Great Winch (both), the guardroom's lever (the outer only) |
-| G2 inner portcullis | (20, 4) | portcullis, iron | - | the Great Winch |
-| G2 leaves | (22, 4) | double door, oak_iron | the outer ward | E |
-| G3 portcullis | (88, 24) | portcullis, iron | - | lever in G3's gate tower |
-| G3 door | (88, 30) after the turn | door, oak_iron | the core | E |
-| Tower doors T1-T6 | the bailey side of each tower | door, planks | inside the tower | E |
-| Horn tower door | (24, 36), first floor | door, oak_iron | inside the tower | E |
-| Hall and chapel doors | (58, 40), (72, 44) | door, planks | inside | E |
-| Keep drawbridge | (90, 38), the stair's top landing to the door | small drawbridge (3 m), winch inside the keep | - | the winch |
-| Keep door | (92, 38) | door, oak_iron | the keep | E |
-| Sanctum door | inside the keep | door, planks | - | E |
-| Undercroft door | under the sanctum's spiral | door, planks | the undercroft | E |
-| Hidden door | (104, 46), the undercroft's east wall | door with a basalt face (a Door, its model rock) | the undercroft | E from inside; from the tunnel side its use prompt shows only within 2 m (it looks like the rock round it) |
-| Tunnel hatch | (118, 66), behind the tuff plug | door, planks | the tunnel | E |
-| Postern | (112, 24) | sally door (`[mech-3]`: closes by itself after 4 s) | the outer ward | E |
+| Id | Mechanism | Barred from | Opened by |
+|---|---|---|---|
+| G1 leaves | double door, oak_iron | the gate yard | E; Meltdown Beam |
+| G2 outer portcullis | portcullis, iron | - | its lever in G2's chamber |
+| G2 inner portcullis | portcullis, iron | - | its lever in G2's chamber |
+| G2 leaves | double door behind the inner portcullis, oak_iron | the middle ward | E; Meltdown Beam |
+| G3 portcullis | portcullis, iron | - | its lever in G3's chamber |
+| The postern | door, oak_iron | the middle ward | E |
+| The kitchen's door | door, oak_iron | the hall's spiral | E |
+| The mage tower's ground door | door, oak_iron | the tower | E |
+| The mage tower's upper door | door | - | E |
 
-**As built (`[castle-2]`, `[castle-5]`, in part; no wire value changed).** `FortPlan::gates` lists 3 portcullises:
-G2's outer (lever in the murder room), G2's inner (lever in the winch room, the Great Winch's place until `[mech-3]`)
-and G3's (lever in its murder room). Each lever stands 3.3 m or more from its gate. G2's grooves stand 6 m apart with
-5 murder holes of 0.5 m between them; G3's groove is before the turn, with 2 holes over the turn. Doors: G1's 2 leaves,
-G2's 2 leaves past its inner portcullis and the postern, oak bound with iron (6.5: a blast does not break them,
-Meltdown Beam does), standing open inward. One bar each on G1, G2 and the postern (`TemplateMechanism::barFor`;
-`sim::DoorBar`, `sim::BarLever`): while the bar is thrown, `sim::ApplyUse` answers `Locked` from the outer side; the
-prompts are `[E] Bar the door` / `[E] Draw the bar` (a session client draws a bar's prompt as a lever's). G1 has a fixed timber bridge until `[mech-3]`. Counts before
-the rooms: 14 mechanisms, 48 prop spots, 14 lights; the join's baseline is 73 entities, 11.9 KiB (m). G2's and G3's jambs beside the
-grooves are ashlar and reach the passage's face (until 2026-12-08 a 0.25 m strip of granite stood between each notch and
-the passage, open only in the groove, so a bot in G3's notch was shut in). With the rooms, the cauldrons and the bell's rope the template has 23 mechanisms. Not built: G3's
-door, the keep's door and drawbridge, the sanctum, undercroft and hidden doors, the tunnel hatch, the tower, Horn, hall
-and chapel doors, the well's mana, the defend bots' use of bars, cauldrons and the bell. The repair patch's scaffold
-stands as voxels with no mechanism.
+8 leaves, 5 bars, 3 portcullises with 3 levers, 3 cauldrons and the bell's rope make 23 mechanisms. The template finds
+them in `FortPlan::gates`, `leaves`, `cauldrons` and `bellRope`. G2's grooves stand 5.5 m apart, with 3 murder holes of 0.5 m
+between them; G3 has 1 groove and 1 hole. The chamber over each passage lies at the ward wall's walk, with a door into each gate
+tower; each tower has a door onto the wall's walk. Each lever stands 3 m or more from its gate. While a bar is thrown,
+`sim::ApplyUse` answers `Locked` from the outer side (`TemplateMechanism::barFor`, `sim::DoorBar`, `sim::BarLever`); the
+prompts are `[E] Bar the door` and `[E] Draw the bar`. The jamb beside each groove is ashlar (`FortPlan::jambs`): blasted, it
+leaves a way round the bars (R1). Not built: G3's door, the keep's, the sanctum's and the towers' doors, a drawbridge and
+the winches (`[mech-3]`).
 
 ### Crates, barrels and movable objects (48 props)
 
-| Ward | Props | Use |
+| Place | Props | Use |
 |---|---|---|
-| Barbican | 2 beams, 2 barrels | block the spur wall's gap |
-| Gatehouse and hoardings | 8 stone baskets (a 0.5 m stone prop) | thrown down through murder holes and hoarding slots |
-| Outer ward | 6 crates, 5 barrels, 6 planks, 3 beams, 3 ladders, 1 cart, 1 hay wagon (the supply stacks by the lean-tos, the scaffold's site) | barricade material for a breach; attackers stack crates and set planks to climb |
-| Core | 4 crates, 3 barrels, 2 tables | close the G3 door from inside, block the chute's seat |
-| Keep | 2 crates (the upper hall) | block the sanctum stair |
-| Total | 48 | - |
+| The gate yard | 4 crates, 4 planks, 2 beams, 1 cart, 1 hay wagon | barricades for a breach; attackers stack crates and set planks to climb |
+| The second terrace | 3 barrels | cover at the foot of G2's wall |
+| The middle ward | 4 crates, 3 barrels | close G2 and the postern from inside |
+| The upper ward | 4 crates, 3 ladders, 2 tables in the hall | close G3 and the hall |
+| The keep | 2 crates in the guard hall | block the sanctum's stair |
+| Total | 33 | the cap is 48 |
 
 ### Ropes (24)
 
@@ -800,21 +776,18 @@ At most 24 ropes live at once; a grapple over the cap is refused (`HUD: TOO MANY
 
 | Spot | Where | Material | Breaks by | Becomes |
 |---|---|---|---|---|
-| `f` the filled-in old gate | north curtain (68, 0) | brick 2.5 in a granite arch | about 14 blasts | a 3 m breach into the outer ward |
-| `r` the repair patch | east curtain (112, 12) | brick, with its scaffold (fortress.md H1) | 4-6 blasts, or climb the scaffold | a breach or a way onto the walk |
-| `g` the drain grate | north curtain (104, 0), 2 m over the scarp's top | iron grate in a granite frame (fortress.md L1) | a power-9 shot or Meltdown Beam on the frame | a crawl into the outer ward's cellar |
-| `h` the hoardings | the curtain by the barbican and G2 | planks on wood putlogs | 1 blast per bay; cut the putlogs | the gallery falls; the walk behind opens |
-| `m` the shored bay (the mine) | north curtain (40, 0), T1's side | ashlar bay on 2 wood props over `tuff` | the mine (R4), then 2 blasts on the props | the bay falls into a rubble ramp (designed neck, 24 576 voxels) |
-| `l` the latrine chute | core's south wall (60, 48) | 1 m shaft, a plank seat | 1 blast on the seat | a way into the hall |
+| `f` the filled-in old gate | north curtain, terrace 2 | brick 2.5 in a granite arch | about 14 blasts | a breach 2.5 m wide into the lower ward |
+| `r` the repair patch | north curtain, the gate yard | brick in the outer face, a gap in the parapet | blasts, or spell stairs to the gap | a breach, or a way onto the walk |
+| `g` the drain | north curtain, terrace 2 | an iron grate in a granite frame, an oak bulkhead behind it | a power-9 shot or Meltdown Beam on the frame | a crawl into a room under terrace 2, a spiral up |
+| `m` the shored bay | north curtain, terrace 4 | an ashlar bay 2 m wide on 2 wood props over a cellar in tuff | the mine (R4), then 2 blasts on the props | the bay falls as one piece |
+| `l` the latrine chute | the upper ward's wall behind the hall | a 1 m shaft, a plank seat | 1 blast on the seat | a way into the hall |
+| `w` the timber walkway | terrace 4 to the walk of G2's wall | planks on 2 wood struts | 2 blasts on the struts | the defenders' short line is cut |
+| `t` the tunnel's plug | the south slope | tuff | 2-3 blasts | the way to the cistern |
 | Rubble cores | every curtain run | ashlar faces over rubble_core | Meltdown Beam into a face (fortress.md N6) | a slump into a ramp |
-| The timber keep stair | (88-92, 36-40) | wood posts, planks | 1-2 blasts on a post | the door is 8 m up (N5) |
-| The Horn walkway | (14-24, 24-32) | planks on 2 wood struts | 2 blasts on the struts | the defenders' short line is cut |
 
-As built (`[castle-2]`, `[castle-3]`): the shored bay is 2 m wide, not 3 (a 3 m bay of the 8.8 m curtain weighs over
-45 000 voxels), at x 39-41; the forge lean-to moved to x 43-49. There is no listening gallery yet. The repair patch has
-no scaffold yet. The drain stands at x 104; its room lies 6 m inside the curtain. A basic blast frees the shored bay
-and the Horn walkway each as one piece under 45 000 voxels (`Hollowkeep.CuttingTheShoredBaysPropsDropsTheBay`,
-`Hollowkeep.CuttingTheHornWalkwaysStrutsDropsItsDeck`).
+A basic blast frees the shored bay and the walkway each as one piece under 45 000 voxels
+(`Hollowkeep.CuttingTheShoredBaysPropsDropsTheBay`, `Hollowkeep.CuttingTheWalkwaysStrutsDropsItsDeck`). Not built: the
+hoardings, the listening gallery, the repair patch's scaffold.
 
 ### Other interactions
 
@@ -831,7 +804,7 @@ and the Horn walkway each as one piece under 45 000 voxels (`Hollowkeep.CuttingT
 **As built (`[castle-5]`, in part; no wire value changed).** Cauldrons and the bell's rope are Lever-kind mechanisms
 with no link and the scene tag `sim::FreeLever` (`sim::ApplyUse` answers `None`); the server acts on their throw by
 their place in the template (`TemplateMechanism::cauldron`, `bell`).
-- Cauldrons (`voxel::FortPlan::cauldrons`): 2 in G2's murder room, 1 in G3's. In `Live` (and in `Muster` for the
+- Cauldrons (`voxel::FortPlan::cauldrons`): 2 in G2's chamber, 1 in G3's. In `Live` (and in `Muster` for the
   defenders) a throw of a full cauldron queues
   `sim::CauldronCast`: a Pitchfall of no player (no mana) from the hole straight down. It is empty for 1200 ticks.
 - The bell (`voxel::FortPlan::bellRope`, a rope under it): a defender's pull in `Muster` or `Live` rings it
@@ -845,18 +818,14 @@ their place in the template (`TemplateMechanism::cauldron`, `bell`).
 
 ### Counts per ward
 
-| Ward | Mechanisms | Props | Ropes | Lights | Weak spots |
-|---|---|---|---|---|---|
-| Barbican and G1 | 5 (drawbridge, its winch, 2 leaves, 1 bar) | 4 | 2 + 0-2 grapples | 2 | hoardings |
-| G2 | 9 (2 portcullises, the Great Winch, the lever, 2 leaves, 1 bar, 2 cauldrons) | 8 stones | 2 | 3 | - |
-| Outer ward | 9 (6 tower doors, the postern and its bar, the crane's treadwheel) | 25 | 1 + 3 ladders + 0-6 grapples | 2 | f, r, g, m, rubble cores |
-| G3 and the core | 12 (portcullis, lever, door, bar, cauldron, hall, chapel, Horn door and bar, bell, well windlass, the keep hoist's winch) | 9 | 3 + 1 ladder | 4 | l, the Horn walkway, the keep stair |
-| Keep and tunnel | 9 (drawbridge, its winch, door, bar, sanctum door, undercroft door, hidden door and its bar, the tunnel hatch) | 2 | 2 + 2 ladders | 3 | - |
-| Total | 44 | 48 | at most 24 | 14 | 9 |
+| Ward | Mechanisms | Props |
+|---|---|---|
+| Lower | 3 (G1's 2 leaves and bar) | 15 |
+| Middle | 11 (G2's 2 portcullises, 2 levers, 2 leaves, bar and 2 cauldrons; the postern and its bar) | 7 |
+| Upper | 9 (G3's portcullis, lever and cauldron; the kitchen's and the mage tower's ground door with their bars; its upper door; the bell's rope) | 11 |
+| Total | 23 (cap 48) | 33 (cap 48) |
 
-Join cost (e): 44 mechanism baselines at 200 B-1.5 KiB (about 30 KiB) and 48 prop baselines; `[castle-5]` measures
-the `Join:` line. In a fight: `MechanismMove` 16 B per use (8-16 B/s per client), charged to the 12 kB/s entity
-budget and never refused.
+The plan has 25 to 28 lights (the cap is 28) and no ropes yet (`[castle-9]`).
 
 ## Siege simulation
 
@@ -877,8 +846,8 @@ set in under 1 s (e) more.
 As built (`[castle-3]`, `[castle-4]`): `FortPlan::closed`, `wards`, `routes`, `defences` and `outside` feed the checks
 `unsealed`, `blocked routes` and `slow defences` (`BenchCheck::Sealed`, `Route`, `Interior`), each with a planted
 fault in `Bench.TheSiegeChecksFireOnAnOpenGateABlockedRouteAndAFarDefence`. The sealed check walks from the camp and
-from 8 points round the castle, climbs a jump's height (`BenchOptions::jumpStep` 1.0 m) and needs 1.875 m of head room
-(`walkHead`). Routes R1-R5 reach their goal; R6 needs Updraft and is not walked.
+from 11 points round the castle, climbs a jump's height (`BenchOptions::jumpStep` 1.0 m) and needs 1.875 m of head room
+(`walkHead`). Routes R1 to R5 and R6b reach their goal; R6 needs Updraft and is not walked.
 
 ### Bots
 
@@ -911,12 +880,20 @@ reached). A stairs step with no room straight out searches one flight of up to 9
 the top shifted up to 1 m along the wall, the run and the body's way onto it clear, the foot reachable on foot) and
 climbs it in a straight line.
 
-The first siege matrix (2026-12-09, one attacker, unopposed, no loss; every run `hashes equal`): R1 43.6 s (31
-blasts), R2 29.2 s (38 blasts, 2 stairs), R4 42-61 s between runs (89-96 blasts, 2-5 stairs), R5 15.9 s (7 blasts);
-ROADMAP "Now" holds the table. R3 does not reach the sanctum: its flight up the east wall stands, the bot climbs it to
-the top's landing (y 28.6 of 29.5) and then stays beside a wooden structure (wood, at least 3 m high and 1.5 m thick)
-that its walk's path to the ward goes through. Open: why the walk sees a way there (a door the walk takes as open, or
-a gap at another z), and R3 to the sanctum.
+Since 2026-12-16, for the castle on its spur:
+
+- A walk never drops through ground: a slope over a tunnel is no way into it (`sim::FindWalkPath`).
+- A walk under 40 m that fails, or that goes a long way round, is tried on the 0.25 m grid. The shorter walk wins.
+- A breach is open when a short walk leads through it. A walk round the castle by another gate does not count.
+- With no shot that carves for 3 s, the bot takes any voxel of the breach that it sees, and last the stub on the floor.
+  With none in reach for 10 s, the step is done.
+- A stair of more than 9 m straight out becomes one slanted flight when the hill gives it a foot. A foot that no walk
+  reaches is replaced by one on the bot's own floor.
+
+The siege matrix on the spur (2026-12-16, one attacker, unopposed, 5 % loss; every run `hashes equal`): R1 49 s,
+R2 about 122 s (4 of 6 runs) or 285 s (2 of 6), R3 57 s, R4 126 s, R5 20 s to the sanctum. In a slow R2 run, pieces of
+the outer portcullis stay in the passage of G2 and the bot goes back to its stairs twice.
+The old castle's matrix is in ROADMAP "Now" of 2026-12-09.
 
 ### The tool
 
@@ -983,6 +960,8 @@ sanctum`; the two logs go into one `g30.log`. About 9 min.
 | `[castle-8]` | The event in the open world: the event zone on the world server (a fixed 72-chunk window round the dome, loaded within 300 m, the Hollowkeep template), the hand-over at the band by a zone transfer, the loose leash (`ChunkData` from the edit store past the zone's window), rules by zone, the dome guard, the dome shell and the banner poles, the offline HUD line, the reset in place | `[castle-7]`, `[world-2b2]` and `[world-3]` merged | `kFortGoldenHash` (the poles; `buildHash`); no protocol change (e) | 6-8 days | `EventZone.*` net tests (a walk-in transfers at the band with no correction, a cast from outside is refused, the reset brings the pristine castle back to a client in view); a `vortex_server --session=world.session` drill: 2 bots walk from the village to the castle, claim, fight and walk out, with `hashes equal`, `Entities: ... agree` and the store use logged; the reset's time and bytes measured | Built in part (2026-12-04, not reviewed): "The event in the open world as built"; the event zone, the hand-over, rules by zone, the dome guard, the loose leash, the reset in place, the drill; no protocol change; the dome shell, the poles and the HUD line are open | - | [as built](../history/castle-siege/as-built-2026-12-07.md) |
 | `[castle-9]` | Siege kit and ropes: G1's and the keep's drawbridges, the Great Winch, the postern, the crane, the keep hoist, the chains, rope ladders and grapples | `[mech-2]` session part, `[mech-3]`, `[mech-5]` climb volumes | `[mech-2]`, `[mech-3]` protocols; `kPlayerRuleRevision` 7 with `[mech-5]` | 5-7 days after its dependencies | rope and winch drills with bots; G29 with chains cut; `Movement.NoCorrectionAbove2cmOnFlatGround` stays at 0 | Designed | - | - |
 | `[castle-11]` | The castle on its hill: a terrace per ward with retaining walls, heights over each terrace, joints from the real levels, the frame from the hill, walls free of the hill, routes round the terraces | `[castle-8]` | `kFortGoldenHash`, `kLandStructuresGoldenHash` (`buildHash`); no protocol change | 3-4 days | the fort bench clean on the world map (`face banked` under buried); `Fort.*` with the terraces; `Bench.BuriedFiresOnACurtainBankedByTheLand` | Built (2026-12-10, not reviewed): "The castle on its hill" | - | - |
+| `[castle-12]` | The hill falls to the castle in banks: each terrace edge that meets the land banks the hill (1 in 1 in earth, 2 in 1 in rock), edges between wards stay sheer, lower records first, the bench's `hill cut sheer` | `[castle-11]` | `kFortGoldenHash`, `kLandStructuresGoldenHash` (`buildHash`); no protocol change | 1-2 days | `Fort.TheHillMeetsTheTerracesInBanksNotSheerCuts`, `Fort.WallsAndTowersStandOnTheirGround`, `Bench.BuriedFiresOnATerraceCutSheerIntoTheHill`; the fort bench clean on the world map; G30 both runs | Built (2026-12-11, not reviewed): "The castle on its hill" 8 | - | - |
+| `[castle-13]` | The castle on its spur: the gate faces down the spur, 7 terraces on the contours, 3 wards, a curtain that bends with the hill, the shield wall and the keep uphill; the shell first, then the rooms, the siege routes and the flooded cave way | `[castle-12]` | `kFortGoldenHash`, the land golden hashes (`buildHash`); no protocol change | - | the owner accepts the pictures of the shell; then G30 and the castle tests pass | Shell built 2026-12-15 (the owner accepted its shape); rooms, gates, hidden ways and siege routes built 2026-12-16, not reviewed; the cave way not started | - | [the layout before it](../history/castle-siege/layout-v2-2026-12-16.md) |
 | `[castle-10]` | Tuning and polish: the full matrix, the uneven-fight targets, the spawn points' places, the compass's lifetimes | `[castle-8]` | none | 3-4 days | the targets of "The tuning loop" met or the owner accepts the gap | Designed | - | - |
 
 Order: `[castle-1]` to `[castle-4]` first, so the simulation tunes the layout before the interactions and rules land.

@@ -47,7 +47,7 @@ export namespace vortex::sim {
         std::vector<CastlePoint> defenders;    ///< D1-D4
         std::vector<glm::vec3> attackers;      ///< A1-A5
     };
-    /// @brief The event's plan of a fort plan (world metres through FortFramePoint).
+    /// @brief The event's plan of a fort plan (world metres).
     CastleEventPlan MakeCastleEventPlan(const voxel::FortPlan& plan);
 
     struct CastleEventRules {
@@ -271,7 +271,7 @@ export namespace vortex::sim {
     struct SiegeCompassPlan {
         std::vector<CastleRoom> breaches;      ///< the weak spots and the gates' jambs: open when half their colliders are gone
         std::vector<CastleRoom> gates;         ///< G1, G2, G3, the postern: an operation that meets one is an attack on it
-        std::vector<CastleRoom> wards;         ///< the barbican, the outer ward, the core, the keep, the tunnel
+        std::vector<CastleRoom> wards;         ///< the gate yard, the lower and middle wards, the upper ward, the keep, the tunnel
         std::vector<WallBay> bays;             ///< the wall runs in 4 m bays; a breach mark's place is breaches.size() + bay
         CastleRoom plug;                       ///< the tunnel's tuff plug
         CastleRoom mine;                       ///< the mine's tuff band
@@ -291,7 +291,7 @@ export namespace vortex::sim {
         /// it or of its lever. A gate whose box, grown by 2 m, holds `at` is marked for 10 s.
         void OnGateTouch(const glm::vec3& at, uint32_t tick);
         /// @brief [castle-5] The bell was rung at `tick` (castle-siege.md "Other interactions"): for kBellTicks every living
-        /// attacker inside the curtain (a ward but the barbican) is a Ward mark of its own (place kBellPlace + k, count 1, at
+        /// attacker inside the curtain (a ward but the gate yard) is a Ward mark of its own (place kBellPlace + k, count 1, at
         /// its feet, at most kBellMarks), moved every 30 ticks.
         void OnBell(uint32_t tick);
         bool Ringing(uint32_t tick) const { return tick < m_BellUntil; }

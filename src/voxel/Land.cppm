@@ -65,15 +65,15 @@ export namespace vortex::voxel {
      * that bake or sample differently refuse each other.
      */
     inline constexpr uint64_t kLandBakeGoldenHash = 0x90a1458c7d9c497eull;
-    inline constexpr uint64_t kLandStarterGoldenHash = 0x3518dcab484973e2ull;
+    inline constexpr uint64_t kLandStarterGoldenHash = 0x674b032231265106ull;
     inline constexpr uint64_t kLandSamplingGoldenHash = 0xe944c2b4823f66dcull;
     /// @brief Pins Hollowkeep's plan and its stamped voxels on `Fort.GoldenHash`'s test map (vortex.voxel:fort, fortress.md).
-    inline constexpr uint64_t kFortGoldenHash = 0xb8fef6bdea325a73ull;
+    inline constexpr uint64_t kFortGoldenHash = 0x767720d42b201bc3ull;
     /// @brief Pins the wayside structures' plan and their stamped voxels on `LandStructures.GoldenHash`'s test map, and the
     /// goblin dungeon's plan in its cave (vortex.voxel:landstructures, land.md "Wayside structures", "The goblin dungeon").
-    inline constexpr uint64_t kLandStructuresGoldenHash = 0xabcb486db194f915ull;
+    inline constexpr uint64_t kLandStructuresGoldenHash = 0x83f18057fe691eebull;
     /// @brief Pins the smugglers' trail and their camp on `GangRoutes.GoldenHash`'s test map (enemies.md "[foe-4] as built").
-    inline constexpr uint64_t kLandSmugglersGoldenHash = 0xbd3c180342fb0358ull;
+    inline constexpr uint64_t kLandSmugglersGoldenHash = 0x10ea05c8fd1e957aull;
     inline constexpr uint64_t kLandGoldenHash = kLandBakeGoldenHash ^ (kLandStarterGoldenHash * 3) ^ (kLandSamplingGoldenHash * 5) ^
                                                 (kFortGoldenHash * 7) ^ (kLandStructuresGoldenHash * 11) ^ (kLandSmugglersGoldenHash * 13);
 
@@ -181,13 +181,20 @@ export namespace vortex::voxel {
         float keepGround = 0.0f;            ///< the keep pad's level
         float gateGround = 0.0f;            ///< the gatehouse pad's level (the bridge's deck, the castle road's end)
         int gate = 0;                       ///< the direction (0..23) of the gate, the neck and the approach
-        std::array<float, kSiteDirections> curtain{};   ///< the curtain wall's radius (metres) per direction
+        std::array<float, kSiteDirections> curtain{};   ///< the curtain's distance from the keep's point (metres) per direction
         std::array<float, kSiteDirections> inner{};     ///< the inner wall's radius (metres) per direction
         float searchCost = 0.0f;            ///< the search's score (lower is better)
     };
 
     /// @brief The unit vector (x, z) of site direction k (0..23), from a fixed table: no libm function.
     glm::vec2 LandSiteDirection(int k);
+
+    /// @brief Hollowkeep's curtain (castle-siege.md "The castle on its hill"): its corners in the site's frame (metres from
+    /// the keep's point, x along the gate's axis, z a quarter turn from it), from the front's north end round the north
+    /// flank, the shield wall uphill and the south flank to the front's south end. The walls bend with the spur.
+    inline constexpr float kLandCastleOutline[14][2] = {{46.0f, -29.0f},  {30.0f, -35.0f},  {12.0f, -37.0f}, {-8.0f, -40.0f}, {-28.0f, -41.0f},
+                                                        {-38.0f, -37.0f}, {-42.5f, -9.0f}, {-37.0f, 15.0f}, {-27.0f, 32.0f}, {-12.0f, 38.0f},
+                                                        {6.0f, 33.0f},    {20.0f, 24.0f},   {34.0f, 11.0f},  {47.0f, -4.0f}};
 
     /// @brief The site direction (0..23) nearest to (dx, dz).
     int LandSiteNearestDirection(float dx, float dz);

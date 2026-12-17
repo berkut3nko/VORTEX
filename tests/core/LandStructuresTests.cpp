@@ -294,14 +294,14 @@ TEST(LandStructures, WaysideFillGoldenHash) {
     const uint64_t hash =
         PlansHash({LandStructureKind::RuinedHall, LandStructureKind::WoodcutterCamp, LandStructureKind::ShepherdHut, LandStructureKind::StoneRing});
     std::printf("Wayside fill golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x0386a2c2e05e72bbull);
+    EXPECT_EQ(hash, 0xa7220eaf1327ab6bull);
 }
 
 // The lived-in kinds (settlements.md "New kinds"): their plans are pinned.
 TEST(LandStructures, LivedInKindsGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::House, LandStructureKind::Garden, LandStructureKind::Field, LandStructureKind::Pen});
     std::printf("Lived-in kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x76e57ccb68d3a2bcull);
+    EXPECT_EQ(hash, 0x0845a4a41a88bafbull);
 }
 
 // settlements.md "Rules for every site" 3: outside its cluster a landmark kind keeps 300 m from itself, and clusters of
@@ -323,8 +323,14 @@ TEST(LandStructures, KindsAndRolesKeep300mOutsideTheirCluster) {
                 EXPECT_EQ(a.role, b.role);
                 // The village ring's arcs stand round the whole village: 2 of them may lie across it from each other.
                 const bool ring = a.kind == LandStructureKind::VillageWall || b.kind == LandStructureKind::VillageWall;
-                EXPECT_LT(d, a.role == LandRole::Village ? (ring ? 400.0f : 240.0f) : 80.0f)
+                // A shrine's footpath runs to a road up to 150 m away.
+                EXPECT_LT(d, a.role == LandRole::Village ? (ring ? 400.0f : 240.0f) : (a.role == LandRole::Shrine ? 160.0f : 80.0f))
                     << LandStructureName(a.kind) << " and " << LandStructureName(b.kind) << " of one cluster";
+                continue;
+            }
+            // Tally shrines stand closer together; their footpaths keep no distance (structures.md "Placement").
+            if (a.role == LandRole::Shrine && b.role == LandRole::Shrine) {
+                if (a.kind == LandStructureKind::TallyShrine && b.kind == a.kind) EXPECT_GE(d, 150.0f) << LandStructureName(a.kind);
                 continue;
             }
             if (a.kind == b.kind && !lived(a.kind)) EXPECT_GE(d, 300.0f) << LandStructureName(a.kind);
@@ -371,7 +377,7 @@ TEST(LandStructures, VillageKindsGoldenHash) {
         PlansHash({LandStructureKind::Longhouse, LandStructureKind::Smithy, LandStructureKind::Market, LandStructureKind::VillageGate,
                    LandStructureKind::Barn, LandStructureKind::Chapel});
     std::printf("Village kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x766cc7c0514f4c6bull);
+    EXPECT_EQ(hash, 0x8ea154513730d3c4ull);
 }
 
 // settlements.md "The town planner": the plaza stands on the spawn with nothing within 4 m of it over its paving; the village
@@ -439,7 +445,7 @@ TEST(LandStructures, EveryLivedInRoomIsFurnishedAndLit) {
 TEST(LandStructures, GoblinDungeonGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::GoblinDungeon});
     std::printf("Goblin dungeon golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x18189f0daed0e390ull);
+    EXPECT_EQ(hash, 0x1addbca805cafad2ull);
 }
 
 // In a cave the goblin mine stands in the chamber, its shift hall's floor on the tunnel's floor, and names the floors the
@@ -606,7 +612,7 @@ TEST(LandStructures, SummitTowerIsTheSameOnTwoBakes) {
     EXPECT_EQ(flat, FortPlanHash(PlanSummitTower(m, 0.125f, {10.0f, -4.0f}, 1, 12.0f, 10.5f).plan));
     const uint64_t pinned = hash * 0x100000001b3ull ^ flat;
     std::printf("Summit tower golden hash: 0x%016llxull\n", static_cast<unsigned long long>(pinned));
-    EXPECT_EQ(pinned, 0xef43a4eb24b4dbb0ull);
+    EXPECT_EQ(pinned, 0x5b54338921edf939ull);
 }
 
 // summit-tower.md "The site": one tower on the map's landmark, a Landmark of the summit's role, no other site within the
@@ -643,7 +649,7 @@ TEST(LandStructures, TheSummitTowerStandsOnTheLandmark) {
 TEST(LandStructures, VillageRingGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::VillageWall});
     std::printf("Village ring golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x07f468ec4ad2d562ull);
+    EXPECT_EQ(hash, 0x8a2878e529325a2eull);
 }
 
 // The ring closes the village: 8 arcs or fewer of it 70 m out or more, at least one gate or breach named for the reach
@@ -776,7 +782,7 @@ TEST(LandStructures, TallyShrineIsTheSameOnTwoBakes) {
         EXPECT_EQ(plan.sites[n].at, w.plan.sites[n].at) << n;
     }
     std::printf("Tally shrine golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x406a11b36d0c4feaull);
+    EXPECT_EQ(hash, 0x4c807d3e42a9b114ull);
 }
 
 // structures.md "The tally shrine": each layout leaves its device places (2, 4 or 3 niches of the element pair in turn,
@@ -902,8 +908,12 @@ TEST(LandTint, TexelsWhereStructuresMeetTheGroundCarryTheMark) {
             for (int k = -1; k <= 1; k += 2) {
                 const float beside = LandTintTexel(tint, x + k, z).a;
                 if (beside == kLandTintBuilt) continue;
-                const float wx = tint.corner.x + (float(x + k) + 0.5f) * texel, wz = tint.corner.y + (float(z) + 0.5f) * texel;
-                EXPECT_NEAR(beside, LandHeight(*w.map, w.land, wx, wz) + kLandTintFade, 1.5f);
+                // The texel's height is the mean of its ground: at the foot of a bank its middle lies metres off it.
+                const glm::vec2 lo = tint.corner + glm::vec2(float(x + k), float(z)) * texel;
+                float ground = 0.0f;
+                for (int n = 0; n < 16; ++n)
+                    ground += LandHeight(*w.map, w.land, lo.x + (float(n % 4) + 0.5f) * texel / 4.0f, lo.y + (float(n / 4) + 0.5f) * texel / 4.0f) / 16.0f;
+                EXPECT_NEAR(beside, ground + kLandTintFade, 1.5f) << "at " << lo.x << ", " << lo.y;
             }
         }
     int open = 0;

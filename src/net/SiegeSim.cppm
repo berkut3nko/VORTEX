@@ -101,9 +101,10 @@ export namespace vortex::net {
         bool m_HasPath = false;
         uint8_t m_LastButtons = 0;
         // A breach or a stair cast in flight.
-        uint32_t m_CastTick = 0, m_CheckTick = 0, m_Casts = 0;
+        uint32_t m_CastTick = 0, m_CheckTick = 0, m_Casts = 0, m_ShotTick = 0, m_SlantTick = 0;
         std::optional<glm::vec3> m_StairsEnd;   ///< the top of the last stairs cast: climbed before the next cast
         std::optional<std::pair<glm::vec3, glm::vec2>> m_StairsFoot;   ///< a single flight's foot and heading, found round the top
+        bool m_FootUnreached = false;           ///< no walk leads to the foot straight out from the top
         glm::vec3 m_BreachFrom{0.0f};
         uint32_t m_BreachStart = 0;
         bool m_Rework = false;                  ///< back at a breach the body did not pass: open at half of what is left

@@ -56,7 +56,8 @@ namespace vortex::sim {
                 return ok;
             }
 
-            /// The highest standing floor in the cell from y + up down to y - down.
+            /// The highest standing floor in the cell from y + up down to y - down; none under ground that does not stand (a
+            /// steep slope over a tunnel is no way into it).
             std::optional<int> Floor(int cx, int cz, int y, int up, int down) {
                 const int mid = m_S.cell / 2;
                 for (int f = y + up; f >= y - down; --f) {
@@ -64,6 +65,7 @@ namespace vortex::sim {
                     if (!Solid({cx * m_S.cell + mid, f - 1, cz * m_S.cell + mid}) && !Solid({cx * m_S.cell + mid - 1, f - 1, cz * m_S.cell + mid - 1}))
                         continue;
                     if (Stands(cx, cz, f)) return f;
+                    if (f <= y - m_S.climb) return std::nullopt;
                 }
                 return std::nullopt;
             }

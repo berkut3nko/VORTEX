@@ -381,10 +381,10 @@ TEST(EventZone, TheResetIsSpreadOverTicksAndEveryChunkComesBack) {
     const glm::vec2 centre = w.event.domeCentre;
     StandAt(f, bot, centre + glm::vec2(0.0f, 80.0f));
     ASSERT_EQ(f.server.ZoneOfSlot(slot), f.server.EventZoneId());
-    // A gold slab of 15 x 15 m round a point 70 m south of the centre: in the dome, in the client's window, many chunks.
+    // A gold block of 15 x 15 m round a point 70 m south of the centre: in the dome, in the client's window, 2 layers of chunks.
     const glm::vec3 feet = f.Ground(slot, centre.x, centre.y + 70.0f);
     const glm::ivec3 v = f.server.SimulationOf(slot).World().WorldToVoxel(glm::dvec3(feet));
-    const glm::ivec3 lo = v - glm::ivec3(60, 0, 60), hi = v + glm::ivec3(60, 6, 60);
+    const glm::ivec3 lo = v - glm::ivec3(60, 0, 60), hi = v + glm::ivec3(60, 36, 60);
     const glm::ivec3 cLo = voxel::VoxelToChunk(lo), cHi = voxel::VoxelToChunk(hi);
     const net::SyncBox spot{cLo - glm::ivec3(1), cHi - cLo + glm::ivec3(3)};
     const voxel::WorldHashResult pristine = f.server.HashOver(spot);

@@ -51,17 +51,21 @@ namespace vortex::voxel {
         return nullptr;
     }
 
-    float FortLift(const FortPlan& plan, float x, float z) {
-        for (size_t i = plan.pads.size(); i-- > 0;) {
-            const FortPad& p = plan.pads[i];
-            if (x >= p.lo.x && x <= p.hi.x && z >= p.lo.y && z <= p.hi.y) return p.lift;
-        }
-        return 0.0f;
+    glm::vec2 FortPadPoint(const FortPad& pad, glm::vec2 design) { return pad.to + QuarterTurn(design - pad.from, pad.turn); }
+
+    glm::vec3 FortPlanPoint(const FortPlan& plan, glm::vec3 f) {
+        const glm::vec2 p = plan.frameOrigin + plan.east * f.x + plan.south * f.z;
+        return glm::vec3(p.x, plan.base + f.y, p.y);
     }
 
     glm::vec3 FortFramePoint(const FortPlan& plan, glm::vec3 f) {
-        const glm::vec2 p = plan.frameOrigin + plan.east * f.x + plan.south * f.z;
-        return glm::vec3(p.x, plan.base + f.y + FortLift(plan, f.x, f.z), p.y);
+        for (size_t i = plan.pads.size(); i-- > 0;) {
+            const FortPad& pad = plan.pads[i];
+            if (f.x < pad.lo.x || f.x > pad.hi.x || f.z < pad.lo.y || f.z > pad.hi.y) continue;
+            const glm::vec2 p = FortPadPoint(pad, {f.x, f.z});
+            return FortPlanPoint(plan, {p.x, f.y + pad.lift, p.y});
+        }
+        return FortPlanPoint(plan, f);
     }
 
     float FortGroundAt(const FortPlan& plan, float x, float z, float natural) {
@@ -110,6 +114,8 @@ namespace vortex::voxel {
         case FortPart::WeakSpots: return "weak-spots";
         case FortPart::Tunnel: return "tunnel";
         case FortPart::Interiors: return "interiors";
+        case FortPart::KeepWall: return "keep-wall";
+        case FortPart::Terraces: return "terraces";
         }
         return "?";
     }
@@ -131,6 +137,7 @@ namespace vortex::voxel {
                 hs.Put(uint64_t(r.corners) | uint64_t(r.fill) << 8 | uint64_t(r.cover) << 16);
                 for (int i = 0; i < int(r.corners); ++i)
                     for (const float f : {r.points[size_t(i)].x, r.points[size_t(i)].y, r.points[size_t(i)].z}) hs.PutFloat(f);
+                for (const float run : r.runs) hs.PutFloat(run);
             }
             if (r.shape == FortShape::Cavern) hs.Put(uint64_t(r.fill) | uint64_t(r.cover) << 8);
             hs.Put(uint64_t(uint32_t(r.min.x)) | uint64_t(uint32_t(r.min.y)) << 32);
@@ -188,6 +195,22 @@ namespace vortex::voxel {
             s.foot = r.lo;
             s.top = r.hi;
             s.phase = isKeep ? 7 : 0;
+            if (!isKeep && r.walkLeft > -1.0e29f && r.walkRight > -1.0e29f && r.walkLeft != r.walkRight) {
+                // 2 wall walks at 2 heights: each one's landing is the half of the tower on its side, so the stair turns
+                // until the step at each landing's height lies on that landing's half.
+                const auto middle = [&](float level, int phase) {   // the sine of the step's middle from the block's axis
+                    const int k = ((int(std::floor((level - r.lo) / 0.25f + 0.5f)) - 1 - phase) % 12 + 12) % 12;
+                    return kTurn[k][1] + kTurn[(k + 1) % 12][1];
+                };
+                float best = -1.0e30f;
+                for (int phase = 0; phase < 12; ++phase) {
+                    const float share = std::min(middle(r.walkLeft, phase), -middle(r.walkRight, phase));
+                    if (share > best + 1.0e-3f) {
+                        best = share;
+                        s.phase = phase;
+                    }
+                }
+            }
         }
         return s;
     }
@@ -239,16 +262,18 @@ namespace vortex::voxel::fortplan {
         Frame();
         Terrain();
         Walls();
-        Blocks();
-        Gatehouse();
-        Gates();
-        Keep();
         Stairs();
+        Blocks();
+        KeepTower();
+        Pads();
+        Gatehouses();
         Walkway();
         Hall();
         LeanTos();
         Market();
         WeakSpots();
+        Undercroft();
+        SecretStair();
         Kitchen();
         Jail();
         Armory();
@@ -268,15 +293,12 @@ namespace vortex::voxel::fortplan {
     // A box in plan metres (x, z in the frame, heights over the floor).
     void FortPlanner::fbox(float x0, float z0, float x1, float z1, float y0, float y1, uint8_t id) {
         const glm::vec2 a = P(x0, z0), b = P(x1, z1);
-        const float l = liftAt(0.5f * (x0 + x1), 0.5f * (z0 + z1));
-        box(glm::vec3(std::min(a.x, b.x), H0 + y0 + l, std::min(a.y, b.y)),
-            glm::vec3(std::max(a.x, b.x), H0 + y1 + l, std::max(a.y, b.y)), id);
+        box(glm::vec3(std::min(a.x, b.x), Y(y0), std::min(a.y, b.y)), glm::vec3(std::max(a.x, b.x), Y(y1), std::max(a.y, b.y)), id);
     }
 
     // A beam in plan metres from a to b (x, z), its heights over the floor.
     void FortPlanner::beam(glm::vec2 a, glm::vec2 b, float half, float y0, float y1, uint8_t id, float rise) {
-        const glm::vec2 mid = 0.5f * (a + b);
-        plan.records.push_back(FortBeamRecord(P(a.x, a.y), P(b.x, b.y), half, Yat(y0, mid.x, mid.y), Yat(y1, mid.x, mid.y), id, rise, vs));
+        plan.records.push_back(FortBeamRecord(P(a.x, a.y), P(b.x, b.y), half, Y(y0), Y(y1), id, rise, vs));
     }
 
     // The lowest and highest ground in a world rectangle, sampled every half metre.
@@ -312,13 +334,14 @@ namespace vortex::voxel::fortplan {
             (dist(p0 + d * tm) < t.half ? t0 : t1) = tm;
         }
         const glm::vec2 at = p0 + d * t1;
-        if (at.y > 0.0f) {
-            t.walkLeft = Yat(walk, on.x, on.y);
+        // A block holds 2 walk doors: a second one on the first one's side takes the other place.
+        if (at.y > 0.0f ? t.walkLeft < -1.0e29f : t.walkRight > -1.0e29f) {
+            t.walkLeft = Y(walk);
             t.walkLeftU = at.x;
             t.walkLeftV = at.y;
             t.walkLeftDir = d;
         } else {
-            t.walkRight = Yat(walk, on.x, on.y);
+            t.walkRight = Y(walk);
             t.walkRightU = at.x;
             t.walkRightV = at.y;
             t.walkRightDir = d;
@@ -332,8 +355,8 @@ namespace vortex::voxel::fortplan {
         r.a = P(c.x, c.y);
         r.b = Dir(out.x, out.y);
         r.half = half;
-        r.lo = Yat(floor, c.x, c.y);
-        r.hi = Yat(top, c.x, c.y);
+        r.lo = Y(floor);
+        r.hi = Y(top);
         const float reach = (half + kBatterMax + 0.25f) * (std::abs(r.b.x) + std::abs(r.b.y)) + vs;
         float gLo = 0.0f, gHi = 0.0f;
         groundRange(r.a - reach, r.a + reach, gLo, gHi);
@@ -348,8 +371,8 @@ namespace vortex::voxel::fortplan {
         r.shape = FortShape::Tunnel;
         r.a = P(a.x, a.y);
         r.b = P(b.x, b.y);
-        r.lo = Yat(lo, a.x, a.y);
-        r.hi = Yat(hi, b.x, b.y);
+        r.lo = Y(lo);
+        r.hi = Y(hi);
         r.half = half;
         r.height = height;
         const float reach = half + 0.5f;
@@ -366,8 +389,8 @@ namespace vortex::voxel::fortplan {
         FortRecord sp;
         sp.shape = FortShape::Spiral;
         sp.a = P(c.x, c.y);
-        sp.lo = Yat(lo, c.x, c.y);
-        sp.hi = Yat(hi, c.x, c.y);
+        sp.lo = Y(lo);
+        sp.hi = Y(hi);
         sp.half = 1.25f;
         sp.b = Dir(out.x, out.y);
         sp.height = height;

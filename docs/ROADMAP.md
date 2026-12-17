@@ -26,6 +26,13 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   round the leader; one carried to the tally board gives a second tally. No combat power. Protocol 42
   (`RosterEntry::look`), `kQuestPlanRevision` 2. A mechanism whose motion ends while a client starts to predict no longer stays
   half way on that client. [design/enemies.md](design/enemies.md) "`[foe-5]` as built".
+- **[castle-13] Hollowkeep on its spur (2026-12-16, branch `feature/castle-terrain`):** built, not reviewed. The owner:
+  "place whole castle on slope", then yes to the shell and "build rooms". 7 terraces climb the spur behind retaining
+  walls, in 3 wards; the curtain steps down the hill at its 6 flank towers; the shield wall and the keep stand uphill.
+  Each room stands on its terrace by a pad; G2 and G3 are gatehouses in the ward walls; the old gate, the drain, the shored
+  bay, the latrine chute, the postern and the secret tunnel are ways in or out; routes R1 to R5 and R6b open in the bench.
+  Missing: the flooded cave way to the goblin mines (the owner chose swimming, [swim-1]).
+  [design/castle-siege.md](design/castle-siege.md) "The castle on its hill".
 - **A slow land bake keeps its session (2026-12-16, branch `feature/map-open-start`):** a client polls its connection
   while it bakes the world map ([land.md](design/land.md), "A client"). Before, a bake longer than 10 s lost the session.
 - **[tower-5] the arena on the summit tower's top (2026-12-15, branch `feature/summit-arena`):** built, the owner approved the shape on
@@ -436,7 +443,7 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 - **[castle-11] the castle on its hill (2026-12-10):** built, not reviewed. After the owner's "structures should
   adapt to terrain": each ward stands on its own terrace on the hill's flank (masonry retaining walls, no platform),
   every part keeps its design height over its ward, and the joints (walks, the walled ramp, the rock stair, a spiral
-  above 8 m) are sized from the real levels; routes round the terraces (the north path, the berms, the neck ditch).
+  above 8 m) are sized from the real levels; routes round the terraces (the north path, the berms).
   The structure bench's `face banked` check holds the walls free of the hill; the fort bench is clean on the world
   map. Open: the owner's windowed look (owner check 69) and more paths between the south terraces.
   [design/castle-siege.md](design/castle-siege.md) "The castle on its hill".
@@ -452,6 +459,17 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   | R4 | the mouth stairs, breaches 1 and 3, stairs, the ward, G3 | 41.9-61.1 s | 89-96 | 2-5 | 1-2 |
   | R5 | breach 1, the tunnel, the undercroft | 15.9 s | 7 | 0 | 0 |
   [design/castle-siege.md](design/castle-siege.md#stages).
+- **[castle-12] the hill falls to the castle in banks (2026-12-11):** built, not reviewed. After the owner's playtest of
+  main `fe7820a` ("the castle does not adapt to the terrain"): where a terrace, a berm, a ditch, the apron, the camp or
+  a road cuts into the hill, the hill falls to it in a bank (1 in 1 in earth, grass over dirt; 2 in 1 in rock) instead
+  of a sheer face round a box dug into the slope. Each terrace edge carries its own bank; an edge that meets another
+  ward stays sheer, and no bank reaches round its corner into that ward. The structure bench's new `hill cut sheer`
+  check (under buried) holds it; the fort bench is clean on the world map. Open: the owner's windowed look (owner
+  check 69). [design/castle-siege.md](design/castle-siege.md) "The castle on its hill" 8.
+- **The keep's rock as a hill (2026-12-15):** built in part, not reviewed. The owner refused the keep's rock with sheer
+  sides. The rock now falls to the land in ledges, a low wall follows its edge and closes the castle, and the neck ditch
+  is gone. Open: the rock's west face over the core, slopes and steps between the wards, the keep's stepped base, a way
+  for defenders onto the keep's wall. [design/castle-siege.md](design/castle-siege.md) "The castle on its hill" 9.
 - **[castle-8] the castle event on the world server:** built in part, not reviewed. Open: the dome shell, the banner
   poles, the HUD line at the crossing, charges for members. [design/castle-siege.md](design/castle-siege.md#stages).
 - **Magic rules of 2026-12-04 (charged casts, enemies stop spells, larger areas):** built, not reviewed. Open: a
@@ -713,7 +731,7 @@ never been measured.
 
 ## State
 
-Tests: **1878** in ctest: 1870 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1887** in ctest: 1879 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

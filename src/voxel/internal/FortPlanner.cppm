@@ -7,6 +7,7 @@ module;
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <vector>
 
 module vortex.voxel:fortplanner;
@@ -16,6 +17,7 @@ import :fort;
 import :land;
 import :material;
 import :fortrecords;
+import vortex.math;
 
 // Hollowkeep's planner and stamper (engine/docs/design/fortress.md, [fort-1]; cleanup.md R7). An internal partition:
 // nothing outside vortex.voxel sees it. PlanFort and StampFort (Fort.cpp) each make one object and run its steps.
@@ -35,6 +37,12 @@ namespace vortex::voxel::fortplan {
     inline float Cross(glm::vec2 x, glm::vec2 y) { return x.x * y.y - x.y * y.x; }
     inline float Dot(glm::vec2 x, glm::vec2 y) { return x.x * y.x + x.y * y.y; }
     inline float Length(glm::vec2 v) { return std::sqrt(v.x * v.x + v.y * v.y); }
+
+    /// v turned by `turn` quarters, x towards z.
+    inline glm::vec2 QuarterTurn(glm::vec2 v, int turn) {
+        for (int k = turn & 3; k > 0; --k) v = glm::vec2(-v.y, v.x);
+        return v;
+    }
 
     /// Merlons 2 m wide with embrasures of 0.75 m, by the distance along the parapet.
     inline bool Merlon(float along) { return along - 2.75f * std::floor(along / 2.75f) < 2.0f; }
@@ -116,12 +124,59 @@ namespace vortex::voxel::fortplan {
         return inside ? -best : best;
     }
 
+    /// How far a rock's flank has fallen under its top at p, `d` out of its outline where the flank runs `run` metres out
+    /// per metre down: ledges of kRockLedge metres (a gentle tread, then a steep riser) on lines the noise moves in and out
+    /// by up to `relief`, so no 2 stretches of the edge look alike. 0 at the outline.
+    inline constexpr float kRockLedge = 2.5f;
+    inline float RockFall(glm::vec2 p, float d, float run, float relief) {
+        const float n = 1.3f * math::ValueNoise2(0x726f636bu, 11, p.x / 6.0f, p.y / 6.0f) + 0.7f * math::ValueNoise2(0x726f636bu, 12, p.x / 2.25f, p.y / 2.25f) - 1.0f;
+        const float out = d + n * relief * std::min(1.0f, d / (2.0f * relief + 0.01f));
+        const float ledge = out / std::max(run, 1.0f / kFortRockFace) / kRockLedge, k = std::floor(ledge), u = ledge - k;
+        return kRockLedge * (k + (u < 0.5f ? 0.4f * u : 0.2f + 1.6f * (u - 0.5f)));
+    }
+
+    /// How high a cut bank of `slope` stands at p, `dist` out of its edge: never under the even bank, and up to
+    /// 2 - slope m over it where the noise lets more of the hill stand: no bank under 2 in 1 is one flat plane, and the
+    /// noise makes none steeper than 2 in 1.
+    inline float BankRise(glm::vec2 p, float dist, float slope) {
+        const float rise = slope * dist;
+        if (slope >= 2.0f) return rise;
+        return rise + (2.0f - slope) * std::min(1.0f, rise / 4.0f) * math::ValueNoise2(0x62616e6bu, 13, p.x / 6.0f, p.y / 6.0f);
+    }
+
     /// A terrain record's surface at p (metres) over the ground g; `d` gets the distance out of its outline or bed
     /// (negative or 0 on it) and `top` its own level there.
+    ///
+    /// Past its outline a terrain record cuts the ground down to a bank and fills it up to one. A Crag whose corners carry
+    /// a slope in their third value (castle-siege.md "The castle on its hill" 8; the edge from corner k to corner k + 1
+    /// takes corner k's) cuts to the lowest of `top` + slope x the distance to each such edge whose outer side p is on: a
+    /// bank that follows the banked edges and turns round their corners with no step, and no cut off an edge of slope 0
+    /// (another ward's face) but where a banked neighbour's bank turns round. Any
+    /// other Crag cuts to a bank of `height` (land.md "Foundations"), a Road to one of `height`; both fill to one of
+    /// `length`. A slope of 0 is a sheer face (kFortRockFace). A Crag with `runs` fills to its flank instead (RockFall).
     inline float TerrainSurface(const FortRecord& r, glm::vec2 p, float g, float& d, float& top) {
+        float edgeRise = 1.0e30f;   // the lowest rise of the banked edges' banks at p
+        float fillTop = 1.0e30f;    // a flank's height at p
         if (r.shape == FortShape::Crag) {
-            d = OutlineDistance(r, p);
+            float best = 1.0e30f, area = 0.0f, run = 0.0f;
+            bool inside = false;
+            for (int i = 0, j = int(r.corners) - 1; i < int(r.corners); j = i++)
+                area += r.points[size_t(j)].x * r.points[size_t(i)].y - r.points[size_t(i)].x * r.points[size_t(j)].y;
+            for (int i = 0, j = int(r.corners) - 1; i < int(r.corners); j = i++) {
+                const glm::vec2 a(r.points[size_t(j)].x, r.points[size_t(j)].y), b(r.points[size_t(i)].x, r.points[size_t(i)].y);
+                if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y)) inside = !inside;
+                const glm::vec2 e = b - a;
+                const float t = std::clamp(Dot(p - a, e) / std::max(Dot(e, e), 1.0e-6f), 0.0f, 1.0f);
+                const float dist = Length(p - (a + e * t));
+                if (dist < best && !r.runs.empty()) run = r.runs[size_t(j)] + (r.runs[size_t(i)] - r.runs[size_t(j)]) * t;
+                best = std::min(best, dist);
+                // Only on its outer side: no bank cuts back into the outline past a concave corner.
+                const float side = e.x * (p.y - a.y) - e.y * (p.x - a.x);
+                if (r.points[size_t(j)].z > 0.0f && side * area < 0.0f) edgeRise = std::min(edgeRise, BankRise(p, dist, r.points[size_t(j)].z));
+            }
+            d = inside ? -best : best;
             top = r.hi;
+            if (d > 0.0f && !r.runs.empty()) fillTop = top - RockFall(p, d, run, r.half);
         } else {
             float best = 1.0e30f;
             top = r.points[0].z;
@@ -142,64 +197,23 @@ namespace vortex::voxel::fortplan {
             d = best - r.half;
         }
         if (d <= 0.0f) return top;
-        // A crag's banks: `height` the cut's slope, `length` the fill's (land.md "Foundations"); 0 is a sheer rock face.
-        const float cut = r.shape == FortShape::Crag && r.height > 0.0f ? r.height : kFortRockFace;
-        const float fill = r.shape == FortShape::Crag && r.length > 0.0f ? r.length : kFortRockFace;
-        return std::clamp(g, top - fill * d, top + cut * d);
+        if (fillTop > 1.0e29f) fillTop = top - (r.length > 0.0f ? r.length : kFortRockFace) * d;
+        const float cutTop = edgeRise < 1.0e29f ? top + edgeRise : top + (r.height > 0.0f ? r.height : kFortRockFace) * d;
+        return std::clamp(g, fillTop, std::max(cutTop, fillTop));
     }
 
-    /// The plan's levels (castle-siege.md "Heights and sections") at plan point (x, z), for the frame's choice: the
-    /// keep's crag, the Horn crag, the core, the barbican and the outer ward; -1e30 outside the castle.
-    inline float DesignLevel(float x, float z) {
-        if (x >= 89.0f && x <= 115.0f && z >= 27.5f && z <= 52.5f) return 12.0f;
-        if ((x - 21.0f) * (x - 21.0f) + (z - 39.5f) * (z - 39.5f) <= 64.0f) return 10.0f;
-        if (x >= 29.0f && x <= 90.0f && z >= 27.0f && z <= 49.0f) return 4.0f;
-        if (x >= 1.0f && x <= 13.0f && z >= 1.0f && z <= 19.0f) return -1.0f;
-        if (x >= -2.5f && x <= 114.5f && z >= -2.5f && z <= 23.0f) return 0.0f;
-        if (x >= 9.0f && x <= 116.0f && z >= 23.0f && z <= 53.0f) return 0.0f;
-        return -1.0e30f;
-    }
+    /// The castle's terraces, downhill to uphill.
+    inline constexpr int kTerraces = 7;
+    /// Wall records' `caps`: a plain face (no buttresses) whose merlons step with a rising walk; a terrace's retaining wall
+    /// has a plain parapet besides.
+    inline constexpr uint8_t kWallPlainFace = 1, kWallTerrace = 3;
 
-    /// The wards (castle-siege.md "The castle on its hill"): each is one level terrace.
-    inline constexpr int kFortWardBarbican = 0, kFortWardOuter = 1, kFortWardCore = 2, kFortWardHorn = 3, kFortWardKeep = 4, kFortWards = 5;
-    /// The design level of each ward (the heights of the plan's records are over it).
-    inline constexpr float kFortWardDesign[kFortWards] = {-1.0f, 0.0f, 4.0f, 10.0f, 12.0f};
-
-    /// The ward a plan point lies in (DesignLevel's regions), or -1 outside.
-    inline int FortWardAt(float x, float z) {
-        if (x >= 89.0f && x <= 115.0f && z >= 27.5f && z <= 52.5f) return kFortWardKeep;
-        if ((x - 21.0f) * (x - 21.0f) + (z - 39.5f) * (z - 39.5f) <= 64.0f) return kFortWardHorn;
-        if (x >= 29.0f && x <= 90.0f && z >= 27.0f && z <= 49.0f) return kFortWardCore;
-        if (x >= 1.0f && x <= 13.0f && z >= 1.0f && z <= 19.0f) return kFortWardBarbican;
-        if (x >= -2.5f && x <= 114.5f && z >= -2.5f && z <= 23.0f) return kFortWardOuter;
-        if (x >= 9.0f && x <= 116.0f && z >= 23.0f && z <= 53.0f) return kFortWardOuter;
-        return -1;
-    }
-
-    /// The terraces' levels (world metres) from each ward's land: the middle of its lowest and highest quarter (half cut,
-    /// half fill), then in order up the hill: the barbican at least 1 m under the outer ward, the core at least 4 m over
-    /// it, the Horn 6 m and the keep 8 m over the core (the design's least steps; a joint never runs downhill), each on a
-    /// quarter metre.
-    inline std::array<float, kFortWards> FortTerraces(std::array<std::vector<float>, kFortWards> land, float* forced = nullptr) {
-        std::array<float, kFortWards> level{};
-        for (int w = 0; w < kFortWards; ++w) {
-            std::vector<float>& g = land[size_t(w)];
-            if (g.empty()) continue;
-            std::sort(g.begin(), g.end());
-            level[size_t(w)] = 0.5f * (g[g.size() / 4] + g[(g.size() * 3) / 4]);
-        }
-        const std::array<float, kFortWards> natural = level;
-        level[kFortWardCore] = std::max(level[kFortWardCore], level[kFortWardOuter] + 4.0f);
-        level[kFortWardHorn] = std::max(level[kFortWardHorn], level[kFortWardCore] + 6.0f);
-        level[kFortWardKeep] = std::max(level[kFortWardKeep], level[kFortWardCore] + 8.0f);
-        level[kFortWardBarbican] = std::min(level[kFortWardBarbican], level[kFortWardOuter] - 1.0f);
-        // How far the order moved the wards off their land (the metres a terrace stands built up or dug down).
-        if (forced) {
-            *forced = 0.0f;
-            for (int w = 0; w < kFortWards; ++w) *forced += std::abs(level[size_t(w)] - natural[size_t(w)]);
-        }
-        for (float& l : level) l = std::round(l * 4.0f) * 0.25f;
-        return level;
+    /// The curtain's corners in plan metres: the site's outline (Land.cppm).
+    inline constexpr const auto& kOutline = kLandCastleOutline;
+    inline constexpr int kNodes = int(std::size(kOutline));
+    inline glm::vec2 Node(int i) {
+        const int k = (i % kNodes + kNodes) % kNodes;
+        return glm::vec2(kOutline[k][0], kOutline[k][1]);
     }
 
     /**
@@ -214,11 +228,15 @@ namespace vortex::voxel::fortplan {
         FortPlan Plan();
 
     private:
-        static constexpr float kKeepX = 102.0f, kKeepZ = 40.0f;   // the keep's middle in plan metres
-        static constexpr float kWalk = 8.8f, kCoreWalk = 12.8f;   // the curtain's walk and the core's walk
-        static constexpr float curtainX[] = {23.5f, 32.0f, 54.0f, 78.0f, 100.0f, 112.0f};   // the north curtain's towers
+        static constexpr float kKeepX = -30.0f, kKeepZ = -4.0f;   // the keep's middle in plan metres
+        static constexpr float kKeepDesignX = 102.0f, kKeepDesignZ = 40.0f, kKeepDesignFloor = 12.0f;   // and in its rooms' design
+        static constexpr float kTowerBridge = 12.8f;              // the mage tower's upper door in its design
+        static constexpr int kWardEdgeA = 2, kWardEdgeB = 4;      // the terrace edges that carry a ward wall
+        static constexpr float kWardWalk = 5.5f;                  // a ward wall's walk over the terrace behind it
+        static constexpr float kTowerFlat = 4.75f;                // the curtain's walk is level this far from a tower's middle
+        static constexpr float kGateShare = 0.45f;                // where the outer gate stands on the curtain's front run
 
-        /// The tunnel's turns, for its torches (section 12's lights): plan x, z, the floor there, and the face's normal.
+        /// The secret tunnel's torches: plan x, z, the floor there, and the face's normal.
         struct TunnelTorch {
             float x, z, floor;
             glm::vec2 n;
@@ -228,16 +246,18 @@ namespace vortex::voxel::fortplan {
         void Frame();
         void Terrain();
         void Walls();
-        void Blocks();
-        void Gatehouse();
-        void Gates();
-        void Keep();
         void Stairs();
+        void Blocks();
+        void KeepTower();
+        void Pads();
+        void Gatehouses();
         void Walkway();
         void Hall();
         void LeanTos();
         void Market();
         void WeakSpots();
+        void Undercroft();
+        void SecretStair();
         void Kitchen();
         void Jail();
         void Armory();
@@ -251,34 +271,61 @@ namespace vortex::voxel::fortplan {
         int V(float metres) const { return FortVoxelOf(metres, vs); }
         int C(float metres) const { return FortEdgeOf(metres, vs); }
         float natural(glm::vec2 p) const { return LandHeight(map, land, p.x, p.y); }
-        glm::vec2 P(float x, float z) const { return plan.frameOrigin + E * x + S * z; }
-        glm::vec2 Dir(float x, float z) const { return E * x + S * z; }
-        /// The lift at a plan point (castle-siege.md "The castle on its hill" 3): the pinned lift, else FortLift there.
-        float liftAt(float x, float z) const { return pinned ? pinLift : FortLift(plan, x, z); }
-        /// A design height over the frame's floor, lifted by the pinned lift (0 when none is pinned): the helpers below
-        /// add the lift at their own place instead.
-        float Y(float h) const { return H0 + (pinned ? pinLift : 0.0f) + h; }
-        /// A design height at a plan point, lifted onto the hill there.
-        float Yat(float h, float x, float z) const { return H0 + h + liftAt(x, z); }
+        /// A point and a direction to the world: of the pad in use (a room's design metres), else of the plan.
+        glm::vec2 P(float x, float z) const {
+            const glm::vec2 p = onPad ? FortPadPoint(pad, {x, z}) : glm::vec2(x, z);
+            return plan.frameOrigin + E * p.x + S * p.y;
+        }
+        glm::vec2 Dir(float x, float z) const {
+            const glm::vec2 d = QuarterTurn({x, z}, onPad ? pad.turn : 0);
+            return E * d.x + S * d.y;
+        }
+        /// A height over the lowest terrace, or over the pad's design zero.
+        float Y(float h) const { return H0 + (onPad ? pad.lift : 0.0f) + h; }
         glm::vec3 P3(float x, float h, float z) const {
             const glm::vec2 p = P(x, z);
-            return glm::vec3(p.x, Yat(h, x, z), p.y);
+            return glm::vec3(p.x, Y(h), p.y);
         }
-        /// Pins the lift of the part at plan (x, z) for the records that follow (a part that spans pads keeps one lift).
-        void pin(float x, float z) {
-            pinned = false;
-            pinLift = FortLift(plan, x, z);
-            pinned = true;
+        /// Sets the design rectangle [lo, hi] down (FortPad) and puts it in use.
+        size_t place(glm::vec2 lo, glm::vec2 hi, glm::vec2 from, glm::vec2 to, int turn, float lift) {
+            plan.pads.push_back({lo, hi, from, to, turn, lift});
+            use(plan.pads.size() - 1);
+            return plan.pads.size() - 1;
         }
-        /// Pins the lift `l` (0: the design heights are the frame's, the caller lifted them).
-        void pinLiftOf(float l) {
-            pinned = true;
-            pinLift = l;
+        /// The records that follow are in the design metres of pad `i`.
+        void use(size_t i) {
+            pad = plan.pads[i];
+            onPad = true;
         }
-        void unpin() { pinned = false; }
+        /// The records that follow are in the design metres of a place that no room keeps (a stall, a way through a wall).
+        void use(const FortPad& at) {
+            pad = at;
+            onPad = true;
+        }
+        /// A door leaf of the template (FortLeaf).
+        void leaf(glm::vec3 hinge, glm::vec3 end, float height, glm::vec3 inside) {
+            plan.leaves.push_back({P3(hinge.x, hinge.y, hinge.z), P3(end.x, end.y, end.z), height, P3(inside.x, inside.y, inside.z), false, {}});
+        }
+        /// The bar of the last leaf.
+        void bar(glm::vec3 at) {
+            plan.leaves.back().barred = true;
+            plan.leaves.back().bar = P3(at.x, at.y, at.z);
+        }
+        /// Where a person stands beside a block's stair at the world height `level`, on the step that comes up to it.
+        glm::vec3 besideStair(const FortRecord& r, float level) const;
+        /// The records that follow are in plan metres.
+        void plain() { onPad = false; }
+        /// The axis-aligned world box of 2 points (plan or design metres).
+        FortBox box3(glm::vec3 a, glm::vec3 b) const {
+            const glm::vec3 p = P3(a.x, a.y, a.z), q = P3(b.x, b.y, b.z);
+            return {glm::min(p, q), glm::max(p, q)};
+        }
+        /// The plan z of the curtain's run from corner `i` at plan x.
+        static float runZ(int i, float x) {
+            const glm::vec2 a = Node(i), b = Node(i + 1);
+            return std::round((a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x)) * 8.0f) * 0.125f;
+        }
         float ground(glm::vec2 p) const { return FortGroundAt(plan, p.x, p.y, natural(p)); }
-        /// A number in [0, 1) from the site and k: the crags' outlines differ per map.
-        float jitter(int k) const { return Ragged(V(summit.x) * 31 + k, V(summit.y)); }
         void box(glm::vec3 lo, glm::vec3 hi, uint8_t id);
         void fbox(float x0, float z0, float x1, float z1, float y0, float y1, uint8_t id);
         void beam(glm::vec2 a, glm::vec2 b, float half, float y0, float y1, uint8_t id, float rise);
@@ -289,6 +336,19 @@ namespace vortex::voxel::fortplan {
         void walkDoor(size_t bi, glm::vec2 on, glm::vec2 dir, float walk);
         size_t tunnel(glm::vec2 a, glm::vec2 b, float lo, float hi, float half, float height);
         void spiral(glm::vec2 c, float lo, float hi, float height, glm::vec2 out);
+        /// The land's height (world metres) at a plan point, the mean of the 10 m round it.
+        float smooth(float x, float z) const;
+        size_t wall(glm::vec2 a, glm::vec2 b, float half, float walkA, float walkB, glm::vec2 out, float flat, uint8_t caps);
+        /// The side of the curtain's run from a to b that faces away from the castle (plan metres).
+        static glm::vec2 OutOf(glm::vec2 a, glm::vec2 b);
+        /// How far the curtain's walk is level from corner `i`.
+        static float FlatAt(int i);
+        /// A stair up the terrace edge `k` at its run `j`: its landing `at` metres along the run, climbing along it
+        /// (`climb` 1) or against it (-1), its middle `off` metres out of the edge.
+        void stair(int k, size_t j, float at, float climb, float off, float half, float landing, float going);
+        /// An arched way through a wall at `at` along `n`.
+        void arch(glm::vec2 at, glm::vec2 n, float from, float to, float half, float floor);
+        void towerRoof(size_t bi, FortBlock footprint, float half);
 
         const LandMap& map;
         const LandGeneratorSettings& land;
@@ -300,15 +360,21 @@ namespace vortex::voxel::fortplan {
         FortPlan plan;
         glm::vec2 E{1.0f, 0.0f}, S{0.0f, 1.0f};   // the frame's east and south (Frame sets them)
         float H0 = 0.0f;                           // the frame's floor (Frame sets it)
-        glm::vec2 keepAt_{0.0f};                   // Frame: the keep's middle (world metres), near the site's summit
-        bool pinned = false;                       // pin: the lift every helper takes, in place of the lift at its place
-        float pinLift = 0.0f;
+        bool onPad = false;                        // use: the helpers take the pad's design metres
+        FortPad pad;
+        size_t keepPad = 0, hallPad = 0, chapelPad = 0, magePad = 0, armoryPad = 0, marketPad = 0;        // Pads: the rooms' places
+        FortPad oldGatePad, minePad, posternPad;                                                           // WeakSpots
         size_t marked = 0;                         // the records that mark has named
-        float campLevel = 0.0f, campX = 124.0f;    // Terrain: the camp's pad
-        std::array<size_t, 5> northRuns{};         // Walls: the north curtain's runs
-        size_t eastRun = 0;                        // Walls: the east curtain's run with the repair patch
-        size_t horn = 0;                           // Blocks: the Horn tower
-        std::vector<TunnelTorch> tunnelTorches;    // WeakSpots: the torches LightsAndProps hangs
+        std::array<std::vector<glm::vec2>, kTerraces - 1> edges;    // Frame: the terraces' edges, north to south (plan metres)
+        std::array<std::vector<size_t>, kTerraces - 1> edgeWalls;   // Walls: each edge's wall records, one a run
+        std::array<float, size_t(kNodes)> walkFrom{}, walkTo{};    // Walls: each run's walk at its first and last corner, over the base
+        glm::vec2 gateAt{0.0f};                    // Terrain: the outer gate's middle (plan metres)
+        float gateLevel = 0.0f;                    // Terrain: its floor, over the base
+        std::array<size_t, size_t(kNodes)> runs{};                  // Walls: the curtain's runs, one a corner
+        std::array<size_t, size_t(kNodes)> towers{};                // Blocks: the flank tower on each corner that has one
+        std::array<glm::vec2, 2> wardGate{};       // Stairs: the middles of the 2 ward gates (plan metres)
+        std::vector<glm::vec3> tunnelWay;          // SecretStair: points of the way in (world metres)
+        std::vector<TunnelTorch> tunnelTorches;    // SecretStair: the torches LightsAndProps hangs
     };
 
     /**

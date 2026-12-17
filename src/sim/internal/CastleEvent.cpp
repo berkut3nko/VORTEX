@@ -32,38 +32,22 @@ namespace vortex::sim {
     }
 
     namespace {
-        CastleRoom FrameRoom(const voxel::FortPlan& plan, glm::vec3 a, glm::vec3 b) {
-            const glm::vec3 p = voxel::FortFramePoint(plan, a), q = voxel::FortFramePoint(plan, b);
-            return {glm::min(p, q), glm::max(p, q)};
+        CastleRoom RoomOf(const voxel::FortBox& b) { return {b.min, b.max}; }
+        glm::vec2 Mid(const CastleRoom& r) { return {0.5f * (r.min.x + r.max.x), 0.5f * (r.min.z + r.max.z)}; }
+        bool Meets(const CastleRoom& r, const glm::vec3& lo, const glm::vec3& hi) {
+            return glm::all(glm::lessThanEqual(r.min, hi)) && glm::all(glm::greaterThanEqual(r.max, lo));
         }
         float Flat(const glm::vec3& a, const glm::vec3& b) { return glm::length(glm::vec2(a.x - b.x, a.z - b.z)); }
     }
 
     CastleEventPlan MakeCastleEventPlan(const voxel::FortPlan& plan) {
         CastleEventPlan out;
-        const glm::vec3 c = voxel::FortFramePoint(plan, {59.0f, 0.0f, 32.0f});
-        out.domeCentre = {c.x, c.z};
-        // The hall's ground floor (D1's room), the outer curtain's inside, the 4 points of castle-siege.md "Spawn points".
-        out.hall = FrameRoom(plan, {58.0f, 3.5f, 36.0f}, {70.0f, 7.0f, 44.0f});
-        out.curtain = FrameRoom(plan, {-1.0f, -2.0f, -0.5f}, {116.0f, 40.0f, 54.0f});
-        {
-            // The wards stand on terraces (castle-siege.md "The castle on its hill"): the box reaches from 2 m under the
-            // design's floor with the lowest ward's lift (the barbican's court) to 40 m with the highest (the keep's roof).
-            constexpr float kDesign[5] = {-1.0f, 0.0f, 4.0f, 10.0f, 12.0f};   // voxel::kFortWardDesign
-            float lowLift = 0.0f, highLift = 0.0f;
-            for (size_t w = 0; w < 5; ++w) {
-                lowLift = std::min(lowLift, plan.terraces[w] - kDesign[w]);
-                highLift = std::max(highLift, plan.terraces[w] - kDesign[w]);
-            }
-            out.curtain.min.y = plan.base - 2.0f + lowLift;
-            out.curtain.max.y = plan.base + 40.0f + highLift;
-        }
-        out.defenders = {{voxel::FortFramePoint(plan, {64.0f, 4.0f, 40.0f}), out.hall},
-                         {voxel::FortFramePoint(plan, {100.0f, 17.25f, 42.0f}), FrameRoom(plan, {95.0f, 16.5f, 33.0f}, {109.0f, 21.0f, 47.0f})},
-                         {voxel::FortFramePoint(plan, {21.0f, 13.0f, 38.0f}), FrameRoom(plan, {17.5f, 12.5f, 35.0f}, {24.5f, 16.5f, 42.0f})},
-                         {voxel::FortFramePoint(plan, {18.0f, 8.8f, 4.0f}), FrameRoom(plan, {14.5f, 8.0f, 0.0f}, {23.5f, 12.0f, 8.5f})}};
-        for (const glm::vec2 a : {glm::vec2(56.0f, -12.0f), glm::vec2(-16.0f, 36.0f), glm::vec2(20.0f, 60.0f), glm::vec2(124.0f, 74.0f), glm::vec2(126.0f, 12.0f)})
-            out.attackers.push_back(voxel::FortFramePoint(plan, {a.x, 0.0f, a.y}));
+        // The hall's ground floor (D1's room), the curtain's inside, the points of castle-siege.md "Spawn points".
+        out.hall = RoomOf(plan.hall);
+        out.curtain = RoomOf(plan.bailey);
+        out.domeCentre = Mid(out.curtain);
+        for (const voxel::FortPost& d : plan.defenders) out.defenders.push_back({d.at, RoomOf(d.room)});
+        out.attackers = plan.attackers;
         return out;
     }
 
@@ -533,15 +517,6 @@ namespace vortex::sim {
     }
 
     namespace {
-        CastleRoom RoomOf(const voxel::FortBox& b) { return {b.min, b.max}; }
-        CastleRoom PlanRoom(const voxel::FortPlan& plan, glm::vec3 a, glm::vec3 b) {
-            const glm::vec3 p = voxel::FortFramePoint(plan, a), q = voxel::FortFramePoint(plan, b);
-            return {glm::min(p, q), glm::max(p, q)};
-        }
-        bool Meets(const CastleRoom& r, const glm::vec3& lo, const glm::vec3& hi) {
-            return glm::all(glm::lessThanEqual(r.min, hi)) && glm::all(glm::greaterThanEqual(r.max, lo));
-        }
-        glm::vec2 Mid(const CastleRoom& r) { return {0.5f * (r.min.x + r.max.x), 0.5f * (r.min.z + r.max.z)}; }
         uint32_t Colliders(const voxel::World& w, const voxel::MaterialLibrary& m, const CastleRoom& r) {
             const glm::ivec3 a = w.WorldToVoxel(glm::dvec3(r.min)), b = w.WorldToVoxel(glm::dvec3(r.max) - glm::dvec3(0.01));
             uint32_t n = 0;
@@ -567,9 +542,7 @@ namespace vortex::sim {
             if (name.starts_with("R4") && !r.open.empty()) out.mine = RoomOf(r.open[0]);
             if (name.starts_with("R5") && !r.open.empty()) out.plug = RoomOf(r.open[0]);
         }
-        out.breaches.push_back(PlanRoom(plan, {14.0f, 0.0f, 1.75f}, {16.5f, 2.25f, 3.0f}));
-        out.breaches.push_back(PlanRoom(plan, {20.0f, 0.0f, 1.75f}, {22.5f, 2.25f, 3.0f}));
-        out.breaches.push_back(PlanRoom(plan, {84.0f, 4.0f, 22.25f}, {86.0f, 6.25f, 23.5f}));
+        for (const voxel::FortJamb& j : plan.jambs) out.breaches.push_back(RoomOf(j.box));
         for (const voxel::FortBox& b : plan.closed) out.gates.push_back(RoomOf(b));
         // The wall bays: each wall run of the curtain, the barbican and the core cut into 4 m pieces; a piece that meets the
         // run's gap (a gate) is left out. The lines run from the inner face to past the batter on the outer side.
@@ -609,9 +582,7 @@ namespace vortex::sim {
                 out.bays.push_back(bay);
             }
         }
-        out.wards = {PlanRoom(plan, {1.0f, -2.0f, 1.0f}, {13.0f, 9.0f, 19.0f}), PlanRoom(plan, {14.0f, -1.0f, 0.0f}, {112.0f, 10.0f, 24.0f}),
-                     PlanRoom(plan, {29.0f, 3.0f, 28.5f}, {90.0f, 14.0f, 49.0f}), PlanRoom(plan, {94.0f, 11.0f, 32.0f}, {110.0f, 35.0f, 48.0f}),
-                     PlanRoom(plan, {90.0f, -20.0f, 44.0f}, {106.0f, 11.0f, 58.0f})};
+        for (const voxel::FortBox& b : plan.wardBoxes) out.wards.push_back(RoomOf(b));
         return out;
     }
 

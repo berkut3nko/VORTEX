@@ -129,7 +129,7 @@ Shredborne.exe (no flags)
   edited E, kept K in the edit store, R recenters, N pending, L ticks leashed`, every 600 ticks and at a
   `vortex_server` run's end.
 - **The drill:** `vortex_server --session=engine/tools/server/sessions/world.session --clients 2 --client-window 48
-  --precasts 10 --walk-out 1000 --walk-angle 10 --ticks 28000`. The precasts go 30 m either side of the spawn; the run
+  --precasts 10 --walk-out 1000 --walk-angle 22 --ticks 28000`. The precasts go 30 m either side of the spawn; the run
   fails unless their chunks hash the same at the end (`World: the precasts' edits came back`). The unit test is
   `WorldMode.AnEditLeavesWithTheWindowAndComesBack`.
 

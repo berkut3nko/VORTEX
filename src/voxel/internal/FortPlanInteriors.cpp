@@ -26,6 +26,7 @@ namespace vortex::voxel::fortplan {
         // chapel and the servants' loft over the hall. The sanctum keeps its floor clear south of z 36.25, the guard hall
         // 1.5 m round D2, and no piece stands in the keep's stair shaft.
         {
+            use(keepPad);
             // The sanctum: 3 open strongboxes along the north wall, their lids raised against it.
             for (const float x : {98.5f, 100.625f, 102.75f}) {
                 fbox(x, 35.25f, x + 0.75f, 36.0f, 12.0f, 12.75f, m.oakIron);
@@ -54,8 +55,8 @@ namespace vortex::voxel::fortplan {
                 door.across = Dir(0.0f, 1.0f);
                 door.half = 0.5f;
                 door.depth = 0.125f;
-                door.sill = Yat(23.25f, 102.125f, 39.0f);
-                door.head = Yat(25.5f, 102.125f, 39.0f);
+                door.sill = Y(23.25f);
+                door.head = Y(25.5f);
                 door.record = int(plan.records.size()) - 1;
                 plan.openings.push_back(door);
             }
@@ -106,6 +107,7 @@ namespace vortex::voxel::fortplan {
             fbox(97.5f, 37.0f, 97.875f, 38.125f, 29.25f, 29.625f, m.wood);
             fbox(100.5f, 34.0f, 103.5f, 34.125f, 30.0f, 32.0f, m.clothIndigo);
             fbox(100.375f, 34.0f, 103.625f, 34.125f, 32.0f, 32.125f, m.wood);
+            use(chapelPad);
             // The chapel: an ashlar altar under the east window with a crimson cloth and 2 candles, the window glazed,
             // 2 benches by the aisle, and the queen's slab in the floor with "ELSA" carved flush (beat 9).
             fbox(78.5f, 39.75f, 79.25f, 41.25f, 4.0f, 5.0f, m.ashlar);
@@ -125,7 +127,7 @@ namespace vortex::voxel::fortplan {
                 r.a = glm::round(P(76.0f, 40.25f) / vs) * vs;
                 r.b = Dir(1.0f, 0.0f);
                 r.out = Dir(0.0f, 1.0f);
-                r.hi = std::round(Yat(4.0f, 76.0f, 40.25f) / vs) * vs;
+                r.hi = std::round(Y(4.0f) / vs) * vs;
                 r.text = uint8_t(plan.texts.size());
                 plan.texts.emplace_back("ELSA");
                 const glm::vec2 a = P(75.875f, 40.125f), b = P(78.0f, 41.0f);
@@ -134,6 +136,8 @@ namespace vortex::voxel::fortplan {
                 r.max = glm::ivec3(C(hi.x), C(r.hi) + 1, C(hi.y));
                 plan.records.push_back(r);
             }
+            plan.walkTargets.push_back(P3(77.0f, 4.0f, 40.5f));      // the chapel
+            use(hallPad);
             // The servants' quarters in the hall's loft: 4 straw pallets along its south wall, 2 chests, a peg rail. The
             // way from the loft's stair to the gallery (x 60-62.25, z 36.75-40.5) stays clear.
             for (int k = 0; k < 4; ++k) fbox(58.75f + 0.875f * float(k), 41.625f, 59.375f + 0.875f * float(k), 43.25f, 8.0f, 8.25f, m.thatch);
@@ -141,32 +145,49 @@ namespace vortex::voxel::fortplan {
             chest(61.25f, 40.75f, 62.0f, 41.25f, 8.0f);
             fbox(58.75f, 41.25f, 58.875f, 43.25f, 9.5f, 9.625f, m.wood);
             for (const float z : {41.5f, 42.125f, 42.75f}) fbox(58.875f, z, 59.0f, z + 0.125f, 9.5f, 9.625f, m.wood);
+            use(keepPad);
             plan.walkTargets.push_back(P3(99.0f, 23.25f, 40.0f));    // the bedchamber
             plan.walkTargets.push_back(P3(104.0f, 23.25f, 38.0f));   // the queen's chamber
             plan.walkTargets.push_back(P3(101.0f, 29.25f, 40.0f));   // the solar
-            plan.walkTargets.push_back(P3(77.0f, 4.0f, 40.5f));      // the chapel
+            plain();
         }
         mark(FortPart::Interiors);
     }
 
     void FortPlanner::MageTower() {
-        // The mage tower (castle-interiors.md "The mage tower"): an octagon on the core's floor west of the well, its stair
-        // on its west side, 4 floors (the alchemy floor, the library, the study, the observatory's deck) under an open
-        // cupola. Its ground door faces south into the core; its north door opens at the walks' level onto a plank bridge
-        // to the core's north walk. The shored bay's lane, the lane by the stone stair and the well stay clear.
+        // The mage tower (castle-interiors.md "The mage tower"): an octagon on the terrace under the keep, 4 floors (the
+        // alchemy floor, the library, the study, the observatory's deck) under an open cupola. Its ground door faces down
+        // the hill; its upper door opens onto a timber bridge to the keep's terrace.
         {
+            use(magePad);
             constexpr float kTowerX = 41.0f, kTowerZ = 37.0f, kTowerHalf = 4.5f, kDeck = 17.2f;
             const size_t tower = block(FortBlock::MageTower, {kTowerX, kTowerZ}, north, kTowerHalf, 4.0f, kDeck);
-            walkDoor(tower, {kTowerX, kTowerZ}, north, kCoreWalk);
-            // The bridge from the north walk's inner edge (the core's north wall: 2 m thick on z 29) to the north door: planks
-            // on 2 stringers, an oak rail on 2 posts each side.
-            fbox(40.25f, 30.0f, 41.75f, 32.5f, 12.55f, kCoreWalk, m.planks);
-            for (const float x : {40.25f, 41.5f}) fbox(x, 30.0f, x + 0.25f, 32.5f, 12.3f, 12.55f, m.wood);
-            for (const float x : {40.25f, 41.625f}) {
-                for (const float z : {30.0f, 32.375f}) fbox(x, z, x + 0.125f, z + 0.125f, kCoreWalk, kCoreWalk + 1.0f, m.wood);
-                fbox(x, 30.0f, x + 0.125f, 32.5f, kCoreWalk + 0.875f, kCoreWalk + 1.0f, m.wood);
+            walkDoor(tower, {kTowerX, kTowerZ}, north, kTowerBridge);
+            // The bridge falls from the upper door to the edge of the keep's terrace: planks on 2 stringers, a trestle under
+            // its middle, an oak rail each side.
+            {
+                const float planZ = pad.to.y;
+                const std::vector<glm::vec2>& e = edges[5];
+                size_t j = 0;
+                while (j + 2 < e.size() && e[j + 1].y <= planZ) ++j;
+                const float slope = (e[j + 1].x - e[j].x) / (e[j + 1].y - e[j].y), edgeX = e[j].x + slope * (planZ - e[j].y);
+                const float edge = std::round((kTowerZ + edgeX - pad.to.x) * 8.0f) * 0.125f, floor = plan.levels[6] - pad.lift, skew = std::abs(slope) * 0.75f;
+                const glm::vec2 from(kTowerX, kTowerZ - kTowerHalf), to(kTowerX, edge - 0.5f);
+                const float fall = floor - kTowerBridge, middle = 0.5f * (from.y + to.y);
+                fbox(kTowerX - 0.75f, edge - 0.75f - skew, kTowerX + 0.75f, edge + 0.75f + skew, floor, floor + 2.25f, 0);   // the way through the parapet
+                beam(from, to, 0.75f, kTowerBridge - 0.25f, kTowerBridge, m.planks, fall);
+                const float railEnd = edge + 0.75f + skew;
+                const auto deckAt = [&](float z) { return kTowerBridge + fall * (from.y - z) / (from.y - to.y); };
+                for (const float s : {-0.625f, 0.625f}) {
+                    const glm::vec2 side(s, 0.0f);
+                    beam(from + side, to + side, 0.125f, kTowerBridge - 0.5f, kTowerBridge - 0.25f, m.wood, fall);
+                    const float x = kTowerX + (s < 0.0f ? -0.75f : 0.625f);
+                    beam({x + 0.0625f, from.y}, {x + 0.0625f, railEnd}, 0.0625f, kTowerBridge + 0.75f, kTowerBridge + 1.0f, m.wood, deckAt(railEnd) - kTowerBridge);
+                    for (const float z : {from.y - 0.125f, middle, railEnd}) fbox(x, z, x + 0.125f, z + 0.125f, deckAt(z) - 0.25f, deckAt(z) + 0.875f, m.wood);
+                    fbox(kTowerX + s - 0.125f, middle - 0.125f, kTowerX + s + 0.125f, middle + 0.125f, 3.5f, deckAt(middle) - 0.25f, m.wood);
+                }
+                plan.walkTargets.push_back(P3(kTowerX, deckAt(middle), middle));   // the bridge
             }
-            plan.walkTargets.push_back(P3(41.0f, kCoreWalk, 31.5f));   // the bridge
             // Alchemy (4.0): the athanor, a brick cone with its fire mouth to the west and embers in it, its flue up the shell
             // through every floor to over the deck; a stone bench on the east wall with alembics and jars; a brick scar.
             fbox(42.75f, 34.25f, 44.25f, 35.75f, 4.0f, 4.75f, m.brick);
@@ -255,7 +276,7 @@ namespace vortex::voxel::fortplan {
             {
                 const FortRecord& t = plan.records[tower];
                 const float reach = 4.75f * (std::abs(t.b.x) + std::abs(t.b.y)) + 0.5f + vs;
-                const FortRecord r = FortConeRecord(t.a, t.b, FortBlock::MageTower, 4.75f, Yat(kDeck + 2.55f, kTowerX, kTowerZ), 0.42f, m.slate, reach, vs);
+                const FortRecord r = FortConeRecord(t.a, t.b, FortBlock::MageTower, 4.75f, Y(kDeck + 2.55f), 0.42f, m.slate, reach, vs);
                 plan.records.push_back(r);
             }
             // An octagonal ring of apothem `a` round c, 1 voxel thick: plane 0 stands across z, 1 across x, 2 lies level.
@@ -295,6 +316,10 @@ namespace vortex::voxel::fortplan {
             beam({40.875f, 35.625f}, {41.25f, 35.25f}, 0.09375f, kDeck + 0.9f, kDeck + 1.0875f, m.gold, 0.2f);
             beam({41.25f, 35.25f}, {41.9375f, 34.5625f}, 0.125f, kDeck + 1.1f, kDeck + 1.35f, m.gold, 0.367f);
             plan.walkTargets.push_back(P3(43.5f, kDeck, 37.0f));   // the deck
+            leaf({41.5f, 4.0f, 40.5f}, {40.5f, 4.0f, 40.5f}, 2.25f, {41.0f, 4.0f, 39.5f});   // barred from inside
+            bar({40.125f, 4.0f, 39.875f});
+            leaf({41.5f, kTowerBridge, 33.5f}, {40.5f, kTowerBridge, 33.5f}, 2.25f, {41.0f, kTowerBridge, 34.5f});
+            plain();
         }
         mark(FortPart::Interiors);
     }
@@ -316,11 +341,11 @@ namespace vortex::voxel::fortplan {
             const auto torch = [&](float x, float z, glm::vec2 n, float y) {
                 const glm::vec2 face = P(x, z), nw = Dir(n.x, n.y);
                 const glm::vec2 p1 = face + nw * (0.5f * vs), p2 = face + nw * (1.5f * vs);
-                cell(glm::vec3(p1.x, Yat(y, x, z) - vs * 0.5f, p1.y), m.iron);
-                cell(glm::vec3(p2.x, Yat(y, x, z) - vs * 0.5f, p2.y), m.iron);
-                cell(glm::vec3(p2.x, Yat(y, x, z) + vs * 0.5f, p2.y), m.torch);
+                cell(glm::vec3(p1.x, Y(y) - vs * 0.5f, p1.y), m.iron);
+                cell(glm::vec3(p2.x, Y(y) - vs * 0.5f, p2.y), m.iron);
+                cell(glm::vec3(p2.x, Y(y) + vs * 0.5f, p2.y), m.torch);
                 const glm::vec2 l = p2 + nw * 0.3f;
-                plan.lights.push_back({glm::vec3(l.x, Yat(y, x, z) + 0.35f, l.y), kFlame, 3.0f, 6.0f});
+                plan.lights.push_back({glm::vec3(l.x, Y(y) + 0.35f, l.y), kFlame, 3.0f, 6.0f});
             };
             const auto brazier = [&](float x, float z, float floor, float radius = 7.0f) {
                 fbox(x - 0.125f, z - 0.125f, x + 0.125f, z + 0.125f, floor, floor + 0.5f, m.iron);
@@ -328,191 +353,214 @@ namespace vortex::voxel::fortplan {
                 fbox(x - 0.125f, z - 0.125f, x + 0.125f, z + 0.125f, floor + 0.75f, floor + 0.875f, m.torch);
                 plan.lights.push_back({P3(x, floor + 1.4f, z), kEmbers, 3.5f, radius});
             };
-            torch(-1.0f, 10.0f, {0.0f, 1.0f}, 1.25f);      // G1, both sides, outside its leaves
-            torch(-1.0f, 14.0f, {0.0f, -1.0f}, 1.25f);
-            torch(23.5f, 3.0f, {0.0f, 1.0f}, 2.0f);       // G2's passage, past its leaves
-            torch(23.5f, 7.0f, {0.0f, -1.0f}, 2.0f);
-            for (const TunnelTorch& tt : tunnelTorches) {   // the tunnel's 2 turns: a blast or a spell puts them out
+            for (const float s : {-1.0f, 1.0f}) torch(gateAt.x + 1.0f, gateAt.y + s * 1.75f, {0.0f, -s}, gateLevel + 2.0f);   // G1, outside its leaves
+            for (int w = 0; w < 2; ++w) {
+                // G2 and G3: a torch each side of the passage's inner end, one in the chamber.
+                const glm::vec2 c = wardGate[size_t(w)];
+                const float top = plan.levels[size_t(w == 0 ? kWardEdgeA : kWardEdgeB)], back = c.x - (w == 0 ? 7.75f : 5.0f);
+                for (const float s : {-2.125f, 2.125f}) torch(back, c.y + s, {-1.0f, 0.0f}, top + 2.25f);
+                torch(c.x - 4.0f, c.y, {1.0f, 0.0f}, top + kWardWalk + 1.5f);
+            }
+            for (const TunnelTorch& tt : tunnelTorches) {
                 plan.fragileLights.push_back(uint32_t(plan.lights.size()));
                 torch(tt.x, tt.z, tt.n, tt.floor + 1.5f);
             }
-            brazier(16.0f, 1.0f, 5.0f);                   // the murder room
-            brazier(19.5f, 7.5f, 5.0f);
-            torch(84.75f, 26.5f, {0.0f, -1.0f}, 6.0f);     // G3's passage at its turn
-            torch(85.5f, 29.0f, {1.0f, 0.0f}, 6.0f);
+            use(hallPad);
             // The hall: its fireplace's embers (castle-interiors.md "The king's hall"), a torch on the east gable south of the law.
             plan.lights.push_back({P3(65.0f, 4.75f, 43.0f), kEmbers, 3.5f, 6.0f});
             torch(69.25f, 42.75f, {-1.0f, 0.0f}, 10.0f);
             plan.lights.push_back({P3(64.875f, 1.0f, 42.875f), kEmbers, 3.0f, 5.0f});   // the kitchen's hearth
+            torch(58.0f, 40.0f, {-1.0f, 0.0f}, 6.5f);     // the upper ward, by the hall
+            use(keepPad);
             brazier(98.25f, 41.0f, 7.0f);                  // the jail's guard room
             torch(106.5f, 40.25f, {-1.0f, 0.0f}, 8.5f);    // the jail's corridor
-            plan.lights.push_back({P3(83.75f, 1.25f, 2.875f), kEmbers, 3.0f, 5.0f});   // the armory's forge
             // The living rooms (castle-interiors.md "The living rooms"): the sanctum's, the bedchamber's and the solar's
             // braziers and the chapel's candles, each radius 5 m. The guard hall has none (open question 13).
             brazier(106.0f, 36.0f, 12.0f, 5.0f);
             brazier(97.0f, 39.0f, 23.25f, 5.0f);
             brazier(98.0f, 44.0f, 29.25f, 5.0f);
+            torch(94.0f, 37.0f, {-1.0f, 0.0f}, 15.5f);    // the keep's door
+            use(armoryPad);
+            plan.lights.push_back({P3(83.75f, 1.25f, 2.875f), kEmbers, 3.0f, 5.0f});   // the armory's forge
+            use(chapelPad);
             plan.lights.push_back({P3(78.75f, 5.5f, 40.5f), kFlame, 2.0f, 5.0f});
             // The mage tower: the athanor's embers, the library's lamp, the study's focus stones (blue-violet).
+            use(magePad);
             plan.lights.push_back({P3(42.875f, 4.375f, 35.0f), kEmbers, 3.0f, 5.0f});
             plan.lights.push_back({P3(41.0625f, 9.75f, 39.1875f), glm::vec3(1.0f, 0.72f, 0.42f), 3.0f, 5.0f});
             plan.lights.push_back({P3(40.75f, 14.4f, 39.5f), glm::vec3(0.6f, 0.45f, 1.0f), 2.5f, 5.0f});
-            torch(94.0f, 37.0f, {-1.0f, 0.0f}, 15.5f);    // the keep's door
-            torch(58.0f, 40.0f, {-1.0f, 0.0f}, 6.5f);     // the core's west side, by the hall
+            plain();
             const auto prop = [&](FortProp kind, float x, float z, float floor, bool planX) {
                 if (plan.props.size() >= 48) return;
                 const glm::vec2 d = Dir(planX ? 1.0f : 0.0f, planX ? 0.0f : 1.0f);
                 plan.props.push_back({kind, P3(x, floor, z), std::abs(d.x) > 0.5f});
             };
-            // The barbican: 2 beams and 2 barrels by the spur wall's gap.
-            prop(FortProp::Beam, 4.0f, 3.0f, -1.0f, true);
-            prop(FortProp::Beam, 4.0f, 4.0f, -1.0f, true);
-            prop(FortProp::Barrel, 11.5f, 17.5f, -1.0f, true);
-            prop(FortProp::Barrel, 10.5f, 17.5f, -1.0f, true);
-            // The outer ward's supply stacks by the lean-tos.
-            for (int k = 0; k < 6; ++k) prop(FortProp::Crate, 52.0f + 1.0f * float(k % 3), 9.0f + 1.0f * float(k / 3), 0.0f, true);
-            for (int k = 0; k < 5; ++k) prop(FortProp::Barrel, 73.0f + 0.875f * float(k), 7.0f, 0.0f, true);   // behind the cooper's stall
-            for (int k = 0; k < 6; ++k) prop(FortProp::Plank, 98.0f, 10.0f + 0.5f * float(k), 0.0f, true);
-            for (int k = 0; k < 3; ++k) prop(FortProp::Beam, 98.0f, 14.0f + 0.5f * float(k), 0.0f, true);
-            for (int k = 0; k < 3; ++k) prop(FortProp::Ladder, 104.0f, 10.0f + 0.75f * float(k), 0.0f, false);
-            prop(FortProp::Cart, 42.0f, 12.0f, 0.0f, true);
-            prop(FortProp::HayWagon, 46.0f, 12.0f, 0.0f, true);
-            // The core: crates and barrels by the hall, 2 tables in it.
-            for (int k = 0; k < 4; ++k) prop(FortProp::Crate, 52.0f + 1.0f * float(k), 33.0f, 4.0f, true);
-            for (int k = 0; k < 3; ++k) prop(FortProp::Barrel, 76.0f + 0.875f * float(k), 33.5f, 4.0f, true);
+            const std::vector<float>& level = plan.levels;
+            // The gate yard: supplies by the gate, timber at its south end, a cart, the hay wagon by the stables.
+            for (int k = 0; k < 4; ++k) prop(FortProp::Crate, 43.25f + 1.0f * float(k % 2), -20.5f + 1.0f * float(k / 2), level[0], true);
+            for (int k = 0; k < 4; ++k) prop(FortProp::Plank, 36.5f, 0.0f + 0.5f * float(k), level[0], true);
+            for (int k = 0; k < 2; ++k) prop(FortProp::Beam, 36.5f, 2.25f + 0.5f * float(k), level[0], true);
+            prop(FortProp::Cart, 39.5f, 0.0f, level[0], false);
+            prop(FortProp::HayWagon, 34.5f, -29.0f, level[0], true);
+            // The second terrace: barrels at the foot of the ward wall.
+            for (int k = 0; k < 3; ++k) prop(FortProp::Barrel, 26.75f, 1.0f + 0.875f * float(k), level[1], true);
+            // The middle ward: crates behind G2 and by the postern, barrels and a cart by the chapel.
+            for (int k = 0; k < 2; ++k) prop(FortProp::Crate, wardGate[0].x - 9.5f, wardGate[0].y - 3.5f - 1.0f * float(k), level[2], true);
+            for (int k = 0; k < 2; ++k) prop(FortProp::Crate, 1.5f + 1.0f * float(k), 31.25f, level[2], true);
+            for (int k = 0; k < 3; ++k) prop(FortProp::Barrel, 7.25f + 0.875f * float(k), 6.0f, level[3], true);
+            prop(FortProp::Cart, 8.5f, 9.0f, level[3], false);
+            // The upper ward: crates by the hall and 2 tables in it, ladders on the terrace under the keep.
+            for (int k = 0; k < 4; ++k) prop(FortProp::Crate, -9.5f + 1.0f * float(k), 6.0f, level[4], true);
+            for (int k = 0; k < 3; ++k) prop(FortProp::Ladder, -28.0f + 0.75f * float(k), 22.0f, level[5], false);
+            use(hallPad);
             prop(FortProp::Table, 64.0f, 38.75f, 4.0f, true);
             prop(FortProp::Table, 64.0f, 41.5f, 4.0f, true);
-            // The cauldrons (castle-siege.md "Other interactions"): 2 in G2's murder room beside the holes at x 17 and 19 (z 5,
-            // through the vault's crown), 1 in G3's beside its hole over the turn at z 25.
-            plan.cauldrons.push_back({P3(17.0f, 5.0f, 6.0f), P3(17.0f, 5.0f, 5.0f), P3(17.0f, 0.0f, 5.0f)});
-            plan.cauldrons.push_back({P3(19.0f, 5.0f, 6.0f), P3(19.0f, 5.0f, 5.0f), P3(19.0f, 0.0f, 5.0f)});
-            plan.cauldrons.push_back({P3(88.0f, 8.0f, 25.0f), P3(87.0f, 8.0f, 25.0f), P3(87.0f, 4.0f, 25.0f)});
-            // Stones for the murder holes (crates of them) in G2's murder room, barrels by G3, crates by the postern.
-            for (int k = 0; k < 4; ++k) prop(FortProp::Crate, 16.5f + 1.0f * float(k), 4.0f, 5.0f, true);
-            prop(FortProp::Barrel, 80.0f, 26.0f, 4.0f, true);
-            prop(FortProp::Barrel, 80.0f, 27.0f, 4.0f, true);
-            prop(FortProp::Crate, 108.0f, 22.0f, 0.0f, true);
-            prop(FortProp::Crate, 108.0f, 26.0f, 0.0f, true);
-            // The keep's upper hall: 2 crates.
+            use(keepPad);   // the guard hall
             prop(FortProp::Crate, 99.0f, 37.0f, 17.25f, true);
             prop(FortProp::Crate, 99.0f, 43.0f, 17.25f, true);
+            plain();
         }
         mark(FortPart::Rooms);
     }
 
+    glm::vec3 FortPlanner::besideStair(const FortRecord& r, float level) const {
+        const FortStair st = FortStairOf(r);
+        const glm::vec2 side(-r.b.y, r.b.x);
+        const int rank = (int(std::floor((level - r.lo) / 0.25f + 1.0e-3f)) - 1) % 12, s = ((rank - st.phase) % 12 + 12) % 12;
+        const glm::vec2 mid(kTurn[s][0] + kTurn[(s + 1) % 12][0], kTurn[s][1] + kTurn[(s + 1) % 12][1]), d = mid / Length(mid);
+        const glm::vec2 p = st.centre + (r.b * d.x + side * d.y) * (st.radius + 0.5f);
+        return glm::vec3(p.x, level, p.y);
+    }
+
     void FortPlanner::Spawns() {
-        // 13. The spawns and the reach check (land.md "Structure bench"): from D1 every ward, the gates' passages, the
-        // walks and the sanctum.
+        // The spawns and the reach check (land.md "Structure bench"): from D1 every terrace, the gates' chambers, the towers'
+        // roofs and the rooms.
+        use(hallPad);
         plan.defenderSpawn = P3(64.0f, 4.0f, 40.0f);
-        plan.fallbackSpawn = P3(kKeepX - 2.0f, 17.25f, kKeepZ + 2.0f);
-        plan.camp = P3(campX, campLevel, 74.0f);
-        plan.arrive = P3(-12.0f, plan.terraces[kFortWardBarbican], 12.0f);   // on the bridge's apron
+        plan.hall = box3({58.0f, 3.5f, 36.0f}, {70.0f, 7.0f, 44.0f});
+        plan.defenders.push_back({plan.defenderSpawn, plan.hall});
+        use(keepPad);
+        plan.fallbackSpawn = P3(100.0f, 17.25f, 42.0f);
+        plan.defenders.push_back({plan.fallbackSpawn, box3({95.0f, 16.5f, 33.0f}, {109.0f, 21.0f, 47.0f})});
+        plain();
         plan.walkFrom = plan.defenderSpawn;
-        // G3's walk (north of the core's terrace, read in the outer ward's lift) is built in the core's lift.
-        const float g3Lift = plan.terraces[kFortWardCore] - kFortWardDesign[kFortWardCore];
-        for (const glm::vec3 t : {glm::vec3(kKeepX, 12.0f, kKeepZ), glm::vec3(60.0f, 0.0f, 12.0f), glm::vec3(6.0f, -1.0f, 5.0f), glm::vec3(-12.0f, plan.terraces[kFortWardBarbican], 12.0f),
-                                  glm::vec3(campX, campLevel, 74.0f), glm::vec3(19.0f, 5.0f, 4.0f), glm::vec3(19.0f, 8.8f, 4.0f), glm::vec3(47.0f, 4.0f, 36.0f),
-                                  glm::vec3(87.0f, 12.8f + g3Lift, 25.0f), glm::vec3(21.0f, 13.0f, 39.5f), glm::vec3(90.0f, 12.0f, 44.5f), glm::vec3(88.0f, 8.0f, 27.0f)})
-            plan.walkTargets.push_back(P3(t.x, t.y, t.z));
+        plan.walkTargets.push_back(plan.arrive);
+        // D3: under the roof of the north flank's upper tower. D4: G2's chamber.
+        const FortRecord flank = plan.records[towers[3]];
+        const glm::vec3 reach(flank.half + 0.5f, 0.0f, flank.half + 0.5f), roof(flank.a.x, flank.hi, flank.a.y);
+        plan.defenders.push_back({besideStair(flank, flank.hi), {roof - reach - glm::vec3(0.0f, 0.5f, 0.0f), roof + reach + glm::vec3(0.0f, 3.5f, 0.0f)}});
+        const glm::vec2 c = wardGate[0];
+        const float chamber = plan.levels[size_t(kWardEdgeA)] + kWardWalk;
+        plan.defenders.push_back({P3(c.x - 0.375f, chamber, c.y - 0.875f), box3({c.x - 7.0f, chamber - 0.5f, c.y - 6.75f}, {c.x + 3.0f, chamber + 3.5f, c.y + 6.75f})});
+        // The attackers' points on the land round the castle: the north slope, the road's north side, the south slope (2),
+        // the hill behind the shield wall.
+        for (const glm::vec2 a : {glm::vec2(0.0f, -54.0f), glm::vec2(58.0f, -34.0f), glm::vec2(22.0f, 44.0f), glm::vec2(-24.0f, 58.0f), glm::vec2(-60.0f, -8.0f)}) {
+            const glm::vec2 p = P(a.x, a.y);
+            plan.attackers.push_back(glm::vec3(p.x, ground(p), p.y));
+        }
+        glm::vec2 lo(1.0e30f), hi(-1.0e30f);
+        for (int i = 0; i < kNodes; ++i) {
+            lo = glm::min(lo, Node(i));
+            hi = glm::max(hi, Node(i));
+        }
+        plan.bailey = box3({lo.x, -3.0f, lo.y}, {hi.x, plan.levels.back() + 28.0f, hi.y});
+        // The terraces rise one over another, so a ward is a band of heights inside the curtain.
+        const auto band = [&](float y0, float y1) { plan.wardBoxes.push_back(box3({lo.x, y0, lo.y}, {hi.x, y1, hi.y})); };
+        band(-3.0f, plan.levels[1] - 0.5f);
+        band(plan.levels[1] - 0.5f, plan.levels[size_t(kWardEdgeB)] - 0.5f);
+        band(plan.levels[size_t(kWardEdgeB)] - 0.5f, plan.levels[6] + 12.0f);
+        plan.wardBoxes.push_back(box3({kKeepX - 8.0f, plan.levels[6] - 1.0f, kKeepZ - 8.0f}, {kKeepX + 8.0f, plan.levels[6] + 24.0f, kKeepZ + 8.0f}));
+        plan.wardBoxes.push_back({glm::min(tunnelWay.back(), plan.tunnelMouth) - 1.5f, glm::max(tunnelWay.back(), plan.tunnelMouth) + glm::vec3(0.0f, 2.5f, 1.5f)});
         // Each block's roof (an unfinished tower has none) and the keep's floors, beside the stair's step that comes up to
         // them: a stair that stops short or opens into a roof leaves them out of reach.
         for (const FortRecord& r : plan.records) {
             if (r.shape != FortShape::Block || (r.trim & FortTrim_Unfinished) != 0) continue;
-            const FortStair st = FortStairOf(r);
-            const glm::vec2 side(-r.b.y, r.b.x);
-            std::vector<float> levels;
             if (r.block == FortBlock::Keep)
-                for (float f = r.lo + 5.25f; f < r.hi - 2.5f; f += 6.0f) levels.push_back(f);
-            levels.push_back(r.hi);
-            for (const float level : levels) {
-                const int rank = (int(std::floor((level - r.lo) / 0.25f + 1.0e-3f)) - 1) % 12;
-                const int s = ((rank - st.phase) % 12 + 12) % 12;
-                const glm::vec2 mid(kTurn[s][0] + kTurn[(s + 1) % 12][0], kTurn[s][1] + kTurn[(s + 1) % 12][1]), d = mid / Length(mid);
-                const glm::vec2 p = st.centre + (r.b * d.x + side * d.y) * (st.radius + 0.5f);
-                plan.walkTargets.push_back(glm::vec3(p.x, level, p.y));
-            }
+                for (float f = r.lo + 5.25f; f < r.hi - 2.5f; f += 6.0f) plan.walkTargets.push_back(besideStair(r, f));
+            plan.walkTargets.push_back(besideStair(r, r.hi));
         }
     }
 
     void FortPlanner::SiegeChecks() {
-        // 13. The siege checks' data (castle-siege.md "Static checks first (the structure bench)"): what shuts, the wards,
-        // the attacker routes the bench can walk (R1 the gates, R2 the old gate, R3 the climb, R4 the mine, R5 the tunnel;
-        // R6's chute needs the Updraft, no walk) and the defence points.
+        // The siege checks' data (castle-siege.md "Static checks first (the structure bench)"): the wards, the attacker
+        // routes the bench can walk (R1 the gates, R2 the old gate, R3 the climb, R4 the mine, R5 the tunnel; R6's chute
+        // needs the Updraft, no walk) and the defence points.
+        const std::vector<float>& level = plan.levels;
+        // A spell stair (Rising Spire's) down and out from (x, z) at height y towards negative z, a step of 0.25 m a 0.25 m.
+        const auto stair = [&](float x, float z, float y, float half) {
+            std::vector<FortBox> out;
+            for (int k = 0; k < 48; ++k) {
+                const float a = 0.25f * float(k), b = a + 0.25f;
+                out.push_back(box3({x - half, y - b - 40.0f, z - b}, {x + half, y - a, z - a}));
+            }
+            return out;
+        };
+        const auto onLand = [&](float x, float z) {
+            const glm::vec2 p = P(x, z);
+            return glm::vec3(p.x, ground(p), p.y);
+        };
+        use(keepPad);
+        const glm::vec3 sanctum = P3(kKeepDesignX, kKeepDesignFloor, kKeepDesignZ), undercroft = P3(99.0f, 7.0f, 45.5f);
+        plain();
+        const glm::vec3 lower = P3(29.0f, level[1], 0.0f), yard = P3(38.0f, level[0], -20.0f), middle = P3(wardGate[0].x - 9.5f, level[2], wardGate[0].y);
+        plan.wards = {lower, yard, P3(wardGate[1].x - 7.0f, level[4], wardGate[1].y), sanctum, middle};
+        for (const glm::vec2 o : {glm::vec2(26.0f, -46.0f), glm::vec2(0.0f, -50.0f), glm::vec2(-24.0f, -50.0f), glm::vec2(-52.0f, -40.0f), glm::vec2(-54.0f, -6.0f), glm::vec2(-44.0f, 34.0f),
+                                  glm::vec2(-14.0f, 50.0f), glm::vec2(12.0f, 42.0f), glm::vec2(38.0f, 22.0f), glm::vec2(58.0f, -2.0f), glm::vec2(58.0f, -34.0f)})
+            plan.outside.push_back(P3(o.x, 0.0f, o.y));
+        plan.routes.push_back({"R1 gates", {}, {}, plan.camp, sanctum, plan.camp, {}});
+        use(oldGatePad);
+        plan.routes.push_back({"R2 old gate", {box3({66.75f, 0.0f, -2.25f}, {69.25f, 3.5f, 0.5f})}, stair(68.0f, -2.25f, 0.0f, 1.25f), P3(68.0f, -3.0f, -5.375f), lower,
+                               onLand(68.0f, -14.0f), {}});
+        plain();
         {
-            const auto wbox = [&](float x0, float z0, float x1, float z1, float y0, float y1) {
-                // One lift for the whole box: the lift at its middle.
-                const float l = liftAt(0.5f * (x0 + x1), 0.5f * (z0 + z1));
-                const glm::vec2 pa = P(x0, z0), pb = P(x1, z1);
-                const glm::vec3 a(pa.x, H0 + l + y0, pa.y), b(pb.x, H0 + l + y1, pb.y);
-                return FortBox{glm::min(a, b), glm::max(a, b)};
-            };
-            // A spell stair (Rising Spire's) down and out from (x, z) at height y along (dx, dz), 1 step of 0.25 m a 0.25 m.
-            const auto stair = [&](float x, float z, float y, float dx, float dz, float half) {
-                std::vector<FortBox> out;
-                for (int k = 0; k < 48; ++k) {
-                    const float a = 0.25f * float(k), b = 0.25f * float(k + 1);
-                    const float x0 = x + dx * a - std::abs(dz) * half, x1 = x + dx * b + std::abs(dz) * half;
-                    const float z0 = z + dz * a - std::abs(dx) * half, z1 = z + dz * b + std::abs(dx) * half;
-                    out.push_back(wbox(std::min(x0, x1), std::min(z0, z1), std::max(x0, x1), std::max(z0, z1), y - b - 40.0f, y - a));
-                }
-                return out;
-            };
-            // G3 stands north of the core's terrace but is built in the core's lift (FortPlanGates): its box takes it too.
-            pinLiftOf(plan.terraces[kFortWardCore] - kFortWardDesign[kFortWardCore]);
-            const FortBox g3Closed = wbox(84.75f, 23.25f, 85.25f, 26.75f, 4.0f, 7.5f);
-            unpin();
-            plan.closed = {wbox(-1.25f, 10.0f, 1.25f, 14.0f, -1.0f, 3.0f), wbox(14.75f, 2.75f, 15.25f, 7.25f, 0.0f, 4.5f),
-                           wbox(20.75f, 2.75f, 21.25f, 7.25f, 0.0f, 4.5f), g3Closed,
-                           wbox(110.75f, 23.5f, 113.25f, 24.5f, 0.0f, 2.25f)};
-            const glm::vec3 sanctum = P3(kKeepX, 12.0f, kKeepZ), ward = P3(60.0f, 0.0f, 12.0f);
-            plan.wards = {ward, P3(6.0f, -1.0f, 5.0f), P3(47.0f, 4.0f, 36.0f), sanctum};
-            // The land on every side: the north slope, past the road's west leg, under the Horn, the summit south and east of
-            // the Anvil, the east hill.
-            for (const glm::vec2 o : {glm::vec2(56.0f, -14.0f), glm::vec2(-18.0f, 36.0f), glm::vec2(20.0f, 62.0f), glm::vec2(92.0f, 56.0f), glm::vec2(92.0f, 66.0f), glm::vec2(100.0f, 60.0f),
-                                      glm::vec2(122.0f, 34.0f), glm::vec2(126.0f, 8.0f)})
-                plan.outside.push_back(P3(o.x, 0.0f, o.y));
-            plan.routes.push_back({"R1 gates", {}, {}, plan.camp, sanctum});
-            plan.routes.push_back({"R2 old gate", {wbox(66.75f, -2.25f, 69.25f, 0.5f, 0.0f, 3.5f)}, stair(68.0f, -2.25f, 0.0f, 0.0f, -1.0f, 1.25f),
-                                   P3(68.0f, -3.0f, -5.375f), ward});
-            {
-                // The climb starts on its stair 4 m out over the scarp's top (a spire's stair from the land below).
-                const int k = 16;
-                plan.routes.push_back({"R3 climb", {}, stair(113.25f, 9.0f, kWalk, 1.0f, 0.0f, 0.75f), P3(113.375f + 0.25f * float(k), kWalk - 0.25f * float(k), 9.0f),
-                                       P3(100.0f, 0.0f, 12.0f)});
-            }
-            {
-                std::vector<FortBox> ramp;
-                for (int k = 0; k < 16; ++k) ramp.push_back(wbox(39.0f, 1.5f + 0.25f * float(k), 41.0f, 1.75f + 0.25f * float(k), -4.5f, -4.0f + 0.25f * float(k + 1)));
-                // On a terraced site the land north of the curtain may lie under the mine's floor: the diggers' floor under
-                // the mouth and a spell stair from it down north to the land.
-                ramp.push_back(wbox(39.25f, -9.0f, 40.75f, -2.5f, -44.0f, -4.0f));
-                for (const FortBox& b : stair(40.0f, -9.0f, -4.0f, 0.0f, -1.0f, 0.75f)) ramp.push_back(b);
-                plan.routes.push_back({"R4 mine", {wbox(39.25f, -9.0f, 40.75f, -2.5f, -4.0f, -1.75f), wbox(39.0f, -2.5f, 41.0f, 1.5f, -4.0f, 12.0f), wbox(39.0f, 1.5f, 41.0f, 5.75f, -4.0f, 3.0f)}, ramp,
-                                       P3(40.0f, -4.0f, -6.0f), P3(40.0f, 0.0f, 8.0f)});
-            }
-            {
-                const glm::vec3 mouth = plan.tunnelMouth;
-                const glm::vec2 o = glm::vec2(mouth.x, mouth.z) - plan.frameOrigin;
-                const float mz = Dot(o, S), foot = mouth.y - Yat(0.0f, 92.0f, mz - 0.75f);
-                plan.routes.push_back({"R5 tunnel", {wbox(91.5f, mz - 1.5f, 92.5f, mz, foot, foot + 2.25f)}, {}, plan.cleftTop, sanctum});
-            }
-            // R6b the slop drain (castle-interiors.md "The kitchen"): an attacker lifted up the chute stands on a ledge at
-            // the duct's level, carves the duct out to a passage and comes into the kitchen; the barred door ends it there.
-            plan.routes.push_back({"R6b slop drain", {wbox(60.5f, 45.25f, 63.75f, 46.25f, 0.5f, 2.5f), wbox(62.75f, 43.25f, 63.75f, 46.25f, 0.5f, 2.5f)},
-                                   {wbox(59.5f, 45.5f, 60.5f, 46.5f, 0.25f, 0.5f)}, P3(60.0f, 0.5f, 46.0f), P3(63.0f, 0.5f, 40.5f)});
-            // The times of "Defender routes"; G2's winch room (12 s there), the barbican's walk (10 s) and the postern (8 s) take
-            // this layout's walk: the core reaches the barbican over the Horn walkway, the outer ward by G3's ramp.
-            // The barbican's north walk climbs from its own terrace at x 0 to the curtain's walk at x 14: x 7 is half way.
-            const float barbicanRise = (plan.terraces[kFortWardOuter] - kFortWardDesign[kFortWardOuter]) -
-                                       (plan.terraces[kFortWardBarbican] - kFortWardDesign[kFortWardBarbican]);
-            pinLiftOf(plan.terraces[kFortWardCore] - kFortWardDesign[kFortWardCore]);   // G3's lift (FortPlanGates)
-            const glm::vec3 g3Murder = P3(88.5f, 8.0f, 24.0f);
-            unpin();
-            plan.defences = {{"G2's winch room", P3(19.0f, kWalk, 4.0f), 16.0f},
-                             {"the barbican's walk", P3(7.0f, kWalk + 0.5f * barbicanRise, 0.25f), 17.0f},
-                             {"G3's murder room", g3Murder, 5.0f}, {"the north walk at T2", P3(60.0f, kWalk, 0.25f), 13.0f},
-                             {"the postern", P3(110.0f, 0.0f, 24.0f), 10.0f}, {"the sanctum", sanctum, 9.0f}};
+            // The climb: a spire's stair up to the gap in the repair patch's parapet.
+            const FortRecord& patch = plan.records[runs[1]];
+            const glm::vec2 a = Node(1), d = (Node(2) - a) / Length(Node(2) - a);
+            const float along = 0.5f * (patch.patchLo + patch.patchHi), walk = std::floor((FortWalk(patch, along) - H0) * 8.0f) * 0.125f;
+            const glm::vec2 at = a + d * along;
+            const float x = std::round(at.x * 8.0f) * 0.125f, z = std::round((at.y - 1.125f) * 8.0f) * 0.125f;
+            constexpr int k = 16;
+            plan.routes.push_back({"R3 climb", {}, stair(x, z, walk, 0.75f), P3(x, walk - 0.25f * float(k), z - 0.125f - 0.25f * float(k)), yard, onLand(x, z - 14.0f), {}});
         }
+        {
+            use(minePad);
+            std::vector<FortBox> ramp;
+            for (int k = 0; k < 16; ++k) ramp.push_back(box3({39.0f, -4.5f, 1.5f + 0.25f * float(k)}, {41.0f, -4.0f + 0.25f * float(k + 1), 1.75f + 0.25f * float(k)}));
+            // Where the land outside lies under the mine's floor: the diggers' floor under the mouth and a spell stair down.
+            ramp.push_back(box3({39.25f, -44.0f, -9.0f}, {40.75f, -4.0f, -1.75f}));
+            for (const FortBox& b : stair(40.0f, -9.0f, -4.0f, 0.75f)) ramp.push_back(b);
+            plan.routes.push_back({"R4 mine",
+                                   {box3({39.25f, -4.0f, -9.0f}, {40.75f, -1.75f, -1.75f}), box3({39.0f, -4.0f, -2.5f}, {41.0f, 12.0f, 1.5f}), box3({39.0f, -4.0f, 1.5f}, {41.0f, 3.0f, 5.75f})},
+                                   ramp, P3(40.0f, -4.0f, -6.0f), P3(40.0f, 0.0f, 8.0f), onLand(40.0f, -14.0f), {P3(40.0f, -4.0f, -9.25f), P3(40.0f, -4.0f, -20.0f)}});
+            plain();
+        }
+        {
+            const glm::vec2 o = glm::vec2(plan.tunnelMouth.x, plan.tunnelMouth.z) - plan.frameOrigin;
+            const float x = Dot(o, E), z = Dot(o, S), y = plan.tunnelMouth.y - H0;
+            std::vector<glm::vec3> via = tunnelWay;
+            via.push_back(undercroft);
+            plan.routes.push_back({"R5 tunnel", {box3({x - 1.5f, y, z - 0.5f}, {x, y + 2.25f, z + 0.5f})}, {}, plan.cleftTop, sanctum, onLand(x + 14.0f, z + 4.0f), via});
+        }
+        // R6b the slop drain (castle-interiors.md "The kitchen"): an attacker lifted up the latrine's shaft stands on a ledge
+        // at the duct's level, carves the duct out to a passage and comes into the kitchen; the barred door ends it there.
+        use(hallPad);
+        plan.routes.push_back({"R6b slop drain", {box3({60.5f, 0.5f, 46.75f}, {63.75f, 2.5f, 47.75f}), box3({62.75f, 0.5f, 43.25f}, {63.75f, 2.5f, 47.75f})},
+                               {box3({59.5f, 0.25f, 47.0f}, {60.5f, 0.5f, 48.0f})}, P3(60.0f, 0.5f, 47.5f), P3(63.0f, 0.5f, 40.5f), P3(60.0f, 0.5f, 47.5f), {}});
+        use(posternPad);
+        const glm::vec3 postern = P3(110.0f, 0.0f, 24.0f);
+        plain();
+        // The times of "Defender routes".
+        const auto chamber = [&](int w) {
+            return P3(wardGate[size_t(w)].x - 0.375f, level[size_t(w == 0 ? kWardEdgeA : kWardEdgeB)] + kWardWalk, wardGate[size_t(w)].y - 0.875f);
+        };
+        const auto onWalk = [&](int run, float share) {
+            const FortRecord& r = plan.records[runs[size_t(run)]];
+            const glm::vec2 p = r.a + (r.b - r.a) * share - r.out * 0.25f;
+            return glm::vec3(p.x, FortWalk(r, Length(r.b - r.a) * share), p.y);
+        };
+        plan.defences = {{"G2's chamber", chamber(0), 16.0f}, {"the outer gate's walk", onWalk(kNodes - 1, 0.7f), 26.0f},
+                         {"G3's chamber", chamber(1), 8.0f},  {"the north walk over the old gate", onWalk(2, 0.35f), 20.0f},
+                         {"the postern", postern, 16.0f},     {"the sanctum", sanctum, 14.0f}};
     }
 
     void FortPlanner::Rooms() {
@@ -524,30 +572,41 @@ namespace vortex::voxel::fortplan {
                 const FortBox box{glm::min(a, b), glm::max(a, b)};
                 plan.rooms.push_back({name, box, P3(eye.x, eye.y, eye.z), P3(look.x, look.y, look.z), box.min.y});
             };
+            use(hallPad);
             room("hall", {58.75f, 4.0f, 36.75f}, {69.25f, 12.0f, 43.25f}, {61.75f, 9.25f, 42.75f}, {68.5f, 7.0f, 39.5f});
-            room("market", {56.0f, 0.0f, 8.0f}, {80.0f, 6.0f, 21.0f}, {78.75f, 5.0f, 12.0f}, {62.0f, 0.5f, 17.0f});
+            plain();
+            room("market", {34.75f, 0.0f, -25.0f}, {43.0f, 6.0f, 0.0f}, {42.5f, 4.5f, -21.0f}, {37.0f, 0.75f, -8.0f});
+            use(chapelPad);
             room("chapel", {74.75f, 4.0f, 38.75f}, {79.25f, 9.0f, 42.25f}, {75.0f, 6.0f, 42.0f}, {79.0f, 5.0f, 40.0f});
+            use(keepPad);
             room("sanctum", {97.0f, 12.0f, 35.0f}, {107.0f, 17.0f, 45.0f}, {98.0f, 14.75f, 44.0f}, {104.5f, 12.5f, 36.5f});
+            use(hallPad);
             room("kitchen", {58.75f, 0.5f, 36.75f}, {69.25f, 3.0f, 43.25f}, {63.5f, 2.375f, 37.375f}, {65.5f, 1.0f, 43.0f});
+            use(keepPad);
             room("jail", {97.5f, 7.0f, 35.5f}, {106.5f, 9.5f, 41.75f}, {106.0f, 8.75f, 40.5f}, {99.0f, 7.75f, 37.0f});
+            use(armoryPad);
             room("armory", {83.0f, 0.0f, 1.5f}, {95.0f, 4.75f, 5.5f}, {94.25f, 2.5f, 5.0f}, {85.0f, 1.0f, 2.5f});
+            use(keepPad);
             room("guard-hall", {97.0f, 17.25f, 35.0f}, {107.0f, 22.75f, 45.0f}, {98.0f, 19.5f, 44.25f}, {103.0f, 17.75f, 37.0f});
             room("bedchamber", {96.0f, 23.25f, 34.0f}, {102.0f, 28.75f, 46.0f}, {101.5f, 25.5f, 45.5f}, {97.75f, 24.0f, 35.5f});
             room("queen", {102.25f, 23.25f, 34.0f}, {108.0f, 28.75f, 46.0f}, {102.75f, 25.5f, 41.5f}, {106.5f, 24.0f, 35.0f});
             room("solar", {96.0f, 29.25f, 34.0f}, {108.0f, 33.5f, 46.0f}, {99.0f, 31.75f, 45.5f}, {102.0f, 30.25f, 34.5f});
+            use(magePad);
             room("tower-alchemy", {37.75f, 4.0f, 33.75f}, {44.25f, 8.15f, 40.25f}, {39.5f, 6.0f, 39.5f}, {43.5f, 4.75f, 35.0f});
             room("tower-library", {37.75f, 8.4f, 33.75f}, {44.25f, 12.55f, 40.25f}, {39.75f, 10.75f, 39.5f}, {43.5f, 9.25f, 35.5f});
             room("tower-study", {37.75f, 12.8f, 33.75f}, {44.25f, 16.7f, 40.25f}, {39.75f, 14.75f, 39.5f}, {42.5f, 14.0f, 35.5f});
             room("tower-deck", {36.5f, 17.2f, 32.5f}, {45.5f, 21.75f, 41.5f}, {38.5f, 19.25f, 39.25f}, {43.0f, 17.75f, 35.5f});
             // The readable notes (castle-interiors.md "Readable notes") whose room exists.
-            const auto readable = [&](const char* id, const char* in, glm::vec3 at) {
+            const auto readable = [&](const char* id, const char* in, size_t on, glm::vec3 at) {
+                use(on);
                 if (FindFortRoom(plan, in) != nullptr) plan.readables.push_back({id, P3(at.x, at.y, at.z)});
             };
-            readable("kitchen_list", "kitchen", {65.5f, 0.5f, 42.75f});
-            readable("ysolde_journal", "tower-study", {43.5f, 12.8f, 39.0f});
-            readable("king_letter", "bedchamber", {100.5f, 23.25f, 35.0f});
-            readable("armory_tally", "armory", {88.0f, 0.0f, 4.5f});
-            readable("market_board", "market", {65.75f, 0.0f, 18.25f});
+            readable("kitchen_list", "kitchen", hallPad, {65.5f, 0.5f, 42.75f});
+            readable("ysolde_journal", "tower-study", magePad, {43.5f, 12.8f, 39.0f});
+            readable("king_letter", "bedchamber", keepPad, {100.5f, 23.25f, 35.0f});
+            readable("armory_tally", "armory", armoryPad, {88.0f, 0.0f, 4.5f});
+            readable("market_board", "market", marketPad, {65.75f, 0.0f, 18.25f});
+            plain();
         }
     }
 }

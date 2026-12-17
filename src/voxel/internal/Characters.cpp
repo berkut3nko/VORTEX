@@ -127,7 +127,7 @@ namespace vortex::voxel {
     std::vector<Villager> PlanCastleFolk(const FortPlan& plan) {
         std::vector<Villager> out;
         if (!plan.placed) return out;
-        // Plan metres (x east, height, z south), the room that must exist, and the direction a person looks at home.
+        // The rooms' design metres (FortFramePoint), the room that must exist, and the direction a person looks at home.
         struct Folk {
             const char* id;
             const char* room;
@@ -142,9 +142,10 @@ namespace vortex::voxel {
         };
         for (const Folk& f : kFolk) {
             if (out.size() >= kMaxCastleFolk || FindFortRoom(plan, f.room) == nullptr) continue;
-            const glm::vec2 look = plan.east * f.look.x + plan.south * f.look.y;
+            const glm::vec3 home = FortFramePoint(plan, f.home), towards = FortFramePoint(plan, f.home + 0.25f * glm::vec3(f.look.x, 0.0f, f.look.y));
+            const glm::vec2 look = 4.0f * glm::vec2(towards.x - home.x, towards.z - home.z);
             // The seeds follow the village's 8 (indices 8-11), so no castle person keeps step with a villager.
-            out.push_back(Make(f.id, FortFramePoint(plan, f.home), FortFramePoint(plan, f.away), look, static_cast<uint32_t>(kMaxVillagers + out.size())));
+            out.push_back(Make(f.id, home, FortFramePoint(plan, f.away), look, static_cast<uint32_t>(kMaxVillagers + out.size())));
         }
         return out;
     }

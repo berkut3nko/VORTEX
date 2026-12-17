@@ -46,11 +46,6 @@ namespace vortex::net {
             if (glm::length(d) > 1.0e-4f) in.yaw = sim::QuantizeYaw(std::atan2(-d.x, -d.y));
         }
 
-        voxel::FortBox FrameBox(const voxel::FortPlan& plan, glm::vec3 a, glm::vec3 b) {
-            const glm::vec3 p = voxel::FortFramePoint(plan, a), q = voxel::FortFramePoint(plan, b);
-            return {glm::min(p, q), glm::max(p, q)};
-        }
-
         glm::vec3 Centre(const voxel::FortBox& b) { return 0.5f * (b.min + b.max); }
 
         bool Inside(const voxel::FortBox& b, const glm::vec3& p, float grow = 0.0f) {
@@ -122,25 +117,24 @@ namespace vortex::net {
         const voxel::FortBox sanctumBox{sanctum - glm::vec3(4.5f, 0.25f, 4.5f), sanctum + glm::vec3(4.5f, 4.0f, 4.5f)};
         // The notches beside the portcullises (castle-siege.md R1: "bore G2's jamb beside each portcullis"): the ashlar
         // jambs, 1.25 m into the passage's north wall at each groove and 2.5 m along it, 2.25 m high.
-        const voxel::FortBox g2Outer = FrameBox(plan, {14.0f, 0.0f, 1.75f}, {16.5f, 2.25f, 3.0f});
-        const voxel::FortBox g2Inner = FrameBox(plan, {20.0f, 0.0f, 1.75f}, {22.5f, 2.25f, 3.0f});
-        voxel::FortBox g3 = FrameBox(plan, {84.0f, 4.0f, 22.25f}, {86.0f, 6.25f, 23.5f});
-        // G3 stands north of the core's terrace but is built in the core's lift (castle-siege.md "The castle on its hill").
-        const float g3Lift = plan.terraces[2] - 4.0f;   // the core's terrace over its design level
-        g3.min.y += g3Lift;
-        g3.max.y += g3Lift;
+        if (plan.jambs.size() < 3 || plan.wards.size() < 5) return out;
         std::vector<voxel::FortBox> doors;
         for (size_t k = 0; k < plan.closed.size(); ++k)
-            if (k >= 4) doors.push_back(plan.closed[k]);   // G1 has no leaves yet ([castle-5]); the portcullises stand
+            if (k >= 4) doors.push_back(plan.closed[k]);   // the outer gate stands open; the portcullises are mechanisms
         const SiegeStep toSanctum{SiegeStep::Kind::Walk, "sanctum", sanctum, {}, {}};
-        const SiegeStep g3Breach{SiegeStep::Kind::Breach, "G3", core, g3, {}};
+        const SiegeStep g3Breach{SiegeStep::Kind::Breach, "G3", plan.jambs[2].behind, plan.jambs[2].box, {}};
+        // The ways up from the lower ward: round G2's 2 portcullises, then round G3's.
+        const auto throughG2 = [&](SiegeRoute& r) {
+            r.steps.push_back({SiegeStep::Kind::Breach, "G2 outer", plan.jambs[0].behind, plan.jambs[0].box, {}});
+            r.steps.push_back({SiegeStep::Kind::Breach, "G2 inner", plan.jambs[1].behind, plan.jambs[1].box, {}});
+            // Out of the inner notch between the bars and the open door's leaf: a short walk, on the fine grid.
+            r.steps.push_back({SiegeStep::Kind::Walk, "G2 doors", plan.jambs[1].behind, {}, {}});
+            r.steps.push_back({SiegeStep::Kind::Walk, "middle ward", plan.wards[4], {}, {}});
+        };
         {
-            SiegeRoute r{"R1", {}, sanctumBox, voxel::FortFramePoint(plan, {-12.0f, 0.0f, 36.0f})};
-            r.steps.push_back({SiegeStep::Kind::Breach, "G2 outer", voxel::FortFramePoint(plan, {18.0f, 0.0f, 5.0f}), g2Outer, {}});
-            r.steps.push_back({SiegeStep::Kind::Breach, "G2 inner", voxel::FortFramePoint(plan, {24.0f, 0.0f, 5.0f}), g2Inner, {}});
-            // Out of the inner notch between the bars and the open door's leaf (0.875 m): a short walk, on the fine grid.
-            r.steps.push_back({SiegeStep::Kind::Walk, "G2 doors", voxel::FortFramePoint(plan, {23.0f, 0.0f, 5.0f}), {}, {}});
-            r.steps.push_back({SiegeStep::Kind::Walk, "outer ward", ward, {}, {}});
+            SiegeRoute r{"R1", {}, sanctumBox, plan.routes.front().start};
+            r.steps.push_back({SiegeStep::Kind::Walk, "lower ward", ward, {}, {}});
+            throughG2(r);
             r.steps.push_back(g3Breach);
             r.steps.push_back(toSanctum);
             r.closed = doors;
@@ -150,12 +144,7 @@ namespace vortex::net {
             const std::string full = route.name;
             const std::string name = full.substr(0, full.find(' '));
             if (name == "R1") continue;
-            // Each route starts at its side's attacker point (castle-siege.md "Spawn points"): the north slope (R2, R4), the
-            // east strip under the repair patch (R3), the camp at the road's foot (R5).
-            const glm::vec2 start = name == "R2" ? glm::vec2(62.0f, -12.0f) : name == "R3" ? glm::vec2(116.0f, 8.0f) : name == "R4" ? glm::vec2(40.0f, -12.0f)
-                                                                                                                         : glm::vec2(-1.0e9f);
-            const glm::vec3 camp = plan.camp;
-            SiegeRoute r{name, {}, sanctumBox, start.x > -1.0e8f ? voxel::FortFramePoint(plan, {start.x, 0.0f, start.y}) : camp};
+            SiegeRoute r{name, {}, sanctumBox, route.start};
             std::optional<SiegeStep> stairs;
             if (!route.build.empty()) {
                 const auto top = std::max_element(route.build.begin(), route.build.end(), [](const voxel::FortBox& a, const voxel::FortBox& b) { return a.max.y < b.max.y; });
@@ -170,7 +159,7 @@ namespace vortex::net {
             // R4's bore starts in the outcrop's face over the north slope (the bench walks it from inside the bore): one
             // flight of Rising Spire stairs up to its floor, out north from the face.
             if (name == "R4" && !route.open.empty()) {
-                const glm::vec3 top = voxel::FortFramePoint(plan, {40.0f, -4.0f, -9.25f}), out = voxel::FortFramePoint(plan, {40.0f, -4.0f, -20.0f});
+                const glm::vec3 top = route.via.front(), out = route.via.back();
                 r.steps.push_back({SiegeStep::Kind::Stairs, "mouth stairs", {top.x, route.open.front().min.y, top.z}, route.open.front(), out});
             }
             for (size_t i = 0; i < route.open.size(); ++i) {
@@ -185,19 +174,14 @@ namespace vortex::net {
                 r.steps.push_back({SiegeStep::Kind::Breach, what, behind, box, {}});
             }
             if (stairs && !stairsFirst) r.steps.push_back(*stairs);
-            // R5's tunnel and the spiral are 1 m wide: walks under 30 m take the fine grid, so the way to the sanctum goes by
-            // the plan's points in the tunnel's long leg and the undercroft (FortPlan::walkTargets).
+            // R5's tunnel and the spirals are 1 m wide: walks under 30 m take the fine grid, so the way to the sanctum goes by
+            // the plan's points in them.
             if (name == "R5")
-                for (const auto& [what, at] : {std::pair<const char*, glm::vec2>{"tunnel", {98.5f, 50.5f}}, {"undercroft", {99.0f, 44.0f}}}) {
-                    const glm::vec3 want = voxel::FortFramePoint(plan, {at.x, 0.0f, at.y});
-                    const glm::vec3* best = nullptr;
-                    for (const glm::vec3& t : plan.walkTargets)
-                        if (best == nullptr || glm::length(glm::vec2(t.x - want.x, t.z - want.z)) < glm::length(glm::vec2(best->x - want.x, best->z - want.z))) best = &t;
-                    if (best != nullptr && glm::length(glm::vec2(best->x - want.x, best->z - want.z)) < 0.5f) r.steps.push_back({SiegeStep::Kind::Walk, what, *best, {}, {}});
-                }
+                for (const glm::vec3& at : route.via) r.steps.push_back({SiegeStep::Kind::Walk, &at == &route.via.back() ? "undercroft" : "tunnel", at, {}, {}});
             if (glm::length(route.to - sanctum) > 1.0f) {
                 r.steps.push_back({SiegeStep::Kind::Walk, "ward", route.to, {}, {}});
-                // A ward under the core (the outer ward) leads on through G3; the core's own floor walks on.
+                // A ward under the middle one leads on through G2, one under the upper ward through G3.
+                if (route.to.y < plan.wards[4].y - 1.0f) throughG2(r);
                 if (route.to.y < core.y - 1.0f) r.steps.push_back(g3Breach);
             }
             r.steps.push_back(toSanctum);
@@ -256,7 +240,9 @@ namespace vortex::net {
         for (const voxel::FortBox& b : m_Route.closed) out.push_back({w.WorldToVoxel(glm::dvec3(b.min)), w.WorldToVoxel(glm::dvec3(b.max)) + glm::ivec3(1)});
         // A voxel wider on x and z: the walk's places are 0.5 m across and a body 0.6 m, so a path along a portcullis's end
         // pinned the body against its bars (G3's notch); more closes the notch's 1 m beside them.
+        // A shot meets the bars themselves: with the margin the eye of a body beside them stands in it, and no shot is clear.
         for (sim::WalkBlock& b : out) {
+            if (!props) break;
             b.min -= glm::ivec3(1, 0, 1);
             b.max += glm::ivec3(1, 0, 1);
         }
@@ -282,8 +268,10 @@ namespace vortex::net {
             s.greed = 1.5f;
             const std::vector<sim::WalkBlock> blocks = Blocks(simulation);
             m_Path = sim::FindWalkPath(simulation.World(), *simulation.World().Materials(), feet, goal, s, blocks);
-            // Narrow ways (a spiral stair, a 1 m tunnel) need a finer grid: a short walk that failed is tried with cells of 0.25 m.
-            if (!m_Path.found && distance < 30.0f) {
+            // Narrow ways (a spiral stair, a 1 m tunnel) need a finer grid: a walk under 40 m that failed is tried with cells of 0.25 m.
+            // So is one that goes a long way round: past a gate's bars the cells of 0.5 m miss the notch broken beside them.
+            const bool round = m_Path.found && m_Path.length > 3.0f * distance + 20.0f;
+            if ((!m_Path.found || round) && distance < 40.0f) {
                 sim::WalkPathSettings fine = s;
                 fine.cell = 2;
                 fine.climb = 4;
@@ -291,7 +279,8 @@ namespace vortex::net {
                 const glm::ivec3 c = simulation.World().WorldToVoxel(glm::dvec3(feet));
                 fine.boxMin = c - glm::ivec3(320);
                 fine.boxMax = c + glm::ivec3(320);
-                m_Path = sim::FindWalkPath(simulation.World(), *simulation.World().Materials(), feet, goal, fine, blocks);
+                sim::WalkPath narrow = sim::FindWalkPath(simulation.World(), *simulation.World().Materials(), feet, goal, fine, blocks);
+                if (!round || (narrow.found && narrow.length < m_Path.length)) m_Path = std::move(narrow);
             }
             m_HasPath = true;
             m_PathGoal = goal;
@@ -311,14 +300,21 @@ namespace vortex::net {
         // the wall) to the nearest place the search reached.
         glm::vec3 next = toNearest && !m_Path.found && m_Path.expanded > 0 ? m_Path.nearest : goal;
         bool jump = false;
+        // The search has no place to start from (a corner between a stair and its parapet): out of it, each way in turn.
+        if (!m_Path.found && m_Path.expanded == 0 && m_Tick - m_PathTick > 30) {
+            const float a = static_cast<float>((m_Tick / 30) % 8) * 0.78539816f;
+            next = feet + glm::vec3(std::cos(a), 0.0f, std::sin(a)) * 2.0f;
+            jump = true;
+        }
         if (m_Path.found && !m_Path.points.empty()) {
             while (m_PathIndex + 1 < m_Path.points.size()) {
                 const glm::vec3 p = m_Path.points[m_PathIndex];
-                // Reached: under 0.45 m away in plan, or a drop's landing (1.5 m or more below or above, within 1.5 m in
-                // plan). A far point on another level stays the next one: skipping those sent R3's bot from the wall walk
-                // straight at the ward's floor 9 m below, into the parapet.
+                // Reached: under 0.45 m away in plan, or the edge of a drop it fell down (1.5 m or more above, within 1.5 m in
+                // plan). A landing still under it is not: over R5's cleft that skipped the way down into the tunnel. A far
+                // point on another level stays the next one: skipping those sent R3's bot from the wall walk straight at the
+                // ward's floor 9 m below, into the parapet.
                 const float plan = glm::length(glm::vec2(p.x - feet.x, p.z - feet.z));
-                if (plan > 0.45f && (std::abs(p.y - feet.y) < 1.5f || plan > 1.5f)) break;
+                if (plan > 0.45f && (p.y - feet.y < 1.5f || plan > 1.5f)) break;
                 ++m_PathIndex;
             }
             next = m_Path.points[m_PathIndex];
@@ -387,13 +383,31 @@ namespace vortex::net {
                                        ? glm::normalize(glm::vec2(c.x - m_BreachFrom.x, c.z - m_BreachFrom.z))
                                        : glm::vec2(0.0f);
             const float push = std::max(half.x, half.y) + 1.5f;
-            const glm::vec3 behind(c.x + away.x * push, step.box.min.y, c.z + away.y * push);
-            const sim::WalkPath through = sim::FindWalkPath(simulation.World(), *simulation.World().Materials(), feet, behind, s, blocks);
-            const bool atFound = !through.found && sim::FindWalkPath(simulation.World(), *simulation.World().Materials(), feet, step.at, s, blocks).found;
+            // A gate's jamb names its own point: R4 comes to G3 from the side, and away from there is the gate's front.
+            const bool named = glm::length(glm::vec2(step.at.x - c.x, step.at.z - c.z)) < 4.0f;
+            const glm::vec3 behind = named ? step.at : glm::vec3(c.x + away.x * push, step.box.min.y, c.z + away.y * push);
+            // Through the breach, not round the castle by another gate: a short walk; past a gate's bars on the fine grid.
+            sim::WalkPathSettings narrow = s;
+            narrow.cell = 2;
+            narrow.climb = 4;
+            narrow.boxMin = simulation.World().WorldToVoxel(glm::dvec3(feet)) - glm::ivec3(120);
+            narrow.boxMax = narrow.boxMin + glm::ivec3(240);
+            const auto walk = [&](const glm::vec3& to) {
+                const float longest = 2.0f * glm::length(to - feet) + 8.0f;
+                for (const sim::WalkPathSettings& grid : {s, narrow}) {
+                    sim::WalkPath p = sim::FindWalkPath(simulation.World(), *simulation.World().Materials(), feet, to, grid, blocks);
+                    if (p.found && p.length <= longest) return p;
+                }
+                return sim::WalkPath{};
+            };
+            const sim::WalkPath through = walk(behind);
+            const bool atFound = !through.found && walk(step.at).found;
             // Back at a breach the body did not pass (the walk's 0.5 m cells pass a slot a body does not): open at half of
             // what was left, a walk through it is not enough.
             const bool walkable = !m_Rework && (through.found || atFound);
-            if (left == 0 || left * (m_Rework ? 2u : 10u) <= m_BreachStart || walkable) {
+            // With no walk through it, the last tenth too, as long as a shot finds some of it.
+            const bool spent = m_Rework || m_Tick - std::max(m_ShotTick, m_StepTick) > 240;
+            if (left == 0 || (left * (m_Rework ? 2u : 10u) <= m_BreachStart && spent) || walkable) {
                 std::string way;
                 for (size_t i = 0; i < through.points.size(); i += 8)
                     way += std::format(" ({:.0f},{:.1f},{:.0f})", through.points[i].x, through.points[i].y, through.points[i].z);
@@ -465,6 +479,18 @@ namespace vortex::net {
                 }
             if (target) break;
         }
+        // Nothing left over the sill, or no shot for 3 s (the nearest ones stand past a gate's bars): any that it sees, and last
+        // the stub along the floor, which holds the body out of the hole.
+        if (!target && (!nearest || m_Tick - std::max(m_ShotTick, m_StepTick) > 180))
+            for (const float minY : {sill, step.box.min.y + 0.125f}) {
+                for (const glm::vec3& p : NearestColliders(simulation, step.box, eye, stride, 6.0f, minY, 4096))
+                    if (seen(p, 6.0f)) {
+                        target = p;
+                        soft = true;
+                        break;
+                    }
+                if (target) break;
+            }
         if (!target) target = nearest;
         // Nothing left that a blast or the bore takes over the sill (granite, a stub under it): waiting the 120 s out helps
         // no one (R4's props and its rework of breach 1 lost 360 s so).
@@ -474,6 +500,12 @@ namespace vortex::net {
             return {};
         }
         const float near = target ? glm::length(*target - eye) : 1.0e9f;
+        // At the breach and no shot that carves for 10 s: the rest is out of reach.
+        if (target && near <= 5.0f && feet.y >= step.box.min.y - 0.75f && m_Tick - std::max(m_ShotTick, m_StepTick) > 600 && !seen(*target, kBreakable)) {
+            Log::Info("SiegeSim: bot {} route {}: '{}' has nothing left in reach", m_Id, m_Route.name, step.name);
+            done = true;
+            return {};
+        }
         // From the breach's own floor only: a shot from a landing under it opens a hole no one can climb into. The goal 2 m
         // over that floor: a walk ends within 2.5 m on y, so on the floor, not on the landing.
         const bool low = feet.y < step.box.min.y - 0.75f;
@@ -521,6 +553,7 @@ namespace vortex::net {
         if (hardness < 6.0f || soft) {
             if (fresh && (f.charges > 0 || f.maxCharges == 0) && client.Player().cooldownTicks == 0) {
                 in.buttons |= sim::PlayerButton_Cast;
+                if (hardness < 6.0f) m_ShotTick = m_Tick;   // one at granite carves nothing
                 ++m_Counters.blasts;
             }
         } else if (fresh && client.Magic().spellGap == 0 && client.Magic().mana >= kFireballMana + kManaMargin && m_Tick - m_CastTick > kSpellWaitTicks) {
@@ -549,6 +582,10 @@ namespace vortex::net {
             done = true;
             return {};
         }
+        if (m_CheckTick == 0) {
+            m_FootUnreached = false;
+            m_SlantTick = 0;
+        }
         if (m_Tick - m_CheckTick >= 90 || m_CheckTick == 0) {
             m_CheckTick = m_Tick;
             sim::WalkPathSettings s;
@@ -570,6 +607,15 @@ namespace vortex::net {
         // Wait for the last cast to stand, then climb what it made (the goal 2 m over its top, as in the check above);
         // with no way up it in 3 s, the next cast goes from where it stands.
         if (m_Casts > 0 && m_Tick - m_CastTick < 45) return {};
+        // Not up it in 15 s: Rising Spire's matter is gone, so from the start.
+        if (m_Casts > 0 && m_Tick - m_CastTick > 900) {
+            m_Casts = 0;
+            m_SlantTick = 0;
+            m_StairsEnd.reset();
+            m_StairsFoot.reset();
+            m_HasPath = false;
+            return {};
+        }
         // A single flight at a slant (R3's): its steps are jagged on the walk's 0.5 m places, so the walk finds no way up
         // it. The body climbs it straight: from its foot up its line, a metre ahead of where it stands on it.
         if (m_StairsFoot && m_StairsEnd && feet.y < m_StairsEnd->y - 1.0f) {
@@ -626,7 +672,10 @@ namespace vortex::net {
             // The whole rise's run and 0.5 m more for each flight of 6 m, so that the flights, climbed in turn, end at the top.
             const float rise = step.at.y - fy;
             const float flights = std::ceil(std::max(rise, 0.0f) / 6.0f);
-            if (d >= rise * 4.0f / 3.0f + 0.5f * flights + 0.5f || d >= startD) {
+            // The first foot was on a ledge (over R4's cellar): one on the bot's own floor, as close as the steps allow.
+            if (m_FootUnreached && fy > feet.y + 1.0f) continue;
+            const float spare = m_FootUnreached ? 0.25f : 0.5f * flights + 0.5f;
+            if (d >= rise * 4.0f / 3.0f + spare || d >= startD) {
                 foot = {p.x, fy, p.z};
                 footFound = true;
             }
@@ -634,8 +683,13 @@ namespace vortex::net {
         // No room straight out (R3's strip under the east wall is 3 m wide and the wall walk 8.8 m over it): one flight of
         // up to 9.375 m (25 steps, 15.6 m along its slope; Rising Spire draws 16 m) from a foot round the top, with ground
         // under its first step and its whole run clear (1 m wide, 2 m of head room over each step).
+        // So too where the hill falls away from the wall: straight out the flights are more than 2 and the first is gone
+        // before the last stands, while the ground at the wall's foot lies one flight under the top.
         float most = 6.0f;
-        if (!footFound && m_Casts == 0 && !m_StairsFoot) {
+        const bool manyFlights = footFound && step.at.y - foot.y > 9.0f;
+        // Once in 2 s: a search that finds none tries every degree.
+        if ((!footFound || manyFlights) && m_Casts == 0 && !m_StairsFoot && (m_SlantTick == 0 || m_Tick - m_SlantTick > 120)) {
+            m_SlantTick = m_Tick;
             const auto clear = [&](const glm::vec3& f, const glm::vec2& d, float rise) {
                 const glm::vec2 across(-d.y, d.x);
                 const int steps = static_cast<int>(std::ceil(rise / 0.375f));
@@ -690,7 +744,7 @@ namespace vortex::net {
                 Log::Info("SiegeSim: bot {} route {}: one flight to ({:.1f}, {:.1f}, {:.1f}) from ({:.1f}, {:.1f}, {:.1f})", m_Id, m_Route.name, step.at.x,
                           step.at.y, step.at.z, m_StairsFoot->first.x, m_StairsFoot->first.y, m_StairsFoot->first.z);
         }
-        if (!footFound && m_StairsFoot) {
+        if (m_StairsFoot) {
             foot = m_StairsFoot->first;
             dir = m_StairsFoot->second;
             most = 9.375f;
@@ -702,6 +756,18 @@ namespace vortex::net {
         }
         bool arrived = false;
         sim::PlayerInput in = Follow(client, simulation, foot, 0.75f, arrived);
+        // No way to the foot straight out (a ledge over R4's cellar): another foot.
+        if (!arrived && m_Casts == 0 && !m_StairsFoot && !m_FootUnreached && m_HasPath && !m_Path.found && m_Tick - m_PathTick > 60) {
+            m_FootUnreached = true;
+            m_HasPath = false;
+            return {};
+        }
+        // A foot found on the last stairs, which are gone since: another one.
+        if (!arrived && m_Casts == 0 && m_StairsFoot && !m_Path.found && m_Tick - m_PathTick > 60) {
+            m_StairsFoot.reset();
+            m_HasPath = false;
+            return {};
+        }
         if (!arrived) return in;
         // At the foot: a Rise gesture from the ground ahead up to the top (16 steps at most), points 1.5 m apart.
         in = {};
