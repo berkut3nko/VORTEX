@@ -181,7 +181,7 @@ every landmark of the map. Each step opens the normal 64 m disc (`kMapRevealCell
 2. 64 m round each point of `LandMap::roads` (the roads to Hollowkeep and the landing, the trails to the cave and the
    summit);
 3. 64 m round each landmark (`LandLandmarks`: Hollowkeep's keep, the village, the goblin cave, the landing, the summit
-   tower, the shrines).
+   tower, the shrines, the maze's entrance and exit).
 
 On the first map the region alone does not hold the starter landmarks: it spans x -178 to 172 m and z -155 to 425 m from
 the village, Hollowkeep stands at (-188, -156), the summit tower at (-238, 156), and both are in the mountains
@@ -226,7 +226,8 @@ per frame. The measured time is in "Costs and their measurement". The upload kee
 | A fight session ([wp-7]) | `Spawn` at the own team's spawn (`BASE`, from `Welcome::spawn`: a remote client knows no other fight position, and no wire changes for it). In `--practice` (the session's `SessionConfig` is in the process): `Spawn` at both team spawns (`BLUE BASE`, `RED BASE`) and in felling a `Tower` at each tower (`BLUE TOWER`, `RED TOWER`). [map-2]'s message carries an area's landmarks to remote clients |
 
 The minimap draws a landmark's icon where it is, or clamped to the rim (dimmed) when it is off the minimap, so the
-way to the village is always shown. The full map adds the name under the icon.
+way to the village is always shown. The full map adds the name under the icon, unless its plate would cover the name of
+an earlier landmark: then only the icon is drawn until the map is zoomed in (the maze's marks beside the goblin cave).
 
 ## Hot zones
 
@@ -359,7 +360,10 @@ Where the build differs from the sections above (2026-12-03):
    feet at join, explored by walking outside the starter location ([map-1b]). There is no `--region village` extent.
 2. **Landmarks** come from the world map's points (`voxel::LandLandmarks`): `HOLLOWKEEP` (at the fort plan's site, not
    the map's hint for the site), `VILLAGE`, `GOBLIN CAVE`, `SUMMIT TOWER` (summit-tower.md), `LANDING`, and
-   `SHRINE` at each tally shrine (structures.md, `[site-1]`; the land plan is passed in). There is no `worldgen::PlanLandmarks`.
+   `SHRINE` at each tally shrine (structures.md, `[site-1]`; the land plan is passed in), and `MAZE` (a `Dungeon` mark) at
+   the maze's way in from the smelter and `MAZE EXIT` (a `Site` mark) at its way out to the Mother Lode
+   (goblin-mines.md "The maze", `voxel::MineMazeOf`). There is no `worldgen::PlanLandmarks`. The offline game logs them:
+   `Map: N land landmark(s): NAME at (X, Z), ...`.
    The built-in terrain without the world map (as under `tools/verify.sh`, whose working folder has no
    `assets/world`) has one mark, `PLAZA`. Fight sessions add `BASE`; practice adds both bases and, in felling, both
    towers.

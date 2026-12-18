@@ -476,6 +476,10 @@ mine's limit). Between them the crystals glow without a light of their own. The 
 - The bench: the maze has the mine's time limit of 3 s in `Bench.EveryStructureTypeRunsOnEveryPresetUnderASecond`
   (1.0 to 1.1 s measured under load).
 - The walls, the notes (`maze_shaft`, `maze_warren`, `maze_vault`, `maze_exit`) and the lights follow the mine's kit.
+- **How a player finds it.** The world map and the minimap show `MAZE` at the shaft's head in the smelter and
+  `MAZE EXIT` at the way out to the Mother Lode (map.md, `voxel::LandLandmarks`). The name board at the mine's mouth
+  has a chalked line under the Ledgerwards' sign: follow the rails to the smelter, one of its walls is broken. Both
+  are presentation only; no byte travels for them.
 
 | Test | Proves |
 |---|---|

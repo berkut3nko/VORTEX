@@ -203,12 +203,19 @@ namespace vortex::voxel {
         }
         if (structures != nullptr)
             for (const LandStructureSite& site : structures->sites) {
-                if (site.kind != LandStructureKind::TallyShrine) continue;
-                MapLandmark mark{MapLandmarkKind::Shrine, glm::ivec2(static_cast<int>(std::floor(site.at.x)), static_cast<int>(std::floor(site.at.y))),
-                                 "SHRINE"};
-                const glm::ivec2 rel = mark.metres - extent.originMetres;
-                if (rel.x < 0 || rel.y < 0 || rel.x >= extent.sizeMetres.x || rel.y >= extent.sizeMetres.y) continue;
-                out.push_back(std::move(mark));
+                const auto add = [&](MapLandmarkKind kind, glm::vec2 at, const char* name) {
+                    MapLandmark mark{kind, glm::ivec2(static_cast<int>(std::floor(at.x)), static_cast<int>(std::floor(at.y))), name};
+                    const glm::ivec2 rel = mark.metres - extent.originMetres;
+                    if (rel.x < 0 || rel.y < 0 || rel.x >= extent.sizeMetres.x || rel.y >= extent.sizeMetres.y) return;
+                    out.push_back(std::move(mark));
+                };
+                if (site.kind == LandStructureKind::TallyShrine) add(MapLandmarkKind::Shrine, site.at, "SHRINE");
+                if (site.kind == LandStructureKind::MineMaze) {
+                    // Its way in from the smelter and its way out at the Mother Lode (goblin-mines.md "The maze").
+                    const MineMaze maze = MineMazeOf(site);
+                    add(MapLandmarkKind::Dungeon, {maze.entrance.x, maze.entrance.z}, "MAZE");
+                    add(MapLandmarkKind::Site, {maze.exit.x, maze.exit.z}, "MAZE EXIT");
+                }
             }
         return out;
     }
