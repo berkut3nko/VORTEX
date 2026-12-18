@@ -302,7 +302,7 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   `CastleEventWire.*`, `SiegeCompass.*`, `FightWire.MessagesRoundTripAndRefuseBadValues`.
 - Access (mechanisms.md "The access check"): every mechanism that takes E is reached on foot, with no jump and no spell, picked by
   `sim::FindUseTarget`, used by `sim::ApplyUse`, and an open way lets a body through. `sim::CheckAccess` proves it with
-  `sim::StepPlayer` on the real world (`vortex_server --access-check` on the world map). A new mechanism joins the check in the same commit. An
+  `sim::StepPlayer` on the real world (gate G47 on the world map). A new mechanism joins the check in the same commit. An
   exception names 1 fault and its reason, and an exception without a fault is a fault. Outside the event `sim::OpenCastle` and
   `sim::StepCastleKeeper` keep the castle's gates open. Names come from the template (`TemplateMechanism::name`), never from a message.
   `Access.*`, `OpenCastle.*`.

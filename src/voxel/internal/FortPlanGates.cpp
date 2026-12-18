@@ -72,6 +72,28 @@ namespace vortex::voxel::fortplan {
                 else walkDoor(t, at, {0.0f, s < 0.0f ? -1.0f : 1.0f}, top + kWardWalk);
                 towerRoof(t, FortBlock::GateTower, 3.0f);
             }
+            if (w == 0) {
+                // The terrace below G2 narrows to nothing at the north tower's corner, and the old gate and the drain lie behind
+                // it: a bastion carries the way round the corner, 1.6 m wide, between the tower and a parapet.
+                const std::vector<glm::vec2>& rim = edges[k - 1];
+                const float floor = plan.levels[k], foot = plan.levels[k - 1];
+                const glm::vec2 tower = c + glm::vec2(0.0f, -4.25f);
+                size_t j = 0;
+                while (j + 2 < rim.size() && rim[j + 1].y <= tower.y) ++j;
+                const glm::vec2 d = (rim[j + 1] - rim[j]) / Length(rim[j + 1] - rim[j]), out(d.y, -d.x);
+                glm::vec2 corner = tower;
+                for (const float x : {-2.5f, 2.5f})
+                    for (const float z : {-2.5f, 2.5f})
+                        if (const glm::vec2 p = tower + glm::vec2(x, z); Dot(p - corner, out) > 0.0f) corner = p;
+                const auto on = [&](float along, float off) { return corner + d * along + out * off; };
+                constexpr float kEnd = 3.5f, kWay = 1.6f;
+                const float edge = Dot(rim[j] - corner, out);   // the terrace wall's line
+                beam(on(-kEnd, 1.0f), on(kEnd, 1.0f), 0.9f, foot - 1.0f, floor, m.ashlar, 0.0f);
+                // The terrace wall's parapet goes with it: it would shut the bastion off from the terrace.
+                beam(on(-kEnd, 0.65f), on(kEnd, 0.65f), 1.05f, floor, floor + 3.0f, 0, 0.0f);
+                beam(on(-kEnd, kWay + 0.2f), on(kEnd, kWay + 0.2f), 0.15f, floor - 0.25f, floor + 1.0f, m.ashlar, 0.0f);
+                for (const float end : {-kEnd + 0.15f, kEnd - 0.15f}) beam(on(end, edge), on(end, kWay + 0.35f), 0.15f, floor - 0.25f, floor + 1.0f, m.ashlar, 0.0f);
+            }
             // The jambs beside the grooves are ashlar, not the towers' granite foot: the gate by force breaks a way round a
             // dropped portcullis there (castle-siege.md R1).
             const float outer = c.x + 1.0f, inner = c.x - 4.5f;

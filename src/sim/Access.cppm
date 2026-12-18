@@ -116,10 +116,10 @@ export namespace vortex::sim {
     std::vector<std::string> AccessLines(const std::string& place, const AccessReport& report);
 
     /// @brief The whole check of Hollowkeep on `map`: its own world round the castle, the template's bodies, then CheckAccess.
-    /// `event`: the siege's state (G2's gates down, no keeper). `fault`, for the check's own test, changes the world after the
-    /// bodies are made. No value: the map has no castle.
+    /// `event`: the siege's state (G2's gates down, no keeper). `edit`, for the check's own tests, changes the world or
+    /// the setup after the bodies are made. No value: the map has no castle.
     std::optional<AccessReport> CheckCastleAccess(std::shared_ptr<const voxel::LandMap> map, const voxel::LandGeneratorSettings& land, bool event,
-                                                  const std::function<void(Simulation&, std::span<const scene::Entity>)>& fault = {});
+                                                  const std::function<void(Simulation&, AccessSetup&)>& edit = {});
 
     /// @brief The check of every building door and every village gate on `map`, each in its own world round the building.
     std::optional<AccessReport> CheckLandDoorAccess(std::shared_ptr<const voxel::LandMap> map, const voxel::LandGeneratorSettings& land);

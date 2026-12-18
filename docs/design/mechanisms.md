@@ -258,8 +258,8 @@ itself, so the list stays true. The open castle and the buildings have no except
 
 `vortex_server --session=engine/tools/server/sessions/world.session --land assets/world --access-check` runs it on the
 world map: the castle as an open place, the castle in its event, every building door and every village gate. It writes
-one `Access:` line per device and per fault, and exits 3 on a fault. `Access.*` (VortexSimTests) runs the castle on a
-small map, and proves that the check finds a wall round a lever.
+one `Access:` line per device and per fault, and exits 3 on a fault. `Access.*` (VortexSimTests) runs the 3 gate
+levers of a castle on a small map, and proves that the check finds a wall round a lever. Gate G47 is the run on the world map.
 
 ## One use key: E
 
