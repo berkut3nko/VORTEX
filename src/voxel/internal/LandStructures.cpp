@@ -9,6 +9,7 @@ module;
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
 module vortex.voxel;
@@ -626,6 +627,19 @@ namespace vortex::voxel {
                 lots.push_back({lo, hi, site.at, cluster, LandStructureKind::GoblinDungeon});
                 // The wayside sites keep clear of its yard and of the halls near the surface.
                 points.push_back({site.at + Turned(turn, {13.5f, 0.0f}), 24.0f});
+                // The maze under it, where the hill leaves 8 m of rock over it. It lies under the mine's lot and takes none.
+                LandStructureSite maze = PlanLandStructureAt(map, land, LandStructureKind::MineMaze, site.at + Turned(turn, {60.0f, -21.25f}), turn, Hash32(seed + 0x6d617a65u));
+                bool covered = true;
+                for (const FortRecord& r : maze.plan.records)
+                    for (float z = float(r.min.z) * vs; covered && z <= float(r.max.z) * vs; z += 2.0f)
+                        for (float x = float(r.min.x) * vs; covered && x <= float(r.max.x) * vs; x += 2.0f)
+                            covered = ground({x, z}) >= float(r.max.y) * vs + kMineRockCover;
+                if (covered) {
+                    maze.role = LandRole::Dungeon;
+                    maze.cluster = cluster;
+                    maze.group = LandStructureGroup::Dungeon;
+                    out.sites.push_back(std::move(maze));
+                }
             }
         }
 

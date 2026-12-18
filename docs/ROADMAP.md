@@ -24,6 +24,12 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   check 89 (its last shrine). 2 pans on one chain: the heavier one sinks and raises the other one. Players, bodies and conjured matter
   weigh, so a conjured wall is a weight that expires. The puzzle template `pulley-gate` is the 12th; gates G34 and G37 solve
   it. No protocol change. [design/interactions.md](design/interactions.md) "Counterweights, balances, pulleys".
+- **[mine-5] the maze under the goblin mine (2026-12-17, branch `feature/shrines-world`):** built, reviewed by an assistant, not
+  by the owner; owner check 92, gate G37. The owner: "maybe maze under goblins cave"; we answer yes. A stair behind a broken wall of
+  the smelter goes down to 3 districts, each with its own stone and landmark. The map's hash cuts their ways (integers, nothing is
+  sent). 3 locks (`maze-runes`, `maze-thicket`, `sealed-ledger`) stand between them, a log and 2 blades swing in the narrow ways,
+  and a stair leads from the vault up to the Mother Lode. Every wall has bedrock inside, so nobody digs past a lock. The
+  reward: 1 tally and the Ledger's robe (`sim::Look_Warden`, protocol 50). [design/goblin-mines.md](design/goblin-mines.md) "The maze".
 - **[tower-4] the dragon fight on the summit tower (2026-12-17, branch `feature/boss-fight`):** built, reviewed by an assistant, not by the
   owner; owner check 91, gate G42. The owner: "dragon will flight around tower and attach to edges of tower, some times stand on on top to charge
   powerfull attack compelling player to active jump with spells and dash". The server's dragon flies its lap and burns strips of the floor, clings to the rim to
@@ -653,6 +659,7 @@ Designed in [design/goblin-mines.md](design/goblin-mines.md). Efforts (e):
 2. **[mine-2] The look and the story:** built ("Now").
 3. **[mine-3] The miners** (3-4 d), after [pz-2].
 4. **[mine-4] Dangers and sound** (2 d). Then [site-4] uses the same parts.
+5. **[mine-5] The maze under the mine:** built ("Now").
 
 ### Cleanup and optimization tour (planned 2026-12-07)
 
@@ -782,7 +789,7 @@ never been measured.
 
 ## State
 
-Tests: **1963** in ctest: 1955 GoogleTest cases (9 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1969** in ctest: 1961 GoogleTest cases (9 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

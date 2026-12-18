@@ -13,11 +13,13 @@
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -233,11 +235,13 @@ TEST(LandStructures, EachStandsOnAFoundationInDryGroundApartFromTheOthers) {
         kinds.insert(s.kind);
         EXPECT_LE(s.min.y, int(std::floor((s.ground - 1.0f) / vs))) << LandStructureName(s.kind) << ": the foundation reaches under the ground";
         EXPECT_EQ(LandWaterLevel(*w.map, w.land, s.at.x, s.at.y), kNoLandWater) << LandStructureName(s.kind);
+        // The maze lies in the rock under the mine: no shore and no lot over it counts.
+        if (s.kind == LandStructureKind::MineMaze) continue;
         EXPECT_GT(s.ground, 1.5f) << LandStructureName(s.kind) << ": above the shore";
         EXPECT_FALSE(s.plan.records.empty());
         // A footpath piece keeps 1.5 m from every lot instead (structures.md "Placement").
         for (size_t m = n + 1; m < w.plan.sites.size(); ++m)
-            if (w.plan.sites[m].cluster != s.cluster && s.kind != LandStructureKind::Footpath && w.plan.sites[m].kind != LandStructureKind::Footpath)
+            if (w.plan.sites[m].cluster != s.cluster && w.plan.sites[m].kind != LandStructureKind::MineMaze && s.kind != LandStructureKind::Footpath && w.plan.sites[m].kind != LandStructureKind::Footpath)
                 EXPECT_GE(glm::length(s.at - w.plan.sites[m].at), 38.0f);
     }
     EXPECT_GE(kinds.size(), 4u) << "the types vary";
@@ -508,16 +512,24 @@ TEST(LandStructures, TheMineKeepsItsLightBudget) {
     const LandStructureSite s =
         PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, w.land.origin + glm::vec2(cave.x[1], cave.z[1]), CaveTurn(cave), 9u);
     EXPECT_LE(s.plan.lights.size(), 30u);
+    const LandStructureSite* maze = FindLandStructure(w.plan, LandStructureKind::MineMaze);
+    ASSERT_NE(maze, nullptr);
+    EXPECT_LE(maze->plan.lights.size(), 13u);
+    std::vector<FortLight> lights = s.plan.lights;
+    lights.insert(lights.end(), maze->plan.lights.begin(), maze->plan.lights.end());
+    std::vector<glm::vec3> targets = s.plan.walkTargets;
+    targets.insert(targets.end(), maze->plan.walkTargets.begin(), maze->plan.walkTargets.end());
     int worst = 0;
-    for (const glm::vec3& t : s.plan.walkTargets) {
+    for (const glm::vec3& t : targets) {
         const glm::vec3 eye = t + glm::vec3(0.0f, 1.6f, 0.0f);
         for (int k = 0; k < 16; ++k) {
             const float a = float(k) * 0.39269908f;
             const glm::vec3 f(std::cos(a), 0.0f, std::sin(a)), r(-f.z, 0.0f, f.x);
             int lit = 0;
-            for (const FortLight& l : s.plan.lights) {
+            for (size_t n = 0; n < lights.size(); ++n) {
+                const FortLight& l = lights[n];
                 const glm::vec3 d = l.at - eye;
-                if (glm::length(d) > kMineLightReach) continue;
+                if (glm::length(d) > (n < s.plan.lights.size() ? kMineLightReach : kMazeLightReach)) continue;
                 // The side planes at 45 degrees and the top and bottom ones at 30.
                 const float along = glm::dot(d, f), side = std::abs(glm::dot(d, r)), up = std::abs(d.y);
                 if ((side - along) * 0.70710678f > l.radius || up * 0.8660254f - along * 0.5f > l.radius || along < -l.radius) continue;
@@ -647,7 +659,7 @@ TEST(LandStructures, TheTrapsHangWhereTheirPlansSay) {
     EXPECT_EQ(traps.blades.size(), 3u);
     EXPECT_EQ(traps.crumbles.size(), 8u);
     for (const LandStructureSite& site : w.plan.sites) {
-        if (site.kind == LandStructureKind::SummitTower || site.kind == LandStructureKind::GoblinDungeon) continue;
+        if (site.kind == LandStructureKind::SummitTower || site.kind == LandStructureKind::GoblinDungeon || site.kind == LandStructureKind::MineMaze) continue;
         const LandTraps none = LandTrapsOf(site);
         EXPECT_TRUE(none.blades.empty() && none.crumbles.empty()) << LandStructureName(site.kind);
     }
@@ -1048,6 +1060,66 @@ TEST(LandStructures, OneRuinInThreeHasACellar) {
     ASSERT_GE(cellars, 1u) << ruins << " ruins";
     EXPECT_LE(cellars, (ruins + 1) / 3);
     EXPECT_GE(cellars + 1, (ruins + 1) / 3) << ruins << " ruins: at most one finds no ground for its cellar";
+}
+
+// goblin-mines.md "The maze": on the map it lies under the mine's rock, and both of its ends open into the mine: its shaft
+// into the smelter, its way out into the Mother Lode.
+TEST(LandStructures, TheMazeOpensIntoTheMine) {
+    const StructureWorld& w = StructureSetup();
+    const float vs = w.land.voxelSize;
+    const LandStructureSite* mine = FindLandStructure(w.plan, LandStructureKind::GoblinDungeon);
+    const LandStructureSite* site = FindLandStructure(w.plan, LandStructureKind::MineMaze);
+    ASSERT_NE(mine, nullptr);
+    ASSERT_NE(site, nullptr);
+    EXPECT_EQ(site->cluster, mine->cluster);
+    EXPECT_EQ(site->turn, mine->turn);
+    const MineMaze maze = MineMazeOf(*site);
+    const FortRoom* smelter = FindFortRoom(mine->plan, "smelter");
+    const FortRoom* lode = FindFortRoom(mine->plan, "lode");
+    ASSERT_NE(smelter, nullptr);
+    ASSERT_NE(lode, nullptr);
+    EXPECT_NEAR(maze.entrance.y, smelter->floor, 0.01f);
+    EXPECT_NEAR(maze.exit.y, lode->floor, 0.01f);
+    std::map<std::tuple<int, int, int>, std::unique_ptr<Chunk>> chunks;
+    const auto solid = [&](const glm::ivec3& v) {
+        const glm::ivec3 c(v.x >> 5, v.y >> 5, v.z >> 5);
+        std::unique_ptr<Chunk>& chunk = chunks[{c.x, c.y, c.z}];
+        if (!chunk) {
+            chunk = std::make_unique<Chunk>();
+            w.generator->Generate(c, *chunk);
+        }
+        return chunk->Get(v.x & 31, v.y & 31, v.z & 31) != 0;
+    };
+    // From `from`, the floor places inside `room` grown by `by`: a column of 1.75 m of air over a solid voxel.
+    const auto reaches = [&](const glm::vec3& from, const FortRoom& room) {
+        const auto stand = [&](const glm::ivec3& v) {
+            if (!solid(v - glm::ivec3(0, 1, 0))) return false;
+            for (int y = 0; y < 14; ++y)
+                for (const glm::ivec2 o : {glm::ivec2(0), glm::ivec2(1, 0), glm::ivec2(-1, 0), glm::ivec2(0, 1), glm::ivec2(0, -1)})
+                    if (solid(v + glm::ivec3(o.x, y + (o.x != 0 || o.y != 0 ? 2 : 0), o.y))) return false;
+            return true;
+        };
+        const glm::vec3 middle = 0.5f * (room.box.min + room.box.max);
+        std::vector<glm::ivec3> queue = {glm::ivec3(glm::floor((from + glm::vec3(0.0f, 0.5f * vs, 0.0f)) / vs))};
+        if (!stand(queue[0])) return false;
+        std::set<std::tuple<int, int, int>> seen = {{queue[0].x, queue[0].y, queue[0].z}};
+        for (size_t n = 0; n < queue.size() && n < 60000; ++n) {
+            const glm::vec3 p = (glm::vec3(queue[n]) + 0.5f) * vs;
+            if (std::abs(p.y - room.floor) < 0.5f && std::abs(p.x - middle.x) < 0.3f * (room.box.max.x - room.box.min.x) &&
+                std::abs(p.z - middle.z) < 0.3f * (room.box.max.z - room.box.min.z))
+                return true;
+            for (const glm::ivec2 side : {glm::ivec2(1, 0), glm::ivec2(-1, 0), glm::ivec2(0, 1), glm::ivec2(0, -1)})
+                for (int up = 2; up >= -2; --up) {
+                    const glm::ivec3 v = queue[n] + glm::ivec3(side.x, up, side.y);
+                    if (!stand(v)) continue;
+                    if (seen.insert({v.x, v.y, v.z}).second) queue.push_back(v);
+                    break;
+                }
+        }
+        return false;
+    };
+    EXPECT_TRUE(reaches(maze.entrance, *smelter));
+    EXPECT_TRUE(reaches(maze.exit, *lode));
 }
 
 TEST(LandStructures, TheHillTowersLiftReachesItsFloor) {

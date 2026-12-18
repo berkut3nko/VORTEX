@@ -61,7 +61,7 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
         RefusesTrailingAndMissing<net::Roster>(bytes);
         EXPECT_FALSE(DecodesWith<net::Roster>(bytes, 3, 3));        // team 3
         EXPECT_FALSE(DecodesWith<net::Roster>(bytes, 11, 0));       // slot 0 twice (9 B an entry since protocol 42)
-        EXPECT_FALSE(DecodesWith<net::Roster>(bytes, 10, 2));       // look 2
+        EXPECT_FALSE(DecodesWith<net::Roster>(bytes, 10, 3));       // look 3 (2 is the warden's robe since protocol 50)
         net::Roster many;
         for (uint8_t i = 0; i < 65; ++i) many.players.push_back({i, 1, 0, 0});
         std::vector<uint8_t> tooMany = net::Encode(many);           // the encoder keeps 64
@@ -157,7 +157,7 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
     }
     EXPECT_STREQ(net::ToString(net::CastRejection::NoCharge), "no charge");
     EXPECT_STREQ(net::ToString(net::CastRejection::Dead), "dead");
-    EXPECT_EQ(net::kProtocolVersion, 49);   // 43: BossStatus, Boss 12; 46: [foe-7] FoeThrow::id and fate; 45: [phys-6] MechanismDesc_Rideable; 42: [foe-5] RosterEntry::look; 41: [swim-1] Drown 11, the breath; 38: [pz-3] Hello::name, QuestState; 37: [pz-2] the puzzle devices; 36: Ice Peaks, Frost 10, Map_Spike; 35: Welcome::maxWindowChunks; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2] Map_Burn; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2]; 27: [castle-6]'s event on the wire (26: charged casts; 25: the kill marker, [chr-4], Muster, SiegeMark)
+    EXPECT_EQ(net::kProtocolVersion, 50);   // 50: [mine-5] Look_Warden; 43: BossStatus, Boss 12; 46: [foe-7] FoeThrow::id and fate; 45: [phys-6] MechanismDesc_Rideable; 42: [foe-5] RosterEntry::look; 41: [swim-1] Drown 11, the breath; 38: [pz-3] Hello::name, QuestState; 37: [pz-2] the puzzle devices; 36: Ice Peaks, Frost 10, Map_Spike; 35: Welcome::maxWindowChunks; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2] Map_Burn; 31: a zone's spared players; 30: kLeashed; 29: the stream flag; 28: [mech-2]; 27: [castle-6]'s event on the wire (26: charged casts; 25: the kill marker, [chr-4], Muster, SiegeMark)
 }
 
 TEST(FightWire, SizesAreAsDesigned) {

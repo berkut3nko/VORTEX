@@ -185,6 +185,12 @@ TEST(Quests, AnOpenSealCreditsThePlayerAtItAndAPartyMemberBesideThem) {
     EXPECT_TRUE(credited(75.0f, {{90.0f, 1.0f, 0.0f}}, true)) << "15 m from a party member who is 10 m from the seal";
     EXPECT_FALSE(credited(70.0f, {{90.0f, 1.0f, 0.0f}}, true)) << "20 m from the party member";
     EXPECT_FALSE(credited(75.0f, {{80.0f, 1.0f, 0.0f}}, true)) << "nobody is at the seal";
+    sim::QuestBook above;
+    sim::QuestInput in = At(98.0f, 0.0f);
+    in.feet.y = 7.5f;
+    in.sealOpen = [](uint32_t) { return true; };
+    above.Step(plan, in);
+    EXPECT_EQ(above.Tallies(), 0u) << "in a hall over the seal";
 }
 
 TEST(Quests, TheMapsChainCanBeFinishedInItsOrder) {
@@ -291,6 +297,11 @@ TEST(Quests, TheSmugglersBountyOpensTheCacheAndTheGoods) {
     ASSERT_EQ(book.Step(plan, in).size(), 1u);
     EXPECT_EQ(sim::LookOf(book.States()), sim::Look_Smuggler);
     EXPECT_EQ(book.Tallies(), 1u) << "the cache gives a look, no tally";
+    std::vector<sim::QuestState> sealed(book.States().begin(), book.States().end());
+    sealed.push_back({static_cast<uint8_t>(sim::kSealQuestBase + sim::kMazePuzzleKey + 1), 1, sim::Quest_Done});
+    EXPECT_EQ(sim::LookOf(sealed), sim::Look_Smuggler) << "a lock on the way gives no look";
+    sealed.push_back({static_cast<uint8_t>(sim::kSealQuestBase + sim::kMazePuzzleKey + 2), 1, sim::Quest_Done});
+    EXPECT_EQ(sim::LookOf(sealed), sim::Look_Warden) << "the maze's last seal";
     EXPECT_EQ(sim::CurrentQuest(plan, book.States()), &plan.quests[0]) << "crates that are gone do not hide the chain";
     EXPECT_EQ(sim::CurrentQuest(plan, book.States(), nullptr, true), &goods);
     // The crate at the board, not the player alone and not the crate elsewhere.

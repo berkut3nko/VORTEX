@@ -502,6 +502,7 @@ namespace vortex::voxel {
 
     LandTraps LandTrapsOf(const LandStructureSite& site) {
         if (site.kind == LandStructureKind::SummitTower) return SummitTowerCourseOf(site).traps;
+        if (site.kind == LandStructureKind::MineMaze) return MineMazeTrapsOf(site);
         LandTraps traps;
         if (site.kind != LandStructureKind::GoblinDungeon) return traps;
         // The builder's frame: (u, v) about the site's place in quarter turns, the floor its ground.

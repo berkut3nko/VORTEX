@@ -127,7 +127,8 @@ the building doors (mechanisms.md "Building doors") as the sliding stairs do: pl
 within 48 m of a player, driven from the tick, each segment sent `kSlabLeadTicks` (30) ahead. No sensor of `[pz-1]` was
 needed: a blade is a cycle, and a crumbling block reads the feet the door set already has.
 
-- **The plan:** `voxel::LandTrapsOf(site)`: a summit tower's `SummitTowerCourse::traps` and a goblin dungeon's log.
+- **The plan:** `voxel::LandTrapsOf(site)`: a summit tower's `SummitTowerCourse::traps`, a goblin dungeon's log, and the log
+  and the 2 blades of the maze under it ([goblin-mines.md](goblin-mines.md) "The maze").
   `sim::PlanBuildingDoors` makes each a template mechanism with `sim::TrapKind` `Blade` or `Crumble`, keys
   `sim::kTrapKeyBase + site index * 256 + k`.
 - **`Blade` = 16:** a hinge about a horizontal pivot (the head on an iron arm, or a timber log on two rods), from

@@ -85,7 +85,8 @@ export namespace vortex::net {
     /// 46: enemies.md [foe-7]: FoeThrow::id u16 and fate u8 after its life (37 B a throw): a changed item is sent again.
     /// 45: interactions.md [phys-6]: MechanismDesc_Rideable 16 in the mechanism spawn's flags (no byte added).
     /// 49: the joined formats of 43 to 48, which were separate builds.
-    inline constexpr uint16_t kProtocolVersion = 49;
+    /// 50: goblin-mines.md [mine-5]: the look sim::Look_Warden 2 in RosterEntry::look (no byte added).
+    inline constexpr uint16_t kProtocolVersion = 50;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {

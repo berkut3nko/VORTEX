@@ -5,6 +5,7 @@
 
 #include <glm/glm.hpp>
 
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -126,12 +127,12 @@ TEST(Dialogue, ParsesNodesLinesAndAnswers) {
     EXPECT_EQ(d.nodes[0].answers[1].target, -1);
 }
 
-// goblin-mines.md "The story": the 6 notes of the mine are 1 page of at most 3 lines. They belong to the game, so an
+// goblin-mines.md "The story": the 6 notes of the mine and the 4 of its maze are 1 page of at most 3 lines. They belong to the game, so an
 // engine alone has none.
 TEST(Dialogue, EveryMineNoteParses) {
     const std::filesystem::path lore = std::filesystem::path(VORTEX_TEST_SOURCE_DIR) / ".." / "assets" / "lore";
     if (!std::filesystem::exists(lore)) GTEST_SKIP() << "no game round this engine";
-    for (const char* id : {"mine_board", "mine_shifts", "mine_ledger", "mine_letter", "mine_furnace", "mine_seal"}) {
+    for (const char* id : {"mine_board", "mine_shifts", "mine_ledger", "mine_letter", "mine_furnace", "mine_seal", "maze_shaft", "maze_warren", "maze_vault", "maze_exit"}) {
         std::ifstream file(lore / (std::string(id) + ".txt"));
         ASSERT_TRUE(file.good()) << id;
         std::stringstream text;

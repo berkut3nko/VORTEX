@@ -452,6 +452,7 @@ belong to the land: a placed template adds only its devices, their targets and i
 | Shrine, layout `cross` | 4 niches: front left, back left, front right, back right, the elements in turn | in order | 45 s |
 | Shrine, layout `screen` | 2 front niches, the thicket in the arch, the niche behind it | all | 60 s |
 | Ruin's cellar | `vault-of-three`: Barricade Wave, fire in the basin, Flash Freeze | in order | 45 s |
+| The mine's maze ([goblin-mines.md](goblin-mines.md) "The maze"), 3 locks | `maze-runes`: 2 niches of 2 elements from the map's hash; `maze-thicket`: a thicket in the arch, a plate behind it; `sealed-ledger`: 3 runes, 2 seals | all; all; in order | 20 s; 60 s; 45 s |
 
 **The niche's device by element.** A rune in the niche shows the element's glyph; its target is on the floor in front of it.
 Thermal wants fire in a pit (Pitchfall), Metal matter of metal on a low dais (Barricade Wave), Frost cold on the dais (Flash
@@ -461,7 +462,7 @@ Freeze), Pressure a push at the slab itself (Punch). A dais that a blast broke g
 steps. A template with a hatch or a rope is refused.
 
 **Keys.** The store key is also the tally quest's number (64 + key): 1 to 32 the pads, 33 to 40 the shrines, 41 to 48 the
-cellars. A key never changes its site kind. It follows the order of the plan, so a new site on the map can move the keys
+cellars, 49 to 51 the locks of the maze (only the third gives a tally). A key never changes its site kind. It follows the order of the plan, so a new site on the map can move the keys
 after it, and a saved tally then names another site. A 9th site of a kind gets no puzzle, and the log warns.
 
 **The matter of a site in use.** The first zone that builds a site lays its matter, as for a pad, but not while a player

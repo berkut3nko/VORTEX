@@ -282,7 +282,8 @@ namespace vortex::sim {
 
     void SetSealQuests(QuestPlan& plan, std::span<const PuzzlePlacement> sites) {
         std::erase_if(plan.quests, [](const Quest& q) { return q.id > kSealQuestBase; });
-        for (const PuzzlePlacement& p : sites)
+        for (const PuzzlePlacement& p : sites) {
+            if (!p.tally) continue;
             for (const PuzzleDeviceSpec& d : p.t.devices) {
                 if (d.kind != scene::MechanismKind::Seal) continue;
                 std::string name = p.t.name;
@@ -290,13 +291,25 @@ namespace vortex::sim {
                 if (!AddSealQuest(plan, p.key, std::move(name), glm::vec3(d.middle))) Log::Warn("Quest: site {} gives no tally", p.key);
                 break;
             }
+        }
     }
 
     uint32_t CountQuestFlag(std::span<const QuestState> states, QuestFlag flag) {
         return static_cast<uint32_t>(std::count_if(states.begin(), states.end(), [&](const QuestState& s) { return (s.flags & flag) != 0; }));
     }
 
-    PlayerLook LookOf(std::span<const QuestState> states) { return IsDone(states, kQuestCache) ? Look_Smuggler : Look_Mage; }
+    bool HasLook(std::span<const QuestState> states, PlayerLook look) {
+        switch (look) {
+            case Look_Mage: return true;
+            case Look_Smuggler: return IsDone(states, kQuestCache);
+            case Look_Warden: return IsDone(states, static_cast<uint8_t>(kSealQuestBase + kMazePuzzleKey + 2));
+        }
+        return false;
+    }
+
+    PlayerLook LookOf(std::span<const QuestState> states) {
+        return HasLook(states, Look_Warden) ? Look_Warden : HasLook(states, Look_Smuggler) ? Look_Smuggler : Look_Mage;
+    }
 
     std::vector<glm::dvec3> GoodsSpots(const voxel::World& world, const glm::vec3& at, const glm::ivec3& size) {
         const double vs = static_cast<double>(world.VoxelSize());
@@ -423,6 +436,8 @@ namespace vortex::sim {
                     }
                     case QuestStepKind::Seal: {
                         if (in == nullptr || !in->sealOpen || !in->sealOpen(step.site)) break;
+                        // On the seal's level: a hall over a vault is not at its seal.
+                        if (std::abs(in->feet.y - step.at.y) > kQuestSealHeight) break;
                         done = Near(in->feet, step.at, kQuestPartyMetres);
                         for (const glm::vec3& mate : in->mates)
                             done = done || (Near(mate, step.at, kQuestPartyMetres) && Near(in->feet, mate, kQuestPartyMetres));

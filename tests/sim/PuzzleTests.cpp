@@ -1433,9 +1433,23 @@ namespace {
         EXPECT_EQ(s.Pos(s.Seal()), s.MaxPos(s.Seal()));
         const voxel::TallyShrine shrine = voxel::TallyShrineOf(p.site);
         const voxel::RuinCellar cellar = voxel::RuinCellarOf(p.site);
-        const voxel::TowerBox& vault = shrine.placed ? shrine.vault : cellar.vault;
+        const voxel::MineMaze maze = voxel::MineMazeOf(p.site);
+        // A lock of the maze on the way opens a door: what lies behind it is the next district.
+        voxel::TowerBox beyond = maze.vault;
+        if (maze.placed && !p.plan[0].tally) {
+            beyond = maze.locks[p.plan[0].key - sim::kMazePuzzleKey].door;
+            const glm::vec3 out = beyond.max.x - beyond.min.x > beyond.max.z - beyond.min.z ? glm::vec3(0.0f, 0.0f, 1.5f) : glm::vec3(1.5f, 0.0f, 0.0f);
+            const glm::vec3 from = 0.5f * (beyond.min + beyond.max) - glm::vec3(t.region.spawn);
+            const float sign = glm::dot(out, from) > 0.0f ? 1.0f : -1.0f;
+            beyond.min += sign * out;
+            beyond.max += sign * out;
+        }
+        const voxel::TowerBox& vault = shrine.placed ? shrine.vault : maze.placed ? beyond : cellar.vault;
         const glm::dvec3 in = 0.5 * glm::dvec3(vault.min + vault.max);
-        const glm::dvec3 front = s.Device(s.Seal()).spec.middle + 2.0 * glm::normalize(glm::dvec3(t.region.spawn.x, 0.0, t.region.spawn.z) - glm::dvec3(in.x, 0.0, in.z));
+        size_t door = 0;   // the first seal: the third lock of the maze has another one behind its vault
+        while (s.Device(door).spec.kind != scene::MechanismKind::Seal) ++door;
+        const glm::dvec3 seal = s.Device(door).spec.middle;
+        const glm::dvec3 front = seal + 2.0 * glm::normalize(glm::dvec3(seal.x - in.x, 0.0, seal.z - in.z));
         if (!shrine.placed) s.WalkTo(s.t.solution.back().stand, 400);
         s.WalkTo(front, 400);
         EXPECT_LT(s.WalkTo(in, 400), 400) << "into the vault: feet " << s.state.position.x << " " << s.state.position.y << " " << s.state.position.z << ", middle " << in.x << " " << in.z;
@@ -1462,6 +1476,26 @@ TEST(LandPuzzles, EveryShrineIsSolvedInItsHall) {
 
 TEST(LandPuzzles, TheCellarIsSolvedAtEveryTurn) {
     for (int turn = 0; turn < 4; ++turn) ExpectSolvedInPlace(PlaceSite(voxel::LandStructureKind::RuinCellar, 1, turn));
+}
+
+// The three locks of the mine's maze, each with its own player: the runes' elements and the doors come from the hash.
+TEST(LandPuzzles, TheMazesLocksAreSolvedAtEveryTurn) {
+    for (int turn = 0; turn < 4; ++turn)
+        for (uint32_t seed = 1; seed <= 3; ++seed) {
+            PlacedSite maze = PlaceSite(voxel::LandStructureKind::MineMaze, seed, turn);
+            ASSERT_EQ(maze.bench->error, "");
+            ASSERT_EQ(maze.plan.size(), 3u);
+            for (size_t k = 0; k < 3; ++k) {
+                EXPECT_EQ(maze.plan[k].key, sim::kMazePuzzleKey + k);
+                EXPECT_EQ(maze.plan[k].tally, k == 2);
+                SCOPED_TRACE("seed " + std::to_string(seed));
+                PlacedSite one;
+                one.site = maze.site;
+                one.bench = maze.bench;
+                one.plan = {maze.plan[k]};
+                ExpectSolvedInPlace(one);
+            }
+        }
 }
 
 TEST(LandPuzzles, FourQuarterTurnsAreNoTurn) {

@@ -212,6 +212,8 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   Protocol 36: magic.md spell 14 (Ice Peaks, "Ice Peaks replace Permafrost Climb"): `sim::DamageCause` 10 `Frost`, the
   Turning map `voxel::Map_Spike` 17 (`kTurningMapCount` 18; a `MapCells` / `MapMask` map byte) and the world id
   `frost_spike` (in `buildHash` through the materials); no byte added.
+  Protocol 50: [mine-5] (goblin-mines.md "The maze"): the look 2 `sim::Look_Warden` in `RosterEntry` (a larger value is
+  refused); no byte added.
   Protocol 49: the joined formats of 43 to 48, which were separate builds. No byte is new.
   Protocol 43: [tower-4] (summit-tower.md "The fight"): `sim::DamageCause` 12 `Boss`; 34 `BossStatus` (server -> client, events
   channel, taken on receipt): the whole `sim::BossView`. state u8, flags u8 (bits 0-1

@@ -10,12 +10,15 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+import vortex.core;
 import vortex.voxel;
 
 using namespace vortex::voxel;
@@ -428,8 +431,9 @@ TEST(Bench, EveryStructureTypeRunsOnEveryPresetUnderASecond) {
             options.threads = 2;
             const BenchResult r = RunStructureBench(s, t, options);
             ASSERT_EQ(r.error, "") << r.name;
-            // The mine reaches over 120 m and 3 levels and the flooded cave over 170 m: they stamp the most chunks of all.
-            EXPECT_LT(r.seconds, s.kind == LandStructureKind::GoblinDungeon || s.kind == LandStructureKind::FloodedCave ? 3.0 : 1.0) << r.name;
+            // The mine reaches over 120 m and 3 levels, the flooded cave over 170 m, and the maze under the mine is a block of
+            // rock 45 m wide: they stamp the most chunks of all.
+            EXPECT_LT(r.seconds, s.kind == LandStructureKind::GoblinDungeon || s.kind == LandStructureKind::FloodedCave || s.kind == LandStructureKind::MineMaze ? 3.0 : 1.0) << r.name;
             EXPECT_GT(r.denseChunks, 0u) << r.name;
         }
 }
@@ -860,4 +864,145 @@ TEST(Bench, TheRuinCellarHasNoDefectOnEveryPreset) {
         }
         EXPECT_TRUE(taken) << "preset " << p;
     }
+}
+
+// ---- The maze under the goblin mine (goblin-mines.md "The maze") ------------------------------------------------------
+
+namespace {
+    /// The places a player reaches on foot from `from` (0.25 m steps, 1.75 m of head room, any drop), with `shut` made solid.
+    class MazeWalk {
+    public:
+        MazeWalk(const BenchResult& r, const glm::vec3& from, const std::vector<TowerBox>& shut)
+            : MazeWalk([field = r.field](const glm::ivec3& v) { return field->Get(v); }, r.land.voxelSize, from, shut) {}
+        MazeWalk(std::function<uint8_t(const glm::ivec3&)> get, float voxelSize, const glm::vec3& from, const std::vector<TowerBox>& shut)
+            : m_Get(std::move(get)), m_Vs(voxelSize), m_Shut(shut) {
+            const glm::ivec3 start = V(from + glm::vec3(0.0f, 0.5f * m_Vs, 0.0f));
+            if (!Stand(start)) return;
+            std::vector<glm::ivec3> queue = {start};
+            m_Seen.insert(Key(start));
+            for (size_t n = 0; n < queue.size(); ++n)
+                for (const glm::ivec3 side : {glm::ivec3(1, 0, 0), glm::ivec3(-1, 0, 0), glm::ivec3(0, 0, 1), glm::ivec3(0, 0, -1)})
+                    for (int up = 2; up >= -24; --up) {
+                        const glm::ivec3 v = queue[n] + side + glm::ivec3(0, up, 0);
+                        if (!Stand(v)) continue;
+                        if (m_Seen.insert(Key(v)).second) queue.push_back(v);
+                        break;
+                    }
+        }
+        bool Reaches(const glm::vec3& p) const {
+            const glm::ivec3 v = V(p + glm::vec3(0.0f, 0.5f * m_Vs, 0.0f));
+            for (int z = -2; z <= 2; ++z)
+                for (int x = -2; x <= 2; ++x)
+                    for (int y = -1; y <= 1; ++y)
+                        if (m_Seen.contains(Key(v + glm::ivec3(x, y, z)))) return true;
+            return false;
+        }
+        size_t Places() const { return m_Seen.size(); }
+
+    private:
+        glm::ivec3 V(const glm::vec3& p) const { return glm::ivec3(glm::floor(p / m_Vs)); }
+        static int64_t Key(const glm::ivec3& v) { return (int64_t(v.x + 100000) << 40) | (int64_t(v.z + 100000) << 16) | int64_t(v.y + 1000); }
+        bool Solid(const glm::ivec3& v) const {
+            const glm::vec3 p = (glm::vec3(v) + 0.5f) * m_Vs;
+            for (const TowerBox& b : m_Shut)
+                if (glm::all(glm::greaterThan(p, b.min)) && glm::all(glm::lessThan(p, b.max))) return true;
+            return m_Get(v) != 0;
+        }
+        /// A player 0.5 m wide stands with its feet at `v`.
+        bool Stand(const glm::ivec3& v) const {
+            if (!Solid(v - glm::ivec3(0, 1, 0))) return false;
+            for (int y = 0; y < 14; ++y)
+                for (int z = -1; z <= 1; ++z)
+                    for (int x = -1; x <= 1; ++x)
+                        if (Solid(v + glm::ivec3(x, y + (x != 0 || z != 0 ? 2 : 0), z))) return false;
+            return true;
+        }
+        std::function<uint8_t(const glm::ivec3&)> m_Get;
+        float m_Vs;
+        std::vector<TowerBox> m_Shut;
+        std::set<int64_t> m_Seen;
+    };
+}
+
+TEST(Bench, TheMineMazeHasNoDefectOnEveryPreset) {
+    const std::vector<BenchTerrain> presets = BenchPresetTerrains();
+    for (size_t p = 0; p < presets.size(); ++p) {
+        BenchStructure s;
+        s.kind = LandStructureKind::MineMaze;
+        s.seed = uint32_t(p + 1);
+        s.turn = int(p % 4);
+        BenchOptions options;
+        options.threads = 2;
+        const BenchResult r = RunStructureBench(s, presets[p], options);
+        ASSERT_EQ(r.error, "") << r.name;
+        EXPECT_EQ(r.defects.size(), 0u) << Lines(r);
+        EXPECT_EQ(r.plan.walkTargets.size(), 41u) << r.name << ": every cell and every room";
+        EXPECT_EQ(r.plan.cores.size(), 6u) << r.name;
+    }
+}
+
+// The goal needs each of its locks: with one seal's door shut no walk from the shaft reaches the vault, and from the head of
+// the way out only the seal in the vault's back stands before it.
+TEST(Bench, TheMineMazeNeedsEachLock) {
+    for (uint32_t seed = 1; seed <= 8; ++seed) {
+        BenchStructure s;
+        s.kind = LandStructureKind::MineMaze;
+        s.seed = seed;
+        s.turn = int(seed % 4);
+        BenchOptions options;
+        options.threads = 2;
+        options.checks = false;
+        const BenchResult r = RunStructureBench(s, BenchTerrain{}, options);
+        ASSERT_EQ(r.error, "") << r.name;
+        const LandStructureSite site = PlanLandStructureAt(*r.map, r.land, s.kind, r.middle, s.turn, vortex::Hash32(seed * 0x9e3779b9u + 0x62656e63u));
+        const MineMaze maze = MineMazeOf(site);
+        ASSERT_TRUE(maze.placed);
+        const glm::vec3 vault(0.5f * (maze.vault.min.x + maze.vault.max.x), maze.vault.min.y, 0.5f * (maze.vault.min.z + maze.vault.max.z));
+        EXPECT_TRUE(MazeWalk(r, maze.entrance, {}).Reaches(vault)) << r.name;
+        EXPECT_TRUE(MazeWalk(r, maze.entrance, {maze.back}).Reaches(vault)) << r.name;
+        EXPECT_TRUE(MazeWalk(r, maze.exit, {}).Reaches(vault)) << r.name;
+        for (size_t k = 0; k < maze.locks.size(); ++k) {
+            const MazeWalk walk(r, maze.entrance, {maze.locks[k].door});
+            EXPECT_GT(walk.Places(), 1000u) << r.name;
+            EXPECT_TRUE(walk.Reaches(maze.locks[k].approach)) << r.name << " lock " << k << ": its room is before its door";
+            EXPECT_FALSE(walk.Reaches(vault)) << r.name << " lock " << k;
+        }
+        const MazeWalk back(r, maze.exit, {maze.back});
+        EXPECT_GT(back.Places(), 1000u) << r.name;
+        EXPECT_FALSE(back.Reaches(vault)) << r.name;
+    }
+}
+
+// The layout is a function of its hash: each district is joined, has one loop at most, and no open side leads out of it.
+TEST(MineMazePlan, EveryHashGivesWholeDistrictsAndAWayThroughEach) {
+    std::set<std::vector<uint8_t>> different;
+    for (uint32_t h = 0; h < 500; ++h) {
+        const MineMazePlan p = PlanMineMaze(h * 2654435761u);
+        EXPECT_EQ(p.open, PlanMineMaze(h * 2654435761u).open);
+        EXPECT_NE(p.elements[0], p.elements[1]);
+        different.insert(std::vector<uint8_t>(p.open.begin(), p.open.end()));
+        int sides = 0;
+        for (const uint8_t o : p.open) sides += (o & 1) + (o >> 1);
+        // 12, 8 and 8 cells as trees with one loop each; the totem's side, the log's, the 2 at the first blade.
+        EXPECT_EQ(sides, 12 + 8 + 8 + 4) << h;
+        for (int i = 0; i < kMineMazeWide; ++i) {
+            EXPECT_FALSE(p.Open({i, 3}, {i, 4})) << h;
+            if (i != 7) EXPECT_FALSE(p.Open({i, 1}, {i, 2})) << h;
+        }
+        ASSERT_GE(p.way.size(), 3u);
+        EXPECT_EQ(p.way.front(), glm::ivec2(1, 4));
+        EXPECT_EQ(p.way.back(), glm::ivec2(4, 3));
+        // Each of the 3 ways has 5 cells or more; a jump between two of them is a lock.
+        size_t cells = 1;
+        for (size_t k = 1; k <= p.way.size(); ++k) {
+            const glm::ivec2 d = k < p.way.size() ? glm::abs(p.way[k] - p.way[k - 1]) : glm::ivec2(9);
+            if (d.x + d.y == 1) {
+                ++cells;
+                continue;
+            }
+            EXPECT_GE(cells, 5u) << h;
+            cells = 1;
+        }
+    }
+    EXPECT_GT(different.size(), 450u);
 }

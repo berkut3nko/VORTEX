@@ -46,6 +46,8 @@ export namespace vortex::sim {
 
     /// @brief How far a player may be from a seal (and from a party member at it) to count, metres.
     inline constexpr float kQuestPartyMetres = 16.0f;
+    /// @brief The most between a player's feet and a seal's middle, up or down, for the seal to count, metres.
+    inline constexpr float kQuestSealHeight = 4.0f;
     /// @brief [foe-5] How far from the fallen leader a player may stand for the bounty, metres.
     inline constexpr float kBountyMetres = 30.0f;
     /// @brief [foe-5] How near the tally board a carried crate counts: the chapel's hall and its door, metres.
@@ -112,8 +114,10 @@ export namespace vortex::sim {
     /// @brief The tallies (Quest_Tally) or keys (Quest_Key) among `states`.
     uint32_t CountQuestFlag(std::span<const QuestState> states, QuestFlag flag);
     /// @brief [foe-5] What finished quests changed on a player's figure, as the Roster carries it.
-    enum PlayerLook : uint8_t { Look_Mage = 0, Look_Smuggler = 1 };
-    /// @brief Look_Smuggler once the smugglers' cache was found.
+    enum PlayerLook : uint8_t { Look_Mage = 0, Look_Smuggler = 1, Look_Warden = 2 };
+    /// @brief The quest that gives `look` is done: the smugglers' cache, or the last seal of the mine's maze (Look_Warden).
+    bool HasLook(std::span<const QuestState> states, PlayerLook look);
+    /// @brief The look shown: Look_Warden before Look_Smuggler before Look_Mage.
     PlayerLook LookOf(std::span<const QuestState> states);
     /// @brief The quest shown now: the first of the plan that is open and not done, a quest with `first` before the others,
     /// seal quests last; null when there is none. `goods`: crates of goods lie ready, so a quest to deliver one comes before all.
