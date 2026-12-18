@@ -91,6 +91,7 @@ namespace vortex::sim {
             if (gang.goblins.empty()) return out;
             gang.goblins.resize(1);
             gang.goblins[0].home = gang.goblins[0].feet = chiefFeet;
+            gang.firstId = gang.goblins[0].id;   // a set finds a goblin by its id less firstId
             set = std::move(gang);
         }
         Goblin& chief = set.goblins[0];
