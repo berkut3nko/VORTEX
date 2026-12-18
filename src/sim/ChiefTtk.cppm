@@ -28,6 +28,7 @@ export namespace vortex::sim {
         uint16_t holdTicks = 0;               ///< a charged cast needs this hold after the last cast (the regeneration runs)
         float distance = 6.0f;                ///< metres from the caster's feet to the chief's
         float targetSeconds = 0.0f;           ///< the table's time (c); the check accepts it within 15 %
+        FoeKind foe = FoeKind::Chief;         ///< the target: the goblin chief, or that member of the smugglers' gang (MakeGang)
     };
 
     struct ChiefTtkResult {
@@ -45,6 +46,10 @@ export namespace vortex::sim {
     /// @brief The rows of the design's table: each spell spammed by one player, and the good play.
     /// The good play's charged casts take the table's full charge (chargeMaxPermille after chargeFullTicks).
     std::vector<ChiefTtkRow> ChiefTtkRows(const SpellTable& table);
+
+    /// @brief [foe-6] The gang's rows: each member (Leader, Potter, Lookout, Trapper, Powderman) against the Fireball tapped,
+    /// the Fireball held to full charge and the Shatter Spike. Measurements only: no target time (targetSeconds 0).
+    std::vector<ChiefTtkRow> GangTtkRows(const SpellTable& table);
 
     /// @brief Runs `row` on a fresh flat yard (its own Simulation) with `table` and `rules`, at most `maxTicks`.
     ChiefTtkResult MeasureChiefTtk(const SpellTable& table, const GoblinRules& rules, const ChiefTtkRow& row, uint32_t maxTicks = 7200);

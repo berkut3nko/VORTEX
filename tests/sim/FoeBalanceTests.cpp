@@ -5,10 +5,13 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <map>
 #include <span>
+#include <string>
 #include <vector>
 
 import vortex.core;
@@ -210,6 +213,27 @@ TEST(ChiefTtk, WithinTargets) {
     }
     EXPECT_GT(charged, 0.0);
     EXPECT_LE(charged, tapped * 0.6) << "held Fireballs beat tapped ones clearly";
+}
+
+// [foe-6] The gang's time to kill, measured as the chief's (one player, in reach, no misses, from a full pool). Each member
+// dies to one player with each row, and the leader lasts longer than every other member.
+TEST(GangTtk, EveryMemberDiesToOnePlayer) {
+    const sim::SpellTable table = sim::BuildSpellTable(kVoxel);
+    const sim::GoblinRules rules;
+    std::map<std::string, double> leader, slowest;   // per spell: the leader's time, the slowest other member's
+    for (const sim::ChiefTtkRow& row : sim::GangTtkRows(table)) {
+        const sim::ChiefTtkResult r = sim::MeasureChiefTtk(table, rules, row);
+        const double seconds = r.ticks / 60.0;
+        std::printf("Gang: %s killed in %.2f s with %u casts of %d health, mana %u (burn %u of %u; refused %u; waits %u)\n", row.name.c_str(),
+                    seconds, r.casts, r.chiefHealth, r.manaLeft / 60u, r.burnDamage, r.damage, r.refused, r.waits);
+        EXPECT_TRUE(r.killed) << row.name;
+        EXPECT_EQ(r.refused, 0u) << row.name << ": " << sim::ToString(r.lastRefusal);
+        const std::string spell = row.name.substr(row.name.find(' ') + 1);
+        if (row.foe == sim::FoeKind::Leader) leader[spell] = seconds;
+        else slowest[spell] = std::max(slowest[spell], seconds);
+    }
+    ASSERT_EQ(leader.size(), 3u);
+    for (const auto& [spell, seconds] : leader) EXPECT_GT(seconds, slowest[spell]) << spell << ": the leader lasts longest";
 }
 
 TEST(CastRate, ALateBurstIsCapturedAtTheServerRate) {
