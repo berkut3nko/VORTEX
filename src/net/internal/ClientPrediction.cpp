@@ -239,6 +239,7 @@ namespace vortex::net {
             // clock jumps forward on the margins).
             ++prediction.behind;
             Restore(snap.owner);
+            clock.Skip(t + 1 - nextTick);
             nextTick = t + 1;
             history[t % kHistoryTicks] = {true, t, sim::PlayerInput{}, player};
             return;
@@ -306,7 +307,8 @@ namespace vortex::net {
             blendLeft = 0;
         } else {
             offset += before - player.position;
-            blendLeft = settings.blendTicks;
+            // At most about 3 m/s of blending: a large error takes longer than a small one.
+            blendLeft = std::max({blendLeft, settings.blendTicks, std::min(static_cast<uint32_t>(error / (3.0f * Dt())), settings.maxBlendTicks)});
         }
     }
 
@@ -341,7 +343,7 @@ namespace vortex::net {
         newestSnapshot = snap.tick;
         serverTime.Observe(snap.tick);
         serverLast = std::max(serverLast, snap.lastOpSeq);
-        remotes.Add(snap.tick, snap.others);
+        remotes.Add(snap.tick, snap.others, serverTime.Now(), serverTime.Delay());
         // Body samples are taken after the snapshot's events, as the owner block is compared
         // (review of stage 6): a stale rest, a model or a spawn never lands on a newer sample.
         if (!snap.bodies.empty()) {
@@ -378,7 +380,7 @@ namespace vortex::net {
             prediction.anyMargin = true;
             // The margin is about marginTick (dropped too-early inputs included), not about the
             // acknowledged input: a client far too early has nothing acknowledged.
-            const ClockAction a = clock.Report(m, snap.marginTick, nextTick, snap.tick);
+            const ClockAction a = clock.Report(m, snap.marginTick, snap.tick);
             if (a.jumpTicks > 0) {
                 ++prediction.clockJumps;
                 prediction.clockJumpTicks += a.jumpTicks;

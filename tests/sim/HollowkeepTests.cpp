@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <map>
@@ -612,10 +613,11 @@ TEST(BuildingDoors, TheLandPlanGivesTheSameDoorsEveryTime) {
         traps += t.blades.size() + t.crumbles.size();
     }
     ASSERT_GT(doorways, 0u) << "the map's structures cut doorways";
-    size_t doors = 0, sliding = 0, trapDevices = 0;
+    size_t doors = 0, sliding = 0, trapDevices = 0, seals = 0;
     for (const sim::BuildingDoor& d : d1)
-        (d.trap == sim::TrapKind::Slab ? sliding : d.trap == sim::TrapKind::None ? doors : trapDevices) += 1;
+        (d.trap == sim::TrapKind::Seal ? seals : d.trap == sim::TrapKind::Slab ? sliding : d.trap == sim::TrapKind::None ? doors : trapDevices) += 1;
     EXPECT_EQ(sliding, slabs) << "the summit tower's sliding slabs";
+    EXPECT_EQ(seals, 1u) << "the summit tower's roof seal";
     EXPECT_EQ(trapDevices, traps) << "the blades and crumbling blocks";
     EXPECT_GT(traps, 0u) << "the map's tower and dungeons hang traps";
     EXPECT_GT(doors, doorways / 2);

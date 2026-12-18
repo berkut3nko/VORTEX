@@ -8,6 +8,7 @@ module;
 #include <cstdlib>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <set>
 #include <utility>
@@ -160,6 +161,49 @@ namespace vortex::sim {
             }
         }
 
+        /// [phys-6] The lifts of one site, keys kLiftKeyBase + si * 8 + k.
+        void PlanLifts(std::vector<BuildingDoor>& out, const voxel::LandStructureSite& site, size_t si, float vs, const voxel::WorldMaterials& m) {
+            for (size_t k = 0; k < site.lifts.size() && k < 8; ++k) {
+                const voxel::LandLift& lift = site.lifts[k];
+                const glm::ivec3 lo(EdgeOf(lift.min.x, vs), EdgeOf(lift.min.y, vs), EdgeOf(lift.min.z, vs));
+                const glm::ivec3 hi(EdgeOf(lift.max.x, vs), EdgeOf(lift.max.y, vs), EdgeOf(lift.max.z, vs));
+                const glm::ivec3 size = hi - lo;
+                const int travel = EdgeOf(lift.max.y + lift.travel, vs) - hi.y;
+                if (glm::any(glm::lessThan(size, glm::ivec3(1))) || glm::any(glm::greaterThan(size, glm::ivec3(255))) || travel < 1 || travel > 255)
+                    continue;
+                voxel::VoxelVolume volume(size);
+                for (int z = 0; z < size.z; ++z)
+                    for (int y = 0; y < size.y; ++y)
+                        for (int x = 0; x < size.x; ++x) {
+                            const bool rim = x == 0 || z == 0 || x == size.x - 1 || z == size.z - 1;
+                            volume.Set(x, y, z, rim && m.iron != 0 ? m.iron : y == size.y - 1 ? m.planks : m.wood);
+                        }
+                BuildingDoor door;
+                door.key = kLiftKeyBase + static_cast<uint32_t>(si) * 8U + static_cast<uint32_t>(k);
+                door.kind = site.kind;
+                door.trap = TrapKind::Lift;
+                door.middle = glm::dvec3(0.5f * (lift.min + lift.max));
+                door.middle.y = lift.max.y;
+                door.keepClear = std::max(kDoorKeepClearMin, 0.5 * std::max(size.x, size.z) * static_cast<double>(vs) + kDoorKeepClearMargin);
+                TemplateMechanism& t = door.leaf;
+                t.model = std::make_shared<voxel::VoxelModel>(std::move(volume), voxel::kWorldPalette, "lift");
+                t.spawnVoxel = lo;
+                t.desc.kind = scene::MechanismKind::Portcullis;
+                t.desc.flags = scene::MechanismDesc_Warded | scene::MechanismDesc_Rideable;
+                t.desc.axis = 2;
+                t.desc.minPos = 0;
+                t.desc.maxPos = static_cast<int16_t>(travel * 16);
+                // kEaseSmooth peaks at 1.5 times the mean: 1.5 * range * 60 / ticks.
+                t.desc.openTicks = t.desc.closeTicks = static_cast<uint16_t>((travel * 16 * 90 + kLiftSpeedQ - 1) / kLiftSpeedQ);
+                t.desc.useBox = t.desc.blockBox = t.desc.hingeBox = {glm::ivec3(0), size};
+                t.desc.pushAxis = AxisIndex(glm::ivec3(lift.out.x, 0, lift.out.y));
+                t.desc.anchorCount = 0;
+                door.outTicks = static_cast<uint16_t>(t.desc.openTicks + kLiftWaitTicks);
+                door.periodTicks = static_cast<uint16_t>(2 * door.outTicks);
+                out.push_back(std::move(door));
+            }
+        }
+
         /// The newest segment that starts at or before `tick`, -1 before the first.
         int64_t SlabSegmentAt(const BuildingDoor& d, int64_t tick) {
             if (d.periodTicks == 0 || tick < d.phaseTicks) return -1;
@@ -174,6 +218,7 @@ namespace vortex::sim {
         for (size_t si = 0; si < structures.sites.size(); ++si) {
             const voxel::LandStructureSite& site = structures.sites[si];
             PlanTraps(out, site, si, vs, m);
+            PlanLifts(out, site, si, vs, m);
             // A puzzle site's doorways stay open (structures.md "The types": the front shows the puzzle, the vault door is the
             // Seal's place).
             if (site.group == voxel::LandStructureGroup::Dungeon || site.group == voxel::LandStructureGroup::Puzzle ||
@@ -275,8 +320,54 @@ namespace vortex::sim {
                 t.desc.anchorCount = 0;
                 out.push_back(std::move(door));
             }
+            // The roof seal: a slab of bedrock in the last stair's portal. Open, it lies in the stone under the portal, its top
+            // a voxel under the floor: that stone stays, so there is no hole before the slab is built.
+            const glm::vec3 a = glm::min(course.arena.portal.min, course.arena.portal.max), b = glm::max(course.arena.portal.min, course.arena.portal.max);
+            const glm::ivec3 lo(EdgeOf(a.x, vs), EdgeOf(a.y, vs), EdgeOf(a.z, vs)), hi(EdgeOf(b.x, vs), EdgeOf(b.y, vs), EdgeOf(b.z, vs));
+            const glm::ivec3 size = hi - lo;
+            if (glm::any(glm::lessThan(size, glm::ivec3(2))) || glm::any(glm::greaterThan(size, glm::ivec3(127)))) continue;
+            voxel::VoxelVolume volume(size);
+            const uint8_t stone = m.bedrock != 0 ? m.bedrock : m.stone;
+            for (int z = 0; z < size.z; ++z)
+                for (int y = 0; y < size.y; ++y)
+                    for (int x = 0; x < size.x; ++x) volume.Set(x, y, z, stone);
+            BuildingDoor seal;
+            seal.key = kTrapKeyBase + static_cast<uint32_t>(si) * 256U + kRoofSealTrap;
+            seal.kind = site.kind;
+            seal.trap = TrapKind::Seal;
+            seal.middle = glm::dvec3(0.5f * (a.x + b.x), a.y, 0.5f * (a.z + b.z));
+            seal.keepClear = 0.0;   // it is built open, under the floor
+            TemplateMechanism& t = seal.leaf;
+            t.model = std::make_shared<voxel::VoxelModel>(std::move(volume), voxel::kWorldPalette, "roof seal");
+            t.spawnVoxel = lo;
+            t.desc.kind = scene::MechanismKind::Seal;
+            t.desc.flags = 0;
+            t.desc.axis = 3;   // p grows down
+            t.desc.minPos = 0;
+            t.desc.maxPos = static_cast<int16_t>((size.y + 1) * 16);
+            t.desc.openTicks = t.desc.closeTicks = kRoofSealTicks;
+            t.desc.useBox = t.desc.blockBox = t.desc.hingeBox = {glm::ivec3(0), size};
+            t.desc.pushAxis = size.x < size.z ? 0 : 4;   // out of the doorway
+            t.desc.anchorCount = 0;
+            t.initialPos = t.desc.maxPos;
+            out.push_back(std::move(seal));
         }
         return out;
+    }
+
+    std::optional<MechanismChange> DoorSet::DriveSeal(Simulation& simulation, uint32_t key, bool shut, uint32_t start) {
+        const auto it = m_Live.find(key);
+        scene::Mechanism* m = it == m_Live.end() ? nullptr : simulation.Scene().TryGet<scene::Mechanism>(it->second);
+        if (m == nullptr || m->track.count == 0) return std::nullopt;
+        const int16_t target = shut ? m->desc.minPos : m->desc.maxPos;
+        if (m->track.Newest().targetPos == target) return std::nullopt;
+        MechanismSegment seg;
+        seg.startTick = std::max(start, m->track.Newest().startTick + 1);
+        seg.startPos = PositionAt(*m, seg.startTick);
+        seg.targetPos = target;
+        seg.durationTicks = SegmentDuration(seg.startPos, target, m->desc);
+        PushSegment(m->track, seg);
+        return MechanismChange{it->second, seg};
     }
 
     DoorSet::DoorSet(std::shared_ptr<const std::vector<BuildingDoor>> plan, DoorBudget budget) : m_Plan(std::move(plan)), m_Budget(budget) {
@@ -301,10 +392,11 @@ namespace vortex::sim {
             for (const glm::dvec3& f : players) best = std::min(best, Flat(p, f));
             return best;
         };
-        // Every chunk of a leaf's box (the closed leaf and its swing, within one voxel of a quarter turn's reach).
+        // Every chunk of a leaf's box (the closed leaf and its swing, within one voxel of a quarter turn's reach; a lift's way).
         const auto loaded = [&world](const TemplateMechanism& t) {
-            const glm::ivec3 size = t.model->Size();
+            glm::ivec3 size = t.model->Size();
             const int reach = std::max(size.x, size.z);
+            if ((t.desc.flags & scene::MechanismDesc_Rideable) != 0) size.y += t.desc.maxPos / 16;
             const glm::ivec3 lo = voxel::VoxelToChunk(t.spawnVoxel - glm::ivec3(reach, 0, reach));
             const glm::ivec3 hi = voxel::VoxelToChunk(t.spawnVoxel + glm::ivec3(reach, size.y, reach));
             for (int x = lo.x; x <= hi.x; ++x)

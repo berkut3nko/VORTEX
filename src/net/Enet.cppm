@@ -141,6 +141,8 @@ export namespace vortex::net {
         double loss = 0.0;                ///< fraction dropped (seeded)
         double delaySeconds = 0.0;        ///< one-way delay
         double jitterSeconds = 0.0;       ///< uniform extra delay in [0, jitter]: datagrams may overtake each other, as with netem
+        /// A further delay in [0, wander] that holds for 0.5-2 s (a tunnel's queue). Datagrams keep their order then.
+        double wanderSeconds = 0.0;
         double bytesPerSecond = 0.0;      ///< a bottleneck's rate (0 = none): datagrams queue behind each other, first in first out
         /// The bottleneck's queue (bytes); a datagram that would make it longer is dropped (drop-tail, as
         /// a home router). 0 = max(16 KiB, 250 ms of the rate).
@@ -199,6 +201,8 @@ export namespace vortex::net {
         /// @brief Adds an outage [from, to) on the relay's clock (review of stage 8: a test starts one
         /// once its connection is up, whenever that was).
         void AddOutage(double from, double to);
+        /// @brief Every datagram from now on takes this much longer, each way (a step of the round trip).
+        void AddDelay(double seconds);
 
         struct Impl;
 

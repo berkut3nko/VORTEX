@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | Built and reviewed: stages 0-8 ([net-0] .. [net-8]), the M1 session protocol, server, client, chunk sync, checks, bots and soak. Stage 9 ([net-9]) not started. The detail, M1's acceptance included, is in "Stages". |
+| Status | Built and reviewed: stages 0-8 ([net-0] .. [net-8]), the M1 session protocol, server, client, chunk sync, checks, bots and soak. Stage 9 ([net-9]) not started. [net-10] (an even game on a bad link) is built. The detail, M1's acceptance included, is in "Stages". |
 | Decided | - Owner, 2026-11-11: M1 is accepted on a 250 m arena, stage 9 behind M2; trusted testers only before M7 (ENet, plain token); Windows with Clang for the Core golden test; x86-64 with AVX2 only, no fixed-point noise; a hole one round trip after the click; lumps under the replicated threshold are client rubble ("Owner decisions" 1-6). <br> - Owner, 2026-11-12: the server window is the play bounds plus 3 chunks on every side (shred.md stage 1). <br> - Owner, 2026-11-12/13: shred.md stages 4 and 4b (cell-graph search, load check) before networking stage 3. <br> - Owner, 2026-11-16: the replicated threshold stays 0.512 m^3; crates break at their first hit ("Owner decisions" 7). <br> - Us, stage 8 (history `stage-8.md`, "Decisions from the numbers" O1-O11): no splitting of bulk messages; the bulk pacer's rate is the highest recent delivery rate; no minimum bulk share; no "have" list in M1; the 250 ms join-latency target stays an in-process gate (over real ENet recorded, not gated). |
 | Next | [net-9] (on-demand server world, 1 km zones): ROADMAP "Later", behind M2. Protocol 11 is M2a's fight ([wp-7], [fight.md](fight.md) "Wire"); the next protocol change is [mech-1]'s (12). |
 | Open | "Open points" 1-6 (R10 walker latency, the pacer on a slow lossy link, re-sent chunks, bodies frozen awake, the 1 %-loss target over ENet, Windows goldens). |
@@ -88,7 +88,8 @@ vortex_bot     tools/bot/main.cpp       links VortexNet only: one net::Bot over 
   `net::kDefaultPort`), `LoopbackTransport` and the decorator `ImpairedTransport` (seeded loss, delay, jitter,
   duplication, reordering, rate limit, outage; on the reliable channels a loss costs a resend delay, as ENet's does).
   `net::UdpRelay` impairs real UDP below ENet (per direction loss, outages, a drop-tail bottleneck, delay + jitter);
-  `vortex_bot` and the soak use it. Only `src/net/internal/Enet.cpp` includes `<enet/enet.h>`.
+  `vortex_bot` and the soak use it. `EnetTransport` switches the deceleration of ENet's packet throttle off: it drops
+  unreliable packets while the round trip is well above its recent lowest. Only `src/net/internal/Enet.cpp` includes `<enet/enet.h>`.
 - ENet channels separate only ordering: the reliable window and queue are per peer. Hence the invariant **at most
   32 KiB of bulk is inside the transport**, kept by `net::BulkPacer` per peer: window = clamp(rate x (base RTT +
   `targetDelay`), 1200 B, 32 KiB); rate = the highest delivery rate of the last eight half-second intervals, or the
@@ -125,12 +126,17 @@ vortex_bot     tools/bot/main.cpp       links VortexNet only: one net::Bot over 
 - Cast queue: per tick the work credit grows by `kCastWorkPerTick` (never banked beyond one tick, debt at most six
   ticks); casts run in FIFO order while the work credit and the event credit are both positive; a cast that has waited
   6 ticks (`maxCastWaitTicks`) runs whatever the credits say.
-- The client runs ahead by RTT/2 plus a margin. Target margin = 2 + (packet ticks - 1) + ceil(2 x jitter). Each
-  snapshot reports the margin of the newest input (`marginTick`). Control is asymmetric: three late reports in a row,
-  or three reports 2 or more ticks short, jump the clock forward at once; below the target it catches up at 1.02,
-  above it bleeds at 0.98; above both 8 and the target for 60 server ticks a hard resync holds the surplus (no rewind).
+- The client runs ahead by RTT/2 plus a margin. Each snapshot reports the margin of the newest input (`marginTick`).
+  `TickClock` knows when each input was made (`OnTick`), so a report tells how late the link was for it, whatever the
+  clock did since. It steers the margin of the latest inputs of the last 128 reports (4 s, without the 4 highest) to
+  2 + (packet ticks - 1), plus 2 ticks while more than 1.5 % of the snapshots are missing. After the first 8 reports one spike moves nothing.
+- The clock corrects by speed: 1 % per tick of error, at most 4 %. A deficit of 2 ticks or more jumps at once, and the
+  view makes the way of the extra ticks up over 0.5 s (`ClientSettings::jumpBlendTicks`). Only inputs that the server is
+  about to drop (14 or more ticks early for 60 server ticks) hold the clock for the surplus (a hard resync, no rewind).
+  `TickClock::Phase` gives the engine the part of the tick, so the view moves evenly at any speed of the clock.
   A joiner starts predicting only from a snapshot at most 8 ticks behind the newest it received (`startFreshTicks`).
-- Inputs: every packet (every 2 ticks) carries the inputs the server has not acknowledged (at most 8). The server
+- Inputs: every packet (every 2 ticks) carries the inputs the server has not acknowledged (at most 16: each goes
+  out 8 times, over 267 ms). The server
   queue holds 16 ticks ahead per player; inputs further ahead are dropped (also the speed-hack bound). A late input
   refreshes the last input and its button edges are derived then, so a late cast or jump still happens once. A
   missing input repeats the last movement for 6 ticks, then zero. Buttons are levels; the server derives edges
@@ -338,10 +344,13 @@ stops generating the server's terrain:
   (`eventWaitTicks` 15) for its events is given up and counted (no visual-only branch: the next snapshot whose events
   arrived corrects for real).
 - Error under 2 cm: ignored. Above: restore, replay the unacked inputs (casts in a replay are ignored), blend the
-  visual error out over 100 ms. At 1.5 m or more: snap. `Movement.NoCorrectionAbove2cmOnFlatGround` must stay at 0
+  visual error out over 100 ms (a large one at about 3 m/s, at most 300 ms). At 1.5 m or more: snap. `Movement.NoCorrectionAbove2cmOnFlatGround` must stay at 0
   corrections.
 - Remote players: every snapshot lists every other player; `RemotePlayers` draws them linearly in the past
-  (`net::ServerTime`, only forward). Players do not collide with each other in M1.
+  (`net::ServerTime`, only forward), `ServerTime::Delay` behind it: what the gaps between the snapshots of the last 3 s
+  needed, 67 ms on a good link, at most 250 ms. The delay grows by 0.1 and shrinks by 0.02 ticks per tick. Past the
+  newest sample a player coasts (4 ticks at full speed, then slower, 10 ticks of way at most), and what the next sample
+  corrects is blended out over 200 ms (`DrawnFix`). Players do not collide with each other in M1.
 - Accepted inexactness, each with a logged metric: stale colliders and missing faces of an exposed neighbour after an
   edit; a moving piece is seen `interp delay + RTT/2 + buffer` late (175 ms at 150 ms ping = 1.75 m at 10 m/s), so
   contact with it is corrected, not predicted. Replay cost (est.): 13-15 `UpdateCharacter` calls at 150 ms RTT, under
@@ -369,7 +378,7 @@ stops generating the server's terrain:
 - Entity events are not charged to the cast queue's credit (they follow from Jolt); their own budget decides only what
   is replicated.
 - Client copy of a server body: kinematic, moved with `MoveKinematic` to `RemoteBodies::Sample` (Hermite in the past,
-  delay max(4 ticks, 2 x its sample interval) up to 12, then one interval of extrapolation, then hold). A snapshot's
+  delay max(`ServerTime::Delay`, 2 x its sample interval up to 12), then it coasts and blends back as players do). A snapshot's
   samples are taken only after the events it was built after; a copy at rest is at the `EntityRest` pose bit for bit;
   samples of that tick or older are refused.
 - Snapshot: header, the owner's block, other players, then awake bodies (netId, raw position, quantised rotation and
@@ -492,6 +501,35 @@ region with the game's 48-chunk moving window. `voxel::ChunkHash` hashes canonic
 | [net-7b] | `HashCheck` repair, the wire `EntityCheck` with the entity list, bounded tombstones (M-a); server terrain mode, the test table on a 250 m region, the Windows-build fixes (M-b) | **Built and reviewed** (review and recheck) | `9cbfdaa` / `7082a1c` | [stage-7b.md](../history/networking/stage-7b.md) |
 | [net-8] | `vortex_bot`, `vortex.net:bot`, `UdpRelay`, the game's `tools/soak.sh` (short mode, self-test, game client), the server timeline, the join and leave stalls removed, two ring-wrap bugs fixed, the bulk pacer under loss, re-sent chunks counted, the measurements | **Built and reviewed** (review and recheck). M1's acceptance is the owner's windowed LAN run on these commits (the game's `docs/two-pc-test-windows.md` 6.5): not yet reported | `430fde0` / `10197d2` | [stage-8.md](../history/networking/stage-8.md) |
 | [net-9] | On-demand server world, eviction; 1 km region, 20 bots: RSS and tick-time histogram, p99 tick under 16.6 ms | **Not started.** Behind M2 (owner decision 1) | - | - |
+| [net-10] | An even game at high ping, jitter and loss: the clock changes its speed, the others' delay follows the link, late samples and corrections are blended, 16 inputs a packet, ENet's throttle off | **Built**, reviewed by an assistant, not by the owner (owner check 98) | this commit | "`[net-10]` as built" |
+
+### `[net-10]` as built
+
+The owner plays through a free tunnel: 105 to 187 ms round trip, a delay that wanders by 100 ms, lost packets. Before, a margin
+report moved the clock by whole ticks, so that each change of the delay was a jump or a hold on the screen.
+"Time and ticks" has the rules. `Fluency.DISABLED_Table` (`VortexNetTests`) measures them: 2 players who run, 60 s a row, one
+relay seed, 60 frames a second. A stall is a frame under a half of the expected way, a jump one over 1.5 times the way.
+All values are (m). Each cell is before / after.
+
+| Link (round trip, jitter, wander, loss) | The other player: stalls + jumps | Worst step (m) | Drawn behind (ms) | Own view: jumps, worst (m) | Clock: jumps + holds | Ticks without input |
+|---|---|---|---|---|---|---|
+| 60 ms, 5, 5, 0 % | 0 / 0 | 0.03 / 0.01 | 111 / 112 | 0, 0.03 / 0, 0.00 | 0 / 0 | 0 / 0 |
+| 60 ms, 5, 5, 3 % | 23 / 0 | 0.14 / 0.01 | 111 / 114 | 0 / 0, 0.01 | 0 / 1 | 13 / 11 |
+| 60 ms, 5, 5, 8 % | 57 / 0 | 0.16 / 0.01 | 115 / 127 | 0 / 0, 0.00 | 0 / 0 | 34 / 19 |
+| 180 ms, 35, 35, 0 % | 1 / 0 | - / 0.01 | 192 / 197 | 2, 0.15 / 0, 0.00 | 1 / 0 | 0 / 0 |
+| 180 ms, 35, 35, 3 % | 31 / 0 | 0.17 / 0.01 | 192 / 199 | 2, 0.15 / 0, 0.01 | 1 / 2 | 12 / 12 |
+| 180 ms, 35, 35, 8 % | 59 / 0 | 0.27 / 0.02 | 195 / 208 | 1, 0.17 / 0, 0.01 | 1 / 1 | 27 / 13 |
+| 250 ms, 45, 45, 0 % | 0 / 0 | - / 0.02 | 235 / 242 | 0 / 0, 0.00 | 0 / 0 | 0 / 0 |
+| 250 ms, 45, 45, 3 % | 39 / 0 | 0.09 / 0.01 | 234 / 246 | 0 / 0, 0.01 | 0 / 1 | 9 / 6 |
+| 250 ms, 45, 45, 8 % | 54 / 0 | 0.36 / 0.02 | 238 / 254 | 1, 0.32 / 0, 0.01 | 1 / 1 | 24 / 11 |
+| 130 ms, 20, 100, 0 % | 30 / 0 | 0.15 / 0.02 | 199 / 224 | 5, 0.41 / 0, 0.00 | 5 / 0 | 41 / 31 |
+| 130 ms, 20, 100, 3 % | 63 / 0 | 0.13 / 0.02 | 193 / 217 | 8, 0.35 / 0, 0.01 | 8 / 4 | 61 / 30 |
+| 130 ms, 20, 100, 8 % | 82 / 0 | 0.35 / 0.02 | 196 / 225 | 12, 0.76 / 0, 0.01 | 15 / 1 | 128 / 35 |
+
+- The cost: on a bad link the others are drawn 5 to 29 ms later, and on the last link with loss the own inputs wait 1.4 ticks longer at the server.
+- A clock jump still runs extra ticks at once. The view hides them; a lift or a door that a player stands at steps with them.
+- After a long frame the client makes up for its inputs. The clock leaves them out of its measure of the link: they are late by the frame.
+- Two clients, old and new, on the live path at the same moment (90 s, 2026-12-17): 7 jumps and 5 hard resyncs against 1 and 0.
 
 ## Open points
 

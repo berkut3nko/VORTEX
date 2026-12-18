@@ -91,8 +91,8 @@ Paths are relative to `engine/`. Code is cited by file and symbol; search for th
   `InputBatch`, `Snapshot`, `RemotePlayer`, `Welcome::player` [net-4]; `ChunkRequestReason`, `TerrainCode`,
   `TerrainRun`, `TerrainAck` [net-7b]; `Roster`, `RoundUpdate`, `KillNotice`, `Welcome::Fight`, `Snapshot::Fight`
   [wp-7].
-- `src/net/Prediction.cppm`, `internal/Prediction.cpp` - `TickClock` (the client clock: jumps, bleed, catch-up,
-  holds), `ServerTime` (the server tick other players are drawn at; only moves forward), `RemotePlayers` (other
+- `src/net/Prediction.cppm`, `internal/Prediction.cpp` - `TickClock` (the client clock: change of speed,
+  jumps, holds, the view's phase), `ServerTime` (the server tick and the delay other players are drawn at; only moves forward), `RemotePlayers` (other
   players drawn in the past) and `RemoteBodies` [net-6] (replicated bodies drawn in the past, the rest rule).
 - `src/net/Sync.cppm`, `internal/Sync.cpp` - chunk sync [net-7a]: `SyncBox`, `RegionSyncBox` (the server window),
   `ChunkCoordHash`, `OpRing` (the client's ring of applied terrain ops as wire bytes), `ChunkSync` (the client's
@@ -212,6 +212,17 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   Protocol 36: magic.md spell 14 (Ice Peaks, "Ice Peaks replace Permafrost Climb"): `sim::DamageCause` 10 `Frost`, the
   Turning map `voxel::Map_Spike` 17 (`kTurningMapCount` 18; a `MapCells` / `MapMask` map byte) and the world id
   `frost_spike` (in `buildHash` through the materials); no byte added.
+  Protocol 49: the joined formats of 43 to 48, which were separate builds. No byte is new.
+  Protocol 43: [tower-4] (summit-tower.md "The fight"): `sim::DamageCause` 12 `Boss`; 34 `BossStatus` (server -> client, events
+  channel, taken on receipt): the whole `sim::BossView`. state u8, flags u8 (bits 0-1
+  phase, 2 sealed, 3 direction -1), place u8, start u32, end u32, angle f32, health i16, maxHealth i16, attack u8 (21 B); with an attack
+  start u32, hit u16 and end u16 after it, from and to 3 x f32 (+32 B); in Fire 8 x u32 the islands' burn ticks (+32 B); in Fall and Return
+  `at` 3 x f32 (+12 B).
+  Protocol 46: [foe-7] (enemies.md "`[foe-7]`: the counters and the ground"): a `FoeThrows` throw is 37 B: after lifeTicks, id u16
+  (`FoeThrow::id`, 2001-3000; another value is refused) and fate u8 (`sim::ThrowFate` 0 none, 1 doused, 2 set off, 3 shoved,
+  4 burnt, 5 blocked, 6 cleared; a value over 6 is refused). An item whose fate changed is sent again with its id. 43 to 45 are
+  other builds' numbers.
+  Protocol 45: [phys-6] (interactions.md "Riding moving mechanisms"): the mechanism desc's flags take `Rideable` 16. No byte count changes.
   Protocol 42: [foe-5] (enemies.md "`[foe-5]` as built"): `RosterEntry` ends with `look` u8 (0 the mage's, 1 the smugglers'
   hood; a larger value is refused): 9 B a player.
   Protocol 41: [swim-1] (swimming.md "Breath"): `sim::DamageCause` 11 `Drown`; the owner block's `breath u8` after `killSeq`
@@ -617,7 +628,13 @@ Clocks and passes
   `Bot.PassOnClockCountsTheWorkInsidePasses`). Only the pass that loaded the region counts from its end.
 - A wall-clock loop may run no tick in a pass: anything scheduled "on tick T" must remember that it ran (the drill
   queued a step on every pass of the same tick once).
-- `TicksDue` may return 0 (bleed, hold) or several ticks (catch-up, jump): a harness that polls only inside client
+- A view between two ticks takes its fraction from `TickClock::Phase`, never from the frame times: with the clock at 0.96
+  to 1.04 a fraction summed from the frame times runs into its limit, and the view stops for a part of a frame.
+- ENet's packet throttle drops unreliable packets by itself. A steady link that got 80 ms slower each way lost 91 of 249
+  state messages with no loss on the network, for as long as the 5 s interval of its lowest round trip
+  (`Enet.ASlowerLinkMakesNoTransportDropStateMessages`). `EnetTransport` switches its deceleration off at the connect;
+  ENet's command for it sets the other side too.
+- `TicksDue` may return 0 (slower, hold) or several ticks (faster, jump): a harness that polls only inside client
   ticks must still be fine without a poll for a pass.
 - Other players are drawn at `ServerTime`, which advances only in `TicksDue` (real time): a harness that ticks a client
   without calling `TicksDue` sees them stand at the first snapshot's tick.

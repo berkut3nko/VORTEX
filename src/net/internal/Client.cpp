@@ -344,6 +344,9 @@ namespace vortex::net {
                     if (!Decode(e.data, party)) return Fail("malformed PartyUpdate");
                 } else if (*type == MessageType::QuestState) {
                     if (!Decode(e.data, quests)) return Fail("malformed QuestState");
+                } else if (*type == MessageType::BossStatus) {
+                    if (!Decode(e.data, boss)) return Fail("malformed BossStatus");
+                    ++bossMessages;
                 } else if (*type == MessageType::RoundUpdate) {
                     if (!Decode(e.data, roundState)) return Fail("malformed RoundUpdate");
                 } else if (*type == MessageType::SiegeMark) {
@@ -412,7 +415,7 @@ namespace vortex::net {
             s.offset -= s.offset / static_cast<float>(s.blendLeft);
             if (--s.blendLeft == 0) s.offset = glm::vec3(0.0f);
         }
-        if (s.state == ClientState::Playing && s.simulation) s.MoveCopies();
+        if (s.state == ClientState::Playing && s.simulation) s.MoveCopies(s.clock.NextIsExtra());
         // [mech-1] The mechanisms' motion of the coming physics step (no crush, no anchors on a client); held copies
         // posed from their holders first.
         const auto stepMechanisms = [&s](const sim::PlayerInput& input) {
@@ -428,6 +431,7 @@ namespace vortex::net {
         const uint8_t holdLevels = static_cast<uint8_t>(controls.buttons & kHoldButtons);
         const uint8_t holdPresses = static_cast<uint8_t>(holdLevels & ~s.lastControls);
         s.lastControls = holdLevels;
+        const bool extraTick = s.clock.OnTick(s.nextTick);
         sim::PlayerStepResult r;
         s.syncHeld = !s.ReachCurrent();
         if (s.fight.dead || s.respawnPending) {
@@ -471,7 +475,14 @@ namespace vortex::net {
                 s.latchedOut = 0;
             }
             const bool holding = s.heldNetId != 0 || s.holdPending.has_value();
+            const glm::vec3 before = s.player.position;
             r = s.PredictTick(input);
+            if (extraTick) {
+                // A tick of a clock jump: no time passed for it, so the view makes its way up over half a second.
+                s.offset -= s.player.position - before;
+                if (const float length = glm::length(s.offset); length > s.settings.maxJumpOffset) s.offset *= s.settings.maxJumpOffset / length;
+                s.blendLeft = std::max(s.blendLeft, s.settings.jumpBlendTicks);
+            }
             s.PredictHold(r, s.history[(s.nextTick - 1) % kHistoryTicks].input);
             if (holding || s.holdPending) r.cast = false;    // a throw or a latched press casts nothing
         }
@@ -514,7 +525,7 @@ namespace vortex::net {
     uint32_t Client::MechanismTick() const { return m_Impl->predicting ? m_Impl->nextTick - 1 : m_Impl->PoseTick(); }
     std::vector<RemotePlayerView> Client::RemotePlayers() const {
         const Impl& s = *m_Impl;
-        return s.remotes.Sample(s.serverTime.Now());
+        return s.SampleRemotes();
     }
     const sim::PlayerTuning& Client::Tuning() const { return m_Impl->welcome.player; }
     Client::CastStatus Client::LastCast() const { return m_Impl->lastCast; }
@@ -547,6 +558,8 @@ namespace vortex::net {
     uint32_t Client::PartyInviteArrivals() const { return m_Impl->partyInvites; }
     const PartyUpdate& Client::Party() const { return m_Impl->party; }
     const std::vector<sim::QuestState>& Client::Quests() const { return m_Impl->quests.quests; }
+    const sim::BossView& Client::Boss() const { return m_Impl->boss.view; }
+    uint32_t Client::BossMessages() const { return m_Impl->bossMessages; }
     const GoblinStates& Client::Goblins() const { return m_Impl->goblins; }
     std::vector<sim::FoeThrow> Client::TakeFoeThrows() { return std::exchange(m_Impl->foeThrows, {}); }
     uint32_t Client::FoeThrowsReceived() const { return m_Impl->foeThrowsTotal; }
@@ -582,6 +595,8 @@ namespace vortex::net {
     }
     const PredictionStats& Client::Prediction() const { return m_Impl->prediction; }
     const TickClock& Client::Clock() const { return m_Impl->clock; }
+    bool Client::NextTickIsExtra() const { return m_Impl->clock.NextIsExtra(); }
+    double Client::RemoteDelayTicks() const { return m_Impl->serverTime.Delay(); }
 
     ClientState Client::State() const { return m_Impl->state; }
     bool Client::AwaitsLandMap() const { return m_Impl->AwaitsLandMap(); }

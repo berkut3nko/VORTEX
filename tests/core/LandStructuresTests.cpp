@@ -295,14 +295,14 @@ TEST(LandStructures, WaysideFillGoldenHash) {
     const uint64_t hash =
         PlansHash({LandStructureKind::RuinedHall, LandStructureKind::WoodcutterCamp, LandStructureKind::ShepherdHut, LandStructureKind::StoneRing});
     std::printf("Wayside fill golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0xa7220eaf1327ab6bull);
+    EXPECT_EQ(hash, 0xea2aac5eae1a065eull);
 }
 
 // The lived-in kinds (settlements.md "New kinds"): their plans are pinned.
 TEST(LandStructures, LivedInKindsGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::House, LandStructureKind::Garden, LandStructureKind::Field, LandStructureKind::Pen});
     std::printf("Lived-in kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x0845a4a41a88bafbull);
+    EXPECT_EQ(hash, 0xe0c8ca043b9333d2ull);
 }
 
 // settlements.md "Rules for every site" 3: outside its cluster a landmark kind keeps 300 m from itself, and clusters of
@@ -378,7 +378,7 @@ TEST(LandStructures, VillageKindsGoldenHash) {
         PlansHash({LandStructureKind::Longhouse, LandStructureKind::Smithy, LandStructureKind::Market, LandStructureKind::VillageGate,
                    LandStructureKind::Barn, LandStructureKind::Chapel});
     std::printf("Village kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x8ea154513730d3c4ull);
+    EXPECT_EQ(hash, 0xe7b071f59d0bdf78ull);
 }
 
 // settlements.md "The town planner": the plaza stands on the spawn with nothing within 4 m of it over its paving; the village
@@ -446,7 +446,7 @@ TEST(LandStructures, EveryLivedInRoomIsFurnishedAndLit) {
 TEST(LandStructures, GoblinDungeonGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::GoblinDungeon});
     std::printf("Goblin dungeon golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x6304a5b9b94625d0ull);
+    EXPECT_EQ(hash, 0xfa9a8ea9d8f3a875ull);
 }
 
 // In a cave the goblin mine stands in the chamber, its shift hall's floor on the tunnel's floor, and names the floors the
@@ -673,7 +673,7 @@ TEST(LandStructures, SummitTowerIsTheSameOnTwoBakes) {
     EXPECT_EQ(flat, FortPlanHash(PlanSummitTower(m, 0.125f, {10.0f, -4.0f}, 1, 12.0f, 10.5f).plan));
     const uint64_t pinned = hash * 0x100000001b3ull ^ flat;
     std::printf("Summit tower golden hash: 0x%016llxull\n", static_cast<unsigned long long>(pinned));
-    EXPECT_EQ(pinned, 0x5b54338921edf939ull);
+    EXPECT_EQ(pinned, 0x60c465da999456c0ull);
 }
 
 // summit-tower.md "The site": one tower on the map's landmark, a Landmark of the summit's role, no other site within the
@@ -710,7 +710,7 @@ TEST(LandStructures, TheSummitTowerStandsOnTheLandmark) {
 TEST(LandStructures, VillageRingGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::VillageWall});
     std::printf("Village ring golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x8a2878e529325a2eull);
+    EXPECT_EQ(hash, 0x8c431fe539397326ull);
 }
 
 // The ring closes the village: 8 arcs or fewer of it 70 m out or more, at least one gate or breach named for the reach
@@ -843,7 +843,7 @@ TEST(LandStructures, TallyShrineIsTheSameOnTwoBakes) {
         EXPECT_EQ(plan.sites[n].at, w.plan.sites[n].at) << n;
     }
     std::printf("Tally shrine golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x4c807d3e42a9b114ull);
+    EXPECT_EQ(hash, 0x3db301e1c45f1aedull);
 }
 
 // structures.md "The tally shrine": each layout leaves its device places (2, 4 or 3 niches of the element pair in turn,
@@ -1012,4 +1012,92 @@ TEST(LandRelief, WhatIsPlannedStandsOnThePlansGround) {
     for (float z = -300.0f; z < 300.0f; z += 5.0f)
         for (float x = -300.0f; x < 300.0f; x += 5.0f) most = std::max(most, off(x, z));
     EXPECT_GT(most, 1.0f);   // and somewhere there is relief
+}
+
+// structures.md "The ruin's cellar": 1 ruin in 3 has one, in the ruin's own cluster beside it, its stair towards the ruin, clear of
+// the castle event's dome and of the village's border; its room lies wholly in the ground.
+TEST(LandStructures, OneRuinInThreeHasACellar) {
+    const StructureWorld& w = StructureSetup();
+    glm::vec2 village(0.0f);
+    for (const LandPoint& p : w.map->points)
+        if (p.kind == LandPointKind::Village) village = w.land.origin + glm::vec2(p.x, p.z);
+    const auto isRuin = [](LandStructureKind k) {
+        return k == LandStructureKind::RuinedHall || k == LandStructureKind::BurnedRow || k == LandStructureKind::TowerStump || k == LandStructureKind::Farmstead ||
+               k == LandStructureKind::HillTower;
+    };
+    size_t ruins = 0, cellars = 0;
+    for (const LandStructureSite& s : w.plan.sites) {
+        ruins += isRuin(s.kind) ? 1u : 0u;
+        const RuinCellar c = RuinCellarOf(s);
+        if (!c.placed) continue;
+        ++cellars;
+        EXPECT_EQ(s.group, LandStructureGroup::Puzzle);
+        EXPECT_GE(glm::length(s.at - village), 136.0f);
+        if (w.map->site.placed) EXPECT_GE(glm::length(s.at - (w.land.origin + glm::vec2(w.map->site.x, w.map->site.z))), 132.0f);
+        const auto ruin = std::find_if(w.plan.sites.begin(), w.plan.sites.end(), [&](const LandStructureSite& o) {
+            return o.cluster == s.cluster && isRuin(o.kind) && glm::length(o.at - s.at) < 45.0f;
+        });
+        ASSERT_NE(ruin, w.plan.sites.end());
+        const glm::vec2 out = glm::vec2(c.door.x, c.door.z) - s.at;
+        EXPECT_GT(glm::dot(out, ruin->at - s.at), 0.0f) << "the stair comes up towards the ruin";
+        for (const float x : {c.room.min.x, c.room.max.x})
+            for (const float z : {c.room.min.z, c.room.max.z}) EXPECT_GT(LandHeight(*w.map, w.land, x, z), c.room.max.y);
+        EXPECT_FLOAT_EQ(c.middle.y, s.ground);
+        EXPECT_FLOAT_EQ(c.vault.min.y, c.room.min.y);
+    }
+    ASSERT_GE(cellars, 1u) << ruins << " ruins";
+    EXPECT_LE(cellars, (ruins + 1) / 3);
+    EXPECT_GE(cellars + 1, (ruins + 1) / 3) << ruins << " ruins: at most one finds no ground for its cellar";
+}
+
+TEST(LandStructures, TheHillTowersLiftReachesItsFloor) {
+    const StructureWorld& w = StructureSetup();
+    const float vs = w.land.voxelSize;
+    // The knoll's and the rough patch's slopes, in each quarter turn.
+    for (const glm::vec2 cell : {glm::vec2(152.0f, 46.0f), glm::vec2(143.0f, 40.0f), glm::vec2(150.0f, 33.0f)}) {
+        for (int turn = 0; turn < 4; ++turn) {
+            const glm::vec2 at = w.land.origin + cell * 5.0f;
+            const LandStructureSite site = PlanLandStructureAt(*w.map, w.land, LandStructureKind::HillTower, at, turn, 7u + uint32_t(turn));
+            SCOPED_TRACE(testing::Message() << "tower at " << at.x << ", " << at.y << ", turn " << turn);
+            ASSERT_EQ(site.lifts.size(), 1u);
+            const LandLift& lift = site.lifts.front();
+            EXPECT_GE(lift.travel, 1.9f);
+            EXPECT_EQ(std::abs(lift.out.x) + std::abs(lift.out.y), 1);
+            EXPECT_EQ(std::abs(lift.off.x) + std::abs(lift.off.y), 1);
+
+            const auto solid = [&](const glm::vec3& p) {
+                const glm::ivec3 v = glm::ivec3(glm::floor(p / vs)), c(v.x >> 5, v.y >> 5, v.z >> 5), c0 = c * kChunkSize, l = v - c0;
+                auto chunk = std::make_unique<Chunk>();
+                std::vector<float> ground(size_t(kChunkSize) * size_t(kChunkSize));
+                std::memset(chunk->ids, 0, sizeof(chunk->ids));
+                for (int z = 0; z < kChunkSize; ++z)
+                    for (int x = 0; x < kChunkSize; ++x) {
+                        const float h = LandHeight(*w.map, w.land, (float(c0.x + x) + 0.5f) * vs, (float(c0.z + z) + 0.5f) * vs) / vs;
+                        ground[size_t(x + z * kChunkSize)] = h;
+                        for (int y = 0; y < kChunkSize && float(c0.y + y) < h; ++y) chunk->ids[Chunk::VoxelIndex(x, y, z)] = w.land.materials.stone;
+                    }
+                StampFort(site.plan, w.land.materials, vs, c, ground.data(), *chunk);
+                return chunk->Get(l.x, l.y, l.z) != 0;
+            };
+            const glm::vec3 middle = 0.5f * (lift.min + lift.max);
+            const glm::vec3 half = 0.5f * (lift.max - lift.min);
+            const glm::vec3 out(float(lift.out.x), 0.0f, float(lift.out.y)), off(float(lift.off.x), 0.0f, float(lift.off.y));
+            const float edgeOut = std::abs(glm::dot(half, out)), edgeOff = std::abs(glm::dot(half, off));
+            // The pad's way with a rider on it is free, from the bottom of the pad to a head over the floor.
+            for (float y = lift.min.y + 0.5f * vs; y < lift.max.y + lift.travel + 1.9f; y += 0.25f)
+                for (const glm::vec2 k : {glm::vec2(0.0f), glm::vec2(-0.9f, -0.9f), glm::vec2(0.9f, -0.9f), glm::vec2(-0.9f, 0.9f), glm::vec2(0.9f)})
+                    EXPECT_FALSE(solid({middle.x + k.x * half.x, y, middle.z + k.y * half.z})) << "y " << y << " at " << k.x << ", " << k.y;
+            // The landing at the bottom and the floor at the top end level with the pad, within a step from it.
+            const glm::vec3 landing = middle + out * (edgeOut + 0.3f), floor = middle + off * (edgeOff + 0.4f);
+            EXPECT_TRUE(solid({landing.x, lift.max.y - 0.5f * vs, landing.z}));
+            for (float out1 = 0.3f; out1 < 1.5f; out1 += 0.125f)   // the way in, under the joist
+                for (float y = lift.max.y + 0.5f * vs; y < lift.max.y + 1.9f; y += vs) {
+                    const glm::vec3 p = middle + out * (edgeOut + out1);
+                    EXPECT_FALSE(solid({p.x, y, p.z})) << out1 << " m before the pad, y " << y - lift.max.y;
+                }
+            EXPECT_FALSE(solid({landing.x, lift.max.y + 0.5f * vs, landing.z}));
+            EXPECT_TRUE(solid({floor.x, lift.max.y + lift.travel - 0.5f * vs, floor.z}));
+            EXPECT_FALSE(solid({floor.x, lift.max.y + lift.travel + 0.5f * vs, floor.z}));
+        }
+    }
 }

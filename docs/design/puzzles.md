@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| Status | Designed 2026-12-10. `[pz-1]` built 2026-12-10 (offline: the device core and the `rune-pair` shrine; "[pz-1] as built" below). `[pz-2]` built 2026-12-15 (devices in a session, five more templates; "[pz-2] as built" below). `[pz-3]` built 2026-12-15 (quests, the tally board, the save file, the second hint line; "[pz-3] as built" below). `[pz-4]` built 2026-12-16 (five more templates, the crate hatch, the fizzle; "[pz-4] as built" below). |
+| Status | Designed 2026-12-10. `[pz-1]` built 2026-12-10 (offline: the device core and the `rune-pair` shrine; "[pz-1] as built" below). `[pz-2]` built 2026-12-15 (devices in a session, five more templates; "[pz-2] as built" below). `[pz-3]` built 2026-12-15 (quests, the tally board, the save file, the second hint line; "[pz-3] as built" below). `[pz-4]` built 2026-12-16 (five more templates, the crate hatch, the fizzle; "[pz-4] as built" below). `[pz-5]` built 2026-12-17 (puzzles in the shrines and the ruins' cellars; "Placed in the world" below). |
 | Decided | - The owner, 2026-12-10, verbatim: "design volumetric fog, more structures, more physical simulations/interactions, traps, harder Summit parkour, make it as quest game of applying right spells, deesign puzzles as in Genshin Impact".<br>- Us (this design, 2026-12-10): puzzles use the genre's well-known ideas (element switches, braziers, frozen crossings, wind, plates and weights, timed trials, a chain of seals that opens a reward). Every puzzle is ours: made of Shredborne's 16 spells, its voxel ids, its mechanisms and its land. We copy no other game's puzzles, names or look.<br>- Us: open questions 1-10 below are settled with the recommended answer when their stage starts, unless the owner objects. |
-| Next | `[ascent-1]` (seals and keys at the summit tower) or `[pz-5]` (places in the world): ROADMAP "Next", "Play design". |
+| Next | `[ascent-1]` (seals and keys at the summit tower): ROADMAP "Next", "Play design". |
 | Open | "Open questions" 1-10, each with the recommended answer (settled for `[pz-1]`: [history/puzzles/pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md)). |
-| History | - [history/puzzles/pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md): `[pz-1]` as built, the open questions settled, the decisions taken while building<br>- [history/puzzles/pz-2-2026-12-15.md](../history/puzzles/pz-2-2026-12-15.md): `[pz-2]`, the decisions and the review<br>- [history/puzzles/pz-3-2026-12-15.md](../history/puzzles/pz-3-2026-12-15.md): `[pz-3]`, the decisions and the review<br>- [history/puzzles/pz-4-2026-12-16.md](../history/puzzles/pz-4-2026-12-16.md): `[pz-4]`, the decisions and the review |
+| History | - [history/puzzles/pz-1-2026-12-10.md](../history/puzzles/pz-1-2026-12-10.md): `[pz-1]` as built, the open questions settled, the decisions taken while building<br>- [history/puzzles/pz-2-2026-12-15.md](../history/puzzles/pz-2-2026-12-15.md): `[pz-2]`, the decisions and the review<br>- [history/puzzles/pz-3-2026-12-15.md](../history/puzzles/pz-3-2026-12-15.md): `[pz-3]`, the decisions and the review<br>- [history/puzzles/pz-4-2026-12-16.md](../history/puzzles/pz-4-2026-12-16.md): `[pz-4]`, the decisions and the review<br>- [history/puzzles/pz-5-2026-12-17.md](../history/puzzles/pz-5-2026-12-17.md): `[pz-5]` with `[site-2]`, the decisions and the review |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate; every (e) names the measurement that replaces it. Code read at engine `81b2fb1` (protocol 32, `sim::kPlayerRuleRevision` 10); the summit tower at slot1 engine `1f4487e`. |
 
 Related: [magic.md](magic.md) (the 16 spells, "Readability rules", "Combos and counters": the states puzzles read),
@@ -147,8 +147,8 @@ and loses nothing. A player of another zone sees no devices at a held site. Ordi
 happens only at the edge of the village zone (a member leaves it at 130 m) and of the castle event zone: a site stands
 outside the dome and off the village's band (below), and goes to the zone of the player who is nearer by 16 m. This also keeps the double-door case out (ROADMAP "Now").
 
-**The matter of a site (`[pz-2]`).** Until `[pz-5]` places shrines in the land plan, a server gets its sites as a list
-(`net::Server::SetPuzzles`: template, key, origin). The first zone that builds a site lays its matter as ordinary
+**The matter of a site (`[pz-2]`).** A world server plans its sites from the land's structures ("Placed in the world" below)
+and takes more as a list (`net::Server::SetPuzzles`: template, key, origin; the bots' and the tests' pads). The first zone that builds a site lays its matter as ordinary
 operations, cut at the chunk borders and at most 98 304 voxels a tick (a site has up to 2 million), mirrored and kept in the edit store. Idle regeneration of any cell that the site meets makes the server forget
 the site: its store entries, its lights and that its matter lies. The next visit lays it again, unsolved.
 `SetPuzzles` refuses a site that leaves the play area, meets a spawn area (its spells are refused there), another site, or
@@ -351,8 +351,7 @@ The device core, offline only (`vortex.sim:puzzle`, `src/sim/Puzzle.cppm`; the g
   it is farther away, and a place that gave its tally with a gold dot. E at the board opens its page in the dialogue box.
 - **The second hint line.** After 60 s within 12 m of an unlit device with no progress: `TRY FLASH FREEZE [3]`. Gameplay tab
   `Puzzle hints`, `puzzle_hints = on|off`, default on.
-- **Not yet.** A client has no text for the seal quests (it counts their tallies) until `[pz-5]` puts the sites into the land
-  plan. No quest gives a key yet. The looks per tally tier are not built.
+- **Not yet.** No quest gives a key yet. The looks per tally tier are not built.
 - **Checks.** `Quests.*`, `PuzzleHelp.*` (sim), `QuestWire.*`, `QuestSession.*`, `PuzzleSession.*` (net), `GameSettings.*`,
   `SettingsPage.*` (core). Gate G37 plays the chain with a bot under 5 % loss (`vortex_server --bot-quests`). Pictures:
   `--camera tally-board`, `--quests-done N` (docs/verify.md). Owner check 83.
@@ -434,9 +433,50 @@ gusts, the fire jet and the swinging log on traps.md's devices.
 | Gap against reach | spell's reach >= 1.3 x the gap | 1.08-1.15 x the gap | never under 1.05: aim and the quantised step leave about 3 % of error (e, `Ascent.TrialMarginsHold` measures) |
 | Timing window | none or >= 1.5 s | 0.6-1.0 s | never under 0.5 s: a human's reaction; ping does not count, because every timed element runs on a timetable that clients know before it acts |
 | Crumbling floors | none | drop 0.6-0.8 s after first contact, back after 6 s | the drop's `MechanismMove` goes out at contact with the lead (4-20 ticks) inside the 36-48 tick delay: every client sees it before it falls |
-| Moving platforms | none | at most 2 m/s, cycles of 4-8 s | needs the riding rule (`[phys-6]`, player rule 12); without it a moving mechanism is a ghost |
+| Moving platforms | none | at most 2 m/s, cycles of 4-8 s | uses the riding rule (`[phys-6]`, built; player rule 12): the flag `MechanismDesc_Rideable` |
 | Wind | none | Shove zones of 3-6 m/s, 1.5 s on, a 0.5 s tell of dust streaks | zones go out with the zone lead (24 ticks), so they are predicted, never corrected |
 | Fall | the first sections under 8 m | into the shaft: it hurts, at most 25 (`FightRules::fallMaxDamage`), never a kill from full health | the owner, 2026-12-10: a fall must hurt but not kill |
+
+## Placed in the world (`[pz-5]`)
+
+`sim::PlanLandPuzzles(structures)` makes one `PuzzlePlacement` for each tally shrine and each ruin's cellar, in the plan's
+order. The server, the offline game and the client call it on the same land plan, so no byte of a site travels. The halls
+belong to the land: a placed template adds only its devices, their targets and its fuel.
+
+| Site | Devices | Seal | Hold |
+|---|---|---|---|
+| Shrine, layout `pair` | 2 niches: element 1 left, element 2 right | all | 20 s |
+| Shrine, layout `cross` | 4 niches: front left, back left, front right, back right, the elements in turn | in order | 45 s |
+| Shrine, layout `screen` | 2 front niches, the thicket in the arch, the niche behind it | all | 60 s |
+| Ruin's cellar | `vault-of-three`: Barricade Wave, fire in the basin, Flash Freeze | in order | 45 s |
+
+**The niche's device by element.** A rune in the niche shows the element's glyph; its target is on the floor in front of it.
+Thermal wants fire in a pit (Pitchfall), Metal matter of metal on a low dais (Barricade Wave), Frost cold on the dais (Flash
+Freeze), Pressure a push at the slab itself (Punch). A dais that a blast broke grows back, as a brazier's timber does. The names follow: `shrine-of-metal-and-frost`, `ruin-cellar`.
+
+**Turns.** A site stands at any of 4 turns. `sim::TurnPuzzle` turns a template by integers: boxes, sensors, mechanisms,
+steps. A template with a hatch or a rope is refused.
+
+**Keys.** The store key is also the tally quest's number (64 + key): 1 to 32 the pads, 33 to 40 the shrines, 41 to 48 the
+cellars. A key never changes its site kind. It follows the order of the plan, so a new site on the map can move the keys
+after it, and a saved tally then names another site. A 9th site of a kind gets no puzzle, and the log warns.
+
+**The matter of a site in use.** The first zone that builds a site lays its matter, as for a pad, but not while a player
+stands within 1 m of it (`NearPuzzleMatter`): a thicket must not grow round a player.
+
+**Quests.** Each site is a seal quest with 1 tally. A client plans the same quests, so it has their texts and their places.
+Within 40 m of an unsolved site the quest panel and the map show its seal, before the quest that runs. The map marks every
+shrine, but no cellar: a player finds a cellar by its stair. A solved site has a gold dot. **Offline** the game steps the sites itself (`LandPuzzles`, `src/LandPuzzles.h`).
+
+**Who cheats what.** The bedrock core keeps the vaults shut ([structures.md](structures.md)). The screen has one too, so
+the burned thicket is the only way to the third niche.
+
+**The floor under a thicket.** The load check rates a cell of voxels by its weakest material. A stone floor that shares a
+cell with straw breaks off when the straw burns, and the block stands in the arch. So the floor under every thicket is
+bedrock (`Sill`).
+
+**Checks.** `LandPuzzles.*` (sim). `vortex_server --bot-puzzle world` solves the placed sites, `all` the pads too (G37).
+`--camera puzzle:shrine-of-metal-and-frost` looks at one. Owner check 92.
 
 ## Stages
 
@@ -446,11 +486,11 @@ gusts, the fire jet and the swinging log on traps.md's devices.
 | `[pz-2]` | **Devices in a session and the first set.** The wire: kinds 7-11, the desc's puzzle block, protocol bump; `Brazier`, `Plate` (Weight, `sim::BodyWeight`), `Vane`, `InOrder` seals; `sim::DeviceSet` per zone; the server's `PuzzleStore`; reset by idle regeneration; `--bot-puzzle`; templates `brazier-ring`, `frozen-channel`, `weight-plate`, `vane-shaft`, `vault-of-three`. Est. 4-5 d | Built 2026-12-15 (protocol 37; gates G34 and G37, owner check 80) | branch `feature/pz-2` | [pz-2-2026-12-15.md](../history/puzzles/pz-2-2026-12-15.md) |
 | `[pz-3]` | **Quests and progress.** `sim::QuestBook`, step kinds, the tally board in the village chapel, `QuestState` (protocol bump), `quests.tsv` / `quests.cfg`, tallies on the HUD and the map, the second hint line and its setting | Built 2026-12-15 ("[pz-3] as built") | protocol 38 | [history/puzzles/pz-3-2026-12-15.md](../history/puzzles/pz-3-2026-12-15.md) |
 | `[pz-4]` | **More kinds of puzzle.** Templates `timed-run`, `mould`, `shatter-seal`, `burn-way`, `old-ice-key` (the `ice_old` id: `MaterialTableHash`), the crate hatch, the fizzle cue, gates G34 and G37 | Built 2026-12-16 ("[pz-4] as built"; owner check 89) | protocol 38 | [history/puzzles/pz-4-2026-12-16.md](../history/puzzles/pz-4-2026-12-16.md) |
-| `[pz-5]` | **Placement in the world.** The shrines of [structures.md](structures.md) `[site-2]` get their templates; 8 shrines on the starter region; `--bot-puzzle all` in a world session. Est. 2-3 d after `[site-2]` | Designed | - | - |
+| `[pz-5]` | **Placement in the world.** The shrines and the ruins' cellars of [structures.md](structures.md) `[site-2]` get their templates; `--bot-puzzle all` in a world session. The first map has room for 4 shrines and 2 cellars. | Built 2026-12-17 ("Placed in the world"; gate G37, owner check 92) | `feature/shrines-world` | [history/puzzles/pz-5-2026-12-17.md](../history/puzzles/pz-5-2026-12-17.md) |
 | `[pz-6]` | **Tuning after the owner plays.** Thresholds, hold times, hint delays. Small | Designed | - | - |
 | `[ascent-1]` | **The Ascent's seals and learn lines.** Floor seals at the ends of the spiral's 9 sections, the roof seal with keys, `Ascent:` log lines; no new storey yet. Needs `[pz-3]` and tower-2 merged. Est. 2 d | Designed | - | - |
 | `[ascent-2]` | **Timed elements on the trial turn** (its geometry, the sliding stairs and `SummitTower.TrialMarginsHold` built as `[tower-2d]`). Gusts (server zones on a timetable), crumbling slabs and the fire jet ([traps.md](traps.md) `[trap-1]`, `[trap-2]`), the swinging log; `Ascent.TrialMarginsHold`, `Ascent.EveryTrialIsPassedWithItsSpell`. Est. 3-4 d | Designed | - | - |
-| `[ascent-3]` | **Floor 4's moving platform and floor 6, the combined storey.** Needs `[phys-6]` (riding). A third turn of the stair (the Rising Spire trial, the combined trial), the 45 s trial, the tower's plan constants and golden hash. Est. 3-4 d | Designed | - | - |
+| `[ascent-3]` | **Floor 4's moving platform and floor 6, the combined storey.** `[phys-6]` (riding) is built. A third turn of the stair (the Rising Spire trial, the combined trial), the 45 s trial, the tower's plan constants and golden hash. Est. 3-4 d | Designed | - | - |
 
 ## Contracts touched
 

@@ -54,8 +54,9 @@ export namespace vortex::voxel {
         Footpath = 26,    ///< a piece of a footpath from a road to a puzzle site: a bed of gravel along a line on the ground
         SmugglersCamp = 27,   ///< a smugglers' camp in the eastern forest (enemies.md): a fire ring, a lean-to, a hand cart, crates
         FloodedCave = 28,     ///< the cave under water from Hollowkeep's cistern to the goblins' mine (castle-siege.md "The flooded cave way")
+        RuinCellar = 29,  ///< a cellar beside a ruin (structures.md "The ruin's cellar"): an open stair down to a room of three runes and a vault
     };
-    inline constexpr int kLandStructureKinds = 29;
+    inline constexpr int kLandStructureKinds = 30;
 
     /// @brief The name of a kind in logs ("farmstead", "burned row", ...).
     const char* LandStructureName(LandStructureKind kind);
@@ -86,6 +87,14 @@ export namespace vortex::voxel {
     const char* LandRoleName(LandRole role);
 
     /// @brief One placed structure: what it is, where, and its records (Box, Beam and Roof only).
+    /// @brief [phys-6] A lift (interactions.md "Riding moving mechanisms"): a pad that goes up and down on a cycle and carries
+    /// who stands on it. sim::PlanBuildingDoors makes it a rideable slide, sim::DoorSet drives it.
+    struct LandLift {
+        glm::vec3 min{0.0f}, max{0.0f};   ///< world metres of the pad at the bottom of its way
+        float travel = 0.0f;              ///< metres up
+        glm::ivec2 out{1, 0};             ///< the way on and off at the bottom: a unit step along x or z
+        glm::ivec2 off{1, 0};             ///< the way to the floor at the top
+    };
     struct LandStructureSite {
         LandStructureKind kind = LandStructureKind::Farmstead;
         LandStructureGroup group = LandStructureGroup::Wayside;   ///< what planned it (not in LandStructuresHash)
@@ -112,6 +121,7 @@ export namespace vortex::voxel {
         /// chief last, and a chain of points that a straight walk joins, from the yard to the last hall.
         std::vector<glm::vec3> homes;
         std::vector<glm::vec3> way;
+        std::vector<LandLift> lifts;   ///< [phys-6] a hill tower's hoist (not in LandStructuresHash)
     };
 
     /// @brief A place where the smugglers' gang rests (engine/docs/design/enemies.md "[foe-4] as built").
@@ -382,11 +392,11 @@ export namespace vortex::voxel {
     LandStructureSite PlanSummitTower(const WorldMaterials& materials, float voxelSize, glm::vec2 at, int turn, float floor, float footing);
     // --- The tally shrine (engine/docs/design/structures.md "The tally shrine") ----------------------------------------
 
-    /// @brief A shrine's layout, from its hash: the hall's size, its niches and the timber screen.
+    /// @brief A shrine's layout, from its hash: the hall's size, its niches and the stone screen.
     enum class ShrineLayout : uint8_t {
         Pair = 0,     ///< a hall of 12 m, one niche in the middle of each side wall
         Cross = 1,    ///< a hall of 14 m, two niches in each side wall
-        Screen = 2,   ///< a hall of 14 m, a niche in each side wall at the front, a timber screen with an arch across the back half and a third niche behind it
+        Screen = 2,   ///< a hall of 14 m, a niche in each side wall at the front, a stone screen with an arch across the back half and a third niche behind it
     };
     inline constexpr int kShrineLayouts = 3;
     const char* ShrineLayoutName(ShrineLayout layout);
@@ -417,10 +427,26 @@ export namespace vortex::voxel {
         glm::vec3 vaultGlyph{0.0f};   ///< the middle of the vault door's hall side, 1.25 m over the floor
         TowerBox vault;               ///< the vault's air behind it
         glm::vec3 tally{0.0f};        ///< the top of the tally slab at the vault's back
-        TowerBox screen;              ///< Screen: the timber screen's arch (its opening); else empty
+        TowerBox screen;              ///< Screen: the stone screen's arch (its opening); else empty
         std::vector<ShrineNiche> niches;
     };
 
     /// @brief The places of `site` (a TallyShrine; not placed for any other kind), from its place, turn, floor and hash.
     TallyShrine TallyShrineOf(const LandStructureSite& site);
+
+    // --- The ruin's cellar (engine/docs/design/structures.md "The ruin's cellar") --------------------------------------
+
+    /// @brief The places of a ruin's cellar (RuinCellarOf): what the `vault-of-three` devices fill (world metres).
+    struct RuinCellar {
+        bool placed = false;
+        glm::vec3 middle{0.0f};   ///< the room's reference point on its floor: the devices' origin
+        glm::vec3 door{0.0f};     ///< on the ground at the top of the stair
+        TowerBox room;            ///< the room's air
+        TowerBox vaultDoor;       ///< the opening in the back wall: the seal stands in it
+        TowerBox vault;           ///< the vault's air behind it
+    };
+    /// @brief The places of `site` (a RuinCellar; not placed for any other kind), from its place, turn and floor.
+    RuinCellar RuinCellarOf(const LandStructureSite& site);
+    /// @brief The deepest floor of a cellar under the top of its stair, metres (32 steps of 0.25 m).
+    inline constexpr float kCellarStair = 8.0f;
 }

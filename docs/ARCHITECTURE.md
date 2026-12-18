@@ -1241,14 +1241,14 @@ the tests. The wire values (message types, event kinds, refusals, enums) and
   button levels), edges derived from the levels before, a cooldown, the `HasCollider` gate, and in a session the play
   area (`sim::PlayAreaOf`: the feet stop at the play bounds less the radius, against walls only characters meet,
   `sim::SetPlayAreaWalls`; offline unbounded; networking.md "Player movement"). A client sends the inputs
-  the server has not acknowledged (at most 8, 30 Hz) on the state channel; the server queues them on receive, 16
+  the server has not acknowledged (at most 16, 30 Hz) on the state channel; the server queues them on receive, 16
   ticks ahead, repeats the last movement for a missing input and captures a cast edge as {eye, look, input tick,
   loadout} - a late one judged at its own tick from a ring of the player's states - and casts its ray when the cast
   runs `[net-5]`. Each `Snapshot` carries the tick, the event stream position at it, the newest input held, the
   margin of the newest input that arrived (and its tick, dropped ones included), the owner's state with the newest
   cast's input tick and why it did not run, if it did not, and the other players. The client's `TickClock` keeps
-  inputs a target margin early (jump when late or well short, 2 % bleed / catch-up, hold the surplus for a hard
-  resync); it predicts with its own character (`sim::kSessionCharacterLayers`, the server's mask; the tick length and
+  inputs a target margin early (a change of speed of at most 4 %, a jump when well short, a hold only for inputs the
+  server would drop); it predicts with its own character (`sim::kSessionCharacterLayers`, the server's mask; the tick length and
   gravity come in `Welcome`), with the colliders under the player flushed before every step on both sides
   (`TerrainColliders::FlushBox(sim::PlayerReach(feet))`), compares the newest snapshot whose events are applied with
   its history (one that waits 250 ms is given up and counted), and at 2 cm or more restores and replays (blended

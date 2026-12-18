@@ -387,6 +387,8 @@ is not part of this revision's rules.
   caster is the projectile).
 - **No rewind.** The server tests the enemies where they are on the tick the cast runs. A late input does not move them
   back (the same as the blast).
+- **A flying foe is led.** A `sim::SpellStopper` may carry its way (`velocity`, `turn`, per tick): the summit's dragon does in flight. A
+  projectile with a speed then meets it where both are at one tick, so the player aims ahead of it. Players and goblins carry none.
 
 ##### Areas (+25 %)
 

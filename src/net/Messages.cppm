@@ -81,7 +81,11 @@ export namespace vortex::net {
     /// 41: swimming.md [swim-1]: DamageCause::Drown 11 (KillNotice), the owner block's breath after killSeq (+1 B:
     ///     kSnapshotOwnerBytes 66), sim::PlayerFlag_Swimming 8 in a player's flags.
     /// 42: enemies.md [foe-5]: RosterEntry::look u8 after the area tag (9 B a player).
-    inline constexpr uint16_t kProtocolVersion = 42;
+    /// 43: summit-tower.md "The fight": BossStatus 34, DamageCause::Boss 12 (KillNotice).
+    /// 46: enemies.md [foe-7]: FoeThrow::id u16 and fate u8 after its life (37 B a throw): a changed item is sent again.
+    /// 45: interactions.md [phys-6]: MechanismDesc_Rideable 16 in the mechanism spawn's flags (no byte added).
+    /// 49: the joined formats of 43 to 48, which were separate builds.
+    inline constexpr uint16_t kProtocolVersion = 49;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {
@@ -123,6 +127,7 @@ export namespace vortex::net {
         SiegeMark = 31,     ///< [castle-7] server -> defender, events channel: one mark of the siege compass (30 is kept for SpawnChoice)
         FoeThrows = 32,     ///< [foe-3] server -> client, events channel: the gang's throws near the receiver (taken on receipt)
         QuestState = 33,    ///< [pz-3] server -> client, events channel: the receiver's quests (taken on receipt)
+        BossStatus = 34,    ///< server -> client, events channel: the summit tower's dragon (taken on receipt)
     };
 
     /// @brief The rendezvous room code (rendezvous.md): 16 bytes that find the server's room and key the punch
@@ -213,7 +218,7 @@ export namespace vortex::net {
     /// Events a decoder accepts in one batch.
     inline constexpr uint32_t kMaxBatchEvents = 65535;
 
-    /// Inputs a decoder accepts in one InputBatch (a client sends at most ClientSettings::maxInputsPerPacket, 8).
+    /// Inputs a decoder accepts in one InputBatch (a client sends at most ClientSettings::maxInputsPerPacket, 16).
     inline constexpr uint32_t kMaxBatchInputs = 32;
     /// Bytes of one input on the wire (moveX, moveZ, yaw, pitch, buttons, spell) and of the batch header (type, first
     /// tick, count).
@@ -222,7 +227,7 @@ export namespace vortex::net {
 
     /**
      * @brief The inputs of consecutive ticks `firstTick`, `firstTick + 1`, ... (docs/design/networking.md
-     * "Time and ticks": every packet carries the inputs the server has not acknowledged, at most 8).
+     * "Time and ticks": every packet carries the inputs the server has not acknowledged, at most 16).
      * Each input's `tick` is set by the decoder.
      */
     struct InputBatch {
@@ -563,11 +568,27 @@ export namespace vortex::net {
         std::vector<sim::FoeThrow> throws;
         friend bool operator==(const FoeThrows&, const FoeThrows&) = default;
     };
-    inline constexpr size_t kFoeThrowBytes = 34;
+    inline constexpr size_t kFoeThrowBytes = 37;
     inline constexpr size_t kMaxFoeThrows = 16;
     std::vector<uint8_t> Encode(const FoeThrows& m);
-    /// @brief Refuses more than kMaxFoeThrows, a foe of 0, an item of 0 or over sim::kMaxGangItem, a flight of 0.
+    /// @brief Refuses more than kMaxFoeThrows, a foe of 0, an item of 0 or over sim::kMaxGangItem, a flight of 0,
+    /// an id that names no item, a fate over sim::kMaxThrowFate.
     bool Decode(std::span<const uint8_t> bytes, FoeThrows& out);
+
+    /// @brief The fight with the summit tower's dragon (summit-tower.md "The fight"), sent when the view changes and at a join:
+    /// type u8, state u8, flags u8 (bits 0-1 phase, 2 sealed, 3 direction -1), place u8, start u32, end u32, angle f32,
+    /// health i16, maxHealth i16, attack kind u8 (21 B); with an attack its start u32, hit and end as u16 after it, from and to
+    /// as 3 x f32 (32 B); in Fire the 8 islands' burn ticks (32 B); in Fall and Return `at` as 3 x f32 (12 B). In the other
+    /// states a client has zeros there.
+    struct BossStatus {
+        sim::BossView view;
+        friend bool operator==(const BossStatus&, const BossStatus&) = default;
+    };
+    inline constexpr size_t kBossStatusBytes = 21;
+    std::vector<uint8_t> Encode(const BossStatus& m);
+    /// @brief Refuses a state, a place, a phase or an attack out of range, flag bits over 3, a negative health or one over the
+    /// most, and numbers that are not finite.
+    bool Decode(std::span<const uint8_t> bytes, BossStatus& out);
 
     // --- chunk sync (stage 7a) -------------------------------------------------------------------
 

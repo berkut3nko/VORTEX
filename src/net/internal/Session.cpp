@@ -170,6 +170,8 @@ namespace vortex::net {
                 }
             } else if (key == "gangs") {   // [foe-4] gangs on the land map's trail
                 ok = Number(value, config.gangs) && config.gangs <= 1;
+            } else if (key == "boss") {
+                ok = Bool(value, config.boss);
             } else if (key == "pack_hidden") {
                 ok = Bool(value, config.packHidden);
             } else if (key == "mechanisms") {
@@ -310,6 +312,14 @@ namespace vortex::net {
             error = "gangs needs generator = land, and no gang key";
             return false;
         }
+        if (config.boss && config.region.generator != sim::RegionGenerator::Land) {
+            error = "boss needs generator = land";
+            return false;
+        }
+        if (config.boss && (fight.mode != sim::GameMode::Sandbox || !fight.pve)) {
+            error = "boss needs mode = sandbox and pve = 1";
+            return false;
+        }
         // [wp-7] fight.md "Rules": a fight needs both team spawns (and Felling both towers), each at least 4 m
         // inside the play bounds; a sandbox session is the sandbox's rules whatever the other keys say.
         if (fight.mode == sim::GameMode::Sandbox) {
@@ -429,6 +439,7 @@ namespace vortex::net {
         if (c.castleEvent) s += "castle_event = 1\n";
         if (c.gang) s += std::format("gang = {} {}\n", c.gangCamp.x, c.gangCamp.y);
         if (c.gangs != 0) s += std::format("gangs = {}\n", c.gangs);
+        if (c.boss) s += "boss = 1\n";
         s += std::format("pack_hidden = {}\n", c.packHidden ? 1 : 0);
         if (c.mechanisms) s += "mechanisms = 1\n";
         if (c.gatehouse) s += "gatehouse = 1\n";

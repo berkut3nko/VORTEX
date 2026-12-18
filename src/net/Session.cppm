@@ -54,6 +54,9 @@ export namespace vortex::net {
         /// `gangs`: [foe-4] (enemies.md "[foe-4] as built") how many gangs walk the land map's smugglers' trail, 0 or 1.
         /// Needs `generator = land`; not with `gang`. A server key: no wire byte.
         uint32_t gangs = 0;
+        /// `boss`: the dragon of the summit tower fights (summit-tower.md "The fight"). Needs `generator = land`. A server key:
+        /// no wire byte.
+        bool boss = false;
         /// [world-5] With zone_window: a cell of 8 x 8 chunk columns with no player near for this many ticks gets its
         /// edited chunks back from the generator (open-world.md "Idle regeneration"; session key `idle_regen`, seconds;
         /// 0 off). Server-only: no wire byte.

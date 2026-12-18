@@ -891,6 +891,8 @@ are not allowed: one hop keeps "what moves when I pull this" obvious and the wor
 
 ### Collision with players: at rest solid; moving a ghost unless it rises out of the passage
 
+- **Rideable:** a slide with `MechanismDesc_Rideable` is solid while it moves and carries who stands on it
+  ([interactions.md](interactions.md) "Riding moving mechanisms"). The rules below are for all other mechanisms.
 - **At rest:** `Layer::Dynamic` (session characters collide with Static | Dynamic, `sim::kSessionCharacterLayers`).
   A closed door blocks, an open one is a wall you walk along, a lowered drawbridge carries you.
 - **Moving, the ghost rule:** doors, levers, buttons, drawbridges (both ways) and anything moving **into** a passage

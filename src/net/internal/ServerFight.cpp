@@ -84,6 +84,7 @@ namespace vortex::net {
 
     void Server::Impl::FightLeave(uint8_t slot) {
         fight.fighters[slot] = sim::FighterState{};
+        BossLeave(slot);
         // [castle-6] The slot's event state goes with the player; the next joiner of the slot is a new side.
         castleEvent.run.state.slotSide.erase(slot);
         castleEvent.run.state.inDome.erase(slot);
@@ -271,7 +272,8 @@ namespace vortex::net {
         sim::FighterState& target = fight.fighters[slot];
         sim::FighterState* source = event.source != 0 && PeerOfSlot(event.source) != nullptr ? &fight.fighters[event.source - 1] : nullptr;
         // [world-4] A member of one party hurts another only by friendly fire (fight.md "Friendly fire"): a quarter by default.
-        const bool sameParty = event.source != 0 && event.source != event.target && parties.SameParty(static_cast<uint8_t>(event.source - 1), slot);
+        const bool sameParty = event.source != 0 && event.source != event.target &&
+                               (parties.SameParty(static_cast<uint8_t>(event.source - 1), slot) || BossAllies(static_cast<uint8_t>(event.source - 1), slot));
         if (!CastleDamageCounts(event)) return;   // [castle-6] players in the approach band take no part
         if (drown && Fighting() && fight.round.phase != sim::RoundPhase::Live) target.lastAttacker = 0;   // no kill counts now
         const sim::DamageResult r = sim::ApplyDamage(target, event.target, source, event, Rules(), tick, sameParty);
@@ -295,7 +297,9 @@ namespace vortex::net {
             ++stats.gangHits;
             stats.gangDamage += static_cast<uint32_t>(r.dealt);
         }
+        if (event.cause == static_cast<uint8_t>(sim::DamageCause::Boss)) bossStats.damage += static_cast<uint32_t>(r.dealt);
         if (!r.killed) return;
+        BossDeath(slot);
         ++stats.deaths;
         Player& pl = *victim->player;
         {   // [world-2b2] In the victim's own sim zone: a goblin stepped in another zone may kill it (characters.md

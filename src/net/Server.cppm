@@ -344,6 +344,9 @@ export namespace vortex::net {
         uint32_t gangDamage = 0;          ///< health the players took from the gang
         uint32_t gangDamageTaken = 0;     ///< health the gang took from players
         uint32_t gangKills = 0;           ///< gang members slain
+        uint32_t gangFires = 0;           ///< [foe-7] fire pots that laid burning pitch
+        uint32_t gangPitch = 0;           ///< its voxels
+        uint32_t gangCraters = 0;         ///< kegs whose carve the cast queue took
         uint32_t foeThrowMessages = 0, foeThrowBytes = 0;
         uint64_t goblinMessages = 0, goblinBytes = 0;   ///< GoblinStates sent
         // [world-4] parties (open-world.md "Parties").
@@ -552,15 +555,25 @@ export namespace vortex::net {
         void PlaceGoblins(std::span<const voxel::GoblinHome> homes, const glm::vec3& middle);
         /// @brief [foe-3] `Gang: N members, L living, ...` (enemies.md "[foe-3] and [foe-4]: the roving gang of smugglers"); empty without a gang.
         std::string GangLine() const;
+        std::string BossLine() const;
         /// @brief [foe-3] The server's gang and its state (tests).
         const sim::GoblinSet& Gang() const;
         const sim::GangState& GangState() const;
         /// @brief [foe-3] Tests: the gang's camp at `camp` (on known ground) in place of the session key `gang`.
         void PlaceGang(const glm::vec3& camp);
+        /// @brief The dragon's fight (summit-tower.md "The fight"): its state, its arena, and for tests another arena and other
+        /// numbers in place of the session key `boss`.
+        const sim::Boss& Dragon() const;
+        /// @brief `slot` died in the dragon's fight: its next life begins in the gallery.
+        bool WakesInTheGallery(uint8_t slot) const;
+        const sim::BossArena& DragonArena() const;
+        void PlaceDragon(const sim::BossArena& arena, const sim::BossRules& rules = {});
         /// @brief [foe-5] Tests: `slot` deals `amount` to the goblin or smuggler with the id `foe`.
         void StrikeFoe(uint8_t slot, uint16_t foe, int16_t amount);
         /// @brief [foe-4] The gang's way round its trail (`gangs = 1`).
         const sim::GangRover& GangRover() const;
+        /// @brief [foe-7] Where the gang is now: its place on the trail, or its camp. None without a gang.
+        std::optional<glm::vec3> GangAt() const;
         /// @brief [foe-4] Tests: the gang roves `route` from the first stop's rest at tick 0, in place of the land map's trail.
         void PlaceGangRoute(const voxel::SmugglerRoute& route, const sim::GangRouteRules& rules = {});
         /// @brief Building doors (mechanisms.md "Building doors"). Tests: these doors in place of a land world's plan (any
@@ -571,10 +584,13 @@ export namespace vortex::net {
         /// @brief [trap-1] "Trap: ..." (traps.md "Cost on the UHD 620"), empty without a door plan.
         std::string TrapLine() const;
         /// @brief [pz-2] The puzzle sites of this server (puzzles.md "Where state lives"), in place of those it had: each sim
-        /// zone builds the ones near its players. Tests and `vortex_server --bot-puzzle`.
+        /// zone builds the ones near its players. Tests and `vortex_server --bot-puzzle`. The puzzles of the land's structures
+        /// stay ([pz-5]): a key from sim::kShrinePuzzleKey on is theirs.
         void SetPuzzles(std::span<const PuzzleSiteDesc> sites);
         /// @brief Why SetPuzzles would refuse `site` beside the sites it has now; empty: it takes it.
         std::string PuzzlePlaceProblem(const PuzzleSiteDesc& site) const;
+        /// @brief The puzzle sites it has now: the land's, then SetPuzzles'.
+        std::span<const sim::PuzzlePlacement> Puzzles() const;
         /// @brief A sim zone holds the devices of site `key` now.
         bool PuzzleBuilt(uint32_t key) const;
         /// @brief The sim zone of the player in `slot` holds the devices of site `key` now.

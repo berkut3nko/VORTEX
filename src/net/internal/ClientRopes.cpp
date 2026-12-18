@@ -106,7 +106,7 @@ namespace vortex::net {
                 known = true;
             } else {
                 if (!sampled) {
-                    others = remotes.Sample(serverTime.Now());
+                    others = SampleRemotes();
                     sampled = true;
                 }
                 for (const RemotePlayerView& o : others)

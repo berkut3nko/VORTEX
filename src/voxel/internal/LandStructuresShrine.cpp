@@ -70,9 +70,9 @@ namespace vortex::voxel {
             return s;
         }
 
-        // The timber screen of the Screen layout: across the hall at u in [kScreenU0, kScreenU1], an arch of kDoorHalf
+        // The stone screen of the Screen layout: across the hall at u in [kScreenU0, kScreenU1], an arch of kDoorHalf
         // either side of the axis up to kDoorHigh.
-        constexpr float kScreenU0 = -1.25f, kScreenU1 = -1.0f;
+        constexpr float kScreenU0 = -1.375f, kScreenU1 = -0.875f;
 
         /// The shrine's frame turned into the world (as the summit tower's): (u, v) in metres, heights over the floor.
         struct ShrineFrame {
@@ -235,12 +235,16 @@ namespace vortex::voxel {
                 Box(n.u - kNicheHalf - 0.25f, std::min(face, lining), n.u + kNicheHalf + 0.25f, std::max(face, lining), F + kNicheHi, F + kNicheHi + 0.25f,
                     granite);
             }
-            // The Screen layout's timber screen (structures.md "The tally shrine": an inner wall a puzzle may burn) with its arch.
+            // The Screen layout's screen with its arch: a sheet of bedrock between faces of one voxel. The thicket that [pz-5]
+            // puts into the arch is burned with a blast, and a screen that breaks would fall into the way.
             if (s.layout == ShrineLayout::Screen) {
-                const uint8_t timber = Or(m.planks, m.wood);
-                Box(kScreenU0, -I, kScreenU1, -kDoorHalf, F, E, timber);
-                Box(kScreenU0, kDoorHalf, kScreenU1, I, F, E, timber);
-                Box(kScreenU0, -kDoorHalf, kScreenU1, kDoorHalf, F + kDoorHigh, E, timber);
+                const auto wall = [&](float v0, float v1, float y0) {
+                    Box(kScreenU0, v0, kScreenU1, v1, y0, E, ashlar);
+                    Box(kScreenU0 + 0.125f, v0, kScreenU1 - 0.125f, v1, y0, E, core);
+                };
+                wall(-I, -kDoorHalf, F);
+                wall(kDoorHalf, I, F);
+                wall(-kDoorHalf, kDoorHalf, F + kDoorHigh);
                 Door(0.5f * (kScreenU0 + kScreenU1), 0.0f, kDoorHalf, 0.5f * (kScreenU1 - kScreenU0), F, F + kDoorHigh);
             }
             // The tally slab at the vault's back, an iron tally plate on its front.

@@ -240,6 +240,8 @@ namespace vortex::net {
         uint32_t partyInvites = 0;
         PartyUpdate party;
         QuestState quests;            // [pz-3] the own progress, as the server last sent it
+        BossStatus boss;              // the summit tower's dragon, as the server last sent it
+        uint32_t bossMessages = 0;
         GoblinStates goblins;         // [chr-3] the last GoblinStates (taken on receipt)
         std::vector<sim::FoeThrow> foeThrows;   // [foe-3] the gang's throws not yet taken by the game
         uint32_t foeThrowsTotal = 0;
@@ -398,6 +400,8 @@ namespace vortex::net {
 
         /// The tick a mechanism is posed at outside a step: the predicted tick, else the newest server tick.
         uint32_t PoseTick() const { return predicting ? nextTick : std::max(newestSnapshot, welcome.tick); }
+        /// The other players as drawn: at their delayed samples, a rider moved along with its pad ([phys-6]).
+        std::vector<RemotePlayerView> SampleRemotes() const;
         /// The model term of the checks: VolumeHash, with a mechanism's MechanismTerm or a confirmed hold's HeldTerm.
         uint64_t CheckHash(const Copy& c) const;
         /// Makes the copy of `netId` (just made, kinematic) a mechanism with the server's state.
@@ -466,7 +470,8 @@ namespace vortex::net {
 
         /// One tick of the copies: each moving one is driven (MoveKinematic) to where its samples put
         /// it at the end of the tick, drawn in the past by the interpolation delay.
-        void MoveCopies();
+        /// `extra`: a clock jump's tick, for which no time passes: the bodies stay where they are drawn.
+        void MoveCopies(bool extra);
 
         void Apply(uint32_t seq, const Event& event);
 

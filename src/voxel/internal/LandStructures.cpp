@@ -296,7 +296,7 @@ namespace vortex::voxel {
             for (const Lot& l : lots) {
                 const glm::vec2 d = c - l.at;
                 const float d2 = d.x * d.x + d.y * d.y;
-                if (l.cluster == cluster) {
+                if (l.cluster == cluster || kind == LandStructureKind::RuinCellar) {   // a cellar lies in the ground: it only must not meet a lot
                     if (c.x - h.x < l.hi.x + 2.0f && c.x + h.x > l.lo.x - 2.0f && c.y - h.y < l.hi.y + 2.0f && c.y + h.y > l.lo.y - 2.0f) return false;
                 } else {
                     if (d2 < kSpacing * kSpacing) return false;
@@ -938,6 +938,52 @@ namespace vortex::voxel {
                     done = true;
                 }
                 if (!done) drop(cluster, sites, lotCount);
+            }
+            groundCap = 80.0f;
+        }
+
+        // The ruins' cellars (structures.md "The ruin's cellar"): about 1 ruin in 3 has one, the halls and the burned rows
+        // first. It is a lot of the ruin's own cluster beside it, the top of its stair towards the ruin, and keeps clear of
+        // the castle event's dome and of the village's border (a server refuses a puzzle there).
+        {
+            constexpr float kDomeClear = 132.0f, kVillageClear = 136.0f;
+            static constexpr std::array kRuins = {LandStructureKind::RuinedHall, LandStructureKind::BurnedRow, LandStructureKind::TowerStump,
+                                                  LandStructureKind::Farmstead, LandStructureKind::HillTower};
+            std::vector<size_t> ruins;
+            for (const LandStructureKind kind : kRuins)
+                for (size_t n = 0; n < out.sites.size(); ++n)
+                    if (out.sites[n].kind == kind) ruins.push_back(n);
+            size_t want = std::min<size_t>((ruins.size() + 1) / 3, 8);   // sim::kPuzzleKeysOfAKind
+            const Rule& cellar = kRules[size_t(LandStructureKind::RuinCellar)];
+            const float reach = std::sqrt(cellar.halfU * cellar.halfU + cellar.halfV * cellar.halfV);
+            const auto length = [](glm::vec2 d) { return std::sqrt(d.x * d.x + d.y * d.y); };
+            groundCap = 100.0f;
+            for (size_t k = 0; k < ruins.size() && want > 0; ++k) {
+                const glm::vec2 at = out.sites[ruins[k]].at;
+                const int cluster = out.sites[ruins[k]].cluster;
+                const uint32_t hash = Hash32(out.sites[ruins[k]].hash + 0x63656cu);
+                const Rule& body = kRules[size_t(out.sites[ruins[k]].kind)];
+                bool done = false;
+                for (int t = 0; t < 4 * 15 && !done; ++t) {
+                    const int turn = (t + int(hash & 3u)) & 3;   // its front's direction: the ruin lies before it
+                    const int ring = t / 4;
+                    const float back = std::max(body.halfU, body.halfV) + cellar.halfU + 2.5f + 4.0f * float(ring / 5);
+                    static constexpr float kAside[5] = {0.0f, 5.0f, -5.0f, 10.0f, -10.0f};
+                    const glm::vec2 c = at + Turned(turn, {-back, kAside[ring % 5]});
+                    if (map.site.placed && length(c - keep) < kDomeClear + reach) continue;
+                    if (length(c - village) < kVillageClear + reach) continue;
+                    const size_t sites = out.sites.size(), lotCount = lots.size();
+                    if (!place(LandStructureKind::RuinCellar, c, turn, hash, cluster)) continue;
+                    const LandStructureSite& made = out.sites.back();
+                    done = made.plan.walkFrom.y - made.ground <= kCellarStair && made.ground > 2.0f;
+                    if (!done) {
+                        out.sites.resize(sites);
+                        lots.resize(lotCount);
+                        continue;
+                    }
+                    out.sites.back().group = LandStructureGroup::Puzzle;
+                    --want;
+                }
             }
             groundCap = 80.0f;
         }

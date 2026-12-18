@@ -6,6 +6,7 @@ module;
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
@@ -156,7 +157,7 @@ namespace vortex::sim {
             Quest q;
             q.id = kQuestShrines;
             q.name = "THE LEDGER'S SHRINES";
-            q.story = shrines.size() > 1 ? "The Ledgerwards keep count in two shrines on the shores south of the village. Stand in the hall of each, then come back to this board."
+            q.story = shrines.size() > 1 ? "The Ledgerwards keep count in shrines outside the village. Stand in the halls of the two nearest, then come back to this board."
                                          : "The Ledgerwards keep count in a shrine outside the village. Stand in its hall, then come back to this board.";
             q.steps.push_back(BoardStep(plan, "READ THE TALLY BOARD IN THE CHAPEL"));
             q.steps.push_back(ReachStep(shrines[0].hall, shrines.size() > 1 ? "STAND IN THE NEAR SHRINE" : "STAND IN THE SHRINE"));
@@ -267,6 +268,7 @@ namespace vortex::sim {
         Quest q;
         q.id = static_cast<uint8_t>(kSealQuestBase + key);
         q.name = std::move(name);
+        q.story = "A seal shuts this vault. The glyphs on its runes name the spells that open it. The count is behind the seal.";
         QuestStep s;
         s.kind = QuestStepKind::Seal;
         s.text = "OPEN THE SEAL";
@@ -276,6 +278,18 @@ namespace vortex::sim {
         q.steps.push_back(std::move(s));
         plan.quests.push_back(std::move(q));
         return true;
+    }
+
+    void SetSealQuests(QuestPlan& plan, std::span<const PuzzlePlacement> sites) {
+        std::erase_if(plan.quests, [](const Quest& q) { return q.id > kSealQuestBase; });
+        for (const PuzzlePlacement& p : sites)
+            for (const PuzzleDeviceSpec& d : p.t.devices) {
+                if (d.kind != scene::MechanismKind::Seal) continue;
+                std::string name = p.t.name;
+                for (char& c : name) c = c == '-' ? ' ' : static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                if (!AddSealQuest(plan, p.key, std::move(name), glm::vec3(d.middle))) Log::Warn("Quest: site {} gives no tally", p.key);
+                break;
+            }
     }
 
     uint32_t CountQuestFlag(std::span<const QuestState> states, QuestFlag flag) {
