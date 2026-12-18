@@ -416,8 +416,8 @@ the Mother Lode's. The maze is a grid of 8 x 7 cells of 4.5 m (3 m of way, 1.5 m
 
 ### Who digs
 
-**The maze cannot be dug.** Every wall, the floor and the roof have a core of keel stone (`bedrock`, 0.5 m) between faces of
-0.5 m. A blast breaks the face and shows black stone. This is the same answer as the shrines' walls, and the story asks for
+**The maze cannot be dug.** Every wall and the floor have a core of keel stone (`bedrock`, 0.5 m thick) behind faces of
+0.5 m; over the districts the roof's core is 0.25 m. A blast breaks the face and shows black stone. This is the same answer as the shrines' walls, and the story asks for
 it: "the stone that nothing can cut" is what the place is made of. The other choice, soft walls as a fair shortcut, is
 rejected: one Fireball opens 1.5 m of rock, so a straight tunnel costs 10 casts and no thought.
 
@@ -473,6 +473,8 @@ mine's limit). Between them the crystals glow without a light of their own. The 
 - The traps are `voxel::LandTrapsOf`: the log in the warren's narrow way and the 2 blades.
 - The walls of a district are one block of its stone with posts and panels of bedrock inside. Single faces for each wall
   gave 14 to 27 seams in the bench.
+- The bench: the maze has the mine's time limit of 3 s in `Bench.EveryStructureTypeRunsOnEveryPresetUnderASecond`
+  (1.0 to 1.1 s measured under load).
 - The walls, the notes (`maze_shaft`, `maze_warren`, `maze_vault`, `maze_exit`) and the lights follow the mine's kit.
 
 | Test | Proves |

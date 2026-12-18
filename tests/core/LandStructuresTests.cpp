@@ -514,7 +514,7 @@ TEST(LandStructures, TheMineKeepsItsLightBudget) {
     EXPECT_LE(s.plan.lights.size(), 30u);
     const LandStructureSite* maze = FindLandStructure(w.plan, LandStructureKind::MineMaze);
     ASSERT_NE(maze, nullptr);
-    EXPECT_LE(maze->plan.lights.size(), 14u);
+    EXPECT_LE(maze->plan.lights.size(), 13u);
     std::vector<FortLight> lights = s.plan.lights;
     lights.insert(lights.end(), maze->plan.lights.begin(), maze->plan.lights.end());
     std::vector<glm::vec3> targets = s.plan.walkTargets;

@@ -61,7 +61,7 @@ TEST(FightWire, MessagesRoundTripAndRefuseBadValues) {
         RefusesTrailingAndMissing<net::Roster>(bytes);
         EXPECT_FALSE(DecodesWith<net::Roster>(bytes, 3, 3));        // team 3
         EXPECT_FALSE(DecodesWith<net::Roster>(bytes, 11, 0));       // slot 0 twice (9 B an entry since protocol 42)
-        EXPECT_FALSE(DecodesWith<net::Roster>(bytes, 10, 2));       // look 2
+        EXPECT_FALSE(DecodesWith<net::Roster>(bytes, 10, 3));       // look 3 (2 is the warden's robe since protocol 50)
         net::Roster many;
         for (uint8_t i = 0; i < 65; ++i) many.players.push_back({i, 1, 0, 0});
         std::vector<uint8_t> tooMany = net::Encode(many);           // the encoder keeps 64

@@ -148,7 +148,7 @@ namespace vortex::voxel {
         p.open[At({7, 1})] |= 2u;         // the first blade
         // A district whose way has under kWayCells cells is no maze: the next of kTries hashes cuts it again.
         constexpr size_t kWayCells = 5;
-        constexpr uint32_t kTries = 32;
+        constexpr uint32_t kTries = 64;
         const auto district = [&](uint32_t salt, int i0, int i1, int j0, int j1, glm::ivec2 from, glm::ivec2 to) {
             const std::array<uint8_t, size_t(kI * kJ)> before = p.open;
             const size_t walked = p.way.size();
@@ -519,7 +519,6 @@ namespace vortex::voxel::landbuild {
         lamp(65.375f, kRoom2V, {1.0f, 0.0f});
         lamp(72.625f, CellV(1 - plan.door3), {-1.0f, 0.0f});
         lamp(64.125f, kRoom3V, {1.0f, 0.0f});
-        lamp(60.875f, -7.5f, {1.0f, 0.0f});
         Letters("|||", 63.0f, -16.0f, {0.0f, 1.0f}, M + 2.0f, bone, vs);
     }
 }

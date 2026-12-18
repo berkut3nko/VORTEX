@@ -9,6 +9,7 @@ module;
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
 module vortex.voxel;
