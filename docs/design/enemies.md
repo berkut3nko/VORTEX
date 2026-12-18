@@ -85,6 +85,20 @@ captured whole in one server tick; the server now also limits captures in its ow
 (2) A tap was as strong as a held ball for less time; the Fireball now follows an exponential charge curve (magic.md
 "The Fireball's charge curve"): a tap 4 mana and a splash of 8, the full hold 12 mana and 60, 2.5x the damage a mana.
 
+**The gang's members, measured (m, `GangTtk.EveryMemberDiesToOnePlayer`, 2026-12-18; input for `[foe-6]`):** the same pilot,
+one member alone and standing, 6 m away. A charged row starts with a full charge: add the 2 s hold before its first ball.
+
+| Member (health) | Fireball taps | Fireball held to full | Shatter Spike |
+|---|---|---|---|
+| Leader (180) | 3.72 s, 19 casts | 4.12 s, 3 casts | **0.62 s**, 4 casts |
+| Potter (60), Trapper (60) | 1.32 s, 7 casts | 1 ball | 0.22 s, 2 casts |
+| Lookout (50) | 1.12 s, 6 casts | 1 ball | 0.22 s, 2 casts |
+| Powderman (70) | 1.52 s, 8 casts | 1 ball and 1.3 s of burn | 0.22 s, 2 casts |
+
+Two points for the owner's tuning: the leader dies to the Shatter Spike 8x faster than the chief (5.05 s), and against
+the leader held Fireballs are slower than taps (the chief's rows show the reverse). The test checks only that each member
+dies with no refused cast and that the leader lasts longest; it holds no target time.
+
 ## `[foe-1]`: the chief, the damage rule, the mana delay
 
 **The chief, 1.5x larger with 3x health.**
@@ -348,7 +362,7 @@ Tests: `Quests.TheSmugglersBountyOpensTheCacheAndTheGoods`, `RouteClock.TheGoods
 | `[foe-4]` | **Roving in the eastern forest.** The band, the camps and lookouts, the route set of forest trails, the route clock, materialise and park by zone, re-forming, the `gangs` key; G26 / G27 with a gang. Est. 4-5 d | Built 2026-12-16, not reviewed by the owner (owner check 88): "`[foe-4]` as built" | branch `feature/foe-roving` | - |
 | `[foe-5]` | **Loot.** Bounty tallies, the key and the cache, carried goods (after `[pz-3]`). Est. 1-2 d | Built 2026-12-16, not reviewed by the owner (owner check 88): "`[foe-5]` as built" | branch `feature/foe-roving` | - |
 | `[foe-7]` | **The gang's counters and the ground.** Every thrown item has an answer; the fire pot's pitch and fire and the keg's carve as integer ops; the Blind, the lookout's flank run and its aim; `--bot-gang` | Built 2026-12-17, not reviewed by the owner (owner check 95): "`[foe-7]`: the counters and the ground" | branch `feature/foe-tricks` | - |
-| `[foe-6]` | **Tuning after the owner plays.** Health, damage, cooldowns, the mana delay. Small | Designed | - | - |
+| `[foe-6]` | **Tuning after the owner plays.** Health, damage, cooldowns, the mana delay. Small | Designed; the gang's times to kill measured 2026-12-18 ("The gang's members, measured") | branch `feature/foe-tricks` | - |
 
 ## `[foe-7]`: the counters and the ground (2026-12-17)
 
@@ -397,6 +411,9 @@ has an answer that a player reads from the item itself. Numbers are in `sim/inte
 - **The keg's crater.** A keg carves a sphere of 1.25 m with power 6 (earth, grass, planks; no stone wall falls at once).
   It goes through the server's cast queue with no caster, so the cast work budget and the byte budget hold for it.
   `QueuedCast::foe` marks it: it deals no damage, `BlowKeg` did. A doused keg carves nothing.
+  A keg carves nothing that meets 6 m round a place where players wake (`sim::KegCarves`, `kKegWakeMetres`): offline the
+  spawn, in a session its spawn and the 2 team spawns. Kegs thrown at a player who stood there dug a pit that it woke in
+  again after each death, with no sight of the gang (G35 failed so).
 - **A full edit store** refuses both, as it refuses a player's cast.
 
 **`[foe-7]`: the Blind and the lookout.**
@@ -455,6 +472,7 @@ respawn made fails the run.
 | `GoblinDamage.SpellsDealTheirOwnDamage` | each spell's damage to a goblin equals its damage to a player in the same place, charged and overcharged |
 | `GoblinDamage.BurningReachesGoblins` | 8 a second for the spell's burn, one at a time |
 | `ChiefTtk.WithinTargets` (VortexSimTests) | a pilot fights the chief with each spell spammed and with the good-play script: the times of the table within 15 %, Fireball spam >= 10 s, held Fireballs in 60 % of the taps' time |
+| `GangTtk.EveryMemberDiesToOnePlayer` (VortexSimTests, `[foe-6]`) | the same pilot against each gang member alone with the Fireball tapped, held and the Shatter Spike: each dies, no cast refused, the leader lasts longest; prints the times |
 | `--chief-ttk` (game, offline) | logs `Chief: <spell> killed in T s with C casts, mana M` for each row; `Expectations: N met, 0 failed` |
 | `G --frames 1600 --goblins --land assets/world --screenshot g28.png` (G28) | still passes: villagers N >= 5, goblins kill K >= 1 (a goblin of 50, not the chief), hits H >= 1; the chief looks larger |
 | `Foes.*` (`[foe-2]`, built) | the kinds and ids of a set (`FindFoe`), the gang's capsules; party scaling once at first sight, x 3.25 at most, a lone player meets the chief of `[foe-1]` |

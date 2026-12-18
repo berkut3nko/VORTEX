@@ -66,6 +66,13 @@ namespace vortex::sim {
         return pitch;
     }
 
+    bool KegCarves(const glm::vec3& at, std::span<const glm::vec2> wakes) {
+        const float reach = kKegWakeMetres + kKegCarveMetres;
+        for (const glm::vec2& w : wakes)
+            if (glm::length(glm::vec2(at.x, at.z) - w) < reach) return false;
+        return true;
+    }
+
     std::optional<AppliedOp> QuenchGangFire(Simulation& simulation, const glm::vec3& at) {
         const voxel::World& world = simulation.World();
         const double vs = static_cast<double>(world.VoxelSize());

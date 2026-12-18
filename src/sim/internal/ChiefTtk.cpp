@@ -7,6 +7,7 @@ module;
 #include <memory>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 module vortex.sim;
@@ -56,6 +57,19 @@ namespace vortex::sim {
         return rows;
     }
 
+    std::vector<ChiefTtkRow> GangTtkRows(const SpellTable& table) {
+        std::vector<ChiefTtkRow> rows;
+        static constexpr FoeKind kMembers[] = {FoeKind::Leader, FoeKind::Potter, FoeKind::Lookout, FoeKind::Trapper, FoeKind::Powderman};
+        for (const FoeKind kind : kMembers) {
+            const std::string who = ToString(kind);
+            rows.push_back({who + " fireball", {}, kFireball, CastPermille(table, kFireball, 0), 0, 6.0f, 0.0f, kind});
+            rows.push_back({who + " fireball-charged", {}, kFireball, CastPermille(table, kFireball, table.chargeFullTicks),
+                            table.chargeFullTicks, 6.0f, 0.0f, kind});
+            rows.push_back({who + " shatter-spike", {}, kShatterSpike, 1000, 0, 6.0f, 0.0f, kind});
+        }
+        return rows;
+    }
+
     ChiefTtkResult MeasureChiefTtk(const SpellTable& table, const GoblinRules& rules, const ChiefTtkRow& row, uint32_t maxTicks) {
         ChiefTtkResult out;
         Simulation simulation(YardConfig());
@@ -69,6 +83,17 @@ namespace vortex::sim {
         const glm::vec3 casterFeet(0.0f, ground, row.distance * 0.5f);
         const voxel::GoblinHome home{chiefFeet, true};
         GoblinSet set = MakeGoblins(std::span<const voxel::GoblinHome>(&home, 1), chiefFeet, rules);
+        if (row.foe != FoeKind::Chief) {
+            // One member of the gang alone, standing where the chief would: the others would stop the casts.
+            GangState gangState;
+            GoblinSet gang = MakeGang(chiefFeet, 1001, gangState);
+            std::erase_if(gang.goblins, [&](const Goblin& g) { return g.kind != row.foe; });
+            if (gang.goblins.empty()) return out;
+            gang.goblins.resize(1);
+            gang.goblins[0].home = gang.goblins[0].feet = chiefFeet;
+            gang.firstId = gang.goblins[0].id;   // a set finds a goblin by its id less firstId
+            set = std::move(gang);
+        }
         Goblin& chief = set.goblins[0];
         out.chiefHealth = chief.maxHealth;
         const GoblinBody body = GoblinSize(rules, chief);

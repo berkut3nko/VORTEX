@@ -3,6 +3,7 @@ module;
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -165,7 +166,10 @@ namespace vortex::net {
 
     void Server::Impl::GangGround(const sim::GangEvents& events) {
         const double vs = static_cast<double>(zone->simulation->World().VoxelSize());
+        // The places where players wake: the session's spawn and the team spawns (TeamSpawnFeet's ring is 2 m round them).
+        const std::array<glm::vec2, 3> wakes{glm::vec2(tmpl.spawn.x, tmpl.spawn.z), Rules().teamSpawns[0], Rules().teamSpawns[1]};
         for (const glm::vec3& at : events.blasts) {
+            if (!sim::KegCarves(at, wakes)) continue;
             const voxel::SphereQ sphere = voxel::QuantizeSphere(glm::dvec3(at) / vs, static_cast<double>(sim::kKegCarveMetres) / vs);
             stats.gangCraters += !zoneSet.editStoreFull && Queue(sphere, static_cast<uint16_t>(sim::kKegCarvePower * 16.0f), 0, true) ? 1u : 0u;
         }
