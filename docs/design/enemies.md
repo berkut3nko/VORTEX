@@ -397,6 +397,8 @@ has an answer that a player reads from the item itself. Numbers are in `sim/inte
 - **The keg's crater.** A keg carves a sphere of 1.25 m with power 6 (earth, grass, planks; no stone wall falls at once).
   It goes through the server's cast queue with no caster, so the cast work budget and the byte budget hold for it.
   `QueuedCast::foe` marks it: it deals no damage, `BlowKeg` did. A doused keg carves nothing.
+  Offline a keg carves nothing within 6 m of the place where a felled player wakes: kegs thrown at a player who stands
+  there dug a pit that it woke in again, with no sight of the gang (G35 failed so).
 - **A full edit store** refuses both, as it refuses a player's cast.
 
 **`[foe-7]`: the Blind and the lookout.**
