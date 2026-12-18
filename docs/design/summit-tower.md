@@ -433,7 +433,7 @@ cling, cling, fire; in phase 2 cling, fire; in phase 3 fire, cling.
 - **The stomp's push** is an Impulse zone, sent 45 ticks ahead: a client predicts it. It is cancelled when the dragon dies before it lands.
 - **The wire:** `BossStatus` (protocol 43), the whole view on each change, 21 to 53 bytes. A change of the health alone goes out every 6 ticks to the players
   within 150 m; one farther off gets it when it comes near. Everything a client draws follows from it and the tick.
-- **Offline** (`src/BossFight.cpp`) the player is slot 1 of the same fight. The arena's changed chunks are made new one a tick.
+- **Offline** (`src/BossFight.cpp`) the player is slot 1 of the same fight. The loose bodies and the ropes in the fight's box go first, then the arena's changed chunks are made new one a tick.
   A player who dies wakes in the gallery at once: offline nobody is dead for a time.
 
 ### What a player sees

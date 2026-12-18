@@ -253,6 +253,9 @@ namespace vortex::sim {
             return rest;
         }
         case BossState::Launch: {
+            // It flies on into its lap with the same angle (StepBoss): past its end the pose goes on along the lap, so a shot led
+            // over the end meets it.
+            if (since > length) return LapStance(v, arena, since - length, tick, r);
             const fx::DragonStance rest = Anchor(v, arena, v.place);
             // Off the rim it drops back and away from the tower first; from the stone it beats straight up.
             glm::vec3 first = 14.0f * kUp;

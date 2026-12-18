@@ -424,6 +424,35 @@ TEST(Boss, AVolumesWayLeadsTheShot) {
     EXPECT_GT(least, 10.0f);
 }
 
+// The way holds over the end of the launch: a shot led in its last ticks meets the dragon where its lap has taken it.
+TEST(Boss, AVolumesWayHoldsFromTheLaunchIntoTheLap) {
+    Sky sky;
+    ASSERT_TRUE(sky.initialized);
+    const std::vector<sim::GoblinTarget> players = {Player(1, sky.At(6, 0))};
+    ASSERT_TRUE(sky.Until(BossState::Launch, players));
+    constexpr uint32_t kAhead = 40;
+    std::vector<sim::SpellStopper> led;   // tick by tick from the launch's last kAhead ticks
+    std::vector<glm::vec3> real;
+    uint32_t from = 0;
+    sky.Run(sky.tick + 400, [&](uint32_t) { return players; }, [&](uint32_t t, const sim::BossEvents&) {
+        const sim::BossView& v = sky.boss.view;
+        if (v.state == BossState::Launch && t + kAhead >= v.end && led.empty()) from = t;
+        if (from == 0 || t < from) return;
+        const std::vector<sim::SpellStopper> volumes = sim::BossStoppers(v, sky.arena, t);
+        if (volumes.empty()) return;
+        if (v.state == BossState::Launch) led.push_back(volumes[4]);
+        real.push_back(volumes[4].feet);
+    });
+    ASSERT_FALSE(led.empty());
+    ASSERT_GT(real.size(), led.size() + kAhead);
+    float worst = 0.0f;
+    for (size_t i = 0; i < led.size(); ++i) {
+        const float d = static_cast<float>(kAhead);
+        worst = std::max(worst, glm::length(led[i].feet + d * (led[i].velocity + d * led[i].turn) - real[i + kAhead]));
+    }
+    EXPECT_LT(worst, 1.5f) << "inside the chest's 2.4 m";
+}
+
 // The hit volumes lie on the dragon in every state of the fight, and a blast counts its best volume only.
 TEST(Boss, TheVolumesFollowTheDragon) {
     Sky sky;
