@@ -8,6 +8,7 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -584,6 +585,16 @@ TEST(GangGround, AFirePotsPitchSparesThePlayerLightsTimberAndBurnsOut) {
     // The pot's own pitch is out within the bound of every pitch fill.
     yard.Steps(sim::kPitchBurnoutTicks / sim::kSpreadSlotTicks + 1);
     EXPECT_EQ(yard.Count({-14, G, -14}, {8, G + 1, 14}, [&](uint8_t id) { return id != 0; }), 0u);
+}
+
+// A keg digs no crater that meets 6 m round a place where players wake (on the ground plane, at any height).
+TEST(GangGround, AKegDigsNoPitWherePlayersWake) {
+    const std::array<glm::vec2, 2> wakes{glm::vec2(0.0f, 0.0f), glm::vec2(100.0f, -50.0f)};
+    EXPECT_FALSE(sim::KegCarves({0.0f, 10.0f, 0.0f}, wakes));
+    EXPECT_FALSE(sim::KegCarves({7.0f, -3.0f, 0.0f}, wakes)) << "its 1.25 m crater still reaches the 6 m";
+    EXPECT_TRUE(sim::KegCarves({7.5f, 10.0f, 0.0f}, wakes));
+    EXPECT_FALSE(sim::KegCarves({100.0f, 10.0f, -45.0f}, wakes)) << "every wake point counts";
+    EXPECT_TRUE(sim::KegCarves({0.0f, 10.0f, 0.0f}, {})) << "no wake point: it carves";
 }
 
 TEST(GangGround, NoFireInASpawnAreaAndColdPutsItOut) {

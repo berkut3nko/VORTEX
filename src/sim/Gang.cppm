@@ -236,6 +236,12 @@ export namespace vortex::sim {
 
     /// The keg's crater: a blast of the cast pipeline with no caster. It hurts nobody: BlowKeg dealt the damage.
     inline constexpr float kKegCarveMetres = 1.25f, kKegCarvePower = 6.0f;
+    /// No crater within this distance (on the ground plane) of a place where players wake: kegs thrown at a player who stands
+    /// there would dig a pit that it wakes in again after each death, with no sight out.
+    inline constexpr float kKegWakeMetres = 6.0f;
+
+    /// @brief Whether a keg that blows at `at` carves: not when its crater meets kKegWakeMetres round one of `wakes` (x, z).
+    bool KegCarves(const glm::vec3& at, std::span<const glm::vec2> wakes);
 
     /// @brief A fire pot broke at `at`: pitch, which burns from the first step of the fire rule and lights what can burn beside
     /// it, on the open cells over the floor within 1.75 m; never in a player's or a body's cells, never near a spawn area. The
