@@ -102,12 +102,30 @@ namespace vortex::net {
         simulation->Physics().SetLayer(body, sim::MechanismLayer(*m, tick));
     }
 
+    void Client::Impl::PoseMechanismsForView() {
+        if (!simulation || drawLag <= 0.0) return;
+        scene::Scene& scene = simulation->Scene();
+        const float vs = simulation->World().VoxelSize();
+        const double at = std::max(0.0, DrawTick());
+        const auto whole = static_cast<uint32_t>(at);
+        const auto f = static_cast<float>(at - static_cast<double>(whole));
+        for (const auto& [netId, c] : copies) {
+            if (!c.mechanism) continue;
+            const scene::Mechanism* m = scene.TryGet<scene::Mechanism>(c.entity);
+            scene::Transform* t = scene.Registry().try_get<scene::Transform>(c.entity);
+            if (!m || !t || m->track.count == 0) continue;
+            const sim::MechanismPose a = sim::PoseAt(*m, sim::PositionAt(*m, whole), vs), b = sim::PoseAt(*m, sim::PositionAt(*m, whole + 1), vs);
+            t->current.position = glm::mix(glm::vec3(a.position), glm::vec3(b.position), f);
+            t->current.rotation = glm::slerp(a.rotation, b.rotation, f);
+        }
+    }
+
     std::vector<RemotePlayerView> Client::Impl::SampleRemotes() const {
         std::vector<RemotePlayerView> out = remotes.Sample(serverTime.Now(), serverTime.Delay());
         if (simulation)
             for (RemotePlayerView& v : out)
                 // A sample of tick T is the state after that tick's step: the pads stand at T + 1.
-                if ((v.flags & sim::PlayerFlag_OnGround) != 0) v.position += sim::RideShift(*simulation, v.position, v.drawnTick + 1.0, PoseTick());
+                if ((v.flags & sim::PlayerFlag_OnGround) != 0) v.position += sim::RideShift(*simulation, v.position, v.drawnTick + 1.0, DrawTick());
         return out;
     }
 

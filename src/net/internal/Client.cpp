@@ -408,12 +408,20 @@ namespace vortex::net {
         return s.clock.TicksDue(seconds, static_cast<double>(s.Dt()), maxTicks);
     }
 
+    namespace {
+        constexpr double kMaxDrawLag = 8.0;   // ticks: a larger jump is a break, not a thing to hide
+    }
+
     sim::PlayerStepResult Client::StepPlayer(const sim::PlayerInput& controls) {
         Impl& s = *m_Impl;
         for (WaitingSnapshot& w : s.waiting) ++w.age;
         if (s.blendLeft > 0) {
             s.offset -= s.offset / static_cast<float>(s.blendLeft);
-            if (--s.blendLeft == 0) s.offset = glm::vec3(0.0f);
+            s.drawLag -= s.drawLag / static_cast<double>(s.blendLeft);
+            if (--s.blendLeft == 0) {
+                s.offset = glm::vec3(0.0f);
+                s.drawLag = 0.0;
+            }
         }
         if (s.state == ClientState::Playing && s.simulation) s.MoveCopies(s.clock.NextIsExtra());
         // [mech-1] The mechanisms' motion of the coming physics step (no crush, no anchors on a client); held copies
@@ -481,6 +489,7 @@ namespace vortex::net {
                 // A tick of a clock jump: no time passed for it, so the view makes its way up over half a second.
                 s.offset -= s.player.position - before;
                 if (const float length = glm::length(s.offset); length > s.settings.maxJumpOffset) s.offset *= s.settings.maxJumpOffset / length;
+                s.drawLag = std::min(s.drawLag + 1.0, kMaxDrawLag);
                 s.blendLeft = std::max(s.blendLeft, s.settings.jumpBlendTicks);
             }
             s.PredictHold(r, s.history[(s.nextTick - 1) % kHistoryTicks].input);
@@ -522,6 +531,7 @@ namespace vortex::net {
     const sim::PlayerState& Client::Player() const { return m_Impl->player; }
     glm::vec3 Client::PlayerViewPosition() const { return m_Impl->player.position + m_Impl->offset; }
     uint32_t Client::PredictTick() const { return m_Impl->nextTick; }
+    void Client::PoseMechanismsForView() { m_Impl->PoseMechanismsForView(); }
     uint32_t Client::MechanismTick() const { return m_Impl->predicting ? m_Impl->nextTick - 1 : m_Impl->PoseTick(); }
     std::vector<RemotePlayerView> Client::RemotePlayers() const {
         const Impl& s = *m_Impl;
