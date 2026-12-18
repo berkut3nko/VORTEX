@@ -447,7 +447,7 @@ u 41..85.5, v -38..11.5, floor y 11.5 on the first map: under the smelter, the l
 
 ### Light
 
-Lamps stand only at the shaft, the landmarks and the locks: at most 14 lights, and with the mine's at most 12 in one view (the
+Lamps stand only at the shaft, the landmarks and the locks: 13 lights, and with the mine's at most 12 in one view (the
 mine's limit). Between them the crystals glow without a light of their own. The renderer draws a light of the maze only within
 12 m (`voxel::kMazeLightReach`; the mine's is 35 m): the ways are short, and no light of the maze costs anything in the mine over it.
 

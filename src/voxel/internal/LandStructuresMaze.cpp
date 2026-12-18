@@ -458,7 +458,9 @@ namespace vortex::voxel::landbuild {
             if (last || Ways(plan, c, in) + (first ? 1 : 0) < 3) continue;   // a lit doorway needs no sign; no choice needs none
             const glm::ivec2 step = plan.way[k + 1] - c;
             const float u = CellU(c.x) + 2.25f * float(step.x), v = CellV(c.y) + 2.25f * float(step.y);
-            const float half = DistrictOf(c) == 2 ? 1.125f : 1.5f;
+            // A way between 2 cells has the width of its lower cell; in the warren the cells at i = 3 are wider.
+            const int owner = step.x < 0 ? c.x - 1 : c.x;
+            const float half = DistrictOf(c) != 2 ? 1.5f : owner == 3 ? 1.25f : 1.125f;
             if (step.x != 0) Box(u - 0.5f, v + half, u + 0.5f, v + half + 0.25f, M + 1.0f, M + 1.5f, crystal);
             else Box(u + half, v - 0.5f, u + half + 0.25f, v + 0.5f, M + 1.0f, M + 1.5f, crystal);
         }
