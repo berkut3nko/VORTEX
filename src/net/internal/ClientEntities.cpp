@@ -464,7 +464,7 @@ namespace vortex::net {
                 // [phys-6] A crate on a lift goes with its pad: its foot at the sample, from where the body stands now.
                 const math::AABB bounds = physics.GetBounds(body);
                 const glm::vec3 foot = glm::vec3(bounds.Center().x, bounds.min.y, bounds.Center().z) - physics.GetState(body).position + pose.position;
-                pose.position += sim::RideShift(*simulation, foot, drawn + 1.0, PoseTick());
+                pose.position += sim::RideShift(*simulation, foot, drawn + 1.0, DrawTick());
                 if (netId == dragFadeNetId) {
                     // The end of the own drag picture: from where it was drawn into the samples without a jump.
                     pose.position += dragFade;

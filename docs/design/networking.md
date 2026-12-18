@@ -527,7 +527,11 @@ All values are (m). Each cell is before / after.
 | 130 ms, 20, 100, 8 % | 82 / 0 | 0.35 / 0.02 | 196 / 225 | 12, 0.76 / 0, 0.01 | 15 / 1 | 128 / 35 |
 
 - The cost: on a bad link the others are drawn 5 to 29 ms later, and on the last link with loss the own inputs wait 1.4 ticks longer at the server.
-- A clock jump still runs extra ticks at once. The view hides them; a lift or a door that a player stands at steps with them.
+- A clock jump still runs extra ticks at once. The own view hides them in its drawn offset. The mechanism copies are drawn as many
+  ticks behind (`Client::PoseMechanismsForView`, between 2 whole ticks) and make them up over the same half second; riders and bodies
+  on a pad take the same drawn tick. A lift ride over a link that gets 100 ms slower: `Mechanisms.AClockJumpMovesNoLiftAtOnce`.
+- Corrections on fresh crater ground: the server cuts a crater at its tick; the client applies the cut about half a round trip
+  later, after it predicted those ticks on the old ground. A player who walks into the crater in that time is corrected. Not changed.
 - After a long frame the client makes up for its inputs. The clock leaves them out of its measure of the link: they are late by the frame.
 - Two clients, old and new, on the live path at the same moment (90 s, 2026-12-17): 7 jumps and 5 hard resyncs against 1 and 0.
 

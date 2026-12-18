@@ -367,6 +367,10 @@ export namespace vortex::net {
         uint32_t PredictTick() const;
         /// @brief The tick StepPlayer posed the mechanisms at: what is drawn with them reads it.
         uint32_t MechanismTick() const;
+        /// @brief Before a frame is drawn: the mechanism copies' transforms at the drawn tick. A clock jump runs extra ticks at
+        /// once; the pads, doors and lifts make that way up over the same half second as the own view. Presentation only:
+        /// the next physics step writes the bodies' poses back.
+        void PoseMechanismsForView();
         /// @brief The other players at the server time this client draws them (in the past):
         /// net::ServerTime, advanced by TicksDue, so it only moves forward.
         std::vector<RemotePlayerView> RemotePlayers() const;

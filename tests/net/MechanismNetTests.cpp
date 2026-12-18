@@ -2285,6 +2285,54 @@ TEST(Movement, RiderOnAMovingPlatformHasNoCorrection) {
 
 TEST(Movement, RiderOnALiftHasNoCorrection) { RideTheShuttle(LossyRide(), 2, 4.0f, false); }
 
+// A link that gets 100 ms slower makes the clock jump: the extra ticks move the client's lift copy and its rider at once.
+// The lift is drawn as many ticks behind and makes them up over half a second, as the rider's view does.
+TEST(Mechanisms, AClockJumpMovesNoLiftAtOnce) {
+    YardArena a(ArenaYardSettings(false), DelayEachWay(0.04));
+    ASSERT_TRUE(a.started);
+    YardArena::Bot& bot = a.AddBot();
+    ASSERT_TRUE(a.Join());
+    a.Place(bot, {6.0f, Ground(), 6.0f});
+    a.server.SetBuildingDoors(ShuttlePlan(0.0f, 0.0f, 2, 4.0f));
+    a.Passes(60);
+    const scene::Entity pad = FindMechanism(*bot.simulation, scene::MechanismKind::Portcullis);
+    ASSERT_NE(pad, scene::kNoEntity);
+    const scene::Mechanism* m = a.server.Simulation().Scene().TryGet<scene::Mechanism>(FindMechanism(a.server.Simulation(), scene::MechanismKind::Portcullis));
+    ASSERT_NE(m, nullptr);
+    const auto travel = [&] { return glm::vec3(sim::PoseAt(*m, sim::PositionAt(*m, a.server.TickNumber()), kYardVoxel).position) + glm::vec3(1.5f, 0.25f, 1.5f); };
+    ASSERT_TRUE(a.server.TeleportPlayer(bot.client->Slot(), travel() + glm::vec3(0.0f, 0.05f, 0.0f)));
+    a.Passes(120);
+    const auto drawn = [&] {
+        bot.client->PoseMechanismsForView();
+        return bot.simulation->Scene().Registry().get<scene::Transform>(pad).current.position.y;
+    };
+    // One tick of the lift's way at full speed.
+    float step = 0.0f;
+    float last = drawn();
+    for (int i = 0; i < 300; ++i) {
+        a.Pass();
+        const float now = drawn();
+        step = std::max(step, std::abs(now - last));
+        last = now;
+    }
+    ASSERT_GT(step, 0.005f);
+    const uint32_t jumps = bot.client->Prediction().clockJumps;
+    bot.link->Settings().delaySeconds += 0.1;
+    float worst = 0.0f, riderOff = 0.0f;
+    for (int i = 0; i < 300; ++i) {
+        a.Pass();
+        const float now = drawn();
+        worst = std::max(worst, std::abs(now - last));
+        last = now;
+        riderOff = std::max(riderOff, std::abs(bot.client->PlayerViewPosition().y - (now + 0.25f)));
+    }
+    std::printf("Lift: %u clock jump(s); a tick of its way %.3f m, the largest drawn step %.3f m, the rider's view off its pad %.3f m\n",
+                bot.client->Prediction().clockJumps - jumps, static_cast<double>(step), static_cast<double>(worst), static_cast<double>(riderOff));
+    EXPECT_GT(bot.client->Prediction().clockJumps, jumps) << "the slower link makes the clock jump";
+    EXPECT_LT(worst, 1.5f * step);
+    EXPECT_LT(riderOff, 0.12f);
+}
+
 TEST(Movement, WalkingOnAMovingPlatformHasNoCorrection) { RideTheShuttle(LossyRide(), 0, 6.0f, true); }
 
 // A rideable slide travels with its flag; a hinge with the flag, a fast one and one that damage can dent are refused.

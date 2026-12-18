@@ -229,6 +229,7 @@ namespace vortex::net {
         TickClock clock;
         glm::vec3 offset{0.0f};             // visual error being blended out
         uint32_t blendLeft = 0;
+        double drawLag = 0.0;               // ticks the mechanisms are drawn behind PoseTick: a clock jump's, blended out with `offset`
         net::RemotePlayers remotes;
         PredictionStats prediction;
         Client::CastStatus lastCast;
@@ -400,8 +401,11 @@ namespace vortex::net {
 
         /// The tick a mechanism is posed at outside a step: the predicted tick, else the newest server tick.
         uint32_t PoseTick() const { return predicting ? nextTick : std::max(newestSnapshot, welcome.tick); }
+        /// The tick the mechanisms are drawn at: PoseTick, less the extra ticks of a clock jump not yet blended out.
+        double DrawTick() const { return static_cast<double>(PoseTick()) - drawLag; }
         /// The other players as drawn: at their delayed samples, a rider moved along with its pad ([phys-6]).
         std::vector<RemotePlayerView> SampleRemotes() const;
+        void PoseMechanismsForView();
         /// The model term of the checks: VolumeHash, with a mechanism's MechanismTerm or a confirmed hold's HeldTerm.
         uint64_t CheckHash(const Copy& c) const;
         /// Makes the copy of `netId` (just made, kinematic) a mechanism with the server's state.
