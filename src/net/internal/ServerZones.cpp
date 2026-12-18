@@ -585,6 +585,7 @@ namespace vortex::net {
         std::optional<sim::CasterState> caster;
         std::optional<decltype(sim::CastContext::burning)::mapped_type> burn;
         std::optional<sim::Frost> frost;
+        std::vector<uint8_t> characterState;
         {
             ZoneScope scope(*this, from);
             if (const auto c = zone->castContext.casters.find(key); c != zone->castContext.casters.end()) {
@@ -599,6 +600,9 @@ namespace vortex::net {
                 frost = f->second;
                 zone->castContext.frost.erase(f);
             }
+            // The client keeps its one character: the new one goes on from this one's state, not from a refresh, or the
+            // next steps on stairs differ (physics::PhysicsWorld::TakeCharacterState).
+            characterState = zone->simulation->Physics().SaveCharacterState(pl.character);
             zone->simulation->Physics().DestroyCharacter(pl.character);
         }
         p.zoneId = to.id;
@@ -611,6 +615,7 @@ namespace vortex::net {
             physics::PhysicsWorld& physics = zone->simulation->Physics();
             pl.character = physics.CreateCharacter(sim::PlayerCharacterDesc(pl.state.position, settings.player));
             sim::RestorePlayer(physics, pl.character, pl.state);
+            physics.TakeCharacterState(pl.character, characterState);
             zone->castContext.casters[key] = caster ? *caster : sim::CasterState{};
             if (burn) zone->castContext.burning[key] = *burn;
             if (frost) zone->castContext.frost[key] = *frost;

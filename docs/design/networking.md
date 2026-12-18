@@ -339,6 +339,11 @@ stops generating the server's terrain:
   (Static | Dynamic) on both sides; characters move no bodies in a session (`characterMovesBodies` false).
 - `SetCharacterState(id, position, velocity)` = set both, then refresh contacts. Jolt's `SaveState` is not usable
   across the wire; what does not replay exactly is absorbed by the threshold.
+- A server's zone move makes the player a new character in the other zone's physics. It takes the old one's Jolt state
+  (`SaveCharacterState` / `TakeCharacterState`: ground state and the contacts of the last move), never a refresh: the
+  client keeps its one character, and a refreshed character climbs stairs differently for some ticks (0.25 m in
+  `Player.ANewCharacterMidClimbGoesOnAsTheOldOne`, 0.46 m in G27 at a zone move). A ground body id from the other
+  world that names a moving body here makes it a refresh. A client's restore before a replay still refreshes.
 - The client keeps 128 ticks of `{input, predicted state}`. A snapshot carries `ackInputTick`, the owner's state and
   `lastOpSeq`; the client reconciles once it has applied events up to that sequence. A snapshot that waits 250 ms
   (`eventWaitTicks` 15) for its events is given up and counted (no visual-only branch: the next snapshot whose events
