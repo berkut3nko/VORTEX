@@ -226,7 +226,8 @@ per frame. The measured time is in "Costs and their measurement". The upload kee
 | A fight session ([wp-7]) | `Spawn` at the own team's spawn (`BASE`, from `Welcome::spawn`: a remote client knows no other fight position, and no wire changes for it). In `--practice` (the session's `SessionConfig` is in the process): `Spawn` at both team spawns (`BLUE BASE`, `RED BASE`) and in felling a `Tower` at each tower (`BLUE TOWER`, `RED TOWER`). [map-2]'s message carries an area's landmarks to remote clients |
 
 The minimap draws a landmark's icon where it is, or clamped to the rim (dimmed) when it is off the minimap, so the
-way to the village is always shown. The full map adds the name under the icon.
+way to the village is always shown. The full map adds the name under the icon, unless its plate would cover the name of
+an earlier landmark: then only the icon is drawn until the map is zoomed in (the maze's marks beside the goblin cave).
 
 ## Hot zones
 
