@@ -161,6 +161,7 @@
 #include <format>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -380,17 +381,20 @@ int RunServer(int argc, char** argv, uint32_t run) {
         }
         voxel::MaterialLibrary scratch;
         const voxel::LandGeneratorSettings land = sim::RegionLandSettings(session.region, *session.region.land, voxel::RegisterDefaultWorldMaterials(scratch));
+        // The 3 checks build their own worlds: they run side by side, and report in this order.
+        auto open = std::async(std::launch::async, [&] { return sim::CheckCastleAccess(session.region.land, land, false); });
+        auto event = std::async(std::launch::async, [&] { return sim::CheckCastleAccess(session.region.land, land, true); });
+        const std::optional<sim::AccessReport> doors = sim::CheckLandDoorAccess(session.region.land, land);
         bool proven = true;
-        for (const bool event : {false, true}) {
-            const std::optional<sim::AccessReport> report = sim::CheckCastleAccess(session.region.land, land, event);
+        for (auto* castle : {&open, &event}) {
+            const std::optional<sim::AccessReport> report = castle->get();
             if (!report) {
                 Log::Error("Access: no castle on this map");
                 return 3;
             }
-            for (const std::string& line : sim::AccessLines(event ? "castle, event" : "castle, open", *report)) Log::Info("{}", line);
+            for (const std::string& line : sim::AccessLines(castle == &event ? "castle, event" : "castle, open", *report)) Log::Info("{}", line);
             proven = proven && report->Proven();
         }
-        const std::optional<sim::AccessReport> doors = sim::CheckLandDoorAccess(session.region.land, land);
         if (!doors) return 3;
         for (const std::string& line : sim::AccessLines("doors", *doors)) Log::Info("{}", line);
         return proven && doors->Proven() ? 0 : 3;

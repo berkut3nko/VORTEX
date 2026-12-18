@@ -6,6 +6,7 @@ module;
 
 #include <algorithm>
 #include <array>
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <deque>
@@ -105,7 +106,19 @@ namespace vortex::sim {
                 m_Reach = n + 1;
             }
 
-            void SetBlocks(std::vector<PosedBlock> blocks) { m_Blocks = std::move(blocks); }
+            /// The bodies, and for each column of kBucket voxels the bodies that a place in it can meet.
+            void SetBlocks(std::vector<PosedBlock> blocks) {
+                m_Blocks = std::move(blocks);
+                m_Buckets.clear();
+                for (size_t i = 0; i < m_Blocks.size(); ++i) {
+                    const PosedBlock& b = m_Blocks[i];
+                    // A place's neighbours are at most a cell away: a place whose bucket holds no body has none near them.
+                    const int margin = m_Reach + kCell;
+                    for (int bz = CellOf(b.min.z - margin, kBucket); bz <= CellOf(b.max.z + margin, kBucket); ++bz)
+                        for (int bx = CellOf(b.min.x - margin, kBucket); bx <= CellOf(b.max.x + margin, kBucket); ++bx)
+                            m_Buckets[BucketKey(bx, bz)].push_back(static_cast<uint32_t>(i));
+                }
+            }
 
             glm::vec3 Feet(const Place& p) const {
                 return glm::vec3(glm::dvec3(p.x, static_cast<double>(p.h) / kPart, p.z) * m_Vs);
@@ -126,6 +139,8 @@ namespace vortex::sim {
             /// Every place that a walk reaches from `starts`, inside the box [lo, hi) of voxels.
             Places Flood(std::span<const Place> starts, const glm::ivec3& lo, const glm::ivec3& hi) {
                 Places out;
+                // A flood of the whole box comes back to about the same size: no rehash on the way.
+                if (glm::all(glm::equal(lo, m_LargestLo)) && glm::all(glm::equal(hi, m_LargestHi))) out.reserve(m_Largest);
                 std::deque<Place> open;
                 for (Place p : starts) {
                     p.from = PlaceKey(p);
@@ -135,6 +150,8 @@ namespace vortex::sim {
                 while (!open.empty()) {
                     const Place n = open.front();
                     open.pop_front();
+                    // Where no body is near, the rest heights round the place are the terrain's alone, and are kept.
+                    Around* around = m_Buckets.contains(BucketKey(CellOf(n.x, kBucket), CellOf(n.z, kBucket))) ? nullptr : &m_Around[PlaceKey({n.x, n.z, n.h})];
                     // Over open ground the walk takes steps of a whole cell; beside a wall it takes single voxels too, so it finds
                     // the middle of a narrow stair.
                     const bool onGrid = (n.x % kCell) == 0 && (n.z % kCell) == 0;
@@ -146,7 +163,16 @@ namespace vortex::sim {
                             if (x < lo.x || z < lo.z || x >= hi.x || z >= hi.z) continue;
                             // A diagonal only past a standing orthogonal.
                             if (k >= 4 && !side[kDx[k] > 0 ? 0 : 1] && !side[kDz[k] > 0 ? 2 : 3]) continue;
-                            const std::optional<int> h = Rest(x, z, n.h);
+                            const int j = k + (length == 1 ? 8 : 0);
+                            std::optional<int> h;
+                            if (!around) h = Rest(x, z, n.h);
+                            else if ((around->known & (1u << j)) != 0) {
+                                if (around->h[j] != kNoRest) h = around->h[j];
+                            } else {
+                                h = Rest(x, z, n.h);
+                                around->known |= 1u << j;
+                                around->h[j] = h.value_or(kNoRest);
+                            }
                             if (k < 4) {
                                 side[k] = h.has_value();
                                 narrow = narrow || !h;
@@ -161,6 +187,11 @@ namespace vortex::sim {
                     };
                     steps(kCell);
                     if (!onGrid || narrow) steps(1);
+                }
+                if (out.size() > m_Largest) {
+                    m_Largest = out.size();
+                    m_LargestLo = lo;
+                    m_LargestHi = hi;
                 }
                 return out;
             }
@@ -211,8 +242,9 @@ namespace vortex::sim {
                 const auto terrain = [this](const glm::ivec3& v) { return WalkSolid(m_Materials, m_World.GetVoxel(v)); };
                 const double y = static_cast<double>(from) / kPart;
                 m_Close.clear();
-                for (const PosedBlock& b : m_Blocks)
-                    if (b.min.x < x0 + m_Reach && b.max.x > x0 - m_Reach && b.min.z < z0 + m_Reach && b.max.z > z0 - m_Reach &&
+                const auto bucket = m_Buckets.find(BucketKey(CellOf(x0, kBucket), CellOf(z0, kBucket)));
+                for (const uint32_t i : bucket != m_Buckets.end() ? std::span<const uint32_t>(bucket->second) : std::span<const uint32_t>())
+                    if (const PosedBlock& b = m_Blocks[i]; b.min.x < x0 + m_Reach && b.max.x > x0 - m_Reach && b.min.z < z0 + m_Reach && b.max.z > z0 - m_Reach &&
                         b.min.y < y + m_Step + m_Height + 1.0 && b.max.y > y - m_S.drop - 2.0)
                         m_Close.push_back(&b);
                 if (!m_Close.empty()) return RestOn(x0, z0, from, [&](const glm::ivec3& v) { return SolidBlock(v) || terrain(v); });
@@ -220,6 +252,15 @@ namespace vortex::sim {
                 if (const auto it = m_Rest.find(key); it != m_Rest.end()) return it->second;
                 return m_Rest[key] = RestOn(x0, z0, from, terrain);
             }
+
+            static constexpr int kBucket = 16;   ///< voxels
+            static constexpr int32_t kNoRest = INT32_MIN;
+            /// A place's 16 neighbours (8 directions, a cell and a voxel away) where no body is near: their rest heights.
+            struct Around {
+                uint32_t known = 0;
+                std::array<int32_t, 16> h{};
+            };
+            static uint64_t BucketKey(int bx, int bz) { return (static_cast<uint64_t>(static_cast<uint32_t>(bx)) << 32) | static_cast<uint32_t>(bz); }
 
             struct Foot {
                 int x, z;       ///< a voxel of the footprint
@@ -233,6 +274,10 @@ namespace vortex::sim {
             int m_Reach = 0;
             double m_Vs, m_Height = 0.0, m_Step = 0.0;
             std::vector<PosedBlock> m_Blocks;
+            std::unordered_map<uint64_t, std::vector<uint32_t>> m_Buckets;
+            std::unordered_map<uint64_t, Around> m_Around;
+            size_t m_Largest = 0;
+            glm::ivec3 m_LargestLo{0}, m_LargestHi{0};
             std::vector<const PosedBlock*> m_Close;
             std::unordered_map<uint64_t, std::optional<int>> m_Rest;
             std::set<std::pair<uint64_t, uint64_t>> m_Banned;

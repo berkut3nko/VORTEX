@@ -261,6 +261,11 @@ world map: the castle as an open place, the castle in its event, every building 
 one `Access:` line per device and per fault, and exits 3 on a fault. `Access.*` (VortexSimTests) runs the 3 gate
 levers of a castle on a small map, and proves that the check finds a wall round a lever. Gate G47 is the run on the world map.
 
+Nearly all of its time is the flood, which runs again after each banned step and with each set of shut gates. Two things keep
+it short. A place with no body near keeps the rest heights of its 16 neighbours, because the terrain does not change. A
+place near a body asks only the bodies of its 16-voxel column. The 3 checks of the server's run build their own worlds and
+run side by side: about 90 s on the owner's laptop, where they took about 8 minutes one after the other.
+
 ## One use key: E
 
 Added on 2026-11-24 (the owner's request in the header), revised the same day after a review of the design (32
