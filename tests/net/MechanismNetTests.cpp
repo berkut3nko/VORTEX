@@ -1854,6 +1854,54 @@ TEST(Ropes, EOnACleatReleasesTheChandelier) {
     EXPECT_EQ(p.Events<net::RopeCut>().size(), before + 1);
 }
 
+// A clear of an area (the dragon's reset here; the idle regeneration takes the same way) takes a rope whose anchor is in
+// it and whose load hangs below it: the rope goes, and its load falls free, held by nothing.
+TEST(Ropes, AClearedRopeLetsGoOfItsLoad) {
+    YardArena a(ArenaYardSettings(true));
+    ASSERT_TRUE(a.started);
+    YardArena::Bot& bot = a.AddBot();
+    ASSERT_TRUE(a.Join());
+    a.Passes(30);
+    sim::Simulation& server = a.server.Simulation();
+    const std::vector<scene::Entity> ropes = ServerRopes(server);
+    ASSERT_EQ(ropes.size(), 3u);
+    const scene::Rope& cageRope = server.Scene().Registry().get<scene::Rope>(ropes[0]);
+    const scene::Entity cage = cageRope.load;
+    const double vs = static_cast<double>(server.World().VoxelSize());
+    const glm::dvec3 anchor = (glm::dvec3(cageRope.anchorVoxel) + 0.5) * vs;
+    const double cageY = BodyCentre(server, cage).y;
+    ASSERT_LT(cageY, anchor.y - 1.0);
+
+    // The arena in the air 15 m over the anchor and 5 m beside it: a player who falls from it lands below it, never on it.
+    // The fight's box starts just under the anchor, so the cage is outside it.
+    const float ground = static_cast<float>(kYardGround) * kYardVoxel;
+    sim::BossArena arena;
+    arena.centre = glm::vec3(anchor) + glm::vec3(5.0f, 15.0f, 0.0f);
+    arena.ledgeFloor = arena.centre.y;
+    arena.galleryFloor = static_cast<float>(anchor.y) - 0.3f;
+    arena.perch = arena.centre + glm::vec3(14.0f, 4.5f, 0.0f);
+    arena.gather = {arena.centre.x + 20.0f, ground, arena.centre.z};
+    sim::BossRules rules;
+    rules.lostTicks = 5;
+    rules.leash = 1.0f;   // the player who falls is out of the fight at once
+    a.server.PlaceDragon(arena, rules);
+    // It stands on the arena for one tick (it wakes the dragon), then falls.
+    const uint8_t slot = bot.client->Slot();
+    for (int i = 0; i < 4000 && a.server.Dragon().fights == 0; ++i) {
+        if (i % 10 == 0) a.server.TeleportPlayer(slot, arena.centre + glm::vec3(0.0f, 0.1f, 0.0f));
+        a.Pass();
+    }
+    ASSERT_EQ(a.server.Dragon().fights, 1u);
+    for (int i = 0; i < 600 && a.server.Dragon().losses == 0; ++i) a.Pass();
+    ASSERT_EQ(a.server.Dragon().losses, 1u);
+    a.Passes(10);
+    EXPECT_EQ(server.Scene().TryGet<scene::Rope>(ropes[0]), nullptr) << "the cage's rope is cleared";
+    ASSERT_TRUE(server.Scene().IsValid(cage)) << "the cage is outside the box";
+    a.Passes(120);
+    EXPECT_LT(BodyCentre(server, cage).y, cageY - 0.5) << "the cage fell: no constraint holds it";
+    EXPECT_FALSE(a.server.Failed());
+}
+
 TEST(Ropes, ALateJoinerSeesTheCutRope) {
     YardArena a(ArenaYardSettings(true));
     ASSERT_TRUE(a.started);

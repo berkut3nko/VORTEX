@@ -183,6 +183,9 @@ namespace vortex::net {
             if (in((glm::dvec3(r->anchorVoxel) + 0.5) * voxelMetres) || std::find(bodies.begin(), bodies.end(), r->load) != bodies.end()) ropes.push_back(rope);
         }
         for (const scene::Entity rope : ropes) {
+            // The cut takes the rope's constraint: an entity destroyed with it in place leaves a load that stays outside
+            // the area tied to nothing. No RopeCut goes out: the despawn follows on the same tick.
+            sim::CutRope(*zone->simulation, rope, 0.0f, sim::RopeCutCause::Released, zone->simulation->Tick());
             scene.Destroy(rope);
             DespawnRope(rope);
         }
