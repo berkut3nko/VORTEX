@@ -203,6 +203,9 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   `Session.ClientTakesTheServersTickGravityAndCharacterLayers`, `Movement.APlayerPastThePlayBoundsWalksBack`,
   `Player.AtThePlayAreasEdgeAFallingGroundNeitherSinksNorBobsTheFeet`, `Player.AtThePlayAreasEdgeASteepFaceNeitherHoldsNorSinksTheFeet`,
   `SessionFile.BuildHashSeesThePlayerRuleRevision`.
+  A server that moves a player into another sim zone gives the new character the old one's Jolt state
+  (`PhysicsWorld::SaveCharacterState` / `TakeCharacterState`), never a refresh: its client keeps one character.
+  `Player.ANewCharacterMidClimbGoesOnAsTheOldOne`.
 
 ## Fight
 

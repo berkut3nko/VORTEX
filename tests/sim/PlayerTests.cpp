@@ -1378,3 +1378,50 @@ TEST(Player, TheSkyOverAFullHeightWindowStopsTheFeet) {
     EXPECT_LE(highest, top + 0.001f);
     EXPECT_LT(f.state.position.y, top) << "the player falls back";
 }
+
+// A session server moves a player into another sim zone by a new character in that zone's physics (net's zone move), while the player's client keeps its one character. On stairs, in the middle of a climb,
+// the two must go on the same way: a correction there is seen by the player.
+TEST(Player, ANewCharacterMidClimbGoesOnAsTheOldOne) {
+    voxel::MaterialLibrary scratch;
+    const uint8_t stone = voxel::RegisterDefaultWorldMaterials(scratch).stone;
+    auto stairs = [stone](Field& f) {
+        // Risers of 2 voxels (0.25 m), treads of 4 (0.5 m), up along +x from x = 2 m.
+        for (int s = 0; s < 10; ++s)
+            f.simulation.World().FillBox(glm::ivec3(16 + 4 * s, kGroundVoxels, -24), glm::ivec3(120, kGroundVoxels + 2 * s + 1, 24), stone);
+        f.Cook();
+    };
+    const sim::PlayerInput up = Walk(-1.5707963f, true);   // facing +x, running
+    float worst = 0.0f;
+    int worstTick = 0;
+    for (int move = 8; move < 60; move += 3) {
+        Field a, b, c;   // c: the other zone, the same ground in another physics world
+        ASSERT_TRUE(a.initialized && b.initialized && c.initialized);
+        stairs(a);
+        stairs(b);
+        stairs(c);
+        Field* moved = &b;
+        for (int i = 0; i < 90; ++i) {
+            if (i == move) {
+                // As the server's zone move does: a new character in the other world, with the old one's state.
+                const std::vector<uint8_t> saved = b.simulation.Physics().SaveCharacterState(b.character);
+                b.simulation.Physics().DestroyCharacter(b.character);
+                c.simulation.Physics().DestroyCharacter(c.character);
+                c.state = b.state;
+                c.character = c.simulation.Physics().CreateCharacter(sim::PlayerCharacterDesc(c.state.position, c.tuning));
+                sim::RestorePlayer(c.simulation.Physics(), c.character, c.state);
+                ASSERT_TRUE(c.simulation.Physics().TakeCharacterState(c.character, saved));
+                moved = &c;
+            }
+            a.Tick(up);
+            moved->Tick(up);
+            const float d = glm::length(a.state.position - moved->state.position);
+            if (d > worst) {
+                worst = d;
+                worstTick = move;
+            }
+        }
+        EXPECT_GT(a.state.position.y, kGround + 1.0f) << "it climbed";
+    }
+    std::printf("Zone move mid-climb: worst %.3f m (moved at tick %d)\n", worst, worstTick);
+    EXPECT_LT(worst, 0.02f);
+}

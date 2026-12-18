@@ -322,6 +322,21 @@ export namespace vortex::physics {
          */
         void SetCharacterState(CharacterId character, const glm::vec3& feetPosition, const glm::vec3& velocity);
         /**
+         * @brief Everything the next UpdateCharacter reads from a character (Jolt's saved state: pose, velocity, ground
+         * state and the contacts its last move met), for TakeCharacterState on a character of this or another world.
+         * Empty for an unknown character.
+         */
+        std::vector<uint8_t> SaveCharacterState(CharacterId character) const;
+        /**
+         * @brief Gives a character the state SaveCharacterState saved, so it moves on as the saved one would have (a
+         * SetCharacterState refresh loses the contacts of the last move: on stairs the next steps differ by up to half a
+         * metre). The saved body ids name bodies of the world it came from; in another world they only feed what
+         * Jolt reads of the ground body (its velocity), and the next move replaces them; when the ground body's id
+         * names a moving body in this world, the character is refreshed instead (as SetCharacterState) and the result is
+         * false. Also false (logged) when the bytes do not hold a character state.
+         */
+        bool TakeCharacterState(CharacterId character, std::span<const uint8_t> state);
+        /**
          * @brief Walls that stop every character at the planes x = min.x, x = max.x, z = min.y and
          * z = max.y (a session's play bounds; sim::SetPlayAreaWalls). The capsule stops against them
          * as against any wall and slides along them and down whatever it stands on, so nothing has to

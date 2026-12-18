@@ -1,5 +1,6 @@
 module;
 
+#include <string>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
@@ -36,6 +37,7 @@ module;
 #include <Jolt/Physics/EPhysicsUpdateError.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/Physics/StateRecorderImpl.h>
 #include <Jolt/RegisterTypes.h>
 
 #include <algorithm>
@@ -1351,6 +1353,38 @@ namespace vortex::physics {
         slot->character->RefreshContacts(sim.system.GetDefaultBroadPhaseLayerFilter(kLayerCharacter),
                                          sim.characterFilter, JPH::BodyFilter(), JPH::ShapeFilter(),
                                          sim.tempAllocator);
+    }
+
+    std::vector<uint8_t> PhysicsWorld::SaveCharacterState(CharacterId character) const {
+        const CharacterSlot* slot = m_Impl->FindCharacter(character);
+        if (!slot) return {};
+        JPH::StateRecorderImpl recorder;
+        slot->character->SaveState(recorder);
+        const std::string bytes = recorder.GetData();
+        return std::vector<uint8_t>(bytes.begin(), bytes.end());
+    }
+
+    bool PhysicsWorld::TakeCharacterState(CharacterId character, std::span<const uint8_t> state) {
+        CharacterSlot* slot = m_Impl->FindCharacter(character);
+        if (!slot || state.empty()) return false;
+        JPH::StateRecorderImpl recorder;
+        recorder.WriteBytes(state.data(), state.size());
+        slot->character->RestoreState(recorder);
+        if (recorder.IsFailed()) {
+            Log::Warn("PhysicsWorld::TakeCharacterState: the bytes are not a character state ({} B)", state.size());
+            return false;
+        }
+        // A ground body id from another world that names a moving body here would lend it its velocity: a refresh then.
+        if (const JPH::BodyID ground = slot->character->GetGroundBodyID(); !ground.IsInvalid()) {
+            Impl::Simulation& sim = *m_Impl->sim;
+            const JPH::BodyLockRead lock(sim.system.GetBodyLockInterface(), ground);
+            if (lock.Succeeded() && !lock.GetBody().IsStatic()) {
+                slot->character->RefreshContacts(sim.system.GetDefaultBroadPhaseLayerFilter(kLayerCharacter), sim.characterFilter,
+                                                 JPH::BodyFilter(), JPH::ShapeFilter(), sim.tempAllocator);
+                return false;
+            }
+        }
+        return true;
     }
 
     void PhysicsWorld::SetCharacterWalls(const glm::vec2& min, const glm::vec2& max) {
