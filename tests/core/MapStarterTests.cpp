@@ -142,6 +142,25 @@ TEST(MapStarter, TheAreaHoldsTheRegionTheRoadsAndTheLandmarks) {
     EXPECT_TRUE(StarterCells(none, w.land, w.extent, &w.structures).empty());
 }
 
+TEST(MapStarter, TheMazeHasItsEntranceAndItsExitOnTheMap) {
+    const StarterWorld& w = Starter();
+    const std::vector<MapLandmark> marks = LandLandmarks(*w.map, w.land, w.extent, &w.structures);
+    int mazes = 0;
+    for (const LandStructureSite& site : w.structures.sites) {
+        if (site.kind != LandStructureKind::MineMaze) continue;
+        ++mazes;
+        const MineMaze maze = MineMazeOf(site);
+        const auto find = [&](const char* name, MapLandmarkKind kind, glm::vec3 at) {
+            const glm::ivec2 metres(static_cast<int>(std::floor(at.x)), static_cast<int>(std::floor(at.z)));
+            const bool found = std::any_of(marks.begin(), marks.end(), [&](const MapLandmark& m) { return m.name == name && m.kind == kind && m.metres == metres; });
+            EXPECT_TRUE(found) << name << " at " << metres.x << ", " << metres.y;
+        };
+        find("MAZE", MapLandmarkKind::Dungeon, maze.entrance);
+        find("MAZE EXIT", MapLandmarkKind::Site, maze.exit);
+    }
+    EXPECT_EQ(mazes, 1) << "the first map has one goblin mine and one maze under it";
+}
+
 TEST(MapStarter, EveryStarterTexelIsKnownAndTheRestStaysBlank) {
     const StarterWorld& w = Starter();
     MapBaker baker;
