@@ -919,6 +919,10 @@ Since 2026-12-16, for the castle on its spur:
   With none in reach for 10 s, the step is done.
 - A stair of more than 9 m straight out becomes one slanted flight when the hill gives it a foot. A foot that no walk
   reaches is replaced by one on the bot's own floor.
+- Since 2026-12-18: a bot that presses to move and stays within 10 cm for 1 s is pinned (a stair's corner, a
+  portcullis's groove). It steps to one side, the other side each second, and jumps until it moves again. Without this
+  rule, G30's R2 run got pinned on one PC and not on another: which corner pins a body follows from
+  centimetres of its way there, and those centimetres differ from one machine to the next.
 
 The siege matrix on the spur (2026-12-16, one attacker, unopposed, 5 % loss; every run `hashes equal`): R1 49 s,
 R2 about 122 s (4 of 6 runs) or 285 s (2 of 6), R3 57 s, R4 126 s, R5 20 s to the sanctum. In a slow R2 run, pieces of

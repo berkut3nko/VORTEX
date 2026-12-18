@@ -100,6 +100,10 @@ export namespace vortex::net {
         float m_BestDistance = 1.0e9f;
         bool m_HasPath = false;
         uint8_t m_LastButtons = 0;
+        // Pinned: where the feet were a second ago while the bot pressed to move, and for how many seconds in a row they
+        // stayed there.
+        glm::vec3 m_MoveFeet{0.0f};
+        uint32_t m_MoveTick = 0, m_Pinned = 0;
         // A breach or a stair cast in flight.
         uint32_t m_CastTick = 0, m_CheckTick = 0, m_Casts = 0, m_ShotTick = 0, m_SlantTick = 0;
         std::optional<glm::vec3> m_StairsEnd;   ///< the top of the last stairs cast: climbed before the next cast

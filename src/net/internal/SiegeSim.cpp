@@ -941,6 +941,24 @@ namespace vortex::net {
                 in = Follow(client, simulation, Centre(m_Route.sanctum), 1.5f, arrived);
             }
         }
+        // Pinned: a press to move and the feet less than 10 cm on in a second (a corner of a stair, a portcullis's groove). The
+        // walk's own replan finds the same way from there, so the body tries to get free: a step to one side, the side
+        // changed each second, and a jump. Which corner pins a body follows from centimetres of its way there, and those
+        // differ from one machine to the next.
+        const glm::vec3 feet = client.Player().position;
+        if (m_Defend || dead || (in.moveX == 0 && in.moveZ == 0)) {
+            m_MoveTick = m_Tick;
+            m_MoveFeet = feet;
+            m_Pinned = 0;
+        } else if (m_Tick - m_MoveTick >= 60) {
+            m_Pinned = glm::length(feet - m_MoveFeet) < 0.1f ? m_Pinned + 1 : 0;
+            m_MoveTick = m_Tick;
+            m_MoveFeet = feet;
+        }
+        if (m_Pinned > 0 && (in.moveX != 0 || in.moveZ != 0)) {
+            in.moveX = m_Pinned % 2 == 1 ? 127 : -127;
+            if (client.Player().OnGround() && (m_LastButtons & sim::PlayerButton_Jump) == 0) in.buttons |= sim::PlayerButton_Jump;
+        }
         m_LastButtons = in.buttons;
         return in;
     }
