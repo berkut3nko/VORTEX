@@ -184,7 +184,14 @@ export namespace vortex::scene {
         /// [trap-1] a swinging blade or log: hinge about a horizontal axis on a cycle, minPos .. maxPos either side of
         /// hanging (p 0); a ghost while it swings (its hits are the server's: sim::TrapSet).
         Blade = 16,
+        /// [phys-1] one pan of a pair on a chain (interactions.md "Counterweights"): a slide along `axis`, p 0 light .. maxPos
+        /// loaded. The other pan is a mechanism of its own with the mirrored timetable.
+        Scale = 17,
     };
+    /// @brief A kind that sim::StepPuzzles drives from its sensors ([pz-1], [phys-1]).
+    constexpr bool IsPuzzleKind(MechanismKind kind) {
+        return (kind >= MechanismKind::Rune && kind <= MechanismKind::Vane) || kind == MechanismKind::Scale;
+    }
     /// @brief State flags carried in every segment. Locked, Jammed, Freed and Broken stay set once set. Wire format.
     enum MechanismFlag : uint8_t {
         MechanismFlag_Locked = 1,
@@ -198,7 +205,7 @@ export namespace vortex::scene {
         MechanismDesc_Usable = 2,   ///< E acts on it (doors, levers); a portcullis is an Info target
         MechanismDesc_Locked = 4,   ///< spawns with MechanismFlag_Locked
         MechanismDesc_Warded = 8,   ///< damage skips it entirely
-        /// [phys-6] a Portcullis-kind slide that carries players who stand on it (a lift, a moving platform): solid while it
+        /// [phys-6] a Portcullis-kind slide or a scale's pan that carries players who stand on it (a lift, a basket): solid while it
         /// moves, warded, at most sim::kRideMaxSpeedQ (interactions.md "Riding moving mechanisms").
         MechanismDesc_Rideable = 16,
     };
@@ -245,7 +252,7 @@ export namespace vortex::scene {
         /// [mech-5] team lock: only players of this team may use it (0 = no lock, anyone may). A player on no team is
         /// refused by a lock too. Team locks come from the session file only; offline nothing is locked.
         uint8_t ownerTeam = 0;
-        /// [pz-2] A puzzle device's look and rule, as a client shows them (wire: the puzzle block of kinds 7-11).
+        /// [pz-2] A puzzle device's look and rule, as a client shows them (wire: the puzzle block of kinds 7-11 and 17).
         uint8_t element = 0, form = 0;         ///< sim::Element, sim::Form (0-3): the glyph and the hint
         bool inOrder = false;                  ///< Seal: its inputs light in list order
         uint8_t want = 0;                      ///< Vane: the quarter turns (1-4) at which it is lit; else 0

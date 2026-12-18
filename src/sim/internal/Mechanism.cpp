@@ -107,7 +107,7 @@ namespace vortex::sim {
         bool DrivesItsLink(MechanismKind kind) { return kind == MechanismKind::Lever || kind == MechanismKind::Button; }
 
         /// [pz-1] A puzzle device: driven by sim::StepPuzzles, never by a use.
-        bool IsPuzzleDevice(MechanismKind kind) { return kind >= MechanismKind::Rune && kind <= MechanismKind::Vane; }
+        bool IsPuzzleDevice(MechanismKind kind) { return scene::IsPuzzleKind(kind); }
         /// Its p is a glow, not a motion.
         bool IsStill(MechanismKind kind) { return kind == MechanismKind::Rune || kind == MechanismKind::Brazier; }
 
@@ -198,7 +198,8 @@ namespace vortex::sim {
     }
 
     const std::array<uint32_t, 65>& EaseTableFor(const MechanismDesc& desc, const MechanismSegment& segment) {
-        if (IsRideable(desc)) return kEaseSmooth;
+        // [phys-1] The two pans of a scale move as one, whichever way each goes.
+        if (IsRideable(desc) || desc.kind == MechanismKind::Scale) return kEaseSmooth;
         if ((desc.kind == MechanismKind::Portcullis || desc.kind == MechanismKind::Seal) && segment.targetPos > segment.startPos)
             return kEaseSmooth;
         // [trap-1] A pendulum is fastest at the bottom and slowest at its ends; a falling block starts slowly.
@@ -300,7 +301,8 @@ namespace vortex::sim {
         if (driven && usable) return Refuse(why, "a portcullis, a drawbridge, a puzzle device or a trap is not usable");
         if (!driven && !usable) return Refuse(why, "a door, a lever, a button or a winch must be usable");
         if (IsRideable(desc)) {
-            if (desc.kind != MechanismKind::Portcullis) return Refuse(why, "only a portcullis-kind slide is rideable");
+            if (desc.kind != MechanismKind::Portcullis && desc.kind != MechanismKind::Scale)
+                return Refuse(why, "only a portcullis-kind slide or a scale's pan is rideable");
             if ((desc.flags & scene::MechanismDesc_Warded) == 0 || desc.anchorCount != 0) return Refuse(why, "a rideable slide is warded and has no anchors");
             // kEaseSmooth is fastest in its middle: 1.5 times the mean.
             const int64_t range = static_cast<int64_t>(desc.maxPos) - desc.minPos;
@@ -348,8 +350,8 @@ namespace vortex::sim {
         }
         // A rising portcullis leaves the passage: it stays solid so nothing walks into its foot.
         MechanismSegment s;
-        // [pz-1] A seal that sinks leaves its doorway the same way: solid while it goes down.
-        if ((m.desc.kind == MechanismKind::Portcullis || m.desc.kind == MechanismKind::Seal) && EffectiveSegment(m, tick, s) &&
+        // [pz-1] A seal that sinks leaves its doorway the same way: solid while it goes down. [phys-1] So does a scale's gate.
+        if ((m.desc.kind == MechanismKind::Portcullis || m.desc.kind == MechanismKind::Seal || m.desc.kind == MechanismKind::Scale) && EffectiveSegment(m, tick, s) &&
             s.targetPos > s.startPos)
             return physics::Layer::Dynamic;
         return physics::Layer::Rubble;
@@ -670,7 +672,7 @@ namespace vortex::sim {
             EffectiveSegment(*m, tick + 1, newest);
             const uint32_t arrival = newest.startTick + newest.durationTicks;
             if (authority && m->desc.kind != MechanismKind::Lever && m->desc.kind != MechanismKind::Button &&
-                m->desc.kind != MechanismKind::Winch && (!IsPuzzleDevice(m->desc.kind) || m->desc.kind == MechanismKind::Seal) &&
+                m->desc.kind != MechanismKind::Winch && (!IsPuzzleDevice(m->desc.kind) || m->desc.kind == MechanismKind::Seal || m->desc.kind == MechanismKind::Scale) &&
                 !IsTrapDevice(m->desc.kind) &&
                 newest.durationTicks > 0 &&
                 !IsOpening(m->desc, newest.startPos, newest.targetPos) && tick + 1 + kMechanismCrushTicks >= arrival &&
@@ -1194,6 +1196,7 @@ namespace vortex::sim {
             if (m->desc.kind == MechanismKind::Brazier) return "Brazier - lit by fire";
             if (m->desc.kind == MechanismKind::Plate) return "Plate - sinks under a weight";
             if (m->desc.kind == MechanismKind::Vane) return "Vane - turned by a gust";
+            if (m->desc.kind == MechanismKind::Scale) return IsRideable(m->desc) ? "Pulley - load the basket" : "Gate - raised by its counterweight";
             if (m->desc.kind == MechanismKind::Blade) return "Blade - time your pass";
             if (m->desc.kind == MechanismKind::Drop) return "Crumbling stone - keep moving";
             if (IsRideable(m->desc)) return "Lift - step on";

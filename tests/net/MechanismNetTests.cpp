@@ -90,7 +90,7 @@ TEST(Mechanisms, ThePuzzleBlockTravelsWithKindsSevenToEleven) {
     d.minPos = 0;
     d.maxPos = 1024;
     net::Event back;
-    for (const scene::MechanismKind kind : {scene::MechanismKind::Rune, scene::MechanismKind::Brazier, scene::MechanismKind::Plate}) {
+    for (const scene::MechanismKind kind : {scene::MechanismKind::Rune, scene::MechanismKind::Brazier, scene::MechanismKind::Plate, scene::MechanismKind::Scale}) {
         d.kind = kind;
         d.element = 3;
         d.form = 2;

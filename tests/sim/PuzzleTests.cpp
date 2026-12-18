@@ -107,13 +107,15 @@ namespace {
             const uint32_t tick = simulation.Tick();
             simulation.Terrain().FlushBox(sim::PlayerReach(state.position, ctx.tuning));
             sim::PoseMechanisms(simulation, tick, sim::PlayerReach(state.position, ctx.tuning));
+            sim::PushOutOfMechanisms(simulation, tick, state, character, ctx.tuning);
             const sim::PlayerZones zones{&simulation.Zones(), &simulation.World(), tick, static_cast<uint8_t>(1u << 1)};
             sim::StepPlayer(simulation.Physics(), simulation.Terrain(), character, state, input, ctx.tuning, sim::PlayArea{}, zones,
                             simulation.FixedTimeStep());
             const std::vector<sim::SpellTarget> targets = {{1, 1, state.position}};
             sim::RunScheduled(simulation, table, ctx, tick, targets);
             spread.Tick(simulation);
-            const std::array<glm::vec3, 1> feet = {state.position};
+            std::vector<glm::vec3> feet = {state.position};
+            if (twoPlayers) feet.push_back(state.position + glm::vec3(0.6f, 0.0f, 0.0f));
             for (const sim::PuzzleEvent& e : sim::StepPuzzles(simulation, puzzles, tick, feet, sim::kOfflineMechanismLead)) events.push_back(e);
             sim::ShowPuzzleGlyphs(simulation, tick);
             sim::StepMechanisms(simulation, tick, true);
@@ -123,6 +125,8 @@ namespace {
         void Run(int ticks) {
             for (int i = 0; i < ticks; ++i) Tick();
         }
+
+        bool twoPlayers = false;   ///< a second player's feet beside the first one's
 
         /// The player stands at `feet` with a full pool and settles there.
         void Place(const glm::dvec3& feet) {
@@ -457,6 +461,7 @@ TEST(Puzzles, TheDevicesAreDrivenKinds) {
     EXPECT_EQ(static_cast<int>(scene::MechanismKind::Plate), 9);
     EXPECT_EQ(static_cast<int>(scene::MechanismKind::Vane), 11);
     EXPECT_EQ(static_cast<int>(scene::MechanismKind::Seal), 10);
+    EXPECT_EQ(static_cast<int>(scene::MechanismKind::Scale), 17);
 }
 
 TEST(Puzzles, GlyphMaterialsSitAtTheirFixedIds) {
@@ -495,7 +500,7 @@ TEST(Puzzles, TheTemplateStampsTwoRunesAndASeal) {
     EXPECT_TRUE(sim::BuildPuzzleTemplate("rune-pair", s.ids, kVoxel, glm::ivec3(0), s.t));
     sim::PuzzleTemplate none;
     EXPECT_FALSE(sim::BuildPuzzleTemplate("no-such", s.ids, kVoxel, glm::ivec3(0), none));
-    EXPECT_EQ(sim::PuzzleTemplateNames().size(), 11u);
+    EXPECT_EQ(sim::PuzzleTemplateNames().size(), 12u);
     EXPECT_NE(sim::PuzzleTableHash(), 0u);
     EXPECT_EQ(sim::PuzzleTableHash(), sim::PuzzleTableHash());
 }
@@ -1052,6 +1057,123 @@ TEST(Sensors, ABodyWeighsTheSumOfItsDensities) {
     s.Run(60);
     EXPECT_EQ(s.Device(0).count, density);
     EXPECT_TRUE(s.Solved()) << "a crate is an allowed alternate";
+}
+
+// ---- Scales -------------------------------------------------------------------------------------------------------
+
+namespace {
+    /// The pulley of pulley-gate: device 0 is its basket, device 1 its grid (80 kg). Puts `kg` of conjured metal in the basket.
+    void Load(Shrine& s, int kg) {
+        const sim::Sensor& box = s.Device(0).spec.sensor;
+        const glm::ivec3 lo = box.min + glm::ivec3(4, 8, 4);
+        sim::ApplyOp(s.simulation.World(), sim::WorldOp::Box(lo, lo + glm::ivec3(16, 8, 16), 0));
+        // A layer of 8 x 8 voxels of knit: 64 x 2000 / (8 x 512) = 31 kg.
+        if (kg > 0) sim::ApplyOp(s.simulation.World(), sim::WorldOp::Box(lo, lo + glm::ivec3(8, kg / 31, 8), s.ids.knitIron));
+    }
+    size_t Segments(const Shrine& s, size_t i) { return s.simulation.Scene().TryGet<scene::Mechanism>(s.Device(i).entity)->track.count; }
+}
+
+TEST(Scale, HeavierPanGoesDown) {
+    EXPECT_EQ(sim::ScaleSide(101, 80), 1);
+    EXPECT_EQ(sim::ScaleSide(100, 80), 0);
+    EXPECT_EQ(sim::ScaleSide(60, 80), 0);
+    EXPECT_EQ(sim::ScaleSide(59, 80), -1);
+    Shrine s("pulley-gate");
+    ASSERT_TRUE(s.stamped);
+    ASSERT_EQ(s.Device(0).spec.kind, scene::MechanismKind::Scale);
+    ASSERT_EQ(s.Device(1).spec.kind, scene::MechanismKind::Scale);
+    s.Run(60);
+    EXPECT_EQ(s.Pos(0), 0);
+    Load(s, 124);
+    for (int i = 0; i < 240; ++i) {
+        s.Tick();
+        // One chain: both pans are at the same part of their ways at every tick.
+        EXPECT_NEAR(static_cast<double>(s.Pos(0)) / s.MaxPos(0), static_cast<double>(s.Pos(1)) / s.MaxPos(1), 1.5 / s.MaxPos(0)) << i;
+    }
+    EXPECT_EQ(s.Device(0).count, 125u);
+    EXPECT_EQ(s.Pos(0), s.MaxPos(0));
+    EXPECT_EQ(s.Pos(1), s.MaxPos(1));
+    EXPECT_FALSE(s.Solved()) << "the grid is open, the plate behind it is not stood on";
+    // One player is no match for the grid; with two it is.
+    Load(s, 0);
+    s.Run(240);
+    EXPECT_EQ(s.Pos(0), 0);
+    s.Place(s.Device(0).spec.middle);
+    s.Run(120);
+    EXPECT_EQ(s.Device(0).count, sim::kPlayerWeight);
+    EXPECT_EQ(s.Pos(0), 0);
+    s.twoPlayers = true;
+    s.Run(240);
+    EXPECT_EQ(s.Device(0).count, 2 * sim::kPlayerWeight);
+    EXPECT_EQ(s.Pos(0), s.MaxPos(0));
+}
+
+TEST(Scale, ConjuredWeightExpires) {
+    Shrine s("pulley-gate");
+    ASSERT_TRUE(s.stamped);
+    s.Place(s.t.solution[0].stand);
+    ASSERT_EQ(s.Cast(sim::kBarricadeWave, s.t.solution[0].aim).refusal, sim::SpellRefusal::None);
+    s.Run(300);
+    EXPECT_GT(s.Device(0).count, 100u);
+    EXPECT_EQ(s.Pos(1), s.MaxPos(1));
+    s.Run(1500);
+    EXPECT_EQ(s.Device(0).count, 0u);
+    EXPECT_EQ(s.Pos(0), 0);
+    EXPECT_EQ(s.Pos(1), 0) << "the grid is down again";
+}
+
+TEST(Scale, DeadbandStopsTwitching) {
+    Shrine s("pulley-gate");
+    ASSERT_TRUE(s.stamped);
+    Load(s, 124);
+    s.Run(60);
+    // 93 kg against 80: the pans stop where they are, once, and stay.
+    Load(s, 93);
+    s.Run(30);
+    const int16_t basket = s.Pos(0), grid = s.Pos(1);
+    const size_t segments = Segments(s, 0);
+    EXPECT_GT(basket, 0);
+    EXPECT_LT(basket, s.MaxPos(0));
+    const uint32_t newest = s.simulation.Scene().TryGet<scene::Mechanism>(s.Device(0).entity)->track.Newest().startTick;
+    s.Run(600);
+    EXPECT_EQ(s.Pos(0), basket);
+    EXPECT_EQ(s.Pos(1), grid);
+    EXPECT_EQ(Segments(s, 0), segments);
+    EXPECT_EQ(s.simulation.Scene().TryGet<scene::Mechanism>(s.Device(0).entity)->track.Newest().startTick, newest);
+}
+
+// The grid is solid while it rises; a stop half way and the fall push out who stands in the doorway.
+TEST(Scale, NobodyStaysInTheGrid) {
+    Shrine s("pulley-gate");
+    ASSERT_TRUE(s.stamped);
+    const auto grid = [&] { return s.simulation.Scene().TryGet<scene::Mechanism>(s.Device(1).entity); };
+    const glm::dvec3 doorway(s.Device(1).spec.middle.x, kG * kVoxel, s.Device(1).spec.middle.z);
+    Load(s, 124);
+    s.Run(40);
+    ASSERT_TRUE(sim::IsMoving(*grid(), s.simulation.Tick()));
+    EXPECT_EQ(sim::MechanismLayer(*grid(), s.simulation.Tick()), physics::Layer::Dynamic) << "nobody walks through the bars";
+    s.Run(200);
+    const auto inside = [&] {
+        const double bottom = kG * kVoxel + s.Pos(1) / 128.0;
+        return std::abs(s.state.position.z - doorway.z - 0.125) < 0.4 && std::abs(s.state.position.x - doorway.x) < 0.7 && s.state.position.y + 1.7 > bottom;
+    };
+    // It falls on the player, and stops half way.
+    s.Place(doorway);
+    Load(s, 0);
+    s.Run(100);
+    Load(s, 93);
+    s.Run(30);
+    EXPECT_GT(s.Pos(1), 0);
+    EXPECT_LT(s.Pos(1), s.MaxPos(1));
+    EXPECT_FALSE(inside()) << "z " << s.state.position.z - doorway.z;
+    // It comes down for good.
+    Load(s, 124);
+    s.Run(240);
+    s.Place(doorway);
+    Load(s, 0);
+    s.Run(300);
+    EXPECT_EQ(s.Pos(1), 0);
+    EXPECT_FALSE(inside()) << "z " << s.state.position.z - doorway.z;
 }
 
 TEST(Puzzles, AVaneTurnsAQuarterForEachWind) {

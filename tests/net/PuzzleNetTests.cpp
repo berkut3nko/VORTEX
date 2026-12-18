@@ -65,7 +65,7 @@ namespace {
         const uint32_t tick = server.TickNumber();
         const uint8_t slot = bot.client->Slot();
         for (const auto [e, m, id] : server.SimulationOf(slot).Scene().Registry().view<const scene::Mechanism, const scene::NetId>().each()) {
-            if (m.desc.kind < scene::MechanismKind::Rune || m.desc.kind > scene::MechanismKind::Vane) continue;
+            if (!scene::IsPuzzleKind(m.desc.kind)) continue;
             const scene::Entity copy = bot.client->CopyOf(id.value);
             const scene::Mechanism* c = copy != scene::kNoEntity ? bot.simulation->Scene().TryGet<scene::Mechanism>(copy) : nullptr;
             EXPECT_NE(c, nullptr) << "no copy of device " << id.value;
@@ -345,5 +345,32 @@ TEST(PuzzleSession, ABotRunsTheTimedGateWithItsDash) {
     f.Passes(120);
     pilot = std::make_shared<net::PuzzlePilot>(0, t);
     EXPECT_TRUE(Until(f, [&] { return f.server.PuzzleSolved(site.key); }, 3600)) << f.server.PuzzleLine();
+    EXPECT_FALSE(f.server.Failed());
+}
+
+// [phys-1] A bot loads the basket of pulley-gate with a wall and goes through under the grid; a second client sees both pans move.
+TEST(PuzzleSession, ABotRaisesTheGridWithAConjuredWeight) {
+    Field f(Settings(), Lossy());
+    ASSERT_TRUE(f.started);
+    const net::PuzzleSiteDesc site{"pulley-gate", 12, glm::ivec3(80, kGround, -80)};
+    const sim::PuzzleTemplate t = Template(site);
+    f.server.SetPuzzles(std::array{site});
+    std::shared_ptr<net::PuzzlePilot> pilot;
+    Field::Bot& a = f.AddBot([&](Field::Bot& b) { return pilot ? pilot->Next(*b.client, *b.simulation) : sim::PlayerInput{}; });
+    Field::Bot& b = f.AddBot(Stand);
+    ASSERT_TRUE(f.Join());
+    ASSERT_TRUE(f.server.TeleportPlayer(a.client->Slot(), Beside(site)));
+    ASSERT_TRUE(f.server.TeleportPlayer(b.client->Slot(), Beside(site, 2.0f)));
+    ASSERT_TRUE(Until(f, [&] { return f.server.PuzzleBuilt(site.key); })) << f.server.PuzzleLine();
+    ASSERT_TRUE(f.server.TeleportPlayer(a.client->Slot(), Spot(t.region.spawn)));
+    f.Passes(120);
+    pilot = std::make_shared<net::PuzzlePilot>(0, t);
+    EXPECT_TRUE(Until(f, [&] { return f.server.PuzzleSolved(site.key); }, 1500)) << f.server.PuzzleLine();
+    f.Passes(240);   // the seal and the grid come to rest
+    ASSERT_TRUE(f.Settle());
+    for (const Field::Bot* bot : {&a, &b}) {
+        EXPECT_EQ(DevicesAgree(f.server, *bot), 4u);
+        f.ExpectSameWorld(*bot);
+    }
     EXPECT_FALSE(f.server.Failed());
 }

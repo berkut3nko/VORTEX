@@ -20,6 +20,10 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[phys-1] the scale (2026-12-17, branch `feature/mech-riding`):** built, reviewed by an assistant, not by the owner; owner
+  check 89 (its last shrine). 2 pans on one chain: the heavier one sinks and raises the other one. Players, bodies and conjured matter
+  weigh, so a conjured wall is a weight that expires. The puzzle template `pulley-gate` is the 12th; gates G34 and G37 solve
+  it. No protocol change. [design/interactions.md](design/interactions.md) "Counterweights, balances, pulleys".
 - **[tower-4] the dragon fight on the summit tower (2026-12-17, branch `feature/boss-fight`):** built, reviewed by an assistant, not by the
   owner; owner check 91, gate G42. The owner: "dragon will flight around tower and attach to edges of tower, some times stand on on top to charge
   powerfull attack compelling player to active jump with spells and dash". The server's dragon flies its lap and burns strips of the floor, clings to the rim to
@@ -607,8 +611,8 @@ stage 5 of [design/fog.md](design/fog.md). [pz-1] to [pz-4] built ("Now" names t
 7. **[ascent-1] and [ascent-2] The summit tower as a quest: seals and timed elements on the spiral's trial turn**
    (5-6 d), after `feature/tower-harder` merges.
 8. **[fog-5] Puzzle fog** and **[eye-3] dark chambers** (3-4 d), after the review of [fog-1] and its UHD 620 numbers (owner check 42).
-9. **[pz-4] More kinds of puzzle**: built 2026-12-16 ("Now"). **[site-2] with [pz-5]**: built 2026-12-17 ("Now"). Then
-   **[trap-2], [phys-1]**: spikes, slits and blades, the scale (about 5 d).
+9. **[pz-4] More kinds of puzzle**: built 2026-12-16 ("Now"). **[site-2] with [pz-5]**: built 2026-12-17 ("Now"). [phys-1],
+   the scale: built 2026-12-17 ("Now"). Then **[trap-2]**: spikes, slits and blades (about 3 d).
 10. **[phys-6] Riding moving mechanisms**: built 2026-12-17 ("Now"). Then **[ascent-3]** the moving platform and the
    combined storey (3-4 d).
 11. **[trap-3], [site-3], [phys-2], [phys-3], [phys-4], [site-4], [site-5]**: disarms and trap rooms, beacons and
@@ -778,7 +782,7 @@ never been measured.
 
 ## State
 
-Tests: **1966** in ctest: 1958 GoogleTest cases (9 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1969** in ctest: 1961 GoogleTest cases (9 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is

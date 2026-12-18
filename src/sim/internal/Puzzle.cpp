@@ -121,6 +121,30 @@ namespace vortex::sim {
         /// A vane at `p` stands at its wanted quarter (4 and 0 are the same).
         bool AtWanted(const scene::Mechanism& m, int16_t p) { return p % 4096 == (m.desc.want * 1024) % 4096; }
 
+        /// [phys-1] Both pans of a scale get one move: `side` 1 to their ends, -1 back, 0 a stop where they are at `start`.
+        void DriveScale(Simulation& simulation, PuzzleDevice& a, PuzzleDevice& b, int side, uint32_t start, std::vector<MechanismChange>* changes) {
+            scene::Mechanism* ma = simulation.Scene().TryGet<scene::Mechanism>(a.entity);
+            scene::Mechanism* mb = simulation.Scene().TryGet<scene::Mechanism>(b.entity);
+            if (!ma || !mb || ma->track.count == 0 || mb->track.count == 0) return;
+            const uint32_t begin = std::max({start, ma->track.Newest().startTick + 1, mb->track.Newest().startTick + 1});
+            const int16_t from = PositionAt(*ma, begin);
+            const int16_t to = side > 0 ? ma->desc.maxPos : side < 0 ? int16_t{0} : from;
+            if (to == ma->track.Newest().targetPos) return;
+            // The second pan follows the first: rounded once, so both rest at the same part of their ways.
+            const auto other = [&](int16_t p) { return static_cast<int16_t>(int32_t{p} * mb->desc.maxPos / ma->desc.maxPos); };
+            // A stop takes a tick too: only a move that arrives pushes out who stands in the pan's way.
+            const uint16_t ticks = std::max<uint16_t>(SegmentDuration(from, to, ma->desc), 1);
+            PushSegment(ma->track, {begin, from, to, ticks, 0});
+            PushSegment(mb->track, {begin, PositionAt(*mb, begin), other(to), ticks, 0});
+            a.shown = to;
+            b.shown = other(to);
+            for (auto [m, d] : {std::pair{ma, &a}, std::pair{mb, &b}}) {
+                m->lastDecisionTick = start;
+                m->anyDecision = true;
+                if (changes) changes->push_back({d->entity, m->track.Newest()});
+            }
+        }
+
         // ---- The templates ----------------------------------------------------------------------------------------
 
         std::shared_ptr<voxel::VoxelModel> MakeModel(const glm::ivec3& size, const char* name, auto solid) {
@@ -163,6 +187,10 @@ namespace vortex::sim {
                 case scene::MechanismKind::Plate:
                     return y == size.y - 1 && std::min({x, z, size.x - 1 - x, size.z - 1 - z}) == 2;
                 case scene::MechanismKind::Vane: return std::abs(2 * x + 1 - size.x) <= 2 && y >= size.y / 2 + 2;
+                case scene::MechanismKind::Scale:
+                    // A ring on a basket's floor; a band across a grid, which is thin.
+                    if (size.z < 4) return y == size.y / 8 * 4;
+                    return y == 1 && std::min({x, z, size.x - 1 - x, size.z - 1 - z}) == 2;
                 default: return false;
             }
         }
@@ -390,6 +418,57 @@ namespace vortex::sim {
                 wind.max = At(x + 0.75, y + 0.75, z + 1.0);
                 wind.holdTicks = 0;
                 return Device(std::move(tm), scene::MechanismKind::Vane, Element::Pressure, Form::Plume, wind, Metres(x, y, z));
+            }
+
+            /// [phys-1] A pulley: a basket `side` metres square that hangs low over the floor and sinks onto it, and a grid of iron bars that it
+            /// raises by its own height in the same time (a block and tackle). `gateKg`: what the grid pulls with. No pit lies
+            /// under the basket: a conjured wall would not run down into one.
+            uint32_t PulleyGate(double x, double z, double side, double gateX, double gateZ, double gateWidth, double gateHeight, uint16_t gateKg) {
+                constexpr double kHang = 0.25, kSink = 0.25, kChain = 5.125, kYoke = 2.5;
+                const double half = side / 2.0;
+                Box(x - half, -0.75, z - half, x + half, 0.0, z + half, m.bedrock);
+                const auto ticks = static_cast<uint16_t>(std::lround(gateHeight * 60.0));   // the grid: 1 m/s
+                const glm::ivec3 size(V(side), V(kChain), V(side));
+                TemplateMechanism basket;
+                basket.model = MakeModel(size, "basket", [&](int xx, int y, int zz) {
+                    if (IsGlyph(scene::MechanismKind::Scale, Form::Burst, size, xx, y, zz)) return uint8_t{0};
+                    if (y < 2) return m.planks;
+                    // Four rods to a yoke, and one chain from its middle up into the beam.
+                    const bool corner = (xx == 0 || xx == size.x - 1) && (zz == 0 || zz == size.z - 1);
+                    const bool yoke = xx == zz || xx == size.x - 1 - zz, chain = std::abs(2 * xx + 1 - size.x) <= 1 && std::abs(2 * zz + 1 - size.z) <= 1;
+                    return (y < V(kYoke) && corner) || (y == V(kYoke) && yoke) || (y > V(kYoke) && chain) ? m.iron : uint8_t{0};
+                });
+                basket.spawnVoxel = At(x - half, kHang, z - half);
+                basket.desc.axis = 3;
+                basket.desc.maxPos = static_cast<int16_t>(V(kSink) * 16);
+                basket.desc.openTicks = basket.desc.closeTicks = ticks;
+                Sensor load;
+                load.kind = SensorKind::Weight;
+                // Not the floor's own layer: a film of ice under the basket is no load. Feet on the sunk basket are above it.
+                load.min = At(x - half, 0.125, z - half);
+                load.max = At(x + half, 2.0, z + half);
+                const uint32_t a = Device(std::move(basket), scene::MechanismKind::Scale, Element::Metal, Form::Burst, load, Metres(x, kHang + 0.25, z));
+                TemplateMechanism& pan = t.region.mechanisms.back();
+                pan.desc.blockBox = pan.desc.useBox = pan.desc.hingeBox = {glm::ivec3(0), glm::ivec3(size.x, 2, size.z)};
+                pan.desc.flags |= scene::MechanismDesc_Rideable;
+
+                const glm::ivec3 grid(V(gateWidth), V(gateHeight), std::max(1, V(0.25)));
+                TemplateMechanism gate;
+                gate.model = MakeModel(grid, "pulley grid", [&](int xx, int y, int zz) {
+                    if (IsGlyph(scene::MechanismKind::Scale, Form::Burst, grid, xx, y, zz)) return uint8_t{0};
+                    return xx % 3 == 0 || y % 4 == 0 ? m.iron : uint8_t{0};
+                });
+                gate.spawnVoxel = At(gateX - gateWidth / 2.0, 0.0, gateZ);
+                gate.desc.axis = 2;
+                gate.desc.maxPos = static_cast<int16_t>(grid.y * 16);
+                gate.desc.openTicks = gate.desc.closeTicks = ticks;
+                Sensor none;
+                none.kind = SensorKind::Weight;
+                const uint32_t b = Device(std::move(gate), scene::MechanismKind::Scale, Element::Metal, Form::Burst, none, Metres(gateX, gateHeight / 2.0, gateZ));
+                t.devices[a].pan = static_cast<int32_t>(b);
+                t.devices[b].pan = static_cast<int32_t>(a);
+                t.devices[b].ownKg = gateKg;
+                return a;
             }
 
             /// The seal: a granite slab filling the doorway of GateWall, 0.5 m thick; it sinks 2.5 m into its slot in 1.5 s.
@@ -697,6 +776,35 @@ namespace vortex::sim {
             b.Views(b.Metres(0.0, 0.0, 5.0), b.Metres(-0.5, 3.0, 5.0), b.Metres(-2.0, 1.5, -3.0));
         }
 
+        /// pulley-gate: a basket on a chain raises the grid of a cell; the plate in the cell opens the seal. Conjured metal in
+        /// the basket is a weight that expires: go through in time.
+        void PulleyGateCourt(Builder& b) {
+            const voxel::WorldMaterials& m = b.m;
+            constexpr double kX = 4.25;   // the cell's middle
+            b.Pad(-7.0, -9.0, 7.0, 7.0);
+            b.GateWall(6.0);
+            // The cell against the north wall: stone over bedrock, 2 m wide inside, with its roof.
+            b.Box(kX - 1.75, 0.0, -4.75, kX + 1.75, 3.5, -1.75, m.granite);
+            b.Box(kX - 1.5, 0.0, -4.75, kX + 1.5, 3.25, -1.75, m.bedrock);
+            // Its front, high enough for the raised grid: bedrock round the slot, stone before it.
+            b.Box(kX - 1.75, 0.0, -2.25, kX + 1.75, 5.0, -1.25, m.granite);
+            b.Box(kX - 1.5, 0.0, -2.25, kX + 1.5, 4.75, -1.5, m.bedrock);
+            b.Box(kX - 1.0, 0.0, -4.75, kX + 1.0, 2.75, -2.25, 0);
+            b.Box(kX - 0.75, 0.0, -2.25, kX + 0.75, 2.25, -1.25, 0);
+            b.Box(kX - 0.75, 2.25, -1.75, kX + 0.75, 4.5, -1.5, 0);
+            // The beam the chain runs over, from the basket to the cell's front.
+            b.Box(-5.5, 0.0, -1.75, -5.25, 5.0, -1.25, m.oakIron);
+            b.Box(-5.5, 5.0, -1.75, kX + 0.5, 5.5, -1.25, m.oakIron);
+            const auto basket = b.PulleyGate(-3.5, -1.5, 3.0, kX, -1.75, 1.5, 2.25, 80);
+            const auto plate = static_cast<uint8_t>(b.StepPlate(Element::Metal, Form::Burst, kX, -3.5, 0));
+            b.t.region.lights.push_back({b.Metres(kX, 2.25, -4.25), glm::vec3(1.0f, 0.75f, 0.5f), 3.0f, 5.0f});
+            b.Seal({plate});
+            b.Cast(b.Metres(-1.5, 0.0, 3.5), kBarricadeWave, b.Metres(-1.75, 0.0, -1.5), 240, static_cast<int32_t>(basket));
+            b.Walk(b.Metres(kX, 0.0, 1.0), 10);
+            b.Walk(b.Metres(kX, 0.0, -3.5), 60, plate);
+            b.Views(b.Metres(0.0, 0.0, 5.0), b.Metres(0.0, 4.0, 6.5), b.Metres(0.0, 1.5, -2.5));
+        }
+
         // ---- The puzzles of the land's structures: the matter of their devices alone, the hall is the land's -----------
 
         constexpr uint16_t kOrderHold = 2700, kScreenHold = 3600;
@@ -794,7 +902,7 @@ namespace vortex::sim {
         }
 
         using BuildFn = void (*)(Builder&);
-        constexpr std::array<std::pair<std::string_view, BuildFn>, 11> kTemplates = {{{"rune-pair", RunePair},
+        constexpr std::array<std::pair<std::string_view, BuildFn>, 12> kTemplates = {{{"rune-pair", RunePair},
                                                                                     {"brazier-ring", BrazierRing},
                                                                                     {"frozen-channel", FrozenChannel},
                                                                                     {"weight-plate", WeightPlate},
@@ -804,7 +912,8 @@ namespace vortex::sim {
                                                                                      {"mould", Mould},
                                                                                      {"shatter-seal", ShatterSeal},
                                                                                      {"burn-way", BurnWay},
-                                                                                     {"old-ice-key", OldIceKey}}};
+                                                                                     {"old-ice-key", OldIceKey},
+                                                                                     {"pulley-gate", PulleyGateCourt}}};
     }
 
     const char* ToString(SensorKind kind) {
@@ -924,6 +1033,11 @@ namespace vortex::sim {
             if (v.x >= min.x && v.y >= min.y && v.z >= min.z && v.x < max.x && v.y < max.y && v.z < max.z) ++count;
         }
         return count;
+    }
+
+    int ScaleSide(uint32_t first, uint32_t second) {
+        if (first > second + kScaleDeadband) return 1;
+        return second > first + kScaleDeadband ? -1 : 0;
     }
 
     bool SensorHolds(const Sensor& sensor, uint32_t count) {
@@ -1121,7 +1235,7 @@ namespace vortex::sim {
                     mix(static_cast<int64_t>(d.sensor.kind));
                     mixV(d.sensor.min);
                     mixV(d.sensor.max);
-                    for (const int v : {int{d.sensor.threshold}, int{d.sensor.holdTicks}, int{d.sensor.armTicks}, int{d.fuel}}) mix(v);
+                    for (const int v : {int{d.sensor.threshold}, int{d.sensor.holdTicks}, int{d.sensor.armTicks}, int{d.fuel}, int{d.pan}, int{d.ownKg}}) mix(v);
                     mixV(d.fuelMin);
                     mixV(d.fuelMax);
                     for (const uint8_t input : d.inputs) mix(input);
@@ -1154,6 +1268,7 @@ namespace vortex::sim {
             case scene::MechanismKind::Brazier: shape = "BRAZIER"; break;
             case scene::MechanismKind::Plate: shape = "PLATE"; break;
             case scene::MechanismKind::Vane: shape = "VANE"; break;
+            case scene::MechanismKind::Scale: shape = "PULLEY"; break;
             default: break;
         }
         return std::string(kElement[static_cast<size_t>(element) & 3]) + " " + shape;
@@ -1198,7 +1313,17 @@ namespace vortex::sim {
         }
         for (const PuzzleDeviceSpec& d : t.devices) {
             const glm::ivec3 extent = d.sensor.max - d.sensor.min;
-            if (d.kind != scene::MechanismKind::Seal &&
+            if (d.kind == scene::MechanismKind::Scale) {
+                // A pair: each names the other, and an empty box feels nothing.
+                const auto pair = static_cast<size_t>(d.pan);
+                if (d.pan < 0 || pair >= t.devices.size() || t.devices[pair].kind != d.kind || &t.devices[pair] == &d ||
+                    t.devices[pair].pan != static_cast<int32_t>(&d - t.devices.data()) || d.sensor.kind != SensorKind::Weight) {
+                    Log::Error("Puzzle: {}: a scale without its other pan", t.name);
+                    return false;
+                }
+            }
+            const bool feels = d.kind != scene::MechanismKind::Seal && !(d.kind == scene::MechanismKind::Scale && extent == glm::ivec3(0));
+            if (feels &&
                 (glm::any(glm::lessThanEqual(extent, glm::ivec3(0))) || glm::any(glm::greaterThan(extent, glm::ivec3(kSensorMaxExtent))))) {
                 Log::Error("Puzzle: {}: a sensor box of {} x {} x {} voxels (1..{} per axis)", t.name, extent.x, extent.y, extent.z, kSensorMaxExtent);
                 return false;
@@ -1487,11 +1612,27 @@ namespace vortex::sim {
                     }
                     continue;
                 }
+                if (d.spec.kind == scene::MechanismKind::Scale) {
+                    if (d.spec.sensor.max != d.spec.sensor.min) TestDevice(simulation, puzzles, d, tick, feet);
+                    continue;
+                }
                 TestDevice(simulation, puzzles, d, tick, feet);
                 if (site.solved) d.lit = true;
                 else if (d.holds && !d.spent && tick >= d.holdSince + s.armTicks) d.lit = true;
                 else if (!d.holds && d.lit && tick >= d.lastHeld + s.holdTicks) d.lit = false;
                 Refuel(simulation, site, d, tick, feet, ops);
+            }
+
+            // [phys-1] The scales, once their loads are tested: the first pan of each pair decides for both. A solved site's
+            // stay at their ends.
+            for (uint32_t i = 0; i < site.devices.size(); ++i) {
+                PuzzleDevice& a = site.devices[i];
+                if (a.spec.kind != scene::MechanismKind::Scale || a.spec.pan < static_cast<int32_t>(i)) continue;
+                PuzzleDevice& b = site.devices[static_cast<size_t>(a.spec.pan)];
+                if (site.solved || std::max(a.lastPresence, b.lastPresence) == tick)
+                    DriveScale(simulation, a, b, site.solved ? 1 : ScaleSide(a.count + a.spec.ownKg, b.count + b.spec.ownKg), start, changes);
+                const scene::Mechanism* m = simulation.Scene().TryGet<scene::Mechanism>(a.entity);
+                a.lit = b.lit = m && a.shown == m->desc.maxPos;
             }
 
             // 2. Seals: a wrong order puts every input of an ordered one out; every input lit opens it, for good (until its
@@ -1537,7 +1678,7 @@ namespace vortex::sim {
                 PuzzleDevice& d = site.devices[i];
                 if (d.spec.kind == scene::MechanismKind::Seal) continue;
                 if (d.lit != (was[i] != 0)) events.push_back({d.lit ? PuzzleEvent::Kind::Lit : PuzzleEvent::Kind::Dark, site.key, i, tick});
-                if (d.spec.kind == scene::MechanismKind::Vane) continue;
+                if (d.spec.kind == scene::MechanismKind::Vane || d.spec.kind == scene::MechanismKind::Scale) continue;
                 const scene::Mechanism* m = simulation.Scene().TryGet<scene::Mechanism>(d.entity);
                 if (!m) continue;
                 const Sensor& s = d.spec.sensor;
@@ -1645,7 +1786,7 @@ namespace vortex::sim {
 
     namespace {
         bool HasGlyph(scene::MechanismKind kind) {
-            return kind >= scene::MechanismKind::Rune && kind <= scene::MechanismKind::Vane && kind != scene::MechanismKind::Seal;
+            return scene::IsPuzzleKind(kind) && kind != scene::MechanismKind::Seal;
         }
 
         /// The middle of a device at rest, world metres.

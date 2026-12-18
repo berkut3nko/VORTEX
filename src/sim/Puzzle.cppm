@@ -51,6 +51,8 @@ export namespace vortex::sim {
     inline constexpr uint32_t kPresenceTestTicks = 6;
     /// @brief The default ticks a condition must hold before its device acts (a debounce).
     inline constexpr uint8_t kSensorArmTicks = 6;
+    /// @brief [phys-1] The weight difference that moves a scale, kg: a quarter of a player.
+    inline constexpr uint32_t kScaleDeadband = 20;
     /// @brief A player's weight on a Weight sensor, kg.
     inline constexpr uint32_t kPlayerWeight = 80;
     /// @brief Cold voxels in a brazier's bowl that put it out at once.
@@ -101,6 +103,8 @@ export namespace vortex::sim {
     bool WindMeets(const ZoneSet& zones, uint32_t tick, const glm::ivec3& min, const glm::ivec3& max);
     /// @brief The feet inside the box (each foot quantised to its voxel first, so every side agrees).
     uint32_t CountFeet(std::span<const glm::vec3> feet, float voxelSize, const glm::ivec3& min, const glm::ivec3& max);
+    /// @brief [phys-1] Where a scale goes for the loads of its two pans: 1 the first one sinks, -1 the second, 0 it stops.
+    int ScaleSide(uint32_t first, uint32_t second);
     /// @brief The condition of `sensor` for a count: Clear holds at 0, Wind at 1 or more, the others at the threshold.
     bool SensorHolds(const Sensor& sensor, uint32_t count);
 
@@ -111,7 +115,9 @@ export namespace vortex::sim {
         Element element = Element::Thermal;
         Form form = Form::Flow;
         uint32_t mechanism = 0;
-        Sensor sensor;                                  ///< every kind but a seal
+        Sensor sensor;                                  ///< every kind but a seal (a scale's pan: Weight, or an empty box)
+        int32_t pan = -1;                               ///< [phys-1] Scale only: the device index of the other pan
+        uint16_t ownKg = 0;                             ///< [phys-1] Scale only: what the pan itself pulls with
         std::vector<uint8_t> inputs;                    ///< Seal only: its `requires` list, indices of devices that are no seal
         glm::ivec3 fuelMin{0}, fuelMax{0};              ///< matter that wears and comes back (a brazier's timber, a face's dais), world voxels [min, max)
         uint8_t fuel = 0;                               ///< its id; 0: none
@@ -162,7 +168,7 @@ export namespace vortex::sim {
     };
 
     /// @brief The template names, in order ("rune-pair", "brazier-ring", "frozen-channel", "weight-plate", "vane-shaft",
-    /// "vault-of-three", "timed-run", "mould", "shatter-seal", "burn-way", "old-ice-key").
+    /// "vault-of-three", "timed-run", "mould", "shatter-seal", "burn-way", "old-ice-key", "pulley-gate").
     std::span<const std::string_view> PuzzleTemplateNames();
     /**
      * @brief Builds template `name` with its floor's middle at voxel `origin` (a level pad, cleared 7 m up and founded
@@ -321,7 +327,7 @@ export namespace vortex::sim {
     /**
      * @brief One tick of the puzzles (after the spells and the spread step, before StepMechanisms): tests the sensors
      * that are due (a voxel sensor when a chunk under its box changed, Wind every tick, Presence and Weight every
-     * kPresenceTestTicks), drives each device toward its end (lit after `armTicks` of the condition, dark `holdTicks`
+     * kPresenceTestTicks), moves each scale toward its heavier pan ([phys-1]), drives each other device toward its end (lit after `armTicks` of the condition, dark `holdTicks`
      * after it stops; a vane by a quarter for a wind that starts while it stands), puts out the inputs of an ordered seal
      * lit in a wrong order, opens each seal whose inputs are all lit, lays the worn matter of a dark device again, makes the
      * crate of each hatch that has none (`Puzzles::crates`; with replication only when TakePieceSlot gives a slot), and keeps the

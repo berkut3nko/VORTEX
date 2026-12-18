@@ -1,6 +1,7 @@
 module;
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 #include <array>
@@ -245,7 +246,19 @@ namespace vortex::sim::castplan {
         physics::PhysicsWorld& physics = simulation.Physics();
         for (const scene::Entity e : near) {
             const scene::RigidBody* rigid = simulation.Scene().TryGet<scene::RigidBody>(e);
-            if (rigid != nullptr && physics.IsValid(rigid->body)) bodies.push_back(physics.GetBounds(rigid->body));
+            if (rigid == nullptr || !physics.IsValid(rigid->body)) continue;
+            // A scale's basket hangs on rods and a chain: matter forms between them, so only its floor counts.
+            const scene::Mechanism* m = simulation.Scene().TryGet<scene::Mechanism>(e);
+            if (m != nullptr && m->desc.kind == scene::MechanismKind::Scale) {
+                const MechanismPose pose = PoseAt(*m, PositionAt(*m, simulation.Tick()), static_cast<float>(vs));
+                const auto corner = [&](const glm::ivec3& v) {
+                    return glm::vec3(pose.position + glm::dvec3(pose.rotation * (glm::vec3(v - m->modelOffset) * static_cast<float>(vs))));
+                };
+                const glm::vec3 a = corner(m->desc.blockBox.min), b = corner(m->desc.blockBox.max);
+                bodies.emplace_back(glm::min(a, b), glm::max(a, b));
+                continue;
+            }
+            bodies.push_back(physics.GetBounds(rigid->body));
         }
     }
 
