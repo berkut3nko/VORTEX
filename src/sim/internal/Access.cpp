@@ -1054,7 +1054,7 @@ namespace vortex::sim {
     }
 
     std::optional<AccessReport> CheckCastleAccess(std::shared_ptr<const voxel::LandMap> map, const voxel::LandGeneratorSettings& land, bool event,
-                                                  const std::function<void(Simulation&, std::span<const scene::Entity>)>& fault) {
+                                                  const std::function<void(Simulation&, AccessSetup&)>& edit) {
         if (!map) return std::nullopt;
         const voxel::FortPlan plan = voxel::PlanFort(*map, land);
         if (!plan.placed) return std::nullopt;
@@ -1077,8 +1077,8 @@ namespace vortex::sim {
             const std::array levers = {made[1], made[3]};
             ShutCastleGates(simulation, levers, simulation.Tick() + kSettleTicks, kOfflineMechanismLead, changes);
         }
-        if (fault) fault(simulation, made);
         AccessSetup setup = CastleAccess(simulation, plan, castle, made, event);
+        if (edit) edit(simulation, setup);
         return CheckAccess(simulation, setup.devices, setup.publicPlaces, setup.rooms, setup.settings, setup.exceptions);
     }
 }

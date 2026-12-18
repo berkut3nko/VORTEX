@@ -772,8 +772,8 @@ Outside its event Hollowkeep is a place to explore, so nobody stays shut out or 
   0.75 m thick (`voxel::kGateTowerShell`): at 1 m the ring round the stair was 0.5 m wide, and no player got in.
 - **The drain's room.** Its stair stands 1.25 m from the wall where the drain comes in, and 0.75 m from the other walls, so
   a player walks round it.
-- **Open fault.** The second terrace narrows to nothing at the corner of G2's north tower. Nobody walks from its south half to its
-  north half (the old gate, the drain's stair) without a jump. The access check reports it as 1 fault.
+- **The bastion at G2's north tower.** The second terrace narrows to nothing at the tower's corner. A bastion 7 m long carries a way
+  1.6 m wide round it, so the terrace's north half (the old gate, the drain's stair) is in reach on foot.
 - **The proof.** `sim::CheckCastleAccess` walks to every device and room (mechanisms.md "The access check").
 
 ### Crates, barrels and movable objects (48 props)

@@ -24,8 +24,8 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
   check 97. The owner: "make sure that all is accessible( have a lot of issues with gates levers in castle)". No player got
   from a gate tower's ground door to its levers: the ring round the stair was 0.5 m wide. It is 0.75 m now. Outside
   the event the castle's gates start open and open again after 30 s. Each prompt names its gate, and a gilt band leads from
-  each lever to its gate. `vortex_server --access-check` walks a real player to every gate, lever, bar and door
-  of the world map. Open: the north half of the second terrace has no way on foot, so the check reports 1 fault
+  each lever to its gate. A bastion at G2's north tower joins the 2 halves of the second terrace.
+  `vortex_server --access-check` (gate G47) walks a real player to every gate, lever, bar and door of the world map
   ([design/castle-siege.md](design/castle-siege.md) "The open castle"). [design/mechanisms.md](design/mechanisms.md) "The access check".
 - **[foe-5] the smugglers' loot (2026-12-16, branch `feature/foe-roving`):** built, reviewed by an assistant, not by the
   owner; owner check 88. The leader's fall gives a tally and a key to every player near who hurt the gang. The key opens
@@ -739,7 +739,7 @@ never been measured.
 
 ## State
 
-Tests: **1897** in ctest: 1889 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
+Tests: **1896** in ctest: 1888 GoogleTest cases (7 disabled measurements), `CpuCheck.RefusesAMissingFeature` and the
 game's `CpuCheck.GameRefusesAMissingFeature` (CMake scripts), `Tools.LocksAndInstallLive` (`tools/selftest-locks.sh`),
 `Tools.DocCheck`, `Tools.DocCheckSelftest`, `Tools.SessionCheckVerdict` and `Tools.VerifyAssertions` (WP2's checks
 and their self-tests), `Tools.RendezvousWorker` (the rendezvous Worker under `node --test`, registered when `node` is
