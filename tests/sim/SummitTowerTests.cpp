@@ -480,11 +480,12 @@ TEST(SummitTower, TheSlabsDropALateWalker) {
 
 // The slabs follow their cycle: out (maxPos) from the start of their slide out plus its 45 ticks until they slide in,
 // in (minPos) from 20 ticks after that until the next cycle; each segment is given at least kMechanismLeadMax ticks
-// ahead of its start (a client has it before it starts).
+// ahead of its start (a client has it before it starts). The tower has more doors than one step builds: all are built first.
 TEST(SummitTower, TheSlabsSlideOnTheirCycle) {
     TowerYard yard;
     ASSERT_TRUE(yard.initialized);
     yard.Place(yard.course.stages[0].steps.front().from);
+    yard.BuildAll();
     int checked = 0;
     for (int i = 0; i < 2 * voxel::kTowerSlabPeriod; ++i) {
         yard.Tick(sim::PlayerInput{});
