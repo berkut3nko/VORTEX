@@ -5,6 +5,7 @@ module;
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -52,8 +53,10 @@ export namespace vortex::voxel {
         TallyShrine = 25, ///< a Ledgerwards chapter shrine (structures.md): a stone hall with a bedrock core, device niches and a vault
         Footpath = 26,    ///< a piece of a footpath from a road to a puzzle site: a bed of gravel along a line on the ground
         SmugglersCamp = 27,   ///< a smugglers' camp in the eastern forest (enemies.md): a fire ring, a lean-to, a hand cart, crates
+        FloodedCave = 28,     ///< the cave under water from Hollowkeep's cistern to the goblins' mine (castle-siege.md "The flooded cave way")
+        RuinCellar = 29,  ///< a cellar beside a ruin (structures.md "The ruin's cellar"): an open stair down to a room of three runes and a vault
     };
-    inline constexpr int kLandStructureKinds = 28;
+    inline constexpr int kLandStructureKinds = 30;
 
     /// @brief The name of a kind in logs ("farmstead", "burned row", ...).
     const char* LandStructureName(LandStructureKind kind);
@@ -174,6 +177,23 @@ export namespace vortex::voxel {
     /// PlanLandStructures calls it last, so no other site moves for it.
     void PlanSmugglers(const LandMap& map, const LandGeneratorSettings& land, LandStructures& structures);
 
+    /// @brief Adds the flooded cave between Hollowkeep's cistern and the mine's pillar gallery. It is drawn for the hill of
+    /// the world map: nothing changes on a map whose castle and mine stand otherwise. PlanLandStructures calls it last.
+    void PlanFloodedCave(const LandMap& map, const LandGeneratorSettings& land, LandStructures& structures);
+
+    /// @brief What a swimmer meets on the way between 2 places (FindSwimWay).
+    struct SwimWay {
+        bool reached = false;
+        float longestDive = 0.0f;   ///< metres without air, the least that a way to the goal can have
+        int dives = 0;              ///< the stretches of more than 2 m without air
+    };
+
+    /// @brief Looks for a way from `from` to `to` (feet, world metres, both with air) inside [lo, hi] for a body that stands,
+    /// climbs 1.125 m and swims; `voxel` gives the material of a voxel. Steps of 0.25 m along the axes, so a slanting
+    /// dive counts longer than it is.
+    SwimWay FindSwimWay(const std::function<uint8_t(const glm::ivec3&)>& voxel, uint8_t water, float voxelSize, glm::vec3 lo, glm::vec3 hi, glm::vec3 from,
+                        glm::vec3 to);
+
     /// @brief The rules of the smugglers' trail: inside the band and the forest, dry, 180 m or more from the village,
     /// outside the castle's event zone, through no structure, the camps 60 m or more apart. "" when they hold (or there
     /// is no trail), else the first broken rule.
@@ -191,7 +211,8 @@ export namespace vortex::voxel {
     /// @brief The lowest and highest voxel rows the structures write in columns [x0, x1) x [z0, z1); false if none.
     bool LandStructureRows(const LandStructures& structures, int x0, int z0, int x1, int z1, int& lo, int& hi);
 
-    /// @brief True when world metres (x, z) lie within `margin` of a structure's voxel bounds.
+    /// @brief True when world metres (x, z) lie within `margin` of a structure's voxel bounds. The flooded cave does not count:
+    /// the land over it stays as it is.
     bool NearLandStructure(const LandStructures& structures, float voxelSize, float x, float z, float margin);
 
     /// @brief The colour of a kind on the structures' review picture (RGB).
@@ -352,8 +373,10 @@ export namespace vortex::voxel {
     inline constexpr float kMineLightReach = 35.0f;
     /// @brief The least rock over the halls of a goblin mine (goblin-mines.md "What stands today, and the space there is").
     inline constexpr float kMineRockCover = 8.0f;
+    /// @brief The longest way without air in the flooded cave, metres (swimming.md "Limits for level design").
+    inline constexpr float kCaveLongestDive = 35.0f;
 
-    /// @brief The rock over one hall of a goblin mine: the least vertical distance from its roof, the rough steps of 1 m
+    /// @brief The rock over one hall of a goblin mine or of the flooded cave: the least vertical distance from its roof, the rough steps of 1 m
     /// included, to the ground over it, and where.
     struct MineCover {
         const char* hall = "";
@@ -369,11 +392,11 @@ export namespace vortex::voxel {
     LandStructureSite PlanSummitTower(const WorldMaterials& materials, float voxelSize, glm::vec2 at, int turn, float floor, float footing);
     // --- The tally shrine (engine/docs/design/structures.md "The tally shrine") ----------------------------------------
 
-    /// @brief A shrine's layout, from its hash: the hall's size, its niches and the timber screen.
+    /// @brief A shrine's layout, from its hash: the hall's size, its niches and the stone screen.
     enum class ShrineLayout : uint8_t {
         Pair = 0,     ///< a hall of 12 m, one niche in the middle of each side wall
         Cross = 1,    ///< a hall of 14 m, two niches in each side wall
-        Screen = 2,   ///< a hall of 14 m, a niche in each side wall at the front, a timber screen with an arch across the back half and a third niche behind it
+        Screen = 2,   ///< a hall of 14 m, a niche in each side wall at the front, a stone screen with an arch across the back half and a third niche behind it
     };
     inline constexpr int kShrineLayouts = 3;
     const char* ShrineLayoutName(ShrineLayout layout);
@@ -404,10 +427,26 @@ export namespace vortex::voxel {
         glm::vec3 vaultGlyph{0.0f};   ///< the middle of the vault door's hall side, 1.25 m over the floor
         TowerBox vault;               ///< the vault's air behind it
         glm::vec3 tally{0.0f};        ///< the top of the tally slab at the vault's back
-        TowerBox screen;              ///< Screen: the timber screen's arch (its opening); else empty
+        TowerBox screen;              ///< Screen: the stone screen's arch (its opening); else empty
         std::vector<ShrineNiche> niches;
     };
 
     /// @brief The places of `site` (a TallyShrine; not placed for any other kind), from its place, turn, floor and hash.
     TallyShrine TallyShrineOf(const LandStructureSite& site);
+
+    // --- The ruin's cellar (engine/docs/design/structures.md "The ruin's cellar") --------------------------------------
+
+    /// @brief The places of a ruin's cellar (RuinCellarOf): what the `vault-of-three` devices fill (world metres).
+    struct RuinCellar {
+        bool placed = false;
+        glm::vec3 middle{0.0f};   ///< the room's reference point on its floor: the devices' origin
+        glm::vec3 door{0.0f};     ///< on the ground at the top of the stair
+        TowerBox room;            ///< the room's air
+        TowerBox vaultDoor;       ///< the opening in the back wall: the seal stands in it
+        TowerBox vault;           ///< the vault's air behind it
+    };
+    /// @brief The places of `site` (a RuinCellar; not placed for any other kind), from its place, turn and floor.
+    RuinCellar RuinCellarOf(const LandStructureSite& site);
+    /// @brief The deepest floor of a cellar under the top of its stair, metres (32 steps of 0.25 m).
+    inline constexpr float kCellarStair = 8.0f;
 }

@@ -1,6 +1,5 @@
-// net::TickClock and net::RemotePlayers (docs/design/networking.md stage 4, "Time and ticks"):
-// the client clock's asymmetric control fed with margin sequences, and other players drawn in
-// the past.
+// net::TickClock, net::ServerTime and net::RemotePlayers (docs/design/networking.md "Time and ticks", "Entity
+// replication"): the client clock over simulated links, and other players drawn in the past.
 
 #include <gtest/gtest.h>
 
@@ -10,6 +9,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <deque>
+#include <functional>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -27,6 +30,105 @@ namespace {
         for (int i = 0; i < passes; ++i) ticks += clock.TicksDue(kTick, kTick);
         return ticks;
     }
+
+    /// A client clock, a server that counts ticks and a link between them, in steps of 1/240 s. Every second tick an
+    /// input packet goes up; the server's snapshot of every second tick reports the newest margin.
+    struct Link {
+        explicit Link(net::ClockSettings settings = {}, double lead = 10.0) : clock(settings), next(1000 + static_cast<uint32_t>(lead)) {}
+
+        net::TickClock clock;
+        uint32_t next;                              ///< the tick the client makes next
+        double now = 0.0;                           ///< ticks
+        std::function<double(double)> up = [](double) { return 6.0; };    ///< delay of a packet sent at a time; < 0: lost
+        double down = 6.0;
+        bool serverRuns = true;
+        uint32_t loseEvery = 0;                     ///< every so many snapshots one is lost
+        double serverTick = 1000.0;
+        double frame = 0.0;                         ///< the length of a long frame that runs
+
+        struct Packet {
+            double at = 0.0;
+            uint32_t tick = 0;
+        };
+        struct Report {
+            double at = 0.0;
+            int32_t margin = 0;
+            uint32_t tick = 0, snapshot = 0;
+        };
+        std::vector<Packet> inputs;
+        std::vector<Report> reports;
+        bool any = false;
+        int32_t margin = 0;
+        uint32_t marginTick = 0, sentTicks = 0, lastSnapshot = 1000;
+
+        uint32_t jumps = 0, jumped = 0, holds = 0, held = 0, ticks = 0;
+        int32_t lowest = std::numeric_limits<int32_t>::max(), highest = std::numeric_limits<int32_t>::min();
+        double slowest = 1.0, fastest = 1.0;
+        double viewWorst = 0.0;                     ///< how far the view (ticks + phase) was from moving evenly, in ticks a step
+
+        void Watch() {
+            jumps = jumped = holds = held = ticks = 0;
+            lowest = std::numeric_limits<int32_t>::max();
+            highest = std::numeric_limits<int32_t>::min();
+            slowest = fastest = 1.0;
+            viewWorst = 0.0;
+        }
+
+        /// One frame of `ticks`: the network and the server go on, the client makes its inputs afterwards.
+        void LongFrame(double ticks) {
+            frame = ticks;
+            Run(ticks);
+            frame = 0.0;
+        }
+
+        void Run(double forTicks) {
+            constexpr double kStep = 0.25;
+            const bool frozen = frame > 0.0;
+            for (double t = 0.0; t < forTicks; t += kStep) {
+                now += kStep;
+                if (serverRuns) serverTick += kStep;
+                const auto server = static_cast<uint32_t>(serverTick);
+                std::erase_if(inputs, [&](const Packet& p) {
+                    if (p.at > now) return false;
+                    if (!any || p.tick > marginTick) {
+                        any = true;
+                        marginTick = p.tick;
+                        margin = static_cast<int32_t>(p.tick) - static_cast<int32_t>(server);
+                        lowest = std::min(lowest, margin);
+                        highest = std::max(highest, margin);
+                    }
+                    return true;
+                });
+                if (server >= lastSnapshot + 2) {
+                    lastSnapshot = server;
+                    if (any && (loseEvery == 0 || server / 2 % loseEvery != 0)) reports.push_back({now + down, margin, marginTick, server});
+                }
+                if (frozen && t + kStep < forTicks) continue;
+                std::erase_if(reports, [&](const Report& r) {
+                    if (r.at > now) return false;
+                    const net::ClockAction a = clock.Report(r.margin, r.tick, r.snapshot);
+                    jumps += a.jumpTicks > 0 ? 1u : 0u;
+                    jumped += a.jumpTicks;
+                    holds += a.holdTicks > 0 ? 1u : 0u;
+                    held += a.holdTicks;
+                    return true;
+                });
+                const double before = clock.Phase();
+                const uint32_t due = clock.TicksDue((frozen ? frame : kStep) * kTick, kTick, 8);
+                uint32_t extras = 0;
+                for (uint32_t i = 0; i < due; ++i) {
+                    extras += clock.OnTick(next) ? 1u : 0u;
+                    if (++sentTicks % 2 == 0)
+                        if (const double delay = up(now); delay >= 0.0) inputs.push_back({now + delay, next});
+                    ++next;
+                    ++ticks;
+                }
+                viewWorst = std::max(viewWorst, std::abs(static_cast<double>(due - extras) + clock.Phase() - before - kStep));
+                slowest = std::min(slowest, clock.Rate());
+                fastest = std::max(fastest, clock.Rate());
+            }
+        }
+    };
 }
 
 TEST(Clock, RunsOneTickPerTickWithoutReports) {
@@ -34,56 +136,98 @@ TEST(Clock, RunsOneTickPerTickWithoutReports) {
     EXPECT_EQ(RunPasses(clock, 600), 600u);
     EXPECT_EQ(clock.Rate(), 1.0);
     EXPECT_EQ(clock.Target(), 2);
-    // Half a tick at a time: one tick every second call.
+    // Half a tick at a time: one tick every second call, and the phase says where in the tick the time is.
     EXPECT_EQ(clock.TicksDue(kTick / 2, kTick), 0u);
+    EXPECT_NEAR(clock.Phase(), 0.5, 1.0e-6);
     EXPECT_EQ(clock.TicksDue(kTick / 2, kTick), 1u);
     EXPECT_EQ(clock.TicksDue(-1.0, kTick), 0u);
 }
 
-// Margins below 0 in three consecutive reports: the clock jumps forward at once by what is
-// missing to the target; reports about inputs made before the jump are ignored.
-TEST(Clock, JumpsForwardAfterThreeLateReports) {
-    net::TickClock clock;
-    uint32_t next = 100;
-    EXPECT_EQ(clock.Report(-3, 90, next, 80).jumpTicks, 0u);
-    EXPECT_EQ(clock.Report(-3, 92, next, 82).jumpTicks, 0u);
-    EXPECT_EQ(clock.Report(2, 94, next, 84).jumpTicks, 0u);      // one on time resets the run
-    EXPECT_EQ(clock.Report(-3, 96, next, 86).jumpTicks, 0u);
-    EXPECT_EQ(clock.Report(-3, 98, next, 88).jumpTicks, 0u);
-    const net::ClockAction a = clock.Report(-3, 99, next, 90);
-    EXPECT_EQ(a.jumpTicks, static_cast<uint32_t>(clock.Target() + 3));
-    EXPECT_EQ(clock.TicksDue(kTick, kTick), 1u + a.jumpTicks);
-    // Inputs made before the jump still report late margins: ignored.
-    for (int i = 0; i < 5; ++i) EXPECT_EQ(clock.Report(-3, 99, next, 92 + 2 * static_cast<uint32_t>(i)).jumpTicks, 0u);
-    next += 1 + a.jumpTicks;
-    EXPECT_EQ(clock.Report(2, next, next, 100).jumpTicks, 0u);
+// On a steady link the clock settles at the wanted margin, then runs at exactly the time's rate.
+TEST(Clock, SettlesAtTheWantedMarginOnASteadyLink) {
+    for (const double lead : {4.0, 10.0, 18.0}) {
+        Link link({}, lead);
+        link.Run(1200.0);
+        link.Watch();
+        link.Run(600.0);
+        EXPECT_EQ(link.jumps, 0u) << lead;
+        EXPECT_EQ(link.holds, 0u) << lead;
+        EXPECT_GE(link.lowest, 1) << lead;
+        EXPECT_LE(link.highest, 3) << lead;
+        EXPECT_GE(link.slowest, 0.99) << lead;
+        EXPECT_LE(link.fastest, 1.01) << lead;
+    }
 }
 
-// A surplus is bled off at 2 %: the clock runs slow while every margin of the window is above the target.
-// Snapshots repeat the last margin while no newer input has arrived (an outage on the way up):
-// the repeats are not new reports, so three of them about one late input make no jump.
-TEST(Clock, RepeatedReportsAboutOneInputCountOnce) {
-    net::TickClock clock;
-    for (uint32_t i = 0; i < 10; ++i) EXPECT_EQ(clock.Report(-2, 500, 520, 480 + 2 * i).jumpTicks, 0u);
-    EXPECT_EQ(clock.Report(-2, 502, 522, 500).jumpTicks, 0u);
-    EXPECT_GT(clock.Report(-2, 504, 524, 502).jumpTicks, 0u);    // the third new late input
+// The link gets 4 ticks slower: the inputs are on time again within half a second of the first late report.
+TEST(Clock, JumpsForwardWhenTheLinkGetsSlower) {
+    Link link;
+    link.Run(900.0);
+    link.up = [](double) { return 10.0; };
+    link.Run(40.0);
+    EXPECT_EQ(link.jumps, 1u);
+    EXPECT_GE(link.jumped, 3u);
+    EXPECT_LE(link.jumped, 5u);
+    link.Watch();
+    link.Run(300.0);
+    EXPECT_EQ(link.jumps, 0u);
+    EXPECT_GE(link.lowest, 1);
 }
 
-TEST(Clock, BleedsASurplusAtTwoPercent) {
-    net::TickClock clock;
-    for (uint32_t i = 0; i < 16; ++i) clock.Report(5, 100 + 2 * i, 120, 90 + 2 * i);
-    EXPECT_EQ(clock.Rate(), 0.98);
-    EXPECT_NEAR(static_cast<double>(RunPasses(clock, 500)), 490.0, 1.0);
-    // A margin of 2 ends it, and since the jump from 5 raised the jitter estimate (target 3), it is
-    // now a deficit: made up at 2 % (a clock placed short would otherwise stay short for good).
-    clock.Report(2, 140, 640, 600);
-    EXPECT_EQ(clock.Target(), 3);
-    EXPECT_EQ(clock.Rate(), 1.02);
-    EXPECT_NEAR(static_cast<double>(RunPasses(clock, 500)), 510.0, 1.0);
-    // At the target: neither.
-    net::TickClock steady;
-    for (uint32_t i = 0; i < 16; ++i) steady.Report(2, 150 + 2 * i, 700, 610 + 2 * i);
-    EXPECT_EQ(steady.Rate(), 1.0);
+// The link gets 10 ticks faster: the surplus drains by a change of speed of at most 4 %. No hold, no jump.
+TEST(Clock, ASurplusDrainsByAChangeOfSpeedNobodySees) {
+    Link link({}, 22.0);
+    link.up = [](double) { return 16.0; };
+    link.Run(900.0);
+    link.up = [](double) { return 6.0; };
+    link.Watch();
+    link.Run(900.0);
+    EXPECT_EQ(link.holds, 0u);
+    EXPECT_EQ(link.jumps, 0u);
+    EXPECT_GE(link.slowest, 0.96 - 1.0e-9);
+    EXPECT_LT(link.viewWorst, 0.25 * 0.04 + 1.0e-6);
+    link.Watch();
+    link.Run(120.0);
+    EXPECT_GE(link.lowest, 1);
+    EXPECT_LE(link.highest, 4);
+}
+
+// One late packet (a spike of 200 ms) moves neither the clock nor its margin.
+TEST(Clock, OneSpikeMovesNothing) {
+    Link link;
+    link.Run(900.0);
+    const double spikeAt = link.now + 10.0;
+    link.up = [spikeAt](double at) { return at >= spikeAt && at < spikeAt + 2.0 ? 18.0 : 6.0; };
+    link.Watch();
+    link.Run(400.0);
+    EXPECT_EQ(link.jumps, 0u);
+    EXPECT_EQ(link.holds, 0u);
+    EXPECT_EQ(link.slowest, 1.0);
+    EXPECT_EQ(link.fastest, 1.0);
+}
+
+// A delay that wanders by 6 ticks every 0.5 to 2 s (a tunnel's queue): after the first seconds the margin covers it.
+// No hold, few jumps, and few inputs late.
+TEST(Clock, AWanderingDelayIsCoveredByTheMargin) {
+    Link link;
+    Rng rng(5);
+    double until = 0.0, extra = 0.0;
+    uint32_t packets = 0;
+    link.up = [&](double at) {
+        ++packets;
+        if (at >= until) {
+            until = at + 30.0 + static_cast<double>(rng.NextBounded(90));
+            extra = static_cast<double>(rng.NextBounded(7));
+        }
+        return 6.0 + extra + static_cast<double>(rng.NextBounded(100)) / 100.0;
+    };
+    link.Run(600.0);
+    link.Watch();
+    link.Run(3600.0);
+    std::printf("Wandering delay: %u jumps (%u ticks), %u holds, margin %d..%d\n", link.jumps, link.jumped, link.holds, link.lowest, link.highest);
+    EXPECT_EQ(link.holds, 0u);
+    EXPECT_LE(link.jumps, 6u);
+    EXPECT_LE(link.highest, 13);
 }
 
 // The server reports the margin of a packet's newest input; the oldest new one in it is
@@ -95,53 +239,67 @@ TEST(Clock, TargetCoversThePacketInterval) {
     EXPECT_EQ(clock.Target(), 3);
 }
 
-// Above 8 ticks for a second (60 server ticks): hard resync, the clock holds until the margin is
-// back at the target. A server hitch recovers before that and makes no resync.
-TEST(Clock, HoldsAfterASecondFarAheadButNotForAHitch) {
-    net::TickClock hitch;
-    uint32_t snap = 1000;
-    for (int i = 0; i < 20; ++i, snap += 2) EXPECT_EQ(hitch.Report(12, snap + 12, snap + 20, snap).holdTicks, 0u);   // 40 ticks
-    for (int i = 0; i < 30; ++i, snap += 2) EXPECT_EQ(hitch.Report(3, snap + 3, snap + 10, snap).holdTicks, 0u);
-    for (int i = 0; i < 25; ++i, snap += 2) EXPECT_EQ(hitch.Report(12, snap + 12, snap + 20, snap).holdTicks, 0u);   // 48 ticks again
-
-    net::TickClock ahead;
-    snap = 1000;
-    net::ClockAction a;
-    int reports = 0;
-    while (a.holdTicks == 0 && reports < 100) {
-        a = ahead.Report(14, snap + 14, snap + 20, snap);
-        snap += 2;
-        ++reports;
-    }
-    EXPECT_EQ(reports, 31);                                      // 60 server ticks after the first
-    EXPECT_EQ(a.holdTicks, static_cast<uint32_t>(14 - ahead.Target()));
-    EXPECT_EQ(RunPasses(ahead, 30), 30u - a.holdTicks);
+// The target follows the measured jitter: how much later than the mean the latest inputs come.
+TEST(Clock, TargetGrowsWithJitter) {
+    Link link;
+    bool odd = false;
+    link.up = [&odd](double) {
+        odd = !odd;
+        return odd ? 5.0 : 6.75;   // under the send interval: nothing overtakes
+    };
+    link.Run(900.0);
+    link.Watch();
+    link.Run(300.0);
+    EXPECT_GT(link.clock.Jitter(), 0.4f);
+    EXPECT_LT(link.clock.Jitter(), 3.0f);
+    EXPECT_GE(link.lowest, 0);
 }
 
-// Review of stage 4: with jitter the target can be above the resync bound (8). A margin of 9-13
-// is then not a surplus, so it must neither start the hold timer nor ask for a hold of
-// `margin - target` < 0 ticks (it wrapped to about 4e9 and froze the clock for good).
-TEST(Clock, AHoldNeverExceedsTheSurplusWhenTheTargetIsAboveTheResyncBound) {
-    net::ClockSettings settings;
-    settings.packetTicks = 2;
-    net::TickClock clock(settings);
-    uint32_t snap = 1000;
-    uint32_t held = 0;
-    for (int i = 0; i < 120; ++i, snap += 2) {
-        const int32_t margin = i % 2 == 0 ? 9 : 13;                 // a change of 4 every report: jitter -> 4
-        const net::ClockAction a = clock.Report(margin, snap + 20, snap + 21, snap);
-        EXPECT_LE(a.holdTicks, 13u);
-        held += a.holdTicks;
-    }
-    EXPECT_GT(clock.Target(), 8);
-    EXPECT_EQ(held, 0u);                                             // every margin of 9 is below the target
-    EXPECT_GE(RunPasses(clock, 60), 55u);                            // the clock runs
-    // A steady surplus above both the bound and the target is still held off, by the surplus.
-    net::TickClock ahead(settings);
-    snap = 1000;
-    net::ClockAction a;
-    for (int i = 0; i < 40 && a.holdTicks == 0; ++i, snap += 2) a = ahead.Report(20, snap + 20, snap + 30, snap);
-    EXPECT_EQ(a.holdTicks, static_cast<uint32_t>(20 - ahead.Target()));
+// Inputs the server is about to drop (14 ticks early or more, for a second): the clock holds for the surplus, once.
+// A server hitch of 9 ticks makes no hold.
+TEST(Clock, HoldsOnlyForInputsTheServerWouldDrop) {
+    Link hitch;
+    hitch.Run(900.0);
+    hitch.Watch();
+    hitch.serverRuns = false;
+    hitch.Run(9.0);
+    hitch.serverRuns = true;
+    hitch.serverTick += 9.0;
+    hitch.Run(300.0);
+    EXPECT_EQ(hitch.holds, 0u);
+
+    Link ahead({}, 46.0);
+    ahead.up = [](double) { return 40.0; };
+    ahead.Run(900.0);
+    ahead.up = [](double) { return 6.0; };
+    ahead.Watch();
+    ahead.Run(200.0);
+    EXPECT_EQ(ahead.holds, 1u);
+    EXPECT_GE(ahead.held, 20u);
+    ahead.Watch();
+    ahead.Run(300.0);
+    EXPECT_EQ(ahead.holds, 0u);
+    EXPECT_EQ(ahead.jumps, 0u);
+    EXPECT_GE(ahead.lowest, 1);
+    EXPECT_LE(ahead.highest, 5);
+}
+
+// Snapshots that go missing are lost packets: the margin grows by lossMargin, so that the next packet, which repeats
+// the lost one's inputs, is still on time.
+TEST(Clock, LossAddsMargin) {
+    Link link;
+    link.Run(900.0);
+    EXPECT_EQ(link.clock.Target(), 2);
+    link.loseEvery = 20;
+    link.Run(900.0);
+    EXPECT_NEAR(link.clock.Loss(), 0.025, 0.02);
+    EXPECT_EQ(link.clock.Target(), 4);
+    link.Watch();
+    link.Run(300.0);
+    EXPECT_GE(link.lowest, 3);
+    link.loseEvery = 0;
+    link.Run(900.0);
+    EXPECT_EQ(link.clock.Target(), 2);
 }
 
 // The server time a client draws other players at (review of stage 4): it only moves forward,
@@ -177,40 +335,8 @@ TEST(ServerTime, MovesOnlyForwardWithJitteredSnapshots) {
     EXPECT_LT(worstLag, 2.5);   // about the mean delay behind the server, within the jitter
 }
 
-// The target follows the measured jitter: the mean change of consecutive margins.
-TEST(Clock, TargetGrowsWithJitter) {
-    net::TickClock clock;
-    for (uint32_t i = 0; i < 200; ++i) clock.Report(i % 2 == 0 ? 2 : 4, 100 + 2 * i, 100 + 2 * i, 2 * i);
-    EXPECT_GT(clock.Jitter(), 1.5f);
-    EXPECT_EQ(clock.Target(), 2 + 4);
-}
-
-TEST(RemotePlayers, InterpolatesInThePastExtrapolatesBrieflyAndForgetsWhoLeft) {
-    net::RemotePlayers players;
-    for (uint32_t t = 0; t <= 20; t += 2) {
-        std::vector<net::RemotePlayer> others = {{3, glm::vec3(static_cast<float>(t), 0.0f, 0.0f), 100, 1}};
-        if (t < 10) others.push_back({5, glm::vec3(0.0f, 0.0f, static_cast<float>(t)), 0, 0});
-        players.Add(t, others);
-    }
-    EXPECT_EQ(players.Count(), 1u);                              // slot 5 left at tick 10
-    // Updates every 2 ticks: drawn 4 ticks (67 ms) in the past.
-    std::vector<net::RemotePlayerView> v = players.Sample(15.0);
-    ASSERT_EQ(v.size(), 1u);
-    EXPECT_EQ(v[0].slot, 3);
-    EXPECT_NEAR(v[0].position.x, 11.0f, 1.0e-4f);
-    // Past the newest sample: one interval of extrapolation, then hold.
-    EXPECT_NEAR(players.Sample(25.0)[0].position.x, 21.0f, 1.0e-4f);
-    EXPECT_NEAR(players.Sample(40.0)[0].position.x, 22.0f, 1.0e-4f);
-    // Before the oldest kept sample (8 are kept): the oldest.
-    EXPECT_NEAR(players.Sample(0.0)[0].position.x, 6.0f, 1.0e-4f);
-    // A stale or repeated tick adds nothing.
-    players.Add(18, {{3, glm::vec3(100.0f), 0, 0}});
-    EXPECT_NEAR(players.Sample(15.0)[0].position.x, 11.0f, 1.0e-4f);
-}
-
 // Review of stage 5: a caller that can run only `maxTicks` a frame (the engine: 8) gets the rest of a
-// long frame and of a jump on the next frames, never fewer ticks in all: a 0.4 s frame then 1/60 s
-// frames gives as many ticks as 1/60 s frames all along, and a 20-tick jump is run as 8 + 8 + 4.
+// long frame and of a jump on the next frames, never fewer ticks in all.
 TEST(Clock, TicksAboveTheCapAreCarriedToTheNextCalls) {
     net::TickClock smooth, capped;
     uint32_t a = 0, b = 0;
@@ -221,22 +347,146 @@ TEST(Clock, TicksAboveTheCapAreCarriedToTheNextCalls) {
     EXPECT_EQ(a, b);
     EXPECT_EQ(capped.TicksDue(0.0, kTick, 8), 0u);
 
+    // Three reports 18 ticks short of the wanted 2: a jump of 20, run as 8 + 8 + 4, each tick told apart as extra.
     net::TickClock clock;
-    uint32_t next = 100;
-    (void)clock.Report(-18, 90, next, 80);
-    (void)clock.Report(-18, 92, next, 82);
-    const net::ClockAction jump = clock.Report(-18, 94, next, 84);
-    ASSERT_EQ(jump.jumpTicks, static_cast<uint32_t>(clock.Target() + 18));
+    net::ClockAction jump;
+    for (uint32_t t = 0; t < 3; ++t) {
+        (void)clock.TicksDue(kTick, kTick, 8);
+        EXPECT_FALSE(clock.OnTick(100 + t));
+        jump = clock.Report(-18, 100 + t, 80 + 2 * t);
+    }
     ASSERT_EQ(jump.jumpTicks, 20u);
-    EXPECT_EQ(clock.TicksDue(0.0, kTick, 8), 8u);
-    EXPECT_EQ(clock.TicksDue(0.0, kTick, 8), 8u);
-    EXPECT_EQ(clock.TicksDue(0.0, kTick, 8), 4u);
-    EXPECT_EQ(clock.TicksDue(0.0, kTick, 8), 0u);
+    uint32_t tick = 103;
+    for (const uint32_t expected : {8u, 8u, 4u, 0u}) {
+        const uint32_t due = clock.TicksDue(0.0, kTick, 8);
+        EXPECT_EQ(due, expected);
+        for (uint32_t i = 0; i < due; ++i) EXPECT_TRUE(clock.OnTick(tick++));
+    }
+}
+
+// A hitch of the client: the frame's cap leaves ticks owed, and a report that comes before they ran makes no jump. When a
+// snapshot took the client forward meanwhile, the ticks it skipped are not run on top.
+TEST(Clock, AHitchMakesNoJumpAndSkippedTicksAreNotOwed) {
+    net::TickClock clock;
+    uint32_t tick = 100;
+    const auto run = [&](double ticks) {
+        const uint32_t due = clock.TicksDue(ticks * kTick + 1.0e-9, kTick, 8);
+        for (uint32_t i = 0; i < due; ++i) (void)clock.OnTick(tick++);
+        return due;
+    };
+    for (uint32_t i = 0; i < 100; ++i) {
+        run(2.0);
+        EXPECT_EQ(clock.Report(2, tick - 1, 80 + 2 * i).jumpTicks, 0u);
+    }
+    EXPECT_EQ(run(20.0), 8u);
+    EXPECT_EQ(clock.Report(2, tick - 9, 290).jumpTicks, 0u);    // an input from before the hitch
+    EXPECT_EQ(clock.Report(-10, tick - 1, 292).jumpTicks, 0u);  // a late one of the hitch: one spike
+    clock.Skip(10);
+    EXPECT_EQ(run(0.0), 2u);
+    EXPECT_EQ(run(0.0), 0u);
+}
+
+// The inputs that a client makes up for after a long frame are late by the frame, not by the link: at the start of a
+// session, where a window of few reports has no spikes to leave out, they asked for a jump that a hold had to take back.
+TEST(Clock, ALongFrameAtTheStartIsNotASlowLink) {
+    for (const double before : {4.0, 20.0, 60.0, 400.0}) {
+        Link link;
+        link.Run(before);
+        link.Watch();
+        link.LongFrame(60.0);
+        link.Run(300.0);
+        EXPECT_EQ(link.jumped, 0u) << before << " ticks before the long frame";
+        EXPECT_EQ(link.held, 0u) << before;
+        link.Watch();
+        link.Run(300.0);
+        EXPECT_GE(link.lowest, 1) << before;
+        EXPECT_LE(link.highest, 12) << before;
+    }
+}
+
+// Other players are drawn 67 ms in the past on a good link. Past the newest sample they go on, slower and slower; a
+// sample that then says otherwise is blended in, never a step.
+TEST(RemotePlayers, InterpolatesInThePastCoastsAndBlendsBack) {
+    net::RemotePlayers players;
+    for (uint32_t t = 0; t <= 40; t += 2) {
+        std::vector<net::RemotePlayer> others = {{3, glm::vec3(static_cast<float>(t), 0.0f, 0.0f), 100, 1}};
+        if (t < 10) others.push_back({5, glm::vec3(0.0f, 0.0f, static_cast<float>(t)), 0, 0});
+        players.Add(t, others, static_cast<double>(t), 4.0);
+    }
+    EXPECT_EQ(players.Count(), 1u);                              // slot 5 left at tick 10
+    std::vector<net::RemotePlayerView> v = players.Sample(35.0);
+    ASSERT_EQ(v.size(), 1u);
+    EXPECT_EQ(v[0].slot, 3);
+    EXPECT_NEAR(v[0].position.x, 31.0f, 1.0e-4f);
+    EXPECT_NEAR(players.Sample(35.0, 8.0)[0].position.x, 27.0f, 1.0e-4f);
+    // Past the newest sample: at full speed for 4 ticks, then slower, at most 10 ticks of way.
+    EXPECT_NEAR(players.Sample(45.0)[0].position.x, 41.0f, 1.0e-4f);
+    EXPECT_NEAR(players.Sample(48.0)[0].position.x, 44.0f, 1.0e-4f);
+    const float later = players.Sample(54.0)[0].position.x;
+    EXPECT_GT(later, 46.0f);
+    EXPECT_LT(later, 50.0f);
+    EXPECT_LT(players.Sample(400.0)[0].position.x, 50.0f + 1.0e-3f);
+    // Before the oldest kept sample (16 are kept): the oldest.
+    EXPECT_NEAR(players.Sample(0.0)[0].position.x, 10.0f, 1.0e-4f);
+    // A stale or repeated tick adds nothing.
+    players.Add(38, {{3, glm::vec3(100.0f), 0, 0}}, 41.0, 4.0);
+    EXPECT_NEAR(players.Sample(35.0)[0].position.x, 31.0f, 1.0e-4f);
+
+    // It ran at 6 m/s and stood still from tick 40 on; the sample of 48 arrives when it is drawn at 46: no step, and
+    // the truth 12 ticks later.
+    net::RemotePlayers stopped;
+    for (uint32_t t = 0; t <= 40; t += 2)
+        stopped.Add(t, {{3, glm::vec3(0.1f * static_cast<float>(t), 0.0f, 0.0f), 100, 1}}, static_cast<double>(t), 4.0);
+    const float drawn = stopped.Sample(50.0)[0].position.x;
+    EXPECT_GT(drawn, 4.4f);
+    stopped.Add(48, {{3, glm::vec3(4.0f, 0.0f, 0.0f), 100, 1}}, 50.0, 4.0);
+    EXPECT_NEAR(stopped.Sample(50.0)[0].position.x, drawn, 1.0e-4f);
+    float previous = drawn;
+    for (double at = 50.5; at <= 62.0; at += 0.5) {
+        const float x = stopped.Sample(at)[0].position.x;
+        EXPECT_LE(x, previous + 1.0e-4f);
+        EXPECT_LT(previous - x, 0.06f);
+        previous = x;
+    }
+    EXPECT_NEAR(previous, 4.0f, 1.0e-3f);
+    // A death is never blended.
+    stopped.Add(60, {{3, glm::vec3(5.0f, 0.0f, 0.0f), 100, 1, 0x80}}, 66.0, 4.0);
+    EXPECT_NEAR(stopped.Sample(66.0)[0].position.x, 5.0f, 1.0e-4f);
+}
+
+// The delay other players are drawn at: 67 ms on a good link, what the gaps need on a bad one, and it grows fast,
+// shrinks slowly and never steps. One long gap moves nothing.
+TEST(ServerTime, TheDelayFollowsTheGapsBetweenArrivals) {
+    net::ServerTime time;
+    uint32_t tick = 1000;
+    double previous = time.Delay(), worstStep = 0.0;
+    const auto run = [&](int snapshots, const std::function<uint32_t(int)>& gap) {
+        for (int i = 0; i < snapshots; ++i) {
+            const uint32_t ticks = gap(i);
+            for (uint32_t t = 0; t < ticks; ++t) {
+                time.Advance(1.0);
+                worstStep = std::max(worstStep, std::abs(time.Delay() - previous));
+                previous = time.Delay();
+            }
+            tick += ticks;
+            time.Observe(tick);
+        }
+    };
+    run(300, [](int) { return 2u; });
+    EXPECT_EQ(time.Delay(), net::ServerTime::kMinDelay);
+    run(100, [](int i) { return i == 50 ? 20u : 2u; });
+    EXPECT_EQ(time.Delay(), net::ServerTime::kMinDelay);
+    run(150, [](int i) { return i % 6 == 0 ? 8u : 2u; });
+    const double slow = time.Delay();
+    EXPECT_GT(slow, 6.0);
+    EXPECT_LE(slow, 9.5);
+    run(700, [](int) { return 2u; });
+    EXPECT_EQ(time.Delay(), net::ServerTime::kMinDelay);
+    EXPECT_LE(worstStep, net::ServerTime::kGrow + 1.0e-9);
 }
 
 // Stage 6: replicated bodies drawn in the past. Hermite between samples (exact at a sample, the
-// sampled velocity as the tangent), extrapolation along the last velocity for one update interval,
-// then hold; a rest drops the samples of its tick or older and refuses every such sample - a
+// sampled velocity as the tangent), then on along the last velocity, slower and slower; a rest drops the samples of its tick or older and refuses every such sample - a
 // snapshot that arrives after the EntityRest - and a newer one is a moving body's again. A stale rest
 // (older than a kept sample: review of stage 6) keeps the newer samples and says the body moves; the
 // gap from the last sample to the rest counts.
@@ -256,8 +506,13 @@ TEST(RemoteBodies, HermiteInThePastRestRefusesLateSamples) {
     EXPECT_NEAR(out.position.x, 2.1f, 1e-5f);
     ASSERT_TRUE(bodies.Sample(7, 29.0, dt, out));                // tick 25: one tick past the newest, extrapolated
     EXPECT_NEAR(out.position.x, 2.5f, 1e-4f);
-    ASSERT_TRUE(bodies.Sample(7, 40.0, dt, out));                // far past it: one interval (2 ticks), then hold
-    EXPECT_NEAR(out.position.x, 2.6f, 1e-4f);
+    ASSERT_TRUE(bodies.Sample(7, 400.0, dt, out));               // far past it: 10 ticks of way at most
+    EXPECT_NEAR(out.position.x, 3.4f, 1e-3f);
+    bodies.SetDelay(6.0);                                        // the link's delay is the least of every body's
+    EXPECT_EQ(bodies.Delay(7), 6.0);
+    ASSERT_TRUE(bodies.Sample(7, 26.0, dt, out));
+    EXPECT_NEAR(out.position.x, 2.0f, 1e-5f);
+    bodies.SetDelay(4.0);
 
     EXPECT_TRUE(bodies.Rest(7, 30));                              // EntityRest at tick 30
     EXPECT_EQ(bodies.MaxGap(7), 6u);                              // the tail: last sample 24, rest 30
@@ -275,4 +530,19 @@ TEST(RemoteBodies, HermiteInThePastRestRefusesLateSamples) {
     EXPECT_FALSE(bodies.Add(7, 33, pose(5.0f, 1.0f)));
     bodies.Remove(7);
     EXPECT_EQ(bodies.Count(), 0u);
+}
+
+// A sample that corrects a coasting body is blended in: the drawn position takes no step.
+TEST(RemoteBodies, ALateSampleIsBlendedIn) {
+    net::RemoteBodies bodies;
+    constexpr double dt = 1.0 / 60.0;
+    const auto pose = [](float x, float v) { return net::BodyPose{glm::vec3(x, 0.0f, 0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::vec3(v, 0.0f, 0.0f)}; };
+    for (uint32_t t = 10; t <= 24; t += 2) EXPECT_TRUE(bodies.Add(7, t, pose(0.1f * static_cast<float>(t), 6.0f), static_cast<double>(t), dt));
+    net::BodyPose before, after;
+    ASSERT_TRUE(bodies.Sample(7, 32.0, dt, before));
+    EXPECT_TRUE(bodies.Add(7, 30, pose(2.4f, 0.0f), 32.0, dt));   // it had stopped
+    ASSERT_TRUE(bodies.Sample(7, 32.0, dt, after));
+    EXPECT_NEAR(after.position.x, before.position.x, 1e-4f);
+    ASSERT_TRUE(bodies.Sample(7, 50.0, dt, after));
+    EXPECT_NEAR(after.position.x, 2.4f, 1e-4f);
 }

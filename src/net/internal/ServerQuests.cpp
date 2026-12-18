@@ -60,18 +60,6 @@ namespace vortex::net {
         questStats.saves += questsDirty ? 0u : 1u;
     }
 
-    void Server::Impl::PlanSealQuests() {
-        std::erase_if(questPlan.quests, [](const sim::Quest& q) { return q.id > sim::kSealQuestBase; });
-        for (const sim::PuzzlePlacement& p : puzzlePlan)
-            for (const sim::PuzzleDeviceSpec& d : p.t.devices) {
-                if (d.kind != scene::MechanismKind::Seal) continue;
-                std::string name = p.t.name;
-                for (char& c : name) c = c == '-' ? ' ' : static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-                if (!sim::AddSealQuest(questPlan, p.key, std::move(name), glm::vec3(d.middle))) Log::Warn("Quest: server: site {} gives no tally", p.key);
-                break;
-            }
-    }
-
     void Server::Impl::QuestJoin(Peer& p, const std::string& name) {
         Player& pl = *p.player;
         pl.name = sim::ValidPlayerName(name) ? name : std::string();
@@ -262,7 +250,7 @@ namespace vortex::net {
 
     void Server::SetQuests(sim::QuestPlan plan) {
         m_Impl->questPlan = std::move(plan);
-        m_Impl->PlanSealQuests();
+        sim::SetSealQuests(m_Impl->questPlan, m_Impl->puzzlePlan);
     }
 
     std::vector<sim::QuestState> Server::QuestsOf(uint8_t slot) const {

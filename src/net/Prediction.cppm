@@ -8,6 +8,7 @@ module;
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -19,32 +20,28 @@ export namespace vortex::net {
 
     /// @brief The client clock's rules (docs/design/networking.md "Time and ticks").
     struct ClockSettings {
-        /// Wanted arrival margin of an input, in ticks, before jitter: "RTT/2 plus a margin of 2 ticks
-        /// + measured jitter" (the RTT/2 is in the margin the server measures).
+        /// Wanted arrival margin, in ticks, of the latest inputs of the last seconds (the spikes left out).
         int32_t baseMargin = 2;
         /// Ticks between two input packets (net::ClientSettings::inputSendInterval). The server
         /// reports the margin of a packet's newest input; the oldest new one in it is
-        /// `packetTicks - 1` ticks less early, so that much is added to the target.
+        /// `packetTicks - 1` ticks less early, so that much is added to the wanted margin.
         int32_t packetTicks = 1;
-        /// The jitter estimate is the mean absolute change of consecutive margins; it adds
-        /// ceil(jitterFactor x estimate) ticks to the target.
-        float jitterFactor = 2.0f;
-        /// Consecutive reports with a margin below 0 that make the clock jump forward at once, by
-        /// `target - margin`; also consecutive reports at least `shortBy` ticks short of the target
-        /// (review of stage 4: a +50 ms ping step left a 3-tick deficit that the 2 % catch-up took
-        /// about 3 s to make up), by what the least short of them misses.
-        uint32_t lateReports = 3;
-        int32_t shortBy = 2;
-        /// Rate of the clock while every margin of the last `surplusWindow` reports is above the target.
-        double bleedRate = 0.98;
-        /// Rate of the clock while the lowest margin of the last `surplusWindow` reports is at or
-        /// above 0 but below the target (stage 4 addition: without it a clock placed a little short
-        /// stays short for good, and every lost input packet makes inputs late).
-        double catchUpRate = 1.02;
-        uint32_t surplusWindow = 16;
-        /// A margin above this and above the target for `resyncTicks` server ticks: hard resync (the
-        /// clock holds for the surplus, margin - target ticks).
-        int32_t resyncAbove = 8;
+        /// More margin while more than `lossAbove` of the snapshots are missing: a lost packet's inputs come with the
+        /// next one, `packetTicks` later.
+        int32_t lossMargin = 2;
+        double lossAbove = 0.015;
+        /// The lateness is judged on the last `window` reports (4 s) without their highest `spikes`: one late packet
+        /// moves nothing, a link that got slower is followed after spikes + 1 reports, one that got faster after the window.
+        uint32_t window = 128;
+        uint32_t spikes = 4;
+        /// This many ticks short of the wanted margin: the clock jumps forward at once (the picture blends it out).
+        double shortBy = 2.0;
+        /// Otherwise the clock runs faster or slower by `gain` per tick of error, at most `maxSlew`.
+        double gain = 0.01;
+        double maxSlew = 0.04;
+        /// Every input of `resyncTicks` server ticks at least this early: the server is about to drop them
+        /// (ServerSettings::inputQueueTicks 16), so the clock holds for the surplus.
+        int32_t resyncAbove = 14;
         uint32_t resyncTicks = 60;
     };
 
@@ -57,15 +54,11 @@ export namespace vortex::net {
     /**
      * @brief The client's tick clock: how many ticks to run for the time that passed, kept ahead
      * of the server by just enough that inputs arrive before they are needed.
-     * @details Control is asymmetric (networking.md "Time and ticks"): margins below 0, or
-     * `shortBy` or more short of the target, in `lateReports` consecutive snapshots jump the clock
-     * forward at once by what is missing; a surplus is bled off at 2 % (the clock runs at
-     * `bleedRate`) and a smaller deficit is made up at 2 % (`catchUpRate`), both judged on the
-     * lowest margin of the last `surplusWindow` reports; a margin above `resyncAbove` and the target
-     * for `resyncTicks` holds the clock for the surplus (a server hitch recovers before that). Reports about inputs made
-     * before the last jump or hold are ignored (they do not show it yet), and so are repeats about
-     * an input already reported (snapshots repeat the last margin while no input arrives). GPU-free
-     * and deterministic: tested with margin sequences.
+     * @details The clock knows when each input was made (OnTick), so a margin report tells how late the link was for
+     * it whatever the clock did since: lateness = server tick at its arrival - the time it was made. The clock's lead
+     * over that time, less the high lateness of the last seconds, is the margin the next input will have. It is kept at
+     * the wanted one by a change of speed of at most 4 %; a deficit of `shortBy` ticks jumps; only inputs the server is
+     * about to drop hold the clock. GPU-free and deterministic: tested over simulated links.
      */
     class TickClock {
     public:
@@ -74,43 +67,74 @@ export namespace vortex::net {
         /// @brief Ticks to run for `seconds` (at the current rate, plus jumps, minus holds), at most
         /// `maxTicks` (the rest is kept for the next call).
         uint32_t TicksDue(double seconds, double tickSeconds, uint32_t maxTicks = 30);
+        /// @brief The input of `tick` is made now, by one of the ticks TicksDue gave. True when that tick is one of a
+        /// jump's extra ones (no time passed for it: the picture blends it out).
+        bool OnTick(uint32_t tick);
+        /// @brief True when the next tick to run is one of a jump's extra ones.
+        bool NextIsExtra() const { return !m_Due.empty() && m_Due.front().extra; }
+        /// @brief The owner went `ticks` forward without running them (a snapshot at or past its tick): that many fewer are owed.
+        void Skip(uint32_t ticks);
         /// @brief Forgets ticks kept over a cap and not run yet (the prediction starts: its lead is
         /// set from the round trip, and ticks owed from before it would push it further ahead).
-        void DropBacklog() { m_PendingJump = 0; }
+        void DropBacklog();
 
         /**
          * @brief A snapshot's report: the input of tick `inputTick` arrived `margin` ticks before
-         * the server needed it. `nextTick` is the tick this client predicts next and
-         * `snapshotTick` the snapshot's (the hold timer counts server ticks).
+         * the server needed it. `snapshotTick` is the snapshot's tick.
          */
-        ClockAction Report(int32_t margin, uint32_t inputTick, uint32_t nextTick, uint32_t snapshotTick);
+        ClockAction Report(int32_t margin, uint32_t inputTick, uint32_t snapshotTick);
 
+        /// @brief The mean margin the clock steers to: the wanted one of the latest inputs plus the jitter.
         int32_t Target() const;
         double Rate() const { return m_Rate; }
+        /// @brief How much later than the mean the latest inputs of the window arrive, in ticks.
         float Jitter() const { return m_Jitter; }
-        bool HasReport() const { return m_HasPrevious; }
-        /// Jumps made for late margins and for short ones (both in PredictionStats::clockJumps).
-        uint32_t LateJumps() const { return m_LateJumps; }
-        uint32_t ShortJumps() const { return m_ShortJumps; }
+        /// @brief The share of snapshots that did not arrive (recent).
+        double Loss() const { return m_Loss; }
+        /// @brief The part of a tick since the last one, 0..1: with it a view moves evenly at any rate.
+        double Phase() const { return m_Phase; }
 
     private:
+        struct Due {
+            double at = 0.0;
+            bool extra = false;
+        };
+        struct Made {
+            uint32_t tick = 0;
+            double at = 0.0;
+            bool valid = false;
+        };
+        struct Lateness {
+            double ticks = 0.0;
+            uint32_t snapshotTick = 0;
+        };
+        static constexpr size_t kMade = 512;
+
+        double Wanted() const;
+        void Measure();
+        void Steer();
+
         ClockSettings m_Settings;
-        double m_Accumulator = 0.0;
+        double m_Real = 0.0;                 ///< ticks of real time since the start
+        double m_Accumulator = 0.0;          ///< seconds
+        double m_Phase = 0.0;
         double m_Rate = 1.0;
+        uint32_t m_Owed = 0;                 ///< due ticks over a call's cap
         uint32_t m_PendingJump = 0;
-        uint32_t m_PendingHold = 0;
-        uint32_t m_LateRun = 0;
-        uint32_t m_ShortRun = 0;
-        int32_t m_ShortHighest = 0;
-        uint32_t m_LateJumps = 0, m_ShortJumps = 0;
-        uint32_t m_IgnoreBefore = 0;
-        bool m_HasPrevious = false;
-        int32_t m_Previous = 0;
-        uint32_t m_LastInputTick = 0;
+        double m_PendingHold = 0.0;          ///< ticks of real time to let pass
+        std::deque<Due> m_Due;
+        std::vector<Made> m_Made = std::vector<Made>(kMade);
+        double m_Lead = 0.0;                 ///< the newest input's tick - the time it was made
+        bool m_Settling = false;             ///< a jump or a hold is not run yet
+        std::deque<Lateness> m_Window;
+        double m_High = 0.0;                 ///< the window's lateness without its spikes
         float m_Jitter = 0.0f;
-        bool m_High = false;
-        uint32_t m_HighSince = 0;
-        std::deque<int32_t> m_Window;
+        bool m_HasReport = false;
+        uint32_t m_LastInputTick = 0;
+        bool m_AnySnapshot = false;
+        uint32_t m_LastSnapshot = 0;
+        double m_Loss = 0.0;
+        bool m_Lossy = false;
     };
 
     /**
@@ -123,6 +147,10 @@ export namespace vortex::net {
      * delay of the snapshots behind the server); `Now` runs towards it at 0.9-1.1 x real time and is
      * moved forward at once, never back, when it is more than 30 ticks behind (after a stall). It
      * stays at the first snapshot's tick while nothing advances it.
+     *
+     * `Delay` is how far behind `Now` other players and bodies are drawn: what the gaps between the arrivals of the
+     * last seconds needed (without the longest few), 67 ms on a good link and at most 250 ms. It moves slowly, so the
+     * drawn time never steps.
      */
     class ServerTime {
     public:
@@ -130,17 +158,25 @@ export namespace vortex::net {
         static constexpr double kGain = 0.1;        ///< rate change per tick of error
         static constexpr double kMinRate = 0.9, kMaxRate = 1.1;
         static constexpr double kSnapTicks = 30.0;
+        static constexpr double kMinDelay = 4.0, kMaxDelay = 15.0;
+        static constexpr double kGrow = 0.1, kShrink = 0.02;   ///< delay change per tick
+        static constexpr size_t kAges = 96;                    ///< arrivals judged (3 s)
 
         void Advance(double ticks);
         void Observe(uint32_t snapshotTick);
         double Now() const { return m_Now; }
         bool Started() const { return m_Started; }
+        double Delay() const { return m_Delay; }
 
     private:
         double m_Local = 0.0;
         double m_Offset = 0.0;
         double m_Now = 0.0;
         bool m_Started = false;
+        uint32_t m_Newest = 0;
+        std::deque<double> m_Ages;      ///< how old the newest snapshot was when the next one arrived
+        double m_Wanted = kMinDelay;
+        double m_Delay = kMinDelay;
     };
 
     /// @brief One sample of another player (a snapshot's RemotePlayer at its tick).
@@ -177,29 +213,40 @@ export namespace vortex::net {
         double drawnTick = 0.0;
     };
 
+    /// @brief A drawn position that new samples moved: the difference, blended out (RemotePlayers, RemoteBodies).
+    struct DrawnFix {
+        static constexpr double kTicks = 12.0;      ///< 200 ms
+        static constexpr float kMax = 3.0f;         ///< metres: more is a teleport, not blended
+        glm::vec3 offset{0.0f};
+        double since = 0.0;
+        glm::vec3 At(double serverTick) const;
+        /// @brief The thing was drawn at `drawn` (fix included) and its samples now say `sampled`.
+        void Set(const glm::vec3& drawn, const glm::vec3& sampled, double serverTick);
+    };
+
     /**
-     * @brief The other players of the snapshots, drawn in the past (networking.md "Entity
-     * replication": 8 samples; delay max(67 ms, 2 x the recent update interval), at most 200 ms;
-     * extrapolation for up to one update interval, then hold). Players absent from a snapshot
-     * have left. Linear between samples (players change direction at once).
+     * @brief The other players of the snapshots, drawn `ServerTime::Delay` in the past (networking.md "Entity
+     * replication"). Linear between samples (players change direction at once). Past the newest sample a player goes on
+     * as it moved, slower and slower; what the next sample corrects is blended out. Players absent from a snapshot
+     * have left.
      */
     class RemotePlayers {
     public:
-        static constexpr size_t kSamples = 8;
-        static constexpr double kMinDelayTicks = 4.0;    ///< 67 ms
-        static constexpr double kMaxDelayTicks = 12.0;   ///< 200 ms
+        static constexpr size_t kSamples = 16;
 
-        /// @brief The others of a snapshot of `tick` (newer than every one before).
-        void Add(uint32_t tick, const std::vector<RemotePlayer>& others);
-        /// @brief Every player at server time `serverTick` (fractional ticks) minus its delay.
-        std::vector<RemotePlayerView> Sample(double serverTick) const;
+        /// @brief The others of a snapshot of `tick` (newer than every one before), which arrived at server time
+        /// `serverTick` while they were drawn `delay` behind it.
+        void Add(uint32_t tick, const std::vector<RemotePlayer>& others, double serverTick, double delay);
+        /// @brief Every player at server time `serverTick` (fractional ticks) minus `delay`.
+        std::vector<RemotePlayerView> Sample(double serverTick, double delay = ServerTime::kMinDelay) const;
         size_t Count() const { return m_Tracks.size(); }
 
     private:
         struct Track {
             std::deque<RemoteSample> samples;
-            double interval = 2.0;   ///< recent mean ticks between samples
+            DrawnFix fix;
         };
+        static RemotePlayerView View(const Track& t, double at);
         std::map<uint8_t, Track> m_Tracks;
     };
 
@@ -212,9 +259,9 @@ export namespace vortex::net {
 
     /**
      * @brief The awake replicated bodies of the snapshots, drawn in the past (networking.md "Entity
-     * replication", stage 6): 8 `(tick, pose, velocity)` samples per body, Hermite between them
-     * (position; rotation slerped); delay per body max(67 ms, 2 x its recent update interval), at most
-     * 200 ms; extrapolation along the last velocity for up to one update interval, then hold.
+     * replication", stage 6): 16 `(tick, pose, velocity)` samples per body, Hermite between them
+     * (position; rotation slerped); delay per body max(ServerTime::Delay, 2 x its recent update interval up to
+     * 200 ms); on along the last velocity, slower and slower; what the next sample corrects is blended out.
      * @details `Rest(netId, tick)` (an EntityRest) drops the samples of `tick` or older and refuses
      * every such sample from then on; it reports whether the body rests (no newer sample is kept).
      * `MaxGap` is the largest gap in ticks between consecutive samples of one body while it moved,
@@ -224,13 +271,15 @@ export namespace vortex::net {
      */
     class RemoteBodies {
     public:
-        static constexpr size_t kSamples = 8;
+        static constexpr size_t kSamples = 16;
         static constexpr double kMinDelayTicks = 4.0;    ///< 67 ms
         static constexpr double kMaxDelayTicks = 12.0;   ///< 200 ms
 
         /// @brief A snapshot's sample of `netId` at `tick`. False (ignored) when it is not newer than
-        /// the newest sample or the body's rest.
-        bool Add(uint32_t netId, uint32_t tick, const BodyPose& pose);
+        /// the newest sample or the body's rest. `serverTick` (its arrival): the drawn position stays continuous.
+        bool Add(uint32_t netId, uint32_t tick, const BodyPose& pose, std::optional<double> serverTick = std::nullopt, double tickSeconds = 1.0 / 60.0);
+        /// @brief The least delay of every body (ServerTime::Delay).
+        void SetDelay(double ticks) { m_Delay = ticks; }
         /// @brief The body came to rest at `tick`: samples of `tick` or older dropped and refused from
         /// now on. True when the body rests (no newer sample is kept).
         bool Rest(uint32_t netId, uint32_t tick);
@@ -246,7 +295,7 @@ export namespace vortex::net {
         /// its own frame (an ObjectModel).
         void Shift(uint32_t netId, const glm::vec3& localOffset);
         /// @brief The pose of `netId` at server time `serverTick` minus its delay; false without samples. `drawnTick`: the
-        /// tick of that pose, never past the last sample and one interval.
+        /// tick of that pose, never further past the last sample than the pose itself goes on.
         bool Sample(uint32_t netId, double serverTick, double tickSeconds, BodyPose& out, double* drawnTick = nullptr) const;
         bool HasSamples(uint32_t netId) const;
         /// @brief The oldest sample kept for `netId` (tests: a baseline's first sample).
@@ -273,7 +322,11 @@ export namespace vortex::net {
             uint32_t floorTick = 0;
             uint32_t maxGap = 0;
             uint32_t received = 0;
+            DrawnFix fix;
         };
+        double DelayOf(const Track& t) const;
+        BodyPose PoseAt(const Track& t, double serverTick, double tickSeconds) const;
+        double m_Delay = kMinDelayTicks;
         std::unordered_map<uint32_t, Track> m_Tracks;
         uint32_t m_MaxGap = 0;
     };

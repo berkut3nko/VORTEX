@@ -195,6 +195,7 @@ namespace vortex {
         bool exitRequested = false;
         float stepAlpha = 0.0f;
         std::function<uint32_t(double, uint32_t)> tickSource;
+        std::function<double()> tickPhase;
         bool tickSourceOverReported = false;
         bool initialized = false;
         // Run-wide statistics for the `Perf:` exit line (perf.md M0).
@@ -530,7 +531,8 @@ namespace vortex {
                         if (sim.Config().spread) StepSpread();
                         sim.StepPhysics();
                     }
-                    accumulator = std::clamp(accumulator + wallDt - static_cast<double>(ticks) * fixedDt, 0.0, static_cast<double>(fixedDt));
+                    accumulator = s.tickPhase ? std::clamp(s.tickPhase(), 0.0, 1.0) * static_cast<double>(fixedDt)
+                                              : std::clamp(accumulator + wallDt - static_cast<double>(ticks) * fixedDt, 0.0, static_cast<double>(fixedDt));
                 } else {
                     accumulator += dt;
                     int steps = 0;
@@ -836,7 +838,10 @@ namespace vortex {
         return m_Impl->sim.IsInitialized() ? m_Impl->sim.Terrain().Stats() : physics::TerrainColliderStats{};
     }
     float Engine::StepAlpha() const { return m_Impl->stepAlpha; }
-    void Engine::SetTickSource(std::function<uint32_t(double seconds, uint32_t maxTicks)> source) { m_Impl->tickSource = std::move(source); }
+    void Engine::SetTickSource(std::function<uint32_t(double seconds, uint32_t maxTicks)> source, std::function<double()> phase) {
+        m_Impl->tickSource = std::move(source);
+        m_Impl->tickPhase = std::move(phase);
+    }
     void Engine::RequestExit() { m_Impl->exitRequested = true; }
     const EngineConfig& Engine::Config() const { return m_Impl->config; }
     sim::Simulation& Engine::Simulation() { return m_Impl->sim; }

@@ -19,6 +19,7 @@ import vortex.scene;
 import :simulation;
 import :spell;
 import :mechanism;
+import :puzzle;
 
 // Quests and progress ([pz-3], engine/docs/design/puzzles.md "Quests and progress"): a quest is a chain of steps with one
 // condition each. The plan comes from the land plan, so a server and its clients name the same places without a byte on the
@@ -94,6 +95,8 @@ export namespace vortex::sim {
     /// @brief One more quest of one step: the seal of puzzle site `key` at `middle` gives a tally. False when the plan is
     /// full or the key has no id.
     bool AddSealQuest(QuestPlan& plan, uint32_t key, std::string name, const glm::vec3& middle);
+    /// @brief The seal quests of `sites`, in place of those the plan has: one for each site with a seal, under its template's name.
+    void SetSealQuests(QuestPlan& plan, std::span<const PuzzlePlacement> sites);
     /// @brief Bumped when MakeQuestPlan gives another chain for the same map: part of net::BuildHash, so both sides of a
     /// session name the same steps.
     inline constexpr uint32_t kQuestPlanRevision = 2;

@@ -269,10 +269,13 @@ The layout is "The plan", with these changes. Each has its reason.
 | The keel floor | inlaid granite lines | plain `bedrock` read as a hole |
 | The homes | 12 places named by the plan (`LandStructureSite::homes`), the chief last | walk targets lie on decks and stairs |
 
-**Reserved mouth for the flooded caves.** A later stage brings a flooded cave route from the castle into the mine.
-Nothing is built for it. `[mine-2]`, `[mine-3]` and `[mine-4]` put no ore face, work place, lamp, slab or pit here.
-The owner, 2026-12-16: the flooded tunnel has no enemies. Its one problem for the player is to breathe under water, which a
-near stage brings. So no goblin home, way point or trap of the mine goes into the tunnel.
+### The mouth of the flooded cave
+
+The flooded cave way from the castle ([castle-siege.md](castle-siege.md) "The flooded cave
+way") opens here, with 2 timber sets in it. `[mine-2]`, `[mine-3]` and `[mine-4]` put no ore face, work place, lamp, slab or pit
+here.
+The owner, 2026-12-16: the flooded tunnel has no enemies. Its one problem for the player is to breathe under water. So no
+goblin home, way point or trap of the mine goes into the tunnel.
 
 | Item | Value (world metres) |
 |---|---|

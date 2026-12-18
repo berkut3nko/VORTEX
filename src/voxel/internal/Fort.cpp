@@ -7,6 +7,7 @@ module;
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -274,6 +275,7 @@ namespace vortex::voxel::fortplan {
         WeakSpots();
         Undercroft();
         SecretStair();
+        Cistern();
         Kitchen();
         Jail();
         Armory();

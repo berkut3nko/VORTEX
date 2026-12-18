@@ -150,14 +150,44 @@ namespace vortex {
         m_VignetteColour = colour;
     }
 
+    void HudCanvas::VoxelBar(const HudRect& rect, float share, Rgba fill, Rgba outline, Rgba rest, bool ringAll) {
+        if (!(rect.w > 0.0f) || !(rect.h > 0.0f)) return;
+        constexpr int kVoxels = 10;
+        share = std::isfinite(share) ? std::clamp(share, 0.0f, 1.0f) : 0.0f;
+        const float line = std::min(rect.h, std::max(1.0f, std::floor(rect.h / 14.0f + 0.5f)));
+        const float gap = std::max(1.0f, std::floor(rect.h / 7.0f));
+        const float gaps = static_cast<float>(kVoxels - 1) * gap;
+        if (rect.w < static_cast<float>(kVoxels) + gaps) return;   // no room for 10 voxels of 1 px
+        const float side = std::floor((rect.w - gaps) / static_cast<float>(kVoxels));
+        // The row stands in the middle of the rect: the voxels are whole pixels wide, so up to 9 px are left over.
+        const float left = rect.x + std::floor((rect.w - gaps - static_cast<float>(kVoxels) * side) * 0.5f);
+        const float fade = static_cast<float>(fill.A()) / 255.0f;
+        for (int k = 0; k < kVoxels; ++k) {
+            const float part = std::clamp(share * static_cast<float>(kVoxels) - static_cast<float>(k), 0.0f, 1.0f);
+            const HudRect cell{left + static_cast<float>(k) * (side + gap), rect.y, side, rect.h};
+            if (part <= 0.0f) {
+                if (rest.A() > 0) Rect(cell, rest);
+                if (outline.A() > 0) Frame(cell, outline, line);
+                continue;
+            }
+            const float h = std::max(std::min(2.0f * line, cell.h), std::floor(cell.h * (0.4f + 0.6f * part)));
+            const HudRect voxel{cell.x, cell.y + cell.h - h, cell.w, h};
+            Rect(voxel, fill);
+            Rect({voxel.x, voxel.y, voxel.w, line}, Rgba(255, 255, 255, static_cast<uint8_t>(120.0f * fade)));
+            if (voxel.h > line && voxel.w > line)
+                Rect({voxel.x + voxel.w - line, voxel.y + line, line, voxel.h - line}, Rgba(0, 0, 0, static_cast<uint8_t>(90.0f * fade)));
+            if (ringAll && outline.A() > 0) Frame(cell, outline, line);
+        }
+    }
+
     void HudCanvas::DimBackground(float amount) {
         if (!(amount > 0.0f)) return;   // also rejects NaN
         m_Dim = std::max(m_Dim, std::min(amount, 1.0f));
     }
 
     namespace {
-        // The breath bar in text-scale pixels: the panel's size, its distance from the bottom (the status row ends 75 over
-        // it) and the track inside the panel.
+        // The breath bar in text-scale pixels: its size, its distance from the bottom (the status row ends 75 over it) and
+        // the voxel row inside it.
         constexpr float kBreathWidth = 156.0f, kBreathHeight = 17.0f, kBreathBottom = 80.0f, kBreathSlide = 12.0f;
         constexpr float kBreathTrackX = 16.0f, kBreathTrackWidth = 120.0f, kBreathTrackHeight = 7.0f;
         constexpr std::string_view kBreathWarning = "OUT OF BREATH";
@@ -208,22 +238,14 @@ namespace vortex {
 
         HudRect panel = Rest(hud.Size(), scale);
         panel.y += std::floor((1.0f - in) * kBreathSlide * s);
-        hud.Rect(panel, Faded(empty ? Rgba(static_cast<uint8_t>(60.0f + 80.0f * pulse), 12, 14, 200) : Rgba(10, 12, 16, 170), in));
-        hud.Frame(panel, Faded(state == State::Calm ? Rgba(255, 255, 255, 40) : colour.WithAlpha(static_cast<uint8_t>(90.0f + 165.0f * pulse)), in),
-                  std::max(1.0f, (state == State::Calm ? 0.5f : 1.0f) * s));
         // The sign at the left: a bubble.
         hud.Cells({panel.x + 5.0f * s, panel.y + 4.0f * s, 5.0f * s, 9.0f * s}, MapIcons::Ring(), Faded(colour, in));
 
         const HudRect track{panel.x + kBreathTrackX * s, panel.y + (kBreathHeight - kBreathTrackHeight) * 0.5f * s, kBreathTrackWidth * s, kBreathTrackHeight * s};
-        hud.Rect(track, Faded(Rgba(0, 0, 0, 170), in));
         const float fill = std::floor(track.w * std::clamp(empty ? 0.0f : m_Shown, 0.0f, 1.0f));
-        if (fill > 0.0f) {
-            hud.Rect({track.x, track.y, fill, track.h}, Faded(colour, in * (state == State::Calm ? 1.0f : 0.7f + 0.3f * pulse)));
-            hud.Rect({track.x, track.y, fill, 2.0f * s}, Faded(Rgba(255, 255, 255, 70), in));
-        }
-        for (int quarter = 1; quarter < 4; ++quarter)
-            hud.Rect({track.x + std::floor(track.w * 0.25f * static_cast<float>(quarter)), track.y, std::max(1.0f, 0.5f * s), track.h}, Faded(Rgba(0, 0, 0, 140), in));
-        hud.Frame(track, Faded(Rgba(255, 255, 255, 70), in), std::max(1.0f, 0.5f * s));
+        // No panel: while the breath is low the empty voxels' frames pulse in the warning colour.
+        const Rgba outline = state == State::Calm ? Rgba(255, 255, 255, 70) : colour.WithAlpha(static_cast<uint8_t>(90.0f + 165.0f * pulse));
+        hud.VoxelBar(track, empty ? 0.0f : m_Shown, Faded(colour, in * (state == State::Calm ? 1.0f : 0.7f + 0.3f * pulse)), Faded(outline, in));
         // Bubbles rise from the fill's end while the breath runs down.
         if (m_Draining && !empty)
             for (int i = 0; i < 3; ++i) {
@@ -550,19 +572,24 @@ namespace vortex {
         const float s = static_cast<float>(m_Scale);
         const float pad = 8.0f * s;
         canvas.DimBackground(0.45f);
-        canvas.Rect(m_Panel, Rgba(14, 16, 22, 225));
-        canvas.Frame(m_Panel, Rgba(255, 255, 255, 48), s);
-        if (!m_Title.empty()) {
-            canvas.Text({m_Panel.x + m_Panel.w * 0.5f, m_Panel.y + pad}, m_Title, Rgba(255, 206, 110), m_Scale * 2, Align::Center,
-                        Rgba(0, 0, 0, 160));
-        }
+        // No panel (render-style.md "The HUD's look"): text on the dimmed picture, and loose voxels beside the focused item.
+        const Rgba shadow = kHudShadow, bright(245, 245, 245), plain(200, 204, 212);
+        if (!m_Title.empty()) canvas.Text({m_Panel.x + m_Panel.w * 0.5f, m_Panel.y + pad}, m_Title, bright, m_Scale * 2, Align::Center, shadow);
         const float textOffset = 3.0f * s;
         for (size_t i = 0; i < m_Items.size(); ++i) {
             const Item& item = m_Items[i];
             const bool focused = static_cast<int>(i) == m_Focus;
-            canvas.Rect(item.rect, focused ? Rgba(255, 176, 64, 220) : Rgba(255, 255, 255, 22));
-            canvas.Text({item.rect.x + item.rect.w * 0.5f, item.rect.y + textOffset}, item.label,
-                        focused ? Rgba(20, 16, 10) : Rgba(235, 235, 235), m_Scale, Align::Center);
+            if (focused) {
+                // The markers stand beside the label, not at the ends of a wide row.
+                const float half = std::floor(BitmapFont::Measure(item.label, m_Scale).x * 0.5f), middle = std::floor(item.rect.x + item.rect.w * 0.5f);
+                for (int k = 0; k < 3; ++k) {
+                    const float side = std::max(1.0f, std::floor((3.0f - static_cast<float>(k)) * 1.5f * s)), gap = static_cast<float>(k) * 7.0f * s;
+                    const float y = std::floor(item.rect.y + (item.rect.h - side) * 0.5f);
+                    canvas.Rect({std::floor(middle - half - 8.0f * s - gap - side), y, side, side}, bright);
+                    canvas.Rect({std::floor(middle + half + 8.0f * s + gap), y, side, side}, bright);
+                }
+            }
+            canvas.Text({item.rect.x + item.rect.w * 0.5f, item.rect.y + textOffset}, item.label, focused ? bright : plain, m_Scale, Align::Center, shadow);
         }
         if (!m_Footer.empty()) {
             canvas.Text({m_Panel.x + m_Panel.w * 0.5f, m_Panel.y + m_Panel.h + pad}, m_Footer, Rgba(200, 200, 200, 220), m_Scale,

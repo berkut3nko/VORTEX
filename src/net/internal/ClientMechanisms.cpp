@@ -103,7 +103,7 @@ namespace vortex::net {
     }
 
     std::vector<RemotePlayerView> Client::Impl::SampleRemotes() const {
-        std::vector<RemotePlayerView> out = remotes.Sample(serverTime.Now());
+        std::vector<RemotePlayerView> out = remotes.Sample(serverTime.Now(), serverTime.Delay());
         if (simulation)
             for (RemotePlayerView& v : out)
                 // A sample of tick T is the state after that tick's step: the pads stand at T + 1.

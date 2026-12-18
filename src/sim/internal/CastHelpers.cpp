@@ -165,8 +165,24 @@ namespace vortex::sim::castplan {
         return cast.party == 0 || t.party != cast.party;
     }
 
+    namespace {
+        /// RayCapsule for a stopper on its way: tick by tick, each in the stopper's frame.
+        double RayMoving(const glm::dvec3& o, const glm::dvec3& d, const SpellStopper& st, double perTick, uint32_t since, double maxT) {
+            const auto feet = [&st](double t) { return glm::dvec3(st.feet) + (glm::dvec3(st.velocity) + glm::dvec3(st.turn) * t) * t; };
+            for (uint32_t k = 0; static_cast<double>(k) * perTick < maxT; ++k) {
+                const double from = static_cast<double>(k) * perTick, part = std::min(1.0, (maxT - from) / perTick);
+                const glm::dvec3 a = feet(since + k), way = d * perTick - (feet(since + k + 1) - a);
+                const double length = glm::length(way);
+                if (length < 1.0e-9) continue;
+                const double hit = RayCapsule(o + d * from, way / length, a, st.radius, st.height, length * part);
+                if (hit >= 0.0) return from + hit / length * perTick;
+            }
+            return -1.0;
+        }
+    }
+
     EnemyHit FirstEnemy(const glm::dvec3& o, const glm::dvec3& d, double maxT, const SpellCast& cast, std::span<const SpellTarget> targets,
-                        const PlayerTuning& tuning) {
+                        const PlayerTuning& tuning, double perTick, uint32_t since) {
         EnemyHit best;
         double limit = maxT;
         for (const SpellTarget& t : targets) {
@@ -178,7 +194,8 @@ namespace vortex::sim::castplan {
             }
         }
         for (const SpellStopper& st : cast.stoppers) {
-            const double hitT = RayCapsule(o, d, glm::dvec3(st.feet), st.radius, st.height, limit);
+            const bool moves = perTick > 0.0 && (st.velocity != glm::vec3(0.0f) || st.turn != glm::vec3(0.0f));
+            const double hitT = moves ? RayMoving(o, d, st, perTick, since, limit) : RayCapsule(o, d, glm::dvec3(st.feet), st.radius, st.height, limit);
             if (hitT >= 0.0 && (best.t < 0.0 || hitT < best.t)) {
                 best = EnemyHit{hitT, 0, st.goblin};
                 limit = hitT;
@@ -201,7 +218,7 @@ namespace vortex::sim::castplan {
             const double length = glm::length(b - a);
             if (length < 1.0e-9) continue;
             const glm::dvec3 d = (b - a) / length;
-            const EnemyHit e = FirstEnemy(a, d, length, cast, targets, tuning);
+            const EnemyHit e = FirstEnemy(a, d, length, cast, targets, tuning, length, k - 1);
             if (e.t >= 0.0) {
                 point = a + d * e.t;
                 tick = k;

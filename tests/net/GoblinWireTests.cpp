@@ -5,9 +5,11 @@
 
 #include <glm/glm.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
+#include <limits>
 #include <vector>
 
 import vortex.core;
@@ -44,7 +46,7 @@ TEST(GoblinWire, StatesRoundTripAtTheirSizes) {
     bad = m;
     bad.goblins[0].flags = 0x40;
     EXPECT_FALSE(net::Decode(net::Encode(bad), back));
-    EXPECT_EQ(net::kProtocolVersion, 45);   // 45: [phys-6] MechanismDesc_Rideable; 42: [foe-5] RosterEntry::look; 41: [swim-1] Drown 11, the breath; 38: [pz-3] Hello::name, QuestState; 37: [pz-2] the puzzle devices; 36: Ice Peaks, Frost 10, Map_Spike; 35: Welcome::maxWindowChunks; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2] Map_Burn; 31: a zone's spared players; 30: kLeashed; 29: the stream flag
+    EXPECT_EQ(net::kProtocolVersion, 49);   // 43: BossStatus, Boss 12; 46: [foe-7] FoeThrow::id and fate; 45: [phys-6] MechanismDesc_Rideable; 42: [foe-5] RosterEntry::look; 41: [swim-1] Drown 11, the breath; 38: [pz-3] Hello::name, QuestState; 37: [pz-2] the puzzle devices; 36: Ice Peaks, Frost 10, Map_Spike; 35: Welcome::maxWindowChunks; 34: [trap-1] the trap kinds, Trap 8; 33: [foe-2] foe kinds, FoeThrows; 32: [spread-S2] Map_Burn; 31: a zone's spared players; 30: kLeashed; 29: the stream flag
 }
 
 TEST(GoblinWire, TheActionBytesRoundTripAndAnUnknownActionIsRefused) {
@@ -130,8 +132,11 @@ TEST(GoblinWire, FoeThrowsRoundTripAndRefuseNonsense) {
     t.launchTick = 123456;
     t.landTick = 123456 + 52;
     t.lifeTicks = 180;
+    t.id = 2001;
     m.throws.push_back(t);
     t.item = sim::GangItem::Keg;
+    t.id = 3000;
+    t.fate = sim::ThrowFate::Shoved;
     t.landTick = t.launchTick + 72;
     m.throws.push_back(t);
     const std::vector<uint8_t> bytes = net::Encode(m);
@@ -141,7 +146,8 @@ TEST(GoblinWire, FoeThrowsRoundTripAndRefuseNonsense) {
     EXPECT_EQ(back, m);
     for (const auto mutate : {+[](sim::FoeThrow& x) { x.foe = 0; }, +[](sim::FoeThrow& x) { x.item = sim::GangItem::None; },
                               +[](sim::FoeThrow& x) { x.item = static_cast<sim::GangItem>(sim::kMaxGangItem + 1); },
-                              +[](sim::FoeThrow& x) { x.landTick = x.launchTick; }}) {
+                              +[](sim::FoeThrow& x) { x.landTick = x.launchTick; }, +[](sim::FoeThrow& x) { x.id = 1003; },
+                              +[](sim::FoeThrow& x) { x.fate = static_cast<sim::ThrowFate>(sim::kMaxThrowFate + 1); }}) {
         net::FoeThrows bad = m;
         mutate(bad.throws[1]);
         EXPECT_FALSE(net::Decode(net::Encode(bad), back));
@@ -154,14 +160,71 @@ TEST(GoblinWire, FoeThrowsRoundTripAndRefuseNonsense) {
     net::KillNotice kback;
     ASSERT_TRUE(net::Decode(net::Encode(k), kback));
     EXPECT_EQ(kback.cause, sim::DamageCause::Gang);
-    // magic.md spell 14: Frost is cause 10. swimming.md "Breath": Drown is cause 11, the last one.
+    // magic.md spell 14: Frost is cause 10. swimming.md "Breath": Drown is cause 11. The dragon's is the last one.
     EXPECT_EQ(static_cast<uint8_t>(sim::DamageCause::Frost), 10);
-    EXPECT_EQ(static_cast<uint8_t>(sim::DamageCause::Drown), sim::kMaxDamageCause);
+    EXPECT_EQ(static_cast<uint8_t>(sim::DamageCause::Drown), 11);
+    EXPECT_EQ(static_cast<uint8_t>(sim::DamageCause::Boss), sim::kMaxDamageCause);
     k.cause = sim::DamageCause::Frost;
     ASSERT_TRUE(net::Decode(net::Encode(k), kback));
     EXPECT_EQ(kback.cause, sim::DamageCause::Frost);
     k.cause = static_cast<sim::DamageCause>(sim::kMaxDamageCause + 1);
     EXPECT_FALSE(net::Decode(net::Encode(k), kback));
+}
+
+// summit-tower.md "The fight": every state's view travels whole, and nonsense is refused.
+TEST(GoblinWire, TheDragonsViewRoundTrips) {
+    const auto bytes = [](const sim::BossView& v) { return net::Encode(net::BossStatus{v}); };
+    net::BossStatus back;
+    sim::BossView v;
+    v.start = 7000;
+    v.end = 7240;
+    v.place = 2;
+    v.angle = -1.25f;
+    v.direction = -1;
+    v.phase = 3;
+    v.health = 1234;
+    v.maxHealth = 6500;
+    v.sealed = true;
+    for (uint8_t state = 0; state <= sim::kMaxBossState; ++state) {
+        v.state = static_cast<sim::BossState>(state);
+        v.attack = {};
+        v.islandBurn = {};
+        v.at = glm::vec3(0.0f);
+        size_t size = net::kBossStatusBytes;
+        if (v.state == sim::BossState::Lap || v.state == sim::BossState::Cling) {
+            v.attack = {sim::BossAttackKind::Breath, 7010, 7070, 7160, {1.0f, 2.0f, 3.5f}, {-4.0f, 5.0f, 6.0f}};
+            size += 32;
+        }
+        if (v.state == sim::BossState::Fire) {
+            v.islandBurn = {0, 7100, 0, 0, 7120, 0, 0, 7180};
+            size += 32;
+        }
+        if (v.state == sim::BossState::Fall || v.state == sim::BossState::Return) {
+            v.at = {10.0f, 150.0f, -3.0f};
+            size += 12;
+        }
+        const std::vector<uint8_t> b = bytes(v);
+        EXPECT_EQ(b.size(), size) << sim::ToString(v.state);
+        ASSERT_TRUE(net::Decode(b, back)) << sim::ToString(v.state);
+        EXPECT_EQ(back.view, v) << sim::ToString(v.state);
+        EXPECT_FALSE(net::Decode(std::span(b).first(b.size() - 1), back));
+    }
+    v.state = sim::BossState::Cling;
+    for (const auto mutate : {+[](sim::BossView& x) { x.state = static_cast<sim::BossState>(sim::kMaxBossState + 1); }, +[](sim::BossView& x) { x.place = sim::kBossPerch + 1; },
+                              +[](sim::BossView& x) { x.phase = 0; }, +[](sim::BossView& x) { x.health = -1; }, +[](sim::BossView& x) { x.health = 6501; },
+                              +[](sim::BossView& x) { x.angle = std::numeric_limits<float>::infinity(); },
+                              +[](sim::BossView& x) { x.angle = std::numeric_limits<float>::quiet_NaN(); },
+                              +[](sim::BossView& x) { x.angle = 2.0e38f; },
+                              +[](sim::BossView& x) { x.state = sim::BossState::Lap, x.attack = {sim::BossAttackKind::Strafe, 10, 20, 30, glm::vec3(-3.0e38f), glm::vec3(3.0e38f)}; },
+                              +[](sim::BossView& x) { x.attack.kind = sim::BossAttackKind::Stomp; },
+                              +[](sim::BossView& x) { x.attack = {sim::BossAttackKind::Bite, 10, 20, 20, {}, {}}; },
+                              +[](sim::BossView& x) { x.place = 4; },
+                              +[](sim::BossView& x) { x.state = sim::BossState::Approach, x.place = sim::kBossPerch; },
+                              +[](sim::BossView& x) { x.state = sim::BossState::Lap, x.attack = {sim::BossAttackKind::Strafe, 10, 20, 30, {}, {}}; }}) {
+        sim::BossView bad = v;
+        mutate(bad);
+        EXPECT_FALSE(net::Decode(bytes(bad), back));
+    }
 }
 
 TEST(GoblinWire, TheGangKeyReadsAndWritesTheCamp) {
@@ -194,6 +257,12 @@ TEST(GoblinWire, TheGangsKeyNeedsALandMapAndNoFixedCamp) {
     ASSERT_TRUE(net::ParseSession(land + "gangs = 0\n", none, error)) << error;
     EXPECT_EQ(none.gangs, 0u);
     EXPECT_FALSE(net::ParseSession(land + "gangs = 2\n", none, error));
+    EXPECT_FALSE(none.boss);
+    ASSERT_TRUE(net::ParseSession(land + "boss = 1\n", config, error)) << error;
+    ASSERT_TRUE(net::ParseSession(net::FormatSession(config), again, error)) << error;
+    EXPECT_TRUE(again.boss);
+    EXPECT_FALSE(net::ParseSession(land + "pve = 0\nboss = 1\n", none, error)) << "the dragon could hurt nobody";
+    EXPECT_FALSE(net::ParseSession("template = playground\nplay_min = -12 -12\nplay_max = 12 12\nboss = 1\n", none, error));
     EXPECT_FALSE(net::ParseSession(land + "gangs = 1\ngang = 300 -20\n", none, error));
     EXPECT_FALSE(net::ParseSession("template = playground\nplay_min = -12 -12\nplay_max = 12 12\ngangs = 1\n", none, error));
 }

@@ -507,30 +507,12 @@ namespace vortex::net {
         const std::span<const glm::ivec3> batch = std::span<const glm::ivec3>(r.chunks).subspan(first, end - first);
         // 3b. A member whose body the made-again terrain now holds (a crater filled again) stands on its top: a new life
         // there, the first free place at most 50 m up.
-        if (!batch.empty() && ew.Materials() != nullptr) {
-            const voxel::MaterialLibrary& materials = *ew.Materials();
-            const float step = ew.VoxelSize();
-            const auto blocked = [&](const glm::vec3& feet) {
-                for (const float h : {0.1f, 0.6f, 1.1f, 1.6f})
-                    if (sim::WalkSolid(materials, ew.GetVoxel(ew.WorldToVoxel(glm::dvec3(feet.x, feet.y + h, feet.z))))) return true;
-                return false;
-            };
-            for (const auto& [id, p] : PlayersBySlot()) {
-                glm::vec3 feet = p->player->state.position;
-                // Only feet this batch can have buried (the body's chunks among the made-again ones).
-                bool inBatch = false;
-                for (const float h : {0.1f, 1.6f}) {
-                    const glm::ivec3 c = voxel::VoxelToChunk(ew.WorldToVoxel(glm::dvec3(feet.x, feet.y + h, feet.z)));
-                    inBatch = inBatch || std::find(batch.begin(), batch.end(), c) != batch.end();
-                }
-                if (!inBatch || !blocked(feet)) continue;
-                for (int k = 0; k < 400 && blocked(feet); ++k) feet.y += step;
-                if (blocked(feet)) continue;
-                ResetNewLife(*p, glm::dvec3(feet) + glm::dvec3(0.0, 0.05, 0.0));
-                ++r.moved;
-                Log::Info("Castle: slot {} stood in the made-again terrain: lifted to ({:.1f}, {:.1f}, {:.1f}) for the reset", p->slot, feet.x, feet.y,
-                          feet.z);
-            }
+        for (const auto& [id, p] : PlayersBySlot()) {
+            const std::optional<glm::vec3> feet = sim::LiftedOut(ew, p->player->state.position, batch);
+            if (!feet) continue;
+            ResetNewLife(*p, glm::dvec3(*feet) + glm::dvec3(0.0, 0.05, 0.0));
+            ++r.moved;
+            Log::Info("Castle: slot {} stood in the made-again terrain: lifted to ({:.1f}, {:.1f}, {:.1f}) for the reset", p->slot, feet->x, feet->y, feet->z);
         }
         return static_cast<uint32_t>(batch.size());
     }

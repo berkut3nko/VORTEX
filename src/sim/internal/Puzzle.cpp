@@ -266,6 +266,16 @@ namespace vortex::sim {
             /// A rune: a still stone slab 1 m wide, 1.5 m tall, 0.25 m thick, its glyph on its +z face; `pips`: its place in
             /// an order, as gold blocks along its top.
             uint32_t Rune(Element element, Form form, double x, double z, const Sensor& sensor, int pips = 0) {
+                return RuneAt(element, form, At(x - 0.5, 0.0, z), 0, Metres(x, 0.75, z), sensor, pips);
+            }
+            /// A rune in the niche of the wall at x = side * wall (side: 1 or -1), 0.5 m over the floor, its glyph towards the hall.
+            uint32_t NicheRune(Element element, Form form, double side, double wall, double z, const Sensor& sensor, int pips) {
+                constexpr double kDeep = 0.375, kLo = 0.5;
+                return RuneAt(element, form, At(side * (wall + kDeep), kLo, side < 0.0 ? z + 0.5 : z - 0.5), side < 0.0 ? uint8_t{1} : uint8_t{3},
+                              Metres(side * wall, kLo + 0.75, z), sensor, pips);
+            }
+            uint32_t RuneAt(Element element, Form form, const glm::ivec3& corner, uint8_t quarterTurns, const glm::dvec3& middle, const Sensor& sensor,
+                            int pips) {
                 const glm::ivec3 size(std::max(4, V(1.0)), std::max(6, V(1.5)), std::max(2, V(0.25)));
                 TemplateMechanism tm;
                 tm.model = MakeModel(size, "rune", [&](int xx, int y, int zz) {
@@ -273,15 +283,20 @@ namespace vortex::sim {
                     if (y == size.y - 1 && zz == size.z - 1 && xx % 2 == 1 && xx / 2 < pips) return m.gold;
                     return m.stoneDark;
                 });
-                tm.spawnVoxel = At(x - 0.5, 0.0, z);
+                tm.spawnVoxel = corner;
+                tm.quarterTurns = quarterTurns;
                 Glow(tm.desc);
-                return Device(std::move(tm), scene::MechanismKind::Rune, element, form, sensor, Metres(x, 0.75, z));
+                return Device(std::move(tm), scene::MechanismKind::Rune, element, form, sensor, middle);
             }
 
             /// A Thermal basin: a pit 1 m square and 0.5 m deep in a border 1.5 m square, flush with the floor (a raised rim
             /// stopped the aim ray and the pitch's flow outside it); its rune stands north of it. Bedrock: a pit that blasts
             /// had deepened would hold the pitch under its sensor's box.
             uint32_t Basin(double x, double z, uint16_t holdTicks, int pips = 0) {
+                return Rune(Element::Thermal, Form::Flow, x, z - 1.0, Pit(x, z, holdTicks), pips);
+            }
+            /// The basin's pit alone, and its sensor.
+            Sensor Pit(double x, double z, uint16_t holdTicks) {
                 Box(x - 0.75, -0.75, z - 0.75, x + 0.75, 0.0, z + 0.75, m.bedrock);
                 Box(x - 0.5, -0.5, z - 0.5, x + 0.5, 0.0, z + 0.5, 0);
                 Sensor heat;
@@ -290,12 +305,18 @@ namespace vortex::sim {
                 heat.max = At(x + 0.5, 0.75, z + 0.5);
                 heat.threshold = 6;
                 heat.holdTicks = holdTicks;
-                return Rune(Element::Thermal, Form::Flow, x, z - 1.0, heat, pips);
+                return heat;
             }
 
             /// A broad face: a dais of dark stone 2 m square (rime takes on it) over bedrock, its rune north of it. Blasts
             /// carve the dais (rime does not take on bedrock): it comes back as a brazier's fuel does.
             uint32_t Face(SensorKind kind, Element element, double x, double z, uint16_t threshold, uint16_t holdTicks, int pips = 0) {
+                const uint32_t i = Rune(element, Form::Burst, x, z - 1.25, Dais(kind, x, z, threshold, holdTicks), pips);
+                DaisFuel(i, x, z);
+                return i;
+            }
+            /// The face's dais alone, and its sensor.
+            Sensor Dais(SensorKind kind, double x, double z, uint16_t threshold, uint16_t holdTicks) {
                 Box(x - 1.0, -0.75, z - 1.0, x + 1.0, 0.0, z + 1.0, m.bedrock);
                 Box(x - 1.0, 0.0, z - 1.0, x + 1.0, 0.125, z + 1.0, m.stoneDark);
                 Sensor s;
@@ -304,12 +325,9 @@ namespace vortex::sim {
                 s.max = At(x + 1.0, 1.0, z + 1.0);
                 s.threshold = threshold;
                 s.holdTicks = holdTicks;
-                const uint32_t i = Rune(element, Form::Burst, x, z - 1.25, s, pips);
-                t.devices[i].fuelMin = At(x - 1.0, 0.0, z - 1.0);
-                t.devices[i].fuelMax = At(x + 1.0, 0.125, z + 1.0);
-                t.devices[i].fuel = m.stoneDark;
-                return i;
+                return s;
             }
+            void DaisFuel(uint32_t device, double x, double z) { Fuel(device, At(x - 1.0, 0.0, z - 1.0), At(x + 1.0, 0.125, z + 1.0), m.stoneDark); }
 
             /// A brazier: an iron bowl 1.25 m square and 0.875 m high round 0.5 m of timber on a bedrock foot (a Fireball
             /// carves the timber it lights: the foot stays, the fuel comes back).
@@ -366,6 +384,10 @@ namespace vortex::sim {
                 t.devices[i].sensor.holdTicks = holdTicks;
                 return i;
             }
+
+            /// The floor under a thicket. The load check rates a cell by its weakest material, so a stone floor that shares a
+            /// cell with straw would break off under its own weight: bedrock anchors the cell.
+            void Sill(double x0, double x1, double z0, double z1) { Box(x0, -0.25, z0, x1, 0.0, z1, m.bedrock); }
 
             /// The box of a device's matter that wears and comes back.
             void Fuel(uint32_t device, const glm::ivec3& min, const glm::ivec3& max, uint8_t id) {
@@ -450,21 +472,27 @@ namespace vortex::sim {
             }
 
             /// The seal: a granite slab filling the doorway of GateWall, 0.5 m thick; it sinks 2.5 m into its slot in 1.5 s.
-            void Seal(std::vector<uint8_t> inputs, bool inOrder = false) {
+            void Seal(std::vector<uint8_t> inputs, bool inOrder = false, double z = -5.375) {
                 const glm::ivec3 size(std::max(4, V(2.0)), std::max(4, V(2.5)), std::max(2, V(0.5)));
                 TemplateMechanism tm;
                 tm.model = MakeModel(size, "seal", [&](int x, int y, int) {
                     const bool band = y == size.y / 2 || x == 0 || x == size.x - 1 || y == size.y - 1;
                     return band ? m.graniteQuoin : m.granite;
                 });
-                tm.spawnVoxel = At(-1.0, 0.0, -5.375);
+                tm.spawnVoxel = At(-1.0, 0.0, z);
                 tm.desc.axis = 3;   // -y: into the floor
                 tm.desc.maxPos = static_cast<int16_t>(size.y * 16);
                 tm.desc.openTicks = 90;
                 tm.desc.closeTicks = 90;
                 tm.desc.inOrder = inOrder;
-                const uint32_t i = Device(std::move(tm), scene::MechanismKind::Seal, Element::Metal, Form::Burst, Sensor{}, Metres(0.0, 1.25, -5.0));
+                const uint32_t i = Device(std::move(tm), scene::MechanismKind::Seal, Element::Metal, Form::Burst, Sensor{}, Metres(0.0, 1.25, z + 0.375));
                 t.devices[i].inputs = std::move(inputs);
+            }
+            /// A seal in a door of the land's: its slot in the floor is lined with bedrock, so nobody digs past it.
+            void SealInDoor(std::vector<uint8_t> inputs, bool inOrder, double z) {
+                Box(-1.25, -3.0, z - 0.25, 1.25, -0.25, z + 0.75, m.bedrock);
+                Box(-1.0, -2.75, z, 1.0, 0.0, z + 0.5, 0);
+                Seal(std::move(inputs), inOrder, z);
             }
 
             void Cast(const glm::dvec3& stand, SpellId spell, const glm::dvec3& aim, uint32_t waitTicks, int32_t device = -1) {
@@ -689,6 +717,7 @@ namespace vortex::sim {
             b.Box(-2.5, 0.0, -1.25, 2.5, 4.0, 0.5, m.granite);
             b.Box(-2.5, 0.0, -1.0, 2.5, 3.75, 0.25, m.bedrock);
             b.Box(-1.0, 0.0, -1.25, 1.0, 2.25, 0.5, 0);
+            b.Sill(-1.0, 1.0, -1.25, 0.5);
             const glm::ivec3 min = b.At(-1.0, 0.0, -1.0), max = b.At(1.0, 2.25, 0.25);
             b.t.region.ops.push_back(WorldOp::Box(min, max, m.thatch));
             Sensor heat;
@@ -774,6 +803,102 @@ namespace vortex::sim {
             b.Walk(b.Metres(kX, 0.0, 1.0), 10);
             b.Walk(b.Metres(kX, 0.0, -3.5), 60, plate);
             b.Views(b.Metres(0.0, 0.0, 5.0), b.Metres(0.0, 4.0, 6.5), b.Metres(0.0, 1.5, -2.5));
+        }
+
+        // ---- The puzzles of the land's structures: the matter of their devices alone, the hall is the land's -----------
+
+        constexpr uint16_t kOrderHold = 2700, kScreenHold = 3600;
+
+        /// One device of a shrine: its rune in the niche at (side, z) of the walls at +-wall, its target on the floor 1.25 m in
+        /// front of the niche, and the step that lights it.
+        uint8_t NicheDevice(Builder& b, Element element, double side, double wall, double z, uint16_t hold, int pips) {
+            const double x = side * (wall - 1.25), from = side * (wall - 5.5);
+            uint32_t i = 0;
+            switch (element) {
+                case Element::Thermal:
+                    i = b.NicheRune(element, Form::Flow, side, wall, z, b.Pit(x, z, hold), pips);
+                    b.Cast(b.Metres(from, 0.0, z), kPitchfall, b.Metres(x, -0.5, z), 120, static_cast<int32_t>(i));
+                    break;
+                case Element::Metal:
+                    i = b.NicheRune(element, Form::Burst, side, wall, z, b.Dais(SensorKind::Metal, x, z, 40, hold), pips);
+                    b.DaisFuel(i, x, z);
+                    b.Cast(b.Metres(from, 0.0, z), kBarricadeWave, b.Metres(x, 0.125, z), 120, static_cast<int32_t>(i));
+                    break;
+                case Element::Frost:
+                    i = b.NicheRune(element, Form::Burst, side, wall, z, b.Dais(SensorKind::Cold, x, z, 12, hold), pips);
+                    b.DaisFuel(i, x, z);
+                    b.Cast(b.Metres(from, 0.0, z), kFlashFreeze, b.Metres(x, 0.125, z), 180, static_cast<int32_t>(i));
+                    break;
+                case Element::Pressure: {
+                    // A push at the slab itself: the air of the niche and 1 m before it.
+                    Sensor wind;
+                    wind.kind = SensorKind::Wind;
+                    const glm::ivec3 p = b.At(side * (wall + 0.125), 0.5, z - 0.75), q = b.At(side * (wall - 1.0), 2.5, z + 0.75);
+                    wind.min = glm::min(p, q);
+                    wind.max = glm::max(p, q);
+                    wind.holdTicks = hold;
+                    wind.armTicks = 0;
+                    i = b.NicheRune(element, Form::Burst, side, wall, z, wind, pips);
+                    b.Cast(b.Metres(side * (wall - 3.0), 0.0, z), kPunch, b.Metres(side * (wall + 0.125), 1.25, z), 60, static_cast<int32_t>(i));
+                    break;
+                }
+            }
+            return static_cast<uint8_t>(i);
+        }
+
+        /// The shrine in its own frame: +z to the door, the hall's middle on its floor at the origin (structures.md "The tally shrine").
+        void ShrinePuzzle(Builder& b, voxel::ShrineLayout layout, Element first, Element second) {
+            const double wall = layout == voxel::ShrineLayout::Pair ? 4.0 : 5.0;
+            std::vector<uint8_t> inputs;
+            switch (layout) {
+                case voxel::ShrineLayout::Pair:
+                    inputs.push_back(NicheDevice(b, first, -1.0, wall, 0.0, 1200, 0));
+                    inputs.push_back(NicheDevice(b, second, 1.0, wall, 0.0, 1200, 0));
+                    break;
+                case voxel::ShrineLayout::Cross:
+                    inputs.push_back(NicheDevice(b, first, -1.0, wall, 2.25, kOrderHold, 1));
+                    inputs.push_back(NicheDevice(b, second, -1.0, wall, -2.25, kOrderHold, 2));
+                    inputs.push_back(NicheDevice(b, first, 1.0, wall, 2.25, kOrderHold, 3));
+                    inputs.push_back(NicheDevice(b, second, 1.0, wall, -2.25, kOrderHold, 4));
+                    break;
+                case voxel::ShrineLayout::Screen: {
+                    inputs.push_back(NicheDevice(b, first, -1.0, wall, 2.0, kScreenHold, 0));
+                    inputs.push_back(NicheDevice(b, second, 1.0, wall, 2.0, kScreenHold, 0));
+                    // The thicket in the arch of the stone screen: the way to the third niche and to the seal.
+                    const glm::ivec3 min = b.At(-1.0, 0.0, -1.75), max = b.At(1.0, 2.25, -0.75);
+                    b.Sill(-1.0, 1.0, -1.75, -0.75);
+                    b.t.region.ops.push_back(WorldOp::Box(min, max, b.m.thatch));
+                    Sensor heat;
+                    heat.kind = SensorKind::Heat;
+                    heat.min = min;
+                    heat.max = max;
+                    heat.threshold = 100;
+                    heat.holdTicks = kScreenHold;
+                    const uint32_t fire = b.Rune(Element::Thermal, Form::Pierce, 1.75, -1.0, heat);
+                    b.Fuel(fire, min, max, b.m.thatch);
+                    inputs.push_back(static_cast<uint8_t>(fire));
+                    b.Cast(b.Metres(0.0, 0.0, 3.25), kFireball, b.Metres(0.0, 1.0, -0.75), 420, static_cast<int32_t>(fire));
+                    b.Walk(b.Metres(0.0, 0.0, -3.0), 30);
+                    inputs.push_back(NicheDevice(b, first, -1.0, wall, -3.0, kScreenHold, 0));
+                    break;
+                }
+            }
+            b.SealInDoor(std::move(inputs), layout == voxel::ShrineLayout::Cross, -wall - 1.25);
+            b.Views(b.Metres(0.0, 0.0, wall - 0.75), b.Metres(0.0, 3.0, wall - 0.5), b.Metres(0.0, 1.0, -wall));
+            b.t.approach = b.Metres(0.0, 0.0, wall + 9.0);
+        }
+
+        /// The cellar in its own frame: +z to the stair, the runes of vault-of-three closer together.
+        void CellarPuzzle(Builder& b) {
+            const auto metal = static_cast<uint8_t>(b.Face(SensorKind::Metal, Element::Metal, -3.25, -1.5, 40, kOrderHold, 1));
+            const auto basin = static_cast<uint8_t>(b.Basin(0.0, 0.25, kOrderHold, 2));
+            const auto frost = static_cast<uint8_t>(b.Face(SensorKind::Cold, Element::Frost, 3.25, -1.5, 12, kOrderHold, 3));
+            b.Cast(b.Metres(-3.25, 0.0, 3.0), kBarricadeWave, b.Metres(-3.25, 0.125, -1.5), 120, metal);
+            b.Cast(b.Metres(0.0, 0.0, 4.25), kPitchfall, b.Metres(0.0, -0.5, 0.25), 120, basin);
+            b.Cast(b.Metres(3.25, 0.0, 3.0), kFlashFreeze, b.Metres(3.25, 0.125, -1.5), 180, frost);
+            b.SealInDoor({metal, basin, frost}, true, -4.75);
+            b.Views(b.Metres(0.0, 0.0, 4.25), b.Metres(0.0, 3.0, 4.5), b.Metres(0.0, 0.75, -3.0));
+            b.t.approach = b.Metres(0.0, 0.0, 19.0);
         }
 
         using BuildFn = void (*)(Builder&);
@@ -921,6 +1046,124 @@ namespace vortex::sim {
         return count >= std::max<uint32_t>(sensor.threshold, 1);
     }
 
+    namespace {
+        /// What every builder leaves to do: the box of the matter and the solution's ticks.
+        void FinishTemplate(PuzzleTemplate& t, const glm::ivec3& origin) {
+            t.origin = origin;
+            t.region.anchor = origin;
+            t.min = t.max = origin;
+            for (const WorldOp& op : t.region.ops) {
+                t.min = glm::min(t.min, op.min);
+                t.max = glm::max(t.max, op.max);
+            }
+            t.solveTicks = 0;
+            for (const PuzzleStep& step : t.solution) t.solveTicks += step.waitTicks;
+        }
+
+        Element ElementOfNiche(voxel::ShrineElement e) {
+            switch (e) {
+                case voxel::ShrineElement::Metal: return Element::Metal;
+                case voxel::ShrineElement::Thermal: return Element::Thermal;
+                case voxel::ShrineElement::Pressure: return Element::Pressure;
+                case voxel::ShrineElement::Frost: return Element::Frost;
+            }
+            return Element::Metal;
+        }
+    }
+
+    bool TurnPuzzle(PuzzleTemplate& t, int steps, float voxelSize) {
+        steps &= 3;
+        if (!t.hatches.empty() || !t.region.ropes.empty() || !t.region.objects.empty()) return false;
+        for (const WorldOp& op : t.region.ops)
+            if (op.kind != WorldOpKind::FillBox) return false;
+        const glm::dvec3 middle = glm::dvec3(t.origin) * static_cast<double>(voxelSize);
+        for (int k = 0; k < steps; ++k) {
+            // (x, z) -> (-z, x): a corner goes to a corner, so a box stays the same box of voxels.
+            const auto corner = [&](const glm::ivec3& v) { return glm::ivec3(t.origin.x - (v.z - t.origin.z), v.y, t.origin.z + (v.x - t.origin.x)); };
+            const auto box = [&](glm::ivec3& min, glm::ivec3& max) {
+                const glm::ivec3 a = corner(min), b = corner(max);
+                min = glm::min(a, b);
+                max = glm::max(a, b);
+            };
+            const auto point = [&](glm::dvec3& p) { p = glm::dvec3(middle.x - (p.z - middle.z), p.y, middle.z + (p.x - middle.x)); };
+            for (WorldOp& op : t.region.ops) box(op.min, op.max);
+            for (TemplateLight& l : t.region.lights) point(l.position);
+            for (TemplateMechanism& tm : t.region.mechanisms) {
+                tm.spawnVoxel = corner(tm.spawnVoxel);
+                tm.quarterTurns = static_cast<uint8_t>((tm.quarterTurns + 3) & 3);   // a turn about +y goes from +z to +x
+            }
+            for (PuzzleDeviceSpec& d : t.devices) {
+                box(d.sensor.min, d.sensor.max);
+                box(d.fuelMin, d.fuelMax);
+                point(d.middle);
+            }
+            for (PuzzleStep& s : t.solution) {
+                point(s.stand);
+                point(s.aim);
+            }
+            for (glm::dvec3* p : {&t.region.spawn, &t.view, &t.viewAt, &t.approach}) point(*p);
+        }
+        FinishTemplate(t, t.origin);
+        return true;
+    }
+
+    PuzzleTemplate BuildShrinePuzzle(voxel::ShrineLayout layout, const std::array<voxel::ShrineElement, 2>& elements, int turn,
+                                     const voxel::WorldMaterials& m, float voxelSize, const glm::ivec3& origin) {
+        PuzzleTemplate t;
+        t.name = std::string("shrine-of-") + voxel::ShrineElementName(elements[0]) + "-and-" + voxel::ShrineElementName(elements[1]);
+        Builder b{t, m, voxelSize, origin};
+        ShrinePuzzle(b, layout, ElementOfNiche(elements[0]), ElementOfNiche(elements[1]));
+        FinishTemplate(t, origin);
+        TurnPuzzle(t, turn + 3, voxelSize);   // a site's turn 0 looks to +x, the template's frame to +z
+        return t;
+    }
+
+    PuzzleTemplate BuildCellarPuzzle(int turn, const voxel::WorldMaterials& m, float voxelSize, const glm::ivec3& origin) {
+        PuzzleTemplate t;
+        t.name = "ruin-cellar";
+        Builder b{t, m, voxelSize, origin};
+        CellarPuzzle(b);
+        FinishTemplate(t, origin);
+        TurnPuzzle(t, turn + 3, voxelSize);
+        return t;
+    }
+
+    std::vector<PuzzlePlacement> PlanLandPuzzles(const voxel::LandStructures& structures, const voxel::WorldMaterials& m, float voxelSize) {
+        std::vector<PuzzlePlacement> out;
+        uint32_t shrines = 0, cellars = 0;
+        // The structures' floors and middles lie on voxel planes: the nearest voxel corner is theirs.
+        const auto voxelOf = [&](const glm::vec3& p) { return glm::ivec3(glm::floor(p / voxelSize + 0.5f)); };
+        for (const voxel::LandStructureSite& site : structures.sites) {
+            PuzzlePlacement p;
+            const voxel::TallyShrine s = voxel::TallyShrineOf(site);
+            const voxel::RuinCellar c = voxel::RuinCellarOf(site);
+            if ((s.placed && shrines == kPuzzleKeysOfAKind) || (c.placed && cellars == kPuzzleKeysOfAKind)) {
+                Log::Warn("Puzzle: no key left for the {} at ({:.0f}, {:.0f}) m: it stands without its puzzle", s.placed ? "shrine" : "cellar", site.at.x, site.at.y);
+                continue;
+            }
+            if (s.placed) {
+                p.key = kShrinePuzzleKey + shrines++;
+                p.t = BuildShrinePuzzle(s.layout, s.elements, site.turn, m, voxelSize, voxelOf({site.at.x, site.ground, site.at.y}));
+                p.t.approach = glm::dvec3(s.door);
+            } else if (c.placed) {
+                p.key = kCellarPuzzleKey + cellars++;
+                p.t = BuildCellarPuzzle(site.turn, m, voxelSize, voxelOf(c.middle));
+                p.t.approach = glm::dvec3(c.door);
+            } else {
+                continue;
+            }
+            out.push_back(std::move(p));
+        }
+        return out;
+    }
+
+    bool NearPuzzleMatter(const PuzzleTemplate& t, const glm::dvec3& feet, float voxelSize) {
+        const double vs = static_cast<double>(voxelSize);
+        return std::any_of(t.region.ops.begin(), t.region.ops.end(), [&](const WorldOp& op) {
+            return glm::all(glm::greaterThan(feet, glm::dvec3(op.min) * vs - 1.0)) && glm::all(glm::lessThan(feet, glm::dvec3(op.max) * vs + 1.0));
+        });
+    }
+
     std::span<const std::string_view> PuzzleTemplateNames() {
         static const std::array<std::string_view, kTemplates.size()> names = [] {
             std::array<std::string_view, kTemplates.size()> out;
@@ -934,7 +1177,6 @@ namespace vortex::sim {
                              PuzzleTemplate& out) {
         out = PuzzleTemplate{};
         out.name = std::string(name);
-        out.origin = origin;
         Builder b{out, m, voxelSize, origin};
         bool known = false;
         for (const auto& [n, build] : kTemplates)
@@ -943,13 +1185,8 @@ namespace vortex::sim {
                 known = true;
             }
         if (!known) return false;
-        out.region.anchor = origin;
-        out.min = out.max = origin;
-        for (const WorldOp& op : out.region.ops) {
-            out.min = glm::min(out.min, op.min);
-            out.max = glm::max(out.max, op.max);
-        }
-        for (const PuzzleStep& step : out.solution) out.solveTicks += step.waitTicks;
+        FinishTemplate(out, origin);
+        out.approach = b.Metres(0.0, 0.0, 14.0);   // outside every pad, south of it
         return true;
     }
 
@@ -965,10 +1202,19 @@ namespace vortex::sim {
             const auto mixM = [&mix](const glm::dvec3& v) {   // metres, to 1/1024
                 for (int a = 0; a < 3; ++a) mix(std::llround(v[a] * 1024.0));
             };
+            std::vector<PuzzleTemplate> all;
             for (const auto& [name, build] : kTemplates) {
                 PuzzleTemplate t;
-                if (!BuildPuzzleTemplate(name, m, voxel::kDefaultVoxelSize, glm::ivec3(0), t)) continue;
-                for (const char c : name) mix(c);
+                if (BuildPuzzleTemplate(name, m, voxel::kDefaultVoxelSize, glm::ivec3(0), t)) all.push_back(std::move(t));
+            }
+            for (int layout = 0; layout < voxel::kShrineLayouts; ++layout)
+                for (int a = 0; a < 4; ++a)
+                    for (int b = a + 1; b < 4; ++b)
+                        all.push_back(BuildShrinePuzzle(static_cast<voxel::ShrineLayout>(layout), {static_cast<voxel::ShrineElement>(a), static_cast<voxel::ShrineElement>(b)},
+                                                        layout, m, voxel::kDefaultVoxelSize, glm::ivec3(0)));
+            all.push_back(BuildCellarPuzzle(3, m, voxel::kDefaultVoxelSize, glm::ivec3(0)));
+            for (const PuzzleTemplate& t : all) {
+                for (const char c : t.name) mix(c);
                 for (const WorldOp& op : t.region.ops) {
                     mixV(op.min);
                     mixV(op.max);

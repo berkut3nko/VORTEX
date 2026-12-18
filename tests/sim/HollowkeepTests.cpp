@@ -9,10 +9,13 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <map>
 #include <memory>
+#include <optional>
+#include <span>
 #include <vector>
 #include <string>
 
@@ -96,7 +99,7 @@ TEST(Hollowkeep, TheTemplateAddsOnlyWhatIsNotVoxels) {
 TEST(Hollowkeep, ThePortcullisesAndTheirLeversPassTheAuthoringRule) {
     // G2's outer and inner portcullis and G3's, each with its own lever 3 m and more from it (castle-siege.md "Gates and doors").
     const Baked& b = Castle();
-    ASSERT_EQ(b.castle.mechanisms.size(), 23u);
+    ASSERT_EQ(b.castle.mechanisms.size(), 25u);
     for (size_t i = 0; i < 6; i += 2) {
         EXPECT_EQ(b.castle.mechanisms[i].desc.kind, sim::MechanismKind::Portcullis);
         EXPECT_EQ(b.castle.mechanisms[i + 1].desc.kind, sim::MechanismKind::Lever);
@@ -183,7 +186,7 @@ TEST(Hollowkeep, TheGuardroomsLeverLightsAndPropsStayUnderTheCaps) {
     EXPECT_LE(plan.props.size(), 48u) << "the props' cap (castle-siege.md 'Interactions')";
     EXPECT_GE(b.castle.lights.size(), 7u);
     EXPECT_LE(b.castle.lights.size(), 28u) << "a light budget for the UHD 620 (castle-interiors.md \"Lights\")";
-    ASSERT_EQ(b.castle.mechanisms.size(), 23u) << "3 portcullises and levers, 8 door leaves, 5 bars, 3 cauldrons, the bell's rope";
+    ASSERT_EQ(b.castle.mechanisms.size(), 25u) << "3 portcullises and levers, 9 door leaves, 6 bars, 3 cauldrons, the bell's rope";
     size_t doors = 0, bars = 0, cauldrons = 0;
     for (const sim::TemplateMechanism& tm : b.castle.mechanisms) {
         doors += tm.desc.kind == sim::MechanismKind::Door ? 1u : 0u;
@@ -192,8 +195,8 @@ TEST(Hollowkeep, TheGuardroomsLeverLightsAndPropsStayUnderTheCaps) {
         if (tm.cauldron) EXPECT_TRUE(tm.link < 0 && tm.barFor < 0 && tm.desc.kind == sim::MechanismKind::Lever);
         if (tm.barFor >= 0) EXPECT_EQ(b.castle.mechanisms[size_t(tm.barFor)].desc.kind, sim::MechanismKind::Door);
     }
-    EXPECT_EQ(doors, 8u);
-    EXPECT_EQ(bars, 5u);
+    EXPECT_EQ(doors, 9u);
+    EXPECT_EQ(bars, 6u);
     EXPECT_EQ(cauldrons, 3u);
     EXPECT_EQ(std::count_if(b.castle.mechanisms.begin(), b.castle.mechanisms.end(), [](const sim::TemplateMechanism& tm) { return tm.bell; }), 1);
     EXPECT_EQ(b.castle.mechanisms[1].spawnVoxel.y, int(std::floor(plan.guardLever.y / vs))) << "the lever stands on the chamber's floor";
@@ -466,13 +469,13 @@ TEST(Fort, TheCompassCutsTheWallsIntoBays) {
 
 // [castle-5] A cauldron's pour (castle-siege.md "Other interactions"): sim::CauldronCast, a Pitchfall of no player tapped
 // straight down through its murder hole, lands pitch on the passage's floor under the hole and costs no mana; the
-// fragile lights are the tunnel's 2 torches.
+// fragile lights are the tunnel's 2 torches and the cistern's torch.
 TEST(Hollowkeep, ACauldronPoursPitchThroughItsMurderHole) {
     const Baked& b = Castle();
     const auto map = std::make_shared<const voxel::LandMap>(b.map);
     const voxel::FortPlan plan = voxel::PlanFort(b.map, b.land);
     ASSERT_EQ(plan.cauldrons.size(), 3u);
-    ASSERT_EQ(plan.fragileLights.size(), 2u);
+    ASSERT_EQ(plan.fragileLights.size(), 3u);
     for (const uint32_t k : plan.fragileLights) EXPECT_LT(k, plan.lights.size());
     const float vs = b.land.voxelSize;
     const sim::TemplateMechanism* first = nullptr;
@@ -609,10 +612,11 @@ TEST(BuildingDoors, TheLandPlanGivesTheSameDoorsEveryTime) {
         traps += t.blades.size() + t.crumbles.size();
     }
     ASSERT_GT(doorways, 0u) << "the map's structures cut doorways";
-    size_t doors = 0, sliding = 0, trapDevices = 0;
+    size_t doors = 0, sliding = 0, trapDevices = 0, seals = 0;
     for (const sim::BuildingDoor& d : d1)
-        (d.trap == sim::TrapKind::Slab ? sliding : d.trap == sim::TrapKind::None ? doors : trapDevices) += 1;
+        (d.trap == sim::TrapKind::Seal ? seals : d.trap == sim::TrapKind::Slab ? sliding : d.trap == sim::TrapKind::None ? doors : trapDevices) += 1;
     EXPECT_EQ(sliding, slabs) << "the summit tower's sliding slabs";
+    EXPECT_EQ(seals, 1u) << "the summit tower's roof seal";
     EXPECT_EQ(trapDevices, traps) << "the blades and crumbling blocks";
     EXPECT_GT(traps, 0u) << "the map's tower and dungeons hang traps";
     EXPECT_GT(doors, doorways / 2);
@@ -629,4 +633,161 @@ TEST(BuildingDoors, TheLandPlanGivesTheSameDoorsEveryTime) {
         EXPECT_LT(std::abs(spawn.y - d1[i].middle.y), static_cast<double>(b.land.voxelSize)) << i;
         EXPECT_LT(std::abs(spawn.x - d1[i].middle.x) + std::abs(spawn.z - d1[i].middle.z), 1.5) << i;
     }
+}
+
+namespace {
+    std::string AccessText(const sim::AccessReport& r) {
+        std::string text;
+        for (const std::string& line : sim::AccessLines("knoll", r)) text += line + "\n";
+        return text;
+    }
+    bool HasFault(const sim::AccessReport& r, sim::AccessFaultKind kind, const std::string& device) {
+        return std::any_of(r.faults.begin(), r.faults.end(), [&](const sim::AccessFault& f) { return f.kind == kind && f.device == device; });
+    }
+}
+
+TEST(Access, EveryMechanismOfTheOpenCastleCanBeUsed) {
+    const Baked& b = Castle();
+    const auto map = std::make_shared<const voxel::LandMap>(b.map);
+    const std::optional<sim::AccessReport> r = sim::CheckCastleAccess(map, b.land, false);
+    ASSERT_TRUE(r.has_value());
+    EXPECT_EQ(r->devices, 22u) << "3 levers, 9 leaves, 6 bars, 3 cauldrons, the bell's rope";
+    EXPECT_TRUE(r->faults.empty()) << AccessText(*r);
+}
+
+TEST(Access, EveryMechanismOfTheCastleInItsEventCanBeUsed) {
+    const Baked& b = Castle();
+    const std::optional<sim::AccessReport> r = sim::CheckCastleAccess(std::make_shared<const voxel::LandMap>(b.map), b.land, true);
+    ASSERT_TRUE(r.has_value());
+    EXPECT_TRUE(r->faults.empty()) << AccessText(*r);
+}
+
+TEST(Access, APlantedWallAroundALeverIsFound) {
+    // The lever of G2's outer portcullis goes into a block of stone: no look ray picks it.
+    const Baked& b = Castle();
+    const std::optional<sim::AccessReport> r =
+        sim::CheckCastleAccess(std::make_shared<const voxel::LandMap>(b.map), b.land, false, [&](sim::Simulation& s, std::span<const scene::Entity>) {
+            const glm::ivec3 v = b.castle.mechanisms[1].spawnVoxel;
+            s.World().FillBox(v - glm::ivec3(6, 0, 6), v + glm::ivec3(10, 16, 10), b.land.materials.stone);
+        });
+    ASSERT_TRUE(r.has_value());
+    EXPECT_TRUE(HasFault(*r, sim::AccessFaultKind::NotPicked, "lever of the outer portcullis") || HasFault(*r, sim::AccessFaultKind::NoWay, "lever of the outer portcullis"))
+        << AccessText(*r);
+}
+
+namespace {
+    /// The castle's mechanisms alone, without its walls.
+    struct CastleBodies {
+        std::unique_ptr<sim::Simulation> simulation;
+        std::vector<scene::Entity> made;
+        CastleBodies() {
+            const Baked& b = Castle();
+            sim::SimulationConfig config;
+            config.chunkCapacity = 512;
+            config.maxParticles = 0;
+            config.world.voxelSize = b.land.voxelSize;
+            config.world.windowSize = glm::ivec3(4, 4, 4);
+            config.physics.threads = 1;
+            simulation = std::make_unique<sim::Simulation>(config);
+            EXPECT_TRUE(simulation->Initialize(voxel::CreateFlatGenerator(-64, b.land.materials.grass, b.land.materials.stone)));
+            made = sim::CreateTemplateMechanisms(*simulation, b.castle);
+        }
+        int16_t Target(size_t i, uint32_t tick) const { return sim::TargetAt(*simulation->Scene().TryGet<scene::Mechanism>(made[i]), tick); }
+        std::string Prompt(size_t i, uint32_t tick, const glm::dvec3* eye = nullptr) const {
+            const sim::MechanismLabels labels(Castle().castle.mechanisms);
+            bool greyed = false;
+            return sim::UsePrompt(*simulation, {made[i], false, 1.0f}, tick, greyed, &labels, eye);
+        }
+        void Use(size_t i, uint32_t tick) const {
+            std::vector<sim::MechanismChange> changes;
+            const glm::dvec3 at(simulation->Scene().TryGet<scene::Transform>(made[i])->current.position);
+            EXPECT_EQ(sim::ApplyUse(*simulation, {made[i], false, 1.0f}, at, tick, 6, changes), sim::UseResult::None) << i;
+        }
+        size_t Index(const std::string& name, bool bar = false) const {
+            const auto& ms = Castle().castle.mechanisms;
+            for (size_t i = 0; i < ms.size(); ++i)
+                if (ms[i].name == name && (ms[i].barFor >= 0) == bar) return i;
+            return ms.size();
+        }
+    };
+}
+
+TEST(OpenCastle, AGateAndItsLeverNameEachOther) {
+    const CastleBodies c;
+    EXPECT_EQ(c.Prompt(0, 10), "Outer portcullis - lever in the room above");
+    EXPECT_EQ(c.Prompt(1, 10), "[E] Raise the outer portcullis");
+    EXPECT_EQ(c.Prompt(3, 10), "[E] Raise the inner portcullis");
+    EXPECT_EQ(c.Prompt(5, 10), "[E] Raise the upper ward's portcullis");
+    const auto& ms = Castle().castle.mechanisms;
+    for (size_t i = 0; i < ms.size(); ++i) {
+        if (ms[i].cauldron) EXPECT_EQ(c.Prompt(i, 10), "[E] Tip the cauldron");
+        if (ms[i].bell) EXPECT_EQ(c.Prompt(i, 10), "[E] Ring the bell");
+        if (ms[i].barFor >= 0) EXPECT_EQ(c.Prompt(i, 10), "[E] Bar the door");
+        if (ms[i].link >= 0 || ms[i].desc.kind == sim::MechanismKind::Portcullis) EXPECT_FALSE(ms[i].name.empty()) << i;
+        if (ms[i].desc.kind == sim::MechanismKind::Portcullis) EXPECT_FALSE(ms[i].where.empty()) << i;
+    }
+}
+
+TEST(OpenCastle, ADoorSaysThatItIsBarredFromTheOtherSideOnly) {
+    const CastleBodies c;
+    const size_t door = c.Index("postern"), bar = c.Index("postern", true);
+    ASSERT_LT(door, c.made.size());
+    ASSERT_LT(bar, c.made.size());
+    const scene::Mechanism& m = *c.simulation->Scene().TryGet<scene::Mechanism>(c.made[door]);
+    const glm::dvec3 barAt(c.simulation->Scene().TryGet<scene::Transform>(c.made[bar])->current.position);
+    const glm::dvec3 hinge = glm::dvec3(m.spawnVoxel) * 0.125;
+    const glm::dvec3 inside = barAt, outside = hinge + (hinge - barAt) * 3.0;
+    c.Use(bar, 100);
+    EXPECT_EQ(c.Prompt(door, 400, &outside), "Barred from the other side");
+    EXPECT_NE(c.Prompt(door, 400, &inside), "Barred from the other side");
+}
+
+TEST(OpenCastle, TheKeeperRaisesALoweredGateAndDrawsAThrownBar) {
+    const CastleBodies c;
+    const auto& ms = Castle().castle.mechanisms;
+    std::vector<sim::MechanismChange> changes;
+    sim::OpenCastle(*c.simulation, c.made, 0, 6, changes);
+    EXPECT_EQ(changes.size(), 6u) << "3 gates and their levers; no bar is thrown";
+    for (size_t i = 0; i < 6; ++i) EXPECT_EQ(c.Target(i, 900), ms[i].desc.maxPos) << i;
+    // A player lowers the outer portcullis and bars the postern. The keeper waits, then opens both, once.
+    const size_t bar = c.Index("postern", true);
+    c.Use(1, 1000);
+    c.Use(bar, 1000);
+    EXPECT_EQ(c.Target(0, 1200), ms[0].desc.minPos);
+    changes.clear();
+    for (uint32_t tick = 1001; tick < 1000 + sim::kCastleKeeperTicks; ++tick) sim::StepCastleKeeper(*c.simulation, c.made, tick, 6, changes);
+    EXPECT_TRUE(changes.empty()) << "a gate stays down for a while";
+    for (uint32_t tick = 1000 + sim::kCastleKeeperTicks; tick < 2000 + sim::kCastleKeeperTicks; ++tick) sim::StepCastleKeeper(*c.simulation, c.made, tick, 6, changes);
+    EXPECT_EQ(changes.size(), 3u) << "the gate, its lever and the bar";
+    const uint32_t late = 3000 + sim::kCastleKeeperTicks;
+    EXPECT_EQ(c.Target(0, late), ms[0].desc.maxPos);
+    EXPECT_EQ(c.Target(1, late), ms[1].desc.maxPos);
+    EXPECT_EQ(c.Target(bar, late), ms[bar].desc.minPos);
+    EXPECT_EQ(c.Prompt(1, late), "[E] Lower the outer portcullis") << "the lever's next use does what it says";
+}
+
+TEST(OpenCastle, TheClaimShutsAGateThatIsDownAndOneOnItsWayUp) {
+    const CastleBodies c;
+    const auto& ms = Castle().castle.mechanisms;
+    std::vector<sim::MechanismChange> changes;
+    sim::OpenCastle(*c.simulation, c.made, 0, 6, changes);
+    const std::array levers = {c.made[1], c.made[3]};
+    // A player lowered the outer gate; the inner one starts to rise a few ticks before the claim.
+    c.Use(1, 1000);
+    c.Use(3, 1000);
+    c.Use(3, 1996);
+    changes.clear();
+    sim::ShutCastleGates(*c.simulation, levers, 2000, 6, changes);
+    EXPECT_EQ(changes.size(), 2u) << "the inner gate and its lever";
+    for (const size_t i : {size_t{0}, size_t{1}, size_t{2}, size_t{3}}) EXPECT_EQ(c.Target(i, 3000), ms[i].desc.minPos) << i;
+}
+
+TEST(OpenCastle, TheKeeperRaisesAGateWhoseLeverIsGone) {
+    const CastleBodies c;
+    std::vector<sim::MechanismChange> changes;
+    sim::OpenCastle(*c.simulation, c.made, 0, 6, changes);
+    c.Use(1, 1000);
+    c.simulation->Scene().Destroy(c.made[1]);
+    for (uint32_t tick = 1001; tick < 2000 + sim::kCastleKeeperTicks; ++tick) sim::StepCastleKeeper(*c.simulation, c.made, tick, 6, changes);
+    EXPECT_EQ(c.Target(0, 3000 + sim::kCastleKeeperTicks), Castle().castle.mechanisms[0].desc.maxPos);
 }

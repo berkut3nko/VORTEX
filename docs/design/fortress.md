@@ -373,7 +373,7 @@ generator in 2 ms; chunks within 64 m of the keep cost 70 us against 67 us witho
 - **Floors:** planks 0.25 m thick on wood joists (0.25 m, every metre).
 - **Spiral stairs** (`voxel::FortStairOf`): in the middle of every tower and in the keep's back corner against its 3 m
   shell, from the ground floor through the roof: a shaft of 1.25 m radius (the keep 1.5 m; the gate towers 1 m, as their
-  room is 1.5 m), a 0.2 m ashlar newel, steps of 0.25 m rise per 30 degrees (3 m a turn), each 0.5 m thick so the
+  room is 1.75 m: `kGateTowerShell` leaves a ring of 0.75 m round the shaft, where a player of 0.6 m walks), a 0.2 m ashlar newel, steps of 0.25 m rise per 30 degrees (3 m a turn), each 0.5 m thick so the
   steps overlap and carry each other; floors and the roof are open over the shaft (the sector test uses a literal
   table of 12 directions, no libm). The keep's stair is turned so that its step level with each floor faces the room;
   a `FortShape::Spiral` turns its top step towards its record's `b`. No storey floor lies in the 2 m under a wall

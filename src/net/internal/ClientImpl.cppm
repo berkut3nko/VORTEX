@@ -240,6 +240,8 @@ namespace vortex::net {
         uint32_t partyInvites = 0;
         PartyUpdate party;
         QuestState quests;            // [pz-3] the own progress, as the server last sent it
+        BossStatus boss;              // the summit tower's dragon, as the server last sent it
+        uint32_t bossMessages = 0;
         GoblinStates goblins;         // [chr-3] the last GoblinStates (taken on receipt)
         std::vector<sim::FoeThrow> foeThrows;   // [foe-3] the gang's throws not yet taken by the game
         uint32_t foeThrowsTotal = 0;
@@ -468,7 +470,8 @@ namespace vortex::net {
 
         /// One tick of the copies: each moving one is driven (MoveKinematic) to where its samples put
         /// it at the end of the tick, drawn in the past by the interpolation delay.
-        void MoveCopies();
+        /// `extra`: a clock jump's tick, for which no time passes: the bodies stay where they are drawn.
+        void MoveCopies(bool extra);
 
         void Apply(uint32_t seq, const Event& event);
 

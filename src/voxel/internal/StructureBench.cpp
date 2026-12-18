@@ -564,7 +564,7 @@ namespace vortex::voxel {
             if (r.shape != FortShape::Block) continue;
             const glm::vec2 o = r.b, side(-o.y, o.x);
             const bool keep = r.block == FortBlock::Keep;
-            const float shell = keep ? 3.0f : r.block == FortBlock::GateTower ? 1.0f : r.block == FortBlock::MageTower ? kMageTowerShell : 1.5f;
+            const float shell = keep ? 3.0f : r.block == FortBlock::GateTower ? kGateTowerShell : r.block == FortBlock::MageTower ? kMageTowerShell : 1.5f;
             FortOpening d;
             d.record = int(i);
             d.across = side;
@@ -632,13 +632,23 @@ namespace vortex::voxel {
         const std::shared_ptr<IWorldGenerator> generator = CreateLandGenerator(out.map, land);
         int lowRow = math::FloorDiv(rmin.y, kChunkSize) - 1, highRow = math::FloorDiv(rmax.y - 1, kChunkSize) + 1;
         uint8_t below = land.materials.stoneDark;
-        for (int cz = field.chunkMin.z; cz < field.chunkMax.z; ++cz)
-            for (int cx = field.chunkMin.x; cx < field.chunkMax.x; ++cx) {
-                const ColumnClass c = generator->ClassifyColumn(cx, cz);
+        const int threads = options.threads > 0 ? options.threads : std::max(1, int(std::thread::hardware_concurrency()));
+        {
+            const int wide = field.chunkMax.x - field.chunkMin.x, columns = wide * (field.chunkMax.z - field.chunkMin.z);
+            std::vector<ColumnClass> classes(static_cast<size_t>(columns));
+            std::vector<std::thread> workers;
+            for (int w = 0; w < threads; ++w)
+                workers.emplace_back([&, w] {
+                    for (int col = w; col < columns; col += threads)
+                        classes[size_t(col)] = generator->ClassifyColumn(field.chunkMin.x + col % wide, field.chunkMin.z + col / wide);
+                });
+            for (std::thread& t : workers) t.join();
+            for (const ColumnClass& c : classes) {
                 lowRow = std::min(lowRow, c.solidBelow - 1);
                 highRow = std::max(highRow, c.emptyFrom);
                 below = c.solidId;
             }
+        }
         field.chunkMin.y = lowRow;
         field.chunkMax.y = highRow + 1;
         field.below = below;
@@ -655,7 +665,6 @@ namespace vortex::voxel {
         // voxels, copied over the ground with its owner (stamping the records one by one in plan order gives StampFort's
         // voxels). A Vein and the bands of a Cavern read the rock they replace: those are stamped once more over the chunk
         // as it is, and what changes there is theirs too.
-        const int threads = options.threads > 0 ? options.threads : std::max(1, int(std::thread::hardware_concurrency()));
         // Per worker: (earlier record, later record) -> voxels the later one wrote over the earlier one's; [1] only where
         // the id changed.
         std::vector<std::array<std::map<std::pair<int, int>, uint32_t>, 2>> overwrites(static_cast<size_t>(threads));
@@ -1165,7 +1174,7 @@ namespace vortex::voxel {
             const float u = Dot(q, ax), w = Dot(q, side), au = std::abs(u), aw = std::abs(w);
             const bool keep = r.block == FortBlock::Keep;
             const float dist = keep || u <= 0.0f ? std::max(au, aw) : std::max(std::max(u, aw), (u + aw) * 0.70710678f);
-            const float shell = keep ? 3.0f : r.block == FortBlock::GateTower ? 1.0f : r.block == FortBlock::MageTower ? kMageTowerShell : 1.5f;
+            const float shell = keep ? 3.0f : r.block == FortBlock::GateTower ? kGateTowerShell : r.block == FortBlock::MageTower ? kMageTowerShell : 1.5f;
             if (dist < r.half - shell) return false;
             if (kind == 1) return aw < o.half && (keep ? u > 0.0f : u < 0.0f) && dist <= r.half;
             const glm::vec2 c = kind == 2 ? glm::vec2(r.walkLeftU, r.walkLeftV) : glm::vec2(r.walkRightU, r.walkRightV);
@@ -1888,6 +1897,7 @@ namespace vortex::voxel {
                             break;
                         }
                 }
+                for (const glm::vec3& b : plan.below) starts.push_back({b, "ward reached from below"});
                 // An attacker jumps: the sealed walks climb a jump's height between columns, not a step's.
                 const int stepClimb = climb;
                 climb = int(std::floor(options.jumpStep * inv + kEps));

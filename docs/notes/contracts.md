@@ -131,7 +131,7 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   (`SpellTable::fireballCurve`, magic.md "The Fireball's charge curve": damage, area and mana from a tap's 400 permille
   and 4 mana to 3000 and 12 at 120 ticks, `sim::ChargedDef`, `sim::SpellManaCostAt`); the server captures Spell edges
   at most `castBurst` at once and one per gap of its own ticks ("The cast rate"); and no spell kills from full health at its largest
-  scale. Flow, Plume and Burst projectiles stop at the first enemy capsule (a player or a `sim::SpellStopper` goblin);
+  scale. Flow, Plume and Burst projectiles stop at the first enemy capsule (a player or a `sim::SpellStopper` foe; one with a `velocity` is met on its way);
   Pierce hits every enemy on its line once; the caster, its team, its party and players of no team (`kNoTeam`) never stop a spell,
   except that under `pvp` (`SpellCast::pvp`, fight.md "Open-world PvP") players of no team outside the party are enemies. The server tests the
   players where they are when the cast runs (no rewind). While the Charge button is held the input's spell byte names
@@ -243,13 +243,24 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   are issued (a cleave's Shove is cancelled when the leader dies in its wind-up). [foe-4] With the session key `gangs` it
   roves `LandStructures::smugglers`, which both sides plan from the map (nothing is sent): its place is a closed function
   of the tick and the rover's `delay`, it stands in the world only while a player is near and a zone holds its
-  place, and a fight holds the clock. `GangRoutes.*`, `RouteClock.*`, `Gang.*`, `Foes.*`, `GangSession.*`,
+  place, and a fight holds the clock. [foe-7] A thrown item has an id (2001-3000, the space of the foes' ids): a spell
+  finds and names it as it names a foe, the owner notes a `GangCounter`, and only `sim::StepGang` changes the item; the
+  changed item goes out again with its id and `ThrowFate`. Its Root or Chill zone ends through `ZoneCancel`. The gang's pitch (`MapMask` of
+  `Map_Pitch`) and craters (`CarveSphere` through the cast queue) are world operations with no caster; they deal no damage, the
+  gang's step does. The Blind is presentation. `GangCounters.*`, `GangGround.*`, `GangRoutes.*`, `RouteClock.*`, `Gang.*`, `Foes.*`, `GangSession.*`,
   `GoblinBrain.*`, `GoblinWire.*`,
   `Villagers.*`.
 - Breath ([swim-1], `engine/docs/design/swimming.md` "Breath"): `sim::StepBreath` with the table `sim::kBreathRules`, on the
   server after each player's step and in the offline game, from `sim::HeadUnderWater` (the voxel at the eye). Its damage is
   `DamageCause::Drown` (11) through `DealDamage`, wherever players have lives (`Server::Impl::Lives`), in every round
   phase. The client shows the owner block's `breath` and predicts nothing. `Breath.*`.
+- The dragon of the summit tower ([tower-4], `engine/docs/design/summit-tower.md` "The fight"): `sim::StepBoss` is the only
+  function that moves its state, on the server in the sim zone that holds the arena's middle, offline in the game. A client holds `sim::BossView` (`BossStatus`)
+  and takes the pose, the tells, the fire and the volumes from it and the tick (`sim::BossStanceAt`, `sim::BossStoppers`), so a new moving part is a function of the two or a
+  field of the view. Its damage is `DamageCause::Boss` (12) through `DealDamage`, with no attacker; damage to it
+  comes as `sim::kBossId` (3001) and counts from a member only. The stomp's push is an Impulse zone sent `BossRules::stompLead` (45) ticks ahead. The arena is made new in place
+  from the generator after a fight (`MakeChunkPristine`), bodies and ropes first. The roof seal is the fight's (`sim::DoorSet::DriveSeal`). `Boss.*`,
+  `BossSession.*`, `GoblinWire.*`, gate G42.
 - Traps ([trap-1], `engine/docs/design/traps.md`): a trap's strike is `DamageCause::Trap` (8) through `DealDamage`, with
   no attacker and no credit; it counts where a goblin's does (`sim::IsFoeCause`: a `Live` round, or a sandbox with
   `pve`). A swinging blade (`MechanismKind::Blade`, a door-set mechanism on a cycle) strikes on its bottom ticks
@@ -266,7 +277,9 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   its start. Sensor counts and weights are integers. A scale ([phys-1]) compares
   them every 6 ticks; its 2 pans get one start tick and one duration (`Scale.*`). `sim::PuzzleTableHash` is in `buildHash`: a change of a template
   refuses older builds. A hatch's crate ([pz-4]) is a replicated body that asks `sim::TakePieceSlot`; a hatch has at most 1 live
-  crate, and a site that is taken away destroys it. `Puzzles.*`, `Sensors.*`, `DeviceSet.*`, `PuzzleSession.*`,
+  crate, and a site that is taken away destroys it. The sites in the land's structures ([pz-5]) are no bytes: both sides make
+  `sim::PlanLandPuzzles` from the land plan, with integer turns (`sim::TurnPuzzle`). A key names its site kind for good: 1 to 32
+  pads, 33 to 40 shrines, 41 to 48 cellars, for it is also the tally quest's number. `LandPuzzles.*`, `Puzzles.*`, `Sensors.*`, `DeviceSet.*`, `PuzzleSession.*`,
   `Mechanisms.ThePuzzleBlockTravelsWithKindsSevenToEleven`.
 - Quests ([pz-3], `engine/docs/design/puzzles.md` "Quests and progress"): the server alone moves a player's `sim::QuestBook`,
   from the feet, the seals and a Use edge at the tally board; a client shows the newest `QuestState` and decides nothing. Both
@@ -287,9 +300,20 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   The event's rules and HUD text are GPU-free and the same on every server mode (`sim::StepCastleEvent`,
   `sim::MakeCastleEventView`, `sim::MakeCastleHudText`). `Siege.*`, `CastleEvent.*`, `CastleEventNet.*`,
   `CastleEventWire.*`, `SiegeCompass.*`, `FightWire.MessagesRoundTripAndRefuseBadValues`.
+- Access (mechanisms.md "The access check"): every mechanism that takes E is reached on foot, with no jump and no spell, picked by
+  `sim::FindUseTarget`, used by `sim::ApplyUse`, and an open way lets a body through. `sim::CheckAccess` proves it with
+  `sim::StepPlayer` on the real world (`vortex_server --access-check` on the world map). A new mechanism joins the check in the same commit. An
+  exception names 1 fault and its reason, and an exception without a fault is a fault. Outside the event `sim::OpenCastle` and
+  `sim::StepCastleKeeper` keep the castle's gates open. Names come from the template (`TemplateMechanism::name`), never from a message.
+  `Access.*`, `OpenCastle.*`.
 
 ## Sessions
 
+- The client clock (`net::TickClock`, `net::ServerTime`): the speed stays within 1 +- 0.04; only a shortage or a surplus that lasts
+  makes it skip or hold ticks. `Client::NextTickIsExtra` names a jump's tick: the view hides it in the drawn offset
+  (`maxJumpOffset`), and the copies of bodies do not move on it. The view takes its fraction from `TickClock::Phase`. The others
+  are drawn `Client::RemoteDelayTicks` behind (4 to 15 ticks). `Clock.*`, `ServerTime.*`, `RemotePlayers.*`, `RemoteBodies.*`,
+  `Fluency.ABadLinkStaysEven`, `Fluency.AGoodLinkKeepsItsShortDelay`, `Enet.ASlowerLinkMakesNoTransportDropStateMessages`.
 - Wire format (`engine/src/net`): the event kinds (`net::EventKind`: `sim::WorldOpKind` values 1-6, while 7 and 8 stay sim values until [mag-2], `EntitySpawn`,
   `EntityDespawn`, `EntityRest`, `ObjectModel`, `EntityWake`, [mech-1]'s `MechanismMove`, `EntityHold`,
   `EntityRelease`, [world-2b]'s `Skip`), `net::MessageType` (including 7a's chunk sync, 7b's
@@ -297,7 +321,7 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   `KillNotice`, [chr-3]'s `GoblinStates`, [castle-7]'s `SiegeMark`), `sim::DamageCause`, `sim::GameMode`, `sim::RoundPhase`, `sim::RoundEnd`, [mech-1]'s `sim::UseResult` and `sim::HoldEnd`, the refusal, template
   (`sim::RegionTemplateId`) and generator values, `EntityKind` (with [mech-1]'s `Mechanism`), `scene::DespawnReason`, `PlayerButton`,
   `ChunkRequestReason`, `TerrainCode`, and the order of `net::ForEachEnteringChunk` (a `TerrainAck` codes the
-  entering cells in it). Any byte change bumps `net::kProtocolVersion` (45: [phys-6] `MechanismDesc_Rideable` 16 in the spawn's desc flags; 42: [foe-5] `RosterEntry::look`; 41: [swim-1] `DamageCause::Drown` 11 and the owner block's `breath`; 38: [pz-3] `Hello::name` and `QuestState` 33; 37: [pz-2] `MechanismKind` 7-11 with the puzzle block; 36: Ice Peaks' `DamageCause::Frost` 10 and `Map_Spike` 17; 35: `Welcome::maxWindowChunks`, the client window limit; 34: [trap-1] `DamageCause::Trap` 8, `MechanismKind` 12 `Drop` and 16 `Blade`; 33: [foe-2] / [foe-3] the record's kind byte, `FoeThrows` 32, the gang's actions, `DamageCause::Gang` 9; 32: [spread-S2] `Map_Burn` 16 and more Turning maps; 31: a zone's spared players, `Zone::spared`; 30: the owner block's fight flag `kLeashed` 8; 27: [castle-6]'s castle tail, side tag, `SpawnChoice` 30,
+  entering cells in it). Any byte change bumps `net::kProtocolVersion` (49: joins 43 to 48; 43: [tower-4] `BossStatus` 34 and `DamageCause::Boss` 12; 46: [foe-7] a throw's `id` and `fate`; 45: [phys-6] `MechanismDesc_Rideable` 16 in the spawn's desc flags; 42: [foe-5] `RosterEntry::look`; 41: [swim-1] `DamageCause::Drown` 11 and the owner block's `breath`; 38: [pz-3] `Hello::name` and `QuestState` 33; 37: [pz-2] `MechanismKind` 7-11 with the puzzle block; 36: Ice Peaks' `DamageCause::Frost` 10 and `Map_Spike` 17; 35: `Welcome::maxWindowChunks`, the client window limit; 34: [trap-1] `DamageCause::Trap` 8, `MechanismKind` 12 `Drop` and 16 `Blade`; 33: [foe-2] / [foe-3] the record's kind byte, `FoeThrows` 32, the gang's actions, `DamageCause::Gang` 9; 32: [spread-S2] `Map_Burn` 16 and more Turning maps; 31: a zone's spared players, `Zone::spared`; 30: the owner block's fight flag `kLeashed` 8; 27: [castle-6]'s castle tail, side tag, `SpawnChoice` 30,
   `Held` 15 and `Leave` 7; 26: the charged casts' `PlayerButton_Charge` 64,
   the owner block's `spellCharge`, the remote record's `charge`, `CastFx::charge`; 25: the kill marker's `killSeq`, [chr-4]'s 22 B
   goblin record, [castle-6]'s Muster and Broken, [castle-7]'s `SiegeMark` 31; 23 and 24 are retired). The values: `net/Wire.cppm`

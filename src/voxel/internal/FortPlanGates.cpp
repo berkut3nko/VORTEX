@@ -41,7 +41,7 @@ namespace vortex::voxel::fortplan {
         // G1, the outer gate in the curtain's front run, has double leaves and no portcullis.
         plan.closed.push_back(box3({gateAt.x - 1.5f, gateLevel, gateAt.y - 2.0f}, {gateAt.x + 1.25f, gateLevel + 3.5f, gateAt.y + 2.0f}));
         for (const float s : {-1.75f, 1.75f}) {
-            leaf({gateAt.x + 0.75f, gateLevel, gateAt.y + s}, {gateAt.x + 0.75f, gateLevel, gateAt.y}, 2.5f, {gateAt.x - 1.25f, gateLevel, gateAt.y});
+            leaf(s < 0.0f ? "outer gate, left leaf" : "outer gate, right leaf", {gateAt.x + 0.75f, gateLevel, gateAt.y + s}, {gateAt.x + 0.75f, gateLevel, gateAt.y}, 2.5f, {gateAt.x - 1.25f, gateLevel, gateAt.y});
             if (s < 0.0f) bar({gateAt.x - 0.5f, gateLevel, gateAt.y - 1.0f});
         }
         constexpr float kHalf = 1.5f, kSide = 2.75f, kChamber = 1.75f, kRoof = 8.5f;
@@ -86,13 +86,25 @@ namespace vortex::voxel::fortplan {
             arch(c, n, -back - 0.25f, 2.5f, kHalf, top);
             fbox(c.x - 4.0f, c.y - kChamber, c.x + 0.5f, c.y + kChamber, top + kWardWalk, top + 8.0f, 0);
             // A portcullis: its groove through the passage and up beside the chamber; its lever stands 3 m and more behind it.
-            const auto portcullis = [&](float x, glm::vec2 lever) {
+            const auto portcullis = [&](float x, glm::vec2 lever, const char* name) {
                 fbox(x - 0.25f, c.y - kChamber, x + 0.25f, c.y + kChamber, top, top + 7.25f, 0);
-                plan.gates.push_back({P3(x, top, c.y - kHalf), P3(x, top, c.y + kHalf), 3.5f, P3(lever.x, top + kWardWalk, lever.y)});
+                plan.gates.push_back({P3(x, top, c.y - kHalf), P3(x, top, c.y + kHalf), 3.5f, P3(lever.x, top + kWardWalk, lever.y), name, "in the room above"});
                 plan.closed.push_back(box3({x - 0.25f, top, c.y - kChamber}, {x + 0.25f, top + 3.75f, c.y + kChamber}));
             };
-            portcullis(outer, {c.x - 2.5f, c.y - 1.25f});
-            if (w == 0) portcullis(inner, {c.x - 0.875f, c.y + 1.25f});
+            // A gilt band leads from each lever along the chamber's wall, over the tower's door, to its gate's groove. The same
+            // band stands beside the gate in the passage, on both its sides: who meets a shut gate sees that its lever is above.
+            const auto band = [&](float gate, float lever, float side) {
+                const float y = top + kWardWalk, in = c.y + side * kChamber, out = in + side * vs, way = gate > lever ? -0.25f : 0.25f;
+                const float z0 = std::min(in, out), z1 = std::max(in, out);
+                fbox(lever - 0.25f, std::min(in, in - side * 0.75f), lever + 0.25f, std::max(in, in - side * 0.75f), y - vs, y, m.gold);
+                fbox(lever - vs, z0, lever + vs, z1, y, y + 2.375f, m.gold);
+                fbox(std::min(lever, gate + way), z0, std::max(lever, gate + way), z1, y + 2.25f, y + 2.375f, m.gold);
+                for (const float x : {gate - 0.5f, gate + 0.375f}) fbox(x, c.y + kHalf, x + vs, c.y + kHalf + vs, top + 0.5f, top + 2.25f, m.gold);
+            };
+            portcullis(outer, {c.x - 2.5f, c.y - 1.25f}, w == 0 ? "outer portcullis" : "upper ward's portcullis");
+            if (w == 0) portcullis(inner, {c.x - 0.875f, c.y + 1.25f}, "inner portcullis");
+            band(outer, c.x - 2.5f, -1.0f);
+            if (w == 0) band(inner, c.x - 0.875f, 1.0f);
             for (const float x : {c.x - 3.25f, c.x - 2.5f, c.x - 1.75f}) {
                 if (w == 1 && x != c.x - 2.5f) continue;
                 fbox(x - 0.25f, c.y - 0.25f, x + 0.25f, c.y + 0.25f, top + 3.0f, top + kWardWalk, 0);
@@ -103,7 +115,7 @@ namespace vortex::voxel::fortplan {
             if (w == 0) {
                 plan.guardLever = plan.gates.front().lever;
                 for (const float s : {-kHalf, kHalf}) {
-                    leaf({c.x - 6.0f, top, c.y + s}, {c.x - 6.0f, top, c.y}, 2.5f, {c.x - 7.5f, top, c.y});
+                    leaf(s < 0.0f ? "middle ward gate, left leaf" : "middle ward gate, right leaf", {c.x - 6.0f, top, c.y + s}, {c.x - 6.0f, top, c.y}, 2.5f, {c.x - 7.5f, top, c.y});
                     if (s < 0.0f) bar({c.x - 7.25f, top, c.y - 0.875f});
                 }
             }

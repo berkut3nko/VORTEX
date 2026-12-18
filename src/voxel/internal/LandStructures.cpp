@@ -296,7 +296,7 @@ namespace vortex::voxel {
             for (const Lot& l : lots) {
                 const glm::vec2 d = c - l.at;
                 const float d2 = d.x * d.x + d.y * d.y;
-                if (l.cluster == cluster) {
+                if (l.cluster == cluster || kind == LandStructureKind::RuinCellar) {   // a cellar lies in the ground: it only must not meet a lot
                     if (c.x - h.x < l.hi.x + 2.0f && c.x + h.x > l.lo.x - 2.0f && c.y - h.y < l.hi.y + 2.0f && c.y + h.y > l.lo.y - 2.0f) return false;
                 } else {
                     if (d2 < kSpacing * kSpacing) return false;
@@ -491,32 +491,41 @@ namespace vortex::voxel {
                     }
                 }
             }
-            // The ring (settlements.md "The village ring"): a dry-stone wall round the middle of the village's sites, 8 m past
-            // the farthest of them (48 m round at least), a gate where each route from the village crosses it, 8 arcs of it
+            // The ring (settlements.md "The village ring"): a dry-stone wall round the middle of the village's sites, 5 m past
+            // the farthest of them (45 m round at least), a gate where each route from the village crosses it, 8 arcs of it
             // as sites; the wayside sites keep out.
             {
                 // The corners of a site's voxels from above: 0 the lowest, 3 the highest.
                 const auto corner = [vs](const LandStructureSite& s, int k) {
                     return glm::vec2(float((k & 1) != 0 ? s.max.x : s.min.x), float((k & 2) != 0 ? s.max.z : s.min.z)) * vs;
                 };
-                glm::vec2 lo(1.0e30f), hi(-1.0e30f);
-                for (const LandStructureSite& s : out.sites)
-                    if (s.cluster == cluster) {
-                        lo = glm::min(lo, corner(s, 0));
-                        hi = glm::max(hi, corner(s, 3));
-                    }
-                RingSpec ring;
-                ring.centre = glm::floor(0.5f * (lo + hi) + 0.5f);
-                // A circle (40 m at least) round every corner of the sites, then 8 m more: no other ring round a street that
-                // runs across its bounds keeps its gates this near the middle (the village zone's doors reach 105 m).
-                float reach = 40.0f;
+                std::vector<glm::vec2> corners;
                 for (const LandStructureSite& s : out.sites)
                     if (s.cluster == cluster)
-                        for (int k = 0; k < 4; ++k) {
-                            const glm::vec2 d = corner(s, k) - ring.centre;
-                            reach = std::max(reach, std::sqrt(d.x * d.x + d.y * d.y));
+                        for (int k = 0; k < 4; ++k) corners.push_back(corner(s, k));
+                const auto farthest = [&](glm::vec2 c) {
+                    glm::vec2 far = c;
+                    float best = -1.0f;
+                    for (const glm::vec2& p : corners) {
+                        const glm::vec2 d = p - c;
+                        const float d2 = d.x * d.x + d.y * d.y;
+                        if (d2 > best) {
+                            best = d2;
+                            far = p;
                         }
-                ring.radii = glm::vec2(reach + 8.0f);
+                    }
+                    return far;
+                };
+                // The smallest circle round every corner of the sites (40 m at least), then 5 m more: no other ring round a
+                // street that runs across its bounds keeps its gates this near the middle (the village zone's doors reach
+                // 105 m). Its middle is found by steps towards the farthest corner, each shorter than the last.
+                RingSpec ring;
+                glm::vec2 middle = corners.front();
+                for (int step = 1; step <= 1000; ++step) middle += (farthest(middle) - middle) / float(step + 1);
+                ring.centre = glm::floor(middle + 0.5f);
+                const glm::vec2 out0 = farthest(ring.centre) - ring.centre;
+                const float reach = std::max(40.0f, std::sqrt(out0.x * out0.x + out0.y * out0.y));
+                ring.radii = glm::vec2(reach + 5.0f);
                 // The ring's own distance: 1 on the ring.
                 const auto fromCentre = [&](glm::vec2 p) {
                     const glm::vec2 d = (p - ring.centre) / ring.radii;
@@ -933,7 +942,54 @@ namespace vortex::voxel {
             groundCap = 80.0f;
         }
 
+        // The ruins' cellars (structures.md "The ruin's cellar"): about 1 ruin in 3 has one, the halls and the burned rows
+        // first. It is a lot of the ruin's own cluster beside it, the top of its stair towards the ruin, and keeps clear of
+        // the castle event's dome and of the village's border (a server refuses a puzzle there).
+        {
+            constexpr float kDomeClear = 132.0f, kVillageClear = 136.0f;
+            static constexpr std::array kRuins = {LandStructureKind::RuinedHall, LandStructureKind::BurnedRow, LandStructureKind::TowerStump,
+                                                  LandStructureKind::Farmstead, LandStructureKind::HillTower};
+            std::vector<size_t> ruins;
+            for (const LandStructureKind kind : kRuins)
+                for (size_t n = 0; n < out.sites.size(); ++n)
+                    if (out.sites[n].kind == kind) ruins.push_back(n);
+            size_t want = std::min<size_t>((ruins.size() + 1) / 3, 8);   // sim::kPuzzleKeysOfAKind
+            const Rule& cellar = kRules[size_t(LandStructureKind::RuinCellar)];
+            const float reach = std::sqrt(cellar.halfU * cellar.halfU + cellar.halfV * cellar.halfV);
+            const auto length = [](glm::vec2 d) { return std::sqrt(d.x * d.x + d.y * d.y); };
+            groundCap = 100.0f;
+            for (size_t k = 0; k < ruins.size() && want > 0; ++k) {
+                const glm::vec2 at = out.sites[ruins[k]].at;
+                const int cluster = out.sites[ruins[k]].cluster;
+                const uint32_t hash = Hash32(out.sites[ruins[k]].hash + 0x63656cu);
+                const Rule& body = kRules[size_t(out.sites[ruins[k]].kind)];
+                bool done = false;
+                for (int t = 0; t < 4 * 15 && !done; ++t) {
+                    const int turn = (t + int(hash & 3u)) & 3;   // its front's direction: the ruin lies before it
+                    const int ring = t / 4;
+                    const float back = std::max(body.halfU, body.halfV) + cellar.halfU + 2.5f + 4.0f * float(ring / 5);
+                    static constexpr float kAside[5] = {0.0f, 5.0f, -5.0f, 10.0f, -10.0f};
+                    const glm::vec2 c = at + Turned(turn, {-back, kAside[ring % 5]});
+                    if (map.site.placed && length(c - keep) < kDomeClear + reach) continue;
+                    if (length(c - village) < kVillageClear + reach) continue;
+                    const size_t sites = out.sites.size(), lotCount = lots.size();
+                    if (!place(LandStructureKind::RuinCellar, c, turn, hash, cluster)) continue;
+                    const LandStructureSite& made = out.sites.back();
+                    done = made.plan.walkFrom.y - made.ground <= kCellarStair && made.ground > 2.0f;
+                    if (!done) {
+                        out.sites.resize(sites);
+                        lots.resize(lotCount);
+                        continue;
+                    }
+                    out.sites.back().group = LandStructureGroup::Puzzle;
+                    --want;
+                }
+            }
+            groundCap = 80.0f;
+        }
+
         PlanSmugglers(map, land, out);
+        PlanFloodedCave(map, land, out);
         IndexLandStructures(out, vs);
         return out;
     }

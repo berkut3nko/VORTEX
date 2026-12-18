@@ -216,6 +216,51 @@ target is out of view, the HUD shows `Gate raising` / `Gate dropping` for 2 s af
 0.01 ms (measured) does not move measurably (est.). Holding adds `[E] Pick up`, `[E] Drop   [LMB] Throw` and the
 greyed `Held` and `Occupied` ("One use key: E", "The prompts").
 
+### Names: the gate and its lever
+
+`TemplateMechanism::name` and `where` name a mechanism for the player. `sim::MechanismLabels` finds the names by the
+spawn voxel, so a client takes them from its own template and no byte travels. `sim::UsePrompt` uses them:
+
+| Target | Words |
+|---|---|
+| A gate that a lever runs | `Outer portcullis - lever in the room above` (grey) |
+| Its lever | `[E] Raise the outer portcullis`, `[E] Lower the outer portcullis` |
+| A barred door, from the other side | `Barred from the other side` (grey) |
+| Its bar | `[E] Bar the door`, `[E] Draw the bar` |
+| A cauldron, the bell's rope | `[E] Tip the cauldron`, `[E] Ring the bell` |
+
+A mechanism without a name keeps the general words. A gilt band on the wall leads from each castle lever to the groove
+of its own gate. The lever has a gilt knob, and the same band stands beside the gate in the passage.
+
+### The access check
+
+`sim::CheckAccess` (src/sim/Access.cppm) answers one question: can a player use every mechanism of a place? It reads the
+real world and the real bodies. No game rule reads it. For each device:
+
+1. **A way.** A flood over standing places goes from a public place. It climbs 0.25 m a step, does not jump, casts no
+   spell and breaks nothing. Its foot and its head are the round ends of the player's capsule, 5 cm thinner. Over open
+   ground it takes cells of 2 voxels, beside a wall single voxels, so it finds the middle of a narrow stair.
+2. **A real walk.** `sim::StepPlayer` walks the way that the flood found, with no jump, to each device and each room.
+   Where the real player stops, the check bans that step and floods again (60 times at most, then the device has a fault).
+3. **The look ray.** `sim::FindUseTarget` picks the device from at least 3 standing places.
+4. **The use.** `sim::ApplyUse` answers `None`, and the gate moves the way that the prompt says.
+5. **The passage.** A body walks through an open door or gate, and not through a shut one.
+6. **Nobody is shut out or shut in.** Each door and gate is shut alone: both its sides have a way to open it. Then everything is
+   shut and barred: each room has a way out.
+
+An exception names one fault that the design wants, with its reason. An exception that no fault matches is a fault
+itself, so the list stays true. The open castle and the buildings have no exception. The castle's event has 5:
+
+| Exception | Reason |
+|---|---|
+| The outer and the inner portcullis of G2, from inside | a body between the 2 dropped gates stands under the murder holes until somebody raises one |
+| The kitchen, the place beside its door, the place beside the cistern's door: no way out | the bar lies on the castle's side against those who come by the drain or the cave |
+
+`vortex_server --session=engine/tools/server/sessions/world.session --land assets/world --access-check` runs it on the
+world map: the castle as an open place, the castle in its event, every building door and every village gate. It writes
+one `Access:` line per device and per fault, and exits 3 on a fault. `Access.*` (VortexSimTests) runs the castle on a
+small map, and proves that the check finds a wall round a lever.
+
 ## One use key: E
 
 Added on 2026-11-24 (the owner's request in the header), revised the same day after a review of the design (32

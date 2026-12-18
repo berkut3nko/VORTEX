@@ -236,7 +236,7 @@ hands and will use the item in hand.
 |---|---|---|
 | top left | the minimap | the two key-hint lines right of it |
 | top right | nothing by default; `Frame rate` (Gameplay tab: off, fps, full = fps with the CPU and GPU ms) | the fps text and the session's `cpu / gpu` text by default |
-| bottom left | the vitals: a health bar and a mana bar with their numbers, one panel | the mode panel (WALK / AIR, 1st / 3rd person, `Hands [LMB]`..., `ONLINE host slot N`, ping, player count, `TERRAIN FROM SERVER`) and the page panel (`[R] FIGHT [X] gestures`) |
+| bottom left | the vitals: a health bar and a mana bar (10 voxels each, render-style.md) with their numbers, no panel | the mode panel (WALK / AIR, 1st / 3rd person, `Hands [LMB]`..., `ONLINE host slot N`, ping, player count, `TERRAIN FROM SERVER`) and the page panel (`[R] FIGHT [X] gestures`) |
 | bottom centre | the hotbar (the hand slot and 5 slots with the keys 1-5), the selected spell's name and cost over it, its draw hint when it takes a drawn shape, `[C] spells` left of it | the 16-slot double bar |
 | middle | the crosshair, one context prompt under it (use E, a held body, castle hints), the gesture preview while RMB is held | |
 | over the bar | the status row (ROOTED, BURNING ...); over it the breath bar while the breath is not full ([swimming.md](swimming.md) "The breath bar") | |
@@ -276,8 +276,8 @@ Built in `[wp-4]` (2026-11-23); tabs and the graphics preset in [ui-1]. `vortex:
   **Graphics**, **Controls**, **Audio**, **Gameplay**. Q / E, Tab or a click on a tab change the tab. Up / Down move the
   focus, Enter, Space, a click or Right change the focused item to the next value and wrap; Left to the previous one.
   Escape or Back returns to the pause menu, still paused; Resume closes both. The Enter that opens the page is not
-  also an input of the page (its input starts the next frame). It draws as the pause menu does (one panel, the
-  backdrop dim in present).
+  also an input of the page (its input starts the next frame). It draws as the pause menu does (no panel, the
+  backdrop dim in present; render-style.md "The HUD's look").
   - Graphics: Preset (Low, Medium, High, Ultra; Custom when a value below differs from every preset), Render scale
     (0.5, 0.6, 0.75, 1.0, 1.25, 1.5, 2.0), View distance (92, 108, 124 m; offline at the next start, in a session at the next join and at most the server's limit: the row reads `(next start)`, `(next join)` or `(server limit N m)`), Fog (low, medium,
     high), Sky detail (low, high), VSync (on, off).

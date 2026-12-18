@@ -571,6 +571,8 @@ export namespace vortex::voxel {
         /// @brief [world-2b2] The cell of `chunk` holds an old copy (a newer one is in the shared edit store): it is no
         /// longer saved when it leaves the window, so the newer store entry stays. False when no cell holds it.
         bool ForgetEdits(const glm::ivec3& chunk);
+        /// @brief A loaded chunk with an edit: changed here, or kept changed outside the window and taken back.
+        bool ChunkEdited(const glm::ivec3& chunk) const;
         /// @brief The cell holds content whose visibility the server decided (InstallMode::Content /
         /// HiddenContent; tests): 0 none (this world's own rule), 1 shown, 2 hidden.
         uint8_t ServerVisibility(const glm::ivec3& chunk) const;

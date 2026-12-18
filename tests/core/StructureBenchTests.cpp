@@ -428,8 +428,8 @@ TEST(Bench, EveryStructureTypeRunsOnEveryPresetUnderASecond) {
             options.threads = 2;
             const BenchResult r = RunStructureBench(s, t, options);
             ASSERT_EQ(r.error, "") << r.name;
-            // The mine reaches over 120 m and 3 levels: it stamps and walks the most chunks of all.
-            EXPECT_LT(r.seconds, s.kind == LandStructureKind::GoblinDungeon ? 3.0 : 1.0) << r.name;
+            // The mine reaches over 120 m and 3 levels and the flooded cave over 170 m: they stamp the most chunks of all.
+            EXPECT_LT(r.seconds, s.kind == LandStructureKind::GoblinDungeon || s.kind == LandStructureKind::FloodedCave ? 3.0 : 1.0) << r.name;
             EXPECT_GT(r.denseChunks, 0u) << r.name;
         }
 }
@@ -836,4 +836,28 @@ TEST(Bench, TheTallyShrineHasNoDefectOnEveryPreset) {
             EXPECT_FALSE(r.plan.sights.empty()) << r.name;
             EXPECT_EQ(r.plan.walkTargets.size() + 0u, r.plan.cores.size()) << r.name;   // the niches, the vault door and the vault
         }
+}
+
+// structures.md "The ruin's cellar": it has no defect on every preset, at the first turn that the planner takes (a stair
+// that climbs with the hill is too long for it).
+TEST(Bench, TheRuinCellarHasNoDefectOnEveryPreset) {
+    const std::vector<BenchTerrain> presets = BenchPresetTerrains();
+    for (size_t p = 0; p < presets.size(); ++p) {
+        BenchStructure s;
+        s.kind = LandStructureKind::RuinCellar;
+        BenchOptions options;
+        options.threads = 2;
+        bool taken = false;
+        for (int t = 0; t < 4 && !taken; ++t) {
+            s.turn = int(p + size_t(t)) % 4;
+            const BenchResult r = RunStructureBench(s, presets[p], options);
+            ASSERT_EQ(r.error, "") << r.name;
+            ASSERT_FALSE(r.plan.walkTargets.empty()) << r.name;
+            if (r.plan.walkFrom.y - r.plan.walkTargets.front().y > kCellarStair) continue;
+            taken = true;
+            EXPECT_EQ(r.defects.size(), 0u) << Lines(r);
+            EXPECT_EQ(r.plan.cores.size(), 4u) << r.name;
+        }
+        EXPECT_TRUE(taken) << "preset " << p;
+    }
 }

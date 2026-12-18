@@ -218,7 +218,7 @@ TEST(Siege, HollowkeepReplicatesItsPortcullisLeverAndPropsAndTheHoldWins) {
     ASSERT_TRUE(f.started);
     const sim::RegionTemplate& t = f.server.Template();
     ASSERT_TRUE(t.hasSanctum);
-    ASSERT_EQ(t.mechanisms.size(), 23u) << "3 portcullises and their levers, 8 door leaves, 5 bars, 3 cauldrons, the bell's rope";
+    ASSERT_EQ(t.mechanisms.size(), 25u) << "3 portcullises and their levers, 9 door leaves, 6 bars, 3 cauldrons, the bell's rope";
     EXPECT_GE(t.objects.size(), 4u) << "the props inside the play bounds";
     EXPECT_GE(t.lights.size(), 4u);
     // The sanctum is the keep's ground floor round the keep's middle.

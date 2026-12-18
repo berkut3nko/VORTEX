@@ -164,6 +164,7 @@ export namespace vortex::sim {
         glm::ivec3 origin{0};                   ///< world voxel: the floor's middle (the first air voxel above it)
         glm::dvec3 view{0.0};                   ///< world metres: a camera spot that sees every device
         glm::dvec3 viewAt{0.0};                 ///< world metres: where that camera looks
+        glm::dvec3 approach{0.0};               ///< world metres: outside its matter, where a player comes from (the ground's height is the world's)
     };
 
     /// @brief The template names, in order ("rune-pair", "brazier-ring", "frozen-channel", "weight-plate", "vane-shaft",
@@ -176,6 +177,27 @@ export namespace vortex::sim {
      */
     bool BuildPuzzleTemplate(std::string_view name, const voxel::WorldMaterials& m, float voxelSize, const glm::ivec3& origin,
                              PuzzleTemplate& out);
+    /**
+     * @brief Turns a template by `steps` quarter turns round its origin, from +z towards -x, with integers: every box, every
+     * mechanism's place and turn, every sensor. Nothing but boxes, lights, mechanisms, sensors, fuel and steps is turned: a
+     * template with a hatch or a rope is refused (false, unchanged).
+     */
+    bool TurnPuzzle(PuzzleTemplate& t, int steps, float voxelSize);
+
+    // ---- Puzzles in the world's structures ([pz-5], puzzles.md "Placed in the world") -------------------------------
+
+    /// @brief The devices of a tally shrine of `layout` with the element pair `elements`, its hall's middle at voxel `origin`, its
+    /// front turned `turn` quarter turns (as LandStructureSite::turn): runes in the niches, their targets on the floor in front
+    /// of them, a thicket in the screen's arch, the seal in the vault's door. The hall itself is the land's.
+    PuzzleTemplate BuildShrinePuzzle(voxel::ShrineLayout layout, const std::array<voxel::ShrineElement, 2>& elements, int turn,
+                                     const voxel::WorldMaterials& m, float voxelSize, const glm::ivec3& origin);
+    /// @brief The devices of a ruin's cellar: the runes of `vault-of-three` and its seal, the room's reference point at `origin`.
+    PuzzleTemplate BuildCellarPuzzle(int turn, const voxel::WorldMaterials& m, float voxelSize, const glm::ivec3& origin);
+    /// @brief The first store key of the shrines' and of the cellars' puzzles (a key is also the tally quest's number and never
+    /// means another site kind: 1 to 32 are for the pads).
+    inline constexpr uint32_t kShrinePuzzleKey = 33, kCellarPuzzleKey = 41;
+    inline constexpr uint32_t kPuzzleKeysOfAKind = 8;
+
     /// @brief A hash of every template (operations, devices, sensors, models, solutions) built at a fixed place: part of
     /// net::BuildHash, so a client with other puzzles cannot join. Computed once.
     uint64_t PuzzleTableHash();
@@ -325,6 +347,11 @@ export namespace vortex::sim {
         PuzzleTemplate t;
         bool matter = false;
     };
+    /// @brief The puzzles of the land's structures, in the plan's order: one for each tally shrine and each ruin's cellar. The same on a
+    /// server, offline and on a client (which only reads where the seals stand).
+    std::vector<PuzzlePlacement> PlanLandPuzzles(const voxel::LandStructures& structures, const voxel::WorldMaterials& m, float voxelSize);
+    /// @brief A player at `feet` is within a metre of a box of `t`'s matter: laying it now could bury them.
+    bool NearPuzzleMatter(const PuzzleTemplate& t, const glm::dvec3& feet, float voxelSize);
     struct DeviceBudget {
         double buildMetres = 48.0, dropMetres = 64.0;
         uint32_t maxLive = 48;   ///< devices
