@@ -7,10 +7,12 @@ module;
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string>
 #include <tuple>
@@ -112,6 +114,8 @@ namespace vortex::sim {
         /// [trap-1] A trap device: driven by the door set's timetable, never by a use, never a crusher.
         bool IsTrapDevice(MechanismKind kind) { return kind == MechanismKind::Drop || kind == MechanismKind::Blade; }
 
+        bool IsRideable(const MechanismDesc& desc) { return (desc.flags & scene::MechanismDesc_Rideable) != 0; }
+
         /// Every mechanism in the visit order of every loop over them: ascending NetId value when
         /// the entity has one, else the entity id. Jolt and the registry order must never decide.
         std::vector<scene::Entity> MechanismsInOrder(const scene::Scene& scene) {
@@ -194,6 +198,7 @@ namespace vortex::sim {
     }
 
     const std::array<uint32_t, 65>& EaseTableFor(const MechanismDesc& desc, const MechanismSegment& segment) {
+        if (IsRideable(desc)) return kEaseSmooth;
         if ((desc.kind == MechanismKind::Portcullis || desc.kind == MechanismKind::Seal) && segment.targetPos > segment.startPos)
             return kEaseSmooth;
         // [trap-1] A pendulum is fastest at the bottom and slowest at its ends; a falling block starts slowly.
@@ -294,6 +299,13 @@ namespace vortex::sim {
                             IsTrapDevice(desc.kind);
         if (driven && usable) return Refuse(why, "a portcullis, a drawbridge, a puzzle device or a trap is not usable");
         if (!driven && !usable) return Refuse(why, "a door, a lever, a button or a winch must be usable");
+        if (IsRideable(desc)) {
+            if (desc.kind != MechanismKind::Portcullis) return Refuse(why, "only a portcullis-kind slide is rideable");
+            if ((desc.flags & scene::MechanismDesc_Warded) == 0 || desc.anchorCount != 0) return Refuse(why, "a rideable slide is warded and has no anchors");
+            // kEaseSmooth is fastest in its middle: 1.5 times the mean.
+            const int64_t range = static_cast<int64_t>(desc.maxPos) - desc.minPos;
+            if (range * 90 > int64_t{kRideMaxSpeedQ} * std::min(desc.openTicks, desc.closeTicks)) return Refuse(why, "a rideable slide is faster than 2 m/s");
+        }
         if (desc.anchorCount != 0 && desc.anchorCount != 2) return Refuse(why, "anchorCount is not 0 or 2");
         if (desc.element > 3 || desc.form > 3) return Refuse(why, "element or form is not 0-3");
         if (desc.inOrder && desc.kind != MechanismKind::Seal) return Refuse(why, "only a seal reads inputs in order");
@@ -326,7 +338,7 @@ namespace vortex::sim {
 
     physics::Layer MechanismLayer(const Mechanism& m, uint32_t tick) {
         if (!IsMoving(m, tick)) return physics::Layer::Dynamic;
-        if (IsStill(m.desc.kind)) return physics::Layer::Dynamic;
+        if (IsStill(m.desc.kind) || IsRideable(m.desc)) return physics::Layer::Dynamic;
         if (m.desc.kind == MechanismKind::Plate) return physics::Layer::Dynamic;   // [pz-2] it carries what stands on it
         // [trap-1] A falling block's sag (its tell) carries the feet on it: solid; its fall and its rise are a ghost.
         if (m.desc.kind == MechanismKind::Drop) {
@@ -402,13 +414,135 @@ namespace vortex::sim {
             const scene::Mechanism* m = scene.TryGet<scene::Mechanism>(entity);
             const scene::RigidBody* rigid = scene.TryGet<scene::RigidBody>(entity);
             if (!m || !rigid || m->track.count == 0 || !m->swept.Overlaps(reach)) continue;
-            const MechanismPose a = PoseAt(*m, PositionAt(*m, tick), vs);
             const MechanismPose b = PoseAt(*m, PositionAt(*m, tick + 1), vs);
+            const MechanismPose a = IsRideable(m->desc) ? b : PoseAt(*m, PositionAt(*m, tick), vs);
             const physics::BodyId body = rigid->body;
             const physics::Layer layer = MechanismLayer(*m, tick);
             scene.SetTransform(entity, glm::vec3(a.position), a.rotation, true);
             physics.SetVelocity(body, glm::vec3(b.position - a.position) / dt, AngularVelocity(a.rotation, b.rotation, dt));
             physics.SetLayer(body, layer);
+        }
+    }
+
+    PlayerRide RideAt(const Simulation& simulation, uint32_t tick, const PlayerState& state, const PlayerTuning& tuning) {
+        PlayerRide ride;
+        if (!state.OnGround()) return ride;
+        const scene::Scene& scene = simulation.Scene();
+        const voxel::World& world = simulation.World();
+        const float vs = world.VoxelSize();
+        const math::AABB bounds = PlayerBounds(state.position, tuning);
+        const glm::ivec3 feet = QuantizeSixteenth(glm::dvec3(state.position), vs);
+        const scene::Mechanism* under = nullptr;
+        uint32_t underKey = 0;
+        for (const auto [entity, m] : scene.Registry().view<const scene::Mechanism>().each()) {
+            if (!IsRideable(m.desc) || m.track.count == 0 || !m.swept.Overlaps(bounds)) continue;
+            const math::AABB box = PosedBox(PoseAt(m, PositionAt(m, tick), vs), glm::vec3(m.desc.blockBox.min - m.modelOffset),
+                                            glm::vec3(m.desc.blockBox.max - m.modelOffset), vs);
+            const glm::ivec3 lo = QuantizeSixteenth(glm::dvec3(box.min), vs), hi = QuantizeSixteenth(glm::dvec3(box.max), vs);
+            if (feet.x < lo.x || feet.x > hi.x || feet.z < lo.z || feet.z > hi.z) continue;
+            if (feet.y < hi.y - kRideUnderQ || feet.y > hi.y + kRideOverQ) continue;
+            const scene::NetId* id = scene.TryGet<scene::NetId>(entity);
+            const uint32_t key = id ? id->value : static_cast<uint32_t>(entity);
+            if (under && key > underKey) continue;
+            under = &m;
+            underKey = key;
+        }
+        if (!under) return ride;
+        ride.on = true;
+        // A slide's axis turned by quarters stays a world axis: whole numbers.
+        const glm::vec3 axis = glm::round(PoseAt(*under, 0, vs).rotation * AxisVec(under->desc.axis));
+        const float metresPerQ = vs / 16.0f;
+        const int32_t p1 = PositionAt(*under, tick + 1);
+        const uint32_t back = std::min(tick + 1, kRideVelocityTicks);
+        ride.velocity = axis * (static_cast<float>(p1 - PositionAt(*under, tick + 1 - back)) * metresPerQ /
+                                (static_cast<float>(back) * simulation.Config().fixedTimeStep));
+        const int32_t travel = p1 - PositionAt(*under, tick);
+        if (travel == 0) return ride;
+        const glm::vec3 offset = axis * (static_cast<float>(travel) * metresPerQ);
+        // The slab the capsule newly enters. Across the travel only the capsule's core counts: a post beside a corner of its
+        // box is no obstacle, the character's own contacts slide it along. A sideways ride passes over what a step climbs.
+        math::AABB slab = bounds;
+        const float inset = tuning.radius * 0.5f;
+        for (int a = 0; a < 3; ++a) {
+            if (offset[a] > 0.0f) {
+                slab.min[a] = bounds.max[a];
+                slab.max[a] = bounds.max[a] + offset[a];
+            } else if (offset[a] < 0.0f) {
+                slab.max[a] = bounds.min[a];
+                slab.min[a] = bounds.min[a] + offset[a];
+            } else if (a == 1) {
+                slab.min.y += tuning.stepHeight;
+                slab.max.y -= inset;
+            } else {
+                slab.min[a] += inset;
+                slab.max[a] -= inset;
+            }
+        }
+        if (!TerrainInBox(world, slab)) ride.offset = offset;
+        return ride;
+    }
+
+    glm::vec3 RideShift(const Simulation& simulation, const glm::vec3& foot, double from, double to) {
+        constexpr float kNearTop = 0.15f;   // metres: samples lie between two ticks
+        const float vs = simulation.World().VoxelSize();
+        for (const auto [entity, m] : simulation.Scene().Registry().view<const scene::Mechanism>().each()) {
+            if (!IsRideable(m.desc) || m.track.count == 0 || from < 0.0 || !m.swept.Contains(foot)) continue;
+            const auto place = [&m](double t) {
+                const double whole = std::floor(std::max(t, 0.0));
+                const int32_t a = PositionAt(m, static_cast<uint32_t>(whole)), b = PositionAt(m, static_cast<uint32_t>(whole) + 1);
+                return static_cast<float>(a + (b - a) * (t - whole));
+            };
+            const MechanismPose zero = PoseAt(m, 0, vs);
+            const glm::vec3 axis = glm::round(zero.rotation * AxisVec(m.desc.axis)) * (vs / 16.0f);
+            const math::AABB box = PosedBox(zero, glm::vec3(m.desc.blockBox.min - m.modelOffset), glm::vec3(m.desc.blockBox.max - m.modelOffset), vs);
+            const float then = place(from);
+            const glm::vec3 lo = box.min + axis * then, hi = box.max + axis * then;
+            if (foot.x < lo.x || foot.x > hi.x || foot.z < lo.z || foot.z > hi.z || std::abs(foot.y - hi.y) > kNearTop) continue;
+            return axis * (place(to) - then);
+        }
+        return glm::vec3(0.0f);
+    }
+
+    namespace {
+        /// [phys-6] A capsule that a rideable mechanism moves into (not one that stands on it): where it goes, if anywhere is free.
+        std::optional<glm::vec3> OutOfRideable(const Mechanism& m, const voxel::World& world, uint32_t tick, const glm::vec3& feet,
+                                               const PlayerTuning& tuning) {
+            const float vs = world.VoxelSize();
+            const glm::vec3 blockMin(m.desc.blockBox.min - m.modelOffset), blockMax(m.desc.blockBox.max - m.modelOffset);
+            const glm::ivec3 q = QuantizeSixteenth(glm::dvec3(feet), vs);
+            const int32_t topNow = QuantizeSixteenth(glm::dvec3(PosedBox(PoseAt(m, PositionAt(m, tick), vs), blockMin, blockMax, vs).max), vs).y;
+            if (q.y >= topNow - kRideUnderQ) return std::nullopt;
+            // Its body stands at the end of this tick already.
+            const math::AABB pad = PosedBox(PoseAt(m, PositionAt(m, tick + 1), vs), blockMin, blockMax, vs);
+            math::AABB bounds = PlayerBounds(feet, tuning);
+            bounds.min += glm::vec3(0.02f);
+            bounds.max -= glm::vec3(0.02f);
+            if (!pad.Overlaps(bounds)) return std::nullopt;
+            // The capsule is round: one whose foot rests over the edge, or that stands at a corner, only touches the pad.
+            const float under = std::clamp(static_cast<float>(topNow - q.y) * vs / 16.0f, 0.0f, tuning.radius);
+            const float reach = std::sqrt(tuning.radius * tuning.radius - (tuning.radius - under) * (tuning.radius - under)) - 0.02f;
+            const glm::vec2 beside(std::max({pad.min.x - feet.x, feet.x - pad.max.x, 0.0f}), std::max({pad.min.z - feet.z, feet.z - pad.max.z, 0.0f}));
+            if (glm::length(beside) >= reach) return std::nullopt;
+            struct Side {
+                int32_t depthQ;
+                int axis;
+                float at;
+            };
+            const glm::ivec3 lo = QuantizeSixteenth(glm::dvec3(pad.min), vs), hi = QuantizeSixteenth(glm::dvec3(pad.max), vs);
+            const float clear = tuning.radius + 0.02f;
+            std::array<Side, 4> sides = {Side{q.x - lo.x, 0, pad.min.x - clear}, Side{hi.x - q.x, 0, pad.max.x + clear},
+                                         Side{q.z - lo.z, 2, pad.min.z - clear}, Side{hi.z - q.z, 2, pad.max.z + clear}};
+            std::stable_sort(sides.begin(), sides.end(), [](const Side& a, const Side& b) { return a.depthQ < b.depthQ; });
+            const int steps = std::max(0, static_cast<int>(std::floor(tuning.stepHeight / vs)));
+            for (const Side& side : sides)
+                for (int up = 0; up <= steps; ++up) {
+                    glm::vec3 target = feet + glm::vec3(0.0f, static_cast<float>(up) * vs, 0.0f);
+                    target[side.axis] = side.at;
+                    if (!TerrainInBox(world, PlayerBounds(target, tuning))) return target;
+                }
+            const glm::vec3 top(feet.x, pad.max.y, feet.z);
+            if (!TerrainInBox(world, PlayerBounds(top, tuning))) return top;
+            return std::nullopt;
         }
     }
 
@@ -422,6 +556,14 @@ namespace vortex::sim {
             const scene::Mechanism* m = scene.TryGet<scene::Mechanism>(entity);
             const scene::VoxelBody* voxels = scene.TryGet<scene::VoxelBody>(entity);
             if (!m || !voxels || !voxels->model || m->track.count == 0) continue;
+            if (IsRideable(m->desc)) {
+                if (!IsMoving(*m, tick) || !m->swept.Overlaps(PlayerBounds(state.position, tuning))) continue;
+                const std::optional<glm::vec3> out = OutOfRideable(*m, world, tick, state.position, tuning);
+                if (!out) continue;
+                state.position = *out;
+                simulation.Physics().SetCharacterState(character, state.position, state.velocity);
+                return true;
+            }
             // The segment in force a tick ago (an auto-return included) decides the arrival.
             MechanismSegment last;
             if (!EffectiveSegment(*m, tick > 0 ? tick - 1 : 0, last)) continue;
@@ -546,6 +688,8 @@ namespace vortex::sim {
                     const math::AABB bounds = physics.GetBounds(otherBody->body);
                     if (bounds.IsEmpty()) continue;
                     const math::AABB local = WorldBoxInModel(b, bounds, vs);
+                    // [phys-6] What rides on top is no victim of a lift that lands.
+                    if (IsRideable(m->desc) && bounds.min.y > PosedBox(b, blockMin, blockMax, vs).max.y - vs) continue;
                     if (local.min.x < blockMax.x && local.max.x > blockMin.x && local.min.y < blockMax.y && local.max.y > blockMin.y &&
                         local.min.z < blockMax.z && local.max.z > blockMin.z) {
                         const scene::NetId* id = scene.TryGet<scene::NetId>(other);
@@ -779,6 +923,7 @@ namespace vortex::sim {
             const scene::VoxelBody* voxels = scene.TryGet<scene::VoxelBody>(entity);
             if (!m || !voxels || !voxels->model || m->track.count == 0) continue;
             if (m->desc.kind != MechanismKind::Portcullis && m->desc.kind != MechanismKind::Drawbridge) continue;
+            if (IsRideable(m->desc)) continue;   // [phys-6] it pushes out who is under it (PushOutOfMechanisms)
             MechanismSegment s;
             if (!EffectiveSegment(*m, tick, s) || s.durationTicks == 0 || s.targetPos != m->desc.minPos || s.startPos == s.targetPos) continue;
             const uint32_t arrival = s.startTick + s.durationTicks;
@@ -831,6 +976,83 @@ namespace vortex::sim {
         return out;
     }
 
+    bool BarredAgainst(const Simulation& simulation, scene::Entity door, scene::Entity bar, const glm::dvec3& eye, uint32_t tick) {
+        const scene::Scene& scene = simulation.Scene();
+        const scene::Mechanism* m = scene.TryGet<scene::Mechanism>(door);
+        const scene::Mechanism* b = scene.TryGet<scene::Mechanism>(bar);
+        const scene::Transform* t = scene.TryGet<scene::Transform>(bar);
+        if (!m || !b || !t || b->track.count == 0 || PositionAt(*b, tick) != b->desc.maxPos) return false;
+        // The door's middle at rest (its spawn rotation turns the block box) and the bar's foot.
+        const double vs = static_cast<double>(simulation.World().VoxelSize());
+        const glm::quat r0 = glm::angleAxis(static_cast<float>(m->quarterTurns * 1.5707963267948966), glm::vec3(0.0f, 1.0f, 0.0f));
+        const glm::dvec3 centre = glm::dvec3(m->spawnVoxel) * vs + glm::dvec3(r0 * BoxCentre(m->desc.blockBox)) * vs;
+        const glm::dvec3 toBar = glm::dvec3(t->current.position) - centre, toEye = eye - centre;
+        return toBar.x * toEye.x + toBar.z * toEye.z < 0.0;
+    }
+
+    namespace {
+        /// One part of the castle goes to `to` from where it is; its flags stay.
+        void MoveTo(scene::Entity entity, scene::Mechanism& m, int16_t to, uint32_t tick, uint32_t leadTicks, std::vector<MechanismChange>& changes) {
+            if (TargetAt(m, tick) == to) return;
+            const uint32_t start = std::max(tick + leadTicks, m.track.Newest().startTick + 1);
+            const int16_t from = PositionAt(m, start);
+            PushSegment(m.track, {start, from, to, SegmentDuration(from, to, m.desc), m.track.Newest().flags});
+            m.lastDecisionTick = tick;
+            m.anyDecision = true;
+            changes.push_back({entity, m.track.Newest()});
+        }
+
+        /// `since`: only what stands shut for this many ticks.
+        void OpenCastleSince(Simulation& simulation, std::span<const scene::Entity> mechanisms, uint32_t tick, uint32_t leadTicks, uint32_t since,
+                             std::vector<MechanismChange>& changes) {
+            scene::Scene& scene = simulation.Scene();
+            for (const scene::Entity entity : mechanisms) {
+                if (entity == scene::kNoEntity || !scene.IsValid(entity)) continue;
+                scene::Mechanism* m = scene.TryGet<scene::Mechanism>(entity);
+                if (!m || m->track.count == 0 || m->desc.kind != MechanismKind::Lever) continue;
+                const auto rested = [tick, since](const scene::Mechanism& x) { return since == 0 || tick >= ArrivalTick(x.track) + since; };
+                if (scene.TryGet<BarLever>(entity)) {
+                    if (!IsLockedOrJammed(*m) && m->track.Newest().targetPos == m->desc.maxPos && rested(*m)) MoveTo(entity, *m, m->desc.minPos, tick, leadTicks, changes);
+                    continue;
+                }
+                scene::Mechanism* g = m->linked != scene::kNoEntity && scene.IsValid(m->linked) ? scene.TryGet<scene::Mechanism>(m->linked) : nullptr;
+                if (!g || g->track.count == 0 || g->desc.kind != MechanismKind::Portcullis || IsLockedOrJammed(*g) || g->track.Newest().targetPos == g->desc.maxPos ||
+                    !rested(*g))
+                    continue;
+                MoveTo(entity, *m, m->desc.maxPos, tick, leadTicks, changes);
+                MoveTo(m->linked, *g, g->desc.maxPos, tick, leadTicks, changes);
+            }
+            // A gate whose lever is gone.
+            for (const scene::Entity entity : mechanisms) {
+                if (entity == scene::kNoEntity || !scene.IsValid(entity)) continue;
+                scene::Mechanism* g = scene.TryGet<scene::Mechanism>(entity);
+                if (!g || g->track.count == 0 || g->desc.kind != MechanismKind::Portcullis || IsLockedOrJammed(*g) || g->track.Newest().targetPos == g->desc.maxPos ||
+                    (since != 0 && tick < ArrivalTick(g->track) + since))
+                    continue;
+                MoveTo(entity, *g, g->desc.maxPos, tick, leadTicks, changes);
+            }
+        }
+    }
+
+    void OpenCastle(Simulation& simulation, std::span<const scene::Entity> mechanisms, uint32_t tick, uint32_t leadTicks, std::vector<MechanismChange>& changes) {
+        OpenCastleSince(simulation, mechanisms, tick, leadTicks, 0, changes);
+    }
+    void StepCastleKeeper(Simulation& simulation, std::span<const scene::Entity> mechanisms, uint32_t tick, uint32_t leadTicks, std::vector<MechanismChange>& changes) {
+        OpenCastleSince(simulation, mechanisms, tick, leadTicks, kCastleKeeperTicks, changes);
+    }
+    void ShutCastleGates(Simulation& simulation, std::span<const scene::Entity> levers, uint32_t tick, uint32_t leadTicks, std::vector<MechanismChange>& changes) {
+        scene::Scene& scene = simulation.Scene();
+        for (const scene::Entity entity : levers) {
+            if (entity == scene::kNoEntity || !scene.IsValid(entity)) continue;
+            scene::Mechanism* m = scene.TryGet<scene::Mechanism>(entity);
+            if (!m || m->track.count == 0 || m->linked == scene::kNoEntity || !scene.IsValid(m->linked)) continue;
+            scene::Mechanism* g = scene.TryGet<scene::Mechanism>(m->linked);
+            if (!g || g->track.count == 0 || g->desc.kind != MechanismKind::Portcullis || IsLockedOrJammed(*g)) continue;
+            MoveTo(entity, *m, m->desc.minPos, tick, leadTicks, changes);
+            MoveTo(m->linked, *g, g->desc.minPos, tick, leadTicks, changes);
+        }
+    }
+
     UseResult ApplyUse(Simulation& simulation, const UseTarget& target, const glm::dvec3& eye, uint32_t tick, uint32_t leadTicks,
                        std::vector<MechanismChange>& changes, uint8_t userTeam) {
         scene::Scene& scene = simulation.Scene();
@@ -857,17 +1079,7 @@ namespace vortex::sim {
         // A barred door: its thrown bar refuses an eye on the door's other side.
         if (m->desc.kind == MechanismKind::Door)
             if (const DoorBar* bar = scene.TryGet<DoorBar>(target.entity); bar && scene.IsValid(bar->bar))
-                if (const scene::Mechanism* b = scene.TryGet<scene::Mechanism>(bar->bar);
-                    b && b->track.count > 0 && PositionAt(*b, tick) == b->desc.maxPos) {
-                    if (const scene::Transform* t = scene.TryGet<scene::Transform>(bar->bar)) {
-                        // The door's middle at rest (its spawn rotation turns the block box) and the bar's foot.
-                        const double vs = static_cast<double>(simulation.World().VoxelSize());
-                        const glm::quat r0 = glm::angleAxis(static_cast<float>(m->quarterTurns * 1.5707963267948966), glm::vec3(0.0f, 1.0f, 0.0f));
-                        const glm::dvec3 centre = glm::dvec3(m->spawnVoxel) * vs + glm::dvec3(r0 * BoxCentre(m->desc.blockBox)) * vs;
-                        const glm::dvec3 toBar = glm::dvec3(t->current.position) - centre, toEye = eye - centre;
-                        if (toBar.x * toEye.x + toBar.z * toEye.z < 0.0) return UseResult::Locked;
-                    }
-                }
+                if (BarredAgainst(simulation, target.entity, bar->bar, eye, tick)) return UseResult::Locked;
         // [mech-3] A winch acts while E is held (StepWinches): the edge itself moves nothing.
         if (m->desc.kind == MechanismKind::Winch) return g ? UseResult::None : UseResult::Broken;
         const auto busy = [tick](const Mechanism& x) { return x.anyDecision && tick - x.lastDecisionTick < kMechanismBusyTicks; };
@@ -938,7 +1150,30 @@ namespace vortex::sim {
         return UseResult::None;
     }
 
-    std::string UsePrompt(const Simulation& simulation, const UseTarget& target, uint32_t tick, bool& greyed) {
+    MechanismLabels::MechanismLabels(std::span<const TemplateMechanism> mechanisms) {
+        for (const TemplateMechanism& t : mechanisms) {
+            if (t.name.empty() && t.barFor < 0 && !t.cauldron && !t.bell) continue;
+            Label& l = m_Labels[{t.spawnVoxel.x, t.spawnVoxel.y, t.spawnVoxel.z}];
+            l.name = t.name;
+            l.where = t.where;
+            l.isBar = t.barFor >= 0;
+            l.cauldron = t.cauldron;
+            l.bell = t.bell;
+        }
+        for (const TemplateMechanism& t : mechanisms) {
+            if (t.barFor < 0 || static_cast<size_t>(t.barFor) >= mechanisms.size()) continue;
+            const glm::ivec3 door = mechanisms[static_cast<size_t>(t.barFor)].spawnVoxel;
+            Label& l = m_Labels[{door.x, door.y, door.z}];
+            l.barred = true;
+            l.bar = t.spawnVoxel;
+        }
+    }
+    const MechanismLabels::Label* MechanismLabels::Find(const glm::ivec3& v) const {
+        const auto it = m_Labels.find({v.x, v.y, v.z});
+        return it == m_Labels.end() ? nullptr : &it->second;
+    }
+
+    std::string UsePrompt(const Simulation& simulation, const UseTarget& target, uint32_t tick, bool& greyed, const MechanismLabels* labels, const glm::dvec3* eye) {
         greyed = false;
         if (target.kind == UseTargetKind::Holdable) return "[LMB] Pick up";   // E picks up too
         if (target.kind == UseTargetKind::Rope) return "[E] Release rope";
@@ -948,28 +1183,47 @@ namespace vortex::sim {
         }
         const scene::Mechanism* m = simulation.Scene().TryGet<scene::Mechanism>(target.entity);
         if (!m || m->track.count == 0) return {};
+        const MechanismLabels::Label* label = labels ? labels->Find(m->spawnVoxel) : nullptr;
         if (target.info || !IsUsable(*m)) {
             greyed = true;
             // [pz-1] Puzzle devices answer a spell, not a hand.
             if (m->desc.kind == MechanismKind::Rune) return "Rune - lit by a spell";
+            if (m->desc.kind == MechanismKind::Seal && m->inputCount == 0)   // the summit tower's: the fight over it moves it
+                return TargetAt(*m, tick) != m->desc.minPos ? "Roof seal - open" : "Roof seal - wait for it to open";
             if (m->desc.kind == MechanismKind::Seal) return TargetAt(*m, tick) != m->desc.minPos ? "Seal - open" : "Seal - light its devices";
             if (m->desc.kind == MechanismKind::Brazier) return "Brazier - lit by fire";
             if (m->desc.kind == MechanismKind::Plate) return "Plate - sinks under a weight";
             if (m->desc.kind == MechanismKind::Vane) return "Vane - turned by a gust";
             if (m->desc.kind == MechanismKind::Blade) return "Blade - time your pass";
             if (m->desc.kind == MechanismKind::Drop) return "Crumbling stone - keep moving";
-            return IsLockedOrJammed(*m) ? "Locked" : "Gate - opened by a lever";
+            if (IsRideable(m->desc)) return "Lift - step on";
+            if (IsLockedOrJammed(*m)) return "Locked";
+            if (!label || label->name.empty()) return "Gate - opened by a lever";
+            std::string text = label->name + " - lever " + label->where;
+            text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
+            return text;
         }
         if (IsLockedOrJammed(*m)) {
             greyed = true;
             return "Locked";
         }
-        if (m->desc.kind == MechanismKind::Door) return TargetAt(*m, tick) != 0 ? "[E] Close" : "[E] Open";
+        if (m->desc.kind == MechanismKind::Door) {
+            if (label && label->barred && eye)
+                for (const auto [e, bar] : simulation.Scene().Registry().view<const scene::Mechanism>().each())
+                    if (bar.spawnVoxel == label->bar && BarredAgainst(simulation, target.entity, e, *eye, tick)) {
+                        greyed = true;
+                        return "Barred from the other side";
+                    }
+            return TargetAt(*m, tick) != 0 ? "[E] Close" : "[E] Open";
+        }
         if (m->desc.kind == MechanismKind::Button) return "[E] Press";
         if (m->desc.kind == MechanismKind::Winch) return WinchPrompt(simulation, target.entity, tick);
-        if (simulation.Scene().TryGet<BarLever>(target.entity))
+        if (label && label->cauldron) return "[E] Tip the cauldron";
+        if (label && label->bell) return "[E] Ring the bell";
+        if (simulation.Scene().TryGet<BarLever>(target.entity) || (label && label->isBar))
             return m->track.Newest().targetPos == m->desc.maxPos ? "[E] Draw the bar" : "[E] Bar the door";
-        return m->track.Newest().targetPos == m->desc.maxPos ? "[E] Lower gate" : "[E] Raise gate";
+        const std::string what = label && !label->name.empty() ? "the " + label->name : "gate";
+        return (m->track.Newest().targetPos == m->desc.maxPos ? "[E] Lower " : "[E] Raise ") + what;
     }
 
     std::string WinchPrompt(const Simulation& simulation, scene::Entity winch, uint32_t tick) {

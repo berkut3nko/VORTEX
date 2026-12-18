@@ -166,6 +166,7 @@ export namespace vortex::sim {
         int16_t amount = 0;
         GoblinAction kind = GoblinAction::None;   ///< None for a swing, Slam or Charge
         GangItem item = GangItem::None;           ///< [foe-3] a gang member's attack (kind None then)
+        uint8_t by = 0;                           ///< [foe-7] slot + 1 of the player who shoved or set off the keg; 0 the gang's own
     };
 
     /// @brief A slam's wind-up started: it lands at `landTick` round `centre` (the chief's feet, which do not move).
@@ -225,6 +226,8 @@ export namespace vortex::sim {
         bool Move(Goblin& goblin, glm::vec2 delta, const GoblinBody& body, bool slide = true) const;
         /// A clear line from `a` to `b` (0.3 m of slack at the end).
         bool Sight(const glm::vec3& a, const glm::vec3& b) const;
+        /// No solid voxel on the whole line from `a` to `b` (leaves, films and liquids let it pass).
+        bool Clear(const glm::vec3& a, const glm::vec3& b) const;
         /// The floor in the column at `xz` from `top` down to `bottom` metres.
         bool Floor(glm::vec2 xz, float top, float bottom, float& floor) const;
     private:

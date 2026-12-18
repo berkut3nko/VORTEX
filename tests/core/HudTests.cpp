@@ -7,8 +7,10 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <set>
 #include <string>
+#include <vector>
 
 import vortex.core;
 
@@ -157,6 +159,75 @@ TEST(HudCanvas, RectIsOneSolidQuad) {
     // Begin clears.
     canvas.Begin({640.0f, 360.0f});
     EXPECT_TRUE(canvas.Quads().empty());
+}
+
+TEST(HudCanvas, VoxelBarShowsItsShareInTenVoxelsAndTheLastOneIsLower) {
+    const Rgba fill(220, 70, 60);
+    const HudRect rect{10.0f, 20.0f, 89.0f, 7.0f};   // 10 voxels of 8 px with 9 gaps of 1 px
+    const auto voxels = [&](float share) {
+        HudCanvas canvas;
+        canvas.Begin({1280.0f, 720.0f});
+        canvas.VoxelBar(rect, share, fill);
+        std::vector<HudQuad> filled;
+        for (const HudQuad& q : canvas.Quads()) {
+            EXPECT_GE(q.x, rect.x);
+            EXPECT_GE(q.y, rect.y);
+            EXPECT_LE(q.x + q.w, rect.x + rect.w);
+            EXPECT_LE(q.y + q.h, rect.y + rect.h);
+            if (q.color == fill.value) filled.push_back(q);
+        }
+        return filled;
+    };
+    EXPECT_EQ(voxels(1.0f).size(), 10u);
+    for (const HudQuad& q : voxels(1.0f)) EXPECT_EQ(q.h, rect.h);
+    EXPECT_TRUE(voxels(0.0f).empty());
+    EXPECT_TRUE(voxels(std::numeric_limits<float>::quiet_NaN()).empty());
+    EXPECT_EQ(voxels(7.0f).size(), 10u) << "a share over 1 is a full bar";
+
+    const std::vector<HudQuad> part = voxels(0.45f);
+    ASSERT_EQ(part.size(), 5u) << "4 full voxels and half of the fifth";
+    for (size_t i = 0; i < 4; ++i) EXPECT_EQ(part[i].h, rect.h);
+    EXPECT_LT(part[4].h, rect.h);
+    EXPECT_GT(part[4].h, 0.0f);
+    for (const HudQuad& q : part) EXPECT_EQ(q.y + q.h, rect.y + rect.h) << "every voxel stands on the bar's bottom";
+    EXPECT_EQ(part[1].x - part[0].x, 9.0f);
+
+    // The quads of each state: a full voxel is its fill, its lit top and its shaded side; an empty one is a frame of 4,
+    // over its `rest` fill; `ringAll` frames the full ones too.
+    HudCanvas canvas;
+    canvas.Begin({1280.0f, 720.0f});
+    canvas.VoxelBar(rect, 1.0f, fill);
+    EXPECT_EQ(canvas.Quads().size(), 30u);
+    canvas.Begin({1280.0f, 720.0f});
+    canvas.VoxelBar(rect, 0.0f, fill);
+    EXPECT_EQ(canvas.Quads().size(), 40u);
+    canvas.Begin({1280.0f, 720.0f});
+    canvas.VoxelBar(rect, 0.0f, fill, Rgba(255, 255, 255, 70), Rgba(90, 150, 255, 45));
+    EXPECT_EQ(canvas.Quads().size(), 50u);
+    EXPECT_EQ(canvas.Quads()[0].color, Rgba(90, 150, 255, 45).value);
+    canvas.Begin({1280.0f, 720.0f});
+    canvas.VoxelBar(rect, 1.0f, fill, Rgba(255, 255, 255, 230), Rgba::Transparent(), true);
+    EXPECT_EQ(canvas.Quads().size(), 70u);
+
+    // A wider rect keeps whole-pixel voxels and stands them in its middle.
+    canvas.Begin({1280.0f, 720.0f});
+    canvas.VoxelBar({100.0f, 0.0f, 84.0f, 7.0f}, 1.0f, fill);   // 10 voxels of 7 px and 9 gaps: 79 of 84 px
+    EXPECT_EQ(canvas.Quads()[0].x, 102.0f);
+    EXPECT_EQ(canvas.Quads()[0].w, 7.0f);
+
+    // No room for 10 voxels, or an empty rect: nothing. A bar 1 px high still fits its rect.
+    canvas.Begin({1280.0f, 720.0f});
+    canvas.VoxelBar({0.0f, 0.0f, 0.0f, 7.0f}, 1.0f, fill);
+    canvas.VoxelBar({0.0f, 0.0f, 15.0f, 7.0f}, 1.0f, fill);
+    EXPECT_TRUE(canvas.Quads().empty());
+    canvas.VoxelBar({4.0f, 4.0f, 30.0f, 1.0f}, 0.5f, fill, Rgba(255, 255, 255, 70), Rgba(90, 150, 255, 45), true);
+    ASSERT_FALSE(canvas.Quads().empty());
+    for (const HudQuad& q : canvas.Quads()) {
+        EXPECT_GE(q.x, 4.0f);
+        EXPECT_LE(q.x + q.w, 34.0f);
+        EXPECT_GE(q.y, 4.0f);
+        EXPECT_LE(q.y + q.h, 5.0f);
+    }
 }
 
 TEST(HudCanvas, TextIsOneQuadPerVisibleCharacter) {
@@ -501,7 +572,8 @@ TEST(HudMenu, DrawDimsTheScreenAndDrawsTheItems) {
     EXPECT_GT(canvas.BackgroundDim(), 0.0f);
     EXPECT_LT(canvas.BackgroundDim(), 1.0f);
     for (const HudQuad& q : canvas.Quads()) EXPECT_LT(q.w * q.h, 1280.0f * 720.0f * 0.5f) << "a quad covers half the screen";
-    EXPECT_EQ(canvas.Quads()[0].x, menu.PanelRect().x);   // the panel comes first, the text on top
+    // No panel (render-style.md "The HUD's look"): no quad is as large as the menu's rectangle.
+    for (const HudQuad& q : canvas.Quads()) EXPECT_LT(q.w * q.h, menu.PanelRect().w * menu.PanelRect().h);
     EXPECT_LT(canvas.Quads().size(), 200u); // cheap: well under the cap
     canvas.Begin({1280.0f, 720.0f});
     EXPECT_EQ(canvas.BackgroundDim(), 0.0f);  // per frame

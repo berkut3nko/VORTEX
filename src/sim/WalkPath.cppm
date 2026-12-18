@@ -54,6 +54,8 @@ export namespace vortex::sim {
 
     /// @brief A voxel a player stands on or bumps into: not air and none of voxel::kNonColliderFlags (as TerrainColliders).
     bool WalkSolid(const voxel::MaterialLibrary& materials, uint8_t id);
+    /// @brief Feet that chunks made again (`batch`) have buried, lifted to the first free place over them; nullopt: not buried.
+    std::optional<glm::vec3> LiftedOut(const voxel::World& world, glm::vec3 feet, std::span<const glm::ivec3> batch);
 
     /// @brief The floor (voxel y) of the standing place in the cell over (x, z) highest at or under `y` + climb and at
     /// most `drop` under `y` (world metres).

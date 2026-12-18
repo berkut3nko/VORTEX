@@ -270,10 +270,13 @@ The layout is "The plan", with these changes. Each has its reason.
 | The keel floor | inlaid granite lines | plain `bedrock` read as a hole |
 | The homes | 12 places named by the plan (`LandStructureSite::homes`), the chief last | walk targets lie on decks and stairs |
 
-**Reserved mouth for the flooded caves.** A later stage brings a flooded cave route from the castle into the mine.
-Nothing is built for it. `[mine-2]`, `[mine-3]` and `[mine-4]` put no ore face, work place, lamp, slab or pit here.
-The owner, 2026-12-16: the flooded tunnel has no enemies. Its one problem for the player is to breathe under water, which a
-near stage brings. So no goblin home, way point or trap of the mine goes into the tunnel.
+### The mouth of the flooded cave
+
+The flooded cave way from the castle ([castle-siege.md](castle-siege.md) "The flooded cave
+way") opens here, with 2 timber sets in it. `[mine-2]`, `[mine-3]` and `[mine-4]` put no ore face, work place, lamp, slab or pit
+here.
+The owner, 2026-12-16: the flooded tunnel has no enemies. Its one problem for the player is to breathe under water. So no
+goblin home, way point or trap of the mine goes into the tunnel.
 
 | Item | Value (world metres) |
 |---|---|
@@ -427,7 +430,7 @@ floor under it is bedrock.
 
 - The third seal gives **1 tally** (the quest of its site; the first 2 locks give none: they are steps of the same quest).
 - A player who has it wears **the Ledger's robe**: a pale robe in place of the charcoal one. It is a look as the smugglers' hood is
-  (`sim::Look_Warden`, protocol 44), and every player sees it. It comes before the hood when a player has both.
+  (`sim::Look_Warden`, protocol 50), and every player sees it. It comes before the hood when a player has both.
 - No combat power. That is the rule of every reward so far ([puzzles.md](puzzles.md)).
 
 ### Where it lies
@@ -520,7 +523,7 @@ The history file [history/mines/mine-5-2026-12-17.md](../history/mines/mine-5-20
 |---|---|
 | A second site, the old dungeon stays | two goblin sites near the village divide the same 18 goblins and the same light budget; the cave is the first place that a player finds |
 | Natural cave noise for the halls | the reach check, the light plan and the goblins' way points need fixed floors; `Cavern` gives rough walls round a fixed plan |
-| A rideable lift | players cannot ride a moving mechanism before `[phys-6]`; the crane is scenery and a trap until then |
+| A rideable lift | not built here; riding exists since `[phys-6]` (interactions.md), and the crane is still scenery and a trap |
 | Scaffold as the only way down | one fire would lock the mine until idle regeneration |
 | Flow-field or grid path search for goblins | costs a search on terrain that changes; a fixed graph of 24 points answers every ramp here |
 
@@ -530,7 +533,7 @@ The history file [history/mines/mine-5-2026-12-17.md](../history/mines/mine-5-20
 2. **How hard is it for one player?** Recommended: 18 goblins in groups of at most 5, so a single player can clear it
    group by group; the groups do not call each other.
 3. **Is there a reward at the Mother Lode?** Answered by `[mine-5]`: the reward lies under it, in the maze's vault.
-4. **Do carts move?** Recommended: not in these stages. A cart is terrain; a moving cart waits for `[phys-6]`.
+4. **Do carts move?** Recommended: not in these stages. A cart is terrain; a moving cart can use `[phys-6]`'s riding later.
 5. **Is the mine's name on the map?** Recommended: yes, the mine's name in place of the cave's label.
 6. **Is the keel floor part of a larger plot?** Recommended: leave it as a hook. `[pz-3]`'s quest chain can start here.
 7. **Is the name "Lowbell Mine" good?** Recommended: yes, after the name check of setting.md; the owner may rename.

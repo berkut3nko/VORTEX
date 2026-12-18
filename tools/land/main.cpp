@@ -77,7 +77,9 @@ namespace {
                 terrains = {flat, slope};
             }
             for (int k = 0; k < kLandStructureKinds; ++k)
-                for (const BenchTerrain& t : terrains)
+                for (const BenchTerrain& t : terrains) {
+                    // The flooded cave is large: the slope shows every fault that flat ground does.
+                    if (!all && LandStructureKind(k) == LandStructureKind::FloodedCave && t.ground == BenchGround::Flat) continue;
                     for (int r = 0; r < (all ? 4 : 1); ++r) {
                         BenchRun run;
                         run.structure.kind = LandStructureKind(k);
@@ -86,6 +88,7 @@ namespace {
                         run.terrain = t;
                         runs.push_back(run);
                     }
+                }
             BenchRun fort;
             fort.structure.fort = true;
             ParseBenchTerrain("site", fort.terrain, error);
@@ -133,7 +136,7 @@ namespace {
         // The baked map: for the fort (its site's radii) and the world terrains.
         bool needMap = false;
         for (const BenchRun& r : runs)
-            needMap = needMap || r.structure.fort || r.structure.site >= 0 || r.structure.group != LandStructureGroup::Wayside ||
+            needMap = needMap || r.structure.fort || r.structure.kind == LandStructureKind::FloodedCave || r.structure.site >= 0 || r.structure.group != LandStructureGroup::Wayside ||
                       r.terrain.ground == BenchGround::Site || r.terrain.ground == BenchGround::World;
         if (needMap) {
             const std::string dir = args.GetString("--map", "assets/world");
@@ -168,14 +171,55 @@ namespace {
                 land.materials = RegisterDefaultWorldMaterials(library);
                 land.origin = LandWorldOrigin(*options.world);
                 const LandStructures planned = PlanLandStructures(*options.world, land);
-                if (const LandStructureSite* mine = FindLandStructure(planned, LandStructureKind::GoblinDungeon))
-                    for (const MineCover& c : MineRockCoverOf(*options.world, land, *mine)) {
-                        Log::Info("Bench: mine rock cover: {} {:.1f} m at ({:.0f}, {:.0f})", c.hall, c.cover, c.at.x, c.at.y);
+                for (const LandStructureKind kind : {LandStructureKind::GoblinDungeon, LandStructureKind::FloodedCave}) {
+                    const LandStructureSite* hollow = FindLandStructure(planned, kind);
+                    if (!hollow) {
+                        Log::Error("Bench: the world map has no {}", LandStructureName(kind));
+                        coverOk = false;
+                        continue;
+                    }
+                    for (const MineCover& c : MineRockCoverOf(*options.world, land, *hollow)) {
+                        Log::Info("Bench: {} rock cover: {} {:.1f} m at ({:.0f}, {:.0f})", LandStructureName(kind), c.hall, c.cover, c.at.x, c.at.y);
                         if (c.cover < kMineRockCover) {
-                            Log::Error("Bench: the mine's {} has {:.1f} m of rock over it (want {:.0f})", c.hall, c.cover, kMineRockCover);
+                            Log::Error("Bench: the {}'s {} has {:.1f} m of rock over it (want {:.0f})", LandStructureName(kind), c.hall, c.cover, kMineRockCover);
                             coverOk = false;
                         }
                     }
+                }
+                // castle-siege.md "The flooded cave way": a swim through the generated land from the cistern to the gallery.
+                const LandStructureSite* cave = FindLandStructure(planned, LandStructureKind::FloodedCave);
+                if (cave && (args.GetString("--bench", "") == "all" || args.GetString("--bench", "") == "flooded-cave")) {
+                    const glm::vec3 lo = glm::vec3(cave->min) * land.voxelSize - glm::vec3(1.0f, 1.0f, 10.0f);
+                    const glm::vec3 hi = glm::vec3(cave->max) * land.voxelSize + glm::vec3(1.0f, 1.0f, 8.0f);
+                    const auto generator = CreateLandGenerator(options.world, land);
+                    const glm::ivec3 c0 = glm::ivec3(glm::floor(lo / land.voxelSize)) >> 5, c1 = (glm::ivec3(glm::ceil(hi / land.voxelSize)) >> 5) + 1;
+                    const glm::ivec3 size = c1 - c0 + 1;
+                    std::vector<std::unique_ptr<Chunk>> chunks;
+                    std::vector<ChunkContent> contents;
+                    size_t dense = 0;
+                    for (int z = 0; z < size.z; ++z)
+                        for (int y = 0; y < size.y; ++y)
+                            for (int x = 0; x < size.x; ++x) {
+                                auto chunk = std::make_unique<Chunk>();
+                                contents.push_back(generator->Generate(c0 + glm::ivec3(x, y, z), *chunk));
+                                const bool full = contents.back().kind == ChunkKind::Dense;
+                                dense += full ? 1 : 0;
+                                chunks.push_back(full ? std::move(chunk) : nullptr);
+                            }
+                    const auto voxel = [&](const glm::ivec3& v) -> uint8_t {
+                        const glm::ivec3 c = (v >> 5) - c0;
+                        const size_t n = (size_t(c.z) * size_t(size.y) + size_t(c.y)) * size_t(size.x) + size_t(c.x);
+                        return chunks[n] ? chunks[n]->ids[Chunk::VoxelIndex(v.x & 31, v.y & 31, v.z & 31)] : contents[n].uniformId;
+                    };
+                    const glm::vec3 from = cave->way.front(), to = cave->way.back() + glm::vec3(0.0f, 0.0f, 2.5f);   // inside the gallery, before its pillars
+                    const SwimWay way = FindSwimWay(voxel, land.materials.water, land.voxelSize, lo, hi, from, to);
+                    Log::Info("Bench: flooded cave: swum from the cistern to the gallery: {}, {} dives, the longest {:.1f} m, {} of {} chunks dense",
+                              way.reached ? "yes" : "no", way.dives, way.longestDive, dense, chunks.size());
+                    if (!way.reached || way.longestDive > kCaveLongestDive) {
+                        Log::Error("Bench: the flooded cave is no way (want every dive at most {:.0f} m)", kCaveLongestDive);
+                        coverOk = false;
+                    }
+                }
             }
             // The village as a whole on its place (settlements.md "The town planner"), in `all` and `quick`.
             const std::string what = args.GetString("--bench", "");

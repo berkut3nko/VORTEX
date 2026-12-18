@@ -1700,6 +1700,11 @@ namespace vortex::voxel {
         return true;
     }
 
+    bool World::ChunkEdited(const glm::ivec3& chunk) const {
+        const Cell* cell = FindCell(chunk);
+        return cell != nullptr && cell->assigned && (cell->modified || cell->fromSave);
+    }
+
     SetChunkResult World::SetChunkEncoded(const glm::ivec3& chunk, std::span<const uint8_t> rle, InstallMode mode) {
         Cell* cell = FindCell(chunk);
         if (!cell) return SetChunkResult::OutsideWindow;

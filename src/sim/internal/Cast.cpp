@@ -449,7 +449,8 @@ namespace vortex::sim {
             if (!stopsAtEnemies) return h;
             const glm::dvec3 d = glm::normalize(glm::dvec3(cast.dir));
             const double maxT = h.hit ? glm::length(h.point - cast.eye) : static_cast<double>(range);
-            const EnemyHit e = FirstEnemy(cast.eye, d, maxT, cast, targets, ctx.tuning);
+            const uint32_t speed = def.speedMs != 0 ? def.speedMs : table.forms[static_cast<size_t>(FormOf(cast.spell))].speedMs;
+            const EnemyHit e = FirstEnemy(cast.eye, d, maxT, cast, targets, ctx.tuning, static_cast<double>(speed) / 60.0);
             if (e.t < 0.0) return h;
             out.stats.stoppedPlayer = e.player;
             out.stats.stoppedGoblin = e.goblin;
@@ -538,8 +539,10 @@ namespace vortex::sim {
             for (const SpellStopper& st : cast.stoppers) {
                 const double hitT = RayCapsule(cast.eye, d, glm::dvec3(st.feet), st.radius, st.height, reach);
                 if (hitT < 0.0) continue;
-                goblinDirect.push_back(SpellDamage{0, def.directDamage, cast.player, cast.spell, 1, st.goblin});
-                ++out.stats.pierced;
+                if (goblinDirect.empty() || goblinDirect.back().goblin != st.goblin) {   // a foe of several volumes is hit once
+                    goblinDirect.push_back(SpellDamage{0, def.directDamage, cast.player, cast.spell, 1, st.goblin});
+                    ++out.stats.pierced;
+                }
                 if (nearest < 0.0 || hitT < nearest) nearest = hitT;
             }
             return nearest;

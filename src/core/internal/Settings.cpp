@@ -525,9 +525,9 @@ namespace vortex {
         for (int i = 0; i < kSettingsTabs; ++i) {
             const HudRect& r = m_Tabs[static_cast<size_t>(i)];
             const bool shown = i == static_cast<int>(m_Tab);
-            canvas.Rect(r, shown ? Rgba(255, 206, 110, 230) : Rgba(255, 255, 255, 30));
+            canvas.Rect(r, shown ? Rgba(255, 206, 110, 230) : kHudSlot);
             canvas.Text({r.x + r.w * 0.5f, r.y + 3.0f * s}, kTabNames[static_cast<size_t>(i)], shown ? Rgba(20, 16, 10) : Rgba(220, 220, 225),
-                        m_Scale, Align::Center);
+                        m_Scale, Align::Center, shown ? Rgba::Transparent() : kHudShadow);
         }
         if (m_Tab != SettingsTab::Controls) return;
         // The key list: keys amber in the left column, what they do in the right one.
@@ -535,10 +535,12 @@ namespace vortex {
         float keyWidth = 0.0f;
         ControlsSize(lines, &keyWidth);
         const HudRect body = m_Menu.BodyRect();
+        // A page of text: the veil behind it, a little wider than the text.
+        canvas.Rect({body.x - 6.0f * s, body.y - 4.0f * s, body.w + 12.0f * s, body.h + 8.0f * s}, kHudScrim);
         float y = body.y;
         for (const ControlLine& l : lines) {
-            canvas.Text({body.x, y}, l.key, Rgba(255, 206, 110), m_Scale, Align::Left);
-            canvas.Text({body.x + (keyWidth + 12.0f) * s, y}, l.text, Rgba(225, 225, 230), m_Scale, Align::Left);
+            canvas.Text({body.x, y}, l.key, Rgba(255, 206, 110), m_Scale, Align::Left, kHudShadow);
+            canvas.Text({body.x + (keyWidth + 12.0f) * s, y}, l.text, Rgba(225, 225, 230), m_Scale, Align::Left, kHudShadow);
             y += static_cast<float>(BitmapFont::kLineHeight) * s;
         }
     }

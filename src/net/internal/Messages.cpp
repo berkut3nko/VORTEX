@@ -1052,6 +1052,8 @@ namespace vortex::net {
                     o.U32(t.launchTick);
                     o.U8(static_cast<uint8_t>(std::min<uint32_t>(t.landTick - t.launchTick, 255u)));
                     o.U16(t.lifeTicks);
+                    o.U16(t.id);
+                    o.U8(static_cast<uint8_t>(t.fate));
                 },
                 kMaxFoeThrows);
         });
@@ -1069,8 +1071,91 @@ namespace vortex::net {
                 t.landTick = t.launchTick + flight;
                 t.lifeTicks = r.U16();
                 t.item = static_cast<sim::GangItem>(item);
-                return !r.Failed() && t.foe != 0 && item != 0 && item <= sim::kMaxGangItem && flight != 0;
+                t.id = r.U16();
+                const uint8_t fate = r.U8();
+                t.fate = static_cast<sim::ThrowFate>(fate);
+                return !r.Failed() && t.foe != 0 && item != 0 && item <= sim::kMaxGangItem && flight != 0 && sim::IsGangItemId(t.id) && fate <= sim::kMaxThrowFate;
             });
+        });
+    }
+
+    std::vector<uint8_t> Encode(const BossStatus& m) {
+        return Write(MessageType::BossStatus, [&](ByteWriter& w) {
+            const sim::BossView& v = m.view;
+            const auto vec = [&](const glm::vec3& p) {
+                for (int k = 0; k < 3; ++k) w.F32(p[k]);
+            };
+            w.U8(static_cast<uint8_t>(v.state));
+            w.U8(static_cast<uint8_t>((v.phase & 3u) | (v.sealed ? 4u : 0u) | (v.direction < 0 ? 8u : 0u)));
+            w.U8(v.place);
+            w.U32(v.start);
+            w.U32(v.end);
+            w.F32(v.angle);
+            w.I16(v.health);
+            w.I16(v.maxHealth);
+            w.U8(static_cast<uint8_t>(v.attack.kind));
+            if (v.attack.kind != sim::BossAttackKind::None) {
+                w.U32(v.attack.start);
+                w.U16(static_cast<uint16_t>(v.attack.hit - v.attack.start));
+                w.U16(static_cast<uint16_t>(v.attack.end - v.attack.start));
+                vec(v.attack.from);
+                vec(v.attack.to);
+            }
+            if (v.state == sim::BossState::Fire)
+                for (const uint32_t t : v.islandBurn) w.U32(t);
+            if (v.state == sim::BossState::Fall || v.state == sim::BossState::Return) vec(v.at);
+        });
+    }
+
+    namespace {
+        constexpr float kMaxBossReal = 1.0e6f;   // metres or radians: what is drawn from it stays finite
+    }
+
+    bool Decode(std::span<const uint8_t> bytes, BossStatus& out) {
+        return Read(bytes, MessageType::BossStatus, [&](ByteReader& in) {
+            sim::BossView v;
+            bool finite = true;
+            const auto real = [&] {
+                const float f = in.F32();
+                finite = finite && std::abs(f) <= kMaxBossReal;   // false for a NaN too
+                return f;
+            };
+            const auto vec = [&](glm::vec3& p) {
+                for (int k = 0; k < 3; ++k) p[k] = real();
+            };
+            const uint8_t state = in.U8(), flags = in.U8();
+            v.place = in.U8();
+            v.start = in.U32();
+            v.end = in.U32();
+            v.angle = real();
+            v.health = in.I16();
+            v.maxHealth = in.I16();
+            const uint8_t attack = in.U8();
+            if (in.Failed() || state > sim::kMaxBossState || (flags & 3u) == 0 || flags > 15 || v.place > sim::kBossPerch || v.health < 0 ||
+                v.health > v.maxHealth || attack > sim::kMaxBossAttack)
+                return false;
+            v.state = static_cast<sim::BossState>(state);
+            v.phase = flags & 3u;
+            v.sealed = (flags & 4u) != 0;
+            v.direction = (flags & 8u) != 0 ? -1 : 1;
+            v.attack.kind = static_cast<sim::BossAttackKind>(attack);
+            if (attack != 0) {
+                v.attack.start = in.U32();
+                v.attack.hit = v.attack.start + in.U16();
+                v.attack.end = v.attack.start + in.U16();
+                vec(v.attack.from);
+                vec(v.attack.to);
+                if (v.attack.end <= v.attack.hit) return false;
+                if (v.attack.kind == sim::BossAttackKind::Strafe && glm::length(v.attack.to - v.attack.from) < 0.1f) return false;
+            }
+            // These states read one of the 4 places of the rim.
+            if ((v.state == sim::BossState::Approach || v.state == sim::BossState::Cling) && v.place >= 4) return false;
+            if (v.state == sim::BossState::Fire)
+                for (uint32_t& t : v.islandBurn) t = in.U32();
+            if (v.state == sim::BossState::Fall || v.state == sim::BossState::Return) vec(v.at);
+            if (in.Failed() || !finite) return false;
+            out.view = v;
+            return true;
         });
     }
 

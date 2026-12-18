@@ -84,6 +84,7 @@ namespace vortex::net {
 
     void Server::Impl::FightLeave(uint8_t slot) {
         fight.fighters[slot] = sim::FighterState{};
+        BossLeave(slot);
         // [castle-6] The slot's event state goes with the player; the next joiner of the slot is a new side.
         castleEvent.run.state.slotSide.erase(slot);
         castleEvent.run.state.inDome.erase(slot);
@@ -271,7 +272,8 @@ namespace vortex::net {
         sim::FighterState& target = fight.fighters[slot];
         sim::FighterState* source = event.source != 0 && PeerOfSlot(event.source) != nullptr ? &fight.fighters[event.source - 1] : nullptr;
         // [world-4] A member of one party hurts another only by friendly fire (fight.md "Friendly fire"): a quarter by default.
-        const bool sameParty = event.source != 0 && event.source != event.target && parties.SameParty(static_cast<uint8_t>(event.source - 1), slot);
+        const bool sameParty = event.source != 0 && event.source != event.target &&
+                               (parties.SameParty(static_cast<uint8_t>(event.source - 1), slot) || BossAllies(static_cast<uint8_t>(event.source - 1), slot));
         if (!CastleDamageCounts(event)) return;   // [castle-6] players in the approach band take no part
         if (drown && Fighting() && fight.round.phase != sim::RoundPhase::Live) target.lastAttacker = 0;   // no kill counts now
         const sim::DamageResult r = sim::ApplyDamage(target, event.target, source, event, Rules(), tick, sameParty);
@@ -295,7 +297,9 @@ namespace vortex::net {
             ++stats.gangHits;
             stats.gangDamage += static_cast<uint32_t>(r.dealt);
         }
+        if (event.cause == static_cast<uint8_t>(sim::DamageCause::Boss)) bossStats.damage += static_cast<uint32_t>(r.dealt);
         if (!r.killed) return;
+        BossDeath(slot);
         ++stats.deaths;
         Player& pl = *victim->player;
         {   // [world-2b2] In the victim's own sim zone: a goblin stepped in another zone may kill it (characters.md
@@ -473,27 +477,19 @@ namespace vortex::net {
         return true;
     }
 
-    void Server::Impl::CastleLever(size_t index) {
-        if (index >= zone->mechanisms.size() || zone->mechanisms[index] == scene::kNoEntity) return;
-        const scene::Entity e = zone->mechanisms[index];
-        const scene::Transform* t = zone->simulation->Scene().TryGet<scene::Transform>(e);
-        if (!t) return;
+    void Server::Impl::CastleGatesDown(std::initializer_list<size_t> levers) {
+        std::vector<scene::Entity> entities;
+        for (const size_t i : levers)
+            if (i < zone->mechanisms.size()) entities.push_back(zone->mechanisms[i]);
         std::vector<sim::MechanismChange> changes;
-        sim::ApplyUse(*zone->simulation, {e, false, 1.0f}, glm::dvec3(t->current.position), Tick(), UseLead(), changes);
+        sim::ShutCastleGates(*zone->simulation, entities, Tick(), UseLead(), changes);
         EmitMechanismChanges(changes);
     }
 
     void Server::Impl::CastleGatesUp() {
-        // The template's order: per portcullis its gate, then its lever (G2 outer, G2 inner, G3). A lever toggles, so a
-        // gate a defender lowered in the muster is raised and one already up stays up.
-        for (size_t lever = 1; lever < zone->mechanisms.size() && lever <= 5; lever += 2) {
-            const scene::Entity gate = zone->mechanisms[lever - 1];
-            if (gate == scene::kNoEntity) continue;
-            const scene::Mechanism* m = zone->simulation->Scene().TryGet<scene::Mechanism>(gate);
-            if (!m || m->desc.kind != scene::MechanismKind::Portcullis) continue;
-            if (m->track.count > 0 && m->track.Newest().targetPos == m->desc.maxPos) continue;
-            CastleLever(lever);
-        }
+        std::vector<sim::MechanismChange> changes;
+        sim::OpenCastle(*zone->simulation, zone->mechanisms, Tick(), UseLead(), changes);
+        EmitMechanismChanges(changes);
     }
 
     std::optional<glm::dvec3> Server::Impl::CastleSpawn(uint8_t slot) {
@@ -671,6 +667,11 @@ namespace vortex::net {
                     SendRoster();
                 }
 
+        if (castleEvent.run.state.phase == sim::CastlePhase::Open) {
+            std::vector<sim::MechanismChange> opened;
+            sim::StepCastleKeeper(*zone->simulation, zone->mechanisms, tick, UseLead(), opened);
+            EmitMechanismChanges(opened);
+        }
         const sim::CastleStep step = sim::StepCastleEvent(castleEvent.run.state, *castleEvent.plan, ps, tick, rules);
         // Sides: the fight's friendly-fire rule reads them (attacker sides hurt each other); a new member is in the roster.
         for (const sim::CastlePlayer& p : ps) {
@@ -683,8 +684,7 @@ namespace vortex::net {
         }
         if (step.claimed) {
             for (const sim::CastlePlayer& p : ps) fight.fighters[p.slot].team = sideOf(p.slot, p.side) == castleEvent.run.state.defenders ? sim::kSiegeDefenders : sim::kSiegeAttackers;
-            CastleLever(1);   // the Great Winch: G2's 2 portcullises drop
-            CastleLever(3);
+            CastleGatesDown({1, 3});   // the Great Winch: G2's 2 portcullises drop
             for (const uint8_t slot : step.moveOut) Respawn(slot);
             fight.round.phase = sim::RoundPhase::Muster;
             fight.round.phaseEndTick = tick + rules.musterTicks;

@@ -1,9 +1,12 @@
 module;
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -125,6 +128,121 @@ namespace vortex::fx {
         r.tailPitch[0] = -0.4f * pose.pitch + 0.04f + 0.05f * k * DragonStrokeHeight(s - 0.2f);
         r.tailPitch[1] = -0.25f * pose.pitch + 0.08f * k * DragonStrokeHeight(s - 0.35f);
         return r;
+    }
+
+    namespace {
+        /// A child's frame: its hinge `mount` (m from the parent's hinge, in the parent's axes), turned by `local`.
+        DragonFrame Child(const DragonFrame& parent, const glm::vec3& mount, const glm::quat& local) {
+            return {parent.At(mount), parent.rotation * local};
+        }
+        float MixAngle(float a, float b, float t) { return a + WrapAngle(b - a) * t; }
+    }
+
+    DragonStance MixStance(const DragonStance& a, const DragonStance& b, float t) {
+        const float k = std::clamp(t, 0.0f, 1.0f);
+        DragonStance out;
+        const auto mix = [k](float x, float y) { return x + (y - x) * k; };
+        out.pose.position = glm::mix(a.pose.position, b.pose.position, k);
+        out.pose.yaw = MixAngle(a.pose.yaw, b.pose.yaw, k);
+        out.pose.pitch = mix(a.pose.pitch, b.pose.pitch);
+        out.pose.bank = mix(a.pose.bank, b.pose.bank);
+        out.pose.wing = mix(a.pose.wing, b.pose.wing);
+        out.pose.stroke = k < 0.5f ? a.pose.stroke : b.pose.stroke;
+        out.pose.glide = mix(a.pose.glide, b.pose.glide);
+        out.pose.turnAhead = mix(a.pose.turnAhead, b.pose.turnAhead);
+        out.pose.turnBehind = mix(a.pose.turnBehind, b.pose.turnBehind);
+        out.pose.speed = mix(a.pose.speed, b.pose.speed);
+        const DragonRig &p = a.rig, &q = b.rig;
+        DragonRig& r = out.rig;
+        r.lift = mix(p.lift, q.lift);
+        r.bodyPitch = mix(p.bodyPitch, q.bodyPitch);
+        r.armFlap = mix(p.armFlap, q.armFlap);
+        r.armSweep = mix(p.armSweep, q.armSweep);
+        r.armTwist = mix(p.armTwist, q.armTwist);
+        r.handFlap = mix(p.handFlap, q.handFlap);
+        r.handSweep = mix(p.handSweep, q.handSweep);
+        r.handTwist = mix(p.handTwist, q.handTwist);
+        r.fold = mix(p.fold, q.fold);
+        r.neckYaw = mix(p.neckYaw, q.neckYaw);
+        r.neckPitch = mix(p.neckPitch, q.neckPitch);
+        r.headYaw = mix(p.headYaw, q.headYaw);
+        r.headPitch = mix(p.headPitch, q.headPitch);
+        r.jaw = mix(p.jaw, q.jaw);
+        for (int i = 0; i < 2; ++i) {
+            r.tailYaw[i] = mix(p.tailYaw[i], q.tailYaw[i]);
+            r.tailPitch[i] = mix(p.tailPitch[i], q.tailPitch[i]);
+        }
+        return out;
+    }
+
+    DragonFrames DragonFramesAt(const DragonPose& pose, const DragonRig& r) {
+        const glm::vec3 X(1.0f, 0.0f, 0.0f), Y(0.0f, 1.0f, 0.0f), Z(0.0f, 0.0f, 1.0f);
+        const auto axis = [](float angle, const glm::vec3& about) { return glm::angleAxis(angle, about); };
+        // The body: yaw, then pitch, then bank; it rises through each down stroke and sinks between.
+        DragonFrame body;
+        body.position = pose.position + glm::vec3(0.0f, r.lift, 0.0f);
+        body.rotation = axis(pose.yaw, Y) * axis(pose.pitch + r.bodyPitch, X) * axis(pose.bank, Z);
+        // The neck and the head turn into the turn ahead; the tail bends after the turn it flew, its end later and wider.
+        const DragonFrame neck = Child(body, {0.0f, 0.5f, -4.25f}, axis(r.neckYaw, Y) * axis(r.neckPitch, X));
+        const DragonFrame head = Child(neck, {0.0f, 2.125f, -5.75f}, axis(r.headYaw, Y) * axis(r.headPitch, X));
+        const DragonFrame jaw = Child(head, {0.0f, -0.1875f, -0.75f}, axis(-0.06f - 0.5f * r.jaw, X));
+        const DragonFrame tailBase = Child(body, {0.0f, 0.375f, 4.5f}, axis(r.tailYaw[0], Y) * axis(r.tailPitch[0], X));
+        const DragonFrame tailTip = Child(tailBase, {0.0f, 0.0f, 5.5f}, axis(r.tailYaw[1], Y) * axis(r.tailPitch[1], X));
+        // The wings: the arm turns at the shoulder (sweep back about the body's up axis, then flap about the forward axis,
+        // then twist about the span), the hand the same at the wrist. The left wing mirrors the right: flap and sweep turn
+        // the other way, the twist about the span (the x axis) is the same.
+        const DragonFrame inR = Child(body, {1.875f, 1.25f, -3.0f}, axis(-r.armSweep, Y) * axis(r.armFlap, Z) * axis(r.armTwist, X));
+        const DragonFrame outR = Child(inR, {6.0f, 0.0f, -0.25f}, axis(-r.handSweep, Y) * axis(r.handFlap, Z) * axis(r.handTwist, X));
+        const DragonFrame inL = Child(body, {-1.875f, 1.25f, -3.0f}, axis(r.armSweep, Y) * axis(-r.armFlap, Z) * axis(r.armTwist, X));
+        const DragonFrame outL = Child(inL, {-6.0f, 0.0f, -0.25f}, axis(r.handSweep, Y) * axis(-r.handFlap, Z) * axis(r.handTwist, X));
+        return {body, neck, head, jaw, tailBase, tailTip, inR, outR, inL, outL};
+    }
+
+    glm::vec3 DragonMouth(const DragonFrames& frames) {
+        return frames[static_cast<size_t>(DragonPart::Head)].At({0.0f, -0.6f, -5.8f});
+    }
+
+    DragonStance DragonResting(const glm::vec3& at, float yaw, bool hanging) {
+        DragonStance s;
+        s.pose.position = at + glm::vec3(0.0f, kDragonRestHeight, 0.0f);
+        s.pose.yaw = yaw;
+        DragonRig& r = s.rig;
+        r.bodyPitch = 0.05f;
+        r.armFlap = 0.75f;
+        r.armSweep = 0.75f;
+        r.handFlap = -0.55f;
+        r.handSweep = 1.75f;
+        r.neckPitch = 0.45f;
+        r.headPitch = -0.75f;
+        r.headYaw = 0.15f;
+        r.jaw = 0.35f;
+        r.tailPitch[0] = hanging ? 0.35f : 0.12f;
+        r.tailPitch[1] = hanging ? 0.55f : 0.02f;
+        r.tailYaw[0] = hanging ? 0.1f : 0.5f;
+        r.tailYaw[1] = hanging ? 0.15f : 0.6f;
+        return s;
+    }
+
+    DragonStance DragonClinging(const glm::vec3& rim, float yaw) {
+        const glm::vec3 forward(-std::sin(yaw), 0.0f, -std::cos(yaw));
+        DragonStance s;
+        s.pose.position = rim - forward * 3.75f + glm::vec3(0.0f, -0.75f, 0.0f);
+        s.pose.yaw = yaw;
+        s.pose.pitch = 0.87f;
+        DragonRig& r = s.rig;
+        r.armFlap = 0.55f;
+        r.armSweep = 0.35f;
+        r.handFlap = -0.5f;
+        r.handSweep = 1.2f;
+        r.neckPitch = -0.35f;
+        r.headPitch = -0.75f;
+        r.headYaw = 0.1f;
+        r.jaw = 0.6f;
+        r.tailPitch[0] = -0.2f;
+        r.tailPitch[1] = 0.3f;
+        r.tailYaw[0] = 0.15f;
+        r.tailYaw[1] = 0.25f;
+        return s;
     }
 
     void DragonRoute::BuildGlide(float ds) {

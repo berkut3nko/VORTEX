@@ -26,6 +26,7 @@ export import :client;
 export import :drill;
 export import :siege;
 export import :puzzle_pilot;
+export import :boss_pilot;
 export import :bot;
 export import :traversal;
 export import :punch;

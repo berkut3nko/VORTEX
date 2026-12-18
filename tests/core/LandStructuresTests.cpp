@@ -118,11 +118,11 @@ namespace {
 }
 
 namespace {
-    /// The mine's plan and the voxels of every 23rd chunk that it reaches: the plan's hash sees the records, not the rule that
+    /// A hollow's plan (the mine's, the flooded cave's) and the voxels of every 23rd chunk that it reaches: the plan's hash sees the records, not the rule that
     /// steps a Cavern's walls.
-    uint64_t MineHash(glm::vec2 chamber) {
+    uint64_t HollowHash(LandStructureKind kind, glm::vec2 at) {
         const StructureWorld& w = StructureSetup();
-        const LandStructureSite mine = PlanLandStructureAt(*w.map, w.land, LandStructureKind::GoblinDungeon, chamber, 0, 1u);
+        const LandStructureSite mine = PlanLandStructureAt(*w.map, w.land, kind, at, 0, 1u);
         uint64_t hash = FortPlanHash(mine.plan);
         const std::vector<glm::ivec3> chunks = ChunksOf(mine);
         const float vs = w.land.voxelSize;
@@ -158,13 +158,14 @@ TEST(LandStructures, GoldenHash) {
     const LandCave& cave = w.map->cave;
     if (cave.placed) {
         const glm::vec2 chamber = w.land.origin + glm::vec2(cave.x[1], cave.z[1]);
-        hash = hash * 0x100000001b3ull ^ MineHash(chamber);
+        hash = hash * 0x100000001b3ull ^ HollowHash(LandStructureKind::GoblinDungeon, chamber);
     }
     // The tally shrine ([site-1]) and a footpath piece on the plain, so the pin moves with them on any map.
     const glm::vec2 plain = w.land.origin + glm::vec2(600.0f, 400.0f);
     for (uint32_t h = 1; h <= 3; ++h)
         hash = hash * 0x100000001b3ull ^ FortPlanHash(PlanLandStructureAt(*w.map, w.land, LandStructureKind::TallyShrine, plain, 0, h).plan);
     hash = hash * 0x100000001b3ull ^ FortPlanHash(PlanLandStructureAt(*w.map, w.land, LandStructureKind::Footpath, plain, 0, 1u).plan);
+    hash = hash * 0x100000001b3ull ^ HollowHash(LandStructureKind::FloodedCave, plain);
     std::printf("LandStructures golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
     EXPECT_EQ(hash, kLandStructuresGoldenHash);
 }
@@ -298,14 +299,14 @@ TEST(LandStructures, WaysideFillGoldenHash) {
     const uint64_t hash =
         PlansHash({LandStructureKind::RuinedHall, LandStructureKind::WoodcutterCamp, LandStructureKind::ShepherdHut, LandStructureKind::StoneRing});
     std::printf("Wayside fill golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0xa7220eaf1327ab6bull);
+    EXPECT_EQ(hash, 0xea2aac5eae1a065eull);
 }
 
 // The lived-in kinds (settlements.md "New kinds"): their plans are pinned.
 TEST(LandStructures, LivedInKindsGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::House, LandStructureKind::Garden, LandStructureKind::Field, LandStructureKind::Pen});
     std::printf("Lived-in kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x0845a4a41a88bafbull);
+    EXPECT_EQ(hash, 0xe0c8ca043b9333d2ull);
 }
 
 // settlements.md "Rules for every site" 3: outside its cluster a landmark kind keeps 300 m from itself, and clusters of
@@ -381,7 +382,7 @@ TEST(LandStructures, VillageKindsGoldenHash) {
         PlansHash({LandStructureKind::Longhouse, LandStructureKind::Smithy, LandStructureKind::Market, LandStructureKind::VillageGate,
                    LandStructureKind::Barn, LandStructureKind::Chapel});
     std::printf("Village kinds golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x8ea154513730d3c4ull);
+    EXPECT_EQ(hash, 0xe7b071f59d0bdf78ull);
 }
 
 // settlements.md "The town planner": the plaza stands on the spawn with nothing within 4 m of it over its paving; the village
@@ -449,7 +450,7 @@ TEST(LandStructures, EveryLivedInRoomIsFurnishedAndLit) {
 TEST(LandStructures, GoblinDungeonGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::GoblinDungeon});
     std::printf("Goblin dungeon golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x6304a5b9b94625d0ull);
+    EXPECT_EQ(hash, 0xfa9a8ea9d8f3a875ull);
 }
 
 // In a cave the goblin mine stands in the chamber, its shift hall's floor on the tunnel's floor, and names the floors the
@@ -570,6 +571,66 @@ TEST(LandStructures, TheMineTellsItsStory) {
     }
 }
 
+namespace {
+    /// The flooded cave on the test map's plain, cut into solid stone; `without` leaves the cavern of that name out.
+    SwimWay SwimTheCave(std::string_view without = "") {
+        const StructureWorld& w = StructureSetup();
+        LandStructureSite cave = PlanLandStructureAt(*w.map, w.land, LandStructureKind::FloodedCave, w.land.origin + glm::vec2(600.0f, 400.0f), 0, 1u);
+        for (const FortRoom& r : cave.plan.rooms)
+            if (without == r.name)
+                std::erase_if(cave.plan.records, [&](const FortRecord& c) { return c.shape == FortShape::Cavern && c.a == glm::vec2(r.box.min.x, r.box.min.z); });
+        const float vs = w.land.voxelSize;
+        const glm::ivec3 c0 = (cave.min >> 5) - 1, size = (cave.max >> 5) + 2 - c0;
+        std::vector<std::unique_ptr<Chunk>> chunks;
+        const std::vector<float> ground(size_t(kChunkSize) * size_t(kChunkSize), float(cave.max.y + 200));
+        for (int z = 0; z < size.z; ++z)
+            for (int y = 0; y < size.y; ++y)
+                for (int x = 0; x < size.x; ++x) {
+                    chunks.push_back(std::make_unique<Chunk>());
+                    std::memset(chunks.back()->ids, w.land.materials.stone, sizeof(chunks.back()->ids));
+                    StampFort(cave.plan, w.land.materials, vs, c0 + glm::ivec3(x, y, z), ground.data(), *chunks.back());
+                }
+        const auto voxel = [&](const glm::ivec3& v) {
+            const glm::ivec3 c = (v >> 5) - c0;
+            return chunks[(size_t(c.z) * size_t(size.y) + size_t(c.y)) * size_t(size.x) + size_t(c.x)]->ids[Chunk::VoxelIndex(v.x & 31, v.y & 31, v.z & 31)];
+        };
+        const glm::vec3 from = glm::vec3(cave.at.x, cave.ground - 0.5f, cave.at.y + 4.0f);
+        return FindSwimWay(voxel, w.land.materials.water, vs, glm::vec3(cave.min) * vs, glm::vec3(cave.max) * vs, from, cave.way.back());
+    }
+}
+
+// castle-siege.md "The flooded cave way": a body swims the cave from the cistern's broken wall to the mine's mouth. Its breath is the
+// only difficulty: the longest way without air is over 20 m and at most kCaveLongestDive. A way with one passage shut is none.
+TEST(LandStructures, TheFloodedCaveIsSwumFromEndToEnd) {
+    const SwimWay way = SwimTheCave();
+    std::printf("The flooded cave: %d dives, the longest %.2f m\n", way.dives, double(way.longestDive));
+    EXPECT_TRUE(way.reached);
+    EXPECT_GE(way.dives, 5);
+    EXPECT_GT(way.longestDive, 20.0f);
+    EXPECT_LE(way.longestDive, kCaveLongestDive);
+    EXPECT_FALSE(SwimTheCave("long-dive").reached);
+}
+
+// No enemy, trap or tree rule knows the cave, and its lights keep the mine's budget: at most 12 in reach of any place in it.
+TEST(LandStructures, TheFloodedCaveHasNoEnemyAndFewLights) {
+    const StructureWorld& w = StructureSetup();
+    const LandStructureSite cave =
+        PlanLandStructureAt(*w.map, w.land, LandStructureKind::FloodedCave, w.land.origin + glm::vec2(600.0f, 400.0f), 0, 1u);
+    EXPECT_TRUE(cave.homes.empty());
+    const LandTraps traps = LandTrapsOf(cave);
+    EXPECT_TRUE(traps.blades.empty() && traps.crumbles.empty());
+    for (const FortRoom& r : cave.plan.rooms) {
+        int lit = 0;
+        for (const FortLight& l : cave.plan.lights) lit += glm::length(l.at - r.eye) <= kMineLightReach ? 1 : 0;
+        EXPECT_LE(lit, 12) << r.name;
+        EXPECT_GE(lit, 1) << r.name;
+    }
+    LandStructures alone;
+    alone.sites.push_back(cave);
+    IndexLandStructures(alone, w.land.voxelSize);
+    EXPECT_FALSE(NearLandStructure(alone, w.land.voxelSize, cave.at.x, cave.at.y, 1.0f));
+}
+
 // [trap-1] traps.md "Trap rooms and placement": the mine's log hangs where the low drift starts at every
 // turn (44 m along the frame's u, 2.375 m over the Great Dig's floor, 8 m under F, its axis across the passage); the summit tower has 3
 // blades and 8 crumbling blocks; no other kind has traps.
@@ -624,7 +685,7 @@ TEST(LandStructures, SummitTowerIsTheSameOnTwoBakes) {
     EXPECT_EQ(flat, FortPlanHash(PlanSummitTower(m, 0.125f, {10.0f, -4.0f}, 1, 12.0f, 10.5f).plan));
     const uint64_t pinned = hash * 0x100000001b3ull ^ flat;
     std::printf("Summit tower golden hash: 0x%016llxull\n", static_cast<unsigned long long>(pinned));
-    EXPECT_EQ(pinned, 0x5b54338921edf939ull);
+    EXPECT_EQ(pinned, 0x60c465da999456c0ull);
 }
 
 // summit-tower.md "The site": one tower on the map's landmark, a Landmark of the summit's role, no other site within the
@@ -661,7 +722,7 @@ TEST(LandStructures, TheSummitTowerStandsOnTheLandmark) {
 TEST(LandStructures, VillageRingGoldenHash) {
     const uint64_t hash = PlansHash({LandStructureKind::VillageWall});
     std::printf("Village ring golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x8a2878e529325a2eull);
+    EXPECT_EQ(hash, 0x8c431fe539397326ull);
 }
 
 // The ring closes the village: 8 arcs or fewer of it 70 m out or more, at least one gate or breach named for the reach
@@ -794,7 +855,7 @@ TEST(LandStructures, TallyShrineIsTheSameOnTwoBakes) {
         EXPECT_EQ(plan.sites[n].at, w.plan.sites[n].at) << n;
     }
     std::printf("Tally shrine golden hash: 0x%016llxull\n", static_cast<unsigned long long>(hash));
-    EXPECT_EQ(hash, 0x3d153bd01a034765ull);
+    EXPECT_EQ(hash, 0x3db301e1c45f1aedull);
 }
 
 // structures.md "The tally shrine": each layout leaves its device places (2, 4 or 3 niches of the element pair in turn,
@@ -1059,4 +1120,56 @@ TEST(LandStructures, TheMazeOpensIntoTheMine) {
     };
     EXPECT_TRUE(reaches(maze.entrance, *smelter));
     EXPECT_TRUE(reaches(maze.exit, *lode));
+}
+
+TEST(LandStructures, TheHillTowersLiftReachesItsFloor) {
+    const StructureWorld& w = StructureSetup();
+    const float vs = w.land.voxelSize;
+    // The knoll's and the rough patch's slopes, in each quarter turn.
+    for (const glm::vec2 cell : {glm::vec2(152.0f, 46.0f), glm::vec2(143.0f, 40.0f), glm::vec2(150.0f, 33.0f)}) {
+        for (int turn = 0; turn < 4; ++turn) {
+            const glm::vec2 at = w.land.origin + cell * 5.0f;
+            const LandStructureSite site = PlanLandStructureAt(*w.map, w.land, LandStructureKind::HillTower, at, turn, 7u + uint32_t(turn));
+            SCOPED_TRACE(testing::Message() << "tower at " << at.x << ", " << at.y << ", turn " << turn);
+            ASSERT_EQ(site.lifts.size(), 1u);
+            const LandLift& lift = site.lifts.front();
+            EXPECT_GE(lift.travel, 1.9f);
+            EXPECT_EQ(std::abs(lift.out.x) + std::abs(lift.out.y), 1);
+            EXPECT_EQ(std::abs(lift.off.x) + std::abs(lift.off.y), 1);
+
+            const auto solid = [&](const glm::vec3& p) {
+                const glm::ivec3 v = glm::ivec3(glm::floor(p / vs)), c(v.x >> 5, v.y >> 5, v.z >> 5), c0 = c * kChunkSize, l = v - c0;
+                auto chunk = std::make_unique<Chunk>();
+                std::vector<float> ground(size_t(kChunkSize) * size_t(kChunkSize));
+                std::memset(chunk->ids, 0, sizeof(chunk->ids));
+                for (int z = 0; z < kChunkSize; ++z)
+                    for (int x = 0; x < kChunkSize; ++x) {
+                        const float h = LandHeight(*w.map, w.land, (float(c0.x + x) + 0.5f) * vs, (float(c0.z + z) + 0.5f) * vs) / vs;
+                        ground[size_t(x + z * kChunkSize)] = h;
+                        for (int y = 0; y < kChunkSize && float(c0.y + y) < h; ++y) chunk->ids[Chunk::VoxelIndex(x, y, z)] = w.land.materials.stone;
+                    }
+                StampFort(site.plan, w.land.materials, vs, c, ground.data(), *chunk);
+                return chunk->Get(l.x, l.y, l.z) != 0;
+            };
+            const glm::vec3 middle = 0.5f * (lift.min + lift.max);
+            const glm::vec3 half = 0.5f * (lift.max - lift.min);
+            const glm::vec3 out(float(lift.out.x), 0.0f, float(lift.out.y)), off(float(lift.off.x), 0.0f, float(lift.off.y));
+            const float edgeOut = std::abs(glm::dot(half, out)), edgeOff = std::abs(glm::dot(half, off));
+            // The pad's way with a rider on it is free, from the bottom of the pad to a head over the floor.
+            for (float y = lift.min.y + 0.5f * vs; y < lift.max.y + lift.travel + 1.9f; y += 0.25f)
+                for (const glm::vec2 k : {glm::vec2(0.0f), glm::vec2(-0.9f, -0.9f), glm::vec2(0.9f, -0.9f), glm::vec2(-0.9f, 0.9f), glm::vec2(0.9f)})
+                    EXPECT_FALSE(solid({middle.x + k.x * half.x, y, middle.z + k.y * half.z})) << "y " << y << " at " << k.x << ", " << k.y;
+            // The landing at the bottom and the floor at the top end level with the pad, within a step from it.
+            const glm::vec3 landing = middle + out * (edgeOut + 0.3f), floor = middle + off * (edgeOff + 0.4f);
+            EXPECT_TRUE(solid({landing.x, lift.max.y - 0.5f * vs, landing.z}));
+            for (float out1 = 0.3f; out1 < 1.5f; out1 += 0.125f)   // the way in, under the joist
+                for (float y = lift.max.y + 0.5f * vs; y < lift.max.y + 1.9f; y += vs) {
+                    const glm::vec3 p = middle + out * (edgeOut + out1);
+                    EXPECT_FALSE(solid({p.x, y, p.z})) << out1 << " m before the pad, y " << y - lift.max.y;
+                }
+            EXPECT_FALSE(solid({landing.x, lift.max.y + 0.5f * vs, landing.z}));
+            EXPECT_TRUE(solid({floor.x, lift.max.y + lift.travel - 0.5f * vs, floor.z}));
+            EXPECT_FALSE(solid({floor.x, lift.max.y + lift.travel + 0.5f * vs, floor.z}));
+        }
+    }
 }

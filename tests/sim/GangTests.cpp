@@ -8,9 +8,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <map>
 #include <set>
 #include <span>
+#include <utility>
 #include <vector>
 
 import vortex.core;
@@ -298,6 +301,7 @@ TEST(Gang, AreasHurtOnlyWhoStandsInThemAndTheKegWaitsForItsFuse) {
     keg.foe = 6;
     keg.item = sim::GangItem::Keg;
     keg.to = {20.0f, kGround, 0.0f};
+    keg.from = keg.to + glm::vec3(0.0f, 1.5f, 0.0f);
     keg.launchTick = 10;
     keg.landTick = 50;
     keg.lifeTicks = 180;
@@ -329,4 +333,351 @@ TEST(Gang, TheSameRunTwiceIsTheSame) {
     EXPECT_EQ(a.throws, b.throws);
     ASSERT_EQ(a.hits.size(), b.hits.size());
     for (size_t i = 0; i < a.hits.size(); ++i) EXPECT_EQ(a.hits[i].second.amount, b.hits[i].second.amount);
+}
+
+// --- [foe-7] the counters (enemies.md "[foe-7]: the counters"): real casts at real items ------------------------------
+
+namespace {
+    /// One player with every spell against a gang that stands still far away (only the item under test acts), wired as the
+    /// server and the offline game wire it.
+    struct Duel {
+        Yard yard;
+        sim::GangState state;
+        sim::GoblinSet gang = sim::MakeGang({0.0f, kGround, -30.0f}, 1001, state);
+        sim::SpellTable table = sim::BuildSpellTable(kVoxel);
+        sim::CastContext ctx;
+        glm::vec3 feet{0.0f, kGround, 8.0f};
+        GangRun run;
+        std::vector<sim::GangHurt> hurt;
+        std::vector<std::pair<uint16_t, uint32_t>> cancels;
+
+        Duel() {
+            for (sim::Goblin& g : gang.goblins) g.state = sim::GoblinState::Dead;
+            state.leaderDown = true;   // a member a test wakes does not flee
+            ctx.walls = sim::WindowWalls(yard.simulation.World());
+        }
+        uint32_t Tick() const { return yard.simulation.Tick(); }
+
+        uint16_t Put(sim::GangItem item, const glm::vec3& from, const glm::vec3& to, uint32_t flight, uint16_t life) {
+            sim::FoeThrow t;
+            t.foe = 1006;
+            t.item = item;
+            t.from = from;
+            t.to = to;
+            t.launchTick = Tick();
+            t.landTick = Tick() + flight;
+            t.lifeTicks = life;
+            t.id = static_cast<uint16_t>(sim::kGangItemFirstId + state.nextItem++);
+            state.areas.push_back({t, false, false});
+            return t.id;
+        }
+        sim::CastSpellResult Cast(sim::SpellId spell, const glm::vec3& at) {
+            sim::SpellCast cast;
+            cast.player = 1;
+            cast.team = 1;
+            cast.spell = spell;
+            cast.inputTick = Tick();
+            cast.eye = glm::dvec3(feet) + glm::dvec3(0.0, ctx.tuning.eyeHeight, 0.0);
+            cast.dir = glm::normalize(at - glm::vec3(cast.eye));
+            const std::vector<sim::SpellStopper> stoppers = sim::GangItemStoppers(state, table, cast, Tick());
+            cast.stoppers = stoppers;
+            const std::vector<sim::SpellTarget> targets = {sim::SpellTarget{1, 1, feet}};
+            const sim::CastSpellResult r = sim::CastSpell(yard.simulation, table, cast, ctx, targets);
+            EXPECT_EQ(r.refusal, sim::SpellRefusal::None) << sim::ToString(r.refusal);
+            sim::NoteGangStop(state, r, spell, 1);
+            for (const sim::SpellDamage& d : r.damage) sim::NoteGangDamage(state, d, Tick());
+            return r;
+        }
+        void Run(uint32_t ticks) {
+            const std::vector<sim::SpellTarget> targets = {sim::SpellTarget{1, 1, feet}};
+            const sim::GoblinTarget player{1, feet, true};
+            for (uint32_t i = 0; i < ticks; ++i) {
+                yard.simulation.StepPhysics();
+                const uint32_t tick = Tick();
+                const sim::ScheduledResult s = sim::RunScheduled(yard.simulation, table, ctx, tick, targets, sim::GangKegTargets(state, tick));
+                for (const sim::SpellDamage& d : s.damage) sim::NoteGangDamage(state, d, tick);
+                sim::NoteGangZones(state, ctx, yard.simulation.Zones(), kVoxel, tick);
+                std::vector<sim::GoblinHit> hits;
+                sim::GangEvents events;
+                sim::StepGang(gang, state, yard.simulation.World(), std::span(&player, 1), tick, kDt, hits, events);
+                for (const sim::GoblinHit& h : hits) run.hits.push_back({tick, h});
+                run.throws.insert(run.throws.end(), events.throws.begin(), events.throws.end());
+                run.zones.insert(run.zones.end(), events.zones.begin(), events.zones.end());
+                hurt.insert(hurt.end(), events.hurt.begin(), events.hurt.end());
+                cancels.insert(cancels.end(), events.cancels.begin(), events.cancels.end());
+            }
+        }
+        uint32_t Fate(sim::ThrowFate f) const { return state.fates[static_cast<size_t>(f)]; }
+    };
+}
+
+TEST(GangCounters, FrostDousesTheKegAndItNeverBlows) {
+    for (const sim::SpellId spell : {sim::kFlashFreeze, sim::kShatterSpike}) {
+        Duel d;
+        ASSERT_TRUE(d.yard.initialized);
+        const glm::vec3 keg(0.0f, kGround, 5.5f);   // 2.5 m from the player: inside the blast
+        const uint16_t id = d.Put(sim::GangItem::Keg, keg, keg, 1, 180);
+        d.Run(2);
+        d.Cast(spell, keg + glm::vec3(0.0f, 0.4f, 0.0f));
+        d.Run(260);
+        EXPECT_EQ(d.Fate(sim::ThrowFate::Doused), 1u) << static_cast<int>(spell);
+        EXPECT_EQ(d.state.kegs, 0u);
+        EXPECT_TRUE(d.run.hits.empty());
+        ASSERT_EQ(d.run.throws.size(), 1u);   // the change goes to the clients once, as the same item
+        EXPECT_EQ(d.run.throws[0].id, id);
+        EXPECT_TRUE(d.state.areas.empty());
+    }
+}
+
+TEST(GangCounters, AFireballSetsTheKegOffWhereItIsAndItHurtsTheGang) {
+    Duel d;
+    ASSERT_TRUE(d.yard.initialized);
+    const glm::vec3 keg(0.0f, kGround, -6.0f);
+    d.Put(sim::GangItem::Keg, keg, keg, 1, 180);
+    sim::Goblin& potter = d.gang.goblins[1];
+    potter.state = sim::GoblinState::Idle;
+    potter.feet = potter.home = keg + glm::vec3(1.0f, 0.0f, 0.0f);
+    potter.nextUse = {1u << 30, 1u << 30};   // it throws nothing of its own
+    d.Run(2);
+    const uint32_t cast = d.Tick();
+    const sim::CastSpellResult r = d.Cast(sim::kFireball, keg + glm::vec3(0.0f, 0.5f, 0.0f));
+    EXPECT_TRUE(sim::IsGangItemId(r.stats.stoppedGoblin));
+    d.Run(60);
+    EXPECT_EQ(d.Fate(sim::ThrowFate::SetOff), 1u);
+    EXPECT_EQ(d.state.kegs, 1u);
+    ASSERT_EQ(d.hurt.size(), 1u);
+    EXPECT_EQ(d.hurt[0].foe, potter.id);
+    EXPECT_EQ(d.hurt[0].by, 1);
+    EXPECT_GE(d.hurt[0].amount, 30);
+    EXPECT_LE(d.hurt[0].amount, 45);
+    EXPECT_TRUE(d.run.hits.empty()) << "the player stands 14 m away";
+    ASSERT_EQ(d.run.throws.size(), 1u);
+    EXPECT_LT(d.run.throws[0].EndTick(), cast + 60u);   // long before its fuse
+}
+
+TEST(GangCounters, APunchShovesTheKegAwayWithItsFuseAndItHurtsTheGangThere) {
+    Duel d;
+    ASSERT_TRUE(d.yard.initialized);
+    const glm::vec3 keg(0.0f, kGround, 6.0f);
+    d.Put(sim::GangItem::Keg, keg, keg, 1, 90);
+    const uint32_t fuse = d.state.areas[0].thrown.EndTick();
+    sim::Goblin& potter = d.gang.goblins[1];
+    potter.state = sim::GoblinState::Idle;
+    potter.feet = potter.home = glm::vec3(0.0f, kGround, -3.0f);
+    potter.nextUse = {1u << 30, 1u << 30};
+    d.Run(2);
+    d.Cast(sim::kPunch, keg + glm::vec3(0.0f, 0.6f, 0.0f));
+    d.Run(40);
+    EXPECT_EQ(d.Fate(sim::ThrowFate::Shoved), 1u);
+    ASSERT_EQ(d.state.areas.size(), 1u);
+    const sim::FoeThrow& t = d.state.areas[0].thrown;
+    EXPECT_NEAR(t.to.z, keg.z - 8.0f, 0.6f);
+    EXPECT_NEAR(t.to.y, kGround, 0.05f);
+    EXPECT_EQ(t.EndTick(), fuse);   // the shove gives no time
+    d.Run(200);
+    EXPECT_EQ(d.state.kegs, 1u);
+    EXPECT_TRUE(d.run.hits.empty());
+    ASSERT_EQ(d.hurt.size(), 1u);
+    EXPECT_EQ(d.hurt[0].by, 1);
+}
+
+TEST(GangCounters, AShotThatArrivesAfterTheLandingPassesTheItem) {
+    Duel d;
+    ASSERT_TRUE(d.yard.initialized);
+    // A net at a team mate 20 m away lands in 6 ticks, the Fireball needs more than 20.
+    sim::SpellCast cast;
+    cast.player = 1;
+    cast.spell = sim::kFireball;
+    cast.eye = glm::dvec3(d.feet) + glm::dvec3(0.0, 1.6, 0.0);
+    const auto stoppersFor = [&](uint32_t flight) {
+        d.state.areas.clear();
+        d.Put(sim::GangItem::Net, {0.0f, kGround + 1.5f, -16.0f}, {0.0f, kGround, -12.0f}, flight, 1);
+        cast.dir = glm::normalize(sim::GangThrowAt(d.state.areas[0].thrown, static_cast<float>(d.Tick() + 2u)) - glm::vec3(cast.eye));
+        return sim::GangItemStoppers(d.state, d.table, cast, d.Tick()).size();
+    };
+    EXPECT_EQ(stoppersFor(6), 0u);
+    EXPECT_EQ(stoppersFor(90), 1u) << "a slow net is still there";
+}
+
+TEST(GangCounters, AFireballBurnsANetInFlightAndNobodyIsRooted) {
+    Duel d;
+    ASSERT_TRUE(d.yard.initialized);
+    const uint16_t id = d.Put(sim::GangItem::Net, {0.0f, kGround + 1.5f, -2.0f}, d.feet, 60, 1);
+    sim::SetGangAreaZone(d.state, id, 77);
+    d.Run(10);
+    // The aim is at the net the player sees now, with no lead.
+    const sim::CastSpellResult r = d.Cast(sim::kFireball, sim::GangThrowAt(d.state.areas[0].thrown, static_cast<float>(d.Tick())));
+    EXPECT_EQ(r.stats.stoppedGoblin, id);
+    d.Run(60);
+    EXPECT_EQ(d.Fate(sim::ThrowFate::Burnt), 1u);
+    ASSERT_EQ(d.cancels.size(), 1u);
+    EXPECT_EQ(d.cancels[0].first, 77);
+    EXPECT_TRUE(d.run.hits.empty());
+    EXPECT_TRUE(d.state.areas.empty());
+    // A shot 3 m wide of it stops nowhere near it.
+    d.Put(sim::GangItem::Net, {0.0f, kGround + 1.5f, -2.0f}, d.feet, 60, 1);
+    sim::SpellCast wide;
+    wide.player = 1;
+    wide.spell = sim::kFireball;
+    wide.eye = glm::dvec3(d.feet) + glm::dvec3(0.0, 1.6, 0.0);
+    wide.dir = glm::normalize(glm::vec3(0.6f, 0.2f, -1.0f));
+    EXPECT_TRUE(sim::GangItemStoppers(d.state, d.table, wide, d.Tick()).empty());
+    wide.dir = glm::vec3(0.0f, 0.2f, -1.0f);
+    EXPECT_EQ(sim::GangItemStoppers(d.state, d.table, wide, d.Tick()).size(), 1u);
+    wide.spell = sim::kMoltenPour;   // iron does not burn it
+    EXPECT_TRUE(sim::GangItemStoppers(d.state, d.table, wide, d.Tick()).empty());
+}
+
+TEST(GangCounters, ABarricadeWaveStopsALobAtItsFoot) {
+    Duel d;
+    ASSERT_TRUE(d.yard.initialized);
+    // A wall of 1.5 m rises close before the player while a pot is in the air: the arc comes down through it.
+    const uint16_t id = d.Put(sim::GangItem::FirePot, {0.0f, kGround + 1.5f, -4.0f}, d.feet, 72, 180);
+    d.Cast(sim::kBarricadeWave, d.feet + glm::vec3(0.0f, 0.0f, -1.1f));
+    d.Run(300);
+    EXPECT_EQ(d.Fate(sim::ThrowFate::Blocked), 1u);
+    EXPECT_TRUE(d.run.hits.empty()) << "the wall is cover from the pot's fire";
+    ASSERT_EQ(d.run.throws.size(), 1u);
+    EXPECT_EQ(d.run.throws[0].id, id);
+    EXPECT_LT(d.run.throws[0].to.z, d.feet.z - 0.9f);
+    EXPECT_NEAR(d.run.throws[0].to.y, kGround, 0.2f);
+}
+
+TEST(GangCounters, WindClearsTheSmokeAndFrostQuenchesTheFire) {
+    for (const sim::SpellId spell : {sim::kUpdraft, sim::kPunch}) {
+        Duel d;
+        ASSERT_TRUE(d.yard.initialized);
+        d.Put(sim::GangItem::Smoke, d.feet, d.feet, 1, 240);
+        d.Run(2);
+        d.Cast(spell, d.feet + glm::vec3(0.0f, 0.5f, -2.0f));
+        d.Run(60);
+        EXPECT_EQ(d.Fate(sim::ThrowFate::Cleared), 1u) << static_cast<int>(spell);
+        EXPECT_TRUE(d.state.areas.empty());
+    }
+    Duel d;
+    ASSERT_TRUE(d.yard.initialized);
+    const glm::vec3 fire = d.feet + glm::vec3(0.0f, 0.0f, -2.0f);
+    d.Put(sim::GangItem::FirePot, fire, fire, 1, 180);
+    d.Run(2);
+    const size_t before = d.run.hits.size();
+    d.Cast(sim::kFlashFreeze, fire);
+    d.Run(60);
+    EXPECT_EQ(d.Fate(sim::ThrowFate::Doused), 1u);
+    EXPECT_LE(d.run.hits.size(), before + 1u);   // at most one period until the cold arrives
+    // Caltrops: only an Updraft lifts them; their Chill ends a lead later, so a client's step predicts it.
+    Duel c;
+    ASSERT_TRUE(c.yard.initialized);
+    const glm::vec3 spikes = c.feet + glm::vec3(0.0f, 0.0f, -4.0f);
+    const uint16_t id = c.Put(sim::GangItem::Caltrops, spikes, spikes, 1, 360);
+    sim::SetGangAreaZone(c.state, id, 78);
+    c.Run(2);
+    c.Cast(sim::kUpdraft, spikes);
+    c.Run(60);
+    EXPECT_EQ(c.Fate(sim::ThrowFate::Cleared), 1u);
+    ASSERT_EQ(c.cancels.size(), 1u);
+    EXPECT_EQ(c.cancels[0], (std::pair<uint16_t, uint32_t>{78, c.run.throws[0].EndTick() + 24u}));
+}
+
+TEST(GangCounters, AWallBetweenIsCoverAndHoldsTheThrowers) {
+    Duel d;
+    ASSERT_TRUE(d.yard.initialized);
+    // A stone wall 4 m high between the player and the keg: its blast does not reach through.
+    const auto edit = sim::WorldOp::Box({-40, kGroundVoxels, 48}, {40, kGroundVoxels + 32, 52}, d.yard.simulation.World().GetVoxel({0, kGroundVoxels - 8, 0}));
+    ASSERT_GT(sim::ApplyOp(d.yard.simulation.World(), edit).changed, 0u);
+    const glm::vec3 keg(0.0f, kGround, 5.0f);
+    d.Put(sim::GangItem::Keg, keg, keg, 1, 30);
+    d.Run(40);
+    EXPECT_EQ(d.state.kegs, 1u);
+    EXPECT_TRUE(d.run.hits.empty());
+    // The living gang behind the wall, which stands at two thirds of the arc: the potters hold their pots.
+    sim::GangState state;
+    sim::GoblinSet gang = sim::MakeGang({0.0f, kGround, -3.0f}, 1001, state);
+    state.alertTarget = 1;
+    state.alertTick = 1;
+    const sim::GoblinTarget player{1, {0.0f, kGround, 11.0f}, true};
+    GangRun run;
+    Step(gang, state, d.yard.simulation.World(), std::span(&player, 1), 1, 200, run);
+    EXPECT_GT(state.held, 0u);
+    for (const auto& [tick, h] : run.hits) EXPECT_NE(h.item, sim::GangItem::FirePot) << tick;
+}
+
+// --- [foe-7] the lookout ------------------------------------------------------------------------------------------------
+
+TEST(Gang, TheLookoutRunsToAFlankBehindItsSmoke) {
+    Yard yard;
+    ASSERT_TRUE(yard.initialized);
+    sim::GangState state;
+    sim::GoblinSet gang = sim::MakeGang({0.0f, kGround, 0.0f}, 1, state);
+    for (sim::Goblin& g : gang.goblins)
+        if (g.kind != sim::FoeKind::Lookout) g.state = sim::GoblinState::Dead;
+    state.leaderDown = true;   // the fallen leader's alarm is over
+    const sim::GoblinTarget player{1, {0.0f, kGround, 7.0f}, true};
+    GangRun run;
+    uint32_t tick = 1;
+    while (state.flanks == 0 && tick < 600) {
+        Step(gang, state, yard.simulation.World(), std::span(&player, 1), tick, tick + 1, run);
+        ++tick;
+    }
+    ASSERT_EQ(state.flanks, 1u);
+    const auto bearing = [&] {
+        const glm::vec3 d = OfKind(gang, sim::FoeKind::Lookout).feet - player.feet;
+        return std::atan2(d.x, d.z);
+    };
+    const float before = bearing();
+    Step(gang, state, yard.simulation.World(), std::span(&player, 1), tick, tick + 170, run);
+    const float turned = std::remainder(bearing() - before, 6.2831853f);
+    EXPECT_GT(std::abs(turned), 1.0f) << "a flank: about a quarter round the player";
+    EXPECT_TRUE(run.hits.empty());
+}
+
+TEST(Gang, TheLookoutSmokesThePlayerWhoHitTheLeader) {
+    Yard yard;
+    ASSERT_TRUE(yard.initialized);
+    sim::GangState state;
+    sim::GoblinSet gang = sim::MakeGang({0.0f, kGround, 0.0f}, 1, state);
+    const sim::GoblinTarget players[2] = {{1, {0.0f, kGround, 7.0f}, true}, {2, {-9.0f, kGround, -9.0f}, true}};
+    GangRun run;
+    Step(gang, state, yard.simulation.World(), players, 1, 60, run);
+    ASSERT_EQ(OfKind(gang, sim::FoeKind::Lookout).target, 1);
+    ASSERT_FALSE(sim::DamageGoblin(gang, OfKind(gang, sim::FoeKind::Leader).id, 10, 2, 60));
+    const size_t thrown = run.throws.size();
+    Step(gang, state, yard.simulation.World(), players, 61, 900, run);
+    EXPECT_GE(state.guards, 1u);
+    const uint16_t lookout = OfKind(gang, sim::FoeKind::Lookout).id;
+    bool near = false;
+    for (size_t i = thrown; i < run.throws.size(); ++i)
+        if (run.throws[i].foe == lookout) near = near || glm::length(run.throws[i].to - players[1].feet) < 1.0f;
+    EXPECT_TRUE(near) << "a smoke lands on player 2";
+}
+
+TEST(Gang, ThePottersLeaveRoomForTheKegAndTheSmoke) {
+    Yard yard;
+    ASSERT_TRUE(yard.initialized);
+    sim::GangState state;
+    sim::GoblinSet gang = sim::MakeGang({0.0f, kGround, 0.0f}, 1, state);
+    const sim::GoblinTarget player{1, {0.0f, kGround, 9.0f}, true};
+    GangRun run;
+    Step(gang, state, yard.simulation.World(), std::span(&player, 1), 1, 3600, run);
+    std::map<sim::GangItem, int> thrown;
+    for (const sim::FoeThrow& t : run.throws) ++thrown[t.item];
+    EXPECT_GE(thrown[sim::GangItem::Keg], 3) << "a minute's fight";
+    EXPECT_GE(thrown[sim::GangItem::Smoke], 3);
+    EXPECT_GE(thrown[sim::GangItem::FirePot], 5);
+    EXPECT_LE(run.maxLive, 3u);
+}
+
+TEST(Gang, ASmokeBlindsInsideItAndFadesAfterIt) {
+    sim::FoeThrow smoke;
+    smoke.item = sim::GangItem::Smoke;
+    smoke.landTick = 100;
+    smoke.lifeTicks = 240;
+    EXPECT_EQ(sim::SmokeBlind(smoke, smoke.to, 99), 0.0f);
+    EXPECT_EQ(sim::SmokeBlind(smoke, smoke.to, 100), 1.0f);
+    EXPECT_EQ(sim::SmokeBlind(smoke, smoke.to + glm::vec3(5.0f, 0.0f, 0.0f), 200), 0.0f);
+    const float fading = sim::SmokeBlind(smoke, smoke.to, 350);
+    EXPECT_GT(fading, 0.0f);
+    EXPECT_LT(fading, 1.0f);
+    EXPECT_EQ(sim::SmokeBlind(smoke, smoke.to, 340 + sim::kBlindFadeTicks), 0.0f);
+    smoke.fate = sim::ThrowFate::Burnt;
+    EXPECT_EQ(sim::SmokeBlind(smoke, smoke.to, 200), 0.0f);
 }

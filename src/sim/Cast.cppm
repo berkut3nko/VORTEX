@@ -50,11 +50,15 @@ export namespace vortex::sim {
     };
     const char* ToString(SpellRefusal refusal);
 
-    /// @brief Something that is not a player and stops a spell's projectile (magic.md "Enemies stop spells"): a goblin.
+    /// @brief Something that is not a player and stops a spell's projectile (magic.md "Enemies stop spells"): a goblin. A
+    /// large foe has several with one id, one after the other: a spell's hit counts once for the id.
     struct SpellStopper {
         uint16_t goblin = 0;                  ///< the goblin's id (1..)
         glm::vec3 feet{0.0f};
         float radius = 0.35f, height = 1.1f;  ///< its capsule
+        /// A flying foe's way: t ticks later its feet are at feet + velocity * t + turn * t * t. A projectile with a speed
+        /// meets it where both are at one tick, so a shot at it is led as a throw is. Both 0: it stands.
+        glm::vec3 velocity{0.0f}, turn{0.0f};
     };
 
     /// @brief One captured cast of a spell.

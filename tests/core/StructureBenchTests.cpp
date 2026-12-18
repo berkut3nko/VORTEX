@@ -431,8 +431,8 @@ TEST(Bench, EveryStructureTypeRunsOnEveryPresetUnderASecond) {
             options.threads = 2;
             const BenchResult r = RunStructureBench(s, t, options);
             ASSERT_EQ(r.error, "") << r.name;
-            // The mine reaches over 120 m and 3 levels: it stamps and walks the most chunks of all.
-            EXPECT_LT(r.seconds, s.kind == LandStructureKind::GoblinDungeon ? 3.0 : 1.0) << r.name;
+            // The mine reaches over 120 m and 3 levels and the flooded cave over 170 m: they stamp the most chunks of all.
+            EXPECT_LT(r.seconds, s.kind == LandStructureKind::GoblinDungeon || s.kind == LandStructureKind::FloodedCave ? 3.0 : 1.0) << r.name;
             EXPECT_GT(r.denseChunks, 0u) << r.name;
         }
 }

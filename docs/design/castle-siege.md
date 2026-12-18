@@ -191,41 +191,50 @@ The rules:
     piece: it turns by quarters and lifts, and never bends. `voxel::FortFramePoint` maps a design point by the last pad that
     holds it. The weak spots in the curtain are drawn on a straight wall and set on their run of the curtain the same way.
 
-**The flooded cave way** (the owner, 2026-12-15: "add flooded caves route to goblins cave though mountains under
-castle"). A natural cave leads from the castle to the goblin mines, about 230 m to the south
+### The flooded cave way
+
+The owner, 2026-12-15: "add flooded caves route to goblins cave though mountains under castle".
+A natural cave leads from the castle to the goblin mines, about 230 m to the south
 ([goblin-mines.md](goblin-mines.md)). It comes beside the secret tunnel (R5).
 The owner, 2026-12-16: "tunnel without enemies only problem of this route is breathing under water".
 
 - **No enemy and no trap** stands in the way. Breath is its only difficulty.
+- **The upper end: the cistern.** A wellhouse stands on terrace 4 in the upper ward, at world (-202.5, -135). A spiral stair
+  goes down 24 m through the rock to a lobby and an oak door. The door has its bar on the stair's side, so only the castle
+  opens it. Behind it lies a hall of 8 x 8 m with a pool, 2 pillars and a step into the water. The pool's far wall is broken,
+  and the cave starts there, at `FortPlan::caveMouth` (-202.5, 22.75, -122).
+- **The path** runs south for 169 m. It stays west of x = -190 as far as z = 20, because the ground falls on the straight line.
+  It turns east there and ends in the far wall of the mine's pillar gallery, at (-170, 22.75, 47)
+  ([goblin-mines.md](goblin-mines.md) "The mouth of the flooded cave").
+- **The halls and the dives** (`landbuild::Builder::FloodedCave`), from the castle to the mine:
 
-- **The upper end** is a cistern in the rock under the upper ward, at about world (-190, -130). A stair leads down to it.
-  The shell keeps the rock free under terraces 5 to 7. Its place is fixed after a check of the rock over it.
-- **The path** stays at world x = -190 or farther west, because the ground falls to 15.5 m on the straight line
-  (x = -170, z = -90). It turns east at about z = 38. It keeps away from the Mother Lode (x -220 to -194, z 66 to 88).
-- **The middle** has 3 or 4 wet halls with an underground lake, joined by low passages.
-- **The lower end** is the mouth that the mine keeps free in the far wall of its pillar gallery: 4 x 4 m, its floor's middle
-  at world (-170, 22.75, 47), outward direction -z. The mine keeps the rock at x -174 to -166, y 20.75 to 28.75, z 38 to
-  47 free. The clean opening starts at z = 47 and cuts north past z = 46.
-- **The water** stands at y = 22.25 or lower, 0.5 m under the mouth's floor. The path climbs to dry rock before the mouth.
-- **Water and the player.** The owner chose swimming (2026-12-16). The way can therefore have deep water and passages that
-  are full to the roof, with no ramps. Swimming is a stage of its own, and the way is built after it. Its limits can still
-  change. A passage is 2.25 m high or more and 1.5 m wide or more. Air over a swimmer at the surface is 0.5 m or more. A ledge
-  stands at most 1.125 m over the water, is 0.75 m wide or more and has 1.8 m free over it. A swimmer moves at 2.47 m/s, and
-  at 3.5 m/s with Run.
-- **Air.** A swimmer's breath has a limit, and after it the swimmer takes damage. So no dive between 2 air places is long:
-  each wet hall keeps air under its roof, and each full passage between 2 halls has an air pocket (a dome in the roof) where
-  its length needs one. A dive of about 50 m is the longest without damage, so 2 air places are at most 35 m apart along the
-  water. A lamp or glowing moss marks each air place, seen from the water before it.
-- **What the water must not reach.** It stands at y = 22.25 or lower. The undercroft, the cistern of the keep and the jail
-  (floor y 55.5), the hall's kitchen (43), the secret tunnel (40) and the mine under the shored bay all lie higher, so they
-  stay dry. 2 places lie lower: G1's floor (21.25) and the well's bottom (18.5). The way keeps 4 m or more of rock to both.
-  In the mine, every hall with a floor under 22.25 lies behind the dry mouth.
-- **Who uses it.** Defenders use it as a way out, explorers as a short way, attackers as a long way in. No home, way
-  point or trap of the mine lies in it. The castle closes it with a barred iron grate at the cistern, which opens
-  from the inside. The siege's sealed check counts the mine's mouth as an outside point.
-- **Cost (estimates, to measure).** About 230 m of cave, 6 to 10 m wide, cuts about 60 to 100 chunks that are solid rock
-  today, so they become stored chunks. Bends every 20 to 30 m keep the view short.
-- **Records.** The path, its halls and both mouths have records of their own, so the land's small relief stays off them.
+| Place | Length (m) | Air | Mark |
+|---|---|---|---|
+| The way in | 11 | a low gap over the water | the light of the hall ahead |
+| The north hall | 18 | under the roof, a ledge | a lamp; a crystal beside the dive |
+| The first dive | 15 | none | a crystal at its end |
+| The low hall | 16 | under the roof, a ledge | a lamp |
+| The second dive | 17 | none | a crystal at its start |
+| The bell | 5 | a small dome | a crystal |
+| The third dive | 17 | none | the lamp of the lake |
+| The lake | 22 | a roof 5.5 m over the floor level, a ledge, 2 pillars of rock | a lamp |
+| The long dive | 23 | none | 2 crystals at its start, 1 at its end |
+| The south hall | 14 | under the roof, a ledge | a lamp |
+| The last dive | 12 | none | a crystal at its start |
+| The landing and the dry way | 28 | dry ground | 2 lamps |
+
+- **The water** stands at y = 22.25, 0.5 m under the floor at both ends. Nothing in the world floods: the way keeps rock round
+  it. Every room of the castle but the cistern lies higher, or has 4 m of rock or more to the way.
+- **Breath.** The bench swims the way through the generated world (`voxel::FindSwimWay`, `vortex_land --bench flooded-cave`).
+  It finds 5 dives, the longest 25.5 m from air to air. The limit is 35 m (`kCaveLongestDive`;
+  [swimming.md](swimming.md) "Limits for level design").
+- **The rock over it** is 8 m or more over every hall. The quick bench fails under that value.
+- **Light.** The way has 7 lamps and 6 lights of crystals, each with the mine's light reach.
+- **Who uses it.** Defenders use it as a way out, explorers as a short way, attackers as a long way in that ends at the barred
+  door. The siege's sealed check walks from the cistern too (`FortPlan::below`).
+- **Its place is fixed.** The cave is drawn for this hill. `voxel::PlanFloodedCave` adds it only when the castle and the mine
+  stand where the drawing expects them. The bench fails when the world map has no flooded cave. So a change of either place
+  needs a new drawing.
 
 ### Heights and sections
 
@@ -259,6 +268,7 @@ The owner, 2026-12-16: "tunnel without enemies only problem of this route is bre
 | The armory | upper | 12.5 x 4.5 | a forge and the racks |
 | The keep | upper | 16 x 16, 22 high; shell 3 m low, 2 m high | the sanctum, the guard hall (D2), the bedchambers, the solar |
 | The undercroft, the cistern, the jail | upper | 6 x 4, 3.5 x 3.5, 9 x 6.25 | under the sanctum; the tunnel's inner end |
+| The wellhouse and the cistern of the cave way | upper | 4 x 5; under it a hall 8 x 8, 4 high | the upper end of the flooded cave way |
 | The secret tunnel | outside | 1 wide, 2.25 high | a spiral down from the cistern, a sloping leg, a level leg, a tuff plug, a cleft with steps |
 | The postern | middle | a door 1 x 2.25 in the south curtain | the defenders' sally |
 | 6 flank towers | all | 7.5 across, the 2 at the shield wall 9 | doors onto both walks and to the ward behind (not where the hill buries the foot) |
@@ -736,8 +746,9 @@ and the layout above. Positions below use the plan's x, z frame.
 | The kitchen's door | door, oak_iron | the hall's spiral | E |
 | The mage tower's ground door | door, oak_iron | the tower | E |
 | The mage tower's upper door | door | - | E |
+| The cistern's door | door, oak_iron | the wellhouse's stair | E |
 
-8 leaves, 5 bars, 3 portcullises with 3 levers, 3 cauldrons and the bell's rope make 23 mechanisms. The template finds
+9 leaves, 6 bars, 3 portcullises with 3 levers, 3 cauldrons and the bell's rope make 25 mechanisms. The template finds
 them in `FortPlan::gates`, `leaves`, `cauldrons` and `bellRope`. G2's grooves stand 5.5 m apart, with 3 murder holes of 0.5 m
 between them; G3 has 1 groove and 1 hole. The chamber over each passage lies at the ward wall's walk, with a door into each gate
 tower; each tower has a door onto the wall's walk. Each lever stands 3 m or more from its gate. While a bar is thrown,
@@ -745,6 +756,25 @@ tower; each tower has a door onto the wall's walk. Each lever stands 3 m or more
 prompts are `[E] Bar the door` and `[E] Draw the bar`. The jamb beside each groove is ashlar (`FortPlan::jambs`): blasted, it
 leaves a way round the bars (R1). Not built: G3's door, the keep's, the sanctum's and the towers' doors, a drawbridge and
 the winches (`[mech-3]`).
+
+### The open castle
+
+Outside its event Hollowkeep is a place to explore, so nobody stays shut out or shut in:
+- `sim::OpenCastle` raises every portcullis and draws every bar when the castle is made: offline, in `Open`, after each
+  reset and when nobody came to attack.
+- `sim::StepCastleKeeper` opens again what a player shut: a gate that is down, or a thrown bar, for 30 s
+  (`kCastleKeeperTicks`). It moves the lever with its gate. The server runs it in `Open` only, the offline game always.
+  In `Muster` and `Live` the gates belong to the defenders.
+- **Which lever.** G2's chamber holds 2 levers, and each stands nearer the other gate's groove. A gilt band leads from each
+  lever to its own groove, the lever has a gilt knob, and the prompts name the gate (mechanisms.md "Names: the gate and
+  its lever"). The same band stands beside each gate in the passage.
+- **The way up.** A gate tower's ground door leads to its stair, and the stair to the chamber. The shell of a gate tower is
+  0.75 m thick (`voxel::kGateTowerShell`): at 1 m the ring round the stair was 0.5 m wide, and no player got in.
+- **The drain's room.** Its stair stands 1.25 m from the wall where the drain comes in, and 0.75 m from the other walls, so
+  a player walks round it.
+- **Open fault.** The second terrace narrows to nothing at the corner of G2's north tower. Nobody walks from its south half to its
+  north half (the old gate, the drain's stair) without a jump. The access check reports it as 1 fault.
+- **The proof.** `sim::CheckCastleAccess` walks to every device and room (mechanisms.md "The access check").
 
 ### Crates, barrels and movable objects (48 props)
 
@@ -961,7 +991,7 @@ sanctum`; the two logs go into one `g30.log`. About 9 min.
 | `[castle-9]` | Siege kit and ropes: G1's and the keep's drawbridges, the Great Winch, the postern, the crane, the keep hoist, the chains, rope ladders and grapples | `[mech-2]` session part, `[mech-3]`, `[mech-5]` climb volumes | `[mech-2]`, `[mech-3]` protocols; `kPlayerRuleRevision` 7 with `[mech-5]` | 5-7 days after its dependencies | rope and winch drills with bots; G29 with chains cut; `Movement.NoCorrectionAbove2cmOnFlatGround` stays at 0 | Designed | - | - |
 | `[castle-11]` | The castle on its hill: a terrace per ward with retaining walls, heights over each terrace, joints from the real levels, the frame from the hill, walls free of the hill, routes round the terraces | `[castle-8]` | `kFortGoldenHash`, `kLandStructuresGoldenHash` (`buildHash`); no protocol change | 3-4 days | the fort bench clean on the world map (`face banked` under buried); `Fort.*` with the terraces; `Bench.BuriedFiresOnACurtainBankedByTheLand` | Built (2026-12-10, not reviewed): "The castle on its hill" | - | - |
 | `[castle-12]` | The hill falls to the castle in banks: each terrace edge that meets the land banks the hill (1 in 1 in earth, 2 in 1 in rock), edges between wards stay sheer, lower records first, the bench's `hill cut sheer` | `[castle-11]` | `kFortGoldenHash`, `kLandStructuresGoldenHash` (`buildHash`); no protocol change | 1-2 days | `Fort.TheHillMeetsTheTerracesInBanksNotSheerCuts`, `Fort.WallsAndTowersStandOnTheirGround`, `Bench.BuriedFiresOnATerraceCutSheerIntoTheHill`; the fort bench clean on the world map; G30 both runs | Built (2026-12-11, not reviewed): "The castle on its hill" 8 | - | - |
-| `[castle-13]` | The castle on its spur: the gate faces down the spur, 7 terraces on the contours, 3 wards, a curtain that bends with the hill, the shield wall and the keep uphill; the shell first, then the rooms, the siege routes and the flooded cave way | `[castle-12]` | `kFortGoldenHash`, the land golden hashes (`buildHash`); no protocol change | - | the owner accepts the pictures of the shell; then G30 and the castle tests pass | Shell built 2026-12-15 (the owner accepted its shape); rooms, gates, hidden ways and siege routes built 2026-12-16, not reviewed; the cave way not started | - | [the layout before it](../history/castle-siege/layout-v2-2026-12-16.md) |
+| `[castle-13]` | The castle on its spur: the gate faces down the spur, 7 terraces on the contours, 3 wards, a curtain that bends with the hill, the shield wall and the keep uphill; the shell first, then the rooms, the siege routes and the flooded cave way | `[castle-12]` | `kFortGoldenHash`, the land golden hashes (`buildHash`); no protocol change | - | the owner accepts the pictures of the shell; then G30 and the castle tests pass | Shell built 2026-12-15 (the owner accepted its shape); rooms, gates, hidden ways and siege routes built 2026-12-16 and the flooded cave way built 2026-12-17, not reviewed | - | [the layout before it](../history/castle-siege/layout-v2-2026-12-16.md) |
 | `[castle-10]` | Tuning and polish: the full matrix, the uneven-fight targets, the spawn points' places, the compass's lifetimes | `[castle-8]` | none | 3-4 days | the targets of "The tuning loop" met or the owner accepts the gap | Designed | - | - |
 
 Order: `[castle-1]` to `[castle-4]` first, so the simulation tunes the layout before the interactions and rules land.

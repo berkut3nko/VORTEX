@@ -527,7 +527,7 @@ namespace vortex::voxel {
 
     std::vector<MineCover> MineRockCoverOf(const LandMap& map, const LandGeneratorSettings& land, const LandStructureSite& site) {
         std::vector<MineCover> out;
-        if (site.kind != LandStructureKind::GoblinDungeon) return out;
+        if (site.kind != LandStructureKind::GoblinDungeon && site.kind != LandStructureKind::FloodedCave) return out;
         for (const FortRoom& r : site.plan.rooms) {
             const std::string_view name(r.name);
             if (name == "yard" || name == "adit" || name == "scaffold") continue;

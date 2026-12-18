@@ -207,14 +207,15 @@ namespace vortex::sim::castplan {
     /// sandbox session or the offline game, never stops a spell), not of the caster's team and not of its party.
     bool Hostile(const SpellCast& cast, const SpellTarget& t);
 
-    /// The first enemy capsule (a hostile target or a stopper) the ray from `o` along the unit `d` meets within `maxT`.
+    /// The first enemy capsule (a hostile target or a stopper) the ray from `o` along the unit `d` meets within `maxT`. A
+    /// projectile does `perTick` metres a tick and is at `o` `since` ticks after the cast: it meets a moving stopper on its way (0: a ray).
     struct EnemyHit {
         double t = -1.0;
         uint8_t player = 0;
         uint16_t goblin = 0;
     };
     EnemyHit FirstEnemy(const glm::dvec3& o, const glm::dvec3& d, double maxT, const SpellCast& cast, std::span<const SpellTarget> targets,
-                        const PlayerTuning& tuning);
+                        const PlayerTuning& tuning, double perTick = 0.0, uint32_t since = 0);
     /// The first enemy on Flow's integer arc (the positions TraceArc walks), up to `ticks` segments; the last segment
     /// ends at `lastQ` when the arc met terrain there. On a hit: `point` (metres) and `tick` (1 = the first).
     EnemyHit ArcEnemy(const ArcParams& ap, uint32_t ticks, bool endsAtTerrain, const glm::ivec3& lastQ, double q, const SpellCast& cast,

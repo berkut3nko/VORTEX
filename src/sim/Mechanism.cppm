@@ -6,6 +6,7 @@ module;
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <span>
 #include <string>
 #include <vector>
@@ -49,6 +50,11 @@ export namespace vortex::sim {
     inline constexpr float kUseBoxInflate = 0.1f, kPromptHysteresis = 0.2f;   ///< metres
     /// [trap-1] A Drop's move of at most this many sixteenths of a voxel (its sag, the tell) keeps it solid.
     inline constexpr int32_t kDropSagQ = 32;
+    /// [phys-6] The most a rideable slide travels in a second at the peak of its ease, in 1/16 voxel: 2 m/s at 0.125 m.
+    inline constexpr int32_t kRideMaxSpeedQ = 256;
+    /// [phys-6] Feet this far (1/16 voxel) under or over the top of a rideable mechanism stand on it.
+    inline constexpr int32_t kRideUnderQ = 4, kRideOverQ = 8;
+    inline constexpr uint32_t kRideVelocityTicks = 4;         ///< ticks the speed a leaving rider keeps is averaged over
     static_assert(kMechanismSegments >= (kMechanismLeadMax + kMechanismBusyTicks - 1) / kMechanismBusyTicks +
                                             (kUseStaleTicks + kMechanismBusyTicks - 1) / kMechanismBusyTicks + 1,
                   "the ring must hold every segment that may still start and every one a stale use may meet");
@@ -63,7 +69,7 @@ export namespace vortex::sim {
     extern const std::array<uint32_t, 65> kEaseSmooth;   ///< T[i] = (96 i^2 - i^3) / 2, integer division
     /// @brief 0..65536 at step `k` of `D` (k < D), integers only.
     uint32_t Ease(const std::array<uint32_t, 65>& table, uint32_t k, uint32_t D);
-    /// @brief kEaseSmooth for a rising portcullis, kEaseOut for every other motion (design "Ease").
+    /// @brief kEaseSmooth for a rising portcullis and both ways of a rideable one, kEaseOut for every other motion (design "Ease").
     const std::array<uint32_t, 65>& EaseTableFor(const MechanismDesc& desc, const MechanismSegment& segment);
     /// @brief A door opens when |p| grows; a portcullis and a lever when p grows.
     bool IsOpening(const MechanismDesc& desc, int16_t from, int16_t to);
@@ -95,7 +101,7 @@ export namespace vortex::sim {
     };
     /// @brief The world pose of `m` at travel position `p`.
     MechanismPose PoseAt(const Mechanism& m, int16_t p, float voxelSize);
-    /// @brief The layer by the timetable: Dynamic at rest and while a portcullis rises, Rubble while moving otherwise.
+    /// @brief The layer by the timetable: Dynamic at rest, while a portcullis rises and always for a rideable one, Rubble while moving otherwise.
     physics::Layer MechanismLayer(const Mechanism& m, uint32_t tick);
     /// @brief World bounds of the model over the whole travel, grown by one voxel.
     math::AABB SweptBounds(const Mechanism& m, const glm::ivec3& modelSize, float voxelSize);
@@ -104,10 +110,23 @@ export namespace vortex::sim {
     bool MakeMechanism(Simulation& simulation, scene::Entity entity, const MechanismDesc& desc, const glm::ivec3& spawnVoxel,
                        uint8_t quarterTurns, int16_t initialPos, uint32_t tick);
     /// @brief Before every StepPlayer: mechanisms whose swept bounds meet `reach` take their exact pose, velocity and layer at `tick`.
+    /// [phys-6] A rideable one takes its pose at `tick` + 1 at rest: StepPlayer carries its riders there (RideAt).
     void PoseMechanisms(Simulation& simulation, uint32_t tick, const math::AABB& reach);
     /// @brief After PoseMechanisms: a mechanism that arrived at `tick` or `tick - 1` and overlaps the capsule pushes the feet out.
+    /// [phys-6] A rideable one does it at every tick of its way: to its nearest free side, up to a step higher, else onto its top.
     bool PushOutOfMechanisms(Simulation& simulation, uint32_t tick, PlayerState& state, physics::CharacterId character,
                              const PlayerTuning& tuning);
+
+    /**
+     * @brief [phys-6] The ride of a player in `state` for the step of `tick`, from the timetable (no contact decides): on the
+     * ground, the quantised feet over the block box and within kRideUnderQ / kRideOverQ of its top at `tick`.
+     * @details `offset` is the integer travel from `tick` to `tick` + 1; 0 where solid terrain stands in the swept slab ahead
+     * of the capsule. Every caller of StepPlayer gives it in PlayerZones::ride, after PoseMechanisms at the same tick.
+     */
+    PlayerRide RideAt(const Simulation& simulation, uint32_t tick, const PlayerState& state, const PlayerTuning& tuning);
+    /// @brief [phys-6] Presentation only: how far the rideable mechanism under `foot` (a place from when it stood at `from`) goes until
+    /// `to`. A client draws other players and bodies in the past and the mechanisms at its own tick: this puts a rider on its pad.
+    glm::vec3 RideShift(const Simulation& simulation, const glm::vec3& foot, double from, double to);
 
     struct MechanismStepResult {
         std::vector<MechanismChange> changes;   ///< Freed by the anchors (authority only)
@@ -188,8 +207,48 @@ export namespace vortex::sim {
     /// capsule's box (2 cm inside, as PushOutOfMechanisms), and the load of a rope cut within kLoadCrushTicks falling faster
     /// than kLoadCrushSpeed whose bounds meet that box. Candidates and mechanisms in a fixed order.
     std::vector<Crush> FindCrushes(Simulation& simulation, uint32_t tick, std::span<const CrushCandidate> players, const PlayerTuning& tuning);
-    /// @brief HUD text of a target: "[E] Open", "[E] Close", "[E] Raise gate", "[E] Lower gate", "Gate - opened by a lever", "Locked".
-    std::string UsePrompt(const Simulation& simulation, const UseTarget& target, uint32_t tick, bool& greyed);
+    /// @brief What a template's mechanisms are called, for the prompts (docs/design/mechanisms.md "Names"): a gate's prompt
+    /// tells where its lever is, a lever's names its gate. Found by the spawn voxel, so a client that made the same plan
+    /// needs no message. Presentation only.
+    class MechanismLabels {
+    public:
+        struct Label {
+            std::string name, where;
+            glm::ivec3 bar{0};        ///< a barred door: its bar's spawn voxel
+            bool barred = false;      ///< a door with a bar
+            bool isBar = false, cauldron = false, bell = false;
+        };
+        MechanismLabels() = default;
+        explicit MechanismLabels(std::span<const TemplateMechanism> mechanisms);
+        const Label* Find(const glm::ivec3& spawnVoxel) const;
+
+    private:
+        std::map<std::array<int, 3>, Label> m_Labels;
+    };
+    /// @brief HUD text of a target: "[E] Open", "[E] Close", "[E] Raise gate", "[E] Lower gate", "Gate - opened by a lever",
+    /// "Lift - step on", "Locked". With `labels`: "[E] Raise the outer portcullis", "Outer portcullis - lever in the room above". With `eye`: a
+    /// door whose thrown bar is on its other side answers "Barred from the other side".
+    std::string UsePrompt(const Simulation& simulation, const UseTarget& target, uint32_t tick, bool& greyed, const MechanismLabels* labels = nullptr,
+                          const glm::dvec3* eye = nullptr);
+    /// @brief The thrown `bar` of `door` refuses an eye on the door's other side.
+    bool BarredAgainst(const Simulation& simulation, scene::Entity door, scene::Entity bar, const glm::dvec3& eye, uint32_t tick);
+
+    // ---------------------------------------------------------------------------------------------
+    //  The open castle (docs/design/castle-siege.md "The open castle"): its gates stand open outside the event.
+    // ---------------------------------------------------------------------------------------------
+
+    inline constexpr uint32_t kCastleKeeperTicks = 1800;   ///< a gate lowered or a bar thrown in the open castle goes back after 30 s
+
+    /// @brief Raises every lowered portcullis, with its lever where it has one, and draws every thrown bar, of `mechanisms` (one template's
+    /// entities). A gate and its lever move together, so the lever's next use does what its prompt says. A jammed or freed
+    /// gate stays. The segments go to `changes`.
+    void OpenCastle(Simulation& simulation, std::span<const scene::Entity> mechanisms, uint32_t tick, uint32_t leadTicks, std::vector<MechanismChange>& changes);
+    /// @brief The same for those that stand shut since kCastleKeeperTicks: whoever shut a gate of the open castle shuts nobody
+    /// out or in for longer.
+    void StepCastleKeeper(Simulation& simulation, std::span<const scene::Entity> mechanisms, uint32_t tick, uint32_t leadTicks, std::vector<MechanismChange>& changes);
+    /// @brief The gates of `levers` go down with their levers, whatever moved them last: a gate that is down stays down, a
+    /// gate on its way up turns back. A jammed or locked gate stays. The segments go to `changes`.
+    void ShutCastleGates(Simulation& simulation, std::span<const scene::Entity> levers, uint32_t tick, uint32_t leadTicks, std::vector<MechanismChange>& changes);
 
     // ---------------------------------------------------------------------------------------------
     //  The winch ([mech-3], docs/design/mechanisms.md "The siege kit: [mech-3] as built").

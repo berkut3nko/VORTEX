@@ -316,9 +316,9 @@ namespace vortex::voxel::fortplan {
             beam({40.875f, 35.625f}, {41.25f, 35.25f}, 0.09375f, kDeck + 0.9f, kDeck + 1.0875f, m.gold, 0.2f);
             beam({41.25f, 35.25f}, {41.9375f, 34.5625f}, 0.125f, kDeck + 1.1f, kDeck + 1.35f, m.gold, 0.367f);
             plan.walkTargets.push_back(P3(43.5f, kDeck, 37.0f));   // the deck
-            leaf({41.5f, 4.0f, 40.5f}, {40.5f, 4.0f, 40.5f}, 2.25f, {41.0f, 4.0f, 39.5f});   // barred from inside
+            leaf("mage tower door", {41.5f, 4.0f, 40.5f}, {40.5f, 4.0f, 40.5f}, 2.25f, {41.0f, 4.0f, 39.5f});   // barred from inside
             bar({40.125f, 4.0f, 39.875f});
-            leaf({41.5f, kTowerBridge, 33.5f}, {40.5f, kTowerBridge, 33.5f}, 2.25f, {41.0f, kTowerBridge, 34.5f});
+            leaf("mage tower bridge door", {41.5f, kTowerBridge, 33.5f}, {40.5f, kTowerBridge, 33.5f}, 2.25f, {41.0f, kTowerBridge, 34.5f});
             plain();
         }
         mark(FortPart::Interiors);

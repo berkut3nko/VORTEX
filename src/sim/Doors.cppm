@@ -5,6 +5,7 @@ module;
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 #include <set>
@@ -30,10 +31,21 @@ export namespace vortex::sim {
         Slab = 1,      ///< [tower-2d] a sliding slab of the summit tower
         Blade = 2,     ///< [trap-1] a swinging blade or log (voxel::LandTrapBlade)
         Crumble = 3,   ///< [trap-1] a crumbling block (voxel::LandTrapCrumble)
+        Seal = 4,      ///< the roof seal of the summit tower (voxel::TowerArena::portal), driven by the fight over it
+        Lift = 5,      ///< [phys-6] a lift's pad (voxel::LandLift): a rideable slide, up for half its cycle
     };
     /// [trap-1] Keys of the traps' mechanisms: kTrapKeyBase + site index * 256 + trap index (the doors' keys are site
     /// index * 8 + doorway).
     inline constexpr uint32_t kTrapKeyBase = 1u << 30;
+    /// The trap index of a site's roof seal.
+    inline constexpr uint32_t kRoofSealTrap = 255;
+    /// Ticks the roof seal slides.
+    inline constexpr uint16_t kRoofSealTicks = 90;
+    /// [phys-6] Keys of the lifts: kLiftKeyBase + site index * 8 + lift index.
+    inline constexpr uint32_t kLiftKeyBase = 1u << 29;
+    /// [phys-6] Ticks a lift waits at each end of its way, and its peak speed in 1/16 voxel a second (under kRideMaxSpeedQ).
+    inline constexpr uint16_t kLiftWaitTicks = 180;
+    inline constexpr int32_t kLiftSpeedQ = 230;
 
     /// @brief One building door of a plan: its name, where its doorway is, and its leaf as a template mechanism.
     struct BuildingDoor {
@@ -66,7 +78,7 @@ export namespace vortex::sim {
      * middle of the wall, one voxel thick; it swings both ways about the hinge jamb (away from the user). The hinge side
      * comes from an integer hash of the doorway's voxels; a ruin (a burned farmstead or row, a tower stump, a ruined hall)
      * keeps a door in 3 of 4 doorways, by the same hash. Integers and the plan's floats only: every machine makes the
-     * same doors. A summit tower adds its sliding slabs (voxel::SummitTowerCourse::slabs), keys site index * 8 + slab.
+     * same doors. A site's lifts (voxel::LandLift) follow as rideable slides. A summit tower adds its sliding slabs (voxel::SummitTowerCourse::slabs), keys site index * 8 + slab.
      */
     std::vector<BuildingDoor> PlanBuildingDoors(const voxel::LandStructures& structures, float voxelSize, const voxel::WorldMaterials& m);
 
@@ -125,6 +137,9 @@ export namespace vortex::sim {
 
         /// `broken`: the keys not to build (a server's, shared by its zones); none: the set's own record of its lost doors.
         DoorStepResult Step(Simulation& simulation, std::span<const glm::dvec3> players, const std::set<uint32_t>* broken = nullptr);
+        /// @brief Sends the live seal `key` up (shut) or down (open) from `start` on. The change for the owner to send, or
+        /// none when it is not built or goes there already.
+        std::optional<MechanismChange> DriveSeal(Simulation& simulation, uint32_t key, bool shut, uint32_t start);
         size_t Broken() const { return m_Broken.size(); }
         /// @brief Forgets every door without touching the scene (something else destroyed every body: a castle reset).
         void Forget() { m_Live.clear(); }

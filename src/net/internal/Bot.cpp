@@ -248,7 +248,7 @@ namespace vortex::net {
         const uint32_t due = c.TicksDue(seconds);
         for (uint32_t k = 0; k < due; ++k) {
             // --stand with --bot-through: only the door errands move it.
-            const bool wanted = acting && (!m_Settings.stand || m_Settings.pilot.throughDoors || m_Puzzle || m_PressAt) && !WaitingForRepair() && m_Pilot;
+            const bool wanted = acting && (!m_Settings.stand || m_Settings.pilot.throughDoors || m_Puzzle || m_Boss || m_PressAt) && !WaitingForRepair() && m_Pilot;
             const bool act = wanted && c.Predicting();
             m_Predicted = m_Predicted || c.Predicting();
             m_WantedTicks += wanted && m_Predicted ? 1u : 0u;
@@ -269,7 +269,7 @@ namespace vortex::net {
                 m_Pilot->SetCanCast((f.charges > 0 || f.maxCharges == 0) && c.Player().cooldownTicks == 0);
             }
             // [chr-3] A dungeon bot's enemies are the living goblins of the last GoblinStates.
-            if (act && m_Settings.dungeon && !dead) {
+            if (act && (m_Settings.dungeon || m_Settings.foes) && !dead) {
                 std::vector<PilotTarget> enemies;
                 for (const GoblinRecord& g : c.Goblins().goblins) {
                     const auto state = static_cast<sim::GoblinState>(g.flags & GoblinRecord::kStateMask);
@@ -309,6 +309,7 @@ namespace vortex::net {
                 if (gesture) c.SetSpellGesture(*gesture);
             }
             if (m_Puzzle && act && m_Simulation && !dead) controls = m_Puzzle->Next(c, *m_Simulation);
+            if (m_Boss && act && m_Simulation && !dead) controls = m_Boss->Next(c, *m_Simulation);
             if (m_PressAt && act && !dead) {
                 controls = {};
                 const glm::vec3 eye = c.Player().position + glm::vec3(0.0f, c.Tuning().eyeHeight, 0.0f);
@@ -1036,8 +1037,8 @@ namespace vortex::net {
                 fail(std::format("its pilot dropped {} crates in {} ticks (one every {} asked)", pilot->Crates(), bot.ActedTicks(),
                                  ps.crateEveryTicks));
         }
-        if (pilot != nullptr && p.castsRejected > static_cast<uint64_t>(gates.maxRejectedCastShare * static_cast<float>(pilot->Casts())) + 2u)
-            fail(std::format("the server did not run {} of its {} casts", p.castsRejected, pilot->Casts()));
+        if (pilot != nullptr && p.castsRejected > static_cast<uint64_t>(gates.maxRejectedCastShare * static_cast<float>(pilot->Casts() + bot.BossCasts())) + 2u)
+            fail(std::format("the server did not run {} of its {} casts", p.castsRejected, pilot->Casts() + bot.BossCasts()));
         if (gates.minWalkShare > 0.0f && s.walkAcross && pilot != nullptr) {
             const sim::RegionDesc& r = c.Region();
             const float chunk = static_cast<float>(voxel::kChunkSize) * r.terrain.voxelSize;

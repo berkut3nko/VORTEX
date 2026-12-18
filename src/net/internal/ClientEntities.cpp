@@ -393,7 +393,7 @@ namespace vortex::net {
         for (const BodySample& b : samples) {
             const auto it = copies.find(b.netId);
             if (it == copies.end() || it->second.resting || it->second.mechanism ||
-                !bodies.Add(b.netId, tick, BodyPose{b.position, b.rotation, b.velocity})) {
+                !bodies.Add(b.netId, tick, BodyPose{b.position, b.rotation, b.velocity}, bodyTime + 1.0, static_cast<double>(Dt()))) {
                 ++stats.bodySamplesIgnored;
                 continue;
             }
@@ -409,16 +409,17 @@ namespace vortex::net {
         }
     }
 
-    void Client::Impl::MoveCopies() {
+    void Client::Impl::MoveCopies(bool extra) {
         const double now = serverTime.Now();
         if (!bodyTimeStarted) {
             bodyTime = now;
             bodyTimeStarted = serverTime.Started();
-        } else {
+        } else if (!extra) {
             // One tick per call, pulled gently towards the server time (it advances per frame).
             const double error = now - bodyTime;
             bodyTime += std::abs(error) > 30.0 ? error : 1.0 + std::clamp(error * 0.1, -0.5, 0.5);
         }
+        bodies.SetDelay(serverTime.Delay());
         physics::PhysicsWorld& physics = simulation->Physics();
         const float dt = Dt();
         const physics::BodyId ground = predicting ? physics.GetCharacterState(character).groundBody : physics::BodyId{};
@@ -458,7 +459,12 @@ namespace vortex::net {
             if (physics.GetLayer(body) != layer) physics.SetLayer(body, layer);
             stats.heldUnderPlayer += layer == physics::Layer::Dynamic ? 1u : 0u;
             BodyPose pose;
-            if (bodies.Sample(netId, bodyTime + 1.0, static_cast<double>(dt), pose)) {
+            double drawn = 0.0;
+            if (bodies.Sample(netId, bodyTime + 1.0, static_cast<double>(dt), pose, &drawn)) {
+                // [phys-6] A crate on a lift goes with its pad: its foot at the sample, from where the body stands now.
+                const math::AABB bounds = physics.GetBounds(body);
+                const glm::vec3 foot = glm::vec3(bounds.Center().x, bounds.min.y, bounds.Center().z) - physics.GetState(body).position + pose.position;
+                pose.position += sim::RideShift(*simulation, foot, drawn + 1.0, PoseTick());
                 if (netId == dragFadeNetId) {
                     // The end of the own drag picture: from where it was drawn into the samples without a jump.
                     pose.position += dragFade;

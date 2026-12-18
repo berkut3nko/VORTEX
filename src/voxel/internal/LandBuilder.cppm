@@ -108,6 +108,7 @@ namespace vortex::voxel::landbuild {
         {13.5f, 8.5f, 12.0f, 8.0f, 0.0f, 5.0f, 40.0f, 150.0f, Facing::Road},
         {6.0f, 1.0f, 6.0f, 1.0f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed},   // Footpath (planned with its shrine)
         {5.0f, 5.0f, 5.0f, 5.0f, 0.0f, 1.5f, 0.0f, 1.0e9f, Facing::Hashed},     // SmugglersCamp (planned with its trail)
+        {100.0f, 100.0f, 1.0f, 1.0f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed}, // FloodedCave (planned between the castle and the mine)
         {15.0f, 6.5f, 15.0f, 6.0f, 0.0f, 12.0f, 0.0f, 1.0e9f, Facing::Hashed},   // RuinCellar (planned beside a ruin; its stair's length is the limit)
         {23.0f, 17.0f, 1.0f, 1.0f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed},  // MineMaze (planned under the goblin mine only)
     }};
@@ -673,6 +674,7 @@ namespace vortex::voxel::landbuild {
         void TallyShrine();
         void Footpath();
         void SmugglersCamp();
+        void FloodedCave();
         void RuinCellar();
         void MineMaze();
         void MineMazeShaft(float M, float dig, bool underMine);

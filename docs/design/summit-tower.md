@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| Status | `[tower-1]` and `[tower-2]` built (2026-12-09), `[tower-2b]` (the trial lines) built (2026-12-10) and replaced the same day by `[tower-2d]`: the floorless shaft with a spiral stair, nine sections and two sliding stairs; headless only, the owner's windowed check 66 not run yet. `[tower-3]` (the dragon in the sky) is built as ambient.md's `[amb-6]`. `[tower-5]` (the arena on the top) is built (2026-12-16; the owner approved the shape that day), headless only: the owner's windowed check 86 is not run yet; `[tower-4]` (the dragon fight) is planned on it. |
+| Status | `[tower-1]` and `[tower-2]` built (2026-12-09), `[tower-2b]` (the trial lines) built (2026-12-10) and replaced the same day by `[tower-2d]`: the floorless shaft with a spiral stair, nine sections and two sliding stairs; headless only, the owner's windowed check 66 not run yet. `[tower-3]` (the dragon in the sky) is built as ambient.md's `[amb-6]`. `[tower-5]` (the arena on the top) is built (2026-12-16; the owner approved the shape that day), headless only: the owner's windowed check 86 is not run yet; `[tower-4]` (the dragon fight, "The fight") is built on it (2026-12-17), headless only: the owner's windowed check 91 is not run yet. |
 | Decided | The owner, 2026-12-15, on the fight the arena must serve: "in boss fight plan that dragon will flight around tower and attach to edges of tower, some times stand on on top to charge powerfull attack compelling player to active jump with spells and dash to avoid damage, notes for summit tower fight arena desing" (`[tower-4]`, `[tower-5]`). The owner, 2026-12-15: "prepare top of Summit tower for boss fight location" (`[tower-5]`). The owner, 2026-12-10, after a play on the live build: "Summit tower is bad, make it floorless, maybe like big spiral stairs with broken segments, moveable elements as traps" (`[tower-2d]`). The owner, 2026-12-09: "Plan in summit make big tower with parkur platform inside, it will be as part of starter guide to study how use magic for moving around, later to finish demo we implement dragon fight on top of tower, dragon will as part of embient which flight around hollow keep in sky". Our answers to the open questions (below) were taken with the stage. |
-| Next | `[tower-4]`, the fight; `[ascent-1]`'s seal in the arena's portal; the owner's checks 66 and 86. |
+| Next | `[ascent-1]`; the owner's checks 66, 86 and 91. |
 | History | [floors-2026-12-10.md](../history/summit-tower/floors-2026-12-10.md) (the five decks and the trial lines) |
 | Open | "Open questions" 1-12, each with the answer we took. |
 | Marks | (e) is an estimate; (m) is measured. 1 voxel = 0.125 m. "Up" heights are metres over the tower's ground floor. Code read at engine `543e8ad` (protocol 32, `sim::kPlayerRuleRevision` 10). |
@@ -190,7 +190,7 @@ stands 2.5 m from its body's middle to the ground. The keep is 24 m wide, so the
 
 ### The fight it serves
 
-The plan of `[tower-4]`, from the owner's words of 2026-12-15 ("Decided"). The numbers are our first answer, and `[tower-4]` tunes them.
+The plan of `[tower-4]`, from the owner's words of 2026-12-15 ("Decided"). "The fight" has what is built and its numbers.
 
 1. **Flight.** The dragon flies round the tower. Its lap is a circle of radius 48 m, 10-14 m over the floor. It breathes fire at the
    players as it passes. They take cover, and hit it with fast spells.
@@ -315,13 +315,13 @@ How a player gets onto an island from the floor, and from one island to the next
 2. The party **gathers in the gallery**: about 280 m2 of floor, 4 torches, a view over the valley on all sides.
 3. **The last stair** starts in the middle of the back wall, opposite the door, from a landing of 2.5 x 8 m over the shaft. Its portal (an
    opening of 2.5 x 2.5 m) is the place of `[ascent-1]`'s roof seal: a `Seal` slides 2.5 m down, into its pocket under the portal
-   (`TowerArena::pocket`: a hanging block with a bedrock shell). The pocket is full of granite until `[ascent-1]` cuts the slot for its seal: an
-   empty one would be a hole in the floor. The stair is closed in stone with a bedrock core, so no spell opens a way round the seal. Until
-   `[ascent-1]` it is open.
+   (`TowerArena::pocket`: a hanging block with a bedrock shell). The slab sinks into the stone: the pocket stays full of granite, because an
+   empty one would be a hole in the floor. The stair is closed in stone with a bedrock core, so no spell opens a way round the seal. The fight
+   drives the seal ("The fight", "The seal"). Without a fight it is open.
 4. 24 steps of 0.25 m go out under the crown and come up through a well at the back rim (19.5 m from the middle),
    out of the gatehouse. Its roof is an island. The perch is opposite, 39 m away: a player sees the dragon first.
-5. **The dead come back in the gallery** beside the portal (`TowerArena::gather`), 4 m from the stair. Our answer for
-   `[tower-4]`: after 10 s, and the seal lets players of the fight up again; the party loses when nobody is on the floor. The gallery
+5. **The dead come back in the gallery** beside the portal (`TowerArena::gather`), 4 m from the stair. They come
+   back after 10 s, and the seal lets them up again; the party loses when nobody is on the floor. The gallery
    is under bedrock, so the dragon does not reach it.
 
 From inside no other way leads up: a Lift ends under the crown, and the bars of the eye and of the gallery's openings are too narrow.
@@ -344,10 +344,10 @@ today: "Open questions" 12.
 ### The reset and the fight's zone
 
 - **The box of the fight:** 16 x 16 chunk columns (64 x 64 m) round the middle, from the gallery's floor to the ceiling. The crown and the perch
-  (radius 23.5 m) and the ledges (29 m) lie in it with 3 m to spare. The lap does not: the dragon has no voxels there, only its place. `[tower-4]` makes it one sim zone, as the castle event's, with the 3-chunk
-  flood margin round it: 22 x 22 columns.
-- **After a fight** the server makes the box's edited chunks again from the generator, whole in a tick, as the castle does in place
-  (`Server::Impl::MakeChunkPristine`). The tower has no state of its own there, so the broken walls, the drums, the parapet and the floor are back.
+  (radius 23.5 m) and the ledges (29 m) lie in it with 3 m to spare. The lap does not: the dragon has no voxels there, only its place. The fight has no sim zone of its own: it
+  steps in the zone that holds the floor's middle, as the goblins do ("The fight", "Where it runs").
+- **After a fight** the server makes the box's edited chunks again from the generator, each whole in a tick and at most 4 a tick, in place
+  (`Server::Impl::MakeChunkPristine`). It takes the loose bodies and the ropes out first, and lifts a player whom the stone would bury. The tower has no state of its own there, so the broken walls, the drums, the parapet and the floor are back.
 - **Without a fight** idle regeneration does it: 120 s after the last player went more than about 128 m away.
 
 ### Cost
@@ -365,11 +365,116 @@ Measured on the draft (2026-12-15, the owner's Windows PC with other builds runn
 - **The lights** of the draft were over the limit of 12, as the old top was: the shaft's 13 sconces count through the stone. Now at most 12 of the tower's
   lights burn for a camera ("Light"). The lighting pass counts 12 from inside, 13 from the gallery and 15 from the trail. From the arena it counts 31, of which at most 6
   are the tower's: the view over the land takes in the lights of the village and Hollowkeep.
-- **With the dragon near** the same PC took 7.1 ms from over the top and 11.5 ms beside it, with other work on the GPU. `[tower-4]` must measure the dragon at this distance: today it is
-  never closer than about 50 m.
+- **With the dragon near** the same PC took 7.1 ms from over the top and 11.5 ms beside it, with other work on the GPU. "The fight", "Cost" has the measurement with the PC less busy.
 - **The GPU times are not a verdict:** the PC was busy, and the two views do not show the same things. The UHD 620 is owner check 86.
 - **The plan** has about 2100 records (the discs, the horns and the parapet are strips and layers). One run of the structure bench takes 0.4 s on the owner's Windows PC, under
   its limit of 1 s; with all cores busy it can pass the limit.
+
+## The fight
+
+`[tower-4]`. `vortex.sim`'s `Boss.cppm` owns the rules: `StepBoss` is one tick, `BossView` is all a client draws. The server steps it in a session
+and the game steps it offline, with the same functions. `fx::DragonFramesAt` gives the dragon's parts, so the picture, the hit volumes and the
+mouth are one thing.
+
+### Its states
+
+| State | Length | What happens |
+|---|---|---|
+| Away | - | The ambient dragon flies its route. A living player in the gallery or on the arena calls it. |
+| Arrive | 4-15 s by its distance | It comes from its place on the route to the perch. |
+| Perch | until a player stands on the arena; 1 s at least | It lies on the perch. 60 s without a player near sends it back to its route (Leave). |
+| Wake | 3 s | The fight starts. No damage counts in either direction. |
+| Launch | 1.7 s | It rises to the lap, the other way round each time. |
+| Lap | 12, 10, 8 s | **The strafe:** a strip of 14 x 4 m through a player's place, marked for 1 s. Then it burns for 2 s. |
+| Approach, Cling | 1.8 s; 12, 10, 8 s | It takes the cling place nearest to 70 degrees on. **The bite:** a circle of 3.2 m round a player within 10 m of its neck, marked for 0.7 s. **The breath:** a wedge that sweeps 70 degrees in 1.5 s, marked for 1 s. A wall is cover from both fires. |
+| Land | 2.3 s | It comes down in the middle. **The stomp** hurts within 7 m and pushes within 9 m. The ring shows from the start. |
+| Charge | 3 s | It draws its breath. The islands' edges light up. |
+| Fire | 4 s | The whole floor burns up to 2 m, from the middle out in 0.75 s. No wall is cover. An island burns 2.5, 2.2 or 1.7 s after the first foot on it. |
+| Fall, Dead, Gone | 1.5 s; 30 s; 10 minutes | The win. It falls, lies, and is gone. Then the ambient dragon flies again. |
+| Return | 3.3 s | The loss: it goes back to the perch, whole again. |
+
+The lengths with 3 values are for the 3 phases: from full health, from 2/3 and from 1/3. After each lap it comes down by a list: in phase 1
+cling, cling, fire; in phase 2 cling, fire; in phase 3 fire, cling.
+
+### The fight's numbers
+
+`BossRules` has all of them; the scripted party below tuned them.
+
+| Number | Value |
+|---|---|
+| Health | 2000 for one player, and 0.75 of it more for each further member, 4 at most (`PartyScaledHealth`): 6500 for a party of 4 |
+| Strafe; the burning strip | 14; 5 every 0.5 s |
+| Bite | 28 |
+| Breath | 6 every 0.25 s |
+| Stomp | 18, and a push |
+| The floor's fire | 12 every 0.33 s: a player who stays in it dies |
+| The way back of the dead | 10 s |
+
+### The rules of the top
+
+- **A member** is a player who stood on the arena while the dragon was awake. Only a member's damage counts. The members are one party: their area spells hurt
+  each other as a party's do (`friendly_fire`).
+- **The loss:** nobody alive on the arena for 3 s. The dragon goes home whole, and the arena is made new.
+- **A fall past the gallery** puts a member back in the gallery with the health it has. It goes as a new life, so a client makes no correction.
+- **The arena is made new** after a loss at once, and after a win when nobody stands on it, at the latest before the dragon comes back. A living
+  player whom the new stone buries is lifted out with the health it has; the dead wait for their respawn. The server looks again 2 times, 5 s apart,
+  for what changed later (a spell's matter that expires). It waits while somebody stands on the arena, and a new fight ends it.
+- **The dead** wake in the gallery after 10 s, also when the fight is over by then.
+- **The seal** (`TrapKind::Seal`, a mechanism of the door set): it shuts 10 s after the wake. A player who waits within 6 m of it opens it for 5 s,
+  then it stays shut for 10 s at least. It opens when the fight ends.
+
+### Where it runs
+
+- **The server** (`ServerBoss.cpp`, session key `boss`; it needs `generator = land`, the sandbox and `pve = 1`): the fight steps in the sim zone that holds the floor's middle
+  (`FoeZone`). The first design had one sim zone for the arena. A zone of its own gives nothing here: no rule of the fight depends on its edge,
+  and the zones of the players near are one zone already.
+- **Damage** goes through `Server::Impl::DealDamage` as `DamageCause::Boss` (12). The dragon is `sim::kBossId` (3001) for the spells: 6 balls along its
+  head, neck and body stop a projectile, and an area counts once.
+- **The stomp's push** is an Impulse zone, sent 45 ticks ahead: a client predicts it. It is cancelled when the dragon dies before it lands.
+- **The wire:** `BossStatus` (protocol 43), the whole view on each change, 21 to 53 bytes. A change of the health alone goes out every 6 ticks to the players
+  within 150 m; one farther off gets it when it comes near. Everything a client draws follows from it and the tick.
+- **Offline** (`src/BossFight.cpp`) the player is slot 1 of the same fight. The arena's changed chunks are made new one a tick.
+  A player who dies wakes in the gallery at once: offline nobody is dead for a time.
+
+### What a player sees
+
+The dragon in the fight's stance; a red outline of each attack on the floor that gets brighter until it hurts; the flames; white edges on the
+islands that are free and a red flash on one that burns next; one light at the mouth or over the floor. The HUD has the health bar with its
+2 phase marks and one line for what to do now ("THE FLOOR WILL BURN - GET ONTO AN ISLAND"). The sounds are those the game has: no roar is
+recorded.
+
+### The scripted party
+
+`vortex_server --boss-party S` puts the bots in the gallery and lets them fight (`net::BossPilot`): up the last stair, held Fireballs at the dragon's chest,
+a step out of each tell, an Updraft to an island before the fire, then a Dash or a second Updraft when the island burns. They aim without an error, so
+their fight is near the shortest one a party can have. Measured 2026-12-17 with 4 bots, 5 % loss, 40 ms delay and 30 ms jitter:
+
+| Run | Result |
+|---|---|
+| The first pilot, which shot over the islands and at a dragon that could not be led | 41 shots in 420 s: not won |
+| It stands in the lane before the dragon's head | won after 455 s: 346 shots, 108 hits |
+| Shots meet the flying dragon on its way (magic.md "Enemies stop spells") | won after 190 s: 145 shots, 2 fires, 396 hp of damage to the party, no death, equal hashes |
+
+A player who hits half as often needs about twice as long. The breath is the only attack that hurt the bots: its sweep crosses the whole lane.
+
+### Cost
+
+Measured 2026-12-17 with `--boss-show` and `--dragon-unseen` in turns (p50 of 600 frames, the median of 4 runs each in a balanced order, the owner's Windows PC with builds
+of other work running):
+
+| View (`--boss-show`) | Scale | Without the dragon | With it | It costs |
+|---|---|---|---|---|
+| clings, 15 m from the camera | 0.6 | 2.53 ms | 3.05 ms | 0.52 ms |
+| clings | 0.4 | 1.14 ms | 1.65 ms | 0.51 ms |
+| draws its breath, 20 m from the camera | 0.6 | 2.66 ms | 3.52 ms | 0.86 ms |
+| draws its breath | 0.4 | 1.52 ms | 1.95 ms | 0.43 ms |
+
+- Nearly all of it is the lighting pass: the dragon's body fills a large part of the screen with surfaces that trace their rays. The particle
+  pass takes 0.03 ms with the fire over the whole floor (one run with the validation layer).
+- **The cheap path** is the render scale (`--scale 0.4`, or the Graphics tab). The whole picture with the dragon then costs less than the picture at 0.6
+  without it. The dragon's own share falls only in the breath view. The PC was not quiet: a difference under 0.2 ms says nothing.
+- The fight has one light for all its fire, its tells are particles, and the dragon is hidden past 1500 m.
+- The UHD 620 is not measured: owner check 91.
 
 ## The guide
 
@@ -416,6 +521,9 @@ conjured steps, ledges and bridges expire on their own.
   takes at most 25; none from sections 1 and 2.
 - `SummitTower.TheArenasIslandsAreReachedByMoves`: each island from the floor with 3 spells, the next one by a jump or a Dash, the catch ledges
   and their stairs, the mana of an answer.
+- `Boss.*`: the fight's timetable, its movement without a jump, each attack against a player who stands still and one who steps aside, cover, the
+  2 islands a fire asks for, health and phases, the loss, the seal and the fall, the volumes. `BossSession.*`: the server's fight over a link with loss: the dead in the
+  gallery, the arena made new with equal hashes, the rescue. Gate G42: the scripted party and the pictures.
 - `SummitTower.TheLastStairLeadsToTheArena`: from the gallery by walking alone up the last stair onto the floor; the drums by jumps.
 - `SummitTower.TheSealIsTheOnlyWayUpFromInside`: with the portal closed and only the bedrock standing, a box of 0.625 x 1.75 x 0.625 m that flies finds no way
   from the gallery to the arena or the ledges; with it open it does.
@@ -439,7 +547,7 @@ conjured steps, ledges and bridges expire on their own.
 | `[tower-2c]` | Folded into `[tower-2d]` (the sliding stairs) and puzzles.md's `[ascent-2]`, `[ascent-3]` (traps of `[trap-1]`, riding of `[phys-6]`). | - |
 | `[tower-2d]` | Built 2026-12-10. The floorless shaft: the spiral stair, nine sections in two turns (the second the trial line), the sliding stairs on the door set, the sconces, the structure lights in a session, the tests, `--camera tower-inside` from the stair. | Every section passed with its move and none of the spells' without; the margins in puzzles.md's knobs; falls hurt, never kill (`SummitTower.*`); G26 and G27 pass; the owner's check 66. |
 | `[tower-3]` | Built 2026-12-10 as `[amb-6]` (ambient.md "The dragon"). The dragon in the sky: an ambient flyer (presentation, no collider) that circles over Hollowkeep and the summit on a fixed path from the server's tick, so every client sees it in the same place. | Every client draws it at the same place (from the tick only); its cost under 0.1 ms on the UHD 620; the owner's check 67. |
-| `[tower-4]` | Planned ("The fight it serves", "The charged attack"). The dragon fight on the top: the server's boss (health, attacks, phases) that flies its lap, clings to the 4 places of the rim and lands in the middle for the charged attack; the tower's top as an event area (event-areas.md) with its own rules and a reset. Needs `[tower-5]`. | A bot party of 4 kills it in a scripted run with hashes equal; it never leaves the top's air box; the owner's check. |
+| `[tower-4]` | Built 2026-12-17 ("The fight"). The dragon fight on the top: the server's boss (health, attacks, phases) that flies its lap, clings to the 4 places of the rim and lands in the middle for the charged attack; the rules of the top, the roof seal, the reset in place; offline the same functions; the pictures, the bar and the sounds. | A bot party of 4 kills it in a scripted run with loss and delay, with hashes equal (G42); it never leaves the top's air box; the owner's check 91. |
 | `[tower-5]` | Designed 2026-12-15, built 2026-12-16 ("The arena on the top"): the round crown, the gallery, the perch, the 4 cling places, the 8 islands, the 2 catch ledges, the last stair. The seal's pocket, `--camera tower-arena`. No boss, no zone, no wire change. | `SummitTower.*`: the 9 sections still pass with their moves and none of the spells' without; the floor is reached by the last stair only; it holds its load after blasts; the landing box is clear; G26 and G33 pass; the owner's check 86. |
 
 ## Open questions (with the answer we took)
@@ -451,16 +559,14 @@ conjured steps, ledges and bridges expire on their own.
 3. **Checkpoints:** none; the floor or the first turn's stair catches a fall, and the stair from the door leads back.
 4. **Can a player skip a section with another spell?** Yes in places (a Meteor Leap over the bridge's gap, a Dash over
    the sliding slabs). The guide teaches; it does not forbid.
-5. **Who may use the tower in a fight?** Anyone: the tower has no rules of its own until `[tower-4]` makes its top an
-   event area.
+5. **Who may use the tower in a fight?** Anyone. The top has rules of its own while the dragon is awake ("The fight").
 6. **The dragon's path:** `[tower-3]` decides it; a fixed loop from the tick keeps it out of the replicated state.
 7. **The arena's shape** (`[tower-5]`): B, the round crown of 44 m. The owner chose it on the pictures (2026-12-16).
 8. **A fall in the fight:** the catch ledge takes most falls. A fall past it brings the player back to the gallery: not a death and not a climb of the whole course.
-   `[tower-4]` builds it.
 9. **`[ascent-3]`'s third turn** lifts the walkway by about 7 m. The gallery and the arena follow it (their heights count from the walkway): the
    horns then stand near 162 m, 30 m under the ceiling. It still fits.
 10. **The perch's side:** over the door, so a player who arrives sees the tail. The other choice is the back, with the stair at the front.
 11. **Does an island that is stood on burn?** Yes, after 2.5 s. Without it one Updraft answers the whole attack, and the owner asks for jumps, spells
-    and dashes. `[tower-4]` tunes the time.
-12. **A climb outside the tower** passes the seal with Rising Spire stairs. It passes the whole course today too. Our answer: `[tower-4]` starts the fight only for players
-    who came through the seal, and sends others to the gallery. The stone stays free to climb.
+    and dashes. The time is 2.5 s, 2.2 s and 1.7 s by phase.
+12. **A climb outside the tower** passes the seal with Rising Spire stairs. It passes the whole course today too. Our answer: the fight takes any player who
+    stands on the arena, however it came there. The climb costs more time than the stair, and nobody loses by it.

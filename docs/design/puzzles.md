@@ -433,7 +433,7 @@ gusts, the fire jet and the swinging log on traps.md's devices.
 | Gap against reach | spell's reach >= 1.3 x the gap | 1.08-1.15 x the gap | never under 1.05: aim and the quantised step leave about 3 % of error (e, `Ascent.TrialMarginsHold` measures) |
 | Timing window | none or >= 1.5 s | 0.6-1.0 s | never under 0.5 s: a human's reaction; ping does not count, because every timed element runs on a timetable that clients know before it acts |
 | Crumbling floors | none | drop 0.6-0.8 s after first contact, back after 6 s | the drop's `MechanismMove` goes out at contact with the lead (4-20 ticks) inside the 36-48 tick delay: every client sees it before it falls |
-| Moving platforms | none | at most 2 m/s, cycles of 4-8 s | needs the riding rule (`[phys-6]`, player rule 12); without it a moving mechanism is a ghost |
+| Moving platforms | none | at most 2 m/s, cycles of 4-8 s | uses the riding rule (`[phys-6]`, built; player rule 12): the flag `MechanismDesc_Rideable` |
 | Wind | none | Shove zones of 3-6 m/s, 1.5 s on, a 0.5 s tell of dust streaks | zones go out with the zone lead (24 ticks), so they are predicted, never corrected |
 | Fall | the first sections under 8 m | into the shaft: it hurts, at most 25 (`FightRules::fallMaxDamage`), never a kill from full health | the owner, 2026-12-10: a fall must hurt but not kill |
 
@@ -491,7 +491,7 @@ bedrock (`Sill`).
 | `[pz-6]` | **Tuning after the owner plays.** Thresholds, hold times, hint delays. Small | Designed | - | - |
 | `[ascent-1]` | **The Ascent's seals and learn lines.** Floor seals at the ends of the spiral's 9 sections, the roof seal with keys, `Ascent:` log lines; no new storey yet. Needs `[pz-3]` and tower-2 merged. Est. 2 d | Designed | - | - |
 | `[ascent-2]` | **Timed elements on the trial turn** (its geometry, the sliding stairs and `SummitTower.TrialMarginsHold` built as `[tower-2d]`). Gusts (server zones on a timetable), crumbling slabs and the fire jet ([traps.md](traps.md) `[trap-1]`, `[trap-2]`), the swinging log; `Ascent.TrialMarginsHold`, `Ascent.EveryTrialIsPassedWithItsSpell`. Est. 3-4 d | Designed | - | - |
-| `[ascent-3]` | **Floor 4's moving platform and floor 6, the combined storey.** Needs `[phys-6]` (riding). A third turn of the stair (the Rising Spire trial, the combined trial), the 45 s trial, the tower's plan constants and golden hash. Est. 3-4 d | Designed | - | - |
+| `[ascent-3]` | **Floor 4's moving platform and floor 6, the combined storey.** `[phys-6]` (riding) is built. A third turn of the stair (the Rising Spire trial, the combined trial), the 45 s trial, the tower's plan constants and golden hash. Est. 3-4 d | Designed | - | - |
 
 ## Contracts touched
 

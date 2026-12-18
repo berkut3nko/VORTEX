@@ -632,3 +632,67 @@ TEST(Enet, AClientHostTakesNoStrangerWhilePunching) {
     EXPECT_EQ(client->PeerCount(), 1u);
     for (const net::TransportEvent& e : atStranger) EXPECT_NE(e.type, net::TransportEvent::Type::Connected);
 }
+
+// networking.md "Transport": ENet drops unreliable packets of its own accord while the round trip is well above its
+// lowest of the last seconds (its packet throttle). When a steady link gets 80 ms slower each way, every state message
+// must go out all the same.
+TEST(Enet, ASlowerLinkMakesNoTransportDropStateMessages) {
+    std::string error;
+    const std::unique_ptr<net::EnetTransport> server = net::EnetTransport::Listen("127.0.0.1", 0, {}, &error);
+    ASSERT_TRUE(server) << error;
+    net::RelaySettings rs;
+    rs.serverHost = "127.0.0.1";
+    rs.serverPort = server->Port();
+    rs.up.delaySeconds = rs.down.delaySeconds = 0.03;
+    const std::unique_ptr<net::UdpRelay> relay = net::UdpRelay::Start(rs, &error);
+    ASSERT_TRUE(relay) << error;
+    const std::unique_ptr<net::EnetTransport> client = net::EnetTransport::Connect("127.0.0.1", relay->Port(), {}, &error);
+    ASSERT_TRUE(client) << error;
+    net::PeerId atServer = 0, atClient = 0;
+    uint32_t sent = 0, up = 0, down = 0;
+    const auto poll = [&] {
+        net::TransportEvent e;
+        while (server->Poll(e)) {
+            if (e.type == net::TransportEvent::Type::Connected) atServer = e.peer;
+            up += e.type == net::TransportEvent::Type::Received && e.channel == net::Channel::State ? 1u : 0u;
+        }
+        while (client->Poll(e)) {
+            if (e.type == net::TransportEvent::Type::Connected) atClient = e.peer;
+            down += e.type == net::TransportEvent::Type::Received && e.channel == net::Channel::State ? 1u : 0u;
+        }
+    };
+    Clock::time_point start = Clock::now();
+    while ((atServer == 0 || atClient == 0) && Since(start) < 5.0) {
+        poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    ASSERT_NE(atServer, 0u);
+    ASSERT_NE(atClient, 0u);
+    start = Clock::now();
+    double next = 0.0;
+    bool slower = false;
+    while (Since(start) < 12.0) {
+        poll();
+        if (!slower && Since(start) > 6.0) {
+            slower = true;
+            relay->AddDelay(0.08);
+        }
+        if (Since(start) < 11.5 && Since(start) >= next) {
+            next = Since(start) + 0.035;
+            ++sent;
+            const std::vector<uint8_t> state = Message(static_cast<uint8_t>(sent), 64);
+            client->Send(atClient, net::Channel::State, state);
+            server->Send(atServer, net::Channel::State, state);
+            if (sent % 3 == 0) {
+                client->Send(atClient, net::Channel::Events, state);
+                server->Send(atServer, net::Channel::Events, state);
+            }
+            client->Flush();
+            server->Flush();
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    std::printf("Slower link: %u state messages each way, %u arrived up, %u down\n", sent, up, down);
+    EXPECT_GE(up + sent / 50, sent);
+    EXPECT_GE(down + sent / 50, sent);
+}
