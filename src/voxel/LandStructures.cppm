@@ -53,8 +53,9 @@ export namespace vortex::voxel {
         Footpath = 26,    ///< a piece of a footpath from a road to a puzzle site: a bed of gravel along a line on the ground
         SmugglersCamp = 27,   ///< a smugglers' camp in the eastern forest (enemies.md): a fire ring, a lean-to, a hand cart, crates
         RuinCellar = 28,  ///< a cellar beside a ruin (structures.md "The ruin's cellar"): an open stair down to a room of three runes and a vault
+        MineMaze = 29,    ///< the Sealed Levels under the goblin mine (goblin-mines.md "The maze"): three districts, three locks, a way out
     };
-    inline constexpr int kLandStructureKinds = 29;
+    inline constexpr int kLandStructureKinds = 30;
 
     /// @brief The name of a kind in logs ("farmstead", "burned row", ...).
     const char* LandStructureName(LandStructureKind kind);
@@ -335,13 +336,16 @@ export namespace vortex::voxel {
     /// @brief The course of `site` (a SummitTower; not placed for any other kind), from its place, turn and floor.
     SummitTowerCourse SummitTowerCourseOf(const LandStructureSite& site);
 
-    /// @brief [trap-1] The traps of `site`: a summit tower's (SummitTowerCourse::traps) and a goblin mine's (the log in
-    /// the low drift); none for any other kind.
+    /// @brief [trap-1] The traps of `site`: a summit tower's (SummitTowerCourse::traps), a goblin mine's (the log in
+    /// the low drift) and its maze's (a log and two blades); none for any other kind.
     LandTraps LandTrapsOf(const LandStructureSite& site);
 
     /// @brief The farthest a mine's light is drawn from the camera (goblin-mines.md "The visual style"), metres: the halls behind the
     /// rock cost nothing.
     inline constexpr float kMineLightReach = 35.0f;
+    /// @brief The same for the lights of the mine's maze, metres: its ways are short and its walls are thick, and from the mine over it
+    /// none of them shows.
+    inline constexpr float kMazeLightReach = 12.0f;
     /// @brief The least rock over the halls of a goblin mine (goblin-mines.md "What stands today, and the space there is").
     inline constexpr float kMineRockCover = 8.0f;
 
@@ -418,4 +422,42 @@ export namespace vortex::voxel {
     RuinCellar RuinCellarOf(const LandStructureSite& site);
     /// @brief The deepest floor of a cellar under the top of its stair, metres (32 steps of 0.25 m).
     inline constexpr float kCellarStair = 8.0f;
+
+    // --- The maze under the goblin mine (engine/docs/design/goblin-mines.md "The maze") --------------------------------
+
+    inline constexpr int kMineMazeWide = 8, kMineMazeDeep = 7;   ///< its cells along the mine's u and v
+    /// @brief The layout of the maze: which cells join, which doors its districts use, the elements of its first lock.
+    struct MineMazePlan {
+        std::array<uint8_t, size_t(kMineMazeWide * kMineMazeDeep)> open{};   ///< cell (i, j) at i + j * kMineMazeWide; bit 0: open to +u, bit 1: to +v
+        int door1 = 2;   ///< the column (2 or 3) where the miners' drifts meet the first lock; it opens to the warren in the other one
+        int door2 = 0;   ///< the row (0 or 1) of the log's narrow place; the second lock is entered from the other one
+        int door3 = 0;   ///< the row (0 or 1) where the second lock opens
+        std::array<ShrineElement, 2> elements{};
+        std::vector<glm::ivec2> way;   ///< the shortest way of each district in turn, cell by cell
+        /// @brief Two neighbours are joined.
+        bool Open(glm::ivec2 a, glm::ivec2 b) const;
+    };
+    /// @brief The layout from a hash, in integers only: every district is a tree of its cells with one loop.
+    MineMazePlan PlanMineMaze(uint32_t hash);
+
+    /// @brief A locked room of the maze (world metres).
+    struct MineMazeLock {
+        glm::vec3 middle{0.0f};     ///< the devices' origin, on the floor
+        int turn = 0;               ///< the quarter turns of its template (sim::TurnPuzzle)
+        float doorX = 0.0f;         ///< the seal's door along the template's x
+        glm::vec3 approach{0.0f};   ///< on the floor before its way in
+        TowerBox door;              ///< the opening that its seal stands in
+    };
+    /// @brief The places of the maze (MineMazeOf).
+    struct MineMaze {
+        bool placed = false;
+        glm::vec3 entrance{0.0f};   ///< the shaft's head, at the smelter's floor
+        glm::vec3 exit{0.0f};       ///< the head of the way out, at the Mother Lode's floor
+        std::array<ShrineElement, 2> elements{};
+        std::array<MineMazeLock, 3> locks;   ///< the pair of runes, the thicket, the vault of three
+        TowerBox vault;             ///< the Ledger's vault behind the third lock
+        TowerBox back;              ///< the opening from the vault to the way out: a second seal of the third lock stands in it
+    };
+    /// @brief The places of `site` (a MineMaze; not placed for any other kind), from its place, turn, floor and hash.
+    MineMaze MineMazeOf(const LandStructureSite& site);
 }

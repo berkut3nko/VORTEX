@@ -187,9 +187,12 @@ export namespace vortex::sim {
                                      const voxel::WorldMaterials& m, float voxelSize, const glm::ivec3& origin);
     /// @brief The devices of a ruin's cellar: the runes of `vault-of-three` and its seal, the room's reference point at `origin`.
     PuzzleTemplate BuildCellarPuzzle(int turn, const voxel::WorldMaterials& m, float voxelSize, const glm::ivec3& origin);
-    /// @brief The first store key of the shrines' and of the cellars' puzzles (a key is also the tally quest's number and never
+    /// @brief The devices of lock `lock` (0 to 2) of the maze under the goblin mine: a pair of runes in niches, a thicket with a
+    /// plate behind it, the Ledger's vault of three with a second seal in the vault's back.
+    PuzzleTemplate BuildMazePuzzle(const voxel::MineMaze& maze, int lock, const voxel::WorldMaterials& m, float voxelSize, const glm::ivec3& origin);
+    /// @brief The first store key of the shrines', of the cellars' and of the maze's puzzles (a key is also the tally quest's number and never
     /// means another site kind: 1 to 32 are for the pads).
-    inline constexpr uint32_t kShrinePuzzleKey = 33, kCellarPuzzleKey = 41;
+    inline constexpr uint32_t kShrinePuzzleKey = 33, kCellarPuzzleKey = 41, kMazePuzzleKey = 49;
     inline constexpr uint32_t kPuzzleKeysOfAKind = 8;
 
     /// @brief A hash of every template (operations, devices, sensors, models, solutions) built at a fixed place: part of
@@ -340,8 +343,9 @@ export namespace vortex::sim {
         uint32_t key = 0;
         PuzzleTemplate t;
         bool matter = false;
+        bool tally = true;   ///< its seal is a tally quest; false: only a lock on the way to one
     };
-    /// @brief The puzzles of the land's structures, in the plan's order: one for each tally shrine and each ruin's cellar. The same on a
+    /// @brief The puzzles of the land's structures, in the plan's order: one for each tally shrine and each ruin's cellar, three for the mine's maze. The same on a
     /// server, offline and on a client (which only reads where the seals stand).
     std::vector<PuzzlePlacement> PlanLandPuzzles(const voxel::LandStructures& structures, const voxel::WorldMaterials& m, float voxelSize);
     /// @brief A player at `feet` is within a metre of a box of `t`'s matter: laying it now could bury them.

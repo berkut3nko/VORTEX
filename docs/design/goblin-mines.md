@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| Status | `[mine-1]` built 2026-12-15, `[mine-2]` built 2026-12-16 ("`[mine-1]` as built", "`[mine-2]` as built"). `[mine-3]` and `[mine-4]` designed. |
-| Decided | - The owner, 2026-12-15: "plan step of reworking goblins cave to mines with huge rooms, scaffolding, miners staff, good visual style of location"; the same day: "goblins cave have weak gamedesign of location, corridor small rooms, no note that this was mines, no story of location".<br>- Us (this design): "miners staff" is both things: the miners' gear (picks, carts, rails, lamps) and goblins dressed as miners.<br>- Us: the mines replace the goblin dungeon at the same cave mouth. The kind `LandStructureKind::GoblinDungeon` keeps its value and its place in the planner. |
+| Status | `[mine-1]` built 2026-12-15, `[mine-2]` built 2026-12-16 ("`[mine-1]` as built", "`[mine-2]` as built"), `[mine-5]` built 2026-12-17 ("The maze"). `[mine-3]` and `[mine-4]` designed. |
+| Decided | - The owner, 2026-12-15: "plan step of reworking goblins cave to mines with huge rooms, scaffolding, miners staff, good visual style of location"; the same day: "goblins cave have weak gamedesign of location, corridor small rooms, no note that this was mines, no story of location".<br>- Us (this design): "miners staff" is both things: the miners' gear (picks, carts, rails, lamps) and goblins dressed as miners.<br>- Us: the mines replace the goblin dungeon at the same cave mouth. The kind `LandStructureKind::GoblinDungeon` keeps its value and its place in the planner.<br>- The owner, 2026-12-17: "pazzles in world structures(maybe maze under goblins cave)". Us: the "maybe" is a yes ("The maze"). |
 | Next | `[mine-3]` |
 | Open | "Open questions" 1-8, each with a recommended answer. |
-| History | - |
+| History | [history/mines/mine-5-2026-12-17.md](../history/mines/mine-5-2026-12-17.md) |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate. Code read at engine `024c091`. |
 
 Related: [land.md](land.md) "The goblin dungeon (`[land-7c]`)" (what stands today), [structures.md](structures.md)
@@ -241,6 +241,7 @@ measures the hall empty before the gear goes in. If it passes the target, the ha
 | `[mine-2]` | **The look and the story.** `OreCart`, `Crane`, `Bell`, `OreVein`, `Gear`, `Furnace`, `NoteBoard`, the rock bands, crystal guides, dust; the 6 notes and the villagers' and Wick's new lines. The owner looks at the 6 pictures and reads the texts. | Built, reviewed by an assistant, not by the owner (owner check 87) | - | - |
 | `[mine-3]` | **The miners.** 3 looks, work clips, homes from the plan, way points, 18 goblins, the fall damage, the new ranges. G28 and the goblin net tests follow. Est. 3-4 d | Designed | - | - |
 | `[mine-4]` | **Dangers and sound.** The bell (ring and fall), the crane's bucket, the crumbling slabs, the mine's sounds. Est. 2 d | Designed | - | - |
+| `[mine-5]` | **The Sealed Levels.** The maze under the mine: 3 districts, 3 locks, a log and 2 blades, the vault, the way out, the robe ("The maze"). | Built, reviewed by an assistant, not by the owner (owner check 92) | `feature/shrines-world` | [mine-5](../history/mines/mine-5-2026-12-17.md) |
 
 **Order.** `[mine-1]` needs nothing that is open: it can start when a slot is free. It changes
 `LandStructuresDungeon.cpp` and the planner's keep-outs, so it starts after the castle terrain branch is in main (both
@@ -369,6 +370,120 @@ work on the machine, medians):
 
 **Left for `[mine-4]`:** the bell does not ring and the crane's bucket is no trap. Each falls only when a blast cuts what holds it.
 
+## The maze: the Sealed Levels (`[mine-5]`)
+
+The owner, 2026-12-17: "pazzles in world structures(maybe maze under goblins cave)". We answer the "maybe" with **yes**: the
+mine has a way down, a question ("what did the miners find?") and no reward at its end. The maze gives all three an answer.
+
+### The idea
+
+**The story.** The Ledgerwards did more than shut the low drift. Under the Mother Lode lies the keel stone, and they cut their
+own levels through it: the Sealed Levels, with three seals, so that nobody reaches the Ledger's line from below. The miners
+broke into them once, from the smelter. The goblins went in too, and some of them never found the way out.
+
+**The goal** stands at the end: the Ledger's vault, with the tally slab under the crystal. The player can read that from the start:
+a doorway in the Mother Lode, beside the crystal, shows a stair that goes down to a seal without a rune. It opens from below.
+
+### The level design
+
+The frame is the mine's (`u` into the hill, `v` across). M is the maze's floor, 11.25 m under the Great Dig's and 7.25 m under
+the Mother Lode's. The maze is a grid of 8 x 7 cells of 4.5 m (3 m of way, 1.5 m of wall), 3.5 m high.
+
+| Part | Cells (i along u, j along v) | What stands there |
+|---|---|---|
+| **The shaft** | 0..1, 2..3 | A square stair round a pillar, from a broken wall in the smelter down to M |
+| **The miners' drifts** (district 1) | 0..3, 4..6 | Timber sets, lamps, warm light. Landmark: a cart that never came back |
+| **Lock 1: the pair** | 2..3, 2..3 | 2 runes in niches, of 2 elements, open the seal (`rune-pair`) |
+| **The lost goblins' warren** (district 2) | 0..4, 0..1 | Pale tuff walls, bones, straw beds. Landmark: the totem with its fire. Trap: the swinging log |
+| **Lock 2: the burned way** | 5..6, 0..1 | A thicket in an arch, a plate behind it (`burn-way`) |
+| **The Ledger's drifts** (district 3) | 7, 0..1 and 4..7, 2..3 | Granite walls, a pale line inlaid in the floor, cold light. Landmark: a crystal column. Traps: 2 iron blades |
+| **Lock 3 and the vault** | 4..7, 4..6 | An antechamber with 3 strokes on its wall, then the 3 runes in order (`vault-of-three`), then the vault |
+| **The way out** | behind the vault | 29 steps up to the doorway beside the crystal. From there the mine's own way out is near |
+
+- **The passages come from the map's hash.** Each district is a spanning tree of its cells plus 1 loop, made with integers
+  (`voxel::PlanMineMaze`). Server, client and offline game plan the same maze, and no byte of it travels.
+- **Every district is crossed.** A seal stands between 2 districts. Without its seal a district is shut.
+- **How a player finds the way.** (1) Each district has its own stone and light. (2) Each has 1 landmark, at its farthest
+  dead end or on its way. (3) The mine's rule holds: a small crystal marks the side that leads on, in each cell with 3 ways or more. The
+  player learned it on the way down. (4) The districts are small: 12, 10 and 10 cells.
+- **Dead ends pay.** Each holds something to see: the cart with its gold, crates with tools, beds and bones, a block with gold or crystal. These are
+  scenery; the tally is the reward.
+- **No enemy lives here.** The traps and the dark are the danger. A goblin would fight in passages of 3 m and stand in the
+  way of the runes.
+
+### Who digs
+
+**The maze cannot be dug.** Every wall, the floor and the roof have a core of keel stone (`bedrock`, 0.5 m) between faces of
+0.5 m. A blast breaks the face and shows black stone. This is the same answer as the shrines' walls, and the story asks for
+it: "the stone that nothing can cut" is what the place is made of. The other choice, soft walls as a fair shortcut, is
+rejected: one Fireball opens 1.5 m of rock, so a straight tunnel costs 10 casts and no thought.
+
+**The exit is no way in.** It has its own seal on the same 3 runes. Both open together.
+
+**What a player can still break:** the faces, the timber, the lamps and the traps' beams. The thicket of lock 2 burns, and the
+floor under it is bedrock.
+
+### The reward
+
+- The third seal gives **1 tally** (the quest of its site; the first 2 locks give none: they are steps of the same quest).
+- A player who has it wears **the Ledger's robe**: a pale robe in place of the charcoal one. It is a look as the smugglers' hood is
+  (`sim::Look_Warden`, protocol 44), and every player sees it. It comes before the hood when a player has both.
+- No combat power. That is the rule of every reward so far ([puzzles.md](puzzles.md)).
+
+### Where it lies
+
+u 41..85.5, v -38..11.5, floor y 11.5 on the first map: under the smelter, the low drift and the Mother Lode.
+
+- **The flooded tunnel from the castle** (branch `feature/castle-terrain`) comes down west of x = -190 to z = 20 and turns east
+  to the pillar gallery's far wall at (-170, 22.75, 47). In the mine's frame that is v 30 and more. The maze
+  with its way out ends at v 11.5: at least 18 m of rock lie between them.
+- **The mine above.** 2.25 m of rock lie between the maze's roof and the Mother Lode's floor, and the keel floor there is
+  bedrock. The pit of `[mine-4]` under the pillar gallery is at v 16 and more.
+- The maze is planned only when the mine stands in the map's cave and 8 m of rock (`voxel::kMineRockCover`) cover each of its
+  records.
+
+### Light
+
+Lamps stand only at the shaft, the landmarks and the locks: at most 14 lights, and with the mine's at most 12 in one view (the
+mine's limit). Between them the crystals glow without a light of their own. The renderer draws a light of the maze only within
+12 m (`voxel::kMazeLightReach`; the mine's is 35 m): the ways are short, and no light of the maze costs anything in the mine over it.
+
+### Open questions, with the answers we take
+
+1. **Does the maze change?** No. The map's hash gives one maze, so friends can tell each other the way.
+2. **Is it on the map (M)?** Not from afar. The map shows the land from above. Within 40 m the map and the quest panel show the
+   vault's seal, as for every seal of the land.
+3. **Do the locks shut again?** Only with the idle regeneration of the place, as every puzzle. Behind a shut lock 1 or 2
+   nobody is caught: regeneration needs an empty place.
+4. **What if a player gives up?** The way back is open: a seal that opened stays open until the place regenerates.
+5. **Can 2 players split up?** Yes. The runes stay lit for 22 s, long enough to share them.
+6. **Does a goblin live there?** No, until `[mine-3]` has way points for a maze.
+7. **A crumbling floor?** Not built. A hole in a floor of bedrock needs a second level under it.
+
+### As built
+
+- The plan is `LandStructureKind::MineMaze`, one more site of the land plan: `voxel::PlanMineMaze` (the cells), `voxel::MineMazeOf`
+  (the places), `LandStructuresMaze.cpp` (the records). The planner sets it after the mine, in the mine's cluster.
+- The locks are `sim::BuildMazePuzzle`: the templates `maze-runes`, `maze-thicket` and `sealed-ledger` with the keys 49 to 51
+  (`sim::kMazePuzzleKey`). `sim::PlanLandPuzzles` adds them, so the server, the client and the offline game lay the same devices.
+  `PuzzlePlacement::tally` is false for the first 2.
+- The traps are `voxel::LandTrapsOf`: the log in the warren's narrow way and the 2 blades.
+- The walls of a district are one block of its stone with posts and panels of bedrock inside. Single faces for each wall
+  gave 14 to 27 seams in the bench.
+- The walls, the notes (`maze_shaft`, `maze_warren`, `maze_vault`, `maze_exit`) and the lights follow the mine's kit.
+
+| Test | Proves |
+|---|---|
+| `MineMazePlan.EveryHashGivesWholeDistrictsAndAWayThroughEach` | every hash gives whole districts and a way through each |
+| `Bench.TheMineMazeHasNoDefectOnEveryPreset` | 0 defects on all 21 presets; every cell and room is reached |
+| `Bench.TheMineMazeNeedsEachLock` | with any one seal shut the vault is out of reach |
+| `LandStructures.TheMazeOpensIntoTheMine` | on the first map the shaft meets the smelter and the way out meets the Mother Lode |
+| `LandStructures.TheMineKeepsItsLightBudget` | the mine and the maze together: at most 12 lights in view |
+| `LandPuzzles.TheMazesLocksAreSolvedAtEveryTurn` | each lock opens with player inputs, in 4 directions |
+| G37 | 2 clients in a world session: the bot opens the 3 locks, and both clients agree |
+
+The history file [history/mines/mine-5-2026-12-17.md](../history/mines/mine-5-2026-12-17.md) keeps the decisions, the review and the measured values.
+
 ## Contracts touched
 
 | Contract | Change | Stage |
@@ -376,7 +491,7 @@ work on the machine, medians):
 | Land golden hashes, `buildHash` | the dungeon's hash and `kLandStructuresGoldenHash` move; every player needs the new build | 1, 2, 4 |
 | `LandStructureSite` extents | the half size 32 m along u grows to 80 m; the wayside keep-outs follow the new rooms | 1 |
 | `voxel::PlanGoblins`, `kMaxGoblins` | homes, work kinds and way points from the plan; 18 goblins | 3 |
-| Protocol | none planned; `GoblinStates` holds 18 records | - |
+| Protocol | 44: `sim::Look_Warden` in `RosterEntry::look` (no byte added) | 5 |
 | Player rule | none | - |
 
 ## Tests and headless checks
@@ -414,8 +529,7 @@ work on the machine, medians):
 1. **Does the mine replace the dungeon?** Recommended: yes, at the same mouth ("Decided").
 2. **How hard is it for one player?** Recommended: 18 goblins in groups of at most 5, so a single player can clear it
    group by group; the groups do not call each other.
-3. **Is there a reward at the Mother Lode?** Recommended: none in these stages; the gold is scenery until quests exist
-   (`[pz-3]`), then the mine becomes a quest step.
+3. **Is there a reward at the Mother Lode?** Answered by `[mine-5]`: the reward lies under it, in the maze's vault.
 4. **Do carts move?** Recommended: not in these stages. A cart is terrain; a moving cart waits for `[phys-6]`.
 5. **Is the mine's name on the map?** Recommended: yes, the mine's name in place of the cave's label.
 6. **Is the keel floor part of a larger plot?** Recommended: leave it as a hook. `[pz-3]`'s quest chain can start here.

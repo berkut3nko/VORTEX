@@ -56,6 +56,7 @@ namespace vortex::voxel {
         case LandStructureKind::Footpath: return "footpath";
         case LandStructureKind::SmugglersCamp: return "smugglers' camp";
         case LandStructureKind::RuinCellar: return "ruin cellar";
+        case LandStructureKind::MineMaze: return "mine maze";
         }
         return "?";
     }
@@ -111,12 +112,13 @@ namespace vortex::voxel {
         case LandStructureKind::Footpath: return {200, 180, 150};
         case LandStructureKind::SmugglersCamp: return {190, 20, 60};
         case LandStructureKind::RuinCellar: return {0, 140, 160};
+        case LandStructureKind::MineMaze: return {110, 90, 200};
         }
         return {255, 0, 255};
     }
 
     LandStructureGroup LandStructureGroupOf(LandStructureKind kind) {
-        if (kind == LandStructureKind::GoblinDungeon) return LandStructureGroup::Dungeon;
+        if (kind == LandStructureKind::GoblinDungeon || kind == LandStructureKind::MineMaze) return LandStructureGroup::Dungeon;
         if (kind == LandStructureKind::SummitTower) return LandStructureGroup::Landmark;
         if (kind == LandStructureKind::TallyShrine || kind == LandStructureKind::Footpath || kind == LandStructureKind::RuinCellar) return LandStructureGroup::Puzzle;
         if (kind == LandStructureKind::VillageWall) return LandStructureGroup::Village;

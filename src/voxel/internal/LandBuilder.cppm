@@ -26,6 +26,11 @@ import :material;
 // kinds are in LandStructuresWayside.cpp, LandStructuresVillage.cpp and LandStructuresDungeon.cpp, the planner that
 // places them in LandStructures.cpp.
 
+namespace vortex::voxel {
+    /// The log and the blades of the maze under the goblin mine (LandTrapsOf's part for a MineMaze).
+    LandTraps MineMazeTrapsOf(const LandStructureSite& site);
+}
+
 namespace vortex::voxel::landbuild {
 
     inline constexpr float kSpacing = 38.0f;       // the least distance between the middles of two clusters' sites
@@ -104,6 +109,7 @@ namespace vortex::voxel::landbuild {
         {6.0f, 1.0f, 6.0f, 1.0f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed},   // Footpath (planned with its shrine)
         {5.0f, 5.0f, 5.0f, 5.0f, 0.0f, 1.5f, 0.0f, 1.0e9f, Facing::Hashed},     // SmugglersCamp (planned with its trail)
         {15.0f, 6.5f, 15.0f, 6.0f, 0.0f, 12.0f, 0.0f, 1.0e9f, Facing::Hashed},   // RuinCellar (planned beside a ruin; its stair's length is the limit)
+        {23.0f, 17.0f, 1.0f, 1.0f, 0.0f, 1.0e9f, 0.0f, 1.0e9f, Facing::Hashed},  // MineMaze (planned under the goblin mine only)
     }};
 
     /// The village ring (settlements.md "The village ring"): a polygon of kRingChords chords on an ellipse round `centre`,
@@ -668,6 +674,10 @@ namespace vortex::voxel::landbuild {
         void Footpath();
         void SmugglersCamp();
         void RuinCellar();
+        void MineMaze();
+        void MineMazeShaft(float M, float dig, bool underMine);
+        void MineMazeWayOut(float M, float L);
+        void MineMazeDress(float M, const MineMazePlan& plan);
         /// A carved cell of the dungeon over [u0, u1] x [v0, v1]: a stone floor block to `floor` (1.5 m deep, or to 1.5 m
         /// under the lowest ground of its footprint where that lies lower) and air `height` over it.
         void Cell(float u0, float v0, float u1, float v1, float floor, float height) {

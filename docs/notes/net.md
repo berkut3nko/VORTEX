@@ -212,6 +212,8 @@ them). Change any byte of a message or an event -> bump `kProtocolVersion`. Reti
   Protocol 36: magic.md spell 14 (Ice Peaks, "Ice Peaks replace Permafrost Climb"): `sim::DamageCause` 10 `Frost`, the
   Turning map `voxel::Map_Spike` 17 (`kTurningMapCount` 18; a `MapCells` / `MapMask` map byte) and the world id
   `frost_spike` (in `buildHash` through the materials); no byte added.
+  Protocol 44: [mine-5] (goblin-mines.md "The maze"): the look 2 `sim::Look_Warden` in `RosterEntry` (a larger value is
+  refused); no byte added.
   Protocol 42: [foe-5] (enemies.md "`[foe-5]` as built"): `RosterEntry` ends with `look` u8 (0 the mage's, 1 the smugglers'
   hood; a larger value is refused): 9 B a player.
   Protocol 41: [swim-1] (swimming.md "Breath"): `sim::DamageCause` 11 `Drown`; the owner block's `breath u8` after `killSeq`

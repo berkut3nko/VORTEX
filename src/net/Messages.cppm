@@ -81,7 +81,8 @@ export namespace vortex::net {
     /// 41: swimming.md [swim-1]: DamageCause::Drown 11 (KillNotice), the owner block's breath after killSeq (+1 B:
     ///     kSnapshotOwnerBytes 66), sim::PlayerFlag_Swimming 8 in a player's flags.
     /// 42: enemies.md [foe-5]: RosterEntry::look u8 after the area tag (9 B a player).
-    inline constexpr uint16_t kProtocolVersion = 42;
+    /// 44: goblin-mines.md [mine-5]: the look sim::Look_Warden 2 in RosterEntry::look (no byte added).
+    inline constexpr uint16_t kProtocolVersion = 44;
 
     /// @brief First byte of every message. Wire format.
     enum class MessageType : uint8_t {

@@ -20,6 +20,12 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[mine-5] the maze under the goblin mine (2026-12-17, branch `feature/shrines-world`):** built, reviewed by an assistant, not
+  by the owner; owner check 92, gate G37. The owner: "maybe maze under goblins cave"; we answer yes. A stair behind a broken wall of
+  the smelter goes down to 3 districts, each with its own stone and landmark. The map's hash cuts their ways (integers, nothing is
+  sent). 3 locks (`maze-runes`, `maze-thicket`, `sealed-ledger`) stand between them, a log and 2 blades swing in the narrow ways,
+  and a stair leads from the vault up to the Mother Lode. Every wall has bedrock inside, so nobody digs past a lock. The
+  reward: 1 tally and the Ledger's robe (`sim::Look_Warden`, protocol 44). [design/goblin-mines.md](design/goblin-mines.md) "The maze".
 - **[site-2] with [pz-5] puzzles in the world's structures (2026-12-17, branch `feature/shrines-world`):** built, reviewed by
   an assistant, not by the owner; owner check 92, gate G37. Each tally shrine of the land plan gets runes of its 2 elements
   and a seal in its vault's door; 1 ruin in 3 gets a cellar (`RuinCellar`) with `vault-of-three`. 4 shrines and 2 cellars
@@ -607,6 +613,7 @@ Designed in [design/goblin-mines.md](design/goblin-mines.md). Efforts (e):
 2. **[mine-2] The look and the story:** built ("Now").
 3. **[mine-3] The miners** (3-4 d), after [pz-2].
 4. **[mine-4] Dangers and sound** (2 d). Then [site-4] uses the same parts.
+5. **[mine-5] The maze under the mine:** built ("Now").
 
 ### Cleanup and optimization tour (planned 2026-12-07)
 

@@ -393,27 +393,27 @@ namespace vortex::sim {
             }
 
             /// The seal: a granite slab filling the doorway of GateWall, 0.5 m thick; it sinks 2.5 m into its slot in 1.5 s.
-            void Seal(std::vector<uint8_t> inputs, bool inOrder = false, double z = -5.375) {
+            void Seal(std::vector<uint8_t> inputs, bool inOrder = false, double z = -5.375, double x = 0.0) {
                 const glm::ivec3 size(std::max(4, V(2.0)), std::max(4, V(2.5)), std::max(2, V(0.5)));
                 TemplateMechanism tm;
                 tm.model = MakeModel(size, "seal", [&](int x, int y, int) {
                     const bool band = y == size.y / 2 || x == 0 || x == size.x - 1 || y == size.y - 1;
                     return band ? m.graniteQuoin : m.granite;
                 });
-                tm.spawnVoxel = At(-1.0, 0.0, z);
+                tm.spawnVoxel = At(x - 1.0, 0.0, z);
                 tm.desc.axis = 3;   // -y: into the floor
                 tm.desc.maxPos = static_cast<int16_t>(size.y * 16);
                 tm.desc.openTicks = 90;
                 tm.desc.closeTicks = 90;
                 tm.desc.inOrder = inOrder;
-                const uint32_t i = Device(std::move(tm), scene::MechanismKind::Seal, Element::Metal, Form::Burst, Sensor{}, Metres(0.0, 1.25, z + 0.375));
+                const uint32_t i = Device(std::move(tm), scene::MechanismKind::Seal, Element::Metal, Form::Burst, Sensor{}, Metres(x, 1.25, z + 0.375));
                 t.devices[i].inputs = std::move(inputs);
             }
             /// A seal in a door of the land's: its slot in the floor is lined with bedrock, so nobody digs past it.
-            void SealInDoor(std::vector<uint8_t> inputs, bool inOrder, double z) {
-                Box(-1.25, -3.0, z - 0.25, 1.25, -0.25, z + 0.75, m.bedrock);
-                Box(-1.0, -2.75, z, 1.0, 0.0, z + 0.5, 0);
-                Seal(std::move(inputs), inOrder, z);
+            void SealInDoor(std::vector<uint8_t> inputs, bool inOrder, double z, double x = 0.0) {
+                Box(x - 1.25, -3.0, z - 0.25, x + 1.25, -0.25, z + 0.75, m.bedrock);
+                Box(x - 1.0, -2.75, z, x + 1.0, 0.0, z + 0.5, 0);
+                Seal(std::move(inputs), inOrder, z, x);
             }
 
             void Cast(const glm::dvec3& stand, SpellId spell, const glm::dvec3& aim, uint32_t waitTicks, int32_t device = -1) {
@@ -702,9 +702,9 @@ namespace vortex::sim {
         constexpr uint16_t kOrderHold = 2700, kScreenHold = 3600;
 
         /// One device of a shrine: its rune in the niche at (side, z) of the walls at +-wall, its target on the floor 1.25 m in
-        /// front of the niche, and the step that lights it.
-        uint8_t NicheDevice(Builder& b, Element element, double side, double wall, double z, uint16_t hold, int pips) {
-            const double x = side * (wall - 1.25), from = side * (wall - 5.5);
+        /// front of the niche, and the step that lights it from `back` metres off the wall.
+        uint8_t NicheDevice(Builder& b, Element element, double side, double wall, double z, uint16_t hold, int pips, double back = 5.5) {
+            const double x = side * (wall - 1.25), from = side * (wall - back);
             uint32_t i = 0;
             switch (element) {
                 case Element::Thermal:
@@ -791,6 +791,36 @@ namespace vortex::sim {
             b.SealInDoor({metal, basin, frost}, true, -4.75);
             b.Views(b.Metres(0.0, 0.0, 4.25), b.Metres(0.0, 3.0, 4.5), b.Metres(0.0, 0.75, -3.0));
             b.t.approach = b.Metres(0.0, 0.0, 19.0);
+        }
+
+        /// The maze's first lock: +z to the miners' drifts. Its ways in and out lie `doorX` either side of the middle.
+        void MazePair(Builder& b, Element first, Element second, double doorX) {
+            std::vector<uint8_t> inputs;
+            inputs.push_back(NicheDevice(b, first, -1.0, 3.75, 0.0, 1200, 0, 4.5));
+            inputs.push_back(NicheDevice(b, second, 1.0, 3.75, 0.0, 1200, 0, 4.5));
+            b.SealInDoor(std::move(inputs), false, -4.75, doorX);
+            b.Views(b.Metres(0.0, 0.0, 2.75), b.Metres(-doorX, 2.5, 3.5), b.Metres(0.5 * doorX, 0.75, -3.75));
+        }
+
+        /// The maze's second lock: a thicket in the arch of a stone screen, its plate behind it across from the seal.
+        void MazeThicket(Builder& b, double doorX) {
+            const glm::ivec3 min = b.At(-1.0, 0.0, -1.75), max = b.At(1.0, 2.25, -0.75);
+            b.Sill(-1.0, 1.0, -1.75, -0.75);
+            b.t.region.ops.push_back(WorldOp::Box(min, max, b.m.thatch));
+            Sensor heat;
+            heat.kind = SensorKind::Heat;
+            heat.min = min;
+            heat.max = max;
+            heat.threshold = 100;
+            heat.holdTicks = kScreenHold;
+            const auto fire = static_cast<uint8_t>(b.Rune(Element::Thermal, Form::Pierce, 1.75, -1.0, heat));
+            b.Fuel(fire, min, max, b.m.thatch);
+            const auto plate = static_cast<uint8_t>(b.StepPlate(Element::Thermal, Form::Pierce, -doorX, -2.75, 0));
+            b.Cast(b.Metres(0.0, 0.0, 2.75), kFireball, b.Metres(0.0, 1.0, -0.75), 420, fire);
+            b.Walk(b.Metres(0.0, 0.0, -2.75), 30);
+            b.Walk(b.Metres(-doorX, 0.0, -2.75), 60, plate);
+            b.SealInDoor({fire, plate}, false, -4.75, doorX);
+            b.Views(b.Metres(0.0, 0.0, 2.5), b.Metres(-2.75, 2.5, 3.5), b.Metres(0.5, 0.75, -1.0));
         }
 
         using BuildFn = void (*)(Builder&);
@@ -1014,15 +1044,47 @@ namespace vortex::sim {
         return t;
     }
 
+    PuzzleTemplate BuildMazePuzzle(const voxel::MineMaze& maze, int lock, const voxel::WorldMaterials& m, float voxelSize, const glm::ivec3& origin) {
+        const voxel::MineMazeLock& l = maze.locks[static_cast<size_t>(lock)];
+        PuzzleTemplate t;
+        t.name = lock == 0 ? "maze-runes" : lock == 1 ? "maze-thicket" : "sealed-ledger";
+        Builder b{t, m, voxelSize, origin};
+        if (lock == 0) {
+            MazePair(b, ElementOfNiche(maze.elements[0]), ElementOfNiche(maze.elements[1]), static_cast<double>(l.doorX));
+        } else if (lock == 1) {
+            MazeThicket(b, static_cast<double>(l.doorX));
+        } else {
+            CellarPuzzle(b);
+            std::vector<uint8_t> inputs = t.devices.back().inputs;   // the cellar's seal is its last device
+            b.SealInDoor(std::move(inputs), true, -8.75);
+        }
+        FinishTemplate(t, origin);
+        TurnPuzzle(t, l.turn, voxelSize);
+        return t;
+    }
+
     std::vector<PuzzlePlacement> PlanLandPuzzles(const voxel::LandStructures& structures, const voxel::WorldMaterials& m, float voxelSize) {
         std::vector<PuzzlePlacement> out;
         uint32_t shrines = 0, cellars = 0;
+        bool mazeTaken = false;   // a land has one mine
         // The structures' floors and middles lie on voxel planes: the nearest voxel corner is theirs.
         const auto voxelOf = [&](const glm::vec3& p) { return glm::ivec3(glm::floor(p / voxelSize + 0.5f)); };
         for (const voxel::LandStructureSite& site : structures.sites) {
             PuzzlePlacement p;
             const voxel::TallyShrine s = voxel::TallyShrineOf(site);
             const voxel::RuinCellar c = voxel::RuinCellarOf(site);
+            if (const voxel::MineMaze maze = voxel::MineMazeOf(site); maze.placed && !mazeTaken) {
+                mazeTaken = true;
+                for (int lock = 0; lock < 3; ++lock) {
+                    PuzzlePlacement q;
+                    q.key = kMazePuzzleKey + static_cast<uint32_t>(lock);
+                    q.t = BuildMazePuzzle(maze, lock, m, voxelSize, voxelOf(maze.locks[static_cast<size_t>(lock)].middle));
+                    q.t.approach = glm::dvec3(maze.locks[static_cast<size_t>(lock)].approach);
+                    q.tally = lock == 2;
+                    out.push_back(std::move(q));
+                }
+                continue;
+            }
             if ((s.placed && shrines == kPuzzleKeysOfAKind) || (c.placed && cellars == kPuzzleKeysOfAKind)) {
                 Log::Warn("Puzzle: no key left for the {} at ({:.0f}, {:.0f}) m: it stands without its puzzle", s.placed ? "shrine" : "cellar", site.at.x, site.at.y);
                 continue;
@@ -1099,6 +1161,12 @@ namespace vortex::sim {
                         all.push_back(BuildShrinePuzzle(static_cast<voxel::ShrineLayout>(layout), {static_cast<voxel::ShrineElement>(a), static_cast<voxel::ShrineElement>(b)},
                                                         layout, m, voxel::kDefaultVoxelSize, glm::ivec3(0)));
             all.push_back(BuildCellarPuzzle(3, m, voxel::kDefaultVoxelSize, glm::ivec3(0)));
+            for (int lock = 0; lock < 3; ++lock) {
+                voxel::MineMaze maze;
+                maze.elements = {voxel::ShrineElement::Metal, voxel::ShrineElement::Pressure};
+                for (voxel::MineMazeLock& l : maze.locks) l.doorX = 2.25f;
+                all.push_back(BuildMazePuzzle(maze, lock, m, voxel::kDefaultVoxelSize, glm::ivec3(0)));
+            }
             for (const PuzzleTemplate& t : all) {
                 for (const char c : t.name) mix(c);
                 for (const WorldOp& op : t.region.ops) {

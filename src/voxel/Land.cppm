@@ -71,7 +71,7 @@ export namespace vortex::voxel {
     inline constexpr uint64_t kFortGoldenHash = 0x767720d42b201bc3ull;
     /// @brief Pins the wayside structures' plan and their stamped voxels on `LandStructures.GoldenHash`'s test map, and the
     /// goblin dungeon's plan in its cave (vortex.voxel:landstructures, land.md "Wayside structures", "The goblin dungeon").
-    inline constexpr uint64_t kLandStructuresGoldenHash = 0xb856098577b3c08cull;
+    inline constexpr uint64_t kLandStructuresGoldenHash = 0xc988d5b0d6f25672ull;
     /// @brief Pins the smugglers' trail and their camp on `GangRoutes.GoldenHash`'s test map (enemies.md "[foe-4] as built").
     inline constexpr uint64_t kLandSmugglersGoldenHash = 0xbe9de09d6adb5533ull;
     inline constexpr uint64_t kLandGoldenHash = kLandBakeGoldenHash ^ (kLandStarterGoldenHash * 3) ^ (kLandSamplingGoldenHash * 5) ^

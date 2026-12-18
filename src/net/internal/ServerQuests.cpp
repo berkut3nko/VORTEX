@@ -90,7 +90,7 @@ namespace vortex::net {
                 case sim::QuestEvent::Kind::Done:
                     changed = true;
                     ++questStats.done;
-                    if (q != nullptr && q->steps.back().kind == sim::QuestStepKind::Reach) SendRoster();   // it may have changed the look
+                    SendRoster();   // it may have changed the look
                     Log::Info("Quest: server: slot {} quest {}: done, {} tallies", p.slot, e.quest, p.player->quests.Tallies());
                     break;
                 case sim::QuestEvent::Kind::TrialStarted: Log::Info("Quest: server: slot {} quest {}: the trial runs", p.slot, e.quest); break;

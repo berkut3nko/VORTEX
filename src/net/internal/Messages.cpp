@@ -770,7 +770,7 @@ namespace vortex::net {
                 e.side = r.U8();
                 e.area = r.U8();
                 const uint8_t look = r.U8();
-                if (look > sim::Look_Smuggler) return false;
+                if (look > sim::Look_Warden) return false;
                 e.look = static_cast<sim::PlayerLook>(look);
                 if (r.Failed() || e.team > sim::kTeamCount || seen[e.slot]) return false;
                 seen[e.slot] = true;
