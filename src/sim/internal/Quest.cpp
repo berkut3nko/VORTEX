@@ -572,7 +572,7 @@ namespace vortex::sim {
         bool progress = false;
         std::vector<std::pair<scene::Entity, int32_t>> seen;
         for (const auto [entity, m] : simulation.Scene().Registry().view<const scene::Mechanism>().each()) {
-            if (m.desc.kind < scene::MechanismKind::Rune || m.desc.kind > scene::MechanismKind::Vane || m.track.count == 0) continue;
+            if (!scene::IsPuzzleKind(m.desc.kind) || m.track.count == 0) continue;
             const MechanismPose pose = PoseAt(m, 0, vs);
             const glm::dvec3 d = pose.position + glm::dvec3(pose.rotation * (glm::vec3(m.desc.blockBox.min + m.desc.blockBox.max) * 0.5f * vs)) - glm::dvec3(feet);
             const double d2 = glm::dot(d, d);

@@ -259,11 +259,12 @@ graphics = VortexGraphicsTests, engine = VortexEngineTests). Why: ARCHITECTURE; 
   block (`MechanismKind::Drop`) hurts no one: its fall is a ghost. The offline game steps the same `sim::TrapSet` on its
   own health. `Traps.*`.
 - Puzzles ([pz-2], `engine/docs/design/puzzles.md`): the server alone decides a device's state (`sim::StepPuzzles`, after
-  the spells and the fire of a tick, before `StepMechanisms`); a client shows it from the mechanism (`MechanismKind` 7-11,
+  the spells and the fire of a tick, before `StepMechanisms`); a client shows it from the mechanism (`MechanismKind` 7-11 and 17,
   with the puzzle block in its spawn) and has no sensor. One sim zone holds a site (`sim::DeviceSet`), the server's one
   `sim::PuzzleStore` holds the state of every device, so a split, a merge or a zone's end loses nothing. A site's matter and
   a brazier's new fuel are ordinary terrain operations. The idle regeneration of a cell that a site meets takes it back to
-  its start. Sensor counts and weights are integers. `sim::PuzzleTableHash` is in `buildHash`: a change of a template
+  its start. Sensor counts and weights are integers. A scale ([phys-1]) compares
+  them every 6 ticks; its 2 pans get one start tick and one duration (`Scale.*`). `sim::PuzzleTableHash` is in `buildHash`: a change of a template
   refuses older builds. A hatch's crate ([pz-4]) is a replicated body that asks `sim::TakePieceSlot`; a hatch has at most 1 live
   crate, and a site that is taken away destroys it. `Puzzles.*`, `Sensors.*`, `DeviceSet.*`, `PuzzleSession.*`,
   `Mechanisms.ThePuzzleBlockTravelsWithKindsSevenToEleven`.

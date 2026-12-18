@@ -79,7 +79,7 @@ Other parts of a puzzle are existing kinds: `Door`, `Lever`, `Button`, `Portcull
 their own kinds ([traps.md](traps.md) "Trap devices"); interactions add `Scale` ([interactions.md](interactions.md)).
 
 **The wire carries what a client shows, never the sensor** (`[pz-2]`; the sensor stays on the server, so a client cannot
-test one). A mechanism spawn of kind 7-11 ends with a puzzle block of 2 bytes, plus 4 bytes per input of a seal:
+test one). A mechanism spawn of kind 7-11 or 17 (`Scale`) ends with a puzzle block of 2 bytes, plus 4 bytes per input of a seal:
 - `look` (u8): `element` (bits 0-1), `form` (bits 2-3), `InOrder` (bit 4), `want` (bits 5-7: a vane's wanted step 1-4, else
   0). The client draws the glyph and the hint from it.
 - `count` (u8, at most 8; 0 except for a seal) and one NetId (u32) per input of the seal's `requires`. The client
@@ -252,6 +252,7 @@ second, and a use of the board at once:
 - **Templates of the first set** (`[pz-1]`, `[pz-4]`): `rune-pair` (two runes of two elements open a seal),
   `brazier-ring` (4 braziers lit within 20 s), `frozen-channel`, `vane-shaft`, `weight-plate` (a plate that wants more than
   one player's weight), `timed-run`, `mould`, `shatter-seal`, `burn-way` (a thicket in a tunnel), `old-ice-key`,
+  `pulley-gate` (`[phys-1]`: a weight in a basket raises a grid),
   `mist-lanterns` (after `[fog-5]`), `vault-of-three` (the chain).
 
 ## Proof of solvability
@@ -338,6 +339,7 @@ The device core, offline only (`vortex.sim:puzzle`, `src/sim/Puzzle.cppm`; the g
 | `shatter-seal` | a brick panel and 2 runes, in order: frozen, then broken | Shatter Spike, Punch |
 | `burn-way` | a thicket in a tunnel (it must burn), a plate for feet behind it | Fireball, then a walk through the burned tunnel |
 | `old-ice-key` | a crate of 371 kg on a shelf of old ice, over a plate (250 kg) | a Fireball at the shelf from below |
+| `pulley-gate` | a pulley: a basket and a grid of 80 kg; a plate for feet behind the grid | Barricade Wave into the basket, then a walk under the raised grid before the wall expires |
 
 ## [pz-3] as built
 
@@ -389,6 +391,7 @@ touches a kinematic body: it costs 1 awake body until the site is taken away.
 | `shatter-seal` | any blow that breaks 100 frozen voxels, also a charged Fireball | a blow on the dry panel; the blow first |
 | `burn-way` | any spell that lights the thatch | a cut through the thicket; a wall on the plate |
 | `old-ice-key` | any heat that leaves fewer than 48 of the shelf's 128 voxels | a blast, a Pierce, a Frost spell |
+| `pulley-gate` | 2 players: 2 stand in the basket and a third one goes in; any conjured matter or crate of more than 100 kg in the basket (a player and more than 20 kg) | one player in the basket, a film of ice |
 
 ## The Ascent: the summit tower as a quest of the right spells
 
@@ -457,6 +460,7 @@ gusts, the fire jet and the swinging log on traps.md's devices.
 | Contract | Change | Stage |
 |---|---|---|
 | Wire format (`kProtocolVersion`) | `MechanismKind` 7-11, the spawn's puzzle block (2 B, and 4 B per input of a seal) | `[pz-2]` |
+| Wire values | `MechanismKind` 17 `Scale` with the same puzzle block; no byte changes | `[phys-1]` |
 | Wire format | `QuestState` message (33), the name in `Hello`: protocol 38 | `[pz-3]` |
 | `buildHash` | `sim::PuzzleTableHash` (templates, solutions and `sim::kQuestPlanRevision`); the summit tower's plan (land golden hash) | `[pz-2]`, `[ascent-3]` |
 | `MaterialTableHash` | glyph ids (8), `ice_old` | `[pz-1]`, `[pz-4]` |

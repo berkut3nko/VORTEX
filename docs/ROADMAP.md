@@ -20,6 +20,10 @@ these lines replace (built 2026-11-19 to 2026-12-05) are in
 [history/roadmap/now-log-2026-12-07.md](history/roadmap/now-log-2026-12-07.md). Not run on most of them:
 `verify.sh full --ci` and the soak ("Next", "Open and partly built" item 7).
 
+- **[phys-1] the scale (2026-12-17, branch `feature/mech-riding`):** built, reviewed by an assistant, not by the owner; owner
+  check 89 (its last shrine). 2 pans on one chain: the heavier one sinks and raises the other one. Players, bodies and conjured matter
+  weigh, so a conjured wall is a weight that expires. The puzzle template `pulley-gate` is the 12th; gates G34 and G37 solve
+  it. No protocol change. [design/interactions.md](design/interactions.md) "Counterweights, balances, pulleys".
 - **[phys-6] riding moving mechanisms (2026-12-17, branch `feature/mech-riding`):** built, reviewed by an assistant, not by
   the owner; owner check 94, gate G44 (tier quick). A slide with the `Rideable` flag carries who stands on it. Every peer
   computes the carry from the timetable, so a rider under loss and delay gets no correction. The 4 hill towers of the world
@@ -573,8 +577,8 @@ stage 5 of [design/fog.md](design/fog.md). [pz-1] to [pz-4] built ("Now" names t
 7. **[ascent-1] and [ascent-2] The summit tower as a quest: seals and timed elements on the spiral's trial turn**
    (5-6 d), after `feature/tower-harder` merges.
 8. **[fog-5] Puzzle fog** and **[eye-3] dark chambers** (3-4 d), after the review of [fog-1] and its UHD 620 numbers (owner check 42).
-9. **[pz-4] More kinds of puzzle**: built 2026-12-16 ("Now"). Then **[trap-2], [phys-1], [site-2] with [pz-5]**: spikes, slits and blades, the scale, the
-   shrines' content on the map (about 9 d).
+9. **[pz-4] More kinds of puzzle**: built 2026-12-16 ("Now"). [phys-1], the scale: built 2026-12-17 ("Now"). Then **[trap-2], [site-2] with
+   [pz-5]**: spikes, slits and blades, the shrines' content on the map (about 7 d).
 10. **[phys-6] Riding moving mechanisms**: built 2026-12-17 ("Now"). Then **[ascent-3]** the moving platform and the
    combined storey (3-4 d).
 11. **[trap-3], [site-3], [phys-2], [phys-3], [phys-4], [site-4], [site-5]**: disarms and trap rooms, beacons and

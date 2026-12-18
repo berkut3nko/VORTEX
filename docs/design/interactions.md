@@ -4,11 +4,11 @@
 
 | | |
 |---|---|
-| Status | Designed 2026-12-10. `[phys-6]` (riding) built 2026-12-17. The other stages are not built. |
+| Status | Designed 2026-12-10. `[phys-6]` (riding) and `[phys-1]` (the scale) built 2026-12-17. The other stages are not built. |
 | Decided | - The owner, 2026-12-10 ("more physical simulations/interactions", in the request quoted in [puzzles.md](puzzles.md)).<br>- Us (this design): each interaction is the cheapest rule that looks physical: an integer device where the outcome decides a puzzle, real Jolt physics only where it is visible and cheap, and every terrain change an integer-exact op. Water and lava flow only through rules that exist or are designed ([spread-S4], the pour grid). |
-| Next | `[phys-1]` (the scale) after `[pz-2]`. |
+| Next | `[phys-2]` (zones on bodies, floating). |
 | Open | "Open questions" 1-8, each with the recommended answer. |
-| History | [phys-6-2026-12-17.md](../history/interactions/phys-6-2026-12-17.md): the plan of `[phys-6]` as designed |
+| History | [phys-6-2026-12-17.md](../history/interactions/phys-6-2026-12-17.md): the plan of `[phys-6]` as designed; [phys-1-2026-12-17.md](../history/interactions/phys-1-2026-12-17.md): the plan of `[phys-1]` |
 | Marks | **(m)** measured, **(c)** computed, **(e)** estimate. Code read at engine `81b2fb1` (`kPlayerRuleRevision` 10). |
 
 Related: [mechanisms.md](mechanisms.md) (levers, winches, load ropes, "The drag", "LMB, the hands"),
@@ -41,22 +41,29 @@ them:
 
 ## Counterweights, balances, pulleys (`[phys-1]`)
 
-A **`Scale`** (`MechanismKind` = 17, wire) is a pair of slides linked as one device: pan A and pan B (or a gate and its
-counterweight basket). Its `p` is pan A's position; pan B is drawn at `maxPos - p` (a pulley: one up, one down).
+A **`Scale`** (`MechanismKind` 17) is one pan on a chain. 2 pans make a pair: a basket and a gate, or 2 baskets. Each pan is a
+slide with its own axis and its own way: `p` 0 is light and `maxPos` is loaded. `PuzzleDeviceSpec::pan` names the other pan.
 
-- **The rule (integer, server):** two `Weight` sensors ([puzzles.md](puzzles.md)), one per pan. Every 6 ticks the
-  server compares them: if `wA - wB > deadband` pan A moves down toward `minPos`, if `wB - wA > deadband` toward
-  `maxPos`, else it stops. Speed is fixed (1 m/s, est.), so a segment is made only when the sign changes:
-  `MechanismMove` with the lead, as a lever. The deadband (default 20, a quarter of a player) stops it from twitching.
-- **What weighs:** players (80), bodies (`sim::BodyWeight`: voxel count x material density / 64), conjured voxels
-  standing on a pan's top (1 per 8: a Barricade Wave of 1332 knit voxels weighs 166, two players). So conjured matter
+- **The rule (integer, server).** Each pan has a `Weight` sensor, or none. Its load is the sensor's count plus `ownKg`, what the pan
+  itself pulls with. Every 6 ticks `sim::ScaleSide` compares the 2 loads. The heavier pan goes to its loaded end. With a difference
+  of at most `kScaleDeadband` (20 kg) both stop where they are, so nothing twitches.
+- **One chain.** The second pan's segment has the first one's start tick and duration, and its target at the same part of its
+  way. Both use `kEaseSmooth`. A segment is made only when the target changes.
+- **What weighs:** players (80 kg), bodies (`sim::BodyWeight`) and conjured voxels in the sensor's box. So conjured matter
   is a timed weight: the pan rises again when the knit expires.
-- **Puzzles:** a portcullis on a pulley that a crate in its basket raises; a balance bridge that levels when the two
-  pans hold equal weight (a `Weight` difference sensor: |wA - wB| <= deadband); a lift that a party rides by standing
-  on one pan while one player stays on the other.
-- **Players on a moving pan** need riding (`[phys-6]`). Before it, pans carry bodies and conjured matter only, and a
-  player on a pan that starts to move is pushed off as a closing door pushes (mechanisms.md "arrival push-out").
-- **Cost:** two sensors every 6 ticks while a body or player is within 8 m: about 10 us (e).
+  The box of `pulley-gate` starts 1 voxel over the floor, so a film of ice under the basket is no load.
+- **In a pan's way.** A grid is solid while it rises and a ghost while it falls. At its end, or at a stop in the deadband (a move of 1
+  tick), it pushes out a player and breaks a body in its way.
+- **A basket carries players** when it is `Rideable` ([phys-6]).
+- **A solved site** keeps its scales at their loaded ends.
+- **The look.** A ring of glyph voxels on a basket's floor and a band across a grid glow at the loaded end. The hint line says `METAL PULLEY`.
+- **`pulley-gate`** (a puzzle template, the last in the table): a basket 3 m wide sinks 0.25 m and raises an iron grid of 80 kg by 2.25 m.
+  Behind the grid a plate opens the seal. A Barricade Wave in the basket is heavy enough; one player alone is not. The grid falls
+  when the wall expires, so the player goes through in time.
+- **Wire.** The kind 17 with the puzzle block of the kinds 7-11. The bytes of a spawn are the same, so the protocol does not change;
+  `sim::PuzzleTableHash` refuses older builds.
+- **Tests:** `Scale.*`, and the generic `Puzzles.*` on the new template. Gates G34 and G37 solve it.
+- **Not built:** a balance bridge (a sensor for equal loads), a party lift on 2 pans.
 
 ## Updraft and Punch move bodies; floating objects (`[phys-2]`)
 
@@ -135,7 +142,7 @@ timetable, so a rider gets no correction.
   `kRideVelocityTicks` (4) ticks. A leap, a climb and a swim take nothing.
 - **A wall stops the rider, not the platform.** With terrain in the space that the player would be carried into, the
   carry of that tick is 0. The platform goes on under the player.
-- **Limits** (`sim::` checks them when the mechanism is made): a slide of kind `Portcullis`, `Warded`, with no anchors, at most 2 m/s
+- **Limits** (`sim::` checks them when the mechanism is made): a slide of kind `Portcullis` or `Scale`, `Warded`, with no anchors, at most 2 m/s
   (`kRideMaxSpeedQ`). The start and the stop are smooth. A hinge carries nobody.
 - **Nobody is crushed.** A pad that moves into a player pushes them out: to the nearest free side, up to a step higher, else onto
   its top (`sim::PushOutOfMechanisms`, at every tick of its way). Who only touches its edge or its corner stays. A landing breaks a
@@ -151,13 +158,13 @@ timetable, so a rider gets no correction.
   `Movement.RiderOnAMovingPlatformHasNoCorrection`, `Movement.RiderOnALiftHasNoCorrection`,
   `Movement.WalkingOnAMovingPlatformHasNoCorrection`, `Mechanisms.TheRideableFlagTravelsAndIsChecked`. Gate G44
   (`--camera lift`).
-- **Not built:** a scale's pan that carries a player, the moving platform of the Ascent (`[ascent-3]`).
+- **Not built:** the moving platform of the Ascent (`[ascent-3]`).
 
 ## Stages
 
 | ID | Stage | State | Commits (engine / game) | History |
 |---|---|---|---|---|
-| `[phys-1]` | The `Scale` (balance, pulley, counterweight), `sim::BodyWeight`, conjured weight; a template `pulley-gate`. Needs `[pz-2]`. Est. 2-3 d | Designed | - | - |
+| `[phys-1]` | The `Scale` (balance, pulley, counterweight), `sim::BodyWeight`, conjured weight; the template `pulley-gate` | Built 2026-12-17 | branch `feature/mech-riding` | [phys-1](../history/interactions/phys-1-2026-12-17.md) |
 | `[phys-2]` | Zones on bodies (Lift, Shove, Impulse), buoyancy and drag in fixed water, `CurrentBox`; `--float-demo`. Est. 3 d | Designed | - | - |
 | `[phys-3]` | `ice_thin`, `ice_cracked`, the crack rule, re-forming patches; template `thin-lake`. Est. 2 d | Designed | - | - |
 | `[phys-4]` | Burning bodies: `EntityBurn` (protocol bump), ignition under them, burned away, the hold rule, Frost ends it. Est. 2-3 d | Designed | - | - |

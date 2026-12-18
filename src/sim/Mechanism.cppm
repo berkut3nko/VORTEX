@@ -68,7 +68,7 @@ export namespace vortex::sim {
     extern const std::array<uint32_t, 65> kEaseSmooth;   ///< T[i] = (96 i^2 - i^3) / 2, integer division
     /// @brief 0..65536 at step `k` of `D` (k < D), integers only.
     uint32_t Ease(const std::array<uint32_t, 65>& table, uint32_t k, uint32_t D);
-    /// @brief kEaseSmooth for a rising portcullis and both ways of a rideable one, kEaseOut for every other motion (design "Ease").
+    /// @brief kEaseSmooth for a rising portcullis and both ways of a rideable one and of a scale's pans, kEaseOut for every other motion (design "Ease").
     const std::array<uint32_t, 65>& EaseTableFor(const MechanismDesc& desc, const MechanismSegment& segment);
     /// @brief A door opens when |p| grows; a portcullis and a lever when p grows.
     bool IsOpening(const MechanismDesc& desc, int16_t from, int16_t to);
